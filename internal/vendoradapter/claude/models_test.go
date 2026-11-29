@@ -20,16 +20,59 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
+// The listing flags and the session-only flags the listing argv must and must
+// not carry (FUG-125).
+const (
+	listingMCPFlag      = "--mcp-config"
+	listingPromptTool   = "--permission-prompt-tool"
+	listingResumeFlag   = "--resume"
+	listingSkipPerms    = "--dangerously-skip-permissions"
+	listingRecordSuffix = "listing-spawn.json"
+)
+
 func listingTestAdapter(t *testing.T, opts ...Option) *Adapter {
 	t.Helper()
-	defaults := []Option{WithBinary(fakeClaudeExe(t)), WithListingDir(t.TempDir())}
+	defaults := make([]Option, 0, 2+len(opts))
+	defaults = append(defaults, WithBinary(fakeClaudeExe(t)), WithListingDir(t.TempDir()))
 	return NewAdapter(nil, append(defaults, opts...)...)
+}
+
+// recordedListingSpawn runs one listing against the record sentinel and
+// returns the argv and working directory the fake recorded, asserting the
+// directory is the neutral one the adapter was configured with.
+func recordedListingSpawn(t *testing.T, a *Adapter, dir string) []string {
+	t.Helper()
+	record := filepath.Join(t.TempDir(), listingRecordSuffix)
+	_, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Clean(record))
+	if err != nil {
+		t.Fatalf("the fake did not record its spawn: %v", err)
+	}
+	var spawn struct {
+		Argv []string `json:"argv"`
+		Cwd  string   `json:"cwd"`
+	}
+	if json.Unmarshal(raw, &spawn) != nil {
+		t.Fatalf("recorded spawn %q is not the documented shape", raw)
+	}
+	// The child sees the resolved path of the neutral directory.
+	wantDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spawn.Cwd != wantDir {
+		t.Fatalf("listing cwd = %q, want the neutral directory %q", spawn.Cwd, wantDir)
+	}
+	return spawn.Argv
 }
 
 func TestModelListingParsesTheMeasuredShape(t *testing.T) {
 	t.Parallel()
 	a := listingTestAdapter(t)
-	models, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + filepath.Join(t.TempDir(), "spawn.json")})
+	models, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + filepath.Join(t.TempDir(), listingRecordSuffix)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,48 +93,53 @@ func TestModelListingParsesTheMeasuredShape(t *testing.T) {
 func TestModelListingArgvCarriesTheMeasuredFlags(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	record := filepath.Join(dir, "listing-spawn.json")
 	a := listingTestAdapter(t, WithListingDir(dir))
-	_, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + record})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatalf("the fake did not record its spawn: %v", err)
-	}
-	var spawn struct {
-		Argv []string `json:"argv"`
-		Cwd  string   `json:"cwd"`
-	}
-	if json.Unmarshal(raw, &spawn) != nil {
-		t.Fatalf("recorded spawn %q is not the documented shape", raw)
-	}
-	for _, want := range []string{"--setting-sources", "project", "--mcp-config", `{"mcpServers":{}}`, "--strict-mcp-config"} {
-		if !slices.Contains(spawn.Argv, want) {
-			t.Fatalf("listing argv %v misses the measured flag %q", spawn.Argv, want)
+	argv := recordedListingSpawn(t, a, dir)
+	assertListingFlagsPresent(t, argv)
+	assertListingFlagsAbsent(t, argv)
+	assertListingMCPConfigEmpty(t, argv)
+}
+
+// assertListingFlagsPresent pins the measured no-MCP and no-hooks flags.
+func assertListingFlagsPresent(t *testing.T, argv []string) {
+	t.Helper()
+	for _, want := range []string{"--setting-sources", "project", listingMCPFlag, `{"mcpServers":{}}`, "--strict-mcp-config"} {
+		if !slices.Contains(argv, want) {
+			t.Fatalf("listing argv %v misses the measured flag %q", argv, want)
 		}
 	}
-	if slices.Contains(spawn.Argv, "--bare") {
-		t.Fatalf("listing argv %v carries --bare, which degrades the login", spawn.Argv)
-	}
-	for _, banned := range []string{"--resume", "--permission-prompt-tool", "--dangerously-skip-permissions"} {
-		if slices.Contains(spawn.Argv, banned) {
-			t.Fatalf("listing argv %v carries the session flag %q", spawn.Argv, banned)
+}
+
+// assertListingFlagsAbsent pins the flags a listing never carries: --bare
+// degrades the login, the rest belong to sessions only.
+func assertListingFlagsAbsent(t *testing.T, argv []string) {
+	t.Helper()
+	for _, banned := range []string{"--bare", listingResumeFlag, listingPromptTool, listingSkipPerms} {
+		if slices.Contains(argv, banned) {
+			t.Fatalf("listing argv %v carries the forbidden flag %q", argv, banned)
 		}
 	}
-	// The child sees the resolved path of the neutral directory.
-	wantDir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
+}
+
+// assertListingMCPConfigEmpty pins the empty strict MCP configuration.
+func assertListingMCPConfigEmpty(t *testing.T, argv []string) {
+	t.Helper()
+	index := slices.Index(argv, listingMCPFlag)
+	if index < 0 || index+1 >= len(argv) {
+		t.Fatalf("listing argv %v carries no MCP configuration", argv)
 	}
-	if spawn.Cwd != wantDir {
-		t.Fatalf("listing cwd = %q, want the neutral directory %q", spawn.Cwd, wantDir)
+	if !strings.Contains(argv[index+1], `"mcpServers":{}`) {
+		t.Fatalf("listing MCP config = %q, want the empty strict configuration", argv[index+1])
 	}
-	if mcpIndex := slices.Index(spawn.Argv, "--mcp-config"); mcpIndex >= 0 && mcpIndex+1 < len(spawn.Argv) {
-		if !strings.Contains(spawn.Argv[mcpIndex+1], `"mcpServers":{}`) {
-			t.Fatalf("listing MCP config = %q, want the empty strict configuration", spawn.Argv[mcpIndex+1])
-		}
+}
+
+func TestModelListingRunsInTheNeutralDirectory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a := listingTestAdapter(t, WithListingDir(dir))
+	argv := recordedListingSpawn(t, a, dir)
+	if len(argv) < 1 || argv[0] != fakeClaudeExe(t) {
+		t.Fatalf("listing argv = %v, want the test binary", argv)
 	}
 }
 

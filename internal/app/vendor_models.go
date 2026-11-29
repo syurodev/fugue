@@ -35,6 +35,9 @@ const (
 	ModelUnavailableFailed       = "failed"
 )
 
+// The vendor field of the listing log lines.
+const logFieldVendor = "vendor"
+
 // VendorModelView is one model of a vendor's own listing (FUG-125). ID and
 // Label are vendor data passed through unmodified and never logged.
 type VendorModelView struct {
@@ -144,7 +147,7 @@ func (c *vendorModelsCache) view(ctx context.Context, vendorName, accountID stri
 	case has:
 		// A cached view exists: answer at once and make sure a refresh runs.
 		if flight == nil {
-			c.startLocked(key, ad, home)
+			c.startLocked(ctx, key, ad, home)
 		}
 		view := entry.view
 		view.Refreshing = true
@@ -153,7 +156,7 @@ func (c *vendorModelsCache) view(ctx context.Context, vendorName, accountID stri
 	default:
 		// Nothing cached: block on the listing, joining one already running.
 		if flight == nil {
-			c.startLocked(key, ad, home)
+			c.startLocked(ctx, key, ad, home)
 			flight = c.flights[key]
 		}
 	}
@@ -167,15 +170,14 @@ func (c *vendorModelsCache) view(ctx context.Context, vendorName, accountID stri
 	}
 }
 
-// startLocked launches the one listing of the key on the host's base context,
-// or through supervise directly when no task spawner is wired (tests).
-func (c *vendorModelsCache) startLocked(key vendorModelKey, ad vendor.Adapter, home vendor.AccountHome) {
+// startLocked launches the one listing of the key. It outlives the caller:
+// the listing runs detached from the RPC context, bounded by the adapter's
+// own timeouts, and stops with the host through the task spawner.
+func (c *vendorModelsCache) startLocked(ctx context.Context, key vendorModelKey, ad vendor.Adapter, home vendor.AccountHome) {
 	flight := &vendorModelsFlight{done: make(chan struct{})}
 	c.flights[key] = flight
 	run := func(taskCtx context.Context) error {
-		// The listing is bounded by the adapter's own timeouts; the base
-		// context only stops it at host shutdown.
-		flight.view = c.listing(context.WithoutCancel(taskCtx), key, ad, home)
+		flight.view = c.listing(taskCtx, key, ad, home)
 		c.mu.Lock()
 		delete(c.flights, key)
 		c.entries[key] = vendorModelsEntry{view: flight.view, fetchedAt: c.clock.Now()}
@@ -184,7 +186,7 @@ func (c *vendorModelsCache) startLocked(key vendorModelKey, ad vendor.Adapter, h
 		return nil
 	}
 	if c.spawn == nil {
-		supervise.Go(context.Background(), "app.vendor-models", run)
+		supervise.Go(context.WithoutCancel(ctx), "app.vendor-models", run)
 		return
 	}
 	c.spawn("app.vendor-models", run)
@@ -218,14 +220,13 @@ func (c *vendorModelsCache) listing(ctx context.Context, key vendorModelKey, ad 
 	}
 	models, err := lister.ListModels(ctx, home)
 	if err != nil {
-		switch errcode.CodeOf(err) {
-		case errcode.NotFound:
+		if errcode.CodeOf(err) == errcode.NotFound {
 			return unavailable(ModelUnavailableNotInstalled)
-		case errcode.DeadlineExceeded:
-			return unavailable(ModelUnavailableTimeout)
-		default:
-			return unavailable(ModelUnavailableFailed)
 		}
+		if errcode.CodeOf(err) == errcode.DeadlineExceeded {
+			return unavailable(ModelUnavailableTimeout)
+		}
+		return unavailable(ModelUnavailableFailed)
 	}
 	view := VendorModelsView{Vendor: key.vendor, AccountID: key.account, Models: make([]VendorModelView, 0, len(models))}
 	for i := range models {
@@ -239,7 +240,7 @@ func (c *vendorModelsCache) listing(ctx context.Context, key vendorModelKey, ad 
 // the model count and the duration. Never a model id or description.
 func (c *vendorModelsCache) logListing(ctx context.Context, key vendorModelKey, reason string, count int, started time.Time) {
 	args := []any{
-		"vendor", key.vendor,
+		logFieldVendor, key.vendor,
 		"account_id", key.account,
 		"duration_ms", c.clock.Now().Sub(started).Milliseconds(),
 	}

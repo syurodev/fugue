@@ -36,11 +36,7 @@ func playFakeVendor(args []string) bool {
 	}
 	switch args[1] {
 	case "--version":
-		if strings.Contains(filepath.Base(args[0]), "agy") {
-			fakeOut("1.5.10\n")
-			return true
-		}
-		fakeOut(fakeVendorVersion + " (Claude Code)\n")
+		playFakeVendorVersion(args[0])
 		return true
 	case "auth":
 		// `claude auth status`: the fake account is logged in (F9.10a).
@@ -61,12 +57,7 @@ func playFakeVendor(args []string) bool {
 		runHostFakeCodexAppServer()
 		return true
 	case "-p":
-		if slices.Contains(args, "--strict-mcp-config") {
-			// The model listing spawn (FUG-125): the initialize control
-			// request is answered with the measured models shape and the
-			// fake then waits for stdin's end, like the real CLI before its
-			// first user message.
-			runFakeVendorListing()
+		if playFakeVendorListing(args) {
 			return true
 		}
 		fakePreInitHook()
@@ -82,6 +73,16 @@ func playFakeVendor(args []string) bool {
 	default:
 		return false
 	}
+}
+
+// playFakeVendorVersion answers `--version`: agy reports its own pinned
+// version, the Claude-shaped fake reports the tested Claude one.
+func playFakeVendorVersion(binary string) {
+	if strings.Contains(filepath.Base(binary), "agy") {
+		fakeOut("1.5.10\n")
+		return
+	}
+	fakeOut(fakeVendorVersion + " (Claude Code)\n")
 }
 
 func fakePreInitHook() {
@@ -109,9 +110,24 @@ func fakePreInitHook() {
 	closeQuietly(conn)
 }
 
-// runFakeVendorListing plays the claude listing spawn: the initialize control
-// request is answered with the measured 2.1.331 models shape, then the fake
-// blocks until stdin ends (FUG-125).
+// fakeInitializeMethod is the initialize method name the JSON-RPC fakes
+// answer, shared by the listing dispatch and the ACP handshake.
+const fakeInitializeMethod = "initialize"
+
+// playFakeVendorListing reports whether args are the model listing spawn
+// (FUG-125) and plays it: the initialize control request is answered with the
+// measured models shape and the fake then waits for stdin's end, like the
+// real CLI before its first user message.
+func playFakeVendorListing(args []string) bool {
+	if !slices.Contains(args, "--strict-mcp-config") {
+		return false
+	}
+	runFakeVendorListing()
+	return true
+}
+
+// runFakeVendorListing answers the initialize control request with the
+// measured 2.1.331 models shape, then blocks until stdin ends.
 func runFakeVendorListing() {
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
@@ -121,7 +137,7 @@ func runFakeVendorListing() {
 				Subtype string `json:"subtype"`
 			} `json:"request"`
 		}
-		if json.Unmarshal(scanner.Bytes(), &req) != nil || req.Request.Subtype != "initialize" {
+		if json.Unmarshal(scanner.Bytes(), &req) != nil || req.Request.Subtype != fakeInitializeMethod {
 			continue
 		}
 		fakeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"models":[`+

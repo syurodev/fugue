@@ -297,12 +297,8 @@ func runFakeClaudeSession() {
 		runInitializeErrorSession()
 		return
 	}
-	if strings.HasPrefix(claudeConfigDirEnv(), fakeListingRecordPrefix) {
-		runListingSession(strings.TrimPrefix(claudeConfigDirEnv(), fakeListingRecordPrefix))
-		return
-	}
-	if envHasPrefix("CLAUDE_CONFIG_DIR="+fakeListingHangConfigDir) || envHasPrefix("CLAUDE_CONFIG_DIR="+fakeListingErrorConfigDir) {
-		runListingSession("")
+	if path, listing := fakeListingRecordPath(); listing {
+		runListingSession(path)
 		return
 	}
 
@@ -400,61 +396,77 @@ func claudeConfigDirEnv() string {
 	return ""
 }
 
+// fakeListingRecordPath reports whether this spawn is a listing sentinel and
+// returns its record path; "" for the hang and error sentinels.
+func fakeListingRecordPath() (string, bool) {
+	dir := claudeConfigDirEnv()
+	switch {
+	case strings.HasPrefix(dir, fakeListingRecordPrefix):
+		return strings.TrimPrefix(dir, fakeListingRecordPrefix), true
+	case dir == fakeListingHangConfigDir, dir == fakeListingErrorConfigDir:
+		return "", true
+	}
+	return "", false
+}
+
 // runListingSession plays the listing spawn of FUG-125: the initialize
-// control request is answered with the measured 2.1.331 models shape (alias
-// entries plus concrete ids, "default" first) and the fake then waits for
-// stdin's end like the real CLI does before its first user message. With a
-// record path it first writes its argv and working directory there, so the
-// test pins the measured listing flags and the neutral directory. An empty
-// path is the hang or error sentinel.
+// control request is answered with the measured 2.1.331 models shape and the
+// fake then waits for stdin's end like the real CLI does before its first
+// user message. With a record path it first writes its argv and working
+// directory there, so the test pins the measured listing flags and the
+// neutral directory. The hang and error sentinels share the same loop.
 func runListingSession(recordPath string) {
 	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeListingHangConfigDir) {
 		hangForever()
 		return
 	}
+	if recordPath != "" {
+		recordListingSpawn(recordPath)
+	}
 	scanner := bufio.NewScanner(os.Stdin)
-	answer := func(line string) bool {
-		if !strings.Contains(line, `"subtype":"initialize"`) {
-			return false
+	for scanner.Scan() {
+		if listingAnswer(scanner.Text()) {
+			break
 		}
-		if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeListingErrorConfigDir) {
-			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"initialize refused by the fake CLI"}}`+"\n", controlRequestID(line)))
-			return true
-		}
-		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{`+
-			`"commands":["clear"],"models":[`+
-			`{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default model","description":"d","supportsEffort":true,"supportedEffortLevels":["high"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsFastMode":true,"supportsThinkingOff":false},`+
-			`{"value":"claude-sonnet-5","resolvedModel":"claude-sonnet-5","displayName":"Sonnet","description":"d","supportsEffort":true,"supportedEffortLevels":["high","medium"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsThinkingOff":true},`+
-			`{"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku","description":"d","supportsThinkingOff":true}`+
-			`],"account":{"apiProvider":"firstParty"},"pid":42}}}`+"\n", controlRequestID(line)))
+	}
+	hangUntilStdinHUP()
+}
+
+// recordListingSpawn writes the listing process's argv and working directory
+// to path (FUG-125).
+func recordListingSpawn(path string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		os.Exit(2)
+	}
+	doc, err := json.Marshal(map[string]any{"argv": os.Args, "cwd": cwd})
+	if err != nil {
+		os.Exit(2)
+	}
+	if wErr := os.WriteFile(filepath.Clean(path), doc, 0o600); wErr != nil {
+		os.Exit(2)
+	}
+}
+
+// listingAnswer answers one stdin line when it is the initialize control
+// request, reporting whether the response went out: the measured models
+// shape (alias entries plus concrete ids, "default" first), or the CLI's
+// error shape for the error sentinel.
+func listingAnswer(line string) bool {
+	if !strings.Contains(line, `"subtype":"initialize"`) {
+		return false
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeListingErrorConfigDir) {
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"initialize refused by the fake CLI"}}`+"\n", controlRequestID(line)))
 		return true
 	}
-	if recordPath != "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			os.Exit(2)
-		}
-		doc, err := json.Marshal(map[string]any{"argv": os.Args, "cwd": cwd})
-		if err != nil {
-			os.Exit(2)
-		}
-		if wErr := os.WriteFile(filepath.Clean(recordPath), doc, 0o600); wErr != nil {
-			os.Exit(2)
-		}
-		for scanner.Scan() {
-			if answer(scanner.Text()) {
-				break
-			}
-		}
-		hangUntilStdinHUP()
-		return
-	}
-	for scanner.Scan() {
-		if answer(scanner.Text()) {
-			hangUntilStdinHUP()
-			return
-		}
-	}
+	writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{`+
+		`"commands":["clear"],"models":[`+
+		`{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default model","description":"d","supportsEffort":true,"supportedEffortLevels":["high"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsFastMode":true,"supportsThinkingOff":false},`+
+		`{"value":"claude-sonnet-5","resolvedModel":"claude-sonnet-5","displayName":"Sonnet","description":"d","supportsEffort":true,"supportedEffortLevels":["high","medium"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsThinkingOff":true},`+
+		`{"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku","description":"d","supportsThinkingOff":true}`+
+		`],"account":{"apiProvider":"firstParty"},"pid":42}}}`+"\n", controlRequestID(line)))
+	return true
 }
 
 func handleFakeClaudeLine(line string) {

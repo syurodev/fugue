@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 		runFakeCodexLoginStatus()
 		os.Exit(1)
 	}
-	if len(os.Args) > 1 && os.Args[1] == "app-server" {
+	if len(os.Args) > 1 && os.Args[1] == codexAppServerArg {
 		runFakeCodexAppServer()
 		os.Exit(0)
 	}
@@ -320,7 +320,8 @@ func handleFakeModelList(home string, msg *wireMessage, id string) {
 	writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-solo","model":"m-solo","displayName":"Solo","description":"d","hidden":false,"isDefault":true}],"nextCursor":null}}`+"\n", id))
 }
 
-func handleFakeTurnStart(home, id, method string) {	switch method {
+func handleFakeTurnStart(home, id, method string) {
+	switch method {
 	case MethodThreadCompactStart:
 		writeOut(fmt.Sprintf(`{"id":%s,"result":{}}`+"\n", id))
 	case MethodReviewStart:

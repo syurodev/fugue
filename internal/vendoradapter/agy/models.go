@@ -9,6 +9,7 @@ package agy
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -29,12 +30,15 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 	}
 	dir, err := vendor.PrepareListingDir(a.ListingDir)
 	if err != nil {
-		return nil, err
+		return nil, errcode.Wrap(errcode.CodeOf(err), "agy listing directory", err)
 	}
 	res, err := vendor.RunListingCommand(ctx, DefaultBinary, path, []string{"models"}, ProbeEnv(a.HostEnv, home), dir, vendor.ListingTimeoutOr(a.ListingTimeout))
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, vendor.ListingContextError("agy", ctx.Err())
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				return nil, errcode.Wrap(errcode.DeadlineExceeded, "the agy model listing timed out", ctxErr)
+			}
+			return nil, errcode.Wrap(errcode.Canceled, "the agy model listing was canceled", ctxErr)
 		}
 		return nil, errcode.Wrap(errcode.CodeOf(err), "run the agy model listing", err)
 	}

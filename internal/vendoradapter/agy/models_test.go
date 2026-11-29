@@ -22,7 +22,8 @@ func listingTestAdapter(t *testing.T, opts ...Option) *Adapter {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defaults := []Option{WithBinary(exe), WithListingDir(t.TempDir())}
+	defaults := make([]Option, 0, 2+len(opts))
+	defaults = append(defaults, WithBinary(exe), WithListingDir(t.TempDir()))
 	return NewAdapter(nil, append(defaults, opts...)...)
 }
 
@@ -58,7 +59,7 @@ func TestModelListingRunsInTheNeutralDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(record)
+	raw, err := os.ReadFile(filepath.Clean(record))
 	if err != nil {
 		t.Fatalf("the fake did not record its spawn: %v", err)
 	}
@@ -69,7 +70,10 @@ func TestModelListingRunsInTheNeutralDirectory(t *testing.T) {
 	if json.Unmarshal(raw, &spawn) != nil {
 		t.Fatalf("recorded spawn %q is not the documented shape", raw)
 	}
-	exe, _ := os.Executable()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(spawn.Argv) != 2 || spawn.Argv[0] != exe || spawn.Argv[1] != "models" {
 		t.Fatalf("listing argv = %v, want [binary models]", spawn.Argv)
 	}

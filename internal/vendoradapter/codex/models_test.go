@@ -18,8 +18,41 @@ import (
 
 func listingAdapter(t *testing.T, opts ...Option) *Adapter {
 	t.Helper()
-	defaults := []Option{WithBinary(fakeCodexBinary(t)), WithListingDir(t.TempDir())}
+	defaults := make([]Option, 0, 2+len(opts))
+	defaults = append(defaults, WithBinary(fakeCodexBinary(t)), WithListingDir(t.TempDir()))
 	return NewAdapter(nil, append(defaults, opts...)...)
+}
+
+// recordedListingSpawn runs one listing against the record sentinel and
+// returns the argv the fake recorded, asserting the directory is the neutral
+// one the adapter was configured with.
+func recordedListingSpawn(t *testing.T, a *Adapter, dir string) []string {
+	t.Helper()
+	record := filepath.Join(t.TempDir(), "listing-spawn.json")
+	_, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Clean(record))
+	if err != nil {
+		t.Fatalf("the fake did not record its spawn: %v", err)
+	}
+	var spawn struct {
+		Argv []string `json:"argv"`
+		Cwd  string   `json:"cwd"`
+	}
+	if json.Unmarshal(raw, &spawn) != nil {
+		t.Fatalf("recorded spawn %q is not the documented shape", raw)
+	}
+	// The child sees the resolved path of the neutral directory.
+	wantDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spawn.Cwd != wantDir {
+		t.Fatalf("listing cwd = %q, want the neutral directory %q", spawn.Cwd, wantDir)
+	}
+	return spawn.Argv
 }
 
 func TestModelListingFollowsPagesAndDropsHidden(t *testing.T) {
@@ -43,34 +76,14 @@ func TestModelListingFollowsPagesAndDropsHidden(t *testing.T) {
 func TestModelListingRunsInTheNeutralDirectoryWithoutSessionFlags(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	record := filepath.Join(t.TempDir(), "listing-spawn.json")
 	a := NewAdapter(nil, WithBinary(fakeCodexBinary(t)), WithListingDir(dir))
-	_, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + record})
+	argv := recordedListingSpawn(t, a, dir)
+	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The child sees the resolved path of the neutral directory.
-	wantDir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatalf("the fake did not record its spawn: %v", err)
-	}
-	var spawn struct {
-		Argv []string `json:"argv"`
-		Cwd  string   `json:"cwd"`
-	}
-	if json.Unmarshal(raw, &spawn) != nil {
-		t.Fatalf("recorded spawn %q is not the documented shape", raw)
-	}
-	exe, _ := os.Executable()
-	if len(spawn.Argv) != 2 || spawn.Argv[0] != exe || spawn.Argv[1] != "app-server" {
-		t.Fatalf("listing argv = %v, want [binary app-server]", spawn.Argv)
-	}
-	if spawn.Cwd != wantDir {
-		t.Fatalf("listing cwd = %q, want the neutral directory %q", spawn.Cwd, wantDir)
+	if len(argv) != 2 || argv[0] != exe || argv[1] != codexAppServerArg {
+		t.Fatalf("listing argv = %v, want [binary %s]", argv, codexAppServerArg)
 	}
 }
 

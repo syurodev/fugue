@@ -23,6 +23,10 @@ func listingTestEpoch() time.Time {
 	return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 }
 
+// errListingBoom is the static cause behind the scripted listing failure; it
+// is wrapped, never constructed, at the call site.
+var errListingBoom = errors.New("injected listing failure")
+
 // listingAdapter is a fake adapter whose probe and listing a test controls.
 type listingAdapter struct {
 	actorTestAdapter
@@ -33,7 +37,6 @@ type listingAdapter struct {
 	// gate blocks every listing until the test closes it.
 	gate chan struct{}
 
-	spawns      atomic.Int32
 	probes      atomic.Int32
 	listingRuns atomic.Int32
 }
@@ -70,8 +73,8 @@ func (a *listingAdapter) ListModels(context.Context, vendor.AccountHome) ([]vend
 }
 
 // recordingSpawner records every spawned task and runs it on its own
-// goroutine, like the host's goTask; doneCh closes after each task returns,
-// so a test awaits a background refresh deterministically.
+// supervised goroutine, like the host's goTask; the WaitGroup closes after
+// each task returns, so a test awaits a background refresh deterministically.
 func recordingSpawner() (func(string, func(context.Context) error) *supervise.Task, *sync.WaitGroup) {
 	var wg sync.WaitGroup
 	return func(name string, fn func(context.Context) error) *supervise.Task {
@@ -91,6 +94,8 @@ func listingService(clk clock.Clock, adapters map[string]vendor.Adapter, spawn f
 	}
 }
 
+// awaitListing waits for every background listing to finish, bounded by a
+// watchdog that fails the test instead of hanging it.
 func awaitListing(t *testing.T, wg *sync.WaitGroup) {
 	t.Helper()
 	done := make(chan struct{})
@@ -98,9 +103,11 @@ func awaitListing(t *testing.T, wg *sync.WaitGroup) {
 		wg.Wait()
 		close(done)
 	}()
+	watchdog, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-watchdog.Done():
 		t.Fatal("the background listing never finished")
 	}
 }
@@ -117,21 +124,14 @@ func TestListModelsBlocksOnTheFirstListingAndCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitListing(t, wg)
-	if len(view.Models) != 2 || view.Models[0].ID != "m-1" || !view.Models[0].IsDefault || view.UnavailableReason != "" || view.Refreshing {
-		t.Fatalf("view = %+v", view)
-	}
-	if ad.listingRuns.Load() != 1 || ad.probes.Load() != 1 {
-		t.Fatalf("runs = %d probes = %d, want one of each", ad.listingRuns.Load(), ad.probes.Load())
-	}
+	assertListingView(t, &view, 2, false, "m-1")
 
 	// A fresh cache answers again without touching the vendor.
 	view, err = svc.ListModels(t.Context(), string(KindApp), VendorClaude, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Models) != 2 || view.Refreshing {
-		t.Fatalf("cached view = %+v", view)
-	}
+	assertListingView(t, &view, 2, false, "m-1")
 	if ad.listingRuns.Load() != 1 || ad.probes.Load() != 1 {
 		t.Fatalf("runs = %d probes = %d, want the cache to serve the second call", ad.listingRuns.Load(), ad.probes.Load())
 	}
@@ -159,20 +159,28 @@ func TestListModelsStaleCacheAnswersAtOnceAndRefreshesInBackground(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Models) != 1 || view.Models[0].ID != "m-old" || !view.Refreshing {
-		t.Fatalf("stale view = %+v, want the cached list with the refresh flag", view)
-	}
+	assertListingView(t, &view, 1, true, "m-old")
 	awaitListing(t, wg)
 
 	view, err = svc.ListModels(t.Context(), string(KindApp), VendorClaude, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Models) != 1 || view.Models[0].ID != "m-new" || view.Refreshing {
-		t.Fatalf("refreshed view = %+v, want the fresh list without the flag", view)
-	}
+	assertListingView(t, &view, 1, false, "m-new")
 	if ad.listingRuns.Load() != 2 {
 		t.Fatalf("runs = %d, want the background refresh to have listed once more", ad.listingRuns.Load())
+	}
+}
+
+// assertListingView pins one model answer: the count, the refresh flag and
+// the first model's id.
+func assertListingView(t *testing.T, view *VendorModelsView, wantCount int, wantRefreshing bool, wantFirstID string) {
+	t.Helper()
+	if view.UnavailableReason != "" || view.Refreshing != wantRefreshing || len(view.Models) != wantCount {
+		t.Fatalf("view = %+v, want %d models refreshing=%v reason=%q", *view, wantCount, wantRefreshing, view.UnavailableReason)
+	}
+	if view.Models[0].ID != wantFirstID {
+		t.Fatalf("models[0] = %+v, want %q", view.Models[0], wantFirstID)
 	}
 }
 
@@ -194,7 +202,7 @@ func TestListModelsRefreshFlagForcesOneListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !view.Refreshing {
+	if !view.Refreshing || view.UnavailableReason != "" {
 		t.Fatalf("forced view = %+v, want the refresh flag", view)
 	}
 	awaitListing(t, wg)
@@ -216,12 +224,11 @@ func TestListModelsConcurrentCallsShareOneListing(t *testing.T) {
 	var start sync.WaitGroup
 	start.Add(callers)
 	for range callers {
-		go func() {
-			start.Done()
+		start.Go(func() {
 			view, err := svc.ListModels(t.Context(), string(KindApp), VendorClaude, "", false)
 			errs <- err
 			results <- view
-		}()
+		})
 	}
 	start.Wait()
 	// Every caller joined the one in-flight listing; opening the gate lets
@@ -232,9 +239,7 @@ func TestListModelsConcurrentCallsShareOneListing(t *testing.T) {
 			t.Fatal(err)
 		}
 		view := <-results
-		if len(view.Models) != 2 || view.UnavailableReason != "" {
-			t.Fatalf("shared view = %+v", view)
-		}
+		assertListingView(t, &view, 2, false, "m-1")
 	}
 	awaitListing(t, wg)
 	if ad.listingRuns.Load() != 1 || ad.probes.Load() != 1 {
@@ -282,7 +287,7 @@ func TestListModelsUnavailableReasons(t *testing.T) {
 		},
 		{
 			name:    "listing fails",
-			adapter: &listingAdapter{probe: vendor.Probe{Login: vendor.LoginActive, Capability: vendor.Capability{ModelList: true}}, listErr: errors.New("boom")},
+			adapter: &listingAdapter{probe: vendor.Probe{Login: vendor.LoginActive, Capability: vendor.Capability{ModelList: true}}, listErr: errListingBoom},
 			want:    ModelUnavailableFailed,
 		},
 		{

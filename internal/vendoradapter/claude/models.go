@@ -13,6 +13,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
@@ -30,6 +31,12 @@ const listingModelValue = "default"
 // menu, not for a catalog dump.
 const maxListingModels = 1024
 
+// The stream-json formats of the session argv family, shared with start.go.
+const (
+	streamJSONInputFormat  = "stream-json"
+	streamJSONOutputFormat = "stream-json"
+)
+
 // listingMCPConfig is the empty strict MCP configuration of a listing spawn:
 // no MCP server of the user, of a plugin or of a project is started, because
 // no session exists (VR-04 governs sessions; the listing has none).
@@ -43,15 +50,16 @@ func BuildListingArgv(binary string) ([]string, error) {
 	if binary == "" {
 		return nil, errcode.New(errcode.InvalidArgument, "claude binary path is empty")
 	}
-	argv := []string{
+	argv := make([]string, 0, 14)
+	argv = append(argv,
 		binary,
 		"-p",
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
+		"--input-format", streamJSONInputFormat,
+		"--output-format", streamJSONOutputFormat,
 		"--verbose",
 		"--include-partial-messages",
 		"--replay-user-messages",
-	}
+	)
 	for _, arg := range argv[1:] {
 		if IsDenylistedFlag(arg) {
 			return nil, errcode.New(errcode.InvalidArgument, "claude: invalid argument")
@@ -94,14 +102,14 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 	}
 	dir, err := vendor.PrepareListingDir(a.ListingDir)
 	if err != nil {
-		return nil, err
+		return nil, errcode.Wrap(errcode.CodeOf(err), "claude listing directory", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, vendor.ListingTimeoutOr(a.ListingTimeout))
 	defer cancel()
 
 	listingID, err := vendor.ListingProcessID(a.IDs, a.Clock)
 	if err != nil {
-		return nil, err
+		return nil, errcode.Wrap(errcode.CodeOf(err), "claude listing identity", err)
 	}
 	argv, err := BuildListingArgv(path)
 	if err != nil {
@@ -121,24 +129,43 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 		Probe:         probe,
 	})
 	if err != nil {
-		return nil, vendor.SpawnListingError("claude", err)
+		return nil, spawnListingError(err)
 	}
 	// A blocking frame read only ever returns on I/O, so the deadline kills
 	// the process: stdout then reports EOF and the typed timeout surfaces.
 	stopOnDeadline := context.AfterFunc(ctx, func() {
-		_, _ = proc.Stop(context.WithoutCancel(ctx))
+		a.stopListing(ctx, proc)
 	})
 	defer stopOnDeadline()
+
 	models, listErr := a.collectModels(ctx, listingID, proc)
-	// The tree dies on every exit path; the caller's context may already be
-	// done, so the stop runs detached from it.
-	if _, stopErr := proc.Stop(context.WithoutCancel(ctx)); stopErr != nil {
-		slog.DebugContext(ctx, "claude listing stop error", "listing_id", listingID, "error_code", string(errcode.CodeOf(stopErr)))
-	}
+	a.stopListing(ctx, proc)
 	if listErr != nil {
 		return nil, listErr
 	}
 	return models, nil
+}
+
+// spawnListingError classifies a listing spawn failure the way the session
+// spawn does: a missing binary is not-found, an unexecutable one is
+// permission denied, anything else stays internal.
+func spawnListingError(err error) error {
+	switch {
+	case errors.Is(err, process.ErrBinaryNotFound):
+		return errcode.Wrap(errcode.NotFound, "spawn the claude listing process", err)
+	case errors.Is(err, process.ErrNotExecutable):
+		return errcode.Wrap(errcode.PermissionDenied, "spawn the claude listing process", err)
+	default:
+		return errcode.Wrap(errcode.Internal, "spawn the claude listing process", err)
+	}
+}
+
+// stopListing kills the listing process tree on every exit path; the caller's
+// context may already be done, so the stop runs detached from it.
+func (a *Adapter) stopListing(ctx context.Context, proc *process.Process) {
+	if _, err := proc.Stop(context.WithoutCancel(ctx)); err != nil {
+		slog.DebugContext(ctx, "claude listing stop error", "error_code", string(errcode.CodeOf(err)))
+	}
 }
 
 func (a *Adapter) listingClock() clock.Clock {
@@ -169,7 +196,7 @@ func (a *Adapter) collectModels(ctx context.Context, listingID string, proc *pro
 		line, err := reader.ReadLine()
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, vendor.ListingContextError("claude", ctx.Err())
+				return nil, listingContextError(ctx.Err())
 			}
 			return nil, errcode.Wrap(errcode.Internal, "read the claude listing frame", err)
 		}
@@ -184,6 +211,14 @@ func (a *Adapter) collectModels(ctx context.Context, listingID string, proc *pro
 		}
 		return listingModels(resp.Response.Response.Models), nil
 	}
+}
+
+// listingContextError maps a listing context end onto its typed error.
+func listingContextError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errcode.Wrap(errcode.DeadlineExceeded, "the claude model listing timed out", err)
+	}
+	return errcode.Wrap(errcode.Canceled, "the claude model listing was canceled", err)
 }
 
 // listingModels maps the vendor's entries: the alias entry named "default" is

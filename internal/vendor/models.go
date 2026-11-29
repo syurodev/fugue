@@ -7,7 +7,6 @@ package vendor
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
-	"github.com/syurodev/fugue/internal/process"
 )
 
 // Model is one selectable model of a vendor's own listing (FUG-125). ID and
@@ -97,26 +95,4 @@ func ListingTimeoutOr(d time.Duration) time.Duration {
 		return d
 	}
 	return DefaultListingTimeout
-}
-
-// SpawnListingError classifies a listing spawn failure: a missing binary is
-// the not_installed reason, an unexecutable one is permission denied, and
-// anything else stays internal. Nothing from the vendor passes through.
-func SpawnListingError(vendorName string, err error) error {
-	switch {
-	case errors.Is(err, process.ErrBinaryNotFound):
-		return errcode.Wrap(errcode.NotFound, "spawn the "+vendorName+" listing process", err)
-	case errors.Is(err, process.ErrNotExecutable):
-		return errcode.Wrap(errcode.PermissionDenied, "spawn the "+vendorName+" listing process", err)
-	default:
-		return errcode.Wrap(errcode.Internal, "spawn the "+vendorName+" listing process", err)
-	}
-}
-
-// ListingContextError maps a listing context end onto its typed error.
-func ListingContextError(vendorName string, err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return errcode.Wrap(errcode.DeadlineExceeded, "the "+vendorName+" model listing timed out", err)
-	}
-	return errcode.Wrap(errcode.Canceled, "the "+vendorName+" model listing was canceled", err)
 }

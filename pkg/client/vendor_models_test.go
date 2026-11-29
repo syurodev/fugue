@@ -22,7 +22,7 @@ func (f *vendorFake) ListVendorModels(_ context.Context, req *connect.Request[ve
 	return connect.NewResponse(f.modelsAnswer), nil
 }
 
-func TestListVendorModelsMapsTheListing(t *testing.T) {
+func TestListVendorModelsMapsTheModels(t *testing.T) {
 	t.Parallel()
 	fake := &vendorFake{modelsAnswer: &vendorsv1.ListVendorModelsResponse{
 		Models: []*vendorsv1.VendorModel{
@@ -42,26 +42,32 @@ func TestListVendorModelsMapsTheListing(t *testing.T) {
 	if got.Models[0].ID != "m-1" || got.Models[0].Label != "One" || !got.Models[0].IsDefault || got.Models[1].IsDefault {
 		t.Fatalf("models = %+v", got.Models)
 	}
+
 	fake.mu.Lock()
 	req := fake.modelsReq
 	fake.mu.Unlock()
 	if req.GetVendor() != vendorsv1.Vendor_VENDOR_CLAUDE || req.GetAccountId() != "" || req.GetRefresh() {
 		t.Fatalf("request = %+v, want the claude enum with the default account and no refresh", req)
 	}
+}
 
-	// An unavailable vendor maps the reason and the refresh flag.
-	fake.mu.Lock()
-	fake.modelsAnswer = &vendorsv1.ListVendorModelsResponse{UnavailableReason: client.ModelUnavailableLoggedOut, Refreshing: true}
-	fake.mu.Unlock()
-	got, err = c.ListVendorModels(testCtx(t), client.VendorCodex, "acc-1", true)
+func TestListVendorModelsMapsTheUnavailableState(t *testing.T) {
+	t.Parallel()
+	fake := &vendorFake{modelsAnswer: &vendorsv1.ListVendorModelsResponse{
+		UnavailableReason: client.ModelUnavailableLoggedOut, Refreshing: true,
+	}}
+	c := serveVendorFake(t, fake)
+
+	got, err := c.ListVendorModels(testCtx(t), client.VendorCodex, "acc-1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Models) != 0 || got.UnavailableReason != client.ModelUnavailableLoggedOut || !got.Refreshing {
 		t.Fatalf("got = %+v, want the logged-out reason with the refresh flag", got)
 	}
+
 	fake.mu.Lock()
-	req = fake.modelsReq
+	req := fake.modelsReq
 	fake.mu.Unlock()
 	if req.GetVendor() != vendorsv1.Vendor_VENDOR_CODEX || req.GetAccountId() != "acc-1" || !req.GetRefresh() {
 		t.Fatalf("request = %+v, want the codex enum with the account and the refresh", req)

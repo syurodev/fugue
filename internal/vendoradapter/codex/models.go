@@ -10,6 +10,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strconv"
 
@@ -36,14 +37,14 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 	}
 	dir, err := vendor.PrepareListingDir(a.ListingDir)
 	if err != nil {
-		return nil, err
+		return nil, errcode.Wrap(errcode.CodeOf(err), "codex listing directory", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, vendor.ListingTimeoutOr(a.ListingTimeout))
 	defer cancel()
 
 	listingID, err := vendor.ListingProcessID(a.IDs, a.Clock)
 	if err != nil {
-		return nil, err
+		return nil, errcode.Wrap(errcode.CodeOf(err), "codex listing identity", err)
 	}
 	probe := a.SystemdProbe
 	if probe == nil {
@@ -52,7 +53,7 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 	// The listing carries no bridge and no session token: ProbeEnv's §8
 	// allowlist is the whole environment (VR-E09).
 	proc, err := process.Spawn(ctx, &process.Options{
-		Argv:          []string{path, "app-server"},
+		Argv:          []string{path, AppServerArg},
 		Cwd:           dir,
 		Env:           ProbeEnv(a.HostEnv, home),
 		Clock:         a.listingClock(),
@@ -61,24 +62,43 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 		Probe:         probe,
 	})
 	if err != nil {
-		return nil, vendor.SpawnListingError("codex", err)
+		return nil, spawnListingError(err)
 	}
 	// A blocking frame read only ever returns on I/O, so the deadline kills
 	// the process: stdout then reports EOF and the typed timeout surfaces.
 	stopOnDeadline := context.AfterFunc(ctx, func() {
-		_, _ = proc.Stop(context.WithoutCancel(ctx))
+		a.stopListing(ctx, proc)
 	})
 	defer stopOnDeadline()
+
 	models, listErr := a.collectModels(ctx, proc)
-	// The tree dies on every exit path; the caller's context may already be
-	// done, so the stop runs detached from it.
-	if _, stopErr := proc.Stop(context.WithoutCancel(ctx)); stopErr != nil {
-		slog.DebugContext(ctx, "codex listing stop error", "listing_id", listingID, "error_code", string(errcode.CodeOf(stopErr)))
-	}
+	a.stopListing(ctx, proc)
 	if listErr != nil {
 		return nil, listErr
 	}
 	return models, nil
+}
+
+// stopListing kills the listing process tree on every exit path; the caller's
+// context may already be done, so the stop runs detached from it.
+func (a *Adapter) stopListing(ctx context.Context, proc *process.Process) {
+	if _, err := proc.Stop(context.WithoutCancel(ctx)); err != nil {
+		slog.DebugContext(ctx, "codex listing stop error", "error_code", string(errcode.CodeOf(err)))
+	}
+}
+
+// spawnListingError classifies a listing spawn failure the way the session
+// spawn does: a missing binary is not-found, an unexecutable one is
+// permission denied, anything else stays internal.
+func spawnListingError(err error) error {
+	switch {
+	case errors.Is(err, process.ErrBinaryNotFound):
+		return errcode.Wrap(errcode.NotFound, "spawn the codex listing process", err)
+	case errors.Is(err, process.ErrNotExecutable):
+		return errcode.Wrap(errcode.PermissionDenied, "spawn the codex listing process", err)
+	default:
+		return errcode.Wrap(errcode.Internal, "spawn the codex listing process", err)
+	}
 }
 
 func (a *Adapter) listingClock() clock.Clock {
@@ -93,42 +113,16 @@ func (a *Adapter) listingClock() clock.Clock {
 func (a *Adapter) collectModels(ctx context.Context, proc *process.Process) ([]vendor.Model, error) {
 	codec := NewCodec()
 	reader := proc.Stdout()
-	initID, raw, err := codec.NextRequest(MethodInitialize, InitializeParams{
-		ClientInfo:   ClientInfo{Name: "fugue", Version: "0.1.0"},
-		Capabilities: &InitializeCapabilities{ExperimentalAPI: true},
-	})
-	if err != nil {
-		return nil, errcode.Wrap(errcode.Internal, "encode the codex listing initialize", err)
-	}
-	if err := writeListingLine(ctx, proc, raw); err != nil {
-		return nil, err
-	}
-	if _, err := readListingResponse(ctx, codec, reader, initID); err != nil {
-		return nil, err
-	}
-	if raw, err := codec.EncodeNotification(MethodInitialized, nil); err != nil {
-		return nil, errcode.Wrap(errcode.Internal, "encode the codex listing initialized", err)
-	} else if err := writeListingLine(ctx, proc, raw); err != nil {
+	if err := a.listingInitialize(ctx, codec, proc, reader); err != nil {
 		return nil, err
 	}
 
 	models := make([]vendor.Model, 0, 16)
 	var cursor *string
-	for page := 0; page < maxListingPages; page++ {
-		id, raw, err := codec.NextRequest(MethodModelList, ModelListParams{Cursor: cursor})
-		if err != nil {
-			return nil, errcode.Wrap(errcode.Internal, "encode the codex model list request", err)
-		}
-		if err := writeListingLine(ctx, proc, raw); err != nil {
-			return nil, err
-		}
-		frame, err := readListingResponse(ctx, codec, reader, id)
+	for range maxListingPages {
+		resp, err := listingPage(ctx, codec, reader, proc, cursor)
 		if err != nil {
 			return nil, err
-		}
-		var resp ModelListResponse
-		if json.Unmarshal(frame.Result, &resp) != nil {
-			return nil, errcode.New(errcode.Internal, "the codex model list answer is not the recorded shape")
 		}
 		for i := range resp.Data {
 			model, keep := listingModel(&resp.Data[i])
@@ -145,6 +139,49 @@ func (a *Adapter) collectModels(ctx context.Context, proc *process.Process) ([]v
 		cursor = resp.NextCursor
 	}
 	return models, nil
+}
+
+// listingInitialize conducts the initialize handshake and the initialized
+// notification the listing shares with the session handshake.
+func (a *Adapter) listingInitialize(ctx context.Context, codec *Codec, proc *process.Process, reader *process.LineReader) error {
+	id, raw, err := codec.NextRequest(MethodInitialize, InitializeParams{
+		ClientInfo:   ClientInfo{Name: "fugue", Version: "0.1.0"},
+		Capabilities: &InitializeCapabilities{ExperimentalAPI: true},
+	})
+	if err != nil {
+		return errcode.Wrap(errcode.Internal, "encode the codex listing initialize", err)
+	}
+	if writeErr := writeListingLine(proc, raw); writeErr != nil {
+		return writeErr
+	}
+	if _, readErr := readListingResponse(ctx, codec, reader, id); readErr != nil {
+		return readErr
+	}
+	notified, err := codec.EncodeNotification(MethodInitialized, nil)
+	if err != nil {
+		return errcode.Wrap(errcode.Internal, "encode the codex listing initialized", err)
+	}
+	return writeListingLine(proc, notified)
+}
+
+// listingPage requests one page and returns its answer.
+func listingPage(ctx context.Context, codec *Codec, reader *process.LineReader, proc *process.Process, cursor *string) (ModelListResponse, error) {
+	var resp ModelListResponse
+	id, raw, err := codec.NextRequest(MethodModelList, ModelListParams{Cursor: cursor})
+	if err != nil {
+		return resp, errcode.Wrap(errcode.Internal, "encode the codex model list request", err)
+	}
+	if writeErr := writeListingLine(proc, raw); writeErr != nil {
+		return resp, writeErr
+	}
+	frame, err := readListingResponse(ctx, codec, reader, id)
+	if err != nil {
+		return resp, err
+	}
+	if json.Unmarshal(frame.Result, &resp) != nil {
+		return resp, errcode.New(errcode.Internal, "the codex model list answer is not the recorded shape")
+	}
+	return resp, nil
 }
 
 // listingModel maps one vendor entry: hidden entries are dropped, and an
@@ -177,7 +214,7 @@ func readListingResponse(ctx context.Context, codec *Codec, reader *process.Line
 		frame, err := codec.ReadFrame(reader)
 		if err != nil {
 			if ctx.Err() != nil {
-				return Frame{}, vendor.ListingContextError("codex", ctx.Err())
+				return Frame{}, listingContextError(ctx.Err())
 			}
 			return Frame{}, errcode.Wrap(errcode.Internal, "read the codex listing frame", err)
 		}
@@ -191,7 +228,15 @@ func readListingResponse(ctx context.Context, codec *Codec, reader *process.Line
 	}
 }
 
-func writeListingLine(_ context.Context, proc *process.Process, raw []byte) error {
+// listingContextError maps a listing context end onto its typed error.
+func listingContextError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errcode.Wrap(errcode.DeadlineExceeded, "the codex model listing timed out", err)
+	}
+	return errcode.Wrap(errcode.Canceled, "the codex model listing was canceled", err)
+}
+
+func writeListingLine(proc *process.Process, raw []byte) error {
 	if err := proc.WriteLine(raw); err != nil {
 		return errcode.Wrap(errcode.Internal, "write to the codex listing process", err)
 	}

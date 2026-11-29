@@ -100,11 +100,13 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 func assertClaudeCapability(t *testing.T, capability vendor.Capability) {
 	t.Helper()
 	if !capability.PerRequestApproval || !capability.Interrupt || !capability.Steer || !capability.Resume ||
-		!capability.PartialDeltas || !capability.VendorSlashCommands || !capability.DirectQuota || !capability.Effort {
+		!capability.PartialDeltas || !capability.VendorSlashCommands || !capability.DirectQuota || !capability.Effort || !capability.ModelList {
 		t.Fatalf("capability = %+v", capability)
 	}
-	if capability.BlockAllToolCalls || capability.ModelList {
-		t.Fatalf("Claude adapter must not declare stage-B/unsupported capabilities: %+v", capability)
+	// ModelList came with the measured initialize.models surface (FUG-125);
+	// blocking every tool call stays the stage-B strict profile.
+	if capability.BlockAllToolCalls {
+		t.Fatalf("Claude adapter must not declare stage-B capabilities: %+v", capability)
 	}
 }
 
