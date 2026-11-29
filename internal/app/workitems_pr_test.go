@@ -144,10 +144,9 @@ func TestTHE09PRRefreshThrottleAndTopicEvent(t *testing.T) {
 	bin := writePRFakeGH(t, `
 case "$*" in
   *"auth status"*) exit 0 ;;
-  *"--head=`+testPRBranch+`"*)
+  *"--limit=100"*)
     printf '[{"number":128,"title":"`+testPRTitle+`","url":"`+testPRURL+`","state":"OPEN","isDraft":false,"headRefName":"`+testPRBranch+`","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"updatedAt":"2026-11-29T10:00:00Z"}]'
     ;;
-  *"--search=`+testPRKey+` in:title"*) printf '[]' ;;
 esac
 `)
 	f := startPRHostFixture(t, bin, 5*time.Second)
@@ -221,10 +220,9 @@ func TestTHE09PRLinkCreatedAndDismissedNotRelinked(t *testing.T) {
 	bin := writePRFakeGH(t, `
 case "$*" in
   *"auth status"*) exit 0 ;;
-  *"--head=`+testPRBranch+`"*)
+  *"--limit=100"*)
     printf '[{"number":128,"title":"`+testPRTitle+`","url":"`+testPRURL+`","state":"OPEN","isDraft":false,"headRefName":"`+testPRBranch+`","reviewDecision":"","statusCheckRollup":[],"updatedAt":"2026-11-29T10:00:00Z"}]'
     ;;
-  *"--search=`+testPRKey+` in:title"*) printf '[]' ;;
 esac
 `)
 	f := startPRHostFixture(t, bin, 5*time.Second)
@@ -278,10 +276,9 @@ func TestTHE09PRTitlesOmittedWhenVaultLocked(t *testing.T) {
 	bin := writePRFakeGH(t, `
 case "$*" in
   *"auth status"*) exit 0 ;;
-  *"--head=`+testPRBranch+`"*)
+  *"--limit=100"*)
     printf '[{"number":128,"title":"`+testPRTitle+`","url":"`+testPRURL+`","state":"OPEN","isDraft":false,"headRefName":"`+testPRBranch+`","reviewDecision":"","statusCheckRollup":[],"updatedAt":"2026-11-29T10:00:00Z"}]'
     ;;
-  *"--search=`+testPRKey+` in:title"*) printf '[]' ;;
 esac
 `)
 	f := startPRHostFixture(t, bin, 5*time.Second)
@@ -371,7 +368,7 @@ case "$PWD" in
   *repo1*) sleep 5 ;;
   *repo2*)
     case "$*" in
-      *"--search=`+testPRKey+` in:title"*)
+      *"--limit=100"*)
         printf '[{"number":128,"title":"`+testPRTitle+`","url":"`+testPRURL+`","state":"OPEN","isDraft":false,"headRefName":"`+testPRBranch+`","reviewDecision":"","statusCheckRollup":[],"updatedAt":"2026-11-29T10:00:00Z"}]'
         ;;
       *) printf '[]' ;;

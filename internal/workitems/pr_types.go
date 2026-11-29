@@ -9,6 +9,25 @@ import (
 
 const maxGitBranchBytes = 255
 
+// GHEnvAllowlist returns the host environment variable names passed through to
+// gh subprocesses (standard allowlist plus the user's own gh config/token vars).
+// Fugue never stores or logs these values.
+func GHEnvAllowlist() []string {
+	return []string{
+		"PATH",
+		"HOME",
+		"USER",
+		"LOGNAME",
+		"LANG",
+		"GH_CONFIG_DIR",
+		"XDG_CONFIG_HOME",
+		"GH_HOST",
+		"GH_TOKEN",
+		"GITHUB_TOKEN",
+		"GH_ENTERPRISE_TOKEN",
+	}
+}
+
 // PRReaderState describes the host's GitHub CLI availability and auth state (§6.3).
 type PRReaderState string
 

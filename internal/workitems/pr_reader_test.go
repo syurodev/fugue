@@ -36,7 +36,7 @@ func testGHEnv(t *testing.T) []string {
 	}
 }
 
-func TestTHE09GHReaderBranchAndKeyQueries(t *testing.T) {
+func TestTHE09GHReaderBranchAndRootListQueries(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	cwd := t.TempDir()
@@ -50,7 +50,7 @@ case "$*" in
 [{"number":128,"title":"feat(api): retry policy","url":"https://github.com/acme/backend/pull/128","state":"OPEN","isDraft":false,"headRefName":"feat/PROJ-123-retry","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"updatedAt":"2026-11-29T10:00:00Z"}]
 EOF
     ;;
-  *"--search=PROJ-123 in:title"*)
+  *"--limit=100"*)
     cat <<'EOF'
 [{"number":129,"title":"PROJ-123 follow-up","url":"https://github.com/acme/backend/pull/129","state":"MERGED","isDraft":true,"headRefName":"chore/followup","reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}],"updatedAt":"2026-11-29T11:00:00Z"}]
 EOF
@@ -90,12 +90,12 @@ esac
 		t.Fatalf("byBranch mismatch (-want +got):\n%s", diff)
 	}
 
-	byKey, err := reader.ListPRsByKey(ctx, cwd, "PROJ-123")
+	rootPRs, err := reader.ListRootPRs(ctx, cwd)
 	if err != nil {
-		t.Fatalf("ListPRsByKey: %v", err)
+		t.Fatalf("ListRootPRs: %v", err)
 	}
-	if len(byKey) != 1 || byKey[0].Number != 129 || byKey[0].CombinedCI != CombinedCIPending || !byKey[0].Draft {
-		t.Fatalf("byKey = %+v", byKey)
+	if len(rootPRs) != 1 || rootPRs[0].Number != 129 || rootPRs[0].CombinedCI != CombinedCIPending || !rootPRs[0].Draft {
+		t.Fatalf("rootPRs = %+v", rootPRs)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestTHE09GHReaderTimeoutMalformedAndNonGitHub(t *testing.T) {
 		t.Parallel()
 		slowBin := writeFakeGH(t, "sleep 5\n")
 		reader := NewGHPRReader(NewExecGHRunner(slowBin, testGHEnv(t), 50*time.Millisecond))
-		_, err := reader.ListPRsByKey(ctx, cwd, "PROJ-123")
+		_, err := reader.ListRootPRs(ctx, cwd)
 		if errcode.CodeOf(err) != errcode.DeadlineExceeded {
 			t.Fatalf("CodeOf(err) = %q, want %q (err=%v)", errcode.CodeOf(err), errcode.DeadlineExceeded, err)
 		}
@@ -202,9 +202,9 @@ func TestTHE09GHReaderTimeoutMalformedAndNonGitHub(t *testing.T) {
 		t.Parallel()
 		badBin := writeFakeGH(t, "printf '{not-json'\n")
 		reader := NewGHPRReader(NewExecGHRunner(badBin, testGHEnv(t), 5*time.Second))
-		_, err := reader.ListPRsByKey(ctx, cwd, "PROJ-123")
-		if err == nil || strings.Contains(err.Error(), "{not-json") {
-			t.Fatalf("expected error without raw stdout, got %v", err)
+		_, err := reader.ListRootPRs(ctx, cwd)
+		if !errors.Is(err, ErrGHMalformedOutput) || strings.Contains(err.Error(), "{not-json") {
+			t.Fatalf("expected ErrGHMalformedOutput without raw stdout, got %v", err)
 		}
 	})
 
@@ -212,7 +212,7 @@ func TestTHE09GHReaderTimeoutMalformedAndNonGitHub(t *testing.T) {
 		t.Parallel()
 		nonGHBin := writeFakeGH(t, "echo 'none of the git remotes configured for this repository point to a known GitHub host' >&2\nexit 1\n")
 		reader := NewGHPRReader(NewExecGHRunner(nonGHBin, testGHEnv(t), 5*time.Second))
-		_, err := reader.ListPRsByKey(ctx, cwd, "PROJ-123")
+		_, err := reader.ListRootPRs(ctx, cwd)
 		if !errors.Is(err, ErrGHNotGitHubRepo) {
 			t.Fatalf("err = %v, want ErrGHNotGitHubRepo", err)
 		}
@@ -231,12 +231,6 @@ func TestTHE09GHReaderRefusesUnsafeArgsBeforeExec(t *testing.T) {
 	for _, b := range unsafeBranches {
 		if _, err := reader.ListPRsByBranch(ctx, cwd, b); err == nil {
 			t.Fatalf("ListPRsByBranch(%q) unexpectedly succeeded", b)
-		}
-	}
-	unsafeKeys := []string{"", "--evil", "proj-1", "PROJ-0", "PROJ-1;rm", "A-12345678"}
-	for _, k := range unsafeKeys {
-		if _, err := reader.ListPRsByKey(ctx, cwd, k); err == nil {
-			t.Fatalf("ListPRsByKey(%q) unexpectedly succeeded", k)
 		}
 	}
 	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {

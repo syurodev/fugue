@@ -104,7 +104,7 @@ func initWorkItemsSubsystem(
 		return nil, nil, werr
 	}
 	wiObs := newWorkItemsObserver(base, hp.rt.workitems, hp.rt.workspaces, vs, v)
-	ghEnv := process.FilterEnv(deps.VendorHostEnv, process.DefaultAllowlist(), nil, nil)
+	ghEnv := process.FilterEnv(deps.VendorHostEnv, workitems.GHEnvAllowlist(), nil, nil)
 	ghRunner := workitems.NewExecGHRunner(deps.GHBinary, ghEnv, deps.GHTimeout)
 	prRefresher := newWorkItemsPRRefresher(base, hp.rt.workitems, hp.rt.workspaces, deps.Clock, workitems.NewGHPRReader(ghRunner), wiObs)
 	hp.rt.workitemsService.SetPRRefresher(prRefresher)

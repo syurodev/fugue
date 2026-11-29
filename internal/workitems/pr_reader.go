@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,6 +15,9 @@ const ghPRJSONFields = "number,title,url,state,isDraft,headRefName,reviewDecisio
 
 // ErrGHNotGitHubRepo indicates a workspace root has no GitHub remote or is not a git repo.
 var ErrGHNotGitHubRepo = errors.New("root is not a GitHub repository")
+
+// ErrGHMalformedOutput indicates `gh pr list` returned invalid JSON.
+var ErrGHMalformedOutput = errors.New("malformed gh pr list JSON")
 
 // GHPRReader queries pull requests and auth state through a GHRunner.
 type GHPRReader struct {
@@ -45,6 +49,11 @@ func (r *GHPRReader) AuthStatus(ctx context.Context, cwd string) (PRReaderState,
 	return PRReaderStateOK, nil
 }
 
+// ListRootPRs lists up to 100 recent PRs in the repository at cwd.
+func (r *GHPRReader) ListRootPRs(ctx context.Context, cwd string) ([]PullRequest, error) {
+	return r.runPRListQuery(ctx, cwd, "--limit=100")
+}
+
 // ListPRsByBranch queries PRs whose head branch matches branch after validating
 // the ref name before any subprocess execution.
 func (r *GHPRReader) ListPRsByBranch(ctx context.Context, cwd, branch string) ([]PullRequest, error) {
@@ -52,15 +61,6 @@ func (r *GHPRReader) ListPRsByBranch(ctx context.Context, cwd, branch string) ([
 		return nil, err
 	}
 	return r.runPRListQuery(ctx, cwd, "--head="+branch)
-}
-
-// ListPRsByKey queries PRs whose title contains key after validating that key
-// is a Jira key or local board key before any subprocess execution.
-func (r *GHPRReader) ListPRsByKey(ctx context.Context, cwd, key string) ([]PullRequest, error) {
-	if err := ValidateWorkItemQueryKey(key); err != nil {
-		return nil, err
-	}
-	return r.runPRListQuery(ctx, cwd, "--search="+key+" in:title")
 }
 
 func (r *GHPRReader) runPRListQuery(ctx context.Context, cwd, filterFlag string) ([]PullRequest, error) {
@@ -114,11 +114,11 @@ type ghCheckRollupEl struct {
 }
 
 // ParseGHPRList decodes the JSON array produced by `gh pr list --json ...`.
-// Malformed JSON returns a typed error without echoing untrusted output.
+// Malformed JSON returns a typed error wrapping ErrGHMalformedOutput without echoing untrusted output.
 func ParseGHPRList(data []byte) ([]PullRequest, error) {
 	var raw []ghPRWire
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, errcode.New(errcode.Internal, "malformed gh pr list JSON")
+		return nil, fmt.Errorf("%w", ErrGHMalformedOutput)
 	}
 	out := make([]PullRequest, 0, len(raw))
 	for i := range raw {

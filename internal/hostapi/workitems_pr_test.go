@@ -21,7 +21,7 @@ func writeFakePRRPCGH(t *testing.T) string {
 set -eu
 case "$*" in
   *"auth status"*) exit 0 ;;
-  *"--search=PAY-1 in:title"*)
+  *"--limit=100"*)
     printf '[{"number":55,"title":"PAY-1 rpc PR","url":"https://github.com/acme/web/pull/55","state":"OPEN","isDraft":false,"headRefName":"feat/PAY-1","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"updatedAt":"2026-11-29T10:00:00Z"}]'
     ;;
   *) printf '[]' ;;

@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
-	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,8 +19,9 @@ import (
 
 const (
 	workItemPRRefreshTTL      = 60 * time.Second
+	workItemPRAuthTTL         = 5 * time.Minute
 	workItemPRRefreshMaxItems = 200
-	workItemPRQueueCap        = 512
+	workItemPRQueueCap        = 64
 )
 
 // RefreshWorkItemsResult reports which items were scheduled for background PR
@@ -38,6 +38,12 @@ type workItemPRCacheEntry struct {
 	fetchedAt time.Time
 }
 
+type workItemPRRootCacheEntry struct {
+	prs       []workitems.PullRequest
+	nonGitHub bool
+	fetchedAt time.Time
+}
+
 type workItemsPRRefresher struct {
 	store      *workitems.Store
 	workspaces *WorkspaceService
@@ -45,15 +51,17 @@ type workItemsPRRefresher struct {
 	reader     *workitems.GHPRReader
 	observer   *workItemsObserver
 
-	queue    chan string
+	queue    chan []string
 	stopCh   chan struct{}
 	stopOnce sync.Once
 	task     *supervise.Task
 
-	mu          sync.RWMutex
-	entries     map[string]workItemPRCacheEntry
-	inFlight    map[string]struct{}
-	readerState workitems.PRReaderState
+	mu            sync.RWMutex
+	entries       map[string]workItemPRCacheEntry
+	rootCache     map[string]workItemPRRootCacheEntry
+	inFlight      map[string]struct{}
+	readerState   workitems.PRReaderState
+	authCheckedAt time.Time
 
 	timeouts         atomic.Int64
 	malformedOutputs atomic.Int64
@@ -82,9 +90,10 @@ func newWorkItemsPRRefresher(
 		clk:         clk,
 		reader:      reader,
 		observer:    observer,
-		queue:       make(chan string, workItemPRQueueCap),
+		queue:       make(chan []string, workItemPRQueueCap),
 		stopCh:      make(chan struct{}),
 		entries:     make(map[string]workItemPRCacheEntry),
+		rootCache:   make(map[string]workItemPRRootCacheEntry),
 		inFlight:    make(map[string]struct{}),
 		readerState: initState,
 	}
@@ -112,8 +121,8 @@ func (r *workItemsPRRefresher) run(ctx context.Context) error {
 			return nil
 		case <-r.stopCh:
 			return nil
-		case itemID := <-r.queue:
-			r.refreshItem(ctx, itemID)
+		case batch := <-r.queue:
+			r.refreshBatch(ctx, batch)
 		}
 	}
 }
@@ -168,7 +177,7 @@ func (r *workItemsPRRefresher) Schedule(itemIDs []string) (RefreshWorkItemsResul
 			PRReaderHint:  workitems.PRReaderHint(workitems.PRReaderStateGHMissing),
 		}, nil
 	}
-	scheduled, skipped, state := r.enqueueFreshlyStale(uniqueIDs)
+	scheduled, skipped, state := r.enqueueBatch(uniqueIDs)
 	return RefreshWorkItemsResult{
 		Scheduled:     scheduled,
 		SkippedFresh:  skipped,
@@ -177,19 +186,21 @@ func (r *workItemsPRRefresher) Schedule(itemIDs []string) (RefreshWorkItemsResul
 	}, nil
 }
 
-func (r *workItemsPRRefresher) enqueueFreshlyStale(uniqueIDs []string) (scheduled, skipped []string, state workitems.PRReaderState) {
+func (r *workItemsPRRefresher) enqueueBatch(uniqueIDs []string) (scheduled, skipped []string, state workitems.PRReaderState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	now := r.clk.Now().UTC()
+	var toQueue []string
 	for _, id := range uniqueIDs {
 		if r.isFreshOrInFlightLocked(id, now) {
 			skipped = append(skipped, id)
 			continue
 		}
-		if r.tryEnqueueLocked(id) {
-			scheduled = append(scheduled, id)
-		}
+		toQueue = append(toQueue, id)
+	}
+	if len(toQueue) > 0 && r.tryEnqueueBatchLocked(toQueue) {
+		scheduled = toQueue
 	}
 	return scheduled, skipped, r.readerState
 }
@@ -202,83 +213,206 @@ func (r *workItemsPRRefresher) isFreshOrInFlightLocked(id string, now time.Time)
 	return ok && now.Sub(entry.fetchedAt) < workItemPRRefreshTTL
 }
 
-func (r *workItemsPRRefresher) tryEnqueueLocked(id string) bool {
+func (r *workItemsPRRefresher) tryEnqueueBatchLocked(batch []string) bool {
 	select {
 	case <-r.stopCh:
 		return false
 	default:
 	}
 	select {
-	case r.queue <- id:
-		r.inFlight[id] = struct{}{}
+	case r.queue <- batch:
+		for _, id := range batch {
+			r.inFlight[id] = struct{}{}
+		}
 		return true
 	default:
-		r.dropped.Add(1)
-		slog.Warn("workitems pr refresh queue full; dropping item",
+		r.dropped.Add(int64(len(batch)))
+		slog.Warn("workitems pr refresh queue full; dropping batch",
 			"error_code", string(errcode.Unavailable),
-			"item_id", id,
+			"count", len(batch),
 			"dropped", r.dropped.Load(),
 		)
 		return false
 	}
 }
 
-func deduplicateItemIDs(itemIDs []string) ([]string, error) {
-	seen := make(map[string]struct{}, len(itemIDs))
-	out := make([]string, 0, len(itemIDs))
-	for _, raw := range itemIDs {
-		id := strings.TrimSpace(raw)
-		if id == "" {
-			return nil, errcode.New(errcode.InvalidArgument, "item_id must not be empty")
+func (r *workItemsPRRefresher) refreshBatch(ctx context.Context, itemIDs []string) {
+	defer r.clearInFlightBatch(itemIDs)
+
+	loaded := r.loadBatchItems(ctx, itemIDs)
+	if len(loaded) == 0 {
+		return
+	}
+	authCwd, hasRoots := firstBatchRootPath(loaded)
+	if !hasRoots {
+		r.stampAndEmitBatch(ctx, loaded, nil)
+		return
+	}
+	authState, authErr := r.ensureAuthState(ctx, authCwd)
+	if authErr != nil {
+		r.recordRootFailure(ctx, "", authErr)
+		r.stampBatchFailureThrottle(loaded)
+		return
+	}
+	if authState != workitems.PRReaderStateOK {
+		r.stampAndEmitBatch(ctx, loaded, nil)
+		return
+	}
+
+	rootResults := r.fetchUniqueRoots(ctx, loaded)
+	for i := range loaded {
+		prs := r.matchItemPRs(ctx, &loaded[i], rootResults)
+		r.storeAndEmit(ctx, loaded[i].item.ItemID, prs)
+	}
+}
+
+func (r *workItemsPRRefresher) ensureAuthState(ctx context.Context, cwd string) (workitems.PRReaderState, error) {
+	now := r.clk.Now().UTC()
+	r.mu.RLock()
+	if !r.authCheckedAt.IsZero() && now.Sub(r.authCheckedAt) < workItemPRAuthTTL {
+		state := r.readerState
+		r.mu.RUnlock()
+		return state, nil
+	}
+	r.mu.RUnlock()
+
+	authState, authErr := r.reader.AuthStatus(ctx, cwd)
+	if authErr != nil {
+		return workitems.PRReaderStateOK, errcode.Wrap(errcode.CodeOf(authErr), "check gh auth status", authErr)
+	}
+	r.mu.Lock()
+	r.readerState = authState
+	r.authCheckedAt = r.clk.Now().UTC()
+	r.mu.Unlock()
+	return authState, nil
+}
+
+func (r *workItemsPRRefresher) fetchUniqueRoots(ctx context.Context, loaded []batchWorkItem) map[string]rootFetchResult {
+	groups := collectUniqueRoots(loaded)
+	results := make(map[string]rootFetchResult, len(groups))
+	for cleanPath, group := range groups {
+		results[cleanPath] = r.fetchOrReuseRoot(ctx, group)
+	}
+	return results
+}
+
+func (r *workItemsPRRefresher) fetchOrReuseRoot(ctx context.Context, group *uniqueRootGroup) rootFetchResult {
+	now := r.clk.Now().UTC()
+	r.mu.RLock()
+	cached, ok := r.rootCache[group.cleanPath]
+	r.mu.RUnlock()
+	if ok && now.Sub(cached.fetchedAt) < workItemPRRefreshTTL {
+		return rootFetchResult{prs: cached.prs, nonGitHub: cached.nonGitHub}
+	}
+
+	prs, err := r.reader.ListRootPRs(ctx, group.rawPath)
+	if err != nil {
+		if errors.Is(err, workitems.ErrGHNotGitHubRepo) {
+			r.mu.Lock()
+			r.rootCache[group.cleanPath] = workItemPRRootCacheEntry{nonGitHub: true, fetchedAt: r.clk.Now().UTC()}
+			r.mu.Unlock()
+			return rootFetchResult{nonGitHub: true}
 		}
-		if _, ok := seen[id]; ok {
+		r.recordRootFailure(ctx, "", err)
+		return rootFetchResult{failed: true}
+	}
+
+	r.mu.Lock()
+	r.rootCache[group.cleanPath] = workItemPRRootCacheEntry{prs: slices.Clone(prs), fetchedAt: r.clk.Now().UTC()}
+	r.mu.Unlock()
+
+	for _, wsID := range group.workspaceIDs {
+		for i := range prs {
+			r.observer.ObservePR(ctx, wsID, &prs[i])
+		}
+	}
+	return rootFetchResult{prs: prs}
+}
+
+func (r *workItemsPRRefresher) matchItemPRs(
+	ctx context.Context,
+	bw *batchWorkItem,
+	rootResults map[string]rootFetchResult,
+) []workitems.PullRequest {
+	byKey := make(map[prDedupKey]workitems.PullRequest)
+	itemKey := bw.item.Key()
+
+	for _, root := range bw.roots {
+		res := rootResults[filepath.Clean(root.Path)]
+		if res.nonGitHub || res.failed {
 			continue
 		}
-		seen[id] = struct{}{}
-		out = append(out, id)
+		linked := collectLinkedRootBranches(&bw.item, root)
+		curBranch, hasCur := matchingCurrentBranch(root.Path, itemKey)
+		seenHeads := make(map[string]struct{}, len(res.prs))
+
+		for i := range res.prs {
+			pr := &res.prs[i]
+			if pr.HeadRefName != "" {
+				seenHeads[pr.HeadRefName] = struct{}{}
+			}
+			if prMatchesItem(pr, itemKey, bw.known, bw.sites, linked, curBranch, hasCur) {
+				mergeOnePR(byKey, pr)
+			}
+		}
+
+		r.fetchMissingLinkedBranches(ctx, bw, root, linked, seenHeads, byKey)
 	}
-	return out, nil
+	return sortPRs(byKey)
 }
 
-func (r *workItemsPRRefresher) refreshItem(ctx context.Context, itemID string) {
-	defer r.clearInFlight(itemID)
-
-	item, ws, ok := r.loadItemAndWorkspace(ctx, itemID)
-	if !ok {
-		return
+func (r *workItemsPRRefresher) fetchMissingLinkedBranches(
+	ctx context.Context,
+	bw *batchWorkItem,
+	root workspace.Root,
+	linked []string,
+	seenHeads map[string]struct{},
+	byKey map[prDedupKey]workitems.PullRequest,
+) {
+	for _, branch := range linked {
+		if _, found := seenHeads[branch]; found {
+			continue
+		}
+		prs, err := r.reader.ListPRsByBranch(ctx, root.Path, branch)
+		if err != nil {
+			if !errors.Is(err, workitems.ErrGHNotGitHubRepo) {
+				r.recordRootFailure(ctx, bw.item.ItemID, err)
+			}
+			continue
+		}
+		for i := range prs {
+			r.observer.ObservePR(ctx, bw.item.WorkspaceID, &prs[i])
+			mergeOnePR(byKey, &prs[i])
+		}
 	}
-	roots := selectWorkItemRoots(&item, ws)
-	if len(roots) == 0 {
-		r.storeAndEmit(ctx, itemID, nil)
-		return
-	}
-	authState, authErr := r.reader.AuthStatus(ctx, roots[0].Path)
-	if authErr != nil {
-		r.recordRootFailure(ctx, itemID, authErr)
-		return
-	}
-	r.setReaderState(authState)
-	if authState != workitems.PRReaderStateOK {
-		r.storeAndEmit(ctx, itemID, nil)
-		return
-	}
-	prs := r.fetchPRsAcrossRoots(ctx, &item, roots)
-	for i := range prs {
-		r.observer.ObservePR(ctx, item.WorkspaceID, &prs[i])
-	}
-	r.storeAndEmit(ctx, itemID, prs)
 }
 
-func (r *workItemsPRRefresher) clearInFlight(itemID string) {
+func (r *workItemsPRRefresher) clearInFlightBatch(itemIDs []string) {
 	r.mu.Lock()
-	delete(r.inFlight, itemID)
+	for _, id := range itemIDs {
+		delete(r.inFlight, id)
+	}
 	r.mu.Unlock()
 }
 
-func (r *workItemsPRRefresher) setReaderState(state workitems.PRReaderState) {
+func (r *workItemsPRRefresher) stampBatchFailureThrottle(loaded []batchWorkItem) {
+	now := r.clk.Now().UTC()
 	r.mu.Lock()
-	r.readerState = state
+	for i := range loaded {
+		id := loaded[i].item.ItemID
+		prev := r.entries[id]
+		r.entries[id] = workItemPRCacheEntry{
+			prs:       prev.prs,
+			fetchedAt: now,
+		}
+	}
 	r.mu.Unlock()
+}
+
+func (r *workItemsPRRefresher) stampAndEmitBatch(ctx context.Context, loaded []batchWorkItem, prs []workitems.PullRequest) {
+	for i := range loaded {
+		r.storeAndEmit(ctx, loaded[i].item.ItemID, prs)
+	}
 }
 
 func (r *workItemsPRRefresher) storeAndEmit(ctx context.Context, itemID string, prs []workitems.PullRequest) {
@@ -297,77 +431,6 @@ func (r *workItemsPRRefresher) storeAndEmit(ctx context.Context, itemID string, 
 	}
 }
 
-func (r *workItemsPRRefresher) loadItemAndWorkspace(
-	ctx context.Context,
-	itemID string,
-) (workitems.WorkItem, *workspace.Workspace, bool) {
-	item, err := r.store.GetWorkItem(ctx, itemID)
-	if err != nil {
-		r.rootErrors.Add(1)
-		slog.WarnContext(ctx, "workitems pr refresh failed loading item",
-			"error_code", string(errcode.CodeOf(err)),
-			"item_id", itemID,
-			"errors", r.rootErrors.Load(),
-		)
-		return workitems.WorkItem{}, nil, false
-	}
-	ws, err := r.workspaces.domain.GetWorkspace(ctx, item.WorkspaceID)
-	if err != nil {
-		r.rootErrors.Add(1)
-		slog.WarnContext(ctx, "workitems pr refresh failed loading workspace",
-			"error_code", string(errcode.CodeOf(err)),
-			"item_id", itemID,
-			"errors", r.rootErrors.Load(),
-		)
-		return workitems.WorkItem{}, nil, false
-	}
-	return item, ws, true
-}
-
-func (r *workItemsPRRefresher) fetchPRsAcrossRoots(
-	ctx context.Context,
-	item *workitems.WorkItem,
-	roots []workspace.Root,
-) []workitems.PullRequest {
-	byKey := make(map[prDedupKey]workitems.PullRequest)
-	itemKey := item.Key()
-	for _, root := range roots {
-		found, err := r.fetchRootPRs(ctx, item, root, itemKey)
-		if err != nil {
-			if !errors.Is(err, workitems.ErrGHNotGitHubRepo) {
-				r.recordRootFailure(ctx, item.ItemID, err)
-			}
-			continue
-		}
-		mergePRMap(byKey, found)
-	}
-	return sortPRs(byKey)
-}
-
-func (r *workItemsPRRefresher) fetchRootPRs(
-	ctx context.Context,
-	item *workitems.WorkItem,
-	root workspace.Root,
-	itemKey string,
-) ([]workitems.PullRequest, error) {
-	var collected []workitems.PullRequest
-	for _, branch := range collectRootBranches(item, root, itemKey) {
-		prs, err := r.reader.ListPRsByBranch(ctx, root.Path, branch)
-		if err != nil {
-			return nil, errcode.Wrap(errcode.CodeOf(err), "list prs by branch", err)
-		}
-		collected = append(collected, prs...)
-	}
-	if itemKey != "" {
-		prs, err := r.reader.ListPRsByKey(ctx, root.Path, itemKey)
-		if err != nil {
-			return nil, errcode.Wrap(errcode.CodeOf(err), "list prs by key", err)
-		}
-		collected = append(collected, prs...)
-	}
-	return collected, nil
-}
-
 func (r *workItemsPRRefresher) recordRootFailure(ctx context.Context, itemID string, err error) {
 	code := errcode.CodeOf(err)
 	switch {
@@ -378,7 +441,7 @@ func (r *workItemsPRRefresher) recordRootFailure(ctx context.Context, itemID str
 			"item_id", itemID,
 			"timeouts", n,
 		)
-	case strings.Contains(err.Error(), "malformed"):
+	case errors.Is(err, workitems.ErrGHMalformedOutput):
 		n := r.malformedOutputs.Add(1)
 		slog.WarnContext(ctx, "workitems gh root returned malformed JSON",
 			"error_code", string(code),
@@ -393,99 +456,4 @@ func (r *workItemsPRRefresher) recordRootFailure(ctx context.Context, itemID str
 			"errors", n,
 		)
 	}
-}
-
-func selectWorkItemRoots(item *workitems.WorkItem, ws *workspace.Workspace) []workspace.Root {
-	if ws == nil || len(ws.Roots) == 0 {
-		return nil
-	}
-	if len(item.Roots) == 0 {
-		return slices.Clone(ws.Roots)
-	}
-	byName := make(map[string]workspace.Root, len(ws.Roots))
-	for _, r := range ws.Roots {
-		byName[r.Name] = r
-	}
-	out := make([]workspace.Root, 0, len(item.Roots))
-	for _, name := range item.Roots {
-		if r, ok := byName[name]; ok {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-func collectRootBranches(item *workitems.WorkItem, root workspace.Root, itemKey string) []string {
-	seen := make(map[string]struct{})
-	var out []string
-	prefix := root.Name + ":"
-	for i := range item.Links {
-		lnk := &item.Links[i]
-		if lnk.TargetKind != workitems.TargetBranch || lnk.State != workitems.LinkStateLinked {
-			continue
-		}
-		if branch, ok := strings.CutPrefix(lnk.TargetRef, prefix); ok && branch != "" {
-			if _, dup := seen[branch]; !dup {
-				seen[branch] = struct{}{}
-				out = append(out, branch)
-			}
-		}
-	}
-	if cur, ok := workitems.ReadGitBranch(root.Path); ok && branchMatchesKey(cur, itemKey) {
-		if _, dup := seen[cur]; !dup {
-			out = append(out, cur)
-		}
-	}
-	return out
-}
-
-func branchMatchesKey(branch, itemKey string) bool {
-	if branch == "" || itemKey == "" {
-		return false
-	}
-	proj := workitems.ProjectFromKey(itemKey)
-	if proj == "" {
-		return false
-	}
-	for _, m := range workitems.DetectKeys(branch, workitems.NewKnownProjects(proj), nil) {
-		if m.Key == itemKey {
-			return true
-		}
-	}
-	return false
-}
-
-type prDedupKey struct {
-	repo   string
-	number int
-}
-
-func mergePRMap(dst map[prDedupKey]workitems.PullRequest, src []workitems.PullRequest) {
-	for i := range src {
-		pr := src[i]
-		k := prDedupKey{repo: pr.Repo, number: pr.Number}
-		if prev, exists := dst[k]; !exists || pr.UpdatedAt.After(prev.UpdatedAt) {
-			dst[k] = pr
-		}
-	}
-}
-
-func sortPRs(m map[prDedupKey]workitems.PullRequest) []workitems.PullRequest {
-	if len(m) == 0 {
-		return nil
-	}
-	out := make([]workitems.PullRequest, 0, len(m))
-	for k := range m {
-		out = append(out, m[k])
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
-			return out[i].UpdatedAt.After(out[j].UpdatedAt)
-		}
-		if out[i].Repo != out[j].Repo {
-			return out[i].Repo < out[j].Repo
-		}
-		return out[i].Number < out[j].Number
-	})
-	return out
 }

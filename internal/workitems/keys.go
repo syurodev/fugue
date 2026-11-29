@@ -27,7 +27,6 @@ type KeyMatch struct {
 
 var (
 	keyPrefixRegexp = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,5}$`)
-	localBoardExact = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,5}-[1-9][0-9]{0,6}$`)
 	jiraKeyExact    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$`)
 	jiraKeySearch   = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}`)
 	browseURLSearch = regexp.MustCompile(`https://([A-Za-z0-9.-]+)/browse/([A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6})`)
@@ -47,22 +46,6 @@ func ValidateJiraKey(key string) error {
 		return errInvalidKey("jira key must match [A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}")
 	}
 	return nil
-}
-
-// ValidateBoardKey checks that key matches a local board key [A-Z][A-Z0-9]{0,5}-[1-9][0-9]{0,6}.
-func ValidateBoardKey(key string) error {
-	if !localBoardExact.MatchString(key) {
-		return errInvalidKey("board key must match [A-Z][A-Z0-9]{0,5}-[1-9][0-9]{0,6}")
-	}
-	return nil
-}
-
-// ValidateWorkItemQueryKey checks that key is either a valid Jira key or a valid local board key.
-func ValidateWorkItemQueryKey(key string) error {
-	if ValidateJiraKey(key) == nil || ValidateBoardKey(key) == nil {
-		return nil
-	}
-	return errInvalidKey("work item key must be a valid Jira or local board key")
 }
 
 // DefaultKeyPrefix derives the default uppercase initials prefix (at most 6
