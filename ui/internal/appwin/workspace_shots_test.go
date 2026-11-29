@@ -143,9 +143,12 @@ func openSettingsShot(sc *screens, scene string) {
 	sc.dlg.set.folders.typedOpen = false
 	switch scene {
 	case shotWsSetErr:
-		// The first row carries the state: at 125% the third row's extra
-		// block falls below the dialog's scroll fold.
-		sc.dlg.set.folders.rows[0].err = "the path sits inside another folder of this workspace"
+		// A real failing state: an added row the host refused. The error
+		// rides the row it belongs to and Save stays enabled for the retry;
+		// the row sits first, since at 125% a later row's extra line falls
+		// below the dialog's scroll fold.
+		sc.dlg.set.folders.addPath("/srv/repos/kong-outbound-dup")
+		sc.dlg.set.folders.rows[3].err = "this folder is inside another folder of this workspace"
 	case shotWsSetRemove:
 		sc.dlg.set.beginRemove(0)
 	}

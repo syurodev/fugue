@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
+	toml "github.com/pelletier/go-toml/v2"
 
 	workspacev1 "github.com/syurodev/fugue/pkg/pb/fugue/workspace/v1"
 )
@@ -51,6 +53,11 @@ func (e *WorkspaceConfigConflictError) Unwrap() error { return e.Cause }
 func (e *WorkspaceConfigConflictError) Is(target error) bool {
 	return target == ErrWorkspaceConfigChanged
 }
+
+// ErrWorkspaceConfigNamePatch refuses a name patch whose line edit would
+// change more than the name: a quoted `"name"` key, a multi-line string
+// holding a `name = …` line, or any other key the edit disturbed.
+var ErrWorkspaceConfigNamePatch = errors.New("the workspace name patch would change more than the name")
 
 // WorkspaceConfigValidationError reports a strict decode or validation
 // rejection from UpdateWorkspaceConfig, carrying the offending key and
@@ -194,6 +201,20 @@ var (
 	errWorkspaceNameControl = errors.New("the workspace name carries control characters")
 )
 
+// checkPatchName applies the rules the host applies to a typed value: the
+// name is not empty and carries no control characters.
+func checkPatchName(name string) error {
+	if strings.TrimSpace(name) == "" {
+		return errWorkspaceNameEmpty
+	}
+	for i := range len(name) {
+		if name[i] < 0x20 || name[i] == 0x7f {
+			return errWorkspaceNameControl
+		}
+	}
+	return nil
+}
+
 // PatchConfigName returns a copy of the workspace's raw TOML whose top-level
 // name key holds name; a file without the key gains it as the first line.
 // Every other byte stays as it was, so posting the result through
@@ -201,15 +222,14 @@ var (
 // verbatim, and the name is not a policy key, so the change never sends the
 // workspace into the pending policy-confirmation state. A name that is empty
 // or carries control characters is refused, the same rules the host applies
-// to a typed value.
+// to a typed value. The line edit is verified before it is returned: both
+// the original and the patched bytes must decode, the patched name must be
+// the new name, and every other top-level key and table must be unchanged —
+// a quoted `"name"` key or a multi-line string holding a `name = …` line is
+// refused with ErrWorkspaceConfigNamePatch, never half-applied.
 func PatchConfigName(rawTOML []byte, name string) ([]byte, error) {
-	if strings.TrimSpace(name) == "" {
-		return nil, errWorkspaceNameEmpty
-	}
-	for i := range len(name) {
-		if name[i] < 0x20 || name[i] == 0x7f {
-			return nil, errWorkspaceNameControl
-		}
+	if err := checkPatchName(name); err != nil {
+		return nil, err
 	}
 	encoded := "name = " + quoteTOMLString(name)
 	lines := strings.Split(strings.ReplaceAll(string(rawTOML), "\r\n", "\n"), "\n")
@@ -223,10 +243,41 @@ func PatchConfigName(rawTOML []byte, name string) ([]byte, error) {
 		}
 		if rest, ok := strings.CutPrefix(trimmed, "name"); ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), "=") {
 			lines[i] = encoded
-			return []byte(strings.Join(lines, "\n")), nil
+			patched := []byte(strings.Join(lines, "\n"))
+			if err := verifyOnlyNameChanged(rawTOML, patched, name); err != nil {
+				return nil, err
+			}
+			return patched, nil
 		}
 	}
-	return []byte(encoded + "\n" + strings.Join(lines, "\n")), nil
+	patched := []byte(encoded + "\n" + strings.Join(lines, "\n"))
+	if err := verifyOnlyNameChanged(rawTOML, patched, name); err != nil {
+		return nil, err
+	}
+	return patched, nil
+}
+
+// verifyOnlyNameChanged decodes the original and the patched TOML and
+// accepts the patch only when the patched name is the new name and every
+// other top-level key and table is unchanged.
+func verifyOnlyNameChanged(original, patched []byte, name string) error {
+	var before, after map[string]any
+	if err := toml.Unmarshal(original, &before); err != nil {
+		return fmt.Errorf("%w: the original does not decode: %w", ErrWorkspaceConfigNamePatch, err)
+	}
+	if err := toml.Unmarshal(patched, &after); err != nil {
+		return fmt.Errorf("%w: the patched bytes do not decode: %w", ErrWorkspaceConfigNamePatch, err)
+	}
+	got, ok := after["name"].(string)
+	if !ok || got != name {
+		return fmt.Errorf("%w: the patched name is %q", ErrWorkspaceConfigNamePatch, got)
+	}
+	delete(before, "name")
+	delete(after, "name")
+	if !reflect.DeepEqual(before, after) {
+		return fmt.Errorf("%w: another key changed", ErrWorkspaceConfigNamePatch)
+	}
+	return nil
 }
 
 // quoteTOMLString renders s as a single-line TOML basic string.

@@ -229,14 +229,22 @@ func (mut *Mutation) postRoot(ctx context.Context, c MutatorClient, errp *error)
 }
 
 // postRename changes the workspace's name through its raw config: the
-// current config is read first (the compare-and-swap hash and the raw TOML
-// ride the read), only the name line is patched, and the result posts behind
-// the read's hash through the same compare-and-swap path the settings screen
-// uses (FUG-120). The failure lands on *errp, so post wraps it once.
+// current config is read first (the raw TOML rides the read), only the name
+// line is patched, and the result posts behind the read's hash through the
+// same compare-and-swap path the settings screen uses (FUG-120). The read is
+// also the compare-and-swap check: a workspace that changed elsewhere since
+// the dialog read its detail answers the same stale error the host returns
+// for a refused compare-and-swap, so the step fails before anything is
+// posted and the dialog shows its top error with Reload. The failure lands
+// on *errp, so post wraps it once.
 func (mut *Mutation) postRename(ctx context.Context, c MutatorClient, errp *error) (hash string) {
 	ws, err := c.Workspace(ctx, mut.WorkspaceID)
 	if err != nil {
 		*errp = err
+		return ""
+	}
+	if ws.ConfigHash != mut.ExpectedHash {
+		*errp = client.ErrWorkspaceConfigChanged
 		return ""
 	}
 	raw, err := client.PatchConfigName(ws.RawTOML, mut.Name)
@@ -244,7 +252,7 @@ func (mut *Mutation) postRename(ctx context.Context, c MutatorClient, errp *erro
 		*errp = err
 		return ""
 	}
-	ws, err = c.UpdateWorkspaceConfig(ctx, mut.WorkspaceID, raw, ws.ConfigHash)
+	ws, err = c.UpdateWorkspaceConfig(ctx, mut.WorkspaceID, raw, mut.ExpectedHash)
 	*errp = err
 	return ws.ConfigHash
 }

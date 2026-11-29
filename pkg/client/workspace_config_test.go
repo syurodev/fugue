@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/google/go-cmp/cmp"
+	toml "github.com/pelletier/go-toml/v2"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/syurodev/fugue/pkg/client"
@@ -449,3 +450,50 @@ func TestPatchConfigNameChangesOnlyTheNameLine(t *testing.T) {
 
 // nil2Name builds the control-character name the refusal test plays.
 func nil2Name() string { return "bad\x00name" }
+
+// TestPatchConfigNameVerifiesTheLineEdit pins the patch's verification
+// (FUG-120 round 2): a quoted `"name"` key and a multi-line string holding a
+// `name = …` line are refused with ErrWorkspaceConfigNamePatch and nothing
+// is patched; a file without the key and a CRLF file still patch cleanly,
+// changing nothing but the name.
+func TestPatchConfigNameVerifiesTheLineEdit(t *testing.T) {
+	t.Parallel()
+
+	// A quoted key is the same TOML key: inserting a bare `name` beside it
+	// would make the file undecodable, so the patch is refused.
+	raw := []byte("\"name\" = \"alpha\"\n[session]\nteams = true\n")
+	if _, err := client.PatchConfigName(raw, "beta"); !errors.Is(err, client.ErrWorkspaceConfigNamePatch) {
+		t.Fatalf("quoted-key patch err = %v, want ErrWorkspaceConfigNamePatch", err)
+	}
+
+	// A multi-line string whose body holds a `name = …` line must not be
+	// edited in place of the key: the string comes first, so the naive line
+	// scan would rewrite its body and leave the real key alone.
+	raw = []byte("notes = \"\"\"\nname = \"x\"\n\"\"\"\nname = \"alpha\"\n[session]\nteams = true\n")
+	got, err := client.PatchConfigName(raw, "beta")
+	if !errors.Is(err, client.ErrWorkspaceConfigNamePatch) {
+		t.Fatalf("multi-line patch err = %v, got %q, want ErrWorkspaceConfigNamePatch", err, got)
+	}
+
+	// A file without the key gains it at the top; every other key is intact.
+	got, err = client.PatchConfigName([]byte("[session]\nteams = true\n"), "gamma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "name = \"gamma\"\n[session]\nteams = true\n"; string(got) != want {
+		t.Fatalf("inserted TOML = %q, want %q", got, want)
+	}
+
+	// A CRLF file patches cleanly: the name changes, the rest decodes equal.
+	got, err = client.PatchConfigName([]byte("name = \"alpha\"\r\n[session]\r\nteams = true\r\n"), "beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after map[string]any
+	if err := toml.Unmarshal(got, &after); err != nil {
+		t.Fatalf("patched CRLF does not decode: %v", err)
+	}
+	if after["name"] != "beta" || after["session"] == nil {
+		t.Fatalf("patched CRLF = %v, want the new name and the session table", after)
+	}
+}

@@ -20,6 +20,7 @@ const (
 	callUpdateRoot = "update-root"
 	callRead       = "read"
 	callSaveConfig = "save-config"
+	renameNewName  = "new"
 )
 
 type recordingClient struct {
@@ -308,8 +309,9 @@ func TestMutatorChainsTheHashEachChangeReturned(t *testing.T) {
 
 // TestMutatorRenameReadsPatchesThenPosts pins the rename's host path
 // (FUG-120): the config is read first, only the name line of its raw TOML is
-// changed, the result posts behind the read's hash, and the answer's hash
-// comes back for the chain's next step. A failed read posts no config.
+// changed, a read hash matching the mutation's hash posts the config with
+// that hash, and the answer's hash comes back for the chain's next step. A
+// failed read posts no config.
 func TestMutatorRenameReadsPatchesThenPosts(t *testing.T) {
 	t.Parallel()
 	raw := "# tier three\nname = \"old\"\n[session]\nteams = true\n"
@@ -323,7 +325,7 @@ func TestMutatorRenameReadsPatchesThenPosts(t *testing.T) {
 	m.Start(ctx)
 	defer m.Stop()
 
-	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: "new", ExpectedHash: "h0"})
+	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: renameNewName, ExpectedHash: chainCreatedHash})
 	res := waitResult(t, m)
 	if res.Err != nil {
 		t.Fatalf("the rename failed: %v", res.Err)
@@ -334,8 +336,9 @@ func TestMutatorRenameReadsPatchesThenPosts(t *testing.T) {
 	if want := "# tier three\nname = \"new\"\n[session]\nteams = true\n"; string(rec.savedTOML) != want {
 		t.Fatalf("saved TOML = %q, want %q", rec.savedTOML, want)
 	}
+	// The matching read hash is the compare-and-swap the config posts with.
 	if rec.savedHash != chainCreatedHash {
-		t.Fatalf("saved hash = %q, want the read's %q", rec.savedHash, chainCreatedHash)
+		t.Fatalf("saved hash = %q, want the mutation's %q", rec.savedHash, chainCreatedHash)
 	}
 	if res.NewHash != chainAddedHash {
 		t.Fatalf("NewHash = %q, want %q", res.NewHash, chainAddedHash)
@@ -343,9 +346,41 @@ func TestMutatorRenameReadsPatchesThenPosts(t *testing.T) {
 
 	// A failed read stops before any config post.
 	rec.calls, rec.err = nil, errUnknownMutation
-	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: "new", ExpectedHash: "h0"})
+	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: renameNewName, ExpectedHash: chainCreatedHash})
 	res = waitResult(t, m)
 	if !errors.Is(res.Err, errUnknownMutation) || res.NewHash != "" || len(rec.calls) != 1 {
 		t.Fatalf("failed read = (calls %v, err %v, hash %q), want one call, the error, no hash", rec.calls, res.Err, res.NewHash)
+	}
+}
+
+// TestMutatorRenameRefusesAStaleReadHash pins the rename's own
+// compare-and-swap check (FUG-120 round 2): a workspace that changed
+// elsewhere since the dialog read its detail fails the step with the same
+// typed stale error the host returns for a refused compare-and-swap, and no
+// config is posted.
+func TestMutatorRenameRefusesAStaleReadHash(t *testing.T) {
+	t.Parallel()
+	rec := &recordingClient{
+		read: client.Workspace{
+			ID: "w", RawTOML: []byte("name = \"old\"\n"), ConfigHash: chainAddedHash,
+		},
+		created: client.Workspace{ID: "w", ConfigHash: "hash-should-not-post"},
+	}
+	m := NewMutator(func() MutatorClient { return rec })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Stop()
+
+	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: renameNewName, ExpectedHash: chainCreatedHash})
+	res := waitResult(t, m)
+	if !errors.Is(res.Err, client.ErrWorkspaceConfigChanged) {
+		t.Fatalf("stale read error = %v, want ErrWorkspaceConfigChanged", res.Err)
+	}
+	if len(rec.calls) != 1 || rec.calls[0] != callRead {
+		t.Fatalf("client calls = %v, want the read alone", rec.calls)
+	}
+	if res.NewHash != "" {
+		t.Fatalf("NewHash = %q, want none", res.NewHash)
 	}
 }

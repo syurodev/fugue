@@ -24,18 +24,19 @@ import (
 const (
 	// testSetName and testSetHashDet are the three-root detail's name and
 	// hash; the rest are the hashes the save-chain steps script.
-	testSetName     = "fsap"
-	testSetHashDet  = "hash-fsap"
-	testSetHash1    = "hash-set-1"
-	testSetHash2    = "hash-set-2"
-	testSetHash3    = "hash-set-3"
-	testSetHash4    = "hash-set-4"
-	testSetHash5    = "hash-set-5"
-	testSetNextName = "fsap-next"
-	testSetDocsNext = "docs-next"
-	testSetRootDocs = "docs"
-	testSetDocsPath = "/srv/repos/docs"
-	testSetAPIPath  = "/srv/repos/api"
+	testSetName      = "fsap"
+	testSetHashDet   = "hash-fsap"
+	testSetHash1     = "hash-set-1"
+	testSetHash2     = "hash-set-2"
+	testSetHash3     = "hash-set-3"
+	testSetHash4     = "hash-set-4"
+	testSetHash5     = "hash-set-5"
+	testSetNextName  = "fsap-next"
+	testSetHashFresh = "hash-fresh"
+	testSetDocsNext  = "docs-next"
+	testSetRootDocs  = "docs"
+	testSetDocsPath  = "/srv/repos/docs"
+	testSetAPIPath   = "/srv/repos/api"
 )
 
 // errSetStale is the typed stale-hash answer the save chain tests play;
@@ -224,6 +225,10 @@ func TestSettingsDialogPartwayFailureKeepsRowErrorAndRetryResumes(t *testing.T) 
 	}
 	if got := f.rows[0].err; got == "" {
 		t.Fatal("the failing row shows no error")
+	}
+	// Save stays enabled after the failure: retry must remain possible.
+	if !sc.dlg.set.changed() {
+		t.Fatal("the failed step disabled Save")
 	}
 
 	rec.updateErr = nil
@@ -431,10 +436,9 @@ func TestSettingsDialogStaleHashShowsTopErrorAndReloadRefills(t *testing.T) {
 	// re-arms on its own.
 	feedEvent(sc, workspace.EventConfigChanged, topicSummary(t, workspace.Summary{ID: "w1", Name: testSetName, ConfigRevision: 2}))
 	fresh := wsSettingsDetail()
-	fresh.ConfigHash, fresh.ConfigRevision = "hash-fresh", 2
+	fresh.ConfigHash, fresh.ConfigRevision = testSetHashFresh, 2
 	fresh.Generation = sc.workspaces.Generation("w1")
 	sc.workspaces.ApplyDetail(fresh)
-
 	if !sc.dlg.set.reload(sc) {
 		t.Fatal("reload did not run with a fresh detail present")
 	}
@@ -444,13 +448,86 @@ func TestSettingsDialogStaleHashShowsTopErrorAndReloadRefills(t *testing.T) {
 	if sc.dlg.set.name.Text() != testSetName || sc.dlg.set.changed() {
 		t.Fatalf("reload left name %q with changes %v, want the fresh detail's", sc.dlg.set.name.Text(), sc.dlg.set.changed())
 	}
+	res = reloadAndSave(t, sc, rec, fresh)
+	if res.Mutation.ExpectedHash != fresh.ConfigHash {
+		t.Fatalf("save after reload = %+v, want the fresh detail's hash", res.Mutation)
+	}
+	if sc.dlg.set.dialog.IsOpen() {
+		t.Fatal("the settings dialog outlived its save")
+	}
+}
 
+// reloadAndSave finishes a stale-dialog test: the fake answers the fresh
+// read, Save reposts the rename, and the result is folded into the window.
+func reloadAndSave(t *testing.T, sc *screens, rec *recordingMutatorClient, fresh *workspace.Detail) workspace.MutResult {
+	t.Helper()
 	rec.renameErr = nil
+	// The refreshed read now carries the fresh hash the chain re-opened on.
+	rec.readRes = client.Workspace{ID: "w1", ConfigHash: fresh.ConfigHash, RawTOML: []byte("name = \"" + testSetName + "\"\n")}
+	rec.renameRes = client.Workspace{ID: "w1", ConfigHash: testSetHash1}
+	sc.dlg.set.name.SetText(testSetNextName)
+	sc.dlg.set.submit(sc)
+	res := waitMutResult(t, sc.wsMut)
+	res.NewHash = testSetHash1
+	sc.update(nil, nil, nil, []workspace.MutResult{res})
+	return res
+}
+
+// TestSettingsDialogRenameStaleReadShowsTopErrorAndReload pins the rename's
+// own compare-and-swap check (FUG-120 round 2): when the config the
+// rename reads no longer carries the hash the chain opened with, the step
+// fails as stale before posting, the dialog shows the host's stale message
+// at the top, and Reload refills from the refreshed detail so Save then
+// posts against the fresh hash.
+func TestSettingsDialogRenameStaleReadShowsTopErrorAndReload(t *testing.T) {
+	t.Parallel()
+	sc, _ := newTestScreens(t)
+	rec := &recordingMutatorClient{
+		// The read answers a workspace that changed elsewhere since the
+		// detail landed: its hash differs from the chain's hash.
+		readRes: client.Workspace{ID: "w1", ConfigHash: "hash-elsewhere", RawTOML: []byte("name = \"" + testSetName + "\"\n")},
+	}
+	startTestMutator(t, sc, rec)
+	det := wsSettingsDetail()
+	openSettingsOn(t, sc, det)
+
+	sc.dlg.set.name.SetText(testSetNextName)
+	sc.dlg.set.submit(sc)
+	res := waitMutResult(t, sc.wsMut)
+	sc.update(nil, nil, nil, []workspace.MutResult{res})
+
+	if !sc.dlg.set.dialog.IsOpen() {
+		t.Fatal("the settings dialog closed on the stale read")
+	}
+	if sc.dlg.set.topErr == "" {
+		t.Fatal("the stale read is not shown at the top")
+	}
+	if sc.dlg.set.nameErr != "" {
+		t.Fatalf("the stale read landed under the name field as %q", sc.dlg.set.nameErr)
+	}
+	if len(rec.calls) != 0 {
+		t.Fatalf("a stale read posted %+v, want nothing", rec.calls)
+	}
+	if !sc.dlg.set.changed() {
+		t.Fatal("the stale step disabled Save")
+	}
+
+	// The refreshed detail lands; Reload refills the dialog from it, and
+	// Save then posts the rename with the fresh hash.
+	fresh := wsSettingsDetail()
+	fresh.ConfigHash, fresh.ConfigRevision = testSetHashFresh, 2
+	fresh.Generation = sc.workspaces.Generation("w1")
+	sc.workspaces.ApplyDetail(fresh)
+
+	if !sc.dlg.set.reload(sc) {
+		t.Fatal("reload did not run with a fresh detail present")
+	}
+	rec.readRes = client.Workspace{ID: "w1", ConfigHash: testSetHashFresh, RawTOML: []byte("name = \"" + testSetName + "\"\n")}
 	rec.renameRes = client.Workspace{ID: "w1", ConfigHash: testSetHash1}
 	sc.dlg.set.name.SetText(testSetNextName)
 	sc.dlg.set.submit(sc)
 	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.ExpectedHash != fresh.ConfigHash {
+	if res.Mutation.Kind != workspace.MutRename || res.Mutation.ExpectedHash != fresh.ConfigHash {
 		t.Fatalf("save after reload = %+v, want the fresh detail's hash", res.Mutation)
 	}
 	res.NewHash = testSetHash1
