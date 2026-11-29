@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/workitems"
 	"github.com/syurodev/fugue/internal/workspace"
 )
@@ -53,7 +56,9 @@ type SetWorkItemRootsCommand struct {
 
 type workitemCreateDedupEntry struct {
 	fingerprint string
-	item        workitems.WorkItem
+	done        chan struct{}
+	itemID      string
+	err         error
 }
 
 type workitemsRootChecker struct {
@@ -99,7 +104,7 @@ type WorkitemsService struct {
 	clk        clock.Clock
 
 	mu       sync.Mutex
-	dedup    map[string]workitemCreateDedupEntry
+	dedup    map[string]*workitemCreateDedupEntry
 	dedupOrd []string
 }
 
@@ -124,8 +129,28 @@ func NewWorkitemsService(
 		store:      store,
 		workspaces: workspaces,
 		clk:        clk,
-		dedup:      make(map[string]workitemCreateDedupEntry),
+		dedup:      make(map[string]*workitemCreateDedupEntry),
 	}, nil
+}
+
+func initWorkItems(hp *HostProcess, store *storage.Store, v *vault.Service, deps *HostDeps) error {
+	wiStore, err := workitems.NewStore(store.DB(), v, deps.Clock, deps.IDs, &workitemsRootChecker{workspaces: hp.rt.workspaces.domain}, nil)
+	if err != nil {
+		if serr := store.Close(); serr != nil {
+			return errcode.Wrap(errcode.Internal, "create workitems store", errors.Join(err, serr))
+		}
+		return errcode.Wrap(errcode.CodeOf(err), "create workitems store", err)
+	}
+	wiSvc, err := NewWorkitemsService(wiStore, hp.rt.workspaces, hp.rt.hub, deps.Clock)
+	if err != nil {
+		if serr := store.Close(); serr != nil {
+			return errcode.Wrap(errcode.Internal, "create workitems service", errors.Join(err, serr))
+		}
+		return err
+	}
+	hp.rt.workitems = wiStore
+	hp.rt.workitemsService = wiSvc
+	return nil
 }
 
 func requireWorkitemsLocalPrincipal(principal string) error {
@@ -160,7 +185,7 @@ func (s *WorkitemsService) GetWorkItem(ctx context.Context, principal, itemID st
 	return item, wrapWorkitemsErr("get work item", err)
 }
 
-// CreateLocalWorkItem creates a local work item with command_id deduplication.
+// CreateLocalWorkItem creates a local work item with concurrency-safe command_id deduplication.
 // Workspace name and tasks.key_prefix are resolved from the workspace service.
 func (s *WorkitemsService) CreateLocalWorkItem(ctx context.Context, cmd *CreateLocalWorkItemCommand) (workitems.WorkItem, error) {
 	if cmd == nil {
@@ -174,16 +199,47 @@ func (s *WorkitemsService) CreateLocalWorkItem(ctx context.Context, cmd *CreateL
 	}
 	fp := createLocalFingerprint(cmd)
 
+	replayed, hit, entry, err := s.acquireCreateDedup(ctx, cmd.CommandID, fp)
+	if err != nil || hit {
+		return replayed, err
+	}
+
+	item, createErr := s.createLocalItemUncached(ctx, cmd)
+	s.finishCreateDedup(cmd.CommandID, entry, item.ItemID, createErr)
+	if createErr != nil {
+		return workitems.WorkItem{}, createErr
+	}
+	return item, nil
+}
+
+func (s *WorkitemsService) acquireCreateDedup(
+	ctx context.Context,
+	commandID, fp string,
+) (workitems.WorkItem, bool, *workitemCreateDedupEntry, error) {
 	s.mu.Lock()
-	if prev, ok := s.dedup[cmd.CommandID]; ok {
+	if prev, ok := s.dedup[commandID]; ok {
 		s.mu.Unlock()
 		if prev.fingerprint != fp {
-			return workitems.WorkItem{}, errcode.New(errcode.InvalidArgument, "command_id was already used for a different create work item command")
+			return workitems.WorkItem{}, false, nil, errcode.New(errcode.InvalidArgument, "command_id was already used for a different create work item command")
 		}
-		return prev.item, nil
+		select {
+		case <-prev.done:
+		case <-ctx.Done():
+			return workitems.WorkItem{}, false, nil, errcode.Wrap(errcode.CodeOf(ctx.Err()), "wait for create local work item", ctx.Err())
+		}
+		if prev.err != nil {
+			return workitems.WorkItem{}, false, nil, prev.err
+		}
+		item, err := s.store.GetWorkItem(ctx, prev.itemID)
+		return item, true, nil, wrapWorkitemsErr("replay create local work item", err)
 	}
+	entry := &workitemCreateDedupEntry{fingerprint: fp, done: make(chan struct{})}
+	s.dedup[commandID] = entry
 	s.mu.Unlock()
+	return workitems.WorkItem{}, false, entry, nil
+}
 
+func (s *WorkitemsService) createLocalItemUncached(ctx context.Context, cmd *CreateLocalWorkItemCommand) (workitems.WorkItem, error) {
 	if strings.TrimSpace(cmd.WorkspaceID) == "" {
 		return workitems.WorkItem{}, errcode.New(errcode.InvalidArgument, "workspace_id is required")
 	}
@@ -201,8 +257,26 @@ func (s *WorkitemsService) CreateLocalWorkItem(ctx context.Context, cmd *CreateL
 	if err != nil {
 		return workitems.WorkItem{}, wrapWorkitemsErr("create local work item", err)
 	}
-	s.rememberDedup(cmd.CommandID, &workitemCreateDedupEntry{fingerprint: fp, item: item})
 	return item, nil
+}
+
+func (s *WorkitemsService) finishCreateDedup(commandID string, entry *workitemCreateDedupEntry, itemID string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		entry.err = err
+		delete(s.dedup, commandID)
+		close(entry.done)
+		return
+	}
+	entry.itemID = itemID
+	s.dedupOrd = append(s.dedupOrd, commandID)
+	for len(s.dedupOrd) > workitemsDedupCapacity {
+		oldest := s.dedupOrd[0]
+		s.dedupOrd = s.dedupOrd[1:]
+		delete(s.dedup, oldest)
+	}
+	close(entry.done)
 }
 
 // DismissLink marks a link as dismissed with source=manual.
@@ -373,20 +447,6 @@ func (s *WorkitemsService) RestoreWorkItem(
 	}
 	item, err := s.store.RestoreWorkItem(ctx, itemID, expectedRevision)
 	return item, wrapWorkitemsErr("restore work item", err)
-}
-
-func (s *WorkitemsService) rememberDedup(commandID string, entry *workitemCreateDedupEntry) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, exists := s.dedup[commandID]; !exists {
-		s.dedupOrd = append(s.dedupOrd, commandID)
-	}
-	s.dedup[commandID] = *entry
-	for len(s.dedupOrd) > workitemsDedupCapacity {
-		oldest := s.dedupOrd[0]
-		s.dedupOrd = s.dedupOrd[1:]
-		delete(s.dedup, oldest)
-	}
 }
 
 func createLocalFingerprint(cmd *CreateLocalWorkItemCommand) string {

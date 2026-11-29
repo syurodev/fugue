@@ -21,7 +21,6 @@ import (
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 	"github.com/syurodev/fugue/internal/vendoradapter/codex"
 	"github.com/syurodev/fugue/internal/vendorstore"
-	"github.com/syurodev/fugue/internal/workitems"
 )
 
 // initVendor composes the vendor runtime on the host store: the vault (locked
@@ -58,19 +57,16 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	if err != nil {
 		return errors.Join(err, vs.Close())
 	}
+	if werr := initWorkItems(hp, store, v, deps); werr != nil {
+		return errors.Join(werr, transcripts.Close(), vs.Close())
+	}
 	sessions, err := composeVendorSessions(ctx, base, hp, vs, transcripts, v, deps)
 	if err != nil {
 		return errors.Join(err, transcripts.Close(), vs.Close())
 	}
 	hp.vault = v
 	hp.vaultRef.Store(v)
-	var unregisterVaultGuard func()
-	if hp.rt.interactions != nil {
-		owner := hp.rt.interactions.owner
-		unregisterVaultGuard = v.RegisterLockGuard(func(snap vault.Snapshot) {
-			hp.onVaultLockState(owner, snap)
-		})
-	}
+	unregisterVaultGuard := registerVendorVaultGuard(hp, v)
 	hp.rt.transcripts = transcripts
 	hp.vendorStore = vs
 	hp.closeVendor = func() error {
@@ -92,6 +88,16 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	return nil
 }
 
+func registerVendorVaultGuard(hp *HostProcess, v *vault.Service) func() {
+	if hp.rt.interactions == nil {
+		return nil
+	}
+	owner := hp.rt.interactions.owner
+	return v.RegisterLockGuard(func(snap vault.Snapshot) {
+		hp.onVaultLockState(owner, snap)
+	})
+}
+
 func initTranscriptsAndSecrets(base context.Context, hp *HostProcess, store *storage.Store, vs *vendorstore.Store, v *vault.Service, deps *HostDeps) (*Transcripts, error) {
 	secStore := secretstore.New(store.DB(), v, deps.Clock, deps.IDs)
 	secSvc, err := NewSecretService(secStore, hp.rt.hub, deps.Clock)
@@ -99,16 +105,6 @@ func initTranscriptsAndSecrets(base context.Context, hp *HostProcess, store *sto
 		return nil, err
 	}
 	hp.rt.secretService = secSvc
-	wiStore, err := workitems.NewStore(store.DB(), v, deps.Clock, deps.IDs, &workitemsRootChecker{workspaces: hp.rt.workspaces.domain}, nil)
-	if err != nil {
-		return nil, errcode.Wrap(errcode.CodeOf(err), "create workitems store", err)
-	}
-	wiSvc, err := NewWorkitemsService(wiStore, hp.rt.workspaces, hp.rt.hub, deps.Clock)
-	if err != nil {
-		return nil, err
-	}
-	hp.rt.workitems = wiStore
-	hp.rt.workitemsService = wiSvc
 	transcripts, err := NewTranscripts(base, TranscriptDeps{
 		Store:       vs,
 		Hub:         hp.rt.hub,
