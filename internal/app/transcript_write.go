@@ -128,7 +128,21 @@ func (t *Transcripts) storeItem(ctx context.Context, session string, expectedSeq
 	if t.deps.WorkItemObserver != nil {
 		t.deps.WorkItemObserver.ObserveTranscriptItem(session, item)
 	}
+	t.logItemCommitted(ctx, session, string(item.Kind), metadata.Tool, len(content))
 	return nil
+}
+
+func (t *Transcripts) logItemCommitted(ctx context.Context, session, kind, toolName string, contentBytes int) {
+	logger := t.deps.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.DebugContext(ctx, "transcript item committed",
+		"session_id", session,
+		"kind", kind,
+		"tool_name", toolName,
+		"content_bytes", contentBytes,
+	)
 }
 
 // classifyStoreError wraps the store's rejection for the caller. The typed

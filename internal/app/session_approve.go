@@ -217,6 +217,7 @@ func (s *SessionToolService) awaitAndTakeRelayed(ctx context.Context, binding Se
 	if err != nil {
 		return approveChoice{}, false
 	}
+	s.logApprovalRelayed(ctx, binding.SessionID, req.toolUseID, req.toolName)
 	resolved, err := s.interactions.awaitResolvedUntil(ctx, ticket.RequestID, s.tokens.watch(binding))
 	if err != nil || resolved == nil || !resolved.Resolved {
 		if _, invErr := s.interactions.owner.InvalidateOperation(opID); invErr != nil {
@@ -234,7 +235,11 @@ func (s *SessionToolService) awaitAndTakeRelayed(ctx context.Context, binding Se
 	if err != nil {
 		return s.fallbackRelayedTombstone(err, binding, opID, req)
 	}
-	return translateRelayedOutcome(delivered)
+	choice, ok := translateRelayedOutcome(delivered)
+	if ok {
+		s.logApprovalAllowed(ctx, binding.SessionID, req.toolUseID, req.toolName, choice.allow)
+	}
+	return choice, ok
 }
 
 func (s *SessionToolService) fallbackRelayedTombstone(err error, binding SessionBinding, opID string, req *parsedApproveArgs) (approveChoice, bool) {

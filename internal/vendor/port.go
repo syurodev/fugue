@@ -2,6 +2,7 @@ package vendor
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"unicode"
 
@@ -56,6 +57,7 @@ type Probe struct {
 	Version        string
 	VersionTested  bool
 	VersionWarning string
+	TestedRange    string
 	Login          LoginState
 	Capability     Capability
 }
@@ -93,6 +95,10 @@ type StartSpec struct {
 	// OnSpawned, when set, runs as soon as the session process has spawned (PID
 	// and start token known) and before the adapter waits for the handshake.
 	OnSpawned func(PeerOwner)
+	// Logger receives metadata-only runtime logs for this session; nil uses slog.Default().
+	Logger *slog.Logger
+	// FrameTap, when non-nil, receives raw vendor I/O frames for opt-in tracing.
+	FrameTap process.FrameTap
 }
 
 // PeerOwner reports whether an OS process belongs to a spawned vendor

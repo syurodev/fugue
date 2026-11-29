@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -122,6 +123,7 @@ func initTranscriptsAndSecrets(
 		Clock:            deps.Clock,
 		KnownValues:      secStore.KnownValues,
 		WorkItemObserver: wiObs,
+		Logger:           slog.Default(),
 	})
 	if err != nil {
 		return nil, err
@@ -228,10 +230,21 @@ func composeVendorSessionManager(
 		}
 		return hp.rt.teamProposals.SessionEndSettled(sessionID)
 	}
+	hostCfgReader := globalHostConfigReader(hp.rt.workspaces)
+	vendorTrace := false
+	if hostCfg, cfgErr := hostCfgReader(ctx); cfgErr == nil {
+		vendorTrace = hostCfg.VendorTrace
+	}
+	if vendorTrace {
+		traceDir := filepath.Join(deps.DataDir, "logs", vendorTraceDirName)
+		slog.WarnContext(ctx, "vendor trace is on; raw vendor I/O is written to "+traceDir+"; for testing only")
+	}
 	return NewVendorSessions(base, &VendorSessionDeps{
 		Store: topicNotifyingStore{Store: vs, topic: topic}, Transcripts: transcripts,
 		Adapter: adapter, Adapters: adapters, Accounts: accounts,
-		HostResources: hp.rt.hostResources, HostConfig: globalHostConfigReader(hp.rt.workspaces),
+		HostResources: hp.rt.hostResources, HostConfig: hostCfgReader,
+		DataDir:     deps.DataDir,
+		VendorTrace: vendorTrace,
 		TeamsConfig: globalOrWorkspaceTeamsConfigReader(hp.rt.workspaces),
 		HasPendingApproval: func(sessionID string) bool {
 			return hp.rt.interactions != nil && hp.rt.interactions.owner.HasPendingForSession(sessionID)

@@ -369,7 +369,13 @@ func (s *AccountsService) publishLogin(p LoginProgress, latest bool) {
 	}
 	if _, err := s.hub.Publish(TopicLogin, Event{Type: EventLoginProgress, Key: p.Vendor, Payload: payload, LatestForKey: latest}); err != nil {
 		s.log().Warn("publish a login event", "code", errcode.CodeOf(err))
+		return
 	}
+	s.log().Info("vendor login progress",
+		"account_id", vendor.DefaultAccountID,
+		"vendor", p.Vendor,
+		"state", p.State,
+	)
 }
 
 // loginSnapshot is the `login` topic snapshot: the running attempts. It reads

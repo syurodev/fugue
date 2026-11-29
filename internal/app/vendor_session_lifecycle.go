@@ -65,6 +65,7 @@ func (a *vendorSessionActor) persistClose(ctx context.Context, reason vendor.Clo
 			return err
 		}
 		delete(a.turns, a.turnID)
+		a.logTurnEnd(context.WithoutCancel(ctx), a.turnID, outcome)
 		a.state = next
 		a.turnID = ""
 	}
@@ -78,6 +79,7 @@ func (a *vendorSessionActor) persistClose(ctx context.Context, reason vendor.Clo
 	}); err != nil {
 		return err
 	}
+	a.logSessionStop(context.WithoutCancel(ctx), string(reason), status)
 	a.state = closedState
 	a.finished = true
 	return nil
@@ -126,6 +128,7 @@ func (a *vendorSessionActor) exitState(ctx context.Context) (vendor.State, error
 		if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorTurnEnded, TurnID: a.turnID, Outcome: vendorstore.OutcomeUnknown}); err != nil {
 			return next, err
 		}
+		a.logTurnEnd(ctx, a.turnID, vendorstore.OutcomeUnknown)
 		a.turnID = ""
 	}
 	return next, nil
@@ -151,15 +154,16 @@ func (a *vendorSessionActor) closeAfterExit(ctx context.Context) (vendor.CloseRe
 	if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorSessionClosed, StopProof: status, State: vendorstore.StateClosed, CloseReason: string(reason)}); err != nil {
 		return requested, err
 	}
+	a.logSessionStop(ctx, string(reason), status)
 	return requested, nil
 }
 
 func (a *vendorSessionActor) fail(ctx context.Context, cause error) error {
-	a.manager.deps.Logger.ErrorContext(ctx, "vendor session actor stopped after a persistence failure", "error_code", string(errcode.CodeOf(cause)))
+	a.logError(ctx, "vendor session actor stopped after a persistence failure", cause)
 	proof, closeErr := a.session.Close(context.WithoutCancel(ctx), vendor.CloseHostStop)
 	a.recordStopResult(proof, closeErr)
 	if closeErr != nil {
-		a.manager.deps.Logger.ErrorContext(ctx, "vendor process cleanup after actor failure failed")
+		a.logError(ctx, "vendor process cleanup after actor failure failed", closeErr)
 	}
 	a.finished = true
 	return ErrVendorActorFailed
@@ -267,6 +271,7 @@ func (a *vendorSessionActor) endInterruptedTurn(ctx context.Context, turnID, out
 	}
 	a.state, a.turnID, a.userInterruptTurnID = next, "", ""
 	delete(a.turns, turnID)
+	a.logTurnEnd(ctx, turnID, outcome)
 	a.cancelTurnInteractions(turnID)
 	a.resetIdleTimer(ctx)
 	a.manager.notifyWake(a.info.ID)
@@ -294,6 +299,7 @@ func (a *vendorSessionActor) endVaultLockedTurn(ctx context.Context, outcome str
 	a.vaultInterruptTurnID = ""
 	a.userInterruptTurnID = ""
 	delete(a.turns, turnID)
+	a.logTurnEnd(context.WithoutCancel(ctx), turnID, outcome)
 	a.cancelTurnInteractions(turnID)
 	a.stopIdleTimer()
 	return nil

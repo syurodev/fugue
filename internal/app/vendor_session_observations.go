@@ -93,6 +93,7 @@ func (a *vendorSessionActor) ensureVendorTurnStarted(ctx context.Context, turnID
 	}
 	a.stopIdleTimer()
 	a.turns[turnID] = true
+	a.logTurnStart(ctx, turnID)
 	a.trackTurnSnapshot(turnID, a.beginTurnSnapshot(ctx))
 	if _, _, err := vendor.Transition(a.state, vendor.Fact{Kind: vendor.FactVendorTurn}); err != nil {
 		return fmt.Errorf("record vendor-origin turn: %w", err)
@@ -198,6 +199,7 @@ func (a *vendorSessionActor) persistVendorTurnEnd(ctx context.Context, turnID, o
 		return err
 	}
 	delete(a.turns, turnID)
+	a.logTurnEnd(ctx, turnID, outcome)
 	a.cancelTurnInteractions(turnID)
 	a.manager.notifyWake(a.info.ID)
 	if outcome == vendorstore.OutcomeCompleted {
@@ -229,6 +231,7 @@ func (a *vendorSessionActor) persistFugueTurnEnd(ctx context.Context, observedTu
 	a.state = next
 	delete(a.turns, turnID)
 	a.turnID = ""
+	a.logTurnEnd(ctx, turnID, outcome)
 	a.cancelTurnInteractions(turnID)
 	a.manager.notifyWake(a.info.ID)
 	if outcome == vendorstore.OutcomeCompleted {
@@ -246,6 +249,12 @@ func (a *vendorSessionActor) cancelTurnInteractions(turnID string) {
 }
 
 func (a *vendorSessionActor) recordItem(ctx context.Context, item *transcript.Item) error {
+	if item.TurnID != "" {
+		if a.turnItemCount == nil {
+			a.turnItemCount = make(map[string]int)
+		}
+		a.turnItemCount[item.TurnID]++
+	}
 	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
 		item.Content = nil
 		item.ContentTruncated = false

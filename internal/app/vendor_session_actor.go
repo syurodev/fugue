@@ -57,6 +57,7 @@ type vendorSessionActor struct {
 	manager       *VendorSessions
 	info          vendorstore.Session
 	session       vendor.Session
+	traceTap      process.FrameTap
 	obs           <-chan vendor.Observation
 	commands      chan actorRequest
 	state         vendor.State
@@ -64,6 +65,8 @@ type vendorSessionActor struct {
 	turnID        string
 	slashCommands []string
 	turns         map[string]bool
+	turnStartedAt map[string]time.Time
+	turnItemCount map[string]int
 	// cwd is the session's working directory and snaps the opening snapshot of
 	// each open turn (git-guard §3.1); a zero TurnSnapshot marks a failed one.
 	cwd   string
@@ -115,7 +118,9 @@ func newVendorSessionActor(manager *VendorSessions, info *vendorstore.Session, s
 	return &vendorSessionActor{
 		manager: manager, info: *info, session: session, obs: obs,
 		commands: make(chan actorRequest), state: state,
-		sequence: sequence, turns: make(map[string]bool), snaps: make(map[string]TurnSnapshot), vaultSub: vaultSub, done: make(chan struct{}),
+		sequence: sequence, turns: make(map[string]bool),
+		turnStartedAt: make(map[string]time.Time), turnItemCount: make(map[string]int),
+		snaps: make(map[string]TurnSnapshot), vaultSub: vaultSub, done: make(chan struct{}),
 		interruptResults: make(chan vaultInterruptResult, 1), closeResults: make(chan actorCloseResult, 1),
 		detachResults: make(chan actorCloseResult, 1), touchCh: make(chan struct{}, 1),
 	}
@@ -166,6 +171,7 @@ func (a *vendorSessionActor) run(ctx context.Context) error {
 	defer a.stopWarmUp()
 	defer a.retirePeerOwner()
 	defer a.stopIdleTimer()
+	defer a.closeTrace()
 	for {
 		if err := a.runStep(ctx); err != nil {
 			return err
@@ -347,6 +353,7 @@ func (a *vendorSessionActor) createSession(ctx context.Context) error {
 	}
 	a.attached = true
 	a.startWarmUp()
+	a.logSessionStart(ctx, "fresh")
 	return nil
 }
 
@@ -367,6 +374,7 @@ func (a *vendorSessionActor) resumeSession(ctx context.Context) error {
 	}
 	a.state, a.attached = next, true
 	a.startWarmUp()
+	a.logSessionStart(ctx, "resume")
 	return nil
 }
 
@@ -382,6 +390,7 @@ func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input) error
 	start := a.beginTurnSnapshot(ctx)
 	turn, err := a.session.Send(ctx, input)
 	if err != nil {
+		a.logError(ctx, "vendor turn send failed", err)
 		if errors.Is(err, vendor.ErrSessionClosed) {
 			return vendor.ErrSessionClosed
 		}
@@ -402,6 +411,7 @@ func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input) error
 	a.turnID, a.turns[turn.ID] = turn.ID, true
 	a.trackTurnSnapshot(turn.ID, start)
 	a.state = next
+	a.logTurnStart(ctx, turn.ID)
 	a.manager.notifyTurnStarted(a.info.ID)
 	itemID, err := a.manager.deps.IDs.NewID()
 	if err != nil {

@@ -19,7 +19,8 @@ import (
 // CLI — this test binary re-executed as `claude` on the serve's PATH, the
 // fixture replaying the vendor's stream-json. The rows here are the probe
 // inputs the window's banners render (F10.5e): a missing CLI fails the probe
-// as a typed error, an untested version warns with the tested range, a
+// as a typed error, an untested version still reports its range warning on the
+// probe while running (VR-08; the host logs it and the UI shows no banner), a
 // signed-out CLI reports logged_out, a crashed host leaves sessions detached
 // with resume and close as the actions, and a locked vault suspends sessions
 // until the unlock. The `task unknown` row awaits teams.v1 (F11.7).

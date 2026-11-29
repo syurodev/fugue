@@ -2,6 +2,7 @@ package process
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 )
@@ -68,6 +69,29 @@ type Options struct {
 	// StderrLines exposes stderr as a LineReader via Process.Stderr() instead of
 	// draining it into StderrRing.
 	StderrLines bool
+	// Logger receives metadata-only process spawn and exit logs when non-nil.
+	Logger *slog.Logger
+	// FrameTap receives raw stdin/stdout/stderr bytes when non-nil.
+	FrameTap FrameTap
+}
+
+// Stream identifies a standard I/O stream of a spawned process.
+type Stream string
+
+const (
+	// StreamStdin is data written to the process stdin.
+	StreamStdin Stream = "stdin"
+	// StreamStdout is a line frame read from the process stdout.
+	StreamStdout Stream = "stdout"
+	// StreamStderr is a chunk read from the process stderr.
+	StreamStderr Stream = "stderr"
+)
+
+// FrameTap receives raw I/O frames or chunks from a spawned process.
+// Implementations must be non-blocking and safe for concurrent use.
+type FrameTap interface {
+	Tap(stream Stream, data []byte)
+	Close()
 }
 
 // ReapOptions configures host-restart reaping of a recorded process Identity.

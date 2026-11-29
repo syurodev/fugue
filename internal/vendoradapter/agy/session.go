@@ -34,6 +34,7 @@ const (
 // Session runs one supervised `agy acp` CLI process.
 type Session struct {
 	sessionID       string
+	logger          *slog.Logger
 	acpSessionID    string
 	model           string
 	cwd             string
@@ -326,10 +327,11 @@ func (s *Session) writeRawLine(ctx context.Context, raw []byte) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write agy frame", err)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", vendor.JSONFrameType(raw), len(raw))
 	return nil
 }
 
-func (s *Session) sendCancelNotification(acpSID string) error {
+func (s *Session) sendCancelNotification(ctx context.Context, acpSID string) error {
 	raw, err := s.codec.EncodeNotification(MethodSessionCancel, CancelParams{SessionID: acpSID})
 	if err != nil {
 		return err
@@ -346,6 +348,7 @@ func (s *Session) sendCancelNotification(acpSID string) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write stop cancel notification", writeErr)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", MethodSessionCancel, len(raw))
 	return nil
 }
 

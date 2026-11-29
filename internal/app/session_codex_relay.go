@@ -75,11 +75,13 @@ func (s *SessionToolService) executeCodexRelay(
 		resolveCodexRelayError(ctx, session, req.RequestID)
 		return
 	}
+	s.logApprovalRelayed(ctx, binding.SessionID, req.RequestID, req.Method)
 	choice, ok := s.awaitAndTakeCodexRelayed(ctx, binding, opID, digest, req, spec)
 	if !ok || !s.canApproveNow(binding) {
 		resolveCodexRelayError(ctx, session, req.RequestID)
 		return
 	}
+	s.logApprovalAnswered(ctx, binding.SessionID, req.RequestID, req.Method, codexRelayDecision(&choice))
 	if !choice.decision.Cancelled {
 		if recErr := s.recordCodexApprovalDecided(ctx, binding, turnID, opID, req, &choice); recErr != nil || !s.canApproveNow(binding) {
 			resolveCodexRelayError(ctx, session, req.RequestID)
@@ -113,6 +115,19 @@ func (s *SessionToolService) recordRelayTombstone(
 		return
 	}
 	s.tombstones.putCodex(sessionID, opID, digest, choice.decision.Allow, choice.selectedOption, choice.decision.Answers)
+}
+
+func codexRelayDecision(choice *codexRelayChoice) string {
+	if choice.decision.Cancelled {
+		return "cancelled"
+	}
+	if choice.decisionLabel != "" {
+		return choice.decisionLabel
+	}
+	if choice.decision.Allow {
+		return approveOptionAllow
+	}
+	return approveOptionDeny
 }
 
 func isAgyPermissionMethod(method string) bool {

@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -23,6 +25,10 @@ import (
 type Process struct {
 	cmd          *exec.Cmd
 	clock        clock.Clock
+	sessionID    string
+	logger       *slog.Logger
+	tap          FrameTap
+	startedAt    time.Time
 	interrupt    func(context.Context) error
 	onEscalation func(string)
 
@@ -35,6 +41,7 @@ type Process struct {
 	stderrPipe  *outputPipe
 	stderrLineR *LineReader
 	stderrRing  *RingBuffer
+	stderrBytes atomic.Int64
 
 	stderrTask *supervise.Task
 	waitTask   *supervise.Task
@@ -62,28 +69,11 @@ func Spawn(ctx context.Context, opts *Options) (*Process, error) {
 	}
 
 	userArgv0 := opts.Argv[0]
-	if _, err := resolveExecutable(userArgv0); err != nil {
-		return nil, err
-	}
-
 	effectiveOpts := *opts
 	effectiveOpts.Clock = clk
-	launchArgv, unitName, usedSystemd, err := prepareSpawnArgv(ctx, &effectiveOpts)
+	cmd, unitName, usedSystemd, err := prepareLaunchCmd(ctx, &effectiveOpts, userArgv0)
 	if err != nil {
 		return nil, err
-	}
-
-	path, err := exec.LookPath(launchArgv[0])
-	if err != nil {
-		path = launchArgv[0]
-	}
-
-	cmd := &exec.Cmd{
-		Path:        path,
-		Args:        launchArgv,
-		Dir:         effectiveOpts.Cwd,
-		Env:         effectiveOpts.Env, // explicit: no inheritance from host process
-		SysProcAttr: sysProcAttr(),
 	}
 
 	pipes, err := setupPipes(cmd, userArgv0)
@@ -102,6 +92,7 @@ func Spawn(ctx context.Context, opts *Options) (*Process, error) {
 	closeQuietly(pipes.stderrW)
 
 	p := newProcess(cmd, clk, opts, pipes.stdin, pipes.stdoutR, pipes.stderrR)
+	p.logSpawn(ctx)
 	if !opts.StderrLines {
 		p.stderrR = pipes.stderrR
 		startStderrDrain(ctx, p, pipes.stderrR)
@@ -115,6 +106,27 @@ func Spawn(ctx context.Context, opts *Options) (*Process, error) {
 		return nil, containmentErr
 	}
 	return p, nil
+}
+
+func prepareLaunchCmd(ctx context.Context, effectiveOpts *Options, userArgv0 string) (*exec.Cmd, string, bool, error) {
+	if _, err := resolveExecutable(userArgv0); err != nil {
+		return nil, "", false, err
+	}
+	launchArgv, unitName, usedSystemd, err := prepareSpawnArgv(ctx, effectiveOpts)
+	if err != nil {
+		return nil, "", false, err
+	}
+	path, err := exec.LookPath(launchArgv[0])
+	if err != nil {
+		path = launchArgv[0]
+	}
+	return &exec.Cmd{
+		Path:        path,
+		Args:        launchArgv,
+		Dir:         effectiveOpts.Cwd,
+		Env:         effectiveOpts.Env, // explicit: no inheritance from host process
+		SysProcAttr: sysProcAttr(),
+	}, unitName, usedSystemd, nil
 }
 
 func resolveExecutable(argv0 string) (string, error) {
@@ -188,6 +200,12 @@ func newProcess(
 	ring := NewRingBuffer(DefaultStderrRingCapacity)
 	out := newOutputPipe("stdout", stdout)
 	lineReader := NewLineReader(out, MaxFrameSize)
+	if opts.FrameTap != nil {
+		tap := opts.FrameTap
+		lineReader.SetOnFrame(func(frame []byte) {
+			tap.Tap(StreamStdout, frame)
+		})
+	}
 	var (
 		errPipe *outputPipe
 		errLine *LineReader
@@ -195,11 +213,21 @@ func newProcess(
 	if opts.StderrLines && stderr != nil {
 		errPipe = newOutputPipe("stderr", stderr)
 		errLine = NewLineReader(errPipe, MaxFrameSize)
+		if opts.FrameTap != nil {
+			tap := opts.FrameTap
+			errLine.SetOnFrame(func(frame []byte) {
+				tap.Tap(StreamStderr, frame)
+			})
+		}
 	}
 
 	return &Process{
 		cmd:          cmd,
 		clock:        clk,
+		sessionID:    opts.SessionID,
+		logger:       opts.Logger,
+		tap:          opts.FrameTap,
+		startedAt:    clk.Now(),
 		interrupt:    opts.Interrupt,
 		onEscalation: opts.OnEscalation,
 		stdin:        stdin,
@@ -217,7 +245,7 @@ func startStderrDrain(ctx context.Context, p *Process, stderrR io.ReadCloser) {
 		defer closeQuietly(stderrR)
 		buf := make([]byte, defaultReadChunkSize)
 		for {
-			done, err := drainStderrChunk(stderrR, p.stderrRing, buf)
+			done, err := drainStderrChunk(stderrR, p.stderrRing, &p.stderrBytes, p.tap, buf)
 			if err != nil {
 				return err
 			}
@@ -228,9 +256,15 @@ func startStderrDrain(ctx context.Context, p *Process, stderrR io.ReadCloser) {
 	})
 }
 
-func drainStderrChunk(r io.Reader, ring *RingBuffer, buf []byte) (bool, error) {
+func drainStderrChunk(r io.Reader, ring *RingBuffer, count *atomic.Int64, tap FrameTap, buf []byte) (bool, error) {
 	n, rErr := r.Read(buf)
 	if n > 0 {
+		if count != nil {
+			count.Add(int64(n))
+		}
+		if tap != nil {
+			tap.Tap(StreamStderr, buf[:n])
+		}
 		if _, wErr := ring.Write(buf[:n]); wErr != nil {
 			return false, fmt.Errorf("write stderr ring: %w", wErr)
 		}
@@ -250,9 +284,41 @@ func startWaitTask(ctx context.Context, p *Process) {
 		if p.tracker != nil {
 			p.tracker.close()
 		}
+		if p.logger != nil {
+			p.logExit(ctx)
+		}
 		close(p.exitCh)
 		return nil
 	})
+}
+
+func (p *Process) logSpawn(ctx context.Context) {
+	if p.logger != nil {
+		p.logger.InfoContext(ctx, "vendor process spawned",
+			"session_id", p.sessionID,
+			"pid", p.PID(),
+		)
+	}
+}
+
+func (p *Process) logExit(ctx context.Context) {
+	exitCode := -1
+	sigName := ""
+	if p.cmd != nil && p.cmd.ProcessState != nil {
+		exitCode = p.cmd.ProcessState.ExitCode()
+		if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			sigName = ws.Signal().String()
+		}
+	}
+	p.logger.InfoContext(ctx, "vendor process exited",
+		"session_id", p.sessionID,
+		"pid", p.PID(),
+		"exit_code", exitCode,
+		"signal", sigName,
+		"duration", p.clock.Now().Sub(p.startedAt),
+		"stdout_frames", p.stdoutR.Frames(),
+		"stderr_bytes", p.stderrBytes.Load(),
+	)
 }
 
 // classifySpawnError distinguishes binary not found, not executable, and start failed.
@@ -390,6 +456,9 @@ func (p *Process) WriteLine(line []byte) error {
 		if err := p.writeChunk([]byte{'\n'}, "newline"); err != nil {
 			return err
 		}
+	}
+	if p.tap != nil {
+		p.tap.Tap(StreamStdin, line)
 	}
 	return nil
 }

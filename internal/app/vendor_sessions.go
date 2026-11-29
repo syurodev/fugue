@@ -70,6 +70,10 @@ type VendorSessionDeps struct {
 	TestAfterPeerSnapshot func()
 	// CrashPoint is the optional named Stage A crash point armed via internal/config.
 	CrashPoint string
+	// DataDir is the host data directory used for opt-in vendor trace files.
+	DataDir string
+	// VendorTrace enables raw vendor I/O tracing into <DataDir>/logs/vendor-trace/.
+	VendorTrace bool
 }
 
 type vendorVaultObserver interface {
@@ -180,19 +184,16 @@ func (m *VendorSessions) startSession(ctx context.Context, session *vendorstore.
 	} else if !m.hasReservation(session.ID) {
 		return errcode.New(errcode.FailedPrecondition, "missing slot reservation for vendor session")
 	}
-	started, observations, pending, err := m.startAdapter(ctx, session.Vendor, spec)
+	started, observations, pending, tap, err := m.startAdapter(ctx, session.Vendor, spec)
 	if err != nil {
 		return err
 	}
-	setProcessIdentity(session, started)
 	session.State = vendorstore.StateStarting
 	session.ResumeHandle = spec.ResumeSessionID
 	session.Model = spec.Model
 	session.Effort = spec.Effort
-	actor := newVendorSessionActor(m, session, started, observations)
-	actor.cwd = spec.Cwd
-	if err := m.installActor(session.ID, actor, pending); err != nil {
-		m.closeAndSettlePending(ctx, started, pending)
+	actor, err := m.installStartedActor(ctx, session, started, observations, pending, tap, spec.Cwd)
+	if err != nil {
 		return err
 	}
 	if err := actor.call(ctx, &actorCommand{kind: commandCreate}); err != nil {
@@ -271,15 +272,12 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	defer release()
 	resumeSpec := *spec
 	resumeSpec.ResumeSessionID = info.ResumeHandle
-	started, observations, pending, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
+	started, observations, pending, tap, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
 	if err != nil {
 		return err
 	}
-	setProcessIdentity(&info, started)
-	actor := newVendorSessionActor(m, &info, started, observations)
-	actor.cwd = spec.Cwd
-	if err := m.installActor(sessionID, actor, pending); err != nil {
-		m.closeAndSettlePending(ctx, started, pending)
+	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd)
+	if err != nil {
 		return err
 	}
 	if err := actor.call(ctx, &actorCommand{kind: commandResume}); err != nil {
@@ -298,41 +296,6 @@ func (m *VendorSessions) adapterFor(vendorName string) (vendor.Adapter, error) {
 		return m.deps.Adapter, nil
 	}
 	return nil, errcode.New(errcode.VendorUnsupported, "the vendor is not supported yet")
-}
-
-func (m *VendorSessions) startAdapter(ctx context.Context, vendorName string, spec *vendor.StartSpec) (vendor.Session, <-chan vendor.Observation, *pendingOwner, error) {
-	adapter, err := m.adapterFor(vendorName)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	finishSpawn := m.beginInflightSpawn()
-	defer finishSpawn()
-	var pending *pendingOwner
-	specCopy := *spec
-	origOnSpawned := spec.OnSpawned
-	specCopy.OnSpawned = func(owner vendor.PeerOwner) {
-		if m.deps.TestDelaySpawnRegistration != nil {
-			m.deps.TestDelaySpawnRegistration(ctx)
-		}
-		pending = m.addPendingOwner(owner)
-		finishSpawn()
-		if origOnSpawned != nil {
-			origOnSpawned(owner)
-		}
-	}
-	session, err := adapter.Start(ctx, &specCopy)
-	if err != nil {
-		finishSpawn()
-		m.retirePendingOwner(pending)
-		return nil, nil, nil, safeActorError(err)
-	}
-	finishSpawn()
-	observations, ok := observationsOf(session)
-	if !ok {
-		m.closeAndSettlePending(ctx, session, pending)
-		return nil, nil, nil, errcode.New(errcode.FailedPrecondition, "adapter session does not expose observations")
-	}
-	return session, observations, pending, nil
 }
 
 func (m *VendorSessions) addPendingOwner(owner vendor.PeerOwner) *pendingOwner {

@@ -47,6 +47,7 @@ type TranscriptDeps struct {
 	// record values or credential tokens yet (roadmap Q-34).
 	KnownValues      KnownValues
 	WorkItemObserver WorkItemObserver
+	Logger           *slog.Logger
 }
 
 // sessionTopics is one registered session: its delta coalescer and the latest
@@ -122,6 +123,14 @@ func (t *Transcripts) AddEphemeralSecret(ctx context.Context, val []byte) {
 	if t != nil && t.redactor != nil {
 		t.redactor.AddEphemeral(ctx, val)
 	}
+}
+
+// RedactString masks known vault secrets and token patterns in s.
+func (t *Transcripts) RedactString(s string) string {
+	if t == nil || t.redactor == nil {
+		return s
+	}
+	return t.redactor.Redact(s)
 }
 
 // locked is the vault guard: it only swaps in-memory state and never blocks.

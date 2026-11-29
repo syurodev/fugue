@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -104,6 +106,9 @@ type VendorService struct {
 	tokens           *sessionTokens
 	bridge           vendor.Bridge
 	accounts         *vendor.Accounts
+	logger           *slog.Logger
+	warnedMu         sync.Mutex
+	warnedVersion    map[string]string
 	onSessionResumed func(context.Context, string) error
 }
 
@@ -144,6 +149,7 @@ func (s *VendorService) Probe(ctx context.Context, principal string, vendors []s
 			return nil, publicVendorError(err)
 		}
 		s.observeLogin(name, probe.Login)
+		s.logProbeResult(ctx, name, &probe)
 		out = append(out, VendorProbeView{
 			Vendor: name, Version: probe.Version, VersionTested: probe.VersionTested,
 			VersionWarning: probe.VersionWarning, Login: string(probe.Login), Capability: probe.Capability,

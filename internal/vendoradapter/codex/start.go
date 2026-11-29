@@ -217,6 +217,7 @@ func (a *Adapter) newSessionState(spec *vendor.StartSpec) *Session {
 	codec := NewCodec()
 	return &Session{
 		sessionID:         spec.SessionID,
+		logger:            spec.Logger,
 		model:             spec.Model,
 		cwd:               spec.Cwd,
 		codec:             codec,
@@ -258,6 +259,8 @@ func (a *Adapter) spawnSessionProcess(
 		CPUWeight:     spec.CPUWeight,
 		Probe:         probe,
 		OnEscalation:  a.OnEscalation,
+		Logger:        spec.Logger,
+		FrameTap:      spec.FrameTap,
 	}
 	proc, err := process.Spawn(ctx, opts)
 	if err != nil {
@@ -300,6 +303,7 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 			}
 			return errcode.Wrap(errcode.Internal, "write stop interrupt", writeErr)
 		}
+		vendor.LogProtocolFrame(ctx, sess.logger, sess.sessionID, "stdin", MethodTurnInterrupt, len(raw))
 		return nil
 	}
 }
