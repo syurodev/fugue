@@ -358,7 +358,7 @@ func TestObserverWorkerOverflowAndWriteError(t *testing.T) {
 		queue:       make(chan workItemObservation, 2),
 		stopCh:      make(chan struct{}),
 	}
-	errObs.processObservation(ctx, workItemObservation{sessionID: "missing-session", item: item})
+	errObs.processObservation(ctx, &workItemObservation{sessionID: "missing-session", item: *item})
 	if errObs.errors.Load() != 1 {
 		t.Fatalf("errors = %d, want 1", errObs.errors.Load())
 	}

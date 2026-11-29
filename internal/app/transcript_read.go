@@ -157,6 +157,34 @@ func (t *Transcripts) TranscriptItem(ctx context.Context, session, id string) (T
 	return detail, nil
 }
 
+// LatestRedactedPlan returns the latest plan item's metadata and redacted
+// PlanContent for session when the vault is unlocked.
+func (t *Transcripts) LatestRedactedPlan(ctx context.Context, session string) (vendorstore.StoredItem, transcript.PlanContent, bool, error) {
+	if !t.unlocked() {
+		return vendorstore.StoredItem{}, transcript.PlanContent{}, false, nil
+	}
+	st, payload, found, err := t.deps.Store.LatestPlanItem(ctx, session)
+	if err != nil {
+		return vendorstore.StoredItem{}, transcript.PlanContent{}, false, fmt.Errorf("latest plan item: %w", err)
+	}
+	if !found {
+		return vendorstore.StoredItem{}, transcript.PlanContent{}, false, nil
+	}
+	var content transcript.PlanContent
+	if len(payload) > 0 {
+		decoded, decErr := decodeContent(transcript.Plan, payload)
+		if decErr != nil {
+			return vendorstore.StoredItem{}, transcript.PlanContent{}, false, decErr
+		}
+		redacted, ok := redactContent(decoded, t.redactor).(transcript.PlanContent)
+		if !ok {
+			return vendorstore.StoredItem{}, transcript.PlanContent{}, false, errcode.New(errcode.Internal, "unexpected redacted plan content type")
+		}
+		content = redacted
+	}
+	return st, content, true, nil
+}
+
 // TranscriptItemFor applies the Host API principal check before reading.
 func (t *Transcripts) TranscriptItemFor(ctx context.Context, principal, session, id string) (TranscriptDetail, error) {
 	if !IsLocalPrincipal(principal) {

@@ -13,7 +13,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/vault"
-	"github.com/syurodev/fugue/internal/vendorstore"
 	"github.com/syurodev/fugue/internal/workitems"
 	"github.com/syurodev/fugue/internal/workspace"
 )
@@ -102,7 +101,7 @@ func (rt *HostRuntime) WorkitemsService() (*WorkitemsService, error) {
 type WorkitemsService struct {
 	store       *workitems.Store
 	workspaces  *WorkspaceService
-	transcripts *vendorstore.Store
+	transcripts *Transcripts
 	clk         clock.Clock
 
 	mu       sync.Mutex
@@ -110,10 +109,10 @@ type WorkitemsService struct {
 	dedupOrd []string
 }
 
-// SetTranscriptStore attaches the vendorstore used to read linked session plans.
-func (s *WorkitemsService) SetTranscriptStore(vs *vendorstore.Store) {
+// SetTranscripts attaches the Transcripts read model used to read redacted linked session plans.
+func (s *WorkitemsService) SetTranscripts(tr *Transcripts) {
 	s.mu.Lock()
-	s.transcripts = vs
+	s.transcripts = tr
 	s.mu.Unlock()
 }
 

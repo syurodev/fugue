@@ -2,11 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
-	"github.com/syurodev/fugue/internal/transcript"
-	"github.com/syurodev/fugue/internal/vendorstore"
 	"github.com/syurodev/fugue/internal/workitems"
 )
 
@@ -17,7 +14,10 @@ const (
 )
 
 func (s *WorkitemsService) loadSessionPlans(ctx context.Context, item *workitems.WorkItem) []SessionPlan {
-	if s.transcripts == nil || item == nil || item.VaultLocked {
+	s.mu.Lock()
+	tr := s.transcripts
+	s.mu.Unlock()
+	if tr == nil || item == nil || item.VaultLocked {
 		return nil
 	}
 	var plans []SessionPlan
@@ -26,7 +26,7 @@ func (s *WorkitemsService) loadSessionPlans(ctx context.Context, item *workitems
 		if lnk.TargetKind != workitems.TargetSession || lnk.State != workitems.LinkStateLinked {
 			continue
 		}
-		plan, ok := readLatestSessionPlan(ctx, s.transcripts, lnk.TargetRef)
+		plan, ok := readLatestSessionPlan(ctx, tr, lnk.TargetRef)
 		if ok {
 			plans = append(plans, plan)
 		}
@@ -34,16 +34,10 @@ func (s *WorkitemsService) loadSessionPlans(ctx context.Context, item *workitems
 	return plans
 }
 
-func readLatestSessionPlan(ctx context.Context, vs *vendorstore.Store, sessionID string) (SessionPlan, bool) {
-	st, payload, found, err := vs.LatestPlanItem(ctx, sessionID)
+func readLatestSessionPlan(ctx context.Context, tr *Transcripts, sessionID string) (SessionPlan, bool) {
+	st, content, found, err := tr.LatestRedactedPlan(ctx, sessionID)
 	if err != nil || !found {
 		return SessionPlan{}, false
-	}
-	var content transcript.PlanContent
-	if len(payload) > 0 {
-		if json.Unmarshal(payload, &content) != nil {
-			return SessionPlan{}, false
-		}
 	}
 	steps := make([]SessionPlanStep, 0, len(content.Steps))
 	current := st.Metadata.CurrentStep

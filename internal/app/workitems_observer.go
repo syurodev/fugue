@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
-	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +27,7 @@ type WorkItemObserver interface {
 
 type workItemObservation struct {
 	sessionID string
-	item      *transcript.Item
+	item      transcript.Item
 }
 
 type workItemsObserver struct {
@@ -92,8 +90,9 @@ func (o *workItemsObserver) ObserveTranscriptItem(sessionID string, item *transc
 		return
 	default:
 	}
+	cloned := cloneTranscriptItem(item)
 	select {
-	case o.queue <- workItemObservation{sessionID: sessionID, item: item}:
+	case o.queue <- workItemObservation{sessionID: sessionID, item: cloned}:
 	default:
 		o.dropped.Add(1)
 		slog.Warn("workitems observer queue full; dropping observation",
@@ -112,18 +111,18 @@ func (o *workItemsObserver) run(ctx context.Context) error {
 			for {
 				select {
 				case ev := <-o.queue:
-					o.processObservation(ctx, ev)
+					o.processObservation(ctx, &ev)
 				default:
 					return nil
 				}
 			}
 		case ev := <-o.queue:
-			o.processObservation(ctx, ev)
+			o.processObservation(ctx, &ev)
 		}
 	}
 }
 
-func (o *workItemsObserver) processObservation(ctx context.Context, ev workItemObservation) {
+func (o *workItemsObserver) processObservation(ctx context.Context, ev *workItemObservation) {
 	if o.vault == nil || o.vault.Snapshot().State != vault.StateUnlocked {
 		return
 	}
@@ -144,7 +143,7 @@ func (o *workItemsObserver) processObservation(ctx context.Context, ev workItemO
 	}
 
 	// ObservePR (FUG-78): PR title and head branch linking (source=pr) hooks here.
-	o.dispatchObservation(ctx, &sess, ws, &eff, known, ev.item)
+	o.dispatchObservation(ctx, &sess, ws, &eff, known, &ev.item)
 }
 
 func (o *workItemsObserver) dispatchObservation(
@@ -221,7 +220,7 @@ func (o *workItemsObserver) observeSessionBranch(
 	eff *workspace.EffectiveConfig,
 	known *workitems.KnownProjects,
 ) {
-	root, ok := selectSessionRoot(ws, sess.WorkspaceRoot)
+	root, ok := selectSessionRoot(ws, sess.WorkspaceRoot, "")
 	if !ok {
 		return
 	}
@@ -239,18 +238,6 @@ func (o *workItemsObserver) observeSessionBranch(
 		o.applyLink(ctx, sess.ID, itemID, workitems.TargetBranch, branchRef, workitems.LinkSourceBranch, workitems.LinkStateLinked)
 		o.applyLink(ctx, sess.ID, itemID, workitems.TargetSession, sess.ID, workitems.LinkSourceBranch, workitems.LinkStateLinked)
 	}
-}
-
-func selectSessionRoot(ws *workspace.Workspace, rootName string) (workspace.Root, bool) {
-	if ws == nil || len(ws.Roots) == 0 {
-		return workspace.Root{}, false
-	}
-	for _, r := range ws.Roots {
-		if r.Name == rootName {
-			return r, true
-		}
-	}
-	return ws.Roots[0], true
 }
 
 func (o *workItemsObserver) handleToolCall(
@@ -273,15 +260,16 @@ func (o *workItemsObserver) handleToolCall(
 		o.handleSuggestedText(ctx, sess.WorkspaceID, sess.ID, eff, known, tc.Output)
 		return
 	}
+	var inputKey string
 	if keyVal := extractJSONStringField(tc.Input, rule.KeyInput); keyVal != "" {
-		o.linkMCPReadKey(ctx, sess.WorkspaceID, sess.ID, eff, keyVal)
+		inputKey = o.linkMCPReadKey(ctx, sess.WorkspaceID, sess.ID, eff, keyVal)
 	}
 	if strings.TrimSpace(tc.Output) != "" {
 		fetchedAt := item.UpdatedAt
 		if fetchedAt.IsZero() {
 			fetchedAt = item.CreatedAt
 		}
-		o.extractAndUpsertSnapshot(ctx, sess.WorkspaceID, sess.ID, eff, tc.Output, fetchedAt)
+		o.extractAndUpsertSnapshot(ctx, sess.WorkspaceID, sess.ID, eff, inputKey, tc.Output, fetchedAt)
 	}
 }
 
@@ -290,30 +278,32 @@ func (o *workItemsObserver) linkMCPReadKey(
 	workspaceID, sessionID string,
 	eff *workspace.EffectiveConfig,
 	rawKey string,
-) {
+) string {
 	if site, key, ok := workitems.ParseBrowseURL(rawKey); ok {
 		if !hasConfiguredSite(eff.Workitems.Jira.Sites, site) {
-			return
+			return ""
 		}
 		m := workitems.KeyMatch{Key: key, Site: site, Kind: workitems.MatchKindURL}
 		o.linkMatch(ctx, workspaceID, sessionID, eff, m, workitems.LinkSourceMCPRead, workitems.LinkStateLinked, true)
-		return
+		return key
 	}
 	if workitems.ValidateJiraKey(rawKey) == nil {
 		m := workitems.KeyMatch{Key: rawKey, Project: workitems.ProjectFromKey(rawKey), Kind: workitems.MatchKindKey}
 		o.linkMatch(ctx, workspaceID, sessionID, eff, m, workitems.LinkSourceMCPRead, workitems.LinkStateLinked, true)
+		return rawKey
 	}
+	return ""
 }
 
 func (o *workItemsObserver) extractAndUpsertSnapshot(
 	ctx context.Context,
 	workspaceID, sessionID string,
 	eff *workspace.EffectiveConfig,
-	output string,
+	inputKey, output string,
 	fetchedAt time.Time,
 ) {
 	snapKey, snap, ok := workitems.ParseTranscriptSnapshot(output, eff.Workitems.Jira.Fields, fetchedAt)
-	if !ok {
+	if !ok || (inputKey != "" && snapKey != inputKey) {
 		o.malformedSnapshots.Add(1)
 		return
 	}
@@ -437,34 +427,6 @@ func (o *workItemsObserver) resolveURLMatch(
 		return "", false
 	}
 	return item.ItemID, true
-}
-
-func matchMCPTool(rules []workspace.WorkitemsMCPToolConfig, toolName string) (workspace.WorkitemsMCPToolConfig, bool) {
-	for _, r := range rules {
-		if matched, err := path.Match(r.Match, toolName); err == nil && matched {
-			return r, true
-		}
-	}
-	return workspace.WorkitemsMCPToolConfig{}, false
-}
-
-func extractJSONStringField(rawInput, fieldName string) string {
-	if strings.TrimSpace(rawInput) == "" || fieldName == "" {
-		return ""
-	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(rawInput), &obj) != nil {
-		return ""
-	}
-	v, ok := obj[fieldName]
-	if !ok {
-		return ""
-	}
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(s)
 }
 
 func (o *workItemsObserver) recordError(ctx context.Context, sessionID string, err error) {

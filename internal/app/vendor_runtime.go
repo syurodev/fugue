@@ -56,12 +56,12 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	if werr := initWorkItems(hp, store, v, deps); werr != nil {
 		return errors.Join(werr, vs.Close())
 	}
-	hp.rt.workitemsService.SetTranscriptStore(vs)
 	wiObs := newWorkItemsObserver(base, hp.rt.workitems, hp.rt.workspaces, vs, v)
 	transcripts, err := initTranscriptsAndSecrets(base, hp, store, vs, v, deps, wiObs)
 	if err != nil {
 		return errors.Join(err, wiObs.Stop(), vs.Close())
 	}
+	hp.rt.workitemsService.SetTranscripts(transcripts)
 	sessions, err := composeVendorSessions(ctx, base, hp, vs, transcripts, v, deps)
 	if err != nil {
 		return errors.Join(err, transcripts.Close(), vs.Close())
