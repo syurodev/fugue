@@ -374,6 +374,62 @@ func assertGenericToolError(t *testing.T, res FugueToolResult, label string) {
 	}
 }
 
+// TestNonFugueMCPToolApprovalIsRelayedAndAnsweredByTheUserOnly (FUG-119,
+// VR-05): with the user's and the project's MCP servers kept next to the
+// bridge (VR-04), a permission request for a tool of a non-Fugue server
+// arrives through mcp__fugue__approve like any vendor approval — relayed
+// verbatim, without Fugue policy metadata, never auto-answered in any
+// session mode, and released only by the user's answer.
+func TestNonFugueMCPToolApprovalIsRelayedAndAnsweredByTheUserOnly(t *testing.T) {
+	t.Parallel()
+	f := newApproveFixture(t)
+	sub := f.subscribeInteractions(t)
+
+	snap, err := f.hp.vendorStore.Snapshot(t.Context(), f.session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := snap.PolicyRevision
+	const (
+		mcpTool   = "mcp__atlassian__getJiraIssue"
+		mcpIssue  = "FUG-119"
+		mcpInput  = `{"cloudId":"acme","issueKey":"FUG-119"}`
+	)
+	for i, mode := range []string{vendorstore.ApprovalPlan, vendorstore.ApprovalAsk, vendorstore.ApprovalAuto, vendorstore.ApprovalFull} {
+		if updErr := f.hp.vendorStore.UpdatePolicy(t.Context(), f.session.ID, rev, mode); updErr != nil {
+			t.Fatal(updErr)
+		}
+		rev++
+		input := json.RawMessage(mcpInput)
+		ch := f.startApprove(t, "mcp-"+mode, mcpTool, input, fmt.Sprintf("tu-mcp-%d", i))
+		prompt := awaitRequested(t, sub)
+		if !strings.Contains(prompt.Summary, mcpTool) || !strings.Contains(prompt.Summary, mcpIssue) {
+			t.Fatalf("mode %s: relayed summary = %q, want the server tool and input verbatim", mode, prompt.Summary)
+		}
+		if prompt.GrantScopeLabel != "" || prompt.Risk != "" || prompt.EnvTag != "" {
+			t.Fatalf("mode %s: relayed prompt carried Fugue policy metadata: %+v", mode, prompt)
+		}
+		if diff := cmp.Diff([]string{OutcomeAnswered, OutcomeDenied}, prompt.OfferedOutcomes); diff != "" {
+			t.Fatalf("mode %s: offered outcomes (-want +got):\n%s", mode, diff)
+		}
+		select {
+		case res := <-ch:
+			t.Fatalf("mode %s auto-answered a non-Fugue MCP tool: %+v", mode, res)
+		default:
+		}
+		if i%2 == 0 {
+			f.answerAllow(t, fmt.Sprintf("cmd-mcp-%d", i), prompt.RequestID)
+			assertAllowResult(t, <-ch, input)
+		} else {
+			f.answerDeny(t, fmt.Sprintf("cmd-mcp-%d", i), prompt.RequestID, "not from this session")
+			assertDenyResult(t, <-ch, "not from this session")
+		}
+	}
+	if diff := cmp.Diff([]string{approveOptionAllow, approveOptionDeny, approveOptionAllow, approveOptionDeny}, f.recordedDecisions(t)); diff != "" {
+		t.Fatalf("recorded ApprovalDecided decisions (-want +got):\n%s", diff)
+	}
+}
+
 func TestApprovalWaitsWithoutAClientAndIsAnsweredOnce(t *testing.T) {
 	t.Parallel()
 	f := newApproveFixture(t)
