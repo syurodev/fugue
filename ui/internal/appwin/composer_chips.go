@@ -88,13 +88,11 @@ func (c *composer) layoutSessionChips(env *kit.Env, gtx *layout.Context, sc *scr
 	if len(items) == 0 {
 		return layout.Dimensions{}
 	}
-	return layout.Inset{Top: theme.SpaceXS}.Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
-		local := gtx
-		if _, err := kit.ComposerChipRow(env, &local, items); err != nil {
-			sc.fail(err)
-		}
-		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin)))}
-	})
+	local := *gtx
+	if _, err := kit.ComposerChipRow(env, &local, items); err != nil {
+		sc.fail(err)
+	}
+	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin)))}
 }
 
 func toggleMenu(m *kit.MenuState) {
@@ -105,10 +103,21 @@ func toggleMenu(m *kit.MenuState) {
 	}
 }
 
-func drawDraftChip(env *kit.Env, gtx *layout.Context, sc *screens, st *kit.ComposerChipState, props *kit.ComposerChipProps, x *int, gap int, onClick func()) image.Rectangle {
+func advanceWrappedChip(cur *image.Point, sz image.Point, maxW, lineH, gap int) image.Point {
+	if cur.X > 0 && maxW > 0 && cur.X+sz.X > maxW {
+		cur.X = 0
+		cur.Y += lineH + gap
+	}
+	pos := *cur
+	cur.X += sz.X + gap
+	return pos
+}
+
+func drawDraftChip(env *kit.Env, gtx *layout.Context, sc *screens, st *kit.ComposerChipState, props *kit.ComposerChipProps, cur *image.Point, lineH, gap int, onClick func()) image.Rectangle {
 	sz := st.Measure(env, gtx, props).Size
-	anchor := image.Rect(*x, 0, *x+sz.X, sz.Y)
-	env.Offset(gtx, image.Pt(*x, 0), func(g *layout.Context) {
+	pos := advanceWrappedChip(cur, sz, gtx.Constraints.Max.X, lineH, gap)
+	anchor := image.Rectangle{Min: pos, Max: pos.Add(sz)}
+	env.Offset(gtx, pos, func(g *layout.Context) {
 		local := *g
 		local.Constraints.Max = sz
 		clicked, err := st.Layout(env, &local, props)
@@ -119,34 +128,81 @@ func drawDraftChip(env *kit.Env, gtx *layout.Context, sc *screens, st *kit.Compo
 			onClick()
 		}
 	})
-	*x += sz.X + gap
 	return anchor
 }
 
-func (c *composer) layoutDraftChipRow(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool) layout.Dimensions {
+func (c *composer) draftModelChipProps(disabled bool) *kit.ComposerChipProps {
 	d := c.draft
-	gap := gtx.Dp(theme.SpaceXS)
-	h := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
-	x := 0
-
-	return layout.Inset{Top: theme.SpaceXS}.Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
-		d.modelAnchor = c.layoutDraftModelChip(env, &gtx, sc, disabled, &x, gap)
-		d.effortAnchor = c.layoutDraftEffortChip(env, &gtx, sc, disabled, &x, gap)
-		d.rootAnchor = c.layoutDraftRootChip(env, &gtx, sc, disabled, &x, gap)
-		d.wsAnchor = c.layoutDraftWorkspaceChip(env, &gtx, sc, disabled, &x, gap)
-		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
-	})
-}
-
-func (c *composer) layoutDraftModelChip(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool, x *int, gap int) image.Rectangle {
-	d := c.draft
-	return drawDraftChip(env, gtx, sc, d.modelChip, &kit.ComposerChipProps{
+	return &kit.ComposerChipProps{
 		Icon:         kit.IconCPU,
 		Label:        modelChipLabel(d.vendor, d.model),
 		TrailingIcon: kit.IconChevronsUpDown,
 		Active:       d.modelPop.IsOpen(),
 		Disabled:     disabled,
-	}, x, gap, func() {
+	}
+}
+
+func (c *composer) draftEffortChipProps(disabled bool) *kit.ComposerChipProps {
+	d := c.draft
+	return &kit.ComposerChipProps{
+		Label:        "Effort: " + effortDisplay(d.effort),
+		TrailingIcon: kit.IconChevronsUpDown,
+		Active:       d.effortMenu.IsOpen(),
+		Disabled:     disabled,
+	}
+}
+
+func (c *composer) draftRootChipProps(sc *screens, disabled bool) *kit.ComposerChipProps {
+	d := c.draft
+	return &kit.ComposerChipProps{
+		Icon:         kit.IconFolder,
+		Label:        d.resolvedRootName(sc),
+		TrailingIcon: kit.IconChevronsUpDown,
+		Active:       d.rootMenu.IsOpen(),
+		Disabled:     disabled,
+	}
+}
+
+func (c *composer) draftWorkspaceChipProps(sc *screens, disabled bool) *kit.ComposerChipProps {
+	d := c.draft
+	wsLabel := "Pick workspace"
+	if ws, ok := sc.workspaces.Lookup(d.wsID); ok && ws.Name != "" {
+		wsLabel = ws.Name
+	}
+	return &kit.ComposerChipProps{
+		Icon:         kit.IconAppWindow,
+		Label:        wsLabel,
+		TrailingIcon: kit.IconChevronsUpDown,
+		Active:       d.wsMenu.IsOpen(),
+		Disabled:     disabled,
+	}
+}
+
+func (c *composer) measureDraftChipRowHeight(env *kit.Env, gtx *layout.Context, sc *screens, maxW int) int {
+	d := c.draft
+	lineH := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
+	gap := gtx.Dp(theme.SpaceXS)
+	cur := image.Point{}
+	advanceWrappedChip(&cur, d.modelChip.Measure(env, gtx, c.draftModelChipProps(false)).Size, maxW, lineH, gap)
+	if c.draftShowsEffort() {
+		advanceWrappedChip(&cur, d.effortChip.Measure(env, gtx, c.draftEffortChipProps(false)).Size, maxW, lineH, gap)
+	}
+	if c.draftShowsRoot(sc) {
+		advanceWrappedChip(&cur, d.rootChip.Measure(env, gtx, c.draftRootChipProps(sc, false)).Size, maxW, lineH, gap)
+	}
+	if d.fromStartScreen {
+		advanceWrappedChip(&cur, d.wsChip.Measure(env, gtx, c.draftWorkspaceChipProps(sc, false)).Size, maxW, lineH, gap)
+	}
+	return cur.Y + lineH
+}
+
+func (c *composer) layoutDraftChipRow(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool) layout.Dimensions {
+	d := c.draft
+	gap := gtx.Dp(theme.SpaceXS)
+	lineH := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
+	cur := image.Point{}
+
+	d.modelAnchor = drawDraftChip(env, gtx, sc, d.modelChip, c.draftModelChipProps(disabled), &cur, lineH, gap, func() {
 		if d.modelPop.IsOpen() {
 			d.modelPop.Close()
 			return
@@ -156,75 +212,42 @@ func (c *composer) layoutDraftModelChip(env *kit.Env, gtx *layout.Context, sc *s
 		d.wsMenu.Close()
 		d.modelPop.Open()
 	})
+	d.effortAnchor = image.Rectangle{}
+	if c.draftShowsEffort() {
+		d.effortAnchor = drawDraftChip(env, gtx, sc, d.effortChip, c.draftEffortChipProps(disabled), &cur, lineH, gap, func() {
+			d.modelPop.Close()
+			d.rootMenu.Close()
+			d.wsMenu.Close()
+			toggleMenu(d.effortMenu)
+		})
+	}
+	d.rootAnchor = image.Rectangle{}
+	if c.draftShowsRoot(sc) {
+		d.rootAnchor = drawDraftChip(env, gtx, sc, d.rootChip, c.draftRootChipProps(sc, disabled), &cur, lineH, gap, func() {
+			d.modelPop.Close()
+			d.effortMenu.Close()
+			d.wsMenu.Close()
+			toggleMenu(d.rootMenu)
+		})
+	}
+	d.wsAnchor = image.Rectangle{}
+	if d.fromStartScreen {
+		d.wsAnchor = drawDraftChip(env, gtx, sc, d.wsChip, c.draftWorkspaceChipProps(sc, disabled), &cur, lineH, gap, func() {
+			d.modelPop.Close()
+			d.effortMenu.Close()
+			d.rootMenu.Close()
+			toggleMenu(d.wsMenu)
+		})
+	}
+	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, cur.Y+lineH)}
 }
 
-func (c *composer) layoutDraftEffortChip(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool, x *int, gap int) image.Rectangle {
-	if !c.draftShowsEffort() {
-		return image.Rectangle{}
-	}
-	d := c.draft
-	return drawDraftChip(env, gtx, sc, d.effortChip, &kit.ComposerChipProps{
-		Label:        "Effort: " + effortDisplay(d.effort),
-		TrailingIcon: kit.IconChevronsUpDown,
-		Active:       d.effortMenu.IsOpen(),
-		Disabled:     disabled,
-	}, x, gap, func() {
-		d.modelPop.Close()
-		d.rootMenu.Close()
-		d.wsMenu.Close()
-		toggleMenu(d.effortMenu)
-	})
-}
-
-func (c *composer) layoutDraftRootChip(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool, x *int, gap int) image.Rectangle {
-	if !c.draftShowsRoot(sc) {
-		return image.Rectangle{}
-	}
-	d := c.draft
-	return drawDraftChip(env, gtx, sc, d.rootChip, &kit.ComposerChipProps{
-		Icon:         kit.IconFolder,
-		Label:        d.resolvedRootName(sc),
-		TrailingIcon: kit.IconChevronsUpDown,
-		Active:       d.rootMenu.IsOpen(),
-		Disabled:     disabled,
-	}, x, gap, func() {
-		d.modelPop.Close()
-		d.effortMenu.Close()
-		d.wsMenu.Close()
-		toggleMenu(d.rootMenu)
-	})
-}
-
-func (c *composer) layoutDraftWorkspaceChip(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool, x *int, gap int) image.Rectangle {
-	d := c.draft
-	if !d.fromStartScreen {
-		return image.Rectangle{}
-	}
-	wsLabel := "Pick workspace"
-	if ws, ok := sc.workspaces.Lookup(d.wsID); ok && ws.Name != "" {
-		wsLabel = ws.Name
-	}
-	return drawDraftChip(env, gtx, sc, d.wsChip, &kit.ComposerChipProps{
-		Icon:         kit.IconAppWindow,
-		Label:        wsLabel,
-		TrailingIcon: kit.IconChevronsUpDown,
-		Active:       d.wsMenu.IsOpen(),
-		Disabled:     disabled,
-	}, x, gap, func() {
-		d.modelPop.Close()
-		d.effortMenu.Close()
-		d.rootMenu.Close()
-		toggleMenu(d.wsMenu)
-	})
-}
-
-func (c *composer) layoutDraftOverlays(env *kit.Env, gtx *layout.Context, sc *screens) {
+func (c *composer) layoutDraftOverlays(env *kit.Env, gtx *layout.Context, sc *screens, chipOrigin image.Point) {
 	d := c.draft
 	if !d.active {
 		return
 	}
-	chipRowOffset := image.Pt(0, max(0, gtx.Constraints.Max.Y-max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))))
-	env.Offset(gtx, chipRowOffset, func(gtx *layout.Context) {
+	env.Offset(gtx, chipOrigin, func(gtx *layout.Context) {
 		c.layoutModelPopover(env, gtx, sc)
 		c.layoutEffortMenu(env, gtx, sc)
 		c.layoutRootMenu(env, gtx, sc)

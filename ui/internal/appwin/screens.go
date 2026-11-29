@@ -454,7 +454,12 @@ func (s *screens) layoutSessionPane(gtx *layout.Context, env *kit.Env, id string
 	}
 	measure.Constraints.Min = image.Pt(measureWidth, 0)
 	measure.Constraints.Max.X = measureWidth
-	rowH := s.composer.measure(env, &measure, s, id) + boxHeight
+	var rowH int
+	if leadComposer {
+		rowH = s.composer.measureInner(env, &measure, s, id) + boxHeight
+	} else {
+		rowH = s.composer.measure(env, &measure, s, id)
+	}
 	pane := image.Pt(w, max(h-rowH, 0))
 
 	local := *gtx

@@ -7,6 +7,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/unit"
 
 	"github.com/syurodev/fugue/pkg/client"
 
@@ -139,77 +140,30 @@ func (c *composer) action(sess session.Session) (kind session.PostKind, ok bool)
 	return 0, false
 }
 
-// turnActive reports a state whose turn the stop button ends.
-func turnActive(state string) bool {
-	return state == stateRunning || state == stateAwaitingApproval
-}
-
-// measure returns the composer row's height at the current width: the input
-// box at its cap, the action row, and the write-failure line. Everything
-// measures with dead input, so no widget lays out twice in a frame (UK-02).
-// The target is the session the row belongs to — the open session in the
-// main slot, or the slot's own session (§5.3).
-func (c *composer) measure(env *kit.Env, gtx *layout.Context, sc *screens, target string) int {
+// layout draws the centered rounded bordered composer card for one session
+// (wrapped in layoutTeamChatWidth with error above when not inside lead card).
+func (c *composer) layout(env *kit.Env, gtx *layout.Context, sc *screens, target string, connected bool) layout.Dimensions {
 	if target == "" {
-		return 0
+		return layout.Dimensions{}
 	}
 	st := c.stateFor(target)
-	sess, known := sc.sidebar.Lookup(target)
-	if !known {
-		return 0
+	if _, known := sc.sidebar.Lookup(target); !known {
+		return layout.Dimensions{}
 	}
-	area := st.area.Measure(env, gtx, &kit.TextAreaProps{
-		MaxLines: composerMaxLines, EnterSubmits: true, Helper: stateHelper(sess),
-	}).Size.Y
-	row := max(area, c.actionMeasure(env, gtx, st, sess))
-	if len(c.sessionChipItems(sc, sess)) > 0 {
-		row += gtx.Dp(theme.SpaceXS) + max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
-	}
-	if st.lastErr != "" {
-		line := measureLabel(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, st.lastErr, gtx.Constraints.Max.X)
-		row += line.Y + gtx.Dp(theme.SpaceXS)
-	}
-	return row
-}
-
-// actionMeasure is the action row's height: the buttons the session state
-// lays out.
-func (c *composer) actionMeasure(env *kit.Env, gtx *layout.Context, st *composerState, sess session.Session) int {
-	kind, actionable := c.action(sess)
-	sendLabel := sendLabelText
-	if kind == session.PostSteer {
-		sendLabel = "Steer"
-	}
-	row := st.send.Measure(env, gtx, kit.ButtonProps{
-		Text: sendLabel, Variant: kit.Primary, Size: kit.SizeLG, Disabled: !actionable,
-	}).Size.Y
-	if turnActive(sess.State) && c.interruptOK(sess.Vendor) {
-		stop := st.stop.Measure(env, gtx, kit.ButtonProps{
-			Text: "Stop", Variant: kit.Secondary, Size: kit.SizeLG,
-		}).Size.Y
-		row = max(row, stop)
-	}
-	if sess.State == stateDetached {
-		resume := st.resume.Measure(env, gtx, kit.ButtonProps{
-			Text: "Resume", Variant: kit.Primary, Size: kit.SizeLG,
-		}).Size.Y
-		closer := st.close.Measure(env, gtx, kit.ButtonProps{
-			Text: "Close", Variant: kit.Secondary, Size: kit.SizeLG,
-		}).Size.Y
-		row = max(row, resume, closer)
-	}
-	return row
-}
-
-// layout draws the composer row for one target session: the start row when
-// no session is open, the input and its actions otherwise. It returns the
-// row it laid out — the row height the caller allotted is the row's own (§5:
-// the transcript pane gives the composer everything above the measured row).
-// The caller lays it out inside Env.Offset, so the slash menu's anchor knows
-// its place in the window, and passes whether the host is reachable, which
-// disables the composer while it is not.
-func (c *composer) layout(env *kit.Env, gtx *layout.Context, sc *screens, target string, connected bool) layout.Dimensions {
-	return c.layoutSessionComposer(env, gtx, sc, target, connected, false)
+	dims := layoutTeamChatWidth(gtx, env, theme.SpaceLG, func(g layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(g,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return c.layoutErr(env, &gtx, st, theme.SpaceSM, true)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layoutLeadComposerSurface(gtx, env, st.area, func(gtx layout.Context) layout.Dimensions {
+					return c.layoutSessionComposer(env, &gtx, sc, target, connected, false)
+				})
+			}),
+		)
+	})
+	dims.Size.Y = max(dims.Size.Y, gtx.Constraints.Min.Y)
+	return dims
 }
 
 func (c *composer) layoutSessionComposer(env *kit.Env, gtx *layout.Context, sc *screens, target string, connected, lead bool) layout.Dimensions {
@@ -232,21 +186,33 @@ func (c *composer) layoutSessionComposer(env *kit.Env, gtx *layout.Context, sc *
 	items, chosen, ateReturn := c.syncMenu(gtx, sc, st, target, draft, query, isSlash, disabled)
 
 	var rowDims layout.Dimensions
-	row := layout.Flex{Axis: layout.Vertical}.Layout(*gtx,
+	var children []layout.FlexChild
+	children = append(children,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			local := gtx
 			rowDims = c.layoutInput(env, &local, sc, st, sess, disabled, ateReturn, lead)
 			return rowDims
 		}),
+		spacerH(theme.SpaceSM),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			local := gtx
-			return c.layoutSessionChips(env, &local, sc, sess)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			local := gtx
-			return c.layoutErr(env, &local, st)
+			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					local := gtx
+					return c.layoutSessionChips(env, &local, sc, sess)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					local := gtx
+					return c.layoutActions(env, &local, sc, st, sess, disabled)
+				}),
+			)
 		}),
 	)
+	if lead {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return c.layoutErr(env, &gtx, st, theme.SpaceXS, false)
+		}))
+	}
+	row := layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
 	c.layoutMenu(env, gtx, sc, st, target, draft, query, chosen, items, rowDims)
 	return row
 }
@@ -336,44 +302,31 @@ func (c *composer) menuKeys(gtx *layout.Context, st *composerState, items []kit.
 	}
 }
 
-// layoutInput draws the input and its action buttons; the area grows to
-// composerMaxLines and scrolls inside past that, following the caret.
+// layoutInput draws the borderless input area inside the composer card; the
+// area grows to composerMaxLines and scrolls inside past that.
 func (c *composer) layoutInput(env *kit.Env, gtx *layout.Context, sc *screens, st *composerState, sess session.Session, disabled, ateReturn, lead bool) layout.Dimensions {
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.End}.Layout(*gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			local := gtx
-			props := &kit.TextAreaProps{
-				Placeholder:  "Message, / for commands",
-				MaxLines:     composerMaxLines,
-				EnterSubmits: true,
-				Disabled:     disabled,
-				Helper:       stateHelper(sess),
-			}
-			if lead {
-				props.Placeholder = "Message the lead…"
-				props.Borderless = true
-			}
-			ev := st.area.Layout(env, &local, props)
-			if ev.FocusLost {
-				st.menu.Close()
-			}
-			if ev.Submitted && !ateReturn {
-				kind, ok := c.action(sess)
-				c.submit(sc, st, sess, kind, ok)
-			}
-			st.area.ScrollToCaret()
-			// The drawn height is the measured one: the box at its cap with
-			// its helper line, the number the row's own height came from.
-			return st.area.Measure(env, &local, props)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			local := gtx
-			return layout.Inset{Left: theme.SpaceSM}.Layout(local, func(gtx layout.Context) layout.Dimensions {
-				l := gtx
-				return c.layoutActions(env, &l, sc, st, sess, disabled)
-			})
-		}),
-	)
+	local := *gtx
+	props := &kit.TextAreaProps{
+		Placeholder:  "Message, / for commands",
+		MaxLines:     composerMaxLines,
+		EnterSubmits: true,
+		Disabled:     disabled,
+		Helper:       stateHelper(sess),
+		Borderless:   true,
+	}
+	if lead {
+		props.Placeholder = "Message the lead…"
+	}
+	ev := st.area.Layout(env, &local, props)
+	if ev.FocusLost {
+		st.menu.Close()
+	}
+	if ev.Submitted && !ateReturn {
+		kind, ok := c.action(sess)
+		c.submit(sc, st, sess, kind, ok)
+	}
+	st.area.ScrollToCaret()
+	return st.area.Measure(env, &local, props)
 }
 
 // submit posts the draft as the session state's action and clears it; a
@@ -433,7 +386,7 @@ func (c *composer) button(env *kit.Env, sc *screens, st *kit.ButtonState, label 
 		local := gtx
 		return layout.Inset{Left: theme.SpaceSM}.Layout(local, func(gtx layout.Context) layout.Dimensions {
 			l := gtx
-			props := kit.ButtonProps{Text: label, Variant: variant, Size: kit.SizeLG, Disabled: disabled}
+			props := kit.ButtonProps{Text: label, Variant: variant, Size: kit.SizeSM, Disabled: disabled}
 			clicked, err := st.Layout(env, &l, props)
 			if err != nil {
 				sc.fail(err)
@@ -446,31 +399,20 @@ func (c *composer) button(env *kit.Env, sc *screens, st *kit.ButtonState, label 
 	})
 }
 
-// layoutErr draws the composer's own write failure under the input.
-func (c *composer) layoutErr(env *kit.Env, gtx *layout.Context, st *composerState) layout.Dimensions {
+// layoutErr draws the composer's write failure above the card (bottom gap) or
+// below the input inside a lead composer (top gap).
+func (c *composer) layoutErr(env *kit.Env, gtx *layout.Context, st *composerState, gap unit.Dp, above bool) layout.Dimensions {
 	if st.lastErr == "" {
 		return layout.Dimensions{}
 	}
+	inset := layout.Inset{Top: gap}
+	if above {
+		inset = layout.Inset{Bottom: gap}
+	}
 	local := *gtx
-	return layout.Inset{Top: theme.SpaceXS}.Layout(local, func(gtx layout.Context) layout.Dimensions {
+	return inset.Layout(local, func(gtx layout.Context) layout.Dimensions {
 		l := gtx
 		l.Constraints.Min.X = 0
 		return kit.Label(env, &l, theme.TypeSmall(), env.Th.Status().Danger, st.lastErr)
 	})
-}
-
-// stateHelper is the input's helper line for a state that cannot accept
-// input yet.
-func stateHelper(sess session.Session) string {
-	switch sess.State {
-	case stateStarting:
-		return "starting…"
-	case stateWaiting:
-		return "waiting: " + sess.WaitingReason
-	case stateDetached:
-		return "detached"
-	case stateClosed:
-		return "closed"
-	}
-	return ""
 }
