@@ -68,11 +68,11 @@ type sourceRow struct {
 	// the save will add. removed marks a confirmed removal, applied when the
 	// dialog saves; confirming marks the inline confirmation those rows ask
 	// first. confirmRm, keep and undo are the block's buttons, built lazily.
-	origin      *workspace.Root
-	removed     bool
-	confirming  bool
-	confirmRm   *kit.ButtonState
-	keep, undo  *kit.ButtonState
+	origin     *workspace.Root
+	removed    bool
+	confirming bool
+	confirmRm  *kit.ButtonState
+	keep, undo *kit.ButtonState
 	// err is the host's typed answer when this row's add failed: the repair
 	// prompt rides the row it belongs to.
 	err string

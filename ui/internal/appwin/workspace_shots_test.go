@@ -48,8 +48,10 @@ type shotSpec struct {
 }
 
 func workspaceShotSpecs() []shotSpec {
-	scenes := []string{shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError,
-		shotWsSettings, shotWsSetErr, shotWsSetRemove}
+	scenes := []string{
+		shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError,
+		shotWsSettings, shotWsSetErr, shotWsSetRemove,
+	}
 	modes := []struct {
 		label   string
 		light   bool
@@ -78,13 +80,13 @@ func buildShotScreens(t *testing.T, scene string) *screens {
 	t.Helper()
 	sc, _ := newTestScreens(t)
 	feedSnapshot(sc, topicSnapshot(t, []workspace.Summary{
-		{ID: "w1", Name: "fsap", ConfigRevision: 2, PendingPolicyConfirmation: true},
+		{ID: "w1", Name: testSetName, ConfigRevision: 2, PendingPolicyConfirmation: true},
 		{ID: "w2", Name: "docs", ConfigRevision: 1},
 	}))
 	det := &workspace.Detail{
 		ID:             "w1",
-		Name:           "fsap",
-		ConfigHash:     "hash-fsap",
+		Name:           testSetName,
+		ConfigHash:     testSetHashDet,
 		ConfigRevision: 2,
 		Roots:          []workspace.Root{{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"}},
 		Pending:        true,
@@ -98,16 +100,7 @@ func buildShotScreens(t *testing.T, scene string) *screens {
 		ID: "w2", Name: "docs", ConfigHash: "hash-docs", ConfigRevision: 1,
 		Roots: []workspace.Root{{Name: testMainRoot, Path: "/srv/repos/docs", Access: "rw"}},
 	})
-	sc.sidebar.ApplyList(client.SessionList{Sessions: []client.Session{
-		{ID: "s1", Vendor: client.VendorClaude, State: stateRunning, WorkspaceID: "w1"},
-		{ID: "s2", Vendor: client.VendorClaude, State: stateReady, WorkspaceID: "w1"},
-		{ID: "s3", Vendor: client.VendorCodex, State: stateDetached, WorkspaceID: "w2"},
-	}})
-	sc.openSession("s1")
-	sc.transcripts["s1"].ApplyNewestPage([]client.TranscriptItem{
-		{ItemID: "i1", Kind: shotUserMessage, Sequence: 1, Revision: 1, View: client.TranscriptView{Text: "Add the workspace root and confirm policy."}},
-		{ItemID: "i2", Kind: shotAssistantMessage, Sequence: 2, Revision: 1, View: client.TranscriptView{Text: "Root `api` is configured; awaiting confirmation on the policy diff."}},
-	})
+	feedShotSidebar(sc)
 
 	switch scene {
 	case shotRootDialog:
@@ -128,26 +121,47 @@ func buildShotScreens(t *testing.T, scene string) *screens {
 		sc.dlg.create.folders.addPath("/srv/web")
 		sc.dlg.create.folders.rows[1].err = "the path sits inside another root"
 	case shotWsSettings, shotWsSetErr, shotWsSetRemove:
-		setDet := &workspace.Detail{
-			ID: "w1", Name: "fsap", ConfigHash: "hash-fsap", ConfigRevision: 2,
-			Roots: []workspace.Root{
-				{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"},
-				{Name: "web", Path: "/srv/websites/fugue.dev/current", Access: "ro"},
-				{Name: "kong-outbound", Path: "/srv/repos/fsap-kong-outbound", Access: "rw"},
-			},
-		}
-		sc.workspaces.ApplyDetail(setDet)
-		sc.dlg.set.openFor(sc, setDet)
-		sc.dlg.set.folders.noPicker = false
-		sc.dlg.set.folders.typedOpen = false
-		switch scene {
-		case shotWsSetErr:
-			sc.dlg.set.folders.rows[2].err = "the path sits inside another folder of this workspace"
-		case shotWsSetRemove:
-			sc.dlg.set.beginRemove(2)
-		}
+		openSettingsShot(sc, scene)
 	}
 	return sc
+}
+
+// openSettingsShot opens the settings dialog on a three-root workspace, with
+// the picker's normal look and the scene's row state (FUG-120).
+func openSettingsShot(sc *screens, scene string) {
+	setDet := &workspace.Detail{
+		ID: "w1", Name: testSetName, ConfigHash: testSetHashDet, ConfigRevision: 2,
+		Roots: []workspace.Root{
+			{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"},
+			{Name: "web", Path: "/srv/websites/fugue.dev/current", Access: "ro"},
+			{Name: "kong-outbound", Path: "/srv/repos/fsap-kong-outbound", Access: "rw"},
+		},
+	}
+	sc.workspaces.ApplyDetail(setDet)
+	sc.dlg.set.openFor(sc, setDet)
+	sc.dlg.set.folders.noPicker = false
+	sc.dlg.set.folders.typedOpen = false
+	switch scene {
+	case shotWsSetErr:
+		sc.dlg.set.folders.rows[2].err = "the path sits inside another folder of this workspace"
+	case shotWsSetRemove:
+		sc.dlg.set.beginRemove(2)
+	}
+}
+
+// feedShotSidebar arms the shots' sidebar: three sessions across the two
+// workspaces and a two-item transcript on the open one.
+func feedShotSidebar(sc *screens) {
+	sc.sidebar.ApplyList(client.SessionList{Sessions: []client.Session{
+		{ID: "s1", Vendor: client.VendorClaude, State: stateRunning, WorkspaceID: "w1"},
+		{ID: "s2", Vendor: client.VendorClaude, State: stateReady, WorkspaceID: "w1"},
+		{ID: "s3", Vendor: client.VendorCodex, State: stateDetached, WorkspaceID: "w2"},
+	}})
+	sc.openSession("s1")
+	sc.transcripts["s1"].ApplyNewestPage([]client.TranscriptItem{
+		{ItemID: "i1", Kind: shotUserMessage, Sequence: 1, Revision: 1, View: client.TranscriptView{Text: "Add the workspace root and confirm policy."}},
+		{ItemID: "i2", Kind: shotAssistantMessage, Sequence: 2, Revision: 1, View: client.TranscriptView{Text: "Root `api` is configured; awaiting confirmation on the policy diff."}},
+	})
 }
 
 // openCreateShot opens the create dialog with its name and, unlike a desktop
@@ -155,7 +169,7 @@ func buildShotScreens(t *testing.T, scene string) *screens {
 // normal look (FUG-115).
 func openCreateShot(sc *screens) {
 	sc.dlg.create.open(sc)
-	sc.dlg.create.name.SetText("fsap")
+	sc.dlg.create.name.SetText(testSetName)
 	sc.dlg.create.folders.noPicker = false
 	sc.dlg.create.folders.typedOpen = false
 }
@@ -275,8 +289,10 @@ func TestWorkspaceShotsRender(t *testing.T) {
 		}
 		rendered[spec.name] = img
 	}
-	for _, scene := range []string{shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError,
-		shotWsSettings, shotWsSetErr, shotWsSetRemove} {
+	for _, scene := range []string{
+		shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError,
+		shotWsSettings, shotWsSetErr, shotWsSetRemove,
+	} {
 		if !imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-dark-ui100"]) {
 			t.Fatalf("%s light and dark shots are identical", scene)
 		}

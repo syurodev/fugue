@@ -184,8 +184,8 @@ func TestWorkspaceRootMutationsSendFieldsAndSurfaceErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.AddRoot(ctx, testWorkspaceID, testRoot, testWSRootPath, client.RootAccessRW, testWSExpectedHash); err != nil {
-		t.Fatal(err)
+	if _, addErr := c.AddRoot(ctx, testWorkspaceID, testRoot, testWSRootPath, client.RootAccessRW, testWSExpectedHash); addErr != nil {
+		t.Fatal(addErr)
 	}
 	removed, err := c.RemoveRoot(ctx, testWorkspaceID, testRoot, testWSExpectedHash)
 	if err != nil {

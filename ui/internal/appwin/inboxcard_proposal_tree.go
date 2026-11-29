@@ -107,7 +107,7 @@ func layoutProposalNode(gtx *layout.Context, env *kit.Env, sc *screens, p *propo
 		rows = append(rows, rigidLabel(env, theme.TypeCaption(), ch.FgMuted, "Will be removed"))
 	}
 	if task.HierarchyRole != proposalRoleLead {
-		label := "Remove"
+		label := labelRemove
 		if removed {
 			label = "Undo removal"
 		}

@@ -14,8 +14,12 @@ import (
 // next test in the chain expects.
 // The recorded call names the routing test asserts on.
 const (
-	callCreate  = "create"
-	callAddRoot = "add-root"
+	callCreate     = "create"
+	callAddRoot    = "add-root"
+	callRemoveRoot = "remove-root"
+	callUpdateRoot = "update-root"
+	callRead       = "read"
+	callSaveConfig = "save-config"
 )
 
 type recordingClient struct {
@@ -41,17 +45,17 @@ func (r *recordingClient) AddRoot(context.Context, string, string, string, strin
 }
 
 func (r *recordingClient) RemoveRoot(context.Context, string, string, string) (client.Workspace, error) {
-	r.calls = append(r.calls, "remove-root")
+	r.calls = append(r.calls, callRemoveRoot)
 	return r.added, r.err
 }
 
 func (r *recordingClient) UpdateRoot(context.Context, string, string, string, string, string, string) (client.Workspace, error) {
-	r.calls = append(r.calls, "update-root")
+	r.calls = append(r.calls, callUpdateRoot)
 	return r.added, r.err
 }
 
 func (r *recordingClient) Workspace(_ context.Context, id string) (client.Workspace, error) {
-	r.calls = append(r.calls, "read")
+	r.calls = append(r.calls, callRead)
 	ws := r.read
 	if ws.ID == "" {
 		ws.ID = id
@@ -60,7 +64,7 @@ func (r *recordingClient) Workspace(_ context.Context, id string) (client.Worksp
 }
 
 func (r *recordingClient) UpdateWorkspaceConfig(_ context.Context, _ string, rawTOML []byte, expectedHash string) (client.Workspace, error) {
-	r.calls = append(r.calls, "save-config")
+	r.calls = append(r.calls, callSaveConfig)
 	r.savedTOML, r.savedHash = rawTOML, expectedHash
 	return r.created, r.err
 }
@@ -144,8 +148,8 @@ func TestMutatorPostsEachKindToItsClientCall(t *testing.T) {
 	}{
 		{"create", Mutation{Kind: MutCreate, CreateName: "ws"}, "create"},
 		{"add-root", Mutation{Kind: MutAddRoot, WorkspaceID: "w", Name: "r", Path: "/p", Access: "rw", ExpectedHash: "h"}, "add-root"},
-		{"remove-root", Mutation{Kind: MutRemoveRoot, WorkspaceID: "w", Name: "r", ExpectedHash: "h"}, "remove-root"},
-		{"update-root", Mutation{Kind: MutUpdateRoot, WorkspaceID: "w", Name: "r", NewName: "n", Path: "/p", Access: "ro", ExpectedHash: "h"}, "update-root"},
+		{callRemoveRoot, Mutation{Kind: MutRemoveRoot, WorkspaceID: "w", Name: "r", ExpectedHash: "h"}, callRemoveRoot},
+		{callUpdateRoot, Mutation{Kind: MutUpdateRoot, WorkspaceID: "w", Name: "r", NewName: "n", Path: "/p", Access: "ro", ExpectedHash: "h"}, callUpdateRoot},
 		{"delete", Mutation{Kind: MutDelete, WorkspaceID: "w", ExpectedHash: "h", ConfirmName: "name"}, "delete"},
 		{"confirm", Mutation{Kind: MutConfirmPolicy, WorkspaceID: "w", ExpectedHash: "h"}, "confirm"},
 		{"reject", Mutation{Kind: MutRejectPolicy, WorkspaceID: "w", ExpectedHash: "h"}, "reject"},
@@ -268,14 +272,14 @@ func TestMutatorChainsTheHashEachChangeReturned(t *testing.T) {
 		call string
 	}{
 		{
-			name: "remove-root",
+			name: callRemoveRoot,
 			mut:  Mutation{Kind: MutRemoveRoot, WorkspaceID: "w", Name: "r", ExpectedHash: "h0"},
-			call: "remove-root",
+			call: callRemoveRoot,
 		},
 		{
-			name: "update-root",
+			name: callUpdateRoot,
 			mut:  Mutation{Kind: MutUpdateRoot, WorkspaceID: "w", Name: "r", NewName: "n", Path: "/p", Access: "ro", ExpectedHash: "h0"},
-			call: "update-root",
+			call: callUpdateRoot,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -324,7 +328,7 @@ func TestMutatorRenameReadsPatchesThenPosts(t *testing.T) {
 	if res.Err != nil {
 		t.Fatalf("the rename failed: %v", res.Err)
 	}
-	if len(rec.calls) != 2 || rec.calls[0] != "read" || rec.calls[1] != "save-config" {
+	if len(rec.calls) != 2 || rec.calls[0] != callRead || rec.calls[1] != callSaveConfig {
 		t.Fatalf("client calls = %v, want read then save-config", rec.calls)
 	}
 	if want := "# tier three\nname = \"new\"\n[session]\nteams = true\n"; string(rec.savedTOML) != want {

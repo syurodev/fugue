@@ -140,7 +140,7 @@ func (f *sourceFolders) rowsLines(s *folderStack) {
 		})
 		if row.err != "" {
 			s.line(nil, func(gtx *layout.Context) (layout.Dimensions, error) {
-				return f.layoutRowError(s.env, gtx, idx, r), nil
+				return f.layoutRowError(s.env, gtx, r), nil
 			})
 		}
 		if f.rowExtra != nil && (row.confirming || row.removed) {
@@ -150,7 +150,7 @@ func (f *sourceFolders) rowsLines(s *folderStack) {
 }
 
 // layoutRowError draws the row's host error as line 3 in danger text style.
-func (f *sourceFolders) layoutRowError(env *kit.Env, gtx *layout.Context, i int, row *sourceRow) layout.Dimensions {
+func (f *sourceFolders) layoutRowError(env *kit.Env, gtx *layout.Context, row *sourceRow) layout.Dimensions {
 	g := f.rowGeom(env, gtx, row)
 	var dims layout.Dimensions
 	env.Offset(gtx, image.Pt(g.pathX, 0), func(gtx *layout.Context) {

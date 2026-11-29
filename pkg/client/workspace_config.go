@@ -187,6 +187,13 @@ func (c *Client) UpdateWorkspaceConfig(ctx context.Context, workspaceID string, 
 	return workspaceFromProto(res.Msg.GetWorkspace()), nil
 }
 
+// The static causes behind a refused rename name; they are wrapped, never
+// constructed, at the call site.
+var (
+	errWorkspaceNameEmpty   = errors.New("the workspace name cannot be empty")
+	errWorkspaceNameControl = errors.New("the workspace name carries control characters")
+)
+
 // PatchConfigName returns a copy of the workspace's raw TOML whose top-level
 // name key holds name; a file without the key gains it as the first line.
 // Every other byte stays as it was, so posting the result through
@@ -197,11 +204,11 @@ func (c *Client) UpdateWorkspaceConfig(ctx context.Context, workspaceID string, 
 // to a typed value.
 func PatchConfigName(rawTOML []byte, name string) ([]byte, error) {
 	if strings.TrimSpace(name) == "" {
-		return nil, errors.New("the workspace name cannot be empty")
+		return nil, errWorkspaceNameEmpty
 	}
 	for i := range len(name) {
 		if name[i] < 0x20 || name[i] == 0x7f {
-			return nil, errors.New("the workspace name carries control characters")
+			return nil, errWorkspaceNameControl
 		}
 	}
 	encoded := "name = " + quoteTOMLString(name)

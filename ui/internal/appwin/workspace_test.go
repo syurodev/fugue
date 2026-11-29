@@ -25,6 +25,7 @@ const (
 	testRootWeb      = "web"
 	testRootMainPath = "/repo/main"
 	testRootWebPath  = "/repo/web"
+	testDetName      = "ws-w1"
 )
 
 // recordingReader records the workspace reads the screens arm.
@@ -57,8 +58,10 @@ type recordingMutatorClient struct {
 	renameRes client.Workspace
 	renameErr error
 	removeRes client.Workspace
-	updateRes client.Workspace
+	// updateRes answers each UpdateRoot in order, like addRes does for adds.
+	updateRes []client.Workspace
 	updateErr error
+	updateN   int
 }
 
 func (r *recordingMutatorClient) CreateWorkspace(_ context.Context, _ string) (client.Workspace, error) {
@@ -87,7 +90,12 @@ func (r *recordingMutatorClient) RemoveRoot(_ context.Context, id, name, hash st
 
 func (r *recordingMutatorClient) UpdateRoot(_ context.Context, id, name, newName, path, access, hash string) (client.Workspace, error) {
 	r.calls = append(r.calls, workspace.Mutation{Kind: workspace.MutUpdateRoot, WorkspaceID: id, Name: name, NewName: newName, Path: path, Access: access, ExpectedHash: hash})
-	return r.updateRes, r.updateErr
+	res := client.Workspace{}
+	if r.updateN < len(r.updateRes) {
+		res = r.updateRes[r.updateN]
+	}
+	r.updateN++
+	return res, r.updateErr
 }
 
 func (r *recordingMutatorClient) Workspace(_ context.Context, id string) (client.Workspace, error) {
@@ -160,7 +168,7 @@ func topicSummary(t *testing.T, s workspace.Summary) []byte {
 // a hash and a pending policy diff.
 func wsTestDetail(diff []workspace.DiffEntry) *workspace.Detail {
 	return &workspace.Detail{
-		ID: "w1", Name: "ws-w1", ConfigHash: "hash-w1",
+		ID: "w1", Name: testDetName, ConfigHash: "hash-w1",
 		Roots:   []workspace.Root{{Name: testMainRoot, Path: "/roots/w1", Access: "rw"}},
 		Pending: diff != nil, Diff: diff,
 	}
@@ -432,7 +440,7 @@ func TestDialogsBlockMutationsWithEmptyHash(t *testing.T) {
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{}
 	startTestMutator(t, sc, rec)
-	emptyDet := &workspace.Detail{ID: "w1", Name: "ws-w1", ConfigHash: ""}
+	emptyDet := &workspace.Detail{ID: "w1", Name: testDetName, ConfigHash: ""}
 
 	sc.dlg.set.openFor(sc, emptyDet)
 	sc.dlg.set.folders.addPath("/repo")
@@ -440,7 +448,7 @@ func TestDialogsBlockMutationsWithEmptyHash(t *testing.T) {
 	sc.dlg.set.submit(sc)
 
 	sc.dlg.del.openFor(emptyDet)
-	sc.dlg.del.name.SetText("ws-w1")
+	sc.dlg.del.name.SetText(testDetName)
 	sc.dlg.del.submit(sc)
 
 	sc.dlg.policy.openFor(emptyDet)

@@ -407,7 +407,7 @@ func (d *settingsDialog) layoutTopError(env *kit.Env, gtx *layout.Context, sc *s
 		}
 	})
 	dims := d.reloadBtn.Measure(env, gtx, props)
-	return layout.Dimensions{Size: image.Pt(w, msg.Size.Y + gap + dims.Size.Y)}, err
+	return layout.Dimensions{Size: image.Pt(w, msg.Size.Y+gap+dims.Size.Y)}, err
 }
 
 // rowExtra draws the settings dialog's block under a row: the removal
@@ -437,7 +437,7 @@ func (d *settingsDialog) layoutConfirmRemove(env *kit.Env, gtx *layout.Context, 
 	gap := gtx.Dp(theme.SpaceXS)
 	msg := kit.Paragraph(env, gtx, theme.TypeSmall(), env.Th.Status().Danger,
 		"Remove "+row.origin.Name+"? Sessions stop reaching the folder at their next step and its grants are dropped. Its session and task history stays.")
-	rmProps := kit.ButtonProps{Text: "Remove", Variant: kit.Danger, Size: kit.SizeSM}
+	rmProps := kit.ButtonProps{Text: labelRemove, Variant: kit.Danger, Size: kit.SizeSM}
 	keepProps := kit.ButtonProps{Text: "Keep", Variant: kit.Secondary, Size: kit.SizeSM}
 	rmDims := row.confirmRm.Measure(env, gtx, rmProps)
 	keepDims := row.keep.Measure(env, gtx, keepProps)
@@ -459,7 +459,7 @@ func (d *settingsDialog) layoutConfirmRemove(env *kit.Env, gtx *layout.Context, 
 			d.cancelRemove(i)
 		}
 	})
-	return layout.Dimensions{Size: image.Pt(w, btnY + max(rmDims.Size.Y, keepDims.Size.Y))}, err
+	return layout.Dimensions{Size: image.Pt(w, btnY+max(rmDims.Size.Y, keepDims.Size.Y))}, err
 }
 
 // layoutRemovedRow draws the removed marker with Undo; the link hides while

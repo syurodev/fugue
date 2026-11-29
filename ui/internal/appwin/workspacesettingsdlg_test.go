@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/syurodev/fugue/pkg/client"
 
 	"github.com/syurodev/fugue/ui/internal/workspace"
@@ -20,11 +22,20 @@ import (
 // which refills the dialog from the current detail.
 
 const (
-	testSetHash1 = "hash-set-1"
-	testSetHash2 = "hash-set-2"
-	testSetHash3 = "hash-set-3"
-	testSetHash4 = "hash-set-4"
-	testSetHash5 = "hash-set-5"
+	// testSetName and testSetHashDet are the three-root detail's name and
+	// hash; the rest are the hashes the save-chain steps script.
+	testSetName     = "fsap"
+	testSetHashDet  = "hash-fsap"
+	testSetHash1    = "hash-set-1"
+	testSetHash2    = "hash-set-2"
+	testSetHash3    = "hash-set-3"
+	testSetHash4    = "hash-set-4"
+	testSetHash5    = "hash-set-5"
+	testSetNextName = "fsap-next"
+	testSetDocsNext = "docs-next"
+	testSetRootDocs = "docs"
+	testSetDocsPath = "/srv/repos/docs"
+	testSetAPIPath  = "/srv/repos/api"
 )
 
 // errSetStale is the typed stale-hash answer the save chain tests play;
@@ -35,11 +46,11 @@ var errSetStale = fmt.Errorf("update workspace configuration: %w", &client.Works
 // wsSettingsDetail is the three-root detail the settings tests open on.
 func wsSettingsDetail() *workspace.Detail {
 	return &workspace.Detail{
-		ID: "w1", Name: "fsap", ConfigHash: "hash-fsap",
+		ID: "w1", Name: testSetName, ConfigHash: testSetHashDet,
 		Roots: []workspace.Root{
-			{Name: "api", Path: "/srv/repos/api", Access: "rw"},
-			{Name: "web", Path: "/srv/repos/web", Access: "ro"},
-			{Name: "docs", Path: "/srv/repos/docs", Access: "rw"},
+			{Name: testRootAPI, Path: testSetAPIPath, Access: "rw"},
+			{Name: testRootWeb, Path: testRootWebPath, Access: "ro"},
+			{Name: testSetRootDocs, Path: testSetDocsPath, Access: "rw"},
 		},
 	}
 }
@@ -94,12 +105,14 @@ func TestSettingsDialogSaveSendsStepsInOrder(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{
-		readRes:   client.Workspace{ID: "w1", ConfigHash: "hash-fsap", RawTOML: []byte("name = \"fsap\"\n")},
+		readRes:   client.Workspace{ID: "w1", ConfigHash: testSetHashDet, RawTOML: []byte("name = \"" + testSetName + "\"\n")},
 		renameRes: client.Workspace{ID: "w1", ConfigHash: testSetHash1},
 		removeRes: client.Workspace{ID: "w1", ConfigHash: testSetHash2},
-		updateRes: client.Workspace{ID: "w1", ConfigHash: testSetHash3},
-		addRes: []client.Workspace{
+		updateRes: []client.Workspace{
+			{ID: "w1", ConfigHash: testSetHash3},
 			{ID: "w1", ConfigHash: testSetHash4},
+		},
+		addRes: []client.Workspace{
 			{ID: "w1", ConfigHash: testSetHash5},
 		},
 	}
@@ -108,58 +121,49 @@ func TestSettingsDialogSaveSendsStepsInOrder(t *testing.T) {
 	openSettingsOn(t, sc, det)
 
 	f := &sc.dlg.set.folders
-	sc.dlg.set.name.SetText("fsap-next") // the name step
-	sc.dlg.set.beginRemove(1)            // web: asks first
+	sc.dlg.set.name.SetText(testSetNextName) // the name step
+	sc.dlg.set.beginRemove(1)                // web: asks first
 	sc.dlg.set.confirmRemove(1)
-	f.rows[0].accessSel = "ro"           // an update on api
-	f.rows[2].name.SetText("docs-next")  // an update on docs
-	f.addPath("/srv/new")                // an add
+	f.rows[0].accessSel = "ro"              // an update on api
+	f.rows[2].name.SetText(testSetDocsNext) // an update on docs
+	f.addPath("/srv/new")                   // an add
 	sc.dlg.set.submit(sc)
 
 	// Step 1: the name, against the detail's hash.
-	res := waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutRename || res.Mutation.WorkspaceID != "w1" ||
-		res.Mutation.Name != "fsap-next" || res.Mutation.ExpectedHash != det.ConfigHash {
-		t.Fatalf("first step = %+v, want the rename with the detail's hash", res.Mutation)
+	if diff := cmp.Diff(workspace.Mutation{
+		Kind: workspace.MutRename, WorkspaceID: "w1", Name: testSetNextName, ExpectedHash: testSetHashDet,
+	}, postChainStep(t, sc)); diff != "" {
+		t.Fatalf("first step mismatch (-want +got):\n%s", diff)
 	}
-	res.NewHash = testSetHash1
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
 
 	// Step 2: the remove, with the hash the rename returned.
-	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutRemoveRoot || res.Mutation.Name != "web" ||
-		res.Mutation.ExpectedHash != testSetHash1 {
-		t.Fatalf("second step = %+v, want web's remove with the rename's hash", res.Mutation)
+	if diff := cmp.Diff(workspace.Mutation{
+		Kind: workspace.MutRemoveRoot, WorkspaceID: "w1", Name: testRootWeb, ExpectedHash: testSetHash1,
+	}, postChainStep(t, sc)); diff != "" {
+		t.Fatalf("second step mismatch (-want +got):\n%s", diff)
 	}
-	res.NewHash = testSetHash2
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
 
 	// Steps 3 and 4: the updates, in list order.
-	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutUpdateRoot || res.Mutation.Name != "api" ||
-		res.Mutation.NewName != "api" || res.Mutation.Path != "/srv/repos/api" ||
-		res.Mutation.Access != "ro" || res.Mutation.ExpectedHash != testSetHash2 {
-		t.Fatalf("third step = %+v, want api's access update with the remove's hash", res.Mutation)
+	if diff := cmp.Diff(workspace.Mutation{
+		Kind: workspace.MutUpdateRoot, WorkspaceID: "w1", Name: testRootAPI, NewName: testRootAPI,
+		Path: testSetAPIPath, Access: "ro", ExpectedHash: testSetHash2,
+	}, postChainStep(t, sc)); diff != "" {
+		t.Fatalf("third step mismatch (-want +got):\n%s", diff)
 	}
-	res.NewHash = testSetHash3
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
-
-	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutUpdateRoot || res.Mutation.Name != "docs" ||
-		res.Mutation.NewName != "docs-next" || res.Mutation.ExpectedHash != testSetHash3 {
-		t.Fatalf("fourth step = %+v, want docs' rename with the first update's hash", res.Mutation)
+	if diff := cmp.Diff(workspace.Mutation{
+		Kind: workspace.MutUpdateRoot, WorkspaceID: "w1", Name: testSetRootDocs, NewName: testSetDocsNext,
+		Path: testSetDocsPath, Access: "rw", ExpectedHash: testSetHash3,
+	}, postChainStep(t, sc)); diff != "" {
+		t.Fatalf("fourth step mismatch (-want +got):\n%s", diff)
 	}
-	res.NewHash = testSetHash4
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
 
 	// Step 5: the add, with the hash the last update returned.
-	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutAddRoot || res.Mutation.Name != "new" ||
-		res.Mutation.Path != "/srv/new" || res.Mutation.Access != "rw" || res.Mutation.ExpectedHash != testSetHash4 {
-		t.Fatalf("fifth step = %+v, want the new row's add with the last update's hash", res.Mutation)
+	if diff := cmp.Diff(workspace.Mutation{
+		Kind: workspace.MutAddRoot, WorkspaceID: "w1", Name: "new", Path: "/srv/new",
+		Access: "rw", ExpectedHash: testSetHash4,
+	}, postChainStep(t, sc)); diff != "" {
+		t.Fatalf("fifth step mismatch (-want +got):\n%s", diff)
 	}
-	res.NewHash = testSetHash5
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
 
 	if sc.dlg.set.dialog.IsOpen() {
 		t.Fatal("the settings dialog outlived its save")
@@ -167,6 +171,15 @@ func TestSettingsDialogSaveSendsStepsInOrder(t *testing.T) {
 	if len(rec.calls) != 5 { // the rename's config post, the remove, two updates, the add
 		t.Fatalf("client calls = %+v, want the rename's post plus three root changes", rec.calls)
 	}
+}
+
+// postChainStep takes the chain's next result and folds it into the window,
+// returning the mutation that was posted.
+func postChainStep(t *testing.T, sc *screens) workspace.Mutation {
+	t.Helper()
+	res := waitMutResult(t, sc.wsMut)
+	sc.update(nil, nil, nil, []workspace.MutResult{res})
+	return res.Mutation
 }
 
 // TestSettingsDialogPartwayFailureKeepsRowErrorAndRetryResumes pins the
@@ -177,17 +190,17 @@ func TestSettingsDialogPartwayFailureKeepsRowErrorAndRetryResumes(t *testing.T) 
 	t.Parallel()
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{
-		readRes:   client.Workspace{ID: "w1", ConfigHash: "hash-fsap", RawTOML: []byte("name = \"fsap\"\n")},
+		readRes:   client.Workspace{ID: "w1", ConfigHash: testSetHashDet, RawTOML: []byte("name = \"" + testSetName + "\"\n")},
 		renameRes: client.Workspace{ID: "w1", ConfigHash: testSetHash1},
 		removeRes: client.Workspace{ID: "w1", ConfigHash: testSetHash2},
-		updateRes: client.Workspace{ID: "w1", ConfigHash: testSetHash3},
+		updateRes: []client.Workspace{{ID: "w1", ConfigHash: testSetHash3}},
 		updateErr: errRootInvalid,
 	}
 	startTestMutator(t, sc, rec)
 	det := wsSettingsDetail()
 	openSettingsOn(t, sc, det)
 
-	sc.dlg.set.name.SetText("fsap-next")
+	sc.dlg.set.name.SetText(testSetNextName)
 	sc.dlg.set.beginRemove(1)
 	sc.dlg.set.confirmRemove(1)
 	f := &sc.dlg.set.folders
@@ -216,7 +229,7 @@ func TestSettingsDialogPartwayFailureKeepsRowErrorAndRetryResumes(t *testing.T) 
 	rec.updateErr = nil
 	sc.dlg.set.submit(sc) // the retry
 	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutUpdateRoot || res.Mutation.Name != "api" ||
+	if res.Mutation.Kind != workspace.MutUpdateRoot || res.Mutation.Name != testRootAPI ||
 		res.Mutation.Access != "ro" || res.Mutation.ExpectedHash != testSetHash2 {
 		t.Fatalf("retry step = %+v, want api's update with the remove's hash", res.Mutation)
 	}
@@ -234,13 +247,13 @@ func TestSettingsDialogNameFailureShowsUnderTheField(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{
-		readRes:   client.Workspace{ID: "w1", ConfigHash: "hash-fsap", RawTOML: []byte("name = \"fsap\"\n")},
+		readRes:   client.Workspace{ID: "w1", ConfigHash: testSetHashDet, RawTOML: []byte("name = \"" + testSetName + "\"\n")},
 		renameErr: errRootInvalid,
 	}
 	startTestMutator(t, sc, rec)
 	openSettingsOn(t, sc, wsSettingsDetail())
 
-	sc.dlg.set.name.SetText("fsap-next")
+	sc.dlg.set.name.SetText(testSetNextName)
 	sc.dlg.set.submit(sc)
 	res := waitMutResult(t, sc.wsMut)
 	sc.update(nil, nil, nil, []workspace.MutResult{res})
@@ -257,7 +270,7 @@ func TestSettingsDialogNameFailureShowsUnderTheField(t *testing.T) {
 
 	sc.dlg.set.submit(sc)
 	res = waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutRename || res.Mutation.Name != "fsap-next" {
+	if res.Mutation.Kind != workspace.MutRename || res.Mutation.Name != testSetNextName {
 		t.Fatalf("retry = %+v, want the rename alone", res.Mutation)
 	}
 }
@@ -326,7 +339,7 @@ func TestSettingsDialogConfirmRemovesOnlyOnSave(t *testing.T) {
 	sc.dlg.set.confirmRemove(2)
 	sc.dlg.set.submit(sc)
 	res := waitMutResult(t, sc.wsMut)
-	if res.Mutation.Kind != workspace.MutRemoveRoot || res.Mutation.Name != "docs" ||
+	if res.Mutation.Kind != workspace.MutRemoveRoot || res.Mutation.Name != testSetRootDocs ||
 		res.Mutation.ExpectedHash != det.ConfigHash {
 		t.Fatalf("save = %+v, want docs' remove with the detail's hash", res.Mutation)
 	}
@@ -389,14 +402,14 @@ func TestSettingsDialogStaleHashShowsTopErrorAndReloadRefills(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{
-		readRes:   client.Workspace{ID: "w1", ConfigHash: "hash-fsap", RawTOML: []byte("name = \"fsap\"\n")},
+		readRes:   client.Workspace{ID: "w1", ConfigHash: testSetHashDet, RawTOML: []byte("name = \"" + testSetName + "\"\n")},
 		renameErr: errSetStale,
 	}
 	startTestMutator(t, sc, rec)
 	det := wsSettingsDetail()
 	openSettingsOn(t, sc, det)
 
-	sc.dlg.set.name.SetText("fsap-next")
+	sc.dlg.set.name.SetText(testSetNextName)
 	sc.dlg.set.beginRemove(1)
 	sc.dlg.set.confirmRemove(1)
 	sc.dlg.set.submit(sc)
@@ -416,16 +429,10 @@ func TestSettingsDialogStaleHashShowsTopErrorAndReloadRefills(t *testing.T) {
 	// The out-of-band edit fires the topic event and drops the detail; the
 	// dialog stays open because its chain still waits, and the fresh read
 	// re-arms on its own.
-	feedEvent(sc, workspace.EventConfigChanged, topicSummary(t, workspace.Summary{ID: "w1", Name: "fsap", ConfigRevision: 2}))
-	fresh := &workspace.Detail{
-		ID: "w1", Name: "fsap", ConfigHash: "hash-fresh", ConfigRevision: 2,
-		Generation: sc.workspaces.Generation("w1"),
-		Roots: []workspace.Root{
-			{Name: "api", Path: "/srv/repos/api", Access: "rw"},
-			{Name: "web", Path: "/srv/repos/web", Access: "ro"},
-			{Name: "docs", Path: "/srv/repos/docs", Access: "rw"},
-		},
-	}
+	feedEvent(sc, workspace.EventConfigChanged, topicSummary(t, workspace.Summary{ID: "w1", Name: testSetName, ConfigRevision: 2}))
+	fresh := wsSettingsDetail()
+	fresh.ConfigHash, fresh.ConfigRevision = "hash-fresh", 2
+	fresh.Generation = sc.workspaces.Generation("w1")
 	sc.workspaces.ApplyDetail(fresh)
 
 	if !sc.dlg.set.reload(sc) {
@@ -434,13 +441,13 @@ func TestSettingsDialogStaleHashShowsTopErrorAndReloadRefills(t *testing.T) {
 	if sc.dlg.set.topErr != "" {
 		t.Fatal("reload left the top error showing")
 	}
-	if sc.dlg.set.name.Text() != "fsap" || sc.dlg.set.changed() {
+	if sc.dlg.set.name.Text() != testSetName || sc.dlg.set.changed() {
 		t.Fatalf("reload left name %q with changes %v, want the fresh detail's", sc.dlg.set.name.Text(), sc.dlg.set.changed())
 	}
 
 	rec.renameErr = nil
 	rec.renameRes = client.Workspace{ID: "w1", ConfigHash: testSetHash1}
-	sc.dlg.set.name.SetText("fsap-next")
+	sc.dlg.set.name.SetText(testSetNextName)
 	sc.dlg.set.submit(sc)
 	res = waitMutResult(t, sc.wsMut)
 	if res.Mutation.ExpectedHash != fresh.ConfigHash {
@@ -460,13 +467,13 @@ func TestSettingsDialogUndoStaleHashWaitsForTheDetail(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{
-		readRes:   client.Workspace{ID: "w1", ConfigHash: "hash-fsap", RawTOML: []byte("name = \"fsap\"\n")},
+		readRes:   client.Workspace{ID: "w1", ConfigHash: testSetHashDet, RawTOML: []byte("name = \"" + testSetName + "\"\n")},
 		renameErr: errSetStale,
 	}
 	startTestMutator(t, sc, rec)
 	openSettingsOn(t, sc, wsSettingsDetail())
 
-	sc.dlg.set.name.SetText("fsap-next")
+	sc.dlg.set.name.SetText(testSetNextName)
 	sc.dlg.set.submit(sc)
 	res := waitMutResult(t, sc.wsMut)
 	sc.update(nil, nil, nil, []workspace.MutResult{res})
@@ -474,7 +481,7 @@ func TestSettingsDialogUndoStaleHashWaitsForTheDetail(t *testing.T) {
 		t.Fatal("the stale hash is not shown at the top")
 	}
 
-	feedEvent(sc, workspace.EventConfigChanged, topicSummary(t, workspace.Summary{ID: "w1", Name: "fsap", ConfigRevision: 2}))
+	feedEvent(sc, workspace.EventConfigChanged, topicSummary(t, workspace.Summary{ID: "w1", Name: testSetName, ConfigRevision: 2}))
 	if sc.dlg.set.reload(sc) {
 		t.Fatal("reload ran without a fresh detail")
 	}
@@ -490,7 +497,7 @@ func TestSettingsDialogBlocksSubmitWithoutDetail(t *testing.T) {
 	sc, _ := newTestScreens(t)
 	rec := &recordingMutatorClient{}
 	startTestMutator(t, sc, rec)
-	emptyDet := &workspace.Detail{ID: "w1", Name: "ws-w1", ConfigHash: ""}
+	emptyDet := &workspace.Detail{ID: "w1", Name: testDetName, ConfigHash: ""}
 	openSettingsOn(t, sc, emptyDet)
 	f := &sc.dlg.set.folders
 	f.addPath("/srv/new")

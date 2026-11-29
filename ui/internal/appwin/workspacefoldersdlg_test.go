@@ -328,25 +328,28 @@ func TestFallbackFieldOpensWhenNoPickerExists(t *testing.T) {
 func TestManageMenuNamesWorkspaceSettings(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
-	ws := workspace.Summary{ID: "w1", Name: "A"}
+	items := sc.manageItems(workspace.Summary{ID: "w1", Name: "A"})
 
-	for _, item := range sc.manageItems(ws) {
-		if item.ID == wsMenuSettings {
-			if item.Label != "Workspace settings…" {
-				t.Fatalf("settings item label = %q, want Workspace settings…", item.Label)
-			}
-			if !item.Disabled {
-				t.Fatal("the settings item is enabled without the workspace's detail")
-			}
-			for _, old := range sc.manageItems(ws) {
-				if old.ID == "add-folders" {
-					t.Fatal("the manage menu still carries the old add-folders entry")
-				}
-			}
-			return
+	var settings *kit.MenuItem
+	for i := range items {
+		if items[i].ID == wsMenuSettings {
+			settings = &items[i]
 		}
 	}
-	t.Fatal("the manage menu has no settings item")
+	if settings == nil {
+		t.Fatal("the manage menu has no settings item")
+	}
+	if settings.Label != "Workspace settings…" {
+		t.Fatalf("settings item label = %q, want Workspace settings…", settings.Label)
+	}
+	if !settings.Disabled {
+		t.Fatal("the settings item is enabled without the workspace's detail")
+	}
+	for _, item := range items {
+		if item.ID == "add-folders" {
+			t.Fatal("the manage menu still carries the old add-folders entry")
+		}
+	}
 }
 
 // TestSourceFoldersActionRowFitsEmptyStateAtUI125 pins that the empty-state

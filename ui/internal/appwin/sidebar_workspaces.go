@@ -69,24 +69,25 @@ func (s *screens) reconcileWorkspaceDialogs() {
 		_, ok := s.workspaces.DetailFor(id)
 		return ok
 	}
-	if s.dlg.root.dialog.IsOpen() && !hasDetail(s.dlg.root.wsID) {
-		s.dlg.root.dialog.Close()
-	}
-	if s.dlg.set.dialog.IsOpen() && !s.dlg.set.chain.on && !hasDetail(s.dlg.set.wsID) {
-		s.dlg.set.dialog.Close()
-	}
-	if s.dlg.del.dialog.IsOpen() && !hasDetail(s.dlg.del.wsID) {
-		s.dlg.del.dialog.Close()
-	}
-	if s.dlg.rmRoot.dialog.IsOpen() && !hasDetail(s.dlg.rmRoot.wsID) {
-		s.dlg.rmRoot.dialog.Close()
-	}
-	if s.dlg.policy.dialog.IsOpen() && !hasDetail(s.dlg.policy.wsID) {
-		s.dlg.policy.dialog.Close()
-	}
+	s.closeDialogIfStale(s.dlg.root.dialog, s.dlg.root.wsID, false, hasDetail)
+	s.closeDialogIfStale(s.dlg.set.dialog, s.dlg.set.wsID, s.dlg.set.chain.on, hasDetail)
+	s.closeDialogIfStale(s.dlg.del.dialog, s.dlg.del.wsID, false, hasDetail)
+	s.closeDialogIfStale(s.dlg.rmRoot.dialog, s.dlg.rmRoot.wsID, false, hasDetail)
+	s.closeDialogIfStale(s.dlg.policy.dialog, s.dlg.policy.wsID, false, hasDetail)
 	if s.composer != nil {
 		s.composer.start.reconcile(s)
 	}
+}
+
+// closeDialogIfStale closes one workspace-targeted dialog whose workspace's
+// detail was dropped, unless a chain it runs keeps its own compare-and-swap
+// hash fresh from each step's answer and stays open until the chain ends
+// (FUG-115, FUG-120).
+func (s *screens) closeDialogIfStale(dialog *kit.DialogState, wsID string, chainOn bool, hasDetail func(string) bool) {
+	if !dialog.IsOpen() || chainOn || hasDetail(wsID) {
+		return
+	}
+	dialog.Close()
 }
 
 // applyFolderPickerResults folds this frame's pick results into the open

@@ -176,10 +176,7 @@ func (m *Mutator) deliver(ctx context.Context, c MutatorClient, mut *Mutation) {
 // non-empty compare-and-swap hash from the workspace detail. The client's
 // typed answer is wrapped once here, so the dialog shows one message no
 // matter which kind failed, and a create, rename or root change that
-// answered carries the workspace's new hash for the next chained step. The
-// rename reads the current config first (the compare-and-swap hash and the
-// raw TOML ride the read), patches only the name line, and posts through the
-// same compare-and-swap path the settings screen uses.
+// answered carries the workspace's new hash for the next chained step.
 func (mut *Mutation) post(ctx context.Context, c MutatorClient) MutResult {
 	if mut.Kind != MutCreate && strings.TrimSpace(mut.ExpectedHash) == "" {
 		return MutResult{Err: fmt.Errorf("the workspace change failed: %w", errEmptyExpectedHash)}
@@ -191,29 +188,10 @@ func (mut *Mutation) post(ctx context.Context, c MutatorClient) MutResult {
 		var ws client.Workspace
 		ws, err = c.CreateWorkspace(ctx, mut.CreateName)
 		res.NewID, res.NewHash = ws.ID, ws.ConfigHash
-	case MutAddRoot:
-		var ws client.Workspace
-		ws, err = c.AddRoot(ctx, mut.WorkspaceID, mut.Name, mut.Path, mut.Access, mut.ExpectedHash)
-		res.NewHash = ws.ConfigHash
-	case MutRemoveRoot:
-		var ws client.Workspace
-		ws, err = c.RemoveRoot(ctx, mut.WorkspaceID, mut.Name, mut.ExpectedHash)
-		res.NewHash = ws.ConfigHash
-	case MutUpdateRoot:
-		var ws client.Workspace
-		ws, err = c.UpdateRoot(ctx, mut.WorkspaceID, mut.Name, mut.NewName, mut.Path, mut.Access, mut.ExpectedHash)
-		res.NewHash = ws.ConfigHash
+	case MutAddRoot, MutRemoveRoot, MutUpdateRoot:
+		res.NewHash = mut.postRoot(ctx, c, &err)
 	case MutRename:
-		var ws client.Workspace
-		ws, err = c.Workspace(ctx, mut.WorkspaceID)
-		if err == nil {
-			var raw []byte
-			raw, err = client.PatchConfigName(ws.RawTOML, mut.Name)
-			if err == nil {
-				ws, err = c.UpdateWorkspaceConfig(ctx, mut.WorkspaceID, raw, ws.ConfigHash)
-				res.NewHash = ws.ConfigHash
-			}
-		}
+		res.NewHash = mut.postRename(ctx, c, &err)
 	case MutDelete:
 		err = c.DeleteWorkspace(ctx, mut.WorkspaceID, mut.ExpectedHash, mut.ConfirmName)
 	case MutConfirmPolicy:
@@ -228,4 +206,45 @@ func (mut *Mutation) post(ctx context.Context, c MutatorClient) MutResult {
 		return res
 	}
 	return res
+}
+
+// postRoot posts one root change — an add, a removal or an update — and
+// returns the hash the workspace now carries, the next chained step's
+// compare-and-swap (FUG-115, FUG-120). The failure lands on *errp, so post
+// wraps it once for the dialog.
+func (mut *Mutation) postRoot(ctx context.Context, c MutatorClient, errp *error) (hash string) {
+	if mut.Kind == MutAddRoot {
+		ws, err := c.AddRoot(ctx, mut.WorkspaceID, mut.Name, mut.Path, mut.Access, mut.ExpectedHash)
+		*errp = err
+		return ws.ConfigHash
+	}
+	if mut.Kind == MutRemoveRoot {
+		ws, err := c.RemoveRoot(ctx, mut.WorkspaceID, mut.Name, mut.ExpectedHash)
+		*errp = err
+		return ws.ConfigHash
+	}
+	ws, err := c.UpdateRoot(ctx, mut.WorkspaceID, mut.Name, mut.NewName, mut.Path, mut.Access, mut.ExpectedHash)
+	*errp = err
+	return ws.ConfigHash
+}
+
+// postRename changes the workspace's name through its raw config: the
+// current config is read first (the compare-and-swap hash and the raw TOML
+// ride the read), only the name line is patched, and the result posts behind
+// the read's hash through the same compare-and-swap path the settings screen
+// uses (FUG-120). The failure lands on *errp, so post wraps it once.
+func (mut *Mutation) postRename(ctx context.Context, c MutatorClient, errp *error) (hash string) {
+	ws, err := c.Workspace(ctx, mut.WorkspaceID)
+	if err != nil {
+		*errp = err
+		return ""
+	}
+	raw, err := client.PatchConfigName(ws.RawTOML, mut.Name)
+	if err != nil {
+		*errp = err
+		return ""
+	}
+	ws, err = c.UpdateWorkspaceConfig(ctx, mut.WorkspaceID, raw, ws.ConfigHash)
+	*errp = err
+	return ws.ConfigHash
 }
