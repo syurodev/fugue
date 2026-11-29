@@ -69,7 +69,7 @@ func CheckAbsoluteBinary(vendorName, path string) (string, error) {
 // deadline). A context that ends first is a typed error; output past the cap,
 // a failed start, or a non-zero exit leave the version unknown ("", nil).
 func RunVersionCommand(ctx context.Context, vendorName, path string, env []string, timeout time.Duration) (string, error) {
-	res, err := runBounded(ctx, vendorName, path, []string{"--version"}, env, timeout, VersionOutputLimit, "version probe")
+	res, err := runBounded(ctx, vendorName, path, []string{"--version"}, env, "", timeout, VersionOutputLimit, "version probe")
 	if err != nil {
 		return "", err
 	}
@@ -97,10 +97,10 @@ type CommandResult struct {
 // is for the CLI's own status commands (VR-03): the host reads what the CLI
 // prints, never a credential file. Output is untrusted data.
 func RunStatusCommand(ctx context.Context, vendorName, path string, args, env []string, timeout time.Duration) (CommandResult, error) {
-	return runBounded(ctx, vendorName, path, args, env, timeout, StatusOutputLimit, "status probe")
+	return runBounded(ctx, vendorName, path, args, env, "", timeout, StatusOutputLimit, "status probe")
 }
 
-func runBounded(ctx context.Context, vendorName, path string, args, env []string, timeout time.Duration, limit int, what string) (CommandResult, error) {
+func runBounded(ctx context.Context, vendorName, path string, args, env []string, dir string, timeout time.Duration, limit int, what string) (CommandResult, error) {
 	if timeout <= 0 {
 		timeout = DefaultProbeTimeout
 	}
@@ -119,6 +119,7 @@ func runBounded(ctx context.Context, vendorName, path string, args, env []string
 	cmd := exec.CommandContext(runCtx, path)
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Env = env
+	cmd.Dir = dir
 	cmd.Stdout = out
 	cmd.Stderr = errOut
 	cmd.WaitDelay = ProbeWaitDelay

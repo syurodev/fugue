@@ -31,17 +31,21 @@ const (
 
 // Adapter runs the Antigravity CLI (`agy acp`). Binary defaults to DefaultBinary;
 // HostEnv is the caller's environment snapshot, filtered through the §8 allowlist
-// before any child process sees it.
+// before any child process sees it. ListingDir is the neutral directory every
+// model listing runs in (FUG-125); ListingTimeout bounds one listing, zero
+// means vendor.DefaultListingTimeout.
 type Adapter struct {
-	Binary        string
-	HostEnv       []string
-	ProbeTimeout  time.Duration
-	Clock         clock.Clock
-	IDs           ids.Generator
-	SystemdProbe  *process.SystemdProbe
-	OnEscalation  func(string)
-	XDGRuntimeDir string
-	ClientVersion string
+	Binary         string
+	HostEnv        []string
+	ProbeTimeout   time.Duration
+	Clock          clock.Clock
+	IDs            ids.Generator
+	SystemdProbe   *process.SystemdProbe
+	OnEscalation   func(string)
+	XDGRuntimeDir  string
+	ClientVersion  string
+	ListingDir     string
+	ListingTimeout time.Duration
 }
 
 // Option configures an Adapter.
@@ -85,6 +89,16 @@ func WithProbeTimeout(d time.Duration) Option {
 // WithClientVersion injects the binary build version reported in ACP initialize.
 func WithClientVersion(version string) Option {
 	return func(a *Adapter) { a.ClientVersion = version }
+}
+
+// WithListingDir sets the neutral directory model listings run in (FUG-125).
+func WithListingDir(dir string) Option {
+	return func(a *Adapter) { a.ListingDir = dir }
+}
+
+// WithListingTimeout overrides the model listing timeout (tests).
+func WithListingTimeout(d time.Duration) Option {
+	return func(a *Adapter) { a.ListingTimeout = d }
 }
 
 // NewAdapter builds an adapter with the default binary, the host environment
