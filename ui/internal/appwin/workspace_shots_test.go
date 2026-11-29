@@ -143,9 +143,11 @@ func openSettingsShot(sc *screens, scene string) {
 	sc.dlg.set.folders.typedOpen = false
 	switch scene {
 	case shotWsSetErr:
-		sc.dlg.set.folders.rows[2].err = "the path sits inside another folder of this workspace"
+		// The first row carries the state: at 125% the third row's extra
+		// block falls below the dialog's scroll fold.
+		sc.dlg.set.folders.rows[0].err = "the path sits inside another folder of this workspace"
 	case shotWsSetRemove:
-		sc.dlg.set.beginRemove(2)
+		sc.dlg.set.beginRemove(0)
 	}
 }
 
