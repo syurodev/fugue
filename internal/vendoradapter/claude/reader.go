@@ -9,7 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
-func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, readerErrCh chan<- error) {
+func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh chan<- *ControlResponse, readerErrCh chan<- error) {
 	defer close(s.readerDoneCh)
 	defer close(s.obsCh)
 
@@ -38,7 +38,7 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, readerErrC
 			vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "claude", frameType)
 		}
 
-		s.handleObservation(&obs, &initReported, initCh)
+		s.handleObservation(&obs, &initReported, initCh, ctrlCh)
 
 		select {
 		case s.obsCh <- obs:
@@ -74,7 +74,7 @@ func (s *Session) handleReaderError(ctx context.Context, err error, initReported
 	}
 }
 
-func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh chan<- *Init) {
+func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh chan<- *Init, ctrlCh chan<- *ControlResponse) {
 	if obs.Init != nil && !*initReported {
 		*initReported = true
 		select {
@@ -83,16 +83,33 @@ func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh
 		}
 	}
 
-	if obs.TurnEnd != nil {
-		s.mu.Lock()
-		if s.state == stateRunning && obs.TurnEnd.TurnID == s.currentTurn {
-			s.state = stateReady
-			s.currentTurn = ""
-			if s.turnDoneCh != nil {
-				close(s.turnDoneCh)
-				s.turnDoneCh = nil
-			}
+	// The answer to the initialize control request written at spawn completes
+	// the handshake; answers to other requests (interrupt) and late arrivals
+	// after the handshake are dropped here by the non-blocking send.
+	if obs.ControlResponse != nil && obs.ControlResponse.RequestID == s.initRequestID {
+		select {
+		case ctrlCh <- obs.ControlResponse:
+		default:
 		}
-		s.mu.Unlock()
+	}
+
+	s.closeTurnOnEnd(obs)
+}
+
+// closeTurnOnEnd marks the running turn done when its own turn end arrives.
+func (s *Session) closeTurnOnEnd(obs *Observation) {
+	if obs.TurnEnd == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != stateRunning || obs.TurnEnd.TurnID != s.currentTurn {
+		return
+	}
+	s.state = stateReady
+	s.currentTurn = ""
+	if s.turnDoneCh != nil {
+		close(s.turnDoneCh)
+		s.turnDoneCh = nil
 	}
 }

@@ -21,14 +21,15 @@ import (
 )
 
 const (
-	testActorSessionID = "actor-session"
-	testVendorName     = "claude"
-	testAccountID      = vendorDefaultAccount
-	testActorRole      = "assistant"
-	testFugueTurnID    = "fugue-turn"
-	testVendorTurnID   = "vendor-123e4567-e89b-12d3-a456-426614174000"
-	testNoticeLevel    = "info"
-	testLateSteerCode  = "late_steer"
+	testActorSessionID   = "actor-session"
+	testVendorName       = "claude"
+	testAccountID        = vendorDefaultAccount
+	testActorRole        = "assistant"
+	testFugueTurnID      = "fugue-turn"
+	testVendorTurnID     = "vendor-123e4567-e89b-12d3-a456-426614174000"
+	testResumeHandleUUID = "123e4567-e89b-12d3-a456-426614174000"
+	testNoticeLevel      = "info"
+	testLateSteerCode    = "late_steer"
 )
 
 var errInjectedAppendFailure = errors.New("injected append failure")
@@ -530,6 +531,33 @@ func runActorProcessExitPersistsStopProofBeforeClose(t *testing.T, v *vault.Serv
 	}
 }
 
+func runVendorSessionLateInitAfterTurnStoresResumeHandle(t *testing.T, v *vault.Service) {
+	t.Helper()
+	f := newTranscriptFixtureWithVault(t, v, nil)
+	session := newActorTestSession()
+	manager := mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{
+		Store: f.store, Transcripts: f.service, Adapter: actorTestAdapter{session: session}, Vault: f.vault,
+		Clock: f.clock, IDs: ids.NewSequence("late-init-item-"),
+	})
+	mustStartActorSession(t, manager)
+	// claude 2.1.331 (FUG-123): the session turns ready on the initialize
+	// control response, the first turn runs and ends, and only then does
+	// system/init arrive. The resume handle must still persist from it.
+	mustSendActorInput(t, manager, "turn before the init")
+	session.observations <- claude.Observation{TurnEnd: &claude.TurnEnd{TurnID: testFugueTurnID, Outcome: claude.OutcomeCompleted}}
+	awaitActor(t, func() bool {
+		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)
+		return snapErr == nil && snap.State == vendorstore.StateReady
+	})
+	resumeHandle := testResumeHandleUUID
+	session.observations <- claude.Observation{Init: &claude.Init{SessionID: resumeHandle}}
+	awaitActor(t, func() bool {
+		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)
+		return snapErr == nil && snap.ResumeHandle == resumeHandle
+	})
+	mustCloseActorSessions(t, manager)
+}
+
 func runVendorSessionResumeUsesStoredHandleAndStartsNewProcess(t *testing.T, v *vault.Service) {
 	t.Helper()
 	f := newTranscriptFixtureWithVault(t, v, nil)
@@ -541,7 +569,7 @@ func runVendorSessionResumeUsesStoredHandleAndStartsNewProcess(t *testing.T, v *
 		Clock: f.clock, IDs: ids.NewSequence("actor-item-"),
 	})
 	mustStartActorSession(t, firstManager)
-	resumeHandle := "123e4567-e89b-12d3-a456-426614174000"
+	resumeHandle := testResumeHandleUUID
 	firstSession.observations <- claude.Observation{Init: &claude.Init{SessionID: resumeHandle}}
 	awaitActor(t, func() bool {
 		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)

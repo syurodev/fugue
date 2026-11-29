@@ -43,6 +43,22 @@ func (n *Normalizer) normalizeInit(line []byte, env *envelope) Observation {
 	return Observation{Init: init}
 }
 
+// normalizeControlResponse maps the answer frame to an adapter-sent control
+// request (vendor-runtime §5.1) into routing data; the session matches it by
+// request id. A frame without a request id stays a notice, so an answer the
+// adapter cannot route is never a silent drop.
+func (n *Normalizer) normalizeControlResponse(line []byte, env *envelope) Observation {
+	var w wireControlResponse
+	if json.Unmarshal(line, &w) != nil || w.Response.RequestID == "" {
+		return n.unsupported(env, "control_response")
+	}
+	return Observation{ControlResponse: &ControlResponse{
+		RequestID: w.Response.RequestID,
+		Subtype:   w.Response.Subtype,
+		Error:     w.Response.Error,
+	}}
+}
+
 func (n *Normalizer) normalizePermissionDenied(line []byte, env *envelope) Observation {
 	var w wirePermissionDenied
 	if json.Unmarshal(line, &w) != nil || w.ToolUseID == "" {

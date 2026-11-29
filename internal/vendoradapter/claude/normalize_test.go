@@ -106,6 +106,40 @@ func TestUnknownEventsBecomeUnsupportedNoticesWithRawRef(t *testing.T) {
 	}
 }
 
+func TestControlResponseBecomesRoutingData(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	obs := feed(t, n, `{"type":"control_response","response":{"subtype":"success","request_id":"req-1","response":{"commands":["clear"],"models":[]}}}`)
+	if obs.ControlResponse == nil {
+		t.Fatal("the control_response was not exposed as data")
+	}
+	if diff := cmp.Diff(&ControlResponse{RequestID: "req-1", Subtype: controlResponseSuccess}, obs.ControlResponse); diff != "" {
+		t.Errorf("control_response mismatch (-want +got):\n%s", diff)
+	}
+	if len(obs.Records) != 0 {
+		t.Fatalf("a routed control_response must not become a record, got %d", len(obs.Records))
+	}
+
+	errObs := feed(t, n, `{"type":"control_response","response":{"subtype":"error","request_id":"req-2","error":"refused"}}`)
+	if errObs.ControlResponse == nil || errObs.ControlResponse.Subtype != "error" || errObs.ControlResponse.Error != "refused" {
+		t.Fatalf("error answer = %+v, want the error routing data", errObs.ControlResponse)
+	}
+}
+
+func TestControlResponseWithoutRequestIDStaysANotice(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	item := oneRecord(t, feedRef(t, n, `{"type":"control_response","response":{"subtype":"success"}}`))
+	if item.Kind != transcript.Notice {
+		t.Fatalf("kind = %s, want a notice for an unroutable answer", item.Kind)
+	}
+	meta := metaOf[transcript.NoticeMetadata](t, item.Metadata)
+	if meta.Code != "unsupported_event" {
+		t.Fatalf("notice code = %q, want unsupported_event", meta.Code)
+	}
+}
+
 func TestWrongShapedKnownEventsBecomeNoticesNotErrors(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")

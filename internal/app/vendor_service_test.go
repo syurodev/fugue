@@ -274,7 +274,7 @@ func TestVendorResumeIsBoundToTheSessionWorkspace(t *testing.T) {
 	other := f.addWorkspace(t, "other-ws")
 	detached := &vendorstore.Session{
 		ID: "bound-session", Vendor: VendorClaude, AccountID: vendorDefaultAccount, Role: vendorSessionRole,
-		State: vendorstore.StateDetached, ResumeHandle: "123e4567-e89b-12d3-a456-426614174000",
+		State: vendorstore.StateDetached, ResumeHandle: testResumeHandleUUID,
 		WorkspaceID: f.ws, WorkspaceRoot: testRootName,
 	}
 	if err := f.svc.store.CreateSession(t.Context(), detached); err != nil {

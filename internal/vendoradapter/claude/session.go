@@ -18,10 +18,17 @@ import (
 const (
 	roleUser                = "user"
 	contentTypeText         = "text"
+	controlRequestFrame     = "control_request"
 	controlInterrupt        = "interrupt"
+	controlInitialize       = "initialize"
+	controlResponseSuccess  = "success"
 	defaultInterruptTimeout = 10 * time.Second
 	observationBufferSize   = 256
 )
+
+// controlInitializeRequestIDPrefix names the spawn-time initialize request; the
+// reader routes its control_response to the handshake by the minted id.
+const controlInitializeRequestIDPrefix = "req-init-"
 
 type sessionState int
 
@@ -43,6 +50,10 @@ type Session struct {
 	obsCh        chan Observation
 	closeNotify  chan struct{}
 	readerDoneCh chan struct{}
+	// initRequestID is the request id of the initialize control request written
+	// at spawn; the reader routes the matching control_response to the
+	// handshake (vendor-runtime §5.1). Immutable after construction.
+	initRequestID string
 
 	writeSem    chan struct{}
 	mu          sync.Mutex
@@ -314,7 +325,7 @@ func (s *Session) awaitInterruptDone(ctx context.Context, doneCh <-chan struct{}
 // it escalates to the stop order and closes the session.
 func (s *Session) Interrupt(ctx context.Context, turn vendor.TurnRef) error {
 	ctrl := wireControlRequest{
-		Type:      "control_request",
+		Type:      controlRequestFrame,
 		RequestID: "req-interrupt-" + turn.ID,
 		Request: wireControlSubtype{
 			Subtype: controlInterrupt,

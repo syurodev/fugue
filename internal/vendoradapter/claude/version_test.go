@@ -9,7 +9,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestCheckedRangePinsTheFixtureVersion(t *testing.T) {
+func TestCheckedRangeSpansTheFixtureVersions(t *testing.T) {
 	t.Parallel()
 	parsed, ok := ParseVersion(fixtureCLI)
 	if !ok {
@@ -19,8 +19,14 @@ func TestCheckedRangePinsTheFixtureVersion(t *testing.T) {
 		t.Errorf("parse mismatch (-want +got):\n%s", diff)
 	}
 	r := checkedRange()
-	if r.Min != parsed || r.Max != parsed || !VersionTested(parsed) {
-		t.Fatalf("checked range = %s, want both ends at 2.1.319", r)
+	if r.Min != parsed {
+		t.Fatalf("checked range min = %s, want the fixture version 2.1.319", r)
+	}
+	if r.Max != (Version{Major: 2, Minor: 1, Patch: 331}) {
+		t.Fatalf("checked range max = %s, want the handshake evidence version 2.1.331", r)
+	}
+	if !VersionTested(parsed) || !VersionTested(r.Max) {
+		t.Fatalf("checked range = %s, want both ends tested", r)
 	}
 }
 
@@ -52,7 +58,7 @@ func TestVersionOutsideCheckedRangeWarnsButRuns(t *testing.T) {
 	if warning == "" {
 		t.Fatal("an untested version must carry a warning")
 	}
-	if want := "claude 2.2.0 is outside the tested range 2.1.319..2.1.319; it runs unverified"; warning != want {
+	if want := "claude 2.2.0 is outside the tested range 2.1.319..2.1.331; it runs unverified"; warning != want {
 		t.Fatalf("warning = %q, want %q", warning, want)
 	}
 
@@ -64,6 +70,18 @@ func TestVersionOutsideCheckedRangeWarnsButRuns(t *testing.T) {
 	inside, tested, warning := versionVerdict("2.1.319 (Claude Code)")
 	if !tested || warning != "" || inside != fixtureCLI {
 		t.Fatalf("inside verdict = %q tested=%v warning=%q", inside, tested, warning)
+	}
+
+	expectTested(t, "2.1.331 (Claude Code)", evidenceCLI)
+}
+
+// expectTested asserts one version string inside the checked range runs without
+// a warning (VR-08).
+func expectTested(t *testing.T, output, wantVersion string) {
+	t.Helper()
+	version, tested, warning := versionVerdict(output)
+	if !tested || warning != "" || version != wantVersion {
+		t.Fatalf("verdict = %q tested=%v warning=%q, want %q tested", version, tested, warning, wantVersion)
 	}
 }
 

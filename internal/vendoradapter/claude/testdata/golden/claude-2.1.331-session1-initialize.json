@@ -1,0 +1,251 @@
+{
+ "session": "session-1",
+ "vendor": "claude",
+ "summary": {
+  "partials": 2,
+  "nested": 0,
+  "notices": 6
+ },
+ "steps": [
+  {
+   "line": 1,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "system/hook_started"
+    },
+    "id": "notice-uuid-0004",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0004",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 2,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "system/hook_response"
+    },
+    "id": "notice-uuid-0006",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0006",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 3,
+   "op": "control_response",
+   "control_response": {
+    "RequestID": "req-measure-1",
+    "Subtype": "success",
+    "Error": ""
+   }
+  },
+  {
+   "line": 4,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "command_lifecycle"
+    },
+    "id": "notice-uuid-0007",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0007",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 5,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "command_lifecycle"
+    },
+    "id": "notice-uuid-0008",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0008",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 6,
+   "op": "init",
+   "init": {
+    "Version": "2.1.331",
+    "SessionID": "uuid-0002",
+    "Model": "claude-opus-5-5",
+    "PermissionMode": "default",
+    "SlashCommands": [
+     "example-plugin:review",
+     "example-skill",
+     "clear",
+     "compact"
+    ]
+   }
+  },
+  {
+   "line": 7,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "system/status"
+    },
+    "id": "notice-uuid-0009",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0009",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 13,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "PONG"
+    },
+    "id": "msg-0001-text-1",
+    "kind": "assistant_message",
+    "metadata": {
+     "model": "claude-opus-5-5"
+    },
+    "raw": "msg-0001",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 17,
+   "op": "quota",
+   "quota": {
+    "Windows": [
+     {
+      "Name": "five_hour",
+      "Utilization": 0.24,
+      "ResetsAt": "2026-11-29T12:00:00Z",
+      "Status": "allowed"
+     },
+     {
+      "Name": "seven_day",
+      "Utilization": 0.68,
+      "ResetsAt": "2026-12-02T14:00:00Z",
+      "Status": "allowed"
+     }
+    ]
+   }
+  },
+  {
+   "line": 17,
+   "op": "record",
+   "item": {
+    "content": {},
+    "id": "quota-uuid-0018-five_hour",
+    "kind": "quota",
+    "metadata": {
+     "account": "",
+     "resets_at": "2026-11-29T12:00:00Z",
+     "used": 0.24,
+     "window": "five_hour"
+    },
+    "raw": "uuid-0018",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 17,
+   "op": "record",
+   "item": {
+    "content": {},
+    "id": "quota-uuid-0018-seven_day",
+    "kind": "quota",
+    "metadata": {
+     "account": "",
+     "resets_at": "2026-12-02T14:00:00Z",
+     "used": 0.68,
+     "window": "seven_day"
+    },
+    "raw": "uuid-0018",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 18,
+   "op": "turn_end",
+   "turn_end": {
+    "TurnID": "turn-1",
+    "Outcome": "completed",
+    "FailureCode": "",
+    "Usage": {
+     "InputTokens": 2,
+     "OutputTokens": 5,
+     "CacheTokens": 26284,
+     "Cost": 0.1366622
+    },
+    "CredentialExpiresAt": "2026-12-21T22:12:15.773Z"
+   }
+  },
+  {
+   "line": 18,
+   "op": "record",
+   "item": {
+    "content": {},
+    "id": "turn-1-usage",
+    "kind": "usage",
+    "metadata": {
+     "cache_tokens": 26284,
+     "cost": 0.1366622,
+     "input_tokens": 2,
+     "output_tokens": 5
+    },
+    "raw": "uuid-0019",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 19,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "command_lifecycle"
+    },
+    "id": "notice-uuid-0020",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0020",
+    "revision": 0,
+    "turn": ""
+   }
+  }
+ ]
+}

@@ -28,6 +28,36 @@ F9.6), so the fixture also covers `system/permission_denied` and an error
 `tool_result`. A TodoWrite tool is not offered by this install, which the model
 reports in its final text.
 
+## Additional Fixtures (FUG-123)
+
+### Initialize handshake: `claude-2.1.331-session1-initialize.jsonl`
+
+Recorded 2026-11-29 from the real `claude` 2.1.331 with exactly the adapter's argv
+(`-p --input-format stream-json --output-format stream-json --verbose
+--include-partial-messages --replay-user-messages`) on the machine that reported the
+handshake break. stdin timeline: 2 s idle, the initialize control request, 8 s idle, one
+user message, 30 s idle. The CLI answered the initialize request with a `control_response`
+(line 3) before any user message and emitted `system/init` only with the first turn
+(line 6) — the recorded proof of the §13 handshake rule. The replay driver sends at
+line 1 (`turn-1`), so the late init and the turn land inside `turn-1`.
+
+Redaction differences from the older fixtures:
+
+- The `control_response` inner `response` payload describes the recording machine
+  (account email, connector names, plugin commands, pid) and carries nothing the
+  adapter reads: it is replaced with the minimal placeholder shape
+  (`commands`, `models` with generic names). `pending_permission_requests` and
+  `pending_user_dialog_requests` were empty and stay.
+- The `system/hook_response` frames carry the recording machine's SessionStart hook
+  output (an injected skill blob): `output` becomes `{}\n`, `stdout`/`stderr` become
+  empty strings; `hook_name`/`hook_event` stay (vendor event names, as session1 keeps
+  them).
+- The echoed user message text stays: it is the prompt scripted for the recording
+  ("Reply with exactly: PONG"), the same convention as the session3/session4 PING/PONG
+  prompts, not user content.
+- Everything else follows the rules above; the `system/init` line is replaced with the
+  minimal hand-written shape at `claude_code_version` 2.1.331.
+
 ## Additional Fixtures (F9.5b)
 
 ### Interrupt: `claude-2.1.319-session2-interrupt.jsonl`

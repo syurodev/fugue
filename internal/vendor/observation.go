@@ -118,6 +118,17 @@ type ServerRequest struct {
 	ExpiresAt       time.Time
 }
 
+// ControlResponse is the vendor's answer to a control request the adapter
+// itself sent, matched by RequestID (vendor-runtime §5.1). Adapters without a
+// control channel never produce it.
+type ControlResponse struct {
+	RequestID string
+	// Subtype is the vendor's outcome label: "success" or "error".
+	Subtype string
+	// Error carries the vendor's failure text for Subtype "error".
+	Error string
+}
+
 // Observation is everything one vendor event normalized into.
 type Observation struct {
 	Init          *Init
@@ -127,6 +138,9 @@ type Observation struct {
 	TurnEnd       *TurnEnd
 	Quota         *RateLimit
 	ServerRequest *ServerRequest
+	// ControlResponse answers a control request the adapter sent; the session
+	// routes it to the waiter that matches the request id.
+	ControlResponse *ControlResponse
 	// Nested counts events with a parent_tool_use_id (subagent streams).
 	Nested int
 }
