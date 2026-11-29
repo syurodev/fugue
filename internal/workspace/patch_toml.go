@@ -40,7 +40,7 @@ const (
 
 func lookupAllowedPatchKey(dottedKey string) (patchValueKind, bool) {
 	switch dottedKey {
-	case "name", keyPolicyApprovalMode, "policy.sandbox_profile", "session.scratch_dir":
+	case "name", keyPolicyApprovalMode, "policy.sandbox_profile", "session.scratch_dir", "tasks.key_prefix":
 		return patchKindString, true
 	case "session.teams", "session.teams_auto_approve", "teams.approve_every_diff_step":
 		return patchKindBool, true

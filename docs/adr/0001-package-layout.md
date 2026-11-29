@@ -70,6 +70,7 @@ library and third-party imports are governed separately (section 4 and `depguard
 | `internal/workspace` | 3 | Workspace layout, named roots, and workspace metadata store. Owner: workspace. | `internal/storage`, `internal/config`, `internal/secrets`, `internal/environments`, `internal/shellrules`, `internal/platform/errcode`, `internal/platform/clock`, `internal/platform/ids` | F5.6a |
 | `internal/appstate` | 3 | SQL for the app's window layouts and preferences (`host-api §5.2`), stored outside the vault; document envelope validation and the change journal behind the durable `appstate` topic. Owner: application layer (F10.20a). | `internal/storage`, `internal/platform/clock`, `internal/platform/errcode`, `internal/platform/ids` | F10.20a |
 | `internal/secretstore` | 3 | Sealed shared secret store (`secret_records` and `secret_events`), `KnownValues` (`kind = "vault"`, Q-34) and metadata-only reads while vault is locked (`INV-09`). Owner: secret store (F10.15a). | `internal/vault`, `internal/storage`, `internal/secrets`, `internal/platform/clock`, `internal/platform/errcode`, `internal/platform/ids`, `internal/platform/redact` | F10.15a |
+| `internal/workitems` | 3 | Work items owner (`work_items`, `work_item_roots`, `work_item_snapshots`, `work_item_links`, `work_item_steps`, `work_item_notes`, `work_item_boards`), sealing, key detection, local keys (TH-10). Owner: workitems (FUG-116). | `internal/vault`, `internal/storage`, `internal/platform/clock`, `internal/platform/errcode`, `internal/platform/ids`, `internal/platform/redact`, `internal/platform/supervise` | FUG-116 |
 | `internal/ocr` | 3 | Open Code Review (`ocr`) delegate CLI probe, JSON schema parsing, bundle construction, and diff-position verification. Owner: orchestration / result gates. | `internal/vendor`, `internal/process`, `internal/platform/errcode` | F11.5c |
 | `internal/app` | 4 | Composition root and application services. Owner: application layer. | `internal/kernel`, `internal/codec`, `internal/crypto`, `internal/vault`, `internal/storage`, `internal/credentials`, `internal/execstore`, `internal/coordinator`, `internal/contextengine`, `internal/modeladapter`, `internal/modeladapter/faux`, `internal/modeladapter/anthropic`, `internal/modeladapter/openai`, `internal/tools/...`, `internal/interaction`, `internal/environments`, `internal/sandbox`, `internal/snapshot`, `internal/gitops`, `internal/ocr`, `internal/workspacememory`, `internal/secrets`, `internal/secretstore`, `internal/sealing`, `internal/teams`, `internal/transcript`, `internal/vendorstore`, `internal/workspace`, `internal/appstate`, `internal/process`, `internal/vendor`, `internal/vendoradapter/claude`, `internal/vendoradapter/codex`, `internal/vendoradapter/agy`, `internal/config`, `internal/platform/errcode`, `internal/platform/redact`, `internal/platform/clock`, `internal/platform/ids`, `internal/platform/supervise` | F5.1 |
 | `internal/hostapi` | 5 | Connect handlers; maps proto types to domain types and calls `app`. Owner: Host API. | `internal/app`, `internal/kernel`, `pkg/pb/...`, `internal/platform/errcode`, `internal/platform/redact`, `internal/platform/clock`, `internal/platform/ids`, `internal/platform/supervise`, `internal/config` | F5.1 |
@@ -112,7 +113,7 @@ Directories outside `internal/` and not covered by this table:
 
 `modernc.org/sqlite` is imported only by `internal/storage`. `database/sql` is imported only by
 `internal/storage`, `internal/vault`, `internal/credentials`, `internal/execstore`,
-`internal/workspacememory`, `internal/workspace`, `internal/appstate` and `internal/secretstore`, each touching only the tables it owns. These eight are the
+`internal/workspacememory`, `internal/workspace`, `internal/appstate`, `internal/secretstore` and `internal/workitems`, each touching only the tables it owns. These nine are the
 allowlist for `TestTableOwnership`.
 
 `storage.Open` returns the single connection handle (`journal_mode=DELETE`,
@@ -155,6 +156,13 @@ amendment. Column details are fixed by the migration, not here.
 | `app_state_events` | `internal/appstate` | F10.20a |
 | `secret_records` | `internal/secretstore` | F10.15a |
 | `secret_events` | `internal/secretstore` | F10.15a |
+| `work_items` | `internal/workitems` | FUG-116 |
+| `work_item_roots` | `internal/workitems` | FUG-116 |
+| `work_item_snapshots` | `internal/workitems` | FUG-116 |
+| `work_item_links` | `internal/workitems` | FUG-116 |
+| `work_item_steps` | `internal/workitems` | FUG-116 |
+| `work_item_notes` | `internal/workitems` | FUG-116 |
+| `work_item_boards` | `internal/workitems` | FUG-116 |
 
 Q-13 (user, 2026-11-03, option A): the F2.4 phase for `exec_payloads`,
 `exec_session_keys` and `exec_purges` introduces physical schema, constraints, trigger support

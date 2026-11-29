@@ -84,6 +84,11 @@ const (
 	MemoryLimitReached          Code = "memory.limit_reached"
 	MemoryImportInvalid         Code = "memory.import_invalid"
 	MemoryImportStale           Code = "memory.import_stale"
+	WorkitemsNotFound           Code = "workitems.not_found"
+	WorkitemsRevisionConflict   Code = "workitems.revision_conflict"
+	WorkitemsInvalidKey         Code = "workitems.invalid_key"
+	WorkitemsRootNotInWorkspace Code = "workitems.root_not_in_workspace"
+	WorkitemsConfigInvalid      Code = "workitems.config_invalid"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -185,6 +190,11 @@ func serviceRegistry() []Entry {
 		{MemoryLimitReached, true, "the workspace has reached the maximum number of valid memory entries"},
 		{MemoryImportInvalid, true, "the workspace memory import Markdown file is malformed or failed validation"},
 		{MemoryImportStale, true, "workspace memory changed between import preview and apply"},
+		{WorkitemsNotFound, true, "the work item does not exist"},
+		{WorkitemsRevisionConflict, true, "the work item or note changed under the caller's expected revision"},
+		{WorkitemsInvalidKey, true, "the work item key or prefix is malformed"},
+		{WorkitemsRootNotInWorkspace, true, "the requested root does not belong to the work item's workspace"},
+		{WorkitemsConfigInvalid, true, "the workitems configuration is invalid"},
 	}
 }
 

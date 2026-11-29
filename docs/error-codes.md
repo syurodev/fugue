@@ -80,6 +80,11 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `memory.limit_reached` | The workspace has reached the maximum number of valid memory entries. |
 | `memory.import_invalid` | The workspace memory import Markdown file is malformed or failed validation. |
 | `memory.import_stale` | Workspace memory changed between import preview and apply. |
+| `workitems.not_found` | The work item does not exist. |
+| `workitems.revision_conflict` | The work item or note changed under the caller's expected revision. |
+| `workitems.invalid_key` | The work item key or prefix is malformed. |
+| `workitems.root_not_in_workspace` | The requested root does not belong to the work item's workspace. |
+| `workitems.config_invalid` | The workitems configuration is invalid. |
 
 ## Hidden on purpose
 

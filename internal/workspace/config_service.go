@@ -193,7 +193,7 @@ func (s *Service) loadWorkspaceAndConfig(ctx context.Context, id string, overrid
 		return nil, EffectiveConfig{}, err
 	}
 	baseDefault, diskHash := DefaultConfig(s.paths.FugueHome, id), computeConfigHash(diskBytes)
-	activeCfg, pending, diffs, cfgErr, syncErr := s.reconcileOutOfBand(ctx, id, rec, diskBytes, diskHash, accCfg, &baseDefault, &t2Cfg, homeDir)
+	activeCfg, pending, diffs, cfgErr, syncErr := s.reconcileOutOfBand(ctx, id, rec, diskBytes, diskHash, &accCfg, &baseDefault, &t2Cfg, homeDir)
 	if syncErr != nil {
 		return nil, EffectiveConfig{}, syncErr
 	}
@@ -204,7 +204,7 @@ func (s *Service) loadWorkspaceAndConfig(ctx context.Context, id string, overrid
 
 func (s *Service) reconcileOutOfBand(
 	ctx context.Context, id string, rec *Record, diskBytes []byte, diskHash string,
-	accCfg tier3RawConfig, baseDefault *EffectiveConfig, t2Cfg *tier2RawConfig, homeDir string,
+	accCfg *tier3RawConfig, baseDefault *EffectiveConfig, t2Cfg *tier2RawConfig, homeDir string,
 ) (tier3RawConfig, bool, []PolicyDiffEntry, error, error) {
 	diskCfg, parseErr := decodeTier3TOML(s.paths.ConfigPath(id), diskBytes, homeDir)
 	if parseErr != nil {
@@ -215,13 +215,13 @@ func (s *Service) reconcileOutOfBand(
 				return tier3RawConfig{}, false, nil, nil, err
 			}
 		}
-		return accCfg, false, nil, parseErr, nil
+		return *accCfg, false, nil, parseErr, nil
 	}
 	s.canonicalizeConfiguredRoots(&diskCfg, homeDir)
 	if diskHash == rec.AcceptedConfigHash {
 		return diskCfg, false, nil, nil, nil
 	}
-	candEff, accNoOverride := mergeConfigs(baseDefault, t2Cfg, &diskCfg, nil, homeDir), mergeConfigs(baseDefault, t2Cfg, &accCfg, nil, homeDir)
+	candEff, accNoOverride := mergeConfigs(baseDefault, t2Cfg, &diskCfg, nil, homeDir), mergeConfigs(baseDefault, t2Cfg, accCfg, nil, homeDir)
 	if diffs := diffPolicy(&accNoOverride, &candEff); len(diffs) > 0 {
 		if rec.ConfigHash != diskHash {
 			rec.ConfigHash = diskHash
@@ -229,7 +229,7 @@ func (s *Service) reconcileOutOfBand(
 				return tier3RawConfig{}, false, nil, nil, err
 			}
 		}
-		return accCfg, true, diffs, nil, nil
+		return *accCfg, true, diffs, nil, nil
 	}
 	rec.ConfigRevision++
 	rec.ConfigHash, rec.AcceptedConfigHash = diskHash, diskHash

@@ -90,7 +90,7 @@ func (s *Service) mutateRoots(ctx context.Context, id, expectedHash string, muta
 	if err != nil {
 		return nil, err
 	}
-	if updated, ok := s.tryRewriteRootsTOML(id, home, raw, cfg, newRoots); ok {
+	if updated, ok := s.tryRewriteRootsTOML(id, home, raw, &cfg, newRoots); ok {
 		return s.UpdateWorkspaceConfig(ctx, id, updated, expectedHash)
 	}
 	if s.logger != nil {
@@ -104,7 +104,7 @@ func (s *Service) mutateRoots(ctx context.Context, id, expectedHash string, muta
 	return s.UpdateWorkspaceConfig(ctx, id, encoded.Bytes(), expectedHash)
 }
 
-func (s *Service) tryRewriteRootsTOML(id, home string, raw []byte, origCfg tier3RawConfig, newRoots []Root) ([]byte, bool) {
+func (s *Service) tryRewriteRootsTOML(id, home string, raw []byte, origCfg *tier3RawConfig, newRoots []Root) ([]byte, bool) {
 	rewriteFn := s.rewriteRootsFn
 	if rewriteFn == nil {
 		rewriteFn = rewriteRootsTOML
@@ -114,16 +114,17 @@ func (s *Service) tryRewriteRootsTOML(id, home string, raw []byte, origCfg tier3
 		return nil, false
 	}
 	parsedCfg, parsedRoots, parseErr := s.parseAndValidateTier3WithRoots(id, updated, home)
-	if parseErr != nil || !slices.Equal(parsedRoots, newRoots) || !configsEqualOutsideRoots(origCfg, parsedCfg) {
+	if parseErr != nil || !slices.Equal(parsedRoots, newRoots) || !configsEqualOutsideRoots(origCfg, &parsedCfg) {
 		return nil, false
 	}
 	return updated, true
 }
 
-func configsEqualOutsideRoots(a, b tier3RawConfig) bool {
-	a.Roots = nil
-	b.Roots = nil
-	return reflect.DeepEqual(a, b)
+func configsEqualOutsideRoots(a, b *tier3RawConfig) bool {
+	aCopy, bCopy := *a, *b
+	aCopy.Roots = nil
+	bCopy.Roots = nil
+	return reflect.DeepEqual(aCopy, bCopy)
 }
 
 type rootTableSpan struct {
@@ -166,7 +167,7 @@ func rewriteRootsTOML(raw []byte, newRoots []Root) ([]byte, bool) {
 	if decodeStrictTOML("fugue.toml", raw, &origCfg) == nil {
 		if decodeStrictTOML("fugue.toml", out, &gotCfg) != nil ||
 			!slices.Equal(derefSlice(gotCfg.Roots), newRoots) ||
-			!configsEqualOutsideRoots(origCfg, gotCfg) {
+			!configsEqualOutsideRoots(&origCfg, &gotCfg) {
 			return nil, false
 		}
 	}
