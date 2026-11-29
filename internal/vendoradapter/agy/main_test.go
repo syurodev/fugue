@@ -38,6 +38,7 @@ const (
 	fakeModelsSignedOutExit1Text = "/models/exit1-no-notice"
 	fakeModelsHangConfigDir      = "/models/hang"
 	modelsArg                    = "models"
+	fakeModelsRecordPrefix       = "/listing/record:"
 	fixtureCLI                   = "1.5.10"
 	untestedCLI                  = "1.6.0"
 	acpArg                       = "acp"
@@ -106,7 +107,21 @@ func runFakeAgyModels() int {
 		writeOut("bad-probe\n")
 		return 3
 	}
-	switch agyHomeEnv() {
+	home := agyHomeEnv()
+	if path, ok := strings.CutPrefix(home, fakeModelsRecordPrefix); ok {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return 2
+		}
+		doc, err := json.Marshal(map[string]any{"argv": os.Args, "cwd": cwd})
+		if err != nil {
+			return 2
+		}
+		if wErr := os.WriteFile(filepath.Clean(path), doc, 0o600); wErr != nil {
+			return 2
+		}
+	}
+	switch home {
 	case fakeModelsSignedOutConfigDir:
 		if _, err := os.Stderr.WriteString("Error: " + signedOutNotice + " to view available models. Launch the CLI without arguments to sign in.\n"); err != nil {
 			return 3
@@ -124,7 +139,13 @@ func runFakeAgyModels() int {
 		hangForever()
 		return 0
 	}
-	writeOut("Fetching available models...\ngemini-3.8-flash\n")
+	if _, err := os.Stderr.WriteString("Fetching available models...\n"); err != nil {
+		return 1
+	}
+	writeOut("gemini-4-neon-high\tGemini 4 Neon (High)\n")
+	writeOut("not-a-model-row\n")
+	writeOut("gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n")
+	writeOut("claude-opus-5-5-low\tClaude Opus 5.5 (Low)\n")
 	return 0
 }
 

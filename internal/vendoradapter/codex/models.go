@@ -63,6 +63,12 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 	if err != nil {
 		return nil, vendor.SpawnListingError("codex", err)
 	}
+	// A blocking frame read only ever returns on I/O, so the deadline kills
+	// the process: stdout then reports EOF and the typed timeout surfaces.
+	stopOnDeadline := context.AfterFunc(ctx, func() {
+		_, _ = proc.Stop(context.WithoutCancel(ctx))
+	})
+	defer stopOnDeadline()
 	models, listErr := a.collectModels(ctx, proc)
 	// The tree dies on every exit path; the caller's context may already be
 	// done, so the stop runs detached from it.

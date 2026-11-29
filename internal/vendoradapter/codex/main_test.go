@@ -36,6 +36,9 @@ const (
 	fakeLoginLoggedOutConfigDir  = "/login/logged-out"
 	fakeLoginGarbageConfigDir    = "/login/garbage"
 	fakeLoginHangConfigDir       = "/login/hang"
+	fakeListingPagedConfigDir    = "/listing/paged"
+	fakeListingHangConfigDir     = "/listing/hang"
+	fakeListingRecordPrefix      = "/listing/record:"
 	fixtureCLI                   = "0.167.0"
 	untestedCLI                  = "0.168.0"
 )
@@ -170,9 +173,12 @@ func runFakeCodexAppServer() {
 			os.Exit(2)
 		}
 	}
-	if home == fakeNoInitConfigDir {
+	if home == fakeNoInitConfigDir || home == fakeListingHangConfigDir {
 		hangForever()
 		return
+	}
+	if strings.HasPrefix(home, fakeListingRecordPrefix) {
+		recordListingSpawn(strings.TrimPrefix(home, fakeListingRecordPrefix))
 	}
 	if home == fakeFrameTooLargeConfigDir {
 		writeOut(strings.Repeat("a", process.MaxFrameSize+1024) + "\n")
@@ -188,6 +194,23 @@ func runFakeCodexAppServer() {
 		return
 	}
 	serveFakeAppServerLoop(home)
+}
+
+// recordListingSpawn writes the listing process's argv and working directory
+// to path: the test asserts the listing argv carries no session flag and runs
+// in the neutral directory (FUG-125).
+func recordListingSpawn(path string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		os.Exit(2)
+	}
+	doc, err := json.Marshal(map[string]any{"argv": os.Args, "cwd": cwd})
+	if err != nil {
+		os.Exit(2)
+	}
+	if wErr := os.WriteFile(filepath.Clean(path), doc, 0o600); wErr != nil {
+		os.Exit(2)
+	}
 }
 
 func waitUntilSignaled() {
@@ -261,6 +284,8 @@ func handleFakeAppServerMessage(home string, msg *wireMessage) {
 		writeOut(fmt.Sprintf(`{"id":%s,"result":{"rateLimits":{"limitId":"codex","limitName":null,"planType":"pro","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1800000000},"secondary":null,"rateLimitReachedType":null},"rateLimitsByLimitId":{}}}`+"\n", id))
 	case MethodThreadStart, MethodThreadResume:
 		writeOut(fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"019a8000-0000-7000-8000-000000000001","name":null,"cwd":"/tmp"},"model":"gpt-5.4","approvalPolicy":"on-request","reasoningEffort":null}}`+"\n", id))
+	case MethodModelList:
+		handleFakeModelList(home, msg, id)
 	case MethodTurnStart, MethodReviewStart, MethodThreadCompactStart:
 		handleFakeTurnStart(home, id, msg.Method)
 	case MethodTurnSteer:
@@ -274,8 +299,28 @@ func handleFakeAppServerMessage(home string, msg *wireMessage) {
 	}
 }
 
-func handleFakeTurnStart(home, id, method string) {
-	switch method {
+// handleFakeModelList plays the recorded 0.167 model/list shape. The paged
+// sentinel answers a cursor page and then a last page with a hidden and a
+// default entry; anything else is one single page (FUG-125).
+func handleFakeModelList(home string, msg *wireMessage, id string) {
+	var params struct {
+		Cursor *string `json:"cursor"`
+	}
+	if json.Unmarshal(msg.Params, &params) != nil {
+		params.Cursor = nil
+	}
+	if home == fakeListingPagedConfigDir && params.Cursor == nil {
+		writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-first","model":"m-first","displayName":"First","description":"d","hidden":false,"isDefault":false},{"id":"m-secret","model":"m-secret","displayName":"Secret","description":"d","hidden":true,"isDefault":false}],"nextCursor":"page-2"}}`+"\n", id))
+		return
+	}
+	if home == fakeListingPagedConfigDir {
+		writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-default","model":"m-default","displayName":"Default","description":"d","hidden":false,"isDefault":true}],"nextCursor":null}}`+"\n", id))
+		return
+	}
+	writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-solo","model":"m-solo","displayName":"Solo","description":"d","hidden":false,"isDefault":true}],"nextCursor":null}}`+"\n", id))
+}
+
+func handleFakeTurnStart(home, id, method string) {	switch method {
 	case MethodThreadCompactStart:
 		writeOut(fmt.Sprintf(`{"id":%s,"result":{}}`+"\n", id))
 	case MethodReviewStart:

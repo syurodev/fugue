@@ -46,16 +46,18 @@ type vendorFake struct {
 	vendorsv1connect.UnimplementedVendorServiceHandler
 	workspacev1connect.UnimplementedWorkspaceServiceHandler
 
-	mu         sync.Mutex
-	started    []*vendorsv1.StartSessionRequest
-	startErr   error
-	resumed    *vendorsv1.ResumeSessionRequest
-	interrupt  vendorsv1.OperationStatus
-	commands   *vendorsv1.ListCommandsResponse
-	probe      *vendorsv1.ProbeVendorsResponse
-	probeErr   error
-	workspaces *workspacev1.ListWorkspacesResponse
-	workspace  *workspacev1.GetWorkspaceResponse
+	mu           sync.Mutex
+	started      []*vendorsv1.StartSessionRequest
+	startErr     error
+	resumed      *vendorsv1.ResumeSessionRequest
+	interrupt    vendorsv1.OperationStatus
+	commands     *vendorsv1.ListCommandsResponse
+	probe        *vendorsv1.ProbeVendorsResponse
+	probeErr     error
+	modelsReq    *vendorsv1.ListVendorModelsRequest
+	modelsAnswer *vendorsv1.ListVendorModelsResponse
+	workspaces   *workspacev1.ListWorkspacesResponse
+	workspace    *workspacev1.GetWorkspaceResponse
 }
 
 func (f *vendorFake) Hello(context.Context, *connect.Request[hostv1.HelloRequest]) (*connect.Response[hostv1.HelloResponse], error) {
