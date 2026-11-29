@@ -171,7 +171,7 @@ func filterButtonProps(activeCount int, disabled bool) ButtonProps {
 	}
 	return ButtonProps{
 		Text:     label,
-		Icon:     IconFolder,
+		Icon:     IconListFilter,
 		Variant:  Secondary,
 		Size:     SizeSM,
 		Disabled: disabled,
