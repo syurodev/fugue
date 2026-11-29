@@ -222,12 +222,30 @@ type CreateLocalInput struct {
 	StatusCategory    StatusCategory
 }
 
+// ListView selects the scope of ListWorkItems (TH-07).
+type ListView string
+
+const (
+	// ViewAll returns all matching work items.
+	ViewAll ListView = "all"
+	// ViewMine returns items with at least one linked link plus local items.
+	ViewMine ListView = "mine"
+)
+
 // ListFilter filters ListWorkItems.
 type ListFilter struct {
 	WorkspaceID     string
 	IncludeArchived bool
 	StatusCategory  StatusCategory
+	View            ListView
+	Cursor          string
 	Limit           int
+}
+
+// ListPage is one page of ListWorkItemsPage results.
+type ListPage struct {
+	Items      []WorkItemSummary
+	NextCursor string
 }
 
 // LinkInput is the input to LinkItem.

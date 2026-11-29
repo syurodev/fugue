@@ -121,6 +121,29 @@ func isBareHost(s string) bool {
 	return err == nil && u.Host == s && u.Hostname() == s
 }
 
+// ParseBrowseURL extracts (site, key) from a Jira browse URL
+// (https://<site>/browse/<KEY>).
+func ParseBrowseURL(raw string) (site, key string, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" {
+		return "", "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if !isBareHost(host) || u.Port() != "" {
+		return "", "", false
+	}
+	trimmed := strings.Trim(u.Path, "/")
+	const prefix = "browse/"
+	if !strings.HasPrefix(trimmed, prefix) {
+		return "", "", false
+	}
+	candidate := strings.TrimPrefix(trimmed, prefix)
+	if strings.Contains(candidate, "/") || !jiraKeyExact.MatchString(candidate) {
+		return "", "", false
+	}
+	return host, candidate, true
+}
+
 // ProjectFromKey extracts the project prefix from a validated Jira key.
 func ProjectFromKey(key string) string {
 	idx := strings.IndexByte(key, '-')

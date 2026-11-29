@@ -1,0 +1,289 @@
+syntax = "proto3";
+
+package fugue.workitems.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// WorkItemKind identifies whether a work item is backed by Jira or local to Fugue.
+enum WorkItemKind {
+  WORK_ITEM_KIND_UNSPECIFIED = 0;
+  WORK_ITEM_KIND_JIRA = 1;
+  WORK_ITEM_KIND_LOCAL = 2;
+}
+
+// WorkItemStatusCategory is the normalized three-state group used for grouping and filtering.
+enum WorkItemStatusCategory {
+  WORK_ITEM_STATUS_CATEGORY_UNSPECIFIED = 0;
+  WORK_ITEM_STATUS_CATEGORY_TODO = 1;
+  WORK_ITEM_STATUS_CATEGORY_IN_PROGRESS = 2;
+  WORK_ITEM_STATUS_CATEGORY_DONE = 3;
+}
+
+// WorkItemListView selects the scope of ListWorkItems.
+enum WorkItemListView {
+  WORK_ITEM_LIST_VIEW_UNSPECIFIED = 0;
+  WORK_ITEM_LIST_VIEW_ALL = 1;
+  WORK_ITEM_LIST_VIEW_MINE = 2;
+}
+
+// WorkItemSnapshotSource identifies how a Jira snapshot was obtained.
+enum WorkItemSnapshotSource {
+  WORK_ITEM_SNAPSHOT_SOURCE_UNSPECIFIED = 0;
+  WORK_ITEM_SNAPSHOT_SOURCE_OAUTH = 1;
+  WORK_ITEM_SNAPSHOT_SOURCE_TRANSCRIPT = 2;
+}
+
+// WorkItemLinkTargetKind identifies the entity kind a work item is linked to.
+enum WorkItemLinkTargetKind {
+  WORK_ITEM_LINK_TARGET_KIND_UNSPECIFIED = 0;
+  WORK_ITEM_LINK_TARGET_KIND_SESSION = 1;
+  WORK_ITEM_LINK_TARGET_KIND_TEAM = 2;
+  WORK_ITEM_LINK_TARGET_KIND_BRANCH = 3;
+  WORK_ITEM_LINK_TARGET_KIND_PR = 4;
+}
+
+// WorkItemLinkSource identifies what produced a link or dismissal.
+enum WorkItemLinkSource {
+  WORK_ITEM_LINK_SOURCE_UNSPECIFIED = 0;
+  WORK_ITEM_LINK_SOURCE_PROMPT = 1;
+  WORK_ITEM_LINK_SOURCE_MCP_READ = 2;
+  WORK_ITEM_LINK_SOURCE_BRANCH = 3;
+  WORK_ITEM_LINK_SOURCE_PR = 4;
+  WORK_ITEM_LINK_SOURCE_MENTION = 5;
+  WORK_ITEM_LINK_SOURCE_MANUAL = 6;
+  WORK_ITEM_LINK_SOURCE_TEAM_PROPOSAL = 7;
+  WORK_ITEM_LINK_SOURCE_TEAM_TASK = 8;
+}
+
+// WorkItemLinkState is the lifecycle state of a soft link.
+enum WorkItemLinkState {
+  WORK_ITEM_LINK_STATE_UNSPECIFIED = 0;
+  WORK_ITEM_LINK_STATE_LINKED = 1;
+  WORK_ITEM_LINK_STATE_SUGGESTED = 2;
+  WORK_ITEM_LINK_STATE_DISMISSED = 3;
+}
+
+// WorkItemSnapshot holds the latest Jira snapshot for a Jira work item.
+message WorkItemSnapshot {
+  WorkItemSnapshotSource source = 1;
+  string status_name = 2;
+  WorkItemStatusCategory status_category = 3;
+  google.protobuf.Timestamp fetched_at = 4;
+  string title = 5;
+  string assignee = 6;
+  map<string, string> fields = 7;
+}
+
+// WorkItemLink is a soft many-to-many link between a work item and a session, team, branch, or PR.
+message WorkItemLink {
+  string link_id = 1;
+  string item_id = 2;
+  WorkItemLinkTargetKind target_kind = 3;
+  string target_ref = 4;
+  WorkItemLinkSource source = 5;
+  WorkItemLinkState state = 6;
+  google.protobuf.Timestamp first_at = 7;
+  google.protobuf.Timestamp last_at = 8;
+}
+
+// WorkItemStep is a single user checklist item on a work item.
+message WorkItemStep {
+  string step_id = 1;
+  int32 position = 2;
+  bool done = 3;
+  string content = 4;
+}
+
+// WorkItemStepInput describes a step when replacing a work item's checklist.
+message WorkItemStepInput {
+  string step_id = 1;
+  bool done = 2;
+  string content = 3;
+}
+
+// WorkItemNote holds the markdown note attached to a work item.
+message WorkItemNote {
+  uint64 revision = 1;
+  string markdown = 2;
+}
+
+// WorkItemRootInput describes a required root in SetWorkItemRoots.
+// Path is provided only for roots missing from the workspace.
+message WorkItemRootInput {
+  string root_name = 1;
+  string path = 2;
+  string access = 3;
+}
+
+// WorkItemSummary is the list representation of a work item.
+message WorkItemSummary {
+  string item_id = 1;
+  WorkItemKind kind = 2;
+  string external_key = 3;
+  string external_site = 4;
+  string board_key = 5;
+  string key = 6;
+  string workspace_id = 7;
+  WorkItemStatusCategory status_category = 8;
+  google.protobuf.Timestamp archived_at = 9;
+  uint64 revision = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  bool vault_locked = 13;
+  string title = 14;
+  WorkItemSnapshot snapshot = 15;
+}
+
+// WorkItem is the full view of a work item returned by GetWorkItem and mutations.
+message WorkItem {
+  string item_id = 1;
+  WorkItemKind kind = 2;
+  string external_key = 3;
+  string external_site = 4;
+  string board_key = 5;
+  string key = 6;
+  string workspace_id = 7;
+  WorkItemStatusCategory status_category = 8;
+  google.protobuf.Timestamp archived_at = 9;
+  uint64 revision = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  bool vault_locked = 13;
+  string title = 14;
+  repeated string roots = 15;
+  WorkItemSnapshot snapshot = 16;
+  repeated WorkItemLink links = 17;
+  repeated WorkItemStep steps = 18;
+  WorkItemNote note = 19;
+}
+
+message ListWorkItemsRequest {
+  string workspace_id = 1;
+  WorkItemStatusCategory status_category = 2;
+  bool include_archived = 3;
+  WorkItemListView view = 4;
+  string cursor = 5;
+  int32 limit = 6;
+}
+
+message ListWorkItemsResponse {
+  repeated WorkItemSummary items = 1;
+  string next_cursor = 2;
+}
+
+message GetWorkItemRequest {
+  string item_id = 1;
+}
+
+message GetWorkItemResponse {
+  WorkItem item = 1;
+}
+
+message CreateLocalWorkItemRequest {
+  string command_id = 1;
+  string workspace_id = 2;
+  string title = 3;
+  WorkItemStatusCategory status_category = 4;
+}
+
+message CreateLocalWorkItemResponse {
+  WorkItem item = 1;
+}
+
+message LinkWorkItemRequest {
+  string workspace_id = 1;
+  oneof item_ref {
+    string item_id = 2;
+    string key = 3;
+    string url = 4;
+  }
+  WorkItemLinkTargetKind target_kind = 5;
+  string target_ref = 6;
+}
+
+message LinkWorkItemResponse {
+  WorkItemLink link = 1;
+}
+
+message DismissLinkRequest {
+  string item_id = 1;
+  WorkItemLinkTargetKind target_kind = 2;
+  string target_ref = 3;
+}
+
+message DismissLinkResponse {
+  WorkItemLink link = 1;
+}
+
+message SetWorkItemRootsRequest {
+  string item_id = 1;
+  uint64 expected_revision = 2;
+  repeated WorkItemRootInput roots = 3;
+}
+
+message SetWorkItemRootsResponse {
+  WorkItem item = 1;
+}
+
+message UpdateStepsRequest {
+  string item_id = 1;
+  uint64 expected_revision = 2;
+  repeated WorkItemStepInput steps = 3;
+}
+
+message UpdateStepsResponse {
+  WorkItem item = 1;
+}
+
+message UpdateNoteRequest {
+  string item_id = 1;
+  uint64 expected_revision = 2;
+  string markdown = 3;
+}
+
+message UpdateNoteResponse {
+  WorkItemNote note = 1;
+}
+
+message SetLocalStatusRequest {
+  string item_id = 1;
+  uint64 expected_revision = 2;
+  WorkItemStatusCategory status_category = 3;
+}
+
+message SetLocalStatusResponse {
+  WorkItem item = 1;
+}
+
+message ArchiveWorkItemRequest {
+  string item_id = 1;
+  uint64 expected_revision = 2;
+}
+
+message ArchiveWorkItemResponse {
+  WorkItem item = 1;
+}
+
+message RestoreWorkItemRequest {
+  string item_id = 1;
+  uint64 expected_revision = 2;
+}
+
+message RestoreWorkItemResponse {
+  WorkItem item = 1;
+}
+
+// WorkItemService exposes task-hub work item operations to local principals (task-hub §9).
+service WorkItemService {
+  rpc ListWorkItems(ListWorkItemsRequest) returns (ListWorkItemsResponse);
+  rpc GetWorkItem(GetWorkItemRequest) returns (GetWorkItemResponse);
+  rpc CreateLocalWorkItem(CreateLocalWorkItemRequest) returns (CreateLocalWorkItemResponse);
+  rpc LinkWorkItem(LinkWorkItemRequest) returns (LinkWorkItemResponse);
+  rpc DismissLink(DismissLinkRequest) returns (DismissLinkResponse);
+  rpc SetWorkItemRoots(SetWorkItemRootsRequest) returns (SetWorkItemRootsResponse);
+  rpc UpdateSteps(UpdateStepsRequest) returns (UpdateStepsResponse);
+  rpc UpdateNote(UpdateNoteRequest) returns (UpdateNoteResponse);
+  rpc SetLocalStatus(SetLocalStatusRequest) returns (SetLocalStatusResponse);
+  rpc ArchiveWorkItem(ArchiveWorkItemRequest) returns (ArchiveWorkItemResponse);
+  rpc RestoreWorkItem(RestoreWorkItemRequest) returns (RestoreWorkItemResponse);
+}

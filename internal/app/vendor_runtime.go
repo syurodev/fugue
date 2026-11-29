@@ -21,6 +21,7 @@ import (
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 	"github.com/syurodev/fugue/internal/vendoradapter/codex"
 	"github.com/syurodev/fugue/internal/vendorstore"
+	"github.com/syurodev/fugue/internal/workitems"
 )
 
 // initVendor composes the vendor runtime on the host store: the vault (locked
@@ -98,6 +99,16 @@ func initTranscriptsAndSecrets(base context.Context, hp *HostProcess, store *sto
 		return nil, err
 	}
 	hp.rt.secretService = secSvc
+	wiStore, err := workitems.NewStore(store.DB(), v, deps.Clock, deps.IDs, &workitemsRootChecker{workspaces: hp.rt.workspaces.domain}, nil)
+	if err != nil {
+		return nil, errcode.Wrap(errcode.CodeOf(err), "create workitems store", err)
+	}
+	wiSvc, err := NewWorkitemsService(wiStore, hp.rt.workspaces, hp.rt.hub, deps.Clock)
+	if err != nil {
+		return nil, err
+	}
+	hp.rt.workitems = wiStore
+	hp.rt.workitemsService = wiSvc
 	transcripts, err := NewTranscripts(base, TranscriptDeps{
 		Store:       vs,
 		Hub:         hp.rt.hub,

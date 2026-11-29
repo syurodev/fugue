@@ -7,3 +7,8 @@ import "context"
 type WorkspaceRootChecker interface {
 	HasRoot(ctx context.Context, workspaceID, rootName string) (bool, error)
 }
+
+// EventSink receives committed metadata-only work item change events.
+type EventSink interface {
+	OnWorkItemChange(ch *Change)
+}
