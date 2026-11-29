@@ -151,61 +151,21 @@ func startAppWorkers(ctx context.Context, m *hostconn.Manager, w *app.Window) ap
 	poster.Start(ctx)
 	wsMut := workspace.NewMutator(func() workspace.MutatorClient { return m.Client() })
 	wsMut.Start(ctx)
-	vaultW := vault.NewWorker(func() vault.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	})
+	vaultW := vault.NewWorker(func() vault.Client { return m.Client() })
 	vaultW.Start(ctx)
-	inboxW := inbox.NewWorker(func() inbox.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	inboxW := inbox.NewWorker(func() inbox.Client { return m.Client() }, w.Invalidate)
 	inboxW.Start(ctx)
-	accountsW := accounts.NewWorker(func() accounts.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	accountsW := accounts.NewWorker(func() accounts.Client { return m.Client() }, w.Invalidate)
 	accountsW.Start(ctx)
-	settingsW := settings.NewWorker(func() settings.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	settingsW := settings.NewWorker(func() settings.Client { return m.Client() }, w.Invalidate)
 	settingsW.Start(ctx)
-	secretsW := secrets.NewWorker(func() secrets.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	secretsW := secrets.NewWorker(func() secrets.Client { return m.Client() }, w.Invalidate)
 	secretsW.Start(ctx)
-	memoryW := memory.NewWorker(func() memory.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	memoryW := memory.NewWorker(func() memory.Client { return m.Client() }, w.Invalidate)
 	memoryW.Start(ctx)
-	viewerW := newFileViewWorker(func() fileViewClient {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	})
+	viewerW := newFileViewWorker(func() fileViewClient { return m.Client() })
 	viewerW.Start(ctx)
-	layoutW := newLayoutWorker(func() layoutClient {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	layoutW := newLayoutWorker(func() layoutClient { return m.Client() }, w.Invalidate)
 	layoutW.Start(ctx)
 	picker := folderpicker.NewPicker(w.Invalidate)
 	picker.Start(ctx)

@@ -198,6 +198,8 @@ func memoryKindFromProto(k memoryv1.MemoryKind) string {
 		return MemoryKindHowto
 	case memoryv1.MemoryKind_MEMORY_KIND_NOTE:
 		return MemoryKindNote
+	case memoryv1.MemoryKind_MEMORY_KIND_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}
@@ -220,6 +222,8 @@ func memoryAuthorFromProto(a memoryv1.MemoryAuthor) string {
 		return MemoryAuthorUser
 	case memoryv1.MemoryAuthor_MEMORY_AUTHOR_AGENT:
 		return MemoryAuthorAgent
+	case memoryv1.MemoryAuthor_MEMORY_AUTHOR_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}
@@ -246,6 +250,8 @@ func memoryValidityFromProto(v memoryv1.MemoryValidity) string {
 		return MemoryValiditySuperseded
 	case memoryv1.MemoryValidity_MEMORY_VALIDITY_INVALID:
 		return MemoryValidityInvalid
+	case memoryv1.MemoryValidity_MEMORY_VALIDITY_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}
@@ -259,6 +265,8 @@ func memoryFreshnessFromProto(f memoryv1.MemoryFreshness) string {
 		return MemoryFreshnessStale
 	case memoryv1.MemoryFreshness_MEMORY_FRESHNESS_UNKNOWN:
 		return MemoryFreshnessUnknown
+	case memoryv1.MemoryFreshness_MEMORY_FRESHNESS_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}
@@ -276,6 +284,8 @@ func memoryOperationFromProto(op memoryv1.MemoryOperation) string {
 		return MemoryOpRestore
 	case memoryv1.MemoryOperation_MEMORY_OPERATION_VERIFY:
 		return MemoryOpVerify
+	case memoryv1.MemoryOperation_MEMORY_OPERATION_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}
@@ -293,6 +303,8 @@ func memoryImportClassFromProto(c memoryv1.MemoryImportClass) string {
 		return MemoryImportClassLabelConflict
 	case memoryv1.MemoryImportClass_MEMORY_IMPORT_CLASS_REJECTED:
 		return MemoryImportClassRejected
+	case memoryv1.MemoryImportClass_MEMORY_IMPORT_CLASS_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}
@@ -327,6 +339,8 @@ func memoryImportChoiceFromProto(c memoryv1.MemoryImportChoice) string {
 		return MemoryImportChoiceSkip
 	case memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_RENAME:
 		return MemoryImportChoiceRename
+	case memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_UNSPECIFIED:
+		return ""
 	default:
 		return ""
 	}

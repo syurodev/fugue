@@ -1,7 +1,6 @@
 package appwin
 
 import (
-	"fmt"
 	"strings"
 
 	"gioui.org/layout"
@@ -166,18 +165,19 @@ func (s *screens) applyMemoryDelivery(u hostconn.Update) {
 		s.fail(s.memory.ApplySnapshot(u.Snapshot.State))
 		return
 	}
-	if u.Event != nil {
-		ev, err := s.memory.ApplyEvent(u.Event.Type, u.Event.Payload)
-		if err != nil {
-			s.fail(err)
-			return
-		}
-		if ev.WorkspaceID != "" && s.memoryWorker != nil {
-			if v, ok := s.memoryViews[ev.WorkspaceID]; ok && v.loaded {
-				v.requestQuery(s)
-				if v.selected != nil && v.selected.ID == ev.EntryID && v.mode == memModeDetail {
-					v.requestEntryDetail(s, ev.EntryID)
-				}
+	if u.Event == nil {
+		return
+	}
+	ev, err := s.memory.ApplyEvent(u.Event.Type, u.Event.Payload)
+	if err != nil {
+		s.fail(err)
+		return
+	}
+	if ev.WorkspaceID != "" && s.memoryWorker != nil {
+		if v, ok := s.memoryViews[ev.WorkspaceID]; ok && v.loaded {
+			v.requestQuery(s)
+			if v.selected != nil && v.selected.ID == ev.EntryID && v.mode == memModeDetail {
+				v.requestEntryDetail(s, ev.EntryID)
 			}
 		}
 	}
@@ -216,28 +216,31 @@ func (s *screens) applyMemoryResults(results []memory.Result) {
 
 func (v *memoryView) applyResult(sc *screens, res *memory.Result) {
 	switch res.Kind {
+	case memory.OpListEntries, memory.OpSearchEntries, memory.OpGetEntry, memory.OpGetEntryHistory:
+		v.applyReadResult(res)
+	case memory.OpWriteEntry, memory.OpVerifyEntry, memory.OpRestoreEntry:
+		v.applyWriteResult(sc, res)
+	case memory.OpExportToFile, memory.OpPreviewImportFile, memory.OpPreviewImportBytes, memory.OpApplyImport:
+		v.applyTransferResult(sc, res)
+	}
+}
+
+func (v *memoryView) applyReadResult(res *memory.Result) {
+	switch res.Kind {
 	case memory.OpListEntries:
-		v.loading = false
-		v.loaded = true
+		v.loading, v.loaded = false, true
 		if res.Err != nil {
 			v.listErr = hostErrorMessage(res.Err)
 			return
 		}
-		v.listErr = ""
-		v.inSearch = false
-		v.approx = false
-		v.entries = res.Entries
+		v.listErr, v.inSearch, v.approx, v.entries = "", false, false, res.Entries
 	case memory.OpSearchEntries:
-		v.loading = false
-		v.loaded = true
+		v.loading, v.loaded = false, true
 		if res.Err != nil {
 			v.listErr = hostErrorMessage(res.Err)
 			return
 		}
-		v.listErr = ""
-		v.inSearch = true
-		v.approx = res.Search.Approximate
-		v.results = res.Search.Results
+		v.listErr, v.inSearch, v.approx, v.results = "", true, res.Search.Approximate, res.Search.Results
 	case memory.OpGetEntry:
 		v.detailLoading = false
 		if res.Err != nil {
@@ -252,15 +255,20 @@ func (v *memoryView) applyResult(sc *screens, res *memory.Result) {
 			return
 		}
 		v.history = res.History
-	case memory.OpWriteEntry, memory.OpVerifyEntry, memory.OpRestoreEntry:
-		v.applyWriteResult(sc, res)
+	case memory.OpWriteEntry, memory.OpVerifyEntry, memory.OpRestoreEntry,
+		memory.OpExportToFile, memory.OpPreviewImportFile, memory.OpPreviewImportBytes, memory.OpApplyImport:
+	}
+}
+
+func (v *memoryView) applyTransferResult(sc *screens, res *memory.Result) {
+	switch res.Kind {
 	case memory.OpExportToFile:
 		if res.Err != nil {
 			v.listErr = hostErrorMessage(res.Err)
 			return
 		}
 		v.listErr = ""
-		v.infoMsg = fmt.Sprintf("Exported memory to %s", res.FilePath)
+		v.infoMsg = "Exported memory to " + res.FilePath
 	case memory.OpPreviewImportFile, memory.OpPreviewImportBytes:
 		v.importBusy = false
 		if res.Err != nil {
@@ -275,6 +283,8 @@ func (v *memoryView) applyResult(sc *screens, res *memory.Result) {
 		v.loadPreview(&prev, res.ImportBytes, res.ImportFile)
 	case memory.OpApplyImport:
 		v.applyImportResult(sc, res)
+	case memory.OpListEntries, memory.OpSearchEntries, memory.OpGetEntry, memory.OpGetEntryHistory,
+		memory.OpWriteEntry, memory.OpVerifyEntry, memory.OpRestoreEntry:
 	}
 }
 
@@ -364,6 +374,8 @@ func (v *memoryView) layout(gtx *layout.Context, env *kit.Env, sc *screens) {
 	}
 	layoutSlotContent(gtx, env, func(gtx *layout.Context) layout.Dimensions {
 		switch v.mode {
+		case memModeList:
+			return v.layoutList(gtx, env, sc)
 		case memModeDetail:
 			return v.layoutDetail(gtx, env, sc)
 		case memModeEdit:

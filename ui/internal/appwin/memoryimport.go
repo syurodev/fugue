@@ -139,53 +139,13 @@ func (v *memoryView) applyImportResult(sc *screens, res *memory.Result) {
 func (v *memoryView) layoutImportDiff(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	c := env.Th.Chrome()
 	return v.importScroll.Layout(env, gtx, kit.ScrollAreaProps{Axis: layout.Vertical}, func(gtx *layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, 0, 16)
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return v.layoutImportHeader(gtx, env, sc)
-		}), spacerH(theme.SpaceMD))
-
-		if v.importErr != "" {
-			kind := kit.BannerDanger
-			title := "Import failed"
-			act := ""
-			if v.importStale {
-				kind = kit.BannerWarning
-				title = "Import preview is out of date"
-				act = "Preview again"
-			}
-			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
-					Kind: kind, Title: title, Message: v.importErr, ActionLabel: act, Visible: true,
-				})
-				sc.fail(err)
-				if ev.ActionClicked && v.importStale {
-					v.repreviewImport(sc)
-				}
-				return d
-			}), spacerH(theme.SpaceSM))
-		}
-
-		if v.importResult != nil {
-			r := v.importResult
-			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				d, _, err := v.infoBanner.Layout(env, gtx, kit.BannerProps{
-					Kind:    kit.BannerInfo,
-					Title:   "Import applied",
-					Message: fmt.Sprintf("Added %d, updated %d, skipped %d.", r.Added, r.Updated, r.Skipped),
-					Visible: true,
-				})
-				sc.fail(err)
-				return d
-			}), spacerH(theme.SpaceSM))
-		}
-
+		children := v.layoutImportBanners(env, sc)
 		if v.importPreview == nil {
 			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 				return kit.Label(env, gtx, theme.TypeBody(), c.FgMuted, "No import preview loaded.")
 			}))
 			return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
 		}
-
 		for i := range v.importPreview.Items {
 			item := &v.importPreview.Items[i]
 			row := v.importRows[i]
@@ -197,39 +157,57 @@ func (v *memoryView) layoutImportDiff(gtx *layout.Context, env *kit.Env, sc *scr
 	})
 }
 
+func (v *memoryView) layoutImportBanners(env *kit.Env, sc *screens) []layout.FlexChild {
+	children := make([]layout.FlexChild, 0, 8)
+	children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		return v.layoutImportHeader(gtx, env, sc)
+	}), spacerH(theme.SpaceMD))
+
+	if v.importErr != "" {
+		kind, title, act := kit.BannerDanger, "Import failed", ""
+		if v.importStale {
+			kind, title, act = kit.BannerWarning, "Import preview is out of date", "Preview again"
+		}
+		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
+				Kind: kind, Title: title, Message: v.importErr, ActionLabel: act, Visible: true,
+			})
+			sc.fail(err)
+			if ev.ActionClicked && v.importStale {
+				v.repreviewImport(sc)
+			}
+			return d
+		}), spacerH(theme.SpaceSM))
+	}
+
+	if v.importResult != nil {
+		r := v.importResult
+		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			d, _, err := v.infoBanner.Layout(env, gtx, kit.BannerProps{
+				Kind:    kit.BannerInfo,
+				Title:   "Import applied",
+				Message: fmt.Sprintf("Added %d, updated %d, skipped %d.", r.Added, r.Updated, r.Skipped),
+				Visible: true,
+			})
+			sc.fail(err)
+			return d
+		}), spacerH(theme.SpaceSM))
+	}
+	return children
+}
+
 func (v *memoryView) layoutImportHeader(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	canApply := !v.importBusy && v.importPreview != nil && !v.importStale && v.importResult == nil
 	items := []kit.FlowItem{
-		{
-			Size: v.importBack.Measure(env, gtx, kit.ButtonProps{Text: "Back", Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM}).Size,
-			Draw: func(g *layout.Context) {
-				if clicked, err := v.importBack.Layout(env, g, kit.ButtonProps{Text: "Back", Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM}); err != nil {
-					sc.fail(err)
-				} else if clicked {
-					v.mode = memModeList
-				}
-			},
-		},
-		{
-			Size: v.importApply.Measure(env, gtx, kit.ButtonProps{Text: "Apply import", Variant: kit.Primary, Size: kit.SizeSM, Busy: v.importBusy, Disabled: !canApply}).Size,
-			Draw: func(g *layout.Context) {
-				if clicked, err := v.importApply.Layout(env, g, kit.ButtonProps{Text: "Apply import", Variant: kit.Primary, Size: kit.SizeSM, Busy: v.importBusy, Disabled: !canApply}); err != nil {
-					sc.fail(err)
-				} else if clicked {
-					v.applyImportDiff(sc)
-				}
-			},
-		},
-		{
-			Size: v.importCancel.Measure(env, gtx, kit.ButtonProps{Text: "Cancel", Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.importBusy}).Size,
-			Draw: func(g *layout.Context) {
-				if clicked, err := v.importCancel.Layout(env, g, kit.ButtonProps{Text: "Cancel", Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.importBusy}); err != nil {
-					sc.fail(err)
-				} else if clicked {
-					v.mode = memModeList
-				}
-			},
-		},
+		memFlowBtn(gtx, env, sc, v.importBack, kit.ButtonProps{
+			Text: memLabelBack, Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM,
+		}, func() { v.mode = memModeList }),
+		memFlowBtn(gtx, env, sc, v.importApply, kit.ButtonProps{
+			Text: "Apply import", Variant: kit.Primary, Size: kit.SizeSM, Busy: v.importBusy, Disabled: !canApply,
+		}, func() { v.applyImportDiff(sc) }),
+		memFlowBtn(gtx, env, sc, v.importCancel, kit.ButtonProps{
+			Text: labelCancel, Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.importBusy,
+		}, func() { v.mode = memModeList }),
 	}
 	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceSM), gtx.Dp(theme.SpaceXS), items)
 }
@@ -257,54 +235,65 @@ func (v *memoryView) layoutImportItem(gtx *layout.Context, env *kit.Env, sc *scr
 			return kit.Paragraph(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, item.RejectReason)
 		}))
 	case client.MemoryImportClassConflict:
-		rows := buildImportCompareRows(item.Local, item.Imported)
-		children = append(children, spacerH(theme.SpaceSM), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		children = append(children, v.layoutImportConflictItem(env, sc, item, row)...)
+	case client.MemoryImportClassLabelConflict:
+		children = append(children, v.layoutImportLabelConflictItem(env, sc, row)...)
+	}
+
+	return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
+}
+
+func (v *memoryView) layoutImportConflictItem(env *kit.Env, sc *screens, item *client.MemoryImportPreviewItem, row *memoryImportRowState) []layout.FlexChild {
+	rows := buildImportCompareRows(item.Local, item.Imported)
+	opts := []kit.SegmentedOption{
+		{ID: client.MemoryImportChoiceKeepLocal, Label: "Keep local"},
+		{ID: client.MemoryImportChoiceTakeImported, Label: "Take imported"},
+		{ID: client.MemoryImportChoiceKeepBoth, Label: "Keep both"},
+	}
+	return []layout.FlexChild{
+		spacerH(theme.SpaceSM),
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 			d, err := row.cmp.Layout(env, gtx, kit.CompareViewProps{
 				LeftTitle: "On this machine", RightTitle: "In the file", Rows: rows,
 			})
 			sc.fail(err)
 			return d
-		}), spacerH(theme.SpaceSM), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			opts := []kit.SegmentedOption{
-				{ID: client.MemoryImportChoiceKeepLocal, Label: "Keep local"},
-				{ID: client.MemoryImportChoiceTakeImported, Label: "Take imported"},
-				{ID: client.MemoryImportChoiceKeepBoth, Label: "Keep both"},
-			}
-			sel := indexOfChoice(opts, row.choice)
-			pr := kit.SegmentedProps{Options: opts, Selected: sel, Disabled: v.importBusy}
-			changed, next, err := row.seg.Layout(env, gtx, pr)
-			sc.fail(err)
-			if changed && next >= 0 && next < len(opts) {
-				row.choice = opts[next].ID
-			}
-			return row.seg.Measure(env, gtx, pr)
-		}))
-	case client.MemoryImportClassLabelConflict:
-		children = append(children, spacerH(theme.SpaceSM), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			opts := []kit.SegmentedOption{
-				{ID: client.MemoryImportChoiceSkip, Label: "Skip"},
-				{ID: client.MemoryImportChoiceRename, Label: "Rename"},
-			}
-			sel := indexOfChoice(opts, row.choice)
-			pr := kit.SegmentedProps{Options: opts, Selected: sel, Disabled: v.importBusy}
-			changed, next, err := row.seg.Layout(env, gtx, pr)
-			sc.fail(err)
-			if changed && next >= 0 && next < len(opts) {
-				row.choice = opts[next].ID
-			}
-			return row.seg.Measure(env, gtx, pr)
-		}))
-		if row.choice == client.MemoryImportChoiceRename {
-			children = append(children, spacerH(theme.SpaceXS), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				pr := &kit.TextFieldProps{Label: "New label", Placeholder: "unique-label", Disabled: v.importBusy}
-				_, err := row.renameInp.Layout(env, gtx, pr)
-				sc.fail(err)
-				return row.renameInp.Measure(env, gtx, pr)
-			}))
-		}
+		}),
+		spacerH(theme.SpaceSM),
+		v.layoutImportChoiceSegmented(env, sc, row, opts),
 	}
+}
 
-	return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
+func (v *memoryView) layoutImportLabelConflictItem(env *kit.Env, sc *screens, row *memoryImportRowState) []layout.FlexChild {
+	opts := []kit.SegmentedOption{
+		{ID: client.MemoryImportChoiceSkip, Label: "Skip"},
+		{ID: client.MemoryImportChoiceRename, Label: "Rename"},
+	}
+	children := []layout.FlexChild{
+		spacerH(theme.SpaceSM),
+		v.layoutImportChoiceSegmented(env, sc, row, opts),
+	}
+	if row.choice == client.MemoryImportChoiceRename {
+		children = append(children, spacerH(theme.SpaceXS), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			pr := &kit.TextFieldProps{Label: "New label", Placeholder: "unique-label", Disabled: v.importBusy}
+			_, err := row.renameInp.Layout(env, gtx, pr)
+			sc.fail(err)
+			return row.renameInp.Measure(env, gtx, pr)
+		}))
+	}
+	return children
+}
+
+func (v *memoryView) layoutImportChoiceSegmented(env *kit.Env, sc *screens, row *memoryImportRowState, opts []kit.SegmentedOption) layout.FlexChild {
+	return rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		pr := kit.SegmentedProps{Options: opts, Selected: indexOfChoice(opts, row.choice), Disabled: v.importBusy}
+		changed, next, err := row.seg.Layout(env, gtx, pr)
+		sc.fail(err)
+		if changed && next >= 0 && next < len(opts) {
+			row.choice = opts[next].ID
+		}
+		return row.seg.Measure(env, gtx, pr)
+	})
 }
 
 func importClassTagProps(class string) kit.TagProps {
@@ -333,7 +322,7 @@ func buildImportCompareRows(local, imported *client.MemoryEntry) []kit.CompareRo
 		r = *imported
 	}
 	return []kit.CompareRow{
-		{Name: "Kind", Left: l.Kind, Right: r.Kind, Changed: l.Kind != r.Kind},
+		{Name: memLabelKind, Left: l.Kind, Right: r.Kind, Changed: l.Kind != r.Kind},
 		{Name: "Summary", Left: l.Summary, Right: r.Summary, Changed: l.Summary != r.Summary},
 		{Name: "Body", Left: l.Body, Right: r.Body, Changed: l.Body != r.Body},
 		{Name: "Keywords", Left: strings.Join(l.Keywords, ", "), Right: strings.Join(r.Keywords, ", "), Changed: !slices.Equal(l.Keywords, r.Keywords)},

@@ -30,7 +30,7 @@ func TestRevisionHistoryRestoreCallsWithRowRevision(t *testing.T) {
 	rh := NewRevisionHistoryState()
 	rows := []RevisionRow{
 		{Revision: 3, Time: time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC), Author: "user", Operation: "update", Summary: "Latest", Current: true, CanRestore: false},
-		{Revision: 1, Time: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC), Author: "agent", Operation: "add", Summary: "Initial", Current: false, CanRestore: true},
+		{Revision: 1, Time: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC), Author: string(KindAgent), Operation: "add", Summary: "Initial", Current: false, CanRestore: true},
 	}
 
 	step := func() (uint64, bool) {

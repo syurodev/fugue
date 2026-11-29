@@ -111,20 +111,7 @@ func (s *FilterBarState) Layout(env *Env, gtx *layout.Context, p FilterBarProps)
 	if debounce <= 0 {
 		debounce = defaultFilterDebounce
 	}
-	clearLabel := p.ClearLabel
-	if clearLabel == "" {
-		clearLabel = "Clear filters"
-	}
-
-	selected := make(map[string]string, len(p.Filters))
-	anySelected := false
-	for _, f := range p.Filters {
-		selected[f.ID] = f.Selected
-		if f.Selected != "" {
-			anySelected = true
-		}
-	}
-
+	selected, anySelected := collectSelected(p.Filters)
 	var res FilterBarResult
 	var firstErr error
 	noteErr := func(err error) {
@@ -133,72 +120,135 @@ func (s *FilterBarState) Layout(env *Env, gtx *layout.Context, p FilterBarProps)
 		}
 	}
 
-	searchProps := TextFieldProps{
-		Placeholder: p.SearchPlaceholder,
-		Variant:     TextFieldSearch,
-		Disabled:    p.Disabled,
+	items := s.buildFlowItems(env, gtx, p, debounce, selected, anySelected, &res, noteErr)
+	dims := FlowRow(gtx, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), items)
+	s.flushDebounce(env, &res)
+	res.State = FilterState{
+		Query:    s.emittedQuery,
+		Selected: maps.Clone(selected),
 	}
-	if searchProps.Placeholder == "" {
-		searchProps.Placeholder = "Search…"
+	return dims, res, firstErr
+}
+
+func collectSelected(filters []FilterSelect) (map[string]string, bool) {
+	selected := make(map[string]string, len(filters))
+	anySelected := false
+	for _, f := range filters {
+		selected[f.ID] = f.Selected
+		if f.Selected != "" {
+			anySelected = true
+		}
 	}
+	return selected, anySelected
+}
+
+func (s *FilterBarState) buildFlowItems(
+	env *Env,
+	gtx *layout.Context,
+	p FilterBarProps,
+	debounce time.Duration,
+	selected map[string]string,
+	anySelected bool,
+	res *FilterBarResult,
+	noteErr func(error),
+) []FlowItem {
+	items := make([]FlowItem, 0, len(p.Filters)+2)
+	items = append(items, s.searchFlowItem(env, gtx, p, debounce, res, noteErr))
+	for i := range p.Filters {
+		items = append(items, s.filterSelectItem(env, gtx, p.Filters[i], p.Disabled, i, selected, res, noteErr))
+	}
+	items = append(items, s.clearFlowItem(env, gtx, p, selected, anySelected, res, noteErr))
+	return items
+}
+
+func (s *FilterBarState) searchFlowItem(
+	env *Env,
+	gtx *layout.Context,
+	p FilterBarProps,
+	debounce time.Duration,
+	res *FilterBarResult,
+	noteErr func(error),
+) FlowItem {
+	searchProps := filterSearchProps(p)
 	searchGtx := *gtx
 	searchGtx.Constraints.Min.X = min(gtx.Dp(theme.SidebarWidth), gtx.Constraints.Max.X)
-	searchSize := s.search.Measure(env, &searchGtx, &searchProps).Size
-
-	items := make([]FlowItem, 0, len(p.Filters)+2)
-	items = append(items, FlowItem{
-		Size: searchSize,
+	return FlowItem{
+		Size: s.search.Measure(env, &searchGtx, &searchProps).Size,
 		Draw: func(g *layout.Context) {
 			g.Constraints.Min.X = g.Constraints.Max.X
 			ev, err := s.search.Layout(env, g, &searchProps)
 			noteErr(err)
-			cur := s.search.Text()
-			switch {
-			case ev.Submitted:
-				s.lastQuery = cur
-				if s.emittedQuery != cur || s.pending {
-					s.emittedQuery = cur
-					s.pending = false
-					res.Changed = true
-				}
-			case ev.Changed || cur != s.lastQuery:
-				s.lastQuery = cur
-				if cur == "" && s.emittedQuery != "" {
-					s.emittedQuery = ""
-					s.pending = false
-					res.Changed = true
-				} else if cur != s.emittedQuery {
-					s.pending = true
-					s.emitAt = env.Now().Add(debounce)
-					env.Keep()
-				}
+			s.handleSearchEvent(env, ev, debounce, res)
+		},
+	}
+}
+
+func (s *FilterBarState) handleSearchEvent(env *Env, ev FieldEvents, debounce time.Duration, res *FilterBarResult) {
+	cur := s.search.Text()
+	if ev.Submitted {
+		s.lastQuery = cur
+		if s.emittedQuery != cur || s.pending {
+			s.emittedQuery = cur
+			s.pending = false
+			res.Changed = true
+		}
+		return
+	}
+	if !ev.Changed && cur == s.lastQuery {
+		return
+	}
+	s.lastQuery = cur
+	if cur == "" && s.emittedQuery != "" {
+		s.emittedQuery = ""
+		s.pending = false
+		res.Changed = true
+		return
+	}
+	if cur != s.emittedQuery {
+		s.pending = true
+		s.emitAt = env.Now().Add(debounce)
+		env.Keep()
+	}
+}
+
+func (s *FilterBarState) filterSelectItem(
+	env *Env,
+	gtx *layout.Context,
+	f FilterSelect,
+	disabled bool,
+	idx int,
+	selected map[string]string,
+	res *FilterBarResult,
+	noteErr func(error),
+) FlowItem {
+	sel := s.selects[idx]
+	selProps := SelectProps{Placeholder: f.Placeholder, Options: f.Options, Value: f.Selected, Disabled: disabled}
+	return FlowItem{
+		Size: sel.Measure(env, gtx, &selProps).Size,
+		Draw: func(g *layout.Context) {
+			selRes, err := sel.Layout(env, g, &selProps)
+			noteErr(err)
+			if selRes.Changed {
+				selected[f.ID] = selRes.Value
+				res.Changed = true
 			}
 		},
-	})
-
-	for i := range p.Filters {
-		f := p.Filters[i]
-		sel := s.selects[i]
-		selProps := SelectProps{
-			Placeholder: f.Placeholder,
-			Options:     f.Options,
-			Value:       f.Selected,
-			Disabled:    p.Disabled,
-		}
-		selSize := sel.Measure(env, gtx, &selProps).Size
-		items = append(items, FlowItem{
-			Size: selSize,
-			Draw: func(g *layout.Context) {
-				selRes, err := sel.Layout(env, g, &selProps)
-				noteErr(err)
-				if selRes.Changed {
-					selected[f.ID] = selRes.Value
-					res.Changed = true
-				}
-			},
-		})
 	}
+}
 
+func (s *FilterBarState) clearFlowItem(
+	env *Env,
+	gtx *layout.Context,
+	p FilterBarProps,
+	selected map[string]string,
+	anySelected bool,
+	res *FilterBarResult,
+	noteErr func(error),
+) FlowItem {
+	clearLabel := p.ClearLabel
+	if clearLabel == "" {
+		clearLabel = "Clear filters"
+	}
 	hasActive := s.search.Text() != "" || s.emittedQuery != "" || anySelected
 	clearProps := ButtonProps{
 		Text:     clearLabel,
@@ -206,44 +256,50 @@ func (s *FilterBarState) Layout(env *Env, gtx *layout.Context, p FilterBarProps)
 		Size:     SizeMD,
 		Disabled: p.Disabled || !hasActive,
 	}
-	clearSize := s.clearBtn.Measure(env, gtx, clearProps).Size
-	items = append(items, FlowItem{
-		Size: clearSize,
+	return FlowItem{
+		Size: s.clearBtn.Measure(env, gtx, clearProps).Size,
 		Draw: func(g *layout.Context) {
 			clicked, err := s.clearBtn.Layout(env, g, clearProps)
 			noteErr(err)
 			if clicked {
-				s.search.SetText("")
-				s.lastQuery = ""
-				s.emittedQuery = ""
-				s.pending = false
-				for k := range selected {
-					selected[k] = ""
-				}
-				res.Changed = true
+				s.clearAll(selected, res)
 			}
 		},
-	})
-
-	dims := FlowRow(gtx, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), items)
-
-	if s.pending {
-		if !env.Now().Before(s.emitAt) {
-			s.pending = false
-			if s.emittedQuery != s.lastQuery {
-				s.emittedQuery = s.lastQuery
-				res.Changed = true
-			}
-		} else {
-			env.Keep()
-		}
 	}
+}
 
-	res.State = FilterState{
-		Query:    s.emittedQuery,
-		Selected: maps.Clone(selected),
+func (s *FilterBarState) clearAll(selected map[string]string, res *FilterBarResult) {
+	s.search.SetText("")
+	s.lastQuery = ""
+	s.emittedQuery = ""
+	s.pending = false
+	for k := range selected {
+		selected[k] = ""
 	}
-	return dims, res, firstErr
+	res.Changed = true
+}
+
+func (s *FilterBarState) flushDebounce(env *Env, res *FilterBarResult) {
+	if !s.pending {
+		return
+	}
+	if env.Now().Before(s.emitAt) {
+		env.Keep()
+		return
+	}
+	s.pending = false
+	if s.emittedQuery != s.lastQuery {
+		s.emittedQuery = s.lastQuery
+		res.Changed = true
+	}
+}
+
+func filterSearchProps(p FilterBarProps) TextFieldProps {
+	ph := p.SearchPlaceholder
+	if ph == "" {
+		ph = "Search…"
+	}
+	return TextFieldProps{Placeholder: ph, Variant: TextFieldSearch, Disabled: p.Disabled}
 }
 
 // Measure returns the FilterBar's bounding box for a single unclipped layout pass.

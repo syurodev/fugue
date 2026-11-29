@@ -99,10 +99,12 @@ type fakeEventSink struct {
 	events []WrittenEvent
 }
 
-func (s *fakeEventSink) OnMemoryEntryWritten(_ context.Context, ev WrittenEvent) {
+func (s *fakeEventSink) OnMemoryEntryWritten(_ context.Context, ev *WrittenEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.events = append(s.events, ev)
+	if ev != nil {
+		s.events = append(s.events, *ev)
+	}
 }
 
 func (s *fakeEventSink) snapshot() []WrittenEvent {

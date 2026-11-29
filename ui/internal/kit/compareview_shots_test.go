@@ -8,30 +8,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 
-	"github.com/syurodev/fugue/ui/internal/glwin"
-	"github.com/syurodev/fugue/ui/internal/shottest"
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
-
-func compareViewShotSpecs() []kitShotSpec {
-	specs := make([]kitShotSpec, 0, 4)
-	for _, sc := range []struct {
-		label string
-		scale float32
-	}{{"ui100", 1.0}, {"ui125", 1.25}} {
-		for _, mode := range []struct {
-			label string
-			light bool
-		}{{modeLight, true}, {modeDark, false}} {
-			specs = append(specs, kitShotSpec{
-				name:    "compareview-" + mode.label + "-" + sc.label,
-				light:   mode.light,
-				uiScale: sc.scale,
-			})
-		}
-	}
-	return specs
-}
 
 func renderCompareViewShot(t *testing.T, win *headless.Window, spec kitShotSpec) *image.RGBA {
 	t.Helper()
@@ -51,7 +29,7 @@ func renderCompareViewShot(t *testing.T, win *headless.Window, spec kitShotSpec)
 		LeftTitle:  "On this machine",
 		RightTitle: "In the file",
 		Rows: []CompareRow{
-			{Name: "Kind", Left: "decision", Right: "decision", Changed: false},
+			{Name: testKindLabel, Left: testKindDecision, Right: testKindDecision, Changed: false},
 			{Name: "Summary", Left: "Use Argon2id for vault sealing", Right: "Use Argon2id (64 MiB) for vault sealing", Changed: true},
 			{Name: "Body", Left: "Vault key derivation uses host defaults.", Right: "Vault key derivation uses 64 MiB memory and 3 iterations.", Changed: true},
 		},
@@ -75,23 +53,5 @@ func renderCompareViewShot(t *testing.T, win *headless.Window, spec kitShotSpec)
 
 func TestCompareViewShotsRender(t *testing.T) {
 	t.Parallel()
-	win, err := glwin.Open(640, 320)
-	if err != nil {
-		t.Fatalf("open headless window: %v", err)
-	}
-	rendered := map[string]*image.RGBA{}
-	for _, spec := range compareViewShotSpecs() {
-		img := renderCompareViewShot(t, win, spec)
-		if isUniformImage(img) {
-			t.Fatalf("shot %s rendered uniform image", spec.name)
-		}
-		shottest.Compare(t, spec.name, img)
-		rendered[spec.name] = img
-	}
-	if imagesEqual(rendered["compareview-light-ui100"], rendered["compareview-dark-ui100"]) {
-		t.Fatal("compareview light and dark shots are identical")
-	}
-	if imagesEqual(rendered["compareview-light-ui100"], rendered["compareview-light-ui125"]) {
-		t.Fatal("compareview shots at ui100 and ui125 must differ")
-	}
+	verifyKitShotSet(t, "compareview", 640, 320, renderCompareViewShot)
 }

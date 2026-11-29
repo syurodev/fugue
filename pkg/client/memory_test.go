@@ -41,29 +41,43 @@ func (f *fakeMemoryService) Hello(_ context.Context, _ *connect.Request[hostv1.H
 	return connect.NewResponse(&hostv1.HelloResponse{HostVersion: "v1", ApiVersion: "v1"}), nil
 }
 
+const (
+	testMemoryID    = "mem-1"
+	testMemoryLabel = "auth-flow"
+	testMemoryHash  = "abc"
+	testPreviewID   = "prev-1"
+	testMemorySock  = "memory.sock"
+)
+
+var errTestMemoryConflict = errors.New("conflict")
+
 func serveMemoryFake(t *testing.T, svc *fakeMemoryService) *client.Client {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(hostv1connect.NewHostServiceHandler(svc))
 	mux.Handle(memoryv1connect.NewMemoryServiceHandler(svc))
-	socket := filepath.Join(shortDir(t), "memory.sock")
+	return dialUnixMux(t, testMemorySock, mux)
+}
+
+func dialUnixMux(t *testing.T, sockName string, h http.Handler) *client.Client {
+	t.Helper()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "unix", socket)
+	ln, err := lc.Listen(t.Context(), "unix", filepath.Join(shortDir(t), sockName))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var protos http.Protocols
 	protos.SetHTTP2(true)
 	protos.SetUnencryptedHTTP2(true)
-	srv := httptest.NewUnstartedServer(mux)
+	srv := httptest.NewUnstartedServer(h)
 	srv.Listener = ln
 	srv.Config.Protocols = &protos
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.Dial(t.Context(), ln.Addr().String(), appParams())
 	if err != nil {
-		t.Fatalf("dial scripted memory host: %v", err)
+		t.Fatalf("dial unix fake host: %v", err)
 	}
 	t.Cleanup(func() { c.Close() })
 	return c
@@ -71,18 +85,18 @@ func serveMemoryFake(t *testing.T, svc *fakeMemoryService) *client.Client {
 
 func sampleMemoryProtoEntry(rev uint64, verified bool) *memoryv1.MemoryEntry {
 	return &memoryv1.MemoryEntry{
-		Id:          "mem-1",
-		WorkspaceId: "ws-1",
+		Id:          testMemoryID,
+		WorkspaceId: testWorkspaceID,
 		Kind:        memoryv1.MemoryKind_MEMORY_KIND_FACT,
-		Label:       "auth-flow",
+		Label:       testMemoryLabel,
 		Summary:     "Auth summary",
 		Body:        "Auth body",
 		Keywords:    []string{"auth"},
-		Anchors:     []*memoryv1.MemoryAnchor{{RootName: "main", RelPath: "auth.go", ContentHash: "abc"}},
+		Anchors:     []*memoryv1.MemoryAnchor{{RootName: testRoot, RelPath: "auth.go", ContentHash: testMemoryHash}},
 		AnchorStatuses: []*memoryv1.MemoryAnchorStatus{{
-			RootName:    "main",
+			RootName:    testRoot,
 			RelPath:     "auth.go",
-			ContentHash: "abc",
+			ContentHash: testMemoryHash,
 			Freshness:   memoryv1.MemoryFreshness_MEMORY_FRESHNESS_FRESH,
 		}},
 		Author:    memoryv1.MemoryAuthor_MEMORY_AUTHOR_USER,
@@ -103,8 +117,8 @@ func (f *fakeMemoryService) SearchEntries(_ context.Context, req *connect.Reques
 	f.searchReq = req.Msg
 	return connect.NewResponse(&memoryv1.SearchEntriesResponse{
 		Results: []*memoryv1.MemorySearchResult{{
-			Id:        "mem-1",
-			Label:     "auth-flow",
+			Id:        testMemoryID,
+			Label:     testMemoryLabel,
 			Kind:      memoryv1.MemoryKind_MEMORY_KIND_FACT,
 			Summary:   "Auth summary",
 			Snippet:   "Auth...",
@@ -127,8 +141,8 @@ func (f *fakeMemoryService) GetEntryHistory(_ context.Context, req *connect.Requ
 	return connect.NewResponse(&memoryv1.GetEntryHistoryResponse{
 		History: []*memoryv1.MemoryHistoryEntry{{
 			HistoryId:   10,
-			EntryId:     "mem-1",
-			WorkspaceId: "ws-1",
+			EntryId:     testMemoryID,
+			WorkspaceId: testWorkspaceID,
 			Revision:    1,
 			Op:          memoryv1.MemoryOperation_MEMORY_OPERATION_ADD,
 			Kind:        memoryv1.MemoryKind_MEMORY_KIND_FACT,
@@ -195,53 +209,77 @@ func TestMemoryClientRPCsAndCodeOf(t *testing.T) {
 	c := serveMemoryFake(t, svc)
 	ctx := t.Context()
 
-	entries, err := c.ListMemoryEntries(ctx, client.ListMemoryInput{WorkspaceID: "ws-1", Kind: client.MemoryKindFact})
-	if err != nil || len(entries) != 1 || entries[0].Label != "auth-flow" {
+	assertMemoryListSearchRPCs(ctx, t, c)
+	assertMemoryGetHistoryRPCs(ctx, t, c)
+	assertMemoryWriteRPCs(ctx, t, c)
+	assertMemoryImportRPCs(ctx, t, c)
+	assertMemoryErrorCode(ctx, t, c, svc)
+}
+
+func assertMemoryListSearchRPCs(ctx context.Context, t *testing.T, c *client.Client) {
+	t.Helper()
+	entries, err := c.ListMemoryEntries(ctx, client.ListMemoryInput{WorkspaceID: testWorkspaceID, Kind: client.MemoryKindFact})
+	if err != nil || len(entries) != 1 || entries[0].Label != testMemoryLabel {
 		t.Fatalf("ListMemoryEntries = (%+v, %v)", entries, err)
 	}
-	search, err := c.SearchMemoryEntries(ctx, client.SearchMemoryInput{WorkspaceID: "ws-1", Query: "auth"})
+	search, err := c.SearchMemoryEntries(ctx, &client.SearchMemoryInput{WorkspaceID: testWorkspaceID, Query: "auth"})
 	if err != nil || !search.Approximate || len(search.Results) != 1 {
 		t.Fatalf("SearchMemoryEntries = (%+v, %v)", search, err)
 	}
-	entry, err := c.GetMemoryEntry(ctx, "ws-1", "mem-1", "")
+}
+
+func assertMemoryGetHistoryRPCs(ctx context.Context, t *testing.T, c *client.Client) {
+	t.Helper()
+	entry, err := c.GetMemoryEntry(ctx, testWorkspaceID, testMemoryID, "")
 	if err != nil || !entry.Verified || len(entry.AnchorStatuses) != 1 {
 		t.Fatalf("GetMemoryEntry = (%+v, %v)", entry, err)
 	}
-	hist, err := c.GetMemoryEntryHistory(ctx, "ws-1", "mem-1")
+	hist, err := c.GetMemoryEntryHistory(ctx, testWorkspaceID, testMemoryID)
 	if err != nil || len(hist) != 1 || hist[0].Op != client.MemoryOpAdd {
 		t.Fatalf("GetMemoryEntryHistory = (%+v, %v)", hist, err)
 	}
-	if _, wErr := c.WriteMemoryEntry(ctx, &client.WriteMemoryInput{WorkspaceID: "ws-1", Op: client.MemoryOpUpdate, ID: "mem-1", ExpectedRevision: 1, Kind: client.MemoryKindFact, Label: "auth-flow"}); wErr != nil {
-		t.Fatalf("WriteMemoryEntry: %v", wErr)
+}
+
+func assertMemoryWriteRPCs(ctx context.Context, t *testing.T, c *client.Client) {
+	t.Helper()
+	if _, err := c.WriteMemoryEntry(ctx, &client.WriteMemoryInput{WorkspaceID: testWorkspaceID, Op: client.MemoryOpUpdate, ID: testMemoryID, ExpectedRevision: 1, Kind: client.MemoryKindFact, Label: testMemoryLabel}); err != nil {
+		t.Fatalf("WriteMemoryEntry: %v", err)
 	}
-	if _, vErr := c.VerifyMemoryEntry(ctx, "ws-1", "mem-1", 2); vErr != nil {
-		t.Fatalf("VerifyMemoryEntry: %v", vErr)
+	if _, err := c.VerifyMemoryEntry(ctx, testWorkspaceID, testMemoryID, 2); err != nil {
+		t.Fatalf("VerifyMemoryEntry: %v", err)
 	}
-	if _, rErr := c.RestoreMemoryEntry(ctx, "ws-1", "mem-1", 1, 3); rErr != nil {
-		t.Fatalf("RestoreMemoryEntry: %v", rErr)
+	if _, err := c.RestoreMemoryEntry(ctx, testWorkspaceID, testMemoryID, 1, 3); err != nil {
+		t.Fatalf("RestoreMemoryEntry: %v", err)
 	}
-	prev, err := c.PreviewMemoryImport(ctx, "ws-1", []byte("---\n"))
-	if err != nil || prev.PreviewID != "prev-1" || len(prev.Items) != 1 || prev.Items[0].DefaultChoice != client.MemoryImportChoiceTakeImported {
+}
+
+func assertMemoryImportRPCs(ctx context.Context, t *testing.T, c *client.Client) {
+	t.Helper()
+	prev, err := c.PreviewMemoryImport(ctx, testWorkspaceID, []byte("---\n"))
+	if err != nil || prev.PreviewID != testPreviewID || len(prev.Items) != 1 || prev.Items[0].DefaultChoice != client.MemoryImportChoiceTakeImported {
 		t.Fatalf("PreviewMemoryImport = (%+v, %v)", prev, err)
 	}
 	res, err := c.ApplyMemoryImport(ctx, &client.ApplyMemoryImportInput{
-		WorkspaceID: "ws-1",
-		PreviewID:   "prev-1",
+		WorkspaceID: testWorkspaceID,
+		PreviewID:   testPreviewID,
 		Choices:     []client.MemoryImportChoiceInput{{ItemID: "item-1", Choice: client.MemoryImportChoiceKeepBoth}},
 		ImportFile:  "export.md",
 	})
 	if err != nil || res.Added != 1 || res.Updated != 2 || res.Skipped != 3 {
 		t.Fatalf("ApplyMemoryImport = (%+v, %v)", res, err)
 	}
+}
 
-	cerr := connect.NewError(connect.CodeFailedPrecondition, errors.New("conflict"))
+func assertMemoryErrorCode(ctx context.Context, t *testing.T, c *client.Client, svc *fakeMemoryService) {
+	t.Helper()
+	cerr := connect.NewError(connect.CodeFailedPrecondition, errTestMemoryConflict)
 	det, derr := connect.NewErrorDetail(&hostv1.ErrorDetail{Code: client.MemoryCodeRevisionConflict})
 	if derr != nil {
 		t.Fatal(derr)
 	}
 	cerr.AddDetail(det)
 	svc.writeErr = cerr
-	_, err = c.WriteMemoryEntry(ctx, &client.WriteMemoryInput{WorkspaceID: "ws-1", Op: client.MemoryOpUpdate, ID: "mem-1", Kind: client.MemoryKindFact})
+	_, err := c.WriteMemoryEntry(ctx, &client.WriteMemoryInput{WorkspaceID: testWorkspaceID, Op: client.MemoryOpUpdate, ID: testMemoryID, Kind: client.MemoryKindFact})
 	if code, ok := client.MemoryCodeOf(err); !ok || code != client.MemoryCodeRevisionConflict {
 		t.Fatalf("MemoryCodeOf = (%q, %v), want %q", code, ok, client.MemoryCodeRevisionConflict)
 	}

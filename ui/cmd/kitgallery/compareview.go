@@ -33,7 +33,7 @@ func (p *pages) compareViewSpecBlock(gtx *layout.Context, dry bool) image.Point 
 		LeftTitle:  "On this machine",
 		RightTitle: "In the file",
 		Rows: []kit.CompareRow{
-			{Name: "Kind", Left: "decision", Right: "decision", Changed: false},
+			{Name: labelKind, Left: labelDecision, Right: labelDecision, Changed: false},
 			{Name: "Summary", Left: "Use Argon2id for vault key derivation", Right: "Use Argon2id (64 MiB) for vault key derivation", Changed: true},
 			{Name: "Body", Left: "Vault uses Argon2id with default host parameters and XChaCha20-Poly1305.", Right: "Vault uses Argon2id (64 MiB, 3 iterations) and XChaCha20-Poly1305 for payload sealing.", Changed: true},
 		},

@@ -21,5 +21,5 @@ type AnchorHasher interface {
 
 // EventSink receives metadata-only write notifications after transaction commit.
 type EventSink interface {
-	OnMemoryEntryWritten(ctx context.Context, ev WrittenEvent)
+	OnMemoryEntryWritten(ctx context.Context, ev *WrittenEvent)
 }

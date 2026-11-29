@@ -47,7 +47,7 @@ func New[Req, Res any](
 func (w *Worker[Req, Res]) Start(ctx context.Context) {
 	runCtx, cancel := context.WithCancel(ctx)
 	w.cancel = cancel
-	go w.run(runCtx)
+	go w.run(runCtx, cancel)
 }
 
 // Stop cancels the worker goroutine and waits for it to exit. It is idempotent.
@@ -76,7 +76,8 @@ func (w *Worker[Req, Res]) Do(req Req) {
 // Results returns the channel delivering completed responses.
 func (w *Worker[Req, Res]) Results() <-chan Res { return w.results }
 
-func (w *Worker[Req, Res]) run(ctx context.Context) {
+func (w *Worker[Req, Res]) run(ctx context.Context, cancel context.CancelFunc) {
+	defer cancel()
 	defer close(w.done)
 	for {
 		select {

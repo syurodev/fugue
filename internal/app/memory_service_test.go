@@ -144,6 +144,12 @@ func assertMemoryAnchoredWriteAndEvent(
 	if entry.Freshness != workspacememory.FreshnessFresh {
 		t.Fatalf("initial freshness = %q, want fresh", entry.Freshness)
 	}
+	assertWrittenEventPayload(t, ctx, sub, &entry)
+	return entry
+}
+
+func assertWrittenEventPayload(t *testing.T, ctx context.Context, sub *Subscription, entry *workspacememory.Entry) {
+	t.Helper()
 	evCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	ev, ok := sub.Next(evCtx)
@@ -164,7 +170,6 @@ func assertMemoryAnchoredWriteAndEvent(
 	if strings.Contains(rawPayload, entry.Summary) || strings.Contains(rawPayload, entry.Body) {
 		t.Fatalf("event payload leaked content: %s", rawPayload)
 	}
-	return entry
 }
 
 func assertMemorySnapshotUnverified(t *testing.T, ctx context.Context, hp *HostProcess, wsID string, want int) {

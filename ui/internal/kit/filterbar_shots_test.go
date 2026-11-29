@@ -19,24 +19,53 @@ type kitShotSpec struct {
 	uiScale float32
 }
 
-func filterBarShotSpecs() []kitShotSpec {
+const (
+	testShotScale100 = "ui100"
+	testShotScale125 = "ui125"
+	testKindDecision = "decision"
+)
+
+func kitShotSpecs(prefix string) []kitShotSpec {
 	specs := make([]kitShotSpec, 0, 4)
 	for _, sc := range []struct {
 		label string
 		scale float32
-	}{{"ui100", 1.0}, {"ui125", 1.25}} {
+	}{{testShotScale100, 1.0}, {testShotScale125, 1.25}} {
 		for _, mode := range []struct {
 			label string
 			light bool
 		}{{modeLight, true}, {modeDark, false}} {
 			specs = append(specs, kitShotSpec{
-				name:    "filterbar-" + mode.label + "-" + sc.label,
+				name:    prefix + "-" + mode.label + "-" + sc.label,
 				light:   mode.light,
 				uiScale: sc.scale,
 			})
 		}
 	}
 	return specs
+}
+
+func verifyKitShotSet(t *testing.T, prefix string, width, height int, render func(*testing.T, *headless.Window, kitShotSpec) *image.RGBA) {
+	t.Helper()
+	win, err := glwin.Open(width, height)
+	if err != nil {
+		t.Fatalf("open headless window: %v", err)
+	}
+	rendered := map[string]*image.RGBA{}
+	for _, spec := range kitShotSpecs(prefix) {
+		img := render(t, win, spec)
+		if isUniformImage(img) {
+			t.Fatalf("shot %s rendered uniform image", spec.name)
+		}
+		shottest.Compare(t, spec.name, img)
+		rendered[spec.name] = img
+	}
+	if imagesEqual(rendered[prefix+"-"+modeLight+"-"+testShotScale100], rendered[prefix+"-"+modeDark+"-"+testShotScale100]) {
+		t.Fatalf("%s light and dark shots are identical", prefix)
+	}
+	if imagesEqual(rendered[prefix+"-"+modeLight+"-"+testShotScale100], rendered[prefix+"-"+modeLight+"-"+testShotScale125]) {
+		t.Fatalf("%s shots at %s and %s must differ", prefix, testShotScale100, testShotScale125)
+	}
 }
 
 func renderFilterBarShot(t *testing.T, win *headless.Window, spec kitShotSpec) *image.RGBA {
@@ -57,7 +86,7 @@ func renderFilterBarShot(t *testing.T, win *headless.Window, spec kitShotSpec) *
 	props := FilterBarProps{
 		SearchPlaceholder: "Search memory…",
 		Filters: []FilterSelect{
-			{ID: "kind", Placeholder: "Kind", Selected: "fact", Options: []SelectOption{{ID: "fact", Label: "Fact"}, {ID: "decision", Label: "Decision"}}},
+			{ID: "kind", Placeholder: testKindLabel, Selected: testKindFact, Options: []SelectOption{{ID: testKindFact, Label: "Fact"}, {ID: testKindDecision, Label: "Decision"}}},
 			{ID: "verified", Placeholder: "Verified", Options: []SelectOption{{ID: "unverified", Label: "Unverified"}}},
 		},
 	}
@@ -80,23 +109,5 @@ func renderFilterBarShot(t *testing.T, win *headless.Window, spec kitShotSpec) *
 
 func TestFilterBarShotsRender(t *testing.T) {
 	t.Parallel()
-	win, err := glwin.Open(640, 120)
-	if err != nil {
-		t.Fatalf("open headless window: %v", err)
-	}
-	rendered := map[string]*image.RGBA{}
-	for _, spec := range filterBarShotSpecs() {
-		img := renderFilterBarShot(t, win, spec)
-		if isUniformImage(img) {
-			t.Fatalf("shot %s rendered uniform image", spec.name)
-		}
-		shottest.Compare(t, spec.name, img)
-		rendered[spec.name] = img
-	}
-	if imagesEqual(rendered["filterbar-light-ui100"], rendered["filterbar-dark-ui100"]) {
-		t.Fatal("filterbar light and dark shots are identical")
-	}
-	if imagesEqual(rendered["filterbar-light-ui100"], rendered["filterbar-light-ui125"]) {
-		t.Fatal("filterbar shots at ui100 and ui125 must differ")
-	}
+	verifyKitShotSet(t, "filterbar", 640, 120, renderFilterBarShot)
 }

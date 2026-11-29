@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -17,25 +16,27 @@ func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m)
 }
 
+const testMemoryWS = "ws-1"
+
 func TestModelSnapshotAndEvent(t *testing.T) {
 	t.Parallel()
 	m := NewModel()
 	snap, err := json.Marshal(client.MemoryTopicSnapshot{
-		Unverified: map[string]int{"ws-1": 3, "ws-2": 0},
+		Unverified: map[string]int{testMemoryWS: 3, "ws-2": 0},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.ApplySnapshot(snap); err != nil {
-		t.Fatalf("ApplySnapshot: %v", err)
+	if applyErr := m.ApplySnapshot(snap); applyErr != nil {
+		t.Fatalf("ApplySnapshot: %v", applyErr)
 	}
-	if !m.HasSnapshot() || m.UnverifiedCount("ws-1") != 3 || m.UnverifiedCount("ws-2") != 0 {
-		t.Fatalf("unexpected counts after snapshot: ws-1=%d ws-2=%d", m.UnverifiedCount("ws-1"), m.UnverifiedCount("ws-2"))
+	if !m.HasSnapshot() || m.UnverifiedCount(testMemoryWS) != 3 || m.UnverifiedCount("ws-2") != 0 {
+		t.Fatalf("unexpected counts after snapshot: ws-1=%d ws-2=%d", m.UnverifiedCount(testMemoryWS), m.UnverifiedCount("ws-2"))
 	}
 
 	evBytes, err := json.Marshal(client.MemoryWrittenEvent{
 		EntryID:         "mem-1",
-		WorkspaceID:     "ws-1",
+		WorkspaceID:     testMemoryWS,
 		Revision:        2,
 		Author:          client.MemoryAuthorUser,
 		Op:              client.MemoryOpVerify,
@@ -44,11 +45,11 @@ func TestModelSnapshotAndEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.ApplyEvent(client.EventMemoryEntryWritten, evBytes); err != nil {
-		t.Fatalf("ApplyEvent: %v", err)
+	if _, applyErr := m.ApplyEvent(client.EventMemoryEntryWritten, evBytes); applyErr != nil {
+		t.Fatalf("ApplyEvent: %v", applyErr)
 	}
-	if m.UnverifiedCount("ws-1") != 2 {
-		t.Fatalf("UnverifiedCount(ws-1) = %d, want 2", m.UnverifiedCount("ws-1"))
+	if m.UnverifiedCount(testMemoryWS) != 2 {
+		t.Fatalf("UnverifiedCount(ws-1) = %d, want 2", m.UnverifiedCount(testMemoryWS))
 	}
 }
 
@@ -62,7 +63,7 @@ func (f *fakeMemoryClient) ListMemoryEntries(context.Context, client.ListMemoryI
 	return nil, nil
 }
 
-func (f *fakeMemoryClient) SearchMemoryEntries(context.Context, client.SearchMemoryInput) (client.MemorySearchResponse, error) {
+func (f *fakeMemoryClient) SearchMemoryEntries(context.Context, *client.SearchMemoryInput) (client.MemorySearchResponse, error) {
 	return client.MemorySearchResponse{}, nil
 }
 
@@ -113,17 +114,17 @@ func TestWorkerExportAndPreviewFile(t *testing.T) {
 	defer w.Stop()
 
 	outPath := filepath.Join(dir, "ws-memory.md")
-	w.Do(&Request{Kind: OpExportToFile, WorkspaceID: "ws-1", FilePath: outPath})
+	w.Do(&Request{Kind: OpExportToFile, WorkspaceID: testMemoryWS, FilePath: outPath})
 	res := <-w.Results()
 	if res.Err != nil {
 		t.Fatalf("OpExportToFile: %v", res.Err)
 	}
-	got, err := os.ReadFile(outPath)
+	got, err := client.ReadMemoryImportFile(outPath, 1024)
 	if err != nil || string(got) != "export-md" {
 		t.Fatalf("exported file = (%q, %v)", string(got), err)
 	}
 
-	w.Do(&Request{Kind: OpPreviewImportFile, WorkspaceID: "ws-1", FilePath: outPath})
+	w.Do(&Request{Kind: OpPreviewImportFile, WorkspaceID: testMemoryWS, FilePath: outPath})
 	res = <-w.Results()
 	if res.Err != nil || res.Preview.PreviewID != "p-1" || string(fc.previewGot) != "export-md" {
 		t.Fatalf("OpPreviewImportFile = %+v", res)
@@ -133,7 +134,7 @@ func TestWorkerExportAndPreviewFile(t *testing.T) {
 	wNil := NewWorker(func() Client { return nil }, nil)
 	wNil.Start(ctx)
 	defer wNil.Stop()
-	wNil.Do(&Request{Kind: OpListEntries, WorkspaceID: "ws-1"})
+	wNil.Do(&Request{Kind: OpListEntries, WorkspaceID: testMemoryWS})
 	res = <-wNil.Results()
 	if !errors.Is(res.Err, client.ErrDisconnected) {
 		t.Fatalf("expected ErrDisconnected, got %v", res.Err)

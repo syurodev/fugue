@@ -22,6 +22,16 @@ const (
 	shotMemoryImportDiff = "memory-import-diff"
 )
 
+const (
+	testMemEntry1 = "mem-1"
+	testMemEntry2 = "mem-2"
+	testMemItem1  = "item-1"
+	shotLight100  = "light-ui100"
+	shotDark100   = "dark-ui100"
+	shotLight125  = "light-ui125"
+	shotDark125   = "dark-ui125"
+)
+
 func memoryShotSpecs() []shotSpec {
 	scenes := []string{shotMemoryList, shotMemoryDetail, shotMemoryImportDiff}
 	modes := []struct {
@@ -29,10 +39,10 @@ func memoryShotSpecs() []shotSpec {
 		light   bool
 		uiScale float32
 	}{
-		{"light-ui100", true, 1.0},
-		{"dark-ui100", false, 1.0},
-		{"light-ui125", true, 1.25},
-		{"dark-ui125", false, 1.25},
+		{shotLight100, true, 1.0},
+		{shotDark100, false, 1.0},
+		{shotLight125, true, 1.25},
+		{shotDark125, false, 1.25},
 	}
 	specs := make([]shotSpec, 0, len(scenes)*len(modes))
 	for _, scene := range scenes {
@@ -52,7 +62,7 @@ func sampleMemoryEntries() []client.MemoryEntry {
 	t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	return []client.MemoryEntry{
 		{
-			ID:          "mem-1",
+			ID:          testMemEntry1,
 			WorkspaceID: testSettingsWSID,
 			Kind:        client.MemoryKindFact,
 			Label:       "vault-argon2-params",
@@ -60,7 +70,7 @@ func sampleMemoryEntries() []client.MemoryEntry {
 			Body:        "Master Password unlocks the host vault via Argon2id key derivation and XChaCha20-Poly1305.",
 			Keywords:    []string{"vault", "argon2id", "encryption"},
 			AnchorStatuses: []client.MemoryAnchorStatus{
-				{RootName: "main", RelPath: "internal/vault/vault.go", ContentHash: "abc123", Freshness: client.MemoryFreshnessFresh},
+				{RootName: testMainRoot, RelPath: "internal/vault/vault.go", ContentHash: "abc123", Freshness: client.MemoryFreshnessFresh},
 			},
 			Author:    client.MemoryAuthorUser,
 			Verified:  true,
@@ -70,7 +80,7 @@ func sampleMemoryEntries() []client.MemoryEntry {
 			Freshness: client.MemoryFreshnessFresh,
 		},
 		{
-			ID:          "mem-2",
+			ID:          testMemEntry2,
 			WorkspaceID: testSettingsWSID,
 			Kind:        client.MemoryKindConvention,
 			Label:       "ui-test-fuguegate",
@@ -78,7 +88,7 @@ func sampleMemoryEntries() []client.MemoryEntry {
 			Body:        "UI tests require go run ./cmd/fuguegate exclusive -- go -C ui test ...",
 			Keywords:    []string{"tests", "fuguegate"},
 			AnchorStatuses: []client.MemoryAnchorStatus{
-				{RootName: "main", RelPath: "AGENTS.md", ContentHash: "def456", Freshness: client.MemoryFreshnessStale},
+				{RootName: testMainRoot, RelPath: "AGENTS.md", ContentHash: "def456", Freshness: client.MemoryFreshnessStale},
 			},
 			Author:    client.MemoryAuthorAgent,
 			Verified:  false,
@@ -126,10 +136,10 @@ func buildMemoryShotScreens(t *testing.T, scene string) *screens {
 		imported.Revision = 5
 		mv.loadPreview(&client.MemoryImportPreview{
 			PreviewID:     "prev-shot-1",
-			WorkspaceName: "alpha",
+			WorkspaceName: testRawWSName,
 			Items: []client.MemoryImportPreviewItem{
 				{
-					ItemID:        "item-1",
+					ItemID:        testMemItem1,
 					EntryID:       local.ID,
 					Label:         local.Label,
 					Class:         client.MemoryImportClassConflict,
@@ -173,7 +183,7 @@ func TestMemorySlotShots(t *testing.T) {
 		rendered[spec.name] = img
 	}
 	for _, scene := range []string{shotMemoryList, shotMemoryDetail, shotMemoryImportDiff} {
-		if !imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-dark-ui100"]) {
+		if !imagesDifferRGBA(rendered[scene+"-"+shotLight100], rendered[scene+"-"+shotDark100]) {
 			t.Fatalf("%s light and dark shots are identical", scene)
 		}
 	}

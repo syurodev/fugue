@@ -65,9 +65,9 @@ func slotTitle(sc *screens, ref SlotRef) string {
 	}
 	if ref.Kind == KindMemory {
 		if ws, ok := sc.workspaces.Lookup(ref.ID); ok && ws.Name != "" {
-			return "Memory — " + ws.Name
+			return memLabelMemory + " — " + ws.Name
 		}
-		return "Memory"
+		return memLabelMemory
 	}
 	if ref.Kind == SlotKind("") {
 		return slotTitleFallback
@@ -145,11 +145,7 @@ func (s *screens) layoutMainSlot(gtx *layout.Context, env *kit.Env, ref SlotRef)
 func (s *screens) layoutRegularSlot(gtx *layout.Context, env *kit.Env, p Pos, ref SlotRef, ghostEmpty *kit.EmptyStateState) {
 	switch ref.Kind {
 	case KindSession:
-		if ref.ID == "" {
-			s.layoutSoonSlot(gtx, env, p, ref, ghostEmpty, "No session", "Pick a session in the sidebar to open it here.")
-			return
-		}
-		s.layoutTranscriptFor(gtx, env, ref.ID)
+		s.layoutSessionOrEmpty(gtx, env, p, ref, ghostEmpty)
 	case KindDiff:
 		s.layoutDiffSlot(gtx, env, p, ref, ghostEmpty)
 	case KindInbox:
@@ -171,6 +167,14 @@ func (s *screens) layoutRegularSlot(gtx *layout.Context, env *kit.Env, p Pos, re
 	case SlotKind(""):
 		s.layoutSoonSlot(gtx, env, p, ref, ghostEmpty, "Empty slot", "Nothing is open in this slot.")
 	}
+}
+
+func (s *screens) layoutSessionOrEmpty(gtx *layout.Context, env *kit.Env, p Pos, ref SlotRef, ghostEmpty *kit.EmptyStateState) {
+	if ref.ID == "" {
+		s.layoutSoonSlot(gtx, env, p, ref, ghostEmpty, "No session", "Pick a session in the sidebar to open it here.")
+		return
+	}
+	s.layoutTranscriptFor(gtx, env, ref.ID)
 }
 
 // missingTarget reports a slot whose object the host no longer

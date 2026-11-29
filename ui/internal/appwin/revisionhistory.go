@@ -90,68 +90,78 @@ func (s *RevisionHistoryState) layoutRow(
 ) layout.Dimensions {
 	c := env.Th.Chrome()
 	title := fmt.Sprintf("r%d · %s · %s", row.Revision, row.Operation, row.Author)
-	when := ""
-	if !row.Time.IsZero() {
-		when = row.Time.UTC().Format("2006-01-02 15:04 UTC")
-	}
-
-	btnProps := kit.ButtonProps{
-		Text:     "Restore",
-		Variant:  kit.Secondary,
-		Size:     kit.SizeXS,
-		Disabled: busy || row.Current || !row.CanRestore,
-	}
-	tagProps := kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusSuccess, Text: "current"}
-	drawRight := func(gtx *layout.Context) layout.Dimensions {
-		if row.Current {
-			d, err := s.currentTags[idx].Layout(env, gtx, tagProps)
-			if onErr != nil {
-				onErr(err)
-			}
-			return d
-		}
-		if !row.CanRestore {
-			return layout.Dimensions{}
-		}
-		clicked, err := s.restoreBtns[idx].Layout(env, gtx, btnProps)
-		if onErr != nil {
-			onErr(err)
-		}
-		if clicked && !*ok {
-			*restoreRev = row.Revision
-			*ok = true
-		}
-		return s.restoreBtns[idx].Measure(env, gtx, btnProps)
-	}
-
+	meta := revisionMeta(row)
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			g := gtx
 			children := []layout.FlexChild{
 				rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 					return kit.Label(env, gtx, theme.TypeLabel(), c.Fg, title)
 				}),
-			}
-			meta := when
-			if row.Summary != "" {
-				if meta != "" {
-					meta += " — "
-				}
-				meta += row.Summary
 			}
 			if meta != "" {
 				children = append(children, spacerH(theme.SpaceXXS), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 					return kit.Paragraph(env, gtx, theme.TypeSmall(), c.FgMuted, meta)
 				}))
 			}
-			return layout.Flex{Axis: layout.Vertical}.Layout(g, children...)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: theme.SpaceMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				local := gtx
 				local.Constraints.Min = image.Point{}
-				return drawRight(&local)
+				return s.layoutRowAction(env, &local, idx, row, busy, onErr, restoreRev, ok)
 			})
 		}),
 	)
+}
+
+func revisionMeta(row *RevisionRow) string {
+	when := ""
+	if !row.Time.IsZero() {
+		when = row.Time.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	if row.Summary == "" {
+		return when
+	}
+	if when == "" {
+		return row.Summary
+	}
+	return when + " — " + row.Summary
+}
+
+func (s *RevisionHistoryState) layoutRowAction(
+	env *kit.Env,
+	gtx *layout.Context,
+	idx int,
+	row *RevisionRow,
+	busy bool,
+	onErr func(error),
+	restoreRev *uint64,
+	ok *bool,
+) layout.Dimensions {
+	if row.Current {
+		d, err := s.currentTags[idx].Layout(env, gtx, kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusSuccess, Text: "current"})
+		if onErr != nil {
+			onErr(err)
+		}
+		return d
+	}
+	if !row.CanRestore {
+		return layout.Dimensions{}
+	}
+	btnProps := kit.ButtonProps{
+		Text:     "Restore",
+		Variant:  kit.Secondary,
+		Size:     kit.SizeXS,
+		Disabled: busy || row.Current || !row.CanRestore,
+	}
+	clicked, err := s.restoreBtns[idx].Layout(env, gtx, btnProps)
+	if onErr != nil {
+		onErr(err)
+	}
+	if clicked && !*ok {
+		*restoreRev = row.Revision
+		*ok = true
+	}
+	return s.restoreBtns[idx].Measure(env, gtx, btnProps)
 }

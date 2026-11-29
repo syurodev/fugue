@@ -29,6 +29,8 @@ import (
 	"github.com/syurodev/fugue/ui/internal/workspace"
 )
 
+var errTestImportStale = errors.New("stale")
+
 type fakeAppMemoryClient struct {
 	mu sync.Mutex
 
@@ -57,19 +59,21 @@ func (f *fakeAppMemoryClient) ListMemoryEntries(_ context.Context, in client.Lis
 	return append([]client.MemoryEntry(nil), f.entries...), nil
 }
 
-func (f *fakeAppMemoryClient) SearchMemoryEntries(_ context.Context, in client.SearchMemoryInput) (client.MemorySearchResponse, error) {
+func (f *fakeAppMemoryClient) SearchMemoryEntries(_ context.Context, in *client.SearchMemoryInput) (client.MemorySearchResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.searchReqs = append(f.searchReqs, in)
+	if in != nil {
+		f.searchReqs = append(f.searchReqs, *in)
+	}
 	return f.searchResp, nil
 }
 
 func (f *fakeAppMemoryClient) GetMemoryEntry(_ context.Context, _, id, _ string) (client.MemoryEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, e := range f.entries {
-		if e.ID == id {
-			return e, nil
+	for i := range f.entries {
+		if f.entries[i].ID == id {
+			return f.entries[i], nil
 		}
 	}
 	return client.MemoryEntry{}, nil
@@ -155,7 +159,7 @@ func buildTestMemoryScreens(t *testing.T, mc memory.Client) *screens {
 		sc.memoryWorker = mw
 	}
 	wsSnap, err := json.Marshal([]workspace.Summary{
-		{ID: testSettingsWSID, Name: "alpha"},
+		{ID: testSettingsWSID, Name: testRawWSName},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +189,7 @@ func TestMemoryEditAndSaveCallsWriteAndReturnsVerified(t *testing.T) {
 	sc := buildTestMemoryScreens(t, fc)
 	mv := sc.memoryViewFor(testSettingsWSID)
 	mv.setSelectedForTest(&client.MemoryEntry{
-		ID:          "mem-1",
+		ID:          testMemEntry1,
 		WorkspaceID: testSettingsWSID,
 		Kind:        client.MemoryKindFact,
 		Label:       "auth-architecture",
@@ -228,7 +232,7 @@ func TestMemoryUnverifiedCountUpdatesOnEvent(t *testing.T) {
 	}
 
 	evBytes, err := json.Marshal(client.MemoryWrittenEvent{
-		EntryID:         "mem-2",
+		EntryID:         testMemEntry2,
 		WorkspaceID:     testSettingsWSID,
 		Revision:        1,
 		Author:          client.MemoryAuthorAgent,
@@ -247,7 +251,7 @@ func TestMemoryUnverifiedCountUpdatesOnEvent(t *testing.T) {
 	}
 
 	evZero, err := json.Marshal(client.MemoryWrittenEvent{
-		EntryID:         "mem-2",
+		EntryID:         testMemEntry2,
 		WorkspaceID:     testSettingsWSID,
 		Revision:        2,
 		Author:          client.MemoryAuthorUser,
@@ -275,18 +279,18 @@ func TestMemoryImportConflictChoiceAndRenameReachApplyImport(t *testing.T) {
 	mv := sc.memoryViewFor(testSettingsWSID)
 	mv.loadPreviewForTest(&client.MemoryImportPreview{
 		PreviewID:     "prev-1",
-		WorkspaceName: "alpha",
+		WorkspaceName: testRawWSName,
 		Items: []client.MemoryImportPreviewItem{
 			{
 				ItemID:        "item-conflict",
-				EntryID:       "mem-1",
+				EntryID:       testMemEntry1,
 				Label:         "auth-architecture",
 				Class:         client.MemoryImportClassConflict,
 				DefaultChoice: client.MemoryImportChoiceKeepLocal,
 			},
 			{
 				ItemID:        "item-label",
-				EntryID:       "mem-2",
+				EntryID:       testMemEntry2,
 				Label:         "build-steps",
 				Class:         client.MemoryImportClassLabelConflict,
 				DefaultChoice: client.MemoryImportChoiceSkip,
@@ -314,7 +318,7 @@ func TestMemoryImportConflictChoiceAndRenameReachApplyImport(t *testing.T) {
 
 func TestMemoryImportStaleOffersRepreviewAction(t *testing.T) {
 	t.Parallel()
-	cerr := connect.NewError(connect.CodeFailedPrecondition, errors.New("stale"))
+	cerr := connect.NewError(connect.CodeFailedPrecondition, errTestImportStale)
 	det, derr := connect.NewErrorDetail(&hostv1.ErrorDetail{Code: client.MemoryCodeImportStale})
 	if derr != nil {
 		t.Fatal(derr)
@@ -332,7 +336,7 @@ func TestMemoryImportStaleOffersRepreviewAction(t *testing.T) {
 	mv.loadPreviewForTest(&client.MemoryImportPreview{
 		PreviewID: "prev-1",
 		Items: []client.MemoryImportPreviewItem{
-			{ItemID: "item-1", EntryID: "mem-1", Label: "fact-1", Class: client.MemoryImportClassAdd},
+			{ItemID: testMemItem1, EntryID: testMemEntry1, Label: "fact-1", Class: client.MemoryImportClassAdd},
 		},
 	}, []byte("raw-import-bytes"), "import.md")
 

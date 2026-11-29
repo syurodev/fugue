@@ -4,15 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 )
 
 // The static causes behind a refused pick; they are wrapped, never
@@ -27,6 +23,7 @@ var (
 // Mode selects whether the native chooser picks a folder, opens a file, or saves a file.
 type Mode uint8
 
+// Picker modes supported by the native file and folder chooser.
 const (
 	ModeFolder Mode = iota
 	ModeOpenFile
@@ -131,108 +128,6 @@ func (e *exitError) Unwrap() error { return e.err }
 // exec through helperCommand.
 type Runner interface {
 	Run(ctx context.Context, h Helper, req Request) (stdout string, err error)
-}
-
-const (
-	osascriptChooseFolder = `POSIX path of (choose folder with prompt "Choose a folder")`
-	osascriptChooseOpen   = "on run argv\nPOSIX path of (choose file of type {item 1 of argv} with prompt \"Import memory\")\nend run"
-	osascriptChooseSave   = "on run argv\nPOSIX path of (choose file name with prompt \"Export memory\" default name (item 1 of argv))\nend run"
-)
-
-func sanitizeFilterExt(ext string) string {
-	ext = strings.TrimPrefix(strings.TrimSpace(ext), ".")
-	var b strings.Builder
-	for _, r := range ext {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	if b.Len() == 0 {
-		return "md"
-	}
-	return b.String()
-}
-
-func sanitizeSaveFileName(name string) string {
-	name = strings.ReplaceAll(name, "\\", "/")
-	name = filepath.Base(strings.TrimSpace(name))
-	var b strings.Builder
-	for _, r := range name {
-		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
-			continue
-		}
-		b.WriteRune(r)
-	}
-	clean := strings.TrimSpace(b.String())
-	if clean == "" || clean == "." || clean == ".." {
-		return "memory.md"
-	}
-	return clean
-}
-
-// helperCommand builds one CLI helper's run with literal program names and
-// sanitized argv (no shell interpolation, gosec G204 clean).
-func helperCommand(ctx context.Context, h Helper, req Request) (*exec.Cmd, bool) {
-	ext := sanitizeFilterExt(req.FilterExt)
-	saveName := sanitizeSaveFileName(req.DefaultName)
-	switch h {
-	case HelperOSAScript:
-		switch req.Mode {
-		case ModeOpenFile:
-			return exec.CommandContext(ctx, "osascript", "-e", osascriptChooseOpen, "--", ext), true
-		case ModeSaveFile:
-			return exec.CommandContext(ctx, "osascript", "-e", osascriptChooseSave, "--", saveName), true
-		default:
-			return exec.CommandContext(ctx, "osascript", "-e", osascriptChooseFolder), true
-		}
-	case HelperZenity:
-		switch req.Mode {
-		case ModeOpenFile:
-			return exec.CommandContext(ctx, "zenity", "--file-selection", "--file-filter=Markdown files | *."+ext), true
-		case ModeSaveFile:
-			return exec.CommandContext(ctx, "zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename="+saveName), true
-		default:
-			return exec.CommandContext(ctx, "zenity", "--file-selection", "--directory"), true
-		}
-	case HelperKDialog:
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, false
-		}
-		var cmd *exec.Cmd
-		switch req.Mode {
-		case ModeOpenFile:
-			cmd = exec.CommandContext(ctx, "kdialog", "--getopenfilename", ".", "*."+ext)
-		case ModeSaveFile:
-			cmd = exec.CommandContext(ctx, "kdialog", "--getsavefilename", saveName, "*."+ext)
-		default:
-			cmd = exec.CommandContext(ctx, "kdialog", "--getexistingdirectory", ".")
-		}
-		cmd.Dir = home
-		return cmd, true
-	case HelperNone, HelperPortal:
-		return nil, false
-	}
-	return nil, false
-}
-
-// execRunner runs helpers through exec.
-type execRunner struct{}
-
-func (execRunner) Run(ctx context.Context, h Helper, req Request) (string, error) {
-	cmd, ok := helperCommand(ctx, h, req)
-	if !ok {
-		return "", errNoPicker
-	}
-	out, err := cmd.Output()
-	if err == nil {
-		return strings.TrimSpace(string(out)), nil
-	}
-	var eerr *exec.ExitError
-	if errors.As(err, &eerr) {
-		return "", &exitError{code: eerr.ExitCode(), err: errHelperFailed}
-	}
-	return "", fmt.Errorf("%w: %s", errHelperRun, helperName(h))
 }
 
 // helperName is the helper's program name, for messages.

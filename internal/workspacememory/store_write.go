@@ -370,7 +370,7 @@ func (s *Store) emitWrittenEvent(ctx context.Context, entry *Entry, op Operation
 	if err != nil {
 		s.log.WarnContext(ctx, "count unverified workspace memory entries", "error_code", string(errcode.CodeOf(err)))
 	}
-	s.events.OnMemoryEntryWritten(ctx, WrittenEvent{
+	s.events.OnMemoryEntryWritten(ctx, &WrittenEvent{
 		EntryID:         entry.ID,
 		WorkspaceID:     entry.WorkspaceID,
 		Revision:        entry.Revision,

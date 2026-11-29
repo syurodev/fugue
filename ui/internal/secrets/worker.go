@@ -54,7 +54,7 @@ type Client interface {
 type Worker struct {
 	clientOf func() Client
 	newID    func() string
-	core     *reqworker.Worker[Request, Result]
+	core     *reqworker.Worker[*Request, Result]
 }
 
 // NewWorker builds a secrets worker using clientOf and optional onResult notifier.
@@ -66,7 +66,7 @@ func NewWorker(clientOf func() Client, onResult func()) *Worker {
 	w.core = reqworker.New(
 		reqworker.DefaultBuffer,
 		w.handle,
-		func(q Request) Result {
+		func(q *Request) Result {
 			clear(q.Put.Value)
 			return Result{Kind: q.Kind, SecretID: q.SecretID, Err: errWorkerQueueFull}
 		},
@@ -94,19 +94,19 @@ func (w *Worker) Do(req *Request) {
 	} else if q.Kind == OpDeleteSecret && q.CommandID == "" {
 		q.CommandID = w.newID()
 	}
-	w.core.Do(q)
+	w.core.Do(&q)
 }
 
 // Results returns the channel delivering completed Secret Store operations.
 func (w *Worker) Results() <-chan Result { return w.core.Results() }
 
-func (w *Worker) handle(ctx context.Context, req Request) Result {
+func (w *Worker) handle(ctx context.Context, req *Request) Result {
 	defer clear(req.Put.Value)
 	c := w.clientOf()
 	if c == nil {
 		return Result{Kind: req.Kind, SecretID: req.SecretID, Err: client.ErrDisconnected}
 	}
-	return w.execute(ctx, c, &req)
+	return w.execute(ctx, c, req)
 }
 
 func (w *Worker) execute(ctx context.Context, c Client, req *Request) Result {

@@ -74,8 +74,8 @@ type memoryEventSink struct {
 	hub *EventHub
 }
 
-func (s *memoryEventSink) OnMemoryEntryWritten(_ context.Context, ev workspacememory.WrittenEvent) {
-	if s.hub == nil {
+func (s *memoryEventSink) OnMemoryEntryWritten(_ context.Context, ev *workspacememory.WrittenEvent) {
+	if s.hub == nil || ev == nil {
 		return
 	}
 	payload, err := json.Marshal(ev)
@@ -127,7 +127,7 @@ func memoryTopicSnapshot(memStore *workspacememory.Store) func(context.Context) 
 	return func(ctx context.Context) ([]byte, error) {
 		counts, err := memStore.CountUnverifiedByWorkspace(ctx)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("count unverified workspace memory: %w", err)
 		}
 		if counts == nil {
 			counts = map[string]int{}

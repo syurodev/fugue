@@ -9,6 +9,11 @@ import (
 	"gioui.org/io/pointer"
 )
 
+const (
+	testKindLabel = "Kind"
+	testKindFact  = "fact"
+)
+
 func TestFilterBarDebounceAndClear(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -19,66 +24,31 @@ func TestFilterBarDebounceAndClear(t *testing.T) {
 		Filters: []FilterSelect{
 			{
 				ID:          "kind",
-				Placeholder: "Kind",
+				Placeholder: testKindLabel,
 				Options: []SelectOption{
 					{ID: "", Label: "All kinds"},
-					{ID: "fact", Label: "Fact"},
+					{ID: testKindFact, Label: "Fact"},
 				},
 			},
 		},
 	}
 
-	// Initial frame emits nothing.
-	h.frameSize(t, 700, 120)
-	_, res, err := bar.Layout(h.env, &h.gtx, props)
-	if err != nil {
-		t.Fatalf("FilterBar initial layout: %v", err)
-	}
-	if res.Changed || res.State.Query != "" {
-		t.Fatalf("unexpected initial change: %+v", res)
-	}
-	h.router.Frame(&h.ops)
+	assertFilterLayout(t, h, bar, props, false, "")
 
-	// Simulate user typing into search field via widget text mutation + focus/edit.
 	bar.search.SetText("auth")
-	h.frameSize(t, 700, 120)
-	_, res, err = bar.Layout(h.env, &h.gtx, props)
-	if err != nil {
-		t.Fatalf("FilterBar typing layout: %v", err)
-	}
-	if res.Changed {
-		t.Fatalf("expected debounced query not to emit immediately, got %+v", res)
-	}
-	h.router.Frame(&h.ops)
+	assertFilterLayout(t, h, bar, props, false, "")
 
-	// Before debounce elapses (100ms), still not emitted.
 	h.now = h.now.Add(100 * time.Millisecond)
-	h.frameSize(t, 700, 120)
-	_, res, err = bar.Layout(h.env, &h.gtx, props)
-	if err != nil {
-		t.Fatalf("FilterBar mid-debounce: %v", err)
-	}
-	if res.Changed {
-		t.Fatalf("expected query to wait for 200ms debounce, got %+v", res)
-	}
-	h.router.Frame(&h.ops)
+	assertFilterLayout(t, h, bar, props, false, "")
 
-	// After 200ms total, debounced query emits.
 	h.now = h.now.Add(120 * time.Millisecond)
-	h.frameSize(t, 700, 120)
-	_, res, err = bar.Layout(h.env, &h.gtx, props)
-	if err != nil {
-		t.Fatalf("FilterBar post-debounce: %v", err)
-	}
-	if !res.Changed || res.State.Query != "auth" {
-		t.Fatalf("expected debounced Changed=true Query=auth, got %+v", res)
-	}
-	h.router.Frame(&h.ops)
+	assertFilterLayout(t, h, bar, props, true, "auth")
 
-	// Clicking Clear filters emits cleared state immediately.
-	props.Filters[0].Selected = "fact"
+	props.Filters[0].Selected = testKindFact
 	h.frameSize(t, 700, 120)
-	_, _, _ = bar.Layout(h.env, &h.gtx, props)
+	if _, _, err := bar.Layout(h.env, &h.gtx, props); err != nil {
+		t.Fatalf("FilterBar pre-clear layout: %v", err)
+	}
 	h.gtx.Execute(key.FocusCmd{Tag: bar.ClearTag()})
 	h.router.Frame(&h.ops)
 
@@ -86,14 +56,24 @@ func TestFilterBarDebounceAndClear(t *testing.T) {
 		key.Event{Name: key.NameReturn, State: key.Press},
 		key.Event{Name: key.NameReturn, State: key.Release},
 	)
+	res := assertFilterLayout(t, h, bar, props, true, "")
+	if res.State.Selected["kind"] != "" {
+		t.Fatalf("expected cleared kind filter, got %+v", res)
+	}
+}
+
+func assertFilterLayout(t *testing.T, h *harness, bar *FilterBarState, props FilterBarProps, wantChanged bool, wantQuery string) FilterBarResult {
+	t.Helper()
 	h.frameSize(t, 700, 120)
-	_, res, err = bar.Layout(h.env, &h.gtx, props)
+	_, res, err := bar.Layout(h.env, &h.gtx, props)
 	if err != nil {
-		t.Fatalf("FilterBar clear: %v", err)
+		t.Fatalf("FilterBar layout: %v", err)
 	}
-	if !res.Changed || res.State.Query != "" || res.State.Selected["kind"] != "" {
-		t.Fatalf("expected cleared state, got %+v", res)
+	if res.Changed != wantChanged || res.State.Query != wantQuery {
+		t.Fatalf("FilterBar result = %+v, want (changed=%v query=%q)", res, wantChanged, wantQuery)
 	}
+	h.router.Frame(&h.ops)
+	return res
 }
 
 func TestFilterBarSelectEmitsImmediately(t *testing.T) {

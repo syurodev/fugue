@@ -282,7 +282,7 @@ func (s *screens) manageItems(ws workspace.Summary) []kit.MenuItem {
 	if ws.PendingPolicyConfirmation {
 		items = append(items, kit.MenuItem{ID: wsMenuReview, Label: "Review policy change…", Disabled: !ready})
 	}
-	items = append(items, kit.MenuItem{ID: wsMenuMemory, Label: "Memory"})
+	items = append(items, kit.MenuItem{ID: wsMenuMemory, Label: memLabelMemory})
 	items = append(items, kit.MenuItem{ID: "add-folders", Label: "Add folders…", Disabled: !ready})
 	if ready && len(det.Roots) > 0 {
 		sub := make([]kit.MenuItem, 0, 2*len(det.Roots))

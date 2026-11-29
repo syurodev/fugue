@@ -161,135 +161,130 @@ func (v *memoryView) layoutDetail(gtx *layout.Context, env *kit.Env, sc *screens
 		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 			return v.layoutDetailActions(gtx, env, sc)
 		}), spacerH(theme.SpaceMD))
-
 		if v.detailErr != "" {
-			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
-					Kind: kit.BannerDanger, Title: "Update failed", Message: v.detailErr, Dismissible: true, Visible: true,
-				})
-				sc.fail(err)
-				if ev.Dismissed {
-					v.detailErr = ""
-				}
-				return d
-			}), spacerH(theme.SpaceSM))
+			children = append(children, v.layoutDetailErrBanner(env, sc, "Update failed"))
 		}
-
 		if v.selected == nil {
 			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 				return kit.Label(env, gtx, theme.TypeBody(), c.FgMuted, "Loading entry…")
 			}))
 			return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
 		}
-
-		e := v.selected
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return kit.Label(env, gtx, theme.TypeHeading(), c.Fg, e.Label)
-		}), spacerH(theme.SpaceXS))
-
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return v.layoutDetailTags(gtx, env, sc, e)
-		}), spacerH(theme.SpaceSM))
-
-		meta := fmt.Sprintf("kind: %s · author: %s · r%d · updated %s", e.Kind, e.Author, e.Revision, e.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"))
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return kit.Paragraph(env, gtx, theme.TypeSmall(), c.FgMuted, meta)
-		}), spacerH(theme.SpaceMD))
-
-		if e.InvalidReason != "" || e.SupersededBy != "" {
-			msg := "Invalidated"
-			if e.InvalidReason != "" {
-				msg += ": " + e.InvalidReason
-			}
-			if e.SupersededBy != "" {
-				msg += " (superseded by " + e.SupersededBy + ")"
-			}
-			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				return kit.Paragraph(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, msg)
-			}), spacerH(theme.SpaceSM))
-		}
-
-		children = append(children,
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				return kit.Paragraph(env, gtx, theme.TypeLabel(), c.Fg, e.Summary)
-			}),
-			spacerH(theme.SpaceSM),
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				return kit.Paragraph(env, gtx, theme.TypeProse(), c.Fg, e.Body)
-			}),
-			spacerH(theme.SpaceMD),
-		)
-
-		if len(e.Keywords) > 0 {
-			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				return kit.Paragraph(env, gtx, theme.TypeSmall(), c.FgMuted, "Keywords: "+strings.Join(e.Keywords, ", "))
-			}), spacerH(theme.SpaceMD))
-		}
-
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return v.layoutAnchors(gtx, env, sc, e)
-		}), spacerH(theme.SpaceLG))
-
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return v.layoutHistorySection(gtx, env, sc, e)
-		}))
-
+		children = append(children, v.layoutDetailEntryChildren(env, sc, v.selected)...)
 		return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
 	})
 }
 
-func (v *memoryView) layoutDetailActions(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
-	items := []kit.FlowItem{
-		{
-			Size: v.backBtn.Measure(env, gtx, kit.ButtonProps{Text: "Back", Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM}).Size,
-			Draw: func(g *layout.Context) {
-				if clicked, err := v.backBtn.Layout(env, g, kit.ButtonProps{Text: "Back", Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM}); err != nil {
-					sc.fail(err)
-				} else if clicked {
-					v.mode = memModeList
-				}
-			},
+func (v *memoryView) layoutDetailErrBanner(env *kit.Env, sc *screens, title string) layout.FlexChild {
+	return rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
+			Kind: kit.BannerDanger, Title: title, Message: v.detailErr, Dismissible: true, Visible: true,
+		})
+		sc.fail(err)
+		if ev.Dismissed {
+			v.detailErr = ""
+		}
+		return d
+	})
+}
+
+func (v *memoryView) layoutDetailEntryChildren(env *kit.Env, sc *screens, e *client.MemoryEntry) []layout.FlexChild {
+	c := env.Th.Chrome()
+	meta := fmt.Sprintf("kind: %s · author: %s · r%d · updated %s", e.Kind, e.Author, e.Revision, e.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	children := []layout.FlexChild{
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return kit.Label(env, gtx, theme.TypeHeading(), c.Fg, e.Label)
+		}),
+		spacerH(theme.SpaceXS),
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return v.layoutDetailTags(gtx, env, sc, e)
+		}),
+		spacerH(theme.SpaceSM),
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return kit.Paragraph(env, gtx, theme.TypeSmall(), c.FgMuted, meta)
+		}),
+		spacerH(theme.SpaceMD),
+	}
+	if e.InvalidReason != "" || e.SupersededBy != "" {
+		children = append(children, v.layoutDetailInvalidNote(env, e), spacerH(theme.SpaceSM))
+	}
+	children = append(children,
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return kit.Paragraph(env, gtx, theme.TypeLabel(), c.Fg, e.Summary)
+		}),
+		spacerH(theme.SpaceSM),
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return kit.Paragraph(env, gtx, theme.TypeProse(), c.Fg, e.Body)
+		}),
+		spacerH(theme.SpaceMD),
+	)
+	if len(e.Keywords) > 0 {
+		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return kit.Paragraph(env, gtx, theme.TypeSmall(), c.FgMuted, "Keywords: "+strings.Join(e.Keywords, ", "))
+		}), spacerH(theme.SpaceMD))
+	}
+	children = append(children,
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions { return v.layoutAnchors(gtx, env, sc, e) }),
+		spacerH(theme.SpaceLG),
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions { return v.layoutHistorySection(gtx, env, sc, e) }),
+	)
+	return children
+}
+
+func (v *memoryView) layoutDetailInvalidNote(env *kit.Env, e *client.MemoryEntry) layout.FlexChild {
+	msg := "Invalidated"
+	if e.InvalidReason != "" {
+		msg += ": " + e.InvalidReason
+	}
+	if e.SupersededBy != "" {
+		msg += " (superseded by " + e.SupersededBy + ")"
+	}
+	return rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		return kit.Paragraph(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, msg)
+	})
+}
+
+func memFlowBtn(gtx *layout.Context, env *kit.Env, sc *screens, btn *kit.ButtonState, props kit.ButtonProps, onClick func()) kit.FlowItem {
+	return kit.FlowItem{
+		Size: btn.Measure(env, gtx, props).Size,
+		Draw: func(g *layout.Context) {
+			if clicked, err := btn.Layout(env, g, props); err != nil {
+				sc.fail(err)
+			} else if clicked && onClick != nil {
+				onClick()
+			}
 		},
 	}
+}
+
+func (v *memoryView) layoutDetailActions(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
+	items := []kit.FlowItem{
+		memFlowBtn(gtx, env, sc, v.backBtn, kit.ButtonProps{Text: memLabelBack, Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM}, func() {
+			v.mode = memModeList
+		}),
+	}
 	if v.selected != nil {
-		e := v.selected
-		valid := e.Validity == client.MemoryValidityValid
-		items = append(items, kit.FlowItem{
-			Size: v.editBtn.Measure(env, gtx, kit.ButtonProps{Text: "Edit", Icon: kit.IconPencil, Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.detailBusy || !valid}).Size,
-			Draw: func(g *layout.Context) {
-				if clicked, err := v.editBtn.Layout(env, g, kit.ButtonProps{Text: "Edit", Icon: kit.IconPencil, Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.detailBusy || !valid}); err != nil {
-					sc.fail(err)
-				} else if clicked {
-					v.startEdit()
-				}
-			},
-		})
-		if valid && !e.Verified {
-			items = append(items, kit.FlowItem{
-				Size: v.verifyBtn.Measure(env, gtx, kit.ButtonProps{Text: "Verify", Icon: kit.IconCheck, Variant: kit.Primary, Size: kit.SizeSM, Busy: v.detailBusy}).Size,
-				Draw: func(g *layout.Context) {
-					if clicked, err := v.verifyBtn.Layout(env, g, kit.ButtonProps{Text: "Verify", Icon: kit.IconCheck, Variant: kit.Primary, Size: kit.SizeSM, Busy: v.detailBusy}); err != nil {
-						sc.fail(err)
-					} else if clicked {
-						v.verifyCurrent(sc)
-					}
-				},
-			})
-		}
-		if valid {
-			items = append(items, kit.FlowItem{
-				Size: v.invBtn.Measure(env, gtx, kit.ButtonProps{Text: "Invalidate…", Variant: kit.Danger, Size: kit.SizeSM, Disabled: v.detailBusy}).Size,
-				Draw: func(g *layout.Context) {
-					if clicked, err := v.invBtn.Layout(env, g, kit.ButtonProps{Text: "Invalidate…", Variant: kit.Danger, Size: kit.SizeSM, Disabled: v.detailBusy}); err != nil {
-						sc.fail(err)
-					} else if clicked {
-						v.invDlg.open(v.wsID, e)
-					}
-				},
-			})
-		}
+		items = v.appendSelectedActions(gtx, env, sc, v.selected, items)
 	}
 	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceSM), gtx.Dp(theme.SpaceXS), items)
+}
+
+func (v *memoryView) appendSelectedActions(gtx *layout.Context, env *kit.Env, sc *screens, e *client.MemoryEntry, items []kit.FlowItem) []kit.FlowItem {
+	valid := e.Validity == client.MemoryValidityValid
+	items = append(items, memFlowBtn(gtx, env, sc, v.editBtn, kit.ButtonProps{
+		Text: "Edit", Icon: kit.IconPencil, Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.detailBusy || !valid,
+	}, v.startEdit))
+	if valid && !e.Verified {
+		items = append(items, memFlowBtn(gtx, env, sc, v.verifyBtn, kit.ButtonProps{
+			Text: "Verify", Icon: kit.IconCheck, Variant: kit.Primary, Size: kit.SizeSM, Busy: v.detailBusy,
+		}, func() { v.verifyCurrent(sc) }))
+	}
+	if valid {
+		items = append(items, memFlowBtn(gtx, env, sc, v.invBtn, kit.ButtonProps{
+			Text: "Invalidate…", Variant: kit.Danger, Size: kit.SizeSM, Disabled: v.detailBusy,
+		}, func() { v.invDlg.open(v.wsID, e) }))
+	}
+	return items
 }
 
 func (v *memoryView) layoutDetailTags(gtx *layout.Context, env *kit.Env, sc *screens, e *client.MemoryEntry) layout.Dimensions {
@@ -298,31 +293,15 @@ func (v *memoryView) layoutDetailTags(gtx *layout.Context, env *kit.Env, sc *scr
 	if !e.Verified {
 		verProps = kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusWarning, Text: "unverified"}
 	}
-	if sz, err := v.verTag.Measure(env, gtx, verProps); err == nil {
-		tags = append(tags, kit.FlowItem{Size: sz.Size, Draw: func(g *layout.Context) {
-			_, lErr := v.verTag.Layout(env, g, verProps)
-			sc.fail(lErr)
-		}})
-	}
+	tags = appendTagItem(tags, env, gtx, sc, v.verTag, verProps)
 	if e.Freshness == client.MemoryFreshnessStale {
-		stProps := kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: "may be outdated"}
-		if sz, err := v.staleTag.Measure(env, gtx, stProps); err == nil {
-			tags = append(tags, kit.FlowItem{Size: sz.Size, Draw: func(g *layout.Context) {
-				_, lErr := v.staleTag.Layout(env, g, stProps)
-				sc.fail(lErr)
-			}})
-		}
+		tags = appendTagItem(tags, env, gtx, sc, v.staleTag, kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: memTagStale})
 	}
 	valProps := kit.TagProps{Variant: kit.TagNeutral, Text: e.Validity}
 	if e.Validity != client.MemoryValidityValid {
 		valProps = kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: e.Validity}
 	}
-	if sz, err := v.valTag.Measure(env, gtx, valProps); err == nil {
-		tags = append(tags, kit.FlowItem{Size: sz.Size, Draw: func(g *layout.Context) {
-			_, lErr := v.valTag.Layout(env, g, valProps)
-			sc.fail(lErr)
-		}})
-	}
+	tags = appendTagItem(tags, env, gtx, sc, v.valTag, valProps)
 	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceXS), gtx.Dp(theme.SpaceXS), tags)
 }
 
@@ -345,16 +324,7 @@ func (v *memoryView) layoutAnchors(gtx *layout.Context, env *kit.Env, sc *screen
 	}
 	for i, a := range e.AnchorStatuses {
 		idx, anc := i, a
-		statusText := "unknown"
-		statusKind := theme.StatusWarning
-		switch anc.Freshness {
-		case client.MemoryFreshnessFresh:
-			statusText = "fresh"
-			statusKind = theme.StatusSuccess
-		case client.MemoryFreshnessStale:
-			statusText = "may be outdated"
-			statusKind = theme.StatusDanger
-		}
+		statusText, statusKind := anchorStatusBadge(anc.Freshness)
 		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -370,6 +340,17 @@ func (v *memoryView) layoutAnchors(gtx *layout.Context, env *kit.Env, sc *screen
 		}), spacerH(theme.SpaceXXS))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
+}
+
+func anchorStatusBadge(freshness string) (string, theme.StatusKind) {
+	switch freshness {
+	case client.MemoryFreshnessFresh:
+		return "fresh", theme.StatusSuccess
+	case client.MemoryFreshnessStale:
+		return memTagStale, theme.StatusDanger
+	default:
+		return "unknown", theme.StatusWarning
+	}
 }
 
 func (v *memoryView) layoutHistorySection(gtx *layout.Context, env *kit.Env, sc *screens, e *client.MemoryEntry) layout.Dimensions {
@@ -407,89 +388,69 @@ func (v *memoryView) layoutHistorySection(gtx *layout.Context, env *kit.Env, sc 
 
 func (v *memoryView) layoutEdit(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	return v.scroll.Layout(env, gtx, kit.ScrollAreaProps{Axis: layout.Vertical}, func(gtx *layout.Context) layout.Dimensions {
-		canSave := !v.detailBusy && strings.TrimSpace(v.editLabel.Text()) != "" && strings.TrimSpace(v.editSummary.Text()) != ""
 		children := make([]layout.FlexChild, 0, 14)
 		if v.detailErr != "" {
-			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
-					Kind: kit.BannerDanger, Title: "Could not save entry", Message: v.detailErr, Dismissible: true, Visible: true,
-				})
-				sc.fail(err)
-				if ev.Dismissed {
-					v.detailErr = ""
-				}
-				return d
-			}), spacerH(theme.SpaceSM))
+			children = append(children, v.layoutDetailErrBanner(env, sc, "Could not save entry"), spacerH(theme.SpaceSM))
 		}
-		children = append(children,
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				res, err := v.editKindSel.Layout(env, gtx, &kit.SelectProps{
-					Label: "Kind", Block: true, Value: v.editKind, Disabled: v.detailBusy,
-					Options: memoryKindFilterOptions()[1:],
-				})
-				sc.fail(err)
-				if res.Changed {
-					v.editKind = res.Value
-				}
-				return v.editKindSel.Measure(env, gtx, &kit.SelectProps{Label: "Kind", Block: true, Value: v.editKind, Options: memoryKindFilterOptions()[1:]})
-			}),
-			spacerH(theme.SpaceMD),
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				pr := &kit.TextFieldProps{Label: "Label", Placeholder: "short-unique-label", Disabled: v.detailBusy}
-				_, err := v.editLabel.Layout(env, gtx, pr)
-				sc.fail(err)
-				return v.editLabel.Measure(env, gtx, pr)
-			}),
-			spacerH(theme.SpaceMD),
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				pr := &kit.TextFieldProps{Label: "Summary", Placeholder: "One-line summary (max 200 chars)", Disabled: v.detailBusy}
-				_, err := v.editSummary.Layout(env, gtx, pr)
-				sc.fail(err)
-				return v.editSummary.Measure(env, gtx, pr)
-			}),
-			spacerH(theme.SpaceMD),
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				pr := &kit.TextFieldProps{Label: "Keywords (comma-separated)", Placeholder: "auth, vault, tokens", Disabled: v.detailBusy}
-				_, err := v.editKeywords.Layout(env, gtx, pr)
-				sc.fail(err)
-				return v.editKeywords.Measure(env, gtx, pr)
-			}),
-			spacerH(theme.SpaceMD),
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				pr := &kit.TextAreaProps{Label: "Body (Markdown)", Placeholder: "Detailed explanation…", MaxLines: 12, Disabled: v.detailBusy}
-				_ = v.editBody.Layout(env, gtx, pr)
-				return v.editBody.Measure(env, gtx, pr)
-			}),
-			spacerH(theme.SpaceLG),
-			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				return kit.FlowRow(gtx, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), []kit.FlowItem{
-					{
-						Size: v.saveBtn.Measure(env, gtx, kit.ButtonProps{Text: "Save & verify", Variant: kit.Primary, Size: kit.SizeMD, Busy: v.detailBusy, Disabled: !canSave}).Size,
-						Draw: func(g *layout.Context) {
-							if clicked, err := v.saveBtn.Layout(env, g, kit.ButtonProps{Text: "Save & verify", Variant: kit.Primary, Size: kit.SizeMD, Busy: v.detailBusy, Disabled: !canSave}); err != nil {
-								sc.fail(err)
-							} else if clicked {
-								v.saveEdit(sc)
-							}
-						},
-					},
-					{
-						Size: v.cancelEditBtn.Measure(env, gtx, kit.ButtonProps{Text: "Cancel", Variant: kit.Secondary, Size: kit.SizeMD, Disabled: v.detailBusy}).Size,
-						Draw: func(g *layout.Context) {
-							if clicked, err := v.cancelEditBtn.Layout(env, g, kit.ButtonProps{Text: "Cancel", Variant: kit.Secondary, Size: kit.SizeMD, Disabled: v.detailBusy}); err != nil {
-								sc.fail(err)
-							} else if clicked {
-								if v.selected != nil {
-									v.mode = memModeDetail
-								} else {
-									v.mode = memModeList
-								}
-							}
-						},
-					},
-				})
-			}),
-		)
+		children = append(children, v.layoutEditFields(env, sc)...)
+		children = append(children, spacerH(theme.SpaceLG), rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			return v.layoutEditButtons(gtx, env, sc)
+		}))
 		return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
+	})
+}
+
+func (v *memoryView) layoutEditFields(env *kit.Env, sc *screens) []layout.FlexChild {
+	return []layout.FlexChild{
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			pr := &kit.SelectProps{
+				Label: memLabelKind, Block: true, Value: v.editKind, Disabled: v.detailBusy,
+				Options: memoryKindFilterOptions()[1:],
+			}
+			res, err := v.editKindSel.Layout(env, gtx, pr)
+			sc.fail(err)
+			if res.Changed {
+				v.editKind = res.Value
+			}
+			return v.editKindSel.Measure(env, gtx, &kit.SelectProps{Label: memLabelKind, Block: true, Value: v.editKind, Options: memoryKindFilterOptions()[1:]})
+		}),
+		spacerH(theme.SpaceMD),
+		editTextFieldRow(env, sc, v.editLabel, &kit.TextFieldProps{Label: "Label", Placeholder: "short-unique-label", Disabled: v.detailBusy}),
+		spacerH(theme.SpaceMD),
+		editTextFieldRow(env, sc, v.editSummary, &kit.TextFieldProps{Label: "Summary", Placeholder: "One-line summary (max 200 chars)", Disabled: v.detailBusy}),
+		spacerH(theme.SpaceMD),
+		editTextFieldRow(env, sc, v.editKeywords, &kit.TextFieldProps{Label: "Keywords (comma-separated)", Placeholder: "auth, vault, tokens", Disabled: v.detailBusy}),
+		spacerH(theme.SpaceMD),
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			pr := &kit.TextAreaProps{Label: "Body (Markdown)", Placeholder: "Detailed explanation…", MaxLines: 12, Disabled: v.detailBusy}
+			_ = v.editBody.Layout(env, gtx, pr)
+			return v.editBody.Measure(env, gtx, pr)
+		}),
+	}
+}
+
+func editTextFieldRow(env *kit.Env, sc *screens, field *kit.TextFieldState, pr *kit.TextFieldProps) layout.FlexChild {
+	return rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		_, err := field.Layout(env, gtx, pr)
+		sc.fail(err)
+		return field.Measure(env, gtx, pr)
+	})
+}
+
+func (v *memoryView) layoutEditButtons(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
+	canSave := !v.detailBusy && strings.TrimSpace(v.editLabel.Text()) != "" && strings.TrimSpace(v.editSummary.Text()) != ""
+	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), []kit.FlowItem{
+		memFlowBtn(gtx, env, sc, v.saveBtn, kit.ButtonProps{
+			Text: "Save & verify", Variant: kit.Primary, Size: kit.SizeMD, Busy: v.detailBusy, Disabled: !canSave,
+		}, func() { v.saveEdit(sc) }),
+		memFlowBtn(gtx, env, sc, v.cancelEditBtn, kit.ButtonProps{
+			Text: labelCancel, Variant: kit.Secondary, Size: kit.SizeMD, Disabled: v.detailBusy,
+		}, func() {
+			if v.selected != nil {
+				v.mode = memModeDetail
+			} else {
+				v.mode = memModeList
+			}
+		}),
 	})
 }

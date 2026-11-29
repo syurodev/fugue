@@ -269,7 +269,7 @@ func (c *Client) ListMemoryEntries(ctx context.Context, in ListMemoryInput) ([]M
 }
 
 // SearchMemoryEntries searches workspace memory entries with FTS5 word + trigram ranking.
-func (c *Client) SearchMemoryEntries(ctx context.Context, in SearchMemoryInput) (MemorySearchResponse, error) {
+func (c *Client) SearchMemoryEntries(ctx context.Context, in *SearchMemoryInput) (MemorySearchResponse, error) {
 	res, err := memoryv1connect.NewMemoryServiceClient(c.hc, c.base).SearchEntries(ctx,
 		connect.NewRequest(&memoryv1.SearchEntriesRequest{
 			WorkspaceId:    in.WorkspaceID,

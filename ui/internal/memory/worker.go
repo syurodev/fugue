@@ -65,7 +65,7 @@ type Result struct {
 // Client is the Host API surface the memory worker calls.
 type Client interface {
 	ListMemoryEntries(ctx context.Context, in client.ListMemoryInput) ([]client.MemoryEntry, error)
-	SearchMemoryEntries(ctx context.Context, in client.SearchMemoryInput) (client.MemorySearchResponse, error)
+	SearchMemoryEntries(ctx context.Context, in *client.SearchMemoryInput) (client.MemorySearchResponse, error)
 	GetMemoryEntry(ctx context.Context, workspaceID, id, label string) (client.MemoryEntry, error)
 	GetMemoryEntryHistory(ctx context.Context, workspaceID, entryID string) ([]client.MemoryHistoryEntry, error)
 	WriteMemoryEntry(ctx context.Context, in *client.WriteMemoryInput) (client.MemoryEntry, error)
@@ -79,7 +79,7 @@ type Client interface {
 // Worker runs workspace memory Host API calls off the window goroutine.
 type Worker struct {
 	clientOf func() Client
-	core     *reqworker.Worker[Request, Result]
+	core     *reqworker.Worker[*Request, Result]
 }
 
 // NewWorker builds a workspace memory worker using clientOf and optional onResult notifier.
@@ -88,7 +88,7 @@ func NewWorker(clientOf func() Client, onResult func()) *Worker {
 	w.core = reqworker.New(
 		reqworker.DefaultBuffer,
 		w.handle,
-		func(q Request) Result {
+		func(q *Request) Result {
 			return Result{Kind: q.Kind, WorkspaceID: q.WorkspaceID, Err: errWorkerQueueFull}
 		},
 		onResult,
@@ -103,26 +103,39 @@ func (w *Worker) Start(ctx context.Context) { w.core.Start(ctx) }
 func (w *Worker) Stop() { w.core.Stop() }
 
 // Do queues req for off-thread execution.
-func (w *Worker) Do(req *Request) { w.core.Do(*req) }
+func (w *Worker) Do(req *Request) {
+	cp := *req
+	w.core.Do(&cp)
+}
 
 // Results returns the channel delivering completed workspace memory operations.
 func (w *Worker) Results() <-chan Result { return w.core.Results() }
 
-func (w *Worker) handle(ctx context.Context, req Request) Result {
+func (w *Worker) handle(ctx context.Context, req *Request) Result {
 	c := w.clientOf()
 	if c == nil {
 		return Result{Kind: req.Kind, WorkspaceID: req.WorkspaceID, Err: client.ErrDisconnected}
 	}
-	return w.execute(ctx, c, &req)
+	return w.execute(ctx, c, req)
 }
 
 func (w *Worker) execute(ctx context.Context, c Client, req *Request) Result {
 	res := Result{Kind: req.Kind, WorkspaceID: req.WorkspaceID, FilePath: req.FilePath}
 	switch req.Kind {
+	case OpListEntries, OpSearchEntries, OpGetEntry, OpGetEntryHistory, OpWriteEntry, OpVerifyEntry, OpRestoreEntry:
+		w.executeCRUD(ctx, c, req, &res)
+	case OpExportToFile, OpPreviewImportFile, OpPreviewImportBytes, OpApplyImport:
+		w.executeTransfer(ctx, c, req, &res)
+	}
+	return res
+}
+
+func (w *Worker) executeCRUD(ctx context.Context, c Client, req *Request, res *Result) {
+	switch req.Kind {
 	case OpListEntries:
 		res.Entries, res.Err = c.ListMemoryEntries(ctx, req.List)
 	case OpSearchEntries:
-		res.Search, res.Err = c.SearchMemoryEntries(ctx, req.Search)
+		res.Search, res.Err = c.SearchMemoryEntries(ctx, &req.Search)
 	case OpGetEntry:
 		res.Entry, res.Err = c.GetMemoryEntry(ctx, req.WorkspaceID, req.EntryID, req.Label)
 	case OpGetEntryHistory:
@@ -133,18 +146,24 @@ func (w *Worker) execute(ctx context.Context, c Client, req *Request) Result {
 		res.Entry, res.Err = c.VerifyMemoryEntry(ctx, req.WorkspaceID, req.EntryID, req.Revision)
 	case OpRestoreEntry:
 		res.Entry, res.Err = c.RestoreMemoryEntry(ctx, req.WorkspaceID, req.EntryID, req.RestoreRevision, req.Revision)
+	case OpExportToFile, OpPreviewImportFile, OpPreviewImportBytes, OpApplyImport:
+	}
+}
+
+func (w *Worker) executeTransfer(ctx context.Context, c Client, req *Request, res *Result) {
+	switch req.Kind {
 	case OpExportToFile:
 		data, err := c.ExportMemory(ctx, req.WorkspaceID)
 		if err != nil {
 			res.Err = err
-			return res
+			return
 		}
 		res.Err = client.WriteMemoryExportFile(req.FilePath, data)
 	case OpPreviewImportFile:
 		data, err := client.ReadMemoryImportFile(req.FilePath, client.MemoryImportMaxBytes)
 		if err != nil {
 			res.Err = err
-			return res
+			return
 		}
 		res.ImportBytes = data
 		res.ImportFile = filepath.Base(req.FilePath)
@@ -155,6 +174,6 @@ func (w *Worker) execute(ctx context.Context, c Client, req *Request) Result {
 		res.Preview, res.Err = c.PreviewMemoryImport(ctx, req.WorkspaceID, req.ImportBytes)
 	case OpApplyImport:
 		res.ApplyResult, res.Err = c.ApplyMemoryImport(ctx, &req.Apply)
+	case OpListEntries, OpSearchEntries, OpGetEntry, OpGetEntryHistory, OpWriteEntry, OpVerifyEntry, OpRestoreEntry:
 	}
-	return res
 }

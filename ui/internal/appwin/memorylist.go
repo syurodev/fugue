@@ -110,33 +110,15 @@ func (v *memoryView) visibleItems() []memoryListItem {
 	return out
 }
 
-func (v *memoryView) layoutList(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
-	children := make([]layout.FlexChild, 0, 8)
-	if v.listErr != "" {
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
-				Kind: kit.BannerDanger, Title: "Memory error", Message: v.listErr, Dismissible: true, Visible: true,
-			})
-			sc.fail(err)
-			if ev.Dismissed {
-				v.listErr = ""
-			}
-			return d
-		}), spacerH(theme.SpaceSM))
-	}
-	if v.infoMsg != "" {
-		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			d, ev, err := v.infoBanner.Layout(env, gtx, kit.BannerProps{
-				Kind: kit.BannerInfo, Title: "Workspace memory", Message: v.infoMsg, Dismissible: true, Visible: true,
-			})
-			sc.fail(err)
-			if ev.Dismissed {
-				v.infoMsg = ""
-			}
-			return d
-		}), spacerH(theme.SpaceSM))
-	}
+const (
+	memLabelMemory = "Memory"
+	memLabelKind   = "Kind"
+	memLabelBack   = "Back"
+	memTagStale    = "may be outdated"
+)
 
+func (v *memoryView) layoutList(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
+	children := v.layoutListBanners(gtx, env, sc)
 	children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 		return v.layoutFilterBar(gtx, env, sc)
 	}), spacerH(theme.SpaceMD))
@@ -178,11 +160,40 @@ func (v *memoryView) layoutList(gtx *layout.Context, env *kit.Env, sc *screens) 
 	return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
 }
 
+func (v *memoryView) layoutListBanners(_ *layout.Context, env *kit.Env, sc *screens) []layout.FlexChild {
+	children := make([]layout.FlexChild, 0, 8)
+	if v.listErr != "" {
+		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			d, ev, err := v.errBanner.Layout(env, gtx, kit.BannerProps{
+				Kind: kit.BannerDanger, Title: "Memory error", Message: v.listErr, Dismissible: true, Visible: true,
+			})
+			sc.fail(err)
+			if ev.Dismissed {
+				v.listErr = ""
+			}
+			return d
+		}), spacerH(theme.SpaceSM))
+	}
+	if v.infoMsg != "" {
+		children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			d, ev, err := v.infoBanner.Layout(env, gtx, kit.BannerProps{
+				Kind: kit.BannerInfo, Title: "Workspace memory", Message: v.infoMsg, Dismissible: true, Visible: true,
+			})
+			sc.fail(err)
+			if ev.Dismissed {
+				v.infoMsg = ""
+			}
+			return d
+		}), spacerH(theme.SpaceSM))
+	}
+	return children
+}
+
 func (v *memoryView) layoutFilterBar(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	props := kit.FilterBarProps{
 		SearchPlaceholder: "Search workspace memory…",
 		Filters: []kit.FilterSelect{
-			{ID: "kind", Placeholder: "Kind", Selected: v.kindFilter, Options: memoryKindFilterOptions()},
+			{ID: "kind", Placeholder: memLabelKind, Selected: v.kindFilter, Options: memoryKindFilterOptions()},
 			{ID: "verified", Placeholder: "Verification", Selected: v.verifiedFilter, Options: []kit.SelectOption{
 				{ID: "", Label: "All verification"},
 				{ID: "true", Label: "Verified"},
@@ -223,18 +234,10 @@ func (v *memoryView) layoutFilterBar(gtx *layout.Context, env *kit.Env, sc *scre
 
 func (v *memoryView) layoutEntryRow(gtx *layout.Context, env *kit.Env, sc *screens, it *memoryListItem) layout.Dimensions {
 	w := v.widgetsFor(it.id)
-	sec := it.kind
-	if it.summary != "" {
-		sec = it.kind + " · " + it.summary
-	}
 	props := kit.ListRowProps{
 		Icon:      kit.IconFileText,
 		Label:     it.label,
-		Secondary: sec,
-	}
-	if !it.verified {
-		props.StateLabel = "unverified"
-		props.StateTone = kit.ToneWarning
+		Secondary: it.kind,
 	}
 	drawRow := func(gtx *layout.Context) layout.Dimensions {
 		d, ev := w.row.Layout(env, gtx, &props)
@@ -244,36 +247,59 @@ func (v *memoryView) layoutEntryRow(gtx *layout.Context, env *kit.Env, sc *scree
 		}
 		return d
 	}
-	if it.verified && it.freshness != client.MemoryFreshnessStale {
+	hasTags := !it.verified || it.freshness == client.MemoryFreshnessStale
+	if it.summary == "" && !hasTags {
 		return drawRow(gtx)
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(*gtx,
-		rigidWidget(drawRow),
-		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return layout.Inset{Left: theme.SpaceXXL, Bottom: theme.SpaceXS}.Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
-				var tags []kit.FlowItem
-				if !it.verified {
-					tp := kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusWarning, Text: "unverified"}
-					if sz, err := w.unverifiedTag.Measure(env, &gtx, tp); err == nil {
-						tags = append(tags, kit.FlowItem{Size: sz.Size, Draw: func(g *layout.Context) {
-							_, lErr := w.unverifiedTag.Layout(env, g, tp)
-							sc.fail(lErr)
-						}})
-					}
-				}
-				if it.freshness == client.MemoryFreshnessStale {
-					tp := kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: "may be outdated"}
-					if sz, err := w.staleTag.Measure(env, &gtx, tp); err == nil {
-						tags = append(tags, kit.FlowItem{Size: sz.Size, Draw: func(g *layout.Context) {
-							_, lErr := w.staleTag.Layout(env, g, tp)
-							sc.fail(lErr)
-						}})
-					}
-				}
-				return kit.FlowRow(&gtx, gtx.Dp(theme.SpaceXS), gtx.Dp(theme.SpaceXS), tags)
-			})
-		}),
-	)
+	children := []layout.FlexChild{rigidWidget(drawRow)}
+	if it.summary != "" {
+		children = append(children, v.layoutRowSummary(env, it.summary, hasTags))
+	}
+	if hasTags {
+		children = append(children, v.layoutRowTags(env, sc, w, it))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(*gtx, children...)
+}
+
+func (v *memoryView) layoutRowSummary(env *kit.Env, summary string, hasTags bool) layout.FlexChild {
+	return rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		bottom := theme.SpaceXS
+		if hasTags {
+			bottom = theme.SpaceXXS
+		}
+		return layout.Inset{Left: theme.SpaceXXL, Right: theme.SpaceMD, Bottom: bottom}.Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
+			return kit.Paragraph(env, &gtx, theme.TypeSmall(), env.Th.Chrome().FgMuted, summary)
+		})
+	})
+}
+
+func (v *memoryView) layoutRowTags(env *kit.Env, sc *screens, w *memoryRowWidgets, it *memoryListItem) layout.FlexChild {
+	return rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+		return layout.Inset{Left: theme.SpaceXXL, Right: theme.SpaceMD, Bottom: theme.SpaceXS}.Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
+			var tags []kit.FlowItem
+			if !it.verified {
+				tags = appendTagItem(tags, env, &gtx, sc, w.unverifiedTag, kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusWarning, Text: "unverified"})
+			}
+			if it.freshness == client.MemoryFreshnessStale {
+				tags = appendTagItem(tags, env, &gtx, sc, w.staleTag, kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: memTagStale})
+			}
+			return kit.FlowRow(&gtx, gtx.Dp(theme.SpaceXS), gtx.Dp(theme.SpaceXS), tags)
+		})
+	})
+}
+
+func appendTagItem(tags []kit.FlowItem, env *kit.Env, gtx *layout.Context, sc *screens, state *kit.TagState, tp kit.TagProps) []kit.FlowItem {
+	sz, err := state.Measure(env, gtx, tp)
+	if err != nil {
+		return tags
+	}
+	return append(tags, kit.FlowItem{
+		Size: sz.Size,
+		Draw: func(g *layout.Context) {
+			_, lErr := state.Layout(env, g, tp)
+			sc.fail(lErr)
+		},
+	})
 }
 
 func (v *memoryView) layoutEmpty(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {

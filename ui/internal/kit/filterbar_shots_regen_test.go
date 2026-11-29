@@ -24,7 +24,7 @@ func TestRegenerateFilterBarShots(t *testing.T) {
 	if err := os.MkdirAll(outDir, 0o750); err != nil {
 		t.Fatalf("create shots dir: %v", err)
 	}
-	for _, spec := range filterBarShotSpecs() {
+	for _, spec := range kitShotSpecs("filterbar") {
 		img := renderFilterBarShot(t, win, spec)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {

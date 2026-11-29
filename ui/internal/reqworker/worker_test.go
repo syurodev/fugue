@@ -61,7 +61,7 @@ func TestWorkerFullQueueInvokesOnFull(t *testing.T) {
 	w.Do(3) // overflows and triggers onFull(-3)
 	close(gate)
 
-	var got []int
+	got := make([]int, 0, 3)
 	for range 3 {
 		got = append(got, <-w.Results())
 	}
