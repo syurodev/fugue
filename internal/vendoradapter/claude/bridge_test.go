@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,10 +80,15 @@ func TestSessionArgvCarriesTheFugueBridgeAndNoToken(t *testing.T) {
 	if strings.Contains(strings.Join(argv, "\x00"), testSessionValue) {
 		t.Fatal("the session token is in argv")
 	}
-	tail := argv[len(argv)-5:]
-	if tail[0] != "--mcp-config" || tail[2] != "--strict-mcp-config" ||
-		tail[3] != "--permission-prompt-tool" || tail[4] != "mcp__fugue__approve" {
-		t.Fatalf("argv tail = %q, want --mcp-config <json> --strict-mcp-config --permission-prompt-tool mcp__fugue__approve", tail)
+	tail := argv[len(argv)-4:]
+	if tail[0] != "--mcp-config" || tail[2] != "--permission-prompt-tool" || tail[3] != "mcp__fugue__approve" {
+		t.Fatalf("argv tail = %q, want --mcp-config <json> --permission-prompt-tool mcp__fugue__approve", tail)
+	}
+	// VR-04 (FUG-119): the default keeps the user's and the project's MCP
+	// servers, so strict must not appear anywhere in the argv; the bridge
+	// and the permission tool stay.
+	if slices.Contains(argv, "--strict-mcp-config") {
+		t.Fatalf("argv = %q, want no --strict-mcp-config by default", argv)
 	}
 	var got map[string]map[string]mcpServer
 	if err := json.Unmarshal([]byte(tail[1]), &got); err != nil {
@@ -97,7 +103,7 @@ func TestSessionArgvCarriesTheFugueBridgeAndNoToken(t *testing.T) {
 	}
 	// Fugue's own flags are the only MCP flags: everything before them is
 	// free of the denylist.
-	for _, arg := range argv[1 : len(argv)-5] {
+	for _, arg := range argv[1 : len(argv)-4] {
 		if IsDenylistedFlag(arg) {
 			t.Errorf("denylisted flag %q among the profile arguments", arg)
 		}
