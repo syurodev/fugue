@@ -406,3 +406,46 @@ func TestWorkspaceConfigErrorsAndEmptyResponses(t *testing.T) {
 }
 
 func intPtr(v int) *int { return &v }
+
+// TestPatchConfigNameChangesOnlyTheNameLine pins the name-only config edit
+// (FUG-120): the top-level name line is rewritten in place, every other byte
+// stays as it was, a file without the key gains it at the top, a quoted or
+// commented name line is still found, and an empty name is refused.
+func TestPatchConfigNameChangesOnlyTheNameLine(t *testing.T) {
+	t.Parallel()
+	raw := []byte("# the workspace tier\nname = \"alpha\"\n[session]\nteams = true\n")
+	got, err := client.PatchConfigName(raw, "beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# the workspace tier\nname = \"beta\"\n[session]\nteams = true\n"
+	if diff := cmp.Diff(want, string(got)); diff != "" {
+		t.Fatalf("patched TOML mismatch (-want +got):\n%s", diff)
+	}
+
+	got, err = client.PatchConfigName([]byte("[session]\nteams = true\n"), "gamma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "name = \"gamma\"\n[session]\nteams = true\n"; string(got) != want {
+		t.Fatalf("inserted TOML = %q, want %q", got, want)
+	}
+
+	got, err = client.PatchConfigName(raw, "a \"quoted\" \\ name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "# the workspace tier\nname = \"a \\\"quoted\\\" \\\\ name\"\n[session]\nteams = true\n"; string(got) != want {
+		t.Fatalf("escaped TOML = %q, want %q", got, want)
+	}
+
+	if _, err := client.PatchConfigName(raw, "  "); err == nil {
+		t.Fatal("an empty name was accepted")
+	}
+	if _, err := client.PatchConfigName(raw, nil2Name()); err == nil {
+		t.Fatal("a control-character name was accepted")
+	}
+}
+
+// nil2Name builds the control-character name the refusal test plays.
+func nil2Name() string { return "bad\x00name" }

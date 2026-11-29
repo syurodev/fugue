@@ -10,12 +10,12 @@ import (
 	"github.com/syurodev/fugue/ui/internal/workspace"
 )
 
-// The two source-folder dialogs (FUG-115): the new-workspace dialog, whose
-// create turns its rows into roots one AddRoot at a time on the hash each
-// step returns, and the workspace's Add folders dialog, whose chain starts
-// at the detail's hash. An edit of an existing root keeps its typed form.
-// Both ride the shared sourceFolders list; the chain state machine lives
-// here, its rows and their drawing in sourcefolders*.go.
+// The dialogs built on the source-folder list (FUG-115): the new-workspace
+// dialog, whose create turns its rows into roots one AddRoot at a time on
+// the hash each step returns, and the edit-root dialog, which keeps a root's
+// typed name, path and access form. The workspace settings dialog (FUG-120)
+// runs the save chain over the shared list in workspacesettingsdlg.go; the
+// rows and their drawing live in sourcefolders*.go.
 
 // createDialog is the new-workspace dialog (workspace §3, FUG-115): the name
 // typed and validated by the host, and the source folders the create turns
@@ -196,50 +196,38 @@ func (d *createDialog) submit(sc *screens) {
 	d.lastErr = ""
 }
 
-// rootDialog is the edit-root dialog and the add-folders dialog (workspace
-// §4, FUG-115). An edit keeps the typed name, path and access the host
-// validates; an add opens the shared source-folder list on the workspace's
-// detail, and its rows become roots one AddRoot at a time, each a
-// compare-and-swap on the hash the step before returned — starting from the
-// detail's.
+// rootDialog is the edit-root dialog (workspace §4, FUG-115): the typed
+// name, path and access the host validates, one compare-and-swap on the
+// detail's hash. A root's folder-level edits — rename, access, removal — and
+// new folders live in the workspace settings dialog (FUG-120); the typed
+// path form stays the menu's "Edit <root>…" entry.
 type rootDialog struct {
 	dialog       *kit.DialogState
 	cancel, save *kit.ButtonState
 	name, path   *kit.TextFieldState
 	access       *kit.SelectState
 	accessSel    string
-	folders      sourceFolders
-	// wsID is the workspace the dialog edits and edit the root it opened on,
-	// empty for an add; wsName is the workspace's display name for the add
-	// description; hash is the compare-and-swap the mutation posts.
-	wsID, wsName, edit, hash string
-	// chain carries the add sequence: hash is the compare-and-swap the next
-	// row posts against and idx is the row that comes next — the failing one
-	// on a partway failure.
-	chain struct {
-		on   bool
-		hash string
-		idx  int
-	}
-	busy    bool
-	lastErr string
+	// wsID is the workspace the dialog edits and edit the root it opened on;
+	// hash is the compare-and-swap the mutation posts.
+	wsID, edit, hash string
+	busy             bool
+	lastErr          string
 }
 
 func newRootDialog() rootDialog {
 	return rootDialog{
-		dialog:  kit.NewDialogState(),
-		cancel:  kit.NewButtonState(),
-		save:    kit.NewButtonState(),
-		name:    kit.NewTextFieldState(),
-		path:    kit.NewTextFieldState(),
-		access:  kit.NewSelectState(),
-		folders: newSourceFolders(),
+		dialog: kit.NewDialogState(),
+		cancel: kit.NewButtonState(),
+		save:   kit.NewButtonState(),
+		name:   kit.NewTextFieldState(),
+		path:   kit.NewTextFieldState(),
+		access: kit.NewSelectState(),
 	}
 }
 
 // openFor opens the dialog on a named root of a workspace's detail.
 func (d *rootDialog) openFor(ws *workspace.Detail, root *workspace.Root) {
-	d.wsID, d.wsName, d.edit, d.hash = ws.ID, ws.Name, root.Name, ws.ConfigHash
+	d.wsID, d.edit, d.hash = ws.ID, root.Name, ws.ConfigHash
 	d.name.SetText(root.Name)
 	d.path.SetText(root.Path)
 	d.accessSel = root.Access
@@ -247,94 +235,32 @@ func (d *rootDialog) openFor(ws *workspace.Detail, root *workspace.Root) {
 	d.dialog.Open()
 }
 
-// openAdd opens the source-folder list on an empty list; the caller checks
-// the workspace's detail first, because the first add's compare-and-swap
-// needs its hash.
-func (d *rootDialog) openAdd(sc *screens, ws *workspace.Detail) {
-	d.wsID, d.wsName, d.edit, d.hash = ws.ID, ws.Name, "", ws.ConfigHash
-	d.chain = struct {
-		on   bool
-		hash string
-		idx  int
-	}{}
-	d.folders.onRemove = func(i int) { d.removed(i) }
-	d.folders.setPicker(sc.folderPicker)
-	d.folders.reset(ws.Roots)
-	d.lastErr = ""
-	d.dialog.Open()
-}
-
-// removed drops a row while the chain waits on one: the row that took its
-// place keeps the chain's index.
-func (d *rootDialog) removed(i int) {
-	d.folders.remove(i)
-	if d.chain.on && i < d.chain.idx {
-		d.chain.idx--
-	}
-}
-
-// applied folds an update or a chained add in; a success closes the dialog,
-// and the topic event plus the detail re-read refresh the sidebar. A failed
-// add puts the host's typed answer on its row and waits for the retry.
-func (d *rootDialog) applied(sc *screens, res *workspace.MutResult) {
+// applied folds an update in; a success closes the dialog, and the topic
+// event plus the detail re-read refresh the sidebar. A failure keeps the
+// dialog open with the host's typed answer, so the user edits the form
+// instead of retyping it.
+func (d *rootDialog) applied(res *workspace.MutResult) {
 	d.busy = false
-	if d.edit != "" {
-		if res.Err == nil {
-			d.dialog.Close()
-			return
-		}
-		d.lastErr = res.Err.Error()
+	if res.Err == nil {
+		d.dialog.Close()
 		return
 	}
-	switch {
-	case res.Err != nil:
-		d.folders.rows[d.chain.idx].err = hostErrorMessage(res.Err)
-	default:
-		d.folders.rows[d.chain.idx].err = ""
-		d.chain.hash = res.NewHash
-		d.chain.idx++
-		if d.chain.idx >= len(d.folders.rows) {
-			d.chain.on = false
-			d.dialog.Close()
-			return
-		}
-		d.postRow(sc)
-	}
-}
-
-// postRow posts the next row's add against the hash the step before
-// returned.
-func (d *rootDialog) postRow(sc *screens) {
-	row := d.folders.rows[d.chain.idx]
-	sc.wsMut.Do(&workspace.Mutation{
-		Kind: workspace.MutAddRoot, WorkspaceID: d.wsID,
-		Name: strings.TrimSpace(row.name.Text()), Path: row.path,
-		Access: row.accessSel, ExpectedHash: d.chain.hash,
-	})
-	d.busy = true
+	d.lastErr = res.Err.Error()
 }
 
 func (d *rootDialog) layout(env *kit.Env, gtx *layout.Context, sc *screens) {
 	if !d.dialog.IsOpen() {
 		return
 	}
-	addDesc := "Pick folders on this computer to add to this workspace."
-	if d.wsName != "" {
-		addDesc = "Pick folders on this computer to add to " + d.wsName + "."
-	}
-	title, primary, description := "Add folders", addLabel, addDesc
-	if d.edit != "" {
-		title, primary, description = "Edit root "+d.edit, "Save", "Fugue checks the path against this workspace's rules."
-	}
 	res, err := d.dialog.Layout(env, gtx, &kit.DialogProps{
 		Variant:        kit.DialogForm,
-		Title:          title,
-		Description:    description,
+		Title:          "Edit root " + d.edit,
+		Description:    "Fugue checks the path against this workspace's rules.",
 		Cancel:         d.cancel,
 		Primary:        d.save,
-		PrimaryLabel:   primary,
+		PrimaryLabel:   "Save",
 		PrimaryVariant: kit.Primary,
-		Dirty:          d.name.Text() != "" || d.path.Text() != "" || d.folders.dirty(),
+		Dirty:          d.name.Text() != "" || d.path.Text() != "",
 		Busy:           d.busy,
 		Body: func(gtx *layout.Context, bands *kit.DialogBands) image.Point {
 			return d.body(env, gtx, bands, sc)
@@ -348,17 +274,13 @@ func (d *rootDialog) layout(env *kit.Env, gtx *layout.Context, sc *screens) {
 	}
 }
 
-// body draws the dialog: the source-folder list for an add, the typed root
-// form for an edit, and the host's answer when one failed.
+// body draws the dialog: the typed root form and the host's answer when one
+// failed.
 func (d *rootDialog) body(env *kit.Env, gtx *layout.Context, bands *kit.DialogBands, sc *screens) image.Point {
 	body := newWSBody(env, gtx, bands, sc.fail)
-	if d.edit == "" {
-		d.folders.layout(env, body)
-	} else {
-		d.layName(env, body)
-		d.layPath(env, body)
-		d.layAccess(env, body)
-	}
+	d.layName(env, body)
+	d.layPath(env, body)
+	d.layAccess(env, body)
 	if d.lastErr != "" {
 		body.label(d.lastErr, env.Th.Status().Danger)
 	}
@@ -415,47 +337,28 @@ func (d *rootDialog) layAccess(env *kit.Env, body *wsBody) {
 	})
 }
 
-// submit posts the edit's update, or starts and resumes the add chain: a
-// fresh submit posts the first row against the detail's hash, a retry after
-// a partway failure posts the failing row alone.
+// submit posts the edit's update, one compare-and-swap on the detail's hash.
 func (d *rootDialog) submit(sc *screens) {
 	if d.busy {
-		return
-	}
-	if d.edit != "" {
-		if strings.TrimSpace(d.hash) == "" {
-			d.lastErr = errDialogNeedsDetail.Error()
-			return
-		}
-		name, path := strings.TrimSpace(d.name.Text()), strings.TrimSpace(d.path.Text())
-		if name == "" {
-			d.name.MarkSubmitted()
-			return
-		}
-		if path == "" {
-			d.path.MarkSubmitted()
-			return
-		}
-		sc.wsMut.Do(&workspace.Mutation{
-			Kind: workspace.MutUpdateRoot, WorkspaceID: d.wsID, Name: name, NewName: name,
-			Path: path, Access: d.accessSel, ExpectedHash: d.hash,
-		})
-		d.busy = true
-		d.lastErr = ""
 		return
 	}
 	if strings.TrimSpace(d.hash) == "" {
 		d.lastErr = errDialogNeedsDetail.Error()
 		return
 	}
-	if !d.chain.on {
-		d.chain.on, d.chain.hash, d.chain.idx = true, d.hash, 0
-	}
-	if d.chain.idx >= len(d.folders.rows) {
-		d.chain.on = false
-		d.dialog.Close()
+	name, path := strings.TrimSpace(d.name.Text()), strings.TrimSpace(d.path.Text())
+	if name == "" {
+		d.name.MarkSubmitted()
 		return
 	}
+	if path == "" {
+		d.path.MarkSubmitted()
+		return
+	}
+	sc.wsMut.Do(&workspace.Mutation{
+		Kind: workspace.MutUpdateRoot, WorkspaceID: d.wsID, Name: name, NewName: name,
+		Path: path, Access: d.accessSel, ExpectedHash: d.hash,
+	})
+	d.busy = true
 	d.lastErr = ""
-	d.postRow(sc)
 }

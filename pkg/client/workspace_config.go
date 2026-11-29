@@ -187,6 +187,60 @@ func (c *Client) UpdateWorkspaceConfig(ctx context.Context, workspaceID string, 
 	return workspaceFromProto(res.Msg.GetWorkspace()), nil
 }
 
+// PatchConfigName returns a copy of the workspace's raw TOML whose top-level
+// name key holds name; a file without the key gains it as the first line.
+// Every other byte stays as it was, so posting the result through
+// UpdateWorkspaceConfig changes only the name: the host writes the bytes
+// verbatim, and the name is not a policy key, so the change never sends the
+// workspace into the pending policy-confirmation state. A name that is empty
+// or carries control characters is refused, the same rules the host applies
+// to a typed value.
+func PatchConfigName(rawTOML []byte, name string) ([]byte, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("the workspace name cannot be empty")
+	}
+	for i := range len(name) {
+		if name[i] < 0x20 || name[i] == 0x7f {
+			return nil, errors.New("the workspace name carries control characters")
+		}
+	}
+	encoded := "name = " + quoteTOMLString(name)
+	lines := strings.Split(strings.ReplaceAll(string(rawTOML), "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "[") {
+			break // a table header: the top-level keys ended above it
+		}
+		if rest, ok := strings.CutPrefix(trimmed, "name"); ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), "=") {
+			lines[i] = encoded
+			return []byte(strings.Join(lines, "\n")), nil
+		}
+	}
+	return []byte(encoded + "\n" + strings.Join(lines, "\n")), nil
+}
+
+// quoteTOMLString renders s as a single-line TOML basic string.
+func quoteTOMLString(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for i := range len(s) {
+		switch s[i] {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
 func classifyWorkspaceUpdateError(err error) error {
 	code, _ := WorkspaceCodeOf(err)
 	switch code {

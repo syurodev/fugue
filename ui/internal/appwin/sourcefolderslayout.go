@@ -18,8 +18,7 @@ import (
 // sourcefolders.go.
 
 const (
-	// addLabel is the primary button's label on Add folders and the typed
-	// fallback's Add button.
+	// addLabel is the typed fallback's Add button.
 	addLabel = "Add"
 	// addFolderLabel is the folder-picker button's label.
 	addFolderLabel = "Add folder…"
@@ -116,7 +115,9 @@ func (f *sourceFolders) layout(env *kit.Env, body *wsBody) {
 }
 
 // rowsLines lays one line per row separated by Divider hairlines, plus the
-// failing row's error line under it when present.
+// failing row's error line under it when present, and the dialog's per-row
+// block — the settings dialog's removal confirmation or removed marker —
+// under that when the row carries one (FUG-120).
 func (f *sourceFolders) rowsLines(s *folderStack) {
 	for i, row := range f.rows {
 		if i > 0 {
@@ -137,7 +138,28 @@ func (f *sourceFolders) rowsLines(s *folderStack) {
 		}, func(gtx *layout.Context) (layout.Dimensions, error) {
 			return f.layoutRow(s.env, gtx, idx, r)
 		})
+		if row.err != "" {
+			s.line(nil, func(gtx *layout.Context) (layout.Dimensions, error) {
+				return f.layoutRowError(s.env, gtx, idx, r), nil
+			})
+		}
+		if f.rowExtra != nil && (row.confirming || row.removed) {
+			f.rowExtra(s.env, s, idx, r)
+		}
 	}
+}
+
+// layoutRowError draws the row's host error as line 3 in danger text style.
+func (f *sourceFolders) layoutRowError(env *kit.Env, gtx *layout.Context, i int, row *sourceRow) layout.Dimensions {
+	g := f.rowGeom(env, gtx, row)
+	var dims layout.Dimensions
+	env.Offset(gtx, image.Pt(g.pathX, 0), func(gtx *layout.Context) {
+		local := *gtx
+		maxW := max(g.w-g.pathX, 0)
+		local.Constraints.Min.X, local.Constraints.Max.X = maxW, maxW
+		dims = kit.Paragraph(env, &local, theme.TypeSmall(), env.Th.Status().Danger, row.err)
+	})
+	return dims
 }
 
 // layoutActions draws the left-aligned action row under the list: the
@@ -197,9 +219,9 @@ type rowGeom struct {
 
 // layoutRow draws one folder row: the folder glyph vertically centred on the
 // first two lines, the inline-editable name, the fixed-width access pick and
-// the remove button on line 1, the muted middle-truncated path on line 2
-// aligned to the name field's text start, and the host error on line 3 when
-// present.
+// the remove button on line 1, and the muted middle-truncated path on line 2
+// aligned to the name field's text start. The host error (line 3) and the
+// dialog's per-row block draw as their own lines under the row, in rowsLines.
 func (f *sourceFolders) layoutRow(env *kit.Env, gtx *layout.Context, i int, row *sourceRow) (layout.Dimensions, error) {
 	g := f.rowGeom(env, gtx, row)
 	selectProps := &kit.SelectProps{Options: accessOptions(), Value: row.accessSel}
@@ -210,12 +232,7 @@ func (f *sourceFolders) layoutRow(env *kit.Env, gtx *layout.Context, i int, row 
 	f.rowAccess(env, gtx, row, g, selectProps, &err)
 	f.rowRemove(env, gtx, i, row, g, rmProps, &err)
 	f.rowPath(env, gtx, row, g)
-	totalH := g.twoLineH
-	if row.err != "" {
-		errH := f.rowError(env, gtx, row, g)
-		totalH += g.lineGap + errH
-	}
-	return layout.Dimensions{Size: image.Pt(g.w, totalH)}, err
+	return layout.Dimensions{Size: image.Pt(g.w, g.twoLineH)}, err
 }
 
 // rowGeom measures one row's fixed boxes: the access pick is sized to its
@@ -309,18 +326,6 @@ func (f *sourceFolders) rowPath(env *kit.Env, gtx *layout.Context, row *sourceRo
 		local.Constraints.Min.X, local.Constraints.Max.X = 0, max(g.w-g.pathX, 0)
 		kit.MiddleEllipsisLabel(env, &local, theme.TypeSmall(), env.Th.Chrome().FgMuted, row.path)
 	})
-}
-
-// rowError draws the row's host error as line 3 in danger text style.
-func (f *sourceFolders) rowError(env *kit.Env, gtx *layout.Context, row *sourceRow, g rowGeom) int {
-	var dims layout.Dimensions
-	env.Offset(gtx, image.Pt(g.pathX, g.twoLineH+g.lineGap), func(gtx *layout.Context) {
-		local := *gtx
-		maxW := max(g.w-g.pathX, 0)
-		local.Constraints.Min.X, local.Constraints.Max.X = maxW, maxW
-		dims = kit.Paragraph(env, &local, theme.TypeSmall(), env.Th.Status().Danger, row.err)
-	})
-	return dims.Size.Y
 }
 
 // layoutTyped draws the fallback area: the short note when no picker exists,

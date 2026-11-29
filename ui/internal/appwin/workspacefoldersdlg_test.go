@@ -177,68 +177,9 @@ func TestFoldersRemoveFailingRowFinishesTheChain(t *testing.T) {
 	}
 }
 
-// TestAddFoldersChainsFromTheDetailHash pins the add-folders dialog: the
-// chain starts at the workspace detail's hash, the rows are added in order,
-// a partway failure keeps the dialog open with the error on its row, and a
-// retry resumes from that row and closes when the last root lands.
-func TestAddFoldersChainsFromTheDetailHash(t *testing.T) {
-	t.Parallel()
-	sc, _ := newTestScreens(t)
-	rec := &recordingMutatorClient{
-		addRes: []client.Workspace{{ID: "w1", ConfigHash: testAfterOneHash}},
-		addErrs: []error{
-			nil,
-			errRootInvalid,
-			nil,
-		},
-	}
-	startTestMutator(t, sc, rec)
-	feedSnapshot(sc, topicSnapshot(t, []workspace.Summary{{ID: "w1", Name: "A"}}))
-	det := wsTestDetail(nil)
-	sc.workspaces.ApplyDetail(det)
-
-	sc.dlg.root.openAdd(sc, det)
-	// The test screens carry no picker, so the fallback field opened; force
-	// the picker's normal look, which the fallback tests cover separately.
-	sc.dlg.root.folders.noPicker = false
-	sc.dlg.root.folders.typedOpen = false
-	sc.dlg.root.folders.addPath("/repo/one")
-	sc.dlg.root.folders.addPath("/repo/two")
-	sc.dlg.root.submit(sc)
-
-	res := waitMutResult(t, sc.wsMut)
-	if call := res.Mutation; call.Kind != workspace.MutAddRoot || call.WorkspaceID != "w1" ||
-		call.Path != "/repo/one" || call.ExpectedHash != det.ConfigHash {
-		t.Fatalf("first add = %+v, want the detail's hash", call)
-	}
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
-
-	res = waitMutResult(t, sc.wsMut)
-	if res.Err == nil {
-		t.Fatal("the scripted second add did not fail")
-	}
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
-	if !sc.dlg.root.dialog.IsOpen() {
-		t.Fatal("the add-folders dialog closed on a partway failure")
-	}
-	if got := sc.dlg.root.folders.rows[1].err; got == "" {
-		t.Fatal("the failing row shows no error")
-	}
-
-	sc.dlg.root.submit(sc)
-	res = waitMutResult(t, sc.wsMut)
-	if call := res.Mutation; call.Path != "/repo/two" || call.ExpectedHash != testAfterOneHash {
-		t.Fatalf("retry add = %+v, want the failing row with the hash the first add returned", call)
-	}
-	sc.update(nil, nil, nil, []workspace.MutResult{res})
-	if sc.dlg.root.dialog.IsOpen() {
-		t.Fatal("the add-folders dialog outlived its success")
-	}
-}
-
 // TestSourceFoldersDefaultNameTakesAUniqueSuffix pins the default root name:
 // the folder's base name, suffixed with a number when the workspace already
-// holds it, including against a root the dialog's workspace has.
+// holds it, including against a root the settings dialog prefilled (FUG-120).
 func TestSourceFoldersDefaultNameTakesAUniqueSuffix(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
@@ -259,15 +200,16 @@ func TestSourceFoldersDefaultNameTakesAUniqueSuffix(t *testing.T) {
 	feedSnapshot(sc, topicSnapshot(t, []workspace.Summary{{ID: "w1", Name: "A"}}))
 	det := wsTestDetail(nil)
 	sc.workspaces.ApplyDetail(det)
-	sc.dlg.root.openAdd(sc, det)
-	if got := sc.dlg.root.folders.uniqueName("main"); got != "main-2" {
+	sc.dlg.set.openFor(sc, det)
+	if got := sc.dlg.set.folders.uniqueName("main"); got != "main-2" {
 		t.Fatalf("name against the workspace's root = %q, want main-2", got)
 	}
 }
 
 // TestSourceFoldersRefuseDuplicatePaths pins the inline refusal: a path
 // already in the list, or already a root of the workspace, is refused and no
-// row is appended; the refusal clears when another folder is added.
+// row is appended; the refusal clears when another folder is added. A root
+// whose removal is confirmed frees its path (FUG-120).
 func TestSourceFoldersRefuseDuplicatePaths(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
@@ -275,20 +217,26 @@ func TestSourceFoldersRefuseDuplicatePaths(t *testing.T) {
 	det := wsTestDetail(nil)
 	sc.workspaces.ApplyDetail(det)
 
-	sc.dlg.root.openAdd(sc, det)
-	f := &sc.dlg.root.folders
+	sc.dlg.set.openFor(sc, det)
+	f := &sc.dlg.set.folders
 	f.addPath("/repo/x")
 	f.addPath("/repo/x")
-	if len(f.rows) != 1 || f.refused == "" {
-		t.Fatalf("a repeated path left %d rows and refusal %q, want one row and a refusal", len(f.rows), f.refused)
+	if len(f.rows) != 2 || f.refused == "" {
+		t.Fatalf("a repeated path left %d rows and refusal %q, want the seeded row, one new row and a refusal", len(f.rows), f.refused)
 	}
 	f.addPath(det.Roots[0].Path)
-	if len(f.rows) != 1 || f.refused == "" {
-		t.Fatalf("a path that is already a root left %d rows and refusal %q, want one row and a refusal", len(f.rows), f.refused)
+	if len(f.rows) != 2 || f.refused == "" {
+		t.Fatalf("a path that is already a root left %d rows and refusal %q, want two rows and a refusal", len(f.rows), f.refused)
 	}
 	f.addPath("/repo/y")
-	if len(f.rows) != 2 || f.refused != "" {
-		t.Fatalf("after a fresh add the list holds %d rows and refusal %q, want two rows and no refusal", len(f.rows), f.refused)
+	if len(f.rows) != 3 || f.refused != "" {
+		t.Fatalf("after a fresh add the list holds %d rows and refusal %q, want three rows and no refusal", len(f.rows), f.refused)
+	}
+	sc.dlg.set.beginRemove(0)
+	sc.dlg.set.confirmRemove(0)
+	f.addPath(det.Roots[0].Path)
+	if len(f.rows) != 4 || f.refused != "" {
+		t.Fatalf("after the confirmed removal the freed path left %d rows and refusal %q, want a new row and no refusal", len(f.rows), f.refused)
 	}
 }
 
@@ -374,24 +322,31 @@ func TestFallbackFieldOpensWhenNoPickerExists(t *testing.T) {
 	}
 }
 
-// TestManageMenuNamesAddFolders pins the renamed menu item.
-func TestManageMenuNamesAddFolders(t *testing.T) {
+// TestManageMenuNamesWorkspaceSettings pins the renamed menu item (FUG-120):
+// the manage menu opens the workspace settings dialog in place of the old
+// Add folders entry, disabled until the workspace's detail has landed.
+func TestManageMenuNamesWorkspaceSettings(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
-	feedSnapshot(sc, topicSnapshot(t, []workspace.Summary{{ID: "w1", Name: "A"}}))
-	det := wsTestDetail(nil)
-	sc.workspaces.ApplyDetail(det)
-	ws, _ := sc.workspaces.Lookup("w1")
+	ws := workspace.Summary{ID: "w1", Name: "A"}
 
 	for _, item := range sc.manageItems(ws) {
-		if item.ID == "add-folders" {
-			if item.Label != "Add folders…" {
-				t.Fatalf("add item label = %q, want Add folders…", item.Label)
+		if item.ID == wsMenuSettings {
+			if item.Label != "Workspace settings…" {
+				t.Fatalf("settings item label = %q, want Workspace settings…", item.Label)
+			}
+			if !item.Disabled {
+				t.Fatal("the settings item is enabled without the workspace's detail")
+			}
+			for _, old := range sc.manageItems(ws) {
+				if old.ID == "add-folders" {
+					t.Fatal("the manage menu still carries the old add-folders entry")
+				}
 			}
 			return
 		}
 	}
-	t.Fatal("the manage menu has no add-folders item")
+	t.Fatal("the manage menu has no settings item")
 }
 
 // TestSourceFoldersActionRowFitsEmptyStateAtUI125 pins that the empty-state

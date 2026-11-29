@@ -21,6 +21,7 @@ import (
 // Constants shared across workspace client tests so goconst stays satisfied.
 const (
 	testWSExpectedHash  = "hash-ws-v1"
+	testWSAfterHash     = "hash-ws-after"
 	testWSRootNewName   = "api-next"
 	testWSRootPath      = "/repo/api"
 	testWSCodeConflict  = "workspace.config_changed"
@@ -36,8 +37,11 @@ type workspaceFake struct {
 	hostv1connect.UnimplementedHostServiceHandler
 	workspacev1connect.UnimplementedWorkspaceServiceHandler
 
-	mu      sync.Mutex
-	err     error
+	mu  sync.Mutex
+	err error
+	// wsRes is the workspace the root-change answers carry, so the tests
+	// pin that RemoveRoot and UpdateRoot surface it (FUG-120).
+	wsRes   *workspacev1.Workspace
 	created []*workspacev1.CreateWorkspaceRequest
 	added   []*workspacev1.AddRootRequest
 	removed []*workspacev1.RemoveRootRequest
@@ -54,45 +58,45 @@ func (f *workspaceFake) Hello(context.Context, *connect.Request[hostv1.HelloRequ
 func (f *workspaceFake) CreateWorkspace(_ context.Context, req *connect.Request[workspacev1.CreateWorkspaceRequest]) (*connect.Response[workspacev1.CreateWorkspaceResponse], error) {
 	f.mu.Lock()
 	f.created = append(f.created, req.Msg)
-	err := f.err
+	err, ws := f.err, f.wsRes
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&workspacev1.CreateWorkspaceResponse{}), nil
+	return connect.NewResponse(&workspacev1.CreateWorkspaceResponse{Workspace: ws}), nil
 }
 
 func (f *workspaceFake) AddRoot(_ context.Context, req *connect.Request[workspacev1.AddRootRequest]) (*connect.Response[workspacev1.AddRootResponse], error) {
 	f.mu.Lock()
 	f.added = append(f.added, req.Msg)
-	err := f.err
+	err, ws := f.err, f.wsRes
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&workspacev1.AddRootResponse{}), nil
+	return connect.NewResponse(&workspacev1.AddRootResponse{Workspace: ws}), nil
 }
 
 func (f *workspaceFake) RemoveRoot(_ context.Context, req *connect.Request[workspacev1.RemoveRootRequest]) (*connect.Response[workspacev1.RemoveRootResponse], error) {
 	f.mu.Lock()
 	f.removed = append(f.removed, req.Msg)
-	err := f.err
+	err, ws := f.err, f.wsRes
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&workspacev1.RemoveRootResponse{}), nil
+	return connect.NewResponse(&workspacev1.RemoveRootResponse{Workspace: ws}), nil
 }
 
 func (f *workspaceFake) UpdateRoot(_ context.Context, req *connect.Request[workspacev1.UpdateRootRequest]) (*connect.Response[workspacev1.UpdateRootResponse], error) {
 	f.mu.Lock()
 	f.updated = append(f.updated, req.Msg)
-	err := f.err
+	err, ws := f.err, f.wsRes
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&workspacev1.UpdateRootResponse{}), nil
+	return connect.NewResponse(&workspacev1.UpdateRootResponse{Workspace: ws}), nil
 }
 
 func (f *workspaceFake) DeleteWorkspace(_ context.Context, req *connect.Request[workspacev1.DeleteWorkspaceRequest]) (*connect.Response[workspacev1.DeleteWorkspaceResponse], error) {
@@ -166,27 +170,48 @@ func assertCodedRefusal(t *testing.T, err error, wantCode string) {
 }
 
 // TestWorkspaceRootMutationsSendFieldsAndSurfaceErrors pins CreateWorkspace,
-// AddRoot, RemoveRoot and UpdateRoot fields and error wrapping.
+// AddRoot, RemoveRoot and UpdateRoot fields, the workspace each root change
+// answers (FUG-120), and error wrapping.
 func TestWorkspaceRootMutationsSendFieldsAndSurfaceErrors(t *testing.T) {
 	t.Parallel()
-	fake := &workspaceFake{}
+	fake := &workspaceFake{wsRes: &workspacev1.Workspace{
+		Id: testWorkspaceID, Name: testWorkspaceName, ConfigHash: testWSAfterHash,
+	}}
 	c := serveWorkspaceFake(t, fake)
 	ctx := testCtx(t)
 
-	if _, err := c.CreateWorkspace(ctx, testWorkspaceName); err != nil {
+	created, err := c.CreateWorkspace(ctx, testWorkspaceName)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.AddRoot(ctx, testWorkspaceID, testRoot, testWSRootPath, client.RootAccessRW, testWSExpectedHash); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RemoveRoot(ctx, testWorkspaceID, testRoot, testWSExpectedHash); err != nil {
+	removed, err := c.RemoveRoot(ctx, testWorkspaceID, testRoot, testWSExpectedHash)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.UpdateRoot(ctx, testWorkspaceID, testRoot, testWSRootNewName, testWSRootPath, client.RootAccessRO, testWSExpectedHash); err != nil {
+	updated, err := c.UpdateRoot(ctx, testWorkspaceID, testRoot, testWSRootNewName, testWSRootPath, client.RootAccessRO, testWSExpectedHash)
+	if err != nil {
 		t.Fatal(err)
 	}
 
 	assertRootRequests(t, fake)
+
+	// Every root change answers the workspace as the host now holds it, so
+	// a chain of changes CASes the next step on the hash it returned.
+	for _, tc := range []struct {
+		name string
+		got  client.Workspace
+	}{
+		{"create", created},
+		{"remove-root", removed},
+		{"update-root", updated},
+	} {
+		if tc.got.ID != testWorkspaceID || tc.got.ConfigHash != testWSAfterHash {
+			t.Fatalf("%s answered %+v, want the served workspace's id and hash", tc.name, tc.got)
+		}
+	}
 
 	fake.mu.Lock()
 	fake.err = scriptedWorkspaceError(t, testWSCodeInvalidID)
@@ -195,8 +220,16 @@ func TestWorkspaceRootMutationsSendFieldsAndSurfaceErrors(t *testing.T) {
 	assertCodedRefusal(t, createErr, testWSCodeInvalidID)
 	_, addErr := c.AddRoot(ctx, testWorkspaceID, testRoot, testWSRootPath, client.RootAccessRW, testWSExpectedHash)
 	assertCodedRefusal(t, addErr, testWSCodeInvalidID)
-	assertCodedRefusal(t, c.RemoveRoot(ctx, testWorkspaceID, testRoot, testWSExpectedHash), testWSCodeInvalidID)
-	assertCodedRefusal(t, c.UpdateRoot(ctx, testWorkspaceID, testRoot, testWSRootNewName, testWSRootPath, client.RootAccessRO, testWSExpectedHash), testWSCodeInvalidID)
+	if _, err := c.RemoveRoot(ctx, testWorkspaceID, testRoot, testWSExpectedHash); err == nil {
+		t.Fatal("RemoveRoot succeeded, want error")
+	} else {
+		assertCodedRefusal(t, err, testWSCodeInvalidID)
+	}
+	if _, err := c.UpdateRoot(ctx, testWorkspaceID, testRoot, testWSRootNewName, testWSRootPath, client.RootAccessRO, testWSExpectedHash); err == nil {
+		t.Fatal("UpdateRoot succeeded, want error")
+	} else {
+		assertCodedRefusal(t, err, testWSCodeInvalidID)
+	}
 }
 
 // assertRootRequests checks that every Create/Add/Remove/Update root RPC sent

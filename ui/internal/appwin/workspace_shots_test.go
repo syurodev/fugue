@@ -35,7 +35,9 @@ const (
 	shotCreateEmpty = "create-dialog"
 	shotCreateRows  = "create-folders"
 	shotCreateError = "create-row-error"
-	shotAddFolders  = "add-folders-dialog"
+	shotWsSettings  = "settings-dialog"
+	shotWsSetErr    = "settings-row-error"
+	shotWsSetRemove = "settings-remove-confirm"
 )
 
 type shotSpec struct {
@@ -46,7 +48,8 @@ type shotSpec struct {
 }
 
 func workspaceShotSpecs() []shotSpec {
-	scenes := []string{shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError, shotAddFolders}
+	scenes := []string{shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError,
+		shotWsSettings, shotWsSetErr, shotWsSetRemove}
 	modes := []struct {
 		label   string
 		light   bool
@@ -124,11 +127,25 @@ func buildShotScreens(t *testing.T, scene string) *screens {
 		sc.dlg.create.folders.addPath("/srv/repos/api")
 		sc.dlg.create.folders.addPath("/srv/web")
 		sc.dlg.create.folders.rows[1].err = "the path sits inside another root"
-	case shotAddFolders:
-		sc.dlg.root.openAdd(sc, det)
-		sc.dlg.root.folders.noPicker = false
-		sc.dlg.root.folders.typedOpen = false
-		sc.dlg.root.folders.addPath("/srv/repos/kong")
+	case shotWsSettings, shotWsSetErr, shotWsSetRemove:
+		setDet := &workspace.Detail{
+			ID: "w1", Name: "fsap", ConfigHash: "hash-fsap", ConfigRevision: 2,
+			Roots: []workspace.Root{
+				{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"},
+				{Name: "web", Path: "/srv/websites/fugue.dev/current", Access: "ro"},
+				{Name: "kong-outbound", Path: "/srv/repos/fsap-kong-outbound", Access: "rw"},
+			},
+		}
+		sc.workspaces.ApplyDetail(setDet)
+		sc.dlg.set.openFor(sc, setDet)
+		sc.dlg.set.folders.noPicker = false
+		sc.dlg.set.folders.typedOpen = false
+		switch scene {
+		case shotWsSetErr:
+			sc.dlg.set.folders.rows[2].err = "the path sits inside another folder of this workspace"
+		case shotWsSetRemove:
+			sc.dlg.set.beginRemove(2)
+		}
 	}
 	return sc
 }
@@ -258,7 +275,8 @@ func TestWorkspaceShotsRender(t *testing.T) {
 		}
 		rendered[spec.name] = img
 	}
-	for _, scene := range []string{shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError, shotAddFolders} {
+	for _, scene := range []string{shotSidebar, shotRootDialog, shotPolicyCard, shotCreateEmpty, shotCreateRows, shotCreateError,
+		shotWsSettings, shotWsSetErr, shotWsSetRemove} {
 		if !imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-dark-ui100"]) {
 			t.Fatalf("%s light and dark shots are identical", scene)
 		}

@@ -26,10 +26,11 @@ const (
 // and from a fresh workspace read. Every change but Create is a
 // compare-and-swap on the config hash: an expected hash that no longer
 // matches is refused with workspace.config_changed, and the caller re-reads
-// the workspace before retrying. Create and AddRoot answer the workspace as
-// the host now holds it, so a caller that changes a workspace in one act —
-// the source-folder dialog's create-then-add chain (FUG-115) — CASes each
-// step on the hash the step before returned and never races the topic.
+// the workspace before retrying. Create and every root change answer the
+// workspace as the host now holds it, so a caller that changes a workspace
+// in one act — the source-folder dialog's create-then-add chain (FUG-115),
+// the settings dialog's name-then-roots chain (FUG-120) — CASes each step on
+// the hash the step before returned and never races the topic.
 
 // CreateWorkspace creates a workspace by name. The host makes the directory,
 // its fugue.toml and its WORKSPACE.md, and validates the name's own rules.
@@ -60,28 +61,32 @@ func (c *Client) AddRoot(ctx context.Context, workspaceID, name, path, access, e
 
 // RemoveRoot removes one root by name. Sessions, history and grants the root
 // carries are the host's concern (workspace §4.2); the answer only refuses a
-// stale hash or an unknown name.
-func (c *Client) RemoveRoot(ctx context.Context, workspaceID, name, expectedHash string) error {
-	_, err := workspacev1connect.NewWorkspaceServiceClient(c.hc, c.base).RemoveRoot(ctx,
+// stale hash or an unknown name. A removal answers the workspace as the host
+// now holds it, so a chain of changes CASes the step after it on the hash
+// the removal returned.
+func (c *Client) RemoveRoot(ctx context.Context, workspaceID, name, expectedHash string) (Workspace, error) {
+	res, err := workspacev1connect.NewWorkspaceServiceClient(c.hc, c.base).RemoveRoot(ctx,
 		connect.NewRequest(&workspacev1.RemoveRootRequest{Id: workspaceID, Name: name, ExpectedHash: expectedHash}))
 	if err != nil {
-		return fmt.Errorf("remove the root: %w", err)
+		return Workspace{}, fmt.Errorf("remove the root: %w", err)
 	}
-	return nil
+	return workspaceFromProto(res.Msg.GetWorkspace()), nil
 }
 
 // UpdateRoot changes one root's name, path or access in one compare-and-swap.
 // A path change is a remove followed by an add at the host (workspace §4.3),
-// so grants and seen versions the old path carried do not survive it.
-func (c *Client) UpdateRoot(ctx context.Context, workspaceID, name, newName, path, access, expectedHash string) error {
-	_, err := workspacev1connect.NewWorkspaceServiceClient(c.hc, c.base).UpdateRoot(ctx,
+// so grants and seen versions the old path carried do not survive it. An
+// update answers the workspace as the host now holds it, so a chain of
+// changes CASes the step after it on the hash the update returned.
+func (c *Client) UpdateRoot(ctx context.Context, workspaceID, name, newName, path, access, expectedHash string) (Workspace, error) {
+	res, err := workspacev1connect.NewWorkspaceServiceClient(c.hc, c.base).UpdateRoot(ctx,
 		connect.NewRequest(&workspacev1.UpdateRootRequest{
 			Id: workspaceID, Name: name, NewName: newName, Path: path, Access: access, ExpectedHash: expectedHash,
 		}))
 	if err != nil {
-		return fmt.Errorf("update the root: %w", err)
+		return Workspace{}, fmt.Errorf("update the root: %w", err)
 	}
-	return nil
+	return workspaceFromProto(res.Msg.GetWorkspace()), nil
 }
 
 // DeleteWorkspace removes the workspace's Fugue-owned state. ConfirmName must

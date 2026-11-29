@@ -23,6 +23,11 @@ type recordingClient struct {
 	err     error
 	created client.Workspace
 	added   client.Workspace
+	// read answers the rename's config read; savedTOML and savedHash record
+	// what the rename posted through UpdateWorkspaceConfig.
+	read      client.Workspace
+	savedTOML []byte
+	savedHash string
 }
 
 func (r *recordingClient) CreateWorkspace(context.Context, string) (client.Workspace, error) {
@@ -35,14 +40,29 @@ func (r *recordingClient) AddRoot(context.Context, string, string, string, strin
 	return r.added, r.err
 }
 
-func (r *recordingClient) RemoveRoot(context.Context, string, string, string) error {
+func (r *recordingClient) RemoveRoot(context.Context, string, string, string) (client.Workspace, error) {
 	r.calls = append(r.calls, "remove-root")
-	return r.err
+	return r.added, r.err
 }
 
-func (r *recordingClient) UpdateRoot(context.Context, string, string, string, string, string, string) error {
+func (r *recordingClient) UpdateRoot(context.Context, string, string, string, string, string, string) (client.Workspace, error) {
 	r.calls = append(r.calls, "update-root")
-	return r.err
+	return r.added, r.err
+}
+
+func (r *recordingClient) Workspace(_ context.Context, id string) (client.Workspace, error) {
+	r.calls = append(r.calls, "read")
+	ws := r.read
+	if ws.ID == "" {
+		ws.ID = id
+	}
+	return ws, r.err
+}
+
+func (r *recordingClient) UpdateWorkspaceConfig(_ context.Context, _ string, rawTOML []byte, expectedHash string) (client.Workspace, error) {
+	r.calls = append(r.calls, "save-config")
+	r.savedTOML, r.savedHash = rawTOML, expectedHash
+	return r.created, r.err
 }
 
 func (r *recordingClient) DeleteWorkspace(context.Context, string, string, string) error {
@@ -74,6 +94,7 @@ func TestMutatorRejectsEmptyExpectedHash(t *testing.T) {
 		{"empty-delete", MutDelete},
 		{"empty-confirm", MutConfirmPolicy},
 		{"empty-reject", MutRejectPolicy},
+		{"empty-rename", MutRename},
 	} {
 		for _, hash := range []string{"", "   "} {
 			t.Run(tc.name+"-"+hash, func(t *testing.T) {
@@ -233,5 +254,94 @@ func TestMutatorChainsCreateAndAddRootHashes(t *testing.T) {
 	}
 	if rec.calls[0] != callCreate || rec.calls[1] != callAddRoot {
 		t.Fatalf("client calls = %v, want create then add-root", rec.calls)
+	}
+}
+
+// TestMutatorChainsTheHashEachChangeReturned pins that a successful root
+// change or rename answers with the hash the next chained step posts
+// against (FUG-120), and that a failed one answers with no hash.
+func TestMutatorChainsTheHashEachChangeReturned(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		mut  Mutation
+		call string
+	}{
+		{
+			name: "remove-root",
+			mut:  Mutation{Kind: MutRemoveRoot, WorkspaceID: "w", Name: "r", ExpectedHash: "h0"},
+			call: "remove-root",
+		},
+		{
+			name: "update-root",
+			mut:  Mutation{Kind: MutUpdateRoot, WorkspaceID: "w", Name: "r", NewName: "n", Path: "/p", Access: "ro", ExpectedHash: "h0"},
+			call: "update-root",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := &recordingClient{added: client.Workspace{ID: "w", ConfigHash: chainAddedHash}}
+			m := NewMutator(func() MutatorClient { return rec })
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			m.Start(ctx)
+			defer m.Stop()
+
+			m.Do(&tc.mut)
+			res := waitResult(t, m)
+			if res.Err != nil {
+				t.Fatalf("the change failed: %v", res.Err)
+			}
+			if len(rec.calls) != 1 || rec.calls[0] != tc.call {
+				t.Fatalf("client calls = %v, want [%s]", rec.calls, tc.call)
+			}
+			if res.NewHash != chainAddedHash {
+				t.Fatalf("NewHash = %q, want %q", res.NewHash, chainAddedHash)
+			}
+		})
+	}
+}
+
+// TestMutatorRenameReadsPatchesThenPosts pins the rename's host path
+// (FUG-120): the config is read first, only the name line of its raw TOML is
+// changed, the result posts behind the read's hash, and the answer's hash
+// comes back for the chain's next step. A failed read posts no config.
+func TestMutatorRenameReadsPatchesThenPosts(t *testing.T) {
+	t.Parallel()
+	raw := "# tier three\nname = \"old\"\n[session]\nteams = true\n"
+	rec := &recordingClient{
+		read:    client.Workspace{ID: "w", RawTOML: []byte(raw), ConfigHash: chainCreatedHash},
+		created: client.Workspace{ID: "w", ConfigHash: chainAddedHash},
+	}
+	m := NewMutator(func() MutatorClient { return rec })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Stop()
+
+	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: "new", ExpectedHash: "h0"})
+	res := waitResult(t, m)
+	if res.Err != nil {
+		t.Fatalf("the rename failed: %v", res.Err)
+	}
+	if len(rec.calls) != 2 || rec.calls[0] != "read" || rec.calls[1] != "save-config" {
+		t.Fatalf("client calls = %v, want read then save-config", rec.calls)
+	}
+	if want := "# tier three\nname = \"new\"\n[session]\nteams = true\n"; string(rec.savedTOML) != want {
+		t.Fatalf("saved TOML = %q, want %q", rec.savedTOML, want)
+	}
+	if rec.savedHash != chainCreatedHash {
+		t.Fatalf("saved hash = %q, want the read's %q", rec.savedHash, chainCreatedHash)
+	}
+	if res.NewHash != chainAddedHash {
+		t.Fatalf("NewHash = %q, want %q", res.NewHash, chainAddedHash)
+	}
+
+	// A failed read stops before any config post.
+	rec.calls, rec.err = nil, errUnknownMutation
+	m.Do(&Mutation{Kind: MutRename, WorkspaceID: "w", Name: "new", ExpectedHash: "h0"})
+	res = waitResult(t, m)
+	if !errors.Is(res.Err, errUnknownMutation) || res.NewHash != "" || len(rec.calls) != 1 {
+		t.Fatalf("failed read = (calls %v, err %v, hash %q), want one call, the error, no hash", rec.calls, res.Err, res.NewHash)
 	}
 }

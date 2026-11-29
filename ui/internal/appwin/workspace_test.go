@@ -43,7 +43,9 @@ func (r *recordingReader) RequestWorkspace(id string, gen uint64) {
 // recordingMutatorClient records the workspace calls the mutator reaches.
 // A create answers with createRes; each add answers with its place in
 // addRes and addErrs (an index past the end succeeds), so the chain tests
-// script a failure at an exact row.
+// script a failure at an exact row. The settings-dialog chain scripts its
+// rename through readRes/renameRes and its root changes through
+// removeRes/updateRes with their own failures.
 type recordingMutatorClient struct {
 	calls     []workspace.Mutation
 	err       error
@@ -51,6 +53,12 @@ type recordingMutatorClient struct {
 	addRes    []client.Workspace
 	addErrs   []error
 	addN      int
+	readRes   client.Workspace
+	renameRes client.Workspace
+	renameErr error
+	removeRes client.Workspace
+	updateRes client.Workspace
+	updateErr error
 }
 
 func (r *recordingMutatorClient) CreateWorkspace(_ context.Context, _ string) (client.Workspace, error) {
@@ -72,14 +80,27 @@ func (r *recordingMutatorClient) AddRoot(_ context.Context, id, name, path, acce
 	return res, err
 }
 
-func (r *recordingMutatorClient) RemoveRoot(_ context.Context, id, name, hash string) error {
+func (r *recordingMutatorClient) RemoveRoot(_ context.Context, id, name, hash string) (client.Workspace, error) {
 	r.calls = append(r.calls, workspace.Mutation{Kind: workspace.MutRemoveRoot, WorkspaceID: id, Name: name, ExpectedHash: hash})
-	return r.err
+	return r.removeRes, r.err
 }
 
-func (r *recordingMutatorClient) UpdateRoot(_ context.Context, id, name, newName, path, access, hash string) error {
+func (r *recordingMutatorClient) UpdateRoot(_ context.Context, id, name, newName, path, access, hash string) (client.Workspace, error) {
 	r.calls = append(r.calls, workspace.Mutation{Kind: workspace.MutUpdateRoot, WorkspaceID: id, Name: name, NewName: newName, Path: path, Access: access, ExpectedHash: hash})
-	return r.err
+	return r.updateRes, r.updateErr
+}
+
+func (r *recordingMutatorClient) Workspace(_ context.Context, id string) (client.Workspace, error) {
+	ws := r.readRes
+	if ws.ID == "" {
+		ws.ID = id
+	}
+	return ws, r.err
+}
+
+func (r *recordingMutatorClient) UpdateWorkspaceConfig(_ context.Context, id string, _ []byte, hash string) (client.Workspace, error) {
+	r.calls = append(r.calls, workspace.Mutation{Kind: workspace.MutRename, WorkspaceID: id, ExpectedHash: hash})
+	return r.renameRes, r.renameErr
 }
 
 func (r *recordingMutatorClient) DeleteWorkspace(_ context.Context, id, hash, confirm string) error {
@@ -288,7 +309,7 @@ func TestDeleteWorkspaceNeedsTheName(t *testing.T) {
 func TestRootDialogValidatesAndShowsTheHostAnswerInline(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
-	rec := &recordingMutatorClient{err: errRootInvalid}
+	rec := &recordingMutatorClient{updateErr: errRootInvalid}
 	startTestMutator(t, sc, rec)
 	feedSnapshot(sc, topicSnapshot(t, []workspace.Summary{{ID: "w1", Name: "A"}}))
 	det := wsTestDetail(nil)
@@ -324,7 +345,7 @@ func TestRootDialogValidatesAndShowsTheHostAnswerInline(t *testing.T) {
 	}
 
 	// A success closes the dialog.
-	rec.err = nil
+	rec.updateErr = nil
 	sc.dlg.root.submit(sc)
 	res = waitMutResult(t, sc.wsMut)
 	sc.update(nil, nil, nil, []workspace.MutResult{res})
@@ -383,14 +404,14 @@ func TestDetailDropClosesOpenWorkspaceDialogAndRearmsRead(t *testing.T) {
 	sc.workspaces.ApplyDetail(det)
 	sc.update(nil, nil, nil, nil)
 
-	sc.dlg.root.openAdd(sc, det)
-	if !sc.dlg.root.dialog.IsOpen() {
-		t.Fatal("the root dialog did not open")
+	sc.dlg.set.openFor(sc, det)
+	if !sc.dlg.set.dialog.IsOpen() {
+		t.Fatal("the settings dialog did not open")
 	}
 	beforeReads := len(reads.details)
 	feedEvent(sc, workspace.EventConfigChanged, topicSummary(t, workspace.Summary{ID: "w1", Name: "A", ConfigRevision: 2}))
-	if sc.dlg.root.dialog.IsOpen() {
-		t.Fatal("the root dialog stayed open after its detail was dropped")
+	if sc.dlg.set.dialog.IsOpen() {
+		t.Fatal("the settings dialog stayed open after its detail was dropped")
 	}
 	if len(reads.details) != beforeReads+1 {
 		t.Fatalf("detail reads = %d, want re-arm after detail drop", len(reads.details))
@@ -413,9 +434,10 @@ func TestDialogsBlockMutationsWithEmptyHash(t *testing.T) {
 	startTestMutator(t, sc, rec)
 	emptyDet := &workspace.Detail{ID: "w1", Name: "ws-w1", ConfigHash: ""}
 
-	sc.dlg.root.openAdd(sc, emptyDet)
-	sc.dlg.root.folders.addPath("/repo")
-	sc.dlg.root.submit(sc)
+	sc.dlg.set.openFor(sc, emptyDet)
+	sc.dlg.set.folders.addPath("/repo")
+	sc.dlg.set.name.SetText("renamed")
+	sc.dlg.set.submit(sc)
 
 	sc.dlg.del.openFor(emptyDet)
 	sc.dlg.del.name.SetText("ws-w1")

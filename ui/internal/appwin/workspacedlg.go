@@ -13,12 +13,13 @@ import (
 	"github.com/syurodev/fugue/ui/internal/workspace"
 )
 
-// The workspace dialogs (F10.14): create a workspace, add or edit a root,
-// delete a workspace after its name is typed again, and the Q-64 card for an
-// out-of-band policy change. Each is one kit Dialog; the window's single
-// dialog slot holds whichever is open, so at most one draws per frame and
-// kit refuses a second one while one is up. Every mutation rides the
-// workspace mutator; the result lands back in apply.
+// The workspace dialogs (F10.14, FUG-120): create a workspace, edit a root,
+// the workspace's settings, delete a workspace after its name is typed
+// again, and the Q-64 card for an out-of-band policy change. Each is one kit
+// Dialog; the window's single dialog slot holds whichever is open, so at
+// most one draws per frame and kit refuses a second one while one is up.
+// Every mutation rides the workspace mutator; the result lands back in
+// apply.
 
 // errDialogNeedsDetail is the static cause behind an action whose workspace
 // detail the app has not read yet; it is wrapped, never constructed, at the
@@ -30,6 +31,7 @@ var errDialogNeedsDetail = errors.New("the workspace detail has not been read ye
 type workspaceDialogs struct {
 	create createDialog
 	root   rootDialog
+	set    settingsDialog
 	del    deleteDialog
 	rmRoot removeRootDialog
 	policy policyDialog
@@ -40,6 +42,7 @@ func newWorkspaceDialogs() *workspaceDialogs {
 	return &workspaceDialogs{
 		create: newCreateDialog(),
 		root:   newRootDialog(),
+		set:    newSettingsDialog(),
 		del:    newDeleteDialog(),
 		rmRoot: newRemoveRootDialog(),
 		policy: newPolicyDialog(),
@@ -49,8 +52,8 @@ func newWorkspaceDialogs() *workspaceDialogs {
 // anyOpen reports whether any workspace dialog is on screen, so the shell's
 // Escape does not act beneath it (§7).
 func (d *workspaceDialogs) anyOpen() bool {
-	return d.root.dialog.IsOpen() || d.del.dialog.IsOpen() || d.rmRoot.dialog.IsOpen() || d.policy.dialog.IsOpen() ||
-		d.create.dialog.IsOpen()
+	return d.root.dialog.IsOpen() || d.set.dialog.IsOpen() || d.del.dialog.IsOpen() || d.rmRoot.dialog.IsOpen() ||
+		d.policy.dialog.IsOpen() || d.create.dialog.IsOpen()
 }
 
 // layout draws the open dialog over the window; every dialog lays itself out
@@ -58,27 +61,37 @@ func (d *workspaceDialogs) anyOpen() bool {
 func (d *workspaceDialogs) layout(env *kit.Env, gtx *layout.Context, sc *screens) {
 	d.create.layout(env, gtx, sc)
 	d.root.layout(env, gtx, sc)
+	d.set.layout(env, gtx, sc)
 	d.del.layout(env, gtx, sc)
 	d.rmRoot.layout(env, gtx, sc)
 	d.policy.layout(env, gtx, sc)
 }
 
-// apply folds one mutation result into the dialog it came from. An add
-// result belongs to the create dialog's chain while that chain runs — only
-// one workspace dialog is open at a time, and the mutator answers one post
-// at a time.
+// apply folds one mutation result into the dialog it came from. An add or
+// update result belongs to the create dialog's chain while that chain runs,
+// and to the settings dialog while it is open — only one workspace dialog is
+// open at a time, and the mutator answers one post at a time.
 func (d *workspaceDialogs) apply(sc *screens, res *workspace.MutResult) {
 	switch res.Mutation.Kind {
 	case workspace.MutCreate:
 		d.create.applied(sc, res)
 	case workspace.MutAddRoot, workspace.MutUpdateRoot:
-		if d.create.chain.on {
+		switch {
+		case d.create.chain.on:
 			d.create.applied(sc, res)
-		} else {
-			d.root.applied(sc, res)
+		case d.set.dialog.IsOpen():
+			d.set.applied(sc, res)
+		default:
+			d.root.applied(res)
 		}
 	case workspace.MutRemoveRoot:
-		d.rmRoot.applied(res)
+		if d.set.dialog.IsOpen() {
+			d.set.applied(sc, res)
+		} else {
+			d.rmRoot.applied(res)
+		}
+	case workspace.MutRename:
+		d.set.applied(sc, res)
 	case workspace.MutDelete:
 		d.del.applied(res)
 	case workspace.MutConfirmPolicy, workspace.MutRejectPolicy:

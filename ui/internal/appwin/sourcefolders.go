@@ -3,6 +3,7 @@ package appwin
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/syurodev/fugue/pkg/client"
@@ -39,8 +40,13 @@ type sourceFolders struct {
 	picking bool
 	picker  *folderpicker.Picker
 	// onRemove is the dialog's remove step: it keeps the add chain pointing
-	// at the row that took the removed one's place.
+	// at the row that took the removed one's place, or asks before removing
+	// an existing root (FUG-120). Nil removes the row outright.
 	onRemove func(i int)
+	// rowExtra draws the settings dialog's per-row block under a row — the
+	// removal confirmation, or the removed marker with Undo (FUG-120). Nil
+	// in the create and add dialogs.
+	rowExtra func(env *kit.Env, s *folderStack, i int, row *sourceRow)
 	// roots are the workspace's existing roots: duplicates against them are
 	// refused and their names count for the uniqueness suffix. Empty in the
 	// create dialog, whose workspace does not exist yet.
@@ -48,13 +54,25 @@ type sourceFolders struct {
 }
 
 // sourceRow is one row's long-lived state: the folder's path, the
-// inline-editable root name, the access pick and the remove button.
+// inline-editable root name, the access pick and the remove button. An
+// existing root's row carries its origin, so the settings dialog can tell a
+// rename or an access change from an add, and confirm before it marks the
+// row removed (FUG-120).
 type sourceRow struct {
 	path      string
 	name      *kit.TextFieldState
 	access    *kit.SelectState
 	accessSel string
 	rm        *kit.IconButtonState
+	// origin is the workspace root the row prefills from; nil is a new row
+	// the save will add. removed marks a confirmed removal, applied when the
+	// dialog saves; confirming marks the inline confirmation those rows ask
+	// first. confirmRm, keep and undo are the block's buttons, built lazily.
+	origin      *workspace.Root
+	removed     bool
+	confirming  bool
+	confirmRm   *kit.ButtonState
+	keep, undo  *kit.ButtonState
 	// err is the host's typed answer when this row's add failed: the repair
 	// prompt rides the row it belongs to.
 	err string
@@ -88,15 +106,70 @@ func (f *sourceFolders) reset(roots []workspace.Root) {
 	f.picking = false
 }
 
+// seed clears the list and prefills one row per workspace root (FUG-120):
+// the settings dialog edits the workspace's roots in place, so every row
+// carries its origin and the roots are the duplicate context until a row's
+// removal is confirmed.
+func (f *sourceFolders) seed(roots []workspace.Root) {
+	f.reset(nil)
+	for _, root := range roots {
+		origin := root
+		row := &sourceRow{
+			path:      origin.Path,
+			accessSel: origin.Access,
+			origin:    &origin,
+			name:      kit.NewTextFieldState(),
+			access:    kit.NewSelectState(),
+			rm:        kit.NewIconButtonState(),
+		}
+		row.name.SetText(origin.Name)
+		f.rows = append(f.rows, row)
+	}
+	f.roots = slices.Clone(roots)
+}
+
+// syncRoots rebuilds the duplicate context from the rows' origins, dropping
+// the roots whose removal is confirmed: their paths and names are free again
+// (FUG-120).
+func (f *sourceFolders) syncRoots() {
+	f.roots = f.roots[:0]
+	for _, row := range f.rows {
+		if row.origin != nil && !row.removed {
+			f.roots = append(f.roots, *row.origin)
+		}
+	}
+}
+
+// markRemoved records a confirmed removal of an existing root's row: the row
+// stays in the list until the dialog saves, and its root leaves the
+// duplicate context at once (FUG-120).
+func (f *sourceFolders) markRemoved(i int) {
+	if i < 0 || i >= len(f.rows) {
+		return
+	}
+	f.rows[i].removed, f.rows[i].confirming = true, false
+	f.syncRoots()
+}
+
+// undoRemoved restores a row whose removal was confirmed but not saved.
+func (f *sourceFolders) undoRemoved(i int) {
+	if i < 0 || i >= len(f.rows) {
+		return
+	}
+	f.rows[i].removed = false
+	f.syncRoots()
+}
+
 // addPath appends the folder as a row named after it, refusing a path the
-// list or the workspace already holds.
+// list or the workspace already holds. A confirmed-removal row's path is
+// free: its root leaves the workspace when the dialog saves.
 func (f *sourceFolders) addPath(path string) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return
 	}
 	for _, row := range f.rows {
-		if row.path == path {
+		if !row.removed && row.path == path {
 			f.refused = "That folder is already in the list."
 			return
 		}
@@ -139,11 +212,14 @@ func accessOptions() []kit.SelectOption {
 }
 
 // uniqueName suffixes the base with the smallest number that frees it within
-// the workspace: the list's names plus its existing roots'.
+// the workspace: the list's live rows plus its existing roots'. A confirmed
+// removal frees its name at once (FUG-120).
 func (f *sourceFolders) uniqueName(base string) string {
 	taken := make(map[string]bool, len(f.rows)+len(f.roots))
 	for _, row := range f.rows {
-		taken[row.name.Text()] = true
+		if !row.removed {
+			taken[row.name.Text()] = true
+		}
 	}
 	for _, root := range f.roots {
 		taken[root.Name] = true
