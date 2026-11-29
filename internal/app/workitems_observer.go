@@ -142,8 +142,51 @@ func (o *workItemsObserver) processObservation(ctx context.Context, ev *workItem
 		return
 	}
 
-	// ObservePR (FUG-78): PR title and head branch linking (source=pr) hooks here.
 	o.dispatchObservation(ctx, &sess, ws, &eff, known, &ev.item)
+}
+
+// ObservePR inspects a PR's head branch and title for work-item keys and creates
+// soft links (target_kind=pr, source=pr) to matching items (task-hub §5, §6.3).
+func (o *workItemsObserver) ObservePR(ctx context.Context, workspaceID string, pr *workitems.PullRequest) {
+	if o == nil || pr == nil || pr.Repo == "" || pr.Number <= 0 || strings.TrimSpace(workspaceID) == "" {
+		return
+	}
+	eff, ws, err := o.workspaces.domain.GetEffectiveConfig(ctx, workspaceID, nil)
+	if err != nil {
+		o.recordError(ctx, "", err)
+		return
+	}
+	known, err := o.buildKnownProjects(ctx, workspaceID, ws.Name, &eff)
+	if err != nil {
+		o.recordError(ctx, "", err)
+		return
+	}
+	matches := collectPRKeyMatches(pr, known, eff.Workitems.Jira.Sites)
+	targetRef := workitems.PRTargetRef(pr.Repo, pr.Number)
+	for _, m := range matches {
+		itemID, resolved := o.resolveMatch(ctx, workspaceID, &eff, m, true)
+		if !resolved {
+			continue
+		}
+		o.applyLink(ctx, "", itemID, workitems.TargetPR, targetRef, workitems.LinkSourcePR, workitems.LinkStateLinked)
+	}
+}
+
+func collectPRKeyMatches(pr *workitems.PullRequest, known *workitems.KnownProjects, sites []string) []workitems.KeyMatch {
+	seen := make(map[string]struct{})
+	var out []workitems.KeyMatch
+	appendMatches := func(matches []workitems.KeyMatch) {
+		for _, m := range matches {
+			if _, ok := seen[m.Key]; ok {
+				continue
+			}
+			seen[m.Key] = struct{}{}
+			out = append(out, m)
+		}
+	}
+	appendMatches(workitems.DetectKeys(pr.HeadRefName, known, nil))
+	appendMatches(workitems.DetectKeys(pr.Title, known, sites))
+	return out
 }
 
 func (o *workItemsObserver) dispatchObservation(

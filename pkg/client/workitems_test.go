@@ -44,6 +44,7 @@ type fakeWorkItemService struct {
 	statusReq  *workitemsv1.SetLocalStatusRequest
 	archiveReq *workitemsv1.ArchiveWorkItemRequest
 	restoreReq *workitemsv1.RestoreWorkItemRequest
+	refreshReq *workitemsv1.RefreshWorkItemsRequest
 	writeErr   error
 }
 
@@ -148,6 +149,17 @@ func sampleProtoWorkItem(rev uint64, status workitemsv1.WorkItemStatusCategory, 
 				Status: "in_progress",
 			}},
 		}},
+		PullRequests: []*workitemsv1.WorkItemPullRequest{{
+			Repo:           "acme/repo",
+			Number:         42,
+			Url:            "https://github.com/acme/repo/pull/42",
+			Title:          "PAY-1: Ship host API",
+			State:          "open",
+			Draft:          false,
+			ReviewDecision: "approved",
+			CombinedCi:     workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_SUCCESS,
+			UpdatedAt:      now,
+		}},
 	}
 }
 
@@ -166,15 +178,24 @@ func (f *fakeWorkItemService) ListWorkItems(_ context.Context, req *connect.Requ
 			CreatedAt:      now,
 			UpdatedAt:      now,
 			Title:          testWorkItemTitle,
+			PullRequests: []*workitemsv1.WorkItemPullRequest{{
+				Repo:       "acme/repo",
+				Number:     42,
+				Url:        "https://github.com/acme/repo/pull/42",
+				CombinedCi: workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_SUCCESS,
+				UpdatedAt:  now,
+			}},
 		}},
-		NextCursor: "cur-2",
+		NextCursor:    "cur-2",
+		PrReaderState: workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_OK,
 	}), nil
 }
 
 func (f *fakeWorkItemService) GetWorkItem(_ context.Context, req *connect.Request[workitemsv1.GetWorkItemRequest]) (*connect.Response[workitemsv1.GetWorkItemResponse], error) {
 	f.getReq = req.Msg
 	return connect.NewResponse(&workitemsv1.GetWorkItemResponse{
-		Item: sampleProtoWorkItem(1, workitemsv1.WorkItemStatusCategory_WORK_ITEM_STATUS_CATEGORY_TODO, false),
+		Item:          sampleProtoWorkItem(1, workitemsv1.WorkItemStatusCategory_WORK_ITEM_STATUS_CATEGORY_TODO, false),
+		PrReaderState: workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_OK,
 	}), nil
 }
 
@@ -264,6 +285,14 @@ func (f *fakeWorkItemService) RestoreWorkItem(_ context.Context, req *connect.Re
 	}), nil
 }
 
+func (f *fakeWorkItemService) RefreshWorkItems(_ context.Context, req *connect.Request[workitemsv1.RefreshWorkItemsRequest]) (*connect.Response[workitemsv1.RefreshWorkItemsResponse], error) {
+	f.refreshReq = req.Msg
+	return connect.NewResponse(&workitemsv1.RefreshWorkItemsResponse{
+		Scheduled:     req.Msg.GetItemIds(),
+		PrReaderState: workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_OK,
+	}), nil
+}
+
 func serveWorkItemsFake(t *testing.T, svc *fakeWorkItemService) *client.Client {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -282,9 +311,24 @@ func TestClientWorkitemsRPCs(t *testing.T) {
 	assertClientWorkitemsCreateAndLink(t, ctx, c, svc)
 	assertClientWorkitemsRootsStepsNote(t, ctx, c, svc)
 	assertClientWorkitemsStatusAndArchive(t, ctx, c)
+	assertClientWorkitemsRefresh(t, ctx, c, svc)
+}
+
+func assertClientWorkitemsRefresh(t *testing.T, ctx context.Context, c *client.Client, svc *fakeWorkItemService) {
+	t.Helper()
+	res, err := c.RefreshWorkItems(ctx, []string{testWorkItemID})
+	if err != nil || len(res.Scheduled) != 1 || res.PRReaderState != client.WorkItemPRReaderStateOK || len(svc.refreshReq.GetItemIds()) != 1 {
+		t.Fatalf("RefreshWorkItems = (%+v, %v)", res, err)
+	}
 }
 
 func assertClientWorkitemsListAndGet(t *testing.T, ctx context.Context, c *client.Client, svc *fakeWorkItemService) {
+	t.Helper()
+	assertClientWorkitemsList(t, ctx, c, svc)
+	assertClientWorkitemsGet(t, ctx, c)
+}
+
+func assertClientWorkitemsList(t *testing.T, ctx context.Context, c *client.Client, svc *fakeWorkItemService) {
 	t.Helper()
 	page, err := c.ListWorkItems(ctx, &client.ListWorkItemsInput{
 		WorkspaceID:     testWorkspaceID,
@@ -297,15 +341,19 @@ func assertClientWorkitemsListAndGet(t *testing.T, ctx context.Context, c *clien
 	if err != nil {
 		t.Fatalf("ListWorkItems: %v", err)
 	}
-	if len(page.Items) != 1 || page.NextCursor != "cur-2" || svc.listReq.GetView() != workitemsv1.WorkItemListView_WORK_ITEM_LIST_VIEW_MINE {
+	if len(page.Items) != 1 || page.NextCursor != "cur-2" || page.PRReaderState != client.WorkItemPRReaderStateOK || len(page.Items[0].PullRequests) != 1 || svc.listReq.GetView() != workitemsv1.WorkItemListView_WORK_ITEM_LIST_VIEW_MINE {
 		t.Fatalf("ListWorkItems mismatch: page=%+v req=%+v", page, svc.listReq)
 	}
+}
 
+func assertClientWorkitemsGet(t *testing.T, ctx context.Context, c *client.Client) {
+	t.Helper()
 	got, err := c.GetWorkItem(ctx, testWorkItemID)
 	if err != nil {
 		t.Fatalf("GetWorkItem: %v", err)
 	}
-	if got.ItemID != testWorkItemID || got.Key != testWorkItemKey || len(got.Steps) != 1 || got.Note == nil || len(got.SessionPlans) != 1 {
+	if got.ItemID != testWorkItemID || got.Key != testWorkItemKey || len(got.Steps) != 1 || got.Note == nil || len(got.SessionPlans) != 1 ||
+		len(got.PullRequests) != 1 || got.PullRequests[0].CombinedCI != client.WorkItemCombinedCISuccess || got.PRReaderState != client.WorkItemPRReaderStateOK {
 		t.Fatalf("GetWorkItem = %+v", got)
 	}
 }

@@ -12,7 +12,67 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/workitems/v1/workitems.proto.
  */
 export const file_fugue_workitems_v1_workitems: GenFile = /*@__PURE__*/
-  fileDesc("CiJmdWd1ZS93b3JraXRlbXMvdjEvd29ya2l0ZW1zLnByb3RvEhJmdWd1ZS53b3JraXRlbXMudjEi6gIKEFdvcmtJdGVtU25hcHNob3QSOgoGc291cmNlGAEgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU25hcHNob3RTb3VyY2USEwoLc3RhdHVzX25hbWUYAiABKAkSQwoPc3RhdHVzX2NhdGVnb3J5GAMgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RhdHVzQ2F0ZWdvcnkSLgoKZmV0Y2hlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFdGl0bGUYBSABKAkSEAoIYXNzaWduZWUYBiABKAkSQAoGZmllbGRzGAcgAygLMjAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU25hcHNob3QuRmllbGRzRW50cnkaLQoLRmllbGRzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLOAgoMV29ya0l0ZW1MaW5rEg8KB2xpbmtfaWQYASABKAkSDwoHaXRlbV9pZBgCIAEoCRI/Cgt0YXJnZXRfa2luZBgDIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmtUYXJnZXRLaW5kEhIKCnRhcmdldF9yZWYYBCABKAkSNgoGc291cmNlGAUgASgOMiYuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGlua1NvdXJjZRI0CgVzdGF0ZRgGIAEoDjIlLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmtTdGF0ZRIsCghmaXJzdF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoHbGFzdF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiUAoMV29ya0l0ZW1TdGVwEg8KB3N0ZXBfaWQYASABKAkSEAoIcG9zaXRpb24YAiABKAUSDAoEZG9uZRgDIAEoCBIPCgdjb250ZW50GAQgASgJIkMKEVdvcmtJdGVtU3RlcElucHV0Eg8KB3N0ZXBfaWQYASABKAkSDAoEZG9uZRgCIAEoCBIPCgdjb250ZW50GAMgASgJIjIKDFdvcmtJdGVtTm90ZRIQCghyZXZpc2lvbhgBIAEoBBIQCghtYXJrZG93bhgCIAEoCSJEChFXb3JrSXRlbVJvb3RJbnB1dBIRCglyb290X25hbWUYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZhY2Nlc3MYAyABKAkiLwoPU2Vzc2lvblBsYW5TdGVwEgwKBHRleHQYASABKAkSDgoGc3RhdHVzGAIgASgJIpYBCgtTZXNzaW9uUGxhbhISCgpzZXNzaW9uX2lkGAEgASgJEg8KB2l0ZW1faWQYAiABKAkSLgoKdXBkYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoFc3RlcHMYBCADKAsyIy5mdWd1ZS53b3JraXRlbXMudjEuU2Vzc2lvblBsYW5TdGVwIvoDCg9Xb3JrSXRlbVN1bW1hcnkSDwoHaXRlbV9pZBgBIAEoCRIuCgRraW5kGAIgASgOMiAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtS2luZBIUCgxleHRlcm5hbF9rZXkYAyABKAkSFQoNZXh0ZXJuYWxfc2l0ZRgEIAEoCRIRCglib2FyZF9rZXkYBSABKAkSCwoDa2V5GAYgASgJEhQKDHdvcmtzcGFjZV9pZBgHIAEoCRJDCg9zdGF0dXNfY2F0ZWdvcnkYCCABKA4yKi5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TdGF0dXNDYXRlZ29yeRIvCgthcmNoaXZlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEAoIcmV2aXNpb24YCiABKAQSLgoKY3JlYXRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMdmF1bHRfbG9ja2VkGA0gASgIEg0KBXRpdGxlGA4gASgJEjYKCHNuYXBzaG90GA8gASgLMiQuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU25hcHNob3QizAUKCFdvcmtJdGVtEg8KB2l0ZW1faWQYASABKAkSLgoEa2luZBgCIAEoDjIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUtpbmQSFAoMZXh0ZXJuYWxfa2V5GAMgASgJEhUKDWV4dGVybmFsX3NpdGUYBCABKAkSEQoJYm9hcmRfa2V5GAUgASgJEgsKA2tleRgGIAEoCRIUCgx3b3Jrc3BhY2VfaWQYByABKAkSQwoPc3RhdHVzX2NhdGVnb3J5GAggASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RhdHVzQ2F0ZWdvcnkSLwoLYXJjaGl2ZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhAKCHJldmlzaW9uGAogASgEEi4KCmNyZWF0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDHZhdWx0X2xvY2tlZBgNIAEoCBINCgV0aXRsZRgOIAEoCRINCgVyb290cxgPIAMoCRI2CghzbmFwc2hvdBgQIAEoCzIkLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVNuYXBzaG90Ei8KBWxpbmtzGBEgAygLMiAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGluaxIvCgVzdGVwcxgSIAMoCzIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVN0ZXASLgoEbm90ZRgTIAEoCzIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbU5vdGUSNgoNc2Vzc2lvbl9wbGFucxgUIAMoCzIfLmZ1Z3VlLndvcmtpdGVtcy52MS5TZXNzaW9uUGxhbiLeAQoUTGlzdFdvcmtJdGVtc1JlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEkMKD3N0YXR1c19jYXRlZ29yeRgCIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVN0YXR1c0NhdGVnb3J5EhgKEGluY2x1ZGVfYXJjaGl2ZWQYAyABKAgSMgoEdmlldxgEIAEoDjIkLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpc3RWaWV3Eg4KBmN1cnNvchgFIAEoCRINCgVsaW1pdBgGIAEoBSJgChVMaXN0V29ya0l0ZW1zUmVzcG9uc2USMgoFaXRlbXMYASADKAsyIy5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TdW1tYXJ5EhMKC25leHRfY3Vyc29yGAIgASgJIiUKEkdldFdvcmtJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJIkEKE0dldFdvcmtJdGVtUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSKaAQoaQ3JlYXRlTG9jYWxXb3JrSXRlbVJlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDQoFdGl0bGUYAyABKAkSQwoPc3RhdHVzX2NhdGVnb3J5GAQgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RhdHVzQ2F0ZWdvcnkiSQobQ3JlYXRlTG9jYWxXb3JrSXRlbVJlc3BvbnNlEioKBGl0ZW0YASABKAsyHC5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW0ivQEKE0xpbmtXb3JrSXRlbVJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKB2l0ZW1faWQYAiABKAlIABINCgNrZXkYAyABKAlIABINCgN1cmwYBCABKAlIABI/Cgt0YXJnZXRfa2luZBgFIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmtUYXJnZXRLaW5kEhIKCnRhcmdldF9yZWYYBiABKAlCCgoIaXRlbV9yZWYiRgoUTGlua1dvcmtJdGVtUmVzcG9uc2USLgoEbGluaxgBIAEoCzIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmsiegoSRGlzbWlzc0xpbmtSZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSPwoLdGFyZ2V0X2tpbmQYAiABKA4yKi5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1MaW5rVGFyZ2V0S2luZBISCgp0YXJnZXRfcmVmGAMgASgJIkUKE0Rpc21pc3NMaW5rUmVzcG9uc2USLgoEbGluaxgBIAEoCzIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmsiewoXU2V0V29ya0l0ZW1Sb290c1JlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoBBI0CgVyb290cxgDIAMoCzIlLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVJvb3RJbnB1dCJGChhTZXRXb3JrSXRlbVJvb3RzUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSJ2ChJVcGRhdGVTdGVwc1JlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoBBI0CgVzdGVwcxgDIAMoCzIlLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVN0ZXBJbnB1dCJBChNVcGRhdGVTdGVwc1Jlc3BvbnNlEioKBGl0ZW0YASABKAsyHC5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW0iUQoRVXBkYXRlTm90ZVJlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoBBIQCghtYXJrZG93bhgDIAEoCSJEChJVcGRhdGVOb3RlUmVzcG9uc2USLgoEbm90ZRgBIAEoCzIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbU5vdGUiiAEKFVNldExvY2FsU3RhdHVzUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgEEkMKD3N0YXR1c19jYXRlZ29yeRgDIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVN0YXR1c0NhdGVnb3J5IkQKFlNldExvY2FsU3RhdHVzUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSJEChZBcmNoaXZlV29ya0l0ZW1SZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKAQiRQoXQXJjaGl2ZVdvcmtJdGVtUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSJEChZSZXN0b3JlV29ya0l0ZW1SZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKAQiRQoXUmVzdG9yZVdvcmtJdGVtUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSphCgxXb3JrSXRlbUtpbmQSHgoaV09SS19JVEVNX0tJTkRfVU5TUEVDSUZJRUQQABIXChNXT1JLX0lURU1fS0lORF9KSVJBEAESGAoUV09SS19JVEVNX0tJTkRfTE9DQUwQAiq2AQoWV29ya0l0ZW1TdGF0dXNDYXRlZ29yeRIpCiVXT1JLX0lURU1fU1RBVFVTX0NBVEVHT1JZX1VOU1BFQ0lGSUVEEAASIgoeV09SS19JVEVNX1NUQVRVU19DQVRFR09SWV9UT0RPEAESKQolV09SS19JVEVNX1NUQVRVU19DQVRFR09SWV9JTl9QUk9HUkVTUxACEiIKHldPUktfSVRFTV9TVEFUVVNfQ0FURUdPUllfRE9ORRADKnIKEFdvcmtJdGVtTGlzdFZpZXcSIwofV09SS19JVEVNX0xJU1RfVklFV19VTlNQRUNJRklFRBAAEhsKF1dPUktfSVRFTV9MSVNUX1ZJRVdfQUxMEAESHAoYV09SS19JVEVNX0xJU1RfVklFV19NSU5FEAIqkgEKFldvcmtJdGVtU25hcHNob3RTb3VyY2USKQolV09SS19JVEVNX1NOQVBTSE9UX1NPVVJDRV9VTlNQRUNJRklFRBAAEiMKH1dPUktfSVRFTV9TTkFQU0hPVF9TT1VSQ0VfT0FVVEgQARIoCiRXT1JLX0lURU1fU05BUFNIT1RfU09VUkNFX1RSQU5TQ1JJUFQQAirbAQoWV29ya0l0ZW1MaW5rVGFyZ2V0S2luZBIqCiZXT1JLX0lURU1fTElOS19UQVJHRVRfS0lORF9VTlNQRUNJRklFRBAAEiYKIldPUktfSVRFTV9MSU5LX1RBUkdFVF9LSU5EX1NFU1NJT04QARIjCh9XT1JLX0lURU1fTElOS19UQVJHRVRfS0lORF9URUFNEAISJQohV09SS19JVEVNX0xJTktfVEFSR0VUX0tJTkRfQlJBTkNIEAMSIQodV09SS19JVEVNX0xJTktfVEFSR0VUX0tJTkRfUFIQBCrUAgoSV29ya0l0ZW1MaW5rU291cmNlEiUKIVdPUktfSVRFTV9MSU5LX1NPVVJDRV9VTlNQRUNJRklFRBAAEiAKHFdPUktfSVRFTV9MSU5LX1NPVVJDRV9QUk9NUFQQARIiCh5XT1JLX0lURU1fTElOS19TT1VSQ0VfTUNQX1JFQUQQAhIgChxXT1JLX0lURU1fTElOS19TT1VSQ0VfQlJBTkNIEAMSHAoYV09SS19JVEVNX0xJTktfU09VUkNFX1BSEAQSIQodV09SS19JVEVNX0xJTktfU09VUkNFX01FTlRJT04QBRIgChxXT1JLX0lURU1fTElOS19TT1VSQ0VfTUFOVUFMEAYSJwojV09SS19JVEVNX0xJTktfU09VUkNFX1RFQU1fUFJPUE9TQUwQBxIjCh9XT1JLX0lURU1fTElOS19TT1VSQ0VfVEVBTV9UQVNLEAgqogEKEVdvcmtJdGVtTGlua1N0YXRlEiQKIFdPUktfSVRFTV9MSU5LX1NUQVRFX1VOU1BFQ0lGSUVEEAASHwobV09SS19JVEVNX0xJTktfU1RBVEVfTElOS0VEEAESIgoeV09SS19JVEVNX0xJTktfU1RBVEVfU1VHR0VTVEVEEAISIgoeV09SS19JVEVNX0xJTktfU1RBVEVfRElTTUlTU0VEEAMy/wgKD1dvcmtJdGVtU2VydmljZRJkCg1MaXN0V29ya0l0ZW1zEiguZnVndWUud29ya2l0ZW1zLnYxLkxpc3RXb3JrSXRlbXNSZXF1ZXN0GikuZnVndWUud29ya2l0ZW1zLnYxLkxpc3RXb3JrSXRlbXNSZXNwb25zZRJeCgtHZXRXb3JrSXRlbRImLmZ1Z3VlLndvcmtpdGVtcy52MS5HZXRXb3JrSXRlbVJlcXVlc3QaJy5mdWd1ZS53b3JraXRlbXMudjEuR2V0V29ya0l0ZW1SZXNwb25zZRJ2ChNDcmVhdGVMb2NhbFdvcmtJdGVtEi4uZnVndWUud29ya2l0ZW1zLnYxLkNyZWF0ZUxvY2FsV29ya0l0ZW1SZXF1ZXN0Gi8uZnVndWUud29ya2l0ZW1zLnYxLkNyZWF0ZUxvY2FsV29ya0l0ZW1SZXNwb25zZRJhCgxMaW5rV29ya0l0ZW0SJy5mdWd1ZS53b3JraXRlbXMudjEuTGlua1dvcmtJdGVtUmVxdWVzdBooLmZ1Z3VlLndvcmtpdGVtcy52MS5MaW5rV29ya0l0ZW1SZXNwb25zZRJeCgtEaXNtaXNzTGluaxImLmZ1Z3VlLndvcmtpdGVtcy52MS5EaXNtaXNzTGlua1JlcXVlc3QaJy5mdWd1ZS53b3JraXRlbXMudjEuRGlzbWlzc0xpbmtSZXNwb25zZRJtChBTZXRXb3JrSXRlbVJvb3RzEisuZnVndWUud29ya2l0ZW1zLnYxLlNldFdvcmtJdGVtUm9vdHNSZXF1ZXN0GiwuZnVndWUud29ya2l0ZW1zLnYxLlNldFdvcmtJdGVtUm9vdHNSZXNwb25zZRJeCgtVcGRhdGVTdGVwcxImLmZ1Z3VlLndvcmtpdGVtcy52MS5VcGRhdGVTdGVwc1JlcXVlc3QaJy5mdWd1ZS53b3JraXRlbXMudjEuVXBkYXRlU3RlcHNSZXNwb25zZRJbCgpVcGRhdGVOb3RlEiUuZnVndWUud29ya2l0ZW1zLnYxLlVwZGF0ZU5vdGVSZXF1ZXN0GiYuZnVndWUud29ya2l0ZW1zLnYxLlVwZGF0ZU5vdGVSZXNwb25zZRJnCg5TZXRMb2NhbFN0YXR1cxIpLmZ1Z3VlLndvcmtpdGVtcy52MS5TZXRMb2NhbFN0YXR1c1JlcXVlc3QaKi5mdWd1ZS53b3JraXRlbXMudjEuU2V0TG9jYWxTdGF0dXNSZXNwb25zZRJqCg9BcmNoaXZlV29ya0l0ZW0SKi5mdWd1ZS53b3JraXRlbXMudjEuQXJjaGl2ZVdvcmtJdGVtUmVxdWVzdBorLmZ1Z3VlLndvcmtpdGVtcy52MS5BcmNoaXZlV29ya0l0ZW1SZXNwb25zZRJqCg9SZXN0b3JlV29ya0l0ZW0SKi5mdWd1ZS53b3JraXRlbXMudjEuUmVzdG9yZVdvcmtJdGVtUmVxdWVzdBorLmZ1Z3VlLndvcmtpdGVtcy52MS5SZXN0b3JlV29ya0l0ZW1SZXNwb25zZULTAQoWY29tLmZ1Z3VlLndvcmtpdGVtcy52MUIOV29ya2l0ZW1zUHJvdG9QAVo/Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvd29ya2l0ZW1zL3YxO3dvcmtpdGVtc3YxogIDRldYqgISRnVndWUuV29ya2l0ZW1zLlYxygISRnVndWVcV29ya2l0ZW1zXFYx4gIeRnVndWVcV29ya2l0ZW1zXFYxXEdQQk1ldGFkYXRh6gIURnVndWU6OldvcmtpdGVtczo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("CiJmdWd1ZS93b3JraXRlbXMvdjEvd29ya2l0ZW1zLnByb3RvEhJmdWd1ZS53b3JraXRlbXMudjEi8wEKE1dvcmtJdGVtUHVsbFJlcXVlc3QSDAoEcmVwbxgBIAEoCRIOCgZudW1iZXIYAiABKAUSCwoDdXJsGAMgASgJEg0KBXRpdGxlGAQgASgJEg0KBXN0YXRlGAUgASgJEg0KBWRyYWZ0GAYgASgIEhcKD3Jldmlld19kZWNpc2lvbhgHIAEoCRI7Cgtjb21iaW5lZF9jaRgIIAEoDjImLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUNvbWJpbmVkQ0kSLgoKdXBkYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi6gIKEFdvcmtJdGVtU25hcHNob3QSOgoGc291cmNlGAEgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU25hcHNob3RTb3VyY2USEwoLc3RhdHVzX25hbWUYAiABKAkSQwoPc3RhdHVzX2NhdGVnb3J5GAMgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RhdHVzQ2F0ZWdvcnkSLgoKZmV0Y2hlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFdGl0bGUYBSABKAkSEAoIYXNzaWduZWUYBiABKAkSQAoGZmllbGRzGAcgAygLMjAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU25hcHNob3QuRmllbGRzRW50cnkaLQoLRmllbGRzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLOAgoMV29ya0l0ZW1MaW5rEg8KB2xpbmtfaWQYASABKAkSDwoHaXRlbV9pZBgCIAEoCRI/Cgt0YXJnZXRfa2luZBgDIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmtUYXJnZXRLaW5kEhIKCnRhcmdldF9yZWYYBCABKAkSNgoGc291cmNlGAUgASgOMiYuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGlua1NvdXJjZRI0CgVzdGF0ZRgGIAEoDjIlLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmtTdGF0ZRIsCghmaXJzdF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoHbGFzdF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiUAoMV29ya0l0ZW1TdGVwEg8KB3N0ZXBfaWQYASABKAkSEAoIcG9zaXRpb24YAiABKAUSDAoEZG9uZRgDIAEoCBIPCgdjb250ZW50GAQgASgJIkMKEVdvcmtJdGVtU3RlcElucHV0Eg8KB3N0ZXBfaWQYASABKAkSDAoEZG9uZRgCIAEoCBIPCgdjb250ZW50GAMgASgJIjIKDFdvcmtJdGVtTm90ZRIQCghyZXZpc2lvbhgBIAEoBBIQCghtYXJrZG93bhgCIAEoCSJEChFXb3JrSXRlbVJvb3RJbnB1dBIRCglyb290X25hbWUYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZhY2Nlc3MYAyABKAkiLwoPU2Vzc2lvblBsYW5TdGVwEgwKBHRleHQYASABKAkSDgoGc3RhdHVzGAIgASgJIpYBCgtTZXNzaW9uUGxhbhISCgpzZXNzaW9uX2lkGAEgASgJEg8KB2l0ZW1faWQYAiABKAkSLgoKdXBkYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoFc3RlcHMYBCADKAsyIy5mdWd1ZS53b3JraXRlbXMudjEuU2Vzc2lvblBsYW5TdGVwIroECg9Xb3JrSXRlbVN1bW1hcnkSDwoHaXRlbV9pZBgBIAEoCRIuCgRraW5kGAIgASgOMiAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtS2luZBIUCgxleHRlcm5hbF9rZXkYAyABKAkSFQoNZXh0ZXJuYWxfc2l0ZRgEIAEoCRIRCglib2FyZF9rZXkYBSABKAkSCwoDa2V5GAYgASgJEhQKDHdvcmtzcGFjZV9pZBgHIAEoCRJDCg9zdGF0dXNfY2F0ZWdvcnkYCCABKA4yKi5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TdGF0dXNDYXRlZ29yeRIvCgthcmNoaXZlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEAoIcmV2aXNpb24YCiABKAQSLgoKY3JlYXRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMdmF1bHRfbG9ja2VkGA0gASgIEg0KBXRpdGxlGA4gASgJEjYKCHNuYXBzaG90GA8gASgLMiQuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU25hcHNob3QSPgoNcHVsbF9yZXF1ZXN0cxgQIAMoCzInLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVB1bGxSZXF1ZXN0IowGCghXb3JrSXRlbRIPCgdpdGVtX2lkGAEgASgJEi4KBGtpbmQYAiABKA4yIC5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1LaW5kEhQKDGV4dGVybmFsX2tleRgDIAEoCRIVCg1leHRlcm5hbF9zaXRlGAQgASgJEhEKCWJvYXJkX2tleRgFIAEoCRILCgNrZXkYBiABKAkSFAoMd29ya3NwYWNlX2lkGAcgASgJEkMKD3N0YXR1c19jYXRlZ29yeRgIIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVN0YXR1c0NhdGVnb3J5Ei8KC2FyY2hpdmVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghyZXZpc2lvbhgKIAEoBBIuCgpjcmVhdGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgx2YXVsdF9sb2NrZWQYDSABKAgSDQoFdGl0bGUYDiABKAkSDQoFcm9vdHMYDyADKAkSNgoIc25hcHNob3QYECABKAsyJC5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TbmFwc2hvdBIvCgVsaW5rcxgRIAMoCzIgLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmsSLwoFc3RlcHMYEiADKAsyIC5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TdGVwEi4KBG5vdGUYEyABKAsyIC5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1Ob3RlEjYKDXNlc3Npb25fcGxhbnMYFCADKAsyHy5mdWd1ZS53b3JraXRlbXMudjEuU2Vzc2lvblBsYW4SPgoNcHVsbF9yZXF1ZXN0cxgVIAMoCzInLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVB1bGxSZXF1ZXN0It4BChRMaXN0V29ya0l0ZW1zUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSQwoPc3RhdHVzX2NhdGVnb3J5GAIgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RhdHVzQ2F0ZWdvcnkSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCBIyCgR2aWV3GAQgASgOMiQuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGlzdFZpZXcSDgoGY3Vyc29yGAUgASgJEg0KBWxpbWl0GAYgASgFIrwBChVMaXN0V29ya0l0ZW1zUmVzcG9uc2USMgoFaXRlbXMYASADKAsyIy5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TdW1tYXJ5EhMKC25leHRfY3Vyc29yGAIgASgJEkIKD3ByX3JlYWRlcl9zdGF0ZRgDIAEoDjIpLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbVBSUmVhZGVyU3RhdGUSFgoOcHJfcmVhZGVyX2hpbnQYBCABKAkiJQoSR2V0V29ya0l0ZW1SZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkinQEKE0dldFdvcmtJdGVtUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbRJCCg9wcl9yZWFkZXJfc3RhdGUYAiABKA4yKS5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1QUlJlYWRlclN0YXRlEhYKDnByX3JlYWRlcl9oaW50GAMgASgJIpoBChpDcmVhdGVMb2NhbFdvcmtJdGVtUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRJDCg9zdGF0dXNfY2F0ZWdvcnkYBCABKA4yKi5mdWd1ZS53b3JraXRlbXMudjEuV29ya0l0ZW1TdGF0dXNDYXRlZ29yeSJJChtDcmVhdGVMb2NhbFdvcmtJdGVtUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSK9AQoTTGlua1dvcmtJdGVtUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoHaXRlbV9pZBgCIAEoCUgAEg0KA2tleRgDIAEoCUgAEg0KA3VybBgEIAEoCUgAEj8KC3RhcmdldF9raW5kGAUgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGlua1RhcmdldEtpbmQSEgoKdGFyZ2V0X3JlZhgGIAEoCUIKCghpdGVtX3JlZiJGChRMaW5rV29ya0l0ZW1SZXNwb25zZRIuCgRsaW5rGAEgASgLMiAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGluayJ6ChJEaXNtaXNzTGlua1JlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCRI/Cgt0YXJnZXRfa2luZBgCIAEoDjIqLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbUxpbmtUYXJnZXRLaW5kEhIKCnRhcmdldF9yZWYYAyABKAkiRQoTRGlzbWlzc0xpbmtSZXNwb25zZRIuCgRsaW5rGAEgASgLMiAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTGluayJ7ChdTZXRXb3JrSXRlbVJvb3RzUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgEEjQKBXJvb3RzGAMgAygLMiUuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtUm9vdElucHV0IkYKGFNldFdvcmtJdGVtUm9vdHNSZXNwb25zZRIqCgRpdGVtGAEgASgLMhwuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtInYKElVwZGF0ZVN0ZXBzUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgEEjQKBXN0ZXBzGAMgAygLMiUuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RlcElucHV0IkEKE1VwZGF0ZVN0ZXBzUmVzcG9uc2USKgoEaXRlbRgBIAEoCzIcLmZ1Z3VlLndvcmtpdGVtcy52MS5Xb3JrSXRlbSJRChFVcGRhdGVOb3RlUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgEEhAKCG1hcmtkb3duGAMgASgJIkQKElVwZGF0ZU5vdGVSZXNwb25zZRIuCgRub3RlGAEgASgLMiAuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtTm90ZSKIAQoVU2V0TG9jYWxTdGF0dXNSZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKAQSQwoPc3RhdHVzX2NhdGVnb3J5GAMgASgOMiouZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtU3RhdHVzQ2F0ZWdvcnkiRAoWU2V0TG9jYWxTdGF0dXNSZXNwb25zZRIqCgRpdGVtGAEgASgLMhwuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtIkQKFkFyY2hpdmVXb3JrSXRlbVJlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoBCJFChdBcmNoaXZlV29ya0l0ZW1SZXNwb25zZRIqCgRpdGVtGAEgASgLMhwuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtIkQKFlJlc3RvcmVXb3JrSXRlbVJlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoBCJFChdSZXN0b3JlV29ya0l0ZW1SZXNwb25zZRIqCgRpdGVtGAEgASgLMhwuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtIisKF1JlZnJlc2hXb3JrSXRlbXNSZXF1ZXN0EhAKCGl0ZW1faWRzGAEgAygJIqABChhSZWZyZXNoV29ya0l0ZW1zUmVzcG9uc2USEQoJc2NoZWR1bGVkGAEgAygJEhUKDXNraXBwZWRfZnJlc2gYAiADKAkSQgoPcHJfcmVhZGVyX3N0YXRlGAMgASgOMikuZnVndWUud29ya2l0ZW1zLnYxLldvcmtJdGVtUFJSZWFkZXJTdGF0ZRIWCg5wcl9yZWFkZXJfaGludBgEIAEoCSphCgxXb3JrSXRlbUtpbmQSHgoaV09SS19JVEVNX0tJTkRfVU5TUEVDSUZJRUQQABIXChNXT1JLX0lURU1fS0lORF9KSVJBEAESGAoUV09SS19JVEVNX0tJTkRfTE9DQUwQAiq2AQoWV29ya0l0ZW1TdGF0dXNDYXRlZ29yeRIpCiVXT1JLX0lURU1fU1RBVFVTX0NBVEVHT1JZX1VOU1BFQ0lGSUVEEAASIgoeV09SS19JVEVNX1NUQVRVU19DQVRFR09SWV9UT0RPEAESKQolV09SS19JVEVNX1NUQVRVU19DQVRFR09SWV9JTl9QUk9HUkVTUxACEiIKHldPUktfSVRFTV9TVEFUVVNfQ0FURUdPUllfRE9ORRADKnIKEFdvcmtJdGVtTGlzdFZpZXcSIwofV09SS19JVEVNX0xJU1RfVklFV19VTlNQRUNJRklFRBAAEhsKF1dPUktfSVRFTV9MSVNUX1ZJRVdfQUxMEAESHAoYV09SS19JVEVNX0xJU1RfVklFV19NSU5FEAIqkgEKFldvcmtJdGVtU25hcHNob3RTb3VyY2USKQolV09SS19JVEVNX1NOQVBTSE9UX1NPVVJDRV9VTlNQRUNJRklFRBAAEiMKH1dPUktfSVRFTV9TTkFQU0hPVF9TT1VSQ0VfT0FVVEgQARIoCiRXT1JLX0lURU1fU05BUFNIT1RfU09VUkNFX1RSQU5TQ1JJUFQQAirbAQoWV29ya0l0ZW1MaW5rVGFyZ2V0S2luZBIqCiZXT1JLX0lURU1fTElOS19UQVJHRVRfS0lORF9VTlNQRUNJRklFRBAAEiYKIldPUktfSVRFTV9MSU5LX1RBUkdFVF9LSU5EX1NFU1NJT04QARIjCh9XT1JLX0lURU1fTElOS19UQVJHRVRfS0lORF9URUFNEAISJQohV09SS19JVEVNX0xJTktfVEFSR0VUX0tJTkRfQlJBTkNIEAMSIQodV09SS19JVEVNX0xJTktfVEFSR0VUX0tJTkRfUFIQBCrUAgoSV29ya0l0ZW1MaW5rU291cmNlEiUKIVdPUktfSVRFTV9MSU5LX1NPVVJDRV9VTlNQRUNJRklFRBAAEiAKHFdPUktfSVRFTV9MSU5LX1NPVVJDRV9QUk9NUFQQARIiCh5XT1JLX0lURU1fTElOS19TT1VSQ0VfTUNQX1JFQUQQAhIgChxXT1JLX0lURU1fTElOS19TT1VSQ0VfQlJBTkNIEAMSHAoYV09SS19JVEVNX0xJTktfU09VUkNFX1BSEAQSIQodV09SS19JVEVNX0xJTktfU09VUkNFX01FTlRJT04QBRIgChxXT1JLX0lURU1fTElOS19TT1VSQ0VfTUFOVUFMEAYSJwojV09SS19JVEVNX0xJTktfU09VUkNFX1RFQU1fUFJPUE9TQUwQBxIjCh9XT1JLX0lURU1fTElOS19TT1VSQ0VfVEVBTV9UQVNLEAgqogEKEVdvcmtJdGVtTGlua1N0YXRlEiQKIFdPUktfSVRFTV9MSU5LX1NUQVRFX1VOU1BFQ0lGSUVEEAASHwobV09SS19JVEVNX0xJTktfU1RBVEVfTElOS0VEEAESIgoeV09SS19JVEVNX0xJTktfU1RBVEVfU1VHR0VTVEVEEAISIgoeV09SS19JVEVNX0xJTktfU1RBVEVfRElTTUlTU0VEEAMquwEKFVdvcmtJdGVtUFJSZWFkZXJTdGF0ZRIpCiVXT1JLX0lURU1fUFJfUkVBREVSX1NUQVRFX1VOU1BFQ0lGSUVEEAASIAocV09SS19JVEVNX1BSX1JFQURFUl9TVEFURV9PSxABEigKJFdPUktfSVRFTV9QUl9SRUFERVJfU1RBVEVfR0hfTUlTU0lORxACEisKJ1dPUktfSVRFTV9QUl9SRUFERVJfU1RBVEVfR0hfTE9HR0VEX09VVBADKsQBChJXb3JrSXRlbUNvbWJpbmVkQ0kSJQohV09SS19JVEVNX0NPTUJJTkVEX0NJX1VOU1BFQ0lGSUVEEAASHgoaV09SS19JVEVNX0NPTUJJTkVEX0NJX05PTkUQARIhCh1XT1JLX0lURU1fQ09NQklORURfQ0lfU1VDQ0VTUxACEiEKHVdPUktfSVRFTV9DT01CSU5FRF9DSV9QRU5ESU5HEAMSIQodV09SS19JVEVNX0NPTUJJTkVEX0NJX0ZBSUxVUkUQBDLuCQoPV29ya0l0ZW1TZXJ2aWNlEmQKDUxpc3RXb3JrSXRlbXMSKC5mdWd1ZS53b3JraXRlbXMudjEuTGlzdFdvcmtJdGVtc1JlcXVlc3QaKS5mdWd1ZS53b3JraXRlbXMudjEuTGlzdFdvcmtJdGVtc1Jlc3BvbnNlEl4KC0dldFdvcmtJdGVtEiYuZnVndWUud29ya2l0ZW1zLnYxLkdldFdvcmtJdGVtUmVxdWVzdBonLmZ1Z3VlLndvcmtpdGVtcy52MS5HZXRXb3JrSXRlbVJlc3BvbnNlEnYKE0NyZWF0ZUxvY2FsV29ya0l0ZW0SLi5mdWd1ZS53b3JraXRlbXMudjEuQ3JlYXRlTG9jYWxXb3JrSXRlbVJlcXVlc3QaLy5mdWd1ZS53b3JraXRlbXMudjEuQ3JlYXRlTG9jYWxXb3JrSXRlbVJlc3BvbnNlEmEKDExpbmtXb3JrSXRlbRInLmZ1Z3VlLndvcmtpdGVtcy52MS5MaW5rV29ya0l0ZW1SZXF1ZXN0GiguZnVndWUud29ya2l0ZW1zLnYxLkxpbmtXb3JrSXRlbVJlc3BvbnNlEl4KC0Rpc21pc3NMaW5rEiYuZnVndWUud29ya2l0ZW1zLnYxLkRpc21pc3NMaW5rUmVxdWVzdBonLmZ1Z3VlLndvcmtpdGVtcy52MS5EaXNtaXNzTGlua1Jlc3BvbnNlEm0KEFNldFdvcmtJdGVtUm9vdHMSKy5mdWd1ZS53b3JraXRlbXMudjEuU2V0V29ya0l0ZW1Sb290c1JlcXVlc3QaLC5mdWd1ZS53b3JraXRlbXMudjEuU2V0V29ya0l0ZW1Sb290c1Jlc3BvbnNlEl4KC1VwZGF0ZVN0ZXBzEiYuZnVndWUud29ya2l0ZW1zLnYxLlVwZGF0ZVN0ZXBzUmVxdWVzdBonLmZ1Z3VlLndvcmtpdGVtcy52MS5VcGRhdGVTdGVwc1Jlc3BvbnNlElsKClVwZGF0ZU5vdGUSJS5mdWd1ZS53b3JraXRlbXMudjEuVXBkYXRlTm90ZVJlcXVlc3QaJi5mdWd1ZS53b3JraXRlbXMudjEuVXBkYXRlTm90ZVJlc3BvbnNlEmcKDlNldExvY2FsU3RhdHVzEikuZnVndWUud29ya2l0ZW1zLnYxLlNldExvY2FsU3RhdHVzUmVxdWVzdBoqLmZ1Z3VlLndvcmtpdGVtcy52MS5TZXRMb2NhbFN0YXR1c1Jlc3BvbnNlEmoKD0FyY2hpdmVXb3JrSXRlbRIqLmZ1Z3VlLndvcmtpdGVtcy52MS5BcmNoaXZlV29ya0l0ZW1SZXF1ZXN0GisuZnVndWUud29ya2l0ZW1zLnYxLkFyY2hpdmVXb3JrSXRlbVJlc3BvbnNlEmoKD1Jlc3RvcmVXb3JrSXRlbRIqLmZ1Z3VlLndvcmtpdGVtcy52MS5SZXN0b3JlV29ya0l0ZW1SZXF1ZXN0GisuZnVndWUud29ya2l0ZW1zLnYxLlJlc3RvcmVXb3JrSXRlbVJlc3BvbnNlEm0KEFJlZnJlc2hXb3JrSXRlbXMSKy5mdWd1ZS53b3JraXRlbXMudjEuUmVmcmVzaFdvcmtJdGVtc1JlcXVlc3QaLC5mdWd1ZS53b3JraXRlbXMudjEuUmVmcmVzaFdvcmtJdGVtc1Jlc3BvbnNlQtMBChZjb20uZnVndWUud29ya2l0ZW1zLnYxQg5Xb3JraXRlbXNQcm90b1ABWj9naXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS93b3JraXRlbXMvdjE7d29ya2l0ZW1zdjGiAgNGV1iqAhJGdWd1ZS5Xb3JraXRlbXMuVjHKAhJGdWd1ZVxXb3JraXRlbXNcVjHiAh5GdWd1ZVxXb3JraXRlbXNcVjFcR1BCTWV0YWRhdGHqAhRGdWd1ZTo6V29ya2l0ZW1zOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+
+/**
+ * WorkItemPullRequest holds cached GitHub PR metadata and combined CI status for one PR.
+ * Title is omitted while the vault is locked.
+ *
+ * @generated from message fugue.workitems.v1.WorkItemPullRequest
+ */
+export type WorkItemPullRequest = Message<"fugue.workitems.v1.WorkItemPullRequest"> & {
+  /**
+   * @generated from field: string repo = 1;
+   */
+  repo: string;
+
+  /**
+   * @generated from field: int32 number = 2;
+   */
+  number: number;
+
+  /**
+   * @generated from field: string url = 3;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * @generated from field: bool draft = 6;
+   */
+  draft: boolean;
+
+  /**
+   * @generated from field: string review_decision = 7;
+   */
+  reviewDecision: string;
+
+  /**
+   * @generated from field: fugue.workitems.v1.WorkItemCombinedCI combined_ci = 8;
+   */
+  combinedCi: WorkItemCombinedCI;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 9;
+   */
+  updatedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message fugue.workitems.v1.WorkItemPullRequest.
+ * Use `create(WorkItemPullRequestSchema)` to create a new message.
+ */
+export const WorkItemPullRequestSchema: GenMessage<WorkItemPullRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_workitems_v1_workitems, 0);
 
 /**
  * WorkItemSnapshot holds the latest Jira snapshot for a Jira work item.
@@ -61,7 +121,7 @@ export type WorkItemSnapshot = Message<"fugue.workitems.v1.WorkItemSnapshot"> & 
  * Use `create(WorkItemSnapshotSchema)` to create a new message.
  */
 export const WorkItemSnapshotSchema: GenMessage<WorkItemSnapshot> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 0);
+  messageDesc(file_fugue_workitems_v1_workitems, 1);
 
 /**
  * WorkItemLink is a soft many-to-many link between a work item and a session, team, branch, or PR.
@@ -115,7 +175,7 @@ export type WorkItemLink = Message<"fugue.workitems.v1.WorkItemLink"> & {
  * Use `create(WorkItemLinkSchema)` to create a new message.
  */
 export const WorkItemLinkSchema: GenMessage<WorkItemLink> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 1);
+  messageDesc(file_fugue_workitems_v1_workitems, 2);
 
 /**
  * WorkItemStep is a single user checklist item on a work item.
@@ -149,7 +209,7 @@ export type WorkItemStep = Message<"fugue.workitems.v1.WorkItemStep"> & {
  * Use `create(WorkItemStepSchema)` to create a new message.
  */
 export const WorkItemStepSchema: GenMessage<WorkItemStep> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 2);
+  messageDesc(file_fugue_workitems_v1_workitems, 3);
 
 /**
  * WorkItemStepInput describes a step when replacing a work item's checklist.
@@ -178,7 +238,7 @@ export type WorkItemStepInput = Message<"fugue.workitems.v1.WorkItemStepInput"> 
  * Use `create(WorkItemStepInputSchema)` to create a new message.
  */
 export const WorkItemStepInputSchema: GenMessage<WorkItemStepInput> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 3);
+  messageDesc(file_fugue_workitems_v1_workitems, 4);
 
 /**
  * WorkItemNote holds the markdown note attached to a work item.
@@ -202,7 +262,7 @@ export type WorkItemNote = Message<"fugue.workitems.v1.WorkItemNote"> & {
  * Use `create(WorkItemNoteSchema)` to create a new message.
  */
 export const WorkItemNoteSchema: GenMessage<WorkItemNote> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 4);
+  messageDesc(file_fugue_workitems_v1_workitems, 5);
 
 /**
  * WorkItemRootInput describes a required root in SetWorkItemRoots.
@@ -232,7 +292,7 @@ export type WorkItemRootInput = Message<"fugue.workitems.v1.WorkItemRootInput"> 
  * Use `create(WorkItemRootInputSchema)` to create a new message.
  */
 export const WorkItemRootInputSchema: GenMessage<WorkItemRootInput> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 5);
+  messageDesc(file_fugue_workitems_v1_workitems, 6);
 
 /**
  * SessionPlanStep is one step in an agent session's latest plan item.
@@ -256,7 +316,7 @@ export type SessionPlanStep = Message<"fugue.workitems.v1.SessionPlanStep"> & {
  * Use `create(SessionPlanStepSchema)` to create a new message.
  */
 export const SessionPlanStepSchema: GenMessage<SessionPlanStep> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 6);
+  messageDesc(file_fugue_workitems_v1_workitems, 7);
 
 /**
  * SessionPlan is the latest plan item of a session linked to a work item (read-only).
@@ -290,7 +350,7 @@ export type SessionPlan = Message<"fugue.workitems.v1.SessionPlan"> & {
  * Use `create(SessionPlanSchema)` to create a new message.
  */
 export const SessionPlanSchema: GenMessage<SessionPlan> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 7);
+  messageDesc(file_fugue_workitems_v1_workitems, 8);
 
 /**
  * WorkItemSummary is the list representation of a work item.
@@ -372,6 +432,11 @@ export type WorkItemSummary = Message<"fugue.workitems.v1.WorkItemSummary"> & {
    * @generated from field: fugue.workitems.v1.WorkItemSnapshot snapshot = 15;
    */
   snapshot?: WorkItemSnapshot | undefined;
+
+  /**
+   * @generated from field: repeated fugue.workitems.v1.WorkItemPullRequest pull_requests = 16;
+   */
+  pullRequests: WorkItemPullRequest[];
 };
 
 /**
@@ -379,7 +444,7 @@ export type WorkItemSummary = Message<"fugue.workitems.v1.WorkItemSummary"> & {
  * Use `create(WorkItemSummarySchema)` to create a new message.
  */
 export const WorkItemSummarySchema: GenMessage<WorkItemSummary> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 8);
+  messageDesc(file_fugue_workitems_v1_workitems, 9);
 
 /**
  * WorkItem is the full view of a work item returned by GetWorkItem and mutations.
@@ -486,6 +551,11 @@ export type WorkItem = Message<"fugue.workitems.v1.WorkItem"> & {
    * @generated from field: repeated fugue.workitems.v1.SessionPlan session_plans = 20;
    */
   sessionPlans: SessionPlan[];
+
+  /**
+   * @generated from field: repeated fugue.workitems.v1.WorkItemPullRequest pull_requests = 21;
+   */
+  pullRequests: WorkItemPullRequest[];
 };
 
 /**
@@ -493,7 +563,7 @@ export type WorkItem = Message<"fugue.workitems.v1.WorkItem"> & {
  * Use `create(WorkItemSchema)` to create a new message.
  */
 export const WorkItemSchema: GenMessage<WorkItem> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 9);
+  messageDesc(file_fugue_workitems_v1_workitems, 10);
 
 /**
  * @generated from message fugue.workitems.v1.ListWorkItemsRequest
@@ -535,7 +605,7 @@ export type ListWorkItemsRequest = Message<"fugue.workitems.v1.ListWorkItemsRequ
  * Use `create(ListWorkItemsRequestSchema)` to create a new message.
  */
 export const ListWorkItemsRequestSchema: GenMessage<ListWorkItemsRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 10);
+  messageDesc(file_fugue_workitems_v1_workitems, 11);
 
 /**
  * @generated from message fugue.workitems.v1.ListWorkItemsResponse
@@ -550,6 +620,16 @@ export type ListWorkItemsResponse = Message<"fugue.workitems.v1.ListWorkItemsRes
    * @generated from field: string next_cursor = 2;
    */
   nextCursor: string;
+
+  /**
+   * @generated from field: fugue.workitems.v1.WorkItemPRReaderState pr_reader_state = 3;
+   */
+  prReaderState: WorkItemPRReaderState;
+
+  /**
+   * @generated from field: string pr_reader_hint = 4;
+   */
+  prReaderHint: string;
 };
 
 /**
@@ -557,7 +637,7 @@ export type ListWorkItemsResponse = Message<"fugue.workitems.v1.ListWorkItemsRes
  * Use `create(ListWorkItemsResponseSchema)` to create a new message.
  */
 export const ListWorkItemsResponseSchema: GenMessage<ListWorkItemsResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 11);
+  messageDesc(file_fugue_workitems_v1_workitems, 12);
 
 /**
  * @generated from message fugue.workitems.v1.GetWorkItemRequest
@@ -574,7 +654,7 @@ export type GetWorkItemRequest = Message<"fugue.workitems.v1.GetWorkItemRequest"
  * Use `create(GetWorkItemRequestSchema)` to create a new message.
  */
 export const GetWorkItemRequestSchema: GenMessage<GetWorkItemRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 12);
+  messageDesc(file_fugue_workitems_v1_workitems, 13);
 
 /**
  * @generated from message fugue.workitems.v1.GetWorkItemResponse
@@ -584,6 +664,16 @@ export type GetWorkItemResponse = Message<"fugue.workitems.v1.GetWorkItemRespons
    * @generated from field: fugue.workitems.v1.WorkItem item = 1;
    */
   item?: WorkItem | undefined;
+
+  /**
+   * @generated from field: fugue.workitems.v1.WorkItemPRReaderState pr_reader_state = 2;
+   */
+  prReaderState: WorkItemPRReaderState;
+
+  /**
+   * @generated from field: string pr_reader_hint = 3;
+   */
+  prReaderHint: string;
 };
 
 /**
@@ -591,7 +681,7 @@ export type GetWorkItemResponse = Message<"fugue.workitems.v1.GetWorkItemRespons
  * Use `create(GetWorkItemResponseSchema)` to create a new message.
  */
 export const GetWorkItemResponseSchema: GenMessage<GetWorkItemResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 13);
+  messageDesc(file_fugue_workitems_v1_workitems, 14);
 
 /**
  * @generated from message fugue.workitems.v1.CreateLocalWorkItemRequest
@@ -623,7 +713,7 @@ export type CreateLocalWorkItemRequest = Message<"fugue.workitems.v1.CreateLocal
  * Use `create(CreateLocalWorkItemRequestSchema)` to create a new message.
  */
 export const CreateLocalWorkItemRequestSchema: GenMessage<CreateLocalWorkItemRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 14);
+  messageDesc(file_fugue_workitems_v1_workitems, 15);
 
 /**
  * @generated from message fugue.workitems.v1.CreateLocalWorkItemResponse
@@ -640,7 +730,7 @@ export type CreateLocalWorkItemResponse = Message<"fugue.workitems.v1.CreateLoca
  * Use `create(CreateLocalWorkItemResponseSchema)` to create a new message.
  */
 export const CreateLocalWorkItemResponseSchema: GenMessage<CreateLocalWorkItemResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 15);
+  messageDesc(file_fugue_workitems_v1_workitems, 16);
 
 /**
  * @generated from message fugue.workitems.v1.LinkWorkItemRequest
@@ -690,7 +780,7 @@ export type LinkWorkItemRequest = Message<"fugue.workitems.v1.LinkWorkItemReques
  * Use `create(LinkWorkItemRequestSchema)` to create a new message.
  */
 export const LinkWorkItemRequestSchema: GenMessage<LinkWorkItemRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 16);
+  messageDesc(file_fugue_workitems_v1_workitems, 17);
 
 /**
  * @generated from message fugue.workitems.v1.LinkWorkItemResponse
@@ -707,7 +797,7 @@ export type LinkWorkItemResponse = Message<"fugue.workitems.v1.LinkWorkItemRespo
  * Use `create(LinkWorkItemResponseSchema)` to create a new message.
  */
 export const LinkWorkItemResponseSchema: GenMessage<LinkWorkItemResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 17);
+  messageDesc(file_fugue_workitems_v1_workitems, 18);
 
 /**
  * @generated from message fugue.workitems.v1.DismissLinkRequest
@@ -734,7 +824,7 @@ export type DismissLinkRequest = Message<"fugue.workitems.v1.DismissLinkRequest"
  * Use `create(DismissLinkRequestSchema)` to create a new message.
  */
 export const DismissLinkRequestSchema: GenMessage<DismissLinkRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 18);
+  messageDesc(file_fugue_workitems_v1_workitems, 19);
 
 /**
  * @generated from message fugue.workitems.v1.DismissLinkResponse
@@ -751,7 +841,7 @@ export type DismissLinkResponse = Message<"fugue.workitems.v1.DismissLinkRespons
  * Use `create(DismissLinkResponseSchema)` to create a new message.
  */
 export const DismissLinkResponseSchema: GenMessage<DismissLinkResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 19);
+  messageDesc(file_fugue_workitems_v1_workitems, 20);
 
 /**
  * @generated from message fugue.workitems.v1.SetWorkItemRootsRequest
@@ -778,7 +868,7 @@ export type SetWorkItemRootsRequest = Message<"fugue.workitems.v1.SetWorkItemRoo
  * Use `create(SetWorkItemRootsRequestSchema)` to create a new message.
  */
 export const SetWorkItemRootsRequestSchema: GenMessage<SetWorkItemRootsRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 20);
+  messageDesc(file_fugue_workitems_v1_workitems, 21);
 
 /**
  * @generated from message fugue.workitems.v1.SetWorkItemRootsResponse
@@ -795,7 +885,7 @@ export type SetWorkItemRootsResponse = Message<"fugue.workitems.v1.SetWorkItemRo
  * Use `create(SetWorkItemRootsResponseSchema)` to create a new message.
  */
 export const SetWorkItemRootsResponseSchema: GenMessage<SetWorkItemRootsResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 21);
+  messageDesc(file_fugue_workitems_v1_workitems, 22);
 
 /**
  * @generated from message fugue.workitems.v1.UpdateStepsRequest
@@ -822,7 +912,7 @@ export type UpdateStepsRequest = Message<"fugue.workitems.v1.UpdateStepsRequest"
  * Use `create(UpdateStepsRequestSchema)` to create a new message.
  */
 export const UpdateStepsRequestSchema: GenMessage<UpdateStepsRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 22);
+  messageDesc(file_fugue_workitems_v1_workitems, 23);
 
 /**
  * @generated from message fugue.workitems.v1.UpdateStepsResponse
@@ -839,7 +929,7 @@ export type UpdateStepsResponse = Message<"fugue.workitems.v1.UpdateStepsRespons
  * Use `create(UpdateStepsResponseSchema)` to create a new message.
  */
 export const UpdateStepsResponseSchema: GenMessage<UpdateStepsResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 23);
+  messageDesc(file_fugue_workitems_v1_workitems, 24);
 
 /**
  * @generated from message fugue.workitems.v1.UpdateNoteRequest
@@ -866,7 +956,7 @@ export type UpdateNoteRequest = Message<"fugue.workitems.v1.UpdateNoteRequest"> 
  * Use `create(UpdateNoteRequestSchema)` to create a new message.
  */
 export const UpdateNoteRequestSchema: GenMessage<UpdateNoteRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 24);
+  messageDesc(file_fugue_workitems_v1_workitems, 25);
 
 /**
  * @generated from message fugue.workitems.v1.UpdateNoteResponse
@@ -883,7 +973,7 @@ export type UpdateNoteResponse = Message<"fugue.workitems.v1.UpdateNoteResponse"
  * Use `create(UpdateNoteResponseSchema)` to create a new message.
  */
 export const UpdateNoteResponseSchema: GenMessage<UpdateNoteResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 25);
+  messageDesc(file_fugue_workitems_v1_workitems, 26);
 
 /**
  * @generated from message fugue.workitems.v1.SetLocalStatusRequest
@@ -910,7 +1000,7 @@ export type SetLocalStatusRequest = Message<"fugue.workitems.v1.SetLocalStatusRe
  * Use `create(SetLocalStatusRequestSchema)` to create a new message.
  */
 export const SetLocalStatusRequestSchema: GenMessage<SetLocalStatusRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 26);
+  messageDesc(file_fugue_workitems_v1_workitems, 27);
 
 /**
  * @generated from message fugue.workitems.v1.SetLocalStatusResponse
@@ -927,7 +1017,7 @@ export type SetLocalStatusResponse = Message<"fugue.workitems.v1.SetLocalStatusR
  * Use `create(SetLocalStatusResponseSchema)` to create a new message.
  */
 export const SetLocalStatusResponseSchema: GenMessage<SetLocalStatusResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 27);
+  messageDesc(file_fugue_workitems_v1_workitems, 28);
 
 /**
  * @generated from message fugue.workitems.v1.ArchiveWorkItemRequest
@@ -949,7 +1039,7 @@ export type ArchiveWorkItemRequest = Message<"fugue.workitems.v1.ArchiveWorkItem
  * Use `create(ArchiveWorkItemRequestSchema)` to create a new message.
  */
 export const ArchiveWorkItemRequestSchema: GenMessage<ArchiveWorkItemRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 28);
+  messageDesc(file_fugue_workitems_v1_workitems, 29);
 
 /**
  * @generated from message fugue.workitems.v1.ArchiveWorkItemResponse
@@ -966,7 +1056,7 @@ export type ArchiveWorkItemResponse = Message<"fugue.workitems.v1.ArchiveWorkIte
  * Use `create(ArchiveWorkItemResponseSchema)` to create a new message.
  */
 export const ArchiveWorkItemResponseSchema: GenMessage<ArchiveWorkItemResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 29);
+  messageDesc(file_fugue_workitems_v1_workitems, 30);
 
 /**
  * @generated from message fugue.workitems.v1.RestoreWorkItemRequest
@@ -988,7 +1078,7 @@ export type RestoreWorkItemRequest = Message<"fugue.workitems.v1.RestoreWorkItem
  * Use `create(RestoreWorkItemRequestSchema)` to create a new message.
  */
 export const RestoreWorkItemRequestSchema: GenMessage<RestoreWorkItemRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 30);
+  messageDesc(file_fugue_workitems_v1_workitems, 31);
 
 /**
  * @generated from message fugue.workitems.v1.RestoreWorkItemResponse
@@ -1005,7 +1095,56 @@ export type RestoreWorkItemResponse = Message<"fugue.workitems.v1.RestoreWorkIte
  * Use `create(RestoreWorkItemResponseSchema)` to create a new message.
  */
 export const RestoreWorkItemResponseSchema: GenMessage<RestoreWorkItemResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_workitems_v1_workitems, 31);
+  messageDesc(file_fugue_workitems_v1_workitems, 32);
+
+/**
+ * @generated from message fugue.workitems.v1.RefreshWorkItemsRequest
+ */
+export type RefreshWorkItemsRequest = Message<"fugue.workitems.v1.RefreshWorkItemsRequest"> & {
+  /**
+   * @generated from field: repeated string item_ids = 1;
+   */
+  itemIds: string[];
+};
+
+/**
+ * Describes the message fugue.workitems.v1.RefreshWorkItemsRequest.
+ * Use `create(RefreshWorkItemsRequestSchema)` to create a new message.
+ */
+export const RefreshWorkItemsRequestSchema: GenMessage<RefreshWorkItemsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_workitems_v1_workitems, 33);
+
+/**
+ * @generated from message fugue.workitems.v1.RefreshWorkItemsResponse
+ */
+export type RefreshWorkItemsResponse = Message<"fugue.workitems.v1.RefreshWorkItemsResponse"> & {
+  /**
+   * @generated from field: repeated string scheduled = 1;
+   */
+  scheduled: string[];
+
+  /**
+   * @generated from field: repeated string skipped_fresh = 2;
+   */
+  skippedFresh: string[];
+
+  /**
+   * @generated from field: fugue.workitems.v1.WorkItemPRReaderState pr_reader_state = 3;
+   */
+  prReaderState: WorkItemPRReaderState;
+
+  /**
+   * @generated from field: string pr_reader_hint = 4;
+   */
+  prReaderHint: string;
+};
+
+/**
+ * Describes the message fugue.workitems.v1.RefreshWorkItemsResponse.
+ * Use `create(RefreshWorkItemsResponseSchema)` to create a new message.
+ */
+export const RefreshWorkItemsResponseSchema: GenMessage<RefreshWorkItemsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_workitems_v1_workitems, 34);
 
 /**
  * WorkItemKind identifies whether a work item is backed by Jira or local to Fugue.
@@ -1254,6 +1393,77 @@ export const WorkItemLinkStateSchema: GenEnum<WorkItemLinkState> = /*@__PURE__*/
   enumDesc(file_fugue_workitems_v1_workitems, 6);
 
 /**
+ * WorkItemPRReaderState reports the availability and auth status of the user's gh CLI.
+ *
+ * @generated from enum fugue.workitems.v1.WorkItemPRReaderState
+ */
+export enum WorkItemPRReaderState {
+  /**
+   * @generated from enum value: WORK_ITEM_PR_READER_STATE_UNSPECIFIED = 0;
+   */
+  WORK_ITEM_PR_READER_STATE_UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WORK_ITEM_PR_READER_STATE_OK = 1;
+   */
+  WORK_ITEM_PR_READER_STATE_OK = 1,
+
+  /**
+   * @generated from enum value: WORK_ITEM_PR_READER_STATE_GH_MISSING = 2;
+   */
+  WORK_ITEM_PR_READER_STATE_GH_MISSING = 2,
+
+  /**
+   * @generated from enum value: WORK_ITEM_PR_READER_STATE_GH_LOGGED_OUT = 3;
+   */
+  WORK_ITEM_PR_READER_STATE_GH_LOGGED_OUT = 3,
+}
+
+/**
+ * Describes the enum fugue.workitems.v1.WorkItemPRReaderState.
+ */
+export const WorkItemPRReaderStateSchema: GenEnum<WorkItemPRReaderState> = /*@__PURE__*/
+  enumDesc(file_fugue_workitems_v1_workitems, 7);
+
+/**
+ * WorkItemCombinedCI summarizes statusCheckRollup across all PR checks.
+ *
+ * @generated from enum fugue.workitems.v1.WorkItemCombinedCI
+ */
+export enum WorkItemCombinedCI {
+  /**
+   * @generated from enum value: WORK_ITEM_COMBINED_CI_UNSPECIFIED = 0;
+   */
+  WORK_ITEM_COMBINED_CI_UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: WORK_ITEM_COMBINED_CI_NONE = 1;
+   */
+  WORK_ITEM_COMBINED_CI_NONE = 1,
+
+  /**
+   * @generated from enum value: WORK_ITEM_COMBINED_CI_SUCCESS = 2;
+   */
+  WORK_ITEM_COMBINED_CI_SUCCESS = 2,
+
+  /**
+   * @generated from enum value: WORK_ITEM_COMBINED_CI_PENDING = 3;
+   */
+  WORK_ITEM_COMBINED_CI_PENDING = 3,
+
+  /**
+   * @generated from enum value: WORK_ITEM_COMBINED_CI_FAILURE = 4;
+   */
+  WORK_ITEM_COMBINED_CI_FAILURE = 4,
+}
+
+/**
+ * Describes the enum fugue.workitems.v1.WorkItemCombinedCI.
+ */
+export const WorkItemCombinedCISchema: GenEnum<WorkItemCombinedCI> = /*@__PURE__*/
+  enumDesc(file_fugue_workitems_v1_workitems, 8);
+
+/**
  * WorkItemService exposes task-hub work item operations to local principals (task-hub §9).
  *
  * @generated from service fugue.workitems.v1.WorkItemService
@@ -1346,6 +1556,14 @@ export const WorkItemService: GenService<{
     methodKind: "unary";
     input: typeof RestoreWorkItemRequestSchema;
     output: typeof RestoreWorkItemResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.workitems.v1.WorkItemService.RefreshWorkItems
+   */
+  refreshWorkItems: {
+    methodKind: "unary";
+    input: typeof RefreshWorkItemsRequestSchema;
+    output: typeof RefreshWorkItemsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_fugue_workitems_v1_workitems, 0);

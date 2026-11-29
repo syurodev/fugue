@@ -212,11 +212,13 @@ func workItemSummaryToProto(w *app.WorkItemSummary) *workitemsv1.WorkItemSummary
 		VaultLocked:    w.VaultLocked,
 		Title:          w.Title,
 		Snapshot:       workItemSnapshotToProto(w.Snapshot),
+		PullRequests:   workItemPRsToProto(w.PullRequests),
 	}
 }
 
 func workItemDetailToProto(d *app.WorkItemDetail) *workitemsv1.WorkItem {
 	out := workItemToProto(&d.WorkItem)
+	out.PullRequests = workItemPRsToProto(d.PullRequests)
 	if len(d.SessionPlans) > 0 {
 		out.SessionPlans = make([]*workitemsv1.SessionPlan, 0, len(d.SessionPlans))
 		for i := range d.SessionPlans {
@@ -304,6 +306,60 @@ func workItemStepInputsFromProto(in []*workitemsv1.WorkItemStepInput) []app.Work
 			StepID:  s.GetStepId(),
 			Done:    s.GetDone(),
 			Content: s.GetContent(),
+		})
+	}
+	return out
+}
+
+func workItemPRReaderStateToProto(s app.WorkItemPRReaderState) workitemsv1.WorkItemPRReaderState {
+	switch s {
+	case app.WorkItemPRReaderStateOK:
+		return workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_OK
+	case app.WorkItemPRReaderStateGHMissing:
+		return workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_GH_MISSING
+	case app.WorkItemPRReaderStateGHLoggedOut:
+		return workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_GH_LOGGED_OUT
+	default:
+		return workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_UNSPECIFIED
+	}
+}
+
+func workItemCombinedCIToProto(ci app.WorkItemCombinedCI) workitemsv1.WorkItemCombinedCI {
+	switch ci {
+	case app.WorkItemCombinedCINone:
+		return workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_NONE
+	case app.WorkItemCombinedCISuccess:
+		return workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_SUCCESS
+	case app.WorkItemCombinedCIPending:
+		return workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_PENDING
+	case app.WorkItemCombinedCIFailure:
+		return workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_FAILURE
+	default:
+		return workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_UNSPECIFIED
+	}
+}
+
+func workItemPRsToProto(prs []app.WorkItemPullRequest) []*workitemsv1.WorkItemPullRequest {
+	if len(prs) == 0 {
+		return nil
+	}
+	out := make([]*workitemsv1.WorkItemPullRequest, 0, len(prs))
+	for i := range prs {
+		pr := &prs[i]
+		var updatedAt *timestamppb.Timestamp
+		if !pr.UpdatedAt.IsZero() {
+			updatedAt = timestamppb.New(pr.UpdatedAt)
+		}
+		out = append(out, &workitemsv1.WorkItemPullRequest{
+			Repo:           pr.Repo,
+			Number:         int32(min(max(pr.Number, 0), math.MaxInt32)),
+			Url:            pr.URL,
+			Title:          pr.Title,
+			State:          pr.State,
+			Draft:          pr.Draft,
+			ReviewDecision: pr.ReviewDecision,
+			CombinedCi:     workItemCombinedCIToProto(pr.CombinedCI),
+			UpdatedAt:      updatedAt,
 		})
 	}
 	return out

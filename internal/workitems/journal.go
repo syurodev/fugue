@@ -35,6 +35,8 @@ const (
 	EventArchived = "work_item_archived"
 	// EventRestored is emitted when an archived work item is restored.
 	EventRestored = "work_item_restored"
+	// EventPRUpdated is emitted when a work item's cached GitHub PR list is refreshed.
+	EventPRUpdated = "work_item_pr_updated"
 )
 
 // ErrChangeCursorTooOld signals that the requested sequence was pruned.
@@ -175,4 +177,31 @@ func (s *Store) ChangesSince(ctx context.Context, afterSeq int64) ([]Change, err
 		return nil, errcode.Wrap(errcode.Internal, "iterate work item events", iterErr)
 	}
 	return out, nil
+}
+
+// RecordPRUpdated appends a metadata-only work_item_pr_updated event to the
+// durable work_item_events journal and notifies the event sink.
+func (s *Store) RecordPRUpdated(ctx context.Context, itemID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, txErr := s.db.BeginTx(ctx, nil)
+	if txErr != nil {
+		return errcode.Wrap(errcode.Internal, "begin record pr updated", txErr)
+	}
+	defer rollbackQuietly(tx)
+
+	workspaceID, existErr := ensureItemExistsTx(ctx, tx, itemID)
+	if existErr != nil {
+		return existErr
+	}
+	ch, evErr := appendEventTx(ctx, tx, itemID, workspaceID, EventPRUpdated, s.clk.Now().UTC())
+	if evErr != nil {
+		return evErr
+	}
+	if commitErr := tx.Commit(); commitErr != nil {
+		return errcode.Wrap(errcode.Internal, "commit record pr updated", commitErr)
+	}
+	s.emitChange(&ch)
+	return nil
 }
