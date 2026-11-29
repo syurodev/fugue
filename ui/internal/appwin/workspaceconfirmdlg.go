@@ -303,7 +303,7 @@ func (d *removeRootDialog) layout(env *kit.Env, gtx *layout.Context, sc *screens
 		Description:    "Sessions stop reaching the root at their next step, and its grants are dropped.",
 		Cancel:         d.cancel,
 		Primary:        d.confirm,
-		PrimaryLabel:   "Remove",
+		PrimaryLabel:   labelRemove,
 		PrimaryVariant: kit.Danger,
 		Busy:           d.busy,
 		Body: func(gtx *layout.Context, bands *kit.DialogBands) image.Point {

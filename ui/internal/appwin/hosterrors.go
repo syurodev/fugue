@@ -25,6 +25,12 @@ func hostErrorMessage(err error) string {
 		}
 	}
 	msg := err.Error()
+	// A rename refused before posting (the read's hash no longer matches the
+	// chain's) carries the same typed stale answer as the host's refused
+	// compare-and-swap, without the connect detail; both map alike.
+	if errors.Is(err, client.ErrWorkspaceConfigChanged) {
+		return "The workspace changed on disk. Reload and try again."
+	}
 	if code, ok := client.WorkspaceCodeOf(err); ok && code != "" {
 		stripped := stripCodePrefix(msg, code)
 		if mapped := workspaceErrorMessage(code, stripped); mapped != "" {

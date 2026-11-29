@@ -30,6 +30,7 @@ const (
 	MutDelete
 	MutConfirmPolicy
 	MutRejectPolicy
+	MutRename
 )
 
 // Mutation is one queued workspace change. WorkspaceID names the workspace
@@ -45,9 +46,10 @@ type Mutation struct {
 
 // MutResult is one completed mutation, delivered to the window goroutine.
 // Err is the host's typed answer, whose workspace code client.WorkspaceCodeOf
-// reads. On a successful create, NewID and NewHash are the new workspace's
-// identity and compare-and-swap hash; on a successful add, NewHash is the
-// hash after the add — the source-folder chain (FUG-115) posts each next
+// reads. On a successful create or rename, NewID and NewHash are the
+// workspace's identity and compare-and-swap hash; on a successful root
+// change, NewHash is the hash after the change — the source-folder chain
+// (FUG-115) and the settings dialog's save chain (FUG-120) post each next
 // step against the hash the step before returned.
 type MutResult struct {
 	Mutation Mutation
@@ -62,15 +64,21 @@ type MutResult struct {
 const mutBuffer = 8
 
 // MutatorClient is the write side the mutator posts through: the pkg/client
-// workspace mutations. A create or add answers the workspace as the host now
-// holds it, so a chain of steps CASes each one on the hash the step before
-// returned (FUG-115). The interface exists for the tests' recording fake;
-// production hands over the manager's *client.Client.
+// workspace mutations. A create and every root change answer the workspace
+// as the host now holds it, so a chain of steps CASes each one on the hash
+// the step before returned (FUG-115, FUG-120); the rename posts the read
+// config with only the name line patched through the same compare-and-swap
+// path. The interface exists for the tests' recording fake; production
+// hands over the manager's *client.Client.
 type MutatorClient interface {
 	CreateWorkspace(ctx context.Context, name string) (client.Workspace, error)
 	AddRoot(ctx context.Context, workspaceID, name, path, access, expectedHash string) (client.Workspace, error)
-	RemoveRoot(ctx context.Context, workspaceID, name, expectedHash string) error
-	UpdateRoot(ctx context.Context, workspaceID, name, newName, path, access, expectedHash string) error
+	RemoveRoot(ctx context.Context, workspaceID, name, expectedHash string) (client.Workspace, error)
+	UpdateRoot(ctx context.Context, workspaceID, name, newName, path, access, expectedHash string) (client.Workspace, error)
+	// Workspace reads one workspace with its raw TOML, the rename's input.
+	Workspace(ctx context.Context, id string) (client.Workspace, error)
+	// UpdateWorkspaceConfig writes a patched raw TOML behind the rename.
+	UpdateWorkspaceConfig(ctx context.Context, workspaceID string, rawTOML []byte, expectedHash string) (client.Workspace, error)
 	DeleteWorkspace(ctx context.Context, workspaceID, expectedHash, confirmName string) error
 	ConfirmWorkspaceConfig(ctx context.Context, workspaceID, expectedHash string) error
 	RejectWorkspaceConfig(ctx context.Context, workspaceID, expectedHash string) error
@@ -167,8 +175,8 @@ func (m *Mutator) deliver(ctx context.Context, c MutatorClient, mut *Mutation) {
 // post runs the mutation's host call. Every mutation except Create requires a
 // non-empty compare-and-swap hash from the workspace detail. The client's
 // typed answer is wrapped once here, so the dialog shows one message no
-// matter which kind failed, and a create or add that answered carries the
-// workspace's new identity and hash for the next chained step.
+// matter which kind failed, and a create, rename or root change that
+// answered carries the workspace's new hash for the next chained step.
 func (mut *Mutation) post(ctx context.Context, c MutatorClient) MutResult {
 	if mut.Kind != MutCreate && strings.TrimSpace(mut.ExpectedHash) == "" {
 		return MutResult{Err: fmt.Errorf("the workspace change failed: %w", errEmptyExpectedHash)}
@@ -180,14 +188,10 @@ func (mut *Mutation) post(ctx context.Context, c MutatorClient) MutResult {
 		var ws client.Workspace
 		ws, err = c.CreateWorkspace(ctx, mut.CreateName)
 		res.NewID, res.NewHash = ws.ID, ws.ConfigHash
-	case MutAddRoot:
-		var ws client.Workspace
-		ws, err = c.AddRoot(ctx, mut.WorkspaceID, mut.Name, mut.Path, mut.Access, mut.ExpectedHash)
-		res.NewHash = ws.ConfigHash
-	case MutRemoveRoot:
-		err = c.RemoveRoot(ctx, mut.WorkspaceID, mut.Name, mut.ExpectedHash)
-	case MutUpdateRoot:
-		err = c.UpdateRoot(ctx, mut.WorkspaceID, mut.Name, mut.NewName, mut.Path, mut.Access, mut.ExpectedHash)
+	case MutAddRoot, MutRemoveRoot, MutUpdateRoot:
+		res.NewHash = mut.postRoot(ctx, c, &err)
+	case MutRename:
+		res.NewHash = mut.postRename(ctx, c, &err)
 	case MutDelete:
 		err = c.DeleteWorkspace(ctx, mut.WorkspaceID, mut.ExpectedHash, mut.ConfirmName)
 	case MutConfirmPolicy:
@@ -202,4 +206,53 @@ func (mut *Mutation) post(ctx context.Context, c MutatorClient) MutResult {
 		return res
 	}
 	return res
+}
+
+// postRoot posts one root change — an add, a removal or an update — and
+// returns the hash the workspace now carries, the next chained step's
+// compare-and-swap (FUG-115, FUG-120). The failure lands on *errp, so post
+// wraps it once for the dialog.
+func (mut *Mutation) postRoot(ctx context.Context, c MutatorClient, errp *error) (hash string) {
+	if mut.Kind == MutAddRoot {
+		ws, err := c.AddRoot(ctx, mut.WorkspaceID, mut.Name, mut.Path, mut.Access, mut.ExpectedHash)
+		*errp = err
+		return ws.ConfigHash
+	}
+	if mut.Kind == MutRemoveRoot {
+		ws, err := c.RemoveRoot(ctx, mut.WorkspaceID, mut.Name, mut.ExpectedHash)
+		*errp = err
+		return ws.ConfigHash
+	}
+	ws, err := c.UpdateRoot(ctx, mut.WorkspaceID, mut.Name, mut.NewName, mut.Path, mut.Access, mut.ExpectedHash)
+	*errp = err
+	return ws.ConfigHash
+}
+
+// postRename changes the workspace's name through its raw config: the
+// current config is read first (the raw TOML rides the read), only the name
+// line is patched, and the result posts behind the read's hash through the
+// same compare-and-swap path the settings screen uses (FUG-120). The read is
+// also the compare-and-swap check: a workspace that changed elsewhere since
+// the dialog read its detail answers the same stale error the host returns
+// for a refused compare-and-swap, so the step fails before anything is
+// posted and the dialog shows its top error with Reload. The failure lands
+// on *errp, so post wraps it once.
+func (mut *Mutation) postRename(ctx context.Context, c MutatorClient, errp *error) (hash string) {
+	ws, err := c.Workspace(ctx, mut.WorkspaceID)
+	if err != nil {
+		*errp = err
+		return ""
+	}
+	if ws.ConfigHash != mut.ExpectedHash {
+		*errp = client.ErrWorkspaceConfigChanged
+		return ""
+	}
+	raw, err := client.PatchConfigName(ws.RawTOML, mut.Name)
+	if err != nil {
+		*errp = err
+		return ""
+	}
+	ws, err = c.UpdateWorkspaceConfig(ctx, mut.WorkspaceID, raw, mut.ExpectedHash)
+	*errp = err
+	return ws.ConfigHash
 }

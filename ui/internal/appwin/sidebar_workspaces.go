@@ -20,9 +20,10 @@ import (
 // The workspace sidebar (F10.14, desktop-app §5.3): the chat sidebar lists
 // every workspace at once, the sessions under the workspace each is bound
 // to, and a create-workspace affordance at the top. Each workspace's manage
-// menu adds, edits and removes its roots, deletes the workspace, and opens
-// the Q-64 card while a policy change waits for confirmation. There is no
-// common workspace switcher: the user works in several workspaces at once.
+// menu opens its settings dialog (the name and the roots, FUG-120), edits a
+// root's typed form, removes a root, deletes the workspace, and opens the
+// Q-64 card while a policy change waits for confirmation. There is no common
+// workspace switcher: the user works in several workspaces at once.
 
 // wsReader is the workspace-read side the screens arm: the list and the
 // per-workspace detail reads, satisfied by session.Fetcher.
@@ -59,35 +60,39 @@ func (s *screens) applyWorkspaceEvent(eventType string, payload []byte) {
 // reconcileWorkspaceDialogs closes any open workspace-targeted dialog whose
 // workspace or detail was dropped (for example, deleted or invalidated by a
 // config/root/policy event), so no dialog stays open on a stale hash. The
-// create dialog targets no existing workspace and stays open, the add chain
-// keeps its own compare-and-swap hash fresh from each step's answer so a
-// dropped detail does not stale it (FUG-115), and the start dialog clears a
-// gone workspace selection.
+// create dialog targets no existing workspace and stays open; the create and
+// settings dialogs keep their own compare-and-swap hash fresh from each
+// step's answer, so a dropped detail does not stale a running chain (FUG-115,
+// FUG-120), and the start dialog clears a gone workspace selection.
 func (s *screens) reconcileWorkspaceDialogs() {
 	hasDetail := func(id string) bool {
 		_, ok := s.workspaces.DetailFor(id)
 		return ok
 	}
-	if s.dlg.root.dialog.IsOpen() && !s.dlg.root.chain.on && !hasDetail(s.dlg.root.wsID) {
-		s.dlg.root.dialog.Close()
-	}
-	if s.dlg.del.dialog.IsOpen() && !hasDetail(s.dlg.del.wsID) {
-		s.dlg.del.dialog.Close()
-	}
-	if s.dlg.rmRoot.dialog.IsOpen() && !hasDetail(s.dlg.rmRoot.wsID) {
-		s.dlg.rmRoot.dialog.Close()
-	}
-	if s.dlg.policy.dialog.IsOpen() && !hasDetail(s.dlg.policy.wsID) {
-		s.dlg.policy.dialog.Close()
-	}
+	s.closeDialogIfStale(s.dlg.root.dialog, s.dlg.root.wsID, false, hasDetail)
+	s.closeDialogIfStale(s.dlg.set.dialog, s.dlg.set.wsID, s.dlg.set.chain.on, hasDetail)
+	s.closeDialogIfStale(s.dlg.del.dialog, s.dlg.del.wsID, false, hasDetail)
+	s.closeDialogIfStale(s.dlg.rmRoot.dialog, s.dlg.rmRoot.wsID, false, hasDetail)
+	s.closeDialogIfStale(s.dlg.policy.dialog, s.dlg.policy.wsID, false, hasDetail)
 	if s.composer != nil {
 		s.composer.start.reconcile(s)
 	}
 }
 
+// closeDialogIfStale closes one workspace-targeted dialog whose workspace's
+// detail was dropped, unless a chain it runs keeps its own compare-and-swap
+// hash fresh from each step's answer and stays open until the chain ends
+// (FUG-115, FUG-120).
+func (s *screens) closeDialogIfStale(dialog *kit.DialogState, wsID string, chainOn bool, hasDetail func(string) bool) {
+	if !dialog.IsOpen() || chainOn || hasDetail(wsID) {
+		return
+	}
+	dialog.Close()
+}
+
 // applyFolderPickerResults folds this frame's pick results into the open
 // dialog's source-folder list: only one workspace dialog is open at a time,
-// and only its add mode carries the list.
+// and only its list carries the picker.
 func (s *screens) applyFolderPickerResults(results []folderpicker.Result) {
 	for i := range results {
 		res := results[i]
@@ -98,8 +103,8 @@ func (s *screens) applyFolderPickerResults(results []folderpicker.Result) {
 		switch {
 		case s.dlg.create.dialog.IsOpen():
 			s.dlg.create.folders.picked(res)
-		case s.dlg.root.dialog.IsOpen() && s.dlg.root.edit == "":
-			s.dlg.root.folders.picked(res)
+		case s.dlg.set.dialog.IsOpen():
+			s.dlg.set.folders.picked(res)
 		}
 	}
 }
@@ -269,12 +274,14 @@ func (s *screens) pruneWorkspaceHeaders() {
 
 // wsMenuReview is the manage menu item that opens the policy card.
 const (
-	wsMenuReview = "review"
-	wsMenuMemory = "memory"
+	wsMenuReview   = "review"
+	wsMenuMemory   = "memory"
+	wsMenuSettings = "settings"
 )
 
 // manageItems builds the workspace's manage menu: the policy card first
-// while a change waits, then Memory, then root management, then deletion.
+// while a change waits, then Memory, then the workspace settings, then the
+// per-root typed forms, then deletion.
 func (s *screens) manageItems(ws workspace.Summary) []kit.MenuItem {
 	items := make([]kit.MenuItem, 0, 5)
 	det, hasDetail := s.workspaces.DetailFor(ws.ID)
@@ -283,7 +290,7 @@ func (s *screens) manageItems(ws workspace.Summary) []kit.MenuItem {
 		items = append(items, kit.MenuItem{ID: wsMenuReview, Label: "Review policy change…", Disabled: !ready})
 	}
 	items = append(items, kit.MenuItem{ID: wsMenuMemory, Label: memLabelMemory})
-	items = append(items, kit.MenuItem{ID: "add-folders", Label: "Add folders…", Disabled: !ready})
+	items = append(items, kit.MenuItem{ID: wsMenuSettings, Label: "Workspace settings…", Disabled: !ready})
 	if ready && len(det.Roots) > 0 {
 		sub := make([]kit.MenuItem, 0, 2*len(det.Roots))
 		for _, r := range det.Roots {
@@ -314,12 +321,12 @@ func (s *screens) chooseManage(ws workspace.Summary, chosen string) {
 		s.dlg.policy.openFor(&det)
 	case chosen == wsMenuMemory:
 		s.grid.openCompanion(SlotRef{Kind: KindMemory, ID: ws.ID})
-	case chosen == "add-folders":
+	case chosen == wsMenuSettings:
 		if !ready {
 			s.fail(errDialogNeedsDetail)
 			return
 		}
-		s.dlg.root.openAdd(s, &det)
+		s.dlg.set.openFor(s, &det)
 	case chosen == "delete":
 		if !ready {
 			s.fail(errDialogNeedsDetail)

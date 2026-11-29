@@ -40,6 +40,9 @@ func TestHostErrorMessageTable(t *testing.T) {
 	}{
 		{"disconnected", client.ErrDisconnected, "Disconnected from the Fugue host. Reconnect and try again."},
 		{"import-too-large", client.ErrMemoryImportFileTooLarge, "Import file exceeds the 32 MiB limit."},
+		// The rename's own stale compare-and-swap carries the typed answer
+		// without the connect detail; it maps like the host's coded refusal.
+		{"stale-rename", fmt.Errorf("the workspace change failed: %w", client.ErrWorkspaceConfigChanged), "The workspace changed on disk. Reload and try again."},
 		{"mem-conflict", scriptedCodedErr(t, client.MemoryCodeRevisionConflict, "stale rev"), "This entry changed — reloaded the latest version."},
 		{"mem-secret", scriptedCodedErr(t, client.MemoryCodeContainsSecret, "key=xyz"), "Rejected: entry appears to contain a secret."},
 		{"mem-label-taken", scriptedCodedErr(t, client.MemoryCodeLabelTaken, "dup"), "That label is already used by another valid entry in this workspace."},

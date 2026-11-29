@@ -24,6 +24,7 @@ const (
 	labelGlobal            = "Global"
 	labelAddSecret         = "Add secret"
 	labelDelete            = "Delete"
+	labelRemove            = "Remove"
 	labelName              = "Name"
 	labelSecretValue       = "Secret value"
 	placeholderSecretValue = "Enter secret value…"
