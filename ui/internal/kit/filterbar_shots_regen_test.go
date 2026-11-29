@@ -4,19 +4,20 @@ package kit
 
 import (
 	"bytes"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"gioui.org/gpu/headless"
+
 	"github.com/syurodev/fugue/ui/internal/glwin"
 )
 
-// TestRegenerateFilterBarShots writes FilterBar golden shots (light and dark
-// at ui100 and ui125) under testdata/shots on Linux Mesa llvmpipe.
-func TestRegenerateFilterBarShots(t *testing.T) {
-	t.Parallel()
-	win, err := glwin.Open(640, 120)
+func regenKitShotSet(t *testing.T, prefix string, width, height int, render func(*testing.T, *headless.Window, kitShotSpec) *image.RGBA) {
+	t.Helper()
+	win, err := glwin.Open(width, height)
 	if err != nil {
 		t.Fatalf("open headless window: %v", err)
 	}
@@ -24,8 +25,8 @@ func TestRegenerateFilterBarShots(t *testing.T) {
 	if err := os.MkdirAll(outDir, 0o750); err != nil {
 		t.Fatalf("create shots dir: %v", err)
 	}
-	for _, spec := range kitShotSpecs("filterbar") {
-		img := renderFilterBarShot(t, win, spec)
+	for _, spec := range kitShotSpecs(prefix) {
+		img := render(t, win, spec)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
 			t.Fatalf("encode %s: %v", spec.name, err)
@@ -35,4 +36,12 @@ func TestRegenerateFilterBarShots(t *testing.T) {
 			t.Fatalf("write %s: %v", path, err)
 		}
 	}
+}
+
+// TestRegenerateFilterBarShots writes FilterBar golden shots (light and dark
+// at ui100 and ui125) under testdata/shots on Linux Mesa llvmpipe.
+func TestRegenerateFilterBarShots(t *testing.T) {
+	t.Parallel()
+	regenKitShotSet(t, "filterbar", 640, 120, renderFilterBarShot)
+	regenKitShotSet(t, "filterbar-popover", 640, 360, renderFilterBarPopoverShot)
 }

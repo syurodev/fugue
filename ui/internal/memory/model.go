@@ -67,9 +67,9 @@ func (m *Model) ApplyEvent(eventType string, payload []byte) (client.MemoryWritt
 	if m.unverified == nil {
 		m.unverified = map[string]int{}
 	}
-	if ev.WorkspaceID != "" {
-		if ev.UnverifiedCount > 0 {
-			m.unverified[ev.WorkspaceID] = ev.UnverifiedCount
+	if ev.WorkspaceID != "" && ev.UnverifiedCount != nil {
+		if *ev.UnverifiedCount > 0 {
+			m.unverified[ev.WorkspaceID] = *ev.UnverifiedCount
 		} else {
 			delete(m.unverified, ev.WorkspaceID)
 		}

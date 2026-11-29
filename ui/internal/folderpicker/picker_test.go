@@ -96,6 +96,7 @@ const (
 	testFlagFileSelection = "--file-selection"
 	testDefaultSaveName   = "alpha-memory.md"
 	testPickedMemoryPath  = "/tmp/ws-memory.md"
+	testExtMD             = ".md"
 )
 
 // TestHelperCommandBuildsLiteralArgv pins that every CLI helper runs a
@@ -137,7 +138,7 @@ func assertFolderCommandArgv(t *testing.T) {
 
 func assertFileCommandArgv(t *testing.T) {
 	t.Helper()
-	openReq := Request{Mode: ModeOpenFile, FilterExt: ".md"}
+	openReq := Request{Mode: ModeOpenFile, FilterExt: testExtMD}
 	saveReq := Request{Mode: ModeSaveFile, DefaultName: "../../" + testDefaultSaveName}
 	cases := []struct {
 		h    Helper
@@ -413,9 +414,9 @@ func TestPickOpenAndSaveFileEchoModeTagAndPath(t *testing.T) {
 			t.Fatalf("pick(%v) result = %+v", mode, res)
 		}
 	}
-	assertPickResult(p.PickOpenFile("import:ws-1", ".md"), "import:ws-1", ModeOpenFile)
+	assertPickResult(p.PickOpenFile("import:ws-1", testExtMD), "import:ws-1", ModeOpenFile)
 	assertPickResult(p.PickSaveFile("export:ws-1", testDefaultSaveName), "export:ws-1", ModeSaveFile)
-	if len(run.reqs) != 2 || run.reqs[0].FilterExt != ".md" || run.reqs[1].DefaultName != testDefaultSaveName {
+	if len(run.reqs) != 2 || run.reqs[0].FilterExt != testExtMD || run.reqs[1].DefaultName != testDefaultSaveName {
 		t.Fatalf("recorded requests = %+v", run.reqs)
 	}
 }

@@ -231,13 +231,23 @@ func TestMemoryUnverifiedCountUpdatesOnEvent(t *testing.T) {
 		t.Fatalf("workspaceBadge after snapshot = %q, want \"1\"", got)
 	}
 
+	countThree := 3
+	deliverMemoryWrittenCount(t, sc, 1, client.MemoryAuthorAgent, client.MemoryOpAdd, &countThree, "3")
+	// Absent unverified_count keeps the existing badge instead of dropping to 0.
+	deliverMemoryWrittenCount(t, sc, 2, client.MemoryAuthorUser, client.MemoryOpUpdate, nil, "3")
+	countZero := 0
+	deliverMemoryWrittenCount(t, sc, 3, client.MemoryAuthorUser, client.MemoryOpVerify, &countZero, "")
+}
+
+func deliverMemoryWrittenCount(t *testing.T, sc *screens, rev uint64, author, op string, count *int, wantBadge string) {
+	t.Helper()
 	evBytes, err := json.Marshal(client.MemoryWrittenEvent{
 		EntryID:         testMemEntry2,
 		WorkspaceID:     testSettingsWSID,
-		Revision:        1,
-		Author:          client.MemoryAuthorAgent,
-		Op:              client.MemoryOpAdd,
-		UnverifiedCount: 3,
+		Revision:        rev,
+		Author:          author,
+		Op:              op,
+		UnverifiedCount: count,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -246,27 +256,8 @@ func TestMemoryUnverifiedCountUpdatesOnEvent(t *testing.T) {
 		Topic: topicMemory,
 		Event: &client.Event{Type: client.EventMemoryEntryWritten, Payload: evBytes},
 	})
-	if got := sc.workspaceBadge(testSettingsWSID); got != "3" {
-		t.Fatalf("workspaceBadge after event = %q, want \"3\"", got)
-	}
-
-	evZero, err := json.Marshal(client.MemoryWrittenEvent{
-		EntryID:         testMemEntry2,
-		WorkspaceID:     testSettingsWSID,
-		Revision:        2,
-		Author:          client.MemoryAuthorUser,
-		Op:              client.MemoryOpVerify,
-		UnverifiedCount: 0,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc.applyMemoryDelivery(hostconn.Update{
-		Topic: topicMemory,
-		Event: &client.Event{Type: client.EventMemoryEntryWritten, Payload: evZero},
-	})
-	if got := sc.workspaceBadge(testSettingsWSID); got != "" {
-		t.Fatalf("workspaceBadge after zero event = %q, want \"\"", got)
+	if got := sc.workspaceBadge(testSettingsWSID); got != wantBadge {
+		t.Fatalf("workspaceBadge after event (rev=%d) = %q, want %q", rev, got, wantBadge)
 	}
 }
 
@@ -344,8 +335,8 @@ func TestMemoryImportStaleOffersRepreviewAction(t *testing.T) {
 	res := awaitMemoryResult(t, sc)
 	sc.applyMemoryResults([]memory.Result{res})
 
-	if !mv.importStale || !strings.Contains(mv.importErr, "memory changed, preview again") {
-		t.Fatalf("stale state = (importStale=%v, importErr=%q), want stale with 'memory changed, preview again'", mv.importStale, mv.importErr)
+	if !mv.importStale || !strings.Contains(mv.importErr, "Memory changed since this preview. Preview the file again.") {
+		t.Fatalf("stale state = (importStale=%v, importErr=%q), want stale with 'Memory changed since this preview. Preview the file again.'", mv.importStale, mv.importErr)
 	}
 
 	mv.repreviewImport(sc)

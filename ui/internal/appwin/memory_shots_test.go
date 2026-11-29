@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	shotMemoryList       = "memory-list"
-	shotMemoryDetail     = "memory-detail"
-	shotMemoryImportDiff = "memory-import-diff"
+	shotMemoryList        = "memory-list"
+	shotMemoryListFilters = "memory-list-filters"
+	shotMemoryDetail      = "memory-detail"
+	shotMemoryImportDiff  = "memory-import-diff"
 )
 
 const (
@@ -33,7 +34,7 @@ const (
 )
 
 func memoryShotSpecs() []shotSpec {
-	scenes := []string{shotMemoryList, shotMemoryDetail, shotMemoryImportDiff}
+	scenes := []string{shotMemoryList, shotMemoryListFilters, shotMemoryDetail, shotMemoryImportDiff}
 	modes := []struct {
 		label   string
 		light   bool
@@ -124,42 +125,51 @@ func buildMemoryShotScreens(t *testing.T, scene string) *screens {
 	mv.entries = entries
 
 	switch scene {
+	case shotMemoryListFilters:
+		mv.kindFilter = client.MemoryKindFact
+		mv.verifiedFilter = "false"
+		mv.filterBar.OpenPopover()
 	case shotMemoryDetail:
 		e := entries[1]
+		e.Revision = 3
 		mv.selected = &e
 		mv.history = fc.history
 		mv.mode = memModeDetail
 	case shotMemoryImportDiff:
-		local := entries[0]
-		imported := entries[0]
-		imported.Summary = "Host vault uses Argon2id (64 MiB) and XChaCha20-Poly1305."
-		imported.Revision = 5
-		mv.loadPreview(&client.MemoryImportPreview{
-			PreviewID:     "prev-shot-1",
-			WorkspaceName: testRawWSName,
-			Items: []client.MemoryImportPreviewItem{
-				{
-					ItemID:        testMemItem1,
-					EntryID:       local.ID,
-					Label:         local.Label,
-					Class:         client.MemoryImportClassConflict,
-					DefaultChoice: client.MemoryImportChoiceTakeImported,
-					Local:         &local,
-					Imported:      &imported,
-				},
-				{
-					ItemID:        "item-2",
-					EntryID:       "mem-3",
-					Label:         "new-convention",
-					Class:         client.MemoryImportClassAdd,
-					DefaultChoice: client.MemoryImportChoiceTakeImported,
-				},
-			},
-		}, []byte("raw"), "alpha-memory.md")
+		mv.loadPreview(shotImportPreviewFixture(&entries[0]), []byte("raw"), "alpha-memory.md")
 	}
 
 	openVisibleSlot(sc, SlotRef{Kind: KindMemory, ID: testSettingsWSID})
 	return sc
+}
+
+func shotImportPreviewFixture(localEntry *client.MemoryEntry) *client.MemoryImportPreview {
+	local := *localEntry
+	imported := local
+	imported.Summary = "Host vault uses Argon2id (64 MiB) and XChaCha20-Poly1305."
+	imported.Revision = 5
+	return &client.MemoryImportPreview{
+		PreviewID:     "prev-shot-1",
+		WorkspaceName: testRawWSName,
+		Items: []client.MemoryImportPreviewItem{
+			{
+				ItemID:        testMemItem1,
+				EntryID:       local.ID,
+				Label:         local.Label,
+				Class:         client.MemoryImportClassConflict,
+				DefaultChoice: client.MemoryImportChoiceTakeImported,
+				Local:         &local,
+				Imported:      &imported,
+			},
+			{
+				ItemID:        "item-2",
+				EntryID:       "mem-3",
+				Label:         "new-convention",
+				Class:         client.MemoryImportClassAdd,
+				DefaultChoice: client.MemoryImportChoiceTakeImported,
+			},
+		},
+	}
 }
 
 func renderMemoryShot(t *testing.T, win *headless.Window, spec shotSpec) *image.RGBA {
@@ -182,7 +192,7 @@ func TestMemorySlotShots(t *testing.T) {
 		}
 		rendered[spec.name] = img
 	}
-	for _, scene := range []string{shotMemoryList, shotMemoryDetail, shotMemoryImportDiff} {
+	for _, scene := range []string{shotMemoryList, shotMemoryListFilters, shotMemoryDetail, shotMemoryImportDiff} {
 		if !imagesDifferRGBA(rendered[scene+"-"+shotLight100], rendered[scene+"-"+shotDark100]) {
 			t.Fatalf("%s light and dark shots are identical", scene)
 		}

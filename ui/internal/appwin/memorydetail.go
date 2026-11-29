@@ -2,6 +2,7 @@ package appwin
 
 import (
 	"fmt"
+	"image"
 	"strings"
 
 	"gioui.org/layout"
@@ -190,7 +191,7 @@ func (v *memoryView) layoutDetailErrBanner(env *kit.Env, sc *screens, title stri
 
 func (v *memoryView) layoutDetailEntryChildren(env *kit.Env, sc *screens, e *client.MemoryEntry) []layout.FlexChild {
 	c := env.Th.Chrome()
-	meta := fmt.Sprintf("kind: %s · author: %s · r%d · updated %s", e.Kind, e.Author, e.Revision, e.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	meta := fmt.Sprintf("kind: %s · author: %s · r%d · updated %s", e.Kind, e.Author, e.Revision, formatLocalTime(e.UpdatedAt))
 	children := []layout.FlexChild{
 		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 			return kit.Label(env, gtx, theme.TypeHeading(), c.Fg, e.Label)
@@ -214,7 +215,7 @@ func (v *memoryView) layoutDetailEntryChildren(env *kit.Env, sc *screens, e *cli
 		}),
 		spacerH(theme.SpaceSM),
 		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return kit.Paragraph(env, gtx, theme.TypeProse(), c.Fg, e.Body)
+			return kit.Paragraph(env, gtx, theme.TypeBody(), c.Fg, e.Body)
 		}),
 		spacerH(theme.SpaceMD),
 	)
@@ -244,47 +245,81 @@ func (v *memoryView) layoutDetailInvalidNote(env *kit.Env, e *client.MemoryEntry
 	})
 }
 
-func memFlowBtn(gtx *layout.Context, env *kit.Env, sc *screens, btn *kit.ButtonState, props kit.ButtonProps, onClick func()) kit.FlowItem {
-	return kit.FlowItem{
-		Size: btn.Measure(env, gtx, props).Size,
-		Draw: func(g *layout.Context) {
-			if clicked, err := btn.Layout(env, g, props); err != nil {
-				sc.fail(err)
-			} else if clicked && onClick != nil {
-				onClick()
-			}
-		},
+func memBtnChild(env *kit.Env, sc *screens, btn *kit.ButtonState, props kit.ButtonProps, onClick func()) layout.FlexChild {
+	return rigidWidget(func(g *layout.Context) layout.Dimensions {
+		d, clicked, err := memButton(env, g, btn, props)
+		sc.fail(err)
+		if clicked && onClick != nil {
+			onClick()
+		}
+		return d
+	})
+}
+
+func memButton(env *kit.Env, g *layout.Context, btn *kit.ButtonState, props kit.ButtonProps) (layout.Dimensions, bool, error) {
+	clicked, err := btn.Layout(env, g, props)
+	if err != nil {
+		return layout.Dimensions{}, false, fmt.Errorf("layout memory button: %w", err)
 	}
+	return btn.Measure(env, g, props), clicked, nil
 }
 
 func (v *memoryView) layoutDetailActions(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
-	items := []kit.FlowItem{
-		memFlowBtn(gtx, env, sc, v.backBtn, kit.ButtonProps{Text: memLabelBack, Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM}, func() {
-			v.mode = memModeList
-		}),
+	children := []layout.FlexChild{
+		memBtnChild(env, sc, v.backBtn, kit.ButtonProps{
+			Text: memLabelBack, Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM,
+		}, func() { v.mode = memModeList }),
+		layout.Flexed(1, func(layout.Context) layout.Dimensions { return layout.Dimensions{} }),
 	}
 	if v.selected != nil {
-		items = v.appendSelectedActions(gtx, env, sc, v.selected, items)
+		children = v.appendSelectedActions(env, sc, v.selected, children)
 	}
-	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceSM), gtx.Dp(theme.SpaceXS), items)
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx, children...)
 }
 
-func (v *memoryView) appendSelectedActions(gtx *layout.Context, env *kit.Env, sc *screens, e *client.MemoryEntry, items []kit.FlowItem) []kit.FlowItem {
+func (v *memoryView) appendSelectedActions(env *kit.Env, sc *screens, e *client.MemoryEntry, children []layout.FlexChild) []layout.FlexChild {
 	valid := e.Validity == client.MemoryValidityValid
-	items = append(items, memFlowBtn(gtx, env, sc, v.editBtn, kit.ButtonProps{
+	children = append(children, memBtnChild(env, sc, v.editBtn, kit.ButtonProps{
 		Text: "Edit", Icon: kit.IconPencil, Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.detailBusy || !valid,
 	}, v.startEdit))
 	if valid && !e.Verified {
-		items = append(items, memFlowBtn(gtx, env, sc, v.verifyBtn, kit.ButtonProps{
+		children = append(children, spacerW(theme.SpaceSM), memBtnChild(env, sc, v.verifyBtn, kit.ButtonProps{
 			Text: "Verify", Icon: kit.IconCheck, Variant: kit.Primary, Size: kit.SizeSM, Busy: v.detailBusy,
 		}, func() { v.verifyCurrent(sc) }))
 	}
 	if valid {
-		items = append(items, memFlowBtn(gtx, env, sc, v.invBtn, kit.ButtonProps{
-			Text: "Invalidate…", Variant: kit.Danger, Size: kit.SizeSM, Disabled: v.detailBusy,
-		}, func() { v.invDlg.open(v.wsID, e) }))
+		children = append(children, spacerW(theme.SpaceSM), rigidWidget(func(g *layout.Context) layout.Dimensions {
+			return v.layoutDetailMoreMenu(g, env, sc, e)
+		}))
 	}
-	return items
+	return children
+}
+
+func (v *memoryView) layoutDetailMoreMenu(gtx *layout.Context, env *kit.Env, sc *screens, e *client.MemoryEntry) layout.Dimensions {
+	props := kit.IconButtonProps{
+		Icon: kit.IconEllipsis, Label: "More actions", Variant: kit.IconButtonGhost, Size: kit.SizeSM, Disabled: v.detailBusy,
+	}
+	clicked, err := v.moreBtn.Layout(env, gtx, &props)
+	sc.fail(err)
+	dims := v.moreBtn.Measure(env, gtx, &props)
+	v.moreMenu.SetOpener(v.moreBtn.Tag())
+	if clicked {
+		if v.moreMenu.IsOpen() {
+			v.moreMenu.Close()
+		} else {
+			v.moreMenu.Open()
+		}
+	}
+	res, merr := v.moreMenu.Layout(env, gtx, kit.MenuProps{
+		Items:    []kit.MenuItem{{ID: "invalidate", Label: "Invalidate…", Danger: true, Disabled: v.detailBusy}},
+		Anchor:   image.Rectangle{Max: dims.Size},
+		AlignEnd: true,
+	})
+	sc.fail(merr)
+	if res.Chosen == "invalidate" {
+		v.invDlg.open(v.wsID, e)
+	}
+	return dims
 }
 
 func (v *memoryView) layoutDetailTags(gtx *layout.Context, env *kit.Env, sc *screens, e *client.MemoryEntry) layout.Dimensions {
@@ -297,11 +332,9 @@ func (v *memoryView) layoutDetailTags(gtx *layout.Context, env *kit.Env, sc *scr
 	if e.Freshness == client.MemoryFreshnessStale {
 		tags = appendTagItem(tags, env, gtx, sc, v.staleTag, kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: memTagStale})
 	}
-	valProps := kit.TagProps{Variant: kit.TagNeutral, Text: e.Validity}
 	if e.Validity != client.MemoryValidityValid {
-		valProps = kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: e.Validity}
+		tags = appendTagItem(tags, env, gtx, sc, v.valTag, kit.TagProps{Variant: kit.TagStatus, Status: theme.StatusDanger, Text: e.Validity})
 	}
-	tags = appendTagItem(tags, env, gtx, sc, v.valTag, valProps)
 	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceXS), gtx.Dp(theme.SpaceXS), tags)
 }
 
@@ -330,6 +363,7 @@ func (v *memoryView) layoutAnchors(gtx *layout.Context, env *kit.Env, sc *screen
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return kit.Label(env, &gtx, theme.TypeCodeSmall(), c.Fg, anc.RootName+":"+anc.RelPath)
 				}),
+				spacerW(theme.SpaceSM),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					tp := kit.TagProps{Variant: kit.TagStatus, Status: statusKind, Text: statusText}
 					d, err := v.anchorTags[idx].Layout(env, &gtx, tp)
@@ -439,11 +473,12 @@ func editTextFieldRow(env *kit.Env, sc *screens, field *kit.TextFieldState, pr *
 
 func (v *memoryView) layoutEditButtons(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	canSave := !v.detailBusy && strings.TrimSpace(v.editLabel.Text()) != "" && strings.TrimSpace(v.editSummary.Text()) != ""
-	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), []kit.FlowItem{
-		memFlowBtn(gtx, env, sc, v.saveBtn, kit.ButtonProps{
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
+		memBtnChild(env, sc, v.saveBtn, kit.ButtonProps{
 			Text: "Save & verify", Variant: kit.Primary, Size: kit.SizeMD, Busy: v.detailBusy, Disabled: !canSave,
 		}, func() { v.saveEdit(sc) }),
-		memFlowBtn(gtx, env, sc, v.cancelEditBtn, kit.ButtonProps{
+		spacerW(theme.SpaceSM),
+		memBtnChild(env, sc, v.cancelEditBtn, kit.ButtonProps{
 			Text: labelCancel, Variant: kit.Secondary, Size: kit.SizeMD, Disabled: v.detailBusy,
 		}, func() {
 			if v.selected != nil {
@@ -452,5 +487,5 @@ func (v *memoryView) layoutEditButtons(gtx *layout.Context, env *kit.Env, sc *sc
 				v.mode = memModeList
 			}
 		}),
-	})
+	)
 }

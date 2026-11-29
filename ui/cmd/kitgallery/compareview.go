@@ -19,7 +19,7 @@ func newCompareViewPage() compareViewPage {
 
 func (p *pages) layoutCompareViews(gtx *layout.Context) {
 	p.base = p.origin
-	y := p.paragraph(gtx, gtx.Constraints.Max.X, "CompareView: two-column field comparison with changed rows highlighted and long values wrapped.") + gtx.Dp(theme.SpaceXL)
+	y := p.paragraph(gtx, gtx.Constraints.Max.X, "CompareView: two-column field comparison on the surface, separated by Divider hairlines with changed rows washed and long values wrapped.") + gtx.Dp(theme.SpaceXL)
 	p.flow(gtx, y, []block{p.compareViewSpecBlock})
 }
 

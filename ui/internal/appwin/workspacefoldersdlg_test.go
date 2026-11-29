@@ -2,19 +2,16 @@ package appwin
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
 
 	"github.com/syurodev/fugue/pkg/client"
-	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 
 	"github.com/syurodev/fugue/ui/internal/folderpicker"
 	"github.com/syurodev/fugue/ui/internal/fonts"
@@ -26,8 +23,7 @@ import (
 // The typed host answers and hashes the chain tests script; static, so a
 // failure names its fixture.
 var (
-	errNoChooser           = errors.New("no chooser is available")
-	errScriptedRootInvalid = errors.New("workspace.root_invalid: the path sits inside another root")
+	errNoChooser = errors.New("no chooser is available")
 )
 
 const (
@@ -436,22 +432,5 @@ func TestSourceFoldersActionRowFitsEmptyStateAtUI125(t *testing.T) {
 	}
 	if dims.Size.X > innerW {
 		t.Fatalf("action row width = %d px, exceeds dialog inner width %d px at ui125", dims.Size.X, innerW)
-	}
-}
-
-// TestRowErrorMessageStripsCodePrefix pins that row errors strip the host's
-// error code prefix using WorkspaceCodeOf while keeping the message.
-func TestRowErrorMessageStripsCodePrefix(t *testing.T) {
-	t.Parallel()
-	cerr := connect.NewError(connect.CodeFailedPrecondition, errScriptedRootInvalid)
-	detail, derr := connect.NewErrorDetail(&hostv1.ErrorDetail{Code: "workspace.root_invalid"})
-	if derr != nil {
-		t.Fatalf("NewErrorDetail: %v", derr)
-	}
-	cerr.AddDetail(detail)
-	wrapped := fmt.Errorf("the workspace change failed: add the root: %w", cerr)
-
-	if got, want := rowErrorMessage(wrapped), "the path sits inside another root"; got != want {
-		t.Fatalf("rowErrorMessage = %q, want %q", got, want)
 	}
 }

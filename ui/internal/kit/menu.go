@@ -49,6 +49,7 @@ type MenuItem struct {
 	Label     string
 	Icon      IconName
 	Shortcut  Shortcut
+	Danger    bool
 	Disabled  bool
 	Sub       []MenuItem
 	separator bool

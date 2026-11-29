@@ -214,7 +214,7 @@ type MemoryWrittenEvent struct {
 	Revision        uint64 `json:"revision"`
 	Author          string `json:"author"`
 	Op              string `json:"op"`
-	UnverifiedCount int    `json:"unverified_count"`
+	UnverifiedCount *int   `json:"unverified_count,omitempty"`
 }
 
 // DecodeMemoryTopicSnapshot decodes the `memory` topic snapshot JSON payload.

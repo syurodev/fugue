@@ -95,7 +95,7 @@ func (d *createDialog) applied(sc *screens, res *workspace.MutResult) {
 		}
 		d.postRow(sc)
 	case res.Err != nil:
-		d.folders.rows[d.chain.idx].err = rowErrorMessage(res.Err)
+		d.folders.rows[d.chain.idx].err = hostErrorMessage(res.Err)
 	default:
 		d.folders.rows[d.chain.idx].err = ""
 		d.chain.hash = res.NewHash
@@ -288,7 +288,7 @@ func (d *rootDialog) applied(sc *screens, res *workspace.MutResult) {
 	}
 	switch {
 	case res.Err != nil:
-		d.folders.rows[d.chain.idx].err = rowErrorMessage(res.Err)
+		d.folders.rows[d.chain.idx].err = hostErrorMessage(res.Err)
 	default:
 		d.folders.rows[d.chain.idx].err = ""
 		d.chain.hash = res.NewHash

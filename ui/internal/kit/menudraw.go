@@ -92,6 +92,9 @@ func drawMenuItem(env *Env, gtx *layout.Context, it *MenuItem, r image.Rectangle
 	fg, ink := c.Fg, c.IconMuted
 	if it.Disabled {
 		fg, ink = c.FgDisabled, c.FgDisabled
+	} else if it.Danger {
+		danger := env.Th.Status().Danger
+		fg, ink = danger, danger
 	}
 	x := r.Min.X + insetX
 	iconPx := gtx.Dp(theme.IconMD)

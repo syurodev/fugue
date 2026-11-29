@@ -191,7 +191,7 @@ func (v *memoryView) layoutListBanners(_ *layout.Context, env *kit.Env, sc *scre
 
 func (v *memoryView) layoutFilterBar(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	props := kit.FilterBarProps{
-		SearchPlaceholder: "Search workspace memory…",
+		SearchPlaceholder: "Search memory…",
 		Filters: []kit.FilterSelect{
 			{ID: "kind", Placeholder: memLabelKind, Selected: v.kindFilter, Options: memoryKindFilterOptions()},
 			{ID: "verified", Placeholder: "Verification", Selected: v.verifiedFilter, Options: []kit.SelectOption{

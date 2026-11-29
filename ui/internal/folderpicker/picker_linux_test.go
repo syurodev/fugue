@@ -15,7 +15,7 @@ func TestPortalCallSpecModes(t *testing.T) {
 		t.Fatalf("folder directory opt = %+v, want true", opts["directory"])
 	}
 
-	method, opts = portalCallSpec(2, Request{Mode: ModeOpenFile, FilterExt: ".md"})
+	method, opts = portalCallSpec(2, Request{Mode: ModeOpenFile, FilterExt: testExtMD})
 	if method != portalOpenMethod {
 		t.Fatalf("open file method = %q, want %q", method, portalOpenMethod)
 	}

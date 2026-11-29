@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"fmt"
 	"image"
 	"maps"
 	"time"
@@ -12,14 +13,16 @@ import (
 )
 
 // FilterBar exists so list views (such as Workspace Memory, sessions, or tasks)
-// share one domain-free search + N Select filter strip with a Clear action
-// rather than building ad-hoc toolbars per screen. It owns only the query and
-// selected filter values it emits, debouncing typed search queries through the
-// injected frame clock (Env.Now) without timers or goroutines (UK-02, UK-06).
+// share one domain-free search + Filters Popover + Clear action rather than
+// building ad-hoc toolbars per screen. The bar renders a full-width search
+// field beside one Filters button whose Popover holds the vertical labeled
+// Select filters and Clear filters action, debouncing typed search queries
+// through the injected frame clock (Env.Now) without timers or goroutines
+// (UK-02, UK-06).
 //
 //	dims, res, err := bar.Layout(env, gtx, kit.FilterBarProps{
 //	    SearchPlaceholder: "Search…",
-//	    Filters: []kit.FilterSelect{{ID: "kind", Placeholder: "All kinds", Options: opts}},
+//	    Filters: []kit.FilterSelect{{ID: "kind", Placeholder: "Kind", Options: opts}},
 //	})
 
 const defaultFilterDebounce = 200 * time.Millisecond
@@ -56,6 +59,8 @@ type FilterBarResult struct {
 // FilterBarState holds the long-lived state of one FilterBar (UK-02).
 type FilterBarState struct {
 	search       *TextFieldState
+	filtersBtn   *ButtonState
+	popover      *PopoverState
 	selects      []*SelectState
 	clearBtn     *ButtonState
 	lastQuery    string
@@ -67,16 +72,30 @@ type FilterBarState struct {
 // NewFilterBarState builds a FilterBarState.
 func NewFilterBarState() *FilterBarState {
 	return &FilterBarState{
-		search:   NewTextFieldState(),
-		clearBtn: NewButtonState(),
+		search:     NewTextFieldState(),
+		filtersBtn: NewButtonState(),
+		popover:    NewPopoverState(),
+		clearBtn:   NewButtonState(),
 	}
 }
 
 // SearchTag returns the search TextField's input tag.
 func (s *FilterBarState) SearchTag() event.Tag { return s.search.Tag() }
 
-// ClearTag returns the Clear button's input tag.
+// FiltersTag returns the Filters button's input tag.
+func (s *FilterBarState) FiltersTag() event.Tag { return s.filtersBtn.Tag() }
+
+// ClearTag returns the Clear filters button's input tag.
 func (s *FilterBarState) ClearTag() event.Tag { return s.clearBtn.Tag() }
+
+// OpenPopover opens the filter popover.
+func (s *FilterBarState) OpenPopover() { s.popover.Open() }
+
+// ClosePopover closes the filter popover.
+func (s *FilterBarState) ClosePopover() { s.popover.Close() }
+
+// PopoverOpen reports whether the filter popover is open.
+func (s *FilterBarState) PopoverOpen() bool { return s.popover.IsOpen() }
 
 // SelectTag returns the i-th Select's input tag if allocated.
 func (s *FilterBarState) SelectTag(i int) event.Tag {
@@ -103,15 +122,15 @@ func (s *FilterBarState) ensureSelects(n int) {
 	}
 }
 
-// Layout draws the search field, filter Selects, and Clear button in a wrapping
-// FlowRow and reports debounced query or immediate filter changes.
+// Layout draws the full-width search field and Filters Popover button and
+// reports debounced query or immediate filter changes.
 func (s *FilterBarState) Layout(env *Env, gtx *layout.Context, p FilterBarProps) (layout.Dimensions, FilterBarResult, error) {
 	s.ensureSelects(len(p.Filters))
 	debounce := p.Debounce
 	if debounce <= 0 {
 		debounce = defaultFilterDebounce
 	}
-	selected, anySelected := collectSelected(p.Filters)
+	selected, activeCount := collectSelected(p.Filters)
 	var res FilterBarResult
 	var firstErr error
 	noteErr := func(err error) {
@@ -120,66 +139,215 @@ func (s *FilterBarState) Layout(env *Env, gtx *layout.Context, p FilterBarProps)
 		}
 	}
 
-	items := s.buildFlowItems(env, gtx, p, debounce, selected, anySelected, &res, noteErr)
-	dims := FlowRow(gtx, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), items)
+	searchW, btnPos, btnSize, rowSize := s.rowGeometry(env, gtx, p, activeCount)
+	s.layoutSearchControl(env, gtx, p, searchW, rowSize.Y, debounce, &res, noteErr)
+	s.layoutFiltersControl(env, gtx, btnPos, activeCount, p.Disabled, noteErr)
+	s.layoutFiltersPopover(env, gtx, p, btnPos, btnSize, selected, activeCount > 0, &res, noteErr)
+
 	s.flushDebounce(env, &res)
 	res.State = FilterState{
 		Query:    s.emittedQuery,
 		Selected: maps.Clone(selected),
 	}
-	return dims, res, firstErr
+	return layout.Dimensions{Size: rowSize}, res, firstErr
 }
 
-func collectSelected(filters []FilterSelect) (map[string]string, bool) {
+func collectSelected(filters []FilterSelect) (map[string]string, int) {
 	selected := make(map[string]string, len(filters))
-	anySelected := false
+	activeCount := 0
 	for _, f := range filters {
 		selected[f.ID] = f.Selected
 		if f.Selected != "" {
-			anySelected = true
+			activeCount++
 		}
 	}
-	return selected, anySelected
+	return selected, activeCount
 }
 
-func (s *FilterBarState) buildFlowItems(
+func filterButtonProps(activeCount int, disabled bool) ButtonProps {
+	label := "Filters"
+	if activeCount > 0 {
+		label = fmt.Sprintf("Filters · %d", activeCount)
+	}
+	return ButtonProps{
+		Text:     label,
+		Icon:     IconFolder,
+		Variant:  Secondary,
+		Size:     SizeSM,
+		Disabled: disabled,
+	}
+}
+
+func filterClearProps(p FilterBarProps, hasActive bool) ButtonProps {
+	clearLabel := p.ClearLabel
+	if clearLabel == "" {
+		clearLabel = "Clear filters"
+	}
+	return ButtonProps{
+		Text:     clearLabel,
+		Variant:  Ghost,
+		Size:     SizeSM,
+		Disabled: p.Disabled || !hasActive,
+	}
+}
+
+func (s *FilterBarState) rowGeometry(env *Env, gtx *layout.Context, p FilterBarProps, activeCount int) (int, image.Point, image.Point, image.Point) {
+	btnProps := filterButtonProps(activeCount, p.Disabled)
+	btnSize := s.filtersBtn.Measure(env, gtx, btnProps).Size
+	gap := gtx.Dp(theme.SpaceSM)
+	maxW := gtx.Constraints.Max.X
+	searchW := max(0, maxW-btnSize.X-gap)
+	searchProps := filterSearchProps(p)
+	searchGtx := *gtx
+	searchGtx.Constraints.Min.X = searchW
+	searchGtx.Constraints.Max.X = searchW
+	searchSize := s.search.Measure(env, &searchGtx, &searchProps).Size
+	rowH := max(searchSize.Y, btnSize.Y)
+	rowW := searchW + gap + btnSize.X
+	if maxW > 0 {
+		rowW = maxW
+	}
+	btnPos := image.Pt(searchW+gap, (rowH-btnSize.Y)/2)
+	return searchW, btnPos, btnSize, image.Pt(rowW, rowH)
+}
+
+func (s *FilterBarState) layoutSearchControl(
 	env *Env,
 	gtx *layout.Context,
 	p FilterBarProps,
+	searchW int,
+	rowH int,
 	debounce time.Duration,
+	res *FilterBarResult,
+	noteErr func(error),
+) {
+	searchProps := filterSearchProps(p)
+	sg := *gtx
+	sg.Constraints.Min.X = searchW
+	sg.Constraints.Max.X = searchW
+	searchSize := s.search.Measure(env, &sg, &searchProps).Size
+	env.Offset(gtx, image.Pt(0, (rowH-searchSize.Y)/2), func(g *layout.Context) {
+		fg := *g
+		fg.Constraints.Min.X = searchW
+		fg.Constraints.Max.X = searchW
+		ev, err := s.search.Layout(env, &fg, &searchProps)
+		noteErr(err)
+		s.handleSearchEvent(env, ev, debounce, res)
+	})
+}
+
+func (s *FilterBarState) layoutFiltersControl(
+	env *Env,
+	gtx *layout.Context,
+	btnPos image.Point,
+	activeCount int,
+	disabled bool,
+	noteErr func(error),
+) {
+	s.popover.SetOpener(s.filtersBtn.Tag())
+	btnProps := filterButtonProps(activeCount, disabled)
+	env.Offset(gtx, btnPos, func(g *layout.Context) {
+		clicked, err := s.filtersBtn.Layout(env, g, btnProps)
+		noteErr(err)
+		if clicked {
+			if s.popover.IsOpen() {
+				s.popover.Close()
+			} else {
+				s.popover.Open()
+			}
+		}
+	})
+}
+
+func (s *FilterBarState) layoutFiltersPopover(
+	env *Env,
+	gtx *layout.Context,
+	p FilterBarProps,
+	btnPos image.Point,
+	btnSize image.Point,
 	selected map[string]string,
 	anySelected bool,
 	res *FilterBarResult,
 	noteErr func(error),
-) []FlowItem {
-	items := make([]FlowItem, 0, len(p.Filters)+2)
-	items = append(items, s.searchFlowItem(env, gtx, p, debounce, res, noteErr))
-	for i := range p.Filters {
-		items = append(items, s.filterSelectItem(env, gtx, p.Filters[i], p.Disabled, i, selected, res, noteErr))
+) {
+	hasActive := s.search.Text() != "" || s.emittedQuery != "" || anySelected
+	clearProps := filterClearProps(p, hasActive)
+	popW := gtx.Dp(theme.SidebarWidth)
+	if gtx.Constraints.Max.X > 0 {
+		popW = min(popW, gtx.Constraints.Max.X)
 	}
-	items = append(items, s.clearFlowItem(env, gtx, p, selected, anySelected, res, noteErr))
-	return items
+	focusTag := s.clearBtn.Tag()
+	if len(s.selects) > 0 {
+		focusTag = s.selects[0].Tag()
+	}
+	_, err := s.popover.Layout(env, gtx, &PopoverProps{
+		Anchor:      image.Rectangle{Min: btnPos, Max: btnPos.Add(btnSize)},
+		Title:       "Filters",
+		Width:       popW,
+		FocusOnOpen: focusTag,
+		Measure: func(mg *layout.Context) image.Point {
+			return s.measurePopoverContent(env, mg, p, clearProps)
+		},
+		Content: func(cg *layout.Context) {
+			s.layoutPopoverContent(env, cg, p, clearProps, selected, res, noteErr)
+		},
+	})
+	noteErr(err)
 }
 
-func (s *FilterBarState) searchFlowItem(
+func (s *FilterBarState) measurePopoverContent(env *Env, gtx *layout.Context, p FilterBarProps, clearProps ButtonProps) image.Point {
+	gap := gtx.Dp(theme.SpaceSM)
+	y := 0
+	for i := range p.Filters {
+		sp := filterSelectProps(p.Filters[i], p.Disabled)
+		y += s.selects[i].Measure(env, gtx, &sp).Size.Y + gap
+	}
+	y += s.clearBtn.Measure(env, gtx, clearProps).Size.Y
+	return image.Pt(gtx.Constraints.Max.X, y)
+}
+
+func (s *FilterBarState) layoutPopoverContent(
 	env *Env,
 	gtx *layout.Context,
 	p FilterBarProps,
-	debounce time.Duration,
+	clearProps ButtonProps,
+	selected map[string]string,
 	res *FilterBarResult,
 	noteErr func(error),
-) FlowItem {
-	searchProps := filterSearchProps(p)
-	searchGtx := *gtx
-	searchGtx.Constraints.Min.X = min(gtx.Dp(theme.SidebarWidth), gtx.Constraints.Max.X)
-	return FlowItem{
-		Size: s.search.Measure(env, &searchGtx, &searchProps).Size,
-		Draw: func(g *layout.Context) {
-			g.Constraints.Min.X = g.Constraints.Max.X
-			ev, err := s.search.Layout(env, g, &searchProps)
+) {
+	gap := gtx.Dp(theme.SpaceSM)
+	y := 0
+	for i := range p.Filters {
+		f := p.Filters[i]
+		sp := filterSelectProps(f, p.Disabled)
+		h := s.selects[i].Measure(env, gtx, &sp).Size.Y
+		env.Offset(gtx, image.Pt(0, y), func(g *layout.Context) {
+			selRes, err := s.selects[i].Layout(env, g, &sp)
 			noteErr(err)
-			s.handleSearchEvent(env, ev, debounce, res)
-		},
+			if selRes.Changed {
+				selected[f.ID] = selRes.Value
+				res.Changed = true
+			}
+		})
+		y += h + gap
+	}
+	env.Offset(gtx, image.Pt(0, y), func(g *layout.Context) {
+		clicked, err := s.clearBtn.Layout(env, g, clearProps)
+		noteErr(err)
+		if clicked {
+			s.clearAll(selected, res)
+		}
+	})
+}
+
+func filterSelectProps(f FilterSelect, disabled bool) SelectProps {
+	return SelectProps{
+		Label:       f.Placeholder,
+		Placeholder: f.Placeholder,
+		Options:     f.Options,
+		Value:       f.Selected,
+		Disabled:    disabled,
+		Block:       true,
 	}
 }
 
@@ -208,63 +376,6 @@ func (s *FilterBarState) handleSearchEvent(env *Env, ev FieldEvents, debounce ti
 		s.pending = true
 		s.emitAt = env.Now().Add(debounce)
 		env.Keep()
-	}
-}
-
-func (s *FilterBarState) filterSelectItem(
-	env *Env,
-	gtx *layout.Context,
-	f FilterSelect,
-	disabled bool,
-	idx int,
-	selected map[string]string,
-	res *FilterBarResult,
-	noteErr func(error),
-) FlowItem {
-	sel := s.selects[idx]
-	selProps := SelectProps{Placeholder: f.Placeholder, Options: f.Options, Value: f.Selected, Disabled: disabled}
-	return FlowItem{
-		Size: sel.Measure(env, gtx, &selProps).Size,
-		Draw: func(g *layout.Context) {
-			selRes, err := sel.Layout(env, g, &selProps)
-			noteErr(err)
-			if selRes.Changed {
-				selected[f.ID] = selRes.Value
-				res.Changed = true
-			}
-		},
-	}
-}
-
-func (s *FilterBarState) clearFlowItem(
-	env *Env,
-	gtx *layout.Context,
-	p FilterBarProps,
-	selected map[string]string,
-	anySelected bool,
-	res *FilterBarResult,
-	noteErr func(error),
-) FlowItem {
-	clearLabel := p.ClearLabel
-	if clearLabel == "" {
-		clearLabel = "Clear filters"
-	}
-	hasActive := s.search.Text() != "" || s.emittedQuery != "" || anySelected
-	clearProps := ButtonProps{
-		Text:     clearLabel,
-		Variant:  Ghost,
-		Size:     SizeMD,
-		Disabled: p.Disabled || !hasActive,
-	}
-	return FlowItem{
-		Size: s.clearBtn.Measure(env, gtx, clearProps).Size,
-		Draw: func(g *layout.Context) {
-			clicked, err := s.clearBtn.Layout(env, g, clearProps)
-			noteErr(err)
-			if clicked {
-				s.clearAll(selected, res)
-			}
-		},
 	}
 }
 
@@ -305,23 +416,7 @@ func filterSearchProps(p FilterBarProps) TextFieldProps {
 // Measure returns the FilterBar's bounding box for a single unclipped layout pass.
 func (s *FilterBarState) Measure(env *Env, gtx *layout.Context, p FilterBarProps) image.Point {
 	s.ensureSelects(len(p.Filters))
-	clearLabel := p.ClearLabel
-	if clearLabel == "" {
-		clearLabel = "Clear filters"
-	}
-	searchProps := TextFieldProps{Placeholder: p.SearchPlaceholder, Variant: TextFieldSearch}
-	if searchProps.Placeholder == "" {
-		searchProps.Placeholder = "Search…"
-	}
-	searchGtx := *gtx
-	searchGtx.Constraints.Min.X = min(gtx.Dp(theme.SidebarWidth), gtx.Constraints.Max.X)
-	items := make([]FlowItem, 0, len(p.Filters)+2)
-	items = append(items, FlowItem{Size: s.search.Measure(env, &searchGtx, &searchProps).Size})
-	for i := range p.Filters {
-		selProps := SelectProps{Placeholder: p.Filters[i].Placeholder, Options: p.Filters[i].Options, Value: p.Filters[i].Selected}
-		items = append(items, FlowItem{Size: s.selects[i].Measure(env, gtx, &selProps).Size})
-	}
-	items = append(items, FlowItem{Size: s.clearBtn.Measure(env, gtx, ButtonProps{Text: clearLabel, Variant: Ghost, Size: SizeMD}).Size})
-	_, size := FlowPlace(gtx.Constraints.Max.X, gtx.Dp(theme.SpaceMD), gtx.Dp(theme.SpaceSM), items)
-	return size
+	_, activeCount := collectSelected(p.Filters)
+	_, _, _, rowSize := s.rowGeometry(env, gtx, p, activeCount)
+	return rowSize
 }

@@ -115,11 +115,15 @@ func (s *RevisionHistoryState) layoutRow(
 	)
 }
 
-func revisionMeta(row *RevisionRow) string {
-	when := ""
-	if !row.Time.IsZero() {
-		when = row.Time.UTC().Format("2006-01-02 15:04 UTC")
+func formatLocalTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
 	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+func revisionMeta(row *RevisionRow) string {
+	when := formatLocalTime(row.Time)
 	if row.Summary == "" {
 		return when
 	}

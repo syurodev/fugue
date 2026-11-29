@@ -2,6 +2,8 @@ package workspacememory
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,10 +95,42 @@ func assertUnverifiedResults(ctx context.Context, t *testing.T, env *testEnv) {
 	evs := env.events.snapshot()
 	counts := make([]int, 0, len(evs))
 	for _, ev := range evs {
-		counts = append(counts, ev.UnverifiedCount)
+		if ev.UnverifiedCount == nil {
+			t.Fatalf("expected non-nil UnverifiedCount on event %+v", ev)
+		}
+		counts = append(counts, *ev.UnverifiedCount)
 	}
 	wantCounts := []int{1, 2, 2, 1, 1, 0}
 	if diff := cmp.Diff(wantCounts, counts); diff != "" {
 		t.Fatalf("WrittenEvent.UnverifiedCount sequence diff (-want +got):\n%s", diff)
+	}
+}
+
+func TestWrittenEventOmitsUnverifiedCountOnCountError(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t, Config{})
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	env.store.emitWrittenEvent(canceledCtx, &Entry{
+		ID:          "mem-err",
+		WorkspaceID: testWSID,
+		Revision:    1,
+		Author:      AuthorAgent,
+	}, OpAdd)
+
+	evs := env.events.snapshot()
+	if len(evs) != 1 {
+		t.Fatalf("events len = %d, want 1", len(evs))
+	}
+	if evs[0].UnverifiedCount != nil {
+		t.Fatalf("UnverifiedCount = %v, want nil on count error", *evs[0].UnverifiedCount)
+	}
+	raw, err := json.Marshal(evs[0])
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if strings.Contains(string(raw), "unverified_count") {
+		t.Fatalf("expected unverified_count to be omitted from JSON %s", string(raw))
 	}
 }

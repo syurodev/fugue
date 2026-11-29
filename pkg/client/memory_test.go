@@ -3,7 +3,9 @@ package client_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -35,10 +37,42 @@ type fakeMemoryService struct {
 	previewReq *memoryv1.PreviewImportRequest
 	applyReq   *memoryv1.ApplyImportRequest
 	writeErr   error
+	eventCh    chan *hostv1.SubscribeResponse
 }
 
 func (f *fakeMemoryService) Hello(_ context.Context, _ *connect.Request[hostv1.HelloRequest]) (*connect.Response[hostv1.HelloResponse], error) {
 	return connect.NewResponse(&hostv1.HelloResponse{HostVersion: "v1", ApiVersion: "v1"}), nil
+}
+
+func (f *fakeMemoryService) Subscribe(ctx context.Context, req *connect.Request[hostv1.SubscribeRequest], stream *connect.ServerStream[hostv1.SubscribeResponse]) error {
+	if req.Msg.GetTopic() != client.TopicMemory {
+		return connect.NewError(connect.CodeNotFound, errTestMemoryConflict)
+	}
+	snapState, err := json.Marshal(client.MemoryTopicSnapshot{Unverified: map[string]int{testWorkspaceID: 1}})
+	if err != nil {
+		return fmt.Errorf("marshal memory snapshot: %w", err)
+	}
+	if sErr := stream.Send(&hostv1.SubscribeResponse{
+		Kind: &hostv1.SubscribeResponse_Snapshot{Snapshot: &hostv1.SnapshotEvent{
+			Sequence: 1, IncarnationId: "inc-mem-1", State: snapState,
+		}},
+	}); sErr != nil {
+		return fmt.Errorf("send memory snapshot: %w", sErr)
+	}
+	if f.eventCh != nil {
+		select {
+		case msg := <-f.eventCh:
+			if sErr := stream.Send(msg); sErr != nil {
+				return fmt.Errorf("send memory event: %w", sErr)
+			}
+		case <-ctx.Done():
+			return fmt.Errorf("wait memory event: %w", ctx.Err())
+		}
+	}
+	if eErr := stream.Send(&hostv1.SubscribeResponse{Kind: &hostv1.SubscribeResponse_End{End: &hostv1.StreamEnd{}}}); eErr != nil {
+		return fmt.Errorf("send memory end: %w", eErr)
+	}
+	return nil
 }
 
 const (
@@ -158,6 +192,25 @@ func (f *fakeMemoryService) WriteEntry(_ context.Context, req *connect.Request[m
 	f.writeReq = req.Msg
 	if f.writeErr != nil {
 		return nil, f.writeErr
+	}
+	if f.eventCh != nil {
+		count := 2
+		payload, err := json.Marshal(client.MemoryWrittenEvent{
+			EntryID:         testMemoryID,
+			WorkspaceID:     req.Msg.GetWorkspaceId(),
+			Revision:        2,
+			Author:          client.MemoryAuthorAgent,
+			Op:              client.MemoryOpAdd,
+			UnverifiedCount: &count,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("marshal memory event: %w", err)
+		}
+		f.eventCh <- &hostv1.SubscribeResponse{
+			Kind: &hostv1.SubscribeResponse_Event{Event: &hostv1.HostEvent{
+				Sequence: 2, Type: client.EventMemoryEntryWritten, Payload: payload,
+			}},
+		}
 	}
 	return connect.NewResponse(&memoryv1.WriteEntryResponse{Entry: sampleMemoryProtoEntry(2, true)}), nil
 }
@@ -314,5 +367,64 @@ func TestMemoryFileHelpers(t *testing.T) {
 	}
 	if _, err := client.ReadMemoryImportFile(bigPath, 1024); !errors.Is(err, client.ErrMemoryImportFileTooLarge) {
 		t.Fatalf("ReadMemoryImportFile(oversize) err = %v, want ErrMemoryImportFileTooLarge", err)
+	}
+}
+
+func TestMemoryTopicStreamDecodesSnapshotAndEvent(t *testing.T) {
+	t.Parallel()
+	svc := &fakeMemoryService{eventCh: make(chan *hostv1.SubscribeResponse, 1)}
+	c := serveMemoryFake(t, svc)
+	ctx := t.Context()
+
+	stream, err := c.Subscribe(ctx, client.TopicMemory, nil)
+	if err != nil {
+		t.Fatalf("Subscribe memory: %v", err)
+	}
+	defer func() {
+		if cerr := stream.Close(); cerr != nil {
+			t.Errorf("close memory stream: %v", cerr)
+		}
+	}()
+
+	assertMemoryStreamSnapshot(t, stream, 1)
+
+	if _, wErr := c.WriteMemoryEntry(ctx, &client.WriteMemoryInput{
+		WorkspaceID: testWorkspaceID,
+		Op:          client.MemoryOpAdd,
+		Kind:        client.MemoryKindFact,
+		Label:       testMemoryLabel,
+		Summary:     "New memory summary",
+		Body:        "New memory body",
+	}); wErr != nil {
+		t.Fatalf("WriteMemoryEntry: %v", wErr)
+	}
+
+	assertMemoryStreamEvent(t, stream, 2)
+	if _, endErr := stream.Recv(); !errors.Is(endErr, client.ErrStreamEnded) {
+		t.Fatalf("memory final Recv = %v, want ErrStreamEnded", endErr)
+	}
+}
+
+func assertMemoryStreamSnapshot(t *testing.T, stream *client.Stream, wantCount int) {
+	t.Helper()
+	snapMsg, err := stream.Recv()
+	if err != nil || snapMsg.Snapshot == nil {
+		t.Fatalf("Recv snapshot = (%+v, %v)", snapMsg, err)
+	}
+	snap, err := client.DecodeMemoryTopicSnapshot(snapMsg.Snapshot.State)
+	if err != nil || snap.Unverified[testWorkspaceID] != wantCount {
+		t.Fatalf("DecodeMemoryTopicSnapshot = (%+v, %v), want unverified[%s]=%d", snap, err, testWorkspaceID, wantCount)
+	}
+}
+
+func assertMemoryStreamEvent(t *testing.T, stream *client.Stream, wantCount int) {
+	t.Helper()
+	evMsg, err := stream.Recv()
+	if err != nil || evMsg.Event == nil || evMsg.Event.Type != client.EventMemoryEntryWritten {
+		t.Fatalf("Recv event = (%+v, %v)", evMsg, err)
+	}
+	ev, err := client.DecodeMemoryWrittenEvent(evMsg.Event.Payload)
+	if err != nil || ev.UnverifiedCount == nil || *ev.UnverifiedCount != wantCount {
+		t.Fatalf("DecodeMemoryWrittenEvent = (%+v, %v), want unverified_count=%d", ev, err, wantCount)
 	}
 }

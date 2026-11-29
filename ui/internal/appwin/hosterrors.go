@@ -26,9 +26,18 @@ func hostErrorMessage(err error) string {
 	}
 	msg := err.Error()
 	if code, ok := client.WorkspaceCodeOf(err); ok && code != "" {
-		if _, after, found := strings.Cut(msg, code+": "); found {
-			return strings.TrimSpace(after)
+		stripped := stripCodePrefix(msg, code)
+		if mapped := workspaceErrorMessage(code, stripped); mapped != "" {
+			return mapped
 		}
+		return stripped
+	}
+	return msg
+}
+
+func stripCodePrefix(msg, code string) string {
+	if _, after, found := strings.Cut(msg, code+": "); found {
+		return strings.TrimSpace(after)
 	}
 	return msg
 }
@@ -44,7 +53,7 @@ func memoryErrorMessage(code string) string {
 	case client.MemoryCodeTooLarge:
 		return "Entry exceeds the allowed size or keyword count limit."
 	case client.MemoryCodeLanguage:
-		return "Entry prose must be primarily English (C-08)."
+		return "Write the entry mainly in English."
 	case client.MemoryCodeRateLimited:
 		return "Memory write rate limit exceeded. Wait a moment and try again."
 	case client.MemoryCodeLimitReached:
@@ -52,8 +61,67 @@ func memoryErrorMessage(code string) string {
 	case client.MemoryCodeImportInvalid:
 		return "The selected file is not a valid Fugue memory Markdown export."
 	case client.MemoryCodeImportStale:
-		return "memory changed, preview again"
+		return "Memory changed since this preview. Preview the file again."
 	default:
 		return ""
+	}
+}
+
+func workspaceErrorMessage(code, stripped string) string {
+	switch code {
+	case "workspace.root_invalid":
+		return workspaceRootInvalidMessage(stripped)
+	case "workspace.path_denied":
+		return workspacePathDeniedMessage(stripped)
+	case "workspace.root_missing":
+		return "This folder does not exist on disk."
+	case "workspace.already_exists":
+		return "A workspace with this ID already exists."
+	case "workspace.ownership_invalid":
+		return "Cannot access this folder with the current user permissions."
+	case "workspace.id_invalid":
+		return "The workspace identifier is not valid."
+	case client.WorkspaceCodeConfigInvalid:
+		return "The workspace configuration is not valid."
+	case client.WorkspaceCodeConfigChanged:
+		return "The workspace changed on disk. Reload and try again."
+	default:
+		return ""
+	}
+}
+
+func workspaceRootInvalidMessage(stripped string) string {
+	switch {
+	case strings.Contains(stripped, "inside another root"), strings.Contains(stripped, "overlaps with"):
+		return "This folder is inside another folder of this workspace."
+	case strings.Contains(stripped, "duplicate root name"):
+		return "Another folder already uses this name."
+	case strings.Contains(stripped, "duplicate root path"):
+		return "This folder is already added to this workspace."
+	case strings.Contains(stripped, "must be absolute"):
+		return "Folder path must be an absolute path."
+	case strings.Contains(stripped, "not a directory"):
+		return "Selected path is not a folder."
+	case strings.Contains(stripped, "invalid root name"):
+		return "Folder names may use only lowercase letters, numbers, and hyphens."
+	case strings.Contains(stripped, "invalid root access"):
+		return "Folder access must be read-write or read-only."
+	case strings.Contains(stripped, "workspace name cannot be empty"):
+		return "Workspace name cannot be empty."
+	default:
+		return stripped
+	}
+}
+
+func workspacePathDeniedMessage(stripped string) string {
+	switch {
+	case strings.Contains(stripped, "filesystem root"):
+		return "The filesystem root cannot be added as a workspace folder."
+	case strings.Contains(stripped, "Fugue home"):
+		return "Folders inside the Fugue home directory cannot be added."
+	case strings.Contains(stripped, "data directory"):
+		return "Folders inside the Fugue data directory cannot be added."
+	default:
+		return "This folder path is not allowed."
 	}
 }

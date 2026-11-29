@@ -35,7 +35,7 @@ func newFilterBarPage() filterBarPage {
 
 func (p *pages) layoutFilterBars(gtx *layout.Context) {
 	p.base = p.origin
-	y := p.paragraph(gtx, gtx.Constraints.Max.X, "FilterBar: search TextField + N Select filters + Clear filters action, debouncing search input via Env.Now.") + gtx.Dp(theme.SpaceXL)
+	y := p.paragraph(gtx, gtx.Constraints.Max.X, "FilterBar: full-width search TextField + Filters Popover with vertical Select filters and Clear filters action, debouncing search input via Env.Now.") + gtx.Dp(theme.SpaceXL)
 	p.flow(gtx, y, []block{p.filterBarSpecBlock})
 }
 

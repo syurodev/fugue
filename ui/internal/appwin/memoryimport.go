@@ -198,18 +198,15 @@ func (v *memoryView) layoutImportBanners(env *kit.Env, sc *screens) []layout.Fle
 
 func (v *memoryView) layoutImportHeader(gtx *layout.Context, env *kit.Env, sc *screens) layout.Dimensions {
 	canApply := !v.importBusy && v.importPreview != nil && !v.importStale && v.importResult == nil
-	items := []kit.FlowItem{
-		memFlowBtn(gtx, env, sc, v.importBack, kit.ButtonProps{
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
+		memBtnChild(env, sc, v.importBack, kit.ButtonProps{
 			Text: memLabelBack, Icon: kit.IconArrowLeft, Variant: kit.Ghost, Size: kit.SizeSM,
 		}, func() { v.mode = memModeList }),
-		memFlowBtn(gtx, env, sc, v.importApply, kit.ButtonProps{
+		layout.Flexed(1, func(layout.Context) layout.Dimensions { return layout.Dimensions{} }),
+		memBtnChild(env, sc, v.importApply, kit.ButtonProps{
 			Text: "Apply import", Variant: kit.Primary, Size: kit.SizeSM, Busy: v.importBusy, Disabled: !canApply,
 		}, func() { v.applyImportDiff(sc) }),
-		memFlowBtn(gtx, env, sc, v.importCancel, kit.ButtonProps{
-			Text: labelCancel, Variant: kit.Secondary, Size: kit.SizeSM, Disabled: v.importBusy,
-		}, func() { v.mode = memModeList }),
-	}
-	return kit.FlowRow(gtx, gtx.Dp(theme.SpaceSM), gtx.Dp(theme.SpaceXS), items)
+	)
 }
 
 func (v *memoryView) layoutImportItem(gtx *layout.Context, env *kit.Env, sc *screens, item *client.MemoryImportPreviewItem, row *memoryImportRowState) layout.Dimensions {
@@ -221,6 +218,7 @@ func (v *memoryView) layoutImportItem(gtx *layout.Context, env *kit.Env, sc *scr
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return kit.Label(env, &gtx, theme.TypeLabel(), c.Fg, item.Label)
 			}),
+			spacerW(theme.SpaceSM),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				d, err := row.classTag.Layout(env, &gtx, tagProps)
 				sc.fail(err)
@@ -247,10 +245,12 @@ func (v *memoryView) layoutImportConflictItem(env *kit.Env, sc *screens, item *c
 	rows := buildImportCompareRows(item.Local, item.Imported)
 	opts := []kit.SegmentedOption{
 		{ID: client.MemoryImportChoiceKeepLocal, Label: "Keep local"},
-		{ID: client.MemoryImportChoiceTakeImported, Label: "Take imported"},
+		{ID: client.MemoryImportChoiceTakeImported, Label: "Use file"},
 		{ID: client.MemoryImportChoiceKeepBoth, Label: "Keep both"},
 	}
 	return []layout.FlexChild{
+		spacerH(theme.SpaceSM),
+		v.layoutImportChoiceSegmented(env, sc, row, opts),
 		spacerH(theme.SpaceSM),
 		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
 			d, err := row.cmp.Layout(env, gtx, kit.CompareViewProps{
@@ -259,8 +259,6 @@ func (v *memoryView) layoutImportConflictItem(env *kit.Env, sc *screens, item *c
 			sc.fail(err)
 			return d
 		}),
-		spacerH(theme.SpaceSM),
-		v.layoutImportChoiceSegmented(env, sc, row, opts),
 	}
 }
 

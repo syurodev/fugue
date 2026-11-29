@@ -26,11 +26,11 @@ func renderCompareViewShot(t *testing.T, win *headless.Window, spec kitShotSpec)
 
 	cv := NewCompareViewState()
 	props := CompareViewProps{
-		LeftTitle:  "On this machine",
-		RightTitle: "In the file",
+		LeftTitle:  testCompareLeft,
+		RightTitle: testCompareRight,
 		Rows: []CompareRow{
 			{Name: testKindLabel, Left: testKindDecision, Right: testKindDecision, Changed: false},
-			{Name: "Summary", Left: "Use Argon2id for vault sealing", Right: "Use Argon2id (64 MiB) for vault sealing", Changed: true},
+			{Name: testCompareSummary, Left: "Use Argon2id for vault sealing", Right: "Use Argon2id (64 MiB) for vault sealing", Changed: true},
 			{Name: "Body", Left: "Vault key derivation uses host defaults.", Right: "Vault key derivation uses 64 MiB memory and 3 iterations.", Changed: true},
 		},
 	}

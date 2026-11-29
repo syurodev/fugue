@@ -34,22 +34,36 @@ func TestModelSnapshotAndEvent(t *testing.T) {
 		t.Fatalf("unexpected counts after snapshot: ws-1=%d ws-2=%d", m.UnverifiedCount(testMemoryWS), m.UnverifiedCount("ws-2"))
 	}
 
+	countTwo := 2
 	evBytes, err := json.Marshal(client.MemoryWrittenEvent{
 		EntryID:         "mem-1",
 		WorkspaceID:     testMemoryWS,
 		Revision:        2,
 		Author:          client.MemoryAuthorUser,
 		Op:              client.MemoryOpVerify,
-		UnverifiedCount: 2,
+		UnverifiedCount: &countTwo,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertModelEventUnverified(t, m, evBytes, 2)
+
+	// Absent unverified_count keeps the last known count instead of dropping to 0.
+	omittedBytes := []byte(`{"entry_id":"mem-2","workspace_id":"ws-1","revision":1,"author":"agent","op":"add"}`)
+	assertModelEventUnverified(t, m, omittedBytes, 2)
+
+	// Explicit 0 clears the count.
+	zeroBytes := []byte(`{"entry_id":"mem-2","workspace_id":"ws-1","revision":2,"author":"user","op":"verify","unverified_count":0}`)
+	assertModelEventUnverified(t, m, zeroBytes, 0)
+}
+
+func assertModelEventUnverified(t *testing.T, m *Model, evBytes []byte, want int) {
+	t.Helper()
 	if _, applyErr := m.ApplyEvent(client.EventMemoryEntryWritten, evBytes); applyErr != nil {
 		t.Fatalf("ApplyEvent: %v", applyErr)
 	}
-	if m.UnverifiedCount(testMemoryWS) != 2 {
-		t.Fatalf("UnverifiedCount(ws-1) = %d, want 2", m.UnverifiedCount(testMemoryWS))
+	if got := m.UnverifiedCount(testMemoryWS); got != want {
+		t.Fatalf("UnverifiedCount(ws-1) = %d, want %d", got, want)
 	}
 }
 

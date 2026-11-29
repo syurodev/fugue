@@ -232,7 +232,7 @@ type WrittenEvent struct {
 	Revision        uint64    `json:"revision"`
 	Author          Author    `json:"author"`
 	Op              Operation `json:"op"`
-	UnverifiedCount int       `json:"unverified_count"`
+	UnverifiedCount *int      `json:"unverified_count,omitempty"`
 }
 
 func validKind(k Kind) bool {

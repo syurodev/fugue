@@ -163,7 +163,7 @@ func assertWrittenEventPayload(t *testing.T, ctx context.Context, sub *Subscript
 	if uErr := json.Unmarshal(ev.Payload, &payload); uErr != nil {
 		t.Fatalf("Unmarshal event payload: %v", uErr)
 	}
-	if payload.EntryID != entry.ID || payload.Revision != 1 || payload.Author != workspacememory.AuthorAgent || payload.Op != workspacememory.OpAdd || payload.UnverifiedCount != 1 {
+	if payload.EntryID != entry.ID || payload.Revision != 1 || payload.Author != workspacememory.AuthorAgent || payload.Op != workspacememory.OpAdd || payload.UnverifiedCount == nil || *payload.UnverifiedCount != 1 {
 		t.Fatalf("event payload = %+v, want unverified_count=1", payload)
 	}
 	rawPayload := string(ev.Payload)

@@ -75,7 +75,8 @@ type memoryView struct {
 	backBtn       *kit.ButtonState
 	editBtn       *kit.ButtonState
 	verifyBtn     *kit.ButtonState
-	invBtn        *kit.ButtonState
+	moreBtn       *kit.IconButtonState
+	moreMenu      *kit.MenuState
 	saveBtn       *kit.ButtonState
 	cancelEditBtn *kit.ButtonState
 	verTag        *kit.TagState
@@ -103,7 +104,6 @@ type memoryView struct {
 	importResult  *client.MemoryImportResult
 	importScroll  *kit.ScrollAreaState
 	importApply   *kit.ButtonState
-	importCancel  *kit.ButtonState
 	importBack    *kit.ButtonState
 
 	lastRenderedLocked bool
@@ -124,7 +124,8 @@ func newMemoryView(wsID string) *memoryView {
 		backBtn:       kit.NewButtonState(),
 		editBtn:       kit.NewButtonState(),
 		verifyBtn:     kit.NewButtonState(),
-		invBtn:        kit.NewButtonState(),
+		moreBtn:       kit.NewIconButtonState(),
+		moreMenu:      kit.NewMenuState(),
 		saveBtn:       kit.NewButtonState(),
 		cancelEditBtn: kit.NewButtonState(),
 		verTag:        kit.NewTagState(),
@@ -140,7 +141,6 @@ func newMemoryView(wsID string) *memoryView {
 		invDlg:        newMemoryInvalidateDialog(),
 		importScroll:  kit.NewScrollAreaState(),
 		importApply:   kit.NewButtonState(),
-		importCancel:  kit.NewButtonState(),
 		importBack:    kit.NewButtonState(),
 	}
 }

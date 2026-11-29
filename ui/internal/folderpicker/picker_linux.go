@@ -85,6 +85,9 @@ func portalCallSpec(seq uint64, req Request) (string, map[string]dbus.Variant) {
 		opts["current_name"] = dbus.MakeVariant(sanitizeSaveFileName(req.DefaultName))
 		opts["filters"] = dbus.MakeVariant(filters)
 		return portalSaveMethod, opts
+	case ModeFolder:
+		opts["directory"] = dbus.MakeVariant(true)
+		return portalOpenMethod, opts
 	default:
 		opts["directory"] = dbus.MakeVariant(true)
 		return portalOpenMethod, opts
