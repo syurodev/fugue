@@ -347,7 +347,7 @@ func runInitializeLateInitSession() {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if strings.Contains(line, `"subtype":"initialize"`) {
-			fmt.Fprintf(os.Stdout, `{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"commands":["clear"],"models":["claude-sonnet-5-5"]}}}`+"\n", controlRequestID(line))
+			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"commands":["clear"],"models":["claude-sonnet-5-5"]}}}`+"\n", controlRequestID(line)))
 			continue
 		}
 		if !strings.Contains(line, `"type":"user"`) {
@@ -371,7 +371,7 @@ func runInitializeErrorSession() {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if strings.Contains(line, `"subtype":"initialize"`) {
-			fmt.Fprintf(os.Stdout, `{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"initialize refused by the fake CLI"}}`+"\n", controlRequestID(line))
+			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"initialize refused by the fake CLI"}}`+"\n", controlRequestID(line)))
 			os.Exit(0)
 		}
 	}

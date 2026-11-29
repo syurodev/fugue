@@ -245,25 +245,10 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 		idGen = ids.NewUUIDv7(clk, ids.CryptoRandom{})
 	}
 
-	sess := &Session{
-		sessionID:    spec.SessionID,
-		logger:       spec.Logger,
-		clock:        clk,
-		idGen:        idGen,
-		obsCh:        make(chan Observation, observationBufferSize),
-		closeNotify:  make(chan struct{}),
-		readerDoneCh: make(chan struct{}),
-		writeSem:     make(chan struct{}, 1),
-		state:        stateStarting,
-	}
-
-	// The initialize request id must exist before the reader starts: the
-	// reader routes the matching control_response by comparing against it.
-	initReqID, err := idGen.NewID()
+	sess, err := newSession(spec, clk, idGen)
 	if err != nil {
-		return nil, errcode.Wrap(errcode.Internal, "generate initialize request id", err)
+		return nil, err
 	}
-	sess.initRequestID = "req-init-" + initReqID
 
 	proc, err := a.spawnSessionProcess(ctx, spec, argv, clk, sess)
 	if err != nil {
@@ -294,13 +279,35 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 	return sess, nil
 }
 
+// newSession builds the session shell. The initialize request id must exist
+// before the reader starts: the reader routes the matching control_response by
+// comparing against it.
+func newSession(spec *vendor.StartSpec, clk clock.Clock, idGen ids.Generator) (*Session, error) {
+	initReqID, err := idGen.NewID()
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "generate initialize request id", err)
+	}
+	return &Session{
+		sessionID:     spec.SessionID,
+		logger:        spec.Logger,
+		clock:         clk,
+		idGen:         idGen,
+		obsCh:         make(chan Observation, observationBufferSize),
+		closeNotify:   make(chan struct{}),
+		readerDoneCh:  make(chan struct{}),
+		writeSem:      make(chan struct{}, 1),
+		state:         stateStarting,
+		initRequestID: controlInitializeRequestIDPrefix + initReqID,
+	}, nil
+}
+
 // writeInitializeRequest sends the control request the official Claude Agent
 // SDK sends at startup: claude 2.1.331 answers it before the first user
 // message, while system/init arrives only with the first turn (FUG-123).
 // Older CLIs ignore it and answer through system/init as before.
 func (s *Session) writeInitializeRequest(ctx context.Context) error {
 	ctrl := wireControlRequest{
-		Type:      "control_request",
+		Type:      controlRequestFrame,
 		RequestID: s.initRequestID,
 		Request: wireControlSubtype{
 			Subtype: controlInitialize,
@@ -321,7 +328,7 @@ func (s *Session) writeInitializeRequest(ctx context.Context) error {
 	if err := s.proc.WriteLine(raw); err != nil {
 		return errcode.Wrap(errcode.Internal, "write initialize control request", err)
 	}
-	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", "control_request", len(raw))
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", controlRequestFrame, len(raw))
 	return nil
 }
 
@@ -372,7 +379,7 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 			return nil
 		}
 		ctrl := wireControlRequest{
-			Type:      "control_request",
+			Type:      controlRequestFrame,
 			RequestID: "req-stop-interrupt",
 			Request: wireControlSubtype{
 				Subtype: controlInterrupt,
@@ -395,7 +402,7 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 			}
 			return errcode.Wrap(errcode.Internal, "write stop interrupt", writeErr)
 		}
-		vendor.LogProtocolFrame(ctx, sess.logger, sess.sessionID, "stdin", "control_request", len(raw))
+		vendor.LogProtocolFrame(ctx, sess.logger, sess.sessionID, "stdin", controlRequestFrame, len(raw))
 		return nil
 	}
 }

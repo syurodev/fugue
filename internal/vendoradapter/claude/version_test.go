@@ -72,9 +72,16 @@ func TestVersionOutsideCheckedRangeWarnsButRuns(t *testing.T) {
 		t.Fatalf("inside verdict = %q tested=%v warning=%q", inside, tested, warning)
 	}
 
-	highEnd, tested, warning := versionVerdict("2.1.331 (Claude Code)")
-	if !tested || warning != "" || highEnd != "2.1.331" {
-		t.Fatalf("high-end verdict = %q tested=%v warning=%q, want tested", highEnd, tested, warning)
+	expectTested(t, "2.1.331 (Claude Code)", evidenceCLI)
+}
+
+// expectTested asserts one version string inside the checked range runs without
+// a warning (VR-08).
+func expectTested(t *testing.T, output, wantVersion string) {
+	t.Helper()
+	version, tested, warning := versionVerdict(output)
+	if !tested || warning != "" || version != wantVersion {
+		t.Fatalf("verdict = %q tested=%v warning=%q, want %q tested", version, tested, warning, wantVersion)
 	}
 }
 

@@ -93,16 +93,23 @@ func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh
 		}
 	}
 
-	if obs.TurnEnd != nil {
-		s.mu.Lock()
-		if s.state == stateRunning && obs.TurnEnd.TurnID == s.currentTurn {
-			s.state = stateReady
-			s.currentTurn = ""
-			if s.turnDoneCh != nil {
-				close(s.turnDoneCh)
-				s.turnDoneCh = nil
-			}
-		}
-		s.mu.Unlock()
+	s.closeTurnOnEnd(obs)
+}
+
+// closeTurnOnEnd marks the running turn done when its own turn end arrives.
+func (s *Session) closeTurnOnEnd(obs *Observation) {
+	if obs.TurnEnd == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != stateRunning || obs.TurnEnd.TurnID != s.currentTurn {
+		return
+	}
+	s.state = stateReady
+	s.currentTurn = ""
+	if s.turnDoneCh != nil {
+		close(s.turnDoneCh)
+		s.turnDoneCh = nil
 	}
 }

@@ -21,14 +21,15 @@ import (
 )
 
 const (
-	testActorSessionID = "actor-session"
-	testVendorName     = "claude"
-	testAccountID      = vendorDefaultAccount
-	testActorRole      = "assistant"
-	testFugueTurnID    = "fugue-turn"
-	testVendorTurnID   = "vendor-123e4567-e89b-12d3-a456-426614174000"
-	testNoticeLevel    = "info"
-	testLateSteerCode  = "late_steer"
+	testActorSessionID   = "actor-session"
+	testVendorName       = "claude"
+	testAccountID        = vendorDefaultAccount
+	testActorRole        = "assistant"
+	testFugueTurnID      = "fugue-turn"
+	testVendorTurnID     = "vendor-123e4567-e89b-12d3-a456-426614174000"
+	testResumeHandleUUID = "123e4567-e89b-12d3-a456-426614174000"
+	testNoticeLevel      = "info"
+	testLateSteerCode    = "late_steer"
 )
 
 var errInjectedAppendFailure = errors.New("injected append failure")
@@ -548,7 +549,7 @@ func runVendorSessionLateInitAfterTurnStoresResumeHandle(t *testing.T, v *vault.
 		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)
 		return snapErr == nil && snap.State == vendorstore.StateReady
 	})
-	resumeHandle := "123e4567-e89b-12d3-a456-426614174000"
+	resumeHandle := testResumeHandleUUID
 	session.observations <- claude.Observation{Init: &claude.Init{SessionID: resumeHandle}}
 	awaitActor(t, func() bool {
 		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)
@@ -568,7 +569,7 @@ func runVendorSessionResumeUsesStoredHandleAndStartsNewProcess(t *testing.T, v *
 		Clock: f.clock, IDs: ids.NewSequence("actor-item-"),
 	})
 	mustStartActorSession(t, firstManager)
-	resumeHandle := "123e4567-e89b-12d3-a456-426614174000"
+	resumeHandle := testResumeHandleUUID
 	firstSession.observations <- claude.Observation{Init: &claude.Init{SessionID: resumeHandle}}
 	awaitActor(t, func() bool {
 		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)
