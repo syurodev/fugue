@@ -129,14 +129,21 @@ func (s *Store) updateExistingLinkTx(ctx context.Context, tx *sql.Tx, workspaceI
 	); updErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "update work item link", updErr)
 	}
-	ch, evErr := appendEventTx(ctx, tx, in.ItemID, workspaceID, EventLinked, now)
-	if evErr != nil {
-		return Link{}, evErr
+	changed := nextState != cur.State || nextSource != cur.Source
+	var ch Change
+	if changed {
+		var evErr error
+		ch, evErr = appendEventTx(ctx, tx, in.ItemID, workspaceID, EventLinked, now)
+		if evErr != nil {
+			return Link{}, evErr
+		}
 	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "commit update link", commitErr)
 	}
-	s.emitChange(&ch)
+	if changed {
+		s.emitChange(&ch)
+	}
 	cur.Source, cur.State, cur.LastAt = nextSource, nextState, now
 	return *cur, nil
 }

@@ -237,3 +237,61 @@ func TestTHE09GHReaderRefusesUnsafeArgsBeforeExec(t *testing.T) {
 		t.Fatalf("fake gh binary was executed despite unsafe arguments (statErr=%v)", statErr)
 	}
 }
+
+type recordingEventSink struct {
+	events []Change
+}
+
+func (s *recordingEventSink) OnWorkItemChange(ch *Change) {
+	if ch != nil {
+		s.events = append(s.events, *ch)
+	}
+}
+
+func TestTHE09StoreLinkUnchangedBumpsLastAtNoEvent(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newWorkitemsFixture(t)
+	sink := &recordingEventSink{}
+	f.store.SetEventSink(sink)
+
+	item, _, err := f.store.GetOrCreateJiraItem(ctx, testWS1, testJiraSite, "PROJ-78")
+	if err != nil {
+		t.Fatalf("GetOrCreateJiraItem: %v", err)
+	}
+	in := &LinkInput{
+		ItemID:     item.ItemID,
+		TargetKind: TargetPR,
+		TargetRef:  "acme/r#78",
+		Source:     LinkSourcePR,
+		State:      LinkStateLinked,
+	}
+	first, err := f.store.LinkItem(ctx, in)
+	if err != nil {
+		t.Fatalf("first LinkItem: %v", err)
+	}
+	eventsBefore := len(sink.events)
+	changesBefore, err := f.store.ChangesSince(ctx, 0)
+	if err != nil {
+		t.Fatalf("ChangesSince: %v", err)
+	}
+
+	f.clk.Advance(30 * time.Second)
+	second, err := f.store.LinkItem(ctx, in)
+	if err != nil {
+		t.Fatalf("second LinkItem: %v", err)
+	}
+	if !second.LastAt.Equal(first.LastAt.Add(30 * time.Second)) {
+		t.Fatalf("LastAt = %v, want %v", second.LastAt, first.LastAt.Add(30*time.Second))
+	}
+	if len(sink.events) != eventsBefore {
+		t.Fatalf("sink events grew from %d to %d on unchanged relink", eventsBefore, len(sink.events))
+	}
+	changesAfter, err := f.store.ChangesSince(ctx, 0)
+	if err != nil {
+		t.Fatalf("ChangesSince after: %v", err)
+	}
+	if len(changesAfter) != len(changesBefore) {
+		t.Fatalf("journal rows grew from %d to %d on unchanged relink", len(changesBefore), len(changesAfter))
+	}
+}

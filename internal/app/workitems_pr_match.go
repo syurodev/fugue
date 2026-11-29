@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -247,6 +248,30 @@ func mergeOnePR(dst map[prDedupKey]workitems.PullRequest, pr *workitems.PullRequ
 	}
 }
 
+func mergeAllPRs(dst map[prDedupKey]workitems.PullRequest, src []workitems.PullRequest) {
+	for i := range src {
+		mergeOnePR(dst, &src[i])
+	}
+}
+
+func diffAndBuildObserved(
+	prev map[prDedupKey]prObservedSig,
+	prs []workitems.PullRequest,
+) ([]workitems.PullRequest, map[prDedupKey]prObservedSig) {
+	next := make(map[prDedupKey]prObservedSig, len(prs))
+	var changed []workitems.PullRequest
+	for i := range prs {
+		pr := &prs[i]
+		k := prDedupKey{repo: pr.Repo, number: pr.Number}
+		sig := prObservedSig{headRefName: pr.HeadRefName, title: pr.Title}
+		next[k] = sig
+		if oldSig, existed := prev[k]; !existed || oldSig != sig {
+			changed = append(changed, *pr)
+		}
+	}
+	return changed, next
+}
+
 func sortPRs(m map[prDedupKey]workitems.PullRequest) []workitems.PullRequest {
 	if len(m) == 0 {
 		return nil
@@ -265,4 +290,89 @@ func sortPRs(m map[prDedupKey]workitems.PullRequest) []workitems.PullRequest {
 		return out[i].Number < out[j].Number
 	})
 	return out
+}
+
+func (r *workItemsPRRefresher) clearInFlightBatch(itemIDs []string) {
+	r.mu.Lock()
+	for _, id := range itemIDs {
+		delete(r.inFlight, id)
+	}
+	r.mu.Unlock()
+}
+
+func (r *workItemsPRRefresher) prevItemPRsByRoot(itemID string) map[string][]workitems.PullRequest {
+	r.mu.RLock()
+	prev := r.entries[itemID].byRoot
+	r.mu.RUnlock()
+	return prev
+}
+
+func (r *workItemsPRRefresher) stampBatchFailureThrottle(loaded []batchWorkItem) {
+	now := r.clk.Now().UTC()
+	r.mu.Lock()
+	for i := range loaded {
+		id := loaded[i].item.ItemID
+		prev := r.entries[id]
+		r.entries[id] = workItemPRCacheEntry{
+			prs:       prev.prs,
+			byRoot:    prev.byRoot,
+			fetchedAt: now,
+		}
+	}
+	r.mu.Unlock()
+}
+
+func (r *workItemsPRRefresher) stampAndEmitBatch(ctx context.Context, loaded []batchWorkItem, prs []workitems.PullRequest) {
+	for i := range loaded {
+		r.storeItemAndEmit(ctx, loaded[i].item.ItemID, prs, nil)
+	}
+}
+
+func (r *workItemsPRRefresher) storeItemAndEmit(
+	ctx context.Context,
+	itemID string,
+	prs []workitems.PullRequest,
+	byRoot map[string][]workitems.PullRequest,
+) {
+	r.mu.Lock()
+	r.entries[itemID] = workItemPRCacheEntry{
+		prs:       slices.Clone(prs),
+		byRoot:    byRoot,
+		fetchedAt: r.clk.Now().UTC(),
+	}
+	r.mu.Unlock()
+
+	if err := r.store.RecordPRUpdated(ctx, itemID); err != nil {
+		slog.WarnContext(ctx, "workitems pr update event failed",
+			"error_code", string(errcode.CodeOf(err)),
+			"item_id", itemID,
+		)
+	}
+}
+
+func (r *workItemsPRRefresher) recordRootFailure(ctx context.Context, itemID string, err error) {
+	code := errcode.CodeOf(err)
+	switch {
+	case code == errcode.DeadlineExceeded:
+		n := r.timeouts.Add(1)
+		slog.WarnContext(ctx, "workitems gh root timed out",
+			"error_code", string(code),
+			"item_id", itemID,
+			"timeouts", n,
+		)
+	case errors.Is(err, workitems.ErrGHMalformedOutput):
+		n := r.malformedOutputs.Add(1)
+		slog.WarnContext(ctx, "workitems gh root returned malformed JSON",
+			"error_code", string(code),
+			"item_id", itemID,
+			"malformed", n,
+		)
+	default:
+		n := r.rootErrors.Add(1)
+		slog.WarnContext(ctx, "workitems gh root failed",
+			"error_code", string(code),
+			"item_id", itemID,
+			"errors", n,
+		)
+	}
 }
