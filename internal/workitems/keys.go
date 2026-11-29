@@ -1,0 +1,210 @@
+package workitems
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+// MatchKind identifies whether a detected key came from a bare key or a Jira browse URL.
+type MatchKind string
+
+const (
+	// MatchKindKey identifies a bare Jira key match.
+	MatchKindKey MatchKind = "key"
+	// MatchKindURL identifies a Jira browse URL match on a configured site.
+	MatchKindURL MatchKind = "url"
+)
+
+// KeyMatch is a single Jira key or browse URL found in text.
+type KeyMatch struct {
+	Key     string
+	Project string
+	Site    string
+	Kind    MatchKind
+}
+
+var (
+	keyPrefixRegexp = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,5}$`)
+	jiraKeyExact    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$`)
+	jiraKeySearch   = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}`)
+	browseURLSearch = regexp.MustCompile(`https://([A-Za-z0-9.-]+)/browse/([A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6})`)
+)
+
+// ValidateKeyPrefix checks that prefix matches [A-Z][A-Z0-9]{0,5}.
+func ValidateKeyPrefix(prefix string) error {
+	if !keyPrefixRegexp.MatchString(prefix) {
+		return errInvalidKey("key prefix must match [A-Z][A-Z0-9]{0,5}")
+	}
+	return nil
+}
+
+// ValidateJiraKey checks that key matches [A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}.
+func ValidateJiraKey(key string) error {
+	if !jiraKeyExact.MatchString(key) {
+		return errInvalidKey("jira key must match [A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}")
+	}
+	return nil
+}
+
+// DefaultKeyPrefix derives the default uppercase initials prefix (at most 6
+// characters) from workspaceName per workspace §5.2.
+func DefaultKeyPrefix(workspaceName string) string {
+	words := strings.FieldsFunc(workspaceName, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	var b strings.Builder
+	for _, w := range words {
+		if b.Len() >= 6 {
+			break
+		}
+		if ch, ok := firstPrefixChar(w, b.Len() == 0); ok {
+			b.WriteRune(ch)
+		}
+	}
+	if b.Len() == 0 {
+		return "WRK"
+	}
+	return b.String()
+}
+
+func firstPrefixChar(word string, first bool) (rune, bool) {
+	for _, r := range word {
+		if r > unicode.MaxASCII {
+			continue
+		}
+		up := unicode.ToUpper(r)
+		if up >= 'A' && up <= 'Z' {
+			return up, true
+		}
+		if !first && up >= '0' && up <= '9' {
+			return up, true
+		}
+	}
+	return 0, false
+}
+
+// ProjectFromKey extracts the project prefix from a validated Jira key.
+func ProjectFromKey(key string) string {
+	idx := strings.IndexByte(key, '-')
+	if idx <= 0 {
+		return ""
+	}
+	return key[:idx]
+}
+
+// KnownProjects tracks the set of known Jira project prefixes (§5.1).
+type KnownProjects struct {
+	set map[string]struct{}
+}
+
+// NewKnownProjects constructs a KnownProjects set from initial project prefixes.
+func NewKnownProjects(projects ...string) *KnownProjects {
+	s := make(map[string]struct{}, len(projects))
+	for _, p := range projects {
+		if p != "" {
+			s[p] = struct{}{}
+		}
+	}
+	return &KnownProjects{set: s}
+}
+
+// Add inserts a project prefix into the known set.
+func (k *KnownProjects) Add(project string) {
+	if k == nil || project == "" {
+		return
+	}
+	if k.set == nil {
+		k.set = make(map[string]struct{})
+	}
+	k.set[project] = struct{}{}
+}
+
+// Has reports whether project is in the known set.
+func (k *KnownProjects) Has(project string) bool {
+	if k == nil || len(k.set) == 0 {
+		return false
+	}
+	_, ok := k.set[project]
+	return ok
+}
+
+type textSpan struct{ start, end int }
+
+// DetectKeys scans text for Jira browse URLs on configuredSites and bare Jira
+// keys whose project prefix is in known (§5.1). Matching a browse URL on a
+// configured site adds its project to known.
+func DetectKeys(text string, known *KnownProjects, configuredSites []string) []KeyMatch {
+	if text == "" {
+		return nil
+	}
+	siteSet := buildSiteSet(configuredSites)
+	out, urlSpans := detectBrowseURLs(text, known, siteSet)
+	return append(out, detectBareKeys(text, known, urlSpans)...)
+}
+
+func buildSiteSet(sites []string) map[string]struct{} {
+	out := make(map[string]struct{}, len(sites))
+	for _, s := range sites {
+		if s != "" {
+			out[strings.ToLower(s)] = struct{}{}
+		}
+	}
+	return out
+}
+
+func detectBrowseURLs(text string, known *KnownProjects, siteSet map[string]struct{}) ([]KeyMatch, []textSpan) {
+	var out []KeyMatch
+	var spans []textSpan
+	for _, loc := range browseURLSearch.FindAllStringSubmatchIndex(text, -1) {
+		site := strings.ToLower(text[loc[2]:loc[3]])
+		key := text[loc[4]:loc[5]]
+		if _, ok := siteSet[site]; !ok || !isTokenBoundary(text, loc[0], loc[1]) {
+			continue
+		}
+		proj := ProjectFromKey(key)
+		known.Add(proj)
+		spans = append(spans, textSpan{start: loc[0], end: loc[1]})
+		out = append(out, KeyMatch{Key: key, Project: proj, Site: site, Kind: MatchKindURL})
+	}
+	return out, spans
+}
+
+func detectBareKeys(text string, known *KnownProjects, urlSpans []textSpan) []KeyMatch {
+	var out []KeyMatch
+	for _, loc := range jiraKeySearch.FindAllStringIndex(text, -1) {
+		if overlapsAny(loc[0], loc[1], urlSpans) || !isTokenBoundary(text, loc[0], loc[1]) {
+			continue
+		}
+		key := text[loc[0]:loc[1]]
+		proj := ProjectFromKey(key)
+		if !known.Has(proj) {
+			continue
+		}
+		out = append(out, KeyMatch{Key: key, Project: proj, Kind: MatchKindKey})
+	}
+	return out
+}
+
+func isTokenBoundary(s string, start, end int) bool {
+	if start > 0 && isIdentChar(s[start-1]) {
+		return false
+	}
+	if end < len(s) && isIdentChar(s[end]) {
+		return false
+	}
+	return true
+}
+
+func isIdentChar(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func overlapsAny(start, end int, spans []textSpan) bool {
+	for _, sp := range spans {
+		if start < sp.end && end > sp.start {
+			return true
+		}
+	}
+	return false
+}

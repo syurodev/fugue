@@ -88,11 +88,13 @@ type rawHost struct {
 // tier2RawConfig deliberately omits policy, env and redact (Q-72): tier 2 has no accepted copy,
 // so strict decoding must reject those groups instead of letting an out-of-band edit widen policy.
 type tier2RawConfig struct {
-	Roles    *[]RoleConfig            `toml:"roles,omitempty"`
-	Profiles map[string]ProfileConfig `toml:"profiles,omitempty"`
-	Session  *rawSession              `toml:"session,omitempty"`
-	Teams    *rawTeams                `toml:"teams,omitempty"`
-	Host     *rawHost                 `toml:"host,omitempty"`
+	Roles     *[]RoleConfig            `toml:"roles,omitempty"`
+	Profiles  map[string]ProfileConfig `toml:"profiles,omitempty"`
+	Session   *rawSession              `toml:"session,omitempty"`
+	Teams     *rawTeams                `toml:"teams,omitempty"`
+	Tasks     *rawTasks                `toml:"tasks,omitempty"`
+	Workitems *rawWorkitems            `toml:"workitems,omitempty"`
+	Host      *rawHost                 `toml:"host,omitempty"`
 }
 
 type tier3RawConfig struct {
@@ -105,6 +107,7 @@ type tier3RawConfig struct {
 	Profiles map[string]ProfileConfig `toml:"profiles,omitempty"`
 	Session  *rawSession              `toml:"session,omitempty"`
 	Teams    *rawTeams                `toml:"teams,omitempty"`
+	Tasks    *rawTasks                `toml:"tasks,omitempty"`
 }
 
 type tier4RawConfig struct {
@@ -225,9 +228,10 @@ func ValidateConfig(tier Tier, rawTOML []byte) error {
 
 func validateTier2(file string, cfg *tier2RawConfig, homeDir string) error {
 	return firstErr(
-		validateCommon(file, nil, nil, nil, cfg.Roles, cfg.Profiles, cfg.Session, cfg.Teams, homeDir),
+		validateCommon(file, nil, nil, nil, cfg.Roles, cfg.Profiles, cfg.Session, cfg.Teams, cfg.Tasks, homeDir),
 		validateTier2Roles(file, cfg.Roles),
 		validateHost(file, cfg.Host, homeDir),
+		validateWorkitems(file, cfg.Workitems),
 	)
 }
 
@@ -249,12 +253,12 @@ func validateTier3(file string, cfg *tier3RawConfig, homeDir string) error {
 			return err
 		}
 	}
-	return validateCommon(file, cfg.Policy, cfg.Env, cfg.Redact, cfg.Roles, cfg.Profiles, cfg.Session, cfg.Teams, homeDir)
+	return validateCommon(file, cfg.Policy, cfg.Env, cfg.Redact, cfg.Roles, cfg.Profiles, cfg.Session, cfg.Teams, cfg.Tasks, homeDir)
 }
 
 func validateCommon(
 	file string, pol *rawPolicy, env *rawEnv, red *rawRedact,
-	roles *[]RoleConfig, profiles map[string]ProfileConfig, sess *rawSession, teamsCfg *rawTeams, homeDir string,
+	roles *[]RoleConfig, profiles map[string]ProfileConfig, sess *rawSession, teamsCfg *rawTeams, tasksCfg *rawTasks, homeDir string,
 ) error {
 	var scratch *string
 	if sess != nil {
@@ -269,6 +273,7 @@ func validateCommon(
 		validateRoles(file, roles), validateProfiles(file, profiles),
 		validatePathField(file, "session.scratch_dir", scratch, homeDir),
 		validateTeams(file, teamsCfg),
+		validateTasks(file, tasksCfg),
 	)
 }
 

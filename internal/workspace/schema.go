@@ -159,6 +159,8 @@ type EffectiveConfig struct {
 	Profiles   map[string]ProfileConfig
 	Session    SessionConfig
 	Teams      TeamsConfig
+	Tasks      TasksConfig
+	Workitems  WorkitemsConfig
 	Host       HostConfig
 	Provenance map[string]Tier
 }
@@ -200,6 +202,8 @@ func defaultProvenanceKeys() []string {
 		"teams.idle_detach_seconds", "teams.task_deadline_seconds", "teams.task_max_turns",
 		"teams.silence_timeout_seconds", "teams.team_deadline_seconds", "teams.team_max_agents",
 		"teams.approve_every_diff_step",
+		"tasks.key_prefix",
+		"workitems.jira.sites", "workitems.jira.projects", "workitems.jira.mine_jql", "workitems.jira.fields", "workitems.jira.mcp_tools",
 		"host.workspaces_dir", "host.output_retention_total", "host.seen_versions_per_session", "host.snapshot_disk",
 		"host.per_account_sessions", "host.max_sessions", "host.heavy_commands", "host.heavy_slot_max_hold_seconds",
 		"host.prompt_pacing_min_seconds", "host.prompt_pacing_max_seconds",
@@ -241,7 +245,8 @@ func mergeConfigs(base *EffectiveConfig, t2 *tier2RawConfig, t3 *tier3RawConfig,
 	out := *base
 	out.Provenance, out.Profiles = maps.Clone(base.Provenance), maps.Clone(base.Profiles)
 	if t2 != nil {
-		applyCommonTier(&out, TierGlobal, nil, nil, nil, t2.Roles, t2.Profiles, t2.Session, t2.Teams, homeDir)
+		applyCommonTier(&out, TierGlobal, nil, nil, nil, t2.Roles, t2.Profiles, t2.Session, t2.Teams, t2.Tasks, homeDir)
+		applyWorkitemsTier(&out, t2.Workitems)
 		applyHostTier(&out, t2.Host, homeDir)
 	}
 	if t3 != nil {
@@ -249,7 +254,7 @@ func mergeConfigs(base *EffectiveConfig, t2 *tier2RawConfig, t3 *tier3RawConfig,
 		if t3.Roots != nil {
 			out.Roots, out.Provenance["roots"] = slices.Clone(*t3.Roots), TierWorkspace
 		}
-		applyCommonTier(&out, TierWorkspace, t3.Policy, t3.Env, t3.Redact, t3.Roles, t3.Profiles, t3.Session, t3.Teams, homeDir)
+		applyCommonTier(&out, TierWorkspace, t3.Policy, t3.Env, t3.Redact, t3.Roles, t3.Profiles, t3.Session, t3.Teams, t3.Tasks, homeDir)
 	}
 	if t4 != nil {
 		setNonEmpty(&out.Session.Model, out.Provenance, "session.model", TierSession, t4.Model)
@@ -261,7 +266,7 @@ func mergeConfigs(base *EffectiveConfig, t2 *tier2RawConfig, t3 *tier3RawConfig,
 func applyCommonTier(
 	dst *EffectiveConfig, tier Tier, pol *rawPolicy, env *rawEnv,
 	red *rawRedact, roles *[]RoleConfig, profiles map[string]ProfileConfig,
-	sess *rawSession, teamsCfg *rawTeams, homeDir string,
+	sess *rawSession, teamsCfg *rawTeams, tasksCfg *rawTasks, homeDir string,
 ) {
 	if pol != nil {
 		setScalar(&dst.Policy.ApprovalMode, dst.Provenance, keyPolicyApprovalMode, tier, pol.ApprovalMode)
@@ -286,6 +291,7 @@ func applyCommonTier(
 	applyProfiles(dst, tier, profiles)
 	applySessionTier(dst, tier, sess, homeDir)
 	applyTeamsTier(dst, tier, teamsCfg)
+	applyTasksTier(dst, tier, tasksCfg)
 }
 
 func applyHostTier(dst *EffectiveConfig, host *rawHost, homeDir string) {
