@@ -79,6 +79,7 @@ func expectedCells(cur int) map[cell]bool {
 		"Tabs & Feedback": tabsFeedbackCells,
 		"FilterBar":       filterBarCells,
 		"CompareView":     compareViewCells,
+		"ComposerChip":    composerChipCells,
 	}
 	if fn := builders[pageNames()[cur]]; fn != nil {
 		fn(want)
@@ -322,6 +323,12 @@ func filterBarCells(want map[cell]bool) {
 
 func compareViewCells(want map[cell]bool) {
 	want[cell{compCompareView, 0, 0, stRest}] = true
+}
+
+func composerChipCells(want map[cell]bool) {
+	for i := range 5 {
+		want[cell{compComposerChip, i, 0, stRest}] = true
+	}
 }
 
 func TestGalleryPagesCoverEveryVariantAndState(t *testing.T) {
