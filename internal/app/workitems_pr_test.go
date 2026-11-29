@@ -139,6 +139,26 @@ func awaitPREvent(t *testing.T, sub *Subscription, itemID string) Event {
 	}
 }
 
+func currentPRFetchedAt(f *prTestFixture, itemID string) time.Time {
+	ref := f.wiSvc.getPRRefresher()
+	ref.mu.RLock()
+	ts := ref.entries[itemID].fetchedAt
+	ref.mu.RUnlock()
+	return ts
+}
+
+func waitForRefreshDone(t *testing.T, f *prTestFixture, itemID string, after time.Time) {
+	t.Helper()
+	ref := f.wiSvc.getPRRefresher()
+	testutil.Poll(t, "refresh completes for "+itemID, func() bool {
+		ref.mu.RLock()
+		_, busy := ref.inFlight[itemID]
+		entry, ok := ref.entries[itemID]
+		ref.mu.RUnlock()
+		return !busy && ok && entry.fetchedAt.After(after)
+	})
+}
+
 func TestTHE09PRRefreshThrottleAndTopicEvent(t *testing.T) {
 	t.Parallel()
 	bin := writePRFakeGH(t, `
@@ -204,6 +224,7 @@ func assertPRThrottleWindow(t *testing.T, f *prTestFixture, itemID string) {
 	}
 
 	f.clk.Advance(31 * time.Second)
+	prevAt := currentPRFetchedAt(f, itemID)
 	res3, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID})
 	if err != nil {
 		t.Fatalf("third RefreshWorkItems: %v", err)
@@ -211,7 +232,7 @@ func assertPRThrottleWindow(t *testing.T, f *prTestFixture, itemID string) {
 	if len(res3.Scheduled) != 1 || res3.Scheduled[0] != itemID {
 		t.Fatalf("expected scheduled after 60s, got %+v", res3)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, prevAt)
 }
 
 func TestTHE09PRLinkCreatedAndDismissedNotRelinked(t *testing.T) {
@@ -240,10 +261,11 @@ esac
 		t.Fatalf("DismissLink: %v", dErr)
 	}
 	f.clk.Advance(61 * time.Second)
+	prevAt := currentPRFetchedAt(f, itemID)
 	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); rErr != nil {
 		t.Fatalf("RefreshWorkItems after dismiss: %v", rErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, prevAt)
 	assertPRLinkState(t, f, itemID, wantRef, workitems.LinkSourceManual, workitems.LinkStateDismissed)
 }
 

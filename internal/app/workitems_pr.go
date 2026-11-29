@@ -40,9 +40,10 @@ type prObservedSig struct {
 }
 
 type workItemPRCacheEntry struct {
-	prs       []workitems.PullRequest
-	byRoot    map[string][]workitems.PullRequest
-	fetchedAt time.Time
+	prs         []workitems.PullRequest
+	byRoot      map[string][]workitems.PullRequest
+	readerState workitems.PRReaderState
+	fetchedAt   time.Time
 }
 
 type workItemPRRootCacheEntry struct {
@@ -265,7 +266,7 @@ func (r *workItemsPRRefresher) refreshBatch(ctx context.Context, itemIDs []strin
 	}
 	authCwd, hasRoots := firstBatchRootPath(loaded)
 	if !hasRoots {
-		r.stampAndEmitBatch(ctx, loaded, nil)
+		r.stampAndEmitBatch(ctx, loaded, nil, r.Status().State)
 		return
 	}
 	authState, authErr := r.ensureAuthState(ctx, authCwd)
@@ -275,14 +276,14 @@ func (r *workItemsPRRefresher) refreshBatch(ctx context.Context, itemIDs []strin
 		return
 	}
 	if authState != workitems.PRReaderStateOK {
-		r.stampAndEmitBatch(ctx, loaded, nil)
+		r.stampAndEmitBatch(ctx, loaded, nil, authState)
 		return
 	}
 
 	rootResults := r.fetchUniqueRoots(ctx, loaded)
 	for i := range loaded {
 		prs, byRoot := r.matchItemPRs(ctx, &loaded[i], rootResults)
-		r.storeItemAndEmit(ctx, loaded[i].item.ItemID, prs, byRoot)
+		r.storeItemAndEmit(ctx, loaded[i].item.ItemID, prs, byRoot, authState)
 	}
 }
 

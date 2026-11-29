@@ -314,17 +314,23 @@ func (r *workItemsPRRefresher) stampBatchFailureThrottle(loaded []batchWorkItem)
 		id := loaded[i].item.ItemID
 		prev := r.entries[id]
 		r.entries[id] = workItemPRCacheEntry{
-			prs:       prev.prs,
-			byRoot:    prev.byRoot,
-			fetchedAt: now,
+			prs:         prev.prs,
+			byRoot:      prev.byRoot,
+			readerState: prev.readerState,
+			fetchedAt:   now,
 		}
 	}
 	r.mu.Unlock()
 }
 
-func (r *workItemsPRRefresher) stampAndEmitBatch(ctx context.Context, loaded []batchWorkItem, prs []workitems.PullRequest) {
+func (r *workItemsPRRefresher) stampAndEmitBatch(
+	ctx context.Context,
+	loaded []batchWorkItem,
+	prs []workitems.PullRequest,
+	readerState workitems.PRReaderState,
+) {
 	for i := range loaded {
-		r.storeItemAndEmit(ctx, loaded[i].item.ItemID, prs, nil)
+		r.storeItemAndEmit(ctx, loaded[i].item.ItemID, prs, nil, readerState)
 	}
 }
 
@@ -333,21 +339,67 @@ func (r *workItemsPRRefresher) storeItemAndEmit(
 	itemID string,
 	prs []workitems.PullRequest,
 	byRoot map[string][]workitems.PullRequest,
+	readerState workitems.PRReaderState,
 ) {
 	r.mu.Lock()
+	prev, hadPrev := r.entries[itemID]
+	changed := prViewChanged(hadPrev, &prev, prs, readerState)
 	r.entries[itemID] = workItemPRCacheEntry{
-		prs:       slices.Clone(prs),
-		byRoot:    byRoot,
-		fetchedAt: r.clk.Now().UTC(),
+		prs:         slices.Clone(prs),
+		byRoot:      byRoot,
+		readerState: readerState,
+		fetchedAt:   r.clk.Now().UTC(),
 	}
 	r.mu.Unlock()
 
+	if !changed {
+		return
+	}
 	if err := r.store.RecordPRUpdated(ctx, itemID); err != nil {
 		slog.WarnContext(ctx, "workitems pr update event failed",
 			"error_code", string(errcode.CodeOf(err)),
 			"item_id", itemID,
 		)
 	}
+}
+
+func prViewChanged(
+	hadPrev bool,
+	prev *workItemPRCacheEntry,
+	nextPRs []workitems.PullRequest,
+	nextReaderState workitems.PRReaderState,
+) bool {
+	if !hadPrev {
+		return nextReaderState != workitems.PRReaderStateOK || len(nextPRs) > 0
+	}
+	if prev.readerState != nextReaderState || len(prev.prs) != len(nextPRs) {
+		return true
+	}
+	prevByKey := make(map[prDedupKey]workitems.PullRequest, len(prev.prs))
+	for i := range prev.prs {
+		pr := prev.prs[i]
+		prevByKey[prDedupKey{repo: pr.Repo, number: pr.Number}] = pr
+	}
+	for i := range nextPRs {
+		cur := &nextPRs[i]
+		old, ok := prevByKey[prDedupKey{repo: cur.Repo, number: cur.Number}]
+		if !ok || !prAPIViewEqual(&old, cur) {
+			return true
+		}
+	}
+	return false
+}
+
+func prAPIViewEqual(a, b *workitems.PullRequest) bool {
+	return a.Repo == b.Repo &&
+		a.Number == b.Number &&
+		a.URL == b.URL &&
+		a.Title == b.Title &&
+		a.State == b.State &&
+		a.Draft == b.Draft &&
+		a.ReviewDecision == b.ReviewDecision &&
+		a.CombinedCI == b.CombinedCI &&
+		a.UpdatedAt.Equal(b.UpdatedAt)
 }
 
 func (r *workItemsPRRefresher) recordRootFailure(ctx context.Context, itemID string, err error) {

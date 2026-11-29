@@ -88,7 +88,7 @@ esac
 	}
 	awaitPREvent(t, f.sub, id1)
 	awaitPREvent(t, f.sub, id2)
-	awaitPREvent(t, f.sub, id3)
+	waitForRefreshDone(t, f, id3, time.Time{})
 
 	calls := readGHCalls(t, logPath)
 	if authN := countCallPrefix(calls, "auth status"); authN != 1 {
@@ -103,7 +103,7 @@ esac
 	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{id4}); rErr != nil {
 		t.Fatalf("RefreshWorkItems batch 2: %v", rErr)
 	}
-	awaitPREvent(t, f.sub, id4)
+	waitForRefreshDone(t, f, id4, time.Time{})
 
 	callsAfter := readGHCalls(t, logPath)
 	if len(callsAfter) != len(calls) {
@@ -138,22 +138,24 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{id1}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, id1)
+	waitForRefreshDone(t, f, id1, time.Time{})
 
 	f.clk.Advance(61 * time.Second)
+	prevAt := currentPRFetchedAt(f, id1)
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{id1}); err != nil {
 		t.Fatalf("refresh 2: %v", err)
 	}
-	awaitPREvent(t, f.sub, id1)
+	waitForRefreshDone(t, f, id1, prevAt)
 	if authN := countCallPrefix(readGHCalls(t, logPath), "auth status"); authN != 1 {
 		t.Fatalf("auth calls after 61s = %d, want 1 (cached for 5m)", authN)
 	}
 
 	f.clk.Advance(5 * time.Minute)
+	prevAt = currentPRFetchedAt(f, id1)
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{id1}); err != nil {
 		t.Fatalf("refresh 3: %v", err)
 	}
-	awaitPREvent(t, f.sub, id1)
+	waitForRefreshDone(t, f, id1, prevAt)
 	if authN := countCallPrefix(readGHCalls(t, logPath), "auth status"); authN != 2 {
 		t.Fatalf("auth calls after 5m = %d, want 2", authN)
 	}

@@ -27,7 +27,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, time.Time{})
 
 	changesAfterFirst, err := f.hp.rt.workitems.ChangesSince(ctx, 0)
 	if err != nil {
@@ -36,10 +36,11 @@ esac
 	linkedFirst := countJournalKind(changesAfterFirst, workitems.EventLinked)
 
 	f.clk.Advance(61 * time.Second)
+	prevAt := currentPRFetchedAt(f, itemID)
 	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); rErr != nil {
 		t.Fatalf("refresh 2: %v", rErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, prevAt)
 
 	changesAfterSecond, err := f.hp.rt.workitems.ChangesSince(ctx, 0)
 	if err != nil {
@@ -82,7 +83,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, time.Time{})
 	d1, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil {
 		t.Fatalf("GetWorkItem 1: %v", err)
@@ -95,10 +96,11 @@ esac
 		t.Fatal(writeErr)
 	}
 	f.clk.Advance(61 * time.Second)
+	prevAt := currentPRFetchedAt(f, itemID)
 	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); rErr != nil {
 		t.Fatalf("refresh 2: %v", rErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, prevAt)
 
 	assertPRLinkState(t, f, itemID, "acme/backend#50", workitems.LinkSourcePR, workitems.LinkStateLinked)
 }
@@ -120,20 +122,22 @@ esac
 		if advance > 0 {
 			f.clk.Advance(advance)
 		}
+		prevAt := currentPRFetchedAt(f, itemID)
 		if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 			t.Fatalf("RefreshWorkItems(+%v): %v", advance, err)
 		}
-		awaitPREvent(t, f.sub, itemID)
+		waitForRefreshDone(t, f, itemID, prevAt)
 	}
 	if headN := countHeadCalls(readGHCalls(t, logPath)); headN != 1 {
 		t.Fatalf("--head fallback calls within 10m = %d, want 1", headN)
 	}
 
 	f.clk.Advance(2 * time.Minute)
+	prevAt := currentPRFetchedAt(f, itemID)
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("RefreshWorkItems after 10m: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, prevAt)
 	if headN := countHeadCalls(readGHCalls(t, logPath)); headN != 2 {
 		t.Fatalf("--head fallback calls after 10m = %d, want 2", headN)
 	}
@@ -162,23 +166,24 @@ if [ -f '`+timeoutFlag+`' ]; then
 fi
 printf '[{"number":128,"title":"`+testPRTitle+`","url":"`+testPRURL+`","state":"OPEN","isDraft":false,"headRefName":"`+testPRBranch+`","reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"updatedAt":"2026-11-29T10:00:00Z"}]'
 `)
-	f := startPRHostFixture(t, bin, 400*time.Millisecond)
+	f := startPRHostFixture(t, bin, 800*time.Millisecond)
 	itemID := createJiraPRWorkItem(t, f)
 
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, time.Time{})
 	assertPRDetailPopulated(t, f, itemID)
 
 	if writeErr := os.WriteFile(timeoutFlag, []byte("1"), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 	f.clk.Advance(61 * time.Second)
+	prevAt := currentPRFetchedAt(f, itemID)
 	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); rErr != nil {
 		t.Fatalf("refresh 2: %v", rErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	waitForRefreshDone(t, f, itemID, prevAt)
 
 	detail, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil {
