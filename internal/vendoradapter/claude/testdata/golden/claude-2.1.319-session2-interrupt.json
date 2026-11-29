@@ -4,7 +4,7 @@
  "summary": {
   "partials": 4,
   "nested": 0,
-  "notices": 14
+  "notices": 13
  },
  "steps": [
   {
@@ -258,20 +258,11 @@
   },
   {
    "line": 24,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "control_response"
-    },
-    "id": "notice-line-24",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "line-24",
-    "revision": 0,
-    "turn": "turn-1"
+   "op": "control_response",
+   "control_response": {
+    "RequestID": "req-0001",
+    "Subtype": "success",
+    "Error": ""
    }
   },
   {

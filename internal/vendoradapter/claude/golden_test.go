@@ -20,14 +20,15 @@ import (
 
 // replayStep is one golden entry: what one fixture line normalized into.
 type replayStep struct {
-	Line    int            `json:"line"`
-	Op      string         `json:"op"`
-	Item    map[string]any `json:"item,omitempty"`
-	Before  map[string]any `json:"before,omitempty"`
-	After   map[string]any `json:"after,omitempty"`
-	Init    *Init          `json:"init,omitempty"`
-	TurnEnd *TurnEnd       `json:"turn_end,omitempty"`
-	Quota   *RateLimit     `json:"quota,omitempty"`
+	Line            int              `json:"line"`
+	Op              string           `json:"op"`
+	Item            map[string]any   `json:"item,omitempty"`
+	Before          map[string]any   `json:"before,omitempty"`
+	After           map[string]any   `json:"after,omitempty"`
+	Init            *Init            `json:"init,omitempty"`
+	TurnEnd         *TurnEnd         `json:"turn_end,omitempty"`
+	Quota           *RateLimit       `json:"quota,omitempty"`
+	ControlResponse *ControlResponse `json:"control_response,omitempty"`
 }
 
 type replaySummary struct {
@@ -115,6 +116,9 @@ func validateObservation(obs *Observation) error {
 func replayObservation(out *goldenFile, obs *Observation, line int) {
 	if obs.Init != nil {
 		out.Steps = append(out.Steps, replayStep{Line: line, Op: "init", Init: obs.Init})
+	}
+	if obs.ControlResponse != nil {
+		out.Steps = append(out.Steps, replayStep{Line: line, Op: "control_response", ControlResponse: obs.ControlResponse})
 	}
 	if obs.Quota != nil {
 		out.Steps = append(out.Steps, replayStep{Line: line, Op: "quota", Quota: obs.Quota})

@@ -18,7 +18,8 @@ import (
 )
 
 // DefaultHandshakeTimeout is the vendor-runtime §13 handshake budget: a session
-// without system/init within 30 s fails typed (vendor.ErrHandshakeTimeout).
+// without an initialize control_response or system/init within 30 s fails typed
+// (vendor.ErrHandshakeTimeout).
 const DefaultHandshakeTimeout = 30 * time.Second
 
 const maxModelLength = 128
@@ -217,7 +218,8 @@ func (a *Adapter) resolveStartBinary(ctx context.Context, home vendor.AccountHom
 }
 
 // Start launches a new Claude Code session process and conducts the 30-second
-// initial handshake awaiting system/init.
+// initial handshake: ready on the initialize control_response or on
+// system/init, whichever arrives first (vendor-runtime §13).
 func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Session, error) {
 	if spec == nil {
 		return nil, errcode.New(errcode.InvalidArgument, "spec must not be nil")
@@ -255,6 +257,14 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 		state:        stateStarting,
 	}
 
+	// The initialize request id must exist before the reader starts: the
+	// reader routes the matching control_response by comparing against it.
+	initReqID, err := idGen.NewID()
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "generate initialize request id", err)
+	}
+	sess.initRequestID = "req-init-" + initReqID
+
 	proc, err := a.spawnSessionProcess(ctx, spec, argv, clk, sess)
 	if err != nil {
 		return nil, err
@@ -266,17 +276,53 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 	}
 
 	initCh := make(chan *Init, 1)
+	ctrlCh := make(chan *ControlResponse, 1)
 	readerErrCh := make(chan error, 1)
 
 	supervise.Go(context.WithoutCancel(ctx), "claude.reader", func(taskCtx context.Context) error {
-		sess.runReader(taskCtx, initCh, readerErrCh)
+		sess.runReader(taskCtx, initCh, ctrlCh, readerErrCh)
 		return nil
 	})
 
-	if err := sess.waitForHandshake(ctx, initCh, readerErrCh); err != nil {
+	if err := sess.writeInitializeRequest(ctx); err != nil {
+		sess.cleanupStartup(ctx)
+		return nil, err
+	}
+	if err := sess.waitForHandshake(ctx, initCh, ctrlCh, readerErrCh); err != nil {
 		return nil, err
 	}
 	return sess, nil
+}
+
+// writeInitializeRequest sends the control request the official Claude Agent
+// SDK sends at startup: claude 2.1.331 answers it before the first user
+// message, while system/init arrives only with the first turn (FUG-123).
+// Older CLIs ignore it and answer through system/init as before.
+func (s *Session) writeInitializeRequest(ctx context.Context) error {
+	ctrl := wireControlRequest{
+		Type:      "control_request",
+		RequestID: s.initRequestID,
+		Request: wireControlSubtype{
+			Subtype: controlInitialize,
+		},
+	}
+	raw, err := json.Marshal(ctrl)
+	if err != nil {
+		return errcode.Wrap(errcode.Internal, "encode initialize control request", err)
+	}
+
+	select {
+	case s.writeSem <- struct{}{}:
+		defer func() { <-s.writeSem }()
+	case <-ctx.Done():
+		return errcode.Wrap(errcode.Canceled, "session start canceled", ctx.Err())
+	}
+
+	if err := s.proc.WriteLine(raw); err != nil {
+		return errcode.Wrap(errcode.Internal, "write initialize control request", err)
+	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", "control_request", len(raw))
+	return nil
 }
 
 func (a *Adapter) spawnSessionProcess(
@@ -354,12 +400,26 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 	}
 }
 
-func (s *Session) waitForHandshake(ctx context.Context, initCh <-chan *Init, readerErrCh <-chan error) error {
+// waitForHandshake conducts the §13 handshake: the session is ready on the
+// FIRST of the initialize control_response (claude 2.1.331 and later) or
+// system/init (older CLIs). An error answer is a typed start failure, neither
+// within the budget is vendor.ErrHandshakeTimeout.
+func (s *Session) waitForHandshake(ctx context.Context, initCh <-chan *Init, ctrlCh <-chan *ControlResponse, readerErrCh <-chan error) error {
 	timer := s.clock.NewTimer(DefaultHandshakeTimeout)
 	defer timer.Stop()
 
 	select {
 	case <-initCh:
+		s.mu.Lock()
+		s.state = stateReady
+		s.mu.Unlock()
+		return nil
+
+	case resp := <-ctrlCh:
+		if resp.Subtype != controlResponseSuccess {
+			s.cleanupStartup(ctx)
+			return errcode.New(errcode.FailedPrecondition, "claude rejected the initialize control request: "+resp.Subtype+" "+resp.Error)
+		}
 		s.mu.Lock()
 		s.state = stateReady
 		s.mu.Unlock()

@@ -19,6 +19,8 @@ const (
 	roleUser                = "user"
 	contentTypeText         = "text"
 	controlInterrupt        = "interrupt"
+	controlInitialize       = "initialize"
+	controlResponseSuccess  = "success"
 	defaultInterruptTimeout = 10 * time.Second
 	observationBufferSize   = 256
 )
@@ -43,6 +45,10 @@ type Session struct {
 	obsCh        chan Observation
 	closeNotify  chan struct{}
 	readerDoneCh chan struct{}
+	// initRequestID is the request id of the initialize control request written
+	// at spawn; the reader routes the matching control_response to the
+	// handshake (vendor-runtime §5.1). Immutable after construction.
+	initRequestID string
 
 	writeSem    chan struct{}
 	mu          sync.Mutex

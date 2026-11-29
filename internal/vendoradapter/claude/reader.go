@@ -9,7 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
-func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, readerErrCh chan<- error) {
+func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh chan<- *ControlResponse, readerErrCh chan<- error) {
 	defer close(s.readerDoneCh)
 	defer close(s.obsCh)
 
@@ -38,7 +38,7 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, readerErrC
 			vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "claude", frameType)
 		}
 
-		s.handleObservation(&obs, &initReported, initCh)
+		s.handleObservation(&obs, &initReported, initCh, ctrlCh)
 
 		select {
 		case s.obsCh <- obs:
@@ -74,11 +74,21 @@ func (s *Session) handleReaderError(ctx context.Context, err error, initReported
 	}
 }
 
-func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh chan<- *Init) {
+func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh chan<- *Init, ctrlCh chan<- *ControlResponse) {
 	if obs.Init != nil && !*initReported {
 		*initReported = true
 		select {
 		case initCh <- obs.Init:
+		default:
+		}
+	}
+
+	// The answer to the initialize control request written at spawn completes
+	// the handshake; answers to other requests (interrupt) and late arrivals
+	// after the handshake are dropped here by the non-blocking send.
+	if obs.ControlResponse != nil && obs.ControlResponse.RequestID == s.initRequestID {
+		select {
+		case ctrlCh <- obs.ControlResponse:
 		default:
 		}
 	}

@@ -36,6 +36,7 @@ func sharedTranscriptVaultCases() []sharedTranscriptVaultCase {
 		{"TestActorAbsorbedSendEndsFugueTurn", runActorAbsorbedSendEndsFugueTurn},
 		{"TestActorProcessExitPersistsStopProofBeforeClose", runActorProcessExitPersistsStopProofBeforeClose},
 		{"TestVendorSessionResumeUsesStoredHandleAndStartsNewProcess", runVendorSessionResumeUsesStoredHandleAndStartsNewProcess},
+		{"TestVendorSessionLateInitAfterTurnStoresResumeHandle", runVendorSessionLateInitAfterTurnStoresResumeHandle},
 		{"TestActorAppendFailureDoesNotAdvanceSequence", runActorAppendFailureDoesNotAdvanceSequence},
 		{"TestVendorSessionCapacityRejectsThirdActiveProcess", runVendorSessionCapacityRejectsThirdActiveProcess},
 		{"TestActorObservationBackpressurePreservesAll", runActorObservationBackpressurePreservesAll},

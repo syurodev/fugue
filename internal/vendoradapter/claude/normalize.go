@@ -43,6 +43,10 @@ type Window = vendor.Window
 // (F9.10); the normalizer only reports it, it never acts on quota.
 type RateLimit = vendor.RateLimit
 
+// ControlResponse answers a control request the adapter itself sent, matched
+// by request id (vendor-runtime §5.1); the session routes it to the handshake.
+type ControlResponse = vendor.ControlResponse
+
 // Observation is everything one event normalized into.
 type Observation = vendor.Observation
 
@@ -201,6 +205,8 @@ func (n *Normalizer) normalizeTop(line []byte, env *envelope) (Observation, erro
 		return n.normalizeRateLimit(line, env), nil
 	case "stream_event":
 		return n.normalizeStream(line, env), nil
+	case "control_response":
+		return n.normalizeControlResponse(line, env), nil
 	default:
 		return n.unsupported(env, env.Type), nil
 	}

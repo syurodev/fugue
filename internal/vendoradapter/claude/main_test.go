@@ -39,11 +39,14 @@ const (
 	fakeCrashConfigDir                   = "/session/crash"
 	fakeReplaySteerFixtureConfigDir      = "/session/replay-steer-fixture"
 	fakeReplayLateSteerAbsorbedConfigDir = "/session/replay-late-steer-absorbed"
+	fakeInitializeLateInitConfigDir      = "/session/initialize-late-init"
+	fakeInitializeErrorConfigDir         = "/session/initialize-error"
 	fakeAuthLoggedInConfigDir            = "/auth/logged-in"
 	fakeAuthLoggedOutConfigDir           = "/auth/logged-out"
 	fakeAuthGarbageConfigDir             = "/auth/garbage"
 	fakeAuthHangConfigDir                = "/auth/hang"
 	fixtureCLI                           = "2.1.319"
+	evidenceCLI                          = "2.1.331"
 )
 
 // writeOut writes the fake CLI's stdout, exiting on failure like a real CLI
@@ -245,11 +248,15 @@ func handleEarlyExitEnvs() bool {
 }
 
 func fakeInitJSON() string {
+	return fakeInitJSONFor("uuid-fake")
+}
+
+func fakeInitJSONFor(sessionID string) string {
 	version := fixtureCLI
 	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeUntestedVersionConfigDir) {
 		version = "2.1.999"
 	}
-	return fmt.Sprintf(`{"type":"system","subtype":"init","session_id":"uuid-fake","tools":["Bash","Edit","Read","Task","Write"],"claude_code_version":"%s","model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["clear","compact"],"terminal_slash_commands":[]}`+"\n", version)
+	return fmt.Sprintf(`{"type":"system","subtype":"init","session_id":"%s","tools":["Bash","Edit","Read","Task","Write"],"claude_code_version":"%s","model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["clear","compact"],"terminal_slash_commands":[]}`+"\n", sessionID, version)
 }
 
 func startContinuousOutput() {
@@ -279,6 +286,14 @@ func runFakeClaudeSession() {
 		runReplayLateSteerAbsorbedFixture()
 		return
 	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeInitializeLateInitConfigDir) {
+		runInitializeLateInitSession()
+		return
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeInitializeErrorConfigDir) {
+		runInitializeErrorSession()
+		return
+	}
 
 	writeOut(fakeInitJSON())
 
@@ -296,6 +311,69 @@ func runFakeClaudeSession() {
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		handleFakeClaudeLine(scanner.Text())
+	}
+	os.Exit(0)
+}
+
+// controlRequestID extracts the request_id of a stdin control_request line so
+// the fake echoes it the way the real CLI does.
+func controlRequestID(line string) string {
+	var req struct {
+		RequestID string `json:"request_id"`
+	}
+	if json.Unmarshal([]byte(line), &req) != nil {
+		return ""
+	}
+	return req.RequestID
+}
+
+// resumeIDFromArgv reads the --resume value from the fake CLI's own argv: a
+// resumed session reports the resumed id as its session id (FUG-123).
+func resumeIDFromArgv() string {
+	for i, arg := range os.Args {
+		if arg == "--resume" && i+1 < len(os.Args) {
+			return os.Args[i+1]
+		}
+	}
+	return "uuid-fake"
+}
+
+// runInitializeLateInitSession plays claude 2.1.331: the initialize control
+// request is answered at once with the caller's request id, but system/init
+// waits for the first user message, which also starts the only turn.
+func runInitializeLateInitSession() {
+	scanner := bufio.NewScanner(os.Stdin)
+	initSent := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, `"subtype":"initialize"`) {
+			fmt.Fprintf(os.Stdout, `{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"commands":["clear"],"models":["claude-sonnet-5-5"]}}}`+"\n", controlRequestID(line))
+			continue
+		}
+		if !strings.Contains(line, `"type":"user"`) {
+			continue
+		}
+		if !initSent {
+			initSent = true
+			writeOut(fakeInitJSONFor(resumeIDFromArgv()))
+			writeOut(`{"type":"system","subtype":"status","session_id":"` + resumeIDFromArgv() + `","status":"idle","user_message_uuids":[],"uuid":"uuid-status-1"}` + "\n")
+		}
+		writeOut(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"fake late-init reply"}]},"session_id":"` + resumeIDFromArgv() + `"}` + "\n")
+		writeOut(`{"type":"result","subtype":"success","is_error":false,"result":"fake late-init reply","session_id":"` + resumeIDFromArgv() + `"}` + "\n")
+	}
+	os.Exit(0)
+}
+
+// runInitializeErrorSession answers the initialize control request with the
+// CLI's error shape and exits: the adapter must fail typed, never time out.
+func runInitializeErrorSession() {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, `"subtype":"initialize"`) {
+			fmt.Fprintf(os.Stdout, `{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"initialize refused by the fake CLI"}}`+"\n", controlRequestID(line))
+			os.Exit(0)
+		}
 	}
 	os.Exit(0)
 }
@@ -364,6 +442,18 @@ func emitRemainingFixture(lines []string, start int, steerUUID string) {
 	}
 }
 
+// scanUserSend reads stdin up to and including the next user message. The
+// adapter writes the initialize control request before the first send
+// (FUG-123), so the line before a send may be a control request.
+func scanUserSend(scanner *bufio.Scanner) bool {
+	for scanner.Scan() {
+		if strings.Contains(scanner.Text(), `"type":"user"`) {
+			return true
+		}
+	}
+	return false
+}
+
 func runReplaySteerFixture() {
 	fixturePath := replayFixturePath(fakeReplaySteerFixtureConfigDir)
 	if fixturePath == "" {
@@ -377,7 +467,7 @@ func runReplaySteerFixture() {
 	writeFixtureSlice(lines, 0, 11)
 
 	scanner := bufio.NewScanner(os.Stdin)
-	if !scanner.Scan() {
+	if !scanUserSend(scanner) {
 		os.Exit(1)
 	}
 	writeFixtureSlice(lines, 11, 22)
@@ -400,7 +490,7 @@ func runReplayLateSteerAbsorbedFixture() {
 	writeFixtureSlice(lines, 0, 11)
 
 	scanner := bufio.NewScanner(os.Stdin)
-	if !scanner.Scan() {
+	if !scanUserSend(scanner) {
 		os.Exit(1)
 	}
 	writeFixtureSlice(lines, 11, 21)

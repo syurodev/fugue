@@ -30,6 +30,17 @@ type wireInit struct {
 	Tools                 []string `json:"tools"`
 }
 
+// wireControlResponse is the answer frame to an adapter-sent control request
+// (vendor-runtime §5.1). Only the routing fields are decoded: the inner
+// `response` payload is vendor data the adapter does not read.
+type wireControlResponse struct {
+	Response struct {
+		Subtype   string `json:"subtype"`
+		RequestID string `json:"request_id"`
+		Error     string `json:"error"`
+	} `json:"response"`
+}
+
 type wirePermissionDenied struct {
 	ToolName  string `json:"tool_name"`
 	ToolUseID string `json:"tool_use_id"`
