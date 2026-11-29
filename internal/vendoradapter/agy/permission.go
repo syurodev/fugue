@@ -209,7 +209,7 @@ func (s *Session) rejectUnrelayedServerRequest(ctx context.Context, id, message 
 		slog.WarnContext(ctx, "agy: encode unrelayed server request error response failed", "session_id", s.sessionID, "method", pending.method, "error", err)
 		return
 	}
-	if err := s.commitApprovalResponseLocked(id, raw); err != nil {
+	if err := s.commitApprovalResponseLocked(ctx, id, raw); err != nil {
 		slog.WarnContext(ctx, "agy: write unrelayed server request error response failed", "session_id", s.sessionID, "method", pending.method, "error", err)
 	}
 }
@@ -244,7 +244,7 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 	if err != nil {
 		return err
 	}
-	return s.commitApprovalResponseLocked(req.ID, raw)
+	return s.commitApprovalResponseLocked(ctx, req.ID, raw)
 }
 
 func (s *Session) encodePermissionResponse(pending pendingServerRequest, d vendor.Decision) ([]byte, error) {
@@ -268,7 +268,7 @@ func (s *Session) encodePermissionResponse(pending pendingServerRequest, d vendo
 	})
 }
 
-func (s *Session) commitApprovalResponseLocked(id string, raw []byte) error {
+func (s *Session) commitApprovalResponseLocked(ctx context.Context, id string, raw []byte) error {
 	delete(s.pendingApprovals, id)
 	s.resolvedApprovals.add(id)
 	if err := s.proc.WriteLine(bytes.TrimRight(raw, "\r\n")); err != nil {
@@ -277,6 +277,7 @@ func (s *Session) commitApprovalResponseLocked(id string, raw []byte) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write agy permission response", err)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", "response", len(raw))
 	return nil
 }
 

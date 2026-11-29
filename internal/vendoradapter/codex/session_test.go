@@ -420,7 +420,7 @@ func assertAdditionalServerRequestResolutions(t *testing.T, codexSess *Session) 
 		t.Fatal("registerServerRequest(9) returned false")
 	}
 	unrelayedObs := codexSess.normalizer.NormalizeFrame(&unrelayedFrame)
-	codexSess.rejectUnrelayedServerRequest(unrelayedFrame.CanonicalID, unrelayedServerRequestMessage(&unrelayedObs))
+	codexSess.rejectUnrelayedServerRequest(t.Context(), unrelayedFrame.CanonicalID, unrelayedServerRequestMessage(&unrelayedObs))
 
 	// Register one more pending request so Close exercises rejectPendingApprovalsLocked.
 	pendingFrame := Frame{Kind: FrameServerRequest, ID: json.RawMessage(`7`), CanonicalID: "7", Method: MethodCommandApproval, Params: json.RawMessage(`{"threadId":"th-1","turnId":"t-1","itemId":"c-7"}`)}

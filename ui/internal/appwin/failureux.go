@@ -43,7 +43,6 @@ type bannerSpec struct {
 type failureUX struct {
 	conn      *kit.BannerState
 	probeFail *kit.BannerState
-	version   *kit.BannerState
 	login     *kit.BannerState
 	detached  *kit.BannerState
 	// store, incompat and unproved are the refused-start, version-mismatch
@@ -57,21 +56,18 @@ type failureUX struct {
 	// specs are derived, as the sidebar's own reads carry no proof.
 	stopUnproved bool
 	// carry is what the last probe read reported: the failure it ended with,
-	// or the answers worth a banner (an untested version, a signed-out CLI).
-	// A read replaces the carry wholesale — the probe is the authority on the
-	// CLIs.
+	// or the answers worth a banner (a signed-out CLI). A read replaces the
+	// carry wholesale — the probe is the authority on the CLIs.
 	carry probeCarry
 	// refusal is the host launch's refusal of a writable executable, nil
 	// when there is none; layout reads it from the manager each frame.
 	refusal *hostconn.WritableExecutableError
 	// dismissals pin a dismissed warning banner to the answer that showed it:
-	// the banner returns when a later read reports a different vendor or
-	// version, and never ghosts back mid-answer.
-	versionDismiss bool
-	versionShown   string
-	loginDismiss   bool
-	loginShown     string
-	closeDlg       closeConfirmDialog
+	// the banner returns when a later read reports a different vendor, and
+	// never ghosts back mid-answer.
+	loginDismiss bool
+	loginShown   string
+	closeDlg     closeConfirmDialog
 }
 
 // probeCarry is the last probe read's banner-worthy result.
@@ -79,15 +75,9 @@ type probeCarry struct {
 	// failedErr is the probe read's failure, empty on success: the vendor CLI
 	// problem the host answered with, path- and credential-free by contract.
 	failedErr string
-	// versionVendor, version and versionWarning name a probe whose version
-	// sits outside the tested range, the warning verbatim.
-	versionVendor, version, versionWarning string
 	// loggedOutVendor names a probe whose CLI reports it is signed out.
 	loggedOutVendor string
 }
-
-// versionKey renders the answer a version dismissal is pinned to.
-func (c probeCarry) versionKey() string { return c.versionVendor + ":" + c.version }
 
 // loginKey renders the answer a login dismissal is pinned to.
 func (c probeCarry) loginKey() string { return c.loggedOutVendor }
@@ -96,7 +86,6 @@ func newFailureUX() *failureUX {
 	return &failureUX{
 		conn:      kit.NewBannerState(),
 		probeFail: kit.NewBannerState(),
-		version:   kit.NewBannerState(),
 		login:     kit.NewBannerState(),
 		detached:  kit.NewBannerState(),
 		store:     kit.NewBannerState(),
@@ -107,18 +96,15 @@ func newFailureUX() *failureUX {
 }
 
 // applyProbe folds one probe read into the carry: a failure names the CLI
-// problem, answers name the version and sign-in warnings. The first answer
-// that carries each warning wins; stage A probes one vendor unless the
-// session list grew more.
+// problem, answers name the sign-in warning. The first answer that carries
+// the warning wins; stage A probes one vendor unless the session list grew
+// more.
 func (f *failureUX) applyProbe(probes []client.VendorProbe, err error) {
 	c := probeCarry{}
 	if err != nil {
 		c.failedErr = err.Error()
 	} else {
 		for _, p := range probes {
-			if c.versionVendor == "" && !p.VersionTested && p.VersionWarning != "" {
-				c.versionVendor, c.version, c.versionWarning = p.Vendor, p.Version, p.VersionWarning
-			}
 			if c.loggedOutVendor == "" && p.Login == client.AccountLoginLoggedOut {
 				c.loggedOutVendor = p.Vendor
 			}
@@ -128,10 +114,6 @@ func (f *failureUX) applyProbe(probes []client.VendorProbe, err error) {
 	// The shown keys move here, with the reset: a changed answer
 	// un-dismisses its banner — the dismissal belonged to the old answer,
 	// not to the topic — so specs stays side-effect-free for the layout.
-	if f.versionShown != c.versionKey() {
-		f.versionDismiss = false
-	}
-	f.versionShown = c.versionKey()
 	if f.loginShown != c.loginKey() {
 		f.loginDismiss = false
 	}
@@ -174,15 +156,6 @@ func (f *failureUX) specs(state hostconn.State, reason, dataDir string, hasOpen 
 			visible: true,
 		})
 		return specs
-	}
-	if f.carry.versionVendor != "" {
-		specs = append(specs, bannerSpec{
-			st: f.version, kind: kit.BannerWarning,
-			title:       f.carry.versionVendor + " " + f.carry.version + " is outside the tested range",
-			message:     f.carry.versionWarning,
-			dismissible: true,
-			visible:     !f.versionDismiss,
-		})
 	}
 	if f.carry.loggedOutVendor != "" {
 		specs = append(specs, bannerSpec{
@@ -305,10 +278,7 @@ func (f *failureUX) layout(env *kit.Env, gtx *layout.Context, sc *screens) layou
 // the open session.
 func (f *failureUX) applyEvents(spec bannerSpec, ev kit.BannerEvents, sc *screens) {
 	if ev.Dismissed {
-		switch spec.st {
-		case f.version:
-			f.versionDismiss = true
-		case f.login:
+		if spec.st == f.login {
 			f.loginDismiss = true
 		}
 	}

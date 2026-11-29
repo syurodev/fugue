@@ -35,6 +35,7 @@ const (
 // Session runs one supervised Claude Code CLI process.
 type Session struct {
 	sessionID    string
+	logger       *slog.Logger
 	proc         *process.Process
 	normalizer   *Normalizer
 	clock        clock.Clock
@@ -199,6 +200,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 		}
 		return vendor.TurnRef{}, errcode.Wrap(errcode.Internal, "write user message", err)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", roleUser, len(raw))
 
 	return vendor.TurnRef{ID: turnID}, nil
 }
@@ -256,6 +258,7 @@ func (s *Session) Steer(ctx context.Context, turn vendor.TurnRef, in vendor.Inpu
 		}
 		return errcode.Wrap(errcode.Internal, "write steer message", err)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", roleUser, len(raw))
 	return nil
 }
 
@@ -412,87 +415,4 @@ func (s *Session) closedErr() error {
 		return s.fatalErr
 	}
 	return vendor.ErrSessionClosed
-}
-
-func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, readerErrCh chan<- error) {
-	defer close(s.readerDoneCh)
-	defer close(s.obsCh)
-
-	initReported := false
-	lineNum := 0
-
-	for {
-		lineNum++
-		line, err := s.proc.Stdout().ReadLine()
-		if err != nil {
-			s.handleReaderError(ctx, err, initReported, readerErrCh)
-			return
-		}
-
-		obs, normErr := s.normalizer.Normalize(line)
-		if normErr != nil {
-			slog.DebugContext(ctx, "claude reader: normalize event ignored",
-				"session_id", s.sessionID,
-				"line_number", lineNum,
-				"error", normErr)
-			continue
-		}
-
-		s.handleObservation(&obs, &initReported, initCh)
-
-		select {
-		case s.obsCh <- obs:
-		case <-s.closeNotify:
-			return
-		}
-	}
-}
-
-func (s *Session) handleReaderError(ctx context.Context, err error, initReported bool, readerErrCh chan<- error) {
-	s.mu.Lock()
-	if errors.Is(err, process.ErrFrameTooLarge) {
-		s.fatalErr = process.ErrFrameTooLarge
-	}
-	s.state = stateClosed
-	if s.turnDoneCh != nil {
-		close(s.turnDoneCh)
-		s.turnDoneCh = nil
-	}
-	s.mu.Unlock()
-
-	if !initReported {
-		select {
-		case readerErrCh <- err:
-		default:
-		}
-	}
-
-	if errors.Is(err, process.ErrFrameTooLarge) {
-		if _, stopErr := s.proc.Stop(context.WithoutCancel(ctx)); stopErr != nil {
-			slog.WarnContext(ctx, "claude reader: stop after frame too large failed", "session_id", s.sessionID, "error", stopErr)
-		}
-	}
-}
-
-func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh chan<- *Init) {
-	if obs.Init != nil && !*initReported {
-		*initReported = true
-		select {
-		case initCh <- obs.Init:
-		default:
-		}
-	}
-
-	if obs.TurnEnd != nil {
-		s.mu.Lock()
-		if s.state == stateRunning && obs.TurnEnd.TurnID == s.currentTurn {
-			s.state = stateReady
-			s.currentTurn = ""
-			if s.turnDoneCh != nil {
-				close(s.turnDoneCh)
-				s.turnDoneCh = nil
-			}
-		}
-		s.mu.Unlock()
-	}
 }

@@ -243,6 +243,7 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 
 	sess := &Session{
 		sessionID:    spec.SessionID,
+		logger:       spec.Logger,
 		clock:        clk,
 		idGen:        idGen,
 		obsCh:        make(chan Observation, observationBufferSize),
@@ -300,6 +301,8 @@ func (a *Adapter) spawnSessionProcess(
 		CPUWeight:     spec.CPUWeight,
 		Probe:         probe,
 		OnEscalation:  a.OnEscalation,
+		Logger:        spec.Logger,
+		FrameTap:      spec.FrameTap,
 	}
 
 	proc, err := process.Spawn(ctx, opts)
@@ -344,6 +347,7 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 			}
 			return errcode.Wrap(errcode.Internal, "write stop interrupt", writeErr)
 		}
+		vendor.LogProtocolFrame(ctx, sess.logger, sess.sessionID, "stdin", "control_request", len(raw))
 		return nil
 	}
 }

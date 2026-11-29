@@ -83,6 +83,7 @@ type rawHost struct {
 	MultiAccountTermsAccepted *bool               `toml:"multi_account_terms_accepted,omitempty"`
 	AccountStrategy           *string             `toml:"account_strategy,omitempty"`
 	ExtraAccounts             map[string][]string `toml:"extra_accounts,omitempty"`
+	VendorTrace               *bool               `toml:"vendor_trace,omitempty"`
 }
 
 // tier2RawConfig deliberately omits policy, env and redact (Q-72): tier 2 has no accepted copy,

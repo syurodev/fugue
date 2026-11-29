@@ -223,5 +223,6 @@ func (a *vendorSessionActor) persistDetach(ctx context.Context, proof process.St
 	a.state = next
 	a.attached = false
 	a.finished = true
+	a.logSessionStop(writeCtx, "detach", string(process.StopProofProved))
 	return nil
 }

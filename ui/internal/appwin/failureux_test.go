@@ -45,17 +45,16 @@ type wantBanner struct {
 }
 
 // TestFailureUXProbeCarriesIntoBanners pins the probe answers: an untested
-// version warns with the tested range, a signed-out CLI offers the accounts
-// route, and a healthy probe stays quiet.
+// version stays quiet in the UI (the host logs a WARN instead), a signed-out
+// CLI offers the accounts route, and a healthy probe stays quiet.
 func TestFailureUXProbeCarriesIntoBanners(t *testing.T) {
 	t.Parallel()
 	table := map[string]struct {
 		probe client.VendorProbe
 		want  wantBanner
 	}{
-		"untested version warns": {
+		"untested version stays quiet": {
 			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: "1.0.5", VersionWarning: "tested range is 2.1.300..2.1.400"},
-			want:  wantBanner{title: "claude 1.0.5 is outside the tested range", dismissible: true, contains: "2.1.300..2.1.400"},
 		},
 		"signed-out CLI offers the accounts route": {
 			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: fakeProbedVersion, VersionTested: true, Login: client.AccountLoginLoggedOut},

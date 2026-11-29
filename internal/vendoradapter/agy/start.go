@@ -222,6 +222,7 @@ func (a *Adapter) newSessionState(spec *vendor.StartSpec) *Session {
 	codec := NewCodec()
 	return &Session{
 		sessionID:     spec.SessionID,
+		logger:        spec.Logger,
 		model:         spec.Model,
 		cwd:           spec.Cwd,
 		clientVersion: clientVer,
@@ -261,6 +262,8 @@ func (a *Adapter) spawnSessionProcess(
 		CPUWeight:     spec.CPUWeight,
 		Probe:         probe,
 		OnEscalation:  a.OnEscalation,
+		Logger:        spec.Logger,
+		FrameTap:      spec.FrameTap,
 	}
 	proc, err := process.Spawn(ctx, opts)
 	if err != nil {
@@ -276,7 +279,7 @@ func (a *Adapter) spawnSessionProcess(
 }
 
 func makeProtocolInterrupt(sess *Session) func(context.Context) error {
-	return func(context.Context) error {
+	return func(ctx context.Context) error {
 		if sess == nil || sess.proc == nil {
 			return nil
 		}
@@ -284,7 +287,7 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 		if sid == "" {
 			return nil
 		}
-		if err := sess.sendCancelNotification(sid); err != nil {
+		if err := sess.sendCancelNotification(ctx, sid); err != nil {
 			if errors.Is(err, process.ErrStdinClosed) || errcode.CodeOf(err) == errcode.Canceled {
 				return nil
 			}

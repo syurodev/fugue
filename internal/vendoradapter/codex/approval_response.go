@@ -36,10 +36,10 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 	if err != nil {
 		return err
 	}
-	return s.commitApprovalResponseLocked(req.ID, raw)
+	return s.commitApprovalResponseLocked(ctx, req.ID, raw)
 }
 
-func (s *Session) rejectUnrelayedServerRequest(id, message string) {
+func (s *Session) rejectUnrelayedServerRequest(ctx context.Context, id, message string) {
 	if id == "" {
 		return
 	}
@@ -62,12 +62,12 @@ func (s *Session) rejectUnrelayedServerRequest(id, message string) {
 	if err != nil {
 		return
 	}
-	if wErr := s.commitApprovalResponseLocked(id, raw); wErr != nil {
+	if wErr := s.commitApprovalResponseLocked(ctx, id, raw); wErr != nil {
 		return
 	}
 }
 
-func (s *Session) commitApprovalResponseLocked(id string, raw []byte) error {
+func (s *Session) commitApprovalResponseLocked(ctx context.Context, id string, raw []byte) error {
 	delete(s.pendingApprovals, id)
 	s.resolvedApprovals[id] = true
 	if err := s.proc.WriteLine(bytes.TrimRight(raw, "\r\n")); err != nil {
@@ -76,6 +76,7 @@ func (s *Session) commitApprovalResponseLocked(id string, raw []byte) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write codex approval response", err)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", "response", len(raw))
 	return nil
 }
 

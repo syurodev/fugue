@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
 )
 
 const (
@@ -25,6 +26,18 @@ type LineReader struct {
 	bufEnd       int
 	line         bytes.Buffer
 	eof          bool
+	frames       atomic.Int64
+	onFrame      func([]byte)
+}
+
+// SetOnFrame registers a callback invoked for each complete frame returned by ReadLine.
+func (lr *LineReader) SetOnFrame(fn func([]byte)) {
+	lr.onFrame = fn
+}
+
+// Frames returns the number of complete line frames returned by ReadLine.
+func (lr *LineReader) Frames() int64 {
+	return lr.frames.Load()
 }
 
 // NewLineReader creates a LineReader with a maximum frame size cap.
@@ -46,16 +59,28 @@ func (lr *LineReader) ReadLine() ([]byte, error) {
 		if frame, found, err := lr.consumeBuffered(); err != nil {
 			return nil, err
 		} else if found {
+			lr.recordFrame(frame)
 			return frame, nil
 		}
 
 		if lr.eof {
-			return lr.drainFinalFrame()
+			frame, err := lr.drainFinalFrame()
+			if err == nil {
+				lr.recordFrame(frame)
+			}
+			return frame, err
 		}
 
 		if err := lr.readMore(); err != nil {
 			return nil, err
 		}
+	}
+}
+
+func (lr *LineReader) recordFrame(frame []byte) {
+	lr.frames.Add(1)
+	if lr.onFrame != nil {
+		lr.onFrame(frame)
 	}
 }
 

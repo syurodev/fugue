@@ -34,6 +34,7 @@ const (
 // Session runs one supervised `codex app-server` CLI process.
 type Session struct {
 	sessionID       string
+	logger          *slog.Logger
 	threadID        string
 	model           string
 	cwd             string
@@ -276,6 +277,7 @@ func (s *Session) Interrupt(ctx context.Context, turn vendor.TurnRef) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write turn/interrupt request", writeErr)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", MethodTurnInterrupt, len(raw))
 	return s.awaitInterruptDone(ctx, doneCh, timer)
 }
 
@@ -419,6 +421,7 @@ func (s *Session) writeRawLine(ctx context.Context, raw []byte) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write codex frame", err)
 	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", vendor.JSONFrameType(raw), len(raw))
 	return nil
 }
 

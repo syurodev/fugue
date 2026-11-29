@@ -140,6 +140,8 @@ type HostConfig struct {
 	AccountStrategy string
 	// ExtraAccounts lists additional account IDs per vendor (F11.8).
 	ExtraAccounts map[string][]string
+	// VendorTrace enables raw vendor I/O tracing into <data dir>/logs/vendor-trace/ (FUG-118, test only).
+	VendorTrace bool
 }
 
 // SessionOverride holds Tier 4 per-session overrides (Q-53 A: model and effort only).
@@ -324,6 +326,10 @@ func applyHostTier(dst *EffectiveConfig, host *rawHost, homeDir string) {
 		}
 		dst.Host.ExtraAccounts = copied
 		dst.Provenance["host.extra_accounts"] = TierGlobal
+	}
+	if host.VendorTrace != nil {
+		dst.Host.VendorTrace = *host.VendorTrace
+		dst.Provenance["host.vendor_trace"] = TierGlobal
 	}
 }
 

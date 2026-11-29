@@ -114,6 +114,7 @@ func (a *Adapter) Probe(ctx context.Context, home vendor.AccountHome) (vendor.Pr
 		Version:        version,
 		VersionTested:  tested,
 		VersionWarning: warning,
+		TestedRange:    checkedRange().String(),
 		Login:          vendor.LoginUnknown,
 		Capability:     Capability(),
 	}, nil

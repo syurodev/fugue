@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -93,6 +94,14 @@ type SessionToolService struct {
 	tombstones   *approveTombstones
 	memory       *workspacememory.Store
 	random       ids.Random
+	logger       *slog.Logger
+}
+
+func (s *SessionToolService) log() *slog.Logger {
+	if s.logger != nil {
+		return s.logger
+	}
+	return slog.Default()
 }
 
 func (s *SessionToolService) setMemory(memory *workspacememory.Store, random ids.Random) {

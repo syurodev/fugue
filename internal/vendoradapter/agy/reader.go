@@ -7,6 +7,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/process"
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
@@ -19,6 +20,7 @@ func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
 			s.handleReaderError(ctx, err, readerErrCh)
 			return
 		}
+		frameType := s.logInboundFrame(ctx, &frame)
 		registered := false
 		if frame.Kind == FrameServerRequest {
 			if !s.handleServerRequestFrame(ctx, &frame, &registered) {
@@ -26,6 +28,7 @@ func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
 			}
 		}
 		obs := s.normalizer.NormalizeFrame(&frame)
+		s.logUnsupportedFrame(ctx, &obs, frameType)
 		if registered && obs.ServerRequest == nil {
 			s.rejectUnrelayedServerRequest(ctx, frame.CanonicalID, RPCErrorPermissionNotRelayed)
 		}
@@ -39,6 +42,21 @@ func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
 			s.drainStdout()
 			return
 		}
+	}
+}
+
+func (s *Session) logInboundFrame(ctx context.Context, frame *Frame) string {
+	frameType := frame.Method
+	if frameType == "" {
+		frameType = vendor.JSONFrameType(frame.Raw)
+	}
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdout", frameType, len(frame.Raw))
+	return frameType
+}
+
+func (s *Session) logUnsupportedFrame(ctx context.Context, obs *Observation, frameType string) {
+	if vendor.HasUnsupportedNotice(obs.Records) {
+		vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "agy", frameType)
 	}
 }
 

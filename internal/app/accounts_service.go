@@ -184,26 +184,38 @@ func (s *AccountsService) seedBlockedSnapshot() {
 func (s *AccountsService) publish(changed *vendor.Account) {
 	s.notifyMu.Lock()
 	account, ok := s.accounts.AccountByID(changed.Vendor, changed.ID)
-	if ok {
-		s.blockedMu.Lock()
-		s.lastBlocked[account.Vendor] = !s.accounts.QuotaAllows(account.Vendor)
-		s.blockedMu.Unlock()
-		view := accountView(&account)
-		eventKey := view.Vendor
-		if account.ID != "" && account.ID != vendor.DefaultAccountID {
-			eventKey = view.Vendor + ":" + account.ID
-		}
-		payload, err := json.Marshal(view)
-		if err != nil {
-			slog.Warn("marshal a quota event", "code", errcode.CodeOf(err))
-		} else if _, err := s.hub.Publish(TopicQuota, Event{Type: EventQuotaAccountChanged, Key: eventKey, Payload: payload, LatestForKey: true}); err != nil {
-			slog.Warn("publish a quota event", "code", errcode.CodeOf(err))
-		}
+	if !ok {
+		s.notifyMu.Unlock()
+		return
 	}
+	s.publishAccountLocked(&account)
 	s.notifyMu.Unlock()
-	if ok {
-		s.ensureReopenLoop()
+	s.ensureReopenLoop()
+}
+
+func (s *AccountsService) publishAccountLocked(account *vendor.Account) {
+	s.blockedMu.Lock()
+	s.lastBlocked[account.Vendor] = !s.accounts.QuotaAllows(account.Vendor)
+	s.blockedMu.Unlock()
+	view := accountView(account)
+	eventKey := view.Vendor
+	if account.ID != "" && account.ID != vendor.DefaultAccountID {
+		eventKey = view.Vendor + ":" + account.ID
 	}
+	payload, err := json.Marshal(view)
+	if err != nil {
+		s.log().Warn("marshal a quota event", "code", errcode.CodeOf(err))
+		return
+	}
+	if _, err := s.hub.Publish(TopicQuota, Event{Type: EventQuotaAccountChanged, Key: eventKey, Payload: payload, LatestForKey: true}); err != nil {
+		s.log().Warn("publish a quota event", "code", errcode.CodeOf(err))
+		return
+	}
+	s.log().Info("vendor quota changed",
+		"account_id", account.ID,
+		"vendor", account.Vendor,
+		"state", view.State,
+	)
 }
 
 func (s *AccountsService) ensureReopenLoop() {
