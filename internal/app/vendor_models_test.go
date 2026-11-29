@@ -36,6 +36,9 @@ type listingAdapter struct {
 	listErr  error
 	// gate blocks every listing until the test closes it.
 	gate chan struct{}
+	// started, when set, closes once the first listing reaches the gate.
+	started   chan struct{}
+	startOnce sync.Once
 
 	probes      atomic.Int32
 	listingRuns atomic.Int32
@@ -60,6 +63,9 @@ func (a *listingAdapter) Probe(context.Context, vendor.AccountHome) (vendor.Prob
 
 func (a *listingAdapter) ListModels(context.Context, vendor.AccountHome) ([]vendor.Model, error) {
 	a.listingRuns.Add(1)
+	if a.started != nil {
+		a.startOnce.Do(func() { close(a.started) })
+	}
 	if a.gate != nil {
 		<-a.gate
 	}
@@ -215,26 +221,33 @@ func TestListModelsRefreshFlagForcesOneListing(t *testing.T) {
 func TestListModelsConcurrentCallsShareOneListing(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(listingTestEpoch())
-	ad := &listingAdapter{gate: make(chan struct{})}
+	ad := &listingAdapter{gate: make(chan struct{}), started: make(chan struct{})}
 	spawn, wg := recordingSpawner()
 	svc := listingService(clk, map[string]vendor.Adapter{VendorClaude: ad}, spawn)
 
 	const callers = 4
 	results := make(chan VendorModelsView, callers)
 	errs := make(chan error, callers)
-	var start sync.WaitGroup
-	start.Add(callers)
+	var group sync.WaitGroup
 	for range callers {
-		start.Go(func() {
+		group.Go(func() {
 			view, err := svc.ListModels(t.Context(), string(KindApp), VendorClaude, "", false)
 			errs <- err
 			results <- view
 		})
 	}
-	start.Wait()
-	// Every caller joined the one in-flight listing; opening the gate lets
-	// it finish.
+	// The listing is held at the gate: a caller either joins that one
+	// flight or, arriving after it lands, reads the fresh cache. Neither
+	// path may start a second listing.
+	watchdog, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case <-ad.started:
+	case <-watchdog.Done():
+		t.Fatal("the shared listing never started")
+	}
 	close(ad.gate)
+	group.Wait()
 	for range callers {
 		if err := <-errs; err != nil {
 			t.Fatal(err)
