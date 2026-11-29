@@ -123,6 +123,20 @@ type WorkItemRootInput struct {
 	Access   string
 }
 
+// SessionPlanStep is one step in a linked session's latest plan item.
+type SessionPlanStep struct {
+	Text   string
+	Status string
+}
+
+// SessionPlan is the latest plan item of a session linked to a work item.
+type SessionPlan struct {
+	SessionID string
+	ItemID    string
+	UpdatedAt time.Time
+	Steps     []SessionPlanStep
+}
+
 // WorkItemSummary is the list representation of a work item.
 type WorkItemSummary struct {
 	ItemID         string
@@ -163,6 +177,7 @@ type WorkItem struct {
 	Links          []WorkItemLink
 	Steps          []WorkItemStep
 	Note           *WorkItemNote
+	SessionPlans   []SessionPlan
 }
 
 // WorkItemListPage is one page of ListWorkItems results.

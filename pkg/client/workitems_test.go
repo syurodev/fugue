@@ -139,6 +139,15 @@ func sampleProtoWorkItem(rev uint64, status workitemsv1.WorkItemStatusCategory, 
 			Revision: 1,
 			Markdown: "Notes",
 		},
+		SessionPlans: []*workitemsv1.SessionPlan{{
+			SessionId: testWorkItemRef,
+			ItemId:    "plan-1",
+			UpdatedAt: now,
+			Steps: []*workitemsv1.SessionPlanStep{{
+				Text:   "Inspect transcript",
+				Status: "in_progress",
+			}},
+		}},
 	}
 }
 
@@ -296,7 +305,7 @@ func assertClientWorkitemsListAndGet(t *testing.T, ctx context.Context, c *clien
 	if err != nil {
 		t.Fatalf("GetWorkItem: %v", err)
 	}
-	if got.ItemID != testWorkItemID || got.Key != testWorkItemKey || len(got.Steps) != 1 || got.Note == nil {
+	if got.ItemID != testWorkItemID || got.Key != testWorkItemKey || len(got.Steps) != 1 || got.Note == nil || len(got.SessionPlans) != 1 {
 		t.Fatalf("GetWorkItem = %+v", got)
 	}
 }

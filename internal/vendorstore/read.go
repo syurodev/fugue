@@ -186,3 +186,37 @@ func (s *Store) ReadItem(ctx context.Context, session, id string) (StoredItem, [
 	content, err := s.OpenPayload(ctx, session, item.PayloadID)
 	return item, content, err
 }
+
+// LatestPlanItem returns the most recent plan item and its unsealed content
+// for session when the vault is unlocked. Returns found=false when locked or
+// when the session has no plan item.
+func (s *Store) LatestPlanItem(ctx context.Context, session string) (StoredItem, []byte, bool, error) {
+	if s.vault == nil || s.vault.Snapshot().State != vault.StateUnlocked {
+		return StoredItem{}, nil, false, nil
+	}
+	var item StoredItem
+	var metadata string
+	err := scanItem(s.db.QueryRowContext(ctx,
+		`SELECT `+qualifiedItemColumns+` FROM vendor_transcript_items i
+		LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id
+		WHERE i.session_id=? AND i.kind=?
+		ORDER BY i.sequence DESC LIMIT 1`,
+		session, KindPlan), &item, &metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return StoredItem{}, nil, false, nil
+	}
+	if err != nil {
+		return StoredItem{}, nil, false, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if uErr := json.Unmarshal([]byte(metadata), &item.Metadata); uErr != nil {
+		return StoredItem{}, nil, false, fmt.Errorf("%w: %w", ErrUnavailable, uErr)
+	}
+	if item.PayloadID == "" {
+		return item, nil, true, nil
+	}
+	content, openErr := s.OpenPayload(ctx, session, item.PayloadID)
+	if openErr != nil {
+		return StoredItem{}, nil, false, openErr
+	}
+	return item, content, true, nil
+}

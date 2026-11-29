@@ -215,6 +215,34 @@ func workItemSummaryToProto(w *app.WorkItemSummary) *workitemsv1.WorkItemSummary
 	}
 }
 
+func workItemDetailToProto(d *app.WorkItemDetail) *workitemsv1.WorkItem {
+	out := workItemToProto(&d.WorkItem)
+	if len(d.SessionPlans) > 0 {
+		out.SessionPlans = make([]*workitemsv1.SessionPlan, 0, len(d.SessionPlans))
+		for i := range d.SessionPlans {
+			p := &d.SessionPlans[i]
+			steps := make([]*workitemsv1.SessionPlanStep, 0, len(p.Steps))
+			for _, st := range p.Steps {
+				steps = append(steps, &workitemsv1.SessionPlanStep{
+					Text:   st.Text,
+					Status: st.Status,
+				})
+			}
+			var updatedAt *timestamppb.Timestamp
+			if !p.UpdatedAt.IsZero() {
+				updatedAt = timestamppb.New(p.UpdatedAt)
+			}
+			out.SessionPlans = append(out.SessionPlans, &workitemsv1.SessionPlan{
+				SessionId: p.SessionID,
+				ItemId:    p.ItemID,
+				UpdatedAt: updatedAt,
+				Steps:     steps,
+			})
+		}
+	}
+	return out
+}
+
 func workItemToProto(w *app.WorkItem) *workitemsv1.WorkItem {
 	var archivedAt *timestamppb.Timestamp
 	if w.ArchivedAt != nil {

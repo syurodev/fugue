@@ -53,12 +53,14 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 		return errors.Join(errcode.Wrap(errcode.Internal, "recover vendor sessions", recErr), vs.Close())
 	}
 	reapLeftoverVendorProcesses(ctx, identities, deps)
-	transcripts, err := initTranscriptsAndSecrets(base, hp, store, vs, v, deps)
-	if err != nil {
-		return errors.Join(err, vs.Close())
-	}
 	if werr := initWorkItems(hp, store, v, deps); werr != nil {
-		return errors.Join(werr, transcripts.Close(), vs.Close())
+		return errors.Join(werr, vs.Close())
+	}
+	hp.rt.workitemsService.SetTranscriptStore(vs)
+	wiObs := newWorkItemsObserver(base, hp.rt.workitems, hp.rt.workspaces, vs, v)
+	transcripts, err := initTranscriptsAndSecrets(base, hp, store, vs, v, deps, wiObs)
+	if err != nil {
+		return errors.Join(err, wiObs.Stop(), vs.Close())
 	}
 	sessions, err := composeVendorSessions(ctx, base, hp, vs, transcripts, v, deps)
 	if err != nil {
@@ -80,7 +82,7 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 		}
 		// Stops run on the host's lifetime context without its cancellation,
 		// so a host close never skips the F9.2 stop order.
-		err := errors.Join(budgetErr, sessions.CloseAll(context.WithoutCancel(base)), transcripts.Close(), vs.Close())
+		err := errors.Join(budgetErr, sessions.CloseAll(context.WithoutCancel(base)), wiObs.Stop(), transcripts.Close(), vs.Close())
 		hp.rt.sessionTools.tokens.revokeAll()
 		hp.rt.sessionTools.endAllSessions()
 		return err
@@ -98,7 +100,15 @@ func registerVendorVaultGuard(hp *HostProcess, v *vault.Service) func() {
 	})
 }
 
-func initTranscriptsAndSecrets(base context.Context, hp *HostProcess, store *storage.Store, vs *vendorstore.Store, v *vault.Service, deps *HostDeps) (*Transcripts, error) {
+func initTranscriptsAndSecrets(
+	base context.Context,
+	hp *HostProcess,
+	store *storage.Store,
+	vs *vendorstore.Store,
+	v *vault.Service,
+	deps *HostDeps,
+	wiObs WorkItemObserver,
+) (*Transcripts, error) {
 	secStore := secretstore.New(store.DB(), v, deps.Clock, deps.IDs)
 	secSvc, err := NewSecretService(secStore, hp.rt.hub, deps.Clock)
 	if err != nil {
@@ -106,11 +116,12 @@ func initTranscriptsAndSecrets(base context.Context, hp *HostProcess, store *sto
 	}
 	hp.rt.secretService = secSvc
 	transcripts, err := NewTranscripts(base, TranscriptDeps{
-		Store:       vs,
-		Hub:         hp.rt.hub,
-		Vault:       v,
-		Clock:       deps.Clock,
-		KnownValues: secStore.KnownValues,
+		Store:            vs,
+		Hub:              hp.rt.hub,
+		Vault:            v,
+		Clock:            deps.Clock,
+		KnownValues:      secStore.KnownValues,
+		WorkItemObserver: wiObs,
 	})
 	if err != nil {
 		return nil, err

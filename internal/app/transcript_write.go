@@ -125,6 +125,9 @@ func (t *Transcripts) storeItem(ctx context.Context, session string, expectedSeq
 	})
 
 	t.clearDeltaView(session, item.ID)
+	if t.deps.WorkItemObserver != nil {
+		t.deps.WorkItemObserver.ObserveTranscriptItem(session, item)
+	}
 	return nil
 }
 
