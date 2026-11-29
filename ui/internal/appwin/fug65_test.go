@@ -1,6 +1,7 @@
 package appwin
 
 import (
+	"context"
 	"image"
 	"testing"
 	"time"
@@ -232,9 +233,33 @@ func TestLockVaultIsIconButtonWithTooltip(t *testing.T) {
 		pointer.Event{Kind: pointer.Release, Buttons: pointer.ButtonPrimary, Position: lockPt},
 	)
 	runShellEnvFrame(t, env, sc, router, size, time.Unix(1_700_000_001, 0))
-	vw.Stop()
+	awaitLockResult(t, vw)
 	if vc.lockCalls == 0 {
 		t.Fatal("clicking footer Lock vault IconButton did not issue OpLock")
+	}
+}
+
+// awaitLockResult waits for the OpLock result instead of stopping the worker
+// first: Worker.run may take ctx.Done before it picks the queued request, and
+// drainQueued then discards it (FUG-124). The deadline bounds failure only;
+// the wait itself is the result event. runShellEnvFrame draws the window
+// directly and never drains Results, so this helper owns the channel, and the
+// connected frame's reconnected() queued an OpStatus first, so other kinds are
+// skipped. Receiving the result happens after LockVault returned, so the
+// caller's lockCalls read is race-free.
+func awaitLockResult(t *testing.T, vw *vault.Worker) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		select {
+		case res := <-vw.Results():
+			if res.Kind == vault.OpLock {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatalf("clicking footer Lock vault IconButton did not issue OpLock: %v", ctx.Err())
+		}
 	}
 }
 
