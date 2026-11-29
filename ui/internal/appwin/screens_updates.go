@@ -48,6 +48,13 @@ func (s *screens) applyUpdate(u hostconn.Update) {
 	if s.applyConnectionUpdate(u.State, u.Reason) {
 		return
 	}
+	if s.applyCoreTopic(u) || s.applyAuxTopic(u) {
+		return
+	}
+	s.applyDynamicUpdate(u)
+}
+
+func (s *screens) applyCoreTopic(u hostconn.Update) bool {
 	switch u.Topic {
 	case topicVendorSessions:
 		s.applyVendorSessionsDelivery(u)
@@ -61,6 +68,14 @@ func (s *screens) applyUpdate(u hostconn.Update) {
 		s.applyQuotaDelivery(u)
 	case topicLogin:
 		s.applyLoginDelivery(u)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *screens) applyAuxTopic(u hostconn.Update) bool {
+	switch u.Topic {
 	case topicAppState:
 		s.applyAppStateDelivery(u)
 		if u.Snapshot != nil {
@@ -68,9 +83,12 @@ func (s *screens) applyUpdate(u hostconn.Update) {
 		}
 	case topicSecrets:
 		s.applySecretsDelivery(u)
+	case topicMemory:
+		s.applyMemoryDelivery(u)
 	default:
-		s.applyDynamicUpdate(u)
+		return false
 	}
+	return true
 }
 
 // applyDynamicUpdate routes the per-id topics: team channels and transcripts.
@@ -155,6 +173,7 @@ func (s *screens) reconnected() {
 		req := secrets.Request{Kind: secrets.OpListSecrets}
 		s.secretsWorker.Do(&req)
 	}
+	s.refreshOpenMemoryViews()
 	s.refreshVisibleTranscripts()
 }
 

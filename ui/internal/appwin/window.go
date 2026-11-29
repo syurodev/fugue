@@ -25,6 +25,7 @@ import (
 	"github.com/syurodev/fugue/ui/internal/hostconn"
 	"github.com/syurodev/fugue/ui/internal/inbox"
 	"github.com/syurodev/fugue/ui/internal/kit"
+	"github.com/syurodev/fugue/ui/internal/memory"
 	"github.com/syurodev/fugue/ui/internal/osappearance"
 	"github.com/syurodev/fugue/ui/internal/secrets"
 	"github.com/syurodev/fugue/ui/internal/session"
@@ -137,6 +138,7 @@ type appWorkers struct {
 	accountsW    *accounts.Worker
 	settingsW    *settings.Worker
 	secretsW     *secrets.Worker
+	memoryW      *memory.Worker
 	viewerW      *fileViewWorker
 	layoutW      *layoutWorker
 	teamW        *team.Worker
@@ -149,58 +151,25 @@ func startAppWorkers(ctx context.Context, m *hostconn.Manager, w *app.Window) ap
 	poster.Start(ctx)
 	wsMut := workspace.NewMutator(func() workspace.MutatorClient { return m.Client() })
 	wsMut.Start(ctx)
-	vaultW := vault.NewWorker(func() vault.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	})
+	vaultW := vault.NewWorker(func() vault.Client { return m.Client() })
 	vaultW.Start(ctx)
-	inboxW := inbox.NewWorker(func() inbox.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	inboxW := inbox.NewWorker(func() inbox.Client { return m.Client() }, w.Invalidate)
 	inboxW.Start(ctx)
-	accountsW := accounts.NewWorker(func() accounts.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	accountsW := accounts.NewWorker(func() accounts.Client { return m.Client() }, w.Invalidate)
 	accountsW.Start(ctx)
-	settingsW := settings.NewWorker(func() settings.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	settingsW := settings.NewWorker(func() settings.Client { return m.Client() }, w.Invalidate)
 	settingsW.Start(ctx)
-	secretsW := secrets.NewWorker(func() secrets.Client {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	secretsW := secrets.NewWorker(func() secrets.Client { return m.Client() }, w.Invalidate)
 	secretsW.Start(ctx)
-	viewerW := newFileViewWorker(func() fileViewClient {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	})
+	memoryW := memory.NewWorker(func() memory.Client { return m.Client() }, w.Invalidate)
+	memoryW.Start(ctx)
+	viewerW := newFileViewWorker(func() fileViewClient { return m.Client() })
 	viewerW.Start(ctx)
-	layoutW := newLayoutWorker(func() layoutClient {
-		if c := m.Client(); c != nil {
-			return c
-		}
-		return nil
-	}, w.Invalidate)
+	layoutW := newLayoutWorker(func() layoutClient { return m.Client() }, w.Invalidate)
 	layoutW.Start(ctx)
 	picker := folderpicker.NewPicker(w.Invalidate)
 	picker.Start(ctx)
-	return appWorkers{fetcher: fetcher, poster: poster, wsMut: wsMut, vaultW: vaultW, inboxW: inboxW, accountsW: accountsW, settingsW: settingsW, secretsW: secretsW, viewerW: viewerW, layoutW: layoutW, folderPicker: picker, teamW: startTeamWorker(ctx, m, w)}
+	return appWorkers{fetcher: fetcher, poster: poster, wsMut: wsMut, vaultW: vaultW, inboxW: inboxW, accountsW: accountsW, settingsW: settingsW, secretsW: secretsW, memoryW: memoryW, viewerW: viewerW, layoutW: layoutW, folderPicker: picker, teamW: startTeamWorker(ctx, m, w)}
 }
 
 // startTeamWorker gives each window its own team worker, so a window's
@@ -218,6 +187,7 @@ func (a appWorkers) stop() {
 	a.teamW.Stop()
 	a.layoutW.Stop()
 	a.viewerW.Stop()
+	a.memoryW.Stop()
 	a.secretsW.Stop()
 	a.settingsW.Stop()
 	a.accountsW.Stop()
@@ -391,6 +361,9 @@ func (s *screens) drainWorkerResults() {
 	if s.secretsWorker != nil {
 		s.applySecretsResults(drainSecretsResults(s.secretsWorker))
 	}
+	if s.memoryWorker != nil {
+		s.applyMemoryResults(drainMemoryResults(s.memoryWorker))
+	}
 	s.applyFileViewResults(drainFileViewResults(s.viewerWorker))
 	if s.layoutWorker != nil {
 		s.applyLayoutResults(drainLayoutResults(s.layoutWorker))
@@ -459,6 +432,7 @@ func drawWindow(gtx *layout.Context, env *kit.Env, sc *screens) {
 	sc.composer.start.layout(env, gtx, sc, sc.composer)
 	sc.dlg.layout(env, gtx, sc)
 	sc.secretsView.layoutDialogs(env, gtx, sc)
+	sc.layoutMemoryDialogs(env, gtx)
 	sc.failure.closeDlg.layout(env, gtx, sc)
 }
 

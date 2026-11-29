@@ -485,3 +485,33 @@ func TestMenuPanelCastsTheFloatShadow(t *testing.T) {
 		t.Fatalf("the panel's padding is %v, want SurfaceRaised %v", pad, want)
 	}
 }
+
+func TestMenuItemDangerUsesDangerInk(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	th := theme.Light(h.env.Sh)
+	h.env.Th = &th
+	m := NewMenuState()
+	m.Open()
+	h.frameSize(t, 400, 300)
+	paint.Fill(&h.ops, th.Chrome().SurfaceRaised)
+	items := []MenuItem{{ID: "inv", Label: "Invalidate…", Danger: true}}
+	if _, err := m.Layout(h.env, &h.gtx, MenuProps{Items: items, Inline: true}); err != nil {
+		t.Fatalf("lay the menu out: %v", err)
+	}
+	img := h.shot(t, 400, 300)
+	want := th.Status().Danger
+	found := false
+	r := m.lv[0].rect
+	for y := r.Min.Y; y < r.Max.Y && !found; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if p := img.RGBAAt(x, y); p.R == want.R && p.G == want.G && p.B == want.B {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected danger ink %v in inline menu", want)
+	}
+}

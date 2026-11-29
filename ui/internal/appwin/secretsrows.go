@@ -151,7 +151,7 @@ func layoutSecretRowDetails(gtx *layout.Context, env *kit.Env, meta *client.Secr
 		if len(children) > 0 {
 			children = append(children, spacerH(theme.SpaceXXS))
 		}
-		updated := "Updated " + meta.UpdatedAt.Local().Format("2006-01-02 15:04")
+		updated := "Updated " + formatLocalTime(meta.UpdatedAt)
 		children = append(children, rigidLabel(env, theme.TypeCaption(), muted, updated))
 	}
 	if len(children) == 0 {

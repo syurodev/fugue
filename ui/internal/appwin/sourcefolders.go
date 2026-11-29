@@ -138,22 +138,6 @@ func accessOptions() []kit.SelectOption {
 	}
 }
 
-// rowErrorMessage strips the host's error code prefix (for example
-// "workspace.root_invalid: ") using the client's code helper so the row shows
-// the message alone.
-func rowErrorMessage(err error) string {
-	if err == nil {
-		return ""
-	}
-	msg := err.Error()
-	if code, ok := client.WorkspaceCodeOf(err); ok && code != "" {
-		if _, after, found := strings.Cut(msg, code+": "); found {
-			return strings.TrimSpace(after)
-		}
-	}
-	return msg
-}
-
 // uniqueName suffixes the base with the smallest number that frees it within
 // the workspace: the list's names plus its existing roots'.
 func (f *sourceFolders) uniqueName(base string) string {

@@ -26,18 +26,20 @@ var (
 // with a scripted stdout and error, so the tests never run a real process.
 type fakeRunner struct {
 	calls []string
+	reqs  []Request
 	out   string
 	err   error
 }
 
-func (f *fakeRunner) Run(_ context.Context, h Helper) (string, error) {
+func (f *fakeRunner) Run(_ context.Context, h Helper, req Request) (string, error) {
 	f.calls = append(f.calls, helperName(h))
+	f.reqs = append(f.reqs, req)
 	return strings.TrimSpace(f.out), f.err
 }
 
 // fakePortal is the stand-in for the portal FileChooser flow.
 func fakePortal(out string, cancelled bool, err error) pickPortalFunc {
-	return func(context.Context) (string, bool, error) { return out, cancelled, err }
+	return func(context.Context, Request) (string, bool, error) { return out, cancelled, err }
 }
 
 // fakeExit is a helper's nonzero exit, the way the real runner wraps one.
@@ -90,30 +92,70 @@ func TestPickOrderRunsTheAvailableHelpersInOrder(t *testing.T) {
 	}
 }
 
+const (
+	testFlagFileSelection = "--file-selection"
+	testDefaultSaveName   = "alpha-memory.md"
+	testPickedMemoryPath  = "/tmp/ws-memory.md"
+	testExtMD             = ".md"
+)
+
 // TestHelperCommandBuildsLiteralArgv pins that every CLI helper runs a
 // literal program name and literal argv — no caller value names a program or
 // rides a shell string — and that kdialog starts in the user's home through
 // its working directory.
 func TestHelperCommandBuildsLiteralArgv(t *testing.T) {
 	t.Parallel()
-	cmd, ok := helperCommand(t.Context(), HelperOSAScript)
-	if !ok || !slices.Equal(cmd.Args[1:], []string{"-e", osascriptChooseFolder}) {
-		t.Fatalf("osascript argv = %v, want the fixed script", cmd.Args)
-	}
-	cmd, ok = helperCommand(t.Context(), HelperZenity)
-	if !ok || !slices.Equal(cmd.Args[1:], []string{"--file-selection", "--directory"}) {
-		t.Fatalf("zenity argv = %v, want the fixed flags", cmd.Args)
-	}
-	cmd, ok = helperCommand(t.Context(), HelperKDialog)
-	if !ok || !slices.Equal(cmd.Args[1:], []string{"--getexistingdirectory", "."}) {
-		t.Fatalf("kdialog argv = %v, want the start directory as .", cmd.Args)
-	}
-	if cmd.Dir == "" {
-		t.Fatal("kdialog has no working directory to start in")
-	}
+	assertFolderCommandArgv(t)
+	assertFileCommandArgv(t)
 	for _, h := range []Helper{HelperPortal, HelperNone} {
-		if _, ok := helperCommand(t.Context(), h); ok {
+		if _, ok := helperCommand(t.Context(), h, Request{Mode: ModeFolder}); ok {
 			t.Fatalf("helper %v built a process", h)
+		}
+	}
+}
+
+func assertFolderCommandArgv(t *testing.T) {
+	t.Helper()
+	folderReq := Request{Mode: ModeFolder}
+	cases := []struct {
+		h    Helper
+		want []string
+	}{
+		{HelperOSAScript, []string{"-e", osascriptChooseFolder}},
+		{HelperZenity, []string{testFlagFileSelection, "--directory"}},
+		{HelperKDialog, []string{"--getexistingdirectory", "."}},
+	}
+	for _, tc := range cases {
+		cmd, ok := helperCommand(t.Context(), tc.h, folderReq)
+		if !ok || !slices.Equal(cmd.Args[1:], tc.want) {
+			t.Fatalf("helper %v folder argv = %v, want %v", tc.h, cmd.Args, tc.want)
+		}
+		if tc.h == HelperKDialog && cmd.Dir == "" {
+			t.Fatal("kdialog has no working directory to start in")
+		}
+	}
+}
+
+func assertFileCommandArgv(t *testing.T) {
+	t.Helper()
+	openReq := Request{Mode: ModeOpenFile, FilterExt: testExtMD}
+	saveReq := Request{Mode: ModeSaveFile, DefaultName: "../../" + testDefaultSaveName}
+	cases := []struct {
+		h    Helper
+		req  Request
+		want []string
+	}{
+		{HelperOSAScript, openReq, []string{"-e", osascriptChooseOpen, "--", "md"}},
+		{HelperZenity, openReq, []string{testFlagFileSelection, "--file-filter=Markdown files | *.md"}},
+		{HelperKDialog, openReq, []string{"--getopenfilename", ".", "*.md"}},
+		{HelperOSAScript, saveReq, []string{"-e", osascriptChooseSave, "--", testDefaultSaveName}},
+		{HelperZenity, saveReq, []string{testFlagFileSelection, "--save", "--confirm-overwrite", "--filename=" + testDefaultSaveName}},
+		{HelperKDialog, saveReq, []string{"--getsavefilename", testDefaultSaveName, "*.md"}},
+	}
+	for _, tc := range cases {
+		cmd, ok := helperCommand(t.Context(), tc.h, tc.req)
+		if !ok || !slices.Equal(cmd.Args[1:], tc.want) {
+			t.Fatalf("helper %v mode %v argv = %v, want %v", tc.h, tc.req.Mode, cmd.Args, tc.want)
 		}
 	}
 }
@@ -335,7 +377,7 @@ func testPicker(t *testing.T, goos string, av Availability, portal pickPortalFun
 	}
 	p.goos = goos
 	if portal == nil {
-		p.portal = func(context.Context) (string, bool, error) {
+		p.portal = func(context.Context, Request) (string, bool, error) {
 			return "", false, errNoPortalStub
 		}
 	}
@@ -355,5 +397,26 @@ func TestUriPathTurnsAPortalURIIntoAPath(t *testing.T) {
 	}
 	if _, err := uriPath("https://example.invalid/folder"); err == nil {
 		t.Fatal("a non-file URI decoded into a path")
+	}
+}
+
+func TestPickOpenAndSaveFileEchoModeTagAndPath(t *testing.T) {
+	t.Parallel()
+	run := &fakeRunner{out: testPickedMemoryPath + "\n"}
+	p := testPicker(t, testGoosDarwin, Availability{OSAScript: true}, nil, run)
+	assertPickResult := func(ok bool, tag string, mode Mode) {
+		t.Helper()
+		if !ok {
+			t.Fatalf("pick %v refused", mode)
+		}
+		res := <-p.Results()
+		if res.Err != nil || res.Mode != mode || res.Tag != tag || res.Path != testPickedMemoryPath {
+			t.Fatalf("pick(%v) result = %+v", mode, res)
+		}
+	}
+	assertPickResult(p.PickOpenFile("import:ws-1", testExtMD), "import:ws-1", ModeOpenFile)
+	assertPickResult(p.PickSaveFile("export:ws-1", testDefaultSaveName), "export:ws-1", ModeSaveFile)
+	if len(run.reqs) != 2 || run.reqs[0].FilterExt != testExtMD || run.reqs[1].DefaultName != testDefaultSaveName {
+		t.Fatalf("recorded requests = %+v", run.reqs)
 	}
 }

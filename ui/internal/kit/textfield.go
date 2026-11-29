@@ -10,6 +10,7 @@ import (
 
 	"gioui.org/io/event"
 	"gioui.org/layout"
+	"gioui.org/op/clip"
 
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
@@ -319,10 +320,11 @@ func (s *TextFieldState) drawInside(env *Env, gtx *layout.Context, p *TextFieldP
 			return fmt.Errorf("draw the leading icon: %w", err)
 		}
 	}
-	if s.core.text() == "" && p.Placeholder != "" {
+	if s.core.text() == "" && p.Placeholder != "" && textW > 0 {
 		at(gtx, image.Pt(textX, top+sz.boxPadY), func(gtx *layout.Context) {
+			defer clip.Rect{Max: image.Pt(textW, max(sz.boxH-sz.boxPadY, 0))}.Push(gtx.Ops).Pop()
 			dims := drawText(env, gtx, editorType(), fade(c.Placeholder, dimOf(disabled)), p.Placeholder, false)
-			recordRun(env, image.Rectangle{Max: dims.Size}.Add(image.Pt(textX, top+sz.boxPadY)))
+			recordRun(env, image.Rectangle{Max: image.Pt(min(dims.Size.X, textW), dims.Size.Y)}.Add(image.Pt(textX, top+sz.boxPadY)))
 		})
 	}
 	at(gtx, image.Pt(textX, top+sz.boxPadY), func(gtx *layout.Context) {

@@ -1,6 +1,8 @@
 package appwin
 
 import (
+	"image"
+
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -41,10 +43,17 @@ func (s *screens) openSettings() {
 // own heading or "Back to …" button.
 func layoutSlotContent(gtx *layout.Context, env *kit.Env, bodyFn func(*layout.Context) layout.Dimensions) layout.Dimensions {
 	paint.FillShape(gtx.Ops, env.Th.Chrome().CanvasBg, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	return layout.UniformInset(slotContentInset).Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
-		local := gtx
-		return bodyFn(&local)
+	pad := gtx.Dp(slotContentInset)
+	var dims layout.Dimensions
+	env.Offset(gtx, image.Pt(pad, pad), func(gtx *layout.Context) {
+		g := *gtx
+		g.Constraints.Min.X = max(0, g.Constraints.Min.X-2*pad)
+		g.Constraints.Min.Y = max(0, g.Constraints.Min.Y-2*pad)
+		g.Constraints.Max.X = max(0, g.Constraints.Max.X-2*pad)
+		g.Constraints.Max.Y = max(0, g.Constraints.Max.Y-2*pad)
+		dims = bodyFn(&g)
 	})
+	return layout.Dimensions{Size: image.Pt(dims.Size.X+2*pad, dims.Size.Y+2*pad), Baseline: dims.Baseline + pad}
 }
 
 func (s *screens) ensureSettingsWorkspaceSelected() {
