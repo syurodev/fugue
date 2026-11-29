@@ -1,6 +1,30 @@
 package app
 
-import "github.com/syurodev/fugue/internal/workitems"
+import (
+	"time"
+
+	"github.com/syurodev/fugue/internal/workitems"
+)
+
+// SessionPlanStep is one step in an agent session's latest plan item.
+type SessionPlanStep struct {
+	Text   string
+	Status string
+}
+
+// SessionPlan is the latest plan item of a session linked to a work item (read-only).
+type SessionPlan struct {
+	SessionID string
+	ItemID    string
+	UpdatedAt time.Time
+	Steps     []SessionPlanStep
+}
+
+// WorkItemDetail is the GetWorkItem view including read-only linked session plans.
+type WorkItemDetail struct {
+	WorkItem
+	SessionPlans []SessionPlan
+}
 
 type (
 	// WorkItem re-exports workitems.WorkItem for Host API transport mapping.

@@ -262,5 +262,30 @@ func workItemFromProto(w *workitemsv1.WorkItem) WorkItem {
 		Links:          links,
 		Steps:          steps,
 		Note:           note,
+		SessionPlans:   sessionPlansFromProto(w.GetSessionPlans()),
 	}
+}
+
+func sessionPlansFromProto(in []*workitemsv1.SessionPlan) []SessionPlan {
+	plans := make([]SessionPlan, 0, len(in))
+	for _, p := range in {
+		steps := make([]SessionPlanStep, 0, len(p.GetSteps()))
+		for _, st := range p.GetSteps() {
+			steps = append(steps, SessionPlanStep{
+				Text:   st.GetText(),
+				Status: st.GetStatus(),
+			})
+		}
+		var updatedAt time.Time
+		if p.GetUpdatedAt() != nil {
+			updatedAt = p.GetUpdatedAt().AsTime()
+		}
+		plans = append(plans, SessionPlan{
+			SessionID: p.GetSessionId(),
+			ItemID:    p.GetItemId(),
+			UpdatedAt: updatedAt,
+			Steps:     steps,
+		})
+	}
+	return plans
 }

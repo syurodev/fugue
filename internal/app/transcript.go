@@ -45,7 +45,8 @@ type TranscriptDeps struct {
 	// KnownValues lists the protected values the redactor masks exactly.
 	// Stage A wires only the J-04 environment values; no owner can list vault
 	// record values or credential tokens yet (roadmap Q-34).
-	KnownValues KnownValues
+	KnownValues      KnownValues
+	WorkItemObserver WorkItemObserver
 }
 
 // sessionTopics is one registered session: its delta coalescer and the latest

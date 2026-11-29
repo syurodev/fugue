@@ -841,6 +841,128 @@ func (x *WorkItemRootInput) GetAccess() string {
 	return ""
 }
 
+// SessionPlanStep is one step in an agent session's latest plan item.
+type SessionPlanStep struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionPlanStep) Reset() {
+	*x = SessionPlanStep{}
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionPlanStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionPlanStep) ProtoMessage() {}
+
+func (x *SessionPlanStep) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionPlanStep.ProtoReflect.Descriptor instead.
+func (*SessionPlanStep) Descriptor() ([]byte, []int) {
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SessionPlanStep) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *SessionPlanStep) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+// SessionPlan is the latest plan item of a session linked to a work item (read-only).
+type SessionPlan struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ItemId        string                 `protobuf:"bytes,2,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Steps         []*SessionPlanStep     `protobuf:"bytes,4,rep,name=steps,proto3" json:"steps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionPlan) Reset() {
+	*x = SessionPlan{}
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionPlan) ProtoMessage() {}
+
+func (x *SessionPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionPlan.ProtoReflect.Descriptor instead.
+func (*SessionPlan) Descriptor() ([]byte, []int) {
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SessionPlan) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionPlan) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *SessionPlan) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *SessionPlan) GetSteps() []*SessionPlanStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
 // WorkItemSummary is the list representation of a work item.
 type WorkItemSummary struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -865,7 +987,7 @@ type WorkItemSummary struct {
 
 func (x *WorkItemSummary) Reset() {
 	*x = WorkItemSummary{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[6]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -877,7 +999,7 @@ func (x *WorkItemSummary) String() string {
 func (*WorkItemSummary) ProtoMessage() {}
 
 func (x *WorkItemSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[6]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -890,7 +1012,7 @@ func (x *WorkItemSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkItemSummary.ProtoReflect.Descriptor instead.
 func (*WorkItemSummary) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{6}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WorkItemSummary) GetItemId() string {
@@ -1020,13 +1142,14 @@ type WorkItem struct {
 	Links          []*WorkItemLink        `protobuf:"bytes,17,rep,name=links,proto3" json:"links,omitempty"`
 	Steps          []*WorkItemStep        `protobuf:"bytes,18,rep,name=steps,proto3" json:"steps,omitempty"`
 	Note           *WorkItemNote          `protobuf:"bytes,19,opt,name=note,proto3" json:"note,omitempty"`
+	SessionPlans   []*SessionPlan         `protobuf:"bytes,20,rep,name=session_plans,json=sessionPlans,proto3" json:"session_plans,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *WorkItem) Reset() {
 	*x = WorkItem{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[7]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1038,7 +1161,7 @@ func (x *WorkItem) String() string {
 func (*WorkItem) ProtoMessage() {}
 
 func (x *WorkItem) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[7]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1051,7 +1174,7 @@ func (x *WorkItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkItem.ProtoReflect.Descriptor instead.
 func (*WorkItem) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{7}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WorkItem) GetItemId() string {
@@ -1187,6 +1310,13 @@ func (x *WorkItem) GetNote() *WorkItemNote {
 	return nil
 }
 
+func (x *WorkItem) GetSessionPlans() []*SessionPlan {
+	if x != nil {
+		return x.SessionPlans
+	}
+	return nil
+}
+
 type ListWorkItemsRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	WorkspaceId     string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
@@ -1201,7 +1331,7 @@ type ListWorkItemsRequest struct {
 
 func (x *ListWorkItemsRequest) Reset() {
 	*x = ListWorkItemsRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[8]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1213,7 +1343,7 @@ func (x *ListWorkItemsRequest) String() string {
 func (*ListWorkItemsRequest) ProtoMessage() {}
 
 func (x *ListWorkItemsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[8]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1226,7 +1356,7 @@ func (x *ListWorkItemsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkItemsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkItemsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{8}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListWorkItemsRequest) GetWorkspaceId() string {
@@ -1281,7 +1411,7 @@ type ListWorkItemsResponse struct {
 
 func (x *ListWorkItemsResponse) Reset() {
 	*x = ListWorkItemsResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[9]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1293,7 +1423,7 @@ func (x *ListWorkItemsResponse) String() string {
 func (*ListWorkItemsResponse) ProtoMessage() {}
 
 func (x *ListWorkItemsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[9]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1306,7 +1436,7 @@ func (x *ListWorkItemsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkItemsResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkItemsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{9}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListWorkItemsResponse) GetItems() []*WorkItemSummary {
@@ -1332,7 +1462,7 @@ type GetWorkItemRequest struct {
 
 func (x *GetWorkItemRequest) Reset() {
 	*x = GetWorkItemRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[10]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1344,7 +1474,7 @@ func (x *GetWorkItemRequest) String() string {
 func (*GetWorkItemRequest) ProtoMessage() {}
 
 func (x *GetWorkItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[10]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1357,7 +1487,7 @@ func (x *GetWorkItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkItemRequest.ProtoReflect.Descriptor instead.
 func (*GetWorkItemRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{10}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetWorkItemRequest) GetItemId() string {
@@ -1376,7 +1506,7 @@ type GetWorkItemResponse struct {
 
 func (x *GetWorkItemResponse) Reset() {
 	*x = GetWorkItemResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[11]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1388,7 +1518,7 @@ func (x *GetWorkItemResponse) String() string {
 func (*GetWorkItemResponse) ProtoMessage() {}
 
 func (x *GetWorkItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[11]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1401,7 +1531,7 @@ func (x *GetWorkItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWorkItemResponse.ProtoReflect.Descriptor instead.
 func (*GetWorkItemResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{11}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetWorkItemResponse) GetItem() *WorkItem {
@@ -1423,7 +1553,7 @@ type CreateLocalWorkItemRequest struct {
 
 func (x *CreateLocalWorkItemRequest) Reset() {
 	*x = CreateLocalWorkItemRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[12]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1435,7 +1565,7 @@ func (x *CreateLocalWorkItemRequest) String() string {
 func (*CreateLocalWorkItemRequest) ProtoMessage() {}
 
 func (x *CreateLocalWorkItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[12]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1448,7 +1578,7 @@ func (x *CreateLocalWorkItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateLocalWorkItemRequest.ProtoReflect.Descriptor instead.
 func (*CreateLocalWorkItemRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{12}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CreateLocalWorkItemRequest) GetCommandId() string {
@@ -1488,7 +1618,7 @@ type CreateLocalWorkItemResponse struct {
 
 func (x *CreateLocalWorkItemResponse) Reset() {
 	*x = CreateLocalWorkItemResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[13]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1500,7 +1630,7 @@ func (x *CreateLocalWorkItemResponse) String() string {
 func (*CreateLocalWorkItemResponse) ProtoMessage() {}
 
 func (x *CreateLocalWorkItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[13]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1513,7 +1643,7 @@ func (x *CreateLocalWorkItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateLocalWorkItemResponse.ProtoReflect.Descriptor instead.
 func (*CreateLocalWorkItemResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{13}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CreateLocalWorkItemResponse) GetItem() *WorkItem {
@@ -1540,7 +1670,7 @@ type LinkWorkItemRequest struct {
 
 func (x *LinkWorkItemRequest) Reset() {
 	*x = LinkWorkItemRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[14]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1552,7 +1682,7 @@ func (x *LinkWorkItemRequest) String() string {
 func (*LinkWorkItemRequest) ProtoMessage() {}
 
 func (x *LinkWorkItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[14]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1565,7 +1695,7 @@ func (x *LinkWorkItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkWorkItemRequest.ProtoReflect.Descriptor instead.
 func (*LinkWorkItemRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{14}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *LinkWorkItemRequest) GetWorkspaceId() string {
@@ -1654,7 +1784,7 @@ type LinkWorkItemResponse struct {
 
 func (x *LinkWorkItemResponse) Reset() {
 	*x = LinkWorkItemResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[15]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1666,7 +1796,7 @@ func (x *LinkWorkItemResponse) String() string {
 func (*LinkWorkItemResponse) ProtoMessage() {}
 
 func (x *LinkWorkItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[15]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1679,7 +1809,7 @@ func (x *LinkWorkItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkWorkItemResponse.ProtoReflect.Descriptor instead.
 func (*LinkWorkItemResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{15}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *LinkWorkItemResponse) GetLink() *WorkItemLink {
@@ -1700,7 +1830,7 @@ type DismissLinkRequest struct {
 
 func (x *DismissLinkRequest) Reset() {
 	*x = DismissLinkRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[16]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1712,7 +1842,7 @@ func (x *DismissLinkRequest) String() string {
 func (*DismissLinkRequest) ProtoMessage() {}
 
 func (x *DismissLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[16]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1725,7 +1855,7 @@ func (x *DismissLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissLinkRequest.ProtoReflect.Descriptor instead.
 func (*DismissLinkRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{16}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DismissLinkRequest) GetItemId() string {
@@ -1758,7 +1888,7 @@ type DismissLinkResponse struct {
 
 func (x *DismissLinkResponse) Reset() {
 	*x = DismissLinkResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[17]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1770,7 +1900,7 @@ func (x *DismissLinkResponse) String() string {
 func (*DismissLinkResponse) ProtoMessage() {}
 
 func (x *DismissLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[17]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1783,7 +1913,7 @@ func (x *DismissLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissLinkResponse.ProtoReflect.Descriptor instead.
 func (*DismissLinkResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{17}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DismissLinkResponse) GetLink() *WorkItemLink {
@@ -1804,7 +1934,7 @@ type SetWorkItemRootsRequest struct {
 
 func (x *SetWorkItemRootsRequest) Reset() {
 	*x = SetWorkItemRootsRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[18]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1816,7 +1946,7 @@ func (x *SetWorkItemRootsRequest) String() string {
 func (*SetWorkItemRootsRequest) ProtoMessage() {}
 
 func (x *SetWorkItemRootsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[18]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1829,7 +1959,7 @@ func (x *SetWorkItemRootsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWorkItemRootsRequest.ProtoReflect.Descriptor instead.
 func (*SetWorkItemRootsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{18}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SetWorkItemRootsRequest) GetItemId() string {
@@ -1862,7 +1992,7 @@ type SetWorkItemRootsResponse struct {
 
 func (x *SetWorkItemRootsResponse) Reset() {
 	*x = SetWorkItemRootsResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[19]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1874,7 +2004,7 @@ func (x *SetWorkItemRootsResponse) String() string {
 func (*SetWorkItemRootsResponse) ProtoMessage() {}
 
 func (x *SetWorkItemRootsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[19]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1887,7 +2017,7 @@ func (x *SetWorkItemRootsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWorkItemRootsResponse.ProtoReflect.Descriptor instead.
 func (*SetWorkItemRootsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{19}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SetWorkItemRootsResponse) GetItem() *WorkItem {
@@ -1908,7 +2038,7 @@ type UpdateStepsRequest struct {
 
 func (x *UpdateStepsRequest) Reset() {
 	*x = UpdateStepsRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[20]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1920,7 +2050,7 @@ func (x *UpdateStepsRequest) String() string {
 func (*UpdateStepsRequest) ProtoMessage() {}
 
 func (x *UpdateStepsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[20]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1933,7 +2063,7 @@ func (x *UpdateStepsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateStepsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateStepsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{20}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *UpdateStepsRequest) GetItemId() string {
@@ -1966,7 +2096,7 @@ type UpdateStepsResponse struct {
 
 func (x *UpdateStepsResponse) Reset() {
 	*x = UpdateStepsResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[21]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1978,7 +2108,7 @@ func (x *UpdateStepsResponse) String() string {
 func (*UpdateStepsResponse) ProtoMessage() {}
 
 func (x *UpdateStepsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[21]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1991,7 +2121,7 @@ func (x *UpdateStepsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateStepsResponse.ProtoReflect.Descriptor instead.
 func (*UpdateStepsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{21}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UpdateStepsResponse) GetItem() *WorkItem {
@@ -2012,7 +2142,7 @@ type UpdateNoteRequest struct {
 
 func (x *UpdateNoteRequest) Reset() {
 	*x = UpdateNoteRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[22]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2024,7 +2154,7 @@ func (x *UpdateNoteRequest) String() string {
 func (*UpdateNoteRequest) ProtoMessage() {}
 
 func (x *UpdateNoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[22]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2037,7 +2167,7 @@ func (x *UpdateNoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNoteRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNoteRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{22}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UpdateNoteRequest) GetItemId() string {
@@ -2070,7 +2200,7 @@ type UpdateNoteResponse struct {
 
 func (x *UpdateNoteResponse) Reset() {
 	*x = UpdateNoteResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[23]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2082,7 +2212,7 @@ func (x *UpdateNoteResponse) String() string {
 func (*UpdateNoteResponse) ProtoMessage() {}
 
 func (x *UpdateNoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[23]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2095,7 +2225,7 @@ func (x *UpdateNoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNoteResponse.ProtoReflect.Descriptor instead.
 func (*UpdateNoteResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{23}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UpdateNoteResponse) GetNote() *WorkItemNote {
@@ -2116,7 +2246,7 @@ type SetLocalStatusRequest struct {
 
 func (x *SetLocalStatusRequest) Reset() {
 	*x = SetLocalStatusRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[24]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2128,7 +2258,7 @@ func (x *SetLocalStatusRequest) String() string {
 func (*SetLocalStatusRequest) ProtoMessage() {}
 
 func (x *SetLocalStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[24]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2141,7 +2271,7 @@ func (x *SetLocalStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetLocalStatusRequest.ProtoReflect.Descriptor instead.
 func (*SetLocalStatusRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{24}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SetLocalStatusRequest) GetItemId() string {
@@ -2174,7 +2304,7 @@ type SetLocalStatusResponse struct {
 
 func (x *SetLocalStatusResponse) Reset() {
 	*x = SetLocalStatusResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[25]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2186,7 +2316,7 @@ func (x *SetLocalStatusResponse) String() string {
 func (*SetLocalStatusResponse) ProtoMessage() {}
 
 func (x *SetLocalStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[25]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2199,7 +2329,7 @@ func (x *SetLocalStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetLocalStatusResponse.ProtoReflect.Descriptor instead.
 func (*SetLocalStatusResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{25}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SetLocalStatusResponse) GetItem() *WorkItem {
@@ -2219,7 +2349,7 @@ type ArchiveWorkItemRequest struct {
 
 func (x *ArchiveWorkItemRequest) Reset() {
 	*x = ArchiveWorkItemRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[26]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2231,7 +2361,7 @@ func (x *ArchiveWorkItemRequest) String() string {
 func (*ArchiveWorkItemRequest) ProtoMessage() {}
 
 func (x *ArchiveWorkItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[26]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2244,7 +2374,7 @@ func (x *ArchiveWorkItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveWorkItemRequest.ProtoReflect.Descriptor instead.
 func (*ArchiveWorkItemRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{26}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ArchiveWorkItemRequest) GetItemId() string {
@@ -2270,7 +2400,7 @@ type ArchiveWorkItemResponse struct {
 
 func (x *ArchiveWorkItemResponse) Reset() {
 	*x = ArchiveWorkItemResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[27]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2282,7 +2412,7 @@ func (x *ArchiveWorkItemResponse) String() string {
 func (*ArchiveWorkItemResponse) ProtoMessage() {}
 
 func (x *ArchiveWorkItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[27]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2295,7 +2425,7 @@ func (x *ArchiveWorkItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveWorkItemResponse.ProtoReflect.Descriptor instead.
 func (*ArchiveWorkItemResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{27}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ArchiveWorkItemResponse) GetItem() *WorkItem {
@@ -2315,7 +2445,7 @@ type RestoreWorkItemRequest struct {
 
 func (x *RestoreWorkItemRequest) Reset() {
 	*x = RestoreWorkItemRequest{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[28]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2327,7 +2457,7 @@ func (x *RestoreWorkItemRequest) String() string {
 func (*RestoreWorkItemRequest) ProtoMessage() {}
 
 func (x *RestoreWorkItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[28]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2340,7 +2470,7 @@ func (x *RestoreWorkItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreWorkItemRequest.ProtoReflect.Descriptor instead.
 func (*RestoreWorkItemRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{28}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RestoreWorkItemRequest) GetItemId() string {
@@ -2366,7 +2496,7 @@ type RestoreWorkItemResponse struct {
 
 func (x *RestoreWorkItemResponse) Reset() {
 	*x = RestoreWorkItemResponse{}
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[29]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2378,7 +2508,7 @@ func (x *RestoreWorkItemResponse) String() string {
 func (*RestoreWorkItemResponse) ProtoMessage() {}
 
 func (x *RestoreWorkItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[29]
+	mi := &file_fugue_workitems_v1_workitems_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2391,7 +2521,7 @@ func (x *RestoreWorkItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreWorkItemResponse.ProtoReflect.Descriptor instead.
 func (*RestoreWorkItemResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{29}
+	return file_fugue_workitems_v1_workitems_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RestoreWorkItemResponse) GetItem() *WorkItem {
@@ -2445,7 +2575,17 @@ const file_fugue_workitems_v1_workitems_proto_rawDesc = "" +
 	"\x11WorkItemRootInput\x12\x1b\n" +
 	"\troot_name\x18\x01 \x01(\tR\brootName\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
-	"\x06access\x18\x03 \x01(\tR\x06access\"\x99\x05\n" +
+	"\x06access\x18\x03 \x01(\tR\x06access\"=\n" +
+	"\x0fSessionPlanStep\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\"\xbb\x01\n" +
+	"\vSessionPlan\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
+	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x129\n" +
+	"\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x129\n" +
+	"\x05steps\x18\x04 \x03(\v2#.fugue.workitems.v1.SessionPlanStepR\x05steps\"\x99\x05\n" +
 	"\x0fWorkItemSummary\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x124\n" +
 	"\x04kind\x18\x02 \x01(\x0e2 .fugue.workitems.v1.WorkItemKindR\x04kind\x12!\n" +
@@ -2465,7 +2605,7 @@ const file_fugue_workitems_v1_workitems_proto_rawDesc = "" +
 	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12!\n" +
 	"\fvault_locked\x18\r \x01(\bR\vvaultLocked\x12\x14\n" +
 	"\x05title\x18\x0e \x01(\tR\x05title\x12@\n" +
-	"\bsnapshot\x18\x0f \x01(\v2$.fugue.workitems.v1.WorkItemSnapshotR\bsnapshot\"\xce\x06\n" +
+	"\bsnapshot\x18\x0f \x01(\v2$.fugue.workitems.v1.WorkItemSnapshotR\bsnapshot\"\x94\a\n" +
 	"\bWorkItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x124\n" +
 	"\x04kind\x18\x02 \x01(\x0e2 .fugue.workitems.v1.WorkItemKindR\x04kind\x12!\n" +
@@ -2489,7 +2629,8 @@ const file_fugue_workitems_v1_workitems_proto_rawDesc = "" +
 	"\bsnapshot\x18\x10 \x01(\v2$.fugue.workitems.v1.WorkItemSnapshotR\bsnapshot\x126\n" +
 	"\x05links\x18\x11 \x03(\v2 .fugue.workitems.v1.WorkItemLinkR\x05links\x126\n" +
 	"\x05steps\x18\x12 \x03(\v2 .fugue.workitems.v1.WorkItemStepR\x05steps\x124\n" +
-	"\x04note\x18\x13 \x01(\v2 .fugue.workitems.v1.WorkItemNoteR\x04note\"\xa1\x02\n" +
+	"\x04note\x18\x13 \x01(\v2 .fugue.workitems.v1.WorkItemNoteR\x04note\x12D\n" +
+	"\rsession_plans\x18\x14 \x03(\v2\x1f.fugue.workitems.v1.SessionPlanR\fsessionPlans\"\xa1\x02\n" +
 	"\x14ListWorkItemsRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12S\n" +
 	"\x0fstatus_category\x18\x02 \x01(\x0e2*.fugue.workitems.v1.WorkItemStatusCategoryR\x0estatusCategory\x12)\n" +
@@ -2634,7 +2775,7 @@ func file_fugue_workitems_v1_workitems_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_workitems_v1_workitems_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_fugue_workitems_v1_workitems_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_fugue_workitems_v1_workitems_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_fugue_workitems_v1_workitems_proto_goTypes = []any{
 	(WorkItemKind)(0),                   // 0: fugue.workitems.v1.WorkItemKind
 	(WorkItemStatusCategory)(0),         // 1: fugue.workitems.v1.WorkItemStatusCategory
@@ -2649,104 +2790,109 @@ var file_fugue_workitems_v1_workitems_proto_goTypes = []any{
 	(*WorkItemStepInput)(nil),           // 10: fugue.workitems.v1.WorkItemStepInput
 	(*WorkItemNote)(nil),                // 11: fugue.workitems.v1.WorkItemNote
 	(*WorkItemRootInput)(nil),           // 12: fugue.workitems.v1.WorkItemRootInput
-	(*WorkItemSummary)(nil),             // 13: fugue.workitems.v1.WorkItemSummary
-	(*WorkItem)(nil),                    // 14: fugue.workitems.v1.WorkItem
-	(*ListWorkItemsRequest)(nil),        // 15: fugue.workitems.v1.ListWorkItemsRequest
-	(*ListWorkItemsResponse)(nil),       // 16: fugue.workitems.v1.ListWorkItemsResponse
-	(*GetWorkItemRequest)(nil),          // 17: fugue.workitems.v1.GetWorkItemRequest
-	(*GetWorkItemResponse)(nil),         // 18: fugue.workitems.v1.GetWorkItemResponse
-	(*CreateLocalWorkItemRequest)(nil),  // 19: fugue.workitems.v1.CreateLocalWorkItemRequest
-	(*CreateLocalWorkItemResponse)(nil), // 20: fugue.workitems.v1.CreateLocalWorkItemResponse
-	(*LinkWorkItemRequest)(nil),         // 21: fugue.workitems.v1.LinkWorkItemRequest
-	(*LinkWorkItemResponse)(nil),        // 22: fugue.workitems.v1.LinkWorkItemResponse
-	(*DismissLinkRequest)(nil),          // 23: fugue.workitems.v1.DismissLinkRequest
-	(*DismissLinkResponse)(nil),         // 24: fugue.workitems.v1.DismissLinkResponse
-	(*SetWorkItemRootsRequest)(nil),     // 25: fugue.workitems.v1.SetWorkItemRootsRequest
-	(*SetWorkItemRootsResponse)(nil),    // 26: fugue.workitems.v1.SetWorkItemRootsResponse
-	(*UpdateStepsRequest)(nil),          // 27: fugue.workitems.v1.UpdateStepsRequest
-	(*UpdateStepsResponse)(nil),         // 28: fugue.workitems.v1.UpdateStepsResponse
-	(*UpdateNoteRequest)(nil),           // 29: fugue.workitems.v1.UpdateNoteRequest
-	(*UpdateNoteResponse)(nil),          // 30: fugue.workitems.v1.UpdateNoteResponse
-	(*SetLocalStatusRequest)(nil),       // 31: fugue.workitems.v1.SetLocalStatusRequest
-	(*SetLocalStatusResponse)(nil),      // 32: fugue.workitems.v1.SetLocalStatusResponse
-	(*ArchiveWorkItemRequest)(nil),      // 33: fugue.workitems.v1.ArchiveWorkItemRequest
-	(*ArchiveWorkItemResponse)(nil),     // 34: fugue.workitems.v1.ArchiveWorkItemResponse
-	(*RestoreWorkItemRequest)(nil),      // 35: fugue.workitems.v1.RestoreWorkItemRequest
-	(*RestoreWorkItemResponse)(nil),     // 36: fugue.workitems.v1.RestoreWorkItemResponse
-	nil,                                 // 37: fugue.workitems.v1.WorkItemSnapshot.FieldsEntry
-	(*timestamppb.Timestamp)(nil),       // 38: google.protobuf.Timestamp
+	(*SessionPlanStep)(nil),             // 13: fugue.workitems.v1.SessionPlanStep
+	(*SessionPlan)(nil),                 // 14: fugue.workitems.v1.SessionPlan
+	(*WorkItemSummary)(nil),             // 15: fugue.workitems.v1.WorkItemSummary
+	(*WorkItem)(nil),                    // 16: fugue.workitems.v1.WorkItem
+	(*ListWorkItemsRequest)(nil),        // 17: fugue.workitems.v1.ListWorkItemsRequest
+	(*ListWorkItemsResponse)(nil),       // 18: fugue.workitems.v1.ListWorkItemsResponse
+	(*GetWorkItemRequest)(nil),          // 19: fugue.workitems.v1.GetWorkItemRequest
+	(*GetWorkItemResponse)(nil),         // 20: fugue.workitems.v1.GetWorkItemResponse
+	(*CreateLocalWorkItemRequest)(nil),  // 21: fugue.workitems.v1.CreateLocalWorkItemRequest
+	(*CreateLocalWorkItemResponse)(nil), // 22: fugue.workitems.v1.CreateLocalWorkItemResponse
+	(*LinkWorkItemRequest)(nil),         // 23: fugue.workitems.v1.LinkWorkItemRequest
+	(*LinkWorkItemResponse)(nil),        // 24: fugue.workitems.v1.LinkWorkItemResponse
+	(*DismissLinkRequest)(nil),          // 25: fugue.workitems.v1.DismissLinkRequest
+	(*DismissLinkResponse)(nil),         // 26: fugue.workitems.v1.DismissLinkResponse
+	(*SetWorkItemRootsRequest)(nil),     // 27: fugue.workitems.v1.SetWorkItemRootsRequest
+	(*SetWorkItemRootsResponse)(nil),    // 28: fugue.workitems.v1.SetWorkItemRootsResponse
+	(*UpdateStepsRequest)(nil),          // 29: fugue.workitems.v1.UpdateStepsRequest
+	(*UpdateStepsResponse)(nil),         // 30: fugue.workitems.v1.UpdateStepsResponse
+	(*UpdateNoteRequest)(nil),           // 31: fugue.workitems.v1.UpdateNoteRequest
+	(*UpdateNoteResponse)(nil),          // 32: fugue.workitems.v1.UpdateNoteResponse
+	(*SetLocalStatusRequest)(nil),       // 33: fugue.workitems.v1.SetLocalStatusRequest
+	(*SetLocalStatusResponse)(nil),      // 34: fugue.workitems.v1.SetLocalStatusResponse
+	(*ArchiveWorkItemRequest)(nil),      // 35: fugue.workitems.v1.ArchiveWorkItemRequest
+	(*ArchiveWorkItemResponse)(nil),     // 36: fugue.workitems.v1.ArchiveWorkItemResponse
+	(*RestoreWorkItemRequest)(nil),      // 37: fugue.workitems.v1.RestoreWorkItemRequest
+	(*RestoreWorkItemResponse)(nil),     // 38: fugue.workitems.v1.RestoreWorkItemResponse
+	nil,                                 // 39: fugue.workitems.v1.WorkItemSnapshot.FieldsEntry
+	(*timestamppb.Timestamp)(nil),       // 40: google.protobuf.Timestamp
 }
 var file_fugue_workitems_v1_workitems_proto_depIdxs = []int32{
 	3,  // 0: fugue.workitems.v1.WorkItemSnapshot.source:type_name -> fugue.workitems.v1.WorkItemSnapshotSource
 	1,  // 1: fugue.workitems.v1.WorkItemSnapshot.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
-	38, // 2: fugue.workitems.v1.WorkItemSnapshot.fetched_at:type_name -> google.protobuf.Timestamp
-	37, // 3: fugue.workitems.v1.WorkItemSnapshot.fields:type_name -> fugue.workitems.v1.WorkItemSnapshot.FieldsEntry
+	40, // 2: fugue.workitems.v1.WorkItemSnapshot.fetched_at:type_name -> google.protobuf.Timestamp
+	39, // 3: fugue.workitems.v1.WorkItemSnapshot.fields:type_name -> fugue.workitems.v1.WorkItemSnapshot.FieldsEntry
 	4,  // 4: fugue.workitems.v1.WorkItemLink.target_kind:type_name -> fugue.workitems.v1.WorkItemLinkTargetKind
 	5,  // 5: fugue.workitems.v1.WorkItemLink.source:type_name -> fugue.workitems.v1.WorkItemLinkSource
 	6,  // 6: fugue.workitems.v1.WorkItemLink.state:type_name -> fugue.workitems.v1.WorkItemLinkState
-	38, // 7: fugue.workitems.v1.WorkItemLink.first_at:type_name -> google.protobuf.Timestamp
-	38, // 8: fugue.workitems.v1.WorkItemLink.last_at:type_name -> google.protobuf.Timestamp
-	0,  // 9: fugue.workitems.v1.WorkItemSummary.kind:type_name -> fugue.workitems.v1.WorkItemKind
-	1,  // 10: fugue.workitems.v1.WorkItemSummary.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
-	38, // 11: fugue.workitems.v1.WorkItemSummary.archived_at:type_name -> google.protobuf.Timestamp
-	38, // 12: fugue.workitems.v1.WorkItemSummary.created_at:type_name -> google.protobuf.Timestamp
-	38, // 13: fugue.workitems.v1.WorkItemSummary.updated_at:type_name -> google.protobuf.Timestamp
-	7,  // 14: fugue.workitems.v1.WorkItemSummary.snapshot:type_name -> fugue.workitems.v1.WorkItemSnapshot
-	0,  // 15: fugue.workitems.v1.WorkItem.kind:type_name -> fugue.workitems.v1.WorkItemKind
-	1,  // 16: fugue.workitems.v1.WorkItem.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
-	38, // 17: fugue.workitems.v1.WorkItem.archived_at:type_name -> google.protobuf.Timestamp
-	38, // 18: fugue.workitems.v1.WorkItem.created_at:type_name -> google.protobuf.Timestamp
-	38, // 19: fugue.workitems.v1.WorkItem.updated_at:type_name -> google.protobuf.Timestamp
-	7,  // 20: fugue.workitems.v1.WorkItem.snapshot:type_name -> fugue.workitems.v1.WorkItemSnapshot
-	8,  // 21: fugue.workitems.v1.WorkItem.links:type_name -> fugue.workitems.v1.WorkItemLink
-	9,  // 22: fugue.workitems.v1.WorkItem.steps:type_name -> fugue.workitems.v1.WorkItemStep
-	11, // 23: fugue.workitems.v1.WorkItem.note:type_name -> fugue.workitems.v1.WorkItemNote
-	1,  // 24: fugue.workitems.v1.ListWorkItemsRequest.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
-	2,  // 25: fugue.workitems.v1.ListWorkItemsRequest.view:type_name -> fugue.workitems.v1.WorkItemListView
-	13, // 26: fugue.workitems.v1.ListWorkItemsResponse.items:type_name -> fugue.workitems.v1.WorkItemSummary
-	14, // 27: fugue.workitems.v1.GetWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	1,  // 28: fugue.workitems.v1.CreateLocalWorkItemRequest.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
-	14, // 29: fugue.workitems.v1.CreateLocalWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	4,  // 30: fugue.workitems.v1.LinkWorkItemRequest.target_kind:type_name -> fugue.workitems.v1.WorkItemLinkTargetKind
-	8,  // 31: fugue.workitems.v1.LinkWorkItemResponse.link:type_name -> fugue.workitems.v1.WorkItemLink
-	4,  // 32: fugue.workitems.v1.DismissLinkRequest.target_kind:type_name -> fugue.workitems.v1.WorkItemLinkTargetKind
-	8,  // 33: fugue.workitems.v1.DismissLinkResponse.link:type_name -> fugue.workitems.v1.WorkItemLink
-	12, // 34: fugue.workitems.v1.SetWorkItemRootsRequest.roots:type_name -> fugue.workitems.v1.WorkItemRootInput
-	14, // 35: fugue.workitems.v1.SetWorkItemRootsResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	10, // 36: fugue.workitems.v1.UpdateStepsRequest.steps:type_name -> fugue.workitems.v1.WorkItemStepInput
-	14, // 37: fugue.workitems.v1.UpdateStepsResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	11, // 38: fugue.workitems.v1.UpdateNoteResponse.note:type_name -> fugue.workitems.v1.WorkItemNote
-	1,  // 39: fugue.workitems.v1.SetLocalStatusRequest.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
-	14, // 40: fugue.workitems.v1.SetLocalStatusResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	14, // 41: fugue.workitems.v1.ArchiveWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	14, // 42: fugue.workitems.v1.RestoreWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
-	15, // 43: fugue.workitems.v1.WorkItemService.ListWorkItems:input_type -> fugue.workitems.v1.ListWorkItemsRequest
-	17, // 44: fugue.workitems.v1.WorkItemService.GetWorkItem:input_type -> fugue.workitems.v1.GetWorkItemRequest
-	19, // 45: fugue.workitems.v1.WorkItemService.CreateLocalWorkItem:input_type -> fugue.workitems.v1.CreateLocalWorkItemRequest
-	21, // 46: fugue.workitems.v1.WorkItemService.LinkWorkItem:input_type -> fugue.workitems.v1.LinkWorkItemRequest
-	23, // 47: fugue.workitems.v1.WorkItemService.DismissLink:input_type -> fugue.workitems.v1.DismissLinkRequest
-	25, // 48: fugue.workitems.v1.WorkItemService.SetWorkItemRoots:input_type -> fugue.workitems.v1.SetWorkItemRootsRequest
-	27, // 49: fugue.workitems.v1.WorkItemService.UpdateSteps:input_type -> fugue.workitems.v1.UpdateStepsRequest
-	29, // 50: fugue.workitems.v1.WorkItemService.UpdateNote:input_type -> fugue.workitems.v1.UpdateNoteRequest
-	31, // 51: fugue.workitems.v1.WorkItemService.SetLocalStatus:input_type -> fugue.workitems.v1.SetLocalStatusRequest
-	33, // 52: fugue.workitems.v1.WorkItemService.ArchiveWorkItem:input_type -> fugue.workitems.v1.ArchiveWorkItemRequest
-	35, // 53: fugue.workitems.v1.WorkItemService.RestoreWorkItem:input_type -> fugue.workitems.v1.RestoreWorkItemRequest
-	16, // 54: fugue.workitems.v1.WorkItemService.ListWorkItems:output_type -> fugue.workitems.v1.ListWorkItemsResponse
-	18, // 55: fugue.workitems.v1.WorkItemService.GetWorkItem:output_type -> fugue.workitems.v1.GetWorkItemResponse
-	20, // 56: fugue.workitems.v1.WorkItemService.CreateLocalWorkItem:output_type -> fugue.workitems.v1.CreateLocalWorkItemResponse
-	22, // 57: fugue.workitems.v1.WorkItemService.LinkWorkItem:output_type -> fugue.workitems.v1.LinkWorkItemResponse
-	24, // 58: fugue.workitems.v1.WorkItemService.DismissLink:output_type -> fugue.workitems.v1.DismissLinkResponse
-	26, // 59: fugue.workitems.v1.WorkItemService.SetWorkItemRoots:output_type -> fugue.workitems.v1.SetWorkItemRootsResponse
-	28, // 60: fugue.workitems.v1.WorkItemService.UpdateSteps:output_type -> fugue.workitems.v1.UpdateStepsResponse
-	30, // 61: fugue.workitems.v1.WorkItemService.UpdateNote:output_type -> fugue.workitems.v1.UpdateNoteResponse
-	32, // 62: fugue.workitems.v1.WorkItemService.SetLocalStatus:output_type -> fugue.workitems.v1.SetLocalStatusResponse
-	34, // 63: fugue.workitems.v1.WorkItemService.ArchiveWorkItem:output_type -> fugue.workitems.v1.ArchiveWorkItemResponse
-	36, // 64: fugue.workitems.v1.WorkItemService.RestoreWorkItem:output_type -> fugue.workitems.v1.RestoreWorkItemResponse
-	54, // [54:65] is the sub-list for method output_type
-	43, // [43:54] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	40, // 7: fugue.workitems.v1.WorkItemLink.first_at:type_name -> google.protobuf.Timestamp
+	40, // 8: fugue.workitems.v1.WorkItemLink.last_at:type_name -> google.protobuf.Timestamp
+	40, // 9: fugue.workitems.v1.SessionPlan.updated_at:type_name -> google.protobuf.Timestamp
+	13, // 10: fugue.workitems.v1.SessionPlan.steps:type_name -> fugue.workitems.v1.SessionPlanStep
+	0,  // 11: fugue.workitems.v1.WorkItemSummary.kind:type_name -> fugue.workitems.v1.WorkItemKind
+	1,  // 12: fugue.workitems.v1.WorkItemSummary.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
+	40, // 13: fugue.workitems.v1.WorkItemSummary.archived_at:type_name -> google.protobuf.Timestamp
+	40, // 14: fugue.workitems.v1.WorkItemSummary.created_at:type_name -> google.protobuf.Timestamp
+	40, // 15: fugue.workitems.v1.WorkItemSummary.updated_at:type_name -> google.protobuf.Timestamp
+	7,  // 16: fugue.workitems.v1.WorkItemSummary.snapshot:type_name -> fugue.workitems.v1.WorkItemSnapshot
+	0,  // 17: fugue.workitems.v1.WorkItem.kind:type_name -> fugue.workitems.v1.WorkItemKind
+	1,  // 18: fugue.workitems.v1.WorkItem.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
+	40, // 19: fugue.workitems.v1.WorkItem.archived_at:type_name -> google.protobuf.Timestamp
+	40, // 20: fugue.workitems.v1.WorkItem.created_at:type_name -> google.protobuf.Timestamp
+	40, // 21: fugue.workitems.v1.WorkItem.updated_at:type_name -> google.protobuf.Timestamp
+	7,  // 22: fugue.workitems.v1.WorkItem.snapshot:type_name -> fugue.workitems.v1.WorkItemSnapshot
+	8,  // 23: fugue.workitems.v1.WorkItem.links:type_name -> fugue.workitems.v1.WorkItemLink
+	9,  // 24: fugue.workitems.v1.WorkItem.steps:type_name -> fugue.workitems.v1.WorkItemStep
+	11, // 25: fugue.workitems.v1.WorkItem.note:type_name -> fugue.workitems.v1.WorkItemNote
+	14, // 26: fugue.workitems.v1.WorkItem.session_plans:type_name -> fugue.workitems.v1.SessionPlan
+	1,  // 27: fugue.workitems.v1.ListWorkItemsRequest.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
+	2,  // 28: fugue.workitems.v1.ListWorkItemsRequest.view:type_name -> fugue.workitems.v1.WorkItemListView
+	15, // 29: fugue.workitems.v1.ListWorkItemsResponse.items:type_name -> fugue.workitems.v1.WorkItemSummary
+	16, // 30: fugue.workitems.v1.GetWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	1,  // 31: fugue.workitems.v1.CreateLocalWorkItemRequest.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
+	16, // 32: fugue.workitems.v1.CreateLocalWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	4,  // 33: fugue.workitems.v1.LinkWorkItemRequest.target_kind:type_name -> fugue.workitems.v1.WorkItemLinkTargetKind
+	8,  // 34: fugue.workitems.v1.LinkWorkItemResponse.link:type_name -> fugue.workitems.v1.WorkItemLink
+	4,  // 35: fugue.workitems.v1.DismissLinkRequest.target_kind:type_name -> fugue.workitems.v1.WorkItemLinkTargetKind
+	8,  // 36: fugue.workitems.v1.DismissLinkResponse.link:type_name -> fugue.workitems.v1.WorkItemLink
+	12, // 37: fugue.workitems.v1.SetWorkItemRootsRequest.roots:type_name -> fugue.workitems.v1.WorkItemRootInput
+	16, // 38: fugue.workitems.v1.SetWorkItemRootsResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	10, // 39: fugue.workitems.v1.UpdateStepsRequest.steps:type_name -> fugue.workitems.v1.WorkItemStepInput
+	16, // 40: fugue.workitems.v1.UpdateStepsResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	11, // 41: fugue.workitems.v1.UpdateNoteResponse.note:type_name -> fugue.workitems.v1.WorkItemNote
+	1,  // 42: fugue.workitems.v1.SetLocalStatusRequest.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
+	16, // 43: fugue.workitems.v1.SetLocalStatusResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	16, // 44: fugue.workitems.v1.ArchiveWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	16, // 45: fugue.workitems.v1.RestoreWorkItemResponse.item:type_name -> fugue.workitems.v1.WorkItem
+	17, // 46: fugue.workitems.v1.WorkItemService.ListWorkItems:input_type -> fugue.workitems.v1.ListWorkItemsRequest
+	19, // 47: fugue.workitems.v1.WorkItemService.GetWorkItem:input_type -> fugue.workitems.v1.GetWorkItemRequest
+	21, // 48: fugue.workitems.v1.WorkItemService.CreateLocalWorkItem:input_type -> fugue.workitems.v1.CreateLocalWorkItemRequest
+	23, // 49: fugue.workitems.v1.WorkItemService.LinkWorkItem:input_type -> fugue.workitems.v1.LinkWorkItemRequest
+	25, // 50: fugue.workitems.v1.WorkItemService.DismissLink:input_type -> fugue.workitems.v1.DismissLinkRequest
+	27, // 51: fugue.workitems.v1.WorkItemService.SetWorkItemRoots:input_type -> fugue.workitems.v1.SetWorkItemRootsRequest
+	29, // 52: fugue.workitems.v1.WorkItemService.UpdateSteps:input_type -> fugue.workitems.v1.UpdateStepsRequest
+	31, // 53: fugue.workitems.v1.WorkItemService.UpdateNote:input_type -> fugue.workitems.v1.UpdateNoteRequest
+	33, // 54: fugue.workitems.v1.WorkItemService.SetLocalStatus:input_type -> fugue.workitems.v1.SetLocalStatusRequest
+	35, // 55: fugue.workitems.v1.WorkItemService.ArchiveWorkItem:input_type -> fugue.workitems.v1.ArchiveWorkItemRequest
+	37, // 56: fugue.workitems.v1.WorkItemService.RestoreWorkItem:input_type -> fugue.workitems.v1.RestoreWorkItemRequest
+	18, // 57: fugue.workitems.v1.WorkItemService.ListWorkItems:output_type -> fugue.workitems.v1.ListWorkItemsResponse
+	20, // 58: fugue.workitems.v1.WorkItemService.GetWorkItem:output_type -> fugue.workitems.v1.GetWorkItemResponse
+	22, // 59: fugue.workitems.v1.WorkItemService.CreateLocalWorkItem:output_type -> fugue.workitems.v1.CreateLocalWorkItemResponse
+	24, // 60: fugue.workitems.v1.WorkItemService.LinkWorkItem:output_type -> fugue.workitems.v1.LinkWorkItemResponse
+	26, // 61: fugue.workitems.v1.WorkItemService.DismissLink:output_type -> fugue.workitems.v1.DismissLinkResponse
+	28, // 62: fugue.workitems.v1.WorkItemService.SetWorkItemRoots:output_type -> fugue.workitems.v1.SetWorkItemRootsResponse
+	30, // 63: fugue.workitems.v1.WorkItemService.UpdateSteps:output_type -> fugue.workitems.v1.UpdateStepsResponse
+	32, // 64: fugue.workitems.v1.WorkItemService.UpdateNote:output_type -> fugue.workitems.v1.UpdateNoteResponse
+	34, // 65: fugue.workitems.v1.WorkItemService.SetLocalStatus:output_type -> fugue.workitems.v1.SetLocalStatusResponse
+	36, // 66: fugue.workitems.v1.WorkItemService.ArchiveWorkItem:output_type -> fugue.workitems.v1.ArchiveWorkItemResponse
+	38, // 67: fugue.workitems.v1.WorkItemService.RestoreWorkItem:output_type -> fugue.workitems.v1.RestoreWorkItemResponse
+	57, // [57:68] is the sub-list for method output_type
+	46, // [46:57] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_fugue_workitems_v1_workitems_proto_init() }
@@ -2754,7 +2900,7 @@ func file_fugue_workitems_v1_workitems_proto_init() {
 	if File_fugue_workitems_v1_workitems_proto != nil {
 		return
 	}
-	file_fugue_workitems_v1_workitems_proto_msgTypes[14].OneofWrappers = []any{
+	file_fugue_workitems_v1_workitems_proto_msgTypes[16].OneofWrappers = []any{
 		(*LinkWorkItemRequest_ItemId)(nil),
 		(*LinkWorkItemRequest_Key)(nil),
 		(*LinkWorkItemRequest_Url)(nil),
@@ -2765,7 +2911,7 @@ func file_fugue_workitems_v1_workitems_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_workitems_v1_workitems_proto_rawDesc), len(file_fugue_workitems_v1_workitems_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

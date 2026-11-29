@@ -99,13 +99,21 @@ func (rt *HostRuntime) WorkitemsService() (*WorkitemsService, error) {
 
 // WorkitemsService exposes task-hub work item operations to local Host API callers.
 type WorkitemsService struct {
-	store      *workitems.Store
-	workspaces *WorkspaceService
-	clk        clock.Clock
+	store       *workitems.Store
+	workspaces  *WorkspaceService
+	transcripts *Transcripts
+	clk         clock.Clock
 
 	mu       sync.Mutex
 	dedup    map[string]*workitemCreateDedupEntry
 	dedupOrd []string
+}
+
+// SetTranscripts attaches the Transcripts read model used to read redacted linked session plans.
+func (s *WorkitemsService) SetTranscripts(tr *Transcripts) {
+	s.mu.Lock()
+	s.transcripts = tr
+	s.mu.Unlock()
 }
 
 // NewWorkitemsService builds WorkitemsService and registers the durable workitems topic.
@@ -176,13 +184,20 @@ func (s *WorkitemsService) ListWorkItems(ctx context.Context, principal string, 
 	return page, wrapWorkitemsErr("list work items", err)
 }
 
-// GetWorkItem returns a single work item. Sealed fields are omitted while the vault is locked.
-func (s *WorkitemsService) GetWorkItem(ctx context.Context, principal, itemID string) (workitems.WorkItem, error) {
+// GetWorkItem returns a single work item with linked session plans.
+// Sealed fields and session plans are omitted while the vault is locked.
+func (s *WorkitemsService) GetWorkItem(ctx context.Context, principal, itemID string) (WorkItemDetail, error) {
 	if err := requireWorkitemsLocalPrincipal(principal); err != nil {
-		return workitems.WorkItem{}, err
+		return WorkItemDetail{}, err
 	}
 	item, err := s.store.GetWorkItem(ctx, itemID)
-	return item, wrapWorkitemsErr("get work item", err)
+	if err != nil {
+		return WorkItemDetail{}, wrapWorkitemsErr("get work item", err)
+	}
+	return WorkItemDetail{
+		WorkItem:     item,
+		SessionPlans: s.loadSessionPlans(ctx, &item),
+	}, nil
 }
 
 // CreateLocalWorkItem creates a local work item with concurrency-safe command_id deduplication.

@@ -115,6 +115,20 @@ message WorkItemRootInput {
   string access = 3;
 }
 
+// SessionPlanStep is one step in an agent session's latest plan item.
+message SessionPlanStep {
+  string text = 1;
+  string status = 2;
+}
+
+// SessionPlan is the latest plan item of a session linked to a work item (read-only).
+message SessionPlan {
+  string session_id = 1;
+  string item_id = 2;
+  google.protobuf.Timestamp updated_at = 3;
+  repeated SessionPlanStep steps = 4;
+}
+
 // WorkItemSummary is the list representation of a work item.
 message WorkItemSummary {
   string item_id = 1;
@@ -155,6 +169,7 @@ message WorkItem {
   repeated WorkItemLink links = 17;
   repeated WorkItemStep steps = 18;
   WorkItemNote note = 19;
+  repeated SessionPlan session_plans = 20;
 }
 
 message ListWorkItemsRequest {

@@ -78,11 +78,11 @@ func (h *workitemsHandler) GetWorkItem(
 	if authErr != nil {
 		return nil, authErr
 	}
-	item, err := svc.GetWorkItem(ctx, principal, req.Msg.GetItemId())
+	detail, err := svc.GetWorkItem(ctx, principal, req.Msg.GetItemId())
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
-	return connect.NewResponse(&workitemsv1.GetWorkItemResponse{Item: workItemToProto(&item)}), nil
+	return connect.NewResponse(&workitemsv1.GetWorkItemResponse{Item: workItemDetailToProto(&detail)}), nil
 }
 
 func (h *workitemsHandler) CreateLocalWorkItem(
