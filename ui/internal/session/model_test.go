@@ -31,13 +31,13 @@ func TestSessionListAppliesSnapshotThenLiveChanges(t *testing.T) {
 func applySnapshotFixture(t *testing.T, s *Sidebar) {
 	t.Helper()
 	snap := []byte(`{"sessions":[
-		{"session_id":"s1","vendor":"claude","state":"running","created_at":"t1","updated_at":"t1"},
+		{"session_id":"s1","vendor":"claude","state":"running","created_at":"t1","updated_at":"t1","workspace_id":"w1","model":"claude-opus-4","effort":"high","root_name":"main"},
 		{"session_id":"s2","vendor":"claude","state":"waiting_input","waiting_reason":"approval","created_at":"t2","updated_at":"t2"}]}`)
 	if err := s.ApplySnapshot(snap); err != nil {
 		t.Fatal(err)
 	}
 	list := s.List()
-	if len(list) != 2 || list[0].ID != "s1" || list[1].State != "waiting_input" {
+	if len(list) != 2 || list[0].ID != "s1" || list[0].Model != "claude-opus-4" || list[0].Effort != "high" || list[0].RootName != "main" || list[1].State != "waiting_input" {
 		t.Fatalf("list after snapshot = %+v", list)
 	}
 }

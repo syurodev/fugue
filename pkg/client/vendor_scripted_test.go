@@ -305,7 +305,7 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 			VersionWarning: "untested", Login: "logged_in",
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
-				PartialDeltas: true, VendorSlashCommands: true, ModelList: true,
+				PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
 			},
 		}},
 	}}
@@ -324,7 +324,7 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 	}
 	want := client.Capability{
 		PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
-		PartialDeltas: true, VendorSlashCommands: true, ModelList: true,
+		PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
 	}
 	if probe.Capability != want {
 		t.Fatalf("capability = %+v, want %+v", probe.Capability, want)

@@ -31,6 +31,9 @@ type Session struct {
 	// WorkspaceID names the workspace the session is bound to at creation
 	// (Q-57); a caller groups sessions under their workspaces with it.
 	WorkspaceID string
+	// Model, Effort and RootName record the decided profile and root name
+	// at session start.
+	Model, Effort, RootName string
 }
 
 // SessionList is the answer to ListSessions: every session and the
@@ -51,11 +54,7 @@ func (c *Client) ListSessions(ctx context.Context) (SessionList, error) {
 	}
 	out := SessionList{Sequence: res.Msg.GetSequence()}
 	for _, s := range res.Msg.GetSessions() {
-		out.Sessions = append(out.Sessions, Session{
-			ID: s.GetSessionId(), Vendor: vendorString(s.GetVendor()), State: s.GetState(),
-			WaitingReason: s.GetWaitingReason(), CreatedAt: s.GetCreatedAt(), UpdatedAt: s.GetUpdatedAt(),
-			WorkspaceID: s.GetWorkspaceId(),
-		})
+		out.Sessions = append(out.Sessions, sessionFromProto(s))
 	}
 	return out, nil
 }

@@ -103,7 +103,7 @@ func assertCodexCapability(t *testing.T, capability vendor.Capability) {
 		!capability.PartialDeltas || !capability.DirectQuota || !capability.ModelList {
 		t.Fatalf("capability = %+v", capability)
 	}
-	if capability.BlockAllToolCalls || capability.VendorSlashCommands {
+	if capability.BlockAllToolCalls || capability.VendorSlashCommands || capability.Effort {
 		t.Fatalf("Codex adapter must not declare unsupported capabilities: %+v", capability)
 	}
 }

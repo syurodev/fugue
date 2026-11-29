@@ -59,7 +59,7 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: c.PerRequestApproval, BlockAllToolCalls: c.BlockAllToolCalls, Interrupt: c.Interrupt,
 				Steer: c.Steer, Resume: c.Resume, PartialDeltas: c.PartialDeltas, VendorSlashCommands: c.VendorSlashCommands,
-				DirectQuota: c.DirectQuota, ModelList: c.ModelList,
+				DirectQuota: c.DirectQuota, ModelList: c.ModelList, Effort: c.Effort,
 			},
 		})
 	}
@@ -242,6 +242,7 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 	return &vendorsv1.VendorSession{
 		SessionId: v.ID, Vendor: protoVendor(v.Vendor), State: v.State, WaitingReason: v.WaitingReason,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, WorkspaceId: v.WorkspaceID,
+		Model: v.Model, Effort: v.Effort, RootName: v.RootName,
 	}
 }
 

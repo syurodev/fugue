@@ -685,3 +685,31 @@ func TestVendorAgyPromptStreamAndCancel(t *testing.T) {
 	}
 	awaitVendorState(t, stream, sid, "closed")
 }
+
+func TestVendorSessionCarriesModelEffortAndRootName(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	started := v.start(t, "profile-fields-1", wsID)
+	if started.Model != "fake-model" || started.Effort != "high" || started.RootName != "main" {
+		t.Fatalf("StartSession session = %+v, want model=fake-model effort=high root_name=main", started)
+	}
+	listRes, err := v.vendors.ListSessions(t.Context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if len(listRes.Msg.Sessions) != 1 {
+		t.Fatalf("sessions = %+v, want 1", listRes.Msg.Sessions)
+	}
+	got := listRes.Msg.Sessions[0]
+	if got.Model != "fake-model" || got.Effort != "high" || got.RootName != "main" {
+		t.Fatalf("ListSessions[0] = %+v, want model=fake-model effort=high root_name=main", got)
+	}
+	probeRes, err := v.vendors.ProbeVendors(t.Context(), connect.NewRequest(&vendorsv1.ProbeVendorsRequest{}))
+	if err != nil {
+		t.Fatalf("ProbeVendors: %v", err)
+	}
+	if len(probeRes.Msg.Probes) == 0 || !probeRes.Msg.Probes[0].GetCapability().GetEffort() {
+		t.Fatalf("ProbeVendors claude capability = %+v, want effort=true", probeRes.Msg.Probes)
+	}
+}

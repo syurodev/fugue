@@ -139,6 +139,7 @@ type Capability struct {
 	VendorSlashCommands bool                   `protobuf:"varint,7,opt,name=vendor_slash_commands,json=vendorSlashCommands,proto3" json:"vendor_slash_commands,omitempty"`
 	DirectQuota         bool                   `protobuf:"varint,8,opt,name=direct_quota,json=directQuota,proto3" json:"direct_quota,omitempty"`
 	ModelList           bool                   `protobuf:"varint,9,opt,name=model_list,json=modelList,proto3" json:"model_list,omitempty"`
+	Effort              bool                   `protobuf:"varint,10,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -232,6 +233,13 @@ func (x *Capability) GetDirectQuota() bool {
 func (x *Capability) GetModelList() bool {
 	if x != nil {
 		return x.ModelList
+	}
+	return false
+}
+
+func (x *Capability) GetEffort() bool {
+	if x != nil {
+		return x.Effort
 	}
 	return false
 }
@@ -398,7 +406,11 @@ type VendorSession struct {
 	UpdatedAt     string                 `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// workspace_id names the workspace the session is bound to at creation
 	// (Q-57); the sidebar groups sessions under their workspaces with it.
-	WorkspaceId   string `protobuf:"bytes,7,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	WorkspaceId string `protobuf:"bytes,7,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Model       string `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	Effort      string `protobuf:"bytes,9,opt,name=effort,proto3" json:"effort,omitempty"`
+	// root_name names the workspace root the session runs in, never a path.
+	RootName      string `protobuf:"bytes,10,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -478,6 +490,27 @@ func (x *VendorSession) GetUpdatedAt() string {
 func (x *VendorSession) GetWorkspaceId() string {
 	if x != nil {
 		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *VendorSession) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *VendorSession) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
+func (x *VendorSession) GetRootName() string {
+	if x != nil {
+		return x.RootName
 	}
 	return ""
 }
@@ -1552,7 +1585,7 @@ var File_fugue_vendors_v1_vendors_proto protoreflect.FileDescriptor
 
 const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\n" +
-	"\x1efugue/vendors/v1/vendors.proto\x12\x10fugue.vendors.v1\"\xd8\x02\n" +
+	"\x1efugue/vendors/v1/vendors.proto\x12\x10fugue.vendors.v1\"\xf0\x02\n" +
 	"\n" +
 	"Capability\x120\n" +
 	"\x14per_request_approval\x18\x01 \x01(\bR\x12perRequestApproval\x12/\n" +
@@ -1564,7 +1597,9 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x15vendor_slash_commands\x18\a \x01(\bR\x13vendorSlashCommands\x12!\n" +
 	"\fdirect_quota\x18\b \x01(\bR\vdirectQuota\x12\x1d\n" +
 	"\n" +
-	"model_list\x18\t \x01(\bR\tmodelList\"\xfd\x01\n" +
+	"model_list\x18\t \x01(\bR\tmodelList\x12\x16\n" +
+	"\x06effort\x18\n" +
+	" \x01(\bR\x06effort\"\xfd\x01\n" +
 	"\vVendorProbe\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12%\n" +
@@ -1577,7 +1612,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x0eSessionProfile\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
-	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\"\xfe\x01\n" +
+	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\"\xc9\x02\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -1588,7 +1623,11 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"created_at\x18\x05 \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\x06 \x01(\tR\tupdatedAt\x12!\n" +
-	"\fworkspace_id\x18\a \x01(\tR\vworkspaceId\"I\n" +
+	"\fworkspace_id\x18\a \x01(\tR\vworkspaceId\x12\x14\n" +
+	"\x05model\x18\b \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\t \x01(\tR\x06effort\x12\x1b\n" +
+	"\troot_name\x18\n" +
+	" \x01(\tR\brootName\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

@@ -148,5 +148,6 @@ func Capability() vendor.Capability {
 		PartialDeltas:       true,
 		VendorSlashCommands: true,
 		DirectQuota:         true,
+		Effort:              true,
 	}
 }

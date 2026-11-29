@@ -101,7 +101,7 @@ func TestListSessionsCarriesTheSessionFields(t *testing.T) {
 	t.Parallel()
 	socket := serveReadHost(t, &readHandler{list: &vendorsv1.ListSessionsResponse{
 		Sessions: []*vendorsv1.VendorSession{
-			{SessionId: "s1", Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, State: testStateRunning, CreatedAt: "t1", UpdatedAt: "t1"},
+			{SessionId: "s1", Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, State: testStateRunning, CreatedAt: "t1", UpdatedAt: "t1", WorkspaceId: "ws1", Model: "claude-opus-4", Effort: "high", RootName: "main"},
 			{SessionId: "s2", Vendor: vendorsv1.Vendor_VENDOR_CODEX, State: "waiting_input", WaitingReason: "approval"},
 			{SessionId: "s3", Vendor: vendorsv1.Vendor_VENDOR_AGY, State: testStateStarting},
 			{SessionId: "s4", Vendor: vendorsv1.Vendor_VENDOR_UNSPECIFIED, State: "closed"},
@@ -114,7 +114,7 @@ func TestListSessionsCarriesTheSessionFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []client.Session{
-		{ID: "s1", Vendor: "claude", State: testStateRunning, CreatedAt: "t1", UpdatedAt: "t1"},
+		{ID: "s1", Vendor: "claude", State: testStateRunning, CreatedAt: "t1", UpdatedAt: "t1", WorkspaceID: "ws1", Model: "claude-opus-4", Effort: "high", RootName: "main"},
 		{ID: "s2", Vendor: "codex", State: "waiting_input", WaitingReason: "approval"},
 		{ID: "s3", Vendor: "agy", State: testStateStarting},
 		{ID: "s4", Vendor: "", State: "closed"},

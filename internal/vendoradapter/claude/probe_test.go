@@ -100,7 +100,7 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 func assertClaudeCapability(t *testing.T, capability vendor.Capability) {
 	t.Helper()
 	if !capability.PerRequestApproval || !capability.Interrupt || !capability.Steer || !capability.Resume ||
-		!capability.PartialDeltas || !capability.VendorSlashCommands || !capability.DirectQuota {
+		!capability.PartialDeltas || !capability.VendorSlashCommands || !capability.DirectQuota || !capability.Effort {
 		t.Fatalf("capability = %+v", capability)
 	}
 	if capability.BlockAllToolCalls || capability.ModelList {

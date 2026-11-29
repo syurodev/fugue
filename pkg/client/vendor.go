@@ -58,6 +58,7 @@ type Capability struct {
 	VendorSlashCommands bool
 	DirectQuota         bool
 	ModelList           bool
+	Effort              bool
 }
 
 // FugueCommand is one `/fugue:` command of the host's registry: it runs at
@@ -289,6 +290,7 @@ func sessionFromProto(s *vendorsv1.VendorSession) Session {
 	return Session{
 		ID: s.GetSessionId(), Vendor: vendorString(s.GetVendor()), State: s.GetState(),
 		WaitingReason: s.GetWaitingReason(), CreatedAt: s.GetCreatedAt(), UpdatedAt: s.GetUpdatedAt(),
+		WorkspaceID: s.GetWorkspaceId(), Model: s.GetModel(), Effort: s.GetEffort(), RootName: s.GetRootName(),
 	}
 }
 
@@ -298,7 +300,7 @@ func capabilityFromProto(cap *vendorsv1.Capability) Capability {
 		PerRequestApproval: cap.GetPerRequestApproval(), BlockAllToolCalls: cap.GetBlockAllToolCalls(),
 		Interrupt: cap.GetInterrupt(), Steer: cap.GetSteer(), Resume: cap.GetResume(),
 		PartialDeltas: cap.GetPartialDeltas(), VendorSlashCommands: cap.GetVendorSlashCommands(),
-		DirectQuota: cap.GetDirectQuota(), ModelList: cap.GetModelList(),
+		DirectQuota: cap.GetDirectQuota(), ModelList: cap.GetModelList(), Effort: cap.GetEffort(),
 	}
 }
 

@@ -34,6 +34,9 @@ type PostResult struct {
 	// Session is the session the write acted on, and Started the session a
 	// start or resume created.
 	Session, Started string
+	// StartedSession carries the full session metadata returned by StartSession
+	// or ResumeSession.
+	StartedSession client.Session
 	// Text is the input a failed send or steer carried, so the composer can
 	// put the user's words back.
 	Text string
@@ -184,10 +187,10 @@ func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool
 	switch op.kind {
 	case PostStart:
 		started, startErr := c.StartSession(ctx, op.commandID, op.vendor, op.workspace, op.root, op.profile)
-		res.Started, err = started.ID, startErr
+		res.Started, res.StartedSession, err = started.ID, started, startErr
 	case PostResume:
 		started, resumeErr := c.ResumeSession(ctx, op.commandID, op.session, "", "", op.profile)
-		res.Started, err = started.ID, resumeErr
+		res.Started, res.StartedSession, err = started.ID, started, resumeErr
 	case PostSend:
 		err = c.Send(ctx, op.commandID, op.session, op.text)
 	case PostSteer:

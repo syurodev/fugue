@@ -61,6 +61,10 @@ type VendorSessionView struct {
 	// WorkspaceID names the workspace the session is bound to at creation
 	// (Q-57), which the app's sidebar groups sessions by (F10.14).
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	// RootName names the workspace root the session runs in, never a path.
+	RootName string `json:"root_name,omitempty"`
 }
 
 // VendorProbeView is one probe result without path or credential material.
@@ -468,6 +472,7 @@ func vendorSessionView(info *vendorstore.Session) VendorSessionView {
 	return VendorSessionView{
 		ID: info.ID, Vendor: info.Vendor, State: info.State, WaitingReason: info.WaitingReason,
 		CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, WorkspaceID: info.WorkspaceID,
+		Model: info.Model, Effort: info.Effort, RootName: info.WorkspaceRoot,
 	}
 }
 

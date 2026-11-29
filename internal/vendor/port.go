@@ -46,6 +46,8 @@ type Capability struct {
 	DirectQuota bool
 	// ModelList: the vendor lists selectable models.
 	ModelList bool
+	// Effort: the adapter's BuildArgv or protocol honours StartSpec.Effort.
+	Effort bool
 }
 
 // Probe reports what a probe learned: the CLI version, whether it lies inside
