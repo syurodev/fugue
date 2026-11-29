@@ -458,7 +458,8 @@ func workspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 	case workspace.ErrOwnershipInvalid:
 		return errcode.WorkspaceOwnershipInvalid, "workspace ownership or permissions are invalid"
 	case workspace.ErrIDInvalid, workspace.ErrConfirmationRequired, workspace.ErrDeleteFailed,
-		workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText:
+		workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText,
+		workspace.Code(errcode.WorkitemsConfigInvalid):
 		return additionalWorkspaceErrorCode(code)
 	default:
 		return errcode.Internal, workspaceOperationFailedMessage
@@ -469,6 +470,8 @@ func additionalWorkspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 	switch code {
 	case workspace.ErrIDInvalid:
 		return errcode.WorkspaceNotFound, "workspace was not found"
+	case workspace.Code(errcode.WorkitemsConfigInvalid):
+		return errcode.WorkitemsConfigInvalid, "workitems configuration is invalid"
 	case workspace.ErrConfirmationRequired:
 		return errcode.WorkspaceConfigUnconfirmed, "workspace deletion requires matching confirmation"
 	case workspace.ErrDeleteFailed:

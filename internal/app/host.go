@@ -13,6 +13,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/workitems"
 	"github.com/syurodev/fugue/internal/workspacememory"
 )
 
@@ -128,32 +129,34 @@ type StreamEnder interface {
 // Its long-lived context is never stored: StartHost installs the spawn port
 // with the base context captured in the closure.
 type HostRuntime struct {
-	cfg             HostConfig
-	started         time.Time
-	incarnation     storage.HostIncarnation
-	clk             clock.Clock
-	hub             *EventHub
-	interactions    *InteractionService
-	workspaces      *WorkspaceService
-	appStates       *StateService
-	memory          *workspacememory.Store
-	memoryService   *MemoryService
-	tasksService    *TasksService
-	teamChannels    *teamChannelTopics
-	vendors         *VendorService
-	accountsService *AccountsService
-	vaultService    *VaultService
-	secretService   *SecretService
-	transcripts     *Transcripts
-	sessionTools    *SessionToolService
-	teamProposals   *TeamProposalService
-	teamTasks       *teamTaskService
-	teamDispatch    *teamDispatcher
-	teamWake        *teamWake
-	teamBudgets     *teamBudgets
-	tags            *environments.Registry
-	hostResources   HostResources
-	heavy           *heavySemaphore
+	cfg              HostConfig
+	started          time.Time
+	incarnation      storage.HostIncarnation
+	clk              clock.Clock
+	hub              *EventHub
+	interactions     *InteractionService
+	workspaces       *WorkspaceService
+	appStates        *StateService
+	memory           *workspacememory.Store
+	memoryService    *MemoryService
+	workitems        *workitems.Store
+	workitemsService *WorkitemsService
+	tasksService     *TasksService
+	teamChannels     *teamChannelTopics
+	vendors          *VendorService
+	accountsService  *AccountsService
+	vaultService     *VaultService
+	secretService    *SecretService
+	transcripts      *Transcripts
+	sessionTools     *SessionToolService
+	teamProposals    *TeamProposalService
+	teamTasks        *teamTaskService
+	teamDispatch     *teamDispatcher
+	teamWake         *teamWake
+	teamBudgets      *teamBudgets
+	tags             *environments.Registry
+	hostResources    HostResources
+	heavy            *heavySemaphore
 
 	// goTask spawns a supervised goroutine on the host's base context; it is
 	// installed by StartHost because the base context is never stored.

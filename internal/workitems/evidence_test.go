@@ -235,7 +235,7 @@ func assertLockedJiraItem(t *testing.T, st *Store, jiraID string) {
 
 func assertLockedListItems(t *testing.T, st *Store) {
 	t.Helper()
-	list, err := st.ListWorkItems(t.Context(), ListFilter{WorkspaceID: testWS1})
+	list, err := st.ListWorkItems(t.Context(), &ListFilter{WorkspaceID: testWS1})
 	if err != nil || len(list) != 2 {
 		t.Fatalf("ListWorkItems while locked = (%+v, %v)", list, err)
 	}
@@ -312,7 +312,7 @@ func TestTHE07DoneItemsStayListedAndArchiveRestorePreservesData(t *testing.T) {
 	ctx := t.Context()
 
 	item := seedDoneItemWithExtras(t, f)
-	active, err := f.store.ListWorkItems(ctx, ListFilter{WorkspaceID: testWS1})
+	active, err := f.store.ListWorkItems(ctx, &ListFilter{WorkspaceID: testWS1})
 	if err != nil || len(active) != 1 || active[0].StatusCategory != StatusDone {
 		t.Fatalf("ListWorkItems(done) = (%+v, %v)", active, err)
 	}
@@ -320,7 +320,7 @@ func TestTHE07DoneItemsStayListedAndArchiveRestorePreservesData(t *testing.T) {
 	if err != nil || archived.ArchivedAt == nil {
 		t.Fatalf("ArchiveWorkItem = (%+v, %v)", archived, err)
 	}
-	if activeAfter, lErr := f.store.ListWorkItems(ctx, ListFilter{WorkspaceID: testWS1}); lErr != nil || len(activeAfter) != 0 {
+	if activeAfter, lErr := f.store.ListWorkItems(ctx, &ListFilter{WorkspaceID: testWS1}); lErr != nil || len(activeAfter) != 0 {
 		t.Fatalf("expected empty active list after archive, got (%+v, %v)", activeAfter, lErr)
 	}
 	restored, err := f.store.RestoreWorkItem(ctx, item.ItemID, archived.Revision)

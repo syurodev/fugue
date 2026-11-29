@@ -122,54 +122,6 @@ func (s *Store) hydrateSealedItemTx(ctx context.Context, tx *sql.Tx, item *WorkI
 	return *item, nil
 }
 
-// ListWorkItems returns work item summaries matching filter. While the vault
-// is locked, only metadata (key, kind, status_category, archived, times) is returned.
-func (s *Store) ListWorkItems(ctx context.Context, filter ListFilter) ([]WorkItemSummary, error) {
-	if filter.StatusCategory != "" && !isValidStatusCategory(filter.StatusCategory) {
-		return nil, errInvalidArg("invalid status_category filter")
-	}
-	limit := filter.Limit
-	if limit <= 0 || limit > DefaultListLimit {
-		limit = DefaultListLimit
-	}
-	includeArchived := 0
-	if filter.IncludeArchived {
-		includeArchived = 1
-	}
-
-	tx, txErr := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if txErr != nil {
-		return nil, errcode.Wrap(errcode.Internal, "begin list work items", txErr)
-	}
-	defer rollbackQuietly(tx)
-
-	rows, qErr := tx.QueryContext(ctx,
-		`SELECT item_id, kind, external_key, external_site, board_key, workspace_id,
-		        status_category, archived_at, revision, created_at, updated_at, sealed
-		 FROM work_items
-		 WHERE (? = '' OR workspace_id = ?)
-		   AND (? != 0 OR archived_at IS NULL)
-		   AND (? = '' OR status_category = ?)
-		 ORDER BY updated_at DESC, item_id ASC
-		 LIMIT ?`,
-		filter.WorkspaceID, filter.WorkspaceID,
-		includeArchived,
-		string(filter.StatusCategory), string(filter.StatusCategory),
-		limit,
-	)
-	if qErr != nil {
-		return nil, errcode.Wrap(errcode.Internal, "query work items", qErr)
-	}
-	defer closeRows(ctx, s.log, rows)
-
-	unlocked := s.isUnlocked()
-	raw, scanErr := scanSummaryRows(rows, unlocked)
-	if scanErr != nil {
-		return nil, scanErr
-	}
-	return s.hydrateSummaryRowsTx(ctx, tx, raw, unlocked)
-}
-
 type rawSummaryRow struct {
 	summary WorkItemSummary
 	sealed  []byte

@@ -27,7 +27,8 @@ func (s *Store) LinkItem(ctx context.Context, in *LinkInput) (Link, error) {
 	}
 	defer rollbackQuietly(tx)
 
-	if existErr := ensureItemExistsTx(ctx, tx, in.ItemID); existErr != nil {
+	workspaceID, existErr := ensureItemExistsTx(ctx, tx, in.ItemID)
+	if existErr != nil {
 		return Link{}, existErr
 	}
 
@@ -37,7 +38,7 @@ func (s *Store) LinkItem(ctx context.Context, in *LinkInput) (Link, error) {
 		return Link{}, qErr
 	}
 	if !found {
-		return s.insertNewLinkTx(ctx, tx, in, now)
+		return s.insertNewLinkTx(ctx, tx, workspaceID, in, now)
 	}
 
 	// TH-04 / TH-E02 owner rule: dismissed links never return to linked unless
@@ -49,7 +50,7 @@ func (s *Store) LinkItem(ctx context.Context, in *LinkInput) (Link, error) {
 		return cur, nil
 	}
 
-	return updateExistingLinkTx(ctx, tx, &cur, in, now)
+	return s.updateExistingLinkTx(ctx, tx, workspaceID, &cur, in, now)
 }
 
 func validateLinkInput(in *LinkInput) error {
@@ -88,7 +89,7 @@ func queryExistingLinkTx(ctx context.Context, tx *sql.Tx, itemID string, kind Li
 	return cur, true, nil
 }
 
-func (s *Store) insertNewLinkTx(ctx context.Context, tx *sql.Tx, in *LinkInput, now time.Time) (Link, error) {
+func (s *Store) insertNewLinkTx(ctx context.Context, tx *sql.Tx, workspaceID string, in *LinkInput, now time.Time) (Link, error) {
 	linkID, idErr := s.ids.NewID()
 	if idErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "generate link id", idErr)
@@ -101,16 +102,21 @@ func (s *Store) insertNewLinkTx(ctx context.Context, tx *sql.Tx, in *LinkInput, 
 	); insErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "insert work item link", insErr)
 	}
+	ch, evErr := appendEventTx(ctx, tx, in.ItemID, workspaceID, EventLinked, now)
+	if evErr != nil {
+		return Link{}, evErr
+	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "commit link item", commitErr)
 	}
+	s.emitChange(&ch)
 	return Link{
 		LinkID: linkID, ItemID: in.ItemID, TargetKind: in.TargetKind, TargetRef: in.TargetRef,
 		Source: in.Source, State: in.State, FirstAt: now, LastAt: now,
 	}, nil
 }
 
-func updateExistingLinkTx(ctx context.Context, tx *sql.Tx, cur *Link, in *LinkInput, now time.Time) (Link, error) {
+func (s *Store) updateExistingLinkTx(ctx context.Context, tx *sql.Tx, workspaceID string, cur *Link, in *LinkInput, now time.Time) (Link, error) {
 	nextState, nextSource := cur.State, cur.Source
 	if in.Source == LinkSourceManual {
 		nextState, nextSource = in.State, LinkSourceManual
@@ -123,9 +129,14 @@ func updateExistingLinkTx(ctx context.Context, tx *sql.Tx, cur *Link, in *LinkIn
 	); updErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "update work item link", updErr)
 	}
+	ch, evErr := appendEventTx(ctx, tx, in.ItemID, workspaceID, EventLinked, now)
+	if evErr != nil {
+		return Link{}, evErr
+	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "commit update link", commitErr)
 	}
+	s.emitChange(&ch)
 	cur.Source, cur.State, cur.LastAt = nextSource, nextState, now
 	return *cur, nil
 }
@@ -145,7 +156,8 @@ func (s *Store) DismissLink(ctx context.Context, in DismissInput) (Link, error) 
 	}
 	defer rollbackQuietly(tx)
 
-	if existErr := ensureItemExistsTx(ctx, tx, in.ItemID); existErr != nil {
+	workspaceID, existErr := ensureItemExistsTx(ctx, tx, in.ItemID)
+	if existErr != nil {
 		return Link{}, existErr
 	}
 
@@ -154,9 +166,14 @@ func (s *Store) DismissLink(ctx context.Context, in DismissInput) (Link, error) 
 	if err != nil {
 		return Link{}, err
 	}
+	ch, evErr := appendEventTx(ctx, tx, in.ItemID, workspaceID, EventLinkDismissed, now)
+	if evErr != nil {
+		return Link{}, evErr
+	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return Link{}, errcode.Wrap(errcode.Internal, "commit dismiss link", commitErr)
 	}
+	s.emitChange(&ch)
 	return Link{
 		LinkID: linkID, ItemID: in.ItemID, TargetKind: in.TargetKind, TargetRef: in.TargetRef,
 		Source: LinkSourceManual, State: LinkStateDismissed, FirstAt: time.UnixMilli(firstMS).UTC(), LastAt: now,

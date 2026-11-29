@@ -23,8 +23,22 @@ type Store struct {
 	clk   clock.Clock
 	ids   ids.Generator
 	roots WorkspaceRootChecker
+	sink  EventSink
 	log   *slog.Logger
 	mu    sync.Mutex
+}
+
+// SetEventSink registers a listener for committed work item change events.
+func (s *Store) SetEventSink(sink EventSink) {
+	s.mu.Lock()
+	s.sink = sink
+	s.mu.Unlock()
+}
+
+func (s *Store) emitChange(ch *Change) {
+	if s.sink != nil && ch != nil && ch.Sequence > 0 {
+		s.sink.OnWorkItemChange(ch)
+	}
 }
 
 // NewStore constructs a work items owner store.
@@ -88,9 +102,14 @@ func (s *Store) CreateLocalItem(ctx context.Context, in *CreateLocalInput) (Work
 	); insErr != nil {
 		return WorkItem{}, errcode.Wrap(errcode.Internal, "insert local work item", insErr)
 	}
+	ch, evErr := appendEventTx(ctx, tx, itemID, in.WorkspaceID, EventCreated, now)
+	if evErr != nil {
+		return WorkItem{}, evErr
+	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return WorkItem{}, errcode.Wrap(errcode.Internal, "commit create local item", commitErr)
 	}
+	s.emitChange(&ch)
 	return WorkItem{
 		ItemID: itemID, Kind: KindLocal, BoardKey: boardKey, WorkspaceID: in.WorkspaceID,
 		StatusCategory: status, Revision: 1, CreatedAt: now, UpdatedAt: now, Title: title,
@@ -207,7 +226,8 @@ func (s *Store) GetOrCreateJiraItem(ctx context.Context, workspaceID, site, key 
 	if idErr != nil {
 		return WorkItem{}, false, errcode.Wrap(errcode.Internal, "generate jira work item id", idErr)
 	}
-	nowMS := s.clk.Now().UTC().UnixMilli()
+	now := s.clk.Now().UTC()
+	nowMS := now.UnixMilli()
 	if _, insErr := tx.ExecContext(ctx,
 		`INSERT INTO work_items (
 			item_id, kind, external_key, external_site, board_key, workspace_id,
@@ -217,7 +237,16 @@ func (s *Store) GetOrCreateJiraItem(ctx context.Context, workspaceID, site, key 
 	); insErr != nil {
 		return WorkItem{}, false, errcode.Wrap(errcode.Internal, "insert jira work item", insErr)
 	}
-	return s.commitLoadedJiraItemTx(ctx, tx, itemID, true)
+	ch, evErr := appendEventTx(ctx, tx, itemID, workspaceID, EventCreated, now)
+	if evErr != nil {
+		return WorkItem{}, false, evErr
+	}
+	item, _, commitErr := s.commitLoadedJiraItemTx(ctx, tx, itemID, true)
+	if commitErr != nil {
+		return WorkItem{}, false, commitErr
+	}
+	s.emitChange(&ch)
+	return item, true, nil
 }
 
 func (s *Store) commitLoadedJiraItemTx(ctx context.Context, tx *sql.Tx, itemID string, created bool) (WorkItem, bool, error) {
@@ -264,41 +293,49 @@ func (s *Store) commitSnapshotTx(ctx context.Context, itemID string, snap *Snaps
 	}
 	defer rollbackQuietly(tx)
 
-	if kindErr := checkJiraKindTx(ctx, tx, itemID); kindErr != nil {
+	workspaceID, kindErr := checkJiraKindTx(ctx, tx, itemID)
+	if kindErr != nil {
 		return kindErr
 	}
 	updated, snapErr := upsertSnapshotRowTx(ctx, tx, itemID, snap, sealed)
 	if snapErr != nil {
 		return snapErr
 	}
+	var ch Change
 	if updated {
-		nowMS := s.clk.Now().UTC().UnixMilli()
+		now := s.clk.Now().UTC()
 		if _, updErr := tx.ExecContext(ctx,
 			`UPDATE work_items SET status_category = ?, updated_at = ?, revision = revision + 1 WHERE item_id = ?`,
-			string(snap.StatusCategory), nowMS, itemID,
+			string(snap.StatusCategory), now.UnixMilli(), itemID,
 		); updErr != nil {
 			return errcode.Wrap(errcode.Internal, "update item status from snapshot", updErr)
+		}
+		var evErr error
+		ch, evErr = appendEventTx(ctx, tx, itemID, workspaceID, EventSnapshotUpdated, now)
+		if evErr != nil {
+			return evErr
 		}
 	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return errcode.Wrap(errcode.Internal, "commit upsert snapshot", commitErr)
 	}
+	s.emitChange(&ch)
 	return nil
 }
 
-func checkJiraKindTx(ctx context.Context, tx *sql.Tx, itemID string) error {
-	var kindStr string
-	err := tx.QueryRowContext(ctx, `SELECT kind FROM work_items WHERE item_id = ?`, itemID).Scan(&kindStr)
+func checkJiraKindTx(ctx context.Context, tx *sql.Tx, itemID string) (string, error) {
+	var kindStr, workspaceID string
+	err := tx.QueryRowContext(ctx, `SELECT kind, workspace_id FROM work_items WHERE item_id = ?`, itemID).Scan(&kindStr, &workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errNotFound("work item not found")
+		return "", errNotFound("work item not found")
 	}
 	if err != nil {
-		return errcode.Wrap(errcode.Internal, "query item for snapshot", err)
+		return "", errcode.Wrap(errcode.Internal, "query item for snapshot", err)
 	}
 	if Kind(kindStr) != KindJira {
-		return errInvalidArg("snapshots apply only to jira work items")
+		return "", errInvalidArg("snapshots apply only to jira work items")
 	}
-	return nil
+	return workspaceID, nil
 }
 
 func upsertSnapshotRowTx(ctx context.Context, tx *sql.Tx, itemID string, snap *Snapshot, sealed []byte) (bool, error) {

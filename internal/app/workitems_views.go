@@ -1,0 +1,74 @@
+package app
+
+import "github.com/syurodev/fugue/internal/workitems"
+
+type (
+	// WorkItem re-exports workitems.WorkItem for Host API transport mapping.
+	WorkItem = workitems.WorkItem
+	// WorkItemSummary re-exports workitems.WorkItemSummary for Host API transport mapping.
+	WorkItemSummary = workitems.WorkItemSummary
+	// WorkItemSnapshot re-exports workitems.Snapshot for Host API transport mapping.
+	WorkItemSnapshot = workitems.Snapshot
+	// WorkItemLink re-exports workitems.Link for Host API transport mapping.
+	WorkItemLink = workitems.Link
+	// WorkItemStep re-exports workitems.Step for Host API transport mapping.
+	WorkItemStep = workitems.Step
+	// WorkItemStepInput re-exports workitems.StepInput for Host API transport mapping.
+	WorkItemStepInput = workitems.StepInput
+	// WorkItemNote re-exports workitems.Note for Host API transport mapping.
+	WorkItemNote = workitems.Note
+	// WorkItemKind re-exports workitems.Kind for Host API transport mapping.
+	WorkItemKind = workitems.Kind
+	// WorkItemStatusCategory re-exports workitems.StatusCategory for Host API transport mapping.
+	WorkItemStatusCategory = workitems.StatusCategory
+	// WorkItemListView re-exports workitems.ListView for Host API transport mapping.
+	WorkItemListView = workitems.ListView
+	// WorkItemListFilter re-exports workitems.ListFilter for Host API transport mapping.
+	WorkItemListFilter = workitems.ListFilter
+	// WorkItemListPage re-exports workitems.ListPage for Host API transport mapping.
+	WorkItemListPage = workitems.ListPage
+	// WorkItemSnapshotSource re-exports workitems.SnapshotSource for Host API transport mapping.
+	WorkItemSnapshotSource = workitems.SnapshotSource
+	// WorkItemLinkTargetKind re-exports workitems.LinkTargetKind for Host API transport mapping.
+	WorkItemLinkTargetKind = workitems.LinkTargetKind
+	// WorkItemLinkSource re-exports workitems.LinkSource for Host API transport mapping.
+	WorkItemLinkSource = workitems.LinkSource
+	// WorkItemLinkState re-exports workitems.LinkState for Host API transport mapping.
+	WorkItemLinkState = workitems.LinkState
+	// WorkItemLinkInput re-exports workitems.LinkInput for Host API transport mapping.
+	WorkItemLinkInput = workitems.LinkInput
+)
+
+// Work item kind, status, view, snapshot source, and link enum constants re-exported for hostapi.
+const (
+	WorkItemKindJira  = workitems.KindJira
+	WorkItemKindLocal = workitems.KindLocal
+
+	WorkItemStatusTodo       = workitems.StatusTodo
+	WorkItemStatusInProgress = workitems.StatusInProgress
+	WorkItemStatusDone       = workitems.StatusDone
+
+	WorkItemViewAll  = workitems.ViewAll
+	WorkItemViewMine = workitems.ViewMine
+
+	WorkItemSourceOAuth      = workitems.SourceOAuth
+	WorkItemSourceTranscript = workitems.SourceTranscript
+
+	WorkItemTargetSession = workitems.TargetSession
+	WorkItemTargetTeam    = workitems.TargetTeam
+	WorkItemTargetBranch  = workitems.TargetBranch
+	WorkItemTargetPR      = workitems.TargetPR
+
+	WorkItemLinkSourcePrompt       = workitems.LinkSourcePrompt
+	WorkItemLinkSourceMCPRead      = workitems.LinkSourceMCPRead
+	WorkItemLinkSourceBranch       = workitems.LinkSourceBranch
+	WorkItemLinkSourcePR           = workitems.LinkSourcePR
+	WorkItemLinkSourceMention      = workitems.LinkSourceMention
+	WorkItemLinkSourceManual       = workitems.LinkSourceManual
+	WorkItemLinkSourceTeamProposal = workitems.LinkSourceTeamProposal
+	WorkItemLinkSourceTeamTask     = workitems.LinkSourceTeamTask
+
+	WorkItemLinkStateLinked    = workitems.LinkStateLinked
+	WorkItemLinkStateSuggested = workitems.LinkStateSuggested
+	WorkItemLinkStateDismissed = workitems.LinkStateDismissed
+)

@@ -54,7 +54,7 @@ func (s *Store) UpdateSteps(ctx context.Context, itemID string, expectedRevision
 			return WorkItem{}, errcode.Wrap(errcode.Internal, "insert work item step", insErr)
 		}
 	}
-	return s.bumpLoadCommitTx(ctx, tx, itemID, expectedRevision)
+	return s.bumpLoadCommitTx(ctx, tx, itemID, expectedRevision, EventStepsUpdated)
 }
 
 func (s *Store) prepareSealedSteps(steps []StepInput) ([]sealedStepRow, error) {
@@ -109,20 +109,26 @@ func (s *Store) UpdateNote(ctx context.Context, itemID string, expectedRevision 
 	}
 	defer rollbackQuietly(tx)
 
-	if existErr := ensureItemExistsTx(ctx, tx, itemID); existErr != nil {
+	workspaceID, existErr := ensureItemExistsTx(ctx, tx, itemID)
+	if existErr != nil {
 		return Note{}, existErr
 	}
 	nextRev, noteErr := upsertNoteTx(ctx, tx, itemID, expectedRevision, sealed)
 	if noteErr != nil {
 		return Note{}, noteErr
 	}
-	nowMS := s.clk.Now().UTC().UnixMilli()
-	if _, updErr := tx.ExecContext(ctx, `UPDATE work_items SET updated_at = ? WHERE item_id = ?`, nowMS, itemID); updErr != nil {
+	now := s.clk.Now().UTC()
+	if _, updErr := tx.ExecContext(ctx, `UPDATE work_items SET updated_at = ? WHERE item_id = ?`, now.UnixMilli(), itemID); updErr != nil {
 		return Note{}, errcode.Wrap(errcode.Internal, "touch work item updated_at", updErr)
+	}
+	ch, evErr := appendEventTx(ctx, tx, itemID, workspaceID, EventNoteUpdated, now)
+	if evErr != nil {
+		return Note{}, evErr
 	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return Note{}, errcode.Wrap(errcode.Internal, "commit update note", commitErr)
 	}
+	s.emitChange(&ch)
 	return Note{Revision: nextRev, Markdown: markdown}, nil
 }
 
@@ -195,7 +201,7 @@ func (s *Store) SetLocalStatus(ctx context.Context, itemID string, expectedRevis
 	); updErr != nil {
 		return WorkItem{}, errcode.Wrap(errcode.Internal, "update local status", updErr)
 	}
-	return s.loadAndCommitItemTx(ctx, tx, itemID)
+	return s.loadAndCommitItemTx(ctx, tx, itemID, EventStatusUpdated)
 }
 
 // ArchiveWorkItem marks a work item as archived while preserving links, steps, and note (TH-07).
@@ -233,7 +239,11 @@ func (s *Store) setArchivedState(ctx context.Context, itemID string, expectedRev
 	); updErr != nil {
 		return WorkItem{}, errcode.Wrap(errcode.Internal, "update archive state", updErr)
 	}
-	return s.loadAndCommitItemTx(ctx, tx, itemID)
+	eventKind := EventRestored
+	if archive {
+		eventKind = EventArchived
+	}
+	return s.loadAndCommitItemTx(ctx, tx, itemID, eventKind)
 }
 
 // SetRoots replaces the work item's required roots after validating every root
@@ -272,7 +282,7 @@ func (s *Store) SetRoots(ctx context.Context, itemID string, expectedRevision ui
 			return WorkItem{}, errcode.Wrap(errcode.Internal, "insert work item root", insErr)
 		}
 	}
-	return s.bumpLoadCommitTx(ctx, tx, itemID, expectedRevision)
+	return s.bumpLoadCommitTx(ctx, tx, itemID, expectedRevision, EventRootsUpdated)
 }
 
 func normalizeRoots(roots []string) ([]string, error) {
@@ -373,34 +383,43 @@ func (s *Store) SetBoardKeyPrefix(ctx context.Context, workspaceID, prefix strin
 	return b, nil
 }
 
-func (s *Store) bumpLoadCommitTx(ctx context.Context, tx *sql.Tx, itemID string, expectedRevision uint64) (WorkItem, error) {
+func (s *Store) bumpLoadCommitTx(ctx context.Context, tx *sql.Tx, itemID string, expectedRevision uint64, eventKind string) (WorkItem, error) {
 	if bumpErr := bumpItemRevisionTx(ctx, tx, itemID, expectedRevision, s.clk.Now().UTC().UnixMilli()); bumpErr != nil {
 		return WorkItem{}, bumpErr
 	}
-	return s.loadAndCommitItemTx(ctx, tx, itemID)
+	return s.loadAndCommitItemTx(ctx, tx, itemID, eventKind)
 }
 
-func (s *Store) loadAndCommitItemTx(ctx context.Context, tx *sql.Tx, itemID string) (WorkItem, error) {
+func (s *Store) loadAndCommitItemTx(ctx context.Context, tx *sql.Tx, itemID, eventKind string) (WorkItem, error) {
 	item, loadErr := s.loadWorkItemTx(ctx, tx, itemID)
 	if loadErr != nil {
 		return WorkItem{}, loadErr
 	}
+	var ch Change
+	if eventKind != "" {
+		var evErr error
+		ch, evErr = appendEventTx(ctx, tx, itemID, item.WorkspaceID, eventKind, s.clk.Now().UTC())
+		if evErr != nil {
+			return WorkItem{}, evErr
+		}
+	}
 	if commitErr := tx.Commit(); commitErr != nil {
 		return WorkItem{}, errcode.Wrap(errcode.Internal, "commit work item", commitErr)
 	}
+	s.emitChange(&ch)
 	return item, nil
 }
 
-func ensureItemExistsTx(ctx context.Context, tx *sql.Tx, itemID string) error {
-	var exists int
-	err := tx.QueryRowContext(ctx, `SELECT 1 FROM work_items WHERE item_id = ?`, itemID).Scan(&exists)
+func ensureItemExistsTx(ctx context.Context, tx *sql.Tx, itemID string) (string, error) {
+	var workspaceID string
+	err := tx.QueryRowContext(ctx, `SELECT workspace_id FROM work_items WHERE item_id = ?`, itemID).Scan(&workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errNotFound("work item not found")
+		return "", errNotFound("work item not found")
 	}
 	if err != nil {
-		return errcode.Wrap(errcode.Internal, "check work item existence", err)
+		return "", errcode.Wrap(errcode.Internal, "check work item existence", err)
 	}
-	return nil
+	return workspaceID, nil
 }
 
 func checkItemRevisionTx(ctx context.Context, tx *sql.Tx, itemID string, expected uint64) error {

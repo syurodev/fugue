@@ -57,19 +57,16 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	if err != nil {
 		return errors.Join(err, vs.Close())
 	}
+	if werr := initWorkItems(hp, store, v, deps); werr != nil {
+		return errors.Join(werr, transcripts.Close(), vs.Close())
+	}
 	sessions, err := composeVendorSessions(ctx, base, hp, vs, transcripts, v, deps)
 	if err != nil {
 		return errors.Join(err, transcripts.Close(), vs.Close())
 	}
 	hp.vault = v
 	hp.vaultRef.Store(v)
-	var unregisterVaultGuard func()
-	if hp.rt.interactions != nil {
-		owner := hp.rt.interactions.owner
-		unregisterVaultGuard = v.RegisterLockGuard(func(snap vault.Snapshot) {
-			hp.onVaultLockState(owner, snap)
-		})
-	}
+	unregisterVaultGuard := registerVendorVaultGuard(hp, v)
 	hp.rt.transcripts = transcripts
 	hp.vendorStore = vs
 	hp.closeVendor = func() error {
@@ -89,6 +86,16 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 		return err
 	}
 	return nil
+}
+
+func registerVendorVaultGuard(hp *HostProcess, v *vault.Service) func() {
+	if hp.rt.interactions == nil {
+		return nil
+	}
+	owner := hp.rt.interactions.owner
+	return v.RegisterLockGuard(func(snap vault.Snapshot) {
+		hp.onVaultLockState(owner, snap)
+	})
 }
 
 func initTranscriptsAndSecrets(base context.Context, hp *HostProcess, store *storage.Store, vs *vendorstore.Store, v *vault.Service, deps *HostDeps) (*Transcripts, error) {

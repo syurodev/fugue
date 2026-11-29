@@ -27,6 +27,7 @@ import (
 	"github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1/transcriptv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
+	"github.com/syurodev/fugue/pkg/pb/fugue/workitems/v1/workitemsv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/workspace/v1/workspacev1connect"
 )
 
@@ -255,6 +256,10 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 		connect.WithReadMaxBytes(app.MemoryExportImportWireMaxBytes),
 	)
 	handler.Handle(memoryv1connect.MemoryServicePreviewImportProcedure, previewH)
+	handler.Handle(workitemsv1connect.NewWorkItemServiceHandler(
+		&workitemsHandler{backend: backend},
+		connect.WithReadMaxBytes(app.MemoryRequestMaxBytes),
+	))
 	return handler
 }
 
