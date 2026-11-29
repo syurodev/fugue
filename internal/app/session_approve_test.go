@@ -390,44 +390,52 @@ func TestNonFugueMCPToolApprovalIsRelayedAndAnsweredByTheUserOnly(t *testing.T) 
 		t.Fatal(err)
 	}
 	rev := snap.PolicyRevision
-	const (
-		mcpTool   = "mcp__atlassian__getJiraIssue"
-		mcpIssue  = "FUG-119"
-		mcpInput  = `{"cloudId":"acme","issueKey":"FUG-119"}`
-	)
 	for i, mode := range []string{vendorstore.ApprovalPlan, vendorstore.ApprovalAsk, vendorstore.ApprovalAuto, vendorstore.ApprovalFull} {
 		if updErr := f.hp.vendorStore.UpdatePolicy(t.Context(), f.session.ID, rev, mode); updErr != nil {
 			t.Fatal(updErr)
 		}
 		rev++
-		input := json.RawMessage(mcpInput)
-		ch := f.startApprove(t, "mcp-"+mode, mcpTool, input, fmt.Sprintf("tu-mcp-%d", i))
-		prompt := awaitRequested(t, sub)
-		if !strings.Contains(prompt.Summary, mcpTool) || !strings.Contains(prompt.Summary, mcpIssue) {
-			t.Fatalf("mode %s: relayed summary = %q, want the server tool and input verbatim", mode, prompt.Summary)
-		}
-		if prompt.GrantScopeLabel != "" || prompt.Risk != "" || prompt.EnvTag != "" {
-			t.Fatalf("mode %s: relayed prompt carried Fugue policy metadata: %+v", mode, prompt)
-		}
-		if diff := cmp.Diff([]string{OutcomeAnswered, OutcomeDenied}, prompt.OfferedOutcomes); diff != "" {
-			t.Fatalf("mode %s: offered outcomes (-want +got):\n%s", mode, diff)
-		}
-		select {
-		case res := <-ch:
-			t.Fatalf("mode %s auto-answered a non-Fugue MCP tool: %+v", mode, res)
-		default:
-		}
-		if i%2 == 0 {
-			f.answerAllow(t, fmt.Sprintf("cmd-mcp-%d", i), prompt.RequestID)
-			assertAllowResult(t, <-ch, input)
-		} else {
-			f.answerDeny(t, fmt.Sprintf("cmd-mcp-%d", i), prompt.RequestID, "not from this session")
-			assertDenyResult(t, <-ch, "not from this session")
-		}
+		f.relayNonFugueMCPToolOnce(t, sub, fmt.Sprintf("tu-mcp-%d", i), i%2 == 0)
 	}
 	if diff := cmp.Diff([]string{approveOptionAllow, approveOptionDeny, approveOptionAllow, approveOptionDeny}, f.recordedDecisions(t)); diff != "" {
 		t.Fatalf("recorded ApprovalDecided decisions (-want +got):\n%s", diff)
 	}
+}
+
+// relayNonFugueMCPToolOnce puts one permission request for a tool of a
+// non-Fugue MCP server through mcp__fugue__approve: the prompt carries the
+// vendor's tool name and input verbatim and no Fugue policy metadata, no
+// session mode answers it, and only the user's allow or deny releases it.
+func (f *approveFixture) relayNonFugueMCPToolOnce(t *testing.T, sub *Subscription, toolUseID string, allow bool) {
+	t.Helper()
+	const (
+		mcpTool  = "mcp__atlassian__getJiraIssue"
+		mcpIssue = "FUG-119"
+		mcpInput = `{"cloudId":"acme","issueKey":"FUG-119"}`
+	)
+	ch := f.startApprove(t, "mcp-"+toolUseID, mcpTool, json.RawMessage(mcpInput), toolUseID)
+	prompt := awaitRequested(t, sub)
+	if !strings.Contains(prompt.Summary, mcpTool) || !strings.Contains(prompt.Summary, mcpIssue) {
+		t.Fatalf("relayed summary = %q, want the server tool and input verbatim", prompt.Summary)
+	}
+	if prompt.GrantScopeLabel != "" || prompt.Risk != "" || prompt.EnvTag != "" {
+		t.Fatalf("relayed prompt carried Fugue policy metadata: %+v", prompt)
+	}
+	if diff := cmp.Diff([]string{OutcomeAnswered, OutcomeDenied}, prompt.OfferedOutcomes); diff != "" {
+		t.Fatalf("offered outcomes (-want +got):\n%s", diff)
+	}
+	select {
+	case res := <-ch:
+		t.Fatalf("a non-Fugue MCP tool was auto-answered: %+v", res)
+	default:
+	}
+	if allow {
+		f.answerAllow(t, "cmd-"+toolUseID, prompt.RequestID)
+		assertAllowResult(t, <-ch, json.RawMessage(mcpInput))
+		return
+	}
+	f.answerDeny(t, "cmd-"+toolUseID, prompt.RequestID, "not from this session")
+	assertDenyResult(t, <-ch, "not from this session")
 }
 
 func TestApprovalWaitsWithoutAClientAndIsAnsweredOnce(t *testing.T) {
