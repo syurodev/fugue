@@ -99,10 +99,11 @@ func listingService(clk clock.Clock, adapters map[string]vendor.Adapter, spawn f
 func awaitListing(t *testing.T, wg *sync.WaitGroup) {
 	t.Helper()
 	done := make(chan struct{})
-	go func() {
+	supervise.Go(context.Background(), "test.listing-watchdog", func(context.Context) error {
 		wg.Wait()
 		close(done)
-	}()
+		return nil
+	})
 	watchdog, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	select {
