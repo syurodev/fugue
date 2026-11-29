@@ -47,7 +47,7 @@ func TestTasksKeyPrefixLayeringAndValidation(t *testing.T) {
 	}
 }
 
-func TestWorkitemsJiraConfigValid(t *testing.T) {
+func TestTHE06WorkitemsJiraConfigValidAndActivityOnlyMine(t *testing.T) {
 	t.Parallel()
 
 	validTOML := `
@@ -140,5 +140,27 @@ func TestWorkitemsJiraConfigSplitErrors(t *testing.T) {
 				t.Fatalf("workspace.CodeOf = %q, want %q", CodeOf(err), errcode.WorkitemsConfigInvalid)
 			}
 		})
+	}
+}
+
+func TestIsBareHostPinnedCases(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"acme.atlassian.net", true},
+		{"jira.internal", true},
+		{"", false},
+		{"https://acme.atlassian.net", false},
+		{"acme.atlassian.net/jira", false},
+		{"acme.atlassian.net:443", false},
+		{"user@acme.atlassian.net", false},
+		{".acme.atlassian.net", false},
+	}
+	for _, tc := range cases {
+		if got := isBareHost(tc.host); got != tc.want {
+			t.Fatalf("isBareHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
 	}
 }

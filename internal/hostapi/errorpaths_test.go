@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
@@ -108,5 +110,24 @@ func TestHostFileFailurePaths(t *testing.T) {
 	}
 	if _, serr := os.Stat(HostFilePath(dir)); serr != nil {
 		t.Fatalf("the placeholder directory did not survive: %v", serr)
+	}
+}
+
+func TestConnectCodeWorkitems(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		code errcode.Code
+		want connect.Code
+	}{
+		{errcode.WorkitemsNotFound, connect.CodeNotFound},
+		{errcode.WorkitemsRevisionConflict, connectCode(errcode.MemoryRevisionConflict)},
+		{errcode.WorkitemsInvalidKey, connect.CodeInvalidArgument},
+		{errcode.WorkitemsRootNotInWorkspace, connect.CodeFailedPrecondition},
+		{errcode.WorkitemsConfigInvalid, connectCode(errcode.WorkspaceConfigInvalid)},
+	}
+	for _, tc := range cases {
+		if got := connectCode(tc.code); got != tc.want {
+			t.Fatalf("connectCode(%s) = %v, want %v", tc.code, got, tc.want)
+		}
 	}
 }

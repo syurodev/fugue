@@ -1,6 +1,7 @@
 package workitems
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -70,10 +71,7 @@ func DefaultKeyPrefix(workspaceName string) string {
 
 func firstPrefixChar(word string, first bool) (rune, bool) {
 	for _, r := range word {
-		if r > unicode.MaxASCII {
-			continue
-		}
-		up := unicode.ToUpper(r)
+		up := foldLatinUpper(r)
 		if up >= 'A' && up <= 'Z' {
 			return up, true
 		}
@@ -82,6 +80,45 @@ func firstPrefixChar(word string, first bool) (rune, bool) {
 		}
 	}
 	return 0, false
+}
+
+func foldLatinUpper(r rune) rune {
+	if r <= unicode.MaxASCII {
+		return unicode.ToUpper(r)
+	}
+	switch r {
+	case 'đ', 'Đ':
+		return 'D'
+	case 'á', 'à', 'ả', 'ã', 'ạ', 'ă', 'ắ', 'ằ', 'ẳ', 'ẵ', 'ặ', 'â', 'ấ', 'ầ', 'ẩ', 'ẫ', 'ậ',
+		'Á', 'À', 'Ả', 'Ã', 'Ạ', 'Ă', 'Ắ', 'Ằ', 'Ẳ', 'Ẵ', 'Ặ', 'Â', 'Ấ', 'Ầ', 'Ẩ', 'Ẫ', 'Ậ':
+		return 'A'
+	case 'é', 'è', 'ẻ', 'ẽ', 'ẹ', 'ê', 'ế', 'ề', 'ể', 'ễ', 'ệ',
+		'É', 'È', 'Ẻ', 'Ẽ', 'Ẹ', 'Ê', 'Ế', 'Ề', 'Ể', 'Ễ', 'Ệ':
+		return 'E'
+	case 'í', 'ì', 'ỉ', 'ĩ', 'ị', 'Í', 'Ì', 'Ỉ', 'Ĩ', 'Ị':
+		return 'I'
+	case 'ó', 'ò', 'ỏ', 'õ', 'ọ', 'ô', 'ố', 'ồ', 'ổ', 'ỗ', 'ộ', 'ơ', 'ớ', 'ờ', 'ở', 'ỡ', 'ợ',
+		'Ó', 'Ò', 'Ỏ', 'Õ', 'Ọ', 'Ô', 'Ố', 'Ồ', 'Ổ', 'Ỗ', 'Ộ', 'Ơ', 'Ớ', 'Ờ', 'Ở', 'Ỡ', 'Ợ':
+		return 'O'
+	case 'ú', 'ù', 'ủ', 'ũ', 'ụ', 'ư', 'ứ', 'ừ', 'ử', 'ữ', 'ự',
+		'Ú', 'Ù', 'Ủ', 'Ũ', 'Ụ', 'Ư', 'Ứ', 'Ừ', 'Ử', 'Ữ', 'Ự':
+		return 'U'
+	case 'ý', 'ỳ', 'ỷ', 'ỹ', 'ỵ', 'Ý', 'Ỳ', 'Ỷ', 'Ỹ', 'Ỵ':
+		return 'Y'
+	default:
+		return 0
+	}
+}
+
+func isBareHost(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t\r\n/?#@:") {
+		return false
+	}
+	if strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") {
+		return false
+	}
+	u, err := url.Parse("https://" + s)
+	return err == nil && u.Host == s && u.Hostname() == s
 }
 
 // ProjectFromKey extracts the project prefix from a validated Jira key.

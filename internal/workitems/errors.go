@@ -41,10 +41,6 @@ func errRootNotInWorkspace(rootName string) error {
 	return errcode.New(errcode.WorkitemsRootNotInWorkspace, "root "+rootName+" is not in the work item's workspace")
 }
 
-func errConfigInvalid(msg string) error {
-	return errcode.New(errcode.WorkitemsConfigInvalid, msg)
-}
-
 func errVaultLocked() error {
 	return errcode.New(errcode.FailedPrecondition, "vault is locked")
 }

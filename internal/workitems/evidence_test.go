@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
@@ -265,38 +265,44 @@ func assertLockedWritesFailClosed(t *testing.T, f *workitemsFixture, localID, ji
 	}
 }
 
-func TestTHE06ConfigValidationAndActivityOnlyMine(t *testing.T) {
+func TestDefaultKeyPrefixDiacriticsAndFallback(t *testing.T) {
 	t.Parallel()
-	if !IsActivityOnlyMine(&JiraConfig{Sites: []string{testJiraSite}, Projects: []string{testProj}}) {
-		t.Fatal("expected omitted mine_jql to be activity-only")
-	}
-	valid := JiraConfig{
-		Sites: []string{testJiraSite}, Projects: []string{testProj, "OPS_1"},
-		MineJQL:  "assignee = currentUser()",
-		MCPTools: []MCPToolConfig{{Match: "mcp__*__getJiraIssue", KeyInput: "issueIdOrKey"}},
-	}
-	if err := ValidateJiraConfig(&valid, true); err != nil {
-		t.Fatalf("ValidateJiraConfig(valid): %v", err)
-	}
-	invalid := []struct {
-		name       string
-		cfg        JiraConfig
-		hasMineJQL bool
+	cases := []struct {
+		name string
+		want string
 	}{
-		{"empty_mine_jql", JiraConfig{MineJQL: "  \t "}, true},
-		{"bad_project", JiraConfig{Projects: []string{"bad"}}, false},
-		{"empty_mcp_match", JiraConfig{MCPTools: []MCPToolConfig{{Match: "", KeyInput: "k"}}}, false},
-		{"empty_mcp_key_input", JiraConfig{MCPTools: []MCPToolConfig{{Match: "m", KeyInput: " "}}}, false},
-		{"site_not_bare_host", JiraConfig{Sites: []string{"https://acme.atlassian.net"}}, false},
+		{"Đồ án tốt", "DAT"},
+		{"Đồ án tốt nghiệp", "DATN"},
+		{"fugue harness", "FH"},
+		{"fsap", "F"},
+		{"日本", "WRK"},
 	}
-	for _, tc := range invalid {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			cfg := tc.cfg
-			if err := ValidateJiraConfig(&cfg, tc.hasMineJQL); errcode.CodeOf(err) != errcode.WorkitemsConfigInvalid {
-				t.Fatalf("CodeOf = %v, want %v", errcode.CodeOf(err), errcode.WorkitemsConfigInvalid)
-			}
-		})
+	for _, tc := range cases {
+		if got := DefaultKeyPrefix(tc.name); got != tc.want {
+			t.Fatalf("DefaultKeyPrefix(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestIsBareHostPinnedCases(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"acme.atlassian.net", true},
+		{"jira.internal", true},
+		{"", false},
+		{"https://acme.atlassian.net", false},
+		{"acme.atlassian.net/jira", false},
+		{"acme.atlassian.net:443", false},
+		{"user@acme.atlassian.net", false},
+		{".acme.atlassian.net", false},
+	}
+	for _, tc := range cases {
+		if got := isBareHost(tc.host); got != tc.want {
+			t.Fatalf("isBareHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
 	}
 }
 
@@ -408,24 +414,26 @@ func assertBoardPrefixCASAndNoRewrite(t *testing.T, st *Store, firstID string, r
 func assertConcurrentUniqueKeys(t *testing.T, st *Store) {
 	t.Helper()
 	const workers = 12
-	var wg sync.WaitGroup
 	keys := make([]string, workers)
-	errs := make([]error, workers)
+	tasks := make([]*supervise.Task, workers)
 	for i := range workers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			it, cErr := st.CreateLocalItem(t.Context(), &CreateLocalInput{
+		idx := i
+		tasks[idx] = supervise.Go(t.Context(), "test.workitems_concurrent_create", func(ctx context.Context) error {
+			it, cErr := st.CreateLocalItem(ctx, &CreateLocalInput{
 				WorkspaceID: "ws-conc", KeyPrefixOverride: "CONC", Title: "Concurrent",
 			})
 			keys[idx] = it.BoardKey
-			errs[idx] = cErr
-		}(i)
+			return cErr
+		})
 	}
-	wg.Wait()
-	for i, cErr := range errs {
-		if cErr != nil {
-			t.Fatalf("concurrent create %d failed: %v", i, cErr)
+	t.Cleanup(func() {
+		for _, tk := range tasks {
+			tk.Stop()
+		}
+	})
+	for i, tk := range tasks {
+		if wErr := tk.Wait(); wErr != nil {
+			t.Fatalf("concurrent create %d failed: %v", i, wErr)
 		}
 	}
 	slices.Sort(keys)
