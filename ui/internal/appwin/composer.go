@@ -76,24 +76,29 @@ func newComposerState() *composerState {
 	}
 }
 
-// composer is the window's write side: one view state per session, the start
-// flow, and the vendor capabilities the probe read reported.
+// composer is the window's write side: one view state per session, the draft
+// session state, and the vendor probes/capabilities the probe read reported.
 type composer struct {
-	states map[string]*composerState
-	start  *startFlow
-	poster *session.Poster
-	// caps hold the probed capabilities by vendor name; a vendor without a
-	// probe supports nothing, so the composer offers only what §6 declares.
-	caps map[string]client.Capability
+	states       map[string]*composerState
+	sessionChips map[string]*sessionChipSet
+	draft        *draftSession
+	poster       *session.Poster
+	// caps and probes hold the probed capabilities and probes by vendor name;
+	// a vendor without a probe supports nothing.
+	caps        map[string]client.Capability
+	probes      map[string]client.VendorProbe
+	probeFailed bool
 }
 
 // newComposer builds the composer over the poster.
 func newComposer(poster *session.Poster) *composer {
 	return &composer{
-		states: map[string]*composerState{},
-		start:  newStartFlow(),
-		poster: poster,
-		caps:   map[string]client.Capability{},
+		states:       map[string]*composerState{},
+		sessionChips: map[string]*sessionChipSet{},
+		draft:        newDraftSession(),
+		poster:       poster,
+		caps:         map[string]client.Capability{},
+		probes:       map[string]client.VendorProbe{},
 	}
 }
 
@@ -106,36 +111,6 @@ func (c *composer) stateFor(id string) *composerState {
 	}
 	return st
 }
-
-// prune drops the state of sessions that left the list.
-func (c *composer) prune(known map[string]bool) {
-	for id := range c.states {
-		if !known[id] {
-			delete(c.states, id)
-		}
-	}
-}
-
-// applyProbes replaces the probed capabilities.
-func (c *composer) applyProbes(probes []client.VendorProbe) {
-	for _, p := range probes {
-		c.caps[p.Vendor] = p.Capability
-	}
-}
-
-// knowsVendor reports a probed answer for the vendor, success or not: the
-// composer offers a vendor without a probe nothing beyond the base actions,
-// so re-probing it on every list change would only repeat the failure.
-func (c *composer) knowsVendor(vendor string) bool {
-	_, ok := c.caps[vendor]
-	return ok
-}
-
-// steerOK reports whether the vendor accepts input mid-turn (§6).
-func (c *composer) steerOK(vendor string) bool { return c.caps[vendor].Steer }
-
-// interruptOK reports whether the vendor stops a running turn (§6).
-func (c *composer) interruptOK(vendor string) bool { return c.caps[vendor].Interrupt }
 
 // suggestItems maps the session's command model onto the menu's rows: the
 // vendor group first in vendor order, the `/fugue:` group after it (§9),
@@ -176,7 +151,7 @@ func turnActive(state string) bool {
 // main slot, or the slot's own session (§5.3).
 func (c *composer) measure(env *kit.Env, gtx *layout.Context, sc *screens, target string) int {
 	if target == "" {
-		return c.start.measure(env, gtx)
+		return 0
 	}
 	st := c.stateFor(target)
 	sess, known := sc.sidebar.Lookup(target)
@@ -187,6 +162,9 @@ func (c *composer) measure(env *kit.Env, gtx *layout.Context, sc *screens, targe
 		MaxLines: composerMaxLines, EnterSubmits: true, Helper: stateHelper(sess),
 	}).Size.Y
 	row := max(area, c.actionMeasure(env, gtx, st, sess))
+	if len(c.sessionChipItems(sc, sess)) > 0 {
+		row += gtx.Dp(theme.SpaceXS) + max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
+	}
 	if st.lastErr != "" {
 		line := measureLabel(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, st.lastErr, gtx.Constraints.Max.X)
 		row += line.Y + gtx.Dp(theme.SpaceXS)
@@ -236,7 +214,7 @@ func (c *composer) layout(env *kit.Env, gtx *layout.Context, sc *screens, target
 
 func (c *composer) layoutSessionComposer(env *kit.Env, gtx *layout.Context, sc *screens, target string, connected, lead bool) layout.Dimensions {
 	if target == "" {
-		return c.start.row(env, gtx, sc)
+		return layout.Dimensions{}
 	}
 	st := c.stateFor(target)
 	sess, known := sc.sidebar.Lookup(target)
@@ -259,6 +237,10 @@ func (c *composer) layoutSessionComposer(env *kit.Env, gtx *layout.Context, sc *
 			local := gtx
 			rowDims = c.layoutInput(env, &local, sc, st, sess, disabled, ateReturn, lead)
 			return rowDims
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			local := gtx
+			return c.layoutSessionChips(env, &local, sc, sess)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			local := gtx

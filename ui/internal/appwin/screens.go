@@ -282,6 +282,9 @@ func (s *screens) viewFor(id string) *transcriptview.State {
 // the page arrives, not at the bottom (desktop-app v0.9 §5.4). Returning to
 // an already-open session keeps the reader's place: their choice wins.
 func (s *screens) openSession(id string) {
+	if id != "" {
+		s.closeDraft()
+	}
 	s.grid.openMain(SlotRef{Kind: KindSession, ID: id})
 	s.setOpenSession(id)
 	visible := s.visibleSessions()
@@ -406,7 +409,7 @@ func (s *screens) fail(err error) {
 // the window right now, so the shell's plain Escape does not act beneath
 // them (§7: Escape closes the topmost layer first).
 func (s *screens) anyFloatLayerOpen() bool {
-	return s.dlg.anyOpen() || s.composer.start.dialog.IsOpen() || s.failure.closeDlg.dialog.IsOpen() ||
+	return s.dlg.anyOpen() || s.composer.draftOverlayOpen() || s.failure.closeDlg.dialog.IsOpen() ||
 		s.grid.arrangeMenu.IsOpen() || s.vaultGate.active(s.vault)
 }
 
@@ -436,6 +439,10 @@ func (s *screens) layoutSessionWithComposer(gtx *layout.Context, env *kit.Env, i
 func (s *screens) layoutSessionPane(gtx *layout.Context, env *kit.Env, id string, main, connected bool) {
 	w, h := gtx.Constraints.Max.X, gtx.Constraints.Max.Y
 	if main && id == "" {
+		if s.composer.draft.active {
+			s.composer.layoutDraftPane(env, gtx, s, connected)
+			return
+		}
 		s.layoutMainEmptyState(gtx, env)
 		return
 	}

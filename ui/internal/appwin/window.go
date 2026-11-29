@@ -425,11 +425,9 @@ func drawWindow(gtx *layout.Context, env *kit.Env, sc *screens) {
 			sc.layoutStatusBar(&local, env)
 		})
 	}
-	// The start and workspace dialogs (F10.4b, F10.14), the active-session
-	// close confirmation (F10.5e) draw over the whole window, last, with the
-	// full frame's gtx: the scrim dims everything beneath whichever dialog is
-	// open.
-	sc.composer.start.layout(env, gtx, sc, sc.composer)
+	// The workspace dialogs (F10.14) and the active-session close confirmation
+	// (F10.5e) draw over the whole window, last, with the full frame's gtx:
+	// the scrim dims everything beneath whichever dialog is open.
 	sc.dlg.layout(env, gtx, sc)
 	sc.secretsView.layoutDialogs(env, gtx, sc)
 	sc.layoutMemoryDialogs(env, gtx)

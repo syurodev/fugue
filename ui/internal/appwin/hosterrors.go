@@ -19,6 +19,12 @@ func hostErrorMessage(err error) string {
 	if errors.Is(err, client.ErrMemoryImportFileTooLarge) {
 		return "Import file exceeds the 32 MiB limit."
 	}
+	if capacity, ok := client.VendorCapacityOf(err); ok {
+		return capacityMessage(capacity)
+	}
+	if code, ok := client.VendorCodeOf(err); ok && code != "" {
+		return vendorErrorMessage(code, stripCodePrefix(err.Error(), code))
+	}
 	if code, ok := client.MemoryCodeOf(err); ok && code != "" {
 		if msg := memoryErrorMessage(code); msg != "" {
 			return msg
@@ -129,5 +135,20 @@ func workspacePathDeniedMessage(stripped string) string {
 		return "Folders inside the Fugue data directory cannot be added."
 	default:
 		return "This folder path is not allowed."
+	}
+}
+
+func vendorErrorMessage(code, stripped string) string {
+	switch code {
+	case "vendor.vault_locked":
+		return "The vault is locked. Unlock the vault to start a session."
+	case "vendor.invalid_profile":
+		return "The chosen model or effort is not valid for this vendor."
+	case "vendor.unsupported":
+		return "This vendor is unavailable or not installed."
+	case "vendor.workspace_mismatch":
+		return "The selected workspace or root is not valid."
+	default:
+		return stripped
 	}
 }

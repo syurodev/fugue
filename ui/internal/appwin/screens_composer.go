@@ -40,7 +40,7 @@ func (s *screens) applyComposerResult(r session.Result) {
 		}
 	case session.ResultProbe:
 		s.pendingProbe = false
-		s.composer.applyProbes(r.Probes)
+		s.composer.applyProbeResult(r.Probes, r.Err)
 		s.failure.applyProbe(r.Probes, r.Err)
 		if r.Err != nil {
 			s.fail(fmt.Errorf("probe the vendors: %w", r.Err))
@@ -65,7 +65,7 @@ func (s *screens) applyComposerResult(r session.Result) {
 		if s.workspaces.Generation(det.ID) == r.Generation {
 			delete(s.wsDetailReq, det.ID)
 		}
-		s.composer.start.reconcile(s)
+		s.reconcileDraft()
 		s.armViewerRead()
 	case session.ResultSessions, session.ResultPage, session.ResultItem:
 		// The list, page, and item-detail reads fold in applyResult.
@@ -116,12 +116,7 @@ func workspaceDetailFromClient(w *client.Workspace) *workspace.Detail {
 func (s *screens) applyPostResult(p session.PostResult) {
 	switch p.Kind {
 	case session.PostStart:
-		if p.Err != nil {
-			s.composer.start.startPosted(p.Err)
-			return
-		}
-		s.lastStarted = p.Started
-		s.composer.start.startPosted(nil)
+		s.composer.draftStartPosted(s, p)
 	case session.PostResume:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()

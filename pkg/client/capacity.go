@@ -1,5 +1,7 @@
 package client
 
+import "strings"
+
 // codeVendorCapacity is the public code of a start over the session cap.
 const codeVendorCapacity = "vendor.capacity"
 
@@ -34,4 +36,18 @@ func VendorCapacityOf(err error) (Capacity, bool) {
 		Limit:   int(detail.GetSessionLimit()),
 		Scope:   CapacityScope(detail.GetSessionLimitScope()),
 	}, true
+}
+
+// VendorCodeOf returns the public vendor.* error code carried by a failed
+// vendor RPC, if present.
+func VendorCodeOf(err error) (string, bool) {
+	detail, ok := errorDetailOf(err)
+	if !ok {
+		return "", false
+	}
+	code := detail.GetCode()
+	if !strings.HasPrefix(code, "vendor.") {
+		return "", false
+	}
+	return code, true
 }

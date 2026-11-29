@@ -75,7 +75,7 @@ func (s *screens) reconcileWorkspaceDialogs() {
 	s.closeDialogIfStale(s.dlg.rmRoot.dialog, s.dlg.rmRoot.wsID, false, hasDetail)
 	s.closeDialogIfStale(s.dlg.policy.dialog, s.dlg.policy.wsID, false, hasDetail)
 	if s.composer != nil {
-		s.composer.start.reconcile(s)
+		s.reconcileDraft()
 	}
 }
 
