@@ -65,8 +65,10 @@ func (h *workitemsHandler) ListWorkItems(
 		items = append(items, workItemSummaryToProto(&page.Items[i]))
 	}
 	return connect.NewResponse(&workitemsv1.ListWorkItemsResponse{
-		Items:      items,
-		NextCursor: page.NextCursor,
+		Items:         items,
+		NextCursor:    page.NextCursor,
+		PrReaderState: workItemPRReaderStateToProto(page.PRReaderState),
+		PrReaderHint:  page.PRReaderHint,
 	}), nil
 }
 
@@ -82,7 +84,11 @@ func (h *workitemsHandler) GetWorkItem(
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
-	return connect.NewResponse(&workitemsv1.GetWorkItemResponse{Item: workItemDetailToProto(&detail)}), nil
+	return connect.NewResponse(&workitemsv1.GetWorkItemResponse{
+		Item:          workItemDetailToProto(&detail),
+		PrReaderState: workItemPRReaderStateToProto(detail.PRReaderState),
+		PrReaderHint:  detail.PRReaderHint,
+	}), nil
 }
 
 func (h *workitemsHandler) CreateLocalWorkItem(
@@ -283,6 +289,25 @@ func (h *workitemsHandler) RestoreWorkItem(
 		(*app.WorkitemsService).RestoreWorkItem,
 		func(it *workitemsv1.WorkItem) *workitemsv1.RestoreWorkItemResponse {
 			return &workitemsv1.RestoreWorkItemResponse{Item: it}
+		},
+	)
+}
+
+func (h *workitemsHandler) RefreshWorkItems(
+	ctx context.Context,
+	req *connect.Request[workitemsv1.RefreshWorkItemsRequest],
+) (*connect.Response[workitemsv1.RefreshWorkItemsResponse], error) {
+	return callWorkitemsRPC(ctx, h,
+		func(callCtx context.Context, principal string, svc *app.WorkitemsService) (app.RefreshWorkItemsResult, error) {
+			return svc.RefreshWorkItems(callCtx, principal, req.Msg.GetItemIds())
+		},
+		func(res app.RefreshWorkItemsResult) *workitemsv1.RefreshWorkItemsResponse {
+			return &workitemsv1.RefreshWorkItemsResponse{
+				Scheduled:     res.Scheduled,
+				SkippedFresh:  res.SkippedFresh,
+				PrReaderState: workItemPRReaderStateToProto(res.PRReaderState),
+				PrReaderHint:  res.PRReaderHint,
+			}
 		},
 	)
 }

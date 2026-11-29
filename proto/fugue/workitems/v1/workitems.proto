@@ -63,6 +63,37 @@ enum WorkItemLinkState {
   WORK_ITEM_LINK_STATE_DISMISSED = 3;
 }
 
+// WorkItemPRReaderState reports the availability and auth status of the user's gh CLI.
+enum WorkItemPRReaderState {
+  WORK_ITEM_PR_READER_STATE_UNSPECIFIED = 0;
+  WORK_ITEM_PR_READER_STATE_OK = 1;
+  WORK_ITEM_PR_READER_STATE_GH_MISSING = 2;
+  WORK_ITEM_PR_READER_STATE_GH_LOGGED_OUT = 3;
+}
+
+// WorkItemCombinedCI summarizes statusCheckRollup across all PR checks.
+enum WorkItemCombinedCI {
+  WORK_ITEM_COMBINED_CI_UNSPECIFIED = 0;
+  WORK_ITEM_COMBINED_CI_NONE = 1;
+  WORK_ITEM_COMBINED_CI_SUCCESS = 2;
+  WORK_ITEM_COMBINED_CI_PENDING = 3;
+  WORK_ITEM_COMBINED_CI_FAILURE = 4;
+}
+
+// WorkItemPullRequest holds cached GitHub PR metadata and combined CI status for one PR.
+// Title is omitted while the vault is locked.
+message WorkItemPullRequest {
+  string repo = 1;
+  int32 number = 2;
+  string url = 3;
+  string title = 4;
+  string state = 5;
+  bool draft = 6;
+  string review_decision = 7;
+  WorkItemCombinedCI combined_ci = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
 // WorkItemSnapshot holds the latest Jira snapshot for a Jira work item.
 message WorkItemSnapshot {
   WorkItemSnapshotSource source = 1;
@@ -146,6 +177,7 @@ message WorkItemSummary {
   bool vault_locked = 13;
   string title = 14;
   WorkItemSnapshot snapshot = 15;
+  repeated WorkItemPullRequest pull_requests = 16;
 }
 
 // WorkItem is the full view of a work item returned by GetWorkItem and mutations.
@@ -170,6 +202,7 @@ message WorkItem {
   repeated WorkItemStep steps = 18;
   WorkItemNote note = 19;
   repeated SessionPlan session_plans = 20;
+  repeated WorkItemPullRequest pull_requests = 21;
 }
 
 message ListWorkItemsRequest {
@@ -184,6 +217,8 @@ message ListWorkItemsRequest {
 message ListWorkItemsResponse {
   repeated WorkItemSummary items = 1;
   string next_cursor = 2;
+  WorkItemPRReaderState pr_reader_state = 3;
+  string pr_reader_hint = 4;
 }
 
 message GetWorkItemRequest {
@@ -192,6 +227,8 @@ message GetWorkItemRequest {
 
 message GetWorkItemResponse {
   WorkItem item = 1;
+  WorkItemPRReaderState pr_reader_state = 2;
+  string pr_reader_hint = 3;
 }
 
 message CreateLocalWorkItemRequest {
@@ -288,6 +325,17 @@ message RestoreWorkItemResponse {
   WorkItem item = 1;
 }
 
+message RefreshWorkItemsRequest {
+  repeated string item_ids = 1;
+}
+
+message RefreshWorkItemsResponse {
+  repeated string scheduled = 1;
+  repeated string skipped_fresh = 2;
+  WorkItemPRReaderState pr_reader_state = 3;
+  string pr_reader_hint = 4;
+}
+
 // WorkItemService exposes task-hub work item operations to local principals (task-hub §9).
 service WorkItemService {
   rpc ListWorkItems(ListWorkItemsRequest) returns (ListWorkItemsResponse);
@@ -301,4 +349,5 @@ service WorkItemService {
   rpc SetLocalStatus(SetLocalStatusRequest) returns (SetLocalStatusResponse);
   rpc ArchiveWorkItem(ArchiveWorkItemRequest) returns (ArchiveWorkItemResponse);
   rpc RestoreWorkItem(RestoreWorkItemRequest) returns (RestoreWorkItemResponse);
+  rpc RefreshWorkItems(RefreshWorkItemsRequest) returns (RefreshWorkItemsResponse);
 }

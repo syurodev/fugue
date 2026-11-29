@@ -20,10 +20,23 @@ type SessionPlan struct {
 	Steps     []SessionPlanStep
 }
 
-// WorkItemDetail is the GetWorkItem view including read-only linked session plans.
+// WorkItemDetail is the GetWorkItem view including read-only linked session plans
+// and cached GitHub pull requests.
 type WorkItemDetail struct {
 	WorkItem
-	SessionPlans []SessionPlan
+	SessionPlans  []SessionPlan
+	PullRequests  []WorkItemPullRequest
+	PRReaderState WorkItemPRReaderState
+	PRReaderHint  string
+}
+
+// WorkItemListResult is one page of ListWorkItems results with cached PRs and
+// the host's gh reader state.
+type WorkItemListResult struct {
+	Items         []WorkItemSummary
+	NextCursor    string
+	PRReaderState WorkItemPRReaderState
+	PRReaderHint  string
 }
 
 type (
@@ -61,6 +74,12 @@ type (
 	WorkItemLinkState = workitems.LinkState
 	// WorkItemLinkInput re-exports workitems.LinkInput for Host API transport mapping.
 	WorkItemLinkInput = workitems.LinkInput
+	// WorkItemPullRequest re-exports workitems.PullRequest for Host API transport mapping.
+	WorkItemPullRequest = workitems.PullRequest
+	// WorkItemPRReaderState re-exports workitems.PRReaderState for Host API transport mapping.
+	WorkItemPRReaderState = workitems.PRReaderState
+	// WorkItemCombinedCI re-exports workitems.CombinedCI for Host API transport mapping.
+	WorkItemCombinedCI = workitems.CombinedCI
 )
 
 // Work item kind, status, view, snapshot source, and link enum constants re-exported for hostapi.
@@ -95,4 +114,13 @@ const (
 	WorkItemLinkStateLinked    = workitems.LinkStateLinked
 	WorkItemLinkStateSuggested = workitems.LinkStateSuggested
 	WorkItemLinkStateDismissed = workitems.LinkStateDismissed
+
+	WorkItemPRReaderStateOK          = workitems.PRReaderStateOK
+	WorkItemPRReaderStateGHMissing   = workitems.PRReaderStateGHMissing
+	WorkItemPRReaderStateGHLoggedOut = workitems.PRReaderStateGHLoggedOut
+
+	WorkItemCombinedCINone    = workitems.CombinedCINone
+	WorkItemCombinedCISuccess = workitems.CombinedCISuccess
+	WorkItemCombinedCIPending = workitems.CombinedCIPending
+	WorkItemCombinedCIFailure = workitems.CombinedCIFailure
 )

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/clock"
@@ -61,6 +62,11 @@ type HostDeps struct {
 	// OCRBinary overrides the Open Code Review (`ocr`) binary path; empty
 	// resolves `ocr` on PATH at host startup.
 	OCRBinary string
+	// GHBinary overrides the GitHub CLI (`gh`) binary path; empty resolves
+	// `gh` on PATH at host startup.
+	GHBinary string
+	// GHTimeout overrides the per-invocation gh CLI timeout (default 10s).
+	GHTimeout time.Duration
 	// TestFugueTools registers Fugue MCP tools for tests only. The fugue
 	// binary never sets it, so a normal host serves none of them.
 	TestFugueTools []*FugueTool

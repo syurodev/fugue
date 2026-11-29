@@ -66,6 +66,9 @@ const (
 	// WorkItemServiceRestoreWorkItemProcedure is the fully-qualified name of the WorkItemService's
 	// RestoreWorkItem RPC.
 	WorkItemServiceRestoreWorkItemProcedure = "/fugue.workitems.v1.WorkItemService/RestoreWorkItem"
+	// WorkItemServiceRefreshWorkItemsProcedure is the fully-qualified name of the WorkItemService's
+	// RefreshWorkItems RPC.
+	WorkItemServiceRefreshWorkItemsProcedure = "/fugue.workitems.v1.WorkItemService/RefreshWorkItems"
 )
 
 // WorkItemServiceClient is a client for the fugue.workitems.v1.WorkItemService service.
@@ -81,6 +84,7 @@ type WorkItemServiceClient interface {
 	SetLocalStatus(context.Context, *connect.Request[v1.SetLocalStatusRequest]) (*connect.Response[v1.SetLocalStatusResponse], error)
 	ArchiveWorkItem(context.Context, *connect.Request[v1.ArchiveWorkItemRequest]) (*connect.Response[v1.ArchiveWorkItemResponse], error)
 	RestoreWorkItem(context.Context, *connect.Request[v1.RestoreWorkItemRequest]) (*connect.Response[v1.RestoreWorkItemResponse], error)
+	RefreshWorkItems(context.Context, *connect.Request[v1.RefreshWorkItemsRequest]) (*connect.Response[v1.RefreshWorkItemsResponse], error)
 }
 
 // NewWorkItemServiceClient constructs a client for the fugue.workitems.v1.WorkItemService service.
@@ -160,6 +164,12 @@ func NewWorkItemServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(workItemServiceMethods.ByName("RestoreWorkItem")),
 			connect.WithClientOptions(opts...),
 		),
+		refreshWorkItems: connect.NewClient[v1.RefreshWorkItemsRequest, v1.RefreshWorkItemsResponse](
+			httpClient,
+			baseURL+WorkItemServiceRefreshWorkItemsProcedure,
+			connect.WithSchema(workItemServiceMethods.ByName("RefreshWorkItems")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -176,6 +186,7 @@ type workItemServiceClient struct {
 	setLocalStatus      *connect.Client[v1.SetLocalStatusRequest, v1.SetLocalStatusResponse]
 	archiveWorkItem     *connect.Client[v1.ArchiveWorkItemRequest, v1.ArchiveWorkItemResponse]
 	restoreWorkItem     *connect.Client[v1.RestoreWorkItemRequest, v1.RestoreWorkItemResponse]
+	refreshWorkItems    *connect.Client[v1.RefreshWorkItemsRequest, v1.RefreshWorkItemsResponse]
 }
 
 // ListWorkItems calls fugue.workitems.v1.WorkItemService.ListWorkItems.
@@ -233,6 +244,11 @@ func (c *workItemServiceClient) RestoreWorkItem(ctx context.Context, req *connec
 	return c.restoreWorkItem.CallUnary(ctx, req)
 }
 
+// RefreshWorkItems calls fugue.workitems.v1.WorkItemService.RefreshWorkItems.
+func (c *workItemServiceClient) RefreshWorkItems(ctx context.Context, req *connect.Request[v1.RefreshWorkItemsRequest]) (*connect.Response[v1.RefreshWorkItemsResponse], error) {
+	return c.refreshWorkItems.CallUnary(ctx, req)
+}
+
 // WorkItemServiceHandler is an implementation of the fugue.workitems.v1.WorkItemService service.
 type WorkItemServiceHandler interface {
 	ListWorkItems(context.Context, *connect.Request[v1.ListWorkItemsRequest]) (*connect.Response[v1.ListWorkItemsResponse], error)
@@ -246,6 +262,7 @@ type WorkItemServiceHandler interface {
 	SetLocalStatus(context.Context, *connect.Request[v1.SetLocalStatusRequest]) (*connect.Response[v1.SetLocalStatusResponse], error)
 	ArchiveWorkItem(context.Context, *connect.Request[v1.ArchiveWorkItemRequest]) (*connect.Response[v1.ArchiveWorkItemResponse], error)
 	RestoreWorkItem(context.Context, *connect.Request[v1.RestoreWorkItemRequest]) (*connect.Response[v1.RestoreWorkItemResponse], error)
+	RefreshWorkItems(context.Context, *connect.Request[v1.RefreshWorkItemsRequest]) (*connect.Response[v1.RefreshWorkItemsResponse], error)
 }
 
 // NewWorkItemServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -321,6 +338,12 @@ func NewWorkItemServiceHandler(svc WorkItemServiceHandler, opts ...connect.Handl
 		connect.WithSchema(workItemServiceMethods.ByName("RestoreWorkItem")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workItemServiceRefreshWorkItemsHandler := connect.NewUnaryHandler(
+		WorkItemServiceRefreshWorkItemsProcedure,
+		svc.RefreshWorkItems,
+		connect.WithSchema(workItemServiceMethods.ByName("RefreshWorkItems")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.workitems.v1.WorkItemService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorkItemServiceListWorkItemsProcedure:
@@ -345,6 +368,8 @@ func NewWorkItemServiceHandler(svc WorkItemServiceHandler, opts ...connect.Handl
 			workItemServiceArchiveWorkItemHandler.ServeHTTP(w, r)
 		case WorkItemServiceRestoreWorkItemProcedure:
 			workItemServiceRestoreWorkItemHandler.ServeHTTP(w, r)
+		case WorkItemServiceRefreshWorkItemsProcedure:
+			workItemServiceRefreshWorkItemsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -396,4 +421,8 @@ func (UnimplementedWorkItemServiceHandler) ArchiveWorkItem(context.Context, *con
 
 func (UnimplementedWorkItemServiceHandler) RestoreWorkItem(context.Context, *connect.Request[v1.RestoreWorkItemRequest]) (*connect.Response[v1.RestoreWorkItemResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workitems.v1.WorkItemService.RestoreWorkItem is not implemented"))
+}
+
+func (UnimplementedWorkItemServiceHandler) RefreshWorkItems(context.Context, *connect.Request[v1.RefreshWorkItemsRequest]) (*connect.Response[v1.RefreshWorkItemsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workitems.v1.WorkItemService.RefreshWorkItems is not implemented"))
 }

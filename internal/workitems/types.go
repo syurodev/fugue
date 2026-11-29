@@ -149,8 +149,9 @@ type WorkItemSummary struct {
 	UpdatedAt      time.Time
 	VaultLocked    bool
 
-	Title    string
-	Snapshot *Snapshot
+	Title        string
+	Snapshot     *Snapshot
+	PullRequests []PullRequest
 }
 
 // Key returns the human-readable key for the item.

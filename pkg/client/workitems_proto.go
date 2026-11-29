@@ -210,6 +210,7 @@ func workItemSummaryFromProto(w *workitemsv1.WorkItemSummary) WorkItemSummary {
 		VaultLocked:    w.GetVaultLocked(),
 		Title:          w.GetTitle(),
 		Snapshot:       workItemSnapshotFromProto(w.GetSnapshot()),
+		PullRequests:   workItemPRsFromProto(w.GetPullRequests()),
 	}
 }
 
@@ -263,6 +264,7 @@ func workItemFromProto(w *workitemsv1.WorkItem) WorkItem {
 		Steps:          steps,
 		Note:           note,
 		SessionPlans:   sessionPlansFromProto(w.GetSessionPlans()),
+		PullRequests:   workItemPRsFromProto(w.GetPullRequests()),
 	}
 }
 
@@ -288,4 +290,61 @@ func sessionPlansFromProto(in []*workitemsv1.SessionPlan) []SessionPlan {
 		})
 	}
 	return plans
+}
+
+func workItemPRReaderStateFromProto(s workitemsv1.WorkItemPRReaderState) string {
+	switch s {
+	case workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_OK:
+		return WorkItemPRReaderStateOK
+	case workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_GH_MISSING:
+		return WorkItemPRReaderStateGHMissing
+	case workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_GH_LOGGED_OUT:
+		return WorkItemPRReaderStateGHLoggedOut
+	case workitemsv1.WorkItemPRReaderState_WORK_ITEM_PR_READER_STATE_UNSPECIFIED:
+		return ""
+	default:
+		return ""
+	}
+}
+
+func workItemCombinedCIFromProto(ci workitemsv1.WorkItemCombinedCI) string {
+	switch ci {
+	case workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_NONE:
+		return WorkItemCombinedCINone
+	case workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_SUCCESS:
+		return WorkItemCombinedCISuccess
+	case workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_PENDING:
+		return WorkItemCombinedCIPending
+	case workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_FAILURE:
+		return WorkItemCombinedCIFailure
+	case workitemsv1.WorkItemCombinedCI_WORK_ITEM_COMBINED_CI_UNSPECIFIED:
+		return ""
+	default:
+		return ""
+	}
+}
+
+func workItemPRsFromProto(in []*workitemsv1.WorkItemPullRequest) []WorkItemPullRequest {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]WorkItemPullRequest, 0, len(in))
+	for _, p := range in {
+		var updatedAt time.Time
+		if p.GetUpdatedAt() != nil {
+			updatedAt = p.GetUpdatedAt().AsTime()
+		}
+		out = append(out, WorkItemPullRequest{
+			Repo:           p.GetRepo(),
+			Number:         p.GetNumber(),
+			URL:            p.GetUrl(),
+			Title:          p.GetTitle(),
+			State:          p.GetState(),
+			Draft:          p.GetDraft(),
+			ReviewDecision: p.GetReviewDecision(),
+			CombinedCI:     workItemCombinedCIFromProto(p.GetCombinedCi()),
+			UpdatedAt:      updatedAt,
+		})
+	}
+	return out
 }

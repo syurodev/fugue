@@ -22,6 +22,7 @@ import (
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 	"github.com/syurodev/fugue/internal/vendoradapter/codex"
 	"github.com/syurodev/fugue/internal/vendorstore"
+	"github.com/syurodev/fugue/internal/workitems"
 )
 
 // initVendor composes the vendor runtime on the host store: the vault (locked
@@ -54,18 +55,18 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 		return errors.Join(errcode.Wrap(errcode.Internal, "recover vendor sessions", recErr), vs.Close())
 	}
 	reapLeftoverVendorProcesses(ctx, identities, deps)
-	if werr := initWorkItems(hp, store, v, deps); werr != nil {
-		return errors.Join(werr, vs.Close())
+	wiObs, prRefresher, err := initWorkItemsSubsystem(base, hp, store, vs, v, deps)
+	if err != nil {
+		return errors.Join(err, vs.Close())
 	}
-	wiObs := newWorkItemsObserver(base, hp.rt.workitems, hp.rt.workspaces, vs, v)
 	transcripts, err := initTranscriptsAndSecrets(base, hp, store, vs, v, deps, wiObs)
 	if err != nil {
-		return errors.Join(err, wiObs.Stop(), vs.Close())
+		return errors.Join(err, prRefresher.Stop(), wiObs.Stop(), vs.Close())
 	}
 	hp.rt.workitemsService.SetTranscripts(transcripts)
 	sessions, err := composeVendorSessions(ctx, base, hp, vs, transcripts, v, deps)
 	if err != nil {
-		return errors.Join(err, transcripts.Close(), vs.Close())
+		return errors.Join(err, prRefresher.Stop(), wiObs.Stop(), transcripts.Close(), vs.Close())
 	}
 	hp.vault = v
 	hp.vaultRef.Store(v)
@@ -83,12 +84,31 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 		}
 		// Stops run on the host's lifetime context without its cancellation,
 		// so a host close never skips the F9.2 stop order.
-		err := errors.Join(budgetErr, sessions.CloseAll(context.WithoutCancel(base)), wiObs.Stop(), transcripts.Close(), vs.Close())
+		err := errors.Join(budgetErr, sessions.CloseAll(context.WithoutCancel(base)), prRefresher.Stop(), wiObs.Stop(), transcripts.Close(), vs.Close())
 		hp.rt.sessionTools.tokens.revokeAll()
 		hp.rt.sessionTools.endAllSessions()
 		return err
 	}
 	return nil
+}
+
+func initWorkItemsSubsystem(
+	base context.Context,
+	hp *HostProcess,
+	store *storage.Store,
+	vs *vendorstore.Store,
+	v *vault.Service,
+	deps *HostDeps,
+) (*workItemsObserver, *workItemsPRRefresher, error) {
+	if werr := initWorkItems(hp, store, v, deps); werr != nil {
+		return nil, nil, werr
+	}
+	wiObs := newWorkItemsObserver(base, hp.rt.workitems, hp.rt.workspaces, vs, v)
+	ghEnv := process.FilterEnv(deps.VendorHostEnv, workitems.GHEnvAllowlist(), nil, nil)
+	ghRunner := workitems.NewExecGHRunner(deps.GHBinary, ghEnv, deps.GHTimeout)
+	prRefresher := newWorkItemsPRRefresher(base, hp.rt.workitems, hp.rt.workspaces, deps.Clock, workitems.NewGHPRReader(ghRunner), wiObs)
+	hp.rt.workitemsService.SetPRRefresher(prRefresher)
+	return wiObs, prRefresher, nil
 }
 
 func registerVendorVaultGuard(hp *HostProcess, v *vault.Service) func() {

@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -27,6 +26,7 @@ const (
 	WorkItemEventStatusUpdated   = "work_item_status_updated"
 	WorkItemEventArchived        = "work_item_archived"
 	WorkItemEventRestored        = "work_item_restored"
+	WorkItemEventPRUpdated       = "work_item_pr_updated"
 )
 
 // Public workitems Host API error codes (task-hub §9).
@@ -154,6 +154,7 @@ type WorkItemSummary struct {
 	VaultLocked    bool
 	Title          string
 	Snapshot       *WorkItemSnapshot
+	PullRequests   []WorkItemPullRequest
 }
 
 // WorkItem is the full view of a work item.
@@ -178,12 +179,17 @@ type WorkItem struct {
 	Steps          []WorkItemStep
 	Note           *WorkItemNote
 	SessionPlans   []SessionPlan
+	PullRequests   []WorkItemPullRequest
+	PRReaderState  string
+	PRReaderHint   string
 }
 
 // WorkItemListPage is one page of ListWorkItems results.
 type WorkItemListPage struct {
-	Items      []WorkItemSummary
-	NextCursor string
+	Items         []WorkItemSummary
+	NextCursor    string
+	PRReaderState string
+	PRReaderHint  string
 }
 
 // ListWorkItemsInput carries ListWorkItems filters.
@@ -228,50 +234,6 @@ type SetWorkItemRootsInput struct {
 	Roots            []WorkItemRootInput
 }
 
-// WorkItemsSnapshotItem is one item in the `workitems` topic snapshot.
-type WorkItemsSnapshotItem struct {
-	ItemID         string    `json:"item_id"`
-	Kind           string    `json:"kind"`
-	Key            string    `json:"key"`
-	WorkspaceID    string    `json:"workspace_id"`
-	StatusCategory string    `json:"status_category"`
-	Archived       bool      `json:"archived"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	Title          string    `json:"title,omitempty"`
-}
-
-// WorkItemsSnapshot is the `workitems` topic snapshot payload.
-type WorkItemsSnapshot struct {
-	VaultLocked bool                    `json:"vault_locked"`
-	Items       []WorkItemsSnapshotItem `json:"items"`
-}
-
-// WorkItemsEvent is the metadata-only payload of a `workitems` topic event.
-type WorkItemsEvent struct {
-	ItemID      string    `json:"item_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	Kind        string    `json:"kind"`
-	At          time.Time `json:"at"`
-}
-
-// DecodeWorkItemsSnapshot decodes a `workitems` topic snapshot JSON payload.
-func DecodeWorkItemsSnapshot(payload []byte) (WorkItemsSnapshot, error) {
-	var out WorkItemsSnapshot
-	if err := json.Unmarshal(payload, &out); err != nil {
-		return WorkItemsSnapshot{}, fmt.Errorf("decode workitems snapshot: %w", err)
-	}
-	return out, nil
-}
-
-// DecodeWorkItemsEvent decodes a `workitems` topic event JSON payload.
-func DecodeWorkItemsEvent(payload []byte) (WorkItemsEvent, error) {
-	var out WorkItemsEvent
-	if err := json.Unmarshal(payload, &out); err != nil {
-		return WorkItemsEvent{}, fmt.Errorf("decode workitems event: %w", err)
-	}
-	return out, nil
-}
-
 // WorkitemsCodeOf returns the public code carried in a failed workitems RPC error,
 // for example workitems.revision_conflict.
 func WorkitemsCodeOf(err error) (string, bool) {
@@ -304,8 +266,10 @@ func (c *Client) ListWorkItems(ctx context.Context, in *ListWorkItemsInput) (Wor
 		items = append(items, workItemSummaryFromProto(it))
 	}
 	return WorkItemListPage{
-		Items:      items,
-		NextCursor: res.Msg.GetNextCursor(),
+		Items:         items,
+		NextCursor:    res.Msg.GetNextCursor(),
+		PRReaderState: workItemPRReaderStateFromProto(res.Msg.GetPrReaderState()),
+		PRReaderHint:  res.Msg.GetPrReaderHint(),
 	}, nil
 }
 
@@ -316,7 +280,10 @@ func (c *Client) GetWorkItem(ctx context.Context, itemID string) (WorkItem, erro
 	if err != nil {
 		return WorkItem{}, fmt.Errorf("get work item: %w", err)
 	}
-	return workItemFromProto(res.Msg.GetItem()), nil
+	out := workItemFromProto(res.Msg.GetItem())
+	out.PRReaderState = workItemPRReaderStateFromProto(res.Msg.GetPrReaderState())
+	out.PRReaderHint = res.Msg.GetPrReaderHint()
+	return out, nil
 }
 
 // CreateLocalWorkItem creates a local work item with command_id idempotency.
