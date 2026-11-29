@@ -119,6 +119,7 @@ type VendorService struct {
 	tokens           *sessionTokens
 	bridge           vendor.Bridge
 	accounts         *vendor.Accounts
+	models           *vendorModelsCache
 	logger           *slog.Logger
 	warnedMu         sync.Mutex
 	warnedVersion    map[string]string

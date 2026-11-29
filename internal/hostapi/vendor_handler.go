@@ -203,6 +203,27 @@ func (h *vendorHandler) ListCommands(ctx context.Context, req *connect.Request[v
 	return connect.NewResponse(response), nil
 }
 
+func (h *vendorHandler) ListVendorModels(ctx context.Context, req *connect.Request[vendorsv1.ListVendorModelsRequest]) (*connect.Response[vendorsv1.ListVendorModelsResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view, err := svc.ListModels(ctx, principal, vendorName(req.Msg.Vendor), req.Msg.AccountId, req.Msg.Refresh)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	out := &vendorsv1.ListVendorModelsResponse{
+		UnavailableReason: view.UnavailableReason,
+		Refreshing:        view.Refreshing,
+	}
+	for i := range view.Models {
+		out.Models = append(out.Models, &vendorsv1.VendorModel{
+			Id: view.Models[i].ID, Label: view.Models[i].Label, IsDefault: view.Models[i].IsDefault,
+		})
+	}
+	return connect.NewResponse(out), nil
+}
+
 // vendorName maps the enum to the app's vendor name; an unspecified value
 // maps to the empty name, which the service rejects as unsupported.
 func vendorName(v vendorsv1.Vendor) string {

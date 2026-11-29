@@ -199,6 +199,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 		sessions: sessions, store: vs, adapter: adapter, adapters: adapters, vault: v, workspaces: hp.rt.workspaces.domain,
 		ids: deps.IDs, hostEnv: deps.VendorHostEnv, ops: newVendorOps(deps.Clock, hp.rt.goTask),
 		tokens: tokens, bridge: deps.Bridge, accounts: accounts,
+		models: newVendorModelsCache(deps.Clock, hp.rt.goTask),
 	}
 	hp.wireTeamDispatch(ctx, base, vs, sessions, accounts, v, deps)
 	hp.rt.accountsService, err = newAccountsService(accounts, hp.rt.vendors, hp.rt.hub, accountsServiceDeps{
@@ -348,6 +349,10 @@ func buildVendorAdapters(deps *HostDeps) (*claude.Adapter, map[string]vendor.Ada
 	if xdgDir != "" {
 		claudeOpts = append(claudeOpts, claude.WithXDGRuntimeDir(xdgDir))
 	}
+	// Model listings (FUG-125) run in a neutral directory under the data dir,
+	// never in a workspace: no project .mcp.json or CLAUDE.md is read.
+	listingDir := filepath.Join(deps.DataDir, "vendor-listing")
+	claudeOpts = append(claudeOpts, claude.WithListingDir(listingDir))
 	claudeAdapter := claude.NewAdapter(deps.VendorHostEnv, claudeOpts...)
 
 	codexOpts := []codex.Option{
@@ -365,8 +370,9 @@ func buildVendorAdapters(deps *HostDeps) (*claude.Adapter, map[string]vendor.Ada
 	if xdgDir != "" {
 		codexOpts = append(codexOpts, codex.WithXDGRuntimeDir(xdgDir))
 	}
+	codexOpts = append(codexOpts, codex.WithListingDir(listingDir))
 	codexAdapter := codex.NewAdapter(deps.VendorHostEnv, codexOpts...)
-	agyAdapter := buildAgyAdapter(deps, systemdProbe, xdgDir)
+	agyAdapter := buildAgyAdapter(deps, systemdProbe, xdgDir, listingDir)
 
 	return claudeAdapter, map[string]vendor.Adapter{
 		VendorClaude: claudeAdapter,
@@ -375,11 +381,12 @@ func buildVendorAdapters(deps *HostDeps) (*claude.Adapter, map[string]vendor.Ada
 	}
 }
 
-func buildAgyAdapter(deps *HostDeps, systemdProbe *process.SystemdProbe, xdgDir string) *agy.Adapter {
+func buildAgyAdapter(deps *HostDeps, systemdProbe *process.SystemdProbe, xdgDir, listingDir string) *agy.Adapter {
 	opts := []agy.Option{
 		agy.WithClock(deps.Clock),
 		agy.WithIDs(deps.IDs),
 		agy.WithSystemdProbe(systemdProbe),
+		agy.WithListingDir(listingDir),
 	}
 	bin := deps.AgyBinary
 	if bin == "" {
