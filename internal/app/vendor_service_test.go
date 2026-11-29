@@ -299,22 +299,23 @@ func TestVendorResumeIsBoundToTheSessionWorkspace(t *testing.T) {
 
 func TestVendorSessionViewCarriesProfileAndRootName(t *testing.T) {
 	t.Parallel()
+	const profileModel = "claude-sonnet-4-5"
 	f := newVendorServiceFixture(t)
 	started, err := f.svc.Start(t.Context(), testAppPrincipal, &StartVendorSession{
 		CommandID: "profile-start", Vendor: VendorClaude, WorkspaceID: f.ws, RootName: testRootName,
-		Profile: VendorProfile{Model: "claude-sonnet-4-5", Effort: "high"},
+		Profile: VendorProfile{Model: profileModel, Effort: carryoverHigh},
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if started.Model != "claude-sonnet-4-5" || started.Effort != "high" || started.RootName != testRootName {
+	if started.Model != profileModel || started.Effort != carryoverHigh || started.RootName != testRootName {
 		t.Fatalf("started view = %+v, want model/effort/root_name", started)
 	}
 	views, _, err := f.svc.List(t.Context(), testAppPrincipal)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(views) != 1 || views[0].Model != "claude-sonnet-4-5" || views[0].Effort != "high" || views[0].RootName != testRootName {
+	if len(views) != 1 || views[0].Model != profileModel || views[0].Effort != carryoverHigh || views[0].RootName != testRootName {
 		t.Fatalf("list views = %+v, want model/effort/root_name", views)
 	}
 }

@@ -121,10 +121,8 @@ type screens struct {
 	// refreshed when the session's commands revision advances (§9).
 	commands        map[string]*session.Commands
 	pendingCommands map[string]bool
-	// pendingWorkspaces marks the start flow's workspace list read, and
-	// pendingProbe the capability probe a changed vendor list armed.
-	pendingWorkspaces bool
-	pendingProbe      bool
+	// pendingProbe tracks the capability probe a changed vendor list armed.
+	pendingProbe bool
 	// lastStarted is the session the composer last asked to start, opened
 	// as soon as the topic announces it.
 	lastStarted string

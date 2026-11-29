@@ -122,7 +122,7 @@ func packagedIcons() []packagedIcon {
 		{"sun", "Sun"},
 		{"moon", "Moon"},
 		{"list-filter", "ListFilter"},
-		{"cpu", "Cpu"},
+		{"cpu", "CPU"},
 		{"chevrons-up-down", "ChevronsUpDown"},
 	}
 }

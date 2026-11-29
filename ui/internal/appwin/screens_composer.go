@@ -46,7 +46,6 @@ func (s *screens) applyComposerResult(r session.Result) {
 			s.fail(fmt.Errorf("probe the vendors: %w", r.Err))
 		}
 	case session.ResultWorkspaces:
-		s.pendingWorkspaces = false
 		if r.Err != nil {
 			s.fail(fmt.Errorf("list the workspaces: %w", r.Err))
 			return
@@ -165,9 +164,6 @@ func (s *screens) commandsFor(id string) *session.Commands {
 // menu shows as loading.
 func (s *screens) commandsPending(id string) bool { return s.pendingCommands[id] }
 
-// workspacesPending reports the start flow's workspace list read in flight.
-func (s *screens) workspacesPending() bool { return s.pendingWorkspaces }
-
 // requestCommands reads a session's commands once per trigger.
 func (s *screens) requestCommands(id string) {
 	if s.pendingCommands[id] {
@@ -175,15 +171,6 @@ func (s *screens) requestCommands(id string) {
 	}
 	s.pendingCommands[id] = true
 	s.fetcher.RequestCommands(id)
-}
-
-// requestWorkspaces reads the workspace list once per trigger.
-func (s *screens) requestWorkspaces() {
-	if s.pendingWorkspaces {
-		return
-	}
-	s.pendingWorkspaces = true
-	s.wsReads.RequestWorkspaces()
 }
 
 // requestWorkspace reads one workspace's detail if no read at the current
@@ -207,7 +194,9 @@ func (s *screens) probeMissingVendors() {
 	if s.pendingProbe {
 		return
 	}
-	for _, sess := range s.sidebar.List() {
+	sessions := s.sidebar.List()
+	for i := range sessions {
+		sess := &sessions[i]
 		if sess.Vendor != "" && !s.composer.knowsVendor(sess.Vendor) {
 			s.pendingProbe = true
 			s.fetcher.RequestProbe()
@@ -223,8 +212,9 @@ func (s *screens) probeMissingVendors() {
 // session again reopens it.
 func (s *screens) prune() {
 	known := map[string]bool{}
-	for _, sess := range s.sidebar.List() {
-		known[sess.ID] = true
+	sessions := s.sidebar.List()
+	for i := range sessions {
+		known[sessions[i].ID] = true
 	}
 	s.releaseSlotSessions(known)
 	if !known[s.open] {

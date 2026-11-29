@@ -149,13 +149,14 @@ func wsGroups(sessions []session.Session, workspaces []workspace.Summary) ([]wsG
 		groups = append(groups, wsGroup{ws: ws})
 	}
 	var other []session.Session
-	for _, sess := range sessions {
+	for idx := range sessions {
+		sess := &sessions[idx]
 		i, ok := byWS[sess.WorkspaceID]
 		if !ok {
-			other = append(other, sess)
+			other = append(other, *sess)
 			continue
 		}
-		groups[i].sessions = append(groups[i].sessions, sess)
+		groups[i].sessions = append(groups[i].sessions, *sess)
 	}
 	return groups, other
 }

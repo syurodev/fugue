@@ -688,11 +688,15 @@ func TestVendorAgyPromptStreamAndCancel(t *testing.T) {
 
 func TestVendorSessionCarriesModelEffortAndRootName(t *testing.T) {
 	t.Parallel()
+	const (
+		wantModel  = "fake-model"
+		wantEffort = "high"
+	)
 	v := startVendorHost(t, true)
 	wsID := v.workspaceWithRoot(t, t.TempDir())
 	started := v.start(t, "profile-fields-1", wsID)
-	if started.Model != "fake-model" || started.Effort != "high" || started.RootName != "main" {
-		t.Fatalf("StartSession session = %+v, want model=fake-model effort=high root_name=main", started)
+	if started.Model != wantModel || started.Effort != wantEffort || started.RootName != workspaceTestMainRoot {
+		t.Fatalf("StartSession session = %+v, want model=%s effort=%s root_name=%s", started, wantModel, wantEffort, workspaceTestMainRoot)
 	}
 	listRes, err := v.vendors.ListSessions(t.Context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
 	if err != nil {
@@ -702,8 +706,8 @@ func TestVendorSessionCarriesModelEffortAndRootName(t *testing.T) {
 		t.Fatalf("sessions = %+v, want 1", listRes.Msg.Sessions)
 	}
 	got := listRes.Msg.Sessions[0]
-	if got.Model != "fake-model" || got.Effort != "high" || got.RootName != "main" {
-		t.Fatalf("ListSessions[0] = %+v, want model=fake-model effort=high root_name=main", got)
+	if got.Model != wantModel || got.Effort != wantEffort || got.RootName != workspaceTestMainRoot {
+		t.Fatalf("ListSessions[0] = %+v, want model=%s effort=%s root_name=%s", got, wantModel, wantEffort, workspaceTestMainRoot)
 	}
 	probeRes, err := v.vendors.ProbeVendors(t.Context(), connect.NewRequest(&vendorsv1.ProbeVendorsRequest{}))
 	if err != nil {

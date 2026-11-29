@@ -16,7 +16,8 @@ import (
 // supports it.
 func (s *screens) sessionRows(env *kit.Env, sessions []session.Session) []layout.FlexChild {
 	rows := make([]layout.FlexChild, 0, len(sessions)*2)
-	for i, sess := range sessions {
+	for i := range sessions {
+		sess := sessions[i]
 		if i > 0 {
 			rows = append(rows, spacerH(theme.SpaceXXS))
 		}

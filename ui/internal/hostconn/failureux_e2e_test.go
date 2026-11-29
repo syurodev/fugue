@@ -350,9 +350,9 @@ func currentSession(t *testing.T, ctx context.Context, c *client.Client, id stri
 	if err != nil {
 		t.Fatalf("list the sessions: %v", err)
 	}
-	for _, s := range list.Sessions {
-		if s.ID == id {
-			return s, true
+	for i := range list.Sessions {
+		if list.Sessions[i].ID == id {
+			return list.Sessions[i], true
 		}
 	}
 	return client.Session{}, false

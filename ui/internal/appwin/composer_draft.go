@@ -155,15 +155,17 @@ func (s *screens) reconcileDraft() {
 func (s *screens) lastUsedWorkspaceID() string {
 	var best session.Session
 	var hasBest bool
-	for _, sess := range s.sidebar.List() {
+	sessions := s.sidebar.List()
+	for i := range sessions {
+		sess := &sessions[i]
 		if sess.WorkspaceID == "" {
 			continue
 		}
 		if _, ok := s.workspaces.Lookup(sess.WorkspaceID); !ok {
 			continue
 		}
-		if !hasBest || sessionSortTime(sess) >= sessionSortTime(best) {
-			best = sess
+		if !hasBest || sessionSortTime(sess) >= sessionSortTime(&best) {
+			best = *sess
 			hasBest = true
 		}
 	}
@@ -184,39 +186,47 @@ func (c *composer) applyDraftDefaults(sc *screens, wsID string) {
 	d.rootSel = ""
 
 	if latest, ok := latestWorkspaceSession(sc, wsID); ok {
-		if latest.Vendor != "" && c.vendorDisabledReason(sc, latest.Vendor) == "" {
-			d.vendor = latest.Vendor
-			d.model = latest.Model
-			if c.caps[d.vendor].Effort {
-				d.effort = latest.Effort
-			}
-		}
-		d.rootSel = latest.RootName
+		c.applyLatestSessionDefaults(sc, d, &latest)
 	}
-	if d.vendor == client.VendorClaude && c.vendorDisabledReason(sc, d.vendor) != "" {
-		for _, v := range knownVendors() {
-			if c.vendorDisabledReason(sc, v) == "" {
-				d.vendor = v
-				break
-			}
-		}
-	}
+	d.vendor = c.fallbackUsableVendor(sc, d.vendor)
 	d.modelField.SetText(d.model)
-	roots := usableWorkspaceRoots(sc, wsID)
-	if len(roots) > 1 {
-		valid := false
-		for _, r := range roots {
-			if r.Name == d.rootSel {
-				valid = true
-				break
-			}
+	d.rootSel = pickDefaultRoot(sc, wsID, d.rootSel)
+}
+
+func (c *composer) applyLatestSessionDefaults(sc *screens, d *draftSession, latest *session.Session) {
+	if latest.Vendor != "" && c.vendorDisabledReason(sc, latest.Vendor) == "" {
+		d.vendor = latest.Vendor
+		d.model = latest.Model
+		if c.caps[d.vendor].Effort {
+			d.effort = latest.Effort
 		}
-		if !valid {
-			d.rootSel = roots[0].Name
-		}
-	} else {
-		d.rootSel = ""
 	}
+	d.rootSel = latest.RootName
+}
+
+func (c *composer) fallbackUsableVendor(sc *screens, current string) string {
+	if current != client.VendorClaude || c.vendorDisabledReason(sc, current) == "" {
+		return current
+	}
+	for _, v := range knownVendors() {
+		if c.vendorDisabledReason(sc, v) == "" {
+			return v
+		}
+	}
+	return current
+}
+
+func pickDefaultRoot(sc *screens, wsID, preferred string) string {
+	roots := usableWorkspaceRoots(sc, wsID)
+	if len(roots) <= 1 {
+		return ""
+	}
+	for _, r := range roots {
+		if r.Name == preferred {
+			return preferred
+		}
+	}
+	return roots[0].Name
 }
 
 func latestWorkspaceSession(sc *screens, wsID string) (session.Session, bool) {
@@ -225,12 +235,14 @@ func latestWorkspaceSession(sc *screens, wsID string) (session.Session, bool) {
 	}
 	var best session.Session
 	var found bool
-	for _, sess := range sc.sidebar.List() {
+	sessions := sc.sidebar.List()
+	for i := range sessions {
+		sess := &sessions[i]
 		if sess.WorkspaceID != wsID {
 			continue
 		}
-		if !found || sessionSortTime(sess) >= sessionSortTime(best) {
-			best = sess
+		if !found || sessionSortTime(sess) >= sessionSortTime(&best) {
+			best = *sess
 			found = true
 		}
 	}
@@ -254,7 +266,7 @@ func pausedAccountLabel(acc client.Account) string {
 	if until := formatPausedUntil(acc.PausedUntil); until != "" {
 		return "Paused until " + until
 	}
-	return "Paused"
+	return "Account paused"
 }
 
 // vendorDisabledReason reports why vendor cannot be picked in the draft model
@@ -308,31 +320,41 @@ func (c *composer) recentModels(sc *screens, wsID, vendor string) []string {
 	if wsID == "" || vendor == "" {
 		return nil
 	}
-	var matching []session.Session
-	for _, s := range sc.sidebar.List() {
-		if s.WorkspaceID == wsID && s.Vendor == vendor && strings.TrimSpace(s.Model) != "" {
-			matching = append(matching, s)
-		}
-	}
-	// Sort descending by UpdatedAt/CreatedAt preserving relative order on ties.
-	for i := 1; i < len(matching); i++ {
-		for j := i; j > 0 && sessionSortTime(matching[j]) > sessionSortTime(matching[j-1]); j-- {
-			matching[j], matching[j-1] = matching[j-1], matching[j]
-		}
-	}
+	matching := collectVendorModels(sc.sidebar.List(), wsID, vendor)
+	sortSessionsNewest(matching)
 	seen := make(map[string]bool, 5)
 	out := make([]string, 0, 5)
-	for _, s := range matching {
-		if seen[s.Model] {
+	for i := range matching {
+		m := matching[i].Model
+		if seen[m] {
 			continue
 		}
-		seen[s.Model] = true
-		out = append(out, s.Model)
+		seen[m] = true
+		out = append(out, m)
 		if len(out) == 5 {
 			break
 		}
 	}
 	return out
+}
+
+func collectVendorModels(sessions []session.Session, wsID, vendor string) []session.Session {
+	var out []session.Session
+	for i := range sessions {
+		s := &sessions[i]
+		if s.WorkspaceID == wsID && s.Vendor == vendor && strings.TrimSpace(s.Model) != "" {
+			out = append(out, *s)
+		}
+	}
+	return out
+}
+
+func sortSessionsNewest(sessions []session.Session) {
+	for i := 1; i < len(sessions); i++ {
+		for j := i; j > 0 && sessionSortTime(&sessions[j]) > sessionSortTime(&sessions[j-1]); j-- {
+			sessions[j], sessions[j-1] = sessions[j-1], sessions[j]
+		}
+	}
 }
 
 // submitDraft starts the session on first send. A second send while a start
@@ -386,43 +408,39 @@ func (c *composer) draftStartPosted(sc *screens, p session.PostResult) {
 		return
 	}
 	prompt := d.pendingPrompt
-	sess := p.StartedSession
-	if sess.ID == "" {
-		sess.ID = p.Started
-	}
-	if sess.Vendor == "" {
-		sess.Vendor = d.vendor
-	}
-	if sess.WorkspaceID == "" {
-		sess.WorkspaceID = d.wsID
-	}
-	if sess.Model == "" {
-		sess.Model = strings.TrimSpace(d.model)
-	}
-	if sess.Effort == "" && c.draftShowsEffort() && d.effort != effortDefaultID {
-		sess.Effort = d.effort
-	}
-	if sess.RootName == "" {
-		sess.RootName = d.resolvedRootName(sc)
-	}
-	if sess.State == "" {
-		sess.State = stateStarting
-	}
-	sc.sidebar.Upsert(session.Session{
-		ID:          sess.ID,
-		Vendor:      sess.Vendor,
-		State:       sess.State,
-		CreatedAt:   sess.CreatedAt,
-		UpdatedAt:   sess.UpdatedAt,
-		WorkspaceID: sess.WorkspaceID,
-		Model:       sess.Model,
-		Effort:      sess.Effort,
-		RootName:    sess.RootName,
-	})
+	sess := c.startedSessionRecord(sc, &p)
+	sc.sidebar.Upsert(&sess)
 	sc.closeDraft()
 	sc.openSession(sess.ID)
 	if prompt != "" {
 		c.poster.Send(sess.ID, prompt)
 		sc.armTurnAnchor(sess.ID)
 	}
+}
+
+func (c *composer) startedSessionRecord(sc *screens, p *session.PostResult) session.Session {
+	d := c.draft
+	s := p.StartedSession
+	out := session.Session{
+		ID:          fallbackStr(s.ID, p.Started),
+		Vendor:      fallbackStr(s.Vendor, d.vendor),
+		State:       fallbackStr(s.State, stateStarting),
+		CreatedAt:   s.CreatedAt,
+		UpdatedAt:   s.UpdatedAt,
+		WorkspaceID: fallbackStr(s.WorkspaceID, d.wsID),
+		Model:       fallbackStr(s.Model, strings.TrimSpace(d.model)),
+		Effort:      s.Effort,
+		RootName:    fallbackStr(s.RootName, d.resolvedRootName(sc)),
+	}
+	if out.Effort == "" && c.draftShowsEffort() && d.effort != effortDefaultID {
+		out.Effort = d.effort
+	}
+	return out
+}
+
+func fallbackStr(v, fb string) string {
+	if v != "" {
+		return v
+	}
+	return fb
 }

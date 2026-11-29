@@ -101,8 +101,8 @@ func (s *Sidebar) ApplySnapshot(payload []byte) error {
 func (s *Sidebar) ApplyList(list client.SessionList) {
 	byID := make(map[string]*Session, len(list.Sessions))
 	order := make([]string, 0, len(list.Sessions))
-	for _, sess := range list.Sessions {
-		v := sess
+	for i := range list.Sessions {
+		v := &list.Sessions[i]
 		byID[v.ID] = &Session{
 			ID: v.ID, Vendor: v.Vendor, State: v.State,
 			WaitingReason: v.WaitingReason, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
@@ -163,13 +163,13 @@ func (s *Sidebar) Lookup(id string) (Session, bool) {
 
 // Upsert inserts or updates one session in the sidebar immediately (for
 // example when StartSession returns before the created topic frame arrives).
-func (s *Sidebar) Upsert(sess Session) {
-	if sess.ID == "" {
+func (s *Sidebar) Upsert(sess *Session) {
+	if sess == nil || sess.ID == "" {
 		return
 	}
 	if _, ok := s.byID[sess.ID]; !ok {
 		s.order = append(s.order, sess.ID)
 	}
-	copySess := sess
+	copySess := *sess
 	s.byID[sess.ID] = &copySess
 }

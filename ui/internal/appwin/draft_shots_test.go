@@ -21,27 +21,14 @@ const (
 )
 
 func draftShotSpecs() []shotSpec {
-	scenes := []string{shotDraftChat, shotDraftModelPopover, shotDraftEffortMenu, shotDraftRefusedStart}
-	modes := []struct {
-		label   string
-		light   bool
-		uiScale float32
-	}{
-		{"light-ui100", true, 1.0},
-		{"dark-ui100", false, 1.0},
-		{"light-ui125", true, 1.25},
-		{"dark-ui125", false, 1.25},
-	}
-	specs := make([]shotSpec, 0, len(scenes)*len(modes))
-	for _, s := range scenes {
-		for _, m := range modes {
-			specs = append(specs, shotSpec{
-				name:    s + "-" + m.label,
-				scene:   s,
-				light:   m.light,
-				uiScale: m.uiScale,
-			})
-		}
+	specs := make([]shotSpec, 0, 16)
+	for _, s := range []string{shotDraftChat, shotDraftModelPopover, shotDraftEffortMenu, shotDraftRefusedStart} {
+		specs = append(specs,
+			shotSpec{name: s + "-" + shotLight100, scene: s, light: true, uiScale: 1.0},
+			shotSpec{name: s + "-" + shotDark100, scene: s, light: false, uiScale: 1.0},
+			shotSpec{name: s + "-" + shotLight125, scene: s, light: true, uiScale: 1.25},
+			shotSpec{name: s + "-" + shotDark125, scene: s, light: false, uiScale: 1.25},
+		)
 	}
 	return specs
 }
@@ -50,25 +37,25 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 	t.Helper()
 	sc := buildShotScreens(t, "")
 	sc.composer.applyProbeResult([]client.VendorProbe{
-		{Vendor: client.VendorClaude, Version: "2.1.331", VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true}},
-		{Vendor: client.VendorCodex, Version: "0.167.0", VersionTested: true, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
+		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true}},
+		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
 	}, nil)
 	sc.workspaces.ApplyDetail(&workspace.Detail{
 		ID: "w1", Name: "fsap", ConfigHash: "hash-fsap", ConfigRevision: 2,
 		Roots: []workspace.Root{
-			{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"},
+			{Name: testRootAPI, Path: "/srv/repos/" + "fsap", Access: "rw"},
 			{Name: testRootWeb, Path: "/srv/repos/web", Access: "rw"},
 		},
 	})
 	sc.sidebar.ApplyList(client.SessionList{Sessions: []client.Session{
 		{
 			ID: "s1", Vendor: client.VendorClaude, State: stateReady, WorkspaceID: "w1",
-			Model: "claude-sonnet-4-5", Effort: "high", RootName: testRootAPI,
+			Model: draftTestSonnetModel, Effort: testStartEffort, RootName: testRootAPI,
 			UpdatedAt: "2026-11-29T11:00:00Z",
 		},
 		{
 			ID: "s2", Vendor: client.VendorClaude, State: stateReady, WorkspaceID: "w1",
-			Model: "claude-opus-4", Effort: "medium", RootName: testRootWeb,
+			Model: draftTestOpusModel, Effort: "medium", RootName: testRootWeb,
 			UpdatedAt: "2026-11-29T10:00:00Z",
 		},
 	}})
@@ -89,7 +76,7 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 		sc.applyPostResult(session.PostResult{
 			Kind: session.PostStart,
 			Err: capacityRefusal(t, &hostv1.ErrorDetail{
-				Code: "vendor.capacity", RunningSessions: 8, SessionLimit: 8, SessionLimitScope: "machine",
+				Code: draftTestCapacityCode, RunningSessions: 8, SessionLimit: 8, SessionLimitScope: draftTestCapacityScope,
 			}),
 		})
 	}

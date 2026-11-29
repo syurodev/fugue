@@ -22,11 +22,11 @@ func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec
 	h.env.UIScale = spec.uiScale
 	h.env.ReducedMotion = true
 
-	size := image.Pt(640, 80)
+	size := image.Pt(kitShotWidth, 80)
 	items := []ComposerChipItem{
 		{
 			State: NewComposerChipState(),
-			Props: ComposerChipProps{Icon: IconCpu, Label: "Claude: sonnet", TrailingIcon: IconChevronsUpDown},
+			Props: ComposerChipProps{Icon: IconCPU, Label: "Claude: sonnet", TrailingIcon: IconChevronsUpDown},
 		},
 		{
 			State: NewComposerChipState(),
@@ -38,7 +38,7 @@ func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec
 		},
 		{
 			State: NewComposerChipState(),
-			Props: ComposerChipProps{Icon: IconCpu, Label: "Claude: opus", ReadOnly: true},
+			Props: ComposerChipProps{Icon: IconCPU, Label: "Claude: opus", ReadOnly: true},
 		},
 	}
 
@@ -70,5 +70,5 @@ func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec
 
 func TestComposerChipShotsRender(t *testing.T) {
 	t.Parallel()
-	verifyKitShotSet(t, "composerchip", 640, 80, renderComposerChipShot)
+	verifyKitShotSet(t, "composerchip", 80, renderComposerChipShot)
 }

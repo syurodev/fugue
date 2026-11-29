@@ -38,7 +38,7 @@ func (p *pages) composerChipSpecs() []struct {
 		{
 			label: "interactive (model)",
 			props: kit.ComposerChipProps{
-				Icon:         kit.IconCpu,
+				Icon:         kit.IconCPU,
 				Label:        "Claude: sonnet",
 				TrailingIcon: kit.IconChevronsUpDown,
 			},
@@ -46,7 +46,7 @@ func (p *pages) composerChipSpecs() []struct {
 		{
 			label: "active (open)",
 			props: kit.ComposerChipProps{
-				Icon:         kit.IconCpu,
+				Icon:         kit.IconCPU,
 				Label:        "Claude: opus",
 				TrailingIcon: kit.IconChevronsUpDown,
 				Active:       true,
@@ -71,7 +71,7 @@ func (p *pages) composerChipSpecs() []struct {
 		{
 			label: "read-only (after start)",
 			props: kit.ComposerChipProps{
-				Icon:     kit.IconCpu,
+				Icon:     kit.IconCPU,
 				Label:    "Claude: sonnet",
 				ReadOnly: true,
 				Tooltip:  "Fixed for this session — start a new session to change it",
@@ -87,10 +87,11 @@ func (p *pages) composerChipSpecBlock(gtx *layout.Context, dry bool) image.Point
 	w := min(gtx.Constraints.Max.X, gtx.Dp(theme.MainSlotMinWidth))
 
 	y := line + gap
-	for i, sp := range p.composerChipSpecs() {
+	for i := range p.composerChipSpecs() {
+		sp := p.composerChipSpecs()[i]
 		st := p.cc.chips[i]
 		sz := measure(gtx, func(gtx *layout.Context) image.Point {
-			return st.Measure(p.env, gtx, sp.props).Size
+			return st.Measure(p.env, gtx, &sp.props).Size
 		})
 		if !dry {
 			p.caption(gtx, image.Pt(0, y), sp.label, c.FgSubtle)
@@ -104,7 +105,7 @@ func (p *pages) composerChipSpecBlock(gtx *layout.Context, dry bool) image.Point
 				tag: st.Tag(),
 				box: sz,
 				lay: func(gtx *layout.Context) {
-					if _, err := st.Layout(p.env, gtx, pr); err != nil && p.err == nil {
+					if _, err := st.Layout(p.env, gtx, &pr); err != nil && p.err == nil {
 						p.err = err
 					}
 				},

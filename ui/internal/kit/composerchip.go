@@ -62,44 +62,37 @@ type chipBoxSpec struct {
 	textMaxW int
 }
 
-func computeChipBox(env *Env, gtx *layout.Context, p ComposerChipProps) chipBoxSpec {
+func chipGapsWidth(gap, leadPx, trailPx, labelW int) int {
+	extra := 0
+	if leadPx > 0 && labelW > 0 {
+		extra += gap
+	}
+	if trailPx > 0 && (labelW > 0 || leadPx > 0) {
+		extra += gap
+	}
+	return extra
+}
+
+func iconDim(gtx *layout.Context, name IconName, size unit.Dp) int {
+	if name == "" {
+		return 0
+	}
+	return gtx.Dp(size)
+}
+
+func computeChipBox(env *Env, gtx *layout.Context, p *ComposerChipProps) chipBoxSpec {
 	padX := gtx.Dp(theme.SpaceMD)
 	gap := gtx.Dp(theme.SpaceXS)
 	h := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
-	leadPx := 0
-	if p.Icon != "" {
-		leadPx = gtx.Dp(theme.IconSM)
-	}
-	trailPx := 0
-	if p.TrailingIcon != "" {
-		trailPx = gtx.Dp(theme.IconXS)
-	}
+	leadPx := iconDim(gtx, p.Icon, theme.IconSM)
+	trailPx := iconDim(gtx, p.TrailingIcon, theme.IconXS)
 	single := measureLabel(env, gtx, theme.TypeSmall(), p.Label)
-	cw := single.X
-	if leadPx > 0 {
-		cw += leadPx
-		if single.X > 0 {
-			cw += gap
-		}
-	}
-	if trailPx > 0 {
-		cw += trailPx
-		if single.X > 0 || leadPx > 0 {
-			cw += gap
-		}
-	}
-	w := max(cw+2*padX, gtx.Dp(theme.HitMin))
+	fixed := 2*padX + leadPx + trailPx + chipGapsWidth(gap, leadPx, trailPx, single.X)
+	w := max(single.X+fixed, gtx.Dp(theme.HitMin))
 	textMaxW := single.X
 	if gtx.Constraints.Max.X > 0 && gtx.Constraints.Max.X < 1<<20 && w > gtx.Constraints.Max.X {
 		w = max(gtx.Constraints.Max.X, gtx.Dp(theme.HitMin))
-		used := 2*padX + leadPx + trailPx
-		if leadPx > 0 && single.X > 0 {
-			used += gap
-		}
-		if trailPx > 0 && (single.X > 0 || leadPx > 0) {
-			used += gap
-		}
-		textMaxW = max(w-used, 0)
+		textMaxW = max(w-fixed, 0)
 	}
 	return chipBoxSpec{
 		w: w, h: h, padX: padX, gap: gap,
@@ -108,7 +101,7 @@ func computeChipBox(env *Env, gtx *layout.Context, p ComposerChipProps) chipBoxS
 }
 
 // Measure returns the chip's box without drawing or touching the input source.
-func (s *ComposerChipState) Measure(env *Env, gtx *layout.Context, p ComposerChipProps) layout.Dimensions {
+func (s *ComposerChipState) Measure(env *Env, gtx *layout.Context, p *ComposerChipProps) layout.Dimensions {
 	spec := computeChipBox(env, gtx, p)
 	return layout.Dimensions{
 		Size:     image.Pt(spec.w, spec.h),
@@ -118,7 +111,7 @@ func (s *ComposerChipState) Measure(env *Env, gtx *layout.Context, p ComposerChi
 
 // Layout draws the chip at the current offset and reports whether it was
 // clicked this frame (UK-06). ReadOnly and Disabled chips never report clicks.
-func (s *ComposerChipState) Layout(env *Env, gtx *layout.Context, p ComposerChipProps) (bool, error) {
+func (s *ComposerChipState) Layout(env *Env, gtx *layout.Context, p *ComposerChipProps) (bool, error) {
 	if p.Label == "" && p.AccessibleLabel == "" {
 		return false, errComposerChipEmptyLabel
 	}
@@ -154,7 +147,7 @@ func (s *ComposerChipState) Layout(env *Env, gtx *layout.Context, p ComposerChip
 	return clicked, nil
 }
 
-func (s *ComposerChipState) layoutReadOnly(env *Env, gtx *layout.Context, r image.Rectangle, radius int, spec chipBoxSpec, p ComposerChipProps) error {
+func (s *ComposerChipState) layoutReadOnly(env *Env, gtx *layout.Context, r image.Rectangle, radius int, spec chipBoxSpec, p *ComposerChipProps) error {
 	if !p.Disabled {
 		s.trackReadOnlyHover(gtx, r)
 	} else {
@@ -199,7 +192,7 @@ func (s *ComposerChipState) trackReadOnlyHover(gtx *layout.Context, r image.Rect
 	}
 }
 
-func (s *ComposerChipState) drawContent(env *Env, gtx *layout.Context, spec chipBoxSpec, p ComposerChipProps, fg, iconCol color.NRGBA) error {
+func (s *ComposerChipState) drawContent(env *Env, gtx *layout.Context, spec chipBoxSpec, p *ComposerChipProps, fg, iconCol color.NRGBA) error {
 	x := spec.padX
 	if p.Icon != "" {
 		y := (spec.h - spec.leadPx) / 2
@@ -269,20 +262,20 @@ func ComposerChipRow(env *Env, gtx *layout.Context, items []ComposerChipItem) (i
 	children := make([]layout.FlexChild, 0, len(items)*2)
 	for i := range items {
 		idx := i
-		item := items[idx]
+		item := &items[idx]
 		if idx > 0 {
 			children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(theme.SpaceXS)}.Layout))
 		}
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			local := gtx
-			clicked, err := item.State.Layout(env, &local, item.Props)
+			clicked, err := item.State.Layout(env, &local, &item.Props)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
 			if clicked && clickedIdx < 0 {
 				clickedIdx = idx
 			}
-			return item.State.Measure(env, &local, item.Props)
+			return item.State.Measure(env, &local, &item.Props)
 		}))
 	}
 	layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx, children...)

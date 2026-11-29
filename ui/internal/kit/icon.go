@@ -81,7 +81,7 @@ const (
 	IconSun            IconName = "sun"
 	IconMoon           IconName = "moon"
 	IconListFilter     IconName = "list-filter"
-	IconCpu            IconName = "cpu"
+	IconCPU            IconName = "cpu"
 	IconChevronsUpDown IconName = "chevrons-up-down"
 )
 
@@ -145,7 +145,7 @@ func pathOf(n IconName) (string, error) {
 		IconSun:            icondata.Sun,
 		IconMoon:           icondata.Moon,
 		IconListFilter:     icondata.ListFilter,
-		IconCpu:            icondata.Cpu,
+		IconCPU:            icondata.CPU,
 		IconChevronsUpDown: icondata.ChevronsUpDown,
 	}
 	if p, ok := paths[n]; ok {

@@ -17,15 +17,15 @@ func TestComposerChipInteractiveClickAndKeyboard(t *testing.T) {
 	h := newHarness(t)
 	st := NewComposerChipState()
 	props := ComposerChipProps{
-		Icon:         IconCpu,
+		Icon:         IconCPU,
 		Label:        "Claude: sonnet",
 		TrailingIcon: IconChevronsUpDown,
 	}
 
 	var dims layout.Dimensions
 	runFrame(t, h, func(gtx *layout.Context) {
-		dims = st.Measure(h.env, gtx, props)
-		if _, err := st.Layout(h.env, gtx, props); err != nil {
+		dims = st.Measure(h.env, gtx, &props)
+		if _, err := st.Layout(h.env, gtx, &props); err != nil {
 			t.Fatalf("layout chip: %v", err)
 		}
 	})
@@ -38,7 +38,7 @@ func TestComposerChipInteractiveClickAndKeyboard(t *testing.T) {
 	var clicked bool
 	runFrame(t, h, func(gtx *layout.Context) {
 		var err error
-		clicked, err = st.Layout(h.env, gtx, props)
+		clicked, err = st.Layout(h.env, gtx, &props)
 		if err != nil {
 			t.Fatalf("layout chip after click: %v", err)
 		}
@@ -49,7 +49,7 @@ func TestComposerChipInteractiveClickAndKeyboard(t *testing.T) {
 
 	// Keyboard Enter activates when focused.
 	runFrame(t, h, func(gtx *layout.Context) {
-		if _, err := st.Layout(h.env, gtx, props); err != nil {
+		if _, err := st.Layout(h.env, gtx, &props); err != nil {
 			t.Fatalf("layout chip for focus: %v", err)
 		}
 		gtx.Execute(key.FocusCmd{Tag: st.Tag()})
@@ -59,7 +59,7 @@ func TestComposerChipInteractiveClickAndKeyboard(t *testing.T) {
 	h.router.Queue(key.Event{Name: key.NameReturn, State: key.Release})
 	runFrame(t, h, func(gtx *layout.Context) {
 		var err error
-		clicked, err = st.Layout(h.env, gtx, props)
+		clicked, err = st.Layout(h.env, gtx, &props)
 		if err != nil {
 			t.Fatalf("layout chip on Return: %v", err)
 		}
@@ -74,15 +74,15 @@ func TestComposerChipDisabledIgnoresClick(t *testing.T) {
 	h := newHarness(t)
 	st := NewComposerChipState()
 	props := ComposerChipProps{
-		Icon:     IconCpu,
+		Icon:     IconCPU,
 		Label:    "Claude",
 		Disabled: true,
 	}
 
 	var dims layout.Dimensions
 	runFrame(t, h, func(gtx *layout.Context) {
-		dims = st.Measure(h.env, gtx, props)
-		if _, err := st.Layout(h.env, gtx, props); err != nil {
+		dims = st.Measure(h.env, gtx, &props)
+		if _, err := st.Layout(h.env, gtx, &props); err != nil {
 			t.Fatalf("layout disabled chip: %v", err)
 		}
 	})
@@ -91,7 +91,7 @@ func TestComposerChipDisabledIgnoresClick(t *testing.T) {
 	var clicked bool
 	runFrame(t, h, func(gtx *layout.Context) {
 		var err error
-		clicked, err = st.Layout(h.env, gtx, props)
+		clicked, err = st.Layout(h.env, gtx, &props)
 		if err != nil {
 			t.Fatalf("layout disabled chip after click: %v", err)
 		}
@@ -107,7 +107,7 @@ func TestComposerChipReadOnlyIgnoresClickAndShowsTooltipOnHover(t *testing.T) {
 	st := NewComposerChipState()
 	const tip = "Fixed for this session — start a new session to change it"
 	props := ComposerChipProps{
-		Icon:     IconCpu,
+		Icon:     IconCPU,
 		Label:    "Claude: opus",
 		ReadOnly: true,
 		Tooltip:  tip,
@@ -115,8 +115,8 @@ func TestComposerChipReadOnlyIgnoresClickAndShowsTooltipOnHover(t *testing.T) {
 
 	var dims layout.Dimensions
 	runFrame(t, h, func(gtx *layout.Context) {
-		dims = st.Measure(h.env, gtx, props)
-		if _, err := st.Layout(h.env, gtx, props); err != nil {
+		dims = st.Measure(h.env, gtx, &props)
+		if _, err := st.Layout(h.env, gtx, &props); err != nil {
 			t.Fatalf("layout readonly chip: %v", err)
 		}
 	})
@@ -126,7 +126,7 @@ func TestComposerChipReadOnlyIgnoresClickAndShowsTooltipOnHover(t *testing.T) {
 	var clicked bool
 	runFrame(t, h, func(gtx *layout.Context) {
 		var err error
-		clicked, err = st.Layout(h.env, gtx, props)
+		clicked, err = st.Layout(h.env, gtx, &props)
 		if err != nil {
 			t.Fatalf("layout readonly chip after click: %v", err)
 		}
@@ -139,14 +139,14 @@ func TestComposerChipReadOnlyIgnoresClickAndShowsTooltipOnHover(t *testing.T) {
 	pos := f32.Pt(float32(dims.Size.X/2), float32(dims.Size.Y/2))
 	h.router.Queue(pointer.Event{Kind: pointer.Move, Position: pos})
 	runFrame(t, h, func(gtx *layout.Context) {
-		if _, err := st.Layout(h.env, gtx, props); err != nil {
+		if _, err := st.Layout(h.env, gtx, &props); err != nil {
 			t.Fatalf("layout readonly chip on hover start: %v", err)
 		}
 	})
 
 	h.now = h.now.Add(500 * time.Millisecond)
 	runFrame(t, h, func(gtx *layout.Context) {
-		if _, err := st.Layout(h.env, gtx, props); err != nil {
+		if _, err := st.Layout(h.env, gtx, &props); err != nil {
 			t.Fatalf("layout readonly chip after 500ms: %v", err)
 		}
 	})

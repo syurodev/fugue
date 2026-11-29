@@ -96,7 +96,7 @@ func usableWorkspaceRoots(sc *screens, wsID string) []workspace.Root {
 	return roots
 }
 
-func sessionSortTime(s session.Session) string {
+func sessionSortTime(s *session.Session) string {
 	if s.UpdatedAt != "" {
 		return s.UpdatedAt
 	}

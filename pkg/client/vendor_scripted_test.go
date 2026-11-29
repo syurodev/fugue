@@ -170,7 +170,8 @@ func TestStartSessionMapsTheWireSessionAndMintsTheVendorEnum(t *testing.T) {
 	t.Parallel()
 	fake := &vendorFake{}
 	c := serveVendorFake(t, fake)
-	sess, err := c.StartSession(testCtx(t), "start-1", client.VendorClaude, "ws", testRoot, client.SessionProfile{Model: testModel, Effort: "high"})
+	const wantEffort = "high"
+	sess, err := c.StartSession(testCtx(t), "start-1", client.VendorClaude, "ws", testRoot, client.SessionProfile{Model: testModel, Effort: wantEffort})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +348,7 @@ func TestWorkspaceReadsMapTheRootsAndTheFlags(t *testing.T) {
 				Id: testWorkspaceID, Name: testWorkspaceName,
 				ConfigHash: "hash-ws-1", ConfigRevision: 3,
 				Roots: []*workspacev1.Root{
-					{Name: "main", Path: "/repo", Access: "rw"},
+					{Name: testRoot, Path: "/repo", Access: "rw"},
 					{Name: testMissingRoot, Path: "/gone", Missing: true},
 				},
 				PendingPolicyConfirmation: true,
