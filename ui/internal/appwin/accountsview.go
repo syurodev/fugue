@@ -18,6 +18,7 @@ type accountCardWidgets struct {
 	card          *kit.CardState
 	stateTag      *kit.TagState
 	loginBtn      *kit.ButtonState
+	retryBtn      *kit.ButtonState
 	cancelBtn     *kit.ButtonState
 	dismissBtn    *kit.ButtonState
 	submitCodeBtn *kit.ButtonState
@@ -34,7 +35,11 @@ type accountCardWidgets struct {
 // lands, it occupies the right pane when selected from the sidebar or toggled
 // with Ctrl/Cmd+Shift+A.
 type accountsView struct {
+	// refreshing is a check of every vendor in flight; checking holds the
+	// vendors with a single-vendor check (Retry) in flight.
 	refreshing       bool
+	checking         map[string]bool
+	drawn, wasDrawn  bool
 	listErr          string
 	openErr          string
 	openURL          func(string) error
@@ -54,7 +59,14 @@ func newAccountsView() *accountsView {
 		errBanner:        kit.NewBannerState(),
 		scroll:           kit.NewScrollAreaState(),
 		cards:            map[string]*accountCardWidgets{},
+		checking:         map[string]bool{},
 	}
+}
+
+// beginFrame rotates the drawn marker, so layout can tell the frame that
+// opens the pane from the frames that keep it open.
+func (v *accountsView) beginFrame() {
+	v.wasDrawn, v.drawn = v.drawn, false
 }
 
 func (v *accountsView) widgetsFor(vendor string) *accountCardWidgets {
@@ -65,6 +77,7 @@ func (v *accountsView) widgetsFor(vendor string) *accountCardWidgets {
 		card:          kit.NewCardState(),
 		stateTag:      kit.NewTagState(),
 		loginBtn:      kit.NewButtonState(),
+		retryBtn:      kit.NewButtonState(),
 		cancelBtn:     kit.NewButtonState(),
 		dismissBtn:    kit.NewButtonState(),
 		submitCodeBtn: kit.NewButtonState(),
@@ -109,8 +122,10 @@ func (s *screens) applyAccountsResults(results []accounts.Result) {
 	for i := range results {
 		res := &results[i]
 		switch res.Kind {
-		case accounts.OpListAccounts:
-			s.accountsView.refreshing = false
+		case accounts.OpListAccounts, accounts.OpCheckAccounts:
+			if res.Kind == accounts.OpCheckAccounts {
+				s.accountsView.finishCheck(res.Vendor)
+			}
 			if res.Err != nil {
 				s.accountsView.listErr = res.Err.Error()
 				continue
@@ -127,16 +142,49 @@ func (s *screens) applyAccountsResults(results []accounts.Result) {
 	}
 }
 
+// finishCheck ends the in-flight check of vendor, or of every vendor for "".
+func (v *accountsView) finishCheck(vendor string) {
+	if vendor == "" {
+		v.refreshing = false
+		return
+	}
+	delete(v.checking, vendor)
+}
+
+// requestRefreshAccounts checks every vendor's login. The old chips stay until
+// the host answers; only the Refresh icon spins.
 func (s *screens) requestRefreshAccounts() {
 	if s.accountsWorker == nil || s.accountsView.refreshing {
 		return
 	}
 	s.accountsView.refreshing = true
-	req := accounts.Request{Kind: accounts.OpListAccounts}
+	req := accounts.Request{Kind: accounts.OpCheckAccounts}
 	s.accountsWorker.Do(&req)
 }
 
+// requestCheckVendor checks one vendor's login, for the Retry button.
+func (s *screens) requestCheckVendor(vendor string) {
+	if s.accountsWorker == nil || s.accountsView.checking[vendor] {
+		return
+	}
+	s.accountsView.checking[vendor] = true
+	req := accounts.Request{Kind: accounts.OpCheckAccounts, Vendor: vendor}
+	s.accountsWorker.Do(&req)
+}
+
+// checkOnOpen checks every vendor when the pane opens, if the newest check is
+// older than accountStaleAfter. It runs on the frame that opens the pane only,
+// so a failed check never re-runs by itself.
+func (v *accountsView) checkOnOpen(sc *screens, now time.Time) {
+	v.drawn = true
+	if v.wasDrawn || !accountsStale(sc.accounts.NewestCheck(), now) {
+		return
+	}
+	sc.requestRefreshAccounts()
+}
+
 func (v *accountsView) layout(gtx *layout.Context, env *kit.Env, sc *screens) {
+	v.checkOnOpen(sc, gtx.Now)
 	layoutSlotContent(gtx, env, func(gtx *layout.Context) layout.Dimensions {
 		return v.layoutBody(gtx, env, sc)
 	})
@@ -217,18 +265,26 @@ const (
 
 func (v *accountsView) layoutAccountCard(gtx *layout.Context, env *kit.Env, sc *screens, acc *client.Account) layout.Dimensions {
 	w := v.widgetsFor(acc.Vendor)
+	chip := accountLoginChip(acc, gtx.Now, v.refreshing || v.checking[acc.Vendor], v.listErr != "")
 	local := *gtx
 	local.Constraints.Min.X = local.Constraints.Max.X
 	dims, _, err := w.card.Layout(env, &local, kit.CardProps{Padding: accountCardPadding}, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-				d := v.layoutCardHeader(gtx, env, sc, w, acc)
+				d := v.layoutCardHeader(gtx, env, sc, w, acc, &chip)
 				w.headerH = d.Size.Y
 				return d
 			}),
 			spacerH(accountHeaderGap),
 		}
-		children = append(children, layoutQuotaWindows(env, w, acc, gtx.Now)...)
+		if chip.Hint != "" {
+			children = append(children, rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+				tok, col := accountWindowLabelStyle(env.Th)
+				return kit.Paragraph(env, gtx, tok, col, chip.Hint)
+			}))
+		} else {
+			children = append(children, layoutQuotaWindows(env, w, acc, gtx.Now)...)
+		}
 		if login, ok := sc.accounts.Login(acc.Vendor); ok && (login.Active() || login.State == client.LoginStateFailed) {
 			children = append(children, v.layoutLoginSection(env, sc, w, acc.Vendor, &login)...)
 		}
@@ -238,18 +294,32 @@ func (v *accountsView) layoutAccountCard(gtx *layout.Context, env *kit.Env, sc *
 	return dims
 }
 
-func (v *accountsView) layoutCardHeader(gtx *layout.Context, env *kit.Env, sc *screens, w *accountCardWidgets, acc *client.Account) layout.Dimensions {
+func (v *accountsView) layoutCardHeader(gtx *layout.Context, env *kit.Env, sc *screens, w *accountCardWidgets, acc *client.Account, chip *loginChip) layout.Dimensions {
 	vendorTok, vendorCol := accountVendorNameStyle(env.Th)
-	login, hasLogin := sc.accounts.Login(acc.Vendor)
-	running := hasLogin && login.Active()
 	items := []kit.FlowItem{
 		flowTitle(env, gtx, vendorTok, vendorCol, acc.Vendor),
 	}
-	if tagProps, showChip := accountStatusChipProps(acc, gtx.Now); showChip {
-		items = append(items, flowTag(env, gtx, sc.fail, w.stateTag, tagProps))
+	items = append(items, flowTag(env, gtx, sc.fail, w.stateTag, chip.Tag))
+	if txt := checkedLabel(acc, gtx.Now); txt != "" {
+		tok, col := accountWindowLabelStyle(env.Th)
+		items = append(items, atEnd(kit.FlowItem{
+			Size: kit.MeasureLabel(env, gtx, tok, txt),
+			Draw: func(g *layout.Context) { kit.Label(env, g, tok, col, txt) },
+		}))
 	}
-	if running {
-		items = append(items, atEnd(flowButton(env, gtx, sc.fail, w.cancelBtn, kit.ButtonProps{
+	if act, ok := v.headerAction(gtx, env, sc, w, acc, chip); ok {
+		items = append(items, atEnd(act))
+	}
+	return flowHeader(gtx, items...)
+}
+
+// headerAction is the one button at the end of the card header: Cancel while a
+// login runs, else Retry for a failed check, else Sign in when sign-in is needed.
+func (v *accountsView) headerAction(gtx *layout.Context, env *kit.Env, sc *screens, w *accountCardWidgets, acc *client.Account, chip *loginChip) (kit.FlowItem, bool) {
+	login, hasLogin := sc.accounts.Login(acc.Vendor)
+	switch {
+	case hasLogin && login.Active():
+		return flowButton(env, gtx, sc.fail, w.cancelBtn, kit.ButtonProps{
 			Text: labelCancel, Variant: kit.Danger, Size: kit.SizeSM, Busy: login.Cancelling, Disabled: sc.accountsWorker == nil,
 		}, func() {
 			if sc.accountsWorker == nil {
@@ -258,9 +328,14 @@ func (v *accountsView) layoutCardHeader(gtx *layout.Context, env *kit.Env, sc *s
 			sc.accounts.BeginCancelLogin(acc.Vendor)
 			req := accounts.Request{Kind: accounts.OpCancelLogin, Vendor: acc.Vendor}
 			sc.accountsWorker.Do(&req)
-		})))
-	} else if acc.State == client.AccountStateNeedsLogin {
-		items = append(items, atEnd(flowButton(env, gtx, sc.fail, w.loginBtn, kit.ButtonProps{
+		}), true
+	case chip.Retry:
+		return flowButton(env, gtx, sc.fail, w.retryBtn, kit.ButtonProps{
+			Text: "Retry", Variant: kit.Secondary, Size: kit.SizeSM,
+			Busy: v.checking[acc.Vendor], Disabled: sc.accountsWorker == nil,
+		}, func() { sc.requestCheckVendor(acc.Vendor) }), true
+	case chip.SignIn:
+		return flowButton(env, gtx, sc.fail, w.loginBtn, kit.ButtonProps{
 			Text: signInButtonLabel(hasLogin, &login), Variant: kit.Secondary, Size: kit.SizeSM, Disabled: sc.accountsWorker == nil,
 		}, func() {
 			if sc.accountsWorker == nil || sc.accounts.IsLoginRunning(acc.Vendor) {
@@ -269,9 +344,10 @@ func (v *accountsView) layoutCardHeader(gtx *layout.Context, env *kit.Env, sc *s
 			sc.accounts.BeginStartLogin(acc.Vendor)
 			req := accounts.Request{Kind: accounts.OpStartLogin, Vendor: acc.Vendor}
 			sc.accountsWorker.Do(&req)
-		})))
+		}), true
+	default:
+		return kit.FlowItem{}, false
 	}
-	return flowHeader(gtx, items...)
 }
 
 func signInButtonLabel(hasLogin bool, login *accounts.LoginEntry) string {
@@ -279,17 +355,4 @@ func signInButtonLabel(hasLogin bool, login *accounts.LoginEntry) string {
 		return claudeSignInAgainLabel
 	}
 	return "Sign in"
-}
-
-func accountStatusChipProps(acc *client.Account, now time.Time) (kit.TagProps, bool) {
-	switch accounts.NormalizeState(acc.State) {
-	case client.AccountStateOK:
-		return kit.TagProps{}, false
-	case client.AccountStatePaused:
-		return kit.TagProps{Text: formatPausedChip(acc.PausedUntil, now), Variant: kit.TagStatus, Status: theme.StatusWarning}, true
-	case client.AccountStateNeedsLogin:
-		return kit.TagProps{Text: "Needs sign-in", Variant: kit.TagStatus, Status: theme.StatusDanger}, true
-	default:
-		return kit.TagProps{Text: "Unknown", Variant: kit.TagNeutral}, true
-	}
 }

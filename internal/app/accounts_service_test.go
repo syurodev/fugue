@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/supervise"
-	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
@@ -225,73 +223,6 @@ func assertNoOSAccess(t *testing.T, name string) {
 		}
 		return true
 	})
-}
-
-// quotaProbeAdapter counts the status commands of ListAccounts; the first one
-// blocks until released so a burst of calls overlaps it.
-type quotaProbeAdapter struct {
-	vendor.Adapter
-	probes  *atomic.Int32
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (a quotaProbeAdapter) Probe(context.Context, vendor.AccountHome) (vendor.Probe, error) {
-	if a.probes.Add(1) == 1 {
-		close(a.entered)
-	}
-	<-a.release
-	return vendor.Probe{Login: vendor.LoginActive}, nil
-}
-
-func TestConcurrentListAccountsShareOneRefresh(t *testing.T) {
-	t.Parallel()
-	f := newHubOnlyFixture(t)
-	accounts := claudeOnlyAccounts(f)
-	adapter := quotaProbeAdapter{probes: new(atomic.Int32), entered: make(chan struct{}), release: make(chan struct{})}
-	vendors := &VendorService{accounts: accounts, adapters: map[string]vendor.Adapter{testVendorName: adapter}}
-	svc, err := newAccountsService(accounts, vendors, f.hub, accountsServiceDeps{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const callers = 8
-	var entered atomic.Int32
-	tasks := make([]*supervise.Task, 0, callers)
-	call := func(ctx context.Context) error {
-		entered.Add(1)
-		views, err := svc.List(ctx, string(KindApp))
-		if err == nil && (len(views) != 1 || views[0].Login != "logged_in") {
-			err = errcode.New(errcode.Internal, "unexpected list result")
-		}
-		return err
-	}
-	tasks = append(tasks, supervise.Go(t.Context(), "test.list_accounts", call))
-	<-adapter.entered
-	for range callers - 1 {
-		tasks = append(tasks, supervise.Go(t.Context(), "test.list_accounts", call))
-	}
-	// Release the status command only once every call has entered List while
-	// a refresh is in flight: the owner is blocked inside the probe, so every
-	// later call must have joined its flight rather than starting a new one.
-	testutil.Spin(t, "the refresh in flight", func() bool {
-		svc.flightMu.Lock()
-		defer svc.flightMu.Unlock()
-		return svc.flight != nil
-	})
-	if err := testutil.WaitFor(t.Context(), "every call entered List", func() bool {
-		return entered.Load() == callers
-	}); err != nil {
-		t.Fatal(err)
-	}
-	close(adapter.release)
-	for _, task := range tasks {
-		if err := task.Wait(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := adapter.probes.Load(); got != 1 {
-		t.Fatalf("status command ran %d times for %d overlapping calls, want 1", got, callers)
-	}
 }
 
 func TestQuotaTopicNeverEndsOnAStaleView(t *testing.T) {

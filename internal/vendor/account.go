@@ -18,6 +18,32 @@ const (
 	AccountOK         AccountState = "ok"
 	AccountPaused     AccountState = "paused"
 	AccountNeedsLogin AccountState = "needs_login"
+	// AccountUnknown is an account whose login nothing has stated yet: never
+	// reported as ok, because ok claims the account can run a turn.
+	AccountUnknown AccountState = "unknown"
+)
+
+// CLIState is whether the vendor's CLI was found on the host the last time a
+// check ran.
+type CLIState string
+
+// CLI states. CLIUnknown holds until the first check finishes.
+const (
+	CLIUnknown   CLIState = "unknown"
+	CLIInstalled CLIState = "installed"
+	CLIMissing   CLIState = "not_installed"
+)
+
+// CheckOutcome is how the latest login check of an account ended. It is empty
+// before the first check.
+type CheckOutcome string
+
+// Check outcomes.
+const (
+	CheckOutcomeOK           CheckOutcome = "ok"
+	CheckOutcomeNotInstalled CheckOutcome = "not_installed"
+	CheckOutcomeFailed       CheckOutcome = "failed"
+	CheckOutcomeTimedOut     CheckOutcome = "timed_out"
 )
 
 // FailureClass is how an adapter classifies a failed turn for the account
@@ -54,6 +80,16 @@ type Account struct {
 	QuotaKnown  bool
 	Windows     []Window
 	UpdatedAt   time.Time
+	// CLI says whether the vendor CLI was found. CheckedAt is when a check
+	// last learned the login or the missing CLI; zero before any check.
+	// CheckFailed is true when the latest check could not tell, and the other
+	// fields then hold the last known state.
+	CLI         CLIState
+	CheckedAt   time.Time
+	CheckFailed bool
+	// CheckOutcome is how the latest check ended, so a client can say why a
+	// failed check failed.
+	CheckOutcome CheckOutcome
 }
 
 // AccountVendor declares one vendor the registry tracks.
@@ -76,6 +112,10 @@ type accountRecord struct {
 	cooldownUntil time.Time
 	windows       map[string]Window
 	updatedAt     time.Time
+	cli           CLIState
+	checkedAt     time.Time
+	checkFailed   bool
+	checkOutcome  CheckOutcome
 }
 
 // Accounts holds vendor accounts in memory (F9.10a default account; F11.8
@@ -102,7 +142,7 @@ func NewAccounts(clk clock.Clock, vendors []AccountVendor) *Accounts {
 	for _, v := range vendors {
 		a.vendors[v.Name] = v
 		key := accountKey{vendor: v.Name, id: DefaultAccountID}
-		a.records[key] = &accountRecord{vendor: v, id: DefaultAccountID, login: LoginUnknown, windows: map[string]Window{}}
+		a.records[key] = &accountRecord{vendor: v, id: DefaultAccountID, login: LoginUnknown, cli: CLIUnknown, windows: map[string]Window{}}
 		a.order = append(a.order, key)
 	}
 	return a
@@ -139,7 +179,7 @@ func (a *Accounts) RegisterAccount(vendorName, accountID string, home AccountHom
 		return errcode.New(errcode.AlreadyExists, "account already registered")
 	}
 	a.records[key] = &accountRecord{
-		vendor: v, id: accountID, home: home, login: LoginUnknown, windows: map[string]Window{},
+		vendor: v, id: accountID, home: home, login: LoginUnknown, cli: CLIUnknown, windows: map[string]Window{},
 	}
 	a.order = append(a.order, key)
 	return nil
@@ -176,18 +216,43 @@ func (a *Accounts) ObserveLogin(vendor string, login LoginState) {
 	a.ObserveAccountLogin(vendor, DefaultAccountID, login)
 }
 
-// ObserveAccountLogin records the login status the CLI reported for one account.
-// A logged-out status needs login; a logged-in one clears it; unknown changes nothing.
+// ObserveAccountLogin records the login status a completed check of the CLI
+// reported for one account. The CLI was found, so a logged-out status needs
+// login and a logged-in one clears it. An unknown status keeps the last known
+// login and marks the check failed: the CLI did not say, and "signed in" must
+// never be guessed.
 func (a *Accounts) ObserveAccountLogin(vendor, accountID string, login LoginState) {
+	now := a.clk.Now()
 	a.observe(vendor, accountID, func(r *accountRecord) {
+		r.cli = CLIInstalled
 		switch login {
 		case LoginMissing:
 			r.login, r.needsLogin = login, true
 		case LoginActive:
 			r.login, r.needsLogin = login, false
 		case LoginUnknown:
+			r.checkFailed, r.checkOutcome = true, CheckOutcomeFailed
+			return
 		}
+		r.checkedAt, r.checkFailed, r.checkOutcome = now, false, CheckOutcomeOK
 	})
+}
+
+// ObserveCLIMissing records that a check did not find the vendor's CLI. The
+// login is unknown again: nothing can state it without the CLI.
+func (a *Accounts) ObserveCLIMissing(vendor string) {
+	now := a.clk.Now()
+	a.observe(vendor, DefaultAccountID, func(r *accountRecord) {
+		r.cli, r.login, r.needsLogin = CLIMissing, LoginUnknown, false
+		r.checkedAt, r.checkFailed, r.checkOutcome = now, false, CheckOutcomeNotInstalled
+	})
+}
+
+// ObserveCheckFailed records that a check could not finish: outcome is
+// CheckOutcomeTimedOut for a check that ran out of time, else
+// CheckOutcomeFailed. The last known state and its time stay.
+func (a *Accounts) ObserveCheckFailed(vendor string, outcome CheckOutcome) {
+	a.observe(vendor, DefaultAccountID, func(r *accountRecord) { r.checkFailed, r.checkOutcome = true, outcome })
 }
 
 // ObserveQuota merges quota windows into vendor's default account.
@@ -421,6 +486,7 @@ func (r *accountRecord) view(now time.Time) Account {
 	out := Account{
 		Vendor: r.vendor.Name, ID: r.id, State: AccountOK, Login: r.login,
 		QuotaKnown: r.vendor.DirectQuota, UpdatedAt: r.updatedAt,
+		CLI: r.cli, CheckedAt: r.checkedAt, CheckFailed: r.checkFailed, CheckOutcome: r.checkOutcome,
 		Windows: make([]Window, 0, len(r.windows)),
 	}
 	for _, w := range r.windows {
@@ -446,6 +512,8 @@ func (r *accountRecord) view(now time.Time) Account {
 		out.State, out.PausedUntil = AccountNeedsLogin, time.Time{}
 	case !out.PausedUntil.IsZero():
 		out.State = AccountPaused
+	case r.login == LoginUnknown:
+		out.State = AccountUnknown
 	}
 	return out
 }
@@ -456,6 +524,7 @@ func exhausted(w *Window) bool {
 
 func sameAccount(x, y *Account) bool {
 	return x.State == y.State && x.Login == y.Login && x.PausedUntil.Equal(y.PausedUntil) &&
+		x.CLI == y.CLI && x.CheckedAt.Equal(y.CheckedAt) && x.CheckFailed == y.CheckFailed && x.CheckOutcome == y.CheckOutcome &&
 		slices.EqualFunc(x.Windows, y.Windows, func(p, q Window) bool {
 			return p.Name == q.Name && p.Utilization == q.Utilization && p.ResetsAt.Equal(q.ResetsAt) && p.Status == q.Status
 		})

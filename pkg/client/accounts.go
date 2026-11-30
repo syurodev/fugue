@@ -25,6 +25,16 @@ const (
 	AccountStateOK         = "ok"
 	AccountStatePaused     = "paused"
 	AccountStateNeedsLogin = "needs_login"
+	AccountStateUnknown    = "unknown"
+
+	AccountCLIUnknown      = "unknown"
+	AccountCLIInstalled    = "installed"
+	AccountCLINotInstalled = "not_installed"
+
+	CheckOutcomeOK           = "ok"
+	CheckOutcomeNotInstalled = "not_installed"
+	CheckOutcomeFailed       = "failed"
+	CheckOutcomeTimedOut     = "timed_out"
 
 	AccountLoginUnknown   = "unknown"
 	AccountLoginLoggedIn  = "logged_in"
@@ -61,6 +71,30 @@ type Account struct {
 	QuotaGate   float64       `json:"quota_gate,omitempty"`
 	Windows     []QuotaWindow `json:"windows"`
 	UpdatedAt   string        `json:"updated_at,omitempty"`
+	// CLI is "unknown", "installed" or "not_installed". CheckedAt is when a
+	// check last learned the login or the missing CLI (RFC 3339, empty before
+	// any check). CheckFailed means the latest check could not tell, so Login
+	// and CheckedAt hold the last known state.
+	CLI         string `json:"cli"`
+	CheckedAt   string `json:"checked_at,omitempty"`
+	CheckFailed bool   `json:"check_failed,omitempty"`
+	// CheckOutcome is how the latest check ended (a CheckOutcome constant);
+	// empty before any check.
+	CheckOutcome string `json:"check_outcome,omitempty"`
+}
+
+// AccountCheck is what one vendor's check found: Outcome is one of the
+// CheckOutcome constants.
+type AccountCheck struct {
+	Vendor  string
+	Outcome string
+}
+
+// AccountChecks is the reply to CheckAccounts: a result per checked vendor and
+// the accounts after the checks.
+type AccountChecks struct {
+	Checks   []AccountCheck
+	Accounts []Account
 }
 
 // LoginProgress is the `login` topic view of one CLI login attempt. Prompt is
@@ -85,8 +119,8 @@ type loginSnapshotPayload struct {
 	Logins []LoginProgress `json:"logins"`
 }
 
-// ListAccounts refreshes vendor login status on the host and returns the
-// current account snapshot.
+// ListAccounts returns the accounts as the host last observed them. It never
+// runs a vendor CLI; CheckAccounts does.
 func (c *Client) ListAccounts(ctx context.Context) ([]Account, error) {
 	res, err := accountsv1connect.NewAccountServiceClient(c.hc, c.base).ListAccounts(ctx,
 		connect.NewRequest(&accountsv1.ListAccountsRequest{}))
@@ -97,6 +131,31 @@ func (c *Client) ListAccounts(ctx context.Context) ([]Account, error) {
 	out := make([]Account, 0, len(accs))
 	for _, a := range accs {
 		out = append(out, accountFromProto(a))
+	}
+	return out, nil
+}
+
+// CheckAccounts asks the host to run the named vendors' CLI checks in parallel
+// (every vendor when none is named) and returns a result per vendor plus the
+// accounts. One vendor's failure does not fail the call.
+func (c *Client) CheckAccounts(ctx context.Context, vendors ...string) (AccountChecks, error) {
+	req := &accountsv1.CheckAccountsRequest{}
+	for _, v := range vendors {
+		req.Vendors = append(req.Vendors, vendorProto(v))
+	}
+	res, err := accountsv1connect.NewAccountServiceClient(c.hc, c.base).CheckAccounts(ctx, connect.NewRequest(req))
+	if err != nil {
+		return AccountChecks{}, fmt.Errorf("check accounts: %w", err)
+	}
+	out := AccountChecks{
+		Checks:   make([]AccountCheck, 0, len(res.Msg.GetChecks())),
+		Accounts: make([]Account, 0, len(res.Msg.GetAccounts())),
+	}
+	for _, ck := range res.Msg.GetChecks() {
+		out.Checks = append(out.Checks, AccountCheck{Vendor: vendorString(ck.GetVendor()), Outcome: ck.GetOutcome()})
+	}
+	for _, a := range res.Msg.GetAccounts() {
+		out.Accounts = append(out.Accounts, accountFromProto(a))
 	}
 	return out, nil
 }
@@ -189,13 +248,17 @@ func accountFromProto(a *accountsv1.Account) Account {
 		})
 	}
 	return Account{
-		Vendor:      vendorString(a.GetVendor()),
-		State:       a.GetState(),
-		PausedUntil: a.GetPausedUntil(),
-		Login:       a.GetLogin(),
-		QuotaKnown:  a.GetQuotaKnown(),
-		QuotaGate:   a.GetQuotaGate(),
-		Windows:     windows,
-		UpdatedAt:   a.GetUpdatedAt(),
+		Vendor:       vendorString(a.GetVendor()),
+		State:        a.GetState(),
+		PausedUntil:  a.GetPausedUntil(),
+		Login:        a.GetLogin(),
+		QuotaKnown:   a.GetQuotaKnown(),
+		QuotaGate:    a.GetQuotaGate(),
+		Windows:      windows,
+		UpdatedAt:    a.GetUpdatedAt(),
+		CLI:          a.GetCli(),
+		CheckedAt:    a.GetCheckedAt(),
+		CheckFailed:  a.GetCheckFailed(),
+		CheckOutcome: a.GetCheckOutcome(),
 	}
 }

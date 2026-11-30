@@ -358,19 +358,28 @@ func currentSession(t *testing.T, ctx context.Context, c *client.Client, id stri
 	return client.Session{}, false
 }
 
-// TestFailureUXMissingVendorCLIProbesAsTypedError is the missing-CLI row: a
-// serve whose PATH holds no vendor CLI answers the probe with the typed
-// public error the window's danger banner renders, install guidance and all.
-func TestFailureUXMissingVendorCLIProbesAsTypedError(t *testing.T) {
+// TestFailureUXMissingVendorCLIProbesAsNotInstalledPerVendor is the
+// missing-CLI row: a serve whose PATH holds no vendor CLI still answers the
+// probe, with a result for every probed vendor whose outcome is not_installed.
+// That outcome is the typed answer the window renders as install guidance; one
+// missing CLI no longer fails the whole call.
+func TestFailureUXMissingVendorCLIProbesAsNotInstalledPerVendor(t *testing.T) {
 	t.Parallel()
 	bin := buildFugue(t)
 	ctx := testCtx(t)
 	host := startServeWithFakeVendor(t, ctx, bin, t.TempDir())
 	c := dialApp(t, ctx, host)
-	if _, err := c.ProbeVendors(ctx); err == nil {
-		t.Fatal("the probe answered without any vendor CLI on the PATH")
-	} else if !strings.Contains(err.Error(), "not_found") {
-		t.Fatalf("probe error = %v, want the typed not-found answer", err)
+	probes, err := c.ProbeVendors(ctx)
+	if err != nil {
+		t.Fatalf("a missing CLI must not fail the probe call: %v", err)
+	}
+	if len(probes) == 0 {
+		t.Fatal("the probe answered with no vendor result")
+	}
+	for i := range probes {
+		if probes[i].Outcome != client.CheckOutcomeNotInstalled {
+			t.Fatalf("probe %+v, want outcome %q with no vendor CLI on the PATH", probes[i], client.CheckOutcomeNotInstalled)
+		}
 	}
 }
 

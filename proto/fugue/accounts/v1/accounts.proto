@@ -19,8 +19,10 @@ message QuotaWindow {
 // It never carries an identity, a path or credential material.
 message Account {
   fugue.vendors.v1.Vendor vendor = 1;
-  // state is "ok", "paused" or "needs_login". A paused account whose
-  // paused_until has passed is ok again; the host also reports it so.
+  // state is "ok", "paused", "needs_login" or "unknown". "unknown" holds while
+  // no check has stated the login: the host never reports "ok" for it. A
+  // paused account whose paused_until has passed is ok again; the host also
+  // reports it so.
   string state = 2;
   // paused_until is RFC 3339 and set only while state is "paused".
   string paused_until = 3;
@@ -35,12 +37,47 @@ message Account {
   // quota_gate is the host's team quota gate threshold as a fraction in
   // (0, 1]; 0 means no gate applies.
   double quota_gate = 8;
+  // cli is "unknown" before the first check, "installed" once the vendor CLI
+  // was found, or "not_installed" when the last check could not find it.
+  string cli = 9;
+  // checked_at is RFC 3339: when a check last learned the login or the missing
+  // CLI. Empty before any check finished. After a failed check it still holds
+  // the time of the last known state.
+  string checked_at = 10;
+  // check_failed is true when the latest check could not tell the login (the
+  // check timed out, the CLI was unusable, or the CLI did not state a login).
+  // login and checked_at then hold the last known state.
+  bool check_failed = 11;
+  // check_outcome is how the latest check ended: "ok", "not_installed",
+  // "failed" or "timed_out"; empty before any check. A client words a failed
+  // check from it, for example "did not answer within 10s" for "timed_out".
+  string check_outcome = 12;
 }
 
 message ListAccountsRequest {}
 
 message ListAccountsResponse {
   repeated Account accounts = 1;
+}
+
+message CheckAccountsRequest {
+  // vendors are the vendors to check; empty checks every vendor. Vendors are
+  // checked in parallel, each under its own 10 s bound.
+  repeated fugue.vendors.v1.Vendor vendors = 1;
+}
+
+// AccountCheck is what one vendor's check found. One vendor's failure never
+// fails the others.
+message AccountCheck {
+  fugue.vendors.v1.Vendor vendor = 1;
+  // outcome is "ok", "not_installed", "failed" or "timed_out".
+  string outcome = 2;
+}
+
+message CheckAccountsResponse {
+  repeated AccountCheck checks = 1;
+  // accounts is the account list after the checks, as ListAccounts shows it.
+  repeated Account accounts = 2;
 }
 
 message StartLoginRequest {
@@ -77,9 +114,14 @@ message SubmitLoginCodeResponse {}
 // snapshot {"logins": [...]} of the running logins and one event per change,
 // with the URL and code the CLI printed relayed verbatim as untrusted data.
 service AccountService {
-  // ListAccounts refreshes each vendor's login state through the CLI's own
-  // status command, then lists the accounts.
+  // ListAccounts lists the accounts as last observed. It never runs a vendor
+  // CLI; CheckAccounts does.
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  // CheckAccounts runs the vendors' CLI probes (version and the CLI's own
+  // status command) in parallel, records what each found, and answers with a
+  // result per vendor plus the accounts. A missing CLI is "not_installed" for
+  // that vendor only; a failed or timed-out check keeps the last known state.
+  rpc CheckAccounts(CheckAccountsRequest) returns (CheckAccountsResponse);
   // StartLogin runs the vendor CLI's own login command as a supervised
   // process and returns at once; the progress streams on the `login` topic.
   // At most one login per vendor runs at a time. Fugue never opens a browser

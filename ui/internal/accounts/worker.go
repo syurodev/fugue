@@ -18,6 +18,9 @@ type OpKind uint8
 // The accounts worker operations.
 const (
 	OpListAccounts OpKind = iota
+	// OpCheckAccounts runs the vendors' login checks on the host: every vendor
+	// when Request.Vendor is empty, else that one.
+	OpCheckAccounts
 	OpStartLogin
 	OpCancelLogin
 	OpSubmitLoginCode
@@ -48,6 +51,7 @@ type Result struct {
 type Client interface {
 	HostStatus(ctx context.Context) (client.HostStatus, error)
 	ListAccounts(ctx context.Context) ([]client.Account, error)
+	CheckAccounts(ctx context.Context, vendors ...string) (client.AccountChecks, error)
 	StartLogin(ctx context.Context, vendor string) (client.StartLoginResult, error)
 	CancelLogin(ctx context.Context, vendor string) error
 	SubmitLoginCode(ctx context.Context, commandID, loginID, code string) error
@@ -150,6 +154,19 @@ func (w *Worker) execute(ctx context.Context, c Client, req *Request) Result {
 	switch req.Kind {
 	case OpListAccounts:
 		res.Accounts, res.Err = c.ListAccounts(ctx)
+		if res.Err == nil {
+			if st, stErr := c.HostStatus(ctx); stErr == nil {
+				res.Incarnation = st.Incarnation
+			}
+		}
+	case OpCheckAccounts:
+		var vendors []string
+		if req.Vendor != "" {
+			vendors = []string{req.Vendor}
+		}
+		var checks client.AccountChecks
+		checks, res.Err = c.CheckAccounts(ctx, vendors...)
+		res.Accounts = checks.Accounts
 		if res.Err == nil {
 			if st, stErr := c.HostStatus(ctx); stErr == nil {
 				res.Incarnation = st.Incarnation

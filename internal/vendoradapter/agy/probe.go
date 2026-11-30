@@ -97,8 +97,8 @@ func NewAdapter(hostEnv []string, opts ...Option) *Adapter {
 	return a
 }
 
-// Probe runs `agy --version` once and reports the version verdict, login state
-// ("unknown"), and declared capability. Credentials are never read (VR-E09).
+// Probe runs `agy --version` and `agy models` once each and reports the version
+// verdict, the login state the CLI states, and declared capability. Credentials are never read (VR-E09).
 func (a *Adapter) Probe(ctx context.Context, home vendor.AccountHome) (vendor.Probe, error) {
 	path, err := vendor.ResolveBinary(DefaultBinary, a.Binary)
 	if err != nil {
@@ -109,13 +109,17 @@ func (a *Adapter) Probe(ctx context.Context, home vendor.AccountHome) (vendor.Pr
 		return vendor.Probe{}, errcode.Wrap(errcode.CodeOf(err), "run agy version command", err)
 	}
 	version, tested, warning := versionVerdict(output)
+	login, err := a.probeLogin(ctx, path, home)
+	if err != nil {
+		return vendor.Probe{}, err
+	}
 	return vendor.Probe{
 		Path:           path,
 		Version:        version,
 		VersionTested:  tested,
 		VersionWarning: warning,
 		TestedRange:    checkedRange().String(),
-		Login:          vendor.LoginUnknown,
+		Login:          login,
 		Capability:     Capability(),
 	}, nil
 }

@@ -36,6 +36,8 @@ type fakeAccountsClient struct {
 	startErr    error
 	cancelErr   error
 	submitErr   error
+	checkCalls  [][]string
+	checkErr    error
 	startCalls  []string
 	cancelCalls []string
 	submitCalls []string
@@ -51,6 +53,13 @@ func (f *fakeAccountsClient) ListAccounts(context.Context) ([]client.Account, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.accounts, f.listErr
+}
+
+func (f *fakeAccountsClient) CheckAccounts(_ context.Context, vendors ...string) (client.AccountChecks, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checkCalls = append(f.checkCalls, vendors)
+	return client.AccountChecks{Accounts: f.accounts}, f.checkErr
 }
 
 func (f *fakeAccountsClient) StartLogin(_ context.Context, vendor string) (client.StartLoginResult, error) {
@@ -323,5 +332,55 @@ func assertSubmitLoginCodeWorker(t *testing.T) {
 	fc.mu.Unlock()
 	if len(calls) != 1 || calls[0] != "cmd-w:login-claude-1" {
 		t.Fatalf("submitCalls = %+v, want [cmd-w:login-claude-1]", calls)
+	}
+}
+
+func TestWorkerChecksAllVendorsOrOneAndReturnsTheAccounts(t *testing.T) {
+	t.Parallel()
+	fc := &fakeAccountsClient{
+		inc:      testInc2,
+		accounts: []client.Account{{Vendor: client.VendorCodex, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn, QuotaKnown: true}},
+	}
+	w := NewWorker(func() Client { return fc }, nil)
+	w.Start(t.Context())
+	defer w.Stop()
+
+	w.Do(&Request{Kind: OpCheckAccounts})
+	res := awaitAccountsResult(t, w)
+	if res.Err != nil || res.Kind != OpCheckAccounts || res.Incarnation != testInc2 || len(res.Accounts) != 1 {
+		t.Fatalf("check-all result = %+v", res)
+	}
+	w.Do(&Request{Kind: OpCheckAccounts, Vendor: client.VendorCodex})
+	res = awaitAccountsResult(t, w)
+	if res.Err != nil || res.Vendor != client.VendorCodex {
+		t.Fatalf("check-one result = %+v", res)
+	}
+	if len(fc.checkCalls) != 2 || len(fc.checkCalls[0]) != 0 || len(fc.checkCalls[1]) != 1 || fc.checkCalls[1][0] != client.VendorCodex {
+		t.Fatalf("host saw checks %v, want all vendors then only codex", fc.checkCalls)
+	}
+
+	fc.checkErr = errScriptedAccounts
+	w.Do(&Request{Kind: OpCheckAccounts})
+	if res = awaitAccountsResult(t, w); !errors.Is(res.Err, errScriptedAccounts) {
+		t.Fatalf("a failed check must reach the pane as an error: %+v", res)
+	}
+}
+
+func TestModelNewestCheckAndAttentionIgnoreUnknownAccounts(t *testing.T) {
+	t.Parallel()
+	m := NewModel()
+	if !m.NewestCheck().IsZero() {
+		t.Fatal("an empty model has no check time")
+	}
+	m.ApplyListAccounts(testInc1, []client.Account{
+		{Vendor: client.VendorClaude, State: client.AccountStateUnknown, CLI: client.AccountCLIUnknown},
+		{Vendor: client.VendorCodex, State: client.AccountStateOK, CheckedAt: "2026-11-30T10:00:00Z"},
+		{Vendor: client.VendorAGY, State: client.AccountStateNeedsLogin, CheckedAt: "2026-11-30T10:01:30Z"},
+	})
+	if got := m.NewestCheck().Format("15:04:05"); got != "10:01:30" {
+		t.Fatalf("NewestCheck = %s, want the newest check time 10:01:30", got)
+	}
+	if got := m.NeedsAttentionCount(); got != 1 {
+		t.Fatalf("NeedsAttentionCount = %d, want only the needs_login account", got)
 	}
 }

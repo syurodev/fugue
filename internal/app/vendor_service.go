@@ -69,8 +69,10 @@ type VendorSessionView struct {
 // VendorProbeView is one probe result without path or credential material.
 type VendorProbeView struct {
 	Vendor, Version, VersionWarning, Login string
-	VersionTested                          bool
-	Capability                             VendorCapability
+	// Outcome is the check outcome; only CheckOK carries version, login and capability.
+	Outcome       string
+	VersionTested bool
+	Capability    VendorCapability
 }
 
 // StartVendorSession and ResumeVendorSession name the working directory by
@@ -121,6 +123,9 @@ type VendorService struct {
 	warnedMu         sync.Mutex
 	warnedVersion    map[string]string
 	onSessionResumed func(context.Context, string) error
+	// flightMu guards flights, the vendor checks in flight (vendor_check.go).
+	flightMu sync.Mutex
+	flights  map[string]*checkFlight
 }
 
 func (s *VendorService) adapterFor(name string) (vendor.Adapter, error) {
@@ -143,28 +148,21 @@ func (s *VendorService) Probe(ctx context.Context, principal string, vendors []s
 	if len(vendors) == 0 {
 		vendors = []string{VendorClaude}
 	}
-	adapters := make([]vendor.Adapter, len(vendors))
-	for i, name := range vendors {
-		ad, err := s.adapterFor(name)
-		if err != nil {
+	for _, name := range vendors {
+		if _, err := s.adapterFor(name); err != nil {
 			return nil, err
 		}
-		adapters[i] = ad
 	}
-	ctx, cancel := context.WithTimeout(ctx, VendorSpawnLimit)
-	defer cancel()
-	out := make([]VendorProbeView, 0, len(vendors))
-	for i, name := range vendors {
-		probe, err := adapters[i].Probe(ctx, vendor.AccountHome{})
-		if err != nil {
-			return nil, publicVendorError(err)
+	checks := s.checkVendors(ctx, vendors)
+	out := make([]VendorProbeView, 0, len(checks))
+	for i := range checks {
+		c := &checks[i]
+		view := VendorProbeView{Vendor: c.Vendor, Outcome: c.Outcome}
+		if c.Outcome == CheckOK {
+			view.Version, view.VersionTested, view.VersionWarning = c.Probe.Version, c.Probe.VersionTested, c.Probe.VersionWarning
+			view.Login, view.Capability = string(c.Probe.Login), c.Probe.Capability
 		}
-		s.observeLogin(name, probe.Login)
-		s.logProbeResult(ctx, name, &probe)
-		out = append(out, VendorProbeView{
-			Vendor: name, Version: probe.Version, VersionTested: probe.VersionTested,
-			VersionWarning: probe.VersionWarning, Login: string(probe.Login), Capability: probe.Capability,
-		})
+		out = append(out, view)
 	}
 	return out, nil
 }
@@ -172,18 +170,6 @@ func (s *VendorService) Probe(ctx context.Context, principal string, vendors []s
 func (s *VendorService) observeLogin(name string, login vendor.LoginState) {
 	if s.accounts != nil {
 		s.accounts.ObserveLogin(name, login)
-	}
-}
-
-// refreshLogin probes one vendor's default account and records its login
-// state. A probe that cannot run leaves the last known state.
-func (s *VendorService) refreshLogin(ctx context.Context, name string) {
-	ad, err := s.adapterFor(name)
-	if err != nil {
-		return
-	}
-	if probe, err := ad.Probe(ctx, vendor.AccountHome{}); err == nil {
-		s.observeLogin(name, probe.Login)
 	}
 }
 

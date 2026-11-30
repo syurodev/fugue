@@ -285,7 +285,8 @@ func slotHeaderActions(sc *screens, ref SlotRef) []slotAction {
 				Label:    "Refresh accounts",
 				Variant:  kit.IconButtonGhost,
 				Size:     kit.SizeXS,
-				Disabled: sc.accountsWorker == nil || sc.accountsView.refreshing,
+				Disabled: sc.accountsWorker == nil,
+				Busy:     sc.accountsView.refreshing,
 			},
 			onClick: sc.requestRefreshAccounts,
 		}}

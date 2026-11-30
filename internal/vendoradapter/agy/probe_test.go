@@ -81,7 +81,7 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 	if report.Version != fixtureCLI || !report.VersionTested || report.VersionWarning != "" {
 		t.Fatalf("report = %+v", report)
 	}
-	if report.Path != a.Binary || report.Login != vendor.LoginUnknown {
+	if report.Path != a.Binary || report.Login != vendor.LoginActive {
 		t.Fatalf("path/login mismatch in %+v", report)
 	}
 	assertProbeCapabilities(t, report.Capability)

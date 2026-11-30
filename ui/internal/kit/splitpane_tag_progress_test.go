@@ -506,3 +506,50 @@ func TestSplitPaneHideRestLineStillDragsAndResets(t *testing.T) {
 		t.Fatalf("HideRestLine double-click reset ratio=%v changed=%v, want 0.40, true", ratio, changed)
 	}
 }
+
+// TestTagBusyDrawsASpinnerInTheIconSlot covers FUG-127's Checking chip: a busy
+// Tag is as wide as one with an icon, asks for frames only while drawn, and
+// holds still under reduced motion.
+func TestTagBusyDrawsASpinnerInTheIconSlot(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tag := NewTagState()
+	plain := TagProps{Variant: TagNeutral, Text: "Checking…"}
+	busy := plain
+	busy.Busy = true
+	withIcon := plain
+	withIcon.Icon = IconCheck
+
+	h.frameSize(t, 200, 40)
+	h.gtx.Constraints.Min = image.Point{}
+	plainDims, err := tag.Measure(h.env, &h.gtx, plain)
+	if err != nil {
+		t.Fatalf("measure plain tag: %v", err)
+	}
+	busyDims, err := tag.Measure(h.env, &h.gtx, busy)
+	if err != nil {
+		t.Fatalf("measure busy tag: %v", err)
+	}
+	iconDims, err := tag.Measure(h.env, &h.gtx, withIcon)
+	if err != nil {
+		t.Fatalf("measure icon tag: %v", err)
+	}
+	if busyDims.Size.X <= plainDims.Size.X || busyDims.Size != iconDims.Size {
+		t.Fatalf("busy width %d, plain %d, icon %d: want the busy tag to reserve the icon slot", busyDims.Size.X, plainDims.Size.X, iconDims.Size.X)
+	}
+	h.frameSize(t, 200, 40)
+	if _, err := tag.Layout(h.env, &h.gtx, busy); err != nil {
+		t.Fatalf("draw busy tag: %v", err)
+	}
+	if _, moving := h.env.Driver.Next(); !moving {
+		t.Fatal("a drawn busy tag must ask for the next frame")
+	}
+	h.env.ReducedMotion = true
+	h.frameSize(t, 200, 40)
+	if _, err := tag.Layout(h.env, &h.gtx, busy); err != nil {
+		t.Fatalf("draw busy tag under reduced motion: %v", err)
+	}
+	if _, moving := h.env.Driver.Next(); moving {
+		t.Fatal("a busy tag under reduced motion must not ask for frames")
+	}
+}

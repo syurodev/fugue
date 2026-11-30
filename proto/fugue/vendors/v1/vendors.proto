@@ -40,6 +40,10 @@ message VendorProbe {
   // login is "unknown", "logged_in" or "logged_out".
   string login = 5;
   Capability capability = 6;
+  // outcome is "ok", "not_installed", "failed" or "timed_out". Only an "ok"
+  // probe carries version, login and capability; the others leave them empty
+  // and never fail the probes of the other vendors.
+  string outcome = 7;
 }
 
 // SessionProfile holds the only values a client may choose (Q-53 A); every

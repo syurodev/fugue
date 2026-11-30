@@ -1,0 +1,130 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/vendor"
+)
+
+// VendorCheckLimit bounds one vendor's check: a CLI that stalls ends as a
+// failed check instead of holding the others (FUG-127).
+const VendorCheckLimit = 10 * time.Second
+
+// Outcomes of one vendor check. Only CheckOK carries a probe.
+const (
+	CheckOK           = string(vendor.CheckOutcomeOK)
+	CheckNotInstalled = string(vendor.CheckOutcomeNotInstalled)
+	CheckFailed       = string(vendor.CheckOutcomeFailed)
+	CheckTimedOut     = string(vendor.CheckOutcomeTimedOut)
+)
+
+// vendorCheck is the result of checking one vendor.
+type vendorCheck struct {
+	Vendor  string
+	Outcome string
+	Probe   vendor.Probe
+}
+
+// checkFlight is one vendor check in flight that concurrent callers share, so
+// two windows, or an auto-check on open plus Refresh, run each CLI once.
+type checkFlight struct {
+	done    chan struct{}
+	res     vendorCheck
+	waiters int
+}
+
+// checkVendors checks every named vendor in parallel and returns a result per
+// vendor in order, so one missing or stalled CLI never fails the others. Each
+// result is also recorded on the vendor's account. A vendor already being
+// checked is not checked again: the call waits for that check's result.
+func (s *VendorService) checkVendors(ctx context.Context, names []string) []vendorCheck {
+	out := make([]vendorCheck, len(names))
+	tasks := make([]*supervise.Task, len(names))
+	for i, name := range names {
+		out[i] = vendorCheck{Vendor: name, Outcome: CheckFailed}
+		tasks[i] = supervise.Go(ctx, "vendor-check-wait:"+name, func(taskCtx context.Context) error {
+			out[i] = s.checkVendorShared(taskCtx, name)
+			return nil
+		})
+	}
+	for _, task := range tasks {
+		<-task.Done()
+	}
+	return out
+}
+
+// checkVendorShared joins the vendor's check in flight, or starts one. The
+// check runs on its own task, not on the first caller's context, so a caller
+// that gives up never cancels the others; each caller waits only as long as its
+// own context allows and gets a failed result, recorded nowhere, if that ends
+// first.
+func (s *VendorService) checkVendorShared(ctx context.Context, name string) vendorCheck {
+	s.flightMu.Lock()
+	flight, running := s.flights[name]
+	if running {
+		flight.waiters++
+	} else {
+		flight = &checkFlight{done: make(chan struct{})}
+		if s.flights == nil {
+			s.flights = make(map[string]*checkFlight)
+		}
+		s.flights[name] = flight
+	}
+	s.flightMu.Unlock()
+	if !running {
+		supervise.Go(context.WithoutCancel(ctx), "vendor-check:"+name, func(taskCtx context.Context) error {
+			flight.res = vendorCheck{Vendor: name, Outcome: CheckFailed}
+			defer func() {
+				s.flightMu.Lock()
+				delete(s.flights, name)
+				s.flightMu.Unlock()
+				close(flight.done)
+			}()
+			flight.res = s.checkVendor(taskCtx, name)
+			return nil
+		})
+	}
+	select {
+	case <-flight.done:
+		return flight.res
+	case <-ctx.Done():
+		return vendorCheck{Vendor: name, Outcome: CheckFailed}
+	}
+}
+
+// checkVendor probes one vendor's default account under VendorCheckLimit and
+// records the result: a login for a completed probe, a missing CLI, or a
+// failed check that keeps the last known state.
+func (s *VendorService) checkVendor(ctx context.Context, name string) vendorCheck {
+	res := vendorCheck{Vendor: name, Outcome: CheckFailed}
+	ad, err := s.adapterFor(name)
+	if err != nil {
+		return res
+	}
+	ctx, cancel := context.WithTimeout(ctx, VendorCheckLimit)
+	defer cancel()
+	probe, err := ad.Probe(ctx, vendor.AccountHome{})
+	switch code := errcode.CodeOf(err); {
+	case err == nil:
+		s.observeLogin(name, probe.Login)
+		s.logProbeResult(ctx, name, &probe)
+		res.Outcome, res.Probe = CheckOK, probe
+	case code == errcode.NotFound:
+		if s.accounts != nil {
+			s.accounts.ObserveCLIMissing(name)
+		}
+		res.Outcome = CheckNotInstalled
+	default:
+		if code == errcode.DeadlineExceeded {
+			res.Outcome = CheckTimedOut
+		}
+		if s.accounts != nil {
+			s.accounts.ObserveCheckFailed(name, vendor.CheckOutcome(res.Outcome))
+		}
+		s.log().WarnContext(ctx, "vendor check failed", "vendor", name, "code", code)
+	}
+	return res
+}

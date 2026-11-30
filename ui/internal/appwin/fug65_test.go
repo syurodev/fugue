@@ -119,7 +119,7 @@ func TestAccountsCardFitsMinSlotWidth(t *testing.T) {
 	sc.accounts.ApplyListAccounts("inc-300", []client.Account{
 		{
 			Vendor: client.VendorClaude, State: client.AccountStateNeedsLogin, QuotaKnown: true, QuotaGate: 0.85,
-			Windows: []client.QuotaWindow{{Name: "five_hour", Utilization: 0.42, Status: client.QuotaStatusAllowed}},
+			Windows: []client.QuotaWindow{{Name: testWinFiveHour, Utilization: 0.42, Status: client.QuotaStatusAllowed}},
 		},
 	})
 	env := newFUG65Env(t, true)

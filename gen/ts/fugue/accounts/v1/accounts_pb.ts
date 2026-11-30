@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/accounts/v1/accounts.proto.
  */
 export const file_fugue_accounts_v1_accounts: GenFile = /*@__PURE__*/
-  fileDesc("CiBmdWd1ZS9hY2NvdW50cy92MS9hY2NvdW50cy5wcm90bxIRZnVndWUuYWNjb3VudHMudjEiUwoLUXVvdGFXaW5kb3cSDAoEbmFtZRgBIAEoCRITCgt1dGlsaXphdGlvbhgCIAEoARIRCglyZXNldHNfYXQYAyABKAkSDgoGc3RhdHVzGAQgASgJItUBCgdBY2NvdW50EigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEg0KBXN0YXRlGAIgASgJEhQKDHBhdXNlZF91bnRpbBgDIAEoCRINCgVsb2dpbhgEIAEoCRITCgtxdW90YV9rbm93bhgFIAEoCBIvCgd3aW5kb3dzGAYgAygLMh4uZnVndWUuYWNjb3VudHMudjEuUXVvdGFXaW5kb3cSEgoKdXBkYXRlZF9hdBgHIAEoCRISCgpxdW90YV9nYXRlGAggASgBIhUKE0xpc3RBY2NvdW50c1JlcXVlc3QiRAoUTGlzdEFjY291bnRzUmVzcG9uc2USLAoIYWNjb3VudHMYASADKAsyGi5mdWd1ZS5hY2NvdW50cy52MS5BY2NvdW50Ij0KEVN0YXJ0TG9naW5SZXF1ZXN0EigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yIiYKElN0YXJ0TG9naW5SZXNwb25zZRIQCghsb2dpbl9pZBgBIAEoCSI+ChJDYW5jZWxMb2dpblJlcXVlc3QSKAoGdmVuZG9yGAEgASgOMhguZnVndWUudmVuZG9ycy52MS5WZW5kb3IiFQoTQ2FuY2VsTG9naW5SZXNwb25zZSJMChZTdWJtaXRMb2dpbkNvZGVSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEAoIbG9naW5faWQYAiABKAkSDAoEY29kZRgDIAEoCSIZChdTdWJtaXRMb2dpbkNvZGVSZXNwb25zZTKUAwoOQWNjb3VudFNlcnZpY2USXwoMTGlzdEFjY291bnRzEiYuZnVndWUuYWNjb3VudHMudjEuTGlzdEFjY291bnRzUmVxdWVzdBonLmZ1Z3VlLmFjY291bnRzLnYxLkxpc3RBY2NvdW50c1Jlc3BvbnNlElkKClN0YXJ0TG9naW4SJC5mdWd1ZS5hY2NvdW50cy52MS5TdGFydExvZ2luUmVxdWVzdBolLmZ1Z3VlLmFjY291bnRzLnYxLlN0YXJ0TG9naW5SZXNwb25zZRJcCgtDYW5jZWxMb2dpbhIlLmZ1Z3VlLmFjY291bnRzLnYxLkNhbmNlbExvZ2luUmVxdWVzdBomLmZ1Z3VlLmFjY291bnRzLnYxLkNhbmNlbExvZ2luUmVzcG9uc2USaAoPU3VibWl0TG9naW5Db2RlEikuZnVndWUuYWNjb3VudHMudjEuU3VibWl0TG9naW5Db2RlUmVxdWVzdBoqLmZ1Z3VlLmFjY291bnRzLnYxLlN1Ym1pdExvZ2luQ29kZVJlc3BvbnNlQssBChVjb20uZnVndWUuYWNjb3VudHMudjFCDUFjY291bnRzUHJvdG9QAVo9Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvYWNjb3VudHMvdjE7YWNjb3VudHN2MaICA0ZBWKoCEUZ1Z3VlLkFjY291bnRzLlYxygIRRnVndWVcQWNjb3VudHNcVjHiAh1GdWd1ZVxBY2NvdW50c1xWMVxHUEJNZXRhZGF0YeoCE0Z1Z3VlOjpBY2NvdW50czo6VjFiBnByb3RvMw", [file_fugue_vendors_v1_vendors]);
+  fileDesc("CiBmdWd1ZS9hY2NvdW50cy92MS9hY2NvdW50cy5wcm90bxIRZnVndWUuYWNjb3VudHMudjEiUwoLUXVvdGFXaW5kb3cSDAoEbmFtZRgBIAEoCRITCgt1dGlsaXphdGlvbhgCIAEoARIRCglyZXNldHNfYXQYAyABKAkSDgoGc3RhdHVzGAQgASgJIqMCCgdBY2NvdW50EigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEg0KBXN0YXRlGAIgASgJEhQKDHBhdXNlZF91bnRpbBgDIAEoCRINCgVsb2dpbhgEIAEoCRITCgtxdW90YV9rbm93bhgFIAEoCBIvCgd3aW5kb3dzGAYgAygLMh4uZnVndWUuYWNjb3VudHMudjEuUXVvdGFXaW5kb3cSEgoKdXBkYXRlZF9hdBgHIAEoCRISCgpxdW90YV9nYXRlGAggASgBEgsKA2NsaRgJIAEoCRISCgpjaGVja2VkX2F0GAogASgJEhQKDGNoZWNrX2ZhaWxlZBgLIAEoCBIVCg1jaGVja19vdXRjb21lGAwgASgJIhUKE0xpc3RBY2NvdW50c1JlcXVlc3QiRAoUTGlzdEFjY291bnRzUmVzcG9uc2USLAoIYWNjb3VudHMYASADKAsyGi5mdWd1ZS5hY2NvdW50cy52MS5BY2NvdW50IkEKFENoZWNrQWNjb3VudHNSZXF1ZXN0EikKB3ZlbmRvcnMYASADKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvciJJCgxBY2NvdW50Q2hlY2sSKAoGdmVuZG9yGAEgASgOMhguZnVndWUudmVuZG9ycy52MS5WZW5kb3ISDwoHb3V0Y29tZRgCIAEoCSJ2ChVDaGVja0FjY291bnRzUmVzcG9uc2USLwoGY2hlY2tzGAEgAygLMh8uZnVndWUuYWNjb3VudHMudjEuQWNjb3VudENoZWNrEiwKCGFjY291bnRzGAIgAygLMhouZnVndWUuYWNjb3VudHMudjEuQWNjb3VudCI9ChFTdGFydExvZ2luUmVxdWVzdBIoCgZ2ZW5kb3IYASABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvciImChJTdGFydExvZ2luUmVzcG9uc2USEAoIbG9naW5faWQYASABKAkiPgoSQ2FuY2VsTG9naW5SZXF1ZXN0EigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yIhUKE0NhbmNlbExvZ2luUmVzcG9uc2UiTAoWU3VibWl0TG9naW5Db2RlUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhAKCGxvZ2luX2lkGAIgASgJEgwKBGNvZGUYAyABKAkiGQoXU3VibWl0TG9naW5Db2RlUmVzcG9uc2Uy+AMKDkFjY291bnRTZXJ2aWNlEl8KDExpc3RBY2NvdW50cxImLmZ1Z3VlLmFjY291bnRzLnYxLkxpc3RBY2NvdW50c1JlcXVlc3QaJy5mdWd1ZS5hY2NvdW50cy52MS5MaXN0QWNjb3VudHNSZXNwb25zZRJiCg1DaGVja0FjY291bnRzEicuZnVndWUuYWNjb3VudHMudjEuQ2hlY2tBY2NvdW50c1JlcXVlc3QaKC5mdWd1ZS5hY2NvdW50cy52MS5DaGVja0FjY291bnRzUmVzcG9uc2USWQoKU3RhcnRMb2dpbhIkLmZ1Z3VlLmFjY291bnRzLnYxLlN0YXJ0TG9naW5SZXF1ZXN0GiUuZnVndWUuYWNjb3VudHMudjEuU3RhcnRMb2dpblJlc3BvbnNlElwKC0NhbmNlbExvZ2luEiUuZnVndWUuYWNjb3VudHMudjEuQ2FuY2VsTG9naW5SZXF1ZXN0GiYuZnVndWUuYWNjb3VudHMudjEuQ2FuY2VsTG9naW5SZXNwb25zZRJoCg9TdWJtaXRMb2dpbkNvZGUSKS5mdWd1ZS5hY2NvdW50cy52MS5TdWJtaXRMb2dpbkNvZGVSZXF1ZXN0GiouZnVndWUuYWNjb3VudHMudjEuU3VibWl0TG9naW5Db2RlUmVzcG9uc2VCywEKFWNvbS5mdWd1ZS5hY2NvdW50cy52MUINQWNjb3VudHNQcm90b1ABWj1naXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS9hY2NvdW50cy92MTthY2NvdW50c3YxogIDRkFYqgIRRnVndWUuQWNjb3VudHMuVjHKAhFGdWd1ZVxBY2NvdW50c1xWMeICHUZ1Z3VlXEFjY291bnRzXFYxXEdQQk1ldGFkYXRh6gITRnVndWU6OkFjY291bnRzOjpWMWIGcHJvdG8z", [file_fugue_vendors_v1_vendors]);
 
 /**
  * QuotaWindow is one quota window a vendor reports. utilization is a fraction
@@ -65,8 +65,10 @@ export type Account = Message<"fugue.accounts.v1.Account"> & {
   vendor: Vendor;
 
   /**
-   * state is "ok", "paused" or "needs_login". A paused account whose
-   * paused_until has passed is ok again; the host also reports it so.
+   * state is "ok", "paused", "needs_login" or "unknown". "unknown" holds while
+   * no check has stated the login: the host never reports "ok" for it. A
+   * paused account whose paused_until has passed is ok again; the host also
+   * reports it so.
    *
    * @generated from field: string state = 2;
    */
@@ -112,6 +114,41 @@ export type Account = Message<"fugue.accounts.v1.Account"> & {
    * @generated from field: double quota_gate = 8;
    */
   quotaGate: number;
+
+  /**
+   * cli is "unknown" before the first check, "installed" once the vendor CLI
+   * was found, or "not_installed" when the last check could not find it.
+   *
+   * @generated from field: string cli = 9;
+   */
+  cli: string;
+
+  /**
+   * checked_at is RFC 3339: when a check last learned the login or the missing
+   * CLI. Empty before any check finished. After a failed check it still holds
+   * the time of the last known state.
+   *
+   * @generated from field: string checked_at = 10;
+   */
+  checkedAt: string;
+
+  /**
+   * check_failed is true when the latest check could not tell the login (the
+   * check timed out, the CLI was unusable, or the CLI did not state a login).
+   * login and checked_at then hold the last known state.
+   *
+   * @generated from field: bool check_failed = 11;
+   */
+  checkFailed: boolean;
+
+  /**
+   * check_outcome is how the latest check ended: "ok", "not_installed",
+   * "failed" or "timed_out"; empty before any check. A client words a failed
+   * check from it, for example "did not answer within 10s" for "timed_out".
+   *
+   * @generated from field: string check_outcome = 12;
+   */
+  checkOutcome: string;
 };
 
 /**
@@ -152,6 +189,77 @@ export const ListAccountsResponseSchema: GenMessage<ListAccountsResponse> = /*@_
   messageDesc(file_fugue_accounts_v1_accounts, 3);
 
 /**
+ * @generated from message fugue.accounts.v1.CheckAccountsRequest
+ */
+export type CheckAccountsRequest = Message<"fugue.accounts.v1.CheckAccountsRequest"> & {
+  /**
+   * vendors are the vendors to check; empty checks every vendor. Vendors are
+   * checked in parallel, each under its own 10 s bound.
+   *
+   * @generated from field: repeated fugue.vendors.v1.Vendor vendors = 1;
+   */
+  vendors: Vendor[];
+};
+
+/**
+ * Describes the message fugue.accounts.v1.CheckAccountsRequest.
+ * Use `create(CheckAccountsRequestSchema)` to create a new message.
+ */
+export const CheckAccountsRequestSchema: GenMessage<CheckAccountsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_accounts_v1_accounts, 4);
+
+/**
+ * AccountCheck is what one vendor's check found. One vendor's failure never
+ * fails the others.
+ *
+ * @generated from message fugue.accounts.v1.AccountCheck
+ */
+export type AccountCheck = Message<"fugue.accounts.v1.AccountCheck"> & {
+  /**
+   * @generated from field: fugue.vendors.v1.Vendor vendor = 1;
+   */
+  vendor: Vendor;
+
+  /**
+   * outcome is "ok", "not_installed", "failed" or "timed_out".
+   *
+   * @generated from field: string outcome = 2;
+   */
+  outcome: string;
+};
+
+/**
+ * Describes the message fugue.accounts.v1.AccountCheck.
+ * Use `create(AccountCheckSchema)` to create a new message.
+ */
+export const AccountCheckSchema: GenMessage<AccountCheck> = /*@__PURE__*/
+  messageDesc(file_fugue_accounts_v1_accounts, 5);
+
+/**
+ * @generated from message fugue.accounts.v1.CheckAccountsResponse
+ */
+export type CheckAccountsResponse = Message<"fugue.accounts.v1.CheckAccountsResponse"> & {
+  /**
+   * @generated from field: repeated fugue.accounts.v1.AccountCheck checks = 1;
+   */
+  checks: AccountCheck[];
+
+  /**
+   * accounts is the account list after the checks, as ListAccounts shows it.
+   *
+   * @generated from field: repeated fugue.accounts.v1.Account accounts = 2;
+   */
+  accounts: Account[];
+};
+
+/**
+ * Describes the message fugue.accounts.v1.CheckAccountsResponse.
+ * Use `create(CheckAccountsResponseSchema)` to create a new message.
+ */
+export const CheckAccountsResponseSchema: GenMessage<CheckAccountsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_accounts_v1_accounts, 6);
+
+/**
  * @generated from message fugue.accounts.v1.StartLoginRequest
  */
 export type StartLoginRequest = Message<"fugue.accounts.v1.StartLoginRequest"> & {
@@ -169,7 +277,7 @@ export type StartLoginRequest = Message<"fugue.accounts.v1.StartLoginRequest"> &
  * Use `create(StartLoginRequestSchema)` to create a new message.
  */
 export const StartLoginRequestSchema: GenMessage<StartLoginRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_accounts_v1_accounts, 4);
+  messageDesc(file_fugue_accounts_v1_accounts, 7);
 
 /**
  * @generated from message fugue.accounts.v1.StartLoginResponse
@@ -190,7 +298,7 @@ export type StartLoginResponse = Message<"fugue.accounts.v1.StartLoginResponse">
  * Use `create(StartLoginResponseSchema)` to create a new message.
  */
 export const StartLoginResponseSchema: GenMessage<StartLoginResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_accounts_v1_accounts, 5);
+  messageDesc(file_fugue_accounts_v1_accounts, 8);
 
 /**
  * @generated from message fugue.accounts.v1.CancelLoginRequest
@@ -207,7 +315,7 @@ export type CancelLoginRequest = Message<"fugue.accounts.v1.CancelLoginRequest">
  * Use `create(CancelLoginRequestSchema)` to create a new message.
  */
 export const CancelLoginRequestSchema: GenMessage<CancelLoginRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_accounts_v1_accounts, 6);
+  messageDesc(file_fugue_accounts_v1_accounts, 9);
 
 /**
  * @generated from message fugue.accounts.v1.CancelLoginResponse
@@ -220,7 +328,7 @@ export type CancelLoginResponse = Message<"fugue.accounts.v1.CancelLoginResponse
  * Use `create(CancelLoginResponseSchema)` to create a new message.
  */
 export const CancelLoginResponseSchema: GenMessage<CancelLoginResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_accounts_v1_accounts, 7);
+  messageDesc(file_fugue_accounts_v1_accounts, 10);
 
 /**
  * @generated from message fugue.accounts.v1.SubmitLoginCodeRequest
@@ -247,7 +355,7 @@ export type SubmitLoginCodeRequest = Message<"fugue.accounts.v1.SubmitLoginCodeR
  * Use `create(SubmitLoginCodeRequestSchema)` to create a new message.
  */
 export const SubmitLoginCodeRequestSchema: GenMessage<SubmitLoginCodeRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_accounts_v1_accounts, 8);
+  messageDesc(file_fugue_accounts_v1_accounts, 11);
 
 /**
  * @generated from message fugue.accounts.v1.SubmitLoginCodeResponse
@@ -260,7 +368,7 @@ export type SubmitLoginCodeResponse = Message<"fugue.accounts.v1.SubmitLoginCode
  * Use `create(SubmitLoginCodeResponseSchema)` to create a new message.
  */
 export const SubmitLoginCodeResponseSchema: GenMessage<SubmitLoginCodeResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_accounts_v1_accounts, 9);
+  messageDesc(file_fugue_accounts_v1_accounts, 12);
 
 /**
  * AccountService reports the vendor accounts (F9.10a) and starts the vendor
@@ -274,8 +382,8 @@ export const SubmitLoginCodeResponseSchema: GenMessage<SubmitLoginCodeResponse> 
  */
 export const AccountService: GenService<{
   /**
-   * ListAccounts refreshes each vendor's login state through the CLI's own
-   * status command, then lists the accounts.
+   * ListAccounts lists the accounts as last observed. It never runs a vendor
+   * CLI; CheckAccounts does.
    *
    * @generated from rpc fugue.accounts.v1.AccountService.ListAccounts
    */
@@ -283,6 +391,19 @@ export const AccountService: GenService<{
     methodKind: "unary";
     input: typeof ListAccountsRequestSchema;
     output: typeof ListAccountsResponseSchema;
+  },
+  /**
+   * CheckAccounts runs the vendors' CLI probes (version and the CLI's own
+   * status command) in parallel, records what each found, and answers with a
+   * result per vendor plus the accounts. A missing CLI is "not_installed" for
+   * that vendor only; a failed or timed-out check keeps the last known state.
+   *
+   * @generated from rpc fugue.accounts.v1.AccountService.CheckAccounts
+   */
+  checkAccounts: {
+    methodKind: "unary";
+    input: typeof CheckAccountsRequestSchema;
+    output: typeof CheckAccountsResponseSchema;
   },
   /**
    * StartLogin runs the vendor CLI's own login command as a supervised

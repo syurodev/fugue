@@ -47,10 +47,14 @@ type TagProps struct {
 	Hue     theme.Hue
 	Env     string
 	Code    bool // roomier monospace pill for identifiers
+	// Busy draws a spinner in the icon slot, for a status that is still being
+	// worked out. It takes the slot of Icon.
+	Busy bool
 }
 
 // TagState is the long-lived state the caller keeps per Tag (UK-02).
 type TagState struct {
+	spin   Spinner
 	pres   motion.Presence
 	colorF motion.Follower
 	init   bool
@@ -157,16 +161,20 @@ func (s *TagState) Layout(env *Env, gtx *layout.Context, p TagProps) (layout.Dim
 	radius := box.Y / 2
 	fillRRect(gtx.Ops, image.Rectangle{Max: box}, radius, fill)
 
-	if err := drawTagLabel(env, gtx, p, box, fg, label); err != nil {
+	if err := s.drawTagLabel(env, gtx, p, box, fg, label); err != nil {
 		return layout.Dimensions{}, err
 	}
 	return layout.Dimensions{Size: image.Pt(outW, box.Y)}, nil
 }
 
-func drawTagLabel(env *Env, gtx *layout.Context, p TagProps, box image.Point, fg color.NRGBA, label string) error {
+func (s *TagState) drawTagLabel(env *Env, gtx *layout.Context, p TagProps, box image.Point, fg color.NRGBA, label string) error {
 	t, padX, _ := tagMetrics(gtx, p.Code)
 	x := padX
-	if p.Icon != "" {
+	if p.Busy {
+		iconPx := gtx.Dp(theme.IconXS)
+		at(gtx, image.Pt(x, (box.Y-iconPx)/2), func(g *layout.Context) { s.spin.Layout(env, g, iconPx, fg) })
+		x += iconPx + gtx.Dp(theme.SpaceXS)
+	} else if p.Icon != "" {
 		iconPx := gtx.Dp(theme.IconXS)
 		iconY := (box.Y - iconPx) / 2
 		if err := drawIconAt(env, gtx, image.Pt(x, iconY), p.Icon, theme.IconXS, fg); err != nil {
@@ -235,7 +243,7 @@ func tagSize(env *Env, gtx *layout.Context, p TagProps, label string) image.Poin
 	lbl := measureLabel(env, gtx, t, label)
 	w := padX*2 + lbl.X
 	h := max(padY*2+labelLine(env, gtx, t), padY*2+lbl.Y)
-	if p.Icon != "" {
+	if p.Icon != "" || p.Busy {
 		iconPx := gtx.Dp(theme.IconXS)
 		w += iconPx + gtx.Dp(theme.SpaceXS)
 		h = max(h, padY*2+iconPx)
