@@ -26,6 +26,8 @@ const (
 	// ignore file. They share the worker but never reach the viewer.
 	fileOpMentionList
 	fileOpMentionIgnore
+	// fileOpAttach reads a file the user picked for an attachment.
+	fileOpAttach
 )
 
 // fileRequest carries one read for the worker goroutine.
@@ -34,6 +36,8 @@ type fileRequest struct {
 	WorkspaceID, RootName string
 	Path                  string
 	StartLine, EndLine    int64
+	// Tag names the composer input an attachment read belongs to.
+	Tag string
 }
 
 // fileResult delivers one finished read to the window goroutine. Path echoes
@@ -44,9 +48,12 @@ type fileResult struct {
 	// WorkspaceID and RootName echo the request, which the `@` menu keys its
 	// cache by.
 	WorkspaceID, RootName string
-	File                  client.WorkspaceFile
-	Entries               []client.WorkspaceDirEntry
-	Err                   error
+	// Tag and Data answer an attachment read: the file the user picked.
+	Tag        string
+	Attachment client.Attachment
+	File       client.WorkspaceFile
+	Entries    []client.WorkspaceDirEntry
+	Err        error
 }
 
 // fileViewClient is the Host API surface the file viewer worker calls.
@@ -124,7 +131,12 @@ func (w *fileViewWorker) run(ctx context.Context) {
 }
 
 func (w *fileViewWorker) handle(ctx context.Context, req *fileRequest) {
-	res := fileResult{Op: req.Op, Path: req.Path, WorkspaceID: req.WorkspaceID, RootName: req.RootName}
+	res := fileResult{Op: req.Op, Path: req.Path, WorkspaceID: req.WorkspaceID, RootName: req.RootName, Tag: req.Tag}
+	if req.Op == fileOpAttach {
+		res.Attachment, res.Err = client.ReadAttachmentFile(req.Path)
+		w.deliver(&res)
+		return
+	}
 	c := w.clientOf()
 	if c == nil {
 		res.Err = errFileViewNoClient
@@ -132,6 +144,8 @@ func (w *fileViewWorker) handle(ctx context.Context, req *fileRequest) {
 		return
 	}
 	switch req.Op {
+	case fileOpAttach:
+		// Read above, before the host connection is needed.
 	case fileOpRead, fileOpMentionIgnore:
 		res.File, res.Err = c.ReadWorkspaceFile(ctx, req.WorkspaceID, req.RootName, req.Path, req.StartLine, req.EndLine)
 	case fileOpList, fileOpMentionList:

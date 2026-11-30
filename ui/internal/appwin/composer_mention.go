@@ -199,8 +199,8 @@ func (c *composer) applyMentionResult(res *fileResult) {
 		for _, e := range res.Entries {
 			listing.entries = append(listing.entries, workspace.Entry{Name: e.Name, Dir: e.Kind == "dir"})
 		}
-	case fileOpRead, fileOpList:
-		// Viewer reads never reach here.
+	case fileOpRead, fileOpList, fileOpAttach:
+		// Viewer and attachment reads never reach here.
 	}
 }
 

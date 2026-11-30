@@ -56,10 +56,10 @@ func (c *composer) measureSessionBody(env *kit.Env, gtx *layout.Context, sc *scr
 		return 0
 	}
 	area := st.area.Measure(env, gtx, &kit.TextAreaProps{
-		MaxLines: composerMaxLines, EnterSubmits: true, Helper: stateHelper(sess), Borderless: true,
+		MaxLines: composerMaxLines, EnterSubmits: true, Helper: c.sessionHelper(sess, st), Borderless: true,
 	}).Size.Y
 	toolbarH := max(c.actionMeasure(env, gtx, st, sess), max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin)))
-	row := area + gtx.Dp(theme.SpaceSM) + toolbarH
+	row := attachRowHeight(gtx, st.attach) + area + gtx.Dp(theme.SpaceSM) + toolbarH
 	if includeErr && st.lastErr != "" {
 		line := measureLabel(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, st.lastErr, gtx.Constraints.Max.X)
 		row += line.Y + gtx.Dp(theme.SpaceXS)
@@ -97,4 +97,16 @@ func stateHelper(sess session.Session) string {
 		return "closed"
 	}
 	return ""
+}
+
+// sessionHelper is the input's helper line: the state's, or the reason the
+// attachments cannot be sent, or a failed attachment pick.
+func (c *composer) sessionHelper(sess session.Session, st *composerState) string {
+	if h := stateHelper(sess); h != "" {
+		return h
+	}
+	if reason := c.attachBlockReason(sess.Vendor, st.attach.items); reason != "" {
+		return reason
+	}
+	return st.attach.err
 }

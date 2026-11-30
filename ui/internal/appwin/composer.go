@@ -63,6 +63,7 @@ type composerState struct {
 	// mentionTokens are the `@path ` tokens inserted into the draft.
 	mentionTokens []string
 	history       historyNav
+	attach        *attachSet
 }
 
 // newComposerState builds the state of one session's composer.
@@ -70,6 +71,7 @@ func newComposerState() *composerState {
 	return &composerState{
 		area:   kit.NewTextAreaState(),
 		menu:   kit.NewSuggestListState(),
+		attach: newAttachSet(),
 		send:   kit.NewIconButtonState(),
 		stop:   kit.NewIconButtonState(),
 		resume: kit.NewButtonState(),
@@ -197,6 +199,9 @@ func (c *composer) layoutSessionComposer(env *kit.Env, gtx *layout.Context, sc *
 	var children []layout.FlexChild
 	children = append(children,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return c.layoutAttachRow(env, &gtx, sc, st.attach, sess.Vendor)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			local := gtx
 			rowDims = c.layoutInput(env, &local, sc, st, sess, disabled, ateReturn, lead)
 			return rowDims
@@ -204,6 +209,11 @@ func (c *composer) layoutSessionComposer(env *kit.Env, gtx *layout.Context, sc *
 		spacerH(theme.SpaceSM),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: theme.SpaceSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return c.layoutAttachButton(env, &gtx, sc, st.attach, attachTagPrefix+target, disabled)
+					})
+				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					local := gtx
 					return c.layoutSessionChips(env, &local, sc, sess)
@@ -234,7 +244,7 @@ func (c *composer) layoutInput(env *kit.Env, gtx *layout.Context, sc *screens, s
 		MaxLines:     composerMaxLines,
 		EnterSubmits: true,
 		Disabled:     disabled,
-		Helper:       stateHelper(sess),
+		Helper:       c.sessionHelper(sess, st),
 		Borderless:   true,
 	}
 	if lead {
@@ -257,21 +267,23 @@ func (c *composer) layoutInput(env *kit.Env, gtx *layout.Context, sc *screens, s
 // the new-turn anchor (F10.4d): the sent message lands near the top.
 func (c *composer) submit(sc *screens, st *composerState, sess session.Session, kind session.PostKind, ok bool) {
 	text := strings.TrimSpace(st.area.Text())
-	if !ok || text == "" {
+	if !ok || text == "" || c.attachBlockReason(sess.Vendor, st.attach.items) != "" {
 		return
 	}
+	atts := st.attach.wire()
 	switch kind {
 	case session.PostSend:
-		c.poster.Send(sess.ID, text)
+		c.poster.Send(sess.ID, text, atts...)
 		sc.armTurnAnchor(sess.ID)
 	case session.PostSteer:
-		c.poster.Steer(sess.ID, text)
+		c.poster.Steer(sess.ID, text, atts...)
 		sc.armTurnAnchor(sess.ID)
 	case session.PostStart, session.PostResume, session.PostInterrupt, session.PostClose:
 		// The primary action never carries these kinds: starts go through
 		// the start flow, stops and closes through their own buttons.
 	}
 	st.area.SetText("")
+	st.attach.clear()
 	st.history.reset()
 	st.lastErr = ""
 }
@@ -310,7 +322,8 @@ func (c *composer) roundActions(sess session.Session, typed, disabled bool) []ro
 func (c *composer) layoutActions(env *kit.Env, gtx *layout.Context, sc *screens, st *composerState, sess session.Session, disabled bool) layout.Dimensions {
 	kind, actionable := c.action(sess)
 	var children []layout.FlexChild
-	for _, a := range c.roundActions(sess, strings.TrimSpace(st.area.Text()) != "", disabled) {
+	blocked := c.attachBlockReason(sess.Vendor, st.attach.items) != ""
+	for _, a := range c.roundActions(sess, strings.TrimSpace(st.area.Text()) != "", disabled || blocked) {
 		if a.stop {
 			children = append(children, layoutRoundButton(env, sc, st.stop, stopButtonProps(a.disabled),
 				func() { c.poster.Interrupt(sess.ID) }))

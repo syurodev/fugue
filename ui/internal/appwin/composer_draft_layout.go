@@ -45,6 +45,7 @@ type draftMetrics struct {
 	pad        int
 	gap        int
 	total      int
+	attachH    int
 	chipOrigin image.Point
 	// input is the text area's box in the draft pane, where the slash menu
 	// anchors.
@@ -67,6 +68,8 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 	sendSize := d.send.Measure(env, &innerCtx, arrowButtonProps(tipSend, false, false)).Size
 	chipH := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
 	toolbarH := max(chipH, sendSize.Y)
+	attachH := attachRowHeight(gtx, d.attach)
+	plusW := d.attach.plus.Measure(env, &innerCtx, attachButtonProps(false)).Size.X + gap
 
 	errH := 0
 	if d.lastErr != "" {
@@ -77,7 +80,7 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 		errH = measureLabel(env, gtx, theme.TypeSmall(), tone, d.lastErr, cardW).Y + gap
 	}
 	cardX := max(0, (gtx.Constraints.Max.X-cardW)/2)
-	chipY := errH + pad + areaH + gap + max(0, toolbarH-chipH)/2
+	chipY := errH + pad + attachH + areaH + gap + max(0, toolbarH-chipH)/2
 	return draftMetrics{
 		cardW:      cardW,
 		innerW:     innerW,
@@ -87,9 +90,10 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 		toolbarH:   toolbarH,
 		pad:        pad,
 		gap:        gap,
-		total:      errH + 2*pad + areaH + gap + toolbarH + pad,
-		chipOrigin: image.Pt(cardX+pad, chipY),
-		input:      image.Rect(cardX+pad, errH+pad, cardX+pad+innerW, errH+pad+areaH),
+		total:      errH + 2*pad + attachH + areaH + gap + toolbarH + pad,
+		attachH:    attachH,
+		chipOrigin: image.Pt(cardX+pad+plusW, chipY),
+		input:      image.Rect(cardX+pad, errH+pad+attachH, cardX+pad+innerW, errH+pad+attachH+areaH),
 	}
 }
 
@@ -125,6 +129,9 @@ func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *sc
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layoutLeadComposerSurface(gtx, env, d.area, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return c.layoutAttachRow(env, &gtx, sc, d.attach, d.vendor)
+						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return c.layoutDraftInputArea(env, &gtx, sc, disabled, ateReturn)
 						}),
@@ -186,7 +193,8 @@ func (c *composer) layoutDraftInputArea(env *kit.Env, gtx *layout.Context, sc *s
 
 func (c *composer) layoutDraftToolbar(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool) layout.Dimensions {
 	d := c.draft
-	canSend := !disabled && strings.TrimSpace(d.area.Text()) != ""
+	canSend := !disabled && strings.TrimSpace(d.area.Text()) != "" &&
+		c.attachBlockReason(d.vendor, d.attach.items) == ""
 	var props *kit.IconButtonProps
 	if d.starting {
 		props = arrowButtonProps(tipStarting, false, true)
@@ -194,6 +202,11 @@ func (c *composer) layoutDraftToolbar(env *kit.Env, gtx *layout.Context, sc *scr
 		props = arrowButtonProps(tipSend, !canSend, false)
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Right: theme.SpaceSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return c.layoutAttachButton(env, &gtx, sc, d.attach, attachDraftTag, disabled)
+			})
+		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			local := gtx
 			return c.layoutDraftChipRow(env, &local, sc, disabled)

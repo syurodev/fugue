@@ -23,6 +23,7 @@ const (
 	shotSessionRunning    = "session-running-stop"
 	shotDraftSlash        = "draft-slash-menu"
 	shotDraftAtMenu       = "draft-at-menu"
+	shotDraftAttachments  = "draft-attachments"
 )
 
 // draftShotScenes lists every scene of the draft and in-session composer
@@ -31,7 +32,7 @@ func draftShotScenes() []string {
 	return []string{
 		shotDraftChat, shotDraftModelPopover, shotDraftPlaceMenu, shotDraftNarrow,
 		shotDraftRefusedStart, shotSessionRunning, shotDraftSlash,
-		shotDraftAtMenu,
+		shotDraftAtMenu, shotDraftAttachments,
 	}
 }
 
@@ -53,7 +54,7 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 	sc := buildShotScreens(t, "")
 	sc.applyConnectionUpdate(hostconn.StateConnected, "")
 	sc.composer.applyProbeResult([]client.VendorProbe{
-		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true, Interrupt: true}},
+		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true, Interrupt: true, ImageInput: true, FileInput: true}},
 		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
 	}, nil)
 	sc.workspaces.ApplyDetail(&workspace.Detail{

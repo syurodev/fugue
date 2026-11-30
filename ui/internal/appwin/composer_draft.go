@@ -21,6 +21,8 @@ type pendingDraftStart struct {
 	model    string
 	effort   string
 	rootName string
+	// attachments ride with the first prompt, sent once the session exists.
+	attachments []client.Attachment
 }
 
 // draftSession holds the UI-only state of a new unsent draft chat in the main
@@ -39,6 +41,7 @@ type draftSession struct {
 	// slashSynced is the draft the slash menu last synced; see composerState.
 	slashSynced   string
 	mentionTokens []string // the `@path ` tokens inserted into the draft
+	attach        *attachSet
 	activeStartID string
 	pending       map[string]*pendingDraftStart
 	lastErr       string
@@ -80,6 +83,7 @@ func newDraftSession() *draftSession {
 		area:       kit.NewTextAreaState(),
 		send:       kit.NewIconButtonState(),
 		slash:      kit.NewSuggestListState(),
+		attach:     newAttachSet(),
 		chipRow:    kit.NewComposerChipRowState(),
 		modelChip:  kit.NewComposerChipState(),
 		placeChip:  kit.NewComposerChipState(),
@@ -126,6 +130,7 @@ func (s *screens) openDraft(workspaceID string) {
 	d.slash.Close()
 	d.slashSynced = ""
 	d.mentionTokens = nil
+	d.attach.clear()
 
 	s.composer.applyDraftDefaults(s, workspaceID)
 }
@@ -146,6 +151,7 @@ func (s *screens) closeDraft() {
 	d.slash.Close()
 	d.slashSynced = ""
 	d.mentionTokens = nil
+	d.attach.clear()
 }
 
 func (c *composer) applyDraftDefaults(sc *screens, wsID string) {
@@ -387,6 +393,11 @@ func (c *composer) submitDraft(sc *screens) {
 		d.refused = false
 		return
 	}
+	if reason := c.attachBlockReason(d.vendor, d.attach.items); reason != "" {
+		d.lastErr = reason
+		d.refused = true
+		return
+	}
 	model := strings.TrimSpace(d.model)
 	effort := ""
 	if c.draftShowsEffort() {
@@ -407,7 +418,10 @@ func (c *composer) submitDraft(sc *screens) {
 		model:    model,
 		effort:   effort,
 		rootName: rootName,
+
+		attachments: d.attach.wire(),
 	})
+	d.attach.clear()
 }
 
 // draftStartPosted folds a StartSession result back into its originating draft
@@ -422,6 +436,7 @@ func (c *composer) draftStartPosted(sc *screens, p session.PostResult) {
 			d.activeStartID = ""
 			_, d.refused = client.VendorCapacityOf(p.Err)
 			d.lastErr = hostErrorMessage(p.Err)
+			d.attach.restore(rec.attachments)
 		} else if rec != nil {
 			c.reportLostStart(sc, rec, p.Err)
 		}
@@ -437,7 +452,7 @@ func (c *composer) draftStartPosted(sc *screens, p session.PostResult) {
 		sc.openSession(sess.ID)
 	}
 	if rec.prompt != "" {
-		c.poster.Send(sess.ID, rec.prompt)
+		c.poster.Send(sess.ID, rec.prompt, rec.attachments...)
 		sc.armTurnAnchor(sess.ID)
 	}
 }

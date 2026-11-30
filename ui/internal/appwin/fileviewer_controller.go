@@ -110,9 +110,14 @@ func (s *screens) armViewerRequest() {
 // an outside-root refusal re-arms the next root candidate.
 func (s *screens) applyFileViewResults(results []fileResult) {
 	for i := range results {
-		if results[i].Op == fileOpMentionList || results[i].Op == fileOpMentionIgnore {
+		switch results[i].Op {
+		case fileOpMentionList, fileOpMentionIgnore:
 			s.composer.applyMentionResult(&results[i])
 			continue
+		case fileOpAttach:
+			s.composer.applyAttachResult(&results[i])
+			continue
+		case fileOpRead, fileOpList:
 		}
 		s.viewer.apply(&results[i])
 	}

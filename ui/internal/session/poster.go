@@ -61,6 +61,8 @@ type postOp struct {
 	session string
 	text    string
 	vendor  string
+	// attachments are the files a send or steer carries.
+	attachments []client.Attachment
 	// workspace and root name a start chooses; a resume leaves them empty
 	// and the host uses the session's stored binding.
 	workspace, root string
@@ -130,13 +132,13 @@ func (p *Poster) ResumeSession(sessionID string, profile client.SessionProfile) 
 }
 
 // Send posts one user message or slash command to a ready session.
-func (p *Poster) Send(sessionID, text string) {
-	p.queue(&postOp{kind: PostSend, session: sessionID, text: text})
+func (p *Poster) Send(sessionID, text string, attachments ...client.Attachment) {
+	p.queue(&postOp{kind: PostSend, session: sessionID, text: text, attachments: attachments})
 }
 
 // Steer posts one input to a running turn.
-func (p *Poster) Steer(sessionID, text string) {
-	p.queue(&postOp{kind: PostSteer, session: sessionID, text: text})
+func (p *Poster) Steer(sessionID, text string, attachments ...client.Attachment) {
+	p.queue(&postOp{kind: PostSteer, session: sessionID, text: text, attachments: attachments})
 }
 
 // Interrupt posts the stop of a session's running turn.
@@ -197,9 +199,9 @@ func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool
 		started, resumeErr := c.ResumeSession(ctx, op.commandID, op.session, "", "", op.profile)
 		res.Started, res.StartedSession, err = started.ID, started, resumeErr
 	case PostSend:
-		err = c.Send(ctx, op.commandID, op.session, op.text)
+		err = c.Send(ctx, op.commandID, op.session, op.text, op.attachments...)
 	case PostSteer:
-		err = c.Steer(ctx, op.commandID, op.session, op.text)
+		err = c.Steer(ctx, op.commandID, op.session, op.text, op.attachments...)
 	case PostInterrupt:
 		done, stopErr := c.Interrupt(ctx, op.commandID, op.session)
 		res.Done, err = done, stopErr

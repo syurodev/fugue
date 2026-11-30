@@ -23,6 +23,10 @@ func (c *composer) draftDetailLoading(sc *screens) bool {
 // draftHelper is the helper line under the draft's text area.
 func (c *composer) draftHelper(sc *screens) string {
 	switch {
+	case c.attachBlockReason(c.draft.vendor, c.draft.attach.items) != "":
+		return c.attachBlockReason(c.draft.vendor, c.draft.attach.items)
+	case c.draft.attach.err != "":
+		return c.draft.attach.err
 	case c.draft.starting:
 		return helperStarting
 	case c.draft.active && c.draftDetailLoading(sc):

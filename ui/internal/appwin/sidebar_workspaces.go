@@ -100,6 +100,10 @@ func (s *screens) applyFolderPickerResults(results []folderpicker.Result) {
 			s.handleMemoryPickerResult(res)
 			continue
 		}
+		if strings.HasPrefix(res.Tag, attachTagPrefix) {
+			s.attachPicked(res)
+			continue
+		}
 		switch {
 		case s.dlg.create.dialog.IsOpen():
 			s.dlg.create.folders.picked(res)

@@ -26,6 +26,7 @@ func draftShotSceneSetups() map[string]func(t *testing.T, sc *screens) {
 		shotDraftRefusedStart: setupRefusedDraft,
 		shotDraftSlash:        setupSlashDraft,
 		shotDraftAtMenu:       setupAtDraft,
+		shotDraftAttachments:  setupAttachmentsDraft,
 	}
 }
 
@@ -93,4 +94,11 @@ func setupAtDraft(_ *testing.T, sc *screens) {
 	}}
 	d.area.SetText("Add rate limiting to @internal/http/handlers.go and @internal/http/rout")
 	d.slash.Open()
+}
+
+func setupAttachmentsDraft(_ *testing.T, sc *screens) {
+	d := sc.composer.draft
+	d.attach.add(uiAttachment{name: "spec-v2.pdf", mediaType: mediaPDF, data: make([]byte, 1258291)})
+	d.attach.add(uiAttachment{name: "login-screen.png", mediaType: mediaPNG, data: make([]byte, 348160)})
+	d.area.SetText("Compare the screenshot with the spec and list every mismatch")
 }

@@ -420,3 +420,18 @@ func TestPickOpenAndSaveFileEchoModeTagAndPath(t *testing.T) {
 		t.Fatalf("recorded requests = %+v", run.reqs)
 	}
 }
+
+func TestAnyFileModeBuildsAnUnfilteredChooser(t *testing.T) {
+	t.Parallel()
+	req := Request{Mode: ModeOpenAnyFile, Tag: "attach:s1"}
+	for _, h := range []Helper{HelperZenity, HelperKDialog, HelperOSAScript} {
+		cmd, ok := helperCommand(t.Context(), h, req)
+		if !ok {
+			t.Fatalf("helper %v could not build the chooser", h)
+		}
+		joined := strings.Join(cmd.Args, " ")
+		if strings.Contains(joined, "*.md") || strings.Contains(joined, "Markdown") || strings.Contains(joined, "of type") {
+			t.Fatalf("helper %v filtered the any-file chooser: %q", h, joined)
+		}
+	}
+}

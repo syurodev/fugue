@@ -14,6 +14,7 @@ import (
 const (
 	osascriptChooseFolder = `POSIX path of (choose folder with prompt "Choose a folder")`
 	osascriptChooseOpen   = "on run argv\nPOSIX path of (choose file of type {item 1 of argv} with prompt \"Import memory\")\nend run"
+	osascriptChooseAny    = `POSIX path of (choose file with prompt "Attach a file")`
 	osascriptChooseSave   = "on run argv\nPOSIX path of (choose file name with prompt \"Export memory\" default name (item 1 of argv))\nend run"
 )
 
@@ -71,6 +72,8 @@ func osascriptCommand(ctx context.Context, mode Mode, ext, saveName string) *exe
 	switch mode {
 	case ModeOpenFile:
 		cmd.Args = append(cmd.Args, "-e", osascriptChooseOpen, "--", ext)
+	case ModeOpenAnyFile:
+		cmd.Args = append(cmd.Args, "-e", osascriptChooseAny)
 	case ModeSaveFile:
 		cmd.Args = append(cmd.Args, "-e", osascriptChooseSave, "--", saveName)
 	case ModeFolder:
@@ -84,6 +87,8 @@ func zenityCommand(ctx context.Context, mode Mode, ext, saveName string) *exec.C
 	switch mode {
 	case ModeOpenFile:
 		cmd.Args = append(cmd.Args, "--file-selection", "--file-filter=Markdown files | *."+ext)
+	case ModeOpenAnyFile:
+		cmd.Args = append(cmd.Args, "--file-selection")
 	case ModeSaveFile:
 		cmd.Args = append(cmd.Args, "--file-selection", "--save", "--confirm-overwrite", "--filename="+saveName)
 	case ModeFolder:
@@ -101,6 +106,8 @@ func kdialogCommand(ctx context.Context, mode Mode, ext, saveName string) (*exec
 	switch mode {
 	case ModeOpenFile:
 		cmd.Args = append(cmd.Args, "--getopenfilename", ".", "*."+ext)
+	case ModeOpenAnyFile:
+		cmd.Args = append(cmd.Args, "--getopenfilename", ".")
 	case ModeSaveFile:
 		cmd.Args = append(cmd.Args, "--getsavefilename", saveName, "*."+ext)
 	case ModeFolder:

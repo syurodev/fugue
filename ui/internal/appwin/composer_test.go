@@ -50,6 +50,8 @@ const (
 // vendorCall is one state-changing vendor RPC the fake host recorded.
 type vendorCall struct {
 	method, commandID, session, text, workspace, root, model, effort string
+	// attachments are the files the call carried.
+	attachments []*vendorsv1.Attachment
 }
 
 // fakeVendorHost records the composer's writes and answers them; the composer
@@ -73,13 +75,13 @@ func (f *fakeVendorHost) record(call vendorCall) {
 
 func (f *fakeVendorHost) Send(ctx context.Context, req *connect.Request[vendorsv1.SendRequest]) (*connect.Response[vendorsv1.SendResponse], error) {
 	m := req.Msg
-	f.record(vendorCall{method: callSend, commandID: m.CommandId, session: m.SessionId, text: m.Text})
+	f.record(vendorCall{method: callSend, commandID: m.CommandId, session: m.SessionId, text: m.Text, attachments: m.Attachments})
 	return connect.NewResponse(&vendorsv1.SendResponse{}), nil
 }
 
 func (f *fakeVendorHost) Steer(ctx context.Context, req *connect.Request[vendorsv1.SteerRequest]) (*connect.Response[vendorsv1.SteerResponse], error) {
 	m := req.Msg
-	f.record(vendorCall{method: callSteer, commandID: m.CommandId, session: m.SessionId, text: m.Text})
+	f.record(vendorCall{method: callSteer, commandID: m.CommandId, session: m.SessionId, text: m.Text, attachments: m.Attachments})
 	return connect.NewResponse(&vendorsv1.SteerResponse{}), nil
 }
 
