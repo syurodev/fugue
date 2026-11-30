@@ -156,7 +156,7 @@ func (c *composer) vendorRows(vendor string, e *modelsEntry) []kit.GroupedMenuIt
 	rows := []kit.GroupedMenuItem{def}
 	for _, m := range e.list.Models {
 		if m.IsDefault {
-			rows[0].Secondary = m.Label
+			rows[0].Secondary = defaultNote(m.Label)
 			if m.ID == "default" {
 				continue
 			}
@@ -171,6 +171,16 @@ func (c *composer) vendorRows(vendor string, e *modelsEntry) []kit.GroupedMenuIt
 		})
 	}
 	return rows
+}
+
+// defaultNote is the muted text of the Default entry: the vendor's default
+// model name, unless it only repeats the entry's own label.
+func defaultNote(name string) string {
+	n, l := strings.ToLower(strings.TrimSpace(name)), strings.ToLower(labelDefaultModel)
+	if n == l || strings.HasPrefix(n, l) {
+		return ""
+	}
+	return name
 }
 
 // listStatus is what a vendor's list says besides its rows: a reason, or a

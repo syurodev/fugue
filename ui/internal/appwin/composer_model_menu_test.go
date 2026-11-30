@@ -21,6 +21,7 @@ const (
 	menuTestHaikuModel = "claude-haiku-4-5"
 	menuTestDefaultLbl = "Default (recommended)"
 	menuTestUpdatedAt  = "2026-11-29T12:00:00Z"
+	menuTestGPTLabel   = "GPT 5.2"
 )
 
 func menuFixture(t *testing.T, codexLogin string) *composerFixture {
@@ -39,7 +40,7 @@ func menuFixture(t *testing.T, codexLogin string) *composerFixture {
 			{ID: menuTestHaikuModel, Label: "Haiku 4.5"},
 		}}},
 		{Vendor: client.VendorCodex, Models: client.VendorModels{Models: []client.VendorModel{
-			{ID: menuTestCodexModel, Label: "GPT 5.2", IsDefault: true},
+			{ID: menuTestCodexModel, Label: menuTestGPTLabel, IsDefault: true},
 		}}},
 	})
 	return fx
@@ -63,8 +64,8 @@ func TestModelMenuGroupsEachVendorWithItsDefaultFirstAndACheck(t *testing.T) {
 	if !ok || cl.Title != "Claude" || len(cl.Items) != 3 {
 		t.Fatalf("claude group = %+v, want the default, Sonnet and Haiku", cl)
 	}
-	if cl.Items[0].Label != labelDefaultModel || cl.Items[0].Secondary != menuTestDefaultLbl || cl.Items[0].Checked {
-		t.Fatalf("default entry = %+v, want it first, naming the vendor's default, unchecked", cl.Items[0])
+	if cl.Items[0].Label != labelDefaultModel || cl.Items[0].Secondary != "" || cl.Items[0].Checked {
+		t.Fatalf("default entry = %+v, want it first, without a note that repeats its label, unchecked", cl.Items[0])
 	}
 	if !cl.Items[1].Checked || cl.Items[2].Checked {
 		t.Fatalf("checks = %v %v, want the current Sonnet only", cl.Items[1].Checked, cl.Items[2].Checked)
@@ -266,4 +267,19 @@ func TestModelsWorkerDeliversAnswersAndStopsCleanly(t *testing.T) {
 		t.Fatalf("result = %+v, want claude's list", res)
 	}
 	w.Stop()
+}
+
+func TestModelMenuDefaultEntryDoesNotRepeatItsLabelInTheNote(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"Default":               "",
+		"default (recommended)": "",
+		"Default (recommended)": "",
+		menuTestGPTLabel:        menuTestGPTLabel,
+		"Not default":           "Not default",
+	} {
+		if got := defaultNote(name); got != want {
+			t.Errorf("defaultNote(%q) = %q, want %q", name, got, want)
+		}
+	}
 }
