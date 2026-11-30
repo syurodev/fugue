@@ -339,6 +339,7 @@ func TestDraftDefaultsFromLatestWorkspaceSessionOrClaude(t *testing.T) {
 		},
 	}})
 
+	fx.sc.closeDraft()
 	fx.sc.openDraft(testWorkspace)
 	if fx.c.draft.vendor != client.VendorAGY || fx.c.draft.model != "gemini-3-pro" ||
 		fx.c.draft.effort != testStartEffort || fx.c.draft.rootSel != testRootWeb {

@@ -41,6 +41,9 @@ type draftSession struct {
 	lastErr         string
 	refused         bool
 	focusWanted     bool
+	// touched marks a chip the user changed, so late probe results do not
+	// overwrite their choice.
+	touched bool
 
 	area       *kit.TextAreaState
 	send       *kit.ButtonState
@@ -100,18 +103,24 @@ func (s *screens) openDraft(workspaceID string) {
 	s.setOpenSession("")
 
 	d := s.composer.draft
-	d.gen++
-	d.active = true
-	d.fromStartScreen = workspaceID == ""
-	if workspaceID == "" {
+	fromStart := workspaceID == ""
+	if fromStart {
 		workspaceID = s.lastUsedWorkspaceID()
 	}
+	d.focusWanted = true
+	if d.active && d.wsID == workspaceID && d.fromStartScreen == fromStart {
+		// Re-requesting the same draft keeps what the user typed and any
+		// start already in flight.
+		return
+	}
+	d.gen++
+	d.active = true
+	d.fromStartScreen = fromStart
 	d.wsID = workspaceID
 	d.starting = false
 	d.activeStartID = ""
 	d.lastErr = ""
 	d.refused = false
-	d.focusWanted = true
 	d.area.SetText("")
 	d.modelPop.Close()
 	d.effortMenu.Close()
@@ -138,70 +147,16 @@ func (s *screens) closeDraft() {
 	d.wsMenu.Close()
 }
 
-// reconcileDraft keeps the active draft's workspace and root consistent when
-// workspace metadata updates.
-func (s *screens) reconcileDraft() {
-	d := s.composer.draft
-	if !d.active {
-		return
-	}
-	if d.wsID == "" {
-		d.wsID = s.lastUsedWorkspaceID()
-		if d.wsID != "" {
-			s.composer.applyDraftDefaults(s, d.wsID)
-		}
-		return
-	}
-	if _, ok := s.workspaces.Lookup(d.wsID); !ok {
-		d.wsID = s.lastUsedWorkspaceID()
-		d.rootSel = ""
-		return
-	}
-	roots := usableWorkspaceRoots(s, d.wsID)
-	if len(roots) <= 1 {
-		d.rootSel = ""
-		return
-	}
-	for _, r := range roots {
-		if r.Name == d.rootSel {
-			return
-		}
-	}
-	d.rootSel = roots[0].Name
-}
-
-func (s *screens) lastUsedWorkspaceID() string {
-	var best session.Session
-	var hasBest bool
-	sessions := s.sidebar.List()
-	for i := range sessions {
-		sess := &sessions[i]
-		if sess.WorkspaceID == "" {
-			continue
-		}
-		if _, ok := s.workspaces.Lookup(sess.WorkspaceID); !ok {
-			continue
-		}
-		if !hasBest || sessionSortTime(sess) >= sessionSortTime(&best) {
-			best = *sess
-			hasBest = true
-		}
-	}
-	if hasBest {
-		return best.WorkspaceID
-	}
-	if list := s.workspaces.List(); len(list) > 0 {
-		return list[0].ID
-	}
-	return ""
-}
-
 func (c *composer) applyDraftDefaults(sc *screens, wsID string) {
 	d := c.draft
 	d.vendor = client.VendorClaude
 	d.model = ""
 	d.effort = ""
 	d.rootSel = ""
+	d.touched = false
+	if wsID != "" {
+		sc.requestWorkspace(wsID)
+	}
 
 	if latest, ok := latestWorkspaceSession(sc, wsID); ok {
 		c.applyLatestSessionDefaults(sc, d, &latest)
@@ -299,7 +254,15 @@ func (c *composer) vendorDisabledReason(sc *screens, vendor string) string {
 		}
 		return ""
 	}
-	if len(c.probes) == 0 && !c.probeFailed && vendor == client.VendorClaude {
+	if len(c.probes) == 0 {
+		// Nothing has been probed yet (or the probe failed): do not claim a
+		// vendor is missing when it was never checked.
+		if c.probeFailed {
+			return "Could not check"
+		}
+		if vendor != client.VendorClaude {
+			return "Checking…"
+		}
 		if acc, aok := sc.accounts.Account(vendor); aok && acc.State == client.AccountStatePaused {
 			return pausedAccountLabel(acc)
 		}
@@ -317,6 +280,7 @@ func (c *composer) chooseDraftVendor(sc *screens, vendor string) {
 		return
 	}
 	d.vendor = vendor
+	d.touched = true
 	d.model = ""
 	d.modelField.SetText("")
 	if !c.caps[vendor].Effort {
@@ -415,6 +379,12 @@ func (c *composer) submitDraft(sc *screens) {
 		d.refused = false
 		return
 	}
+	if c.draftDetailLoading(sc) {
+		// Roots are unknown until the detail arrives; sending now would start
+		// a multi-root workspace without a root. Keep the text and retry.
+		sc.requestWorkspace(d.wsID)
+		return
+	}
 	if reason := c.vendorDisabledReason(sc, d.vendor); reason != "" {
 		d.lastErr = vendorDisplayName(d.vendor) + " is unavailable: " + reason
 		d.refused = false
@@ -455,6 +425,8 @@ func (c *composer) draftStartPosted(sc *screens, p session.PostResult) {
 			d.activeStartID = ""
 			_, d.refused = client.VendorCapacityOf(p.Err)
 			d.lastErr = hostErrorMessage(p.Err)
+		} else if rec != nil {
+			c.reportLostStart(sc, rec, p.Err)
 		}
 		return
 	}

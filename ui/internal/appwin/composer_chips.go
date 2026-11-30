@@ -359,8 +359,10 @@ func (c *composer) layoutPopoverModelField(env *kit.Env, gtx *layout.Context, sc
 		}
 		if ev.Changed {
 			d.model = d.modelField.Text()
+			d.touched = true
 		}
 		if ev.Submitted {
+			d.touched = true
 			d.model = strings.TrimSpace(d.modelField.Text())
 			d.modelPop.Close()
 		}
@@ -387,6 +389,7 @@ func (c *composer) layoutPopoverRecentSection(env *kit.Env, gtx *layout.Context,
 			})
 			if ev.Clicked {
 				d.model = modelName
+				d.touched = true
 				d.modelField.SetText(modelName)
 				d.modelPop.Close()
 			}
@@ -408,6 +411,7 @@ func (c *composer) layoutEffortMenu(env *kit.Env, gtx *layout.Context, sc *scree
 		sc.fail(err)
 	}
 	if res.Chosen != "" {
+		d.touched = true
 		if res.Chosen == effortDefaultID {
 			d.effort = ""
 		} else {
@@ -435,6 +439,7 @@ func (c *composer) layoutRootMenu(env *kit.Env, gtx *layout.Context, sc *screens
 	}
 	if res.Chosen != "" {
 		d.rootSel = res.Chosen
+		d.touched = true
 	}
 }
 

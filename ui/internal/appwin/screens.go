@@ -123,9 +123,6 @@ type screens struct {
 	pendingCommands map[string]bool
 	// pendingProbe tracks the capability probe a changed vendor list armed.
 	pendingProbe bool
-	// lastStarted is the session the composer last asked to start, opened
-	// as soon as the topic announces it.
-	lastStarted string
 	// open is the open session's id — the main slot's session while the
 	// chat rail is selected (§5.3) — empty when none is.
 	open string
@@ -419,6 +416,7 @@ func (s *screens) layout(gtx *layout.Context, env *kit.Env) {
 	s.layoutShell(gtx, env)
 	s.releaseTeamTopics(gtx)
 	s.pruneSlotEmptyStates()
+	s.closeDraftWhenMainMoved()
 }
 
 // layoutTranscript draws the transcript pane and, under it, the composer

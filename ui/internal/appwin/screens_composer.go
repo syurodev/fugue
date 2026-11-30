@@ -41,6 +41,7 @@ func (s *screens) applyComposerResult(r session.Result) {
 	case session.ResultProbe:
 		s.pendingProbe = false
 		s.composer.applyProbeResult(r.Probes, r.Err)
+		s.refreshDraftDefaults()
 		s.failure.applyProbe(r.Probes, r.Err)
 		if r.Err != nil {
 			s.fail(fmt.Errorf("probe the vendors: %w", r.Err))

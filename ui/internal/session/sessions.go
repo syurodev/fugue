@@ -161,15 +161,29 @@ func (s *Sidebar) Lookup(id string) (Session, bool) {
 	return *session, true
 }
 
-// Upsert inserts or updates one session in the sidebar immediately (for
-// example when StartSession returns before the created topic frame arrives).
+// Upsert inserts one session in the sidebar immediately (for example when
+// StartSession returns before the created topic frame arrives). A session the
+// sidebar already holds only takes the identity fields the caller knows: its
+// state, waiting reason and commands revision come from topic events that may
+// be newer than the start result.
 func (s *Sidebar) Upsert(sess *Session) {
 	if sess == nil || sess.ID == "" {
 		return
 	}
-	if _, ok := s.byID[sess.ID]; !ok {
+	cur, ok := s.byID[sess.ID]
+	if !ok {
 		s.order = append(s.order, sess.ID)
+		copySess := *sess
+		s.byID[sess.ID] = &copySess
+		return
 	}
-	copySess := *sess
-	s.byID[sess.ID] = &copySess
+	for dst, src := range map[*string]string{
+		&cur.Vendor: sess.Vendor, &cur.WorkspaceID: sess.WorkspaceID, &cur.Model: sess.Model,
+		&cur.Effort: sess.Effort, &cur.RootName: sess.RootName,
+		&cur.CreatedAt: sess.CreatedAt, &cur.UpdatedAt: sess.UpdatedAt,
+	} {
+		if src != "" {
+			*dst = src
+		}
+	}
 }

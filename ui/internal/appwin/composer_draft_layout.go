@@ -57,10 +57,7 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 
 	innerCtx := *gtx
 	innerCtx.Constraints = layout.Constraints{Min: image.Pt(innerW, 0), Max: image.Pt(innerW, gtx.Constraints.Max.Y)}
-	helper := ""
-	if d.starting {
-		helper = helperStarting
-	}
+	helper := c.draftHelper(sc)
 	areaH := d.area.Measure(env, &innerCtx, &kit.TextAreaProps{
 		MaxLines: composerMaxLines, EnterSubmits: true, Helper: helper, Borderless: true,
 	}).Size.Y
@@ -152,10 +149,7 @@ func (c *composer) layoutDraftErr(env *kit.Env, gtx *layout.Context) layout.Dime
 func (c *composer) layoutDraftInputArea(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool) layout.Dimensions {
 	d := c.draft
 	local := *gtx
-	helper := ""
-	if d.starting {
-		helper = helperStarting
-	}
+	helper := c.draftHelper(sc)
 	props := &kit.TextAreaProps{
 		Placeholder:  "Ask anything to start a session…",
 		MaxLines:     composerMaxLines,

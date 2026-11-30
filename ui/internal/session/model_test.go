@@ -291,3 +291,31 @@ func TestTranscriptRecordsAnUnprovedStop(t *testing.T) {
 		t.Fatal("a state event the host did not write was accepted")
 	}
 }
+
+const (
+	upsertRoot    = "main"
+	upsertRunning = "running"
+)
+
+// TestSidebarUpsertKeepsNewerTopicState pins that a start result landing after
+// a topic event only fills identity fields and never rewinds the state.
+func TestSidebarUpsertKeepsNewerTopicState(t *testing.T) {
+	t.Parallel()
+	sb := NewSidebar()
+	sb.Upsert(&Session{ID: "s1", State: upsertRunning, WaitingReason: "approval", CommandsRevision: 7})
+	sb.Upsert(&Session{ID: "s1", Vendor: "claude", State: "starting", WorkspaceID: "w1", Model: "m", RootName: upsertRoot})
+
+	got, ok := sb.Lookup("s1")
+	if !ok {
+		t.Fatal("session missing after upsert")
+	}
+	if got.State != upsertRunning || got.WaitingReason != "approval" || got.CommandsRevision != 7 {
+		t.Fatalf("state fields clobbered: %+v", got)
+	}
+	if got.Vendor != "claude" || got.WorkspaceID != "w1" || got.Model != "m" || got.RootName != upsertRoot {
+		t.Fatalf("identity fields not merged: %+v", got)
+	}
+	if n := len(sb.List()); n != 1 {
+		t.Fatalf("list has %d rows, want 1", n)
+	}
+}
