@@ -10,6 +10,7 @@ import (
 	"gioui.org/op/paint"
 
 	"github.com/syurodev/fugue/ui/internal/kit"
+	"github.com/syurodev/fugue/ui/internal/session"
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
 
@@ -46,6 +47,9 @@ type draftMetrics struct {
 	gap        int
 	total      int
 	chipOrigin image.Point
+	// input is the text area's box in the draft pane, where the slash menu
+	// anchors.
+	input image.Rectangle
 }
 
 func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *screens) draftMetrics {
@@ -86,6 +90,7 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 		gap:        gap,
 		total:      errH + 2*pad + areaH + gap + toolbarH + pad,
 		chipOrigin: image.Pt(cardX+pad, chipY),
+		input:      image.Rect(cardX+pad, errH+pad, cardX+pad+innerW, errH+pad+areaH),
 	}
 }
 
@@ -93,7 +98,7 @@ func (c *composer) measureDraft(env *kit.Env, gtx *layout.Context, sc *screens) 
 	return c.computeDraftMetrics(env, gtx, sc).total
 }
 
-func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *screens, connected bool) layout.Dimensions {
+func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *screens, connected bool) {
 	d := c.draft
 	if d.focusWanted {
 		d.focusWanted = false
@@ -101,8 +106,19 @@ func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *sc
 	}
 	disabled := !connected || d.starting
 	m := c.computeDraftMetrics(env, gtx, sc)
+	draft := d.area.Text()
+	query, isSlash := session.SlashQuery(draft)
+	var items []kit.SuggestItem
+	var chosen string
+	var ateReturn bool
+	if disabled || !isSlash {
+		d.slash.Close()
+	} else {
+		items = c.draftCommandItems(sc, query)
+		chosen, ateReturn = syncSlashMenu(gtx, d.area, d.slash, d.slashSynced, draft, items)
+	}
 
-	dims := layoutTeamChatWidth(gtx, env, theme.SpaceLG, func(g layout.Context) layout.Dimensions {
+	layoutTeamChatWidth(gtx, env, theme.SpaceLG, func(g layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(g,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return c.layoutDraftErr(env, &gtx)
@@ -111,7 +127,7 @@ func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *sc
 				return layoutLeadComposerSurface(gtx, env, d.area, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return c.layoutDraftInputArea(env, &gtx, sc, disabled)
+							return c.layoutDraftInputArea(env, &gtx, sc, disabled, ateReturn)
 						}),
 						spacerH(theme.SpaceSM),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -122,8 +138,10 @@ func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *sc
 			}),
 		)
 	})
+	d.slashSynced = layoutSlashMenu(env, gtx, sc, &slashMenuView{
+		area: d.area, menu: d.slash, draft: draft, query: query, chosen: chosen, items: items, anchor: m.input,
+	})
 	c.layoutDraftOverlays(env, gtx, sc, m.chipOrigin)
-	return dims
 }
 
 func (c *composer) layoutDraftErr(env *kit.Env, gtx *layout.Context) layout.Dimensions {
@@ -143,7 +161,7 @@ func (c *composer) layoutDraftErr(env *kit.Env, gtx *layout.Context) layout.Dime
 	})
 }
 
-func (c *composer) layoutDraftInputArea(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool) layout.Dimensions {
+func (c *composer) layoutDraftInputArea(env *kit.Env, gtx *layout.Context, sc *screens, disabled, ateReturn bool) layout.Dimensions {
 	d := c.draft
 	local := *gtx
 	helper := c.draftHelper(sc)
@@ -156,7 +174,10 @@ func (c *composer) layoutDraftInputArea(env *kit.Env, gtx *layout.Context, sc *s
 		Borderless:   true,
 	}
 	ev := d.area.Layout(env, &local, props)
-	if ev.Submitted {
+	if ev.FocusLost {
+		d.slash.Close()
+	}
+	if ev.Submitted && !ateReturn {
 		c.submitDraft(sc)
 	}
 	d.area.ScrollToCaret()

@@ -22,22 +22,32 @@ import (
 // that gates the input. The screens themselves — sidebar, transcript,
 // layout — live in screens.go; both files are one screens type.
 
+// applyCommandsResult folds a session's command read into its model and, for
+// the draft's slash menu, into the last known list of its source.
+func (s *screens) applyCommandsResult(r session.Result) {
+	s.pendingCommands[r.Session] = false
+	cmds, ok := s.commands[r.Session]
+	if !ok {
+		cmds = &session.Commands{}
+		s.commands[r.Session] = cmds
+	}
+	cmds.ApplyList(r.Commands)
+	if r.Err != nil {
+		s.fail(fmt.Errorf("read the commands: %w", r.Err))
+		return
+	}
+	if sess, known := s.sidebar.Lookup(r.Session); known {
+		s.composer.rememberCommands(sess, r.Commands)
+	}
+}
+
 // applyComposerResult folds one composer read into the screens: the open
 // session's slash commands, the vendors' capabilities, and the workspace model
 // reads that feed both the sidebar and the start dialog.
 func (s *screens) applyComposerResult(r session.Result) {
 	switch r.Kind {
 	case session.ResultCommands:
-		s.pendingCommands[r.Session] = false
-		cmds, ok := s.commands[r.Session]
-		if !ok {
-			cmds = &session.Commands{}
-			s.commands[r.Session] = cmds
-		}
-		cmds.ApplyList(r.Commands)
-		if r.Err != nil {
-			s.fail(fmt.Errorf("read the commands: %w", r.Err))
-		}
+		s.applyCommandsResult(r)
 	case session.ResultProbe:
 		s.pendingProbe = false
 		s.composer.applyProbeResult(r.Probes, r.Err)

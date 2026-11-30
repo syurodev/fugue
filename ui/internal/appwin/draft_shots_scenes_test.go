@@ -24,6 +24,7 @@ func draftShotSceneSetups() map[string]func(t *testing.T, sc *screens) {
 		shotDraftPlaceMenu:    func(_ *testing.T, sc *screens) { sc.composer.draft.placeMenu.Open() },
 		shotDraftNarrow:       setupNarrowDraft,
 		shotDraftRefusedStart: setupRefusedDraft,
+		shotDraftSlash:        setupSlashDraft,
 	}
 }
 
@@ -72,4 +73,11 @@ func applyDraftShotScene(t *testing.T, sc *screens, scene string) *screens {
 	sc.composer.draft.area.SetText("Summarize recent changes in the API root")
 	draftShotSceneSetups()[scene](t, sc)
 	return sc
+}
+
+func setupSlashDraft(_ *testing.T, sc *screens) {
+	sc.applyComposerResult(session.Result{Kind: session.ResultCommands, Session: "s1", Commands: slashTestCommands(1)})
+	d := sc.composer.draft
+	d.area.SetText("/")
+	d.slash.Open()
 }

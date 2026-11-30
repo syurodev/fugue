@@ -21,6 +21,7 @@ const (
 	shotDraftNarrow       = "draft-narrow-overflow"
 	shotDraftRefusedStart = "draft-refused-start"
 	shotSessionRunning    = "session-running-stop"
+	shotDraftSlash        = "draft-slash-menu"
 )
 
 // draftShotScenes lists every scene of the draft and in-session composer
@@ -28,7 +29,7 @@ const (
 func draftShotScenes() []string {
 	return []string{
 		shotDraftChat, shotDraftModelPopover, shotDraftPlaceMenu, shotDraftNarrow,
-		shotDraftRefusedStart, shotSessionRunning,
+		shotDraftRefusedStart, shotSessionRunning, shotDraftSlash,
 	}
 }
 

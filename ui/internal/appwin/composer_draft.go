@@ -36,17 +36,20 @@ type draftSession struct {
 	effort          string
 	rootSel         string
 	starting        bool
-	activeStartID   string
-	pending         map[string]*pendingDraftStart
-	lastErr         string
-	refused         bool
-	focusWanted     bool
+	// slashSynced is the draft the slash menu last synced; see composerState.
+	slashSynced   string
+	activeStartID string
+	pending       map[string]*pendingDraftStart
+	lastErr       string
+	refused       bool
+	focusWanted   bool
 	// touched marks a chip the user changed, so late probe results do not
 	// overwrite their choice.
 	touched bool
 
 	area      *kit.TextAreaState
 	send      *kit.IconButtonState
+	slash     *kit.SuggestListState
 	chipRow   *kit.ComposerChipRowState
 	modelChip *kit.ComposerChipState
 	placeChip *kit.ComposerChipState
@@ -75,6 +78,7 @@ func newDraftSession() *draftSession {
 	return &draftSession{
 		area:       kit.NewTextAreaState(),
 		send:       kit.NewIconButtonState(),
+		slash:      kit.NewSuggestListState(),
 		chipRow:    kit.NewComposerChipRowState(),
 		modelChip:  kit.NewComposerChipState(),
 		placeChip:  kit.NewComposerChipState(),
@@ -118,6 +122,8 @@ func (s *screens) openDraft(workspaceID string) {
 	d.area.SetText("")
 	d.modelPop.Close()
 	d.placeMenu.Close()
+	d.slash.Close()
+	d.slashSynced = ""
 
 	s.composer.applyDraftDefaults(s, workspaceID)
 }
@@ -135,6 +141,8 @@ func (s *screens) closeDraft() {
 	d.area.SetText("")
 	d.modelPop.Close()
 	d.placeMenu.Close()
+	d.slash.Close()
+	d.slashSynced = ""
 }
 
 func (c *composer) applyDraftDefaults(sc *screens, wsID string) {

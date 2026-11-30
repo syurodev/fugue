@@ -86,9 +86,11 @@ type composer struct {
 	poster       *session.Poster
 	// caps and probes hold the probed capabilities and probes by vendor name;
 	// a vendor without a probe supports nothing.
-	caps        map[string]client.Capability
-	probes      map[string]client.VendorProbe
-	probeFailed bool
+	caps map[string]client.Capability
+	// lastCommands is the last command list read per source, for the draft.
+	lastCommands map[commandSource]*session.Commands
+	probes       map[string]client.VendorProbe
+	probeFailed  bool
 }
 
 // newComposer builds the composer over the poster.
@@ -99,6 +101,7 @@ func newComposer(poster *session.Poster) *composer {
 		draft:        newDraftSession(),
 		poster:       poster,
 		caps:         map[string]client.Capability{},
+		lastCommands: map[commandSource]*session.Commands{},
 		probes:       map[string]client.VendorProbe{},
 	}
 }
@@ -228,50 +231,80 @@ func (c *composer) syncMenu(gtx *layout.Context, sc *screens, st *composerState,
 		return nil, "", false
 	}
 	items := c.suggestItems(sc.commandsFor(target), query)
-	if gtx.Focused(st.area.Tag()) && draft != st.menuDraft {
-		st.menu.Open()
-	}
-	chosen, ateReturn := c.menuKeys(gtx, st, items)
+	chosen, ateReturn := syncSlashMenu(gtx, st.area, st.menu, st.menuDraft, draft, items)
 	return items, chosen, ateReturn
+}
+
+// syncSlashMenu is the menu's keyboard half, shared by the session composer
+// and the draft: it opens the menu for a draft it has not synced yet while the
+// input has focus, then forwards the keys.
+func syncSlashMenu(gtx *layout.Context, area *kit.TextAreaState, menu *kit.SuggestListState, synced, draft string, items []kit.SuggestItem) (chosen string, ateReturn bool) {
+	if gtx.Focused(area.Tag()) && draft != synced {
+		menu.Open()
+	}
+	return slashMenuKeys(gtx, area, menu, items)
 }
 
 // layoutMenu draws the open menu below the input row, anchors to the row, and
 // makes a choice the whole prompt (§9: a command is the entire prompt, never
 // a fragment inside it).
 func (c *composer) layoutMenu(env *kit.Env, gtx *layout.Context, sc *screens, st *composerState, target, draft, query, chosen string, items []kit.SuggestItem, rowDims layout.Dimensions) {
-	res, err := st.menu.Layout(env, gtx, &kit.SuggestProps{
-		Items:     items,
-		Anchor:    image.Rect(0, 0, rowDims.Size.X, rowDims.Size.Y),
-		Query:     query,
-		Loading:   sc.commandsPending(target),
+	synced := layoutSlashMenu(env, gtx, sc, &slashMenuView{
+		area: st.area, menu: st.menu, draft: draft, query: query, chosen: chosen, items: items,
+		anchor: image.Rect(0, 0, rowDims.Size.X, rowDims.Size.Y), loading: sc.commandsPending(target),
+	})
+	st.menuDraft = synced
+}
+
+// slashMenuView is one frame's inputs to layoutSlashMenu.
+type slashMenuView struct {
+	area    *kit.TextAreaState
+	menu    *kit.SuggestListState
+	draft   string
+	query   string
+	chosen  string
+	items   []kit.SuggestItem
+	anchor  image.Rectangle
+	loading bool
+}
+
+// layoutSlashMenu draws the menu and applies a choice to the input. It returns
+// the draft the menu has now synced, so a choice does not reopen the menu
+// until the draft changes again.
+func layoutSlashMenu(env *kit.Env, gtx *layout.Context, sc *screens, v *slashMenuView) string {
+	res, err := v.menu.Layout(env, gtx, &kit.SuggestProps{
+		Items:     v.items,
+		Anchor:    v.anchor,
+		Query:     v.query,
+		Loading:   v.loading,
 		EmptyText: "No commands",
 		NoResText: "No matching command",
-		MinWidth:  rowDims.Size.X,
+		MinWidth:  v.anchor.Dx(),
 	})
 	if err != nil {
 		sc.fail(err)
 	}
+	chosen := v.chosen
 	if chosen == "" {
 		chosen = res.Chosen
 	}
 	if chosen == "" {
-		st.menuDraft = draft
-		return
+		return v.draft
 	}
-	st.area.SetText(chosen)
-	st.area.MoveCaretToEnd()
-	st.menuDraft = chosen
+	v.area.SetText(chosen)
+	v.area.MoveCaretToEnd()
+	return chosen
 }
 
-// menuKeys forwards the menu's keys while it is open: navigation moves the
+// slashMenuKeys forwards the menu's keys while it is open: navigation moves the
 // highlight, Return and Enter choose, Escape closes. It reports the chosen
 // command and whether a Return was the menu's, so the composer keeps it from
 // also submitting the draft.
-func (c *composer) menuKeys(gtx *layout.Context, st *composerState, items []kit.SuggestItem) (chosen string, ateReturn bool) {
-	if !st.menu.IsOpen() {
+func slashMenuKeys(gtx *layout.Context, area *kit.TextAreaState, menu *kit.SuggestListState, items []kit.SuggestItem) (chosen string, ateReturn bool) {
+	if !menu.IsOpen() {
 		return "", false
 	}
-	tag := st.area.Tag()
+	tag := area.Tag()
 	filters := []event.Filter{
 		key.Filter{Focus: tag, Name: key.NameUpArrow},
 		key.Filter{Focus: tag, Name: key.NameDownArrow},
@@ -292,7 +325,7 @@ func (c *composer) menuKeys(gtx *layout.Context, st *composerState, items []kit.
 		if !isKey || ke.State != key.Press {
 			continue
 		}
-		id, _, handled := st.menu.HandleKey(ke, items)
+		id, _, handled := menu.HandleKey(ke, items)
 		if id != "" {
 			chosen = id
 		}
