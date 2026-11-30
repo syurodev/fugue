@@ -62,6 +62,10 @@ type Session struct {
 	currentTurn string
 	turnDoneCh  chan struct{}
 	fatalErr    error
+	// mode is the permission mode the vendor last reported as in effect;
+	// controlWaiters holds the callers waiting for a control answer by request id.
+	mode           string
+	controlWaiters map[string]chan controlAnswer
 
 	closeOnce  sync.Once
 	closeProof process.StopProof

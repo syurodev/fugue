@@ -116,6 +116,9 @@ func isAllowedProfileFlag(arg string) bool {
 }
 
 func validateProfile(spec *vendor.StartSpec) error {
+	if err := validateMode(spec.PermissionMode); err != nil {
+		return err
+	}
 	if err := validateModel(spec.Model); err != nil {
 		return err
 	}
@@ -317,7 +320,10 @@ func (s *Session) handshake(ctx context.Context, spec *vendor.StartSpec, readerE
 	}
 
 	s.recordSessionReady(&sessResp, caps)
-	return s.applyProfileConfigOptions(ctx, timer, readerErrCh, sessResp.SessionID, spec)
+	if err := s.applyProfileConfigOptions(ctx, timer, readerErrCh, sessResp.SessionID, spec); err != nil {
+		return err
+	}
+	return s.applyProfileMode(ctx, spec.PermissionMode)
 }
 
 func (s *Session) runInitializeHandshake(

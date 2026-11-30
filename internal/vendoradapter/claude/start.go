@@ -104,6 +104,9 @@ func validateProfile(spec *vendor.StartSpec) error {
 	if err := validateEffort(spec.Effort); err != nil {
 		return err
 	}
+	if err := validateMode(spec.PermissionMode); err != nil {
+		return err
+	}
 	return validateResumeSessionID(spec.ResumeSessionID)
 }
 
@@ -276,6 +279,12 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 	if err := sess.waitForHandshake(ctx, initCh, ctrlCh, readerErrCh); err != nil {
 		return nil, err
 	}
+	if spec.PermissionMode != "" && sess.PermissionMode() != spec.PermissionMode {
+		if _, err := sess.SetPermissionMode(ctx, spec.PermissionMode); err != nil {
+			sess.cleanupStartup(ctx)
+			return nil, err
+		}
+	}
 	return sess, nil
 }
 
@@ -288,16 +297,17 @@ func newSession(spec *vendor.StartSpec, clk clock.Clock, idGen ids.Generator) (*
 		return nil, errcode.Wrap(errcode.Internal, "generate initialize request id", err)
 	}
 	return &Session{
-		sessionID:     spec.SessionID,
-		logger:        spec.Logger,
-		clock:         clk,
-		idGen:         idGen,
-		obsCh:         make(chan Observation, observationBufferSize),
-		closeNotify:   make(chan struct{}),
-		readerDoneCh:  make(chan struct{}),
-		writeSem:      make(chan struct{}, 1),
-		state:         stateStarting,
-		initRequestID: controlInitializeRequestIDPrefix + initReqID,
+		sessionID:      spec.SessionID,
+		logger:         spec.Logger,
+		clock:          clk,
+		idGen:          idGen,
+		obsCh:          make(chan Observation, observationBufferSize),
+		closeNotify:    make(chan struct{}),
+		readerDoneCh:   make(chan struct{}),
+		writeSem:       make(chan struct{}, 1),
+		state:          stateStarting,
+		controlWaiters: make(map[string]chan controlAnswer),
+		initRequestID:  controlInitializeRequestIDPrefix + initReqID,
 	}, nil
 }
 

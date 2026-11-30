@@ -12,6 +12,7 @@ const (
 	MethodSessionPrompt            = "session/prompt"
 	MethodSessionCancel            = "session/cancel"
 	MethodSessionSetConfigOption   = "session/set_config_option"
+	MethodSessionSetMode           = "session/set_mode"
 	MethodSessionUpdate            = "session/update"
 	MethodSessionRequestPermission = "session/request_permission"
 )
@@ -226,6 +227,12 @@ type (
 		Modes         *SessionModeState   `json:"modes,omitempty"`
 		ConfigOptions []ConfigOption      `json:"configOptions,omitempty"`
 		Meta          json.RawMessage     `json:"_meta,omitempty"`
+	}
+
+	// SessionSetModeParams is the params payload for session/set_mode.
+	SessionSetModeParams struct {
+		SessionID string `json:"sessionId"`
+		ModeID    string `json:"modeId"`
 	}
 
 	// SessionSetConfigOptionParams configures a session option such as model.
