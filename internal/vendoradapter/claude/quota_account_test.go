@@ -41,6 +41,8 @@ func claudeAccounts() *vendor.Accounts {
 func TestRecordedRateLimitEventsBecomeAccountQuotaWindows(t *testing.T) {
 	t.Parallel()
 	accounts := claudeAccounts()
+	// An account stays unknown until its login is known (FUG-127).
+	accounts.ObserveLogin("claude", vendor.LoginActive)
 	n := NewNormalizer("session-1")
 	n.BeginTurn("turn-1")
 	for _, line := range readFixture(t, quotaFixture) {

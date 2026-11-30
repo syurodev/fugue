@@ -144,6 +144,8 @@ func lineWith(t *testing.T, fixture, marker string) []byte {
 func TestRecordedRateLimitsBecomeAccountQuotaWindows(t *testing.T) {
 	t.Parallel()
 	accounts := codexAccounts()
+	// An account stays unknown until its login is known (FUG-127).
+	accounts.ObserveLogin("codex", vendor.LoginActive)
 	n := NewNormalizer("session-1")
 	n.BeginTurn("turn-1")
 	for _, marker := range []string{`"account/rateLimits/updated"`} {

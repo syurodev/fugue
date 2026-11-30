@@ -281,7 +281,7 @@ func TestTestOnlyToolIsRefusedByTheNormalHost(t *testing.T) {
 	list, err := client.ListTools(t.Context(), connect.NewRequest(&sessiontoolsv1.ListToolsRequest{}))
 	wantTools := []string{
 		"approve", "fugue_team_propose",
-		"fugue_memory_overview", "fugue_memory_search", "fugue_memory_get", testMemWriteTool,
+		testMemOverviewTool, testMemSearchTool, testMemGetTool, testMemWriteTool,
 	}
 	if err != nil || len(list.Msg.Tools) != len(wantTools) {
 		t.Fatalf("tools of a normal host = %v, %v; want %v", list, err, wantTools)
@@ -492,10 +492,15 @@ func assertBridgeLifecycle(t *testing.T, run *fakeBridgeRun, replies []mcpReply)
 	if initialize.Result.ProtocolVersion != "2025-06-18" || initialize.Result.Capabilities.Tools == nil {
 		t.Errorf("initialize = %s", run.Replies[0])
 	}
-	if len(list.Result.Tools) != 3 {
-		t.Errorf("tools/list = %s", run.Replies[1])
+	// The workspace memory tools are served to every session (FUG-111).
+	wantTools := []string{
+		"approve", "fugue_team_propose", testEchoTool,
+		testMemOverviewTool, testMemSearchTool, testMemGetTool, testMemWriteTool,
 	}
-	for _, want := range []string{"approve", "fugue_team_propose", testEchoTool} {
+	if len(list.Result.Tools) != len(wantTools) {
+		t.Errorf("tools/list = %s, want %v", run.Replies[1], wantTools)
+	}
+	for _, want := range wantTools {
 		if !slices.ContainsFunc(list.Result.Tools, func(t struct {
 			Name        string          `json:"name"`
 			InputSchema json.RawMessage `json:"inputSchema"`

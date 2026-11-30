@@ -22,6 +22,9 @@ const (
 	testMemDeniedText    = "denied entry"
 	testMemArchLabel     = "api-architecture"
 	testMemWriteTool     = "fugue_memory_write"
+	testMemOverviewTool  = "fugue_memory_overview"
+	testMemSearchTool    = "fugue_memory_search"
+	testMemGetTool       = "fugue_memory_get"
 	testMemPreLimitQuery = "prelimitprobe"
 )
 

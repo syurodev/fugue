@@ -62,6 +62,11 @@ func playFakeVendorTurns(args []string) {
 	fake := &failureUXFake{args: args}
 	for scanner.Scan() {
 		switch {
+		case isControlRequestLine(scanner.Text()):
+			// The host opens every Claude session with an initialize control
+			// request (FUG-123). The scripted vendor answers through the init
+			// line it already printed, like the older CLIs, and never treats
+			// the request as a prompt.
 		case fake.playLine(scanner.Text()):
 		case strings.Contains(scanner.Text(), "CRASH_TEST_PROPOSE_TEAM"):
 			callCrashProposeViaMCPBridge(args)
@@ -72,6 +77,12 @@ func playFakeVendorTurns(args []string) {
 			}
 		}
 	}
+}
+
+// isControlRequestLine reports whether a stdin line is a control request
+// frame rather than a user prompt.
+func isControlRequestLine(line string) bool {
+	return strings.Contains(line, `"type":"control_request"`)
 }
 
 // inLinkedWorktree reports whether the fake vendor runs in a task worktree,
