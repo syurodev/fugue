@@ -31,6 +31,15 @@ const (
 	modeChangeTooltip      = "Permission mode — click to change"
 )
 
+// autoTooltip is the row tooltip of an auto-approving mode, the same words as
+// the chip's.
+func autoTooltip(autoApproves bool) string {
+	if autoApproves {
+		return modeAutoTooltip
+	}
+	return ""
+}
+
 // pendingMode is a switch posted and not yet confirmed by the vendor.
 type pendingMode struct{ mode, cmdID string }
 
@@ -115,7 +124,7 @@ func (c *composer) sessionModeMenuItems(sess *session.Session) []kit.MenuItem {
 		items = append(items, kit.MenuItem{ID: modeMenuPrefix + sess.PermissionMode, Label: sess.PermissionMode, Icon: kit.IconCheck, Disabled: true}, kit.MenuSeparator())
 	}
 	for _, o := range opts {
-		item := kit.MenuItem{ID: modeMenuPrefix + o.ID, Label: o.Label, Warning: o.AutoApproves}
+		item := kit.MenuItem{ID: modeMenuPrefix + o.ID, Label: o.Label, Warning: o.AutoApproves, Tooltip: autoTooltip(o.AutoApproves)}
 		if o.ID == sess.PermissionMode {
 			item.Icon = kit.IconCheck
 		}
@@ -225,7 +234,7 @@ func (c *composer) draftModeMenuItems() []kit.MenuItem {
 	items := make([]kit.MenuItem, 0, len(opts)+1)
 	items = append(items, first)
 	for _, o := range opts {
-		item := kit.MenuItem{ID: modeMenuPrefix + o.ID, Label: o.Label, Warning: o.AutoApproves}
+		item := kit.MenuItem{ID: modeMenuPrefix + o.ID, Label: o.Label, Warning: o.AutoApproves, Tooltip: autoTooltip(o.AutoApproves)}
 		if o.ID == d.mode {
 			item.Icon = kit.IconCheck
 		}

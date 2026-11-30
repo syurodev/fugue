@@ -316,3 +316,19 @@ func drawMenuText(env *Env, gtx *layout.Context, t theme.Type, c color.NRGBA, tx
 		recordRun(env, image.Rectangle{Max: dims.Size}.Add(pt))
 	})
 }
+
+// anchorTooltip registers the tooltip of the highlighted row, if it has one. An
+// inline specimen and a forced gallery preview take none, like the other
+// controls' gallery states.
+func (lv *menuLevel) anchorTooltip(env *Env, inner image.Rectangle, inline bool) {
+	if inline || env.Preview != (Preview{}) || !lv.open.Shown() || lv.hi < 0 || lv.hi >= len(lv.items) {
+		return
+	}
+	it := &lv.items[lv.hi]
+	if it.Tooltip == "" || it.Disabled {
+		return
+	}
+	y := inner.Min.Y + lv.rows[lv.hi].y
+	row := image.Rect(inner.Min.X, y, inner.Max.X, y+lv.rows[lv.hi].h)
+	env.TooltipAnchor(lv, row, true, false, false, image.Point{}, TooltipProps{Text: it.Tooltip})
+}

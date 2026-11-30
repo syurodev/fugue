@@ -330,3 +330,36 @@ func TestAgyOffersOnlyTheModesItAdvertisedForTheSession(t *testing.T) {
 		t.Fatalf("agy menu (-want +got):\n%s", diff)
 	}
 }
+
+// The auto row carries the chip's own warning as its tooltip, in the session
+// menu and in the draft menu, for Claude and for agy; no other row has one.
+func TestAutoRowsCarryTheWarningTooltip(t *testing.T) {
+	t.Parallel()
+	check := func(what string, items []kit.MenuItem) {
+		t.Helper()
+		warned := 0
+		for i := range items {
+			if items[i].Tooltip != "" {
+				warned++
+				if items[i].Tooltip != tAutoWarning || !items[i].Warning {
+					t.Fatalf("%s: row %q tooltip = %q (warning %v)", what, items[i].Label, items[i].Tooltip, items[i].Warning)
+				}
+			} else if items[i].Warning {
+				t.Fatalf("%s: row %q is warned without a tooltip", what, items[i].Label)
+			}
+		}
+		if warned != 1 {
+			t.Fatalf("%s: %d rows with a tooltip, want exactly the auto row", what, warned)
+		}
+	}
+	fx := modeFixture(t, claudeModes(), tModePlan)
+	check("claude session menu", fx.c.sessionModeMenuItems(fx.sessionOne()))
+	seedDraftWorkspaces(fx.sc, false)
+	fx.sc.openDraft("")
+	check("claude draft menu", fx.c.draftModeMenuItems())
+
+	fx.sc.sidebar.ApplyList(client.SessionList{Sessions: []client.Session{{ID: "s1", Vendor: client.VendorClaude, State: stateReady}, {ID: "s2", Vendor: client.VendorAGY, State: stateReady, PermissionMode: tModeDefault}}})
+	fx.c.applyProbes([]client.VendorProbe{{Vendor: client.VendorAGY, Capability: *agyModes()}})
+	agy, _ := fx.sc.sidebar.Lookup("s2")
+	check("agy session menu", fx.c.sessionModeMenuItems(&agy))
+}

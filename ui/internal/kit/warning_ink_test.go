@@ -32,7 +32,7 @@ func TestMenuItemWarningUsesWarningInk(t *testing.T) {
 	m.Open()
 	h.frameSize(t, 400, 300)
 	paint.Fill(&h.ops, th.Chrome().SurfaceRaised)
-	items := []MenuItem{{ID: "auto", Label: "Auto", Warning: true}, {ID: "plain", Label: "Plan"}}
+	items := []MenuItem{{ID: "auto", Label: "Warned row", Warning: true}, {ID: "plain", Label: "Plain row"}}
 	if _, err := m.Layout(h.env, &h.gtx, MenuProps{Items: items, Inline: true}); err != nil {
 		t.Fatalf("lay the menu out: %v", err)
 	}
