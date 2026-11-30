@@ -1,7 +1,6 @@
 package appwin
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/syurodev/fugue/pkg/client"
@@ -43,15 +42,15 @@ func setupModelMenuSearch(t *testing.T, sc *screens) {
 
 func setupModelMenuStates(t *testing.T, sc *screens) {
 	t.Helper()
-	long := shotModelList(client.VendorClaude)
-	for i := range 7 {
-		long.Models = append(long.Models, client.VendorModel{ID: fmt.Sprintf("claude-legacy-%d", i), Label: fmt.Sprintf("Legacy %d", i)})
-	}
-	long.Refreshing = true
+	// No recents, so the vendor groups open at the top of the list.
+	sc.sidebar.ApplyList(client.SessionList{})
+	sc.composer.draft.model = draftTestSonnetModel
+	list := shotModelList(client.VendorClaude)
+	list.Models = list.Models[:3]
+	list.Refreshing = true
 	sc.applyModelsResults([]modelsResult{
-		{Vendor: client.VendorClaude, Models: long},
+		{Vendor: client.VendorClaude, Models: list},
 		{Vendor: client.VendorCodex, Models: shotModelList(client.VendorCodex)},
 	})
 	sc.composer.draft.modelMenu.Open()
-	sc.composer.draft.modelMenu.ScrollToEnd()
 }

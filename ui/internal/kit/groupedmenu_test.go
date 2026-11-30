@@ -3,6 +3,8 @@ package kit
 import (
 	"fmt"
 	"testing"
+
+	"github.com/syurodev/fugue/ui/internal/theme"
 )
 
 const (
@@ -13,6 +15,8 @@ const (
 	gmTitle       = "Model"
 	gmOne         = "one"
 	gmCustom      = "custom"
+	gmMoreLabel   = "More models"
+	gmVendor      = "Vendor one"
 )
 
 func gmItems(prefix string, n int) []GroupedMenuItem {
@@ -106,7 +110,7 @@ func TestGroupedMenuOpensAndClosesWithoutError(t *testing.T) {
 	h := newHarness(t)
 	st := NewGroupedMenuState()
 	p := &GroupedMenuProps{
-		Title: gmTitle, Width: 320, Placeholder: "Search", MoreLabel: "More",
+		Title: gmTitle, Width: 320, Placeholder: "Search", MoreLabel: gmMoreLabel,
 		Groups: []GroupedMenuGroup{{ID: gmClaude, Title: gmClaudeTitle, Busy: true, Items: gmItems(gmClaude, 10)}},
 	}
 	st.Open()
@@ -127,5 +131,53 @@ func TestGroupedMenuOpensAndClosesWithoutError(t *testing.T) {
 	st.Close()
 	if st.IsOpen() {
 		t.Fatal("Close left the menu shown")
+	}
+}
+
+func gmOpenFrames(t *testing.T, h *harness, st *GroupedMenuState, p *GroupedMenuProps) {
+	t.Helper()
+	for range 3 {
+		h.frameSize(t, 600, 600)
+		if _, err := st.Layout(h.env, &h.gtx, p); err != nil {
+			t.Fatalf("layout: %v", err)
+		}
+		h.end()
+	}
+}
+
+func TestGroupedMenuOpensAtTheTopOrAtTheCheckedRowAndResetsEachOpen(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	st := NewGroupedMenuState()
+	items := gmItems(gmOne, 30)
+	props := &GroupedMenuProps{Title: gmTitle, Width: 320, MoreLabel: gmMoreLabel, MaxVisible: 40, Groups: []GroupedMenuGroup{{ID: gmOne, Title: gmVendor, Items: items}}}
+
+	// A checked row inside the first screenful: the list opens at its top, so
+	// the group's header shows.
+	items[2].Checked = true
+	st.Open()
+	gmOpenFrames(t, h, st, props)
+	if got := st.ScrollOffset(); got != 0 {
+		t.Fatalf("offset = %d, want 0 with the header and the checked row in view", got)
+	}
+
+	// A checked row far below the fold scrolls into view on open.
+	items[2].Checked, items[25].Checked = false, true
+	st.Close()
+	st.Open()
+	gmOpenFrames(t, h, st, props)
+	off := st.ScrollOffset()
+	rowH := h.gtx.Dp(theme.Row)
+	if off <= 0 || off > 25*rowH || 25*rowH+rowH > off+9*rowH+h.gtx.Dp(theme.SpaceLG) {
+		t.Fatalf("offset = %d, want the row 25 in a 9-row viewport", off)
+	}
+
+	// Opening again starts over: the offset from the last open is gone.
+	items[25].Checked, items[1].Checked = false, true
+	st.Close()
+	st.Open()
+	gmOpenFrames(t, h, st, props)
+	if got := st.ScrollOffset(); got != 0 {
+		t.Fatalf("offset after reopen = %d, want 0", got)
 	}
 }

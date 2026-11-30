@@ -72,7 +72,7 @@ type GroupedMenuResult struct {
 }
 
 // groupedMenuListRows caps the list viewport; longer content scrolls.
-const groupedMenuListRows = 8
+const groupedMenuListRows = 9
 
 const defaultGroupedMenuVisible = 8
 
@@ -105,7 +105,9 @@ type GroupedMenuState struct {
 	spin   Spinner
 	rows   map[string]*ListRowState
 	// moreKey is the group whose overflow submenu is open.
-	moreKey   string
+	moreKey string
+	// reveal asks the next frame to scroll the first checked row into view.
+	reveal    bool
 	moreRects map[string]image.Rectangle
 }
 
@@ -126,6 +128,7 @@ func (s *GroupedMenuState) Open() {
 	s.search.SetText("")
 	s.scroll.SetOffset(0)
 	s.moreKey = ""
+	s.reveal = true
 	s.pop.Open()
 }
 
@@ -142,9 +145,6 @@ func (s *GroupedMenuState) IsOpen() bool { return s.pop.IsOpen() }
 // SetQuery types text into the search field: a caller's reset or a scripted
 // search in a shot.
 func (s *GroupedMenuState) SetQuery(v string) { s.search.SetText(v) }
-
-// ScrollToEnd scrolls the list to its last row: a scripted view in a shot.
-func (s *GroupedMenuState) ScrollToEnd() { s.scroll.SetOffset(1 << 20) }
 
 // Query is the text typed in the search field.
 func (s *GroupedMenuState) Query() string { return strings.TrimSpace(s.search.Text()) }
@@ -324,6 +324,7 @@ func (s *GroupedMenuState) content(env *Env, gtx *layout.Context, p *GroupedMenu
 
 	listY := tfH + gap
 	vh := s.viewport(env, gtx, es)
+	s.revealChecked(env, gtx, es, vh)
 	env.Offset(gtx, image.Pt(0, listY), func(g *layout.Context) {
 		lg := *g
 		lg.Constraints = layout.Constraints{Min: image.Pt(w, vh), Max: image.Pt(w, vh)}
@@ -348,6 +349,30 @@ func (s *GroupedMenuState) content(env *Env, gtx *layout.Context, p *GroupedMenu
 	}
 	return chosen, firstErr
 }
+
+// revealChecked runs once per open: a checked row below the fold scrolls up
+// until it shows, with the rows above it as context; otherwise the list stays
+// at its top, so the first group's header is in view.
+func (s *GroupedMenuState) revealChecked(env *Env, gtx *layout.Context, es []gmEntry, vh int) {
+	if !s.reveal {
+		return
+	}
+	s.reveal = false
+	y := 0
+	for i := range es {
+		h := gmEntryHeight(env, gtx, &es[i], i == 0)
+		if es[i].kind == gmItem && es[i].item.Checked {
+			if y+h > vh {
+				s.scroll.SetOffset(max(0, y-2*gtx.Dp(theme.Row)))
+			}
+			return
+		}
+		y += h
+	}
+}
+
+// ScrollOffset is the list's scroll in pixels.
+func (s *GroupedMenuState) ScrollOffset() int { return s.scroll.Offset() }
 
 // drawEntries draws every row at its place in the scrolled content and
 // returns the chosen row's ID.
