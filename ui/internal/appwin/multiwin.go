@@ -387,6 +387,7 @@ func newWindowScreens(m *hostconn.Manager, workers appWorkers, coord *multiWindo
 	sc.secretsWorker = workers.secretsW
 	sc.memoryWorker = workers.memoryW
 	sc.viewerWorker = workers.viewerW
+	sc.modelsWorker = workers.modelsW
 	sc.layoutWorker = workers.layoutW
 	sc.teamWorker = workers.teamW
 	return sc

@@ -58,13 +58,13 @@ type draftSession struct {
 	modelChip *kit.ComposerChipState
 	placeChip *kit.ComposerChipState
 
+	modelMenu  *kit.GroupedMenuState
 	modelPop   *kit.PopoverState
 	modelField *kit.TextFieldState
 	effortSeg  *kit.SegmentedState
 	placeMenu  *kit.MenuState
 
 	vendorRows map[string]*kit.ListRowState
-	recentRows []*kit.ListRowState
 
 	modelAnchor image.Rectangle
 	placeAnchor image.Rectangle
@@ -75,10 +75,6 @@ func newDraftSession() *draftSession {
 	for _, v := range knownVendors() {
 		vRows[v] = kit.NewListRowState()
 	}
-	rRows := make([]*kit.ListRowState, 5)
-	for i := range rRows {
-		rRows[i] = kit.NewListRowState()
-	}
 	return &draftSession{
 		area:       kit.NewTextAreaState(),
 		send:       kit.NewIconButtonState(),
@@ -87,12 +83,12 @@ func newDraftSession() *draftSession {
 		chipRow:    kit.NewComposerChipRowState(),
 		modelChip:  kit.NewComposerChipState(),
 		placeChip:  kit.NewComposerChipState(),
+		modelMenu:  kit.NewGroupedMenuState(),
 		modelPop:   kit.NewPopoverState(),
 		modelField: kit.NewTextFieldState(),
 		effortSeg:  kit.NewSegmentedState(),
 		placeMenu:  kit.NewMenuState(),
 		vendorRows: vRows,
-		recentRows: rRows,
 		pending:    make(map[string]*pendingDraftStart),
 	}
 }
@@ -125,6 +121,7 @@ func (s *screens) openDraft(workspaceID string) {
 	d.lastErr = ""
 	d.refused = false
 	d.area.SetText("")
+	d.modelMenu.Close()
 	d.modelPop.Close()
 	d.placeMenu.Close()
 	d.slash.Close()
@@ -133,6 +130,7 @@ func (s *screens) openDraft(workspaceID string) {
 	d.attach.clear()
 
 	s.composer.applyDraftDefaults(s, workspaceID)
+	s.composer.requestAllModels(s)
 }
 
 // closeDraft leaves the draft chat without sending anything to the host.
@@ -146,6 +144,7 @@ func (s *screens) closeDraft() {
 	d.refused = false
 	d.focusWanted = false
 	d.area.SetText("")
+	d.modelMenu.Close()
 	d.modelPop.Close()
 	d.placeMenu.Close()
 	d.slash.Close()

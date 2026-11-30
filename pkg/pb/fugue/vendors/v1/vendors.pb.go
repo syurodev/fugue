@@ -1690,6 +1690,196 @@ func (x *ListCommandsResponse) GetCommandsRevision() uint64 {
 	return 0
 }
 
+// VendorModel is one model of a vendor's own listing (FUG-125). id and label
+// are vendor data passed through; the host never logs them.
+type VendorModel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	IsDefault     bool                   `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VendorModel) Reset() {
+	*x = VendorModel{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VendorModel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VendorModel) ProtoMessage() {}
+
+func (x *VendorModel) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VendorModel.ProtoReflect.Descriptor instead.
+func (*VendorModel) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *VendorModel) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *VendorModel) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *VendorModel) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
+}
+
+type ListVendorModelsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// vendor selects the listing; an unspecified vendor is a typed rejection.
+	Vendor Vendor `protobuf:"varint,1,opt,name=vendor,proto3,enum=fugue.vendors.v1.Vendor" json:"vendor,omitempty"`
+	// account_id selects the vendor account; empty is the default account.
+	AccountId string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// refresh forces one listing past the cache.
+	Refresh       bool `protobuf:"varint,3,opt,name=refresh,proto3" json:"refresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVendorModelsRequest) Reset() {
+	*x = ListVendorModelsRequest{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVendorModelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVendorModelsRequest) ProtoMessage() {}
+
+func (x *ListVendorModelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVendorModelsRequest.ProtoReflect.Descriptor instead.
+func (*ListVendorModelsRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListVendorModelsRequest) GetVendor() Vendor {
+	if x != nil {
+		return x.Vendor
+	}
+	return Vendor_VENDOR_UNSPECIFIED
+}
+
+func (x *ListVendorModelsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ListVendorModelsRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
+	}
+	return false
+}
+
+type ListVendorModelsResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Models []*VendorModel         `protobuf:"bytes,1,rep,name=models,proto3" json:"models,omitempty"`
+	// unavailable_reason is empty when models carries the vendor's answer;
+	// otherwise one of "not_installed", "logged_out", "listing_unsupported",
+	// "timeout", "failed".
+	UnavailableReason string `protobuf:"bytes,2,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
+	// refreshing is true when the answer came from the cache and a fresh
+	// listing is running; the client re-calls the RPC for its result.
+	Refreshing    bool `protobuf:"varint,3,opt,name=refreshing,proto3" json:"refreshing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVendorModelsResponse) Reset() {
+	*x = ListVendorModelsResponse{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVendorModelsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVendorModelsResponse) ProtoMessage() {}
+
+func (x *ListVendorModelsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVendorModelsResponse.ProtoReflect.Descriptor instead.
+func (*ListVendorModelsResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ListVendorModelsResponse) GetModels() []*VendorModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *ListVendorModelsResponse) GetUnavailableReason() string {
+	if x != nil {
+		return x.UnavailableReason
+	}
+	return ""
+}
+
+func (x *ListVendorModelsResponse) GetRefreshing() bool {
+	if x != nil {
+		return x.Refreshing
+	}
+	return false
+}
+
 var File_fugue_vendors_v1_vendors_proto protoreflect.FileDescriptor
 
 const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
@@ -1820,7 +2010,23 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x0efugue_commands\x18\x03 \x03(\v2\x1e.fugue.vendors.v1.FugueCommandR\rfugueCommands\"{\n" +
 	"\x14ListCommandsResponse\x126\n" +
 	"\x06groups\x18\x01 \x03(\v2\x1e.fugue.vendors.v1.CommandGroupR\x06groups\x12+\n" +
-	"\x11commands_revision\x18\x02 \x01(\x04R\x10commandsRevision*U\n" +
+	"\x11commands_revision\x18\x02 \x01(\x04R\x10commandsRevision\"R\n" +
+	"\vVendorModel\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\x03 \x01(\bR\tisDefault\"\x84\x01\n" +
+	"\x17ListVendorModelsRequest\x120\n" +
+	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x18\n" +
+	"\arefresh\x18\x03 \x01(\bR\arefresh\"\xa0\x01\n" +
+	"\x18ListVendorModelsResponse\x125\n" +
+	"\x06models\x18\x01 \x03(\v2\x1d.fugue.vendors.v1.VendorModelR\x06models\x12-\n" +
+	"\x12unavailable_reason\x18\x02 \x01(\tR\x11unavailableReason\x12\x1e\n" +
+	"\n" +
+	"refreshing\x18\x03 \x01(\bR\n" +
+	"refreshing*U\n" +
 	"\x06Vendor\x12\x16\n" +
 	"\x12VENDOR_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rVENDOR_CLAUDE\x10\x01\x12\x10\n" +
@@ -1830,7 +2036,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x0fOperationStatus\x12 \n" +
 	"\x1cOPERATION_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_STATUS_DONE\x10\x01\x12\x1c\n" +
-	"\x18OPERATION_STATUS_PENDING\x10\x022\xb3\x06\n" +
+	"\x18OPERATION_STATUS_PENDING\x10\x022\x9e\a\n" +
 	"\rVendorService\x12]\n" +
 	"\fProbeVendors\x12%.fugue.vendors.v1.ProbeVendorsRequest\x1a&.fugue.vendors.v1.ProbeVendorsResponse\x12]\n" +
 	"\fStartSession\x12%.fugue.vendors.v1.StartSessionRequest\x1a&.fugue.vendors.v1.StartSessionResponse\x12E\n" +
@@ -1840,7 +2046,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\fCloseSession\x12%.fugue.vendors.v1.CloseSessionRequest\x1a&.fugue.vendors.v1.CloseSessionResponse\x12`\n" +
 	"\rResumeSession\x12&.fugue.vendors.v1.ResumeSessionRequest\x1a'.fugue.vendors.v1.ResumeSessionResponse\x12]\n" +
 	"\fListSessions\x12%.fugue.vendors.v1.ListSessionsRequest\x1a&.fugue.vendors.v1.ListSessionsResponse\x12]\n" +
-	"\fListCommands\x12%.fugue.vendors.v1.ListCommandsRequest\x1a&.fugue.vendors.v1.ListCommandsResponseB\xc3\x01\n" +
+	"\fListCommands\x12%.fugue.vendors.v1.ListCommandsRequest\x1a&.fugue.vendors.v1.ListCommandsResponse\x12i\n" +
+	"\x10ListVendorModels\x12).fugue.vendors.v1.ListVendorModelsRequest\x1a*.fugue.vendors.v1.ListVendorModelsResponseB\xc3\x01\n" +
 	"\x14com.fugue.vendors.v1B\fVendorsProtoP\x01Z;github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1;vendorsv1\xa2\x02\x03FVX\xaa\x02\x10Fugue.Vendors.V1\xca\x02\x10Fugue\\Vendors\\V1\xe2\x02\x1cFugue\\Vendors\\V1\\GPBMetadata\xea\x02\x12Fugue::Vendors::V1b\x06proto3"
 
 var (
@@ -1856,36 +2063,39 @@ func file_fugue_vendors_v1_vendors_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_vendors_v1_vendors_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_fugue_vendors_v1_vendors_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_fugue_vendors_v1_vendors_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_fugue_vendors_v1_vendors_proto_goTypes = []any{
-	(Vendor)(0),                   // 0: fugue.vendors.v1.Vendor
-	(OperationStatus)(0),          // 1: fugue.vendors.v1.OperationStatus
-	(*Capability)(nil),            // 2: fugue.vendors.v1.Capability
-	(*VendorProbe)(nil),           // 3: fugue.vendors.v1.VendorProbe
-	(*SessionProfile)(nil),        // 4: fugue.vendors.v1.SessionProfile
-	(*VendorSession)(nil),         // 5: fugue.vendors.v1.VendorSession
-	(*ProbeVendorsRequest)(nil),   // 6: fugue.vendors.v1.ProbeVendorsRequest
-	(*ProbeVendorsResponse)(nil),  // 7: fugue.vendors.v1.ProbeVendorsResponse
-	(*StartSessionRequest)(nil),   // 8: fugue.vendors.v1.StartSessionRequest
-	(*StartSessionResponse)(nil),  // 9: fugue.vendors.v1.StartSessionResponse
-	(*Attachment)(nil),            // 10: fugue.vendors.v1.Attachment
-	(*SendRequest)(nil),           // 11: fugue.vendors.v1.SendRequest
-	(*SendResponse)(nil),          // 12: fugue.vendors.v1.SendResponse
-	(*SteerRequest)(nil),          // 13: fugue.vendors.v1.SteerRequest
-	(*SteerResponse)(nil),         // 14: fugue.vendors.v1.SteerResponse
-	(*InterruptRequest)(nil),      // 15: fugue.vendors.v1.InterruptRequest
-	(*InterruptResponse)(nil),     // 16: fugue.vendors.v1.InterruptResponse
-	(*CloseSessionRequest)(nil),   // 17: fugue.vendors.v1.CloseSessionRequest
-	(*CloseSessionResponse)(nil),  // 18: fugue.vendors.v1.CloseSessionResponse
-	(*ResumeSessionRequest)(nil),  // 19: fugue.vendors.v1.ResumeSessionRequest
-	(*ResumeSessionResponse)(nil), // 20: fugue.vendors.v1.ResumeSessionResponse
-	(*ListSessionsRequest)(nil),   // 21: fugue.vendors.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),  // 22: fugue.vendors.v1.ListSessionsResponse
-	(*ListCommandsRequest)(nil),   // 23: fugue.vendors.v1.ListCommandsRequest
-	(*VendorCommand)(nil),         // 24: fugue.vendors.v1.VendorCommand
-	(*FugueCommand)(nil),          // 25: fugue.vendors.v1.FugueCommand
-	(*CommandGroup)(nil),          // 26: fugue.vendors.v1.CommandGroup
-	(*ListCommandsResponse)(nil),  // 27: fugue.vendors.v1.ListCommandsResponse
+	(Vendor)(0),                      // 0: fugue.vendors.v1.Vendor
+	(OperationStatus)(0),             // 1: fugue.vendors.v1.OperationStatus
+	(*Capability)(nil),               // 2: fugue.vendors.v1.Capability
+	(*VendorProbe)(nil),              // 3: fugue.vendors.v1.VendorProbe
+	(*SessionProfile)(nil),           // 4: fugue.vendors.v1.SessionProfile
+	(*VendorSession)(nil),            // 5: fugue.vendors.v1.VendorSession
+	(*ProbeVendorsRequest)(nil),      // 6: fugue.vendors.v1.ProbeVendorsRequest
+	(*ProbeVendorsResponse)(nil),     // 7: fugue.vendors.v1.ProbeVendorsResponse
+	(*StartSessionRequest)(nil),      // 8: fugue.vendors.v1.StartSessionRequest
+	(*StartSessionResponse)(nil),     // 9: fugue.vendors.v1.StartSessionResponse
+	(*Attachment)(nil),               // 10: fugue.vendors.v1.Attachment
+	(*SendRequest)(nil),              // 11: fugue.vendors.v1.SendRequest
+	(*SendResponse)(nil),             // 12: fugue.vendors.v1.SendResponse
+	(*SteerRequest)(nil),             // 13: fugue.vendors.v1.SteerRequest
+	(*SteerResponse)(nil),            // 14: fugue.vendors.v1.SteerResponse
+	(*InterruptRequest)(nil),         // 15: fugue.vendors.v1.InterruptRequest
+	(*InterruptResponse)(nil),        // 16: fugue.vendors.v1.InterruptResponse
+	(*CloseSessionRequest)(nil),      // 17: fugue.vendors.v1.CloseSessionRequest
+	(*CloseSessionResponse)(nil),     // 18: fugue.vendors.v1.CloseSessionResponse
+	(*ResumeSessionRequest)(nil),     // 19: fugue.vendors.v1.ResumeSessionRequest
+	(*ResumeSessionResponse)(nil),    // 20: fugue.vendors.v1.ResumeSessionResponse
+	(*ListSessionsRequest)(nil),      // 21: fugue.vendors.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),     // 22: fugue.vendors.v1.ListSessionsResponse
+	(*ListCommandsRequest)(nil),      // 23: fugue.vendors.v1.ListCommandsRequest
+	(*VendorCommand)(nil),            // 24: fugue.vendors.v1.VendorCommand
+	(*FugueCommand)(nil),             // 25: fugue.vendors.v1.FugueCommand
+	(*CommandGroup)(nil),             // 26: fugue.vendors.v1.CommandGroup
+	(*ListCommandsResponse)(nil),     // 27: fugue.vendors.v1.ListCommandsResponse
+	(*VendorModel)(nil),              // 28: fugue.vendors.v1.VendorModel
+	(*ListVendorModelsRequest)(nil),  // 29: fugue.vendors.v1.ListVendorModelsRequest
+	(*ListVendorModelsResponse)(nil), // 30: fugue.vendors.v1.ListVendorModelsResponse
 }
 var file_fugue_vendors_v1_vendors_proto_depIdxs = []int32{
 	0,  // 0: fugue.vendors.v1.VendorProbe.vendor:type_name -> fugue.vendors.v1.Vendor
@@ -1906,29 +2116,33 @@ var file_fugue_vendors_v1_vendors_proto_depIdxs = []int32{
 	24, // 15: fugue.vendors.v1.CommandGroup.vendor_commands:type_name -> fugue.vendors.v1.VendorCommand
 	25, // 16: fugue.vendors.v1.CommandGroup.fugue_commands:type_name -> fugue.vendors.v1.FugueCommand
 	26, // 17: fugue.vendors.v1.ListCommandsResponse.groups:type_name -> fugue.vendors.v1.CommandGroup
-	6,  // 18: fugue.vendors.v1.VendorService.ProbeVendors:input_type -> fugue.vendors.v1.ProbeVendorsRequest
-	8,  // 19: fugue.vendors.v1.VendorService.StartSession:input_type -> fugue.vendors.v1.StartSessionRequest
-	11, // 20: fugue.vendors.v1.VendorService.Send:input_type -> fugue.vendors.v1.SendRequest
-	13, // 21: fugue.vendors.v1.VendorService.Steer:input_type -> fugue.vendors.v1.SteerRequest
-	15, // 22: fugue.vendors.v1.VendorService.Interrupt:input_type -> fugue.vendors.v1.InterruptRequest
-	17, // 23: fugue.vendors.v1.VendorService.CloseSession:input_type -> fugue.vendors.v1.CloseSessionRequest
-	19, // 24: fugue.vendors.v1.VendorService.ResumeSession:input_type -> fugue.vendors.v1.ResumeSessionRequest
-	21, // 25: fugue.vendors.v1.VendorService.ListSessions:input_type -> fugue.vendors.v1.ListSessionsRequest
-	23, // 26: fugue.vendors.v1.VendorService.ListCommands:input_type -> fugue.vendors.v1.ListCommandsRequest
-	7,  // 27: fugue.vendors.v1.VendorService.ProbeVendors:output_type -> fugue.vendors.v1.ProbeVendorsResponse
-	9,  // 28: fugue.vendors.v1.VendorService.StartSession:output_type -> fugue.vendors.v1.StartSessionResponse
-	12, // 29: fugue.vendors.v1.VendorService.Send:output_type -> fugue.vendors.v1.SendResponse
-	14, // 30: fugue.vendors.v1.VendorService.Steer:output_type -> fugue.vendors.v1.SteerResponse
-	16, // 31: fugue.vendors.v1.VendorService.Interrupt:output_type -> fugue.vendors.v1.InterruptResponse
-	18, // 32: fugue.vendors.v1.VendorService.CloseSession:output_type -> fugue.vendors.v1.CloseSessionResponse
-	20, // 33: fugue.vendors.v1.VendorService.ResumeSession:output_type -> fugue.vendors.v1.ResumeSessionResponse
-	22, // 34: fugue.vendors.v1.VendorService.ListSessions:output_type -> fugue.vendors.v1.ListSessionsResponse
-	27, // 35: fugue.vendors.v1.VendorService.ListCommands:output_type -> fugue.vendors.v1.ListCommandsResponse
-	27, // [27:36] is the sub-list for method output_type
-	18, // [18:27] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	0,  // 18: fugue.vendors.v1.ListVendorModelsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	28, // 19: fugue.vendors.v1.ListVendorModelsResponse.models:type_name -> fugue.vendors.v1.VendorModel
+	6,  // 20: fugue.vendors.v1.VendorService.ProbeVendors:input_type -> fugue.vendors.v1.ProbeVendorsRequest
+	8,  // 21: fugue.vendors.v1.VendorService.StartSession:input_type -> fugue.vendors.v1.StartSessionRequest
+	11, // 22: fugue.vendors.v1.VendorService.Send:input_type -> fugue.vendors.v1.SendRequest
+	13, // 23: fugue.vendors.v1.VendorService.Steer:input_type -> fugue.vendors.v1.SteerRequest
+	15, // 24: fugue.vendors.v1.VendorService.Interrupt:input_type -> fugue.vendors.v1.InterruptRequest
+	17, // 25: fugue.vendors.v1.VendorService.CloseSession:input_type -> fugue.vendors.v1.CloseSessionRequest
+	19, // 26: fugue.vendors.v1.VendorService.ResumeSession:input_type -> fugue.vendors.v1.ResumeSessionRequest
+	21, // 27: fugue.vendors.v1.VendorService.ListSessions:input_type -> fugue.vendors.v1.ListSessionsRequest
+	23, // 28: fugue.vendors.v1.VendorService.ListCommands:input_type -> fugue.vendors.v1.ListCommandsRequest
+	29, // 29: fugue.vendors.v1.VendorService.ListVendorModels:input_type -> fugue.vendors.v1.ListVendorModelsRequest
+	7,  // 30: fugue.vendors.v1.VendorService.ProbeVendors:output_type -> fugue.vendors.v1.ProbeVendorsResponse
+	9,  // 31: fugue.vendors.v1.VendorService.StartSession:output_type -> fugue.vendors.v1.StartSessionResponse
+	12, // 32: fugue.vendors.v1.VendorService.Send:output_type -> fugue.vendors.v1.SendResponse
+	14, // 33: fugue.vendors.v1.VendorService.Steer:output_type -> fugue.vendors.v1.SteerResponse
+	16, // 34: fugue.vendors.v1.VendorService.Interrupt:output_type -> fugue.vendors.v1.InterruptResponse
+	18, // 35: fugue.vendors.v1.VendorService.CloseSession:output_type -> fugue.vendors.v1.CloseSessionResponse
+	20, // 36: fugue.vendors.v1.VendorService.ResumeSession:output_type -> fugue.vendors.v1.ResumeSessionResponse
+	22, // 37: fugue.vendors.v1.VendorService.ListSessions:output_type -> fugue.vendors.v1.ListSessionsResponse
+	27, // 38: fugue.vendors.v1.VendorService.ListCommands:output_type -> fugue.vendors.v1.ListCommandsResponse
+	30, // 39: fugue.vendors.v1.VendorService.ListVendorModels:output_type -> fugue.vendors.v1.ListVendorModelsResponse
+	30, // [30:40] is the sub-list for method output_type
+	20, // [20:30] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_fugue_vendors_v1_vendors_proto_init() }
@@ -1942,7 +2156,7 @@ func file_fugue_vendors_v1_vendors_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_vendors_v1_vendors_proto_rawDesc), len(file_fugue_vendors_v1_vendors_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   26,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

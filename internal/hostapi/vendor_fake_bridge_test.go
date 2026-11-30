@@ -315,6 +315,8 @@ func runHostFakeCodexAppServer() {
 		case "initialize":
 			fakeOut(fmt.Sprintf(`{"id":%s,"result":{"userAgent":"codex_cli_rs/0.167.0 (Darwin; arm64) terminal","codexHome":"/home/REDACTED/.codex","platformFamily":"unix","platformOs":"macos"}}`+"\n", id))
 		case "initialized":
+		case "model/list":
+			fakeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"gpt-listed","model":"gpt-listed","displayName":"Listed","description":"d","hidden":false,"isDefault":true}],"nextCursor":null}}`+"\n", id))
 		case "account/rateLimits/read":
 			fakeOut(fmt.Sprintf(`{"id":%s,"result":{"rateLimits":{"limitId":"codex","limitName":null,"planType":"pro","primary":{"usedPercent":10,"windowDurationMins":300,"resetsAt":1800000000},"secondary":null,"rateLimitReachedType":null},"rateLimitsByLimitId":{}}}`+"\n", id))
 		case "thread/start", "thread/resume":

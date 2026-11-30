@@ -186,6 +186,33 @@ message ListCommandsResponse {
   uint64 commands_revision = 2;
 }
 
+// VendorModel is one model of a vendor's own listing (FUG-125). id and label
+// are vendor data passed through; the host never logs them.
+message VendorModel {
+  string id = 1;
+  string label = 2;
+  bool is_default = 3;
+}
+
+message ListVendorModelsRequest {
+  // vendor selects the listing; an unspecified vendor is a typed rejection.
+  Vendor vendor = 1;
+  // account_id selects the vendor account; empty is the default account.
+  string account_id = 2;
+  // refresh forces one listing past the cache.
+  bool refresh = 3;
+}
+message ListVendorModelsResponse {
+  repeated VendorModel models = 1;
+  // unavailable_reason is empty when models carries the vendor's answer;
+  // otherwise one of "not_installed", "logged_out", "listing_unsupported",
+  // "timeout", "failed".
+  string unavailable_reason = 2;
+  // refreshing is true when the answer came from the cache and a fresh
+  // listing is running; the client re-calls the RPC for its result.
+  bool refreshing = 3;
+}
+
 // VendorService owns vendor session operations (F9.9c). State-changing calls
 // carry a command_id: a retry attaches to the original operation.
 service VendorService {
@@ -198,4 +225,5 @@ service VendorService {
   rpc ResumeSession(ResumeSessionRequest) returns (ResumeSessionResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
+  rpc ListVendorModels(ListVendorModelsRequest) returns (ListVendorModelsResponse);
 }

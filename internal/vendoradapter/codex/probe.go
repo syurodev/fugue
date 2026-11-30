@@ -29,16 +29,20 @@ const (
 // DefaultBinary; HostEnv is the caller's environment snapshot, filtered
 // through the §8 allowlist before any child process sees it. ProbeTimeout
 // bounds the probe when the caller's context has no deadline; zero means
-// DefaultProbeTimeout.
+// DefaultProbeTimeout. ListingDir is the neutral directory every model
+// listing runs in (FUG-125); ListingTimeout bounds one listing, zero means
+// vendor.DefaultListingTimeout.
 type Adapter struct {
-	Binary        string
-	HostEnv       []string
-	ProbeTimeout  time.Duration
-	Clock         clock.Clock
-	IDs           ids.Generator
-	SystemdProbe  *process.SystemdProbe
-	OnEscalation  func(string)
-	XDGRuntimeDir string
+	Binary         string
+	HostEnv        []string
+	ProbeTimeout   time.Duration
+	Clock          clock.Clock
+	IDs            ids.Generator
+	SystemdProbe   *process.SystemdProbe
+	OnEscalation   func(string)
+	XDGRuntimeDir  string
+	ListingDir     string
+	ListingTimeout time.Duration
 }
 
 // Option configures an Adapter.
@@ -77,6 +81,16 @@ func WithBinary(binary string) Option {
 // WithProbeTimeout overrides the probe execution timeout.
 func WithProbeTimeout(d time.Duration) Option {
 	return func(a *Adapter) { a.ProbeTimeout = d }
+}
+
+// WithListingDir sets the neutral directory model listings run in (FUG-125).
+func WithListingDir(dir string) Option {
+	return func(a *Adapter) { a.ListingDir = dir }
+}
+
+// WithListingTimeout overrides the model listing timeout (tests).
+func WithListingTimeout(d time.Duration) Option {
+	return func(a *Adapter) { a.ListingTimeout = d }
 }
 
 // NewAdapter builds an adapter with the default binary, the host environment

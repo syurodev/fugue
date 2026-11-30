@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -35,11 +36,7 @@ func playFakeVendor(args []string) bool {
 	}
 	switch args[1] {
 	case "--version":
-		if strings.Contains(filepath.Base(args[0]), "agy") {
-			fakeOut("1.5.10\n")
-			return true
-		}
-		fakeOut(fakeVendorVersion + " (Claude Code)\n")
+		playFakeVendorVersion(args[0])
 		return true
 	case "auth":
 		// `claude auth status`: the fake account is logged in (F9.10a).
@@ -48,6 +45,11 @@ func playFakeVendor(args []string) bool {
 	case "login":
 		// `codex login status` exits 0 when logged in.
 		return true
+	case "models":
+		// `agy models` (FUG-125): the listing subcommand, TSV rows.
+		fakeOut("gemini-4-neon-high\tGemini 4 Neon (High)\n")
+		fakeOut("gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n")
+		return true
 	case "acp":
 		runHostFakeAgyACP()
 		return true
@@ -55,6 +57,9 @@ func playFakeVendor(args []string) bool {
 		runHostFakeCodexAppServer()
 		return true
 	case "-p":
+		if playFakeVendorListing(args) {
+			return true
+		}
 		fakePreInitHook()
 		fakeOut(`{"type":"system","subtype":"init","session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","tools":["Read"],"claude_code_version":"` +
 			fakeVendorVersion + `","model":"fake-model","permissionMode":"default","slash_commands":["clear","terminal","compact"],"terminal_slash_commands":["terminal"]}` + "\n")
@@ -68,6 +73,16 @@ func playFakeVendor(args []string) bool {
 	default:
 		return false
 	}
+}
+
+// playFakeVendorVersion answers `--version`: agy reports its own pinned
+// version, the Claude-shaped fake reports the tested Claude one.
+func playFakeVendorVersion(binary string) {
+	if strings.Contains(filepath.Base(binary), "agy") {
+		fakeOut("1.5.10\n")
+		return
+	}
+	fakeOut(fakeVendorVersion + " (Claude Code)\n")
 }
 
 func fakePreInitHook() {
@@ -93,6 +108,48 @@ func fakePreInitHook() {
 		os.Exit(1)
 	}
 	closeQuietly(conn)
+}
+
+// fakeInitializeMethod is the initialize method name the JSON-RPC fakes
+// answer, shared by the listing dispatch and the ACP handshake.
+const fakeInitializeMethod = "initialize"
+
+// playFakeVendorListing reports whether args are the model listing spawn
+// (FUG-125) and plays it: the initialize control request is answered with the
+// measured models shape and the fake then waits for stdin's end, like the
+// real CLI before its first user message.
+func playFakeVendorListing(args []string) bool {
+	if !slices.Contains(args, "--strict-mcp-config") {
+		return false
+	}
+	runFakeVendorListing()
+	return true
+}
+
+// runFakeVendorListing answers the initialize control request with the
+// measured 2.1.331 models shape, then blocks until stdin ends.
+func runFakeVendorListing() {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		var req struct {
+			RequestID string `json:"request_id"`
+			Request   struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &req) != nil || req.Request.Subtype != fakeInitializeMethod {
+			continue
+		}
+		fakeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"models":[`+
+			`{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default model","description":"d"},`+
+			`{"value":"claude-sonnet-5","resolvedModel":"claude-sonnet-5","displayName":"Sonnet","description":"d"},`+
+			`{"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku","description":"d"}`+
+			`],"account":{"apiProvider":"firstParty"}}}}`+"\n", req.RequestID))
+		break
+	}
+	for scanner.Scan() {
+		// Stay alive until the listing stops the process.
+	}
 }
 
 func fakeVendorLine(line string) {

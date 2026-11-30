@@ -122,8 +122,8 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 	argv := []string{
 		binary,
 		"-p",
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
+		"--input-format", streamJSONInputFormat,
+		"--output-format", streamJSONOutputFormat,
 		"--verbose",
 		"--include-partial-messages",
 		"--replay-user-messages",

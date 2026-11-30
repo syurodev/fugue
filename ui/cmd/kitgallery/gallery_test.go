@@ -80,6 +80,7 @@ func expectedCells(cur int) map[cell]bool {
 		"FilterBar":       filterBarCells,
 		"CompareView":     compareViewCells,
 		"ComposerChip":    composerChipCells,
+		"GroupedMenu":     groupedMenuCells,
 	}
 	if fn := builders[pageNames()[cur]]; fn != nil {
 		fn(want)

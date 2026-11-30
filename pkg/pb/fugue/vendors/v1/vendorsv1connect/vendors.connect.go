@@ -57,6 +57,9 @@ const (
 	// VendorServiceListCommandsProcedure is the fully-qualified name of the VendorService's
 	// ListCommands RPC.
 	VendorServiceListCommandsProcedure = "/fugue.vendors.v1.VendorService/ListCommands"
+	// VendorServiceListVendorModelsProcedure is the fully-qualified name of the VendorService's
+	// ListVendorModels RPC.
+	VendorServiceListVendorModelsProcedure = "/fugue.vendors.v1.VendorService/ListVendorModels"
 )
 
 // VendorServiceClient is a client for the fugue.vendors.v1.VendorService service.
@@ -70,6 +73,7 @@ type VendorServiceClient interface {
 	ResumeSession(context.Context, *connect.Request[v1.ResumeSessionRequest]) (*connect.Response[v1.ResumeSessionResponse], error)
 	ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error)
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
+	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 }
 
 // NewVendorServiceClient constructs a client for the fugue.vendors.v1.VendorService service. By
@@ -137,20 +141,27 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(vendorServiceMethods.ByName("ListCommands")),
 			connect.WithClientOptions(opts...),
 		),
+		listVendorModels: connect.NewClient[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse](
+			httpClient,
+			baseURL+VendorServiceListVendorModelsProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("ListVendorModels")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // vendorServiceClient implements VendorServiceClient.
 type vendorServiceClient struct {
-	probeVendors  *connect.Client[v1.ProbeVendorsRequest, v1.ProbeVendorsResponse]
-	startSession  *connect.Client[v1.StartSessionRequest, v1.StartSessionResponse]
-	send          *connect.Client[v1.SendRequest, v1.SendResponse]
-	steer         *connect.Client[v1.SteerRequest, v1.SteerResponse]
-	interrupt     *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
-	closeSession  *connect.Client[v1.CloseSessionRequest, v1.CloseSessionResponse]
-	resumeSession *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
-	listSessions  *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
-	listCommands  *connect.Client[v1.ListCommandsRequest, v1.ListCommandsResponse]
+	probeVendors     *connect.Client[v1.ProbeVendorsRequest, v1.ProbeVendorsResponse]
+	startSession     *connect.Client[v1.StartSessionRequest, v1.StartSessionResponse]
+	send             *connect.Client[v1.SendRequest, v1.SendResponse]
+	steer            *connect.Client[v1.SteerRequest, v1.SteerResponse]
+	interrupt        *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
+	closeSession     *connect.Client[v1.CloseSessionRequest, v1.CloseSessionResponse]
+	resumeSession    *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
+	listSessions     *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
+	listCommands     *connect.Client[v1.ListCommandsRequest, v1.ListCommandsResponse]
+	listVendorModels *connect.Client[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse]
 }
 
 // ProbeVendors calls fugue.vendors.v1.VendorService.ProbeVendors.
@@ -198,6 +209,11 @@ func (c *vendorServiceClient) ListCommands(ctx context.Context, req *connect.Req
 	return c.listCommands.CallUnary(ctx, req)
 }
 
+// ListVendorModels calls fugue.vendors.v1.VendorService.ListVendorModels.
+func (c *vendorServiceClient) ListVendorModels(ctx context.Context, req *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error) {
+	return c.listVendorModels.CallUnary(ctx, req)
+}
+
 // VendorServiceHandler is an implementation of the fugue.vendors.v1.VendorService service.
 type VendorServiceHandler interface {
 	ProbeVendors(context.Context, *connect.Request[v1.ProbeVendorsRequest]) (*connect.Response[v1.ProbeVendorsResponse], error)
@@ -209,6 +225,7 @@ type VendorServiceHandler interface {
 	ResumeSession(context.Context, *connect.Request[v1.ResumeSessionRequest]) (*connect.Response[v1.ResumeSessionResponse], error)
 	ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error)
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
+	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 }
 
 // NewVendorServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -272,6 +289,12 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(vendorServiceMethods.ByName("ListCommands")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vendorServiceListVendorModelsHandler := connect.NewUnaryHandler(
+		VendorServiceListVendorModelsProcedure,
+		svc.ListVendorModels,
+		connect.WithSchema(vendorServiceMethods.ByName("ListVendorModels")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.vendors.v1.VendorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VendorServiceProbeVendorsProcedure:
@@ -292,6 +315,8 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceListSessionsHandler.ServeHTTP(w, r)
 		case VendorServiceListCommandsProcedure:
 			vendorServiceListCommandsHandler.ServeHTTP(w, r)
+		case VendorServiceListVendorModelsProcedure:
+			vendorServiceListVendorModelsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -335,4 +360,8 @@ func (UnimplementedVendorServiceHandler) ListSessions(context.Context, *connect.
 
 func (UnimplementedVendorServiceHandler) ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ListCommands is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ListVendorModels is not implemented"))
 }

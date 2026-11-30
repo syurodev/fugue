@@ -21,6 +21,8 @@ func draftShotSceneSetups() map[string]func(t *testing.T, sc *screens) {
 	return map[string]func(t *testing.T, sc *screens){
 		shotDraftChat:         func(*testing.T, *screens) {},
 		shotDraftModelPopover: func(_ *testing.T, sc *screens) { sc.composer.draft.modelPop.Open() },
+		shotDraftModelSearch:  setupModelMenuSearch,
+		shotDraftModelStates:  setupModelMenuStates,
 		shotDraftPlaceMenu:    func(_ *testing.T, sc *screens) { sc.composer.draft.placeMenu.Open() },
 		shotDraftNarrow:       setupNarrowDraft,
 		shotDraftRefusedStart: setupRefusedDraft,

@@ -2,6 +2,7 @@ package appwin
 
 import (
 	"strings"
+	"time"
 
 	"gioui.org/layout"
 	"gioui.org/unit"
@@ -94,6 +95,10 @@ type composer struct {
 	mentions     *mentionCache
 	probes       map[string]client.VendorProbe
 	probeFailed  bool
+	// models holds the vendors' model lists the model menu draws; frameNow is
+	// the last frame's time, which stamps the calls (composer_models.go).
+	models   map[modelsKey]*modelsEntry
+	frameNow time.Time
 }
 
 // newComposer builds the composer over the poster.
@@ -107,6 +112,7 @@ func newComposer(poster *session.Poster) *composer {
 		lastCommands: map[commandSource]*session.Commands{},
 		mentions:     newMentionCache(),
 		probes:       map[string]client.VendorProbe{},
+		models:       map[modelsKey]*modelsEntry{},
 	}
 }
 
