@@ -40,6 +40,7 @@ import (
 const (
 	callSend      = "send"
 	callSteer     = "steer"
+	callSetMode   = "set_mode"
 	callStart     = "start"
 	startedID     = "started-1"
 	testWorkspace = "ws1"
@@ -49,7 +50,7 @@ const (
 
 // vendorCall is one state-changing vendor RPC the fake host recorded.
 type vendorCall struct {
-	method, commandID, session, text, workspace, root, model, effort string
+	method, commandID, session, text, workspace, root, model, effort, mode string
 	// attachments are the files the call carried.
 	attachments []*vendorsv1.Attachment
 }
@@ -61,6 +62,10 @@ type fakeVendorHost struct {
 	vendorsv1connect.UnimplementedVendorServiceHandler
 	mu    sync.Mutex
 	calls []vendorCall
+	// modeAnswer is the session SetSessionMode answers with: nil confirms the
+	// requested mode, a value is returned as the host sees it. modeErr refuses.
+	modeAnswer *vendorsv1.VendorSession
+	modeErr    error
 }
 
 func (f *fakeVendorHost) Hello(context.Context, *connect.Request[hostv1.HelloRequest]) (*connect.Response[hostv1.HelloResponse], error) {
@@ -100,7 +105,7 @@ func (f *fakeVendorHost) StartSession(ctx context.Context, req *connect.Request[
 	f.record(vendorCall{
 		method: callStart, commandID: m.CommandId, text: m.Vendor.String(),
 		workspace: m.WorkspaceId, root: m.RootName,
-		model: m.Profile.GetModel(), effort: m.Profile.GetEffort(),
+		model: m.Profile.GetModel(), effort: m.Profile.GetEffort(), mode: m.Profile.GetPermissionMode(),
 	})
 	return connect.NewResponse(&vendorsv1.StartSessionResponse{
 		Session: &vendorsv1.VendorSession{
@@ -109,6 +114,21 @@ func (f *fakeVendorHost) StartSession(ctx context.Context, req *connect.Request[
 			Model: m.Profile.GetModel(), Effort: m.Profile.GetEffort(),
 		},
 	}), nil
+}
+
+func (f *fakeVendorHost) SetSessionMode(ctx context.Context, req *connect.Request[vendorsv1.SetSessionModeRequest]) (*connect.Response[vendorsv1.SetSessionModeResponse], error) {
+	m := req.Msg
+	f.record(vendorCall{method: callSetMode, commandID: m.CommandId, session: m.SessionId, text: m.Mode})
+	f.mu.Lock()
+	answer, refuse := f.modeAnswer, f.modeErr
+	f.mu.Unlock()
+	if refuse != nil {
+		return nil, refuse
+	}
+	if answer == nil {
+		answer = &vendorsv1.VendorSession{SessionId: m.SessionId, PermissionMode: m.Mode}
+	}
+	return connect.NewResponse(&vendorsv1.SetSessionModeResponse{Session: answer}), nil
 }
 
 // taken returns the calls the fake host has taken so far.

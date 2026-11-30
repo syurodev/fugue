@@ -26,6 +26,7 @@ const (
 	PostSteer
 	PostInterrupt
 	PostClose
+	PostSetMode
 )
 
 // PostResult is one finished write, delivered to the window goroutine.
@@ -41,6 +42,8 @@ type PostResult struct {
 	// StartedSession carries the full session metadata returned by StartSession
 	// or ResumeSession.
 	StartedSession client.Session
+	// Mode is the permission mode a set-mode write asked for.
+	Mode string
 	// Text is the input a failed send or steer carried, so the composer can
 	// put the user's words back.
 	Text string
@@ -68,8 +71,10 @@ type postOp struct {
 	// workspace and root name a start chooses; a resume leaves them empty
 	// and the host uses the session's stored binding.
 	workspace, root string
-	profile         client.SessionProfile
-	commandID       string
+	// mode is the permission mode a set-mode write asks for.
+	mode      string
+	profile   client.SessionProfile
+	commandID string
 }
 
 // Poster performs the composer's writes off the window goroutine: one
@@ -155,6 +160,14 @@ func (p *Poster) CloseSession(sessionID string) {
 	p.queue(&postOp{kind: PostClose, session: sessionID})
 }
 
+// SetSessionMode posts a permission mode change of a running session and
+// returns the minted command id. The answer carries the mode the vendor
+// confirmed, or the old mode and the pending one for a vendor that applies it
+// at its next turn.
+func (p *Poster) SetSessionMode(sessionID, mode string) string {
+	return p.queue(&postOp{kind: PostSetMode, session: sessionID, mode: mode})
+}
+
 // queue hands one post over, failing it at once when the queue is full. The
 // command id is minted here, per post, so the id belongs to the logical
 // write and not to the moment it runs.
@@ -191,7 +204,7 @@ func (p *Poster) run(ctx context.Context) {
 // deliver runs one write and hands its result to the window; it reports
 // whether the poster should keep serving.
 func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool {
-	res := PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Attachments: op.attachments}
+	res := PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Attachments: op.attachments, Mode: op.mode}
 	var err error
 	switch op.kind {
 	case PostStart:
@@ -210,6 +223,9 @@ func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool
 	case PostClose:
 		done, closeErr := c.CloseSession(ctx, op.commandID, op.session)
 		res.Done, err = done, closeErr
+	case PostSetMode:
+		answered, setErr := c.SetSessionMode(ctx, op.commandID, op.session, op.mode)
+		res.StartedSession, err = answered, setErr
 	}
 	if err != nil {
 		res.Err = err
@@ -224,7 +240,7 @@ func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool
 
 // fail hands back a post that never ran, with the user's text intact.
 func (p *Poster) fail(op *postOp, err error) {
-	p.deliverResult(&PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Attachments: op.attachments, Err: err})
+	p.deliverResult(&PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Attachments: op.attachments, Mode: op.mode, Err: err})
 }
 
 // deliverResult hands one result over, dropping it only when the poster is

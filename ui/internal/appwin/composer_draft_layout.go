@@ -15,7 +15,7 @@ import (
 
 func (c *composer) draftOverlayOpen() bool {
 	d := c.draft
-	return d.active && (d.modelMenu.IsOpen() || d.modelPop.IsOpen() || d.placeMenu.IsOpen())
+	return d.active && (d.modelMenu.IsOpen() || d.modelPop.IsOpen() || d.placeMenu.IsOpen() || d.modeMenu.IsOpen())
 }
 
 // layoutDraftPane renders the empty draft transcript area above the centered,

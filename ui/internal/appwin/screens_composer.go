@@ -127,7 +127,7 @@ func workspaceDetailFromClient(w *client.Workspace) *workspace.Detail {
 func (s *screens) applyPostResult(p session.PostResult) {
 	switch p.Kind {
 	case session.PostStart:
-		s.composer.draftStartPosted(s, p)
+		s.composer.draftStartPosted(s, &p)
 	case session.PostResume:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()
@@ -150,6 +150,8 @@ func (s *screens) applyPostResult(p session.PostResult) {
 		if len(st.attach.items) == 0 {
 			st.attach.restore(p.Attachments)
 		}
+	case session.PostSetMode:
+		s.composer.modePosted(s, &p)
 	case session.PostInterrupt, session.PostClose:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()

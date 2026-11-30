@@ -30,14 +30,17 @@ import (
 // root, "· high" after the model). When the chip is narrower than its content
 // only Label shrinks, ending in an ellipsis; Tooltip carries the full text.
 type ComposerChipProps struct {
-	Icon            IconName
-	Prefix          string
-	Label           string
-	Suffix          string
-	TrailingIcon    IconName
-	Active          bool
-	Disabled        bool
-	ReadOnly        bool
+	Icon         IconName
+	Prefix       string
+	Label        string
+	Suffix       string
+	TrailingIcon IconName
+	Active       bool
+	Disabled     bool
+	ReadOnly     bool
+	// Warning draws the label and icon in the warning status color, for a chip
+	// whose value needs a second look (an auto-approving mode).
+	Warning         bool
 	Tooltip         string
 	AccessibleLabel string
 }
@@ -158,6 +161,10 @@ func (s *ComposerChipState) Layout(env *Env, gtx *layout.Context, p *ComposerChi
 	var drawErr error
 	s.press.paint(env, gtx, r, radius, look, mv, func(fg color.NRGBA) {
 		iconCol := mix(env.Th.Chrome().IconMuted, fg, max(unit01(mv.hover), unit01(mv.press)))
+		if p.Warning {
+			fg = env.Th.Status().Warning
+			iconCol = fg
+		}
 		if p.Disabled {
 			iconCol = fade(env.Th.Chrome().IconMuted, theme.DisabledOpacity)
 		}
@@ -188,10 +195,15 @@ func (s *ComposerChipState) layoutReadOnly(env *Env, gtx *layout.Context, r imag
 		strokeRRect(gtx.Ops, r, radius, float32(gtx.Dp(theme.Hairline)), look.border)
 	}
 	iconCol := env.Th.Chrome().IconMuted
+	fg := look.fg
+	if p.Warning {
+		fg = env.Th.Status().Warning
+		iconCol = fg
+	}
 	if p.Disabled {
 		iconCol = fade(iconCol, theme.DisabledOpacity)
 	}
-	if err := s.drawContent(env, gtx, spec, p, look.fg, iconCol); err != nil {
+	if err := s.drawContent(env, gtx, spec, p, fg, iconCol); err != nil {
 		return fmt.Errorf("draw the read-only composer chip: %w", err)
 	}
 	if !p.Disabled && p.Tooltip != "" && env.Preview == (Preview{}) {
