@@ -18,6 +18,8 @@ const (
 	shotDraftChat         = "draft-chat"
 	shotDraftModelPopover = "draft-model-popover"
 	shotDraftPlaceMenu    = "draft-place-menu"
+	shotDraftModelSearch  = "draft-model-menu-search"
+	shotDraftModelStates  = "draft-model-menu-states"
 	shotDraftNarrow       = "draft-narrow-overflow"
 	shotDraftRefusedStart = "draft-refused-start"
 	shotSessionRunning    = "session-running-stop"
@@ -31,7 +33,7 @@ const (
 // shots.
 func draftShotScenes() []string {
 	return []string{
-		shotDraftChat, shotDraftModelPopover, shotDraftPlaceMenu, shotDraftNarrow,
+		shotDraftChat, shotDraftModelPopover, shotDraftModelSearch, shotDraftModelStates, shotDraftPlaceMenu, shotDraftNarrow,
 		shotDraftRefusedStart, shotSessionRunning, shotDraftSlash,
 		shotDraftAtMenu, shotDraftAttachments, shotDraftTooLarge,
 	}

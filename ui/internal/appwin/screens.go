@@ -192,6 +192,7 @@ type screens struct {
 	memoryViews   map[string]*memoryView
 	viewer        *fileViewer
 	viewerWorker  *fileViewWorker
+	modelsWorker  *modelsWorker
 	// layoutWorker saves the layout document off the window goroutine
 	// (slotpersist.go); nil in the headless tests that build no worker.
 	layoutWorker    *layoutWorker

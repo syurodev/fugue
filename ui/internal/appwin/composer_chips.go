@@ -143,7 +143,7 @@ func (c *composer) draftModelChipProps(disabled bool) *kit.ComposerChipProps {
 		Label:        modelLabel(d.vendor, d.model),
 		Suffix:       effortSuffix(d.effort, supported),
 		TrailingIcon: kit.IconChevronsUpDown,
-		Active:       d.modelPop.IsOpen(),
+		Active:       d.modelMenu.IsOpen() || d.modelPop.IsOpen(),
 		Disabled:     disabled,
 		Tooltip:      modelChipTooltip(d.vendor, strings.TrimSpace(d.model), d.effort, supported),
 	}
@@ -203,12 +203,15 @@ func (c *composer) layoutDraftChipRow(env *kit.Env, gtx *layout.Context, sc *scr
 	switch res.Clicked {
 	case modelChipIdx:
 		d.placeMenu.Close()
-		if d.modelPop.IsOpen() {
-			d.modelPop.Close()
+		d.modelPop.Close()
+		if d.modelMenu.IsOpen() {
+			d.modelMenu.Close()
 		} else {
-			d.modelPop.Open()
+			d.modelMenu.Open()
+			c.requestAllModels(sc)
 		}
 	case placeChipIdx:
+		d.modelMenu.Close()
 		d.modelPop.Close()
 		if d.placeMenu.IsOpen() {
 			d.placeMenu.Close()

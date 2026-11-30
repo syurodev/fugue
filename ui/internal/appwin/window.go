@@ -140,6 +140,7 @@ type appWorkers struct {
 	secretsW     *secrets.Worker
 	memoryW      *memory.Worker
 	viewerW      *fileViewWorker
+	modelsW      *modelsWorker
 	layoutW      *layoutWorker
 	teamW        *team.Worker
 }
@@ -165,11 +166,18 @@ func startAppWorkers(ctx context.Context, m *hostconn.Manager, w *app.Window) ap
 	memoryW.Start(ctx)
 	viewerW := newFileViewWorker(func() fileViewClient { return m.Client() })
 	viewerW.Start(ctx)
+	modelsW := newModelsWorker(func() modelsClient {
+		if c := m.Client(); c != nil {
+			return c
+		}
+		return nil
+	}, w.Invalidate)
+	modelsW.Start(ctx)
 	layoutW := newLayoutWorker(func() layoutClient { return m.Client() }, w.Invalidate)
 	layoutW.Start(ctx)
 	picker := folderpicker.NewPicker(w.Invalidate)
 	picker.Start(ctx)
-	return appWorkers{fetcher: fetcher, poster: poster, wsMut: wsMut, vaultW: vaultW, inboxW: inboxW, accountsW: accountsW, settingsW: settingsW, secretsW: secretsW, memoryW: memoryW, viewerW: viewerW, layoutW: layoutW, folderPicker: picker, teamW: startTeamWorker(ctx, m, w)}
+	return appWorkers{fetcher: fetcher, poster: poster, wsMut: wsMut, vaultW: vaultW, inboxW: inboxW, accountsW: accountsW, settingsW: settingsW, secretsW: secretsW, memoryW: memoryW, viewerW: viewerW, modelsW: modelsW, layoutW: layoutW, folderPicker: picker, teamW: startTeamWorker(ctx, m, w)}
 }
 
 // startTeamWorker gives each window its own team worker, so a window's
@@ -186,6 +194,7 @@ func startTeamWorker(ctx context.Context, m *hostconn.Manager, w *app.Window) *t
 func (a appWorkers) stop() {
 	a.teamW.Stop()
 	a.layoutW.Stop()
+	a.modelsW.Stop()
 	a.viewerW.Stop()
 	a.memoryW.Stop()
 	a.secretsW.Stop()
@@ -365,6 +374,9 @@ func (s *screens) drainWorkerResults() {
 		s.applyMemoryResults(drainMemoryResults(s.memoryWorker))
 	}
 	s.applyFileViewResults(drainFileViewResults(s.viewerWorker))
+	if s.modelsWorker != nil {
+		s.applyModelsResults(drainModelsResults(s.modelsWorker))
+	}
 	if s.layoutWorker != nil {
 		s.applyLayoutResults(drainLayoutResults(s.layoutWorker))
 	}
