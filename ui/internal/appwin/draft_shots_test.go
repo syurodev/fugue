@@ -22,6 +22,7 @@ const (
 	shotDraftRefusedStart = "draft-refused-start"
 	shotSessionRunning    = "session-running-stop"
 	shotDraftSlash        = "draft-slash-menu"
+	shotDraftAtMenu       = "draft-at-menu"
 )
 
 // draftShotScenes lists every scene of the draft and in-session composer
@@ -30,6 +31,7 @@ func draftShotScenes() []string {
 	return []string{
 		shotDraftChat, shotDraftModelPopover, shotDraftPlaceMenu, shotDraftNarrow,
 		shotDraftRefusedStart, shotSessionRunning, shotDraftSlash,
+		shotDraftAtMenu,
 	}
 }
 

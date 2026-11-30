@@ -22,6 +22,10 @@ type fileOp uint8
 const (
 	fileOpRead fileOp = iota
 	fileOpList
+	// The composer's `@` menu reads: one directory's entries, and the root's
+	// ignore file. They share the worker but never reach the viewer.
+	fileOpMentionList
+	fileOpMentionIgnore
 )
 
 // fileRequest carries one read for the worker goroutine.
@@ -35,11 +39,14 @@ type fileRequest struct {
 // fileResult delivers one finished read to the window goroutine. Path echoes
 // the request so a stale answer for a closed target is dropped.
 type fileResult struct {
-	Op      fileOp
-	Path    string
-	File    client.WorkspaceFile
-	Entries []client.WorkspaceDirEntry
-	Err     error
+	Op   fileOp
+	Path string
+	// WorkspaceID and RootName echo the request, which the `@` menu keys its
+	// cache by.
+	WorkspaceID, RootName string
+	File                  client.WorkspaceFile
+	Entries               []client.WorkspaceDirEntry
+	Err                   error
 }
 
 // fileViewClient is the Host API surface the file viewer worker calls.
@@ -117,17 +124,18 @@ func (w *fileViewWorker) run(ctx context.Context) {
 }
 
 func (w *fileViewWorker) handle(ctx context.Context, req *fileRequest) {
+	res := fileResult{Op: req.Op, Path: req.Path, WorkspaceID: req.WorkspaceID, RootName: req.RootName}
 	c := w.clientOf()
 	if c == nil {
-		w.deliver(&fileResult{Op: req.Op, Path: req.Path, Err: errFileViewNoClient})
+		res.Err = errFileViewNoClient
+		w.deliver(&res)
 		return
 	}
 	switch req.Op {
-	case fileOpRead:
-		file, err := c.ReadWorkspaceFile(ctx, req.WorkspaceID, req.RootName, req.Path, req.StartLine, req.EndLine)
-		w.deliver(&fileResult{Op: req.Op, Path: req.Path, File: file, Err: err})
-	case fileOpList:
-		entries, err := c.ListWorkspaceDir(ctx, req.WorkspaceID, req.RootName, req.Path)
-		w.deliver(&fileResult{Op: req.Op, Path: req.Path, Entries: entries, Err: err})
+	case fileOpRead, fileOpMentionIgnore:
+		res.File, res.Err = c.ReadWorkspaceFile(ctx, req.WorkspaceID, req.RootName, req.Path, req.StartLine, req.EndLine)
+	case fileOpList, fileOpMentionList:
+		res.Entries, res.Err = c.ListWorkspaceDir(ctx, req.WorkspaceID, req.RootName, req.Path)
 	}
+	w.deliver(&res)
 }

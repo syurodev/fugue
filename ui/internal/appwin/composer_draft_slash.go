@@ -63,3 +63,17 @@ func (c *composer) draftCommandItems(sc *screens, query string) []kit.SuggestIte
 	}
 	return items
 }
+
+// draftPromptMenu is the menu over the draft's prompt: the slash commands for a
+// draft that is naming one, the `@` files for a draft ending in a mention, and
+// none otherwise.
+func (c *composer) draftPromptMenu(sc *screens, draft string, disabled bool) *promptMenu {
+	if disabled {
+		return nil
+	}
+	d := c.draft
+	if query, isSlash := session.SlashQuery(draft); isSlash {
+		return &promptMenu{items: c.draftCommandItems(sc, query), query: query}
+	}
+	return c.mentionMenu(sc, draft, mentionRoot{d.wsID, d.resolvedRootName(sc)}, &d.mentionTokens)
+}

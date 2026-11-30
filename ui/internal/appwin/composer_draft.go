@@ -38,6 +38,7 @@ type draftSession struct {
 	starting        bool
 	// slashSynced is the draft the slash menu last synced; see composerState.
 	slashSynced   string
+	mentionTokens []string // the `@path ` tokens inserted into the draft
 	activeStartID string
 	pending       map[string]*pendingDraftStart
 	lastErr       string
@@ -124,6 +125,7 @@ func (s *screens) openDraft(workspaceID string) {
 	d.placeMenu.Close()
 	d.slash.Close()
 	d.slashSynced = ""
+	d.mentionTokens = nil
 
 	s.composer.applyDraftDefaults(s, workspaceID)
 }
@@ -143,6 +145,7 @@ func (s *screens) closeDraft() {
 	d.placeMenu.Close()
 	d.slash.Close()
 	d.slashSynced = ""
+	d.mentionTokens = nil
 }
 
 func (c *composer) applyDraftDefaults(sc *screens, wsID string) {

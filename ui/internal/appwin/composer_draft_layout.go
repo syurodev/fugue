@@ -10,7 +10,6 @@ import (
 	"gioui.org/op/paint"
 
 	"github.com/syurodev/fugue/ui/internal/kit"
-	"github.com/syurodev/fugue/ui/internal/session"
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
 
@@ -107,16 +106,16 @@ func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *sc
 	disabled := !connected || d.starting
 	m := c.computeDraftMetrics(env, gtx, sc)
 	draft := d.area.Text()
-	query, isSlash := session.SlashQuery(draft)
-	var items []kit.SuggestItem
+	pm := c.draftPromptMenu(sc, draft, disabled)
 	var chosen string
 	var ateReturn bool
-	if disabled || !isSlash {
+	if pm == nil {
 		d.slash.Close()
+		pm = &promptMenu{}
 	} else {
-		items = c.draftCommandItems(sc, query)
-		chosen, ateReturn = syncSlashMenu(gtx, d.area, d.slash, d.slashSynced, draft, items)
+		chosen, ateReturn = syncSlashMenu(gtx, d.area, d.slash, d.slashSynced, draft, pm.items)
 	}
+	mentionBackspace(gtx, d.area, &d.mentionTokens)
 
 	layoutTeamChatWidth(gtx, env, theme.SpaceLG, func(g layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(g,
@@ -139,7 +138,8 @@ func (c *composer) layoutDraftComposer(env *kit.Env, gtx *layout.Context, sc *sc
 		)
 	})
 	d.slashSynced = layoutSlashMenu(env, gtx, sc, &slashMenuView{
-		area: d.area, menu: d.slash, draft: draft, query: query, chosen: chosen, items: items, anchor: m.input,
+		area: d.area, menu: d.slash, draft: draft, query: pm.query, chosen: chosen, items: pm.items, anchor: m.input,
+		loading: pm.loading, empty: pm.empty, noRes: pm.noRes, apply: pm.apply,
 	})
 	c.layoutDraftOverlays(env, gtx, sc, m.chipOrigin)
 }

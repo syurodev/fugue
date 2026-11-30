@@ -431,7 +431,7 @@ func TestComposerSlashMenuChoosesTheWholePrompt(t *testing.T) {
 	h.frame(t, image.Pt(600, 400), func(gtx *layout.Context) {
 		fx.c.layout(h.env, gtx, fx.sc, fx.sc.open, true)
 	})
-	if got := st.area.Text(); got != "/clear" {
+	if got := st.area.Text(); got != cmdClear {
 		t.Fatalf("draft = %q after the choice, want the whole prompt /clear", got)
 	}
 	if st.menu.IsOpen() {
@@ -444,7 +444,7 @@ func TestComposerSlashMenuChoosesTheWholePrompt(t *testing.T) {
 		fx.c.layout(h.env, gtx, fx.sc, fx.sc.open, true)
 	})
 	calls := fx.awaitWrite()
-	if len(calls) != 1 || calls[0].method != callSend || calls[0].text != "/clear" {
+	if len(calls) != 1 || calls[0].method != callSend || calls[0].text != cmdClear {
 		t.Fatalf("calls = %+v, want one send of /clear as the whole prompt", calls)
 	}
 }

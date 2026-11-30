@@ -25,6 +25,7 @@ func draftShotSceneSetups() map[string]func(t *testing.T, sc *screens) {
 		shotDraftNarrow:       setupNarrowDraft,
 		shotDraftRefusedStart: setupRefusedDraft,
 		shotDraftSlash:        setupSlashDraft,
+		shotDraftAtMenu:       setupAtDraft,
 	}
 }
 
@@ -79,5 +80,17 @@ func setupSlashDraft(_ *testing.T, sc *screens) {
 	sc.applyComposerResult(session.Result{Kind: session.ResultCommands, Session: "s1", Commands: slashTestCommands(1)})
 	d := sc.composer.draft
 	d.area.SetText("/")
+	d.slash.Open()
+}
+
+func setupAtDraft(_ *testing.T, sc *screens) {
+	d := sc.composer.draft
+	root := mentionRoot{workspace: "w1", root: testRootAPI}
+	cache := sc.composer.mentions
+	cache.ignores[root] = &mentionIgnore{loaded: true}
+	cache.dirs[mentionDirKey{root, "internal/http"}] = &mentionListing{loaded: true, entries: []workspace.Entry{
+		{Name: "handlers.go"}, {Name: mentionFileRouter}, {Name: "router_test.go"}, {Name: "routes", Dir: true},
+	}}
+	d.area.SetText("Add rate limiting to @internal/http/handlers.go and @internal/http/rout")
 	d.slash.Open()
 }
