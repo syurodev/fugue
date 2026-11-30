@@ -27,6 +27,7 @@ func draftShotSceneSetups() map[string]func(t *testing.T, sc *screens) {
 		shotDraftSlash:        setupSlashDraft,
 		shotDraftAtMenu:       setupAtDraft,
 		shotDraftAttachments:  setupAttachmentsDraft,
+		shotDraftTooLarge:     setupTooLargeDraft,
 	}
 }
 
@@ -101,4 +102,12 @@ func setupAttachmentsDraft(_ *testing.T, sc *screens) {
 	d.attach.add(uiAttachment{name: "spec-v2.pdf", mediaType: mediaPDF, data: make([]byte, 1258291)})
 	d.attach.add(uiAttachment{name: "login-screen.png", mediaType: mediaPNG, data: make([]byte, 348160)})
 	d.area.SetText("Compare the screenshot with the spec and list every mismatch")
+}
+
+func setupTooLargeDraft(_ *testing.T, sc *screens) {
+	d := sc.composer.draft
+	for _, name := range []string{"design-a.pdf", "design-b.pdf", "design-c.pdf"} {
+		d.attach.add(uiAttachment{name: name, mediaType: mediaPDF, data: make([]byte, 9<<20)})
+	}
+	d.area.SetText("Summarize the three designs")
 }

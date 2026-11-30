@@ -13,6 +13,8 @@ import (
 const (
 	MaxAttachmentBytes = 20 << 20
 	MaxAttachments     = 10
+	// MaxAttachmentTotalBytes bounds all attachments of one turn.
+	MaxAttachmentTotalBytes = 25 << 20
 	// MaxInlineTextBytes bounds one text file the host pastes into the prompt;
 	// a larger file would swamp the turn and is refused instead.
 	MaxInlineTextBytes = 512 << 10
@@ -59,6 +61,13 @@ func (a *Attachment) Kind() AttachmentKind {
 func CheckAttachments(atts []Attachment) error {
 	if len(atts) > MaxAttachments {
 		return errcode.New(errcode.InvalidArgument, "too many attachments")
+	}
+	total := 0
+	for i := range atts {
+		total += len(atts[i].Data)
+	}
+	if total > MaxAttachmentTotalBytes {
+		return errcode.New(errcode.InvalidArgument, "the attachments are over the total size limit")
 	}
 	for i := range atts {
 		a := &atts[i]

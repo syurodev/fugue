@@ -23,6 +23,10 @@ const (
 	VendorUnaryLimit     = 5 * time.Second
 	// VendorRequestMaxBytes bounds one vendor RPC request on the wire.
 	VendorRequestMaxBytes = 1 << 20
+	// VendorInputMaxBytes bounds a Send or Steer request: every attachment of
+	// the turn plus headroom for the prompt text and framing. It applies to those
+	// two procedures only.
+	VendorInputMaxBytes = vendor.MaxAttachmentTotalBytes + 1<<20
 )
 
 // Supported vendor names in stage A (F9.5 Claude, F9.7 Codex, F9.8a Antigravity).

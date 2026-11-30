@@ -15,6 +15,14 @@ import (
 // host would refuse is never read whole.
 const AttachmentMaxBytes = 20 << 20
 
+// AttachmentMaxCount and AttachmentMaxTotalBytes are the host's other limits.
+// internal/vendor holds the authoritative values and a test pins these equal:
+// packages under pkg never import internal ones.
+const (
+	AttachmentMaxCount      = 10
+	AttachmentMaxTotalBytes = 25 << 20
+)
+
 // The refusals of ReadAttachmentFile.
 var (
 	ErrAttachmentTooLarge = errors.New("the attachment is over the size limit")

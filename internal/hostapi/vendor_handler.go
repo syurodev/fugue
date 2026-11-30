@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"net/http"
 
 	"connectrpc.com/connect"
 
@@ -257,4 +258,20 @@ func vendorAttachments(in []*vendorsv1.Attachment) []app.VendorAttachment {
 		out = append(out, app.VendorAttachment{Name: a.GetName(), MediaType: a.GetMediaType(), Data: a.GetData()})
 	}
 	return out
+}
+
+// vendorServiceRoute mounts the vendor service with two read limits: Send and
+// Steer may carry attachments and get app.VendorInputMaxBytes, every other
+// vendor procedure keeps app.VendorRequestMaxBytes. Connect's read limit is
+// per handler, so the service is built twice and the path picks one.
+func vendorServiceRoute(h *vendorHandler) (string, http.Handler) {
+	path, small := vendorsv1connect.NewVendorServiceHandler(h, connect.WithReadMaxBytes(app.VendorRequestMaxBytes))
+	_, large := vendorsv1connect.NewVendorServiceHandler(h, connect.WithReadMaxBytes(app.VendorInputMaxBytes))
+	return path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == vendorsv1connect.VendorServiceSendProcedure || r.URL.Path == vendorsv1connect.VendorServiceSteerProcedure {
+			large.ServeHTTP(w, r)
+			return
+		}
+		small.ServeHTTP(w, r)
+	})
 }

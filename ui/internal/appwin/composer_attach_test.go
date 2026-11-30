@@ -1,6 +1,7 @@
 package appwin
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,13 +12,15 @@ import (
 	"github.com/syurodev/fugue/ui/internal/session"
 )
 
+const shotPNGName = "shot.png"
+
 func pngMagic() []byte {
 	return []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0}
 }
 
 func writeAttachPNG(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "shot.png")
+	p := filepath.Join(t.TempDir(), shotPNGName)
 	if err := os.WriteFile(p, pngMagic(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +43,7 @@ func TestAttachmentRoundTripFromPickerToTheHostCall(t *testing.T) {
 	fx := newComposerFixture(t, stateReady, client.Capability{ImageInput: true})
 	st := fx.state()
 	pickAttachment(t, fx, attachTagPrefix+"s1", writeAttachPNG(t))
-	if len(st.attach.items) != 1 || st.attach.items[0].mediaType != mediaPNG || st.attach.items[0].name != "shot.png" {
+	if len(st.attach.items) != 1 || st.attach.items[0].mediaType != mediaPNG || st.attach.items[0].name != shotPNGName {
 		t.Fatalf("attachments = %+v, want the picked png", st.attach.items)
 	}
 
@@ -52,7 +55,7 @@ func TestAttachmentRoundTripFromPickerToTheHostCall(t *testing.T) {
 		t.Fatalf("calls = %+v, want one send carrying the attachment", calls)
 	}
 	got := calls[0].attachments[0]
-	if got.Name != "shot.png" || got.MediaType != mediaPNG || string(got.Data) != string(pngMagic()) {
+	if got.Name != shotPNGName || got.MediaType != mediaPNG || string(got.Data) != string(pngMagic()) {
 		t.Fatalf("host received %+v", got)
 	}
 	if len(st.attach.items) != 0 {
@@ -130,5 +133,44 @@ func TestAttachmentErrorsAreWordedWithoutThePath(t *testing.T) {
 	}
 	if got := attachErrorMessage(os.ErrPermission); got != "The file could not be read." {
 		t.Errorf("an unknown failure = %q", got)
+	}
+}
+
+func TestAttachmentsOverTheTurnTotalBlockSendWithTheReason(t *testing.T) {
+	t.Parallel()
+	fx := newComposerFixture(t, stateReady, client.Capability{ImageInput: true, FileInput: true})
+	st := fx.state()
+	for range 3 {
+		st.attach.add(uiAttachment{name: "big.pdf", mediaType: mediaPDF, data: make([]byte, 9<<20)})
+	}
+	sess, _ := fx.sc.sidebar.Lookup("s1")
+	want := "The attachments total 27.0 MB, over the 25 MB limit: remove one to send."
+	if got := fx.c.sessionHelper(sess, st); got != want {
+		t.Fatalf("helper = %q, want %q", got, want)
+	}
+	st.area.SetText("go")
+	fx.c.submit(fx.sc, st, sess, session.PostSend, true)
+	if calls := fx.fake.taken(); len(calls) != 0 {
+		t.Fatalf("an over-total send posted %+v", calls)
+	}
+	st.attach.remove(2)
+	if reason := fx.c.attachBlockReason(client.VendorClaude, st.attach.items); reason != "" {
+		t.Fatalf("18 MB still blocked: %q", reason)
+	}
+}
+
+var errHostRefused = errors.New("the host refused the send")
+
+func TestFailedSendRestoresTheTilesWithTheText(t *testing.T) {
+	t.Parallel()
+	fx := newComposerFixture(t, stateReady, client.Capability{ImageInput: true})
+	st := fx.state()
+	fx.sc.applyPostResult(session.PostResult{
+		Kind: session.PostSend, Session: "s1", Text: "explain",
+		Attachments: []client.Attachment{{Name: shotPNGName, MediaType: mediaPNG, Data: []byte{1, 2}}},
+		Err:         errHostRefused,
+	})
+	if st.area.Text() != "explain" || len(st.attach.items) != 1 || st.attach.items[0].name != shotPNGName {
+		t.Fatalf("text %q tiles %+v, want both back after the failed send", st.area.Text(), st.attach.items)
 	}
 }

@@ -88,3 +88,18 @@ func TestRequireNativeFollowsTheCapability(t *testing.T) {
 		t.Fatalf("native attachments = %d, want only the image", n)
 	}
 }
+
+func TestAttachmentTotalCap(t *testing.T) {
+	t.Parallel()
+	over := []Attachment{
+		{Name: "a.png", MediaType: mediaPNG, Data: bytes.Repeat([]byte{1}, MaxAttachmentBytes)},
+		{Name: "b.png", MediaType: mediaPNG, Data: bytes.Repeat([]byte{1}, MaxAttachmentTotalBytes-MaxAttachmentBytes+1)},
+	}
+	if got := errcode.CodeOf(CheckAttachments(over)); got != errcode.InvalidArgument {
+		t.Fatalf("a total over the cap: code %q", got)
+	}
+	over[1].Data = over[1].Data[:len(over[1].Data)-1]
+	if err := CheckAttachments(over); err != nil {
+		t.Fatalf("a total exactly at the cap was refused: %v", err)
+	}
+}

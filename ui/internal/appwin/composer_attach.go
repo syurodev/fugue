@@ -24,9 +24,8 @@ import (
 const (
 	attachTagPrefix = "attach:"
 	attachDraftTag  = attachTagPrefix + "draft"
-	// attachMaxBytes and attachMaxCount mirror the host's limits (vendor-runtime
+	// attachMaxBytes and client.AttachmentMaxCount mirror the host's limits (vendor-runtime
 	// §9.1), so the UI reports early what the host would refuse.
-	attachMaxCount = 10
 
 	labelAttach = "Attach files"
 	mediaPDF    = "application/pdf"
@@ -57,8 +56,8 @@ func newAttachSet() *attachSet {
 }
 
 func (a *attachSet) add(item uiAttachment) {
-	if len(a.items) >= attachMaxCount {
-		a.err = "At most " + strconv.Itoa(attachMaxCount) + " attachments."
+	if len(a.items) >= client.AttachmentMaxCount {
+		a.err = "At most " + strconv.Itoa(client.AttachmentMaxCount) + " attachments."
 		return
 	}
 	a.items = append(a.items, item)
@@ -98,6 +97,13 @@ func (a *attachSet) wire() []client.Attachment {
 // attachBlockReason says why the attachments cannot be sent to the vendor, or
 // is empty. Capabilities not yet probed block nothing: the host refuses then.
 func (c *composer) attachBlockReason(vendor string, items []uiAttachment) string {
+	total := 0
+	for i := range items {
+		total += len(items[i].data)
+	}
+	if total > client.AttachmentMaxTotalBytes {
+		return "The attachments total " + formatAttachSize(total) + ", over the 25 MB limit: remove one to send."
+	}
 	if !c.knowsVendor(vendor) {
 		return ""
 	}

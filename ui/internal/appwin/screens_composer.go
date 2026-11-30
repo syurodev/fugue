@@ -147,6 +147,9 @@ func (s *screens) applyPostResult(p session.PostResult) {
 			st.area.SetText(p.Text)
 			st.area.MoveCaretToEnd()
 		}
+		if len(st.attach.items) == 0 {
+			st.attach.restore(p.Attachments)
+		}
 	case session.PostInterrupt, session.PostClose:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()

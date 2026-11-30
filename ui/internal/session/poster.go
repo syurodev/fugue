@@ -44,6 +44,8 @@ type PostResult struct {
 	// Text is the input a failed send or steer carried, so the composer can
 	// put the user's words back.
 	Text string
+	// Attachments are the files a failed send or steer carried.
+	Attachments []client.Attachment
 	// Done reports an interrupt whose stop request was delivered inside the
 	// deadline; false means the stop keeps running on the host and the
 	// turn's end arrives on the session's topics.
@@ -189,7 +191,7 @@ func (p *Poster) run(ctx context.Context) {
 // deliver runs one write and hands its result to the window; it reports
 // whether the poster should keep serving.
 func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool {
-	res := PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text}
+	res := PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Attachments: op.attachments}
 	var err error
 	switch op.kind {
 	case PostStart:
@@ -222,7 +224,7 @@ func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool
 
 // fail hands back a post that never ran, with the user's text intact.
 func (p *Poster) fail(op *postOp, err error) {
-	p.deliverResult(&PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Err: err})
+	p.deliverResult(&PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Attachments: op.attachments, Err: err})
 }
 
 // deliverResult hands one result over, dropping it only when the poster is

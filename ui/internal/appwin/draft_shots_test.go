@@ -24,6 +24,7 @@ const (
 	shotDraftSlash        = "draft-slash-menu"
 	shotDraftAtMenu       = "draft-at-menu"
 	shotDraftAttachments  = "draft-attachments"
+	shotDraftTooLarge     = "draft-attachments-too-large"
 )
 
 // draftShotScenes lists every scene of the draft and in-session composer
@@ -32,7 +33,7 @@ func draftShotScenes() []string {
 	return []string{
 		shotDraftChat, shotDraftModelPopover, shotDraftPlaceMenu, shotDraftNarrow,
 		shotDraftRefusedStart, shotSessionRunning, shotDraftSlash,
-		shotDraftAtMenu, shotDraftAttachments,
+		shotDraftAtMenu, shotDraftAttachments, shotDraftTooLarge,
 	}
 }
 
