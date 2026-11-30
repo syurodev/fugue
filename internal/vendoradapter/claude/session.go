@@ -199,7 +199,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	if err := vendor.ValidateInput(in); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.InvalidArgument, "validate input", err)
 	}
-	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+	if err := requireNative(in.Attachments); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
 	}
 
@@ -260,7 +260,7 @@ func (s *Session) Steer(ctx context.Context, turn vendor.TurnRef, in vendor.Inpu
 	if err := vendor.ValidateInput(in); err != nil {
 		return errcode.Wrap(errcode.InvalidArgument, "validate steer input", err)
 	}
-	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+	if err := requireNative(in.Attachments); err != nil {
 		return errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
 	}
 

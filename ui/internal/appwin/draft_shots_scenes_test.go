@@ -72,7 +72,7 @@ func applyDraftShotScene(t *testing.T, sc *screens, scene string) *screens {
 		sc.sidebar.Upsert(&session.Session{
 			ID: "s3", Vendor: client.VendorClaude, State: stateRunning, WorkspaceID: "w1",
 			Model: draftTestSonnetModel, Effort: testStartEffort, RootName: testRootAPI,
-			UpdatedAt: "2026-11-29T12:00:00Z",
+			UpdatedAt: menuTestUpdatedAt,
 		})
 		sc.openSession("s3")
 		sc.composer.stateFor("s3").area.SetText("Also cover the web root")
@@ -147,12 +147,12 @@ func applyModeSessionShot(t *testing.T, sc *screens, scene string) *screens {
 	sess := session.Session{
 		ID: "s3", Vendor: client.VendorClaude, State: stateRunning, WorkspaceID: "w1",
 		Model: draftTestSonnetModel, Effort: testStartEffort, RootName: testRootAPI,
-		PermissionMode: tModeAuto, UpdatedAt: "2026-11-29T12:00:00Z",
+		PermissionMode: tModeAuto, UpdatedAt: menuTestUpdatedAt,
 	}
 	if scene == shotSessionPending {
 		sess = session.Session{
 			ID: "s3", Vendor: client.VendorCodex, State: stateReady, WorkspaceID: "w1",
-			Model: "gpt-5.2", RootName: testRootAPI, PermissionMode: tCodexWrite, UpdatedAt: "2026-11-29T12:00:00Z",
+			Model: "gpt-5.2", RootName: testRootAPI, PermissionMode: tCodexWrite, UpdatedAt: menuTestUpdatedAt,
 		}
 		sc.composer.modePending["s3"] = pendingMode{mode: tCodexRead, cmdID: "shot-mode"}
 	}

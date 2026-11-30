@@ -315,7 +315,7 @@ func TestDraftDefaultsFromLatestWorkspaceSessionOrClaude(t *testing.T) {
 		{
 			ID: "new-s", Vendor: client.VendorAGY, WorkspaceID: testWorkspace,
 			Model: "gemini-3-pro", Effort: testStartEffort, RootName: testRootWeb,
-			UpdatedAt: "2026-11-29T12:00:00Z",
+			UpdatedAt: menuTestUpdatedAt,
 		},
 	}})
 

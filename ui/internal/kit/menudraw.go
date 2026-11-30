@@ -90,12 +90,13 @@ func drawMenuItem(env *Env, gtx *layout.Context, it *MenuItem, r image.Rectangle
 		return nil
 	}
 	fg, ink := c.Fg, c.IconMuted
-	if it.Disabled {
+	switch {
+	case it.Disabled:
 		fg, ink = c.FgDisabled, c.FgDisabled
-	} else if it.Danger {
+	case it.Danger:
 		danger := env.Th.Status().Danger
 		fg, ink = danger, danger
-	} else if it.Warning {
+	case it.Warning:
 		warning := env.Th.Status().Warning
 		fg, ink = warning, warning
 	}

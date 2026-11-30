@@ -128,34 +128,36 @@ func (s *screens) applyPostResult(p session.PostResult) {
 	switch p.Kind {
 	case session.PostStart:
 		s.composer.draftStartPosted(s, &p)
-	case session.PostResume:
+	case session.PostResume, session.PostInterrupt, session.PostClose:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()
 		}
 	case session.PostSend, session.PostSteer:
-		if p.Err == nil {
-			return
-		}
-		// The send never landed: no item will arrive, so the armed
-		// new-turn anchor stands down (F10.4d).
-		if p.Session == s.open {
-			s.turnArm = false
-		}
-		st := s.composer.stateFor(p.Session)
-		st.lastErr = p.Err.Error()
-		if st.area.Text() == "" && p.Text != "" {
-			st.area.SetText(p.Text)
-			st.area.MoveCaretToEnd()
-		}
-		if len(st.attach.items) == 0 {
-			st.attach.restore(p.Attachments)
-		}
+		s.sendFailed(&p)
 	case session.PostSetMode:
 		s.composer.modePosted(s, &p)
-	case session.PostInterrupt, session.PostClose:
-		if p.Err != nil {
-			s.composer.stateFor(p.Session).lastErr = p.Err.Error()
-		}
+	}
+}
+
+// sendFailed puts the words of a send or steer that never landed back in the
+// draft, while the user has not typed since.
+func (s *screens) sendFailed(p *session.PostResult) {
+	if p.Err == nil {
+		return
+	}
+	// The send never landed: no item will arrive, so the armed new-turn anchor
+	// stands down (F10.4d).
+	if p.Session == s.open {
+		s.turnArm = false
+	}
+	st := s.composer.stateFor(p.Session)
+	st.lastErr = p.Err.Error()
+	if st.area.Text() == "" && p.Text != "" {
+		st.area.SetText(p.Text)
+		st.area.MoveCaretToEnd()
+	}
+	if len(st.attach.items) == 0 {
+		st.attach.restore(p.Attachments)
 	}
 }
 

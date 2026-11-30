@@ -34,7 +34,7 @@ func TestUserInputKeepsTextShapeAndAddsImageDataURLs(t *testing.T) {
 func TestCodexRefusesAPDFBeforeAnythingIsSent(t *testing.T) {
 	t.Parallel()
 	pdf := []vendor.Attachment{{Name: "a.pdf", MediaType: "application/pdf", Data: []byte("%PDF")}}
-	err := vendor.RequireNative(pdf, Capability())
+	err := requireNative(pdf)
 	if err == nil || !strings.Contains(err.Error(), "file attachments") {
 		t.Fatalf("codex accepted a PDF: %v", err)
 	}

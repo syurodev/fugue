@@ -94,17 +94,17 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 	if report.Login != vendor.LoginUnknown {
 		t.Fatalf("login = %s, want unknown", report.Login)
 	}
-	assertCodexCapability(t, report.Capability)
+	assertCodexCapability(t, &report.Capability)
 }
 
-func assertCodexCapability(t *testing.T, capability vendor.Capability) {
+func assertCodexCapability(t *testing.T, capability *vendor.Capability) {
 	t.Helper()
 	if !capability.PerRequestApproval || !capability.Interrupt || !capability.Steer || !capability.Resume ||
 		!capability.PartialDeltas || !capability.DirectQuota || !capability.ModelList {
-		t.Fatalf("capability = %+v", capability)
+		t.Fatalf("capability = %+v", *capability)
 	}
 	if capability.BlockAllToolCalls || capability.VendorSlashCommands || capability.Effort {
-		t.Fatalf("Codex adapter must not declare unsupported capabilities: %+v", capability)
+		t.Fatalf("Codex adapter must not declare unsupported capabilities: %+v", *capability)
 	}
 }
 

@@ -238,16 +238,7 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 		return nil, err
 	}
 
-	clk := a.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-
-	idGen := a.IDs
-	if idGen == nil {
-		idGen = ids.NewUUIDv7(clk, ids.CryptoRandom{})
-	}
-
+	clk, idGen := a.clockAndIDs()
 	sess, err := newSession(spec, clk, idGen)
 	if err != nil {
 		return nil, err
@@ -279,13 +270,37 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 	if err := sess.waitForHandshake(ctx, initCh, ctrlCh, readerErrCh); err != nil {
 		return nil, err
 	}
-	if spec.PermissionMode != "" && sess.PermissionMode() != spec.PermissionMode {
-		if _, err := sess.SetPermissionMode(ctx, spec.PermissionMode); err != nil {
-			sess.cleanupStartup(ctx)
-			return nil, err
-		}
+	if err := sess.applyStartMode(ctx, spec.PermissionMode); err != nil {
+		return nil, err
 	}
 	return sess, nil
+}
+
+// clockAndIDs returns the adapter's clock and turn id generator, or the real
+// ones when none was injected.
+func (a *Adapter) clockAndIDs() (clock.Clock, ids.Generator) {
+	clk := a.Clock
+	if clk == nil {
+		clk = clock.Real{}
+	}
+	idGen := a.IDs
+	if idGen == nil {
+		idGen = ids.NewUUIDv7(clk, ids.CryptoRandom{})
+	}
+	return clk, idGen
+}
+
+// applyStartMode sets the mode asked for at start when the vendor does not
+// already report it; a refusal ends the start.
+func (s *Session) applyStartMode(ctx context.Context, mode string) error {
+	if mode == "" || s.PermissionMode() == mode {
+		return nil
+	}
+	if _, err := s.SetPermissionMode(ctx, mode); err != nil {
+		s.cleanupStartup(ctx)
+		return err
+	}
+	return nil
 }
 
 // newSession builds the session shell. The initialize request id must exist

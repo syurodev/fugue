@@ -139,3 +139,12 @@ func (s *Session) SetPermissionMode(ctx context.Context, mode string) (vendor.Mo
 		return vendor.ModeResult{}, errcode.Wrap(errcode.Canceled, "permission mode change canceled", ctx.Err())
 	}
 }
+
+// requireNative refuses attachments this vendor cannot take natively.
+func requireNative(atts []vendor.Attachment) error {
+	capab := Capability()
+	if err := vendor.RequireNative(atts, &capab); err != nil {
+		return fmt.Errorf("check attachments: %w", err)
+	}
+	return nil
+}

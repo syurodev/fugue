@@ -201,3 +201,12 @@ type (
 		Type string `json:"type"`
 	}
 )
+
+// requireNative refuses attachments this vendor cannot take natively.
+func requireNative(atts []vendor.Attachment) error {
+	capab := Capability()
+	if err := vendor.RequireNative(atts, &capab); err != nil {
+		return fmt.Errorf("check attachments: %w", err)
+	}
+	return nil
+}

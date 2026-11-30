@@ -104,9 +104,9 @@ func (f *failureUX) applyProbe(probes []client.VendorProbe, err error) {
 	if err != nil {
 		c.failedErr = err.Error()
 	} else {
-		for _, p := range probes {
-			if c.loggedOutVendor == "" && p.Login == client.AccountLoginLoggedOut {
-				c.loggedOutVendor = p.Vendor
+		for i := range probes {
+			if c.loggedOutVendor == "" && probes[i].Login == client.AccountLoginLoggedOut {
+				c.loggedOutVendor = probes[i].Vendor
 			}
 		}
 	}

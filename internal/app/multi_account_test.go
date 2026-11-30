@@ -75,7 +75,7 @@ func newMultiAccountHarness(t *testing.T, initialCfg *workspace.HostConfig) *mul
 	t.Helper()
 	f := newEmptySessionsFixture(t)
 	sends := &pdSendLog{}
-	ad := &multiAcctAdapter{pdAdapter: newPDAdapter(f.clock, vendor.Capability{Resume: true, DirectQuota: true}, sends)}
+	ad := &multiAcctAdapter{pdAdapter: newPDAdapter(f.clock, &vendor.Capability{Resume: true, DirectQuota: true}, sends)}
 	accounts := vendor.NewAccounts(f.clock, []vendor.AccountVendor{{Name: VendorClaude, DirectQuota: true}})
 	dataDir := filepath.Join(t.TempDir(), "data")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {

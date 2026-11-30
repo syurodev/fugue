@@ -75,7 +75,7 @@ func (f *vendorFake) StartSession(ctx context.Context, req *connect.Request[vend
 	}
 	return connect.NewResponse(&vendorsv1.StartSessionResponse{
 		Session: &vendorsv1.VendorSession{
-			SessionId: "sess-1", Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, State: testStateStarting,
+			SessionId: testWorkItemRef, Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, State: testStateStarting,
 			WaitingReason: "", CreatedAt: "t1", UpdatedAt: "t1",
 		},
 	}), nil

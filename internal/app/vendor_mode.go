@@ -93,6 +93,13 @@ func reportedMode(s vendor.Session) string {
 	return ""
 }
 
+// adoptReportedMode records on info the mode a started session reports.
+func adoptReportedMode(info *vendorstore.Session, s vendor.Session) {
+	if mode := reportedMode(s); mode != "" {
+		info.PermissionMode = mode
+	}
+}
+
 // restorableMode returns the stored mode only when it is on the vendor's
 // allowlist: a policy the user set outside Fugue is reported but never sent
 // back to the vendor.

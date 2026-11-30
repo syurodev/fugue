@@ -75,13 +75,13 @@ func TestRequireNativeFollowsTheCapability(t *testing.T) {
 	img[0] = Attachment{Name: namePNG, MediaType: mediaPNG, Data: []byte{1}}
 	pdf := []Attachment{{Name: "a.pdf", MediaType: "application/pdf", Data: []byte{1}}}
 	codex := Capability{ImageInput: true}
-	if err := RequireNative(img, codex); err != nil {
+	if err := RequireNative(img, &codex); err != nil {
 		t.Fatalf("image for an image vendor: %v", err)
 	}
-	if got := errcode.CodeOf(RequireNative(pdf, codex)); got != errcode.VendorUnsupported {
+	if got := errcode.CodeOf(RequireNative(pdf, &codex)); got != errcode.VendorUnsupported {
 		t.Fatalf("pdf for a vendor without file input: code %q, want vendor.unsupported", got)
 	}
-	if got := errcode.CodeOf(RequireNative(img, Capability{})); got != errcode.VendorUnsupported {
+	if got := errcode.CodeOf(RequireNative(img, &Capability{})); got != errcode.VendorUnsupported {
 		t.Fatalf("image for a vendor without image input: code %q", got)
 	}
 	if n := len(NativeAttachments(append(img, Attachment{Name: nameText, MediaType: mediaText, Data: []byte("x")}))); n != 1 {

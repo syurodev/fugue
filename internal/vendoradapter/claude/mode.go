@@ -207,3 +207,12 @@ func (s *Session) writeControl(ctx context.Context, raw []byte) error {
 	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", controlRequestFrame, len(raw))
 	return nil
 }
+
+// requireNative refuses attachments this vendor cannot take natively.
+func requireNative(atts []vendor.Attachment) error {
+	capab := Capability()
+	if err := vendor.RequireNative(atts, &capab); err != nil {
+		return fmt.Errorf("check attachments: %w", err)
+	}
+	return nil
+}
