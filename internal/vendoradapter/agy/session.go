@@ -136,6 +136,11 @@ func (s *Session) TreeEmpty() (bool, error) {
 	return empty, nil
 }
 
+// ExitStatus reports how the session process ended (vendor.ExitReporter).
+func (s *Session) ExitStatus() vendor.ExitStatus {
+	return vendor.ProcessExitStatus(s.proc)
+}
+
 // StderrRing returns the 64 KiB ring buffer capturing raw process stderr.
 func (s *Session) StderrRing() *process.RingBuffer {
 	return s.proc.StderrRing()

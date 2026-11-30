@@ -57,6 +57,11 @@ func (p *Process) StderrRing() *RingBuffer {
 	return nil
 }
 
+// ExitCode reports no exit on unsupported platforms.
+func (p *Process) ExitCode() (code int, exited bool) {
+	return 0, false
+}
+
 // CloseStdin returns ErrUnsupportedPlatform on unsupported platforms.
 func (p *Process) CloseStdin() error {
 	return ErrUnsupportedPlatform

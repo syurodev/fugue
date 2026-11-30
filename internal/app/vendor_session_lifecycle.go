@@ -93,12 +93,21 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 	if err := a.awaitSessionEndWork(ctx); err != nil {
 		return err
 	}
-	next, err := a.exitState(ctx)
+	requested := a.requestedCloseReason()
+	reason := requested
+	if reason == "" {
+		reason = vendor.CloseVendorExit
+	}
+	// Stop first: only a stopped process has an exit code and a complete
+	// stderr tail, and the exit notice must land before the turn ends.
+	proof, stopErr := a.session.Close(context.WithoutCancel(ctx), reason)
+	a.recordStopResult(proof, stopErr)
+	exit := a.exitDetails(requested)
+	next, err := a.exitState(ctx, exit)
 	if err != nil {
 		return err
 	}
-	requested, err := a.closeAfterExit(ctx)
-	if err != nil {
+	if err := a.persistExit(ctx, reason, proof, stopErr, exit); err != nil {
 		return err
 	}
 	a.finished = true
@@ -115,7 +124,7 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 
 // exitState transitions the session to closed and ends an open turn as
 // outcome-unknown, since the exit carries no vendor verdict.
-func (a *vendorSessionActor) exitState(ctx context.Context) (vendor.State, error) {
+func (a *vendorSessionActor) exitState(ctx context.Context, exit *vendorExit) (vendor.State, error) {
 	next := vendor.State{Kind: vendor.StateClosed}
 	if a.state.Kind != vendor.StateDetached {
 		var transitionErr error
@@ -124,6 +133,7 @@ func (a *vendorSessionActor) exitState(ctx context.Context) (vendor.State, error
 			return next, fmt.Errorf("record process exit state: %w", transitionErr)
 		}
 	}
+	a.recordVendorExitNotice(ctx, exit)
 	if a.turnID != "" {
 		if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorTurnEnded, TurnID: a.turnID, Outcome: vendorstore.OutcomeUnknown}); err != nil {
 			return next, err
@@ -134,28 +144,20 @@ func (a *vendorSessionActor) exitState(ctx context.Context) (vendor.State, error
 	return next, nil
 }
 
-// closeAfterExit stops the process and persists the exit and close events,
-// returning the close reason that was requested before the exit, if any.
-func (a *vendorSessionActor) closeAfterExit(ctx context.Context) (vendor.CloseReason, error) {
-	requested := a.requestedCloseReason()
-	reason := requested
-	if reason == "" {
-		reason = vendor.CloseHostStop
-	}
-	proof, stopErr := a.session.Close(context.WithoutCancel(ctx), reason)
-	a.recordStopResult(proof, stopErr)
+// persistExit writes the exit and close events after the process stopped.
+func (a *vendorSessionActor) persistExit(ctx context.Context, reason vendor.CloseReason, proof process.StopProof, stopErr error, exit *vendorExit) error {
 	status := string(proof.Status)
 	if stopErr != nil || status != string(process.StopProofProved) {
 		status = string(process.StopProofUnknown)
 	}
 	if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorProcessExited, StopProof: status}); err != nil {
-		return requested, err
+		return err
 	}
 	if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorSessionClosed, StopProof: status, State: vendorstore.StateClosed, CloseReason: string(reason)}); err != nil {
-		return requested, err
+		return err
 	}
-	a.logSessionStop(ctx, string(reason), status)
-	return requested, nil
+	a.logSessionStopExit(ctx, string(reason), status, exit)
+	return nil
 }
 
 func (a *vendorSessionActor) fail(ctx context.Context, cause error) error {

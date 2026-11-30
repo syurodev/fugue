@@ -69,6 +69,25 @@ func (a *vendorSessionActor) logSessionStop(ctx context.Context, reason, stopPro
 	)
 }
 
+// logSessionStopExit logs a stop; a process that ended by itself adds its exit
+// code. The stderr tail is never logged here.
+func (a *vendorSessionActor) logSessionStopExit(ctx context.Context, reason, stopProof string, exit *vendorExit) {
+	if exit == nil {
+		a.logSessionStop(ctx, reason, stopProof)
+		return
+	}
+	a.manager.deps.Logger.InfoContext(ctx, "vendor session stopped",
+		"session_id", a.info.ID,
+		"vendor", a.info.Vendor,
+		"account_id", a.info.AccountID,
+		"workspace_id", a.info.WorkspaceID,
+		"root", a.info.WorkspaceRoot,
+		"reason", reason,
+		"stop_proof", stopProof,
+		"exit_code", exit.code,
+	)
+}
+
 func (a *vendorSessionActor) logTurnStart(ctx context.Context, turnID string) {
 	if a.turnStartedAt == nil {
 		a.turnStartedAt = make(map[string]time.Time)

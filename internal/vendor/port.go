@@ -176,7 +176,35 @@ const (
 	CloseUserRequest  CloseReason = "user_request"
 	CloseHostStop     CloseReason = "host_stop"
 	CloseActorFailure CloseReason = "actor_failure"
+	// CloseVendorExit records a process that ended by itself: no stop was
+	// requested, so the host did not stop it (vendor-runtime §11).
+	CloseVendorExit CloseReason = "vendor_exit"
 )
+
+// ExitStatus says how a session process ended. StderrTail holds the raw newest
+// stderr bytes: untrusted vendor text the host redacts and bounds before any
+// use.
+type ExitStatus struct {
+	Code       int
+	Exited     bool
+	StderrTail []byte
+}
+
+// ExitReporter is implemented by sessions that can report how their process
+// ended; the session actor reads it after the process stopped.
+type ExitReporter interface {
+	ExitStatus() ExitStatus
+}
+
+// ProcessExitStatus reads the exit status and the stderr ring of p.
+func ProcessExitStatus(p *process.Process) ExitStatus {
+	code, exited := p.ExitCode()
+	status := ExitStatus{Code: code, Exited: exited}
+	if ring := p.StderrRing(); ring != nil {
+		status.StderrTail = ring.Tail()
+	}
+	return status
+}
 
 // Adapter is the port every vendor CLI implements (vendor-runtime §6). The
 // adapter never writes storage; it reports to the session actor, the only
