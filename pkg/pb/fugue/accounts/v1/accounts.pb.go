@@ -99,8 +99,10 @@ func (x *QuotaWindow) GetStatus() string {
 type Account struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Vendor v1.Vendor              `protobuf:"varint,1,opt,name=vendor,proto3,enum=fugue.vendors.v1.Vendor" json:"vendor,omitempty"`
-	// state is "ok", "paused" or "needs_login". A paused account whose
-	// paused_until has passed is ok again; the host also reports it so.
+	// state is "ok", "paused", "needs_login" or "unknown". "unknown" holds while
+	// no check has stated the login: the host never reports "ok" for it. A
+	// paused account whose paused_until has passed is ok again; the host also
+	// reports it so.
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
 	// paused_until is RFC 3339 and set only while state is "paused".
 	PausedUntil string `protobuf:"bytes,3,opt,name=paused_until,json=pausedUntil,proto3" json:"paused_until,omitempty"`
@@ -114,7 +116,18 @@ type Account struct {
 	UpdatedAt  string         `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// quota_gate is the host's team quota gate threshold as a fraction in
 	// (0, 1]; 0 means no gate applies.
-	QuotaGate     float64 `protobuf:"fixed64,8,opt,name=quota_gate,json=quotaGate,proto3" json:"quota_gate,omitempty"`
+	QuotaGate float64 `protobuf:"fixed64,8,opt,name=quota_gate,json=quotaGate,proto3" json:"quota_gate,omitempty"`
+	// cli is "unknown" before the first check, "installed" once the vendor CLI
+	// was found, or "not_installed" when the last check could not find it.
+	Cli string `protobuf:"bytes,9,opt,name=cli,proto3" json:"cli,omitempty"`
+	// checked_at is RFC 3339: when a check last learned the login or the missing
+	// CLI. Empty before any check finished. After a failed check it still holds
+	// the time of the last known state.
+	CheckedAt string `protobuf:"bytes,10,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	// check_failed is true when the latest check could not tell the login (the
+	// check timed out, the CLI was unusable, or the CLI did not state a login).
+	// login and checked_at then hold the last known state.
+	CheckFailed   bool `protobuf:"varint,11,opt,name=check_failed,json=checkFailed,proto3" json:"check_failed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -205,6 +218,27 @@ func (x *Account) GetQuotaGate() float64 {
 	return 0
 }
 
+func (x *Account) GetCli() string {
+	if x != nil {
+		return x.Cli
+	}
+	return ""
+}
+
+func (x *Account) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
+func (x *Account) GetCheckFailed() bool {
+	if x != nil {
+		return x.CheckFailed
+	}
+	return false
+}
+
 type ListAccountsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -285,6 +319,160 @@ func (x *ListAccountsResponse) GetAccounts() []*Account {
 	return nil
 }
 
+type CheckAccountsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// vendors are the vendors to check; empty checks every vendor. Vendors are
+	// checked in parallel, each under its own 10 s bound.
+	Vendors       []v1.Vendor `protobuf:"varint,1,rep,packed,name=vendors,proto3,enum=fugue.vendors.v1.Vendor" json:"vendors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckAccountsRequest) Reset() {
+	*x = CheckAccountsRequest{}
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckAccountsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckAccountsRequest) ProtoMessage() {}
+
+func (x *CheckAccountsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckAccountsRequest.ProtoReflect.Descriptor instead.
+func (*CheckAccountsRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CheckAccountsRequest) GetVendors() []v1.Vendor {
+	if x != nil {
+		return x.Vendors
+	}
+	return nil
+}
+
+// AccountCheck is what one vendor's check found. One vendor's failure never
+// fails the others.
+type AccountCheck struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Vendor v1.Vendor              `protobuf:"varint,1,opt,name=vendor,proto3,enum=fugue.vendors.v1.Vendor" json:"vendor,omitempty"`
+	// outcome is "ok", "not_installed", "failed" or "timed_out".
+	Outcome       string `protobuf:"bytes,2,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountCheck) Reset() {
+	*x = AccountCheck{}
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountCheck) ProtoMessage() {}
+
+func (x *AccountCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountCheck.ProtoReflect.Descriptor instead.
+func (*AccountCheck) Descriptor() ([]byte, []int) {
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AccountCheck) GetVendor() v1.Vendor {
+	if x != nil {
+		return x.Vendor
+	}
+	return v1.Vendor(0)
+}
+
+func (x *AccountCheck) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
+	}
+	return ""
+}
+
+type CheckAccountsResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Checks []*AccountCheck        `protobuf:"bytes,1,rep,name=checks,proto3" json:"checks,omitempty"`
+	// accounts is the account list after the checks, as ListAccounts shows it.
+	Accounts      []*Account `protobuf:"bytes,2,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckAccountsResponse) Reset() {
+	*x = CheckAccountsResponse{}
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckAccountsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckAccountsResponse) ProtoMessage() {}
+
+func (x *CheckAccountsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckAccountsResponse.ProtoReflect.Descriptor instead.
+func (*CheckAccountsResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CheckAccountsResponse) GetChecks() []*AccountCheck {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
+}
+
+func (x *CheckAccountsResponse) GetAccounts() []*Account {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
 type StartLoginRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Vendor is the vendor whose CLI's own login command runs (VR-03). A vendor
@@ -296,7 +484,7 @@ type StartLoginRequest struct {
 
 func (x *StartLoginRequest) Reset() {
 	*x = StartLoginRequest{}
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[4]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -308,7 +496,7 @@ func (x *StartLoginRequest) String() string {
 func (*StartLoginRequest) ProtoMessage() {}
 
 func (x *StartLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[4]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -321,7 +509,7 @@ func (x *StartLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartLoginRequest.ProtoReflect.Descriptor instead.
 func (*StartLoginRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{4}
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StartLoginRequest) GetVendor() v1.Vendor {
@@ -343,7 +531,7 @@ type StartLoginResponse struct {
 
 func (x *StartLoginResponse) Reset() {
 	*x = StartLoginResponse{}
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[5]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -355,7 +543,7 @@ func (x *StartLoginResponse) String() string {
 func (*StartLoginResponse) ProtoMessage() {}
 
 func (x *StartLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[5]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -368,7 +556,7 @@ func (x *StartLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartLoginResponse.ProtoReflect.Descriptor instead.
 func (*StartLoginResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{5}
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StartLoginResponse) GetLoginId() string {
@@ -387,7 +575,7 @@ type CancelLoginRequest struct {
 
 func (x *CancelLoginRequest) Reset() {
 	*x = CancelLoginRequest{}
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[6]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -399,7 +587,7 @@ func (x *CancelLoginRequest) String() string {
 func (*CancelLoginRequest) ProtoMessage() {}
 
 func (x *CancelLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[6]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -412,7 +600,7 @@ func (x *CancelLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelLoginRequest.ProtoReflect.Descriptor instead.
 func (*CancelLoginRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{6}
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CancelLoginRequest) GetVendor() v1.Vendor {
@@ -430,7 +618,7 @@ type CancelLoginResponse struct {
 
 func (x *CancelLoginResponse) Reset() {
 	*x = CancelLoginResponse{}
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[7]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +630,7 @@ func (x *CancelLoginResponse) String() string {
 func (*CancelLoginResponse) ProtoMessage() {}
 
 func (x *CancelLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[7]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +643,7 @@ func (x *CancelLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelLoginResponse.ProtoReflect.Descriptor instead.
 func (*CancelLoginResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{7}
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{10}
 }
 
 type SubmitLoginCodeRequest struct {
@@ -469,7 +657,7 @@ type SubmitLoginCodeRequest struct {
 
 func (x *SubmitLoginCodeRequest) Reset() {
 	*x = SubmitLoginCodeRequest{}
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[8]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +669,7 @@ func (x *SubmitLoginCodeRequest) String() string {
 func (*SubmitLoginCodeRequest) ProtoMessage() {}
 
 func (x *SubmitLoginCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[8]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +682,7 @@ func (x *SubmitLoginCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitLoginCodeRequest.ProtoReflect.Descriptor instead.
 func (*SubmitLoginCodeRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{8}
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SubmitLoginCodeRequest) GetCommandId() string {
@@ -526,7 +714,7 @@ type SubmitLoginCodeResponse struct {
 
 func (x *SubmitLoginCodeResponse) Reset() {
 	*x = SubmitLoginCodeResponse{}
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[9]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -538,7 +726,7 @@ func (x *SubmitLoginCodeResponse) String() string {
 func (*SubmitLoginCodeResponse) ProtoMessage() {}
 
 func (x *SubmitLoginCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[9]
+	mi := &file_fugue_accounts_v1_accounts_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -551,7 +739,7 @@ func (x *SubmitLoginCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitLoginCodeResponse.ProtoReflect.Descriptor instead.
 func (*SubmitLoginCodeResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{9}
+	return file_fugue_accounts_v1_accounts_proto_rawDescGZIP(), []int{12}
 }
 
 var File_fugue_accounts_v1_accounts_proto protoreflect.FileDescriptor
@@ -563,7 +751,7 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vutilization\x18\x02 \x01(\x01R\vutilization\x12\x1b\n" +
 	"\tresets_at\x18\x03 \x01(\tR\bresetsAt\x12\x16\n" +
-	"\x06status\x18\x04 \x01(\tR\x06status\"\xa3\x02\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\"\xf7\x02\n" +
 	"\aAccount\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12!\n" +
@@ -575,10 +763,23 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\a \x01(\tR\tupdatedAt\x12\x1d\n" +
 	"\n" +
-	"quota_gate\x18\b \x01(\x01R\tquotaGate\"\x15\n" +
+	"quota_gate\x18\b \x01(\x01R\tquotaGate\x12\x10\n" +
+	"\x03cli\x18\t \x01(\tR\x03cli\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\n" +
+	" \x01(\tR\tcheckedAt\x12!\n" +
+	"\fcheck_failed\x18\v \x01(\bR\vcheckFailed\"\x15\n" +
 	"\x13ListAccountsRequest\"N\n" +
 	"\x14ListAccountsResponse\x126\n" +
-	"\baccounts\x18\x01 \x03(\v2\x1a.fugue.accounts.v1.AccountR\baccounts\"E\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1a.fugue.accounts.v1.AccountR\baccounts\"J\n" +
+	"\x14CheckAccountsRequest\x122\n" +
+	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"Z\n" +
+	"\fAccountCheck\x120\n" +
+	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x18\n" +
+	"\aoutcome\x18\x02 \x01(\tR\aoutcome\"\x88\x01\n" +
+	"\x15CheckAccountsResponse\x127\n" +
+	"\x06checks\x18\x01 \x03(\v2\x1f.fugue.accounts.v1.AccountCheckR\x06checks\x126\n" +
+	"\baccounts\x18\x02 \x03(\v2\x1a.fugue.accounts.v1.AccountR\baccounts\"E\n" +
 	"\x11StartLoginRequest\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\"/\n" +
 	"\x12StartLoginResponse\x12\x19\n" +
@@ -591,9 +792,10 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x19\n" +
 	"\blogin_id\x18\x02 \x01(\tR\aloginId\x12\x12\n" +
 	"\x04code\x18\x03 \x01(\tR\x04code\"\x19\n" +
-	"\x17SubmitLoginCodeResponse2\x94\x03\n" +
+	"\x17SubmitLoginCodeResponse2\xf8\x03\n" +
 	"\x0eAccountService\x12_\n" +
-	"\fListAccounts\x12&.fugue.accounts.v1.ListAccountsRequest\x1a'.fugue.accounts.v1.ListAccountsResponse\x12Y\n" +
+	"\fListAccounts\x12&.fugue.accounts.v1.ListAccountsRequest\x1a'.fugue.accounts.v1.ListAccountsResponse\x12b\n" +
+	"\rCheckAccounts\x12'.fugue.accounts.v1.CheckAccountsRequest\x1a(.fugue.accounts.v1.CheckAccountsResponse\x12Y\n" +
 	"\n" +
 	"StartLogin\x12$.fugue.accounts.v1.StartLoginRequest\x1a%.fugue.accounts.v1.StartLoginResponse\x12\\\n" +
 	"\vCancelLogin\x12%.fugue.accounts.v1.CancelLoginRequest\x1a&.fugue.accounts.v1.CancelLoginResponse\x12h\n" +
@@ -612,39 +814,48 @@ func file_fugue_accounts_v1_accounts_proto_rawDescGZIP() []byte {
 	return file_fugue_accounts_v1_accounts_proto_rawDescData
 }
 
-var file_fugue_accounts_v1_accounts_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_fugue_accounts_v1_accounts_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_fugue_accounts_v1_accounts_proto_goTypes = []any{
 	(*QuotaWindow)(nil),             // 0: fugue.accounts.v1.QuotaWindow
 	(*Account)(nil),                 // 1: fugue.accounts.v1.Account
 	(*ListAccountsRequest)(nil),     // 2: fugue.accounts.v1.ListAccountsRequest
 	(*ListAccountsResponse)(nil),    // 3: fugue.accounts.v1.ListAccountsResponse
-	(*StartLoginRequest)(nil),       // 4: fugue.accounts.v1.StartLoginRequest
-	(*StartLoginResponse)(nil),      // 5: fugue.accounts.v1.StartLoginResponse
-	(*CancelLoginRequest)(nil),      // 6: fugue.accounts.v1.CancelLoginRequest
-	(*CancelLoginResponse)(nil),     // 7: fugue.accounts.v1.CancelLoginResponse
-	(*SubmitLoginCodeRequest)(nil),  // 8: fugue.accounts.v1.SubmitLoginCodeRequest
-	(*SubmitLoginCodeResponse)(nil), // 9: fugue.accounts.v1.SubmitLoginCodeResponse
-	(v1.Vendor)(0),                  // 10: fugue.vendors.v1.Vendor
+	(*CheckAccountsRequest)(nil),    // 4: fugue.accounts.v1.CheckAccountsRequest
+	(*AccountCheck)(nil),            // 5: fugue.accounts.v1.AccountCheck
+	(*CheckAccountsResponse)(nil),   // 6: fugue.accounts.v1.CheckAccountsResponse
+	(*StartLoginRequest)(nil),       // 7: fugue.accounts.v1.StartLoginRequest
+	(*StartLoginResponse)(nil),      // 8: fugue.accounts.v1.StartLoginResponse
+	(*CancelLoginRequest)(nil),      // 9: fugue.accounts.v1.CancelLoginRequest
+	(*CancelLoginResponse)(nil),     // 10: fugue.accounts.v1.CancelLoginResponse
+	(*SubmitLoginCodeRequest)(nil),  // 11: fugue.accounts.v1.SubmitLoginCodeRequest
+	(*SubmitLoginCodeResponse)(nil), // 12: fugue.accounts.v1.SubmitLoginCodeResponse
+	(v1.Vendor)(0),                  // 13: fugue.vendors.v1.Vendor
 }
 var file_fugue_accounts_v1_accounts_proto_depIdxs = []int32{
-	10, // 0: fugue.accounts.v1.Account.vendor:type_name -> fugue.vendors.v1.Vendor
+	13, // 0: fugue.accounts.v1.Account.vendor:type_name -> fugue.vendors.v1.Vendor
 	0,  // 1: fugue.accounts.v1.Account.windows:type_name -> fugue.accounts.v1.QuotaWindow
 	1,  // 2: fugue.accounts.v1.ListAccountsResponse.accounts:type_name -> fugue.accounts.v1.Account
-	10, // 3: fugue.accounts.v1.StartLoginRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	10, // 4: fugue.accounts.v1.CancelLoginRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	2,  // 5: fugue.accounts.v1.AccountService.ListAccounts:input_type -> fugue.accounts.v1.ListAccountsRequest
-	4,  // 6: fugue.accounts.v1.AccountService.StartLogin:input_type -> fugue.accounts.v1.StartLoginRequest
-	6,  // 7: fugue.accounts.v1.AccountService.CancelLogin:input_type -> fugue.accounts.v1.CancelLoginRequest
-	8,  // 8: fugue.accounts.v1.AccountService.SubmitLoginCode:input_type -> fugue.accounts.v1.SubmitLoginCodeRequest
-	3,  // 9: fugue.accounts.v1.AccountService.ListAccounts:output_type -> fugue.accounts.v1.ListAccountsResponse
-	5,  // 10: fugue.accounts.v1.AccountService.StartLogin:output_type -> fugue.accounts.v1.StartLoginResponse
-	7,  // 11: fugue.accounts.v1.AccountService.CancelLogin:output_type -> fugue.accounts.v1.CancelLoginResponse
-	9,  // 12: fugue.accounts.v1.AccountService.SubmitLoginCode:output_type -> fugue.accounts.v1.SubmitLoginCodeResponse
-	9,  // [9:13] is the sub-list for method output_type
-	5,  // [5:9] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	13, // 3: fugue.accounts.v1.CheckAccountsRequest.vendors:type_name -> fugue.vendors.v1.Vendor
+	13, // 4: fugue.accounts.v1.AccountCheck.vendor:type_name -> fugue.vendors.v1.Vendor
+	5,  // 5: fugue.accounts.v1.CheckAccountsResponse.checks:type_name -> fugue.accounts.v1.AccountCheck
+	1,  // 6: fugue.accounts.v1.CheckAccountsResponse.accounts:type_name -> fugue.accounts.v1.Account
+	13, // 7: fugue.accounts.v1.StartLoginRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	13, // 8: fugue.accounts.v1.CancelLoginRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	2,  // 9: fugue.accounts.v1.AccountService.ListAccounts:input_type -> fugue.accounts.v1.ListAccountsRequest
+	4,  // 10: fugue.accounts.v1.AccountService.CheckAccounts:input_type -> fugue.accounts.v1.CheckAccountsRequest
+	7,  // 11: fugue.accounts.v1.AccountService.StartLogin:input_type -> fugue.accounts.v1.StartLoginRequest
+	9,  // 12: fugue.accounts.v1.AccountService.CancelLogin:input_type -> fugue.accounts.v1.CancelLoginRequest
+	11, // 13: fugue.accounts.v1.AccountService.SubmitLoginCode:input_type -> fugue.accounts.v1.SubmitLoginCodeRequest
+	3,  // 14: fugue.accounts.v1.AccountService.ListAccounts:output_type -> fugue.accounts.v1.ListAccountsResponse
+	6,  // 15: fugue.accounts.v1.AccountService.CheckAccounts:output_type -> fugue.accounts.v1.CheckAccountsResponse
+	8,  // 16: fugue.accounts.v1.AccountService.StartLogin:output_type -> fugue.accounts.v1.StartLoginResponse
+	10, // 17: fugue.accounts.v1.AccountService.CancelLogin:output_type -> fugue.accounts.v1.CancelLoginResponse
+	12, // 18: fugue.accounts.v1.AccountService.SubmitLoginCode:output_type -> fugue.accounts.v1.SubmitLoginCodeResponse
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_fugue_accounts_v1_accounts_proto_init() }
@@ -658,7 +869,7 @@ func file_fugue_accounts_v1_accounts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_accounts_v1_accounts_proto_rawDesc), len(file_fugue_accounts_v1_accounts_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

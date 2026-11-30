@@ -49,6 +49,7 @@ func TestAccountNeedsLoginOnLoggedOutAndClearsOnLoggedIn(t *testing.T) {
 func TestAccountFailedAuthNeedsLoginButTemporaryFailuresDoNot(t *testing.T) {
 	t.Parallel()
 	a := newTestAccounts(clock.NewFake(accountEpoch()))
+	a.ObserveLogin("codex", LoginActive)
 	for _, class := range []FailureClass{FailureNone, FailureRateLimited, FailureQuota} {
 		a.ObserveFailure("codex", class)
 		if got := accountOf(t, a, "codex"); got.State != AccountOK {
@@ -65,6 +66,7 @@ func TestAccountPausesUntilResetsAtAndResumesWhenItPasses(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(accountEpoch())
 	a := newTestAccounts(clk)
+	a.ObserveLogin("claude", LoginActive)
 	reset := accountEpoch().Add(3 * time.Hour)
 	a.ObserveQuota("claude", &RateLimit{Windows: []Window{
 		{Name: fiveHour, Utilization: 1, ResetsAt: reset, Status: "rejected"},
@@ -118,6 +120,7 @@ func TestAccountDoesNotPauseWithoutAUsableResetTime(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a := newTestAccounts(clock.NewFake(now))
+			a.ObserveLogin("claude", LoginActive)
 			a.ObserveQuota("claude", &RateLimit{Windows: []Window{{Name: fiveHour, Utilization: 1, ResetsAt: reset, Status: "rejected"}}})
 			got := accountOf(t, a, "claude")
 			if got.State != AccountOK || len(got.Windows) != 1 || !got.Windows[0].ResetsAt.IsZero() {
@@ -163,7 +166,7 @@ func TestAccountVendorWithoutQuotaSignalIsUnknownNotUnlimited(t *testing.T) {
 	t.Parallel()
 	a := newTestAccounts(clock.NewFake(accountEpoch()))
 	got := accountOf(t, a, "agy")
-	if got.QuotaKnown || len(got.Windows) != 0 || got.State != AccountOK || got.Login != LoginUnknown {
+	if got.QuotaKnown || len(got.Windows) != 0 || got.State != AccountUnknown || got.Login != LoginUnknown {
 		t.Fatalf("agy account = %+v, want quota unknown, no windows", got)
 	}
 	if !accountOf(t, a, "claude").QuotaKnown {
@@ -192,11 +195,11 @@ func TestAccountOnChangeFiresOnlyWhenTheViewChanges(t *testing.T) {
 	a.ObserveLogin("claude", LoginActive)
 	a.ObserveLogin("claude", LoginUnknown)
 	a.ObserveFailure("claude", FailureRateLimited)
-	if len(seen) != 1 || seen[0].Login != LoginActive {
-		t.Fatalf("changes = %+v, want exactly one (login active)", seen)
+	if len(seen) != 2 || seen[0].Login != LoginActive || !seen[1].CheckFailed {
+		t.Fatalf("changes = %+v, want login active, then the failed check", seen)
 	}
 	a.ObserveFailure("claude", FailureAuth)
-	if len(seen) != 2 || seen[1].State != AccountNeedsLogin {
+	if len(seen) != 3 || seen[2].State != AccountNeedsLogin {
 		t.Fatalf("changes = %+v, want the needs_login change", seen)
 	}
 }
@@ -271,5 +274,62 @@ func TestAccountQuotaAllowsAndNextReset(t *testing.T) {
 	}
 	if got := NextQuotaReset(a.Snapshot(), clk.Now()); !got.IsZero() {
 		t.Fatalf("NextQuotaReset without resetsAt = %v, want zero", got)
+	}
+}
+
+func TestAccountIsNeverOKWhileLoginIsUnknown(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(accountEpoch())
+	a := newTestAccounts(clk)
+	fresh := accountOf(t, a, "claude")
+	if fresh.State != AccountUnknown || fresh.CLI != CLIUnknown || !fresh.CheckedAt.IsZero() || fresh.CheckFailed {
+		t.Fatalf("fresh account = %+v, want unknown, never checked", fresh)
+	}
+	a.ObserveLogin("claude", LoginUnknown)
+	if got := accountOf(t, a, "claude"); got.State == AccountOK {
+		t.Fatalf("an unstated login reported ok: %+v", got)
+	}
+	a.ObserveLogin("claude", LoginActive)
+	if got := accountOf(t, a, "claude"); got.State != AccountOK {
+		t.Fatalf("account = %+v, want ok once the CLI says logged in", got)
+	}
+}
+
+func TestAccountRecordsTheCheckTimeAndKeepsItWhenACheckFails(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(accountEpoch())
+	a := newTestAccounts(clk)
+	a.ObserveLogin("claude", LoginActive)
+	first := accountOf(t, a, "claude")
+	if !first.CheckedAt.Equal(accountEpoch()) || first.CLI != CLIInstalled || first.CheckFailed {
+		t.Fatalf("account = %+v, want checked now with the CLI found", first)
+	}
+	clk.Advance(5 * time.Minute)
+	a.ObserveCheckFailed("claude")
+	failed := accountOf(t, a, "claude")
+	if !failed.CheckFailed || !failed.CheckedAt.Equal(first.CheckedAt) || failed.Login != LoginActive || failed.State != AccountOK {
+		t.Fatalf("account = %+v, want the last known state and its time kept, check failed", failed)
+	}
+	a.ObserveLogin("claude", LoginUnknown)
+	if got := accountOf(t, a, "claude"); !got.CheckFailed || got.Login != LoginActive {
+		t.Fatalf("a CLI that states no login must read as a failed check, keeping the last: %+v", got)
+	}
+	a.ObserveLogin("claude", LoginActive)
+	if got := accountOf(t, a, "claude"); got.CheckFailed || !got.CheckedAt.Equal(accountEpoch().Add(5*time.Minute)) {
+		t.Fatalf("account = %+v, want a good check to clear the failure and move the time", got)
+	}
+}
+
+func TestAccountMissingCLIResetsLoginAndIsNotOK(t *testing.T) {
+	t.Parallel()
+	a := newTestAccounts(clock.NewFake(accountEpoch()))
+	a.ObserveLogin("codex", LoginMissing)
+	a.ObserveCLIMissing("codex")
+	got := accountOf(t, a, "codex")
+	if got.CLI != CLIMissing || got.State != AccountUnknown || got.Login != LoginUnknown || got.CheckedAt.IsZero() {
+		t.Fatalf("account = %+v, want a missing CLI with no login claim", got)
+	}
+	if other := accountOf(t, a, "claude"); other.CLI != CLIUnknown {
+		t.Fatalf("a missing codex CLI touched claude: %+v", other)
 	}
 }

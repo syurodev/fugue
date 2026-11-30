@@ -272,8 +272,12 @@ type VendorProbe struct {
 	VersionTested  bool                   `protobuf:"varint,3,opt,name=version_tested,json=versionTested,proto3" json:"version_tested,omitempty"`
 	VersionWarning string                 `protobuf:"bytes,4,opt,name=version_warning,json=versionWarning,proto3" json:"version_warning,omitempty"`
 	// login is "unknown", "logged_in" or "logged_out".
-	Login         string      `protobuf:"bytes,5,opt,name=login,proto3" json:"login,omitempty"`
-	Capability    *Capability `protobuf:"bytes,6,opt,name=capability,proto3" json:"capability,omitempty"`
+	Login      string      `protobuf:"bytes,5,opt,name=login,proto3" json:"login,omitempty"`
+	Capability *Capability `protobuf:"bytes,6,opt,name=capability,proto3" json:"capability,omitempty"`
+	// outcome is "ok", "not_installed", "failed" or "timed_out". Only an "ok"
+	// probe carries version, login and capability; the others leave them empty
+	// and never fail the probes of the other vendors.
+	Outcome       string `protobuf:"bytes,7,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -348,6 +352,13 @@ func (x *VendorProbe) GetCapability() *Capability {
 		return x.Capability
 	}
 	return nil
+}
+
+func (x *VendorProbe) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
+	}
+	return ""
 }
 
 // SessionProfile holds the only values a client may choose (Q-53 A); every
@@ -1701,7 +1712,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\vimage_input\x18\v \x01(\bR\n" +
 	"imageInput\x12\x1d\n" +
 	"\n" +
-	"file_input\x18\f \x01(\bR\tfileInput\"\xfd\x01\n" +
+	"file_input\x18\f \x01(\bR\tfileInput\"\x97\x02\n" +
 	"\vVendorProbe\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12%\n" +
@@ -1710,7 +1721,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05login\x18\x05 \x01(\tR\x05login\x12<\n" +
 	"\n" +
 	"capability\x18\x06 \x01(\v2\x1c.fugue.vendors.v1.CapabilityR\n" +
-	"capability\"j\n" +
+	"capability\x12\x18\n" +
+	"\aoutcome\x18\a \x01(\tR\aoutcome\"j\n" +
 	"\x0eSessionProfile\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +

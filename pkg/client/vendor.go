@@ -44,6 +44,9 @@ type VendorProbe struct {
 	// Login is "unknown", "logged_in" or "logged_out".
 	Login      string
 	Capability Capability
+	// Outcome is the check outcome ("ok", "not_installed", "failed" or
+	// "timed_out"). Only an "ok" probe carries version, login and capability.
+	Outcome string
 }
 
 // Capability is the vendor adapter's declared contract (vendor-runtime §6):
@@ -141,7 +144,7 @@ func (c *Client) ProbeVendors(ctx context.Context) ([]VendorProbe, error) {
 		out = append(out, VendorProbe{
 			Vendor: vendorString(p.GetVendor()), Version: p.GetVersion(),
 			VersionTested: p.GetVersionTested(), VersionWarning: p.GetVersionWarning(),
-			Login: p.GetLogin(), Capability: capabilityFromProto(p.GetCapability()),
+			Login: p.GetLogin(), Capability: capabilityFromProto(p.GetCapability()), Outcome: p.GetOutcome(),
 		})
 	}
 	return out, nil

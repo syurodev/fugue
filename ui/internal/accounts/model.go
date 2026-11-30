@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/syurodev/fugue/pkg/client"
 )
 
 // Additional UI-level account and login states for unknown/unsupported cases.
 const (
-	AccountStateUnknown   = "unknown"
+	AccountStateUnknown   = client.AccountStateUnknown
 	LoginStateUnsupported = "unsupported"
 )
 
@@ -99,15 +100,32 @@ func (m *Model) IsLoginRunning(vendor string) bool {
 	return ok && e.Active()
 }
 
-// NeedsAttentionCount returns the number of accounts not in the ok state.
+// NeedsAttentionCount returns the number of accounts that are paused or need
+// sign-in. An account whose login is not known yet is not an alarm: its card
+// shows the check status instead.
 func (m *Model) NeedsAttentionCount() int {
 	count := 0
 	for _, v := range m.order {
-		if NormalizeState(m.accounts[v].State) != client.AccountStateOK {
+		switch NormalizeState(m.accounts[v].State) {
+		case client.AccountStatePaused, client.AccountStateNeedsLogin:
 			count++
+		case client.AccountStateOK, AccountStateUnknown:
 		}
 	}
 	return count
+}
+
+// NewestCheck returns when the host last checked any vendor's login, or the
+// zero time when no account has a usable check time. The pane re-checks on
+// open only when this is older than a minute.
+func (m *Model) NewestCheck() time.Time {
+	var newest time.Time
+	for _, v := range m.order {
+		if t, err := time.Parse(time.RFC3339Nano, m.accounts[v].CheckedAt); err == nil && t.After(newest) {
+			newest = t
+		}
+	}
+	return newest
 }
 
 // NormalizeState preserves known account states and maps any unrecognized

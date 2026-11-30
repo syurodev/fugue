@@ -44,6 +44,41 @@ func (h *accountsHandler) ListAccounts(ctx context.Context, _ *connect.Request[a
 	return connect.NewResponse(out), nil
 }
 
+// CheckAccounts runs the vendors' CLI probes and reports a result per vendor.
+func (h *accountsHandler) CheckAccounts(ctx context.Context, req *connect.Request[accountsv1.CheckAccountsRequest]) (*connect.Response[accountsv1.CheckAccountsResponse], error) {
+	principal, authErr := localSessionPrincipal(ctx, h.backend, "accounts")
+	if authErr != nil {
+		return nil, authErr
+	}
+	provider, ok := h.backend.(accountsProvider)
+	if !ok {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.Unavailable, "the accounts service is unavailable"))
+	}
+	svc, err := provider.AccountsService()
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	names := make([]string, 0, len(req.Msg.Vendors))
+	for _, v := range req.Msg.Vendors {
+		names = append(names, vendorName(v))
+	}
+	checks, views, err := svc.Check(ctx, principal, names)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	out := &accountsv1.CheckAccountsResponse{
+		Checks:   make([]*accountsv1.AccountCheck, 0, len(checks)),
+		Accounts: make([]*accountsv1.Account, 0, len(views)),
+	}
+	for i := range checks {
+		out.Checks = append(out.Checks, &accountsv1.AccountCheck{Vendor: protoVendor(checks[i].Vendor), Outcome: checks[i].Outcome})
+	}
+	for i := range views {
+		out.Accounts = append(out.Accounts, protoAccount(&views[i]))
+	}
+	return connect.NewResponse(out), nil
+}
+
 // StartLogin runs the vendor CLI's own login command (F9.10b) and returns at
 // once; the progress streams on the `login` topic, so the response carries
 // only the login identity.
@@ -111,7 +146,8 @@ func (h *accountsHandler) SubmitLoginCode(ctx context.Context, req *connect.Requ
 func protoAccount(v *app.AccountView) *accountsv1.Account {
 	acc := &accountsv1.Account{
 		Vendor: protoVendor(v.Vendor), State: v.State, PausedUntil: v.PausedUntil, Login: v.Login,
-		QuotaKnown: v.QuotaKnown, QuotaGate: v.QuotaGate, UpdatedAt: v.UpdatedAt, Windows: make([]*accountsv1.QuotaWindow, 0, len(v.Windows)),
+		QuotaKnown: v.QuotaKnown, QuotaGate: v.QuotaGate, UpdatedAt: v.UpdatedAt,
+		Cli: v.CLI, CheckedAt: v.CheckedAt, CheckFailed: v.CheckFailed, Windows: make([]*accountsv1.QuotaWindow, 0, len(v.Windows)),
 	}
 	for _, w := range v.Windows {
 		acc.Windows = append(acc.Windows, &accountsv1.QuotaWindow{Name: w.Name, Utilization: w.Utilization, ResetsAt: w.ResetsAt, Status: w.Status})

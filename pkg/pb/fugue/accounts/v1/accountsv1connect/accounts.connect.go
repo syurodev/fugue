@@ -36,6 +36,9 @@ const (
 	// AccountServiceListAccountsProcedure is the fully-qualified name of the AccountService's
 	// ListAccounts RPC.
 	AccountServiceListAccountsProcedure = "/fugue.accounts.v1.AccountService/ListAccounts"
+	// AccountServiceCheckAccountsProcedure is the fully-qualified name of the AccountService's
+	// CheckAccounts RPC.
+	AccountServiceCheckAccountsProcedure = "/fugue.accounts.v1.AccountService/CheckAccounts"
 	// AccountServiceStartLoginProcedure is the fully-qualified name of the AccountService's StartLogin
 	// RPC.
 	AccountServiceStartLoginProcedure = "/fugue.accounts.v1.AccountService/StartLogin"
@@ -49,9 +52,14 @@ const (
 
 // AccountServiceClient is a client for the fugue.accounts.v1.AccountService service.
 type AccountServiceClient interface {
-	// ListAccounts refreshes each vendor's login state through the CLI's own
-	// status command, then lists the accounts.
+	// ListAccounts lists the accounts as last observed. It never runs a vendor
+	// CLI; CheckAccounts does.
 	ListAccounts(context.Context, *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error)
+	// CheckAccounts runs the vendors' CLI probes (version and the CLI's own
+	// status command) in parallel, records what each found, and answers with a
+	// result per vendor plus the accounts. A missing CLI is "not_installed" for
+	// that vendor only; a failed or timed-out check keeps the last known state.
+	CheckAccounts(context.Context, *connect.Request[v1.CheckAccountsRequest]) (*connect.Response[v1.CheckAccountsResponse], error)
 	// StartLogin runs the vendor CLI's own login command as a supervised
 	// process and returns at once; the progress streams on the `login` topic.
 	// At most one login per vendor runs at a time. Fugue never opens a browser
@@ -81,6 +89,12 @@ func NewAccountServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(accountServiceMethods.ByName("ListAccounts")),
 			connect.WithClientOptions(opts...),
 		),
+		checkAccounts: connect.NewClient[v1.CheckAccountsRequest, v1.CheckAccountsResponse](
+			httpClient,
+			baseURL+AccountServiceCheckAccountsProcedure,
+			connect.WithSchema(accountServiceMethods.ByName("CheckAccounts")),
+			connect.WithClientOptions(opts...),
+		),
 		startLogin: connect.NewClient[v1.StartLoginRequest, v1.StartLoginResponse](
 			httpClient,
 			baseURL+AccountServiceStartLoginProcedure,
@@ -105,6 +119,7 @@ func NewAccountServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 // accountServiceClient implements AccountServiceClient.
 type accountServiceClient struct {
 	listAccounts    *connect.Client[v1.ListAccountsRequest, v1.ListAccountsResponse]
+	checkAccounts   *connect.Client[v1.CheckAccountsRequest, v1.CheckAccountsResponse]
 	startLogin      *connect.Client[v1.StartLoginRequest, v1.StartLoginResponse]
 	cancelLogin     *connect.Client[v1.CancelLoginRequest, v1.CancelLoginResponse]
 	submitLoginCode *connect.Client[v1.SubmitLoginCodeRequest, v1.SubmitLoginCodeResponse]
@@ -113,6 +128,11 @@ type accountServiceClient struct {
 // ListAccounts calls fugue.accounts.v1.AccountService.ListAccounts.
 func (c *accountServiceClient) ListAccounts(ctx context.Context, req *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error) {
 	return c.listAccounts.CallUnary(ctx, req)
+}
+
+// CheckAccounts calls fugue.accounts.v1.AccountService.CheckAccounts.
+func (c *accountServiceClient) CheckAccounts(ctx context.Context, req *connect.Request[v1.CheckAccountsRequest]) (*connect.Response[v1.CheckAccountsResponse], error) {
+	return c.checkAccounts.CallUnary(ctx, req)
 }
 
 // StartLogin calls fugue.accounts.v1.AccountService.StartLogin.
@@ -132,9 +152,14 @@ func (c *accountServiceClient) SubmitLoginCode(ctx context.Context, req *connect
 
 // AccountServiceHandler is an implementation of the fugue.accounts.v1.AccountService service.
 type AccountServiceHandler interface {
-	// ListAccounts refreshes each vendor's login state through the CLI's own
-	// status command, then lists the accounts.
+	// ListAccounts lists the accounts as last observed. It never runs a vendor
+	// CLI; CheckAccounts does.
 	ListAccounts(context.Context, *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error)
+	// CheckAccounts runs the vendors' CLI probes (version and the CLI's own
+	// status command) in parallel, records what each found, and answers with a
+	// result per vendor plus the accounts. A missing CLI is "not_installed" for
+	// that vendor only; a failed or timed-out check keeps the last known state.
+	CheckAccounts(context.Context, *connect.Request[v1.CheckAccountsRequest]) (*connect.Response[v1.CheckAccountsResponse], error)
 	// StartLogin runs the vendor CLI's own login command as a supervised
 	// process and returns at once; the progress streams on the `login` topic.
 	// At most one login per vendor runs at a time. Fugue never opens a browser
@@ -160,6 +185,12 @@ func NewAccountServiceHandler(svc AccountServiceHandler, opts ...connect.Handler
 		connect.WithSchema(accountServiceMethods.ByName("ListAccounts")),
 		connect.WithHandlerOptions(opts...),
 	)
+	accountServiceCheckAccountsHandler := connect.NewUnaryHandler(
+		AccountServiceCheckAccountsProcedure,
+		svc.CheckAccounts,
+		connect.WithSchema(accountServiceMethods.ByName("CheckAccounts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	accountServiceStartLoginHandler := connect.NewUnaryHandler(
 		AccountServiceStartLoginProcedure,
 		svc.StartLogin,
@@ -182,6 +213,8 @@ func NewAccountServiceHandler(svc AccountServiceHandler, opts ...connect.Handler
 		switch r.URL.Path {
 		case AccountServiceListAccountsProcedure:
 			accountServiceListAccountsHandler.ServeHTTP(w, r)
+		case AccountServiceCheckAccountsProcedure:
+			accountServiceCheckAccountsHandler.ServeHTTP(w, r)
 		case AccountServiceStartLoginProcedure:
 			accountServiceStartLoginHandler.ServeHTTP(w, r)
 		case AccountServiceCancelLoginProcedure:
@@ -199,6 +232,10 @@ type UnimplementedAccountServiceHandler struct{}
 
 func (UnimplementedAccountServiceHandler) ListAccounts(context.Context, *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.accounts.v1.AccountService.ListAccounts is not implemented"))
+}
+
+func (UnimplementedAccountServiceHandler) CheckAccounts(context.Context, *connect.Request[v1.CheckAccountsRequest]) (*connect.Response[v1.CheckAccountsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.accounts.v1.AccountService.CheckAccounts is not implemented"))
 }
 
 func (UnimplementedAccountServiceHandler) StartLogin(context.Context, *connect.Request[v1.StartLoginRequest]) (*connect.Response[v1.StartLoginResponse], error) {

@@ -39,6 +39,7 @@ type accountsFake struct {
 	mu        sync.Mutex
 	accounts  []*accountsv1.Account
 	started   []vendorsv1.Vendor
+	checked   []vendorsv1.Vendor
 	cancelled []vendorsv1.Vendor
 	topics    map[string][]*hostv1.SubscribeResponse
 }
@@ -126,6 +127,17 @@ func (f *accountsFake) ListAccounts(_ context.Context, _ *connect.Request[accoun
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return connect.NewResponse(&accountsv1.ListAccountsResponse{Accounts: f.accounts}), nil
+}
+
+func (f *accountsFake) CheckAccounts(_ context.Context, req *connect.Request[accountsv1.CheckAccountsRequest]) (*connect.Response[accountsv1.CheckAccountsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checked = req.Msg.GetVendors()
+	checks := []*accountsv1.AccountCheck{
+		{Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, Outcome: client.CheckOutcomeOK},
+		{Vendor: vendorsv1.Vendor_VENDOR_AGY, Outcome: client.CheckOutcomeNotInstalled},
+	}
+	return connect.NewResponse(&accountsv1.CheckAccountsResponse{Checks: checks, Accounts: f.accounts}), nil
 }
 
 func (f *accountsFake) StartLogin(_ context.Context, req *connect.Request[accountsv1.StartLoginRequest]) (*connect.Response[accountsv1.StartLoginResponse], error) {
@@ -384,5 +396,39 @@ func assertLoginTopicStream(t *testing.T, c *client.Client) {
 	}
 	if _, endErr := stream.Recv(); !errors.Is(endErr, client.ErrStreamEnded) {
 		t.Fatalf("login final Recv = %v, want ErrStreamEnded", endErr)
+	}
+}
+
+// TestCheckAccountsSendsTheVendorsAndReturnsAResultPerVendor verifies the
+// client asks for exactly the named vendors (none means all) and carries the
+// per-vendor outcomes plus the CLI, check time and failed flag of each account.
+func TestCheckAccountsSendsTheVendorsAndReturnsAResultPerVendor(t *testing.T) {
+	t.Parallel()
+	want, protoAccs := seedAccountsFixtures()
+	want[2].CLI, protoAccs[2].Cli = client.AccountCLINotInstalled, client.AccountCLINotInstalled
+	want[0].CheckedAt, protoAccs[0].CheckedAt = testAccUpdatedTime, testAccUpdatedTime
+	want[0].CheckFailed, protoAccs[0].CheckFailed = true, true
+	fake := &accountsFake{accounts: protoAccs}
+	c := serveAccountsFake(t, fake)
+
+	got, err := c.CheckAccounts(t.Context(), client.VendorAGY)
+	if err != nil {
+		t.Fatalf("CheckAccounts: %v", err)
+	}
+	if diff := cmp.Diff([]vendorsv1.Vendor{vendorsv1.Vendor_VENDOR_AGY}, fake.checked); diff != "" {
+		t.Fatalf("requested vendors mismatch (-want +got):\n%s", diff)
+	}
+	wantChecks := []client.AccountCheck{
+		{Vendor: client.VendorClaude, Outcome: client.CheckOutcomeOK},
+		{Vendor: client.VendorAGY, Outcome: client.CheckOutcomeNotInstalled},
+	}
+	if diff := cmp.Diff(wantChecks, got.Checks); diff != "" {
+		t.Fatalf("checks mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, got.Accounts); diff != "" {
+		t.Fatalf("accounts mismatch (-want +got):\n%s", diff)
+	}
+	if _, err := c.CheckAccounts(t.Context()); err != nil || len(fake.checked) != 0 {
+		t.Fatalf("an empty vendor list must reach the host as empty: checked=%v err=%v", fake.checked, err)
 	}
 }

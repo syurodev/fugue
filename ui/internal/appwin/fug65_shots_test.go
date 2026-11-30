@@ -3,6 +3,7 @@ package appwin
 import (
 	"image"
 	"testing"
+	"time"
 
 	"gioui.org/gpu/headless"
 
@@ -68,9 +69,9 @@ func buildFUG65ShotScreens(t *testing.T, scene string) (*screens, image.Point) {
 	sc.accounts.ApplyListAccounts("inc-fug65-shot", []client.Account{
 		{
 			Vendor: client.VendorClaude, State: client.AccountStateNeedsLogin, QuotaKnown: true, QuotaGate: 0.85,
-			Windows: []client.QuotaWindow{{Name: "five_hour", Utilization: 0.42, Status: client.QuotaStatusAllowed}},
+			Windows: []client.QuotaWindow{{Name: testWinFiveHour, Utilization: 0.42, Status: client.QuotaStatusAllowed}},
 		},
-		{Vendor: client.VendorCodex, State: client.AccountStateOK, QuotaKnown: false},
+		{Vendor: client.VendorCodex, State: client.AccountStateOK, QuotaKnown: false, CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(time.Minute)},
 	})
 	switch scene {
 	case shotFUG65Shell3Slot:

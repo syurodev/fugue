@@ -34,7 +34,7 @@ func newFUG73ShotScreens(t *testing.T) *screens {
 			Vendor: client.VendorClaude, State: client.AccountStateNeedsLogin, QuotaKnown: true, QuotaGate: 0.85,
 			Windows: []client.QuotaWindow{{Name: testWinFiveHour, Utilization: 0.42, Status: client.QuotaStatusAllowed}},
 		},
-		{Vendor: client.VendorCodex, State: client.AccountStateOK, QuotaKnown: false},
+		{Vendor: client.VendorCodex, State: client.AccountStateOK, QuotaKnown: false, CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(time.Minute)},
 	})
 	sess := client.Session{
 		ID: shotSlotSessID, Vendor: client.VendorClaude, State: stateReady,

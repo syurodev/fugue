@@ -38,9 +38,6 @@ const EventLoginProgress = "login.progress"
 
 const (
 	quotaTopicBuffer = 64
-	// AccountsRefreshLimit bounds the login refresh of one ListAccounts call:
-	// each vendor's status command has its own shorter bound.
-	AccountsRefreshLimit = 20 * time.Second
 	// LoginTimeout bounds one login attempt (Q-112): fifteen minutes, the
 	// codex device-code expiry, past which the code can no longer complete.
 	LoginTimeout = 15 * time.Minute
@@ -72,6 +69,10 @@ type AccountView struct {
 	QuotaGate   float64           `json:"quota_gate,omitempty"`
 	Windows     []QuotaWindowView `json:"windows"`
 	UpdatedAt   string            `json:"updated_at,omitempty"`
+	// CLI, CheckedAt and CheckFailed say what the last login check found.
+	CLI         string `json:"cli"`
+	CheckedAt   string `json:"checked_at,omitempty"`
+	CheckFailed bool   `json:"check_failed,omitempty"`
 }
 
 type quotaSnapshot struct {
@@ -100,9 +101,6 @@ type AccountsService struct {
 	reopenWake    chan struct{}
 	onQuotaReopen func()
 
-	flightMu sync.Mutex
-	flight   *refreshFlight
-
 	// loginsMu guards the running login attempts, at most one per vendor.
 	loginsMu sync.Mutex
 	logins   map[string]*loginRun
@@ -110,12 +108,6 @@ type AccountsService struct {
 	loginCmdMu    sync.Mutex
 	loginDedup    *dedupCache[loginCodeResult]
 	loginInflight map[string]*inflightCommand[loginCodeResult]
-}
-
-// refreshFlight is one in-flight login refresh that concurrent List calls
-// share, so a burst runs each vendor's status command once.
-type refreshFlight struct {
-	done chan struct{}
 }
 
 // accountsServiceDeps are the injected seams of the login half. A nil Clock
@@ -305,17 +297,43 @@ func (s *AccountsService) handleQuotaResetTick() {
 	}
 }
 
-// List refreshes each vendor's login state through the CLI's own status
-// command and returns the accounts. A vendor whose CLI cannot be probed (not
-// installed, unusable) keeps its last known state; the list never fails for it.
-func (s *AccountsService) List(ctx context.Context, principal string) ([]AccountView, error) {
+// List returns the accounts as last observed. It never runs a vendor CLI:
+// Check does, so opening a pane stays instant and shows what is known.
+func (s *AccountsService) List(_ context.Context, principal string) ([]AccountView, error) {
 	if !IsLocalPrincipal(principal) {
 		return nil, errcode.New(errcode.PermissionDenied, "only local principals may use accounts")
 	}
-	ctx, cancel := context.WithTimeout(ctx, AccountsRefreshLimit)
-	defer cancel()
-	s.refresh(ctx)
 	return accountViews(s.accounts.Snapshot()), nil
+}
+
+// AccountCheckView is one vendor's check result.
+type AccountCheckView struct{ Vendor, Outcome string }
+
+// Check runs the named vendors' CLI probes in parallel (all registered vendors
+// when none is named) and returns a result per vendor plus the accounts. An
+// unknown vendor is refused before anything runs; after that no vendor's
+// failure fails the call.
+func (s *AccountsService) Check(ctx context.Context, principal string, vendors []string) ([]AccountCheckView, []AccountView, error) {
+	if !IsLocalPrincipal(principal) {
+		return nil, nil, errcode.New(errcode.PermissionDenied, "only local principals may use accounts")
+	}
+	if len(vendors) == 0 {
+		snap := s.accounts.Snapshot()
+		for i := range snap {
+			vendors = append(vendors, snap[i].Vendor)
+		}
+	}
+	for _, name := range vendors {
+		if _, ok := s.accounts.Account(name); !ok {
+			return nil, nil, errcode.New(errcode.InvalidArgument, "unknown vendor for an account check")
+		}
+	}
+	checks := s.vendors.checkVendors(ctx, vendors)
+	out := make([]AccountCheckView, 0, len(checks))
+	for i := range checks {
+		out = append(out, AccountCheckView{Vendor: checks[i].Vendor, Outcome: checks[i].Outcome})
+	}
+	return out, accountViews(s.accounts.Snapshot()), nil
 }
 
 // snapshotViews returns the current account views without a refresh. The
@@ -323,36 +341,6 @@ func (s *AccountsService) List(ctx context.Context, principal string) ([]Account
 // with no known account reads as unknown (F11.2b).
 func (s *AccountsService) snapshotViews() []AccountView {
 	return accountViews(s.accounts.Snapshot())
-}
-
-// refresh runs one login refresh, or waits for the one already running. A
-// waiter whose context ends first returns and leaves the refresh to its owner.
-func (s *AccountsService) refresh(ctx context.Context) {
-	s.flightMu.Lock()
-	if cur := s.flight; cur != nil {
-		s.flightMu.Unlock()
-		select {
-		case <-cur.done:
-		case <-ctx.Done():
-		}
-		return
-	}
-	cur := &refreshFlight{done: make(chan struct{})}
-	s.flight = cur
-	s.flightMu.Unlock()
-	defer func() {
-		s.flightMu.Lock()
-		s.flight = nil
-		s.flightMu.Unlock()
-		close(cur.done)
-	}()
-	accounts := s.accounts.Snapshot()
-	for i := range accounts {
-		if ctx.Err() != nil {
-			return
-		}
-		s.vendors.refreshLogin(ctx, accounts[i].Vendor)
-	}
 }
 
 func accountViews(accounts []vendor.Account) []AccountView {
@@ -366,13 +354,16 @@ func accountViews(accounts []vendor.Account) []AccountView {
 func accountView(a *vendor.Account) AccountView {
 	view := AccountView{
 		Vendor: a.Vendor, State: string(a.State), Login: string(a.Login), QuotaKnown: a.QuotaKnown,
-		QuotaGate: vendor.QuotaGateThreshold, Windows: make([]QuotaWindowView, 0, len(a.Windows)),
+		QuotaGate: vendor.QuotaGateThreshold, CLI: string(a.CLI), CheckFailed: a.CheckFailed, Windows: make([]QuotaWindowView, 0, len(a.Windows)),
 	}
 	if a.State == vendor.AccountPaused {
 		view.PausedUntil = a.PausedUntil.UTC().Format(time.RFC3339)
 	}
 	if !a.UpdatedAt.IsZero() {
 		view.UpdatedAt = a.UpdatedAt.UTC().Format(time.RFC3339)
+	}
+	if !a.CheckedAt.IsZero() {
+		view.CheckedAt = a.CheckedAt.UTC().Format(time.RFC3339)
 	}
 	for _, w := range a.Windows {
 		wv := QuotaWindowView{Name: w.Name, Utilization: w.Utilization, Status: w.Status}

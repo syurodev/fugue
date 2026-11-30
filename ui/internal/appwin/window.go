@@ -397,6 +397,7 @@ func toggleTheme(gtx *layout.Context, env *kit.Env, sc *screens, light, dark *th
 // state (F10.2a). The open dialog draws last, over everything (UK-07). Every
 // color comes from the theme tokens (F10.2c); appwin defines none of its own.
 func drawWindow(gtx *layout.Context, env *kit.Env, sc *screens) {
+	sc.accountsView.beginFrame()
 	paint.Fill(gtx.Ops, env.Th.Chrome().AppBg)
 	if !sc.skipGeometry {
 		// The window's current size rides every layout save, measured in system

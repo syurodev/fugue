@@ -38,6 +38,17 @@ func TestRegenerateAccountsShots(t *testing.T) {
 			t.Fatalf("write %s: %v", path, err)
 		}
 	}
+	for _, spec := range accountsLoginShotSpecs() {
+		img := renderAccountsShot(t, win, spec)
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatalf("encode %s: %v", spec.name, err)
+		}
+		path := filepath.Join(outDir, spec.name+".png")
+		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
 	for _, spec := range claudeLoginCodeShotSpecs() {
 		env := newAccountsTestEnv(t, spec.light, spec.uiScale)
 		sc := buildClaudeLoginCodeScreens(t, spec.scene)

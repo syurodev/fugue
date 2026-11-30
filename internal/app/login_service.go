@@ -318,9 +318,7 @@ func (s *AccountsService) loginOutcome(ctx context.Context, slot *loginRun) stri
 	if !end.Ran || end.ExitCode != 0 {
 		return LoginFailed
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, AccountsRefreshLimit)
-	defer cancel()
-	s.vendors.refreshLogin(probeCtx, slot.vendor)
+	s.vendors.checkVendor(ctx, slot.vendor)
 	if account, ok := s.accounts.Account(slot.vendor); ok && account.Login == vendor.LoginActive {
 		return LoginSucceeded
 	}

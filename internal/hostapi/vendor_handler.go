@@ -56,7 +56,7 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 		c := p.Capability
 		out.Probes = append(out.Probes, &vendorsv1.VendorProbe{
 			Vendor: protoVendor(p.Vendor), Version: p.Version, VersionTested: p.VersionTested,
-			VersionWarning: p.VersionWarning, Login: p.Login,
+			VersionWarning: p.VersionWarning, Login: p.Login, Outcome: p.Outcome,
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: c.PerRequestApproval, BlockAllToolCalls: c.BlockAllToolCalls, Interrupt: c.Interrupt,
 				Steer: c.Steer, Resume: c.Resume, PartialDeltas: c.PartialDeltas, VendorSlashCommands: c.VendorSlashCommands,

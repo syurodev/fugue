@@ -56,12 +56,12 @@ type windowRowHover struct {
 func layoutQuotaWindows(env *kit.Env, w *accountCardWidgets, acc *client.Account, now time.Time) []layout.FlexChild {
 	if !acc.QuotaKnown {
 		return []layout.FlexChild{rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return layoutUnknownQuotaRow(env, gtx, "Unknown")
+			return layoutQuotaNote(env, gtx, acc.Vendor+" doesn't report quota")
 		})}
 	}
 	if len(acc.Windows) == 0 {
 		return []layout.FlexChild{rigidWidget(func(gtx *layout.Context) layout.Dimensions {
-			return layoutUnknownQuotaRow(env, gtx, "No data")
+			return layoutQuotaNote(env, gtx, "No usage yet — appears after the first session")
 		})}
 	}
 	children := make([]layout.FlexChild, 0, len(acc.Windows)*2)
@@ -79,15 +79,22 @@ func layoutQuotaWindows(env *kit.Env, w *accountCardWidgets, acc *client.Account
 	return children
 }
 
-func layoutUnknownQuotaRow(env *kit.Env, gtx *layout.Context, rightLabel string) layout.Dimensions {
-	c := env.Th.Chrome()
-	winTok, winCol := accountWindowLabelStyle(env.Th)
+// layoutQuotaNote is the text that stands in for quota rows that have no data:
+// an info icon and one muted line, never a bar that reads as loading.
+func layoutQuotaNote(env *kit.Env, gtx *layout.Context, text string) layout.Dimensions {
+	tok, col := accountWindowLabelStyle(env.Th)
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return kit.LineRow(env, &gtx, kit.LineRowProps{Size: kit.LineMD, Fallback: c.LineRest})
+		rigidWidget(func(gtx *layout.Context) layout.Dimensions {
+			d, err := env.Icon(gtx, kit.IconHelp, theme.IconSM, col)
+			if err != nil {
+				return layout.Dimensions{}
+			}
+			return d
 		}),
-		spacerW(theme.SpaceMD),
-		rigidLabel(env, winTok, winCol, rightLabel),
+		spacerW(theme.SpaceSM),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return kit.Paragraph(env, &gtx, tok, col, text)
+		}),
 	)
 }
 

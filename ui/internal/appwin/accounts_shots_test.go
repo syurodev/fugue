@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"strings"
@@ -36,9 +37,16 @@ import (
 const (
 	shotAccounts       = "accounts"
 	shotAccountsStates = "accounts-states"
-	testAccInc         = "inc-accounts-shot"
-	testWinFiveHour    = "five_hour"
-	testWinOpus        = "opus"
+	// shotAccountsChecking holds the first check in flight, a signed-in vendor
+	// with no usage yet and a vendor that reports no quota. shotAccountsProblems
+	// holds a failed check with Retry and a missing CLI (FUG-127).
+	shotAccountsChecking = "accounts-checking"
+	shotAccountsProblems = "accounts-problems"
+	testAccInc           = "inc-accounts-shot"
+	testWinFiveHour      = "five_hour"
+	testWinOpus          = "opus"
+	testWinSevenDay      = "seven_day"
+	accountsKey          = "accounts"
 )
 
 var errTestUnsupportedLogin = errors.New("agy has no login command; sign in from the agy app")
@@ -50,6 +58,11 @@ type fakeAppAccountsClient struct {
 	startCalls  []string
 	cancelCalls []string
 	submitCalls []string
+	checkCalls  []string
+	checkErr    error
+	// hold, when set, blocks every check until it is closed, so a test can
+	// look at the pane while a check is in flight.
+	hold chan struct{}
 }
 
 func (f *fakeAppAccountsClient) HostStatus(context.Context) (client.HostStatus, error) {
@@ -62,6 +75,21 @@ func (f *fakeAppAccountsClient) ListAccounts(context.Context) ([]client.Account,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.accounts, nil
+}
+
+func (f *fakeAppAccountsClient) CheckAccounts(ctx context.Context, vendors ...string) (client.AccountChecks, error) {
+	f.mu.Lock()
+	f.checkCalls = append(f.checkCalls, strings.Join(vendors, ","))
+	hold, accs, err := f.hold, f.accounts, f.checkErr
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return client.AccountChecks{}, fmt.Errorf("check held: %w", ctx.Err())
+		}
+	}
+	return client.AccountChecks{Accounts: accs}, err
 }
 
 func (f *fakeAppAccountsClient) StartLogin(_ context.Context, vendor string) (client.StartLoginResult, error) {
@@ -89,6 +117,23 @@ func accountsShotSpecs() []shotSpec {
 	return buildShotMatrix(shotAccounts, shotAccountsStates)
 }
 
+// accountsLoginShotSpecs are the FUG-127 chip scenes at 100% and 125%.
+func accountsLoginShotSpecs() []shotSpec {
+	var specs []shotSpec
+	for _, s := range buildShotMatrix(shotAccountsChecking, shotAccountsProblems) {
+		if s.uiScale >= 1.0 {
+			specs = append(specs, s)
+		}
+	}
+	return specs
+}
+
+// shotNow is the clock every shot frame runs on.
+func shotNow() time.Time { return time.Unix(1_700_000_000, 0) }
+
+// checkedAgo is the check time a host would report for a check d ago.
+func checkedAgo(d time.Duration) string { return shotNow().Add(-d).UTC().Format(time.RFC3339) }
+
 func buildAccountsShotScreens(t *testing.T, ac accounts.Client, scene string) (*screens, *[]string) {
 	t.Helper()
 	m := hostconn.NewManager(&hostconn.Config{})
@@ -110,47 +155,83 @@ func buildAccountsShotScreens(t *testing.T, ac accounts.Client, scene string) (*
 }
 
 func accountsShotFixtures(scene, resetAt string) []client.Account {
-	if scene == shotAccountsStates {
+	switch scene {
+	case shotAccountsStates:
 		return []client.Account{
 			{
 				Vendor: client.VendorClaude, State: "unexpected_state", Login: client.AccountLoginUnknown, QuotaKnown: false,
+				CLI: client.AccountCLIInstalled, CheckFailed: true,
 			},
 			{
 				Vendor: client.VendorCodex, State: client.AccountStateNeedsLogin, Login: client.AccountLoginLoggedOut,
-				QuotaKnown: true, QuotaGate: 0.85,
+				QuotaKnown: true, QuotaGate: 0.85, CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(time.Minute),
 				Windows: []client.QuotaWindow{
 					{Name: testWinFiveHour, Utilization: 0.42, ResetsAt: resetAt, Status: client.QuotaStatusAllowed},
 				},
 			},
 		}
+	case shotAccountsChecking:
+		return accountsCheckingFixtures()
+	case shotAccountsProblems:
+		return accountsProblemsFixtures()
+	default:
+		return []client.Account{
+			{
+				Vendor: client.VendorClaude, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn,
+				QuotaKnown: true, QuotaGate: 0.85, CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(2 * time.Minute),
+				Windows: []client.QuotaWindow{
+					{Name: testWinFiveHour, Utilization: 0.42, ResetsAt: resetAt, Status: client.QuotaStatusAllowed},
+					{Name: testWinSevenDay, Utilization: 0.78, ResetsAt: resetAt, Status: client.QuotaStatusAllowedWarning},
+					{Name: testWinOpus, Utilization: 0.88, ResetsAt: resetAt, Status: client.QuotaStatusAllowed},
+				},
+			},
+			{
+				Vendor: client.VendorCodex, State: client.AccountStatePaused, PausedUntil: resetAt,
+				Login: client.AccountLoginLoggedIn, QuotaKnown: true, QuotaGate: 0.85, CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(2 * time.Minute),
+				Windows: []client.QuotaWindow{
+					{Name: "300m", Utilization: 1.0, ResetsAt: resetAt, Status: client.QuotaStatusRejected},
+				},
+			},
+			{
+				Vendor: client.VendorAGY, State: client.AccountStateNeedsLogin, Login: client.AccountLoginLoggedOut, QuotaKnown: false,
+				CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(2 * time.Minute),
+			},
+		}
 	}
+}
+
+func accountsCheckingFixtures() []client.Account {
+	return []client.Account{
+		{Vendor: client.VendorClaude, State: client.AccountStateUnknown, Login: client.AccountLoginUnknown, QuotaKnown: true, CLI: client.AccountCLIUnknown},
+		{
+			Vendor: client.VendorCodex, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn, QuotaKnown: true,
+			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(5 * time.Second),
+		},
+		{
+			Vendor: client.VendorAGY, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn,
+			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(5 * time.Second),
+		},
+	}
+}
+
+func accountsProblemsFixtures() []client.Account {
 	return []client.Account{
 		{
-			Vendor: client.VendorClaude, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn,
-			QuotaKnown: true, QuotaGate: 0.85,
-			Windows: []client.QuotaWindow{
-				{Name: testWinFiveHour, Utilization: 0.42, ResetsAt: resetAt, Status: client.QuotaStatusAllowed},
-				{Name: "seven_day", Utilization: 0.78, ResetsAt: resetAt, Status: client.QuotaStatusAllowedWarning},
-				{Name: testWinOpus, Utilization: 0.88, ResetsAt: resetAt, Status: client.QuotaStatusAllowed},
-			},
+			Vendor: client.VendorClaude, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn, QuotaKnown: true,
+			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(3 * time.Hour), CheckFailed: true,
 		},
+		{Vendor: client.VendorCodex, State: client.AccountStateUnknown, Login: client.AccountLoginUnknown, QuotaKnown: true, CLI: client.AccountCLINotInstalled, CheckedAt: checkedAgo(30 * time.Second)},
 		{
-			Vendor: client.VendorCodex, State: client.AccountStatePaused, PausedUntil: resetAt,
-			Login: client.AccountLoginLoggedIn, QuotaKnown: true, QuotaGate: 0.85,
-			Windows: []client.QuotaWindow{
-				{Name: "300m", Utilization: 1.0, ResetsAt: resetAt, Status: client.QuotaStatusRejected},
-			},
-		},
-		{
-			Vendor: client.VendorAGY, State: client.AccountStateNeedsLogin, Login: client.AccountLoginLoggedOut, QuotaKnown: false,
+			Vendor: client.VendorAGY, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn,
+			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(2 * time.Minute),
 		},
 	}
 }
 
 func seedAccountsShotData(t *testing.T, sc *screens, scene string) {
 	t.Helper()
-	resetAt := time.Unix(1_700_000_000, 0).Add(95 * time.Minute).UTC().Format(time.RFC3339)
-	snap, err := json.Marshal(map[string]any{"accounts": accountsShotFixtures(scene, resetAt)})
+	resetAt := shotNow().Add(95 * time.Minute).UTC().Format(time.RFC3339)
+	snap, err := json.Marshal(map[string]any{accountsKey: accountsShotFixtures(scene, resetAt)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,13 +258,21 @@ func seedAccountsShotData(t *testing.T, sc *screens, scene string) {
 			Kind: accounts.OpStartLogin, Vendor: client.VendorAGY, Code: "failed_precondition", Err: errTestUnsupportedLogin,
 		})
 	}
+	if scene == shotAccountsChecking {
+		sc.accountsView.refreshing = true
+	}
 	openVisibleSlot(sc, SlotRef{Kind: KindAccounts})
 }
 
 func renderAccountsShot(t *testing.T, win *headless.Window, spec shotSpec) *image.RGBA {
 	t.Helper()
 	env := newAccountsTestEnv(t, spec.light, spec.uiScale)
-	sc, opened := buildAccountsShotScreens(t, nil, spec.scene)
+	var ac accounts.Client
+	if spec.scene == shotAccountsProblems {
+		// A live worker enables Retry, as in the running app.
+		ac = &fakeAppAccountsClient{inc: testAccInc}
+	}
+	sc, opened := buildAccountsShotScreens(t, ac, spec.scene)
 	sc.osAppearance = newShotAppearanceSource(spec.light)
 	img := renderShotFrames(t, win, env, sc, image.Pt(shotWindowW, shotWindowH), spec.name)
 	if sc.lastErr != "" {
@@ -206,13 +295,13 @@ func newAccountsTestEnv(t *testing.T, light bool, uiScale float32) *kit.Env {
 	return env
 }
 
-// TestAccountCardShowsChipOnlyWhenNotOK covers desktop-app v0.8 §5.5 and
-// DA-E14: status chips appear only when an account is not ok, "CLI login"
+// TestAccountCardShowsAStatusChipOnEveryCard covers desktop-app §5.5 and
+// DA-E14: every card shows one login chip (FUG-127), "CLI login"
 // text is absent, short window labels map five_hour->5h and seven_day->7d,
 // vendor allowed_warning/rejected raise tones without lowering, rejected shows
 // "Limit", quota_gate comes from Account.quota_gate, and row tooltips show
 // reset time and the host gate.
-func TestAccountCardShowsChipOnlyWhenNotOK(t *testing.T) {
+func TestAccountCardShowsAStatusChipOnEveryCard(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
 	resetAt := now.Add(95 * time.Minute).UTC().Format(time.RFC3339)
@@ -252,24 +341,22 @@ func assertAccountCardTypography(t *testing.T) {
 
 func assertAccountStatusChips(t *testing.T, now time.Time, resetAt string) {
 	t.Helper()
-	if _, show := accountStatusChipProps(&client.Account{State: client.AccountStateOK}, now); show {
-		t.Fatal("ok account must not show a status chip")
-	}
 	cases := []struct {
 		acc    client.Account
 		text   string
 		status theme.StatusKind
 		varnt  kit.TagVariant
 	}{
-		{client.Account{State: client.AccountStatePaused, PausedUntil: resetAt}, "Paused · 1h35m", theme.StatusWarning, kit.TagStatus},
-		{client.Account{State: client.AccountStateNeedsLogin}, "Needs sign-in", theme.StatusDanger, kit.TagStatus},
-		{client.Account{State: "future_state"}, "Unknown", 0, kit.TagNeutral},
+		{client.Account{State: client.AccountStatePaused, PausedUntil: resetAt, CheckedAt: checkedAgo(time.Minute)}, "Paused · 1h35m", theme.StatusWarning, kit.TagStatus},
+		{client.Account{State: client.AccountStateNeedsLogin, CheckedAt: checkedAgo(time.Minute)}, chipNeedsSignIn, theme.StatusDanger, kit.TagStatus},
+		{client.Account{State: "future_state", CheckFailed: true}, chipCouldntCheck, 0, kit.TagNeutral},
 	}
 	for i := range cases {
 		tc := &cases[i]
-		tag, show := accountStatusChipProps(&tc.acc, now)
-		if !show || tag.Text != tc.text || tag.Variant != tc.varnt || tag.Status != tc.status {
-			t.Fatalf("chip for %+v = (%+v, %v), want text=%q variant=%d status=%d", tc.acc, tag, show, tc.text, tc.varnt, tc.status)
+		chip := accountLoginChip(&tc.acc, now, false, false)
+		tag := chip.Tag
+		if tag.Text != tc.text || tag.Variant != tc.varnt || tag.Status != tc.status {
+			t.Fatalf("chip for %+v = %+v, want text=%q variant=%d status=%d", tc.acc, tag, tc.text, tc.varnt, tc.status)
 		}
 	}
 }
@@ -280,7 +367,7 @@ func assertWindowLabelsTonesAndTooltip(t *testing.T, now time.Time, resetAt stri
 		in, want string
 	}{
 		{testWinFiveHour, "5h"},
-		{"seven_day", "7d"},
+		{testWinSevenDay, "7d"},
 		{"300m", "5h"},
 		{"60m", "1h"},
 		{"90m", "1h30m"},
@@ -390,6 +477,7 @@ func TestAccountsViewRendersWindowsAndLoginFlow(t *testing.T) {
 		}
 		rendered[spec.name] = img
 	}
+	renderAccountsLoginShots(t, win, rendered)
 	for _, scene := range []string{shotAccounts, shotAccountsStates} {
 		if !imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-dark-ui100"]) {
 			t.Fatalf("%s light and dark shots are identical", scene)
@@ -397,6 +485,26 @@ func TestAccountsViewRendersWindowsAndLoginFlow(t *testing.T) {
 		if !imagesDifferRGBA(rendered[scene+"-light-ui090"], rendered[scene+"-light-ui100"]) ||
 			!imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-light-ui125"]) {
 			t.Fatalf("%s 90%%/100%%/125%% shots must differ", scene)
+		}
+	}
+}
+
+// renderAccountsLoginShots compares the FUG-127 chip scenes with their goldens
+// and requires light and dark, and 100% and 125%, to differ.
+func renderAccountsLoginShots(t *testing.T, win *headless.Window, rendered map[string]*image.RGBA) {
+	t.Helper()
+	for _, spec := range accountsLoginShotSpecs() {
+		img := renderAccountsShot(t, win, spec)
+		shottest.Compare(t, spec.name, img)
+		if isUniformRGBA(img) {
+			t.Fatalf("accounts shot %s rendered uniform/blank image", spec.name)
+		}
+		rendered[spec.name] = img
+	}
+	for _, scene := range []string{shotAccountsChecking, shotAccountsProblems} {
+		if !imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-dark-ui100"]) ||
+			!imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-light-ui125"]) {
+			t.Fatalf("%s light/dark and 100%%/125%% shots must differ", scene)
 		}
 	}
 }
@@ -572,7 +680,10 @@ func buildClaudeLoginCodeScreens(t *testing.T, scene string) *screens {
 
 	snap, err := json.Marshal(map[string]any{
 		"accounts": []client.Account{
-			{Vendor: client.VendorClaude, State: client.AccountStateNeedsLogin, Login: client.AccountLoginLoggedOut},
+			{
+				Vendor: client.VendorClaude, State: client.AccountStateNeedsLogin, Login: client.AccountLoginLoggedOut,
+				CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(time.Minute),
+			},
 		},
 	})
 	if err != nil {

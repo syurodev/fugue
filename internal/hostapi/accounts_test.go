@@ -13,7 +13,7 @@ import (
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 )
 
-func TestListAccountsRefreshesLoginAndStreamsTheQuotaTopic(t *testing.T) {
+func TestCheckAccountsChecksLoginAndStreamsTheQuotaTopic(t *testing.T) {
 	t.Parallel()
 	v := startVendorHost(t, true)
 	stream, err := v.host.Subscribe(streamCtx(t), connect.NewRequest(&hostv1.SubscribeRequest{Topic: app.TopicQuota}))
@@ -23,12 +23,55 @@ func TestListAccountsRefreshesLoginAndStreamsTheQuotaTopic(t *testing.T) {
 	if !stream.Receive() || stream.Msg().GetSnapshot() == nil {
 		t.Fatalf("the quota topic did not open with a snapshot: %v", stream.Err())
 	}
+	resp, err := v.accounts.CheckAccounts(t.Context(), connect.NewRequest(&accountsv1.CheckAccountsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Msg.Checks) != 3 {
+		t.Fatalf("checks = %v, want one result per vendor", resp.Msg.Checks)
+	}
+	assertListedAccounts(t, resp.Msg.Accounts)
+	assertQuotaStreamEventGate(t, stream)
+	listed, err := v.accounts.ListAccounts(t.Context(), connect.NewRequest(&accountsv1.ListAccountsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertListedAccounts(t, listed.Msg.Accounts)
+}
+
+func TestListAccountsNeverChecksAndNeverReportsOKBeforeACheck(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
 	resp, err := v.accounts.ListAccounts(t.Context(), connect.NewRequest(&accountsv1.ListAccountsRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertListedAccounts(t, resp.Msg.Accounts)
-	assertQuotaStreamEventGate(t, stream)
+	if len(resp.Msg.Accounts) != 3 {
+		t.Fatalf("accounts = %v, want the three vendors", resp.Msg.Accounts)
+	}
+	for _, a := range resp.Msg.Accounts {
+		if a.State == "ok" || a.CheckedAt != "" || a.Cli != "unknown" {
+			t.Errorf("unchecked account = %v, want unknown state, no check time and an unknown CLI", a)
+		}
+	}
+}
+
+func TestCheckAccountsRefusesAnUnknownVendorAndNonLocalPrincipals(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	_, err := v.accounts.CheckAccounts(t.Context(), connect.NewRequest(&accountsv1.CheckAccountsRequest{
+		Vendors: []vendorsv1.Vendor{vendorsv1.Vendor_VENDOR_UNSPECIFIED},
+	}))
+	assertConnectCode(t, err, connect.CodeInvalidArgument, errcode.InvalidArgument)
+	v.srv.mu.Lock()
+	for _, st := range v.srv.conns {
+		st.mu.Lock()
+		st.kind = app.ClientKind("session")
+		st.mu.Unlock()
+	}
+	v.srv.mu.Unlock()
+	_, err = v.accounts.CheckAccounts(t.Context(), connect.NewRequest(&accountsv1.CheckAccountsRequest{}))
+	assertConnectCode(t, err, connect.CodePermissionDenied, errcode.PermissionDenied)
 }
 
 func assertQuotaStreamEventGate(t *testing.T, stream *connect.ServerStreamForClient[hostv1.SubscribeResponse]) {
