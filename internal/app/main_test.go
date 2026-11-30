@@ -90,6 +90,10 @@ func runFakeCLISession() {
 	lines := bufio.NewScanner(os.Stdin)
 	for lines.Scan() {
 		line := lines.Text()
+		if strings.Contains(line, `"subtype":"set_permission_mode"`) {
+			writeFakeCLI(fakeModeAnswer(line))
+			continue
+		}
 		interrupt := strings.Contains(line, `"subtype":"interrupt"`)
 		user := strings.Contains(line, `"type":"user"`)
 		if interrupt {
@@ -403,4 +407,19 @@ func appendFakeStdinFile(fileName, line string) {
 	if cErr := f.Close(); cErr != nil {
 		os.Exit(1)
 	}
+}
+
+// fakeModeAnswer answers a set_permission_mode control request the way claude
+// 2.1.332 does: success with the mode now in effect.
+func fakeModeAnswer(line string) string {
+	var req struct {
+		RequestID string `json:"request_id"`
+		Request   struct {
+			Mode string `json:"mode"`
+		} `json:"request"`
+	}
+	if json.Unmarshal([]byte(line), &req) != nil {
+		return ""
+	}
+	return fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"mode":%q}}}`+"\n", req.RequestID, req.Request.Mode)
 }

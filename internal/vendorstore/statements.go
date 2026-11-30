@@ -96,7 +96,7 @@ func observeEvent(shape *batchShape, e *Event) {
 	case VendorSessionClosed:
 		shape.state = true
 	}
-	if e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" {
+	if e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" {
 		shape.process = true
 	}
 	if e.State != "" {

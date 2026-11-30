@@ -192,6 +192,7 @@ func (m *VendorSessions) startSession(ctx context.Context, session *vendorstore.
 	session.ResumeHandle = spec.ResumeSessionID
 	session.Model = spec.Model
 	session.Effort = spec.Effort
+	session.PermissionMode = reportedMode(started)
 	actor, err := m.installStartedActor(ctx, session, started, observations, pending, tap, spec.Cwd)
 	if err != nil {
 		return err
@@ -272,9 +273,15 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	defer release()
 	resumeSpec := *spec
 	resumeSpec.ResumeSessionID = info.ResumeHandle
+	if resumeSpec.PermissionMode == "" {
+		resumeSpec.PermissionMode = m.restorableMode(info.Vendor, info.PermissionMode)
+	}
 	started, observations, pending, tap, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
 	if err != nil {
 		return err
+	}
+	if mode := reportedMode(started); mode != "" {
+		info.PermissionMode = mode
 	}
 	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd)
 	if err != nil {

@@ -47,7 +47,7 @@ const (
 type VendorCapability = vendor.Capability
 
 // VendorProfile holds the client-selectable profile values (Q-53 A).
-type VendorProfile struct{ Model, Effort, ResumeSessionID string }
+type VendorProfile struct{ Model, Effort, ResumeSessionID, PermissionMode string }
 
 // VendorSessionView is the safe list shape of one session.
 type VendorSessionView struct {
@@ -62,6 +62,11 @@ type VendorSessionView struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Model       string `json:"model,omitempty"`
 	Effort      string `json:"effort,omitempty"`
+	// PermissionMode is the mode the vendor reported as in effect, in the
+	// vendor's own name (vendor-runtime §7); PendingPermissionMode is a switch
+	// the vendor holds for its next turn and is set only on a SetMode answer.
+	PermissionMode        string `json:"permission_mode,omitempty"`
+	PendingPermissionMode string `json:"pending_permission_mode,omitempty"`
 	// RootName names the workspace root the session runs in, never a path.
 	RootName string `json:"root_name,omitempty"`
 }
@@ -185,7 +190,7 @@ func (s *VendorService) Start(ctx context.Context, principal string, cmd *StartV
 	if err := validateVendorProfileFor(cmd.Vendor, cmd.Profile); err != nil {
 		return VendorSessionView{}, err
 	}
-	canonical := []string{"start", cmd.Vendor, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort, cmd.Profile.ResumeSessionID}
+	canonical := []string{"start", cmd.Vendor, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort, cmd.Profile.ResumeSessionID, cmd.Profile.PermissionMode}
 	return s.runForView(ctx, cmd.CommandID, canonical, VendorSpawnLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		spec, root, err := s.spawnSpec(opCtx, cmd.WorkspaceID, cmd.RootName, cmd.Profile)
 		if err != nil {
@@ -412,7 +417,7 @@ func (s *VendorService) spawnSpec(ctx context.Context, workspaceID, rootName str
 	}
 	return &vendor.StartSpec{
 		Cwd: cwd, HostEnv: s.hostEnv, Model: profile.Model, Effort: profile.Effort, ResumeSessionID: profile.ResumeSessionID,
-		Bridge: s.bridge,
+		PermissionMode: profile.PermissionMode, Bridge: s.bridge,
 	}, rootName, nil
 }
 

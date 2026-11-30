@@ -30,6 +30,9 @@ type vendorSessionChange struct {
 	State            string `json:"state"`
 	WaitingReason    string `json:"waiting_reason,omitempty"`
 	CommandsRevision int64  `json:"commands_revision"`
+	// PermissionMode is the session's mode when the change committed: the
+	// vendor's own name, never free text (vendorstore validates it).
+	PermissionMode string `json:"permission_mode,omitempty"`
 }
 
 type vendorSessionsSnapshot struct {
@@ -124,7 +127,7 @@ func vendorChangeEvent(change *vendorstore.SessionChange) (Event, error) {
 	if change.Kind == vendorstore.ChangeCreated {
 		eventType = EventVendorSessionCreated
 	}
-	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence})
+	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence, PermissionMode: change.PermissionMode})
 }
 
 // notify publishes every committed change not yet published. Commits happen

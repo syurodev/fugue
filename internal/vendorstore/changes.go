@@ -41,6 +41,8 @@ type SessionChange struct {
 	Kind          string
 	State         string
 	WaitingReason string
+	// PermissionMode is the session's mode when the change committed.
+	PermissionMode string
 }
 
 // CommandRevision returns the newest durable vendor-sessions change for a session.
@@ -59,13 +61,14 @@ func (s *Store) CommandRevision(ctx context.Context, session string) (int64, err
 }
 
 const (
-	insertChangeQuery = `INSERT INTO vendor_session_changes(session_id,kind,state,waiting_reason,recorded_at) VALUES (?,?,?,?,?)`
+	insertChangeQuery = `INSERT INTO vendor_session_changes(session_id,kind,state,waiting_reason,recorded_at,permission_mode)
+		VALUES (?,?,?,?,?,COALESCE((SELECT permission_mode FROM vendor_sessions WHERE session_id=?),''))`
 	pruneChangesQuery = `DELETE FROM vendor_session_changes WHERE seq IN (
 			SELECT seq FROM vendor_session_changes ORDER BY seq DESC LIMIT -1 OFFSET ?)`
 )
 
 func recordChange(ctx context.Context, tx *txStatements, session, kind, state, waiting, now string, retention int) error {
-	_, err := tx.ExecContext(ctx, insertChangeQuery, session, kind, state, waiting, now)
+	_, err := tx.ExecContext(ctx, insertChangeQuery, session, kind, state, waiting, now, session)
 	if err != nil {
 		return fmt.Errorf("%w: record session change: %w", ErrUnavailable, err)
 	}
@@ -104,7 +107,7 @@ func (s *Store) SessionChangesSince(ctx context.Context, seq int64, limit int) (
 		return nil, ErrChangeCursorTooOld
 	}
 	rows, err := tx.QueryContext(ctx,
-		`SELECT seq,session_id,kind,state,waiting_reason FROM vendor_session_changes WHERE seq>? ORDER BY seq LIMIT ?`,
+		`SELECT seq,session_id,kind,state,waiting_reason,permission_mode FROM vendor_session_changes WHERE seq>? ORDER BY seq LIMIT ?`,
 		seq, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -113,7 +116,7 @@ func (s *Store) SessionChangesSince(ctx context.Context, seq int64, limit int) (
 	out := []SessionChange{}
 	for rows.Next() {
 		var change SessionChange
-		if err = rows.Scan(&change.Sequence, &change.SessionID, &change.Kind, &change.State, &change.WaitingReason); err != nil {
+		if err = rows.Scan(&change.Sequence, &change.SessionID, &change.Kind, &change.State, &change.WaitingReason, &change.PermissionMode); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		out = append(out, change)

@@ -32,6 +32,7 @@ const (
 	commandActiveTurn
 	commandRecordEvent
 	commandRecordItem
+	commandSetMode
 )
 
 type transcriptItemOp struct {
@@ -46,6 +47,8 @@ type actorCommand struct {
 	turnOut *string
 	event   *vendorstore.Event
 	itemOp  *transcriptItemOp
+	mode    string
+	modeOut *vendor.ModeResult
 }
 
 type actorRequest struct {
@@ -285,7 +288,9 @@ func (a *vendorSessionActor) handleCommand(ctx context.Context, command *actorCo
 	case commandResume:
 		return a.resumeSession(ctx)
 	case commandSend:
-		return a.send(ctx, command.input)
+		return a.syncAfter(ctx, a.send(ctx, command.input))
+	case commandSetMode:
+		return a.setPermissionMode(ctx, command.mode, command.modeOut)
 	case commandSteer:
 		return a.steer(ctx, command.input)
 	case commandInterrupt:
@@ -368,7 +373,7 @@ func (a *vendorSessionActor) resumeSession(ctx context.Context) error {
 	if err := a.append(ctx, &vendorstore.Event{
 		Type: vendorstore.VendorSessionStateChanged, State: vendorstore.StateStarting,
 		ProcessPID: a.info.ProcessPID, ProcessStartToken: a.info.ProcessStartToken,
-		ProcessScopeUnit: a.info.ProcessScopeUnit,
+		ProcessScopeUnit: a.info.ProcessScopeUnit, PermissionMode: a.info.PermissionMode,
 	}); err != nil {
 		return err
 	}

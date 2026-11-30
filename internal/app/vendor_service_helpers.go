@@ -20,31 +20,40 @@ func validateVendorProfile(profile VendorProfile) error {
 }
 
 func validateVendorProfileFor(vendorName string, profile VendorProfile) error {
-	spec := &vendor.StartSpec{Model: profile.Model, Effort: profile.Effort, ResumeSessionID: profile.ResumeSessionID}
+	spec := &vendor.StartSpec{Model: profile.Model, Effort: profile.Effort, ResumeSessionID: profile.ResumeSessionID, PermissionMode: profile.PermissionMode}
 	switch vendorName {
 	case VendorCodex:
 		if _, err := codex.BuildArgv(codex.DefaultBinary, spec); err != nil {
-			return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
+			return profileError(err)
 		}
 		return nil
 	case VendorAGY:
 		if _, err := agy.BuildArgv(agy.DefaultBinary, spec); err != nil {
-			return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
+			return profileError(err)
 		}
 		return nil
 	default:
 		if _, err := claude.BuildArgv(claude.DefaultBinary, spec); err != nil {
-			return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
+			return profileError(err)
 		}
 		return nil
 	}
+}
+
+// profileError keeps the typed invalid-mode code and folds every other profile
+// rejection into the generic one; the value is never echoed.
+func profileError(err error) error {
+	if errcode.CodeOf(err) == errcode.VendorInvalidMode {
+		return vendor.ErrInvalidMode
+	}
+	return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
 }
 
 func vendorSessionView(info *vendorstore.Session) VendorSessionView {
 	return VendorSessionView{
 		ID: info.ID, Vendor: info.Vendor, State: info.State, WaitingReason: info.WaitingReason,
 		CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, WorkspaceID: info.WorkspaceID,
-		Model: info.Model, Effort: info.Effort, RootName: info.WorkspaceRoot,
+		Model: info.Model, Effort: info.Effort, PermissionMode: info.PermissionMode, RootName: info.WorkspaceRoot,
 	}
 }
 

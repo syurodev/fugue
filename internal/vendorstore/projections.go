@@ -13,7 +13,7 @@ import (
 )
 
 func validateEvent(e *Event) error {
-	for _, check := range []func(*Event) error{validateTurn, validateState, validateItemEvent} {
+	for _, check := range []func(*Event) error{validateTurn, validateState, validateItemEvent, validatePermissionMode} {
 		if err := check(e); err != nil {
 			return err
 		}
@@ -119,7 +119,8 @@ const (
 				process_start_token=CASE WHEN ?>0 THEN ? ELSE process_start_token END,
 				process_scope_unit=CASE WHEN ?>0 THEN ? ELSE process_scope_unit END,
 				resume_handle=CASE WHEN ?<>'' THEN ? ELSE resume_handle END,
-				close_reason=CASE WHEN ?<>'' THEN ? ELSE close_reason END
+				close_reason=CASE WHEN ?<>'' THEN ? ELSE close_reason END,
+				permission_mode=CASE WHEN ?<>'' THEN ? ELSE permission_mode END
 			WHERE session_id=?`
 	updateSessionStateQuery = `UPDATE vendor_sessions SET state=?,waiting_reason=?,stop_proof=? WHERE session_id=?`
 )
@@ -234,13 +235,14 @@ func (s *Store) projectSession(ctx context.Context, tx *txStatements, session st
 	if e.Type != VendorSessionClosed && e.State == StateClosed {
 		return errcode.New(errcode.InvalidArgument, "closure requires session close event")
 	}
-	if e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" {
+	if e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" {
 		_, err = tx.ExecContext(ctx, updateSessionProcessQuery,
 			e.ProcessPID, e.ProcessPID,
 			e.ProcessPID, e.ProcessStartToken,
 			e.ProcessPID, e.ProcessScopeUnit,
 			e.ResumeHandle, e.ResumeHandle,
 			e.CloseReason, e.CloseReason,
+			e.PermissionMode, e.PermissionMode,
 			session)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -252,6 +254,24 @@ func (s *Store) projectSession(ctx context.Context, tx *txStatements, session st
 			return fmt.Errorf("%w: project session: %w", ErrUnavailable, err)
 		}
 		return recordChange(ctx, tx, session, ChangeStateChanged, e.State, e.WaitingReason, now, s.changeRetention)
+	}
+	return nil
+}
+
+// maxPermissionModeLength bounds a recorded mode name. Modes are the vendors'
+// own short names; the check keeps free text out of the column and out of the
+// topic payloads that carry it.
+const maxPermissionModeLength = 64
+
+func validatePermissionMode(e *Event) error {
+	if len(e.PermissionMode) > maxPermissionModeLength {
+		return errcode.New(errcode.InvalidArgument, "permission mode is invalid")
+	}
+	for i := range len(e.PermissionMode) {
+		c := e.PermissionMode[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '/' {
+			return errcode.New(errcode.InvalidArgument, "permission mode is invalid")
+		}
 	}
 	return nil
 }
