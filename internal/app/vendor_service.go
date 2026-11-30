@@ -82,8 +82,16 @@ type ResumeVendorSession struct {
 	Profile                                     VendorProfile
 }
 
+// VendorAttachment is one file sent with a prompt.
+type VendorAttachment = vendor.Attachment
+
 // VendorInput is one Send or Steer command.
-type VendorInput struct{ CommandID, SessionID, Text string }
+type VendorInput struct {
+	CommandID, SessionID, Text string
+	// Attachments are the files sent with the prompt: untrusted data the
+	// service checks, then inlines (text) or hands to the adapter (images, PDFs).
+	Attachments []VendorAttachment
+}
 
 // VendorStop is one Interrupt or Close command.
 type VendorStop struct{ CommandID, SessionID string }
@@ -306,11 +314,19 @@ func (s *VendorService) input(ctx context.Context, principal, kind string, cmd V
 	if commandErr := fugueCommandError(cmd.Text); commandErr != nil {
 		return commandErr
 	}
+	if attErr := vendor.CheckAttachments(cmd.Attachments); attErr != nil {
+		return errcode.Wrap(errcode.CodeOf(attErr), "check attachments", attErr)
+	}
+	input := vendor.Input{
+		Text:        cmd.Text + vendor.InlineText(cmd.Attachments),
+		Origin:      vendor.OriginUser,
+		Attachments: vendor.NativeAttachments(cmd.Attachments),
+	}
 	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, VendorUnaryLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
-		return VendorSessionView{}, publicVendorError(deliver(opCtx, cmd.SessionID, vendor.Input{Text: cmd.Text, Origin: vendor.OriginUser}))
+		return VendorSessionView{}, publicVendorError(deliver(opCtx, cmd.SessionID, input))
 	})
 	return err
 }

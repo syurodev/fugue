@@ -48,6 +48,11 @@ type Capability struct {
 	ModelList bool
 	// Effort: the adapter's BuildArgv or protocol honours StartSpec.Effort.
 	Effort bool
+	// ImageInput: the vendor accepts an image with a prompt.
+	ImageInput bool
+	// FileInput: the vendor reads a PDF natively; text files are inlined by
+	// the host for every vendor.
+	FileInput bool
 }
 
 // Probe reports what a probe learned: the CLI version, whether it lies inside
@@ -136,6 +141,9 @@ const (
 type Input struct {
 	Text   string
 	Origin InputOrigin
+	// Attachments are the images and PDFs the adapter carries itself; text
+	// attachments are already inlined into Text.
+	Attachments []Attachment
 }
 
 // TurnRef identifies a running turn of one session.
@@ -238,7 +246,7 @@ func ValidateInput(in Input) error {
 	if IsFugueCommand(in.Text) {
 		return ErrFugueCommand
 	}
-	if strings.TrimSpace(in.Text) == "" {
+	if strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0 {
 		return errcode.New(errcode.InvalidArgument, "vendor input text is empty")
 	}
 	return nil

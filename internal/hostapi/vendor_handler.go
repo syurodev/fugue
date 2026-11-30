@@ -60,6 +60,7 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 				PerRequestApproval: c.PerRequestApproval, BlockAllToolCalls: c.BlockAllToolCalls, Interrupt: c.Interrupt,
 				Steer: c.Steer, Resume: c.Resume, PartialDeltas: c.PartialDeltas, VendorSlashCommands: c.VendorSlashCommands,
 				DirectQuota: c.DirectQuota, ModelList: c.ModelList, Effort: c.Effort,
+				ImageInput: c.ImageInput, FileInput: c.FileInput,
 			},
 		})
 	}
@@ -82,14 +83,14 @@ func (h *vendorHandler) StartSession(ctx context.Context, req *connect.Request[v
 }
 
 func (h *vendorHandler) Send(ctx context.Context, req *connect.Request[vendorsv1.SendRequest]) (*connect.Response[vendorsv1.SendResponse], error) {
-	if err := h.input(ctx, false, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text}); err != nil {
+	if err := h.input(ctx, false, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text, Attachments: vendorAttachments(req.Msg.Attachments)}); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&vendorsv1.SendResponse{}), nil
 }
 
 func (h *vendorHandler) Steer(ctx context.Context, req *connect.Request[vendorsv1.SteerRequest]) (*connect.Response[vendorsv1.SteerResponse], error) {
-	if err := h.input(ctx, true, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text}); err != nil {
+	if err := h.input(ctx, true, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text, Attachments: vendorAttachments(req.Msg.Attachments)}); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&vendorsv1.SteerResponse{}), nil
@@ -247,3 +248,13 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 }
 
 var _ vendorsv1connect.VendorServiceHandler = (*vendorHandler)(nil)
+
+// vendorAttachments maps the wire attachments onto the host's. The bytes are
+// untrusted data; the service checks them before anything uses them.
+func vendorAttachments(in []*vendorsv1.Attachment) []app.VendorAttachment {
+	out := make([]app.VendorAttachment, 0, len(in))
+	for _, a := range in {
+		out = append(out, app.VendorAttachment{Name: a.GetName(), MediaType: a.GetMediaType(), Data: a.GetData()})
+	}
+	return out
+}
