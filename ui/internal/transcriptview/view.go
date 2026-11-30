@@ -81,6 +81,9 @@ func (s *State) AtTop() bool { return s.Offset() == 0 }
 // Rendered reports how many display rows the last frame laid out.
 func (s *State) Rendered() int { return s.list.Rendered() }
 
+// ScrollBarRect returns the last-frame scrollbar rect in viewport coordinates.
+func (s *State) ScrollBarRect() image.Rectangle { return s.list.BarRect() }
+
 // SetExpanded sets the expansion state of a display row or item ID.
 func (s *State) SetExpanded(key string, open bool) { s.list.SetExpanded(key, open) }
 
@@ -102,7 +105,8 @@ func Layout(env *kit.Env, gtx *layout.Context, st *State, items []*session.Item)
 }
 
 // LayoutWithCallbacks lays the transcript out centered up to theme.TranscriptMeasure
-// and delivers link, chip, inbox, git-ref, and full-output actions to cb.
+// across the full slot width so the scrollbar sits at the slot's right edge and
+// scrolling works anywhere in the slot, and delivers actions to cb.
 func LayoutWithCallbacks(env *kit.Env, gtx *layout.Context, st *State, items []*session.Item, cb Callbacks) layout.Dimensions {
 	rows := buildDisplayRows(items)
 	vis := virtualDisplayItems(rows)
@@ -112,16 +116,16 @@ func LayoutWithCallbacks(env *kit.Env, gtx *layout.Context, st *State, items []*
 	colW := min(availW, colMax)
 	padX := max((availW-colW)/2, 0)
 
-	inner := *gtx
-	inner.Constraints.Min.X = colW
-	inner.Constraints.Max.X = colW
-
-	off := op.Offset(image.Pt(padX, 0)).Push(gtx.Ops)
-	dims := st.list.Layout(env, &inner, kit.VirtualListProps{FollowBottom: true}, vis,
+	dims := st.list.Layout(env, gtx, kit.VirtualListProps{FollowBottom: true}, vis,
 		func(env *kit.Env, gtx *layout.Context, i int, _ kit.VirtualItem, _ *kit.VirtualItemState) layout.Dimensions {
-			return layoutRow(env, gtx, st, &rows[i], rowGapFor(rows, i), cb)
+			rowGtx := *gtx
+			rowGtx.Constraints.Min.X = 0
+			rowGtx.Constraints.Max.X = colW
+			off := op.Offset(image.Pt(padX, 0)).Push(gtx.Ops)
+			rd := layoutRow(env, &rowGtx, st, &rows[i], rowGapFor(rows, i), cb)
+			off.Pop()
+			return layout.Dimensions{Size: image.Pt(availW, rd.Size.Y)}
 		})
-	off.Pop()
 	drawLatest(env, gtx, st, rows, vis)
 	return layout.Dimensions{Size: image.Pt(availW, dims.Size.Y)}
 }

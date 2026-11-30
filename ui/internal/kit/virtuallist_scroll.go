@@ -31,6 +31,7 @@ func (s *VirtualListState) AnchorAt(key string, top unit.Dp) {
 func (s *VirtualListState) ResumeFollow() {
 	s.following = true
 	s.dragHeld = false
+	s.accum.reset()
 }
 
 // AnchorKey reports the key the view's reader anchor rides, empty when none

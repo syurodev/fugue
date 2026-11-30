@@ -3,11 +3,10 @@ package transcriptview
 import (
 	"image"
 
+	"gioui.org/io/event"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/widget"
 
 	"github.com/syurodev/fugue/ui/internal/kit"
 	"github.com/syurodev/fugue/ui/internal/mdview"
@@ -85,14 +84,23 @@ func (s *State) FollowLatest() { s.list.ResumeFollow() }
 // reads it to pin the reopen and turn-anchor wiring.
 func (s *State) AnchoredAt() string { return s.list.AnchorKey() }
 
-// latestShown and latestDot report the "Latest" button's last-frame state:
-// shown while the reader is away from the newest edge, dotted while a
-// running item is off-screen (v0.9, "Nút Mới nhất").
+const latestTooltip = "Jump to latest"
+
+// latestButton reports the "Latest" button's last-frame state: shown while the
+// reader is away from the newest edge, dotted while a running item is
+// off-screen (v0.9, "Nút Mới nhất").
 type latestButton struct {
-	click widget.Clickable
+	btn   *kit.IconButtonState
 	shown bool
 	dot   bool
 	rect  image.Rectangle
+}
+
+func (b *latestButton) ensure() *kit.IconButtonState {
+	if b.btn == nil {
+		b.btn = kit.NewIconButtonState()
+	}
+	return b.btn
 }
 
 // breakFollowOnContent wraps the content callbacks: opening a link, a file,
@@ -161,25 +169,7 @@ func drawLatest(env *kit.Env, gtx *layout.Context, st *State, rows []displayRow,
 	if !shown {
 		return
 	}
-	if st.latest.click.Clicked(*gtx) {
-		st.FollowLatest()
-	}
-
-	// The pill sizes to its label. A host that flexes the transcript hands it
-	// Min equal to Max, which the pill must not inherit: it would stretch to
-	// the whole pane and hide every row (FUG-131).
-	loose := *gtx
-	loose.Constraints.Min = image.Point{}
-	rec := op.Record(gtx.Ops)
-	pill := layoutPill(env, &loose, &st.latest.click, dot)
-	call := rec.Stop()
-	margin := gtx.Dp(theme.SpaceMD)
-	x := max((gtx.Constraints.Max.X-pill.Size.X)/2, 0)
-	y := max(gtx.Constraints.Max.Y-pill.Size.Y-margin, 0)
-	st.latest.rect = image.Rect(x, y, x+pill.Size.X, y+pill.Size.Y)
-	off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-	call.Add(gtx.Ops)
-	off.Pop()
+	layoutLatestButton(env, gtx, st, dot)
 }
 
 // LatestShown reports whether the last frame drew the "Latest" button.
@@ -191,47 +181,42 @@ func (s *State) LatestDot() bool { return s.latest.dot }
 // LatestRect returns the button's last-frame rect, for pointer tests.
 func (s *State) LatestRect() image.Rectangle { return s.latest.rect }
 
-// layoutPill draws the button's pill and returns its size; the recorded ops
-// play back at the pill's final position.
-func layoutPill(env *kit.Env, gtx *layout.Context, click *widget.Clickable, dot bool) layout.Dimensions {
-	ch := env.Th.Chrome()
-	padX := gtx.Dp(theme.SpaceMD)
-	padY := gtx.Dp(theme.SpaceSM)
-	rec := op.Record(gtx.Ops)
-	inner := layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if !dot {
-				return layout.Dimensions{}
-			}
-			d := gtx.Dp(theme.SpaceSM)
-			paint.FillShape(gtx.Ops, env.Th.Status().Info, clip.Ellipse(image.Rect(0, 0, d, d)).Op(gtx.Ops))
-			return layout.Dimensions{Size: image.Pt(d, d)}
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if !dot {
-				return layout.Dimensions{}
-			}
-			return layout.Dimensions{Size: image.Pt(gtx.Dp(theme.SpaceSM), 0)}
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			l := gtx
-			return kit.Label(env, &l, theme.TypeSmall(), ch.Fg, "Latest")
-		}),
-	)
-	call := rec.Stop()
-	size := image.Pt(inner.Size.X+2*padX, inner.Size.Y+2*padY)
-	paint.FillShape(gtx.Ops, ch.SurfaceRaised,
-		clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(theme.RadiusMD)).Op(gtx.Ops))
-	stroke := clip.Stroke{
-		Path:  clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(theme.RadiusMD)).Path(gtx.Ops),
-		Width: float32(max(gtx.Dp(theme.Hairline), 1)),
+// LatestTag returns the "Latest" button's event tag for keyboard focus tests.
+func (s *State) LatestTag() event.Tag { return s.latest.ensure().Tag() }
+
+// layoutLatestButton lays out the round "Jump to latest" icon button centered
+// above the bottom edge of the transcript, with an optional running dot.
+func layoutLatestButton(env *kit.Env, gtx *layout.Context, st *State, dot bool) {
+	// A host that flexes the transcript hands it Min equal to Max, which the
+	// button must not inherit (FUG-131).
+	loose := *gtx
+	loose.Constraints.Min = image.Point{}
+	btn := st.latest.ensure()
+	props := &kit.IconButtonProps{
+		Icon:    kit.IconArrowDown,
+		Label:   latestTooltip,
+		Variant: kit.IconButtonBordered,
+		Size:    kit.SizeMD,
+		Round:   true,
 	}
-	paint.FillShape(gtx.Ops, ch.BorderSubtle, stroke.Op())
-	off := op.Offset(image.Pt(padX, padY)).Push(gtx.Ops)
-	call.Add(gtx.Ops)
-	off.Pop()
-	click.Layout(*gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Dimensions{Size: size}
+	side := btn.Measure(env, &loose, props).Size
+	margin := gtx.Dp(theme.SpaceMD)
+	x := max((gtx.Constraints.Max.X-side.X)/2, 0)
+	y := max(gtx.Constraints.Max.Y-side.Y-margin, 0)
+	st.latest.rect = image.Rect(x, y, x+side.X, y+side.Y)
+
+	env.Offset(gtx, image.Pt(x, y), func(g *layout.Context) {
+		paint.FillShape(g.Ops, env.Th.Chrome().SurfaceRaised,
+			clip.UniformRRect(image.Rectangle{Max: side}, side.Y/2).Op(g.Ops))
+		clicked, err := btn.Layout(env, g, props)
+		logTVErr(err)
+		if clicked {
+			st.FollowLatest()
+		}
+		if dot {
+			d := g.Dp(theme.SpaceSM)
+			paint.FillShape(g.Ops, env.Th.Status().Info,
+				clip.Ellipse(image.Rect(side.X-d, 0, side.X, d)).Op(g.Ops))
+		}
 	})
-	return layout.Dimensions{Size: size}
 }
