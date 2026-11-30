@@ -29,6 +29,7 @@ const (
 	tCodexReadOnly   = "on-request/read-only"
 	tCodexWorkspace  = "on-request/workspace-write"
 	tRootMain        = "main"
+	tAgyAccept       = "accept-edits"
 )
 
 type modeSession struct {
@@ -42,6 +43,8 @@ type modeSession struct {
 	// pendingNext makes the session behave like a vendor that applies a switch
 	// on its next turn.
 	pendingNext bool
+	// available is what a vendor with a per-session mode list advertises.
+	available []string
 }
 
 func (s *modeSession) PermissionMode() string {
@@ -49,6 +52,10 @@ func (s *modeSession) PermissionMode() string {
 	defer s.mu.Unlock()
 	return s.mode
 }
+
+// AvailablePermissionModes is the per-session list; a session without one
+// offers the whole allowlist.
+func (s *modeSession) AvailablePermissionModes() []string { return s.available }
 
 func (s *modeSession) SetPermissionMode(ctx context.Context, mode string) (vendor.ModeResult, error) {
 	s.mu.Lock()
@@ -90,9 +97,11 @@ type modeAdapter struct {
 	cap      vendor.Capability
 	reported string
 	plain    bool
-	mu       sync.Mutex
-	sessions map[string]*modeSession
-	starts   []vendor.StartSpec
+	// advertised is the per-session mode list a session of this adapter reports.
+	advertised []string
+	mu         sync.Mutex
+	sessions   map[string]*modeSession
+	starts     []vendor.StartSpec
 }
 
 func (a *modeAdapter) Capability() vendor.Capability { return a.cap }
@@ -112,7 +121,7 @@ func (a *modeAdapter) Start(_ context.Context, spec *vendor.StartSpec) (vendor.S
 	if spec.PermissionMode != "" {
 		mode = spec.PermissionMode
 	}
-	s := &modeSession{pdSession: base, mode: mode, pendingNext: a.cap.Mode.Switch == vendor.ModeSwitchNextTurn}
+	s := &modeSession{pdSession: base, mode: mode, pendingNext: a.cap.Mode.Switch == vendor.ModeSwitchNextTurn, available: a.advertised}
 	a.sessions[spec.SessionID] = s
 	return s, nil
 }
@@ -151,8 +160,8 @@ func newModeHarness(t *testing.T) *modeHarness {
 	f := newEmptySessionsFixture(t)
 	h := &modeHarness{f: f, logs: &bytes.Buffer{}}
 	h.claude = newModeAdapter(f.clock, []string{tModeDefault, tModeAcceptEdits, tModePlan, tModeAuto, "dontAsk"}, vendor.ModeSwitchImmediate, tModeDefault)
-	h.codex = newModeAdapter(f.clock, []string{tCodexReadOnly, tCodexWorkspace, "untrusted/workspace-write"}, vendor.ModeSwitchNextTurn, tCodexWorkspace)
-	h.agy = newModeAdapter(f.clock, []string{tModeDefault, "accept-edits", tModePlan, tModeAuto}, vendor.ModeSwitchImmediate, tModeDefault)
+	h.codex = newModeAdapter(f.clock, []string{tCodexReadOnly, tCodexWorkspace}, vendor.ModeSwitchNextTurn, tCodexWorkspace)
+	h.agy = newModeAdapter(f.clock, []string{tModeDefault, tAgyAccept, tModePlan, tModeAuto}, vendor.ModeSwitchImmediate, tModeDefault)
 	adapters := map[string]vendor.Adapter{VendorClaude: h.claude, VendorCodex: h.codex, VendorAGY: h.agy}
 	logger := slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	h.m = mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{

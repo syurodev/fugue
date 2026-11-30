@@ -21,7 +21,16 @@ const modeSwitchTimeout = 5 * time.Second
 func permissionModes() []string { return []string{"default", "accept-edits", "plan", "auto"} }
 
 func modeCapability() vendor.ModeCapability {
-	return vendor.ModeCapability{Modes: permissionModes(), Switch: vendor.ModeSwitchImmediate}
+	return vendor.ModeCapability{
+		Modes: permissionModes(),
+		Info: []vendor.ModeInfo{
+			{ID: "default", Label: "Default"},
+			{ID: "accept-edits", Label: "Accept edits"},
+			{ID: "plan", Label: "Plan"},
+			{ID: "auto", Label: "Auto", AutoApproves: true},
+		},
+		Switch: vendor.ModeSwitchImmediate,
+	}
 }
 
 func validateMode(mode string) error {
@@ -44,6 +53,21 @@ func (s *Session) PermissionMode() string {
 		return ""
 	}
 	return s.modes.CurrentModeID
+}
+
+var _ vendor.ModeLister = (*Session)(nil)
+
+// AvailablePermissionModes returns the allowlisted modes agy advertised for
+// this session, in allowlist order: the host never offers a mode the account
+// does not have.
+func (s *Session) AvailablePermissionModes() []string {
+	var out []string
+	for _, mode := range permissionModes() {
+		if s.advertisesMode(mode) {
+			out = append(out, mode)
+		}
+	}
+	return out
 }
 
 func (s *Session) advertisesMode(mode string) bool {

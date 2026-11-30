@@ -26,7 +26,6 @@ const (
 	promptHello        = "hello"
 	modeReadOnly       = approvalOnRequest + "/read-only"
 	modeWorkspaceWrite = "on-request/workspace-write"
-	modeUntrusted      = "untrusted/workspace-write"
 )
 
 func startModeSession(t *testing.T, mode, resumeID string) (vendor.Session, string) {
@@ -97,10 +96,17 @@ func reportedMode(t *testing.T, s vendor.Session) string {
 	return r.PermissionMode()
 }
 
-func TestCapabilityListsTheAllowedModesAndNeverFullAccess(t *testing.T) {
+// The list mirrors Codex's own built-in approval presets: Read Only and Default
+// (read and edit in the workspace, ask for the rest). Its third preset, Full
+// Access, is danger-full-access with no approval and stays forbidden (§8).
+func TestCapabilityListsTheBuiltInPresetsAndNeverFullAccess(t *testing.T) {
 	t.Parallel()
 	got := Capability().Mode
-	want := vendor.ModeCapability{Modes: []string{modeReadOnly, modeWorkspaceWrite, modeUntrusted}, Switch: vendor.ModeSwitchNextTurn}
+	want := vendor.ModeCapability{
+		Modes:  []string{modeReadOnly, modeWorkspaceWrite},
+		Info:   []vendor.ModeInfo{{ID: modeReadOnly, Label: "Read Only"}, {ID: modeWorkspaceWrite, Label: "Default"}},
+		Switch: vendor.ModeSwitchNextTurn,
+	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("mode capability (-want +got):\n%s", diff)
 	}
@@ -113,7 +119,7 @@ func TestCapabilityListsTheAllowedModesAndNeverFullAccess(t *testing.T) {
 
 func TestStartRefusesForbiddenOrUnknownModesBeforeSpawn(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"never/danger-full-access", "on-request/danger-full-access", "never/workspace-write", "on-request", "danger-full-access", "on-request/read-only --yolo", "UNTRUSTED/workspace-write"} {
+	for _, mode := range []string{"never/danger-full-access", "on-request/danger-full-access", "never/workspace-write", "on-request", "danger-full-access", "on-request/read-only --yolo", "UNTRUSTED/workspace-write", "untrusted/workspace-write"} {
 		_, err := BuildArgv(defaultTestCodexBin, &vendor.StartSpec{PermissionMode: mode})
 		if got := errcode.CodeOf(err); got != errcode.VendorInvalidMode {
 			t.Fatalf("mode %q: error code = %q, want %q", mode, got, errcode.VendorInvalidMode)
@@ -130,7 +136,7 @@ func TestStartRefusesForbiddenOrUnknownModesBeforeSpawn(t *testing.T) {
 
 func TestStartSetsThePolicyOnThreadStartAndReadsItBack(t *testing.T) {
 	t.Parallel()
-	sess, rpcLog := startModeSession(t, modeUntrusted, "")
+	sess, rpcLog := startModeSession(t, modeReadOnly, "")
 	starts := loggedRPCs(t, rpcLog, MethodThreadStart)
 	if len(starts) != 1 {
 		t.Fatalf("thread/start calls = %d, want 1", len(starts))
@@ -139,11 +145,11 @@ func TestStartSetsThePolicyOnThreadStartAndReadsItBack(t *testing.T) {
 	if err := json.Unmarshal(starts[0].Params, &params); err != nil {
 		t.Fatal(err)
 	}
-	if params["approvalPolicy"] != "untrusted" || params["sandbox"] != "workspace-write" {
-		t.Fatalf("thread/start params = %v, want approvalPolicy untrusted and sandbox workspace-write", params)
+	if params["approvalPolicy"] != approvalOnRequest || params["sandbox"] != "read-only" {
+		t.Fatalf("thread/start params = %v, want approvalPolicy on-request and sandbox read-only", params)
 	}
-	if got := reportedMode(t, sess); got != modeUntrusted {
-		t.Fatalf("mode after start = %q, want %q", got, modeUntrusted)
+	if got := reportedMode(t, sess); got != modeReadOnly {
+		t.Fatalf("mode after start = %q, want %q", got, modeReadOnly)
 	}
 }
 
@@ -253,12 +259,12 @@ func assertOverrideOnFirstTurn(t *testing.T, turns []loggedRPC) {
 
 func TestSwitchToTheCurrentModeStagesNothing(t *testing.T) {
 	t.Parallel()
-	sess, rpcLog := startModeSession(t, modeUntrusted, "")
-	res, err := switcherOf(t, sess).SetPermissionMode(t.Context(), modeUntrusted)
+	sess, rpcLog := startModeSession(t, modeReadOnly, "")
+	res, err := switcherOf(t, sess).SetPermissionMode(t.Context(), modeReadOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(vendor.ModeResult{Mode: modeUntrusted, Applied: true}, res); diff != "" {
+	if diff := cmp.Diff(vendor.ModeResult{Mode: modeReadOnly, Applied: true}, res); diff != "" {
 		t.Fatalf("result (-want +got):\n%s", diff)
 	}
 	if _, err := sess.Send(t.Context(), vendor.Input{Text: promptHello}); err != nil {

@@ -67,6 +67,10 @@ type VendorSessionView struct {
 	// the vendor holds for its next turn and is set only on a SetMode answer.
 	PermissionMode        string `json:"permission_mode,omitempty"`
 	PendingPermissionMode string `json:"pending_permission_mode,omitempty"`
+	// AvailablePermissionModes is the allowlisted modes this live session
+	// offers when the vendor lists them per session (agy); empty means the whole
+	// allowlist of the vendor's capability.
+	AvailablePermissionModes []string `json:"available_permission_modes,omitempty"`
 	// RootName names the workspace root the session runs in, never a path.
 	RootName string `json:"root_name,omitempty"`
 }
@@ -371,7 +375,9 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 	}
 	out := make([]VendorSessionView, 0, len(sessions))
 	for i := range sessions {
-		out = append(out, vendorSessionView(&sessions[i]))
+		view := vendorSessionView(&sessions[i])
+		view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
+		out = append(out, view)
 	}
 	return out, seq, nil
 }
@@ -437,7 +443,9 @@ func (s *VendorService) view(ctx context.Context, sessionID string) (VendorSessi
 	if err != nil {
 		return VendorSessionView{}, publicVendorError(err)
 	}
-	return vendorSessionView(&info), nil
+	view := vendorSessionView(&info)
+	view.AvailablePermissionModes = s.sessions.availablePermissionModes(sessionID)
+	return view, nil
 }
 
 func authorizeVendor(principal string) error {

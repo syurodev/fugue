@@ -38,6 +38,9 @@ type Session struct {
 	// name; empty until it reports one. PendingPermissionMode is set only on a
 	// SetSessionMode answer for a vendor that applies the switch on its next turn.
 	PermissionMode, PendingPermissionMode string
+	// AvailablePermissionModes is the allowlisted modes this session offers when
+	// the vendor lists them per session (agy); empty means the capability's list.
+	AvailablePermissionModes []string
 }
 
 // SessionList is the answer to ListSessions: every session and the

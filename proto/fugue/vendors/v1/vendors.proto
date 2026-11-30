@@ -33,6 +33,18 @@ message Capability {
   // but the host does not list is shown on the session and never offered.
   repeated string permission_modes = 13;
   PermissionModeSwitch permission_mode_switch = 14;
+  // permission_mode_options describes the same modes for display: the vendor's
+  // own name for each, and whether the vendor auto-approves actions in it.
+  repeated PermissionModeOption permission_mode_options = 15;
+}
+
+// PermissionModeOption is one allowlisted mode for display. auto_approves marks
+// a mode in which the vendor approves actions itself; the app shows it with a
+// warning.
+message PermissionModeOption {
+  string id = 1;
+  string label = 2;
+  bool auto_approves = 3;
 }
 
 // PermissionModeSwitch says when a vendor applies a mode change on a running
@@ -94,6 +106,10 @@ message VendorSession {
   // pending_permission_mode is set only on a SetSessionMode answer for a vendor
   // that applies the switch on its next turn.
   string pending_permission_mode = 12;
+  // available_permission_modes lists the allowlisted modes this live session
+  // offers when the vendor lists them per session (agy); empty means the
+  // capability's whole allowlist.
+  repeated string available_permission_modes = 13;
 }
 
 message ProbeVendorsRequest {

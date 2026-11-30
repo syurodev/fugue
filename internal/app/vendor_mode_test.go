@@ -256,3 +256,29 @@ func TestSetModeWritesOneInfoLineWithTheModeNameOnly(t *testing.T) {
 		t.Fatalf("log lines = %q, want one INFO line naming vendor, session and mode", lines)
 	}
 }
+
+// agy advertises its modes per session; the session carries that list so the
+// menu offers only what this session has, while a vendor without a per-session
+// list leaves it empty and the capability's allowlist applies.
+func TestSessionViewCarriesTheModesAgyAdvertised(t *testing.T) {
+	t.Parallel()
+	h := newModeHarness(t)
+	h.agy.advertised = []string{tModeDefault, tAgyAccept, tModePlan}
+	h.start(t, "a1", VendorAGY, "")
+	h.start(t, "c1", VendorClaude, "")
+	views, _, err := h.svc.List(t.Context(), testAppPrincipal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for i := range views {
+		got[views[i].ID] = views[i].AvailablePermissionModes
+	}
+	if diff := cmp.Diff(map[string][]string{"a1": {tModeDefault, tAgyAccept, tModePlan}, "c1": nil}, got); diff != "" {
+		t.Fatalf("available modes by session (-want +got):\n%s", diff)
+	}
+	view, err := h.svc.SetMode(t.Context(), testAppPrincipal, &SetVendorSessionMode{CommandID: "avail-1", SessionID: "a1", Mode: tModePlan})
+	if err != nil || len(view.AvailablePermissionModes) != 3 {
+		t.Fatalf("SetMode view = %+v, %v; want the session's list too", view, err)
+	}
+}

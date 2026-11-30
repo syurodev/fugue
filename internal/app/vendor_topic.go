@@ -46,6 +46,9 @@ type vendorSessionsTopic struct {
 	hub       *EventHub
 	mu        sync.Mutex
 	published EventSeq
+	// available reads a live session's per-session mode list; set once the
+	// sessions exist, before any client can subscribe.
+	available func(sessionID string) []string
 }
 
 func newVendorSessionsTopic(ctx context.Context, store *vendorstore.Store, hub *EventHub) (*vendorSessionsTopic, error) {
@@ -77,7 +80,11 @@ func (t *vendorSessionsTopic) Snapshot(ctx context.Context) ([]byte, EventSeq, e
 	}
 	snap := vendorSessionsSnapshot{Sessions: make([]VendorSessionView, 0, len(sessions))}
 	for i := range sessions {
-		snap.Sessions = append(snap.Sessions, vendorSessionView(&sessions[i]))
+		view := vendorSessionView(&sessions[i])
+		if t.available != nil {
+			view.AvailablePermissionModes = t.available(view.ID)
+		}
+		snap.Sessions = append(snap.Sessions, view)
 	}
 	payload, err := json.Marshal(snap)
 	if err != nil {

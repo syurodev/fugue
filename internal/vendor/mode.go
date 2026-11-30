@@ -22,11 +22,22 @@ const (
 	ModeSwitchNextTurn ModeSwitch = "next_turn"
 )
 
+// ModeInfo describes one allowlisted mode for display: the vendor's own name
+// for it, and whether the vendor auto-approves actions in it, which the app
+// shows with a warning.
+type ModeInfo struct {
+	ID           string
+	Label        string
+	AutoApproves bool
+}
+
 // ModeCapability is the permission mode contract of one vendor. Modes is the
 // host allowlist in the vendor's own names: a mode outside it is never sent to
-// the vendor and never listed, whatever the vendor itself offers.
+// the vendor and never listed, whatever the vendor itself offers. Info
+// describes the same modes in the same order.
 type ModeCapability struct {
 	Modes  []string
+	Info   []ModeInfo
 	Switch ModeSwitch
 }
 
@@ -70,4 +81,11 @@ type ModeSwitcher interface {
 // confirmed switch. It is empty when the vendor did not report one.
 type ModeReporter interface {
 	PermissionMode() string
+}
+
+// ModeLister is implemented by sessions whose vendor offers a different set of
+// modes per session: it returns the allowlisted modes the vendor advertised for
+// this one. A session without it offers the whole allowlist.
+type ModeLister interface {
+	AvailablePermissionModes() []string
 }

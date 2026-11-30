@@ -74,7 +74,17 @@ func asModeReporter(t *testing.T, s vendor.Session) vendor.ModeReporter {
 func TestCapabilityListsTheAllowedModesAndNeverBypass(t *testing.T) {
 	t.Parallel()
 	got := Capability().Mode
-	want := vendor.ModeCapability{Modes: []string{modeDefault, modeAcceptEdits, modePlan, "auto", "dontAsk"}, Switch: vendor.ModeSwitchImmediate}
+	want := vendor.ModeCapability{
+		Modes: []string{modeDefault, modeAcceptEdits, modePlan, "auto", "dontAsk"},
+		Info: []vendor.ModeInfo{
+			{ID: modeDefault, Label: "Default"},
+			{ID: modeAcceptEdits, Label: "Accept edits"},
+			{ID: modePlan, Label: "Plan"},
+			{ID: "auto", Label: "Auto", AutoApproves: true},
+			{ID: "dontAsk", Label: "Don't ask"},
+		},
+		Switch: vendor.ModeSwitchImmediate,
+	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("mode capability (-want +got):\n%s", diff)
 	}

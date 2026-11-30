@@ -74,6 +74,15 @@ type Capability struct {
 	// "immediate", "next_turn", or empty when the mode is read-only after start.
 	PermissionModes      []string
 	PermissionModeSwitch string
+	// PermissionModeOptions describes the same modes for display, in order: the
+	// vendor's own name and whether the vendor auto-approves actions in it.
+	PermissionModeOptions []PermissionModeOption
+}
+
+// PermissionModeOption is one allowlisted permission mode for display.
+type PermissionModeOption struct {
+	ID, Label    string
+	AutoApproves bool
 }
 
 // FugueCommand is one `/fugue:` command of the host's registry: it runs at
@@ -323,6 +332,7 @@ func sessionFromProto(s *vendorsv1.VendorSession) Session {
 		WaitingReason: s.GetWaitingReason(), CreatedAt: s.GetCreatedAt(), UpdatedAt: s.GetUpdatedAt(),
 		WorkspaceID: s.GetWorkspaceId(), Model: s.GetModel(), Effort: s.GetEffort(), RootName: s.GetRootName(),
 		PermissionMode: s.GetPermissionMode(), PendingPermissionMode: s.GetPendingPermissionMode(),
+		AvailablePermissionModes: s.GetAvailablePermissionModes(),
 	}
 }
 
@@ -335,7 +345,16 @@ func capabilityFromProto(cap *vendorsv1.Capability) Capability {
 		DirectQuota: cap.GetDirectQuota(), ModelList: cap.GetModelList(), Effort: cap.GetEffort(),
 		ImageInput: cap.GetImageInput(), FileInput: cap.GetFileInput(),
 		PermissionModes: cap.GetPermissionModes(), PermissionModeSwitch: modeSwitchString(cap.GetPermissionModeSwitch()),
+		PermissionModeOptions: modeOptionsFromProto(cap.GetPermissionModeOptions()),
 	}
+}
+
+func modeOptionsFromProto(in []*vendorsv1.PermissionModeOption) []PermissionModeOption {
+	out := make([]PermissionModeOption, 0, len(in))
+	for _, o := range in {
+		out = append(out, PermissionModeOption{ID: o.GetId(), Label: o.GetLabel(), AutoApproves: o.GetAutoApproves()})
+	}
+	return out
 }
 
 func modeSwitchString(s vendorsv1.PermissionModeSwitch) string {

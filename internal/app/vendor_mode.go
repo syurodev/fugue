@@ -15,6 +15,9 @@ const (
 	VendorModeSwitchNextTurn  = string(vendor.ModeSwitchNextTurn)
 )
 
+// VendorModeInfo describes one allowlisted mode for display.
+type VendorModeInfo = vendor.ModeInfo
+
 // SetVendorSessionMode is one SetSessionMode command (host-api §5.1).
 type SetVendorSessionMode struct{ CommandID, SessionID, Mode string }
 
@@ -149,4 +152,17 @@ func (a *vendorSessionActor) syncAfter(ctx context.Context, err error) error {
 		return err
 	}
 	return a.syncPermissionMode(ctx)
+}
+
+// availablePermissionModes returns the modes a live session offers when its
+// vendor lists them per session, and nil otherwise.
+func (m *VendorSessions) availablePermissionModes(sessionID string) []string {
+	actor := m.actor(sessionID)
+	if actor == nil {
+		return nil
+	}
+	if lister, ok := actor.session.(vendor.ModeLister); ok {
+		return lister.AvailablePermissionModes()
+	}
+	return nil
 }

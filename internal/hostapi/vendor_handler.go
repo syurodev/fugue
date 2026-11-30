@@ -63,6 +63,7 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 				DirectQuota: c.DirectQuota, ModelList: c.ModelList, Effort: c.Effort,
 				ImageInput: c.ImageInput, FileInput: c.FileInput,
 				PermissionModes: c.Mode.Modes, PermissionModeSwitch: protoModeSwitch(string(c.Mode.Switch)),
+				PermissionModeOptions: protoModeOptions(c.Mode.Info),
 			},
 		})
 	}
@@ -174,6 +175,14 @@ func (h *vendorHandler) SetSessionMode(ctx context.Context, req *connect.Request
 		return nil, toConnectError(ctx, h.backend, err)
 	}
 	return connect.NewResponse(&vendorsv1.SetSessionModeResponse{Session: protoVendorSession(&view)}), nil
+}
+
+func protoModeOptions(info []app.VendorModeInfo) []*vendorsv1.PermissionModeOption {
+	out := make([]*vendorsv1.PermissionModeOption, 0, len(info))
+	for i := range info {
+		out = append(out, &vendorsv1.PermissionModeOption{Id: info[i].ID, Label: info[i].Label, AutoApproves: info[i].AutoApproves})
+	}
+	return out
 }
 
 func protoModeSwitch(kind string) vendorsv1.PermissionModeSwitch {
@@ -292,6 +301,7 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, WorkspaceId: v.WorkspaceID,
 		Model: v.Model, Effort: v.Effort, RootName: v.RootName,
 		PermissionMode: v.PermissionMode, PendingPermissionMode: v.PendingPermissionMode,
+		AvailablePermissionModes: v.AvailablePermissionModes,
 	}
 }
 

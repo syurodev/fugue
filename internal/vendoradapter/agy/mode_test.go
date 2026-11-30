@@ -71,7 +71,16 @@ func setModeRequests(t *testing.T, rpcLog string) []map[string]any {
 func TestCapabilityListsTheAllowedModesAndNeverSkipPermissions(t *testing.T) {
 	t.Parallel()
 	got := Capability().Mode
-	want := vendor.ModeCapability{Modes: []string{modeDefault, modeAcceptEdits, modePlan, "auto"}, Switch: vendor.ModeSwitchImmediate}
+	want := vendor.ModeCapability{
+		Modes: []string{modeDefault, modeAcceptEdits, modePlan, "auto"},
+		Info: []vendor.ModeInfo{
+			{ID: modeDefault, Label: "Default"},
+			{ID: modeAcceptEdits, Label: "Accept edits"},
+			{ID: modePlan, Label: "Plan"},
+			{ID: "auto", Label: "Auto", AutoApproves: true},
+		},
+		Switch: vendor.ModeSwitchImmediate,
+	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("mode capability (-want +got):\n%s", diff)
 	}
@@ -79,6 +88,20 @@ func TestCapabilityListsTheAllowedModesAndNeverSkipPermissions(t *testing.T) {
 		if strings.Contains(mode, "skip") || strings.Contains(mode, "bypass") {
 			t.Fatalf("mode %q must never be listed", mode)
 		}
+	}
+}
+
+// agy advertises the modes a session offers; the host lists only those, so the
+// menu never offers what the account does not have.
+func TestAvailableModesAreWhatAgyAdvertisedIntersectedWithTheAllowlist(t *testing.T) {
+	t.Parallel()
+	sess, _, err := startModeSession(t, "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake, like agy 1.5.20 here, advertises no auto.
+	if diff := cmp.Diff([]string{modeDefault, modeAcceptEdits, modePlan}, sess.AvailablePermissionModes()); diff != "" {
+		t.Fatalf("available modes (-want +got):\n%s", diff)
 	}
 }
 

@@ -33,7 +33,17 @@ func permissionModes() []string {
 }
 
 func modeCapability() vendor.ModeCapability {
-	return vendor.ModeCapability{Modes: permissionModes(), Switch: vendor.ModeSwitchImmediate}
+	return vendor.ModeCapability{
+		Modes: permissionModes(),
+		Info: []vendor.ModeInfo{
+			{ID: modeDefault, Label: "Default"},
+			{ID: "acceptEdits", Label: "Accept edits"},
+			{ID: "plan", Label: "Plan"},
+			{ID: "auto", Label: "Auto", AutoApproves: true},
+			{ID: "dontAsk", Label: "Don't ask"},
+		},
+		Switch: vendor.ModeSwitchImmediate,
+	}
 }
 
 func validateMode(mode string) error {

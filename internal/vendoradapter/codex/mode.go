@@ -11,23 +11,24 @@ import (
 
 // The permission mode of a Codex session (vendor-runtime §7): an approval
 // policy plus a sandbox level, named "<approval policy>/<sandbox>" in the
-// protocol's own words. The host allowlist holds only modes that keep a sandbox
-// and keep asking; danger-full-access and the never-ask policy are on the §8
-// denylist and are never listed, whatever Codex itself offers.
+// protocol's own words. The host allowlist mirrors Codex's own built-in
+// approval presets: Read Only and Default (read and edit in the workspace, ask
+// for the rest). The third preset, Full Access, is danger-full-access with no
+// approval; it and the never-ask policy are on the §8 denylist and are never
+// listed, whatever Codex itself offers.
 const (
 	sandboxWorkspaceWrite = "workspace-write"
 	policyWorkspaceWrite  = "workspaceWrite"
 )
 
 type modeSpec struct {
-	id, approval, sandbox, sandboxType string
+	id, label, approval, sandbox, sandboxType string
 }
 
 func permissionModes() []modeSpec {
 	return []modeSpec{
-		{id: "on-request/read-only", approval: "on-request", sandbox: "read-only", sandboxType: "readOnly"},
-		{id: "on-request/workspace-write", approval: "on-request", sandbox: sandboxWorkspaceWrite, sandboxType: policyWorkspaceWrite},
-		{id: "untrusted/workspace-write", approval: "untrusted", sandbox: sandboxWorkspaceWrite, sandboxType: policyWorkspaceWrite},
+		{id: "on-request/read-only", label: "Read Only", approval: "on-request", sandbox: "read-only", sandboxType: "readOnly"},
+		{id: "on-request/workspace-write", label: "Default", approval: "on-request", sandbox: sandboxWorkspaceWrite, sandboxType: policyWorkspaceWrite},
 	}
 }
 
@@ -37,7 +38,11 @@ func modeCapability() vendor.ModeCapability {
 	for i := range modes {
 		ids = append(ids, modes[i].id)
 	}
-	return vendor.ModeCapability{Modes: ids, Switch: vendor.ModeSwitchNextTurn}
+	info := make([]vendor.ModeInfo, 0, len(modes))
+	for i := range modes {
+		info = append(info, vendor.ModeInfo{ID: modes[i].id, Label: modes[i].label})
+	}
+	return vendor.ModeCapability{Modes: ids, Info: info, Switch: vendor.ModeSwitchNextTurn}
 }
 
 func validateMode(mode string) error {

@@ -260,7 +260,7 @@ func composeVendorSessionManager(
 		traceDir := filepath.Join(deps.DataDir, "logs", vendorTraceDirName)
 		slog.WarnContext(ctx, "vendor trace is on; raw vendor I/O is written to "+traceDir+"; for testing only")
 	}
-	return NewVendorSessions(base, &VendorSessionDeps{
+	sessions, err := NewVendorSessions(base, &VendorSessionDeps{
 		Store: topicNotifyingStore{Store: vs, topic: topic}, Transcripts: transcripts,
 		Adapter: adapter, Adapters: adapters, Accounts: accounts,
 		HostResources: hp.rt.hostResources, HostConfig: hostCfgReader,
@@ -276,6 +276,11 @@ func composeVendorSessionManager(
 		TestOnWaitInflightSpawn:    deps.TestOnWaitInflightSpawn,
 		CrashPoint:                 deps.Config.CrashPoint,
 	})
+	if err != nil {
+		return nil, err
+	}
+	topic.available = sessions.availablePermissionModes
+	return sessions, nil
 }
 
 func wireTeamServices(

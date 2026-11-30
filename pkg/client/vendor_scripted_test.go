@@ -108,6 +108,7 @@ func (f *vendorFake) SetSessionMode(_ context.Context, req *connect.Request[vend
 	f.mu.Unlock()
 	return connect.NewResponse(&vendorsv1.SetSessionModeResponse{Session: &vendorsv1.VendorSession{
 		SessionId: req.Msg.SessionId, PermissionMode: modeOldValue, PendingPermissionMode: req.Msg.Mode,
+		AvailablePermissionModes: []string{modeDefaultName, "plan"},
 	}}), nil
 }
 
@@ -188,7 +189,7 @@ func TestStartSessionMapsTheWireSessionAndMintsTheVendorEnum(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := client.Session{ID: "sess-1", Vendor: client.VendorClaude, State: "starting", CreatedAt: "t1", UpdatedAt: "t1"}
-	if sess != want {
+	if diff := cmp.Diff(want, sess); diff != "" {
 		t.Fatalf("session = %+v, want %+v", sess, want)
 	}
 	fake.mu.Lock()
@@ -319,7 +320,8 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
 				PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
-				PermissionModes: []string{"default", "plan"}, PermissionModeSwitch: vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_NEXT_TURN,
+				PermissionModes: []string{modeDefaultName, testCfgModeAuto}, PermissionModeSwitch: vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_NEXT_TURN,
+				PermissionModeOptions: []*vendorsv1.PermissionModeOption{{Id: modeDefaultName, Label: "Default"}, {Id: testCfgModeAuto, Label: "Auto", AutoApproves: true}},
 			},
 		}},
 	}}
@@ -339,7 +341,8 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 	want := client.Capability{
 		PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
 		PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
-		PermissionModes: []string{"default", "plan"}, PermissionModeSwitch: "next_turn",
+		PermissionModes: []string{modeDefaultName, testCfgModeAuto}, PermissionModeSwitch: "next_turn",
+		PermissionModeOptions: []client.PermissionModeOption{{ID: modeDefaultName, Label: "Default"}, {ID: testCfgModeAuto, Label: "Auto", AutoApproves: true}},
 	}
 	if diff := cmp.Diff(want, probe.Capability); diff != "" {
 		t.Fatalf("capability (-want +got):\n%s", diff)
@@ -425,7 +428,7 @@ func TestSetSessionModeAndTheProfileModeTravelWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sess.PermissionMode != modeOldValue || sess.PendingPermissionMode != "on-request/workspace-write" {
+	if sess.PermissionMode != modeOldValue || sess.PendingPermissionMode != "on-request/workspace-write" || len(sess.AvailablePermissionModes) != 2 {
 		t.Fatalf("session = %+v, want the mode in effect and the pending one", sess)
 	}
 	fake.mu.Lock()
@@ -435,4 +438,7 @@ func TestSetSessionModeAndTheProfileModeTravelWhole(t *testing.T) {
 	}
 }
 
-const modeOldValue = "old-mode"
+const (
+	modeOldValue    = "old-mode"
+	modeDefaultName = "default"
+)
