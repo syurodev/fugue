@@ -387,13 +387,29 @@ func (p *Process) StderrRing() *RingBuffer {
 	return p.stderrRing
 }
 
+// ExitCode returns the exit code of the leader once it exited. The code is -1
+// when a signal ended it, and exited is false while it still runs.
+func (p *Process) ExitCode() (code int, exited bool) {
+	select {
+	case <-p.exitCh:
+	default:
+		return 0, false
+	}
+	if p.cmd == nil || p.cmd.ProcessState == nil {
+		return -1, true
+	}
+	return p.cmd.ProcessState.ExitCode(), true
+}
+
 // CloseStdin closes the stdin pipe to notify the child of EOF.
 func (p *Process) CloseStdin() error {
 	if p.stdinClosed.Swap(true) {
 		return nil
 	}
 	if p.stdin != nil {
-		if err := p.stdin.Close(); err != nil {
+		// A process that already exited had its stdin pipe closed by the wait,
+		// so "already closed" is the state this call wants, not a failure.
+		if err := p.stdin.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 			return fmt.Errorf("close stdin: %w", err)
 		}
 	}
