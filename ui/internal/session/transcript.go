@@ -117,6 +117,22 @@ func (t *Transcript) LastUserMessage() (*Item, bool) {
 	return nil, false
 }
 
+// UserPrompts returns the texts of the user_message items the model holds,
+// oldest first, skipping the ones without text (a locked vault serves metadata
+// only). The composer's history recalls them.
+func (t *Transcript) UserPrompts() []string {
+	var out []string
+	for _, it := range t.items {
+		if it.Kind != KindUserMessage {
+			continue
+		}
+		if text := it.Display().Text; strings.TrimSpace(text) != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
 // LastSequence is the newest durable topic sequence the model applied.
 func (t *Transcript) LastSequence() uint64 { return t.lastSeq }
 

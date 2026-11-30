@@ -170,7 +170,8 @@ func TestStartSessionMapsTheWireSessionAndMintsTheVendorEnum(t *testing.T) {
 	t.Parallel()
 	fake := &vendorFake{}
 	c := serveVendorFake(t, fake)
-	sess, err := c.StartSession(testCtx(t), "start-1", client.VendorClaude, "ws", testRoot, client.SessionProfile{Model: testModel, Effort: "high"})
+	const wantEffort = "high"
+	sess, err := c.StartSession(testCtx(t), "start-1", client.VendorClaude, "ws", testRoot, client.SessionProfile{Model: testModel, Effort: wantEffort})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +306,7 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 			VersionWarning: "untested", Login: "logged_in",
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
-				PartialDeltas: true, VendorSlashCommands: true, ModelList: true,
+				PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
 			},
 		}},
 	}}
@@ -324,7 +325,7 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 	}
 	want := client.Capability{
 		PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
-		PartialDeltas: true, VendorSlashCommands: true, ModelList: true,
+		PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
 	}
 	if probe.Capability != want {
 		t.Fatalf("capability = %+v, want %+v", probe.Capability, want)
@@ -347,7 +348,7 @@ func TestWorkspaceReadsMapTheRootsAndTheFlags(t *testing.T) {
 				Id: testWorkspaceID, Name: testWorkspaceName,
 				ConfigHash: "hash-ws-1", ConfigRevision: 3,
 				Roots: []*workspacev1.Root{
-					{Name: "main", Path: "/repo", Access: "rw"},
+					{Name: testRoot, Path: "/repo", Access: "rw"},
 					{Name: testMissingRoot, Path: "/gone", Missing: true},
 				},
 				PendingPolicyConfirmation: true,

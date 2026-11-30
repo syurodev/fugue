@@ -239,6 +239,18 @@ type (
 	ContentBlock struct {
 		Type string `json:"type"`
 		Text string `json:"text,omitempty"`
+		// Data and MimeType carry an image block's base64 payload.
+		Data     string `json:"data,omitempty"`
+		MimeType string `json:"mimeType,omitempty"`
+		// Resource carries an embedded file, such as a PDF.
+		Resource *EmbeddedResource `json:"resource,omitempty"`
+	}
+
+	// EmbeddedResource is a file embedded in a prompt, as a base64 blob.
+	EmbeddedResource struct {
+		URI      string `json:"uri"`
+		MimeType string `json:"mimeType"`
+		Blob     string `json:"blob"`
 	}
 
 	// PromptParams is the params payload for session/prompt.

@@ -27,6 +27,9 @@ type Mode uint8
 const (
 	ModeFolder Mode = iota
 	ModeOpenFile
+	// ModeOpenAnyFile opens a file chooser with no type filter, for an
+	// attachment of any kind.
+	ModeOpenAnyFile
 	ModeSaveFile
 )
 
@@ -229,6 +232,11 @@ func (p *Picker) Pick() bool {
 // PickOpenFile requests an open-file chooser filtered to filterExt (e.g. ".md").
 func (p *Picker) PickOpenFile(tag, filterExt string) bool {
 	return p.PickWith(Request{Mode: ModeOpenFile, Tag: tag, FilterExt: filterExt})
+}
+
+// PickAnyFile requests an open-file chooser with no type filter.
+func (p *Picker) PickAnyFile(tag string) bool {
+	return p.PickWith(Request{Mode: ModeOpenAnyFile, Tag: tag})
 }
 
 // PickSaveFile requests a save-file chooser seeded with defaultName.

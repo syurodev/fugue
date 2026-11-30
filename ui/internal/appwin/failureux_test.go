@@ -302,19 +302,18 @@ func TestStartFlowBlocksAPausedAccount(t *testing.T) {
 	sc.accounts.ApplyListAccounts("inc-1", []client.Account{{
 		Vendor: client.VendorClaude, State: client.AccountStatePaused, PausedUntil: "2026-11-25T10:00:00Z",
 	}})
-	f := sc.composer.start
-	reason := f.pausedReason(sc)
-	if !f.startBlocked(sc) {
-		t.Fatalf("paused reason %q did not block the start", reason)
+	reason := sc.composer.vendorDisabledReason(sc, client.VendorClaude)
+	if reason == "" {
+		t.Fatal("paused account did not disable vendor")
 	}
-	if !strings.Contains(reason, "paused by the vendor") || !strings.Contains(reason, "2026-11-25 10:00 UTC") {
+	if !strings.Contains(reason, "Paused until") || !strings.Contains(reason, "2026-11-25 10:00 UTC") {
 		t.Fatalf("paused reason %q misses the vendor's reset time", reason)
 	}
 	sc.accounts.ApplyListAccounts("inc-2", []client.Account{{
 		Vendor: client.VendorClaude, State: client.AccountStateOK,
 	}})
-	if reason := f.pausedReason(sc); reason != "" || f.startBlocked(sc) {
-		t.Fatalf("usable account blocked the start: %q", reason)
+	if reason := sc.composer.vendorDisabledReason(sc, client.VendorClaude); reason != "" {
+		t.Fatalf("usable account disabled vendor: %q", reason)
 	}
 }
 

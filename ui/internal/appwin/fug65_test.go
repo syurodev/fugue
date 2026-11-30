@@ -296,9 +296,9 @@ func TestMainEmptyStateIsCentredWithNewSessionAction(t *testing.T) {
 	if dims.Size.Y <= 0 {
 		t.Fatal("EmptyState had zero height")
 	}
-	sc.composer.start.open(sc)
-	if !sc.composer.start.dialog.IsOpen() {
-		t.Fatal("New session action did not open start dialog")
+	sc.openDraft("")
+	if !sc.composer.draft.active {
+		t.Fatal("New session action did not open draft chat")
 	}
 }
 

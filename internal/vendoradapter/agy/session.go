@@ -3,8 +3,10 @@ package agy
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -144,6 +146,9 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	if err := vendor.ValidateInput(in); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "validate input", err)
 	}
+	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
+	}
 	turnID, err := s.idGen.NewID()
 	if err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.Internal, "generate turn id", err)
@@ -161,7 +166,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	acpSID := s.acpSessionID
 	reqID, raw, encErr := s.codec.NextRequest(MethodSessionPrompt, PromptParams{
 		SessionID: acpSID,
-		Prompt:    []ContentBlock{{Type: "text", Text: in.Text}},
+		Prompt:    promptBlocks(in.Text, in.Attachments),
 	})
 	if encErr != nil {
 		s.mu.Unlock()
@@ -383,4 +388,24 @@ func (s *Session) closedErrLocked() error {
 		return s.fatalErr
 	}
 	return vendor.ErrSessionClosed
+}
+
+// promptBlocks builds one prompt's content: the text, when there is any, then
+// each image as an image block and each PDF as an embedded resource.
+func promptBlocks(text string, atts []vendor.Attachment) []ContentBlock {
+	blocks := make([]ContentBlock, 0, 1+len(atts))
+	if text != "" {
+		blocks = append(blocks, ContentBlock{Type: "text", Text: text})
+	}
+	for i := range atts {
+		enc := base64.StdEncoding.EncodeToString(atts[i].Data)
+		if atts[i].Kind() == vendor.AttachmentImage {
+			blocks = append(blocks, ContentBlock{Type: "image", Data: enc, MimeType: atts[i].MediaType})
+			continue
+		}
+		blocks = append(blocks, ContentBlock{Type: "resource", Resource: &EmbeddedResource{
+			URI: "attachment:///" + url.PathEscape(atts[i].Name), MimeType: atts[i].MediaType, Blob: enc,
+		}})
+	}
+	return blocks
 }

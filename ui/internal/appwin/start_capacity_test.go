@@ -3,7 +3,6 @@ package appwin
 import (
 	"errors"
 	"fmt"
-	"image"
 	"strings"
 	"testing"
 
@@ -12,15 +11,12 @@ import (
 	"github.com/syurodev/fugue/pkg/client"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 
-	"github.com/syurodev/fugue/ui/internal/glwin"
 	"github.com/syurodev/fugue/ui/internal/session"
-	"github.com/syurodev/fugue/ui/internal/shottest"
 )
 
 const (
-	shotStartRefused = "start-capacity-refused"
-	testStartModel   = "opus"
-	testStartEffort  = "high"
+	testStartModel  = "opus"
+	testStartEffort = "high"
 )
 
 var errCapacityText = errors.New("the host already runs the maximum number of vendor sessions")
@@ -71,21 +67,19 @@ func TestCapacityMessageNamesWhatIsFullAndWhatHelps(t *testing.T) {
 	}
 }
 
-// startRefusedScreens opens the start dialog on a chosen workspace with the
-// given model typed and an effort picked, and folds a capacity refusal back
-// in. The shots pass no model: typing one opens the combobox's suggestions,
-// which would cover the refusal line.
 func startRefusedScreens(t *testing.T, model string) *screens {
 	t.Helper()
 	sc := buildShotScreens(t, "")
-	f := sc.composer.start
-	f.open(sc)
-	f.chooseWorkspace("w1", sc)
-	f.model.SetText(model)
-	f.effortSel = testStartEffort
-	f.busy = true
+	sc.openDraft("w1")
+	d := sc.composer.draft
+	d.model = model
+	d.modelField.SetText(model)
+	d.effort = testStartEffort
+	d.area.SetText("Explain the failure")
+	d.trackStart("cap-start", &pendingDraftStart{draftGen: d.gen, prompt: "Explain the failure", model: model, effort: testStartEffort})
 	sc.applyPostResult(session.PostResult{
-		Kind: session.PostStart,
+		Kind:      session.PostStart,
+		CommandID: "cap-start",
 		Err: capacityRefusal(t, &hostv1.ErrorDetail{
 			Code: "vendor.capacity", RunningSessions: 8, SessionLimit: 8, SessionLimitScope: "machine",
 		}),
@@ -94,58 +88,30 @@ func startRefusedScreens(t *testing.T, model string) *screens {
 }
 
 // TestStartRefusedOverCapacityShowsTheMessageAndKeepsTheForm pins the FUG-55
-// refusal: the dialog stays open on the same workspace and model, the busy
-// mark clears so the user can retry after closing a session, and the line
-// carries the host's counts. A refusal never opens a session.
+// refusal on the draft chat: the draft stays active with text, workspace and
+// profile intact, the starting mark clears so the user can retry, and the
+// error line carries the host's counts.
 func TestStartRefusedOverCapacityShowsTheMessageAndKeepsTheForm(t *testing.T) {
 	t.Parallel()
 	sc := startRefusedScreens(t, testStartModel)
-	f := sc.composer.start
+	d := sc.composer.draft
 	want := "8 of 8 vendor sessions are running. Close a session, or raise max_sessions in the host config."
-	if f.lastErr != want || !f.refused {
-		t.Fatalf("refusal line = %q (refused %v), want %q", f.lastErr, f.refused, want)
+	if d.lastErr != want || !d.refused {
+		t.Fatalf("refusal line = %q (refused %v), want %q", d.lastErr, d.refused, want)
 	}
-	if f.busy {
-		t.Fatal("the busy mark survived the refusal")
+	if d.starting {
+		t.Fatal("the starting mark survived the refusal")
 	}
-	if !f.dialog.IsOpen() || f.wsID != "w1" || f.model.Text() != testStartModel || f.effortSel != testStartEffort {
-		t.Fatalf("the form was lost: open %v, workspace %q, model %q, effort %q", f.dialog.IsOpen(), f.wsID, f.model.Text(), f.effortSel)
+	if !d.active || d.wsID != "w1" || d.model != testStartModel || d.effort != testStartEffort || d.area.Text() != "Explain the failure" {
+		t.Fatalf("the draft was lost: active %v, workspace %q, model %q, effort %q, text %q", d.active, d.wsID, d.model, d.effort, d.area.Text())
 	}
-	if sc.lastStarted != "" {
-		t.Fatalf("a refused start marked session %q to open", sc.lastStarted)
+	if sc.open != "" {
+		t.Fatalf("a refused start opened session %q", sc.open)
 	}
-	// Another failure replaces the line and drops the warning tone.
-	sc.applyPostResult(session.PostResult{Kind: session.PostStart, Err: errCapacityText})
-	if f.refused || strings.Contains(f.lastErr, "Close a session") {
-		t.Fatalf("a plain failure kept the refusal: %q (refused %v)", f.lastErr, f.refused)
-	}
-}
-
-// TestStartRefusedOverCapacityShots renders the refused dialog, light and
-// dark, against the goldens.
-func TestStartRefusedOverCapacityShots(t *testing.T) {
-	t.Parallel()
-	win, err := glwin.Open(shotWindowW, shotWindowH)
-	if err != nil {
-		t.Fatalf("open headless window: %v", err)
-	}
-	rendered := map[string]*image.RGBA{}
-	for _, spec := range startRefusedShotSpecs() {
-		img := renderAppShot(t, win, spec, startRefusedScreens(t, ""))
-		shottest.Compare(t, spec.name, img)
-		if isUniformRGBA(img) {
-			t.Fatalf("shot %s is blank/uniform", spec.name)
-		}
-		rendered[spec.name] = img
-	}
-	if !imagesDifferRGBA(rendered[shotStartRefused+"-light-ui100"], rendered[shotStartRefused+"-dark-ui100"]) {
-		t.Fatal("light and dark refusal shots are identical")
-	}
-}
-
-func startRefusedShotSpecs() []shotSpec {
-	return []shotSpec{
-		{name: shotStartRefused + "-light-ui100", scene: shotStartRefused, light: true, uiScale: 1.0},
-		{name: shotStartRefused + "-dark-ui100", scene: shotStartRefused, light: false, uiScale: 1.0},
+	// A retried start that fails replaces the line and drops the warning tone.
+	d.trackStart("cap-retry", &pendingDraftStart{draftGen: d.gen, prompt: d.area.Text()})
+	sc.applyPostResult(session.PostResult{Kind: session.PostStart, CommandID: "cap-retry", Err: errCapacityText})
+	if d.refused || strings.Contains(d.lastErr, "Close a session") {
+		t.Fatalf("a plain failure kept the refusal: %q (refused %v)", d.lastErr, d.refused)
 	}
 }

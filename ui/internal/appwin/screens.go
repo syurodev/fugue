@@ -121,13 +121,8 @@ type screens struct {
 	// refreshed when the session's commands revision advances (§9).
 	commands        map[string]*session.Commands
 	pendingCommands map[string]bool
-	// pendingWorkspaces marks the start flow's workspace list read, and
-	// pendingProbe the capability probe a changed vendor list armed.
-	pendingWorkspaces bool
-	pendingProbe      bool
-	// lastStarted is the session the composer last asked to start, opened
-	// as soon as the topic announces it.
-	lastStarted string
+	// pendingProbe tracks the capability probe a changed vendor list armed.
+	pendingProbe bool
 	// open is the open session's id — the main slot's session while the
 	// chat rail is selected (§5.3) — empty when none is.
 	open string
@@ -282,6 +277,9 @@ func (s *screens) viewFor(id string) *transcriptview.State {
 // the page arrives, not at the bottom (desktop-app v0.9 §5.4). Returning to
 // an already-open session keeps the reader's place: their choice wins.
 func (s *screens) openSession(id string) {
+	if id != "" {
+		s.closeDraft()
+	}
 	s.grid.openMain(SlotRef{Kind: KindSession, ID: id})
 	s.setOpenSession(id)
 	visible := s.visibleSessions()
@@ -406,7 +404,7 @@ func (s *screens) fail(err error) {
 // the window right now, so the shell's plain Escape does not act beneath
 // them (§7: Escape closes the topmost layer first).
 func (s *screens) anyFloatLayerOpen() bool {
-	return s.dlg.anyOpen() || s.composer.start.dialog.IsOpen() || s.failure.closeDlg.dialog.IsOpen() ||
+	return s.dlg.anyOpen() || s.composer.draftOverlayOpen() || s.failure.closeDlg.dialog.IsOpen() ||
 		s.grid.arrangeMenu.IsOpen() || s.vaultGate.active(s.vault)
 }
 
@@ -418,6 +416,7 @@ func (s *screens) layout(gtx *layout.Context, env *kit.Env) {
 	s.layoutShell(gtx, env)
 	s.releaseTeamTopics(gtx)
 	s.pruneSlotEmptyStates()
+	s.closeDraftWhenMainMoved()
 }
 
 // layoutTranscript draws the transcript pane and, under it, the composer
@@ -436,6 +435,10 @@ func (s *screens) layoutSessionWithComposer(gtx *layout.Context, env *kit.Env, i
 func (s *screens) layoutSessionPane(gtx *layout.Context, env *kit.Env, id string, main, connected bool) {
 	w, h := gtx.Constraints.Max.X, gtx.Constraints.Max.Y
 	if main && id == "" {
+		if s.composer.draft.active {
+			s.composer.layoutDraftPane(env, gtx, s, connected)
+			return
+		}
 		s.layoutMainEmptyState(gtx, env)
 		return
 	}
@@ -449,7 +452,12 @@ func (s *screens) layoutSessionPane(gtx *layout.Context, env *kit.Env, id string
 	}
 	measure.Constraints.Min = image.Pt(measureWidth, 0)
 	measure.Constraints.Max.X = measureWidth
-	rowH := s.composer.measure(env, &measure, s, id) + boxHeight
+	var rowH int
+	if leadComposer {
+		rowH = s.composer.measureInner(env, &measure, s, id) + boxHeight
+	} else {
+		rowH = s.composer.measure(env, &measure, s, id)
+	}
 	pane := image.Pt(w, max(h-rowH, 0))
 
 	local := *gtx

@@ -25,6 +25,9 @@ type sessionView struct {
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
 	WorkspaceID   string `json:"workspace_id,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Effort        string `json:"effort,omitempty"`
+	RootName      string `json:"root_name,omitempty"`
 }
 
 // sessionsSnapshot is the topic's snapshot payload.
@@ -51,6 +54,8 @@ type Session struct {
 	// WorkspaceID names the workspace the session is bound to (Q-57); a
 	// created event does not carry it, the list and snapshot reads do.
 	WorkspaceID string
+	// Model, Effort and RootName record the session's profile and root name.
+	Model, Effort, RootName string
 	// CommandsRevision is the session's slash-command revision the last
 	// state change carried; the composer re-reads the commands when it
 	// advances (vendor-runtime §9). The snapshot and list reads carry none.
@@ -83,7 +88,7 @@ func (s *Sidebar) ApplySnapshot(payload []byte) error {
 		byID[v.SessionID] = &Session{
 			ID: v.SessionID, Vendor: v.Vendor, State: v.State,
 			WaitingReason: v.WaitingReason, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
-			WorkspaceID: v.WorkspaceID,
+			WorkspaceID: v.WorkspaceID, Model: v.Model, Effort: v.Effort, RootName: v.RootName,
 		}
 		order = append(order, v.SessionID)
 	}
@@ -96,12 +101,12 @@ func (s *Sidebar) ApplySnapshot(payload []byte) error {
 func (s *Sidebar) ApplyList(list client.SessionList) {
 	byID := make(map[string]*Session, len(list.Sessions))
 	order := make([]string, 0, len(list.Sessions))
-	for _, sess := range list.Sessions {
-		v := sess
+	for i := range list.Sessions {
+		v := &list.Sessions[i]
 		byID[v.ID] = &Session{
 			ID: v.ID, Vendor: v.Vendor, State: v.State,
 			WaitingReason: v.WaitingReason, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
-			WorkspaceID: v.WorkspaceID,
+			WorkspaceID: v.WorkspaceID, Model: v.Model, Effort: v.Effort, RootName: v.RootName,
 		}
 		order = append(order, v.ID)
 	}
@@ -154,4 +159,31 @@ func (s *Sidebar) Lookup(id string) (Session, bool) {
 		return Session{}, false
 	}
 	return *session, true
+}
+
+// Upsert inserts one session in the sidebar immediately (for example when
+// StartSession returns before the created topic frame arrives). A session the
+// sidebar already holds only takes the identity fields the caller knows: its
+// state, waiting reason and commands revision come from topic events that may
+// be newer than the start result.
+func (s *Sidebar) Upsert(sess *Session) {
+	if sess == nil || sess.ID == "" {
+		return
+	}
+	cur, ok := s.byID[sess.ID]
+	if !ok {
+		s.order = append(s.order, sess.ID)
+		copySess := *sess
+		s.byID[sess.ID] = &copySess
+		return
+	}
+	for dst, src := range map[*string]string{
+		&cur.Vendor: sess.Vendor, &cur.WorkspaceID: sess.WorkspaceID, &cur.Model: sess.Model,
+		&cur.Effort: sess.Effort, &cur.RootName: sess.RootName,
+		&cur.CreatedAt: sess.CreatedAt, &cur.UpdatedAt: sess.UpdatedAt,
+	} {
+		if src != "" {
+			*dst = src
+		}
+	}
 }

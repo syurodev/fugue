@@ -491,9 +491,9 @@ func TestResultWorkspacesAndWorkspaceFeedModelAndStartDialog(t *testing.T) {
 	if !ok || det.ConfigHash != "real-hash-2" || len(det.Diff) != 1 || det.Diff[0].NewValue != testApprovalFull {
 		t.Fatalf("model detail = %+v, %v; want real hash and diff", det, ok)
 	}
-	sc.composer.start.chooseWorkspace("w1", sc)
-	if got := sc.composer.start.rootName(sc); got != testRootAPI {
-		t.Fatalf("start dialog default root = %q, want api from shared model", got)
+	sc.openDraft("w1")
+	if got := sc.composer.draft.resolvedRootName(sc); got != testRootAPI {
+		t.Fatalf("draft default root = %q, want api from shared model", got)
 	}
 }
 

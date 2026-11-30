@@ -75,7 +75,7 @@ func (s *screens) reconcileWorkspaceDialogs() {
 	s.closeDialogIfStale(s.dlg.rmRoot.dialog, s.dlg.rmRoot.wsID, false, hasDetail)
 	s.closeDialogIfStale(s.dlg.policy.dialog, s.dlg.policy.wsID, false, hasDetail)
 	if s.composer != nil {
-		s.composer.start.reconcile(s)
+		s.reconcileDraft()
 	}
 }
 
@@ -98,6 +98,10 @@ func (s *screens) applyFolderPickerResults(results []folderpicker.Result) {
 		res := results[i]
 		if strings.HasPrefix(res.Tag, memoryPickerExportPrefix) || strings.HasPrefix(res.Tag, memoryPickerImportPrefix) {
 			s.handleMemoryPickerResult(res)
+			continue
+		}
+		if strings.HasPrefix(res.Tag, attachTagPrefix) {
+			s.attachPicked(res)
 			continue
 		}
 		switch {
@@ -149,13 +153,14 @@ func wsGroups(sessions []session.Session, workspaces []workspace.Summary) ([]wsG
 		groups = append(groups, wsGroup{ws: ws})
 	}
 	var other []session.Session
-	for _, sess := range sessions {
+	for idx := range sessions {
+		sess := &sessions[idx]
 		i, ok := byWS[sess.WorkspaceID]
 		if !ok {
-			other = append(other, sess)
+			other = append(other, *sess)
 			continue
 		}
-		groups[i].sessions = append(groups[i].sessions, sess)
+		groups[i].sessions = append(groups[i].sessions, *sess)
 	}
 	return groups, other
 }

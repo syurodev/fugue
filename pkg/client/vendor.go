@@ -58,6 +58,11 @@ type Capability struct {
 	VendorSlashCommands bool
 	DirectQuota         bool
 	ModelList           bool
+	Effort              bool
+	// ImageInput and FileInput say which attachments the vendor takes: an
+	// image, or a PDF it reads natively. Text files work for every vendor.
+	ImageInput bool
+	FileInput  bool
 }
 
 // FugueCommand is one `/fugue:` command of the host's registry: it runs at
@@ -181,9 +186,9 @@ func (c *Client) ResumeSession(ctx context.Context, commandID, sessionID, worksp
 // (vendor-runtime §9): a command is the whole prompt, and `/fugue:` input is
 // rejected before vendor dispatch. CommandID deduplicates the operation the
 // same way StartSession does.
-func (c *Client) Send(ctx context.Context, commandID, sessionID, text string) error {
+func (c *Client) Send(ctx context.Context, commandID, sessionID, text string, attachments ...Attachment) error {
 	_, err := vendorsv1connect.NewVendorServiceClient(c.hc, c.base).Send(ctx,
-		connect.NewRequest(&vendorsv1.SendRequest{CommandId: commandID, SessionId: sessionID, Text: text}))
+		connect.NewRequest(&vendorsv1.SendRequest{CommandId: commandID, SessionId: sessionID, Text: text, Attachments: attachmentsProto(attachments)}))
 	if err != nil {
 		return fmt.Errorf("send to the vendor session: %w", err)
 	}
@@ -192,9 +197,9 @@ func (c *Client) Send(ctx context.Context, commandID, sessionID, text string) er
 
 // Steer adds input to the session's running turn. A vendor without the steer
 // capability answers a typed rejection.
-func (c *Client) Steer(ctx context.Context, commandID, sessionID, text string) error {
+func (c *Client) Steer(ctx context.Context, commandID, sessionID, text string, attachments ...Attachment) error {
 	_, err := vendorsv1connect.NewVendorServiceClient(c.hc, c.base).Steer(ctx,
-		connect.NewRequest(&vendorsv1.SteerRequest{CommandId: commandID, SessionId: sessionID, Text: text}))
+		connect.NewRequest(&vendorsv1.SteerRequest{CommandId: commandID, SessionId: sessionID, Text: text, Attachments: attachmentsProto(attachments)}))
 	if err != nil {
 		return fmt.Errorf("steer the vendor session: %w", err)
 	}
@@ -289,6 +294,7 @@ func sessionFromProto(s *vendorsv1.VendorSession) Session {
 	return Session{
 		ID: s.GetSessionId(), Vendor: vendorString(s.GetVendor()), State: s.GetState(),
 		WaitingReason: s.GetWaitingReason(), CreatedAt: s.GetCreatedAt(), UpdatedAt: s.GetUpdatedAt(),
+		WorkspaceID: s.GetWorkspaceId(), Model: s.GetModel(), Effort: s.GetEffort(), RootName: s.GetRootName(),
 	}
 }
 
@@ -298,7 +304,8 @@ func capabilityFromProto(cap *vendorsv1.Capability) Capability {
 		PerRequestApproval: cap.GetPerRequestApproval(), BlockAllToolCalls: cap.GetBlockAllToolCalls(),
 		Interrupt: cap.GetInterrupt(), Steer: cap.GetSteer(), Resume: cap.GetResume(),
 		PartialDeltas: cap.GetPartialDeltas(), VendorSlashCommands: cap.GetVendorSlashCommands(),
-		DirectQuota: cap.GetDirectQuota(), ModelList: cap.GetModelList(),
+		DirectQuota: cap.GetDirectQuota(), ModelList: cap.GetModelList(), Effort: cap.GetEffort(),
+		ImageInput: cap.GetImageInput(), FileInput: cap.GetFileInput(),
 	}
 }
 
@@ -320,4 +327,20 @@ func vendorProto(name string) vendorsv1.Vendor {
 	default:
 		return vendorsv1.Vendor_VENDOR_UNSPECIFIED
 	}
+}
+
+// Attachment is one file sent with a prompt. The bytes are untrusted data; the
+// host validates the type and size.
+type Attachment struct {
+	Name      string
+	MediaType string
+	Data      []byte
+}
+
+func attachmentsProto(in []Attachment) []*vendorsv1.Attachment {
+	out := make([]*vendorsv1.Attachment, 0, len(in))
+	for i := range in {
+		out = append(out, &vendorsv1.Attachment{Name: in[i].Name, MediaType: in[i].MediaType, Data: in[i].Data})
+	}
+	return out
 }

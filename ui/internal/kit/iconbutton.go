@@ -34,6 +34,10 @@ const (
 	IconButtonGhost IconButtonVariant = iota // the default
 	IconButtonSecondary
 	IconButtonBordered
+	// IconButtonPrimaryRound is the circular primary action of a composer:
+	// Action fill and ActionFg glyph, the shape of Send and Stop. It reuses
+	// the primary button colors, so it adds no token.
+	IconButtonPrimaryRound
 )
 
 // IconButtonProps are the per-frame, caller-owned properties (UK-02).
@@ -49,6 +53,14 @@ type IconButtonProps struct {
 	Toggled        bool
 	Disabled       bool
 	NoSelectedFill bool
+	// Busy swaps the glyph for the spinner inside the same box and blocks
+	// activation, as Button's Busy does.
+	Busy bool
+	// IconFilled fills the glyph's closed outline, so IconSquare reads as the
+	// solid stop square.
+	IconFilled bool
+	// Round draws the box as a circle instead of the radius.md square.
+	Round bool
 	// FocusWash shows keyboard focus as the variant's hover wash instead of
 	// the §3.4 outer focus ring, for the app chrome buttons that sit on
 	// AppBg around the islands (Left Rail, Right Stripe, Top Bar, Status
@@ -62,7 +74,10 @@ type IconButtonProps struct {
 
 // IconButtonState is the long-lived state the caller keeps per logical
 // control (UK-02).
-type IconButtonState struct{ pressable }
+type IconButtonState struct {
+	pressable
+	spin Spinner
+}
 
 // NewIconButtonState builds the state for one icon button.
 func NewIconButtonState() *IconButtonState { return &IconButtonState{pressable: newPressable()} }
@@ -86,8 +101,12 @@ func (s *IconButtonState) Layout(env *Env, gtx *layout.Context, p *IconButtonPro
 		return false, errIconButtonName
 	}
 	side := s.Measure(env, gtx, p).Size
-	clicked, mv := s.begin(env, gtx, side, pressOpts{disabled: p.Disabled, toggled: p.Toggled})
+	clicked, mv := s.begin(env, gtx, side, pressOpts{disabled: p.Disabled, toggled: p.Toggled, busy: p.Busy})
 	look := iconButtonLookOf(env, p.Variant, p.Toggled, p.Disabled)
+	radius := gtx.Dp(theme.RadiusMD)
+	if p.Round || p.Variant == IconButtonPrimaryRound {
+		radius = side.Y / 2
+	}
 	if p.NoSelectedFill {
 		look.sel.A = 0
 	}
@@ -95,12 +114,20 @@ func (s *IconButtonState) Layout(env *Env, gtx *layout.Context, p *IconButtonPro
 	content := func(fg color.NRGBA) {
 		d := buttonIconSize(p.Size)
 		box := gtx.Dp(d)
-		err = drawIconAt(env, gtx, image.Pt((side.X-box)/2, (side.Y-box)/2), p.Icon, d, fg)
+		origin := image.Pt((side.X-box)/2, (side.Y-box)/2)
+		if p.Busy && !p.Disabled {
+			at(gtx, origin, func(gtx *layout.Context) { s.spin.Layout(env, gtx, box, fg) })
+			return
+		}
+		if p.IconFilled {
+			fillGlyphBox(gtx, origin, box, fg)
+		}
+		err = drawIconAt(env, gtx, origin, p.Icon, d, fg)
 	}
 	if p.FocusWash {
-		s.paintFocusWash(env, gtx, image.Rectangle{Max: side}, gtx.Dp(theme.RadiusMD), look, mv, content)
+		s.paintFocusWash(env, gtx, image.Rectangle{Max: side}, radius, look, mv, content)
 	} else {
-		s.paint(env, gtx, image.Rectangle{Max: side}, gtx.Dp(theme.RadiusMD), look, mv, content)
+		s.paint(env, gtx, image.Rectangle{Max: side}, radius, look, mv, content)
 	}
 	if err != nil {
 		return false, fmt.Errorf("draw the icon button: %w", err)
@@ -135,6 +162,9 @@ func iconButtonLookOf(env *Env, v IconButtonVariant, toggled, disabled bool) con
 		l.base, l.hover, l.fg = c.FillSoft, c.FillSoftHover, c.Fg
 	case IconButtonBordered:
 		l.border, l.hover, l.press, l.fg = c.BorderSubtle, c.FillSoft, c.FillSoftHover, c.Fg
+	case IconButtonPrimaryRound:
+		l.base, l.hover, l.press, l.fg, l.fgHover, l.ripple = c.Action, c.ActionHover, c.ActionPressed, c.ActionFg, c.ActionFg, c.RippleOnAction
+		l.ring = c.Action
 	}
 	if toggled {
 		l.fg = c.Fg
@@ -143,4 +173,12 @@ func iconButtonLookOf(env *Env, v IconButtonVariant, toggled, disabled bool) con
 		l = l.dim(theme.DisabledOpacity)
 	}
 	return l
+}
+
+// fillGlyphBox fills the rounded square a 24-grid glyph such as IconSquare
+// outlines, so the stroke and the fill read as one solid shape.
+func fillGlyphBox(gtx *layout.Context, origin image.Point, box int, c color.NRGBA) {
+	inset := box * 3 / 24
+	r := image.Rect(origin.X+inset, origin.Y+inset, origin.X+box-inset, origin.Y+box-inset)
+	fillLayer(gtx, r, box*2/24, c, 1)
 }

@@ -59,6 +59,8 @@ func playFakeVendor(args []string) bool {
 		fakeOut(`{"type":"system","subtype":"init","session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","tools":["Read"],"claude_code_version":"` +
 			fakeVendorVersion + `","model":"fake-model","permissionMode":"default","slash_commands":["clear","terminal","compact"],"terminal_slash_commands":["terminal"]}` + "\n")
 		scanner := bufio.NewScanner(os.Stdin)
+		// An attachment turns one user message into a line of many MiB.
+		scanner.Buffer(make([]byte, 0, 64*1024), 64<<20)
 		for scanner.Scan() {
 			fakeVendorLine(scanner.Text())
 		}

@@ -26,7 +26,6 @@ import (
 	tasksv1connect "github.com/syurodev/fugue/pkg/pb/fugue/tasks/v1/tasksv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1/transcriptv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
-	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/workitems/v1/workitemsv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/workspace/v1/workspacev1connect"
 )
@@ -211,10 +210,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 		&workspaceHandler{backend: backend},
 		connect.WithReadMaxBytes(app.WorkspaceConfigMaxBytes),
 	))
-	handler.Handle(vendorsv1connect.NewVendorServiceHandler(
-		&vendorHandler{backend: backend},
-		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),
-	))
+	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
 	handler.Handle(accountsv1connect.NewAccountServiceHandler(
 		&accountsHandler{backend: backend},
 		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),

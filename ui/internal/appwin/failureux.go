@@ -318,8 +318,8 @@ func (s *screens) openAccounts() {
 // close confirmation speaks about (DA-E08).
 func activeSessionCount(sessions []session.Session) int {
 	n := 0
-	for _, sess := range sessions {
-		if turnActive(sess.State) {
+	for i := range sessions {
+		if turnActive(sessions[i].State) {
 			n++
 		}
 	}
@@ -424,8 +424,8 @@ func (d *closeConfirmDialog) layout(env *kit.Env, gtx *layout.Context, sc *scree
 // number of waiting runs).
 func vaultWaitingCount(sessions []session.Session) int {
 	n := 0
-	for _, sess := range sessions {
-		if sess.State == stateWaiting && sess.WaitingReason == reasonVaultLocked {
+	for i := range sessions {
+		if sessions[i].State == stateWaiting && sessions[i].WaitingReason == reasonVaultLocked {
 			n++
 		}
 	}

@@ -22,31 +22,41 @@ import (
 // that gates the input. The screens themselves — sidebar, transcript,
 // layout — live in screens.go; both files are one screens type.
 
+// applyCommandsResult folds a session's command read into its model and, for
+// the draft's slash menu, into the last known list of its source.
+func (s *screens) applyCommandsResult(r session.Result) {
+	s.pendingCommands[r.Session] = false
+	cmds, ok := s.commands[r.Session]
+	if !ok {
+		cmds = &session.Commands{}
+		s.commands[r.Session] = cmds
+	}
+	cmds.ApplyList(r.Commands)
+	if r.Err != nil {
+		s.fail(fmt.Errorf("read the commands: %w", r.Err))
+		return
+	}
+	if sess, known := s.sidebar.Lookup(r.Session); known {
+		s.composer.rememberCommands(sess, r.Commands)
+	}
+}
+
 // applyComposerResult folds one composer read into the screens: the open
 // session's slash commands, the vendors' capabilities, and the workspace model
 // reads that feed both the sidebar and the start dialog.
 func (s *screens) applyComposerResult(r session.Result) {
 	switch r.Kind {
 	case session.ResultCommands:
-		s.pendingCommands[r.Session] = false
-		cmds, ok := s.commands[r.Session]
-		if !ok {
-			cmds = &session.Commands{}
-			s.commands[r.Session] = cmds
-		}
-		cmds.ApplyList(r.Commands)
-		if r.Err != nil {
-			s.fail(fmt.Errorf("read the commands: %w", r.Err))
-		}
+		s.applyCommandsResult(r)
 	case session.ResultProbe:
 		s.pendingProbe = false
-		s.composer.applyProbes(r.Probes)
+		s.composer.applyProbeResult(r.Probes, r.Err)
+		s.refreshDraftDefaults()
 		s.failure.applyProbe(r.Probes, r.Err)
 		if r.Err != nil {
 			s.fail(fmt.Errorf("probe the vendors: %w", r.Err))
 		}
 	case session.ResultWorkspaces:
-		s.pendingWorkspaces = false
 		if r.Err != nil {
 			s.fail(fmt.Errorf("list the workspaces: %w", r.Err))
 			return
@@ -56,6 +66,7 @@ func (s *screens) applyComposerResult(r session.Result) {
 		s.reconcileWorkspaceDialogs()
 	case session.ResultWorkspace:
 		if r.Err != nil {
+			s.disarmWorkspaceRead(r.WorkspaceID, r.Generation)
 			s.fail(fmt.Errorf("read the workspace: %w", r.Err))
 			return
 		}
@@ -65,7 +76,7 @@ func (s *screens) applyComposerResult(r session.Result) {
 		if s.workspaces.Generation(det.ID) == r.Generation {
 			delete(s.wsDetailReq, det.ID)
 		}
-		s.composer.start.reconcile(s)
+		s.reconcileDraft()
 		s.armViewerRead()
 	case session.ResultSessions, session.ResultPage, session.ResultItem:
 		// The list, page, and item-detail reads fold in applyResult.
@@ -116,12 +127,7 @@ func workspaceDetailFromClient(w *client.Workspace) *workspace.Detail {
 func (s *screens) applyPostResult(p session.PostResult) {
 	switch p.Kind {
 	case session.PostStart:
-		if p.Err != nil {
-			s.composer.start.startPosted(p.Err)
-			return
-		}
-		s.lastStarted = p.Started
-		s.composer.start.startPosted(nil)
+		s.composer.draftStartPosted(s, p)
 	case session.PostResume:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()
@@ -141,6 +147,9 @@ func (s *screens) applyPostResult(p session.PostResult) {
 			st.area.SetText(p.Text)
 			st.area.MoveCaretToEnd()
 		}
+		if len(st.attach.items) == 0 {
+			st.attach.restore(p.Attachments)
+		}
 	case session.PostInterrupt, session.PostClose:
 		if p.Err != nil {
 			s.composer.stateFor(p.Session).lastErr = p.Err.Error()
@@ -151,6 +160,9 @@ func (s *screens) applyPostResult(p session.PostResult) {
 // connected reports the manager's connection state and whether the host is
 // reachable, which disables the composer while it is not.
 func (s *screens) connected() bool {
+	if s.hostState != "" {
+		return s.hostState == hostconn.StateConnected
+	}
 	state, _ := s.m.State()
 	return state == hostconn.StateConnected
 }
@@ -170,9 +182,6 @@ func (s *screens) commandsFor(id string) *session.Commands {
 // menu shows as loading.
 func (s *screens) commandsPending(id string) bool { return s.pendingCommands[id] }
 
-// workspacesPending reports the start flow's workspace list read in flight.
-func (s *screens) workspacesPending() bool { return s.pendingWorkspaces }
-
 // requestCommands reads a session's commands once per trigger.
 func (s *screens) requestCommands(id string) {
 	if s.pendingCommands[id] {
@@ -182,13 +191,12 @@ func (s *screens) requestCommands(id string) {
 	s.fetcher.RequestCommands(id)
 }
 
-// requestWorkspaces reads the workspace list once per trigger.
-func (s *screens) requestWorkspaces() {
-	if s.pendingWorkspaces {
-		return
+// disarmWorkspaceRead clears the in-flight mark of a failed detail read so the
+// next requestWorkspace re-reads instead of waiting on an answer that is gone.
+func (s *screens) disarmWorkspaceRead(id string, gen uint64) {
+	if armed, ok := s.wsDetailReq[id]; ok && armed == gen {
+		delete(s.wsDetailReq, id)
 	}
-	s.pendingWorkspaces = true
-	s.wsReads.RequestWorkspaces()
 }
 
 // requestWorkspace reads one workspace's detail if no read at the current
@@ -212,7 +220,9 @@ func (s *screens) probeMissingVendors() {
 	if s.pendingProbe {
 		return
 	}
-	for _, sess := range s.sidebar.List() {
+	sessions := s.sidebar.List()
+	for i := range sessions {
+		sess := &sessions[i]
 		if sess.Vendor != "" && !s.composer.knowsVendor(sess.Vendor) {
 			s.pendingProbe = true
 			s.fetcher.RequestProbe()
@@ -228,8 +238,9 @@ func (s *screens) probeMissingVendors() {
 // session again reopens it.
 func (s *screens) prune() {
 	known := map[string]bool{}
-	for _, sess := range s.sidebar.List() {
-		known[sess.ID] = true
+	sessions := s.sidebar.List()
+	for i := range sessions {
+		known[sessions[i].ID] = true
 	}
 	s.releaseSlotSessions(known)
 	if !known[s.open] {

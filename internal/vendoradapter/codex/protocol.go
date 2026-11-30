@@ -1,6 +1,12 @@
 package codex
 
-import "encoding/json"
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+
+	"github.com/syurodev/fugue/internal/vendor"
+)
 
 // JSON-RPC methods used by the Codex adapter (matched against the pinned 0.167.0 schema).
 const (
@@ -139,6 +145,51 @@ type UserInputElement struct {
 	Type         string            `json:"type"`
 	Text         string            `json:"text"`
 	TextElements []json.RawMessage `json:"text_elements"`
+	// URL is the data URL of an image element; only "image" elements carry it.
+	URL string `json:"-"`
+}
+
+// MarshalJSON writes an image element as {type, url} and any other element as
+// the text shape, so the text input the app-server already accepts is byte for
+// byte what it was.
+func (e UserInputElement) MarshalJSON() ([]byte, error) {
+	var v any = struct {
+		Type         string            `json:"type"`
+		Text         string            `json:"text"`
+		TextElements []json.RawMessage `json:"text_elements"`
+	}{e.Type, e.Text, e.TextElements}
+	if e.Type == "image" {
+		v = struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		}{e.Type, e.URL}
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("encode a codex input element: %w", err)
+	}
+	return raw, nil
+}
+
+// NewImageInput constructs an image element from a base64 data URL.
+func NewImageInput(mediaType string, data []byte) UserInputElement {
+	return UserInputElement{
+		Type: "image",
+		URL:  "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data),
+	}
+}
+
+// NewUserInput builds the input elements of one prompt: the text, when there is
+// any, then each image.
+func NewUserInput(text string, atts []vendor.Attachment) []UserInputElement {
+	out := make([]UserInputElement, 0, 1+len(atts))
+	if text != "" {
+		out = append(out, NewTextInput(text))
+	}
+	for i := range atts {
+		out = append(out, NewImageInput(atts[i].MediaType, atts[i].Data))
+	}
+	return out
 }
 
 // NewTextInput constructs a single text UserInputElement.

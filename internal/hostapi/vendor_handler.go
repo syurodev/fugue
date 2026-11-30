@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"net/http"
 
 	"connectrpc.com/connect"
 
@@ -59,7 +60,8 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: c.PerRequestApproval, BlockAllToolCalls: c.BlockAllToolCalls, Interrupt: c.Interrupt,
 				Steer: c.Steer, Resume: c.Resume, PartialDeltas: c.PartialDeltas, VendorSlashCommands: c.VendorSlashCommands,
-				DirectQuota: c.DirectQuota, ModelList: c.ModelList,
+				DirectQuota: c.DirectQuota, ModelList: c.ModelList, Effort: c.Effort,
+				ImageInput: c.ImageInput, FileInput: c.FileInput,
 			},
 		})
 	}
@@ -82,14 +84,14 @@ func (h *vendorHandler) StartSession(ctx context.Context, req *connect.Request[v
 }
 
 func (h *vendorHandler) Send(ctx context.Context, req *connect.Request[vendorsv1.SendRequest]) (*connect.Response[vendorsv1.SendResponse], error) {
-	if err := h.input(ctx, false, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text}); err != nil {
+	if err := h.input(ctx, false, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text, Attachments: vendorAttachments(req.Msg.Attachments)}); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&vendorsv1.SendResponse{}), nil
 }
 
 func (h *vendorHandler) Steer(ctx context.Context, req *connect.Request[vendorsv1.SteerRequest]) (*connect.Response[vendorsv1.SteerResponse], error) {
-	if err := h.input(ctx, true, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text}); err != nil {
+	if err := h.input(ctx, true, app.VendorInput{CommandID: req.Msg.CommandId, SessionID: req.Msg.SessionId, Text: req.Msg.Text, Attachments: vendorAttachments(req.Msg.Attachments)}); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&vendorsv1.SteerResponse{}), nil
@@ -242,7 +244,34 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 	return &vendorsv1.VendorSession{
 		SessionId: v.ID, Vendor: protoVendor(v.Vendor), State: v.State, WaitingReason: v.WaitingReason,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, WorkspaceId: v.WorkspaceID,
+		Model: v.Model, Effort: v.Effort, RootName: v.RootName,
 	}
 }
 
 var _ vendorsv1connect.VendorServiceHandler = (*vendorHandler)(nil)
+
+// vendorAttachments maps the wire attachments onto the host's. The bytes are
+// untrusted data; the service checks them before anything uses them.
+func vendorAttachments(in []*vendorsv1.Attachment) []app.VendorAttachment {
+	out := make([]app.VendorAttachment, 0, len(in))
+	for _, a := range in {
+		out = append(out, app.VendorAttachment{Name: a.GetName(), MediaType: a.GetMediaType(), Data: a.GetData()})
+	}
+	return out
+}
+
+// vendorServiceRoute mounts the vendor service with two read limits: Send and
+// Steer may carry attachments and get app.VendorInputMaxBytes, every other
+// vendor procedure keeps app.VendorRequestMaxBytes. Connect's read limit is
+// per handler, so the service is built twice and the path picks one.
+func vendorServiceRoute(h *vendorHandler) (string, http.Handler) {
+	path, small := vendorsv1connect.NewVendorServiceHandler(h, connect.WithReadMaxBytes(app.VendorRequestMaxBytes))
+	_, large := vendorsv1connect.NewVendorServiceHandler(h, connect.WithReadMaxBytes(app.VendorInputMaxBytes))
+	return path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == vendorsv1connect.VendorServiceSendProcedure || r.URL.Path == vendorsv1connect.VendorServiceSteerProcedure {
+			large.ServeHTTP(w, r)
+			return
+		}
+		small.ServeHTTP(w, r)
+	})
+}

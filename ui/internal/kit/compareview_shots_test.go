@@ -53,5 +53,5 @@ func renderCompareViewShot(t *testing.T, win *headless.Window, spec kitShotSpec)
 
 func TestCompareViewShotsRender(t *testing.T) {
 	t.Parallel()
-	verifyKitShotSet(t, "compareview", 640, 320, renderCompareViewShot)
+	verifyKitShotSet(t, "compareview", 320, renderCompareViewShot)
 }

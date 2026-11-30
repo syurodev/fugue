@@ -192,6 +192,8 @@ func (v *fileViewer) apply(res *fileResult) {
 		v.code = mdview.NewCodeBlockState()
 		v.code.Expanded = true
 		v.scrollPending = v.line > 0
+	case fileOpMentionList, fileOpMentionIgnore, fileOpAttach:
+		// The composer's reads are routed to it, never to the viewer.
 	case fileOpList:
 		v.entries = res.Entries
 		v.entryClicks = make(map[string]*widget.Clickable, len(res.Entries))

@@ -79,6 +79,7 @@ const (
 	compEmptyState
 	compFilterBar
 	compCompareView
+	compComposerChip
 )
 
 // cell identifies one matrix cell of the inventory (UK-E03).
@@ -92,7 +93,7 @@ type cell struct {
 // The fixed tables of the matrices.
 const (
 	numVariants     = 5
-	numIconVariants = 3
+	numIconVariants = 4
 	numSizes        = 4
 	numStates       = 6
 )
@@ -101,7 +102,10 @@ const (
 func buttonVariantNames() []string {
 	return []string{"secondary (default)", "primary", "bordered", "ghost", "danger"}
 }
-func iconVariantNames() []string { return []string{"ghost (default)", "secondary", "bordered"} }
+
+func iconVariantNames() []string {
+	return []string{"ghost (default)", "secondary", "bordered", "primary round"}
+}
 
 // pages owns the components, the nav and the per-frame recordings.
 type pages struct {
@@ -128,6 +132,7 @@ type pages struct {
 	tf       tabsFeedbackPage
 	fb       filterBarPage
 	cv       compareViewPage
+	cc       composerChipPage
 	nav      []*kit.ButtonState
 	// runs are the page-level text runs and ctl the control boxes of the
 	// frame, in window coordinates; ctlRuns are the runs drawn inside a
@@ -168,6 +173,7 @@ func newPages(env *kit.Env) *pages {
 	p.tf = newTabsFeedbackPage()
 	p.fb = newFilterBarPage()
 	p.cv = newCompareViewPage()
+	p.cc = newComposerChipPage()
 	for range pageNames() {
 		p.nav = append(p.nav, kit.NewButtonState())
 	}

@@ -188,8 +188,7 @@ func (s *screens) refreshVisibleTranscripts() {
 }
 
 // applySessionEvent applies one vendor-sessions event. A created event
-// carries no vendor or timestamps; the list read names them. The session the
-// composer just started opens as soon as its created event names it.
+// carries no vendor or timestamps; the list read names them.
 func (s *screens) applySessionEvent(eventType string, payload []byte) {
 	if err := s.sidebar.ApplyEvent(eventType, payload); err != nil {
 		s.fail(err)
@@ -198,12 +197,6 @@ func (s *screens) applySessionEvent(eventType string, payload []byte) {
 	switch eventType {
 	case session.EventSessionCreated:
 		s.fetcher.RequestSessions()
-		if s.lastStarted != "" {
-			if _, ok := s.sidebar.Lookup(s.lastStarted); ok {
-				s.openSession(s.lastStarted)
-				s.lastStarted = ""
-			}
-		}
 	case session.EventSessionStateChanged:
 		// The state change carries the commands revision; a list older than
 		// what the topic announces is re-read for the open session (§9).

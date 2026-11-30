@@ -346,7 +346,7 @@ func (s *screens) layoutMainEmptyStateDims(gtx *layout.Context, env *kit.Env) im
 		})
 		s.fail(err)
 		if ev.PrimaryClicked {
-			s.composer.start.open(s)
+			s.openDraft("")
 		}
 		off := box.Constraints.Max.Sub(dims.Size).Div(2)
 		childRect = image.Rectangle{Min: off, Max: off.Add(dims.Size)}

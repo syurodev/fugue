@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -12,9 +10,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
-	"github.com/syurodev/fugue/internal/vendoradapter/agy"
-	"github.com/syurodev/fugue/internal/vendoradapter/claude"
-	"github.com/syurodev/fugue/internal/vendoradapter/codex"
 	"github.com/syurodev/fugue/internal/vendorstore"
 	"github.com/syurodev/fugue/internal/workspace"
 )
@@ -28,6 +23,10 @@ const (
 	VendorUnaryLimit     = 5 * time.Second
 	// VendorRequestMaxBytes bounds one vendor RPC request on the wire.
 	VendorRequestMaxBytes = 1 << 20
+	// VendorInputMaxBytes bounds a Send or Steer request: every attachment of
+	// the turn plus headroom for the prompt text and framing. It applies to those
+	// two procedures only.
+	VendorInputMaxBytes = vendor.MaxAttachmentTotalBytes + 1<<20
 )
 
 // Supported vendor names in stage A (F9.5 Claude, F9.7 Codex, F9.8a Antigravity).
@@ -61,6 +60,10 @@ type VendorSessionView struct {
 	// WorkspaceID names the workspace the session is bound to at creation
 	// (Q-57), which the app's sidebar groups sessions by (F10.14).
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	// RootName names the workspace root the session runs in, never a path.
+	RootName string `json:"root_name,omitempty"`
 }
 
 // VendorProbeView is one probe result without path or credential material.
@@ -83,8 +86,16 @@ type ResumeVendorSession struct {
 	Profile                                     VendorProfile
 }
 
+// VendorAttachment is one file sent with a prompt.
+type VendorAttachment = vendor.Attachment
+
 // VendorInput is one Send or Steer command.
-type VendorInput struct{ CommandID, SessionID, Text string }
+type VendorInput struct {
+	CommandID, SessionID, Text string
+	// Attachments are the files sent with the prompt: untrusted data the
+	// service checks, then inlines (text) or hands to the adapter (images, PDFs).
+	Attachments []VendorAttachment
+}
 
 // VendorStop is one Interrupt or Close command.
 type VendorStop struct{ CommandID, SessionID string }
@@ -307,11 +318,19 @@ func (s *VendorService) input(ctx context.Context, principal, kind string, cmd V
 	if commandErr := fugueCommandError(cmd.Text); commandErr != nil {
 		return commandErr
 	}
+	if attErr := vendor.CheckAttachments(cmd.Attachments); attErr != nil {
+		return errcode.Wrap(errcode.CodeOf(attErr), "check attachments", attErr)
+	}
+	input := vendor.Input{
+		Text:        cmd.Text + vendor.InlineText(cmd.Attachments),
+		Origin:      vendor.OriginUser,
+		Attachments: vendor.NativeAttachments(cmd.Attachments),
+	}
 	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, VendorUnaryLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
-		return VendorSessionView{}, publicVendorError(deliver(opCtx, cmd.SessionID, vendor.Input{Text: cmd.Text, Origin: vendor.OriginUser}))
+		return VendorSessionView{}, publicVendorError(deliver(opCtx, cmd.SessionID, input))
 	})
 	return err
 }
@@ -434,67 +453,4 @@ func authorizeVendor(principal string) error {
 		return errcode.New(errcode.PermissionDenied, "only local principals may use vendor sessions")
 	}
 	return nil
-}
-
-// validateVendorProfile reuses the vetted adapter profile allowlist, so a value
-// that would not reach argv or RPC never reaches spawn either. The value is
-// never echoed back.
-func validateVendorProfile(profile VendorProfile) error {
-	return validateVendorProfileFor(VendorClaude, profile)
-}
-
-func validateVendorProfileFor(vendorName string, profile VendorProfile) error {
-	spec := &vendor.StartSpec{Model: profile.Model, Effort: profile.Effort, ResumeSessionID: profile.ResumeSessionID}
-	switch vendorName {
-	case VendorCodex:
-		if _, err := codex.BuildArgv(codex.DefaultBinary, spec); err != nil {
-			return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
-		}
-		return nil
-	case VendorAGY:
-		if _, err := agy.BuildArgv(agy.DefaultBinary, spec); err != nil {
-			return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
-		}
-		return nil
-	default:
-		if _, err := claude.BuildArgv(claude.DefaultBinary, spec); err != nil {
-			return errcode.New(errcode.VendorInvalidProfile, "a session profile value is not allowed")
-		}
-		return nil
-	}
-}
-
-func vendorSessionView(info *vendorstore.Session) VendorSessionView {
-	return VendorSessionView{
-		ID: info.ID, Vendor: info.Vendor, State: info.State, WaitingReason: info.WaitingReason,
-		CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, WorkspaceID: info.WorkspaceID,
-	}
-}
-
-// publicVendorError maps actor, store and adapter failures onto typed public
-// codes with fixed messages; nothing from the vendor process passes through.
-func publicVendorError(err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, vendorstore.ErrSessionNotFound):
-		return errcode.New(errcode.VendorSessionNotFound, "the vendor session is not live")
-	case errors.Is(err, ErrVendorSessionCapacity):
-		// The typed capacity error rides as the cause so the Host API can
-		// carry its counts in the error detail; they are plain numbers.
-		return errcode.Wrap(errcode.VendorCapacity, "the host already runs the maximum number of vendor sessions", err)
-	case errors.Is(err, vendor.ErrTurnNotRunning):
-		return errcode.New(errcode.VendorTurnNotActive, "no vendor turn is running")
-	}
-	code := errcode.CodeOf(err)
-	switch {
-	case strings.HasPrefix(string(code), "vendor.") || strings.HasPrefix(string(code), "workspace."):
-		return err
-	case code == errcode.FailedPrecondition:
-		return errcode.New(errcode.VendorSessionState, "the vendor session state does not allow the operation")
-	case code.IsPublic():
-		return errcode.New(code, "the vendor session operation failed")
-	default:
-		return errcode.New(errcode.Internal, "the vendor session operation failed")
-	}
 }

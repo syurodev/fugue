@@ -150,5 +150,8 @@ func Capability() vendor.Capability {
 		VendorSlashCommands: true,
 		DirectQuota:         false,
 		ModelList:           true,
+		Effort:              true,
+		ImageInput:          true,
+		FileInput:           true,
 	}
 }

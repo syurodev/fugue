@@ -12,11 +12,11 @@ import (
 	"github.com/syurodev/fugue/ui/internal/glwin"
 )
 
-// TestRegenerateStartCapacityShots writes the FUG-55 refusal screenshots
-// under testdata/shots:
+// TestRegenerateDraftComposerShots writes the FUG-121 draft chat, model
+// popover, effort menu, and refused start screenshots under testdata/shots:
 //
-//	go test -race -tags regenerate ./internal/appwin -run TestRegenerateStartCapacityShots
-func TestRegenerateStartCapacityShots(t *testing.T) {
+//	go test -race -tags regenerate ./internal/appwin -run TestRegenerateDraftComposerShots
+func TestRegenerateDraftComposerShots(t *testing.T) {
 	t.Parallel()
 	win, err := glwin.Open(shotWindowW, shotWindowH)
 	if err != nil {
@@ -26,8 +26,8 @@ func TestRegenerateStartCapacityShots(t *testing.T) {
 	if err := os.MkdirAll(outDir, 0o750); err != nil {
 		t.Fatalf("create shots dir: %v", err)
 	}
-	for _, spec := range startRefusedShotSpecs() {
-		img := renderAppShot(t, win, spec, startRefusedScreens(t, ""))
+	for _, spec := range draftShotSpecs() {
+		img := renderAppShot(t, win, spec, buildDraftShotScreens(t, spec.scene))
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
 			t.Fatalf("encode %s: %v", spec.name, err)

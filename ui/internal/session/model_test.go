@@ -31,13 +31,13 @@ func TestSessionListAppliesSnapshotThenLiveChanges(t *testing.T) {
 func applySnapshotFixture(t *testing.T, s *Sidebar) {
 	t.Helper()
 	snap := []byte(`{"sessions":[
-		{"session_id":"s1","vendor":"claude","state":"running","created_at":"t1","updated_at":"t1"},
+		{"session_id":"s1","vendor":"claude","state":"running","created_at":"t1","updated_at":"t1","workspace_id":"w1","model":"claude-opus-4","effort":"high","root_name":"main"},
 		{"session_id":"s2","vendor":"claude","state":"waiting_input","waiting_reason":"approval","created_at":"t2","updated_at":"t2"}]}`)
 	if err := s.ApplySnapshot(snap); err != nil {
 		t.Fatal(err)
 	}
 	list := s.List()
-	if len(list) != 2 || list[0].ID != "s1" || list[1].State != "waiting_input" {
+	if len(list) != 2 || list[0].ID != "s1" || list[0].Model != "claude-opus-4" || list[0].Effort != "high" || list[0].RootName != "main" || list[1].State != "waiting_input" {
 		t.Fatalf("list after snapshot = %+v", list)
 	}
 }
@@ -289,5 +289,33 @@ func TestTranscriptRecordsAnUnprovedStop(t *testing.T) {
 	}
 	if err := m.ApplyEvent(EventTranscriptState, 9, []byte{0xff}); err == nil {
 		t.Fatal("a state event the host did not write was accepted")
+	}
+}
+
+const (
+	upsertRoot    = "main"
+	upsertRunning = "running"
+)
+
+// TestSidebarUpsertKeepsNewerTopicState pins that a start result landing after
+// a topic event only fills identity fields and never rewinds the state.
+func TestSidebarUpsertKeepsNewerTopicState(t *testing.T) {
+	t.Parallel()
+	sb := NewSidebar()
+	sb.Upsert(&Session{ID: "s1", State: upsertRunning, WaitingReason: "approval", CommandsRevision: 7})
+	sb.Upsert(&Session{ID: "s1", Vendor: "claude", State: "starting", WorkspaceID: "w1", Model: "m", RootName: upsertRoot})
+
+	got, ok := sb.Lookup("s1")
+	if !ok {
+		t.Fatal("session missing after upsert")
+	}
+	if got.State != upsertRunning || got.WaitingReason != "approval" || got.CommandsRevision != 7 {
+		t.Fatalf("state fields clobbered: %+v", got)
+	}
+	if got.Vendor != "claude" || got.WorkspaceID != "w1" || got.Model != "m" || got.RootName != upsertRoot {
+		t.Fatalf("identity fields not merged: %+v", got)
+	}
+	if n := len(sb.List()); n != 1 {
+		t.Fatalf("list has %d rows, want 1", n)
 	}
 }

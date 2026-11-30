@@ -45,9 +45,11 @@ func kitShotSpecs(prefix string) []kitShotSpec {
 	return specs
 }
 
-func verifyKitShotSet(t *testing.T, prefix string, width, height int, render func(*testing.T, *headless.Window, kitShotSpec) *image.RGBA) {
+const kitShotWidth = 640
+
+func verifyKitShotSet(t *testing.T, prefix string, height int, render func(*testing.T, *headless.Window, kitShotSpec) *image.RGBA) {
 	t.Helper()
-	win, err := glwin.Open(width, height)
+	win, err := glwin.Open(kitShotWidth, height)
 	if err != nil {
 		t.Fatalf("open headless window: %v", err)
 	}
@@ -129,10 +131,10 @@ func renderFilterBarPopoverShot(t *testing.T, win *headless.Window, spec kitShot
 
 func TestFilterBarShotsRender(t *testing.T) {
 	t.Parallel()
-	verifyKitShotSet(t, "filterbar", 640, 120, renderFilterBarShot)
+	verifyKitShotSet(t, "filterbar", 120, renderFilterBarShot)
 }
 
 func TestFilterBarPopoverShotsRender(t *testing.T) {
 	t.Parallel()
-	verifyKitShotSet(t, "filterbar-popover", 640, 360, renderFilterBarPopoverShot)
+	verifyKitShotSet(t, "filterbar-popover", 360, renderFilterBarPopoverShot)
 }

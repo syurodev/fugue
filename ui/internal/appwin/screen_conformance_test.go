@@ -4,7 +4,6 @@ import (
 	"image"
 	"testing"
 
-	"gioui.org/io/event"
 	"gioui.org/layout"
 
 	"github.com/syurodev/fugue/pkg/client"
@@ -18,74 +17,11 @@ func TestStartFlowEffortUnselectedSendsVendorDefault(t *testing.T) {
 	t.Parallel()
 	assertEffortOptions(t)
 
-	fx := newComposerFixture(t, stateReady, client.Capability{})
-	f := fx.c.start
-	if f.effortSel != "" || f.effortValue() != "" || f.dirty() {
-		t.Fatalf("initial startFlow state = (sel:%q val:%q dirty:%v), want empty/clean", f.effortSel, f.effortValue(), f.dirty())
-	}
-
-	assertEffortPlaceholderRun(t, f)
-
-	f.effortSel = effortDefaultID
-	if f.effortValue() != "" || f.dirty() {
-		t.Fatalf("effortDefaultID state = (val:%q dirty:%v), want empty/clean", f.effortValue(), f.dirty())
-	}
-
-	assertStartSubmitsEmptyEffort(t, fx)
-}
-
-func assertEffortOptions(t *testing.T) {
-	t.Helper()
-	opts := effortOptions()
-	if len(opts) == 0 || opts[0].ID != effortDefaultID || opts[0].Label != labelVendorDefault {
-		t.Fatalf("effortOptions()[0] = %+v, want {ID:%q Label:%q}", opts[0], effortDefaultID, labelVendorDefault)
-	}
-	for _, opt := range opts {
-		if opt.ID == "" {
-			t.Fatalf("effortOptions() contains empty ID option %+v; Select treats empty ID as unset", opt)
-		}
-	}
-}
-
-func assertEffortPlaceholderRun(t *testing.T, f *startFlow) {
-	t.Helper()
-	h := newFrameRunner(t)
-	var runs []image.Rectangle
-	h.env.RunRecorder = func(r image.Rectangle) { runs = append(runs, r) }
-
-	const colW = 400
-	var boxDims layout.Dimensions
-	h.frame(t, image.Pt(colW, 200), func(gtx *layout.Context) {
-		f.layEffort(h.env, func(_ event.Tag, draw func(*layout.Context) (layout.Dimensions, error)) {
-			local := *gtx
-			local.Constraints.Min.X = colW
-			var err error
-			boxDims, err = draw(&local)
-			if err != nil {
-				t.Fatalf("layEffort draw: %v", err)
-			}
-		})
-	})
-	if boxDims.Size.X != colW {
-		t.Fatalf("effort select width = %d, want column width %d", boxDims.Size.X, colW)
-	}
-	for _, r := range runs {
-		// Label sits at y=0; placeholder text run sits inside the control box below the label.
-		if r.Min.Y > 0 && r.Dx() > 0 && r.Dy() > 0 {
-			return
-		}
-	}
-	t.Fatalf("effort select with unset value produced no placeholder text run inside box (runs=%v)", runs)
-}
-
-func assertStartSubmitsEmptyEffort(t *testing.T, fx *composerFixture) {
-	t.Helper()
-	f := fx.c.start
+	fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
 	fx.sc.applyResult(session.Result{
 		Kind:       session.ResultWorkspaces,
 		Workspaces: []client.WorkspaceSummary{{ID: testWorkspace, Name: testBackend, ConfigRevision: 1}},
 	})
-	f.chooseWorkspace(testWorkspace, fx.sc)
 	fx.sc.applyResult(session.Result{
 		Kind: session.ResultWorkspace,
 		Workspace: client.Workspace{
@@ -93,11 +29,29 @@ func assertStartSubmitsEmptyEffort(t *testing.T, fx *composerFixture) {
 			Roots: []client.WorkspaceRoot{{Name: testMainRoot, Path: "/repo", Access: "rw"}},
 		},
 	})
-	f.effortSel = ""
-	f.submit(fx.sc, fx.c)
+	fx.sc.openDraft(testWorkspace)
+	d := fx.c.draft
+	if d.effort != "" {
+		t.Fatalf("initial draft effort = %q, want empty (Auto)", d.effort)
+	}
+	d.area.SetText("hello")
+	fx.c.submitDraft(fx.sc)
 	calls := fx.awaitWrite()
 	if len(calls) != 1 || calls[0].effort != "" {
 		t.Fatalf("submitted start calls = %+v, want Effort == %q (vendor default)", calls, "")
+	}
+}
+
+func assertEffortOptions(t *testing.T) {
+	t.Helper()
+	opts := effortSegments()
+	if len(opts) != 6 || opts[0].ID != "" || opts[0].Label != "Auto" {
+		t.Fatalf("effortSegments()[0] = %+v, want Auto with the empty (vendor default) id", opts[0])
+	}
+	for _, opt := range opts[1:] {
+		if opt.ID == "" {
+			t.Fatalf("effortSegments() holds a second empty id %+v", opt)
+		}
 	}
 }
 

@@ -129,6 +129,9 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	if err := vendor.ValidateInput(in); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.InvalidArgument, "validate input", err)
 	}
+	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
+	}
 	slashCall, isSlash, err := ParseSlashCommand(in.Text)
 	if err != nil {
 		return vendor.TurnRef{}, err
@@ -138,7 +141,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 		return vendor.TurnRef{}, errcode.Wrap(errcode.Internal, "generate turn id", err)
 	}
 
-	method, params, err := s.buildTurnRequest(in.Text, slashCall, isSlash)
+	method, params, err := s.buildTurnRequest(&in, slashCall, isSlash)
 	if err != nil {
 		return vendor.TurnRef{}, err
 	}
@@ -172,7 +175,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	return vendor.TurnRef{ID: turnID}, nil
 }
 
-func (s *Session) buildTurnRequest(text string, slashCall SlashCommandCall, isSlash bool) (string, any, error) {
+func (s *Session) buildTurnRequest(in *vendor.Input, slashCall SlashCommandCall, isSlash bool) (string, any, error) {
 	s.mu.Lock()
 	threadID := s.threadID
 	model := s.model
@@ -181,7 +184,7 @@ func (s *Session) buildTurnRequest(text string, slashCall SlashCommandCall, isSl
 	if !isSlash {
 		return MethodTurnStart, TurnStartParams{
 			ThreadID: threadID,
-			Input:    []UserInputElement{NewTextInput(text)},
+			Input:    NewUserInput(in.Text, in.Attachments),
 			Model:    model,
 		}, nil
 	}
@@ -218,6 +221,9 @@ func (s *Session) Steer(ctx context.Context, turn vendor.TurnRef, in vendor.Inpu
 	if err := vendor.ValidateInput(in); err != nil {
 		return errcode.Wrap(errcode.InvalidArgument, "validate steer input", err)
 	}
+	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+		return errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
+	}
 	s.mu.Lock()
 	if s.state == stateClosed {
 		s.mu.Unlock()
@@ -234,7 +240,7 @@ func (s *Session) Steer(ctx context.Context, turn vendor.TurnRef, in vendor.Inpu
 	frame, err := s.callRPC(ctx, MethodTurnSteer, TurnSteerParams{
 		ThreadID:       threadID,
 		ExpectedTurnID: expectedTurnID,
-		Input:          []UserInputElement{NewTextInput(in.Text)},
+		Input:          NewUserInput(in.Text, in.Attachments),
 	})
 	if err != nil {
 		return err

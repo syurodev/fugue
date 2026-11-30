@@ -22,6 +22,12 @@ message Capability {
   bool vendor_slash_commands = 7;
   bool direct_quota = 8;
   bool model_list = 9;
+  bool effort = 10;
+  // image_input and file_input say what an attachment may be for this vendor:
+  // an image, or a PDF the vendor reads natively. Text files are inlined by
+  // the host for every vendor.
+  bool image_input = 11;
+  bool file_input = 12;
 }
 
 // VendorProbe is what one vendor probe learned. It never carries a path or
@@ -57,6 +63,10 @@ message VendorSession {
   // workspace_id names the workspace the session is bound to at creation
   // (Q-57); the sidebar groups sessions under their workspaces with it.
   string workspace_id = 7;
+  string model = 8;
+  string effort = 9;
+  // root_name names the workspace root the session runs in, never a path.
+  string root_name = 10;
 }
 
 message ProbeVendorsRequest {
@@ -81,10 +91,20 @@ message StartSessionResponse {
   VendorSession session = 1;
 }
 
+// Attachment is one file sent with a prompt. Its bytes are untrusted data, not
+// instructions; the host validates the type and size and stores it in the data
+// directory.
+message Attachment {
+  string name = 1;
+  string media_type = 2;
+  bytes data = 3;
+}
+
 message SendRequest {
   string command_id = 1;
   string session_id = 2;
   string text = 3;
+  repeated Attachment attachments = 4;
 }
 message SendResponse {}
 
@@ -92,6 +112,7 @@ message SteerRequest {
   string command_id = 1;
   string session_id = 2;
   string text = 3;
+  repeated Attachment attachments = 4;
 }
 message SteerResponse {}
 
