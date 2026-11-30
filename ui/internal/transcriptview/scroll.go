@@ -165,8 +165,13 @@ func drawLatest(env *kit.Env, gtx *layout.Context, st *State, rows []displayRow,
 		st.FollowLatest()
 	}
 
+	// The pill sizes to its label. A host that flexes the transcript hands it
+	// Min equal to Max, which the pill must not inherit: it would stretch to
+	// the whole pane and hide every row (FUG-131).
+	loose := *gtx
+	loose.Constraints.Min = image.Point{}
 	rec := op.Record(gtx.Ops)
-	pill := layoutPill(env, gtx, &st.latest.click, dot)
+	pill := layoutPill(env, &loose, &st.latest.click, dot)
 	call := rec.Stop()
 	margin := gtx.Dp(theme.SpaceMD)
 	x := max((gtx.Constraints.Max.X-pill.Size.X)/2, 0)
