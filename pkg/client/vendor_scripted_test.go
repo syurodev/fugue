@@ -49,6 +49,7 @@ type vendorFake struct {
 	mu           sync.Mutex
 	started      []*vendorsv1.StartSessionRequest
 	startErr     error
+	modeRequests []*vendorsv1.SetSessionModeRequest
 	resumed      *vendorsv1.ResumeSessionRequest
 	interrupt    vendorsv1.OperationStatus
 	commands     *vendorsv1.ListCommandsResponse
@@ -99,6 +100,15 @@ func (f *vendorFake) ResumeSession(ctx context.Context, req *connect.Request[ven
 
 func (f *vendorFake) Interrupt(context.Context, *connect.Request[vendorsv1.InterruptRequest]) (*connect.Response[vendorsv1.InterruptResponse], error) {
 	return connect.NewResponse(&vendorsv1.InterruptResponse{Status: f.interrupt}), nil
+}
+
+func (f *vendorFake) SetSessionMode(_ context.Context, req *connect.Request[vendorsv1.SetSessionModeRequest]) (*connect.Response[vendorsv1.SetSessionModeResponse], error) {
+	f.mu.Lock()
+	f.modeRequests = append(f.modeRequests, req.Msg)
+	f.mu.Unlock()
+	return connect.NewResponse(&vendorsv1.SetSessionModeResponse{Session: &vendorsv1.VendorSession{
+		SessionId: req.Msg.SessionId, PermissionMode: modeOldValue, PendingPermissionMode: req.Msg.Mode,
+	}}), nil
 }
 
 func (f *vendorFake) ListCommands(context.Context, *connect.Request[vendorsv1.ListCommandsRequest]) (*connect.Response[vendorsv1.ListCommandsResponse], error) {
@@ -309,6 +319,7 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
 				PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
+				PermissionModes: []string{"default", "plan"}, PermissionModeSwitch: vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_NEXT_TURN,
 			},
 		}},
 	}}
@@ -328,9 +339,10 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 	want := client.Capability{
 		PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
 		PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
+		PermissionModes: []string{"default", "plan"}, PermissionModeSwitch: "next_turn",
 	}
-	if probe.Capability != want {
-		t.Fatalf("capability = %+v, want %+v", probe.Capability, want)
+	if diff := cmp.Diff(want, probe.Capability); diff != "" {
+		t.Fatalf("capability (-want +got):\n%s", diff)
 	}
 }
 
@@ -393,3 +405,34 @@ func TestWorkspaceReadsMapTheRootsAndTheFlags(t *testing.T) {
 		t.Fatalf("workspace (-want +got):\n%s", diff)
 	}
 }
+
+// TestSetSessionModeAndTheProfileModeTravelWhole pins the mode fields: the
+// profile mode reaches StartSession, SetSessionMode carries the command id,
+// session and mode, and the answer keeps the mode in effect and the pending one.
+func TestSetSessionModeAndTheProfileModeTravelWhole(t *testing.T) {
+	t.Parallel()
+	fake := &vendorFake{}
+	c := serveVendorFake(t, fake)
+	if _, err := c.StartSession(testCtx(t), "start-mode", client.VendorCodex, "ws", testRoot, client.SessionProfile{PermissionMode: "on-request/read-only"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	if got := fake.started[0].Profile.GetPermissionMode(); got != "on-request/read-only" {
+		t.Fatalf("start profile mode = %q", got)
+	}
+	fake.mu.Unlock()
+	sess, err := c.SetSessionMode(testCtx(t), "set-1", "sess-1", "on-request/workspace-write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.PermissionMode != modeOldValue || sess.PendingPermissionMode != "on-request/workspace-write" {
+		t.Fatalf("session = %+v, want the mode in effect and the pending one", sess)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.modeRequests) != 1 || fake.modeRequests[0].CommandId != "set-1" || fake.modeRequests[0].SessionId != "sess-1" || fake.modeRequests[0].Mode != "on-request/workspace-write" {
+		t.Fatalf("requests = %+v", fake.modeRequests)
+	}
+}
+
+const modeOldValue = "old-mode"

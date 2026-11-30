@@ -32,6 +32,9 @@ type SessionProfile struct {
 	// ResumeSessionID resumes a vendor session by its vendor UUID; only
 	// StartSession honors it.
 	ResumeSessionID string
+	// PermissionMode is a mode from the vendor's allowlist (Capability.
+	// PermissionModes), or empty to keep the vendor's own default.
+	PermissionMode string
 }
 
 // VendorProbe is what one vendor probe learned. It never carries a path or
@@ -66,6 +69,11 @@ type Capability struct {
 	// image, or a PDF it reads natively. Text files work for every vendor.
 	ImageInput bool
 	FileInput  bool
+	// PermissionModes lists the modes the host may set, in the vendor's own
+	// names. PermissionModeSwitch says when a running session applies a change:
+	// "immediate", "next_turn", or empty when the mode is read-only after start.
+	PermissionModes      []string
+	PermissionModeSwitch string
 }
 
 // FugueCommand is one `/fugue:` command of the host's registry: it runs at
@@ -185,6 +193,22 @@ func (c *Client) ResumeSession(ctx context.Context, commandID, sessionID, worksp
 	return sessionFromProto(res.Msg.GetSession()), nil
 }
 
+// SetSessionMode changes the permission mode of a running session. Only the
+// user's own client may; the mode must be on the vendor's allowlist
+// (Capability.PermissionModes) or the host answers vendor.invalid_mode, and a
+// vendor that cannot switch a running session answers vendor.mode_unsupported
+// (failed precondition). The returned session carries the mode the vendor
+// confirmed; for a vendor that applies the switch on its next turn it carries
+// the old mode and the new one as PendingPermissionMode.
+func (c *Client) SetSessionMode(ctx context.Context, commandID, sessionID, mode string) (Session, error) {
+	res, err := vendorsv1connect.NewVendorServiceClient(c.hc, c.base).SetSessionMode(ctx,
+		connect.NewRequest(&vendorsv1.SetSessionModeRequest{CommandId: commandID, SessionId: sessionID, Mode: mode}))
+	if err != nil {
+		return Session{}, fmt.Errorf("set the vendor session mode: %w", err)
+	}
+	return sessionFromProto(res.Msg.GetSession()), nil
+}
+
 // Send delivers one user message or slash command to a session that is ready
 // (vendor-runtime §9): a command is the whole prompt, and `/fugue:` input is
 // rejected before vendor dispatch. CommandID deduplicates the operation the
@@ -298,6 +322,7 @@ func sessionFromProto(s *vendorsv1.VendorSession) Session {
 		ID: s.GetSessionId(), Vendor: vendorString(s.GetVendor()), State: s.GetState(),
 		WaitingReason: s.GetWaitingReason(), CreatedAt: s.GetCreatedAt(), UpdatedAt: s.GetUpdatedAt(),
 		WorkspaceID: s.GetWorkspaceId(), Model: s.GetModel(), Effort: s.GetEffort(), RootName: s.GetRootName(),
+		PermissionMode: s.GetPermissionMode(), PendingPermissionMode: s.GetPendingPermissionMode(),
 	}
 }
 
@@ -309,12 +334,26 @@ func capabilityFromProto(cap *vendorsv1.Capability) Capability {
 		PartialDeltas: cap.GetPartialDeltas(), VendorSlashCommands: cap.GetVendorSlashCommands(),
 		DirectQuota: cap.GetDirectQuota(), ModelList: cap.GetModelList(), Effort: cap.GetEffort(),
 		ImageInput: cap.GetImageInput(), FileInput: cap.GetFileInput(),
+		PermissionModes: cap.GetPermissionModes(), PermissionModeSwitch: modeSwitchString(cap.GetPermissionModeSwitch()),
+	}
+}
+
+func modeSwitchString(s vendorsv1.PermissionModeSwitch) string {
+	switch s {
+	case vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_IMMEDIATE:
+		return "immediate"
+	case vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_NEXT_TURN:
+		return "next_turn"
+	case vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_UNSPECIFIED:
+		return ""
+	default:
+		return ""
 	}
 }
 
 // profileProto maps the public profile onto the wire shape.
 func (p SessionProfile) proto() *vendorsv1.SessionProfile {
-	return &vendorsv1.SessionProfile{Model: p.Model, Effort: p.Effort, ResumeSessionId: p.ResumeSessionID}
+	return &vendorsv1.SessionProfile{Model: p.Model, Effort: p.Effort, ResumeSessionId: p.ResumeSessionID, PermissionMode: p.PermissionMode}
 }
 
 // vendorProto maps a vendor name onto the wire enum; an unknown name keeps
