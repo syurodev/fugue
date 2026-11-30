@@ -22,10 +22,6 @@ const (
 	MethodModelList          = "model/list"
 	MethodRateLimitsRead     = "account/rateLimits/read"
 
-	// AppServerArg is the codex subcommand of every session and listing
-	// process (vendor-runtime §5.2).
-	AppServerArg = "app-server"
-
 	MethodThreadStarted         = "thread/started"
 	MethodThreadNameUpdated     = "thread/name/updated"
 	MethodTurnStarted           = "turn/started"

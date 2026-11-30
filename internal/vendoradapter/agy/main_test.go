@@ -108,18 +108,8 @@ func runFakeAgyModels() int {
 		return 3
 	}
 	home := agyHomeEnv()
-	if path, ok := strings.CutPrefix(home, fakeModelsRecordPrefix); ok {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return 2
-		}
-		doc, err := json.Marshal(map[string]any{"argv": os.Args, "cwd": cwd})
-		if err != nil {
-			return 2
-		}
-		if wErr := os.WriteFile(filepath.Clean(path), doc, 0o600); wErr != nil {
-			return 2
-		}
+	if code := recordFakeModelsCall(home); code != 0 {
+		return code
 	}
 	switch home {
 	case fakeModelsSignedOutConfigDir:
@@ -139,6 +129,12 @@ func runFakeAgyModels() int {
 		hangForever()
 		return 0
 	}
+	return writeFakeModelRows()
+}
+
+// writeFakeModelRows prints the status line and the TSV rows of a signed-in
+// listing, with one row that is not a model.
+func writeFakeModelRows() int {
 	if _, err := os.Stderr.WriteString("Fetching available models...\n"); err != nil {
 		return 1
 	}
@@ -146,6 +142,27 @@ func runFakeAgyModels() int {
 	writeOut("not-a-model-row\n")
 	writeOut("gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n")
 	writeOut("claude-opus-5-5-low\tClaude Opus 5.5 (Low)\n")
+	return 0
+}
+
+// recordFakeModelsCall writes the fake's argv and working directory to the
+// path the record sentinel names (FUG-125); other homes record nothing.
+func recordFakeModelsCall(home string) int {
+	path, ok := strings.CutPrefix(home, fakeModelsRecordPrefix)
+	if !ok {
+		return 0
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return 2
+	}
+	doc, err := json.Marshal(map[string]any{"argv": os.Args, "cwd": cwd})
+	if err != nil {
+		return 2
+	}
+	if wErr := os.WriteFile(filepath.Clean(path), doc, 0o600); wErr != nil {
+		return 2
+	}
 	return 0
 }
 

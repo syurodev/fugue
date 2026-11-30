@@ -20,6 +20,10 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
+// AppServerArg is the codex subcommand of every session and listing process
+// (vendor-runtime §5.2).
+const AppServerArg = "app-server"
+
 // Listing bounds for the vendor's untrusted output: pages per listing and
 // models per listing. A listing is for a menu, not for a catalog dump.
 const (
