@@ -1,0 +1,131 @@
+package kit
+
+import (
+	"fmt"
+	"testing"
+)
+
+const (
+	gmClaude      = "claude"
+	gmCodex       = "codex"
+	gmClaudeTitle = "Claude"
+	gmCodexTitle  = "Codex"
+	gmTitle       = "Model"
+	gmOne         = "one"
+	gmCustom      = "custom"
+)
+
+func gmItems(prefix string, n int) []GroupedMenuItem {
+	out := make([]GroupedMenuItem, 0, n)
+	for i := range n {
+		out = append(out, GroupedMenuItem{
+			ID: fmt.Sprintf("%s-%d", prefix, i), Label: fmt.Sprintf("%s model %d", prefix, i), Search: fmt.Sprintf("%s-id-%d", prefix, i),
+		})
+	}
+	return out
+}
+
+func gmCount(es []gmEntry, k gmKind) int {
+	n := 0
+	for i := range es {
+		if es[i].kind == k {
+			n++
+		}
+	}
+	return n
+}
+
+func TestGroupedMenuSearchFiltersAcrossGroupsCaseInsensitively(t *testing.T) {
+	t.Parallel()
+	p := &GroupedMenuProps{Groups: []GroupedMenuGroup{
+		{ID: gmClaude, Title: gmClaudeTitle, Items: []GroupedMenuItem{{ID: "a", Label: "Opus 5", Search: "claude-opus-5"}, {ID: "b", Label: "Haiku", Search: "claude-haiku"}}},
+		{ID: gmCodex, Title: gmCodexTitle, Items: []GroupedMenuItem{{ID: "c", Label: "GPT Opus-like", Search: "gpt-9"}, {ID: "d", Label: "Mini", Search: "gpt-mini"}}},
+	}}
+	es := gmEntries(p, "OPUS")
+	var ids []string
+	for i := range es {
+		if es[i].kind == gmItem {
+			ids = append(ids, es[i].item.ID)
+		}
+	}
+	if len(ids) != 2 || ids[0] != "a" || ids[1] != "c" {
+		t.Fatalf("matches = %v, want a (label of claude) and c (label of codex)", ids)
+	}
+	if got := gmCount(es, gmHeader); got != 2 {
+		t.Fatalf("headers = %d, want both groups that still have a match", got)
+	}
+	// The match also reads the search text, which carries the model id.
+	if es = gmEntries(p, "gpt-mini"); gmCount(es, gmItem) != 1 || es[1].item.ID != "d" {
+		t.Fatalf("id match entries = %+v", es)
+	}
+	if es = gmEntries(p, "zzz"); gmCount(es, gmItem) != 0 {
+		t.Fatalf("no-match entries = %+v", es)
+	}
+}
+
+func TestGroupedMenuPastEightRowsShowsMoreModels(t *testing.T) {
+	t.Parallel()
+	p := &GroupedMenuProps{MoreLabel: "More models", Groups: []GroupedMenuGroup{
+		{ID: gmClaude, Title: gmClaudeTitle, Items: gmItems(gmClaude, 8)},
+		{ID: gmCodex, Title: gmCodexTitle, Items: gmItems(gmCodex, 11)},
+	}}
+	es := gmEntries(p, "")
+	if got := gmCount(es, gmItem); got != 16 {
+		t.Fatalf("shown rows = %d, want 8 + 8", got)
+	}
+	if got := gmCount(es, gmMore); got != 1 {
+		t.Fatalf("more rows = %d, want one, for the group past eight", got)
+	}
+	for i := range es {
+		if es[i].kind == gmMore && (es[i].group != 1 || len(es[i].rest) != 3) {
+			t.Fatalf("more entry = %+v, want codex with 3 left over", es[i])
+		}
+	}
+}
+
+func TestGroupedMenuNoteBusyPinnedAndHiddenOnSearch(t *testing.T) {
+	t.Parallel()
+	p := &GroupedMenuProps{EmptyLabel: "none", Groups: []GroupedMenuGroup{
+		{ID: "recent", Title: "Recent", HideOnSearch: true, Items: gmItems("r", 1)},
+		{ID: gmClaude, Title: gmClaudeTitle, Note: "Signed out"},
+		{ID: gmCodex, Title: gmCodexTitle, Busy: true, BusyLabel: "Refreshing…", Items: gmItems(gmCodex, 1)},
+		{ID: gmCustom, Pinned: true, Items: []GroupedMenuItem{{ID: gmCustom, Label: "Custom model…"}}},
+	}}
+	es := gmEntries(p, "")
+	if gmCount(es, gmNote) != 1 || gmCount(es, gmBusy) != 1 || gmCount(es, gmHeader) != 3 {
+		t.Fatalf("empty-query entries = %+v, want a note row, a spinner row and three headers", es)
+	}
+	es = gmEntries(p, "nothing-matches")
+	if gmCount(es, gmItem) != 1 || gmCount(es, gmNote) != 1 || gmCount(es, gmBusy) != 0 || gmCount(es, gmHeader) != 0 {
+		t.Fatalf("searched entries = %+v, want only the pinned row and the empty label", es)
+	}
+}
+
+func TestGroupedMenuOpensAndClosesWithoutError(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	st := NewGroupedMenuState()
+	p := &GroupedMenuProps{
+		Title: gmTitle, Width: 320, Placeholder: "Search", MoreLabel: "More",
+		Groups: []GroupedMenuGroup{{ID: gmClaude, Title: gmClaudeTitle, Busy: true, Items: gmItems(gmClaude, 10)}},
+	}
+	st.Open()
+	if !st.IsOpen() {
+		t.Fatal("Open did not show the menu")
+	}
+	for range 3 {
+		h.frameSize(t, 600, 600)
+		if _, err := st.Layout(h.env, &h.gtx, p); err != nil {
+			t.Fatalf("layout: %v", err)
+		}
+		h.end()
+	}
+	st.search.SetText("claude model 3")
+	if st.Query() != "claude model 3" {
+		t.Fatalf("query = %q", st.Query())
+	}
+	st.Close()
+	if st.IsOpen() {
+		t.Fatal("Close left the menu shown")
+	}
+}

@@ -46,6 +46,9 @@ type ListRowProps struct {
 	Label     string
 	Secondary string
 	Trailing  string
+	// TrailingIcon is a small icon at the trailing edge (a check on the
+	// chosen row, an arrow on a row that opens more); empty draws nothing.
+	TrailingIcon IconName
 	// Badge is a short count drawn as a small neutral pill at the trailing
 	// edge, left of the state; empty draws nothing.
 	Badge string
@@ -331,6 +334,7 @@ func (s *ListRowState) drawContent(env *Env, gtx *layout.Context, pill image.Rec
 	right := pill.Max.X - padX
 
 	right = s.drawActions(env, gtx, pill, h, right, gap, p, actA, ev)
+	right = drawRowTrailingIcon(env, gtx, pill, h, right, gap, p.TrailingIcon, iconInk, ev)
 	right = drawRowTrailing(env, gtx, pill, h, right, gap, p.Trailing, muted)
 	right = drawRowBadge(env, gtx, pill, h, right, gap, p.Badge, muted, pres)
 	right = s.drawRowState(env, gtx, pill, h, right, gap, p, muted, pres)
@@ -429,4 +433,16 @@ func drawRowLabels(env *Env, gtx *layout.Context, pill image.Rectangle, h, x, ri
 		pt := image.Pt(x, pill.Min.Y+centerLabelY(env, gtx, theme.TypeSmall(), h))
 		drawRunAt(env, gtx, pt, max(right-x, 0), h, theme.TypeSmall(), muted, secondary, true)
 	}
+}
+
+func drawRowTrailingIcon(env *Env, gtx *layout.Context, pill image.Rectangle, h, right, gap int, icon IconName, ink color.NRGBA, ev *ListRowEvents) int {
+	if icon == "" {
+		return right
+	}
+	iconPx := gtx.Dp(theme.IconSM)
+	right -= iconPx
+	if err := drawIconAt(env, gtx, image.Pt(right, pill.Min.Y+(h-iconPx)/2), icon, theme.IconSM, ink); err != nil && ev.Err == nil {
+		ev.Err = err
+	}
+	return right - gap
 }
