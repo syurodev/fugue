@@ -31,6 +31,10 @@ const (
 // PostResult is one finished write, delivered to the window goroutine.
 type PostResult struct {
 	Kind PostKind
+	// CommandID is the idempotency id of the posted write, used by callers that
+	// correlate in-flight operations (such as draft session starts) across UI
+	// state transitions.
+	CommandID string
 	// Session is the session the write acted on, and Started the session a
 	// start or resume created.
 	Session, Started string
@@ -113,9 +117,9 @@ func (p *Poster) Stop() {
 func (p *Poster) Results() <-chan PostResult { return p.results }
 
 // StartSession posts a session start in a workspace root (Q-53 A carries the
-// profile's client-chosen values).
-func (p *Poster) StartSession(vendor, workspaceID, rootName string, profile client.SessionProfile) {
-	p.queue(&postOp{kind: PostStart, vendor: vendor, workspace: workspaceID, root: rootName, profile: profile})
+// profile's client-chosen values) and returns the minted command id.
+func (p *Poster) StartSession(vendor, workspaceID, rootName string, profile client.SessionProfile) string {
+	return p.queue(&postOp{kind: PostStart, vendor: vendor, workspace: workspaceID, root: rootName, profile: profile})
 }
 
 // ResumeSession posts a resume of a detached session. The workspace and root
@@ -150,13 +154,14 @@ func (p *Poster) CloseSession(sessionID string) {
 // queue hands one post over, failing it at once when the queue is full. The
 // command id is minted here, per post, so the id belongs to the logical
 // write and not to the moment it runs.
-func (p *Poster) queue(op *postOp) {
+func (p *Poster) queue(op *postOp) string {
 	op.commandID = p.newID()
 	select {
 	case p.ops <- op:
 	default:
 		p.fail(op, errPostQueueFull)
 	}
+	return op.commandID
 }
 
 // run serves posts until the context ends.
@@ -182,7 +187,7 @@ func (p *Poster) run(ctx context.Context) {
 // deliver runs one write and hands its result to the window; it reports
 // whether the poster should keep serving.
 func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool {
-	res := PostResult{Kind: op.kind, Session: op.session, Text: op.text}
+	res := PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text}
 	var err error
 	switch op.kind {
 	case PostStart:
@@ -215,7 +220,7 @@ func (p *Poster) deliver(ctx context.Context, c *client.Client, op *postOp) bool
 
 // fail hands back a post that never ran, with the user's text intact.
 func (p *Poster) fail(op *postOp, err error) {
-	p.deliverResult(&PostResult{Kind: op.kind, Session: op.session, Text: op.text, Err: err})
+	p.deliverResult(&PostResult{Kind: op.kind, CommandID: op.commandID, Session: op.session, Text: op.text, Err: err})
 }
 
 // deliverResult hands one result over, dropping it only when the poster is

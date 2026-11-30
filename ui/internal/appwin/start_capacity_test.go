@@ -76,10 +76,10 @@ func startRefusedScreens(t *testing.T, model string) *screens {
 	d.modelField.SetText(model)
 	d.effort = testStartEffort
 	d.area.SetText("Explain the failure")
-	d.starting = true
-	d.pendingPrompt = "Explain the failure"
+	d.trackStart("cap-start", &pendingDraftStart{draftGen: d.gen, prompt: "Explain the failure", model: model, effort: testStartEffort})
 	sc.applyPostResult(session.PostResult{
-		Kind: session.PostStart,
+		Kind:      session.PostStart,
+		CommandID: "cap-start",
 		Err: capacityRefusal(t, &hostv1.ErrorDetail{
 			Code: "vendor.capacity", RunningSessions: 8, SessionLimit: 8, SessionLimitScope: "machine",
 		}),
@@ -108,8 +108,9 @@ func TestStartRefusedOverCapacityShowsTheMessageAndKeepsTheForm(t *testing.T) {
 	if sc.open != "" {
 		t.Fatalf("a refused start opened session %q", sc.open)
 	}
-	// Another failure replaces the line and drops the warning tone.
-	sc.applyPostResult(session.PostResult{Kind: session.PostStart, Err: errCapacityText})
+	// A retried start that fails replaces the line and drops the warning tone.
+	d.trackStart("cap-retry", &pendingDraftStart{draftGen: d.gen, prompt: d.area.Text()})
+	sc.applyPostResult(session.PostResult{Kind: session.PostStart, CommandID: "cap-retry", Err: errCapacityText})
 	if d.refused || strings.Contains(d.lastErr, "Close a session") {
 		t.Fatalf("a plain failure kept the refusal: %q (refused %v)", d.lastErr, d.refused)
 	}

@@ -145,6 +145,34 @@ func TestDraftFirstSendStartsSessionThenSendsPrompt(t *testing.T) {
 	assertStartThenSendCalls(t, fx.awaitWrite(), prompt)
 }
 
+func assertDraftRefused(t *testing.T, err error, wantRefused bool, wantSubstr string) {
+	t.Helper()
+	const customModel, keepPrompt = "custom-model", "keep my prompt"
+	fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
+	seedDraftWorkspaces(fx.sc, false)
+	fx.sc.openDraft(testWorkspace)
+	d := fx.c.draft
+	d.model = customModel
+	d.effort = testStartEffort
+	d.area.SetText(keepPrompt)
+	d.trackStart("refuse-start", &pendingDraftStart{
+		draftGen: d.gen, prompt: keepPrompt, vendor: d.vendor, wsID: d.wsID, model: customModel, effort: testStartEffort,
+	})
+	fx.sc.applyPostResult(session.PostResult{Kind: session.PostStart, CommandID: "refuse-start", Err: err})
+	if !d.active || d.starting {
+		t.Fatalf("after refusal: active=%v starting=%v, want active=true starting=false", d.active, d.starting)
+	}
+	if d.area.Text() != keepPrompt || d.model != customModel || d.effort != testStartEffort {
+		t.Fatalf("draft state lost on refusal: text=%q model=%q effort=%q", d.area.Text(), d.model, d.effort)
+	}
+	if d.refused != wantRefused {
+		t.Fatalf("refused = %v, want %v (err=%q)", d.refused, wantRefused, d.lastErr)
+	}
+	if !strings.Contains(strings.ToLower(d.lastErr), strings.ToLower(wantSubstr)) {
+		t.Fatalf("lastErr = %q, want substring %q", d.lastErr, wantSubstr)
+	}
+}
+
 func TestDraftRefusedStartKeepsTextAndChips(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -180,29 +208,7 @@ func TestDraftRefusedStartKeepsTextAndChips(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
-			seedDraftWorkspaces(fx.sc, false)
-			fx.sc.openDraft(testWorkspace)
-			d := fx.c.draft
-			d.model = "custom-model"
-			d.effort = testStartEffort
-			d.area.SetText("keep my prompt")
-			d.starting = true
-			d.pendingPrompt = "keep my prompt"
-
-			fx.sc.applyPostResult(session.PostResult{Kind: session.PostStart, Err: tc.err})
-			if !d.active || d.starting {
-				t.Fatalf("after refusal: active=%v starting=%v, want active=true starting=false", d.active, d.starting)
-			}
-			if d.area.Text() != "keep my prompt" || d.model != "custom-model" || d.effort != testStartEffort {
-				t.Fatalf("draft state lost on refusal: text=%q model=%q effort=%q", d.area.Text(), d.model, d.effort)
-			}
-			if d.refused != tc.wantRefused {
-				t.Fatalf("refused = %v, want %v (err=%q)", d.refused, tc.wantRefused, d.lastErr)
-			}
-			if !strings.Contains(strings.ToLower(d.lastErr), strings.ToLower(tc.wantSubstr)) {
-				t.Fatalf("lastErr = %q, want substring %q", d.lastErr, tc.wantSubstr)
-			}
+			assertDraftRefused(t, tc.err, tc.wantRefused, tc.wantSubstr)
 		})
 	}
 }
@@ -404,4 +410,98 @@ func TestStartedSessionShowsReadOnlyChipsWithTooltip(t *testing.T) {
 	_ = workspace.EventConfigChanged
 	_ = key.NameReturn
 	_ = connect.CodeInvalidArgument
+}
+
+func startDraftA(t *testing.T, prompt string) (*composerFixture, string) {
+	t.Helper()
+	fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
+	seedDraftWorkspaces(fx.sc, false)
+	fx.sc.openDraft(testWorkspace)
+	fx.c.draft.area.SetText(prompt)
+	fx.c.submitDraft(fx.sc)
+	calls := fx.awaitWrite()
+	if len(calls) != 1 || calls[0].method != callStart || calls[0].commandID == "" {
+		t.Fatalf("start A calls = %+v, want one StartSession with command id", calls)
+	}
+	return fx, calls[0].commandID
+}
+
+func TestDraftStartSuccessWhileNewDraftOpenSendsToAAndKeepsB(t *testing.T) {
+	t.Parallel()
+	const (
+		promptA = "first draft prompt"
+		promptB = "draft B stays untouched"
+	)
+	fx, startAID := startDraftA(t, promptA)
+
+	fx.sc.openDraft(draftTestWS2)
+	fx.c.draft.area.SetText(promptB)
+
+	fx.sc.applyPostResult(session.PostResult{
+		Kind:      session.PostStart,
+		CommandID: startAID,
+		Started:   startedID,
+		StartedSession: client.Session{
+			ID: startedID, Vendor: client.VendorClaude, State: stateReady, WorkspaceID: testWorkspace,
+		},
+	})
+
+	d := fx.c.draft
+	if !d.active || d.wsID != draftTestWS2 || d.area.Text() != promptB {
+		t.Fatalf("draft B = (active=%v ws=%q text=%q), want active ws2 with B's text", d.active, d.wsID, d.area.Text())
+	}
+	if fx.sc.open == startedID {
+		t.Fatalf("open session switched to %q; draft B must not be promoted away", fx.sc.open)
+	}
+	assertStartThenSendCalls(t, fx.awaitWrite(), promptA)
+}
+
+func TestDraftStartSuccessAfterDraftClosedStillSendsPrompt(t *testing.T) {
+	t.Parallel()
+	const prompt = "send even after closing draft"
+	fx, startID := startDraftA(t, prompt)
+
+	fx.sc.closeDraft()
+	if fx.c.draft.active {
+		t.Fatal("draft still active after closeDraft")
+	}
+
+	fx.sc.applyPostResult(session.PostResult{
+		Kind:      session.PostStart,
+		CommandID: startID,
+		Started:   startedID,
+		StartedSession: client.Session{
+			ID: startedID, Vendor: client.VendorClaude, State: stateReady, WorkspaceID: testWorkspace,
+		},
+	})
+
+	if fx.c.draft.active {
+		t.Fatal("closed draft became active unexpectedly")
+	}
+	if _, ok := fx.sc.sidebar.Lookup(startedID); !ok {
+		t.Fatalf("started session %q was not added to sidebar", startedID)
+	}
+	assertStartThenSendCalls(t, fx.awaitWrite(), prompt)
+}
+
+func TestDraftStartFailureWhileNewDraftOpenShowsNoErrorInB(t *testing.T) {
+	t.Parallel()
+	const promptB = "draft B ignores A failure"
+	fx, startAID := startDraftA(t, "doomed draft A")
+
+	fx.sc.openDraft(draftTestWS2)
+	fx.c.draft.area.SetText(promptB)
+
+	fx.sc.applyPostResult(session.PostResult{
+		Kind:      session.PostStart,
+		CommandID: startAID,
+		Err: capacityRefusal(t, &hostv1.ErrorDetail{
+			Code: draftTestCapacityCode, RunningSessions: 8, SessionLimit: 8, SessionLimitScope: draftTestCapacityScope,
+		}),
+	})
+
+	d := fx.c.draft
+	if !d.active || d.area.Text() != promptB || d.lastErr != "" || d.refused {
+		t.Fatalf("draft B polluted by A failure: active=%v text=%q err=%q refused=%v", d.active, d.area.Text(), d.lastErr, d.refused)
+	}
 }

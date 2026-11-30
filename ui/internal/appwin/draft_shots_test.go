@@ -8,6 +8,7 @@ import (
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 
 	"github.com/syurodev/fugue/ui/internal/glwin"
+	"github.com/syurodev/fugue/ui/internal/hostconn"
 	"github.com/syurodev/fugue/ui/internal/session"
 	"github.com/syurodev/fugue/ui/internal/shottest"
 	"github.com/syurodev/fugue/ui/internal/workspace"
@@ -36,6 +37,7 @@ func draftShotSpecs() []shotSpec {
 func buildDraftShotScreens(t *testing.T, scene string) *screens {
 	t.Helper()
 	sc := buildShotScreens(t, "")
+	sc.applyConnectionUpdate(hostconn.StateConnected, "")
 	sc.composer.applyProbeResult([]client.VendorProbe{
 		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true}},
 		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
@@ -71,10 +73,10 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 	case shotDraftEffortMenu:
 		d.effortMenu.Open()
 	case shotDraftRefusedStart:
-		d.starting = true
-		d.pendingPrompt = d.area.Text()
+		d.trackStart("shot-start", &pendingDraftStart{draftGen: d.gen, prompt: d.area.Text()})
 		sc.applyPostResult(session.PostResult{
-			Kind: session.PostStart,
+			Kind:      session.PostStart,
+			CommandID: "shot-start",
 			Err: capacityRefusal(t, &hostv1.ErrorDetail{
 				Code: draftTestCapacityCode, RunningSessions: 8, SessionLimit: 8, SessionLimitScope: draftTestCapacityScope,
 			}),

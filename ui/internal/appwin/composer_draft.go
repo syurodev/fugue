@@ -10,11 +10,25 @@ import (
 	"github.com/syurodev/fugue/ui/internal/session"
 )
 
+// pendingDraftStart captures one in-flight StartSession request so its result
+// always sends its own prompt and binds to its own draft generation even if
+// the user opens another draft or closes the draft before StartSession returns.
+type pendingDraftStart struct {
+	draftGen uint64
+	prompt   string
+	vendor   string
+	wsID     string
+	model    string
+	effort   string
+	rootName string
+}
+
 // draftSession holds the UI-only state of a new unsent draft chat in the main
 // slot (FUG-121). Nothing is sent to the host until the user submits the first
 // prompt, and drafts are never persisted in the layout document.
 type draftSession struct {
 	active          bool
+	gen             uint64
 	wsID            string
 	fromStartScreen bool
 	vendor          string
@@ -22,7 +36,8 @@ type draftSession struct {
 	effort          string
 	rootSel         string
 	starting        bool
-	pendingPrompt   string
+	activeStartID   string
+	pending         map[string]*pendingDraftStart
 	lastErr         string
 	refused         bool
 	focusWanted     bool
@@ -72,6 +87,7 @@ func newDraftSession() *draftSession {
 		wsMenu:     kit.NewMenuState(),
 		vendorRows: vRows,
 		recentRows: rRows,
+		pending:    make(map[string]*pendingDraftStart),
 	}
 }
 
@@ -84,6 +100,7 @@ func (s *screens) openDraft(workspaceID string) {
 	s.setOpenSession("")
 
 	d := s.composer.draft
+	d.gen++
 	d.active = true
 	d.fromStartScreen = workspaceID == ""
 	if workspaceID == "" {
@@ -91,7 +108,7 @@ func (s *screens) openDraft(workspaceID string) {
 	}
 	d.wsID = workspaceID
 	d.starting = false
-	d.pendingPrompt = ""
+	d.activeStartID = ""
 	d.lastErr = ""
 	d.refused = false
 	d.focusWanted = true
@@ -107,9 +124,10 @@ func (s *screens) openDraft(workspaceID string) {
 // closeDraft leaves the draft chat without sending anything to the host.
 func (s *screens) closeDraft() {
 	d := s.composer.draft
+	d.gen++
 	d.active = false
 	d.starting = false
-	d.pendingPrompt = ""
+	d.activeStartID = ""
 	d.lastErr = ""
 	d.refused = false
 	d.focusWanted = false
@@ -357,6 +375,30 @@ func sortSessionsNewest(sessions []session.Session) {
 	}
 }
 
+func (d *draftSession) trackStart(cmdID string, rec *pendingDraftStart) {
+	if d.pending == nil {
+		d.pending = make(map[string]*pendingDraftStart)
+	}
+	if cmdID == "" {
+		cmdID = d.activeStartID
+	}
+	d.pending[cmdID] = rec
+	d.starting = true
+	d.activeStartID = cmdID
+}
+
+func (d *draftSession) takePendingStart(cmdID string) (*pendingDraftStart, bool) {
+	if cmdID == "" {
+		cmdID = d.activeStartID
+	}
+	rec := d.pending[cmdID]
+	if rec != nil {
+		delete(d.pending, cmdID)
+	}
+	sameDraft := rec != nil && d.active && d.gen == rec.draftGen
+	return rec, sameDraft
+}
+
 // submitDraft starts the session on first send. A second send while a start
 // is in flight is ignored (double-send guard).
 func (c *composer) submitDraft(sc *screens) {
@@ -383,59 +425,67 @@ func (c *composer) submitDraft(sc *screens) {
 	if c.draftShowsEffort() && d.effort != effortDefaultID {
 		effort = d.effort
 	}
-	d.starting = true
-	d.pendingPrompt = text
+	rootName := d.resolvedRootName(sc)
 	d.lastErr = ""
 	d.refused = false
-	c.poster.StartSession(d.vendor, d.wsID, d.resolvedRootName(sc), client.SessionProfile{
+	cmdID := c.poster.StartSession(d.vendor, d.wsID, rootName, client.SessionProfile{
 		Model:  model,
 		Effort: effort,
 	})
+	d.trackStart(cmdID, &pendingDraftStart{
+		draftGen: d.gen,
+		prompt:   text,
+		vendor:   d.vendor,
+		wsID:     d.wsID,
+		model:    model,
+		effort:   effort,
+		rootName: rootName,
+	})
 }
 
-// draftStartPosted folds a StartSession result back into the draft or promotes
-// the draft into the newly started session and sends the queued prompt.
+// draftStartPosted folds a StartSession result back into its originating draft
+// (promoting the draft to the new session when still active on the same
+// generation), always sending the start's own prompt to the created session.
 func (c *composer) draftStartPosted(sc *screens, p session.PostResult) {
 	d := c.draft
-	if !d.active {
-		return
-	}
+	rec, sameDraft := d.takePendingStart(p.CommandID)
 	if p.Err != nil {
-		d.starting = false
-		d.pendingPrompt = ""
-		_, d.refused = client.VendorCapacityOf(p.Err)
-		d.lastErr = hostErrorMessage(p.Err)
+		if sameDraft {
+			d.starting = false
+			d.activeStartID = ""
+			_, d.refused = client.VendorCapacityOf(p.Err)
+			d.lastErr = hostErrorMessage(p.Err)
+		}
 		return
 	}
-	prompt := d.pendingPrompt
-	sess := c.startedSessionRecord(sc, &p)
+	if rec == nil {
+		return
+	}
+	sess := startedSessionRecord(&p, rec)
 	sc.sidebar.Upsert(&sess)
-	sc.closeDraft()
-	sc.openSession(sess.ID)
-	if prompt != "" {
-		c.poster.Send(sess.ID, prompt)
+	if sameDraft {
+		sc.closeDraft()
+		sc.openSession(sess.ID)
+	}
+	if rec.prompt != "" {
+		c.poster.Send(sess.ID, rec.prompt)
 		sc.armTurnAnchor(sess.ID)
 	}
 }
 
-func (c *composer) startedSessionRecord(sc *screens, p *session.PostResult) session.Session {
-	d := c.draft
+func startedSessionRecord(p *session.PostResult, rec *pendingDraftStart) session.Session {
 	s := p.StartedSession
-	out := session.Session{
+	return session.Session{
 		ID:          fallbackStr(s.ID, p.Started),
-		Vendor:      fallbackStr(s.Vendor, d.vendor),
+		Vendor:      fallbackStr(s.Vendor, rec.vendor),
 		State:       fallbackStr(s.State, stateStarting),
 		CreatedAt:   s.CreatedAt,
 		UpdatedAt:   s.UpdatedAt,
-		WorkspaceID: fallbackStr(s.WorkspaceID, d.wsID),
-		Model:       fallbackStr(s.Model, strings.TrimSpace(d.model)),
-		Effort:      s.Effort,
-		RootName:    fallbackStr(s.RootName, d.resolvedRootName(sc)),
+		WorkspaceID: fallbackStr(s.WorkspaceID, rec.wsID),
+		Model:       fallbackStr(s.Model, rec.model),
+		Effort:      fallbackStr(s.Effort, rec.effort),
+		RootName:    fallbackStr(s.RootName, rec.rootName),
 	}
-	if out.Effort == "" && c.draftShowsEffort() && d.effort != effortDefaultID {
-		out.Effort = d.effort
-	}
-	return out
 }
 
 func fallbackStr(v, fb string) string {

@@ -145,6 +145,9 @@ func (s *screens) applyPostResult(p session.PostResult) {
 // connected reports the manager's connection state and whether the host is
 // reachable, which disables the composer while it is not.
 func (s *screens) connected() bool {
+	if s.hostState != "" {
+		return s.hostState == hostconn.StateConnected
+	}
 	state, _ := s.m.State()
 	return state == hostconn.StateConnected
 }
