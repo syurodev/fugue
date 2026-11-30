@@ -462,6 +462,8 @@ func (c *composer) layoutWorkspaceMenu(env *kit.Env, gtx *layout.Context, sc *sc
 	}
 	if res.Chosen != "" && res.Chosen != d.wsID {
 		d.wsID = res.Chosen
+		d.lastErr = ""
+		d.refused = false
 		c.applyDraftDefaults(sc, d.wsID)
 	}
 }

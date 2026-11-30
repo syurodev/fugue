@@ -56,6 +56,7 @@ func (s *screens) applyComposerResult(r session.Result) {
 		s.reconcileWorkspaceDialogs()
 	case session.ResultWorkspace:
 		if r.Err != nil {
+			s.disarmWorkspaceRead(r.WorkspaceID, r.Generation)
 			s.fail(fmt.Errorf("read the workspace: %w", r.Err))
 			return
 		}
@@ -175,6 +176,14 @@ func (s *screens) requestCommands(id string) {
 	}
 	s.pendingCommands[id] = true
 	s.fetcher.RequestCommands(id)
+}
+
+// disarmWorkspaceRead clears the in-flight mark of a failed detail read so the
+// next requestWorkspace re-reads instead of waiting on an answer that is gone.
+func (s *screens) disarmWorkspaceRead(id string, gen uint64) {
+	if armed, ok := s.wsDetailReq[id]; ok && armed == gen {
+		delete(s.wsDetailReq, id)
+	}
 }
 
 // requestWorkspace reads one workspace's detail if no read at the current

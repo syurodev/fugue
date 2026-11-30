@@ -171,3 +171,35 @@ func TestDraftVendorReasonIsCheckingWhileProbesPending(t *testing.T) {
 		t.Fatalf("failed-probe reason = %q, must not claim not installed", got)
 	}
 }
+
+func TestDraftSubmitRetriesAfterFailedDetailRead(t *testing.T) {
+	t.Parallel()
+	fx := newComposerFixture(t, stateReady, client.Capability{})
+	reads := &recordingReader{}
+	fx.sc.wsReads = reads
+	fx.sc.applyResult(session.Result{
+		Kind:       session.ResultWorkspaces,
+		Workspaces: []client.WorkspaceSummary{{ID: testWorkspace, Name: testBackend, ConfigRevision: 1}},
+	})
+	fx.sc.openDraft(testWorkspace)
+	fx.c.draft.area.SetText(draftSyncPrompt)
+	gen := reads.gens[0]
+
+	fx.sc.applyResult(session.Result{
+		Kind: session.ResultWorkspace, WorkspaceID: testWorkspace, Generation: gen, Err: errDraftStartRefused,
+	})
+	fx.c.submitDraft(fx.sc)
+	if len(reads.details) != 2 {
+		t.Fatalf("detail reads = %v, want a re-read after the failure", reads.details)
+	}
+	if fx.c.draft.starting {
+		t.Fatal("submit started without detail")
+	}
+
+	twoRootDetail(fx, "h1", 1, 0)
+	fx.c.submitDraft(fx.sc)
+	if !fx.c.draft.starting {
+		t.Fatal("submit after the retried detail did not start")
+	}
+	fx.awaitWrite()
+}

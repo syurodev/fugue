@@ -39,7 +39,10 @@ type Result struct {
 	Workspaces []client.WorkspaceSummary
 	Workspace  client.Workspace
 	Generation uint64
-	Probes     []client.VendorProbe
+	// WorkspaceID names the workspace a ResultWorkspace read asked for, set
+	// on failure too, when Workspace is empty.
+	WorkspaceID string
+	Probes      []client.VendorProbe
 	// Older reports whether the page was an older page (before > 0).
 	Older bool
 	// Err is the read's failure, if any; the caller decides what it shows.
@@ -200,7 +203,7 @@ func (f *Fetcher) deliver(ctx context.Context, c *client.Client, r request) bool
 		res = Result{Kind: ResultWorkspaces, Workspaces: workspaces, Err: err}
 	case ResultWorkspace:
 		ws, err := c.Workspace(ctx, r.workspace)
-		res = Result{Kind: ResultWorkspace, Workspace: ws, Generation: r.gen, Err: err}
+		res = Result{Kind: ResultWorkspace, Workspace: ws, WorkspaceID: r.workspace, Generation: r.gen, Err: err}
 	case ResultProbe:
 		probes, err := c.ProbeVendors(ctx)
 		res = Result{Kind: ResultProbe, Probes: probes, Err: err}
