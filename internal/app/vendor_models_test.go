@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -55,7 +56,7 @@ func (a *listingAdapter) Probe(context.Context, vendor.AccountHome) (vendor.Prob
 	if probe.Login == "" {
 		probe.Login = vendor.LoginActive
 	}
-	if probe.Capability == (vendor.Capability{}) {
+	if reflect.ValueOf(probe.Capability).IsZero() {
 		probe.Capability = vendor.Capability{ModelList: true}
 	}
 	return probe, nil
