@@ -78,6 +78,9 @@ type Account struct {
 	CLI         string `json:"cli"`
 	CheckedAt   string `json:"checked_at,omitempty"`
 	CheckFailed bool   `json:"check_failed,omitempty"`
+	// CheckOutcome is how the latest check ended (a CheckOutcome constant);
+	// empty before any check.
+	CheckOutcome string `json:"check_outcome,omitempty"`
 }
 
 // AccountCheck is what one vendor's check found: Outcome is one of the
@@ -245,16 +248,17 @@ func accountFromProto(a *accountsv1.Account) Account {
 		})
 	}
 	return Account{
-		Vendor:      vendorString(a.GetVendor()),
-		State:       a.GetState(),
-		PausedUntil: a.GetPausedUntil(),
-		Login:       a.GetLogin(),
-		QuotaKnown:  a.GetQuotaKnown(),
-		QuotaGate:   a.GetQuotaGate(),
-		Windows:     windows,
-		UpdatedAt:   a.GetUpdatedAt(),
-		CLI:         a.GetCli(),
-		CheckedAt:   a.GetCheckedAt(),
-		CheckFailed: a.GetCheckFailed(),
+		Vendor:       vendorString(a.GetVendor()),
+		State:        a.GetState(),
+		PausedUntil:  a.GetPausedUntil(),
+		Login:        a.GetLogin(),
+		QuotaKnown:   a.GetQuotaKnown(),
+		QuotaGate:    a.GetQuotaGate(),
+		Windows:      windows,
+		UpdatedAt:    a.GetUpdatedAt(),
+		CLI:          a.GetCli(),
+		CheckedAt:    a.GetCheckedAt(),
+		CheckFailed:  a.GetCheckFailed(),
+		CheckOutcome: a.GetCheckOutcome(),
 	}
 }

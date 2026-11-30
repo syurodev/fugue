@@ -1,11 +1,10 @@
 package agy
 
-// F9.10a: agy has no quota signal (vendor-runtime §5.3), so no recorded event
+// F9.10a: agy has no quota signal here (vendor-runtime §5.3), so no recorded event
 // becomes a quota observation and its account says "unknown", not "unlimited".
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
@@ -19,6 +18,7 @@ func TestAgyFixturesNeverProduceAQuotaObservation(t *testing.T) {
 		t.Fatalf("no agy fixtures found: %v", err)
 	}
 	accounts := vendor.NewAccounts(clock.NewFake(testEpoch()), []vendor.AccountVendor{{Name: "agy"}})
+	accounts.ObserveLogin("agy", vendor.LoginActive)
 	for _, fixture := range fixtures {
 		n := NewNormalizer("session-1")
 		n.BeginTurn("turn-1", "")
@@ -36,17 +36,5 @@ func TestAgyFixturesNeverProduceAQuotaObservation(t *testing.T) {
 	got := accounts.Snapshot()[0]
 	if got.QuotaKnown || len(got.Windows) != 0 || got.State != vendor.AccountOK {
 		t.Fatalf("agy account = %+v, want quota unknown with no windows", got)
-	}
-}
-
-func TestAgyProbeLeavesLoginUnknown(t *testing.T) {
-	t.Parallel()
-	a := &Adapter{Binary: fakeAgyBinary(t)}
-	report, err := a.Probe(t.Context(), vendor.AccountHome{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report.Login != vendor.LoginUnknown || strings.Contains(string(report.Login), "logged") {
-		t.Fatalf("login = %s: agy has no status command", report.Login)
 	}
 }

@@ -408,6 +408,7 @@ func TestCheckAccountsSendsTheVendorsAndReturnsAResultPerVendor(t *testing.T) {
 	want[2].CLI, protoAccs[2].Cli = client.AccountCLINotInstalled, client.AccountCLINotInstalled
 	want[0].CheckedAt, protoAccs[0].CheckedAt = testAccUpdatedTime, testAccUpdatedTime
 	want[0].CheckFailed, protoAccs[0].CheckFailed = true, true
+	want[0].CheckOutcome, protoAccs[0].CheckOutcome = client.CheckOutcomeTimedOut, client.CheckOutcomeTimedOut
 	fake := &accountsFake{accounts: protoAccs}
 	c := serveAccountsFake(t, fake)
 

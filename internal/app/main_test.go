@@ -223,6 +223,9 @@ func playFakeLoginStatus(args []string) bool {
 		return true
 	case "login":
 		return true
+	case "models":
+		writeFakeCLI("Fetching available models...\n")
+		return true
 	}
 	return false
 }

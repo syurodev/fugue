@@ -34,6 +34,18 @@ const (
 	CLIMissing   CLIState = "not_installed"
 )
 
+// CheckOutcome is how the latest login check of an account ended. It is empty
+// before the first check.
+type CheckOutcome string
+
+// Check outcomes.
+const (
+	CheckOutcomeOK           CheckOutcome = "ok"
+	CheckOutcomeNotInstalled CheckOutcome = "not_installed"
+	CheckOutcomeFailed       CheckOutcome = "failed"
+	CheckOutcomeTimedOut     CheckOutcome = "timed_out"
+)
+
 // FailureClass is how an adapter classifies a failed turn for the account
 // (orchestration §8, vendor-runtime §11). Only Auth and Quota change account
 // state; a temporary 429 is the vendor's own retry and Fugue stays out of it.
@@ -75,6 +87,9 @@ type Account struct {
 	CLI         CLIState
 	CheckedAt   time.Time
 	CheckFailed bool
+	// CheckOutcome is how the latest check ended, so a client can say why a
+	// failed check failed.
+	CheckOutcome CheckOutcome
 }
 
 // AccountVendor declares one vendor the registry tracks.
@@ -100,6 +115,7 @@ type accountRecord struct {
 	cli           CLIState
 	checkedAt     time.Time
 	checkFailed   bool
+	checkOutcome  CheckOutcome
 }
 
 // Accounts holds vendor accounts in memory (F9.10a default account; F11.8
@@ -215,10 +231,10 @@ func (a *Accounts) ObserveAccountLogin(vendor, accountID string, login LoginStat
 		case LoginActive:
 			r.login, r.needsLogin = login, false
 		case LoginUnknown:
-			r.checkFailed = true
+			r.checkFailed, r.checkOutcome = true, CheckOutcomeFailed
 			return
 		}
-		r.checkedAt, r.checkFailed = now, false
+		r.checkedAt, r.checkFailed, r.checkOutcome = now, false, CheckOutcomeOK
 	})
 }
 
@@ -228,14 +244,15 @@ func (a *Accounts) ObserveCLIMissing(vendor string) {
 	now := a.clk.Now()
 	a.observe(vendor, DefaultAccountID, func(r *accountRecord) {
 		r.cli, r.login, r.needsLogin = CLIMissing, LoginUnknown, false
-		r.checkedAt, r.checkFailed = now, false
+		r.checkedAt, r.checkFailed, r.checkOutcome = now, false, CheckOutcomeNotInstalled
 	})
 }
 
-// ObserveCheckFailed records that a check could not finish (timeout or an
-// unusable CLI). The last known state and its time stay.
-func (a *Accounts) ObserveCheckFailed(vendor string) {
-	a.observe(vendor, DefaultAccountID, func(r *accountRecord) { r.checkFailed = true })
+// ObserveCheckFailed records that a check could not finish: outcome is
+// CheckOutcomeTimedOut for a check that ran out of time, else
+// CheckOutcomeFailed. The last known state and its time stay.
+func (a *Accounts) ObserveCheckFailed(vendor string, outcome CheckOutcome) {
+	a.observe(vendor, DefaultAccountID, func(r *accountRecord) { r.checkFailed, r.checkOutcome = true, outcome })
 }
 
 // ObserveQuota merges quota windows into vendor's default account.
@@ -469,7 +486,7 @@ func (r *accountRecord) view(now time.Time) Account {
 	out := Account{
 		Vendor: r.vendor.Name, ID: r.id, State: AccountOK, Login: r.login,
 		QuotaKnown: r.vendor.DirectQuota, UpdatedAt: r.updatedAt,
-		CLI: r.cli, CheckedAt: r.checkedAt, CheckFailed: r.checkFailed,
+		CLI: r.cli, CheckedAt: r.checkedAt, CheckFailed: r.checkFailed, CheckOutcome: r.checkOutcome,
 		Windows: make([]Window, 0, len(r.windows)),
 	}
 	for _, w := range r.windows {
@@ -507,7 +524,7 @@ func exhausted(w *Window) bool {
 
 func sameAccount(x, y *Account) bool {
 	return x.State == y.State && x.Login == y.Login && x.PausedUntil.Equal(y.PausedUntil) &&
-		x.CLI == y.CLI && x.CheckedAt.Equal(y.CheckedAt) && x.CheckFailed == y.CheckFailed &&
+		x.CLI == y.CLI && x.CheckedAt.Equal(y.CheckedAt) && x.CheckFailed == y.CheckFailed && x.CheckOutcome == y.CheckOutcome &&
 		slices.EqualFunc(x.Windows, y.Windows, func(p, q Window) bool {
 			return p.Name == q.Name && p.Utilization == q.Utilization && p.ResetsAt.Equal(q.ResetsAt) && p.Status == q.Status
 		})

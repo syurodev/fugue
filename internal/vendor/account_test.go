@@ -305,7 +305,7 @@ func TestAccountRecordsTheCheckTimeAndKeepsItWhenACheckFails(t *testing.T) {
 		t.Fatalf("account = %+v, want checked now with the CLI found", first)
 	}
 	clk.Advance(5 * time.Minute)
-	a.ObserveCheckFailed("claude")
+	a.ObserveCheckFailed("claude", CheckOutcomeTimedOut)
 	failed := accountOf(t, a, "claude")
 	if !failed.CheckFailed || !failed.CheckedAt.Equal(first.CheckedAt) || failed.Login != LoginActive || failed.State != AccountOK {
 		t.Fatalf("account = %+v, want the last known state and its time kept, check failed", failed)
@@ -320,6 +320,30 @@ func TestAccountRecordsTheCheckTimeAndKeepsItWhenACheckFails(t *testing.T) {
 	}
 }
 
+func TestAccountCarriesTheOutcomeOfTheLatestCheck(t *testing.T) {
+	t.Parallel()
+	a := newTestAccounts(clock.NewFake(accountEpoch()))
+	if got := accountOf(t, a, "claude").CheckOutcome; got != "" {
+		t.Fatalf("outcome before any check = %q, want none", got)
+	}
+	steps := []struct {
+		observe func()
+		want    CheckOutcome
+	}{
+		{func() { a.ObserveLogin("claude", LoginActive) }, CheckOutcomeOK},
+		{func() { a.ObserveCheckFailed("claude", CheckOutcomeTimedOut) }, CheckOutcomeTimedOut},
+		{func() { a.ObserveCheckFailed("claude", CheckOutcomeFailed) }, CheckOutcomeFailed},
+		{func() { a.ObserveLogin("claude", LoginUnknown) }, CheckOutcomeFailed},
+		{func() { a.ObserveCLIMissing("claude") }, CheckOutcomeNotInstalled},
+	}
+	for i, step := range steps {
+		step.observe()
+		if got := accountOf(t, a, "claude").CheckOutcome; got != step.want {
+			t.Fatalf("step %d: outcome = %q, want %q", i, got, step.want)
+		}
+	}
+}
+
 func TestAccountMissingCLIResetsLoginAndIsNotOK(t *testing.T) {
 	t.Parallel()
 	a := newTestAccounts(clock.NewFake(accountEpoch()))
@@ -328,6 +352,9 @@ func TestAccountMissingCLIResetsLoginAndIsNotOK(t *testing.T) {
 	got := accountOf(t, a, "codex")
 	if got.CLI != CLIMissing || got.State != AccountUnknown || got.Login != LoginUnknown || got.CheckedAt.IsZero() {
 		t.Fatalf("account = %+v, want a missing CLI with no login claim", got)
+	}
+	if got.CheckOutcome != CheckOutcomeNotInstalled {
+		t.Fatalf("outcome = %q, want not_installed", got.CheckOutcome)
 	}
 	if other := accountOf(t, a, "claude"); other.CLI != CLIUnknown {
 		t.Fatalf("a missing codex CLI touched claude: %+v", other)

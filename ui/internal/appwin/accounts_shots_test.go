@@ -218,12 +218,12 @@ func accountsProblemsFixtures() []client.Account {
 	return []client.Account{
 		{
 			Vendor: client.VendorClaude, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn, QuotaKnown: true,
-			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(3 * time.Hour), CheckFailed: true,
+			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(3 * time.Hour), CheckFailed: true, CheckOutcome: client.CheckOutcomeTimedOut,
 		},
 		{Vendor: client.VendorCodex, State: client.AccountStateUnknown, Login: client.AccountLoginUnknown, QuotaKnown: true, CLI: client.AccountCLINotInstalled, CheckedAt: checkedAgo(30 * time.Second)},
 		{
 			Vendor: client.VendorAGY, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn,
-			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(2 * time.Minute),
+			CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(2 * time.Minute), CheckOutcome: client.CheckOutcomeOK,
 		},
 	}
 }

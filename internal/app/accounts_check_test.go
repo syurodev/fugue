@@ -111,6 +111,9 @@ func TestAccountsCheckTimedOutKeepsTheLastKnownState(t *testing.T) {
 		t.Fatalf("checks = %+v, want one timed_out", checks)
 	}
 	got := views[0]
+	if got.CheckOutcome != CheckTimedOut {
+		t.Errorf("check_outcome = %q, want timed_out", got.CheckOutcome)
+	}
 	if !got.CheckFailed || got.Login != string(vendor.LoginActive) || got.State != string(vendor.AccountOK) {
 		t.Errorf("view = %+v, want the last known logged-in state kept and the check marked failed", got)
 	}
@@ -191,5 +194,91 @@ func TestProbeVendorsReportsEachVendorAndOneMissingCLIDoesNotFailTheRest(t *test
 	if len(probes) != 2 || probes[0].Vendor != "vb" || probes[0].Outcome != CheckNotInstalled ||
 		probes[1].Vendor != "va" || probes[1].Outcome != CheckOK || probes[1].Login != string(vendor.LoginActive) {
 		t.Errorf("probes = %+v, want vb not_installed then va ok and logged in", probes)
+	}
+}
+
+// TestConcurrentChecksRunTheProbeOncePerVendor covers two windows, or an
+// auto-check on open plus Refresh: a call that arrives while a vendor's check
+// runs waits for that check instead of starting another probe.
+func TestConcurrentChecksRunTheProbeOncePerVendor(t *testing.T) {
+	t.Parallel()
+	const vendors, callers = 2, 2
+	var probes [vendors]atomic.Int32
+	release := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	blocking := func(i int) checkAdapter {
+		return checkAdapter{probe: func(context.Context) (vendor.Probe, error) {
+			probes[i].Add(1)
+			<-release
+			return vendor.Probe{Login: vendor.LoginActive}, nil
+		}}
+	}
+	svc, _ := newCheckService(t, map[string]vendor.Adapter{"va": blocking(0), "vb": blocking(1)})
+	tasks := make([]*supervise.Task, 0, callers)
+	call := func(ctx context.Context) error {
+		_, views, err := svc.Check(ctx, string(KindApp), nil)
+		if err == nil && (len(views) != vendors || views[0].Login != string(vendor.LoginActive)) {
+			err = errcode.New(errcode.Internal, "unexpected check result")
+		}
+		return err
+	}
+	tasks = append(tasks, supervise.Go(t.Context(), "test.check_accounts", call))
+	testutil.Spin(t, "both probes running", func() bool { return probes[0].Load() == 1 && probes[1].Load() == 1 })
+	tasks = append(tasks, supervise.Go(t.Context(), "test.check_accounts", call))
+	// The second call joins every vendor's flight while the probes are blocked.
+	testutil.Spin(t, "the second call waiting on both flights", func() bool {
+		svc.vendors.flightMu.Lock()
+		defer svc.vendors.flightMu.Unlock()
+		waiting := 0
+		for _, f := range svc.vendors.flights {
+			waiting += f.waiters
+		}
+		return waiting == vendors
+	})
+	once.Do(func() { close(release) })
+	for _, task := range tasks {
+		if err := task.Wait(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range probes {
+		if got := probes[i].Load(); got != 1 {
+			t.Errorf("vendor %d probe ran %d times for %d concurrent checks, want 1", i, got, callers)
+		}
+	}
+}
+
+// TestACheckWaiterGivesUpOnItsOwnContext covers the wait bound: a caller whose
+// context ends stops waiting with a failed result, and the check it joined
+// still finishes for the others.
+func TestACheckWaiterGivesUpOnItsOwnContext(t *testing.T) {
+	t.Parallel()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	svc, accounts := newCheckService(t, map[string]vendor.Adapter{"va": checkAdapter{probe: func(context.Context) (vendor.Probe, error) {
+		close(entered)
+		<-release
+		return vendor.Probe{Login: vendor.LoginActive}, nil
+	}}})
+	first := supervise.Go(t.Context(), "test.check_accounts", func(ctx context.Context) error {
+		_, _, err := svc.Check(ctx, string(KindApp), nil)
+		return err
+	})
+	<-entered
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	checks, _, err := svc.Check(ctx, string(KindApp), nil)
+	if err != nil || len(checks) != 1 || checks[0].Outcome != CheckFailed {
+		t.Fatalf("a waiter with an ended context = (%+v, %v), want a failed result", checks, err)
+	}
+	once.Do(func() { close(release) })
+	if err := first.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if acc, _ := accounts.Account("va"); acc.Login != vendor.LoginActive {
+		t.Fatalf("the joined check must still record its result: %+v", acc)
 	}
 }

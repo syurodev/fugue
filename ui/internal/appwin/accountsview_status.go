@@ -56,11 +56,21 @@ func accountLoginChip(acc *client.Account, now time.Time, checking, checkErr boo
 		return loginChip{
 			Tag:   kit.TagProps{Text: chipCouldntCheck, Variant: kit.TagNeutral},
 			Retry: true,
-			Hint:  fmt.Sprintf("Couldn't read %s's sign-in status. Last known: %s.", acc.Vendor, lastKnownLogin(acc, now)),
+			Hint:  couldntCheckHint(acc, now),
 		}
 	default:
 		return loginChip{Tag: kit.TagProps{Text: chipSignedIn, Variant: kit.TagStatus, Status: theme.StatusSuccess, Icon: kit.IconCheck}}
 	}
+}
+
+// couldntCheckHint says why the check failed, as far as the host reported it,
+// and what the last known login was.
+func couldntCheckHint(acc *client.Account, now time.Time) string {
+	last := "Last known: " + lastKnownLogin(acc, now) + "."
+	if acc.CheckOutcome == client.CheckOutcomeTimedOut {
+		return fmt.Sprintf("The %s CLI did not answer within 10s. %s", acc.Vendor, last)
+	}
+	return fmt.Sprintf("Couldn't read %s's sign-in status. %s", acc.Vendor, last)
 }
 
 // lastKnownLogin words the login the host last stated and how long ago.

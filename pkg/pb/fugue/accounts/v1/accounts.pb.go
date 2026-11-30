@@ -127,7 +127,11 @@ type Account struct {
 	// check_failed is true when the latest check could not tell the login (the
 	// check timed out, the CLI was unusable, or the CLI did not state a login).
 	// login and checked_at then hold the last known state.
-	CheckFailed   bool `protobuf:"varint,11,opt,name=check_failed,json=checkFailed,proto3" json:"check_failed,omitempty"`
+	CheckFailed bool `protobuf:"varint,11,opt,name=check_failed,json=checkFailed,proto3" json:"check_failed,omitempty"`
+	// check_outcome is how the latest check ended: "ok", "not_installed",
+	// "failed" or "timed_out"; empty before any check. A client words a failed
+	// check from it, for example "did not answer within 10s" for "timed_out".
+	CheckOutcome  string `protobuf:"bytes,12,opt,name=check_outcome,json=checkOutcome,proto3" json:"check_outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -237,6 +241,13 @@ func (x *Account) GetCheckFailed() bool {
 		return x.CheckFailed
 	}
 	return false
+}
+
+func (x *Account) GetCheckOutcome() string {
+	if x != nil {
+		return x.CheckOutcome
+	}
+	return ""
 }
 
 type ListAccountsRequest struct {
@@ -751,7 +762,7 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vutilization\x18\x02 \x01(\x01R\vutilization\x12\x1b\n" +
 	"\tresets_at\x18\x03 \x01(\tR\bresetsAt\x12\x16\n" +
-	"\x06status\x18\x04 \x01(\tR\x06status\"\xf7\x02\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\"\x9c\x03\n" +
 	"\aAccount\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12!\n" +
@@ -768,7 +779,8 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"\n" +
 	"checked_at\x18\n" +
 	" \x01(\tR\tcheckedAt\x12!\n" +
-	"\fcheck_failed\x18\v \x01(\bR\vcheckFailed\"\x15\n" +
+	"\fcheck_failed\x18\v \x01(\bR\vcheckFailed\x12#\n" +
+	"\rcheck_outcome\x18\f \x01(\tR\fcheckOutcome\"\x15\n" +
 	"\x13ListAccountsRequest\"N\n" +
 	"\x14ListAccountsResponse\x126\n" +
 	"\baccounts\x18\x01 \x03(\v2\x1a.fugue.accounts.v1.AccountR\baccounts\"J\n" +

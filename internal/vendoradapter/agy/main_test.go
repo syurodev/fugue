@@ -33,6 +33,11 @@ const (
 	fakeOtherRequestsConfigDir   = "/session/other-requests"
 	fakeCancelWaitConfigDir      = "/session/cancel-wait"
 	fakeRecordRPCsConfigDir      = "/session/record-rpcs"
+	fakeModelsSignedOutConfigDir = "/models/signed-out"
+	fakeModelsOtherFailConfigDir = "/models/other-fail"
+	fakeModelsSignedOutExit1Text = "/models/exit1-no-notice"
+	fakeModelsHangConfigDir      = "/models/hang"
+	modelsArg                    = "models"
 	fixtureCLI                   = "1.5.10"
 	untestedCLI                  = "1.6.0"
 	acpArg                       = "acp"
@@ -48,6 +53,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		runFakeAgyVersion()
 		os.Exit(0)
+	}
+	if len(os.Args) > 1 && os.Args[1] == modelsArg {
+		os.Exit(runFakeAgyModels())
 	}
 	if len(os.Args) > 1 && os.Args[1] == acpArg {
 		runFakeAgyACP()
@@ -87,6 +95,37 @@ func runFakeAgyVersion() {
 	default:
 		writeOut(fixtureCLI + "\n")
 	}
+}
+
+// runFakeAgyModels answers `agy models` as agy 1.5.18 does: a model list and
+// exit 0 when signed in, a sign-in notice and exit 1 when signed out. It
+// refuses a leaked secret, a terminal and extra arguments, as the real probe
+// must not send any.
+func runFakeAgyModels() int {
+	if len(os.Args) != 2 || envHasPrefix("FUGUE_VAULT_KEY=") || envHasPrefix("FUGUE_TEST_OUTER_SECRET=") || !envHasPrefix("TERM=dumb") {
+		writeOut("bad-probe\n")
+		return 3
+	}
+	switch agyHomeEnv() {
+	case fakeModelsSignedOutConfigDir:
+		if _, err := os.Stderr.WriteString("Error: " + signedOutNotice + " to view available models. Launch the CLI without arguments to sign in.\n"); err != nil {
+			return 3
+		}
+		return 1
+	case fakeModelsOtherFailConfigDir:
+		if _, err := os.Stderr.WriteString("Error: network unreachable\n"); err != nil {
+			return 3
+		}
+		return 1
+	case fakeModelsSignedOutExit1Text:
+		writeOut(signedOutNotice + "\n")
+		return 2
+	case fakeModelsHangConfigDir:
+		hangForever()
+		return 0
+	}
+	writeOut("Fetching available models...\ngemini-3.8-flash\n")
+	return 0
 }
 
 func hangForever() {

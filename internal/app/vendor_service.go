@@ -123,6 +123,9 @@ type VendorService struct {
 	warnedMu         sync.Mutex
 	warnedVersion    map[string]string
 	onSessionResumed func(context.Context, string) error
+	// flightMu guards flights, the vendor checks in flight (vendor_check.go).
+	flightMu sync.Mutex
+	flights  map[string]*checkFlight
 }
 
 func (s *VendorService) adapterFor(name string) (vendor.Adapter, error) {

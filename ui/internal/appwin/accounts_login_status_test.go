@@ -97,6 +97,14 @@ func TestAccountLoginChipPicksTheFirstApplicableState(t *testing.T) {
 	fresh := client.Account{Vendor: client.VendorClaude, State: client.AccountStateUnknown, CLI: client.AccountCLIUnknown}
 	failed := signedIn(3 * time.Hour)
 	failed.CheckFailed = true
+	timedOut := failed
+	timedOut.CheckOutcome = client.CheckOutcomeTimedOut
+	agySignedIn := client.Account{
+		Vendor: client.VendorAGY, State: client.AccountStateOK, Login: client.AccountLoginLoggedIn,
+		CLI: client.AccountCLIInstalled, CheckedAt: checkedAgo(time.Second), CheckOutcome: client.CheckOutcomeOK,
+	}
+	agySignedOut := agySignedIn
+	agySignedOut.State, agySignedOut.Login = client.AccountStateNeedsLogin, client.AccountLoginLoggedOut
 
 	tests := []struct {
 		name               string
@@ -113,6 +121,9 @@ func TestAccountLoginChipPicksTheFirstApplicableState(t *testing.T) {
 		{name: "first check not started yet", acc: fresh, text: chipChecking},
 		{name: "first check failed", acc: fresh, checkErr: true, text: chipCouldntCheck, retry: true, hint: "Last known: not known."},
 		{name: "failed check keeps the last known state", acc: failed, text: chipCouldntCheck, retry: true, hint: "Last known: signed in (3h ago)."},
+		{name: "timed out words the 10 s limit", acc: timedOut, text: chipCouldntCheck, retry: true, hint: "CLI did not answer within 10s. Last known: signed in (3h ago)."},
+		{name: "agy signed in is signed in, not couldn't check", acc: agySignedIn, text: chipSignedIn},
+		{name: "agy signed out needs sign-in", acc: agySignedOut, text: chipNeedsSignIn, signIn: true},
 		{name: "signed in", acc: signedIn(time.Minute), text: chipSignedIn},
 	}
 	for _, tc := range tests {

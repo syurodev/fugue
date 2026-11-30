@@ -48,6 +48,10 @@ message Account {
   // check timed out, the CLI was unusable, or the CLI did not state a login).
   // login and checked_at then hold the last known state.
   bool check_failed = 11;
+  // check_outcome is how the latest check ended: "ok", "not_installed",
+  // "failed" or "timed_out"; empty before any check. A client words a failed
+  // check from it, for example "did not answer within 10s" for "timed_out".
+  string check_outcome = 12;
 }
 
 message ListAccountsRequest {}
