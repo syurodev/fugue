@@ -141,6 +141,10 @@ type Observation struct {
 	// ControlResponse answers a control request the adapter sent; the session
 	// routes it to the waiter that matches the request id.
 	ControlResponse *ControlResponse
+	// PermissionMode is a permission mode the vendor reported as in effect: the
+	// current mode of a Claude initialize answer, the new mode of its switch
+	// answer, or a Codex turn that accepted a staged override.
+	PermissionMode string
 	// Nested counts events with a parent_tool_use_id (subagent streams).
 	Nested int
 }

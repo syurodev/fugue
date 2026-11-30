@@ -45,11 +45,17 @@ import (
 // MenuItem is one row. A separator has no other field; an item with Sub opens
 // a submenu instead of being chosen; a disabled item shows no interaction.
 type MenuItem struct {
-	ID        string
-	Label     string
-	Icon      IconName
-	Shortcut  Shortcut
-	Danger    bool
+	ID       string
+	Label    string
+	Icon     IconName
+	Shortcut Shortcut
+	Danger   bool
+	// Warning draws the row in the warning status color, for a choice that
+	// needs a second look (an auto-approving mode); Danger wins when both are set.
+	Warning bool
+	// Tooltip is shown after the usual hover delay while the row is the one
+	// under the pointer or the keyboard (ui-kit §6.7).
+	Tooltip   string
 	Disabled  bool
 	Sub       []MenuItem
 	separator bool
@@ -485,5 +491,6 @@ func (m *MenuState) drawLevel(env *Env, gtx *layout.Context, k int, inline bool)
 			return err
 		}
 	}
+	lv.anchorTooltip(env, inner, inline)
 	return nil
 }

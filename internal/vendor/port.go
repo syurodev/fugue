@@ -53,6 +53,9 @@ type Capability struct {
 	// FileInput: the vendor reads a PDF natively; text files are inlined by
 	// the host for every vendor.
 	FileInput bool
+	// Mode lists the permission modes the host may set and whether a running
+	// session can change them (vendor-runtime §7).
+	Mode ModeCapability
 }
 
 // Probe reports what a probe learned: the CLI version, whether it lies inside
@@ -89,6 +92,10 @@ type StartSpec struct {
 	Model           string
 	Effort          string
 	ResumeSessionID string
+	// PermissionMode is a mode from the vendor's allowlist, or empty to keep
+	// the vendor's own default. The adapter sets it through the vendor's own
+	// protocol and fails the start when the vendor refuses it.
+	PermissionMode string
 	// SessionToken is the per-session token of the session principal
 	// (host-api §7). It reaches the vendor process only as SessionTokenEnv
 	// and never appears in argv, files, logs or errors.

@@ -192,6 +192,7 @@ func (m *VendorSessions) startSession(ctx context.Context, session *vendorstore.
 	session.ResumeHandle = spec.ResumeSessionID
 	session.Model = spec.Model
 	session.Effort = spec.Effort
+	session.PermissionMode = reportedMode(started)
 	actor, err := m.installStartedActor(ctx, session, started, observations, pending, tap, spec.Cwd)
 	if err != nil {
 		return err
@@ -270,12 +271,12 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 		return capacityErr
 	}
 	defer release()
-	resumeSpec := *spec
-	resumeSpec.ResumeSessionID = info.ResumeHandle
+	resumeSpec := m.resumeSpecFor(&info, spec)
 	started, observations, pending, tap, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
 	if err != nil {
 		return err
 	}
+	adoptReportedMode(&info, started)
 	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd)
 	if err != nil {
 		return err
@@ -284,6 +285,17 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 		return err
 	}
 	return actor.call(ctx, &actorCommand{kind: commandReady})
+}
+
+// resumeSpecFor builds the spec of a resume: the stored handle, and the stored
+// permission mode when the vendor's allowlist still has it.
+func (m *VendorSessions) resumeSpecFor(info *vendorstore.Session, spec *vendor.StartSpec) vendor.StartSpec {
+	out := *spec
+	out.ResumeSessionID = info.ResumeHandle
+	if out.PermissionMode == "" {
+		out.PermissionMode = m.restorableMode(info.Vendor, info.PermissionMode)
+	}
+	return out
 }
 
 func (m *VendorSessions) adapterFor(vendorName string) (vendor.Adapter, error) {

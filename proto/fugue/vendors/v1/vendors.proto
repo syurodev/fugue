@@ -28,6 +28,32 @@ message Capability {
   // the host for every vendor.
   bool image_input = 11;
   bool file_input = 12;
+  // permission_modes is the host allowlist of permission modes in the vendor's
+  // own names; empty when the host cannot set one. A mode the vendor reports
+  // but the host does not list is shown on the session and never offered.
+  repeated string permission_modes = 13;
+  PermissionModeSwitch permission_mode_switch = 14;
+  // permission_mode_options describes the same modes for display: the vendor's
+  // own name for each, and whether the vendor auto-approves actions in it.
+  repeated PermissionModeOption permission_mode_options = 15;
+}
+
+// PermissionModeOption is one allowlisted mode for display. auto_approves marks
+// a mode in which the vendor approves actions itself; the app shows it with a
+// warning.
+message PermissionModeOption {
+  string id = 1;
+  string label = 2;
+  bool auto_approves = 3;
+}
+
+// PermissionModeSwitch says when a vendor applies a mode change on a running
+// session: never (read-only after start), on the vendor's answer, or on its
+// next turn.
+enum PermissionModeSwitch {
+  PERMISSION_MODE_SWITCH_UNSPECIFIED = 0;
+  PERMISSION_MODE_SWITCH_IMMEDIATE = 1;
+  PERMISSION_MODE_SWITCH_NEXT_TURN = 2;
 }
 
 // VendorProbe is what one vendor probe learned. It never carries a path or
@@ -54,6 +80,9 @@ message SessionProfile {
   // resume_session_id resumes a vendor session by its vendor UUID; only
   // StartSession accepts it.
   string resume_session_id = 3;
+  // permission_mode is a mode from the vendor's allowlist, or empty to keep the
+  // vendor's own default. Any other value is refused vendor.invalid_mode.
+  string permission_mode = 4;
 }
 
 // VendorSession is the safe list shape of one session: identity and state.
@@ -71,6 +100,16 @@ message VendorSession {
   string effort = 9;
   // root_name names the workspace root the session runs in, never a path.
   string root_name = 10;
+  // permission_mode is the mode the vendor reported as in effect, in its own
+  // name; empty until it reports one.
+  string permission_mode = 11;
+  // pending_permission_mode is set only on a SetSessionMode answer for a vendor
+  // that applies the switch on its next turn.
+  string pending_permission_mode = 12;
+  // available_permission_modes lists the allowlisted modes this live session
+  // offers when the vendor lists them per session (agy); empty means the
+  // capability's whole allowlist.
+  repeated string available_permission_modes = 13;
 }
 
 message ProbeVendorsRequest {
@@ -156,6 +195,20 @@ message ResumeSessionResponse {
   VendorSession session = 1;
 }
 
+// SetSessionModeRequest changes the permission mode of a running session. Only
+// a local principal may send it; the mode must be on the vendor's allowlist.
+message SetSessionModeRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string mode = 3;
+}
+// SetSessionModeResponse carries the session with the mode the vendor
+// confirmed, or the old mode and a pending_permission_mode for a vendor that
+// applies the switch on its next turn.
+message SetSessionModeResponse {
+  VendorSession session = 1;
+}
+
 message ListSessionsRequest {}
 
 // ListSessionsResponse carries the vendor-sessions topic sequence of the
@@ -226,4 +279,5 @@ service VendorService {
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
   rpc ListVendorModels(ListVendorModelsRequest) returns (ListVendorModelsResponse);
+  rpc SetSessionMode(SetSessionModeRequest) returns (SetSessionModeResponse);
 }

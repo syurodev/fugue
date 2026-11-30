@@ -90,11 +90,15 @@ func drawMenuItem(env *Env, gtx *layout.Context, it *MenuItem, r image.Rectangle
 		return nil
 	}
 	fg, ink := c.Fg, c.IconMuted
-	if it.Disabled {
+	switch {
+	case it.Disabled:
 		fg, ink = c.FgDisabled, c.FgDisabled
-	} else if it.Danger {
+	case it.Danger:
 		danger := env.Th.Status().Danger
 		fg, ink = danger, danger
+	case it.Warning:
+		warning := env.Th.Status().Warning
+		fg, ink = warning, warning
 	}
 	x := r.Min.X + insetX
 	iconPx := gtx.Dp(theme.IconMD)
@@ -311,4 +315,20 @@ func drawMenuText(env *Env, gtx *layout.Context, t theme.Type, c color.NRGBA, tx
 		dims := drawText(env, gtx, t, c, txt, false)
 		recordRun(env, image.Rectangle{Max: dims.Size}.Add(pt))
 	})
+}
+
+// anchorTooltip registers the tooltip of the highlighted row, if it has one. An
+// inline specimen and a forced gallery preview take none, like the other
+// controls' gallery states.
+func (lv *menuLevel) anchorTooltip(env *Env, inner image.Rectangle, inline bool) {
+	if inline || env.Preview != (Preview{}) || !lv.open.Shown() || lv.hi < 0 || lv.hi >= len(lv.items) {
+		return
+	}
+	it := &lv.items[lv.hi]
+	if it.Tooltip == "" || it.Disabled {
+		return
+	}
+	y := inner.Min.Y + lv.rows[lv.hi].y
+	row := image.Rect(inner.Min.X, y, inner.Max.X, y+lv.rows[lv.hi].h)
+	env.TooltipAnchor(lv, row, true, false, false, image.Point{}, TooltipProps{Text: it.Tooltip})
 }

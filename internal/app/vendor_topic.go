@@ -30,6 +30,9 @@ type vendorSessionChange struct {
 	State            string `json:"state"`
 	WaitingReason    string `json:"waiting_reason,omitempty"`
 	CommandsRevision int64  `json:"commands_revision"`
+	// PermissionMode is the session's mode when the change committed: the
+	// vendor's own name, never free text (vendorstore validates it).
+	PermissionMode string `json:"permission_mode,omitempty"`
 }
 
 type vendorSessionsSnapshot struct {
@@ -43,6 +46,9 @@ type vendorSessionsTopic struct {
 	hub       *EventHub
 	mu        sync.Mutex
 	published EventSeq
+	// available reads a live session's per-session mode list; set once the
+	// sessions exist, before any client can subscribe.
+	available func(sessionID string) []string
 }
 
 func newVendorSessionsTopic(ctx context.Context, store *vendorstore.Store, hub *EventHub) (*vendorSessionsTopic, error) {
@@ -74,7 +80,11 @@ func (t *vendorSessionsTopic) Snapshot(ctx context.Context) ([]byte, EventSeq, e
 	}
 	snap := vendorSessionsSnapshot{Sessions: make([]VendorSessionView, 0, len(sessions))}
 	for i := range sessions {
-		snap.Sessions = append(snap.Sessions, vendorSessionView(&sessions[i]))
+		view := vendorSessionView(&sessions[i])
+		if t.available != nil {
+			view.AvailablePermissionModes = t.available(view.ID)
+		}
+		snap.Sessions = append(snap.Sessions, view)
 	}
 	payload, err := json.Marshal(snap)
 	if err != nil {
@@ -124,7 +134,7 @@ func vendorChangeEvent(change *vendorstore.SessionChange) (Event, error) {
 	if change.Kind == vendorstore.ChangeCreated {
 		eventType = EventVendorSessionCreated
 	}
-	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence})
+	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence, PermissionMode: change.PermissionMode})
 }
 
 // notify publishes every committed change not yet published. Commits happen

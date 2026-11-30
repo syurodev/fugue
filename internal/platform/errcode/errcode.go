@@ -55,6 +55,8 @@ const (
 	VendorCommandUnavailable    Code = "vendor.command_unavailable"
 	VendorCommandConflict       Code = "vendor.command_conflict"
 	VendorWorkspaceMismatch     Code = "vendor.workspace_mismatch"
+	VendorInvalidMode           Code = "vendor.invalid_mode"
+	VendorModeUnsupported       Code = "vendor.mode_unsupported"
 	TranscriptSessionNotFound   Code = "transcript.session_not_found"
 	TranscriptItemNotFound      Code = "transcript.item_not_found"
 	VaultInvalidPassphrase      Code = "vault.invalid_passphrase"
@@ -156,6 +158,8 @@ func workspaceAndVendorRegistry() []Entry {
 		{VendorCommandUnavailable, true, "the registered /fugue: command is not available yet; it never reaches the vendor"},
 		{VendorCommandConflict, true, "the command_id was already used for a different command"},
 		{VendorWorkspaceMismatch, true, "the session is bound to the workspace root it was created in"},
+		{VendorInvalidMode, true, "the permission mode is not allowed for this vendor"},
+		{VendorModeUnsupported, true, "the vendor cannot change the permission mode of a running session"},
 	}
 }
 

@@ -34,6 +34,13 @@ type Session struct {
 	// Model, Effort and RootName record the decided profile and root name
 	// at session start.
 	Model, Effort, RootName string
+	// PermissionMode is the mode the vendor reported as in effect, in its own
+	// name; empty until it reports one. PendingPermissionMode is set only on a
+	// SetSessionMode answer for a vendor that applies the switch on its next turn.
+	PermissionMode, PendingPermissionMode string
+	// AvailablePermissionModes is the allowlisted modes this session offers when
+	// the vendor lists them per session (agy); empty means the capability's list.
+	AvailablePermissionModes []string
 }
 
 // SessionList is the answer to ListSessions: every session and the

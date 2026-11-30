@@ -84,16 +84,16 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 	if report.Path != a.Binary || report.Login != vendor.LoginActive {
 		t.Fatalf("path/login mismatch in %+v", report)
 	}
-	assertProbeCapabilities(t, report.Capability)
+	assertProbeCapabilities(t, &report.Capability)
 }
 
-func assertProbeCapabilities(t *testing.T, cap vendor.Capability) {
+func assertProbeCapabilities(t *testing.T, cap *vendor.Capability) {
 	t.Helper()
 	if !cap.Interrupt || !cap.Resume || !cap.PartialDeltas || !cap.ModelList || !cap.PerRequestApproval || !cap.VendorSlashCommands || !cap.Effort {
-		t.Fatalf("capability missing expected flags: %+v", cap)
+		t.Fatalf("capability missing expected flags: %+v", *cap)
 	}
 	if cap.Steer || cap.DirectQuota {
-		t.Fatalf("capability must not declare unsupported flags: %+v", cap)
+		t.Fatalf("capability must not declare unsupported flags: %+v", *cap)
 	}
 }
 

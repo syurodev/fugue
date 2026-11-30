@@ -51,6 +51,8 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `vendor.command_unavailable` | The registered /fugue: command is not available yet; it never reaches the vendor. |
 | `vendor.command_conflict` | The command_id was already used for a different command. |
 | `vendor.workspace_mismatch` | The session is bound to the workspace root it was created in; resume cannot move it. |
+| `vendor.invalid_mode` | The permission mode is not allowed for this vendor. |
+| `vendor.mode_unsupported` | The vendor cannot change the permission mode of a running session. |
 | `transcript.session_not_found` | The transcript session does not exist. |
 | `transcript.item_not_found` | The transcript item does not exist in this session. |
 | `vault.invalid_passphrase` | The vault passphrase or recovery key is invalid. |

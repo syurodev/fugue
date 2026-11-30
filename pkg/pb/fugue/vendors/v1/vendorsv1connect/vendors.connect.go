@@ -60,6 +60,9 @@ const (
 	// VendorServiceListVendorModelsProcedure is the fully-qualified name of the VendorService's
 	// ListVendorModels RPC.
 	VendorServiceListVendorModelsProcedure = "/fugue.vendors.v1.VendorService/ListVendorModels"
+	// VendorServiceSetSessionModeProcedure is the fully-qualified name of the VendorService's
+	// SetSessionMode RPC.
+	VendorServiceSetSessionModeProcedure = "/fugue.vendors.v1.VendorService/SetSessionMode"
 )
 
 // VendorServiceClient is a client for the fugue.vendors.v1.VendorService service.
@@ -74,6 +77,7 @@ type VendorServiceClient interface {
 	ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error)
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
+	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
 }
 
 // NewVendorServiceClient constructs a client for the fugue.vendors.v1.VendorService service. By
@@ -147,6 +151,12 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(vendorServiceMethods.ByName("ListVendorModels")),
 			connect.WithClientOptions(opts...),
 		),
+		setSessionMode: connect.NewClient[v1.SetSessionModeRequest, v1.SetSessionModeResponse](
+			httpClient,
+			baseURL+VendorServiceSetSessionModeProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("SetSessionMode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -162,6 +172,7 @@ type vendorServiceClient struct {
 	listSessions     *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
 	listCommands     *connect.Client[v1.ListCommandsRequest, v1.ListCommandsResponse]
 	listVendorModels *connect.Client[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse]
+	setSessionMode   *connect.Client[v1.SetSessionModeRequest, v1.SetSessionModeResponse]
 }
 
 // ProbeVendors calls fugue.vendors.v1.VendorService.ProbeVendors.
@@ -214,6 +225,11 @@ func (c *vendorServiceClient) ListVendorModels(ctx context.Context, req *connect
 	return c.listVendorModels.CallUnary(ctx, req)
 }
 
+// SetSessionMode calls fugue.vendors.v1.VendorService.SetSessionMode.
+func (c *vendorServiceClient) SetSessionMode(ctx context.Context, req *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error) {
+	return c.setSessionMode.CallUnary(ctx, req)
+}
+
 // VendorServiceHandler is an implementation of the fugue.vendors.v1.VendorService service.
 type VendorServiceHandler interface {
 	ProbeVendors(context.Context, *connect.Request[v1.ProbeVendorsRequest]) (*connect.Response[v1.ProbeVendorsResponse], error)
@@ -226,6 +242,7 @@ type VendorServiceHandler interface {
 	ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error)
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
+	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
 }
 
 // NewVendorServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -295,6 +312,12 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(vendorServiceMethods.ByName("ListVendorModels")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vendorServiceSetSessionModeHandler := connect.NewUnaryHandler(
+		VendorServiceSetSessionModeProcedure,
+		svc.SetSessionMode,
+		connect.WithSchema(vendorServiceMethods.ByName("SetSessionMode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.vendors.v1.VendorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VendorServiceProbeVendorsProcedure:
@@ -317,6 +340,8 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceListCommandsHandler.ServeHTTP(w, r)
 		case VendorServiceListVendorModelsProcedure:
 			vendorServiceListVendorModelsHandler.ServeHTTP(w, r)
+		case VendorServiceSetSessionModeProcedure:
+			vendorServiceSetSessionModeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -364,4 +389,8 @@ func (UnimplementedVendorServiceHandler) ListCommands(context.Context, *connect.
 
 func (UnimplementedVendorServiceHandler) ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ListVendorModels is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SetSessionMode is not implemented"))
 }

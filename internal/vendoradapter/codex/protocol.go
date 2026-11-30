@@ -112,11 +112,15 @@ type (
 
 type (
 	// ThreadStartParams is the request payload for thread/start.
-	// ApprovalPolicy and Sandbox are omitted so Codex's policy stays at its default (VR-04).
+	// ApprovalPolicy and Sandbox are omitted unless the host chose a permission
+	// mode from the allowlist, so without one Codex's policy stays at its
+	// default (VR-04).
 	ThreadStartParams struct {
 		Cwd                   string `json:"cwd,omitempty"`
 		Model                 string `json:"model,omitempty"`
 		DeveloperInstructions string `json:"developerInstructions,omitempty"`
+		ApprovalPolicy        string `json:"approvalPolicy,omitempty"`
+		Sandbox               string `json:"sandbox,omitempty"`
 	}
 	// ThreadResumeParams is the request payload for thread/resume.
 	ThreadResumeParams struct {
@@ -124,19 +128,14 @@ type (
 		Cwd                   string `json:"cwd,omitempty"`
 		Model                 string `json:"model,omitempty"`
 		DeveloperInstructions string `json:"developerInstructions,omitempty"`
+		ApprovalPolicy        string `json:"approvalPolicy,omitempty"`
+		Sandbox               string `json:"sandbox,omitempty"`
 	}
 	// Thread holds minimal thread identity read from thread/start and thread/resume.
 	Thread struct {
 		ID   string  `json:"id"`
 		Name *string `json:"name"`
 		Cwd  string  `json:"cwd"`
-	}
-	// ThreadStartResponse is the response payload for thread/start and thread/resume.
-	ThreadStartResponse struct {
-		Thread          Thread  `json:"thread"`
-		Model           string  `json:"model"`
-		ApprovalPolicy  string  `json:"approvalPolicy"`
-		ReasoningEffort *string `json:"reasoningEffort"`
 	}
 )
 
@@ -207,6 +206,10 @@ type (
 		ThreadID string             `json:"threadId"`
 		Input    []UserInputElement `json:"input"`
 		Model    string             `json:"model,omitempty"`
+		// ApprovalPolicy and SandboxPolicy override the thread's policy "for this
+		// turn and subsequent turns"; they carry a staged permission mode only.
+		ApprovalPolicy string         `json:"approvalPolicy,omitempty"`
+		SandboxPolicy  *SandboxPolicy `json:"sandboxPolicy,omitempty"`
 	}
 	// TurnError describes a turn error in Turn or error notifications.
 	TurnError struct {

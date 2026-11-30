@@ -139,10 +139,10 @@ type pdAdapter struct {
 	starts   []*vendor.StartSpec
 }
 
-func newPDAdapter(clk clock.Clock, capView vendor.Capability, log *pdSendLog) *pdAdapter {
+func newPDAdapter(clk clock.Clock, capView *vendor.Capability, log *pdSendLog) *pdAdapter {
 	return &pdAdapter{
 		clk:      clk,
-		cap:      capView,
+		cap:      *capView,
 		log:      log,
 		sessions: make(map[string]*pdSession),
 		turnSeqs: make(map[string]*atomic.Int64),
@@ -237,8 +237,8 @@ func newPDPacingHarness(t *testing.T) *pdPacingHarness {
 	t.Helper()
 	f := newEmptySessionsFixture(t)
 	log := &pdSendLog{}
-	claudeAd := newPDAdapter(f.clock, vendor.Capability{Resume: true}, log)
-	codexAd := newPDAdapter(f.clock, vendor.Capability{Resume: true}, log)
+	claudeAd := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, log)
+	codexAd := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, log)
 	m := mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service,
 		Adapters: map[string]vendor.Adapter{VendorClaude: claudeAd, VendorCodex: codexAd},
@@ -455,7 +455,7 @@ func verifyPacerQueueBoundsAndDrain(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
 	f2 := newEmptySessionsFixture(t)
-	ad2 := newPDAdapter(f2.clock, vendor.Capability{Resume: true}, &pdSendLog{})
+	ad2 := newPDAdapter(f2.clock, &vendor.Capability{Resume: true}, &pdSendLog{})
 	m2 := mustNewVendorSessions(t, ctx, &VendorSessionDeps{
 		Store: f2.store, Transcripts: f2.service, Adapter: ad2,
 		HostConfig: func(context.Context) (workspace.HostConfig, error) {
@@ -518,8 +518,8 @@ func newPDDetachHarness(t *testing.T) *pdDetachHarness {
 	f := newEmptySessionsFixture(t)
 	idGen := ids.NewUUIDv7(f.clock, ids.NewDeterministic("detach-test"))
 	log := &pdSendLog{}
-	ad := newPDAdapter(f.clock, vendor.Capability{Resume: true}, log)
-	agyAd := newPDAdapter(f.clock, vendor.Capability{Resume: true}, log)
+	ad := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, log)
+	agyAd := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, log)
 	h := &pdDetachHarness{f: f, idGen: idGen, log: log, ad: ad, agyAd: agyAd, teamID: "detach-team"}
 	h.pendingApproval.Store(true)
 	h.m = mustNewVendorSessions(t, ctx, &VendorSessionDeps{

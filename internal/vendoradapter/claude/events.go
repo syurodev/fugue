@@ -40,7 +40,7 @@ func (n *Normalizer) normalizeInit(line []byte, env *envelope) Observation {
 		SlashCommands:  hideTerminalCommands(w.SlashCommands, w.TerminalSlashCommands),
 	}
 	n.init = init
-	return Observation{Init: init}
+	return Observation{Init: init, PermissionMode: normalizeMode(w.PermissionMode)}
 }
 
 // normalizeControlResponse maps the answer frame to an adapter-sent control
@@ -52,11 +52,19 @@ func (n *Normalizer) normalizeControlResponse(line []byte, env *envelope) Observ
 	if json.Unmarshal(line, &w) != nil || w.Response.RequestID == "" {
 		return n.unsupported(env, "control_response")
 	}
-	return Observation{ControlResponse: &ControlResponse{
+	mode := w.Response.Payload.Mode
+	if mode == "" {
+		mode = w.Response.Payload.CurrentPermissionMode
+	}
+	obs := Observation{ControlResponse: &ControlResponse{
 		RequestID: w.Response.RequestID,
 		Subtype:   w.Response.Subtype,
 		Error:     w.Response.Error,
 	}}
+	if w.Response.Subtype == controlResponseSuccess {
+		obs.PermissionMode = normalizeMode(mode)
+	}
+	return obs
 }
 
 func (n *Normalizer) normalizePermissionDenied(line []byte, env *envelope) Observation {

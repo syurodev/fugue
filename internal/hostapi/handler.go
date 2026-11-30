@@ -36,7 +36,7 @@ const genericInternalMessage = "internal error"
 func connectCode(c errcode.Code) connect.Code {
 	switch c {
 	case errcode.InvalidArgument, errcode.InteractionOptionNotOffered, errcode.WorkspaceConfigInvalid, errcode.WorkspaceRootInvalid, errcode.WorkspaceNotText,
-		errcode.VendorInvalidProfile, errcode.VendorUnknownCommand, errcode.VendorCommandUnavailable, errcode.VendorCommandConflict, errcode.VendorWorkspaceMismatch,
+		errcode.VendorInvalidProfile, errcode.VendorUnknownCommand, errcode.VendorCommandUnavailable, errcode.VendorCommandConflict, errcode.VendorWorkspaceMismatch, errcode.VendorInvalidMode,
 		errcode.AppStateInvalidDocument, errcode.SecretsInvalidName,
 		errcode.MemoryContainsSecret, errcode.MemoryLanguage, errcode.MemoryImportInvalid,
 		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid:
@@ -48,7 +48,7 @@ func connectCode(c errcode.Code) connect.Code {
 	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken:
 		return connect.CodeAlreadyExists
 	case errcode.FailedPrecondition, errcode.UnsupportedVersion, errcode.InteractionAlreadyAnswered, errcode.InteractionStaleIncarnation, errcode.WorkspaceConfigChanged, errcode.WorkspaceConfigUnconfirmed,
-		errcode.VendorUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown,
+		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown,
 		errcode.MemoryRevisionConflict, errcode.MemoryImportStale,
 		errcode.WorkitemsRevisionConflict, errcode.WorkitemsRootNotInWorkspace:
 		return connect.CodeFailedPrecondition

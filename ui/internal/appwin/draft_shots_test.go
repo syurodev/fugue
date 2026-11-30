@@ -27,6 +27,10 @@ const (
 	shotDraftAtMenu       = "draft-at-menu"
 	shotDraftAttachments  = "draft-attachments"
 	shotDraftTooLarge     = "draft-attachments-too-large"
+	// FUG-134: the permission mode chip.
+	shotDraftModeMenu  = "draft-mode-menu"
+	shotSessionAuto    = "session-mode-auto"
+	shotSessionPending = "session-mode-codex-pending"
 )
 
 // draftShotScenes lists every scene of the draft and in-session composer
@@ -36,6 +40,7 @@ func draftShotScenes() []string {
 		shotDraftChat, shotDraftModelPopover, shotDraftModelSearch, shotDraftModelStates, shotDraftPlaceMenu, shotDraftNarrow,
 		shotDraftRefusedStart, shotSessionRunning, shotDraftSlash,
 		shotDraftAtMenu, shotDraftAttachments, shotDraftTooLarge,
+		shotDraftModeMenu, shotSessionAuto, shotSessionPending,
 	}
 }
 

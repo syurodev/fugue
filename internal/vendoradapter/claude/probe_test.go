@@ -94,19 +94,19 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 	if report.Login != vendor.LoginUnknown {
 		t.Fatalf("login = %s, want unknown: the status command printed nothing", report.Login)
 	}
-	assertClaudeCapability(t, report.Capability)
+	assertClaudeCapability(t, &report.Capability)
 }
 
-func assertClaudeCapability(t *testing.T, capability vendor.Capability) {
+func assertClaudeCapability(t *testing.T, capability *vendor.Capability) {
 	t.Helper()
 	if !capability.PerRequestApproval || !capability.Interrupt || !capability.Steer || !capability.Resume ||
 		!capability.PartialDeltas || !capability.VendorSlashCommands || !capability.DirectQuota || !capability.Effort || !capability.ModelList {
-		t.Fatalf("capability = %+v", capability)
+		t.Fatalf("capability = %+v", *capability)
 	}
 	// ModelList came with the measured initialize.models surface (FUG-125);
 	// blocking every tool call stays the stage-B strict profile.
 	if capability.BlockAllToolCalls {
-		t.Fatalf("Claude adapter must not declare stage-B capabilities: %+v", capability)
+		t.Fatalf("Claude adapter must not declare stage-B capabilities: %+v", *capability)
 	}
 }
 

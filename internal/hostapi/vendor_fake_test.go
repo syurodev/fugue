@@ -157,6 +157,8 @@ func fakeVendorLine(line string) {
 	switch {
 	case strings.Contains(line, "change-commands"):
 		fakeOut(`{"type":"system","subtype":"init","session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","tools":["Read"],"claude_code_version":"` + fakeVendorVersion + `","model":"fake-model","permissionMode":"default","slash_commands":["clear","compact","new-command"],"terminal_slash_commands":["compact"]}` + "\n")
+	case strings.Contains(line, `"subtype":"set_permission_mode"`):
+		fakeOut(fakeModeAnswer(line))
 	case strings.Contains(line, `"subtype":"interrupt"`):
 		fakeOut(`{"type":"control_response","response":{"subtype":"success","request_id":"req-interrupt"}}` + "\n")
 		fakeOut(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"interrupted","session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301"}` + "\n")
@@ -233,4 +235,18 @@ func handleHostFakeACPMessage(msg *fakeHostACPInbound, rawParams json.RawMessage
 		}
 	}
 	return heldPromptID
+}
+
+// fakeModeAnswer answers set_permission_mode the way claude 2.1.332 does.
+func fakeModeAnswer(line string) string {
+	var req struct {
+		RequestID string `json:"request_id"`
+		Request   struct {
+			Mode string `json:"mode"`
+		} `json:"request"`
+	}
+	if json.Unmarshal([]byte(line), &req) != nil {
+		return ""
+	}
+	return fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"mode":%q}}}`+"\n", req.RequestID, req.Request.Mode)
 }

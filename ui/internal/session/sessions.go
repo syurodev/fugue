@@ -28,6 +28,10 @@ type sessionView struct {
 	Model         string `json:"model,omitempty"`
 	Effort        string `json:"effort,omitempty"`
 	RootName      string `json:"root_name,omitempty"`
+	// PermissionMode is the mode the vendor reported as in effect; the
+	// available list is what a vendor with a per-session list advertised.
+	PermissionMode           string   `json:"permission_mode,omitempty"`
+	AvailablePermissionModes []string `json:"available_permission_modes,omitempty"`
 }
 
 // sessionsSnapshot is the topic's snapshot payload.
@@ -41,6 +45,7 @@ type sessionChange struct {
 	State            string `json:"state"`
 	WaitingReason    string `json:"waiting_reason,omitempty"`
 	CommandsRevision int64  `json:"commands_revision"`
+	PermissionMode   string `json:"permission_mode,omitempty"`
 }
 
 // errUnknownSessionEvent is the static cause behind an event type the
@@ -56,6 +61,12 @@ type Session struct {
 	WorkspaceID string
 	// Model, Effort and RootName record the session's profile and root name.
 	Model, Effort, RootName string
+	// PermissionMode is the mode the vendor reported as in effect, in its own
+	// name; empty until it reports one. AvailablePermissionModes is the modes
+	// this session offers when the vendor lists them per session (agy); empty
+	// means the vendor capability's whole list.
+	PermissionMode           string
+	AvailablePermissionModes []string
 	// CommandsRevision is the session's slash-command revision the last
 	// state change carried; the composer re-reads the commands when it
 	// advances (vendor-runtime §9). The snapshot and list reads carry none.
@@ -89,6 +100,7 @@ func (s *Sidebar) ApplySnapshot(payload []byte) error {
 			ID: v.SessionID, Vendor: v.Vendor, State: v.State,
 			WaitingReason: v.WaitingReason, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 			WorkspaceID: v.WorkspaceID, Model: v.Model, Effort: v.Effort, RootName: v.RootName,
+			PermissionMode: v.PermissionMode, AvailablePermissionModes: v.AvailablePermissionModes,
 		}
 		order = append(order, v.SessionID)
 	}
@@ -107,6 +119,7 @@ func (s *Sidebar) ApplyList(list client.SessionList) {
 			ID: v.ID, Vendor: v.Vendor, State: v.State,
 			WaitingReason: v.WaitingReason, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 			WorkspaceID: v.WorkspaceID, Model: v.Model, Effort: v.Effort, RootName: v.RootName,
+			PermissionMode: v.PermissionMode, AvailablePermissionModes: v.AvailablePermissionModes,
 		}
 		order = append(order, v.ID)
 	}
@@ -134,11 +147,22 @@ func (s *Sidebar) ApplyEvent(eventType string, payload []byte) error {
 			existing.State = change.State
 			existing.WaitingReason = change.WaitingReason
 			existing.CommandsRevision = uint64(max(change.CommandsRevision, 0))
+			if change.PermissionMode != "" {
+				existing.PermissionMode = change.PermissionMode
+			}
 		}
 	default:
 		return fmt.Errorf("%w: %q", errUnknownSessionEvent, eventType)
 	}
 	return nil
+}
+
+// SetPermissionMode records the mode the vendor reported for a session, from a
+// confirmed set-mode answer. An empty mode changes nothing.
+func (s *Sidebar) SetPermissionMode(id, mode string) {
+	if cur, ok := s.byID[id]; ok && mode != "" {
+		cur.PermissionMode = mode
+	}
 }
 
 // List returns the sessions in list order.
@@ -181,9 +205,19 @@ func (s *Sidebar) Upsert(sess *Session) {
 		&cur.Vendor: sess.Vendor, &cur.WorkspaceID: sess.WorkspaceID, &cur.Model: sess.Model,
 		&cur.Effort: sess.Effort, &cur.RootName: sess.RootName,
 		&cur.CreatedAt: sess.CreatedAt, &cur.UpdatedAt: sess.UpdatedAt,
+		&cur.PermissionMode: modeIfUnset(cur.PermissionMode, sess.PermissionMode),
 	} {
 		if src != "" {
 			*dst = src
 		}
 	}
+}
+
+// modeIfUnset keeps a mode the sidebar already holds: topic events may be newer
+// than the start result a caller upserts.
+func modeIfUnset(have, offered string) string {
+	if have != "" {
+		return ""
+	}
+	return offered
 }

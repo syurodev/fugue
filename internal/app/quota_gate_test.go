@@ -61,7 +61,7 @@ func newQuotaDispatchHarness(t *testing.T, accounts *vendor.Accounts, ramBytes u
 	t.Helper()
 	ctx := t.Context()
 	f := newEmptySessionsFixture(t)
-	ad := newPDAdapter(f.clock, vendor.Capability{Resume: true}, &pdSendLog{})
+	ad := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, &pdSendLog{})
 	m := mustNewVendorSessions(t, ctx, &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service, Adapter: ad, Accounts: accounts,
 		HostResources: fakeHostResources{ramBytes: ramBytes, cores: 8},
@@ -220,7 +220,7 @@ func runTaskTurnFailureCase(t *testing.T, name string, failure vendor.FailureCla
 	t.Helper()
 	subCtx := t.Context()
 	f := newEmptySessionsFixture(t)
-	ad := newPDAdapter(f.clock, vendor.Capability{Resume: true}, &pdSendLog{})
+	ad := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, &pdSendLog{})
 	m := mustNewVendorSessions(t, subCtx, &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service, Adapter: ad,
 		Vault: f.vault, Clock: f.clock, IDs: ids.NewSequence("fail-" + name + "-"),

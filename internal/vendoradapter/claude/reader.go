@@ -75,6 +75,9 @@ func (s *Session) handleReaderError(ctx context.Context, err error, initReported
 }
 
 func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh chan<- *Init, ctrlCh chan<- *ControlResponse) {
+	if obs.Init != nil {
+		s.setMode(obs.Init.PermissionMode)
+	}
 	if obs.Init != nil && !*initReported {
 		*initReported = true
 		select {
@@ -86,7 +89,11 @@ func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh
 	// The answer to the initialize control request written at spawn completes
 	// the handshake; answers to other requests (interrupt) and late arrivals
 	// after the handshake are dropped here by the non-blocking send.
+	if obs.ControlResponse != nil {
+		s.routeControlResponse(obs)
+	}
 	if obs.ControlResponse != nil && obs.ControlResponse.RequestID == s.initRequestID {
+		s.setMode(obs.PermissionMode)
 		select {
 		case ctrlCh <- obs.ControlResponse:
 		default:

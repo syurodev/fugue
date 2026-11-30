@@ -32,12 +32,19 @@ type wireInit struct {
 
 // wireControlResponse is the answer frame to an adapter-sent control request
 // (vendor-runtime §5.1). Only the routing fields are decoded: the inner
-// `response` payload is vendor data the adapter does not read.
+// `response` payload is vendor data the adapter reads only for the permission mode.
 type wireControlResponse struct {
 	Response struct {
 		Subtype   string `json:"subtype"`
 		RequestID string `json:"request_id"`
 		Error     string `json:"error"`
+		// Payload holds the two fields the adapter reads from the vendor's
+		// answer: the mode now in effect (set_permission_mode) and the mode at
+		// connect time (initialize).
+		Payload struct {
+			Mode                  string `json:"mode"`
+			CurrentPermissionMode string `json:"current_permission_mode"`
+		} `json:"response"`
 	} `json:"response"`
 }
 

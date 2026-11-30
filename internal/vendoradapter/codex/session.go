@@ -55,6 +55,10 @@ type Session struct {
 	codexTurnID string
 	turnDoneCh  chan struct{}
 	fatalErr    error
+	// mode is the permission mode the vendor reports as in effect; pendingMode
+	// is a switch held for the next turn/start (vendor-runtime §7).
+	mode        string
+	pendingMode string
 
 	pendingRPCs       map[string]chan Frame
 	seenApprovals     map[string]bool
@@ -134,7 +138,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	if err := vendor.ValidateInput(in); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.InvalidArgument, "validate input", err)
 	}
-	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+	if err := requireNative(in.Attachments); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
 	}
 	slashCall, isSlash, err := ParseSlashCommand(in.Text)
@@ -146,7 +150,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 		return vendor.TurnRef{}, errcode.Wrap(errcode.Internal, "generate turn id", err)
 	}
 
-	method, params, err := s.buildTurnRequest(&in, slashCall, isSlash)
+	method, params, staged, err := s.buildTurnRequest(&in, slashCall, isSlash)
 	if err != nil {
 		return vendor.TurnRef{}, err
 	}
@@ -177,33 +181,42 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 		return vendor.TurnRef{}, errcode.Wrap(errcode.Internal, "codex turn request failed", frame.Error)
 	}
 	s.recordCodexTurnFromResponse(method, frame.Result)
+	s.commitStagedMode(staged)
 	return vendor.TurnRef{ID: turnID}, nil
 }
 
-func (s *Session) buildTurnRequest(in *vendor.Input, slashCall SlashCommandCall, isSlash bool) (string, any, error) {
+// buildTurnRequest returns the request and the staged permission mode it
+// carries as an override, if any. A slash command never carries one: the mode
+// stays staged for the next turn/start.
+func (s *Session) buildTurnRequest(in *vendor.Input, slashCall SlashCommandCall, isSlash bool) (method string, params any, staged string, err error) {
 	s.mu.Lock()
 	threadID := s.threadID
 	model := s.model
+	staged = s.pendingMode
 	s.mu.Unlock()
 
 	if !isSlash {
-		return MethodTurnStart, TurnStartParams{
+		turn := TurnStartParams{
 			ThreadID: threadID,
 			Input:    NewUserInput(in.Text, in.Attachments),
 			Model:    model,
-		}, nil
+		}
+		if approval, sandbox := modePolicy(staged); staged != "" {
+			turn.ApprovalPolicy, turn.SandboxPolicy = approval, &SandboxPolicy{Type: sandboxPolicyType(sandbox)}
+		}
+		return MethodTurnStart, turn, staged, nil
 	}
 	switch slashCall.Method {
 	case MethodThreadCompactStart:
-		return MethodThreadCompactStart, ThreadCompactStartParams{ThreadID: threadID}, nil
+		return MethodThreadCompactStart, ThreadCompactStartParams{ThreadID: threadID}, "", nil
 	case MethodReviewStart:
 		return MethodReviewStart, ReviewStartParams{
 			ThreadID: threadID,
 			Target:   *slashCall.Target,
 			Delivery: ReviewDeliveryInline,
-		}, nil
+		}, "", nil
 	default:
-		return "", nil, errcode.New(errcode.InvalidArgument, "unsupported codex slash command")
+		return "", nil, "", errcode.New(errcode.InvalidArgument, "unsupported codex slash command")
 	}
 }
 
@@ -226,7 +239,7 @@ func (s *Session) Steer(ctx context.Context, turn vendor.TurnRef, in vendor.Inpu
 	if err := vendor.ValidateInput(in); err != nil {
 		return errcode.Wrap(errcode.InvalidArgument, "validate steer input", err)
 	}
-	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+	if err := requireNative(in.Attachments); err != nil {
 		return errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
 	}
 	s.mu.Lock()

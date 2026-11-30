@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -124,8 +126,8 @@ func TestListSessionsCarriesTheSessionFields(t *testing.T) {
 		t.Fatalf("sessions = %+v, want %d entries", list.Sessions, len(want))
 	}
 	for i := range want {
-		if list.Sessions[i] != want[i] {
-			t.Fatalf("session %d = %+v, want %+v", i, list.Sessions[i], want[i])
+		if diff := cmp.Diff(want[i], list.Sessions[i]); diff != "" {
+			t.Fatalf("session %d (-want +got):\n%s", i, diff)
 		}
 	}
 	if list.Sequence != 9 {

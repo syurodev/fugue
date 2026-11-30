@@ -22,6 +22,7 @@ func (c *composer) layoutDraftOverlays(env *kit.Env, gtx *layout.Context, sc *sc
 		c.layoutModelMenu(env, gtx, sc)
 		c.layoutModelPopover(env, gtx, sc)
 		c.layoutPlaceMenu(env, gtx, sc)
+		c.layoutDraftModeMenu(env, gtx, sc)
 	})
 }
 

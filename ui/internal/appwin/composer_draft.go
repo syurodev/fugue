@@ -20,6 +20,7 @@ type pendingDraftStart struct {
 	wsID     string
 	model    string
 	effort   string
+	mode     string
 	rootName string
 	// attachments ride with the first prompt, sent once the session exists.
 	attachments []client.Attachment
@@ -36,8 +37,11 @@ type draftSession struct {
 	vendor          string
 	model           string
 	effort          string
-	rootSel         string
-	starting        bool
+	// mode is the permission mode chosen for the start, in the vendor's own
+	// name; empty keeps the vendor's default (composer_mode.go).
+	mode     string
+	rootSel  string
+	starting bool
 	// slashSynced is the draft the slash menu last synced; see composerState.
 	slashSynced   string
 	mentionTokens []string // the `@path ` tokens inserted into the draft
@@ -56,6 +60,7 @@ type draftSession struct {
 	slash     *kit.SuggestListState
 	chipRow   *kit.ComposerChipRowState
 	modelChip *kit.ComposerChipState
+	modeChip  *kit.ComposerChipState
 	placeChip *kit.ComposerChipState
 
 	modelMenu  *kit.GroupedMenuState
@@ -63,11 +68,13 @@ type draftSession struct {
 	modelField *kit.TextFieldState
 	effortSeg  *kit.SegmentedState
 	placeMenu  *kit.MenuState
+	modeMenu   *kit.MenuState
 
 	vendorRows map[string]*kit.ListRowState
 
 	modelAnchor image.Rectangle
 	placeAnchor image.Rectangle
+	modeAnchor  image.Rectangle
 }
 
 func newDraftSession() *draftSession {
@@ -82,12 +89,14 @@ func newDraftSession() *draftSession {
 		attach:     newAttachSet(),
 		chipRow:    kit.NewComposerChipRowState(),
 		modelChip:  kit.NewComposerChipState(),
+		modeChip:   kit.NewComposerChipState(),
 		placeChip:  kit.NewComposerChipState(),
 		modelMenu:  kit.NewGroupedMenuState(),
 		modelPop:   kit.NewPopoverState(),
 		modelField: kit.NewTextFieldState(),
 		effortSeg:  kit.NewSegmentedState(),
 		placeMenu:  kit.NewMenuState(),
+		modeMenu:   kit.NewMenuState(),
 		vendorRows: vRows,
 		pending:    make(map[string]*pendingDraftStart),
 	}
@@ -124,6 +133,7 @@ func (s *screens) openDraft(workspaceID string) {
 	d.modelMenu.Close()
 	d.modelPop.Close()
 	d.placeMenu.Close()
+	d.modeMenu.Close()
 	d.slash.Close()
 	d.slashSynced = ""
 	d.mentionTokens = nil
@@ -147,6 +157,7 @@ func (s *screens) closeDraft() {
 	d.modelMenu.Close()
 	d.modelPop.Close()
 	d.placeMenu.Close()
+	d.modeMenu.Close()
 	d.slash.Close()
 	d.slashSynced = ""
 	d.mentionTokens = nil
@@ -158,6 +169,7 @@ func (c *composer) applyDraftDefaults(sc *screens, wsID string) {
 	d.vendor = client.VendorClaude
 	d.model = ""
 	d.effort = ""
+	d.mode = ""
 	d.rootSel = ""
 	d.touched = false
 	if wsID != "" {
@@ -287,6 +299,7 @@ func (c *composer) chooseDraftVendor(sc *screens, vendor string) {
 	}
 	d.vendor = vendor
 	d.touched = true
+	d.mode = ""
 	d.model = ""
 	d.modelField.SetText("")
 	if !c.caps[vendor].Effort {
@@ -363,117 +376,4 @@ func (d *draftSession) takePendingStart(cmdID string) (*pendingDraftStart, bool)
 	}
 	sameDraft := rec != nil && d.active && d.gen == rec.draftGen
 	return rec, sameDraft
-}
-
-// submitDraft starts the session on first send. A second send while a start
-// is in flight is ignored (double-send guard).
-func (c *composer) submitDraft(sc *screens) {
-	d := c.draft
-	if !d.active || d.starting {
-		return
-	}
-	text := strings.TrimSpace(d.area.Text())
-	if text == "" {
-		return
-	}
-	if d.wsID == "" {
-		d.lastErr = "Choose a workspace before starting a session."
-		d.refused = false
-		return
-	}
-	if c.draftDetailLoading(sc) {
-		// Roots are unknown until the detail arrives; sending now would start
-		// a multi-root workspace without a root. Keep the text and retry.
-		sc.requestWorkspace(d.wsID)
-		return
-	}
-	if reason := c.vendorDisabledReason(sc, d.vendor); reason != "" {
-		d.lastErr = vendorDisplayName(d.vendor) + " is unavailable: " + reason
-		d.refused = false
-		return
-	}
-	if reason := c.attachBlockReason(d.vendor, d.attach.items); reason != "" {
-		d.lastErr = reason
-		d.refused = true
-		return
-	}
-	model := strings.TrimSpace(d.model)
-	effort := ""
-	if c.draftShowsEffort() {
-		effort = d.effort
-	}
-	rootName := d.resolvedRootName(sc)
-	d.lastErr = ""
-	d.refused = false
-	cmdID := c.poster.StartSession(d.vendor, d.wsID, rootName, client.SessionProfile{
-		Model:  model,
-		Effort: effort,
-	})
-	d.trackStart(cmdID, &pendingDraftStart{
-		draftGen: d.gen,
-		prompt:   text,
-		vendor:   d.vendor,
-		wsID:     d.wsID,
-		model:    model,
-		effort:   effort,
-		rootName: rootName,
-
-		attachments: d.attach.wire(),
-	})
-	d.attach.clear()
-}
-
-// draftStartPosted folds a StartSession result back into its originating draft
-// (promoting the draft to the new session when still active on the same
-// generation), always sending the start's own prompt to the created session.
-func (c *composer) draftStartPosted(sc *screens, p session.PostResult) {
-	d := c.draft
-	rec, sameDraft := d.takePendingStart(p.CommandID)
-	if p.Err != nil {
-		if sameDraft {
-			d.starting = false
-			d.activeStartID = ""
-			_, d.refused = client.VendorCapacityOf(p.Err)
-			d.lastErr = hostErrorMessage(p.Err)
-			d.attach.restore(rec.attachments)
-		} else if rec != nil {
-			c.reportLostStart(sc, rec, p.Err)
-		}
-		return
-	}
-	if rec == nil {
-		return
-	}
-	sess := startedSessionRecord(&p, rec)
-	sc.sidebar.Upsert(&sess)
-	if sameDraft {
-		sc.closeDraft()
-		sc.openSession(sess.ID)
-	}
-	if rec.prompt != "" {
-		c.poster.Send(sess.ID, rec.prompt, rec.attachments...)
-		sc.armTurnAnchor(sess.ID)
-	}
-}
-
-func startedSessionRecord(p *session.PostResult, rec *pendingDraftStart) session.Session {
-	s := p.StartedSession
-	return session.Session{
-		ID:          fallbackStr(s.ID, p.Started),
-		Vendor:      fallbackStr(s.Vendor, rec.vendor),
-		State:       fallbackStr(s.State, stateStarting),
-		CreatedAt:   s.CreatedAt,
-		UpdatedAt:   s.UpdatedAt,
-		WorkspaceID: fallbackStr(s.WorkspaceID, rec.wsID),
-		Model:       fallbackStr(s.Model, rec.model),
-		Effort:      fallbackStr(s.Effort, rec.effort),
-		RootName:    fallbackStr(s.RootName, rec.rootName),
-	}
-}
-
-func fallbackStr(v, fb string) string {
-	if v != "" {
-		return v
-	}
-	return fb
 }

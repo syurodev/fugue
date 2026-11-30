@@ -28,14 +28,19 @@ const (
 type sessionChipSet struct {
 	row   *kit.ComposerChipRowState
 	model *kit.ComposerChipState
+	mode  *kit.ComposerChipState
 	place *kit.ComposerChipState
+	// modeMenu is the started session's mode menu (composer_mode.go).
+	modeMenu *kit.MenuState
 }
 
 func newSessionChipSet() *sessionChipSet {
 	return &sessionChipSet{
-		row:   kit.NewComposerChipRowState(),
-		model: kit.NewComposerChipState(),
-		place: kit.NewComposerChipState(),
+		row:      kit.NewComposerChipRowState(),
+		model:    kit.NewComposerChipState(),
+		mode:     kit.NewComposerChipState(),
+		place:    kit.NewComposerChipState(),
+		modeMenu: kit.NewMenuState(),
 	}
 }
 
@@ -94,7 +99,7 @@ func (c *composer) sessionChipsFor(id string) *sessionChipSet {
 func (c *composer) sessionChipItems(sc *screens, sess session.Session) []kit.ComposerChipItem {
 	cs := c.sessionChipsFor(sess.ID)
 	supported := c.caps[sess.Vendor].Effort
-	items := make([]kit.ComposerChipItem, 0, 2)
+	items := make([]kit.ComposerChipItem, 0, 3)
 	items = append(items, kit.ComposerChipItem{
 		State:  cs.model,
 		Shrink: true,
@@ -106,6 +111,11 @@ func (c *composer) sessionChipItems(sc *screens, sess session.Session) []kit.Com
 			Tooltip:  readOnlyChipTooltip,
 		},
 	})
+	if c.showsSessionMode(&sess) {
+		props := c.sessionModeChipProps(&sess)
+		props.Active = cs.modeMenu.IsOpen()
+		items = append(items, kit.ComposerChipItem{State: cs.mode, Props: *props})
+	}
 	// A session without a workspace (a team lead) has no place to show.
 	if sess.WorkspaceID == "" {
 		return items
@@ -129,8 +139,15 @@ func (c *composer) layoutSessionChips(env *kit.Env, gtx *layout.Context, sc *scr
 		Items:  c.sessionChipItems(sc, sess),
 		FadeTo: env.Th.Chrome().SurfaceBase,
 	}
-	if _, err := cs.row.Layout(env, gtx, props); err != nil {
+	res, err := cs.row.Layout(env, gtx, props)
+	if err != nil {
 		sc.fail(err)
+	}
+	if c.showsSessionMode(&sess) && len(res.Rects) > modeChipIdx {
+		if res.Clicked == modeChipIdx {
+			cs.toggleModeMenu()
+		}
+		c.layoutSessionModeMenu(env, gtx, sc, &sess, cs, res.Rects[modeChipIdx])
 	}
 	return cs.row.Measure(env, gtx, props)
 }
@@ -180,10 +197,11 @@ func (c *composer) draftPlaceChipProps(sc *screens, disabled bool) *kit.Composer
 
 func (c *composer) draftChipItems(sc *screens, disabled bool) []kit.ComposerChipItem {
 	d := c.draft
-	return []kit.ComposerChipItem{
-		{State: d.modelChip, Shrink: true, Props: *c.draftModelChipProps(disabled)},
-		{State: d.placeChip, Props: *c.draftPlaceChipProps(sc, disabled)},
+	items := []kit.ComposerChipItem{{State: d.modelChip, Shrink: true, Props: *c.draftModelChipProps(disabled)}}
+	if c.hasModes(d.vendor) {
+		items = append(items, kit.ComposerChipItem{State: d.modeChip, Props: *c.draftModeChipProps(disabled)})
 	}
+	return append(items, kit.ComposerChipItem{State: d.placeChip, Props: *c.draftPlaceChipProps(sc, disabled)})
 }
 
 // layoutDraftChipRow draws the draft's one-line chip row and records the chip
@@ -198,11 +216,17 @@ func (c *composer) layoutDraftChipRow(env *kit.Env, gtx *layout.Context, sc *scr
 	if err != nil {
 		sc.fail(err)
 	}
+	placeIdx := placeChipIdx
+	if c.hasModes(d.vendor) {
+		placeIdx = placeChipIdx + 1
+		d.modeAnchor = res.Rects[modeChipIdx]
+	}
 	d.modelAnchor = res.Rects[modelChipIdx]
-	d.placeAnchor = res.Rects[placeChipIdx]
+	d.placeAnchor = res.Rects[placeIdx]
 	switch res.Clicked {
 	case modelChipIdx:
 		d.placeMenu.Close()
+		d.modeMenu.Close()
 		d.modelPop.Close()
 		if d.modelMenu.IsOpen() {
 			d.modelMenu.Close()
@@ -210,13 +234,24 @@ func (c *composer) layoutDraftChipRow(env *kit.Env, gtx *layout.Context, sc *scr
 			d.modelMenu.Open()
 			c.requestAllModels(sc)
 		}
-	case placeChipIdx:
+	case placeIdx:
 		d.modelMenu.Close()
 		d.modelPop.Close()
+		d.modeMenu.Close()
 		if d.placeMenu.IsOpen() {
 			d.placeMenu.Close()
 		} else {
 			d.placeMenu.Open()
+		}
+	}
+	if res.Clicked == modeChipIdx && placeIdx == placeChipIdx+1 {
+		d.modelMenu.Close()
+		d.modelPop.Close()
+		d.placeMenu.Close()
+		if d.modeMenu.IsOpen() {
+			d.modeMenu.Close()
+		} else {
+			d.modeMenu.Open()
 		}
 	}
 	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin)))}

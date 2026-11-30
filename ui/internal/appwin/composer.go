@@ -95,6 +95,9 @@ type composer struct {
 	mentions     *mentionCache
 	probes       map[string]client.VendorProbe
 	probeFailed  bool
+	// modePending holds each session's permission mode switch posted and not
+	// yet confirmed by the vendor (composer_mode.go).
+	modePending map[string]pendingMode
 	// models holds the vendors' model lists the model menu draws; frameNow is
 	// the last frame's time, which stamps the calls (composer_models.go).
 	models   map[modelsKey]*modelsEntry
@@ -112,6 +115,7 @@ func newComposer(poster *session.Poster) *composer {
 		lastCommands: map[commandSource]*session.Commands{},
 		mentions:     newMentionCache(),
 		probes:       map[string]client.VendorProbe{},
+		modePending:  map[string]pendingMode{},
 		models:       map[modelsKey]*modelsEntry{},
 	}
 }
@@ -284,7 +288,7 @@ func (c *composer) submit(sc *screens, st *composerState, sess session.Session, 
 	case session.PostSteer:
 		c.poster.Steer(sess.ID, text, atts...)
 		sc.armTurnAnchor(sess.ID)
-	case session.PostStart, session.PostResume, session.PostInterrupt, session.PostClose:
+	case session.PostStart, session.PostResume, session.PostInterrupt, session.PostClose, session.PostSetMode:
 		// The primary action never carries these kinds: starts go through
 		// the start flow, stops and closes through their own buttons.
 	}

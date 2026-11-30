@@ -151,7 +151,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 	if err := vendor.ValidateInput(in); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "validate input", err)
 	}
-	if err := vendor.RequireNative(in.Attachments, Capability()); err != nil {
+	if err := requireNative(in.Attachments); err != nil {
 		return vendor.TurnRef{}, errcode.Wrap(errcode.CodeOf(err), "check attachments", err)
 	}
 	turnID, err := s.idGen.NewID()

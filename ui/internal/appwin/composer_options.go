@@ -129,8 +129,9 @@ func (c *composer) applyProbes(probes []client.VendorProbe) {
 
 func (c *composer) applyProbeResult(probes []client.VendorProbe, err error) {
 	c.probeFailed = err != nil
-	for _, p := range probes {
-		c.probes[p.Vendor] = p
+	for i := range probes {
+		p := &probes[i]
+		c.probes[p.Vendor] = *p
 		c.caps[p.Vendor] = p.Capability
 	}
 }

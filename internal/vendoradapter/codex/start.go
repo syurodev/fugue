@@ -106,6 +106,9 @@ func validateProfile(spec *vendor.StartSpec) error {
 	if err := validateEffort(spec.Effort); err != nil {
 		return err
 	}
+	if err := validateMode(spec.PermissionMode); err != nil {
+		return err
+	}
 	return validateResumeSessionID(spec.ResumeSessionID)
 }
 
@@ -341,6 +344,7 @@ func (s *Session) handshake(ctx context.Context, spec *vendor.StartSpec, readerE
 
 	s.mu.Lock()
 	s.threadID = threadResp.Thread.ID
+	s.mode = modeFromPolicy(threadResp.ApprovalPolicy, threadResp.Sandbox.Type)
 	if threadResp.Model != "" {
 		s.model = threadResp.Model
 	}
@@ -355,16 +359,21 @@ func (s *Session) startOrResumeThread(
 	readerErrCh <-chan error,
 	spec *vendor.StartSpec,
 ) (Frame, error) {
+	approval, sandbox := modePolicy(spec.PermissionMode)
 	if spec.ResumeSessionID != "" {
 		return s.callHandshakeRPC(ctx, timer, readerErrCh, MethodThreadResume, ThreadResumeParams{
-			ThreadID: spec.ResumeSessionID,
-			Cwd:      spec.Cwd,
-			Model:    spec.Model,
+			ThreadID:       spec.ResumeSessionID,
+			Cwd:            spec.Cwd,
+			Model:          spec.Model,
+			ApprovalPolicy: approval,
+			Sandbox:        sandbox,
 		})
 	}
 	return s.callHandshakeRPC(ctx, timer, readerErrCh, MethodThreadStart, ThreadStartParams{
-		Cwd:   spec.Cwd,
-		Model: spec.Model,
+		Cwd:            spec.Cwd,
+		Model:          spec.Model,
+		ApprovalPolicy: approval,
+		Sandbox:        sandbox,
 	})
 }
 

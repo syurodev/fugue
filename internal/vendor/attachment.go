@@ -126,7 +126,7 @@ func NativeAttachments(atts []Attachment) []Attachment {
 
 // RequireNative refuses attachments the vendor's capability does not accept,
 // before anything reaches the vendor.
-func RequireNative(atts []Attachment, c Capability) error {
+func RequireNative(atts []Attachment, c *Capability) error {
 	for i := range atts {
 		switch atts[i].Kind() {
 		case AttachmentImage:

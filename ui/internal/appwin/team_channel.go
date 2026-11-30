@@ -60,9 +60,9 @@ func (s *screens) layoutTeamChannel(gtx *layout.Context, env *kit.Env, view *cli
 func (s *screens) layoutChannelFilter(gtx *layout.Context, env *kit.Env, p *teamChannelPane) layout.Dimensions {
 	choices := []kit.MenuItem{{ID: allFilter, Label: allLabel}, {ID: teamStateAsking, Label: teamNeedsLabel}, {ID: channelFailed, Label: failedLabel}, {ID: stateRunning, Label: "Running"}}
 	label := allLabel
-	for _, item := range choices {
-		if item.ID == p.filter {
-			label = item.Label
+	for i := range choices {
+		if choices[i].ID == p.filter {
+			label = choices[i].Label
 		}
 	}
 	return s.layoutChannelMenu(gtx, env, p.filterButton, p.filterMenu, label, choices, func(id string) {

@@ -33,6 +33,11 @@ func (a *vendorSessionActor) handleObservation(ctx context.Context, observation 
 	if err := a.persistInit(ctx, observation.Init); err != nil {
 		return err
 	}
+	if observation.PermissionMode != "" {
+		if err := a.syncPermissionMode(ctx); err != nil {
+			return err
+		}
+	}
 	if err := a.persistObservedItems(ctx, observation.Records); err != nil {
 		return err
 	}

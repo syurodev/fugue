@@ -218,8 +218,8 @@ func TestDraftSendButtonShowsASpinnerWhileStarting(t *testing.T) {
 
 func menuIDs(items []kit.MenuItem) []string {
 	ids := make([]string, 0, len(items))
-	for _, it := range items {
-		ids = append(ids, it.ID)
+	for i := range items {
+		ids = append(ids, items[i].ID)
 	}
 	return ids
 }

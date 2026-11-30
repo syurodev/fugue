@@ -100,7 +100,7 @@ func newExitHarness(t *testing.T) *exitHarness {
 		t.Fatal(err)
 	}
 	idleSecs := 0
-	ad := newPDAdapter(f.clock, vendor.Capability{Resume: true}, nil)
+	ad := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, nil)
 	m := mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service, Adapter: ad, Vault: f.vault, Clock: f.clock,
 		IDs: ids.NewSequence("exit-"),
@@ -436,7 +436,7 @@ func TestSessionDiedHookFiresOnlyOnUnexpectedExit(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newEmptySessionsFixture(t)
-	ad := newPDAdapter(f.clock, vendor.Capability{Resume: true}, nil)
+	ad := newPDAdapter(f.clock, &vendor.Capability{Resume: true}, nil)
 	m := mustNewVendorSessions(t, ctx, &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service, Adapter: ad, Vault: f.vault, Clock: f.clock,
 		IDs: ids.NewSequence("died-"),

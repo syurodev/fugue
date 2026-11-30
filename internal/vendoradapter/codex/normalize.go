@@ -174,7 +174,7 @@ func (n *Normalizer) normalizeResponse(frame *Frame) Observation {
 			Version:        n.version,
 			SessionID:      resp.Thread.ID,
 			Model:          resp.Model,
-			PermissionMode: resp.ApprovalPolicy,
+			PermissionMode: approvalName(resp.ApprovalPolicy),
 			SlashCommands:  SlashCommandNames(),
 		}
 		n.init = initObs

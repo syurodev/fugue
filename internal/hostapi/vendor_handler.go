@@ -62,6 +62,8 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 				Steer: c.Steer, Resume: c.Resume, PartialDeltas: c.PartialDeltas, VendorSlashCommands: c.VendorSlashCommands,
 				DirectQuota: c.DirectQuota, ModelList: c.ModelList, Effort: c.Effort,
 				ImageInput: c.ImageInput, FileInput: c.FileInput,
+				PermissionModes: c.Mode.Modes, PermissionModeSwitch: protoModeSwitch(string(c.Mode.Switch)),
+				PermissionModeOptions: protoModeOptions(c.Mode.Info),
 			},
 		})
 	}
@@ -162,6 +164,38 @@ func (h *vendorHandler) ResumeSession(ctx context.Context, req *connect.Request[
 	return connect.NewResponse(&vendorsv1.ResumeSessionResponse{Session: protoVendorSession(&view)}), nil
 }
 
+func (h *vendorHandler) SetSessionMode(ctx context.Context, req *connect.Request[vendorsv1.SetSessionModeRequest]) (*connect.Response[vendorsv1.SetSessionModeResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := req.Msg
+	view, err := svc.SetMode(ctx, principal, &app.SetVendorSessionMode{CommandID: m.CommandId, SessionID: m.SessionId, Mode: m.Mode})
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&vendorsv1.SetSessionModeResponse{Session: protoVendorSession(&view)}), nil
+}
+
+func protoModeOptions(info []app.VendorModeInfo) []*vendorsv1.PermissionModeOption {
+	out := make([]*vendorsv1.PermissionModeOption, 0, len(info))
+	for i := range info {
+		out = append(out, &vendorsv1.PermissionModeOption{Id: info[i].ID, Label: info[i].Label, AutoApproves: info[i].AutoApproves})
+	}
+	return out
+}
+
+func protoModeSwitch(kind string) vendorsv1.PermissionModeSwitch {
+	switch kind {
+	case app.VendorModeSwitchImmediate:
+		return vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_IMMEDIATE
+	case app.VendorModeSwitchNextTurn:
+		return vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_NEXT_TURN
+	default:
+		return vendorsv1.PermissionModeSwitch_PERMISSION_MODE_SWITCH_UNSPECIFIED
+	}
+}
+
 func (h *vendorHandler) ListSessions(ctx context.Context, _ *connect.Request[vendorsv1.ListSessionsRequest]) (*connect.Response[vendorsv1.ListSessionsResponse], error) {
 	svc, principal, err := h.auth(ctx)
 	if err != nil {
@@ -245,7 +279,7 @@ func vendorProfile(p *vendorsv1.SessionProfile) app.VendorProfile {
 	if p == nil {
 		return app.VendorProfile{}
 	}
-	return app.VendorProfile{Model: p.Model, Effort: p.Effort, ResumeSessionID: p.ResumeSessionId}
+	return app.VendorProfile{Model: p.Model, Effort: p.Effort, ResumeSessionID: p.ResumeSessionId, PermissionMode: p.PermissionMode}
 }
 
 func protoVendor(name string) vendorsv1.Vendor {
@@ -266,6 +300,8 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 		SessionId: v.ID, Vendor: protoVendor(v.Vendor), State: v.State, WaitingReason: v.WaitingReason,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, WorkspaceId: v.WorkspaceID,
 		Model: v.Model, Effort: v.Effort, RootName: v.RootName,
+		PermissionMode: v.PermissionMode, PendingPermissionMode: v.PendingPermissionMode,
+		AvailablePermissionModes: v.AvailablePermissionModes,
 	}
 }
 

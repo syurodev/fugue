@@ -283,7 +283,7 @@ func handleFakeAppServerMessage(home string, msg *wireMessage) {
 	case MethodRateLimitsRead:
 		writeOut(fmt.Sprintf(`{"id":%s,"result":{"rateLimits":{"limitId":"codex","limitName":null,"planType":"pro","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1800000000},"secondary":null,"rateLimitReachedType":null},"rateLimitsByLimitId":{}}}`+"\n", id))
 	case MethodThreadStart, MethodThreadResume:
-		writeOut(fmt.Sprintf(`{"id":%s,"result":{"thread":{"id":"019a8000-0000-7000-8000-000000000001","name":null,"cwd":"/tmp"},"model":"gpt-5.4","approvalPolicy":"on-request","reasoningEffort":null}}`+"\n", id))
+		writeOut(fakeThreadResult(id, msg.Params))
 	case MethodModelList:
 		handleFakeModelList(home, msg, id)
 	case MethodTurnStart, MethodReviewStart, MethodThreadCompactStart:

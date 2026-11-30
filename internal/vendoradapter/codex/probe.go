@@ -165,5 +165,6 @@ func Capability() vendor.Capability {
 		Effort:              false,
 		ImageInput:          true,
 		FileInput:           false,
+		Mode:                modeCapability(),
 	}
 }

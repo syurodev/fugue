@@ -106,6 +106,13 @@ func (f *fakeVendors) StartSession(ctx context.Context, req *connect.Request[ven
 	return connect.NewResponse(&vendorsv1.StartSessionResponse{Session: session}), nil
 }
 
+func (f *fakeVendors) SetSessionMode(ctx context.Context, req *connect.Request[vendorsv1.SetSessionModeRequest]) (*connect.Response[vendorsv1.SetSessionModeResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, capturedCall{method: "set_mode", commandID: req.Msg.CommandId, session: req.Msg.SessionId, text: req.Msg.Mode})
+	return connect.NewResponse(&vendorsv1.SetSessionModeResponse{Session: &vendorsv1.VendorSession{SessionId: req.Msg.SessionId, PermissionMode: req.Msg.Mode}}), nil
+}
+
 func (f *fakeVendors) ResumeSession(ctx context.Context, req *connect.Request[vendorsv1.ResumeSessionRequest]) (*connect.Response[vendorsv1.ResumeSessionResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

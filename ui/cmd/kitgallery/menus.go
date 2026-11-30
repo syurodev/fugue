@@ -71,7 +71,9 @@ func menuItems(variant int) ([]kit.MenuItem, int) {
 		{ID: "paste", Label: "Paste", Icon: kit.IconRestart, Shortcut: kit.Shortcut{Mods: kit.ModPrimary, Key: kit.Char('v')}, Disabled: true},
 		kit.MenuSeparator(),
 		{ID: "share", Label: "Share", Icon: kit.IconEye, Sub: share},
-		{ID: "delete", Label: "Delete", Icon: kit.IconClose, Shortcut: kit.Shortcut{Key: kit.KeyDelete}},
+		// Tooltip: the live menu shows it after the hover delay (an inline
+		// specimen draws none).
+		{ID: "delete", Label: "Delete", Icon: kit.IconClose, Shortcut: kit.Shortcut{Key: kit.KeyDelete}, Tooltip: "Removes the item for good"},
 	}, 4
 }
 

@@ -31,6 +31,9 @@ type Session struct {
 	// Model and Effort record the decided profile at session start (F11.3c).
 	Model  string
 	Effort string
+	// PermissionMode is the mode the vendor reported as in effect, in the
+	// vendor's own name; empty until it reports one (vendor-runtime §7).
+	PermissionMode string
 }
 
 // TurnState is the read-only turn grouping exposed by an atomic transcript overview.
@@ -53,13 +56,15 @@ type Event struct {
 	CloseReason       string
 	State             string
 	WaitingReason     string
-	TurnID            string
-	TurnOrigin        string
-	Outcome           string
-	FailureCode       string
-	StopProof         string
-	Item              *Item
-	Payload           []byte
+	// PermissionMode records the mode the vendor confirmed; empty leaves it.
+	PermissionMode string
+	TurnID         string
+	TurnOrigin     string
+	Outcome        string
+	FailureCode    string
+	StopProof      string
+	Item           *Item
+	Payload        []byte
 }
 
 // Item contains transcript identity and sealed content references.
