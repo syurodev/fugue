@@ -25,9 +25,15 @@ import (
 // frame and keep one ComposerChipState per logical chip.
 
 // ComposerChipProps are the per-frame, caller-owned properties of a chip.
+//
+// Prefix and Suffix are the muted parts around Label ("fsap ›" before the
+// root, "· high" after the model). When the chip is narrower than its content
+// only Label shrinks, ending in an ellipsis; Tooltip carries the full text.
 type ComposerChipProps struct {
 	Icon            IconName
+	Prefix          string
 	Label           string
+	Suffix          string
 	TrailingIcon    IconName
 	Active          bool
 	Disabled        bool
@@ -59,15 +65,20 @@ type chipBoxSpec struct {
 	gap      int
 	leadPx   int
 	trailPx  int
+	prefixW  int
 	textMaxW int
+	suffixW  int
 }
 
-func chipGapsWidth(gap, leadPx, trailPx, labelW int) int {
+func chipGapsWidth(gap, leadPx, trailPx, bodyParts, bodyW int) int {
 	extra := 0
-	if leadPx > 0 && labelW > 0 {
+	if bodyParts > 1 {
+		extra += (bodyParts - 1) * gap
+	}
+	if leadPx > 0 && bodyW > 0 {
 		extra += gap
 	}
-	if trailPx > 0 && (labelW > 0 || leadPx > 0) {
+	if trailPx > 0 && (bodyW > 0 || leadPx > 0) {
 		extra += gap
 	}
 	return extra
@@ -86,17 +97,35 @@ func computeChipBox(env *Env, gtx *layout.Context, p *ComposerChipProps) chipBox
 	h := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
 	leadPx := iconDim(gtx, p.Icon, theme.IconSM)
 	trailPx := iconDim(gtx, p.TrailingIcon, theme.IconXS)
-	single := measureLabel(env, gtx, theme.TypeSmall(), p.Label)
-	fixed := 2*padX + leadPx + trailPx + chipGapsWidth(gap, leadPx, trailPx, single.X)
-	w := max(single.X+fixed, gtx.Dp(theme.HitMin))
-	textMaxW := single.X
+	prefixW, suffixW := 0, 0
+	if p.Prefix != "" {
+		prefixW = measureLabel(env, gtx, theme.TypeSmall(), p.Prefix).X
+	}
+	if p.Suffix != "" {
+		suffixW = measureLabel(env, gtx, theme.TypeSmall(), p.Suffix).X
+	}
+	labelW := 0
+	if p.Label != "" {
+		labelW = measureLabel(env, gtx, theme.TypeSmall(), p.Label).X
+	}
+	parts := 0
+	for _, w := range []int{prefixW, labelW, suffixW} {
+		if w > 0 {
+			parts++
+		}
+	}
+	body := prefixW + labelW + suffixW
+	fixed := 2*padX + leadPx + trailPx + chipGapsWidth(gap, leadPx, trailPx, parts, body) + prefixW + suffixW
+	w := max(labelW+fixed, gtx.Dp(theme.HitMin))
+	textMaxW := labelW
 	if gtx.Constraints.Max.X > 0 && gtx.Constraints.Max.X < 1<<20 && w > gtx.Constraints.Max.X {
 		w = max(gtx.Constraints.Max.X, gtx.Dp(theme.HitMin))
 		textMaxW = max(w-fixed, 0)
 	}
 	return chipBoxSpec{
 		w: w, h: h, padX: padX, gap: gap,
-		leadPx: leadPx, trailPx: trailPx, textMaxW: textMaxW,
+		leadPx: leadPx, trailPx: trailPx,
+		prefixW: prefixW, textMaxW: textMaxW, suffixW: suffixW,
 	}
 }
 
@@ -112,7 +141,7 @@ func (s *ComposerChipState) Measure(env *Env, gtx *layout.Context, p *ComposerCh
 // Layout draws the chip at the current offset and reports whether it was
 // clicked this frame (UK-06). ReadOnly and Disabled chips never report clicks.
 func (s *ComposerChipState) Layout(env *Env, gtx *layout.Context, p *ComposerChipProps) (bool, error) {
-	if p.Label == "" && p.AccessibleLabel == "" {
+	if p.Label == "" && p.AccessibleLabel == "" && p.Prefix == "" {
 		return false, errComposerChipEmptyLabel
 	}
 	spec := computeChipBox(env, gtx, p)
@@ -193,29 +222,38 @@ func (s *ComposerChipState) trackReadOnlyHover(gtx *layout.Context, r image.Rect
 }
 
 func (s *ComposerChipState) drawContent(env *Env, gtx *layout.Context, spec chipBoxSpec, p *ComposerChipProps, fg, iconCol color.NRGBA) error {
+	soft := env.Th.Chrome().FgMuted
+	if p.ReadOnly {
+		soft = env.Th.Chrome().FgSubtle
+	}
+	if p.Disabled {
+		soft = fade(soft, theme.DisabledOpacity)
+	}
 	x := spec.padX
 	if p.Icon != "" {
 		y := (spec.h - spec.leadPx) / 2
 		if err := drawIconAt(env, gtx, image.Pt(x, y), p.Icon, theme.IconSM, iconCol); err != nil {
 			return err
 		}
-		x += spec.leadPx
-		if p.Label != "" {
-			x += spec.gap
-		}
+		x += spec.leadPx + spec.gap
+	}
+	lineH := labelLine(env, gtx, theme.TypeSmall())
+	y := (spec.h - lineH) / 2
+	if p.Prefix != "" {
+		drawRunAt(env, gtx, image.Pt(x, y), spec.prefixW, lineH, theme.TypeSmall(), soft, p.Prefix, false)
+		x += spec.prefixW + spec.gap
 	}
 	if p.Label != "" && spec.textMaxW > 0 {
-		lineH := labelLine(env, gtx, theme.TypeSmall())
-		y := (spec.h - lineH) / 2
-		drawRunAt(env, gtx, image.Pt(x, y), spec.textMaxW, lineH, theme.TypeSmall(), fg, p.Label, true)
-		x += spec.textMaxW
-		if p.TrailingIcon != "" {
-			x += spec.gap
-		}
+		drawEllipsisRunAt(env, gtx, image.Pt(x, y), spec.textMaxW, lineH, fg, p.Label)
+		x += spec.textMaxW + spec.gap
+	}
+	if p.Suffix != "" {
+		drawRunAt(env, gtx, image.Pt(x, y), spec.suffixW, lineH, theme.TypeSmall(), soft, p.Suffix, false)
+		x += spec.suffixW + spec.gap
 	}
 	if p.TrailingIcon != "" {
-		y := (spec.h - spec.trailPx) / 2
-		if err := drawIconAt(env, gtx, image.Pt(x, y), p.TrailingIcon, theme.IconXS, iconCol); err != nil {
+		ty := (spec.h - spec.trailPx) / 2
+		if err := drawIconAt(env, gtx, image.Pt(x, ty), p.TrailingIcon, theme.IconXS, iconCol); err != nil {
 			return err
 		}
 	}
@@ -236,6 +274,8 @@ func chipLook(env *Env, disabled, readOnly bool) controlLook {
 		ripple:  c.RippleWash,
 	}
 	if readOnly {
+		// A fixed chip is a label, not a control: outline only, no fill.
+		l.base.A = 0
 		l.fg = c.FgMuted
 		l.fgHover = c.FgMuted
 	}
@@ -245,39 +285,13 @@ func chipLook(env *Env, disabled, readOnly bool) controlLook {
 	return l
 }
 
-// ComposerChipItem pairs one chip's state and properties for ComposerChipRow.
-type ComposerChipItem struct {
-	State *ComposerChipState
-	Props ComposerChipProps
-}
-
-// ComposerChipRow lays out a horizontal row of ComposerChips separated by
-// theme.SpaceXS, returning the index of the clicked chip or -1 if none.
-func ComposerChipRow(env *Env, gtx *layout.Context, items []ComposerChipItem) (int, error) {
-	if len(items) == 0 {
-		return -1, nil
-	}
-	clickedIdx := -1
-	var firstErr error
-	children := make([]layout.FlexChild, 0, len(items)*2)
-	for i := range items {
-		idx := i
-		item := &items[idx]
-		if idx > 0 {
-			children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(theme.SpaceXS)}.Layout))
-		}
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			local := gtx
-			clicked, err := item.State.Layout(env, &local, &item.Props)
-			if err != nil && firstErr == nil {
-				firstErr = err
-			}
-			if clicked && clickedIdx < 0 {
-				clickedIdx = idx
-			}
-			return item.State.Measure(env, &local, &item.Props)
-		}))
-	}
-	layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx, children...)
-	return clickedIdx, firstErr
+// drawEllipsisRunAt draws the chip label on one line inside maxW, ending in an
+// ellipsis when cut, and records its run bounds.
+func drawEllipsisRunAt(env *Env, gtx *layout.Context, pt image.Point, maxW, h int, col color.NRGBA, txt string) {
+	at(gtx, pt, func(gtx *layout.Context) {
+		g := *gtx
+		g.Constraints = layout.Constraints{Max: image.Pt(maxW, h)}
+		dims := drawTextEllipsis(env, &g, theme.TypeSmall(), col, txt)
+		recordRun(env, image.Rectangle{Max: dims.Size}.Add(pt))
+	})
 }

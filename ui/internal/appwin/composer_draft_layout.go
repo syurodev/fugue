@@ -15,7 +15,7 @@ import (
 
 func (c *composer) draftOverlayOpen() bool {
 	d := c.draft
-	return d.active && (d.modelPop.IsOpen() || d.effortMenu.IsOpen() || d.rootMenu.IsOpen() || d.wsMenu.IsOpen())
+	return d.active && (d.modelPop.IsOpen() || d.placeMenu.IsOpen())
 }
 
 // layoutDraftPane renders the empty draft transcript area above the centered,
@@ -61,11 +61,8 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 	areaH := d.area.Measure(env, &innerCtx, &kit.TextAreaProps{
 		MaxLines: composerMaxLines, EnterSubmits: true, Helper: helper, Borderless: true,
 	}).Size.Y
-	sendSize := d.send.Measure(env, &innerCtx, kit.ButtonProps{
-		Text: sendLabelText, Variant: kit.Primary, Size: kit.SizeSM,
-	}).Size
-	chipMaxW := max(innerW-sendSize.X-gap, 0)
-	chipH := c.measureDraftChipRowHeight(env, &innerCtx, sc, chipMaxW)
+	sendSize := d.send.Measure(env, &innerCtx, arrowButtonProps(tipSend, false, false)).Size
+	chipH := max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin))
 	toolbarH := max(chipH, sendSize.Y)
 
 	errH := 0
@@ -77,7 +74,7 @@ func (c *composer) computeDraftMetrics(env *kit.Env, gtx *layout.Context, sc *sc
 		errH = measureLabel(env, gtx, theme.TypeSmall(), tone, d.lastErr, cardW).Y + gap
 	}
 	cardX := max(0, (gtx.Constraints.Max.X-cardW)/2)
-	chipY := errH + pad + areaH + gap + max(0, toolbarH-chipH)
+	chipY := errH + pad + areaH + gap + max(0, toolbarH-chipH)/2
 	return draftMetrics{
 		cardW:      cardW,
 		innerW:     innerW,
@@ -168,28 +165,18 @@ func (c *composer) layoutDraftInputArea(env *kit.Env, gtx *layout.Context, sc *s
 
 func (c *composer) layoutDraftToolbar(env *kit.Env, gtx *layout.Context, sc *screens, disabled bool) layout.Dimensions {
 	d := c.draft
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.End}.Layout(*gtx,
+	canSend := !disabled && strings.TrimSpace(d.area.Text()) != ""
+	var props *kit.IconButtonProps
+	if d.starting {
+		props = arrowButtonProps(tipStarting, false, true)
+	} else {
+		props = arrowButtonProps(tipSend, !canSend, false)
+	}
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(*gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			local := gtx
 			return c.layoutDraftChipRow(env, &local, sc, disabled)
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: theme.SpaceSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := gtx
-				canSend := !disabled && strings.TrimSpace(d.area.Text()) != ""
-				props := kit.ButtonProps{
-					Text: sendLabelText, Variant: kit.Primary, Size: kit.SizeSM,
-					Disabled: !canSend, Busy: d.starting,
-				}
-				clicked, err := d.send.Layout(env, &l, props)
-				if err != nil {
-					sc.fail(err)
-				}
-				if clicked {
-					c.submitDraft(sc)
-				}
-				return d.send.Measure(env, &l, props)
-			})
-		}),
+		layoutRoundButton(env, sc, d.send, props, func() { c.submitDraft(sc) }),
 	)
 }

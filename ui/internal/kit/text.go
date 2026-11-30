@@ -176,3 +176,21 @@ func drawTextAligned(env *Env, gtx *layout.Context, t theme.Type, c color.NRGBA,
 	}
 	return l.Layout(g, env.Sh, fontOf(t), size, txt, m.Stop())
 }
+
+// drawTextEllipsis paints txt on one line within the constraints' width and
+// ends it in an ellipsis when it does not fit, so a clipped label says it was
+// cut. The returned width is the drawn width, never past the constraint.
+func drawTextEllipsis(env *Env, gtx *layout.Context, t theme.Type, c color.NRGBA, txt string) layout.Dimensions {
+	size, line := env.Content(t)
+	g := *gtx
+	g.Constraints.Min = image.Point{}
+	g.Constraints.Max.Y = 1 << 20
+	m := op.Record(gtx.Ops)
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	l := widget.Label{MaxLines: 1, Truncator: "…", WrapPolicy: text.WrapGraphemes}
+	if t.Line != 0 {
+		l.LineHeight = line
+		l.LineHeightScale = 1
+	}
+	return l.Layout(g, env.Sh, fontOf(t), size, txt, m.Stop())
+}

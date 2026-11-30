@@ -50,8 +50,8 @@ const (
 type composerState struct {
 	area   *kit.TextAreaState
 	menu   *kit.SuggestListState
-	send   *kit.ButtonState
-	stop   *kit.ButtonState
+	send   *kit.IconButtonState
+	stop   *kit.IconButtonState
 	resume *kit.ButtonState
 	close  *kit.ButtonState
 	// lastErr is the write failure the composer could not act on, shown
@@ -70,8 +70,8 @@ func newComposerState() *composerState {
 	return &composerState{
 		area:   kit.NewTextAreaState(),
 		menu:   kit.NewSuggestListState(),
-		send:   kit.NewButtonState(),
-		stop:   kit.NewButtonState(),
+		send:   kit.NewIconButtonState(),
+		stop:   kit.NewIconButtonState(),
 		resume: kit.NewButtonState(),
 		close:  kit.NewButtonState(),
 	}
@@ -352,22 +352,48 @@ func (c *composer) submit(sc *screens, st *composerState, sess session.Session, 
 	st.lastErr = ""
 }
 
-// layoutActions draws the action row: the primary action (send or steer),
-// the stop button on an active turn, and the resume and close buttons on a
-// detached session (F10.5e).
+// roundAction is one of the composer's round buttons as the session state
+// decides it: the arrow (send or steer) or the stop square.
+type roundAction struct {
+	stop     bool
+	label    string
+	disabled bool
+}
+
+// roundActions decides the round buttons: the arrow, and Stop on an active
+// turn. While a turn runs, Stop replaces the arrow unless the vendor steers
+// and there is text to steer with, in which case the arrow stays as Steer
+// beside it.
+func (c *composer) roundActions(sess session.Session, typed, disabled bool) []roundAction {
+	kind, actionable := c.action(sess)
+	stopShown := turnActive(sess.State) && c.interruptOK(sess.Vendor)
+	var out []roundAction
+	if !stopShown || (kind == session.PostSteer && typed) {
+		label := tipSend
+		if kind == session.PostSteer {
+			label = tipSteer
+		}
+		out = append(out, roundAction{label: label, disabled: disabled || !actionable || !typed})
+	}
+	if stopShown {
+		out = append(out, roundAction{stop: true, label: tipStop, disabled: disabled})
+	}
+	return out
+}
+
+// layoutActions draws the action row: the round buttons and, on a detached
+// session, the resume and close buttons (F10.5e).
 func (c *composer) layoutActions(env *kit.Env, gtx *layout.Context, sc *screens, st *composerState, sess session.Session, disabled bool) layout.Dimensions {
 	kind, actionable := c.action(sess)
-	sendLabel := sendLabelText
-	if kind == session.PostSteer {
-		sendLabel = "Steer"
-	}
 	var children []layout.FlexChild
-	children = append(children, c.button(env, sc, st.send, sendLabel, kit.Primary,
-		disabled || !actionable || strings.TrimSpace(st.area.Text()) == "",
-		func() { c.submit(sc, st, sess, kind, actionable) }))
-	if turnActive(sess.State) && c.interruptOK(sess.Vendor) {
-		children = append(children, c.button(env, sc, st.stop, "Stop", kit.Secondary, disabled,
-			func() { c.poster.Interrupt(sess.ID) }))
+	for _, a := range c.roundActions(sess, strings.TrimSpace(st.area.Text()) != "", disabled) {
+		if a.stop {
+			children = append(children, layoutRoundButton(env, sc, st.stop, stopButtonProps(a.disabled),
+				func() { c.poster.Interrupt(sess.ID) }))
+			continue
+		}
+		children = append(children, layoutRoundButton(env, sc, st.send, arrowButtonProps(a.label, a.disabled, false),
+			func() { c.submit(sc, st, sess, kind, actionable) }))
 	}
 	if sess.State == stateDetached {
 		children = append(children,
@@ -377,7 +403,7 @@ func (c *composer) layoutActions(env *kit.Env, gtx *layout.Context, sc *screens,
 				func() { c.poster.CloseSession(sess.ID) }))
 	}
 	local := *gtx
-	return layout.Flex{Axis: layout.Horizontal}.Layout(local, children...)
+	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(local, children...)
 }
 
 // button lays one action button out and runs act on its click.

@@ -31,8 +31,8 @@ func TestStartFlowEffortUnselectedSendsVendorDefault(t *testing.T) {
 	})
 	fx.sc.openDraft(testWorkspace)
 	d := fx.c.draft
-	if d.effort != "" || effortDisplay(d.effort) != "default" {
-		t.Fatalf("initial draft effort = %q (%q), want empty/default", d.effort, effortDisplay(d.effort))
+	if d.effort != "" {
+		t.Fatalf("initial draft effort = %q, want empty (Auto)", d.effort)
 	}
 	d.area.SetText("hello")
 	fx.c.submitDraft(fx.sc)
@@ -44,13 +44,13 @@ func TestStartFlowEffortUnselectedSendsVendorDefault(t *testing.T) {
 
 func assertEffortOptions(t *testing.T) {
 	t.Helper()
-	opts := effortOptions()
-	if len(opts) == 0 || opts[0].ID != effortDefaultID || opts[0].Label != labelVendorDefault {
-		t.Fatalf("effortOptions()[0] = %+v, want {ID:%q Label:%q}", opts[0], effortDefaultID, labelVendorDefault)
+	opts := effortSegments()
+	if len(opts) != 6 || opts[0].ID != "" || opts[0].Label != "Auto" {
+		t.Fatalf("effortSegments()[0] = %+v, want Auto with the empty (vendor default) id", opts[0])
 	}
-	for _, opt := range opts {
+	for _, opt := range opts[1:] {
 		if opt.ID == "" {
-			t.Fatalf("effortOptions() contains empty ID option %+v; Select treats empty ID as unset", opt)
+			t.Fatalf("effortSegments() holds a second empty id %+v", opt)
 		}
 	}
 }

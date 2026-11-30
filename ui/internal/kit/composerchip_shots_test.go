@@ -7,9 +7,19 @@ import (
 	"gioui.org/gpu/headless"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
+
+const composerChipShotHeight = 190
+
+func trailingFor(readOnly bool) IconName {
+	if readOnly {
+		return ""
+	}
+	return IconChevronsUpDown
+}
 
 func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec) *image.RGBA {
 	t.Helper()
@@ -22,24 +32,11 @@ func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec
 	h.env.UIScale = spec.uiScale
 	h.env.ReducedMotion = true
 
-	size := image.Pt(kitShotWidth, 80)
-	items := []ComposerChipItem{
-		{
-			State: NewComposerChipState(),
-			Props: ComposerChipProps{Icon: IconCPU, Label: "Claude: sonnet", TrailingIcon: IconChevronsUpDown},
-		},
-		{
-			State: NewComposerChipState(),
-			Props: ComposerChipProps{Label: "Effort: high", TrailingIcon: IconChevronsUpDown, Active: true},
-		},
-		{
-			State: NewComposerChipState(),
-			Props: ComposerChipProps{Icon: IconFolder, Label: "api", Disabled: true},
-		},
-		{
-			State: NewComposerChipState(),
-			Props: ComposerChipProps{Icon: IconCPU, Label: "Claude: opus", ReadOnly: true},
-		},
+	size := image.Pt(kitShotWidth, composerChipShotHeight)
+	rows := composerChipShotRows()
+	states := make([]*ComposerChipRowState, len(rows))
+	for i := range states {
+		states[i] = NewComposerChipRowState()
 	}
 
 	for range 3 {
@@ -47,14 +44,18 @@ func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec
 		h.env.TrackInput(&h.gtx)
 		paint.Fill(h.gtx.Ops, th.Chrome().CanvasBg)
 		pad := h.gtx.Dp(theme.SpaceMD)
-		h.env.Offset(&h.gtx, image.Pt(pad, pad), func(gtx *layout.Context) {
-			g := *gtx
-			g.Constraints.Max.X = max(0, g.Constraints.Max.X-2*pad)
-			g.Constraints.Max.Y = max(0, g.Constraints.Max.Y-2*pad)
-			if _, err := ComposerChipRow(h.env, &g, items); err != nil {
-				t.Fatalf("ComposerChipRow shot layout: %v", err)
-			}
-		})
+		y := pad
+		for i := range rows {
+			h.env.Offset(&h.gtx, image.Pt(pad, y), func(gtx *layout.Context) {
+				g := *gtx
+				g.Constraints.Max.X = h.gtx.Dp(unit.Dp(rows[i].width))
+				_, err := states[i].Layout(h.env, &g, &ComposerChipRowProps{Items: rows[i].items, FadeTo: th.Chrome().CanvasBg})
+				if err != nil {
+					t.Fatalf("ComposerChipRow shot layout: %v", err)
+				}
+			})
+			y += h.gtx.Dp(theme.ControlXS) + pad
+		}
 		h.env.FrameEnd(&h.gtx)
 		if err := win.Frame(&h.ops); err != nil {
 			t.Fatalf("render composerchip shot %s: %v", spec.name, err)
@@ -70,5 +71,32 @@ func renderComposerChipShot(t *testing.T, win *headless.Window, spec kitShotSpec
 
 func TestComposerChipShotsRender(t *testing.T) {
 	t.Parallel()
-	verifyKitShotSet(t, "composerchip", 80, renderComposerChipShot)
+	verifyKitShotSet(t, "composerchip", composerChipShotHeight, renderComposerChipShot)
+}
+
+type composerChipShotRow struct {
+	width int
+	items []ComposerChipItem
+}
+
+// composerChipShotRows are the rows of the shot: fitting, shrunk, clipped
+// under the fade, and read-only.
+func composerChipShotRows() []composerChipShotRow {
+	model := func(ro bool) ComposerChipItem {
+		return ComposerChipItem{State: NewComposerChipState(), Shrink: true, Props: ComposerChipProps{
+			Icon: IconCPU, Label: "claude-sonnet-4-5", Suffix: "· high", ReadOnly: ro,
+			TrailingIcon: trailingFor(ro),
+		}}
+	}
+	where := func(ro bool) ComposerChipItem {
+		return ComposerChipItem{State: NewComposerChipState(), Props: ComposerChipProps{
+			Icon: IconAppWindow, Prefix: "fsap ›", Label: "api", ReadOnly: ro, TrailingIcon: trailingFor(ro),
+		}}
+	}
+	return []composerChipShotRow{
+		{560, []ComposerChipItem{model(false), where(false)}},
+		{300, []ComposerChipItem{model(false), where(false)}},
+		{210, []ComposerChipItem{model(false), where(false)}},
+		{560, []ComposerChipItem{model(true), where(true)}},
+	}
 }

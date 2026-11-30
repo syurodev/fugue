@@ -5,17 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"gioui.org/io/key"
 	"gioui.org/layout"
-
-	"connectrpc.com/connect"
 
 	"github.com/syurodev/fugue/pkg/client"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 
-	"github.com/syurodev/fugue/ui/internal/kit"
 	"github.com/syurodev/fugue/ui/internal/session"
-	"github.com/syurodev/fugue/ui/internal/workspace"
 )
 
 const (
@@ -295,21 +290,6 @@ func TestDraftEffortChipHidesWithoutCapability(t *testing.T) {
 	}
 }
 
-func TestDraftRootChipHidesWithSingleRoot(t *testing.T) {
-	t.Parallel()
-	fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
-	seedDraftWorkspaces(fx.sc, false)
-	fx.sc.openDraft(testWorkspace)
-	if fx.c.draftShowsRoot(fx.sc) {
-		t.Fatal("root chip should hide with one root")
-	}
-
-	seedDraftWorkspaces(fx.sc, true)
-	if !fx.c.draftShowsRoot(fx.sc) {
-		t.Fatal("root chip should show with two roots")
-	}
-}
-
 func TestDraftDefaultsFromLatestWorkspaceSessionOrClaude(t *testing.T) {
 	t.Parallel()
 	fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
@@ -379,38 +359,6 @@ func TestDraftRecentModelsUpToFivePerVendorAndWorkspace(t *testing.T) {
 			t.Fatalf("recent[%d] = %q, want %q (all=%v)", i, recent[i], want[i], recent)
 		}
 	}
-}
-
-func TestStartedSessionShowsReadOnlyChipsWithTooltip(t *testing.T) {
-	t.Parallel()
-	fx := newComposerFixture(t, stateReady, client.Capability{Effort: true})
-	seedDraftWorkspaces(fx.sc, true)
-	fx.sc.sidebar.ApplyList(client.SessionList{Sessions: []client.Session{{
-		ID: "s-prof", Vendor: client.VendorClaude, State: stateReady,
-		WorkspaceID: testWorkspace, Model: draftTestOpusModel, Effort: testStartEffort, RootName: testRootWeb,
-	}}})
-	fx.sc.openSession("s-prof")
-
-	chips := fx.c.sessionChipItems(fx.sc, session.Session{
-		ID: "s-prof", Vendor: client.VendorClaude, State: stateReady,
-		WorkspaceID: testWorkspace, Model: draftTestOpusModel, Effort: testStartEffort, RootName: testRootWeb,
-	})
-	if len(chips) != 3 {
-		t.Fatalf("session chips count = %d, want 3 (model, effort, root)", len(chips))
-	}
-	for i, ch := range chips {
-		if !ch.Props.ReadOnly {
-			t.Fatalf("session chip %d (%q) ReadOnly = false, want true", i, ch.Props.Label)
-		}
-		if ch.Props.Tooltip != readOnlyChipTooltip {
-			t.Fatalf("session chip %d tooltip = %q, want %q", i, ch.Props.Tooltip, readOnlyChipTooltip)
-		}
-	}
-	// Suppress unused import warnings if any helper uses kit/workspace/key/connect.
-	_ = kit.IconCPU
-	_ = workspace.EventConfigChanged
-	_ = key.NameReturn
-	_ = connect.CodeInvalidArgument
 }
 
 func startDraftA(t *testing.T, prompt string) (*composerFixture, string) {

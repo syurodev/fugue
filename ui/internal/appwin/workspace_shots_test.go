@@ -88,7 +88,7 @@ func buildShotScreens(t *testing.T, scene string) *screens {
 		Name:           testSetName,
 		ConfigHash:     testSetHashDet,
 		ConfigRevision: 2,
-		Roots:          []workspace.Root{{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"}},
+		Roots:          []workspace.Root{{Name: testRootAPI, Path: shotFsapPath, Access: "rw"}},
 		Pending:        true,
 		Diff: []workspace.DiffEntry{
 			{Key: testPolicyKey, OldValue: testApprovalAsk, NewValue: testApprovalFull},
@@ -132,7 +132,7 @@ func openSettingsShot(sc *screens, scene string) {
 	setDet := &workspace.Detail{
 		ID: "w1", Name: testSetName, ConfigHash: testSetHashDet, ConfigRevision: 2,
 		Roots: []workspace.Root{
-			{Name: testRootAPI, Path: "/srv/repos/fsap", Access: "rw"},
+			{Name: testRootAPI, Path: shotFsapPath, Access: "rw"},
 			{Name: "web", Path: "/srv/websites/fugue.dev/current", Access: "ro"},
 			{Name: "kong-outbound", Path: "/srv/repos/fsap-kong-outbound", Access: "rw"},
 		},

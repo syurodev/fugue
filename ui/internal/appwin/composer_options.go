@@ -12,38 +12,43 @@ import (
 
 const (
 	newSessionLabel     = "New session"
-	effortDefaultID     = "default"
 	labelVendorDefault  = "vendor default"
 	readOnlyChipTooltip = "Fixed for this session — start a new session to change it"
 )
 
-// effortOptions are the effort values the host's profile allowlist accepts;
-// empty uses the vendor's default and the host rejects anything else.
-func effortOptions() []kit.SelectOption {
-	return []kit.SelectOption{
-		{ID: effortDefaultID, Label: labelVendorDefault},
-		{ID: "low", Label: "low"},
-		{ID: "medium", Label: "medium"},
-		{ID: "high", Label: "high"},
-		{ID: "xhigh", Label: "xhigh"},
-		{ID: "max", Label: "max"},
+// effortLevel is one segment of the effort row: id is the value the host's
+// profile allowlist accepts (empty uses the vendor's default), label what the
+// segment says.
+type effortLevel struct{ id, label string }
+
+func effortLevels() []effortLevel {
+	return []effortLevel{
+		{"", "Auto"},
+		{"low", "low"},
+		{"medium", "med"},
+		{"high", "high"},
+		{"xhigh", "xhigh"},
+		{"max", "max"},
 	}
 }
 
-func effortMenuItems() []kit.MenuItem {
-	opts := effortOptions()
-	items := make([]kit.MenuItem, 0, len(opts))
-	for _, opt := range opts {
-		items = append(items, kit.MenuItem{ID: opt.ID, Label: opt.Label})
+func effortSegments() []kit.SegmentedOption {
+	levels := effortLevels()
+	opts := make([]kit.SegmentedOption, 0, len(levels))
+	for _, l := range levels {
+		opts = append(opts, kit.SegmentedOption{ID: l.id, Label: l.label})
 	}
-	return items
+	return opts
 }
 
-func effortDisplay(effort string) string {
-	if effort == "" || effort == effortDefaultID {
-		return "default"
+// effortIndex is the segment of effort, Auto for an unknown value.
+func effortIndex(effort string) int {
+	for i, l := range effortLevels() {
+		if l.id == effort {
+			return i
+		}
 	}
-	return effort
+	return 0
 }
 
 // capacityMessage words a vendor.capacity refusal from the host's typed

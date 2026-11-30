@@ -45,26 +45,22 @@ type draftSession struct {
 	// overwrite their choice.
 	touched bool
 
-	area       *kit.TextAreaState
-	send       *kit.ButtonState
-	modelChip  *kit.ComposerChipState
-	effortChip *kit.ComposerChipState
-	rootChip   *kit.ComposerChipState
-	wsChip     *kit.ComposerChipState
+	area      *kit.TextAreaState
+	send      *kit.IconButtonState
+	chipRow   *kit.ComposerChipRowState
+	modelChip *kit.ComposerChipState
+	placeChip *kit.ComposerChipState
 
 	modelPop   *kit.PopoverState
 	modelField *kit.TextFieldState
-	effortMenu *kit.MenuState
-	rootMenu   *kit.MenuState
-	wsMenu     *kit.MenuState
+	effortSeg  *kit.SegmentedState
+	placeMenu  *kit.MenuState
 
 	vendorRows map[string]*kit.ListRowState
 	recentRows []*kit.ListRowState
 
-	modelAnchor  image.Rectangle
-	effortAnchor image.Rectangle
-	rootAnchor   image.Rectangle
-	wsAnchor     image.Rectangle
+	modelAnchor image.Rectangle
+	placeAnchor image.Rectangle
 }
 
 func newDraftSession() *draftSession {
@@ -78,16 +74,14 @@ func newDraftSession() *draftSession {
 	}
 	return &draftSession{
 		area:       kit.NewTextAreaState(),
-		send:       kit.NewButtonState(),
+		send:       kit.NewIconButtonState(),
+		chipRow:    kit.NewComposerChipRowState(),
 		modelChip:  kit.NewComposerChipState(),
-		effortChip: kit.NewComposerChipState(),
-		rootChip:   kit.NewComposerChipState(),
-		wsChip:     kit.NewComposerChipState(),
+		placeChip:  kit.NewComposerChipState(),
 		modelPop:   kit.NewPopoverState(),
 		modelField: kit.NewTextFieldState(),
-		effortMenu: kit.NewMenuState(),
-		rootMenu:   kit.NewMenuState(),
-		wsMenu:     kit.NewMenuState(),
+		effortSeg:  kit.NewSegmentedState(),
+		placeMenu:  kit.NewMenuState(),
 		vendorRows: vRows,
 		recentRows: rRows,
 		pending:    make(map[string]*pendingDraftStart),
@@ -123,9 +117,7 @@ func (s *screens) openDraft(workspaceID string) {
 	d.refused = false
 	d.area.SetText("")
 	d.modelPop.Close()
-	d.effortMenu.Close()
-	d.rootMenu.Close()
-	d.wsMenu.Close()
+	d.placeMenu.Close()
 
 	s.composer.applyDraftDefaults(s, workspaceID)
 }
@@ -142,9 +134,7 @@ func (s *screens) closeDraft() {
 	d.focusWanted = false
 	d.area.SetText("")
 	d.modelPop.Close()
-	d.effortMenu.Close()
-	d.rootMenu.Close()
-	d.wsMenu.Close()
+	d.placeMenu.Close()
 }
 
 func (c *composer) applyDraftDefaults(sc *screens, wsID string) {
@@ -292,10 +282,6 @@ func (c *composer) draftShowsEffort() bool {
 	return c.caps[c.draft.vendor].Effort
 }
 
-func (c *composer) draftShowsRoot(sc *screens) bool {
-	return len(usableWorkspaceRoots(sc, c.draft.wsID)) > 1
-}
-
 // recentModels returns up to 5 distinct non-empty models used with vendor in
 // wsID, ordered from most recent to oldest.
 func (c *composer) recentModels(sc *screens, wsID, vendor string) []string {
@@ -392,7 +378,7 @@ func (c *composer) submitDraft(sc *screens) {
 	}
 	model := strings.TrimSpace(d.model)
 	effort := ""
-	if c.draftShowsEffort() && d.effort != effortDefaultID {
+	if c.draftShowsEffort() {
 		effort = d.effort
 	}
 	rootName := d.resolvedRootName(sc)

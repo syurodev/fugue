@@ -5,25 +5,36 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/pkg/client"
-	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 
 	"github.com/syurodev/fugue/ui/internal/glwin"
 	"github.com/syurodev/fugue/ui/internal/hostconn"
-	"github.com/syurodev/fugue/ui/internal/session"
 	"github.com/syurodev/fugue/ui/internal/shottest"
 	"github.com/syurodev/fugue/ui/internal/workspace"
 )
 
+const shotFsapPath = "/srv/repos/fsap"
+
 const (
 	shotDraftChat         = "draft-chat"
 	shotDraftModelPopover = "draft-model-popover"
-	shotDraftEffortMenu   = "draft-effort-menu"
+	shotDraftPlaceMenu    = "draft-place-menu"
+	shotDraftNarrow       = "draft-narrow-overflow"
 	shotDraftRefusedStart = "draft-refused-start"
+	shotSessionRunning    = "session-running-stop"
 )
+
+// draftShotScenes lists every scene of the draft and in-session composer
+// shots.
+func draftShotScenes() []string {
+	return []string{
+		shotDraftChat, shotDraftModelPopover, shotDraftPlaceMenu, shotDraftNarrow,
+		shotDraftRefusedStart, shotSessionRunning,
+	}
+}
 
 func draftShotSpecs() []shotSpec {
 	specs := make([]shotSpec, 0, 16)
-	for _, s := range []string{shotDraftChat, shotDraftModelPopover, shotDraftEffortMenu, shotDraftRefusedStart} {
+	for _, s := range draftShotScenes() {
 		specs = append(specs,
 			shotSpec{name: s + "-" + shotLight100, scene: s, light: true, uiScale: 1.0},
 			shotSpec{name: s + "-" + shotDark100, scene: s, light: false, uiScale: 1.0},
@@ -39,7 +50,7 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 	sc := buildShotScreens(t, "")
 	sc.applyConnectionUpdate(hostconn.StateConnected, "")
 	sc.composer.applyProbeResult([]client.VendorProbe{
-		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true}},
+		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true, Interrupt: true}},
 		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
 	}, nil)
 	sc.workspaces.ApplyDetail(&workspace.Detail{
@@ -62,27 +73,7 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 		},
 	}})
 
-	sc.openDraft("")
-	d := sc.composer.draft
-	d.area.SetText("Summarize recent changes in the API root")
-
-	switch scene {
-	case shotDraftChat:
-	case shotDraftModelPopover:
-		d.modelPop.Open()
-	case shotDraftEffortMenu:
-		d.effortMenu.Open()
-	case shotDraftRefusedStart:
-		d.trackStart("shot-start", &pendingDraftStart{draftGen: d.gen, prompt: d.area.Text()})
-		sc.applyPostResult(session.PostResult{
-			Kind:      session.PostStart,
-			CommandID: "shot-start",
-			Err: capacityRefusal(t, &hostv1.ErrorDetail{
-				Code: draftTestCapacityCode, RunningSessions: 8, SessionLimit: 8, SessionLimitScope: draftTestCapacityScope,
-			}),
-		})
-	}
-	return sc
+	return applyDraftShotScene(t, sc, scene)
 }
 
 func TestDraftComposerShots(t *testing.T) {
@@ -100,7 +91,7 @@ func TestDraftComposerShots(t *testing.T) {
 		}
 		rendered[spec.name] = img
 	}
-	for _, scene := range []string{shotDraftChat, shotDraftModelPopover, shotDraftEffortMenu, shotDraftRefusedStart} {
+	for _, scene := range draftShotScenes() {
 		if !imagesDifferRGBA(rendered[scene+"-light-ui100"], rendered[scene+"-dark-ui100"]) {
 			t.Fatalf("%s light and dark shots are identical", scene)
 		}

@@ -58,10 +58,7 @@ func (c *composer) measureSessionBody(env *kit.Env, gtx *layout.Context, sc *scr
 	area := st.area.Measure(env, gtx, &kit.TextAreaProps{
 		MaxLines: composerMaxLines, EnterSubmits: true, Helper: stateHelper(sess), Borderless: true,
 	}).Size.Y
-	toolbarH := c.actionMeasure(env, gtx, st, sess)
-	if len(c.sessionChipItems(sc, sess)) > 0 {
-		toolbarH = max(toolbarH, max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin)))
-	}
+	toolbarH := max(c.actionMeasure(env, gtx, st, sess), max(gtx.Dp(theme.ControlXS), gtx.Dp(theme.HitMin)))
 	row := area + gtx.Dp(theme.SpaceSM) + toolbarH
 	if includeErr && st.lastErr != "" {
 		line := measureLabel(env, gtx, theme.TypeSmall(), env.Th.Status().Danger, st.lastErr, gtx.Constraints.Max.X)
@@ -70,23 +67,10 @@ func (c *composer) measureSessionBody(env *kit.Env, gtx *layout.Context, sc *scr
 	return row
 }
 
-// actionMeasure is the action row's height: the buttons the session state
-// lays out.
+// actionMeasure is the action row's height: the round buttons are one box
+// tall, and a detached session's text buttons are no taller.
 func (c *composer) actionMeasure(env *kit.Env, gtx *layout.Context, st *composerState, sess session.Session) int {
-	kind, actionable := c.action(sess)
-	sendLabel := sendLabelText
-	if kind == session.PostSteer {
-		sendLabel = "Steer"
-	}
-	row := st.send.Measure(env, gtx, kit.ButtonProps{
-		Text: sendLabel, Variant: kit.Primary, Size: kit.SizeSM, Disabled: !actionable,
-	}).Size.Y
-	if turnActive(sess.State) && c.interruptOK(sess.Vendor) {
-		stop := st.stop.Measure(env, gtx, kit.ButtonProps{
-			Text: "Stop", Variant: kit.Secondary, Size: kit.SizeSM,
-		}).Size.Y
-		row = max(row, stop)
-	}
+	row := st.send.Measure(env, gtx, arrowButtonProps(tipSend, false, false)).Size.Y
 	if sess.State == stateDetached {
 		resume := st.resume.Measure(env, gtx, kit.ButtonProps{
 			Text: "Resume", Variant: kit.Primary, Size: kit.SizeSM,
