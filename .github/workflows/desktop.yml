@@ -1,0 +1,69 @@
+# Gate definition: docs/quality-gates.md section 9 (the desktop/ project
+# workflow, ADR 0003). Changes need the gate-change-approved label. desktop/ is
+# a Bun and TypeScript project outside the Go modules, so its gates run here and
+# not in pr.yml.
+name: desktop
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The desktop scope of fuguegate changes: true when the change set touches
+  # desktop/ or proto/ (the generated TypeScript lives in desktop/src/gen). A
+  # diff it cannot read runs the job.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: desktop (ubuntu-latest)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Keep the Bun version in sync with the one that wrote desktop/bun.lock.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      # The tools run under Node (Vite, Vitest); the tests use node:http2.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The frozen lockfile fails the job when package.json and bun.lock differ;
+      # only the electron package may run install scripts (bunfig.toml,
+      # trustedDependencies).
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: typecheck
+        run: bun run typecheck
+      - name: biome
+        run: bun run lint
+      - name: vitest
+        run: bun run test
+      - name: build
+        run: bun run build

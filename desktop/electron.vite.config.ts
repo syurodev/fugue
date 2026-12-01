@@ -1,0 +1,24 @@
+import { resolve } from "node:path";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "electron-vite";
+
+// Output layout: out/main/{index,hostlink}.js, out/preload/index.js and
+// out/renderer. The hostlink utility process is a second entry of the main
+// build. Main and preload are CommonJS: a sandboxed preload cannot be ESM.
+export default defineConfig({
+  main: {
+    build: {
+      rollupOptions: {
+        input: { index: resolve("src/main/index.ts"), hostlink: resolve("src/hostlink/main.ts") },
+      },
+    },
+  },
+  preload: {
+    build: {
+      rollupOptions: { input: { index: resolve("src/preload/index.ts") } },
+    },
+  },
+  renderer: {
+    plugins: [react()],
+  },
+});

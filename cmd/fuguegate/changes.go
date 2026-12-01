@@ -19,11 +19,15 @@ import (
 // short fuzzing; platform changes also run the macOS tests; a ui change also
 // runs the ui/ module's own workflow; a changed test file adds its package to
 // the stress rerun. The client, generated code and proto
-// sources count as ui changes because the app builds against all three.
+// sources count as ui changes because the app builds against all three. A
+// desktop change runs the desktop/ workflow (the Electron client, ADR 0003):
+// it is triggered by desktop/ itself and by proto/, whose generated
+// TypeScript lives in desktop/src/gen.
 type changeScope struct {
 	code     bool
 	platform bool
 	ui       bool
+	desktop  bool
 	// testPkgs are the core packages whose test files changed, as go package
 	// patterns, for the PR stress job (quality-gates §6).
 	testPkgs []string
@@ -35,7 +39,9 @@ type changeScope struct {
 
 // everything is the fail-safe scope: when the change set cannot be read, every
 // job runs.
-func everything() changeScope { return changeScope{code: true, platform: true, ui: true} }
+func everything() changeScope {
+	return changeScope{code: true, platform: true, ui: true, desktop: true}
+}
 
 // platformTrees are the trees whose code is platform-specific even where a
 // file carries no build constraint: process trees, sockets and peer
@@ -78,6 +84,23 @@ func isDocsOnly(file string) bool {
 // code comes from.
 func uiTrees() []string {
 	return []string{"ui/", "pkg/", "proto/"}
+}
+
+// desktopTrees are the trees the desktop/ project builds on: its own code
+// (generated TypeScript included) and the proto sources that code comes from.
+// It reaches the core only through the Host API, so pkg/ is not among them.
+func desktopTrees() []string {
+	return []string{"desktop/", "proto/"}
+}
+
+// isDesktopPath reports whether a changed path needs the desktop/ workflow.
+func isDesktopPath(file string) bool {
+	for _, tree := range desktopTrees() {
+		if strings.HasPrefix(file, tree) {
+			return true
+		}
+	}
+	return false
 }
 
 // isUIPath reports whether a changed path needs the ui/ module's workflow.
@@ -151,22 +174,7 @@ func classifyChanges(dir string, changed []string) changeScope {
 			continue
 		}
 		seen = true
-		if isUIPath(file) {
-			scope.ui = true
-		}
-		if isDocsOnly(file) {
-			continue
-		}
-		scope.code = true
-		scope.addTestFile(dir, file)
-		if strings.HasPrefix(file, "ui/") {
-			// A ui change never makes the core platform-specific: ui/ is its
-			// own module and its workflow runs it on both OSes.
-			continue
-		}
-		if isPlatformPath(file) || (path.Ext(file) == ".go" && hasBuildConstraint(dir, file)) {
-			scope.platform = true
-		}
+		scope.add(dir, file)
 	}
 	if !seen {
 		return everything()
@@ -174,6 +182,26 @@ func classifyChanges(dir string, changed []string) changeScope {
 	slices.Sort(scope.testPkgs)
 	slices.Sort(scope.testRuns)
 	return scope
+}
+
+// add folds one changed file into the scope.
+func (s *changeScope) add(dir, file string) {
+	s.ui = s.ui || isUIPath(file)
+	s.desktop = s.desktop || isDesktopPath(file)
+	if isDocsOnly(file) {
+		return
+	}
+	s.code = true
+	s.addTestFile(dir, file)
+	if strings.HasPrefix(file, "ui/") || strings.HasPrefix(file, "desktop/") {
+		// A ui or desktop change never makes the core platform-specific:
+		// each has its own workflow. desktop/ still counts as code so the
+		// arch test that keeps Go out of it (ADR 0003) runs.
+		return
+	}
+	if isPlatformPath(file) || (path.Ext(file) == ".go" && hasBuildConstraint(dir, file)) {
+		s.platform = true
+	}
 }
 
 // isCoreTestFile reports whether a changed file is a core test file the
@@ -284,6 +312,9 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	if err := say(stdout, "ui=%t", scope.ui); err != nil {
+		return err
+	}
+	if err := say(stdout, "desktop=%t", scope.desktop); err != nil {
 		return err
 	}
 	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {

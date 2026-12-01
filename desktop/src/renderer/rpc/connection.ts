@@ -1,0 +1,39 @@
+// Sets up the renderer's side of the host connection: the RPC worker, the
+// request for a hostlink port through the preload bridge, and the Transport
+// UI code builds its clients on.
+import type { Transport } from "@connectrpc/connect";
+import { WorkerLink } from "./link";
+import { createWorkerTransport } from "./transport";
+import RpcWorker from "./worker?worker";
+
+/** What the preload script exposes on `window`. */
+export interface FugueBridge {
+  /** Asks the main process for a new hostlink port; it arrives as a window message. */
+  requestPort(): void;
+}
+
+declare global {
+  interface Window {
+    readonly fugue: FugueBridge;
+  }
+}
+
+/** The page the app is served from; ports are only trusted from it. */
+const APP_ORIGIN = "app://app";
+
+export interface HostConnection {
+  transport: Transport;
+  link: WorkerLink;
+}
+
+export function connectToHost(bridge: FugueBridge = window.fugue): HostConnection {
+  const link = new WorkerLink(new RpcWorker(), () => bridge.requestPort());
+  window.addEventListener("message", (event: MessageEvent) => {
+    const data = event.data as { type?: unknown } | null;
+    if (event.source !== window || event.origin !== APP_ORIGIN || data?.type !== "fugue-port" || event.ports.length !== 1) return;
+    const port = event.ports[0];
+    if (port) link.attachPort(port);
+  });
+  bridge.requestPort();
+  return { transport: createWorkerTransport(link), link };
+}

@@ -1,0 +1,6 @@
+[install]
+# The package manager layout electron-builder expects: a flat node_modules.
+linker = "hoisted"
+# Seconds. Refuse any package version published less than 7 days ago
+# (desktop-shell §6).
+minimumReleaseAge = 604800

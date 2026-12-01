@@ -212,9 +212,47 @@ tasks:
       - go tool govulncheck ./...
       - go tool go-licenses check ./... --allowed_licenses={{.ALLOWED_LICENSES}} --ignore=modernc.org/mathutil
 
+  desktop:install:
+    desc: Install the desktop/ dependencies from the frozen lockfile
+    dir: desktop
+    cmds:
+      - bun install --frozen-lockfile
+
+  desktop:sandbox:
+    desc: Print the commands that give Electron's chrome-sandbox the permissions it needs (they need sudo; never run for you)
+    dir: desktop
+    # Ubuntu 24.04 and later restrict unprivileged user namespaces, so the
+    # Chromium sandbox needs a root-owned setuid helper. A reinstall of the
+    # dependencies resets it. Never run the app with --no-sandbox.
+    cmds:
+      - |
+        SANDBOX="$PWD/node_modules/electron/dist/chrome-sandbox"
+        echo "Run these two commands yourself (they need sudo), once after every desktop:install:"
+        echo
+        echo "  sudo chown root:root $SANDBOX"
+        echo "  sudo chmod 4755 $SANDBOX"
+
+  desktop:dev:
+    desc: Build the desktop app and run it (no hot reload; run desktop:sandbox once first)
+    dir: desktop
+    cmds:
+      - bun run dev
+
+  desktop:test:
+    desc: Unit tests of the desktop app (Vitest, under Node, no window)
+    dir: desktop
+    cmds:
+      - bun run test
+
+  desktop:check:
+    desc: Typecheck, Biome and Vitest of the desktop app
+    dir: desktop
+    cmds:
+      - bun run check
+
   proto:
-    desc: buf lint, format, breaking changes against main, generated code up to date (Go only without CI)
-    # The TypeScript plugin is remote, so the full template needs the network.
+    desc: buf lint, format, breaking changes against main, generated code up to date (Go only without CI; CI also checks desktop/src/gen)
+    # The TypeScript plugin (output desktop/src/gen) is remote, so the full template needs the network.
     # A local run checks the Go output with proto/buf.gen.local.yaml and no
     # network; CI runs the full template.
     cmds:
