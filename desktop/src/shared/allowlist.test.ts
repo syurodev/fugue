@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { HostService } from "../gen/fugue/host/v1/host_pb";
+import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { ALLOWED_RULES, checkRequest, methodOf, procedureOf } from "./allowlist";
 
 const HOST = "/fugue.host.v1.HostService";
@@ -30,6 +32,29 @@ describe("allowlist", () => {
   it("refuses an oversized request", () => {
     for (const rule of ALLOWED_RULES) {
       expect(checkRequest(procedureOf(rule.method), rule.kind, rule.maxRequestBytes + 1)).toBe("request_too_large");
+    }
+  });
+
+  it("lists exactly the E0/E1 methods, each with its own request limit", () => {
+    expect(ALLOWED_RULES.map((r) => `${procedureOf(r.method)} ${r.kind} ${r.maxRequestBytes}`)).toEqual([
+      `${HOST}/HostStatus unary 16`,
+      `${HOST}/Subscribe stream 1024`,
+      "/fugue.transcript.v1.TranscriptService/TranscriptPage unary 512",
+      "/fugue.transcript.v1.TranscriptService/TranscriptItem unary 512",
+    ]);
+    // One request limit for all methods is the weakness this replaces.
+    expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
+    expect(checkRequest(`${HOST}/Subscribe`, "stream", 1024)).toBeNull();
+    expect(checkRequest(`${HOST}/Subscribe`, "stream", 1025)).toBe("request_too_large");
+  });
+
+  it("refuses every method of the listed services that is not itself listed", () => {
+    for (const service of [HostService, TranscriptService]) {
+      for (const method of service.methods) {
+        const listed = ALLOWED_RULES.some((r) => r.method === method);
+        const verdict = checkRequest(procedureOf(method), method.methodKind === "unary" ? "unary" : "stream", 0);
+        expect(verdict === null).toBe(listed);
+      }
     }
   });
 

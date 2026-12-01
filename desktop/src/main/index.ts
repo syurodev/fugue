@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, MessageChannelMain, protocol, session, utilityProcess } from "electron";
 import { APP_SCHEME, CONTENT_SECURITY_POLICY, mimeOf, resolveAppFile } from "./appProtocol";
+import { hardenContents, hardenSession } from "./hardening";
 import { type HostlinkHandle, PortBroker } from "./portBroker";
 import { createMainWindow } from "./window";
 
@@ -61,10 +62,12 @@ function openWindow(): void {
   win.on("closed", () => broker.release(id));
 }
 
+// Before any window exists, so no web contents is ever created unguarded.
+app.on("web-contents-created", (_event, contents) => hardenContents(contents));
+
 void app.whenReady().then(() => {
   serveApp();
-  // Nothing in the app asks for a device or notification permission.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  hardenSession(session.defaultSession);
   wireIpc();
   openWindow();
   app.on("activate", () => {

@@ -3,8 +3,8 @@
 // itself with a fixed client kind, and Shutdown, AcquireHeavySlot and every
 // method not listed here never leave the renderer (ES-05).
 //
-// This is the basic structure E0a needs. The complete list and the security
-// tests that pin it belong to E0b (FUG-137).
+// Only the methods E0 and E1 screens use are listed. A screen that needs
+// another method adds it here, with its own request limit, in the same change.
 import type { DescMethod } from "@bufbuild/protobuf";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
@@ -22,19 +22,21 @@ export function procedureOf(method: DescMethod): string {
   return `/${method.parent.typeName}/${method.name}`;
 }
 
-const SMALL_REQUEST_BYTES = 4096;
-
-function rule(method: DescMethod, kind: CallKind, maxRequestBytes = SMALL_REQUEST_BYTES): Rule {
+function rule(method: DescMethod, kind: CallKind, maxRequestBytes: number): Rule {
   const expected = method.methodKind === "unary" ? "unary" : "stream";
   if (expected !== kind) throw new Error(`allowlist: ${procedureOf(method)} is ${method.methodKind}, not ${kind}`);
   return { method, kind, maxRequestBytes };
 }
 
 export const ALLOWED_RULES: readonly Rule[] = [
-  rule(HostService.method.hostStatus, "unary"),
-  rule(HostService.method.subscribe, "stream"),
-  rule(TranscriptService.method.transcriptPage, "unary"),
-  rule(TranscriptService.method.transcriptItem, "unary"),
+  // HostStatusRequest has no fields.
+  rule(HostService.method.hostStatus, "unary", 16),
+  // A topic name and an optional cursor.
+  rule(HostService.method.subscribe, "stream", 1024),
+  // A session id, a sequence and a limit.
+  rule(TranscriptService.method.transcriptPage, "unary", 512),
+  // A session id and an item id.
+  rule(TranscriptService.method.transcriptItem, "unary", 512),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

@@ -10,10 +10,8 @@ export function createMainWindow(outDir: string): BrowserWindow {
     show: false,
     webPreferences: windowPreferences(path.join(outDir, "preload", "index.js")),
   });
-  // No navigation away from the app page and no extra windows (ES-04).
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (event) => event.preventDefault());
-  win.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  // Navigation, popups and webviews are denied for every web contents by
+  // hardenContents in main/index.ts (ES-04).
   win.once("ready-to-show", () => win.show());
   void win.loadURL(APP_URL);
   return win;
