@@ -213,10 +213,13 @@ tasks:
       - go tool go-licenses check ./... --allowed_licenses={{.ALLOWED_LICENSES}} --ignore=modernc.org/mathutil
 
   desktop:install:
-    desc: Install the desktop/ dependencies from the frozen lockfile
+    desc: Install the desktop/ dependencies from the frozen lockfile and fetch the Electron binary
     dir: desktop
+    # Electron 45 has no install script: it downloads its binary on first use.
+    # Fetch it now, so chrome-sandbox exists for desktop:sandbox.
     cmds:
       - bun install --frozen-lockfile
+      - node node_modules/electron/install.js
 
   desktop:sandbox:
     desc: Print the commands that give Electron's chrome-sandbox the permissions it needs (they need sudo; never run for you)
@@ -227,6 +230,10 @@ tasks:
     cmds:
       - |
         SANDBOX="$PWD/node_modules/electron/dist/chrome-sandbox"
+        if [ ! -f "$SANDBOX" ]; then
+          echo "No Electron binary at $SANDBOX: run task desktop:install first." >&2
+          exit 1
+        fi
         echo "Run these two commands yourself (they need sudo), once after every desktop:install:"
         echo
         echo "  sudo chown root:root $SANDBOX"
