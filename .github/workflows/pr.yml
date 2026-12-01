@@ -173,7 +173,7 @@ jobs:
         with:
           go-version-file: go.mod
       - shell: bash
-        run: go tool task test -- -timeout 20m -json | tee test.json | jq -j 'select(.Action == "output") | .Output'
+        run: go tool task test -- -json | tee test.json | jq -j 'select(.Action == "output") | .Output'
       - name: Report tests above the time budget
         if: ${{ !cancelled() }}
         run: go run ./cmd/fuguegate slowtests -json test.json -max 30s || echo "::warning::tests above the 30s per-test budget (report only, quality-gates section 6)"

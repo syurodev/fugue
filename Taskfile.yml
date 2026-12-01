@@ -180,7 +180,7 @@ tasks:
   test:
     desc: All tests with the race detector, shuffled, uncached (extra go test flags after `--`, for example -json)
     cmds:
-      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -race -shuffle=on -count=1 -covermode=atomic -coverprofile=cover.out {{.CLI_ARGS}} ./...'
+      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -race -shuffle=on -count=1 -timeout 20m -covermode=atomic -coverprofile=cover.out {{.CLI_ARGS}} ./...'
 
   test-pkg:
     desc: Targeted tests with the flags of `task test` (no cover profile)
