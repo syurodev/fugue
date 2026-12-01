@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { cn } from "@/kit/cn";
 import { guardBusyDialogOpenChange } from "./Dialog";
 import { secretInputSecurityProps, shouldBlockSecretClipboard, shouldSubmitTextFieldEnter } from "./TextField";
 
@@ -67,5 +68,26 @@ describe("Renderer bundle hygiene", () => {
     expect(mainSrc).toContain('import("./KitShowcase")');
     expect(mainSrc).toContain("lazy(");
     expect(mainSrc).toContain("Suspense");
+  });
+
+  it("configures shadcn components.json and @/* path alias targeting src/kit", () => {
+    const componentsJson = JSON.parse(fs.readFileSync(path.resolve(KIT_DIR, "../../components.json"), "utf8")) as {
+      style: string;
+      rsc: boolean;
+      tsx: boolean;
+      iconLibrary: string;
+      tailwind: { css: string; cssVariables: boolean };
+      aliases: Record<string, string>;
+    };
+    expect(componentsJson.style).toBe("base-nova");
+    expect(componentsJson.rsc).toBe(false);
+    expect(componentsJson.tsx).toBe(true);
+    expect(componentsJson.iconLibrary).toBe("lucide");
+    expect(componentsJson.tailwind.css).toBe("src/kit/tokens.css");
+    expect(componentsJson.tailwind.cssVariables).toBe(true);
+    expect(componentsJson.aliases.ui).toBe("@/kit");
+    expect(componentsJson.aliases.utils).toBe("@/kit/cn");
+    expect(componentsJson.aliases.components).toBe("@/kit");
+    expect(cn("a", false, "b")).toBe("a b");
   });
 });

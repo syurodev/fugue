@@ -20,6 +20,11 @@ export default defineConfig({
     },
   },
   renderer: {
+    resolve: {
+      alias: {
+        "@": resolve("src"),
+      },
+    },
     plugins: [react(), tailwindcss()],
   },
 });
