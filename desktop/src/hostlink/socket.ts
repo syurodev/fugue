@@ -193,8 +193,22 @@ export async function readHostSocketPath(dataDir: string, env: TrustEnv = realTr
 export async function checkSocketPath(socketPath: string, env: TrustEnv = realTrustEnv): Promise<TrustStat> {
   requireSupported(env);
   if (!path.isAbsolute(socketPath)) throw new UntrustedHostError("not_private_socket", "socket path must be absolute");
-  checkPrivateDir(await env.stat(path.dirname(socketPath)), env, path.dirname(socketPath));
-  const st = await env.lstat(socketPath);
+  const dir = path.dirname(socketPath);
+  let dirStat: TrustStat;
+  try {
+    dirStat = await env.stat(dir);
+  } catch (err) {
+    if (code(err) === "ENOENT") throw new HostNotRunningError(`socket directory ${dir} is missing`);
+    throw err;
+  }
+  checkPrivateDir(dirStat, env, dir);
+  let st: TrustStat;
+  try {
+    st = await env.lstat(socketPath);
+  } catch (err) {
+    if (code(err) === "ENOENT") throw new HostNotRunningError(`socket ${socketPath} is missing`);
+    throw err;
+  }
   if ((st.mode & S_IFMT) === S_IFLNK) throw new UntrustedHostError("symlink", `${socketPath} is a symlink`);
   if ((st.mode & S_IFMT) !== S_IFSOCK || st.uid !== env.uid || (st.mode & GROUP_OTHER) !== 0) {
     throw new UntrustedHostError("not_private_socket", `${socketPath} must be a socket owned by the current user with no group or other access`);
@@ -222,9 +236,17 @@ export async function dialHostSocket(socketPath: string, env: TrustEnv = realTru
   const socket = connect(socketPath);
   try {
     await new Promise<void>((resolve, reject) => {
-      socket.once("error", reject);
+      const onError = (err: unknown) => {
+        const c = code(err);
+        if (c === "ENOENT" || c === "ECONNREFUSED") {
+          reject(new HostNotRunningError(`host socket ${socketPath} is unreachable (${c})`));
+          return;
+        }
+        reject(err);
+      };
+      socket.once("error", onError);
       socket.once("connect", () => {
-        socket.removeListener("error", reject);
+        socket.removeListener("error", onError);
         resolve();
       });
     });
@@ -242,4 +264,11 @@ export async function dialHostSocket(socketPath: string, env: TrustEnv = realTru
 /** Finds the socket the way the Go client does and dials it. */
 export async function dialHost(env: Readonly<Record<string, string | undefined>> = process.env): Promise<net.Socket> {
   return dialHostSocket(await readHostSocketPath(resolveDataDir(env)));
+}
+
+/** Probes whether a trusted host is currently listening in dataDir without sending bytes. */
+export async function probeHost(dataDir: string, env: TrustEnv = realTrustEnv, connect: (p: string) => net.Socket = net.connect): Promise<void> {
+  const socketPath = await readHostSocketPath(dataDir, env);
+  const socket = await dialHostSocket(socketPath, env, connect);
+  socket.destroy();
 }

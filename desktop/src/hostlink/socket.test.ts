@@ -121,6 +121,9 @@ describe.each(["linux", "darwin"] as const)("socket trust on %s (DialTrusted)", 
   it("refuses a relative socket path", async () => {
     expect(await reasonOf(checkSocketPath("s", fakeEnv(platform, good)))).toBe("not_private_socket");
   });
+  it("reports a missing socket as HostNotRunningError", async () => {
+    await expect(checkSocketPath("/d/missing", fakeEnv(platform, { "/d": good["/d"] }))).rejects.toBeInstanceOf(HostNotRunningError);
+  });
 });
 
 describe("unsupported platforms", () => {
@@ -149,5 +152,16 @@ describe("dial after the check", () => {
       return s;
     };
     expect(await reasonOf(dialHostSocket("/d/s", swapping, connect))).toBe("swapped");
+  });
+
+  it("maps ECONNREFUSED on a stale socket to HostNotRunningError", async () => {
+    const files: Record<string, TrustStat> = { "/d": st(S_DIR, 0o700), "/d/s": st(S_SOCK, 0o600, ME, 1) };
+    const env = fakeEnv("linux", files);
+    const connect = () => {
+      const s = new net.Socket();
+      queueMicrotask(() => s.emit("error", Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })));
+      return s;
+    };
+    await expect(dialHostSocket("/d/s", env, connect)).rejects.toBeInstanceOf(HostNotRunningError);
   });
 });

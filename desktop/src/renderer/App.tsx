@@ -1,42 +1,42 @@
-// A status page and nothing else: whether the app is connected to the host,
-// and the host's version. The screens come with the UI design.
-import { createClient } from "@connectrpc/connect";
+// Status page driven by HostConnectionManager (DA-E04): reflects
+// connecting, connected, reconnecting (lost connection), disconnected, and
+// incompatible states without polling delays.
 import { useEffect, useMemo, useState } from "react";
-import { HostService } from "../gen/fugue/host/v1/host_pb";
 import type { HostConnection } from "./rpc/connection";
-
-const POLL_MS = 5000;
-
-type Status = { state: "connecting" } | { state: "connected"; hostVersion: string } | { state: "unavailable"; reason: string };
+import { HostConnectionManager, type HostConnectionState } from "./rpc/hostConnection";
 
 export function App({ connection }: { connection: HostConnection }) {
-  const client = useMemo(() => createClient(HostService, connection.transport), [connection]);
-  const [status, setStatus] = useState<Status>({ state: "connecting" });
+  const manager = useMemo(() => new HostConnectionManager({ transport: connection.transport }), [connection.transport]);
+  const [status, setStatus] = useState<HostConnectionState>(() => manager.state());
 
   useEffect(() => {
-    let stopped = false;
-    const poll = async () => {
-      try {
-        const res = await client.hostStatus({}, { timeoutMs: 4000 });
-        if (!stopped) setStatus({ state: "connected", hostVersion: res.hostVersion });
-      } catch (err) {
-        if (!stopped) setStatus({ state: "unavailable", reason: err instanceof Error ? err.message : String(err) });
-      }
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), POLL_MS);
+    const unsubscribe = manager.onStateChange(setStatus);
+    manager.start();
     return () => {
-      stopped = true;
-      clearInterval(timer);
+      unsubscribe();
+      void manager.stop();
     };
-  }, [client]);
+  }, [manager]);
 
   return (
     <main>
       <h1>Fugue</h1>
       {status.state === "connecting" && <p>Connecting to the host...</p>}
       {status.state === "connected" && <p>Connected to the host, version {status.hostVersion}.</p>}
-      {status.state === "unavailable" && <p>Not connected to the host: {status.reason}</p>}
+      {status.state === "reconnecting" && (
+        <p>
+          Lost connection to the host ({status.reason}). Reconnecting (attempt {status.attempt})...
+        </p>
+      )}
+      {status.state === "disconnected" && (
+        <div>
+          <p>Not connected to the host: {status.reason}</p>
+          <button type="button" onClick={() => manager.retry()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {status.state === "incompatible" && <p>Incompatible host: {status.reason}</p>}
     </main>
   );
 }
