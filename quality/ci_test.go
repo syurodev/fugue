@@ -249,16 +249,20 @@ func TestCommitHookIsInstalledByTaskHooks(t *testing.T) {
 }
 
 // The ui/ module is a separate Go module with a cgo build, so its gates run
-// in their own workflow on both OSes, triggered by the changes scope for ui/,
-// pkg/ and proto/ (ADR 0002, quality-gates §9).
+// in their own workflow, on ubuntu only since the Gio app is frozen (D-35),
+// triggered by the changes scope for ui/, pkg/ and proto/ (ADR 0002,
+// quality-gates §9).
 func TestUIWorkflowRunsTheModuleGates(t *testing.T) {
 	t.Parallel()
 	ui := readWorkflow(t, "ui.yml")
 	pr := readWorkflow(t, "pr.yml")
-	for _, want := range []string{osUbuntu, osMacOS, "-race -shuffle=on", "go vet ./...", "golangci-lint"} {
+	for _, want := range []string{osUbuntu, "-race -shuffle=on", "go vet ./...", "golangci-lint"} {
 		if !strings.Contains(ui, want) {
 			t.Errorf("ui.yml lacks %q", want)
 		}
+	}
+	if strings.Contains(ui, osMacOS) {
+		t.Errorf("ui.yml runs a %s job; the frozen Gio module is built on ubuntu only (D-35)", osMacOS)
 	}
 	for _, pkg := range []string{"gcc", "pkg-config", "libwayland-dev", "libx11-xcb-dev", "libxkbcommon-x11-dev", "libgles2-mesa-dev"} {
 		if !strings.Contains(ui, pkg) {
