@@ -5,17 +5,24 @@ import { App } from "./App";
 import { connectToHost } from "./rpc/connection";
 
 const KitShowcase = lazy(() => import("./KitShowcase").then((mod) => ({ default: mod.KitShowcase })));
+const AppFramePreview = lazy(() => import("./frame/AppFramePreview").then((mod) => ({ default: mod.AppFramePreview })));
 
 const root = document.getElementById("root");
 if (!root) throw new Error("the page has no #root element");
 
-const isShowcase = new URLSearchParams(window.location.search).has("showcase");
+const searchParams = new URLSearchParams(window.location.search);
+const isShowcase = searchParams.has("showcase");
+const isAppFramePreview = searchParams.has("app-frame");
 
 createRoot(root).render(
   <StrictMode>
     {isShowcase ? (
       <Suspense fallback={null}>
         <KitShowcase />
+      </Suspense>
+    ) : isAppFramePreview ? (
+      <Suspense fallback={null}>
+        <AppFramePreview />
       </Suspense>
     ) : (
       <App connection={connectToHost()} />

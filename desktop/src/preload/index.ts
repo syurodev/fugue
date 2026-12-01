@@ -1,8 +1,8 @@
-// Sandboxed preload script. It exposes one function and nothing else: the
-// renderer never sees ipcRenderer, Node or the socket. The hostlink port the
-// main process sends back is forwarded to the page as a window message,
-// because a MessagePort cannot cross the context bridge.
-import { contextBridge, ipcRenderer } from "electron";
+// Sandboxed preload script. The renderer never sees ipcRenderer, Node, or the
+// socket. The hostlink port is forwarded to the page as a window message, and
+// windowControls exposes strictly allowlisted window chrome actions.
+import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import { normalizeWindowPlatform, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
 
 const APP_ORIGIN = "app://app";
 
@@ -10,6 +10,25 @@ ipcRenderer.on("fugue:port", (event) => {
   window.postMessage({ type: "fugue-port" }, APP_ORIGIN, [...event.ports]);
 });
 
+const windowControls: WindowControlsBridge = {
+  platform: normalizeWindowPlatform(process.platform),
+  minimize: () => ipcRenderer.invoke(WINDOW_CONTROL_CHANNELS.minimize) as Promise<void>,
+  toggleMaximize: () => ipcRenderer.invoke(WINDOW_CONTROL_CHANNELS.toggleMaximize) as Promise<boolean>,
+  close: () => ipcRenderer.invoke(WINDOW_CONTROL_CHANNELS.close) as Promise<void>,
+  isMaximized: () => ipcRenderer.invoke(WINDOW_CONTROL_CHANNELS.isMaximized) as Promise<boolean>,
+  onMaximizedChange: (listener: (maximized: boolean) => void) => {
+    const handler = (_event: IpcRendererEvent, maximized: unknown) => {
+      if (typeof maximized === "boolean") listener(maximized);
+    };
+    ipcRenderer.on(WINDOW_CONTROL_CHANNELS.maximizedChanged, handler);
+    return () => ipcRenderer.removeListener(WINDOW_CONTROL_CHANNELS.maximizedChanged, handler);
+  },
+  newWindow: () => ipcRenderer.invoke(WINDOW_CONTROL_CHANNELS.newWindow) as Promise<number | null>,
+};
+
 contextBridge.exposeInMainWorld("fugue", {
   requestPort: (): void => ipcRenderer.send("fugue:request-port"),
+  windowControls,
 });
+
+contextBridge.exposeInMainWorld("windowControls", windowControls);
