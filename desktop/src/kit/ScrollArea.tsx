@@ -21,7 +21,12 @@ export function ScrollArea({ children, orientation = "vertical", className, view
     <CSPProvider disableStyleElements>
       <BaseScrollArea.Root className={cn("relative overflow-hidden", className)}>
         <BaseScrollArea.Viewport className={cn("kit-focus-ring size-full overscroll-contain", viewportClassName)}>
-          <BaseScrollArea.Content className="min-w-full">{children}</BaseScrollArea.Content>
+          <BaseScrollArea.Content
+            className={showHorizontal ? "min-w-full" : "!block w-full min-w-0 max-w-full"}
+            style={showHorizontal ? undefined : { minWidth: 0 }}
+          >
+            {children}
+          </BaseScrollArea.Content>
         </BaseScrollArea.Viewport>
 
         {showVertical ? (

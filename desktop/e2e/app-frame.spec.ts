@@ -87,6 +87,16 @@ test.describe("App Frame under strict Electron CSP (FUG-142)", () => {
       await expect(page.getByTestId("slot-grid")).toHaveAttribute("data-preset", "2-up");
       await expect(page.getByTestId("slot-slot-1")).toHaveAttribute("data-slot-active", "true");
 
+      // Guarantee symmetric ~12px right padding inside SidebarShell (no Base UI table overflow).
+      const sidebarBox = await page.getByTestId("app-sidebar").boundingBox();
+      const activeItemBox = await page.getByTestId("app-sidebar").locator('[data-part="sidebar-item"][aria-current="true"]').boundingBox();
+      expect(sidebarBox).not.toBeNull();
+      expect(activeItemBox).not.toBeNull();
+      if (sidebarBox && activeItemBox) {
+        expect(activeItemBox.x - sidebarBox.x).toBeGreaterThanOrEqual(10);
+        expect(activeItemBox.x + activeItemBox.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width - 10);
+      }
+
       const loadedFamilies = await page.evaluate(() => {
         const doc = (globalThis as unknown as { document: DocumentLike }).document;
         return Array.from(doc.fonts)

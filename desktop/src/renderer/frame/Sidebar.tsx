@@ -158,9 +158,9 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
                         icon={<Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
                         label={session.title}
                         secondary={
-                          <span className="flex items-center gap-1">
+                          <span className="flex min-w-0 items-center gap-1">
                             <span className={cn("inline-block size-1.5 shrink-0 rounded-full", status.dotClass)} aria-hidden />
-                            <span className="truncate">{session.statusDetail ? `${status.label} · ${session.statusDetail}` : status.label}</span>
+                            <span className="min-w-0 truncate">{session.statusDetail ? `${status.label} · ${session.statusDetail}` : status.label}</span>
                           </span>
                         }
                         trailing={
