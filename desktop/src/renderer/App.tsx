@@ -13,12 +13,12 @@ function initialThemeMode(): ThemeMode {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-function connectionSummary(status: HostConnectionState): { label: string; tone: "info" | "success" | "warning" | "danger" } {
+function connectionSummary(status: HostConnectionState): { label?: string; tone?: "info" | "warning" | "danger" } {
   switch (status.state) {
     case "connecting":
       return { label: "Connecting…", tone: "info" };
     case "connected":
-      return { label: `Connected · ${status.hostVersion}`, tone: "success" };
+      return {};
     case "reconnecting":
       return { label: `Reconnecting (${status.attempt})`, tone: "warning" };
     case "disconnected":

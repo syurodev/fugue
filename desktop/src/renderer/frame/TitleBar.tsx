@@ -42,28 +42,30 @@ export function TitleBar({
   const isMac = platform === "darwin";
   const isDark = theme === "dark";
 
+  const sidebarToggleBtn = (
+    <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut="⌘B" side="bottom">
+      <IconButton
+        size="xs"
+        variant="ghost"
+        focusWash
+        toggled={!sidebarCollapsed}
+        label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+        onClick={onToggleSidebar}
+        icon={<PanelLeft className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
+      />
+    </Tooltip>
+  );
+
   return (
     <header
       data-testid="app-titlebar"
       data-platform={platform}
-      className={cn("flex h-9 w-full shrink-0 items-center justify-between bg-app-bg select-none", isMac ? "pl-[var(--mac-traffic-inset)] pr-1" : "px-2")}
+      className={cn("flex h-9 w-full shrink-0 items-center justify-between bg-app-bg select-none", isMac ? "pl-[var(--mac-traffic-inset)] pr-1" : "px-1")}
     >
-      <div className="app-no-drag flex min-w-0 items-center gap-xs">
-        <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut="⌘B" side="bottom">
-          <IconButton
-            size="xs"
-            variant="ghost"
-            focusWash
-            toggled={!sidebarCollapsed}
-            label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-            onClick={onToggleSidebar}
-            icon={<PanelLeft className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
-          />
-        </Tooltip>
+      <div className="app-no-drag flex min-w-0 items-center gap-1">
+        {isMac ? sidebarToggleBtn : <div className="flex w-9 shrink-0 items-center justify-center">{sidebarToggleBtn}</div>}
 
-        <span className="inline-flex max-w-[260px] items-center truncate rounded-sm bg-fill-soft px-sm py-xxs text-small font-medium text-fg">
-          {contextTitle}
-        </span>
+        <span className="max-w-[260px] truncate text-small font-medium text-fg-muted">{contextTitle}</span>
 
         {connectionLabel ? (
           <Badge variant="status" status={connectionStatus} className="hidden sm:inline-flex">

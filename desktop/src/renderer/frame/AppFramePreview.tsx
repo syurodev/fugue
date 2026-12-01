@@ -31,8 +31,6 @@ export function AppFramePreview() {
       initialWorkspaces={SAMPLE_WORKSPACES}
       initialSessions={SAMPLE_SESSIONS}
       initialPanes={SAMPLE_INITIAL_PANES}
-      connectionLabel="Connected · v0.14.0"
-      connectionStatus="success"
     />
   );
 }
