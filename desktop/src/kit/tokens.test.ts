@@ -86,6 +86,39 @@ describe("tokens.css contrast and derivation invariants", () => {
         const actionBg = parseHex(mode.vars.get(actionKey) ?? "");
         expect(contrastRatio(actionFg, actionBg), `${mode.name} action-fg on ${actionKey}`).toBeGreaterThanOrEqual(4.5);
       }
+
+      const fgMuted = parseHex(mode.vars.get("--fg-muted") ?? "");
+      const fgSubtle = parseHex(mode.vars.get("--fg-subtle") ?? "");
+      for (const bgKey of BG_KEYS) {
+        const bg = parseHex(mode.vars.get(bgKey) ?? "");
+        expect(contrastRatio(fgSubtle, bg), `${mode.name} subtle < muted on ${bgKey}`).toBeLessThan(contrastRatio(fgMuted, bg));
+      }
+    }
+  });
+
+  it("pins Onyx/Carbon/Jet Black neutral dark surfaces and keeps prefers-color-scheme in sync", () => {
+    const dark = MODES[1].vars;
+    expect(dark.get("--app-bg")).toBe("#020202");
+    expect(dark.get("--canvas-bg")).toBe("#111111");
+    expect(dark.get("--surface-tinted")).toBe("#141414");
+    expect(dark.get("--surface-base")).toBe("#171717");
+    expect(dark.get("--surface-raised")).toBe("#1d1d1d");
+    expect(dark.get("--border")).toBe("#2e2e2e");
+    expect(dark.get("--action-fg")).toBe("#111111");
+
+    const mediaDark = extractVars(':root:not([data-theme="light"])');
+    for (const key of [
+      "--app-bg",
+      "--canvas-bg",
+      "--surface-tinted",
+      "--surface-base",
+      "--surface-raised",
+      "--border",
+      "--action-fg",
+      "--fg-muted",
+      "--fg-subtle",
+    ] as const) {
+      expect(mediaDark.get(key), `media dark ${key}`).toBe(dark.get(key));
     }
   });
 

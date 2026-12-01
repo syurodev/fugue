@@ -175,25 +175,25 @@
 .dark {
   color-scheme: dark;
 
-  --app-bg: #2b2d30;
-  --canvas-bg: #1e1f22;
-  --surface-base: #25272b;
-  --surface-raised: #2d3036;
-  --surface-tinted: #23262b;
+  --app-bg: #020202;
+  --canvas-bg: #111111;
+  --surface-base: #171717;
+  --surface-raised: #1d1d1d;
+  --surface-tinted: #141414;
 
   --fg: #f0f0f2;
-  --fg-muted: #b0b2ba;
-  --fg-subtle: #9c9ea6;
-  --placeholder: #d0d1d6;
-  --icon-muted: #b0b2ba;
+  --fg-muted: #a8a8ad;
+  --fg-subtle: #8f8f95;
+  --placeholder: #ccccd0;
+  --icon-muted: #a8a8ad;
   --fg-disabled: color-mix(in srgb, var(--fg) 35%, transparent);
 
-  --border: #3f434c;
+  --border: #2e2e2e;
   --border-subtle: color-mix(in srgb, var(--fg) 9%, transparent);
   --focus-border: #f0f0f2;
 
   --action: #f0f0f2;
-  --action-fg: #1e1f22;
+  --action-fg: #111111;
   --action-hover: #d6d6da;
   --action-pressed: #ffffff;
 
@@ -244,25 +244,25 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --app-bg: #2b2d30;
-    --canvas-bg: #1e1f22;
-    --surface-base: #25272b;
-    --surface-raised: #2d3036;
-    --surface-tinted: #23262b;
+    --app-bg: #020202;
+    --canvas-bg: #111111;
+    --surface-base: #171717;
+    --surface-raised: #1d1d1d;
+    --surface-tinted: #141414;
 
     --fg: #f0f0f2;
-    --fg-muted: #b0b2ba;
-    --fg-subtle: #9c9ea6;
-    --placeholder: #d0d1d6;
-    --icon-muted: #b0b2ba;
+    --fg-muted: #a8a8ad;
+    --fg-subtle: #8f8f95;
+    --placeholder: #ccccd0;
+    --icon-muted: #a8a8ad;
     --fg-disabled: color-mix(in srgb, var(--fg) 35%, transparent);
 
-    --border: #3f434c;
+    --border: #2e2e2e;
     --border-subtle: color-mix(in srgb, var(--fg) 9%, transparent);
     --focus-border: #f0f0f2;
 
     --action: #f0f0f2;
-    --action-fg: #1e1f22;
+    --action-fg: #111111;
     --action-hover: #d6d6da;
     --action-pressed: #ffffff;
 
