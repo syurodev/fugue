@@ -73,6 +73,7 @@ type VirtualListState struct {
 	dragHeld  bool
 	ensureKey string
 	rendered  int
+	accum     scrollAccum
 }
 
 // NewVirtualListState builds a VirtualListState with a bounded LRU height
@@ -112,6 +113,9 @@ func (s *VirtualListState) Following() bool { return s.following }
 // BarAlpha reports the current scrollbar opacity in [0, 1].
 func (s *VirtualListState) BarAlpha() float32 { return s.bar.barAlpha }
 
+// BarRect returns the last-frame scrollbar rect in viewport coordinates.
+func (s *VirtualListState) BarRect() image.Rectangle { return s.bar.rect }
+
 // Rendered reports how many items were laid out in the last frame.
 func (s *VirtualListState) Rendered() int { return s.rendered }
 
@@ -123,6 +127,7 @@ func (s *VirtualListState) CacheLen() int { return len(s.cache.entries) }
 func (s *VirtualListState) SetOffset(v int) {
 	s.scrollOffset = max(v, 0)
 	s.dragHeld = false
+	s.accum.reset()
 	s.following = s.maxOffset > 0 && s.scrollOffset >= s.maxOffset
 }
 
@@ -229,7 +234,10 @@ func (s *VirtualListState) Layout(env *Env, gtx *layout.Context, p VirtualListPr
 	area := clip.Rect{Max: image.Pt(width, viewport)}.Push(gtx.Ops)
 	scrolled := false
 	if !nested {
-		scrolled = s.pollEvents(env, gtx, image.Rectangle{Max: image.Pt(width, viewport)})
+		// Register &s.tag on the list's clip before laying out rows so it sits
+		// as the ancestor hitNode; pointer.Scroll falls through clickable rows.
+		event.Op(gtx.Ops, &s.tag)
+		scrolled = s.pollEvents(env, gtx, viewport)
 	}
 
 	s.applyPendingAnchorAt(gtx, items)
@@ -241,7 +249,11 @@ func (s *VirtualListState) Layout(env *Env, gtx *layout.Context, p VirtualListPr
 	if p.FollowBottom && s.following {
 		s.scrollOffset = s.maxOffset
 	}
-	s.scrollOffset = min(max(s.scrollOffset, 0), s.maxOffset)
+	clamped := min(max(s.scrollOffset, 0), s.maxOffset)
+	if clamped != s.scrollOffset {
+		s.accum.reset()
+	}
+	s.scrollOffset = clamped
 
 	s.bar.stepAndDraw(env, gtx, &s.tag, image.Pt(width, viewport), prefix[n], viewport, s.scrollOffset, s.maxOffset, layout.Vertical, scrolled)
 	area.Pop()
@@ -360,9 +372,7 @@ func (s *VirtualListState) applyEnsureVisible(items []VirtualItem, prefix []int,
 	}
 }
 
-func (s *VirtualListState) pollEvents(env *Env, gtx *layout.Context, box image.Rectangle) bool {
-	defer clip.Rect(box).Push(gtx.Ops).Pop()
-	event.Op(gtx.Ops, &s.tag)
+func (s *VirtualListState) pollEvents(env *Env, gtx *layout.Context, viewport int) bool {
 	filter := scrollFilter(&s.tag, layout.Vertical)
 	// A drag marks content (v0.9), so it is a reader act like an upward wheel.
 	filter.Kinds |= pointer.Drag
@@ -372,16 +382,16 @@ func (s *VirtualListState) pollEvents(env *Env, gtx *layout.Context, box image.R
 		if !ok {
 			break
 		}
-		if pe, isPtr := e.(pointer.Event); isPtr && s.handleScrollPointer(env, pe) {
+		if pe, isPtr := e.(pointer.Event); isPtr && s.handleScrollPointer(env, gtx, pe) {
 			scrolled = true
 		}
 	}
-	scrolled = s.pollScrollKeys(env, gtx, box.Max.Y) || scrolled
+	scrolled = s.pollScrollKeys(env, gtx, viewport) || scrolled
 	s.scrollOffset = min(max(s.scrollOffset, 0), s.maxOffset)
 	return scrolled
 }
 
-func (s *VirtualListState) handleScrollPointer(env *Env, pe pointer.Event) bool {
+func (s *VirtualListState) handleScrollPointer(env *Env, gtx *layout.Context, pe pointer.Event) bool {
 	if pe.Kind == pointer.Enter {
 		s.bar.hovered = true
 		return false
@@ -394,7 +404,7 @@ func (s *VirtualListState) handleScrollPointer(env *Env, pe pointer.Event) bool 
 	if pe.Kind != pointer.Scroll {
 		return false
 	}
-	delta := int(pe.Scroll.Y)
+	delta := s.accum.step(gtx, pe, layout.Vertical)
 	if delta == 0 {
 		return false
 	}

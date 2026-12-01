@@ -120,7 +120,7 @@ func (c *composer) layoutPopoverVendorSection(env *kit.Env, gtx *layout.Context,
 			lg := *g
 			lg.Constraints = layout.Constraints{Min: image.Pt(w, rowH), Max: image.Pt(w, rowH)}
 			_, ev := row.Layout(env, &lg, &kit.ListRowProps{
-				Icon:      kit.IconCPU,
+				Icon:      vendorIcon(vendor),
 				Label:     vendorDisplayName(vendor),
 				Secondary: reason,
 				Selected:  d.vendor == vendor,

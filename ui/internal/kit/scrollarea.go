@@ -48,6 +48,7 @@ type scrollBar struct {
 	lastAct    time.Time
 	barA       motion.Follower
 	barAlpha   float32
+	rect       image.Rectangle
 }
 
 func newScrollBar() scrollBar {
@@ -76,11 +77,13 @@ func (b *scrollBar) stepAndDraw(env *Env, gtx *layout.Context, tag event.Tag, ou
 	}
 	b.barAlpha = followSmooth(env, &b.barA, boolFloat(active))
 	if canScroll && b.barAlpha > 0 {
-		drawScrollBar(env, gtx, outSize, contentLen, viewLen, offset, maxOffset, axis, b.barAlpha)
+		b.rect = drawScrollBar(env, gtx, outSize, contentLen, viewLen, offset, maxOffset, axis, b.barAlpha)
+		return
 	}
+	b.rect = image.Rectangle{}
 }
 
-func drawScrollBar(env *Env, gtx *layout.Context, outSize image.Point, contentLen, viewLen, offset, maxOffset int, axis layout.Axis, alpha float32) {
+func drawScrollBar(env *Env, gtx *layout.Context, outSize image.Point, contentLen, viewLen, offset, maxOffset int, axis layout.Axis, alpha float32) image.Rectangle {
 	thick := gtx.Dp(theme.SpaceXS)
 	margin := gtx.Dp(theme.SpaceXXS)
 	minThumb := gtx.Dp(theme.SpaceXXL)
@@ -91,13 +94,14 @@ func drawScrollBar(env *Env, gtx *layout.Context, outSize image.Point, contentLe
 		y := margin + thumbOffset(offset, maxOffset, track-thumbH)
 		r := image.Rect(outSize.X-margin-thick, y, outSize.X-margin, y+thumbH)
 		paint.FillShape(gtx.Ops, c, clip.UniformRRect(r, thick/2).Op(gtx.Ops))
-		return
+		return r
 	}
 	track := max(outSize.X-2*margin, thick)
 	thumbW := min(track, max(minThumb, track*viewLen/max(contentLen, 1)))
 	x := margin + thumbOffset(offset, maxOffset, track-thumbW)
 	r := image.Rect(x, outSize.Y-margin-thick, x+thumbW, outSize.Y-margin)
 	paint.FillShape(gtx.Ops, c, clip.UniformRRect(r, thick/2).Op(gtx.Ops))
+	return r
 }
 
 // ScrollAreaState holds the scroll offset, idle timer and bar motion of one
@@ -109,6 +113,7 @@ type ScrollAreaState struct {
 	following bool
 	followSet bool
 	bar       scrollBar
+	accum     scrollAccum
 }
 
 // NewScrollAreaState builds a ScrollAreaState at offset 0.
@@ -126,6 +131,7 @@ func (s *ScrollAreaState) Offset() int { return s.offset }
 // from the end.
 func (s *ScrollAreaState) SetOffset(v int) {
 	s.offset = max(v, 0)
+	s.accum.reset()
 	s.following = s.maxOffset > 0 && s.offset >= s.maxOffset
 }
 
@@ -134,6 +140,9 @@ func (s *ScrollAreaState) Following() bool { return s.following }
 
 // BarAlpha reports the current scrollbar opacity in [0, 1].
 func (s *ScrollAreaState) BarAlpha() float32 { return s.bar.barAlpha }
+
+// BarRect returns the last-frame scrollbar rect in viewport coordinates.
+func (s *ScrollAreaState) BarRect() image.Rectangle { return s.bar.rect }
 
 // Layout lays out content inside a clipped viewport on p.Axis, handles scroll
 // and hover events (unless an enclosing ScrollArea already owns p.Axis), and
@@ -155,11 +164,12 @@ func (s *ScrollAreaState) Layout(env *Env, gtx *layout.Context, p ScrollAreaProp
 	s.maxOffset = max(0, contentLen-viewLen)
 
 	scrolled := false
-	if !nested && outSize.X > 0 && outSize.Y > 0 {
-		scrolled = s.pollEvents(env, gtx, image.Rectangle{Max: outSize}, p.Axis)
+	registerEvent := !nested && outSize.X > 0 && outSize.Y > 0
+	if registerEvent {
+		scrolled = s.pollEvents(env, gtx, p.Axis)
 	}
 	s.updateOffset(p.FollowBottom)
-	s.drawClipped(env, gtx, call, outSize, contentLen, viewLen, p.Axis, scrolled, p.OverflowCue, p.CueSurface)
+	s.drawClipped(env, gtx, call, outSize, contentLen, viewLen, p.Axis, scrolled, registerEvent, p.OverflowCue, p.CueSurface)
 	return layout.Dimensions{Size: outSize}
 }
 
@@ -196,13 +206,17 @@ func (s *ScrollAreaState) updateOffset(followBottom bool) {
 	if followBottom && s.following {
 		s.offset = s.maxOffset
 	}
-	s.offset = min(max(s.offset, 0), s.maxOffset)
+	clamped := min(max(s.offset, 0), s.maxOffset)
+	if clamped != s.offset {
+		s.accum.reset()
+	}
+	s.offset = clamped
 	if followBottom && s.offset >= s.maxOffset {
 		s.following = true
 	}
 }
 
-func (s *ScrollAreaState) drawClipped(env *Env, gtx *layout.Context, call op.CallOp, outSize image.Point, contentLen, viewLen int, axis layout.Axis, scrolled, cue bool, surface color.NRGBA) {
+func (s *ScrollAreaState) drawClipped(env *Env, gtx *layout.Context, call op.CallOp, outSize image.Point, contentLen, viewLen int, axis layout.Axis, scrolled, registerEvent, cue bool, surface color.NRGBA) {
 	// The paint clip is widened on the cross axis by the §3.4 ring allowance
 	// (FUG-108): a control that spans its column is drawn flush with the clip
 	// edge, and without the widening its outer focus ring loses the sides.
@@ -214,6 +228,12 @@ func (s *ScrollAreaState) drawClipped(env *Env, gtx *layout.Context, call op.Cal
 	// rect back themselves, exactly as before the widening; nothing
 	// ring-bearing lives inside those, so no ring needs the inset fallback.
 	area := clip.Rect(ringClip(image.Rectangle{Max: outSize}, dialogRing(gtx), axis)).Push(gtx.Ops)
+	if registerEvent {
+		// Register &s.tag directly inside area before replaying children so
+		// it sits as the ancestor hitNode; pointer.Scroll falls through
+		// clickable children to the scroll container.
+		event.Op(gtx.Ops, &s.tag)
+	}
 	shift := image.Pt(0, -s.offset)
 	if axis == layout.Horizontal {
 		shift = image.Pt(-s.offset, 0)
@@ -240,9 +260,7 @@ func ringClip(r image.Rectangle, ring int, axis layout.Axis) image.Rectangle {
 	return image.Rect(r.Min.X, r.Min.Y-ring, r.Max.X, r.Max.Y+ring)
 }
 
-func (s *ScrollAreaState) pollEvents(env *Env, gtx *layout.Context, box image.Rectangle, axis layout.Axis) bool {
-	defer clip.Rect(box).Push(gtx.Ops).Pop()
-	event.Op(gtx.Ops, &s.tag)
+func (s *ScrollAreaState) pollEvents(env *Env, gtx *layout.Context, axis layout.Axis) bool {
 	filter := scrollFilter(&s.tag, axis)
 	scrolled := false
 	for {
@@ -254,7 +272,7 @@ func (s *ScrollAreaState) pollEvents(env *Env, gtx *layout.Context, box image.Re
 		if !isPtr {
 			continue
 		}
-		if s.handlePointer(env, pe, axis) {
+		if s.handlePointer(env, gtx, pe, axis) {
 			scrolled = true
 		}
 	}
@@ -270,7 +288,7 @@ func scrollFilter(tag event.Tag, axis layout.Axis) pointer.Filter {
 	return f
 }
 
-func (s *ScrollAreaState) handlePointer(env *Env, pe pointer.Event, axis layout.Axis) bool {
+func (s *ScrollAreaState) handlePointer(env *Env, gtx *layout.Context, pe pointer.Event, axis layout.Axis) bool {
 	if pe.Kind == pointer.Enter {
 		s.bar.hovered = true
 		return false
@@ -282,10 +300,7 @@ func (s *ScrollAreaState) handlePointer(env *Env, pe pointer.Event, axis layout.
 	if pe.Kind != pointer.Scroll {
 		return false
 	}
-	delta := int(pe.Scroll.Y)
-	if axis == layout.Horizontal {
-		delta = int(pe.Scroll.X)
-	}
+	delta := s.accum.step(gtx, pe, axis)
 	if delta == 0 {
 		return false
 	}

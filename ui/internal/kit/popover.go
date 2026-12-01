@@ -287,9 +287,9 @@ func (p *PopoverState) place(env *Env, gtx *layout.Context, props *PopoverProps)
 		win = image.Rect(-1<<20, -1<<20, 1<<20, 1<<20)
 	}
 	box := p.contentBox(gtx, props)
-	p.pad = gtx.Dp(theme.SpaceSM)
+	p.pad = gtx.Dp(theme.SpaceLG)
 	head := popoverHeader(env, gtx, props)
-	size := image.Pt(box.X+2*p.pad, 2*p.pad+head+gtx.Dp(theme.SpaceSM)+box.Y)
+	size := image.Pt(box.X+2*p.pad, 2*p.pad+head+gtx.Dp(theme.SpaceMD)+box.Y)
 	if !p.open.Shown() {
 		return
 	}
@@ -407,7 +407,7 @@ func (p *PopoverState) drawPanel(env *Env, gtx *layout.Context, props *PopoverPr
 	if props.Title != "" {
 		drawMenuText(env, gtx, theme.TypeTitle(), env.Th.Chrome().Fg, props.Title, image.Pt(inner.Min.X, inner.Min.Y), head)
 	}
-	at(gtx, image.Pt(inner.Min.X, inner.Min.Y+head+gtx.Dp(theme.SpaceSM)), func(gtx *layout.Context) {
+	at(gtx, image.Pt(inner.Min.X, inner.Min.Y+head+gtx.Dp(theme.SpaceMD)), func(gtx *layout.Context) {
 		g := *gtx
 		wide := p.rect.Dx() - 2*p.pad
 		g.Constraints = layout.Constraints{Min: image.Point{}, Max: image.Pt(wide, 1<<20)}

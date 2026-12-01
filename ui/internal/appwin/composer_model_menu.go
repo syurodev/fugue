@@ -14,11 +14,22 @@ import (
 // list when the vendor has effort levels.
 func (c *composer) layoutModelMenu(env *kit.Env, gtx *layout.Context, sc *screens) {
 	d := c.draft
+	if d.modelTab == "" {
+		d.modelTab = d.vendor
+	}
+	vendors := knownVendors()
+	tabs := make([]kit.GroupedMenuTab, 0, len(vendors))
+	for _, v := range vendors {
+		tabs = append(tabs, kit.GroupedMenuTab{ID: v, Label: vendorDisplayName(v), Icon: vendorIcon(v)})
+	}
 	props := &kit.GroupedMenuProps{
 		Anchor:      d.modelAnchor,
 		Title:       "Model",
 		Width:       c.modelPopoverWidth(gtx),
 		Placeholder: labelModelSearch,
+		Tabs:        tabs,
+		ActiveTab:   d.modelTab,
+		OnTab:       func(id string) { d.modelTab = id },
 		Groups:      c.modelMenuGroups(sc),
 		MoreLabel:   labelMoreModels,
 		EmptyLabel:  labelNoModelMatch,

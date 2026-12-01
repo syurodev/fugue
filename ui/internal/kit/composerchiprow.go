@@ -134,13 +134,13 @@ func (s *ComposerChipRowState) Layout(env *Env, gtx *layout.Context, p *Composer
 	res.Widths = widths
 	res.Overflow = content > w
 	s.maxOffset = max(content-w, 0)
+	s.pollScroll(gtx)
 	s.offset = min(max(s.offset, 0), s.maxOffset)
 
 	res.Rects = make([]image.Rectangle, len(p.Items))
 	if err := s.layoutChips(env, gtx, p, &res, h, box); err != nil {
 		return res, err
 	}
-	s.pollScroll(gtx, box)
 	res.Fade = res.Overflow && s.offset < s.maxOffset
 	if res.Fade {
 		if err := s.layoutFade(env, gtx, p, w, h); err != nil {
@@ -156,6 +156,10 @@ func (s *ComposerChipRowState) layoutChips(env *Env, gtx *layout.Context, p *Com
 	var firstErr error
 	gap := gtx.Dp(theme.SpaceXS)
 	defer clip.Rect(box).Push(gtx.Ops).Pop()
+	// Register &s.tag on the row's clip before laying out the chips so it sits
+	// as the ancestor hitNode; clicks/hover hit the chips and pointer.Scroll
+	// falls through to the row.
+	event.Op(gtx.Ops, &s.tag)
 	x := -s.offset
 	for i := range p.Items {
 		it := &p.Items[i]
@@ -209,12 +213,10 @@ func (s *ComposerChipRowState) layoutFade(env *Env, gtx *layout.Context, p *Comp
 	return nil
 }
 
-// pollScroll applies the wheel and trackpad scroll over the row. It runs
-// after the chips are drawn: the scroll area sits above them, and a chip's own
-// pointer areas would otherwise take the wheel before it.
-func (s *ComposerChipRowState) pollScroll(gtx *layout.Context, box image.Rectangle) {
-	defer clip.Rect(box).Push(gtx.Ops).Pop()
-	event.Op(gtx.Ops, &s.tag)
+// pollScroll applies the wheel and trackpad scroll over the row. Its event.Op
+// is registered as the ancestor hitNode in layoutChips before the chips draw,
+// so clicks hit the chips while scroll falls through to the row.
+func (s *ComposerChipRowState) pollScroll(gtx *layout.Context) {
 	f := pointer.Filter{
 		Target: &s.tag, Kinds: pointer.Enter | pointer.Leave | pointer.Cancel | pointer.Scroll,
 		ScrollX: pointer.ScrollRange{Min: -scrollUnit, Max: scrollUnit},
