@@ -1,0 +1,607 @@
+@import "tailwindcss";
+@source "./";
+@source "../renderer";
+
+/* ==========================================================================
+   Bundled local fonts (DA-04): Inter & JetBrains Mono (OFL-1.1).
+   Zero external CDN URLs; strict Electron CSP font-src 'self'.
+   ========================================================================== */
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/JetBrainsMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
+/* ==========================================================================
+   Layer-1 Color Tokens (ui/internal/theme/theme.go & wash.go)
+   Two modes only (DA-08): light and dark.
+   ========================================================================== */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Chrome neutral tier */
+  --app-bg: #e5e7eb;
+  --canvas-bg: #ffffff;
+  --surface-base: #f7f8fa;
+  --surface-raised: #f1f2f4;
+  --surface-tinted: #eceef2;
+
+  --fg: #1c1d20;
+  --fg-muted: #52535a;
+  --fg-subtle: #63646e;
+  --placeholder: #37383d;
+  --icon-muted: #52535a;
+  --fg-disabled: color-mix(in srgb, var(--fg) 35%, transparent);
+
+  --border: #c9c9ce;
+  --border-subtle: color-mix(in srgb, var(--fg) 9%, transparent);
+  --focus-border: #1c1d20;
+
+  --action: #1c1d20;
+  --action-fg: #ffffff;
+  --action-hover: #2e3036;
+  --action-pressed: #0a0b0c;
+
+  /* Interaction washes (§3.5) */
+  --hover-wash: color-mix(in srgb, var(--fg) 7%, transparent);
+  --pressed-wash: color-mix(in srgb, var(--fg) 14%, transparent);
+  --selected-wash: color-mix(in srgb, var(--fg) 11%, transparent);
+  --selected-focus-wash: color-mix(in srgb, var(--fg) 18%, transparent);
+  --fill-soft: color-mix(in srgb, var(--fg) 6%, transparent);
+  --fill-soft-hover: color-mix(in srgb, var(--fg) 10%, transparent);
+  --ripple-wash: color-mix(in srgb, var(--fg) 11%, transparent);
+  --ripple-on-action: color-mix(in srgb, var(--action-fg) 11%, transparent);
+  --line-rest: color-mix(in srgb, var(--fg) 22%, transparent);
+  --scrim: rgb(0 0 0 / 0.4);
+
+  /* Palette eight-hue tier (>=4.5:1 on every light chrome surface) */
+  --palette-red: #b43d34;
+  --palette-orange: #8d5b29;
+  --palette-yellow: #7a6423;
+  --palette-green: #227537;
+  --palette-teal: #217267;
+  --palette-blue: #2a5ae1;
+  --palette-violet: #7b3fe4;
+  --palette-pink: #b33474;
+
+  /* Soft tones: 14% hue tint + >=4.5:1 foreground over blended fills */
+  --tone-red-bg: color-mix(in srgb, var(--palette-red) 14%, transparent);
+  --tone-red-fg: #752822;
+  --tone-orange-bg: color-mix(in srgb, var(--palette-orange) 14%, transparent);
+  --tone-orange-fg: #7d5228;
+  --tone-yellow-bg: color-mix(in srgb, var(--palette-yellow) 14%, transparent);
+  --tone-yellow-fg: #6d5a23;
+  --tone-green-bg: color-mix(in srgb, var(--palette-green) 14%, transparent);
+  --tone-green-fg: #216934;
+  --tone-teal-bg: color-mix(in srgb, var(--palette-teal) 14%, transparent);
+  --tone-teal-fg: #20665d;
+  --tone-blue-bg: color-mix(in srgb, var(--palette-blue) 14%, transparent);
+  --tone-blue-fg: #2851c6;
+  --tone-violet-bg: color-mix(in srgb, var(--palette-violet) 14%, transparent);
+  --tone-violet-fg: #6d3ac7;
+  --tone-pink-bg: color-mix(in srgb, var(--palette-pink) 14%, transparent);
+  --tone-pink-fg: #9e3168;
+
+  /* Danger soft button fills (§3.5, §6.2) */
+  --danger-soft: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  --danger-soft-hover: color-mix(in srgb, var(--status-danger) 22%, transparent);
+  --danger-soft-pressed: color-mix(in srgb, var(--status-danger) 30%, transparent);
+  --danger-fg: #752822;
+
+  /* Derived status & link tokens */
+  --status-info: var(--palette-blue);
+  --status-success: var(--palette-green);
+  --status-warning: var(--palette-orange);
+  --status-danger: var(--palette-red);
+  --link: var(--palette-blue);
+
+  --tone-info-bg: var(--tone-blue-bg);
+  --tone-info-fg: var(--tone-blue-fg);
+  --tone-success-bg: var(--tone-green-bg);
+  --tone-success-fg: var(--tone-green-fg);
+  --tone-warning-bg: var(--tone-orange-bg);
+  --tone-warning-fg: var(--tone-orange-fg);
+  --tone-danger-bg: var(--tone-red-bg);
+  --tone-danger-fg: var(--tone-red-fg);
+
+  /* Syntax tokens (F10.3a/b) */
+  --syntax-keyword: var(--palette-violet);
+  --syntax-string: var(--palette-green);
+  --syntax-number: var(--palette-orange);
+  --syntax-type: var(--palette-yellow);
+  --syntax-function: var(--palette-blue);
+  --syntax-definition: var(--fg);
+  --syntax-variable: var(--fg);
+  --syntax-operator: var(--fg-muted);
+  --syntax-comment: var(--fg-subtle);
+  --syntax-meta: var(--fg-subtle);
+  --syntax-invalid: var(--status-danger);
+}
+
+[data-theme="dark"],
+.dark {
+  color-scheme: dark;
+
+  --app-bg: #2b2d30;
+  --canvas-bg: #1e1f22;
+  --surface-base: #25272b;
+  --surface-raised: #2d3036;
+  --surface-tinted: #23262b;
+
+  --fg: #f0f0f2;
+  --fg-muted: #b0b2ba;
+  --fg-subtle: #9c9ea6;
+  --placeholder: #d0d1d6;
+  --icon-muted: #b0b2ba;
+  --fg-disabled: color-mix(in srgb, var(--fg) 35%, transparent);
+
+  --border: #3f434c;
+  --border-subtle: color-mix(in srgb, var(--fg) 9%, transparent);
+  --focus-border: #f0f0f2;
+
+  --action: #f0f0f2;
+  --action-fg: #1e1f22;
+  --action-hover: #d6d6da;
+  --action-pressed: #ffffff;
+
+  --hover-wash: color-mix(in srgb, var(--fg) 7%, transparent);
+  --pressed-wash: color-mix(in srgb, var(--fg) 14%, transparent);
+  --selected-wash: color-mix(in srgb, var(--fg) 11%, transparent);
+  --selected-focus-wash: color-mix(in srgb, var(--fg) 18%, transparent);
+  --fill-soft: color-mix(in srgb, var(--fg) 6%, transparent);
+  --fill-soft-hover: color-mix(in srgb, var(--fg) 10%, transparent);
+  --ripple-wash: color-mix(in srgb, var(--fg) 11%, transparent);
+  --ripple-on-action: color-mix(in srgb, var(--action-fg) 11%, transparent);
+  --line-rest: color-mix(in srgb, var(--fg) 22%, transparent);
+  --scrim: rgb(0 0 0 / 0.6);
+
+  --palette-red: #e57e76;
+  --palette-orange: #d88a3c;
+  --palette-yellow: #b99835;
+  --palette-green: #47b161;
+  --palette-teal: #45ada0;
+  --palette-blue: #839ee9;
+  --palette-violet: #aa8fd9;
+  --palette-pink: #d582ac;
+
+  --tone-red-bg: color-mix(in srgb, var(--palette-red) 14%, transparent);
+  --tone-red-fg: #f4b8b3;
+  --tone-orange-bg: color-mix(in srgb, var(--palette-orange) 14%, transparent);
+  --tone-orange-fg: #dc9c5d;
+  --tone-yellow-bg: color-mix(in srgb, var(--palette-yellow) 14%, transparent);
+  --tone-yellow-fg: #c2a755;
+  --tone-green-bg: color-mix(in srgb, var(--palette-green) 14%, transparent);
+  --tone-green-fg: #62bb78;
+  --tone-teal-bg: color-mix(in srgb, var(--palette-teal) 14%, transparent);
+  --tone-teal-fg: #62b8ae;
+  --tone-blue-bg: color-mix(in srgb, var(--palette-blue) 14%, transparent);
+  --tone-blue-fg: #91a9ea;
+  --tone-violet-bg: color-mix(in srgb, var(--palette-violet) 14%, transparent);
+  --tone-violet-fg: #b59fdd;
+  --tone-pink-bg: color-mix(in srgb, var(--palette-pink) 14%, transparent);
+  --tone-pink-fg: #d994b7;
+
+  --danger-soft: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  --danger-soft-hover: color-mix(in srgb, var(--status-danger) 22%, transparent);
+  --danger-soft-pressed: color-mix(in srgb, var(--status-danger) 30%, transparent);
+  --danger-fg: #f4b8b3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --app-bg: #2b2d30;
+    --canvas-bg: #1e1f22;
+    --surface-base: #25272b;
+    --surface-raised: #2d3036;
+    --surface-tinted: #23262b;
+
+    --fg: #f0f0f2;
+    --fg-muted: #b0b2ba;
+    --fg-subtle: #9c9ea6;
+    --placeholder: #d0d1d6;
+    --icon-muted: #b0b2ba;
+    --fg-disabled: color-mix(in srgb, var(--fg) 35%, transparent);
+
+    --border: #3f434c;
+    --border-subtle: color-mix(in srgb, var(--fg) 9%, transparent);
+    --focus-border: #f0f0f2;
+
+    --action: #f0f0f2;
+    --action-fg: #1e1f22;
+    --action-hover: #d6d6da;
+    --action-pressed: #ffffff;
+
+    --hover-wash: color-mix(in srgb, var(--fg) 7%, transparent);
+    --pressed-wash: color-mix(in srgb, var(--fg) 14%, transparent);
+    --selected-wash: color-mix(in srgb, var(--fg) 11%, transparent);
+    --selected-focus-wash: color-mix(in srgb, var(--fg) 18%, transparent);
+    --fill-soft: color-mix(in srgb, var(--fg) 6%, transparent);
+    --fill-soft-hover: color-mix(in srgb, var(--fg) 10%, transparent);
+    --ripple-wash: color-mix(in srgb, var(--fg) 11%, transparent);
+    --ripple-on-action: color-mix(in srgb, var(--action-fg) 11%, transparent);
+    --line-rest: color-mix(in srgb, var(--fg) 22%, transparent);
+    --scrim: rgb(0 0 0 / 0.6);
+
+    --palette-red: #e57e76;
+    --palette-orange: #d88a3c;
+    --palette-yellow: #b99835;
+    --palette-green: #47b161;
+    --palette-teal: #45ada0;
+    --palette-blue: #839ee9;
+    --palette-violet: #aa8fd9;
+    --palette-pink: #d582ac;
+
+    --tone-red-bg: color-mix(in srgb, var(--palette-red) 14%, transparent);
+    --tone-red-fg: #f4b8b3;
+    --tone-orange-bg: color-mix(in srgb, var(--palette-orange) 14%, transparent);
+    --tone-orange-fg: #dc9c5d;
+    --tone-yellow-bg: color-mix(in srgb, var(--palette-yellow) 14%, transparent);
+    --tone-yellow-fg: #c2a755;
+    --tone-green-bg: color-mix(in srgb, var(--palette-green) 14%, transparent);
+    --tone-green-fg: #62bb78;
+    --tone-teal-bg: color-mix(in srgb, var(--palette-teal) 14%, transparent);
+    --tone-teal-fg: #62b8ae;
+    --tone-blue-bg: color-mix(in srgb, var(--palette-blue) 14%, transparent);
+    --tone-blue-fg: #91a9ea;
+    --tone-violet-bg: color-mix(in srgb, var(--palette-violet) 14%, transparent);
+    --tone-violet-fg: #b59fdd;
+    --tone-pink-bg: color-mix(in srgb, var(--palette-pink) 14%, transparent);
+    --tone-pink-fg: #d994b7;
+
+    --danger-soft: color-mix(in srgb, var(--status-danger) 14%, transparent);
+    --danger-soft-hover: color-mix(in srgb, var(--status-danger) 22%, transparent);
+    --danger-soft-pressed: color-mix(in srgb, var(--status-danger) 30%, transparent);
+    --danger-fg: #f4b8b3;
+  }
+}
+
+/* ==========================================================================
+   Dimension, Typography, Radius & Elevation Tokens (ui/internal/theme/tokens.go)
+   ========================================================================== */
+:root {
+  --space-xxs: 2px;
+  --space-xs: 4px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-xxl: 24px;
+  --space-xxxl: 32px;
+
+  --radius-xs-px: 4px;
+  --radius-sm-px: 6px;
+  --radius-island-px: 8px;
+  --radius-md-px: 10px;
+  --radius-lg-px: 14px;
+  --radius-xl-px: 16px;
+
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --row-height: 28px;
+  --row-dense-height: 24px;
+  --tab-height: 32px;
+  --hit-min: 24px;
+
+  --menu-min-w: 160px;
+  --dialog-w: 420px;
+  --toast-w: 320px;
+  --prose-measure: 780px;
+  --transcript-measure: 720px;
+  --sidebar-w: 240px;
+
+  --switch-track-w: 36px;
+  --switch-track-h: 20px;
+  --switch-thumb-d: 16px;
+  --tab-close-hit: 20px;
+
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+
+  --hairline: 1px;
+  --hairline-medium: 1.5px;
+  --focus-stroke: 2px;
+  --focus-offset: 2px;
+
+  --motion-press: 0.97;
+  --opacity-disabled: 0.5;
+  --duration-snappy: 140ms;
+  --duration-smooth: 200ms;
+  --duration-exit: 120ms;
+  --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* ElevationFloat (§3.6): four-layer shadow shared by menu, popover, toast, dialog */
+  --shadow-float: 0 1px 2px 1px rgb(0 0 0 / 0.045), 0 3px 6px 3px rgb(0 0 0 / 0.035), 0 5px 12px 6px rgb(0 0 0 / 0.025), 0 8px 18px 10px rgb(0 0 0 / 0.015);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-snappy: 0ms;
+    --duration-smooth: 0ms;
+    --duration-exit: 0ms;
+    --motion-press: 1;
+  }
+}
+
+/* ==========================================================================
+   Tailwind v4 @theme integration
+   ========================================================================== */
+@theme inline {
+  /* Standard shadcn semantic color aliases -> Fugue tokens */
+  --color-background: var(--canvas-bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--surface-base);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--action);
+  --color-primary-foreground: var(--action-fg);
+  --color-secondary: var(--fill-soft);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: var(--surface-tinted);
+  --color-muted-foreground: var(--fg-muted);
+  --color-accent: var(--hover-wash);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--status-danger);
+  --color-destructive-foreground: var(--danger-fg);
+  --color-input: var(--border-subtle);
+  --color-ring: var(--focus-border);
+
+  /* Fugue chrome & surface tokens */
+  --color-app-bg: var(--app-bg);
+  --color-canvas-bg: var(--canvas-bg);
+  --color-surface-base: var(--surface-base);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-tinted: var(--surface-tinted);
+
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-placeholder: var(--placeholder);
+  --color-icon-muted: var(--icon-muted);
+  --color-fg-disabled: var(--fg-disabled);
+
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-focus-border: var(--focus-border);
+
+  --color-action: var(--action);
+  --color-action-fg: var(--action-fg);
+  --color-action-hover: var(--action-hover);
+  --color-action-pressed: var(--action-pressed);
+
+  --color-hover-wash: var(--hover-wash);
+  --color-pressed-wash: var(--pressed-wash);
+  --color-selected-wash: var(--selected-wash);
+  --color-selected-focus-wash: var(--selected-focus-wash);
+  --color-fill-soft: var(--fill-soft);
+  --color-fill-soft-hover: var(--fill-soft-hover);
+  --color-line-rest: var(--line-rest);
+  --color-scrim: var(--scrim);
+
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-hover: var(--danger-soft-hover);
+  --color-danger-soft-pressed: var(--danger-soft-pressed);
+  --color-danger-fg: var(--danger-fg);
+
+  --color-palette-red: var(--palette-red);
+  --color-palette-orange: var(--palette-orange);
+  --color-palette-yellow: var(--palette-yellow);
+  --color-palette-green: var(--palette-green);
+  --color-palette-teal: var(--palette-teal);
+  --color-palette-blue: var(--palette-blue);
+  --color-palette-violet: var(--palette-violet);
+  --color-palette-pink: var(--palette-pink);
+
+  --color-status-info: var(--status-info);
+  --color-status-success: var(--status-success);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger: var(--status-danger);
+  --color-link: var(--link);
+
+  --color-tone-info-bg: var(--tone-info-bg);
+  --color-tone-info-fg: var(--tone-info-fg);
+  --color-tone-success-bg: var(--tone-success-bg);
+  --color-tone-success-fg: var(--tone-success-fg);
+  --color-tone-warning-bg: var(--tone-warning-bg);
+  --color-tone-warning-fg: var(--tone-warning-fg);
+  --color-tone-danger-bg: var(--tone-danger-bg);
+  --color-tone-danger-fg: var(--tone-danger-fg);
+
+  --color-tone-red-bg: var(--tone-red-bg);
+  --color-tone-red-fg: var(--tone-red-fg);
+  --color-tone-orange-bg: var(--tone-orange-bg);
+  --color-tone-orange-fg: var(--tone-orange-fg);
+  --color-tone-yellow-bg: var(--tone-yellow-bg);
+  --color-tone-yellow-fg: var(--tone-yellow-fg);
+  --color-tone-green-bg: var(--tone-green-bg);
+  --color-tone-green-fg: var(--tone-green-fg);
+  --color-tone-teal-bg: var(--tone-teal-bg);
+  --color-tone-teal-fg: var(--tone-teal-fg);
+  --color-tone-blue-bg: var(--tone-blue-bg);
+  --color-tone-blue-fg: var(--tone-blue-fg);
+  --color-tone-violet-bg: var(--tone-violet-bg);
+  --color-tone-violet-fg: var(--tone-violet-fg);
+  --color-tone-pink-bg: var(--tone-pink-bg);
+  --color-tone-pink-fg: var(--tone-pink-fg);
+
+  /* Elevation shadows mapped to ElevationFloat (§3.6) */
+  --shadow-sm: var(--shadow-float);
+  --shadow-md: var(--shadow-float);
+  --shadow-lg: var(--shadow-float);
+  --shadow-float: var(--shadow-float);
+}
+
+@theme {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* 4px base grid (§3.1) + semantic spacing scale */
+  --spacing: 4px;
+  --spacing-xxs: 2px;
+  --spacing-xs: 4px;
+  --spacing-sm: 6px;
+  --spacing-md: 8px;
+  --spacing-lg: 12px;
+  --spacing-xl: 16px;
+  --spacing-xxl: 24px;
+  --spacing-xxxl: 32px;
+
+  /* Radii (§3.2) */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-island: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+
+  /* Standard Tailwind text scale overridden with Fugue §3.3 scale */
+  --text-xs: 11px;
+  --text-xs--line-height: 16px;
+  --text-sm: 12px;
+  --text-sm--line-height: 16px;
+  --text-base: 13px;
+  --text-base--line-height: 18px;
+  --text-lg: 14px;
+  --text-lg--line-height: 20px;
+  --text-xl: 16px;
+  --text-xl--line-height: 24px;
+  --text-2xl: 20px;
+  --text-2xl--line-height: 28px;
+
+  /* Fugue semantic typography tokens (§3.3) */
+  --text-caption: 11px;
+  --text-caption--line-height: 16px;
+  --text-small: 12px;
+  --text-small--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-label--font-weight: 500;
+  --text-prose: 14px;
+  --text-prose--line-height: 22px;
+  --text-title: 14px;
+  --text-title--line-height: 20px;
+  --text-title--font-weight: 500;
+  --text-heading: 16px;
+  --text-heading--line-height: 24px;
+  --text-heading--font-weight: 500;
+  --text-display: 20px;
+  --text-display--line-height: 28px;
+  --text-display--font-weight: 500;
+  --text-code: 13px;
+  --text-code--line-height: 20px;
+  --text-code-small: 12px;
+  --text-code-small--line-height: 16px;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--app-bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
+}
+
+@layer utilities {
+  .kit-focus-ring:focus-visible {
+    outline: var(--focus-stroke) solid var(--focus-border);
+    outline-offset: var(--focus-offset);
+  }
+
+  .kit-pressable {
+    transition-property: background-color, border-color, color, opacity, transform;
+    transition-duration: var(--duration-snappy);
+    transition-timing-function: var(--ease-snappy);
+  }
+
+  .kit-pressable:active:not(:disabled):not([data-disabled]) {
+    transform: scale(var(--motion-press));
+  }
+
+  .kit-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Required when @base-ui/react CSPProvider disables inline <style> elements */
+  .base-ui-disable-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .base-ui-disable-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

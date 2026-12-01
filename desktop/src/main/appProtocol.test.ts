@@ -21,6 +21,7 @@ describe("resolveAppFile", () => {
   });
   it("types files", () => {
     expect(mimeOf("a.js")).toContain("javascript");
+    expect(mimeOf("Inter-Regular.ttf")).toBe("font/ttf");
     expect(mimeOf("a.bin")).toBe("application/octet-stream");
   });
 });

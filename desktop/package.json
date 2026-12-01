@@ -15,6 +15,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "test:platform": "vitest run .platform.test.ts",
+    "test:e2e": "electron-vite build && playwright test",
     "check": "bun run typecheck && bun run lint && bun run test"
   },
   "trustedDependencies": [
@@ -24,9 +25,12 @@
     "@bufbuild/protobuf": "2.16.0"
   },
   "devDependencies": {
+    "@base-ui/react": "1.9.0",
     "@biomejs/biome": "2.6.8",
     "@connectrpc/connect": "2.3.0",
     "@connectrpc/connect-node": "2.3.0",
+    "@playwright/test": "1.65.1",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
@@ -34,8 +38,10 @@
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "lucide-react": "1.79.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.3.8",
     "vitest": "5.1.1"

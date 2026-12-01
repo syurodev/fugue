@@ -1,0 +1,138 @@
+import { Button as BaseButton } from "@base-ui/react/button";
+import type { ReactNode } from "react";
+import { cn } from "./cn";
+import { Spinner } from "./Spinner";
+import type { EnvKind, HueName, StatusKind } from "./tokens";
+
+export type BadgeVariant = "neutral" | "status" | "hue" | "env";
+
+export interface BadgeProps {
+  children: ReactNode;
+  variant?: BadgeVariant;
+  status?: StatusKind;
+  hue?: HueName;
+  env?: EnvKind | string;
+  icon?: ReactNode;
+  code?: boolean;
+  busy?: boolean;
+  className?: string;
+}
+
+const STATUS_CLASSES: Record<StatusKind, string> = {
+  info: "bg-tone-info-bg text-tone-info-fg",
+  success: "bg-tone-success-bg text-tone-success-fg",
+  warning: "bg-tone-warning-bg text-tone-warning-fg",
+  danger: "bg-tone-danger-bg text-tone-danger-fg",
+};
+
+const HUE_CLASSES: Record<HueName, string> = {
+  red: "bg-tone-red-bg text-tone-red-fg",
+  orange: "bg-tone-orange-bg text-tone-orange-fg",
+  yellow: "bg-tone-yellow-bg text-tone-yellow-fg",
+  green: "bg-tone-green-bg text-tone-green-fg",
+  teal: "bg-tone-teal-bg text-tone-teal-fg",
+  blue: "bg-tone-blue-bg text-tone-blue-fg",
+  violet: "bg-tone-violet-bg text-tone-violet-fg",
+  pink: "bg-tone-pink-bg text-tone-pink-fg",
+};
+
+function envToneClass(env?: string): string {
+  if (env === "prod") return STATUS_CLASSES.danger;
+  if (env === "dev") return "bg-fill-soft text-fg";
+  return STATUS_CLASSES.warning;
+}
+
+/**
+ * Non-interactive pill tag/badge (§6.4) using mode-matched >=4.5:1 soft tones.
+ */
+export function Badge({ children, variant = "neutral", status = "info", hue = "blue", env, icon, code = false, busy = false, className }: BadgeProps) {
+  let toneClass = "bg-fill-soft text-fg";
+  if (variant === "status") toneClass = STATUS_CLASSES[status];
+  else if (variant === "hue") toneClass = HUE_CLASSES[hue];
+  else if (variant === "env") toneClass = envToneClass(env);
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-xs rounded-full select-none whitespace-nowrap",
+        code ? "px-md py-xxs font-mono text-code-small" : "px-md py-xxs text-small",
+        toneClass,
+        className,
+      )}
+    >
+      {busy ? <Spinner size="xs" /> : icon ? <span className="inline-flex shrink-0 items-center">{icon}</span> : null}
+      <span>{children}</span>
+    </span>
+  );
+}
+
+export interface ChipProps {
+  label: string;
+  prefix?: string;
+  suffix?: string;
+  icon?: ReactNode;
+  trailingIcon?: ReactNode;
+  active?: boolean;
+  warning?: boolean;
+  disabled?: boolean;
+  readOnly?: boolean;
+  onClick?: () => void;
+  title?: string;
+  className?: string;
+}
+
+/**
+ * Compact interactive or read-only composer/filter chip pill (desktop-app §5 / FUG-121).
+ */
+export function Chip({
+  label,
+  prefix,
+  suffix,
+  icon,
+  trailingIcon,
+  active = false,
+  warning = false,
+  disabled = false,
+  readOnly = false,
+  onClick,
+  title,
+  className,
+}: ChipProps) {
+  const content = (
+    <>
+      {icon ? <span className={cn("inline-flex shrink-0 items-center", warning ? "text-status-warning" : "text-icon-muted")}>{icon}</span> : null}
+      {prefix ? <span className="text-fg-muted shrink-0">{prefix}</span> : null}
+      <span className={cn("truncate", warning ? "text-status-warning font-medium" : "text-fg font-medium")}>{label}</span>
+      {suffix ? <span className="text-fg-muted shrink-0">{suffix}</span> : null}
+      {trailingIcon ? <span className="inline-flex shrink-0 items-center text-icon-muted">{trailingIcon}</span> : null}
+    </>
+  );
+
+  const baseClass = cn(
+    "inline-flex min-h-[var(--control-xs)] max-w-full items-center gap-xs rounded-full px-md text-small border transition-colors",
+    active ? "bg-selected-wash border-border" : "bg-fill-soft border-border-subtle",
+    disabled && "opacity-[var(--opacity-disabled)] cursor-not-allowed",
+    className,
+  );
+
+  if (readOnly) {
+    return (
+      <span title={title ?? label} className={cn(baseClass, "select-none")}>
+        {content}
+      </span>
+    );
+  }
+
+  return (
+    <BaseButton
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-pressed={active || undefined}
+      title={title ?? label}
+      className={cn(baseClass, "kit-focus-ring kit-pressable cursor-pointer hover:bg-fill-soft-hover active:bg-pressed-wash", "disabled:pointer-events-none")}
+    >
+      {content}
+    </BaseButton>
+  );
+}
