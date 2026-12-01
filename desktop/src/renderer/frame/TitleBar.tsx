@@ -46,10 +46,7 @@ export function TitleBar({
     <header
       data-testid="app-titlebar"
       data-platform={platform}
-      className={cn(
-        "flex h-[var(--top-bar-h)] w-full shrink-0 items-center justify-between bg-app-bg select-none",
-        isMac ? "pl-[var(--mac-traffic-inset)] pr-xs" : "pl-md pr-xs",
-      )}
+      className={cn("flex h-9 w-full shrink-0 items-center justify-between bg-app-bg select-none", isMac ? "pl-[var(--mac-traffic-inset)] pr-1" : "px-2")}
     >
       <div className="app-no-drag flex min-w-0 items-center gap-xs">
         <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut="⌘B" side="bottom">

@@ -1,6 +1,6 @@
 import "./frame.css";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useState } from "react";
-import { applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
+import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
 import { LeftRail } from "./LeftRail";
 import { Sidebar } from "./Sidebar";
@@ -202,28 +202,28 @@ export function AppFrame({
 
   return (
     <TooltipProvider>
-      <div data-testid="app-frame" className="flex h-screen w-screen flex-col overflow-hidden bg-app-bg text-fg">
-        <TitleBar
-          platform={platform}
-          contextTitle={contextTitle}
-          theme={theme}
-          sidebarCollapsed={sidebarCollapsed}
-          activePreset={activePreset}
-          isMaximized={isMaximized}
-          connectionLabel={connectionLabel}
-          connectionStatus={connectionStatus}
-          onToggleTheme={toggleTheme}
-          onToggleSidebar={toggleSidebar}
-          onSelectPreset={(preset) => dispatch({ type: "apply_preset", preset, fillWith: [...SAMPLE_FILL_PANES] })}
-          onNewWindow={handleNewWindow}
-          onMinimize={() => void bridge?.minimize()}
-          onToggleMaximize={() => void bridge?.toggleMaximize()}
-          onClose={() => void bridge?.close()}
-        />
-
-        {statusBanner ? <div className="shrink-0 px-xs pb-xs">{statusBanner}</div> : null}
-
-        <div className="flex min-h-0 flex-1 overflow-hidden pr-xs pb-xs">
+      <AppShell
+        titleBar={
+          <TitleBar
+            platform={platform}
+            contextTitle={contextTitle}
+            theme={theme}
+            sidebarCollapsed={sidebarCollapsed}
+            activePreset={activePreset}
+            isMaximized={isMaximized}
+            connectionLabel={connectionLabel}
+            connectionStatus={connectionStatus}
+            onToggleTheme={toggleTheme}
+            onToggleSidebar={toggleSidebar}
+            onSelectPreset={(preset) => dispatch({ type: "apply_preset", preset, fillWith: [...SAMPLE_FILL_PANES] })}
+            onNewWindow={handleNewWindow}
+            onMinimize={() => void bridge?.minimize()}
+            onToggleMaximize={() => void bridge?.toggleMaximize()}
+            onClose={() => void bridge?.close()}
+          />
+        }
+        banner={statusBanner}
+        rail={
           <LeftRail
             activeSection={activeSection}
             sidebarCollapsed={sidebarCollapsed}
@@ -233,8 +233,9 @@ export function AppFrame({
             onToggleTheme={toggleTheme}
             onNewWindow={handleNewWindow}
           />
-
-          <div className="flex min-h-0 min-w-0 flex-1 gap-xs">
+        }
+        sidebar={
+          sidebarCollapsed ? null : (
             <Sidebar
               collapsed={sidebarCollapsed}
               workspaces={initialWorkspaces}
@@ -244,13 +245,11 @@ export function AppFrame({
               onSelectSession={handleSelectSession}
               onNewSession={handleNewSession}
             />
-
-            <main className="flex min-h-0 min-w-0 flex-1">
-              <SlotGrid state={gridState} sessions={sessions} dispatch={dispatch} onNewWindow={handleNewWindow} onNewSession={() => handleNewSession()} />
-            </main>
-          </div>
-        </div>
-      </div>
+          )
+        }
+      >
+        <SlotGrid state={gridState} sessions={sessions} dispatch={dispatch} onNewWindow={handleNewWindow} onNewSession={() => handleNewSession()} />
+      </AppShell>
     </TooltipProvider>
   );
 }
