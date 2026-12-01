@@ -14,6 +14,7 @@ import { resolveHostBinaryPath } from "./hostExecutable";
 import { createDefaultHostLifecycle } from "./hostLifecycle";
 import { type HostlinkHandle, PortBroker } from "./portBroker";
 import { createMainWindow } from "./window";
+import { WindowManager } from "./windowManager";
 
 protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
@@ -60,6 +61,30 @@ function ensureHostlink(): HostlinkHandle {
 
 const broker = new PortBroker({ hostlink: ensureHostlink, runningHostlink: () => hostlink, newChannel: () => new MessageChannelMain() });
 
+const windowManager = new WindowManager({
+  createWindow: (options) => createMainWindow(outDir, options),
+  fromWebContents: (contents) => BrowserWindow.fromWebContents(contents as Electron.WebContents),
+  closeGuard,
+  broker,
+  queryActiveWork: () => hostBridge.queryActiveWork(),
+  confirmClose: async (win, prompt) => {
+    if (win.isDestroyed()) return true;
+    const browserWin = BrowserWindow.fromId(win.id);
+    if (!browserWin || browserWin.isDestroyed()) return true;
+    const res = await dialog.showMessageBox(browserWin, {
+      type: "warning",
+      buttons: ["Cancel", "Close anyway"],
+      defaultId: 0,
+      cancelId: 0,
+      title: prompt.title,
+      message: prompt.title,
+      detail: prompt.detail,
+    });
+    return res.response === 1;
+  },
+  onAllWindowsClosed: () => hostBridge.dropAppLease(),
+});
+
 const backgroundController = new BackgroundController({
   dataDir,
   isBackgroundEnabled,
@@ -96,42 +121,11 @@ function wireIpc(): void {
     if (!win) return;
     broker.grant(win.id, event.senderFrame, contents.mainFrame, (port) => contents.postMessage("fugue:port", null, [port]));
   });
+  windowManager.wireIpc(ipcMain);
 }
 
 function openWindow(): void {
-  const win = createMainWindow(outDir);
-  const id = win.id;
-  win.on("close", (event) => {
-    void closeGuard.handleWindowClose({
-      windowId: id,
-      windowCount: BrowserWindow.getAllWindows().length,
-      preventDefault: () => event.preventDefault(),
-      closeWindow: () => {
-        if (!win.isDestroyed()) win.close();
-      },
-      queryActiveWork: () => hostBridge.queryActiveWork(),
-      confirmDialog: async (prompt) => {
-        if (win.isDestroyed()) return true;
-        const res = await dialog.showMessageBox(win, {
-          type: "warning",
-          buttons: ["Cancel", "Close anyway"],
-          defaultId: 0,
-          cancelId: 0,
-          title: prompt.title,
-          message: prompt.title,
-          detail: prompt.detail,
-        });
-        return res.response === 1;
-      },
-    });
-  });
-  win.on("closed", () => {
-    closeGuard.clearWindow(id);
-    broker.release(id);
-    if (BrowserWindow.getAllWindows().length === 0) {
-      hostBridge.dropAppLease();
-    }
-  });
+  windowManager.openWindow(BrowserWindow.getFocusedWindow() ?? undefined);
 }
 
 async function handleCliArgs(): Promise<"exit" | "continue"> {

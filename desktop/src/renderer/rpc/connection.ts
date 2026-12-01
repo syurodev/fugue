@@ -2,6 +2,7 @@
 // request for a hostlink port through the preload bridge, and the Transport
 // UI code builds its clients on.
 import type { Transport } from "@connectrpc/connect";
+import type { WindowControlsBridge } from "../../shared/windowControls";
 import { WorkerLink } from "./link";
 import { createWorkerTransport } from "./transport";
 import RpcWorker from "./worker?worker";
@@ -10,11 +11,13 @@ import RpcWorker from "./worker?worker";
 export interface FugueBridge {
   /** Asks the main process for a new hostlink port; it arrives as a window message. */
   requestPort(): void;
+  readonly windowControls?: WindowControlsBridge;
 }
 
 declare global {
   interface Window {
     readonly fugue: FugueBridge;
+    readonly windowControls?: WindowControlsBridge;
   }
 }
 
