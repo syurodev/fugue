@@ -50,13 +50,23 @@ func everything() changeScope {
 func platformTrees() []string {
 	return []string{
 		"cmd/", "internal/process/", "internal/hostapi/", "internal/storage/",
-		"internal/sandbox/", "internal/snapshot/", ".github/workflows/",
+		"internal/sandbox/", "internal/snapshot/",
 	}
 }
 
-// platformFiles are the files that change how every platform builds or runs.
+// platformFiles are the files that change how every platform builds or runs,
+// including the workflows that define a macOS job running the core Go suite:
+// pr.yml and build.yml (test and stress), main.yml (tests on every merge),
+// nightly.yml (repeat-tests), cache.yml (the macOS Go cache those jobs use)
+// and release.yml (release-check). The other workflows (ui.yml, pr-meta.yml,
+// desktop.yml) run no macOS core job, so editing them needs no macOS run.
 func platformFiles() []string {
-	return []string{"go.mod", "go.sum", "Taskfile.yml"}
+	return []string{
+		"go.mod", "go.sum", "Taskfile.yml",
+		".github/workflows/pr.yml", ".github/workflows/build.yml",
+		".github/workflows/main.yml", ".github/workflows/nightly.yml",
+		".github/workflows/cache.yml", ".github/workflows/release.yml",
+	}
 }
 
 // goosSuffixes are the file-name suffixes Go uses for platform-specific files,
