@@ -1,0 +1,19 @@
+# Linux .deb only. No signing and no auto-update yet (desktop-shell §1).
+appId: dev.fugue.desktop
+productName: Fugue
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+asar: true
+linux:
+  target:
+    - deb
+  category: Development
+  maintainer: Fugue
+deb:
+  # TODO(FUG-137): an after-install script must make chrome-sandbox root-owned
+  # with mode 4755 (or install an AppArmor profile) so the sandbox runs on
+  # Ubuntu 24.04 and later without --no-sandbox (desktop-shell §6, ES-E05).
+  depends: []

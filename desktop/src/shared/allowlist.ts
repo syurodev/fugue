@@ -1,0 +1,56 @@
+// The Connect methods a renderer may reach. The hostlink enforces it on every
+// open request; a renderer cannot widen it. Hello is sent by the hostlink
+// itself with a fixed client kind, and Shutdown, AcquireHeavySlot and every
+// method not listed here never leave the renderer (ES-05).
+//
+// This is the basic structure E0a needs. The complete list and the security
+// tests that pin it belong to E0b (FUG-137).
+import type { DescMethod } from "@bufbuild/protobuf";
+import { HostService } from "../gen/fugue/host/v1/host_pb";
+import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import type { CallKind } from "./protocol";
+
+export interface Rule {
+  readonly method: DescMethod;
+  readonly kind: CallKind;
+  /** Largest request body, in bytes (the message without envelope framing). */
+  readonly maxRequestBytes: number;
+}
+
+/** The Connect path of a method: `/<package>.<Service>/<Method>`. */
+export function procedureOf(method: DescMethod): string {
+  return `/${method.parent.typeName}/${method.name}`;
+}
+
+const SMALL_REQUEST_BYTES = 4096;
+
+function rule(method: DescMethod, kind: CallKind, maxRequestBytes = SMALL_REQUEST_BYTES): Rule {
+  const expected = method.methodKind === "unary" ? "unary" : "stream";
+  if (expected !== kind) throw new Error(`allowlist: ${procedureOf(method)} is ${method.methodKind}, not ${kind}`);
+  return { method, kind, maxRequestBytes };
+}
+
+export const ALLOWED_RULES: readonly Rule[] = [
+  rule(HostService.method.hostStatus, "unary"),
+  rule(HostService.method.subscribe, "stream"),
+  rule(TranscriptService.method.transcriptPage, "unary"),
+  rule(TranscriptService.method.transcriptItem, "unary"),
+];
+
+const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));
+
+/** Why a request is refused, or null when it may go to the host. */
+export type Refusal = "not_allowlisted" | "kind_mismatch" | "request_too_large";
+
+export function checkRequest(path: string, kind: CallKind, bodyBytes: number): Refusal | null {
+  const found = byPath.get(path);
+  if (!found) return "not_allowlisted";
+  if (found.kind !== kind) return "kind_mismatch";
+  if (bodyBytes > found.maxRequestBytes) return "request_too_large";
+  return null;
+}
+
+/** The allowed method for a path; the renderer worker uses it to find the response schema. */
+export function methodOf(path: string): DescMethod | undefined {
+  return byPath.get(path)?.method;
+}

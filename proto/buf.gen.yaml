@@ -12,5 +12,5 @@ plugins:
     out: pkg/pb
     opt: paths=source_relative
   - remote: buf.build/bufbuild/es:v2.16.0
-    out: gen/ts
+    out: desktop/src/gen
     opt: target=ts

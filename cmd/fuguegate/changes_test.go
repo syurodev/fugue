@@ -52,14 +52,16 @@ func TestChangeScope(t *testing.T) {
 		{"docs only", []string{"docs/plans/f5.2-event-stream.md", "README.md", "docs/adr/0002-vendor-domain.md", "AGENTS.md"}, changeScope{}},
 		{"ui code", []string{"ui/internal/hostconn/hostconn.go"}, changeScope{code: true, ui: true}},
 		{"ui docs only", []string{"ui/README.md"}, changeScope{ui: true}},
+		{"desktop code", []string{"desktop/src/hostlink/link.ts"}, changeScope{code: true, desktop: true}},
+		{"desktop docs only", []string{"desktop/README.md"}, changeScope{desktop: true}},
 		{"client code is ui", []string{"pkg/client/client.go"}, changeScope{code: true, ui: true}},
 		{"generated code is ui", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true, ui: true}},
-		{"proto sources are ui", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, ui: true}},
+		{"proto sources are ui and desktop", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, ui: true, desktop: true}},
 		{"markdown fixture is code", []string{"internal/arch/testdata/layers-good/docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"root testdata markdown is code", []string{"testdata/notes.md"}, changeScope{code: true}},
 		{"gate document is code", []string{"docs/quality-gates.md"}, changeScope{code: true}},
 		{"portable Go", []string{"internal/kernel/decide.go", "docs/ports.md"}, changeScope{code: true}},
-		{"non-Go code", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, ui: true}},
+		{"non-Go code", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, ui: true, desktop: true}},
 		{"build constraint", []string{"internal/vendor/proc.go"}, changeScope{code: true, platform: true}},
 		{"constraint after the package clause is not one", []string{"internal/vendor/after.go"}, changeScope{code: true}},
 		{"deleted Go file", []string{"internal/vendor/gone.go"}, changeScope{code: true, platform: true}},
@@ -95,14 +97,14 @@ func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=false\nplatform=false\nui=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
+	if diff := cmp.Diff("code=false\nplatform=false\nui=false\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 	out, err = execute(t, "changes", "-files", "cmd/fugue/serve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\nui=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\nui=false\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }
@@ -115,7 +117,7 @@ func TestChangesFailsSafeOnABrokenDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "code=true") || !strings.Contains(out, "platform=true") ||
-		!strings.Contains(out, "ui=true") {
+		!strings.Contains(out, "ui=true") || !strings.Contains(out, "desktop=true") {
 		t.Errorf("a broken diff must run everything, got:\n%s", out)
 	}
 	if _, err := execute(t, "changes"); !errors.Is(err, ErrUsage) {

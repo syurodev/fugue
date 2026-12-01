@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path"
@@ -187,7 +188,7 @@ func TestCoverageJobReusesTheTestProfile(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "nightly.yml", "cache.yml", "ui.yml", "build.yml", "release.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "nightly.yml", "cache.yml", "ui.yml", "desktop.yml", "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}
@@ -265,5 +266,63 @@ func TestUIWorkflowRunsTheModuleGates(t *testing.T) {
 	}
 	if !strings.Contains(pr, "ui: ${{ steps.scope.outputs.ui }}") {
 		t.Error("pr.yml does not export the ui change scope")
+	}
+}
+
+// The desktop/ project is Bun and TypeScript outside the Go modules, so its
+// gates run in their own workflow, triggered by the changes scope for desktop/
+// and proto/ (ADR 0003, quality-gates section 9).
+func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
+	t.Parallel()
+	desktop := readWorkflow(t, "desktop.yml")
+	for _, want := range []string{
+		"fuguegate changes", "needs.changes.outputs.desktop == 'true'", "working-directory: desktop", osUbuntu,
+		"bun install --frozen-lockfile", "bun run typecheck", "bun run lint", "bun run test", "bun run build",
+	} {
+		if !strings.Contains(desktop, want) {
+			t.Errorf("desktop.yml lacks %q", want)
+		}
+	}
+	if strings.Contains(desktop, "--no-frozen-lockfile") || strings.Contains(desktop, "--no-sandbox") {
+		t.Error("desktop.yml weakens the lockfile or the sandbox")
+	}
+}
+
+// The package manager settings that keep the npm supply chain closed
+// (desktop-shell section 6): a 7-day release age, a flat node_modules, install
+// scripts for electron only, and every version pinned exactly.
+func TestDesktopPackageSettingsCloseTheSupplyChain(t *testing.T) {
+	t.Parallel()
+	bunfig, err := os.ReadFile("../desktop/bunfig.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"minimumReleaseAge = 604800", `linker = "hoisted"`} {
+		if !strings.Contains(string(bunfig), want) {
+			t.Errorf("desktop/bunfig.toml lacks %q", want)
+		}
+	}
+	raw, err := os.ReadFile("../desktop/package.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pkg struct {
+		Trusted      []string          `json:"trustedDependencies"`
+		Dependencies map[string]string `json:"dependencies"`
+		DevDeps      map[string]string `json:"devDependencies"`
+	}
+	if err := json.Unmarshal(raw, &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Trusted) != 1 || pkg.Trusted[0] != "electron" {
+		t.Errorf("trustedDependencies = %v, want only electron", pkg.Trusted)
+	}
+	exact := regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	for _, deps := range []map[string]string{pkg.Dependencies, pkg.DevDeps} {
+		for name, version := range deps {
+			if !exact.MatchString(version) {
+				t.Errorf("desktop/package.json pins %s to %q, want an exact version", name, version)
+			}
+		}
 	}
 }
