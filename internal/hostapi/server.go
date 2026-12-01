@@ -198,10 +198,24 @@ func NewServer(cfg ServerConfig) *Server {
 	return &Server{cfg: cfg, conns: map[net.Conn]*connState{}}
 }
 
+// subscribeSendMaxBytes caps one Subscribe frame at 4 MiB (host-api §6.1 HA-07).
+const subscribeSendMaxBytes = 4 << 20
+
+// registerHostService mounts HostService with the 4 MiB Subscribe send cap (HA-07).
+func registerHostService(handler *http.ServeMux, backend app.Backend) {
+	hostH := &serviceHandler{backend: backend}
+	handler.Handle(hostv1connect.NewHostServiceHandler(hostH))
+	_, subscribeH := hostv1connect.NewHostServiceHandler(
+		hostH,
+		connect.WithSendMaxBytes(subscribeSendMaxBytes),
+	)
+	handler.Handle(hostv1connect.HostServiceSubscribeProcedure, subscribeH)
+}
+
 // newServiceMux mounts every Host API service with its request read limit.
 func newServiceMux(backend app.Backend) *http.ServeMux {
 	handler := http.NewServeMux()
-	handler.Handle(hostv1connect.NewHostServiceHandler(&serviceHandler{backend: backend}))
+	registerHostService(handler, backend)
 	handler.Handle(interactionv1connect.NewInteractionServiceHandler(
 		&interactionHandler{backend: backend},
 		connect.WithReadMaxBytes(64*1024),
