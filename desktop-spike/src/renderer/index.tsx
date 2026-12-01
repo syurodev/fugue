@@ -10,6 +10,7 @@ declare global {
       config: { variant: "A" | "B"; scenario: string; params: Record<string, string> };
       rpc: FugueBridgeRpc;
       requestPort(purpose: string): void;
+      start(): Promise<void>;
       report(json: string): Promise<void>;
       s0: { echo(b: Uint8Array): Promise<Uint8Array>; push(size: number, count: number): Promise<void>; onChunk(cb: () => void): void };
     };
@@ -50,6 +51,7 @@ async function main() {
   }
   const ctx: Ctx = { variant, params, transport: createLinkTransport(link), workerLink, ui, collector, fugue: window.fugue, getPort };
   let result: unknown;
+  await window.fugue.start();
   try {
     result = await SCENARIOS[scenario]!(ctx);
   } catch (e) {

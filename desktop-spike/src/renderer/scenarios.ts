@@ -119,7 +119,7 @@ export async function s4(c: Ctx) {
   let got = 0, n = 0;
   c.collector.start(c.ui.input());
   const t0 = performance.now();
-  for await (const r of host.subscribe({ topic: "flood?bytes=52428800&chunk=32768" })) {
+  for await (const r of host.subscribe({ topic: `flood?bytes=${num(c, "mb", 50) << 20}&chunk=32768` })) {
     if (r.kind.case !== "event") continue;
     got += r.kind.value.payload.length;
     n++;

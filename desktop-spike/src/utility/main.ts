@@ -16,7 +16,7 @@ function serveS0(p: MessagePortMain): void {
       try {
         // MessagePortMain only transfers ports; this records whether an
         // ArrayBuffer transfer is accepted at all.
-        (p.postMessage as (m: unknown, t?: unknown[]) => void)({ t: "chunk", buf }, transfer ? [buf.buffer] : undefined);
+        (p.postMessage as (m: unknown, t?: unknown[]) => void)({ t: "chunk", buf }, transfer ? [buf.buffer] : []);
       } catch (err) {
         p.postMessage({ t: "unsupported", error: String((err as Error).message) });
         return;
@@ -25,7 +25,7 @@ function serveS0(p: MessagePortMain): void {
   });
 }
 
-const core = new ProxyCore({ socketPath });
+const core = new ProxyCore({ socketPath, leadingEdge: process.env.FLUSH_MODE === "leading" });
 const parent = process.parentPort;
 parent.on("message", (e) => {
   const d = e.data as { t?: string } | null;

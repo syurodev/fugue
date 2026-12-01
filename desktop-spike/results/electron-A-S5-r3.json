@@ -1,0 +1,227 @@
+{
+ "variant": "A",
+ "flushMode": "trailing16ms",
+ "scenario": "S5",
+ "params": {},
+ "electron": "45.4.1",
+ "chrome": "156.0.8078.100",
+ "node": "24.22.3",
+ "result": {
+  "expected": 20000,
+  "received": 20000,
+  "reconnects": 2,
+  "duplicates": 0,
+  "gaps": 0,
+  "snapshots": 1,
+  "ok": true
+ },
+ "idleBaseline": {
+  "mainLoopDelayMs": {
+   "p50": 5.201919,
+   "p99": 14.000127,
+   "max": 71.434239
+  },
+  "totalWorkingSetMiB": {
+   "start": 586,
+   "max": 588,
+   "end": 587
+  },
+  "perType": {
+   "Browser": {
+    "startMiB": 238,
+    "maxMiB": 239,
+    "endMiB": 239,
+    "avgCpuPct": 0.3
+   },
+   "GPU": {
+    "startMiB": 164,
+    "maxMiB": 164,
+    "endMiB": 163,
+    "avgCpuPct": 0
+   },
+   "Utility": {
+    "startMiB": 81,
+    "maxMiB": 81,
+    "endMiB": 81,
+    "avgCpuPct": 0
+   },
+   "Tab": {
+    "startMiB": 103,
+    "maxMiB": 104,
+    "endMiB": 104,
+    "avgCpuPct": 0
+   }
+  },
+  "wallSeconds": 2.776
+ },
+ "main": {
+  "mainLoopDelayMs": {
+   "p50": 5.136383,
+   "p99": 6.549503,
+   "max": 10.092543
+  },
+  "totalWorkingSetMiB": {
+   "start": 641,
+   "max": 676,
+   "end": 669
+  },
+  "perType": {
+   "Browser": {
+    "startMiB": 248,
+    "maxMiB": 280,
+    "endMiB": 267,
+    "avgCpuPct": 4.7
+   },
+   "GPU": {
+    "startMiB": 163,
+    "maxMiB": 163,
+    "endMiB": 163,
+    "avgCpuPct": 0
+   },
+   "Utility": {
+    "startMiB": 81,
+    "maxMiB": 81,
+    "endMiB": 81,
+    "avgCpuPct": 0
+   },
+   "Tab": {
+    "startMiB": 149,
+    "maxMiB": 163,
+    "endMiB": 158,
+    "avgCpuPct": 3.6
+   }
+  },
+  "wallSeconds": 7.309,
+  "memorySeries": [
+   {
+    "t": 229,
+    "totalMiB": 641,
+    "byType": {
+     "Browser": 248,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 149
+    },
+    "cpu": {
+     "Browser": 6.005332735469096,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 3.003243502983222
+    }
+   },
+   {
+    "t": 1229,
+    "totalMiB": 621,
+    "byType": {
+     "Browser": 256,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 121
+    },
+    "cpu": {
+     "Browser": 5.338030800437719,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 4.006057158423537
+    }
+   },
+   {
+    "t": 2229,
+    "totalMiB": 662,
+    "byType": {
+     "Browser": 261,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 157
+    },
+    "cpu": {
+     "Browser": 0.9986617931971159,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 0.6659367999339391
+    }
+   },
+   {
+    "t": 3230,
+    "totalMiB": 639,
+    "byType": {
+     "Browser": 262,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 133
+    },
+    "cpu": {
+     "Browser": 3.663252515322386,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 4.32801852658269
+    }
+   },
+   {
+    "t": 4232,
+    "totalMiB": 643,
+    "byType": {
+     "Browser": 266,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 133
+    },
+    "cpu": {
+     "Browser": 4.6574263328223475,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 3.9955569406819618
+    }
+   },
+   {
+    "t": 5232,
+    "totalMiB": 674,
+    "byType": {
+     "Browser": 274,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 156
+    },
+    "cpu": {
+     "Browser": 3.9912671075686394,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 3.6587637369947577
+    }
+   },
+   {
+    "t": 6230,
+    "totalMiB": 656,
+    "byType": {
+     "Browser": 269,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 143
+    },
+    "cpu": {
+     "Browser": 6.354608562801594,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 4.3475410976404225
+    }
+   },
+   {
+    "t": 7233,
+    "totalMiB": 652,
+    "byType": {
+     "Browser": 279,
+     "GPU": 163,
+     "Utility": 81,
+     "Tab": 128
+    },
+    "cpu": {
+     "Browser": 4.00163266612778,
+     "GPU": 0,
+     "Utility": 0,
+     "Tab": 3.0023538454148055
+    }
+   }
+  ]
+ },
+ "utility": {}
+}

@@ -16,7 +16,8 @@ const outFile = arg("out");
 const params: Record<string, string> = {};
 for (const a of process.argv) if (a.startsWith("--p.")) params[a.slice(4, a.indexOf("="))] = a.slice(a.indexOf("=") + 1);
 
-const rendererDir = path.join(__dirname, "..", "renderer");
+const distDir = path.join(app.getAppPath(), "dist");
+const rendererDir = path.join(distDir, "renderer");
 const CSP = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -63,9 +64,9 @@ function wireA(): void {
 }
 
 function wireB(): void {
-  utility = utilityProcess.fork(path.join(__dirname, "..", "utility", "main.js"), [], {
+  utility = utilityProcess.fork(path.join(distDir, "utility", "main.js"), [], {
     serviceName: "fugue-host-proxy",
-    env: { FUGUE_SPIKE_SOCKET: socketPath, FUGUE_SPIKE_BENCH: "1" },
+    env: { FUGUE_SPIKE_SOCKET: socketPath, FUGUE_SPIKE_BENCH: "1", FLUSH_MODE: process.env.FLUSH_MODE ?? "" },
   });
   utility.on("message", (m) => {
     if ((m as { t?: string }).t === "stats") utilityStats = m as typeof utilityStats;
@@ -140,7 +141,7 @@ app.whenReady().then(async () => {
     width: 1280,
     height: 820,
     show: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, "..", "preload.js"), backgroundThrottling: false },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(distDir, "preload.js"), backgroundThrottling: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -152,9 +153,21 @@ app.whenReady().then(async () => {
   else wireB();
   wireS0();
 
-  const t0 = Date.now();
+  let t0 = Date.now();
   loop.enable();
   const iv = setInterval(() => sample(t0), 250);
+  let idle: unknown = null;
+  // The renderer waits here: 2.5 s of idle app is recorded as the baseline,
+  // then the histogram and series restart for the scenario proper.
+  ipcMain.handle("bench:start", async (e) => {
+    if (!trusted(e)) return;
+    await new Promise((r) => setTimeout(r, 2500));
+    idle = summarize(t0);
+    delete (idle as { memorySeries?: unknown }).memorySeries;
+    loop.reset();
+    samples.length = 0;
+    t0 = Date.now();
+  });
   const hard = setTimeout(() => finish({ error: "timeout" }), Number(params.timeoutMs ?? 180000));
 
   const finish = async (result: unknown) => {
@@ -165,7 +178,7 @@ app.whenReady().then(async () => {
       utility.postMessage({ t: "stats" });
       await new Promise((r) => setTimeout(r, 300));
     }
-    const out = { variant, scenario, params, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, result, main: summarize(t0), utility: utilityStats };
+    const out = { variant, flushMode: process.env.FLUSH_MODE || "trailing16ms", scenario, params, electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, result, idleBaseline: idle, main: summarize(t0), utility: utilityStats };
     if (outFile) {
       mkdirSync(path.dirname(outFile), { recursive: true });
       writeFileSync(outFile, JSON.stringify(out, null, 1));

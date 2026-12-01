@@ -1,23 +1,20 @@
 # Spike: Electron to host transport (throwaway, do not merge)
 
-## 0. Status in one paragraph
+## 0. Status
 
-Everything is built and type-checks: fakehost, both variants (A and B), the renderer
-(React 19 + TanStack Virtual), the custom connect-es Transport, the bench orchestrator and the
-S0-S5 scenarios. **Electron itself could not be launched on the measuring machine**, so every number
-that needs a real Electron process (renderer long tasks, first-window paint, fps, input latency,
-host-to-paint latency, Electron main event loop, `app.getAppMetrics()` RAM, S0 MessagePort) is
-**"không đo được"** below. What was measured instead is the proxy half of both variants in plain Node
-(24.16, the same V8 line Electron 45 embeds) against fakehost and against a real `fugue serve`.
-Those numbers are real but they are not the gate numbers; the recommendation in section 4 is
-therefore provisional until the Electron run in section 6 is done.
+Everything runs on Electron 45.4.1 (Chromium 156, Node 24.22.3) with `sandbox: true`,
+`contextIsolation: true`, `nodeIntegration: false`; `--no-sandbox` was never used. All scenarios
+S0-S5 ran for A and B (and B with leading-edge flush, "B-lead"), 3 repetitions each, medians below
+(`results/electron-*-rN.json`, aggregated by `scripts/aggregate.py`). Earlier Node-only proxy
+measurements are kept in section 3b. Window opened on the live Wayland session. Startup logged
+`vaInitialize failed` and `'--ozone-platform=wayland' is not compatible with Vulkan`; Wayland was
+not disabled, the GPU process stayed up (60 fps in every run), and the x11 / no-Vulkan workaround was
+not measured because nothing in the numbers suggests the warning matters.
 
-Why Electron did not start: Chromium aborts with `The SUID sandbox helper binary was found, but is
-not configured correctly` (`node_modules/electron/dist/chrome-sandbox` is not root:4755) and the
-user-namespace sandbox is unavailable (`kernel.apparmor_restrict_unprivileged_userns = 1`, no
-root/sudo in this session). The only way past it from here is `--no-sandbox`, which contradicts the
-brief (`sandbox: true`) and was deliberately not used. `bun run bench` reproduces the failure
-(`electron exited with null; no result written`).
+Electron-run bugs fixed on the way: wrong utility/preload/renderer paths (now resolved from
+`app.getAppPath()` and launched as `electron .`), preload posted the port with target origin `"*"`
+(now `app://app`), an idle-baseline window was added, S0 passed `undefined` instead of `[]` as the
+transfer list.
 
 ## 1. Machine
 
@@ -74,9 +71,97 @@ Electron 45.4.1 is the newest 45.x that satisfies `minimumReleaseAge` (7 days); 
 7. The proxy checks the socket is a path the user gives; it does not repeat the Go client's
    `DialTrusted` owner/mode/SO_PEERCRED validation (see section 5). The host still does the real uid check.
 
-## 3. Measured numbers
+## 3. Electron results (median of 3)
 
-### 3.1 Node-only harness (proxy halves, no Electron)
+Main-process loop delay is `monitorEventLoopDelay({resolution: 5})`: the floor is 5 ms, so 6.0 means
+about 1 ms of real delay. RAM is `app.getAppMetrics()` workingSet summed over all Electron processes;
+"idle" is the app with the window loaded and no load, 2.5 s before each scenario.
+
+**Idle baseline and the transport's share of RAM**
+
+| | Total idle | Browser (main) | Renderer (Tab) | Utility | GPU |
+| --- | --- | --- | --- | --- | --- |
+| A | 586 MiB | 238 | 104 | 82 (Chromium network service) | 163 |
+| B | 706 MiB | 238 | 111 | 195 (network service + our utility process) | 163 |
+
+B's idle cost is about +120 MiB (the extra utility process, +113) and about +7 MiB in the renderer
+for the worker. Under load, B's utility grows at most about 70 MiB (S3, 20 MB messages); A's
+Browser grows 40-100 MiB and A's renderer 80-340 MiB (S4 300 MB: 446 MiB peak).
+
+**S0 MessagePort / IPC microbench** (MB/s; synthetic bursts, not an app workload)
+
+| Path | 1 KiB | 64 KiB | 1 MiB | 8 MiB |
+| --- | --- | --- | --- | --- |
+| A: ipc invoke echo, round trip | 13 | 194 | 226 | 250 |
+| A: webContents.send main to renderer | 189 | 1,204 | 1,948 | 1,773 |
+| B: utility to worker (MessageChannelMain), copy | 154 | 785 | 885 | 946 |
+| B: utility to worker, ArrayBuffer transfer | unsupported | unsupported | unsupported | unsupported |
+| B: worker to UI thread, copy | 291 | 1,353 | 1,810 | 2,063 |
+| B: worker to UI thread, transfer | 267 | 8,449 | 80,000 | 116,364 |
+
+`MessagePortMain.postMessage` rejects an ArrayBuffer in the transfer list ("Port at index 0 is not a
+valid port"; with an empty list it is a copy), so the utility to renderer hop always copies, at about 0.9
+GB/s. The transfer only pays on the in-renderer worker to UI hop. During A's 8 MiB bursts the Electron
+main loop p99 was 20.5 ms (max 102 ms), the only case where main left the gate; B main stayed at 6.0.
+
+**S1 snapshot** (subscribe to first window painted; long tasks on the UI thread)
+
+| Items | Bytes | A first window | B first window | B-lead | Long task > 50 ms (A/B) |
+| --- | --- | --- | --- | --- | --- |
+| 2,000 | 3.2 MiB | 136 ms | 129 ms | 128 ms | none / none |
+| 10,000 | 16.0 MiB | 422 ms | 267 ms | 250 ms | none / none |
+
+fps 59-61 in all runs. Main loop p99 5.9-6.0 (max 19 ms A, 6 ms B).
+
+**S2 stream** (6 sessions x 3,000 chars/s, 15 s, about 1,960 deltas)
+
+| | host to received p50 / p95 | host to paint p50 / p95 / max | fps | frames > 33 ms | long task | input p95 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 1.3 / 1.9 ms | 21.3 / 24.5 / 27.2 ms | 60.1 | 0 | none | 15.8 ms |
+| B (16 ms trailing) | 16.9 / 17.9 ms | 49.8 / **52.9** / 67.8 ms | 60.1 | 0 | none | 15.7 ms |
+| B-lead (leading edge) | 0.6 / 1.1 ms | 29.5 / 46.6 / 50.3 ms | 60.1 | 0 | none | 15.8 ms |
+
+As predicted, B's stacked 16 ms stages (utility flush, worker window push, rAF) push p95 over the 50
+ms gate; leading-edge flush brings it back under, with 3.4 ms of headroom.
+
+**S3 large blobs** (median of 5 per run; long tasks none in any run)
+
+| Payload | A | B | B-lead | Max input latency during load (A / B) |
+| --- | --- | --- | --- | --- |
+| content_json 1 MB | 29 ms | 15 ms | 18 ms | 16.3 / 13.5 ms |
+| content_json 5 MB | 113 ms | 67 ms | 68 ms | 19.6 / 14.4 ms |
+| content_json 20 MB | 421 ms | 244 ms | 242 ms | 31.4 / 16.5 ms |
+| file 1 MiB | 27 ms | 15 ms | 15 ms | 16.3 / 12.9 ms |
+
+Main loop max during S3: A 34.8 ms (p99 6.3), B 6.2 ms. Reference: `JSON.parse` of the 20 MB blob on the
+renderer main thread would cost about 30 ms; the scenario does not parse it.
+
+**S4 flood** (consumer deliberately slow: 4 MiB/s for 50 MB, 8 MiB/s for 300 MB; 3 reps each)
+
+| Run | Input latency p50 / p95 / max | Long task | Proxy buffer (B, peak) | Renderer (Tab) peak | Total WS peak / end |
+| --- | --- | --- | --- | --- | --- |
+| A 50 MB | 9.9 / 18.2 / 23.4 ms | none | not accounted | 186 MiB | 686 / 664 MiB |
+| B 50 MB | 10.1 / 18.5 / 22.9 ms | none | 1.06 MiB | 237 MiB | 858 / 795 MiB |
+| A 300 MB | 9.2 / 17.0 / 20.2 ms | none | not accounted | **446 MiB** | **987** / 707 MiB |
+| B 300 MB | 9.4 / 17.4 / 20.7 ms | none | 1.06 MiB | 250 MiB | 874 / 768 MiB |
+
+In B, RAM is flat (renderer 250 MiB, utility 253 MiB) however long the flood runs. In A, renderer
+RAM follows the flood (186 MiB at 50 MB, 446 MiB at 300 MB); main stayed near 276-296 MiB and the
+UI stayed responsive because the main thread was not blocked, but the growth is unbounded and 300 MB
+already brings the total to 987 MiB.
+
+**S5 kill and resume**: A and B, all 3 reps: 20,000/20,000, 0 duplicates, 0 gaps, 2 reconnect
+attempts (one while the host was still down).
+
+**Main loop p99 (Electron main), every scenario**: A 5.9-6.4 ms except S0 (20.5); B 5.9-6.4 ms. Max
+spikes: A 19 ms (S1), 35 ms (S3), 10 ms (S4); B at most 8.4 ms. Utility loop p99 5.6-6.8 ms.
+
+**CPU** (average per process, percent of one core, over each run): A Browser 0.7-5 % (S5 reconnect 4.7),
+renderer 0.6-1.2 %; B Browser 0.2-0.3 %, utility 0.3-1 %, renderer 0.9-2.4 %. Idle is about 0.2 % everywhere.
+
+## 3b. Node-only harness (kept for reference)
+
+### 3b.1 Node-only harness (proxy halves, no Electron)
 
 Raw files: `results/node-*.json`. "A" = connect-node proxy in a child process that forwards decoded
 messages; "B" = raw relay in a child process with credit; "B-lead" = B with leading-edge flush.
@@ -90,7 +175,7 @@ and not a renderer number)
 | 10,000 | 16,820,940 (16.0 MiB) | 363 ms | 198 ms | 52-57 ms |
 
 B moved 16.8 MiB through a 1 MiB credit window; proxy buffer peaked at 1.0 MiB. First-window paint and
-long tasks: **không đo được**.
+long tasks: (Electron: see section 3).
 
 **S2 stream** (6 sessions x 3,000 chars/s, 12 s, 1,572 events, about 4.4 MB of stream bytes
 for 18,000 chars/s of new text)
@@ -101,7 +186,7 @@ for 18,000 chars/s of new text)
 | B (16 ms batching) | 15.8 ms | 17.2 ms | 20.2 ms | 5.8 / 0.8 ms | 2.3 % |
 | B-lead (leading edge) | about 0 ms | 0.4 ms | 15.1 ms | 5.8 / 0.8 ms | 2.7 % |
 
-Host to paint (p50/p95) and fps: **không đo được**. B stacks three frame-sized stages (utility
+Host to paint (p50/p95) and fps: (Electron: see section 3). B stacks three frame-sized stages (utility
 flush 16 ms, worker window push 16 ms, rAF up to 16.7 ms); with trailing batching that is a
 worst case near the 50 ms gate before decode time, which is why B-lead exists. It must be measured in
 Electron.
@@ -116,7 +201,7 @@ Electron.
 | file 1 MiB | 24 ms | 10 ms | |
 
 RSS during S3: A proxy 82 to 164 MiB, consumer 69 to 244 MiB; B proxy 88 to 165 MiB, consumer 91 to
-186 MiB. UI stall at 20 MB: **không đo được**. Reference cost, Node, same V8: `JSON.parse` of a 20 MB
+186 MiB. UI stall at 20 MB: (Electron: see section 3). Reference cost, Node, same V8: `JSON.parse` of a 20 MB
 string takes 45 ms (+8 ms UTF-8 decode); 5 MB takes 12 ms. Not a renderer number.
 
 **S4 flood** (consumer deliberately slow at 4 MiB/s for 50 MB, and 8 MiB/s for 300 MB)
@@ -130,7 +215,7 @@ string takes 45 ms (+8 ms UTF-8 decode); 5 MB takes 12 ms. Not a renderer number
 
 A reads the whole flood ahead of the consumer (RSS grows with the flood, roughly 2x its size across
 the two processes); B stays flat because the HTTP/2 stream is paused. UI input latency during the
-flood: **không đo được**.
+flood: (Electron: see section 3).
 
 **S5 kill and resume** (fakehost SIGKILLs itself after 6,000 events and is restarted; 20,000 events)
 
@@ -143,7 +228,7 @@ First B run exposed a real bug found by this scenario: a connection killed mid-s
 clean end because the Connect end-stream envelope was never checked. `PortClient` now turns an EOF
 without that envelope into `unavailable`.
 
-### 3.2 Real `fugue serve` (correctness only)
+### 3b.2 Real `fugue serve` (correctness only)
 
 `fugue serve` (repo `bin/fugue`) with a throwaway data dir, `bench/realhost-check.ts`:
 
@@ -154,39 +239,34 @@ without that envelope into `unavailable`.
   refused by the proxy (`not_allowlisted`) and never reached the host.
 * Not exercised on the real host: S1-S4 (it has no large session to subscribe to here).
 
-### 3.3 Not measured (needs a working Electron sandbox)
-
-S0 (MessagePort microbench) entirely; S1 first-window paint and long tasks; S2 host-to-paint and fps;
-S3 UI stall; S4 input latency; per-process RAM from `app.getAppMetrics()`; Electron main event loop
-p99; CPU per Electron process; the RAM share of the transport layer; the idle RAM baseline. The code
-for all of them exists (`src/renderer/scenarios.ts`, `src/main/index.ts`) but has never run, so treat it
-as untested. Untested risks that the first Electron run may expose: `contextBridge` copying of
-decoded messages in variant A (bigint support, deep-copy cost), whether `MessagePortMain` accepts an
-ArrayBuffer transfer list (S0 records the answer), CSP and `app://` worker loading.
-
 ## 4. Gates and recommendation
 
-"Partial" means the Node-only measurement is consistent with the gate but the gate itself is defined
-on Electron and is not proven.
+| Gate | A | B (16 ms trailing) | B-lead |
+| --- | --- | --- | --- |
+| Main loop p99 <= 10 ms, every scenario | pass in S1-S5 (5.9-6.4); **fail in S0** (20.5, synthetic 8 MiB bursts) | pass (5.9-6.4) | pass |
+| S1 10,000 items: first window <= 500 ms, no long task > 100 ms | pass: 422 ms, none | pass: 267 ms, none | pass: 250 ms, none |
+| S2 p95 host to paint <= 50 ms, 60 fps | pass: 24.5 ms, 60.1 fps | **fail: 52.9 ms**; 60.1 fps | pass: 46.6 ms (thin margin); 60.1 fps |
+| S3 no UI stall > 100 ms at 20 MB | pass: no long task, input max 31 ms (main loop max 35 ms) | pass: no long task, input max 17 ms | pass |
+| S4 proxy buffer <= 16 MiB | not accounted; renderer holds the read-ahead (446 MiB at 300 MB) | pass: 1.06 MiB | pass |
+| S4 RAM stable, input <= 100 ms | RAM **grows with the flood**; input p95 17 ms (pass) | RAM flat; input p95 17.4 ms (pass) | same as B |
+| S5 order, no loss, no duplicate | pass | pass | pass |
+| Total RAM within 1 GB at full load | pass but thin: peak 987 MiB (S4 300 MB), idle 586 | pass but thin: peak 974 MiB (S3); idle 706 | peak 976 MiB |
+| RAM caused by the transport layer | no extra process; renderer and main buffers grow with the flood | +120 MiB idle (utility process), up to +70 MiB under load | same |
 
-| Gate | A | B |
-| --- | --- | --- |
-| Main event loop p99 <= 10 ms, all scenarios | partial: proxy raw p99 14.9 ms in S1 (net 9.9), max 15-20 ms in S1/S3/S5 | partial: proxy raw p99 5.8-6.9 ms (net 0.8-1.9), max 10.4 ms; Electron main is off the data path by construction but not measured |
-| S1 10,000 items: first window <= 500 ms, no long task > 100 ms | không đo được (full 16.8 MB decode lands on the UI thread) | không đo được (decode is off the UI thread by design) |
-| S2 p95 host-to-paint <= 50 ms, 60 fps | không đo được (host-to-received p95 1.1 ms) | không đo được (host-to-received p95 17.2 ms trailing, 0.4 ms leading) |
-| S3 no UI stall > 100 ms at 20 MB | không đo được | không đo được |
-| S4 proxy buffer <= 16 MiB | fail by design: no flow control, RSS follows the flood (443 MiB proxy for 300 MB) | pass in Node: 1.06 MiB peak, flat RSS |
-| S4 RAM stable, input latency <= 100 ms | RAM: fail (grows with flood); input latency: không đo được | RAM: pass in Node; input latency: không đo được |
-| S5 order, no loss, no duplicate | pass (Node) | pass (Node) |
-| Total app RAM within 1 GB, transport share | không đo được | không đo được |
+**Recommendation: B with leading-edge flush (B-lead), by a small margin, and only for the stated
+risk.** The Electron numbers do not show A failing on the daily-loop loads (S1, S2, S3, S5): it is
+in fact faster to paint (24.5 vs 46.6 ms p95) and 120 MiB lighter at idle. B-lead is chosen because the
+worry is the host pushing too much: A has no bound on buffering (renderer RAM 186 to 446 MiB as the flood
+goes from 50 to 300 MB, and it reached 987 MiB), its Electron main lost the 10 ms gate under bursts
+of 8 MiB messages and spiked to 35 ms on a 20 MB blob, and large messages arrive 1.7x slower
+(421 vs 244 ms). B-lead keeps the renderer, utility and main flat and takes main off the data path.
+Costs to accept: +120 MiB idle, and p95 host to paint with only 3.4 ms of headroom. Trailing 16 ms
+batching is rejected (fails S2). The alternative is A plus host changes 1-3 in section 5 (tail snapshot,
+delta coalescing, SendMaxBytes) plus a renderer ack in A's IPC; that would bound A's buffering at lower
+RAM and is a legitimate choice if +120 MiB matters more than a hard bound.
 
-**Recommendation: B (utilityProcess + MessageChannelMain + worker decode + credit), provisionally.**
-The measured, Electron-independent reasons: the only variant whose buffering is bounded under a slow
-consumer (S4), consistently lower proxy event-loop delay and CPU, and 2x faster large-message receive
-(S1, S3). The unmeasured reasons it must still pass: the three stacked 16 ms stages must stay under the
-50 ms host-to-paint gate (use the leading-edge flush, `FLUSH_MODE=leading`, if not), and the
-worker-to-UI window push must not itself create long tasks. Do not treat B as validated until
-section 6 is done.
+Not measured: Vulkan/x11 workaround; runs longer than 40 s; a multi-GB flood; real-host S1-S4
+(the real host has no large session here); packaged (non-dev) Electron; other display scales.
 
 ## 5. Host changes needed (proposals only, nothing in `internal/`, `pkg/`, `proto/` was touched)
 
@@ -206,11 +286,13 @@ cd desktop-spike
 bun install
 bun run scripts/gen.sh                       # only if protos change
 (cd fakehost && go build -o ../bin-fakehost .)
-# Electron: needs a working Chromium sandbox first, either
+# Electron needs a working Chromium sandbox: chrome-sandbox must be root:root 4755, or an AppArmor profile; never --no-sandbox. e.g.
 #   sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 # or an AppArmor profile allowing user namespaces for this binary.
 bun run bench -- --variant=B --scenario=S1            # also A, S0..S5
 bun run bench -- --variant=B --scenario=S2 --p.dur=15
+FLUSH_MODE=leading bun run bench -- --variant=B --scenario=S2
+./scripts/matrix.sh && python3 scripts/aggregate.py     # 3 reps of everything
 # Node-only (works everywhere):
 bun run bench:node -- --variant=B --scenario=S4 --mb=300 --rate=8
 FLUSH_MODE=leading bun run bench:node -- --variant=B --scenario=S2
@@ -228,11 +310,11 @@ and CPU from `app.getAppMetrics()`; the utility reports its own loop delay and b
 | Renderer calls an arbitrary service or method (vault, shutdown, heavy slot) | Allowlist of 5 procedures with kind (unary or stream) and request size limit, enforced in the proxy (utility for B, main for A), never in the renderer. `Hello`, `Shutdown`, `AcquireHeavySlot` are not listed | tested (`allowlist.test.ts`; real host check refused Shutdown and Hello) |
 | Renderer sends Hello with another client kind | Proxy sends Hello itself with a fixed kind `app`; renderer Hello is refused | tested on real host |
 | Authorization in the client | Not done: the host still decides (AGENTS.md); the allowlist only narrows the surface | by design |
-| Who holds the port / port leaks to another frame or window | Main creates a `MessageChannelMain` only on request from the top frame of the one window whose URL starts with `app://app/` (`trusted()`); the preload posts it once to its own window; the page moves it into the worker. Re-attach in the utility closes the previous port and cancels its streams, so a leaked or stale port is dead | implemented, not run |
-| Page script grabbing the port from the window message | Only possible for code already running in the page; CSP `script-src 'self'`, `connect-src 'none'`, no inline script, `will-navigate` blocked, window open denied, permissions denied, no iframes (`frame-ancestors 'none'`) | implemented, not run |
-| Renderer has Node or the socket | `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`; renderer never sees a path or fd; preload exposes fixed functions, not `ipcRenderer` | implemented, not run (Electron unavailable) |
+| Who holds the port / port leaks to another frame or window | Main creates a `MessageChannelMain` only on request from the top frame of the one window whose URL starts with `app://app/` (`trusted()`); the preload posts it once to its own window; the page moves it into the worker. Re-attach in the utility closes the previous port and cancels its streams, so a leaked or stale port is dead | implemented; ran under Electron (port flow worked in B S0-S5) |
+| Page script grabbing the port from the window message | The preload posts with the exact origin `app://app`, not `*`. Only possible for code already running in the page; CSP `script-src 'self'`, `connect-src 'none'`, no inline script, `will-navigate` blocked, window open denied, permissions denied, no iframes (`frame-ancestors 'none'`) | implemented; ran under Electron (port flow worked in B S0-S5) |
+| Renderer has Node or the socket | `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`; renderer never sees a path or fd; preload exposes fixed functions, not `ipcRenderer` | implemented; ran with those settings in every Electron run |
 | Resource exhaustion from the renderer | Max 64 concurrent streams, bounded request sizes, 64 MiB per envelope cap, credit window, HTTP/2 connection window 4 MiB | tested in Node |
 | Untrusted socket (planted path) | Not done: the Go client's `DialTrusted` (private dir, owner, mode, peer uid) is not ported. To do before any real use | open |
-| IPC trust in variant A | `ipcMain` handlers check `senderFrame` is the main frame at `app://app/` | implemented, not run |
+| IPC trust in variant A | `ipcMain` handlers check `senderFrame` is the main frame at `app://app/` | implemented; ran under Electron (port flow worked in B S0-S5) |
 | Bench hooks in production | `S0` attach in the utility is gated by `FUGUE_SPIKE_BENCH=1`; the `bench:*` and `s0:*` IPC channels must not ship | spike only |
 | Secrets in logs | The proxy logs nothing and never parses payloads (B); allowlisted calls carry no secrets in the spike | by design |

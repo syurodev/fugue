@@ -1,0 +1,260 @@
+{
+ "variant": "B",
+ "flushMode": "leading",
+ "scenario": "S0",
+ "params": {},
+ "electron": "45.4.1",
+ "chrome": "156.0.8078.100",
+ "node": "24.22.3",
+ "result": {
+  "runs": [
+   {
+    "path": "utility->worker",
+    "size": 1024,
+    "transfer": false,
+    "count": 20000,
+    "msgPerSec": 173160,
+    "MBps": 169
+   },
+   {
+    "path": "utility->worker",
+    "size": 1024,
+    "transfer": true,
+    "unsupported": "Port at index 0 is not a valid port"
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 1024,
+    "transfer": false,
+    "count": 20000,
+    "msgPerSec": 325203,
+    "MBps": 318
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 1024,
+    "transfer": true,
+    "count": 20000,
+    "msgPerSec": 344234,
+    "MBps": 336
+   },
+   {
+    "path": "utility->worker",
+    "size": 65536,
+    "transfer": false,
+    "count": 4096,
+    "msgPerSec": 14071,
+    "MBps": 879
+   },
+   {
+    "path": "utility->worker",
+    "size": 65536,
+    "transfer": true,
+    "unsupported": "Port at index 0 is not a valid port"
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 65536,
+    "transfer": false,
+    "count": 4096,
+    "msgPerSec": 20750,
+    "MBps": 1297
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 65536,
+    "transfer": true,
+    "count": 4096,
+    "msgPerSec": 119417,
+    "MBps": 7464
+   },
+   {
+    "path": "utility->worker",
+    "size": 1048576,
+    "transfer": false,
+    "count": 256,
+    "msgPerSec": 1027,
+    "MBps": 1027
+   },
+   {
+    "path": "utility->worker",
+    "size": 1048576,
+    "transfer": true,
+    "unsupported": "Port at index 0 is not a valid port"
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 1048576,
+    "transfer": false,
+    "count": 256,
+    "msgPerSec": 1730,
+    "MBps": 1730
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 1048576,
+    "transfer": true,
+    "count": 256,
+    "msgPerSec": 102400,
+    "MBps": 102400
+   },
+   {
+    "path": "utility->worker",
+    "size": 8388608,
+    "transfer": false,
+    "count": 32,
+    "msgPerSec": 122,
+    "MBps": 974
+   },
+   {
+    "path": "utility->worker",
+    "size": 8388608,
+    "transfer": true,
+    "unsupported": "Port at index 0 is not a valid port"
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 8388608,
+    "transfer": false,
+    "count": 32,
+    "msgPerSec": 246,
+    "MBps": 1971
+   },
+   {
+    "path": "worker->ui-thread",
+    "size": 8388608,
+    "transfer": true,
+    "count": 32,
+    "msgPerSec": 24615,
+    "MBps": 196923
+   }
+  ]
+ },
+ "idleBaseline": {
+  "mainLoopDelayMs": {
+   "p50": 5.181439,
+   "p99": 13.066239,
+   "max": 77.201407
+  },
+  "totalWorkingSetMiB": {
+   "start": 700,
+   "max": 708,
+   "end": 707
+  },
+  "perType": {
+   "Browser": {
+    "startMiB": 239,
+    "maxMiB": 240,
+    "endMiB": 239,
+    "avgCpuPct": 0.2
+   },
+   "GPU": {
+    "startMiB": 164,
+    "maxMiB": 164,
+    "endMiB": 163,
+    "avgCpuPct": 0
+   },
+   "Utility": {
+    "startMiB": 193,
+    "maxMiB": 194,
+    "endMiB": 194,
+    "avgCpuPct": 0.1
+   },
+   "Tab": {
+    "startMiB": 104,
+    "maxMiB": 111,
+    "endMiB": 111,
+    "avgCpuPct": 0.2
+   }
+  },
+  "wallSeconds": 2.804
+ },
+ "main": {
+  "mainLoopDelayMs": {
+   "p50": 5.156863,
+   "p99": 6.090751,
+   "max": 6.217727
+  },
+  "totalWorkingSetMiB": {
+   "start": 827,
+   "max": 1007,
+   "end": 984
+  },
+  "perType": {
+   "Browser": {
+    "startMiB": 239,
+    "maxMiB": 240,
+    "endMiB": 240,
+    "avgCpuPct": 0.2
+   },
+   "GPU": {
+    "startMiB": 163,
+    "maxMiB": 163,
+    "endMiB": 163,
+    "avgCpuPct": 0
+   },
+   "Utility": {
+    "startMiB": 207,
+    "maxMiB": 207,
+    "endMiB": 200,
+    "avgCpuPct": 4.7
+   },
+   "Tab": {
+    "startMiB": 218,
+    "maxMiB": 401,
+    "endMiB": 382,
+    "avgCpuPct": 11
+   }
+  },
+  "wallSeconds": 1.889,
+  "memorySeries": [
+   {
+    "t": 201,
+    "totalMiB": 827,
+    "byType": {
+     "Browser": 239,
+     "GPU": 163,
+     "Utility": 207,
+     "Tab": 218
+    },
+    "cpu": {
+     "Browser": 0.3329338127580237,
+     "GPU": 0,
+     "Utility": 3.3276364197826656,
+     "Tab": 12.980321832102533
+    }
+   },
+   {
+    "t": 1202,
+    "totalMiB": 866,
+    "byType": {
+     "Browser": 240,
+     "GPU": 163,
+     "Utility": 206,
+     "Tab": 257
+    },
+    "cpu": {
+     "Browser": 0,
+     "GPU": 0,
+     "Utility": 2.9992202027472854,
+     "Tab": 9.330011849115047
+    }
+   }
+  ]
+ },
+ "utility": {
+  "t": "stats",
+  "stats": {
+   "bufferedBytesMax": 0,
+   "bytesIn": 0,
+   "bytesOut": 0,
+   "flushes": 0,
+   "pauses": 0,
+   "rejected": 0,
+   "loopDelayP99Ms": 5.734399,
+   "loopDelayMaxMs": 275.775487,
+   "openStreams": 0
+  },
+  "rss": 124289024
+ }
+}

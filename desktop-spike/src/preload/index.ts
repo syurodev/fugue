@@ -11,7 +11,7 @@ let chunkCb: () => void = () => {};
 ipcRenderer.on("s0:chunk", () => chunkCb());
 
 ipcRenderer.on("rpc-port", (e, purpose: string) => {
-  window.postMessage({ t: "fugue-port", purpose }, "*", [...e.ports]);
+  window.postMessage({ t: "fugue-port", purpose }, "app://app", [...e.ports]);
 });
 
 contextBridge.exposeInMainWorld("fugue", {
@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("fugue", {
     onStream: (cb: typeof streamCb) => void (streamCb = cb),
   },
   requestPort: (purpose: string) => ipcRenderer.send("rpc-port:request", purpose),
+  start: () => ipcRenderer.invoke("bench:start"),
   report: (json: string) => ipcRenderer.invoke("bench:report", json),
   s0: {
     echo: (b: Uint8Array) => ipcRenderer.invoke("s0:echo", b),

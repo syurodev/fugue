@@ -11,7 +11,7 @@ const variant = arg("variant", "B");
 const scenario = arg("scenario", "S1");
 const root = process.cwd();
 const sock = `/tmp/fugue-spike-electron-${process.pid}.sock`;
-const out = path.join(root, "results", `electron-${variant}-${scenario}.json`);
+const out = path.join(root, "results", `electron-${variant}${process.env.FLUSH_MODE === "leading" ? "lead" : ""}-${scenario}${arg("tag", "")}.json`);
 const extra = process.argv.filter((a) => a.startsWith("--p."));
 mkdirSync(path.join(root, "results"), { recursive: true });
 
@@ -35,7 +35,7 @@ await new Promise((r) => setTimeout(r, 400));
 
 const electronBin = (await import("electron")).default as unknown as string;
 if (!existsSync(electronBin)) throw new Error("electron binary missing; run `bun install`");
-const el = spawn(electronBin, ["dist/main/index.js", `--variant=${variant}`, `--scenario=${scenario}`, `--socket=${sock}`, `--out=${out}`, ...extra], { stdio: "inherit", cwd: root });
+const el = spawn(electronBin, ["." , `--variant=${variant}`, `--scenario=${scenario}`, `--socket=${sock}`, `--out=${out}`, ...extra], { stdio: "inherit", cwd: root });
 children.add(el);
 const code = await new Promise<number | null>((r) => el.once("exit", r));
 kill();
