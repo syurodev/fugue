@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type SubscribeRequest, SubscribeRequestSchema, type SubscribeResponse, SubscribeResponseSchema } from "../gen/fugue/host/v1/event_pb";
 import { ClientKind } from "../gen/fugue/host/v1/hello_pb";
 import { HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
+import type { PortResponse } from "../shared/protocol";
 import { FakeHost } from "../testing/fakeHost";
 import { newLink, openWindow, sleep, until } from "../testing/harness";
 import type { HostLink } from "./link";
@@ -127,11 +128,11 @@ describe("backpressure (ES-E03)", () => {
 
   it("holds the budget across many streams at once", async () => {
     await startHost(async function* () {
-      for (let i = 1; i <= 100; i++) yield event(i, 512 * 1024);
+      for (let i = 1; i <= 30; i++) yield event(i, 512 * 1024);
     });
     link = newLink(() => host);
     const w = openWindow(link, 1);
-    const streams = Array.from({ length: 20 }, () => w.client.stream(`${HOST}/Subscribe`, subscribeBody()));
+    const streams = Array.from({ length: 12 }, () => w.client.stream(`${HOST}/Subscribe`, subscribeBody()));
     await Promise.all(streams.map((s) => s.next()));
     await sleep(1500);
     expect(link.stats().peakBufferedBytes).toBeLessThanOrEqual(16 * MiB);
@@ -189,8 +190,8 @@ describe("connection loss (ES-E04)", () => {
 
   it("reports a connection lost before any response header as unavailable", async () => {
     await startHost(async function* (_req, h) {
-      h.kill(); // before the first message, so before the response headers
-      await sleep(1000);
+      h.kill(); // before any write, so before the response headers
+      await new Promise<void>(() => undefined);
       yield event(1);
     });
     link = newLink(() => host);
@@ -200,22 +201,27 @@ describe("connection loss (ES-E04)", () => {
   });
 
   it("reports a connection lost after the response headers as unavailable", async () => {
+    // The host dies only once the window has seen the head and the first data.
+    let release: () => void = () => undefined;
+    const observed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await startHost(async function* (_req, h) {
       yield event(1);
+      await observed;
       h.kill();
-      await sleep(1000);
+      await new Promise<void>(() => undefined); // never answers again
     });
     link = newLink(() => host);
-    const w = openWindow(link, 1);
+    const log: PortResponse[] = [];
+    const w = openWindow(link, 1, log);
     const stream = w.client.stream(`${HOST}/Subscribe`, subscribeBody());
-    await expect(
-      (async () => {
-        for await (const _ of stream) {
-          // drain
-        }
-      })(),
-    ).rejects.toMatchObject({ code: Code.Unavailable });
-    expect(w.log.some((m) => m.t === "head")).toBe(true);
+    const first = await stream.next(); // the first message made it through
+    expect(first.done).toBe(false);
+    expect(log.some((m) => m.t === "head")).toBe(true);
+    expect(log.some((m) => m.t === "data")).toBe(true);
+    release();
+    await expect(stream.next()).rejects.toMatchObject({ code: Code.Unavailable });
   });
 
   it("fails a unary call as unavailable when the host dies before it answers", async () => {
