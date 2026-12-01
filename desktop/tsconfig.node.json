@@ -15,5 +15,5 @@
     "noEmit": true,
     "composite": false
   },
-  "include": ["src/main", "src/hostlink", "src/shared", "src/gen", "src/testing", "*.config.ts", "*.config.mts"]
+  "include": ["src/main", "src/hostlink", "src/shared", "src/gen", "src/testing", "e2e", "*.config.ts", "*.config.mts"]
 }
