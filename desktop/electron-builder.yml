@@ -13,7 +13,18 @@ linux:
   category: Development
   maintainer: Fugue
 deb:
-  # TODO(FUG-137): an after-install script must make chrome-sandbox root-owned
-  # with mode 4755 (or install an AppArmor profile) so the sandbox runs on
-  # Ubuntu 24.04 and later without --no-sandbox (desktop-shell §6, ES-E05).
+  # chrome-sandbox root:root 4755 so the sandbox runs on Ubuntu 24.04 and later
+  # with the sandbox left on (desktop-shell section 6, ES-E05).
+  afterInstall: build/linux/postinst.sh
   depends: []
+# Electron Fuses, flipped at packaging time (ES-04). Cookie encryption and the
+# asar integrity check are on; the Node entry points an attacker could use to
+# run code in the app's name are off.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false

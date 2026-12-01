@@ -8,6 +8,7 @@ import type { PortResponse } from "../shared/protocol";
 import { FakeHost } from "../testing/fakeHost";
 import { newLink, openWindow, sleep, until } from "../testing/harness";
 import type { HostLink } from "./link";
+import { UntrustedHostError } from "./socket";
 
 const HOST = "/fugue.host.v1.HostService";
 const MiB = 1024 * 1024;
@@ -62,6 +63,21 @@ describe("connection and Hello", () => {
     });
     const w = openWindow(link, 1);
     await expect(w.client.unary(`${HOST}/HostStatus`, statusBody)).rejects.toMatchObject({ code: Code.Unavailable });
+  });
+});
+
+describe("untrusted socket (ES-E02)", () => {
+  it("refuses the connection and sends no byte when the trust check fails", async () => {
+    await startHost();
+    let dialled = 0;
+    link = newLink(() => {
+      dialled++;
+      throw new UntrustedHostError("not_private_socket", "test");
+    });
+    const w = openWindow(link, 1);
+    await expect(w.client.unary(`${HOST}/HostStatus`, statusBody)).rejects.toMatchObject({ code: Code.Unavailable });
+    expect(dialled).toBe(1);
+    expect(host.hellos).toHaveLength(0);
   });
 });
 

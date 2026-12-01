@@ -291,6 +291,21 @@ func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
 	if strings.Contains(desktop, "--no-frozen-lockfile") || strings.Contains(desktop, "--no-sandbox") {
 		t.Error("desktop.yml weakens the lockfile or the sandbox")
 	}
+	// The macOS job runs only the platform-dependent tests, no build.
+	_, macJob, ok := strings.Cut(desktop, "  desktop-macos:")
+	if !ok {
+		t.Fatal("desktop.yml has no desktop (macos-latest) job")
+	}
+	for _, want := range []string{"name: desktop (macos-latest)", "runs-on: " + osMacOS, "needs.changes.outputs.desktop == 'true'", "bun install --frozen-lockfile", "bun run test:platform"} {
+		if !strings.Contains(macJob, want) {
+			t.Errorf("the desktop macOS job lacks %q", want)
+		}
+	}
+	for _, banned := range []string{"bun run build", "bun run package", "bun run typecheck", "bun run test\n"} {
+		if strings.Contains(macJob, banned) {
+			t.Errorf("the desktop macOS job runs %q; it only runs the platform tests", banned)
+		}
+	}
 }
 
 // The package manager settings that keep the npm supply chain closed

@@ -20,6 +20,16 @@ export interface FakeHostOptions {
   subscribe?: (req: SubscribeRequest, host: FakeHost) => AsyncIterable<SubscribeResponse>;
 }
 
+/**
+ * A directory for a unix socket. sun_path holds 104 bytes on macOS (108 on
+ * Linux) and os.tmpdir() there is /var/folders/... or a long $TMPDIR, so when
+ * a socket under it would not fit with room to spare, /tmp is used instead.
+ */
+export function shortTmpDir(): string {
+  const dir = os.tmpdir();
+  return Buffer.byteLength(path.join(dir, "fh-XXXXXX", "s")) <= 80 ? dir : "/tmp";
+}
+
 export class FakeHost {
   readonly hellos: ClientKind[] = [];
   shutdowns = 0;
@@ -39,7 +49,7 @@ export class FakeHost {
   }
 
   static async start(options: FakeHostOptions = {}): Promise<FakeHost> {
-    const socketPath = options.socketPath ?? path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fh-")), "s");
+    const socketPath = options.socketPath ?? path.join(fs.mkdtempSync(path.join(shortTmpDir(), "fh-")), "s");
     fs.rmSync(socketPath, { force: true });
     let host: FakeHost;
     const impl: Partial<ServiceImpl<typeof HostService>> = {

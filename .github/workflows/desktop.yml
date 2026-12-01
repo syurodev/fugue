@@ -67,3 +67,27 @@ jobs:
         run: bun run test
       - name: build
         run: bun run build
+
+  # Only the tests that depend on the platform (socket trust, data directory,
+  # the hostlink against a real unix socket: `*.platform.test.ts`), because the
+  # owner's daily client is macOS. No typecheck, build or package here.
+  desktop-macos:
+    name: desktop (macos-latest)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: platform tests
+        run: bun run test:platform
