@@ -1,0 +1,51 @@
+{
+ "variant": "B",
+ "scenario": "S1",
+ "harness": "node-only (no Electron)",
+ "runs": [
+  {
+   "items": 2000,
+   "snapshotBytes": 3335861,
+   "decodedItems": 2000,
+   "subscribeToSnapshotReceivedMs": 74,
+   "consumerDecodeMs": 19
+  },
+  {
+   "items": 10000,
+   "snapshotBytes": 16820940,
+   "decodedItems": 10000,
+   "subscribeToSnapshotReceivedMs": 198,
+   "consumerDecodeMs": 57
+  }
+ ],
+ "proxyLoopDelayP99Ms": 5.84,
+ "proxyLoopDelayMaxMs": 5.91,
+ "harnessLoopDelayP99Ms": 58.46,
+ "harnessLoopDelayMaxMs": 58.46,
+ "proxyStats": {
+  "bufferedBytesMax": 1048576,
+  "bytesIn": 20156873,
+  "bytesOut": 20156873,
+  "flushes": 309,
+  "pauses": 217,
+  "rejected": 0,
+  "loopDelayP99Ms": 5.844991,
+  "loopDelayMaxMs": 5.910527,
+  "openStreams": 0
+ },
+ "proxyCpuPct": 28.6,
+ "harnessCpuPct": 82.8,
+ "proxyRssStartMiB": 69,
+ "proxyRssMaxMiB": 69,
+ "proxyRssEndMiB": 69,
+ "harnessRssStartMiB": 91,
+ "harnessRssMaxMiB": 91,
+ "harnessRssEndMiB": 91,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 69,
+   "harness": 91
+  }
+ ]
+}

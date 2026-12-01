@@ -1,0 +1,66 @@
+{
+ "variant": "A",
+ "scenario": "S5",
+ "harness": "node-only (no Electron)",
+ "expected": 20000,
+ "received": 20000,
+ "reconnects": 2,
+ "duplicates": 0,
+ "gaps": 0,
+ "snapshots": 1,
+ "ok": true,
+ "proxyLoopDelayP99Ms": 6.84,
+ "proxyLoopDelayMaxMs": 15.02,
+ "harnessLoopDelayP99Ms": 6,
+ "harnessLoopDelayMaxMs": 6.1,
+ "proxyCpuPct": 28.3,
+ "harnessCpuPct": 6.6,
+ "proxyRssStartMiB": 61,
+ "proxyRssMaxMiB": 197,
+ "proxyRssEndMiB": 197,
+ "harnessRssStartMiB": 60,
+ "harnessRssMaxMiB": 76,
+ "harnessRssEndMiB": 76,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 61,
+   "harness": 60
+  },
+  {
+   "t": 1202,
+   "proxy": 104,
+   "harness": 62
+  },
+  {
+   "t": 2203,
+   "proxy": 124,
+   "harness": 65
+  },
+  {
+   "t": 3205,
+   "proxy": 133,
+   "harness": 66
+  },
+  {
+   "t": 4206,
+   "proxy": 142,
+   "harness": 71
+  },
+  {
+   "t": 5205,
+   "proxy": 148,
+   "harness": 75
+  },
+  {
+   "t": 6205,
+   "proxy": 167,
+   "harness": 75
+  },
+  {
+   "t": 7205,
+   "proxy": 188,
+   "harness": 76
+  }
+ ]
+}

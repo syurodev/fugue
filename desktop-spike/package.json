@@ -1,0 +1,35 @@
+{
+  "name": "fugue-desktop-spike",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Throwaway spike: Electron to host transport. Never merged.",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "gen": "bun run scripts/gen.sh",
+    "build": "bun run scripts/build.ts",
+    "bench": "bun run scripts/build.ts && bun run bench/run.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test src",
+    "bench:node": "bun run scripts/build.ts --harness && node dist/bench-node-harness.js"
+  },
+  "trustedDependencies": [
+    "electron"
+  ],
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@connectrpc/connect": "2.3.0",
+    "@connectrpc/connect-node": "2.3.0",
+    "@tanstack/react-virtual": "3.14.27",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/bun": "1.3.0",
+    "@types/node": "24.0.0",
+    "@types/react": "19.2.0",
+    "@types/react-dom": "19.2.0",
+    "electron": "45.4.1",
+    "typescript": "5.9.3"
+  }
+}

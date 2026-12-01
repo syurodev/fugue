@@ -1,0 +1,4 @@
+[install]
+linker = "hoisted"
+# seconds: refuse package versions published less than 7 days ago
+minimumReleaseAge = 604800

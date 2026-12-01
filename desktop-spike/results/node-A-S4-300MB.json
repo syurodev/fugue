@@ -1,0 +1,176 @@
+{
+ "variant": "A",
+ "flushMode": "trailing16ms",
+ "scenario": "S4",
+ "harness": "node-only (no Electron)",
+ "rateMiBs": 8,
+ "receivedBytes": 315072000,
+ "totalBytes": 314572800,
+ "messages": 9600,
+ "durationMs": 30057,
+ "proxyBufferedBytesMax": "not accounted in A (no queue accounting; see RSS)",
+ "proxyLoopDelayP99Ms": 6.22,
+ "proxyLoopDelayMaxMs": 13.65,
+ "harnessLoopDelayP99Ms": 6.37,
+ "harnessLoopDelayMaxMs": 7.34,
+ "proxyCpuPct": 14.1,
+ "harnessCpuPct": 4.1,
+ "proxyRssStartMiB": 100,
+ "proxyRssMaxMiB": 443,
+ "proxyRssEndMiB": 443,
+ "harnessRssStartMiB": 75,
+ "harnessRssMaxMiB": 344,
+ "harnessRssEndMiB": 344,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 100,
+   "harness": 75
+  },
+  {
+   "t": 1199,
+   "proxy": 202,
+   "harness": 156
+  },
+  {
+   "t": 2199,
+   "proxy": 297,
+   "harness": 230
+  },
+  {
+   "t": 3200,
+   "proxy": 387,
+   "harness": 305
+  },
+  {
+   "t": 4200,
+   "proxy": 443,
+   "harness": 340
+  },
+  {
+   "t": 5200,
+   "proxy": 443,
+   "harness": 340
+  },
+  {
+   "t": 6201,
+   "proxy": 443,
+   "harness": 340
+  },
+  {
+   "t": 7202,
+   "proxy": 443,
+   "harness": 340
+  },
+  {
+   "t": 8202,
+   "proxy": 443,
+   "harness": 340
+  },
+  {
+   "t": 9203,
+   "proxy": 443,
+   "harness": 340
+  },
+  {
+   "t": 10204,
+   "proxy": 443,
+   "harness": 341
+  },
+  {
+   "t": 11205,
+   "proxy": 443,
+   "harness": 341
+  },
+  {
+   "t": 12207,
+   "proxy": 443,
+   "harness": 342
+  },
+  {
+   "t": 13207,
+   "proxy": 443,
+   "harness": 342
+  },
+  {
+   "t": 14207,
+   "proxy": 443,
+   "harness": 343
+  },
+  {
+   "t": 15207,
+   "proxy": 443,
+   "harness": 343
+  },
+  {
+   "t": 16210,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 17210,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 18211,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 19211,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 20211,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 21212,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 22212,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 23214,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 24214,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 25214,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 26214,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 27215,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 28216,
+   "proxy": 443,
+   "harness": 344
+  },
+  {
+   "t": 29218,
+   "proxy": 443,
+   "harness": 344
+  }
+ ]
+}

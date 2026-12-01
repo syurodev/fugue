@@ -1,0 +1,192 @@
+{
+ "variant": "B",
+ "flushMode": "trailing16ms",
+ "scenario": "S4",
+ "harness": "node-only (no Electron)",
+ "rateMiBs": 8,
+ "receivedBytes": 315072000,
+ "totalBytes": 314572800,
+ "messages": 9600,
+ "durationMs": 30753,
+ "proxyBufferedBytesMax": 1113777,
+ "proxyLoopDelayP99Ms": 6.05,
+ "proxyLoopDelayMaxMs": 7,
+ "harnessLoopDelayP99Ms": 5.99,
+ "harnessLoopDelayMaxMs": 23.02,
+ "proxyStats": {
+  "bufferedBytesMax": 1113777,
+  "bytesIn": 315350287,
+  "bytesOut": 315350287,
+  "flushes": 4801,
+  "pauses": 4785,
+  "rejected": 0,
+  "loopDelayP99Ms": 6.045695,
+  "loopDelayMaxMs": 6.995967,
+  "openStreams": 0
+ },
+ "proxyCpuPct": 4.9,
+ "harnessCpuPct": 5,
+ "proxyRssStartMiB": 69,
+ "proxyRssMaxMiB": 164,
+ "proxyRssEndMiB": 163,
+ "harnessRssStartMiB": 66,
+ "harnessRssMaxMiB": 129,
+ "harnessRssEndMiB": 128,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 69,
+   "harness": 66
+  },
+  {
+   "t": 1201,
+   "proxy": 91,
+   "harness": 81
+  },
+  {
+   "t": 2201,
+   "proxy": 96,
+   "harness": 85
+  },
+  {
+   "t": 3201,
+   "proxy": 122,
+   "harness": 86
+  },
+  {
+   "t": 4202,
+   "proxy": 138,
+   "harness": 87
+  },
+  {
+   "t": 5202,
+   "proxy": 139,
+   "harness": 90
+  },
+  {
+   "t": 6202,
+   "proxy": 156,
+   "harness": 88
+  },
+  {
+   "t": 7202,
+   "proxy": 156,
+   "harness": 90
+  },
+  {
+   "t": 8202,
+   "proxy": 158,
+   "harness": 90
+  },
+  {
+   "t": 9202,
+   "proxy": 156,
+   "harness": 91
+  },
+  {
+   "t": 10202,
+   "proxy": 157,
+   "harness": 91
+  },
+  {
+   "t": 11203,
+   "proxy": 158,
+   "harness": 91
+  },
+  {
+   "t": 12204,
+   "proxy": 158,
+   "harness": 91
+  },
+  {
+   "t": 13205,
+   "proxy": 163,
+   "harness": 109
+  },
+  {
+   "t": 14204,
+   "proxy": 163,
+   "harness": 110
+  },
+  {
+   "t": 15205,
+   "proxy": 163,
+   "harness": 121
+  },
+  {
+   "t": 16206,
+   "proxy": 163,
+   "harness": 121
+  },
+  {
+   "t": 17206,
+   "proxy": 163,
+   "harness": 125
+  },
+  {
+   "t": 18206,
+   "proxy": 163,
+   "harness": 125
+  },
+  {
+   "t": 19207,
+   "proxy": 163,
+   "harness": 127
+  },
+  {
+   "t": 20206,
+   "proxy": 163,
+   "harness": 128
+  },
+  {
+   "t": 21209,
+   "proxy": 163,
+   "harness": 128
+  },
+  {
+   "t": 22209,
+   "proxy": 164,
+   "harness": 128
+  },
+  {
+   "t": 23209,
+   "proxy": 164,
+   "harness": 128
+  },
+  {
+   "t": 24209,
+   "proxy": 163,
+   "harness": 128
+  },
+  {
+   "t": 25209,
+   "proxy": 163,
+   "harness": 128
+  },
+  {
+   "t": 26211,
+   "proxy": 164,
+   "harness": 128
+  },
+  {
+   "t": 27211,
+   "proxy": 164,
+   "harness": 128
+  },
+  {
+   "t": 28211,
+   "proxy": 164,
+   "harness": 129
+  },
+  {
+   "t": 29212,
+   "proxy": 163,
+   "harness": 129
+  },
+  {
+   "t": 30213,
+   "proxy": 163,
+   "harness": 128
+  }
+ ]
+}

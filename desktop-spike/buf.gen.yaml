@@ -1,0 +1,5 @@
+version: v2
+plugins:
+  - local: desktop-spike/node_modules/.bin/protoc-gen-es
+    out: desktop-spike/src/gen
+    opt: target=ts

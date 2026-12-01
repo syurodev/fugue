@@ -1,0 +1,85 @@
+{
+ "variant": "A",
+ "scenario": "S4",
+ "harness": "node-only (no Electron)",
+ "rateMiBs": 4,
+ "receivedBytes": 52512000,
+ "totalBytes": 52428800,
+ "messages": 1600,
+ "durationMs": 11445,
+ "proxyBufferedBytesMax": "not accounted in A (no queue accounting; see RSS)",
+ "proxyLoopDelayP99Ms": 6.27,
+ "proxyLoopDelayMaxMs": 15.01,
+ "harnessLoopDelayP99Ms": 6.34,
+ "harnessLoopDelayMaxMs": 7.73,
+ "proxyCpuPct": 7.9,
+ "harnessCpuPct": 2.6,
+ "proxyRssStartMiB": 98,
+ "proxyRssMaxMiB": 158,
+ "proxyRssEndMiB": 158,
+ "harnessRssStartMiB": 74,
+ "harnessRssMaxMiB": 113,
+ "harnessRssEndMiB": 113,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 98,
+   "harness": 74
+  },
+  {
+   "t": 1200,
+   "proxy": 158,
+   "harness": 111
+  },
+  {
+   "t": 2202,
+   "proxy": 158,
+   "harness": 111
+  },
+  {
+   "t": 3204,
+   "proxy": 158,
+   "harness": 111
+  },
+  {
+   "t": 4205,
+   "proxy": 158,
+   "harness": 112
+  },
+  {
+   "t": 5205,
+   "proxy": 158,
+   "harness": 112
+  },
+  {
+   "t": 6205,
+   "proxy": 158,
+   "harness": 112
+  },
+  {
+   "t": 7205,
+   "proxy": 158,
+   "harness": 113
+  },
+  {
+   "t": 8205,
+   "proxy": 158,
+   "harness": 113
+  },
+  {
+   "t": 9205,
+   "proxy": 158,
+   "harness": 113
+  },
+  {
+   "t": 10205,
+   "proxy": 158,
+   "harness": 113
+  },
+  {
+   "t": 11205,
+   "proxy": 158,
+   "harness": 113
+  }
+ ]
+}

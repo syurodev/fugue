@@ -1,0 +1,96 @@
+{
+ "variant": "B",
+ "scenario": "S4",
+ "harness": "node-only (no Electron)",
+ "rateMiBs": 4,
+ "receivedBytes": 52512000,
+ "totalBytes": 52428800,
+ "messages": 1600,
+ "durationMs": 11548,
+ "proxyBufferedBytesMax": 1111712,
+ "proxyLoopDelayP99Ms": 5.93,
+ "proxyLoopDelayMaxMs": 6.87,
+ "harnessLoopDelayP99Ms": 5.79,
+ "harnessLoopDelayMaxMs": 18.46,
+ "proxyStats": {
+  "bufferedBytesMax": 1111712,
+  "bytesIn": 52558287,
+  "bytesOut": 52558287,
+  "flushes": 801,
+  "pauses": 785,
+  "rejected": 0,
+  "loopDelayP99Ms": 5.926911,
+  "loopDelayMaxMs": 6.868991,
+  "openStreams": 0
+ },
+ "proxyCpuPct": 3.2,
+ "harnessCpuPct": 3.3,
+ "proxyRssStartMiB": 67,
+ "proxyRssMaxMiB": 111,
+ "proxyRssEndMiB": 109,
+ "harnessRssStartMiB": 63,
+ "harnessRssMaxMiB": 90,
+ "harnessRssEndMiB": 90,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 67,
+   "harness": 63
+  },
+  {
+   "t": 1200,
+   "proxy": 81,
+   "harness": 73
+  },
+  {
+   "t": 2200,
+   "proxy": 92,
+   "harness": 77
+  },
+  {
+   "t": 3203,
+   "proxy": 92,
+   "harness": 83
+  },
+  {
+   "t": 4204,
+   "proxy": 94,
+   "harness": 84
+  },
+  {
+   "t": 5204,
+   "proxy": 97,
+   "harness": 84
+  },
+  {
+   "t": 6206,
+   "proxy": 99,
+   "harness": 84
+  },
+  {
+   "t": 7207,
+   "proxy": 111,
+   "harness": 84
+  },
+  {
+   "t": 8207,
+   "proxy": 110,
+   "harness": 84
+  },
+  {
+   "t": 9207,
+   "proxy": 110,
+   "harness": 84
+  },
+  {
+   "t": 10209,
+   "proxy": 109,
+   "harness": 84
+  },
+  {
+   "t": 11209,
+   "proxy": 109,
+   "harness": 84
+  }
+ ]
+}

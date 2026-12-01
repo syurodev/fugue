@@ -1,0 +1,66 @@
+{
+ "variant": "B",
+ "scenario": "S3",
+ "harness": "node-only (no Electron)",
+ "runs": [
+  {
+   "label": "content_json 1MB",
+   "bytes": 1000162,
+   "medianMs": 16,
+   "maxMs": 36
+  },
+  {
+   "label": "content_json 5MB",
+   "bytes": 5000001,
+   "medianMs": 60,
+   "maxMs": 64
+  },
+  {
+   "label": "content_json 20MB",
+   "bytes": 20000017,
+   "medianMs": 201,
+   "maxMs": 211
+  },
+  {
+   "label": "file 1MiB",
+   "bytes": 1048576,
+   "medianMs": 10,
+   "maxMs": 13
+  }
+ ],
+ "proxyLoopDelayP99Ms": 6.89,
+ "proxyLoopDelayMaxMs": 10.42,
+ "harnessLoopDelayP99Ms": 9.1,
+ "harnessLoopDelayMaxMs": 13.5,
+ "proxyStats": {
+  "bufferedBytesMax": 1047411,
+  "bytesIn": 135249295,
+  "bytesOut": 135249295,
+  "flushes": 2095,
+  "pauses": 820,
+  "rejected": 0,
+  "loopDelayP99Ms": 6.889471,
+  "loopDelayMaxMs": 10.420223,
+  "openStreams": 0
+ },
+ "proxyCpuPct": 29.9,
+ "harnessCpuPct": 20.8,
+ "proxyRssStartMiB": 88,
+ "proxyRssMaxMiB": 165,
+ "proxyRssEndMiB": 162,
+ "harnessRssStartMiB": 91,
+ "harnessRssMaxMiB": 186,
+ "harnessRssEndMiB": 186,
+ "rssSeries": [
+  {
+   "t": 201,
+   "proxy": 88,
+   "harness": 91
+  },
+  {
+   "t": 1202,
+   "proxy": 165,
+   "harness": 186
+  }
+ ]
+}

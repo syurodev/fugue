@@ -1,0 +1,60 @@
+{
+ "variant": "A",
+ "scenario": "S3",
+ "harness": "node-only (no Electron)",
+ "runs": [
+  {
+   "label": "content_json 1MB",
+   "bytes": 1000162,
+   "medianMs": 35,
+   "maxMs": 64
+  },
+  {
+   "label": "content_json 5MB",
+   "bytes": 5000001,
+   "medianMs": 137,
+   "maxMs": 154
+  },
+  {
+   "label": "content_json 20MB",
+   "bytes": 20000017,
+   "medianMs": 405,
+   "maxMs": 467
+  },
+  {
+   "label": "file 1MiB",
+   "bytes": 1048576,
+   "medianMs": 24,
+   "maxMs": 26
+  }
+ ],
+ "proxyLoopDelayP99Ms": 7.98,
+ "proxyLoopDelayMaxMs": 19.71,
+ "harnessLoopDelayP99Ms": 6.37,
+ "harnessLoopDelayMaxMs": 12.42,
+ "proxyCpuPct": 31,
+ "harnessCpuPct": 5.9,
+ "proxyRssStartMiB": 82,
+ "proxyRssMaxMiB": 164,
+ "proxyRssEndMiB": 149,
+ "harnessRssStartMiB": 69,
+ "harnessRssMaxMiB": 244,
+ "harnessRssEndMiB": 244,
+ "rssSeries": [
+  {
+   "t": 200,
+   "proxy": 82,
+   "harness": 69
+  },
+  {
+   "t": 1201,
+   "proxy": 105,
+   "harness": 117
+  },
+  {
+   "t": 2201,
+   "proxy": 163,
+   "harness": 184
+  }
+ ]
+}
