@@ -40,11 +40,11 @@ describe("VirtualList followBottom state machine", () => {
 });
 
 describe("SlotContainer layout and scroll modes", () => {
-  it("aligns centered body and footer to the same max-w-[760px] measure", () => {
+  it("aligns centered body and footer to the same max-w-[760px] measure with unified px-4", () => {
     expect(slotBodyClass("centered")).toContain("max-w-[760px]");
-    expect(slotBodyClass("centered")).toContain("px-6");
+    expect(slotBodyClass("centered")).toContain("px-4");
     expect(slotFooterClass("centered")).toContain("max-w-[760px]");
-    expect(slotFooterClass("centered")).toContain("px-6");
+    expect(slotFooterClass("centered")).toContain("px-4");
 
     expect(slotBodyClass("full")).toBe("w-full p-4");
     expect(slotBodyClass("flush")).toBe("h-full w-full p-0");

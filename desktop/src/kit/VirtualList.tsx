@@ -122,7 +122,7 @@ export function VirtualList<T>({
         onScroll={handleScroll}
         className={cn("kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain", viewportClassName)}
       >
-        <div data-part="virtual-list-inner" className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-6 py-4" : "w-full p-4")}>
+        <div data-part="virtual-list-inner" className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-4 py-4" : "w-full p-4")}>
           <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
             {virtualItems.map((virtualRow) => {
               const item = items[virtualRow.index];
@@ -144,7 +144,7 @@ export function VirtualList<T>({
       </section>
 
       {showLatest ? (
-        <div data-part="virtual-list-latest" className="pointer-events-none absolute right-6 bottom-4 z-10 flex justify-end">
+        <div data-part="virtual-list-latest" className="pointer-events-none absolute right-4 bottom-4 z-10 flex justify-end">
           <Button
             size="sm"
             variant="secondary"

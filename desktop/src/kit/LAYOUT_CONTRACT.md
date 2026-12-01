@@ -20,7 +20,7 @@ All screens MUST use:
 - **`SidebarShell` + `SidebarSection` + `SidebarItem`**: Collapsible sidebar island (`rounded-xl border border-border-subtle bg-canvas-bg`, `h-10` header, `px-2 py-1 text-caption` section headers, `min-h-8 px-2.5 rounded-md gap-2` rows).
 - **`SlotContainer` + `PanelCard` + `EmptyState`**:
   - `SlotContainer`: `rounded-xl border bg-canvas-bg`, `h-10 px-4` header, optional `banner` (`px-4 pt-3`), `body`, and `footer`.
-  - `layout="centered"` uses `max-w-[760px] mx-auto w-full px-6 py-4` for body and `max-w-[760px] mx-auto w-full px-6 pt-2 pb-4` for footer so the composer aligns 1:1 with transcript content.
+  - `layout="centered"` uses `max-w-[760px] mx-auto w-full px-4 py-4` for body and `max-w-[760px] mx-auto w-full px-4 pt-2 pb-4` for footer so the composer aligns 1:1 with transcript content and `SlotHeader`'s `px-4`.
   - `layout="full"` uses `p-4` for dense panels (Workitems, Diffs, Inspector).
   - `layout="flush"` uses `p-0` for sub-split panes.
   - Use `SlotContainer`'s built-in `loading`, `error` (+ `onRetry`), and `empty` (`EmptyState`) states instead of ad-hoc placeholders.

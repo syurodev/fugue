@@ -8,13 +8,13 @@ export type SlotLayoutMode = "centered" | "full" | "flush";
 export type SlotScrollMode = "auto" | "virtual";
 
 export function slotBodyClass(layout: SlotLayoutMode): string {
-  if (layout === "centered") return "mx-auto w-full max-w-[760px] px-6 py-4";
+  if (layout === "centered") return "mx-auto w-full max-w-[760px] px-4 py-4";
   if (layout === "full") return "w-full p-4";
   return "h-full w-full p-0";
 }
 
 export function slotFooterClass(layout: SlotLayoutMode): string {
-  if (layout === "centered") return "mx-auto w-full max-w-[760px] px-6 pt-2 pb-4";
+  if (layout === "centered") return "mx-auto w-full max-w-[760px] px-4 pt-2 pb-4";
   if (layout === "full") return "w-full px-4 pt-2 pb-4";
   return "w-full p-0";
 }
