@@ -42,8 +42,8 @@ export function SidebarShell({ header, toolbar, footer, scroll = "auto", childre
           {children}
         </div>
       ) : (
-        <ScrollArea className="min-h-0 flex-1" viewportClassName="px-2 py-2">
-          <div data-part="sidebar-body" className="flex flex-col gap-2">
+        <ScrollArea className="min-h-0 flex-1" viewportClassName="overflow-x-hidden">
+          <div data-part="sidebar-body" className="box-border flex w-full min-w-0 flex-col gap-2 px-3 py-2">
             {children}
           </div>
         </ScrollArea>
@@ -70,14 +70,14 @@ export interface SidebarSectionProps {
  */
 export function SidebarSection({ label, actions, children, className }: SidebarSectionProps) {
   return (
-    <section data-part="sidebar-section" className={cn("flex flex-col gap-0.5", className)}>
+    <section data-part="sidebar-section" className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}>
       {label || actions ? (
-        <div data-part="sidebar-section-header" className="flex items-center justify-between gap-1 px-2 py-1 text-caption font-medium text-fg-subtle">
+        <div data-part="sidebar-section-header" className="flex min-w-0 items-center justify-between gap-1 px-2 py-1 text-caption font-medium text-fg-subtle">
           <div className="min-w-0 flex-1 truncate">{label}</div>
           {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
         </div>
       ) : null}
-      <div className="flex flex-col gap-0.5">{children}</div>
+      <div className="flex min-w-0 flex-col gap-0.5">{children}</div>
     </section>
   );
 }

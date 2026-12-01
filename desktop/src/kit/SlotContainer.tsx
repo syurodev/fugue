@@ -102,7 +102,6 @@ export function SlotContainer({
   children,
   layout = "centered",
   scroll = "auto",
-  active = false,
   loading = false,
   error = null,
   onRetry,
@@ -152,8 +151,7 @@ export function SlotContainer({
       data-slot-active={activeAttr}
       onMouseDown={onMouseDown}
       className={cn(
-        "flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border bg-canvas-bg transition-[box-shadow,border-color] duration-[var(--duration-snappy)]",
-        active ? "border-focus-border ring-1 ring-inset ring-focus-border" : "border-border-subtle",
+        "flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-canvas-bg transition-colors duration-[var(--duration-snappy)]",
         className,
       )}
     >
