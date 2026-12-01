@@ -56,7 +56,7 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, t
     <nav
       aria-label="Primary rail"
       data-testid="app-left-rail"
-      className="flex h-full w-12 shrink-0 flex-col items-center justify-between bg-app-bg py-1 select-none"
+      className="flex h-full w-9 shrink-0 flex-col items-center justify-between bg-app-bg py-1 select-none"
     >
       <div className="flex flex-col items-center gap-xs">
         {topItems.map((item) => {

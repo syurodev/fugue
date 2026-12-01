@@ -8,7 +8,7 @@ Every screen, panel, and slot inside `desktop/src/renderer/` MUST compose from t
 - **4px (`gap-1 px-1 pb-1`) island gutters** separate the Left Rail, `SidebarShell`, and every `SlotContainer` inside `SlotGrid`.
 - Fixed chrome dimensions:
   - Title bar height: `h-9` (`36px`)
-  - Left rail width: `w-12` (`48px`)
+  - Left rail width: `w-9` (`36px`, `40px` total with `4px` outer gutter)
   - Sidebar width: `w-[260px]`
   - Slot / Sidebar header height: `h-10` (`40px`)
 

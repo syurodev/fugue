@@ -30,7 +30,7 @@ export function AppShell({ titleBar, rail, sidebar, banner, children, className 
 
       <div data-part="app-shell-body" className="flex min-h-0 flex-1 gap-1 overflow-hidden px-1 pb-1">
         {rail ? (
-          <div data-part="app-shell-rail" className="flex w-12 shrink-0 flex-col">
+          <div data-part="app-shell-rail" className="flex w-9 shrink-0 flex-col">
             {rail}
           </div>
         ) : null}
