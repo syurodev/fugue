@@ -108,6 +108,7 @@ export class PortClient {
         this.calls.delete(id);
         signal?.removeEventListener("abort", onAbort);
         if (error) reject(error);
+        else if (call.status === 0) reject(new ConnectError("connection lost before the response", Code.Unavailable));
         else if (call.status !== 200) reject(errorFromJson(join(call.body), `http ${call.status}`));
         else resolve(call.body.length ? join(call.body) : new Uint8Array(0));
       };
@@ -155,7 +156,8 @@ export class PortClient {
     function finish(error: unknown): void {
       if (finished) return;
       finished = true;
-      if (!error && call.status !== 200) error = errorFromJson(join(call.body), `http ${call.status}`);
+      if (!error && call.status === 0) error = new ConnectError("connection lost before the response", Code.Unavailable);
+      else if (!error && call.status !== 200) error = errorFromJson(join(call.body), `http ${call.status}`);
       else if (!error && !sawEnd) error = new ConnectError("stream ended without an end-stream envelope", Code.Unavailable);
       failure = error;
       forget();

@@ -241,6 +241,10 @@ export class HostLink {
   private drained(call: Call): void {
     if (call.cancelled) return;
     let failure = call.failure;
+    if (!failure && call.status === 0) {
+      // The stream ended before any response header: nothing answered.
+      failure = { code: "unavailable", message: "connection lost before the response" };
+    }
     if (!failure && call.scanner && !call.scanner.sawEnd) {
       // A Connect stream always ends with an end-stream envelope. A bare end
       // of the HTTP/2 stream means the connection died (the host was killed).

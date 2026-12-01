@@ -15,6 +15,7 @@ const (
 	workflowsDir = ".github/workflows"
 	osUbuntu     = "ubuntu-latest"
 	osMacOS      = "macos-latest"
+	changesCmd   = "fuguegate changes"
 )
 
 var (
@@ -100,7 +101,7 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 			t.Errorf("pr-meta.yml does not react to %q", want)
 		}
 	}
-	for _, want := range []string{"fuguegate changes", "needs: changes", "needs: [changes, test]"} {
+	for _, want := range []string{changesCmd, "needs: changes", "needs: [changes, test]"} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("pr.yml lacks %q", want)
 		}
@@ -129,7 +130,7 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 	for _, want := range []string{
 		"tags: [\"v*\"]", "name: test (ubuntu-latest)", "name: test (macos-latest)",
 		"name: stress (ubuntu-latest)", "name: stress (macos-latest)", "go tool task test -- -json",
-		"go tool task coverage", "fuguegate changes", "git describe --tags --abbrev=0",
+		"go tool task coverage", changesCmd, "git describe --tags --abbrev=0",
 		"task test-pkg PKG=\"$PACKAGES\" RUN=\"$TESTS\" COUNT=1", "seq 1 10",
 	} {
 		if !strings.Contains(build, want) {
@@ -276,7 +277,7 @@ func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
 	t.Parallel()
 	desktop := readWorkflow(t, "desktop.yml")
 	for _, want := range []string{
-		"fuguegate changes", "needs.changes.outputs.desktop == 'true'", "working-directory: desktop", osUbuntu,
+		changesCmd, "needs.changes.outputs.desktop == 'true'", "working-directory: desktop", osUbuntu,
 		"bun install --frozen-lockfile", "bun run typecheck", "bun run lint", "bun run test", "bun run build",
 	} {
 		if !strings.Contains(desktop, want) {

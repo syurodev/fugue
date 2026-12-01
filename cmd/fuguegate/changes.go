@@ -174,26 +174,7 @@ func classifyChanges(dir string, changed []string) changeScope {
 			continue
 		}
 		seen = true
-		if isUIPath(file) {
-			scope.ui = true
-		}
-		if isDesktopPath(file) {
-			scope.desktop = true
-		}
-		if isDocsOnly(file) {
-			continue
-		}
-		scope.code = true
-		scope.addTestFile(dir, file)
-		if strings.HasPrefix(file, "ui/") || strings.HasPrefix(file, "desktop/") {
-			// A ui or desktop change never makes the core platform-specific:
-			// each has its own workflow. desktop/ still counts as code so the
-			// arch test that keeps Go out of it (ADR 0003) runs.
-			continue
-		}
-		if isPlatformPath(file) || (path.Ext(file) == ".go" && hasBuildConstraint(dir, file)) {
-			scope.platform = true
-		}
+		scope.add(dir, file)
 	}
 	if !seen {
 		return everything()
@@ -201,6 +182,26 @@ func classifyChanges(dir string, changed []string) changeScope {
 	slices.Sort(scope.testPkgs)
 	slices.Sort(scope.testRuns)
 	return scope
+}
+
+// add folds one changed file into the scope.
+func (s *changeScope) add(dir, file string) {
+	s.ui = s.ui || isUIPath(file)
+	s.desktop = s.desktop || isDesktopPath(file)
+	if isDocsOnly(file) {
+		return
+	}
+	s.code = true
+	s.addTestFile(dir, file)
+	if strings.HasPrefix(file, "ui/") || strings.HasPrefix(file, "desktop/") {
+		// A ui or desktop change never makes the core platform-specific:
+		// each has its own workflow. desktop/ still counts as code so the
+		// arch test that keeps Go out of it (ADR 0003) runs.
+		return
+	}
+	if isPlatformPath(file) || (path.Ext(file) == ".go" && hasBuildConstraint(dir, file)) {
+		s.platform = true
+	}
 }
 
 // isCoreTestFile reports whether a changed file is a core test file the

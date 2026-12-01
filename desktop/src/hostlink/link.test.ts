@@ -187,6 +187,37 @@ describe("connection loss (ES-E04)", () => {
     expect(host.hellos).toEqual([ClientKind.APP]); // the new connection said Hello again
   });
 
+  it("reports a connection lost before any response header as unavailable", async () => {
+    await startHost(async function* (_req, h) {
+      h.kill(); // before the first message, so before the response headers
+      await sleep(1000);
+      yield event(1);
+    });
+    link = newLink(() => host);
+    const w = openWindow(link, 1);
+    await expect(w.client.stream(`${HOST}/Subscribe`, subscribeBody()).next()).rejects.toMatchObject({ code: Code.Unavailable });
+    expect(w.log.some((m) => m.t === "head")).toBe(false);
+  });
+
+  it("reports a connection lost after the response headers as unavailable", async () => {
+    await startHost(async function* (_req, h) {
+      yield event(1);
+      h.kill();
+      await sleep(1000);
+    });
+    link = newLink(() => host);
+    const w = openWindow(link, 1);
+    const stream = w.client.stream(`${HOST}/Subscribe`, subscribeBody());
+    await expect(
+      (async () => {
+        for await (const _ of stream) {
+          // drain
+        }
+      })(),
+    ).rejects.toMatchObject({ code: Code.Unavailable });
+    expect(w.log.some((m) => m.t === "head")).toBe(true);
+  });
+
   it("fails a unary call as unavailable when the host dies before it answers", async () => {
     await startHost();
     link = newLink(() => host);

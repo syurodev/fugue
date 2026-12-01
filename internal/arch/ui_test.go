@@ -264,7 +264,7 @@ func desktopGoFiles(r repo) ([]string, error) {
 			continue
 		}
 		if strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "/go.mod") || strings.HasSuffix(f, "/go.work") {
-			out = append(out, fmt.Sprintf("%s: desktop/ holds no Go code; the core module never imports it and it reaches the core only through the Host API", f))
+			out = append(out, f+": desktop/ holds no Go code; the core module never imports it and it reaches the core only through the Host API")
 		}
 	}
 	return out, nil
