@@ -1,7 +1,7 @@
 import { Field as BaseField } from "@base-ui/react/field";
 import { Input as BaseInput } from "@base-ui/react/input";
 import { Eye, EyeOff, Search, X } from "lucide-react";
-import { type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode, useState } from "react";
+import { type ClipboardEvent, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode, useState } from "react";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
 
@@ -36,6 +36,24 @@ export function Input({ className, onValueChange, onChange, ...props }: InputPro
 }
 
 export type TextFieldVariant = "text" | "search" | "secret" | "number";
+
+export function shouldBlockSecretClipboard(variant: TextFieldVariant, revealed: boolean): boolean {
+  return variant === "secret" && !revealed;
+}
+
+export function shouldSubmitTextFieldEnter(key: string, isComposing: boolean, hasOnSubmit: boolean): boolean {
+  return key === "Enter" && !isComposing && hasOnSubmit;
+}
+
+export function secretInputSecurityProps(variant: TextFieldVariant) {
+  if (variant !== "secret") return undefined;
+  return {
+    autoComplete: "off",
+    spellCheck: false,
+    autoCorrect: "off",
+    autoCapitalize: "off",
+  } as const;
+}
 
 export interface TextFieldProps {
   label?: string;
@@ -111,12 +129,19 @@ export function TextField({
     if (event.key === "Escape" && variant === "search" && currentValue) {
       event.preventDefault();
       handleClear();
-    } else if (event.key === "Enter" && onSubmit) {
-      onSubmit(currentValue);
+    } else if (shouldSubmitTextFieldEnter(event.key, event.nativeEvent.isComposing, Boolean(onSubmit))) {
+      onSubmit?.(currentValue);
+    }
+  };
+
+  const handleClipboard = (event: ClipboardEvent<HTMLInputElement>) => {
+    if (shouldBlockSecretClipboard(variant, revealed)) {
+      event.preventDefault();
     }
   };
 
   const inputType = variant === "secret" && !revealed ? "password" : variant === "number" ? "number" : variant === "search" ? "search" : "text";
+  const secretAttrs = secretInputSecurityProps(variant);
 
   const leadingIcon = variant === "search" ? <Search className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden /> : icon;
 
@@ -157,8 +182,11 @@ export function TextField({
           max={max}
           step={step}
           aria-invalid={hasError || undefined}
+          {...secretAttrs}
           onChange={(event) => handleChange(event.target.value)}
           onKeyDown={handleKeyDown}
+          onCopy={handleClipboard}
+          onCut={handleClipboard}
           className={cn(
             "min-w-0 flex-1 bg-transparent py-xs text-body text-fg outline-none placeholder:text-placeholder",
             variant === "number" && "kit-tabular",

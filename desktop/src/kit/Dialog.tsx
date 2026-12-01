@@ -8,6 +8,14 @@ import { ScrollArea } from "./ScrollArea";
 
 export type DialogVariant = "form" | "confirm";
 
+export function guardBusyDialogOpenChange(busy: boolean, nextOpen: boolean, cancel: () => void, onOpenChange?: (open: boolean) => void): void {
+  if (busy && !nextOpen) {
+    cancel();
+    return;
+  }
+  onOpenChange?.(nextOpen);
+}
+
 export interface DialogProps {
   open?: boolean;
   defaultOpen?: boolean;
@@ -54,7 +62,12 @@ export function Dialog({
   const resolvedPrimaryLabel = primaryLabel ?? (variant === "confirm" ? "Confirm" : "Save");
 
   return (
-    <BaseDialog.Root open={open} defaultOpen={defaultOpen} onOpenChange={(next) => onOpenChange?.(next)}>
+    <BaseDialog.Root
+      open={open}
+      defaultOpen={defaultOpen}
+      disablePointerDismissal={busy}
+      onOpenChange={(next, eventDetails) => guardBusyDialogOpenChange(busy, next, () => eventDetails.cancel(), onOpenChange)}
+    >
       {trigger ? <BaseDialog.Trigger render={trigger} /> : null}
 
       <BaseDialog.Portal>
