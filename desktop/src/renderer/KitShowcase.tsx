@@ -1,13 +1,16 @@
 import { AlertTriangle, CheckCircle2, Cpu, FolderGit2, Moon, Plus, Send, Settings, SlidersHorizontal, Sparkles, Sun, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  ApprovalCard,
   applyThemeMode,
   Badge,
   Banner,
   Button,
   Checkbox,
   Chip,
+  CodeBlock,
   Dialog,
+  DiffBlock,
   IconButton,
   Kbd,
   Menu,
@@ -22,6 +25,7 @@ import {
   PALETTE_HUES,
   Popover,
   PopoverClose,
+  PromptComposer,
   ScrollArea,
   Select,
   Separator,
@@ -34,6 +38,8 @@ import {
   TextArea,
   TextField,
   type ThemeMode,
+  ThinkingBlock,
+  ToolCallCard,
   Tooltip,
   TooltipProvider,
 } from "../kit";
@@ -60,6 +66,20 @@ const SCROLL_LINES = [
   "19:45:09.104 [diff] staged 18 files in desktop/src/kit/",
   "19:45:09.512 [gate] typecheck ok, biome ok, boundary ok",
   "19:45:10.001 [shot] ready for light and dark golden capture",
+];
+
+const SAMPLE_CODE = `export async function connectHost(socketPath: string): Promise<HostClient> {
+  const transport = await openUnixTransport(socketPath);
+  return createClient(HostService, transport);
+}`;
+
+const SAMPLE_DIFF = [
+  { type: "hunk" as const, content: "@@ -14,5 +14,6 @@ export function hardenSession(session: HardenableSession) {" },
+  { type: "context" as const, oldLine: 14, newLine: 14, content: "  session.setPermissionRequestHandler((_c, _p, cb) => cb(false));" },
+  { type: "remove" as const, oldLine: 15, content: "  // allow local fonts only via app://app/" },
+  { type: "add" as const, newLine: 15, content: "  // allow local bundled fonts via app://app/ with font/ttf MIME" },
+  { type: "add" as const, newLine: 16, content: "  session.webRequest.onBeforeRequest(enforceAppSchemeOnly);" },
+  { type: "context" as const, oldLine: 16, newLine: 17, content: "}" },
 ];
 
 function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
@@ -92,6 +112,11 @@ export function KitShowcase() {
   const [modeTab, setModeTab] = useState("chat");
   const [formDialogOpen, setFormDialogOpen] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [promptValue, setPromptValue] = useState("Inspect the strict CSP rules in appProtocol.ts and run targeted Vitest checks.");
+  const [attachments, setAttachments] = useState([
+    { id: "1", label: "appProtocol.ts" },
+    { id: "2", label: "tokens.css" },
+  ]);
 
   useEffect(() => {
     applyThemeMode(theme);
@@ -134,7 +159,7 @@ export function KitShowcase() {
           {/* Design Tokens */}
           <Section title="Design Tokens" subtitle="Chrome surface hierarchy, typography scale (Inter & JetBrains Mono), and 8-hue WCAG >=4.5:1 palette.">
             <div className="grid grid-cols-1 gap-xl lg:grid-cols-2">
-              <div className="flex flex-col gap-md">
+              <div className="flex min-w-0 flex-col gap-md">
                 <div className="text-label text-fg">Chrome Surfaces &amp; Borders</div>
                 <div className="grid grid-cols-5 gap-sm">
                   {[
@@ -478,6 +503,72 @@ export function KitShowcase() {
                     ))}
                   </div>
                 </ScrollArea>
+              </div>
+            </div>
+          </Section>
+
+          {/* AI & Transcript Primitives */}
+          <Section
+            title="AI & Transcript Primitives"
+            subtitle="Thinking traces, tool invocations, code & unified diff blocks, approval requests, and unified prompt composer."
+          >
+            <div className="grid grid-cols-1 gap-xl lg:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-md">
+                <ThinkingBlock
+                  streaming
+                  durationLabel="1.8s"
+                  defaultOpen
+                  content="Inspecting appProtocol.ts MIME table and Base UI CSPProvider configuration to ensure zero inline <style> violations under strict style-src 'self'."
+                />
+
+                <ToolCallCard
+                  name="read_file"
+                  summary="desktop/src/main/appProtocol.ts"
+                  status="success"
+                  durationLabel="14ms"
+                  defaultOpen
+                  input={'{\n  "Path": "desktop/src/main/appProtocol.ts"\n}'}
+                  output={'".ttf": "font/ttf",\n"CONTENT_SECURITY_POLICY": "default-src \'none\'; style-src \'self\'"'}
+                />
+
+                <ToolCallCard name="bun test" summary="bunx vitest run src/kit/" status="running" durationLabel="0.4s" />
+
+                <ApprovalCard
+                  toolName="bash"
+                  risk="high"
+                  summary="Run database migration script against staging workspace container."
+                  commandPreview="fugue-ctl workspace migrate --env stg --dry-run=false"
+                  onDeny={() => {}}
+                  onAllowSession={() => {}}
+                  onAllow={() => {}}
+                />
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-md">
+                <CodeBlock filename="desktop/src/renderer/rpc/connect.ts" language="ts" code={SAMPLE_CODE} />
+
+                <DiffBlock filePath="desktop/src/main/hardening.ts" lines={SAMPLE_DIFF} />
+
+                <PromptComposer
+                  value={promptValue}
+                  onValueChange={setPromptValue}
+                  onSubmit={() => {}}
+                  onAttach={() => {}}
+                  attachments={attachments}
+                  onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((item) => item.id !== id))}
+                  chipsSlot={
+                    <>
+                      <Chip
+                        icon={<Sparkles className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
+                        label="Claude Sonnet 4"
+                        suffix="· high"
+                        active
+                      />
+                      <Chip icon={<FolderGit2 className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />} prefix="root ›" label="fugue-harness" />
+                      <Chip label="work" prefix="acct ›" />
+                    </>
+                  }
+                />
               </div>
             </div>
           </Section>
