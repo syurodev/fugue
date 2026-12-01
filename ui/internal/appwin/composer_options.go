@@ -84,6 +84,19 @@ func vendorDisplayName(vendor string) string {
 	}
 }
 
+func vendorIcon(vendor string) kit.IconName {
+	switch vendor {
+	case client.VendorClaude, "":
+		return kit.IconVendorClaude
+	case client.VendorCodex:
+		return kit.IconVendorCodex
+	case client.VendorAGY:
+		return kit.IconVendorAGY
+	default:
+		return kit.IconCPU
+	}
+}
+
 func usableWorkspaceRoots(sc *screens, wsID string) []workspace.Root {
 	if wsID == "" {
 		return nil

@@ -27,6 +27,7 @@ func TestEveryIconParses(t *testing.T) {
 		IconFolder, IconGitBranch, IconGitPullRequest,
 		IconInbox, IconCircleUser, IconSettings, IconKeyRound, IconBot, IconLock,
 		IconMinus, IconSquare, IconSun, IconMoon, IconListFilter, IconCPU, IconChevronsUpDown,
+		IconVendorClaude, IconVendorCodex, IconVendorAGY,
 	} {
 		t.Run(string(name), func(t *testing.T) {
 			t.Parallel()

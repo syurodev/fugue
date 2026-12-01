@@ -24,10 +24,10 @@ type ElevationLayer struct {
 // more each, fading from 10% to 2%.
 func ElevationFloat() [4]ElevationLayer {
 	return [4]ElevationLayer{
-		{Grow: 2, Sag: 1, Alpha: 0.10},
-		{Grow: 5, Sag: 2, Alpha: 0.06},
-		{Grow: 8, Sag: 3, Alpha: 0.035},
-		{Grow: 11, Sag: 4, Alpha: 0.02},
+		{Grow: 1, Sag: 1, Alpha: 0.045},
+		{Grow: 3, Sag: 3, Alpha: 0.035},
+		{Grow: 6, Sag: 5, Alpha: 0.025},
+		{Grow: 10, Sag: 8, Alpha: 0.015},
 	}
 }
 

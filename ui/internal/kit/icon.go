@@ -83,6 +83,9 @@ const (
 	IconListFilter     IconName = "list-filter"
 	IconCPU            IconName = "cpu"
 	IconChevronsUpDown IconName = "chevrons-up-down"
+	IconVendorClaude   IconName = "vendor-claude"
+	IconVendorCodex    IconName = "vendor-codex"
+	IconVendorAGY      IconName = "vendor-agy"
 )
 
 // iconGrid is the Lucide coordinate grid in dp: paths are authored on it.
@@ -147,6 +150,9 @@ func pathOf(n IconName) (string, error) {
 		IconListFilter:     icondata.ListFilter,
 		IconCPU:            icondata.CPU,
 		IconChevronsUpDown: icondata.ChevronsUpDown,
+		IconVendorClaude:   icondata.VendorClaude,
+		IconVendorCodex:    icondata.VendorCodex,
+		IconVendorAGY:      icondata.VendorAGY,
 	}
 	if p, ok := paths[n]; ok {
 		return p, nil

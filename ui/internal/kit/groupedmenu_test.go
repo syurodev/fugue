@@ -181,3 +181,34 @@ func TestGroupedMenuOpensAtTheTopOrAtTheCheckedRowAndResetsEachOpen(t *testing.T
 		t.Fatalf("offset after reopen = %d, want 0", got)
 	}
 }
+
+func TestGroupedMenuTabsFilterAndSearchAcrossAllVendors(t *testing.T) {
+	t.Parallel()
+	p := &GroupedMenuProps{
+		Tabs: []GroupedMenuTab{
+			{ID: gmClaude, Label: gmClaudeTitle, Icon: IconVendorClaude},
+			{ID: gmCodex, Label: gmCodexTitle, Icon: IconVendorCodex},
+		},
+		ActiveTab: gmCodex,
+		Groups: []GroupedMenuGroup{
+			{ID: gmClaude, Title: gmClaudeTitle, Icon: IconVendorClaude, Items: []GroupedMenuItem{{ID: "c1", Label: "Opus"}}},
+			{ID: gmCodex, Title: gmCodexTitle, Icon: IconVendorCodex, Items: []GroupedMenuItem{{ID: "x1", Label: "GPT-5"}}},
+			{ID: gmCustom, Pinned: true, Items: []GroupedMenuItem{{ID: gmCustom, Label: "Custom model"}}},
+		},
+	}
+
+	// Empty query: filters to ActiveTab (omitting redundant header) and keeps Pinned.
+	es := gmEntries(p, "")
+	if gmCount(es, gmHeader) != 0 {
+		t.Fatalf("headers = %d, want 0 when ActiveTab hides redundant group header", gmCount(es, gmHeader))
+	}
+	if gmCount(es, gmItem) != 2 || es[0].item.ID != "x1" || es[1].item.ID != gmCustom {
+		t.Fatalf("entries for active codex tab = %+v, want [x1, custom]", es)
+	}
+
+	// Non-empty query searches across all vendor groups regardless of ActiveTab.
+	es = gmEntries(p, "opus")
+	if gmCount(es, gmHeader) != 1 || gmCount(es, gmItem) != 2 || es[1].item.ID != "c1" {
+		t.Fatalf("search entries = %+v, want claude header + c1 + pinned custom", es)
+	}
+}

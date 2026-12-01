@@ -64,6 +64,7 @@ type draftSession struct {
 	placeChip *kit.ComposerChipState
 
 	modelMenu  *kit.GroupedMenuState
+	modelTab   string
 	modelPop   *kit.PopoverState
 	modelField *kit.TextFieldState
 	effortSeg  *kit.SegmentedState

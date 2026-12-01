@@ -112,6 +112,40 @@ func TestComposerChipRowWheelScrolls(t *testing.T) {
 	}
 }
 
+func TestComposerChipRowClicksChipAndStillScrolls(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	st := NewComposerChipRowState()
+	items := chipRowItems()
+	res, _ := layoutChipRow(t, h, st, items, 500)
+	if len(res.Rects) < 2 {
+		t.Fatalf("expected at least 2 chip rects, got %d", len(res.Rects))
+	}
+
+	// Click the first and second chips when visible without overflow.
+	for i := range 2 {
+		r := res.Rects[i]
+		h.click(float32((r.Min.X+r.Max.X)/2), float32((r.Min.Y+r.Max.Y)/2))
+		got, _ := layoutChipRow(t, h, st, items, 500)
+		if got.Clicked != i {
+			t.Fatalf("clicking chip %d returned Clicked=%d, want %d", i, got.Clicked, i)
+		}
+	}
+
+	// Scrolling over a chip in an overflowing row still scrolls the row.
+	res, _ = layoutChipRow(t, h, st, items, 200)
+	r := res.Rects[0]
+	h.router.Queue(pointer.Event{
+		Kind:     pointer.Scroll,
+		Position: f32.Pt(float32((r.Min.X+r.Max.X)/2), float32((r.Min.Y+r.Max.Y)/2)),
+		Scroll:   f32.Pt(0, 30),
+	})
+	layoutChipRow(t, h, st, items, 200)
+	if st.Offset() == 0 {
+		t.Fatal("scrolling over a chip did not scroll the chip row")
+	}
+}
+
 func TestIconButtonPrimaryRoundStatesDrawAndBlock(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

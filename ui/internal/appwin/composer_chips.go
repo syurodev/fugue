@@ -104,7 +104,7 @@ func (c *composer) sessionChipItems(sc *screens, sess session.Session) []kit.Com
 		State:  cs.model,
 		Shrink: true,
 		Props: kit.ComposerChipProps{
-			Icon:     kit.IconCPU,
+			Icon:     vendorIcon(sess.Vendor),
 			Label:    modelLabel(sess.Vendor, sess.Model),
 			Suffix:   effortSuffix(sess.Effort, supported),
 			ReadOnly: true,
@@ -156,7 +156,7 @@ func (c *composer) draftModelChipProps(disabled bool) *kit.ComposerChipProps {
 	d := c.draft
 	supported := c.draftShowsEffort()
 	return &kit.ComposerChipProps{
-		Icon:         kit.IconCPU,
+		Icon:         vendorIcon(d.vendor),
 		Label:        modelLabel(d.vendor, d.model),
 		Suffix:       effortSuffix(d.effort, supported),
 		TrailingIcon: kit.IconChevronsUpDown,
@@ -231,6 +231,7 @@ func (c *composer) layoutDraftChipRow(env *kit.Env, gtx *layout.Context, sc *scr
 		if d.modelMenu.IsOpen() {
 			d.modelMenu.Close()
 		} else {
+			d.modelTab = d.vendor
 			d.modelMenu.Open()
 			c.requestAllModels(sc)
 		}

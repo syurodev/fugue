@@ -124,7 +124,7 @@ func unavailableText(reason string) string {
 // vendorGroup builds one vendor's group: its default entry first, then its
 // listed models, or the reason it has none.
 func (c *composer) vendorGroup(sc *screens, vendor string) kit.GroupedMenuGroup {
-	g := kit.GroupedMenuGroup{ID: vendor, Title: vendorDisplayName(vendor), Icon: kit.IconCPU, BusyLabel: labelLoadingList}
+	g := kit.GroupedMenuGroup{ID: vendor, Title: vendorDisplayName(vendor), Icon: vendorIcon(vendor), BusyLabel: labelLoadingList}
 	if reason := c.vendorDisabledReason(sc, vendor); reason != "" {
 		g.Note = reason
 		return g

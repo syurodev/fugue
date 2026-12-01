@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gioui.org/layout"
+	"gioui.org/widget"
 
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
@@ -50,6 +51,9 @@ type GroupedMenuProps struct {
 	Title       string
 	Width       int
 	Placeholder string
+	Tabs        []GroupedMenuTab
+	ActiveTab   string
+	OnTab       func(id string)
 	Groups      []GroupedMenuGroup
 	// MaxVisible is how many rows a group shows before the rest move into the
 	// MoreLabel submenu; zero means eight.
@@ -98,12 +102,13 @@ type gmEntry struct {
 
 // GroupedMenuState is the long-lived state of one grouped menu (UK-02).
 type GroupedMenuState struct {
-	pop    *PopoverState
-	search *TextFieldState
-	scroll *ScrollAreaState
-	more   *MenuState
-	spin   Spinner
-	rows   map[string]*ListRowState
+	pop       *PopoverState
+	search    *TextFieldState
+	scroll    *ScrollAreaState
+	more      *MenuState
+	spin      Spinner
+	rows      map[string]*ListRowState
+	tabClicks map[string]*widget.Clickable
 	// moreKey is the group whose overflow submenu is open.
 	moreKey string
 	// reveal asks the next frame to scroll the first checked row into view.
@@ -178,9 +183,9 @@ func gmFilter(g *GroupedMenuGroup, q string) []GroupedMenuItem {
 
 // gmGroupEntries is one group's rows: its header, the first limit rows, the
 // "more" row for the rest, then the reason and the spinner row.
-func gmGroupEntries(gi int, g *GroupedMenuGroup, items []GroupedMenuItem, limit int) []gmEntry {
+func gmGroupEntries(gi int, g *GroupedMenuGroup, items []GroupedMenuItem, limit int, showHeader bool) []gmEntry {
 	var out []gmEntry
-	if g.Title != "" {
+	if showHeader && g.Title != "" {
 		out = append(out, gmEntry{kind: gmHeader, key: "h:" + g.ID, group: gi, title: g.Title, icon: g.Icon})
 	}
 	shown := items[:min(len(items), limit)]
@@ -199,18 +204,30 @@ func gmGroupEntries(gi int, g *GroupedMenuGroup, items []GroupedMenuItem, limit 
 	return out
 }
 
+func gmSkipGroup(g *GroupedMenuGroup, q string, tabFilter bool, activeTab string) bool {
+	if q != "" && g.HideOnSearch {
+		return true
+	}
+	return tabFilter && g.ID != activeTab && g.ID != "recent" && !g.Pinned
+}
+
+func gmTabFilter(p *GroupedMenuProps, q string) bool {
+	return len(p.Tabs) > 0 && q == "" && p.ActiveTab != ""
+}
+
 // gmEntries flattens the groups under the query into the rows of the list.
 func gmEntries(p *GroupedMenuProps, query string) []gmEntry {
 	q := strings.ToLower(query)
-	limit := p.MaxVisible
-	if limit <= 0 {
+	limit := max(p.MaxVisible, 0)
+	if limit == 0 {
 		limit = defaultGroupedMenuVisible
 	}
+	tabFilter := gmTabFilter(p, q)
 	var out []gmEntry
 	matched := false
 	for gi := range p.Groups {
 		g := &p.Groups[gi]
-		if q != "" && g.HideOnSearch {
+		if gmSkipGroup(g, q, tabFilter, p.ActiveTab) {
 			continue
 		}
 		items := gmFilter(g, q)
@@ -220,7 +237,7 @@ func gmEntries(p *GroupedMenuProps, query string) []gmEntry {
 			}
 			matched = true
 		}
-		out = append(out, gmGroupEntries(gi, g, items, limit)...)
+		out = append(out, gmGroupEntries(gi, g, items, limit, !tabFilter || g.ID != p.ActiveTab)...)
 	}
 	if q != "" && !matched && p.EmptyLabel != "" {
 		out = append(out, gmEntry{kind: gmNote, key: "empty", group: -1, title: p.EmptyLabel})
@@ -259,8 +276,13 @@ func (s *GroupedMenuState) measure(env *Env, gtx *layout.Context, p *GroupedMenu
 	gap := gtx.Dp(theme.SpaceSM)
 	es := gmEntries(p, s.Query())
 	y := s.search.Measure(env, gtx, s.searchProps(p)).Size.Y + gap + s.viewport(env, gtx, es)
+	if s.showTabs(p) {
+		y += s.tabBarHeight(gtx) + gap
+	}
 	if p.FooterMeasure != nil {
-		y += gap + p.FooterMeasure(gtx).Y
+		divGap := gtx.Dp(theme.SpaceMD)
+		divH := max(gtx.Dp(theme.Hairline), 1)
+		y += divGap + divH + divGap + p.FooterMeasure(gtx).Y
 	}
 	return image.Pt(gtx.Constraints.Max.X, y)
 }
@@ -323,24 +345,26 @@ func (s *GroupedMenuState) content(env *Env, gtx *layout.Context, p *GroupedMenu
 	})
 
 	listY := tfH + gap
-	vh := s.viewport(env, gtx, es)
-	s.revealChecked(env, gtx, es, vh)
-	env.Offset(gtx, image.Pt(0, listY), func(g *layout.Context) {
-		lg := *g
-		lg.Constraints = layout.Constraints{Min: image.Pt(w, vh), Max: image.Pt(w, vh)}
-		s.scroll.Layout(env, &lg, ScrollAreaProps{Axis: layout.Vertical}, func(cg *layout.Context) layout.Dimensions {
-			id, err := s.drawEntries(env, cg, p, es, w)
-			if err != nil && firstErr == nil {
+	if s.showTabs(p) {
+		env.Offset(gtx, image.Pt(0, listY), func(g *layout.Context) {
+			if err := s.layoutTabs(env, g, p, w); err != nil && firstErr == nil {
 				firstErr = err
 			}
-			if id != "" {
-				chosen = id
-			}
-			return layout.Dimensions{Size: image.Pt(w, gmTotalHeight(env, cg, es))}
 		})
-	})
+		listY += s.tabBarHeight(gtx) + gap
+	}
+	vh := s.viewport(env, gtx, es)
+	s.revealChecked(env, gtx, es, vh)
+	if id, err := s.layoutList(env, gtx, p, es, listY, w, vh); err != nil && firstErr == nil {
+		firstErr = err
+	} else if id != "" {
+		chosen = id
+	}
 	if p.FooterContent != nil {
-		env.Offset(gtx, image.Pt(0, listY+vh+gap), func(g *layout.Context) { p.FooterContent(g) })
+		divGap := gtx.Dp(theme.SpaceMD)
+		divH := max(gtx.Dp(theme.Hairline), 1)
+		drawFooterDivider(env, gtx, listY+vh+divGap, w)
+		env.Offset(gtx, image.Pt(0, listY+vh+divGap+divH+divGap), func(g *layout.Context) { p.FooterContent(g) })
 	}
 	if id, err := s.layoutMore(env, gtx, es, listY); err != nil && firstErr == nil {
 		firstErr = err
@@ -348,6 +372,28 @@ func (s *GroupedMenuState) content(env *Env, gtx *layout.Context, p *GroupedMenu
 		chosen = id
 	}
 	return chosen, firstErr
+}
+
+func (s *GroupedMenuState) layoutList(env *Env, gtx *layout.Context, p *GroupedMenuProps, es []gmEntry, listY, w, vh int) (string, error) {
+	var chosen string
+	var listErr error
+	env.Offset(gtx, image.Pt(0, listY), func(g *layout.Context) {
+		lg := *g
+		lg.Constraints = layout.Constraints{Min: image.Pt(w, vh), Max: image.Pt(w, vh)}
+		s.scroll.Layout(env, &lg, ScrollAreaProps{
+			Axis: layout.Vertical, OverflowCue: true, CueSurface: env.Th.Chrome().SurfaceRaised,
+		}, func(cg *layout.Context) layout.Dimensions {
+			id, err := s.drawEntries(env, cg, p, es, w)
+			if err != nil {
+				listErr = err
+			}
+			if id != "" {
+				chosen = id
+			}
+			return layout.Dimensions{Size: image.Pt(w, gmTotalHeight(env, cg, es))}
+		})
+	})
+	return chosen, listErr
 }
 
 // revealChecked runs once per open: a checked row below the fold scrolls up
