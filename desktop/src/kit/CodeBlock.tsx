@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "./Button";
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
@@ -20,6 +20,16 @@ export interface CodeBlockProps {
 export function CodeBlock({ code, language, filename, showLineNumbers = true, collapsible = false, defaultCollapsed = false, className }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const rawLines = code.split("\n");
   const lines = rawLines.map((text, n) => ({ id: `L${n + 1}`, lineNo: n + 1, text }));
@@ -28,8 +38,14 @@ export function CodeBlock({ code, language, filename, showLineNumbers = true, co
   const handleCopy = async () => {
     try {
       await navigator.clipboard?.writeText(code);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 1600);
     } catch {
       setCopied(false);
     }
