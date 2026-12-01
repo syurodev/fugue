@@ -36,10 +36,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  # The macOS entry is a separate job gated by `if`, not a matrix entry: when
-  # the change set needs no ui run, no runner is requested on either OS, and
-  # each skipped job reports under its literal name instead of the matrix
-  # template (`ui (${{ matrix.os }})`).
+  # The Gio app is frozen (D-35) and removed at gate E2 once the Electron
+  # client in desktop/ replaces it, so only the ubuntu job stays, to catch
+  # build breaks until then. The job is gated by `if` and keeps its literal
+  # name so a skipped run reports under `ui (ubuntu-latest)`.
   ui:
     name: ui (ubuntu-latest)
     needs: changes
@@ -76,29 +76,3 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a go test -race -shuffle=on -count=1 ./...
-
-  ui-macos:
-    name: ui (macos-latest)
-    needs: changes
-    if: needs.changes.outputs.ui == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - name: build
-        working-directory: ui
-        run: go build ./...
-      - name: vet
-        working-directory: ui
-        run: go vet ./...
-      # Keep the version in sync with GOLANGCI_LINT_VERSION in Taskfile.yml.
-      - name: lint
-        working-directory: ui
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
-      # The evidence test builds fugue from the core module's cmd/fugue, so
-      # the whole repository must be present; it is.
-      - name: test
-        working-directory: ui
-        run: go test -race -shuffle=on -count=1 ./...
