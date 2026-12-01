@@ -74,7 +74,7 @@ const FATAL_REASON_PATTERNS: readonly string[] = [
 function classifyFailure(err: unknown): { kind: "incompatible" | "fatal" | "transient"; reason: string } {
   const connectErr = err instanceof ConnectError ? err : null;
   const reason = connectErr ? connectErr.rawMessage : err instanceof Error ? err.message : String(err);
-  if (connectErr?.code === Code.FailedPrecondition || reason.includes("unsupported_version")) {
+  if (reason.includes("unsupported_version") || reason.includes("incompatible") || reason.includes("no Host API version in common")) {
     return { kind: "incompatible", reason };
   }
   if (connectErr?.code === Code.PermissionDenied || FATAL_REASON_PATTERNS.some((p) => reason.includes(p))) {

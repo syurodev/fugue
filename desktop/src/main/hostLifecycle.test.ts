@@ -79,7 +79,7 @@ describe("validateExecutable (ES-05)", () => {
     "/app/fugue": { uid: UID, gid: GID, mode: S_REG | 0o700 },
   };
 
-  it("accepts a private user-owned executable and own-private-group 0775", async () => {
+  it("accepts a private user-owned executable, own-private-group 0775, and root-owned 0755 (.deb)", async () => {
     await expect(validateExecutable("/app/fugue", fakeTrust(baseTree))).resolves.toBeUndefined();
     const ownGroup = {
       ...baseTree,
@@ -87,9 +87,18 @@ describe("validateExecutable (ES-05)", () => {
       "/app/fugue": { uid: UID, gid: GID, mode: S_REG | 0o775 },
     };
     await expect(validateExecutable("/app/fugue", fakeTrust(ownGroup, { trustedGid: GID }))).resolves.toBeUndefined();
+
+    const debRootOwned = {
+      "/": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+      "/opt": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+      "/opt/Fugue": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+      "/opt/Fugue/resources": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+      "/opt/Fugue/resources/fugue": { uid: 0, gid: 0, mode: S_REG | 0o755 },
+    };
+    await expect(validateExecutable("/opt/Fugue/resources/fugue", fakeTrust(debRootOwned))).resolves.toBeUndefined();
   });
 
-  it("refuses world-writable, shared-group-writable, non-executable, wrong owner, symlinks, and writable ancestors", async () => {
+  it("refuses world-writable, shared/root-group-writable, non-executable, other-user owner, symlinks, and writable ancestors", async () => {
     await expect(
       validateExecutable("/app/fugue", fakeTrust({ ...baseTree, "/app/fugue": { uid: UID, gid: GID, mode: S_REG | 0o777 } })),
     ).rejects.toBeInstanceOf(WritableExecutableError);
@@ -102,9 +111,35 @@ describe("validateExecutable (ES-05)", () => {
       validateExecutable("/app/fugue", fakeTrust({ ...baseTree, "/app/fugue": { uid: UID, gid: GID, mode: S_REG | 0o600 } })),
     ).rejects.toBeInstanceOf(UnsafeExecutableError);
 
-    await expect(validateExecutable("/app/fugue", fakeTrust({ ...baseTree, "/app/fugue": { uid: 0, gid: 0, mode: S_REG | 0o755 } }))).rejects.toBeInstanceOf(
-      UnsafeExecutableError,
-    );
+    await expect(
+      validateExecutable("/app/fugue", fakeTrust({ ...baseTree, "/app/fugue": { uid: 2000, gid: 2000, mode: S_REG | 0o755 } })),
+    ).rejects.toBeInstanceOf(UnsafeExecutableError);
+
+    await expect(
+      validateExecutable(
+        "/opt/Fugue/resources/fugue",
+        fakeTrust({
+          "/": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt/Fugue": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt/Fugue/resources": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt/Fugue/resources/fugue": { uid: 0, gid: 0, mode: S_REG | 0o775 },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WritableExecutableError);
+
+    await expect(
+      validateExecutable(
+        "/opt/Fugue/resources/fugue",
+        fakeTrust({
+          "/": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt/Fugue": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+          "/opt/Fugue/resources": { uid: 0, gid: 0, mode: S_DIR | 0o777 },
+          "/opt/Fugue/resources/fugue": { uid: 0, gid: 0, mode: S_REG | 0o755 },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WritableExecutableError);
 
     await expect(
       validateExecutable("/app/fugue", fakeTrust({ ...baseTree, "/app/fugue": { uid: UID, gid: GID, mode: S_LNK | 0o777 } })),

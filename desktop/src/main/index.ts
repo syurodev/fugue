@@ -111,6 +111,7 @@ function openWindow(): void {
       },
       queryActiveWork: () => hostBridge.queryActiveWork(),
       confirmDialog: async (prompt) => {
+        if (win.isDestroyed()) return true;
         const res = await dialog.showMessageBox(win, {
           type: "warning",
           buttons: ["Cancel", "Close anyway"],

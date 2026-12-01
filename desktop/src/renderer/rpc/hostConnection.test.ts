@@ -268,4 +268,31 @@ describe("HostConnectionManager (DA-E04)", () => {
     manager.retry();
     await until(() => manager?.state().state === "connected");
   });
+
+  it("retries non-version FailedPrecondition errors instead of locking into incompatible", async () => {
+    let calls = 0;
+    const transport = await setupTransport({
+      hostStatus: () => {
+        calls++;
+        if (calls === 1) throw new ConnectError("hello_first", Code.FailedPrecondition);
+        return create(HostStatusResponseSchema, { hostVersion: "test-1", incarnationId: "inc-ok" });
+      },
+      subscribe: async function* () {
+        yield create(SubscribeResponseSchema, {
+          kind: { case: "snapshot", value: { sequence: 1n, incarnationId: "inc-ok" } },
+        });
+        await sleep(500);
+      },
+    });
+
+    const { clock } = fastClock();
+    manager = new HostConnectionManager({ transport, topics: ["host"], clock });
+    const states: HostConnectionState[] = [];
+    manager.onStateChange((s) => states.push(s));
+    manager.start();
+
+    await until(() => manager?.state().state === "connected");
+    expect(states.some((s) => s.state === "incompatible")).toBe(false);
+    expect(states.some((s) => s.state === "reconnecting" && s.reason === "hello_first")).toBe(true);
+  });
 });

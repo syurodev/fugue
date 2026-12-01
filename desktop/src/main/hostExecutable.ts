@@ -143,7 +143,7 @@ async function validateEntries(hostPath: string, env: ExecutableTrustEnv, truste
   for (const target of [dir, hostPath]) {
     const st = await env.lstat(target);
     const kind = st.mode & S_IFMT;
-    if (kind === S_IFLNK || st.uid !== env.uid) {
+    if (kind === S_IFLNK || (st.uid !== env.uid && st.uid !== 0)) {
       throw new UnsafeExecutableError(`unsafe host executable metadata: ${target}`);
     }
     if (target === hostPath && (kind !== S_IFREG || (st.mode & 0o100) === 0)) {
