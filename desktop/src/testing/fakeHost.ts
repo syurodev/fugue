@@ -1,5 +1,6 @@
 // A fake host for tests: a real Connect server (h2c) on a unix socket, built
-// from the generated HostService. It stands in for `fugue serve`.
+// from the generated HostService (and optional VendorService / TaskService). It
+// stands in for `fugue serve`.
 
 import fs from "node:fs";
 import http2 from "node:http2";
@@ -9,15 +10,21 @@ import { create } from "@bufbuild/protobuf";
 import type { ServiceImpl } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import type { SubscribeRequest, SubscribeResponse } from "../gen/fugue/host/v1/event_pb";
-import type { ClientKind } from "../gen/fugue/host/v1/hello_pb";
+import type { ClientKind, HelloRequest, HelloResponse } from "../gen/fugue/host/v1/hello_pb";
 import { HelloResponseSchema } from "../gen/fugue/host/v1/hello_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { ShutdownResponseSchema } from "../gen/fugue/host/v1/shutdown_pb";
-import { HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
+import { type HostStatusResponse, HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
+import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/fugue/tasks/v1/tasks_pb";
+import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
 
 export interface FakeHostOptions {
   socketPath?: string;
+  hello?: (req: HelloRequest, host: FakeHost) => HelloResponse | Promise<HelloResponse>;
+  hostStatus?: (host: FakeHost) => HostStatusResponse | Promise<HostStatusResponse>;
   subscribe?: (req: SubscribeRequest, host: FakeHost) => AsyncIterable<SubscribeResponse>;
+  sessions?: VendorSession[];
+  teams?: TeamSummary[];
 }
 
 /**
@@ -52,13 +59,15 @@ export class FakeHost {
     const socketPath = options.socketPath ?? path.join(fs.mkdtempSync(path.join(shortTmpDir(), "fh-")), "s");
     fs.rmSync(socketPath, { force: true });
     let host: FakeHost;
-    const impl: Partial<ServiceImpl<typeof HostService>> = {
+    const hostImpl: Partial<ServiceImpl<typeof HostService>> = {
       hello(req) {
         host.hellos.push(req.clientKind);
+        if (options.hello) return options.hello(req, host);
         return create(HelloResponseSchema, { apiVersion: "v1", hostVersion: "test-1" });
       },
       hostStatus() {
-        return create(HostStatusResponseSchema, { hostVersion: "test-1" });
+        if (options.hostStatus) return options.hostStatus(host);
+        return create(HostStatusResponseSchema, { hostVersion: "test-1", incarnationId: "inc-test-1" });
       },
       shutdown() {
         host.shutdowns++;
@@ -71,10 +80,26 @@ export class FakeHost {
         if (source) yield* source;
       },
     };
+    const vendorImpl: Partial<ServiceImpl<typeof VendorService>> = {
+      listSessions() {
+        return create(ListSessionsResponseSchema, { sessions: options.sessions ?? [] });
+      },
+    };
+    const taskImpl: Partial<ServiceImpl<typeof TaskService>> = {
+      listTeams() {
+        return create(ListTeamsResponseSchema, { teams: options.teams ?? [] });
+      },
+    };
     const server = http2.createServer(
       connectNodeAdapter({
         routes: (router) => {
-          router.service(HostService, impl);
+          router.service(HostService, hostImpl);
+          if (options.sessions !== undefined) {
+            router.service(VendorService, vendorImpl);
+          }
+          if (options.teams !== undefined) {
+            router.service(TaskService, taskImpl);
+          }
         },
       }),
     );

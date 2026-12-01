@@ -25,6 +25,7 @@ import {
   parsePortRequest,
   type WireCode,
 } from "../shared/protocol";
+import { type ActiveWorkCount, queryActiveWork } from "./activity";
 import type { PortLike } from "./ports";
 import { type PumpClock, StreamPump } from "./pump";
 
@@ -36,11 +37,25 @@ const CONNECTION_WINDOW_BYTES = 4 * 1024 * 1024;
 /** The hostlink pauses every stream once it holds this much, well under the hard ceiling. */
 const PAUSE_AT_BYTES = MAX_BUFFERED_BYTES / 2;
 
+export class HelloRefusedError extends Error {
+  override readonly name = "HelloRefusedError";
+  constructor(
+    readonly wireCode: WireCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface HostLinkOptions {
   /** Opens a connection to the host socket. Called again after a connection is lost. */
   dial(): Promise<net.Socket>;
   clientName: string;
   clientVersion: string;
+  /** Client kind sent in Hello. Defaults to ClientKind.APP. */
+  clientKind?: ClientKind;
+  onConnect?: () => void;
+  onDisconnect?: () => void;
   clock?: PumpClock;
   flushIntervalMs?: number;
   flushBytes?: number;
@@ -121,11 +136,29 @@ export class HostLink {
     return { bufferedBytes: this.buffered(), peakBufferedBytes: this.peak, openStreams: this.openStreams(), refused: this.refused };
   }
 
-  close(): void {
-    for (const id of [...this.windows.keys()]) this.detach(id);
-    this.session?.destroy();
+  isConnected(): boolean {
+    return this.session !== null && !this.session.closed && !this.session.destroyed;
+  }
+
+  async ensureConnected(): Promise<void> {
+    await this.ensure();
+  }
+
+  async queryActiveWork(timeoutMs?: number): Promise<ActiveWorkCount> {
+    return queryActiveWork(this.session, timeoutMs);
+  }
+
+  /** Drops the current host HTTP/2 lease without closing attached window ports. */
+  dropConnection(): void {
+    const session = this.session;
     this.session = null;
     this.ready = null;
+    session?.destroy();
+  }
+
+  close(): void {
+    for (const id of [...this.windows.keys()]) this.detach(id);
+    this.dropConnection();
   }
 
   private onMessage(win: WindowState, data: unknown): void {
@@ -169,7 +202,8 @@ export class HostLink {
       session = await this.ensure();
     } catch (err) {
       win.calls.delete(m.id);
-      this.send(win, { t: "error", id: m.id, code: "unavailable", message: messageOf(err) });
+      const code = err instanceof HelloRefusedError ? err.wireCode : "unavailable";
+      this.send(win, { t: "error", id: m.id, code, message: messageOf(err) });
       return;
     }
     if (call.cancelled) return;
@@ -300,10 +334,12 @@ export class HostLink {
       settings: { initialWindowSize: STREAM_WINDOW_BYTES },
     });
     this.session = session;
+    let greeted = false;
     const drop = () => {
       if (this.session === session) {
         this.session = null;
         this.ready = null;
+        if (greeted) this.o.onDisconnect?.();
       }
     };
     session.on("error", drop);
@@ -311,6 +347,8 @@ export class HostLink {
     session.on("connect", () => session.setLocalWindowSize(CONNECTION_WINDOW_BYTES));
     try {
       await this.hello(session);
+      greeted = true;
+      this.o.onConnect?.();
     } catch (err) {
       drop();
       session.destroy();
@@ -319,7 +357,7 @@ export class HostLink {
     return session;
   }
 
-  /** Hello is sent here and only here, with the fixed client kind `app`. */
+  /** Hello is sent here and only here, with the configured client kind (defaults to `app`). */
   private hello(session: http2.ClientHttp2Session): Promise<void> {
     const body = toBinary(
       HelloRequestSchema,
@@ -327,33 +365,63 @@ export class HostLink {
         clientName: this.o.clientName,
         clientVersion: this.o.clientVersion,
         supportedApiVersions: ["v1"],
-        clientKind: ClientKind.APP,
+        clientKind: this.o.clientKind ?? ClientKind.APP,
       }),
     );
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (err) reject(err);
+        else resolve();
+      };
       const req = session.request({ ":method": "POST", ":path": HELLO_PATH, "content-type": "application/proto", "connect-protocol-version": "1" });
-      const timer = setTimeout(() => req.close(http2.constants.NGHTTP2_CANCEL), HELLO_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        req.close(http2.constants.NGHTTP2_CANCEL);
+        done(new Error("hello timed out"));
+      }, HELLO_TIMEOUT_MS);
       let status = 0;
+      const chunks: Buffer[] = [];
+      let total = 0;
       req.on("response", (headers) => {
         status = Number(headers[":status"] ?? 0);
       });
-      req.on("data", () => undefined);
+      req.on("data", (chunk: Buffer) => {
+        if (status !== 200 && total < 4096) {
+          total += chunk.length;
+          chunks.push(chunk);
+        }
+      });
       req.on("end", () => {
-        clearTimeout(timer);
-        if (status === 200) resolve();
-        else reject(new Error(`hello refused with status ${status}`));
+        if (status === 200) {
+          done();
+          return;
+        }
+        const detail = parseHelloError(Buffer.concat(chunks), status);
+        const wireCode: WireCode = status === 412 ? "failed_precondition" : "unavailable";
+        done(new HelloRefusedError(wireCode, detail));
       });
-      req.on("error", (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-      req.on("close", () => {
-        clearTimeout(timer);
-        reject(new Error("hello did not complete"));
-      });
+      req.on("error", (err) => done(err instanceof Error ? err : new Error(String(err))));
+      req.on("close", () => done(new Error("hello did not complete")));
       req.end(body);
     });
   }
+}
+
+function parseHelloError(bytes: Uint8Array, status: number): string {
+  if (bytes.length > 0) {
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { code?: unknown; message?: unknown };
+      if (typeof parsed.message === "string" && parsed.message !== "") {
+        return `hello refused (${typeof parsed.code === "string" ? parsed.code : `status ${status}`}): ${parsed.message}`;
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+  }
+  return `hello refused with status ${status}`;
 }
 
 function messageOf(err: unknown): string {

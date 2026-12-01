@@ -181,6 +181,9 @@ describe("Electron Fuses (ES-04, ES-E06)", () => {
   it("packs the app into an asar", () => {
     expect(builderYml).toMatch(/^asar: true$/m);
   });
+  it("ships the fugue host binary in extraResources (desktop-shell section 6)", () => {
+    expect(builderYml).toMatch(/^extraResources:\n {2}- from: \.\.\/bin\/fugue\n {4}to: fugue$/m);
+  });
 });
 
 describe("the .deb after-install script (ES-05, desktop-shell section 6)", () => {

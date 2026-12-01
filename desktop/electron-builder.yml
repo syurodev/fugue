@@ -6,6 +6,9 @@ directories:
 files:
   - out/**
   - package.json
+extraResources:
+  - from: ../bin/fugue
+    to: fugue
 asar: true
 linux:
   target:
