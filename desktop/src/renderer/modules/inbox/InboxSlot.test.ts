@@ -1,8 +1,9 @@
+import { createRouterTransport } from "@connectrpc/connect";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { type SlotChrome, TooltipProvider } from "../../../kit";
-import type { PendingInteractionVM, SecretMetaVM } from "../../data";
+import { createHostData, type HostDataOptions, HostDataProvider, type PendingInteractionVM, type SecretMetaVM } from "../../data";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../../slot";
 import { InboxCard } from "./InboxCard";
 import { InboxList } from "./InboxList";
@@ -15,12 +16,27 @@ import {
   createEmptyQuestionDraft,
   denyNoteError,
   dismissalNoticeForError,
+  formatResourceErrorMessage,
   isTeamProposalRequest,
   questionTextError,
   resolveQuestionCancelAction,
   riskStatusOf,
   sessionPaneInputFor,
 } from "./inboxHelpers";
+
+const NOOP_MANAGER = {
+  addTopic: () => undefined,
+  onTopicUpdate: () => () => undefined,
+  onStateChange: () => () => undefined,
+  forgetCursors: () => undefined,
+} as unknown as HostDataOptions["manager"];
+
+function createTestHostData() {
+  return createHostData({
+    transport: createRouterTransport(() => {}),
+    manager: NOOP_MANAGER,
+  });
+}
 
 const CHROME: SlotChrome = {
   ariaLabel: "Approvals Inbox slot",
@@ -266,11 +282,74 @@ describe("inbox component markup & DOM contract", () => {
     expect(proposalHtml).toContain("Open session");
 
     const pane: SlotPane = { id: "s-in", kind: "inbox", title: "Approvals Inbox" };
-    const slotHtml = renderToStaticMarkup(
-      createElement(SlotActionsProvider, { actions: ACTIONS }, createElement(SlotChromeProvider, { chrome: CHROME }, createElement(InboxSlot, { pane }))),
+    expect(() =>
+      renderToStaticMarkup(
+        createElement(SlotActionsProvider, { actions: ACTIONS }, createElement(SlotChromeProvider, { chrome: CHROME }, createElement(InboxSlot, { pane }))),
+      ),
+    ).toThrow("useHostData needs a HostDataProvider above it");
+
+    const hostData = createTestHostData();
+    const wrappedSlot = createElement(
+      SlotActionsProvider,
+      { actions: ACTIONS },
+      createElement(SlotChromeProvider, { chrome: CHROME }, createElement(InboxSlot, { pane })),
     );
-    expect(slotHtml).toContain('data-layout="full"');
-    expect(slotHtml).toContain('data-scroll="virtual"');
-    expect(slotHtml).toContain("No pending approvals");
+    const loadingHtml = renderToStaticMarkup(createElement(HostDataProvider, { data: hostData }, wrappedSlot));
+    expect(loadingHtml).toContain('data-layout="full"');
+    expect(loadingHtml).toContain('data-scroll="virtual"');
+    expect(loadingHtml).toContain('aria-label="Loading"');
+  });
+
+  it("renders shadcn Questionnaire primitives for non-secret options and multi-question items", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxCard, {
+          item: makeVM({
+            kind: "question",
+            tool: "",
+            risk: "",
+            offeredOutcomes: ["answered", "cancelled"],
+            questions: [
+              {
+                questionId: "q1",
+                prompt: "Pick deployment track",
+                options: [{ id: "canary", label: "Canary", description: "10% traffic" }],
+                multiSelect: false,
+                allowText: true,
+                secret: false,
+              },
+              {
+                questionId: "q2",
+                prompt: "Enter verification note",
+                options: [],
+                multiSelect: false,
+                allowText: true,
+                secret: false,
+              },
+            ],
+          }),
+          secrets: [],
+          vaultUnlocked: true,
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+    expect(html).toContain('data-slot="questionnaire"');
+    expect(html).toContain('data-slot="questionnaire-progress"');
+    expect(html).toContain('data-slot="questionnaire-choice"');
+    expect(html).toContain('data-slot="questionnaire-input"');
+    expect(html).toContain('data-slot="questionnaire-next"');
+    expect(html).toContain('data-slot="questionnaire-submit"');
+  });
+
+  it("formats resource errors by public code and kind rather than message text", () => {
+    expect(formatResourceErrorMessage({ kind: "permission_denied", publicCode: "vault.locked" }, "Secret store")).toContain("Vault is locked");
+    expect(formatResourceErrorMessage({ kind: "unavailable", publicCode: "host.unavailable" }, "Vault status")).toContain("Host connection is unavailable");
+    expect(formatResourceErrorMessage({ kind: "unimplemented" }, "Sessions")).toContain("does not implement");
+    expect(formatResourceErrorMessage({ kind: "failed", publicCode: "custom.failure" }, "Secret store")).toContain("custom.failure");
   });
 });

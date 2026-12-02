@@ -23,7 +23,7 @@ import type { FrameData } from "./frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "./frame/sampleData";
 import { HostConnectionManager } from "./rpc/hostConnection";
 
-type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "all";
+type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "all";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -32,7 +32,15 @@ function parseThemeParam(): ThemeMode {
 
 function parseSceneParam(): InboxScene {
   const param = new URLSearchParams(window.location.search).get("scene");
-  if (param === "empty" || param === "approvals" || param === "questions" || param === "secret" || param === "failed" || param === "all") {
+  if (
+    param === "empty" ||
+    param === "approvals" ||
+    param === "questions" ||
+    param === "secret" ||
+    param === "failed" ||
+    param === "resource-error" ||
+    param === "all"
+  ) {
     return param;
   }
   return "all";
@@ -148,14 +156,46 @@ function buildSceneRequests(scene: InboxScene): PendingRequest[] {
     ],
   });
 
+  const reqQuestionMulti = create(PendingRequestSchema, {
+    requestId: "req-q-multi",
+    incarnation: "inc-preview",
+    sessionId: "sess-claude-frame",
+    kind: "question",
+    summary: "Configure canary verification checks",
+    offeredOutcomes: ["answered", "cancelled"],
+    questions: [
+      {
+        questionId: "q-checks",
+        prompt: "Select checks and add optional deployment notes:",
+        multiSelect: true,
+        allowText: true,
+        secret: false,
+        options: [
+          { id: "smoke", label: "Smoke suite", description: "Run Playwright inbox checks" },
+          { id: "arch", label: "Arch invariants", description: "Run task arch line/import checks" },
+        ],
+      },
+      {
+        questionId: "q-owner",
+        prompt: "Who should review this release?",
+        multiSelect: false,
+        allowText: true,
+        secret: false,
+        options: [],
+      },
+    ],
+  });
+
   switch (scene) {
     case "empty":
       return [];
     case "approvals":
       return [reqApproval, reqRelayed, reqProposal];
     case "questions":
-      return [reqQuestionOptions, reqQuestionText];
+      return [reqQuestionOptions, reqQuestionText, reqQuestionMulti];
     case "secret":
+      return [reqQuestionSecret];
+    case "resource-error":
       return [reqQuestionSecret];
     case "failed":
       return [
@@ -297,13 +337,17 @@ export function InboxPreview() {
       });
 
       service(SecretService, {
-        listSecrets: () =>
-          create(ListSecretsResponseSchema, {
+        listSecrets: () => {
+          if (scene === "resource-error") {
+            throw hostError("vault is locked", Code.FailedPrecondition, "vault.locked");
+          }
+          return create(ListSecretsResponseSchema, {
             secrets: [
               create(SecretMetaSchema, { secretId: "sec-global", scopeKind: SecretScopeKind.GLOBAL, name: "OPENAI_API_KEY" }),
               create(SecretMetaSchema, { secretId: "sec-ws", scopeKind: SecretScopeKind.WORKSPACE, scopeId: "ws-fugue", name: "STAGING_TOKEN" }),
             ],
-          }),
+          });
+        },
       });
 
       service(VaultService, {

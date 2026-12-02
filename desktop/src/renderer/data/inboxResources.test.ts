@@ -1,10 +1,12 @@
-import { create } from "@bufbuild/protobuf";
-import { createClient } from "@connectrpc/connect";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import { SecretScopeKind as ProtoScope, SecretMetaSchema, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { VaultService, VaultStatusSchema } from "../../gen/fugue/vault/v1/vault_pb";
 import { Vendor, VendorService, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
-import { secretMetaFromProto, secretsForScope, sessionSummaryFromProto, vaultStatusFromProto } from "./inboxResources";
+import { connectError } from "../rpc/errorDetails";
+import { secretMetaFromProto, secretsForScope, sessionSummaryFromProto, toInboxResourceError, vaultStatusFromProto } from "./inboxResources";
 import { startDataLayer } from "./testing/dataHarness";
 
 describe("inboxResources RPCs and view models", () => {
@@ -89,5 +91,61 @@ describe("inboxResources RPCs and view models", () => {
       { sessionId: "sess-1", workspaceId: "ws-1", vendor: "claude", model: "claude-sonnet-4" },
       { sessionId: "sess-2", workspaceId: "ws-2", vendor: "codex", model: "gpt-5" },
     ]);
+  });
+
+  it("classifies RPC errors by public error detail code and Connect code without consulting message text", () => {
+    const withPublicCode = (code: string, rpcCode: Code, misleadingMessage: string) =>
+      connectError(misleadingMessage, rpcCode, [{ type: ErrorDetailSchema.typeName, value: toBinary(ErrorDetailSchema, create(ErrorDetailSchema, { code })) }]);
+
+    expect(toInboxResourceError(withPublicCode("vault.locked", Code.FailedPrecondition, "server unavailable"))).toEqual({
+      kind: "permission_denied",
+      publicCode: "vault.locked",
+    });
+    expect(toInboxResourceError(withPublicCode("host.unavailable", Code.Internal, "permission denied"))).toEqual({
+      kind: "unavailable",
+      publicCode: "host.unavailable",
+    });
+    expect(toInboxResourceError(withPublicCode("custom.err", Code.Internal, "unimplemented"))).toEqual({
+      kind: "failed",
+      publicCode: "custom.err",
+    });
+    expect(toInboxResourceError(new ConnectError("permission denied text", Code.Unimplemented))).toEqual({
+      kind: "unimplemented",
+    });
+    expect(toInboxResourceError(new ConnectError("anything", Code.Unavailable))).toEqual({
+      kind: "unavailable",
+    });
+  });
+
+  it("surfaces RPC errors from FakeHost rather than silently falling back to empty lists", async () => {
+    const layer = await startDataLayer({
+      secrets: {
+        listSecrets: () => {
+          throw new ConnectError("not implemented", Code.Unimplemented);
+        },
+      },
+      vault: {
+        getStatus: () => {
+          throw connectError("vault locked", Code.FailedPrecondition, [
+            {
+              type: ErrorDetailSchema.typeName,
+              value: toBinary(ErrorDetailSchema, create(ErrorDetailSchema, { code: "vault.locked" })),
+            },
+          ]);
+        },
+      },
+    });
+    await layer.connected();
+
+    const secretClient = createClient(SecretService, layer.data.transport);
+    await expect(secretClient.listSecrets({})).rejects.toThrow();
+
+    const vaultClient = createClient(VaultService, layer.data.transport);
+    try {
+      await vaultClient.getStatus({});
+      expect.unreachable("expected vault.getStatus to reject");
+    } catch (error) {
+      expect(toInboxResourceError(error)).toEqual({ kind: "permission_denied", publicCode: "vault.locked" });
+    }
   });
 });

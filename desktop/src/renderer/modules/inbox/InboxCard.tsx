@@ -1,6 +1,27 @@
 import { ExternalLink, MessageSquareWarning, ShieldAlert } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { ApprovalCard, Banner, Button, Checkbox, cn, ScrollArea, TextArea } from "../../../kit";
+import {
+  ApprovalCard,
+  Banner,
+  Button,
+  cn,
+  Questionnaire,
+  QuestionnaireActions,
+  QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
+  QuestionnaireChoices,
+  QuestionnaireError,
+  QuestionnaireInput,
+  QuestionnaireItem,
+  QuestionnaireNext,
+  QuestionnairePrevious,
+  QuestionnaireProgress,
+  QuestionnaireSkip,
+  QuestionnaireSubmit,
+  QuestionnaireTitle,
+  ScrollArea,
+  TextArea,
+} from "../../../kit";
 import type { AnswerInteractionInput, InteractionOptionVM, PendingInteractionVM, SecretMetaVM, SessionSummaryVM } from "../../data";
 import { InboxSecretQuestion } from "./InboxSecretQuestion";
 import {
@@ -30,45 +51,6 @@ export interface InboxCardProps {
   readonly onSelect: () => void;
   readonly onOpenSession: () => void;
   readonly onSubmit: (input: AnswerInteractionInput, usedManualSecret: boolean) => void;
-}
-
-function OptionRow({
-  name,
-  option,
-  selected,
-  disabled,
-  onChoose,
-}: {
-  readonly name: string;
-  readonly option: InteractionOptionVM;
-  readonly selected: boolean;
-  readonly disabled: boolean;
-  readonly onChoose: () => void;
-}) {
-  return (
-    <label
-      className={cn(
-        "kit-focus-ring flex w-full cursor-pointer items-start justify-between gap-md rounded-md border px-md py-sm text-left transition-colors focus-within:outline-[var(--focus-stroke)] focus-within:outline-offset-[var(--focus-offset)] focus-within:outline-focus-border",
-        selected ? "border-border bg-selected-wash" : "border-border-subtle bg-canvas-bg hover:bg-hover-wash",
-        disabled && "cursor-not-allowed opacity-[var(--opacity-disabled)]",
-      )}
-    >
-      <input type="radio" name={name} checked={selected} disabled={disabled} onChange={onChoose} className="sr-only" />
-      <span className="flex min-w-0 flex-1 flex-col gap-xxs">
-        <span className="text-label text-fg">{option.label}</span>
-        {option.description ? <span className="whitespace-pre-wrap break-words text-small text-fg-muted">{option.description}</span> : null}
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "mt-xxs inline-flex size-4 shrink-0 items-center justify-center rounded-full border",
-          selected ? "border-action bg-action" : "border-border bg-transparent",
-        )}
-      >
-        {selected ? <span className="size-1.5 rounded-full bg-action-fg" /> : null}
-      </span>
-    </label>
-  );
 }
 
 export function InboxCard({
@@ -136,12 +118,71 @@ export function InboxCard({
   const renderOptions = (groupSuffix: string, options: readonly InteractionOptionVM[], current: string, onChoose: (id: string) => void) => {
     const groupName = `${radioBaseId}-${groupSuffix}`;
     return (
-      <fieldset data-part="inbox-options" className="m-0 flex flex-col gap-xs border-0 p-0">
-        <legend className="mb-xs text-caption text-fg-muted">Options</legend>
-        {options.map((opt) => (
-          <OptionRow key={opt.id} name={groupName} option={opt} selected={current === opt.id} disabled={busy} onChoose={() => onChoose(opt.id)} />
-        ))}
-      </fieldset>
+      <div data-part="inbox-options">
+        <Questionnaire onSubmit={(event) => event.preventDefault()}>
+          <QuestionnaireItem name={groupName} required disabled={busy}>
+            <QuestionnaireTitle className="mb-xs text-caption text-fg-muted">Options</QuestionnaireTitle>
+            <QuestionnaireChoices>
+              {options.map((opt) => (
+                <QuestionnaireChoice key={opt.id} value={opt.id} checked={current === opt.id} disabled={busy} onChange={() => onChoose(opt.id)}>
+                  <span>{opt.label}</span>
+                  {opt.description ? <QuestionnaireChoiceDescription>{opt.description}</QuestionnaireChoiceDescription> : null}
+                </QuestionnaireChoice>
+              ))}
+            </QuestionnaireChoices>
+          </QuestionnaireItem>
+        </Questionnaire>
+      </div>
+    );
+  };
+
+  const hasSecretQuestion = item.kind === "question" && item.questions.some((q) => q.secret);
+  const hasQuestionByteError =
+    item.kind === "question" && item.questions.some((q, qi) => Boolean(questionTextError(q, drafts[qi] ?? createEmptyQuestionDraft())));
+
+  const renderQuestionItemFields = (q: PendingInteractionVM["questions"][number], qi: number) => {
+    const draft = drafts[qi] ?? createEmptyQuestionDraft();
+    const qErr = questionTextError(q, draft);
+    const qName = `${radioBaseId}-${q.questionId || String(qi)}`;
+    return (
+      <QuestionnaireItem key={q.questionId || String(qi)} name={qName} multiple={q.multiSelect} invalid={Boolean(qErr)} required disabled={busy}>
+        <QuestionnaireTitle className="mb-xs text-label text-fg">{q.prompt}</QuestionnaireTitle>
+        {q.options.length > 0 ? (
+          <QuestionnaireChoices>
+            {q.options.map((opt) => {
+              const checked = q.multiSelect ? draft.multiOptionIds.includes(opt.id) : draft.singleOptionId === opt.id;
+              return (
+                <QuestionnaireChoice
+                  key={opt.id}
+                  value={opt.id}
+                  checked={checked}
+                  disabled={busy}
+                  onChange={(event) => {
+                    if (q.multiSelect) {
+                      const nextIds = event.target.checked ? [...draft.multiOptionIds, opt.id] : draft.multiOptionIds.filter((id) => id !== opt.id);
+                      updateDraft(qi, { ...draft, multiOptionIds: nextIds });
+                    } else {
+                      updateDraft(qi, { ...draft, singleOptionId: opt.id });
+                    }
+                  }}
+                >
+                  <span>{opt.label}</span>
+                  {opt.description ? <QuestionnaireChoiceDescription>{opt.description}</QuestionnaireChoiceDescription> : null}
+                </QuestionnaireChoice>
+              );
+            })}
+          </QuestionnaireChoices>
+        ) : null}
+        {q.allowText || q.options.length === 0 ? (
+          <QuestionnaireInput
+            placeholder="Type your answer…"
+            value={draft.text}
+            onChange={(event) => updateDraft(qi, { ...draft, text: event.target.value })}
+            disabled={busy}
+          />
+        ) : null}
+        <QuestionnaireError>{qErr ?? (q.options.length > 0 ? "Choose an answer to continue." : "Enter an answer to continue.")}</QuestionnaireError>
+      </QuestionnaireItem>
     );
   };
 
@@ -176,15 +217,48 @@ export function InboxCard({
         />
       ) : null}
 
-      {item.kind === "question" ? (
+      {item.kind === "question" && !hasSecretQuestion ? (
+        <div data-part="inbox-question">
+          <Questionnaire
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy && canSubmitQuestions(item, drafts)) submitQuestionAnswer();
+            }}
+          >
+            {item.questions.length > 1 ? <QuestionnaireProgress /> : null}
+            {item.questions.map((q, qi) => renderQuestionItemFields(q, qi))}
+            <QuestionnaireActions className="flex flex-wrap items-center justify-end gap-sm pt-xxs">
+              <QuestionnairePrevious size="sm" disabled={busy} className="mr-auto" />
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setDrafts((prev) => clearSecretDrafts(prev));
+                  const cancel = resolveQuestionCancelAction(item);
+                  onSubmit({ requestId: item.requestId, incarnation: item.incarnation, outcome: cancel.outcome }, false);
+                }}
+              >
+                {resolveQuestionCancelAction(item).label}
+              </Button>
+              <QuestionnaireSkip size="sm" disabled={busy} />
+              <QuestionnaireNext size="sm" disabled={busy} />
+              <QuestionnaireSubmit size="sm" className="min-h-[var(--control-sm)] px-lg text-label" disabled={busy || hasQuestionByteError}>
+                Submit answer
+              </QuestionnaireSubmit>
+            </QuestionnaireActions>
+          </Questionnaire>
+        </div>
+      ) : null}
+
+      {item.kind === "question" && hasSecretQuestion ? (
         <div className="flex flex-col gap-md">
           {item.questions.map((q, qi) => {
             const draft = drafts[qi] ?? createEmptyQuestionDraft();
-            const qErr = questionTextError(q, draft);
-            return (
-              <div key={q.questionId || String(qi)} data-part="inbox-question" className="flex flex-col gap-sm">
-                <p className="m-0 whitespace-pre-wrap break-words text-label text-fg">{q.prompt}</p>
-                {q.secret ? (
+            if (q.secret) {
+              return (
+                <div key={q.questionId || String(qi)} data-part="inbox-question" className="flex flex-col gap-sm">
+                  <p className="m-0 whitespace-pre-wrap break-words text-label text-fg">{q.prompt}</p>
                   <InboxSecretQuestion
                     question={q}
                     draft={draft}
@@ -195,44 +269,12 @@ export function InboxCard({
                     requiresSecretReentry={failure?.requiresSecretReentry}
                     onChange={(next) => updateDraft(qi, next)}
                   />
-                ) : (
-                  <>
-                    {q.options.length > 0
-                      ? q.multiSelect
-                        ? q.options.map((opt) => {
-                            const checked = draft.multiOptionIds.includes(opt.id);
-                            return (
-                              <div key={opt.id} className="flex flex-col gap-xxs">
-                                <Checkbox
-                                  label={opt.label}
-                                  checked={checked}
-                                  disabled={busy}
-                                  onCheckedChange={(nextChecked) => {
-                                    const nextIds = nextChecked ? [...draft.multiOptionIds, opt.id] : draft.multiOptionIds.filter((id) => id !== opt.id);
-                                    updateDraft(qi, { ...draft, multiOptionIds: nextIds });
-                                  }}
-                                />
-                                {opt.description ? (
-                                  <span className="pl-6 whitespace-pre-wrap break-words text-caption text-fg-muted">{opt.description}</span>
-                                ) : null}
-                              </div>
-                            );
-                          })
-                        : renderOptions(`q-${qi}`, q.options, draft.singleOptionId, (id) => updateDraft(qi, { ...draft, singleOptionId: id }))
-                      : null}
-                    {q.allowText || q.options.length === 0 ? (
-                      <TextArea
-                        label="Answer"
-                        placeholder="Type your answer…"
-                        value={draft.text}
-                        onValueChange={(text) => updateDraft(qi, { ...draft, text })}
-                        error={qErr}
-                        rows={2}
-                        disabled={busy}
-                      />
-                    ) : null}
-                  </>
-                )}
+                </div>
+              );
+            }
+            return (
+              <div key={q.questionId || String(qi)} data-part="inbox-question">
+                <Questionnaire onSubmit={(event) => event.preventDefault()}>{renderQuestionItemFields(q, qi)}</Questionnaire>
               </div>
             );
           })}
@@ -282,9 +324,11 @@ export function InboxCard({
           >
             {cancel.label}
           </Button>
-          <Button size="sm" variant="primary" busy={busy} disabled={!canSubmit} onClick={submitQuestionAnswer}>
-            Submit answer
-          </Button>
+          {hasSecretQuestion ? (
+            <Button size="sm" variant="primary" busy={busy} disabled={!canSubmit} onClick={submitQuestionAnswer}>
+              Submit answer
+            </Button>
+          ) : null}
         </div>
       );
     }
@@ -385,7 +429,7 @@ export function InboxCard({
           />
         ) : undefined
       }
-      footer={renderFooter()}
+      footer={item.kind === "question" && !hasSecretQuestion ? undefined : renderFooter()}
       selected={selected}
       busy={busy}
     />

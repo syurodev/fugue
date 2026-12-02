@@ -27,7 +27,7 @@ export interface HostData {
   readonly store: LiveStore;
   readonly interactions: InteractionActions;
   readonly transcripts: TranscriptLoader;
-  readonly transport?: Transport;
+  readonly transport: Transport;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**

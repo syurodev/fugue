@@ -3,6 +3,7 @@ import type {
   AnswerFailureKind,
   AnswerInteractionError,
   AnswerInteractionInput,
+  InboxResourceError,
   InteractionQuestionAnswerInput,
   InteractionQuestionVM,
   PendingInteractionVM,
@@ -199,6 +200,33 @@ export function dismissalNoticeForError(kind: Exclude<AnswerFailureKind, "failed
 
 export function formatAnswerErrorMessage(error: AnswerInteractionError): string {
   return error.message || "Could not submit response.";
+}
+
+/**
+ * Maps a typed host RPC failure (`InboxResourceError`) to user-facing copy by
+ * public error code / Connect error kind, never inspecting raw error messages.
+ */
+export function formatResourceErrorMessage(error: InboxResourceError, resourceLabel: string): string {
+  switch (error.publicCode) {
+    case "vault.locked":
+      return `${resourceLabel}: Vault is locked. Unlock the vault and retry.`;
+    case "auth.unauthorized":
+      return `${resourceLabel}: Authorization required by host.`;
+    case "host.unavailable":
+      return `${resourceLabel}: Host connection is unavailable.`;
+    case "rpc.unimplemented":
+      return `${resourceLabel}: Host build does not expose this endpoint.`;
+  }
+  switch (error.kind) {
+    case "permission_denied":
+      return error.publicCode ? `${resourceLabel}: Permission denied (${error.publicCode}).` : `${resourceLabel}: Permission denied by host.`;
+    case "unavailable":
+      return error.publicCode ? `${resourceLabel}: Host unavailable (${error.publicCode}).` : `${resourceLabel}: Host connection is unavailable.`;
+    case "unimplemented":
+      return error.publicCode ? `${resourceLabel}: Endpoint unimplemented (${error.publicCode}).` : `${resourceLabel}: Host does not implement this endpoint.`;
+    case "failed":
+      return error.publicCode ? `${resourceLabel}: Host request failed (${error.publicCode}).` : `${resourceLabel}: Host request failed.`;
+  }
 }
 
 export interface CardFailureState {

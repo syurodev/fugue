@@ -72,3 +72,9 @@ licenses embedded font data, not linked code.
 | Tool | License | Pin | Why not a `tool` directive |
 | --- | --- | --- | --- |
 | `github.com/golangci/golangci-lint/v2` | GPL-3.0 (run as a program, never linked) | `GOLANGCI_LINT_VERSION` in `Taskfile.yml` | Its module graph is large and moves with the Go release; it runs as a program through `go run <module>@<version>`. Running a GPL tool does not make this repository GPL. ADR 0001 names this pin; the license is outside the allowed list, so it needs the user's explicit approval in review of this file. |
+
+## Desktop (`desktop/package.json`)
+
+| Package | License | Reason | Approver | Enters |
+| --- | --- | --- | --- | --- |
+| `@shadcn/react` | MIT | Unstyled questionnaire primitive installed via `shadcn add questionnaire` for `desktop/src/kit/questionnaire.tsx` | user, FUG-144 | E1 |

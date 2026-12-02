@@ -4,13 +4,14 @@ import { Banner, SlotContainer } from "../../../kit";
 import {
   type AnswerInteractionError,
   type AnswerInteractionInput,
+  type InboxResourceError,
   type PendingInteractionVM,
+  toInboxResourceError,
   useAnswerInteraction,
   useInboxSecrets,
   useInboxSessions,
   useInboxVaultStatus,
   useInvalidateInboxSecrets,
-  useOptionalHostData,
   usePendingInteractions,
 } from "../../data";
 import { type SlotProps, useSlotActions, useSlotChrome, useSlotShortcut } from "../../slot";
@@ -19,6 +20,7 @@ import {
   type CardFailureState,
   dismissalNoticeForError,
   formatAnswerErrorMessage,
+  formatResourceErrorMessage,
   type InboxSlotNotice,
   interactionPinKey,
   isTeamProposalRequest,
@@ -33,15 +35,30 @@ const INBOX_EMPTY_PROPS = {
   description: "Approval requests and agent questions from sessions will appear here.",
 } as const;
 
-function InboxConnectedSlot() {
+function pickResourceFailure(
+  secrets: { readonly error: InboxResourceError | null; readonly refetch: () => void },
+  vault: { readonly error: InboxResourceError | null; readonly refetch: () => void },
+  sessions: { readonly error: InboxResourceError | null; readonly refetch: () => void },
+): { readonly label: string; readonly error: InboxResourceError; readonly refetch: () => void } | null {
+  if (secrets.error) return { label: "Secret store", error: secrets.error, refetch: secrets.refetch };
+  if (vault.error) return { label: "Vault status", error: vault.error, refetch: vault.refetch };
+  if (sessions.error) return { label: "Sessions", error: sessions.error, refetch: sessions.refetch };
+  return null;
+}
+
+export function InboxSlot(_props: SlotProps) {
   const chrome = useSlotChrome();
   const actions = useSlotActions();
   const { items, isLoading, error, refetch } = usePendingInteractions();
   const answerMutation = useAnswerInteraction();
-  const { secrets } = useInboxSecrets();
-  const { status: vaultStatus } = useInboxVaultStatus();
-  const { sessionsById } = useInboxSessions();
+  const secretsQuery = useInboxSecrets();
+  const vaultQuery = useInboxVaultStatus();
+  const sessionsQuery = useInboxSessions();
   const invalidateSecrets = useInvalidateInboxSecrets();
+
+  const { secrets } = secretsQuery;
+  const { status: vaultStatus } = vaultQuery;
+  const { sessionsById } = sessionsQuery;
 
   const [selectedKey, setSelectedKey] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -135,7 +152,23 @@ function InboxConnectedSlot() {
     handleSubmit(activeItem, { requestId: activeItem.requestId, incarnation: activeItem.incarnation, outcome: "denied" }, false);
   });
 
-  const bannerNode = notice ? <Banner kind={notice.kind} message={notice.message} dismissible onDismiss={() => setNotice(null)} /> : undefined;
+  const resourceFailure = pickResourceFailure(secretsQuery, vaultQuery, sessionsQuery);
+  const pendingErrorMessage = error ? formatResourceErrorMessage(toInboxResourceError(error), "Pending approvals") : null;
+
+  const bannerNode =
+    notice || resourceFailure ? (
+      <div className="flex flex-col gap-xs">
+        {notice ? <Banner kind={notice.kind} message={notice.message} dismissible onDismiss={() => setNotice(null)} /> : null}
+        {resourceFailure ? (
+          <Banner
+            kind={resourceFailure.error.kind === "permission_denied" ? "warning" : "danger"}
+            message={formatResourceErrorMessage(resourceFailure.error, resourceFailure.label)}
+            actionLabel="Retry"
+            onAction={resourceFailure.refetch}
+          />
+        ) : null}
+      </div>
+    ) : undefined;
 
   return (
     <SlotContainer
@@ -144,7 +177,7 @@ function InboxConnectedSlot() {
       scroll="virtual"
       banner={bannerNode}
       loading={isLoading}
-      error={error?.message ?? null}
+      error={pendingErrorMessage}
       onRetry={refetch}
       empty={items.length === 0}
       emptyProps={INBOX_EMPTY_PROPS}
@@ -163,13 +196,4 @@ function InboxConnectedSlot() {
       />
     </SlotContainer>
   );
-}
-
-export function InboxSlot(_props: SlotProps) {
-  const chrome = useSlotChrome();
-  const hasHost = useOptionalHostData() !== null;
-  if (!hasHost) {
-    return <SlotContainer chrome={chrome} layout="full" scroll="virtual" empty emptyProps={INBOX_EMPTY_PROPS} />;
-  }
-  return <InboxConnectedSlot />;
 }

@@ -38,6 +38,15 @@ function rule(method: DescMethod, kind: CallKind, maxRequestBytes: number): Rule
  */
 export const INTERACTION_REQUEST_MAX_BYTES = 64 * 1024 + 4 * 16 * 1024;
 
+/** internal/hostapi/secrets_handler.go: secretsRequestMaxBytes. Keep in sync with the host read limit. */
+export const SECRET_REQUEST_MAX_BYTES = 128 * 1024;
+
+/** internal/app/vault_service.go: VaultRequestMaxBytes. Keep in sync with the host read limit. */
+export const VAULT_REQUEST_MAX_BYTES = 64 * 1024;
+
+/** internal/app/vendor_service.go: VendorRequestMaxBytes. Keep in sync with the host read limit. */
+export const VENDOR_REQUEST_MAX_BYTES = 1 << 20;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -53,12 +62,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // InteractionService requests, so a legal answer is never refused here and
   // nothing the host would refuse goes out.
   rule(InteractionService.method.answer, "unary", INTERACTION_REQUEST_MAX_BYTES),
-  // SecretService read limit in internal/hostapi/secrets_handler.go (secretsRequestMaxBytes = 128 KiB).
-  rule(SecretService.method.listSecrets, "unary", 128 * 1024),
-  // VaultService read limit in internal/app/vault_service.go (VaultRequestMaxBytes = 64 KiB).
-  rule(VaultService.method.getStatus, "unary", 64 * 1024),
-  // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes = 1 MiB).
-  rule(VendorService.method.listSessions, "unary", 1024 * 1024),
+  // SecretService read limit in internal/hostapi/secrets_handler.go (secretsRequestMaxBytes).
+  rule(SecretService.method.listSecrets, "unary", SECRET_REQUEST_MAX_BYTES),
+  // VaultService read limit in internal/app/vault_service.go (VaultRequestMaxBytes).
+  rule(VaultService.method.getStatus, "unary", VAULT_REQUEST_MAX_BYTES),
+  // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes).
+  rule(VendorService.method.listSessions, "unary", VENDOR_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

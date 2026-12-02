@@ -28,6 +28,23 @@ export {
 } from "./Menu";
 export { Popover, PopoverClose, type PopoverProps } from "./Popover";
 export { type ComposerAttachment, PromptComposer, type PromptComposerProps } from "./PromptComposer";
+export {
+  Questionnaire,
+  QuestionnaireActions,
+  QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
+  QuestionnaireChoices,
+  QuestionnaireDescription,
+  QuestionnaireError,
+  QuestionnaireInput,
+  QuestionnaireItem,
+  QuestionnaireNext,
+  QuestionnairePrevious,
+  QuestionnaireProgress,
+  QuestionnaireSkip,
+  QuestionnaireSubmit,
+  QuestionnaireTitle,
+} from "./questionnaire";
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { Separator, type SeparatorProps } from "./Separator";

@@ -1,11 +1,18 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { SlotChrome } from "../kit";
+import { HostDataProvider } from "./data";
+import { type DataLayer, startDataLayer } from "./data/testing/dataHarness";
 import { SLOT_MODULES } from "./modules/registry";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotKind, type SlotPane } from "./slot";
 
 const KINDS = Object.keys(SLOT_MODULES) as SlotKind[];
+let layer: DataLayer;
+
+beforeEach(async () => {
+  layer = await startDataLayer();
+});
 
 const actions: SlotActions = {
   openInThisSlot: () => undefined,
@@ -29,7 +36,8 @@ function render(kind: SlotKind): string {
     actions: createElement("span", { "data-part": "frame-actions" }, "frame buttons"),
   };
   const slot = createElement(SlotChromeProvider, { chrome }, createElement(module.Slot, { pane }));
-  return renderToStaticMarkup(createElement(SlotActionsProvider, { actions }, slot));
+  const wrapped = createElement(SlotActionsProvider, { actions }, slot);
+  return renderToStaticMarkup(createElement(HostDataProvider, { data: layer.data }, wrapped));
 }
 
 describe("slot module contract", () => {

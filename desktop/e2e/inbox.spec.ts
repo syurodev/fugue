@@ -137,6 +137,15 @@ test.describe("Approvals Inbox (FUG-144)", () => {
           await page.screenshot({ path: failedPath, fullPage: false });
           expect(fs.statSync(failedPath).size).toBeGreaterThan(10_000);
 
+          // 6. Resource RPC error banner (vault.locked public code) + Retry
+          await page.goto(`${server.url}/?inbox-preview=1&scene=resource-error&theme=${theme}`, { waitUntil: "networkidle" });
+          await waitForFonts(page);
+          await expect(page.getByTestId("inbox-list")).toBeVisible();
+          await expect(page.getByText("Secret store: Vault is locked. Unlock the vault and retry.")).toBeVisible();
+          const resourceErrorPath = path.join(SHOTS_DIR, `inbox-resource-error-${theme}-${scale.label}.png`);
+          await page.screenshot({ path: resourceErrorPath, fullPage: false });
+          expect(fs.statSync(resourceErrorPath).size).toBeGreaterThan(10_000);
+
           expect(errors).toEqual([]);
         } finally {
           await context.close();

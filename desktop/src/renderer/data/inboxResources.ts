@@ -3,12 +3,13 @@
 // "Save to Secret Store"), and session summaries (for workspace scoping and
 // "Open session"). Protobuf types stay inside this file.
 
-import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { type Client, Code, ConnectError, createClient, type Transport } from "@connectrpc/connect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { SecretScopeKind as ProtoSecretScopeKind, type SecretMeta, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { VaultService, type VaultStatus } from "../../gen/fugue/vault/v1/vault_pb";
 import { Vendor, VendorService, type VendorSession } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { publicCodeOf } from "../rpc/errorDetails";
 import { useHostData } from "./HostDataProvider";
 
 export type SecretScopeKind = "global" | "workspace";
@@ -83,35 +84,75 @@ export function secretsForScope(secrets: readonly SecretMetaVM[], workspaceId: s
   return secrets.filter((s) => s.scopeKind === "global" || (workspaceId !== "" && s.scopeKind === "workspace" && s.scopeId === workspaceId));
 }
 
-function isUnimplemented(error: unknown): boolean {
-  return ConnectError.from(error).code === Code.Unimplemented;
+export type InboxResourceErrorKind = "unavailable" | "permission_denied" | "unimplemented" | "failed";
+
+export interface InboxResourceError {
+  readonly kind: InboxResourceErrorKind;
+  /** Host ErrorDetail public code when present (never parsed from message text). */
+  readonly publicCode?: string;
+}
+
+/**
+ * Classifies a supporting resource RPC failure strictly by the host's public
+ * ErrorDetail code and Connect status code; raw message text is never inspected.
+ */
+export function toInboxResourceError(error: unknown): InboxResourceError {
+  const failure = ConnectError.from(error);
+  const publicCode = publicCodeOf(failure);
+  if (publicCode === "vault.locked" || publicCode === "auth.unauthorized" || failure.code === Code.PermissionDenied || failure.code === Code.Unauthenticated) {
+    return publicCode ? { kind: "permission_denied", publicCode } : { kind: "permission_denied" };
+  }
+  if (publicCode === "host.unavailable" || failure.code === Code.Unavailable || failure.code === Code.DeadlineExceeded) {
+    return publicCode ? { kind: "unavailable", publicCode } : { kind: "unavailable" };
+  }
+  if (publicCode === "rpc.unimplemented" || failure.code === Code.Unimplemented) {
+    return publicCode ? { kind: "unimplemented", publicCode } : { kind: "unimplemented" };
+  }
+  return publicCode ? { kind: "failed", publicCode } : { kind: "failed" };
+}
+
+interface InboxServiceClients {
+  readonly secrets: Client<typeof SecretService>;
+  readonly vault: Client<typeof VaultService>;
+  readonly vendor: Client<typeof VendorService>;
+}
+
+const clientsByTransport = new WeakMap<Transport, InboxServiceClients>();
+
+function getInboxClients(transport: Transport): InboxServiceClients {
+  let cached = clientsByTransport.get(transport);
+  if (!cached) {
+    cached = {
+      secrets: createClient(SecretService, transport),
+      vault: createClient(VaultService, transport),
+      vendor: createClient(VendorService, transport),
+    };
+    clientsByTransport.set(transport, cached);
+  }
+  return cached;
 }
 
 export function useInboxSecrets(): {
   readonly secrets: readonly SecretMetaVM[];
   readonly isLoading: boolean;
+  readonly error: InboxResourceError | null;
   readonly refetch: () => void;
 } {
   const data = useHostData();
+  const { secrets: client } = useMemo(() => getInboxClients(data.transport), [data.transport]);
   const query = useQuery({
     queryKey: INBOX_SECRETS_QUERY_KEY,
     staleTime: 10_000,
     refetchOnMount: "always",
     queryFn: async (): Promise<readonly SecretMetaVM[]> => {
-      if (!data.transport) return [];
-      const client = createClient(SecretService, data.transport);
-      try {
-        const res = await client.listSecrets({});
-        return res.secrets.map(secretMetaFromProto);
-      } catch (error) {
-        if (isUnimplemented(error)) return [];
-        throw error;
-      }
+      const res = await client.listSecrets({});
+      return res.secrets.map(secretMetaFromProto);
     },
   });
   return {
     secrets: query.data ?? [],
     isLoading: query.isPending,
+    error: query.error ? toInboxResourceError(query.error) : null,
     refetch: () => void query.refetch(),
   };
 }
@@ -119,28 +160,24 @@ export function useInboxSecrets(): {
 export function useInboxVaultStatus(): {
   readonly status: VaultStatusVM;
   readonly isLoading: boolean;
+  readonly error: InboxResourceError | null;
   readonly refetch: () => void;
 } {
   const data = useHostData();
+  const { vault: client } = useMemo(() => getInboxClients(data.transport), [data.transport]);
   const query = useQuery({
     queryKey: INBOX_VAULT_QUERY_KEY,
     staleTime: 5_000,
     refetchOnMount: "always",
     queryFn: async (): Promise<VaultStatusVM> => {
-      if (!data.transport) return { state: "unknown", unlocked: false };
-      const client = createClient(VaultService, data.transport);
-      try {
-        const res = await client.getStatus({});
-        return vaultStatusFromProto(res.status);
-      } catch (error) {
-        if (isUnimplemented(error)) return { state: "unknown", unlocked: false };
-        throw error;
-      }
+      const res = await client.getStatus({});
+      return vaultStatusFromProto(res.status);
     },
   });
   return {
     status: query.data ?? { state: "unknown", unlocked: false },
     isLoading: query.isPending,
+    error: query.error ? toInboxResourceError(query.error) : null,
     refetch: () => void query.refetch(),
   };
 }
@@ -148,22 +185,18 @@ export function useInboxVaultStatus(): {
 export function useInboxSessions(): {
   readonly sessionsById: Readonly<Record<string, SessionSummaryVM>>;
   readonly isLoading: boolean;
+  readonly error: InboxResourceError | null;
+  readonly refetch: () => void;
 } {
   const data = useHostData();
+  const { vendor: client } = useMemo(() => getInboxClients(data.transport), [data.transport]);
   const query = useQuery({
     queryKey: INBOX_SESSIONS_QUERY_KEY,
     staleTime: 10_000,
     refetchOnMount: "always",
     queryFn: async (): Promise<readonly SessionSummaryVM[]> => {
-      if (!data.transport) return [];
-      const client = createClient(VendorService, data.transport);
-      try {
-        const res = await client.listSessions({});
-        return res.sessions.map(sessionSummaryFromProto);
-      } catch (error) {
-        if (isUnimplemented(error)) return [];
-        throw error;
-      }
+      const res = await client.listSessions({});
+      return res.sessions.map(sessionSummaryFromProto);
     },
   });
   const sessionsById = useMemo(() => {
@@ -173,7 +206,12 @@ export function useInboxSessions(): {
     }
     return out;
   }, [query.data]);
-  return { sessionsById, isLoading: query.isPending };
+  return {
+    sessionsById,
+    isLoading: query.isPending,
+    error: query.error ? toInboxResourceError(query.error) : null,
+    refetch: () => void query.refetch(),
+  };
 }
 
 export function useInvalidateInboxSecrets(): () => void {
