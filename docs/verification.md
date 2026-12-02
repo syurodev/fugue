@@ -239,6 +239,7 @@ exists on `main` (`V-05`).
 - `DA-E13` (`desktop-app §10`, §5.2): `desktop/src/renderer/data/teamChannelModel.test.ts` (threads, unread, mentions,
   kind tags), `desktop/src/renderer/data/readCursors.test.ts` (read position kept per thread across a reopen),
   `desktop/src/renderer/modules/tasks/messageText.test.ts` (message text is drawn as text: no link, image or markup is built
-  from it), `desktop/src/renderer/modules/tasks/diffFiles.test.ts`, `desktop/e2e/team-board.spec.ts` (Channel, Tree and
-  Members, the agent detail and Back; light and dark at 100% and 125%).
+  from it), `desktop/src/renderer/modules/tasks/diffFiles.test.ts`, `desktop/src/renderer/data/teamMetrics.test.ts` (token and
+  cost formats, branch totals, the trace window and bars), `desktop/e2e/team-board.spec.ts` (the tree on the canvas, the
+  Channel, Members, Events, Trace and Tokens & cost tabs, the agent sheet and Close; light and dark at 100% and 125%).
   Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.

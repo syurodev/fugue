@@ -17,6 +17,9 @@ import {
   TeamBudgetSchema,
   TeamSummarySchema,
   TeamViewSchema,
+  ToolSpanSchema,
+  ToolUsageSchema,
+  UsageMetricsSchema,
 } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { GetStatusResponseSchema, VaultService, VaultStatusSchema } from "../../gen/fugue/vault/v1/vault_pb";
 import { ListSessionsResponseSchema, Vendor, VendorService, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
@@ -32,6 +35,21 @@ type TeamScene = "proposal" | "board";
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
 const T0 = 1_760_000_000;
+
+// The board's clock runs from the page load, so a running agent's bar always ends at "now".
+const NOW_S = Math.floor(Date.now() / 1000);
+const ago = (seconds: number) => ({ seconds: BigInt(NOW_S - seconds), nanos: 0 });
+const usage = (inputTokens: number, outputTokens: number, cachedTokens: number, costMinor: number) =>
+  create(UsageMetricsSchema, {
+    inputTokens: BigInt(inputTokens),
+    outputTokens: BigInt(outputTokens),
+    cachedTokens: BigInt(cachedTokens),
+    costMinor: BigInt(costMinor),
+    currency: "USD",
+  });
+const call = (name: string, startedAgo: number, durationMs: number, status = "succeeded") =>
+  create(ToolSpanSchema, { name, kind: "builtin", startedAt: ago(startedAgo), durationMs: BigInt(durationMs), status });
+const tools = (...entries: readonly (readonly [string, number])[]) => entries.map(([name, calls]) => create(ToolUsageSchema, { name, kind: "builtin", calls }));
 
 const params = () => new URLSearchParams(window.location.search);
 const sceneParam = (): TeamScene => (params().get("scene") === "board" ? "board" : "proposal");
@@ -94,7 +112,20 @@ function boardView() {
     }),
     title: "Gate E1 team board",
     tasks: [
-      node("lead", { hierarchyRole: "lead", catalogRole: "lead", model: "claude-opus", state: "running", goal: "Coordinate the team", elapsedMs: 754000n }),
+      node("lead", {
+        hierarchyRole: "lead",
+        catalogRole: "lead",
+        model: "claude-opus",
+        state: "running",
+        goal: "Coordinate the team",
+        elapsedMs: 754000n,
+        name: "Coordinate",
+        startedAt: ago(760),
+        usage: usage(39500, 6500, 22100, 64),
+        tools: tools(["Read", 14], ["Task", 4]),
+        toolSpans: [call("Read", 750, 900), call("Task", 700, 120000), call("Read", 300, 800)],
+        toolCallCount: 18,
+      }),
       node("backend", {
         parentTaskId: `${TEAM}.lead`,
         hierarchyRole: "member",
@@ -104,6 +135,12 @@ function boardView() {
         goal: "Add the TaskService read model",
         elapsedMs: 421000n,
         lastChannelSeq: 4n,
+        name: "Read model",
+        startedAt: ago(700),
+        usage: usage(52300, 7900, 18400, 27),
+        tools: tools(["Read", 22], ["Edit", 9], ["Bash", 6]),
+        toolSpans: [call("Read", 690, 1200), call("Edit", 640, 2000), call("Bash", 520, 38000), call("Edit", 300, 1500)],
+        toolCallCount: 37,
       }),
       node("frontend", {
         parentTaskId: `${TEAM}.lead`,
@@ -114,6 +151,12 @@ function boardView() {
         goal: "Build the board in the desktop client",
         elapsedMs: 398000n,
         lastChannelSeq: 6n,
+        name: "Board UI",
+        startedAt: ago(690),
+        usage: usage(21800, 2100, 4000, 12),
+        tools: tools(["Read", 11], ["Edit", 5]),
+        toolSpans: [call("Read", 680, 1000), call("Edit", 560, 2500, "failed"), call("Read", 200, 900)],
+        toolCallCount: 16,
       }),
       node("tests", {
         parentTaskId: `${TEAM}.frontend`,
@@ -125,6 +168,13 @@ function boardView() {
         goal: "Write the Playwright specs",
         elapsedMs: 96000n,
         lastChannelSeq: 5n,
+        name: "Specs",
+        startedAt: ago(200),
+        endedAt: ago(104),
+        usage: usage(41900, 2600, 0, 3),
+        tools: tools(["Bash", 4]),
+        toolSpans: [call("Bash", 190, 45000, "failed")],
+        toolCallCount: 4,
       }),
       node("docs", {
         parentTaskId: `${TEAM}.lead`,
@@ -135,8 +185,16 @@ function boardView() {
         goal: "Update the verification register",
         elapsedMs: 61000n,
         lastChannelSeq: 3n,
+        name: "Register",
+        startedAt: ago(400),
+        endedAt: ago(339),
+        usage: usage(33600, 5400, 9200, 5),
+        tools: tools(["Edit", 3]),
+        toolSpans: [call("Edit", 390, 1500)],
+        toolCallCount: 3,
       }),
     ],
+    totalUsage: usage(189100, 24500, 53700, 111),
   });
 }
 

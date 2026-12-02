@@ -44,6 +44,30 @@ export interface TeamBudgetVM {
   readonly maxDurationSeconds: number;
 }
 
+/** Token and cost usage of a task or a team. `costMinor` is integer minor units of `currency`; both are empty for a subscription account. */
+export interface UsageVM {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedTokens: number;
+  readonly costMinor: number;
+  readonly currency: string;
+}
+
+export interface ToolUsageVM {
+  readonly name: string;
+  readonly kind: string;
+  readonly calls: number;
+}
+
+/** One tool call of a task: name only, never arguments or output. `durationMs` is 0 while the call is pending or running. */
+export interface ToolSpanVM {
+  readonly name: string;
+  readonly kind: string;
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly status: string;
+}
+
 export interface TaskNodeVM {
   readonly taskId: string;
   readonly parentTaskId: string;
@@ -63,6 +87,16 @@ export interface TaskNodeVM {
   readonly dependsOn: readonly string[];
   readonly lastChannelSeq: number;
   readonly elapsedMs: number;
+  /** Sealed with the goal: empty while the vault is locked. */
+  readonly name: string;
+  readonly usage: UsageVM | null;
+  readonly tools: readonly ToolUsageVM[];
+  /** 0 when the task has not started or not ended. */
+  readonly startedAtMs: number;
+  readonly endedAtMs: number;
+  /** The most recent calls, oldest first; `toolCallCount` is every named call, so the difference is how many are not listed. */
+  readonly toolSpans: readonly ToolSpanVM[];
+  readonly toolCallCount: number;
 }
 
 export interface TeamViewVM {
@@ -75,6 +109,7 @@ export interface TeamViewVM {
   readonly tasks: readonly TaskNodeVM[];
   readonly diffText: string;
   readonly diffTruncated: boolean;
+  readonly totalUsage: UsageVM | null;
 }
 
 export interface ChannelLineVM {

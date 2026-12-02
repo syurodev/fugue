@@ -106,6 +106,7 @@ export {
 export { Spinner, type SpinnerProps } from "./Spinner";
 export { Switch, type SwitchProps, type SwitchStatus } from "./Switch";
 export { ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "./shadcn-tabs";
+export { Sheet, SheetClose, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "./sheet";
 export { Skeleton } from "./skeleton";
 export { Tabs, TabsList, type TabsListProps, TabsPanel, type TabsPanelProps, type TabsProps, TabsTab, type TabsTabProps, type TabsVariant } from "./Tabs";
 export { Input, type InputProps, TextField, type TextFieldProps, type TextFieldVariant } from "./TextField";

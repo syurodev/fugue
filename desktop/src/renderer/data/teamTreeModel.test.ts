@@ -20,6 +20,13 @@ const node = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   dependsOn: [],
   lastChannelSeq: 0,
   elapsedMs: 0,
+  name: "",
+  usage: null,
+  tools: [],
+  startedAtMs: 0,
+  endedAtMs: 0,
+  toolSpans: [],
+  toolCallCount: 0,
   ...extra,
 });
 
@@ -45,6 +52,7 @@ const view = (tasks: readonly TaskNodeVM[]): TeamViewVM => ({
   tasks,
   diffText: "",
   diffTruncated: false,
+  totalUsage: null,
 });
 
 const TASKS = [

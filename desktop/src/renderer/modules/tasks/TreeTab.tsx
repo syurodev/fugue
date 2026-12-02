@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronRight, Clock, Cpu } from "lucide-react";
-import { memo, type ReactNode, useMemo, useState } from "react";
-import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState, GraphCanvas, type GraphNodeSpec } from "../../../kit";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+import { Button, EmptyState, GraphCanvas, type GraphNodeSpec } from "../../../kit";
 import {
   ancestorsOf,
   formatElapsed,
@@ -12,21 +12,16 @@ import {
   stateBadge,
   summarizeTree,
   type TeamViewVM,
-  threadStatus,
 } from "../../data";
-import { AgentAvatar } from "./AgentAvatar";
-import { StateBadge } from "./TeamBadge";
 
 export interface TreeTabProps {
   readonly view: TeamViewVM;
   readonly onOpenAgent: (taskId: string) => void;
   readonly onReview: () => void;
-  /** The inspector of the picked agent, floated over the right edge of the canvas. */
-  readonly inspector?: ReactNode;
 }
 
 /** The Tree tab: the summary bar, then every agent as a node under the one that spawned it. */
-export function TreeTab({ view, onOpenAgent, onReview, inspector }: TreeTabProps) {
+export function TreeTab({ view, onOpenAgent, onReview }: TreeTabProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState<{ readonly id: string; readonly nonce: number } | null>(null);
   const graph = useMemo(() => layoutTeamGraph(view.tasks, collapsed), [view.tasks, collapsed]);
@@ -49,7 +44,7 @@ export function TreeTab({ view, onOpenAgent, onReview, inspector }: TreeTabProps
       content: <AgentNode placement={p} focused={focusedId === p.node.taskId} onToggle={toggle} />,
     }));
   }, [graph.placements, focusedId]);
-  const edges = useMemo(() => graph.links.map((l) => ({ id: l.id, source: l.source, target: l.target, tone: l.tone })), [graph.links]);
+  const edges = useMemo(() => graph.links.map((l) => ({ id: l.id, source: l.source, target: l.target, tone: "neutral" as const })), [graph.links]);
 
   const reveal = (id: string) => {
     setCollapsed((c) => {
@@ -66,7 +61,7 @@ export function TreeTab({ view, onOpenAgent, onReview, inspector }: TreeTabProps
   const inReview = view.summary.waitingReason === "final_review" || view.summary.state === "final_review";
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-part="tree-tab">
-      <div className="flex flex-wrap items-center gap-sm border-b border-border px-md py-sm" data-part="tree-summary">
+      <div className="flex flex-wrap items-center gap-sm px-md py-sm" data-part="tree-summary">
         <span className="text-small text-fg-muted">{`${summary.agentCount} agents · ${summary.runningCount} running`}</span>
         {summary.needsYou.length > 0 ? (
           <Button size="xs" variant="ghost" onClick={() => reveal(summary.needsYou[0]?.taskId ?? "")}>
@@ -86,7 +81,6 @@ export function TreeTab({ view, onOpenAgent, onReview, inspector }: TreeTabProps
       </div>
       <div className="relative min-h-0 flex-1">
         <GraphCanvas ariaLabel="Team tree" nodes={nodes} edges={edges} focus={focus} onSelect={onOpenAgent} />
-        {inspector ? <div className="absolute inset-y-md right-md w-[22rem] max-w-[calc(100%-2rem)]">{inspector}</div> : null}
       </div>
     </div>
   );
@@ -101,48 +95,28 @@ interface AgentNodeProps {
 export const AgentNode = memo(function AgentNode({ placement, focused, onToggle }: AgentNodeProps) {
   const { node, childCount, collapsed } = placement;
   const badge = stateBadge(node.state);
-  const ring = focused
-    ? "ring-2 ring-focus-border"
-    : node.state === "failed"
-      ? "ring-status-danger/60"
-      : badge.tone === "warning"
-        ? "ring-status-warning/60"
-        : "";
   const role = node.hierarchyRole === "lead" ? "Orchestrator" : node.catalogRole || node.hierarchyRole;
+  const tone = DOT[badge.tone] ?? DOT.neutral;
   return (
     <div data-part="agent-card" data-task={node.taskId} data-state={node.state} className="relative">
-      <Card
-        size="sm"
-        className={`cursor-pointer gap-sm bg-surface-raised shadow-xs transition-shadow hover:shadow-md ${ring} ${badge.dim ? "opacity-60" : ""}`}
+      <div
+        className={`flex h-[60px] cursor-pointer flex-col justify-center gap-xxs rounded-xl px-md transition-colors ${focused ? "bg-fill-soft-hover" : "bg-fill-soft hover:bg-fill-soft-hover"} ${badge.dim ? "opacity-60" : ""}`}
       >
-        <CardHeader className="grid-cols-[auto_1fr_auto] items-center gap-x-sm">
-          <AgentAvatar name={roleName(node)} tone={threadStatus(node.state).tone} />
-          <div className="flex min-w-0 flex-col">
-            <CardTitle className="truncate">{roleName(node)}</CardTitle>
-            <span className="truncate text-caption text-fg-subtle">{node.attempt > 1 ? `${role} · retry ${node.attempt}` : role}</span>
-          </div>
-          <StateBadge style={badge} />
-        </CardHeader>
-        <CardContent>
-          <p className="m-0 line-clamp-2 min-h-[2.5rem] text-small text-fg-muted">{node.goal}</p>
-        </CardContent>
-        <CardContent className="flex items-center gap-md border-t border-border-subtle pt-sm text-caption text-fg-muted">
-          <span className="flex min-w-0 items-center gap-xs">
-            <Cpu className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-            <span className="truncate">{node.model || "default model"}</span>
-          </span>
-          <span className="ml-auto flex shrink-0 items-center gap-xs">
-            <Clock className="size-3.5" strokeWidth={1.5} aria-hidden />
-            {formatElapsed(node.elapsedMs)}
-          </span>
-        </CardContent>
-      </Card>
+        <span className="flex items-center gap-sm">
+          <span className={`size-2 shrink-0 rounded-full ${tone}`} role="img" aria-label={badge.label} />
+          <span className="truncate text-label text-fg">{node.name || roleName(node)}</span>
+          <span className="ml-auto shrink-0 text-caption text-fg-muted">{formatElapsed(node.elapsedMs)}</span>
+        </span>
+        <span className="truncate pl-[calc(0.5rem+var(--space-sm))] text-caption text-fg-subtle">
+          {[node.attempt > 1 ? `${role} · retry ${node.attempt}` : role, node.model].filter(Boolean).join(" · ")}
+        </span>
+      </div>
       {childCount > 0 ? (
         <button
           type="button"
           aria-label={collapsed ? `Expand ${childCount} hidden` : "Collapse"}
           aria-expanded={!collapsed}
-          className="nodrag nopan absolute -bottom-3 left-1/2 flex h-6 -translate-x-1/2 items-center gap-xxs rounded-full border border-border bg-surface-raised px-sm text-caption text-fg-muted shadow-xs hover:bg-fill-soft-hover"
+          className="nodrag nopan absolute -bottom-2.5 left-1/2 flex h-5 -translate-x-1/2 items-center gap-xxs rounded-full bg-fill-soft-hover px-sm text-caption text-fg-muted hover:text-fg"
           onClick={(event) => {
             event.stopPropagation();
             onToggle(node.taskId);
@@ -155,3 +129,12 @@ export const AgentNode = memo(function AgentNode({ placement, focused, onToggle 
     </div>
   );
 });
+
+const DOT: Record<string, string> = {
+  neutral: "bg-fg-subtle",
+  info: "bg-status-info",
+  success: "bg-status-success",
+  warning: "bg-status-warning",
+  danger: "bg-status-danger",
+  violet: "bg-status-info",
+};

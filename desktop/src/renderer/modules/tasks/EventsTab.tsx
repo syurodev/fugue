@@ -33,7 +33,7 @@ export function EventsTab({ teamId, view, onOpenAgent }: EventsTabProps) {
             type="button"
             data-part="event-row"
             data-kind={line.kind}
-            className="grid w-full grid-cols-[3rem_8rem_minmax(0,1fr)_5rem] items-center gap-sm border-t border-border-subtle px-md py-xs text-left hover:bg-hover-wash"
+            className="grid w-full grid-cols-[3rem_8rem_minmax(0,1fr)_5rem] items-center gap-sm px-md py-xs text-left hover:bg-hover-wash"
             onClick={() => line.senderTaskId !== "" && onOpenAgent(line.senderTaskId)}
           >
             <span className="font-mono text-caption text-fg-muted">{formatClock(line.createdAtMs)}</span>

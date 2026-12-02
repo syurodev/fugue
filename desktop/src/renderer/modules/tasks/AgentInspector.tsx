@@ -1,22 +1,23 @@
-import { X } from "lucide-react";
 import { useState } from "react";
 import {
   Banner,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   DiffBlock,
-  IconButton,
   ShadcnTabs,
   ShadcnTabsContent,
   ShadcnTabsList,
   ShadcnTabsTrigger,
+  SheetCloseButton,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
 } from "../../../kit";
 import {
   channelThreads,
+  formatCost,
   formatElapsed,
+  formatTokens,
   type RecoverDecision,
   roleName,
   stateBadge,
@@ -35,7 +36,6 @@ export interface AgentInspectorProps {
   readonly teamId: string;
   readonly view: TeamViewVM;
   readonly taskId: string;
-  readonly onClose: () => void;
   readonly onOpenTranscript: (sessionId: string) => void;
 }
 
@@ -45,8 +45,8 @@ const RECOVERY: readonly { readonly id: RecoverDecision; readonly label: string 
   { id: "cancel", label: "Cancel" },
 ];
 
-/** The agent picked on the canvas: overview, its diff, a direct message box and the recovery choice. */
-export function AgentInspector({ teamId, view, taskId, onClose, onOpenTranscript }: AgentInspectorProps) {
+/** The agent picked on the canvas, in a sheet: overview, its diff, a direct message box and the recovery choice. */
+export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: AgentInspectorProps) {
   const node = view.tasks.find((t) => t.taskId === taskId);
   const diff = useTeamDiff(teamId, taskId, node !== undefined && !view.vaultLocked);
   const recover = useRecoverTask();
@@ -54,78 +54,99 @@ export function AgentInspector({ teamId, view, taskId, onClose, onOpenTranscript
   const [error, setError] = useState("");
   if (!node) {
     return (
-      <Card size="sm" data-part="agent-inspector">
-        <CardContent>
-          <Banner kind="warning" message="The host no longer lists this agent." />
-        </CardContent>
-      </Card>
+      <div className="flex flex-col gap-md p-lg" data-part="agent-inspector">
+        <SheetHeader className="p-0">
+          <SheetTitle className="min-w-0 flex-1">Agent</SheetTitle>
+          <SheetCloseButton />
+        </SheetHeader>
+        <Banner kind="warning" message="The host no longer lists this agent." />
+      </div>
     );
   }
-  const name = roleName(node);
+  const name = node.name || roleName(node);
   const files = parseDiffFiles(diff.data?.diffText ?? "");
+  const usage = node.usage;
   const decide = async (decision: RecoverDecision) => {
     setError("");
     const result = await recover.run({ teamId, taskId, decision });
     if (!result.ok) setError(failureText(result.error));
   };
   return (
-    <Card size="sm" className="h-full" data-part="agent-inspector" data-task={taskId}>
-      <CardHeader className="grid-cols-[auto_1fr_auto_auto] items-center gap-sm">
+    <div className="flex min-h-0 flex-1 flex-col gap-md" data-part="agent-inspector" data-task={taskId}>
+      <SheetHeader className="items-center">
         <AgentAvatar name={name} tone={threadStatus(node.state).tone} size="default" />
-        <div className="flex min-w-0 flex-col">
-          <CardTitle className="truncate">{name}</CardTitle>
-          <span className="truncate text-caption text-fg-muted">{[node.vendor, node.model].filter(Boolean).join(" · ")}</span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <SheetTitle className="truncate">{name}</SheetTitle>
+          <SheetDescription className="truncate">{[node.vendor, node.model].filter(Boolean).join(" · ")}</SheetDescription>
         </div>
         <StateBadge style={stateBadge(node.state)} />
-        <IconButton size="xs" variant="ghost" label="Close inspector" icon={<X className="size-[var(--icon-sm)]" strokeWidth={1.5} />} onClick={onClose} />
-      </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col gap-sm">
-        <ShadcnTabs defaultValue="overview" className="min-h-0 flex-1">
-          <ShadcnTabsList variant="line">
-            <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
-            <ShadcnTabsTrigger value="diff" disabled={view.vaultLocked}>
-              Diff
-            </ShadcnTabsTrigger>
-          </ShadcnTabsList>
-          <ShadcnTabsContent value="overview" className="flex min-h-0 flex-col gap-md overflow-auto pt-md">
-            {node.state === "unknown" ? (
-              <div className="flex flex-col gap-sm" data-part="recovery">
-                <Banner kind="warning" message="The host lost track of this agent's outcome. Choose what happens next." />
-                <span className="flex gap-xs">
-                  {RECOVERY.map((r) => (
-                    <Button key={r.id} size="xs" busy={recover.isPending} onClick={() => void decide(r.id)}>
-                      {r.label}
-                    </Button>
-                  ))}
-                </span>
-              </div>
-            ) : null}
-            {error ? <Banner kind="danger" message={error} /> : null}
-            <Field name="Goal" value={node.goal || "Sealed while the vault is locked."} />
-            <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-md border border-border">
-              <Stat name="Time" value={formatElapsed(node.elapsedMs)} />
-              <Stat name="Attempt" value={String(node.attempt)} />
+        <SheetCloseButton />
+      </SheetHeader>
+      <ShadcnTabs defaultValue="overview" className="min-h-0 flex-1 gap-0 px-lg">
+        <ShadcnTabsList variant="line">
+          <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
+          <ShadcnTabsTrigger value="diff" disabled={view.vaultLocked}>
+            Diff
+          </ShadcnTabsTrigger>
+        </ShadcnTabsList>
+        <ShadcnTabsContent value="overview" className="flex min-h-0 flex-col gap-md overflow-auto pt-md">
+          {node.state === "unknown" ? (
+            <div className="flex flex-col gap-sm" data-part="recovery">
+              <Banner kind="warning" message="The host lost track of this agent's outcome. Choose what happens next." />
+              <span className="flex gap-xs">
+                {RECOVERY.map((r) => (
+                  <Button key={r.id} size="xs" busy={recover.isPending} onClick={() => void decide(r.id)}>
+                    {r.label}
+                  </Button>
+                ))}
+              </span>
             </div>
-            <Field name="Write scope" value={node.writeScope.length > 0 ? node.writeScope.join(", ") : "None"} />
-            <Field name="Depends on" value={node.dependsOn.length > 0 ? node.dependsOn.join(", ") : "None"} />
-            {node.accountId ? <Field name="Account" value={node.accountId} /> : null}
-            {node.failureCode ? <Field name="Failure" value={node.failureCode} /> : null}
-            {node.sessionId ? (
-              <Button size="xs" variant="ghost" onClick={() => onOpenTranscript(node.sessionId)}>
-                Open transcript
-              </Button>
+          ) : null}
+          {error ? <Banner kind="danger" message={error} /> : null}
+          <Field name="Goal" value={node.goal || "Sealed while the vault is locked."} />
+          <div className="grid shrink-0 grid-cols-2 gap-sm">
+            <Stat name="Time" value={formatElapsed(node.elapsedMs)} />
+            <Stat name="Attempt" value={String(node.attempt)} />
+            {usage ? (
+              <>
+                <Stat name="Tokens" value={formatTokens(usage.inputTokens + usage.outputTokens)} />
+                <Stat name="Cost" value={formatCost(usage.costMinor, usage.currency)} />
+              </>
             ) : null}
-          </ShadcnTabsContent>
-          <ShadcnTabsContent value="diff" className="flex min-h-0 flex-col gap-sm overflow-auto pt-md">
-            {diff.error ? <Banner kind="danger" message={failureText(diff.error)} /> : null}
-            {!diff.isLoading && files.length === 0 && !diff.error ? <p className="m-0 text-small text-fg-muted">No changes yet.</p> : null}
-            {files.map((f) => (
-              <DiffBlock key={f.path} filePath={f.path} lines={f.lines} />
-            ))}
-            {diff.data?.diffTruncated ? <p className="m-0 text-small text-fg-muted">The diff is truncated.</p> : null}
-          </ShadcnTabsContent>
-        </ShadcnTabs>
-      </CardContent>
+          </div>
+          <Field name="Write scope" value={node.writeScope.length > 0 ? node.writeScope.join(", ") : "None"} />
+          <Field name="Depends on" value={node.dependsOn.length > 0 ? node.dependsOn.join(", ") : "None"} />
+          {node.accountId ? <Field name="Account" value={node.accountId} /> : null}
+          {node.failureCode ? <Field name="Failure" value={node.failureCode} /> : null}
+          {node.tools.length > 0 ? (
+            <div className="flex shrink-0 flex-col gap-xxs" data-part="agent-tools">
+              <span className="text-caption uppercase text-fg-subtle">Tools</span>
+              {node.tools.slice(0, 8).map((t) => (
+                <span key={`${t.kind}:${t.name}`} className="flex items-center justify-between text-small text-fg">
+                  <span className="truncate">{t.name}</span>
+                  <span className="text-fg-muted">{t.calls}</span>
+                </span>
+              ))}
+              {node.tools.length > 8 ? <span className="text-caption text-fg-muted">{`${node.tools.length - 8} more`}</span> : null}
+            </div>
+          ) : null}
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="diff" className="flex min-h-0 flex-col gap-sm overflow-auto pt-md">
+          {diff.error ? <Banner kind="danger" message={failureText(diff.error)} /> : null}
+          {!diff.isLoading && files.length === 0 && !diff.error ? <p className="m-0 text-small text-fg-muted">No changes yet.</p> : null}
+          {files.map((f) => (
+            <DiffBlock key={f.path} filePath={f.path} lines={f.lines} />
+          ))}
+          {diff.data?.diffTruncated ? <p className="m-0 text-small text-fg-muted">The diff is truncated.</p> : null}
+        </ShadcnTabsContent>
+      </ShadcnTabs>
+      {node.sessionId ? (
+        <SheetFooter>
+          <Button size="sm" variant="secondary" className="flex-1" onClick={() => onOpenTranscript(node.sessionId)}>
+            Open in new slot
+          </Button>
+        </SheetFooter>
+      ) : null}
       <ChannelComposer
         teamId={teamId}
         thread={node.taskId}
@@ -136,7 +157,7 @@ export function AgentInspector({ teamId, view, taskId, onClose, onOpenTranscript
         label={`Message ${name}…`}
         onDraft={setDraft}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -151,7 +172,7 @@ function Field({ name, value }: { readonly name: string; readonly value: string 
 
 function Stat({ name, value }: { readonly name: string; readonly value: string }) {
   return (
-    <div className="flex flex-col gap-xxs border-border p-sm [&:nth-child(odd)]:border-r">
+    <div className="flex flex-col gap-xxs rounded-lg bg-fill-soft p-sm">
       <span className="text-caption uppercase text-fg-subtle">{name}</span>
       <span className="text-title text-fg">{value}</span>
     </div>

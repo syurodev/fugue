@@ -138,6 +138,7 @@ export {
   useTeamView,
   useVendorModelSets,
 } from "./teamHooks";
+export * from "./teamMetrics";
 export * from "./teamTreeModel";
 export * from "./teamTypes";
 export { checkWorkspaceName, patchConfigName } from "./tomlName";

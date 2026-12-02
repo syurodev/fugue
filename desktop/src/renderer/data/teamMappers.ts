@@ -3,9 +3,9 @@
 // payloads cross a process boundary: every field is checked, never cast.
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ChannelLine, TaskNode, TeamSummary, TeamView } from "../../gen/fugue/tasks/v1/tasks_pb";
+import type { ChannelLine, TaskNode, TeamSummary, TeamView, UsageMetrics } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { publicCodeOf } from "../rpc/errorDetails";
-import { type ChannelLineVM, type TaskNodeVM, TeamFailure, type TeamSummaryVM, type TeamViewVM } from "./teamTypes";
+import { type ChannelLineVM, type TaskNodeVM, TeamFailure, type TeamSummaryVM, type TeamViewVM, type UsageVM } from "./teamTypes";
 
 const tsMs = (t: { readonly seconds: bigint; readonly nanos: number } | undefined): number => (t ? Number(t.seconds) * 1000 + Math.floor(t.nanos / 1e6) : 0);
 
@@ -22,6 +22,17 @@ export function summaryFromProto(s: TeamSummary): TeamSummaryVM {
     failedCount: s.failedCount,
     lastSeq: Number(s.lastSeq),
     updatedAtMs: tsMs(s.updatedAt),
+  };
+}
+
+export function usageFromProto(u: UsageMetrics | undefined): UsageVM | null {
+  if (!u) return null;
+  return {
+    inputTokens: Number(u.inputTokens),
+    outputTokens: Number(u.outputTokens),
+    cachedTokens: Number(u.cachedTokens),
+    costMinor: Number(u.costMinor),
+    currency: u.currency,
   };
 }
 
@@ -44,6 +55,13 @@ export function taskFromProto(n: TaskNode): TaskNodeVM {
     dependsOn: [...n.dependsOn],
     lastChannelSeq: Number(n.lastChannelSeq),
     elapsedMs: Number(n.elapsedMs),
+    name: n.name,
+    usage: usageFromProto(n.usage),
+    tools: n.tools.map((t) => ({ name: t.name, kind: t.kind, calls: t.calls })),
+    startedAtMs: tsMs(n.startedAt),
+    endedAtMs: tsMs(n.endedAt),
+    toolSpans: n.toolSpans.map((s) => ({ name: s.name, kind: s.kind, startedAtMs: tsMs(s.startedAt), durationMs: Number(s.durationMs), status: s.status })),
+    toolCallCount: n.toolCallCount,
   };
 }
 
@@ -72,6 +90,7 @@ export function viewFromProto(v: TeamView): TeamViewVM {
     tasks: v.tasks.map(taskFromProto),
     diffText: v.diffText,
     diffTruncated: v.diffTruncated,
+    totalUsage: usageFromProto(v.totalUsage),
   };
 }
 

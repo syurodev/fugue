@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 
-// DA-E13 (FUG-147): the team board (Channel, Tree and Members) under the strict CSP, against the
+// DA-E13 (FUG-147): the team board (Channel, Members, Events, Trace and Tokens & cost) under the strict CSP, against the
 // preview host in src/renderer/preview/teamPreview.tsx.
 
 let server: { url: string; close: () => Promise<void> };
@@ -31,7 +31,17 @@ async function open(page: Page, theme: "light" | "dark") {
   await expect(page.locator('[data-part="team-board"]')).toBeVisible();
 }
 
+async function settled(page: Page) {
+  // A tab indicator and a sheet animate for a moment; a shot taken inside it shows half a frame.
+  await page.waitForFunction(() => {
+    const doc = (globalThis as unknown as { document: { querySelector: (s: string) => { hasAttribute: (n: string) => boolean } | null } }).document;
+    return doc.querySelector("[data-starting-style]") === null && doc.querySelector("[data-ending-style]") === null;
+  });
+  await page.waitForTimeout(250);
+}
+
 async function shot(page: Page, name: string) {
+  await settled(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);
@@ -39,7 +49,7 @@ async function shot(page: Page, name: string) {
 
 for (const scale of SCALES) {
   for (const theme of ["light", "dark"] as const) {
-    test(`team board (${theme}, ${scale.label}%): Channel, Tree, Members`, async ({ browser }) => {
+    test(`team board (${theme}, ${scale.label}%): Channel, Members, Events, Trace, Tokens & cost`, async ({ browser }) => {
       const context = await browser.newContext({ viewport: { width: scale.width, height: scale.height }, deviceScaleFactor: scale.deviceScaleFactor });
       const page = await context.newPage();
       const errors: string[] = [];
@@ -72,23 +82,36 @@ for (const scale of SCALES) {
       await expect(page.locator('[data-part="event-row"][data-kind="rate_limit"]')).toBeVisible();
       await shot(page, `team-board-events-${theme}-${scale.label}`);
 
+      // Trace: one bar per agent, with the tool calls drawn inside it.
+      await page.getByRole("tab", { name: "Trace" }).click();
+      await expect(page.locator('[data-part="trace-row"]')).toHaveCount(5);
+      await shot(page, `team-board-trace-${theme}-${scale.label}`);
+
+      // Tokens & cost: one row per agent with its cost and the cost of its branch.
+      await page.getByRole("tab", { name: "Tokens & cost" }).click();
+      await expect(page.locator('[data-part="usage-row"]')).toHaveCount(5);
+      await expect(page.locator('[data-part="usage-row"][data-task$="lead"]')).toContainText("$0.64");
+      await expect(page.locator('[data-part="dock-summary"]')).toContainText("$1.11");
+      await shot(page, `team-board-usage-${theme}-${scale.label}`);
+
       expect(errors).toEqual([]);
       await context.close();
     });
   }
 }
 
-test("a node opens the inspector over the canvas, and Close removes it", async ({ browser }) => {
+test("a node opens the inspector in a sheet, and Close removes it", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   await open(page, "light");
-  await page.locator('[data-part="agent-card"]', { hasText: "Write the Playwright specs" }).click();
+  await page.locator('[data-part="agent-card"]', { hasText: "Specs" }).click();
   const inspector = page.locator('[data-part="agent-inspector"]');
   await expect(inspector).toBeVisible();
   await expect(inspector.getByText("tests_failed")).toBeVisible();
-  await expect(page.locator('[data-part="agent-card"]')).toHaveCount(5);
+  await expect(inspector.getByText("$0.03")).toBeVisible();
+  await expect(inspector.locator('[data-part="agent-tools"]')).toContainText("Bash");
   await shot(page, "team-board-inspector-light-100");
-  await inspector.getByRole("button", { name: "Close inspector" }).click();
+  await inspector.getByRole("button", { name: "Close" }).click();
   await expect(inspector).toHaveCount(0);
   await context.close();
 });

@@ -1,16 +1,18 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Banner, IconButton, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "../../../kit";
-import { type TeamViewVM, usePruneWorktrees, useReopenSealedLines } from "../../data";
+import { Banner, IconButton, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger, Sheet, SheetContent } from "../../../kit";
+import { formatCost, formatElapsed, formatTokens, type TeamViewVM, totalTokens, usePruneWorktrees, useReopenSealedLines } from "../../data";
 import { AgentInspector } from "./AgentInspector";
 import { ChannelTab } from "./ChannelTab";
 import { EventsTab } from "./EventsTab";
 import { MembersTab } from "./MembersTab";
 import { ReviewPane } from "./ReviewPane";
+import { TraceTab } from "./TraceTab";
 import { TreeTab } from "./TreeTab";
 import { failureText, LOCKED_NOTICE } from "./teamText";
+import { UsageTab } from "./UsageTab";
 
-type DockTab = "channel" | "members" | "events";
+type DockTab = "channel" | "members" | "events" | "trace" | "usage";
 
 export interface TeamBoardProps {
   readonly teamId: string;
@@ -19,7 +21,7 @@ export interface TeamBoardProps {
   readonly onOpenTranscript: (sessionId: string) => void;
 }
 
-/** The board of one team (DA-E13): the agent tree on a canvas, the Channel, Members and Events dock under it, the picked agent's inspector over the canvas. */
+/** The board of one team (DA-E13): the agent tree on a canvas, the Channel, Members, Events, Trace and Tokens & cost dock under it, the picked agent's inspector in a sheet. */
 export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamBoardProps) {
   const [tab, setTab] = useState<DockTab>("channel");
   const [agent, setAgent] = useState("");
@@ -48,22 +50,18 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
       {view.vaultLocked ? <Banner kind="warning" message={LOCKED_NOTICE} /> : null}
       {notice ? <Banner kind={notice.kind} message={notice.text} /> : null}
       <div className="flex min-h-0 flex-[5] flex-col">
-        <TreeTab
-          view={view}
-          onOpenAgent={setAgent}
-          onReview={() => setReview(true)}
-          inspector={
-            agent === "" ? null : <AgentInspector teamId={teamId} view={view} taskId={agent} onClose={() => setAgent("")} onOpenTranscript={onOpenTranscript} />
-          }
-        />
+        <TreeTab view={view} onOpenAgent={setAgent} onReview={() => setReview(true)} />
       </div>
-      <ShadcnTabs value={tab} onValueChange={(v) => setTab(v as DockTab)} className="min-h-0 flex-[4] gap-0 border-t border-border">
+      <ShadcnTabs value={tab} onValueChange={(v) => setTab(v as DockTab)} className="min-h-0 flex-[4] gap-0">
         <div className="flex items-center justify-between gap-sm px-md py-sm">
           <ShadcnTabsList>
             <ShadcnTabsTrigger value="channel">Channel</ShadcnTabsTrigger>
             <ShadcnTabsTrigger value="members">Members</ShadcnTabsTrigger>
             <ShadcnTabsTrigger value="events">Events</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="trace">Trace</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="usage">Tokens &amp; cost</ShadcnTabsTrigger>
           </ShadcnTabsList>
+          <DockSummary view={view} />
           <IconButton
             size="xs"
             variant="ghost"
@@ -73,16 +71,44 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
             onClick={() => void runPrune()}
           />
         </div>
-        <ShadcnTabsContent value="channel" className="flex min-h-0 flex-col border-t border-border">
+        <ShadcnTabsContent value="channel" className="flex min-h-0 flex-col">
           <ChannelTab teamId={teamId} view={view} requestedThread={request} onOpenInbox={onOpenInbox} />
         </ShadcnTabsContent>
-        <ShadcnTabsContent value="members" className="flex min-h-0 flex-col border-t border-border">
+        <ShadcnTabsContent value="members" className="flex min-h-0 flex-col">
           <MembersTab view={view} teamId={teamId} onOpenAgent={setAgent} onOpenThread={openThread} />
         </ShadcnTabsContent>
-        <ShadcnTabsContent value="events" className="flex min-h-0 flex-col border-t border-border">
+        <ShadcnTabsContent value="events" className="flex min-h-0 flex-col">
           <EventsTab teamId={teamId} view={view} onOpenAgent={setAgent} />
         </ShadcnTabsContent>
+        <ShadcnTabsContent value="trace" className="flex min-h-0 flex-col">
+          <TraceTab view={view} onOpenAgent={setAgent} />
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="usage" className="flex min-h-0 flex-col">
+          <UsageTab view={view} onOpenAgent={setAgent} />
+        </ShadcnTabsContent>
       </ShadcnTabs>
+      <Sheet open={agent !== ""} onOpenChange={(open) => !open && setAgent("")}>
+        <SheetContent>
+          <AgentInspector teamId={teamId} view={view} taskId={agent} onOpenTranscript={onOpenTranscript} />
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
+
+/** Progress, time, tokens and cost of the whole team; each part shows only what the host reported. */
+function DockSummary({ view }: { readonly view: TeamViewVM }) {
+  const done = view.tasks.filter((t) => t.state === "done").length;
+  const started = view.tasks.filter((t) => t.startedAtMs > 0);
+  const first = started.length > 0 ? Math.min(...started.map((t) => t.startedAtMs)) : 0;
+  const last = started.length > 0 ? Math.max(...started.map((t) => (t.endedAtMs > 0 ? t.endedAtMs : t.startedAtMs + t.elapsedMs))) : 0;
+  const usage = view.totalUsage;
+  return (
+    <div className="ml-auto flex items-center gap-md text-small text-fg-muted" data-part="dock-summary">
+      <span>{`${done}/${view.tasks.length}`}</span>
+      {first > 0 ? <span>{formatElapsed(last - first)}</span> : null}
+      {usage ? <span>{formatTokens(totalTokens(usage))}</span> : null}
+      {usage && usage.currency !== "" ? <span className="text-label text-fg">{formatCost(usage.costMinor, usage.currency)}</span> : null}
     </div>
   );
 }

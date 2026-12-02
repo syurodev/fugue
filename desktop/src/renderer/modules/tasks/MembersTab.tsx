@@ -34,7 +34,7 @@ interface MemberItemProps {
 
 const MemberItem = memo(function MemberItem({ node, latest, receivedSeq, onOpenAgent, onOpenThread }: MemberItemProps) {
   return (
-    <li data-part="member-row" className="flex items-center gap-sm rounded-lg border border-border-subtle p-sm">
+    <li data-part="member-row" className="flex items-center gap-sm rounded-lg bg-fill-soft p-sm">
       <button type="button" className="flex min-w-0 flex-1 flex-col text-left" onClick={() => onOpenAgent(node.taskId)}>
         <span className="truncate text-label text-fg">{roleName(node)}</span>
         <span className="truncate text-small text-fg-muted">{latest ? latest.content : node.goal}</span>

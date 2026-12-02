@@ -6,10 +6,10 @@ import { STATE_ASKING, STATE_FAILED } from "./teamChannelModel";
 import { buildTree, stateBadge, type TreeNode } from "./teamTreeModel";
 import type { TaskNodeVM } from "./teamTypes";
 
-export const GRAPH_NODE_WIDTH = 240;
-export const GRAPH_NODE_HEIGHT = 128;
+export const GRAPH_NODE_WIDTH = 208;
+export const GRAPH_NODE_HEIGHT = 60;
 const GAP_X = 28;
-const GAP_Y = 48;
+const GAP_Y = 40;
 
 export type GraphTone = "neutral" | "info" | "warning" | "danger";
 

@@ -36,6 +36,13 @@ const node = (local: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   dependsOn: [],
   lastChannelSeq: 0,
   elapsedMs: 0,
+  name: "",
+  usage: null,
+  tools: [],
+  startedAtMs: 0,
+  endedAtMs: 0,
+  toolSpans: [],
+  toolCallCount: 0,
   ...extra,
 });
 
@@ -66,6 +73,7 @@ const VIEW: TeamViewVM = {
   ],
   diffText: "",
   diffTruncated: false,
+  totalUsage: null,
 };
 
 const REQUEST: PendingInteractionVM = {
