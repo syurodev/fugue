@@ -18,10 +18,6 @@ import (
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
 
-func accountPaneTitleStyle(th *theme.Theme) (theme.Type, color.NRGBA) {
-	return theme.TypeHeading(), th.Chrome().Fg
-}
-
 func accountVendorNameStyle(th *theme.Theme) (theme.Type, color.NRGBA) {
 	return theme.TypeTitle(), th.Chrome().Fg
 }

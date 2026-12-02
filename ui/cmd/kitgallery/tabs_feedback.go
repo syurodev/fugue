@@ -64,10 +64,6 @@ func newTabsFeedbackPage() tabsFeedbackPage {
 	}
 }
 
-func docTabSpecimenStates() []string {
-	return []string{tabDocActive, tabDocHover, tabDocFocus, tabDocDrag, tabDocPinned, tabDocDirty, tabDocDirtyHover, tabDocIcon, tabDocNoIcon}
-}
-
 func (p *pages) layoutTabsFeedback(gtx *layout.Context) {
 	p.base = p.origin
 	y := p.paragraph(gtx, gtx.Constraints.Max.X, "Tabs §6.22 (document + mode + overflow Menu, static Preview specimens), Banner §6.24, EmptyState §6.25.") + gtx.Dp(theme.SpaceXL)

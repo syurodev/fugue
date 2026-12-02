@@ -135,11 +135,6 @@ func (c *composer) prune(known map[string]bool) {
 	}
 }
 
-// applyProbes replaces the probed capabilities.
-func (c *composer) applyProbes(probes []client.VendorProbe) {
-	c.applyProbeResult(probes, nil)
-}
-
 func (c *composer) applyProbeResult(probes []client.VendorProbe, err error) {
 	c.probeFailed = err != nil
 	for i := range probes {
