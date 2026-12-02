@@ -8,7 +8,10 @@
 import type { DescMethod } from "@bufbuild/protobuf";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
+import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
 import type { CallKind } from "./protocol";
 
 export interface Rule {
@@ -35,6 +38,15 @@ function rule(method: DescMethod, kind: CallKind, maxRequestBytes: number): Rule
  */
 export const INTERACTION_REQUEST_MAX_BYTES = 64 * 1024 + 4 * 16 * 1024;
 
+/** internal/hostapi/secrets_handler.go: secretsRequestMaxBytes. Keep in sync with the host read limit. */
+export const SECRET_REQUEST_MAX_BYTES = 128 * 1024;
+
+/** internal/app/vault_service.go: VaultRequestMaxBytes. Keep in sync with the host read limit. */
+export const VAULT_REQUEST_MAX_BYTES = 64 * 1024;
+
+/** internal/app/vendor_service.go: VendorRequestMaxBytes. Keep in sync with the host read limit. */
+export const VENDOR_REQUEST_MAX_BYTES = 1 << 20;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -50,6 +62,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // InteractionService requests, so a legal answer is never refused here and
   // nothing the host would refuse goes out.
   rule(InteractionService.method.answer, "unary", INTERACTION_REQUEST_MAX_BYTES),
+  // SecretService read limit in internal/hostapi/secrets_handler.go (secretsRequestMaxBytes).
+  rule(SecretService.method.listSecrets, "unary", SECRET_REQUEST_MAX_BYTES),
+  // VaultService read limit in internal/app/vault_service.go (VaultRequestMaxBytes).
+  rule(VaultService.method.getStatus, "unary", VAULT_REQUEST_MAX_BYTES),
+  // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes).
+  rule(VendorService.method.listSessions, "unary", VENDOR_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

@@ -5,7 +5,7 @@ import type { HostData } from "./hostData";
 const HostDataContext = createContext<HostData | null>(null);
 
 /** Provides the data layer to the tree and keeps it fed from the connection manager while mounted. */
-export function HostDataProvider({ data, children }: { readonly data: HostData; readonly children: ReactNode }) {
+export function HostDataProvider({ data, children }: { readonly data: HostData; readonly children?: ReactNode }) {
   useEffect(() => data.start(), [data]);
   return (
     <QueryClientProvider client={data.queryClient}>

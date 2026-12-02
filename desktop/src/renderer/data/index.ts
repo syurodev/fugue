@@ -10,5 +10,19 @@ export {
   useTranscriptItemDetail,
 } from "./hooks";
 export { createHostData, createQueryClient, type HostData, type HostDataOptions } from "./hostData";
+export {
+  type InboxResourceError,
+  type InboxResourceErrorKind,
+  type SecretMetaVM,
+  type SecretScopeKind,
+  type SessionSummaryVM,
+  secretsForScope,
+  toInboxResourceError,
+  useInboxSecrets,
+  useInboxSessions,
+  useInboxVaultStatus,
+  useInvalidateInboxSecrets,
+  type VaultStatusVM,
+} from "./inboxResources";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";

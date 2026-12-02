@@ -1,0 +1,355 @@
+import { createRouterTransport } from "@connectrpc/connect";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { type SlotChrome, TooltipProvider } from "../../../kit";
+import { createHostData, type HostDataOptions, HostDataProvider, type PendingInteractionVM, type SecretMetaVM } from "../../data";
+import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../../slot";
+import { InboxCard } from "./InboxCard";
+import { InboxList } from "./InboxList";
+import { InboxProposalRow } from "./InboxProposalRow";
+import { InboxSlot } from "./InboxSlot";
+import {
+  buildQuestionAnswers,
+  canSubmitQuestions,
+  clearSecretDrafts,
+  createEmptyQuestionDraft,
+  denyNoteError,
+  dismissalNoticeForError,
+  formatResourceErrorMessage,
+  isTeamProposalRequest,
+  questionTextError,
+  resolveQuestionCancelAction,
+  riskStatusOf,
+  sessionPaneInputFor,
+} from "./inboxHelpers";
+
+const NOOP_MANAGER = {
+  addTopic: () => undefined,
+  onTopicUpdate: () => () => undefined,
+  onStateChange: () => () => undefined,
+  forgetCursors: () => undefined,
+} as unknown as HostDataOptions["manager"];
+
+function createTestHostData() {
+  return createHostData({
+    transport: createRouterTransport(() => {}),
+    manager: NOOP_MANAGER,
+  });
+}
+
+const CHROME: SlotChrome = {
+  ariaLabel: "Approvals Inbox slot",
+  testId: "slot-inbox",
+  active: true,
+  onActivate: () => undefined,
+  icon: createElement("span"),
+  title: "Approvals Inbox",
+  actions: createElement("span", null, "actions"),
+};
+
+const ACTIONS: SlotActions = {
+  openInThisSlot: () => undefined,
+  openInNewSlot: () => undefined,
+  close: () => undefined,
+  canClose: true,
+  openLatestSession: null,
+  newSession: () => undefined,
+};
+
+function makeVM(overrides: Partial<PendingInteractionVM> = {}): PendingInteractionVM {
+  return {
+    requestId: "req-1",
+    incarnation: "inc-A",
+    sessionId: "sess-1",
+    tool: "bash",
+    kind: "confirm",
+    risk: "destructive",
+    envTag: "prod",
+    summary: "Run database migration",
+    detail: "",
+    body: "",
+    offeredOutcomes: ["allowed_once", "allowed_session", "denied"],
+    options: [],
+    grantScopeLabel: "bash in prod",
+    questions: [],
+    ...overrides,
+  };
+}
+
+describe("inbox helpers", () => {
+  it("validates question submission, clears secret drafts, and builds answers", () => {
+    const req = makeVM({
+      kind: "question",
+      questions: [
+        {
+          questionId: "q1",
+          prompt: "Choose modes",
+          options: [
+            { id: "o1", label: "Fast", description: "" },
+            { id: "o2", label: "Safe", description: "" },
+          ],
+          multiSelect: true,
+          allowText: false,
+          secret: false,
+        },
+        {
+          questionId: "q2",
+          prompt: "API key",
+          options: [],
+          multiSelect: false,
+          allowText: false,
+          secret: true,
+        },
+      ],
+    });
+
+    const empty = [createEmptyQuestionDraft(), createEmptyQuestionDraft()];
+    expect(canSubmitQuestions(req, empty)).toBe(false);
+
+    const ready = [
+      { ...createEmptyQuestionDraft(), multiOptionIds: ["o2"] },
+      { ...createEmptyQuestionDraft(), secretText: "sk-123", saveSecret: true, saveSecretName: "  MY_KEY ", saveScopeKind: "workspace" as const },
+    ];
+    expect(canSubmitQuestions(req, ready)).toBe(true);
+
+    const built = buildQuestionAnswers(req, ready, "ws-42");
+    expect(built.usedManualSecret).toBe(true);
+    expect(built.answers[0]).toEqual({ questionId: "q1", optionIds: ["o2"], text: "" });
+    expect(built.answers[1]).toMatchObject({
+      questionId: "q2",
+      saveSecretName: "MY_KEY",
+      saveScopeKind: "workspace",
+      saveScopeId: "ws-42",
+    });
+    expect(new TextDecoder().decode(built.answers[1]?.secretValue)).toBe("sk-123");
+
+    const cleared = clearSecretDrafts(ready);
+    expect(cleared[1]?.secretText).toBe("");
+  });
+
+  it("enforces size bounds, proposal detection, risk tones, error notices, and session navigation payloads", () => {
+    expect(denyNoteError("x".repeat(4097))).toContain("4 KiB");
+    expect(denyNoteError("ok")).toBeUndefined();
+    expect(
+      questionTextError(
+        { questionId: "q", prompt: "p", options: [], multiSelect: false, allowText: true, secret: false },
+        { ...createEmptyQuestionDraft(), text: "x".repeat(16 * 1024 + 1) },
+      ),
+    ).toContain("16 KiB");
+    expect(
+      questionTextError(
+        { questionId: "q", prompt: "p", options: [], multiSelect: false, allowText: false, secret: true },
+        { ...createEmptyQuestionDraft(), secretText: "x".repeat(64 * 1024 + 1) },
+      ),
+    ).toContain("64 KiB");
+
+    expect(dismissalNoticeForError("already_answered").message).toContain("already answered");
+    expect(dismissalNoticeForError("expired").message).toContain("no longer pending");
+    expect(dismissalNoticeForError("stale_incarnation").message).toContain("Host restarted");
+
+    expect(isTeamProposalRequest({ tool: "fugue_team_propose", kind: "question" })).toBe(true);
+    expect(isTeamProposalRequest({ tool: "bash", kind: "confirm" })).toBe(false);
+    expect(riskStatusOf("read")).toBe("info");
+    expect(riskStatusOf("destructive")).toBe("danger");
+    expect(riskStatusOf("write")).toBe("warning");
+    expect(resolveQuestionCancelAction(makeVM({ offeredOutcomes: ["answered", "denied"] }))).toEqual({ label: "Deny", outcome: "denied" });
+    expect(sessionPaneInputFor(makeVM({ sessionId: "s9" }), { sessionId: "s9", workspaceId: "ws-1", vendor: "claude", model: "sonnet" })).toEqual({
+      kind: "session",
+      title: "claude · sonnet",
+      subtitle: "ws-1",
+      sessionId: "s9",
+      workspaceId: "ws-1",
+    });
+  });
+});
+
+describe("inbox component markup & DOM contract", () => {
+  it("renders list/listitem semantics and VirtualList container", () => {
+    const secrets: SecretMetaVM[] = [{ secretId: "sec-1", scopeKind: "global", scopeId: "", name: "GH_TOKEN", description: "" }];
+    const items: PendingInteractionVM[] = [
+      makeVM({
+        requestId: "req-relayed",
+        tool: "bash",
+        kind: "confirm",
+        risk: "exec",
+        envTag: "prod",
+        summary: "Execute command",
+        body: "Relayed verbatim from vendor.",
+        detail: '{"cmd":"echo ok"}\nTAIL_MARKER',
+      }),
+      makeVM({
+        requestId: "req-prop",
+        tool: "fugue_team_propose",
+        kind: "question",
+        risk: "read",
+        envTag: "dev",
+        summary: "Build auth feature team",
+      }),
+    ];
+
+    const listHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxList, {
+          items,
+          selectedKey: "inc-A/req-relayed",
+          busyKey: null,
+          failuresByKey: {},
+          sessionsById: { "sess-1": { sessionId: "sess-1", workspaceId: "ws-1", vendor: "codex", model: "gpt-5" } },
+          secrets,
+          vaultUnlocked: true,
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+
+    expect(listHtml).toContain('data-part="inbox-list"');
+    expect(listHtml).toContain('data-testid="inbox-list"');
+    expect(listHtml).toContain('data-part="virtual-list"');
+  });
+
+  it("renders individual card variants cleanly with write-only secret input, Retry banner, and escapes untrusted HTML", () => {
+    const cardHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxCard, {
+          item: makeVM({
+            summary: "Summary <img src=x onerror=alert(1)>",
+            detail: '{"command":"ls"}\nTAIL_DETAIL',
+            body: "Relayed body",
+          }),
+          secrets: [],
+          vaultUnlocked: true,
+          failure: {
+            message: "transient failure",
+            retryInput: { requestId: "req-1", incarnation: "inc-A", outcome: "allowed_once" },
+            requiresSecretReentry: false,
+          },
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+    expect(cardHtml).toContain("TAIL_DETAIL");
+    expect(cardHtml).toContain("Session scope: bash in prod");
+    expect(cardHtml).toContain("Open session");
+    expect(cardHtml).toContain("transient failure");
+    expect(cardHtml).toContain("Retry");
+    expect(cardHtml).not.toContain("<img src=x");
+
+    const secretCardHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxCard, {
+          item: makeVM({
+            kind: "question",
+            tool: "",
+            risk: "",
+            envTag: "",
+            offeredOutcomes: ["answered", "cancelled"],
+            questions: [{ questionId: "qs", prompt: "Paste token", options: [], multiSelect: false, allowText: false, secret: true }],
+          }),
+          secrets: [{ secretId: "s1", scopeKind: "global", scopeId: "", name: "API_TOKEN", description: "" }],
+          vaultUnlocked: true,
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+    expect(secretCardHtml).toContain("Model output");
+    expect(secretCardHtml).toContain('type="password"');
+    expect(secretCardHtml).toContain("Save to Secret Store");
+    expect(secretCardHtml).toContain("From Secret Store");
+    expect(secretCardHtml).not.toContain("Reveal secret");
+
+    const proposalHtml = renderToStaticMarkup(
+      createElement(InboxProposalRow, {
+        item: makeVM({ tool: "fugue_team_propose", kind: "question", summary: "Refactor team" }),
+        onSelect: () => undefined,
+        onOpenSession: () => undefined,
+      }),
+    );
+    expect(proposalHtml).toContain('data-part="inbox-proposal-row"');
+    expect(proposalHtml).toContain("Refactor team");
+    expect(proposalHtml).toContain("Open session");
+
+    const pane: SlotPane = { id: "s-in", kind: "inbox", title: "Approvals Inbox" };
+    expect(() =>
+      renderToStaticMarkup(
+        createElement(SlotActionsProvider, { actions: ACTIONS }, createElement(SlotChromeProvider, { chrome: CHROME }, createElement(InboxSlot, { pane }))),
+      ),
+    ).toThrow("useHostData needs a HostDataProvider above it");
+
+    const hostData = createTestHostData();
+    const wrappedSlot = createElement(
+      SlotActionsProvider,
+      { actions: ACTIONS },
+      createElement(SlotChromeProvider, { chrome: CHROME }, createElement(InboxSlot, { pane })),
+    );
+    const loadingHtml = renderToStaticMarkup(createElement(HostDataProvider, { data: hostData }, wrappedSlot));
+    expect(loadingHtml).toContain('data-layout="full"');
+    expect(loadingHtml).toContain('data-scroll="virtual"');
+    expect(loadingHtml).toContain('aria-label="Loading"');
+  });
+
+  it("renders shadcn Questionnaire primitives for non-secret options and multi-question items", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxCard, {
+          item: makeVM({
+            kind: "question",
+            tool: "",
+            risk: "",
+            offeredOutcomes: ["answered", "cancelled"],
+            questions: [
+              {
+                questionId: "q1",
+                prompt: "Pick deployment track",
+                options: [{ id: "canary", label: "Canary", description: "10% traffic" }],
+                multiSelect: false,
+                allowText: true,
+                secret: false,
+              },
+              {
+                questionId: "q2",
+                prompt: "Enter verification note",
+                options: [],
+                multiSelect: false,
+                allowText: true,
+                secret: false,
+              },
+            ],
+          }),
+          secrets: [],
+          vaultUnlocked: true,
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+    expect(html).toContain('data-slot="questionnaire"');
+    expect(html).toContain('data-slot="questionnaire-progress"');
+    expect(html).toContain('data-slot="questionnaire-choice"');
+    expect(html).toContain('data-slot="questionnaire-input"');
+    expect(html).toContain('data-slot="questionnaire-next"');
+    expect(html).toContain('data-slot="questionnaire-submit"');
+  });
+
+  it("formats resource errors by public code and kind rather than message text", () => {
+    expect(formatResourceErrorMessage({ kind: "permission_denied", publicCode: "vault.locked" }, "Secret store")).toContain("Vault is locked");
+    expect(formatResourceErrorMessage({ kind: "unavailable", publicCode: "host.unavailable" }, "Vault status")).toContain("Host connection is unavailable");
+    expect(formatResourceErrorMessage({ kind: "unimplemented" }, "Sessions")).toContain("does not implement");
+    expect(formatResourceErrorMessage({ kind: "failed", publicCode: "custom.failure" }, "Secret store")).toContain("custom.failure");
+  });
+});

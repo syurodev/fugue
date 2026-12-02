@@ -17,8 +17,10 @@ import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { ShutdownResponseSchema } from "../gen/fugue/host/v1/shutdown_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
 
 /** An error as the real host sends it: a Connect code, a message and an ErrorDetail with the public code. */
@@ -37,6 +39,10 @@ export interface FakeHostOptions {
   interaction?: Partial<ServiceImpl<typeof InteractionService>>;
   /** Registers TranscriptService with these handlers (unset methods are unimplemented). */
   transcript?: Partial<ServiceImpl<typeof TranscriptService>>;
+  /** Registers SecretService with these handlers (unset methods are unimplemented). */
+  secrets?: Partial<ServiceImpl<typeof SecretService>>;
+  /** Registers VaultService with these handlers (unset methods are unimplemented). */
+  vault?: Partial<ServiceImpl<typeof VaultService>>;
 }
 
 /**
@@ -114,6 +120,8 @@ export class FakeHost {
           }
           if (options.interaction) router.service(InteractionService, options.interaction);
           if (options.transcript) router.service(TranscriptService, options.transcript);
+          if (options.secrets) router.service(SecretService, options.secrets);
+          if (options.vault) router.service(VaultService, options.vault);
         },
       }),
     );
