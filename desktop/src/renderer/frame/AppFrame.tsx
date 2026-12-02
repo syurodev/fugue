@@ -177,27 +177,40 @@ export function AppFrame({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (shortcuts.dispatch(event, { activeSlotId: gridState.activeSlotId, overlayOpen: isOverlayOpen() })) return;
+      if (event.isComposing) return;
       const mod = event.metaKey || event.ctrlKey;
-      if (!mod) return;
       const lower = event.key.toLowerCase();
+      const overlayOpen = isOverlayOpen();
 
-      if (lower === "b" && !event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        toggleSidebar();
-      } else if (lower === "n" && event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        handleNewWindow();
-      } else if (lower === "d" && !event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        toggleTheme();
-      } else if (event.key === "Enter" && event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        dispatch({ type: "toggle_maximize", slotId: gridState.activeSlotId });
-      } else if (!event.shiftKey && !event.altKey && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
-        event.preventDefault();
-        dispatch({ type: "focus_index", index: Number(event.key) - 1 });
+      // Global keys win over slot shortcuts. While an overlay is open only the theme toggle (mod+d) still works.
+      if (mod && (!overlayOpen || (lower === "d" && !event.shiftKey && !event.altKey))) {
+        if (lower === "b" && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          toggleSidebar();
+          return;
+        }
+        if (lower === "n" && event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          handleNewWindow();
+          return;
+        }
+        if (lower === "d" && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          toggleTheme();
+          return;
+        }
+        if (event.key === "Enter" && event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          dispatch({ type: "toggle_maximize", slotId: gridState.activeSlotId });
+          return;
+        }
+        if (!event.shiftKey && !event.altKey && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
+          event.preventDefault();
+          dispatch({ type: "focus_index", index: Number(event.key) - 1 });
+          return;
+        }
       }
+      shortcuts.dispatch(event, { activeSlotId: gridState.activeSlotId, overlayOpen });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

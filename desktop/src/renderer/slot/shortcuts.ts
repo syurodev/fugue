@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useEffectEvent } from "react";
+
+/** Keys the frame owns. A module cannot register them; the frame handles them before any slot shortcut. */
+export const RESERVED_GLOBAL_KEYS: readonly string[] = ["mod+b", "mod+shift+n", "mod+d", "mod+shift+enter", "mod+1", "mod+2", "mod+3", "mod+4"];
+
+export function isReservedGlobalKey(keys: string): boolean {
+  return RESERVED_GLOBAL_KEYS.includes(keys.toLowerCase());
+}
 
 export interface SlotShortcutOptions {
   /** Also fire while focus is in a text input. Off by default. */
@@ -44,6 +51,7 @@ export function createSlotShortcutRegistry(): SlotShortcutRegistry {
   const bySlot = new Map<string, Set<Registered>>();
   return {
     register(slotId, shortcut) {
+      if (isReservedGlobalKey(shortcut.keys)) throw new Error(`"${shortcut.keys}" is a reserved global key owned by the frame`);
       let set = bySlot.get(slotId);
       if (!set) {
         set = new Set();
@@ -82,11 +90,10 @@ export const SlotShortcutScope = createContext<SlotShortcutScopeValue | null>(nu
  */
 export function useSlotShortcut(keys: string, handler: (event: KeyboardEvent) => void, options: SlotShortcutOptions = {}): void {
   const scope = useContext(SlotShortcutScope);
-  const handlerRef = useRef(handler);
-  handlerRef.current = handler;
+  const onKey = useEffectEvent((event: KeyboardEvent) => handler(event));
   const inTextInput = options.inTextInput ?? false;
   useEffect(() => {
     if (!scope) return;
-    return scope.registry.register(scope.slotId, { keys, handler: (event) => handlerRef.current(event), options: { inTextInput } });
+    return scope.registry.register(scope.slotId, { keys, handler: onKey, options: { inTextInput } });
   }, [scope, keys, inTextInput]);
 }

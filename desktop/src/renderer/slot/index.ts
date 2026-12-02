@@ -3,7 +3,9 @@ export { SlotChromeProvider, useSlotChrome } from "./chrome";
 export {
   createSlotShortcutRegistry,
   type DispatchContext,
+  isReservedGlobalKey,
   matchesKeys,
+  RESERVED_GLOBAL_KEYS,
   type SlotShortcutOptions,
   type SlotShortcutRegistry,
   SlotShortcutScope,

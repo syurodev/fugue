@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSlotShortcutRegistry, matchesKeys } from "./shortcuts";
+import { createSlotShortcutRegistry, isReservedGlobalKey, matchesKeys, RESERVED_GLOBAL_KEYS } from "./shortcuts";
 
 function key(init: Partial<KeyboardEvent> & { key: string }, target: unknown = { tagName: "DIV" }): KeyboardEvent {
   return { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, isComposing: false, target, ...init } as unknown as KeyboardEvent;
@@ -60,5 +60,16 @@ describe("slot shortcut registry", () => {
     const off = registry.register("a", { keys: "mod+k", handler: () => calls.push("a"), options: {} });
     off();
     expect(registry.dispatch(key({ key: "k", ctrlKey: true }), ctx)).toBe(false);
+  });
+});
+
+describe("reserved global keys", () => {
+  it("refuses to register a key the frame owns", () => {
+    const registry = createSlotShortcutRegistry();
+    for (const keys of RESERVED_GLOBAL_KEYS) {
+      expect(isReservedGlobalKey(keys.toUpperCase())).toBe(true);
+      expect(() => registry.register("a", { keys, handler: () => undefined, options: {} })).toThrow(/reserved/);
+    }
+    expect(() => registry.register("a", { keys: "mod+k", handler: () => undefined, options: {} })).not.toThrow();
   });
 });
