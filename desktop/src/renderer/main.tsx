@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "../kit/tokens.css";
 import { App } from "./App";
+import { selectPreview } from "./previewGate";
 import { connectToHost } from "./rpc/connection";
 
 const KitShowcase = lazy(() => import("./KitShowcase").then((mod) => ({ default: mod.KitShowcase })));
@@ -9,38 +10,38 @@ const SessionPreview = lazy(() => import("./preview/SessionPreview").then((mod) 
 const AppFramePreview = lazy(() => import("./preview/AppFrameWithHost").then((mod) => ({ default: mod.AppFrameWithHost })));
 const HostFramePreview = lazy(() => import("./preview/HostFramePreview").then((mod) => ({ default: mod.HostFramePreview })));
 const InboxPreview = lazy(() => import("./preview/inboxPreview").then((mod) => ({ default: mod.InboxPreview })));
+const VaultPreview = lazy(() => import("./preview/vaultPreview").then((mod) => ({ default: mod.VaultPreview })));
 
 const root = document.getElementById("root");
 if (!root) throw new Error("the page has no #root element");
 
-const searchParams = new URLSearchParams(window.location.search);
-const isShowcase = searchParams.has("showcase");
-const isAppFramePreview = searchParams.has("app-frame");
-const isHostFramePreview = searchParams.has("app-host");
-const isInboxPreview = searchParams.has("inbox-preview");
-const isSessionPreview = searchParams.has("session-preview");
+const preview = selectPreview(window.location);
 
 createRoot(root).render(
   <StrictMode>
-    {isShowcase ? (
+    {preview === "showcase" ? (
       <Suspense fallback={null}>
         <KitShowcase />
       </Suspense>
-    ) : isSessionPreview ? (
+    ) : preview === "session-preview" ? (
       <Suspense fallback={null}>
         <SessionPreview />
       </Suspense>
-    ) : isAppFramePreview ? (
+    ) : preview === "app-frame" ? (
       <Suspense fallback={null}>
         <AppFramePreview />
       </Suspense>
-    ) : isHostFramePreview ? (
+    ) : preview === "app-host" ? (
       <Suspense fallback={null}>
         <HostFramePreview />
       </Suspense>
-    ) : isInboxPreview ? (
+    ) : preview === "inbox-preview" ? (
       <Suspense fallback={null}>
         <InboxPreview />
+      </Suspense>
+    ) : preview === "vault-preview" ? (
+      <Suspense fallback={null}>
+        <VaultPreview />
       </Suspense>
     ) : (
       <App connection={connectToHost()} />

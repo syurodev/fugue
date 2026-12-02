@@ -7,7 +7,9 @@ import { createClient, type Transport } from "@connectrpc/connect";
 import { QueryClient } from "@tanstack/react-query";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
+import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import type { HostConnectionManager } from "../rpc/hostConnection";
@@ -16,8 +18,19 @@ import { type ComposerActions, createComposerActions } from "./composerActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { queryKeys } from "./queryKeys";
-import { routeTopicUpdate, TOPIC_INTERACTION, TOPIC_VENDOR_SESSIONS, TOPIC_WORKSPACES, transcriptDeltaTopic, transcriptTopic } from "./topicRouter";
+import {
+  routeTopicUpdate,
+  TOPIC_INTERACTION,
+  TOPIC_SECRETS,
+  TOPIC_VAULT,
+  TOPIC_VENDOR_SESSIONS,
+  TOPIC_WORKSPACES,
+  transcriptDeltaTopic,
+  transcriptTopic,
+} from "./topicRouter";
 import { createTranscriptLoader, type TranscriptLoader } from "./transcriptLoader";
+import { createVaultActions, type VaultActions } from "./vaultActions";
+import { invalidateSecrets, invalidateVaultStatus } from "./vaultCache";
 import { createWindowLayoutStore, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
 
 export interface HostDataOptions {
@@ -37,6 +50,8 @@ export interface HostData {
   readonly transcripts: TranscriptLoader;
   readonly transport: Transport;
   readonly composer: ComposerActions;
+  /** The vault and the secret store (fugue.vault.v1, fugue.secrets.v1). */
+  readonly vault: VaultActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
@@ -66,6 +81,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   const interactions = createInteractionActions({ client: createClient(InteractionService, transport), store, refresh: refreshPending });
   const transcripts = createTranscriptLoader({ client: createClient(TranscriptService, transport), store, queryClient });
   const composer = createComposerActions({ vendors: createClient(VendorService, transport), workspaces: createClient(WorkspaceService, transport) });
+  const vault = createVaultActions({ vault: createClient(VaultService, transport), secrets: createClient(SecretService, transport) });
   const windowLayout = createWindowLayoutStore({
     actions: createAppStateActions(createClient(AppStateService, transport)),
     locks: windowLocks ?? (typeof navigator !== "undefined" ? (navigator.locks as WindowLocks | undefined) : undefined),
@@ -73,12 +89,16 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   const watches = new Map<string, number>();
   const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
   const refreshWorkspaces = () => void queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+  const refreshVault = () => invalidateVaultStatus(queryClient);
+  const refreshSecrets = () => invalidateSecrets(queryClient);
 
   const hooks = {
     transcriptSnapshotApplied: (session: string) => void transcripts.loadNewest(session),
     interactionsResynced: refreshPending,
     vendorSessionsChanged: refreshSessions,
     workspacesChanged: refreshWorkspaces,
+    vaultChanged: refreshVault,
+    secretsChanged: refreshSecrets,
     decodeFailed: (topic: string, error: unknown) => onDecodeError?.(topic, error),
   };
 
@@ -89,12 +109,15 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
     transcripts,
     transport,
     composer,
+    vault,
     windowLayout,
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);
       manager.addTopic(TOPIC_VENDOR_SESSIONS);
       manager.addTopic(TOPIC_WORKSPACES);
+      manager.addTopic(TOPIC_VAULT);
+      manager.addTopic(TOPIC_SECRETS);
       const stopUpdates = manager.onTopicUpdate((update) => routeTopicUpdate(update, store, hooks));
       const stopState = manager.onStateChange((state) => {
         if (state.state !== "connected" || state.incarnationId === store.getState().incarnationId) return;
@@ -108,6 +131,8 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
           refreshPending();
           refreshSessions();
           refreshWorkspaces();
+          refreshVault();
+          refreshSecrets();
         }
       });
       return () => {
@@ -116,6 +141,8 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
         manager.removeTopic(TOPIC_INTERACTION);
         manager.removeTopic(TOPIC_VENDOR_SESSIONS);
         manager.removeTopic(TOPIC_WORKSPACES);
+        manager.removeTopic(TOPIC_VAULT);
+        manager.removeTopic(TOPIC_SECRETS);
       };
     },
 

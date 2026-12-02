@@ -14,6 +14,7 @@ import { useVendorSessions } from "./composerHooks";
 import { vendorSessionFromProto } from "./composerMappers";
 import type { VendorSessionVM } from "./composerTypes";
 import { useHostData } from "./HostDataProvider";
+import { queryKeys } from "./queryKeys";
 
 export type SecretScopeKind = "global" | "workspace";
 
@@ -37,8 +38,8 @@ export interface SessionSummaryVM {
   readonly model: string;
 }
 
-export const INBOX_SECRETS_QUERY_KEY = ["inbox", "secrets"] as const;
-export const INBOX_VAULT_QUERY_KEY = ["inbox", "vault-status"] as const;
+export const INBOX_SECRETS_QUERY_KEY = queryKeys.inboxSecrets;
+export const INBOX_VAULT_QUERY_KEY = queryKeys.inboxVaultStatus;
 
 export function scopeKindFromProto(kind: ProtoSecretScopeKind): SecretScopeKind {
   return kind === ProtoSecretScopeKind.WORKSPACE ? "workspace" : "global";

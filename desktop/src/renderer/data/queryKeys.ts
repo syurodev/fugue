@@ -8,6 +8,11 @@ export const queryKeys = {
   vendorProbes: ["vendors", "probes"] as const,
   vendorSessions: ["vendors", "sessions"] as const,
   vendorModels: (vendor: string, account: string) => ["vendors", "models", vendor, account] as const,
+  vaultStatus: ["vault", "status"] as const,
+  secrets: ["secrets", "list"] as const,
+  // The inbox reads the same two things in its own view-model shape, so it keeps its own entries.
+  inboxVaultStatus: ["inbox", "vault-status"] as const,
+  inboxSecrets: ["inbox", "secrets"] as const,
   workspaces: ["workspaces", "list"] as const,
   workspace: (id: string) => ["workspaces", "one", id] as const,
 };

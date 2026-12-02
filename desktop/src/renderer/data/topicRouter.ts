@@ -19,6 +19,8 @@ import { deltaFromProto, itemFromProto, pendingFromJson, snapshotFromProto, stat
 export const TOPIC_INTERACTION = "interaction";
 export const TOPIC_VENDOR_SESSIONS = "vendor-sessions";
 export const TOPIC_WORKSPACES = "workspaces";
+export const TOPIC_VAULT = "vault";
+export const TOPIC_SECRETS = "secrets";
 export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 
@@ -41,6 +43,10 @@ export interface RouterHooks {
   vendorSessionsChanged(): void;
   /** The `workspaces` topic spoke: the workspace list and the workspaces read so far are stale. */
   workspacesChanged(): void;
+  /** The `vault` topic spoke (snapshot or change): the vault status is stale. */
+  vaultChanged(): void;
+  /** The `secrets` topic spoke: the secret metadata list is stale. */
+  secretsChanged(): void;
   /** An update could not be decoded; it was skipped. */
   decodeFailed(topic: string, error: unknown): void;
 }
@@ -54,6 +60,9 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     // These two topics only say "read again": the unary reads carry the full records, so no payload is decoded.
     else if (update.topic === TOPIC_VENDOR_SESSIONS) hooks.vendorSessionsChanged();
     else if (update.topic === TOPIC_WORKSPACES) hooks.workspacesChanged();
+    // The vault and secrets payloads are never decoded: the unary reads carry the safe views.
+    else if (update.topic === TOPIC_VAULT) hooks.vaultChanged();
+    else if (update.topic === TOPIC_SECRETS) hooks.secretsChanged();
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT_DELTA)) routeDelta(update, store, update.topic.slice(TOPIC_TRANSCRIPT_DELTA.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {

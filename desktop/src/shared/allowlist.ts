@@ -79,8 +79,15 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(InteractionService.method.answer, "unary", INTERACTION_REQUEST_MAX_BYTES),
   // SecretService read limit in internal/hostapi/secrets_handler.go (secretsRequestMaxBytes).
   rule(SecretService.method.listSecrets, "unary", SECRET_REQUEST_MAX_BYTES),
+  // Vault and secret store (FUG-146). Every cap is the host's own read cap for the service.
+  rule(SecretService.method.putSecret, "unary", SECRET_REQUEST_MAX_BYTES),
+  rule(SecretService.method.deleteSecret, "unary", SECRET_REQUEST_MAX_BYTES),
   // VaultService read limit in internal/app/vault_service.go (VaultRequestMaxBytes).
   rule(VaultService.method.getStatus, "unary", VAULT_REQUEST_MAX_BYTES),
+  rule(VaultService.method.setup, "unary", VAULT_REQUEST_MAX_BYTES),
+  rule(VaultService.method.unlock, "unary", VAULT_REQUEST_MAX_BYTES),
+  rule(VaultService.method.unlockWithRecovery, "unary", VAULT_REQUEST_MAX_BYTES),
+  rule(VaultService.method.lock, "unary", VAULT_REQUEST_MAX_BYTES),
   // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes).
   rule(VendorService.method.listSessions, "unary", VENDOR_REQUEST_MAX_BYTES),
   // Composer and session list (FUG-143). The caps are the host's own read caps.

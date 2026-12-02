@@ -87,7 +87,7 @@ describe("allowlist", () => {
     link = newLink(() => host);
     const w = openWindow(link, 1);
     await w.client.unary(`${HOST}/HostStatus`, statusBody);
-    for (const path of [`${HOST}/Hello`, `${HOST}/Shutdown`, `${HOST}/AcquireHeavySlot`, `${HOST}/Nope`, "/fugue.vault.v1.VaultService/Unlock"]) {
+    for (const path of [`${HOST}/Hello`, `${HOST}/Shutdown`, `${HOST}/AcquireHeavySlot`, `${HOST}/Nope`, "/fugue.vault.v1.VaultService/ExportRecoveryKey"]) {
       await expect(w.client.unary(path, statusBody)).rejects.toMatchObject({ code: Code.PermissionDenied });
     }
     // A listed method with the wrong call kind, and an oversized request.
