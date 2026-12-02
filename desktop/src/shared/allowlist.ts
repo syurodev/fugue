@@ -29,6 +29,12 @@ function rule(method: DescMethod, kind: CallKind, maxRequestBytes: number): Rule
   return { method, kind, maxRequestBytes };
 }
 
+/**
+ * app.InteractionRequestMaxBytes in the Go host: one 64 KiB secret value plus
+ * four 16 KiB text answers. Keep the two equal.
+ */
+export const INTERACTION_REQUEST_MAX_BYTES = 64 * 1024 + 4 * 16 * 1024;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -40,9 +46,10 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(TranscriptService.method.transcriptItem, "unary", 512),
   // ListPendingRequest has no fields.
   rule(InteractionService.method.listPending, "unary", 16),
-  // A request id, an outcome and the answers: the host caps each answer's text
-  // at 16 KiB, so this leaves room for several answers and a secret value.
-  rule(InteractionService.method.answer, "unary", 128 * 1024),
+  // A request id, an outcome and the answers: the host's own read cap for
+  // InteractionService requests, so a legal answer is never refused here and
+  // nothing the host would refuse goes out.
+  rule(InteractionService.method.answer, "unary", INTERACTION_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

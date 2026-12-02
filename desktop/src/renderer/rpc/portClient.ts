@@ -5,6 +5,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { type Envelope, EnvelopeReader, FLAG_END_STREAM } from "../../shared/envelope";
 import type { PortRequest, PortResponse, WireCode } from "../../shared/protocol";
+import { connectError, detailsFromJson } from "./errorDetails";
 
 /** Credit is returned in blocks of at least this many bytes (or when the queue empties). */
 const GRANT_BLOCK_BYTES = 64 * 1024;
@@ -32,12 +33,17 @@ function codeOf(name: unknown): Code {
   return typeof name === "string" && name in codeByName ? codeByName[name as WireCode] : Code.Unknown;
 }
 
-/** A Connect error body: `{"code": "...", "message": "..."}`, or the same under `error` in an end-stream envelope. */
+/** A Connect error body: `{"code": "...", "message": "...", "details": [...]}`, or the same under `error` in an end-stream envelope. */
 function errorFromJson(bytes: Uint8Array, fallback: string): ConnectError {
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { code?: unknown; message?: unknown; error?: { code?: unknown; message?: unknown } };
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+      code?: unknown;
+      message?: unknown;
+      details?: unknown;
+      error?: { code?: unknown; message?: unknown; details?: unknown };
+    };
     const body = parsed.error ?? parsed;
-    return new ConnectError(typeof body.message === "string" ? body.message : fallback, codeOf(body.code));
+    return connectError(typeof body.message === "string" ? body.message : fallback, codeOf(body.code), detailsFromJson(body.details));
   } catch {
     return new ConnectError(fallback, Code.Unknown);
   }

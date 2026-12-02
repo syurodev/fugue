@@ -4,6 +4,7 @@
 
 import { type Client, Code, ConnectError } from "@connectrpc/connect";
 import type { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { publicCodeOf } from "../rpc/errorDetails";
 import type { LiveStore } from "./liveStore";
 import { pendingFromProto } from "./mappers";
 import { AnswerInteractionError, type AnswerInteractionInput, type AnswerInteractionResult } from "./types";
@@ -22,20 +23,30 @@ interface Deps {
   readonly refresh: () => void;
 }
 
+// The host's public codes (internal/app mapOwnerError) for a request that can
+// no longer be answered.
+const CODE_NOT_FOUND = "interaction.not_found";
+const CODE_ALREADY_ANSWERED = "interaction.already_answered";
+const CODE_STALE_INCARNATION = "interaction.stale_incarnation";
+
 /**
- * The error detail (the host's public code) does not cross the renderer's
- * port, so the failure is read from the Connect code and the host's fixed
- * message: not_found is a request that no longer exists, failed_precondition
- * is one already answered or from an earlier host incarnation.
+ * Reads why an answer failed from the host's public error code (the
+ * ErrorDetail the port forwards). Without a usable detail only the Connect
+ * code is read, and only for a request that does not exist; the message text
+ * is never consulted.
  */
 export function classifyAnswerError(error: unknown): AnswerInteractionError {
   const failure = ConnectError.from(error);
   const message = failure.rawMessage;
-  if (failure.code === Code.NotFound) return new AnswerInteractionError("expired", message);
-  if (failure.code === Code.FailedPrecondition) {
-    if (/already been answered/i.test(message)) return new AnswerInteractionError("already_answered", message);
-    if (/incarnation/i.test(message)) return new AnswerInteractionError("stale_incarnation", message);
+  switch (publicCodeOf(failure)) {
+    case CODE_ALREADY_ANSWERED:
+      return new AnswerInteractionError("already_answered", message);
+    case CODE_STALE_INCARNATION:
+      return new AnswerInteractionError("stale_incarnation", message);
+    case CODE_NOT_FOUND:
+      return new AnswerInteractionError("expired", message);
   }
+  if (failure.code === Code.NotFound) return new AnswerInteractionError("expired", message);
   return new AnswerInteractionError("failed", message);
 }
 

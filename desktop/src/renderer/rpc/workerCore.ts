@@ -5,6 +5,7 @@
 import { fromBinary, type Message } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { methodOf } from "../../shared/allowlist";
+import { detailsOf } from "./errorDetails";
 import type { MainToWorker, PortEnd, WorkerToMain } from "./messages";
 import { parsePortResponse } from "./parse";
 import { PortClient } from "./portClient";
@@ -87,7 +88,7 @@ export class RpcWorkerCore {
 
   private fail(id: number, err: unknown): void {
     const e = ConnectError.from(err);
-    this.host.post({ t: "error", id, code: e.code, message: e.rawMessage });
+    this.host.post({ t: "error", id, code: e.code, message: e.rawMessage, details: detailsOf(e) });
   }
 
   private methodFor(id: number, path: string, kind: "unary" | "stream") {

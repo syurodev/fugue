@@ -26,6 +26,8 @@ export interface LiveActions {
   transcriptState(session: string, sequence: number, event: TranscriptStateVM): void;
   transcriptDelta(session: string, sequence: number, delta: TranscriptDeltaVM): void;
   transcriptDropped(session: string): void;
+  /** Nothing watches the session any more: its state goes, and so does any page read still in flight for it. */
+  transcriptReleased(session: string): void;
 
   /**
    * Starts a page read when the state allows one and returns the generation to
@@ -50,6 +52,11 @@ export const transcriptOf = (state: LiveState, session: string): transcripts.Tra
   state.transcripts[session] ?? transcripts.EMPTY_TRANSCRIPT;
 
 export function createLiveStore(): LiveStore {
+  // Every reset takes a generation from this one counter, so a page read that
+  // started for a session before it was released can never match the
+  // generation of the same session watched again.
+  let generations = 0;
+  const nextGeneration = (): number => ++generations;
   return createStore<LiveState>()((set, get) => {
     const updateSession = (session: string, change: (s: transcripts.TranscriptSessionState) => transcripts.TranscriptSessionState): void => {
       const held = transcriptOf(get(), session);
@@ -71,7 +78,7 @@ export function createLiveStore(): LiveStore {
         set((s) => ({
           incarnationId,
           interactions: interactions.EMPTY_INTERACTIONS,
-          transcripts: Object.fromEntries(Object.entries(s.transcripts).map(([id, t]) => [id, transcripts.dropState(t)])),
+          transcripts: Object.fromEntries(Object.entries(s.transcripts).map(([id, t]) => [id, transcripts.dropState(t, nextGeneration())])),
         }));
       },
 
@@ -81,14 +88,21 @@ export function createLiveStore(): LiveStore {
       interactionRemoved: (requestId) => updateInteractions((s) => interactions.removeRequest(s, requestId)),
       interactionDropped: () => updateInteractions(() => interactions.EMPTY_INTERACTIONS),
 
-      transcriptSnapshot: (session, snapshot) => updateSession(session, (s) => transcripts.applySnapshot(s, snapshot)),
+      transcriptSnapshot: (session, snapshot) => updateSession(session, (s) => transcripts.applySnapshot(s, snapshot, nextGeneration())),
       transcriptItem: (session, sequence, item) => updateSession(session, (s) => transcripts.applyItemEvent(s, sequence, item)),
       transcriptState: (session, sequence, event) => updateSession(session, (s) => transcripts.applyStateEvent(s, sequence, event)),
       transcriptDelta: (session, sequence, delta) => updateSession(session, (s) => transcripts.applyDelta(s, sequence, delta)),
-      transcriptDropped: (session) => updateSession(session, (s) => transcripts.dropState(s)),
+      transcriptDropped: (session) => updateSession(session, (s) => transcripts.dropState(s, nextGeneration())),
+      transcriptReleased: (session) =>
+        set((s) => {
+          if (!(session in s.transcripts)) return s;
+          const { [session]: _released, ...rest } = s.transcripts;
+          return { transcripts: rest };
+        }),
 
       beginPage(session, scope) {
-        const held = transcriptOf(get(), session);
+        const known = session in get().transcripts;
+        const held = known ? transcriptOf(get(), session) : { ...transcriptOf(get(), session), generation: nextGeneration() };
         if (scope === "newest") {
           if (held.newestLoaded || held.loadingNewest) return null;
           set((s) => ({ transcripts: { ...s.transcripts, [session]: { ...held, loadingNewest: true, error: null } } }));

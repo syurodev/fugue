@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
-import { ALLOWED_RULES, checkRequest, methodOf, procedureOf } from "./allowlist";
+import { ALLOWED_RULES, checkRequest, INTERACTION_REQUEST_MAX_BYTES, methodOf, procedureOf } from "./allowlist";
 
 const HOST = "/fugue.host.v1.HostService";
 
@@ -43,12 +43,21 @@ describe("allowlist", () => {
       "/fugue.transcript.v1.TranscriptService/TranscriptPage unary 512",
       "/fugue.transcript.v1.TranscriptService/TranscriptItem unary 512",
       "/fugue.interaction.v1.InteractionService/ListPending unary 16",
-      "/fugue.interaction.v1.InteractionService/Answer unary 131072",
+      `/fugue.interaction.v1.InteractionService/Answer unary ${INTERACTION_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
     expect(checkRequest(`${HOST}/Subscribe`, "stream", 1024)).toBeNull();
     expect(checkRequest(`${HOST}/Subscribe`, "stream", 1025)).toBe("request_too_large");
+  });
+
+  it("limits an Answer to the host's interaction read cap: a maximum secret fits, one byte more does not", () => {
+    const answer = "/fugue.interaction.v1.InteractionService/Answer";
+    expect(INTERACTION_REQUEST_MAX_BYTES).toBe(128 * 1024);
+    expect(checkRequest(answer, "unary", INTERACTION_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(answer, "unary", INTERACTION_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    // 64 KiB is the largest secret value (interaction §9); the cap leaves room beside it.
+    expect(checkRequest(answer, "unary", 64 * 1024 + 4096)).toBeNull();
   });
 
   it("refuses every method of the listed services that is not itself listed", () => {

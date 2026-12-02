@@ -6,7 +6,9 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 import { type AnswerRequest, AnswerResponseSchema, ListPendingResponseSchema } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { hostError } from "../../testing/fakeHost";
 import { until } from "../../testing/harness";
+import { classifyAnswerError } from "./interactionActions";
 import { jsonBytes, pending, pendingJson, pendingObject } from "./testing/dataFixtures";
 import { type DataLayer, eventMessage, snapshotMessage, startDataLayer } from "./testing/dataHarness";
 import { AnswerInteractionError } from "./types";
@@ -135,13 +137,13 @@ describe("answering", () => {
   });
 
   it.each([
-    ["the interaction request does not exist or is no longer available", Code.NotFound, "expired"],
-    ["the interaction request has already been answered", Code.FailedPrecondition, "already_answered"],
-    ["the interaction request belongs to a previous host incarnation", Code.FailedPrecondition, "stale_incarnation"],
-  ] as const)("takes a request out of the shared state when the host says it is gone (%s)", async (message, code, kind) => {
+    ["the interaction request does not exist or is no longer available", Code.NotFound, "interaction.not_found", "expired"],
+    ["the interaction request has already been answered", Code.FailedPrecondition, "interaction.already_answered", "already_answered"],
+    ["the interaction request belongs to a previous host incarnation", Code.FailedPrecondition, "interaction.stale_incarnation", "stale_incarnation"],
+  ] as const)("takes a request out of the shared state when the host says it is gone (%s)", async (message, code, publicCode, kind) => {
     const layer = await startDataLayer({
       interaction: answerHost(() => {
-        throw new ConnectError(message, code);
+        throw hostError(message, code, publicCode);
       }),
     });
     await layer.data.interactions.listPending();
@@ -165,5 +167,29 @@ describe("answering", () => {
 
     expect(failure).toMatchObject({ kind: "failed", message: "the host is busy" });
     expect(requestIds(layer)).toEqual(["a", "b"]);
+  });
+});
+
+describe("classifyAnswerError", () => {
+  it.each([
+    [hostError("x", Code.FailedPrecondition, "interaction.already_answered"), "already_answered"],
+    [hostError("x", Code.FailedPrecondition, "interaction.stale_incarnation"), "stale_incarnation"],
+    [hostError("x", Code.NotFound, "interaction.not_found"), "expired"],
+    [hostError("x", Code.InvalidArgument, "interaction.option_not_offered"), "failed"],
+    [hostError("x", Code.ResourceExhausted, "interaction.text_too_large"), "failed"],
+  ] as const)("maps the public code of %#", (error, kind) => {
+    expect(classifyAnswerError(error).kind).toBe(kind);
+  });
+
+  it("falls back to the Connect code only, and never reads the message", () => {
+    expect(classifyAnswerError(new ConnectError("gone", Code.NotFound)).kind).toBe("expired");
+    // The old texts of the two precondition failures mean nothing without the code.
+    expect(classifyAnswerError(new ConnectError("the interaction request has already been answered", Code.FailedPrecondition)).kind).toBe("failed");
+    expect(classifyAnswerError(new ConnectError("belongs to a previous incarnation", Code.FailedPrecondition)).kind).toBe("failed");
+    expect(classifyAnswerError(new Error("already been answered")).kind).toBe("failed");
+  });
+
+  it("trusts the public code over the Connect code", () => {
+    expect(classifyAnswerError(hostError("x", Code.Unknown, "interaction.already_answered")).kind).toBe("already_answered");
   });
 });

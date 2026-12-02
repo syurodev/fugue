@@ -72,16 +72,12 @@ export function mergeItems(held: readonly TranscriptItemVM[], incoming: readonly
   return [...byId.values()].sort((a, b) => a.sequence - b.sequence);
 }
 
-function reset(state: TranscriptSessionState): TranscriptSessionState {
-  return { ...EMPTY_TRANSCRIPT, generation: state.generation + 1 };
-}
-
 /**
  * Drops everything held and starts from the snapshot's open items. History is
  * read again by page afterwards; nothing of the old state is merged in.
  */
-export function applySnapshot(state: TranscriptSessionState, snapshot: TranscriptSnapshotVM): TranscriptSessionState {
-  const base = reset(state);
+export function applySnapshot(state: TranscriptSessionState, snapshot: TranscriptSnapshotVM, generation = state.generation + 1): TranscriptSessionState {
+  const base = { ...EMPTY_TRANSCRIPT, generation };
   const items = snapshot.items.map((item) => ({ ...item, contentLocked: snapshot.contentLocked }));
   return {
     ...base,
@@ -92,9 +88,13 @@ export function applySnapshot(state: TranscriptSessionState, snapshot: Transcrip
   };
 }
 
-/** Forgets everything held, for a resync or a new host incarnation that has no snapshot yet. */
-export function dropState(state: TranscriptSessionState): TranscriptSessionState {
-  return reset(state);
+/**
+ * Forgets everything held, for a resync or a new host incarnation that has no
+ * snapshot yet. The generation comes from the store's counter, so it never
+ * repeats, even across a session's removal.
+ */
+export function dropState(state: TranscriptSessionState, generation = state.generation + 1): TranscriptSessionState {
+  return { ...EMPTY_TRANSCRIPT, generation };
 }
 
 const isStale = (state: TranscriptSessionState, sequence: number): boolean => sequence > 0 && sequence <= state.lastSequence;

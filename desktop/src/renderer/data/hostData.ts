@@ -31,7 +31,7 @@ export interface HostData {
   start(): () => void;
   /**
    * Subscribes to a session's transcript topics while at least one view holds
-   * the watch. Returns the release function; the last release drops the
+   * the watch. Returns the release function; the last release removes the
    * session's state, since nothing keeps it current any more.
    */
   watchTranscript(session: string): () => void;
@@ -108,7 +108,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
         watches.delete(session);
         manager.removeTopic(transcriptTopic(session));
         manager.removeTopic(transcriptDeltaTopic(session));
-        store.getState().transcriptDropped(session);
+        store.getState().transcriptReleased(session);
       };
     },
   };

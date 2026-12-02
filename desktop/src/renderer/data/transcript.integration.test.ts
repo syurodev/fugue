@@ -33,8 +33,10 @@ function transcriptHost(specs: () => readonly ItemSpec[]) {
     impl: {
       async transcriptPage(request: TranscriptPageRequest) {
         requests.push(request);
+        // The host reads its history when the request arrives, then answers when released.
+        const history = specs();
         await gate.current;
-        const all = specs().filter((s) => request.beforeSequence === 0n || BigInt(s.sequence) < request.beforeSequence);
+        const all = history.filter((s) => request.beforeSequence === 0n || BigInt(s.sequence) < request.beforeSequence);
         const window = all.slice(-request.limit);
         return create(TranscriptPageResponseSchema, { entries: window.map(entry).reverse(), hasMore: all.length > window.length });
       },
@@ -290,6 +292,44 @@ describe("transcript resync", () => {
     expect(sequencesOf(layer)).toHaveLength(3);
     releaseB();
     expect(sequencesOf(layer)).toEqual([]);
+    expect("s1" in layer.data.store.getState().transcripts).toBe(false);
+  });
+
+  it("discards a page that was in flight when the session was released and watched again", async () => {
+    let specs = range(1, 3);
+    const host = transcriptHost(() => specs);
+    const layer = await startDataLayer({ transcript: host.impl });
+    layer.feeds.initial = snapshotFor("s1", 3);
+    const release = host.hold();
+    const unwatch = layer.data.watchTranscript("s1");
+    await until(() => host.requests.length === 1);
+
+    unwatch();
+    expect("s1" in layer.data.store.getState().transcripts).toBe(false);
+
+    specs = range(50, 51);
+    layer.feeds.initial = snapshotFor("s1", 51);
+    layer.data.watchTranscript("s1");
+    await until(() => host.requests.length === 2);
+    release();
+
+    await until(() => stateOf(layer)?.newestLoaded === true);
+    // The first read (items 1-3) belonged to the old watch.
+    expect(sequencesOf(layer)).toEqual([50, 51]);
+  });
+
+  it("does not bring a released session back when its page read finishes", async () => {
+    const host = transcriptHost(() => range(1, 3));
+    const layer = await startDataLayer({ transcript: host.impl });
+    layer.feeds.initial = snapshotFor("s1", 3);
+    const release = host.hold();
+    const unwatch = layer.data.watchTranscript("s1");
+    await until(() => host.requests.length === 1);
+    unwatch();
+    release();
+    await until(() => host.requests.length === 1 && !stateOf(layer));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect("s1" in layer.data.store.getState().transcripts).toBe(false);
   });
 });
 

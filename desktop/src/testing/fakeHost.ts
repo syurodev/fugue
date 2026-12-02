@@ -7,8 +7,9 @@ import http2 from "node:http2";
 import os from "node:os";
 import path from "node:path";
 import { create } from "@bufbuild/protobuf";
-import type { ServiceImpl } from "@connectrpc/connect";
+import { type Code, ConnectError, type ServiceImpl } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { ErrorDetailSchema } from "../gen/fugue/host/v1/error_detail_pb";
 import type { SubscribeRequest, SubscribeResponse } from "../gen/fugue/host/v1/event_pb";
 import type { ClientKind, HelloRequest, HelloResponse } from "../gen/fugue/host/v1/hello_pb";
 import { HelloResponseSchema } from "../gen/fugue/host/v1/hello_pb";
@@ -19,6 +20,11 @@ import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
+
+/** An error as the real host sends it: a Connect code, a message and an ErrorDetail with the public code. */
+export function hostError(message: string, code: Code, publicCode: string): ConnectError {
+  return new ConnectError(message, code, undefined, [{ desc: ErrorDetailSchema, value: { code: publicCode } }]);
+}
 
 export interface FakeHostOptions {
   socketPath?: string;
