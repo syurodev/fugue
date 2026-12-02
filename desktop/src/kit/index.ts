@@ -45,6 +45,7 @@ export {
   type EmptyStateProps,
   PanelCard,
   type PanelCardProps,
+  type SlotChrome,
   SlotContainer,
   type SlotContainerProps,
   type SlotLayoutMode,

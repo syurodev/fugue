@@ -24,7 +24,7 @@ export function Menu({ open, defaultOpen, onOpenChange, trigger, side = "bottom"
     <BaseMenu.Root open={open} defaultOpen={defaultOpen} onOpenChange={(next) => onOpenChange?.(next)}>
       <BaseMenu.Trigger render={trigger} />
       <BaseMenu.Portal>
-        <BaseMenu.Positioner side={side} align={align} sideOffset={sideOffset} className="z-50 outline-none">
+        <BaseMenu.Positioner side={side} align={align} sideOffset={sideOffset} className="z-popup outline-none">
           <BaseMenu.Popup
             className={cn(
               "min-w-[var(--menu-min-w)] rounded-md border border-border-subtle bg-surface-raised p-xs shadow-float outline-none",
@@ -140,7 +140,7 @@ export function MenuSubmenu({ label, icon, disabled = false, children }: MenuSub
         <ChevronRight className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
-        <BaseMenu.Positioner sideOffset={4} alignOffset={-4} className="z-50 outline-none">
+        <BaseMenu.Positioner sideOffset={4} alignOffset={-4} className="z-popup outline-none">
           <BaseMenu.Popup className={cn("min-w-[var(--menu-min-w)] rounded-md border border-border-subtle bg-surface-raised p-xs shadow-float outline-none")}>
             {children}
           </BaseMenu.Popup>

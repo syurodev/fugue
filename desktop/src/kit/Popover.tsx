@@ -36,7 +36,7 @@ export function Popover({
     <BasePopover.Root open={open} defaultOpen={defaultOpen} onOpenChange={(next) => onOpenChange?.(next)}>
       <BasePopover.Trigger render={trigger} />
       <BasePopover.Portal>
-        <BasePopover.Positioner side={side} align={align} sideOffset={sideOffset} className="z-50 outline-none">
+        <BasePopover.Positioner side={side} align={align} sideOffset={sideOffset} className="z-popup outline-none">
           <BasePopover.Popup
             className={cn(
               "max-w-[min(calc(100vw-var(--space-xl)),var(--toast-w))] rounded-lg border border-border-subtle bg-surface-raised p-lg shadow-float outline-none",

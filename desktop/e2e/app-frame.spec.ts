@@ -155,4 +155,27 @@ test.describe("App Frame under strict Electron CSP (FUG-142)", () => {
 
     expect(errors).toEqual([]);
   });
+
+  test("maximize keeps the other slots mounted but hidden and inert, and focus-in activates a slot", async ({ page }) => {
+    await page.goto(`${server.url}/?app-frame=1&theme=light&platform=linux`, { waitUntil: "networkidle" });
+    const first = page.getByTestId("slot-slot-1");
+    const second = page.getByTestId("slot-slot-2");
+
+    await page
+      .getByRole("button", { name: /^Maximize Claude/ })
+      .first()
+      .click();
+    await expect(page.getByTestId("slot-grid")).toHaveAttribute("data-preset", "maximized");
+    await expect(first).toBeVisible();
+    await expect(second).toBeHidden();
+    await expect(second).toHaveCount(1);
+    await expect(page.locator('[data-part="slot-host"][inert]')).toHaveCount(1);
+
+    await page.getByRole("button", { name: /^Restore / }).click();
+    await expect(second).toBeVisible();
+    await expect(page.locator("[inert]")).toHaveCount(0);
+
+    await second.getByRole("button", { name: /^Arrange / }).focus();
+    await expect(second).toHaveAttribute("data-slot-active", "true");
+  });
 });

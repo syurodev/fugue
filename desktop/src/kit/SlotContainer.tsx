@@ -1,4 +1,4 @@
-import type { MouseEventHandler, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Banner } from "./Banner";
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
@@ -72,23 +72,38 @@ export function PanelCard({ title, description, actions, children, className }: 
   );
 }
 
+/**
+ * What the app frame owns about a slot: the header's identity and buttons, the accessible name,
+ * the test id and the active state. The frame builds it; a module passes it through unchanged.
+ */
+export interface SlotChrome {
+  readonly ariaLabel: string;
+  readonly testId: string;
+  readonly active: boolean;
+  /** Called on pointer down and on focus entering the slot. */
+  readonly onActivate: () => void;
+  readonly icon: ReactNode;
+  readonly title: string;
+  readonly badge?: ReactNode;
+  readonly subtitle?: string;
+  /** The frame's header buttons (split, maximize, arrange menu, close). */
+  readonly actions: ReactNode;
+}
+
 export interface SlotContainerProps {
-  header?: ReactNode;
+  chrome: SlotChrome;
+  /** Module buttons on the header, between the title block and the frame's buttons. */
+  headerExtras?: ReactNode;
   banner?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
   layout?: SlotLayoutMode;
   scroll?: SlotScrollMode;
-  active?: boolean;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
   empty?: boolean;
   emptyProps?: EmptyStateProps;
-  onMouseDown?: MouseEventHandler<HTMLElement>;
-  ariaLabel?: string;
-  testId?: string;
-  activeAttr?: string;
   className?: string;
 }
 
@@ -96,7 +111,8 @@ export interface SlotContainerProps {
  * Canonical slot island (`rounded-xl border bg-canvas-bg`) with header, banner, body, footer, and shared states.
  */
 export function SlotContainer({
-  header,
+  chrome,
+  headerExtras,
   banner,
   footer,
   children,
@@ -107,10 +123,6 @@ export function SlotContainer({
   onRetry,
   empty = false,
   emptyProps,
-  onMouseDown,
-  ariaLabel,
-  testId,
-  activeAttr,
   className,
 }: SlotContainerProps) {
   const renderStateBody = () => {
@@ -143,23 +155,29 @@ export function SlotContainer({
 
   return (
     <section
-      aria-label={ariaLabel}
+      aria-label={chrome.ariaLabel}
       data-part="slot-container"
       data-layout={layout}
       data-scroll={scroll}
-      data-testid={testId}
-      data-slot-active={activeAttr}
-      onMouseDown={onMouseDown}
+      data-testid={chrome.testId}
+      data-slot-active={chrome.active ? "true" : "false"}
+      onPointerDown={chrome.onActivate}
+      onFocus={chrome.onActivate}
       className={cn(
         "flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-canvas-bg transition-colors duration-[var(--duration-snappy)]",
         className,
       )}
     >
-      {header ? (
-        <header data-part="slot-header" className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 select-none">
-          {header}
-        </header>
-      ) : null}
+      <header data-part="slot-header" className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 select-none">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {chrome.icon}
+          <h2 className="truncate text-small font-medium text-fg">{chrome.title}</h2>
+          {chrome.badge}
+          {chrome.subtitle ? <span className="hidden truncate text-caption text-fg-subtle lg:inline">{chrome.subtitle}</span> : null}
+        </div>
+        {headerExtras}
+        <div className="flex shrink-0 items-center gap-0.5">{chrome.actions}</div>
+      </header>
 
       {banner ? (
         <div data-part="slot-banner" className="shrink-0 px-4 pt-3">

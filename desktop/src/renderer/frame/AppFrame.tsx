@@ -2,11 +2,12 @@ import "./frame.css";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
+import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
-import { createInitialSlotGrid, detectPreset, findSlotPosition, type NewPaneInput, slotGridReducer } from "./slotGridModel";
+import { createInitialSlotGrid, detectPreset, findSlotPosition, slotGridReducer } from "./slotGridModel";
 import { TitleBar } from "./TitleBar";
 import type { RailSection, SessionItem, SlotPreset } from "./types";
 
@@ -14,12 +15,19 @@ export interface AppFrameProps {
   readonly initialTheme?: ThemeMode;
   readonly platformOverride?: WindowPlatform;
   readonly initialPreset?: Exclude<SlotPreset, "custom">;
-  /** What the frame shows: workspaces, sessions, the first panes and the slot bodies' content. */
+  /** What the frame shows: workspaces, sessions and the first panes. */
   readonly data: FrameData;
   readonly connectionLabel?: string;
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
   readonly statusBanner?: ReactNode;
   readonly windowControlsOverride?: WindowControlsBridge;
+}
+
+const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+/** A dialog, menu, popover or select is open: it owns the keyboard. */
+function isOverlayOpen(): boolean {
+  return document.querySelector(OVERLAY_SELECTOR) !== null;
 }
 
 function resolvePlatform(override?: WindowPlatform, bridge?: WindowControlsBridge): WindowPlatform {
@@ -66,6 +74,7 @@ export function AppFrame({
   const [isMaximized, setIsMaximized] = useState(false);
   const [sessions, setSessions] = useState<readonly SessionItem[]>(data.sessions);
   const [sessionSeq, setSessionSeq] = useState(data.sessions.length + 1);
+  const shortcuts = useMemo(() => createSlotShortcutRegistry(), []);
   const [gridState, dispatch] = useReducer(slotGridReducer, { initialPreset, initialPanes }, (arg) =>
     createInitialSlotGrid(arg.initialPreset, arg.initialPanes),
   );
@@ -168,30 +177,44 @@ export function AppFrame({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       const mod = event.metaKey || event.ctrlKey;
-      if (!mod) return;
       const lower = event.key.toLowerCase();
+      const overlayOpen = isOverlayOpen();
 
-      if (lower === "b" && !event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        toggleSidebar();
-      } else if (lower === "n" && event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        handleNewWindow();
-      } else if (lower === "d" && !event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        toggleTheme();
-      } else if (event.key === "Enter" && event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        dispatch({ type: "toggle_maximize", slotId: gridState.activeSlotId });
-      } else if (!event.shiftKey && !event.altKey && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
-        event.preventDefault();
-        dispatch({ type: "focus_index", index: Number(event.key) - 1 });
+      // Global keys win over slot shortcuts. While an overlay is open only the theme toggle (mod+d) still works.
+      if (mod && (!overlayOpen || (lower === "d" && !event.shiftKey && !event.altKey))) {
+        if (lower === "b" && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          toggleSidebar();
+          return;
+        }
+        if (lower === "n" && event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          handleNewWindow();
+          return;
+        }
+        if (lower === "d" && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          toggleTheme();
+          return;
+        }
+        if (event.key === "Enter" && event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          dispatch({ type: "toggle_maximize", slotId: gridState.activeSlotId });
+          return;
+        }
+        if (!event.shiftKey && !event.altKey && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
+          event.preventDefault();
+          dispatch({ type: "focus_index", index: Number(event.key) - 1 });
+          return;
+        }
       }
+      shortcuts.dispatch(event, { activeSlotId: gridState.activeSlotId, overlayOpen });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [gridState.activeSlotId, handleNewWindow, toggleSidebar, toggleTheme]);
+  }, [gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar, toggleTheme]);
 
   const activePane = useMemo(() => findSlotPosition(gridState, gridState.activeSlotId)?.pane, [gridState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");
@@ -249,7 +272,7 @@ export function AppFrame({
         <SlotGrid
           state={gridState}
           sessions={sessions}
-          content={data}
+          shortcuts={shortcuts}
           dispatch={dispatch}
           onNewWindow={handleNewWindow}
           onNewSession={() => handleNewSession()}

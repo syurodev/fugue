@@ -1,3 +1,5 @@
+import type { SlotPane } from "../slot";
+
 export type RailSection = "sessions" | "inbox" | "tasks" | "accounts" | "vault" | "settings";
 
 export type SessionStatus = "ready" | "running" | "needs_approval" | "waiting" | "failed";
@@ -22,20 +24,9 @@ export interface WorkspaceItem {
   readonly env: "dev" | "stg" | "prod";
 }
 
-export type SlotKind = "session" | "inbox" | "tasks" | "accounts" | "vault" | "settings" | "empty";
-
 export type SlotPreset = "1-up" | "2-up" | "2x2" | "custom";
 
 export type SlotDirection = "left" | "right" | "up" | "down";
-
-export interface SlotPane {
-  readonly id: string;
-  readonly kind: SlotKind;
-  readonly title: string;
-  readonly subtitle?: string;
-  readonly sessionId?: string;
-  readonly workspaceId?: string;
-}
 
 export interface SlotColumn {
   readonly id: string;

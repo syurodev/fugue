@@ -8,7 +8,11 @@
       "tailwindDirectives": true
     }
   },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 160 },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 160
+  },
   "linter": {
     "enabled": true,
     "rules": {
@@ -34,11 +38,123 @@
       "linter": {
         "rules": {
           "style": {
-            "noRestrictedImports": "off"
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/renderer/**", "**/gen/**"],
+                    "message": "kit/ must not import renderer/ or gen/ (H-60 \u00a74)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/renderer/modules/*/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@base-ui/*", "@base-ui-components/*"],
+                    "message": "Base UI may only be imported inside src/kit/. Import from src/kit instead."
+                  },
+                  {
+                    "group": ["**/frame/**", "**/rpc/**", "**/gen/**", "**/shared/**", "**/modules/registry"],
+                    "message": "A module imports only kit/, slot/, data/ and its own files (H-60 \u00a74)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/renderer/frame/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@base-ui/*", "@base-ui-components/*"],
+                    "message": "Base UI may only be imported inside src/kit/. Import from src/kit instead."
+                  },
+                  {
+                    "group": ["**/modules/*/**"],
+                    "message": "The frame sees modules only through modules/registry.ts (H-60 \u00a74)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/renderer/slot/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@base-ui/*", "@base-ui-components/*"],
+                    "message": "Base UI may only be imported inside src/kit/. Import from src/kit instead."
+                  },
+                  {
+                    "group": ["**/frame/**", "**/modules/**", "**/data/**"],
+                    "message": "slot/ imports only kit/ types (H-60 \u00a74)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/renderer/data/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@base-ui/*", "@base-ui-components/*"],
+                    "message": "Base UI may only be imported inside src/kit/. Import from src/kit instead."
+                  },
+                  {
+                    "group": ["**/frame/**", "**/modules/**", "**/slot/**"],
+                    "message": "data/ must not import frame/, modules/ or slot/ (H-60 \u00a74)."
+                  }
+                ]
+              }
+            }
           }
         }
       }
     }
   ],
-  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
 }

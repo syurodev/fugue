@@ -73,13 +73,13 @@ export function Dialog({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
           className={cn(
-            "fixed inset-0 z-40 bg-scrim transition-opacity duration-[var(--duration-smooth)]",
+            "fixed inset-0 z-backdrop bg-scrim transition-opacity duration-[var(--duration-smooth)]",
             "data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
           )}
         />
         <BaseDialog.Popup
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(calc(100vw-var(--space-xxl)),var(--dialog-w))] -translate-x-1/2 -translate-y-1/2 flex-col",
+            "fixed top-1/2 left-1/2 z-popup flex max-h-[85vh] w-[min(calc(100vw-var(--space-xxl)),var(--dialog-w))] -translate-x-1/2 -translate-y-1/2 flex-col",
             "rounded-xl border border-border-subtle bg-surface-base shadow-float outline-none",
             "transition-[opacity,transform] duration-[var(--duration-snappy)] ease-[var(--ease-snappy)]",
             "data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",

@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  canMoveSlot,
-  createInitialSlotGrid,
-  detectPreset,
-  findSlotPosition,
-  listSlots,
-  type NewPaneInput,
-  slotGridReducer,
-  slotKindLabel,
-} from "./slotGridModel";
+import type { NewPaneInput } from "../slot";
+import { canMoveSlot, createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, slotGridReducer } from "./slotGridModel";
 
 const SESSION_A: NewPaneInput = {
   kind: "session",
@@ -107,7 +99,6 @@ describe("slotGridModel", () => {
     state = slotGridReducer(state, { type: "close_slot", slotId: "slot-1" });
     expect(listSlots(state)).toHaveLength(1);
     expect(state.columns[0]?.slots[0]?.kind).toBe("empty");
-    expect(slotKindLabel("empty")).toBe("Empty");
   });
 
   it("opens or focuses companions and sessions cleanly", () => {
