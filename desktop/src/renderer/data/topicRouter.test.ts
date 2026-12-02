@@ -13,6 +13,7 @@ function setup() {
     workspacesChanged: vi.fn(),
     vaultChanged: vi.fn(),
     secretsChanged: vi.fn(),
+    teamChannel: vi.fn(),
     decodeFailed: vi.fn(),
   };
   return { store, hooks, route: (update: TopicUpdate) => routeTopicUpdate(update, store, hooks) };

@@ -23,6 +23,8 @@ import {
 } from "./accountsMappers";
 import type { LiveStore } from "./liveStore";
 import { deltaFromProto, itemFromProto, pendingFromJson, snapshotFromProto, stateFromProto, type WireJsonPending } from "./mappers";
+import { lineFromWire, linesFromSnapshot } from "./teamMappers";
+import type { ChannelLineVM } from "./teamTypes";
 
 export const TOPIC_INTERACTION = "interaction";
 export const TOPIC_QUOTA = "quota";
@@ -33,6 +35,7 @@ export const TOPIC_VAULT = "vault";
 export const TOPIC_SECRETS = "secrets";
 export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
+export const TOPIC_TEAM = "team:";
 
 const EVENT_REQUESTED = "requested";
 const EVENT_RESOLVED = "resolved";
@@ -41,9 +44,18 @@ const EVENT_LOGIN_PROGRESS = "login.progress";
 const EVENT_TRANSCRIPT_ITEM = "transcript.item";
 const EVENT_TRANSCRIPT_STATE = "transcript.state";
 const EVENT_TRANSCRIPT_DELTA = "transcript.delta";
+const EVENT_CHANNEL_APPENDED = "channel.appended";
 
 export const transcriptTopic = (session: string): string => `${TOPIC_TRANSCRIPT}${session}`;
+export const teamTopic = (team: string): string => `${TOPIC_TEAM}${team}`;
 export const transcriptDeltaTopic = (session: string): string => `${TOPIC_TRANSCRIPT_DELTA}${session}`;
+
+/** One change of a team's channel, as the `team:<id>` topic delivered it. */
+export type TeamChannelChange =
+  | { readonly kind: "snapshot"; readonly lines: readonly ChannelLineVM[] }
+  | { readonly kind: "appended"; readonly line: ChannelLineVM }
+  /** The stream restarts and answers with a fresh snapshot. */
+  | { readonly kind: "resync" };
 
 /** What the router tells its owner after it applied an update. */
 export interface RouterHooks {
@@ -61,6 +73,8 @@ export interface RouterHooks {
   vaultChanged(): void;
   /** The `secrets` topic spoke: the secret metadata list is stale. */
   secretsChanged(): void;
+  /** The `team:<id>` topic spoke: the channel lines changed, and the team read model is stale. */
+  teamChannel(team: string, change: TeamChannelChange): void;
   /** An update could not be decoded; it was skipped. */
   decodeFailed(topic: string, error: unknown): void;
 }
@@ -79,6 +93,7 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     // The vault and secrets payloads are never decoded: the unary reads carry the safe views.
     else if (update.topic === TOPIC_VAULT) hooks.vaultChanged();
     else if (update.topic === TOPIC_SECRETS) hooks.secretsChanged();
+    else if (update.topic.startsWith(TOPIC_TEAM)) routeTeam(update, hooks, update.topic.slice(TOPIC_TEAM.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT_DELTA)) routeDelta(update, store, update.topic.slice(TOPIC_TRANSCRIPT_DELTA.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {
@@ -183,6 +198,23 @@ function routeDelta(update: TopicUpdate, store: LiveStore, session: string): voi
         live.transcriptDelta(session, Number(update.sequence), deltaFromProto(fromBinary(TranscriptDeltaSchema, update.payload)));
       return;
     case "resync":
+      return;
+  }
+}
+
+function routeTeam(update: TopicUpdate, hooks: RouterHooks, team: string): void {
+  switch (update.kind) {
+    case "snapshot":
+      hooks.teamChannel(team, { kind: "snapshot", lines: update.state.byteLength === 0 ? [] : linesFromSnapshot(parseJson<unknown>(update.state)) });
+      return;
+    case "event": {
+      if (update.type !== EVENT_CHANNEL_APPENDED) return;
+      const line = lineFromWire(parseJson<unknown>(update.payload));
+      if (line) hooks.teamChannel(team, { kind: "appended", line });
+      return;
+    }
+    case "resync":
+      hooks.teamChannel(team, { kind: "resync" });
       return;
   }
 }

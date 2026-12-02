@@ -108,6 +108,12 @@ describe("allowlist", () => {
       "/fugue.accounts.v1.AccountService/StartLogin unary 32",
       "/fugue.accounts.v1.AccountService/CancelLogin unary 32",
       `/fugue.accounts.v1.AccountService/SubmitLoginCode unary ${SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/ListTeams unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/GetTeam unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/PageChannel unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/PostChannelMessage unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/RecoverTask unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/PruneWorktrees unary ${TASKS_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -122,6 +128,16 @@ describe("allowlist", () => {
     expect(checkRequest(answer, "unary", INTERACTION_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
     // 64 KiB is the largest secret value (interaction §9); the cap leaves room beside it.
     expect(checkRequest(answer, "unary", 64 * 1024 + 4096)).toBeNull();
+  });
+
+  it("matches the host's 16 KiB read cap for TaskService: a 4 KiB post fits, one byte over the cap does not", () => {
+    expect(TASKS_REQUEST_MAX_BYTES).toBe(16384);
+    const post = "/fugue.tasks.v1.TaskService/PostChannelMessage";
+    expect(checkRequest(post, "unary", 4096 + 512)).toBeNull();
+    expect(checkRequest(post, "unary", TASKS_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(post, "unary", TASKS_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    // The vendor session tools and any unlisted TaskService method stay shut.
+    expect(checkRequest("/fugue.tasks.v1.TaskService/DeleteTeam", "unary", 0)).toBe("not_allowlisted");
   });
 
   it("matches the host's read caps for the vendor and workspace services", () => {

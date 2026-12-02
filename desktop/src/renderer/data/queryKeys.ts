@@ -22,4 +22,9 @@ export const queryKeys = {
   effectiveConfig: (id: string) => ["workspaces", "effective", id] as const,
   preferences: ["appstate", "preferences"] as const,
   unknownTasks: ["tasks", "unknown"] as const,
+  teams: ["teams", "list"] as const,
+  team: (id: string) => ["teams", "one", id] as const,
+  teamDiff: (id: string, task: string) => ["teams", "diff", id, task] as const,
+  /** The prefix of every team read. */
+  teamsAll: ["teams"] as const,
 };

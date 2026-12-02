@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import { ancestorsOf, buildTree, flattenTree, formatElapsed, memberRows, reuseView, revisionKey, stateBadge, summarizeTree } from "./teamTreeModel";
+import type { ChannelLineVM, TaskNodeVM, TeamViewVM } from "./teamTypes";
+
+const node = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
+  taskId,
+  parentTaskId: "",
+  retryOf: "",
+  attempt: 1,
+  hierarchyRole: "member",
+  catalogRole: taskId,
+  vendor: "claude",
+  model: "opus",
+  accountId: "",
+  state: "running",
+  failureCode: "",
+  sessionId: "",
+  goal: "",
+  writeScope: [],
+  dependsOn: [],
+  lastChannelSeq: 0,
+  elapsedMs: 0,
+  ...extra,
+});
+
+const view = (tasks: readonly TaskNodeVM[]): TeamViewVM => ({
+  summary: {
+    teamId: "t1",
+    workspaceId: "w",
+    sessionId: "s",
+    state: "active",
+    waitingReason: "",
+    taskCount: tasks.length,
+    runningCount: 0,
+    askingCount: 0,
+    failedCount: 0,
+    lastSeq: 1,
+    updatedAtMs: 0,
+  },
+  vaultLocked: false,
+  title: "T",
+  brief: "",
+  budget: null,
+  pendingRequestId: "",
+  tasks,
+  diffText: "",
+  diffTruncated: false,
+});
+
+const TASKS = [
+  node("lead", { hierarchyRole: "lead" }),
+  node("mgr", { parentTaskId: "lead", hierarchyRole: "team_manager" }),
+  node("a", { parentTaskId: "mgr", state: "failed" }),
+  node("b", { parentTaskId: "mgr", state: "asking" }),
+  node("a~r2", { parentTaskId: "mgr", retryOf: "a", attempt: 2 }),
+];
+
+describe("stateBadge", () => {
+  it("colours each state as the spec says and dims queued and stopped", () => {
+    expect(stateBadge("running").tone).toBe("info");
+    expect(stateBadge("done").tone).toBe("success");
+    expect(stateBadge("asking")).toEqual({ label: "needs you", tone: "warning", dim: false });
+    expect(stateBadge("failed").tone).toBe("danger");
+    expect(stateBadge("unknown").tone).toBe("violet");
+    expect(stateBadge("stopped")).toEqual({ label: "stopped", tone: "neutral", dim: true });
+    expect(stateBadge("queued").dim).toBe(true);
+    expect(stateBadge("").label).toBe("unknown");
+  });
+});
+
+describe("agent tree", () => {
+  it("nests children under their parent and puts a retry right under the attempt it replaces", () => {
+    const rows = flattenTree(buildTree(TASKS), new Set());
+    expect(rows.map((r) => [r.node.taskId, r.depth])).toEqual([
+      ["lead", 0],
+      ["mgr", 1],
+      ["a", 2],
+      ["a~r2", 2],
+      ["b", 2],
+    ]);
+  });
+
+  it("hides a collapsed subtree and reports its size; a leaf never shows as collapsed", () => {
+    const rows = flattenTree(buildTree(TASKS), new Set(["mgr", "b"]));
+    expect(rows.map((r) => r.node.taskId)).toEqual(["lead", "mgr"]);
+    expect(rows[1]).toMatchObject({ childCount: 3, collapsed: true });
+    const leaf = flattenTree(buildTree(TASKS), new Set(["b"])).find((r) => r.node.taskId === "b");
+    expect(leaf?.collapsed).toBe(false);
+  });
+
+  it("survives a parent that is missing or a cycle", () => {
+    const odd = [
+      node("x", { parentTaskId: "gone" }),
+      node("p", { parentTaskId: "q" }),
+      node("q", { parentTaskId: "p" }),
+      node("self", { parentTaskId: "self" }),
+    ];
+    const rows = flattenTree(buildTree(odd), new Set());
+    expect(rows.map((r) => r.node.taskId).sort()).toEqual(["p", "q", "self", "x"]);
+  });
+
+  it("lists the ancestors a jump has to open", () => {
+    expect(ancestorsOf(TASKS, "a")).toEqual(["mgr", "lead"]);
+    expect(ancestorsOf(TASKS, "lead")).toEqual([]);
+    expect(ancestorsOf(TASKS, "nope")).toEqual([]);
+  });
+
+  it("summarises agents, running, needs-you and failed for the top bar", () => {
+    const s = summarizeTree(TASKS);
+    expect(s.agentCount).toBe(4);
+    expect(s.runningCount).toBe(2); // mgr and a~r2
+    expect(s.needsYou.map((n) => n.taskId)).toEqual(["b"]);
+    expect(s.failed.map((n) => n.taskId)).toEqual(["a"]);
+  });
+
+  it("formats the run time", () => {
+    expect(formatElapsed(0)).toBe("—");
+    expect(formatElapsed(450)).toBe("1s");
+    expect(formatElapsed(65_000)).toBe("1m05s");
+    expect(formatElapsed(3_725_000)).toBe("1h02m");
+  });
+});
+
+describe("revision reuse (DA-E07: 12 agents, unchanged cards stay)", () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => node(`n${i}`, { parentTaskId: i === 0 ? "" : "n0", hierarchyRole: i === 0 ? "lead" : "member" }));
+
+  it("keeps the object of every task whose revision did not change and replaces only the one that did", () => {
+    const prev = view(twelve);
+    const nextTasks = twelve.map((t, i) => (i === 5 ? { ...t, state: "done", lastChannelSeq: 9 } : { ...t }));
+    const next = reuseView(prev, view(nextTasks));
+    expect(next.tasks.filter((t, i) => t === prev.tasks[i])).toHaveLength(11);
+    expect(next.tasks[5]).not.toBe(prev.tasks[5]);
+    expect(next.tasks[5]?.state).toBe("done");
+  });
+
+  it("returns the same task list when no revision changed, even if the team summary did", () => {
+    const prev = view(twelve);
+    const next = reuseView(prev, { ...view(twelve.map((t) => ({ ...t }))), title: "renamed" });
+    expect(next.tasks).toBe(prev.tasks);
+    expect(next.title).toBe("renamed");
+  });
+
+  it("has a revision that changes with what a card draws and not otherwise", () => {
+    const base = node("x");
+    expect(revisionKey(base)).toBe(revisionKey({ ...base }));
+    for (const change of [{ state: "done" }, { model: "sonnet" }, { elapsedMs: 5 }, { lastChannelSeq: 3 }, { goal: "g" }, { attempt: 2 }]) {
+      expect(revisionKey({ ...base, ...change })).not.toBe(revisionKey(base));
+    }
+    expect(reuseView(undefined, view(twelve)).tasks).toHaveLength(12);
+  });
+});
+
+describe("member rows", () => {
+  const line = (channelSeq: number, extra: Partial<ChannelLineVM>): ChannelLineVM => ({
+    channelSeq,
+    kind: "message",
+    senderKind: "agent",
+    senderTaskId: "",
+    recipientTaskId: "",
+    threadRoot: "",
+    attempt: 1,
+    sourceSeq: 0,
+    createdAtMs: 0,
+    content: "",
+    ...extra,
+  });
+
+  it("gives each agent its newest line and the last message it received", () => {
+    const lines = [
+      line(1, { senderTaskId: "a" }),
+      line(2, { senderKind: "user", recipientTaskId: "a" }),
+      line(3, { senderTaskId: "b" }),
+      line(4, { senderKind: "user", recipientTaskId: "a" }),
+    ];
+    const rows = memberRows([node("a", { lastChannelSeq: 1 }), node("b"), node("c")], lines);
+    expect(rows[0]).toMatchObject({ receivedSeq: 4 });
+    expect(rows[0]?.latest?.channelSeq).toBe(1);
+    expect(rows[1]?.latest?.channelSeq).toBe(3);
+    expect(rows[2]).toMatchObject({ latest: undefined, receivedSeq: 0 });
+  });
+});

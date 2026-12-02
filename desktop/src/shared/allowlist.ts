@@ -74,6 +74,12 @@ export const APPSTATE_REQUEST_MAX_BYTES = 96 * 1024;
 export const LOGIN_CODE_MAX_BYTES = 1024;
 export const SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES = LOGIN_CODE_MAX_BYTES + 1024;
 
+/**
+ * app.TasksRequestMaxBytes: one 4 KiB channel post plus identifiers. Keep in
+ * sync with the host read limit.
+ */
+export const TASKS_REQUEST_MAX_BYTES = 16 * 1024;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -146,6 +152,13 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(AccountService.method.cancelLogin, "unary", 32),
   // SubmitLoginCodeRequest carries command_id, login_id and code (<= app.LoginCodeMaxBytes = 1 KiB).
   rule(AccountService.method.submitLoginCode, "unary", SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES),
+  // Team proposal card and team board (FUG-147). Every cap is the host's own read cap for TaskService.
+  rule(TaskService.method.listTeams, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.getTeam, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.pageChannel, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.postChannelMessage, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.recoverTask, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.pruneWorktrees, "unary", TASKS_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

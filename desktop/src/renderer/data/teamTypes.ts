@@ -1,0 +1,110 @@
+// Plain data for the team proposal card and the team board (FUG-147): the
+// host's team read model, channel lines and the typed failure every team call
+// rejects with. No protobuf types leave this layer.
+
+export type TeamFailureKind =
+  | "vault_locked"
+  | "team_not_found"
+  | "task_not_found"
+  | "team_ended"
+  | "post_too_large"
+  | "send_rate_limited"
+  | "task_not_unknown"
+  | "busy"
+  | "unavailable"
+  | "failed";
+
+/** A failed team call. `kind` comes from the host's public code and the Connect code only; the host's text is never shown. */
+export class TeamFailure extends Error {
+  constructor(
+    readonly kind: TeamFailureKind,
+    readonly publicCode: string | undefined = undefined,
+  ) {
+    super(kind);
+    this.name = "TeamFailure";
+  }
+}
+
+export interface TeamSummaryVM {
+  readonly teamId: string;
+  readonly workspaceId: string;
+  readonly sessionId: string;
+  readonly state: string;
+  readonly waitingReason: string;
+  readonly taskCount: number;
+  readonly runningCount: number;
+  readonly askingCount: number;
+  readonly failedCount: number;
+  readonly lastSeq: number;
+  readonly updatedAtMs: number;
+}
+
+export interface TeamBudgetVM {
+  readonly maxAgents: number;
+  readonly maxDurationSeconds: number;
+}
+
+export interface TaskNodeVM {
+  readonly taskId: string;
+  readonly parentTaskId: string;
+  readonly retryOf: string;
+  readonly attempt: number;
+  readonly hierarchyRole: string;
+  readonly catalogRole: string;
+  readonly vendor: string;
+  readonly model: string;
+  readonly accountId: string;
+  readonly state: string;
+  readonly failureCode: string;
+  readonly sessionId: string;
+  /** Sealed: empty while the vault is locked. */
+  readonly goal: string;
+  readonly writeScope: readonly string[];
+  readonly dependsOn: readonly string[];
+  readonly lastChannelSeq: number;
+  readonly elapsedMs: number;
+}
+
+export interface TeamViewVM {
+  readonly summary: TeamSummaryVM;
+  readonly vaultLocked: boolean;
+  readonly title: string;
+  readonly brief: string;
+  readonly budget: TeamBudgetVM | null;
+  readonly pendingRequestId: string;
+  readonly tasks: readonly TaskNodeVM[];
+  readonly diffText: string;
+  readonly diffTruncated: boolean;
+}
+
+export interface ChannelLineVM {
+  readonly channelSeq: number;
+  readonly kind: string;
+  readonly senderKind: string;
+  readonly senderTaskId: string;
+  readonly recipientTaskId: string;
+  readonly threadRoot: string;
+  readonly attempt: number;
+  readonly sourceSeq: number;
+  readonly createdAtMs: number;
+  /** Sealed: empty while the vault is locked. */
+  readonly content: string;
+}
+
+export interface PostChannelInput {
+  readonly teamId: string;
+  readonly threadTaskId: string;
+  readonly toTaskId: string;
+  readonly text: string;
+}
+
+/** What the host does with an unknown task (orchestration §3.1): continue it, keep its diff or cancel it. */
+export type RecoverDecision = "resume" | "keep_diff" | "cancel";
+
+export interface PruneResultVM {
+  readonly removedWorktrees: number;
+  readonly removedBranches: number;
+}
+
+/** host-api §5.3: one channel post is at most 4 KiB. */
+export const CHANNEL_POST_MAX_BYTES = 4 * 1024;
