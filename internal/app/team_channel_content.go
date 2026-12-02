@@ -189,6 +189,8 @@ func channelPayloadContent(row *vendorstore.TeamChannelMessage, raw []byte) stri
 		return stallContent(raw)
 	case vendorstore.ChannelKindApproval:
 		return approvalContent(raw)
+	case vendorstore.ChannelKindToolCall:
+		return toolCallContent(raw)
 	default:
 		return string(raw)
 	}
@@ -286,6 +288,15 @@ func approvalContent(raw []byte) string {
 			ref += ": " + p.Outcome
 		}
 		return ref
+	}
+	return ""
+}
+
+// toolCallContent is the normalized tool name of a tool_call line.
+func toolCallContent(raw []byte) string {
+	var p taskToolCallPayload
+	if json.Unmarshal(raw, &p) == nil {
+		return p.Tool
 	}
 	return ""
 }

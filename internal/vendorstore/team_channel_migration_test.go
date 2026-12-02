@@ -42,13 +42,13 @@ func TestChannelKindsMigrationKeepsRowsAndGuards(t *testing.T) {
 		t.Fatalf("migrated kind = %q, want failed", kind)
 	}
 	insert := `INSERT INTO team_channel_messages(team_id,channel_seq,kind,sender_kind,source_seq,bytes,created_at) VALUES ('t',?,?,'agent',1,0,1)`
-	for i, newKind := range []string{ChannelKindError, ChannelKindRateLimit, ChannelKindRetry} {
+	for i, newKind := range []string{ChannelKindError, ChannelKindRateLimit, ChannelKindRetry, ChannelKindToolCall} {
 		_, err = db.ExecContext(ctx, insert, i+2, newKind)
 		if err != nil {
 			t.Fatalf("insert %s line: %v", newKind, err)
 		}
 	}
-	if _, err = db.ExecContext(ctx, insert, 5, "bogus"); err == nil {
+	if _, err = db.ExecContext(ctx, insert, 6, "bogus"); err == nil {
 		t.Fatal("an unknown kind was accepted")
 	}
 	if _, err = db.ExecContext(ctx, insert, 9, ChannelKindError); err == nil {

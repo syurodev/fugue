@@ -125,11 +125,23 @@ func (t *Transcripts) storeItem(ctx context.Context, session string, expectedSeq
 	})
 
 	t.clearDeltaView(session, item.ID)
+	t.notifyItemCommitted(ctx, session, eventType, item, metadata.Tool, len(content))
+	return nil
+}
+
+// notifyItemCommitted tells the best-effort observers about a committed item:
+// the work-item observer, the team feed's tool-call observer (new tool calls
+// only) and the log.
+func (t *Transcripts) notifyItemCommitted(ctx context.Context, session, eventType string, item *transcript.Item, toolName string, contentBytes int) {
 	if t.deps.WorkItemObserver != nil {
 		t.deps.WorkItemObserver.ObserveTranscriptItem(session, item)
 	}
-	t.logItemCommitted(ctx, session, string(item.Kind), metadata.Tool, len(content))
-	return nil
+	if eventType == vendorstore.TranscriptItemRecorded && item.Kind == transcript.ToolCall {
+		if observe := t.toolObserver.Load(); observe != nil {
+			(*observe)(ctx, session, toolName)
+		}
+	}
+	t.logItemCommitted(ctx, session, string(item.Kind), toolName, contentBytes)
 }
 
 func (t *Transcripts) logItemCommitted(ctx context.Context, session, kind, toolName string, contentBytes int) {

@@ -81,6 +81,8 @@ type teamTaskService struct {
 	clk          clock.Clock
 	crashPoint   string
 	unlockMu     sync.Mutex
+	toolLineMu   sync.Mutex
+	toolLines    map[string]int
 }
 
 // SetCrashPoint arms an optional Stage A crash point from internal/config.

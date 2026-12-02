@@ -108,6 +108,17 @@ func taskTransitions() map[taskTransKey]TaskState {
 	}
 }
 
+// addToolCallTransitions lets the tool-call feed events (FUG-164) record in
+// every state a task's session can run in; they change no state.
+func addToolCallTransitions(table map[taskTransKey]TaskState) {
+	for _, st := range []TaskState{
+		TaskStateStarting, TaskStateRunning, TaskStateAsking,
+		TaskStateChecking, TaskStateReview, TaskStateIntegrating,
+	} {
+		table[taskTransKey{st, EventTaskToolCalled, ""}] = st
+	}
+}
+
 func addIntegratingTransitions(table map[taskTransKey]TaskState) {
 	table[taskTransKey{TaskStateIntegrating, EventTaskIntegrated, ""}] = TaskStateDone
 	table[taskTransKey{TaskStateIntegrating, EventTaskIntegrated, "conflict"}] = TaskStateReview
@@ -132,6 +143,7 @@ func nextTeamState(from TeamState, ev TeamEventType, outcome, failureCode string
 func nextTaskState(from TaskState, ev TeamEventType, outcome, failureCode string) (TaskState, error) {
 	table := taskTransitions()
 	addIntegratingTransitions(table)
+	addToolCallTransitions(table)
 	next, ok := table[taskTransKey{From: from, Event: ev, Outcome: outcome}]
 	if !ok {
 		return "", fmt.Errorf("%w: task cannot apply %s(%s) from %s", ErrTeamTransition, ev, outcome, from)
@@ -153,7 +165,7 @@ func AllTeamEventTypes() []TeamEventType {
 		EventTaskCheckCompleted, EventTaskReviewed, EventTaskIntegrated,
 		EventTaskMarkedUnknown, EventTaskRecoveryDecided, EventTaskSuperseded,
 		EventTaskStalled, EventTaskMessaged, EventTaskApprovalRequested,
-		EventTaskApprovalResolved, EventTaskEnded,
+		EventTaskApprovalResolved, EventTaskEnded, EventTaskToolCalled,
 	}
 }
 
@@ -176,7 +188,7 @@ func isTaskEventType(ev TeamEventType) bool {
 		EventTaskCheckCompleted, EventTaskReviewed, EventTaskIntegrated,
 		EventTaskMarkedUnknown, EventTaskRecoveryDecided, EventTaskSuperseded,
 		EventTaskStalled, EventTaskMessaged, EventTaskApprovalRequested,
-		EventTaskApprovalResolved, EventTaskEnded:
+		EventTaskApprovalResolved, EventTaskEnded, EventTaskToolCalled:
 		return true
 	case EventTeamProposed, EventTeamStarted, EventTeamFinalReview,
 		EventTeamAmended, EventTeamNoted, EventTeamDeadlineReached,

@@ -144,6 +144,10 @@ const (
 	EventTaskApprovalRequested TeamEventType = "TaskApprovalRequested"
 	EventTaskApprovalResolved  TeamEventType = "TaskApprovalResolved"
 	EventTaskEnded             TeamEventType = "TaskEnded"
+	// EventTaskToolCalled records one tool call of a task's session for the
+	// team events feed (FUG-164). The sealed payload carries only the
+	// normalized tool name, never arguments or output. It changes no state.
+	EventTaskToolCalled TeamEventType = "TaskToolCalled"
 )
 
 // Channel line kinds of §6.7 (F11.10a). Each tag names the kind of thing the
@@ -166,6 +170,8 @@ const (
 	ChannelKindRetry     = "retry"
 	ChannelKindRateLimit = "rate_limit"
 	ChannelKindError     = "error"
+	// ChannelKindToolCall projects EventTaskToolCalled.
+	ChannelKindToolCall = "tool_call"
 )
 
 // Channel sender kinds of §6.7: an agent by its task, the user, Fugue itself,

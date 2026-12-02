@@ -149,6 +149,7 @@ func initTranscriptsAndSecrets(
 		return nil, err
 	}
 	secSvc.SetOnMutate(transcripts.RefreshRedactor)
+	transcripts.SetToolCallObserver(hp.toolCallObserver())
 	if hp.rt.interactions != nil {
 		hp.rt.interactions.SetSecretSupport(secSvc, transcripts)
 	}

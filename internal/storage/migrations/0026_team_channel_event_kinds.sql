@@ -1,5 +1,5 @@
 -- FUG-164: the team events feed. team_channel_messages gains the kinds
--- 'retry', 'rate_limit' and 'error', projected as extra lines beside the
+-- 'retry', 'rate_limit', 'error' and 'tool_call', projected as extra lines beside the
 -- existing 'task' attempt-open and 'failed' lines. SQLite cannot alter a CHECK
 -- constraint, so the table is rebuilt with its rows, indexes and triggers.
 -- Rows written before this migration keep their numbering; only new events
@@ -19,7 +19,7 @@ CREATE TABLE team_channel_messages (
     kind TEXT NOT NULL CHECK (kind IN (
         'plan', 'decision', 'task', 'question', 'answer',
         'send', 'note', 'result', 'failed', 'stall', 'approval',
-        'retry', 'rate_limit', 'error')),
+        'retry', 'rate_limit', 'error', 'tool_call')),
     thread_root_task_id TEXT NOT NULL DEFAULT '',
     sender_kind TEXT NOT NULL CHECK (sender_kind IN ('agent', 'user', 'fugue', 'watchdog')),
     sender_task_id TEXT NOT NULL DEFAULT '',
