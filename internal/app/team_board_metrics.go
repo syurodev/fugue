@@ -176,23 +176,28 @@ func (s *TasksService) attachTaskMetrics(ctx context.Context, teamID string, vie
 	if err != nil {
 		return boundaryError("read task start times", err)
 	}
+	var sessionIDs []string
+	for i := range view.Tasks {
+		if id := view.Tasks[i].SessionID; id != "" {
+			sessionIDs = append(sessionIDs, id)
+		}
+	}
+	totals, err := s.store.SessionsUsage(ctx, sessionIDs)
+	if err != nil {
+		return boundaryError("read task usage", err)
+	}
+	counts, err := s.store.SessionsToolCalls(ctx, sessionIDs, maxTaskTools*4)
+	if err != nil {
+		return boundaryError("read task tool calls", err)
+	}
 	for i := range view.Tasks {
 		node := &view.Tasks[i]
 		node.StartedAt = starts[node.TaskID]
 		node.EndedAt = tasks[i].EndedAt
-		if node.SessionID == "" {
-			continue
+		if t, ok := totals[node.SessionID]; ok {
+			node.Usage = usageFromTotals(&t)
 		}
-		totals, usageErr := s.store.SessionUsage(ctx, node.SessionID)
-		if usageErr != nil {
-			return boundaryError("read task usage", usageErr)
-		}
-		node.Usage = usageFromTotals(&totals)
-		counts, toolErr := s.store.SessionToolCalls(ctx, node.SessionID, maxTaskTools*4)
-		if toolErr != nil {
-			return boundaryError("read task tool calls", toolErr)
-		}
-		node.Tools = aggregateTools(counts)
+		node.Tools = aggregateTools(counts[node.SessionID])
 	}
 	view.TotalUsage = sumUsage(view.Tasks)
 	view.EstimatedUsage = s.estimateAccountUsage(view)

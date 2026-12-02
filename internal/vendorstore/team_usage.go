@@ -3,6 +3,7 @@ package vendorstore
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // SessionUsageTotals sums the usage items of one vendor session. It reads the
@@ -24,48 +25,90 @@ type ToolCallCount struct {
 	Calls int64
 }
 
-// SessionUsage totals the usage items of sessionID.
-func (s *Store) SessionUsage(ctx context.Context, sessionID string) (SessionUsageTotals, error) {
-	var totals SessionUsageTotals
-	err := s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(json_extract(metadata,'$.input_tokens')),0),
+// SessionsUsage totals the usage items of every session in sessionIDs with one
+// query; sessions without usage items are absent from the result.
+func (s *Store) SessionsUsage(ctx context.Context, sessionIDs []string) (map[string]SessionUsageTotals, error) {
+	out := make(map[string]SessionUsageTotals, len(sessionIDs))
+	if len(sessionIDs) == 0 {
+		return out, nil
+	}
+	var b strings.Builder
+	b.WriteString(`
+		SELECT session_id,
+		       COALESCE(SUM(json_extract(metadata,'$.input_tokens')),0),
 		       COALESCE(SUM(json_extract(metadata,'$.output_tokens')),0),
 		       COALESCE(SUM(json_extract(metadata,'$.cache_tokens')),0),
 		       COALESCE(SUM(json_extract(metadata,'$.cost')),0)
-		FROM vendor_transcript_items WHERE session_id = ? AND kind = ?`,
-		sessionID, KindUsage,
-	).Scan(&totals.InputTokens, &totals.OutputTokens, &totals.CacheTokens, &totals.Cost)
+		FROM vendor_transcript_items
+		WHERE kind = ? AND session_id IN (`)
+	b.WriteString(placeholders(len(sessionIDs)))
+	b.WriteString(") GROUP BY session_id")
+	rows, err := s.db.QueryContext(ctx, b.String(), append([]any{KindUsage}, anyStrings(sessionIDs)...)...)
 	if err != nil {
-		return SessionUsageTotals{}, fmt.Errorf("%w: sum session usage: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: sum session usage: %w", ErrUnavailable, err)
 	}
-	return totals, nil
+	defer closeRows(ctx, rows)
+	for rows.Next() {
+		var id string
+		var totals SessionUsageTotals
+		if scanErr := rows.Scan(&id, &totals.InputTokens, &totals.OutputTokens, &totals.CacheTokens, &totals.Cost); scanErr != nil {
+			return nil, fmt.Errorf("%w: scan session usage: %w", ErrUnavailable, scanErr)
+		}
+		out[id] = totals
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate session usage: %w", ErrUnavailable, err)
+	}
+	return out, nil
 }
 
-// SessionToolCalls counts the tool-call items of sessionID per tool name,
-// most-called first and name-ordered on ties. limit bounds the rows read.
-func (s *Store) SessionToolCalls(ctx context.Context, sessionID string, limit int) ([]ToolCallCount, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT json_extract(metadata,'$.tool') AS tool, COUNT(*) AS calls
+// SessionsToolCalls counts the tool-call items of every session in sessionIDs
+// per tool name with one query, most-called first and name-ordered on ties, at
+// most perSession names per session.
+func (s *Store) SessionsToolCalls(ctx context.Context, sessionIDs []string, perSession int) (map[string][]ToolCallCount, error) {
+	out := make(map[string][]ToolCallCount, len(sessionIDs))
+	if len(sessionIDs) == 0 {
+		return out, nil
+	}
+	var b strings.Builder
+	b.WriteString(`
+		SELECT session_id, json_extract(metadata,'$.tool') AS tool, COUNT(*) AS calls
 		FROM vendor_transcript_items
-		WHERE session_id = ? AND kind = ? AND COALESCE(json_extract(metadata,'$.tool'),'') != ''
-		GROUP BY tool ORDER BY calls DESC, tool ASC LIMIT ?`,
-		sessionID, KindToolCall, limit)
+		WHERE kind = ? AND COALESCE(json_extract(metadata,'$.tool'),'') != ''
+		  AND session_id IN (`)
+	b.WriteString(placeholders(len(sessionIDs)))
+	b.WriteString(") GROUP BY session_id, tool ORDER BY session_id, calls DESC, tool ASC")
+	rows, err := s.db.QueryContext(ctx, b.String(), append([]any{KindToolCall}, anyStrings(sessionIDs)...)...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: count session tool calls: %w", ErrUnavailable, err)
 	}
 	defer closeRows(ctx, rows)
-	var out []ToolCallCount
 	for rows.Next() {
+		var id string
 		var c ToolCallCount
-		if scanErr := rows.Scan(&c.Name, &c.Calls); scanErr != nil {
+		if scanErr := rows.Scan(&id, &c.Name, &c.Calls); scanErr != nil {
 			return nil, fmt.Errorf("%w: scan tool calls: %w", ErrUnavailable, scanErr)
 		}
-		out = append(out, c)
+		if len(out[id]) < perSession {
+			out[id] = append(out[id], c)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%w: iterate tool calls: %w", ErrUnavailable, err)
 	}
 	return out, nil
+}
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+func anyStrings(in []string) []any {
+	out := make([]any, len(in))
+	for i := range in {
+		out[i] = in[i]
+	}
+	return out
 }
 
 // TeamTaskStartTimes returns, per task, the creation time (unix ms) of its
