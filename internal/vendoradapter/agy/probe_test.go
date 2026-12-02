@@ -78,7 +78,7 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Version != fixtureCLI || !report.VersionTested || report.VersionWarning != "" {
+	if report.Version != fixtureCLI {
 		t.Fatalf("report = %+v", report)
 	}
 	if report.Path != a.Binary || report.Login != vendor.LoginActive {
@@ -97,25 +97,20 @@ func assertProbeCapabilities(t *testing.T, cap *vendor.Capability) {
 	}
 }
 
-func TestAgyVersionOutsideTheTestedRangeWarnsButRuns(t *testing.T) {
+func TestAgyAnyVersionProbesAsReported(t *testing.T) {
 	t.Parallel()
-	for _, ver := range []string{"1.5.8", "1.5.9", "1.5.11", "1.6.0", "2.0.0"} {
-		parsed, ok := ParseVersion(ver)
-		if !ok || VersionTested(parsed) {
-			t.Fatalf("ParseVersion(%q) = %v, %v; want outside tested 1.5.10 range", ver, parsed, ok)
+	for _, ver := range []string{"1.5.8", "1.5.22", "2.0.0", futureCLI} {
+		if _, ok := ParseVersion(ver); !ok {
+			t.Fatalf("ParseVersion(%q) rejected a version shape", ver)
 		}
 	}
-	tested, ok := ParseVersion("1.5.10")
-	if !ok || !VersionTested(tested) {
-		t.Fatalf("1.5.10 must be in tested range")
-	}
 	a := &Adapter{Binary: fakeAgyBinary(t)}
-	report, err := a.Probe(t.Context(), vendor.AccountHome{ConfigDir: fakeUntestedVersionConfigDir})
+	report, err := a.Probe(t.Context(), vendor.AccountHome{ConfigDir: fakeFutureVersionConfigDir})
 	if err != nil {
-		t.Fatalf("untested version probe failed: %v", err)
+		t.Fatalf("probe with an imagined future version failed: %v", err)
 	}
-	if report.Version != untestedCLI || report.VersionTested || report.VersionWarning == "" {
-		t.Fatalf("report = %+v, want untested version with warning", report)
+	if report.Version != futureCLI {
+		t.Fatalf("report = %+v, want version %s reported as is", report, futureCLI)
 	}
 }
 
@@ -144,7 +139,7 @@ func TestAgyProbeRunsThePATHBinaryNotTheWorkingDirectoryOne(t *testing.T) {
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("probe ran the binary planted in the working directory")
 	}
-	if report.Path != onPath || report.Version != fixtureCLI || !report.VersionTested {
+	if report.Path != onPath || report.Version != fixtureCLI {
 		t.Fatalf("report = %+v, want PATH binary %q version %s", report, onPath, fixtureCLI)
 	}
 }
@@ -179,8 +174,8 @@ func TestAgyProbeOutputFloodIsBoundedAndUnverified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("oversized version output is an unknown version, not a probe failure: %v", err)
 	}
-	if report.Version != "" || report.VersionTested || report.VersionWarning == "" {
-		t.Fatalf("report = %+v, want unknown unverified version", report)
+	if report.Version != "" {
+		t.Fatalf("report = %+v, want an unknown version", report)
 	}
 }
 

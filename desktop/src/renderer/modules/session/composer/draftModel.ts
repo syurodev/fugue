@@ -89,7 +89,6 @@ export interface MenuGroup {
 export const MENU_GROUP_ROWS = 8;
 
 const REASONS: Readonly<Record<string, string>> = {
-  not_installed: "Not installed",
   logged_out: "Signed out",
   listing_unsupported: "Model list not supported",
   timeout: "Timed out",
@@ -106,18 +105,29 @@ export interface VendorMenuInput {
   readonly loading: boolean;
 }
 
-function probeReason(probe: VendorProbeVM | undefined): string | null {
+/** The one dimmed line for a vendor whose CLI is missing; the same wording whichever call reports it. */
+function notInstalledReason(vendor: VendorId): string {
+  return `${VENDOR_LABELS[vendor]} is not installed`;
+}
+
+function probeReason(vendor: VendorId, probe: VendorProbeVM | undefined): string | null {
   if (!probe) return null;
-  if (probe.outcome === "not_installed") return REASONS.not_installed ?? null;
+  if (probe.outcome === "not_installed") return notInstalledReason(vendor);
   if (probe.login === "logged_out") return REASONS.logged_out ?? null;
   return null;
+}
+
+function modelsReason(vendor: VendorId, unavailable: string): string {
+  if (unavailable === "not_installed") return notInstalledReason(vendor);
+  return REASONS[unavailable] ?? "Could not list models";
 }
 
 /** The model menu's groups for a search text, filtered across every vendor without regard to case. */
 export function buildModelMenu(inputs: readonly VendorMenuInput[], choice: DraftChoice, query: string): MenuGroup[] {
   const q = query.trim().toLowerCase();
   return inputs.map((input) => {
-    const reason = probeReason(input.probe) ?? (input.models?.unavailableReason ? (REASONS[input.models.unavailableReason] ?? "Could not list models") : null);
+    const reason =
+      probeReason(input.vendor, input.probe) ?? (input.models?.unavailableReason ? modelsReason(input.vendor, input.models.unavailableReason) : null);
     // Not installed or signed out leaves nothing to pick; other reasons leave the vendor usable.
     const blocked = reason !== null && !USABLE_REASONS.has(input.models?.unavailableReason ?? "");
     const current = (id: string) => choice.vendor === input.vendor && choice.model === id;

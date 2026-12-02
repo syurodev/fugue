@@ -252,8 +252,8 @@ func assertVendorRegistryProbesClaudeAndCodex(t *testing.T, f *codexRelayFixture
 	if err != nil || len(probes) != 2 {
 		t.Fatalf("Probe([claude, codex]) = (%+v, %v)", probes, err)
 	}
-	if probes[0].Vendor != VendorClaude || !probes[0].VersionTested || probes[1].Vendor != VendorCodex || !probes[1].VersionTested {
-		t.Fatalf("probes = %+v, want tested claude and codex", probes)
+	if probes[0].Vendor != VendorClaude || probes[1].Vendor != VendorCodex {
+		t.Fatalf("probes = %+v, want claude and codex", probes)
 	}
 }
 

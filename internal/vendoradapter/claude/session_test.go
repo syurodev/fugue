@@ -457,7 +457,7 @@ func TestSessionCloseIdempotentAndStopsProcess(t *testing.T) {
 	}
 }
 
-func TestSessionUntestedVersionWarnsButRuns(t *testing.T) {
+func TestSessionFutureVersionRuns(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -467,14 +467,14 @@ func TestSessionUntestedVersionWarnsButRuns(t *testing.T) {
 	spec := vendor.StartSpec{
 		Cwd: t.TempDir(),
 		Home: vendor.AccountHome{
-			ConfigDir: fakeUntestedVersionConfigDir,
+			ConfigDir: fakeFutureVersionConfigDir,
 		},
-		SessionID: "session-test-untested-version",
+		SessionID: "session-test-future-version",
 	}
 
 	sess, err := adapter.Start(ctx, &spec)
 	if err != nil {
-		t.Fatalf("Start with untested version should succeed with warning, got: %v", err)
+		t.Fatalf("Start with a future version should succeed, got: %v", err)
 	}
 	defer closeSession(t, ctx, sess)
 }

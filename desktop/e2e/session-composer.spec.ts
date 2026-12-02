@@ -64,7 +64,7 @@ for (const mode of ["light", "dark"] as const) {
       await page.locator('[data-part="composer-chip-row"] button').first().click();
       const menu = page.locator('[data-part="model-menu"]');
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole("group", { name: "Antigravity" })).toContainText("Not installed");
+      await expect(menu.getByRole("group", { name: "Antigravity" })).toContainText("Antigravity is not installed");
       await expect(menu.getByRole("group", { name: "Codex" })).toContainText("gpt-5.2-codex");
       // Search filters across vendors without regard to case.
       await menu.getByPlaceholder("Search models").fill("GPT");

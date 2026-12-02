@@ -85,7 +85,7 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Version != fixtureCLI || !report.VersionTested || report.VersionWarning != "" {
+	if report.Version != fixtureCLI {
 		t.Fatalf("report = %+v", report)
 	}
 	if report.Path != a.Binary {
@@ -115,8 +115,8 @@ func TestProbeCommandFailureRunsUnverified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a failing version command is not a probe failure: %v", err)
 	}
-	if report.VersionTested || report.VersionWarning == "" {
-		t.Fatalf("report = %+v, want an unverified warning", report)
+	if report.Version != "" {
+		t.Fatalf("report = %+v, want no version", report)
 	}
 }
 
@@ -158,7 +158,7 @@ func TestCodexProbeRunsThePATHBinaryNotTheWorkingDirectoryOne(t *testing.T) {
 	if !filepath.IsAbs(report.Path) || report.Path != onPath {
 		t.Fatalf("path = %q, want the PATH binary %q", report.Path, onPath)
 	}
-	if report.Version != fixtureCLI || !report.VersionTested {
+	if report.Version != fixtureCLI {
 		t.Fatalf("report = %+v, want the PATH binary's version", report)
 	}
 }
@@ -233,8 +233,8 @@ func TestCodexProbeOutputFloodIsBoundedAndUnverified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an oversized version output is an unknown version, not a probe failure: %v", err)
 	}
-	if report.Version != "" || report.VersionTested || report.VersionWarning == "" {
-		t.Fatalf("report = %+v, want an unknown, unverified version", report)
+	if report.Version != "" {
+		t.Fatalf("report = %+v, want an unknown version", report)
 	}
 }
 
@@ -292,7 +292,7 @@ func TestCodexProbeRunsTheCLIWithTheFilteredEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Version != fixtureCLI || !report.VersionTested {
+	if report.Version != fixtureCLI {
 		t.Fatalf("report = %+v, want the clean-env version 0.167.0", report)
 	}
 }

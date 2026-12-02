@@ -386,7 +386,7 @@ func TestFailureUXMissingVendorCLIProbesAsNotInstalledPerVendor(t *testing.T) {
 // TestFailureUXUnsupportedVersionAndLoggedOutProbeOverRealHost is the
 // unsupported-version and needs-login rows: the fake reports an old version
 // and a signed-out CLI, and the probe carries both verbatim — the version
-// outside the tested range with the range warning, the login logged_out.
+// as an ordinary version string, the login logged_out.
 func TestFailureUXUnsupportedVersionAndLoggedOutProbeOverRealHost(t *testing.T) {
 	t.Parallel()
 	bin := buildFugue(t)
@@ -401,8 +401,8 @@ func TestFailureUXUnsupportedVersionAndLoggedOutProbeOverRealHost(t *testing.T) 
 		t.Fatalf("probes = %+v, want one", probes)
 	}
 	p := probes[0]
-	if p.Version != fakeVendorOldVersion || p.VersionTested || p.VersionWarning == "" {
-		t.Fatalf("probe = %+v, want the old version untested with a range warning", p)
+	if p.Version != fakeVendorOldVersion {
+		t.Fatalf("probe = %+v, want the old version reported as is", p)
 	}
 	if p.Login != client.AccountLoginLoggedOut {
 		t.Fatalf("login = %q, want logged_out", p.Login)

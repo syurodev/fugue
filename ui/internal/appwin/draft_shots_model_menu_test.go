@@ -29,8 +29,8 @@ func shotModelList(vendor string) client.VendorModels {
 func setupModelMenuSearch(t *testing.T, sc *screens) {
 	t.Helper()
 	sc.composer.applyProbeResult([]client.VendorProbe{
-		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true}},
-		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedIn},
+		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true}},
+		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, Login: client.AccountLoginLoggedIn},
 	}, nil)
 	sc.applyModelsResults([]modelsResult{
 		{Vendor: client.VendorClaude, Models: shotModelList(client.VendorClaude)},

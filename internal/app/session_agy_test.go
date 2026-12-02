@@ -247,7 +247,7 @@ func TestAgyServiceProbeStartSendCancelAndClose(t *testing.T) {
 	t.Parallel()
 	f := newAgyRelayFixture(t)
 	probes, err := f.svc.Probe(t.Context(), testAppPrincipal, []string{VendorAGY})
-	if err != nil || len(probes) != 1 || probes[0].Vendor != VendorAGY || !probes[0].VersionTested || probes[0].Version != fakeAgyVersion {
+	if err != nil || len(probes) != 1 || probes[0].Vendor != VendorAGY || probes[0].Version != fakeAgyVersion {
 		t.Fatalf("probes = %+v, %v; want tested agy %s", probes, err, fakeAgyVersion)
 	}
 	if !probes[0].Capability.PerRequestApproval || !probes[0].Capability.VendorSlashCommands {

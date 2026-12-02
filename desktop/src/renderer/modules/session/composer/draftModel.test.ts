@@ -132,8 +132,31 @@ describe("model menu", () => {
       CHOICE,
       "",
     );
-    expect(groups[0]).toMatchObject({ reason: "Not installed", rows: [] });
+    expect(groups[0]).toMatchObject({ reason: "Claude is not installed", rows: [] });
     expect(groups[1]).toMatchObject({ reason: "Signed out", rows: [] });
+  });
+
+  it("shows one dim line for a vendor that is not installed and keeps the others selectable", () => {
+    const groups = buildModelMenu(
+      inputs({ codex: { vendor: "codex", probe: probe("codex", { outcome: "not_installed" }), models: models([]), loading: false } }),
+      CHOICE,
+      "",
+    );
+    const codex = groups.find((g) => g.vendor === "codex");
+    expect(codex).toMatchObject({ reason: "Codex is not installed", rows: [], more: [] });
+    for (const g of groups.filter((x) => x.vendor !== "codex")) {
+      expect(g.reason).toBeNull();
+      expect(g.rows.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("words a not-installed model listing the same as a not-installed probe", () => {
+    const [group] = buildModelMenu(
+      inputs({ claude: { vendor: "claude", probe: undefined, models: { ...models([]), unavailableReason: "not_installed" }, loading: false } }),
+      CHOICE,
+      "",
+    );
+    expect(group).toMatchObject({ reason: "Claude is not installed", rows: [] });
   });
 
   it("keeps Default selectable when listing is unsupported, timed out or failed", () => {

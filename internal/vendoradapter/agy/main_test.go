@@ -22,7 +22,7 @@ const (
 	fakeFailConfigDir            = "/probe/fail"
 	fakeHangConfigDir            = "/probe/hang"
 	fakeFloodConfigDir           = "/probe/flood"
-	fakeUntestedVersionConfigDir = "/probe/untested-version"
+	fakeFutureVersionConfigDir   = "/probe/future-version"
 	fakeBadProtoConfigDir        = "/session/bad-proto"
 	fakeNoInitConfigDir          = "/session/no-init"
 	fakeIgnoreCancelConfigDir    = "/session/ignore-cancel"
@@ -40,7 +40,7 @@ const (
 	modelsArg                    = "models"
 	fakeModelsRecordPrefix       = "/listing/record:"
 	fixtureCLI                   = "1.5.10"
-	untestedCLI                  = "1.6.0"
+	futureCLI                    = "99.0.0"
 	acpArg                       = "acp"
 )
 
@@ -91,8 +91,8 @@ func runFakeAgyVersion() {
 		hangForever()
 	case fakeFloodConfigDir:
 		floodOut()
-	case fakeUntestedVersionConfigDir:
-		writeOut(untestedCLI + "\n")
+	case fakeFutureVersionConfigDir:
+		writeOut(futureCLI + "\n")
 	default:
 		writeOut(fixtureCLI + "\n")
 	}
@@ -315,8 +315,8 @@ func writeFakeInitialize(home, id string) {
 	switch home {
 	case fakeBadProtoConfigDir:
 		protoVer = 99
-	case fakeUntestedVersionConfigDir:
-		ver = untestedCLI
+	case fakeFutureVersionConfigDir:
+		ver = futureCLI
 	}
 	writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%d,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"sessionCapabilities":{"resume":{},"close":{},"load":{},"list":{},"additionalDirectories":{}},"_meta":{"antigravity":{"tier":true}}},"agentInfo":{"name":"Antigravity ACP Server","version":%q},"_meta":{"antigravity":{"safety":"ignored"}}}}`+"\n", id, protoVer, ver))
 }

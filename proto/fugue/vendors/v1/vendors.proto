@@ -61,8 +61,11 @@ enum PermissionModeSwitch {
 message VendorProbe {
   Vendor vendor = 1;
   string version = 2;
-  bool version_tested = 3;
-  string version_warning = 4;
+  // version_tested and version_warning: unused since FUG-158 (vendor-runtime
+  // VR-08 v0.14); never set. The numbers stay because buf breaking (FILE)
+  // rejects removing a field.
+  bool version_tested = 3 [deprecated = true];
+  string version_warning = 4 [deprecated = true];
   // login is "unknown", "logged_in" or "logged_out".
   string login = 5;
   Capability capability = 6;

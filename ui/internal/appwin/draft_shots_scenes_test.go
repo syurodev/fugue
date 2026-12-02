@@ -125,8 +125,8 @@ func shotModeCaps(t *testing.T, sc *screens) {
 	claude := *claudeModes()
 	claude.Interrupt, claude.ImageInput, claude.FileInput = true, true, true
 	sc.composer.applyProbeResult([]client.VendorProbe{
-		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: claude},
-		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: *codexModes()},
+		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, Login: client.AccountLoginLoggedIn, Capability: claude},
+		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, Login: client.AccountLoginLoggedIn, Capability: *codexModes()},
 	}, nil)
 }
 

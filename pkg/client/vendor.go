@@ -40,10 +40,8 @@ type SessionProfile struct {
 // VendorProbe is what one vendor probe learned. It never carries a path or
 // credential material.
 type VendorProbe struct {
-	Vendor         string
-	Version        string
-	VersionTested  bool
-	VersionWarning string
+	Vendor  string
+	Version string
 	// Login is "unknown", "logged_in" or "logged_out".
 	Login      string
 	Capability Capability
@@ -160,7 +158,6 @@ func (c *Client) ProbeVendors(ctx context.Context) ([]VendorProbe, error) {
 	for _, p := range res.Msg.GetProbes() {
 		out = append(out, VendorProbe{
 			Vendor: vendorString(p.GetVendor()), Version: p.GetVersion(),
-			VersionTested: p.GetVersionTested(), VersionWarning: p.GetVersionWarning(),
 			Login: p.GetLogin(), Capability: capabilityFromProto(p.GetCapability()), Outcome: p.GetOutcome(),
 		})
 	}
