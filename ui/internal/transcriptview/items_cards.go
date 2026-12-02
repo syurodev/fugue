@@ -271,19 +271,6 @@ func knownKindName(kind string) bool {
 	}
 }
 
-func headerFor(item *session.Item) string {
-	switch item.Kind {
-	case kindReasoning:
-		return reasoningLabel(item)
-	case kindToolCall:
-		return toolShortTitle(item)
-	case kindFileChange:
-		return "Edited " + fileChangePath(item)
-	default:
-		return compactHeader(item)
-	}
-}
-
 func decisionOf(m *client.TranscriptMetadata) string {
 	if m.Decision == "" {
 		return statusPending

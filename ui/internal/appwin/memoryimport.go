@@ -47,10 +47,6 @@ func newMemoryImportRowState(item *client.MemoryImportPreviewItem) *memoryImport
 	}
 }
 
-func (v *memoryView) loadPreviewForTest(prev *client.MemoryImportPreview, raw []byte, fileName string) {
-	v.loadPreview(prev, raw, fileName)
-}
-
 func (v *memoryView) loadPreview(prev *client.MemoryImportPreview, raw []byte, fileName string) {
 	v.importPreview = prev
 	v.importBytes = append([]byte(nil), raw...)
@@ -63,18 +59,6 @@ func (v *memoryView) loadPreview(prev *client.MemoryImportPreview, raw []byte, f
 		v.importRows = append(v.importRows, newMemoryImportRowState(&prev.Items[i]))
 	}
 	v.mode = memModeImport
-}
-
-func (v *memoryView) setImportChoice(itemID, choice, newLabel string) {
-	for _, r := range v.importRows {
-		if r.itemID == itemID {
-			r.choice = choice
-			if newLabel != "" {
-				r.renameInp.SetText(newLabel)
-			}
-			return
-		}
-	}
 }
 
 func (v *memoryView) applyImportDiff(sc *screens) {

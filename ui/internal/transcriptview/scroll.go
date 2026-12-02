@@ -55,8 +55,6 @@ func (c *choiceStore) add(key string) {
 
 func (c *choiceStore) has(key string) bool { return c.chose[key] }
 
-func (c *choiceStore) len() int { return len(c.chose) }
-
 // toggleUserChoice flips key's expansion and records the reader's choice:
 // the auto open and close rules stand down for it (desktop-app v0.9 §5.4,
 // "Thao tác của user thắng"). The click paths of the work-group, reasoning

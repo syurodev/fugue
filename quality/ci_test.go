@@ -249,14 +249,23 @@ func TestCommitHookIsInstalledByTaskHooks(t *testing.T) {
 }
 
 // The ui/ module is a separate Go module with a cgo build, so its gates run
-// in their own workflow, on ubuntu only since the Gio app is frozen (D-35),
-// triggered by the changes scope for ui/, pkg/ and proto/ (ADR 0002,
-// quality-gates §9).
+// in their own workflow, on ubuntu only (build, vet and lint; tests removed in
+// FUG-163 because the Gio app is frozen under D-35 / ES-12), triggered by the
+// changes scope for ui/, pkg/ and proto/ (ADR 0002, quality-gates §9).
 func TestUIWorkflowRunsTheModuleGates(t *testing.T) {
 	t.Parallel()
 	ui := readWorkflow(t, "ui.yml")
 	pr := readWorkflow(t, "pr.yml")
-	for _, want := range []string{osUbuntu, "-race -shuffle=on", "go vet ./...", "golangci-lint"} {
+	task, err := os.ReadFile("../Taskfile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lintVersion := versionPattern.FindSubmatch(task)
+	if lintVersion == nil {
+		t.Fatal(errNoVersion)
+	}
+	wantLint := "golangci-lint@" + string(lintVersion[1])
+	for _, want := range []string{osUbuntu, "go build ./...", "go vet ./...", wantLint} {
 		if !strings.Contains(ui, want) {
 			t.Errorf("ui.yml lacks %q", want)
 		}

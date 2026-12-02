@@ -87,10 +87,6 @@ func (s *State) ScrollBarRect() image.Rectangle { return s.list.BarRect() }
 // SetExpanded sets the expansion state of a display row or item ID.
 func (s *State) SetExpanded(key string, open bool) { s.list.SetExpanded(key, open) }
 
-func virtualItems(items []*session.Item) []kit.VirtualItem {
-	return virtualDisplayItems(buildDisplayRows(items))
-}
-
 func virtualDisplayItems(rows []displayRow) []kit.VirtualItem {
 	vis := make([]kit.VirtualItem, len(rows))
 	for i := range rows {

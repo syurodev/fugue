@@ -129,7 +129,6 @@ tasks:
       # The full-size variants of tests that run smaller under -race on a PR.
       - go test -tags perf -count=1 -timeout=10m -v -run 'Over10000ItemsIsStable' ./internal/app
       - go test -tags perf -count=1 -timeout=10m -v -run 'Append10000Payloads' ./internal/vendorstore
-      - cd ui && go test -tags perf -count=1 -timeout=10m -v ./internal/mdview/... ./internal/transcriptview/...
 
   drill:
     desc: Upgrade and downgrade drills (A-E08), across two real builds (nightly)

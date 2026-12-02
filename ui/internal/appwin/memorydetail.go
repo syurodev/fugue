@@ -14,11 +14,6 @@ import (
 	"github.com/syurodev/fugue/ui/internal/theme"
 )
 
-func (v *memoryView) setSelectedForTest(e *client.MemoryEntry) {
-	v.selected = e
-	v.mode = memModeDetail
-}
-
 func (v *memoryView) openEntry(sc *screens, id string) {
 	for i := range v.entries {
 		if v.entries[i].ID == id {

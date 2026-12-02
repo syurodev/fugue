@@ -116,14 +116,6 @@ type buttonBoxSpec struct {
 	wrapped  bool
 }
 
-// buttonBox is the idle box of §6.2: the height token of the size, twice
-// the padding, the label and — when there is one — the icon slot with its
-// gap, at least HitMin wide. cw is the content's width inside it.
-func buttonBox(env *Env, gtx *layout.Context, p ButtonProps) (w, h, cw int) {
-	spec := computeButtonBox(env, gtx, p)
-	return spec.w, spec.h, spec.cw
-}
-
 func computeButtonBox(env *Env, gtx *layout.Context, p ButtonProps) buttonBoxSpec {
 	padX, iconGap := buttonMetrics(p.Size)
 	h := controlHeight(gtx, p.Size)
