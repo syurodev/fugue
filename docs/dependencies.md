@@ -67,6 +67,45 @@ The OFL-1.1 license files ship beside the fonts (`Inter-OFL.txt`, `JetBrainsMono
 an approved open font license per ADR 0002 and is not on the code-license list above because it
 licenses embedded font data, not linked code.
 
+## Desktop (`desktop/package.json`, enters FUG-136)
+
+Rows for the npm packages that `desktop/package.json` lists directly (D-35, desktop-shell ES-06 to ES-08). Every version is exact; `TestDesktopPackageSettingsCloseTheSupplyChain` enforces exact pins, the `trustedDependencies` list (only `electron`) and `minimumReleaseAge` and `linker` in `desktop/bunfig.toml`. Transitive packages are covered by the lockfile and those settings, not by a row. The licenses allowed without asking are the same as for Go modules.
+
+Add a row in the same PR that adds a package; this needs the `gate-change-approved` label like any change to this file.
+
+| Package | Version | License | Reason | Approver | Enters |
+| --- | --- | --- | --- | --- | --- |
+| `@bufbuild/protobuf` | 2.16.0 | Apache-2.0 AND BSD-3-Clause | Runtime of the protobuf-es v2 message code generated into `desktop/src/gen` (ES-06) | owner, D-35 | FUG-136 |
+| `@connectrpc/connect` | 2.3.0 | Apache-2.0 | Connect clients of the renderer over the MessagePort transport (ES-05) | owner, D-35 | FUG-136 |
+| `@connectrpc/connect-node` | 2.3.0 | Apache-2.0 | h2c Connect transport of the `hostlink` utility process to the host socket (ES-05) | owner, D-35 | FUG-136 |
+| `electron` | 45.4.1 | MIT | Desktop shell (D-35, ES-01); the only entry of `trustedDependencies` | owner, D-35 | FUG-136 |
+| `electron-vite` | 6.0.0 | MIT | Build of main, preload, `hostlink` and renderer (ES-08) | owner, D-35 | FUG-136 |
+| `electron-builder` | 26.18.0 | MIT | `.deb` and macOS packaging (ES-08) | owner, D-35 | FUG-136 |
+| `vite` | 8.3.8 | MIT | Bundler under electron-vite (ES-08) | owner, D-35 | FUG-136 |
+| `@vitejs/plugin-react` | 6.3.0 | MIT | React transform and React Compiler for the renderer build (ES-06) | owner, D-35 | FUG-136 |
+| `typescript` | 5.9.3 | Apache-2.0 | Strict type checking (ES-06) | owner, D-35 | FUG-136 |
+| `@types/node` | 24.19.2 | MIT | Types for main, preload and `hostlink` | owner, D-35 | FUG-136 |
+| `@types/react` | 19.3.0 | MIT | Types for React | owner, D-35 | FUG-136 |
+| `@types/react-dom` | 19.3.0 | MIT | Types for React DOM | owner, D-35 | FUG-136 |
+| `react` | 19.3.1 | MIT | Renderer UI (ES-06) | owner, D-35 | FUG-136 |
+| `react-dom` | 19.3.1 | MIT | Renderer UI (ES-06) | owner, D-35 | FUG-136 |
+| `@tanstack/react-query` | 5.108.4 | MIT | Host data cache of `renderer/data` (ES-06, H-60 ER-06) | owner, D-35 | FUG-152 |
+| `zustand` | 5.1.0 | MIT | View state stores (ES-06) | owner, D-35 | FUG-152 |
+| `@tanstack/react-virtual` | 3.14.28 | MIT | Virtualized lists: transcript, inbox (ES-06) | owner, D-35 | FUG-142 |
+| `@base-ui/react` | 1.9.0 | MIT | Headless primitives under `desktop/src/kit` only (ES-07) | owner, D-35 | FUG-141 |
+| `tailwindcss` | 4.3.5 | MIT | Styling from kit tokens (ES-07, H-60 §10) | owner, D-35 | FUG-141 |
+| `@tailwindcss/vite` | 4.3.5 | MIT | Tailwind v4 integration for the renderer build | owner, D-35 | FUG-141 |
+| `lucide-react` | 1.79.0 | ISC | Icons (ES-06) | owner, D-35 | FUG-141 |
+| `shiki` | 4.6.0 | MIT | Syntax tokens in a Web Worker only, never on the main thread (DA-03, H-60 ER-13) | owner, D-35 | FUG-143 |
+| `streamdown` | 2.8.0 | Apache-2.0 | Block-wise markdown of the transcript; raw HTML off, link and image prefix allowlist (H-60 ER-13) | owner, D-35 | FUG-143 |
+| `class-variance-authority` | 0.7.1 | Apache-2.0 | Variant classes of the shadcn registry items in `kit/` (H-60 ER-14) | owner, D-35 | FUG-143 |
+| `clsx` | 2.1.1 | MIT | Class joining of the merging `cn` used by shadcn registry items | owner, D-35 | FUG-143 |
+| `tailwind-merge` | 3.7.1 | MIT | Class conflict merging of the merging `cn` used by shadcn registry items | owner, D-35 | FUG-143 |
+| `@shadcn/react` | 0.3.1 | MIT | Unstyled questionnaire primitive behind `kit/questionnaire.tsx` (H-60 ER-14) | owner, D-35 | FUG-144 |
+| `vitest` | 5.1.1 | MIT | Unit and integration tests | owner, D-35 | FUG-136 |
+| `@playwright/test` | 1.65.1 | Apache-2.0 | Electron end-to-end tests and light/dark goldens | owner, D-35 | FUG-141 |
+| `@biomejs/biome` | 2.6.8 | MIT OR Apache-2.0 | Lint and format, including the restricted-import rules of H-60 §11 | owner, D-35 | FUG-136 |
+
 ## Pinned outside `go.mod`
 
 | Tool | License | Pin | Why not a `tool` directive |
