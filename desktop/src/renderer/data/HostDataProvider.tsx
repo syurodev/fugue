@@ -19,3 +19,8 @@ export function useHostData(): HostData {
   if (!data) throw new Error("useHostData needs a HostDataProvider above it");
   return data;
 }
+
+/** Returns the host data layer when mounted inside `HostDataProvider`, or null in isolated frame/contract previews. */
+export function useOptionalHostData(): HostData | null {
+  return useContext(HostDataContext);
+}

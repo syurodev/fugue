@@ -27,6 +27,7 @@ export interface HostData {
   readonly store: LiveStore;
   readonly interactions: InteractionActions;
   readonly transcripts: TranscriptLoader;
+  readonly transport?: Transport;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -66,6 +67,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
     store,
     interactions,
     transcripts,
+    transport,
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);

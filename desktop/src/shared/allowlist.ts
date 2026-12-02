@@ -8,7 +8,10 @@
 import type { DescMethod } from "@bufbuild/protobuf";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
+import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
 import type { CallKind } from "./protocol";
 
 export interface Rule {
@@ -50,6 +53,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // InteractionService requests, so a legal answer is never refused here and
   // nothing the host would refuse goes out.
   rule(InteractionService.method.answer, "unary", INTERACTION_REQUEST_MAX_BYTES),
+  // SecretService read limit in internal/hostapi/secrets_handler.go (secretsRequestMaxBytes = 128 KiB).
+  rule(SecretService.method.listSecrets, "unary", 128 * 1024),
+  // VaultService read limit in internal/app/vault_service.go (VaultRequestMaxBytes = 64 KiB).
+  rule(VaultService.method.getStatus, "unary", 64 * 1024),
+  // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes = 1 MiB).
+  rule(VendorService.method.listSessions, "unary", 1024 * 1024),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));
