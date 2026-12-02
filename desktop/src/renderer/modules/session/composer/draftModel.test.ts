@@ -132,7 +132,7 @@ describe("model menu", () => {
       CHOICE,
       "",
     );
-    expect(groups[0]).toMatchObject({ reason: "Claude is not installed", rows: [] });
+    expect(groups[0]).toMatchObject({ reason: "Not installed", rows: [] });
     expect(groups[1]).toMatchObject({ reason: "Signed out", rows: [] });
   });
 
@@ -143,7 +143,7 @@ describe("model menu", () => {
       "",
     );
     const codex = groups.find((g) => g.vendor === "codex");
-    expect(codex).toMatchObject({ reason: "Codex is not installed", rows: [], more: [] });
+    expect(codex).toMatchObject({ reason: "Not installed", rows: [], more: [] });
     for (const g of groups.filter((x) => x.vendor !== "codex")) {
       expect(g.reason).toBeNull();
       expect(g.rows.length).toBeGreaterThan(0);
@@ -156,7 +156,7 @@ describe("model menu", () => {
       CHOICE,
       "",
     );
-    expect(group).toMatchObject({ reason: "Claude is not installed", rows: [] });
+    expect(group).toMatchObject({ reason: "Not installed", rows: [] });
   });
 
   it("keeps Default selectable when listing is unsupported, timed out or failed", () => {
