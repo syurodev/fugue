@@ -1,5 +1,6 @@
 // The host data layer's public surface. Views import from here only.
 
+export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl } from "../../shared/remoteImage";
 export type { DraftSendState } from "./composerHooks";
 export {
   useDraftSend,

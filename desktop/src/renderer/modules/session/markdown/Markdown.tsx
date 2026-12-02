@@ -3,7 +3,7 @@ import { type DefaultComponents, defaultRehypePlugins, Streamdown } from "stream
 import { cn } from "../../../../kit";
 import { CodeFence } from "./CodeFence";
 import { FileBadge, parseFileRef } from "./FileBadge";
-import { isAllowedImage, isAllowedLink } from "./urlPolicy";
+import { classifyImageSrc, isAllowedLink, isPublicImageUrl } from "./urlPolicy";
 
 // Raw HTML stays off: there is no rehype-raw, so markup in a message is shown as text, never built into DOM.
 // Sanitize keeps its defaults. Harden takes origins or "*" as prefixes, not bare schemes, so it blocks by
@@ -40,12 +40,23 @@ function Link(props: ComponentProps<"a">) {
   );
 }
 
-/** A remote image, loaded lazily and without a referrer; one that fails to load shows its alt text. */
+function ImageFallback({ alt }: { readonly alt?: string }) {
+  return <span className="text-fg-muted">[image: {alt || "no description"}]</span>;
+}
+
+/** Extension point for FUG-156: local paths and file: URLs render as alt text until host-backed blob loading lands. */
+function LocalImagePlaceholder({ src: _src, alt }: { readonly src: string; readonly alt?: string }) {
+  return <ImageFallback alt={alt} />;
+}
+
+/** A remote image, loaded lazily and without a referrer; local, private, or broken images show alt text without issuing a request. */
 function MessageImage(props: ComponentProps<"img">) {
   const [broken, setBroken] = useState(false);
-  const src = props.src;
+  const src = typeof props.src === "string" ? props.src : "";
   const alt = props.alt;
-  if (!isAllowedImage(src) || broken) return <span className="text-fg-muted">[image: {alt || "no description"}]</span>;
+  const kind = classifyImageSrc(src);
+  if (kind === "local") return <LocalImagePlaceholder src={src} alt={alt} />;
+  if (kind !== "remote" || !isPublicImageUrl(src) || broken) return <ImageFallback alt={alt} />;
   return <img src={src} alt={alt ?? ""} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-auto max-w-full rounded-md" />;
 }
 

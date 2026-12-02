@@ -3,6 +3,7 @@
 // network except https images that a message shows. A link in a message opens in the system browser
 // and only there. The functions take the narrow shape of the Electron objects they
 // use, so tests can drive them without a window.
+import { isPublicImageUrl } from "../shared/remoteImage";
 import { APP_SCHEME } from "./appProtocol";
 
 interface NavigationEvent {
@@ -45,13 +46,13 @@ export function hardenContents(contents: HardenableContents, openExternal: (url:
   }
 }
 
-/** Schemes a renderer request may use: the app itself and inline data. Everything else, http(s), ws(s), ftp and file included, is cancelled; the one exception is an https image. */
+/** Schemes a renderer request may use: the app itself and inline data. Everything else, http(s), ws(s), ftp and file included, is cancelled; the one exception is a public https image. */
 const ALLOWED_REQUEST_SCHEMES: ReadonlySet<string> = new Set([`${APP_SCHEME}:`, "data:", "blob:", "devtools:"]);
 
 export function isAllowedRequestUrl(raw: string, resourceType?: string): boolean {
   try {
     const protocol = new URL(raw).protocol;
-    if (protocol === "https:" && resourceType === "image") return true;
+    if (protocol === "https:" && resourceType === "image") return isPublicImageUrl(raw);
     return ALLOWED_REQUEST_SCHEMES.has(protocol);
   } catch {
     return false;
