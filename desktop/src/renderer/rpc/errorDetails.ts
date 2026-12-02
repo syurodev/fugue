@@ -79,6 +79,12 @@ export function connectError(message: string, code: Code, details: readonly Wire
   return error;
 }
 
+/** The structured retry delay of the host's ErrorDetail, 0 when it carries none. */
+export function retryAfterSecondsOf(error: unknown): number {
+  if (!(error instanceof ConnectError)) return 0;
+  return Number(error.findDetails(ErrorDetailSchema)[0]?.retryAfterSeconds ?? 0n);
+}
+
 /** The host's public error code (for example `interaction.already_answered`) when the error carries one. */
 export function publicCodeOf(error: unknown): string | undefined {
   if (!(error instanceof ConnectError)) return undefined;

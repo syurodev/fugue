@@ -1,8 +1,7 @@
 import { KeyRound, Lock } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Banner, Button, PanelCard, SlotContainer } from "../../../kit";
-import type { VaultFailure } from "../../data";
-import { useStoredSecrets, useVaultLock, useVaultState, useWorkspaces, type VaultPhase } from "../../data";
+import { asVaultFailure, useStoredSecrets, useVaultLock, useVaultState, useWorkspaces, type VaultFailure, type VaultPhase } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
 import { RecoveryKeyPanel } from "./RecoveryKeyPanel";
 import { SecretStore } from "./SecretStore";
@@ -63,6 +62,18 @@ export function VaultSlot({ pane }: SlotProps) {
   const [recoveryKey, setRecoveryKey] = useState<Uint8Array | null>(null);
   const [lockError, setLockError] = useState<VaultFailure | null>(null);
 
+  // The slot owns the key's bytes: they are zeroed when the slot goes away
+  // before the user confirmed the key. The ref is empty during the dev-mode
+  // mount/unmount probe, which happens before any key exists.
+  const heldKey = useRef<Uint8Array | null>(null);
+  heldKey.current = recoveryKey;
+  useEffect(
+    () => () => {
+      heldKey.current?.fill(0);
+    },
+    [],
+  );
+
   const { phase } = vault.state;
   const workspaceId = pane.workspaceId ?? "";
   const workspaceName = workspaces.data?.find((w) => w.id === workspaceId)?.name ?? "";
@@ -72,7 +83,7 @@ export function VaultSlot({ pane }: SlotProps) {
     try {
       await lock.mutateAsync();
     } catch (error) {
-      setLockError(error as VaultFailure);
+      setLockError(asVaultFailure(error));
     }
   };
 

@@ -45,6 +45,8 @@ export function vaultFailureMessage(failure: VaultFailure): string {
       return "Vault is locked. Unlock it and try again.";
     case "unavailable":
       return "The host is not reachable. Try again.";
+    case "busy":
+      return "A request is already running.";
     case "failed":
       return "The host refused the request.";
   }
@@ -54,9 +56,11 @@ export function secretNameError(name: string): string | null {
   return name.trim() === "" ? "Enter a name." : null;
 }
 
+const encoder = new TextEncoder();
+
 export function secretValueError(value: string): string | null {
   if (value === "") return "Enter a value.";
-  if (new TextEncoder().encode(value).byteLength > MAX_SECRET_VALUE_BYTES) return "The value is larger than 64 KiB.";
+  if (encoder.encode(value).byteLength > MAX_SECRET_VALUE_BYTES) return "The value is larger than 64 KiB.";
   return null;
 }
 

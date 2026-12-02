@@ -44,6 +44,7 @@ export {
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";
 export {
+  asVaultFailure,
   classifyVaultError,
   type PutSecretInput,
   type StoredSecretVM,

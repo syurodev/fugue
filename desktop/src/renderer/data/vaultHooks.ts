@@ -1,11 +1,19 @@
 // Hooks for the vault and the secret store. The `vault` and `secrets` topics
-// invalidate these reads (hostData.ts); a mutation never edits the cache by
-// hand, it waits for the host's own answer.
+// invalidate these reads (hostData.ts); a write never edits the cache by hand,
+// it waits for the host's own answer.
+//
+// Writes are not TanStack mutations on purpose: a mutation keeps its variables
+// and result in the mutation cache for minutes, and here those are a
+// passphrase, a recovery key or a secret value. `useVaultCall` keeps nothing
+// but a pending flag.
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState } from "react";
 import { useHostData } from "./HostDataProvider";
 import { queryKeys } from "./queryKeys";
-import type { PutSecretInput, StoredSecretVM, VaultFailure, VaultStateVM } from "./vaultActions";
+import type { PutSecretInput, StoredSecretVM, VaultStateVM } from "./vaultActions";
+import { asVaultFailure, VaultFailure } from "./vaultActions";
+import { invalidateSecrets, invalidateVaultStatus } from "./vaultCache";
 
 export interface VaultStatusRead {
   readonly state: VaultStateVM;
@@ -36,50 +44,77 @@ export function useStoredSecrets(): StoredSecretsRead {
   return { secrets: q.data ?? [], isLoading: q.isPending, failed: q.isError, refetch: () => void q.refetch() };
 }
 
-/** Refreshes the vault status after a call that may have changed it. */
-function useRefreshVault() {
-  const queryClient = useQueryClient();
-  return () => void queryClient.invalidateQueries({ queryKey: queryKeys.vaultStatus });
+export interface VaultCall<A, R> {
+  /** Runs the call; a second call while one is pending is refused. Rejects with a `VaultFailure`. */
+  readonly mutateAsync: (arg: A) => Promise<R>;
+  readonly isPending: boolean;
 }
 
-export function useVaultSetup() {
-  const data = useHostData();
-  const refresh = useRefreshVault();
-  return useMutation<{ recoveryKey: Uint8Array }, VaultFailure, string>({
-    mutationFn: async (passphrase) => ({ recoveryKey: (await data.vault.setup(passphrase)).recoveryKey }),
-    onSettled: refresh,
-  });
+/** One write with a pending flag and a guard against a second call; its argument and result are never stored. */
+function useVaultCall<A, R>(call: (arg: A) => Promise<R>, settled: () => void): VaultCall<A, R> {
+  const [isPending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const mutateAsync = useCallback(
+    async (arg: A): Promise<R> => {
+      if (inFlight.current) throw new VaultFailure("busy");
+      inFlight.current = true;
+      setPending(true);
+      try {
+        return await call(arg);
+      } catch (error) {
+        throw asVaultFailure(error);
+      } finally {
+        inFlight.current = false;
+        setPending(false);
+        settled();
+      }
+    },
+    [call, settled],
+  );
+  return { mutateAsync, isPending };
 }
 
-export function useVaultUnlock() {
-  const data = useHostData();
-  const refresh = useRefreshVault();
-  return useMutation<VaultStateVM, VaultFailure, { readonly secret: string; readonly recovery: boolean }>({
-    mutationFn: ({ secret, recovery }) => (recovery ? data.vault.unlockWithRecovery(secret) : data.vault.unlock(secret)),
-    onSettled: refresh,
-  });
-}
-
-export function useVaultLock() {
-  const data = useHostData();
-  const refresh = useRefreshVault();
-  return useMutation<VaultStateVM, VaultFailure, void>({ mutationFn: () => data.vault.lock(), onSettled: refresh });
-}
-
-export function usePutSecret() {
-  const data = useHostData();
-  const queryClient = useQueryClient();
-  return useMutation<StoredSecretVM, VaultFailure, PutSecretInput>({
-    mutationFn: (input) => data.vault.putSecret(input),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.secrets }),
-  });
-}
-
-export function useDeleteSecret() {
+export function useVaultSetup(): VaultCall<string, { readonly recoveryKey: Uint8Array }> {
   const data = useHostData();
   const queryClient = useQueryClient();
-  return useMutation<void, VaultFailure, string>({
-    mutationFn: (secretId) => data.vault.deleteSecret(secretId),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.secrets }),
-  });
+  return useVaultCall(
+    useCallback(async (passphrase: string) => ({ recoveryKey: (await data.vault.setup(passphrase)).recoveryKey }), [data]),
+    useCallback(() => invalidateVaultStatus(queryClient), [queryClient]),
+  );
+}
+
+export function useVaultUnlock(): VaultCall<{ readonly secret: string; readonly recovery: boolean }, VaultStateVM> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useVaultCall(
+    useCallback(({ secret, recovery }) => (recovery ? data.vault.unlockWithRecovery(secret) : data.vault.unlock(secret)), [data]),
+    useCallback(() => invalidateVaultStatus(queryClient), [queryClient]),
+  );
+}
+
+export function useVaultLock(): VaultCall<void, VaultStateVM> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useVaultCall(
+    useCallback(() => data.vault.lock(), [data]),
+    useCallback(() => invalidateVaultStatus(queryClient), [queryClient]),
+  );
+}
+
+export function usePutSecret(): VaultCall<PutSecretInput, StoredSecretVM> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useVaultCall(
+    useCallback((input: PutSecretInput) => data.vault.putSecret(input), [data]),
+    useCallback(() => invalidateSecrets(queryClient), [queryClient]),
+  );
+}
+
+export function useDeleteSecret(): VaultCall<string, void> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useVaultCall(
+    useCallback((secretId: string) => data.vault.deleteSecret(secretId), [data]),
+    useCallback(() => invalidateSecrets(queryClient), [queryClient]),
+  );
 }

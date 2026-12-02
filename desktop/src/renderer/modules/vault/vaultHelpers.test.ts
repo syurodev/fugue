@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type StoredSecretVM, VaultFailure } from "../../data";
+import { asVaultFailure, type StoredSecretVM, VaultFailure } from "../../data";
 import {
   canMutateSecrets,
   gateBanner,
@@ -74,5 +76,20 @@ describe("vault helpers", () => {
       ["workspace", "Workspace · Core", ["5", "1"]],
     ]);
     expect(groupSecrets(all, "", "").map((g) => g.id)).toEqual(["global"]);
+  });
+});
+
+describe("plaintext hygiene", () => {
+  it("turns any foreign error into a typed failure, so an alert is never empty", () => {
+    expect(asVaultFailure(new Error("boom")).kind).toBe("failed");
+    expect(asVaultFailure(undefined).kind).toBe("failed");
+    const typed = new VaultFailure("locked");
+    expect(asVaultFailure(typed)).toBe(typed);
+  });
+
+  it("keeps passphrases, recovery keys and secret values out of TanStack's mutation cache", () => {
+    const source = readFileSync(fileURLToPath(new URL("../../data/vaultHooks.ts", import.meta.url)), "utf8");
+    // A mutation would keep its variables and result for the cache's gcTime.
+    expect(source).not.toMatch(/\buseMutation\b\s*[(<]/);
   });
 });

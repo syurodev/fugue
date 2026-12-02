@@ -30,6 +30,7 @@ import {
 } from "./topicRouter";
 import { createTranscriptLoader, type TranscriptLoader } from "./transcriptLoader";
 import { createVaultActions, type VaultActions } from "./vaultActions";
+import { invalidateSecrets, invalidateVaultStatus } from "./vaultCache";
 import { createWindowLayoutStore, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
 
 export interface HostDataOptions {
@@ -88,15 +89,8 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   const watches = new Map<string, number>();
   const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
   const refreshWorkspaces = () => void queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-  // The inbox keeps its own copies of the two reads under the "inbox" prefix.
-  const refreshVault = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.vaultStatus });
-    void queryClient.invalidateQueries({ queryKey: ["inbox", "vault-status"] });
-  };
-  const refreshSecrets = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.secrets });
-    void queryClient.invalidateQueries({ queryKey: ["inbox", "secrets"] });
-  };
+  const refreshVault = () => invalidateVaultStatus(queryClient);
+  const refreshSecrets = () => invalidateSecrets(queryClient);
 
   const hooks = {
     transcriptSnapshotApplied: (session: string) => void transcripts.loadNewest(session),

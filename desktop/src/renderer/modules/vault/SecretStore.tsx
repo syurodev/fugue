@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Banner, Button, PanelCard } from "../../../kit";
 import type { StoredSecretVM, VaultPhase } from "../../data";
 import { DeleteSecretDialog, SecretFormDialog } from "./SecretDialogs";
@@ -25,6 +25,12 @@ export function SecretStore({ phase, secrets, workspaceId, workspaceName, mutabl
   const banner = gateBanner(phase);
   const groups = groupSecrets(secrets, workspaceId, workspaceName);
   const close = () => setDialog(null);
+
+  // A vault that locks while a dialog is open (from another window, or by the
+  // `vault` topic) unmounts it, and with it the plaintext in its fields.
+  useEffect(() => {
+    if (!mutable) setDialog(null);
+  }, [mutable]);
 
   return (
     <div data-part="secret-store" className="flex flex-col gap-md">
@@ -73,10 +79,10 @@ export function SecretStore({ phase, secrets, workspaceId, workspaceName, mutabl
         </div>
       </PanelCard>
 
-      {dialog?.kind === "form" ? (
+      {mutable && dialog?.kind === "form" ? (
         <SecretFormDialog {...(dialog.existing ? { existing: dialog.existing } : {})} workspaceId={workspaceId} workspaceName={workspaceName} onClose={close} />
       ) : null}
-      {dialog?.kind === "delete" ? <DeleteSecretDialog secret={dialog.secret} onClose={close} /> : null}
+      {mutable && dialog?.kind === "delete" ? <DeleteSecretDialog secret={dialog.secret} onClose={close} /> : null}
     </div>
   );
 }

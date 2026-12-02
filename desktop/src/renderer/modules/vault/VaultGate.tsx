@@ -1,7 +1,7 @@
 import { KeyRound, Lock } from "lucide-react";
 import { useState } from "react";
 import { Button, PanelCard, TextField } from "../../../kit";
-import { useVaultSetup, useVaultUnlock, type VaultFailure } from "../../data";
+import { asVaultFailure, useVaultSetup, useVaultUnlock, type VaultFailure } from "../../data";
 import { setupError, vaultFailureMessage } from "./vaultHelpers";
 
 /** The two plaintext fields are cleared the moment the call is sent; a failure asks for them again. */
@@ -23,7 +23,7 @@ export function VaultSetupForm({ onRecoveryKey }: { readonly onRecoveryKey: (key
     try {
       onRecoveryKey((await setup.mutateAsync(secret)).recoveryKey);
     } catch (error) {
-      setFailure(error as VaultFailure);
+      setFailure(asVaultFailure(error));
     }
   };
 
@@ -83,7 +83,7 @@ export function VaultUnlockForm({ retryAfterSeconds }: { readonly retryAfterSeco
     try {
       await unlock.mutateAsync({ secret: sent, recovery });
     } catch (error) {
-      setFailure(error as VaultFailure);
+      setFailure(asVaultFailure(error));
     }
   };
 

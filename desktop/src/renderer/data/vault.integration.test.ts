@@ -1,7 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { Code } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it, vi } from "vitest";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import {
   type DeleteSecretRequest,
   type PutSecretRequest,
@@ -63,7 +64,9 @@ describe("vault and secret store over the fake host", () => {
           throw detail("vault.invalid_passphrase", Code.PermissionDenied);
         },
         unlockWithRecovery: () => {
-          throw hostError("Too many attempts. Wait 30s before retrying.", Code.ResourceExhausted, "vault.rate_limited");
+          throw new ConnectError("message text that carries 99s and must be ignored", Code.ResourceExhausted, undefined, [
+            { desc: ErrorDetailSchema, value: { code: "vault.rate_limited", retryAfterSeconds: 30n } },
+          ]);
         },
         setup: () => {
           throw detail("vault.already_configured", Code.FailedPrecondition);

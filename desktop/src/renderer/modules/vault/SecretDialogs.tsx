@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Dialog, Tabs, TabsList, TabsTab, TextField } from "../../../kit";
-import { type StoredSecretVM, useDeleteSecret, usePutSecret, type VaultFailure } from "../../data";
+import { asVaultFailure, type StoredSecretVM, useDeleteSecret, usePutSecret, type VaultFailure } from "../../data";
 import { secretNameError, secretValueError, vaultFailureMessage } from "./vaultHelpers";
 
 export interface SecretFormTarget {
@@ -48,7 +48,7 @@ export function SecretFormDialog({ existing, workspaceId, workspaceName, onClose
       });
       onClose();
     } catch (error) {
-      setFailure(error as VaultFailure);
+      setFailure(asVaultFailure(error));
     }
   };
 
@@ -121,12 +121,13 @@ export function DeleteSecretDialog({ secret, onClose }: { readonly secret: Store
   const [failure, setFailure] = useState<VaultFailure | null>(null);
 
   const confirm = async () => {
+    if (remove.isPending) return;
     setFailure(null);
     try {
       await remove.mutateAsync(secret.secretId);
       onClose();
     } catch (error) {
-      setFailure(error as VaultFailure);
+      setFailure(asVaultFailure(error));
     }
   };
 

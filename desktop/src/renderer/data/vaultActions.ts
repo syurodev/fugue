@@ -6,7 +6,7 @@
 import { type Client, Code, ConnectError } from "@connectrpc/connect";
 import { SecretScopeKind as ProtoScope, type SecretMeta, type SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import type { VaultService, VaultStatus } from "../../gen/fugue/vault/v1/vault_pb";
-import { publicCodeOf } from "../rpc/errorDetails";
+import { publicCodeOf, retryAfterSecondsOf } from "../rpc/errorDetails";
 import type { SecretScopeKind } from "./inboxResources";
 
 /** The host's vault states; `unknown` is what the client holds when it could not read one. */
@@ -35,7 +35,7 @@ export interface PutSecretInput {
   readonly value: string;
 }
 
-export type VaultFailureKind = "invalid_passphrase" | "rate_limited" | "not_configured" | "already_configured" | "locked" | "unavailable" | "failed";
+export type VaultFailureKind = "invalid_passphrase" | "rate_limited" | "not_configured" | "already_configured" | "locked" | "unavailable" | "busy" | "failed";
 
 /** A failed vault or secret call. Carries a kind and a delay, never the host's free text. */
 export class VaultFailure extends Error {
@@ -75,7 +75,7 @@ export function classifyVaultError(error: unknown): VaultFailure {
     case "vault.invalid_passphrase":
       return new VaultFailure("invalid_passphrase");
     case "vault.rate_limited":
-      return new VaultFailure("rate_limited", retryAfterOf(failure));
+      return new VaultFailure("rate_limited", retryAfterSecondsOf(failure));
     case "vault.not_configured":
       return new VaultFailure("not_configured");
     case "vault.already_configured":
@@ -89,9 +89,9 @@ export function classifyVaultError(error: unknown): VaultFailure {
   return new VaultFailure("failed");
 }
 
-function retryAfterOf(failure: ConnectError): number {
-  const text = failure.rawMessage.match(/(\d+)\s*s/);
-  return text?.[1] ? Number(text[1]) : 0;
+/** Anything thrown into a vault screen becomes a typed failure; a foreign error reads as `failed`. */
+export function asVaultFailure(error: unknown): VaultFailure {
+  return error instanceof VaultFailure ? error : new VaultFailure("failed");
 }
 
 const encoder = new TextEncoder();
