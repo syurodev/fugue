@@ -221,3 +221,106 @@ test("a pending approval of the session is answered in the transcript with the a
   await card.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(card).toHaveCount(0);
 });
+
+// FUG-157: the transcript runs under the floating composer and fades out just above it.
+const composerBox = (page: Page) => page.locator('[data-part="slot-footer"]');
+const edges = async (page: Page) => {
+  const footerTop = await composerBox(page).evaluate((el) => el.getBoundingClientRect().top);
+  return viewport(page).evaluate((el, top) => {
+    const win = el.ownerDocument.defaultView;
+    return {
+      footerTop: top,
+      viewBottom: el.getBoundingClientRect().bottom,
+      fade: win?.getComputedStyle(el).getPropertyValue("--scroll-fade-b").trim() ?? "",
+      fromEnd: el.scrollHeight - el.scrollTop - el.clientHeight,
+    };
+  }, footerTop);
+};
+
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-157 ${mode}: at the bottom the last row sits whole above the composer and is sharp; Latest returns there`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await open(page, mode, 100);
+    const body = page.locator('[data-part="slot-body"]');
+    await expect(composerBox(page)).toHaveAttribute("data-part", "slot-footer");
+    // The transcript's viewport runs to the body's bottom edge, under the composer.
+    const before = await edges(page);
+    expect(Math.abs(before.viewBottom - (await body.evaluate((el) => el.getBoundingClientRect().bottom)))).toBeLessThan(1);
+    expect(before.viewBottom).toBeGreaterThan(before.footerTop);
+    // Reopened at the last user message: not at the end, so the edge fades.
+    expect(Number.parseFloat(before.fade)).toBeGreaterThan(0);
+    // The footer's measured height is published on the body.
+    const published = await body.evaluate((el) => Number.parseFloat(el.style.getPropertyValue("--slot-footer-h")));
+    expect(Math.abs(published - (await composerBox(page).evaluate((el) => el.getBoundingClientRect().height)))).toBeLessThan(1);
+
+    const latest = page.getByRole("button", { name: /Latest/ });
+    const latestBottom = await latest.evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(latestBottom).toBeLessThanOrEqual(before.footerTop);
+    await latest.click();
+    await expect(latest).toHaveCount(0);
+    const card = page.getByRole("region", { name: "Approval required for Bash" });
+    await expect(card).toBeVisible();
+    await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+    const at = await edges(page);
+    const cardBottom = await card.evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(cardBottom).toBeLessThanOrEqual(at.footerTop);
+    expect(at.fade).toBe("0px");
+    await shot(page, `fug157-transcript-bottom-${mode}`);
+    expect(errors).toEqual([]);
+  });
+
+  test(`FUG-157 ${mode}: scrolled up, the content fades out above the composer edge; an approval card at the edge is faded, not cut`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await open(page, mode, 100);
+    await page.getByRole("button", { name: /Latest/ }).click();
+    const card = page.getByRole("region", { name: "Approval required for Bash" });
+    await expect(card).toBeVisible();
+    // Scroll until the card's bottom is below the composer's top edge, the case the old layout cut in half.
+    await viewport(page).evaluate((el) => {
+      el.scrollTop -= 180;
+    });
+    await page.waitForTimeout(100);
+    const mid = await edges(page);
+    expect(mid.fade).toBe("40px");
+    const mask = await viewport(page).evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).maskImage ?? "");
+    // The fade is a gradient that ends at the composer's top edge, so nothing shows beside or below it.
+    expect(mask).toContain("linear-gradient");
+    const transparentFrom = Number(/rgba\(0, 0, 0, 0\) calc\(100% - ([\d.]+)px\)/.exec(mask)?.[1]);
+    expect(Math.abs(transparentFrom - (mid.viewBottom - mid.footerTop))).toBeLessThan(1);
+    const cardBox = await card.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+    expect(cardBox.bottom).toBeGreaterThan(mid.footerTop - 60);
+    await shot(page, `fug157-transcript-scrolled-${mode}`);
+    // Latest shows, and sits above the composer.
+    const latest = page.getByRole("button", { name: /Latest/ });
+    await expect(latest).toBeVisible();
+    expect(await latest.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(mid.footerTop);
+    await latest.click();
+    await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("FUG-157: a composer that grows to five lines keeps the last row in view while following the bottom", async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page, "light", 100);
+  await page.getByRole("button", { name: /Latest/ }).click();
+  const card = page.getByRole("region", { name: "Approval required for Bash" });
+  await expect(card).toBeVisible();
+  await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+  const heightBefore = await composerBox(page).evaluate((el) => el.getBoundingClientRect().height);
+  await page.getByPlaceholder("Message Fugue, / for commands").fill("one\ntwo\nthree\nfour\nfive");
+  await expect.poll(async () => composerBox(page).evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(heightBefore + 40);
+  // Still at the bottom, and the last row is whole above the taller composer.
+  await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+  const at = await edges(page);
+  expect(await card.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(at.footerTop);
+  await expect(page.getByRole("button", { name: /Latest/ })).toHaveCount(0);
+  // Back to one line: it stays at the bottom without a jump.
+  await page.getByPlaceholder("Message Fugue, / for commands").fill("");
+  await expect.poll(async () => composerBox(page).evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(heightBefore + 1);
+  await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+  expect(errors).toEqual([]);
+});

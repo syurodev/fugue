@@ -79,10 +79,12 @@ export {
   type SlotChrome,
   SlotContainer,
   type SlotContainerProps,
+  type SlotFooterPlacement,
   type SlotLayoutMode,
   type SlotScrollMode,
   slotBodyClass,
   slotFooterClass,
+  useSlotFooterHeight,
 } from "./SlotContainer";
 export { Spinner, type SpinnerProps } from "./Spinner";
 export { Switch, type SwitchProps, type SwitchStatus } from "./Switch";
@@ -108,6 +110,8 @@ export {
   BOTTOM_FOLLOW_THRESHOLD_PX,
   DEFAULT_ESTIMATE_SIZE,
   DEFAULT_VIRTUAL_OVERSCAN,
+  FOOTER_CLEARANCE_PX,
+  footerEndPadding,
   isAtScrollBottom,
   nextFollowBottomState,
   prependedAbove,
