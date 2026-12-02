@@ -6,6 +6,7 @@
 // Only the methods E0 and E1 screens use are listed. A screen that needs
 // another method adds it here, with its own request limit, in the same change.
 import type { DescMethod } from "@bufbuild/protobuf";
+import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
@@ -54,6 +55,13 @@ export const VENDOR_INPUT_MAX_BYTES = 25 * (1 << 20) + (1 << 20);
 /** app.WorkspaceConfigMaxBytes: the host's read cap for every WorkspaceService request. */
 export const WORKSPACE_REQUEST_MAX_BYTES = 256 * 1024;
 
+/**
+ * internal/app/appstate_service.go: AppStateRequestMaxBytes. The largest legal
+ * request carries a 64 KiB layout; the host refuses anything over it. Keep the
+ * two equal.
+ */
+export const APPSTATE_REQUEST_MAX_BYTES = 96 * 1024;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -84,6 +92,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VendorService.method.setSessionMode, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.listWorkspaces, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.getWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
+  rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
+  rule(AppStateService.method.putWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),
+  rule(AppStateService.method.deleteWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),
+  rule(AppStateService.method.getPreferences, "unary", APPSTATE_REQUEST_MAX_BYTES),
+  rule(AppStateService.method.putPreferences, "unary", APPSTATE_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
@@ -8,6 +9,7 @@ import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
 import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 import {
   ALLOWED_RULES,
+  APPSTATE_REQUEST_MAX_BYTES,
   checkRequest,
   INTERACTION_REQUEST_MAX_BYTES,
   methodOf,
@@ -70,6 +72,11 @@ describe("allowlist", () => {
       `/fugue.vendors.v1.VendorService/SetSessionMode unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ListWorkspaces unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/GetWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
+      `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
+      `/fugue.appstate.v1.AppStateService/DeleteWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
+      `/fugue.appstate.v1.AppStateService/GetPreferences unary ${APPSTATE_REQUEST_MAX_BYTES}`,
+      `/fugue.appstate.v1.AppStateService/PutPreferences unary ${APPSTATE_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -95,8 +102,16 @@ describe("allowlist", () => {
     expect(checkRequest("/fugue.vendors.v1.VendorService/StartSession", "unary", VENDOR_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
   });
 
+  it("limits the app state requests to the host's read cap: a 64 KiB layout fits, one byte over the cap does not", () => {
+    const put = "/fugue.appstate.v1.AppStateService/PutWindow";
+    expect(APPSTATE_REQUEST_MAX_BYTES).toBe(98304);
+    expect(checkRequest(put, "unary", 64 * 1024 + 1024)).toBeNull();
+    expect(checkRequest(put, "unary", APPSTATE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(put, "unary", APPSTATE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+  });
+
   it("refuses every method of the listed services that is not itself listed", () => {
-    for (const service of [HostService, TranscriptService, InteractionService, SecretService, VaultService, VendorService, WorkspaceService]) {
+    for (const service of [AppStateService, HostService, TranscriptService, InteractionService, SecretService, VaultService, VendorService, WorkspaceService]) {
       for (const method of service.methods) {
         const listed = ALLOWED_RULES.some((r) => r.method === method);
         const verdict = checkRequest(procedureOf(method), method.methodKind === "unary" ? "unary" : "stream", 0);

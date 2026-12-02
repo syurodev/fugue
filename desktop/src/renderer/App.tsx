@@ -4,8 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Banner, type ThemeMode } from "../kit";
 import { createHostData, HostDataProvider } from "./data";
-import { AppFrame } from "./frame/AppFrame";
-import { SAMPLE_FRAME_DATA } from "./frame/sampleData";
+import { HostFrame } from "./HostFrame";
 import type { HostConnection } from "./rpc/connection";
 import { HostConnectionManager, type HostConnectionState } from "./rpc/hostConnection";
 
@@ -57,12 +56,12 @@ export function App({ connection }: { connection: HostConnection }) {
       <Banner kind="danger" message={`Incompatible host: ${status.reason}`} />
     );
 
-  // The frame still shows sample content: each module swaps its slot body for
-  // real host data (read through the data layer) in its own change.
+  // The frame reads its workspaces, sessions and layout from the host (HostFrame).
   return (
     <HostDataProvider data={hostData}>
-      <AppFrame
-        data={SAMPLE_FRAME_DATA}
+      <HostFrame
+        connected={status.state === "connected"}
+        connecting={status.state === "connecting"}
         initialTheme={initialThemeMode()}
         connectionLabel={badge.label}
         connectionStatus={badge.tone}

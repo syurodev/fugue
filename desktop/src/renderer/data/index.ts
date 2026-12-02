@@ -1,6 +1,7 @@
 // The host data layer's public surface. Views import from here only.
 
 export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl } from "../../shared/remoteImage";
+export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState } from "./composerHooks";
 export {
   useDraftSend,
@@ -14,6 +15,8 @@ export {
   useWorkspaces,
 } from "./composerHooks";
 export * from "./composerTypes";
+export { type FrameData as HostFrameData, useFrameData, useWindowLayout, type WindowLayoutState } from "./frameHooks";
+export { deriveFrameSessions, type FrameSessionStatus, type FrameSessionVM, type FrameWorkspaceVM, sessionStatus } from "./frameModel";
 export { HostDataProvider, useHostData } from "./HostDataProvider";
 export {
   type PendingInteractions,
@@ -40,3 +43,4 @@ export {
 } from "./inboxResources";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";
+export { claimWindow, createWindowLayoutStore, LAYOUT_SAVE_DELAY_MS, MAX_SAVED_WINDOWS, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
