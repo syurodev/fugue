@@ -74,4 +74,42 @@ describe("UI kit boundary and CSP invariants", () => {
     expect(fontFiles).toContain("Inter-OFL.txt");
     expect(fontFiles).toContain("JetBrainsMono-OFL.txt");
   });
+
+  describe("renderer source rules (H-60 §10)", () => {
+    const RENDERER_DIR = path.join(SRC_DIR, "renderer");
+    // Tests and test fixtures are not product code; they may name forbidden strings.
+    const rendererFiles = walkTsFiles(RENDERER_DIR).filter((file) => !/\.test\.tsx?$/.test(file) && !file.includes(`${path.sep}testing${path.sep}`));
+    const offenders = (test: (text: string, rel: string) => boolean): string[] =>
+      rendererFiles.filter((file) => test(fs.readFileSync(file, "utf8"), path.relative(RENDERER_DIR, file))).map((file) => path.relative(SRC_DIR, file));
+
+    it("scans renderer source", () => {
+      expect(rendererFiles.length).toBeGreaterThan(20);
+    });
+
+    it("has no raw colour literals", () => {
+      expect(offenders((text) => /#[0-9a-fA-F]{3,8}\b/.test(text) || /\b(?:rgba?|hsla?)\(/.test(text))).toEqual([]);
+    });
+
+    it("never injects HTML", () => {
+      expect(offenders((text) => text.includes("dangerouslySetInnerHTML") || /\.innerHTML\b/.test(text))).toEqual([]);
+    });
+
+    it("never calls createPortal", () => {
+      expect(offenders((text) => text.includes("createPortal"))).toEqual([]);
+    });
+
+    it("listens to keydown on window or document only inside frame/", () => {
+      expect(
+        offenders((text, rel) => !rel.startsWith(`frame${path.sep}`) && /(?:window|document)\s*\.\s*addEventListener\(\s*["']keydown["']/.test(text)),
+      ).toEqual([]);
+    });
+
+    it("uses no z-* class except z-sticky", () => {
+      expect(offenders((text) => /(?:^|[\s"'`:])-?z-(?!sticky\b)[\w[(]/.test(text))).toEqual([]);
+    });
+
+    it("never imports Base UI", () => {
+      expect(offenders((text) => /["']@base-ui/.test(text))).toEqual([]);
+    });
+  });
 });

@@ -1,0 +1,29 @@
+import { createContext, type ReactNode, useContext } from "react";
+import type { NewPaneInput } from "./types";
+
+export interface SlotActions {
+  /** Replace this slot's content. */
+  openInThisSlot(pane: NewPaneInput): void;
+  /** Split this slot and open the pane in the new one. */
+  openInNewSlot(pane: NewPaneInput): void;
+  /** Close this slot (clears it when it is the last one). */
+  close(): void;
+  /** True when closing removes the slot instead of clearing it. */
+  readonly canClose: boolean;
+  /** Opens the most recent session here, or null when there is none. */
+  readonly openLatestSession: (() => void) | null;
+  /** Creates a session and opens it. */
+  newSession(): void;
+}
+
+const SlotActionsContext = createContext<SlotActions | null>(null);
+
+export function SlotActionsProvider({ actions, children }: { readonly actions: SlotActions; readonly children?: ReactNode }) {
+  return <SlotActionsContext.Provider value={actions}>{children}</SlotActionsContext.Provider>;
+}
+
+export function useSlotActions(): SlotActions {
+  const actions = useContext(SlotActionsContext);
+  if (!actions) throw new Error("useSlotActions must be used inside a slot rendered by the frame");
+  return actions;
+}

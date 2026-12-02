@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AppShell } from "./AppShell";
 import { SidebarItem, SidebarSection, SidebarShell } from "./SidebarShell";
-import { EmptyState, PanelCard, SlotContainer, slotBodyClass, slotFooterClass } from "./SlotContainer";
+import { EmptyState, PanelCard, type SlotChrome, SlotContainer, slotBodyClass, slotFooterClass } from "./SlotContainer";
 import { BOTTOM_FOLLOW_THRESHOLD_PX, isAtScrollBottom, nextFollowBottomState, shouldShowLatestButton } from "./VirtualList";
 
 describe("VirtualList followBottom state machine", () => {
@@ -39,6 +39,16 @@ describe("VirtualList followBottom state machine", () => {
   });
 });
 
+const chromeFor = (title: string): SlotChrome => ({
+  ariaLabel: `${title} slot`,
+  testId: "slot-test",
+  active: true,
+  onActivate: () => undefined,
+  icon: null,
+  title,
+  actions: createElement("span", null, "Close"),
+});
+
 describe("SlotContainer layout and scroll modes", () => {
   it("aligns centered body and footer to the same max-w-[760px] measure with unified px-4", () => {
     expect(slotBodyClass("centered")).toContain("max-w-[760px]");
@@ -57,7 +67,7 @@ describe("SlotContainer layout and scroll modes", () => {
         {
           layout: "centered",
           scroll: "auto",
-          header: createElement("span", null, "Header"),
+          chrome: chromeFor("Header"),
           footer: createElement("span", null, "Footer"),
         },
         createElement(PanelCard, { title: "Card" }, "Body"),
@@ -65,6 +75,9 @@ describe("SlotContainer layout and scroll modes", () => {
     );
     expect(autoHtml).toContain('data-part="slot-container"');
     expect(autoHtml).toContain('data-part="slot-header"');
+    expect(autoHtml).toContain('<h2 class="truncate text-small font-medium text-fg">Header</h2>');
+    expect(autoHtml).toContain('data-slot-active="true"');
+    expect(autoHtml).toContain('aria-label="Header slot"');
     expect(autoHtml).toContain('data-part="slot-body"');
     expect(autoHtml).toContain('data-part="slot-footer"');
     expect(autoHtml).toContain('data-part="panel-card"');
@@ -77,7 +90,7 @@ describe("SlotContainer layout and scroll modes", () => {
         {
           layout: "centered",
           scroll: "virtual",
-          header: createElement("span", null, "Transcript"),
+          chrome: chromeFor("Transcript"),
         },
         createElement("div", { "data-part": "virtual-list" }, "Virtual rows"),
       ),
@@ -87,16 +100,17 @@ describe("SlotContainer layout and scroll modes", () => {
   });
 
   it("renders loading, error with Retry, and empty shared states", () => {
-    const loadingHtml = renderToStaticMarkup(createElement(SlotContainer, { loading: true }, "Hidden"));
+    const loadingHtml = renderToStaticMarkup(createElement(SlotContainer, { chrome: chromeFor("S"), loading: true }, "Hidden"));
     expect(loadingHtml).toContain('role="status"');
     expect(loadingHtml).not.toContain("Hidden");
 
-    const errorHtml = renderToStaticMarkup(createElement(SlotContainer, { error: "Host offline", onRetry: () => undefined }, "Hidden"));
+    const errorHtml = renderToStaticMarkup(createElement(SlotContainer, { chrome: chromeFor("S"), error: "Host offline", onRetry: () => undefined }, "Hidden"));
     expect(errorHtml).toContain("Host offline");
     expect(errorHtml).toContain("Retry");
 
     const emptyHtml = renderToStaticMarkup(
       createElement(SlotContainer, {
+        chrome: chromeFor("S"),
         empty: true,
         emptyProps: { title: "No messages", description: "Start a run" },
       }),

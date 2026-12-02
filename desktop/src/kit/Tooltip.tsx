@@ -38,7 +38,7 @@ export function Tooltip({ content, shortcut, side = "top", align = "center", sid
     <BaseTooltip.Root>
       <BaseTooltip.Trigger render={children} />
       <BaseTooltip.Portal>
-        <BaseTooltip.Positioner side={side} align={align} sideOffset={sideOffset} className="z-50 pointer-events-none outline-none">
+        <BaseTooltip.Positioner side={side} align={align} sideOffset={sideOffset} className="z-tooltip pointer-events-none outline-none">
           <BaseTooltip.Popup
             className={cn(
               "inline-flex items-center gap-md rounded-md border border-border-subtle bg-surface-raised px-md py-xs text-small text-fg shadow-float",

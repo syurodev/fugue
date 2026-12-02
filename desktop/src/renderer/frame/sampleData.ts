@@ -1,5 +1,5 @@
-import type { ApprovalItem, FrameData, TaskItem } from "./frameData";
-import type { NewPaneInput } from "./slotGridModel";
+import type { NewPaneInput } from "../slot";
+import type { FrameData } from "./frameData";
 import type { SessionItem, WorkspaceItem } from "./types";
 
 export const SAMPLE_WORKSPACES: readonly WorkspaceItem[] = [
@@ -109,46 +109,10 @@ export const SAMPLE_FILL_PANES: readonly NewPaneInput[] = [
   },
 ];
 
-export const SAMPLE_SESSION_SNIPPET = `export function windowBrowserOptions(
-  outDir: string,
-  platform: NodeJS.Platform,
-) {
-  return platform === "darwin"
-    ? { titleBarStyle: "hiddenInset" as const }
-    : { frame: false };
-}`;
-
-export const SAMPLE_APPROVALS: readonly ApprovalItem[] = [
-  {
-    id: "appr-1",
-    sessionTitle: "Claude Sonnet · App Frame",
-    command: "bunx playwright test e2e/app-frame.spec.ts",
-    detail: "Run Playwright screenshot verification against local renderer bundle.",
-    risk: "low",
-  },
-  {
-    id: "appr-2",
-    sessionTitle: "Gemini · Dark Tokens",
-    command: "git push origin syurodev/fug-142-e1-app-frame",
-    detail: "Push verified app frame commit to remote branch.",
-    risk: "medium",
-  },
-];
-
-export const SAMPLE_TASKS: readonly TaskItem[] = [
-  { id: "t-1", key: "E1-01", title: "Platform titlebar & IPC sender guard", done: true, status: "success", badge: "Done" },
-  { id: "t-2", key: "E1-02", title: "Multi-window WindowManager + PortBroker isolation", done: true, status: "success", badge: "Done" },
-  { id: "t-3", key: "E1-03", title: "Islands rail, collapsible sidebar & SlotGrid presets", done: false, status: "info", badge: "In progress" },
-  { id: "t-4", key: "E1-04", title: "Light & Dark Playwright golden screenshots", done: false, status: "warning", badge: "Next" },
-];
-
 /** The sample frame: the placeholder content until each module shows real host data. */
 export const SAMPLE_FRAME_DATA: FrameData = {
   workspaces: SAMPLE_WORKSPACES,
   sessions: SAMPLE_SESSIONS,
   initialPanes: SAMPLE_INITIAL_PANES,
   fillPanes: SAMPLE_FILL_PANES,
-  approvals: SAMPLE_APPROVALS,
-  tasks: SAMPLE_TASKS,
-  transcriptSnippet: SAMPLE_SESSION_SNIPPET,
 };

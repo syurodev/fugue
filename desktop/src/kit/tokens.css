@@ -491,6 +491,13 @@
 }
 
 @theme {
+  /* Layer scale (H-60 §7): stacking order of floating UI */
+  --layer-sticky: 10;
+  --layer-backdrop: 40;
+  --layer-popup: 50;
+  --layer-toast: 60;
+  --layer-tooltip: 70;
+
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -574,6 +581,26 @@
   samp {
     font-family: var(--font-mono);
   }
+}
+
+@utility z-sticky {
+  z-index: var(--layer-sticky);
+}
+
+@utility z-backdrop {
+  z-index: var(--layer-backdrop);
+}
+
+@utility z-popup {
+  z-index: var(--layer-popup);
+}
+
+@utility z-toast {
+  z-index: var(--layer-toast);
+}
+
+@utility z-tooltip {
+  z-index: var(--layer-tooltip);
 }
 
 @layer utilities {

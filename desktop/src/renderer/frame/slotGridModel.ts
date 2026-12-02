@@ -1,9 +1,8 @@
-import type { SlotColumn, SlotDirection, SlotGridState, SlotKind, SlotPane, SlotPosition, SlotPreset } from "./types";
+import type { NewPaneInput, SlotPane } from "../slot";
+import type { SlotColumn, SlotDirection, SlotGridState, SlotPosition, SlotPreset } from "./types";
 
 export const MAX_GRID_COLUMNS = 3;
 export const MAX_ROWS_PER_COLUMN = 2;
-
-export type NewPaneInput = Omit<SlotPane, "id">;
 
 export type SlotGridAction =
   | { readonly type: "focus_slot"; readonly slotId: string }
@@ -415,24 +414,5 @@ export function slotGridReducer(state: SlotGridState, action: SlotGridAction): S
       return openInSlot(state, action.pane, action.targetSlotId);
     case "open_companion":
       return openCompanion(state, action.pane);
-  }
-}
-
-export function slotKindLabel(kind: SlotKind): string {
-  switch (kind) {
-    case "session":
-      return "Session";
-    case "inbox":
-      return "Inbox";
-    case "tasks":
-      return "Tasks";
-    case "accounts":
-      return "Accounts";
-    case "vault":
-      return "Vault";
-    case "settings":
-      return "Settings";
-    case "empty":
-      return "Empty";
   }
 }
