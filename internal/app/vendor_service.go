@@ -77,11 +77,10 @@ type VendorSessionView struct {
 
 // VendorProbeView is one probe result without path or credential material.
 type VendorProbeView struct {
-	Vendor, Version, VersionWarning, Login string
+	Vendor, Version, Login string
 	// Outcome is the check outcome; only CheckOK carries version, login and capability.
-	Outcome       string
-	VersionTested bool
-	Capability    VendorCapability
+	Outcome    string
+	Capability VendorCapability
 }
 
 // StartVendorSession and ResumeVendorSession name the working directory by
@@ -130,8 +129,6 @@ type VendorService struct {
 	accounts         *vendor.Accounts
 	models           *vendorModelsCache
 	logger           *slog.Logger
-	warnedMu         sync.Mutex
-	warnedVersion    map[string]string
 	onSessionResumed func(context.Context, string) error
 	// flightMu guards flights, the vendor checks in flight (vendor_check.go).
 	flightMu sync.Mutex
@@ -169,7 +166,7 @@ func (s *VendorService) Probe(ctx context.Context, principal string, vendors []s
 		c := &checks[i]
 		view := VendorProbeView{Vendor: c.Vendor, Outcome: c.Outcome}
 		if c.Outcome == CheckOK {
-			view.Version, view.VersionTested, view.VersionWarning = c.Probe.Version, c.Probe.VersionTested, c.Probe.VersionWarning
+			view.Version = c.Probe.Version
 			view.Login, view.Capability = string(c.Probe.Login), c.Probe.Capability
 		}
 		out = append(out, view)

@@ -1,45 +1,28 @@
 package claude
 
-// VR-08: versions outside the tested range still run, with an untested-version
-// warning; the range pins exactly what the spike and the fixtures verified.
+// VR-08 v0.14: the probe reads the version and never judges it. The fixtures
+// recorded from 2.1.319 and 2.1.331 stay as conformance evidence.
 
 import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
-func TestCheckedRangeSpansTheFixtureVersions(t *testing.T) {
+func TestParseVersionAcceptsCLIOutputShapes(t *testing.T) {
 	t.Parallel()
 	parsed, ok := ParseVersion(fixtureCLI)
 	if !ok {
-		t.Fatal("the pinned version string no longer parses")
+		t.Fatal("the fixture version string no longer parses")
 	}
 	if diff := cmp.Diff(Version{Major: 2, Minor: 1, Patch: 319}, parsed); diff != "" {
 		t.Errorf("parse mismatch (-want +got):\n%s", diff)
 	}
-	r := checkedRange()
-	if r.Min != parsed {
-		t.Fatalf("checked range min = %s, want the fixture version 2.1.319", r)
-	}
-	if r.Max != (Version{Major: 2, Minor: 1, Patch: 331}) {
-		t.Fatalf("checked range max = %s, want the handshake evidence version 2.1.331", r)
-	}
-	if !VersionTested(parsed) || !VersionTested(r.Max) {
-		t.Fatalf("checked range = %s, want both ends tested", r)
-	}
-}
-
-func TestParseVersionAcceptsCLIOutputShapes(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ in string }{
-		{"2.1.319 (Claude Code)"},
-		{fixtureCLI},
-		{"2.1.319-beta.1"},
-		{"  3.0.0 (Claude Code)  "},
-	} {
-		if _, ok := ParseVersion(tc.in); !ok {
-			t.Errorf("ParseVersion(%q) rejected a CLI shape", tc.in)
+	for _, in := range []string{"2.1.319 (Claude Code)", fixtureCLI, "2.1.319-beta.1", "  3.0.0 (Claude Code)  "} {
+		if _, ok := ParseVersion(in); !ok {
+			t.Errorf("ParseVersion(%q) rejected a CLI shape", in)
 		}
 	}
 	for _, bad := range []string{"", "claude", "2.1", "x.y.z", "2.1.319.4.5"} {
@@ -49,46 +32,19 @@ func TestParseVersionAcceptsCLIOutputShapes(t *testing.T) {
 	}
 }
 
-func TestVersionOutsideCheckedRangeWarnsButRuns(t *testing.T) {
+func TestAnyVersionProbesOkWithoutAWarning(t *testing.T) {
 	t.Parallel()
-	version, tested, warning := versionVerdict("2.2.0 (Claude Code)")
-	if version != "2.2.0" || tested {
-		t.Fatalf("verdict = %q tested=%v, want 2.2.0 untested", version, tested)
+	for _, out := range []string{evidenceCLI, "2.1.334 (Claude Code)", futureCLI, "0.0.1"} {
+		if got := vendor.FormatVersion(out); got == "" {
+			t.Errorf("FormatVersion(%q) is empty, want the version", out)
+		}
 	}
-	if warning == "" {
-		t.Fatal("an untested version must carry a warning")
+	a := NewAdapter(nil, WithBinary(fakeClaudeBinary(t)))
+	report, err := a.Probe(t.Context(), vendor.AccountHome{ConfigDir: fakeFutureVersionConfigDir})
+	if err != nil {
+		t.Fatalf("probe with an imagined future version failed: %v", err)
 	}
-	if want := "claude 2.2.0 is outside the tested range 2.1.319..2.1.331; it runs unverified"; warning != want {
-		t.Fatalf("warning = %q, want %q", warning, want)
-	}
-
-	older, tested, warning := versionVerdict("2.0.9")
-	if older != "2.0.9" || tested || warning == "" {
-		t.Fatalf("older verdict = %q tested=%v warning=%q, want untested with warning", older, tested, warning)
-	}
-
-	inside, tested, warning := versionVerdict("2.1.319 (Claude Code)")
-	if !tested || warning != "" || inside != fixtureCLI {
-		t.Fatalf("inside verdict = %q tested=%v warning=%q", inside, tested, warning)
-	}
-
-	expectTested(t, "2.1.331 (Claude Code)", evidenceCLI)
-}
-
-// expectTested asserts one version string inside the checked range runs without
-// a warning (VR-08).
-func expectTested(t *testing.T, output, wantVersion string) {
-	t.Helper()
-	version, tested, warning := versionVerdict(output)
-	if !tested || warning != "" || version != wantVersion {
-		t.Fatalf("verdict = %q tested=%v warning=%q, want %q tested", version, tested, warning, wantVersion)
-	}
-}
-
-func TestUnrecognizableVersionRunsUnverified(t *testing.T) {
-	t.Parallel()
-	version, tested, warning := versionVerdict("totally unexpected output")
-	if version != "" || tested || warning == "" {
-		t.Fatalf("verdict = %q tested=%v warning=%q, want empty and unverified", version, tested, warning)
+	if report.Version != futureCLI {
+		t.Fatalf("probe version = %q, want %s reported as is", report.Version, futureCLI)
 	}
 }

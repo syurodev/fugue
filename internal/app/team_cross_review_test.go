@@ -37,7 +37,7 @@ type crossReviewStartCall struct {
 }
 
 func (a *crossReviewFakeAdapter) Probe(context.Context, vendor.AccountHome) (vendor.Probe, error) {
-	return vendor.Probe{Path: "/bin/fake", Version: "1.0.0", VersionTested: true, Login: vendor.LoginActive}, nil
+	return vendor.Probe{Path: "/bin/fake", Version: "1.0.0", Login: vendor.LoginActive}, nil
 }
 
 func (a *crossReviewFakeAdapter) Capability() vendor.Capability {

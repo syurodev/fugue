@@ -33,7 +33,7 @@ const (
 	fakeFrameTooLargeConfigDir           = "/session/frame-too-large"
 	fakeCheckEnvConfigDir                = "/session/check-env"
 	fakePrintArgvConfigDir               = "/session/print-argv"
-	fakeUntestedVersionConfigDir         = "/session/untested-version"
+	fakeFutureVersionConfigDir           = "/session/future-version"
 	fakeNeverReadStdinConfigDir          = "/session/never-read-stdin"
 	fakeContinuousOutputConfigDir        = "/session/continuous-output"
 	fakeCrashConfigDir                   = "/session/crash"
@@ -50,6 +50,7 @@ const (
 	fakeAuthHangConfigDir                = "/auth/hang"
 	fixtureCLI                           = "2.1.319"
 	evidenceCLI                          = "2.1.331"
+	futureCLI                            = "99.0.0"
 )
 
 // writeOut writes the fake CLI's stdout, exiting on failure like a real CLI
@@ -109,6 +110,10 @@ func runFakeClaude() {
 	}
 	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeFloodConfigDir) {
 		floodOut()
+		return
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeFutureVersionConfigDir) {
+		writeOut(futureCLI + " (Claude Code)\n")
 		return
 	}
 	writeOut(fixtureCLI + " (Claude Code)\n")
@@ -256,8 +261,8 @@ func fakeInitJSON() string {
 
 func fakeInitJSONFor(sessionID string) string {
 	version := fixtureCLI
-	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeUntestedVersionConfigDir) {
-		version = "2.1.999"
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeFutureVersionConfigDir) {
+		version = futureCLI
 	}
 	return fmt.Sprintf(`{"type":"system","subtype":"init","session_id":"%s","tools":["Bash","Edit","Read","Task","Write"],"claude_code_version":"%s","model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["clear","compact"],"terminal_slash_commands":[]}`+"\n", sessionID, version)
 }

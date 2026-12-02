@@ -35,41 +35,19 @@ func TestParseAndCompareVersion(t *testing.T) {
 	}
 }
 
-func TestVersionRangeAndVerdict(t *testing.T) {
+func TestFormatVersionReadsAnyVersionAndNeverJudgesIt(t *testing.T) {
 	t.Parallel()
-	rng := vendor.VersionRange{
-		Min: vendor.Version{Major: 0, Minor: 167, Patch: 0},
-		Max: vendor.Version{Major: 0, Minor: 167, Patch: 999999},
-	}
-	if !rng.Contains(vendor.Version{Major: 0, Minor: 167, Patch: 5}) {
-		t.Fatal("expected 0.167.5 to be in 0.167.x")
-	}
-	for _, out := range []vendor.Version{{Major: 0, Minor: 166, Patch: 9}, {Major: 0, Minor: 168, Patch: 0}, {Major: 1, Minor: 0, Patch: 0}} {
-		if rng.Contains(out) {
-			t.Fatalf("unexpected version %v in 0.167.x", out)
+	for in, want := range map[string]string{
+		"codex-cli 0.167.0":     "0.167.0",
+		"codex-cli 99.0.0":      "99.0.0",
+		"2.1.334 (Claude Code)": "2.1.334",
+		"1.5.22":                "1.5.22",
+		"unrecognized":          "",
+		"":                      "",
+	} {
+		if got := vendor.FormatVersion(in); got != want {
+			t.Errorf("FormatVersion(%q) = %q, want %q", in, got, want)
 		}
-	}
-	if got := rng.String(); got != "0.167.0..0.167.999999" {
-		t.Fatalf("rng.String() = %q, want 0.167.0..0.167.999999", got)
-	}
-	rng.Label = "0.167.x"
-	if got := rng.String(); got != "0.167.x" {
-		t.Fatalf("labeled rng.String() = %q, want 0.167.x", got)
-	}
-	exact := vendor.VersionRange{Min: vendor.Version{Major: 2, Minor: 1, Patch: 319}, Max: vendor.Version{Major: 2, Minor: 1, Patch: 319}}
-	if got := exact.String(); got != "2.1.319..2.1.319" {
-		t.Fatalf("exact.String() = %q, want 2.1.319..2.1.319", got)
-	}
-	assertVerdict(t, "codex-cli 0.167.0", rng, "0.167.0", true, false)
-	assertVerdict(t, "codex-cli 0.168.0", rng, "0.168.0", false, true)
-	assertVerdict(t, "unrecognized", rng, "", false, true)
-}
-
-func assertVerdict(t *testing.T, raw string, rng vendor.VersionRange, wantVer string, wantTested, wantWarn bool) {
-	t.Helper()
-	ver, tested, warn := vendor.VersionVerdict("codex", raw, rng)
-	if ver != wantVer || tested != wantTested || (warn != "") != wantWarn {
-		t.Fatalf("VersionVerdict(%q) = (%q, %v, %q), want (%q, %v, warn=%v)", raw, ver, tested, warn, wantVer, wantTested, wantWarn)
 	}
 }
 

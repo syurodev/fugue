@@ -17,33 +17,12 @@ func (s *VendorService) log() *slog.Logger {
 }
 
 func (s *VendorService) logProbeResult(ctx context.Context, name string, probe *vendor.Probe) {
-	logger := s.log()
-	logger.InfoContext(ctx, "vendor probe completed",
+	s.log().InfoContext(ctx, "vendor probe completed",
 		"vendor", name,
 		"version", probe.Version,
-		"in_range", probe.VersionTested,
 		"login", string(probe.Login),
 		"capability", probe.Capability,
 	)
-	if probe.VersionTested {
-		return
-	}
-	s.warnedMu.Lock()
-	if s.warnedVersion == nil {
-		s.warnedVersion = make(map[string]string)
-	}
-	alreadyWarned := s.warnedVersion[name] == probe.Version
-	if !alreadyWarned {
-		s.warnedVersion[name] = probe.Version
-	}
-	s.warnedMu.Unlock()
-	if !alreadyWarned {
-		logger.WarnContext(ctx, "vendor CLI version is outside the tested range",
-			"vendor", name,
-			"version", probe.Version,
-			"range", probe.TestedRange,
-		)
-	}
 }
 
 func (a *vendorSessionActor) logSessionStart(ctx context.Context, mode string) {

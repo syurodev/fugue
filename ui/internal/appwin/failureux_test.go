@@ -53,15 +53,15 @@ func TestFailureUXProbeCarriesIntoBanners(t *testing.T) {
 		probe client.VendorProbe
 		want  wantBanner
 	}{
-		"untested version stays quiet": {
-			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: "1.0.5", VersionWarning: "tested range is 2.1.300..2.1.400"},
+		"an old version stays quiet": {
+			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: "1.0.5", Login: client.AccountLoginLoggedIn},
 		},
 		"signed-out CLI offers the accounts route": {
-			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: fakeProbedVersion, VersionTested: true, Login: client.AccountLoginLoggedOut},
+			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: fakeProbedVersion, Login: client.AccountLoginLoggedOut},
 			want:  wantBanner{title: "claude is not signed in", action: "Open Accounts", dismissible: true, contains: "Accounts"},
 		},
 		"healthy probe stays quiet": {
-			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: fakeProbedVersion, VersionTested: true, Login: client.AccountLoginLoggedIn},
+			probe: client.VendorProbe{Vendor: client.VendorClaude, Version: fakeProbedVersion, Login: client.AccountLoginLoggedIn},
 		},
 	}
 	for name, tc := range table {
@@ -101,7 +101,7 @@ func TestFailureUXDismissalPinsToTheAnswer(t *testing.T) {
 	t.Parallel()
 	sc, _ := newTestScreens(t)
 	f := newFailureUX()
-	f.applyProbe([]client.VendorProbe{{Vendor: client.VendorClaude, Version: fakeProbedVersion, VersionTested: true, Login: client.AccountLoginLoggedOut}}, nil)
+	f.applyProbe([]client.VendorProbe{{Vendor: client.VendorClaude, Version: fakeProbedVersion, Login: client.AccountLoginLoggedOut}}, nil)
 	specs := f.specs(hostconn.StateConnected, "", "", false, session.Session{})
 	for _, spec := range specs {
 		if spec.title == "claude is not signed in" {

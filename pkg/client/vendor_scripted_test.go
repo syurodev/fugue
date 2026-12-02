@@ -315,8 +315,7 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 	t.Parallel()
 	fake := &vendorFake{probe: &vendorsv1.ProbeVendorsResponse{
 		Probes: []*vendorsv1.VendorProbe{{
-			Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, Version: "2.1.319", VersionTested: true,
-			VersionWarning: "untested", Login: "logged_in",
+			Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, Version: "2.1.319", Login: "logged_in",
 			Capability: &vendorsv1.Capability{
 				PerRequestApproval: true, Interrupt: true, Steer: true, Resume: true,
 				PartialDeltas: true, VendorSlashCommands: true, ModelList: true, Effort: true,
@@ -334,8 +333,8 @@ func TestProbeVendorsMapsTheCapability(t *testing.T) {
 		t.Fatalf("probes = %+v, want one", probes)
 	}
 	probe := probes[0]
-	if probe.Vendor != client.VendorClaude || probe.Version != "2.1.319" || !probe.VersionTested ||
-		probe.VersionWarning != "untested" || probe.Login != "logged_in" {
+	if probe.Vendor != client.VendorClaude || probe.Version != "2.1.319" ||
+		probe.Login != "logged_in" {
 		t.Fatalf("probe = %+v, want the probed identity", probe)
 	}
 	want := client.Capability{

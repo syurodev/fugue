@@ -1,8 +1,8 @@
 package codex
 
 // The adapter entry point and the probe: run the CLI's own --version once
-// under the §8 environment allowlist, classify the version against the tested
-// range, and report the capability contract. The probe never reads vendor
+// under the §8 environment allowlist, read the version, and report the
+// capability contract. The probe never reads vendor
 // credential files (VR-03) and never guesses a login state (VR-08).
 
 import (
@@ -104,7 +104,7 @@ func NewAdapter(hostEnv []string, opts ...Option) *Adapter {
 }
 
 // Probe runs `codex --version` and `codex login status` once each and reports
-// the version verdict, the login state the CLI states and the capability.
+// the version, the login state the CLI states and the capability.
 // Fugue does not read the CLI's credential store (VR-03).
 func (a *Adapter) Probe(ctx context.Context, home vendor.AccountHome) (vendor.Probe, error) {
 	path, err := vendor.ResolveBinary(DefaultBinary, a.Binary)
@@ -115,19 +115,16 @@ func (a *Adapter) Probe(ctx context.Context, home vendor.AccountHome) (vendor.Pr
 	if err != nil {
 		return vendor.Probe{}, errcode.Wrap(errcode.CodeOf(err), "run codex version command", err)
 	}
-	version, tested, warning := versionVerdict(output)
+	version := vendor.FormatVersion(output)
 	login, err := a.probeLogin(ctx, path, home)
 	if err != nil {
 		return vendor.Probe{}, err
 	}
 	return vendor.Probe{
-		Path:           path,
-		Version:        version,
-		VersionTested:  tested,
-		VersionWarning: warning,
-		TestedRange:    checkedRange().String(),
-		Login:          login,
-		Capability:     Capability(),
+		Path:       path,
+		Version:    version,
+		Login:      login,
+		Capability: Capability(),
 	}, nil
 }
 

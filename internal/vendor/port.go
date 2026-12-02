@@ -58,18 +58,15 @@ type Capability struct {
 	Mode ModeCapability
 }
 
-// Probe reports what a probe learned: the CLI version, whether it lies inside
-// the adapter's tested range (VR-08), the login state and the capability. Path
+// Probe reports what a probe learned: the CLI version (shown and logged, never
+// judged: VR-08), the login state and the capability. Path
 // is the absolute path of the binary the probe ran, so the session spawn runs
 // the very file that was probed instead of resolving the name again.
 type Probe struct {
-	Path           string
-	Version        string
-	VersionTested  bool
-	VersionWarning string
-	TestedRange    string
-	Login          LoginState
-	Capability     Capability
+	Path       string
+	Version    string
+	Login      LoginState
+	Capability Capability
 }
 
 // AccountHome names the vendor account to run: the vendor's default home when
@@ -217,8 +214,8 @@ func ProcessExitStatus(p *process.Process) ExitStatus {
 // adapter never writes storage; it reports to the session actor, the only
 // writer.
 type Adapter interface {
-	// Probe runs the vendor's own version probe: version, tested range verdict,
-	// login state and capability. It never reads vendor credential files.
+	// Probe runs the vendor's own version probe: version, login state and
+	// capability. It never reads vendor credential files.
 	Probe(ctx context.Context, home AccountHome) (Probe, error)
 	// Start spawns one session process and returns its Session.
 	Start(ctx context.Context, spec *StartSpec) (Session, error)

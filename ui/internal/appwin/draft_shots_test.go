@@ -62,8 +62,8 @@ func buildDraftShotScreens(t *testing.T, scene string) *screens {
 	sc := buildShotScreens(t, "")
 	sc.applyConnectionUpdate(hostconn.StateConnected, "")
 	sc.composer.applyProbeResult([]client.VendorProbe{
-		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, VersionTested: true, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true, Interrupt: true, ImageInput: true, FileInput: true}},
-		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, VersionTested: true, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
+		{Vendor: client.VendorClaude, Version: draftTestClaudeVersion, Login: client.AccountLoginLoggedIn, Capability: client.Capability{Effort: true, Interrupt: true, ImageInput: true, FileInput: true}},
+		{Vendor: client.VendorCodex, Version: draftTestCodexVersion, Login: client.AccountLoginLoggedOut, Capability: client.Capability{Effort: false}},
 	}, nil)
 	sc.workspaces.ApplyDetail(&workspace.Detail{
 		ID: "w1", Name: "fsap", ConfigHash: "hash-fsap", ConfigRevision: 2,

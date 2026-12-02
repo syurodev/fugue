@@ -244,7 +244,6 @@ func assertRequiredRuntimeLogs(t *testing.T, rawLogs, sessionID string) {
 	t.Helper()
 	requiredMsgs := []string{
 		"vendor probe completed",
-		"vendor CLI version is outside the tested range",
 		"vendor session started",
 		"vendor session stopped",
 		"vendor process spawned",

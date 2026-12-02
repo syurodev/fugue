@@ -23,7 +23,7 @@ const (
 	fakeFailConfigDir            = "/probe/fail"
 	fakeHangConfigDir            = "/probe/hang"
 	fakeFloodConfigDir           = "/probe/flood"
-	fakeUntestedVersionConfigDir = "/probe/untested-version"
+	fakeFutureVersionConfigDir   = "/probe/future-version"
 	fakeNoInitConfigDir          = "/session/no-init"
 	fakeIgnoreInterruptConfigDir = "/session/ignore-interrupt"
 	fakeFrameTooLargeConfigDir   = "/session/frame-too-large"
@@ -40,7 +40,7 @@ const (
 	fakeListingHangConfigDir     = "/listing/hang"
 	fakeListingRecordPrefix      = "/listing/record:"
 	fixtureCLI                   = "0.167.0"
-	untestedCLI                  = "0.168.0"
+	futureCLI                    = "99.0.0"
 )
 
 func writeOut(s string) {
@@ -95,8 +95,8 @@ func runFakeCodexVersion() {
 		floodOut()
 		return
 	}
-	if envHasPrefix("CODEX_HOME=" + fakeUntestedVersionConfigDir) {
-		writeOut("codex-cli " + untestedCLI + "\n")
+	if envHasPrefix("CODEX_HOME=" + fakeFutureVersionConfigDir) {
+		writeOut("codex-cli " + futureCLI + "\n")
 		return
 	}
 	writeOut("codex-cli " + fixtureCLI + "\n")
@@ -274,8 +274,8 @@ func handleFakeAppServerMessage(home string, msg *wireMessage) {
 	switch msg.Method {
 	case MethodInitialize:
 		ver := fixtureCLI
-		if home == fakeUntestedVersionConfigDir {
-			ver = untestedCLI
+		if home == fakeFutureVersionConfigDir {
+			ver = futureCLI
 		}
 		writeOut(fmt.Sprintf(`{"id":%s,"result":{"userAgent":"codex_cli_rs/%s (Linux; x86_64) terminal","codexHome":"/home/REDACTED/.codex","platformFamily":"unix","platformOs":"linux"}}`+"\n", id, ver))
 	case MethodInitialized:

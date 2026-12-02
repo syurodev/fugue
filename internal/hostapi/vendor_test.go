@@ -205,7 +205,7 @@ func assertFakeVendorProbe(t *testing.T, v *vendorHost) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := probe.Msg.Probes; len(got) != 1 || got[0].Version != fakeVendorVersion || !got[0].VersionTested || !got[0].Capability.Steer {
+	if got := probe.Msg.Probes; len(got) != 1 || got[0].Version != fakeVendorVersion || !got[0].Capability.Steer {
 		t.Fatalf("probe = %+v", got)
 	}
 }

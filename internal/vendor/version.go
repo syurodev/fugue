@@ -16,39 +16,6 @@ type Version struct {
 	Major, Minor, Patch int
 }
 
-// VersionRange is an inclusive numeric range with an optional human-readable label.
-type VersionRange struct {
-	Min, Max Version
-	Label    string
-}
-
-// Contains reports whether v lies inside the range.
-func (r VersionRange) Contains(v Version) bool {
-	return CompareVersions(v, r.Min) >= 0 && CompareVersions(v, r.Max) <= 0
-}
-
-// String renders the range for warnings and tests.
-func (r VersionRange) String() string {
-	if r.Label != "" {
-		return r.Label
-	}
-	return fmt.Sprintf("%d.%d.%d..%d.%d.%d",
-		r.Min.Major, r.Min.Minor, r.Min.Patch, r.Max.Major, r.Max.Minor, r.Max.Patch)
-}
-
-// CompareVersions returns -1 when a < b, 0 when a == b, and +1 when a > b.
-func CompareVersions(a, b Version) int {
-	for _, pair := range [][2]int{{a.Major, b.Major}, {a.Minor, b.Minor}, {a.Patch, b.Patch}} {
-		if pair[0] != pair[1] {
-			if pair[0] < pair[1] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
-
 // ParseVersion reads the numeric version out of strings like
 // "2.1.319 (Claude Code)", "codex-cli 0.167.0", or a bare "2.1.319-beta.1".
 func ParseVersion(s string) (Version, bool) {
@@ -75,16 +42,13 @@ func ParseVersion(s string) (Version, bool) {
 	return Version{Major: nums[0], Minor: nums[1], Patch: nums[2]}, true
 }
 
-// VersionVerdict classifies one version string: the parsed version, whether it
-// is inside the tested range, and the warning to surface when it is not.
-func VersionVerdict(vendorName, output string, r VersionRange) (version string, tested bool, warning string) {
+// FormatVersion renders the numeric version out of a CLI's version output as
+// "major.minor.patch", or "" when the output has no recognizable version. The
+// probe shows and logs it; no version decides whether the CLI may run.
+func FormatVersion(output string) string {
 	v, ok := ParseVersion(output)
 	if !ok {
-		return "", false, "the CLI did not report a recognizable version; it runs unverified"
+		return ""
 	}
-	version = fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
-	if r.Contains(v) {
-		return version, true, ""
-	}
-	return version, false, fmt.Sprintf("%s %s is outside the tested range %s; it runs unverified", vendorName, version, r)
+	return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
 }

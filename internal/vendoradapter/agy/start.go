@@ -345,12 +345,6 @@ func (s *Session) runInitializeHandshake(
 		s.cleanupStartup(ctx)
 		return HandshakeCapabilities{}, errcode.New(errcode.Internal, "agy handshake returned unsupported protocol version")
 	}
-	if initResp.AgentInfo != nil && initResp.AgentInfo.Version != "" {
-		_, tested, warning := versionVerdict(initResp.AgentInfo.Version)
-		if !tested && warning != "" {
-			slog.WarnContext(ctx, warning, "session_id", s.sessionID, "version", initResp.AgentInfo.Version)
-		}
-	}
 	return initResp.CapabilitiesSummary(), nil
 }
 

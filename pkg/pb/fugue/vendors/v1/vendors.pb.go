@@ -410,11 +410,17 @@ func (x *PermissionModeOption) GetAutoApproves() bool {
 // VendorProbe is what one vendor probe learned. It never carries a path or
 // credential material.
 type VendorProbe struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Vendor         Vendor                 `protobuf:"varint,1,opt,name=vendor,proto3,enum=fugue.vendors.v1.Vendor" json:"vendor,omitempty"`
-	Version        string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	VersionTested  bool                   `protobuf:"varint,3,opt,name=version_tested,json=versionTested,proto3" json:"version_tested,omitempty"`
-	VersionWarning string                 `protobuf:"bytes,4,opt,name=version_warning,json=versionWarning,proto3" json:"version_warning,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Vendor  Vendor                 `protobuf:"varint,1,opt,name=vendor,proto3,enum=fugue.vendors.v1.Vendor" json:"vendor,omitempty"`
+	Version string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// version_tested and version_warning: unused since FUG-158 (vendor-runtime
+	// VR-08 v0.14); never set. The numbers stay because buf breaking (FILE)
+	// rejects removing a field.
+	//
+	// Deprecated: Marked as deprecated in fugue/vendors/v1/vendors.proto.
+	VersionTested bool `protobuf:"varint,3,opt,name=version_tested,json=versionTested,proto3" json:"version_tested,omitempty"`
+	// Deprecated: Marked as deprecated in fugue/vendors/v1/vendors.proto.
+	VersionWarning string `protobuf:"bytes,4,opt,name=version_warning,json=versionWarning,proto3" json:"version_warning,omitempty"`
 	// login is "unknown", "logged_in" or "logged_out".
 	Login      string      `protobuf:"bytes,5,opt,name=login,proto3" json:"login,omitempty"`
 	Capability *Capability `protobuf:"bytes,6,opt,name=capability,proto3" json:"capability,omitempty"`
@@ -470,6 +476,7 @@ func (x *VendorProbe) GetVersion() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in fugue/vendors/v1/vendors.proto.
 func (x *VendorProbe) GetVersionTested() bool {
 	if x != nil {
 		return x.VersionTested
@@ -477,6 +484,7 @@ func (x *VendorProbe) GetVersionTested() bool {
 	return false
 }
 
+// Deprecated: Marked as deprecated in fugue/vendors/v1/vendors.proto.
 func (x *VendorProbe) GetVersionWarning() string {
 	if x != nil {
 		return x.VersionWarning
@@ -2203,12 +2211,12 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x14PermissionModeOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12#\n" +
-	"\rauto_approves\x18\x03 \x01(\bR\fautoApproves\"\x97\x02\n" +
+	"\rauto_approves\x18\x03 \x01(\bR\fautoApproves\"\x9f\x02\n" +
 	"\vVendorProbe\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\x12%\n" +
-	"\x0eversion_tested\x18\x03 \x01(\bR\rversionTested\x12'\n" +
-	"\x0fversion_warning\x18\x04 \x01(\tR\x0eversionWarning\x12\x14\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12)\n" +
+	"\x0eversion_tested\x18\x03 \x01(\bB\x02\x18\x01R\rversionTested\x12+\n" +
+	"\x0fversion_warning\x18\x04 \x01(\tB\x02\x18\x01R\x0eversionWarning\x12\x14\n" +
 	"\x05login\x18\x05 \x01(\tR\x05login\x12<\n" +
 	"\n" +
 	"capability\x18\x06 \x01(\v2\x1c.fugue.vendors.v1.CapabilityR\n" +
