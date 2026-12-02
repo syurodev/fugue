@@ -6,7 +6,13 @@ import { routeTopicUpdate, transcriptDeltaTopic, transcriptTopic } from "./topic
 
 function setup() {
   const store = createLiveStore();
-  const hooks = { transcriptSnapshotApplied: vi.fn(), interactionsResynced: vi.fn(), decodeFailed: vi.fn() };
+  const hooks = {
+    transcriptSnapshotApplied: vi.fn(),
+    interactionsResynced: vi.fn(),
+    vendorSessionsChanged: vi.fn(),
+    workspacesChanged: vi.fn(),
+    decodeFailed: vi.fn(),
+  };
   return { store, hooks, route: (update: TopicUpdate) => routeTopicUpdate(update, store, hooks) };
 }
 

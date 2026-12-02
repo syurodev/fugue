@@ -1,6 +1,7 @@
 // Turns the connection manager's topic updates into live-store actions. It
-// knows the three topic families the data layer reads: `interaction`,
-// `transcript:<session>` and `transcript-delta:<session>`. Updates arrive in
+// knows the topic families the data layer reads: `interaction`,
+// `transcript:<session>`, `transcript-delta:<session>`, and the change signals
+// `vendor-sessions` and `workspaces`. Updates arrive in
 // stream order; the models drop anything at or below the sequence they hold.
 
 import { fromBinary } from "@bufbuild/protobuf";
@@ -16,6 +17,8 @@ import type { LiveStore } from "./liveStore";
 import { deltaFromProto, itemFromProto, pendingFromJson, snapshotFromProto, stateFromProto, type WireJsonPending } from "./mappers";
 
 export const TOPIC_INTERACTION = "interaction";
+export const TOPIC_VENDOR_SESSIONS = "vendor-sessions";
+export const TOPIC_WORKSPACES = "workspaces";
 export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 
@@ -34,6 +37,10 @@ export interface RouterHooks {
   transcriptSnapshotApplied(session: string): void;
   /** The `interaction` state was replaced or dropped: the unary read should run again. */
   interactionsResynced(): void;
+  /** The `vendor-sessions` topic spoke (snapshot, created, state changed or resync): the session list is stale. */
+  vendorSessionsChanged(): void;
+  /** The `workspaces` topic spoke: the workspace list and the workspaces read so far are stale. */
+  workspacesChanged(): void;
   /** An update could not be decoded; it was skipped. */
   decodeFailed(topic: string, error: unknown): void;
 }
@@ -44,6 +51,9 @@ const parseJson = <T>(bytes: Uint8Array): T => JSON.parse(text.decode(bytes)) as
 export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: RouterHooks): void {
   try {
     if (update.topic === TOPIC_INTERACTION) routeInteraction(update, store, hooks);
+    // These two topics only say "read again": the unary reads carry the full records, so no payload is decoded.
+    else if (update.topic === TOPIC_VENDOR_SESSIONS) hooks.vendorSessionsChanged();
+    else if (update.topic === TOPIC_WORKSPACES) hooks.workspacesChanged();
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT_DELTA)) routeDelta(update, store, update.topic.slice(TOPIC_TRANSCRIPT_DELTA.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {

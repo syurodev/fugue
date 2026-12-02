@@ -1,6 +1,7 @@
 import { Bot, ChevronDown, ChevronRight, FolderGit2, PanelLeftClose, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Badge, Button, cn, IconButton, SidebarItem, SidebarSection, SidebarShell, TextField, Tooltip } from "../../kit";
+import { Badge, Banner, Button, cn, EmptyState, IconButton, SidebarItem, SidebarSection, SidebarShell, Skeleton, TextField, Tooltip } from "../../kit";
+import type { FrameDataStatus } from "./frameData";
 import type { SessionItem, SessionStatus, WorkspaceItem } from "./types";
 
 export interface SidebarProps {
@@ -8,8 +9,10 @@ export interface SidebarProps {
   readonly workspaces: readonly WorkspaceItem[];
   readonly sessions: readonly SessionItem[];
   readonly activeSessionId?: string;
+  readonly status?: FrameDataStatus;
   readonly onCollapse: () => void;
-  readonly onSelectSession: (session: SessionItem) => void;
+  /** `newSlot` is set when the user held Ctrl or Cmd: open the session beside the others. */
+  readonly onSelectSession: (session: SessionItem, options: { readonly newSlot: boolean }) => void;
   readonly onNewSession: (workspaceId?: string) => void;
 }
 
@@ -21,7 +24,7 @@ const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotC
   failed: { label: "failed", dotClass: "bg-status-danger" },
 };
 
-export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
+export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, status, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
@@ -30,7 +33,8 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
   const groupedWorkspaces = useMemo(() => {
     return workspaces
       .map((ws) => {
-        const wsMatches = normalizedQuery.length > 0 && (ws.name.toLowerCase().includes(normalizedQuery) || ws.branch.toLowerCase().includes(normalizedQuery));
+        const wsMatches =
+          normalizedQuery.length > 0 && (ws.name.toLowerCase().includes(normalizedQuery) || (ws.branch ?? "").toLowerCase().includes(normalizedQuery));
         const wsSessions = sessions.filter((s) => {
           if (s.workspaceId !== ws.id) return false;
           if (!normalizedQuery || wsMatches) return true;
@@ -66,7 +70,7 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
                 size="xs"
                 variant="ghost"
                 label="New session"
-                onClick={() => onNewSession(workspaces[0]?.id)}
+                onClick={() => onNewSession()}
                 icon={<Plus className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
               />
             </Tooltip>
@@ -89,7 +93,7 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
             variant="secondary"
             className="w-full justify-start"
             icon={<Plus className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
-            onClick={() => onNewSession(workspaces[0]?.id)}
+            onClick={() => onNewSession()}
           >
             New session
           </Button>
@@ -98,7 +102,23 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
         </>
       }
     >
-      {groupedWorkspaces.length === 0 ? (
+      {status?.loading ? (
+        <SidebarSkeleton />
+      ) : status?.error ? (
+        <Banner
+          kind="danger"
+          message={`Could not read workspaces and sessions: ${status.error}`}
+          actionLabel={status.onRetry ? "Retry" : undefined}
+          onAction={status.onRetry}
+        />
+      ) : workspaces.length === 0 ? (
+        <EmptyState
+          testId="sidebar-no-workspaces"
+          icon={<FolderGit2 className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
+          title="No workspaces yet"
+          description="Workspaces appear here once the host has one."
+        />
+      ) : groupedWorkspaces.length === 0 ? (
         <div className="flex flex-col items-center gap-3 px-3 py-6 text-center">
           <p className="text-small text-fg-muted">No matching workspaces or sessions.</p>
           {normalizedQuery ? (
@@ -131,9 +151,11 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
               }
               actions={
                 <div className="group flex items-center gap-0.5">
-                  <Badge variant="env" env={workspace.env} className="max-w-[92px] truncate px-1.5 py-0 text-caption">
-                    {workspace.branch}
-                  </Badge>
+                  {workspace.env && workspace.branch ? (
+                    <Badge variant="env" env={workspace.env} className="max-w-[92px] truncate px-1.5 py-0 text-caption">
+                      {workspace.branch}
+                    </Badge>
+                  ) : null}
                   <IconButton
                     size="xs"
                     variant="ghost"
@@ -154,7 +176,7 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
                       <SidebarItem
                         key={session.id}
                         selected={session.id === activeSessionId}
-                        onClick={() => onSelectSession(session)}
+                        onClick={(event) => onSelectSession(session, { newSlot: event.metaKey || event.ctrlKey })}
                         icon={<Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
                         label={session.title}
                         secondary={
@@ -180,5 +202,19 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, onCo
         })
       )}
     </SidebarShell>
+  );
+}
+
+function SidebarSkeleton() {
+  return (
+    <div data-testid="sidebar-loading" role="status" aria-label="Loading workspaces and sessions" className="flex flex-col gap-3 py-1">
+      {[0, 1].map((group) => (
+        <div key={group} className="flex flex-col gap-1.5">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+        </div>
+      ))}
+    </div>
   );
 }

@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import type { VendorSessionVM } from "./composerTypes";
+import { deriveFrameSessions, deriveFrameWorkspaces, sessionStatus } from "./frameModel";
+import type { PendingInteractionVM } from "./types";
+
+const request = (requestId: string, sessionId: string): PendingInteractionVM => ({ requestId, sessionId }) as PendingInteractionVM;
+
+const session = (id: string, over: Partial<VendorSessionVM> = {}): VendorSessionVM => ({
+  sessionId: id,
+  vendor: "claude",
+  state: "ready",
+  waitingReason: "",
+  workspaceId: "ws1",
+  rootName: "desktop",
+  model: "claude-sonnet-4-6",
+  effort: "",
+  permissionMode: "",
+  pendingPermissionMode: "",
+  availablePermissionModes: [],
+  createdAt: "2026-12-01T00:00:00Z",
+  updatedAt: "2026-12-01T00:00:00Z",
+  ...over,
+});
+
+describe("session status from the host's own data", () => {
+  it.each([
+    ["ready", "ready"],
+    ["running", "running"],
+    ["starting", "running"],
+    ["awaiting_approval", "needs_approval"],
+    ["waiting", "waiting"],
+    ["detached", "ready"],
+    ["closed", "ready"],
+  ] as const)("maps the host state %s to %s", (state, status) => {
+    expect(sessionStatus(session("s", { state }), 0).status).toBe(status);
+  });
+
+  it("says why a session waits, in words, and keeps an unknown reason as the host sent it", () => {
+    expect(sessionStatus(session("s", { state: "waiting", waitingReason: "vault_locked" }), 0)).toEqual({ status: "waiting", detail: "vault locked" });
+    expect(sessionStatus(session("s", { state: "waiting", waitingReason: "new_reason" }), 0).detail).toBe("new_reason");
+  });
+
+  it("shows a closed or detached session as such instead of guessing it is fine", () => {
+    expect(sessionStatus(session("s", { state: "closed" }), 0)).toEqual({ status: "ready", detail: "closed" });
+  });
+
+  it("needs approval while a request of the session is pending, even when the host says running", () => {
+    expect(sessionStatus(session("s", { state: "running" }), 2)).toEqual({ status: "needs_approval", detail: "2 requests" });
+  });
+
+  it("never reports failed: the host has no failed session state", () => {
+    for (const state of ["ready", "running", "starting", "awaiting_approval", "waiting", "detached", "closed", "unknown"]) {
+      expect(sessionStatus(session("s", { state }), 0).status).not.toBe("failed");
+    }
+  });
+});
+
+describe("frame sessions", () => {
+  it("sorts newest activity first and counts pending requests per session", () => {
+    const sessions = [
+      session("old", { updatedAt: "2026-11-01T00:00:00Z" }),
+      session("new", { updatedAt: "2026-12-02T00:00:00Z", state: "running" }),
+      session("mid", { updatedAt: "2026-11-20T00:00:00Z", workspaceId: "ws2" }),
+    ];
+    const out = deriveFrameSessions(sessions, [request("r1", "mid"), request("r2", "mid"), request("r3", "other")]);
+    expect(out.map((s) => s.id)).toEqual(["new", "mid", "old"]);
+    expect(out.find((s) => s.id === "mid")).toMatchObject({ workspaceId: "ws2", status: "needs_approval", pendingCount: 2 });
+    expect(out.find((s) => s.id === "new")).toMatchObject({ status: "running" });
+    expect(out.find((s) => s.id === "new")?.pendingCount).toBeUndefined();
+  });
+
+  it("sorts a session with no usable time last and titles it from vendor and root", () => {
+    const out = deriveFrameSessions([session("a", { updatedAt: "" }), session("b", { vendor: "codex", rootName: "core" })], []);
+    expect(out.map((s) => s.id)).toEqual(["b", "a"]);
+    expect(out[0]?.title).toBe("Codex · core");
+    expect(out[0]?.vendor).toBe("codex");
+  });
+
+  it("keeps the workspaces the host listed, in order", () => {
+    expect(
+      deriveFrameWorkspaces([
+        { id: "b", name: "B" },
+        { id: "a", name: "A" },
+      ]),
+    ).toEqual([
+      { id: "b", name: "B" },
+      { id: "a", name: "A" },
+    ]);
+  });
+});

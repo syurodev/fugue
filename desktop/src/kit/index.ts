@@ -88,6 +88,7 @@ export {
 } from "./SlotContainer";
 export { Spinner, type SpinnerProps } from "./Spinner";
 export { Switch, type SwitchProps, type SwitchStatus } from "./Switch";
+export { Skeleton } from "./skeleton";
 export { Tabs, TabsList, type TabsListProps, TabsPanel, type TabsPanelProps, type TabsProps, TabsTab, type TabsTabProps, type TabsVariant } from "./Tabs";
 export { Input, type InputProps, TextField, type TextFieldProps, type TextFieldVariant } from "./TextField";
 export { Tooltip, type TooltipProps, TooltipProvider, type TooltipProviderProps } from "./Tooltip";

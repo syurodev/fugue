@@ -1,0 +1,135 @@
+// The window's layout as the document the host stores (desktop-app §5.3,
+// host-api §5.2): versioned JSON that holds kinds and object ids only, never
+// titles or content. The host checks the envelope (`schema_version`, size) and
+// stores the rest verbatim, so a layout change never touches the Host API.
+//
+// Reading is forgiving: text that is not a layout of a version this app knows
+// gives null, and the caller starts from its default. Writing never saves a
+// draft session (§5.7): a draft slot is saved as an empty slot.
+
+import type { SlotKind, SlotPane } from "../slot";
+import type { SlotGridState } from "./types";
+
+export const LAYOUT_SCHEMA_VERSION = 1;
+
+const MAX_COLUMNS = 3;
+const MAX_ROWS = 2;
+const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "accounts", "vault", "settings", "empty"]);
+
+interface SlotDoc {
+  readonly kind: SlotKind;
+  readonly session_id?: string;
+  readonly workspace_id?: string;
+}
+
+interface ColumnDoc {
+  readonly weight: number;
+  readonly slots: readonly SlotDoc[];
+}
+
+export interface LayoutDocument {
+  readonly schema_version: number;
+  readonly columns: readonly ColumnDoc[];
+  /** Index of the active slot in column-then-row order. */
+  readonly active: number;
+  /** Index of the slot filling the grid, or null. */
+  readonly maximized: number | null;
+}
+
+/** The titles a restored slot starts with; a session slot takes its real title from the session list. */
+export const SLOT_KIND_TITLES: Readonly<Record<SlotKind, string>> = {
+  session: "Session",
+  inbox: "Approvals Inbox",
+  tasks: "Workitems & Tasks",
+  accounts: "Accounts & Quota",
+  vault: "Vault & Secrets",
+  settings: "Settings",
+  empty: "Empty slot",
+};
+
+const EMPTY_SUBTITLE = "Select a session or view";
+
+function slotDoc(pane: SlotPane): SlotDoc {
+  if (pane.kind === "session" && pane.sessionId === undefined) return { kind: "empty" };
+  if (pane.kind === "session") return { kind: "session", session_id: pane.sessionId, ...(pane.workspaceId ? { workspace_id: pane.workspaceId } : {}) };
+  return { kind: pane.kind };
+}
+
+/** The layout of a grid as JSON text. Drafts are left out. */
+export function encodeLayout(state: SlotGridState): string {
+  const flat = state.columns.flatMap((c) => c.slots);
+  const indexOf = (id: string | null): number | null => {
+    if (id === null) return null;
+    const i = flat.findIndex((p) => p.id === id);
+    return i < 0 ? null : i;
+  };
+  const doc: LayoutDocument = {
+    schema_version: LAYOUT_SCHEMA_VERSION,
+    columns: state.columns.map((c) => ({ weight: c.widthWeight, slots: c.slots.map(slotDoc) })),
+    active: indexOf(state.activeSlotId) ?? 0,
+    maximized: indexOf(state.maximizedSlotId),
+  };
+  return JSON.stringify(doc);
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function readSlot(raw: unknown, sessionIds: ReadonlySet<string> | null): SlotDoc | null {
+  if (!isRecord(raw) || typeof raw.kind !== "string" || !KINDS.has(raw.kind)) return null;
+  const kind = raw.kind as SlotKind;
+  if (kind !== "session") return { kind };
+  const id = raw.session_id;
+  // A session that is gone is dropped; the slot stays as an empty one. With no session list to check against, the id is kept.
+  if (typeof id !== "string" || id === "" || (sessionIds !== null && !sessionIds.has(id))) return { kind: "empty" };
+  return { kind, session_id: id, ...(typeof raw.workspace_id === "string" && raw.workspace_id !== "" ? { workspace_id: raw.workspace_id } : {}) };
+}
+
+/**
+ * The grid a layout text describes, or null when the text is not a layout
+ * this app can read (not JSON, another schema version, wrong shape).
+ * `sessionIds` is the set of sessions that exist; null when it is unknown.
+ */
+export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string> | null): SlotGridState | null {
+  if (text === null || text === "") return null;
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(doc) || doc.schema_version !== LAYOUT_SCHEMA_VERSION || !Array.isArray(doc.columns)) return null;
+  if (doc.columns.length < 1 || doc.columns.length > MAX_COLUMNS) return null;
+
+  let seq = 1;
+  const columns = [];
+  for (const [colIndex, rawColumn] of doc.columns.entries()) {
+    if (!isRecord(rawColumn) || !Array.isArray(rawColumn.slots) || rawColumn.slots.length < 1 || rawColumn.slots.length > MAX_ROWS) return null;
+    const weight = typeof rawColumn.weight === "number" && Number.isFinite(rawColumn.weight) && rawColumn.weight > 0 ? rawColumn.weight : 1;
+    const slots: SlotPane[] = [];
+    for (const rawSlot of rawColumn.slots) {
+      const slot = readSlot(rawSlot, sessionIds);
+      if (!slot) return null;
+      const id = `slot-${seq++}`;
+      slots.push(
+        slot.kind === "session" && slot.session_id !== undefined
+          ? {
+              id,
+              kind: "session",
+              title: SLOT_KIND_TITLES.session,
+              sessionId: slot.session_id,
+              ...(slot.workspace_id ? { workspaceId: slot.workspace_id } : {}),
+            }
+          : slot.kind === "empty"
+            ? { id, kind: "empty", title: SLOT_KIND_TITLES.empty, subtitle: EMPTY_SUBTITLE }
+            : { id, kind: slot.kind, title: SLOT_KIND_TITLES[slot.kind] },
+      );
+    }
+    columns.push({ id: `col-${colIndex}`, widthWeight: weight, slots });
+  }
+
+  const flat = columns.flatMap((c) => c.slots);
+  const at = (value: unknown): string | null => (typeof value === "number" && Number.isInteger(value) ? (flat[value]?.id ?? null) : null);
+  const first = flat[0];
+  if (!first) return null;
+  return { columns, activeSlotId: at(doc.active) ?? first.id, maximizedSlotId: at(doc.maximized), nextIdSeq: seq };
+}

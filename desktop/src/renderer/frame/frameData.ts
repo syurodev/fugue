@@ -4,7 +4,16 @@
 import type { NewPaneInput } from "../slot";
 import type { SessionItem, WorkspaceItem } from "./types";
 
+/** How far the sidebar's data has come. Absent means ready. */
+export interface FrameDataStatus {
+  readonly loading?: boolean;
+  /** The host's message when workspaces or sessions could not be read. */
+  readonly error?: string;
+  readonly onRetry?: () => void;
+}
+
 export interface FrameData {
+  readonly status?: FrameDataStatus;
   readonly workspaces: readonly WorkspaceItem[];
   readonly sessions: readonly SessionItem[];
   readonly initialPanes: readonly NewPaneInput[];

@@ -19,9 +19,10 @@ export interface SessionItem {
 export interface WorkspaceItem {
   readonly id: string;
   readonly name: string;
-  readonly branch: string;
-  readonly path: string;
-  readonly env: "dev" | "stg" | "prod";
+  /** The host does not report a branch, a path or an environment for a workspace; the sidebar shows what is set. */
+  readonly branch?: string;
+  readonly path?: string;
+  readonly env?: "dev" | "stg" | "prod";
 }
 
 export type SlotPreset = "1-up" | "2-up" | "2x2" | "custom";
