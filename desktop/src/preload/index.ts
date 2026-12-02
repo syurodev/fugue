@@ -2,6 +2,7 @@
 // socket. The hostlink port is forwarded to the page as a window message, and
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
 import { normalizeWindowPlatform, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
 
 const APP_ORIGIN = "app://app";
@@ -26,9 +27,17 @@ const windowControls: WindowControlsBridge = {
   newWindow: () => ipcRenderer.invoke(WINDOW_CONTROL_CHANNELS.newWindow) as Promise<number | null>,
 };
 
+const folderPicker: FolderPickerBridge = {
+  pickFolder: async () => {
+    const picked: unknown = await ipcRenderer.invoke(FOLDER_PICKER_CHANNEL);
+    return typeof picked === "string" && picked !== "" ? picked : null;
+  },
+};
+
 contextBridge.exposeInMainWorld("fugue", {
   requestPort: (): void => ipcRenderer.send("fugue:request-port"),
   windowControls,
+  ...folderPicker,
 });
 
 contextBridge.exposeInMainWorld("windowControls", windowControls);

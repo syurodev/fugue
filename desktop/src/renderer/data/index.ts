@@ -41,6 +41,18 @@ export {
   useInvalidateInboxSecrets,
   type VaultStatusVM,
 } from "./inboxResources";
+export {
+  DEFAULT_PREFERENCES,
+  normalizeThemeMode,
+  normalizeUiScale,
+  type PreferencesDocument,
+  type PreferencesVM,
+  THEME_MODES,
+  type ThemeModePref,
+  UI_SCALES,
+  uiScaleLabel,
+} from "./preferencesModel";
+export { patchConfigName } from "./tomlName";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";
 export {
@@ -55,3 +67,22 @@ export {
 } from "./vaultActions";
 export { useDeleteSecret, usePutSecret, useStoredSecrets, useVaultLock, useVaultSetup, useVaultState, useVaultUnlock } from "./vaultHooks";
 export { claimWindow, createWindowLayoutStore, LAYOUT_SAVE_DELAY_MS, MAX_SAVED_WINDOWS, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
+export type {
+  ConfigPatchInput,
+  ConfigPatchValue,
+  WorkspaceActions,
+} from "./workspaceActions";
+export { type DetailRead, useEffectiveConfig, usePreferences, useWorkspaceDetail } from "./workspaceHooks";
+export {
+  type ConfigErrorVM,
+  type ConfigIssueVM,
+  type EffectiveConfigVM,
+  type PolicyDiffVM,
+  type PutRootInput,
+  type RootAccess,
+  type RootDetailVM,
+  type UpdateRootInput,
+  type WorkspaceDetailVM,
+  WorkspaceFailure,
+  type WorkspaceFailureKind,
+} from "./workspaceTypes";

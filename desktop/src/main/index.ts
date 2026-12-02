@@ -5,9 +5,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
+import { FOLDER_PICKER_CHANNEL } from "../shared/folderPicker";
 import { APP_SCHEME, CONTENT_SECURITY_POLICY, mimeOf, resolveAppFile } from "./appProtocol";
 import { BackgroundController, isBackgroundEnabled, setBackgroundEnabled, tryAcquireBackgroundLock } from "./background";
 import { CloseGuard } from "./closeGuard";
+import { createFolderPickerHandler } from "./folderPicker";
 import { hardenContents, hardenSession } from "./hardening";
 import { HostBridge } from "./hostBridge";
 import { resolveHostBinaryPath } from "./hostExecutable";
@@ -122,6 +124,19 @@ function wireIpc(): void {
     broker.grant(win.id, event.senderFrame, contents.mainFrame, (port) => contents.postMessage("fugue:port", null, [port]));
   });
   windowManager.wireIpc(ipcMain);
+  ipcMain.handle(
+    FOLDER_PICKER_CHANNEL,
+    createFolderPickerHandler({
+      trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
+      // Only openDirectory: the renderer cannot ask for files, multiple picks or a title.
+      chooseDirectory: async (windowId) => {
+        const win = BrowserWindow.fromId(windowId);
+        if (!win || win.isDestroyed()) return [];
+        const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+        return result.canceled ? [] : result.filePaths;
+      },
+    }),
+  );
 }
 
 function openWindow(): void {
