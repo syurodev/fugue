@@ -12,6 +12,7 @@ import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
+import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 import type { CallKind } from "./protocol";
 
 export interface Rule {
@@ -47,6 +48,12 @@ export const VAULT_REQUEST_MAX_BYTES = 64 * 1024;
 /** internal/app/vendor_service.go: VendorRequestMaxBytes. Keep in sync with the host read limit. */
 export const VENDOR_REQUEST_MAX_BYTES = 1 << 20;
 
+/** app.VendorInputMaxBytes: the cap for Send, all attachments of a turn (25 MiB) plus 1 MiB for text and framing. */
+export const VENDOR_INPUT_MAX_BYTES = 25 * (1 << 20) + (1 << 20);
+
+/** app.WorkspaceConfigMaxBytes: the host's read cap for every WorkspaceService request. */
+export const WORKSPACE_REQUEST_MAX_BYTES = 256 * 1024;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -68,6 +75,15 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VaultService.method.getStatus, "unary", VAULT_REQUEST_MAX_BYTES),
   // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes).
   rule(VendorService.method.listSessions, "unary", VENDOR_REQUEST_MAX_BYTES),
+  // Composer and session list (FUG-143). The caps are the host's own read caps.
+  rule(VendorService.method.probeVendors, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.listVendorModels, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.startSession, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.send, "unary", VENDOR_INPUT_MAX_BYTES),
+  rule(VendorService.method.interrupt, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.setSessionMode, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.listWorkspaces, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.getWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

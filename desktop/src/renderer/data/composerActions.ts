@@ -1,0 +1,125 @@
+// The composer's reads and writes: vendor probes, model lists, workspaces,
+// sessions, and the draft session's first send (StartSession, then Send).
+
+import { type Client, Code, ConnectError } from "@connectrpc/connect";
+import type { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
+import type { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
+import { publicCodeOf } from "../rpc/errorDetails";
+import { modelsFromProto, probeFromProto, vendorEnumOf, vendorSessionFromProto, workspaceFromProto, workspaceSummaryFromProto } from "./composerMappers";
+import {
+  DraftSendError,
+  type DraftStartInput,
+  type VendorId,
+  type VendorModelsVM,
+  type VendorProbeVM,
+  type VendorSessionVM,
+  type WorkspaceSummaryVM,
+  type WorkspaceVM,
+} from "./composerTypes";
+
+export interface ComposerActions {
+  probeVendors(): Promise<readonly VendorProbeVM[]>;
+  listSessions(): Promise<readonly VendorSessionVM[]>;
+  listVendorModels(vendor: VendorId, accountId: string, refresh: boolean): Promise<VendorModelsVM>;
+  listWorkspaces(): Promise<readonly WorkspaceSummaryVM[]>;
+  getWorkspace(id: string): Promise<WorkspaceVM | undefined>;
+  /** Sends a prompt into a running session with its own command id. */
+  send(sessionId: string, text: string): Promise<void>;
+  interrupt(sessionId: string): Promise<void>;
+  setSessionMode(sessionId: string, mode: string): Promise<void>;
+  /** A sender for one draft session: see `DraftSender`. */
+  draftSender(): DraftSender;
+}
+
+/**
+ * Starts a draft session on the first send. While a send runs a second one is
+ * refused; if StartSession succeeded and Send failed, the next attempt sends
+ * to the session already created instead of starting another.
+ */
+export interface DraftSender {
+  /** Resolves with the new session id. Rejects with a `DraftSendError`. */
+  send(input: DraftStartInput): Promise<string>;
+  readonly busy: boolean;
+}
+
+interface Deps {
+  readonly vendors: Client<typeof VendorService>;
+  readonly workspaces: Client<typeof WorkspaceService>;
+}
+
+/** Turns any failure into the host's public code and message; the message is the host's own words. */
+export function sendFailure(error: unknown, sessionId: string | undefined): DraftSendError {
+  const failure = ConnectError.from(error);
+  const code = publicCodeOf(failure) ?? (failure.code === Code.Unavailable ? "host.unavailable" : "failed");
+  return new DraftSendError(code, failure.rawMessage, sessionId);
+}
+
+export function createComposerActions({ vendors, workspaces }: Deps): ComposerActions {
+  const send = async (sessionId: string, text: string): Promise<void> => {
+    await vendors.send({ commandId: crypto.randomUUID(), sessionId, text, attachments: [] });
+  };
+  return {
+    async probeVendors() {
+      const res = await vendors.probeVendors({ vendors: [] });
+      return res.probes.flatMap((p) => probeFromProto(p) ?? []);
+    },
+    async listSessions() {
+      return (await vendors.listSessions({})).sessions.map(vendorSessionFromProto);
+    },
+    async listVendorModels(vendor, accountId, refresh) {
+      return modelsFromProto(await vendors.listVendorModels({ vendor: vendorEnumOf(vendor), accountId, refresh }));
+    },
+    async listWorkspaces() {
+      return (await workspaces.listWorkspaces({})).workspaces.map(workspaceSummaryFromProto);
+    },
+    async getWorkspace(id) {
+      const res = await workspaces.getWorkspace({ id });
+      return res.workspace ? workspaceFromProto(res.workspace) : undefined;
+    },
+    send,
+    async interrupt(sessionId) {
+      await vendors.interrupt({ commandId: crypto.randomUUID(), sessionId });
+    },
+    async setSessionMode(sessionId, mode) {
+      await vendors.setSessionMode({ commandId: crypto.randomUUID(), sessionId, mode });
+    },
+    draftSender() {
+      let started: string | undefined;
+      let busy = false;
+      return {
+        get busy() {
+          return busy;
+        },
+        async send(input) {
+          if (busy) throw new DraftSendError("draft.busy", "A send is already in progress", started);
+          busy = true;
+          try {
+            if (started === undefined) {
+              try {
+                const res = await vendors.startSession({
+                  commandId: crypto.randomUUID(),
+                  vendor: vendorEnumOf(input.vendor),
+                  workspaceId: input.workspaceId,
+                  rootName: input.rootName,
+                  profile: { model: input.model, effort: input.effort, resumeSessionId: "", permissionMode: input.permissionMode },
+                });
+                started = res.session?.sessionId;
+              } catch (error) {
+                throw sendFailure(error, undefined);
+              }
+              if (!started) throw new DraftSendError("failed", "The host did not return a session id", undefined);
+            }
+            try {
+              await send(started, input.text);
+            } catch (error) {
+              throw sendFailure(error, started);
+            }
+            return started;
+          } finally {
+            busy = false;
+          }
+        },
+      };
+    },
+  };
+}

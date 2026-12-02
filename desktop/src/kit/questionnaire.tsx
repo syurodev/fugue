@@ -1,7 +1,7 @@
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
 import { CheckIcon } from "lucide-react";
 import type * as React from "react";
-import { cn } from "./cn";
+import { cn } from "./cn-merge";
 
 type QuestionnaireButtonVariant = "default" | "outline" | "secondary" | "ghost" | "destructive" | "link";
 type QuestionnaireButtonSize = "default" | "xs" | "sm" | "lg";

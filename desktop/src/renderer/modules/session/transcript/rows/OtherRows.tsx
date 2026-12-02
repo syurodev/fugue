@@ -1,0 +1,79 @@
+import { Check, Circle } from "lucide-react";
+import { Banner, cn, Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "../../../../../kit";
+import { displayView, type TranscriptItemVM } from "../../../../data";
+
+type StepState = "done" | "running" | "pending";
+
+const PREFIXES: readonly { readonly prefix: string; readonly state: StepState }[] = [
+  { prefix: "[completed] ", state: "done" },
+  { prefix: "[done] ", state: "done" },
+  { prefix: "[in_progress] ", state: "running" },
+  { prefix: "[pending] ", state: "pending" },
+];
+
+/** A plan step's state: the vendor's own prefix, else its place against the current step (1-based). */
+export function parseStep(raw: string, index1: number, current: number): { state: StepState; label: string } {
+  const label = raw.trim();
+  for (const p of PREFIXES) if (label.startsWith(p.prefix)) return { state: p.state, label: label.slice(p.prefix.length) };
+  if (current <= 0) return { state: "pending", label };
+  return { state: index1 < current ? "done" : index1 === current ? "running" : "pending", label };
+}
+
+function stepsOf(item: TranscriptItemVM): string[] {
+  const view = displayView(item);
+  if (view.steps.length > 0) return [...view.steps];
+  return view.text.trim() === "" ? [] : view.text.trim().split("\n");
+}
+
+/** The plan (Plan recipe): one trace line per step. A finished step has a check, the one in progress shimmers, the rest are faint. */
+export function PlanRow({ item }: { readonly item: TranscriptItemVM }) {
+  const seen = new Map<string, number>();
+  const steps = stepsOf(item).map((raw, i) => {
+    const step = parseStep(raw, i + 1, item.metadata.currentStep);
+    // The same wording can repeat; its n-th occurrence keeps the key unique and stable.
+    const nth = (seen.get(step.label) ?? 0) + 1;
+    seen.set(step.label, nth);
+    return { ...step, key: `${step.label}#${nth}` };
+  });
+  return (
+    <section aria-label="Plan" data-part="plan" className="flex flex-col gap-xs">
+      <h3 className="m-0 text-label text-fg">Plan</h3>
+      <Trace>
+        {steps.map((step) => (
+          <TraceLine key={step.key} status={step.state === "running" ? "running" : step.state === "pending" ? "pending" : undefined} data-state={step.state}>
+            <TraceIcon>
+              {step.state === "done" ? (
+                <Check className="text-status-success" />
+              ) : (
+                <Circle className={cn("size-2", step.state === "running" && "fill-current text-action")} />
+              )}
+            </TraceIcon>
+            <TraceTitle className={cn(step.state === "running" && "font-medium")}>{step.label}</TraceTitle>
+            <TraceDescription>{step.state === "done" ? "done" : step.state === "running" ? "in progress" : "pending"}</TraceDescription>
+          </TraceLine>
+        ))}
+      </Trace>
+    </section>
+  );
+}
+
+/** A notice from the host: its level sets the tone, its text is the message. */
+export function NoticeRow({ item }: { readonly item: TranscriptItemVM }) {
+  const level = item.metadata.level;
+  const kind = level === "error" ? "danger" : level === "warning" ? "warning" : "info";
+  return <Banner kind={kind} message={displayView(item).text || item.metadata.code || "Notice"} />;
+}
+
+/** Items this view has no card for yet (team proposal, task link, turn diff): one quiet line naming the kind. */
+export function QuietRow({ item }: { readonly item: TranscriptItemVM }) {
+  const view = displayView(item);
+  const text = view.title || view.text.split("\n")[0] || "";
+  return (
+    <TraceLine data-part="quiet-row">
+      <TraceTitle className="text-small">
+        <span className="text-fg-subtle">{item.kind.replaceAll("_", " ")}</span>
+        {text ? ` · ${text}` : ""}
+      </TraceTitle>
+    </TraceLine>
+  );
+}

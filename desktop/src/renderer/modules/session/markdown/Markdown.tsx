@@ -1,0 +1,104 @@
+import { type ComponentProps, isValidElement, type ReactElement, type ReactNode, useState } from "react";
+import { type DefaultComponents, defaultRehypePlugins, Streamdown } from "streamdown";
+import { cn } from "../../../../kit";
+import { CodeFence } from "./CodeFence";
+import { FileBadge, parseFileRef } from "./FileBadge";
+import { isAllowedImage, isAllowedLink } from "./urlPolicy";
+
+// Raw HTML stays off: there is no rehype-raw, so markup in a message is shown as text, never built into DOM.
+// Sanitize keeps its defaults. Harden takes origins or "*" as prefixes, not bare schemes, so it blocks by
+// protocol (never javascript, data, file or vbscript) and the prefix lists of urlPolicy.ts are enforced
+// again where the element is drawn.
+const [hardenPlugin] = defaultRehypePlugins.harden as [unknown, unknown];
+const REHYPE_PLUGINS = [
+  defaultRehypePlugins.sanitize,
+  [hardenPlugin, { allowedLinkPrefixes: ["*"], allowedImagePrefixes: ["*"], allowedProtocols: ["https:", "http:", "mailto:"], allowDataImages: false }],
+] as NonNullable<React.ComponentProps<typeof Streamdown>["rehypePlugins"]>;
+
+const HEADINGS: Record<string, string> = {
+  h1: "text-heading font-medium text-fg",
+  h2: "text-title font-medium text-fg",
+  h3: "text-label text-fg",
+  h4: "text-label text-fg",
+  h5: "text-label text-fg-muted",
+  h6: "text-label text-fg-muted",
+};
+
+/** Headings of a module start at h3 (H-60 §6), so a message's `#` is an h3. */
+function Heading({ depth, children }: { depth: 1 | 2 | 3 | 4 | 5 | 6; children?: ReactNode }) {
+  const Tag = (["h3", "h3", "h3", "h4", "h5", "h6"] as const)[depth - 1] ?? "h6";
+  return <Tag className={cn("m-0", HEADINGS[`h${depth}`])}>{children}</Tag>;
+}
+
+function Link(props: ComponentProps<"a">) {
+  const href = props.href;
+  if (!isAllowedLink(href)) return <span className="text-fg-muted">{props.children}</span>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" title={href} className="text-action underline underline-offset-2">
+      {props.children}
+    </a>
+  );
+}
+
+/** A remote image, loaded lazily and without a referrer; one that fails to load shows its alt text. */
+function MessageImage(props: ComponentProps<"img">) {
+  const [broken, setBroken] = useState(false);
+  const src = props.src;
+  const alt = props.alt;
+  if (!isAllowedImage(src) || broken) return <span className="text-fg-muted">[image: {alt || "no description"}]</span>;
+  return <img src={src} alt={alt ?? ""} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-auto max-w-full rounded-md" />;
+}
+
+/** A fence arrives as `<pre><code class="language-x">text</code></pre>`; the shadcn code block draws it. */
+function Pre(props: ComponentProps<"pre">) {
+  const child = props.children;
+  if (!isValidElement(child)) return null;
+  const { className, children: text } = (child as ReactElement<{ className?: string; children?: ReactNode }>).props;
+  const lang = /language-([^\s]+)/.exec(className ?? "")?.[1] ?? "";
+  return <CodeFence code={typeof text === "string" ? text : ""} lang={lang} />;
+}
+
+/** Inline code: a chip, or a file badge when it names a file. */
+function InlineCode(props: ComponentProps<"code">) {
+  const children = props.children;
+  const text = typeof children === "string" ? children : "";
+  const file = parseFileRef(text);
+  if (file) return <FileBadge path={file.path} lines={file.lines} />;
+  return <code className="rounded-sm bg-fill-soft px-xs font-mono text-code-small text-fg">{children}</code>;
+}
+
+const COMPONENTS: Partial<DefaultComponents> = {
+  a: Link,
+  img: MessageImage,
+  pre: Pre,
+  code: InlineCode,
+  h1: (p) => <Heading depth={1}>{p.children}</Heading>,
+  h2: (p) => <Heading depth={2}>{p.children}</Heading>,
+  h3: (p) => <Heading depth={3}>{p.children}</Heading>,
+  h4: (p) => <Heading depth={4}>{p.children}</Heading>,
+  h5: (p) => <Heading depth={5}>{p.children}</Heading>,
+  h6: (p) => <Heading depth={6}>{p.children}</Heading>,
+};
+
+/**
+ * Markdown through Streamdown: it splits into blocks and re-parses only the one still being written.
+ * Links open in the system browser through the window-open handler of the main process; there are no
+ * plugins (no mermaid, no math, no highlighting here), and fenced code goes to our own code block.
+ */
+export function Markdown({ text, streaming = false }: { readonly text: string; readonly streaming?: boolean }) {
+  return (
+    <div data-part="markdown" className="min-w-0 text-prose text-fg">
+      <Streamdown
+        mode={streaming ? "streaming" : "static"}
+        isAnimating={streaming}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={COMPONENTS}
+        controls={false}
+        linkSafety={{ enabled: false }}
+        className="flex flex-col gap-md"
+      >
+        {text}
+      </Streamdown>
+    </div>
+  );
+}

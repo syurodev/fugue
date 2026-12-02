@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @source "./";
 @source "../renderer";
+/* Streamdown draws markdown with Tailwind classes of its own; they are only generated when its files are scanned. */
+@source "../../node_modules/streamdown/dist/*.js";
 
 /* ==========================================================================
    Bundled local fonts (DA-04): Inter & JetBrains Mono (OFL-1.1).
@@ -412,6 +414,16 @@
   --color-surface-raised: var(--surface-raised);
   --color-surface-tinted: var(--surface-tinted);
 
+  --color-syntax-keyword: var(--syntax-keyword);
+  --color-syntax-string: var(--syntax-string);
+  --color-syntax-number: var(--syntax-number);
+  --color-syntax-type: var(--syntax-type);
+  --color-syntax-function: var(--syntax-function);
+  --color-syntax-variable: var(--syntax-variable);
+  --color-syntax-operator: var(--syntax-operator);
+  --color-syntax-comment: var(--syntax-comment);
+  --color-syntax-meta: var(--syntax-meta);
+  --color-syntax-invalid: var(--syntax-invalid);
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);

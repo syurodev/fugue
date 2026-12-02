@@ -20,7 +20,7 @@ import {
   QuestionnaireSubmit,
   QuestionnaireTitle,
   ScrollArea,
-  TextArea,
+  Textarea,
 } from "../../../kit";
 import type { AnswerInteractionInput, InteractionOptionVM, PendingInteractionVM, SecretMetaVM, SessionSummaryVM } from "../../data";
 import { InboxSecretQuestion } from "./InboxSecretQuestion";
@@ -206,15 +206,22 @@ export function InboxCard({
       {item.kind === "confirm" && item.options.length > 0 ? renderOptions("confirm", item.options, selectedOptionId, setSelectedOptionId) : null}
 
       {item.kind === "confirm" ? (
-        <TextArea
-          label="Deny note (optional)"
-          placeholder="Optional reason sent on Deny"
-          value={denyNote}
-          onValueChange={setDenyNote}
-          error={noteErr}
-          rows={1}
-          disabled={busy}
-        />
+        <div className="flex flex-col gap-xs">
+          <label htmlFor={`${radioBaseId}-deny-note`} className="text-label text-fg">
+            Deny note (optional)
+          </label>
+          <Textarea
+            id={`${radioBaseId}-deny-note`}
+            placeholder="Optional reason sent on Deny"
+            value={denyNote}
+            onChange={(event) => setDenyNote(event.target.value)}
+            aria-invalid={noteErr ? true : undefined}
+            rows={1}
+            disabled={busy}
+            className="min-h-0 bg-fill-soft px-lg py-md text-body"
+          />
+          {noteErr ? <p className="m-0 text-small text-status-danger">{noteErr}</p> : null}
+        </div>
       ) : null}
 
       {item.kind === "question" && !hasSecretQuestion ? (

@@ -1,12 +1,16 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type AriaRole, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button";
 import { cn } from "./cn";
 
 export const DEFAULT_VIRTUAL_OVERSCAN = 6;
 export const DEFAULT_ESTIMATE_SIZE = 72;
 export const BOTTOM_FOLLOW_THRESHOLD_PX = 24;
+export const REACH_START_THRESHOLD_PX = 480;
+/** Context kept above a message the list scrolls to the top (ui DA-E15: 64 dp of the item before). */
+export const ANCHOR_CONTEXT_PX = 64;
+const ANCHOR_SETTLE_MS = 600;
 
 export type VirtualListLayout = "centered" | "full";
 
@@ -37,6 +41,24 @@ export function shouldShowLatestButton(followBottom: boolean, isPinned: boolean,
   return followBottom && !isPinned && itemCount > 0;
 }
 
+/** Where the first visible item sits, so the view can keep it still when items are added above it. */
+export interface ScrollAnchor {
+  readonly key: string | number;
+  /** How far the item's top is below the viewport top (negative when scrolled into it). */
+  readonly delta: number;
+}
+
+/** True when the list grew at the front: the old first item moved down and the front key is new. */
+export function prependedAbove(prevFirstKey: string | number | undefined, firstKey: string | number | undefined, prevCount: number, count: number): boolean {
+  return prevFirstKey !== undefined && firstKey !== undefined && prevFirstKey !== firstKey && count > prevCount;
+}
+
+export interface AnchorRequest {
+  readonly key: string | number;
+  /** A new nonce asks for the scroll again, even for the same key. */
+  readonly nonce: number;
+}
+
 export interface VirtualListProps<T> {
   items: readonly T[];
   renderItem: (item: T, index: number) => ReactNode;
@@ -50,6 +72,15 @@ export interface VirtualListProps<T> {
   className?: string;
   viewportClassName?: string;
   ariaLabel?: string;
+  role?: AriaRole;
+  /** Set while the last item still streams (`aria-busy` on the viewport). */
+  busy?: boolean;
+  /** The list is scrolled near its start by the user: load older items. */
+  onReachStart?: () => void;
+  /** The last item is out of view and still running: the Latest button shows a dot. */
+  latestBusy?: boolean;
+  /** Scrolls the item with this key to the top with `ANCHOR_CONTEXT_PX` above it and stops following the bottom. */
+  anchorRequest?: AnchorRequest;
 }
 
 /**
@@ -69,10 +100,27 @@ export function VirtualList<T>({
   className,
   viewportClassName,
   ariaLabel,
+  role,
+  busy,
+  onReachStart,
+  latestBusy = false,
+  anchorRequest,
 }: VirtualListProps<T>) {
   const scrollRef = useRef<HTMLElement | null>(null);
   const lastScrollTopRef = useRef(0);
   const [isPinned, setIsPinned] = useState(true);
+  const anchorRef = useRef<ScrollAnchor | null>(null);
+  const prevFirstKeyRef = useRef<string | number | undefined>(undefined);
+  const prevCountRef = useRef(0);
+  const handledAnchorRef = useRef<number | null>(null);
+  const anchorUntilRef = useRef(0);
+  const keyAt = useCallback(
+    (index: number): string | number => {
+      const item = items[index];
+      return item !== undefined && getItemKey ? getItemKey(item, index) : index;
+    },
+    [items, getItemKey],
+  );
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -94,21 +142,70 @@ export function VirtualList<T>({
     virtualizer.scrollToIndex(items.length - 1, { align: "end" });
   }, [items.length, virtualizer]);
 
+  const totalSize = virtualizer.getTotalSize();
+
   useEffect(() => {
     if (!followBottom || !isPinned || items.length === 0) return;
-    virtualizer.scrollToIndex(items.length - 1, { align: "end" });
-  }, [followBottom, isPinned, items.length, virtualizer]);
+    // `totalSize` is a dependency: a streaming last item grows without the count changing.
+    if (totalSize >= 0) virtualizer.scrollToIndex(items.length - 1, { align: "end" });
+  }, [followBottom, isPinned, items.length, totalSize, virtualizer]);
+
+  // Items added above the first visible one (older history) must not move what the user reads.
+  useLayoutEffect(() => {
+    const firstKey = items.length > 0 ? keyAt(0) : undefined;
+    const anchor = anchorRef.current;
+    if (anchor && prependedAbove(prevFirstKeyRef.current, firstKey, prevCountRef.current, items.length)) {
+      const index = items.findIndex((_, i) => keyAt(i) === anchor.key);
+      if (index > 0) {
+        const [offset] = virtualizer.getOffsetForIndex(index, "start") ?? [undefined];
+        if (offset !== undefined) virtualizer.scrollToOffset(offset - anchor.delta);
+      }
+    }
+    prevFirstKeyRef.current = firstKey;
+    prevCountRef.current = items.length;
+  }, [items, keyAt, virtualizer]);
+
+  // Rows are measured after they first render, so the target's place keeps moving for a moment. The
+  // request is applied again as the total size settles, until the user takes the scroll or the time is up.
+  useEffect(() => {
+    if (!anchorRequest) return;
+    if (handledAnchorRef.current !== anchorRequest.nonce) {
+      handledAnchorRef.current = anchorRequest.nonce;
+      anchorUntilRef.current = performance.now() + ANCHOR_SETTLE_MS;
+      setIsPinned(false);
+    }
+    if (performance.now() > anchorUntilRef.current) return;
+    const index = items.findIndex((_, i) => keyAt(i) === anchorRequest.key);
+    if (index < 0) return;
+    const [offset] = virtualizer.getOffsetForIndex(index, "start") ?? [undefined];
+    if (offset !== undefined && totalSize >= 0) virtualizer.scrollToOffset(Math.max(0, offset - ANCHOR_CONTEXT_PX));
+  }, [anchorRequest, items, keyAt, virtualizer, totalSize]);
+
+  // A list shorter than its viewport never scrolls, so the user cannot reach its start.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && onReachStart && items.length > 0 && el.scrollHeight <= el.clientHeight) onReachStart();
+  }, [onReachStart, items.length]);
+
+  const endAnchorSettle = useCallback(() => {
+    anchorUntilRef.current = 0;
+  }, []);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
-    if (!el || !followBottom) return;
+    if (!el) return;
     const { scrollTop, clientHeight, scrollHeight } = el;
-    const next = nextFollowBottomState(isPinned, scrollTop, lastScrollTopRef.current, clientHeight, scrollHeight);
+    const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = scrollTop;
+    const first = virtualizer.getVirtualItems().find((row) => row.end > scrollTop);
+    if (first) anchorRef.current = { key: keyAt(first.index), delta: first.start - scrollTop };
+    if (onReachStart && scrollTop <= REACH_START_THRESHOLD_PX && scrollTop < prevTop) onReachStart();
+    if (!followBottom) return;
+    const next = nextFollowBottomState(isPinned, scrollTop, prevTop, clientHeight, scrollHeight);
     if (next !== isPinned) {
       setIsPinned(next);
     }
-  }, [followBottom, isPinned]);
+  }, [followBottom, isPinned, onReachStart, virtualizer, keyAt]);
 
   const virtualItems = virtualizer.getVirtualItems();
   const showLatest = shouldShowLatestButton(followBottom, isPinned, items.length);
@@ -118,8 +215,14 @@ export function VirtualList<T>({
       <section
         ref={scrollRef}
         aria-label={ariaLabel}
+        role={role}
+        aria-busy={busy || undefined}
         data-part="virtual-list-viewport"
         onScroll={handleScroll}
+        onWheel={endAnchorSettle}
+        onPointerDown={endAnchorSettle}
+        onKeyDown={endAnchorSettle}
+        onTouchStart={endAnchorSettle}
         className={cn("kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain", viewportClassName)}
       >
         <div data-part="virtual-list-inner" className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-4 py-4" : "w-full p-4")}>
@@ -153,6 +256,14 @@ export function VirtualList<T>({
             icon={<ArrowDown className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
           >
             {latestLabel}
+            {latestBusy ? (
+              <span
+                data-part="virtual-list-latest-busy"
+                role="img"
+                aria-label="running"
+                className="ml-xs inline-block size-[6px] shrink-0 animate-pulse rounded-full bg-action"
+              />
+            ) : null}
           </Button>
         </div>
       ) : null}

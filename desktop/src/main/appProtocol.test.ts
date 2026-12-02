@@ -30,7 +30,10 @@ describe("policy", () => {
   it("never allows the page to open its own connections or load remote code", () => {
     expect(CONTENT_SECURITY_POLICY).toContain("default-src 'none'");
     expect(CONTENT_SECURITY_POLICY).toContain("connect-src 'none'");
-    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|https?:|\*/);
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|http:|\*/);
+    // https: appears once, in img-src: a message may show an https image and nothing else comes from the network.
+    expect(CONTENT_SECURITY_POLICY.match(/https:/g)).toHaveLength(1);
+    expect(CONTENT_SECURITY_POLICY).toContain("img-src 'self' data: https:");
   });
   it("creates windows sandboxed, isolated and without Node", () => {
     expect(windowPreferences("/p.js")).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, preload: "/p.js" });

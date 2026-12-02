@@ -1,0 +1,204 @@
+// The transcripts the preview shows: one turn with every tool row kind, a running turn with an
+// approval and a streaming reply, an empty draft, and a long session for the performance run.
+
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { PendingRequestSchema } from "../../gen/fugue/interaction/v1/interaction_pb";
+import {
+  TranscriptKind as K,
+  type TranscriptEntry,
+  type TranscriptMetadataSchema,
+  type TranscriptViewSchema,
+} from "../../gen/fugue/transcript/v1/transcript_pb";
+import { Vendor } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { entry, type PreviewScenario } from "./previewHost";
+
+export const SESSION_ID = "s1";
+
+const SESSIONS = [
+  {
+    sessionId: SESSION_ID,
+    vendor: Vendor.CLAUDE,
+    state: "running",
+    workspaceId: "ws1",
+    model: "claude-sonnet-4-6",
+    effort: "high",
+    rootName: "desktop",
+    permissionMode: "auto",
+    availablePermissionModes: [],
+    updatedAt: "2026-12-02T09:00:00Z",
+  },
+  {
+    sessionId: "s0",
+    vendor: Vendor.CODEX,
+    state: "idle",
+    workspaceId: "ws1",
+    model: "gpt-5.2-codex",
+    effort: "medium",
+    rootName: "core",
+    updatedAt: "2026-12-01T09:00:00Z",
+  },
+];
+
+const T0 = Date.parse("2026-12-01T10:00:00Z");
+const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+
+interface Fields {
+  readonly metadata?: MessageInitShape<typeof TranscriptMetadataSchema>;
+  readonly view?: MessageInitShape<typeof TranscriptViewSchema>;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+}
+
+let seq = 0;
+function add(list: TranscriptEntry[], turnId: string, kind: K, fields: Fields = {}): void {
+  seq += 1;
+  list.push(entry({ itemId: `i${seq}`, turnId, kind, sequence: BigInt(seq), revision: 1n, createdAt: at(seq), updatedAt: at(seq + 1), ...fields }));
+}
+
+const TOOL = (tool: string, input: unknown, text: string, extra: Record<string, unknown> = {}, title = "") => ({
+  metadata: { tool, status: "succeeded", durationMillis: 120n, ...extra },
+  view: { title, input: JSON.stringify(input), text },
+});
+
+const DIFF =
+  '--- a/internal/git/git.go\n+++ b/internal/git/git.go\n@@ -268,6 +268,7 @@\n func guard(path string) error {\n-\treturn nil\n+\tif strings.Contains(path, "..") {\n+\t\treturn ErrOutside\n+\t}\n+\treturn nil\n }';
+
+const ANSWER = `## What changed
+
+The guard now rejects paths that climb out of the root. I touched \`internal/git/git.go:268-275\` and added a test.
+
+- Reject \`..\` segments before any read
+- Keep the error typed so callers can match it
+- Test covers absolute and relative inputs
+
+\`\`\`ts
+export function guard(path: string): boolean {
+  return !path.split("/").includes("..");
+}
+\`\`\`
+
+| Case | Result |
+| --- | --- |
+| \`a/../b\` | refused |
+| \`a/b\` | allowed |
+
+See [the design note](https://example.test/design) for the reasoning.
+
+![diagram](https://example.test/diagram.png)`;
+
+const LONG_REPLY = [
+  "The suite is running. I will push once it is green.",
+  "While it runs, here is what I checked so far: the guard rejects parent segments, the error is typed, and the new test covers absolute and relative inputs.",
+  "Nothing outside `internal/git` changed, and the diff is small enough to read in one sitting.",
+  "If a package fails I will stop before the push and tell you which one, with its output.",
+  "After the push I will open the pull request and link it to the issue.",
+].join("\n\n");
+
+/** `remoteImage` puts an https image in the first reply; the frame preview leaves it out so it makes no request. */
+export function transcriptScenario(remoteImage = true): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Fix the failing guard test and show me what you changed." } });
+  add(list, "t1", K.REASONING, {
+    metadata: { reasoningState: "plain", durationMillis: 6000n },
+    view: { text: "The test fails because guard accepts a path with a parent segment. Check git.go first." },
+  });
+  add(list, "t1", K.TOOL_CALL, TOOL("Read", { file_path: "internal/git/git.go", offset: 268, limit: 16 }, "func guard(path string) error {\n\treturn nil\n}"));
+  add(
+    list,
+    "t1",
+    K.TOOL_CALL,
+    TOOL("Grep", { pattern: "guard(", path: "internal" }, "internal/git/git.go:268: func guard\ninternal/git/git_test.go:41: guard(", {}),
+  );
+  add(list, "t1", K.TOOL_CALL, TOOL("LS", { path: "internal/git" }, "git.go\ngit_test.go\ndoc.go"));
+  add(list, "t1", K.FILE_CHANGE, {
+    metadata: { changeKind: "modify", linesAdded: 4n, linesRemoved: 1n },
+    view: { text: DIFF, files: [{ header: "internal/git/git.go", added: 4, removed: 1 }] },
+  });
+  add(list, "t1", K.FILE_CHANGE, {
+    metadata: { changeKind: "add", linesAdded: 12n },
+    view: {
+      title: "internal/git/guard_test.go",
+      text: "+package git\n+\n+func TestGuard(t *testing.T) {}",
+      files: [{ header: "internal/git/guard_test.go", added: 12, removed: 0 }],
+    },
+  });
+  add(list, "t1", K.FILE_CHANGE, {
+    metadata: { changeKind: "delete", linesRemoved: 4n },
+    view: { title: "internal/git/old.go", files: [{ header: "internal/git/old.go", added: 0, removed: 4 }] },
+  });
+  add(
+    list,
+    "t1",
+    K.TOOL_CALL,
+    TOOL("Bash", { command: "go test ./internal/git/..." }, "--- FAIL: TestGuard (0.00s)\n    git_test.go:44: want ErrOutside, got nil\nFAIL", {
+      status: "failed",
+      exitCode: 1,
+      durationMillis: 3400n,
+    }),
+  );
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "go test ./internal/git/..." }, "ok  \tinternal/git\t0.31s", { exitCode: 0, durationMillis: 2100n }));
+  add(list, "t1", K.TOOL_CALL, TOOL("WebFetch", { url: "https://example.test/design" }, "Design note: reject parent segments."));
+  add(list, "t1", K.TOOL_CALL, TOOL("web_search", { query: "go filepath clean traversal" }, "https://go.dev/blog/osroot\nhttps://example.test/a"));
+  add(list, "t1", K.TOOL_CALL, TOOL("mcp__linear__get_issue", { id: "FUG-143" }, '{"id":"FUG-143","title":"E1: transcript and composer"}'));
+  add(list, "t1", K.SUBAGENT, { view: { title: "Review the guard change for gaps" } });
+  add(list, "t1", K.PLAN, {
+    metadata: { currentStep: 2n, stepCount: 3n },
+    view: { steps: ["Reproduce the failure", "Reject parent segments", "Run the whole suite"] },
+  });
+  add(list, "t1", K.ASSISTANT_MESSAGE, {
+    metadata: { model: "claude-sonnet-4-6" },
+    view: { text: remoteImage ? ANSWER : ANSWER.replace(/\n\n!\[diagram\]\([^)]*\)/, "") },
+  });
+  add(list, "t1", K.NOTICE, { metadata: { level: "warning", code: "quota_near" }, view: { text: "Claude quota is at 82% for this window." } });
+
+  add(list, "t2", K.USER_MESSAGE, { view: { text: "Now run the whole suite and push the branch." } });
+  for (const f of ["a.go", "b.go", "c.go", "d.go"]) add(list, "t2", K.TOOL_CALL, TOOL("Read", { file_path: `internal/git/${f}` }, "package git"));
+  add(list, "t2", K.TOOL_CALL, TOOL("Bash", { command: "go test ./..." }, "", { status: "running", durationMillis: 0n }, "Run the whole suite"));
+  add(list, "t2", K.TOOL_CALL, {
+    metadata: { tool: "Bash", status: "waiting", requestKind: "confirm" },
+    view: { title: "git push origin syurodev/fug-143", input: JSON.stringify({ command: "git push origin syurodev/fug-143" }) },
+  });
+  add(list, "t2", K.ASSISTANT_MESSAGE, { view: { text: LONG_REPLY } });
+  const open = [`i${seq}`];
+  return {
+    entries: list,
+    openItemIds: open,
+    sessions: SESSIONS as never,
+    pending: [
+      create(PendingRequestSchema, {
+        requestId: "r1",
+        incarnation: "preview-1",
+        sessionId: SESSION_ID,
+        tool: "Bash",
+        kind: "confirm",
+        risk: "external",
+        summary: "Push the branch to origin",
+        detail: "git push origin syurodev/fug-143",
+        offeredOutcomes: ["allowed_once", "allowed_session", "denied"],
+      }),
+    ],
+  };
+}
+
+export function draftScenario(): PreviewScenario {
+  return { entries: [], openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
+/** 25 pages of 200 items: user, reply and three tool calls per turn; the last reply is open and streams. */
+export function stressScenario(items = 5000): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  let turn = 0;
+  while (list.length + 4 <= items - 1) {
+    turn += 1;
+    const t = `t${turn}`;
+    add(list, t, K.USER_MESSAGE, { view: { text: `Question ${turn}: how does the guard treat nested paths?` } });
+    add(list, t, K.TOOL_CALL, TOOL("Read", { file_path: `internal/f${turn}.go` }, "package x"));
+    add(list, t, K.TOOL_CALL, TOOL("Bash", { command: `go test ./pkg${turn}` }, "ok", { exitCode: 0, durationMillis: 900n }));
+    add(list, t, K.ASSISTANT_MESSAGE, { view: { text: `${ANSWER}\n\nTurn ${turn}.` } });
+  }
+  while (list.length < items - 1) add(list, `t${turn}`, K.NOTICE, { metadata: { level: "info" }, view: { text: "padding" } });
+  add(list, `t${turn + 1}`, K.ASSISTANT_MESSAGE, { view: { text: "Streaming" } });
+  return { entries: list, openItemIds: [`i${seq}`], pending: [], sessions: SESSIONS as never };
+}

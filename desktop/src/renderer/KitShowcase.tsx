@@ -1,4 +1,19 @@
-import { AlertTriangle, CheckCircle2, Cpu, FolderGit2, Moon, Plus, Send, Settings, SlidersHorizontal, Sparkles, Sun, Terminal, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  FileText,
+  FolderGit2,
+  Moon,
+  Plus,
+  Send,
+  Settings,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   ApprovalCard,
@@ -12,6 +27,10 @@ import {
   Dialog,
   DiffBlock,
   IconButton,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupText,
+  InputGroupTextarea,
   Kbd,
   Menu,
   MenuCheckboxItem,
@@ -35,13 +54,18 @@ import {
   TabsList,
   TabsPanel,
   TabsTab,
-  TextArea,
   TextField,
   type ThemeMode,
-  ThinkingBlock,
-  ToolCallCard,
   Tooltip,
   TooltipProvider,
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
 } from "../kit";
 
 function initialThemeMode(): ThemeMode {
@@ -321,7 +345,7 @@ export function KitShowcase() {
           </Section>
 
           {/* Form Controls & Selection */}
-          <Section title="Inputs, Selection & Toggles" subtitle="Base UI Field, Input, Select, Switch, Checkbox, and TextArea controls.">
+          <Section title="Inputs, Selection & Toggles" subtitle="Base UI Field, Input, Select, Switch, Checkbox, and the input group.">
             <div className="grid grid-cols-1 gap-xl md:grid-cols-2">
               <div className="flex flex-col gap-lg">
                 <TextField label="Workspace name" placeholder="e.g. fugue-harness" defaultValue="fugue-harness" helper="Shown in the workspace switcher." />
@@ -349,14 +373,18 @@ export function KitShowcase() {
                   block
                 />
 
-                <TextArea
-                  label="Composer prompt"
-                  value={notesValue}
-                  onValueChange={setNotesValue}
-                  rows={3}
-                  enterSubmits
-                  helper="Supports enterSubmits and monospace mode."
-                />
+                <InputGroup className="rounded-lg">
+                  <InputGroupTextarea
+                    aria-label="Composer prompt"
+                    value={notesValue}
+                    onChange={(e) => setNotesValue(e.target.value)}
+                    rows={3}
+                    placeholder="Composer prompt"
+                  />
+                  <InputGroupAddon align="block-end">
+                    <InputGroupText>Input group with a textarea and a block-end addon.</InputGroupText>
+                  </InputGroupAddon>
+                </InputGroup>
 
                 <div className="flex flex-wrap items-center gap-xl rounded-lg border border-border-subtle bg-canvas-bg p-lg">
                   <div className="flex flex-col gap-sm">
@@ -514,24 +542,60 @@ export function KitShowcase() {
           >
             <div className="grid grid-cols-1 gap-xl lg:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-md">
-                <ThinkingBlock
-                  streaming
-                  durationLabel="1.8s"
-                  defaultOpen
-                  content="Inspecting appProtocol.ts MIME table and Base UI CSPProvider configuration to ensure zero inline <style> violations under strict style-src 'self'."
-                />
+                <TraceCollapsible defaultOpen>
+                  <TraceCollapsibleTrigger>
+                    <TraceLine status="running">
+                      <TraceTitle>Thinking…</TraceTitle>
+                      <TraceDescription>1.8s</TraceDescription>
+                    </TraceLine>
+                  </TraceCollapsibleTrigger>
+                  <TraceCollapsibleContent>
+                    Inspecting appProtocol.ts MIME table and Base UI CSPProvider configuration to ensure zero inline style violations under strict style-src
+                    'self'.
+                  </TraceCollapsibleContent>
+                </TraceCollapsible>
 
-                <ToolCallCard
-                  name="read_file"
-                  summary="desktop/src/main/appProtocol.ts"
-                  status="success"
-                  durationLabel="14ms"
-                  defaultOpen
-                  input={'{\n  "Path": "desktop/src/main/appProtocol.ts"\n}'}
-                  output={'".ttf": "font/ttf",\n"CONTENT_SECURITY_POLICY": "default-src \'none\'; style-src \'self\'"'}
-                />
-
-                <ToolCallCard name="bun test" summary="bunx vitest run src/kit/" status="running" durationLabel="0.4s" />
+                <Trace>
+                  <TraceCollapsible>
+                    <TraceCollapsibleTrigger>
+                      <TraceLine>
+                        <TraceIcon>
+                          <FileText />
+                        </TraceIcon>
+                        <TraceTitle>Read desktop/src/main/appProtocol.ts</TraceTitle>
+                        <TraceDescription>14ms</TraceDescription>
+                      </TraceLine>
+                    </TraceCollapsibleTrigger>
+                    <TraceCollapsibleContent>
+                      <CodeBlock
+                        filename="output"
+                        language="text"
+                        code={'".ttf": "font/ttf",\n"CONTENT_SECURITY_POLICY": "default-src \'none\'"'}
+                        showLineNumbers={false}
+                      />
+                    </TraceCollapsibleContent>
+                  </TraceCollapsible>
+                  <TraceLine status="running">
+                    <TraceIcon>
+                      <Terminal />
+                    </TraceIcon>
+                    <TraceTitle>Ran bunx vitest run src/kit/</TraceTitle>
+                    <TraceDescription>running…</TraceDescription>
+                  </TraceLine>
+                  <TraceLine status="error">
+                    <TraceIcon>
+                      <Terminal />
+                    </TraceIcon>
+                    <TraceTitle>Ran bun run typecheck</TraceTitle>
+                    <TraceDescription>exit 2</TraceDescription>
+                  </TraceLine>
+                  <TraceLine status="pending">
+                    <TraceIcon>
+                      <Terminal />
+                    </TraceIcon>
+                    <TraceTitle>Ran bun run lint</TraceTitle>
+                  </TraceLine>
+                </Trace>
 
                 <ApprovalCard
                   toolName="bash"

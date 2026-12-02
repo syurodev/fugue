@@ -22,6 +22,7 @@ import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/f
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
+import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 
 /** An error as the real host sends it: a Connect code, a message and an ErrorDetail with the public code. */
 export function hostError(message: string, code: Code, publicCode: string): ConnectError {
@@ -43,6 +44,10 @@ export interface FakeHostOptions {
   secrets?: Partial<ServiceImpl<typeof SecretService>>;
   /** Registers VaultService with these handlers (unset methods are unimplemented). */
   vault?: Partial<ServiceImpl<typeof VaultService>>;
+  /** Overrides or adds VendorService handlers (registers the service even without `sessions`). */
+  vendor?: Partial<ServiceImpl<typeof VendorService>>;
+  /** Registers WorkspaceService with these handlers (unset methods are unimplemented). */
+  workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
 }
 
 /**
@@ -112,9 +117,10 @@ export class FakeHost {
       connectNodeAdapter({
         routes: (router) => {
           router.service(HostService, hostImpl);
-          if (options.sessions !== undefined) {
-            router.service(VendorService, vendorImpl);
+          if (options.sessions !== undefined || options.vendor) {
+            router.service(VendorService, { ...vendorImpl, ...options.vendor });
           }
+          if (options.workspace) router.service(WorkspaceService, options.workspace);
           if (options.teams !== undefined) {
             router.service(TaskService, taskImpl);
           }

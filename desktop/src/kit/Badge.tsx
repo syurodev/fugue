@@ -1,5 +1,5 @@
 import { Button as BaseButton } from "@base-ui/react/button";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "./cn";
 import { Spinner } from "./Spinner";
 import type { EnvKind, HueName, StatusKind } from "./tokens";
@@ -79,6 +79,8 @@ export interface ChipProps {
   onClick?: () => void;
   title?: string;
   className?: string;
+  /** Props a Base UI trigger passes down (aria-expanded, ref, handlers) when the chip is a menu or popover trigger. */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -97,6 +99,8 @@ export function Chip({
   onClick,
   title,
   className,
+  ref,
+  ...triggerProps
 }: ChipProps) {
   const content = (
     <>
@@ -125,6 +129,8 @@ export function Chip({
 
   return (
     <BaseButton
+      {...triggerProps}
+      ref={ref}
       type="button"
       disabled={disabled}
       onClick={onClick}

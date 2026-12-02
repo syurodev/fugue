@@ -1,0 +1,123 @@
+// The view models the composer and the session list read: vendors and their
+// capabilities, model lists, workspaces and vendor sessions. Plain data, no
+// protobuf types (mappers are in composerMappers.ts).
+
+export type VendorId = "claude" | "codex" | "agy";
+
+export const VENDOR_IDS: readonly VendorId[] = ["claude", "codex", "agy"];
+
+export const VENDOR_LABELS: Readonly<Record<VendorId, string>> = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
+
+export type PermissionModeSwitch = "none" | "immediate" | "next_turn";
+
+export interface PermissionModeOptionVM {
+  readonly id: string;
+  readonly label: string;
+  /** The vendor approves actions on its own in this mode. */
+  readonly autoApproves: boolean;
+}
+
+export interface VendorCapabilityVM {
+  readonly effort: boolean;
+  readonly steer: boolean;
+  readonly modelList: boolean;
+  readonly imageInput: boolean;
+  readonly fileInput: boolean;
+  readonly permissionModeSwitch: PermissionModeSwitch;
+  readonly permissionModeOptions: readonly PermissionModeOptionVM[];
+}
+
+/** What the composer assumes about a vendor whose probe has not answered: nothing optional. */
+export const NO_CAPABILITY_VM: VendorCapabilityVM = {
+  effort: false,
+  steer: false,
+  modelList: false,
+  imageInput: false,
+  fileInput: false,
+  permissionModeSwitch: "none",
+  permissionModeOptions: [],
+};
+
+/** What a probe found out about one vendor CLI. */
+export interface VendorProbeVM {
+  readonly vendor: VendorId;
+  /** `ok`, `not_installed`, `failed` or `timed_out`. */
+  readonly outcome: string;
+  /** `logged_in`, `logged_out` or `unknown`. */
+  readonly login: string;
+  readonly version: string;
+  readonly capability: VendorCapabilityVM;
+}
+
+export interface VendorSessionVM {
+  readonly sessionId: string;
+  readonly vendor: VendorId | undefined;
+  readonly state: string;
+  readonly waitingReason: string;
+  readonly workspaceId: string;
+  readonly rootName: string;
+  readonly model: string;
+  readonly effort: string;
+  /** The mode the vendor reports as in effect. */
+  readonly permissionMode: string;
+  /** A requested mode the vendor has not confirmed yet. */
+  readonly pendingPermissionMode: string;
+  readonly availablePermissionModes: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface VendorModelVM {
+  readonly id: string;
+  readonly label: string;
+  readonly isDefault: boolean;
+}
+
+/** One vendor's model list. A model name is the vendor's text: show it, never act on it. */
+export interface VendorModelsVM {
+  readonly models: readonly VendorModelVM[];
+  /** `not_installed`, `logged_out`, `listing_unsupported`, `timeout`, `failed`, or empty. */
+  readonly unavailableReason: string;
+  /** The host is refreshing the list; ask again soon. */
+  readonly refreshing: boolean;
+}
+
+export interface WorkspaceRootVM {
+  readonly name: string;
+  readonly missing: boolean;
+}
+
+export interface WorkspaceSummaryVM {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface WorkspaceVM {
+  readonly id: string;
+  readonly name: string;
+  readonly roots: readonly WorkspaceRootVM[];
+}
+
+/** What a draft session starts with. Empty `model` is the vendor's default. */
+export interface DraftStartInput {
+  readonly vendor: VendorId;
+  readonly workspaceId: string;
+  readonly rootName: string;
+  readonly model: string;
+  readonly effort: string;
+  readonly permissionMode: string;
+  readonly text: string;
+}
+
+/** Why a start or a send failed: the host's public code (for example `vendor.capacity`) and its message. */
+export class DraftSendError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    /** The session exists already: a retry sends the prompt again and does not start another. */
+    readonly sessionId: string | undefined,
+  ) {
+    super(message);
+    this.name = "DraftSendError";
+  }
+}

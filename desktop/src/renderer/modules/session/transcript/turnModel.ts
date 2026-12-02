@@ -1,0 +1,121 @@
+// The transcript as rows (desktop-app §5.4): messages stand alone and the work
+// items of one turn that follow each other fold into one "Worked for …" group.
+// Inside a group, four or more neighbours of one kind fold into one summary.
+
+import type { TranscriptItemVM } from "../../../data";
+import { displayView } from "../../../data";
+import { formatDuration, inspectRow, type RowVerb, summaryLabel } from "./rowSpec";
+
+const WORK_KINDS: ReadonlySet<string> = new Set(["tool_call", "file_change", "subagent", "command"]);
+
+/** Four or more neighbours of one kind fold into one line (v0.11). */
+export const SUMMARY_MIN_RUN = 4;
+
+export type TranscriptRow =
+  | { readonly type: "user"; readonly key: string; readonly item: TranscriptItemVM }
+  | { readonly type: "assistant"; readonly key: string; readonly item: TranscriptItemVM }
+  | { readonly type: "reasoning"; readonly key: string; readonly item: TranscriptItemVM }
+  | { readonly type: "work"; readonly key: string; readonly items: readonly TranscriptItemVM[] }
+  | { readonly type: "other"; readonly key: string; readonly item: TranscriptItemVM }
+  /** A pending approval of this session: rendered by the approval card, not part of the stored transcript. */
+  | { readonly type: "pending"; readonly key: string; readonly requestId: string };
+
+export function buildRows(items: readonly TranscriptItemVM[]): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
+  let run: TranscriptItemVM[] = [];
+  const flush = () => {
+    const head = run[0];
+    if (head) rows.push({ type: "work", key: `work:${head.id}`, items: run });
+    run = [];
+  };
+  for (const item of items) {
+    // An approval or question that waits for the user is a work row too (a warning row in the group).
+    const work = WORK_KINDS.has(item.kind);
+    if (work) {
+      if (run[0] && run[0].turnId !== item.turnId) flush();
+      run.push(item);
+      continue;
+    }
+    flush();
+    switch (item.kind) {
+      case "user_message":
+        rows.push({ type: "user", key: item.id, item });
+        break;
+      case "assistant_message":
+        rows.push({ type: "assistant", key: item.id, item });
+        break;
+      case "reasoning":
+        rows.push({ type: "reasoning", key: item.id, item });
+        break;
+      case "approval":
+        run.push(item);
+        break;
+      case "usage":
+      case "quota":
+        break;
+      default:
+        rows.push({ type: "other", key: item.id, item });
+    }
+  }
+  flush();
+  return rows;
+}
+
+/** Items of a group, split into single rows and summary runs. */
+export type GroupEntry =
+  | { readonly type: "item"; readonly key: string; readonly item: TranscriptItemVM }
+  | { readonly type: "summary"; readonly key: string; readonly verb: RowVerb; readonly label: string; readonly items: readonly TranscriptItemVM[] };
+
+export function groupEntries(items: readonly TranscriptItemVM[]): GroupEntry[] {
+  const verbs = items.map((i) => inspectRow(i).verb);
+  const out: GroupEntry[] = [];
+  let i = 0;
+  while (i < items.length) {
+    let j = i;
+    while (j < items.length && verbs[j] === verbs[i]) j++;
+    const slice = items.slice(i, j);
+    const verb = verbs[i] ?? "called";
+    // Rows that wait for the user stay visible; they are never folded away.
+    const foldable = slice.length >= SUMMARY_MIN_RUN && verb !== "approval" && verb !== "question";
+    if (foldable) out.push({ type: "summary", key: `sum:${slice[0]?.id}`, verb, label: summaryLabel(verb, slice.length), items: slice });
+    else for (const item of slice) out.push({ type: "item", key: item.id, item });
+    i = j;
+  }
+  return out;
+}
+
+export function isRunning(item: TranscriptItemVM): boolean {
+  const s = item.metadata.status;
+  return item.streaming !== undefined || s === "running" || s === "pending" || s === "waiting";
+}
+
+export function groupRunning(items: readonly TranscriptItemVM[]): boolean {
+  return items.some(isRunning);
+}
+
+/** "Worked for 19s": first item's start to last item's end when the host gave times, else the tool durations. */
+export function workedLabel(items: readonly TranscriptItemVM[]): string {
+  const start = Date.parse(items[0]?.createdAt ?? "");
+  const end = Date.parse(items[items.length - 1]?.updatedAt ?? "");
+  const wall = Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 0;
+  const total = wall || items.reduce((sum, i) => sum + i.metadata.durationMillis, 0);
+  return total > 0 ? `Worked for ${formatDuration(total)}` : "Worked";
+}
+
+/** The step in progress, for the header of a running group. */
+export function currentStep(items: readonly TranscriptItemVM[]): string {
+  const live = [...items].reverse().find(isRunning) ?? items[items.length - 1];
+  if (!live) return "Working…";
+  const spec = inspectRow(live);
+  const object = spec.path || spec.query || spec.command || spec.url || spec.dir || spec.toolName || displayView(live).title;
+  return object ? `${spec.label} ${object.split("\n")[0]}` : spec.label;
+}
+
+/** The turn of the last user message: reopening a session starts the view there. */
+export function lastTurnAnchorKey(items: readonly TranscriptItemVM[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item?.kind === "user_message") return item.id;
+  }
+  return undefined;
+}

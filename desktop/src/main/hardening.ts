@@ -1,6 +1,7 @@
 // Renderer hardening of ES-04 that is not a web preference: no navigation, no
 // extra windows, no webview, no permission, and nothing loaded from the
-// network. The functions take the narrow shape of the Electron objects they
+// network except https images that a message shows. A link in a message opens in the system browser
+// and only there. The functions take the narrow shape of the Electron objects they
 // use, so tests can drive them without a window.
 import { APP_SCHEME } from "./appProtocol";
 
@@ -10,28 +11,48 @@ interface NavigationEvent {
 
 /** The part of Electron's WebContents the window hardening uses. */
 export interface HardenableContents {
-  setWindowOpenHandler(handler: () => { action: "deny" }): void;
+  setWindowOpenHandler(handler: (details: { url: string }) => { action: "deny" }): void;
   on(event: "will-navigate" | "will-redirect" | "will-attach-webview", listener: (event: NavigationEvent) => void): unknown;
+}
+
+/** Schemes a link may open in the system browser. Everything else, the app's own scheme included, is not opened. */
+const EXTERNAL_SCHEMES: ReadonlySet<string> = new Set(["http:", "https:", "mailto:"]);
+
+/** The URL to hand to the system browser, or null when it is not an http, https or mailto address. */
+export function externalUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    return EXTERNAL_SCHEMES.has(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * No navigation away from the page (the first load is not a navigation event),
- * no redirect, no new window, no webview. Applied to every web contents the
- * app ever creates.
+ * no redirect, no new window, no webview. A window.open to an http, https or mailto address is
+ * denied as a window but handed to `openExternal` first; any other address is denied without
+ * opening. Applied to every web contents the app ever creates.
  */
-export function hardenContents(contents: HardenableContents): void {
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+export function hardenContents(contents: HardenableContents, openExternal: (url: string) => void): void {
+  contents.setWindowOpenHandler(({ url }) => {
+    const target = externalUrl(url);
+    if (target) openExternal(target);
+    return { action: "deny" };
+  });
   for (const event of ["will-navigate", "will-redirect", "will-attach-webview"] as const) {
     contents.on(event, (e) => e.preventDefault());
   }
 }
 
-/** Schemes a renderer request may use: the app itself and inline data. Everything else, http(s), ws(s), ftp and file included, is cancelled. */
+/** Schemes a renderer request may use: the app itself and inline data. Everything else, http(s), ws(s), ftp and file included, is cancelled; the one exception is an https image. */
 const ALLOWED_REQUEST_SCHEMES: ReadonlySet<string> = new Set([`${APP_SCHEME}:`, "data:", "blob:", "devtools:"]);
 
-export function isAllowedRequestUrl(raw: string): boolean {
+export function isAllowedRequestUrl(raw: string, resourceType?: string): boolean {
   try {
-    return ALLOWED_REQUEST_SCHEMES.has(new URL(raw).protocol);
+    const protocol = new URL(raw).protocol;
+    if (protocol === "https:" && resourceType === "image") return true;
+    return ALLOWED_REQUEST_SCHEMES.has(protocol);
   } catch {
     return false;
   }
@@ -43,14 +64,14 @@ export interface HardenableSession {
   setPermissionCheckHandler(handler: () => boolean): void;
   setDevicePermissionHandler(handler: () => boolean): void;
   webRequest: {
-    onBeforeRequest(listener: (details: { url: string }, callback: (response: { cancel: boolean }) => void) => void): void;
+    onBeforeRequest(listener: (details: { url: string; resourceType?: string }, callback: (response: { cancel: boolean }) => void) => void): void;
   };
 }
 
-/** Every permission is refused and every non-app request is cancelled: no remote content (ES-04). */
+/** Every permission is refused and every non-app request is cancelled, except https images (ES-04). */
 export function hardenSession(session: HardenableSession): void {
   session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   session.setPermissionCheckHandler(() => false);
   session.setDevicePermissionHandler(() => false);
-  session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isAllowedRequestUrl(details.url) }));
+  session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isAllowedRequestUrl(details.url, details.resourceType) }));
 }

@@ -1,5 +1,18 @@
 // The host data layer's public surface. Views import from here only.
 
+export type { DraftSendState } from "./composerHooks";
+export {
+  useDraftSend,
+  useInterruptSession,
+  useSendPrompt,
+  useSetSessionMode,
+  useVendorModels,
+  useVendorProbes,
+  useVendorSessions,
+  useWorkspace,
+  useWorkspaces,
+} from "./composerHooks";
+export * from "./composerTypes";
 export { HostDataProvider, useHostData } from "./HostDataProvider";
 export {
   type PendingInteractions,

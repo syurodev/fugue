@@ -7,7 +7,10 @@ import { createClient, type Transport } from "@connectrpc/connect";
 import { QueryClient } from "@tanstack/react-query";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
+import { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import type { HostConnectionManager } from "../rpc/hostConnection";
+import { type ComposerActions, createComposerActions } from "./composerActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { queryKeys } from "./queryKeys";
@@ -28,6 +31,7 @@ export interface HostData {
   readonly interactions: InteractionActions;
   readonly transcripts: TranscriptLoader;
   readonly transport: Transport;
+  readonly composer: ComposerActions;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -54,6 +58,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   const refreshPending = () => void queryClient.invalidateQueries({ queryKey: queryKeys.pendingInteractions });
   const interactions = createInteractionActions({ client: createClient(InteractionService, transport), store, refresh: refreshPending });
   const transcripts = createTranscriptLoader({ client: createClient(TranscriptService, transport), store, queryClient });
+  const composer = createComposerActions({ vendors: createClient(VendorService, transport), workspaces: createClient(WorkspaceService, transport) });
   const watches = new Map<string, number>();
 
   const hooks = {
@@ -68,6 +73,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
     interactions,
     transcripts,
     transport,
+    composer,
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);
