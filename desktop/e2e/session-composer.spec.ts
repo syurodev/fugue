@@ -100,6 +100,24 @@ for (const mode of ["light", "dark"] as const) {
   }
 }
 
+test("FUG-157: the draft's empty state is centered above the floating composer, not covered by it", async ({ page }) => {
+  const errors = await openDraft(page, "light", 100);
+  const footerTop = await page.locator('[data-part="slot-footer"]').evaluate((el) => el.getBoundingClientRect().top);
+  const bodyTop = await page.locator('[data-part="slot-body"]').evaluate((el) => el.getBoundingClientRect().top);
+  const box = await page.getByTestId("draft-empty-state").evaluate(
+    (el, edges) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, ...edges };
+    },
+    { footerTop, bodyTop },
+  );
+  expect(box.bottom).toBeLessThanOrEqual(box.footerTop);
+  // Centered in the visible part (body top to composer top), within a pixel.
+  const visible = (box.bodyTop + box.footerTop) / 2;
+  expect(Math.abs((box.top + box.bottom) / 2 - visible)).toBeLessThan(2);
+  expect(errors).toEqual([]);
+});
+
 test("DA-E21: the first send calls StartSession and the draft becomes the session's slot; an empty prompt sends nothing", async ({ page }) => {
   const errors = await openDraft(page, "light", 100);
   const box = page.getByPlaceholder("Message Fugue, / for commands");

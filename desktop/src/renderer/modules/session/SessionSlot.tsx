@@ -32,6 +32,7 @@ export function SessionSlot({ pane }: SlotProps) {
           description: "Choose a model and a workspace below, then write the first message.",
           testId: "draft-empty-state",
         }}
+        footerPlacement="overlay"
         footer={<DraftComposer lockedWorkspaceId={pane.workspaceId} onStarted={onStarted} />}
       />
     );
@@ -56,6 +57,7 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
           <Banner kind="warning" message="The vault is locked, so message content is hidden. Unlock it to read this session." />
         ) : undefined
       }
+      footerPlacement="overlay"
       footer={<SessionComposer sessionId={sessionId} />}
     >
       <TranscriptView sessionId={sessionId} transcript={transcript} openInbox={openInbox} />

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type CSSProperties, createContext, type ReactNode, use, useLayoutEffect, useRef, useState } from "react";
 import { Banner } from "./Banner";
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
@@ -17,6 +17,39 @@ export function slotFooterClass(layout: SlotLayoutMode): string {
   if (layout === "centered") return "mx-auto w-full max-w-[760px] px-4 pt-2 pb-4";
   if (layout === "full") return "w-full px-4 pt-2 pb-4";
   return "w-full p-0";
+}
+
+export type SlotFooterPlacement = "flow" | "overlay";
+
+/** The body-scoped CSS variable that carries an overlay footer's measured height. */
+export const SLOT_FOOTER_HEIGHT_VAR = "--slot-footer-h";
+
+const SlotFooterHeightContext = createContext(0);
+
+/** Height in px of the overlay footer of the enclosing slot body, `0` for a flow footer or none. */
+export function useSlotFooterHeight(): number {
+  return use(SlotFooterHeightContext);
+}
+
+type ResizeObserverCtor = new (callback: ResizeObserverCallback) => Pick<ResizeObserver, "observe" | "disconnect">;
+
+/**
+ * Reports an element's border-box height now and after every resize; returns the stop function.
+ * The observer constructor is a parameter so tests can drive it.
+ */
+export function observeBlockSize(
+  el: HTMLElement,
+  onChange: (height: number) => void,
+  Observer: ResizeObserverCtor | undefined = globalThis.ResizeObserver,
+): () => void {
+  onChange(el.offsetHeight);
+  if (!Observer) return () => {};
+  const observer = new Observer((entries) => {
+    const entry = entries[entries.length - 1];
+    onChange(entry?.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight);
+  });
+  observer.observe(el);
+  return () => observer.disconnect();
 }
 
 export interface EmptyStateProps {
@@ -96,6 +129,11 @@ export interface SlotContainerProps {
   headerExtras?: ReactNode;
   banner?: ReactNode;
   footer?: ReactNode;
+  /**
+   * `flow` (default) puts the footer below the body. `overlay` floats it over the body's bottom edge:
+   * content runs underneath, and the footer's height is published as `--slot-footer-h` on the body.
+   */
+  footerPlacement?: SlotFooterPlacement;
   children?: ReactNode;
   layout?: SlotLayoutMode;
   scroll?: SlotScrollMode;
@@ -115,6 +153,7 @@ export function SlotContainer({
   headerExtras,
   banner,
   footer,
+  footerPlacement = "flow",
   children,
   layout = "centered",
   scroll = "auto",
@@ -125,31 +164,46 @@ export function SlotContainer({
   emptyProps,
   className,
 }: SlotContainerProps) {
+  const overlay = footerPlacement === "overlay" && Boolean(footer);
+  const footerRef = useRef<HTMLElement | null>(null);
+  const [footerHeight, setFooterHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = footerRef.current;
+    if (!overlay || !el) {
+      setFooterHeight(0);
+      return;
+    }
+    return observeBlockSize(el, setFooterHeight);
+  }, [overlay]);
+
+  // States that do not scroll under the footer keep their content clear of it.
+  const clearFooter = (node: ReactNode) => (overlay ? <div className="flex min-h-0 min-w-0 flex-1 flex-col pb-[var(--slot-footer-h,0px)]">{node}</div> : node);
+
   const renderStateBody = () => {
     if (loading) {
-      return (
+      return clearFooter(
         <div className="flex flex-1 items-center justify-center p-6">
           <Spinner size="md" label="Loading" />
-        </div>
+        </div>,
       );
     }
     if (error) {
-      return (
+      return clearFooter(
         <div className={slotBodyClass(layout)}>
           <Banner kind="danger" message={error} actionLabel={onRetry ? "Retry" : undefined} onAction={onRetry} />
-        </div>
+        </div>,
       );
     }
     if (empty && emptyProps) {
-      return <EmptyState {...emptyProps} />;
+      return clearFooter(<EmptyState {...emptyProps} />);
     }
     if (scroll === "virtual") {
       return <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>;
     }
-    return (
+    return clearFooter(
       <ScrollArea className="min-h-0 min-w-0 flex-1">
         <div className={cn("min-w-0", slotBodyClass(layout))}>{children}</div>
-      </ScrollArea>
+      </ScrollArea>,
     );
   };
 
@@ -159,6 +213,7 @@ export function SlotContainer({
       data-part="slot-container"
       data-layout={layout}
       data-scroll={scroll}
+      data-footer-placement={overlay ? "overlay" : "flow"}
       data-testid={chrome.testId}
       data-slot-active={chrome.active ? "true" : "false"}
       onPointerDown={chrome.onActivate}
@@ -185,11 +240,22 @@ export function SlotContainer({
         </div>
       ) : null}
 
-      <div data-part="slot-body" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {renderStateBody()}
+      <div
+        data-part="slot-body"
+        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", overlay && "relative")}
+        style={overlay ? ({ [SLOT_FOOTER_HEIGHT_VAR]: `${footerHeight}px` } as CSSProperties) : undefined}
+      >
+        <SlotFooterHeightContext value={overlay ? footerHeight : 0}>{renderStateBody()}</SlotFooterHeightContext>
+        {overlay ? (
+          <footer ref={footerRef} data-part="slot-footer" className="pointer-events-none absolute inset-x-0 bottom-0 z-sticky">
+            <div className={slotFooterClass(layout)}>
+              <div className="pointer-events-auto">{footer}</div>
+            </div>
+          </footer>
+        ) : null}
       </div>
 
-      {footer ? (
+      {footer && !overlay ? (
         <footer data-part="slot-footer" className="shrink-0">
           <div className={slotFooterClass(layout)}>{footer}</div>
         </footer>

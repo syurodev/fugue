@@ -3,6 +3,7 @@ import { ArrowDown } from "lucide-react";
 import { type AriaRole, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button";
 import { cn } from "./cn";
+import { useSlotFooterHeight } from "./SlotContainer";
 
 export const DEFAULT_VIRTUAL_OVERSCAN = 6;
 export const DEFAULT_ESTIMATE_SIZE = 72;
@@ -11,6 +12,13 @@ export const REACH_START_THRESHOLD_PX = 480;
 /** Context kept above a message the list scrolls to the top (ui DA-E15: 64 dp of the item before). */
 export const ANCHOR_CONTEXT_PX = 64;
 const ANCHOR_SETTLE_MS = 600;
+/** Space kept between the last row and a floating footer (`--space-xl`). */
+export const FOOTER_CLEARANCE_PX = 16;
+
+/** Padding after the last row so it can scroll clear of a floating footer of this height. */
+export function footerEndPadding(footerHeight: number): number {
+  return footerHeight > 0 ? footerHeight + FOOTER_CLEARANCE_PX : 0;
+}
 
 export type VirtualListLayout = "centered" | "full";
 
@@ -107,6 +115,7 @@ export function VirtualList<T>({
   anchorRequest,
 }: VirtualListProps<T>) {
   const scrollRef = useRef<HTMLElement | null>(null);
+  const endPadding = footerEndPadding(useSlotFooterHeight());
   const lastScrollTopRef = useRef(0);
   const [isPinned, setIsPinned] = useState(true);
   const anchorRef = useRef<ScrollAnchor | null>(null);
@@ -127,6 +136,8 @@ export function VirtualList<T>({
     getScrollElement: () => scrollRef.current,
     estimateSize: estimateSize ?? (() => DEFAULT_ESTIMATE_SIZE),
     overscan,
+    paddingEnd: endPadding,
+    scrollPaddingEnd: endPadding,
     getItemKey: getItemKey
       ? (index) => {
           const item = items[index];
@@ -223,9 +234,16 @@ export function VirtualList<T>({
         onPointerDown={endAnchorSettle}
         onKeyDown={endAnchorSettle}
         onTouchStart={endAnchorSettle}
-        className={cn("kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain", viewportClassName)}
+        className={cn(
+          "kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
+          endPadding > 0 && "scroll-fade-b scroll-fade-b-10 [--scroll-fade-b-offset:var(--slot-footer-h)]",
+          viewportClassName,
+        )}
       >
-        <div data-part="virtual-list-inner" className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-4 py-4" : "w-full p-4")}>
+        <div
+          data-part="virtual-list-inner"
+          className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-4" : "w-full px-4", endPadding > 0 ? "pt-4" : "py-4")}
+        >
           <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
             {virtualItems.map((virtualRow) => {
               const item = items[virtualRow.index];
@@ -247,7 +265,10 @@ export function VirtualList<T>({
       </section>
 
       {showLatest ? (
-        <div data-part="virtual-list-latest" className="pointer-events-none absolute right-4 bottom-4 z-sticky flex justify-end">
+        <div
+          data-part="virtual-list-latest"
+          className="pointer-events-none absolute right-4 bottom-[calc(var(--slot-footer-h,0px)+var(--spacing-xl))] z-sticky flex justify-end"
+        >
           <Button
             size="sm"
             variant="secondary"
