@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -21,7 +22,10 @@ const (
 	// usageCurrency is the currency of vendor-reported prices (USD).
 	usageCurrency = "USD"
 	// minorPerMajor converts the vendor's USD price to cents.
-	minorPerMajor   = 100
+	minorPerMajor = 100
+	// maxCostCents bounds the converted price well inside int64, so the
+	// float-to-integer conversion can never overflow.
+	maxCostCents    = 1e15
 	toolKindBuiltin = "builtin"
 	toolKindMCP     = "mcp"
 )
@@ -69,7 +73,7 @@ func usageFromTotals(t *vendorstore.SessionUsageTotals) UsageView {
 	u := UsageView{InputTokens: t.InputTokens, OutputTokens: t.OutputTokens, CachedTokens: t.CacheTokens}
 	if t.Cost > 0 && !math.IsInf(t.Cost, 0) && !math.IsNaN(t.Cost) {
 		cents := math.Round(t.Cost * minorPerMajor)
-		if cents < math.MaxInt64 {
+		if cents <= maxCostCents {
 			u.CostMinor = int64(cents)
 			u.Currency = usageCurrency
 		}
@@ -142,8 +146,8 @@ func aggregateTools(counts []vendorstore.ToolCallCount) []ToolUsageView {
 		out = append(out, ToolUsageView{Name: name, Kind: kind, Calls: clampUint32(int(min(counts[i].Calls, math.MaxInt32)))})
 	}
 	slices.SortFunc(out, func(a, b ToolUsageView) int {
-		if a.Calls != b.Calls {
-			return int(b.Calls) - int(a.Calls)
+		if c := cmp.Compare(b.Calls, a.Calls); c != 0 {
+			return c
 		}
 		return strings.Compare(a.Name, b.Name)
 	})

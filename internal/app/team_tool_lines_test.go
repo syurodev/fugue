@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -57,18 +58,36 @@ func TestObserveToolCallProjectsToolCallLine(t *testing.T) {
 	}
 }
 
-func TestTakeToolLineCapsPerTask(t *testing.T) {
+func TestToolLineBudgetCountsOnlyAppendedLinesAndIsBounded(t *testing.T) {
 	t.Parallel()
 	var s teamTaskService
 	for range maxToolLinesPerTask {
-		if !s.takeToolLine("a") {
-			t.Fatal("takeToolLine refused before the cap")
+		if !s.toolLineAvailable("a") {
+			t.Fatal("budget refused before the cap")
 		}
+		s.countToolLine("a")
 	}
-	if s.takeToolLine("a") {
-		t.Fatal("takeToolLine allowed a line past the cap")
+	if s.toolLineAvailable("a") {
+		t.Fatal("budget allowed a line past the cap")
 	}
-	if !s.takeToolLine("b") {
+	if !s.toolLineAvailable("b") {
 		t.Fatal("the cap leaked across tasks")
+	}
+	// Checking the budget alone never spends it (a failed append is free).
+	for range 3 {
+		s.toolLineAvailable("b")
+	}
+	if s.toolLines["b"] != 0 {
+		t.Fatalf("an availability check spent budget: %d", s.toolLines["b"])
+	}
+	s.dropToolLines("a")
+	if !s.toolLineAvailable("a") {
+		t.Fatal("dropToolLines did not forget the ended task")
+	}
+	for i := range maxTrackedToolTasks + 5 {
+		s.countToolLine(fmt.Sprintf("t%d", i))
+	}
+	if len(s.toolLines) > maxTrackedToolTasks {
+		t.Fatalf("tracked tasks = %d, want at most %d", len(s.toolLines), maxTrackedToolTasks)
 	}
 }
