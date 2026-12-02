@@ -3,7 +3,9 @@
 // disconnected, and incompatible host states cleanly via Banner & TitleBar badge.
 import { useEffect, useMemo, useState } from "react";
 import { Banner, type ThemeMode } from "../kit";
+import { createHostData, HostDataProvider } from "./data";
 import { AppFrame } from "./frame/AppFrame";
+import { SAMPLE_FRAME_DATA } from "./frame/sampleData";
 import type { HostConnection } from "./rpc/connection";
 import { HostConnectionManager, type HostConnectionState } from "./rpc/hostConnection";
 
@@ -30,6 +32,7 @@ function connectionSummary(status: HostConnectionState): { label?: string; tone?
 
 export function App({ connection }: { connection: HostConnection }) {
   const manager = useMemo(() => new HostConnectionManager({ transport: connection.transport }), [connection.transport]);
+  const hostData = useMemo(() => createHostData({ transport: connection.transport, manager }), [connection.transport, manager]);
   const [status, setStatus] = useState<HostConnectionState>(() => manager.state());
 
   useEffect(() => {
@@ -54,5 +57,17 @@ export function App({ connection }: { connection: HostConnection }) {
       <Banner kind="danger" message={`Incompatible host: ${status.reason}`} />
     );
 
-  return <AppFrame initialTheme={initialThemeMode()} connectionLabel={badge.label} connectionStatus={badge.tone} statusBanner={statusBanner} />;
+  // The frame still shows sample content: each module swaps its slot body for
+  // real host data (read through the data layer) in its own change.
+  return (
+    <HostDataProvider data={hostData}>
+      <AppFrame
+        data={SAMPLE_FRAME_DATA}
+        initialTheme={initialThemeMode()}
+        connectionLabel={badge.label}
+        connectionStatus={badge.tone}
+        statusBanner={statusBanner}
+      />
+    </HostDataProvider>
+  );
 }

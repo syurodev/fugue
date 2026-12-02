@@ -115,6 +115,15 @@ export class HostConnectionManager {
     return this.cursors.get(topic);
   }
 
+  /**
+   * Forgets every stored cursor, so each topic's next subscribe starts from a
+   * fresh snapshot. The owner calls it when it drops its state, for example
+   * when the host came back as a new incarnation.
+   */
+  forgetCursors(): void {
+    this.cursors.clear();
+  }
+
   onStateChange(listener: (state: HostConnectionState) => void): () => void {
     this.stateListeners.add(listener);
     listener(this.currentState);
@@ -141,6 +150,9 @@ export class HostConnectionManager {
 
   removeTopic(topic: string): void {
     this.dynamicTopics.delete(topic);
+    // A topic added again starts from a fresh snapshot, not from a position the
+    // caller no longer holds state for.
+    this.cursors.delete(topic);
     const ac = this.activeStreams.get(topic);
     if (ac) {
       this.activeStreams.delete(topic);

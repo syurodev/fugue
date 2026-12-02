@@ -2,21 +2,20 @@ import "./frame.css";
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
+import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
-import { SAMPLE_FILL_PANES, SAMPLE_INITIAL_PANES, SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "./sampleData";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, type NewPaneInput, slotGridReducer } from "./slotGridModel";
 import { TitleBar } from "./TitleBar";
-import type { RailSection, SessionItem, SlotPreset, WorkspaceItem } from "./types";
+import type { RailSection, SessionItem, SlotPreset } from "./types";
 
 export interface AppFrameProps {
   readonly initialTheme?: ThemeMode;
   readonly platformOverride?: WindowPlatform;
   readonly initialPreset?: Exclude<SlotPreset, "custom">;
-  readonly initialWorkspaces?: readonly WorkspaceItem[];
-  readonly initialSessions?: readonly SessionItem[];
-  readonly initialPanes?: readonly NewPaneInput[];
+  /** What the frame shows: workspaces, sessions, the first panes and the slot bodies' content. */
+  readonly data: FrameData;
   readonly connectionLabel?: string;
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
   readonly statusBanner?: ReactNode;
@@ -51,9 +50,7 @@ export function AppFrame({
   initialTheme = "light",
   platformOverride,
   initialPreset = "2-up",
-  initialWorkspaces = SAMPLE_WORKSPACES,
-  initialSessions = SAMPLE_SESSIONS,
-  initialPanes = SAMPLE_INITIAL_PANES,
+  data,
   connectionLabel,
   connectionStatus,
   statusBanner,
@@ -61,13 +58,14 @@ export function AppFrame({
 }: AppFrameProps) {
   const bridge = windowControlsOverride ?? (typeof window !== "undefined" ? (window.fugue?.windowControls ?? window.windowControls) : undefined);
   const platform = resolvePlatform(platformOverride, bridge);
+  const { workspaces, initialPanes, fillPanes } = data;
 
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeSection, setActiveSection] = useState<RailSection>("sessions");
   const [isMaximized, setIsMaximized] = useState(false);
-  const [sessions, setSessions] = useState<readonly SessionItem[]>(initialSessions);
-  const [sessionSeq, setSessionSeq] = useState(initialSessions.length + 1);
+  const [sessions, setSessions] = useState<readonly SessionItem[]>(data.sessions);
+  const [sessionSeq, setSessionSeq] = useState(data.sessions.length + 1);
   const [gridState, dispatch] = useReducer(slotGridReducer, { initialPreset, initialPanes }, (arg) =>
     createInitialSlotGrid(arg.initialPreset, arg.initialPanes),
   );
@@ -121,7 +119,7 @@ export function AppFrame({
 
   const handleSelectSession = useCallback(
     (session: SessionItem) => {
-      const ws = initialWorkspaces.find((w) => w.id === session.workspaceId);
+      const ws = workspaces.find((w) => w.id === session.workspaceId);
       setActiveSection("sessions");
       dispatch({
         type: "open_in_slot",
@@ -134,12 +132,12 @@ export function AppFrame({
         },
       });
     },
-    [initialWorkspaces],
+    [workspaces],
   );
 
   const handleNewSession = useCallback(
     (workspaceId?: string) => {
-      const targetWs = initialWorkspaces.find((w) => w.id === workspaceId) ?? initialWorkspaces[0];
+      const targetWs = workspaces.find((w) => w.id === workspaceId) ?? workspaces[0];
       if (!targetWs) return;
       const nextId = `sess-new-${sessionSeq}`;
       const newSession: SessionItem = {
@@ -165,7 +163,7 @@ export function AppFrame({
         },
       });
     },
-    [initialWorkspaces, sessionSeq],
+    [workspaces, sessionSeq],
   );
 
   useEffect(() => {
@@ -215,7 +213,7 @@ export function AppFrame({
             connectionStatus={connectionStatus}
             onToggleTheme={toggleTheme}
             onToggleSidebar={toggleSidebar}
-            onSelectPreset={(preset) => dispatch({ type: "apply_preset", preset, fillWith: [...SAMPLE_FILL_PANES] })}
+            onSelectPreset={(preset) => dispatch({ type: "apply_preset", preset, fillWith: [...fillPanes] })}
             onNewWindow={handleNewWindow}
             onMinimize={() => void bridge?.minimize()}
             onToggleMaximize={() => void bridge?.toggleMaximize()}
@@ -238,7 +236,7 @@ export function AppFrame({
           sidebarCollapsed ? null : (
             <Sidebar
               collapsed={sidebarCollapsed}
-              workspaces={initialWorkspaces}
+              workspaces={workspaces}
               sessions={sessions}
               activeSessionId={activePane?.sessionId}
               onCollapse={() => setSidebarCollapsed(true)}
@@ -248,7 +246,14 @@ export function AppFrame({
           )
         }
       >
-        <SlotGrid state={gridState} sessions={sessions} dispatch={dispatch} onNewWindow={handleNewWindow} onNewSession={() => handleNewSession()} />
+        <SlotGrid
+          state={gridState}
+          sessions={sessions}
+          content={data}
+          dispatch={dispatch}
+          onNewWindow={handleNewWindow}
+          onNewSession={() => handleNewSession()}
+        />
       </AppShell>
     </TooltipProvider>
   );

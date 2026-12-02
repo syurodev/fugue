@@ -218,7 +218,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 	registerHostService(handler, backend)
 	handler.Handle(interactionv1connect.NewInteractionServiceHandler(
 		&interactionHandler{backend: backend},
-		connect.WithReadMaxBytes(64*1024),
+		connect.WithReadMaxBytes(app.InteractionRequestMaxBytes),
 	))
 	handler.Handle(workspacev1connect.NewWorkspaceServiceHandler(
 		&workspaceHandler{backend: backend},

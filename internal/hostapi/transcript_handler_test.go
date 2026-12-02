@@ -264,3 +264,42 @@ func decodeDeltaTopicEvent(t *testing.T, topic string, payload []byte) *transcri
 	}
 	return &value
 }
+
+func TestTranscriptPageRPCReportsHasMore(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	session := v.start(t, "transcript-has-more-start", wsID)
+	stream := subscribeVendorSessions(t, v.host, nil)
+	defer closeQuietly(stream)
+	if err := v.send(t, "transcript-has-more-send", session.SessionId, "has-more-body"); err != nil {
+		t.Fatal(err)
+	}
+	// The turn appends items until the session is ready again.
+	awaitVendorState(t, stream, session.SessionId, "running")
+	awaitVendorState(t, stream, session.SessionId, "ready")
+	read := func(limit uint32) *transcriptv1.TranscriptPageResponse {
+		t.Helper()
+		res, err := v.transcripts.TranscriptPage(t.Context(), connect.NewRequest(&transcriptv1.TranscriptPageRequest{SessionId: session.SessionId, Limit: limit}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg
+	}
+	full := read(0)
+	if len(full.Entries) < 2 || full.HasMore {
+		t.Fatalf("full page = %d entries, has_more=%v; want at least 2 and false", len(full.Entries), full.HasMore)
+	}
+	count := len(full.Entries)
+	if count > math.MaxUint16 {
+		t.Fatalf("page has %d entries, more than the limit this test sends", count)
+	}
+	exact := read(uint32(min(count, math.MaxUint16)))
+	if len(exact.Entries) != len(full.Entries) || exact.HasMore {
+		t.Fatalf("exact-limit page = %d entries, has_more=%v; want %d and false", len(exact.Entries), exact.HasMore, len(full.Entries))
+	}
+	short := read(uint32(max(0, min(count-1, math.MaxUint16))))
+	if len(short.Entries) != len(full.Entries)-1 || !short.HasMore {
+		t.Fatalf("short page = %d entries, has_more=%v; want %d and true", len(short.Entries), short.HasMore, len(full.Entries)-1)
+	}
+}

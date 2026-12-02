@@ -145,7 +145,7 @@ func awaitFailureUXText(t *testing.T, ctx context.Context, c *client.Client, ses
 	t.Helper()
 	var found string
 	testutil.Spin(t, kind+" containing "+needle, func() bool {
-		page, err := c.TranscriptPage(ctx, sessionID, 0, 100)
+		page, _, err := c.TranscriptPage(ctx, sessionID, 0, 100)
 		if err != nil {
 			return false
 		}

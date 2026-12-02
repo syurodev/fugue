@@ -296,3 +296,35 @@ describe("HostConnectionManager (DA-E04)", () => {
     expect(states.some((s) => s.state === "reconnecting" && s.reason === "hello_first")).toBe(true);
   });
 });
+
+describe("HostConnectionManager cursors", () => {
+  async function connectedWithCursors() {
+    const transport = await setupTransport({
+      subscribe: async function* (req) {
+        yield create(SubscribeResponseSchema, {
+          kind: { case: "snapshot", value: { sequence: 4n, incarnationId: "inc-1", state: new Uint8Array([req.topic.length]) } },
+        });
+        await sleep(2000);
+      },
+    });
+    manager = new HostConnectionManager({ transport, topics: ["host"], clock: fastClock().clock });
+    manager.start();
+    manager.addTopic("extra");
+    await until(() => manager?.cursorFor("host") !== undefined && manager?.cursorFor("extra") !== undefined);
+    return manager;
+  }
+
+  it("forgets every stored cursor on request, so the next subscribe starts from a snapshot", async () => {
+    const m = await connectedWithCursors();
+    m.forgetCursors();
+    expect(m.cursorFor("host")).toBeUndefined();
+    expect(m.cursorFor("extra")).toBeUndefined();
+  });
+
+  it("forgets the cursor of a topic that is removed", async () => {
+    const m = await connectedWithCursors();
+    m.removeTopic("extra");
+    expect(m.cursorFor("extra")).toBeUndefined();
+    expect(m.cursorFor("host")).toBeDefined();
+  });
+});

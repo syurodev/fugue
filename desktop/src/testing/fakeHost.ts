@@ -1,22 +1,30 @@
 // A fake host for tests: a real Connect server (h2c) on a unix socket, built
-// from the generated HostService (and optional VendorService / TaskService). It
-// stands in for `fugue serve`.
+// from the generated HostService (and optional Vendor, Task, Interaction and
+// Transcript services). It stands in for `fugue serve`.
 
 import fs from "node:fs";
 import http2 from "node:http2";
 import os from "node:os";
 import path from "node:path";
 import { create } from "@bufbuild/protobuf";
-import type { ServiceImpl } from "@connectrpc/connect";
+import { type Code, ConnectError, type ServiceImpl } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { ErrorDetailSchema } from "../gen/fugue/host/v1/error_detail_pb";
 import type { SubscribeRequest, SubscribeResponse } from "../gen/fugue/host/v1/event_pb";
 import type { ClientKind, HelloRequest, HelloResponse } from "../gen/fugue/host/v1/hello_pb";
 import { HelloResponseSchema } from "../gen/fugue/host/v1/hello_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { ShutdownResponseSchema } from "../gen/fugue/host/v1/shutdown_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
+import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/fugue/tasks/v1/tasks_pb";
+import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
+
+/** An error as the real host sends it: a Connect code, a message and an ErrorDetail with the public code. */
+export function hostError(message: string, code: Code, publicCode: string): ConnectError {
+  return new ConnectError(message, code, undefined, [{ desc: ErrorDetailSchema, value: { code: publicCode } }]);
+}
 
 export interface FakeHostOptions {
   socketPath?: string;
@@ -25,6 +33,10 @@ export interface FakeHostOptions {
   subscribe?: (req: SubscribeRequest, host: FakeHost) => AsyncIterable<SubscribeResponse>;
   sessions?: VendorSession[];
   teams?: TeamSummary[];
+  /** Registers InteractionService with these handlers (unset methods are unimplemented). */
+  interaction?: Partial<ServiceImpl<typeof InteractionService>>;
+  /** Registers TranscriptService with these handlers (unset methods are unimplemented). */
+  transcript?: Partial<ServiceImpl<typeof TranscriptService>>;
 }
 
 /**
@@ -100,6 +112,8 @@ export class FakeHost {
           if (options.teams !== undefined) {
             router.service(TaskService, taskImpl);
           }
+          if (options.interaction) router.service(InteractionService, options.interaction);
+          if (options.transcript) router.service(TranscriptService, options.transcript);
         },
       }),
     );

@@ -7,6 +7,7 @@
 // another method adds it here, with its own request limit, in the same change.
 import type { DescMethod } from "@bufbuild/protobuf";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
+import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import type { CallKind } from "./protocol";
 
@@ -28,6 +29,12 @@ function rule(method: DescMethod, kind: CallKind, maxRequestBytes: number): Rule
   return { method, kind, maxRequestBytes };
 }
 
+/**
+ * app.InteractionRequestMaxBytes in the Go host: one 64 KiB secret value plus
+ * four 16 KiB text answers. Keep the two equal.
+ */
+export const INTERACTION_REQUEST_MAX_BYTES = 64 * 1024 + 4 * 16 * 1024;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -37,6 +44,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(TranscriptService.method.transcriptPage, "unary", 512),
   // A session id and an item id.
   rule(TranscriptService.method.transcriptItem, "unary", 512),
+  // ListPendingRequest has no fields.
+  rule(InteractionService.method.listPending, "unary", 16),
+  // A request id, an outcome and the answers: the host's own read cap for
+  // InteractionService requests, so a legal answer is never refused here and
+  // nothing the host would refuse goes out.
+  rule(InteractionService.method.answer, "unary", INTERACTION_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

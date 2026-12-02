@@ -372,7 +372,7 @@ func TestChecksRunThroughPolicyAndHeavySemaphore(t *testing.T) {
 
 func assertRecordedCheckToolCalls(t *testing.T, g *gateDiffFixture, want int) {
 	t.Helper()
-	entries, err := g.rt.transcripts.TranscriptPage(t.Context(), TranscriptPageParams{Session: g.sessID, Limit: 50})
+	entries, _, err := g.rt.transcripts.TranscriptPage(t.Context(), TranscriptPageParams{Session: g.sessID, Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}

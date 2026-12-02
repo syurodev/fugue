@@ -1,7 +1,7 @@
 import type { ThemeMode } from "../../kit";
 import type { WindowPlatform } from "../../shared/windowControls";
 import { AppFrame } from "./AppFrame";
-import { SAMPLE_INITIAL_PANES, SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "./sampleData";
+import { SAMPLE_FRAME_DATA } from "./sampleData";
 import type { SlotPreset } from "./types";
 
 function parseThemeParam(): ThemeMode {
@@ -23,14 +23,5 @@ function parsePresetParam(): Exclude<SlotPreset, "custom"> {
 }
 
 export function AppFramePreview() {
-  return (
-    <AppFrame
-      initialTheme={parseThemeParam()}
-      platformOverride={parsePlatformParam()}
-      initialPreset={parsePresetParam()}
-      initialWorkspaces={SAMPLE_WORKSPACES}
-      initialSessions={SAMPLE_SESSIONS}
-      initialPanes={SAMPLE_INITIAL_PANES}
-    />
-  );
+  return <AppFrame initialTheme={parseThemeParam()} platformOverride={parsePlatformParam()} initialPreset={parsePresetParam()} data={SAMPLE_FRAME_DATA} />;
 }

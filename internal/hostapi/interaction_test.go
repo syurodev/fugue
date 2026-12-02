@@ -1,9 +1,11 @@
 package hostapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -628,7 +630,7 @@ func TestInteractionConnectWithReadMaxBytesOversizedRejected(t *testing.T) {
 		t.Fatal(herr)
 	}
 
-	oversized := strings.Repeat("A", 70*1024)
+	oversized := strings.Repeat("A", app.InteractionRequestMaxBytes+1)
 	_, err := interClient.Answer(t.Context(), connect.NewRequest(&interactionv1.AnswerRequest{
 		CommandId:   "cmd-oversized-body",
 		Incarnation: backend.inc,
@@ -641,6 +643,47 @@ func TestInteractionConnectWithReadMaxBytesOversizedRejected(t *testing.T) {
 	}
 	if backend.answerCalls > 0 {
 		t.Fatalf("expected request to be rejected before backend, but backend received %d calls", backend.answerCalls)
+	}
+}
+
+func TestInteractionAnswerReadCapFitsAMaxSecretAndRefusesMore(t *testing.T) {
+	t.Parallel()
+	_, backend, sockPath := setupInteractionServer(t)
+
+	interClient, hostClient, httpClient := newInteractionClient(t, sockPath)
+	t.Cleanup(httpClient.CloseIdleConnections)
+	if _, herr := hostClient.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_CLI, "v1")); herr != nil {
+		t.Fatal(herr)
+	}
+	answerWith := func(commandID string, secret []byte) error {
+		_, err := interClient.Answer(t.Context(), connect.NewRequest(&interactionv1.AnswerRequest{
+			CommandId:   commandID,
+			Incarnation: backend.inc,
+			RequestId:   "op-secret-cap",
+			Outcome:     app.OutcomeAnswered,
+			Answers:     []*interactionv1.QuestionAnswer{{QuestionId: "q1", SecretValue: secret}},
+		}))
+		if err != nil {
+			return fmt.Errorf("answer with a %d byte secret: %w", len(secret), err)
+		}
+		return nil
+	}
+
+	// A secret at its limit reaches the service, which answers about the
+	// request (it does not exist here), not about the size.
+	err := answerWith("cmd-secret-max", bytes.Repeat([]byte{'s'}, app.MaxInteractionSecretBytes))
+	assertConnectCode(t, err, connect.CodeNotFound, errcode.InteractionNotFound)
+	if backend.answerCalls != 1 {
+		t.Fatalf("backend answer calls = %d, want the max-size secret to reach it once", backend.answerCalls)
+	}
+
+	// A request over the cap is refused before the backend.
+	over := bytes.Repeat([]byte{'s'}, app.InteractionRequestMaxBytes)
+	if code := connect.CodeOf(answerWith("cmd-secret-over", over)); code != connect.CodeResourceExhausted {
+		t.Fatalf("over-cap answer code = %v, want resource_exhausted", code)
+	}
+	if backend.answerCalls != 1 {
+		t.Fatalf("backend answer calls = %d, want the over-cap request refused before it", backend.answerCalls)
 	}
 }
 

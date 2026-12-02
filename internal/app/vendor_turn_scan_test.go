@@ -31,7 +31,7 @@ const (
 
 func (h *turnDiffHarness) notices() []TranscriptEntry {
 	h.t.Helper()
-	entries, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
+	entries, _, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func (h *turnDiffHarness) requireAbsentEverywhere(logs *vaultLogBuffer, values .
 	if containsAny([]byte(logs.String()), values) {
 		h.t.Fatal("a planted value is present in the captured logs")
 	}
-	entries, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
+	entries, _, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestVRE14GGE05NoHitRaisesNoNotice(t *testing.T) {
 	h.runTurn(func() {
 		writeTestFile(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() {}\n")
 	})
-	entries, err := h.f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
+	entries, _, err := h.f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
 	if err != nil {
 		t.Fatal(err)
 	}

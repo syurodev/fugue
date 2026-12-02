@@ -6,13 +6,16 @@ import { MessageChannel } from "node:worker_threads";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { afterEach, describe, expect, it } from "vitest";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import { SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
+import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
 import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
 import type { HostLink } from "../../hostlink/link";
 import { nodePort } from "../../hostlink/ports";
-import { FakeHost, type FakeHostOptions } from "../../testing/fakeHost";
+import { FakeHost, type FakeHostOptions, hostError } from "../../testing/fakeHost";
 import { newLink, sleep } from "../../testing/harness";
+import { MAX_ERROR_DETAIL_BYTES, publicCodeOf } from "./errorDetails";
 import { WorkerLink } from "./link";
 import type { MainToWorker, PortEnd, WorkerLike, WorkerToMain } from "./messages";
 import { createWorkerTransport } from "./transport";
@@ -50,8 +53,15 @@ async function setup(options?: FakeHostOptions) {
   const workerLink = new WorkerLink(inProcessWorker());
   workerLink.attachPort(channel.port2 as unknown as globalThis.MessagePort);
   const transport = createWorkerTransport(workerLink);
-  return { client: createClient(HostService, transport), vault: createClient(VaultService, transport) };
+  return {
+    client: createClient(HostService, transport),
+    vault: createClient(VaultService, transport),
+    interaction: createClient(InteractionService, transport),
+  };
 }
+
+/** A detail with arbitrary bytes, which a well-behaved host would never send. */
+const rawDetail = (type: string, value: Uint8Array) => ({ type, value }) as unknown as NonNullable<ConstructorParameters<typeof ConnectError>[3]>[number];
 
 describe("generated client over the worker transport", () => {
   it("makes unary calls", async () => {
@@ -138,5 +148,59 @@ describe("generated client over the worker transport", () => {
         }
       })(),
     ).rejects.toMatchObject({ code: Code.DeadlineExceeded });
+  });
+
+  describe("error details", () => {
+    const answer = { requestId: "r1", incarnation: "inc", outcome: "allowed_once" };
+
+    it("carries the host's ErrorDetail across the port", async () => {
+      const { interaction } = await setup({
+        interaction: {
+          answer: () => {
+            throw hostError("the interaction request has already been answered", Code.FailedPrecondition, "interaction.already_answered");
+          },
+        },
+      });
+      const failure = await interaction.answer(answer).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(ConnectError);
+      expect(failure).toMatchObject({ code: Code.FailedPrecondition, rawMessage: "the interaction request has already been answered" });
+      expect(publicCodeOf(failure)).toBe("interaction.already_answered");
+    });
+
+    it("carries it for a failed stream too", async () => {
+      const { client } = await setup({
+        subscribe: () => {
+          throw hostError("no such topic", Code.NotFound, "topic.not_found");
+        },
+      });
+      const failure = await (async () => {
+        for await (const _ of client.subscribe({ topic: "nope" })) {
+          // drain
+        }
+      })().catch((e: unknown) => e);
+      expect(publicCodeOf(failure)).toBe("topic.not_found");
+    });
+
+    const dropped: [string, () => ConnectError][] = [
+      ["an oversized detail", () => hostError("m", Code.NotFound, "x".repeat(MAX_ERROR_DETAIL_BYTES + 1))],
+      [
+        "a detail that does not decode",
+        () => new ConnectError("m", Code.NotFound, undefined, [rawDetail(ErrorDetailSchema.typeName, new Uint8Array([0xff, 0xff, 0xff]))]),
+      ],
+      ["a detail of another type", () => new ConnectError("m", Code.NotFound, undefined, [rawDetail("other.Detail", new Uint8Array([10, 1, 120]))])],
+    ];
+    it.each(dropped)("delivers the error without %s", async (_name, make) => {
+      const { interaction } = await setup({
+        interaction: {
+          answer: () => {
+            throw make();
+          },
+        },
+      });
+      const failure = await interaction.answer(answer).catch((e: unknown) => e);
+      expect(failure).toMatchObject({ code: Code.NotFound, rawMessage: "m" });
+      expect((failure as ConnectError).details).toEqual([]);
+      expect(publicCodeOf(failure)).toBeUndefined();
+    });
   });
 });

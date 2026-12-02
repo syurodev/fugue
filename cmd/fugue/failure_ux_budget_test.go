@@ -109,7 +109,7 @@ func awaitFailureUXMemberIntros(t *testing.T, ctx context.Context, c *client.Cli
 }
 
 func sessionHasItemKind(ctx context.Context, c *client.Client, sessionID, kind string) bool {
-	page, err := c.TranscriptPage(ctx, sessionID, 0, 10)
+	page, _, err := c.TranscriptPage(ctx, sessionID, 0, 10)
 	if err != nil {
 		return false
 	}

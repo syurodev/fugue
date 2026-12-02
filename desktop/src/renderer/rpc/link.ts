@@ -2,6 +2,7 @@
 // worker messages and worker messages back into promises and async iterables.
 import type { Message } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
+import { connectError } from "./errorDetails";
 import type { MainToWorker, WorkerLike, WorkerToMain } from "./messages";
 
 interface Deferred {
@@ -156,7 +157,7 @@ export class WorkerLink {
         return;
       }
       case "error": {
-        const err = new ConnectError(m.message, m.code);
+        const err = connectError(m.message, m.code, m.details);
         const u = this.unaries.get(m.id);
         this.unaries.delete(m.id);
         u?.reject(err);

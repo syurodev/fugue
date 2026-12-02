@@ -37,6 +37,7 @@ import {
   SlotContainer,
   Tooltip,
 } from "../../kit";
+import type { SlotContentData } from "./frameData";
 import { SessionComposerFooter, SlotContent } from "./SlotContent";
 import { canMoveSlot, detectPreset, listSlots, type NewPaneInput, type SlotGridAction, slotKindLabel } from "./slotGridModel";
 import type { SessionItem, SlotGridState, SlotKind, SlotPane, SlotPreset } from "./types";
@@ -44,6 +45,7 @@ import type { SessionItem, SlotGridState, SlotKind, SlotPane, SlotPreset } from 
 export interface SlotGridProps {
   readonly state: SlotGridState;
   readonly sessions: readonly SessionItem[];
+  readonly content: SlotContentData;
   readonly dispatch: (action: SlotGridAction) => void;
   readonly onNewWindow: () => void;
   readonly onNewSession: () => void;
@@ -82,7 +84,7 @@ function kindBadgeStatus(kind: SlotKind): { variant: "neutral" | "status"; statu
   }
 }
 
-export function SlotGrid({ state, sessions, dispatch, onNewWindow, onNewSession }: SlotGridProps) {
+export function SlotGrid({ state, sessions, content, dispatch, onNewWindow, onNewSession }: SlotGridProps) {
   const allPositions = listSlots(state);
   const preset = detectPreset(state);
 
@@ -100,6 +102,7 @@ export function SlotGrid({ state, sessions, dispatch, onNewWindow, onNewSession 
             state={state}
             preset={preset}
             sessions={sessions}
+            content={content}
             dispatch={dispatch}
             onNewWindow={onNewWindow}
             onNewSession={onNewSession}
@@ -128,6 +131,7 @@ export function SlotGrid({ state, sessions, dispatch, onNewWindow, onNewSession 
               state={state}
               preset={preset}
               sessions={sessions}
+              content={content}
               dispatch={dispatch}
               onNewWindow={onNewWindow}
               onNewSession={onNewSession}
@@ -148,12 +152,13 @@ interface SlotCardProps {
   readonly state: SlotGridState;
   readonly preset: SlotPreset;
   readonly sessions: readonly SessionItem[];
+  readonly content: SlotContentData;
   readonly dispatch: (action: SlotGridAction) => void;
   readonly onNewWindow: () => void;
   readonly onNewSession: () => void;
 }
 
-function SlotCard({ pane, isActive, isMain, isMaximized, slotCount, state, preset, sessions, dispatch, onNewWindow, onNewSession }: SlotCardProps) {
+function SlotCard({ pane, isActive, isMain, isMaximized, slotCount, state, preset, sessions, content, dispatch, onNewWindow, onNewSession }: SlotCardProps) {
   const badgeTone = kindBadgeStatus(pane.kind);
   const canMoveLeft = canMoveSlot(state, pane.id, "left");
   const canMoveRight = canMoveSlot(state, pane.id, "right");
@@ -400,7 +405,7 @@ function SlotCard({ pane, isActive, isMain, isMaximized, slotCount, state, prese
       }
       footer={pane.kind === "session" ? <SessionComposerFooter pane={pane} /> : undefined}
     >
-      <SlotContent pane={pane} />
+      <SlotContent pane={pane} content={content} />
     </SlotContainer>
   );
 }

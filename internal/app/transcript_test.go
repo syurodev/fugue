@@ -369,7 +369,7 @@ func TestLockedVaultReturnsMetadataOnlyAndStopsDeltas(t *testing.T) {
 // assertLockedReads checks the metadata-only reads with the locked flag.
 func assertLockedReads(t *testing.T, f *transcriptFixture) {
 	t.Helper()
-	page, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
+	page, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
 	if err != nil {
 		t.Fatal(err)
 	}

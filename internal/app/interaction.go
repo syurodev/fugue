@@ -19,6 +19,7 @@ const (
 	MaxInteractionNoteBytes   = interaction.MaxNoteBytes
 	MaxInteractionAnswerBytes = interaction.MaxAnswerBytes
 	MaxInteractionOptions     = interaction.MaxOptions
+	MaxInteractionSecretBytes = interaction.MaxSecretAnswerBytes
 	MaxRiskBytes              = 32
 	MaxGrantScopeLabelBytes   = 256
 	OutcomeAllowedOnce        = string(interaction.OutcomeAllowedOnce)
@@ -29,6 +30,14 @@ const (
 	OutcomeExpired            = string(interaction.OutcomeExpired)
 	OutcomeUnavailable        = string(interaction.OutcomeUnavailable)
 )
+
+// InteractionRequestMaxBytes bounds one InteractionService request on the wire.
+// The largest legal Answer carries one secret value of MaxSecretAnswerBytes
+// beside the plain answers of the other questions, each at most
+// MaxAnswerBytes of text; four of those, which also covers the ids, option
+// lists and the command and request fields, give the headroom. Anything
+// larger is refused before the handler runs and fails typed in the service.
+const InteractionRequestMaxBytes = MaxInteractionSecretBytes + 4*MaxInteractionAnswerBytes
 
 // AnswerInteractionCommand carries the input to Answer (interaction §8).
 type AnswerInteractionCommand struct {
