@@ -41,6 +41,20 @@ export {
 } from "./Menu";
 export { Message, MessageAvatar, MessageContent, MessageFooter, MessageGroup, MessageHeader } from "./message";
 export { Popover, PopoverClose, type PopoverProps } from "./Popover";
+export {
+  clampUnit,
+  lineRowCount,
+  PROGRESS_LINE_GAP_PX,
+  PROGRESS_LINE_WIDTH_PX,
+  Progress,
+  type ProgressProps,
+  type ProgressSegmentKind,
+  type ProgressSize,
+  type ProgressTone,
+  progressSegments,
+  type ResolvedProgressTone,
+  resolveProgressTone,
+} from "./Progress";
 export { type ComposerAttachment, PromptComposer, type PromptComposerProps } from "./PromptComposer";
 export {
   Questionnaire,

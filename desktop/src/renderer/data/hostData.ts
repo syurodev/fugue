@@ -5,6 +5,7 @@
 
 import { createClient, type Transport } from "@connectrpc/connect";
 import { QueryClient } from "@tanstack/react-query";
+import { AccountService } from "../../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
 import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
@@ -13,6 +14,7 @@ import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import type { HostConnectionManager } from "../rpc/hostConnection";
+import { type AccountsActions, createAccountsActions } from "./accountsActions";
 import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
@@ -22,6 +24,8 @@ import { queryKeys } from "./queryKeys";
 import {
   routeTopicUpdate,
   TOPIC_INTERACTION,
+  TOPIC_LOGIN,
+  TOPIC_QUOTA,
   TOPIC_SECRETS,
   TOPIC_VAULT,
   TOPIC_VENDOR_SESSIONS,
@@ -42,6 +46,8 @@ export interface HostDataOptions {
   readonly queryClient?: QueryClient;
   /** Where this window claims its layout record; the browser's Web Locks when unset. */
   readonly windowLocks?: WindowLocks;
+  /** Optional command_id generator for SubmitLoginCode (defaults to crypto.randomUUID). */
+  readonly newLoginCodeCommandId?: () => string;
   /** Called with an update that could not be decoded; the update is skipped. */
   readonly onDecodeError?: (topic: string, error: unknown) => void;
 }
@@ -49,6 +55,7 @@ export interface HostDataOptions {
 export interface HostData {
   readonly queryClient: QueryClient;
   readonly store: LiveStore;
+  readonly accounts: AccountsActions;
   readonly interactions: InteractionActions;
   readonly transcripts: TranscriptLoader;
   readonly transport: Transport;
@@ -82,9 +89,18 @@ export function createQueryClient(): QueryClient {
   });
 }
 
-export function createHostData({ transport, manager, queryClient = createQueryClient(), windowLocks, onDecodeError }: HostDataOptions): HostData {
+export function createHostData({
+  transport,
+  manager,
+  queryClient = createQueryClient(),
+  windowLocks,
+  newLoginCodeCommandId,
+  onDecodeError,
+}: HostDataOptions): HostData {
   const store = createLiveStore();
+  const refreshAccounts = () => void queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
   const refreshPending = () => void queryClient.invalidateQueries({ queryKey: queryKeys.pendingInteractions });
+  const accounts = createAccountsActions({ client: createClient(AccountService, transport), store, newCommandId: newLoginCodeCommandId });
   const interactions = createInteractionActions({ client: createClient(InteractionService, transport), store, refresh: refreshPending });
   const transcripts = createTranscriptLoader({ client: createClient(TranscriptService, transport), store, queryClient });
   const composer = createComposerActions({ vendors: createClient(VendorService, transport), workspaces: createClient(WorkspaceService, transport) });
@@ -113,6 +129,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   const hooks = {
     transcriptSnapshotApplied: (session: string) => void transcripts.loadNewest(session),
     interactionsResynced: refreshPending,
+    accountsResynced: refreshAccounts,
     vendorSessionsChanged: refreshSessions,
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,
@@ -123,6 +140,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   return {
     queryClient,
     store,
+    accounts,
     interactions,
     transcripts,
     transport,
@@ -134,6 +152,8 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);
+      manager.addTopic(TOPIC_QUOTA);
+      manager.addTopic(TOPIC_LOGIN);
       manager.addTopic(TOPIC_VENDOR_SESSIONS);
       manager.addTopic(TOPIC_WORKSPACES);
       manager.addTopic(TOPIC_VAULT);
@@ -148,6 +168,7 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
         store.getState().resetAll(state.incarnationId);
         if (!first) {
           queryClient.removeQueries({ queryKey: ["transcript"] });
+          refreshAccounts();
           refreshPending();
           refreshSessions();
           refreshWorkspaces();
@@ -159,6 +180,8 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
         stopUpdates();
         stopState();
         manager.removeTopic(TOPIC_INTERACTION);
+        manager.removeTopic(TOPIC_QUOTA);
+        manager.removeTopic(TOPIC_LOGIN);
         manager.removeTopic(TOPIC_VENDOR_SESSIONS);
         manager.removeTopic(TOPIC_WORKSPACES);
         manager.removeTopic(TOPIC_VAULT);

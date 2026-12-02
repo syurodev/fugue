@@ -77,6 +77,7 @@ export interface TextFieldProps {
   required?: boolean;
   name?: string;
   id?: string;
+  ariaLabel?: string;
   className?: string;
 }
 
@@ -106,6 +107,7 @@ export function TextField({
   required = false,
   name,
   id,
+  ariaLabel,
   className,
 }: TextFieldProps) {
   const [internalValue, setInternalValue] = useState(defaultValue ?? "");
@@ -181,6 +183,7 @@ export function TextField({
           min={min}
           max={max}
           step={step}
+          aria-label={ariaLabel}
           aria-invalid={hasError || undefined}
           {...secretAttrs}
           onChange={(event) => handleChange(event.target.value)}

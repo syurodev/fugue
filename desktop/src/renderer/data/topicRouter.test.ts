@@ -100,6 +100,47 @@ describe("routeTopicUpdate", () => {
     expect(hooks.decodeFailed).not.toHaveBeenCalled();
   });
 
+  it("routes quota and login snapshots, incremental events, and resyncs", () => {
+    const { store, hooks, route } = setup();
+    const accountsResynced = vi.fn();
+    routeTopicUpdate(
+      snapshot(
+        "quota",
+        1,
+        jsonBytes({
+          accounts: [
+            {
+              vendor: "claude",
+              state: "ok",
+              login: "logged_in",
+              cli: "installed",
+              checked_at: "2026-12-02T10:00:00Z",
+              quota_known: true,
+              quota_gate: 0.8,
+              windows: [{ name: "five_hour", utilization: 0.4, status: "allowed" }],
+            },
+          ],
+        }),
+      ),
+      store,
+      { ...hooks, accountsResynced },
+    );
+    expect(store.getState().accounts.accounts.claude).toMatchObject({ state: "ok", quotaGate: 0.8 });
+
+    route(event("quota", 2, "quota.account_changed", jsonBytes({ vendor: "codex", state: "needs_login", login: "logged_out", cli: "installed" })));
+    expect(store.getState().accounts.accounts.codex?.state).toBe("needs_login");
+
+    route(snapshot("login", 1, jsonBytes({ logins: [{ vendor: "codex", login_id: "l-1", state: "waiting", prompt: "https://example.com" }] })));
+    expect(store.getState().accounts.logins.codex).toMatchObject({ loginId: "l-1", state: "waiting" });
+
+    route(event("login", 2, "login.progress", jsonBytes({ vendor: "codex", login_id: "l-1", state: "succeeded", prompt: "" })));
+    expect(store.getState().accounts.logins.codex?.state).toBe("succeeded");
+
+    routeTopicUpdate({ kind: "resync", topic: "quota" }, store, { ...hooks, accountsResynced });
+    expect(accountsResynced).toHaveBeenCalledTimes(1);
+    expect(store.getState().accounts.hasSnapshot).toBe(false);
+  });
+
   it("ignores topics and event types it does not read", () => {
     const { store, hooks, route } = setup();
     route(snapshot("host", 1, new Uint8Array([1])));
