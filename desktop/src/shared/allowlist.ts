@@ -6,6 +6,7 @@
 // Only the methods E0 and E1 screens use are listed. A screen that needs
 // another method adds it here, with its own request limit, in the same change.
 import type { DescMethod } from "@bufbuild/protobuf";
+import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
@@ -62,6 +63,13 @@ export const WORKSPACE_REQUEST_MAX_BYTES = 256 * 1024;
  */
 export const APPSTATE_REQUEST_MAX_BYTES = 96 * 1024;
 
+/**
+ * internal/app/login_service.go: LoginCodeMaxBytes (1 KiB). SubmitLoginCode
+ * carries a code up to 1 KiB plus command_id, login_id, and protobuf framing.
+ */
+export const LOGIN_CODE_MAX_BYTES = 1024;
+export const SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES = LOGIN_CODE_MAX_BYTES + 1024;
+
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
   rule(HostService.method.hostStatus, "unary", 16),
@@ -117,6 +125,16 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(AppStateService.method.deleteWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.getPreferences, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.putPreferences, "unary", APPSTATE_REQUEST_MAX_BYTES),
+  // Accounts and quota (FUG-145): tight per-message caps matching proto fields and app.LoginCodeMaxBytes (1 KiB).
+  // ListAccountsRequest has no fields.
+  rule(AccountService.method.listAccounts, "unary", 16),
+  // CheckAccountsRequest carries a small repeated Vendor enum list.
+  rule(AccountService.method.checkAccounts, "unary", 64),
+  // StartLoginRequest and CancelLoginRequest carry one Vendor enum.
+  rule(AccountService.method.startLogin, "unary", 32),
+  rule(AccountService.method.cancelLogin, "unary", 32),
+  // SubmitLoginCodeRequest carries command_id, login_id and code (<= app.LoginCodeMaxBytes = 1 KiB).
+  rule(AccountService.method.submitLoginCode, "unary", SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

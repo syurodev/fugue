@@ -9,6 +9,7 @@ import path from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { type Code, ConnectError, type ServiceImpl } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { ErrorDetailSchema } from "../gen/fugue/host/v1/error_detail_pb";
 import type { SubscribeRequest, SubscribeResponse } from "../gen/fugue/host/v1/event_pb";
@@ -47,6 +48,8 @@ export interface FakeHostOptions {
   vault?: Partial<ServiceImpl<typeof VaultService>>;
   /** Overrides or adds VendorService handlers (registers the service even without `sessions`). */
   vendor?: Partial<ServiceImpl<typeof VendorService>>;
+  /** Registers AccountService with these handlers (unset methods are unimplemented). */
+  accounts?: Partial<ServiceImpl<typeof AccountService>>;
   /** Registers AppStateService with these handlers (unset methods are unimplemented). */
   appstate?: Partial<ServiceImpl<typeof AppStateService>>;
   /** Registers WorkspaceService with these handlers (unset methods are unimplemented). */
@@ -124,6 +127,7 @@ export class FakeHost {
             router.service(VendorService, { ...vendorImpl, ...options.vendor });
           }
           if (options.workspace) router.service(WorkspaceService, options.workspace);
+          if (options.accounts) router.service(AccountService, options.accounts);
           if (options.appstate) router.service(AppStateService, options.appstate);
           if (options.teams !== undefined) {
             router.service(TaskService, taskImpl);

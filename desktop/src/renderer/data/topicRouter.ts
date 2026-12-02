@@ -13,10 +13,20 @@ import {
   TranscriptStateEventSchema,
 } from "../../gen/fugue/transcript/v1/transcript_pb";
 import type { TopicUpdate } from "../rpc/hostConnection";
+import {
+  accountFromJson,
+  loginProgressFromJson,
+  type WireJsonAccount,
+  type WireJsonLoginProgress,
+  type WireJsonLoginSnapshot,
+  type WireJsonQuotaSnapshot,
+} from "./accountsMappers";
 import type { LiveStore } from "./liveStore";
 import { deltaFromProto, itemFromProto, pendingFromJson, snapshotFromProto, stateFromProto, type WireJsonPending } from "./mappers";
 
 export const TOPIC_INTERACTION = "interaction";
+export const TOPIC_QUOTA = "quota";
+export const TOPIC_LOGIN = "login";
 export const TOPIC_VENDOR_SESSIONS = "vendor-sessions";
 export const TOPIC_WORKSPACES = "workspaces";
 export const TOPIC_VAULT = "vault";
@@ -26,6 +36,8 @@ export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 
 const EVENT_REQUESTED = "requested";
 const EVENT_RESOLVED = "resolved";
+const EVENT_QUOTA_ACCOUNT_CHANGED = "quota.account_changed";
+const EVENT_LOGIN_PROGRESS = "login.progress";
 const EVENT_TRANSCRIPT_ITEM = "transcript.item";
 const EVENT_TRANSCRIPT_STATE = "transcript.state";
 const EVENT_TRANSCRIPT_DELTA = "transcript.delta";
@@ -39,6 +51,8 @@ export interface RouterHooks {
   transcriptSnapshotApplied(session: string): void;
   /** The `interaction` state was replaced or dropped: the unary read should run again. */
   interactionsResynced(): void;
+  /** The `quota` or `login` topic asked to resync: accounts should be read again. */
+  accountsResynced?(): void;
   /** The `vendor-sessions` topic spoke (snapshot, created, state changed or resync): the session list is stale. */
   vendorSessionsChanged(): void;
   /** The `workspaces` topic spoke: the workspace list and the workspaces read so far are stale. */
@@ -57,6 +71,8 @@ const parseJson = <T>(bytes: Uint8Array): T => JSON.parse(text.decode(bytes)) as
 export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: RouterHooks): void {
   try {
     if (update.topic === TOPIC_INTERACTION) routeInteraction(update, store, hooks);
+    else if (update.topic === TOPIC_QUOTA) routeQuota(update, store, hooks);
+    else if (update.topic === TOPIC_LOGIN) routeLogin(update, store, hooks);
     // These two topics only say "read again": the unary reads carry the full records, so no payload is decoded.
     else if (update.topic === TOPIC_VENDOR_SESSIONS) hooks.vendorSessionsChanged();
     else if (update.topic === TOPIC_WORKSPACES) hooks.workspacesChanged();
@@ -67,6 +83,47 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {
     hooks.decodeFailed(update.topic, error);
+  }
+}
+
+function routeQuota(update: TopicUpdate, store: LiveStore, hooks: RouterHooks): void {
+  const live = store.getState();
+  switch (update.kind) {
+    case "snapshot": {
+      const snap = update.state.byteLength === 0 ? null : parseJson<WireJsonQuotaSnapshot | null>(update.state);
+      const accounts = (snap?.accounts ?? []).map(accountFromJson);
+      live.accountsSnapshot(update.incarnationId, accounts);
+      return;
+    }
+    case "event":
+      if (update.type === EVENT_QUOTA_ACCOUNT_CHANGED) {
+        live.accountsQuotaChanged(accountFromJson(parseJson<WireJsonAccount>(update.payload)));
+      }
+      return;
+    case "resync":
+      live.accountsDropped();
+      hooks.accountsResynced?.();
+      return;
+  }
+}
+
+function routeLogin(update: TopicUpdate, store: LiveStore, hooks: RouterHooks): void {
+  const live = store.getState();
+  switch (update.kind) {
+    case "snapshot": {
+      const snap = update.state.byteLength === 0 ? null : parseJson<WireJsonLoginSnapshot | null>(update.state);
+      const logins = (snap?.logins ?? []).map(loginProgressFromJson);
+      live.accountsLoginSnapshot(update.incarnationId, logins);
+      return;
+    }
+    case "event":
+      if (update.type === EVENT_LOGIN_PROGRESS) {
+        live.accountsLoginProgress(loginProgressFromJson(parseJson<WireJsonLoginProgress>(update.payload)));
+      }
+      return;
+    case "resync":
+      hooks.accountsResynced?.();
+      return;
   }
 }
 

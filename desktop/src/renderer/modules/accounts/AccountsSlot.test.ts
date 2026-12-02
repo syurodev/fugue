@@ -1,0 +1,367 @@
+import { createRouterTransport } from "@connectrpc/connect";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { type SlotChrome, TooltipProvider } from "../../../kit";
+import {
+  ACCOUNT_CLI_INSTALLED,
+  ACCOUNT_CLI_NOT_INSTALLED,
+  ACCOUNT_CLI_UNKNOWN,
+  ACCOUNT_LOGIN_LOGGED_IN,
+  ACCOUNT_LOGIN_LOGGED_OUT,
+  ACCOUNT_LOGIN_UNKNOWN,
+  ACCOUNT_STATE_NEEDS_LOGIN,
+  ACCOUNT_STATE_OK,
+  ACCOUNT_STATE_PAUSED,
+  ACCOUNT_STATE_UNKNOWN,
+  type AccountVM,
+  CHECK_OUTCOME_FAILED,
+  CHECK_OUTCOME_TIMED_OUT,
+  createHostData,
+  type HostDataOptions,
+  HostDataProvider,
+  LOGIN_STATE_FAILED,
+  LOGIN_STATE_STARTED,
+  LOGIN_STATE_WAITING,
+  type LoginEntryVM,
+  QUOTA_STATUS_ALLOWED,
+  QUOTA_STATUS_ALLOWED_WARNING,
+  QUOTA_STATUS_REJECTED,
+} from "../../data";
+import { SlotChromeProvider, type SlotPane } from "../../slot";
+import { AccountCard } from "./AccountCard";
+import { AccountLoginBlock } from "./AccountLoginBlock";
+import { AccountsSlot } from "./AccountsSlot";
+import {
+  accountLoginChip,
+  CHIP_CHECKING,
+  CHIP_COULDNT_CHECK,
+  CHIP_NEEDS_SIGN_IN,
+  CHIP_NOT_INSTALLED,
+  CHIP_SIGNED_IN,
+  checkedLabel,
+  emptyQuotaMessage,
+  formatAge,
+  formatWindowRightText,
+  formatWindowTooltip,
+  LOGIN_FALLBACK_URL_LABEL,
+  loginCodeGuidance,
+  loginCodeSentLabel,
+  loginStatePresentation,
+  SIGN_IN_AGAIN_LABEL,
+  shortWindowLabel,
+  windowProgressTone,
+} from "./accountsHelpers";
+
+const NOW_MS = Date.parse("2026-12-02T10:10:00Z");
+
+function makeAccount(overrides: Partial<AccountVM> = {}): AccountVM {
+  return {
+    vendor: "claude",
+    state: ACCOUNT_STATE_OK,
+    pausedUntil: "",
+    login: ACCOUNT_LOGIN_LOGGED_IN,
+    quotaKnown: true,
+    quotaGate: 0.85,
+    windows: [],
+    updatedAt: "",
+    cli: ACCOUNT_CLI_INSTALLED,
+    checkedAt: "2026-12-02T10:08:00Z",
+    checkFailed: false,
+    checkOutcome: "ok",
+    ...overrides,
+  };
+}
+
+function makeLogin(overrides: Partial<LoginEntryVM> = {}): LoginEntryVM {
+  return {
+    vendor: "claude",
+    loginId: "login-claude-1",
+    state: LOGIN_STATE_WAITING,
+    prompt: "",
+    errorMessage: "",
+    codeError: "",
+    pendingCodeCommandId: "",
+    starting: false,
+    cancelling: false,
+    submittingCode: false,
+    codeSent: false,
+    ...overrides,
+  };
+}
+
+const NOOP_MANAGER = {
+  addTopic: () => undefined,
+  removeTopic: () => undefined,
+  onTopicUpdate: () => () => undefined,
+  onStateChange: () => () => undefined,
+  forgetCursors: () => undefined,
+} as unknown as HostDataOptions["manager"];
+
+const CHROME: SlotChrome = {
+  ariaLabel: "Accounts & Quota slot",
+  testId: "slot-accounts",
+  active: true,
+  onActivate: () => undefined,
+  icon: createElement("span"),
+  title: "Accounts & Quota",
+  actions: createElement("span", null, "actions"),
+};
+
+describe("accounts helpers (DA-E14, DA-E18, DA-E23)", () => {
+  it("enforces strict chip precedence: Not installed > Needs sign-in > Paused > Checking… > Couldn't check > Signed in", () => {
+    // Not installed beats needs_login + paused + check_failed; never offers Sign in.
+    const notInstalled = accountLoginChip(
+      makeAccount({ cli: ACCOUNT_CLI_NOT_INSTALLED, state: ACCOUNT_STATE_NEEDS_LOGIN, checkFailed: true }),
+      NOW_MS,
+      false,
+      false,
+    );
+    expect(notInstalled.text).toBe(CHIP_NOT_INSTALLED);
+    expect(notInstalled.signIn).toBe(false);
+    expect(notInstalled.retry).toBe(false);
+    expect(notInstalled.hint).toContain("not found on PATH");
+
+    // Needs sign-in beats paused & check_failed; offers Sign in.
+    const needsLogin = accountLoginChip(
+      makeAccount({ state: ACCOUNT_STATE_NEEDS_LOGIN, pausedUntil: "2026-12-02T11:45:00Z", checkFailed: true }),
+      NOW_MS,
+      false,
+      false,
+    );
+    expect(needsLogin.text).toBe(CHIP_NEEDS_SIGN_IN);
+    expect(needsLogin.status).toBe("danger");
+    expect(needsLogin.signIn).toBe(true);
+
+    // Paused beats checking & check_failed.
+    const paused = accountLoginChip(makeAccount({ state: ACCOUNT_STATE_PAUSED, pausedUntil: "2026-12-02T11:45:00Z", checkedAt: "" }), NOW_MS, true, false);
+    expect(paused.text).toBe("Paused · 1h35m");
+    expect(paused.status).toBe("warning");
+    expect(paused.signIn).toBe(false);
+
+    // Checking… holds before first check finishes while checking or without list error.
+    const checking = accountLoginChip(
+      makeAccount({ cli: ACCOUNT_CLI_UNKNOWN, state: ACCOUNT_STATE_UNKNOWN, checkedAt: "", checkFailed: false }),
+      NOW_MS,
+      true,
+      false,
+    );
+    expect(checking.text).toBe(CHIP_CHECKING);
+    expect(checking.busy).toBe(true);
+
+    // Couldn't check for timed_out includes 10s reason and Last known state+age + Retry.
+    const timedOut = accountLoginChip(
+      makeAccount({
+        vendor: "codex",
+        state: ACCOUNT_STATE_UNKNOWN,
+        login: ACCOUNT_LOGIN_LOGGED_IN,
+        checkedAt: "2026-12-02T10:05:00Z",
+        checkFailed: true,
+        checkOutcome: CHECK_OUTCOME_TIMED_OUT,
+      }),
+      NOW_MS,
+      false,
+      false,
+    );
+    expect(timedOut.text).toBe(CHIP_COULDNT_CHECK);
+    expect(timedOut.retry).toBe(true);
+    expect(timedOut.signIn).toBe(false);
+    expect(timedOut.hint).toBe("The codex CLI did not answer within 10s. Last known: signed in (5m ago).");
+
+    // Generic failed check with unknown login.
+    const failed = accountLoginChip(
+      makeAccount({
+        vendor: "agy",
+        state: ACCOUNT_STATE_UNKNOWN,
+        login: ACCOUNT_LOGIN_UNKNOWN,
+        checkedAt: "",
+        checkFailed: true,
+        checkOutcome: CHECK_OUTCOME_FAILED,
+      }),
+      NOW_MS,
+      false,
+      false,
+    );
+    expect(failed.hint).toBe("Couldn't read agy's sign-in status. Last known: not known.");
+
+    // Signed in.
+    const signedIn = accountLoginChip(makeAccount(), NOW_MS, false, false);
+    expect(signedIn.text).toBe(CHIP_SIGNED_IN);
+    expect(signedIn.status).toBe("success");
+    expect(signedIn.checkIcon).toBe(true);
+  });
+
+  it("formats checked <age>, short window labels, quota tones, tooltips with host quota_gate, and empty quota text", () => {
+    expect(formatAge("2026-12-02T10:09:45Z", NOW_MS)).toBe("just now");
+    expect(formatAge("2026-12-02T10:08:00Z", NOW_MS)).toBe("2m ago");
+    expect(formatAge("2026-12-02T07:10:00Z", NOW_MS)).toBe("3h ago");
+    expect(formatAge("2026-11-30T10:10:00Z", NOW_MS)).toBe("2d ago");
+    expect(checkedLabel(makeAccount({ checkedAt: "2026-12-02T10:08:00Z" }), NOW_MS)).toBe("checked 2m ago");
+    expect(checkedLabel(makeAccount({ checkFailed: true, checkedAt: "2026-12-02T10:08:00Z" }), NOW_MS)).toBe("");
+
+    expect(shortWindowLabel("five_hour")).toBe("5h");
+    expect(shortWindowLabel("seven_day")).toBe("7d");
+    expect(shortWindowLabel("168h0m0s")).toBe("7d");
+    expect(shortWindowLabel("30m")).toBe("30m");
+    expect(shortWindowLabel("custom_vendor_window")).toBe("custom_vendor_window");
+
+    expect(windowProgressTone(QUOTA_STATUS_ALLOWED)).toBe("default");
+    expect(windowProgressTone(QUOTA_STATUS_ALLOWED_WARNING)).toBe("warning");
+    expect(windowProgressTone(QUOTA_STATUS_REJECTED)).toBe("danger");
+
+    expect(formatWindowRightText(0.42, QUOTA_STATUS_ALLOWED)).toEqual({ text: "42%", rejected: false });
+    expect(formatWindowRightText(1.0, QUOTA_STATUS_REJECTED)).toEqual({ text: "Limit", rejected: true });
+
+    // Tooltip derives team gate notice strictly from host-supplied quotaGate (never hardcoded 85%).
+    const tipCustom = formatWindowTooltip("2026-12-02T12:25:00Z", 0.7, NOW_MS);
+    expect(tipCustom).toContain("(in 2h15m)");
+    expect(tipCustom).toContain("Teams stop at 70%");
+    expect(tipCustom).not.toContain("85%");
+
+    const tipNoGate = formatWindowTooltip("2026-12-02T12:25:00Z", 0, NOW_MS);
+    expect(tipNoGate).not.toContain("Teams stop");
+
+    expect(emptyQuotaMessage(makeAccount({ quotaKnown: true, windows: [] }))).toBe("No usage yet — appears after the first session");
+    expect(emptyQuotaMessage(makeAccount({ vendor: "agy", quotaKnown: false, windows: [] }))).toBe("agy doesn't report quota");
+  });
+
+  it("surfaces already_exists errorMessage while login stays in started state", () => {
+    const pres = loginStatePresentation("claude", makeLogin({ state: LOGIN_STATE_STARTED, errorMessage: "A login is already running for claude." }));
+    expect(pres.summary).toBe("A login is already running for claude.");
+  });
+});
+
+describe("accounts component markup & security (DA-E14, DA-E18, DA-E23)", () => {
+  it("renders signed-in card with host quota_gate, never raw CLI login text, and keeps reset time out of inline card body", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountCard, {
+          account: makeAccount({
+            vendor: "claude",
+            quotaGate: 0.72,
+            windows: [
+              { name: "five_hour", utilization: 0.42, resetsAt: "2026-12-02T12:25:00Z", status: QUOTA_STATUS_ALLOWED },
+              { name: "seven_day", utilization: 1.0, resetsAt: "2026-12-05T10:10:00Z", status: QUOTA_STATUS_REJECTED },
+            ],
+          }),
+          login: undefined,
+          nowMs: NOW_MS,
+          checking: false,
+          checkingVendor: false,
+          hasListError: false,
+          onRetry: () => undefined,
+          onStartLogin: () => undefined,
+          onCancelLogin: () => undefined,
+          onSubmitCode: async () => true,
+          onDismissLogin: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+
+    expect(html).toContain(">claude<");
+    expect(html).toContain(CHIP_SIGNED_IN);
+    expect(html).toContain("checked 2m ago");
+    expect(html).not.toContain("CLI login:");
+    expect(html).toContain(">5h<");
+    expect(html).toContain(">42%<");
+    expect(html).toContain(">7d<");
+    expect(html).toContain(">Limit<");
+    expect(html).toContain('data-secondary="0.7200"');
+    // Reset time and team gate notice belong in the tooltip only, never inline in the card.
+    expect(html).not.toContain("Teams stop at");
+    expect(html).not.toContain("Resets ");
+  });
+
+  it("renders login block immediately for Claude with masked secret input, labelled fallback buttons with hostnames, XSS escaping, and Code sent / Sign in again states", () => {
+    const runningHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountLoginBlock, {
+          vendor: "claude",
+          login: makeLogin({
+            prompt:
+              "Open https://claude.ai/oauth/authorize?code=true\nLoopback ignored: https://127.0.0.1:8443/steal\n<img src=x onerror=alert(1)>\njavascript:alert(2)",
+            codeSent: true,
+          }),
+          onSubmitCode: async () => true,
+          onDismiss: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+
+    expect(runningHtml).toContain(loginCodeGuidance("claude"));
+    expect(runningHtml).toContain('type="password"');
+    expect(runningHtml).not.toContain("Reveal secret");
+    expect(runningHtml).toContain(">Submit<");
+    expect(runningHtml).toContain(loginCodeSentLabel("claude"));
+    expect(runningHtml).toContain(LOGIN_FALLBACK_URL_LABEL);
+    expect(runningHtml).toContain('data-hostname="claude.ai"');
+    // Untrusted HTML in CLI output must be escaped, never injected.
+    expect(runningHtml).not.toContain("<img src=x");
+    expect(runningHtml).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    // Only one public https button (loopback and javascript: links must not produce buttons).
+    expect(runningHtml.match(new RegExp(LOGIN_FALLBACK_URL_LABEL.replace(/[()]/g, "\\$&"), "g"))).toHaveLength(1);
+    expect(runningHtml).not.toContain('data-hostname="127.0.0.1"');
+
+    // Multiple public URLs visibly distinguish their destination hostnames without raw URLs.
+    const multiUrlHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountLoginBlock, {
+          vendor: "claude",
+          login: makeLogin({
+            prompt: "Primary https://claude.ai/oauth/authorize?code=1\nBackup https://console.anthropic.com/login",
+          }),
+          onSubmitCode: async () => true,
+          onDismiss: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+    expect(multiUrlHtml).toContain(`${LOGIN_FALLBACK_URL_LABEL} · claude.ai`);
+    expect(multiUrlHtml).toContain(`${LOGIN_FALLBACK_URL_LABEL} · console.anthropic.com`);
+
+    const failedCardHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountCard, {
+          account: makeAccount({ state: ACCOUNT_STATE_NEEDS_LOGIN, login: ACCOUNT_LOGIN_LOGGED_OUT }),
+          login: makeLogin({ state: LOGIN_STATE_FAILED, prompt: "bad code" }),
+          nowMs: NOW_MS,
+          checking: false,
+          checkingVendor: false,
+          hasListError: false,
+          onRetry: () => undefined,
+          onStartLogin: () => undefined,
+          onCancelLogin: () => undefined,
+          onSubmitCode: async () => true,
+          onDismissLogin: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+    expect(failedCardHtml).toContain(SIGN_IN_AGAIN_LABEL);
+    expect(failedCardHtml).toContain("Claude did not accept the login.");
+  });
+
+  it("wires AccountsSlot into SlotContainer with Refresh header action", () => {
+    const data = createHostData({ transport: createRouterTransport(() => {}), manager: NOOP_MANAGER });
+    const pane: SlotPane = { id: "s-acc", kind: "accounts", title: "Accounts & Quota" };
+    const html = renderToStaticMarkup(
+      createElement(
+        HostDataProvider,
+        { data },
+        createElement(TooltipProvider, null, createElement(SlotChromeProvider, { chrome: CHROME }, createElement(AccountsSlot, { pane }))),
+      ),
+    );
+    expect(html).toContain('data-part="slot-container"');
+    expect(html).toContain('aria-label="Refresh accounts"');
+  });
+});

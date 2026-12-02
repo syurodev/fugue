@@ -18,7 +18,7 @@ import { WorkerLink } from "../../rpc/link";
 import type { MainToWorker, PortEnd, WorkerLike, WorkerToMain } from "../../rpc/messages";
 import { createWorkerTransport } from "../../rpc/transport";
 import { RpcWorkerCore } from "../../rpc/workerCore";
-import { createHostData, type HostData } from "..";
+import { createHostData, type HostData, type HostDataOptions } from "..";
 
 /** One open Subscribe stream: an async queue the test pushes messages into. */
 class Channel {
@@ -143,7 +143,11 @@ afterEach(async () => {
 });
 
 /** `initial` is what the first Subscribes start with; topics the data layer opens at start need it before the first connect. */
-export async function startDataLayer(options: Omit<FakeHostOptions, "subscribe" | "hostStatus"> = {}, initial?: TopicFeeds["initial"]): Promise<DataLayer> {
+export async function startDataLayer(
+  options: Omit<FakeHostOptions, "subscribe" | "hostStatus"> = {},
+  initial?: TopicFeeds["initial"],
+  dataOptions?: Pick<HostDataOptions, "newLoginCodeCommandId" | "onDecodeError">,
+): Promise<DataLayer> {
   const feeds = new TopicFeeds();
   if (initial) feeds.initial = initial;
   const layer = { incarnation: "inc-A" };
@@ -162,7 +166,7 @@ export async function startDataLayer(options: Omit<FakeHostOptions, "subscribe" 
   const transport = createWorkerTransport(workerLink);
 
   const manager = new HostConnectionManager({ transport, clock: instantClock });
-  const data = createHostData({ transport, manager });
+  const data = createHostData({ transport, manager, ...dataOptions });
   const stopData = data.start();
   manager.start();
 

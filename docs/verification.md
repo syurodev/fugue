@@ -156,7 +156,7 @@ exists on `main` (`V-05`).
   `TestHAE13SubmitLoginCodeByAnotherPrincipalRefused`, `TestHAE13SubmitLoginCodeRepeatedCommandIDWritesOnce`,
   `TestHAE13SubmitLoginCodeInvalidInputRefusedBeforeWrite`, `TestHAE13SubmitLoginCodeAbsentFromLogsErrorsAndEvents`,
   `TestSubmitLoginCodeValidationAndPrincipal`, `TestAccountsClientMethodsOverRealSocket`.
-- `DA-E18` (`desktop-app §10`): Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149).
+- `DA-E18` (`desktop-app §10`): covered on Electron by FUG-145 below (Gio evidence removed 2026-12-02).
 
 ## FUG-146 vault and secret store evidence (Electron)
 
@@ -195,4 +195,32 @@ exists on `main` (`V-05`).
   Gio app writes, a newer schema never overwritten), `desktop/src/renderer/data/workspace.integration.test.ts` (preferences
   read and saved under CAS, stale revision reported), `desktop/e2e/workspace-settings.spec.ts` (theme saved on the host and
   applied, raw config validated and saved, policy change waiting for Confirm).
+
+## FUG-145 accounts and quota evidence (Electron)
+
+- `DA-E14` (`desktop-app §10`, `desktop-shell §11` `ES-E07`): `desktop/src/kit/progress.test.ts`,
+  `desktop/src/renderer/modules/accounts/AccountsSlot.test.ts`,
+  `desktop/src/renderer/data/accounts.integration.test.ts`, and Playwright spec
+  `desktop/e2e/accounts.spec.ts` (light/dark screenshots at 100% and 125%:
+  `accounts-overview-*`, `accounts-checking-*`, verifying two-tier `Progress` secondary bound
+  from host-supplied `quota_gate`, `"Limit"` in danger tone on `rejected`, and tooltip-only
+  reset time + team gate notice).
+- `DA-E18` (`desktop-app §10`, `desktop-shell §11` `ES-E07`): `desktop/src/shared/allowlist.test.ts`
+  (`AccountService` byte caps matching `LoginCodeMaxBytes`),
+  `desktop/src/renderer/data/accountsModel.test.ts` and
+  `desktop/src/renderer/data/accounts.integration.test.ts` (`SubmitLoginCode` transient retry
+  reusing `command_id` without storing secret code),
+  `desktop/src/renderer/modules/accounts/loginUrls.test.ts` (strict public `https:` URL validation
+  blocking loopback/private hosts and extracting hostnames),
+  `desktop/src/renderer/modules/accounts/AccountsSlot.test.ts` (immediate masked input,
+  untrusted CLI plain-text escaping, labelled fallback link with destination hostname,
+  `"Code sent, waiting for Claude"`, `"Sign in again"`), and Playwright spec
+  `desktop/e2e/accounts.spec.ts` (`accounts-login-code-*`, `accounts-login-failed-*`).
+- `DA-E23` (`desktop-app §10`, `desktop-shell §11` `ES-E07`):
+  `desktop/src/renderer/data/accountsModel.test.ts`,
+  `desktop/src/renderer/data/accounts.integration.test.ts`,
+  `desktop/src/renderer/modules/accounts/AccountsSlot.test.ts`, and Playwright spec
+  `desktop/e2e/accounts.spec.ts` (`accounts-chips-*`, `accounts-checking-*`, verifying strict
+  chip precedence, `checked <age>`, >60s auto-check on pane open, Refresh all vs per-vendor
+  Retry, and empty quota text notes).
   Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.

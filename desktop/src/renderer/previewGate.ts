@@ -1,6 +1,23 @@
-export type PreviewKind = "showcase" | "session-preview" | "app-frame" | "app-host" | "inbox-preview" | "vault-preview" | "workspace-preview";
+export type PreviewKind =
+  | "showcase"
+  | "session-preview"
+  | "app-frame"
+  | "app-host"
+  | "inbox-preview"
+  | "vault-preview"
+  | "workspace-preview"
+  | "accounts-preview";
 
-const PREVIEW_PARAMS: readonly PreviewKind[] = ["showcase", "session-preview", "app-frame", "app-host", "inbox-preview", "vault-preview", "workspace-preview"];
+const PREVIEW_PARAMS: readonly PreviewKind[] = [
+  "showcase",
+  "session-preview",
+  "app-frame",
+  "app-host",
+  "inbox-preview",
+  "vault-preview",
+  "workspace-preview",
+  "accounts-preview",
+];
 
 /**
  * Selects a preview scene only outside the production `app://` protocol.

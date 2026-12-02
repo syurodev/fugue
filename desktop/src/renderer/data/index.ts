@@ -1,6 +1,49 @@
 // The host data layer's public surface. Views import from here only.
 
 export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl } from "../../shared/remoteImage";
+export type { AccountsActions } from "./accountsActions";
+export { type UseAccountsResult, useAccounts } from "./accountsHooks";
+export {
+  ACCOUNT_CLI_INSTALLED,
+  ACCOUNT_CLI_NOT_INSTALLED,
+  ACCOUNT_CLI_UNKNOWN,
+  ACCOUNT_LOGIN_LOGGED_IN,
+  ACCOUNT_LOGIN_LOGGED_OUT,
+  ACCOUNT_LOGIN_UNKNOWN,
+  ACCOUNT_STALE_AFTER_MS,
+  ACCOUNT_STATE_NEEDS_LOGIN,
+  ACCOUNT_STATE_OK,
+  ACCOUNT_STATE_PAUSED,
+  ACCOUNT_STATE_UNKNOWN,
+  type AccountsState,
+  type AccountVM,
+  accountsList,
+  areAccountsStale,
+  CHECK_OUTCOME_FAILED,
+  CHECK_OUTCOME_NOT_INSTALLED,
+  CHECK_OUTCOME_OK,
+  CHECK_OUTCOME_TIMED_OUT,
+  isLoginActive,
+  isRunningLoginState,
+  LOGIN_STATE_CANCELLED,
+  LOGIN_STATE_FAILED,
+  LOGIN_STATE_NEEDS_TERMINAL,
+  LOGIN_STATE_STARTED,
+  LOGIN_STATE_SUCCEEDED,
+  LOGIN_STATE_TIMED_OUT,
+  LOGIN_STATE_UNSUPPORTED,
+  LOGIN_STATE_WAITING,
+  type LoginEntryVM,
+  type LoginProgressVM,
+  needsAttentionCount,
+  newestCheckMs,
+  normalizeAccountState,
+  QUOTA_STATUS_ALLOWED,
+  QUOTA_STATUS_ALLOWED_WARNING,
+  QUOTA_STATUS_REJECTED,
+  type QuotaWindowVM,
+  sanitizeQuotaGate,
+} from "./accountsModel";
 export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState } from "./composerHooks";
 export {

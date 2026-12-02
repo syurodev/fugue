@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
@@ -12,9 +13,11 @@ import {
   APPSTATE_REQUEST_MAX_BYTES,
   checkRequest,
   INTERACTION_REQUEST_MAX_BYTES,
+  LOGIN_CODE_MAX_BYTES,
   methodOf,
   procedureOf,
   SECRET_REQUEST_MAX_BYTES,
+  SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES,
   VAULT_REQUEST_MAX_BYTES,
   VENDOR_INPUT_MAX_BYTES,
   VENDOR_REQUEST_MAX_BYTES,
@@ -94,6 +97,11 @@ describe("allowlist", () => {
       `/fugue.appstate.v1.AppStateService/DeleteWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/GetPreferences unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutPreferences unary ${APPSTATE_REQUEST_MAX_BYTES}`,
+      "/fugue.accounts.v1.AccountService/ListAccounts unary 16",
+      "/fugue.accounts.v1.AccountService/CheckAccounts unary 64",
+      "/fugue.accounts.v1.AccountService/StartLogin unary 32",
+      "/fugue.accounts.v1.AccountService/CancelLogin unary 32",
+      `/fugue.accounts.v1.AccountService/SubmitLoginCode unary ${SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -165,8 +173,43 @@ describe("allowlist", () => {
     expect(checkRequest(put, "unary", APPSTATE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
   });
 
+  it("enforces tight per-method byte caps and unary call kind for AccountService", () => {
+    const base = "/fugue.accounts.v1.AccountService";
+    expect(LOGIN_CODE_MAX_BYTES).toBe(1024);
+    expect(SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES).toBe(2048);
+
+    expect(checkRequest(`${base}/ListAccounts`, "unary", 16)).toBeNull();
+    expect(checkRequest(`${base}/ListAccounts`, "unary", 17)).toBe("request_too_large");
+    expect(checkRequest(`${base}/ListAccounts`, "stream", 0)).toBe("kind_mismatch");
+
+    expect(checkRequest(`${base}/CheckAccounts`, "unary", 64)).toBeNull();
+    expect(checkRequest(`${base}/CheckAccounts`, "unary", 65)).toBe("request_too_large");
+
+    expect(checkRequest(`${base}/StartLogin`, "unary", 32)).toBeNull();
+    expect(checkRequest(`${base}/StartLogin`, "unary", 33)).toBe("request_too_large");
+
+    expect(checkRequest(`${base}/CancelLogin`, "unary", 32)).toBeNull();
+    expect(checkRequest(`${base}/CancelLogin`, "unary", 33)).toBe("request_too_large");
+
+    // 1 KiB code + UUID command_id + login_id fits; one byte above the cap is rejected.
+    expect(checkRequest(`${base}/SubmitLoginCode`, "unary", LOGIN_CODE_MAX_BYTES + 256)).toBeNull();
+    expect(checkRequest(`${base}/SubmitLoginCode`, "unary", SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${base}/SubmitLoginCode`, "unary", SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(`${base}/SubmitLoginCode`, "stream", 0)).toBe("kind_mismatch");
+  });
+
   it("refuses every method of the listed services that is not itself listed", () => {
-    for (const service of [AppStateService, HostService, TranscriptService, InteractionService, SecretService, VaultService, VendorService, WorkspaceService]) {
+    for (const service of [
+      AccountService,
+      AppStateService,
+      HostService,
+      TranscriptService,
+      InteractionService,
+      SecretService,
+      VaultService,
+      VendorService,
+      WorkspaceService,
+    ]) {
       for (const method of service.methods) {
         const listed = ALLOWED_RULES.some((r) => r.method === method);
         const verdict = checkRequest(procedureOf(method), method.methodKind === "unary" ? "unary" : "stream", 0);
