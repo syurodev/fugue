@@ -47,4 +47,21 @@ describe("patchConfigName (DA-E20)", () => {
     const raw = 'notes = """\nname = "inside"\n"""\nmode = "x"\n';
     expect(patchConfigName(raw, "api")).toBe(`name = "api"\n${raw}`);
   });
+  it("refuses a file that mixes CRLF and LF line endings", () => {
+    expect(() => patchConfigName('name = "old"\r\nmode = "x"\ny = 1\n', "api")).toThrow(WorkspaceFailure);
+  });
+
+  it("keeps a CRLF file CRLF", () => {
+    expect(patchConfigName('name = "old"\r\nmode = "x"\r\n', "api")).toBe('name = "api"\r\nmode = "x"\r\n');
+  });
+
+  it("ignores triple quotes inside a trailing comment", () => {
+    const raw = 'foo = "bar" # use """ here\nname = "old"\n';
+    expect(patchConfigName(raw, "api")).toBe('foo = "bar" # use """ here\nname = "api"\n');
+  });
+
+  it("keeps a hash inside a string from hiding triple quotes", () => {
+    const raw = 'notes = "a # b" ; x\nnotes2 = """\nname = "inside"\n"""\n';
+    expect(patchConfigName(raw, "api")).toBe(`name = "api"\n${raw}`);
+  });
 });

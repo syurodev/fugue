@@ -1,6 +1,6 @@
 // The source folders list shared by New workspace and Workspace settings
-// (§5.3.1, DA-E19, DA-E20): a flat list on the dialog surface under a
-// "Folders" header, separated by hairlines. The picked path is data; the host
+// (§5.3.1, DA-E19, DA-E20): a bordered card under a "Source folders"
+// header, with an "Add folder" row last. The picked path is data; the host
 // enforces every root rule when a row is posted.
 
 import { FolderOpen, FolderPlus, X } from "lucide-react";
@@ -40,6 +40,8 @@ export function SourceFoldersList(props: SourceFoldersListProps) {
     try {
       const picked = await pickFolder();
       setPickError(picked === null ? null : onAddPath(picked));
+    } catch {
+      setPickError("The folder chooser could not be opened.");
     } finally {
       picking.current = false;
     }

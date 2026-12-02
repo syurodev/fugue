@@ -59,12 +59,13 @@ export function classifyWorkspaceError(error: unknown): WorkspaceFailure {
   if (error instanceof WorkspaceFailure) return error;
   const failure = ConnectError.from(error);
   const publicCode = publicCodeOf(failure);
-  const message = stripCodePrefix(failure.rawMessage, publicCode);
   let kind: WorkspaceFailureKind = "failed";
   if (publicCode === "workspace.config_changed") kind = "config_changed";
   else if (publicCode === "workspace.config_invalid") kind = "config_invalid";
   else if (publicCode === "host.unavailable" || failure.code === Code.Unavailable || failure.code === Code.DeadlineExceeded) kind = "unavailable";
-  return new WorkspaceFailure(kind, message, publicCode);
+  const words = stripCodePrefix(failure.rawMessage, publicCode);
+  const fallback = kind === "unavailable" ? "The host is not reachable." : "The host refused the request.";
+  return new WorkspaceFailure(kind, words === "" ? fallback : words, publicCode);
 }
 
 export type WorkspaceClient = Client<typeof WorkspaceService>;

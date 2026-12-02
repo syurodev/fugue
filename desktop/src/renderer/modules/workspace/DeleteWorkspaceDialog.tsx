@@ -15,7 +15,15 @@ export interface DeleteWorkspaceDialogProps {
 export function DeleteWorkspaceDialog({ workspaceId, open, onOpenChange }: DeleteWorkspaceDialogProps) {
   const detail = useWorkspaceDetail(workspaceId, open);
   if (!open || !detail.data) return null;
-  return <DeleteForm workspaceId={workspaceId} name={detail.data.name} hash={detail.data.configHash} onOpenChange={onOpenChange} />;
+  return (
+    <DeleteForm
+      workspaceId={workspaceId}
+      name={detail.data.name}
+      hash={detail.data.configHash}
+      onOpenChange={onOpenChange}
+      onStale={() => void detail.refetch()}
+    />
+  );
 }
 
 function DeleteForm({
@@ -23,11 +31,13 @@ function DeleteForm({
   name,
   hash,
   onOpenChange,
+  onStale,
 }: {
   readonly workspaceId: string;
   readonly name: string;
   readonly hash: string;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onStale: () => void;
 }) {
   const data = useHostData();
   const [typed, setTyped] = useState("");
@@ -44,7 +54,10 @@ function DeleteForm({
       await data.workspaces.deleteWorkspace(workspaceId, hash, typed);
       onOpenChange(false);
     } catch (failure) {
-      setError(classifyWorkspaceError(failure).message);
+      const classified = classifyWorkspaceError(failure);
+      // The config moved on: take the new hash so the next try is not stale.
+      if (classified.kind === "config_changed") onStale();
+      setError(classified.message);
     } finally {
       inFlight.current = false;
       setBusy(false);
