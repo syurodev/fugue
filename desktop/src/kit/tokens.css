@@ -1,8 +1,6 @@
 @import "tailwindcss";
 @source "./";
 @source "../renderer";
-/* Streamdown draws markdown with Tailwind classes of its own; they are only generated when its files are scanned. */
-@source "../../node_modules/streamdown/dist/*.js";
 
 /* ==========================================================================
    Bundled local fonts (DA-04): Inter & JetBrains Mono (OFL-1.1).

@@ -1,4 +1,4 @@
-import { type ComponentProps, isValidElement, type ReactElement, type ReactNode, useState } from "react";
+import { type ComponentProps, type ComponentType, isValidElement, type ReactElement, type ReactNode, useState } from "react";
 import { type DefaultComponents, defaultRehypePlugins, Streamdown } from "streamdown";
 import { cn } from "../../../../kit";
 import { CodeFence } from "./CodeFence";
@@ -28,6 +28,83 @@ const HEADINGS: Record<string, string> = {
 function Heading({ depth, children }: { depth: 1 | 2 | 3 | 4 | 5 | 6; children?: ReactNode }) {
   const Tag = (["h3", "h3", "h3", "h4", "h5", "h6"] as const)[depth - 1] ?? "h6";
   return <Tag className={cn("m-0", HEADINGS[`h${depth}`])}>{children}</Tag>;
+}
+
+function Paragraph({ children, className }: ComponentProps<"p">) {
+  return <p className={cn("m-0 text-prose text-fg", className)}>{children}</p>;
+}
+
+function UnorderedList({ children, className }: ComponentProps<"ul">) {
+  const taskList = className?.includes("contains-task-list");
+  return (
+    <ul className={cn("m-0 flex flex-col gap-xs text-prose text-fg", taskList ? "list-none pl-md" : "list-disc list-outside pl-xxl", className)}>{children}</ul>
+  );
+}
+
+function OrderedList({ children, className }: ComponentProps<"ol">) {
+  return <ol className={cn("m-0 flex list-decimal list-outside flex-col gap-xs pl-xxl text-prose text-fg", className)}>{children}</ol>;
+}
+
+function ListItem({ children, className }: ComponentProps<"li">) {
+  return <li className={cn("text-prose text-fg [&>ol]:mt-xs [&>p:first-child]:inline [&>ul]:mt-xs", className)}>{children}</li>;
+}
+
+function Blockquote({ children, className }: ComponentProps<"blockquote">) {
+  return (
+    <blockquote className={cn("m-0 flex flex-col gap-xs border-s-2 border-border-subtle ps-xl text-prose text-fg-muted", className)}>{children}</blockquote>
+  );
+}
+
+function HorizontalRule({ className }: ComponentProps<"hr">) {
+  return <hr className={cn("my-md border-0 border-t border-border-subtle", className)} />;
+}
+
+function Table({ children, className }: ComponentProps<"table">) {
+  return (
+    <div className="w-full overflow-x-auto rounded-lg border border-border-subtle bg-surface-base">
+      <table className={cn("w-full border-collapse text-start text-prose text-fg", className)}>{children}</table>
+    </div>
+  );
+}
+
+function TableHead({ children, className }: ComponentProps<"thead">) {
+  return <thead className={cn("border-b border-border-subtle bg-surface-raised", className)}>{children}</thead>;
+}
+
+function TableBody({ children, className }: ComponentProps<"tbody">) {
+  return <tbody className={cn("divide-y divide-border-subtle", className)}>{children}</tbody>;
+}
+
+function TableRow({ children, className }: ComponentProps<"tr">) {
+  return <tr className={cn("border-border-subtle", className)}>{children}</tr>;
+}
+
+function TableHeaderCell({ children, className }: ComponentProps<"th">) {
+  return <th className={cn("whitespace-nowrap px-lg py-md text-start font-medium text-prose text-fg", className)}>{children}</th>;
+}
+
+function TableCell({ children, className }: ComponentProps<"td">) {
+  return <td className={cn("px-lg py-md text-prose text-fg", className)}>{children}</td>;
+}
+
+function Strong({ children, className }: ComponentProps<"strong">) {
+  return <strong className={cn("font-semibold text-fg", className)}>{children}</strong>;
+}
+
+function Emphasis({ children, className }: ComponentProps<"em">) {
+  return <em className={cn("italic", className)}>{children}</em>;
+}
+
+function Deleted({ children, className }: ComponentProps<"del">) {
+  return <del className={cn("text-fg-muted line-through", className)}>{children}</del>;
+}
+
+function Superscript({ children, className }: ComponentProps<"sup">) {
+  return <sup className={cn("align-super text-caption", className)}>{children}</sup>;
+}
+
+function Subscript({ children, className }: ComponentProps<"sub">) {
+  return <sub className={cn("align-sub text-caption", className)}>{children}</sub>;
 }
 
 function Link(props: ComponentProps<"a">) {
@@ -67,7 +144,27 @@ function InlineCode(props: ComponentProps<"code">) {
   return <code className="rounded-sm bg-fill-soft px-xs font-mono text-code-small text-fg">{children}</code>;
 }
 
-const COMPONENTS: Partial<DefaultComponents> = {
+const COMPONENTS: Partial<DefaultComponents> & {
+  em: ComponentType<ComponentProps<"em">>;
+  del: ComponentType<ComponentProps<"del">>;
+} = {
+  p: Paragraph,
+  ul: UnorderedList,
+  ol: OrderedList,
+  li: ListItem,
+  blockquote: Blockquote,
+  hr: HorizontalRule,
+  table: Table,
+  thead: TableHead,
+  tbody: TableBody,
+  tr: TableRow,
+  th: TableHeaderCell,
+  td: TableCell,
+  strong: Strong,
+  em: Emphasis,
+  del: Deleted,
+  sup: Superscript,
+  sub: Subscript,
   a: Link,
   img: MessageImage,
   pre: Pre,
@@ -95,7 +192,7 @@ export function Markdown({ text, streaming = false }: { readonly text: string; r
         components={COMPONENTS}
         controls={false}
         linkSafety={{ enabled: false }}
-        className="flex flex-col gap-md"
+        className="flex flex-col gap-md whitespace-normal"
       >
         {text}
       </Streamdown>

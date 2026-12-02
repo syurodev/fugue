@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { Button, type ButtonProps } from "./Button";
-import { cn } from "./cn-merge";
+import { cn } from "./cn";
 import { Input } from "./input";
 import { Textarea } from "./textarea";
 

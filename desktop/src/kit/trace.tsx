@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
-import { cn } from "./cn-merge";
+import { cn } from "./cn";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
 
 function Trace({ className, ...props }: React.ComponentProps<"div">) {
