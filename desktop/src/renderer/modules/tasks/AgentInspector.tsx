@@ -1,6 +1,19 @@
 import { X } from "lucide-react";
 import { useState } from "react";
-import { Banner, Button, Card, CardContent, CardHeader, CardTitle, DiffBlock, IconButton, Tabs, TabsList, TabsPanel, TabsTab } from "../../../kit";
+import {
+  Banner,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  DiffBlock,
+  IconButton,
+  ShadcnTabs,
+  ShadcnTabsContent,
+  ShadcnTabsList,
+  ShadcnTabsTrigger,
+} from "../../../kit";
 import {
   channelThreads,
   formatElapsed,
@@ -67,14 +80,14 @@ export function AgentInspector({ teamId, view, taskId, onClose, onOpenTranscript
         <IconButton size="xs" variant="ghost" label="Close inspector" icon={<X className="size-[var(--icon-sm)]" strokeWidth={1.5} />} onClick={onClose} />
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-sm">
-        <Tabs defaultValue="overview" className="min-h-0 flex-1">
-          <TabsList>
-            <TabsTab value="overview">Overview</TabsTab>
-            <TabsTab value="diff" disabled={view.vaultLocked}>
+        <ShadcnTabs defaultValue="overview" className="min-h-0 flex-1">
+          <ShadcnTabsList variant="line">
+            <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="diff" disabled={view.vaultLocked}>
               Diff
-            </TabsTab>
-          </TabsList>
-          <TabsPanel value="overview" className="flex min-h-0 flex-col gap-md overflow-auto pt-md">
+            </ShadcnTabsTrigger>
+          </ShadcnTabsList>
+          <ShadcnTabsContent value="overview" className="flex min-h-0 flex-col gap-md overflow-auto pt-md">
             {node.state === "unknown" ? (
               <div className="flex flex-col gap-sm" data-part="recovery">
                 <Banner kind="warning" message="The host lost track of this agent's outcome. Choose what happens next." />
@@ -102,16 +115,16 @@ export function AgentInspector({ teamId, view, taskId, onClose, onOpenTranscript
                 Open transcript
               </Button>
             ) : null}
-          </TabsPanel>
-          <TabsPanel value="diff" className="flex min-h-0 flex-col gap-sm overflow-auto pt-md">
+          </ShadcnTabsContent>
+          <ShadcnTabsContent value="diff" className="flex min-h-0 flex-col gap-sm overflow-auto pt-md">
             {diff.error ? <Banner kind="danger" message={failureText(diff.error)} /> : null}
             {!diff.isLoading && files.length === 0 && !diff.error ? <p className="m-0 text-small text-fg-muted">No changes yet.</p> : null}
             {files.map((f) => (
               <DiffBlock key={f.path} filePath={f.path} lines={f.lines} />
             ))}
             {diff.data?.diffTruncated ? <p className="m-0 text-small text-fg-muted">The diff is truncated.</p> : null}
-          </TabsPanel>
-        </Tabs>
+          </ShadcnTabsContent>
+        </ShadcnTabs>
       </CardContent>
       <ChannelComposer
         teamId={teamId}

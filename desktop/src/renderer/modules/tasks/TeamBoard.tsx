@@ -1,5 +1,6 @@
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Banner, Button, Tabs, TabsList, TabsPanel, TabsTab } from "../../../kit";
+import { Banner, IconButton, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "../../../kit";
 import { type TeamViewVM, usePruneWorktrees, useReopenSealedLines } from "../../data";
 import { AgentInspector } from "./AgentInspector";
 import { ChannelTab } from "./ChannelTab";
@@ -56,27 +57,32 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
           }
         />
       </div>
-      <Tabs value={tab} onValueChange={(v) => setTab(v as DockTab)} className="min-h-0 flex-[4] border-t border-border">
-        <div className="flex items-center justify-between gap-sm pr-md">
-          <TabsList>
-            <TabsTab value="channel">Channel</TabsTab>
-            <TabsTab value="members">Members</TabsTab>
-            <TabsTab value="events">Events</TabsTab>
-          </TabsList>
-          <Button size="xs" variant="ghost" busy={prune.isPending} onClick={() => void runPrune()}>
-            Prune worktrees
-          </Button>
+      <ShadcnTabs value={tab} onValueChange={(v) => setTab(v as DockTab)} className="min-h-0 flex-[4] gap-0 border-t border-border">
+        <div className="flex items-center justify-between gap-sm px-md py-sm">
+          <ShadcnTabsList>
+            <ShadcnTabsTrigger value="channel">Channel</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="members">Members</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="events">Events</ShadcnTabsTrigger>
+          </ShadcnTabsList>
+          <IconButton
+            size="xs"
+            variant="ghost"
+            label="Prune worktrees"
+            busy={prune.isPending}
+            icon={<Trash2 className="size-[var(--icon-sm)]" strokeWidth={1.5} />}
+            onClick={() => void runPrune()}
+          />
         </div>
-        <TabsPanel value="channel" className="flex min-h-0 flex-1 flex-col pt-0">
+        <ShadcnTabsContent value="channel" className="flex min-h-0 flex-col border-t border-border">
           <ChannelTab teamId={teamId} view={view} requestedThread={request} onOpenInbox={onOpenInbox} />
-        </TabsPanel>
-        <TabsPanel value="members" className="flex min-h-0 flex-1 flex-col pt-0">
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="members" className="flex min-h-0 flex-col border-t border-border">
           <MembersTab view={view} teamId={teamId} onOpenAgent={setAgent} onOpenThread={openThread} />
-        </TabsPanel>
-        <TabsPanel value="events" className="flex min-h-0 flex-1 flex-col pt-0">
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="events" className="flex min-h-0 flex-col border-t border-border">
           <EventsTab teamId={teamId} view={view} onOpenAgent={setAgent} />
-        </TabsPanel>
-      </Tabs>
+        </ShadcnTabsContent>
+      </ShadcnTabs>
     </div>
   );
 }

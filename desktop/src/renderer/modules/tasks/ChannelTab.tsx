@@ -85,7 +85,6 @@ export function ChannelTab({ teamId, view, requestedThread, onOpenInbox }: Chann
             id={t.id}
             title={roleName(t.node)}
             subtitle={threadStatus(t.node.state).label}
-            depth={t.depth}
             selected={thread === t.id}
             unread={all.unread.get(t.id) ?? 0}
             tone={threadStatus(t.node.state).tone}
@@ -131,14 +130,13 @@ interface ThreadItemProps {
   readonly id: string;
   readonly title: string;
   readonly subtitle?: string;
-  readonly depth?: number;
   readonly selected: boolean;
   readonly unread: number;
   readonly tone: "info" | "success" | "warning" | "danger" | "neutral";
   readonly onSelect: (id: string) => void;
 }
 
-function ThreadItem({ id, title, subtitle, depth = 0, selected, unread, tone, onSelect }: ThreadItemProps) {
+function ThreadItem({ id, title, subtitle, selected, unread, tone, onSelect }: ThreadItemProps) {
   return (
     <button
       type="button"
@@ -146,8 +144,7 @@ function ThreadItem({ id, title, subtitle, depth = 0, selected, unread, tone, on
       data-thread={id}
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect(id)}
-      style={{ paddingLeft: `calc(var(--space-sm) + ${depth} * var(--space-md))` }}
-      className={`flex items-center gap-sm rounded-md py-xs pr-sm text-left ${selected ? "bg-selected-wash" : "hover:bg-hover-wash"}`}
+      className={`flex items-center gap-sm rounded-md px-sm py-xs text-left ${selected ? "bg-selected-wash" : "hover:bg-hover-wash"}`}
     >
       <AgentAvatar name={title} tone={tone} />
       <span className="flex min-w-0 flex-1 flex-col">

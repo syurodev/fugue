@@ -84,6 +84,18 @@ function Focuser({ focus, nodes }: { readonly focus: GraphFocus | null | undefin
   return null;
 }
 
+/** Fits the view again when the layout itself changes (a node added, removed, moved), never for a data refresh, so a pan is kept. */
+function Refit({ nodes }: { readonly nodes: readonly GraphNodeSpec[] }) {
+  const flow = useReactFlow();
+  const layout = nodes.map((n) => `${n.id}:${n.x}:${n.y}`).join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the layout signature on purpose
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => void flow.fitView({ padding: "48px", maxZoom: 1, duration: 150 }));
+    return () => cancelAnimationFrame(frame);
+  }, [layout]);
+  return null;
+}
+
 /**
  * A read-only graph: nodes at the positions the caller computed, joined by
  * elbow edges, with pan, zoom and fit from React Flow. The only place the app
@@ -135,15 +147,16 @@ export function GraphCanvas({ nodes, edges, ariaLabel, focus, onSelect, classNam
           nodesConnectable={false}
           elementsSelectable={false}
           fitView
-          fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+          fitViewOptions={{ padding: "48px", maxZoom: 1 }}
           minZoom={0.25}
           maxZoom={1.5}
           onNodeClick={(_, node) => onSelect?.(node.id)}
           proOptions={{ hideAttribution: false }}
         >
           <Background variant={BackgroundVariant.Dots} gap={14} size={1} />
-          <Controls showInteractive={false} position="bottom-center" orientation="horizontal" />
+          <Controls showInteractive={false} position="bottom-left" orientation="horizontal" />
           <Focuser focus={focus} nodes={nodes} />
+          <Refit nodes={nodes} />
         </ReactFlow>
       </ReactFlowProvider>
     </section>

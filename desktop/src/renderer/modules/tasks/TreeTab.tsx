@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, Cpu } from "lucide-react";
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { Badge, Button, EmptyState, GraphCanvas, type GraphNodeSpec } from "../../../kit";
+import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState, GraphCanvas, type GraphNodeSpec } from "../../../kit";
 import {
   ancestorsOf,
   formatElapsed,
@@ -101,40 +101,57 @@ interface AgentNodeProps {
 export const AgentNode = memo(function AgentNode({ placement, focused, onToggle }: AgentNodeProps) {
   const { node, childCount, collapsed } = placement;
   const badge = stateBadge(node.state);
-  const border = node.state === "failed" ? "border-status-danger" : badge.tone === "warning" ? "border-status-warning" : "border-border";
-  const meta = [node.model, formatElapsed(node.elapsedMs)].filter((p) => p !== "" && p !== "—").join(" · ");
+  const ring = focused
+    ? "ring-2 ring-focus-border"
+    : node.state === "failed"
+      ? "ring-status-danger/60"
+      : badge.tone === "warning"
+        ? "ring-status-warning/60"
+        : "";
+  const role = node.hierarchyRole === "lead" ? "Orchestrator" : node.catalogRole || node.hierarchyRole;
   return (
-    <div data-part="agent-card" data-task={node.taskId} data-state={node.state} className={badge.dim ? "opacity-60" : undefined}>
-      <div className="mb-xxs flex items-center gap-xs px-xxs text-caption uppercase text-fg-subtle">
-        <span className="truncate">{node.hierarchyRole === "lead" ? "Orchestrator" : node.catalogRole || node.hierarchyRole}</span>
-        {node.attempt > 1 ? <span>{`· retry ${node.attempt}`}</span> : null}
-      </div>
-      <div className={`flex cursor-pointer flex-col gap-xs rounded-lg border bg-surface-raised p-sm ${border} ${focused ? "ring-2 ring-focus-border" : ""}`}>
-        <div className="flex items-center gap-xs">
-          {childCount > 0 ? (
-            <button
-              type="button"
-              aria-label={collapsed ? "Expand" : "Collapse"}
-              aria-expanded={!collapsed}
-              className="nodrag nopan shrink-0 text-icon-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggle(node.taskId);
-              }}
-            >
-              {collapsed ? <ChevronRight className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
-            </button>
-          ) : null}
+    <div data-part="agent-card" data-task={node.taskId} data-state={node.state} className="relative">
+      <Card
+        size="sm"
+        className={`cursor-pointer gap-sm bg-surface-raised shadow-xs transition-shadow hover:shadow-md ${ring} ${badge.dim ? "opacity-60" : ""}`}
+      >
+        <CardHeader className="grid-cols-[auto_1fr_auto] items-center gap-x-sm">
           <AgentAvatar name={roleName(node)} tone={threadStatus(node.state).tone} />
-          <span className="min-w-0 flex-1 truncate text-label text-fg">{roleName(node)}</span>
+          <div className="flex min-w-0 flex-col">
+            <CardTitle className="truncate">{roleName(node)}</CardTitle>
+            <span className="truncate text-caption text-fg-subtle">{node.attempt > 1 ? `${role} · retry ${node.attempt}` : role}</span>
+          </div>
           <StateBadge style={badge} />
-        </div>
-        <span className="truncate text-small text-fg-muted">{node.goal}</span>
-        <div className="flex items-center justify-between rounded-sm bg-fill-soft px-xs py-xxs text-caption text-fg-muted">
-          <span className="truncate">{meta}</span>
-          {collapsed ? <Badge code>{`${childCount} hidden`}</Badge> : null}
-        </div>
-      </div>
+        </CardHeader>
+        <CardContent>
+          <p className="m-0 line-clamp-2 min-h-[2.5rem] text-small text-fg-muted">{node.goal}</p>
+        </CardContent>
+        <CardContent className="flex items-center gap-md border-t border-border-subtle pt-sm text-caption text-fg-muted">
+          <span className="flex min-w-0 items-center gap-xs">
+            <Cpu className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+            <span className="truncate">{node.model || "default model"}</span>
+          </span>
+          <span className="ml-auto flex shrink-0 items-center gap-xs">
+            <Clock className="size-3.5" strokeWidth={1.5} aria-hidden />
+            {formatElapsed(node.elapsedMs)}
+          </span>
+        </CardContent>
+      </Card>
+      {childCount > 0 ? (
+        <button
+          type="button"
+          aria-label={collapsed ? `Expand ${childCount} hidden` : "Collapse"}
+          aria-expanded={!collapsed}
+          className="nodrag nopan absolute -bottom-3 left-1/2 flex h-6 -translate-x-1/2 items-center gap-xxs rounded-full border border-border bg-surface-raised px-sm text-caption text-fg-muted shadow-xs hover:bg-fill-soft-hover"
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle(node.taskId);
+          }}
+        >
+          {collapsed ? <ChevronRight className="size-3" aria-hidden /> : <ChevronDown className="size-3" aria-hidden />}
+          {collapsed ? childCount : null}
+        </button>
+      ) : null}
     </div>
   );
 });
