@@ -13,6 +13,7 @@ const InboxPreview = lazy(() => import("./preview/inboxPreview").then((mod) => (
 const WorkspacePreview = lazy(() => import("./preview/workspacePreview").then((mod) => ({ default: mod.WorkspacePreview })));
 const VaultPreview = lazy(() => import("./preview/vaultPreview").then((mod) => ({ default: mod.VaultPreview })));
 const AccountsPreview = lazy(() => import("./preview/accountsPreview").then((mod) => ({ default: mod.AccountsPreview })));
+const FailurePreview = lazy(() => import("./preview/failurePreview").then((mod) => ({ default: mod.FailurePreview })));
 
 const root = document.getElementById("root");
 if (!root) throw new Error("the page has no #root element");
@@ -52,6 +53,10 @@ createRoot(root).render(
     ) : preview === "accounts-preview" ? (
       <Suspense fallback={null}>
         <AccountsPreview />
+      </Suspense>
+    ) : preview === "failure-preview" ? (
+      <Suspense fallback={null}>
+        <FailurePreview />
       </Suspense>
     ) : (
       <App connection={connectToHost()} />

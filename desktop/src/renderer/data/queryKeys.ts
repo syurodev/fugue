@@ -21,4 +21,5 @@ export const queryKeys = {
   workspaceDetail: (id: string) => ["workspaces", "detail", id] as const,
   effectiveConfig: (id: string) => ["workspaces", "effective", id] as const,
   preferences: ["appstate", "preferences"] as const,
+  unknownTasks: ["tasks", "unknown"] as const,
 };

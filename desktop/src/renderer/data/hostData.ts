@@ -9,6 +9,7 @@ import { AccountService } from "../../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
 import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
+import { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
@@ -17,6 +18,7 @@ import type { HostConnectionManager } from "../rpc/hostConnection";
 import { type AccountsActions, createAccountsActions } from "./accountsActions";
 import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
+import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { createPreferencesActions, type PreferencesActions } from "./preferencesActions";
@@ -68,6 +70,8 @@ export interface HostData {
   readonly workspaces: WorkspaceActions;
   /** The app preferences document (fugue.appstate.v1). */
   readonly preferences: PreferencesActions;
+  /** Failure UX recovery actions: detached session Resume/Close and unknown task recovery (FUG-149). */
+  readonly failure: FailureActions;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -103,8 +107,15 @@ export function createHostData({
   const accounts = createAccountsActions({ client: createClient(AccountService, transport), store, newCommandId: newLoginCodeCommandId });
   const interactions = createInteractionActions({ client: createClient(InteractionService, transport), store, refresh: refreshPending });
   const transcripts = createTranscriptLoader({ client: createClient(TranscriptService, transport), store, queryClient });
-  const composer = createComposerActions({ vendors: createClient(VendorService, transport), workspaces: createClient(WorkspaceService, transport) });
+  const vendorsClient = createClient(VendorService, transport);
+  const composer = createComposerActions({ vendors: vendorsClient, workspaces: createClient(WorkspaceService, transport) });
   const vault = createVaultActions({ vault: createClient(VaultService, transport), secrets: createClient(SecretService, transport) });
+  const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
+  const failure = createFailureActions({
+    vendors: vendorsClient,
+    tasks: createClient(TaskService, transport),
+    onSessionsChanged: refreshSessions,
+  });
   const appState = createClient(AppStateService, transport);
   const workspaces = withWorkspaceInvalidation(createWorkspaceActions(createClient(WorkspaceService, transport)), queryClient);
   const rawPreferences = createPreferencesActions(appState);
@@ -121,7 +132,6 @@ export function createHostData({
     locks: windowLocks ?? (typeof navigator !== "undefined" ? (navigator.locks as WindowLocks | undefined) : undefined),
   });
   const watches = new Map<string, number>();
-  const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   const refreshVault = () => invalidateVaultStatus(queryClient);
   const refreshSecrets = () => invalidateSecrets(queryClient);
@@ -149,6 +159,7 @@ export function createHostData({
     windowLayout,
     workspaces,
     preferences,
+    failure,
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);

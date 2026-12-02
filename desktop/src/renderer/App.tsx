@@ -3,8 +3,9 @@
 // disconnected, and incompatible host states cleanly via Banner & TitleBar badge.
 import { useEffect, useMemo, useState } from "react";
 import { Banner, type ThemeMode } from "../kit";
-import { createHostData, HostDataProvider } from "./data";
+import { createHostData, deriveWindowFailureBanners, type FailureActionKind, HostDataProvider } from "./data";
 import { HostFrame } from "./HostFrame";
+import { FailureBannerStack } from "./modules/failure";
 import type { HostConnection } from "./rpc/connection";
 import { HostConnectionManager, type HostConnectionState } from "./rpc/hostConnection";
 
@@ -45,16 +46,25 @@ export function App({ connection }: { connection: HostConnection }) {
 
   const badge = connectionSummary(status);
 
+  const failureBanners = useMemo(
+    () =>
+      deriveWindowFailureBanners({
+        connection: status,
+        probes: [],
+      }),
+    [status],
+  );
+
+  const handleBannerAction = (action: FailureActionKind) => {
+    if (action === "retry") manager.retry();
+  };
+
   const statusBanner =
-    status.state === "connected" ? null : status.state === "connecting" ? (
+    status.state === "connecting" ? (
       <Banner kind="info" message="Connecting to the host…" />
-    ) : status.state === "reconnecting" ? (
-      <Banner kind="warning" message={`Lost connection to the host (${status.reason}). Reconnecting (attempt ${status.attempt})…`} />
-    ) : status.state === "disconnected" ? (
-      <Banner kind="danger" message={`Not connected to the host: ${status.reason}`} actionLabel="Retry" onAction={() => manager.retry()} />
-    ) : (
-      <Banner kind="danger" message={`Incompatible host: ${status.reason}`} />
-    );
+    ) : failureBanners.length > 0 ? (
+      <FailureBannerStack banners={failureBanners} onAction={handleBannerAction} />
+    ) : null;
 
   // The frame reads its workspaces, sessions and layout from the host (HostFrame).
   return (
@@ -66,6 +76,8 @@ export function App({ connection }: { connection: HostConnection }) {
         connectionLabel={badge.label}
         connectionStatus={badge.tone}
         statusBanner={statusBanner}
+        connectionState={status}
+        onRetryConnection={() => manager.retry()}
       />
     </HostDataProvider>
   );

@@ -1,10 +1,11 @@
 import { MessageSquarePlus } from "lucide-react";
 import { useCallback } from "react";
 import { Banner, SlotContainer } from "../../../kit";
-import { useTranscript } from "../../data";
+import { classifyHostError, useTranscript, useVendorSessions } from "../../data";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { DraftComposer } from "./composer/DraftComposer";
 import { SessionComposer } from "./composer/SessionComposer";
+import { DetachedSessionBanner } from "./DetachedSessionBanner";
 import { TranscriptView } from "./transcript/TranscriptView";
 
 /** A pane without a session id is a draft: an empty transcript and a composer that starts the session on the first send. */
@@ -43,22 +44,32 @@ export function SessionSlot({ pane }: SlotProps) {
 function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; readonly openInbox: () => void }) {
   const chrome = useSlotChrome();
   const transcript = useTranscript(sessionId);
+  const { data: sessions = [] } = useVendorSessions();
+  const session = sessions.find((s) => s.sessionId === sessionId);
+  const isDetached = session?.state === "detached";
   const { error } = transcript;
+
+  const banner =
+    isDetached || transcript.contentLocked ? (
+      <div className="flex flex-col gap-xs">
+        {isDetached ? <DetachedSessionBanner sessionId={sessionId} /> : null}
+        {transcript.contentLocked ? (
+          <Banner kind="warning" message="The vault is locked, so message content is hidden. Unlock it to read this session." />
+        ) : null}
+      </div>
+    ) : undefined;
+
   return (
     <SlotContainer
       chrome={chrome}
       layout="centered"
       scroll="virtual"
       loading={transcript.isLoading}
-      error={error && transcript.items.length === 0 ? error.message : null}
+      error={error && transcript.items.length === 0 ? classifyHostError(error).message : null}
       onRetry={transcript.reload}
-      banner={
-        transcript.contentLocked ? (
-          <Banner kind="warning" message="The vault is locked, so message content is hidden. Unlock it to read this session." />
-        ) : undefined
-      }
+      banner={banner}
       footerPlacement="overlay"
-      footer={<SessionComposer sessionId={sessionId} />}
+      footer={isDetached ? undefined : <SessionComposer sessionId={sessionId} />}
     >
       <TranscriptView sessionId={sessionId} transcript={transcript} openInbox={openInbox} />
     </SlotContainer>

@@ -11,6 +11,7 @@ import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
+import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
@@ -55,6 +56,9 @@ export const VENDOR_INPUT_MAX_BYTES = 25 * (1 << 20) + (1 << 20);
 
 /** app.WorkspaceConfigMaxBytes: the host's read cap for every WorkspaceService request. */
 export const WORKSPACE_REQUEST_MAX_BYTES = 256 * 1024;
+
+/** internal/app/tasks_service.go: TasksRequestMaxBytes. Keep in sync with the host read limit. */
+export const TASKS_REQUEST_MAX_BYTES = 16 * 1024;
 
 /**
  * internal/app/appstate_service.go: AppStateRequestMaxBytes. The largest legal
@@ -105,6 +109,13 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VendorService.method.send, "unary", VENDOR_INPUT_MAX_BYTES),
   rule(VendorService.method.interrupt, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.setSessionMode, "unary", VENDOR_REQUEST_MAX_BYTES),
+  // Failure UX session recovery (FUG-149).
+  rule(VendorService.method.resumeSession, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.closeSession, "unary", VENDOR_REQUEST_MAX_BYTES),
+  // TaskService read & unknown-task recovery (FUG-149). Cap matches internal/app/tasks_service.go.
+  rule(TaskService.method.listTeams, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.getTeam, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.recoverTask, "unary", TASKS_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.listWorkspaces, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.getWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // Workspace dialogs and settings (FUG-148). Every cap is the host's own read cap for the service.
