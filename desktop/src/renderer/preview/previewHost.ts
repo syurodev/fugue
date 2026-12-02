@@ -3,7 +3,7 @@
 // production entry; main.tsx loads it only for `?session-preview=…`.
 
 import { clone, create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
-import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
+import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@connectrpc/connect";
 import { AppStateService, ListWindowsResponseSchema, PutWindowResponseSchema } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { type SubscribeResponse, SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
@@ -43,6 +43,10 @@ export interface PreviewScenario {
   readonly tagSessions?: boolean;
   /** The host has no workspace. */
   readonly noWorkspaces?: boolean;
+  /** Handlers that replace the default workspace answers (the workspace preview keeps its own state). */
+  readonly workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
+  /** Handlers added to the app state service, for example the preferences. */
+  readonly appstate?: Partial<ServiceImpl<typeof AppStateService>>;
 }
 
 class Channel {
@@ -82,9 +86,16 @@ export interface PreviewHost {
   streamInto(session: string, itemId: string, text: string): void;
   /** The newest sequence the scenario holds. */
   readonly lastSequence: number;
+  /** Pushes an event on a topic that carries no payload the app reads, such as `workspaces`. */
+  emit(topic: string, type: string): void;
 }
 
 const INCARNATION = "preview-1";
+
+/** The default answers with a scenario's own handlers laid over them. */
+function merged<T extends object>(base: Partial<T>, over: Partial<T> | undefined): Partial<T> {
+  return { ...base, ...over };
+}
 
 export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
   const channels = new Map<string, Set<Channel>>();
@@ -236,39 +247,51 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
       },
       send: () => create(SendResponseSchema, {}),
     });
-    service(AppStateService, {
-      listWindows: () => create(ListWindowsResponseSchema, { windows: readWindows().map(toWire) }),
-      putWindow: (req) => {
-        const windows = readWindows();
-        const held = windows.find((w) => w.windowId === req.windowId);
-        if ((held?.revision ?? 0) !== Number(req.expectedRevision)) throw new ConnectError("revision conflict", Code.Aborted);
-        const next = { windowId: req.windowId, revision: (held?.revision ?? 0) + 1, layout: new TextDecoder().decode(req.layout), updatedAtMs: Date.now() };
-        writeWindows([...windows.filter((w) => w.windowId !== req.windowId), next]);
-        return create(PutWindowResponseSchema, { revision: BigInt(next.revision) });
-      },
-    });
-    service(WorkspaceService, {
-      listWorkspaces: () =>
-        create(ListWorkspacesResponseSchema, {
-          workspaces: scenario.noWorkspaces
-            ? []
-            : [
-                { id: "ws1", name: "fugue" },
-                { id: "ws2", name: "base-doc" },
-              ],
-        }),
-      getWorkspace: (req) =>
-        create(GetWorkspaceResponseSchema, {
-          workspace: {
-            id: req.id,
-            name: req.id === "ws1" ? "fugue" : "base-doc",
-            roots: [
-              { name: "desktop", path: "/w/desktop", access: "rw" },
-              { name: "core", path: "/w/core", access: "rw" },
-            ],
+    service(
+      AppStateService,
+      merged(
+        {
+          listWindows: () => create(ListWindowsResponseSchema, { windows: readWindows().map(toWire) }),
+          putWindow: (req) => {
+            const windows = readWindows();
+            const held = windows.find((w) => w.windowId === req.windowId);
+            if ((held?.revision ?? 0) !== Number(req.expectedRevision)) throw new ConnectError("revision conflict", Code.Aborted);
+            const next = { windowId: req.windowId, revision: (held?.revision ?? 0) + 1, layout: new TextDecoder().decode(req.layout), updatedAtMs: Date.now() };
+            writeWindows([...windows.filter((w) => w.windowId !== req.windowId), next]);
+            return create(PutWindowResponseSchema, { revision: BigInt(next.revision) });
           },
-        }),
-    });
+        },
+        scenario.appstate,
+      ),
+    );
+    service(
+      WorkspaceService,
+      merged(
+        {
+          listWorkspaces: () =>
+            create(ListWorkspacesResponseSchema, {
+              workspaces: scenario.noWorkspaces
+                ? []
+                : [
+                    { id: "ws1", name: "fugue" },
+                    { id: "ws2", name: "base-doc" },
+                  ],
+            }),
+          getWorkspace: (req) =>
+            create(GetWorkspaceResponseSchema, {
+              workspace: {
+                id: req.id,
+                name: req.id === "ws1" ? "fugue" : "base-doc",
+                roots: [
+                  { name: "desktop", path: "/w/desktop", access: "rw" },
+                  { name: "core", path: "/w/core", access: "rw" },
+                ],
+              },
+            }),
+        },
+        scenario.workspace,
+      ),
+    );
   });
 
   const manager = new HostConnectionManager({ transport });
@@ -299,6 +322,9 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
       publish("vendor-sessions", sessionsSnapshot());
     },
     lastSequence,
+    emit(topic, type) {
+      publish(topic, create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type, payload: new Uint8Array() } } }));
+    },
     streamInto(session, itemId, text) {
       const delta = toBinary(TranscriptDeltaSchema, create(TranscriptDeltaSchema, { itemId, baseRevision: 1n, view: { text } }));
       const message = create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: 0n, type: "transcript.delta", payload: delta } } });

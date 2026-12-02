@@ -47,6 +47,7 @@ export {
   normalizeUiScale,
   type PreferencesDocument,
   type PreferencesVM,
+  resolveThemeMode,
   THEME_MODES,
   type ThemeModePref,
   UI_SCALES,

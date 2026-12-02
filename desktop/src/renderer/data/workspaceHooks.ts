@@ -41,8 +41,8 @@ export function useEffectiveConfig(id: string): DetailRead<EffectiveConfigVM> {
   return { data: q.data, isLoading: id !== "" && q.isPending, error: q.error, refetch: () => q.refetch() };
 }
 
-export function usePreferences(): DetailRead<PreferencesVM> {
+export function usePreferences(enabled = true): DetailRead<PreferencesVM> {
   const data = useHostData();
-  const q = useQuery({ queryKey: queryKeys.preferences, queryFn: () => data.preferences.get(), staleTime: 5000, refetchOnMount: "always" });
+  const q = useQuery({ queryKey: queryKeys.preferences, queryFn: () => data.preferences.get(), enabled, staleTime: 5000, refetchOnMount: "always" });
   return { data: q.data, isLoading: q.isPending, error: q.error, refetch: () => q.refetch() };
 }

@@ -5,7 +5,7 @@
 
 import { FolderOpen, FolderPlus, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button, IconButton, Input, Select, Separator } from "../../../kit";
+import { Button, IconButton, Input, Select } from "../../../kit";
 import type { RootAccess } from "../../data";
 import { ACCESS_LABELS, type FolderRow, type RowProblem } from "./folderRows";
 import { MiddleEllipsis } from "./MiddleEllipsis";
@@ -17,7 +17,7 @@ export interface SourceFoldersListProps {
   /** Name problems per row; the dialog passes them only after the first submit attempt. */
   readonly problems: readonly RowProblem[];
   readonly disabled: boolean;
-  /** Opens the operating system's folder chooser; absent when the host app has none (the path box then opens at once). */
+  /** Opens the operating system's folder chooser; absent where the page has none (Add is then disabled). */
   readonly pickFolder?: () => Promise<string | null>;
   /** Adds a row for the path; resolves with an error to show, or null. */
   readonly onAddPath: (path: string) => string | null;
@@ -31,94 +31,63 @@ export interface SourceFoldersListProps {
 
 export function SourceFoldersList(props: SourceFoldersListProps) {
   const { rows, problems, disabled, pickFolder, onAddPath } = props;
-  const [pathOpen, setPathOpen] = useState(pickFolder === undefined);
-  const [pathText, setPathText] = useState("");
-  const [pathError, setPathError] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const picking = useRef(false);
-
-  const add = (path: string): boolean => {
-    const error = onAddPath(path);
-    setPathError(error);
-    return error === null;
-  };
 
   const pick = async () => {
     if (!pickFolder || picking.current) return;
     picking.current = true;
     try {
       const picked = await pickFolder();
-      if (picked !== null) add(picked);
+      setPickError(picked === null ? null : onAddPath(picked));
     } finally {
       picking.current = false;
     }
   };
 
-  const submitPath = () => {
-    if (add(pathText)) setPathText("");
-  };
-
+  const addDisabled = disabled || !pickFolder;
   return (
-    <section aria-label="Folders" data-part="source-folders" className="flex flex-col">
-      <h3 className="m-0 pb-sm text-label font-medium text-fg">Folders</h3>
-      <Separator subtle />
-      {rows.length === 0 ? (
-        <p className="m-0 pt-md text-small text-fg-muted">Add a folder on this computer.</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col p-0">
-          {rows.map((row) => (
-            <li key={row.key} className="border-b border-border-subtle py-md">
-              <FolderRowView {...props} row={row} problem={problems.find((p) => p.key === row.key)?.message} />
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex items-center gap-md pt-md">
-        {pickFolder ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => void pick()}
-            icon={<FolderPlus className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
-          >
-            Add folder…
-          </Button>
-        ) : null}
-        {pickFolder ? (
-          <Button size="sm" variant="link" disabled={disabled} onClick={() => setPathOpen((open) => !open)}>
-            Enter a path
-          </Button>
-        ) : null}
-      </div>
-      {pathOpen ? (
-        <div className="flex flex-col gap-xs pt-md">
-          <div className="flex items-center gap-md">
-            <Input
-              aria-label="Folder path"
-              placeholder="/absolute/path/to/folder"
-              value={pathText}
-              disabled={disabled}
-              onValueChange={(value) => {
-                setPathText(value);
-                setPathError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  submitPath();
-                }
-              }}
-            />
-            <Button size="sm" variant="secondary" disabled={disabled || pathText.trim() === ""} onClick={submitPath}>
-              Add
+    <section aria-label="Source folders" data-part="source-folders" className="flex flex-col gap-sm">
+      <h3 className="m-0 text-label font-medium text-fg">Source folders</h3>
+      <div className="overflow-hidden rounded-lg border border-border-subtle">
+        {rows.length === 0 ? (
+          <div className="flex flex-col items-center gap-md px-lg py-xl">
+            <p className="m-0 text-body text-fg-muted">Add a folder on this computer.</p>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="rounded-full"
+              disabled={addDisabled}
+              onClick={() => void pick()}
+              icon={<FolderPlus className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
+            >
+              Add folder…
             </Button>
           </div>
-          {pickFolder === undefined ? <p className="m-0 text-small text-fg-muted">This computer has no folder chooser; enter the path of the folder.</p> : null}
-        </div>
-      ) : null}
-      {pathError ? (
-        <p role="alert" className="m-0 pt-xs text-small text-status-danger">
-          {pathError}
+        ) : (
+          <>
+            <ul className="m-0 flex list-none flex-col p-0">
+              {rows.map((row) => (
+                <li key={row.key} className="border-b border-border-subtle px-lg py-md">
+                  <FolderRowView {...props} row={row} problem={problems.find((p) => p.key === row.key)?.message} />
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              disabled={addDisabled}
+              onClick={() => void pick()}
+              className="kit-focus-ring flex w-full cursor-pointer items-center gap-md px-lg py-md text-left text-body text-fg hover:bg-hover-wash disabled:cursor-not-allowed disabled:opacity-[var(--opacity-disabled)]"
+            >
+              <FolderPlus className="size-[var(--icon-md)] text-icon-muted" strokeWidth={1.5} aria-hidden />
+              Add folder…
+            </button>
+          </>
+        )}
+      </div>
+      {pickError ? (
+        <p role="alert" className="m-0 text-small text-status-danger">
+          {pickError}
         </p>
       ) : null}
     </section>

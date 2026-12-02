@@ -169,3 +169,30 @@ exists on `main` (`V-05`).
   method with the host's read cap), `desktop/e2e/vault-secrets.spec.ts` (setup with the once-only recovery key, locked and
   unlocked flows, add, replace and delete with the value cleared on send; light and dark at 100% and 125%).
   Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.
+
+## FUG-148 workspace dialogs and settings evidence (Electron)
+
+- `DA-E19` (`desktop-app §10`, §5.3.1): `desktop/src/renderer/modules/workspace/folderRows.test.ts` (default root name
+  with a numeric suffix on a clash, duplicate path refused on its row whatever the trailing separator, the path of a removed
+  root freed), `desktop/src/renderer/modules/workspace/changeChain.test.ts` (create, then one add per row in list order,
+  each on the hash the step before returned; a failed step keeps the workspace and the roots added and the next run
+  continues at the failing row only), `desktop/src/renderer/data/workspace.integration.test.ts` (hash chaining over the
+  fake host, failures classified by public code with the code cut from the row message),
+  `desktop/src/main/folderPicker.test.ts` (the folder picker returns the chosen directory, `null` on cancel and for any
+  sender that is not the trusted `app://app` frame; the renderer passes no option), `desktop/src/shared/allowlist.test.ts`
+  (every `WorkspaceService` write with the host's read cap; file reads stay off the list),
+  `desktop/e2e/workspace-settings.spec.ts` (no field error on open, errors after the first submit, failed row on line 3 and
+  press again to continue; light and dark at 100% and 125% for the empty, populated and failed New workspace dialog).
+- `DA-E20` (`desktop-app §10`, §5.3.1): `desktop/src/renderer/modules/workspace/changeChain.test.ts` (Save sends rename,
+  removes, edits, adds in that order and in list order within each group; a stale hash stops the chain),
+  `desktop/src/renderer/data/tomlName.test.ts` (the rename edits the top-level `name` line only and is refused, not half
+  applied, for a quoted, dotted, repeated or multi-line name), `desktop/src/renderer/data/workspace.integration.test.ts`
+  (rename posts the patched config only when the read hash is still the expected one), `desktop/e2e/workspace-settings.spec.ts`
+  (three roots filled in, inline remove confirmation with Keep focused, removed row with Undo, Save only when dirty,
+  failed step on its own row, stale hash with Reload while a topic event leaves the dialog and its edits alone; light and
+  dark at 100% and 125%).
+- Settings screen (`desktop-app §5`): `desktop/src/renderer/data/preferencesModel.test.ts` (the preferences envelope the
+  Gio app writes, a newer schema never overwritten), `desktop/src/renderer/data/workspace.integration.test.ts` (preferences
+  read and saved under CAS, stale revision reported), `desktop/e2e/workspace-settings.spec.ts` (theme saved on the host and
+  applied, raw config validated and saved, policy change waiting for Confirm).
+  Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.

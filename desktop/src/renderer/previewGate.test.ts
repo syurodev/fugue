@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type PreviewKind, selectPreview } from "./previewGate";
 
-const ALL_PREVIEWS: readonly PreviewKind[] = ["showcase", "session-preview", "app-frame", "app-host", "inbox-preview", "vault-preview"];
+const ALL_PREVIEWS: readonly PreviewKind[] = ["showcase", "session-preview", "app-frame", "app-host", "inbox-preview", "vault-preview", "workspace-preview"];
 
 describe("previewGate", () => {
   it.each(ALL_PREVIEWS)("ignores ?%s on the production app:// protocol", (kind) => {

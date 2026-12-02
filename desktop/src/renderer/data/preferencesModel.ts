@@ -76,3 +76,9 @@ export function decodePreferences(raw: string): { readonly document: Preferences
 export function encodePreferences(doc: PreferencesDocument): string {
   return JSON.stringify({ schema_version: PREFS_SCHEMA_VERSION, theme_mode: normalizeThemeMode(doc.themeMode), ui_scale: normalizeUiScale(doc.uiScale) });
 }
+
+/** The mode the page shows: `system` follows the operating system, and reads light when the system's choice is unknown. */
+export function resolveThemeMode(mode: ThemeModePref, systemPrefersDark: boolean | undefined): "light" | "dark" {
+  if (mode === "system") return systemPrefersDark ? "dark" : "light";
+  return mode;
+}

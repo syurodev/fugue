@@ -10,6 +10,7 @@ import { useFrameData, useWindowLayout } from "./data";
 import { AppFrame } from "./frame/AppFrame";
 import type { FrameData } from "./frame/frameData";
 import { decodeLayout, encodeLayout } from "./frame/layoutDocument";
+import { useThemePreference } from "./themePreference";
 import { useWorkspaceDialogs } from "./workspaceDialogs";
 
 /** The first panes of a window with no saved layout: a draft session in the main slot. */
@@ -77,6 +78,7 @@ function RestoredFrame({
   const [initialGrid] = useState(() => decodeLayout(layout.layout, frame.error ? null : new Set(frame.sessions.map((s) => s.id))) ?? undefined);
   const { save } = layout;
   const { tools, dialogs } = useWorkspaceDialogs();
+  useThemePreference(true);
   const data = useMemo<FrameData>(
     () => ({
       workspaces: frame.workspaces,
