@@ -7,6 +7,11 @@ import (
 
 const (
 	usageTestBash  = "Bash"
+	usageTestRead  = "Read"
+	usageTestEdit  = "Edit"
+	usageTestGrep  = "Grep"
+	usageTestWrite = "Write"
+	usageTestMCP   = "mcp__docs__search"
 	usageTestOther = "other"
 )
 
@@ -23,7 +28,7 @@ func TestSessionUsageAndToolCallsAggregateMetadataOnly(t *testing.T) {
 		{ID: "u2", TurnID: "t", Kind: KindUsage, Metadata: ItemMetadata{InputTokens: 7, OutputTokens: 1}},
 		{ID: "c1", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: usageTestBash, Status: ToolSucceeded}},
 		{ID: "c2", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: usageTestBash, Status: ToolSucceeded}},
-		{ID: "c3", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: "mcp__docs__search", Status: ToolSucceeded}},
+		{ID: "c3", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: usageTestMCP, Status: ToolSucceeded}},
 		{ID: "m1", TurnID: "t", Kind: KindAssistantMessage, Metadata: ItemMetadata{Model: "m"}},
 	}
 	seedUsageItems(t, s, items)
@@ -43,13 +48,10 @@ func TestSessionUsageAndToolCallsAggregateMetadataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SessionsToolCalls: %v", err)
 	}
-	if len(byTool[usageTestOther]) != 0 {
+	if len(byTool[usageTestOther].Counts) != 0 {
 		t.Fatalf("other session tools = %+v, want none", byTool[usageTestOther])
 	}
-	tools := byTool[overviewSession]
-	if len(tools) != 2 || tools[0] != (ToolCallCount{Name: usageTestBash, Calls: 2}) || tools[1] != (ToolCallCount{Name: "mcp__docs__search", Calls: 1}) {
-		t.Fatalf("tools = %+v, want Bash x2 then the mcp tool", tools)
-	}
+	assertBashThenMCP(t, byTool[overviewSession])
 }
 
 func seedUsageItems(t *testing.T, s *Store, items []*Item) {
@@ -68,12 +70,20 @@ func TestSessionsQueriesCapAndHandleNoSessions(t *testing.T) {
 	mustCreateOverviewSession(t, s, overviewSession, StateRunning)
 	seedUsageItems(t, s, []*Item{
 		{ID: "c1", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: usageTestBash, Status: ToolSucceeded}},
-		{ID: "c2", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: "Read", Status: ToolSucceeded}},
+		{ID: "c2", TurnID: "t", Kind: KindToolCall, Metadata: ItemMetadata{Tool: usageTestRead, Status: ToolSucceeded}},
 	})
-	if capped, capErr := s.SessionsToolCalls(t.Context(), []string{overviewSession}, 1); capErr != nil || len(capped[overviewSession]) != 1 {
+	if capped, capErr := s.SessionsToolCalls(t.Context(), []string{overviewSession}, 1); capErr != nil || len(capped[overviewSession].Counts) != 1 {
 		t.Fatalf("per-session cap = (%+v, %v), want one tool", capped, capErr)
 	}
 	if none, noneErr := s.SessionsUsage(t.Context(), nil); noneErr != nil || len(none) != 0 {
 		t.Fatalf("no sessions = (%+v, %v), want empty", none, noneErr)
+	}
+}
+
+func assertBashThenMCP(t *testing.T, calls SessionToolCalls) {
+	t.Helper()
+	tools := calls.Counts
+	if calls.Total != 3 || len(tools) != 2 || tools[0] != (ToolCallCount{Name: usageTestBash, Calls: 2}) || tools[1] != (ToolCallCount{Name: usageTestMCP, Calls: 1}) {
+		t.Fatalf("calls = %+v, want Bash x2 then the mcp tool, total 3", calls)
 	}
 }

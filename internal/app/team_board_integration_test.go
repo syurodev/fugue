@@ -11,6 +11,7 @@ import (
 const (
 	boardTestBadTool = "bad/tool name"
 	boardTestTurn    = "board-turn"
+	boardTestMCPTool = "mcp__docs__search"
 )
 
 // seedBoardMetrics records one usage item and three tool calls (one with an
@@ -95,6 +96,16 @@ func assertBoardMetrics(t *testing.T, view *TeamView, node *TaskNodeView) {
 	}
 	if len(node.Tools) != 1 || node.Tools[0] != (ToolUsageView{Name: toolLineTestName, Kind: toolKindBuiltin, Calls: 2}) {
 		t.Fatalf("tools = %+v, want Bash x2 and no unsafe name", node.Tools)
+	}
+	// Every named call counts, but only plain names are listed as spans.
+	if node.ToolCallCount != 3 || len(node.ToolSpans) != 2 {
+		t.Fatalf("tool calls = %d with spans %+v, want 3 calls and two listed spans", node.ToolCallCount, node.ToolSpans)
+	}
+	for i := range node.ToolSpans {
+		span := node.ToolSpans[i]
+		if span.Name != toolLineTestName || span.Kind != toolKindBuiltin || span.Status != vendorstore.ToolSucceeded || span.StartedAt <= 0 {
+			t.Fatalf("span %d = %+v, want a succeeded Bash span with a start time", i, span)
+		}
 	}
 }
 

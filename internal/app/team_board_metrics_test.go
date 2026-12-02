@@ -49,7 +49,7 @@ func TestNormalizeToolNameDropsPathsAndArguments(t *testing.T) {
 			t.Fatalf("normalizeToolName(%q) accepted an unsafe name", raw)
 		}
 	}
-	if name, kind, ok := normalizeToolName("mcp__docs__search"); !ok || kind != toolKindMCP || name != "mcp__docs__search" {
+	if name, kind, ok := normalizeToolName(boardTestMCPTool); !ok || kind != toolKindMCP || name != boardTestMCPTool {
 		t.Fatalf("mcp tool = (%q, %q, %v)", name, kind, ok)
 	}
 	if _, kind, ok := normalizeToolName("Bash"); !ok || kind != toolKindBuiltin {

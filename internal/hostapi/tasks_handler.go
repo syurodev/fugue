@@ -227,6 +227,17 @@ func protoTimestampMs(ms int64) *timestamppb.Timestamp {
 	return timestamppb.New(time.UnixMilli(ms).UTC())
 }
 
+func protoToolSpans(spans []app.ToolSpanView) []*tasksv1.ToolSpan {
+	out := make([]*tasksv1.ToolSpan, 0, len(spans))
+	for i := range spans {
+		out = append(out, &tasksv1.ToolSpan{
+			Name: spans[i].Name, Kind: spans[i].Kind, StartedAt: protoTimestampMs(spans[i].StartedAt),
+			DurationMs: spans[i].DurationMs, Status: spans[i].Status,
+		})
+	}
+	return out
+}
+
 func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 	tools := make([]*tasksv1.ToolUsage, 0, len(n.Tools))
 	for i := range n.Tools {
@@ -235,6 +246,8 @@ func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 	return &tasksv1.TaskNode{
 		Usage:          protoUsage(&n.Usage),
 		Tools:          tools,
+		ToolSpans:      protoToolSpans(n.ToolSpans),
+		ToolCallCount:  n.ToolCallCount,
 		StartedAt:      protoTimestampMs(n.StartedAt),
 		EndedAt:        protoTimestampMs(n.EndedAt),
 		Name:           n.Name,

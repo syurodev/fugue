@@ -146,6 +146,7 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 	hp.rt.teamDispatch.Start(base)
 	if hp.rt.teamTasks != nil {
 		hp.rt.teamTasks.SetAccounts(accounts, hostCfg)
+		hp.rt.teamTasks.feed.SetSpawner(func(fn func(context.Context) error) { hp.rt.goTask("team.tool-feed", fn) })
 		hp.wireTeamTaskHooks(base, sessions, deps)
 	}
 	hp.rt.teamProposals.SetClock(deps.Clock)

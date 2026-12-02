@@ -62,23 +62,38 @@ func (s *Store) SessionsUsage(ctx context.Context, sessionIDs []string) (map[str
 	return out, nil
 }
 
-// SessionsToolCalls counts the tool-call items of every session in sessionIDs
-// per tool name with one query, most-called first and name-ordered on ties, at
-// most perSession names per session.
-func (s *Store) SessionsToolCalls(ctx context.Context, sessionIDs []string, perSession int) (map[string][]ToolCallCount, error) {
-	out := make(map[string][]ToolCallCount, len(sessionIDs))
-	if len(sessionIDs) == 0 {
-		return out, nil
-	}
+// SessionToolCalls is one session's named tool calls: the per-name counts
+// (most-called first, name-ordered on ties, capped) and the total of all of
+// them, so a caller can tell how many are not listed.
+type SessionToolCalls struct {
+	Counts []ToolCallCount
+	Total  int64
+}
+
+// toolCountsSQL counts the named tool calls of n sessions per tool name. It
+// names the partial index of migration 0027 so the planner can never fall back
+// to scanning every item of the sessions; the index is covering for it.
+func toolCountsSQL(n int) string {
 	var b strings.Builder
 	b.WriteString(`
 		SELECT session_id, json_extract(metadata,'$.tool') AS tool, COUNT(*) AS calls
-		FROM vendor_transcript_items
-		WHERE kind = ? AND COALESCE(json_extract(metadata,'$.tool'),'') != ''
+		FROM vendor_transcript_items INDEXED BY idx_vendor_items_tool_calls
+		WHERE kind = 'tool_call' AND COALESCE(json_extract(metadata,'$.tool'),'') != ''
 		  AND session_id IN (`)
-	b.WriteString(placeholders(len(sessionIDs)))
+	b.WriteString(placeholders(n))
 	b.WriteString(") GROUP BY session_id, tool ORDER BY session_id, calls DESC, tool ASC")
-	rows, err := s.db.QueryContext(ctx, b.String(), append([]any{KindToolCall}, anyStrings(sessionIDs)...)...)
+	return b.String()
+}
+
+// SessionsToolCalls counts the named tool-call items of every session in
+// sessionIDs per tool name with one query over the covering partial index
+// (migration 0027), at most perSession names per session.
+func (s *Store) SessionsToolCalls(ctx context.Context, sessionIDs []string, perSession int) (map[string]SessionToolCalls, error) {
+	out := make(map[string]SessionToolCalls, len(sessionIDs))
+	if len(sessionIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.QueryContext(ctx, toolCountsSQL(len(sessionIDs)), anyStrings(sessionIDs)...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: count session tool calls: %w", ErrUnavailable, err)
 	}
@@ -89,9 +104,12 @@ func (s *Store) SessionsToolCalls(ctx context.Context, sessionIDs []string, perS
 		if scanErr := rows.Scan(&id, &c.Name, &c.Calls); scanErr != nil {
 			return nil, fmt.Errorf("%w: scan tool calls: %w", ErrUnavailable, scanErr)
 		}
-		if len(out[id]) < perSession {
-			out[id] = append(out[id], c)
+		entry := out[id]
+		entry.Total += c.Calls
+		if len(entry.Counts) < perSession {
+			entry.Counts = append(entry.Counts, c)
 		}
+		out[id] = entry
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%w: iterate tool calls: %w", ErrUnavailable, err)

@@ -64,7 +64,7 @@ type AccountUsageEstimateView struct {
 // SetAccounts wires the account service the team read model estimates quota
 // from; nil leaves estimated usage empty.
 func (s *TasksService) SetAccounts(accounts *AccountsService) {
-	s.accounts = accounts
+	s.board.accounts = accounts
 }
 
 // usageFromTotals converts stored session totals; a positive vendor price
@@ -168,9 +168,11 @@ func taskName(goal string) string {
 	return string([]rune(line)[:maxTaskNameRunes])
 }
 
-// attachTaskMetrics fills the metadata-only usage, tool, and timing fields of
-// every node; none of them carries user text, paths, arguments or secrets, so
-// they are served while the vault is locked.
+// attachTaskMetrics fills the metadata-only usage, tool, span and timing
+// fields of every node; none of them carries user text, paths, arguments or
+// secrets, so they are served while the vault is locked. Session metrics come
+// from the sequence-keyed cache, so a refresh with nothing new reads no
+// transcript rows.
 func (s *TasksService) attachTaskMetrics(ctx context.Context, teamID string, view *TeamView, tasks []vendorstore.TaskRecord) error {
 	starts, err := s.store.TeamTaskStartTimes(ctx, teamID)
 	if err != nil {
@@ -182,22 +184,21 @@ func (s *TasksService) attachTaskMetrics(ctx context.Context, teamID string, vie
 			sessionIDs = append(sessionIDs, id)
 		}
 	}
-	totals, err := s.store.SessionsUsage(ctx, sessionIDs)
+	metrics, err := s.sessionMetricsFor(ctx, sessionIDs)
 	if err != nil {
-		return boundaryError("read task usage", err)
+		return err
 	}
-	counts, err := s.store.SessionsToolCalls(ctx, sessionIDs, maxTaskTools*4)
-	if err != nil {
-		return boundaryError("read task tool calls", err)
-	}
+	budget := spansPerTask(len(sessionIDs))
 	for i := range view.Tasks {
 		node := &view.Tasks[i]
 		node.StartedAt = starts[node.TaskID]
 		node.EndedAt = tasks[i].EndedAt
-		if t, ok := totals[node.SessionID]; ok {
-			node.Usage = usageFromTotals(&t)
+		m, ok := metrics[node.SessionID]
+		if !ok {
+			continue
 		}
-		node.Tools = aggregateTools(counts[node.SessionID])
+		node.Usage, node.Tools, node.ToolCallCount = m.usage, m.tools, m.calls
+		node.ToolSpans = m.spans[max(0, len(m.spans)-budget):]
 	}
 	view.TotalUsage = sumUsage(view.Tasks)
 	view.EstimatedUsage = s.estimateAccountUsage(view)
@@ -208,7 +209,7 @@ func (s *TasksService) attachTaskMetrics(ctx context.Context, teamID string, vie
 // account with its worst quota window, whether it is at the host quota gate,
 // and the cost the team's tasks on it have drawn so far (DA-E07).
 func (s *TasksService) estimateAccountUsage(view *TeamView) []AccountUsageEstimateView {
-	if s.accounts == nil || s.accounts.accounts == nil {
+	if s.board.accounts == nil || s.board.accounts.accounts == nil {
 		return nil
 	}
 	var vendors []string
@@ -218,7 +219,7 @@ func (s *TasksService) estimateAccountUsage(view *TeamView) []AccountUsageEstima
 		}
 	}
 	slices.Sort(vendors)
-	registry := s.accounts.accounts
+	registry := s.board.accounts.accounts
 	var out []AccountUsageEstimateView
 	for _, vendorName := range vendors {
 		accounts := registry.VendorAccounts(vendorName)

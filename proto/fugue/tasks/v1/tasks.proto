@@ -102,6 +102,19 @@ message ToolUsage {
   uint32 calls = 3;
 }
 
+// ToolSpan is one tool call of a task: when it started, how long it ran and
+// how it ended. name is the normalized tool name only, never arguments, paths
+// or output. duration_ms is 0 while the call is pending or running; status is
+// the recorded call status (pending, running, succeeded, failed, denied,
+// unknown).
+message ToolSpan {
+  string name = 1;
+  string kind = 2;
+  google.protobuf.Timestamp started_at = 3;
+  int64 duration_ms = 4;
+  string status = 5;
+}
+
 // AccountUsageEstimate is the host's estimate of what the proposal's roles
 // would draw from one vendor account (DA-E07). estimated_quota_fraction is in
 // [0, 1] and 0 when the vendor reports no quota; near_quota is true when the
@@ -140,6 +153,11 @@ message TaskNode {
   google.protobuf.Timestamp started_at = 20;
   google.protobuf.Timestamp ended_at = 21;
   string name = 22;
+  // tool_spans holds the most recent calls of the task, oldest first. The host
+  // caps them per task and per team, so tool_call_count (every named call the
+  // task recorded) says how many are not listed.
+  repeated ToolSpan tool_spans = 23;
+  uint32 tool_call_count = 24;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is

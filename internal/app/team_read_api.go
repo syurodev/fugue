@@ -66,11 +66,15 @@ type TaskNodeView struct {
 	ElapsedMs      int64
 	// Usage, Tools, StartedAt and EndedAt are metadata only and served while
 	// the vault is locked; Name derives from the goal and is sealed with it.
-	Usage     UsageView
-	Tools     []ToolUsageView
-	StartedAt int64
-	EndedAt   int64
-	Name      string
+	Usage UsageView
+	Tools []ToolUsageView
+	// ToolSpans are the newest calls of the task, oldest first, capped per
+	// task and per team; ToolCallCount is every named call it recorded.
+	ToolSpans     []ToolSpanView
+	ToolCallCount uint32
+	StartedAt     int64
+	EndedAt       int64
+	Name          string
 }
 
 // TeamView is the full read model of one team (§5.3).

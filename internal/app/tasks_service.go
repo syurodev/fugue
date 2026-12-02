@@ -105,7 +105,7 @@ type TasksService struct {
 	dataDir           string
 	teamTasks         *teamTaskService
 	interactions      *InteractionService
-	accounts          *AccountsService
+	board             boardState
 	dedupMu           sync.Mutex
 	dedup             map[string]tasksDedupEntry
 	dedupOrder        []string
