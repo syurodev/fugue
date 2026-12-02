@@ -16,17 +16,17 @@ export interface DetailRead<T> {
   readonly refetch: () => Promise<unknown>;
 }
 
-/** One workspace with its raw config and hash; disabled while `id` is empty. */
-export function useWorkspaceDetail(id: string): DetailRead<WorkspaceDetailVM> {
+/** One workspace with its raw config and hash; not read while `id` is empty or `enabled` is false. */
+export function useWorkspaceDetail(id: string, enabled = true): DetailRead<WorkspaceDetailVM> {
   const data = useHostData();
   const q = useQuery({
     queryKey: queryKeys.workspaceDetail(id),
     queryFn: () => data.workspaces.getDetail(id),
-    enabled: id !== "",
+    enabled: id !== "" && enabled,
     staleTime: 0,
     refetchOnMount: "always",
   });
-  return { data: q.data, isLoading: id !== "" && q.isPending, error: q.error, refetch: () => q.refetch() };
+  return { data: q.data, isLoading: id !== "" && enabled && q.isPending, error: q.error, refetch: () => q.refetch() };
 }
 
 export function useEffectiveConfig(id: string): DetailRead<EffectiveConfigVM> {

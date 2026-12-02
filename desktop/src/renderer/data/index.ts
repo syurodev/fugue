@@ -52,7 +52,7 @@ export {
   UI_SCALES,
   uiScaleLabel,
 } from "./preferencesModel";
-export { patchConfigName } from "./tomlName";
+export { checkWorkspaceName, patchConfigName } from "./tomlName";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";
 export {
@@ -73,6 +73,7 @@ export type {
   WorkspaceActions,
 } from "./workspaceActions";
 export { type DetailRead, useEffectiveConfig, usePreferences, useWorkspaceDetail } from "./workspaceHooks";
+export { classifyWorkspaceError } from "./workspaceMappers";
 export {
   type ConfigErrorVM,
   type ConfigIssueVM,

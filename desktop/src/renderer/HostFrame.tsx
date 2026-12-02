@@ -10,6 +10,7 @@ import { useFrameData, useWindowLayout } from "./data";
 import { AppFrame } from "./frame/AppFrame";
 import type { FrameData } from "./frame/frameData";
 import { decodeLayout, encodeLayout } from "./frame/layoutDocument";
+import { useWorkspaceDialogs } from "./workspaceDialogs";
 
 /** The first panes of a window with no saved layout: a draft session in the main slot. */
 const DEFAULT_PANES: FrameData["initialPanes"] = [{ kind: "session", title: "New session" }];
@@ -75,6 +76,7 @@ function RestoredFrame({
   // Read once, when the frame first has both the layout and the session list; later changes are the user's.
   const [initialGrid] = useState(() => decodeLayout(layout.layout, frame.error ? null : new Set(frame.sessions.map((s) => s.id))) ?? undefined);
   const { save } = layout;
+  const { tools, dialogs } = useWorkspaceDialogs();
   const data = useMemo<FrameData>(
     () => ({
       workspaces: frame.workspaces,
@@ -82,19 +84,23 @@ function RestoredFrame({
       initialPanes: DEFAULT_PANES,
       fillPanes: [],
       status: { error: frame.error?.message, onRetry: frame.refetch },
+      workspaceTools: tools,
     }),
-    [frame.workspaces, frame.sessions, frame.error, frame.refetch],
+    [frame.workspaces, frame.sessions, frame.error, frame.refetch, tools],
   );
   return (
-    <AppFrame
-      data={data}
-      initialGrid={initialGrid}
-      onGridChange={(state) => save(encodeLayout(state))}
-      initialTheme={initialTheme}
-      platformOverride={platformOverride}
-      connectionLabel={connectionLabel}
-      connectionStatus={connectionStatus}
-      statusBanner={statusBanner}
-    />
+    <>
+      <AppFrame
+        data={data}
+        initialGrid={initialGrid}
+        onGridChange={(state) => save(encodeLayout(state))}
+        initialTheme={initialTheme}
+        platformOverride={platformOverride}
+        connectionLabel={connectionLabel}
+        connectionStatus={connectionStatus}
+        statusBanner={statusBanner}
+      />
+      {dialogs}
+    </>
   );
 }

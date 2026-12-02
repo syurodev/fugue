@@ -1,6 +1,7 @@
 // The data the app frame shows. The frame takes it as props, so it never
 // reaches for sample data itself; the caller decides where the data comes from.
 
+import type { ReactNode } from "react";
 import type { NewPaneInput } from "../slot";
 import type { SessionItem, WorkspaceItem } from "./types";
 
@@ -12,7 +13,15 @@ export interface FrameDataStatus {
   readonly onRetry?: () => void;
 }
 
+/** What the sidebar offers for managing workspaces; absent where the frame has no host to change (previews). */
+export interface WorkspaceTools {
+  readonly onNewWorkspace: () => void;
+  /** The "…" menu of one workspace section. */
+  readonly renderMenu: (workspace: WorkspaceItem) => ReactNode;
+}
+
 export interface FrameData {
+  readonly workspaceTools?: WorkspaceTools;
   readonly status?: FrameDataStatus;
   readonly workspaces: readonly WorkspaceItem[];
   readonly sessions: readonly SessionItem[];
