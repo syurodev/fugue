@@ -65,6 +65,10 @@ function parseIpv6Groups(hostname: string): number[] | null {
   return groups.length === 8 && groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null;
 }
 
+function isBlockedEmbeddedIpv4(hi: number, lo: number): boolean {
+  return isBlockedIpv4(hi >>> 8, hi & 0xff, lo >>> 8, lo & 0xff);
+}
+
 function isBlockedIpv6(hostname: string): boolean {
   const groups = parseIpv6Groups(hostname);
   if (!groups) return true; // Fail closed on any unexpected bracketed literal.
@@ -75,9 +79,18 @@ function isBlockedIpv6(hostname: string): boolean {
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 (link-local)
   if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 (multicast)
 
-  // ::ffff:0:0/96 (IPv4-mapped IPv6): enforce the IPv4 blocklist on the lower 32 bits.
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
-    return isBlockedIpv4(g6 >>> 8, g6 & 0xff, g7 >>> 8, g7 & 0xff);
+  // Embedded-IPv4 transition prefixes can tunnel requests to private IPv4 hosts:
+  // - ::ffff:0:0/96 (IPv4-mapped) and ::/96 (deprecated IPv4-compatible, excluding :: and ::1 above) carry IPv4 in g6..g7.
+  // - 64:ff9b::/96 (NAT64 well-known prefix) maps g6..g7 to the translated IPv4 target.
+  // - 2002::/16 (6to4) embeds the IPv4 relay/target address in g1..g2.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && (g5 === 0xffff || g5 === 0)) {
+    return isBlockedEmbeddedIpv4(g6, g7);
+  }
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return isBlockedEmbeddedIpv4(g6, g7);
+  }
+  if (g0 === 0x2002) {
+    return isBlockedEmbeddedIpv4(g1, g2);
   }
   return false;
 }

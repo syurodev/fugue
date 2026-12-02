@@ -39,6 +39,8 @@ describe("isPublicImageUrl", () => {
     { reason: "public IPv4", url: "https://1.1.1.1/x.png" },
     { reason: "public IPv6", url: "https://[2606:4700::1]/x.png" },
     { reason: "public IPv4-mapped IPv6", url: "https://[::ffff:1.1.1.1]/x.png" },
+    { reason: "public NAT64 64:ff9b::1.1.1.1", url: "https://[64:ff9b::101:101]/x.png" },
+    { reason: "public 6to4 2002:101:101::1", url: "https://[2002:101:101::1]/x.png" },
     { reason: "just below CGNAT 100.64.0.0/10", url: "https://100.63.255.255/x.png" },
     { reason: "just above CGNAT 100.64.0.0/10", url: "https://100.128.0.0/x.png" },
     { reason: "just below RFC1918 172.16.0.0/12", url: "https://172.15.255.255/x.png" },
@@ -95,6 +97,9 @@ describe("isPublicImageUrl", () => {
     { reason: "IPv4-mapped link-local 169.254.169.254", url: "https://[::ffff:169.254.169.254]/a.png" },
     { reason: "IPv4-mapped CGNAT 100.64.0.1", url: "https://[::ffff:100.64.0.1]/a.png" },
     { reason: "IPv4-mapped multicast 224.0.0.1", url: "https://[::ffff:224.0.0.1]/a.png" },
+    { reason: "NAT64 private 192.168.1.1", url: "https://[64:ff9b::c0a8:101]/a.png" },
+    { reason: "IPv4-compatible loopback ::7f00:1", url: "https://[::7f00:1]/a.png" },
+    { reason: "6to4 private 192.168.1.1", url: "https://[2002:c0a8:101::1]/a.png" },
 
     // Scheme, credentials, invalid URLs
     { reason: "http scheme", url: "http://example.com/a.png" },
