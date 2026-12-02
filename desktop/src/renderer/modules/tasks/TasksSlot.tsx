@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Badge, Checkbox, PanelCard, SlotContainer } from "../../../kit";
+import { useOptionalHostData, useUnknownTasks } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
+import { UnknownTaskRecoveryCard } from "./UnknownTaskRecoveryCard";
 
 interface TaskItem {
   readonly id: string;
@@ -18,10 +20,24 @@ const TASKS: readonly TaskItem[] = [
   { id: "t-4", key: "E1-04", title: "Light & Dark Playwright golden screenshots", done: false, status: "warning", badge: "Next" },
 ];
 
-function TasksBody({ tasks }: { readonly tasks: readonly TaskItem[] }) {
+function UnknownTasksSection() {
+  const { tasks } = useUnknownTasks(true);
+  if (tasks.length === 0) return null;
+  return (
+    <div data-testid="tasks-unknown-section" className="flex flex-col gap-sm">
+      <div className="text-label text-fg">Tasks needing recovery</div>
+      {tasks.map((task) => (
+        <UnknownTaskRecoveryCard key={`${task.teamId}:${task.taskId}`} task={task} />
+      ))}
+    </div>
+  );
+}
+
+function TasksBody({ tasks, hasHost }: { readonly tasks: readonly TaskItem[]; readonly hasHost: boolean }) {
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => Object.fromEntries(tasks.map((t) => [t.id, t.done])));
   return (
     <div className="flex flex-col gap-3">
+      {hasHost ? <UnknownTasksSection /> : null}
       <div className="flex items-center justify-between">
         <span className="text-small text-fg-muted">Gate E1 deliverables</span>
         <Badge code>
@@ -49,9 +65,10 @@ function TasksBody({ tasks }: { readonly tasks: readonly TaskItem[] }) {
 
 export function TasksSlot(_props: SlotProps) {
   const chrome = useSlotChrome();
+  const hasHost = useOptionalHostData() !== null;
   return (
     <SlotContainer chrome={chrome} layout="full">
-      <TasksBody tasks={TASKS} />
+      <TasksBody tasks={TASKS} hasHost={hasHost} />
     </SlotContainer>
   );
 }

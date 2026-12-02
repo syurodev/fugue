@@ -3,13 +3,25 @@
 // This is the only place that joins the two; frame/ knows neither the hooks nor
 // the RPC.
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Spinner, type ThemeMode } from "../kit";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Banner, Spinner, type ThemeMode } from "../kit";
 import type { WindowPlatform } from "../shared/windowControls";
-import { useFrameData, useWindowLayout } from "./data";
+import {
+  classifyHostError,
+  deriveWindowFailureBanners,
+  type FailureActionKind,
+  useFrameData,
+  useVaultState,
+  useVendorProbes,
+  useVendorSessions,
+  useWindowLayout,
+} from "./data";
 import { AppFrame } from "./frame/AppFrame";
 import type { FrameData } from "./frame/frameData";
 import { decodeLayout, encodeLayout } from "./frame/layoutDocument";
+import type { RailSection } from "./frame/types";
+import { FailureBannerStack } from "./modules/failure";
+import type { HostConnectionState } from "./rpc/hostConnection";
 import { useThemePreference } from "./themePreference";
 import { useWorkspaceDialogs } from "./workspaceDialogs";
 
@@ -26,6 +38,9 @@ export interface HostFrameProps {
   readonly connectionLabel?: string;
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
   readonly statusBanner?: ReactNode;
+  /** Full connection state for deriving window-level failure banners inside HostDataProvider. */
+  readonly connectionState?: HostConnectionState;
+  readonly onRetryConnection?: () => void;
 }
 
 function FramePlaceholder({ banner }: { readonly banner: ReactNode }) {
@@ -73,19 +88,83 @@ function RestoredFrame({
   connectionLabel,
   connectionStatus,
   statusBanner,
+  connectionState,
+  onRetryConnection,
 }: HostFrameProps & { readonly frame: ReturnType<typeof useFrameData>; readonly layout: ReturnType<typeof useWindowLayout> }) {
   // Read once, when the frame first has both the layout and the session list; later changes are the user's.
   const [initialGrid] = useState(() => decodeLayout(layout.layout, frame.error ? null : new Set(frame.sessions.map((s) => s.id))) ?? undefined);
   const { save } = layout;
   const { tools, dialogs } = useWorkspaceDialogs();
+  const [dismissedPinKeys, setDismissedPinKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [requestedSection, setRequestedSection] = useState<{ readonly section: Exclude<RailSection, "sessions">; readonly nonce: number } | undefined>(
+    undefined,
+  );
+
+  const probesQuery = useVendorProbes();
+  const vault = useVaultState();
+  const sessionsQuery = useVendorSessions();
+
   useThemePreference(true);
+
+  const handleBannerAction = useCallback(
+    (action: FailureActionKind) => {
+      if (action === "retry") {
+        onRetryConnection?.();
+        void probesQuery.refetch();
+        return;
+      }
+      if (action === "open_vault") {
+        setRequestedSection((prev) => ({ section: "vault", nonce: (prev?.nonce ?? 0) + 1 }));
+        return;
+      }
+      if (action === "open_accounts") {
+        setRequestedSection((prev) => ({ section: "accounts", nonce: (prev?.nonce ?? 0) + 1 }));
+      }
+    },
+    [onRetryConnection, probesQuery],
+  );
+
+  const handleDismissBanner = useCallback((pinKey: string) => {
+    setDismissedPinKeys((prev) => new Set([...prev, pinKey]));
+  }, []);
+
+  const computedBanner = useMemo(() => {
+    if (!connectionState) return statusBanner;
+    if (connectionState.state === "connecting") {
+      return <Banner kind="info" message="Connecting to the host…" />;
+    }
+    const waitingVaultSessions = (sessionsQuery.data ?? []).filter((s) => s.waitingReason === "vault_locked").length;
+    const banners = deriveWindowFailureBanners({
+      connection: connectionState,
+      probes: probesQuery.data ?? [],
+      probeError: probesQuery.error ? classifyHostError(probesQuery.error) : null,
+      vaultLocked: !vault.isLoading && (vault.state.phase === "locked" || vault.failed),
+      waitingVaultSessions,
+      dismissedPinKeys,
+    });
+    if (banners.length === 0) return statusBanner;
+    return <FailureBannerStack banners={banners} onAction={handleBannerAction} onDismiss={handleDismissBanner} />;
+  }, [
+    connectionState,
+    statusBanner,
+    sessionsQuery.data,
+    probesQuery.data,
+    probesQuery.error,
+    vault.isLoading,
+    vault.state.phase,
+    vault.failed,
+    dismissedPinKeys,
+    handleBannerAction,
+    handleDismissBanner,
+  ]);
+
   const data = useMemo<FrameData>(
     () => ({
       workspaces: frame.workspaces,
       sessions: frame.sessions,
       initialPanes: DEFAULT_PANES,
       fillPanes: [],
-      status: { error: frame.error?.message, onRetry: frame.refetch },
+      status: { error: frame.error ? classifyHostError(frame.error).message : undefined, onRetry: frame.refetch },
       workspaceTools: tools,
     }),
     [frame.workspaces, frame.sessions, frame.error, frame.refetch, tools],
@@ -100,7 +179,8 @@ function RestoredFrame({
         platformOverride={platformOverride}
         connectionLabel={connectionLabel}
         connectionStatus={connectionStatus}
-        statusBanner={statusBanner}
+        statusBanner={computedBanner}
+        requestedSection={requestedSection}
       />
       {dialogs}
     </>

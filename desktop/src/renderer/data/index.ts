@@ -58,9 +58,25 @@ export {
   useWorkspaces,
 } from "./composerHooks";
 export * from "./composerTypes";
+export { createFailureActions, type FailureActions, type RecoverTaskInput } from "./failureActions";
+export { type UseFailureActionState, type UseUnknownTasksResult, useFailureActions, useUnknownTasks } from "./failureHooks";
+export {
+  type ClassifiedFailure,
+  classifyHostError,
+  deriveWindowFailureBanners,
+  FailureActionError,
+  type FailureActionKind,
+  type FailureCode,
+  type FailureTone,
+  type PausedAccountVM,
+  type TaskRecoveryDecision,
+  type UnknownTaskVM,
+  type WindowFailureBanner,
+  type WindowFailureInput,
+} from "./failureModel";
 export { type FrameData as HostFrameData, useFrameData, useWindowLayout, type WindowLayoutState } from "./frameHooks";
 export { deriveFrameSessions, type FrameSessionStatus, type FrameSessionVM, type FrameWorkspaceVM, sessionStatus } from "./frameModel";
-export { HostDataProvider, useHostData } from "./HostDataProvider";
+export { HostDataProvider, useHostData, useOptionalHostData } from "./HostDataProvider";
 export {
   type PendingInteractions,
   type UseTranscriptResult,

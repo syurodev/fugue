@@ -6,7 +6,8 @@ export type PreviewKind =
   | "inbox-preview"
   | "vault-preview"
   | "workspace-preview"
-  | "accounts-preview";
+  | "accounts-preview"
+  | "failure-preview";
 
 const PREVIEW_PARAMS: readonly PreviewKind[] = [
   "showcase",
@@ -17,6 +18,7 @@ const PREVIEW_PARAMS: readonly PreviewKind[] = [
   "vault-preview",
   "workspace-preview",
   "accounts-preview",
+  "failure-preview",
 ];
 
 /**

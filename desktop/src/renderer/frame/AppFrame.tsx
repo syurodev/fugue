@@ -25,6 +25,8 @@ export interface AppFrameProps {
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
   readonly statusBanner?: ReactNode;
   readonly windowControlsOverride?: WindowControlsBridge;
+  /** Programmatic request to open a companion section (e.g. from window failure banners). */
+  readonly requestedSection?: { readonly section: Exclude<RailSection, "sessions">; readonly nonce: number };
 }
 
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -106,6 +108,7 @@ export function AppFrame({
   connectionStatus,
   statusBanner,
   windowControlsOverride,
+  requestedSection,
 }: AppFrameProps) {
   const bridge = windowControlsOverride ?? (typeof window !== "undefined" ? (window.fugue?.windowControls ?? window.windowControls) : undefined);
   const platform = resolvePlatform(platformOverride, bridge);
@@ -178,6 +181,14 @@ export function AppFrame({
     },
     [pendingInboxCount, gridState, workspaces],
   );
+
+  const openRequestedSection = useEffectEvent((section: Exclude<RailSection, "sessions">) => {
+    handleSelectSection(section);
+  });
+
+  useEffect(() => {
+    if (requestedSection) openRequestedSection(requestedSection.section);
+  }, [requestedSection]);
 
   const handleSelectSession = useCallback(
     (session: SessionItem, options: { readonly newSlot: boolean }) => {

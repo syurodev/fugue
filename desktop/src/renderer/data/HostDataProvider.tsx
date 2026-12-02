@@ -19,3 +19,7 @@ export function useHostData(): HostData {
   if (!data) throw new Error("useHostData needs a HostDataProvider above it");
   return data;
 }
+
+export function useOptionalHostData(): HostData | null {
+  return useContext(HostDataContext);
+}
