@@ -907,10 +907,12 @@ func (x *ToolSpan) GetStatus() string {
 	return ""
 }
 
-// AccountUsageEstimate is the host's estimate of what the proposal's roles
-// would draw from one vendor account (DA-E07). estimated_quota_fraction is in
-// [0, 1] and 0 when the vendor reports no quota; near_quota is true when the
-// account is approaching or past the host quota_gate.
+// AccountUsageEstimate is the current load of one vendor account as seen from a
+// team (DA-E07), not a forecast of what the team will consume.
+// estimated_quota_fraction is the account's current worst quota-window
+// utilization in [0, 1] and 0 when the vendor reports no quota; the cost is what
+// the team's tasks have already recorded on the account; near_quota is true
+// when the account is approaching or past the host quota_gate.
 type AccountUsageEstimate struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	Vendor                 string                 `protobuf:"bytes,1,opt,name=vendor,proto3" json:"vendor,omitempty"`

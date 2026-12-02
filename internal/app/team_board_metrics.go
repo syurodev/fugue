@@ -81,6 +81,15 @@ func usageFromTotals(t *vendorstore.SessionUsageTotals) UsageView {
 	return u
 }
 
+// addSaturating adds two non-negative totals and stops at math.MaxInt64
+// instead of wrapping negative, as internal/kernel/budget.go does.
+func addSaturating(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
 // sumUsage adds the tasks' usage. Cost is summed only when every priced task
 // shares one currency; mixed currencies keep the token sums and no price.
 func sumUsage(nodes []TaskNodeView) UsageView {
@@ -88,9 +97,9 @@ func sumUsage(nodes []TaskNodeView) UsageView {
 	currency, mixed := "", false
 	for i := range nodes {
 		u := &nodes[i].Usage
-		total.InputTokens += u.InputTokens
-		total.OutputTokens += u.OutputTokens
-		total.CachedTokens += u.CachedTokens
+		total.InputTokens = addSaturating(total.InputTokens, u.InputTokens)
+		total.OutputTokens = addSaturating(total.OutputTokens, u.OutputTokens)
+		total.CachedTokens = addSaturating(total.CachedTokens, u.CachedTokens)
 		if u.Currency == "" {
 			continue
 		}
@@ -98,7 +107,7 @@ func sumUsage(nodes []TaskNodeView) UsageView {
 			mixed = true
 		}
 		currency = u.Currency
-		total.CostMinor += u.CostMinor
+		total.CostMinor = addSaturating(total.CostMinor, u.CostMinor)
 	}
 	if mixed || currency == "" {
 		return UsageView{InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, CachedTokens: total.CachedTokens}
@@ -270,7 +279,7 @@ func accountCost(nodes []TaskNodeView, vendorName, accountID string) (int64, str
 			return 0, ""
 		}
 		currency = n.Usage.Currency
-		total += n.Usage.CostMinor
+		total = addSaturating(total, n.Usage.CostMinor)
 	}
 	return total, currency
 }

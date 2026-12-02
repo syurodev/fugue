@@ -142,3 +142,14 @@ func TestApproveWithEditsAssignsOnlyKnownAccounts(t *testing.T) {
 		})
 	}
 }
+
+// TestHostWiresTheAccountsServiceIntoTheTeamReadModel guards the wiring order:
+// the accounts service exists only after the team services are built, so the
+// read model must receive the real one, not nil.
+func TestHostWiresTheAccountsServiceIntoTheTeamReadModel(t *testing.T) {
+	t.Parallel()
+	f := newActiveTeamFixture(t, nil)
+	if f.hp.rt.accountsService == nil || f.hp.rt.tasksService.board.accounts != f.hp.rt.accountsService {
+		t.Fatalf("read model accounts = %p, want the host's accounts service %p", f.hp.rt.tasksService.board.accounts, f.hp.rt.accountsService)
+	}
+}

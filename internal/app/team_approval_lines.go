@@ -10,6 +10,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/syurodev/fugue/internal/interaction"
@@ -63,11 +65,25 @@ func (s *teamTaskService) ObserveApproval(ctx context.Context, ev interaction.Li
 	if ev.Kind == interaction.EventResolved {
 		eventType = vendorstore.EventTaskApprovalResolved
 	}
-	if _, err := s.store.AppendTeamEvent(ctx, teamID, s.teamSeq(ctx, teamID), &vendorstore.AppendTeamEventInput{
-		EventID: evID, TaskID: taskID, EventType: eventType, ProtectedPayload: payload,
-	}); err != nil {
+	in := &vendorstore.AppendTeamEventInput{EventID: evID, TaskID: taskID, EventType: eventType, ProtectedPayload: payload}
+	if err := s.appendWithRetry(ctx, teamID, in); err != nil {
 		slog.WarnContext(ctx, "recording the approval reference line failed", "team_id", teamID, "task_id", taskID, "error_code", string(errcode.CodeOf(err)))
 	}
+}
+
+// appendWithRetry appends one event, re-reading the team sequence when a
+// concurrent append won the race, so two lines raised together both land.
+func (s *teamTaskService) appendWithRetry(ctx context.Context, teamID string, in *vendorstore.AppendTeamEventInput) error {
+	var err error
+	for range toolLineAttempts {
+		if _, err = s.store.AppendTeamEvent(ctx, teamID, s.teamSeq(ctx, teamID), in); err == nil {
+			return nil
+		}
+		if !errors.Is(err, vendorstore.ErrSequenceConflict) {
+			break
+		}
+	}
+	return fmt.Errorf("append the team event: %w", err)
 }
 
 // teamTaskOfTicket resolves the team task a ticket belongs to: the binding

@@ -2,11 +2,13 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -85,5 +87,20 @@ func TestTaskNameIsFirstGoalLineBounded(t *testing.T) {
 	}
 	if got := taskName(strings.Repeat("é", 200)); len([]rune(got)) != maxTaskNameRunes {
 		t.Fatalf("name runes = %d, want %d", len([]rune(got)), maxTaskNameRunes)
+	}
+}
+
+// TestUsageSumsSaturateInsteadOfWrapping covers huge per-task values: totals
+// stop at math.MaxInt64 and never turn negative.
+func TestUsageSumsSaturateInsteadOfWrapping(t *testing.T) {
+	t.Parallel()
+	big := UsageView{InputTokens: math.MaxInt64 - 1, OutputTokens: math.MaxInt64, CachedTokens: math.MaxInt64, CostMinor: math.MaxInt64 - 5, Currency: usageCurrency}
+	nodes := []TaskNodeView{{Usage: big, Vendor: VendorClaude}, {Usage: big, Vendor: VendorClaude}}
+	got := sumUsage(nodes)
+	if got.InputTokens != math.MaxInt64 || got.OutputTokens != math.MaxInt64 || got.CachedTokens != math.MaxInt64 || got.CostMinor != math.MaxInt64 {
+		t.Fatalf("saturated total = %+v, want every field at MaxInt64", got)
+	}
+	if cost, _ := accountCost(nodes, VendorClaude, vendor.DefaultAccountID); cost != math.MaxInt64 {
+		t.Fatalf("account cost = %d, want MaxInt64", cost)
 	}
 }

@@ -87,3 +87,20 @@ func TestDecodeEditSetOversizedAccountsDocument(t *testing.T) {
 		t.Fatalf("oversized document error = %v, want ErrInvalidSpec", err)
 	}
 }
+
+// TestValidateAccountIDMatchesAccountRegistration covers the grammar: every ID
+// registration accepts passes (the registry still decides existence), while
+// empty, oversized, dotted-parent and separator IDs are refused.
+func TestValidateAccountIDMatchesAccountRegistration(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"work", "Work", "team.a", "a-b_c.d", "default", "9lives", strings.Repeat("a", 64)} {
+		if err := validateAccountID("f", ok); err != nil {
+			t.Errorf("validateAccountID(%q) = %v, want accepted", ok, err)
+		}
+	}
+	for _, bad := range []string{"", strings.Repeat("a", 65), "a..b", "../x", "a/b", `a\b`, "-x", "_x", ".x", "a b", "é"} {
+		if err := validateAccountID("f", bad); !errors.Is(err, ErrInvalidAccount) {
+			t.Errorf("validateAccountID(%q) = %v, want ErrInvalidAccount", bad, err)
+		}
+	}
+}

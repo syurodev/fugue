@@ -1,5 +1,7 @@
 package teams
 
+import "strings"
+
 // AccountResolver reports whether accountID is a registered account of
 // vendor. The host supplies it: the pure domain never reads account state, and
 // authorization stays in Go (DA-E07).
@@ -70,7 +72,7 @@ func validateAccountEdits(edits []AccountEdit, resolve AccountResolver, vendors 
 		if _, dup := assigned[e.Role]; dup {
 			return nil, &ValidationError{Field: "edits.accounts.role", Detail: "a role takes one account", Reason: ErrInvalidAccount}
 		}
-		if err := validateIdentifier("edits.accounts.account", e.Account, 64, ErrInvalidAccount); err != nil {
+		if err := validateAccountID("edits.accounts.account", e.Account); err != nil {
 			return nil, err
 		}
 		if !resolve(vendor, e.Account) {
@@ -79,4 +81,36 @@ func validateAccountEdits(edits []AccountEdit, resolve AccountResolver, vendors 
 		assigned[e.Role] = e.Account
 	}
 	return assigned, nil
+}
+
+// maxAccountIDBytes matches the host's account registration limit.
+const maxAccountIDBytes = 64
+
+// validateAccountID accepts every ID account registration accepts: 1..64 ASCII
+// letters, digits, '.', '_' or '-', starting with a letter or digit, with no
+// "..". The host registry still decides whether the account exists, so this
+// only bounds what reaches it.
+func validateAccountID(field, id string) error {
+	bad := func(detail string) error {
+		return &ValidationError{Field: field, Detail: detail, Reason: ErrInvalidAccount}
+	}
+	if id == "" || len(id) > maxAccountIDBytes {
+		return bad("must be 1..64 ASCII characters")
+	}
+	if strings.Contains(id, "..") {
+		return bad("must not contain '..'")
+	}
+	for i := range len(id) {
+		if !accountIDByteOK(i, id[i]) {
+			return bad("must start with a letter or digit and contain only letters, digits, '.', '_' or '-'")
+		}
+	}
+	return nil
+}
+
+func accountIDByteOK(pos int, c byte) bool {
+	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		return true
+	}
+	return pos > 0 && (c == '.' || c == '_' || c == '-')
 }

@@ -208,7 +208,7 @@ func validateProfileOverride(p *ProfileOverride) error {
 		return &ValidationError{Field: "spec.profile.effort", Detail: string(p.Effort), Reason: ErrInvalidCatalog}
 	}
 	if p.Account != "" {
-		return validateIdentifier("spec.profile.account", p.Account, 64, ErrInvalidAccount)
+		return validateAccountID("spec.profile.account", p.Account)
 	}
 	return nil
 }
