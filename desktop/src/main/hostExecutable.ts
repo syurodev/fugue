@@ -65,9 +65,20 @@ function toStat(st: fs.Stats): ExecutableStat {
 }
 
 /**
- * Returns the user's primary gid when it is the user's own private group
- * (group name equals username with no extra members), and -1 otherwise.
- * Shared primary groups (e.g. macOS `staff`) never earn write trust.
+ * Returns the user's primary gid when it is the user's own private group, and
+ * -1 otherwise. A group qualifies when its name equals the username, its gid
+ * equals the process gid, and its member list is empty or names only the user
+ * (`alice:x:1000:` and `alice:x:1000:alice` are both the user-private-group
+ * scheme; Ubuntu `adduser` writes the latter). Members are trimmed and empty
+ * entries from stray commas ignored. Any other member disqualifies the group,
+ * as does a shared primary group such as macOS `staff`: group-writable would
+ * then mean writable by someone else.
+ *
+ * Same rule as the Go client's trustedGroup
+ * (ui/internal/hostconn/executable_unix.go), except that Go trusts a group by
+ * name and gid without reading its members. This is deliberately stricter: the
+ * member list is cheap to read here and a group shared with another user must
+ * not make a group-writable host binary trusted.
  */
 export async function lookupTrustedGroup(
   uid: number,
@@ -89,9 +100,12 @@ export async function lookupTrustedGroup(
     for (const line of text.split("\n")) {
       if (!line || line.startsWith("#")) continue;
       const [name, , gidStr, members] = line.split(":");
-      if (name === username && Number(gidStr) === gid && (members ?? "").trim() === "") {
-        return gid;
-      }
+      if (name !== username || Number(gidStr) !== gid) continue;
+      const others = (members ?? "")
+        .split(",")
+        .map((m) => m.trim())
+        .filter((m) => m !== "" && m !== username);
+      if (others.length === 0) return gid;
     }
   } catch {
     return -1;

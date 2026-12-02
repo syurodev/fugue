@@ -164,10 +164,31 @@ describe("validateExecutable (ES-05)", () => {
     await expect(validateExecutable("/app/fugue", fakeTrust(baseTree, { platform: "win32" }))).rejects.toBeInstanceOf(UnsafeExecutableError);
   });
 
-  it("trusts primary group only when named after user with no extra members", async () => {
-    const groupFile = async () => "alice:x:1000:\nstaff:x:20:alice,bob\n";
-    await expect(lookupTrustedGroup(1000, 1000, groupFile, () => "alice")).resolves.toBe(1000);
-    await expect(lookupTrustedGroup(1000, 20, groupFile, () => "alice")).resolves.toBe(-1);
+  it.each([
+    ["empty members", "alice:x:1000:", 1000, "alice", 1000],
+    ["only the user", "alice:x:1000:alice", 1000, "alice", 1000],
+    ["user plus another", "alice:x:1000:alice,bob", 1000, "alice", -1],
+    ["only another user", "alice:x:1000:bob", 1000, "alice", -1],
+    ["wrong gid", "alice:x:1000:alice", 20, "alice", -1],
+    ["unknown username", "alice:x:1000:alice", 1000, null, -1],
+    ["stray comma and whitespace", "alice:x:1000: alice ,", 1000, "alice", 1000],
+  ] as const)("lookupTrustedGroup: %s", async (_name, line, gid, username, want) => {
+    const groupFile = async () => `staff:x:20:alice,bob\n${line}\n`;
+    await expect(lookupTrustedGroup(1000, gid, groupFile, () => username)).resolves.toBe(want);
+  });
+
+  it("validateExecutable accepts a 0775 chain only when the group is trusted, never when o+w", async () => {
+    const chain = (dirMode: number) => ({
+      "/": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+      "/app": { uid: UID, gid: GID, mode: S_DIR | dirMode },
+      "/app/bin": { uid: UID, gid: GID, mode: S_DIR | dirMode },
+      "/app/bin/fugue": { uid: UID, gid: GID, mode: S_REG | 0o775 },
+    });
+    await expect(validateExecutable("/app/bin/fugue", fakeTrust(chain(0o775), { trustedGid: GID }))).resolves.toBeUndefined();
+    await expect(validateExecutable("/app/bin/fugue", fakeTrust(chain(0o775), { trustedGid: -1 }))).rejects.toThrow(
+      "writable host executable ancestor without sticky bit: /app",
+    );
+    await expect(validateExecutable("/app/bin/fugue", fakeTrust(chain(0o777), { trustedGid: GID }))).rejects.toBeInstanceOf(UnsafeExecutableError);
   });
 });
 
