@@ -99,6 +99,18 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VendorService.method.setSessionMode, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.listWorkspaces, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.getWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  // Workspace dialogs and settings (FUG-148). Every cap is the host's own read cap for the service.
+  rule(WorkspaceService.method.createWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.getEffectiveConfig, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.validateConfig, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.updateWorkspaceConfig, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.patchWorkspaceConfig, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.confirmWorkspaceConfig, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.rejectWorkspaceConfig, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.addRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.removeRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.updateRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.deleteWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
   rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.putWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),

@@ -17,6 +17,7 @@ import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
+import { createPreferencesActions, type PreferencesActions } from "./preferencesActions";
 import { queryKeys } from "./queryKeys";
 import {
   routeTopicUpdate,
@@ -32,6 +33,8 @@ import { createTranscriptLoader, type TranscriptLoader } from "./transcriptLoade
 import { createVaultActions, type VaultActions } from "./vaultActions";
 import { invalidateSecrets, invalidateVaultStatus } from "./vaultCache";
 import { createWindowLayoutStore, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
+import { createWorkspaceActions, type WorkspaceActions } from "./workspaceActions";
+import { invalidatePreferences, invalidateWorkspaces, withWorkspaceInvalidation } from "./workspaceCache";
 
 export interface HostDataOptions {
   readonly transport: Transport;
@@ -54,6 +57,10 @@ export interface HostData {
   readonly vault: VaultActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
+  /** Workspace dialogs and settings: every successful write marks the workspace reads stale. */
+  readonly workspaces: WorkspaceActions;
+  /** The app preferences document (fugue.appstate.v1). */
+  readonly preferences: PreferencesActions;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -82,13 +89,24 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
   const transcripts = createTranscriptLoader({ client: createClient(TranscriptService, transport), store, queryClient });
   const composer = createComposerActions({ vendors: createClient(VendorService, transport), workspaces: createClient(WorkspaceService, transport) });
   const vault = createVaultActions({ vault: createClient(VaultService, transport), secrets: createClient(SecretService, transport) });
+  const appState = createClient(AppStateService, transport);
+  const workspaces = withWorkspaceInvalidation(createWorkspaceActions(createClient(WorkspaceService, transport)), queryClient);
+  const rawPreferences = createPreferencesActions(appState);
+  const preferences: PreferencesActions = {
+    get: rawPreferences.get,
+    async put(doc, expectedRevision) {
+      const revision = await rawPreferences.put(doc, expectedRevision);
+      invalidatePreferences(queryClient);
+      return revision;
+    },
+  };
   const windowLayout = createWindowLayoutStore({
-    actions: createAppStateActions(createClient(AppStateService, transport)),
+    actions: createAppStateActions(appState),
     locks: windowLocks ?? (typeof navigator !== "undefined" ? (navigator.locks as WindowLocks | undefined) : undefined),
   });
   const watches = new Map<string, number>();
   const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
-  const refreshWorkspaces = () => void queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+  const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   const refreshVault = () => invalidateVaultStatus(queryClient);
   const refreshSecrets = () => invalidateSecrets(queryClient);
 
@@ -111,6 +129,8 @@ export function createHostData({ transport, manager, queryClient = createQueryCl
     composer,
     vault,
     windowLayout,
+    workspaces,
+    preferences,
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);

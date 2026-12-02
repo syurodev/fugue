@@ -78,6 +78,17 @@ describe("allowlist", () => {
       `/fugue.vendors.v1.VendorService/SetSessionMode unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ListWorkspaces unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/GetWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/CreateWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/GetEffectiveConfig unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ValidateConfig unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/UpdateWorkspaceConfig unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/PatchWorkspaceConfig unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ConfirmWorkspaceConfig unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/RejectWorkspaceConfig unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/AddRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/RemoveRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/UpdateRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/DeleteWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/DeleteWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
@@ -119,6 +130,31 @@ describe("allowlist", () => {
     expect(checkRequest(path, "unary", cap)).toBeNull();
     expect(checkRequest(path, "unary", cap + 1)).toBe("request_too_large");
     expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
+  });
+
+  it.each([
+    "CreateWorkspace",
+    "GetEffectiveConfig",
+    "ValidateConfig",
+    "UpdateWorkspaceConfig",
+    "PatchWorkspaceConfig",
+    "ConfirmWorkspaceConfig",
+    "RejectWorkspaceConfig",
+    "AddRoot",
+    "RemoveRoot",
+    "UpdateRoot",
+    "DeleteWorkspace",
+  ])("caps WorkspaceService %s at the host's read cap (FUG-148)", (name) => {
+    const path = `/fugue.workspace.v1.WorkspaceService/${name}`;
+    expect(checkRequest(path, "unary", WORKSPACE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(path, "unary", WORKSPACE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
+  });
+
+  it("keeps the workspace file reads off the allowlist", () => {
+    for (const name of ["ReadWorkspaceFile", "ListWorkspaceDir"]) {
+      expect(checkRequest(`/fugue.workspace.v1.WorkspaceService/${name}`, "unary", 0)).toBe("not_allowlisted");
+    }
   });
 
   it("limits the app state requests to the host's read cap: a 64 KiB layout fits, one byte over the cap does not", () => {

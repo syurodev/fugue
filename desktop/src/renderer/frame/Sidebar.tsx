@@ -1,7 +1,7 @@
-import { Bot, ChevronDown, ChevronRight, FolderGit2, PanelLeftClose, Plus } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, FolderGit2, FolderPlus, PanelLeftClose, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Banner, Button, cn, EmptyState, IconButton, SidebarItem, SidebarSection, SidebarShell, Skeleton, TextField, Tooltip } from "../../kit";
-import type { FrameDataStatus } from "./frameData";
+import type { FrameDataStatus, WorkspaceTools } from "./frameData";
 import type { SessionItem, SessionStatus, WorkspaceItem } from "./types";
 
 export interface SidebarProps {
@@ -10,6 +10,7 @@ export interface SidebarProps {
   readonly sessions: readonly SessionItem[];
   readonly activeSessionId?: string;
   readonly status?: FrameDataStatus;
+  readonly workspaceTools?: WorkspaceTools;
   readonly onCollapse: () => void;
   /** `newSlot` is set when the user held Ctrl or Cmd: open the session beside the others. */
   readonly onSelectSession: (session: SessionItem, options: { readonly newSlot: boolean }) => void;
@@ -24,7 +25,7 @@ const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotC
   failed: { label: "failed", dotClass: "bg-status-danger" },
 };
 
-export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, status, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
+export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, status, workspaceTools, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
@@ -65,6 +66,17 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, stat
         <>
           <span className="text-small font-medium text-fg select-none">Workspaces</span>
           <div className="flex items-center gap-0.5">
+            {workspaceTools ? (
+              <Tooltip content="New workspace" side="bottom">
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  label="New workspace"
+                  onClick={workspaceTools.onNewWorkspace}
+                  icon={<FolderPlus className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
+                />
+              </Tooltip>
+            ) : null}
             <Tooltip content="New session" side="bottom">
               <IconButton
                 size="xs"
@@ -156,6 +168,7 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, stat
                       {workspace.branch}
                     </Badge>
                   ) : null}
+                  {workspaceTools?.renderMenu(workspace)}
                   <IconButton
                     size="xs"
                     variant="ghost"

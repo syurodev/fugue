@@ -295,6 +295,7 @@ export function AppFrame({
               sessions={sessions}
               activeSessionId={activePane?.sessionId}
               status={data.status}
+              workspaceTools={data.workspaceTools}
               onCollapse={() => setSidebarCollapsed(true)}
               onSelectSession={handleSelectSession}
               onNewSession={handleNewSession}

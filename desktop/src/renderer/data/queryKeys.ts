@@ -15,4 +15,9 @@ export const queryKeys = {
   inboxSecrets: ["inbox", "secrets"] as const,
   workspaces: ["workspaces", "list"] as const,
   workspace: (id: string) => ["workspaces", "one", id] as const,
+  /** The prefix of every workspace read, composer and settings alike. */
+  workspacesAll: ["workspaces"] as const,
+  workspaceDetail: (id: string) => ["workspaces", "detail", id] as const,
+  effectiveConfig: (id: string) => ["workspaces", "effective", id] as const,
+  preferences: ["appstate", "preferences"] as const,
 };

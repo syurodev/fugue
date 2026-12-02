@@ -10,6 +10,7 @@ const SessionPreview = lazy(() => import("./preview/SessionPreview").then((mod) 
 const AppFramePreview = lazy(() => import("./preview/AppFrameWithHost").then((mod) => ({ default: mod.AppFrameWithHost })));
 const HostFramePreview = lazy(() => import("./preview/HostFramePreview").then((mod) => ({ default: mod.HostFramePreview })));
 const InboxPreview = lazy(() => import("./preview/inboxPreview").then((mod) => ({ default: mod.InboxPreview })));
+const WorkspacePreview = lazy(() => import("./preview/workspacePreview").then((mod) => ({ default: mod.WorkspacePreview })));
 const VaultPreview = lazy(() => import("./preview/vaultPreview").then((mod) => ({ default: mod.VaultPreview })));
 
 const root = document.getElementById("root");
@@ -42,6 +43,10 @@ createRoot(root).render(
     ) : preview === "vault-preview" ? (
       <Suspense fallback={null}>
         <VaultPreview />
+      </Suspense>
+    ) : preview === "workspace-preview" ? (
+      <Suspense fallback={null}>
+        <WorkspacePreview />
       </Suspense>
     ) : (
       <App connection={connectToHost()} />
