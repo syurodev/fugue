@@ -6,7 +6,6 @@
       "name": "fugue-desktop",
       "dependencies": {
         "@bufbuild/protobuf": "2.16.0",
-        "@shadcn/react": "^0.3.1",
       },
       "devDependencies": {
         "@base-ui/react": "1.9.0",
@@ -14,6 +13,7 @@
         "@connectrpc/connect": "2.3.0",
         "@connectrpc/connect-node": "2.3.0",
         "@playwright/test": "1.65.1",
+        "@shadcn/react": "0.3.1",
         "@tailwindcss/vite": "4.3.5",
         "@tanstack/react-query": "5.108.4",
         "@tanstack/react-virtual": "3.14.28",
