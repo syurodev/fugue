@@ -1,0 +1,134 @@
+// Hooks for the composer and the session list: vendors, models, workspaces,
+// vendor sessions, and the draft session's send.
+
+import { type UseMutationResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
+import type { DraftSender } from "./composerActions";
+import type {
+  DraftSendError,
+  DraftStartInput,
+  VendorId,
+  VendorModelsVM,
+  VendorProbeVM,
+  VendorSessionVM,
+  WorkspaceSummaryVM,
+  WorkspaceVM,
+} from "./composerTypes";
+import { useHostData } from "./HostDataProvider";
+import { queryKeys } from "./queryKeys";
+
+interface Read<T> {
+  readonly data: T | undefined;
+  readonly isLoading: boolean;
+  readonly error: Error | null;
+  readonly refetch: () => void;
+}
+
+const MODELS_POLL_MS = 2000;
+
+/** Probes of every vendor: install, login and capabilities. Read once and kept; the draft opens it. */
+export function useVendorProbes(): Read<readonly VendorProbeVM[]> {
+  const data = useHostData();
+  const q = useQuery({ queryKey: queryKeys.vendorProbes, queryFn: () => data.composer.probeVendors(), staleTime: 60_000 });
+  return { data: q.data, isLoading: q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/** The host's vendor sessions, newest information per session. */
+export function useVendorSessions(): Read<readonly VendorSessionVM[]> {
+  const data = useHostData();
+  const q = useQuery({ queryKey: queryKeys.vendorSessions, queryFn: () => data.composer.listSessions(), staleTime: 5000, refetchOnMount: "always" });
+  return { data: q.data, isLoading: q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+export function useWorkspaces(): Read<readonly WorkspaceSummaryVM[]> {
+  const data = useHostData();
+  const q = useQuery({ queryKey: queryKeys.workspaces, queryFn: () => data.composer.listWorkspaces(), staleTime: 30_000 });
+  return { data: q.data, isLoading: q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/** One workspace with its roots; disabled while `id` is empty. */
+export function useWorkspace(id: string): Read<WorkspaceVM | undefined> {
+  const data = useHostData();
+  const q = useQuery({ queryKey: queryKeys.workspace(id), queryFn: () => data.composer.getWorkspace(id), enabled: id !== "", staleTime: 30_000 });
+  return { data: q.data, isLoading: id !== "" && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/**
+ * One vendor's model list. While `open` and the host answers `refreshing`,
+ * it asks again every two seconds; closing the menu stops the polling.
+ */
+export function useVendorModels(vendor: VendorId, accountId: string, open: boolean): Read<VendorModelsVM> & { readonly refresh: () => void } {
+  const data = useHostData();
+  const client = useQueryClient();
+  const key = queryKeys.vendorModels(vendor, accountId);
+  const q = useQuery({
+    queryKey: key,
+    queryFn: () => data.composer.listVendorModels(vendor, accountId, false),
+    staleTime: 60_000,
+    refetchInterval: (query) => (open && query.state.data?.refreshing ? MODELS_POLL_MS : false),
+  });
+  return {
+    data: q.data,
+    isLoading: q.isPending,
+    error: q.error,
+    refetch: () => void q.refetch(),
+    refresh: () => void client.fetchQuery({ queryKey: key, queryFn: () => data.composer.listVendorModels(vendor, accountId, true), staleTime: 0 }),
+  };
+}
+
+export interface DraftSendState {
+  /** Starts the session and sends the prompt; resolves with the new session id. */
+  readonly send: (input: DraftStartInput) => Promise<string>;
+  readonly isSending: boolean;
+  readonly error: DraftSendError | null;
+  readonly reset: () => void;
+}
+
+/** The first send of one draft: StartSession, then Send. Each draft holds its own sender, so a double send starts one session. */
+export function useDraftSend(): DraftSendState {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  const sender: DraftSender = useMemo(() => data.composer.draftSender(), [data]);
+  const [isSending, setSending] = useState(false);
+  const [error, setError] = useState<DraftSendError | null>(null);
+  const send = useCallback(
+    async (input: DraftStartInput): Promise<string> => {
+      // `busy` is set synchronously by the sender, so a second call in the same tick is refused.
+      if (sender.busy) throw new Error("A send is already in progress");
+      setSending(true);
+      setError(null);
+      try {
+        const sessionId = await sender.send(input);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
+        return sessionId;
+      } catch (failure) {
+        setError(failure as DraftSendError);
+        throw failure;
+      } finally {
+        setSending(false);
+      }
+    },
+    [sender, queryClient],
+  );
+  return { send, isSending, error, reset: () => setError(null) };
+}
+
+/** Sends a prompt into a running session. */
+export function useSendPrompt(sessionId: string): UseMutationResult<void, Error, string> {
+  const data = useHostData();
+  return useMutation({ mutationFn: (text: string) => data.composer.send(sessionId, text) });
+}
+
+export function useInterruptSession(sessionId: string): UseMutationResult<void, Error, void> {
+  const data = useHostData();
+  return useMutation({ mutationFn: () => data.composer.interrupt(sessionId) });
+}
+
+export function useSetSessionMode(sessionId: string): UseMutationResult<void, Error, string> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (mode: string) => data.composer.setSessionMode(sessionId, mode),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions }),
+  });
+}

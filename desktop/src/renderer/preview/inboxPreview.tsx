@@ -1,10 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { useEffect, useMemo } from "react";
-import { ErrorDetailSchema } from "../gen/fugue/host/v1/error_detail_pb";
-import { SubscribeResponseSchema } from "../gen/fugue/host/v1/event_pb";
-import { HostService } from "../gen/fugue/host/v1/host_pb";
-import { HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
+import { SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
+import { HostService } from "../../gen/fugue/host/v1/host_pb";
+import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
 import {
   type AnswerRequest,
   AnswerResponseSchema,
@@ -12,16 +12,16 @@ import {
   ListPendingResponseSchema,
   type PendingRequest,
   PendingRequestSchema,
-} from "../gen/fugue/interaction/v1/interaction_pb";
-import { ListSecretsResponseSchema, SecretMetaSchema, SecretScopeKind, SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
-import { GetStatusResponseSchema, VaultService, VaultStatusSchema } from "../gen/fugue/vault/v1/vault_pb";
-import { ListSessionsResponseSchema, Vendor, VendorService, VendorSessionSchema } from "../gen/fugue/vendors/v1/vendors_pb";
-import type { ThemeMode } from "../kit";
-import { createHostData, HostDataProvider } from "./data";
-import { AppFrame } from "./frame/AppFrame";
-import type { FrameData } from "./frame/frameData";
-import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "./frame/sampleData";
-import { HostConnectionManager } from "./rpc/hostConnection";
+} from "../../gen/fugue/interaction/v1/interaction_pb";
+import { ListSecretsResponseSchema, SecretMetaSchema, SecretScopeKind, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
+import { GetStatusResponseSchema, VaultService, VaultStatusSchema } from "../../gen/fugue/vault/v1/vault_pb";
+import { ListSessionsResponseSchema, Vendor, VendorService, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
+import type { ThemeMode } from "../../kit";
+import { createHostData, HostDataProvider } from "../data";
+import { AppFrame } from "../frame/AppFrame";
+import type { FrameData } from "../frame/frameData";
+import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
+import { HostConnectionManager } from "../rpc/hostConnection";
 
 type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "all";
 

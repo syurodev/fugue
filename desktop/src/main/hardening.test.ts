@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTENT_SECURITY_POLICY } from "./appProtocol";
-import { type HardenableContents, type HardenableSession, hardenContents, hardenSession, isAllowedRequestUrl } from "./hardening";
+import { externalUrl, type HardenableContents, type HardenableSession, hardenContents, hardenSession, isAllowedRequestUrl } from "./hardening";
 import { windowPreferences } from "./webPreferences";
 
 describe("web preferences", () => {
@@ -41,13 +41,17 @@ describe("content security policy", () => {
     expect(directives.has("frame-src")).toBe(false); // falls back to default-src 'none'
   });
   it("has no unsafe source, wildcard or remote scheme", () => {
-    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|\*|https?:|wss?:|blob:/);
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|\*|http:|wss?:|blob:/);
+  });
+  it("lets only images come over https", () => {
+    expect(directives.get("img-src")).toEqual(["'self'", "data:", "https:"]);
+    for (const [name, sources] of directives) if (name !== "img-src") expect(sources).not.toContain("https:");
   });
 });
 
 function fakeContents() {
   const listeners = new Map<string, (e: { preventDefault(): void }) => void>();
-  let openHandler: (() => { action: string }) | undefined;
+  let openHandler: ((details: { url: string }) => { action: string }) | undefined;
   const contents: HardenableContents = {
     setWindowOpenHandler: (h) => {
       openHandler = h;
@@ -61,20 +65,56 @@ function fakeContents() {
     listeners.get(event)?.({ preventDefault: () => (prevented = true) });
     return prevented;
   };
-  return { contents, fire, open: () => openHandler?.(), events: () => [...listeners.keys()].sort() };
+  return { contents, fire, open: (url = "https://example.com/") => openHandler?.({ url }), events: () => [...listeners.keys()].sort() };
 }
 
 describe("window hardening", () => {
   it("blocks navigation, redirects and webview attach", () => {
     const f = fakeContents();
-    hardenContents(f.contents);
+    hardenContents(f.contents, () => undefined);
     expect(f.events()).toEqual(["will-attach-webview", "will-navigate", "will-redirect"]);
     for (const event of f.events()) expect(f.fire(event)).toBe(true);
   });
-  it("denies every window.open", () => {
+  it("never opens a window: every window.open is denied", () => {
     const f = fakeContents();
-    hardenContents(f.contents);
-    expect(f.open()).toEqual({ action: "deny" });
+    hardenContents(f.contents, () => undefined);
+    for (const url of ["https://example.com/", "mailto:a@b.test", "javascript:alert(1)", "app://app/"]) expect(f.open(url)).toEqual({ action: "deny" });
+  });
+  it("hands an https, http or mailto address to the system browser, then still denies the window", () => {
+    const opened: string[] = [];
+    const f = fakeContents();
+    hardenContents(f.contents, (url) => opened.push(url));
+    expect(f.open("https://example.com/a?b=1")).toEqual({ action: "deny" });
+    f.open("http://example.com/");
+    f.open("mailto:dev@example.com");
+    expect(opened).toEqual(["https://example.com/a?b=1", "http://example.com/", "mailto:dev@example.com"]);
+  });
+  it.each([
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "data:text/html,<script>1</script>",
+    "app://app/index.html",
+    "vscode://file/x",
+    "custom-scheme://x",
+    "ftp://example.com/",
+    "not a url",
+    "",
+  ])("does not open %s", (url) => {
+    const opened: string[] = [];
+    const f = fakeContents();
+    hardenContents(f.contents, (u) => opened.push(u));
+    expect(f.open(url)).toEqual({ action: "deny" });
+    expect(opened).toEqual([]);
+  });
+  it("the window itself never navigates, whatever the link", () => {
+    const f = fakeContents();
+    hardenContents(f.contents, () => undefined);
+    expect(f.fire("will-navigate")).toBe(true);
+    expect(f.fire("will-redirect")).toBe(true);
+  });
+  it("normalizes what it opens", () => {
+    expect(externalUrl("https://EXAMPLE.com")).toBe("https://example.com/");
+    expect(externalUrl("javascript:1")).toBeNull();
   });
 });
 
@@ -82,7 +122,7 @@ function fakeSession() {
   let request: ((c: unknown, p: string, cb: (g: boolean) => void) => void) | undefined;
   let check: (() => boolean) | undefined;
   let device: (() => boolean) | undefined;
-  let before: ((d: { url: string }, cb: (r: { cancel: boolean }) => void) => void) | undefined;
+  let before: ((d: { url: string; resourceType?: string }, cb: (r: { cancel: boolean }) => void) => void) | undefined;
   const session: HardenableSession = {
     setPermissionRequestHandler: (h) => {
       request = h;
@@ -99,9 +139,9 @@ function fakeSession() {
       },
     },
   };
-  const cancelled = (url: string) => {
+  const cancelled = (url: string, resourceType?: string) => {
     let result: boolean | undefined;
-    before?.({ url }, (r) => (result = r.cancel));
+    before?.({ url, resourceType }, (r) => (result = r.cancel));
     return result;
   };
   return { session, request: () => request, check: () => check?.(), device: () => device?.(), cancelled };
@@ -133,6 +173,15 @@ describe("session hardening", () => {
     const f = fakeSession();
     hardenSession(f.session);
     expect(f.cancelled(url)).toBe(true);
+  });
+  it("lets an https image through, and nothing else over https", () => {
+    const f = fakeSession();
+    hardenSession(f.session);
+    expect(f.cancelled("https://example.com/p.png", "image")).toBe(false);
+    for (const type of ["script", "xhr", "mainFrame", "subFrame", "stylesheet", "font", "media", "other"])
+      expect(f.cancelled("https://example.com/p.png", type)).toBe(true);
+    expect(f.cancelled("http://example.com/p.png", "image")).toBe(true);
+    expect(isAllowedRequestUrl("https://example.com/p.png", "image")).toBe(true);
   });
   it.each(["app://app/", "app://app/assets/index.js", "data:image/png;base64,AAAA", "blob:app://app/1", "devtools://devtools/bundled/x.js"])(
     "lets %s through",

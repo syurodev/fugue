@@ -1,0 +1,212 @@
+// How one work item reads as a row (desktop-app §5.4, v0.10 table): the verb,
+// the object, the right-hand cell and whether it opens. Pure, so the table is
+// testable without a DOM.
+
+import type { TranscriptItemVM } from "../../../data";
+import { displayView } from "../../../data";
+import { parseToolInput } from "./toolInput";
+
+export type RowVerb =
+  | "read"
+  | "edited"
+  | "created"
+  | "deleted"
+  | "searched"
+  | "listed"
+  | "ran"
+  | "fetched"
+  | "web"
+  | "committed"
+  | "subagent"
+  | "plan"
+  | "approval"
+  | "question"
+  | "called";
+
+export interface RowSpec {
+  readonly verb: RowVerb;
+  readonly label: string;
+  readonly path: string;
+  readonly lines: string;
+  readonly query: string;
+  readonly dir: string;
+  readonly command: string;
+  readonly url: string;
+  readonly toolName: string;
+  readonly added: number;
+  readonly removed: number;
+  /** Warning tone: the row waits for the user. */
+  readonly warning: boolean;
+  /** "Open inbox" or "Answer" on a row that waits for the user. */
+  readonly action: string;
+}
+
+const BASE: RowSpec = {
+  verb: "called",
+  label: "Called",
+  path: "",
+  lines: "",
+  query: "",
+  dir: "",
+  command: "",
+  url: "",
+  toolName: "",
+  added: 0,
+  removed: 0,
+  warning: false,
+  action: "",
+};
+
+const first = (...values: string[]): string => values.find((v) => v.trim() !== "")?.trim() ?? "";
+
+const CLASSIFIERS: readonly { readonly tokens: readonly string[]; readonly verb: RowVerb }[] = [
+  { tokens: ["read", "view", "cat"], verb: "read" },
+  { tokens: ["write", "create_file"], verb: "created" },
+  { tokens: ["delete", "remove_file"], verb: "deleted" },
+  { tokens: ["edit", "patch", "replace"], verb: "edited" },
+  { tokens: ["list_dir", "find_by_name", "glob", "ls"], verb: "listed" },
+  { tokens: ["web_search", "search_web", "websearch"], verb: "web" },
+  { tokens: ["grep", "search"], verb: "searched" },
+  { tokens: ["bash", "shell", "command", "exec", "terminal"], verb: "ran" },
+  { tokens: ["fetch", "http", "web"], verb: "fetched" },
+  { tokens: ["subagent", "agent", "task"], verb: "subagent" },
+  { tokens: ["plan", "todo"], verb: "plan" },
+];
+
+const LABELS: Readonly<Record<RowVerb, string>> = {
+  read: "Read",
+  edited: "Edited",
+  created: "Created",
+  deleted: "Deleted",
+  searched: "Searched",
+  listed: "Listed",
+  ran: "Ran",
+  fetched: "Fetched",
+  web: "Searched the web",
+  committed: "Committed",
+  subagent: "Ran subagent",
+  plan: "Updated plan",
+  approval: "Waiting for approval",
+  question: "Asked you",
+  called: "Called",
+};
+
+const withVerb = (verb: RowVerb, extra: Partial<RowSpec>): RowSpec => ({ ...BASE, verb, label: LABELS[verb], ...extra });
+
+/** A tool call that waits for the user: the host marks it with a request kind or a waiting status. */
+export function isWaiting(item: TranscriptItemVM): boolean {
+  return item.kind === "approval" || (item.kind === "tool_call" && (item.metadata.requestKind !== "" || item.metadata.status === "waiting"));
+}
+
+export function inspectRow(item: TranscriptItemVM): RowSpec {
+  const view = displayView(item);
+  const f = parseToolInput(view.input);
+  if (isWaiting(item)) {
+    const question = item.metadata.requestKind === "question";
+    const decided = item.metadata.decision !== "";
+    const verb: RowVerb = question ? "question" : "approval";
+    const label = decided ? (question ? "Answered" : `Approval (${item.metadata.decision})`) : LABELS[verb];
+    return withVerb(verb, {
+      label,
+      query: first(view.title, f.command, f.description, f.pattern, view.text, item.metadata.requestKind),
+      warning: !decided,
+      action: decided ? "" : question ? "Answer" : "Open inbox",
+    });
+  }
+  switch (item.kind) {
+    case "file_change": {
+      const path = first(view.files[0]?.header ?? "", f.filePath, view.title);
+      const change = item.metadata.changeKind.toLowerCase();
+      const m = item.metadata;
+      if (["add", "create", "created"].includes(change)) return withVerb("created", { path, added: m.linesAdded });
+      if (["delete", "deleted", "remove"].includes(change)) return withVerb("deleted", { path, removed: m.linesRemoved });
+      return withVerb("edited", { path, added: m.linesAdded, removed: m.linesRemoved });
+    }
+    case "subagent":
+      return withVerb("subagent", { query: first(view.title, f.description, "subagent") });
+    case "plan":
+      return withVerb("plan", { query: view.title });
+    case "command":
+      return terminal(item, f.command, view.title);
+  }
+  const tool = item.metadata.tool.toLowerCase();
+  const hit = CLASSIFIERS.find((c) => c.tokens.some((t) => tool.includes(t)));
+  switch (hit?.verb) {
+    case "read": {
+      const lines = f.startLine > 0 ? (f.endLine > f.startLine ? `${f.startLine}-${f.endLine}` : String(f.startLine)) : "";
+      return withVerb("read", { path: first(f.filePath, view.title), lines });
+    }
+    case "created":
+      return withVerb("created", { path: f.filePath, added: item.metadata.linesAdded });
+    case "deleted":
+      return withVerb("deleted", { path: f.filePath, removed: item.metadata.linesRemoved });
+    case "edited":
+      return withVerb("edited", { path: f.filePath, added: item.metadata.linesAdded, removed: item.metadata.linesRemoved });
+    case "listed":
+      return withVerb("listed", { dir: first(f.filePath, f.directory, ".") });
+    case "web":
+      return withVerb("web", { query: f.pattern });
+    case "searched":
+      return withVerb("searched", { query: f.pattern, dir: first(f.directory, f.filePath) });
+    case "ran":
+      return terminal(item, f.command, "");
+    case "fetched":
+      return withVerb("fetched", { url: f.url });
+    case "subagent":
+      return withVerb("subagent", { query: first(f.description, view.title, "subagent") });
+    case "plan":
+      return withVerb("plan", { query: first(f.description, view.title, "plan") });
+    default:
+      return withVerb("called", { toolName: first(item.metadata.tool, view.title, "tool") });
+  }
+}
+
+function terminal(item: TranscriptItemVM, command: string, fallback: string): RowSpec {
+  const cmd = first(command, fallback, displayView(item).title, item.metadata.tool);
+  return withVerb("ran", { command: cmd, query: cmd.split("\n")[0] ?? "" });
+}
+
+/** Rows of these verbs fold into "Edited 5 files ›" when four or more follow one another. */
+export function summaryLabel(verb: RowVerb, count: number): string {
+  const n = String(count);
+  switch (verb) {
+    case "read":
+      return `Read ${n} files`;
+    case "edited":
+      return `Edited ${n} files`;
+    case "created":
+      return `Created ${n} files`;
+    case "deleted":
+      return `Deleted ${n} files`;
+    case "searched":
+      return `Searched ${n} times`;
+    case "listed":
+      return `Listed ${n} folders`;
+    case "ran":
+      return `Ran ${n} commands`;
+    case "fetched":
+      return `Fetched ${n} pages`;
+    case "web":
+      return `Searched the web ${n} times`;
+    default:
+      return `Used ${n} tools`;
+  }
+}
+
+/** The right-hand cell: "running…" while it runs, a short result when done (exit code only when not zero). */
+export function resultText(item: TranscriptItemVM): { text: string; danger: boolean } {
+  const m = item.metadata;
+  if (m.status === "running" || m.status === "pending" || item.streaming) return { text: "running…", danger: false };
+  if (m.status === "denied") return { text: "denied", danger: false };
+  if (m.status === "failed") return { text: m.exitCode !== undefined && m.exitCode !== 0 ? `exit ${m.exitCode}` : m.code || "failed", danger: true };
+  if (m.exitCode !== undefined && m.exitCode !== 0) return { text: `exit ${m.exitCode}`, danger: true };
+  return { text: m.durationMillis > 0 ? formatDuration(m.durationMillis) : "", danger: false };
+}
+
+export function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return `${m}m ${s % 60}s`;
+}

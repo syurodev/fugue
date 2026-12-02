@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+import type { VendorCapabilityVM, VendorModelsVM, VendorProbeVM, VendorSessionVM, WorkspaceVM } from "../../../data";
+import {
+  AUTO_APPROVES_TOOLTIP,
+  buildModelMenu,
+  type DraftChoice,
+  defaultChoice,
+  modelChipLabel,
+  permissionChip,
+  permissionOptions,
+  recentModels,
+  type VendorMenuInput,
+} from "./draftModel";
+
+const CAP: VendorCapabilityVM = {
+  effort: true,
+  steer: false,
+  modelList: true,
+  imageInput: false,
+  fileInput: false,
+  permissionModeSwitch: "immediate",
+  permissionModeOptions: [
+    { id: "default", label: "Ask", autoApproves: false },
+    { id: "auto", label: "auto", autoApproves: true },
+    { id: "plan", label: "Plan", autoApproves: false },
+  ],
+};
+
+const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
+  sessionId: "s",
+  vendor: "codex",
+  state: "idle",
+  waitingReason: "",
+  workspaceId: "ws1",
+  rootName: "main",
+  model: "gpt-5",
+  effort: "high",
+  permissionMode: "",
+  pendingPermissionMode: "",
+  availablePermissionModes: [],
+  createdAt: "",
+  updatedAt: "2026-12-01T10:00:00Z",
+  ...over,
+});
+
+const WS: WorkspaceVM = {
+  id: "ws1",
+  name: "Fugue",
+  roots: [
+    { name: "main", missing: false },
+    { name: "docs", missing: false },
+    { name: "gone", missing: true },
+  ],
+};
+
+describe("draft defaults", () => {
+  it("takes vendor, model, effort and root from the workspace's latest session", () => {
+    const choice = defaultChoice("ws1", WS, [
+      session({ sessionId: "old", vendor: "claude", model: "sonnet", updatedAt: "2026-11-01T00:00:00Z" }),
+      session({ sessionId: "new", rootName: "docs" }),
+      session({ sessionId: "other", workspaceId: "ws2", vendor: "agy", updatedAt: "2027-01-01T00:00:00Z" }),
+    ]);
+    expect(choice).toMatchObject({ vendor: "codex", model: "gpt-5", effort: "high", rootName: "docs", permissionMode: "" });
+  });
+
+  it("uses Claude with the vendor defaults when the workspace has no session, and skips a missing root", () => {
+    expect(defaultChoice("ws1", WS, [])).toMatchObject({ vendor: "claude", model: "", effort: "", rootName: "main" });
+    expect(defaultChoice("ws1", WS, [session({ rootName: "gone" })]).rootName).toBe("main");
+  });
+});
+
+describe("model chip label", () => {
+  it("reads model and effort, the vendor default when the model is empty, and no effort for a vendor without it", () => {
+    expect(modelChipLabel("claude", "sonnet", "high", true)).toEqual({ model: "sonnet", effort: "high" });
+    expect(modelChipLabel("claude", "", "", true).model).toBe("Claude default");
+    expect(modelChipLabel("codex", "gpt-5", "high", false).effort).toBe("");
+  });
+});
+
+const models = (ids: string[], over: Partial<VendorModelsVM> = {}): VendorModelsVM => ({
+  models: ids.map((id, i) => ({ id, label: id.toUpperCase(), isDefault: i === 0 })),
+  unavailableReason: "",
+  refreshing: false,
+  ...over,
+});
+const probe = (vendor: VendorProbeVM["vendor"], over: Partial<VendorProbeVM> = {}): VendorProbeVM => ({
+  vendor,
+  outcome: "ok",
+  login: "logged_in",
+  version: "1",
+  capability: CAP,
+  ...over,
+});
+const CHOICE: DraftChoice = { vendor: "claude", model: "sonnet", effort: "", permissionMode: "", workspaceId: "ws1", rootName: "main" };
+
+describe("model menu", () => {
+  const inputs = (over: Partial<Record<string, VendorMenuInput>> = {}): VendorMenuInput[] => [
+    over.claude ?? { vendor: "claude", probe: probe("claude"), models: models(["sonnet", "opus"]), loading: false },
+    over.codex ?? { vendor: "codex", probe: probe("codex"), models: models(["gpt-5", "o4"]), loading: false },
+    over.agy ?? { vendor: "agy", probe: probe("agy"), models: models(["gemini"]), loading: false },
+  ];
+
+  it("starts each vendor with Default, checks the current model and notes the default model's name", () => {
+    const [claude] = buildModelMenu(inputs(), CHOICE, "");
+    expect(claude?.rows.map((r) => [r.kind, r.id, r.checked])).toEqual([
+      ["default", "", false],
+      ["model", "sonnet", true],
+      ["model", "opus", false],
+    ]);
+    expect(claude?.rows[0]?.sub).toBe("SONNET");
+  });
+
+  it("filters across every vendor without regard to case, on id and label, and hides Default while searching", () => {
+    const groups = buildModelMenu(inputs(), CHOICE, "GPT");
+    expect(groups.map((g) => g.rows.map((r) => r.id))).toEqual([[], ["gpt-5"], []]);
+    expect(buildModelMenu(inputs(), CHOICE, "opus")[0]?.rows.map((r) => r.id)).toEqual(["opus"]);
+  });
+
+  it("shows the first eight rows and the rest under More models", () => {
+    const many = Array.from({ length: 12 }, (_, i) => `m${i}`);
+    const [group] = buildModelMenu(inputs({ claude: { vendor: "claude", probe: probe("claude"), models: models(many), loading: false } }), CHOICE, "");
+    expect(group?.rows).toHaveLength(8);
+    expect(group?.more).toHaveLength(5);
+  });
+
+  it("dims a vendor that cannot be used, with its reason and no rows", () => {
+    const groups = buildModelMenu(
+      inputs({
+        claude: { vendor: "claude", probe: probe("claude", { outcome: "not_installed" }), models: undefined, loading: false },
+        codex: { vendor: "codex", probe: probe("codex", { login: "logged_out" }), models: models([]), loading: false },
+      }),
+      CHOICE,
+      "",
+    );
+    expect(groups[0]).toMatchObject({ reason: "Not installed", rows: [] });
+    expect(groups[1]).toMatchObject({ reason: "Signed out", rows: [] });
+  });
+
+  it("keeps Default selectable when listing is unsupported, timed out or failed", () => {
+    for (const [reason, text] of [
+      ["listing_unsupported", "Model list not supported"],
+      ["timeout", "Timed out"],
+      ["failed", "Could not list models"],
+    ] as const) {
+      const [group] = buildModelMenu(
+        inputs({ claude: { vendor: "claude", probe: probe("claude"), models: models([], { unavailableReason: reason }), loading: false } }),
+        CHOICE,
+        "",
+      );
+      expect(group).toMatchObject({ reason: text });
+      expect(group?.rows.map((r) => r.kind)).toEqual(["default"]);
+    }
+  });
+
+  it("an empty list leaves only Default, and a refreshing list shows loading", () => {
+    const [group] = buildModelMenu(
+      inputs({ claude: { vendor: "claude", probe: probe("claude"), models: models([], { refreshing: true }), loading: false } }),
+      CHOICE,
+      "",
+    );
+    expect(group?.rows.map((r) => r.kind)).toEqual(["default"]);
+    expect(group?.loading).toBe(true);
+  });
+});
+
+describe("recent models", () => {
+  it("lists at most five distinct models of the vendor and workspace, newest first", () => {
+    const sessions = ["a", "b", "a", "c", "d", "e", "f"].map((model, i) => session({ model, updatedAt: `2026-12-0${7 - i}T00:00:00Z` }));
+    expect(recentModels([...sessions, session({ vendor: "claude", model: "x" })], "codex", "ws1")).toEqual(["a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("permission chip", () => {
+  it("lists the vendor's own modes, cut to the ones the session offers", () => {
+    expect(permissionOptions(CAP, []).map((o) => o.id)).toEqual(["default", "auto", "plan"]);
+    expect(permissionOptions(CAP, ["plan", "default"]).map((o) => o.id)).toEqual(["default", "plan"]);
+  });
+
+  it("shows Vendor default for a draft that chose nothing and warns on an auto-approving mode", () => {
+    expect(permissionChip(CAP, "", "", false)).toMatchObject({ label: "Vendor default", autoApproves: false, readOnly: false });
+    expect(permissionChip(CAP, "auto", "", false)).toMatchObject({ label: "auto", autoApproves: true, tooltip: AUTO_APPROVES_TOOLTIP });
+  });
+
+  it("shows a pending mode faint with an ellipsis, and a mode outside the options as its raw text", () => {
+    expect(permissionChip(CAP, "default", "plan", true)).toMatchObject({ label: "Plan…", pending: true });
+    expect(permissionChip(CAP, "bypass", "", true).label).toBe("bypass");
+  });
+
+  it("is read only after start when the vendor cannot switch mid-session", () => {
+    const fixed = { ...CAP, permissionModeSwitch: "none" as const };
+    expect(permissionChip(fixed, "default", "", true).readOnly).toBe(true);
+    expect(permissionChip(fixed, "default", "", false).readOnly).toBe(false);
+  });
+});

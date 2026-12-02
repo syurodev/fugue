@@ -8,8 +8,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { SecretScopeKind as ProtoSecretScopeKind, type SecretMeta, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { VaultService, type VaultStatus } from "../../gen/fugue/vault/v1/vault_pb";
-import { Vendor, VendorService, type VendorSession } from "../../gen/fugue/vendors/v1/vendors_pb";
+import type { VendorSession } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { publicCodeOf } from "../rpc/errorDetails";
+import { useVendorSessions } from "./composerHooks";
+import { vendorSessionFromProto } from "./composerMappers";
+import type { VendorSessionVM } from "./composerTypes";
 import { useHostData } from "./HostDataProvider";
 
 export type SecretScopeKind = "global" | "workspace";
@@ -36,7 +39,6 @@ export interface SessionSummaryVM {
 
 export const INBOX_SECRETS_QUERY_KEY = ["inbox", "secrets"] as const;
 export const INBOX_VAULT_QUERY_KEY = ["inbox", "vault-status"] as const;
-export const INBOX_SESSIONS_QUERY_KEY = ["inbox", "sessions"] as const;
 
 export function scopeKindFromProto(kind: ProtoSecretScopeKind): SecretScopeKind {
   return kind === ProtoSecretScopeKind.WORKSPACE ? "workspace" : "global";
@@ -57,26 +59,13 @@ export function vaultStatusFromProto(status: VaultStatus | undefined): VaultStat
   return { state, unlocked: state === "unlocked" };
 }
 
-export function vendorNameFromProto(vendor: Vendor): string {
-  switch (vendor) {
-    case Vendor.CLAUDE:
-      return "claude";
-    case Vendor.CODEX:
-      return "codex";
-    case Vendor.AGY:
-      return "agy";
-    default:
-      return "session";
-  }
+/** The summary the inbox needs from a vendor session; an unknown vendor reads as "session". */
+export function sessionSummaryFromVM(session: VendorSessionVM): SessionSummaryVM {
+  return { sessionId: session.sessionId, workspaceId: session.workspaceId, vendor: session.vendor ?? "session", model: session.model };
 }
 
 export function sessionSummaryFromProto(session: VendorSession): SessionSummaryVM {
-  return {
-    sessionId: session.sessionId,
-    workspaceId: session.workspaceId,
-    vendor: vendorNameFromProto(session.vendor),
-    model: session.model,
-  };
+  return sessionSummaryFromVM(vendorSessionFromProto(session));
 }
 
 /** Returns global secrets plus workspace secrets matching `workspaceId`. */
@@ -114,7 +103,6 @@ export function toInboxResourceError(error: unknown): InboxResourceError {
 interface InboxServiceClients {
   readonly secrets: Client<typeof SecretService>;
   readonly vault: Client<typeof VaultService>;
-  readonly vendor: Client<typeof VendorService>;
 }
 
 const clientsByTransport = new WeakMap<Transport, InboxServiceClients>();
@@ -125,7 +113,6 @@ function getInboxClients(transport: Transport): InboxServiceClients {
     cached = {
       secrets: createClient(SecretService, transport),
       vault: createClient(VaultService, transport),
-      vendor: createClient(VendorService, transport),
     };
     clientsByTransport.set(transport, cached);
   }
@@ -182,35 +169,24 @@ export function useInboxVaultStatus(): {
   };
 }
 
+/** Session summaries for workspace scoping and "Open session", derived from the shared vendor session list. */
 export function useInboxSessions(): {
   readonly sessionsById: Readonly<Record<string, SessionSummaryVM>>;
   readonly isLoading: boolean;
   readonly error: InboxResourceError | null;
   readonly refetch: () => void;
 } {
-  const data = useHostData();
-  const { vendor: client } = useMemo(() => getInboxClients(data.transport), [data.transport]);
-  const query = useQuery({
-    queryKey: INBOX_SESSIONS_QUERY_KEY,
-    staleTime: 10_000,
-    refetchOnMount: "always",
-    queryFn: async (): Promise<readonly SessionSummaryVM[]> => {
-      const res = await client.listSessions({});
-      return res.sessions.map(sessionSummaryFromProto);
-    },
-  });
+  const sessions = useVendorSessions();
   const sessionsById = useMemo(() => {
     const out: Record<string, SessionSummaryVM> = {};
-    for (const session of query.data ?? []) {
-      out[session.sessionId] = session;
-    }
+    for (const session of sessions.data ?? []) out[session.sessionId] = sessionSummaryFromVM(session);
     return out;
-  }, [query.data]);
+  }, [sessions.data]);
   return {
     sessionsById,
-    isLoading: query.isPending,
-    error: query.error ? toInboxResourceError(query.error) : null,
-    refetch: () => void query.refetch(),
+    isLoading: sessions.isLoading,
+    error: sessions.error ? toInboxResourceError(sessions.error) : null,
+    refetch: sessions.refetch,
   };
 }
 

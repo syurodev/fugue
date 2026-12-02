@@ -1,9 +1,7 @@
 import { Paperclip, Plus, Send, Square, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Banner } from "./Banner";
-import { cn } from "./cn";
-import { IconButton } from "./IconButton";
-import { TextArea } from "./TextArea";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 
 export interface ComposerAttachment {
   id: string;
@@ -23,14 +21,25 @@ export interface PromptComposerProps {
   placeholder?: string;
   error?: string;
   streaming?: boolean;
+  /** The first send is starting a session: the send button shows a spinner. */
+  sending?: boolean;
+  autoFocus?: boolean;
+  /** Runs before Enter is handled; call `preventDefault` to take the key (prompt history uses it). */
+  onTextKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   disabled?: boolean;
   sendDisabled?: boolean;
   className?: string;
 }
 
+/** Enter sends, Shift+Enter adds a line, and nothing is sent while an IME composes (isComposing, or keyCode 229 on Telex and IBus). */
+export function isSubmitKey(event: { key: string; shiftKey: boolean; keyCode: number; nativeEvent: { isComposing: boolean } }): boolean {
+  return event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229;
+}
+
 /**
- * Unified rounded-xl composer card (ui/internal/appwin/composer): optional error banner above card,
- * attachments row, borderless enter-submits TextArea, and bottom toolbar with chips + Send/Stop action.
+ * The Prompt Input recipe on the shadcn input group: a form holding an input group, whose textarea grows to a
+ * limit and then scrolls. The block-start addon is the attachments row, the block-end addon holds the attach
+ * button, the chips and the send or stop button. Enter, IME and history handling are the app's own.
  */
 export function PromptComposer({
   value,
@@ -45,35 +54,60 @@ export function PromptComposer({
   placeholder = "Ask Fugue to inspect, edit, or run a task...",
   error,
   streaming = false,
+  sending = false,
+  autoFocus = false,
+  onTextKeyDown,
   disabled = false,
   sendDisabled = false,
   className,
 }: PromptComposerProps) {
-  const canSend = !disabled && !sendDisabled && value.trim().length > 0;
+  const canSend = !disabled && !sendDisabled && !sending && value.trim().length > 0;
+  const [chipsOverflow, setChipsOverflow] = useState(false);
+  const chipsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = chipsRef.current;
+    if (!el) return;
+    const measure = () => setChipsOverflow(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
-  const handleSubmit = (next: string) => {
+  const submit = () => {
     if (streaming || !canSend) return;
-    onSubmit(next);
+    onSubmit(value);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    onTextKeyDown?.(event);
+    if (event.defaultPrevented) return;
+    if (isSubmitKey(event)) {
+      event.preventDefault();
+      submit();
+    }
   };
 
   return (
-    <div className={cn("flex w-full flex-col gap-sm", className)}>
+    <form
+      className={`flex w-full flex-col gap-sm ${className ?? ""}`.trim()}
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
       {error ? <Banner kind="danger" message={error} /> : null}
 
-      <div
-        className={cn(
-          "flex flex-col gap-sm rounded-xl border border-border-subtle bg-surface-base p-lg transition-colors",
-          "duration-[var(--duration-snappy)] ease-[var(--ease-snappy)]",
-          "focus-within:outline-[var(--focus-stroke)] focus-within:outline-offset-[var(--focus-offset)] focus-within:outline-focus-border",
-          disabled && "opacity-[var(--opacity-disabled)]",
-        )}
+      {/* The recipe fades a group that holds any disabled control; an empty prompt only disables Send, which must not fade the card. */}
+      <InputGroup
+        className={`rounded-xl border-border-subtle bg-surface-base has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
       >
         {attachments.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-xs">
+          <InputGroupAddon align="block-start" data-part="composer-attachments" className="flex-wrap gap-xs">
             {attachments.map((item) => (
               <span
                 key={item.id}
-                className="inline-flex min-h-[var(--control-xs)] items-center gap-xs rounded-full border border-border-subtle bg-fill-soft px-md text-small text-fg"
+                className="inline-flex min-h-[var(--control-xs)] items-center gap-xs rounded-full border border-border-subtle bg-fill-soft px-md text-small font-normal text-fg"
               >
                 <Paperclip className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />
                 <span className="max-w-[200px] truncate">{item.label}</span>
@@ -89,59 +123,56 @@ export function PromptComposer({
                 ) : null}
               </span>
             ))}
-          </div>
+          </InputGroupAddon>
         ) : null}
 
-        <TextArea
-          borderless
-          enterSubmits
-          rows={2}
-          maxRows={8}
+        <InputGroupTextarea
           value={value}
           placeholder={placeholder}
           disabled={disabled}
-          onValueChange={onValueChange}
-          onSubmit={handleSubmit}
+          autoFocus={autoFocus}
+          rows={1}
+          onChange={(event) => onValueChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          className="max-h-[calc(8*1.45em+var(--space-lg))] min-h-[calc(2*1.45em)] overflow-y-auto focus-visible:outline-none px-lg pt-lg pb-0 font-sans text-body text-fg placeholder:text-placeholder md:text-body"
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-md pt-xxs">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-xs">
-            {onAttach ? (
-              <IconButton
-                size="sm"
-                variant="ghost"
-                label="Attach file"
-                disabled={disabled}
-                onClick={onAttach}
-                icon={<Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-              />
-            ) : null}
+        <InputGroupAddon align="block-end" className="gap-xs px-lg pt-xs pb-lg">
+          {onAttach ? (
+            <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={onAttach}>
+              <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
+            </InputGroupButton>
+          ) : null}
+          {/* One line, always: what does not fit is cut at the right edge with a fade, and scrolls sideways. */}
+          <div
+            ref={chipsRef}
+            data-part="composer-chip-row"
+            data-overflow={chipsOverflow || undefined}
+            className="flex min-w-0 flex-1 flex-nowrap items-center gap-xs overflow-x-auto [scrollbar-width:none] data-[overflow]:[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]"
+          >
             {chipsSlot}
           </div>
-
-          <div className="flex shrink-0 items-center gap-sm">
-            {trailingSlot}
-            {streaming ? (
-              <IconButton
-                size="sm"
-                variant="primary-round"
-                label="Stop response"
-                onClick={onStop}
-                icon={<Square className="size-[var(--icon-xs)] fill-current" strokeWidth={1.5} aria-hidden />}
-              />
-            ) : (
-              <IconButton
-                size="sm"
-                variant="primary-round"
-                label="Send prompt"
-                disabled={!canSend}
-                onClick={() => handleSubmit(value)}
-                icon={<Send className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-              />
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+          {trailingSlot}
+          {streaming ? (
+            <InputGroupButton variant="primary" size="icon-sm" className="ml-auto rounded-full!" aria-label="Stop response" title="Stop" onClick={onStop}>
+              <Square className="size-[var(--icon-xs)] fill-current" strokeWidth={1.5} aria-hidden />
+            </InputGroupButton>
+          ) : (
+            <InputGroupButton
+              type="submit"
+              variant="primary"
+              size="icon-sm"
+              className="ml-auto rounded-full!"
+              aria-label="Send prompt"
+              title="Send (Enter)"
+              busy={sending}
+              disabled={!canSend}
+            >
+              <Send className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
+            </InputGroupButton>
+          )}
+        </InputGroupAddon>
+      </InputGroup>
+    </form>
   );
 }

@@ -1,0 +1,48 @@
+import { memo } from "react";
+import type { PendingInteractionVM, TranscriptItemVM } from "../../../data";
+import { AssistantRow, ReasoningRow, UserRow } from "./rows/MessageRows";
+import { NoticeRow, PlanRow, QuietRow } from "./rows/OtherRows";
+import { PendingApproval } from "./rows/PendingApproval";
+import { WorkGroup } from "./rows/WorkGroup";
+import type { TranscriptRow } from "./turnModel";
+
+export type RenderRow = TranscriptRow | { readonly type: "pending-request"; readonly key: string; readonly request: PendingInteractionVM };
+
+const sameItems = (a: readonly TranscriptItemVM[], b: readonly TranscriptItemVM[]): boolean => a.length === b.length && a.every((item, i) => item === b[i]);
+
+/** Two rows draw the same when they hold the same item objects: an unchanged row is skipped while another streams. */
+export function sameRow(a: RenderRow, b: RenderRow): boolean {
+  if (a.type !== b.type || a.key !== b.key) return false;
+  if (a.type === "work" && b.type === "work") return sameItems(a.items, b.items);
+  if (a.type === "pending-request" && b.type === "pending-request") return a.request === b.request;
+  if ("item" in a && "item" in b) return a.item === b.item;
+  return false;
+}
+
+function RowBody({ row }: { readonly row: RenderRow }) {
+  switch (row.type) {
+    case "user":
+      return <UserRow item={row.item} />;
+    case "assistant":
+      return <AssistantRow item={row.item} />;
+    case "reasoning":
+      return <ReasoningRow item={row.item} />;
+    case "work":
+      return <WorkGroup groupKey={row.key} items={row.items} />;
+    case "pending-request":
+      return <PendingApproval request={row.request} />;
+    case "pending":
+      return null;
+    case "other":
+      if (row.item.kind === "plan") return <PlanRow item={row.item} />;
+      if (row.item.kind === "notice") return <NoticeRow item={row.item} />;
+      return <QuietRow item={row.item} />;
+  }
+}
+
+export const TranscriptRowView = memo(
+  function TranscriptRowView({ row }: { readonly row: RenderRow }) {
+    return <RowBody row={row} />;
+  },
+  (prev, next) => sameRow(prev.row, next.row),
+);

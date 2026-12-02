@@ -1,110 +1,111 @@
-import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "./Button";
-import { cn } from "./cn";
-import { ScrollArea } from "./ScrollArea";
+import {
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockLine,
+  CodeBlock as CodeBlockShell,
+  CodeBlockTitle,
+} from "./code-block";
+
+/** A syntax role of the theme (`--syntax-*` tokens); `plain` keeps the block's text colour. */
+export type SyntaxRole = "plain" | "keyword" | "string" | "number" | "type" | "function" | "variable" | "operator" | "comment" | "meta" | "invalid";
+
+export interface SyntaxToken {
+  readonly text: string;
+  readonly role: SyntaxRole;
+}
+
+const SYNTAX_CLASS: Record<SyntaxRole, string> = {
+  plain: "",
+  keyword: "text-syntax-keyword",
+  string: "text-syntax-string",
+  number: "text-syntax-number",
+  type: "text-syntax-type",
+  function: "text-syntax-function",
+  variable: "text-syntax-variable",
+  operator: "text-syntax-operator",
+  comment: "text-syntax-comment",
+  meta: "text-syntax-meta",
+  invalid: "text-syntax-invalid",
+};
+
+/** A line's tokens as spans, keyed by the offset where each starts (stable: tokens of a line never reorder). */
+function keyedTokens(line: readonly SyntaxToken[]): ReactNode[] {
+  let offset = 0;
+  return line.map((tok) => {
+    const key = offset;
+    offset += tok.text.length;
+    return (
+      <span key={key} className={SYNTAX_CLASS[tok.role]}>
+        {tok.text}
+      </span>
+    );
+  });
+}
+
+/** Lines with a key made of the offset where each starts: lines never reorder, so the offset identifies them. */
+function keyedLines(lines: readonly string[]): { key: number; text: string; index: number }[] {
+  let offset = 0;
+  return lines.map((text, index) => {
+    const key = offset;
+    offset += text.length + 1;
+    return { key, text, index };
+  });
+}
 
 export interface CodeBlockProps {
   code: string;
   language?: string;
   filename?: string;
   showLineNumbers?: boolean;
-  collapsible?: boolean;
-  defaultCollapsed?: boolean;
+  /** Highlighted tokens per line, same length as `code.split("\n")`; plain text while absent. They come from the Shiki worker. */
+  tokens?: readonly (readonly SyntaxToken[])[];
+  /** Keeps the block to this many lines with a "Show full output" button. */
+  maxLines?: number;
   className?: string;
 }
 
 /**
- * Monospace code block (JetBrains Mono) with header bar, line count, copy action, and optional collapse.
+ * The kit's code block: the shadcn code-block shell (header, title, copy, lines) fed with tokens
+ * from our own highlighter. The shell never highlights; nothing here runs Shiki on the main thread.
  */
-export function CodeBlock({ code, language, filename, showLineNumbers = true, collapsible = false, defaultCollapsed = false, className }: CodeBlockProps) {
-  const [copied, setCopied] = useState(false);
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, []);
-
+export function CodeBlock({ code, language, filename, showLineNumbers = true, tokens, maxLines, className }: CodeBlockProps) {
+  const [expanded, setExpanded] = useState(false);
   const rawLines = code.split("\n");
-  const lines = rawLines.map((text, n) => ({ id: `L${n + 1}`, lineNo: n + 1, text }));
-  const headerLabel = filename ?? language ?? "text";
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard?.writeText(code);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      setCopied(true);
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopied(false);
-      }, 1600);
-    } catch {
-      setCopied(false);
-    }
-  };
+  const clipped = maxLines !== undefined && !expanded && rawLines.length > maxLines;
+  const shown = clipped ? rawLines.slice(0, maxLines) : rawLines;
+  // A one-line block has nothing to number.
+  const numbered = showLineNumbers && rawLines.length > 1;
 
   return (
-    <div className={cn("min-w-0 max-w-full overflow-hidden rounded-lg border border-border-subtle bg-surface-tinted", className)}>
-      <div className="flex items-center justify-between gap-md border-b border-border-subtle bg-surface-base px-lg py-xs">
-        <div className="flex min-w-0 items-center gap-md">
-          {collapsible ? (
-            <button
-              type="button"
-              onClick={() => setCollapsed((prev) => !prev)}
-              aria-expanded={!collapsed}
-              className="kit-focus-ring inline-flex cursor-pointer items-center gap-xs rounded-xs text-fg-muted hover:text-fg"
-            >
-              {collapsed ? (
-                <ChevronRight className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
-              ) : (
-                <ChevronDown className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
-              )}
-              <span className="truncate font-mono text-code-small font-medium text-fg">{headerLabel}</span>
-            </button>
-          ) : (
-            <span className="truncate font-mono text-code-small font-medium text-fg">{headerLabel}</span>
-          )}
-          <span className="kit-tabular shrink-0 text-caption text-fg-muted">{lines.length} lines</span>
+    <CodeBlockShell className={`bg-surface-base ${className ?? ""}`.trim()}>
+      <CodeBlockHeader>
+        <CodeBlockTitle className="font-mono text-code-small">
+          {filename ?? language ?? "text"}
+          <span className="kit-tabular ms-md font-sans text-caption font-normal text-fg-muted">
+            {rawLines.length} {rawLines.length === 1 ? "line" : "lines"}
+          </span>
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton value={code} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      <CodeBlockContent lineNumbers={numbered}>
+        {keyedLines(shown).map(({ key, text, index }) => {
+          const line = tokens?.[index];
+          return <CodeBlockLine key={key}>{line?.length ? keyedTokens(line) : text}</CodeBlockLine>;
+        })}
+      </CodeBlockContent>
+      {clipped ? (
+        <div className="px-lg pb-md">
+          <Button size="xs" variant="ghost" onClick={() => setExpanded(true)}>
+            Show full output
+          </Button>
         </div>
-
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => void handleCopy()}
-          icon={
-            copied ? (
-              <Check className="size-[var(--icon-xs)] text-status-success" strokeWidth={1.75} aria-hidden />
-            ) : (
-              <Copy className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />
-            )
-          }
-        >
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
-
-      {!collapsed ? (
-        <ScrollArea orientation="horizontal" viewportClassName="py-md">
-          <pre className="m-0 font-mono text-code text-fg">
-            <code className="block min-w-full">
-              {lines.map((entry) => (
-                <div key={entry.id} className="flex px-lg hover:bg-hover-wash">
-                  {showLineNumbers ? <span className="kit-tabular mr-lg w-[3ch] shrink-0 text-right text-fg-subtle select-none">{entry.lineNo}</span> : null}
-                  <span className="whitespace-pre">{entry.text || " "}</span>
-                </div>
-              ))}
-            </code>
-          </pre>
-        </ScrollArea>
       ) : null}
-    </div>
+    </CodeBlockShell>
   );
 }

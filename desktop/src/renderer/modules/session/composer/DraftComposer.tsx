@@ -1,0 +1,123 @@
+import { useMemo, useState } from "react";
+import { PromptComposer } from "../../../../kit";
+import {
+  type DraftSendError,
+  NO_CAPABILITY_VM,
+  useDraftSend,
+  useVendorModels,
+  useVendorProbes,
+  useVendorSessions,
+  useWorkspace,
+  useWorkspaces,
+  VENDOR_IDS,
+  type VendorId,
+} from "../../../data";
+import { type DraftChoice, defaultChoice, permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
+import { failureText } from "./failureText";
+import { PermissionChip, WorkspaceChip } from "./MenuChips";
+import { ModelChip } from "./ModelChip";
+
+export interface DraftComposerProps {
+  /** Opened from a workspace in the sidebar: the workspace is locked. */
+  readonly lockedWorkspaceId?: string;
+  /** The first send went through: the draft becomes the slot of this session. */
+  readonly onStarted: (sessionId: string) => void;
+}
+
+/**
+ * The composer of a draft session. Opening it makes no RPC beyond the reads the chips need; the
+ * first send calls StartSession and then Send, and a refusal leaves the text and the chips as they
+ * were.
+ */
+export function DraftComposer({ lockedWorkspaceId, onStarted }: DraftComposerProps) {
+  const workspaces = useWorkspaces();
+  const sessions = useVendorSessions();
+  const probes = useVendorProbes();
+  const [overrides, setOverrides] = useState<Partial<DraftChoice>>({});
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [text, setText] = useState("");
+  const send = useDraftSend();
+
+  const workspaceId = overrides.workspaceId ?? lockedWorkspaceId ?? workspaces.data?.[0]?.id ?? "";
+  const workspace = useWorkspace(workspaceId);
+  const base = useMemo(() => defaultChoice(workspaceId, workspace.data, sessions.data ?? []), [workspaceId, workspace.data, sessions.data]);
+  const choice: DraftChoice = { ...base, ...overrides, workspaceId };
+
+  const claude = useVendorModels("claude", "", menuOpen);
+  const codex = useVendorModels("codex", "", menuOpen);
+  const agy = useVendorModels("agy", "", menuOpen);
+  const modelsOf: Record<VendorId, typeof claude> = { claude, codex, agy };
+  const inputs: VendorMenuInput[] = VENDOR_IDS.map((vendor) => ({
+    vendor,
+    probe: probes.data?.find((p) => p.vendor === vendor),
+    models: modelsOf[vendor].data,
+    loading: modelsOf[vendor].isLoading,
+  }));
+  const capability = probes.data?.find((p) => p.vendor === choice.vendor)?.capability ?? NO_CAPABILITY_VM;
+  const mode = permissionChip(capability, choice.permissionMode, "", false);
+
+  const patch = (change: Partial<DraftChoice>) => setOverrides((prev) => ({ ...prev, ...change }));
+
+  const submit = (value: string) => {
+    void send
+      .send({
+        vendor: choice.vendor,
+        workspaceId,
+        rootName: choice.rootName,
+        model: choice.model,
+        effort: choice.effort,
+        permissionMode: choice.permissionMode,
+        text: value,
+      })
+      .then(onStarted, () => undefined);
+  };
+
+  const failure: DraftSendError | null = send.error;
+  return (
+    <PromptComposer
+      value={text}
+      onValueChange={setText}
+      onSubmit={submit}
+      autoFocus
+      sending={send.isSending}
+      sendDisabled={workspaceId === ""}
+      error={failure ? failureText(failure) : undefined}
+      placeholder="Message Fugue, / for commands"
+      chipsSlot={
+        <>
+          <ModelChip
+            choice={choice}
+            hasEffort={capability.effort}
+            inputs={inputs}
+            recent={recentModels(sessions.data ?? [], choice.vendor, workspaceId)}
+            onOpenChange={setMenuOpen}
+            onPick={(vendor, model) =>
+              patch({
+                vendor,
+                model,
+                effort: vendor === choice.vendor ? choice.effort : "",
+                permissionMode: vendor === choice.vendor ? choice.permissionMode : "",
+              })
+            }
+            onEffort={(effort) => patch({ effort })}
+          />
+          <PermissionChip
+            state={mode}
+            options={permissionOptions(capability, [])}
+            selected={choice.permissionMode}
+            onSelect={(permissionMode) => patch({ permissionMode })}
+          />
+          <WorkspaceChip
+            workspaces={workspaces.data ?? []}
+            workspace={workspace.data}
+            rootName={choice.rootName}
+            workspaceLocked={lockedWorkspaceId !== undefined}
+            readOnly={false}
+            onWorkspace={(id) => setOverrides({ workspaceId: id })}
+            onRoot={(rootName) => patch({ rootName })}
+          />
+        </>
+      }
+    />
+  );
+}

@@ -1,0 +1,39 @@
+// What the user chose to open or close, kept per row so it survives a row
+// leaving the virtualized window and coming back. View state only: it is never
+// written to the live store. A choice the user made always wins over the
+// automatic one (a running group opens by itself, a finished one closes).
+
+import { create } from "zustand";
+
+interface ViewState {
+  readonly open: Readonly<Record<string, boolean>>;
+  readonly drafts: Readonly<Record<string, string>>;
+  setOpen(key: string, open: boolean): void;
+  setDraft(key: string, text: string): void;
+}
+
+export const useViewStore = create<ViewState>()((set) => ({
+  open: {},
+  drafts: {},
+  setOpen: (key, open) => set((s) => ({ open: { ...s.open, [key]: open } })),
+  setDraft: (key, text) =>
+    set((s) => {
+      // An empty draft is no draft: nothing is kept for it.
+      const { [key]: _gone, ...rest } = s.drafts;
+      return { drafts: text === "" ? rest : { ...rest, [key]: text } };
+    }),
+}));
+
+/** The unsent text of one session's composer, kept while the slot shows something else and comes back. */
+export function useDraftText(key: string): [string, (text: string) => void] {
+  const text = useViewStore((s) => s.drafts[key] ?? "");
+  const setDraft = useViewStore((s) => s.setDraft);
+  return [text, (next) => setDraft(key, next)];
+}
+
+/** The user's choice for a row, or `automatic` while there is none, and the setter. */
+export function useOpenState(key: string, automatic: boolean): [boolean, (open: boolean) => void] {
+  const chosen = useViewStore((s) => s.open[key]);
+  const setOpen = useViewStore((s) => s.setOpen);
+  return [chosen ?? automatic, (open) => setOpen(key, open)];
+}

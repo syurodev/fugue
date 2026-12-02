@@ -5,6 +5,7 @@ import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
+import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 import {
   ALLOWED_RULES,
   checkRequest,
@@ -13,7 +14,9 @@ import {
   procedureOf,
   SECRET_REQUEST_MAX_BYTES,
   VAULT_REQUEST_MAX_BYTES,
+  VENDOR_INPUT_MAX_BYTES,
   VENDOR_REQUEST_MAX_BYTES,
+  WORKSPACE_REQUEST_MAX_BYTES,
 } from "./allowlist";
 
 const HOST = "/fugue.host.v1.HostService";
@@ -59,6 +62,14 @@ describe("allowlist", () => {
       `/fugue.secrets.v1.SecretService/ListSecrets unary ${SECRET_REQUEST_MAX_BYTES}`,
       `/fugue.vault.v1.VaultService/GetStatus unary ${VAULT_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ListSessions unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/ProbeVendors unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/ListVendorModels unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/StartSession unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/Send unary ${VENDOR_INPUT_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/Interrupt unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/SetSessionMode unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ListWorkspaces unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/GetWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -75,8 +86,17 @@ describe("allowlist", () => {
     expect(checkRequest(answer, "unary", 64 * 1024 + 4096)).toBeNull();
   });
 
+  it("matches the host's read caps for the vendor and workspace services", () => {
+    expect(VENDOR_REQUEST_MAX_BYTES).toBe(1048576);
+    expect(VENDOR_INPUT_MAX_BYTES).toBe(27262976);
+    expect(WORKSPACE_REQUEST_MAX_BYTES).toBe(262144);
+    const send = "/fugue.vendors.v1.VendorService/Send";
+    expect(checkRequest(send, "unary", VENDOR_INPUT_MAX_BYTES)).toBeNull();
+    expect(checkRequest("/fugue.vendors.v1.VendorService/StartSession", "unary", VENDOR_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+  });
+
   it("refuses every method of the listed services that is not itself listed", () => {
-    for (const service of [HostService, TranscriptService, InteractionService, SecretService, VaultService, VendorService]) {
+    for (const service of [HostService, TranscriptService, InteractionService, SecretService, VaultService, VendorService, WorkspaceService]) {
       for (const method of service.methods) {
         const listed = ALLOWED_RULES.some((r) => r.method === method);
         const verdict = checkRequest(procedureOf(method), method.methodKind === "unary" ? "unary" : "stream", 0);

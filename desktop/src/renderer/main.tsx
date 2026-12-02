@@ -5,8 +5,9 @@ import { App } from "./App";
 import { connectToHost } from "./rpc/connection";
 
 const KitShowcase = lazy(() => import("./KitShowcase").then((mod) => ({ default: mod.KitShowcase })));
-const AppFramePreview = lazy(() => import("./frame/AppFramePreview").then((mod) => ({ default: mod.AppFramePreview })));
-const InboxPreview = lazy(() => import("./inboxPreview").then((mod) => ({ default: mod.InboxPreview })));
+const SessionPreview = lazy(() => import("./preview/SessionPreview").then((mod) => ({ default: mod.SessionPreview })));
+const AppFramePreview = lazy(() => import("./preview/AppFrameWithHost").then((mod) => ({ default: mod.AppFrameWithHost })));
+const InboxPreview = lazy(() => import("./preview/inboxPreview").then((mod) => ({ default: mod.InboxPreview })));
 
 const root = document.getElementById("root");
 if (!root) throw new Error("the page has no #root element");
@@ -15,12 +16,17 @@ const searchParams = new URLSearchParams(window.location.search);
 const isShowcase = searchParams.has("showcase");
 const isAppFramePreview = searchParams.has("app-frame");
 const isInboxPreview = searchParams.has("inbox-preview");
+const isSessionPreview = searchParams.has("session-preview");
 
 createRoot(root).render(
   <StrictMode>
     {isShowcase ? (
       <Suspense fallback={null}>
         <KitShowcase />
+      </Suspense>
+    ) : isSessionPreview ? (
+      <Suspense fallback={null}>
+        <SessionPreview />
       </Suspense>
     ) : isAppFramePreview ? (
       <Suspense fallback={null}>

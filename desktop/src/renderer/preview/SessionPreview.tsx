@@ -1,0 +1,70 @@
+// The session slot in a bare page, fed by the in-page preview host. Query: `session-preview=<scenario>`,
+// and `theme=light|dark`. A zoom level is a smaller viewport at the same pixel density, as the app's zoom factor does.
+
+import { useEffect, useMemo } from "react";
+import { applyThemeMode, type SlotChrome, type ThemeMode, TooltipProvider } from "../../kit";
+import { HostDataProvider } from "../data";
+import { SessionSlot } from "../modules/session/SessionSlot";
+import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
+import { createPreviewHost, type PreviewHost } from "./previewHost";
+import { draftScenario, SESSION_ID, stressScenario, transcriptScenario } from "./scenarios";
+
+declare global {
+  interface Window {
+    __fuguePreview?: { host: PreviewHost; opened: unknown[] };
+  }
+}
+
+const noop = () => undefined;
+
+export function SessionPreview() {
+  const params = new URLSearchParams(window.location.search);
+  const scenario = params.get("session-preview") || "transcript";
+  const theme: ThemeMode = params.get("theme") === "dark" ? "dark" : "light";
+
+  const host = useMemo(
+    () => createPreviewHost(scenario === "draft" ? draftScenario() : scenario === "stress" ? stressScenario() : transcriptScenario()),
+    [scenario],
+  );
+  const opened = useMemo<unknown[]>(() => [], []);
+  useEffect(() => {
+    applyThemeMode(theme);
+    window.__fuguePreview = { host, opened };
+  }, [theme, host, opened]);
+
+  const actions = useMemo<SlotActions>(
+    () => ({
+      openInThisSlot: (pane) => void opened.push({ in: "this", pane }),
+      openInNewSlot: (pane) => void opened.push({ in: "new", pane }),
+      close: noop,
+      canClose: false,
+      openLatestSession: null,
+      newSession: noop,
+    }),
+    [opened],
+  );
+  const chrome: SlotChrome = {
+    ariaLabel: "Session preview",
+    testId: "slot-preview",
+    active: true,
+    onActivate: noop,
+    icon: null,
+    title: scenario === "draft" ? "New session" : "fugue · Fix the guard test",
+    actions: null,
+  };
+  const pane: SlotPane = { id: "p1", kind: "session", title: chrome.title, sessionId: scenario === "draft" ? undefined : SESSION_ID };
+
+  return (
+    <TooltipProvider>
+      <HostDataProvider data={host.data}>
+        <SlotActionsProvider actions={actions}>
+          <SlotChromeProvider chrome={chrome}>
+            <div className="h-screen bg-app-bg p-1">
+              <SessionSlot pane={pane} />
+            </div>
+          </SlotChromeProvider>
+        </SlotActionsProvider>
+      </HostDataProvider>
+    </TooltipProvider>
+  );
+}

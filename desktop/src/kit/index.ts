@@ -3,12 +3,25 @@ export { AppShell, type AppShellProps } from "./AppShell";
 export { Badge, type BadgeProps, type BadgeVariant, Chip, type ChipProps } from "./Badge";
 export { Banner, type BannerKind, type BannerProps } from "./Banner";
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
+export { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "./bubble";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
-export { CodeBlock, type CodeBlockProps } from "./CodeBlock";
+export { CodeBlock, type CodeBlockProps, type SyntaxRole, type SyntaxToken } from "./CodeBlock";
 export { type ClassValue, cn } from "./cn";
+export {
+  CodeBlock as CodeBlockShell,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockFooter,
+  CodeBlockHeader,
+  CodeBlockLine,
+  CodeBlockTitle,
+} from "./code-block";
+export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";
 export { IconButton, type IconButtonProps, type IconButtonVariant } from "./IconButton";
+export { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, InputGroupTextarea } from "./input-group";
 export { Kbd, type KbdProps } from "./Kbd";
 export {
   Menu,
@@ -26,6 +39,7 @@ export {
   MenuSubmenu,
   type MenuSubmenuProps,
 } from "./Menu";
+export { Message, MessageAvatar, MessageContent, MessageFooter, MessageGroup, MessageHeader } from "./message";
 export { Popover, PopoverClose, type PopoverProps } from "./Popover";
 export { type ComposerAttachment, PromptComposer, type PromptComposerProps } from "./PromptComposer";
 export {
@@ -73,11 +87,9 @@ export {
 export { Spinner, type SpinnerProps } from "./Spinner";
 export { Switch, type SwitchProps, type SwitchStatus } from "./Switch";
 export { Tabs, TabsList, type TabsListProps, TabsPanel, type TabsPanelProps, type TabsProps, TabsTab, type TabsTabProps, type TabsVariant } from "./Tabs";
-export { TextArea, type TextAreaProps } from "./TextArea";
 export { Input, type InputProps, TextField, type TextFieldProps, type TextFieldVariant } from "./TextField";
-export { ThinkingBlock, type ThinkingBlockProps } from "./ThinkingBlock";
-export { ToolCallCard, type ToolCallCardProps, type ToolCallStatus } from "./ToolCallCard";
 export { Tooltip, type TooltipProps, TooltipProvider, type TooltipProviderProps } from "./Tooltip";
+export { Textarea } from "./textarea";
 export {
   applyThemeMode,
   type ControlSize,
@@ -89,12 +101,18 @@ export {
   THEME_MODES,
   type ThemeMode,
 } from "./tokens";
+export { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "./trace";
 export {
+  ANCHOR_CONTEXT_PX,
+  type AnchorRequest,
   BOTTOM_FOLLOW_THRESHOLD_PX,
   DEFAULT_ESTIMATE_SIZE,
   DEFAULT_VIRTUAL_OVERSCAN,
   isAtScrollBottom,
   nextFollowBottomState,
+  prependedAbove,
+  REACH_START_THRESHOLD_PX,
+  type ScrollAnchor,
   shouldShowLatestButton,
   VirtualList,
   type VirtualListLayout,

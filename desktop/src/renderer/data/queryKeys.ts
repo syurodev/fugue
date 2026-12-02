@@ -5,4 +5,9 @@ export const queryKeys = {
   pendingInteractions: ["interactions", "pending"] as const,
   transcriptPage: (session: string, before: number, limit: number, generation: number) => ["transcript", "page", session, before, limit, generation] as const,
   transcriptDetail: (session: string, itemId: string, revision: number) => ["transcript", "detail", session, itemId, revision] as const,
+  vendorProbes: ["vendors", "probes"] as const,
+  vendorSessions: ["vendors", "sessions"] as const,
+  vendorModels: (vendor: string, account: string) => ["vendors", "models", vendor, account] as const,
+  workspaces: ["workspaces", "list"] as const,
+  workspace: (id: string) => ["workspaces", "one", id] as const,
 };

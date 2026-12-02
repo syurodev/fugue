@@ -3,7 +3,7 @@
 // host data never passes through it.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, protocol, session, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
 import { APP_SCHEME, CONTENT_SECURITY_POLICY, mimeOf, resolveAppFile } from "./appProtocol";
 import { BackgroundController, isBackgroundEnabled, setBackgroundEnabled, tryAcquireBackgroundLock } from "./background";
@@ -141,7 +141,7 @@ async function handleCliArgs(): Promise<"exit" | "continue"> {
 }
 
 // Before any window exists, so no web contents is ever created unguarded.
-app.on("web-contents-created", (_event, contents) => hardenContents(contents));
+app.on("web-contents-created", (_event, contents) => hardenContents(contents, (url) => void shell.openExternal(url)));
 
 void app.whenReady().then(async () => {
   try {
