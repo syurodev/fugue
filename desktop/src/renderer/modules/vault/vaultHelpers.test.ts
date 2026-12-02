@@ -8,6 +8,7 @@ import {
   groupSecrets,
   LOCKED_BANNER,
   MAX_SECRET_VALUE_BYTES,
+  resolveVaultWorkspaceId,
   secretNameError,
   secretValueError,
   setupError,
@@ -76,6 +77,13 @@ describe("vault helpers", () => {
       ["workspace", "Workspace · Core", ["5", "1"]],
     ]);
     expect(groupSecrets(all, "", "").map((g) => g.id)).toEqual(["global"]);
+  });
+
+  it("falls back to the first workspace when the vault pane has no workspaceId", () => {
+    expect(resolveVaultWorkspaceId("ws-2", [{ id: "ws-1" }, { id: "ws-2" }])).toBe("ws-2");
+    expect(resolveVaultWorkspaceId(undefined, [{ id: "ws-1" }, { id: "ws-2" }])).toBe("ws-1");
+    expect(resolveVaultWorkspaceId("", [{ id: "ws-1" }])).toBe("ws-1");
+    expect(resolveVaultWorkspaceId(undefined, undefined)).toBe("");
   });
 });
 

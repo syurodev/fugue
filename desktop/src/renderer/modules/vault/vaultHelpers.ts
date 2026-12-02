@@ -82,6 +82,10 @@ export function groupSecrets(secrets: readonly StoredSecretVM[], workspaceId: st
   return groups;
 }
 
+export function resolveVaultWorkspaceId(paneWorkspaceId: string | undefined, workspaces: readonly { readonly id: string }[] | undefined): string {
+  return paneWorkspaceId || workspaces?.[0]?.id || "";
+}
+
 export function formatUpdated(ms: number): string {
   if (ms <= 0) return "—";
   return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });

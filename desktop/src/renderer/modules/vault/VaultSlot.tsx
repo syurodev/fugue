@@ -6,7 +6,7 @@ import { type SlotProps, useSlotChrome } from "../../slot";
 import { RecoveryKeyPanel } from "./RecoveryKeyPanel";
 import { SecretStore } from "./SecretStore";
 import { VaultSetupForm, VaultUnlockForm } from "./VaultGate";
-import { canMutateSecrets, vaultFailureMessage } from "./vaultHelpers";
+import { canMutateSecrets, resolveVaultWorkspaceId, vaultFailureMessage } from "./vaultHelpers";
 
 const PHASE_BADGE: Record<VaultPhase, { readonly label: string; readonly status: "success" | "warning" | "danger" }> = {
   unlocked: { label: "Unlocked", status: "success" },
@@ -75,7 +75,7 @@ export function VaultSlot({ pane }: SlotProps) {
   );
 
   const { phase } = vault.state;
-  const workspaceId = pane.workspaceId ?? "";
+  const workspaceId = resolveVaultWorkspaceId(pane.workspaceId, workspaces.data);
   const workspaceName = workspaces.data?.find((w) => w.id === workspaceId)?.name ?? "";
 
   const doLock = async () => {

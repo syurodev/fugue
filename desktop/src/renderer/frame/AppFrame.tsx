@@ -43,7 +43,7 @@ function resolvePlatform(override?: WindowPlatform, bridge?: WindowControlsBridg
   return "linux";
 }
 
-function companionPaneForSection(section: Exclude<RailSection, "sessions">, pendingCount: number): NewPaneInput {
+function companionPaneForSection(section: Exclude<RailSection, "sessions">, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
   switch (section) {
     case "inbox":
       return { kind: "inbox", title: "Approvals Inbox", subtitle: pendingCount === 1 ? "1 pending request" : `${pendingCount} pending requests` };
@@ -52,10 +52,17 @@ function companionPaneForSection(section: Exclude<RailSection, "sessions">, pend
     case "accounts":
       return { kind: "accounts", title: "Accounts & Quota" };
     case "vault":
-      return { kind: "vault", title: "Vault & Secrets" };
+      return { kind: "vault", title: "Vault & Secrets", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
     case "settings":
       return { kind: "settings", title: "Settings", subtitle: "Desktop preferences" };
   }
+}
+
+function resolveActiveWorkspaceId(gridState: SlotGridState, workspaces: readonly WorkspaceItem[]): string | undefined {
+  const slots = listSlots(gridState);
+  const active = slots.find((slot) => slot.pane.id === gridState.activeSlotId);
+  if (active?.pane.workspaceId) return active.pane.workspaceId;
+  return slots.find((slot) => slot.pane.workspaceId)?.pane.workspaceId ?? workspaces[0]?.id;
 }
 
 /**
@@ -166,9 +173,10 @@ export function AppFrame({
         return;
       }
       setActiveSection(section);
-      dispatch({ type: "open_companion", pane: companionPaneForSection(section, pendingInboxCount) });
+      const activeWorkspaceId = resolveActiveWorkspaceId(gridState, workspaces);
+      dispatch({ type: "open_companion", pane: companionPaneForSection(section, pendingInboxCount, activeWorkspaceId) });
     },
-    [pendingInboxCount],
+    [pendingInboxCount, gridState, workspaces],
   );
 
   const handleSelectSession = useCallback(
