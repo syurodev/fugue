@@ -8,17 +8,60 @@ vi.mock("../highlight/highlightClient", () => ({ useHighlight: () => undefined }
 const render = (text: string, streaming = false) => renderToStaticMarkup(createElement(Markdown, { text, streaming }));
 
 describe("markdown structure", () => {
-  it("renders structure as elements, headings from h3", () => {
-    const html = render("# Top\n\n## Head\n\n- one\n- two\n\n1. a\n\n| h1 | h2 |\n| - | - |\n| x | y |\n\n`code` and **bold**");
+  it("renders structure as elements, headings from h3, and styles all tags with kit tokens", () => {
+    const html = render(
+      [
+        "# Top",
+        "",
+        "## Head",
+        "",
+        "Paragraph with `code` and **bold**, *italic*, ~~removed~~.",
+        "",
+        "> Quoted note",
+        "",
+        "---",
+        "",
+        "- one",
+        "- two",
+        "",
+        "1. first",
+        "2. second",
+        "",
+        "| h1 | h2 |",
+        "| - | - |",
+        "| x | y |",
+      ].join("\n"),
+    );
     expect(html).not.toContain("<h1");
     expect(html).not.toContain("<h2");
     expect(html).toContain("<h3");
+    expect(html).toContain("<p class=");
     expect(html).toContain("<ul");
+    expect(html).toContain("list-outside");
     expect(html).toContain("<ol");
+    expect(html).toContain("<li");
+    expect(html).toContain("<blockquote");
+    expect(html).toContain("<hr");
+    expect(html).toContain("overflow-x-auto");
     expect(html).toContain("<table");
+    expect(html).toContain("<thead");
+    expect(html).toContain("<tbody");
+    expect(html).toContain("<tr");
+    expect(html).toContain("<th");
+    expect(html).toContain("<td");
+    expect(html).toContain("border-border-subtle");
+    expect(html).toContain("text-prose");
+    expect(html).toContain("<strong");
     expect(html).toContain("bold</");
     expect(html).toMatch(/font-semibold/);
+    expect(html).toContain("<em");
+    expect(html).toContain("<del");
     expect(html).toContain("<code");
+    // No Streamdown default classes remain.
+    expect(html).not.toContain("bg-sidebar");
+    expect(html).not.toContain("bg-muted");
+    expect(html).not.toContain("list-inside");
+    expect(html).not.toContain("data-streamdown=");
   });
 
   it("turns tabs in code into spaces and draws a file path as a file badge", () => {

@@ -44,6 +44,19 @@ async function open(page: Page, mode: string, zoom: number): Promise<void> {
   });
 }
 
+async function openMarkdown(page: Page, mode: string, zoom: number): Promise<void> {
+  await page.setViewportSize({ width: Math.round(1280 / (zoom / 100)), height: Math.round(900 / (zoom / 100)) });
+  await page.goto(`${server.url}/?session-preview=markdown&theme=${mode}`, { waitUntil: "networkidle" });
+  await expect(page.getByRole("log", { name: "Session transcript" })).toBeVisible();
+  const md = page.locator('[data-part="markdown"]').first();
+  await expect(md).toBeVisible();
+  // Wait for Shiki worker highlighting on the Go fence so shots always catch syntax tokens.
+  await expect(md.locator("pre code span.text-syntax-keyword").first()).toBeVisible({ timeout: 10_000 });
+  await page.evaluate(async () => {
+    await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+  });
+}
+
 const viewport = (page: Page) => page.locator('[data-part="virtual-list-viewport"]');
 const shot = async (page: Page, name: string) => {
   // Rows open and close with a height transition and the list measures them as they change: shoot once it settles.
@@ -52,6 +65,25 @@ const shot = async (page: Page, name: string) => {
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);
 };
+
+for (const mode of ["light", "dark"] as const) {
+  for (const zoom of [100, 125]) {
+    test(`DA-E03 ${mode} ${zoom}%: markdown prose, lists, table, tabbed code block, link`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await openMarkdown(page, mode, zoom);
+      const md = page.locator('[data-part="markdown"]').first();
+      await expect(md.locator("ul").first()).toHaveCSS("list-style-position", "outside");
+      await expect(md.locator("ol").first()).toHaveCSS("list-style-position", "outside");
+      await expect(md.locator("table")).toBeVisible();
+      await expect(md.locator("blockquote")).toBeVisible();
+      await expect(md.locator("hr")).toBeVisible();
+      await expect(md.locator("a")).toHaveAttribute("href", "https://example.test/design");
+      expect(await md.locator("pre code").textContent()).not.toContain("\t");
+      await shot(page, `da-e03-markdown-${mode}-${zoom}`);
+      expect(errors).toEqual([]);
+    });
+  }
+}
 
 for (const mode of ["light", "dark"] as const) {
   for (const zoom of [90, 100, 125]) {

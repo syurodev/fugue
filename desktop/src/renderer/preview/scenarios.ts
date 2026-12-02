@@ -185,6 +185,42 @@ export function draftScenario(): PreviewScenario {
   return { entries: [], openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+const DA_E03_MARKDOWN = [
+  "# Guard & Markdown",
+  "",
+  "Spacing around `inlineCode` and **bold text**, *emphasis*, ~~deprecated~~, and `internal/git/git.go:268-275`.",
+  "",
+  "- Unordered item with **bold** and `code`",
+  "  - Nested bullet aligned cleanly",
+  "- Ordered checks below",
+  "",
+  "1. First step checks `path`",
+  "2. Second step opens [the design note](https://example.test/design)",
+  "",
+  "> Path rules apply before any disk read.",
+  "",
+  "---",
+  "",
+  "| Case | Input | Expected | Handler | Notes |",
+  "| --- | --- | --- | --- | --- |",
+  "| Traversal | `a/../b` | `ErrOutside` | `guard()` | Rejected before clean |",
+  "| Nested | `a/b/c.go` | `nil` | `guard()` | Allowed within root |",
+  "",
+  "```go",
+  "func guard(path string) bool {",
+  '\treturn !strings.Contains(path, "..")',
+  "}",
+  "```",
+].join("\n");
+
+export function markdownScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Show the markdown check." } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: DA_E03_MARKDOWN } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 /** 25 pages of 200 items: user, reply and three tool calls per turn; the last reply is open and streams. */
 export function stressScenario(items = 5000): PreviewScenario {
   seq = 0;
