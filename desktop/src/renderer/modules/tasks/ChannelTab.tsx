@@ -11,8 +11,8 @@ import {
   useReadCursor,
   useTeamChannel,
 } from "../../data";
+import { AgentAvatar } from "./AgentAvatar";
 import { ChannelPane } from "./ChannelPane";
-import { toneStatus } from "./teamText";
 
 const FILTERS: readonly { readonly id: ThreadFilter; readonly label: string }[] = [
   { id: "all", label: "All" },
@@ -139,7 +139,6 @@ interface ThreadItemProps {
 }
 
 function ThreadItem({ id, title, subtitle, depth = 0, selected, unread, tone, onSelect }: ThreadItemProps) {
-  const status = toneStatus(tone);
   return (
     <button
       type="button"
@@ -150,7 +149,7 @@ function ThreadItem({ id, title, subtitle, depth = 0, selected, unread, tone, on
       style={{ paddingLeft: `calc(var(--space-sm) + ${depth} * var(--space-md))` }}
       className={`flex items-center gap-sm rounded-md py-xs pr-sm text-left ${selected ? "bg-selected-wash" : "hover:bg-hover-wash"}`}
     >
-      <span aria-hidden className={`size-2 shrink-0 rounded-full ${status ? `bg-status-${status}` : "bg-icon-muted"}`} />
+      <AgentAvatar name={title} tone={tone} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-label text-fg">{title}</span>
         {subtitle ? <span className="truncate text-caption text-fg-muted">{subtitle}</span> : null}

@@ -115,6 +115,7 @@ export {
 export * from "./proposalModel";
 export type { CursorStorage, ReadPositions } from "./readCursors";
 export * from "./teamChannelModel";
+export * from "./teamGraphModel";
 export {
   type CallResult,
   type ReadCursorState,

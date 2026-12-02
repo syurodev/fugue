@@ -21,6 +21,9 @@ export interface ReadCursors {
   subscribe(listener: () => void): () => void;
 }
 
+// One value for every unread team: useSyncExternalStore needs a snapshot that is stable between changes.
+const NO_POSITIONS: ReadPositions = Object.freeze({});
+
 type Document = Record<string, Record<string, number>>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -49,7 +52,7 @@ export function createReadCursors(storage: CursorStorage | undefined): ReadCurso
   let doc = readDocument(storage);
   const listeners = new Set<() => void>();
   return {
-    get: (teamId) => doc[teamId] ?? {},
+    get: (teamId) => doc[teamId] ?? NO_POSITIONS,
     advance(teamId, thread, seq) {
       if (!Number.isSafeInteger(seq) || seq <= (doc[teamId]?.[thread] ?? 0)) return false;
       const teams = Object.keys(doc).filter((t) => t !== teamId);

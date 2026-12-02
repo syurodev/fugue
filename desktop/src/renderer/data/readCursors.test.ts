@@ -7,6 +7,12 @@ const memory = (initial?: string) => {
 };
 
 describe("read cursors (DA-E13)", () => {
+  it("hands back the same snapshot for a team that has none, so a subscribed view does not loop", () => {
+    const cursors = createReadCursors(memory());
+    expect(cursors.get("t1")).toBe(cursors.get("t1"));
+    expect(cursors.get("t1")).toBe(cursors.get("t2"));
+  });
+
   it("keeps each thread's position across a reopen and only moves it forward", () => {
     const storage = memory();
     const first = createReadCursors(storage);

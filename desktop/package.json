@@ -22,7 +22,8 @@
     "electron"
   ],
   "dependencies": {
-    "@bufbuild/protobuf": "2.16.0"
+    "@bufbuild/protobuf": "2.16.0",
+    "@xyflow/react": "13.0.3"
   },
   "devDependencies": {
     "@base-ui/react": "1.9.0",

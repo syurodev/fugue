@@ -1,6 +1,6 @@
 import { Bot, ExternalLink, User } from "lucide-react";
 import { memo, type ReactNode } from "react";
-import { Badge, Button, CodeBlock } from "../../../kit";
+import { Avatar, AvatarBadge, AvatarFallback, Badge, Button, CodeBlock } from "../../../kit";
 import { type ChannelLineVM, kindTag, sequenceLabel } from "../../data";
 import { parseMessage } from "./messageText";
 import { formatClock, initialsOf, toneStatus } from "./teamText";
@@ -52,16 +52,18 @@ export const MessageRow = memo(function MessageRow({
       aria-label={`${sender} #${line.channelSeq}`}
       className={`flex gap-md rounded-md px-md py-sm ${tinted}`}
     >
-      <div className="relative mt-xxs flex size-8 shrink-0 items-center justify-center rounded-full bg-fill-soft text-caption font-medium text-fg" aria-hidden>
-        {isUser ? (
-          <User className="size-[var(--icon-sm)]" strokeWidth={1.5} />
-        ) : line.senderKind === "agent" ? (
-          initialsOf(sender)
-        ) : (
-          <Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} />
-        )}
-        {vendor ? <span className="absolute -right-1 -bottom-1 rounded-full bg-bg px-xxs text-[9px] leading-3 text-fg-muted">{vendor.slice(0, 2)}</span> : null}
-      </div>
+      <Avatar className="mt-xxs" aria-hidden>
+        <AvatarFallback>
+          {isUser ? (
+            <User className="size-[var(--icon-sm)]" strokeWidth={1.5} />
+          ) : line.senderKind === "agent" ? (
+            initialsOf(sender)
+          ) : (
+            <Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} />
+          )}
+        </AvatarFallback>
+        {vendor ? <AvatarBadge className="bg-bg px-xxs text-[9px] leading-3 text-fg-muted ring-0">{vendor.slice(0, 2)}</AvatarBadge> : null}
+      </Avatar>
       <div className="flex min-w-0 flex-1 flex-col gap-xxs">
         <div className="flex min-w-0 flex-wrap items-center gap-sm">
           <span className="text-label font-medium text-fg">{sender}</span>
