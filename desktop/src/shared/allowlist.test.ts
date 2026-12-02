@@ -108,11 +108,8 @@ describe("allowlist", () => {
       "/fugue.accounts.v1.AccountService/StartLogin unary 32",
       "/fugue.accounts.v1.AccountService/CancelLogin unary 32",
       `/fugue.accounts.v1.AccountService/SubmitLoginCode unary ${SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES}`,
-      `/fugue.tasks.v1.TaskService/ListTeams unary ${TASKS_REQUEST_MAX_BYTES}`,
-      `/fugue.tasks.v1.TaskService/GetTeam unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/PageChannel unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/PostChannelMessage unary ${TASKS_REQUEST_MAX_BYTES}`,
-      `/fugue.tasks.v1.TaskService/RecoverTask unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/PruneWorktrees unary ${TASKS_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.

@@ -112,15 +112,9 @@ export {
   UI_SCALES,
   uiScaleLabel,
 } from "./preferencesModel";
-export {
-  type EditDocument,
-  PROPOSAL_TOOL,
-  type ProposalChoice,
-  type ProposalDraft,
-  type ProposalEdits,
-  type ProposalWarning,
-} from "./proposalModel";
+export * from "./proposalModel";
 export type { CursorStorage, ReadPositions } from "./readCursors";
+export * from "./teamChannelModel";
 export {
   type CallResult,
   type ReadCursorState,
@@ -143,6 +137,7 @@ export {
   useTeamView,
   useVendorModelSets,
 } from "./teamHooks";
+export * from "./teamTreeModel";
 export * from "./teamTypes";
 export { checkWorkspaceName, patchConfigName } from "./tomlName";
 export { PAGE_LIMIT } from "./transcriptLoader";
