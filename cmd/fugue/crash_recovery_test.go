@@ -63,7 +63,7 @@ func TestCrashPointVendorTurnActiveRecovery(t *testing.T) {
 	if _, uErr := c2.UnlockVault(ctx2, []byte(cheapvault.MasterPassword)); uErr != nil {
 		t.Fatalf("UnlockVault after restart: %v", uErr)
 	}
-	page, err := c2.TranscriptPage(ctx2, sess.ID, 0, 20)
+	page, _, err := c2.TranscriptPage(ctx2, sess.ID, 0, 20)
 	if err != nil {
 		t.Fatalf("TranscriptPage after restart: %v", err)
 	}

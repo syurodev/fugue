@@ -105,7 +105,7 @@ func (h *turnDiffHarness) runTurn(step func()) {
 
 func (h *turnDiffHarness) turnDiffs() []TranscriptEntry {
 	h.t.Helper()
-	entries, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
+	entries, _, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: testActorSessionID, Limit: 500})
 	if err != nil {
 		h.t.Fatal(err)
 	}

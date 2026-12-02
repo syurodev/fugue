@@ -1,7 +1,7 @@
 import { CheckCircle2, CircleUser, KeyRound, Settings } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { ApprovalCard, Badge, Checkbox, CodeBlock, PanelCard, PromptComposer, Select, Switch, ThinkingBlock, ToolCallCard, VirtualList } from "../../kit";
-import { SAMPLE_APPROVALS, SAMPLE_SESSION_SNIPPET, SAMPLE_TASKS } from "./sampleData";
+import type { ApprovalItem, SlotContentData, TaskItem } from "./frameData";
 import type { SlotPane } from "./types";
 
 interface TranscriptEntry {
@@ -9,7 +9,7 @@ interface TranscriptEntry {
   readonly render: () => ReactNode;
 }
 
-export function SessionTranscriptList() {
+export function SessionTranscriptList({ snippet }: { readonly snippet: string }) {
   const entries = useMemo<readonly TranscriptEntry[]>(
     () => [
       {
@@ -42,12 +42,12 @@ export function SessionTranscriptList() {
               Platform chrome options in <code className="font-mono text-code-small text-fg">window.ts</code> configure{" "}
               <code className="font-mono text-code-small text-fg">hiddenInset</code> on macOS and frameless CSD on Linux:
             </p>
-            <CodeBlock language="ts" code={SAMPLE_SESSION_SNIPPET} />
+            <CodeBlock language="ts" code={snippet} />
           </div>
         ),
       },
     ],
-    [],
+    [snippet],
   );
 
   return (
@@ -76,14 +76,14 @@ export function SessionComposerFooter({ pane }: { readonly pane: SlotPane }) {
   );
 }
 
-export function SlotContent({ pane }: { readonly pane: SlotPane }) {
+export function SlotContent({ pane, content }: { readonly pane: SlotPane; readonly content: SlotContentData }) {
   switch (pane.kind) {
     case "session":
-      return <SessionTranscriptList />;
+      return <SessionTranscriptList snippet={content.transcriptSnippet} />;
     case "inbox":
-      return <InboxSlotBody />;
+      return <InboxSlotBody approvals={content.approvals} />;
     case "tasks":
-      return <TasksSlotBody />;
+      return <TasksSlotBody tasks={content.tasks} />;
     case "accounts":
       return <AccountsSlotBody />;
     case "vault":
@@ -95,18 +95,18 @@ export function SlotContent({ pane }: { readonly pane: SlotPane }) {
   }
 }
 
-function InboxSlotBody() {
+function InboxSlotBody({ approvals }: { readonly approvals: readonly ApprovalItem[] }) {
   const [decisions, setDecisions] = useState<Record<string, "approved" | "denied">>({});
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <span className="text-small text-fg-muted">Pending tool and git approvals</span>
         <Badge variant="status" status="warning">
-          {SAMPLE_APPROVALS.filter((a) => !decisions[a.id]).length} awaiting
+          {approvals.filter((a) => !decisions[a.id]).length} awaiting
         </Badge>
       </div>
 
-      {SAMPLE_APPROVALS.map((item) => {
+      {approvals.map((item) => {
         const decision = decisions[item.id];
         if (decision) {
           return (
@@ -139,17 +139,17 @@ function InboxSlotBody() {
   );
 }
 
-function TasksSlotBody() {
-  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => Object.fromEntries(SAMPLE_TASKS.map((t) => [t.id, t.done])));
+function TasksSlotBody({ tasks }: { readonly tasks: readonly TaskItem[] }) {
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => Object.fromEntries(tasks.map((t) => [t.id, t.done])));
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <span className="text-small text-fg-muted">Gate E1 deliverables</span>
         <Badge code>
-          {Object.values(checkedMap).filter(Boolean).length}/{SAMPLE_TASKS.length}
+          {Object.values(checkedMap).filter(Boolean).length}/{tasks.length}
         </Badge>
       </div>
-      {SAMPLE_TASKS.map((task) => {
+      {tasks.map((task) => {
         const done = Boolean(checkedMap[task.id]);
         return (
           <PanelCard key={task.id}>

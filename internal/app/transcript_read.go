@@ -59,10 +59,12 @@ type TranscriptDetail struct {
 }
 
 // TranscriptPage returns one page of items, newest first, each as its redacted
-// display view at its latest revision.
-func (t *Transcripts) TranscriptPage(ctx context.Context, p TranscriptPageParams) ([]TranscriptEntry, error) {
+// display view at its latest revision. The bool reports whether older items
+// remain past the page: the store is asked for one row beyond the limit, and
+// that extra row is dropped from the page.
+func (t *Transcripts) TranscriptPage(ctx context.Context, p TranscriptPageParams) ([]TranscriptEntry, bool, error) {
 	if p.Before < 0 || p.Limit < 0 {
-		return nil, errcode.New(errcode.InvalidArgument, "transcript page cursor and limit must not be negative")
+		return nil, false, errcode.New(errcode.InvalidArgument, "transcript page cursor and limit must not be negative")
 	}
 	limit := p.Limit
 	if limit <= 0 {
@@ -72,11 +74,16 @@ func (t *Transcripts) TranscriptPage(ctx context.Context, p TranscriptPageParams
 		limit = 500
 	}
 	if _, err := t.deps.Store.Snapshot(ctx, p.Session); err != nil {
-		return nil, transcriptSessionError(err)
+		return nil, false, transcriptSessionError(err)
 	}
-	items, err := t.deps.Store.Transcript(ctx, p.Session, p.Before, limit)
+	items, err := t.deps.Store.Transcript(ctx, p.Session, p.Before, limit+1)
 	if err != nil {
-		return nil, fmt.Errorf("read the transcript page: %w", err)
+		return nil, false, fmt.Errorf("read the transcript page: %w", err)
+	}
+	// The store returns oldest first, so the extra row is the first one.
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[1:]
 	}
 	// The store returns the page oldest first; the read model is newest first.
 	slices.Reverse(items)
@@ -85,17 +92,17 @@ func (t *Transcripts) TranscriptPage(ctx context.Context, p TranscriptPageParams
 	for i := range items {
 		entry, entryErr := t.entryWithView(ctx, p.Session, &items[i], locked)
 		if entryErr != nil {
-			return nil, entryErr
+			return nil, false, entryErr
 		}
 		entries = append(entries, entry)
 	}
-	return entries, nil
+	return entries, hasMore, nil
 }
 
 // TranscriptPageFor applies the Host API principal check before reading.
-func (t *Transcripts) TranscriptPageFor(ctx context.Context, principal string, p TranscriptPageParams) ([]TranscriptEntry, error) {
+func (t *Transcripts) TranscriptPageFor(ctx context.Context, principal string, p TranscriptPageParams) ([]TranscriptEntry, bool, error) {
 	if !IsLocalPrincipal(principal) {
-		return nil, errcode.New(errcode.PermissionDenied, "only local principals may read transcripts")
+		return nil, false, errcode.New(errcode.PermissionDenied, "only local principals may read transcripts")
 	}
 	return t.TranscriptPage(ctx, p)
 }

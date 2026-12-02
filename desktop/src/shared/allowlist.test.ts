@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
+import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { ALLOWED_RULES, checkRequest, methodOf, procedureOf } from "./allowlist";
 
@@ -41,6 +42,8 @@ describe("allowlist", () => {
       `${HOST}/Subscribe stream 1024`,
       "/fugue.transcript.v1.TranscriptService/TranscriptPage unary 512",
       "/fugue.transcript.v1.TranscriptService/TranscriptItem unary 512",
+      "/fugue.interaction.v1.InteractionService/ListPending unary 16",
+      "/fugue.interaction.v1.InteractionService/Answer unary 131072",
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -49,7 +52,7 @@ describe("allowlist", () => {
   });
 
   it("refuses every method of the listed services that is not itself listed", () => {
-    for (const service of [HostService, TranscriptService]) {
+    for (const service of [HostService, TranscriptService, InteractionService]) {
       for (const method of service.methods) {
         const listed = ALLOWED_RULES.some((r) => r.method === method);
         const verdict = checkRequest(procedureOf(method), method.methodKind === "unary" ? "unary" : "stream", 0);

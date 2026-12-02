@@ -118,7 +118,7 @@ func TestListSessionsAgainstARealHost(t *testing.T) {
 func TestTranscriptPageAgainstARealHost(t *testing.T) {
 	t.Parallel()
 	c := startRealHost(t)
-	_, err := c.TranscriptPage(testCtx(t), "no-such-session", 0, 0)
+	_, _, err := c.TranscriptPage(testCtx(t), "no-such-session", 0, 0)
 	if err == nil {
 		t.Fatal("a page for an unknown session succeeded")
 	}

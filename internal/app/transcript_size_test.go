@@ -101,7 +101,7 @@ func collectAllPages(t *testing.T, f *transcriptFixture) []TranscriptEntry {
 	before := int64(0)
 	pages := 0
 	for {
-		page, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession, Before: before})
+		page, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession, Before: before})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -242,7 +242,7 @@ func TestSecretsAreMaskedInPageItemSnapshotAndDeltaAndStoredPayloadIsOriginal(t 
 // assertMaskedReads checks the page and item reads hide both secrets.
 func assertMaskedReads(t *testing.T, f *transcriptFixture, token string) {
 	t.Helper()
-	page, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
+	page, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
 	if err != nil {
 		t.Fatal(err)
 	}

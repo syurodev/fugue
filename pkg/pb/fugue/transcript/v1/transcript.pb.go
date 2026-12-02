@@ -170,8 +170,12 @@ func (x *TranscriptPageRequest) GetLimit() uint32 {
 }
 
 type TranscriptPageResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*TranscriptEntry     `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Entries []*TranscriptEntry     `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// has_more is true when items older than the page remain, so a client pages
+	// on until it is false and never sends a request that comes back empty.
+	// Additive: clients that predate it ignore the field.
+	HasMore       bool `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -211,6 +215,13 @@ func (x *TranscriptPageResponse) GetEntries() []*TranscriptEntry {
 		return x.Entries
 	}
 	return nil
+}
+
+func (x *TranscriptPageResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
 }
 
 type TranscriptItemRequest struct {
@@ -1560,9 +1571,10 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12'\n" +
 	"\x0fbefore_sequence\x18\x02 \x01(\x03R\x0ebeforeSequence\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\rR\x05limit\"X\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\"s\n" +
 	"\x16TranscriptPageResponse\x12>\n" +
-	"\aentries\x18\x01 \x03(\v2$.fugue.transcript.v1.TranscriptEntryR\aentries\"O\n" +
+	"\aentries\x18\x01 \x03(\v2$.fugue.transcript.v1.TranscriptEntryR\aentries\x12\x19\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"O\n" +
 	"\x15TranscriptItemRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +

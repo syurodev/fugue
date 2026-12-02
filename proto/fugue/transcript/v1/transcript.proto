@@ -11,6 +11,10 @@ message TranscriptPageRequest {
 }
 message TranscriptPageResponse {
   repeated TranscriptEntry entries = 1;
+  // has_more is true when items older than the page remain, so a client pages
+  // on until it is false and never sends a request that comes back empty.
+  // Additive: clients that predate it ignore the field.
+  bool has_more = 2;
 }
 message TranscriptItemRequest {
   string session_id = 1;

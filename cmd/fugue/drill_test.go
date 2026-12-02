@@ -114,7 +114,7 @@ func drillResumeAndAssertRecovered(t *testing.T, build hostBuild, dataDir, fugue
 	if _, uErr := c.UnlockVault(ctx, []byte(cheapvault.MasterPassword)); uErr != nil {
 		t.Fatalf("UnlockVault after resume: %v", uErr)
 	}
-	page, err := c.TranscriptPage(ctx, sessionID, 0, 20)
+	page, _, err := c.TranscriptPage(ctx, sessionID, 0, 20)
 	if err != nil {
 		t.Fatalf("TranscriptPage after resume: %v", err)
 	}

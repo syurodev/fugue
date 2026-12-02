@@ -1,3 +1,4 @@
+import type { ApprovalItem, FrameData, TaskItem } from "./frameData";
 import type { NewPaneInput } from "./slotGridModel";
 import type { SessionItem, WorkspaceItem } from "./types";
 
@@ -117,15 +118,7 @@ export const SAMPLE_SESSION_SNIPPET = `export function windowBrowserOptions(
     : { frame: false };
 }`;
 
-export interface SampleApprovalItem {
-  readonly id: string;
-  readonly sessionTitle: string;
-  readonly command: string;
-  readonly detail: string;
-  readonly risk: "low" | "medium" | "high";
-}
-
-export const SAMPLE_APPROVALS: readonly SampleApprovalItem[] = [
+export const SAMPLE_APPROVALS: readonly ApprovalItem[] = [
   {
     id: "appr-1",
     sessionTitle: "Claude Sonnet · App Frame",
@@ -142,18 +135,20 @@ export const SAMPLE_APPROVALS: readonly SampleApprovalItem[] = [
   },
 ];
 
-export interface SampleTaskItem {
-  readonly id: string;
-  readonly key: string;
-  readonly title: string;
-  readonly done: boolean;
-  readonly status: "info" | "success" | "warning";
-  readonly badge: string;
-}
-
-export const SAMPLE_TASKS: readonly SampleTaskItem[] = [
+export const SAMPLE_TASKS: readonly TaskItem[] = [
   { id: "t-1", key: "E1-01", title: "Platform titlebar & IPC sender guard", done: true, status: "success", badge: "Done" },
   { id: "t-2", key: "E1-02", title: "Multi-window WindowManager + PortBroker isolation", done: true, status: "success", badge: "Done" },
   { id: "t-3", key: "E1-03", title: "Islands rail, collapsible sidebar & SlotGrid presets", done: false, status: "info", badge: "In progress" },
   { id: "t-4", key: "E1-04", title: "Light & Dark Playwright golden screenshots", done: false, status: "warning", badge: "Next" },
 ];
+
+/** The sample frame: the placeholder content until each module shows real host data. */
+export const SAMPLE_FRAME_DATA: FrameData = {
+  workspaces: SAMPLE_WORKSPACES,
+  sessions: SAMPLE_SESSIONS,
+  initialPanes: SAMPLE_INITIAL_PANES,
+  fillPanes: SAMPLE_FILL_PANES,
+  approvals: SAMPLE_APPROVALS,
+  tasks: SAMPLE_TASKS,
+  transcriptSnippet: SAMPLE_SESSION_SNIPPET,
+};

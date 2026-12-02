@@ -190,7 +190,7 @@ func (f *Fetcher) deliver(ctx context.Context, c *client.Client, r request) bool
 		sessions, err := c.ListSessions(ctx)
 		res = Result{Kind: ResultSessions, Sessions: sessions, Err: err}
 	case ResultPage:
-		items, err := c.TranscriptPage(ctx, r.session, r.before, PageLimit)
+		items, _, err := c.TranscriptPage(ctx, r.session, r.before, PageLimit)
 		res = Result{Kind: ResultPage, Session: r.session, Items: items, Older: r.before > 0, Err: err}
 	case ResultItem:
 		detail, err := c.TranscriptItem(ctx, r.session, r.itemID)

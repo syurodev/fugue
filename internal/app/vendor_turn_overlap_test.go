@@ -82,7 +82,7 @@ func (h *overlapHarness) finish(session, turn string) bool {
 	var found bool
 	var overlapped bool
 	awaitActor(h.t, func() bool {
-		entries, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: session, Limit: 500})
+		entries, _, err := h.f.service.TranscriptPage(h.t.Context(), TranscriptPageParams{Session: session, Limit: 500})
 		if err != nil {
 			return false
 		}

@@ -163,20 +163,21 @@ type TranscriptDetail struct {
 // TranscriptPage reads one page of a session's transcript, newest first
 // (transcript §6). Before zero reads the newest page; a positive Before reads
 // the page strictly older than that creation sequence. Limit zero uses the
-// host's default of 200 items.
-func (c *Client) TranscriptPage(ctx context.Context, sessionID string, before int64, limit uint32) ([]TranscriptItem, error) {
+// host's default of 200 items. The bool reports whether older items remain
+// past the page.
+func (c *Client) TranscriptPage(ctx context.Context, sessionID string, before int64, limit uint32) ([]TranscriptItem, bool, error) {
 	res, err := transcriptv1connect.NewTranscriptServiceClient(c.hc, c.base).TranscriptPage(ctx,
 		connect.NewRequest(&transcriptv1.TranscriptPageRequest{
 			SessionId: sessionID, BeforeSequence: before, Limit: limit,
 		}))
 	if err != nil {
-		return nil, fmt.Errorf("read the transcript page: %w", err)
+		return nil, false, fmt.Errorf("read the transcript page: %w", err)
 	}
 	out := make([]TranscriptItem, 0, len(res.Msg.GetEntries()))
 	for _, e := range res.Msg.GetEntries() {
 		out = append(out, itemFromProto(e))
 	}
-	return out, nil
+	return out, res.Msg.GetHasMore(), nil
 }
 
 // TranscriptItem reads one item at its latest revision with its full stored

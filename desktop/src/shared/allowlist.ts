@@ -7,6 +7,7 @@
 // another method adds it here, with its own request limit, in the same change.
 import type { DescMethod } from "@bufbuild/protobuf";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
+import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import type { CallKind } from "./protocol";
 
@@ -37,6 +38,11 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(TranscriptService.method.transcriptPage, "unary", 512),
   // A session id and an item id.
   rule(TranscriptService.method.transcriptItem, "unary", 512),
+  // ListPendingRequest has no fields.
+  rule(InteractionService.method.listPending, "unary", 16),
+  // A request id, an outcome and the answers: the host caps each answer's text
+  // at 16 KiB, so this leaves room for several answers and a secret value.
+  rule(InteractionService.method.answer, "unary", 128 * 1024),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

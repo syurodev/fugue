@@ -23,14 +23,14 @@ func runTranscriptPageRPCDefaultsTo200AndClampsAt500NewestFirst(t *testing.T, v 
 	t.Helper()
 	f := newTranscriptFixtureWithVault(t, v, nil)
 	recordPageItems(t, f, 600)
-	defaultPage, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
+	defaultPage, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
 	if err != nil || len(defaultPage) != 200 {
 		t.Fatalf("default page = %d entries, %v; want 200", len(defaultPage), err)
 	}
 	if defaultPage[0].ID != "item-000600" || defaultPage[199].ID != "item-000401" {
 		t.Fatalf("default page bounds = %q..%q; want newest first", defaultPage[0].ID, defaultPage[199].ID)
 	}
-	largePage, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession, Limit: 900})
+	largePage, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession, Limit: 900})
 	if err != nil || len(largePage) != 500 {
 		t.Fatalf("clamped page = %d entries, %v; want 500", len(largePage), err)
 	}
@@ -75,7 +75,7 @@ func TestTranscriptRPCsWhileVaultLockedReturnMetadataOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.vault.Lock()
-	page, err := f.service.TranscriptPageFor(t.Context(), string(KindApp), TranscriptPageParams{Session: testSession})
+	page, _, err := f.service.TranscriptPageFor(t.Context(), string(KindApp), TranscriptPageParams{Session: testSession})
 	if err != nil || len(page) != 1 || !page[0].ContentLocked || page[0].View.Text != "" {
 		t.Fatalf("locked page = %+v, %v; want metadata only", page, err)
 	}
@@ -83,7 +83,7 @@ func TestTranscriptRPCsWhileVaultLockedReturnMetadataOnly(t *testing.T) {
 	if err != nil || !detail.ContentLocked || len(detail.Content) != 0 || detail.View.Text != "" {
 		t.Fatalf("locked detail = %+v, %v; want metadata only", detail, err)
 	}
-	if _, err := f.service.TranscriptPageFor(t.Context(), adapterSession, TranscriptPageParams{Session: testSession}); errcode.CodeOf(err) != errcode.PermissionDenied {
+	if _, _, err := f.service.TranscriptPageFor(t.Context(), adapterSession, TranscriptPageParams{Session: testSession}); errcode.CodeOf(err) != errcode.PermissionDenied {
 		t.Fatalf("session principal page error = %v, want permission denied", err)
 	}
 	if _, err := f.service.TranscriptItemFor(t.Context(), "unknown", testSession, testItem); errcode.CodeOf(err) != errcode.PermissionDenied {
@@ -95,7 +95,7 @@ func runTranscriptRPCsDenyNonLocalPrincipal(t *testing.T, v *vault.Service) {
 	t.Helper()
 	f := newTranscriptFixtureWithVault(t, v, nil)
 	for _, principal := range []string{adapterSession, "unknown"} {
-		if _, err := f.service.TranscriptPageFor(t.Context(), principal, TranscriptPageParams{Session: testSession}); errcode.CodeOf(err) != errcode.PermissionDenied {
+		if _, _, err := f.service.TranscriptPageFor(t.Context(), principal, TranscriptPageParams{Session: testSession}); errcode.CodeOf(err) != errcode.PermissionDenied {
 			t.Fatalf("principal %q page error = %v, want permission denied", principal, err)
 		}
 		if _, err := f.service.TranscriptItemFor(t.Context(), principal, testSession, testItem); errcode.CodeOf(err) != errcode.PermissionDenied {
@@ -107,7 +107,7 @@ func runTranscriptRPCsDenyNonLocalPrincipal(t *testing.T, v *vault.Service) {
 func runUnknownTranscriptSessionAndItemAreTyped(t *testing.T, v *vault.Service) {
 	t.Helper()
 	f := newTranscriptFixtureWithVault(t, v, nil)
-	if _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: "unknown-session"}); errcode.CodeOf(err) != errcode.TranscriptSessionNotFound {
+	if _, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: "unknown-session"}); errcode.CodeOf(err) != errcode.TranscriptSessionNotFound {
 		t.Fatalf("unknown session page error = %v", err)
 	}
 	if _, err := f.service.TranscriptItem(t.Context(), testSession, "unknown-item"); errcode.CodeOf(err) != errcode.TranscriptItemNotFound {
@@ -143,7 +143,7 @@ func runVendorOriginTurnsAreGroupedAndAbsorbedNoticeStaysOnFugueTurn(t *testing.
 
 func assertVendorTurnOrigins(t *testing.T, f *transcriptFixture, vendorTurn string) {
 	t.Helper()
-	page, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
+	page, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
 	if err != nil || len(page) != 2 {
 		t.Fatalf("page = %+v, %v", page, err)
 	}

@@ -217,7 +217,7 @@ func TestFailureUXHeadlessHostNeverAutoApprovesOverARealHost(t *testing.T) {
 
 func assertLeadProposalUnanswered(t *testing.T, ctx context.Context, c *client.Client, leadID string) {
 	t.Helper()
-	page, err := c.TranscriptPage(ctx, leadID, 0, 100)
+	page, _, err := c.TranscriptPage(ctx, leadID, 0, 100)
 	if err != nil {
 		t.Fatalf("TranscriptPage: %v", err)
 	}

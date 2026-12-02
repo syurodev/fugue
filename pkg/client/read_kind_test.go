@@ -19,7 +19,7 @@ func TestUnknownItemKindKeepsItsWireValue(t *testing.T) {
 	const wireKind = transcriptv1.TranscriptKind(99)
 	socket := serveReadHost(t, &readHandler{itemKind: wireKind})
 	c := dialApp(t, socket)
-	items, err := c.TranscriptPage(ctx, "s1", 0, 0)
+	items, _, err := c.TranscriptPage(ctx, "s1", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,5 +41,25 @@ func TestUnknownItemKindKeepsItsWireValue(t *testing.T) {
 	}
 	if got := item.Kind; got != "99" {
 		t.Fatalf("topic item kind = %q, want the decimal wire value 99", got)
+	}
+}
+
+// TestTranscriptPageCarriesHasMore pins that the host's has_more reaches the
+// caller, and that a host that omits the field reads as false.
+func TestTranscriptPageCarriesHasMore(t *testing.T) {
+	t.Parallel()
+	ctx := testCtx(t)
+	for _, want := range []bool{true, false} {
+		socket := serveReadHost(t, &readHandler{page: &transcriptv1.TranscriptPageResponse{
+			Entries: []*transcriptv1.TranscriptEntry{{ItemId: "i1"}}, HasMore: want,
+		}})
+		c := dialApp(t, socket)
+		_, hasMore, err := c.TranscriptPage(ctx, "s1", 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hasMore != want {
+			t.Fatalf("has_more = %v, want %v", hasMore, want)
+		}
 	}
 }

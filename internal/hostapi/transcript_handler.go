@@ -47,13 +47,13 @@ func (h *transcriptHandler) TranscriptPage(ctx context.Context, req *connect.Req
 	if limit > 500 {
 		limit = 500
 	}
-	entries, err := svc.TranscriptPageFor(ctx, principal, app.TranscriptPageParams{
+	entries, hasMore, err := svc.TranscriptPageFor(ctx, principal, app.TranscriptPageParams{
 		Session: req.Msg.SessionId, Before: req.Msg.BeforeSequence, Limit: int(limit),
 	})
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
-	response := &transcriptv1.TranscriptPageResponse{}
+	response := &transcriptv1.TranscriptPageResponse{HasMore: hasMore}
 	for i := range entries {
 		response.Entries = append(response.Entries, protoTranscriptEntry(&entries[i]))
 	}
