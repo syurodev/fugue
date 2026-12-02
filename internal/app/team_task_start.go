@@ -129,6 +129,11 @@ func (d *teamDispatcher) candidateAccountsForLaunch(ctx context.Context, launch 
 		return []string{launch.req.AccountID}, nil
 	}
 	prefer, exclude := "", ""
+	if launch.spec.Profile != nil {
+		// The role's approved account (DA-E07) leads the preference order; the
+		// picker still skips it when it is no longer eligible.
+		prefer = launch.spec.Profile.Account
+	}
 	if launch.retry.prevCode == string(vendor.FailureQuota) {
 		prefer, exclude = launch.retry.toAccount, launch.retry.fromAccount
 	}

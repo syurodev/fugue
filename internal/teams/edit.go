@@ -35,9 +35,9 @@ type TaskBudgetEdit struct {
 	Budget TaskBudget `json:"budget"`
 }
 
-// AccountEdit assigns an account to a role. Stage A assigns no accounts to
-// roles, so decoding accepts the field and validation refuses it with a
-// typed error (accepted deviation, F11.2b row notes).
+// AccountEdit assigns an account to a role (DA-E07). The host validates the
+// role against the decided plan and the account against the vendor the role
+// resolves to; the assignment travels as the task profile's account.
 type AccountEdit struct {
 	Role    string `json:"role"`
 	Account string `json:"account"`
@@ -93,14 +93,11 @@ func validateEditBounds(edit *EditSet) error {
 
 // ApplyEdits applies a decoded edit document to the proposed plan and returns
 // the edited plan for the caller to re-validate with ValidateProposal (F11.1
-// rules against the role catalog). Role edits of resolved roles become per-task
+// rules against the role catalog). Account assignments are checked with accounts. Role edits of resolved roles become per-task
 // profile overrides (§4), the only channel the task contract has for the
 // model a task runs; new roles become proposal entries the added tasks may
 // reference. An empty document returns the plan unchanged.
-func ApplyEdits(edit *EditSet, input *ProposalInput, catalog []Role) (*ProposalInput, error) {
-	if len(edit.Accounts) > 0 {
-		return nil, &ValidationError{Field: "edits.accounts", Detail: "accounts are not assigned to roles yet", Reason: ErrAccountsUnassigned}
-	}
+func ApplyEdits(edit *EditSet, input *ProposalInput, catalog []Role, accounts AccountResolver) (*ProposalInput, error) {
 	edited := cloneProposalInput(input)
 	resolved := resolvedRoles(input, catalog)
 	profiles, newRoles, err := ValidateRoleEdits(edit.Roles, resolved)
@@ -121,6 +118,9 @@ func ApplyEdits(edit *EditSet, input *ProposalInput, catalog []Role) (*ProposalI
 	applyTaskRemovals(edit.RemoveTasks, edited)
 	edited.Tasks = append(edited.Tasks, cloneTasks(edit.AddTasks)...)
 	applyProfileOverrides(profiles, edited)
+	if err := applyAccountAssignments(edit.Accounts, accounts, resolved, profiles, newRoles, edited); err != nil {
+		return nil, err
+	}
 	return edited, nil
 }
 

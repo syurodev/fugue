@@ -192,6 +192,14 @@ func protoTeamView(v *app.TeamView) *tasksv1.TeamView {
 		Tasks:            make([]*tasksv1.TaskNode, 0, len(v.Tasks)),
 		DiffText:         v.DiffText,
 		DiffTruncated:    v.DiffTruncated,
+		TotalUsage:       protoUsage(&v.TotalUsage),
+	}
+	for i := range v.EstimatedUsage {
+		e := &v.EstimatedUsage[i]
+		out.EstimatedUsage = append(out.EstimatedUsage, &tasksv1.AccountUsageEstimate{
+			Vendor: e.Vendor, AccountId: e.AccountID, EstimatedQuotaFraction: e.EstimatedQuotaFraction,
+			NearQuota: e.NearQuota, EstimatedCostMinor: e.EstimatedCostMinor, Currency: e.Currency,
+		})
 	}
 	if v.Budget != nil {
 		out.Budget = &tasksv1.TeamBudget{
@@ -205,8 +213,31 @@ func protoTeamView(v *app.TeamView) *tasksv1.TeamView {
 	return out
 }
 
+func protoUsage(u *app.UsageView) *tasksv1.UsageMetrics {
+	return &tasksv1.UsageMetrics{
+		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CachedTokens: u.CachedTokens,
+		CostMinor: u.CostMinor, Currency: u.Currency,
+	}
+}
+
+func protoTimestampMs(ms int64) *timestamppb.Timestamp {
+	if ms <= 0 {
+		return nil
+	}
+	return timestamppb.New(time.UnixMilli(ms).UTC())
+}
+
 func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
+	tools := make([]*tasksv1.ToolUsage, 0, len(n.Tools))
+	for i := range n.Tools {
+		tools = append(tools, &tasksv1.ToolUsage{Name: n.Tools[i].Name, Kind: n.Tools[i].Kind, Calls: n.Tools[i].Calls})
+	}
 	return &tasksv1.TaskNode{
+		Usage:          protoUsage(&n.Usage),
+		Tools:          tools,
+		StartedAt:      protoTimestampMs(n.StartedAt),
+		EndedAt:        protoTimestampMs(n.EndedAt),
+		Name:           n.Name,
 		TaskId:         n.TaskID,
 		ParentTaskId:   n.ParentTaskID,
 		RetryOf:        n.RetryOf,

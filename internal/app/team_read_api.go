@@ -64,6 +64,13 @@ type TaskNodeView struct {
 	DependsOn      []string
 	LastChannelSeq int64
 	ElapsedMs      int64
+	// Usage, Tools, StartedAt and EndedAt are metadata only and served while
+	// the vault is locked; Name derives from the goal and is sealed with it.
+	Usage     UsageView
+	Tools     []ToolUsageView
+	StartedAt int64
+	EndedAt   int64
+	Name      string
 }
 
 // TeamView is the full read model of one team (§5.3).
@@ -77,6 +84,8 @@ type TeamView struct {
 	Tasks            []TaskNodeView
 	DiffText         string
 	DiffTruncated    bool
+	EstimatedUsage   []AccountUsageEstimateView
+	TotalUsage       UsageView
 }
 
 // SetTeamServices wires the team task recovery and interaction services for
@@ -144,6 +153,9 @@ func (s *TasksService) GetTeam(ctx context.Context, teamID, diffTaskID string) (
 		s.populateTeamDiff(&view, &rec, tasks, diffTaskID, ctx)
 	}
 	_ = roleProfiles
+	if err := s.attachTaskMetrics(ctx, teamID, &view, tasks); err != nil {
+		return TeamView{}, err
+	}
 	return view, nil
 }
 
@@ -179,6 +191,7 @@ func clearSealedTeamView(view *TeamView) {
 	for i := range view.Tasks {
 		view.Tasks[i].Goal = ""
 		view.Tasks[i].WriteScope = nil
+		view.Tasks[i].Name = ""
 	}
 }
 
@@ -283,6 +296,7 @@ func (s *TasksService) buildTaskNode(
 	var spec teams.ProtectedTaskContent
 	if json.Unmarshal(raw, &spec) == nil {
 		node.Goal = spec.Goal
+		node.Name = taskName(spec.Goal)
 		node.WriteScope = slices.Clone(spec.WriteScope)
 		if node.Vendor == "" && spec.Profile != nil {
 			node.Vendor = string(spec.Profile.Vendor)

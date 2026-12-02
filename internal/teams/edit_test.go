@@ -72,7 +72,7 @@ func TestDecodeEditSetRoundTripAndRefusals(t *testing.T) {
 func TestApplyEditsChangesTheRoleModel(t *testing.T) {
 	t.Parallel()
 	edit := &EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Model: editTestModelEdited}}}
-	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog())
+	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog(), nil)
 	if err != nil {
 		t.Fatalf("ApplyEdits: %v", err)
 	}
@@ -93,28 +93,28 @@ func TestApplyEditsChangesTheRoleModel(t *testing.T) {
 func TestApplyEditsRefusals(t *testing.T) {
 	t.Parallel()
 	plan, catalog := editTestPlan(), editTestCatalog()
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Accounts: []AccountEdit{{Role: editTestResearchRole, Account: "a"}}}, plan, catalog); !errors.Is(err, ErrAccountsUnassigned) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Accounts: []AccountEdit{{Role: editTestResearchRole, Account: "a"}}}, plan, catalog, nil); !errors.Is(err, ErrAccountsUnassigned) {
 		t.Fatalf("accounts error = %v, want ErrAccountsUnassigned", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Permission: PermissionWrite}}}, plan, catalog); !errors.Is(err, ErrPermissionImmutable) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Permission: PermissionWrite}}}, plan, catalog, nil); !errors.Is(err, ErrPermissionImmutable) {
 		t.Fatalf("permission error = %v, want ErrPermissionImmutable", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Vendor: "nope"}}}, plan, catalog); !errors.Is(err, ErrInvalidCatalog) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Vendor: "nope"}}}, plan, catalog, nil); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("vendor error = %v, want ErrInvalidCatalog", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Model: "-flag"}}}, plan, catalog); !errors.Is(err, ErrInvalidCatalog) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Model: "-flag"}}}, plan, catalog, nil); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("model error = %v, want ErrInvalidCatalog", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Effort: "sideways"}}}, plan, catalog); !errors.Is(err, ErrInvalidCatalog) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: editTestResearchRole, Effort: "sideways"}}}, plan, catalog, nil); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("effort error = %v, want ErrInvalidCatalog", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, TaskBudgets: []TaskBudgetEdit{{TaskID: "gone", Budget: TaskBudget{MaxTurns: 1}}}}, plan, catalog); !errors.Is(err, ErrMissingDependency) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, TaskBudgets: []TaskBudgetEdit{{TaskID: "gone", Budget: TaskBudget{MaxTurns: 1}}}}, plan, catalog, nil); !errors.Is(err, ErrMissingDependency) {
 		t.Fatalf("budget target error = %v, want ErrMissingDependency", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, TaskBudgets: []TaskBudgetEdit{{TaskID: "", Budget: TaskBudget{}}}}, plan, catalog); !errors.Is(err, ErrInvalidSpec) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, TaskBudgets: []TaskBudgetEdit{{TaskID: "", Budget: TaskBudget{}}}}, plan, catalog, nil); !errors.Is(err, ErrInvalidSpec) {
 		t.Fatalf("empty budget ID error = %v, want ErrInvalidSpec", err)
 	}
-	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: "UPPER"}}}, plan, catalog); !errors.Is(err, ErrInvalidCatalog) {
+	if _, err := ApplyEdits(&EditSet{Version: EditSetVersion, Roles: []RoleEdit{{Name: "UPPER"}}}, plan, catalog, nil); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("bad new role name error = %v, want ErrInvalidCatalog", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestApplyEditsAddsAndRemovesTasks(t *testing.T) {
 		},
 		TaskBudgets: []TaskBudgetEdit{{TaskID: editTestRootTask, Budget: TaskBudget{MaxTurns: 7}}},
 	}
-	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog())
+	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog(), nil)
 	if err != nil {
 		t.Fatalf("ApplyEdits: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestApplyEditsNewRoleEntry(t *testing.T) {
 			{ID: "w", ParentTaskID: editTestRootTask, TeamRole: RoleMember, Role: editTestWriterRole, Goal: "write", WriteScope: []string{"docs/w.md"}, Deliverable: DeliverableReport},
 		},
 	}
-	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog())
+	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog(), nil)
 	if err != nil {
 		t.Fatalf("ApplyEdits: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestValidateBudgetErrors(t *testing.T) {
 		Version:    EditSetVersion,
 		TeamBudget: &TeamBudget{MaxAgents: 18, MaxDurationSeconds: 7200},
 	}
-	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog())
+	edited, err := ApplyEdits(edit, editTestPlan(), editTestCatalog(), nil)
 	if err != nil {
 		t.Fatalf("ApplyEdits(TeamBudget): %v", err)
 	}
@@ -195,7 +195,7 @@ func TestValidateBudgetErrors(t *testing.T) {
 		t.Fatalf("edited budget = %+v", edited.Budget)
 	}
 	bad := &EditSet{Version: EditSetVersion, TeamBudget: &TeamBudget{MaxAgents: MaxTeamBudgetAgents + 1}}
-	if _, err := ApplyEdits(bad, editTestPlan(), editTestCatalog()); !errors.Is(err, ErrInvalidSpec) {
+	if _, err := ApplyEdits(bad, editTestPlan(), editTestCatalog(), nil); !errors.Is(err, ErrInvalidSpec) {
 		t.Fatalf("bad TeamBudget error = %v, want ErrInvalidSpec", err)
 	}
 }

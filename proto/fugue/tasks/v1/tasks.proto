@@ -7,7 +7,8 @@ import "google/protobuf/timestamp.proto";
 // ChannelLine is one line of a team's channel (host-api §5.3, orchestration
 // §6.7). It carries the metadata of the projection and the content opened
 // from the sealed source payload; a locked vault never serves content, so
-// PageChannel refuses instead. attempt is the retry attempt of the task the
+// PageChannel refuses instead. kind also carries the team-events kinds
+// "retry", "rate_limit", "error" and "tool_call". attempt is the retry attempt of the task the
 // line's source event names.
 message ChannelLine {
   int64 channel_seq = 1;
@@ -81,8 +82,41 @@ message TeamBudget {
   int64 max_duration_seconds = 2;
 }
 
+// UsageMetrics is the metadata-only token and cost usage of a task or team.
+// cost_minor is integer minor units of currency (ISO-4217); both are zero or
+// empty for subscription accounts that report no price.
+message UsageMetrics {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cached_tokens = 3;
+  int64 cost_minor = 4;
+  string currency = 5;
+}
+
+// ToolUsage counts one tool or MCP tool the task called. name is the
+// normalized tool name only, never arguments, paths or secrets; kind is
+// "builtin" or "mcp".
+message ToolUsage {
+  string name = 1;
+  string kind = 2;
+  uint32 calls = 3;
+}
+
+// AccountUsageEstimate is the host's estimate of what the proposal's roles
+// would draw from one vendor account (DA-E07). estimated_quota_fraction is in
+// [0, 1] and 0 when the vendor reports no quota; near_quota is true when the
+// account is approaching or past the host quota_gate.
+message AccountUsageEstimate {
+  string vendor = 1;
+  string account_id = 2;
+  double estimated_quota_fraction = 3;
+  bool near_quota = 4;
+  int64 estimated_cost_minor = 5;
+  string currency = 6;
+}
+
 // TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
-// sealed fields (goal, write_scope) are omitted.
+// sealed fields (goal, write_scope, name) are omitted.
 message TaskNode {
   string task_id = 1;
   string parent_task_id = 2;
@@ -101,6 +135,11 @@ message TaskNode {
   repeated string depends_on = 15;
   int64 last_channel_seq = 16;
   int64 elapsed_ms = 17;
+  UsageMetrics usage = 18;
+  repeated ToolUsage tools = 19;
+  google.protobuf.Timestamp started_at = 20;
+  google.protobuf.Timestamp ended_at = 21;
+  string name = 22;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -115,6 +154,8 @@ message TeamView {
   repeated TaskNode tasks = 7;
   string diff_text = 8;
   bool diff_truncated = 9;
+  repeated AccountUsageEstimate estimated_usage = 10;
+  UsageMetrics total_usage = 11;
 }
 
 message ListTeamsRequest {
