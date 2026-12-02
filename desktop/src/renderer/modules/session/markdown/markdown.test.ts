@@ -57,7 +57,7 @@ describe("links", () => {
 });
 
 describe("images", () => {
-  it("shows an https image lazily, without a referrer", () => {
+  it("shows a public https image lazily, without a referrer", () => {
     const html = render("![diagram](https://example.test/p.png)");
     expect(html).toContain("<img");
     expect(html).toContain('src="https://example.test/p.png"');
@@ -66,12 +66,25 @@ describe("images", () => {
     expect(html).toContain('alt="diagram"');
   });
 
-  it.each(["http://example.test/p.png", "data:image/png;base64,AAAA", "file:///tmp/p.png", "javascript:alert(1)", "/local.png"])(
-    "never shows an image from %s",
-    (src) => {
-      expect(render(`![alt text](${src})`)).not.toContain("<img");
-    },
-  );
+  it.each([
+    "http://example.test/p.png",
+    "data:image/png;base64,AAAA",
+    "javascript:alert(1)",
+    "https://192.168.1.1/p.png",
+    "https://[::1]/p.png",
+    "https://localhost/p.png",
+    "https://169.254.169.254/latest",
+    "https://user:pass@example.test/p.png",
+    "/local.png",
+    "./local.png",
+    "a.png",
+    "~/a.png",
+    "file:///tmp/p.png",
+  ])("shows alt text and never renders an img tag for %s", (src) => {
+    const html = render(`![alt text](${src})`);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("alt text");
+  });
 });
 
 describe("raw HTML", () => {

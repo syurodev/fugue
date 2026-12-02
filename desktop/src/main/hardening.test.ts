@@ -174,14 +174,20 @@ describe("session hardening", () => {
     hardenSession(f.session);
     expect(f.cancelled(url)).toBe(true);
   });
-  it("lets an https image through, and nothing else over https", () => {
+  it("lets a public https image through, cancels private/loopback https images, and blocks non-image https", () => {
     const f = fakeSession();
     hardenSession(f.session);
     expect(f.cancelled("https://example.com/p.png", "image")).toBe(false);
+    expect(f.cancelled("https://1.1.1.1/p.png", "image")).toBe(false);
     for (const type of ["script", "xhr", "mainFrame", "subFrame", "stylesheet", "font", "media", "other"])
       expect(f.cancelled("https://example.com/p.png", type)).toBe(true);
     expect(f.cancelled("http://example.com/p.png", "image")).toBe(true);
     expect(isAllowedRequestUrl("https://example.com/p.png", "image")).toBe(true);
+
+    for (const privateUrl of ["https://192.168.1.1/p.png", "https://[::1]/p.png", "https://localhost/p.png", "https://2130706433/p.png"]) {
+      expect(f.cancelled(privateUrl, "image")).toBe(true);
+      expect(isAllowedRequestUrl(privateUrl, "image")).toBe(false);
+    }
   });
   it.each(["app://app/", "app://app/assets/index.js", "data:image/png;base64,AAAA", "blob:app://app/1", "devtools://devtools/bundled/x.js"])(
     "lets %s through",
