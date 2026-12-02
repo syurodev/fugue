@@ -11,6 +11,8 @@ function setup() {
     interactionsResynced: vi.fn(),
     vendorSessionsChanged: vi.fn(),
     workspacesChanged: vi.fn(),
+    vaultChanged: vi.fn(),
+    secretsChanged: vi.fn(),
     decodeFailed: vi.fn(),
   };
   return { store, hooks, route: (update: TopicUpdate) => routeTopicUpdate(update, store, hooks) };
@@ -85,6 +87,17 @@ describe("routeTopicUpdate", () => {
     route(event(transcriptTopic("s1"), 1, "transcript.item", new Uint8Array([0xff, 0xff, 0xff])));
     expect(hooks.decodeFailed).toHaveBeenCalledTimes(2);
     expect(store.getState().interactions.items).toEqual([]);
+  });
+
+  it("tells the owner the vault and secrets topics spoke without decoding their payloads", () => {
+    const { hooks, route } = setup();
+    route(snapshot("vault", 1, new TextEncoder().encode('{"state":"locked"}')));
+    route(event("vault", 2, "vault.changed", new Uint8Array([0xff])));
+    route(event("secrets", 3, "secret.put", new Uint8Array([0xff])));
+    route({ kind: "resync", topic: "secrets" });
+    expect(hooks.vaultChanged).toHaveBeenCalledTimes(2);
+    expect(hooks.secretsChanged).toHaveBeenCalledTimes(2);
+    expect(hooks.decodeFailed).not.toHaveBeenCalled();
   });
 
   it("ignores topics and event types it does not read", () => {

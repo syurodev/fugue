@@ -35,7 +35,7 @@ describe("allowlist", () => {
   });
 
   it("refuses services that are not listed", () => {
-    expect(checkRequest("/fugue.vault.v1.VaultService/Unlock", "unary", 0)).toBe("not_allowlisted");
+    expect(checkRequest("/fugue.vault.v1.OtherService/Unlock", "unary", 0)).toBe("not_allowlisted");
     expect(checkRequest("/other.Service/Method", "unary", 0)).toBe("not_allowlisted");
     expect(checkRequest("", "unary", 0)).toBe("not_allowlisted");
     expect(checkRequest(`${HOST}/hoststatus`, "unary", 0)).toBe("not_allowlisted");
@@ -62,7 +62,13 @@ describe("allowlist", () => {
       "/fugue.interaction.v1.InteractionService/ListPending unary 16",
       `/fugue.interaction.v1.InteractionService/Answer unary ${INTERACTION_REQUEST_MAX_BYTES}`,
       `/fugue.secrets.v1.SecretService/ListSecrets unary ${SECRET_REQUEST_MAX_BYTES}`,
+      `/fugue.secrets.v1.SecretService/PutSecret unary ${SECRET_REQUEST_MAX_BYTES}`,
+      `/fugue.secrets.v1.SecretService/DeleteSecret unary ${SECRET_REQUEST_MAX_BYTES}`,
       `/fugue.vault.v1.VaultService/GetStatus unary ${VAULT_REQUEST_MAX_BYTES}`,
+      `/fugue.vault.v1.VaultService/Setup unary ${VAULT_REQUEST_MAX_BYTES}`,
+      `/fugue.vault.v1.VaultService/Unlock unary ${VAULT_REQUEST_MAX_BYTES}`,
+      `/fugue.vault.v1.VaultService/UnlockWithRecovery unary ${VAULT_REQUEST_MAX_BYTES}`,
+      `/fugue.vault.v1.VaultService/Lock unary ${VAULT_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ListSessions unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ProbeVendors unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ListVendorModels unary ${VENDOR_REQUEST_MAX_BYTES}`,
@@ -100,6 +106,19 @@ describe("allowlist", () => {
     const send = "/fugue.vendors.v1.VendorService/Send";
     expect(checkRequest(send, "unary", VENDOR_INPUT_MAX_BYTES)).toBeNull();
     expect(checkRequest("/fugue.vendors.v1.VendorService/StartSession", "unary", VENDOR_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+  });
+
+  it.each([
+    ["/fugue.vault.v1.VaultService/Setup", VAULT_REQUEST_MAX_BYTES],
+    ["/fugue.vault.v1.VaultService/Unlock", VAULT_REQUEST_MAX_BYTES],
+    ["/fugue.vault.v1.VaultService/UnlockWithRecovery", VAULT_REQUEST_MAX_BYTES],
+    ["/fugue.vault.v1.VaultService/Lock", VAULT_REQUEST_MAX_BYTES],
+    ["/fugue.secrets.v1.SecretService/PutSecret", SECRET_REQUEST_MAX_BYTES],
+    ["/fugue.secrets.v1.SecretService/DeleteSecret", SECRET_REQUEST_MAX_BYTES],
+  ])("caps %s at the host's read cap (FUG-146)", (path, cap) => {
+    expect(checkRequest(path, "unary", cap)).toBeNull();
+    expect(checkRequest(path, "unary", cap + 1)).toBe("request_too_large");
+    expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
   });
 
   it("limits the app state requests to the host's read cap: a 64 KiB layout fits, one byte over the cap does not", () => {

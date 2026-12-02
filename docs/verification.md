@@ -157,3 +157,15 @@ exists on `main` (`V-05`).
   `TestHAE13SubmitLoginCodeInvalidInputRefusedBeforeWrite`, `TestHAE13SubmitLoginCodeAbsentFromLogsErrorsAndEvents`,
   `TestSubmitLoginCodeValidationAndPrincipal`, `TestAccountsClientMethodsOverRealSocket`.
 - `DA-E18` (`desktop-app §10`): Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149).
+
+## FUG-146 vault and secret store evidence (Electron)
+
+- `DA-E17` (`desktop-app §10`, §5.6, `INV-09`): `desktop/src/renderer/data/vault.integration.test.ts` (setup, unlock,
+  recovery unlock and lock over the fake host; typed failures from public codes; put and delete with command ids; plaintext
+  bytes zeroed on success and failure; `vault` and `secrets` topics mark the reads stale),
+  `desktop/src/renderer/modules/vault/SecretStore.test.ts` (metadata listed while locked under the locked banner with Add,
+  Replace and Delete disabled; fail closed for `not_configured` and `unknown`; no reveal or copy control),
+  `desktop/src/renderer/modules/vault/vaultHelpers.test.ts`, `desktop/src/shared/allowlist.test.ts` (every vault and secret
+  method with the host's read cap), `desktop/e2e/vault-secrets.spec.ts` (setup with the once-only recovery key, locked and
+  unlocked flows, add, replace and delete with the value cleared on send; light and dark at 100% and 125%).
+  Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.

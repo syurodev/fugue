@@ -43,4 +43,14 @@ export {
 } from "./inboxResources";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";
+export {
+  classifyVaultError,
+  type PutSecretInput,
+  type StoredSecretVM,
+  VaultFailure,
+  type VaultFailureKind,
+  type VaultPhase,
+  type VaultStateVM,
+} from "./vaultActions";
+export { useDeleteSecret, usePutSecret, useStoredSecrets, useVaultLock, useVaultSetup, useVaultState, useVaultUnlock } from "./vaultHooks";
 export { claimWindow, createWindowLayoutStore, LAYOUT_SAVE_DELAY_MS, MAX_SAVED_WINDOWS, type WindowLayoutStore, type WindowLocks } from "./windowLayout";

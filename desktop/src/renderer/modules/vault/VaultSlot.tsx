@@ -1,46 +1,99 @@
-import { KeyRound } from "lucide-react";
-import { Badge, PanelCard, SlotContainer } from "../../../kit";
+import { KeyRound, Lock } from "lucide-react";
+import { useState } from "react";
+import { Badge, Banner, Button, PanelCard, SlotContainer } from "../../../kit";
+import type { VaultFailure } from "../../data";
+import { useStoredSecrets, useVaultLock, useVaultState, useWorkspaces, type VaultPhase } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
+import { RecoveryKeyPanel } from "./RecoveryKeyPanel";
+import { SecretStore } from "./SecretStore";
+import { VaultSetupForm, VaultUnlockForm } from "./VaultGate";
+import { canMutateSecrets, vaultFailureMessage } from "./vaultHelpers";
 
-function VaultBody() {
+const PHASE_BADGE: Record<VaultPhase, { readonly label: string; readonly status: "success" | "warning" | "danger" }> = {
+  unlocked: { label: "Unlocked", status: "success" },
+  locked: { label: "Locked", status: "warning" },
+  not_configured: { label: "Not set up", status: "warning" },
+  unknown: { label: "Unknown", status: "danger" },
+};
+
+function StatusCard({ phase, onLock, locking, lockError }: { phase: VaultPhase; onLock: () => void; locking: boolean; lockError: VaultFailure | null }) {
+  const badge = PHASE_BADGE[phase];
   return (
-    <div className="flex flex-col gap-5">
-      <PanelCard>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <KeyRound className="size-[var(--icon-md)] text-status-success" strokeWidth={1.5} aria-hidden />
-            <div className="flex flex-col">
-              <span className="text-label text-fg">Host Vault Unlocked</span>
-              <span className="text-small text-fg-muted">Scoped credentials stay in the local host daemon</span>
-            </div>
+    <PanelCard>
+      <div className="flex items-center justify-between gap-md">
+        <div className="flex items-center gap-md">
+          <KeyRound className="size-[var(--icon-md)] text-icon-muted" strokeWidth={1.5} aria-hidden />
+          <div className="flex flex-col">
+            <span className="text-label text-fg">Host vault</span>
+            <span className="text-small text-fg-muted">Secrets stay encrypted in the local host</span>
           </div>
-          <Badge variant="status" status="success">
-            Unlocked
+        </div>
+        <div className="flex items-center gap-md">
+          <Badge variant="status" status={badge.status}>
+            {badge.label}
           </Badge>
+          {phase === "unlocked" ? (
+            <Button
+              size="sm"
+              variant="bordered"
+              busy={locking}
+              icon={<Lock className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+              onClick={onLock}
+            >
+              Lock vault
+            </Button>
+          ) : null}
         </div>
-      </PanelCard>
-
-      <PanelCard title="Stored secrets (2)">
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between py-1 text-small text-fg-muted">
-            <span className="font-mono text-code-small text-fg">ANTHROPIC_API_KEY</span>
-            <Badge code>scoped · dev</Badge>
-          </div>
-          <div className="flex items-center justify-between py-1 text-small text-fg-muted">
-            <span className="font-mono text-code-small text-fg">GITHUB_TOKEN</span>
-            <Badge code>scoped · all</Badge>
-          </div>
-        </div>
-      </PanelCard>
-    </div>
+      </div>
+      {lockError ? (
+        <p role="alert" className="pt-sm text-small text-status-danger">
+          {vaultFailureMessage(lockError)}
+        </p>
+      ) : null}
+    </PanelCard>
   );
 }
 
-export function VaultSlot(_props: SlotProps) {
+export function VaultSlot({ pane }: SlotProps) {
   const chrome = useSlotChrome();
+  const vault = useVaultState();
+  const secrets = useStoredSecrets();
+  const workspaces = useWorkspaces();
+  const lock = useVaultLock();
+  const [recoveryKey, setRecoveryKey] = useState<Uint8Array | null>(null);
+  const [lockError, setLockError] = useState<VaultFailure | null>(null);
+
+  const { phase } = vault.state;
+  const workspaceId = pane.workspaceId ?? "";
+  const workspaceName = workspaces.data?.find((w) => w.id === workspaceId)?.name ?? "";
+
+  const doLock = async () => {
+    setLockError(null);
+    try {
+      await lock.mutateAsync();
+    } catch (error) {
+      setLockError(error as VaultFailure);
+    }
+  };
+
   return (
     <SlotContainer chrome={chrome} layout="full">
-      <VaultBody />
+      <div data-part="vault-slot" className="flex flex-col gap-lg">
+        {recoveryKey ? (
+          <RecoveryKeyPanel recoveryKey={recoveryKey} onDone={() => setRecoveryKey(null)} />
+        ) : (
+          <>
+            {vault.failed ? <Banner kind="danger" message="Could not read the vault status." actionLabel="Retry" onAction={vault.refetch} /> : null}
+            {phase === "not_configured" ? <VaultSetupForm onRecoveryKey={setRecoveryKey} /> : null}
+            {phase === "locked" ? <VaultUnlockForm retryAfterSeconds={vault.state.retryAfterSeconds} /> : null}
+            {phase === "unlocked" || phase === "unknown" ? (
+              <StatusCard phase={phase} onLock={() => void doLock()} locking={lock.isPending} lockError={lockError} />
+            ) : null}
+            {secrets.failed ? <Banner kind="danger" message="Could not read the secret list." actionLabel="Retry" onAction={secrets.refetch} /> : null}
+            <SecretStore phase={phase} secrets={secrets.secrets} workspaceId={workspaceId} workspaceName={workspaceName} mutable={canMutateSecrets(phase)} />
+          </>
+        )}
+      </div>
     </SlotContainer>
   );
 }

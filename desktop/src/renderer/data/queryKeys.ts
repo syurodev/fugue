@@ -8,6 +8,8 @@ export const queryKeys = {
   vendorProbes: ["vendors", "probes"] as const,
   vendorSessions: ["vendors", "sessions"] as const,
   vendorModels: (vendor: string, account: string) => ["vendors", "models", vendor, account] as const,
+  vaultStatus: ["vault", "status"] as const,
+  secrets: ["secrets", "list"] as const,
   workspaces: ["workspaces", "list"] as const,
   workspace: (id: string) => ["workspaces", "one", id] as const,
 };

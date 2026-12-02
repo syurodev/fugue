@@ -10,6 +10,8 @@ const AppFramePreview = lazy(() => import("./preview/AppFrameWithHost").then((mo
 const HostFramePreview = lazy(() => import("./preview/HostFramePreview").then((mod) => ({ default: mod.HostFramePreview })));
 const InboxPreview = lazy(() => import("./preview/inboxPreview").then((mod) => ({ default: mod.InboxPreview })));
 
+const VaultPreview = lazy(() => import("./preview/vaultPreview").then((mod) => ({ default: mod.VaultPreview })));
+
 const root = document.getElementById("root");
 if (!root) throw new Error("the page has no #root element");
 
@@ -19,6 +21,7 @@ const isAppFramePreview = searchParams.has("app-frame");
 const isHostFramePreview = searchParams.has("app-host");
 const isInboxPreview = searchParams.has("inbox-preview");
 const isSessionPreview = searchParams.has("session-preview");
+const isVaultPreview = searchParams.has("vault-preview");
 
 createRoot(root).render(
   <StrictMode>
@@ -41,6 +44,10 @@ createRoot(root).render(
     ) : isInboxPreview ? (
       <Suspense fallback={null}>
         <InboxPreview />
+      </Suspense>
+    ) : isVaultPreview ? (
+      <Suspense fallback={null}>
+        <VaultPreview />
       </Suspense>
     ) : (
       <App connection={connectToHost()} />
