@@ -224,11 +224,19 @@ func TestChannelRetryAttemptsShareOneThread(t *testing.T) {
 			inThread++
 		}
 	}
-	// a's assigned line, its failure line, the attempt-open line of the
-	// supersede, the retry assignment and the retry question share one
-	// thread; TaskStarted makes no line (§6.7).
-	if inThread != 5 {
-		t.Fatalf("thread %q holds %d lines, want 5", root, inThread)
+	// a's assigned line, its failed and error lines, the attempt-open and
+	// retry lines of the supersede, the retry assignment and the retry
+	// question share one thread; TaskStarted makes no line (§6.7).
+	if inThread != 7 {
+		t.Fatalf("thread %q holds %d lines, want 7", root, inThread)
+	}
+	for _, kind := range []string{ChannelKindError, ChannelKindRetry} {
+		if findChannelLine(rows, kind) == nil {
+			t.Fatalf("no %s line in the retry thread", kind)
+		}
+	}
+	if findChannelLine(rows, ChannelKindRateLimit) != nil {
+		t.Fatal("an overrun failure projected a rate_limit line")
 	}
 	q := findChannelLine(rows, ChannelKindQuestion)
 	if q == nil || q.ThreadRoot != root {
@@ -384,5 +392,23 @@ func TestChannelPageQueryScopesAndCursors(t *testing.T) {
 	requireNoError(t, err)
 	if len(empty) != 0 {
 		t.Fatalf("missing team read returned %d rows, want 0", len(empty))
+	}
+}
+
+func TestChannelRateLimitFailureProjectsRateLimitLine(t *testing.T) {
+	t.Parallel()
+	s, _, _ := protectedStore(t)
+	team := "chan-ratelimit"
+	lead, a := team+"-lead", team+"-a"
+	seq := seedChannelTeam(t, s, team, map[string]bool{lead: true, a: true})
+	appendSeq(t, s, team, seq, []AppendTeamEventInput{
+		{EventID: "fail-" + team, TaskID: a, EventType: EventTaskEnded, Outcome: outcomeFailed, FailureCode: failureCodeQuota},
+	})
+	rows := channelRows(t, s, team)
+	if findChannelLine(rows, ChannelKindRateLimit) == nil || findChannelLine(rows, ChannelKindFailed) == nil {
+		t.Fatalf("quota failure lines = %+v, want failed and rate_limit", rows)
+	}
+	if findChannelLine(rows, ChannelKindError) != nil {
+		t.Fatal("a quota failure projected an error line")
 	}
 }

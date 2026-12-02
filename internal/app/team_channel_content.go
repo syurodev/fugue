@@ -156,11 +156,11 @@ func channelLifecycleContent(row *vendorstore.TeamChannelMessage, src *vendorsto
 		return ""
 	}
 	switch row.Kind {
-	case vendorstore.ChannelKindFailed:
+	case vendorstore.ChannelKindFailed, vendorstore.ChannelKindError, vendorstore.ChannelKindRateLimit:
 		if src.FailureCode != "" {
 			return "failed(" + src.FailureCode + ")"
 		}
-	case vendorstore.ChannelKindTask:
+	case vendorstore.ChannelKindTask, vendorstore.ChannelKindRetry:
 		if src.EventType == vendorstore.EventTaskSuperseded {
 			return fmt.Sprintf("attempt %d begins after failed(%s)", retryAttemptAfter(src.TaskID), src.FailureCode)
 		}

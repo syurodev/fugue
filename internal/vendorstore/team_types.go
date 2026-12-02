@@ -160,6 +160,12 @@ const (
 	ChannelKindFailed   = "failed"
 	ChannelKindStall    = "stall"
 	ChannelKindApproval = "approval"
+	// The team events feed kinds (FUG-164) project as extra lines beside the
+	// task and failed lines: retry opens an attempt, rate_limit is a failure
+	// the vendor's limits caused, error is any other failure.
+	ChannelKindRetry     = "retry"
+	ChannelKindRateLimit = "rate_limit"
+	ChannelKindError     = "error"
 )
 
 // Channel sender kinds of §6.7: an agent by its task, the user, Fugue itself,
