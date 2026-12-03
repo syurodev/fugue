@@ -324,3 +324,22 @@ test("FUG-157: a composer that grows to five lines keeps the last row in view wh
   await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
   expect(errors).toEqual([]);
 });
+
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-133 ${mode}: repeated unsupported_event notice displays type and ×N clearly`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/?session-preview=unsupported-notice&theme=${mode}`, { waitUntil: "networkidle" });
+    await expect(page.getByRole("log", { name: "Session transcript" })).toBeVisible();
+    const notices = page.locator('[data-part="unsupported-notice"]');
+    await expect(notices).toHaveCount(2);
+    await expect(notices.nth(0)).toContainText("system/future_unknown");
+    await expect(notices.nth(0)).toContainText("×5");
+    await expect(notices.nth(1)).toContainText("system/other_unknown");
+    await page.evaluate(async () => {
+      await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+    });
+    await shot(page, `fug133-unsupported-notice-${mode}`);
+    expect(errors).toEqual([]);
+  });
+}

@@ -4,153 +4,9 @@
  "summary": {
   "partials": 55,
   "nested": 0,
-  "notices": 13
+  "notices": 1
  },
  "steps": [
-  {
-   "line": 1,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_started"
-    },
-    "id": "notice-uuid-0002",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0002",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 2,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_started"
-    },
-    "id": "notice-uuid-0005",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0005",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 3,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_started"
-    },
-    "id": "notice-uuid-0007",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0007",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 4,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_started"
-    },
-    "id": "notice-uuid-0009",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0009",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 5,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_response"
-    },
-    "id": "notice-uuid-0010",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0010",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 6,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_response"
-    },
-    "id": "notice-uuid-0011",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0011",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 7,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_response"
-    },
-    "id": "notice-uuid-0012",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0012",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 8,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_response"
-    },
-    "id": "notice-uuid-0013",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0013",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
   {
    "line": 9,
    "op": "init",
@@ -165,24 +21,6 @@
      "clear",
      "compact"
     ]
-   }
-  },
-  {
-   "line": 10,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/status"
-    },
-    "id": "notice-uuid-0015",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0015",
-    "revision": 0,
-    "turn": "turn-1"
    }
   },
   {
@@ -301,24 +139,6 @@
    }
   },
   {
-   "line": 25,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/status"
-    },
-    "id": "notice-uuid-0030",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0030",
-    "revision": 0,
-    "turn": "turn-2"
-   }
-  },
-  {
    "line": 28,
    "op": "record",
    "item": {
@@ -338,19 +158,33 @@
   },
   {
    "line": 31,
-   "op": "record",
-   "item": {
+   "op": "update",
+   "before": {
     "content": {
      "text": "system/thinking_tokens"
     },
-    "id": "notice-uuid-0036",
+    "id": "notice-uuid-0033",
     "kind": "notice",
     "metadata": {
      "code": "unsupported_event",
      "level": "info"
     },
-    "raw": "uuid-0036",
+    "raw": "uuid-0033",
     "revision": 0,
+    "turn": "turn-2"
+   },
+   "after": {
+    "content": {
+     "text": "system/thinking_tokens ×2"
+    },
+    "id": "notice-uuid-0033",
+    "kind": "notice",
+    "metadata": {
+     "code": "unsupported_event",
+     "level": "info"
+    },
+    "raw": "uuid-0033",
+    "revision": 1,
     "turn": "turn-2"
    }
   },
@@ -525,24 +359,6 @@
     "raw": "uuid-0056",
     "revision": 1,
     "turn": "turn-2"
-   }
-  },
-  {
-   "line": 58,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/status"
-    },
-    "id": "notice-uuid-0063",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0063",
-    "revision": 0,
-    "turn": "turn-3"
    }
   },
   {

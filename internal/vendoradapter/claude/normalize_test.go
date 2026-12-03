@@ -5,8 +5,12 @@ package claude
 // VR-E08 rules (unknown events, nested streams) and the partial-delta data.
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -89,7 +93,7 @@ func TestUnknownEventsBecomeUnsupportedNoticesWithRawRef(t *testing.T) {
 	n := NewNormalizer("s")
 	n.BeginTurn("t1")
 	for _, line := range []string{
-		`{"type":"system","subtype":"status","status":"requesting","uuid":"u1","session_id":"s"}`,
+		`{"type":"system","subtype":"future_unknown_subtype","uuid":"u1","session_id":"s"}`,
 		`{"type":"totally_new_thing","uuid":"u2","session_id":"s"}`,
 	} {
 		item := oneRecord(t, feedRef(t, n, line))
@@ -97,7 +101,7 @@ func TestUnknownEventsBecomeUnsupportedNoticesWithRawRef(t *testing.T) {
 			t.Fatalf("kind = %s, want notice", item.Kind)
 		}
 		meta := metaOf[transcript.NoticeMetadata](t, item.Metadata)
-		if meta.Code != "unsupported_event" || meta.Level != "info" {
+		if meta.Code != noticeCodeUnsupported || meta.Level != noticeLevelInfo {
 			t.Fatalf("notice metadata = %+v", meta)
 		}
 		if item.RawRef == "" {
@@ -135,7 +139,7 @@ func TestControlResponseWithoutRequestIDStaysANotice(t *testing.T) {
 		t.Fatalf("kind = %s, want a notice for an unroutable answer", item.Kind)
 	}
 	meta := metaOf[transcript.NoticeMetadata](t, item.Metadata)
-	if meta.Code != "unsupported_event" {
+	if meta.Code != noticeCodeUnsupported {
 		t.Fatalf("notice code = %q, want unsupported_event", meta.Code)
 	}
 }
@@ -528,5 +532,140 @@ func TestNormalizerMapsStayBoundedOverManyTurns(t *testing.T) {
 	if sendCount != 0 || steerCount != 0 || finishedCount != 0 {
 		t.Fatalf("expected all maps to be 0 after completed turns, got sendTurns=%d, steerTurns=%d, turnFinished=%d",
 			sendCount, steerCount, finishedCount)
+	}
+}
+
+type logCapture struct {
+	buf bytes.Buffer
+}
+
+func newLogCapture() (*logCapture, *slog.Logger) {
+	c := &logCapture{}
+	logger := slog.New(slog.NewJSONHandler(&c.buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	return c, logger
+}
+
+func (c *logCapture) debugEntries(t *testing.T) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(c.buf.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("decode log line %q: %v", line, err)
+		}
+		if entry["level"] == "DEBUG" {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func feedUnsupportedRepeat(t *testing.T, n *Normalizer, idx int, firstID string) string {
+	t.Helper()
+	line := fmt.Sprintf(`{"type":"system","subtype":"future_unknown","uuid":"u-%d","session_id":"s"}`, idx)
+	obs := feed(t, n, line)
+	if idx == 1 {
+		item := oneRecord(t, &obs)
+		if text := contentOf[transcript.NoticeContent](t, item.Content).Text; text != "system/future_unknown" {
+			t.Fatalf("first notice text = %q, want system/future_unknown", text)
+		}
+		return item.ID
+	}
+	if len(obs.Records) != 0 || len(obs.Updates) != 1 {
+		t.Fatalf("repeat %d: records=%d updates=%d, want 0 and 1", idx, len(obs.Records), len(obs.Updates))
+	}
+	upd := obs.Updates[0]
+	if upd.After.ID != firstID || upd.After.RawRef != "u-1" {
+		t.Fatalf("repeat %d: id=%q rawRef=%q, want %q and u-1", idx, upd.After.ID, upd.After.RawRef, firstID)
+	}
+	wantText := fmt.Sprintf("system/future_unknown ×%d", idx)
+	if got := contentOf[transcript.NoticeContent](t, upd.After.Content).Text; got != wantText {
+		t.Fatalf("repeat %d: text = %q, want %q", idx, got, wantText)
+	}
+	return firstID
+}
+
+func TestRepeatedUnsupportedEventUpdatesSingleNoticeWithCountAndLogsDebug(t *testing.T) {
+	t.Parallel()
+	cap1, logger1 := newLogCapture()
+	n1 := NewNormalizerWithLogger("sess-1", logger1)
+	n1.BeginTurn("turn-1")
+
+	var firstID string
+	for i := 1; i <= 5; i++ {
+		firstID = feedUnsupportedRepeat(t, n1, i, firstID)
+	}
+
+	debugs := cap1.debugEntries(t)
+	if len(debugs) != 5 {
+		t.Fatalf("debug entries = %d, want 5", len(debugs))
+	}
+	for i, d := range debugs {
+		wantRef := fmt.Sprintf("u-%d", i+1)
+		if d["raw_ref"] != wantRef {
+			t.Fatalf("debug[%d] raw_ref = %v, want %s", i, d["raw_ref"], wantRef)
+		}
+	}
+
+	// A different unknown subtype produces a second distinct notice.
+	other := oneRecord(t, feedRef(t, n1, `{"type":"system","subtype":"other_unknown","uuid":"u-other","session_id":"s"}`))
+	if other.ID == firstID {
+		t.Fatalf("different subtype reused notice id %q", firstID)
+	}
+
+	// A new session starts with a fresh counter.
+	_, logger2 := newLogCapture()
+	n2 := NewNormalizerWithLogger("sess-2", logger2)
+	n2.BeginTurn("turn-1")
+	fresh := oneRecord(t, feedRef(t, n2, `{"type":"system","subtype":"future_unknown","uuid":"u-fresh","session_id":"s"}`))
+	if got := contentOf[transcript.NoticeContent](t, fresh.Content).Text; got != "system/future_unknown" {
+		t.Fatalf("new session text = %q, want system/future_unknown", got)
+	}
+}
+
+func TestIntentionalBookkeepingEventsDropWithoutItemsAndLogDebug(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		line     string
+		wantType string
+		wantRef  string
+	}{
+		{"hook_started", `{"type":"system","subtype":"hook_started","uuid":"u-hs","session_id":"s"}`, "system/hook_started", "u-hs"},
+		{"hook_response", `{"type":"system","subtype":"hook_response","uuid":"u-hr","session_id":"s"}`, "system/hook_response", "u-hr"},
+		{"command_lifecycle", `{"type":"command_lifecycle","state":"queued","uuid":"u-cl","session_id":"s"}`, "command_lifecycle", "u-cl"},
+		{"status_requesting", `{"type":"system","subtype":"status","status":"requesting","uuid":"u-sr","session_id":"s"}`, "system/status", "u-sr"},
+		{"status_cleared", `{"type":"system","subtype":"status","status":null,"uuid":"u-sc","session_id":"s"}`, "system/status", "u-sc"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			capture, logger := newLogCapture()
+			n := NewNormalizerWithLogger("s", logger)
+			n.BeginTurn("t1")
+			obs := feed(t, n, tc.line)
+			if len(obs.Records) != 0 || len(obs.Updates) != 0 {
+				t.Fatalf("%s produced records=%d updates=%d, want 0", tc.name, len(obs.Records), len(obs.Updates))
+			}
+			debugs := capture.debugEntries(t)
+			if len(debugs) != 1 || debugs[0]["event_type"] != tc.wantType || debugs[0]["raw_ref"] != tc.wantRef {
+				t.Fatalf("%s debug logs = %+v, want 1 log for %s ref %s", tc.name, debugs, tc.wantType, tc.wantRef)
+			}
+		})
+	}
+
+	// Meaningful system/status values such as compacting map to an info notice.
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	item := oneRecord(t, feedRef(t, n, `{"type":"system","subtype":"status","status":"compacting","uuid":"u-cmp","session_id":"s"}`))
+	meta := metaOf[transcript.NoticeMetadata](t, item.Metadata)
+	if meta.Code != systemSubtypeStatus || meta.Level != noticeLevelInfo {
+		t.Fatalf("compacting status meta = %+v, want info/status", meta)
+	}
+	if text := contentOf[transcript.NoticeContent](t, item.Content).Text; text != "compacting" {
+		t.Fatalf("compacting status text = %q, want compacting", text)
 	}
 }

@@ -10,6 +10,7 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -56,38 +57,59 @@ const (
 	OutcomeFailed    = string(vendor.OutcomeFailed)
 )
 
+type unsupportedNotice struct {
+	item  *transcript.Item
+	count int
+}
+
 // Normalizer is one session's stream state. The actor calls BeginTurn with the
 // turn id it minted before sending the user line; events attach to the active
 // turn and the result event closes it.
 type Normalizer struct {
-	mu           sync.Mutex
-	session      string
-	turn         string
-	prevTurn     string
-	vendorTurn   string
-	sendTurns    map[string]string
-	steerTurns   map[string]string
-	turnFinished map[string]bool
-	items        map[string]*transcript.Item
-	msgCounts    map[string]int
-	init         *Init
-	nested       int
-	line         int
+	mu                 sync.Mutex
+	logger             *slog.Logger
+	session            string
+	turn               string
+	prevTurn           string
+	vendorTurn         string
+	sendTurns          map[string]string
+	steerTurns         map[string]string
+	turnFinished       map[string]bool
+	items              map[string]*transcript.Item
+	msgCounts          map[string]int
+	unsupportedNotices map[string]*unsupportedNotice
+	init               *Init
+	nested             int
+	line               int
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool
 }
 
-// NewNormalizer builds the per-session normalizer.
+// NewNormalizer builds the per-session normalizer using the default logger.
 func NewNormalizer(sessionID string) *Normalizer {
+	return NewNormalizerWithLogger(sessionID, nil)
+}
+
+// NewNormalizerWithLogger builds the per-session normalizer with an explicit logger.
+func NewNormalizerWithLogger(sessionID string, logger *slog.Logger) *Normalizer {
 	return &Normalizer{
-		session:      sessionID,
-		sendTurns:    map[string]string{},
-		steerTurns:   map[string]string{},
-		turnFinished: map[string]bool{},
-		items:        map[string]*transcript.Item{},
-		msgCounts:    map[string]int{},
+		logger:             logger,
+		session:            sessionID,
+		sendTurns:          map[string]string{},
+		steerTurns:         map[string]string{},
+		turnFinished:       map[string]bool{},
+		items:              map[string]*transcript.Item{},
+		msgCounts:          map[string]int{},
+		unsupportedNotices: map[string]*unsupportedNotice{},
 	}
+}
+
+func (n *Normalizer) effectiveLogger() *slog.Logger {
+	if n.logger != nil {
+		return n.logger
+	}
+	return slog.Default()
 }
 
 // RegisterSend records a send message UUID associated with a turn ID.
@@ -192,6 +214,9 @@ func (n *Normalizer) Normalize(line []byte) (Observation, error) {
 }
 
 func (n *Normalizer) normalizeTop(line []byte, env *envelope) (Observation, error) {
+	if reason, drop := bookkeepingDropReason(env.Type, env.Subtype); drop {
+		return n.dropBookkeeping(env, reason), nil
+	}
 	switch env.Type {
 	case "system":
 		return n.normalizeSystem(line, env), nil
@@ -221,10 +246,55 @@ func (n *Normalizer) rawRef(env *envelope) string {
 	return fmt.Sprintf("line-%d", n.line)
 }
 
-// unsupported turns an event the normalizer does not map into a notice with
-// the raw reference (TR-06).
+func unsupportedNoticeKey(env *envelope, label string) string {
+	return env.Type + "\x00" + env.Subtype + "\x00" + label
+}
+
+func (n *Normalizer) logUnsupportedDebug(label, rawRef string, count int) {
+	n.effectiveLogger().Debug("claude normalizer: unsupported event",
+		"session_id", n.session,
+		"event_type", label,
+		"raw_ref", rawRef,
+		"count", count,
+	)
+}
+
+func (n *Normalizer) dropBookkeeping(env *envelope, reason string) Observation {
+	n.effectiveLogger().Debug("claude normalizer: bookkeeping event dropped",
+		"session_id", n.session,
+		"event_type", noticeLabel(env),
+		"raw_ref", n.rawRef(env),
+		"reason", reason,
+	)
+	return Observation{}
+}
+
+// unsupported turns an event the normalizer does not map into at most one
+// notice(unsupported_event) per (type, subtype) per session (TR-06 v0.4).
+// Repeats update that same notice with an incrementing counter and log every
+// occurrence's raw reference at DEBUG.
 func (n *Normalizer) unsupported(env *envelope, label string) Observation {
-	item := transcript.UnsupportedEvent("notice-"+n.rawRef(env), n.session, n.currentTurnID(), n.rawRef(env))
+	rawRef := n.rawRef(env)
+	key := unsupportedNoticeKey(env, label)
+	if existing, ok := n.unsupportedNotices[key]; ok {
+		existing.count++
+		n.logUnsupportedDebug(label, rawRef, existing.count)
+		before := *existing.item
+		next := bumpRevision(existing.item)
+		next.Content = transcript.NoticeContent{Text: fmt.Sprintf("%s ×%d", label, existing.count)}
+		*existing.item = next
+		return Observation{Updates: []Update{{Before: before, After: next}}}
+	}
+	n.logUnsupportedDebug(label, rawRef, 1)
+	turnID := n.currentTurnID()
+	item := transcript.UnsupportedEvent("notice-"+rawRef, n.session, turnID, rawRef)
 	item.Content = transcript.NoticeContent{Text: label}
+	if turnID != "" {
+		if n.unsupportedNotices == nil {
+			n.unsupportedNotices = map[string]*unsupportedNotice{}
+		}
+		stored := item
+		n.unsupportedNotices[key] = &unsupportedNotice{item: &stored, count: 1}
+	}
 	return Observation{Records: []transcript.Item{item}}
 }

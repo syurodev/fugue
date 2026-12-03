@@ -1,7 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "./diffModel";
 import { item } from "./fixtures";
 import { inspectRow, resultText, summaryLabel } from "./rowSpec";
+import { NoticeRow } from "./rows/OtherRows";
 import { buildRows, currentStep, groupEntries, groupRunning, lastTurnAnchorKey, workedLabel } from "./turnModel";
 
 const tool = (n: number, tool: string, input = "{}", extra: Parameters<typeof item>[0]["meta"] = {}) =>
@@ -129,5 +132,33 @@ describe("unified diff", () => {
       ["add", undefined, 4],
       ["add", undefined, 5],
     ]);
+  });
+});
+
+describe("NoticeRow", () => {
+  it("renders unsupported_event type and repeat count clearly using kit tokens", () => {
+    const repeated = item({
+      id: "n1",
+      kind: "notice",
+      sequence: 1,
+      meta: { level: "info", code: "unsupported_event" },
+      view: { text: "system/future_unknown ×5" },
+    });
+    const html = renderToStaticMarkup(createElement(NoticeRow, { item: repeated }));
+    expect(html).toContain("Unsupported event:");
+    expect(html).toContain("system/future_unknown");
+    expect(html).toContain("×5");
+    expect(html).toContain("tabular-nums");
+
+    const plain = item({
+      id: "n2",
+      kind: "notice",
+      sequence: 2,
+      meta: { level: "warning", code: "quota_near" },
+      view: { text: "Claude quota is at 82% for this window." },
+    });
+    const plainHtml = renderToStaticMarkup(createElement(NoticeRow, { item: plain }));
+    expect(plainHtml).toContain("Claude quota is at 82% for this window.");
+    expect(plainHtml).not.toContain("Unsupported event:");
   });
 });

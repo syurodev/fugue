@@ -238,3 +238,13 @@ export function stressScenario(items = 5000): PreviewScenario {
   add(list, `t${turn + 1}`, K.ASSISTANT_MESSAGE, { view: { text: "Streaming" } });
   return { entries: list, openItemIds: [`i${seq}`], pending: [], sessions: SESSIONS as never };
 }
+
+export function unsupportedNoticeScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Reply with ok." } });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "unsupported_event" }, view: { text: "system/future_unknown ×5" } });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "unsupported_event" }, view: { text: "system/other_unknown" } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "ok" } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}

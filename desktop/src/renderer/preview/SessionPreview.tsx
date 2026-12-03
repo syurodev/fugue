@@ -7,7 +7,7 @@ import { HostDataProvider } from "../data";
 import { SessionSlot } from "../modules/session/SessionSlot";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
-import { draftScenario, markdownScenario, SESSION_ID, stressScenario, transcriptScenario } from "./scenarios";
+import { draftScenario, markdownScenario, SESSION_ID, stressScenario, transcriptScenario, unsupportedNoticeScenario } from "./scenarios";
 
 declare global {
   interface Window {
@@ -25,7 +25,15 @@ export function SessionPreview() {
   const host = useMemo(
     () =>
       createPreviewHost(
-        scenario === "draft" ? draftScenario() : scenario === "stress" ? stressScenario() : scenario === "markdown" ? markdownScenario() : transcriptScenario(),
+        scenario === "draft"
+          ? draftScenario()
+          : scenario === "stress"
+            ? stressScenario()
+            : scenario === "markdown"
+              ? markdownScenario()
+              : scenario === "unsupported-notice"
+                ? unsupportedNoticeScenario()
+                : transcriptScenario(),
       ),
     [scenario],
   );

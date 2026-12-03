@@ -1,5 +1,6 @@
 import { Check, Circle } from "lucide-react";
-import { Banner, cn, Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "../../../../../kit";
+import type { ReactNode } from "react";
+import { Badge, Banner, cn, Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "../../../../../kit";
 import { displayView, type TranscriptItemVM } from "../../../../data";
 
 type StepState = "done" | "running" | "pending";
@@ -57,11 +58,34 @@ export function PlanRow({ item }: { readonly item: TranscriptItemVM }) {
   );
 }
 
+const UNSUPPORTED_COUNT_RE = /^(.*)\s×(\d+)$/;
+
+function formatNoticeMessage(item: TranscriptItemVM): ReactNode {
+  const text = displayView(item).text;
+  if (item.metadata.code !== "unsupported_event" || !text) {
+    return text || item.metadata.code || "Notice";
+  }
+  const match = UNSUPPORTED_COUNT_RE.exec(text);
+  const eventType = match ? match[1] : text;
+  const count = match ? match[2] : null;
+  return (
+    <span data-part="unsupported-notice" className="inline-flex flex-wrap items-center gap-xs">
+      <span>Unsupported event:</span>
+      <code className="font-mono text-code-small">{eventType}</code>
+      {count ? (
+        <Badge variant="neutral" className="tabular-nums">
+          {`×${count}`}
+        </Badge>
+      ) : null}
+    </span>
+  );
+}
+
 /** A notice from the host: its level sets the tone, its text is the message. */
 export function NoticeRow({ item }: { readonly item: TranscriptItemVM }) {
   const level = item.metadata.level;
   const kind = level === "error" ? "danger" : level === "warning" ? "warning" : "info";
-  return <Banner kind={kind} message={displayView(item).text || item.metadata.code || "Notice"} />;
+  return <Banner kind={kind} message={formatNoticeMessage(item)} />;
 }
 
 /** Items this view has no card for yet (team proposal, task link, turn diff): one quiet line naming the kind. */

@@ -1,0 +1,88 @@
+{
+ "session": "session-1",
+ "vendor": "claude",
+ "summary": {
+  "partials": 0,
+  "nested": 0,
+  "notices": 0
+ },
+ "steps": [
+  {
+   "line": 9,
+   "op": "control_response",
+   "control_response": {
+    "RequestID": "req-init-0001",
+    "Subtype": "success",
+    "Error": ""
+   }
+  },
+  {
+   "line": 12,
+   "op": "init",
+   "init": {
+    "Version": "2.1.335",
+    "SessionID": "uuid-0003",
+    "Model": "claude-opus-5-5",
+    "PermissionMode": "default",
+    "SlashCommands": [
+     "example-plugin:review",
+     "example-skill",
+     "clear",
+     "compact",
+     "context"
+    ]
+   }
+  },
+  {
+   "line": 13,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "## Context Usage\n\n**Model:** claude-opus-5-5  \n**Tokens:** 14.4k / 1m (1%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|----------|--------|------------|\n| System prompt | 2.7k | 0.3% |\n| System tools | 1.4k | 0.1% |\n| System tools (deferred) | 18.5k | 1.9% |\n| Skills | 8k | 0.8% |\n| Messages | 2.4k | 0.2% |\n| Free space | 952.6k | 95.3% |\n| Autocompact buffer | 33k | 3.3% |\n\n### Skills\n\n| Skill | Source | Tokens |\n|-------|--------|--------|\n| example-skill | User | ~180 |\n| example-plugin:review | Plugin (example-plugin) | ~80 |\n| compact | Built-in | ~60 |\n| context | Built-in | ~40 |\n"
+    },
+    "id": "uuid-0018-text-1",
+    "kind": "assistant_message",
+    "metadata": {
+     "model": "\u003csynthetic\u003e"
+    },
+    "raw": "uuid-0018",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 15,
+   "op": "turn_end",
+   "turn_end": {
+    "TurnID": "turn-1",
+    "Outcome": "completed",
+    "FailureCode": "",
+    "Usage": {
+     "InputTokens": 0,
+     "OutputTokens": 0,
+     "CacheTokens": 0,
+     "Cost": 0
+    },
+    "CredentialExpiresAt": "2026-12-08T01:59:11.937Z"
+   }
+  },
+  {
+   "line": 15,
+   "op": "record",
+   "item": {
+    "content": {},
+    "id": "turn-1-usage",
+    "kind": "usage",
+    "metadata": {
+     "cache_tokens": 0,
+     "cost": 0,
+     "input_tokens": 0,
+     "output_tokens": 0
+    },
+    "raw": "uuid-0020",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  }
+ ]
+}
