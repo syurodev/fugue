@@ -95,17 +95,17 @@ type tasksDedupEntry struct {
 
 // TasksService serves the channel Host API, team read model, and recovery.
 type TasksService struct {
-	store        *vendorstore.Store
-	sessions     taskSessions
-	vault        *vault.Service
-	clk          clock.Clock
-	ids          ids.Generator
-	workspaces   *workspace.Service
-	git          *gitops.Manager
-	dataDir      string
-	teamTasks    *teamTaskService
-	interactions *InteractionService
-
+	store             *vendorstore.Store
+	sessions          taskSessions
+	vault             *vault.Service
+	clk               clock.Clock
+	ids               ids.Generator
+	workspaces        *workspace.Service
+	git               *gitops.Manager
+	dataDir           string
+	teamTasks         *teamTaskService
+	interactions      *InteractionService
+	board             boardState
 	dedupMu           sync.Mutex
 	dedup             map[string]tasksDedupEntry
 	dedupOrder        []string

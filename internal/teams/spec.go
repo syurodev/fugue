@@ -35,6 +35,9 @@ type ProfileOverride struct {
 	Vendor Vendor `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Effort Effort `json:"effort,omitempty"`
+	// Account pins the vendor account the task runs on (DA-E07); empty lets
+	// the host pick.
+	Account string `json:"account,omitempty"`
 }
 
 // TaskBudget constrains execution limits for a task (§4).
@@ -203,6 +206,9 @@ func validateProfileOverride(p *ProfileOverride) error {
 	}
 	if p.Effort != "" && !IsValidEffort(p.Effort) {
 		return &ValidationError{Field: "spec.profile.effort", Detail: string(p.Effort), Reason: ErrInvalidCatalog}
+	}
+	if p.Account != "" {
+		return validateAccountID("spec.profile.account", p.Account)
 	}
 	return nil
 }

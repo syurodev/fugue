@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math"
 	"sync"
+	"sync/atomic"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -50,6 +51,20 @@ type TranscriptDeps struct {
 	Logger           *slog.Logger
 }
 
+// SetToolCallObserver wires the team events feed's tool-call observer; nil
+// clears it.
+func (t *Transcripts) SetToolCallObserver(observe ToolCallObserver) {
+	if observe == nil {
+		t.toolObserver.Store(nil)
+		return
+	}
+	t.toolObserver.Store(&observe)
+}
+
+// ToolCallObserver receives the tool name of every newly recorded tool-call
+// item, for the team events feed (FUG-164). It must not block.
+type ToolCallObserver func(ctx context.Context, session, tool string)
+
 // sessionTopics is one registered session: its delta coalescer and the latest
 // redacted view published per open item, which the delta topic's snapshot
 // serves from memory alone (transcript §6).
@@ -68,6 +83,7 @@ type Transcripts struct {
 	spawn              func(name string, fn func(context.Context) error) *supervise.Task
 	coalescer          func(session string) *transcript.DeltaCoalescer
 	beforeSessionEntry func()
+	toolObserver       atomic.Pointer[ToolCallObserver]
 
 	mu              sync.Mutex
 	sessions        map[string]*sessionTopics

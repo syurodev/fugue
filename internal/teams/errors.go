@@ -29,10 +29,12 @@ var (
 	// ErrUnknownRole indicates a proposal task named a role that is neither
 	// in the workspace catalog nor proposed by the proposal itself.
 	ErrUnknownRole = errors.New("teams: unknown role")
-	// ErrAccountsUnassigned indicates an edit assigned accounts to roles:
-	// stage A assigns no accounts to roles, so the edit has nothing to
-	// attach to (F11.2b step-0 deviation, accepted by the owner).
+	// ErrAccountsUnassigned indicates an edit assigned accounts where the
+	// caller cannot resolve accounts (no account registry is wired).
 	ErrAccountsUnassigned = errors.New("teams: accounts are not assigned to roles yet")
+	// ErrInvalidAccount indicates an account assignment is malformed, repeated
+	// for one role, unknown, or belongs to another vendor than the role's.
+	ErrInvalidAccount = errors.New("teams: invalid account assignment")
 	// ErrPermissionImmutable indicates an edit tried to change a resolved
 	// role's permission: §5.3's approve-with-edits changes model, effort,
 	// vendor, tasks and budget, never the permission of a role the plan

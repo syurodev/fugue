@@ -25,7 +25,8 @@ const (
 // ChannelLine is one line of a team's channel (host-api §5.3, orchestration
 // §6.7). It carries the metadata of the projection and the content opened
 // from the sealed source payload; a locked vault never serves content, so
-// PageChannel refuses instead. attempt is the retry attempt of the task the
+// PageChannel refuses instead. kind also carries the team-events kinds
+// "retry", "rate_limit", "error" and "tool_call". attempt is the retry attempt of the task the
 // line's source event names.
 type ChannelLine struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -683,8 +684,321 @@ func (x *TeamBudget) GetMaxDurationSeconds() int64 {
 	return 0
 }
 
+// UsageMetrics is the metadata-only token and cost usage of a task or team.
+// cost_minor is integer minor units of currency (ISO-4217); both are zero or
+// empty for subscription accounts that report no price.
+type UsageMetrics struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InputTokens   int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens  int64                  `protobuf:"varint,2,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CachedTokens  int64                  `protobuf:"varint,3,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
+	CostMinor     int64                  `protobuf:"varint,4,opt,name=cost_minor,json=costMinor,proto3" json:"cost_minor,omitempty"`
+	Currency      string                 `protobuf:"bytes,5,opt,name=currency,proto3" json:"currency,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageMetrics) Reset() {
+	*x = UsageMetrics{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageMetrics) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageMetrics) ProtoMessage() {}
+
+func (x *UsageMetrics) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageMetrics.ProtoReflect.Descriptor instead.
+func (*UsageMetrics) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UsageMetrics) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *UsageMetrics) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *UsageMetrics) GetCachedTokens() int64 {
+	if x != nil {
+		return x.CachedTokens
+	}
+	return 0
+}
+
+func (x *UsageMetrics) GetCostMinor() int64 {
+	if x != nil {
+		return x.CostMinor
+	}
+	return 0
+}
+
+func (x *UsageMetrics) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+// ToolUsage counts one tool or MCP tool the task called. name is the
+// normalized tool name only, never arguments, paths or secrets; kind is
+// "builtin" or "mcp".
+type ToolUsage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Calls         uint32                 `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolUsage) Reset() {
+	*x = ToolUsage{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolUsage) ProtoMessage() {}
+
+func (x *ToolUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolUsage.ProtoReflect.Descriptor instead.
+func (*ToolUsage) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ToolUsage) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ToolUsage) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ToolUsage) GetCalls() uint32 {
+	if x != nil {
+		return x.Calls
+	}
+	return 0
+}
+
+// ToolSpan is one tool call of a task: when it started, how long it ran and
+// how it ended. name is the normalized tool name only, never arguments, paths
+// or output. duration_ms is 0 while the call is pending or running; status is
+// the recorded call status (pending, running, succeeded, failed, denied,
+// unknown).
+type ToolSpan struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Status        string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolSpan) Reset() {
+	*x = ToolSpan{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolSpan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolSpan) ProtoMessage() {}
+
+func (x *ToolSpan) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolSpan.ProtoReflect.Descriptor instead.
+func (*ToolSpan) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ToolSpan) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ToolSpan) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ToolSpan) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *ToolSpan) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *ToolSpan) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+// AccountUsageEstimate is the current load of one vendor account as seen from a
+// team (DA-E07), not a forecast of what the team will consume.
+// estimated_quota_fraction is the account's current worst quota-window
+// utilization in [0, 1] and 0 when the vendor reports no quota; the cost is what
+// the team's tasks have already recorded on the account; near_quota is true
+// when the account is approaching or past the host quota_gate.
+type AccountUsageEstimate struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Vendor                 string                 `protobuf:"bytes,1,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	AccountId              string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	EstimatedQuotaFraction float64                `protobuf:"fixed64,3,opt,name=estimated_quota_fraction,json=estimatedQuotaFraction,proto3" json:"estimated_quota_fraction,omitempty"`
+	NearQuota              bool                   `protobuf:"varint,4,opt,name=near_quota,json=nearQuota,proto3" json:"near_quota,omitempty"`
+	EstimatedCostMinor     int64                  `protobuf:"varint,5,opt,name=estimated_cost_minor,json=estimatedCostMinor,proto3" json:"estimated_cost_minor,omitempty"`
+	Currency               string                 `protobuf:"bytes,6,opt,name=currency,proto3" json:"currency,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *AccountUsageEstimate) Reset() {
+	*x = AccountUsageEstimate{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountUsageEstimate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountUsageEstimate) ProtoMessage() {}
+
+func (x *AccountUsageEstimate) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountUsageEstimate.ProtoReflect.Descriptor instead.
+func (*AccountUsageEstimate) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AccountUsageEstimate) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *AccountUsageEstimate) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *AccountUsageEstimate) GetEstimatedQuotaFraction() float64 {
+	if x != nil {
+		return x.EstimatedQuotaFraction
+	}
+	return 0
+}
+
+func (x *AccountUsageEstimate) GetNearQuota() bool {
+	if x != nil {
+		return x.NearQuota
+	}
+	return false
+}
+
+func (x *AccountUsageEstimate) GetEstimatedCostMinor() int64 {
+	if x != nil {
+		return x.EstimatedCostMinor
+	}
+	return 0
+}
+
+func (x *AccountUsageEstimate) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
 // TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
-// sealed fields (goal, write_scope) are omitted.
+// sealed fields (goal, write_scope, name) are omitted.
 type TaskNode struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	TaskId         string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -704,13 +1018,23 @@ type TaskNode struct {
 	DependsOn      []string               `protobuf:"bytes,15,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
 	LastChannelSeq int64                  `protobuf:"varint,16,opt,name=last_channel_seq,json=lastChannelSeq,proto3" json:"last_channel_seq,omitempty"`
 	ElapsedMs      int64                  `protobuf:"varint,17,opt,name=elapsed_ms,json=elapsedMs,proto3" json:"elapsed_ms,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	Usage          *UsageMetrics          `protobuf:"bytes,18,opt,name=usage,proto3" json:"usage,omitempty"`
+	Tools          []*ToolUsage           `protobuf:"bytes,19,rep,name=tools,proto3" json:"tools,omitempty"`
+	StartedAt      *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	EndedAt        *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
+	Name           string                 `protobuf:"bytes,22,opt,name=name,proto3" json:"name,omitempty"`
+	// tool_spans holds the most recent calls of the task, oldest first. The host
+	// caps them per task and per team, so tool_call_count (every named call the
+	// task recorded) says how many are not listed.
+	ToolSpans     []*ToolSpan `protobuf:"bytes,23,rep,name=tool_spans,json=toolSpans,proto3" json:"tool_spans,omitempty"`
+	ToolCallCount uint32      `protobuf:"varint,24,opt,name=tool_call_count,json=toolCallCount,proto3" json:"tool_call_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskNode) Reset() {
 	*x = TaskNode{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[9]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -722,7 +1046,7 @@ func (x *TaskNode) String() string {
 func (*TaskNode) ProtoMessage() {}
 
 func (x *TaskNode) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[9]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -735,7 +1059,7 @@ func (x *TaskNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskNode.ProtoReflect.Descriptor instead.
 func (*TaskNode) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{9}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TaskNode) GetTaskId() string {
@@ -857,26 +1181,77 @@ func (x *TaskNode) GetElapsedMs() int64 {
 	return 0
 }
 
+func (x *TaskNode) GetUsage() *UsageMetrics {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+func (x *TaskNode) GetTools() []*ToolUsage {
+	if x != nil {
+		return x.Tools
+	}
+	return nil
+}
+
+func (x *TaskNode) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *TaskNode) GetEndedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndedAt
+	}
+	return nil
+}
+
+func (x *TaskNode) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TaskNode) GetToolSpans() []*ToolSpan {
+	if x != nil {
+		return x.ToolSpans
+	}
+	return nil
+}
+
+func (x *TaskNode) GetToolCallCount() uint32 {
+	if x != nil {
+		return x.ToolCallCount
+	}
+	return 0
+}
+
 // TeamView is the full read model of one team (§5.3). When vault_locked is
 // true, sealed content (title, brief, goal, write_scope, diff_text) is omitted.
 type TeamView struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Summary          *TeamSummary           `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
-	VaultLocked      bool                   `protobuf:"varint,2,opt,name=vault_locked,json=vaultLocked,proto3" json:"vault_locked,omitempty"`
-	Title            string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Brief            string                 `protobuf:"bytes,4,opt,name=brief,proto3" json:"brief,omitempty"`
-	Budget           *TeamBudget            `protobuf:"bytes,5,opt,name=budget,proto3" json:"budget,omitempty"`
-	PendingRequestId string                 `protobuf:"bytes,6,opt,name=pending_request_id,json=pendingRequestId,proto3" json:"pending_request_id,omitempty"`
-	Tasks            []*TaskNode            `protobuf:"bytes,7,rep,name=tasks,proto3" json:"tasks,omitempty"`
-	DiffText         string                 `protobuf:"bytes,8,opt,name=diff_text,json=diffText,proto3" json:"diff_text,omitempty"`
-	DiffTruncated    bool                   `protobuf:"varint,9,opt,name=diff_truncated,json=diffTruncated,proto3" json:"diff_truncated,omitempty"`
+	state            protoimpl.MessageState  `protogen:"open.v1"`
+	Summary          *TeamSummary            `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
+	VaultLocked      bool                    `protobuf:"varint,2,opt,name=vault_locked,json=vaultLocked,proto3" json:"vault_locked,omitempty"`
+	Title            string                  `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Brief            string                  `protobuf:"bytes,4,opt,name=brief,proto3" json:"brief,omitempty"`
+	Budget           *TeamBudget             `protobuf:"bytes,5,opt,name=budget,proto3" json:"budget,omitempty"`
+	PendingRequestId string                  `protobuf:"bytes,6,opt,name=pending_request_id,json=pendingRequestId,proto3" json:"pending_request_id,omitempty"`
+	Tasks            []*TaskNode             `protobuf:"bytes,7,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	DiffText         string                  `protobuf:"bytes,8,opt,name=diff_text,json=diffText,proto3" json:"diff_text,omitempty"`
+	DiffTruncated    bool                    `protobuf:"varint,9,opt,name=diff_truncated,json=diffTruncated,proto3" json:"diff_truncated,omitempty"`
+	EstimatedUsage   []*AccountUsageEstimate `protobuf:"bytes,10,rep,name=estimated_usage,json=estimatedUsage,proto3" json:"estimated_usage,omitempty"`
+	TotalUsage       *UsageMetrics           `protobuf:"bytes,11,opt,name=total_usage,json=totalUsage,proto3" json:"total_usage,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TeamView) Reset() {
 	*x = TeamView{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[10]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -888,7 +1263,7 @@ func (x *TeamView) String() string {
 func (*TeamView) ProtoMessage() {}
 
 func (x *TeamView) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[10]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -901,7 +1276,7 @@ func (x *TeamView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TeamView.ProtoReflect.Descriptor instead.
 func (*TeamView) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{10}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TeamView) GetSummary() *TeamSummary {
@@ -967,6 +1342,20 @@ func (x *TeamView) GetDiffTruncated() bool {
 	return false
 }
 
+func (x *TeamView) GetEstimatedUsage() []*AccountUsageEstimate {
+	if x != nil {
+		return x.EstimatedUsage
+	}
+	return nil
+}
+
+func (x *TeamView) GetTotalUsage() *UsageMetrics {
+	if x != nil {
+		return x.TotalUsage
+	}
+	return nil
+}
+
 type ListTeamsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
@@ -977,7 +1366,7 @@ type ListTeamsRequest struct {
 
 func (x *ListTeamsRequest) Reset() {
 	*x = ListTeamsRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[11]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -989,7 +1378,7 @@ func (x *ListTeamsRequest) String() string {
 func (*ListTeamsRequest) ProtoMessage() {}
 
 func (x *ListTeamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[11]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1002,7 +1391,7 @@ func (x *ListTeamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTeamsRequest.ProtoReflect.Descriptor instead.
 func (*ListTeamsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{11}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListTeamsRequest) GetWorkspaceId() string {
@@ -1028,7 +1417,7 @@ type ListTeamsResponse struct {
 
 func (x *ListTeamsResponse) Reset() {
 	*x = ListTeamsResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[12]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1040,7 +1429,7 @@ func (x *ListTeamsResponse) String() string {
 func (*ListTeamsResponse) ProtoMessage() {}
 
 func (x *ListTeamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[12]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1053,7 +1442,7 @@ func (x *ListTeamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTeamsResponse.ProtoReflect.Descriptor instead.
 func (*ListTeamsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{12}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListTeamsResponse) GetTeams() []*TeamSummary {
@@ -1073,7 +1462,7 @@ type GetTeamRequest struct {
 
 func (x *GetTeamRequest) Reset() {
 	*x = GetTeamRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +1474,7 @@ func (x *GetTeamRequest) String() string {
 func (*GetTeamRequest) ProtoMessage() {}
 
 func (x *GetTeamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,7 +1487,7 @@ func (x *GetTeamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTeamRequest.ProtoReflect.Descriptor instead.
 func (*GetTeamRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{13}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetTeamRequest) GetTeamId() string {
@@ -1124,7 +1513,7 @@ type GetTeamResponse struct {
 
 func (x *GetTeamResponse) Reset() {
 	*x = GetTeamResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1525,7 @@ func (x *GetTeamResponse) String() string {
 func (*GetTeamResponse) ProtoMessage() {}
 
 func (x *GetTeamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1538,7 @@ func (x *GetTeamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTeamResponse.ProtoReflect.Descriptor instead.
 func (*GetTeamResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{14}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetTeamResponse) GetTeam() *TeamView {
@@ -1172,7 +1561,7 @@ type RecoverTaskRequest struct {
 
 func (x *RecoverTaskRequest) Reset() {
 	*x = RecoverTaskRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1184,7 +1573,7 @@ func (x *RecoverTaskRequest) String() string {
 func (*RecoverTaskRequest) ProtoMessage() {}
 
 func (x *RecoverTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1197,7 +1586,7 @@ func (x *RecoverTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverTaskRequest.ProtoReflect.Descriptor instead.
 func (*RecoverTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{15}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RecoverTaskRequest) GetCommandId() string {
@@ -1244,7 +1633,7 @@ type RecoverTaskResponse struct {
 
 func (x *RecoverTaskResponse) Reset() {
 	*x = RecoverTaskResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1256,7 +1645,7 @@ func (x *RecoverTaskResponse) String() string {
 func (*RecoverTaskResponse) ProtoMessage() {}
 
 func (x *RecoverTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1269,7 +1658,7 @@ func (x *RecoverTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverTaskResponse.ProtoReflect.Descriptor instead.
 func (*RecoverTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{16}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RecoverTaskResponse) GetTask() *TaskNode {
@@ -1348,7 +1737,35 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"TeamBudget\x12\x1d\n" +
 	"\n" +
 	"max_agents\x18\x01 \x01(\rR\tmaxAgents\x120\n" +
-	"\x14max_duration_seconds\x18\x02 \x01(\x03R\x12maxDurationSeconds\"\x8a\x04\n" +
+	"\x14max_duration_seconds\x18\x02 \x01(\x03R\x12maxDurationSeconds\"\xb6\x01\n" +
+	"\fUsageMetrics\x12!\n" +
+	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x12#\n" +
+	"\rcached_tokens\x18\x03 \x01(\x03R\fcachedTokens\x12\x1d\n" +
+	"\n" +
+	"cost_minor\x18\x04 \x01(\x03R\tcostMinor\x12\x1a\n" +
+	"\bcurrency\x18\x05 \x01(\tR\bcurrency\"I\n" +
+	"\tToolUsage\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05calls\x18\x03 \x01(\rR\x05calls\"\xa6\x01\n" +
+	"\bToolSpan\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x129\n" +
+	"\n" +
+	"started_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMs\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\"\xf4\x01\n" +
+	"\x14AccountUsageEstimate\x12\x16\n" +
+	"\x06vendor\x18\x01 \x01(\tR\x06vendor\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x128\n" +
+	"\x18estimated_quota_fraction\x18\x03 \x01(\x01R\x16estimatedQuotaFraction\x12\x1d\n" +
+	"\n" +
+	"near_quota\x18\x04 \x01(\bR\tnearQuota\x120\n" +
+	"\x14estimated_cost_minor\x18\x05 \x01(\x03R\x12estimatedCostMinor\x12\x1a\n" +
+	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\xd6\x06\n" +
 	"\bTaskNode\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\x19\n" +
@@ -1372,7 +1789,16 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"depends_on\x18\x0f \x03(\tR\tdependsOn\x12(\n" +
 	"\x10last_channel_seq\x18\x10 \x01(\x03R\x0elastChannelSeq\x12\x1d\n" +
 	"\n" +
-	"elapsed_ms\x18\x11 \x01(\x03R\telapsedMs\"\xe6\x02\n" +
+	"elapsed_ms\x18\x11 \x01(\x03R\telapsedMs\x122\n" +
+	"\x05usage\x18\x12 \x01(\v2\x1c.fugue.tasks.v1.UsageMetricsR\x05usage\x12/\n" +
+	"\x05tools\x18\x13 \x03(\v2\x19.fugue.tasks.v1.ToolUsageR\x05tools\x129\n" +
+	"\n" +
+	"started_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x125\n" +
+	"\bended_at\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x12\x12\n" +
+	"\x04name\x18\x16 \x01(\tR\x04name\x127\n" +
+	"\n" +
+	"tool_spans\x18\x17 \x03(\v2\x18.fugue.tasks.v1.ToolSpanR\ttoolSpans\x12&\n" +
+	"\x0ftool_call_count\x18\x18 \x01(\rR\rtoolCallCount\"\xf4\x03\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +
@@ -1382,7 +1808,11 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x12pending_request_id\x18\x06 \x01(\tR\x10pendingRequestId\x12.\n" +
 	"\x05tasks\x18\a \x03(\v2\x18.fugue.tasks.v1.TaskNodeR\x05tasks\x12\x1b\n" +
 	"\tdiff_text\x18\b \x01(\tR\bdiffText\x12%\n" +
-	"\x0ediff_truncated\x18\t \x01(\bR\rdiffTruncated\"T\n" +
+	"\x0ediff_truncated\x18\t \x01(\bR\rdiffTruncated\x12M\n" +
+	"\x0festimated_usage\x18\n" +
+	" \x03(\v2$.fugue.tasks.v1.AccountUsageEstimateR\x0eestimatedUsage\x12=\n" +
+	"\vtotal_usage\x18\v \x01(\v2\x1c.fugue.tasks.v1.UsageMetricsR\n" +
+	"totalUsage\"T\n" +
 	"\x10ListTeamsRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
 	"\n" +
@@ -1426,7 +1856,7 @@ func file_fugue_tasks_v1_tasks_proto_rawDescGZIP() []byte {
 	return file_fugue_tasks_v1_tasks_proto_rawDescData
 }
 
-var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
 	(*ChannelLine)(nil),                // 0: fugue.tasks.v1.ChannelLine
 	(*PageChannelRequest)(nil),         // 1: fugue.tasks.v1.PageChannelRequest
@@ -1437,45 +1867,57 @@ var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
 	(*PruneWorktreesResponse)(nil),     // 6: fugue.tasks.v1.PruneWorktreesResponse
 	(*TeamSummary)(nil),                // 7: fugue.tasks.v1.TeamSummary
 	(*TeamBudget)(nil),                 // 8: fugue.tasks.v1.TeamBudget
-	(*TaskNode)(nil),                   // 9: fugue.tasks.v1.TaskNode
-	(*TeamView)(nil),                   // 10: fugue.tasks.v1.TeamView
-	(*ListTeamsRequest)(nil),           // 11: fugue.tasks.v1.ListTeamsRequest
-	(*ListTeamsResponse)(nil),          // 12: fugue.tasks.v1.ListTeamsResponse
-	(*GetTeamRequest)(nil),             // 13: fugue.tasks.v1.GetTeamRequest
-	(*GetTeamResponse)(nil),            // 14: fugue.tasks.v1.GetTeamResponse
-	(*RecoverTaskRequest)(nil),         // 15: fugue.tasks.v1.RecoverTaskRequest
-	(*RecoverTaskResponse)(nil),        // 16: fugue.tasks.v1.RecoverTaskResponse
-	(*timestamppb.Timestamp)(nil),      // 17: google.protobuf.Timestamp
+	(*UsageMetrics)(nil),               // 9: fugue.tasks.v1.UsageMetrics
+	(*ToolUsage)(nil),                  // 10: fugue.tasks.v1.ToolUsage
+	(*ToolSpan)(nil),                   // 11: fugue.tasks.v1.ToolSpan
+	(*AccountUsageEstimate)(nil),       // 12: fugue.tasks.v1.AccountUsageEstimate
+	(*TaskNode)(nil),                   // 13: fugue.tasks.v1.TaskNode
+	(*TeamView)(nil),                   // 14: fugue.tasks.v1.TeamView
+	(*ListTeamsRequest)(nil),           // 15: fugue.tasks.v1.ListTeamsRequest
+	(*ListTeamsResponse)(nil),          // 16: fugue.tasks.v1.ListTeamsResponse
+	(*GetTeamRequest)(nil),             // 17: fugue.tasks.v1.GetTeamRequest
+	(*GetTeamResponse)(nil),            // 18: fugue.tasks.v1.GetTeamResponse
+	(*RecoverTaskRequest)(nil),         // 19: fugue.tasks.v1.RecoverTaskRequest
+	(*RecoverTaskResponse)(nil),        // 20: fugue.tasks.v1.RecoverTaskResponse
+	(*timestamppb.Timestamp)(nil),      // 21: google.protobuf.Timestamp
 }
 var file_fugue_tasks_v1_tasks_proto_depIdxs = []int32{
-	17, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
+	21, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: fugue.tasks.v1.PageChannelResponse.lines:type_name -> fugue.tasks.v1.ChannelLine
-	17, // 2: fugue.tasks.v1.TeamSummary.created_at:type_name -> google.protobuf.Timestamp
-	17, // 3: fugue.tasks.v1.TeamSummary.updated_at:type_name -> google.protobuf.Timestamp
-	17, // 4: fugue.tasks.v1.TeamSummary.ended_at:type_name -> google.protobuf.Timestamp
-	7,  // 5: fugue.tasks.v1.TeamView.summary:type_name -> fugue.tasks.v1.TeamSummary
-	8,  // 6: fugue.tasks.v1.TeamView.budget:type_name -> fugue.tasks.v1.TeamBudget
-	9,  // 7: fugue.tasks.v1.TeamView.tasks:type_name -> fugue.tasks.v1.TaskNode
-	7,  // 8: fugue.tasks.v1.ListTeamsResponse.teams:type_name -> fugue.tasks.v1.TeamSummary
-	10, // 9: fugue.tasks.v1.GetTeamResponse.team:type_name -> fugue.tasks.v1.TeamView
-	9,  // 10: fugue.tasks.v1.RecoverTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
-	1,  // 11: fugue.tasks.v1.TaskService.PageChannel:input_type -> fugue.tasks.v1.PageChannelRequest
-	3,  // 12: fugue.tasks.v1.TaskService.PostChannelMessage:input_type -> fugue.tasks.v1.PostChannelMessageRequest
-	5,  // 13: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
-	11, // 14: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
-	13, // 15: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
-	15, // 16: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
-	2,  // 17: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
-	4,  // 18: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
-	6,  // 19: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
-	12, // 20: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
-	14, // 21: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
-	16, // 22: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	21, // 2: fugue.tasks.v1.TeamSummary.created_at:type_name -> google.protobuf.Timestamp
+	21, // 3: fugue.tasks.v1.TeamSummary.updated_at:type_name -> google.protobuf.Timestamp
+	21, // 4: fugue.tasks.v1.TeamSummary.ended_at:type_name -> google.protobuf.Timestamp
+	21, // 5: fugue.tasks.v1.ToolSpan.started_at:type_name -> google.protobuf.Timestamp
+	9,  // 6: fugue.tasks.v1.TaskNode.usage:type_name -> fugue.tasks.v1.UsageMetrics
+	10, // 7: fugue.tasks.v1.TaskNode.tools:type_name -> fugue.tasks.v1.ToolUsage
+	21, // 8: fugue.tasks.v1.TaskNode.started_at:type_name -> google.protobuf.Timestamp
+	21, // 9: fugue.tasks.v1.TaskNode.ended_at:type_name -> google.protobuf.Timestamp
+	11, // 10: fugue.tasks.v1.TaskNode.tool_spans:type_name -> fugue.tasks.v1.ToolSpan
+	7,  // 11: fugue.tasks.v1.TeamView.summary:type_name -> fugue.tasks.v1.TeamSummary
+	8,  // 12: fugue.tasks.v1.TeamView.budget:type_name -> fugue.tasks.v1.TeamBudget
+	13, // 13: fugue.tasks.v1.TeamView.tasks:type_name -> fugue.tasks.v1.TaskNode
+	12, // 14: fugue.tasks.v1.TeamView.estimated_usage:type_name -> fugue.tasks.v1.AccountUsageEstimate
+	9,  // 15: fugue.tasks.v1.TeamView.total_usage:type_name -> fugue.tasks.v1.UsageMetrics
+	7,  // 16: fugue.tasks.v1.ListTeamsResponse.teams:type_name -> fugue.tasks.v1.TeamSummary
+	14, // 17: fugue.tasks.v1.GetTeamResponse.team:type_name -> fugue.tasks.v1.TeamView
+	13, // 18: fugue.tasks.v1.RecoverTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
+	1,  // 19: fugue.tasks.v1.TaskService.PageChannel:input_type -> fugue.tasks.v1.PageChannelRequest
+	3,  // 20: fugue.tasks.v1.TaskService.PostChannelMessage:input_type -> fugue.tasks.v1.PostChannelMessageRequest
+	5,  // 21: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
+	15, // 22: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
+	17, // 23: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
+	19, // 24: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
+	2,  // 25: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
+	4,  // 26: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
+	6,  // 27: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
+	16, // 28: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
+	18, // 29: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
+	20, // 30: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
+	25, // [25:31] is the sub-list for method output_type
+	19, // [19:25] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_fugue_tasks_v1_tasks_proto_init() }
@@ -1489,7 +1931,7 @@ func file_fugue_tasks_v1_tasks_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_tasks_v1_tasks_proto_rawDesc), len(file_fugue_tasks_v1_tasks_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

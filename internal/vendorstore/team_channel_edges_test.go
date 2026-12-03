@@ -330,9 +330,9 @@ func TestChannelRebuildCoversRetryAndTeamWideStall(t *testing.T) {
 	if stalls != 2 {
 		t.Fatalf("team-wide stall lines = %d, want 2", stalls)
 	}
-	// a's shared thread: assigned, stall, failed, attempt-open, retry
-	// assigned — five lines; TaskStarted makes none (§6.7).
-	if inThread != 5 {
-		t.Fatalf("thread lines = %d, want 5", inThread)
+	// a's shared thread: assigned, stall, failed, error, attempt-open, retry,
+	// retry assigned — seven lines; TaskStarted makes none (§6.7).
+	if inThread != 7 {
+		t.Fatalf("thread lines = %d, want 7", inThread)
 	}
 }

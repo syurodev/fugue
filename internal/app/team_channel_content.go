@@ -156,11 +156,11 @@ func channelLifecycleContent(row *vendorstore.TeamChannelMessage, src *vendorsto
 		return ""
 	}
 	switch row.Kind {
-	case vendorstore.ChannelKindFailed:
+	case vendorstore.ChannelKindFailed, vendorstore.ChannelKindError, vendorstore.ChannelKindRateLimit:
 		if src.FailureCode != "" {
 			return "failed(" + src.FailureCode + ")"
 		}
-	case vendorstore.ChannelKindTask:
+	case vendorstore.ChannelKindTask, vendorstore.ChannelKindRetry:
 		if src.EventType == vendorstore.EventTaskSuperseded {
 			return fmt.Sprintf("attempt %d begins after failed(%s)", retryAttemptAfter(src.TaskID), src.FailureCode)
 		}
@@ -189,6 +189,8 @@ func channelPayloadContent(row *vendorstore.TeamChannelMessage, raw []byte) stri
 		return stallContent(raw)
 	case vendorstore.ChannelKindApproval:
 		return approvalContent(raw)
+	case vendorstore.ChannelKindToolCall:
+		return toolCallContent(raw)
 	default:
 		return string(raw)
 	}
@@ -286,6 +288,15 @@ func approvalContent(raw []byte) string {
 			ref += ": " + p.Outcome
 		}
 		return ref
+	}
+	return ""
+}
+
+// toolCallContent is the normalized tool name of a tool_call line.
+func toolCallContent(raw []byte) string {
+	var p taskToolCallPayload
+	if json.Unmarshal(raw, &p) == nil {
+		return p.Tool
 	}
 	return ""
 }

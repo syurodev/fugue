@@ -12,13 +12,14 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/tasks/v1/tasks.proto.
  */
 export const file_fugue_tasks_v1_tasks: GenFile = /*@__PURE__*/
-  fileDesc("ChpmdWd1ZS90YXNrcy92MS90YXNrcy5wcm90bxIOZnVndWUudGFza3MudjEi+wEKC0NoYW5uZWxMaW5lEhMKC2NoYW5uZWxfc2VxGAEgASgDEgwKBGtpbmQYAiABKAkSEwoLc2VuZGVyX2tpbmQYAyABKAkSFgoOc2VuZGVyX3Rhc2tfaWQYBCABKAkSGQoRcmVjaXBpZW50X3Rhc2tfaWQYBSABKAkSGwoTdGhyZWFkX3Jvb3RfdGFza19pZBgGIAEoCRIPCgdhdHRlbXB0GAcgASgNEhIKCnNvdXJjZV9zZXEYCCABKAMSLgoKY3JlYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHY29udGVudBgKIAEoCSJrChJQYWdlQ2hhbm5lbFJlcXVlc3QSDwoHdGVhbV9pZBgBIAEoCRIWCg50aHJlYWRfdGFza19pZBgCIAEoCRIOCgZiZWZvcmUYAyABKAMSDQoFc2luY2UYBCABKAMSDQoFbGltaXQYBSABKA0iQQoTUGFnZUNoYW5uZWxSZXNwb25zZRIqCgVsaW5lcxgBIAMoCzIbLmZ1Z3VlLnRhc2tzLnYxLkNoYW5uZWxMaW5lInoKGVBvc3RDaGFubmVsTWVzc2FnZVJlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRIPCgd0ZWFtX2lkGAIgASgJEhYKDnRocmVhZF90YXNrX2lkGAMgASgJEhIKCnRvX3Rhc2tfaWQYBCABKAkSDAoEdGV4dBgFIAEoCSIxChpQb3N0Q2hhbm5lbE1lc3NhZ2VSZXNwb25zZRITCgtjaGFubmVsX3NlcRgBIAEoAyIyChVQcnVuZVdvcmt0cmVlc1JlcXVlc3QSGQoRcmV0ZW50aW9uX3NlY29uZHMYASABKAMibAoWUHJ1bmVXb3JrdHJlZXNSZXNwb25zZRIZChFyZW1vdmVkX3dvcmt0cmVlcxgBIAMoCRIYChByZW1vdmVkX2JyYW5jaGVzGAIgAygJEh0KFXJlbW92ZWRfYWRtaW5fZW50cmllcxgDIAEoBSLmAgoLVGVhbVN1bW1hcnkSDwoHdGVhbV9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEgoKc2Vzc2lvbl9pZBgDIAEoCRINCgVzdGF0ZRgEIAEoCRIWCg53YWl0aW5nX3JlYXNvbhgFIAEoCRISCgp0YXNrX2NvdW50GAYgASgNEhUKDXJ1bm5pbmdfY291bnQYByABKA0SFAoMYXNraW5nX2NvdW50GAggASgNEhQKDGZhaWxlZF9jb3VudBgJIAEoDRIQCghsYXN0X3NlcRgKIAEoAxIuCgpjcmVhdGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCghlbmRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiPgoKVGVhbUJ1ZGdldBISCgptYXhfYWdlbnRzGAEgASgNEhwKFG1heF9kdXJhdGlvbl9zZWNvbmRzGAIgASgDItUCCghUYXNrTm9kZRIPCgd0YXNrX2lkGAEgASgJEhYKDnBhcmVudF90YXNrX2lkGAIgASgJEhAKCHJldHJ5X29mGAMgASgJEg8KB2F0dGVtcHQYBCABKA0SFgoOaGllcmFyY2h5X3JvbGUYBSABKAkSFAoMY2F0YWxvZ19yb2xlGAYgASgJEg4KBnZlbmRvchgHIAEoCRINCgVtb2RlbBgIIAEoCRISCgphY2NvdW50X2lkGAkgASgJEg0KBXN0YXRlGAogASgJEhQKDGZhaWx1cmVfY29kZRgLIAEoCRISCgpzZXNzaW9uX2lkGAwgASgJEgwKBGdvYWwYDSABKAkSEwoLd3JpdGVfc2NvcGUYDiADKAkSEgoKZGVwZW5kc19vbhgPIAMoCRIYChBsYXN0X2NoYW5uZWxfc2VxGBAgASgDEhIKCmVsYXBzZWRfbXMYESABKAMiiAIKCFRlYW1WaWV3EiwKB3N1bW1hcnkYASABKAsyGy5mdWd1ZS50YXNrcy52MS5UZWFtU3VtbWFyeRIUCgx2YXVsdF9sb2NrZWQYAiABKAgSDQoFdGl0bGUYAyABKAkSDQoFYnJpZWYYBCABKAkSKgoGYnVkZ2V0GAUgASgLMhouZnVndWUudGFza3MudjEuVGVhbUJ1ZGdldBIaChJwZW5kaW5nX3JlcXVlc3RfaWQYBiABKAkSJwoFdGFza3MYByADKAsyGC5mdWd1ZS50YXNrcy52MS5UYXNrTm9kZRIRCglkaWZmX3RleHQYCCABKAkSFgoOZGlmZl90cnVuY2F0ZWQYCSABKAgiPAoQTGlzdFRlYW1zUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCSI/ChFMaXN0VGVhbXNSZXNwb25zZRIqCgV0ZWFtcxgBIAMoCzIbLmZ1Z3VlLnRhc2tzLnYxLlRlYW1TdW1tYXJ5IjcKDkdldFRlYW1SZXF1ZXN0Eg8KB3RlYW1faWQYASABKAkSFAoMZGlmZl90YXNrX2lkGAIgASgJIjkKD0dldFRlYW1SZXNwb25zZRImCgR0ZWFtGAEgASgLMhguZnVndWUudGFza3MudjEuVGVhbVZpZXcibAoSUmVjb3ZlclRhc2tSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSDwoHdGVhbV9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEhAKCGRlY2lzaW9uGAQgASgJEg4KBnJlYXNvbhgFIAEoCSI9ChNSZWNvdmVyVGFza1Jlc3BvbnNlEiYKBHRhc2sYASABKAsyGC5mdWd1ZS50YXNrcy52MS5UYXNrTm9kZTKpBAoLVGFza1NlcnZpY2USVgoLUGFnZUNoYW5uZWwSIi5mdWd1ZS50YXNrcy52MS5QYWdlQ2hhbm5lbFJlcXVlc3QaIy5mdWd1ZS50YXNrcy52MS5QYWdlQ2hhbm5lbFJlc3BvbnNlEmsKElBvc3RDaGFubmVsTWVzc2FnZRIpLmZ1Z3VlLnRhc2tzLnYxLlBvc3RDaGFubmVsTWVzc2FnZVJlcXVlc3QaKi5mdWd1ZS50YXNrcy52MS5Qb3N0Q2hhbm5lbE1lc3NhZ2VSZXNwb25zZRJfCg5QcnVuZVdvcmt0cmVlcxIlLmZ1Z3VlLnRhc2tzLnYxLlBydW5lV29ya3RyZWVzUmVxdWVzdBomLmZ1Z3VlLnRhc2tzLnYxLlBydW5lV29ya3RyZWVzUmVzcG9uc2USUAoJTGlzdFRlYW1zEiAuZnVndWUudGFza3MudjEuTGlzdFRlYW1zUmVxdWVzdBohLmZ1Z3VlLnRhc2tzLnYxLkxpc3RUZWFtc1Jlc3BvbnNlEkoKB0dldFRlYW0SHi5mdWd1ZS50YXNrcy52MS5HZXRUZWFtUmVxdWVzdBofLmZ1Z3VlLnRhc2tzLnYxLkdldFRlYW1SZXNwb25zZRJWCgtSZWNvdmVyVGFzaxIiLmZ1Z3VlLnRhc2tzLnYxLlJlY292ZXJUYXNrUmVxdWVzdBojLmZ1Z3VlLnRhc2tzLnYxLlJlY292ZXJUYXNrUmVzcG9uc2VCswEKEmNvbS5mdWd1ZS50YXNrcy52MUIKVGFza3NQcm90b1ABWjdnaXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS90YXNrcy92MTt0YXNrc3YxogIDRlRYqgIORnVndWUuVGFza3MuVjHKAg5GdWd1ZVxUYXNrc1xWMeICGkZ1Z3VlXFRhc2tzXFYxXEdQQk1ldGFkYXRh6gIQRnVndWU6OlRhc2tzOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChpmdWd1ZS90YXNrcy92MS90YXNrcy5wcm90bxIOZnVndWUudGFza3MudjEi+wEKC0NoYW5uZWxMaW5lEhMKC2NoYW5uZWxfc2VxGAEgASgDEgwKBGtpbmQYAiABKAkSEwoLc2VuZGVyX2tpbmQYAyABKAkSFgoOc2VuZGVyX3Rhc2tfaWQYBCABKAkSGQoRcmVjaXBpZW50X3Rhc2tfaWQYBSABKAkSGwoTdGhyZWFkX3Jvb3RfdGFza19pZBgGIAEoCRIPCgdhdHRlbXB0GAcgASgNEhIKCnNvdXJjZV9zZXEYCCABKAMSLgoKY3JlYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHY29udGVudBgKIAEoCSJrChJQYWdlQ2hhbm5lbFJlcXVlc3QSDwoHdGVhbV9pZBgBIAEoCRIWCg50aHJlYWRfdGFza19pZBgCIAEoCRIOCgZiZWZvcmUYAyABKAMSDQoFc2luY2UYBCABKAMSDQoFbGltaXQYBSABKA0iQQoTUGFnZUNoYW5uZWxSZXNwb25zZRIqCgVsaW5lcxgBIAMoCzIbLmZ1Z3VlLnRhc2tzLnYxLkNoYW5uZWxMaW5lInoKGVBvc3RDaGFubmVsTWVzc2FnZVJlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRIPCgd0ZWFtX2lkGAIgASgJEhYKDnRocmVhZF90YXNrX2lkGAMgASgJEhIKCnRvX3Rhc2tfaWQYBCABKAkSDAoEdGV4dBgFIAEoCSIxChpQb3N0Q2hhbm5lbE1lc3NhZ2VSZXNwb25zZRITCgtjaGFubmVsX3NlcRgBIAEoAyIyChVQcnVuZVdvcmt0cmVlc1JlcXVlc3QSGQoRcmV0ZW50aW9uX3NlY29uZHMYASABKAMibAoWUHJ1bmVXb3JrdHJlZXNSZXNwb25zZRIZChFyZW1vdmVkX3dvcmt0cmVlcxgBIAMoCRIYChByZW1vdmVkX2JyYW5jaGVzGAIgAygJEh0KFXJlbW92ZWRfYWRtaW5fZW50cmllcxgDIAEoBSLmAgoLVGVhbVN1bW1hcnkSDwoHdGVhbV9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEgoKc2Vzc2lvbl9pZBgDIAEoCRINCgVzdGF0ZRgEIAEoCRIWCg53YWl0aW5nX3JlYXNvbhgFIAEoCRISCgp0YXNrX2NvdW50GAYgASgNEhUKDXJ1bm5pbmdfY291bnQYByABKA0SFAoMYXNraW5nX2NvdW50GAggASgNEhQKDGZhaWxlZF9jb3VudBgJIAEoDRIQCghsYXN0X3NlcRgKIAEoAxIuCgpjcmVhdGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCghlbmRlZF9hdBgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiPgoKVGVhbUJ1ZGdldBISCgptYXhfYWdlbnRzGAEgASgNEhwKFG1heF9kdXJhdGlvbl9zZWNvbmRzGAIgASgDIngKDFVzYWdlTWV0cmljcxIUCgxpbnB1dF90b2tlbnMYASABKAMSFQoNb3V0cHV0X3Rva2VucxgCIAEoAxIVCg1jYWNoZWRfdG9rZW5zGAMgASgDEhIKCmNvc3RfbWlub3IYBCABKAMSEAoIY3VycmVuY3kYBSABKAkiNgoJVG9vbFVzYWdlEgwKBG5hbWUYASABKAkSDAoEa2luZBgCIAEoCRINCgVjYWxscxgDIAEoDSJ7CghUb29sU3BhbhIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAkSLgoKc3RhcnRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZHVyYXRpb25fbXMYBCABKAMSDgoGc3RhdHVzGAUgASgJIqABChRBY2NvdW50VXNhZ2VFc3RpbWF0ZRIOCgZ2ZW5kb3IYASABKAkSEgoKYWNjb3VudF9pZBgCIAEoCRIgChhlc3RpbWF0ZWRfcXVvdGFfZnJhY3Rpb24YAyABKAESEgoKbmVhcl9xdW90YRgEIAEoCBIcChRlc3RpbWF0ZWRfY29zdF9taW5vchgFIAEoAxIQCghjdXJyZW5jeRgGIAEoCSLfBAoIVGFza05vZGUSDwoHdGFza19pZBgBIAEoCRIWCg5wYXJlbnRfdGFza19pZBgCIAEoCRIQCghyZXRyeV9vZhgDIAEoCRIPCgdhdHRlbXB0GAQgASgNEhYKDmhpZXJhcmNoeV9yb2xlGAUgASgJEhQKDGNhdGFsb2dfcm9sZRgGIAEoCRIOCgZ2ZW5kb3IYByABKAkSDQoFbW9kZWwYCCABKAkSEgoKYWNjb3VudF9pZBgJIAEoCRINCgVzdGF0ZRgKIAEoCRIUCgxmYWlsdXJlX2NvZGUYCyABKAkSEgoKc2Vzc2lvbl9pZBgMIAEoCRIMCgRnb2FsGA0gASgJEhMKC3dyaXRlX3Njb3BlGA4gAygJEhIKCmRlcGVuZHNfb24YDyADKAkSGAoQbGFzdF9jaGFubmVsX3NlcRgQIAEoAxISCgplbGFwc2VkX21zGBEgASgDEisKBXVzYWdlGBIgASgLMhwuZnVndWUudGFza3MudjEuVXNhZ2VNZXRyaWNzEigKBXRvb2xzGBMgAygLMhkuZnVndWUudGFza3MudjEuVG9vbFVzYWdlEi4KCnN0YXJ0ZWRfYXQYFCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiwKCGVuZGVkX2F0GBUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRuYW1lGBYgASgJEiwKCnRvb2xfc3BhbnMYFyADKAsyGC5mdWd1ZS50YXNrcy52MS5Ub29sU3BhbhIXCg90b29sX2NhbGxfY291bnQYGCABKA0i+gIKCFRlYW1WaWV3EiwKB3N1bW1hcnkYASABKAsyGy5mdWd1ZS50YXNrcy52MS5UZWFtU3VtbWFyeRIUCgx2YXVsdF9sb2NrZWQYAiABKAgSDQoFdGl0bGUYAyABKAkSDQoFYnJpZWYYBCABKAkSKgoGYnVkZ2V0GAUgASgLMhouZnVndWUudGFza3MudjEuVGVhbUJ1ZGdldBIaChJwZW5kaW5nX3JlcXVlc3RfaWQYBiABKAkSJwoFdGFza3MYByADKAsyGC5mdWd1ZS50YXNrcy52MS5UYXNrTm9kZRIRCglkaWZmX3RleHQYCCABKAkSFgoOZGlmZl90cnVuY2F0ZWQYCSABKAgSPQoPZXN0aW1hdGVkX3VzYWdlGAogAygLMiQuZnVndWUudGFza3MudjEuQWNjb3VudFVzYWdlRXN0aW1hdGUSMQoLdG90YWxfdXNhZ2UYCyABKAsyHC5mdWd1ZS50YXNrcy52MS5Vc2FnZU1ldHJpY3MiPAoQTGlzdFRlYW1zUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCSI/ChFMaXN0VGVhbXNSZXNwb25zZRIqCgV0ZWFtcxgBIAMoCzIbLmZ1Z3VlLnRhc2tzLnYxLlRlYW1TdW1tYXJ5IjcKDkdldFRlYW1SZXF1ZXN0Eg8KB3RlYW1faWQYASABKAkSFAoMZGlmZl90YXNrX2lkGAIgASgJIjkKD0dldFRlYW1SZXNwb25zZRImCgR0ZWFtGAEgASgLMhguZnVndWUudGFza3MudjEuVGVhbVZpZXcibAoSUmVjb3ZlclRhc2tSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSDwoHdGVhbV9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEhAKCGRlY2lzaW9uGAQgASgJEg4KBnJlYXNvbhgFIAEoCSI9ChNSZWNvdmVyVGFza1Jlc3BvbnNlEiYKBHRhc2sYASABKAsyGC5mdWd1ZS50YXNrcy52MS5UYXNrTm9kZTKpBAoLVGFza1NlcnZpY2USVgoLUGFnZUNoYW5uZWwSIi5mdWd1ZS50YXNrcy52MS5QYWdlQ2hhbm5lbFJlcXVlc3QaIy5mdWd1ZS50YXNrcy52MS5QYWdlQ2hhbm5lbFJlc3BvbnNlEmsKElBvc3RDaGFubmVsTWVzc2FnZRIpLmZ1Z3VlLnRhc2tzLnYxLlBvc3RDaGFubmVsTWVzc2FnZVJlcXVlc3QaKi5mdWd1ZS50YXNrcy52MS5Qb3N0Q2hhbm5lbE1lc3NhZ2VSZXNwb25zZRJfCg5QcnVuZVdvcmt0cmVlcxIlLmZ1Z3VlLnRhc2tzLnYxLlBydW5lV29ya3RyZWVzUmVxdWVzdBomLmZ1Z3VlLnRhc2tzLnYxLlBydW5lV29ya3RyZWVzUmVzcG9uc2USUAoJTGlzdFRlYW1zEiAuZnVndWUudGFza3MudjEuTGlzdFRlYW1zUmVxdWVzdBohLmZ1Z3VlLnRhc2tzLnYxLkxpc3RUZWFtc1Jlc3BvbnNlEkoKB0dldFRlYW0SHi5mdWd1ZS50YXNrcy52MS5HZXRUZWFtUmVxdWVzdBofLmZ1Z3VlLnRhc2tzLnYxLkdldFRlYW1SZXNwb25zZRJWCgtSZWNvdmVyVGFzaxIiLmZ1Z3VlLnRhc2tzLnYxLlJlY292ZXJUYXNrUmVxdWVzdBojLmZ1Z3VlLnRhc2tzLnYxLlJlY292ZXJUYXNrUmVzcG9uc2VCswEKEmNvbS5mdWd1ZS50YXNrcy52MUIKVGFza3NQcm90b1ABWjdnaXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS90YXNrcy92MTt0YXNrc3YxogIDRlRYqgIORnVndWUuVGFza3MuVjHKAg5GdWd1ZVxUYXNrc1xWMeICGkZ1Z3VlXFRhc2tzXFYxXEdQQk1ldGFkYXRh6gIQRnVndWU6OlRhc2tzOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * ChannelLine is one line of a team's channel (host-api §5.3, orchestration
  * §6.7). It carries the metadata of the projection and the content opened
  * from the sealed source payload; a locked vault never serves content, so
- * PageChannel refuses instead. attempt is the retry attempt of the task the
+ * PageChannel refuses instead. kind also carries the team-events kinds
+ * "retry", "rate_limit", "error" and "tool_call". attempt is the retry attempt of the task the
  * line's source event names.
  *
  * @generated from message fugue.tasks.v1.ChannelLine
@@ -340,8 +341,172 @@ export const TeamBudgetSchema: GenMessage<TeamBudget> = /*@__PURE__*/
   messageDesc(file_fugue_tasks_v1_tasks, 8);
 
 /**
+ * UsageMetrics is the metadata-only token and cost usage of a task or team.
+ * cost_minor is integer minor units of currency (ISO-4217); both are zero or
+ * empty for subscription accounts that report no price.
+ *
+ * @generated from message fugue.tasks.v1.UsageMetrics
+ */
+export type UsageMetrics = Message<"fugue.tasks.v1.UsageMetrics"> & {
+  /**
+   * @generated from field: int64 input_tokens = 1;
+   */
+  inputTokens: bigint;
+
+  /**
+   * @generated from field: int64 output_tokens = 2;
+   */
+  outputTokens: bigint;
+
+  /**
+   * @generated from field: int64 cached_tokens = 3;
+   */
+  cachedTokens: bigint;
+
+  /**
+   * @generated from field: int64 cost_minor = 4;
+   */
+  costMinor: bigint;
+
+  /**
+   * @generated from field: string currency = 5;
+   */
+  currency: string;
+};
+
+/**
+ * Describes the message fugue.tasks.v1.UsageMetrics.
+ * Use `create(UsageMetricsSchema)` to create a new message.
+ */
+export const UsageMetricsSchema: GenMessage<UsageMetrics> = /*@__PURE__*/
+  messageDesc(file_fugue_tasks_v1_tasks, 9);
+
+/**
+ * ToolUsage counts one tool or MCP tool the task called. name is the
+ * normalized tool name only, never arguments, paths or secrets; kind is
+ * "builtin" or "mcp".
+ *
+ * @generated from message fugue.tasks.v1.ToolUsage
+ */
+export type ToolUsage = Message<"fugue.tasks.v1.ToolUsage"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: uint32 calls = 3;
+   */
+  calls: number;
+};
+
+/**
+ * Describes the message fugue.tasks.v1.ToolUsage.
+ * Use `create(ToolUsageSchema)` to create a new message.
+ */
+export const ToolUsageSchema: GenMessage<ToolUsage> = /*@__PURE__*/
+  messageDesc(file_fugue_tasks_v1_tasks, 10);
+
+/**
+ * ToolSpan is one tool call of a task: when it started, how long it ran and
+ * how it ended. name is the normalized tool name only, never arguments, paths
+ * or output. duration_ms is 0 while the call is pending or running; status is
+ * the recorded call status (pending, running, succeeded, failed, denied,
+ * unknown).
+ *
+ * @generated from message fugue.tasks.v1.ToolSpan
+ */
+export type ToolSpan = Message<"fugue.tasks.v1.ToolSpan"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 3;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: int64 duration_ms = 4;
+   */
+  durationMs: bigint;
+
+  /**
+   * @generated from field: string status = 5;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message fugue.tasks.v1.ToolSpan.
+ * Use `create(ToolSpanSchema)` to create a new message.
+ */
+export const ToolSpanSchema: GenMessage<ToolSpan> = /*@__PURE__*/
+  messageDesc(file_fugue_tasks_v1_tasks, 11);
+
+/**
+ * AccountUsageEstimate is the current load of one vendor account as seen from a
+ * team (DA-E07), not a forecast of what the team will consume.
+ * estimated_quota_fraction is the account's current worst quota-window
+ * utilization in [0, 1] and 0 when the vendor reports no quota; the cost is what
+ * the team's tasks have already recorded on the account; near_quota is true
+ * when the account is approaching or past the host quota_gate.
+ *
+ * @generated from message fugue.tasks.v1.AccountUsageEstimate
+ */
+export type AccountUsageEstimate = Message<"fugue.tasks.v1.AccountUsageEstimate"> & {
+  /**
+   * @generated from field: string vendor = 1;
+   */
+  vendor: string;
+
+  /**
+   * @generated from field: string account_id = 2;
+   */
+  accountId: string;
+
+  /**
+   * @generated from field: double estimated_quota_fraction = 3;
+   */
+  estimatedQuotaFraction: number;
+
+  /**
+   * @generated from field: bool near_quota = 4;
+   */
+  nearQuota: boolean;
+
+  /**
+   * @generated from field: int64 estimated_cost_minor = 5;
+   */
+  estimatedCostMinor: bigint;
+
+  /**
+   * @generated from field: string currency = 6;
+   */
+  currency: string;
+};
+
+/**
+ * Describes the message fugue.tasks.v1.AccountUsageEstimate.
+ * Use `create(AccountUsageEstimateSchema)` to create a new message.
+ */
+export const AccountUsageEstimateSchema: GenMessage<AccountUsageEstimate> = /*@__PURE__*/
+  messageDesc(file_fugue_tasks_v1_tasks, 12);
+
+/**
  * TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
- * sealed fields (goal, write_scope) are omitted.
+ * sealed fields (goal, write_scope, name) are omitted.
  *
  * @generated from message fugue.tasks.v1.TaskNode
  */
@@ -430,6 +595,45 @@ export type TaskNode = Message<"fugue.tasks.v1.TaskNode"> & {
    * @generated from field: int64 elapsed_ms = 17;
    */
   elapsedMs: bigint;
+
+  /**
+   * @generated from field: fugue.tasks.v1.UsageMetrics usage = 18;
+   */
+  usage?: UsageMetrics | undefined;
+
+  /**
+   * @generated from field: repeated fugue.tasks.v1.ToolUsage tools = 19;
+   */
+  tools: ToolUsage[];
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 20;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp ended_at = 21;
+   */
+  endedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string name = 22;
+   */
+  name: string;
+
+  /**
+   * tool_spans holds the most recent calls of the task, oldest first. The host
+   * caps them per task and per team, so tool_call_count (every named call the
+   * task recorded) says how many are not listed.
+   *
+   * @generated from field: repeated fugue.tasks.v1.ToolSpan tool_spans = 23;
+   */
+  toolSpans: ToolSpan[];
+
+  /**
+   * @generated from field: uint32 tool_call_count = 24;
+   */
+  toolCallCount: number;
 };
 
 /**
@@ -437,7 +641,7 @@ export type TaskNode = Message<"fugue.tasks.v1.TaskNode"> & {
  * Use `create(TaskNodeSchema)` to create a new message.
  */
 export const TaskNodeSchema: GenMessage<TaskNode> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 9);
+  messageDesc(file_fugue_tasks_v1_tasks, 13);
 
 /**
  * TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -490,6 +694,16 @@ export type TeamView = Message<"fugue.tasks.v1.TeamView"> & {
    * @generated from field: bool diff_truncated = 9;
    */
   diffTruncated: boolean;
+
+  /**
+   * @generated from field: repeated fugue.tasks.v1.AccountUsageEstimate estimated_usage = 10;
+   */
+  estimatedUsage: AccountUsageEstimate[];
+
+  /**
+   * @generated from field: fugue.tasks.v1.UsageMetrics total_usage = 11;
+   */
+  totalUsage?: UsageMetrics | undefined;
 };
 
 /**
@@ -497,7 +711,7 @@ export type TeamView = Message<"fugue.tasks.v1.TeamView"> & {
  * Use `create(TeamViewSchema)` to create a new message.
  */
 export const TeamViewSchema: GenMessage<TeamView> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 10);
+  messageDesc(file_fugue_tasks_v1_tasks, 14);
 
 /**
  * @generated from message fugue.tasks.v1.ListTeamsRequest
@@ -519,7 +733,7 @@ export type ListTeamsRequest = Message<"fugue.tasks.v1.ListTeamsRequest"> & {
  * Use `create(ListTeamsRequestSchema)` to create a new message.
  */
 export const ListTeamsRequestSchema: GenMessage<ListTeamsRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 11);
+  messageDesc(file_fugue_tasks_v1_tasks, 15);
 
 /**
  * @generated from message fugue.tasks.v1.ListTeamsResponse
@@ -536,7 +750,7 @@ export type ListTeamsResponse = Message<"fugue.tasks.v1.ListTeamsResponse"> & {
  * Use `create(ListTeamsResponseSchema)` to create a new message.
  */
 export const ListTeamsResponseSchema: GenMessage<ListTeamsResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 12);
+  messageDesc(file_fugue_tasks_v1_tasks, 16);
 
 /**
  * @generated from message fugue.tasks.v1.GetTeamRequest
@@ -558,7 +772,7 @@ export type GetTeamRequest = Message<"fugue.tasks.v1.GetTeamRequest"> & {
  * Use `create(GetTeamRequestSchema)` to create a new message.
  */
 export const GetTeamRequestSchema: GenMessage<GetTeamRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 13);
+  messageDesc(file_fugue_tasks_v1_tasks, 17);
 
 /**
  * @generated from message fugue.tasks.v1.GetTeamResponse
@@ -575,7 +789,7 @@ export type GetTeamResponse = Message<"fugue.tasks.v1.GetTeamResponse"> & {
  * Use `create(GetTeamResponseSchema)` to create a new message.
  */
 export const GetTeamResponseSchema: GenMessage<GetTeamResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 14);
+  messageDesc(file_fugue_tasks_v1_tasks, 18);
 
 /**
  * @generated from message fugue.tasks.v1.RecoverTaskRequest
@@ -612,7 +826,7 @@ export type RecoverTaskRequest = Message<"fugue.tasks.v1.RecoverTaskRequest"> & 
  * Use `create(RecoverTaskRequestSchema)` to create a new message.
  */
 export const RecoverTaskRequestSchema: GenMessage<RecoverTaskRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 15);
+  messageDesc(file_fugue_tasks_v1_tasks, 19);
 
 /**
  * @generated from message fugue.tasks.v1.RecoverTaskResponse
@@ -629,7 +843,7 @@ export type RecoverTaskResponse = Message<"fugue.tasks.v1.RecoverTaskResponse"> 
  * Use `create(RecoverTaskResponseSchema)` to create a new message.
  */
 export const RecoverTaskResponseSchema: GenMessage<RecoverTaskResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_tasks_v1_tasks, 16);
+  messageDesc(file_fugue_tasks_v1_tasks, 20);
 
 /**
  * TaskService serves the team channel, team read model, and unknown-task

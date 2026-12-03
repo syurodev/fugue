@@ -220,7 +220,9 @@ func appendTaskPipelineTargetEvent(t *testing.T, s *Store, teamID, memID string,
 			{EventID: "ar-" + teamID, TaskID: memID, EventType: EventTaskApprovalRequested},
 			{EventID: "t-" + teamID, TaskID: memID, EventType: EventTaskApprovalResolved},
 		},
-		EventTaskReported: {{EventID: "t-" + teamID, TaskID: memID, EventType: EventTaskReported}},
+		// FUG-164: tool-call feed lines are no-op transitions.
+		EventTaskToolCalled: {{EventID: "t-" + teamID, TaskID: memID, EventType: EventTaskToolCalled}},
+		EventTaskReported:   {{EventID: "t-" + teamID, TaskID: memID, EventType: EventTaskReported}},
 		EventTaskCheckCompleted: {
 			{EventID: "r-" + teamID, TaskID: memID, EventType: EventTaskReported},
 			{EventID: "t-" + teamID, TaskID: memID, EventType: EventTaskCheckCompleted, Outcome: testOutcomePassed},

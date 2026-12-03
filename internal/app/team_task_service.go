@@ -81,6 +81,7 @@ type teamTaskService struct {
 	clk          clock.Clock
 	crashPoint   string
 	unlockMu     sync.Mutex
+	feed         *toolFeed
 }
 
 // SetCrashPoint arms an optional Stage A crash point from internal/config.
@@ -92,10 +93,12 @@ func newTeamTaskService(store *vendorstore.Store, sessions taskSessions, roots r
 	if gate == nil {
 		gate = unconfiguredResultGate{}
 	}
-	return &teamTaskService{
+	s := &teamTaskService{
 		store: store, sessions: sessions, roots: roots, git: git,
 		dataDir: dataDir, ids: gen, vault: v, resultGate: gate,
 	}
+	s.feed = newToolFeed(s)
+	return s
 }
 
 func (s *teamTaskService) SetRuntime(dispatch *teamDispatcher, wake *teamWake) {

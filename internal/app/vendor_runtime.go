@@ -149,6 +149,7 @@ func initTranscriptsAndSecrets(
 		return nil, err
 	}
 	secSvc.SetOnMutate(transcripts.RefreshRedactor)
+	transcripts.SetToolCallObserver(hp.toolCallObserver())
 	if hp.rt.interactions != nil {
 		hp.rt.interactions.SetSecretSupport(secSvc, transcripts)
 	}
@@ -212,6 +213,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 	// The proposal card's account line reads the accounts service (F11.2b
 	// moved it here from F11.2a).
 	hp.rt.teamProposals.SetAccounts(hp.rt.accountsService)
+	hp.rt.tasksService.SetAccounts(hp.rt.accountsService)
 	return sessions, nil
 }
 

@@ -320,7 +320,7 @@ func (s *TeamProposalService) applyEditSet(editsText string, input *teams.Propos
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)
 	}
-	edited, err := teams.ApplyEdits(edit, input, catalogRoles(eff))
+	edited, err := teams.ApplyEdits(edit, input, catalogRoles(eff), s.accountResolver())
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)
 	}

@@ -97,6 +97,7 @@ func channelTeamEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) 
 		EventTaskQuestionAnswered, EventTaskReported, EventTaskCheckCompleted, EventTaskReviewed,
 		EventTaskIntegrated, EventTaskMarkedUnknown, EventTaskRecoveryDecided, EventTaskSuperseded,
 		EventTaskStalled, EventTaskMessaged, EventTaskApprovalRequested, EventTaskApprovalResolved,
+		EventTaskToolCalled,
 		EventTaskEnded:
 		return nil
 	default:
@@ -116,7 +117,7 @@ func channelTaskEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) 
 		// next attempt commit in the same transaction, so this is the moment
 		// the new attempt opens; the rendered text names the attempt and the
 		// failure code.
-		return []channelLine{{kind: ChannelKindTask, threadRoot: root, senderKind: ChannelSenderFugue}}
+		return channelAttemptLines(ev, root)
 	case EventTaskQuestionAsked:
 		return []channelLine{{kind: ChannelKindQuestion, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID}}
 	case EventTaskQuestionAnswered:
@@ -125,7 +126,7 @@ func channelTaskEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) 
 		return []channelLine{{kind: ChannelKindResult, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID}}
 	case EventTaskMessaged:
 		return []channelLine{{kind: ChannelKindSend, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID, recipient: facts.ToTaskID}}
-	case EventTaskApprovalRequested, EventTaskApprovalResolved:
+	case EventTaskApprovalRequested, EventTaskApprovalResolved, EventTaskToolCalled:
 		return channelApprovalLines(ev, root)
 	case EventTaskStalled:
 		return channelStallLines(facts, root)
@@ -155,16 +156,35 @@ func channelAnswerLine(facts channelPayloadFacts, root string) channelLine {
 // channelEndLines projects a failed task end; the other outcomes make no
 // §6.7 line (the report carries the result, the supersede opens the retry).
 func channelEndLines(ev *AppendTeamEventInput, root string) []channelLine {
-	if ev.Outcome == outcomeFailed {
-		return []channelLine{{kind: ChannelKindFailed, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID}}
+	if ev.Outcome != outcomeFailed {
+		return nil
 	}
-	return nil
+	feed := ChannelKindError
+	if ev.FailureCode == failureCodeQuota || ev.FailureCode == failureCodeRateLimited {
+		feed = ChannelKindRateLimit
+	}
+	return []channelLine{
+		{kind: ChannelKindFailed, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID},
+		{kind: feed, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID},
+	}
 }
+
+// Failure codes the vendor runtime reports for limit-caused failures; they
+// match vendor.FailureQuota and vendor.FailureRateLimited, which this package
+// cannot import.
+const (
+	failureCodeQuota       = "quota"
+	failureCodeRateLimited = "rate_limited"
+)
 
 // channelApprovalLines projects the §6.7 approval reference lines; the
 // content stays in the inbox (interaction §7, VR-05).
 func channelApprovalLines(ev *AppendTeamEventInput, root string) []channelLine {
-	return []channelLine{{kind: ChannelKindApproval, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID}}
+	kind := ChannelKindApproval
+	if ev.EventType == EventTaskToolCalled {
+		kind = ChannelKindToolCall
+	}
+	return []channelLine{{kind: kind, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: ev.TaskID}}
 }
 
 // channelStallLines projects a stall into the task's thread and, when the
@@ -357,3 +377,13 @@ func (s *Store) AllTeamIDs(ctx context.Context) ([]string, error) {
 }
 
 // TeamIDsByState lists the team IDs currently in state, oldest first.
+
+// channelAttemptLines projects an assignment or a supersede: the task line,
+// plus the retry feed line when the event opens a retry attempt (FUG-164).
+func channelAttemptLines(ev *AppendTeamEventInput, root string) []channelLine {
+	lines := []channelLine{{kind: ChannelKindTask, threadRoot: root, senderKind: ChannelSenderFugue}}
+	if ev.EventType == EventTaskSuperseded {
+		lines = append(lines, channelLine{kind: ChannelKindRetry, threadRoot: root, senderKind: ChannelSenderFugue})
+	}
+	return lines
+}
