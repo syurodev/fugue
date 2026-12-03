@@ -10,7 +10,7 @@ import type { WindowControlsBridge, WindowPlatform } from "../shared/windowContr
 import { deriveWindowFailureBanners, type FailureActionKind, useVaultState } from "./data";
 import { GateTitleBar } from "./frame/GateTitleBar";
 import { FailureBannerStack } from "./modules/failure";
-import { RecoveryKeyPanel, VaultSetupForm, VaultUnlockForm } from "./modules/vault";
+import { RecoveryKeyPanel, replaceRecoveryKey, VaultSetupForm, VaultUnlockForm } from "./modules/vault";
 import type { HostConnectionState } from "./rpc/hostConnection";
 import { type GateScreen, resolveGateScreen } from "./startupGate";
 import { useThemePreference } from "./themePreference";
@@ -70,7 +70,7 @@ export function VaultStartupGate({ children, initialTheme, platformOverride, con
       vaultReadFailed={vault.failed}
       onRetryVault={vault.refetch}
       recoveryKey={recoveryKey}
-      onRecoveryKey={setRecoveryKey}
+      onRecoveryKey={(key) => setRecoveryKey((held) => replaceRecoveryKey(held, key))}
     />
   );
 }
