@@ -18,6 +18,8 @@ export function failureText(failure: TeamFailure): string {
       return "Too many messages. Wait a moment and send again.";
     case "task_not_unknown":
       return "This agent is no longer waiting for a decision.";
+    case "task_not_done":
+      return "This agent is not done, so it cannot be followed up.";
     case "busy":
       return "Another request is still running.";
     case "unavailable":

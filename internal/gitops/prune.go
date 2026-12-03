@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"time"
@@ -15,7 +16,10 @@ const DefaultRetention = 24 * time.Hour
 // PruneTask names one task whose team has ended, with the ended-at time the
 // caller read from the store; gitops never reads the store itself.
 type PruneTask struct {
-	TaskID      string
+	TaskID string
+	// WorktreeDir names the worktree directory when it is not the task's own:
+	// a follow-up continues in the directory of the task it follows (§5.5).
+	WorktreeDir string
 	TeamEndedAt time.Time
 }
 
@@ -108,6 +112,11 @@ func validateTaskIDs(tasks []PruneTask) error {
 		if err := ValidateID("task", task.TaskID); err != nil {
 			return err
 		}
+		if task.WorktreeDir != "" {
+			if err := ValidateID("task", task.WorktreeDir); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -120,7 +129,7 @@ func (m *Manager) pruneTask(ctx context.Context, repoDir, root, repoID string, t
 	if err != nil {
 		return err
 	}
-	wtPath, err := TaskWorktreePath(root, repoID, task.TaskID)
+	wtPath, err := TaskWorktreePath(root, repoID, cmp.Or(task.WorktreeDir, task.TaskID))
 	if err != nil {
 		return err
 	}

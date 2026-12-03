@@ -5,7 +5,17 @@
 import type { Client } from "@connectrpc/connect";
 import type { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { classifyTeamError, lineFromProto, summaryFromProto, taskFromProto, viewFromProto } from "./teamMappers";
-import type { ChannelLineVM, PostChannelInput, PruneResultVM, RecoverDecision, TaskNodeVM, TeamSummaryVM, TeamViewVM } from "./teamTypes";
+import type {
+  ChannelLineVM,
+  FollowUpInput,
+  FollowUpResultVM,
+  PostChannelInput,
+  PruneResultVM,
+  RecoverDecision,
+  TaskNodeVM,
+  TeamSummaryVM,
+  TeamViewVM,
+} from "./teamTypes";
 
 export const CHANNEL_PAGE_LIMIT = 100;
 
@@ -18,6 +28,8 @@ export interface TeamActions {
   /** Posts one user message and returns its `#n`. `commandId` makes a retry safe. */
   postChannelMessage(input: PostChannelInput, commandId: string): Promise<number>;
   recoverTask(teamId: string, taskId: string, decision: RecoverDecision, commandId: string): Promise<TaskNodeVM>;
+  /** Follows up a done task with a new one under it. `commandId` makes a retry safe. */
+  followUpTask(input: FollowUpInput, commandId: string): Promise<FollowUpResultVM>;
   pruneWorktrees(): Promise<PruneResultVM>;
 }
 
@@ -63,6 +75,20 @@ export function createTeamActions(client: Client<typeof TaskService>): TeamActio
         const res = await client.recoverTask({ commandId, teamId, taskId, decision, reason: "" });
         if (!res.task) throw classifyTeamError(new Error("empty task"));
         return taskFromProto(res.task);
+      }),
+
+    followUpTask: (input, commandId) =>
+      guarded(async () => {
+        const res = await client.followUpTask({
+          commandId,
+          teamId: input.teamId,
+          taskId: input.taskId,
+          message: input.message,
+          writeScope: [...input.writeScope],
+          deliverable: "",
+        });
+        if (!res.task) throw classifyTeamError(new Error("empty task"));
+        return { task: taskFromProto(res.task), mode: res.followUpMode, freshReason: res.freshReason };
       }),
 
     pruneWorktrees: () =>

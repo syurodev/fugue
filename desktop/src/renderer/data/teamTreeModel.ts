@@ -41,16 +41,19 @@ export interface TreeNode {
   readonly children: readonly TreeNode[];
 }
 
-/** A retry sits directly under the attempt it replaces; the rest keep the host's order. */
+/** The task a card is placed under: the attempt a retry replaces, or the done task a follow-up continues. */
+const originOf = (n: TaskNodeVM): string => n.retryOf || n.followUpOf;
+
+/** A retry or a follow-up sits directly under the task it comes from; the rest keep the host's order. */
 function orderRetries(siblings: readonly TaskNodeVM[]): readonly TaskNodeVM[] {
-  const out = siblings.filter((n) => n.retryOf === "" || !siblings.some((o) => o.taskId === n.retryOf));
+  const out = siblings.filter((n) => originOf(n) === "" || !siblings.some((o) => o.taskId === originOf(n)));
   const retries = siblings.filter((n) => !out.includes(n));
   let pending = retries;
   while (pending.length > 0) {
-    const placed = pending.filter((r) => out.some((o) => o.taskId === r.retryOf));
+    const placed = pending.filter((r) => out.some((o) => o.taskId === originOf(r)));
     if (placed.length === 0) break;
     for (const r of placed) {
-      const at = out.findIndex((o) => o.taskId === r.retryOf);
+      const at = out.findIndex((o) => o.taskId === originOf(r));
       out.splice(at + 1, 0, r);
     }
     pending = pending.filter((r) => !placed.includes(r));
@@ -144,6 +147,9 @@ export function revisionKey(n: TaskNodeVM): string {
     n.elapsedMs,
     n.sessionId,
     n.parentTaskId,
+    n.followUpOf,
+    n.followUpMode,
+    n.followUpReason,
   ].join("\u0000");
 }
 

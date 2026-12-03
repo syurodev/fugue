@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { type AnswerRequest, AnswerResponseSchema } from "../../gen/fugue/interaction/v1/interaction_pb";
 import {
   ChannelLineSchema,
+  type FollowUpTaskRequest,
+  FollowUpTaskResponseSchema,
   type GetTeamRequest,
   GetTeamResponseSchema,
   ListTeamsResponseSchema,
@@ -266,6 +268,33 @@ describe("team reads and writes over the fake host", () => {
     expect(await layer.data.teams.actions.recoverTask("t1", "t1.api", "keep_diff", "cmd-2")).toMatchObject({ taskId: "t1.api", state: "running" });
     expect(recovers[0]).toMatchObject({ commandId: "cmd-2", teamId: "t1", taskId: "t1.api", decision: "keep_diff" });
     expect(await layer.data.teams.actions.pruneWorktrees()).toEqual({ removedWorktrees: 2, removedBranches: 1 });
+  });
+
+  it("follows up a done task: sends the command id and scope, and maps the new task and its mode", async () => {
+    const sent: FollowUpTaskRequest[] = [];
+    const layer = await startDataLayer({
+      tasks: {
+        followUpTask: (request) => {
+          sent.push(request);
+          if (request.message === "again") throw hostError("fixed sentence", Code.FailedPrecondition, "tasks.task_not_done");
+          return create(FollowUpTaskResponseSchema, {
+            task: task("t1.api.f1", { followUpOf: "t1.api", followUpMode: "fresh", followUpReason: "no_handle" }),
+            followUpMode: "fresh",
+            freshReason: "no_handle",
+          });
+        },
+      },
+    });
+    await layer.connected();
+    const input = { teamId: "t1", taskId: "t1.api", message: "also add tests", writeScope: ["internal/**"] };
+    const result = await layer.data.teams.actions.followUpTask(input, "cmd-9");
+    expect(sent[0]).toMatchObject({ commandId: "cmd-9", teamId: "t1", taskId: "t1.api", message: "also add tests", writeScope: ["internal/**"] });
+    expect(result).toMatchObject({
+      mode: "fresh",
+      freshReason: "no_handle",
+      task: { taskId: "t1.api.f1", followUpOf: "t1.api", followUpMode: "fresh", followUpReason: "no_handle" },
+    });
+    await expect(layer.data.teams.actions.followUpTask({ ...input, message: "again" }, "cmd-10")).rejects.toMatchObject({ kind: "task_not_done" });
   });
 
   it("classifies failures by public code and never carries the host's text", async () => {

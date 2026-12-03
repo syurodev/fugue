@@ -39,9 +39,13 @@ type taskSessions interface {
 	// Steer delivers a prompt into the session's running turn (§6.2: the
 	// user's own text reaches the agent immediately, busy or not).
 	Steer(ctx context.Context, sessionID string, input vendor.Input) error
-	// ResumeTaskSession attaches a fresh process to a detached session
-	// through its stored handle; the wake resumes before it delivers (Q-123).
+	// ResumeTaskSession attaches a fresh process to a stopped (detached or
+	// closed) session through its stored handle; the wake resumes before it
+	// delivers (Q-123), and a follow-up resumes a closed one (§5.5).
 	ResumeTaskSession(ctx context.Context, sessionID, cwd string) error
+	// ResumeBlock names why a stopped session cannot resume ('' when it can),
+	// from the record and the vendor's capability alone (vendor-runtime §10.1).
+	ResumeBlock(ctx context.Context, info *vendorstore.Session) string
 	Interrupt(ctx context.Context, sessionID string) error
 	Close(ctx context.Context, sessionID string, reason vendor.CloseReason) error
 }
@@ -77,6 +81,10 @@ func (v vendorTaskSessions) ResumeTaskSession(ctx context.Context, sessionID, cw
 	return v.svc.resumeTaskSession(ctx, sessionID, cwd)
 }
 
+func (v vendorTaskSessions) ResumeBlock(ctx context.Context, info *vendorstore.Session) string {
+	return v.svc.sessions.ResumeBlock(ctx, info)
+}
+
 func (v vendorTaskSessions) Interrupt(ctx context.Context, sessionID string) error {
 	return v.svc.sessions.Interrupt(ctx, sessionID)
 }
@@ -100,7 +108,7 @@ func (s *VendorService) resumeTaskSession(ctx context.Context, sessionID, cwd st
 	if err != nil {
 		return safeActorError(err)
 	}
-	if info.State != vendorstore.StateDetached {
+	if !isStoppedState(info.State) {
 		return errcode.New(errcode.FailedPrecondition, "vendor session is not resumable")
 	}
 	model, effort, err := s.resumeProfile(ctx, &info)
@@ -110,6 +118,9 @@ func (s *VendorService) resumeTaskSession(ctx context.Context, sessionID, cwd st
 	spec := &vendor.StartSpec{
 		SessionID: sessionID, Cwd: cwd, HostEnv: s.hostEnv, Model: model, Effort: effort, Bridge: s.bridge,
 	}
+	// A conversation lives in the home of the account that held it, so the
+	// resume must open that home too (orchestration §8).
+	s.applyAccountHome(&info, spec)
 	if err := s.spawn(spec, info.Role, func() error { return s.sessions.Resume(ctx, sessionID, spec) }); err != nil {
 		return err
 	}

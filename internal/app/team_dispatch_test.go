@@ -36,6 +36,8 @@ type fakeTaskSessions struct {
 	reserveErr error
 	startErr   error
 	resumeErr  error
+	// resumeBlock is what ResumeBlock reports for every session ('' lets it resume).
+	resumeBlock string
 	// sendErr fails every send after the text was recorded; holdSend blocks
 	// the send inside the fake, so a test can hold the pump mid-send and
 	// observe what a concurrent trigger does.
@@ -130,6 +132,12 @@ func (f *fakeTaskSessions) ResumeTaskSession(_ context.Context, sessionID, cwd s
 	defer f.mu.Unlock()
 	f.resumes = append(f.resumes, fakeResume{SessionID: sessionID, Cwd: cwd})
 	return f.resumeErr
+}
+
+func (f *fakeTaskSessions) ResumeBlock(context.Context, *vendorstore.Session) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.resumeBlock
 }
 
 func (f *fakeTaskSessions) Interrupt(_ context.Context, sessionID string) error {

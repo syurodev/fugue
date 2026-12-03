@@ -130,6 +130,9 @@ func channelResultParts(raw []byte, label string) ([]string, bool) {
 }
 
 func channelSendParts(raw []byte, label string) ([]string, bool) {
+	if f, ok := followUpPostOf(raw); ok {
+		return []string{"follow-up of task " + teams.EscapeDigestText(f.FollowUpOf), channelBlock(label, f.FollowUpMessage)}, true
+	}
 	var p taskMessagePayload
 	if json.Unmarshal(raw, &p) != nil {
 		return nil, false
@@ -258,6 +261,9 @@ func resultContent(raw []byte) string {
 
 // sendContent is the message of a sibling send or a user post.
 func sendContent(raw []byte) string {
+	if f, ok := followUpPostOf(raw); ok {
+		return f.FollowUpMessage
+	}
 	var m taskMessagePayload
 	if json.Unmarshal(raw, &m) == nil {
 		return m.Message
@@ -299,4 +305,14 @@ func toolCallContent(raw []byte) string {
 		return p.Tool
 	}
 	return ""
+}
+
+// followUpPostOf reads the follow-up fields of a TaskCreated payload: the
+// sealed spec of a follow-up task names the task it continues.
+func followUpPostOf(raw []byte) (teams.ProtectedTaskContent, bool) {
+	var spec teams.ProtectedTaskContent
+	if json.Unmarshal(raw, &spec) != nil || spec.FollowUpOf == "" {
+		return teams.ProtectedTaskContent{}, false
+	}
+	return spec, true
 }

@@ -120,7 +120,7 @@ func (s *teamTaskService) notifyDelegatorOnExit(ctx context.Context, teamID, tas
 // snapshot (Q-151), prefixed for an unknown manager with the count of its
 // still-active children (§12 takeover, Q-159 A).
 func (s *teamTaskService) exitUnknownSummary(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord) string {
-	summary := s.inspectRecoveredWorktreeSummary(ctx, rec, task.TaskID)
+	summary := s.inspectRecoveredWorktreeSummary(ctx, rec, task)
 	if task.HierarchyRole != vendorstore.RoleTeamManager {
 		return summary
 	}

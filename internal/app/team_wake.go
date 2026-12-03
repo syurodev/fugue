@@ -358,7 +358,13 @@ func (w *teamWake) sessionCwd(ctx context.Context, session *vendorstore.Session)
 		return root, nil
 	}
 	repoID := repoIDFor(root)
-	path, err := gitops.TaskWorktreePath(w.deps.DataDir, repoID, gitTaskID(session.TaskID))
+	dirID := gitTaskID(session.TaskID)
+	// The session runs the newest task bound to it: a resumed follow-up reuses
+	// the worktree directory of the task it continues (§5.5).
+	if task, found, taskErr := w.deps.Store.TaskForSession(ctx, session.ID); taskErr == nil && found {
+		dirID = worktreeDirID(&task)
+	}
+	path, err := gitops.TaskWorktreePath(w.deps.DataDir, repoID, dirID)
 	if err != nil {
 		return "", boundaryError("derive the resumed session worktree path", err)
 	}

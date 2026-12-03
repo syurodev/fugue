@@ -49,6 +49,8 @@ type retrySourceRow struct {
 	state        TaskState
 	specEnv      []byte
 	attempt      int
+	followUpOf   string
+	followUpBy   string
 }
 
 // RetryTask atomically supersedes a failed task (failed -> stopped via
@@ -185,11 +187,11 @@ func (s *Store) insertRetriedTask(
 			task_id, team_id, parent_task_id, hierarchy_role, catalog_role,
 			deliverable, depends_on_json, depth, state, failure_code,
 			spec_envelope, last_event_seq, created_at, updated_at, ended_at,
-			explicit_start, attempt, retry_of
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, NULL, 0, ?, ?)`,
+			explicit_start, attempt, retry_of, follow_up_of, follow_up_by, follow_up_mode
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?)`,
 		newTaskID, teamID, src.parentTaskID, string(src.role), src.catalogRole,
 		string(src.deliverable), src.dependsJSON, src.depth, string(TaskStateQueued),
-		specEnv, seq, now, now, attempt, oldTaskID,
+		specEnv, seq, now, now, attempt, oldTaskID, src.followUpOf, src.followUpBy, retryFollowUpMode(src.followUpOf),
 	); execErr != nil {
 		return TaskRecord{}, fmt.Errorf("insert retry task %s: %w", newTaskID, execErr)
 	}
@@ -212,7 +214,18 @@ func (s *Store) insertRetriedTask(
 		HierarchyRole: src.role, CatalogRole: src.catalogRole, Deliverable: src.deliverable,
 		DependsOn: deps, Depth: src.depth, State: TaskStateQueued,
 		Attempt: attempt, RetryOf: oldTaskID, LastEventSeq: seq, CreatedAt: now, UpdatedAt: now,
+		FollowUpOf: src.followUpOf, FollowUpBy: src.followUpBy, FollowUpMode: retryFollowUpMode(src.followUpOf),
 	}, nil
+}
+
+// retryFollowUpMode is the mode of a retried follow-up: the retry stays in its
+// follow-up chain but is always a new agent, since no session of its own was
+// resumable (a retry is not a follow-up and is not counted as one).
+func retryFollowUpMode(followUpOf string) string {
+	if followUpOf == "" {
+		return ""
+	}
+	return FollowUpFresh
 }
 
 func loadRetrySource(ctx context.Context, tx *sql.Tx, teamID, taskID string) (retrySourceRow, error) {
@@ -220,11 +233,11 @@ func loadRetrySource(ctx context.Context, tx *sql.Tx, teamID, taskID string) (re
 	var roleStr, delivStr, stateStr string
 	err := tx.QueryRowContext(ctx, `
 		SELECT parent_task_id, hierarchy_role, catalog_role, deliverable,
-		       depends_on_json, depth, state, spec_envelope, attempt
+		       depends_on_json, depth, state, spec_envelope, attempt, follow_up_of, follow_up_by
 		FROM team_tasks WHERE team_id = ? AND task_id = ?`,
 		teamID, taskID,
 	).Scan(&row.parentTaskID, &roleStr, &row.catalogRole, &delivStr,
-		&row.dependsJSON, &row.depth, &stateStr, &row.specEnv, &row.attempt)
+		&row.dependsJSON, &row.depth, &stateStr, &row.specEnv, &row.attempt, &row.followUpOf, &row.followUpBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return retrySourceRow{}, fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
 	}

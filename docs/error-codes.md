@@ -69,6 +69,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `tasks.team_ended` | The team has ended; its channel is read-only. |
 | `tasks.post_too_large` | The channel post exceeds the 4 KiB limit. |
 | `tasks.task_not_unknown` | The team task is not in the unknown state and cannot be recovered. |
+| `tasks.task_not_done` | The team task is not done and cannot be followed up. |
 | `secrets.not_found` | The requested secret does not exist. |
 | `secrets.invalid_name` | The secret name does not match the allowed ASCII identifier format. |
 | `secrets.value_too_large` | The secret value is empty or exceeds the 64 KiB limit. |

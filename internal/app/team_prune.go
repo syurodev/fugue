@@ -96,6 +96,7 @@ func (s *TasksService) collectEndedTeamPruneTasks(ctx context.Context, cutoff ti
 		for j := range tasks {
 			grouped[key] = append(grouped[key], gitops.PruneTask{
 				TaskID:      gitTaskID(tasks[j].TaskID),
+				WorktreeDir: worktreeDirID(&tasks[j]),
 				TeamEndedAt: endedAt,
 			})
 		}

@@ -87,6 +87,16 @@ func (f *tasksFake) RecoverTask(_ context.Context, req *connect.Request[tasksv1.
 	}), nil
 }
 
+func (f *tasksFake) FollowUpTask(_ context.Context, req *connect.Request[tasksv1.FollowUpTaskRequest]) (*connect.Response[tasksv1.FollowUpTaskResponse], error) {
+	if req.Msg.GetTaskId() == "not-done" {
+		return nil, errTasksDetail("tasks.task_not_done", connect.CodeFailedPrecondition)
+	}
+	return connect.NewResponse(&tasksv1.FollowUpTaskResponse{
+		Task:         &tasksv1.TaskNode{TaskId: req.Msg.GetTaskId() + "~f1", FollowUpOf: req.Msg.GetTaskId(), FollowUpMode: "fresh", FollowUpReason: "no_handle"},
+		FollowUpMode: "fresh", FreshReason: "no_handle",
+	}), nil
+}
+
 func TestTasksTeamClientMethodsOverRealSocket(t *testing.T) {
 	t.Parallel()
 	c := serveTasksFake(t, &tasksFake{posted: map[string]int64{}})
@@ -94,6 +104,7 @@ func TestTasksTeamClientMethodsOverRealSocket(t *testing.T) {
 	assertListTeamsClient(t, c)
 	assertGetTeamClient(t, c)
 	assertRecoverTaskClient(t, c)
+	assertFollowUpTaskClient(t, c)
 }
 
 func assertListTeamsClient(t *testing.T, c *client.Client) {
@@ -137,5 +148,17 @@ func assertRecoverTaskClient(t *testing.T, c *client.Client) {
 	})
 	if code, ok := client.TasksCodeOf(codedErr); !ok || code != "tasks.task_not_unknown" {
 		t.Fatalf("TasksCodeOf = (%q, %v), want tasks.task_not_unknown", code, ok)
+	}
+}
+
+func assertFollowUpTaskClient(t *testing.T, c *client.Client) {
+	t.Helper()
+	res, err := c.FollowUpTask(t.Context(), &client.FollowUpTaskInput{CommandID: "fu-1", TeamID: testReadTeamID, TaskID: "t-1", Message: "fix"})
+	if err != nil || res.Mode != "fresh" || res.FreshReason != "no_handle" || res.Task.FollowUpOf != "t-1" || res.Task.FollowUpMode != "fresh" {
+		t.Fatalf("FollowUpTask = (%+v, %v)", res, err)
+	}
+	_, codedErr := c.FollowUpTask(t.Context(), &client.FollowUpTaskInput{CommandID: "fu-2", TeamID: testReadTeamID, TaskID: "not-done", Message: "fix"})
+	if code, ok := client.TasksCodeOf(codedErr); !ok || code != "tasks.task_not_done" {
+		t.Fatalf("TasksCodeOf = (%q, %v), want tasks.task_not_done", code, ok)
 	}
 }

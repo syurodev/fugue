@@ -31,6 +31,11 @@ var (
 	// ErrTeamAgentCapReached indicates a team reached its non-lead agent limit
 	// without user-approved amend (Q-149).
 	ErrTeamAgentCapReached = errcode.New(errcode.FailedPrecondition, "team agent cap reached")
+	// ErrFollowUpLimitReached indicates a follow-up chain already holds as many
+	// follow-ups as an agent may start without a user-approved amend (§5.5).
+	ErrFollowUpLimitReached = errcode.New(errcode.FailedPrecondition, "follow-up chain limit reached")
+	// ErrTaskNotDone indicates a follow-up named a task that is not done.
+	ErrTaskNotDone = errcode.New(errcode.TasksTaskNotDone, "the team task is not done")
 	// ErrTimerNotArmed indicates an expected armed durable timer was already
 	// fired, cancelled, or replaced by a newer generation.
 	ErrTimerNotArmed = errcode.New(errcode.FailedPrecondition, "team timer is not armed")
@@ -239,11 +244,32 @@ type TaskRecord struct {
 	RetryOf string
 	// ScopeBounces counts how many times write_scope bounced the task back to running (F11.5a).
 	ScopeBounces int
+	// FollowUpOf is the done task this one continues (orchestration §5.5). It is
+	// a chain of its own, apart from RetryOf; empty for any other task.
+	FollowUpOf string
+	// FollowUpBy is who asked for the follow-up: FollowUpByAgent or FollowUpByUser.
+	FollowUpBy string
+	// FollowUpMode is the path the follow-up took, FollowUpResumed or
+	// FollowUpFresh, and FollowUpReason is the fixed code of why a fresh agent
+	// was needed (empty when resumed).
+	FollowUpMode   string
+	FollowUpReason string
+	// WorktreePath is the worktree directory a resumed follow-up reuses from the
+	// task it continues; empty means the path derives from the task ID.
+	WorktreePath string
 	LastEventSeq int64
 	CreatedAt    int64
 	UpdatedAt    int64
 	EndedAt      int64
 }
+
+// Who asked for a follow-up and the path it took (orchestration §5.5).
+const (
+	FollowUpByAgent = "agent"
+	FollowUpByUser  = "user"
+	FollowUpResumed = "resumed"
+	FollowUpFresh   = "fresh"
+)
 
 // NewTeamInput specifies a new team and its initial tasks created atomically.
 // ProposedPayload, when present, is the sealed proposal plan the decide path

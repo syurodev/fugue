@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/syurodev/fugue/internal/gitops"
@@ -58,6 +59,15 @@ type quotaReassignPayload struct {
 // Once the assignment is recorded every failure ends the task failed with a
 // stable code, and a crash leaves it `starting` for recovery (never re-run).
 func (d *teamDispatcher) startChild(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord) (bool, error) {
+	if task.FollowUpMode == vendorstore.FollowUpResumed && task.RetryOf == "" {
+		return d.startResumedFollowUp(ctx, rec, task, tasks)
+	}
+	return d.startLaunchedChild(ctx, rec, task, tasks)
+}
+
+// startLaunchedChild prepares a launch for the task and starts a new session
+// in a fresh worktree.
+func (d *teamDispatcher) startLaunchedChild(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord) (bool, error) {
 	launch, code, err := d.prepareLaunch(ctx, rec, task, tasks)
 	if err != nil {
 		return true, err
@@ -188,7 +198,7 @@ func (d *teamDispatcher) prepareLaunch(ctx context.Context, rec *vendorstore.Tea
 		launch.brief = brief
 	}
 	launch.deps = d.dependencySummaries(ctx, rec.TeamID, task, tasks)
-	if len(launch.deps) > 0 || launch.retry.progressSummary != "" || launch.retry.worktreeDiff != "" {
+	if len(launch.deps) > 0 || launch.spec.FollowUpOf != "" || launch.retry.progressSummary != "" || launch.retry.worktreeDiff != "" {
 		nonce, nErr := d.deps.IDs.NewID()
 		if nErr != nil {
 			return nil, "", errcode.Wrap(errcode.Internal, "allocate the intro nonce", nErr)
@@ -335,6 +345,16 @@ func worktreeFailure(ctx context.Context, err error) string {
 // contain '.', so replacing '~' with '.' cannot collide.
 func gitTaskID(taskID string) string {
 	return strings.ReplaceAll(taskID, "~", ".")
+}
+
+// worktreeDirID is the directory name of a task's worktree under the data
+// directory: its own ID, or the directory of the task a resumed follow-up
+// continues in (orchestration §5.5). The branch always derives from the task ID.
+func worktreeDirID(task *vendorstore.TaskRecord) string {
+	if task.WorktreePath != "" {
+		return filepath.Base(task.WorktreePath)
+	}
+	return gitTaskID(task.TaskID)
 }
 
 // parentBranch names the branch a task starts from: the team branch for a

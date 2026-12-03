@@ -115,6 +115,7 @@ export {
 export * from "./proposalModel";
 export type { CursorStorage, ReadPositions } from "./readCursors";
 export * from "./teamChannelModel";
+export * from "./teamFollowUpModel";
 export * from "./teamGraphModel";
 export {
   type CallResult,
@@ -126,6 +127,7 @@ export {
   type TeamCall,
   type TeamChannelRead,
   type TeamRead,
+  useFollowUpTask,
   usePostChannelMessage,
   usePruneWorktrees,
   useReadCursor,

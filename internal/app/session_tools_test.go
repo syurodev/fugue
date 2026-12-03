@@ -600,7 +600,7 @@ func assertProductionToolsOnly(t *testing.T, tools *SessionToolService) {
 		teamProposeToolName, teamAmendToolName,
 		taskStartToolName, taskSendToolName, taskCancelToolName,
 		taskStatusToolName, taskResultToolName, taskDoneToolName,
-		taskAskToolName, taskAnswerToolName, taskRetryToolName,
+		taskAskToolName, taskAnswerToolName, taskRetryToolName, taskFollowUpToolName,
 		taskAcceptToolName, taskRejectToolName, taskRecoverToolName,
 		teamNoteToolName, teamBriefToolName, teamReadToolName,
 		memoryOverviewToolName, memorySearchToolName, memoryGetToolName, memoryWriteToolName,

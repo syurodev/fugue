@@ -160,6 +160,13 @@ message TaskNode {
   // task recorded) says how many are not listed.
   repeated ToolSpan tool_spans = 23;
   uint32 tool_call_count = 24;
+  // follow_up_of is the done task this one continues (orchestration §5.5);
+  // empty for any other task. follow_up_mode is "resumed" (the same agent)
+  // or "fresh" (a new agent), empty when follow_up_of is. follow_up_reason is
+  // the fixed code of why a fresh agent was needed, empty when resumed.
+  string follow_up_of = 25;
+  string follow_up_mode = 26;
+  string follow_up_reason = 27;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -208,6 +215,27 @@ message RecoverTaskResponse {
   TaskNode task = 1;
 }
 
+// FollowUpTaskRequest is a local user's follow-up of a done task (§5.5):
+// message is at most 4 KiB; write_scope and deliverable default to the old
+// task's. command_id deduplicates the call.
+message FollowUpTaskRequest {
+  string command_id = 1;
+  string team_id = 2;
+  string task_id = 3;
+  string message = 4;
+  repeated string write_scope = 5;
+  string deliverable = 6;
+}
+
+// FollowUpTaskResponse is the new task and the path it took: follow_up_mode
+// is "resumed" or "fresh", and fresh_reason is the fixed code of why when
+// fresh.
+message FollowUpTaskResponse {
+  TaskNode task = 1;
+  string follow_up_mode = 2;
+  string fresh_reason = 3;
+}
+
 // TaskService serves the team channel, team read model, and unknown-task
 // recovery of host-api v0.17/v0.19 §5.3: local principals only — vendor
 // session and guard principals never read, post, recover, or subscribe.
@@ -222,4 +250,5 @@ service TaskService {
   rpc ListTeams(ListTeamsRequest) returns (ListTeamsResponse);
   rpc GetTeam(GetTeamRequest) returns (GetTeamResponse);
   rpc RecoverTask(RecoverTaskRequest) returns (RecoverTaskResponse);
+  rpc FollowUpTask(FollowUpTaskRequest) returns (FollowUpTaskResponse);
 }

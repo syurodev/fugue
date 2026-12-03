@@ -33,6 +33,8 @@ type teamAmendPayload struct {
 	RoleEdits    []decidedRole     `json:"role_edits,omitempty"`
 	AddedTaskIDs []string          `json:"added_task_ids,omitempty"`
 	Budget       *teams.TeamBudget `json:"budget,omitempty"`
+	// FollowUpLimits raise the follow-up limit of a chain (§5.5), by chain root.
+	FollowUpLimits []followUpLimitEdit `json:"follow_up_limits,omitempty"`
 }
 
 // AmendArgs is the fugue_team_amend input after decoding. Roles and
@@ -46,6 +48,9 @@ type AmendArgs struct {
 	AddRoles    []teams.ProposedRole   `json:"add_roles,omitempty"`
 	AddTasks    []teams.ProposedTask   `json:"add_tasks,omitempty"`
 	Budget      *teams.TeamBudget      `json:"budget,omitempty"`
+	// FollowUpLimits ask for more follow-ups in a chain than an agent may start
+	// alone (§5.5); they wait for the user like a budget change.
+	FollowUpLimits []followUpLimitEdit `json:"follow_up_limits,omitempty"`
 }
 
 // teamAmendInputSchema is the JSON Schema of fugue_team_amend shown to the
@@ -118,6 +123,18 @@ const teamAmendInputSchema = `{
           "checks": {"type": "array", "items": {"type": "string"}}
         },
         "required": ["id", "team_role", "role", "goal", "write_scope", "deliverable"]
+      }
+    },
+    "follow_up_limits": {
+      "type": "array", "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "task_id": {"type": "string"},
+          "limit": {"type": "integer", "minimum": 4, "maximum": 16}
+        },
+        "required": ["task_id", "limit"],
+        "additionalProperties": false
       }
     },
     "budget": {
@@ -215,11 +232,11 @@ func validateAmendRequest(args *AmendArgs) error {
 	if err := teams.ValidateTeamBudget(args.Budget); err != nil {
 		return errcode.Wrap(errcode.InvalidArgument, "the amendment budget is invalid", err)
 	}
-	return nil
+	return validateFollowUpLimitEdits(args.FollowUpLimits)
 }
 
 func isDirectAmend(args *AmendArgs) bool {
-	return len(args.AddRoles) == 0 && len(args.AddTasks) == 0 && args.Budget == nil
+	return len(args.AddRoles) == 0 && len(args.AddTasks) == 0 && args.Budget == nil && len(args.FollowUpLimits) == 0
 }
 
 // validateAmendAnswer pre-validates one amend card answer before the card

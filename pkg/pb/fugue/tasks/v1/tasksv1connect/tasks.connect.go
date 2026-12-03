@@ -47,6 +47,9 @@ const (
 	TaskServiceGetTeamProcedure = "/fugue.tasks.v1.TaskService/GetTeam"
 	// TaskServiceRecoverTaskProcedure is the fully-qualified name of the TaskService's RecoverTask RPC.
 	TaskServiceRecoverTaskProcedure = "/fugue.tasks.v1.TaskService/RecoverTask"
+	// TaskServiceFollowUpTaskProcedure is the fully-qualified name of the TaskService's FollowUpTask
+	// RPC.
+	TaskServiceFollowUpTaskProcedure = "/fugue.tasks.v1.TaskService/FollowUpTask"
 )
 
 // TaskServiceClient is a client for the fugue.tasks.v1.TaskService service.
@@ -57,6 +60,7 @@ type TaskServiceClient interface {
 	ListTeams(context.Context, *connect.Request[v1.ListTeamsRequest]) (*connect.Response[v1.ListTeamsResponse], error)
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
 	RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error)
+	FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error)
 }
 
 // NewTaskServiceClient constructs a client for the fugue.tasks.v1.TaskService service. By default,
@@ -106,6 +110,12 @@ func NewTaskServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(taskServiceMethods.ByName("RecoverTask")),
 			connect.WithClientOptions(opts...),
 		),
+		followUpTask: connect.NewClient[v1.FollowUpTaskRequest, v1.FollowUpTaskResponse](
+			httpClient,
+			baseURL+TaskServiceFollowUpTaskProcedure,
+			connect.WithSchema(taskServiceMethods.ByName("FollowUpTask")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -117,6 +127,7 @@ type taskServiceClient struct {
 	listTeams          *connect.Client[v1.ListTeamsRequest, v1.ListTeamsResponse]
 	getTeam            *connect.Client[v1.GetTeamRequest, v1.GetTeamResponse]
 	recoverTask        *connect.Client[v1.RecoverTaskRequest, v1.RecoverTaskResponse]
+	followUpTask       *connect.Client[v1.FollowUpTaskRequest, v1.FollowUpTaskResponse]
 }
 
 // PageChannel calls fugue.tasks.v1.TaskService.PageChannel.
@@ -149,6 +160,11 @@ func (c *taskServiceClient) RecoverTask(ctx context.Context, req *connect.Reques
 	return c.recoverTask.CallUnary(ctx, req)
 }
 
+// FollowUpTask calls fugue.tasks.v1.TaskService.FollowUpTask.
+func (c *taskServiceClient) FollowUpTask(ctx context.Context, req *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error) {
+	return c.followUpTask.CallUnary(ctx, req)
+}
+
 // TaskServiceHandler is an implementation of the fugue.tasks.v1.TaskService service.
 type TaskServiceHandler interface {
 	PageChannel(context.Context, *connect.Request[v1.PageChannelRequest]) (*connect.Response[v1.PageChannelResponse], error)
@@ -157,6 +173,7 @@ type TaskServiceHandler interface {
 	ListTeams(context.Context, *connect.Request[v1.ListTeamsRequest]) (*connect.Response[v1.ListTeamsResponse], error)
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
 	RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error)
+	FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error)
 }
 
 // NewTaskServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -202,6 +219,12 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(taskServiceMethods.ByName("RecoverTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	taskServiceFollowUpTaskHandler := connect.NewUnaryHandler(
+		TaskServiceFollowUpTaskProcedure,
+		svc.FollowUpTask,
+		connect.WithSchema(taskServiceMethods.ByName("FollowUpTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.tasks.v1.TaskService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TaskServicePageChannelProcedure:
@@ -216,6 +239,8 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 			taskServiceGetTeamHandler.ServeHTTP(w, r)
 		case TaskServiceRecoverTaskProcedure:
 			taskServiceRecoverTaskHandler.ServeHTTP(w, r)
+		case TaskServiceFollowUpTaskProcedure:
+			taskServiceFollowUpTaskHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -247,4 +272,8 @@ func (UnimplementedTaskServiceHandler) GetTeam(context.Context, *connect.Request
 
 func (UnimplementedTaskServiceHandler) RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.RecoverTask is not implemented"))
+}
+
+func (UnimplementedTaskServiceHandler) FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.FollowUpTask is not implemented"))
 }

@@ -203,3 +203,53 @@ func (m *Manager) worktreeListRows(ctx context.Context, repoDir string) ([]strin
 	}
 	return rows, nil
 }
+
+// ReuseTaskWorktree makes the branch fugue/task/<new-task-id> from
+// parentBranch and checks it out in the worktree directory of an earlier task
+// (<root>/worktrees/<repo-id>/<dir-id>), so a follow-up continues in the same
+// directory a vendor session is bound to (orchestration §5.5). It runs under the
+// repository lock. The directory must still exist and be clean, and the new
+// branch must not exist; nothing is changed otherwise. It returns the
+// worktree path.
+func (m *Manager) ReuseTaskWorktree(ctx context.Context, root, repoDir, repoID, dirID, newTaskID, parentBranch string) (string, error) {
+	branch, err := TaskBranchName(newTaskID)
+	if err != nil {
+		return "", err
+	}
+	if err := ValidateRefName(parentBranch); err != nil {
+		return "", errcode.New(errcode.InvalidArgument, "gitops: invalid parent branch")
+	}
+	root, rootErr := resolveRoot(root)
+	if rootErr != nil {
+		return "", rootErr
+	}
+	wtPath, pathErr := TaskWorktreePath(root, repoID, dirID)
+	if pathErr != nil {
+		return "", pathErr
+	}
+	lockErr := m.withRepoLock(ctx, repoDir, func() error {
+		if _, statErr := os.Lstat(wtPath); statErr != nil {
+			return errcode.New(errcode.FailedPrecondition, "gitops: task worktree is missing")
+		}
+		st, statusErr := m.WorktreeStatus(ctx, wtPath)
+		if statusErr != nil {
+			return statusErr
+		}
+		if st.Dirty {
+			return errcode.New(errcode.FailedPrecondition, "gitops: task worktree has uncommitted changes")
+		}
+		exists, existsErr := m.branchExists(ctx, repoDir, branch)
+		if existsErr != nil {
+			return existsErr
+		}
+		if exists {
+			return errcode.New(errcode.AlreadyExists, "gitops: task branch already exists")
+		}
+		_, runErr := m.run(ctx, wtPath, "checkout", "-b", branch, parentBranch)
+		return runErr
+	})
+	if lockErr != nil {
+		return "", lockErr
+	}
+	return wtPath, nil
+}
