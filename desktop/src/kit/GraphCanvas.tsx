@@ -12,7 +12,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { cn } from "./cn";
 
 export type GraphEdgeTone = "neutral" | "info" | "warning" | "danger";
@@ -73,14 +73,14 @@ const NODE_TYPES = { card: Card };
 
 function Focuser({ focus, nodes }: { readonly focus: GraphFocus | null | undefined; readonly nodes: readonly GraphNodeSpec[] }) {
   const flow = useReactFlow();
-  const nonce = focus?.nonce;
-  // Only a new request moves the view; a data refresh must not pull it back while the user pans.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the request's nonce on purpose
+  // The latest nodes are read when a request arrives; a data refresh alone must not pull the view back while the user pans.
+  const latest = useRef(nodes);
+  latest.current = nodes;
   useEffect(() => {
     if (!focus) return;
-    const n = nodes.find((x) => x.id === focus.id);
+    const n = latest.current.find((x) => x.id === focus.id);
     if (n) void flow.setCenter(n.x + n.width / 2, n.y + n.height / 2, { zoom: Math.max(flow.getZoom(), 0.8), duration: 200 });
-  }, [nonce]);
+  }, [flow, focus]);
   return null;
 }
 
@@ -88,11 +88,11 @@ function Focuser({ focus, nodes }: { readonly focus: GraphFocus | null | undefin
 function Refit({ nodes }: { readonly nodes: readonly GraphNodeSpec[] }) {
   const flow = useReactFlow();
   const layout = nodes.map((n) => `${n.id}:${n.x}:${n.y}`).join("|");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the layout signature on purpose
   useEffect(() => {
+    if (layout === "") return;
     const frame = requestAnimationFrame(() => void flow.fitView({ padding: "48px", maxZoom: 1, duration: 150 }));
     return () => cancelAnimationFrame(frame);
-  }, [layout]);
+  }, [flow, layout]);
   return null;
 }
 

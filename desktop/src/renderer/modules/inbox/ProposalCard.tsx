@@ -1,6 +1,6 @@
-import { ExternalLink, Plus, Undo2, Users, X } from "lucide-react";
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ApprovalCard, Badge, Banner, Button, IconButton, Select, type SelectOption, Textarea, TextField } from "../../../kit";
+import { ExternalLink, Undo2, Users } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ApprovalCard, Badge, Banner, Button, type SelectOption, Textarea, TextField } from "../../../kit";
 import {
   type AnswerInteractionInput,
   addTask,
@@ -32,7 +32,9 @@ import {
   useTeamView,
   useVendorModelSets,
 } from "../../data";
+import { AddAgent } from "./AddAgent";
 import type { CardFailureState } from "./inboxHelpers";
+import { ProposalNode } from "./ProposalNode";
 import { teamFailureMessage } from "./proposalText";
 
 export interface ProposalCardProps {
@@ -180,10 +182,12 @@ function ProposalEditor(props: EditorProps) {
   const locked = view.vaultLocked;
   const edits = useMemo(() => editsOf(view, draft), [view, draft]);
   const warnings = useMemo(() => proposalWarnings({ view, draft, catalogRoles, modelsByVendor }), [view, draft, catalogRoles, modelsByVendor]);
+  const warningsFor = useStablePerTask<ProposalWarning>();
+  const optionsFor = useStablePerTask<SelectOption>();
   const warningsByTask = useMemo(() => {
-    const map = new Map<string, ProposalWarning[]>();
-    for (const w of warnings) map.set(w.taskId, [...(map.get(w.taskId) ?? []), w]);
-    return map;
+    const grouped = new Map<string, ProposalWarning[]>();
+    for (const w of warnings) grouped.set(w.taskId, [...(grouped.get(w.taskId) ?? []), w]);
+    return grouped;
   }, [warnings]);
   const rows = useMemo(() => flattenTree(buildTree(view.tasks), new Set()), [view.tasks]);
   const primary = useMemo(() => primaryNodes(view, draft), [view, draft]);
@@ -193,7 +197,7 @@ function ProposalEditor(props: EditorProps) {
   const onToggle = useCallback((id: string) => setDraft((d) => toggleRemoved(d, id)), []);
 
   const decide = (choice: ProposalChoice) => {
-    if (busy || submitted.current || locked) return;
+    if (busy || submitted.current || locked || !edits.valid) return;
     const input = proposalAnswer(item, choice, note, choice === "approve_edited" ? edits : null);
     if (!input) return;
     submitted.current = true;
@@ -210,13 +214,7 @@ function ProposalEditor(props: EditorProps) {
       <Button size="sm" variant="secondary" disabled={disabled || !offers(item, "solo") || Boolean(noteProblem)} onClick={() => decide("solo")}>
         Work alone
       </Button>
-      <Button
-        size="sm"
-        variant="primary"
-        busy={busy}
-        disabled={locked || !offers(item, approveChoice) || (edits.changed && !edits.valid)}
-        onClick={() => decide(approveChoice)}
-      >
+      <Button size="sm" variant="primary" busy={busy} disabled={locked || !offers(item, approveChoice) || !edits.valid} onClick={() => decide(approveChoice)}>
         {edits.changed ? "Approve with edits" : "Approve"}
       </Button>
     </div>
@@ -243,8 +241,8 @@ function ProposalEditor(props: EditorProps) {
             localId={localTaskId(view.summary.teamId, row.node.taskId)}
             primary={primary.has(row.node.taskId)}
             model={draft.models[row.node.catalogRole] ?? row.node.model}
-            modelOptions={modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor))}
-            warnings={warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS}
+            modelOptions={optionsFor(row.node.taskId, modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor)), (o) => o.value)}
+            warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
             disabled={disabled}
             onModel={onModel}
             onToggle={onToggle}
@@ -341,184 +339,17 @@ function modelOptionsFor(
   return [...ids].map((id) => ({ value: id, label: id }));
 }
 
-interface NodeProps {
-  readonly node: TaskNodeVM;
-  readonly depth: number;
-  readonly localId: string;
-  readonly edited: boolean;
-  readonly removed: boolean;
-  readonly primary: boolean;
-  readonly model: string;
-  readonly modelOptions: readonly SelectOption[];
-  readonly warnings: readonly ProposalWarning[];
-  readonly disabled: boolean;
-  readonly onModel: (role: string, model: string) => void;
-  readonly onToggle: (localId: string) => void;
-}
-
-const WARNING_LABELS: Readonly<Record<ProposalWarning["kind"], string>> = {
-  new_role: "New role",
-  model_unavailable: "Model unavailable",
-  overlap: "Write scope overlaps",
-};
-
-/** One proposed agent. Memoised: editing another node does not draw this one again. */
-const ProposalNode = memo(function ProposalNode({
-  node,
-  depth,
-  localId,
-  edited,
-  removed,
-  primary,
-  model,
-  modelOptions,
-  warnings,
-  disabled,
-  onModel,
-  onToggle,
-}: NodeProps) {
-  const isLead = node.hierarchyRole === "lead";
-  const role = isLead ? "Lead" : node.catalogRole || node.hierarchyRole;
-  return (
-    <li
-      data-part="proposal-node"
-      data-task={localId}
-      data-edited={edited ? "true" : undefined}
-      className={`flex flex-col gap-xs rounded-md border border-border p-md ${edited && !removed ? "bg-tone-info-bg" : "bg-fill-soft"}`}
-      style={{ marginLeft: `${Math.min(depth, 3) * 12}px` }}
-    >
-      <div className="flex flex-wrap items-center gap-sm">
-        <span className="text-label text-fg">{role}</span>
-        <span className="text-caption text-fg-muted">{node.hierarchyRole.replaceAll("_", " ")}</span>
-        {edited ? (
-          <Badge variant="status" status="info">
-            Edited
-          </Badge>
-        ) : null}
-        {warnings.map((w) => (
-          <Badge key={`${w.kind}:${w.message}`} variant="status" status="warning" icon={undefined}>
-            {WARNING_LABELS[w.kind]}
-          </Badge>
-        ))}
-        {isLead ? null : (
-          <span className="ml-auto">
-            <IconButton
-              size="xs"
-              variant="ghost"
-              label={removed ? `Undo removal of ${role}` : `Remove ${role}`}
-              icon={removed ? <Undo2 className="size-[var(--icon-xs)]" strokeWidth={1.5} /> : <X className="size-[var(--icon-xs)]" strokeWidth={1.5} />}
-              disabled={disabled}
-              onClick={() => onToggle(localId)}
-            />
-          </span>
-        )}
-      </div>
-      {removed ? (
-        <span className="text-caption text-fg-muted">Will be removed</span>
-      ) : (
-        <>
-          {node.goal ? <p className="m-0 whitespace-pre-wrap text-small text-fg">{node.goal}</p> : null}
-          {node.writeScope.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-xs">
-              <span className="text-caption text-fg-muted">Write scope</span>
-              {node.writeScope.map((s) => (
-                <Badge key={s} code>
-                  {s}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-          {node.dependsOn.length > 0 ? (
-            <span className="text-caption text-fg-muted">{`Depends on: ${node.dependsOn.map((d) => d.split(".").pop()).join(", ")}`}</span>
-          ) : null}
-          {isLead ? null : (
-            <div className="flex flex-wrap items-end gap-md">
-              {primary ? (
-                <div className="min-w-[10rem]">
-                  <Select
-                    label="Role model"
-                    options={modelOptions}
-                    value={model}
-                    disabled={disabled}
-                    onValueChange={(next) => next !== null && onModel(node.catalogRole, next)}
-                  />
-                </div>
-              ) : (
-                <span className="text-caption text-fg-muted">{`Role model: ${model || "vendor default"}`}</span>
-              )}
-              <span className="text-caption text-fg-muted">{node.accountId ? `Account: ${node.accountId}` : "Account: chosen by the host"}</span>
-              <span className="text-caption text-fg-muted">{`${node.vendor}${model ? ` / ${model}` : ""}`}</span>
-            </div>
-          )}
-          {warnings.map((w) => (
-            <span key={`${w.kind}:${w.message}`} className="text-caption text-tone-warning-fg">
-              {w.message}
-            </span>
-          ))}
-        </>
-      )}
-    </li>
-  );
-});
-
-function AddAgent({
-  roles,
-  disabled,
-  onAdd,
-}: {
-  readonly roles: readonly string[];
-  readonly disabled: boolean;
-  readonly onAdd: (role: string, goal: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [role, setRole] = useState("");
-  const [goal, setGoal] = useState("");
-  if (roles.length === 0) return null;
-  if (!open) {
-    return (
-      <div>
-        <Button
-          size="sm"
-          variant="bordered"
-          icon={<Plus className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
-          disabled={disabled}
-          onClick={() => setOpen(true)}
-        >
-          Add an agent
-        </Button>
-      </div>
-    );
-  }
-  const ready = role !== "" && goal.trim() !== "";
-  return (
-    <div data-part="proposal-add" className="flex flex-col gap-sm rounded-md border border-border p-md">
-      <Select
-        label="Role for new task"
-        placeholder="Choose a role"
-        options={roles.map((r) => ({ value: r, label: r }))}
-        value={role === "" ? null : role}
-        disabled={disabled}
-        onValueChange={(v) => setRole(v ?? "")}
-      />
-      <TextField label="New task goal" placeholder="Describe the task" value={goal} disabled={disabled} onValueChange={setGoal} />
-      <div className="flex justify-end gap-sm">
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={disabled || !ready}
-          onClick={() => {
-            onAdd(role, goal);
-            setRole("");
-            setGoal("");
-            setOpen(false);
-          }}
-        >
-          Add task
-        </Button>
-      </div>
-    </div>
-  );
+/**
+ * Keeps the array a memoised row receives the same object while its content is
+ * unchanged, so editing one node does not draw the others again.
+ */
+function useStablePerTask<T>(): (taskId: string, items: readonly T[], keyOf: (item: T) => string) => readonly T[] {
+  const cache = useRef(new Map<string, { readonly signature: string; readonly items: readonly T[] }>());
+  return useCallback((taskId, items, keyOf) => {
+    const signature = items.map(keyOf).join("\u0000");
+    const held = cache.current.get(taskId);
+    if (held && held.signature === signature) return held.items;
+    cache.current.set(taskId, { signature, items });
+    return items;
+  }, []);
 }

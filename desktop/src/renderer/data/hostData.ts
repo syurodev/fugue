@@ -158,6 +158,10 @@ export function createHostData({
   const teamStore = createTeamStore();
   const cursors = createReadCursors(readCursorStorage ?? browserStorage());
   const teamWatches = new Map<string, number>();
+  // A page that was asked for before a watch was released or the host was reset belongs to a channel that is gone; it is dropped, not stored.
+  const teamEpochs = new Map<string, number>();
+  let hostEpoch = 0;
+  const epochOf = (teamId: string) => `${hostEpoch}:${teamEpochs.get(teamId) ?? 0}`;
   const refreshTeams = () => void queryClient.invalidateQueries({ queryKey: queryKeys.teamsAll });
   const teams: TeamData = {
     actions: teamActions,
@@ -177,18 +181,23 @@ export function createHostData({
           return;
         }
         teamWatches.delete(teamId);
+        teamEpochs.set(teamId, (teamEpochs.get(teamId) ?? 0) + 1);
         manager.removeTopic(teamTopic(teamId));
         teamStore.getState().release(teamId);
       };
     },
     async reloadChannel(teamId) {
-      teamStore.getState().refreshed(teamId, await teamActions.pageChannel(teamId, 0));
+      const epoch = epochOf(teamId);
+      const page = await teamActions.pageChannel(teamId, 0);
+      if (epoch === epochOf(teamId)) teamStore.getState().refreshed(teamId, page);
     },
     async loadOlder(teamId) {
       const held = channelOf(teamStore.getState(), teamId);
       const first = held.lines[0];
       if (held.historyEnd || !first) return;
-      teamStore.getState().paged(teamId, await teamActions.pageChannel(teamId, first.channelSeq), CHANNEL_PAGE_LIMIT);
+      const epoch = epochOf(teamId);
+      const page = await teamActions.pageChannel(teamId, first.channelSeq);
+      if (epoch === epochOf(teamId)) teamStore.getState().paged(teamId, page, CHANNEL_PAGE_LIMIT);
     },
   };
   const watches = new Map<string, number>();
@@ -246,6 +255,7 @@ export function createHostData({
         const first = store.getState().incarnationId === null;
         if (!first) manager.forgetCursors();
         store.getState().resetAll(state.incarnationId);
+        hostEpoch += 1;
         teamStore.getState().resetAll();
         if (!first) {
           queryClient.removeQueries({ queryKey: ["transcript"] });

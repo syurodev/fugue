@@ -67,6 +67,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
   const files = parseDiffFiles(diff.data?.diffText ?? "");
   const usage = node.usage;
   const decide = async (decision: RecoverDecision) => {
+    if (view.vaultLocked) return;
     setError("");
     const result = await recover.run({ teamId, taskId, decision });
     if (!result.ok) setError(failureText(result.error));
@@ -92,10 +93,17 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
         <ShadcnTabsContent value="overview" className="flex min-h-0 flex-col gap-md overflow-auto pt-md">
           {node.state === "unknown" ? (
             <div className="flex flex-col gap-sm" data-part="recovery">
-              <Banner kind="warning" message="The host lost track of this agent's outcome. Choose what happens next." />
+              <Banner
+                kind="warning"
+                message={
+                  view.vaultLocked
+                    ? "The vault is locked. Unlock it to see the diff and choose what happens next."
+                    : "The host lost track of this agent's outcome. Choose what happens next."
+                }
+              />
               <span className="flex gap-xs">
                 {RECOVERY.map((r) => (
-                  <Button key={r.id} size="xs" busy={recover.isPending} onClick={() => void decide(r.id)}>
+                  <Button key={r.id} size="xs" busy={recover.isPending} disabled={view.vaultLocked} onClick={() => void decide(r.id)}>
                     {r.label}
                   </Button>
                 ))}
@@ -103,7 +111,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
             </div>
           ) : null}
           {error ? <Banner kind="danger" message={error} /> : null}
-          <Field name="Goal" value={node.goal || "Sealed while the vault is locked."} />
+          <Field name="Goal" value={node.goal || (view.vaultLocked ? "Sealed while the vault is locked." : "No goal recorded.")} />
           <div className="grid shrink-0 grid-cols-2 gap-sm">
             <Stat name="Time" value={formatElapsed(node.elapsedMs)} />
             <Stat name="Attempt" value={String(node.attempt)} />

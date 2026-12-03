@@ -79,7 +79,8 @@ export function useTeamDiff(teamId: string, taskId: string, enabled: boolean): T
     staleTime: 0,
     refetchOnMount: "always",
   });
-  return { data: q.data, isLoading: enabled && q.isPending, error: asFailure(q.error), refetch: () => void q.refetch() };
+  // A diff read before the vault locked stays cached; it must not be shown once the read is off.
+  return { data: enabled ? q.data : undefined, isLoading: enabled && q.isPending, error: enabled ? asFailure(q.error) : null, refetch: () => void q.refetch() };
 }
 
 export interface TeamChannelRead {
@@ -199,10 +200,21 @@ export interface RecoverInput {
   readonly decision: RecoverDecision;
 }
 
+/** Recovers an unknown task. A retry of the same decision after a failure reuses its command id, so a decision whose answer was lost is applied once. */
 export function useRecoverTask(): TeamCall<RecoverInput, TaskNodeVM> {
   const data = useHostData();
   const client = useQueryClient();
-  const call = useCallback((input: RecoverInput) => data.teams.actions.recoverTask(input.teamId, input.taskId, input.decision, crypto.randomUUID()), [data]);
+  const attempt = useRef<{ readonly key: string; readonly id: string } | null>(null);
+  const call = useCallback(
+    async (input: RecoverInput) => {
+      const key = `${input.teamId}\u0000${input.taskId}\u0000${input.decision}`;
+      if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
+      const node = await data.teams.actions.recoverTask(input.teamId, input.taskId, input.decision, attempt.current.id);
+      attempt.current = null;
+      return node;
+    },
+    [data],
+  );
   const settled = useCallback(() => void client.invalidateQueries({ queryKey: queryKeys.teamsAll }), [client]);
   return useTeamCall(call, settled);
 }
@@ -245,18 +257,29 @@ export function useRoleCatalog(workspaceId: string): readonly RoleOption[] | und
 /** The models each vendor lists, for the vendors whose list could be read; a vendor with no list is left out. */
 export function useVendorModelSets(vendors: readonly string[]): ReadonlyMap<string, ReadonlySet<string>> {
   const data = useHostData();
-  const known = [...new Set(vendors)].filter((v): v is VendorId => VENDOR_IDS.some((id) => id === v)).sort();
-  const results = useQueries({
+  const knownKey = [...new Set(vendors)]
+    .filter((v) => VENDOR_IDS.some((id) => id === v))
+    .sort()
+    .join(",");
+  const known = useMemo(() => (knownKey === "" ? [] : knownKey.split(",")).filter((v): v is VendorId => VENDOR_IDS.some((id) => id === v)), [knownKey]);
+  // `combine` runs only when a read changes, so the map keeps its identity between renders.
+  const combine = useCallback(
+    (results: readonly { readonly data?: Awaited<ReturnType<typeof data.composer.listVendorModels>> }[]) => {
+      const map = new Map<string, ReadonlySet<string>>();
+      known.forEach((vendor, i) => {
+        const read = results[i]?.data;
+        if (read && read.unavailableReason === "" && read.models.length > 0) map.set(vendor, new Set(read.models.map((m) => m.id)));
+      });
+      return map;
+    },
+    [known],
+  );
+  return useQueries({
     queries: known.map((vendor) => ({
       queryKey: queryKeys.vendorModels(vendor, ""),
       queryFn: () => data.composer.listVendorModels(vendor, "", false),
       staleTime: 60_000,
     })),
+    combine,
   });
-  const map = new Map<string, ReadonlySet<string>>();
-  known.forEach((vendor, i) => {
-    const read = results[i]?.data;
-    if (read && read.unavailableReason === "" && read.models.length > 0) map.set(vendor, new Set(read.models.map((m) => m.id)));
-  });
-  return map;
 }

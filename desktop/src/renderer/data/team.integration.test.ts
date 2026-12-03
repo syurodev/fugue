@@ -161,6 +161,34 @@ describe("team channel over the fake host (DA-E13)", () => {
     expect(pages).toHaveLength(1);
   });
 
+  it("drops an older page that arrives after the last watch let go", async () => {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const layer = await startDataLayer(
+      {
+        tasks: {
+          pageChannel: async () => {
+            await gate;
+            return create(PageChannelResponseSchema, {
+              lines: [create(ChannelLineSchema, { channelSeq: 1n, kind: "message", senderKind: "agent", content: "late", createdAt: timestampFromMs(5) })],
+            });
+          },
+        },
+      },
+      (request) => (request.topic === teamTopic("t1") ? [topicSnapshot([wireLine(5)])] : []),
+    );
+    await layer.connected();
+    const release = layer.data.teams.watch("t1");
+    await until(() => channelOf(layer.data.teams.store.getState(), "t1").lines.length === 1);
+    const pending = layer.data.teams.loadOlder("t1");
+    release();
+    open();
+    await pending;
+    expect(channelOf(layer.data.teams.store.getState(), "t1").lines).toEqual([]);
+  });
+
   it("opens sealed lines after an unlock by reading the newest page again", async () => {
     const layer = await startDataLayer(
       {

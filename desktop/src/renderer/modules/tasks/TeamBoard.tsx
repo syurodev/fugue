@@ -12,7 +12,9 @@ import { TreeTab } from "./TreeTab";
 import { failureText, LOCKED_NOTICE } from "./teamText";
 import { UsageTab } from "./UsageTab";
 
-type DockTab = "channel" | "members" | "events" | "trace" | "usage";
+const DOCK_TABS = ["channel", "members", "events", "trace", "usage"] as const;
+type DockTab = (typeof DOCK_TABS)[number];
+const isDockTab = (value: unknown): value is DockTab => DOCK_TABS.some((t) => t === value);
 
 export interface TeamBoardProps {
   readonly teamId: string;
@@ -52,7 +54,7 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
       <div className="flex min-h-0 flex-[5] flex-col">
         <TreeTab view={view} onOpenAgent={setAgent} onReview={() => setReview(true)} />
       </div>
-      <ShadcnTabs value={tab} onValueChange={(v) => setTab(v as DockTab)} className="min-h-0 flex-[4] gap-0">
+      <ShadcnTabs value={tab} onValueChange={(v) => isDockTab(v) && setTab(v)} className="min-h-0 flex-[4] gap-0">
         <div className="flex items-center justify-between gap-sm px-md py-sm">
           <ShadcnTabsList>
             <ShadcnTabsTrigger value="channel">Channel</ShadcnTabsTrigger>
