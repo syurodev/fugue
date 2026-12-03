@@ -3,10 +3,10 @@ package app
 import (
 	"context"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -200,17 +200,12 @@ func TestToolFeedQueueDropsWhenFullAndWorkerDrainsInBatches(t *testing.T) {
 		t.Fatalf("queued %d, dropped %d, want %d and 3", len(feed.in), feed.dropped.Load(), toolQueueSize)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if err := feed.run(ctx); err != nil {
-			t.Errorf("run: %v", err)
-		}
-	}()
+	worker := supervise.Go(t.Context(), "test.tool_feed", feed.run)
 	feed.pending.Wait()
-	cancel()
-	<-done
+	worker.Stop()
+	if err := worker.Wait(); err != nil {
+		t.Fatalf("run: %v", err)
+	}
 	if len(feed.refs) != 1 || len(feed.in) != 0 || feed.dropped.Load() != 0 {
 		t.Fatalf("after draining: %d cached sessions, %d queued, %d dropped, want 1, 0, 0", len(feed.refs), len(feed.in), feed.dropped.Load())
 	}
@@ -241,24 +236,20 @@ func TestToolFeedStartsItsWorkerOnTheFirstWiredCallOnce(t *testing.T) {
 		t.Fatal("a worker started before the spawner was wired")
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	var workers sync.WaitGroup
-	spawns := 0
+	var workers []*supervise.Task
 	feed.SetSpawner(func(fn func(context.Context) error) {
-		spawns++
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			if err := fn(ctx); err != nil {
-				t.Errorf("worker: %v", err)
-			}
-		}()
+		workers = append(workers, supervise.Go(t.Context(), "test.tool_feed", fn))
 	})
 	feed.observe("solo-session", toolLineTestName)
 	feed.observe("solo-session", toolLineTestName)
 	feed.pending.Wait()
-	cancel()
-	workers.Wait()
+	spawns := len(workers)
+	for _, w := range workers {
+		w.Stop()
+		if err := w.Wait(); err != nil {
+			t.Fatalf("worker: %v", err)
+		}
+	}
 	if spawns != 1 || !feed.started.Load() {
 		t.Fatalf("spawns = %d, want exactly one worker", spawns)
 	}
