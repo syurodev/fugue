@@ -165,10 +165,13 @@ tasks:
       - go -C ui build -o ../bin/fugue-app ./cmd/fugue-app
 
   run:
-    desc: Build and start the desktop app, which starts its host (set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory)
+    desc: Build the host into bin/ and start the Electron desktop app, which starts that host (set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory; run desktop:install first)
+    # The app resolves the host as <desktop>/../bin/fugue (desktop-shell ES-05),
+    # so the host is built there first. The frozen Gio app is still built by
+    # `task build` and started with ./bin/fugue-app until gate E2 removes it.
     cmds:
-      - task: build
-      - ./bin/fugue-app
+      - go build -o bin/fugue ./cmd/fugue
+      - task: desktop:dev
 
   vet:
     desc: Custom analyzers of tools/fuguevet through go vet
