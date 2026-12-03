@@ -326,6 +326,7 @@ export function applyDelta(state: TranscriptSessionState, sequence: number, delt
     title: delta.view.title || baseView.title,
     input: delta.view.input || baseView.input,
     steps: delta.view.steps.length > 0 ? delta.view.steps : baseView.steps,
+    hook: delta.view.hook ?? baseView.hook,
   };
   const items = state.items.map((item, i) => (i === index ? { ...item, streaming: view } : item));
   const provisionalRevisions =

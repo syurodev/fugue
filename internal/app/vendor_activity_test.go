@@ -290,3 +290,39 @@ func snapshotActivity(t *testing.T, topic *vendorSessionsTopic) VendorSessionVie
 	t.Fatalf("the snapshot lacks session %s", testActorSessionID)
 	return VendorSessionView{}
 }
+
+func TestPublishActivityPayloadHoldsOnlyTheIDAndTheShortValues(t *testing.T) {
+	t.Parallel()
+	fd := &fakeDurable{}
+	hub := newDurableHub(t, fd, testIncarnation)
+	committed := fd.mustCommit(t, hub, "e1")
+	topic := &vendorSessionsTopic{hub: hub, published: committed.Seq}
+	// publishActivity writes to the vendor-sessions topic; register a stand-in with that name.
+	if regErr := hub.RegisterDurable(TopicVendorSessions, fd); regErr != nil {
+		t.Fatal(regErr)
+	}
+	live, err := hub.Subscribe(t.Context(), SubscribeParams{Principal: string(KindCLI), Topic: TopicVendorSessions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(live.Close)
+
+	topic.publishActivity("s1", vendor.Activity{Name: actRequesting, ThinkingTokens: 5})
+	topic.publishActivity("s1", vendor.Activity{})
+	got := collectN(t, t.Context(), live, 2)
+	want := []string{
+		`{"session_id":"s1","activity":"requesting","activity_thinking_tokens":5}`,
+		`{"session_id":"s1"}`,
+	}
+	for i := range got {
+		if string(got[i].Payload) != want[i] {
+			t.Fatalf("payload %d = %s, want %s", i, got[i].Payload, want[i])
+		}
+		if got[i].Type != EventVendorSessionActivity || got[i].Seq != committed.Seq || !got[i].Live || got[i].Key != "s1" {
+			t.Fatalf("event %d = %+v", i, got[i])
+		}
+	}
+	if !got[0].LatestForKey || got[1].LatestForKey {
+		t.Fatal("an update may coalesce; the clear is the final state of its key and must not")
+	}
+}

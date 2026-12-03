@@ -12,6 +12,16 @@ export interface TranscriptFileSummaryVM {
   readonly removed: number;
 }
 
+/** The name, event and result of one hook run (the host's typed hook view). */
+export interface TranscriptHookVM {
+  readonly name: string;
+  readonly event: string;
+  readonly outcome: string;
+  readonly exitCode: number;
+  /** False for a hook that started and never reported a result. */
+  readonly answered: boolean;
+}
+
 export interface TranscriptViewVM {
   readonly text: string;
   /** The host cut the text; the full text is one `TranscriptItem` read away. */
@@ -22,6 +32,8 @@ export interface TranscriptViewVM {
   readonly input: string;
   readonly steps: readonly string[];
   readonly files: readonly TranscriptFileSummaryVM[];
+  /** Set only on a hook run; its output is `text`. */
+  readonly hook?: TranscriptHookVM;
 }
 
 export interface TranscriptMetaVM {

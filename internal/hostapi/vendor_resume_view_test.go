@@ -24,3 +24,18 @@ func TestProtoVendorSessionCarriesTheLiveActivity(t *testing.T) {
 		t.Fatalf("an idle session reports activity %q and tokens %d", idle.GetActivity(), idle.GetActivityThinkingTokens())
 	}
 }
+
+func TestProtoTranscriptViewCarriesTheTypedHook(t *testing.T) {
+	t.Parallel()
+	got := protoTranscriptView(&app.TranscriptView{Text: "boom", Hook: &app.TranscriptHook{Name: "PreToolUse:Bash", Event: "PreToolUse", Outcome: "error", ExitCode: 2, Answered: true}})
+	hook := got.GetHook()
+	if hook.GetName() != "PreToolUse:Bash" || hook.GetEvent() != "PreToolUse" || hook.GetOutcome() != "error" || hook.GetExitCode() != 2 || !hook.GetAnswered() {
+		t.Fatalf("hook = %v", hook)
+	}
+	if got.GetText() != "boom" || len(got.GetSteps()) != 0 || got.GetTitle() != "" {
+		t.Fatalf("view = %v", got)
+	}
+	if protoTranscriptView(&app.TranscriptView{Text: "x"}).GetHook() != nil {
+		t.Fatal("a view without a hook carries none")
+	}
+}

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -405,18 +404,21 @@ func noticeView(v *transcript.NoticeContent, redactor transcript.Redactor) Trans
 	return viewFromTranscript(transcript.BuildView(transcript.ViewText, v.Text, redactor))
 }
 
-// hookNoticeView shows a hook run: the output is cut like tool output, the
-// title is the hook's name, and Steps carry its event, its outcome and its exit
-// code (empty when the hook reported none). The fields were redacted with the
-// rest of the content, so nothing here bypasses the redactor.
+// hookNoticeView shows a hook run: the output is cut like tool output and the
+// name, event and result travel as a typed hook view. The fields were redacted
+// with the rest of the content, so nothing here bypasses the redactor.
 func hookNoticeView(v *transcript.NoticeContent, redactor transcript.Redactor) TranscriptView {
 	out := viewFromTranscript(transcript.BuildView(transcript.ViewToolOutput, v.Text, redactor))
-	out.Title = cleanViewSummary(v.Hook, redactor)
-	exit := ""
-	if v.ExitCode != nil {
-		exit = strconv.Itoa(*v.ExitCode)
+	hook := TranscriptHook{
+		Name:     cleanViewSummary(v.Hook, redactor),
+		Event:    cleanViewSummary(v.Event, redactor),
+		Outcome:  cleanViewSummary(v.Outcome, redactor),
+		Answered: v.Outcome != transcript.HookOutcomeUnknown,
 	}
-	out.Steps = []string{cleanViewSummary(v.Event, redactor), cleanViewSummary(v.Outcome, redactor), exit}
+	if v.ExitCode != nil {
+		hook.ExitCode = *v.ExitCode
+	}
+	out.Hook = &hook
 	return out
 }
 

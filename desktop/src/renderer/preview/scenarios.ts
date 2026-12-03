@@ -249,9 +249,9 @@ export function unsupportedNoticeScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
-const hook = (title: string, steps: string[], text: string, level = "info") => ({
+const hook = (name: string, event: string, outcome: string, exitCode: number, text: string, level = "info") => ({
   metadata: { level, code: "hook" },
-  view: { title, steps, text },
+  view: { text, hook: { name, event, outcome, exitCode, answered: outcome !== "unknown" } },
 });
 
 /** Hook runs (FUG-167): four startup hooks that fold into one line, then one hook of each look: success, failed, never answered. */
@@ -259,12 +259,12 @@ export function hooksScenario(): PreviewScenario {
   seq = 0;
   const list: TranscriptEntry[] = [];
   add(list, "t1", K.USER_MESSAGE, { view: { text: "Reply with ok." } });
-  for (let i = 0; i < 4; i += 1) add(list, "t1", K.NOTICE, hook("SessionStart:startup", ["SessionStart", "success", "0"], "{}\n"));
+  for (let i = 0; i < 4; i += 1) add(list, "t1", K.NOTICE, hook("SessionStart:startup", "SessionStart", "success", 0, "{}\n"));
   add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "ok" } });
   add(list, "t2", K.USER_MESSAGE, { view: { text: "Run the formatter, then stop." } });
-  add(list, "t2", K.NOTICE, hook("PostToolUse:Edit", ["PostToolUse", "success", "0"], "formatted 3 files\n"));
-  add(list, "t2", K.NOTICE, hook("PreToolUse:Bash", ["PreToolUse", "error", "2"], "blocked: rm -rf is not allowed here\nhint: ask the user first\n", "error"));
-  add(list, "t2", K.NOTICE, hook("Stop:session", ["Stop", "unknown", ""], ""));
+  add(list, "t2", K.NOTICE, hook("PostToolUse:Edit", "PostToolUse", "success", 0, "formatted 3 files\n"));
+  add(list, "t2", K.NOTICE, hook("PreToolUse:Bash", "PreToolUse", "error", 2, "blocked: rm -rf is not allowed here\nhint: ask the user first\n", "error"));
+  add(list, "t2", K.NOTICE, hook("Stop:session", "Stop", "unknown", 0, ""));
   add(list, "t2", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Done." } });
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }

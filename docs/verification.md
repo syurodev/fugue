@@ -290,6 +290,8 @@ exists on `main` (`V-05`).
   `TestEventHubPublishLiveKeepsTheCommittedSequenceAndSkipsCatchUp`; reset and nothing stored
   `TestVendorActivityLifecycleThroughTheActorIsLiveOnlyAndResetsOnTurnEnd`, `TestVendorActivityResetsWhenTheProcessExits`;
   Host API `TestProtoVendorSessionCarriesTheLiveActivity`.
-- `DA-E27` (`desktop-app §5.4`): vitest `hookModel.test.ts`, `liveTurn.test.ts`, `composerMappers.test.ts`; Playwright
+- Desktop, no new evidence code (the design page has none for this): vitest `hookModel.test.ts`, `liveTurn.test.ts`,
+  `sessionActivity.test.ts`, `topicRouter.test.ts`, `composerMappers.test.ts`; Go `TestPublishActivityPayloadHoldsOnlyTheIDAndTheShortValues`,
+  `TestProtoTranscriptViewCarriesTheTypedHook`; Playwright
   `session-live-turn.spec.ts` (goldens `fug167-hooks-*`, `fug167-hook-output-*`, `fug167-live-queued-*`,
   `fug167-live-requesting-*`).

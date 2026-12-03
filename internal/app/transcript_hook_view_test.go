@@ -32,13 +32,20 @@ func TestHookNoticeViewCutsLongOutputAndMasksSecretsLikeToolOutput(t *testing.T)
 	if len(view.Text) > 70*1024 {
 		t.Fatalf("view text is %d bytes, want the tool-output limit", len(view.Text))
 	}
-	for name, text := range map[string]string{"text": view.Text, "title": view.Title, "steps": strings.Join(view.Steps, " ")} {
+	if view.Hook == nil {
+		t.Fatal("a hook view carries its typed hook")
+	}
+	for name, text := range map[string]string{"text": view.Text, "name": view.Hook.Name, "event": view.Hook.Event, "outcome": view.Hook.Outcome} {
 		if strings.Contains(text, token) || strings.Contains(text, knownAPIToken) {
 			t.Fatalf("the %s of a hook view carries a secret", name)
 		}
 	}
-	if want := []string{"PreToolUse", "error", "2"}; strings.Join(view.Steps, "|") != strings.Join(want, "|") {
-		t.Fatalf("steps = %v, want event, outcome and exit code %v", view.Steps, want)
+	want := TranscriptHook{Name: view.Hook.Name, Event: "PreToolUse", Outcome: "error", ExitCode: 2, Answered: true}
+	if !strings.HasPrefix(view.Hook.Name, "PreToolUse:Bash") || *view.Hook != want {
+		t.Fatalf("hook = %+v, want %+v", *view.Hook, want)
+	}
+	if view.Title != "" || len(view.Steps) != 0 {
+		t.Fatalf("title %q and steps %v must stay empty: they are not the hook's", view.Title, view.Steps)
 	}
 }
 
@@ -46,15 +53,16 @@ func TestHookNoticeWithoutExitCodeHasAnEmptyExitStep(t *testing.T) {
 	t.Parallel()
 	content := transcript.NoticeContent{Hook: "SessionStart:startup", Event: "SessionStart", Outcome: transcript.HookOutcomeUnknown}
 	view := buildItemView(content, transcript.Notice, passthroughRedactor{})
-	if got := strings.Join(view.Steps, "|"); got != "SessionStart|"+transcript.HookOutcomeUnknown+"|" {
-		t.Fatalf("steps = %q", got)
+	want := TranscriptHook{Name: "SessionStart:startup", Event: "SessionStart", Outcome: transcript.HookOutcomeUnknown}
+	if view.Hook == nil || *view.Hook != want {
+		t.Fatalf("hook = %+v, want %+v", view.Hook, want)
 	}
 }
 
 func TestPlainNoticeViewKeepsItsTextOnly(t *testing.T) {
 	t.Parallel()
 	view := buildItemView(transcript.NoticeContent{Text: "compacting"}, transcript.Notice, passthroughRedactor{})
-	if view.Text != "compacting" || view.Title != "" || len(view.Steps) != 0 {
+	if view.Text != "compacting" || view.Title != "" || len(view.Steps) != 0 || view.Hook != nil {
 		t.Fatalf("view = %+v", view)
 	}
 }

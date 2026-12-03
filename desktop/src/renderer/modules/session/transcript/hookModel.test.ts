@@ -4,14 +4,26 @@ import { isHookNotice, summarizeHook } from "./hookModel";
 import { inspectRow, summaryLabel } from "./rowSpec";
 import { buildRows, groupEntries, groupRunning } from "./turnModel";
 
-const hook = (n: number, over: { level?: string; steps?: string[]; text?: string; title?: string; turnId?: string } = {}) =>
+const hook = (
+  n: number,
+  over: { level?: string; event?: string; outcome?: string; exitCode?: number; answered?: boolean; text?: string; name?: string; turnId?: string } = {},
+) =>
   item({
     id: `h${n}`,
     kind: "notice",
     sequence: n,
     turnId: over.turnId,
     meta: { code: "hook", level: over.level ?? "info", status: "" },
-    view: { title: over.title ?? "SessionStart:startup", steps: over.steps ?? ["SessionStart", "success", "0"], text: over.text ?? "{}\n" },
+    view: {
+      text: over.text ?? "{}\n",
+      hook: {
+        name: over.name ?? "SessionStart:startup",
+        event: over.event ?? "SessionStart",
+        outcome: over.outcome ?? "success",
+        exitCode: over.exitCode ?? 0,
+        answered: over.answered ?? true,
+      },
+    },
   });
 
 describe("hook notices", () => {
@@ -34,17 +46,17 @@ describe("hook notices", () => {
   });
 
   it("reads a failed hook as danger with its exit code", () => {
-    const failed = summarizeHook(hook(1, { level: "error", steps: ["PreToolUse", "error", "2"], text: "boom" }));
+    const failed = summarizeHook(hook(1, { level: "error", event: "PreToolUse", outcome: "error", exitCode: 2, text: "boom" }));
     expect(failed).toMatchObject({ outcome: "failed", mark: "✗", failure: "exit 2", output: "boom" });
   });
 
   it("falls back to the outcome when a failed hook has no non-zero exit code", () => {
-    expect(summarizeHook(hook(1, { level: "error", steps: ["Stop", "timeout", ""] })).failure).toBe("timeout");
-    expect(summarizeHook(hook(1, { level: "error", steps: ["Stop", "", "0"] })).failure).toBe("failed");
+    expect(summarizeHook(hook(1, { level: "error", event: "Stop", outcome: "timeout", exitCode: 0 })).failure).toBe("timeout");
+    expect(summarizeHook(hook(1, { level: "error", event: "Stop", outcome: "", exitCode: 0 })).failure).toBe("failed");
   });
 
   it("marks a hook that never answered as unknown, not as a success", () => {
-    const unknown = summarizeHook(hook(1, { steps: ["SessionStart", "unknown", ""], text: "" }));
+    const unknown = summarizeHook(hook(1, { outcome: "unknown", answered: false, text: "" }));
     expect(unknown).toMatchObject({ outcome: "unknown", mark: "?", markLabel: "no result", detail: "SessionStart · unknown" });
   });
 

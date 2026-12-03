@@ -1,6 +1,6 @@
 // How a vendor hook run reads as a quiet row (transcript TR-06 v0.5, desktop-app §5.4). The host sends it as
-// a notice with code `hook`: the hook's name as the title, and its event, outcome and exit code as the three
-// steps of the view. Pure, so the table is testable without a DOM.
+// a notice with code `hook` and a typed hook view (name, event, outcome, exit code, answered); the output is the
+// view's text. Pure, so the table is testable without a DOM.
 
 import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
@@ -38,13 +38,15 @@ const MARKS: Readonly<Record<HookOutcome, { mark: string; label: string }>> = {
 
 export function summarizeHook(item: TranscriptItemVM): HookSummary {
   const view = displayView(item);
-  const [event = "", outcomeText = "", exitCode = ""] = view.steps;
-  // The host's level is the verdict on failure; "unknown" is a hook that never answered.
-  const outcome: HookOutcome = item.metadata.level === "error" ? "failed" : outcomeText === "unknown" ? "unknown" : "ok";
-  const raw = view.title.trim() || event || "hook";
+  const hook = view.hook;
+  const event = hook?.event ?? "";
+  const outcomeText = hook?.outcome ?? "";
+  const exitCode = hook?.answered ? String(hook.exitCode) : "";
+  // The host's level is the verdict on failure; an unanswered hook is unknown, not a success.
+  const outcome: HookOutcome = item.metadata.level === "error" ? "failed" : hook && !hook.answered ? "unknown" : "ok";
   const { mark, label } = MARKS[outcome];
   return {
-    name: raw.replace(/\s*:\s*/g, " · "),
+    name: (hook?.name.trim() || event || "hook").replace(/\s*:\s*/g, " · "),
     event,
     outcome,
     exitCode,

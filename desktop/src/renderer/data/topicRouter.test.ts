@@ -10,6 +10,7 @@ function setup() {
     transcriptSnapshotApplied: vi.fn(),
     interactionsResynced: vi.fn(),
     vendorSessionsChanged: vi.fn(),
+    vendorSessionActivity: vi.fn(),
     workspacesChanged: vi.fn(),
     vaultChanged: vi.fn(),
     secretsChanged: vi.fn(),
@@ -148,5 +149,37 @@ describe("routeTopicUpdate", () => {
     route(event("interaction", 1, "something.else", new Uint8Array()));
     expect(hooks.decodeFailed).not.toHaveBeenCalled();
     expect(store.getState().interactions.items).toEqual([]);
+  });
+
+  it("patches a session from live activity events and never asks for the list again", () => {
+    const { hooks, route } = setup();
+    const activity = (seq: number, tokens: number) =>
+      event("vendor-sessions", seq, "vendor_session.activity", jsonBytes({ session_id: "s1", activity: "requesting", activity_thinking_tokens: tokens }));
+    for (let i = 1; i <= 8; i++) route(activity(5, i * 10));
+    expect(hooks.vendorSessionsChanged).not.toHaveBeenCalled();
+    expect(hooks.vendorSessionActivity).toHaveBeenCalledTimes(8);
+    expect(hooks.vendorSessionActivity).toHaveBeenLastCalledWith("s1", "requesting", 80);
+    route(event("vendor-sessions", 5, "vendor_session.activity", jsonBytes({ session_id: "s1" })));
+    expect(hooks.vendorSessionActivity).toHaveBeenLastCalledWith("s1", "", 0);
+  });
+
+  it("skips a broken or nameless activity payload without reading the list", () => {
+    const { hooks, route } = setup();
+    route(event("vendor-sessions", 5, "vendor_session.activity", new TextEncoder().encode("{not json")));
+    route(event("vendor-sessions", 5, "vendor_session.activity", jsonBytes({ activity: "queued" })));
+    route(event("vendor-sessions", 5, "vendor_session.activity", jsonBytes({ session_id: 7 })));
+    expect(hooks.vendorSessionActivity).not.toHaveBeenCalled();
+    expect(hooks.vendorSessionsChanged).not.toHaveBeenCalled();
+    expect(hooks.decodeFailed).not.toHaveBeenCalled();
+  });
+
+  it("still reads the list again for a snapshot, a durable event and a resync", () => {
+    const { hooks, route } = setup();
+    route(snapshot("vendor-sessions", 1, jsonBytes({ sessions: [] })));
+    route(event("vendor-sessions", 2, "vendor_session.state_changed", jsonBytes({ session_id: "s1", state: "ready" })));
+    route(event("vendor-sessions", 3, "vendor_session.created", jsonBytes({ session_id: "s2" })));
+    route({ kind: "resync", topic: "vendor-sessions" });
+    expect(hooks.vendorSessionsChanged).toHaveBeenCalledTimes(4);
+    expect(hooks.vendorSessionActivity).not.toHaveBeenCalled();
   });
 });

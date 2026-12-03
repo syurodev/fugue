@@ -18,12 +18,14 @@ import type { HostConnectionManager } from "../rpc/hostConnection";
 import { type AccountsActions, createAccountsActions } from "./accountsActions";
 import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
+import type { VendorSessionVM } from "./composerTypes";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { createPreferencesActions, type PreferencesActions } from "./preferencesActions";
 import { queryKeys } from "./queryKeys";
 import { type CursorStorage, createReadCursors, type ReadCursors } from "./readCursors";
+import { patchSessionActivity } from "./sessionActivity";
 import { CHANNEL_PAGE_LIMIT, createTeamActions, type TeamActions } from "./teamActions";
 import { channelOf, createTeamStore, type TeamStore } from "./teamStore";
 import {
@@ -210,6 +212,8 @@ export function createHostData({
     interactionsResynced: refreshPending,
     accountsResynced: refreshAccounts,
     vendorSessionsChanged: refreshSessions,
+    vendorSessionActivity: (sessionId: string, activity: string, thinkingTokens: number) =>
+      queryClient.setQueryData<readonly VendorSessionVM[]>(queryKeys.vendorSessions, (old) => patchSessionActivity(old, sessionId, activity, thinkingTokens)),
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,
     secretsChanged: refreshSecrets,
