@@ -73,6 +73,15 @@ type VendorSessionView struct {
 	AvailablePermissionModes []string `json:"available_permission_modes,omitempty"`
 	// RootName names the workspace root the session runs in, never a path.
 	RootName string `json:"root_name,omitempty"`
+	// CloseReason is the reason the host recorded when the session closed
+	// (vendor-runtime §10.1); empty until then.
+	CloseReason string `json:"close_reason,omitempty"`
+	// Resumable is the host's reading of the stored id, the vendor's resume
+	// capability and the stop proof; the call still checks everything.
+	Resumable bool `json:"resumable,omitempty"`
+	// ResumeBlock says why a stopped session cannot resume: no_handle,
+	// vendor_cannot or stop_unproved; empty otherwise.
+	ResumeBlock string `json:"resume_block,omitempty"`
 }
 
 // VendorProbeView is one probe result without path or credential material.
@@ -90,7 +99,8 @@ type StartVendorSession struct {
 	Profile                                  VendorProfile
 }
 
-// ResumeVendorSession starts a new process on a detached session's handle.
+// ResumeVendorSession starts a new process on a stopped (detached or closed)
+// session's handle.
 type ResumeVendorSession struct {
 	CommandID, SessionID, WorkspaceID, RootName string
 	Profile                                     VendorProfile
@@ -211,7 +221,7 @@ func (s *VendorService) Start(ctx context.Context, principal string, cmd *StartV
 	})
 }
 
-// Resume attaches a new process to a detached session's stored handle.
+// Resume attaches a new process to a stopped session's stored handle.
 func (s *VendorService) Resume(ctx context.Context, principal string, cmd *ResumeVendorSession) (VendorSessionView, error) {
 	if err := authorizeVendor(principal); err != nil {
 		return VendorSessionView{}, err
@@ -231,9 +241,12 @@ func (s *VendorService) Resume(ctx context.Context, principal string, cmd *Resum
 		if s.sessions.actor(cmd.SessionID) != nil {
 			return VendorSessionView{}, errcode.New(errcode.VendorSessionState, "vendor session operation failed")
 		}
+		if refusal := s.sessions.resumeRefusal(opCtx, &info); refusal != nil {
+			return VendorSessionView{}, refusal
+		}
 		spec, _, err := s.spawnSpec(opCtx, info.WorkspaceID, info.WorkspaceRoot, cmd.Profile)
 		if err != nil {
-			return VendorSessionView{}, err
+			return VendorSessionView{}, resumeCwdError(err)
 		}
 		spec.SessionID = cmd.SessionID
 		s.applyAccountHome(&info, spec)
@@ -373,6 +386,8 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 	out := make([]VendorSessionView, 0, len(sessions))
 	for i := range sessions {
 		view := vendorSessionView(&sessions[i])
+		view.Resumable = s.sessions.Resumable(ctx, &sessions[i])
+		view.ResumeBlock = s.sessions.ResumeBlock(ctx, &sessions[i])
 		view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
 		out = append(out, view)
 	}
@@ -441,6 +456,8 @@ func (s *VendorService) view(ctx context.Context, sessionID string) (VendorSessi
 		return VendorSessionView{}, publicVendorError(err)
 	}
 	view := vendorSessionView(&info)
+	view.Resumable = s.sessions.Resumable(ctx, &info)
+	view.ResumeBlock = s.sessions.ResumeBlock(ctx, &info)
 	view.AvailablePermissionModes = s.sessions.availablePermissionModes(sessionID)
 	return view, nil
 }

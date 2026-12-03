@@ -243,3 +243,14 @@ exists on `main` (`V-05`).
   cost formats, branch totals, the trace window and bars), `desktop/e2e/team-board.spec.ts` (the tree on the canvas, the
   Channel, Members, Events, Trace and Tokens & cost tabs, the agent sheet and Close; light and dark at 100% and 125%).
   Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.
+
+## FUG-170 resume of a closed session evidence
+
+- `VR-E18` (`vendor-runtime §15`, §10.1 v0.16): `TestResumeClosedSessionByCloseReason`, `TestResumeDetachedSession`,
+  `TestResumeAfterProcessDiedMidTurnKeepsTheTurnUnknown`, `TestResumeRefusalsKeepTheSessionAndSpawnNothing`,
+  `TestResumeRefusedWhenTheHostIsFull`, `TestServiceResumeRefusalsAreTypedWithAnActionableMessage`,
+  `TestServiceResumeRefusesAMissingWorkingDirectory`, `TestServiceResumeStartFailureHidesVendorText`,
+  `TestResumableAndResumeBlockFollowHandleCapabilityAndStopProof`,
+  `TestListShowsCloseReasonAndResumableAndResumeContinuesTheSession`, `TestClosedSessionReopensOnlyThroughTheResumeEvent`,
+  `TestProtoVendorSessionCarriesCloseReasonAndResumable`; desktop `stoppedSession.test.ts` and Playwright `failure-ux.spec.ts`
+  (goldens `stopped-session-closed-*`).

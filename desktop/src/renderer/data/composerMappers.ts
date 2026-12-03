@@ -85,6 +85,9 @@ export function vendorSessionFromProto(s: VendorSession): VendorSessionVM {
     permissionMode: s.permissionMode,
     pendingPermissionMode: s.pendingPermissionMode,
     availablePermissionModes: s.availablePermissionModes,
+    closeReason: s.closeReason,
+    resumable: s.resumable,
+    resumeBlock: s.resumeBlock,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };

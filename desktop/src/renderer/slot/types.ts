@@ -2,6 +2,14 @@ import type { ComponentType } from "react";
 
 export type SlotKind = "session" | "inbox" | "tasks" | "accounts" | "vault" | "settings" | "empty";
 
+/** What a draft session starts with when it is opened from another session: its vendor, model, effort and root. Never persisted. */
+export interface DraftSeed {
+  readonly vendor: string;
+  readonly model: string;
+  readonly effort: string;
+  readonly rootName: string;
+}
+
 export interface SlotPane {
   readonly id: string;
   readonly kind: SlotKind;
@@ -9,6 +17,8 @@ export interface SlotPane {
   readonly subtitle?: string;
   readonly sessionId?: string;
   readonly workspaceId?: string;
+  /** On a draft pane only. */
+  readonly draft?: DraftSeed;
 }
 
 /** What a module asks the frame to put in a slot. The frame assigns the id. */

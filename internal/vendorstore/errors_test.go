@@ -213,3 +213,39 @@ func TestProcessIdentityIsValidated(t *testing.T) {
 		t.Fatal("event scope unit without a PID accepted")
 	}
 }
+
+// A closed session takes the resume event and nothing else (vendor-runtime
+// §10.1): the close reason and stop proof clear, and the next close records its own.
+func TestClosedSessionReopensOnlyThroughTheResumeEvent(t *testing.T) {
+	t.Parallel()
+	s, _ := testStore(t)
+	createTestSession(t, s)
+	_, err := s.Append(t.Context(), "s", 1, &Event{Type: VendorSessionClosed, StopProof: StopProved, CloseReason: "user_request"})
+	requireNoError(t, err)
+	if _, err = s.Append(t.Context(), "s", 2, &Event{Type: VendorSessionStateChanged, State: StateReady}); !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("a state change other than the resume reached a closed session: %v", err)
+	}
+	for _, change := range []string{
+		`UPDATE vendor_sessions SET payload_bytes = payload_bytes + 1 WHERE session_id='s'`,
+		`UPDATE vendor_sessions SET resume_handle = 'hijacked', last_sequence = last_sequence + 1 WHERE session_id='s'`,
+		`UPDATE vendor_sessions SET close_reason = 'x', last_sequence = last_sequence + 1 WHERE session_id='s'`,
+	} {
+		if _, err = s.db.ExecContext(t.Context(), change); err == nil {
+			t.Fatalf("a direct write (%s) reached a closed row", change)
+		}
+	}
+	_, err = s.Append(t.Context(), "s", 2, &Event{Type: VendorSessionStateChanged, State: StateStarting, ProcessPID: 4242, ProcessStartToken: "t"})
+	requireNoError(t, err)
+	got, err := s.Snapshot(t.Context(), "s")
+	requireNoError(t, err)
+	if got.State != StateStarting || got.StopProof != "" || got.CloseReason != "" || got.ProcessPID != 4242 {
+		t.Fatalf("reopened session = %+v, want starting with no stop proof or close reason", got)
+	}
+	_, err = s.Append(t.Context(), "s", 3, &Event{Type: VendorSessionClosed, StopProof: StopUnknown, CloseReason: "vendor_exit"})
+	requireNoError(t, err)
+	got, err = s.Snapshot(t.Context(), "s")
+	requireNoError(t, err)
+	if got.State != StateClosed || got.StopProof != StopUnknown || got.CloseReason != "vendor_exit" {
+		t.Fatalf("closed again = %+v", got)
+	}
+}

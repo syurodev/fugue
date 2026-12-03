@@ -5,7 +5,8 @@ import { classifyHostError, useTranscript, useVendorSessions } from "../../data"
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { DraftComposer } from "./composer/DraftComposer";
 import { SessionComposer } from "./composer/SessionComposer";
-import { DetachedSessionBanner } from "./DetachedSessionBanner";
+import { StoppedSessionBanner } from "./StoppedSessionBanner";
+import { isStopped } from "./stoppedSession";
 import { TranscriptView } from "./transcript/TranscriptView";
 
 /** A pane without a session id is a draft: an empty transcript and a composer that starts the session on the first send. */
@@ -34,7 +35,7 @@ export function SessionSlot({ pane }: SlotProps) {
           testId: "draft-empty-state",
         }}
         footerPlacement="overlay"
-        footer={<DraftComposer lockedWorkspaceId={pane.workspaceId} onStarted={onStarted} />}
+        footer={<DraftComposer lockedWorkspaceId={pane.workspaceId} seed={pane.draft} onStarted={onStarted} />}
       />
     );
   }
@@ -46,13 +47,25 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
   const transcript = useTranscript(sessionId);
   const { data: sessions = [] } = useVendorSessions();
   const session = sessions.find((s) => s.sessionId === sessionId);
-  const isDetached = session?.state === "detached";
+  const actions = useSlotActions();
+  const stopped = session !== undefined && isStopped(session.state);
   const { error } = transcript;
 
+  // A new session in the same workspace with the same vendor, model, effort and root.
+  const newSessionLike = () => {
+    if (!session) return;
+    actions.openInThisSlot({
+      kind: "session",
+      title: "New session",
+      workspaceId: session.workspaceId,
+      draft: { vendor: session.vendor ?? "", model: session.model, effort: session.effort, rootName: session.rootName },
+    });
+  };
+
   const banner =
-    isDetached || transcript.contentLocked ? (
+    stopped || transcript.contentLocked ? (
       <div className="flex flex-col gap-xs">
-        {isDetached ? <DetachedSessionBanner sessionId={sessionId} /> : null}
+        {stopped ? <StoppedSessionBanner session={session} onNewSession={newSessionLike} /> : null}
         {transcript.contentLocked ? (
           <Banner kind="warning" message="The vault is locked, so message content is hidden. Unlock it to read this session." />
         ) : null}
@@ -69,7 +82,7 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
       onRetry={transcript.reload}
       banner={banner}
       footerPlacement="overlay"
-      footer={isDetached ? undefined : <SessionComposer sessionId={sessionId} />}
+      footer={<SessionComposer sessionId={sessionId} />}
     >
       <TranscriptView sessionId={sessionId} transcript={transcript} openInbox={openInbox} />
     </SlotContainer>

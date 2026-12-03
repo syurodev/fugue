@@ -63,6 +63,12 @@ export interface VendorSessionVM {
   /** A requested mode the vendor has not confirmed yet. */
   readonly pendingPermissionMode: string;
   readonly availablePermissionModes: readonly string[];
+  /** Why the host closed the session: `user_request`, `vendor_exit`, `host_stop`, `actor_failure`, or empty. */
+  readonly closeReason: string;
+  /** The host's reading of whether Resume can work (a vendor id, resume support, a proved stop). */
+  readonly resumable: boolean;
+  /** Why a stopped session cannot resume: `no_handle`, `vendor_cannot`, `stop_unproved`, or empty. */
+  readonly resumeBlock: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

@@ -122,7 +122,8 @@ const (
 				close_reason=CASE WHEN ?<>'' THEN ? ELSE close_reason END,
 				permission_mode=CASE WHEN ?<>'' THEN ? ELSE permission_mode END
 			WHERE session_id=?`
-	updateSessionStateQuery = `UPDATE vendor_sessions SET state=?,waiting_reason=?,stop_proof=? WHERE session_id=?`
+	updateSessionStateQuery = `UPDATE vendor_sessions SET state=?,waiting_reason=?,stop_proof=?,
+		close_reason=CASE WHEN ?='closed' THEN close_reason ELSE '' END WHERE session_id=?`
 )
 
 func (s *Store) project(ctx context.Context, tx *txStatements, session string, sequence int64, e *Event, now string) error {
@@ -228,39 +229,54 @@ func classifyMissedItemUpdate(row *sql.Row) error {
 }
 
 func (s *Store) projectSession(ctx context.Context, tx *txStatements, session string, e *Event, now string) error {
-	var err error
 	if e.Type == VendorSessionClosed {
 		e.State = StateClosed
 	}
 	if e.Type != VendorSessionClosed && e.State == StateClosed {
 		return errcode.New(errcode.InvalidArgument, "closure requires session close event")
 	}
-	if e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" {
-		_, err = tx.ExecContext(ctx, updateSessionProcessQuery,
-			e.ProcessPID, e.ProcessPID,
-			e.ProcessPID, e.ProcessStartToken,
-			e.ProcessPID, e.ProcessScopeUnit,
-			e.ResumeHandle, e.ResumeHandle,
-			e.CloseReason, e.CloseReason,
-			e.PermissionMode, e.PermissionMode,
-			session)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	// A resume moves a closed row to starting first: the row accepts no other
+	// write while it is closed (migration 0028).
+	if reopensSession(e) {
+		if err := s.projectSessionState(ctx, tx, session, e, now); err != nil {
+			return err
 		}
+		return projectSessionProcess(ctx, tx, session, e)
 	}
-	if e.State != "" {
-		_, err = tx.ExecContext(ctx, updateSessionStateQuery, e.State, e.WaitingReason, e.StopProof, session)
-		if err != nil {
-			return fmt.Errorf("%w: project session: %w", ErrUnavailable, err)
-		}
-		return recordChange(ctx, tx, session, ChangeStateChanged, e.State, e.WaitingReason, now, s.changeRetention)
+	if err := projectSessionProcess(ctx, tx, session, e); err != nil {
+		return err
+	}
+	return s.projectSessionState(ctx, tx, session, e, now)
+}
+
+func projectSessionProcess(ctx context.Context, tx *txStatements, session string, e *Event) error {
+	if e.ProcessPID == 0 && e.ResumeHandle == "" && e.CloseReason == "" && e.PermissionMode == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, updateSessionProcessQuery,
+		e.ProcessPID, e.ProcessPID,
+		e.ProcessPID, e.ProcessStartToken,
+		e.ProcessPID, e.ProcessScopeUnit,
+		e.ResumeHandle, e.ResumeHandle,
+		e.CloseReason, e.CloseReason,
+		e.PermissionMode, e.PermissionMode,
+		session)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return nil
 }
 
-// maxPermissionModeLength bounds a recorded mode name. Modes are the vendors'
-// own short names; the check keeps free text out of the column and out of the
-// topic payloads that carry it.
+func (s *Store) projectSessionState(ctx context.Context, tx *txStatements, session string, e *Event, now string) error {
+	if e.State == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, updateSessionStateQuery, e.State, e.WaitingReason, e.StopProof, e.State, session); err != nil {
+		return fmt.Errorf("%w: project session: %w", ErrUnavailable, err)
+	}
+	return recordChange(ctx, tx, session, ChangeStateChanged, e.State, e.WaitingReason, now, s.changeRetention)
+}
+
 const maxPermissionModeLength = 64
 
 func validatePermissionMode(e *Event) error {

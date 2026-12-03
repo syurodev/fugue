@@ -225,7 +225,7 @@ func TestRejectedResumeKeepsLiveSessionToken(t *testing.T) {
 		capToken = capSpec.SessionToken.Reveal()
 		return f.svc.sessions.Resume(t.Context(), s1.ID, capSpec)
 	})
-	requireCode(t, err, errcode.FailedPrecondition)
+	requireCode(t, err, errcode.VendorSessionState)
 	assertTokenStillRunsEcho(t, tools, s1Binding, "reserveSlot rejected spawn")
 	if _, ok := tools.tokens.verify(capToken); ok {
 		t.Fatal("reserveSlot-rejected spawn's pending token remained valid")

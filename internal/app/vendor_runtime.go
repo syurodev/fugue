@@ -282,6 +282,8 @@ func composeVendorSessionManager(
 		return nil, err
 	}
 	topic.available = sessions.availablePermissionModes
+	topic.resumable = sessions.Resumable
+	topic.resumeBlock = sessions.ResumeBlock
 	return sessions, nil
 }
 

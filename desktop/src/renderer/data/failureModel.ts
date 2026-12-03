@@ -20,6 +20,7 @@ export type FailureCode =
   | "vendor.not_installed"
   | "vendor.needs_login"
   | "vendor.capacity"
+  | "vendor.session_state"
   | "account.paused"
   | "session.detached"
   | "task.unknown"
@@ -185,6 +186,14 @@ export function classifyHostError(error: unknown): ClassifiedFailure {
         retryAfterSeconds: retryAfter,
         action: "retry",
         actionLabel: "Retry",
+      };
+    case "vendor.session_state":
+      return {
+        code: "vendor.session_state",
+        tone: "warning",
+        title: "Session cannot be resumed",
+        message: "The host refused to resume this session. Start a new session, or restart the Fugue host if the previous process may still be running.",
+        retryAfterSeconds: 0,
       };
     case "account.paused":
       return {

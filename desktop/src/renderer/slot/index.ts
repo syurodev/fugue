@@ -11,4 +11,4 @@ export {
   SlotShortcutScope,
   useSlotShortcut,
 } from "./shortcuts";
-export type { NewPaneInput, SlotIconProps, SlotKind, SlotModule, SlotPane, SlotProps } from "./types";
+export type { DraftSeed, NewPaneInput, SlotIconProps, SlotKind, SlotModule, SlotPane, SlotProps } from "./types";

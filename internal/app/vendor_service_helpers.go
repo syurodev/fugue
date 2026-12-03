@@ -54,6 +54,7 @@ func vendorSessionView(info *vendorstore.Session) VendorSessionView {
 		ID: info.ID, Vendor: info.Vendor, State: info.State, WaitingReason: info.WaitingReason,
 		CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, WorkspaceID: info.WorkspaceID,
 		Model: info.Model, Effort: info.Effort, PermissionMode: info.PermissionMode, RootName: info.WorkspaceRoot,
+		CloseReason: info.CloseReason,
 	}
 }
 

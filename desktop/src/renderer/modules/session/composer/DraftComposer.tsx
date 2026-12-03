@@ -12,7 +12,8 @@ import {
   VENDOR_IDS,
   type VendorId,
 } from "../../../data";
-import { type DraftChoice, defaultChoice, permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
+import type { DraftSeed } from "../../../slot";
+import { type DraftChoice, defaultChoice, permissionChip, permissionOptions, recentModels, seedOverrides, type VendorMenuInput } from "./draftModel";
 import { failureText } from "./failureText";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
@@ -20,6 +21,8 @@ import { ModelChip } from "./ModelChip";
 export interface DraftComposerProps {
   /** Opened from a workspace in the sidebar: the workspace is locked. */
   readonly lockedWorkspaceId?: string;
+  /** Opened from a stopped session: its vendor, model, effort and root. */
+  readonly seed?: DraftSeed;
   /** The first send went through: the draft becomes the slot of this session. */
   readonly onStarted: (sessionId: string) => void;
 }
@@ -29,11 +32,11 @@ export interface DraftComposerProps {
  * first send calls StartSession and then Send, and a refusal leaves the text and the chips as they
  * were.
  */
-export function DraftComposer({ lockedWorkspaceId, onStarted }: DraftComposerProps) {
+export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftComposerProps) {
   const workspaces = useWorkspaces();
   const sessions = useVendorSessions();
   const probes = useVendorProbes();
-  const [overrides, setOverrides] = useState<Partial<DraftChoice>>({});
+  const [overrides, setOverrides] = useState<Partial<DraftChoice>>(() => seedOverrides(seed));
   const [menuOpen, setMenuOpen] = useState(false);
   const [text, setText] = useState("");
   const send = useDraftSend();

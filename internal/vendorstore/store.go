@@ -18,8 +18,8 @@ import (
 // concurrent writer advanced the session, policy or item first.
 var ErrSequenceConflict = errcode.New(errcode.FailedPrecondition, "vendor event sequence conflict")
 
-// ErrSessionClosed reports a write to a session that is already closed; closed
-// is terminal, so retrying cannot succeed.
+// ErrSessionClosed reports a write to a session that is already closed. Only
+// a resume reopens a closed session, so retrying any other write cannot succeed.
 var ErrSessionClosed = errcode.New(errcode.FailedPrecondition, "vendor session closed")
 
 // ErrSessionNotFound reports an operation on a session that does not exist.

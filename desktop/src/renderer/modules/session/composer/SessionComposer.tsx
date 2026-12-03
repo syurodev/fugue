@@ -11,6 +11,7 @@ import {
   useWorkspace,
   useWorkspaces,
 } from "../../../data";
+import { isStopped, lockedComposerText } from "../stoppedSession";
 import { useDraftText } from "../viewStore";
 import { permissionChip, permissionOptions } from "./draftModel";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
@@ -18,7 +19,6 @@ import { ModelChip } from "./ModelChip";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
 
 const STREAMING_STATES: ReadonlySet<string> = new Set(["running", "awaiting_approval"]);
-const CLOSED_STATES: ReadonlySet<string> = new Set(["detached", "closed"]);
 
 /** The composer of a session that exists: chips read only, a Stop button while a turn runs, ↑/↓ over earlier prompts. */
 export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
@@ -36,7 +36,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const prompts = useMemo(() => transcript.items.filter((i) => i.kind === "user_message").map((i) => i.view.text), [transcript.items]);
 
   const state = session?.state ?? transcript.sessionState;
-  const closed = CLOSED_STATES.has(state);
+  const closed = isStopped(state);
   const vendor = session?.vendor ?? "claude";
   const capability = probes.data?.find((p) => p.vendor === vendor)?.capability ?? NO_CAPABILITY_VM;
   const mode = permissionChip(capability, session?.permissionMode ?? "", session?.pendingPermissionMode ?? "", true);
@@ -55,7 +55,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       streaming={STREAMING_STATES.has(state)}
       sending={send.isPending}
       disabled={closed}
-      error={closed ? `This session is ${state}.` : error}
+      error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
       onTextKeyDown={(event) => {
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;

@@ -49,6 +49,9 @@ type vendorSessionsTopic struct {
 	// available reads a live session's per-session mode list; set once the
 	// sessions exist, before any client can subscribe.
 	available func(sessionID string) []string
+	// resumable reads the host's resume verdict of a stored session.
+	resumable   func(ctx context.Context, info *vendorstore.Session) bool
+	resumeBlock func(ctx context.Context, info *vendorstore.Session) string
 }
 
 func newVendorSessionsTopic(ctx context.Context, store *vendorstore.Store, hub *EventHub) (*vendorSessionsTopic, error) {
@@ -83,6 +86,10 @@ func (t *vendorSessionsTopic) Snapshot(ctx context.Context) ([]byte, EventSeq, e
 		view := vendorSessionView(&sessions[i])
 		if t.available != nil {
 			view.AvailablePermissionModes = t.available(view.ID)
+		}
+		if t.resumable != nil {
+			view.Resumable = t.resumable(ctx, &sessions[i])
+			view.ResumeBlock = t.resumeBlock(ctx, &sessions[i])
 		}
 		snap.Sessions = append(snap.Sessions, view)
 	}
