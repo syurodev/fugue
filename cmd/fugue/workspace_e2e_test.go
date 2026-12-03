@@ -192,7 +192,10 @@ func startE2EHostWith(t *testing.T, opts *e2eHostOptions) *e2eHost {
 		WorkspaceEnv: config.MapEnv{config.EnvFugueHome: fugueHome},
 		Config:       app.HostConfig{HostVersion: "test-e2e", APIVersions: []string{"v1"}},
 		Clock:        clk,
-		IDs:          ids.NewUUIDv7(clk, ids.NewDeterministic("e2e-host")),
+		// The seed carries the test name: session IDs name a machine-wide
+		// systemd scope unit, so two hosts that share a fake-clock instant and a
+		// seed would mint the same ID and the second spawn would be refused.
+		IDs:          ids.NewUUIDv7(clk, ids.NewDeterministic("e2e-host-"+t.Name())),
 		Transport:    srv,
 		VendorBinary: exe,
 	}
@@ -356,5 +359,35 @@ func TestUnconfirmedPolicyChangeBlocksSessionStartUntilConfirm(t *testing.T) {
 	}
 	if sess.ID == "" {
 		t.Fatal("started session has empty ID")
+	}
+}
+
+// TestE2EHostsMintDistinctSessionIDsAtTheSameClockInstant guards the
+// systemd scope unit name, which derives from the session ID alone: two hosts
+// on the same fake-clock instant must not mint the same ID, or the second
+// vendor spawn is refused as an existing unit.
+func TestE2EHostsMintDistinctSessionIDsAtTheSameClockInstant(t *testing.T) {
+	t.Parallel()
+	instant := time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
+	var started [2]string
+	// Parallel subtests finish after this function returns; the cleanup runs
+	// once they are all done.
+	t.Cleanup(func() {
+		if started[0] == started[1] {
+			t.Errorf("two hosts minted the same session ID %q", started[0])
+		}
+	})
+	for i := range started {
+		t.Run(fmt.Sprintf("host_%d", i), func(t *testing.T) {
+			t.Parallel()
+			h := startE2EHostWith(t, &e2eHostOptions{clock: clock.NewFake(instant)})
+			ctx := e2eCtx(t)
+			ws := createWorkspaceAndAddRoot(t, ctx, h.client, "e2e-ws", "main", t.TempDir())
+			sess, err := h.client.StartSession(ctx, "e2e-distinct-start", client.VendorClaude, ws.ID, "", client.SessionProfile{})
+			if err != nil {
+				t.Fatalf("start session: %v", err)
+			}
+			started[i] = sess.ID
+		})
 	}
 }

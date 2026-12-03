@@ -26,7 +26,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	changes1, err := f.hp.rt.workitems.ChangesSince(ctx, 0)
 	if err != nil {
@@ -74,16 +74,20 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	if writeErr := os.WriteFile(phaseFile, []byte("done"), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 	f.clk.Advance(61 * time.Second)
-	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); rErr != nil {
+	res, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID})
+	if rErr != nil {
 		t.Fatalf("refresh 2: %v", rErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	if len(res.Scheduled) != 1 {
+		t.Fatalf("refresh 2 not scheduled: %+v", res)
+	}
+	awaitPREvent(t, f, itemID)
 
 	changes, err := f.hp.rt.workitems.ChangesSince(ctx, 0)
 	if err != nil {
@@ -117,7 +121,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("refresh 1: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	if writeErr := os.WriteFile(logoutFlag, []byte("1"), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
@@ -126,7 +130,7 @@ esac
 	if _, rErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); rErr != nil {
 		t.Fatalf("refresh 2 (logout): %v", rErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	detail, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil {

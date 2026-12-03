@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
@@ -45,14 +47,39 @@ func failureUXRepo(t *testing.T) string {
 func startFailureUXLead(t *testing.T, ctx context.Context, c *client.Client, repoDir, prompt string) (client.Workspace, client.Session) {
 	t.Helper()
 	ws := setupCrashTeamWorkspace(t, ctx, c, repoDir)
-	sess, err := c.StartSession(ctx, "failux-start", client.VendorClaude, ws.ID, failureUXRepoRoot, client.SessionProfile{})
+	sess, err := retryVendorOperation(ctx, func() (client.Session, error) {
+		return c.StartSession(ctx, "failux-start", client.VendorClaude, ws.ID, failureUXRepoRoot, client.SessionProfile{})
+	})
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
-	if sendErr := c.Send(ctx, "failux-send", sess.ID, prompt); sendErr != nil {
+	if sendErr := sendFailureUX(ctx, c, "failux-send", sess.ID, prompt); sendErr != nil {
 		t.Fatalf("Send %q: %v", prompt, sendErr)
 	}
 	return ws, sess
+}
+
+// retryVendorOperation follows the vendor command contract: a call that
+// outlasts the host's bounded wait answers deadline_exceeded while the
+// operation keeps running, and the caller retries with the same command_id to
+// attach to it. A loaded machine can take longer than the bounded wait to
+// spawn a vendor process or deliver a prompt, which is not a failure of either.
+func retryVendorOperation[T any](ctx context.Context, call func() (T, error)) (T, error) {
+	for {
+		out, err := call()
+		if err == nil || connect.CodeOf(err) != connect.CodeDeadlineExceeded || ctx.Err() != nil {
+			return out, err
+		}
+	}
+}
+
+// sendFailureUX sends one prompt, retrying with the same command_id while the
+// host reports the delivery still running.
+func sendFailureUX(ctx context.Context, c *client.Client, commandID, sessionID, text string) error {
+	_, err := retryVendorOperation(ctx, func() (struct{}, error) {
+		return struct{}{}, c.Send(ctx, commandID, sessionID, text)
+	})
+	return err
 }
 
 // approveFailureUXProposal approves the team proposal card the lead raised and
