@@ -71,6 +71,8 @@ export interface WindowLayoutStoreOptions {
 export interface WindowLayoutStore {
   /** Claims this window's record and returns its layout. Called again it returns the first answer. */
   load(): Promise<ClaimedWindow>;
+  /** The newest layout this window holds, written or still waiting; null before a load or when none was ever saved. */
+  held(): string | null;
   /** Writes the layout after the debounce. A layout equal to the last one written or loaded is not written. */
   save(layout: string): void;
   /** Writes a waiting layout now. */
@@ -88,6 +90,7 @@ export function createWindowLayoutStore(options: WindowLayoutStoreOptions): Wind
   let windowId: string | null = null;
   let revision = 0n;
   let known: string | null = null;
+  let latest: string | null = null;
   let waiting: string | null = null;
   let timer: unknown = null;
   let writing: Promise<void> = Promise.resolve();
@@ -102,6 +105,7 @@ export function createWindowLayoutStore(options: WindowLayoutStoreOptions): Wind
           windowId = result.windowId;
           revision = result.revision;
           known = result.layout;
+          latest = result.layout;
           return result;
         });
       // A failed claim is tried again by the next call.
@@ -143,7 +147,9 @@ export function createWindowLayoutStore(options: WindowLayoutStoreOptions): Wind
 
   return {
     load: claim,
+    held: () => latest,
     save(layout) {
+      latest = layout;
       waiting = layout;
       if (timer !== null) clearTimer(timer);
       timer = setTimer(() => {

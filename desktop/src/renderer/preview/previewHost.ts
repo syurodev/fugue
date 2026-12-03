@@ -5,6 +5,7 @@
 import { clone, create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@connectrpc/connect";
 import { AppStateService, ListWindowsResponseSchema, PutWindowResponseSchema } from "../../gen/fugue/appstate/v1/appstate_pb";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import { type SubscribeResponse, SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
 import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
@@ -18,6 +19,15 @@ import {
   TranscriptService,
   TranscriptSnapshotSchema,
 } from "../../gen/fugue/transcript/v1/transcript_pb";
+import {
+  GetStatusResponseSchema,
+  LockResponseSchema,
+  SetupResponseSchema,
+  UnlockResponseSchema,
+  UnlockWithRecoveryResponseSchema,
+  VaultService,
+  VaultStatusSchema,
+} from "../../gen/fugue/vault/v1/vault_pb";
 import {
   ListSessionsResponseSchema,
   ListVendorModelsResponseSchema,
@@ -41,6 +51,8 @@ export interface PreviewScenario {
   readonly openItemIds: readonly string[];
   /** Every session answers with its own id in front of the first user message, so a test can tell which transcript opened. */
   readonly tagSessions?: boolean;
+  /** What the vault holds when the host starts; unlocked when absent. */
+  readonly vault?: "unlocked" | "locked" | "not_configured";
   /** The host has no workspace. */
   readonly noWorkspaces?: boolean;
   /** Handlers that replace the default workspace answers (the workspace preview keeps its own state). */
@@ -86,11 +98,21 @@ export interface PreviewHost {
   streamInto(session: string, itemId: string, text: string): void;
   /** The newest sequence the scenario holds. */
   readonly lastSequence: number;
+  /** The vault is locked from outside the app (the host, another window): `getStatus` answers `locked` and the `vault` topic speaks. */
+  lockVault(): void;
   /** Pushes an event on a topic that carries no payload the app reads, such as `workspaces`. */
   emit(topic: string, type: string): void;
 }
 
 const INCARNATION = "preview-1";
+
+/** The passphrase and recovery key the preview vault accepts. */
+export const PREVIEW_VAULT_PASSPHRASE = "preview passphrase 1";
+export const PREVIEW_VAULT_RECOVERY_KEY = "PREVIEW-RECOVERY-KEY-0000-1111-2222";
+
+function vaultRefusal(code: Code, publicCode: string): ConnectError {
+  return new ConnectError("preview host refusal", code, undefined, [{ desc: ErrorDetailSchema, value: { code: publicCode } }]);
+}
 
 /** The default answers with a scenario's own handlers laid over them. */
 function merged<T extends object>(base: Partial<T>, over: Partial<T> | undefined): Partial<T> {
@@ -127,6 +149,20 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         },
       },
     });
+  let vaultState: string = scenario.vault ?? "unlocked";
+  let vaultRevision = 1n;
+  const vaultStatus = () => create(VaultStatusSchema, { state: vaultState, revision: vaultRevision, incarnation: INCARNATION });
+  const moveVault = (next: string) => {
+    vaultState = next;
+    vaultRevision += 1n;
+    publish(
+      "vault",
+      create(SubscribeResponseSchema, {
+        kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type: "vault.state_changed", payload: new Uint8Array() } },
+      }),
+    );
+    return vaultStatus();
+  };
   const lastSequence = scenario.entries.reduce((max, e) => Math.max(max, Number(e.sequence)), 0);
 
   const transport = createRouterTransport(({ service }) => {
@@ -162,6 +198,23 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         yield* channel.messages(ctx.signal);
         set.delete(channel);
       },
+    });
+    service(VaultService, {
+      getStatus: () => create(GetStatusResponseSchema, { status: vaultStatus() }),
+      setup: (req) => {
+        if (vaultState !== "not_configured") throw vaultRefusal(Code.FailedPrecondition, "vault.already_configured");
+        if (req.passphrase.byteLength < 8) throw vaultRefusal(Code.InvalidArgument, "request.invalid");
+        return create(SetupResponseSchema, { status: moveVault("unlocked"), recoveryKey: new TextEncoder().encode(PREVIEW_VAULT_RECOVERY_KEY) });
+      },
+      unlock: (req) => {
+        if (new TextDecoder().decode(req.passphrase) !== PREVIEW_VAULT_PASSPHRASE) throw vaultRefusal(Code.PermissionDenied, "vault.invalid_passphrase");
+        return create(UnlockResponseSchema, { status: moveVault("unlocked") });
+      },
+      unlockWithRecovery: (req) => {
+        if (new TextDecoder().decode(req.recoveryKey) !== PREVIEW_VAULT_RECOVERY_KEY) throw vaultRefusal(Code.PermissionDenied, "vault.invalid_passphrase");
+        return create(UnlockWithRecoveryResponseSchema, { status: moveVault("unlocked") });
+      },
+      lock: () => create(LockResponseSchema, { status: moveVault("locked") }),
     });
     service(TranscriptService, {
       transcriptPage(req) {
@@ -322,6 +375,9 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
       publish("vendor-sessions", sessionsSnapshot());
     },
     lastSequence,
+    lockVault() {
+      moveVault("locked");
+    },
     emit(topic, type) {
       publish(topic, create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type, payload: new Uint8Array() } } }));
     },

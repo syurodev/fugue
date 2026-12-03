@@ -1,6 +1,6 @@
 // The wired app frame (HostFrame) over the in-page preview host: real workspaces, sessions and
 // layout persistence, with nothing of the Electron shell. Query: `app-host=1`, `theme`, `platform`,
-// and `scenario=empty|sessions` for what the host holds. Tests drive the host through
+// `scenario=empty|sessions` for what the host holds, and `vault=locked|not_configured` for the vault it starts with. Tests drive the host through
 // `window.__fugueFrameHost`.
 
 import { useMemo } from "react";
@@ -19,11 +19,18 @@ export function HostFramePreview() {
   const params = new URLSearchParams(window.location.search);
   const theme = params.get("theme") === "dark" ? "dark" : "light";
   const empty = params.get("scenario") === "empty";
+  const vaultParam = params.get("vault");
+  const vault = vaultParam === "locked" || vaultParam === "not_configured" ? vaultParam : undefined;
   const host = useMemo(() => {
-    const created = createPreviewHost({ ...transcriptScenario(false), tagSessions: true, ...(empty ? { sessions: [], noWorkspaces: true } : {}) });
+    const created = createPreviewHost({
+      ...transcriptScenario(false),
+      tagSessions: true,
+      ...(vault ? { vault } : {}),
+      ...(empty ? { sessions: [], noWorkspaces: true } : {}),
+    });
     window.__fugueFrameHost = created;
     return created;
-  }, [empty]);
+  }, [empty, vault]);
   return (
     <HostDataProvider data={host.data}>
       <HostFrame connected connecting={false} initialTheme={theme} platformOverride="linux" />
