@@ -8,6 +8,7 @@ import { AnswerResponseSchema, InteractionService, ListPendingResponseSchema, Pe
 import { ListSecretsResponseSchema, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import {
   ChannelLineSchema,
+  FollowUpTaskResponseSchema,
   GetTeamResponseSchema,
   ListTeamsResponseSchema,
   PageChannelResponseSchema,
@@ -30,7 +31,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "board";
+type TeamScene = "proposal" | "board" | "followup";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -52,7 +53,11 @@ const call = (name: string, startedAgo: number, durationMs: number, status = "su
 const tools = (...entries: readonly (readonly [string, number])[]) => entries.map(([name, calls]) => create(ToolUsageSchema, { name, kind: "builtin", calls }));
 
 const params = () => new URLSearchParams(window.location.search);
-const sceneParam = (): TeamScene => (params().get("scene") === "board" ? "board" : "proposal");
+const sceneParam = (): TeamScene => {
+  const scene = params().get("scene");
+  return scene === "board" || scene === "followup" ? scene : "proposal";
+};
+const teamStateParam = () => (params().get("state") === "final_review" ? "final_review" : "active");
 const themeParam = (): ThemeMode => (params().get("theme") === "dark" ? "dark" : "light");
 
 const node = (id: string, init: Record<string, unknown>) => create(TaskNodeSchema, { taskId: `${TEAM}.${id}`, vendor: "claude", attempt: 1, ...init });
@@ -198,6 +203,82 @@ function boardView() {
   });
 }
 
+/** Done work with two follow-ups under it: one resumed the same agent, one started a new agent. */
+function followUpView() {
+  const lead = `${TEAM}.lead`;
+  return create(TeamViewSchema, {
+    summary: create(TeamSummarySchema, {
+      teamId: TEAM,
+      workspaceId: "ws-fugue",
+      sessionId: SESSION,
+      state: teamStateParam(),
+      taskCount: 5,
+      runningCount: 2,
+    }),
+    title: "Gate E1 team board",
+    tasks: [
+      node("lead", {
+        hierarchyRole: "lead",
+        catalogRole: "lead",
+        model: "claude-opus",
+        state: "running",
+        goal: "Coordinate the team",
+        elapsedMs: 754000n,
+        name: "Coordinate",
+      }),
+      node("docs", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "writer",
+        model: "claude-haiku",
+        state: "done",
+        goal: "Update the verification register",
+        elapsedMs: 61000n,
+        name: "Register",
+        writeScope: ["docs/verification.md"],
+      }),
+      node("docs.f1", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "writer",
+        model: "claude-haiku",
+        state: "running",
+        goal: "Add the evidence row",
+        elapsedMs: 12000n,
+        name: "Register 2",
+        followUpOf: `${TEAM}.docs`,
+        followUpMode: "resumed",
+        writeScope: ["docs/verification.md"],
+      }),
+      node("api", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "backend",
+        model: "claude-sonnet",
+        state: "done",
+        goal: "Add the read model",
+        elapsedMs: 300000n,
+        name: "Read model",
+        writeScope: ["internal/tasks/**"],
+      }),
+      node("api.f1", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "backend",
+        model: "claude-sonnet",
+        state: "running",
+        goal: "Fix the paging bug",
+        elapsedMs: 8000n,
+        name: "Read model fix",
+        followUpOf: `${TEAM}.api`,
+        followUpMode: "fresh",
+        followUpReason: "worktree_dirty",
+        writeScope: ["internal/tasks/**"],
+      }),
+    ],
+  });
+}
+
 const line = (seq: number, init: Record<string, unknown>) =>
   create(ChannelLineSchema, {
     channelSeq: BigInt(seq),
@@ -256,8 +337,8 @@ export function TeamPreview() {
   const scene = sceneParam();
 
   const { hostData, manager } = useMemo(() => {
-    const view = scene === "proposal" ? proposedView() : boardView();
-    const lines = scene === "board" ? boardLines() : [];
+    const view = scene === "proposal" ? proposedView() : scene === "followup" ? followUpView() : boardView();
+    const lines = scene === "board" || scene === "followup" ? boardLines() : [];
     const requests = scene === "proposal" ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
       service(HostService, {
@@ -310,6 +391,11 @@ export function TeamPreview() {
         getTeam: () => create(GetTeamResponseSchema, { team: view }),
         pageChannel: () => create(PageChannelResponseSchema, { lines }),
         postChannelMessage: () => create(PostChannelMessageResponseSchema, { channelSeq: 7n }),
+        followUpTask: (req) =>
+          create(FollowUpTaskResponseSchema, {
+            task: node("docs.f2", { parentTaskId: `${TEAM}.lead`, state: "running", followUpOf: req.taskId, followUpMode: "resumed" }),
+            followUpMode: "resumed",
+          }),
       });
       service(InteractionService, {
         listPending: () =>

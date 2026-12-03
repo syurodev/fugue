@@ -254,3 +254,23 @@ exists on `main` (`V-05`).
   `TestListShowsCloseReasonAndResumableAndResumeContinuesTheSession`, `TestClosedSessionReopensOnlyThroughTheResumeEvent`,
   `TestProtoVendorSessionCarriesCloseReasonAndResumable`; desktop `stoppedSession.test.ts` and Playwright `failure-ux.spec.ts`
   (goldens `stopped-session-closed-*`).
+
+## FUG-171 follow-up of a done team task evidence
+
+- `OR-E23` (`orchestration §5.5, §6.6, §11` v0.6): resume `TestFollowUpResumesTheSameAgentInItsWorktreeOnANewBranch`,
+  `TestFollowUpWaitsQueuedWhenItsAccountIsBlockedByTheQuotaGate`, `TestReuseTaskWorktreeBranchesFromTheParentInTheSameDirectory`;
+  fresh agent `TestFollowUpDecidesFreshForEachMissingCondition`,
+  `TestFollowUpStartsAFreshAgentWithTheOldResultWhenTheWorktreeIsDirty`,
+  `TestReuseTaskWorktreeRefusesAMissingDirtyOrTakenWorktree`; refusals `TestFollowUpRefusals`,
+  `TestFollowUpOfAFailedTaskPointsAtRetry`, `TestFollowUpTaskRefusals`; chain counting
+  `TestFollowUpTaskCountsTheChainAndBindsOnlyTheAgent`, `TestFollowUpTaskRetryIsNotAFollowUp`,
+  `TestFollowUpLimitRisesOnlyThroughAnApprovedAmend`, `TestUserFollowUpIsCountedNotLimitedAndDeduplicated`;
+  user in `final_review` `TestUserFollowUpInFinalReviewBringsTheTeamBackWithOneDigest`,
+  `TestFollowUpTaskInFinalReviewTakesRevisionAndTaskInOneBatch`; old token and task ID refused (in the resume test above);
+  no tool for members `TestFollowUpToolIsOnlyForDelegators`; channel thread
+  `TestFollowUpSharesTheChannelThreadOfTheTaskItContinues`; prune of the shared directory
+  `TestPruneRemovesTheSharedDirectoryOfAResumedFollowUp`; Host API `TestChannelHostAPIMapsLocalErrors`,
+  `TestTasksTeamClientMethodsOverRealSocket`.
+- `DA-E26` (`desktop-app §5.2` v0.25): vitest `teamFollowUpModel.test.ts`, `teamTreeModel.test.ts`,
+  `team.integration.test.ts`, `allowlist.test.ts`; Playwright `team-follow-up.spec.ts` (goldens `follow-up-popover-*`,
+  `follow-up-card-*`).

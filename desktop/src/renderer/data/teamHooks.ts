@@ -15,6 +15,8 @@ import { channelOf } from "./teamStore";
 import { reuseView } from "./teamTreeModel";
 import {
   type ChannelLineVM,
+  type FollowUpInput,
+  type FollowUpResultVM,
   type PostChannelInput,
   type PruneResultVM,
   type RecoverDecision,
@@ -212,6 +214,25 @@ export function useRecoverTask(): TeamCall<RecoverInput, TaskNodeVM> {
       const node = await data.teams.actions.recoverTask(input.teamId, input.taskId, input.decision, attempt.current.id);
       attempt.current = null;
       return node;
+    },
+    [data],
+  );
+  const settled = useCallback(() => void client.invalidateQueries({ queryKey: queryKeys.teamsAll }), [client]);
+  return useTeamCall(call, settled);
+}
+
+/** Follows up a done task. A retry of the same message after a failure reuses its command id, so a follow-up whose answer was lost is created once. */
+export function useFollowUpTask(): TeamCall<FollowUpInput, FollowUpResultVM> {
+  const data = useHostData();
+  const client = useQueryClient();
+  const attempt = useRef<{ readonly key: string; readonly id: string } | null>(null);
+  const call = useCallback(
+    async (input: FollowUpInput) => {
+      const key = [input.teamId, input.taskId, input.message, ...input.writeScope].join("\u0000");
+      if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
+      const result = await data.teams.actions.followUpTask(input, attempt.current.id);
+      attempt.current = null;
+      return result;
     },
     [data],
   );

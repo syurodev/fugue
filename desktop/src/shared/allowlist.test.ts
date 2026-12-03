@@ -111,6 +111,7 @@ describe("allowlist", () => {
       `/fugue.tasks.v1.TaskService/PageChannel unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/PostChannelMessage unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/PruneWorktrees unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.tasks.v1.TaskService/FollowUpTask unary ${TASKS_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");

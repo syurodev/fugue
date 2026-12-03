@@ -157,6 +157,29 @@ func (h *tasksHandler) RecoverTask(ctx context.Context, req *connect.Request[tas
 	return connect.NewResponse(&tasksv1.RecoverTaskResponse{Task: protoTaskNode(&node)}), nil
 }
 
+// FollowUpTask starts a local user's follow-up of a done task with command_id
+// deduplication (§5.3, v0.30).
+func (h *tasksHandler) FollowUpTask(ctx context.Context, req *connect.Request[tasksv1.FollowUpTaskRequest]) (*connect.Response[tasksv1.FollowUpTaskResponse], error) {
+	svc, err := h.service(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := svc.FollowUpTask(ctx, &app.FollowUpTaskCommand{
+		CommandID:   req.Msg.GetCommandId(),
+		TeamID:      req.Msg.GetTeamId(),
+		TaskID:      req.Msg.GetTaskId(),
+		Message:     req.Msg.GetMessage(),
+		WriteScope:  req.Msg.GetWriteScope(),
+		Deliverable: req.Msg.GetDeliverable(),
+	})
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&tasksv1.FollowUpTaskResponse{
+		Task: protoTaskNode(&res.Task), FollowUpMode: res.Mode, FreshReason: res.FreshReason,
+	}), nil
+}
+
 func protoTeamSummary(s *app.TeamSummaryView) *tasksv1.TeamSummary {
 	out := &tasksv1.TeamSummary{
 		TeamId:        s.TeamID,
@@ -268,6 +291,9 @@ func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 		DependsOn:      n.DependsOn,
 		LastChannelSeq: n.LastChannelSeq,
 		ElapsedMs:      n.ElapsedMs,
+		FollowUpOf:     n.FollowUpOf,
+		FollowUpMode:   n.FollowUpMode,
+		FollowUpReason: n.FollowUpReason,
 	}
 }
 

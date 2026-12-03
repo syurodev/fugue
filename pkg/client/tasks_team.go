@@ -41,6 +41,9 @@ type TaskNode struct {
 	TaskID         string
 	ParentTaskID   string
 	RetryOf        string
+	FollowUpOf     string
+	FollowUpMode   string
+	FollowUpReason string
 	Attempt        uint32
 	HierarchyRole  string
 	CatalogRole    string
@@ -91,6 +94,44 @@ type RecoverTaskInput struct {
 	TaskID    string
 	Decision  string
 	Reason    string
+}
+
+// FollowUpTaskInput carries one FollowUpTask request for a done task.
+type FollowUpTaskInput struct {
+	CommandID   string
+	TeamID      string
+	TaskID      string
+	Message     string
+	WriteScope  []string
+	Deliverable string
+}
+
+// FollowUpTaskResult is the new task and the path it took (resumed or fresh).
+type FollowUpTaskResult struct {
+	Task        TaskNode
+	Mode        string
+	FreshReason string
+}
+
+// FollowUpTask starts a local user's follow-up of a done task with command_id
+// deduplication (§5.3).
+func (c *Client) FollowUpTask(ctx context.Context, in *FollowUpTaskInput) (FollowUpTaskResult, error) {
+	req := &tasksv1.FollowUpTaskRequest{}
+	if in != nil {
+		req.CommandId = in.CommandID
+		req.TeamId = in.TeamID
+		req.TaskId = in.TaskID
+		req.Message = in.Message
+		req.WriteScope = in.WriteScope
+		req.Deliverable = in.Deliverable
+	}
+	res, err := tasksv1connect.NewTaskServiceClient(c.hc, c.base).FollowUpTask(ctx, connect.NewRequest(req))
+	if err != nil {
+		return FollowUpTaskResult{}, fmt.Errorf("follow up task: %w", err)
+	}
+	return FollowUpTaskResult{
+		Task: taskNodeFromProto(res.Msg.GetTask()), Mode: res.Msg.GetFollowUpMode(), FreshReason: res.Msg.GetFreshReason(),
+	}, nil
 }
 
 // ListTeams returns metadata-only team summaries (§5.3). Succeeds while the
@@ -197,6 +238,9 @@ func taskNodeFromProto(t *tasksv1.TaskNode) TaskNode {
 		TaskID:         t.GetTaskId(),
 		ParentTaskID:   t.GetParentTaskId(),
 		RetryOf:        t.GetRetryOf(),
+		FollowUpOf:     t.GetFollowUpOf(),
+		FollowUpMode:   t.GetFollowUpMode(),
+		FollowUpReason: t.GetFollowUpReason(),
 		Attempt:        t.GetAttempt(),
 		HierarchyRole:  t.GetHierarchyRole(),
 		CatalogRole:    t.GetCatalogRole(),

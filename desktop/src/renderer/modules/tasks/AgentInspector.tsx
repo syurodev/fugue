@@ -14,6 +14,7 @@ import {
   SheetTitle,
 } from "../../../kit";
 import {
+  canFollowUp,
   channelThreads,
   formatCost,
   formatElapsed,
@@ -29,6 +30,7 @@ import {
 import { AgentAvatar } from "./AgentAvatar";
 import { ChannelComposer } from "./ChannelPane";
 import { parseDiffFiles } from "./diffFiles";
+import { FollowUpPopover } from "./FollowUpPopover";
 import { StateBadge } from "./TeamBadge";
 import { failureText } from "./teamText";
 
@@ -52,6 +54,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
   const recover = useRecoverTask();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
+  const [followUpOpen, setFollowUpOpen] = useState(false);
   if (!node) {
     return (
       <div className="flex flex-col gap-md p-lg" data-part="agent-inspector">
@@ -81,6 +84,20 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
           <SheetDescription className="truncate">{[node.vendor, node.model].filter(Boolean).join(" · ")}</SheetDescription>
         </div>
         <StateBadge style={stateBadge(node.state)} />
+        {canFollowUp(node, view.summary.state) ? (
+          <FollowUpPopover
+            teamId={teamId}
+            teamState={view.summary.state}
+            node={node}
+            open={followUpOpen}
+            onOpenChange={setFollowUpOpen}
+            trigger={
+              <Button size="xs" variant="bordered" disabled={view.vaultLocked}>
+                Follow up
+              </Button>
+            }
+          />
+        ) : null}
         <SheetCloseButton />
       </SheetHeader>
       <ShadcnTabs defaultValue="overview" className="min-h-0 flex-1 gap-0 px-lg">

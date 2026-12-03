@@ -301,7 +301,7 @@ func (s *teamTaskService) captureQuotaWorktreeDiff(ctx context.Context, task *ve
 		return ""
 	}
 	repoID := repoIDFor(repoDir)
-	wtID := gitTaskID(task.TaskID)
+	wtID := worktreeDirID(task)
 	wtDir, wtErr := gitops.TaskWorktreePath(s.dataDir, repoID, wtID)
 	if wtErr != nil {
 		return ""

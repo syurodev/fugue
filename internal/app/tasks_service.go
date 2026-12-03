@@ -87,13 +87,12 @@ type taskApprovalRefPayload struct {
 	Outcome   string `json:"outcome,omitempty"`
 }
 
-// command dedup state, following the appstate fingerprint pattern.
 type tasksDedupEntry struct {
 	seq         int64
 	fingerprint string
 }
 
-// TasksService serves the channel Host API, team read model, and recovery.
+// TasksService serves the channel Host API, team read model, recovery and follow-up.
 type TasksService struct {
 	store             *vendorstore.Store
 	sessions          taskSessions
@@ -111,6 +110,7 @@ type TasksService struct {
 	dedupOrder        []string
 	recoverDedup      map[string]recoverTaskDedupEntry
 	recoverDedupOrder []string
+	followUp          followUpState
 }
 
 // NewTasksService builds the service; the host wires it with the team

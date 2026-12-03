@@ -1028,8 +1028,15 @@ type TaskNode struct {
 	// task recorded) says how many are not listed.
 	ToolSpans     []*ToolSpan `protobuf:"bytes,23,rep,name=tool_spans,json=toolSpans,proto3" json:"tool_spans,omitempty"`
 	ToolCallCount uint32      `protobuf:"varint,24,opt,name=tool_call_count,json=toolCallCount,proto3" json:"tool_call_count,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// follow_up_of is the done task this one continues (orchestration §5.5);
+	// empty for any other task. follow_up_mode is "resumed" (the same agent)
+	// or "fresh" (a new agent), empty when follow_up_of is. follow_up_reason is
+	// the fixed code of why a fresh agent was needed, empty when resumed.
+	FollowUpOf     string `protobuf:"bytes,25,opt,name=follow_up_of,json=followUpOf,proto3" json:"follow_up_of,omitempty"`
+	FollowUpMode   string `protobuf:"bytes,26,opt,name=follow_up_mode,json=followUpMode,proto3" json:"follow_up_mode,omitempty"`
+	FollowUpReason string `protobuf:"bytes,27,opt,name=follow_up_reason,json=followUpReason,proto3" json:"follow_up_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TaskNode) Reset() {
@@ -1228,6 +1235,27 @@ func (x *TaskNode) GetToolCallCount() uint32 {
 		return x.ToolCallCount
 	}
 	return 0
+}
+
+func (x *TaskNode) GetFollowUpOf() string {
+	if x != nil {
+		return x.FollowUpOf
+	}
+	return ""
+}
+
+func (x *TaskNode) GetFollowUpMode() string {
+	if x != nil {
+		return x.FollowUpMode
+	}
+	return ""
+}
+
+func (x *TaskNode) GetFollowUpReason() string {
+	if x != nil {
+		return x.FollowUpReason
+	}
+	return ""
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -1668,6 +1696,156 @@ func (x *RecoverTaskResponse) GetTask() *TaskNode {
 	return nil
 }
 
+// FollowUpTaskRequest is a local user's follow-up of a done task (§5.5):
+// message is at most 4 KiB; write_scope and deliverable default to the old
+// task's. command_id deduplicates the call.
+type FollowUpTaskRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	TeamId        string                 `protobuf:"bytes,2,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Message       string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	WriteScope    []string               `protobuf:"bytes,5,rep,name=write_scope,json=writeScope,proto3" json:"write_scope,omitempty"`
+	Deliverable   string                 `protobuf:"bytes,6,opt,name=deliverable,proto3" json:"deliverable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FollowUpTaskRequest) Reset() {
+	*x = FollowUpTaskRequest{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowUpTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowUpTaskRequest) ProtoMessage() {}
+
+func (x *FollowUpTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowUpTaskRequest.ProtoReflect.Descriptor instead.
+func (*FollowUpTaskRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *FollowUpTaskRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *FollowUpTaskRequest) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *FollowUpTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *FollowUpTaskRequest) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *FollowUpTaskRequest) GetWriteScope() []string {
+	if x != nil {
+		return x.WriteScope
+	}
+	return nil
+}
+
+func (x *FollowUpTaskRequest) GetDeliverable() string {
+	if x != nil {
+		return x.Deliverable
+	}
+	return ""
+}
+
+// FollowUpTaskResponse is the new task and the path it took: follow_up_mode
+// is "resumed" or "fresh", and fresh_reason is the fixed code of why when
+// fresh.
+type FollowUpTaskResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Task          *TaskNode              `protobuf:"bytes,1,opt,name=task,proto3" json:"task,omitempty"`
+	FollowUpMode  string                 `protobuf:"bytes,2,opt,name=follow_up_mode,json=followUpMode,proto3" json:"follow_up_mode,omitempty"`
+	FreshReason   string                 `protobuf:"bytes,3,opt,name=fresh_reason,json=freshReason,proto3" json:"fresh_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FollowUpTaskResponse) Reset() {
+	*x = FollowUpTaskResponse{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowUpTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowUpTaskResponse) ProtoMessage() {}
+
+func (x *FollowUpTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowUpTaskResponse.ProtoReflect.Descriptor instead.
+func (*FollowUpTaskResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *FollowUpTaskResponse) GetTask() *TaskNode {
+	if x != nil {
+		return x.Task
+	}
+	return nil
+}
+
+func (x *FollowUpTaskResponse) GetFollowUpMode() string {
+	if x != nil {
+		return x.FollowUpMode
+	}
+	return ""
+}
+
+func (x *FollowUpTaskResponse) GetFreshReason() string {
+	if x != nil {
+		return x.FreshReason
+	}
+	return ""
+}
+
 var File_fugue_tasks_v1_tasks_proto protoreflect.FileDescriptor
 
 const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
@@ -1765,7 +1943,7 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\n" +
 	"near_quota\x18\x04 \x01(\bR\tnearQuota\x120\n" +
 	"\x14estimated_cost_minor\x18\x05 \x01(\x03R\x12estimatedCostMinor\x12\x1a\n" +
-	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\xd6\x06\n" +
+	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\xc8\a\n" +
 	"\bTaskNode\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\x19\n" +
@@ -1798,7 +1976,11 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x04name\x18\x16 \x01(\tR\x04name\x127\n" +
 	"\n" +
 	"tool_spans\x18\x17 \x03(\v2\x18.fugue.tasks.v1.ToolSpanR\ttoolSpans\x12&\n" +
-	"\x0ftool_call_count\x18\x18 \x01(\rR\rtoolCallCount\"\xf4\x03\n" +
+	"\x0ftool_call_count\x18\x18 \x01(\rR\rtoolCallCount\x12 \n" +
+	"\ffollow_up_of\x18\x19 \x01(\tR\n" +
+	"followUpOf\x12$\n" +
+	"\x0efollow_up_mode\x18\x1a \x01(\tR\ffollowUpMode\x12(\n" +
+	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\"\xf4\x03\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +
@@ -1833,14 +2015,28 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\bdecision\x18\x04 \x01(\tR\bdecision\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\"C\n" +
 	"\x13RecoverTaskResponse\x12,\n" +
-	"\x04task\x18\x01 \x01(\v2\x18.fugue.tasks.v1.TaskNodeR\x04task2\xa9\x04\n" +
+	"\x04task\x18\x01 \x01(\v2\x18.fugue.tasks.v1.TaskNodeR\x04task\"\xc3\x01\n" +
+	"\x13FollowUpTaskRequest\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x17\n" +
+	"\ateam_id\x18\x02 \x01(\tR\x06teamId\x12\x17\n" +
+	"\atask_id\x18\x03 \x01(\tR\x06taskId\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\x12\x1f\n" +
+	"\vwrite_scope\x18\x05 \x03(\tR\n" +
+	"writeScope\x12 \n" +
+	"\vdeliverable\x18\x06 \x01(\tR\vdeliverable\"\x8d\x01\n" +
+	"\x14FollowUpTaskResponse\x12,\n" +
+	"\x04task\x18\x01 \x01(\v2\x18.fugue.tasks.v1.TaskNodeR\x04task\x12$\n" +
+	"\x0efollow_up_mode\x18\x02 \x01(\tR\ffollowUpMode\x12!\n" +
+	"\ffresh_reason\x18\x03 \x01(\tR\vfreshReason2\x84\x05\n" +
 	"\vTaskService\x12V\n" +
 	"\vPageChannel\x12\".fugue.tasks.v1.PageChannelRequest\x1a#.fugue.tasks.v1.PageChannelResponse\x12k\n" +
 	"\x12PostChannelMessage\x12).fugue.tasks.v1.PostChannelMessageRequest\x1a*.fugue.tasks.v1.PostChannelMessageResponse\x12_\n" +
 	"\x0ePruneWorktrees\x12%.fugue.tasks.v1.PruneWorktreesRequest\x1a&.fugue.tasks.v1.PruneWorktreesResponse\x12P\n" +
 	"\tListTeams\x12 .fugue.tasks.v1.ListTeamsRequest\x1a!.fugue.tasks.v1.ListTeamsResponse\x12J\n" +
 	"\aGetTeam\x12\x1e.fugue.tasks.v1.GetTeamRequest\x1a\x1f.fugue.tasks.v1.GetTeamResponse\x12V\n" +
-	"\vRecoverTask\x12\".fugue.tasks.v1.RecoverTaskRequest\x1a#.fugue.tasks.v1.RecoverTaskResponseB\xb3\x01\n" +
+	"\vRecoverTask\x12\".fugue.tasks.v1.RecoverTaskRequest\x1a#.fugue.tasks.v1.RecoverTaskResponse\x12Y\n" +
+	"\fFollowUpTask\x12#.fugue.tasks.v1.FollowUpTaskRequest\x1a$.fugue.tasks.v1.FollowUpTaskResponseB\xb3\x01\n" +
 	"\x12com.fugue.tasks.v1B\n" +
 	"TasksProtoP\x01Z7github.com/syurodev/fugue/pkg/pb/fugue/tasks/v1;tasksv1\xa2\x02\x03FTX\xaa\x02\x0eFugue.Tasks.V1\xca\x02\x0eFugue\\Tasks\\V1\xe2\x02\x1aFugue\\Tasks\\V1\\GPBMetadata\xea\x02\x10Fugue::Tasks::V1b\x06proto3"
 
@@ -1856,7 +2052,7 @@ func file_fugue_tasks_v1_tasks_proto_rawDescGZIP() []byte {
 	return file_fugue_tasks_v1_tasks_proto_rawDescData
 }
 
-var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
 	(*ChannelLine)(nil),                // 0: fugue.tasks.v1.ChannelLine
 	(*PageChannelRequest)(nil),         // 1: fugue.tasks.v1.PageChannelRequest
@@ -1879,19 +2075,21 @@ var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
 	(*GetTeamResponse)(nil),            // 18: fugue.tasks.v1.GetTeamResponse
 	(*RecoverTaskRequest)(nil),         // 19: fugue.tasks.v1.RecoverTaskRequest
 	(*RecoverTaskResponse)(nil),        // 20: fugue.tasks.v1.RecoverTaskResponse
-	(*timestamppb.Timestamp)(nil),      // 21: google.protobuf.Timestamp
+	(*FollowUpTaskRequest)(nil),        // 21: fugue.tasks.v1.FollowUpTaskRequest
+	(*FollowUpTaskResponse)(nil),       // 22: fugue.tasks.v1.FollowUpTaskResponse
+	(*timestamppb.Timestamp)(nil),      // 23: google.protobuf.Timestamp
 }
 var file_fugue_tasks_v1_tasks_proto_depIdxs = []int32{
-	21, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
+	23, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: fugue.tasks.v1.PageChannelResponse.lines:type_name -> fugue.tasks.v1.ChannelLine
-	21, // 2: fugue.tasks.v1.TeamSummary.created_at:type_name -> google.protobuf.Timestamp
-	21, // 3: fugue.tasks.v1.TeamSummary.updated_at:type_name -> google.protobuf.Timestamp
-	21, // 4: fugue.tasks.v1.TeamSummary.ended_at:type_name -> google.protobuf.Timestamp
-	21, // 5: fugue.tasks.v1.ToolSpan.started_at:type_name -> google.protobuf.Timestamp
+	23, // 2: fugue.tasks.v1.TeamSummary.created_at:type_name -> google.protobuf.Timestamp
+	23, // 3: fugue.tasks.v1.TeamSummary.updated_at:type_name -> google.protobuf.Timestamp
+	23, // 4: fugue.tasks.v1.TeamSummary.ended_at:type_name -> google.protobuf.Timestamp
+	23, // 5: fugue.tasks.v1.ToolSpan.started_at:type_name -> google.protobuf.Timestamp
 	9,  // 6: fugue.tasks.v1.TaskNode.usage:type_name -> fugue.tasks.v1.UsageMetrics
 	10, // 7: fugue.tasks.v1.TaskNode.tools:type_name -> fugue.tasks.v1.ToolUsage
-	21, // 8: fugue.tasks.v1.TaskNode.started_at:type_name -> google.protobuf.Timestamp
-	21, // 9: fugue.tasks.v1.TaskNode.ended_at:type_name -> google.protobuf.Timestamp
+	23, // 8: fugue.tasks.v1.TaskNode.started_at:type_name -> google.protobuf.Timestamp
+	23, // 9: fugue.tasks.v1.TaskNode.ended_at:type_name -> google.protobuf.Timestamp
 	11, // 10: fugue.tasks.v1.TaskNode.tool_spans:type_name -> fugue.tasks.v1.ToolSpan
 	7,  // 11: fugue.tasks.v1.TeamView.summary:type_name -> fugue.tasks.v1.TeamSummary
 	8,  // 12: fugue.tasks.v1.TeamView.budget:type_name -> fugue.tasks.v1.TeamBudget
@@ -1901,23 +2099,26 @@ var file_fugue_tasks_v1_tasks_proto_depIdxs = []int32{
 	7,  // 16: fugue.tasks.v1.ListTeamsResponse.teams:type_name -> fugue.tasks.v1.TeamSummary
 	14, // 17: fugue.tasks.v1.GetTeamResponse.team:type_name -> fugue.tasks.v1.TeamView
 	13, // 18: fugue.tasks.v1.RecoverTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
-	1,  // 19: fugue.tasks.v1.TaskService.PageChannel:input_type -> fugue.tasks.v1.PageChannelRequest
-	3,  // 20: fugue.tasks.v1.TaskService.PostChannelMessage:input_type -> fugue.tasks.v1.PostChannelMessageRequest
-	5,  // 21: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
-	15, // 22: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
-	17, // 23: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
-	19, // 24: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
-	2,  // 25: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
-	4,  // 26: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
-	6,  // 27: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
-	16, // 28: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
-	18, // 29: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
-	20, // 30: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
-	25, // [25:31] is the sub-list for method output_type
-	19, // [19:25] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	13, // 19: fugue.tasks.v1.FollowUpTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
+	1,  // 20: fugue.tasks.v1.TaskService.PageChannel:input_type -> fugue.tasks.v1.PageChannelRequest
+	3,  // 21: fugue.tasks.v1.TaskService.PostChannelMessage:input_type -> fugue.tasks.v1.PostChannelMessageRequest
+	5,  // 22: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
+	15, // 23: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
+	17, // 24: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
+	19, // 25: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
+	21, // 26: fugue.tasks.v1.TaskService.FollowUpTask:input_type -> fugue.tasks.v1.FollowUpTaskRequest
+	2,  // 27: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
+	4,  // 28: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
+	6,  // 29: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
+	16, // 30: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
+	18, // 31: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
+	20, // 32: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
+	22, // 33: fugue.tasks.v1.TaskService.FollowUpTask:output_type -> fugue.tasks.v1.FollowUpTaskResponse
+	27, // [27:34] is the sub-list for method output_type
+	20, // [20:27] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_fugue_tasks_v1_tasks_proto_init() }
@@ -1931,7 +2132,7 @@ func file_fugue_tasks_v1_tasks_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_tasks_v1_tasks_proto_rawDesc), len(file_fugue_tasks_v1_tasks_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

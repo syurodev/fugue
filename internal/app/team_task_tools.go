@@ -11,21 +11,22 @@ import (
 )
 
 const (
-	taskStartToolName   = "fugue_task_start"
-	taskSendToolName    = "fugue_task_send"
-	taskCancelToolName  = "fugue_task_cancel"
-	taskStatusToolName  = "fugue_task_status"
-	taskResultToolName  = "fugue_task_result"
-	taskDoneToolName    = "fugue_task_done"
-	taskAskToolName     = "fugue_task_ask"
-	taskAnswerToolName  = "fugue_task_answer"
-	taskRetryToolName   = "fugue_task_retry"
-	taskAcceptToolName  = "fugue_task_accept"
-	taskRejectToolName  = "fugue_task_reject"
-	taskRecoverToolName = "fugue_task_recover"
-	teamNoteToolName    = "fugue_team_note"
-	teamBriefToolName   = "fugue_team_brief"
-	teamReadToolName    = "fugue_team_read"
+	taskStartToolName    = "fugue_task_start"
+	taskSendToolName     = "fugue_task_send"
+	taskCancelToolName   = "fugue_task_cancel"
+	taskStatusToolName   = "fugue_task_status"
+	taskResultToolName   = "fugue_task_result"
+	taskDoneToolName     = "fugue_task_done"
+	taskAskToolName      = "fugue_task_ask"
+	taskAnswerToolName   = "fugue_task_answer"
+	taskRetryToolName    = "fugue_task_retry"
+	taskFollowUpToolName = "fugue_task_followup"
+	taskAcceptToolName   = "fugue_task_accept"
+	taskRejectToolName   = "fugue_task_reject"
+	taskRecoverToolName  = "fugue_task_recover"
+	teamNoteToolName     = "fugue_team_note"
+	teamBriefToolName    = "fugue_team_brief"
+	teamReadToolName     = "fugue_team_read"
 )
 
 func teamTaskTools(svc *teamTaskService) []*FugueTool {
@@ -39,6 +40,7 @@ func teamTaskTools(svc *teamTaskService) []*FugueTool {
 		taskAskTool(svc),
 		taskAnswerTool(svc),
 		taskRetryTool(svc),
+		taskFollowUpTool(svc),
 		taskAcceptTool(svc),
 		taskRejectTool(svc),
 		taskRecoverTool(svc),
@@ -283,6 +285,17 @@ func taskRetryTool(svc *teamTaskService) *FugueTool {
 	return delegatorJSONTool(svc, taskRetryToolName, "Retry a failed direct child task with the same role and model (up to 2 retries).", schema,
 		func(ctx context.Context, sessionID string, a args) (string, error) {
 			return svc.Retry(ctx, sessionID, a.TaskID, a.Role, a.Model)
+		})
+}
+
+// taskFollowUpTool calls back the agent of a done direct child task to amend
+// its work (§5.5). Like the other delegation tools it is the delegator's only.
+func taskFollowUpTool(svc *teamTaskService) *FugueTool {
+	const schema = `{"type":"object","properties":{"task_id":{"type":"string"},"message":{"type":"string","maxLength":4096},"write_scope":{"type":"array","items":{"type":"string","maxLength":512},"maxItems":64},"deliverable":{"type":"string","enum":["diff","report","both"]}},"required":["task_id","message"]}`
+	return delegatorJSONTool(svc, taskFollowUpToolName,
+		"Follow up a done direct child task: the same agent resumes in its worktree to fix what you found, or a fresh agent receives the old result when it cannot resume. Limited to 3 follow-ups per chain without fugue_team_amend. Returns the new task, the mode (resumed or fresh) and the reason when fresh.", schema,
+		func(ctx context.Context, sessionID string, a followUpArgs) (string, error) {
+			return svc.FollowUp(ctx, sessionID, &a)
 		})
 }
 

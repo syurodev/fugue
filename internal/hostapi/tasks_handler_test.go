@@ -22,6 +22,7 @@ import (
 const (
 	testTasksTeamID        = "chan-e2e"
 	testTasksMissingTeamID = "missing-team"
+	testTasksTaskID        = "t-1"
 )
 
 func TestChannelHostAPIDeniesSessionPrincipal(t *testing.T) {
@@ -69,10 +70,16 @@ func assertSessionDeniedTeamRPCs(t *testing.T, sessionTasks tasksv1connect.TaskS
 		t.Fatalf("session principal GetTeam err = %v, want permission_denied", deniedGet)
 	}
 	_, deniedRecover := sessionTasks.RecoverTask(t.Context(), connect.NewRequest(&tasksv1.RecoverTaskRequest{
-		CommandId: "rec-1", TeamId: testTasksTeamID, TaskId: "t-1", Decision: "cancel",
+		CommandId: "rec-1", TeamId: testTasksTeamID, TaskId: testTasksTaskID, Decision: "cancel",
 	}))
 	if !errors.Is(deniedRecover, ErrSessionPrincipalDenied) && connect.CodeOf(deniedRecover) != connect.CodePermissionDenied {
 		t.Fatalf("session principal RecoverTask err = %v, want permission_denied", deniedRecover)
+	}
+	_, deniedFollowUp := sessionTasks.FollowUpTask(t.Context(), connect.NewRequest(&tasksv1.FollowUpTaskRequest{
+		CommandId: "fu-1", TeamId: testTasksTeamID, TaskId: testTasksTaskID, Message: "fix",
+	}))
+	if !errors.Is(deniedFollowUp, ErrSessionPrincipalDenied) && connect.CodeOf(deniedFollowUp) != connect.CodePermissionDenied {
+		t.Fatalf("session principal FollowUpTask err = %v, want permission_denied", deniedFollowUp)
 	}
 }
 
@@ -119,9 +126,15 @@ func assertLocalTeamErrors(t *testing.T, localTasks tasksv1connect.TaskServiceCl
 		t.Fatalf("local GetTeam err = %v, want not_found", getErr)
 	}
 	_, recErr := localTasks.RecoverTask(t.Context(), connect.NewRequest(&tasksv1.RecoverTaskRequest{
-		CommandId: "rec-1", TeamId: testTasksMissingTeamID, TaskId: "t-1", Decision: "cancel",
+		CommandId: "rec-1", TeamId: testTasksMissingTeamID, TaskId: testTasksTaskID, Decision: "cancel",
 	}))
 	if connect.CodeOf(recErr) != connect.CodeNotFound {
 		t.Fatalf("local RecoverTask on missing team err = %v, want not_found", recErr)
+	}
+	_, followErr := localTasks.FollowUpTask(t.Context(), connect.NewRequest(&tasksv1.FollowUpTaskRequest{
+		CommandId: "fu-1", TeamId: testTasksMissingTeamID, TaskId: testTasksTaskID, Message: "fix",
+	}))
+	if connect.CodeOf(followErr) != connect.CodeNotFound {
+		t.Fatalf("local FollowUpTask on missing team err = %v, want not_found", followErr)
 	}
 }

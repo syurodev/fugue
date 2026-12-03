@@ -152,6 +152,9 @@ func amendCardLines(args *AmendArgs) []string {
 	if line := formatTeamBudgetLine(args.Budget); line != "" {
 		lines = append(lines, line)
 	}
+	for i := range args.FollowUpLimits {
+		lines = append(lines, "follow-up limit of the chain of task "+args.FollowUpLimits[i].TaskID+": "+strconv.Itoa(args.FollowUpLimits[i].Limit))
+	}
 	return lines
 }
 

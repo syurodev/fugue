@@ -110,7 +110,7 @@ func (g *hostResultGate) runCrossReview(
 	if err != nil {
 		return nil, err
 	}
-	workDir, err := gitops.TaskWorktreePath(g.dataDir, repoID, gitTaskID(task.TaskID))
+	workDir, err := gitops.TaskWorktreePath(g.dataDir, repoID, worktreeDirID(task))
 	if err != nil {
 		return nil, fmt.Errorf("resolve task worktree for cross review: %w", err)
 	}
@@ -136,7 +136,7 @@ func (g *hostResultGate) runCrossReview(
 		if len(bundle.Files) == 0 {
 			continue
 		}
-		diffText, diffErr := g.git.DiffForFiles(ctx, g.dataDir, repoID, gitTaskID(task.TaskID), parentRef, bundle.Files)
+		diffText, diffErr := g.git.DiffForFiles(ctx, g.dataDir, repoID, worktreeDirID(task), parentRef, bundle.Files)
 		if diffErr != nil {
 			report.Coverage.SkipReasons = append(report.Coverage.SkipReasons, bundle.Name+": diff error")
 			continue
@@ -177,7 +177,7 @@ func (g *hostResultGate) planCrossReviewBundles(
 		}
 		modeLabel = note
 	}
-	changed, err := g.git.ChangedFiles(ctx, g.dataDir, repoID, gitTaskID(task.TaskID), parentRef)
+	changed, err := g.git.ChangedFiles(ctx, g.dataDir, repoID, worktreeDirID(task), parentRef)
 	if err != nil {
 		return crossReviewPlan{
 			coverage: CrossReviewCoverage{

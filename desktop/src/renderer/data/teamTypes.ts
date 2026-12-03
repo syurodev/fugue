@@ -10,6 +10,7 @@ export type TeamFailureKind =
   | "post_too_large"
   | "send_rate_limited"
   | "task_not_unknown"
+  | "task_not_done"
   | "busy"
   | "unavailable"
   | "failed";
@@ -72,6 +73,12 @@ export interface TaskNodeVM {
   readonly taskId: string;
   readonly parentTaskId: string;
   readonly retryOf: string;
+  /** The done task this one follows up; empty when it is not a follow-up. */
+  readonly followUpOf: string;
+  /** "resumed", "fresh" or empty. */
+  readonly followUpMode: string;
+  /** A fixed code that says why a follow-up started fresh; empty otherwise. */
+  readonly followUpReason: string;
   readonly attempt: number;
   readonly hierarchyRole: string;
   readonly catalogRole: string;
@@ -135,6 +142,20 @@ export interface PostChannelInput {
 
 /** What the host does with an unknown task (orchestration §3.1): continue it, keep its diff or cancel it. */
 export type RecoverDecision = "resume" | "keep_diff" | "cancel";
+
+/** A follow-up of a done task (orchestration §5.5). `writeScope` is empty when the old task's scope is kept as it is. */
+export interface FollowUpInput {
+  readonly teamId: string;
+  readonly taskId: string;
+  readonly message: string;
+  readonly writeScope: readonly string[];
+}
+
+export interface FollowUpResultVM {
+  readonly task: TaskNodeVM;
+  readonly mode: string;
+  readonly freshReason: string;
+}
 
 export interface PruneResultVM {
   readonly removedWorktrees: number;

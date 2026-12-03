@@ -293,7 +293,7 @@ func (c *callerTeamContext) canInspectTask(target *vendorstore.TaskRecord) bool 
 // caller.DependsOn or is an attempt in the retry chain of a listed dependency
 // (Q-126, OR-E18).
 func dependsOnTask(caller *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord, targetID string) bool {
-	if slices.Contains(caller.DependsOn, targetID) {
+	if slices.Contains(caller.DependsOn, targetID) || (caller.FollowUpOf != "" && caller.FollowUpOf == targetID) {
 		return true
 	}
 	byID, retryChild := resolveTaskChain(tasks)

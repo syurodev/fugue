@@ -75,6 +75,11 @@ type TaskNodeView struct {
 	StartedAt     int64
 	EndedAt       int64
 	Name          string
+	// FollowUpOf, FollowUpMode and FollowUpReason mirror the task row of a
+	// follow-up (orchestration §5.5); all empty for any other task.
+	FollowUpOf     string
+	FollowUpMode   string
+	FollowUpReason string
 }
 
 // TeamView is the full read model of one team (§5.3).
@@ -282,6 +287,9 @@ func (s *TasksService) buildTaskNode(
 		DependsOn:      slices.Clone(t.DependsOn),
 		LastChannelSeq: max(lastSeqs[t.TaskID], lastSeqs[vendorstore.ThreadRootTaskID(t.TaskID)]),
 		ElapsedMs:      s.taskElapsedMs(t),
+		FollowUpOf:     t.FollowUpOf,
+		FollowUpMode:   t.FollowUpMode,
+		FollowUpReason: t.FollowUpReason,
 	}
 	if t.SessionID != "" {
 		if sess, err := s.store.Snapshot(ctx, t.SessionID); err == nil {

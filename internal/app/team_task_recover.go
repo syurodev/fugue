@@ -122,7 +122,7 @@ func (s *teamTaskService) recoverKeepDiff(ctx context.Context, sessionID string,
 	if s.git == nil {
 		return "", errcode.New(errcode.FailedPrecondition, "gitops is not configured")
 	}
-	wt, err := s.taskWorktreeDir(ctx, rec, target.TaskID)
+	wt, err := s.taskWorktreeDir(ctx, rec, target)
 	if err != nil {
 		return "", err
 	}
@@ -151,7 +151,7 @@ func (s *teamTaskService) recoverResume(ctx context.Context, sessionID string, r
 	if s.sessions == nil {
 		return "", errcode.New(errcode.FailedPrecondition, "vendor sessions are not configured")
 	}
-	wt, err := s.taskWorktreeDir(ctx, rec, target.TaskID)
+	wt, err := s.taskWorktreeDir(ctx, rec, target)
 	if err != nil {
 		return "", err
 	}
@@ -411,7 +411,7 @@ func (s *teamTaskService) sendRecoveryPrompt(ctx context.Context, teamID string,
 	}
 }
 
-func (s *teamTaskService) taskWorktreeDir(ctx context.Context, rec *vendorstore.TeamRecord, taskID string) (string, error) {
+func (s *teamTaskService) taskWorktreeDir(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord) (string, error) {
 	if s.roots == nil {
 		return "", errcode.New(errcode.FailedPrecondition, "workspace roots are not configured")
 	}
@@ -423,7 +423,7 @@ func (s *teamTaskService) taskWorktreeDir(ctx context.Context, rec *vendorstore.
 	if err != nil {
 		return "", boundaryError("resolve workspace root", err)
 	}
-	wt, err := gitops.TaskWorktreePath(s.dataDir, repoIDFor(root), gitTaskID(taskID))
+	wt, err := gitops.TaskWorktreePath(s.dataDir, repoIDFor(root), worktreeDirID(task))
 	if err != nil {
 		return "", boundaryError("derive task worktree", err)
 	}
@@ -439,7 +439,7 @@ func (s *teamTaskService) ensureAnswerTaskSession(ctx context.Context, rec *vend
 			return "", false, nil
 		}
 	}
-	wt, err := s.taskWorktreeDir(ctx, rec, task.TaskID)
+	wt, err := s.taskWorktreeDir(ctx, rec, task)
 	if err != nil {
 		return "", false, err
 	}

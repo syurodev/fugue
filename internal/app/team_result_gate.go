@@ -122,7 +122,7 @@ func (g *hostResultGate) evaluateDiffGates(
 	if err != nil {
 		return "", ResultGateVerdict{}, true, err
 	}
-	workDir, err = gitops.TaskWorktreePath(g.dataDir, repoID, gitTaskID(task.TaskID))
+	workDir, err = gitops.TaskWorktreePath(g.dataDir, repoID, worktreeDirID(task))
 	if err != nil {
 		return "", ResultGateVerdict{}, true, fmt.Errorf("resolve task worktree: %w", err)
 	}
@@ -176,7 +176,7 @@ func (g *hostResultGate) checkWriteScope(
 	writeScope []string,
 	parentRef string,
 ) (ResultGateVerdict, bool, error) {
-	changed, err := g.git.ChangedFiles(ctx, g.dataDir, repoID, gitTaskID(task.TaskID), parentRef)
+	changed, err := g.git.ChangedFiles(ctx, g.dataDir, repoID, worktreeDirID(task), parentRef)
 	if err != nil {
 		return ResultGateVerdict{}, true, fmt.Errorf("list changed files: %w", err)
 	}
@@ -213,7 +213,7 @@ func (g *hostResultGate) checkSecretScan(
 	task *vendorstore.TaskRecord,
 	parentRef string,
 ) (ResultGateVerdict, bool, error) {
-	diffs, err := g.git.DiffAddedByFile(ctx, g.dataDir, repoID, gitTaskID(task.TaskID), parentRef)
+	diffs, err := g.git.DiffAddedByFile(ctx, g.dataDir, repoID, worktreeDirID(task), parentRef)
 	if err != nil {
 		return ResultGateVerdict{}, true, fmt.Errorf("read added diff lines: %w", err)
 	}
@@ -254,7 +254,7 @@ func (g *hostResultGate) checkDiffSize(
 	task *vendorstore.TaskRecord,
 	parentRef string,
 ) (ResultGateVerdict, bool, error) {
-	stat, err := g.git.DiffNumstat(ctx, g.dataDir, repoID, gitTaskID(task.TaskID), parentRef)
+	stat, err := g.git.DiffNumstat(ctx, g.dataDir, repoID, worktreeDirID(task), parentRef)
 	if err != nil {
 		return ResultGateVerdict{}, true, fmt.Errorf("read diff numstat: %w", err)
 	}

@@ -21,15 +21,30 @@ import (
 // `.`), so the last marker is the chain's.
 const retryChainSep = "~r"
 
-// ThreadRootTaskID resolves the retry-chain root of a task ID, so every
-// attempt of one task shares a channel thread (§6.7).
+// ThreadRootTaskID resolves the thread root of a task ID, so every attempt of
+// one task shares a channel thread (§6.7) and a follow-up shares the thread of
+// the task it continues (§5.5). It strips retry (~r<n>) and follow-up (~f<n>)
+// markers from the end until none is left.
 func ThreadRootTaskID(taskID string) string {
-	if i := strings.LastIndex(taskID, retryChainSep); i > 0 {
-		if _, err := strconv.Atoi(taskID[i+len(retryChainSep):]); err == nil {
-			return taskID[:i]
+	for {
+		trimmed, ok := trimChainMarker(taskID)
+		if !ok {
+			return taskID
+		}
+		taskID = trimmed
+	}
+}
+
+// trimChainMarker removes one trailing ~r<n> or ~f<n> marker.
+func trimChainMarker(taskID string) (string, bool) {
+	for _, marker := range [...]string{retryChainSep, followUpIDMarker} {
+		if i := strings.LastIndex(taskID, marker); i > 0 {
+			if _, err := strconv.Atoi(taskID[i+len(marker):]); err == nil {
+				return taskID[:i], true
+			}
 		}
 	}
-	return taskID
+	return taskID, false
 }
 
 // channelLine is one projected line of a single event, before numbering.
@@ -49,6 +64,9 @@ type channelPayloadFacts struct {
 	TeamWide bool   `json:"team_wide"`
 	ToTaskID string `json:"to_task_id"`
 	AnswerBy string `json:"answered_by"`
+	// FollowUpOf and FollowUpBy come from the sealed spec of a follow-up task.
+	FollowUpOf string `json:"follow_up_of"`
+	FollowUpBy string `json:"follow_up_by"`
 }
 
 // channelLinesForEvent maps one event to its channel lines using only
@@ -58,9 +76,9 @@ type channelPayloadFacts struct {
 func channelLinesForEvent(ev *AppendTeamEventInput) []channelLine {
 	facts := readChannelPayloadFacts(ev)
 	if isTeamEventType(ev.EventType) {
-		return channelTeamEventLines(ev, facts)
+		return channelTeamEventLines(ev, &facts)
 	}
-	return channelTaskEventLines(ev, facts)
+	return channelTaskEventLines(ev, &facts)
 }
 
 // channelPayloadFacts parses the allowlisted fields the mapping needs. A
@@ -79,7 +97,7 @@ func readChannelPayloadFacts(ev *AppendTeamEventInput) channelPayloadFacts {
 
 // channelTeamEventLines maps the team-level events to their general-channel
 // lines (§6.7). Events outside the §6.7 list make no line.
-func channelTeamEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) []channelLine {
+func channelTeamEventLines(ev *AppendTeamEventInput, facts *channelPayloadFacts) []channelLine {
 	switch ev.EventType {
 	case EventTeamProposed:
 		return []channelLine{{kind: ChannelKindPlan, senderKind: ChannelSenderAgent}}
@@ -108,7 +126,7 @@ func channelTeamEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) 
 // channelTaskEventLines maps the task-level events to their thread lines.
 // TaskCreated and TaskStarted make no line: the assignment and, for a retry
 // chain, the supersede cover them (§6.7).
-func channelTaskEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) []channelLine {
+func channelTaskEventLines(ev *AppendTeamEventInput, facts *channelPayloadFacts) []channelLine {
 	root := ThreadRootTaskID(ev.TaskID)
 	switch ev.EventType {
 	case EventTaskAssigned, EventTaskSuperseded:
@@ -134,7 +152,7 @@ func channelTaskEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) 
 		return channelEndLines(ev, root)
 	case EventTaskCreated, EventTaskStarted, EventTaskCheckCompleted, EventTaskReviewed,
 		EventTaskIntegrated, EventTaskMarkedUnknown, EventTaskRecoveryDecided:
-		return nil
+		return channelFollowUpLines(ev, facts, root)
 	case EventTeamProposed, EventTeamStarted, EventTeamFinalReview, EventTeamAmended,
 		EventTeamNoted, EventTeamDeadlineReached, EventTeamDeadlineExtended, EventTeamUserPosted,
 		EventTeamDecided, EventTeamEnded:
@@ -144,9 +162,24 @@ func channelTaskEventLines(ev *AppendTeamEventInput, facts channelPayloadFacts) 
 	}
 }
 
+// channelFollowUpLines projects the creation of a follow-up task: one send
+// line in the thread it shares with the task it continues (§5.5), from the
+// user when the user asked and from Fugue when the delegator did. Other
+// events and a task that is not a follow-up make no line.
+func channelFollowUpLines(ev *AppendTeamEventInput, facts *channelPayloadFacts, root string) []channelLine {
+	if ev.EventType != EventTaskCreated || facts.FollowUpOf == "" {
+		return nil
+	}
+	sender := ChannelSenderFugue
+	if facts.FollowUpBy == FollowUpByUser {
+		sender = ChannelSenderUser
+	}
+	return []channelLine{{kind: ChannelKindSend, threadRoot: root, senderKind: sender, recipient: ev.TaskID}}
+}
+
 // channelAnswerLine attributes an answer to its answerer when the payload
 // names one, and to the user otherwise.
-func channelAnswerLine(facts channelPayloadFacts, root string) channelLine {
+func channelAnswerLine(facts *channelPayloadFacts, root string) channelLine {
 	if facts.AnswerBy != "" {
 		return channelLine{kind: ChannelKindAnswer, threadRoot: root, senderKind: ChannelSenderAgent, senderTask: facts.AnswerBy}
 	}
@@ -189,7 +222,7 @@ func channelApprovalLines(ev *AppendTeamEventInput, root string) []channelLine {
 
 // channelStallLines projects a stall into the task's thread and, when the
 // whole team is waiting (§6.7), into the general channel too.
-func channelStallLines(facts channelPayloadFacts, root string) []channelLine {
+func channelStallLines(facts *channelPayloadFacts, root string) []channelLine {
 	lines := []channelLine{{kind: ChannelKindStall, threadRoot: root, senderKind: ChannelSenderWatchdog}}
 	if facts.TeamWide {
 		lines = append(lines, channelLine{kind: ChannelKindStall, senderKind: ChannelSenderWatchdog})

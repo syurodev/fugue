@@ -107,6 +107,13 @@ type ProtectedTaskContent struct {
 	OutputSchema json.RawMessage  `json:"output_schema,omitempty"`
 	Profile      *ProfileOverride `json:"profile,omitempty"`
 	Budget       *TaskBudget      `json:"budget,omitempty"`
+	// FollowUpOf, FollowUpBy and FollowUpMessage describe a follow-up task
+	// (orchestration §5.5): the done task it continues, who asked (agent or
+	// user) and the message. The message is model or user text, sealed with
+	// the rest of the spec and shown only as data.
+	FollowUpOf      string `json:"follow_up_of,omitempty"`
+	FollowUpBy      string `json:"follow_up_by,omitempty"`
+	FollowUpMessage string `json:"follow_up_message,omitempty"`
 }
 
 // ProtectedContent returns the protected content view of spec for envelope sealing.

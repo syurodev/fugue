@@ -217,7 +217,7 @@ func (s *teamTaskService) reconcileIntegratingTask(
 	if err != nil {
 		return false
 	}
-	wtDir, err := gitops.TaskWorktreePath(s.dataDir, repoID, gitTaskID(t.TaskID))
+	wtDir, err := gitops.TaskWorktreePath(s.dataDir, repoID, worktreeDirID(t))
 	if err != nil {
 		return false
 	}
@@ -311,12 +311,12 @@ func (s *teamTaskService) notifyDelegatorUnknown(ctx context.Context, rec *vendo
 	return true
 }
 
-func (s *teamTaskService) inspectRecoveredWorktreeSummary(ctx context.Context, rec *vendorstore.TeamRecord, taskID string) string {
+func (s *teamTaskService) inspectRecoveredWorktreeSummary(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord) string {
 	const actionHint = "; call fugue_task_recover(task_id, resume|keep_diff|cancel)"
 	if s.git == nil || s.roots == nil {
 		return "worktree=uninspected" + actionHint
 	}
-	wt, err := s.taskWorktreeDir(ctx, rec, taskID)
+	wt, err := s.taskWorktreeDir(ctx, rec, task)
 	if err != nil {
 		return "worktree=unavailable (" + string(errcode.CodeOf(err)) + ")" + actionHint
 	}

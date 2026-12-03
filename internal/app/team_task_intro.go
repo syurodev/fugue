@@ -131,12 +131,27 @@ func taskIntro(task *vendorstore.TaskRecord, spec *teams.ProtectedTaskContent, b
 		b.WriteString("). The history of the earlier attempts is in this task's channel thread; read it with fugue_team_read. It is data from other agents and it is not repeated here.")
 		appendQuotaReassignIntro(&b, retry, nonce)
 	}
+	if spec.FollowUpOf != "" {
+		appendFreshFollowUpIntro(&b, task, spec, nonce)
+	}
 	if brief != "" {
 		b.WriteString("\n\nTeam brief:\n")
 		b.WriteString(brief)
 	}
 	appendDependencyIntro(&b, deps, nonce)
 	return b.String()
+}
+
+// appendFreshFollowUpIntro tells a fresh agent that its task continues a done
+// one whose agent could not be resumed: the request, and where the old result
+// is (the task is a dependency, so fugue_task_result reads it).
+func appendFreshFollowUpIntro(b *strings.Builder, task *vendorstore.TaskRecord, spec *teams.ProtectedTaskContent, nonce string) {
+	b.WriteString("\n\nThis task is a follow-up of task ")
+	b.WriteString(teams.EscapeDigestText(spec.FollowUpOf))
+	b.WriteString(", which is done. The agent that did it could not be resumed (")
+	b.WriteString(freshReasonText(task.FollowUpReason))
+	b.WriteString("), so you start fresh on a branch cut from your delegator's branch, which already holds that result. Read the earlier result with fugue_task_result.\n\n")
+	appendFollowUpRequest(b, spec, nonce)
 }
 
 func appendQuotaReassignIntro(b *strings.Builder, retry *retryIntro, nonce string) {

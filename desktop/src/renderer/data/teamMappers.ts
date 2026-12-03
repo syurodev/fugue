@@ -41,6 +41,9 @@ export function taskFromProto(n: TaskNode): TaskNodeVM {
     taskId: n.taskId,
     parentTaskId: n.parentTaskId,
     retryOf: n.retryOf,
+    followUpOf: n.followUpOf,
+    followUpMode: n.followUpMode,
+    followUpReason: n.followUpReason,
     attempt: n.attempt,
     hierarchyRole: n.hierarchyRole,
     catalogRole: n.catalogRole,
@@ -151,6 +154,7 @@ const PUBLIC_CODES: Readonly<Record<string, TeamFailure["kind"]>> = {
   "tasks.post_too_large": "post_too_large",
   "tasks.send_rate_limited": "send_rate_limited",
   "tasks.task_not_unknown": "task_not_unknown",
+  "tasks.task_not_done": "task_not_done",
   "host.unavailable": "unavailable",
 };
 

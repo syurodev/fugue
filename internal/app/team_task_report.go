@@ -212,7 +212,7 @@ func (s *teamTaskService) commitTaskWorktree(ctx context.Context, c *callerTeamC
 	if s.git == nil {
 		return "", errcode.New(errcode.FailedPrecondition, "gitops is not configured")
 	}
-	wt, err := s.taskWorktreeDir(ctx, &c.team, c.caller.TaskID)
+	wt, err := s.taskWorktreeDir(ctx, &c.team, c.caller)
 	if err != nil {
 		return "", err
 	}
@@ -431,7 +431,7 @@ func (s *teamTaskService) readTaskDiff(ctx context.Context, c *callerTeamContext
 	if err != nil {
 		return "", err
 	}
-	res, err := s.git.DiffAgainstParent(ctx, s.dataDir, repoIDFor(root), gitTaskID(target.TaskID), parentRef, offset, limit)
+	res, err := s.git.DiffAgainstParent(ctx, s.dataDir, repoIDFor(root), worktreeDirID(target), parentRef, offset, limit)
 	if err != nil {
 		return "", boundaryError("read task diff", err)
 	}

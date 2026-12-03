@@ -72,7 +72,11 @@ func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendors
 			Name: r.Name, Vendor: string(r.Vendor), Model: r.Model, Effort: string(r.Effort), Permission: string(r.Permission),
 		})
 	}
-	payload, err := json.Marshal(teamAmendPayload{RoleEdits: roleEdits, AddedTaskIDs: addedTaskIDs, Budget: args.Budget})
+	limits, err := s.followUpLimitsOf(ctx, rec, args)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(teamAmendPayload{RoleEdits: roleEdits, AddedTaskIDs: addedTaskIDs, Budget: args.Budget, FollowUpLimits: limits})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "marshal the amendment payload", err)
 	}
@@ -81,6 +85,18 @@ func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendors
 		return nil, errcode.Wrap(errcode.Internal, "generate the amend event ID", err)
 	}
 	return &profileEdits{eventID: eventID, payload: payload, reseals: reseals}, nil
+}
+
+// followUpLimitsOf names the follow-up limits of an amendment by chain root.
+func (s *TeamProposalService) followUpLimitsOf(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs) ([]followUpLimitEdit, error) {
+	if len(args.FollowUpLimits) == 0 {
+		return nil, nil
+	}
+	tasks, err := s.teamTasks(ctx, rec.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	return normalizeFollowUpLimits(args.FollowUpLimits, tasks)
 }
 
 // amendedRolePayloads records the amended profile of every edited role in the

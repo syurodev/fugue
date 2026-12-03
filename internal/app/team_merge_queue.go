@@ -335,7 +335,7 @@ func (q *teamMergeQueue) resolveEntryPaths(ctx context.Context, entry mergeQueue
 	if err != nil {
 		return mergeEntryPaths{}, false
 	}
-	worktreeDir, err := gitops.TaskWorktreePath(q.svc.dataDir, repoID, gitTaskID(task.TaskID))
+	worktreeDir, err := gitops.TaskWorktreePath(q.svc.dataDir, repoID, worktreeDirID(task))
 	if err != nil {
 		return mergeEntryPaths{}, false
 	}
@@ -403,7 +403,7 @@ func (q *teamMergeQueue) commitManagerAtTurnBoundary(
 			return true, nil
 		}
 	}
-	mgrWT, err := gitops.TaskWorktreePath(q.svc.dataDir, repoID, gitTaskID(parentTask.TaskID))
+	mgrWT, err := gitops.TaskWorktreePath(q.svc.dataDir, repoID, worktreeDirID(parentTask))
 	if err != nil {
 		return false, boundaryError("resolve manager worktree", err)
 	}

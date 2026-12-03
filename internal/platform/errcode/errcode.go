@@ -73,6 +73,7 @@ const (
 	TasksTeamEnded              Code = "tasks.team_ended"
 	TasksPostTooLarge           Code = "tasks.post_too_large"
 	TasksTaskNotUnknown         Code = "tasks.task_not_unknown"
+	TasksTaskNotDone            Code = "tasks.task_not_done"
 	StoreRecordNotFound         Code = "secrets.not_found"
 	SecretsInvalidName          Code = "secrets.invalid_name"
 	SecretsValueTooLarge        Code = "secrets.value_too_large"
@@ -181,6 +182,7 @@ func serviceRegistry() []Entry {
 		{TasksTeamEnded, true, "the team has ended; its channel is read-only"},
 		{TasksPostTooLarge, true, "the channel post exceeds the 4 KiB limit"},
 		{TasksTaskNotUnknown, true, "the team task is not in the unknown state and cannot be recovered"},
+		{TasksTaskNotDone, true, "the team task is not done and cannot be followed up"},
 		{StoreRecordNotFound, true, "the requested secret does not exist"},
 		{SecretsInvalidName, true, "the secret name does not match the allowed ASCII identifier format"},
 		{SecretsValueTooLarge, true, "the secret value exceeds the 64 KiB limit or is empty"},
