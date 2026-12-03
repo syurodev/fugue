@@ -72,7 +72,7 @@ exists on `main` (`V-05`).
 | `DA-E04` | `desktop-app §10` | `release` | `pr` | `desktop/src/renderer/rpc/hostConnection.test.ts` (`HostConnectionManager (DA-E04)`), `desktop/src/renderer/data/transcript.integration.test.ts` (reconnect cursor catch-up and `resync_required`). Status stays `In progress` until `TestVerificationEvidence` tracks Electron tests | `In progress` |
 | `DA-E05` | `desktop-app §10` | `release` | `pr` | `desktop/src/renderer/data/failureModel.test.ts`, `desktop/src/renderer/data/failure.integration.test.ts`, `desktop/e2e/failure-ux.spec.ts` (host down/incompatible/data_dir_in_use/store_unsupported, vendor CLI missing/needs_login, detached session Resume/Close, unknown task Continue/Keep diff/Cancel, paused account verbatim reset, vault locked; light/dark 100%/125% shots). Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs | `In progress` |
 | `DA-E06` | `desktop-app §10` | `release` | `pr` | `TestCoreNeverImportsUI`, `TestAppWritesOnlyThroughHostAPI` | `Done` |
-| `DA-E07` | `desktop-app §10` | `release` | `pr` | Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149) | `Not started` |
+| `DA-E07` | `desktop-app §10` | `release` | `pr` | `desktop/src/renderer/data/proposalModel.test.ts`, `desktop/src/renderer/data/teamTreeModel.test.ts` (`reuseView`), `desktop/src/renderer/data/team.integration.test.ts`, `desktop/e2e/team-proposal.spec.ts`, `desktop/e2e/team-board.spec.ts` (FUG-147). Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs | `In progress` |
 | `DA-E08` | `desktop-app §10` | `release` | `pr` | `desktop/src/main/hostLifecycle.test.ts` (`HostLifecycle autostart and readiness wait (DA-07, DA-E08)`), `desktop/src/main/background.test.ts` (`BackgroundController`), `desktop/src/main/closeGuard.test.ts` (`CloseGuard (DA-07, DA-E08)`), `TestServeExitsAfterLastLeaseIdleGrace` | `Done` |
 | `A-E01` | `activation §5` | `release` | `pr` | Gates G-01 to G-06 closed with the stage A evidence of `activation §5` v0.17 (native-only parts moved to C). G-01: `DA-E06`, `HA-E06` (`Done`). G-02: `A-E03`, `A-E06`, `VR-E06`, `OR-E09` (`Done`). G-03: `TR-E04`, `TR-E08`, `VR-E11`, `S-E01`, `S-E03`, `S-E04`, `S-E05`, `S-E08`, `S-E09`, `S-E13` (`Done`, stage A parts); `S-E07` (`Done`). G-04: `VR-E01` to `VR-E03`, `VR-E09`, `VR-E13`, `OR-E10`, `OR-E11` (`Done`), `VR-E04` (`Not started`, live). G-05: `DA-E05`, `VR-E13`, `I-E01` to `I-E11` (`Done`); `VR-E04` (`Not started`, live). G-06: `HA-E05`, `A-E08` (`Done`). The row stays `In progress` until every listed item is `Done` | `In progress` |
 | `A-E02` | `activation §5` | `release` | `pr` | Headless validation criteria (`decisions-and-validation`) met on stage A code (`activation §5` v0.16 and v0.17): real `fugue serve` with a fake vendor CLI replaying fixtures, deterministic clock and fault injection. Evidence families: `VR-E01` to `VR-E03`, `VR-E05`, `VR-E06`, `VR-E08`, `VR-E11` (`Done`); `TR-E01` to `TR-E03` (`Done`); `DA-E04`, `DA-E05`, `DA-E08` (`Done`); `A-E06` (`Done`); `OR-E02`, `OR-E07` to `OR-E09`, `S-E07` and `S-E08` (`Done`). `activation §5` names `S-E11`, but `storage-security §10` marks it stage C (execution store only), so it is not listed here. VC split (`decisions-and-validation` v0.14, FUG-39): stage A groups `VC-13`, `VC-19`, `VC-23`, `VC-25`, `VC-29` to `VC-31` and the stage A parts of `VC-05` to `VC-11`, `VC-14`, `VC-15`, `VC-17`, `VC-18`, `VC-22`, `VC-26`, `VC-28` rest on `VR-E05`, `VR-E06`, `VR-E11`, `VR-E13`, `S-E01`, `S-E07`, `S-E08`, `HA-E01`, `HA-E03`, `HA-E05`, `CL-E03`, `CL-E04`, `I-E01`, `I-E02`, `I-E04` to `I-E07`, `I-E09`, `OR-E07`, `OR-E09`, `OR-E16`, `A-E06` (`Done`) and `A-E05` (`Done`, FUG-63); `VC-01` to `VC-04`, `VC-12`, `VC-16`, `VC-20`, `VC-21`, `VC-24`, `VC-27`, `VC-32` are stage C. Headless runs over a real `fugue serve` with a fake vendor CLI, deterministic clock and injected faults include `TestCrashPointVendorTurnActiveRecovery`, `TestVRE06HostCrashDuringTurnMarksDetachedAndUnknown`, `TestFailureUXQuotaExhaustedMidTurnRecordsTheFailureOverARealHost` and `TestFailureUXUnknownTaskNoticeAndRecoveryDecisionsOverARealHost` | `Done` |
@@ -143,9 +143,9 @@ exists on `main` (`V-05`).
 
 ## F11.7b team UI evidence
 
-- DA-E07 performance: Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149).
+- DA-E07 performance: Electron evidence in the FUG-147 section below.
 - DA-E11 Chat/Team switch: Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149).
-- DA-E13 Channel: `TestUserPostRoutesByMentionAndThread` (host routing); client-side UI channel evidence removed 2026-12-02, Electron evidence pending (FUG-145..149).
+- DA-E13 Channel: `TestUserPostRoutesByMentionAndThread` (host routing); Electron client evidence in the FUG-147 section below.
 
 ## FUG-67 login code relay evidence
 
@@ -223,4 +223,23 @@ exists on `main` (`V-05`).
   `desktop/e2e/accounts.spec.ts` (`accounts-chips-*`, `accounts-checking-*`, verifying strict
   chip precedence, `checked <age>`, >60s auto-check on pane open, Refresh all vs per-vendor
   Retry, and empty quota text notes).
+  Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.
+
+## FUG-147 team proposal card and team board evidence (Electron)
+
+- `DA-E07` (`desktop-app §10`, §5.1, §5.2): `desktop/src/renderer/data/proposalModel.test.ts` (edit document with
+  plan-local ids, model and budget edits within the host's limits, add and remove, warnings for a new role, a model the
+  vendor does not list and overlapping write scopes, the answer payload per decision),
+  `desktop/src/renderer/data/team.integration.test.ts` (the `team:<id>` topic snapshot, append and resync merge, reconnect
+  catch-up, paging, failures classified by public code, the DA-E07 `approve_edited` answer over the fake host),
+  `desktop/src/renderer/data/teamTreeModel.test.ts` (an unchanged task keeps its object so a 12-agent update redraws only
+  the card that changed), `desktop/src/shared/allowlist.test.ts` (every `TaskService` method with the host's read cap),
+  `desktop/e2e/team-proposal.spec.ts` (original and edited card with the Edited marker and Approve with edits; light and
+  dark at 100% and 125%).
+- `DA-E13` (`desktop-app §10`, §5.2): `desktop/src/renderer/data/teamChannelModel.test.ts` (threads, unread, mentions,
+  kind tags), `desktop/src/renderer/data/readCursors.test.ts` (read position kept per thread across a reopen),
+  `desktop/src/renderer/modules/tasks/messageText.test.ts` (message text is drawn as text: no link, image or markup is built
+  from it), `desktop/src/renderer/modules/tasks/diffFiles.test.ts`, `desktop/src/renderer/data/teamMetrics.test.ts` (token and
+  cost formats, branch totals, the trace window and bars), `desktop/e2e/team-board.spec.ts` (the tree on the canvas, the
+  Channel, Members, Events, Trace and Tokens & cost tabs, the agent sheet and Close; light and dark at 100% and 125%).
   Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs.

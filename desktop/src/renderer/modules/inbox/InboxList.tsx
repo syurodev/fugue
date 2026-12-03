@@ -44,7 +44,16 @@ export function InboxList({
           return (
             <li data-part="inbox-row" aria-current={selected ? "true" : undefined}>
               {isTeamProposalRequest(item) ? (
-                <InboxProposalRow item={item} session={session} selected={selected} onSelect={() => onSelect(key)} onOpenSession={() => onOpenSession(item)} />
+                <InboxProposalRow
+                  item={item}
+                  session={session}
+                  selected={selected}
+                  busy={busyKey === key}
+                  failure={failuresByKey[key]}
+                  onSelect={() => onSelect(key)}
+                  onOpenSession={() => onOpenSession(item)}
+                  onSubmit={(input) => onSubmit(item, input, false)}
+                />
               ) : (
                 <InboxCard
                   item={item}

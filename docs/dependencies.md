@@ -93,6 +93,7 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `zustand` | 5.1.0 | MIT | View state stores (ES-06) | owner, D-35 | FUG-152 |
 | `@tanstack/react-virtual` | 3.14.28 | MIT | Virtualized lists: transcript, inbox (ES-06) | owner, D-35 | FUG-142 |
 | `@base-ui/react` | 1.9.0 | MIT | Headless primitives under `desktop/src/kit` only (ES-07) | owner, D-35 | FUG-141 |
+| `@xyflow/react` | 13.0.3 | MIT | Pan, zoom and edges of read-only graphs (team tree, later graphs) under `desktop/src/kit` only (`GraphCanvas`) | owner | FUG-147 |
 | `tailwindcss` | 4.3.5 | MIT | Styling from kit tokens (ES-07, H-60 §10) | owner, D-35 | FUG-141 |
 | `@tailwindcss/vite` | 4.3.5 | MIT | Tailwind v4 integration for the renderer build | owner, D-35 | FUG-141 |
 | `lucide-react` | 1.79.0 | ISC | Icons (ES-06) | owner, D-35 | FUG-141 |

@@ -1,0 +1,351 @@
+import { create } from "@bufbuild/protobuf";
+import { createRouterTransport } from "@connectrpc/connect";
+import { useEffect, useMemo } from "react";
+import { SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
+import { HostService } from "../../gen/fugue/host/v1/host_pb";
+import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
+import { AnswerResponseSchema, InteractionService, ListPendingResponseSchema, PendingRequestSchema } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { ListSecretsResponseSchema, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
+import {
+  ChannelLineSchema,
+  GetTeamResponseSchema,
+  ListTeamsResponseSchema,
+  PageChannelResponseSchema,
+  PostChannelMessageResponseSchema,
+  TaskNodeSchema,
+  TaskService,
+  TeamBudgetSchema,
+  TeamSummarySchema,
+  TeamViewSchema,
+  ToolSpanSchema,
+  ToolUsageSchema,
+  UsageMetricsSchema,
+} from "../../gen/fugue/tasks/v1/tasks_pb";
+import { GetStatusResponseSchema, VaultService, VaultStatusSchema } from "../../gen/fugue/vault/v1/vault_pb";
+import { ListSessionsResponseSchema, Vendor, VendorService, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
+import type { ThemeMode } from "../../kit";
+import { createHostData, HostDataProvider } from "../data";
+import { AppFrame } from "../frame/AppFrame";
+import type { FrameData } from "../frame/frameData";
+import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
+import { HostConnectionManager } from "../rpc/hostConnection";
+
+type TeamScene = "proposal" | "board";
+
+const TEAM = "team-fugue";
+const SESSION = "sess-claude-frame";
+const T0 = 1_760_000_000;
+
+// The board's clock runs from the page load, so a running agent's bar always ends at "now".
+const NOW_S = Math.floor(Date.now() / 1000);
+const ago = (seconds: number) => ({ seconds: BigInt(NOW_S - seconds), nanos: 0 });
+const usage = (inputTokens: number, outputTokens: number, cachedTokens: number, costMinor: number) =>
+  create(UsageMetricsSchema, {
+    inputTokens: BigInt(inputTokens),
+    outputTokens: BigInt(outputTokens),
+    cachedTokens: BigInt(cachedTokens),
+    costMinor: BigInt(costMinor),
+    currency: "USD",
+  });
+const call = (name: string, startedAgo: number, durationMs: number, status = "succeeded") =>
+  create(ToolSpanSchema, { name, kind: "builtin", startedAt: ago(startedAgo), durationMs: BigInt(durationMs), status });
+const tools = (...entries: readonly (readonly [string, number])[]) => entries.map(([name, calls]) => create(ToolUsageSchema, { name, kind: "builtin", calls }));
+
+const params = () => new URLSearchParams(window.location.search);
+const sceneParam = (): TeamScene => (params().get("scene") === "board" ? "board" : "proposal");
+const themeParam = (): ThemeMode => (params().get("theme") === "dark" ? "dark" : "light");
+
+const node = (id: string, init: Record<string, unknown>) => create(TaskNodeSchema, { taskId: `${TEAM}.${id}`, vendor: "claude", attempt: 1, ...init });
+
+function proposedView() {
+  return create(TeamViewSchema, {
+    summary: create(TeamSummarySchema, { teamId: TEAM, workspaceId: "ws-fugue", sessionId: SESSION, state: "proposed", taskCount: 4 }),
+    title: "Gate E1 team board",
+    brief: "Build the team board and verify it in both themes.",
+    budget: create(TeamBudgetSchema, { maxAgents: 6, maxDurationSeconds: 7200n }),
+    pendingRequestId: "req-prop-1",
+    tasks: [
+      node("lead", { hierarchyRole: "lead", catalogRole: "lead", model: "claude-opus", state: "queued", goal: "Coordinate the team" }),
+      node("backend", {
+        parentTaskId: `${TEAM}.lead`,
+        hierarchyRole: "member",
+        catalogRole: "backend",
+        model: "claude-sonnet",
+        state: "queued",
+        goal: "Add the TaskService read model",
+        writeScope: ["internal/tasks/**", "proto/**"],
+      }),
+      node("frontend", {
+        parentTaskId: `${TEAM}.lead`,
+        hierarchyRole: "member",
+        catalogRole: "frontend",
+        model: "claude-sonnet",
+        state: "queued",
+        goal: "Build the board in the desktop client",
+        writeScope: ["desktop/src/**"],
+        dependsOn: [`${TEAM}.backend`],
+      }),
+      node("reviewer", {
+        parentTaskId: `${TEAM}.lead`,
+        hierarchyRole: "member",
+        catalogRole: "reviewer",
+        model: "claude-haiku",
+        state: "queued",
+        goal: "Review the change against the quality gates",
+        writeScope: ["desktop/src/**"],
+      }),
+    ],
+  });
+}
+
+function boardView() {
+  return create(TeamViewSchema, {
+    summary: create(TeamSummarySchema, {
+      teamId: TEAM,
+      workspaceId: "ws-fugue",
+      sessionId: SESSION,
+      state: "active",
+      taskCount: 5,
+      runningCount: 2,
+      askingCount: 1,
+      failedCount: 1,
+    }),
+    title: "Gate E1 team board",
+    tasks: [
+      node("lead", {
+        hierarchyRole: "lead",
+        catalogRole: "lead",
+        model: "claude-opus",
+        state: "running",
+        goal: "Coordinate the team",
+        elapsedMs: 754000n,
+        name: "Coordinate",
+        startedAt: ago(760),
+        usage: usage(39500, 6500, 22100, 64),
+        tools: tools(["Read", 14], ["Task", 4]),
+        toolSpans: [call("Read", 750, 900), call("Task", 700, 120000), call("Read", 300, 800)],
+        toolCallCount: 18,
+      }),
+      node("backend", {
+        parentTaskId: `${TEAM}.lead`,
+        hierarchyRole: "member",
+        catalogRole: "backend",
+        model: "claude-sonnet",
+        state: "running",
+        goal: "Add the TaskService read model",
+        elapsedMs: 421000n,
+        lastChannelSeq: 4n,
+        name: "Read model",
+        startedAt: ago(700),
+        usage: usage(52300, 7900, 18400, 27),
+        tools: tools(["Read", 22], ["Edit", 9], ["Bash", 6]),
+        toolSpans: [call("Read", 690, 1200), call("Edit", 640, 2000), call("Bash", 520, 38000), call("Edit", 300, 1500)],
+        toolCallCount: 37,
+      }),
+      node("frontend", {
+        parentTaskId: `${TEAM}.lead`,
+        hierarchyRole: "member",
+        catalogRole: "frontend",
+        model: "claude-sonnet",
+        state: "asking",
+        goal: "Build the board in the desktop client",
+        elapsedMs: 398000n,
+        lastChannelSeq: 6n,
+        name: "Board UI",
+        startedAt: ago(690),
+        usage: usage(21800, 2100, 4000, 12),
+        tools: tools(["Read", 11], ["Edit", 5]),
+        toolSpans: [call("Read", 680, 1000), call("Edit", 560, 2500, "failed"), call("Read", 200, 900)],
+        toolCallCount: 16,
+      }),
+      node("tests", {
+        parentTaskId: `${TEAM}.frontend`,
+        hierarchyRole: "member",
+        catalogRole: "tester",
+        model: "claude-haiku",
+        state: "failed",
+        failureCode: "tests_failed",
+        goal: "Write the Playwright specs",
+        elapsedMs: 96000n,
+        lastChannelSeq: 5n,
+        name: "Specs",
+        startedAt: ago(200),
+        endedAt: ago(104),
+        usage: usage(41900, 2600, 0, 3),
+        tools: tools(["Bash", 4]),
+        toolSpans: [call("Bash", 190, 45000, "failed")],
+        toolCallCount: 4,
+      }),
+      node("docs", {
+        parentTaskId: `${TEAM}.lead`,
+        hierarchyRole: "member",
+        catalogRole: "writer",
+        model: "claude-haiku",
+        state: "done",
+        goal: "Update the verification register",
+        elapsedMs: 61000n,
+        lastChannelSeq: 3n,
+        name: "Register",
+        startedAt: ago(400),
+        endedAt: ago(339),
+        usage: usage(33600, 5400, 9200, 5),
+        tools: tools(["Edit", 3]),
+        toolSpans: [call("Edit", 390, 1500)],
+        toolCallCount: 3,
+      }),
+    ],
+    totalUsage: usage(189100, 24500, 53700, 111),
+  });
+}
+
+const line = (seq: number, init: Record<string, unknown>) =>
+  create(ChannelLineSchema, {
+    channelSeq: BigInt(seq),
+    kind: "message",
+    senderKind: "agent",
+    createdAt: { seconds: BigInt(T0 + seq * 60), nanos: 0 },
+    ...init,
+  });
+
+function boardLines() {
+  const lead = `${TEAM}.lead`;
+  return [
+    line(1, { senderTaskId: lead, content: "Plan approved. Backend first, frontend after the read model lands." }),
+    line(2, { senderTaskId: `${TEAM}.backend`, threadRootTaskId: `${TEAM}.backend`, content: "Started on `ListTeams`. See #1 for the order." }),
+    line(3, { senderTaskId: `${TEAM}.docs`, threadRootTaskId: `${TEAM}.docs`, kind: "result", content: "Verification register updated." }),
+    line(4, {
+      senderTaskId: `${TEAM}.backend`,
+      threadRootTaskId: `${TEAM}.backend`,
+      content: "Read model compiles:\n```go\nfunc (s *Service) ListTeams() {}\n```",
+    }),
+    line(5, { senderTaskId: `${TEAM}.tests`, threadRootTaskId: `${TEAM}.frontend`, kind: "failed", content: "2 specs failed on the dark theme screenshot." }),
+    line(7, { senderTaskId: `${TEAM}.backend`, threadRootTaskId: `${TEAM}.backend`, kind: "rate_limit", content: "HTTP 429, retrying with backoff." }),
+    line(6, {
+      senderTaskId: `${TEAM}.frontend`,
+      threadRootTaskId: `${TEAM}.frontend`,
+      kind: "question",
+      recipientTaskId: lead,
+      content: "Should the tree collapse finished agents by default?",
+    }),
+  ];
+}
+
+const PROPOSAL_REQUEST = create(PendingRequestSchema, {
+  requestId: "req-prop-1",
+  incarnation: "inc-preview",
+  sessionId: SESSION,
+  tool: "fugue_team_propose",
+  kind: "question",
+  risk: "read",
+  envTag: "dev",
+  summary: "Assemble a 3-agent team for the Gate E1 board",
+  body: "Estimated usage: 4% of the weekly quota. Fits the budget.",
+  offeredOutcomes: ["answered", "cancelled"],
+});
+
+function previewFrameData(scene: TeamScene): FrameData {
+  const pane =
+    scene === "proposal"
+      ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
+      : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
+  return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
+}
+
+export function TeamPreview() {
+  const theme = themeParam();
+  const scene = sceneParam();
+
+  const { hostData, manager } = useMemo(() => {
+    const view = scene === "proposal" ? proposedView() : boardView();
+    const lines = scene === "board" ? boardLines() : [];
+    const requests = scene === "proposal" ? [PROPOSAL_REQUEST] : [];
+    const transport = createRouterTransport(({ service }) => {
+      service(HostService, {
+        hostStatus: () => create(HostStatusResponseSchema, { hostVersion: "preview-1", incarnationId: "inc-preview" }),
+        async *subscribe(req, ctx) {
+          const state =
+            req.topic === `team:${TEAM}`
+              ? new TextEncoder().encode(
+                  JSON.stringify({
+                    lines: lines.map((l) => ({
+                      channel_seq: Number(l.channelSeq),
+                      kind: l.kind,
+                      sender_kind: l.senderKind,
+                      sender_task_id: l.senderTaskId,
+                      recipient_task_id: l.recipientTaskId,
+                      thread_root_task_id: l.threadRootTaskId,
+                      source_seq: 0,
+                      created_at: Number(l.createdAt?.seconds ?? 0n) * 1000,
+                      content: l.content,
+                    })),
+                  }),
+                )
+              : req.topic === "interaction"
+                ? new TextEncoder().encode(
+                    JSON.stringify(
+                      requests.map((r) => ({
+                        request_id: r.requestId,
+                        incarnation: r.incarnation,
+                        session_id: r.sessionId,
+                        tool: r.tool,
+                        kind: r.kind,
+                        risk: r.risk,
+                        env_tag: r.envTag,
+                        summary: r.summary,
+                        body: r.body,
+                        offered_outcomes: r.offeredOutcomes,
+                      })),
+                    ),
+                  )
+                : new Uint8Array();
+          yield create(SubscribeResponseSchema, { kind: { case: "snapshot", value: { sequence: 1n, incarnationId: "inc-preview", state } } });
+          await new Promise<void>((resolve) => {
+            if (ctx.signal.aborted) resolve();
+            else ctx.signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+        },
+      });
+      service(TaskService, {
+        listTeams: () => create(ListTeamsResponseSchema, { teams: view.summary ? [view.summary] : [] }),
+        getTeam: () => create(GetTeamResponseSchema, { team: view }),
+        pageChannel: () => create(PageChannelResponseSchema, { lines }),
+        postChannelMessage: () => create(PostChannelMessageResponseSchema, { channelSeq: 7n }),
+      });
+      service(InteractionService, {
+        listPending: () =>
+          create(ListPendingResponseSchema, {
+            sequence: 1n,
+            requests: scene === "proposal" ? requests : [],
+          }),
+        answer: (req) => create(AnswerResponseSchema, { requestId: req.requestId, outcome: req.outcome }),
+      });
+      service(SecretService, { listSecrets: () => create(ListSecretsResponseSchema, { secrets: [] }) });
+      service(VaultService, {
+        getStatus: () =>
+          create(GetStatusResponseSchema, { status: create(VaultStatusSchema, { state: "unlocked", revision: 1n, incarnation: "inc-preview" }) }),
+      });
+      service(VendorService, {
+        listSessions: () =>
+          create(ListSessionsResponseSchema, {
+            sessions: [create(VendorSessionSchema, { sessionId: SESSION, workspaceId: "ws-fugue", vendor: Vendor.CLAUDE, model: "Claude Sonnet 4" })],
+          }),
+      });
+    });
+    const mgr = new HostConnectionManager({ transport });
+    return { hostData: createHostData({ transport, manager: mgr }), manager: mgr };
+  }, [scene]);
+
+  useEffect(() => {
+    manager.start();
+    return () => {
+      void manager.stop();
+    };
+  }, [manager]);
+
+  const frameData = useMemo(() => previewFrameData(scene), [scene]);
+  return (
+    <HostDataProvider data={hostData}>
+      <AppFrame initialTheme={theme} platformOverride="linux" initialPreset="1-up" data={frameData} />
+    </HostDataProvider>
+  );
+}

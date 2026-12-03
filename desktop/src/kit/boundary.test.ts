@@ -36,6 +36,12 @@ describe("UI kit boundary and CSP invariants", () => {
     expect(violations).toEqual([]);
   });
 
+  it("forbids importing @xyflow outside src/kit/", () => {
+    const nonKitFiles = walkTsFiles(SRC_DIR).filter((file) => !file.startsWith(KIT_DIR + path.sep));
+    const violations = nonKitFiles.filter((file) => /from\s+["']@xyflow\//.test(fs.readFileSync(file, "utf8"))).map((file) => path.relative(SRC_DIR, file));
+    expect(violations).toEqual([]);
+  });
+
   it("keeps kit source files free of raw hex colors, external URLs, and dangerouslySetInnerHTML", () => {
     const kitFiles = walkTsFiles(KIT_DIR).filter((file) => !file.endsWith(".test.ts"));
     expect(kitFiles.length).toBeGreaterThan(0);

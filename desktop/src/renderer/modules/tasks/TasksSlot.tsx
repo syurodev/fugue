@@ -1,30 +1,17 @@
+import { Users } from "lucide-react";
 import { useState } from "react";
-import { Badge, Checkbox, PanelCard, SlotContainer } from "../../../kit";
-import { useOptionalHostData, useUnknownTasks } from "../../data";
-import { type SlotProps, useSlotChrome } from "../../slot";
+import { Banner, Chip, EmptyState, SlotContainer } from "../../../kit";
+import { useOptionalHostData, useTeamList, useTeamView, useUnknownTasks } from "../../data";
+import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { TeamBoard } from "./TeamBoard";
+import { failureText } from "./teamText";
 import { UnknownTaskRecoveryCard } from "./UnknownTaskRecoveryCard";
-
-interface TaskItem {
-  readonly id: string;
-  readonly key: string;
-  readonly title: string;
-  readonly done: boolean;
-  readonly status: "info" | "success" | "warning";
-  readonly badge: string;
-}
-
-const TASKS: readonly TaskItem[] = [
-  { id: "t-1", key: "E1-01", title: "Platform titlebar & IPC sender guard", done: true, status: "success", badge: "Done" },
-  { id: "t-2", key: "E1-02", title: "Multi-window WindowManager + PortBroker isolation", done: true, status: "success", badge: "Done" },
-  { id: "t-3", key: "E1-03", title: "Islands rail, collapsible sidebar & SlotGrid presets", done: false, status: "info", badge: "In progress" },
-  { id: "t-4", key: "E1-04", title: "Light & Dark Playwright golden screenshots", done: false, status: "warning", badge: "Next" },
-];
 
 function UnknownTasksSection() {
   const { tasks } = useUnknownTasks(true);
   if (tasks.length === 0) return null;
   return (
-    <div data-testid="tasks-unknown-section" className="flex flex-col gap-sm">
+    <div data-testid="tasks-unknown-section" className="flex flex-col gap-sm border-b border-border px-md py-sm">
       <div className="text-label text-fg">Tasks needing recovery</div>
       {tasks.map((task) => (
         <UnknownTaskRecoveryCard key={`${task.teamId}:${task.taskId}`} task={task} />
@@ -33,42 +20,54 @@ function UnknownTasksSection() {
   );
 }
 
-function TasksBody({ tasks, hasHost }: { readonly tasks: readonly TaskItem[]; readonly hasHost: boolean }) {
-  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => Object.fromEntries(tasks.map((t) => [t.id, t.done])));
-  return (
-    <div className="flex flex-col gap-3">
-      {hasHost ? <UnknownTasksSection /> : null}
-      <div className="flex items-center justify-between">
-        <span className="text-small text-fg-muted">Gate E1 deliverables</span>
-        <Badge code>
-          {Object.values(checkedMap).filter(Boolean).length}/{tasks.length}
-        </Badge>
-      </div>
-      {tasks.map((task) => {
-        const done = Boolean(checkedMap[task.id]);
-        return (
-          <PanelCard key={task.id}>
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <Checkbox checked={done} onCheckedChange={(next) => setCheckedMap((prev) => ({ ...prev, [task.id]: next }))} label={task.title} />
-              </div>
-              <Badge variant="status" status={done ? "success" : task.status}>
-                {done ? "Done" : task.badge}
-              </Badge>
-            </div>
-          </PanelCard>
-        );
-      })}
-    </div>
-  );
-}
-
+/** The Tasks slot: the board of a team, picked from the host's teams (the newest by default). */
 export function TasksSlot(_props: SlotProps) {
   const chrome = useSlotChrome();
+  const actions = useSlotActions();
   const hasHost = useOptionalHostData() !== null;
+  const list = useTeamList();
+  const [picked, setPicked] = useState("");
+  const teams = list.data ?? [];
+  const teamId = teams.some((t) => t.teamId === picked) ? picked : (teams[0]?.teamId ?? "");
+  const team = useTeamView(teamId);
+  const errorText = list.error ? failureText(list.error) : team.error ? failureText(team.error) : null;
+  const picker =
+    teams.length > 1 ? (
+      <div className="flex flex-wrap gap-xs border-b border-border px-md py-xs" data-part="team-picker">
+        {teams.map((t, i) => (
+          <Chip key={t.teamId} label={`Team ${i + 1}`} suffix={t.state} active={t.teamId === teamId} onClick={() => setPicked(t.teamId)} />
+        ))}
+      </div>
+    ) : null;
   return (
-    <SlotContainer chrome={chrome} layout="full">
-      <TasksBody tasks={TASKS} hasHost={hasHost} />
+    <SlotContainer
+      chrome={chrome}
+      layout="flush"
+      scroll="virtual"
+      loading={list.isLoading || team.isLoading}
+      error={errorText}
+      onRetry={list.error ? list.refetch : team.refetch}
+      empty={teams.length === 0}
+      emptyProps={{
+        icon: <Users className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
+        title: "No teams yet",
+        description: "A team appears here once you approve an agent team proposal from the Inbox.",
+      }}
+      banner={team.data?.summary.state === "failed" ? <Banner kind="danger" message="This team has failed." /> : undefined}
+    >
+      {hasHost ? <UnknownTasksSection /> : null}
+      {picker}
+      {team.data ? (
+        <TeamBoard
+          key={teamId}
+          teamId={teamId}
+          view={team.data}
+          onOpenInbox={() => actions.openInNewSlot({ kind: "inbox", title: "Inbox" })}
+          onOpenTranscript={(sessionId) => actions.openInNewSlot({ kind: "session", title: `Session ${sessionId}`, sessionId })}
+        />
+      ) : (
+        <EmptyState title="Loading the team" />
+      )}
     </SlotContainer>
   );
 }

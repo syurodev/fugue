@@ -270,16 +270,23 @@ describe("inbox component markup & DOM contract", () => {
     expect(secretCardHtml).toContain("From Secret Store");
     expect(secretCardHtml).not.toContain("Reveal secret");
 
+    // The proposal row reads the proposed team from the host; before that read finishes it shows the request and a loading line.
     const proposalHtml = renderToStaticMarkup(
-      createElement(InboxProposalRow, {
-        item: makeVM({ tool: "fugue_team_propose", kind: "question", summary: "Refactor team" }),
-        onSelect: () => undefined,
-        onOpenSession: () => undefined,
-      }),
+      createElement(
+        HostDataProvider,
+        { data: createTestHostData() },
+        createElement(InboxProposalRow, {
+          item: makeVM({ tool: "fugue_team_propose", kind: "question", summary: "Refactor team" }),
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
     );
     expect(proposalHtml).toContain('data-part="inbox-proposal-row"');
     expect(proposalHtml).toContain("Refactor team");
     expect(proposalHtml).toContain("Open session");
+    expect(proposalHtml).toContain("Loading the proposed team");
 
     const pane: SlotPane = { id: "s-in", kind: "inbox", title: "Approvals Inbox" };
     expect(() =>

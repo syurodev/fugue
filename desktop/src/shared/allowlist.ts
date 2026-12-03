@@ -146,6 +146,10 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(AccountService.method.cancelLogin, "unary", 32),
   // SubmitLoginCodeRequest carries command_id, login_id and code (<= app.LoginCodeMaxBytes = 1 KiB).
   rule(AccountService.method.submitLoginCode, "unary", SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES),
+  // Team proposal card and team board (FUG-147): the rest of TaskService, at the host's own read cap. ListTeams, GetTeam and RecoverTask are above.
+  rule(TaskService.method.pageChannel, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.postChannelMessage, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.pruneWorktrees, "unary", TASKS_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

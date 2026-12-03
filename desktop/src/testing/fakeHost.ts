@@ -54,6 +54,8 @@ export interface FakeHostOptions {
   appstate?: Partial<ServiceImpl<typeof AppStateService>>;
   /** Registers WorkspaceService with these handlers (unset methods are unimplemented). */
   workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
+  /** Registers TaskService with these handlers (unset methods are unimplemented). */
+  tasks?: Partial<ServiceImpl<typeof TaskService>>;
 }
 
 /**
@@ -129,8 +131,8 @@ export class FakeHost {
           if (options.workspace) router.service(WorkspaceService, options.workspace);
           if (options.accounts) router.service(AccountService, options.accounts);
           if (options.appstate) router.service(AppStateService, options.appstate);
-          if (options.teams !== undefined) {
-            router.service(TaskService, taskImpl);
+          if (options.teams !== undefined || options.tasks) {
+            router.service(TaskService, { ...(options.teams !== undefined ? taskImpl : {}), ...options.tasks });
           }
           if (options.interaction) router.service(InteractionService, options.interaction);
           if (options.transcript) router.service(TranscriptService, options.transcript);

@@ -23,8 +23,12 @@ import { createInteractionActions, type InteractionActions } from "./interaction
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { createPreferencesActions, type PreferencesActions } from "./preferencesActions";
 import { queryKeys } from "./queryKeys";
+import { type CursorStorage, createReadCursors, type ReadCursors } from "./readCursors";
+import { CHANNEL_PAGE_LIMIT, createTeamActions, type TeamActions } from "./teamActions";
+import { channelOf, createTeamStore, type TeamStore } from "./teamStore";
 import {
   routeTopicUpdate,
+  type TeamChannelChange,
   TOPIC_INTERACTION,
   TOPIC_LOGIN,
   TOPIC_QUOTA,
@@ -32,6 +36,7 @@ import {
   TOPIC_VAULT,
   TOPIC_VENDOR_SESSIONS,
   TOPIC_WORKSPACES,
+  teamTopic,
   transcriptDeltaTopic,
   transcriptTopic,
 } from "./topicRouter";
@@ -50,8 +55,23 @@ export interface HostDataOptions {
   readonly windowLocks?: WindowLocks;
   /** Optional command_id generator for SubmitLoginCode (defaults to crypto.randomUUID). */
   readonly newLoginCodeCommandId?: () => string;
+  /** Where the team threads' read positions are kept; the window's `localStorage` when unset. */
+  readonly readCursorStorage?: CursorStorage;
   /** Called with an update that could not be decoded; the update is skipped. */
   readonly onDecodeError?: (topic: string, error: unknown) => void;
+}
+
+/** The team proposal card and the team board (fugue.tasks.v1). */
+export interface TeamData {
+  readonly actions: TeamActions;
+  readonly store: TeamStore;
+  readonly cursors: ReadCursors;
+  /** Subscribes to a team's `team:<id>` topic while at least one view holds the watch; the last release drops the team's lines. */
+  watch(teamId: string): () => void;
+  /** Reads the newest page again and merges it: sealed lines open after an unlock. */
+  reloadChannel(teamId: string): Promise<void>;
+  /** Reads the page before the oldest held line; rejects with a `TeamFailure`. */
+  loadOlder(teamId: string): Promise<void>;
 }
 
 export interface HostData {
@@ -72,6 +92,8 @@ export interface HostData {
   readonly preferences: PreferencesActions;
   /** Failure UX recovery actions: detached session Resume/Close and unknown task recovery (FUG-149). */
   readonly failure: FailureActions;
+  /** Team proposals and the team board. */
+  readonly teams: TeamData;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -99,6 +121,7 @@ export function createHostData({
   queryClient = createQueryClient(),
   windowLocks,
   newLoginCodeCommandId,
+  readCursorStorage,
   onDecodeError,
 }: HostDataOptions): HostData {
   const store = createLiveStore();
@@ -131,6 +154,52 @@ export function createHostData({
     actions: createAppStateActions(appState),
     locks: windowLocks ?? (typeof navigator !== "undefined" ? (navigator.locks as WindowLocks | undefined) : undefined),
   });
+  const teamActions = createTeamActions(createClient(TaskService, transport));
+  const teamStore = createTeamStore();
+  const cursors = createReadCursors(readCursorStorage ?? browserStorage());
+  const teamWatches = new Map<string, number>();
+  // A page that was asked for before a watch was released or the host was reset belongs to a channel that is gone; it is dropped, not stored.
+  const teamEpochs = new Map<string, number>();
+  let hostEpoch = 0;
+  const epochOf = (teamId: string) => `${hostEpoch}:${teamEpochs.get(teamId) ?? 0}`;
+  const refreshTeams = () => void queryClient.invalidateQueries({ queryKey: queryKeys.teamsAll });
+  const teams: TeamData = {
+    actions: teamActions,
+    store: teamStore,
+    cursors,
+    watch(teamId) {
+      const held = teamWatches.get(teamId) ?? 0;
+      teamWatches.set(teamId, held + 1);
+      if (held === 0) manager.addTopic(teamTopic(teamId));
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const left = (teamWatches.get(teamId) ?? 1) - 1;
+        if (left > 0) {
+          teamWatches.set(teamId, left);
+          return;
+        }
+        teamWatches.delete(teamId);
+        teamEpochs.set(teamId, (teamEpochs.get(teamId) ?? 0) + 1);
+        manager.removeTopic(teamTopic(teamId));
+        teamStore.getState().release(teamId);
+      };
+    },
+    async reloadChannel(teamId) {
+      const epoch = epochOf(teamId);
+      const page = await teamActions.pageChannel(teamId, 0);
+      if (epoch === epochOf(teamId)) teamStore.getState().refreshed(teamId, page);
+    },
+    async loadOlder(teamId) {
+      const held = channelOf(teamStore.getState(), teamId);
+      const first = held.lines[0];
+      if (held.historyEnd || !first) return;
+      const epoch = epochOf(teamId);
+      const page = await teamActions.pageChannel(teamId, first.channelSeq);
+      if (epoch === epochOf(teamId)) teamStore.getState().paged(teamId, page, CHANNEL_PAGE_LIMIT);
+    },
+  };
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   const refreshVault = () => invalidateVaultStatus(queryClient);
@@ -144,6 +213,14 @@ export function createHostData({
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,
     secretsChanged: refreshSecrets,
+    teamChannel: (team: string, change: TeamChannelChange) => {
+      const live = teamStore.getState();
+      if (change.kind === "snapshot") live.snapshot(team, change.lines);
+      else if (change.kind === "appended") live.appended(team, change.line);
+      // Any word from the topic means the read model moved; read it again.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.team(team) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teams });
+    },
     decodeFailed: (topic: string, error: unknown) => onDecodeError?.(topic, error),
   };
 
@@ -160,6 +237,7 @@ export function createHostData({
     workspaces,
     preferences,
     failure,
+    teams,
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);
@@ -177,6 +255,8 @@ export function createHostData({
         const first = store.getState().incarnationId === null;
         if (!first) manager.forgetCursors();
         store.getState().resetAll(state.incarnationId);
+        hostEpoch += 1;
+        teamStore.getState().resetAll();
         if (!first) {
           queryClient.removeQueries({ queryKey: ["transcript"] });
           refreshAccounts();
@@ -185,6 +265,7 @@ export function createHostData({
           refreshWorkspaces();
           refreshVault();
           refreshSecrets();
+          refreshTeams();
         }
       });
       return () => {
@@ -223,4 +304,12 @@ export function createHostData({
       };
     },
   };
+}
+
+function browserStorage(): CursorStorage | undefined {
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
 }

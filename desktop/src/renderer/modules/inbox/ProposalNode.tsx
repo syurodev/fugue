@@ -1,0 +1,124 @@
+import { Undo2, X } from "lucide-react";
+import { memo } from "react";
+import { Badge, IconButton, Select, type SelectOption } from "../../../kit";
+import type { ProposalWarning, TaskNodeVM } from "../../data";
+
+export interface NodeProps {
+  readonly node: TaskNodeVM;
+  readonly depth: number;
+  readonly localId: string;
+  readonly edited: boolean;
+  readonly removed: boolean;
+  readonly primary: boolean;
+  readonly model: string;
+  readonly modelOptions: readonly SelectOption[];
+  readonly warnings: readonly ProposalWarning[];
+  readonly disabled: boolean;
+  readonly onModel: (role: string, model: string) => void;
+  readonly onToggle: (localId: string) => void;
+}
+
+const WARNING_LABELS: Readonly<Record<ProposalWarning["kind"], string>> = {
+  new_role: "New role",
+  model_unavailable: "Model unavailable",
+  overlap: "Write scope overlaps",
+};
+
+/** One proposed agent. Memoised: editing another node does not draw this one again. */
+export const ProposalNode = memo(function ProposalNode({
+  node,
+  depth,
+  localId,
+  edited,
+  removed,
+  primary,
+  model,
+  modelOptions,
+  warnings,
+  disabled,
+  onModel,
+  onToggle,
+}: NodeProps) {
+  const isLead = node.hierarchyRole === "lead";
+  const role = isLead ? "Lead" : node.catalogRole || node.hierarchyRole;
+  return (
+    <li
+      data-part="proposal-node"
+      data-task={localId}
+      data-edited={edited ? "true" : undefined}
+      className={`flex flex-col gap-xs rounded-md border border-border p-md ${edited && !removed ? "bg-tone-info-bg" : "bg-fill-soft"}`}
+      style={{ marginLeft: `${Math.min(depth, 3) * 12}px` }}
+    >
+      <div className="flex flex-wrap items-center gap-sm">
+        <span className="text-label text-fg">{role}</span>
+        <span className="text-caption text-fg-muted">{node.hierarchyRole.replaceAll("_", " ")}</span>
+        {edited ? (
+          <Badge variant="status" status="info">
+            Edited
+          </Badge>
+        ) : null}
+        {warnings.map((w) => (
+          <Badge key={`${w.kind}:${w.message}`} variant="status" status="warning" icon={undefined}>
+            {WARNING_LABELS[w.kind]}
+          </Badge>
+        ))}
+        {isLead ? null : (
+          <span className="ml-auto">
+            <IconButton
+              size="xs"
+              variant="ghost"
+              label={removed ? `Undo removal of ${role}` : `Remove ${role}`}
+              icon={removed ? <Undo2 className="size-[var(--icon-xs)]" strokeWidth={1.5} /> : <X className="size-[var(--icon-xs)]" strokeWidth={1.5} />}
+              disabled={disabled}
+              onClick={() => onToggle(localId)}
+            />
+          </span>
+        )}
+      </div>
+      {removed ? (
+        <span className="text-caption text-fg-muted">Will be removed</span>
+      ) : (
+        <>
+          {node.goal ? <p className="m-0 whitespace-pre-wrap text-small text-fg">{node.goal}</p> : null}
+          {node.writeScope.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-xs">
+              <span className="text-caption text-fg-muted">Write scope</span>
+              {node.writeScope.map((s) => (
+                <Badge key={s} code>
+                  {s}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+          {node.dependsOn.length > 0 ? (
+            <span className="text-caption text-fg-muted">{`Depends on: ${node.dependsOn.map((d) => d.split(".").pop()).join(", ")}`}</span>
+          ) : null}
+          {isLead ? null : (
+            <div className="flex flex-wrap items-end gap-md">
+              {primary ? (
+                <div className="min-w-[10rem]">
+                  <Select
+                    label="Role model"
+                    options={modelOptions}
+                    value={model}
+                    disabled={disabled}
+                    onValueChange={(next) => next !== null && onModel(node.catalogRole, next)}
+                  />
+                </div>
+              ) : (
+                <span className="text-caption text-fg-muted">{`Role model: ${model || "vendor default"}`}</span>
+              )}
+              <span className="text-caption text-fg-muted">{node.accountId ? `Account: ${node.accountId}` : "Account: chosen by the host"}</span>
+              <span className="text-caption text-fg-muted">{`${node.vendor}${model ? ` / ${model}` : ""}`}</span>
+            </div>
+          )}
+          {warnings.map((w) => (
+            <span key={`${w.kind}:${w.message}`} className="text-caption text-tone-warning-fg">
+              {w.message}
+            </span>
+          ))}
+        </>
+      )}
+    </li>
+  );
+});

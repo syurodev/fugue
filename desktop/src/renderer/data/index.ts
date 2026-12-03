@@ -112,6 +112,35 @@ export {
   UI_SCALES,
   uiScaleLabel,
 } from "./preferencesModel";
+export * from "./proposalModel";
+export type { CursorStorage, ReadPositions } from "./readCursors";
+export * from "./teamChannelModel";
+export * from "./teamGraphModel";
+export {
+  type CallResult,
+  type ReadCursorState,
+  type RecoverInput,
+  type RoleOption,
+  rolesFromConfig,
+  TEAM_DIFF_ID,
+  type TeamCall,
+  type TeamChannelRead,
+  type TeamRead,
+  usePostChannelMessage,
+  usePruneWorktrees,
+  useReadCursor,
+  useRecoverTask,
+  useReopenSealedLines,
+  useRoleCatalog,
+  useTeamChannel,
+  useTeamDiff,
+  useTeamList,
+  useTeamView,
+  useVendorModelSets,
+} from "./teamHooks";
+export * from "./teamMetrics";
+export * from "./teamTreeModel";
+export * from "./teamTypes";
 export { checkWorkspaceName, patchConfigName } from "./tomlName";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";
