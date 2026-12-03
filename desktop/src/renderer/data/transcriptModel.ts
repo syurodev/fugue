@@ -2,10 +2,19 @@
 // Paged history and live topic items merge into one list keyed by item id; the
 // higher revision wins and the list is always sorted by sequence.
 
-import type { TranscriptDeltaVM, TranscriptItemVM, TranscriptLoadError, TranscriptSnapshotVM, TranscriptStateVM } from "./types";
+import type {
+  TranscriptDeltaVM,
+  TranscriptItemVM,
+  TranscriptKindName,
+  TranscriptLoadError,
+  TranscriptMetaVM,
+  TranscriptSnapshotVM,
+  TranscriptStateVM,
+  TranscriptViewVM,
+} from "./types";
 
 export interface TranscriptSessionState {
-  /** Sorted by sequence, one entry per item id. */
+  /** Sorted by sequence, one entry per item id (provisional streaming items stay at the tail). */
   readonly items: readonly TranscriptItemVM[];
   readonly sessionState: string;
   readonly contentLocked: boolean;
@@ -14,6 +23,11 @@ export interface TranscriptSessionState {
   /** The newest durable topic sequence applied; replayed events at or below it are dropped. */
   readonly lastSequence: number;
   readonly lastDeltaSequence: number;
+  /** Active turn reported by snapshot or state events; null when idle or unknown. */
+  readonly runningTurnId: string | null;
+  readonly runningTurnOrigin: string;
+  /** Highest delta baseRevision seen per provisional item id, to drop stale out-of-order deltas. */
+  readonly provisionalRevisions: Readonly<Record<string, number>>;
   /** Bumped by every reset; a page read that started before the bump is discarded. */
   readonly generation: number;
   readonly newestLoaded: boolean;
@@ -37,6 +51,9 @@ export const EMPTY_TRANSCRIPT: TranscriptSessionState = {
   stopUnproved: false,
   lastSequence: 0,
   lastDeltaSequence: 0,
+  runningTurnId: null,
+  runningTurnOrigin: "",
+  provisionalRevisions: {},
   generation: 0,
   newestLoaded: false,
   loadingNewest: false,
@@ -46,8 +63,97 @@ export const EMPTY_TRANSCRIPT: TranscriptSessionState = {
   error: null,
 };
 
-/** Whether `incoming` should replace `held`: a higher revision, or the same revision once the vault unlocked. */
+const EMPTY_META: TranscriptMetaVM = {
+  origin: "",
+  model: "",
+  reasoningState: "",
+  tool: "",
+  status: "",
+  exitCode: undefined,
+  durationMillis: 0,
+  changeKind: "",
+  linesAdded: 0,
+  linesRemoved: 0,
+  requestKind: "",
+  decision: "",
+  decider: "",
+  receipt: "",
+  stepCount: 0,
+  currentStep: 0,
+  source: "",
+  proposalId: "",
+  agentCount: 0,
+  taskId: "",
+  agent: "",
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheTokens: 0,
+  cost: 0,
+  account: "",
+  window: "",
+  used: 0,
+  resetAt: "",
+  level: "",
+  code: "",
+  contentTruncated: false,
+  rawTruncated: false,
+  originalContentBytes: 0,
+  originalRawBytes: 0,
+  filesAdded: 0,
+  filesModified: 0,
+  filesDeleted: 0,
+  filesRenamed: 0,
+  overlapped: false,
+};
+
+const EMPTY_VIEW: TranscriptViewVM = {
+  text: "",
+  truncated: false,
+  cutAt: 0,
+  omittedBytes: 0,
+  title: "",
+  input: "",
+  steps: [],
+  files: [],
+};
+
+const isSessionClosedState = (state: string): boolean => state === "closed" || state === "detached";
+
+/** Infers an item kind from a delta's view when the item has not been stored yet. */
+function inferKindFromView(view: TranscriptViewVM): TranscriptKindName | null {
+  if (view.steps.length > 0) return "plan";
+  if (view.files.length > 0) return "file_change";
+  if (view.input !== "") return "tool_call";
+  if (view.title === "" && view.text !== "") return "assistant_message";
+  return null;
+}
+
+function runningTurnForDelta(state: TranscriptSessionState): { turnId: string; turnOrigin: string } {
+  if (state.runningTurnId) return { turnId: state.runningTurnId, turnOrigin: state.runningTurnOrigin };
+  const lastUser = state.items.findLast((item) => item.kind === "user_message");
+  if (lastUser) return { turnId: lastUser.turnId, turnOrigin: lastUser.turnOrigin };
+  return { turnId: "", turnOrigin: "" };
+}
+
+function pruneProvisionalRevisions(revs: Readonly<Record<string, number>>, items: readonly TranscriptItemVM[]): Readonly<Record<string, number>> {
+  const keys = Object.keys(revs);
+  if (keys.length === 0) return revs;
+  const provisionalIds = new Set<string>();
+  for (const item of items) {
+    if (item.provisional) provisionalIds.add(item.id);
+  }
+  if (keys.every((k) => provisionalIds.has(k))) return revs;
+  const next: Record<string, number> = {};
+  for (const k of keys) {
+    const rev = revs[k];
+    if (provisionalIds.has(k) && rev !== undefined) next[k] = rev;
+  }
+  return next;
+}
+
+/** Whether `incoming` should replace `held`: a durable item always supersedes a provisional one, else higher revision or unlocked content wins. */
 function supersedes(incoming: TranscriptItemVM, held: TranscriptItemVM): boolean {
+  if (Boolean(held.provisional) !== Boolean(incoming.provisional)) return Boolean(held.provisional);
   if (incoming.revision !== held.revision) return incoming.revision > held.revision;
   return held.contentLocked && !incoming.contentLocked;
 }
@@ -69,7 +175,10 @@ export function mergeItems(held: readonly TranscriptItemVM[], incoming: readonly
     changed = true;
   }
   if (!changed) return held;
-  return [...byId.values()].sort((a, b) => a.sequence - b.sequence);
+  return [...byId.values()].sort((a, b) => {
+    if (Boolean(a.provisional) !== Boolean(b.provisional)) return a.provisional ? 1 : -1;
+    return a.sequence - b.sequence;
+  });
 }
 
 /**
@@ -79,12 +188,15 @@ export function mergeItems(held: readonly TranscriptItemVM[], incoming: readonly
 export function applySnapshot(state: TranscriptSessionState, snapshot: TranscriptSnapshotVM, generation = state.generation + 1): TranscriptSessionState {
   const base = { ...EMPTY_TRANSCRIPT, generation };
   const items = snapshot.items.map((item) => ({ ...item, contentLocked: snapshot.contentLocked }));
+  const runningTurn = isSessionClosedState(snapshot.sessionState) ? undefined : snapshot.turns?.findLast((t) => t.state === "running" || t.outcome === "");
   return {
     ...base,
     items: mergeItems([], items),
     sessionState: snapshot.sessionState,
     contentLocked: snapshot.contentLocked,
     lastSequence: snapshot.sequence,
+    runningTurnId: runningTurn?.turnId ?? null,
+    runningTurnOrigin: runningTurn?.turnOrigin ?? "",
   };
 }
 
@@ -102,37 +214,123 @@ const isStale = (state: TranscriptSessionState, sequence: number): boolean => se
 export function applyItemEvent(state: TranscriptSessionState, sequence: number, item: TranscriptItemVM): TranscriptSessionState {
   if (isStale(state, sequence)) return state;
   const items = mergeItems(state.items, [{ ...item, contentLocked: state.contentLocked }]);
-  return { ...state, items, lastSequence: Math.max(state.lastSequence, sequence) };
+  const provisionalRevisions = pruneProvisionalRevisions(state.provisionalRevisions, items);
+  return { ...state, items, provisionalRevisions, lastSequence: Math.max(state.lastSequence, sequence) };
 }
 
 export function applyStateEvent(state: TranscriptSessionState, sequence: number, event: TranscriptStateVM): TranscriptSessionState {
   if (isStale(state, sequence)) return state;
+  const lastSequence = Math.max(state.lastSequence, sequence);
+  const stopUnproved = event.stopProof === "" ? state.stopUnproved : event.stopProof !== "proved";
+  const sessionState = event.state !== "" ? event.state : state.sessionState;
+
+  const isSessionStop = isSessionClosedState(event.state);
+  const isTurnEnd =
+    event.outcome !== "" ||
+    event.failureCode !== "" ||
+    event.state === "ended" ||
+    event.state === "failed" ||
+    event.state === "interrupted" ||
+    event.state === "completed" ||
+    (event.turnId === "" && (event.state === "ready" || event.state === "idle"));
+
+  let runningTurnId = state.runningTurnId;
+  let runningTurnOrigin = state.runningTurnOrigin;
+  let items = state.items;
+  let provisionalRevisions = state.provisionalRevisions;
+
+  if (isSessionStop) {
+    runningTurnId = null;
+    runningTurnOrigin = "";
+    if (items.some((i) => i.provisional)) {
+      items = items.filter((i) => !i.provisional);
+      provisionalRevisions = pruneProvisionalRevisions(provisionalRevisions, items);
+    }
+  } else if (isTurnEnd) {
+    if (event.turnId === "" || event.turnId === runningTurnId) {
+      runningTurnId = null;
+      runningTurnOrigin = "";
+    }
+    const shouldDrop = (i: TranscriptItemVM) => Boolean(i.provisional) && (event.turnId === "" || i.turnId === event.turnId || i.turnId === "");
+    if (items.some(shouldDrop)) {
+      items = items.filter((i) => !shouldDrop(i));
+      provisionalRevisions = pruneProvisionalRevisions(provisionalRevisions, items);
+    }
+  } else if (event.turnId !== "") {
+    runningTurnId = event.turnId;
+    runningTurnOrigin = event.turnOrigin;
+  }
+
   return {
     ...state,
-    stopUnproved: event.stopProof === "" ? state.stopUnproved : event.stopProof !== "proved",
-    lastSequence: Math.max(state.lastSequence, sequence),
+    items,
+    sessionState,
+    stopUnproved,
+    lastSequence,
+    runningTurnId,
+    runningTurnOrigin,
+    provisionalRevisions,
   };
 }
 
 /**
- * Applies a delta: the latest complete view of an open item. A delta whose
- * base is older than the held revision is stale; fields the delta leaves empty
- * keep the durable ones.
+ * Applies a delta: the latest complete view of an open item. When no durable
+ * item exists yet for `delta.itemId`, creates a provisional streaming item at
+ * the end of the list if its kind can be inferred from the view. A delta whose
+ * sequence or base is older than what is held is stale and ignored.
  */
 export function applyDelta(state: TranscriptSessionState, sequence: number, delta: TranscriptDeltaVM): TranscriptSessionState {
   if (sequence > 0 && sequence <= state.lastDeltaSequence) return state;
   const lastDeltaSequence = Math.max(state.lastDeltaSequence, sequence);
   const index = state.items.findLastIndex((item) => item.id === delta.itemId);
   const held = state.items[index];
-  if (!held || delta.baseRevision < held.revision) return { ...state, lastDeltaSequence };
+  if (!held) {
+    if (!delta.itemId || isSessionClosedState(state.sessionState)) {
+      return lastDeltaSequence === state.lastDeltaSequence ? state : { ...state, lastDeltaSequence };
+    }
+    const kind = inferKindFromView(delta.view);
+    if (kind === null) {
+      return lastDeltaSequence === state.lastDeltaSequence ? state : { ...state, lastDeltaSequence };
+    }
+    const { turnId, turnOrigin } = runningTurnForDelta(state);
+    const maxSeq = state.items.reduce((max, item) => Math.max(max, item.sequence), state.lastSequence);
+    const provisional: TranscriptItemVM = {
+      id: delta.itemId,
+      turnId,
+      kind,
+      sequence: maxSeq + 1,
+      revision: 0,
+      createdAt: "",
+      updatedAt: "",
+      metadata: EMPTY_META,
+      view: EMPTY_VIEW,
+      contentLocked: state.contentLocked,
+      turnOrigin,
+      streaming: delta.view,
+      provisional: true,
+    };
+    return {
+      ...state,
+      items: [...state.items, provisional],
+      lastDeltaSequence,
+      provisionalRevisions: { ...state.provisionalRevisions, [delta.itemId]: delta.baseRevision },
+    };
+  }
+  const minBaseRevision = held.provisional ? (state.provisionalRevisions[held.id] ?? 0) : held.revision;
+  if (delta.baseRevision < minBaseRevision) {
+    return lastDeltaSequence === state.lastDeltaSequence ? state : { ...state, lastDeltaSequence };
+  }
+  const baseView = held.provisional ? (held.streaming ?? held.view) : held.view;
   const view = {
     ...delta.view,
-    title: delta.view.title || held.view.title,
-    input: delta.view.input || held.view.input,
-    steps: delta.view.steps.length > 0 ? delta.view.steps : held.view.steps,
+    title: delta.view.title || baseView.title,
+    input: delta.view.input || baseView.input,
+    steps: delta.view.steps.length > 0 ? delta.view.steps : baseView.steps,
   };
   const items = state.items.map((item, i) => (i === index ? { ...item, streaming: view } : item));
-  return { ...state, items, lastDeltaSequence };
+  const provisionalRevisions =
+    held.provisional && delta.baseRevision > minBaseRevision ? { ...state.provisionalRevisions, [held.id]: delta.baseRevision } : state.provisionalRevisions;
+  return { ...state, items, lastDeltaSequence, provisionalRevisions };
 }
 
 /** Applies a page read in the generation it started in. A page of an older generation is discarded. */
@@ -145,9 +343,11 @@ export function applyPage(
   if (generation !== state.generation) return state;
   const lowest = page.items.reduce<number | null>((low, item) => (low === null ? item.sequence : Math.min(low, item.sequence)), null);
   const pageFloor = lowest === null ? state.pageFloor : state.pageFloor === null ? lowest : Math.min(state.pageFloor, lowest);
+  const items = mergeItems(state.items, page.items);
   return {
     ...state,
-    items: mergeItems(state.items, page.items),
+    items,
+    provisionalRevisions: pruneProvisionalRevisions(state.provisionalRevisions, items),
     pageFloor,
     // A page that comes back empty cannot lead anywhere, whatever it claims.
     hasMore: page.hasMore && page.items.length > 0,

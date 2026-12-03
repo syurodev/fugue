@@ -83,6 +83,8 @@ export interface TranscriptItemVM {
   readonly turnOrigin: string;
   /** The latest delta view while the item streams; a newer durable revision clears it. */
   readonly streaming?: TranscriptViewVM;
+  /** Created from a delta before the host stored the item; never fetched, saved or sent. */
+  readonly provisional?: boolean;
 }
 
 /** The view to render: the streaming one while the item streams, the durable one otherwise. */
@@ -101,10 +103,19 @@ export interface TranscriptStateVM {
   readonly turnOrigin: string;
 }
 
+export interface TranscriptTurnStateVM {
+  readonly turnId: string;
+  readonly turnOrigin: string;
+  readonly outcome: string;
+  readonly state: string;
+}
+
 export interface TranscriptSnapshotVM {
   readonly sequence: number;
   readonly sessionState: string;
   readonly contentLocked: boolean;
+  /** Open turns reported by the snapshot, oldest first. */
+  readonly turns?: readonly TranscriptTurnStateVM[];
   /** The open items; history is read by page. */
   readonly items: readonly TranscriptItemVM[];
 }

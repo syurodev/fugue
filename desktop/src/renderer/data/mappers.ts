@@ -125,6 +125,7 @@ export function snapshotFromProto(snapshot: TranscriptSnapshot): TranscriptSnaps
     sequence: num(snapshot.sequence),
     sessionState: snapshot.sessionState,
     contentLocked: snapshot.contentLocked,
+    turns: snapshot.turns.map((t) => ({ turnId: t.turnId, turnOrigin: t.turnOrigin, outcome: t.outcome, state: t.state })),
     items: snapshot.items.map((item) => itemFromProto(item, { contentLocked: snapshot.contentLocked })),
   };
 }

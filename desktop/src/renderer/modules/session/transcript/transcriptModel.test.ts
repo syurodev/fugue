@@ -5,6 +5,7 @@ import { parseUnifiedDiff } from "./diffModel";
 import { item } from "./fixtures";
 import { inspectRow, resultText, summaryLabel } from "./rowSpec";
 import { NoticeRow } from "./rows/OtherRows";
+import { sameRow } from "./TranscriptRowView";
 import { buildRows, currentStep, groupEntries, groupRunning, lastTurnAnchorKey, workedLabel } from "./turnModel";
 
 const tool = (n: number, tool: string, input = "{}", extra: Parameters<typeof item>[0]["meta"] = {}) =>
@@ -160,5 +161,25 @@ describe("NoticeRow", () => {
     const plainHtml = renderToStaticMarkup(createElement(NoticeRow, { item: plain }));
     expect(plainHtml).toContain("Claude quota is at 82% for this window.");
     expect(plainHtml).not.toContain("Unsupported event:");
+  });
+});
+
+describe("streaming row stability", () => {
+  it("keeps earlier rows identical across deltas so only the streaming row re-renders", () => {
+    const emptyView = { text: "", truncated: false, cutAt: 0, omittedBytes: 0, title: "", input: "", steps: [], files: [] };
+    const userItem = item({ id: "u1", kind: "user_message", sequence: 1, view: { text: "Explain" } });
+    const provisional1 = {
+      ...item({ id: "m1", kind: "assistant_message", sequence: 2 }),
+      revision: 0,
+      streaming: { ...emptyView, text: "First" },
+      provisional: true,
+    };
+    const provisional2 = { ...provisional1, streaming: { ...emptyView, text: "First second" } };
+    const [userRow1, assistantRow1] = buildRows([userItem, provisional1]);
+    const [userRow2, assistantRow2] = buildRows([userItem, provisional2]);
+    expect(userRow1 && assistantRow1 && userRow2 && assistantRow2).toBeTruthy();
+    if (!userRow1 || !assistantRow1 || !userRow2 || !assistantRow2) return;
+    expect(sameRow(userRow1, userRow2)).toBe(true);
+    expect(sameRow(assistantRow1, assistantRow2)).toBe(false);
   });
 });

@@ -8,9 +8,9 @@ import { type TranscriptPageRequest, TranscriptPageResponseSchema } from "../../
 import { until } from "../../testing/harness";
 import { entryFromProto } from "./mappers";
 import { queryKeys } from "./queryKeys";
-import { entry, type ItemSpec, itemEvent, transcriptSnapshot } from "./testing/dataFixtures";
+import { deltaEvent, entry, type ItemSpec, itemEvent, stateEvent, transcriptSnapshot } from "./testing/dataFixtures";
 import { type DataLayer, eventMessage, snapshotMessage, startDataLayer } from "./testing/dataHarness";
-import { transcriptTopic } from "./topicRouter";
+import { transcriptDeltaTopic, transcriptTopic } from "./topicRouter";
 import { PAGE_LIMIT } from "./transcriptLoader";
 
 /** A host whose transcript holds `specs`; it pages the way the real one does (newest first within a page). */
@@ -362,5 +362,38 @@ describe("transcript item detail", () => {
     await layer.data.queryClient.fetchQuery(layer.data.transcripts.detailQuery("s1", { ...item, revision: 3 }));
     expect(reads).toBe(2);
     expect(layer.data.queryClient.getQueryData(queryKeys.transcriptDetail("s1", item.id, 2))).toBe(first);
+  });
+});
+
+describe("provisional delta streaming", () => {
+  it("streams deltas before the item is recorded, replaces the provisional item on record, and cleans up on resync/turn end", async () => {
+    const host = transcriptHost(() => range(1, 2));
+    const layer = await startDataLayer({ transcript: host.impl });
+    layer.feeds.initial = snapshotFor("s1", 2);
+    layer.data.watchTranscript("s1");
+    await until(() => stateOf(layer)?.newestLoaded === true);
+
+    layer.feeds.push(transcriptDeltaTopic("s1"), eventMessage(1, "transcript.delta", deltaEvent("msg-live", 0, "Hel")));
+    layer.feeds.push(transcriptDeltaTopic("s1"), eventMessage(2, "transcript.delta", deltaEvent("msg-live", 0, "Hello world")));
+    await until(() => stateOf(layer)?.items.find((i) => i.id === "msg-live")?.streaming?.text === "Hello world");
+
+    const provisional = stateOf(layer)?.items.find((i) => i.id === "msg-live");
+    expect(provisional).toMatchObject({ kind: "assistant_message", provisional: true, streaming: { text: "Hello world" } });
+
+    // Record the item on the durable topic: replaces the provisional item with one durable entry.
+    layer.feeds.push(transcriptTopic("s1"), eventMessage(3, "transcript.item", itemEvent({ id: "msg-live", sequence: 3, revision: 1, text: "Hello world!" })));
+    await until(() => stateOf(layer)?.items.find((i) => i.id === "msg-live")?.provisional === undefined);
+    const items = stateOf(layer)?.items ?? [];
+    expect(items.filter((i) => i.id === "msg-live")).toHaveLength(1);
+    const replaced = items.find((i) => i.id === "msg-live");
+    expect(replaced).toMatchObject({ view: { text: "Hello world!" } });
+    expect(replaced?.streaming).toBeUndefined();
+    expect(replaced?.provisional).toBeUndefined();
+
+    // A second provisional item is cleaned up when the turn ends without storing it.
+    layer.feeds.push(transcriptDeltaTopic("s1"), eventMessage(3, "transcript.delta", deltaEvent("msg-aborted", 0, "temp")));
+    await until(() => stateOf(layer)?.items.some((i) => i.id === "msg-aborted") === true);
+    layer.feeds.push(transcriptTopic("s1"), eventMessage(4, "transcript.state", stateEvent("proved")));
+    await until(() => !stateOf(layer)?.items.some((i) => i.id === "msg-aborted"));
   });
 });

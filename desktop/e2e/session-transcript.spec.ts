@@ -167,6 +167,81 @@ test("the streaming reply is aria-busy and the log role is set", async ({ page }
   expect(errors).toEqual([]);
 });
 
+test("FUG-165: deltas for an unstored item stream progressively, follow the bottom, and collapse into one stored row", async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page, "light", 100);
+  await page.getByRole("button", { name: /Latest/ }).click();
+  // Answer the pending approval so the new provisional assistant row sits at the very bottom.
+  const card = page.getByRole("region", { name: "Approval required for Bash" });
+  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+
+  const assistants = page.locator('[data-part="assistant-message"]');
+  const beforeCount = await assistants.count();
+  const itemId = "unstored-reply-1";
+  const [f0, f1, f2, f3, f4] = [
+    "First chunk arrived.",
+    "First chunk arrived.\n\nSecond chunk with **bold** markdown.",
+    "First chunk arrived.\n\nSecond chunk with **bold** markdown.\n\nThird chunk adds more detail.",
+    "First chunk arrived.\n\nSecond chunk with **bold** markdown.\n\nThird chunk adds more detail.\n\nFourth chunk keeps growing down the page.",
+    "First chunk arrived.\n\nSecond chunk with **bold** markdown.\n\nThird chunk adds more detail.\n\nFourth chunk keeps growing down the page.\n\nFifth chunk finishes streaming.",
+  ] as const;
+
+  const pushDelta = (text: string) =>
+    page.evaluate(
+      ({ id, fragment }) => {
+        const preview = (globalThis as unknown as { __fuguePreview: { host: { streamInto(s: string, i: string, t: string, baseRevision?: number): void } } })
+          .__fuguePreview;
+        preview.host.streamInto("s1", id, fragment, 0);
+      },
+      { id: itemId, fragment: text },
+    );
+
+  // Delta 1: provisional row appears and is marked busy.
+  await pushDelta(f0);
+  await expect(assistants).toHaveCount(beforeCount + 1);
+  const streamingRow = assistants.last();
+  await expect(streamingRow).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "true");
+  await expect(streamingRow).toContainText("First chunk arrived.");
+
+  // Delta 2 (spaced): intermediate markdown state updates progressively.
+  await page.waitForTimeout(80);
+  await pushDelta(f1);
+  await expect(streamingRow.locator("strong")).toHaveText("bold");
+
+  // Deltas 3-5 (spaced): third intermediate state + bottom following as the row grows.
+  await page.waitForTimeout(80);
+  await pushDelta(f2);
+  await expect(streamingRow).toContainText("Third chunk adds more detail.");
+
+  await page.waitForTimeout(80);
+  await pushDelta(f3);
+  await page.waitForTimeout(80);
+  await pushDelta(f4);
+  await expect(streamingRow).toContainText("Fifth chunk finishes streaming.");
+  await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(40);
+
+  // Store the durable item with the same id: still 1 row, busy cleared, final text rendered.
+  const finalText = `${f4} Stored.`;
+  await page.evaluate(
+    ({ id, text }) => {
+      const preview = (
+        globalThis as unknown as { __fuguePreview: { host: { recordItem(s: string, init: { itemId: string; turnId?: string; text: string }): void } } }
+      ).__fuguePreview;
+      preview.host.recordItem("s1", { itemId: id, turnId: "t2", text });
+    },
+    { id: itemId, text: finalText },
+  );
+
+  await expect(assistants).toHaveCount(beforeCount + 1);
+  await expect(page.locator('[data-part="assistant-message"][aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByRole("log")).not.toHaveAttribute("aria-busy", "true");
+  await expect(assistants.last()).toContainText("Fifth chunk finishes streaming. Stored.");
+  expect(errors).toEqual([]);
+});
+
 test("a link in a message is a real link that the window never follows: it opens through window.open only", async ({ page }) => {
   const errors = watchErrors(page);
   await open(page, "light", 100);

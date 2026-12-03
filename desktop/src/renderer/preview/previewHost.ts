@@ -14,6 +14,7 @@ import {
   TranscriptDeltaSchema,
   type TranscriptEntry,
   TranscriptEntrySchema,
+  TranscriptItemEventSchema,
   TranscriptKind,
   TranscriptPageResponseSchema,
   TranscriptService,
@@ -95,7 +96,9 @@ export interface PreviewHost {
   /** A session is gone: ListSessions stops listing it and the topic answers with a fresh snapshot. */
   removeSession(sessionId: string): void;
   /** Shows `text` as the streaming view of the item, as a delta does. */
-  streamInto(session: string, itemId: string, text: string): void;
+  streamInto(session: string, itemId: string, text: string, baseRevision?: number): void;
+  /** Records a completed assistant message item on `transcript:<session>`. */
+  recordItem(session: string, init: { itemId: string; turnId?: string; text: string }): void;
   /** The newest sequence the scenario holds. */
   readonly lastSequence: number;
   /** The vault is locked from outside the app (the host, another window): `getStatus` answers `locked` and the `vault` topic speaks. */
@@ -164,6 +167,8 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
     return vaultStatus();
   };
   const lastSequence = scenario.entries.reduce((max, e) => Math.max(max, Number(e.sequence)), 0);
+  let nextTranscriptSeq = lastSequence;
+  let nextDeltaSeq = 0;
 
   const transport = createRouterTransport(({ service }) => {
     service(HostService, {
@@ -385,10 +390,30 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
     emit(topic, type) {
       publish(topic, create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type, payload: new Uint8Array() } } }));
     },
-    streamInto(session, itemId, text) {
-      const delta = toBinary(TranscriptDeltaSchema, create(TranscriptDeltaSchema, { itemId, baseRevision: 1n, view: { text } }));
-      const message = create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: 0n, type: "transcript.delta", payload: delta } } });
+    streamInto(session, itemId, text, baseRevision = 1) {
+      const delta = toBinary(TranscriptDeltaSchema, create(TranscriptDeltaSchema, { itemId, baseRevision: BigInt(baseRevision), view: { text } }));
+      const message = create(SubscribeResponseSchema, {
+        kind: { case: "event", value: { sequence: BigInt(++nextDeltaSeq), type: "transcript.delta", payload: delta } },
+      });
       for (const channel of channels.get(`transcript-delta:${session}`) ?? []) channel.push(message);
+    },
+    recordItem(session, init) {
+      const seq = BigInt(++nextTranscriptSeq);
+      const item = toBinary(
+        TranscriptItemEventSchema,
+        create(TranscriptItemEventSchema, {
+          itemId: init.itemId,
+          turnId: init.turnId ?? "t2",
+          kind: TranscriptKind.ASSISTANT_MESSAGE,
+          sequence: seq,
+          revision: 1n,
+          view: { text: init.text },
+        }),
+      );
+      publish(
+        `transcript:${session}`,
+        create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: seq, type: "transcript.item", payload: item } } }),
+      );
     },
   };
 }
