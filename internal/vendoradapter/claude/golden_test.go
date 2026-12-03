@@ -155,12 +155,46 @@ func TestVRE01ClaudeFixturesReplayToGoldenTranscript(t *testing.T) {
 	for _, fixture := range fixtures {
 		t.Run(filepath.Base(fixture), func(t *testing.T) {
 			t.Parallel()
-			got := replay(t, filepath.Base(fixture))
-			checkGolden(t, filepath.Base(fixture), &got)
-			if got.Summary.Notices == 0 {
-				t.Fatal("the replay produced no unsupported-event notices, so real unknown events were dropped (VR-E08)")
+			name := filepath.Base(fixture)
+			got := replay(t, name)
+			checkGolden(t, name, &got)
+			if strings.HasPrefix(name, "claude-2.1.335-") {
+				assertClaude21335Replay(t, name, &got)
 			}
 		})
+	}
+}
+
+func isUnsupportedNoticeMap(m map[string]any) bool {
+	if m == nil {
+		return false
+	}
+	meta, ok := m["metadata"].(map[string]any)
+	return ok && meta["code"] == noticeCodeUnsupported
+}
+
+func assertClaude21335Replay(t *testing.T, name string, got *goldenFile) {
+	t.Helper()
+	var hasAssistant, hasUsage, hasTurnEnd bool
+	for i := range got.Steps {
+		step := &got.Steps[i]
+		if step.Op == "turn_end" && step.TurnEnd != nil {
+			hasTurnEnd = true
+		}
+		if isUnsupportedNoticeMap(step.Item) || isUnsupportedNoticeMap(step.After) {
+			t.Fatalf("%s produced unexpected unsupported_event notice at line %d: %+v", name, step.Line, step)
+		}
+		if step.Item == nil {
+			continue
+		}
+		if step.Item["kind"] == string(transcript.AssistantMessage) {
+			hasAssistant = true
+		} else if step.Item["kind"] == string(transcript.Usage) {
+			hasUsage = true
+		}
+	}
+	if !hasAssistant || !hasUsage || !hasTurnEnd {
+		t.Fatalf("%s missing expected items: assistant=%v usage=%v turnEnd=%v", name, hasAssistant, hasUsage, hasTurnEnd)
 	}
 }
 

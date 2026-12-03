@@ -249,7 +249,7 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 		return nil, err
 	}
 	sess.proc = proc
-	sess.normalizer = NewNormalizer(spec.SessionID)
+	sess.normalizer = NewNormalizerWithLogger(spec.SessionID, spec.Logger)
 	if spec.OnSpawned != nil {
 		spec.OnSpawned(sess)
 	}

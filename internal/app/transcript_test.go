@@ -554,3 +554,29 @@ func TestLockBetweenUnlockedCheckAndSessionEntryCreatesNoCoalescer(t *testing.T)
 		t.Fatalf("resumed delta snapshot = %+v, want resumed item", resumedSnap)
 	}
 }
+
+func TestUnsupportedNoticeUpdatesAcrossTurnsKeepSingleItemID(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+
+	first := transcript.UnsupportedEvent("notice-u1", testSession, testTurn, "u1")
+	first.Content = transcript.NoticeContent{Text: "system/future_unknown"}
+	if err := f.service.RecordItem(t.Context(), testSession, 2, &first, []byte(`{"type":"system","subtype":"future_unknown","uuid":"u1"}`)); err != nil {
+		t.Fatalf("RecordItem(unsupported): %v", err)
+	}
+
+	next := first
+	next.Revision = 1
+	next.Content = transcript.NoticeContent{Text: "system/future_unknown ×2"}
+	if err := f.service.UpdateItem(t.Context(), testSession, 3, &first, &next, nil); err != nil {
+		t.Fatalf("UpdateItem(unsupported): %v", err)
+	}
+
+	page, _, err := f.service.TranscriptPage(t.Context(), TranscriptPageParams{Session: testSession})
+	if err != nil {
+		t.Fatalf("TranscriptPage: %v", err)
+	}
+	if len(page) != 1 || page[0].ID != "notice-u1" || page[0].Revision != 2 || page[0].View.Text != "system/future_unknown ×2" {
+		t.Fatalf("TranscriptPage items = %+v, want 1 updated notice at revision 2", page)
+	}
+}

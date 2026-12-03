@@ -60,7 +60,8 @@ func (n *Normalizer) recordBlock(msg wireMessage, block *wireBlock, env *envelop
 	case "tool_use":
 		return n.recordToolUse(block, env)
 	default:
-		return n.unsupported(env, "assistant/"+block.Type).Records, nil
+		obs := n.unsupported(env, "assistant/"+block.Type)
+		return obs.Records, obs.Updates
 	}
 }
 
@@ -86,7 +87,8 @@ func (n *Normalizer) recordToolUse(block *wireBlock, env *envelope) ([]transcrip
 	// ever match the item, so the event becomes a notice instead of an
 	// item with an empty id the transcript model rejects.
 	if block.ID == "" {
-		return n.unsupported(env, "assistant/tool_use").Records, nil
+		obs := n.unsupported(env, "assistant/tool_use")
+		return obs.Records, obs.Updates
 	}
 	switch block.Name {
 	case toolTodoWrite:
@@ -148,7 +150,8 @@ func (n *Normalizer) recordPlan(block *wireBlock, env *envelope) ([]transcript.I
 		} `json:"todos"`
 	}
 	if json.Unmarshal(block.Input, &input) != nil {
-		return n.unsupported(env, "assistant/TodoWrite").Records, nil
+		obs := n.unsupported(env, "assistant/TodoWrite")
+		return obs.Records, obs.Updates
 	}
 	steps := make([]string, 0, len(input.Todos))
 	current := 0
@@ -234,7 +237,7 @@ func (n *Normalizer) handleSteerReplay(env *envelope, w *wireUser) Observation {
 		TurnID:    vendorTurnID,
 		Kind:      transcript.Notice,
 		RawRef:    n.rawRef(env),
-		Metadata:  transcript.NoticeMetadata{Level: "info", Code: "late_steer"},
+		Metadata:  transcript.NoticeMetadata{Level: noticeLevelInfo, Code: "late_steer"},
 		Content:   transcript.NoticeContent{Text: "vendor opened separate turn for late steer"},
 	}
 	return Observation{Records: []transcript.Item{item}}
@@ -247,7 +250,7 @@ func (n *Normalizer) absorbedSendNotice(env *envelope, sendTurn string) Observat
 		TurnID:    sendTurn,
 		Kind:      transcript.Notice,
 		RawRef:    n.rawRef(env),
-		Metadata:  transcript.NoticeMetadata{Level: "info", Code: "absorbed_into_vendor_turn"},
+		Metadata:  transcript.NoticeMetadata{Level: noticeLevelInfo, Code: "absorbed_into_vendor_turn"},
 		Content:   transcript.NoticeContent{Text: "send absorbed into vendor turn"},
 	}
 	return Observation{Records: []transcript.Item{item}}
@@ -260,7 +263,8 @@ func (n *Normalizer) absorbedSendNotice(env *envelope, sendTurn string) Observat
 func (n *Normalizer) applyToolResult(result wireToolResult, env *envelope) ([]transcript.Item, []Update) {
 	item := n.items[result.ToolUseID]
 	if item == nil {
-		return n.unsupported(env, "user/tool_result").Records, nil
+		obs := n.unsupported(env, "user/tool_result")
+		return obs.Records, obs.Updates
 	}
 	output := toolResultText(result.Content)
 	// The kind decides the update shape; plan items update from TodoWrite

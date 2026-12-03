@@ -23,6 +23,9 @@ const (
 	controlInterrupt        = "interrupt"
 	controlInitialize       = "initialize"
 	controlResponseSuccess  = "success"
+	noticeLevelInfo         = "info"
+	noticeCodeUnsupported   = "unsupported_event"
+	systemSubtypeStatus     = "status"
 	defaultInterruptTimeout = 10 * time.Second
 	observationBufferSize   = 256
 )

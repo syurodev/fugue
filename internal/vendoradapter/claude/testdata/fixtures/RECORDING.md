@@ -58,6 +58,35 @@ Redaction differences from the older fixtures:
 - Everything else follows the rules above; the `system/init` line is replaced with the
   minimal hand-written shape at `claude_code_version` 2.1.331.
 
+## Claude 2.1.335 Fixtures (FUG-133)
+
+### Normal turn (`claude-2.1.335-session1-normal.jsonl`) and slash command (`claude-2.1.335-session2-slash-command.jsonl`)
+
+Recorded 2026-12-03 from the real `claude` 2.1.335 in an empty temporary directory
+with the adapter's argv (`-p --input-format stream-json --output-format stream-json
+--verbose --include-partial-messages --replay-user-messages`), without
+`--dangerously-skip-permissions`:
+
+- `session1-normal`: `initialize` control request followed by `"Reply with the word ok"`.
+- `session2-slash-command`: `initialize` control request followed by `"/context"` (from
+  `init.slash_commands`, no tools invoked).
+
+Redaction applied in addition to the rules below:
+
+- `control_response` inner `response` replaced with the minimal placeholder shape
+  (`commands`, `models`, `current_permission_mode`, `claude_code_version`).
+- `system/hook_response` frames had `output` replaced with `{}\n` and `stdout`/`stderr`
+  cleared.
+- `system/init` replaced with the minimal hand-written shape at `claude_code_version`
+  `2.1.335` (`example-*` plugins, MCP servers, skills, agents, slash commands;
+  `memory_paths` and `messaging_socket_path` removed).
+- In `session2-slash-command`, the `/context` markdown `Skills` table in `assistant`,
+  `local_command_source`, and `result` was replaced with `example-skill` /
+  `example-plugin:review` placeholders, and `local_command` / `context_usage` metadata
+  fields were removed.
+- All real UUIDs (`uuid`, `session_id`, `hook_id`, `command_uuid`, `user_message_uuid`),
+  `msg_...` / `req_...` IDs, and home/temp paths were replaced with fixed placeholders.
+
 ## Additional Fixtures (F9.5b)
 
 ### Interrupt: `claude-2.1.319-session2-interrupt.jsonl`

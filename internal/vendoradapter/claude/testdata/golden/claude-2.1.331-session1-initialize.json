@@ -4,45 +4,9 @@
  "summary": {
   "partials": 2,
   "nested": 0,
-  "notices": 6
+  "notices": 0
  },
  "steps": [
-  {
-   "line": 1,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_started"
-    },
-    "id": "notice-uuid-0004",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0004",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 2,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/hook_response"
-    },
-    "id": "notice-uuid-0006",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0006",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
   {
    "line": 3,
    "op": "control_response",
@@ -50,42 +14,6 @@
     "RequestID": "req-measure-1",
     "Subtype": "success",
     "Error": ""
-   }
-  },
-  {
-   "line": 4,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "command_lifecycle"
-    },
-    "id": "notice-uuid-0007",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0007",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 5,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "command_lifecycle"
-    },
-    "id": "notice-uuid-0008",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0008",
-    "revision": 0,
-    "turn": "turn-1"
    }
   },
   {
@@ -102,24 +30,6 @@
      "clear",
      "compact"
     ]
-   }
-  },
-  {
-   "line": 7,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/status"
-    },
-    "id": "notice-uuid-0009",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0009",
-    "revision": 0,
-    "turn": "turn-1"
    }
   },
   {
@@ -227,24 +137,6 @@
     "raw": "uuid-0019",
     "revision": 0,
     "turn": "turn-1"
-   }
-  },
-  {
-   "line": 19,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "command_lifecycle"
-    },
-    "id": "notice-uuid-0020",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0020",
-    "revision": 0,
-    "turn": ""
    }
   }
  ]
