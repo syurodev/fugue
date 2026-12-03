@@ -16,6 +16,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 // replayStep is one golden entry: what one fixture line normalized into.
@@ -29,6 +30,7 @@ type replayStep struct {
 	TurnEnd         *TurnEnd         `json:"turn_end,omitempty"`
 	Quota           *RateLimit       `json:"quota,omitempty"`
 	ControlResponse *ControlResponse `json:"control_response,omitempty"`
+	Activity        *vendor.Activity `json:"activity,omitempty"`
 }
 
 type replaySummary struct {
@@ -126,6 +128,9 @@ func replayObservation(out *goldenFile, obs *Observation, line int) {
 	if obs.TurnEnd != nil {
 		out.Steps = append(out.Steps, replayStep{Line: line, Op: "turn_end", TurnEnd: obs.TurnEnd})
 	}
+	if obs.Activity != nil {
+		out.Steps = append(out.Steps, replayStep{Line: line, Op: "activity", Activity: obs.Activity})
+	}
 	for i := range obs.Records {
 		item := &obs.Records[i]
 		if item.Kind == transcript.Notice {
@@ -193,6 +198,7 @@ func assertClaude21335Replay(t *testing.T, name string, got *goldenFile) {
 			hasUsage = true
 		}
 	}
+	assertNoAuxiliaryEventDropped(t, name, got)
 	if !hasAssistant || !hasUsage || !hasTurnEnd {
 		t.Fatalf("%s missing expected items: assistant=%v usage=%v turnEnd=%v", name, hasAssistant, hasUsage, hasTurnEnd)
 	}
@@ -258,4 +264,49 @@ func readFile(t *testing.T, path string) []byte {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return raw
+}
+
+// assertNoAuxiliaryEventDropped checks FUG-167 on a recorded session: each
+// hook_response line became one hook notice, the lifecycle moved the activity
+// through queued and back to empty, and nothing is left unsupported.
+func assertNoAuxiliaryEventDropped(t *testing.T, name string, got *goldenFile) {
+	t.Helper()
+	responses := 0
+	for _, line := range readFixture(t, name) {
+		if strings.Contains(string(line), `"subtype": "hook_response"`) {
+			responses++
+		}
+	}
+	if hooks := countHookNotices(got); responses == 0 || hooks != responses {
+		t.Fatalf("%s: %d hook_response lines became %d hook notices", name, responses, hooks)
+	}
+	if !activityQueuedThenCleared(got) {
+		t.Fatalf("%s: the activity never went through queued and back to empty", name)
+	}
+}
+
+func countHookNotices(got *goldenFile) int {
+	hooks := 0
+	for i := range got.Steps {
+		if meta, ok := got.Steps[i].Item["metadata"].(map[string]any); ok && meta["code"] == transcript.NoticeHook {
+			hooks++
+		}
+	}
+	return hooks
+}
+
+func activityQueuedThenCleared(got *goldenFile) bool {
+	queued := false
+	for i := range got.Steps {
+		a := got.Steps[i].Activity
+		if a == nil {
+			continue
+		}
+		if a.Name == activityQueued {
+			queued = true
+		} else if queued && *a == (vendor.Activity{}) {
+			return true
+		}
+	}
+	return false
 }

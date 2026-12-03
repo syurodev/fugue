@@ -84,7 +84,13 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
       footerPlacement="overlay"
       footer={<SessionComposer sessionId={sessionId} />}
     >
-      <TranscriptView sessionId={sessionId} transcript={transcript} openInbox={openInbox} />
+      <TranscriptView
+        sessionId={sessionId}
+        transcript={transcript}
+        openInbox={openInbox}
+        activity={session?.activity ?? ""}
+        thinkingTokens={session?.activityThinkingTokens ?? 0}
+      />
     </SlotContainer>
   );
 }

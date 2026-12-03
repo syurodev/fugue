@@ -16,3 +16,17 @@ describe("vendorSessionFromProto (FUG-170)", () => {
     expect(vm.resumable).toBe(false);
   });
 });
+
+describe("vendorSessionFromProto (FUG-167)", () => {
+  it("carries the live activity and the thinking tokens as a number", () => {
+    const vm = vendorSessionFromProto(create(VendorSessionSchema, { sessionId: "s1", state: "running", activity: "requesting", activityThinkingTokens: 256n }));
+    expect(vm.activity).toBe("requesting");
+    expect(vm.activityThinkingTokens).toBe(256);
+  });
+
+  it("reads a session with no live turn as idle", () => {
+    const vm = vendorSessionFromProto(create(VendorSessionSchema, { sessionId: "s2", state: "ready" }));
+    expect(vm.activity).toBe("");
+    expect(vm.activityThinkingTokens).toBe(0);
+  });
+});

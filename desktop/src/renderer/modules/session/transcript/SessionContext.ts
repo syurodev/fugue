@@ -4,6 +4,8 @@ export interface SessionTranscriptContext {
   readonly sessionId: string;
   /** Opens the approvals inbox beside this slot. */
   readonly openInbox: () => void;
+  /** The thinking tokens of the running turn, shown beside the row with this key (the last reasoning or work row). */
+  readonly liveTokens: { readonly rowKey: string; readonly label: string } | null;
 }
 
 export const SessionContext = createContext<SessionTranscriptContext | null>(null);
@@ -12,4 +14,10 @@ export function useSessionContext(): SessionTranscriptContext {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error("transcript rows render inside a SessionContext");
   return ctx;
+}
+
+/** The thinking-token label for this row when it is the one the live turn points at, else empty. */
+export function useLiveTokens(rowKey: string): string {
+  const ctx = useContext(SessionContext);
+  return ctx?.liveTokens?.rowKey === rowKey ? ctx.liveTokens.label : "";
 }

@@ -21,6 +21,7 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh cha
 		line, err := s.proc.Stdout().ReadLine()
 		if err != nil {
 			s.handleReaderError(ctx, err, initReported, readerErrCh)
+			s.flushOnExit()
 			return
 		}
 		frameType := vendor.JSONFrameType(line)
@@ -118,5 +119,19 @@ func (s *Session) closeTurnOnEnd(obs *Observation) {
 	if s.turnDoneCh != nil {
 		close(s.turnDoneCh)
 		s.turnDoneCh = nil
+	}
+}
+
+// flushOnExit hands the actor what the normalizer still holds when the stream
+// ends: hooks that never answered, and the cleared live activity. The actor
+// stores the items on the turn that was running (vendor-runtime §5.1.1).
+func (s *Session) flushOnExit() {
+	obs := s.normalizer.Finish()
+	if len(obs.Records) == 0 && obs.Activity == nil {
+		return
+	}
+	select {
+	case s.obsCh <- obs:
+	case <-s.closeNotify:
 	}
 }

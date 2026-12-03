@@ -4,6 +4,7 @@
 
 import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
+import { isHookNotice, summarizeHook } from "./hookModel";
 import { parseToolInput } from "./toolInput";
 
 export type RowVerb =
@@ -21,6 +22,7 @@ export type RowVerb =
   | "plan"
   | "approval"
   | "question"
+  | "hook"
   | "called";
 
 export interface RowSpec {
@@ -88,6 +90,7 @@ const LABELS: Readonly<Record<RowVerb, string>> = {
   plan: "Updated plan",
   approval: "Waiting for approval",
   question: "Asked you",
+  hook: "Hook",
   called: "Called",
 };
 
@@ -99,6 +102,7 @@ export function isWaiting(item: TranscriptItemVM): boolean {
 }
 
 export function inspectRow(item: TranscriptItemVM): RowSpec {
+  if (isHookNotice(item)) return withVerb("hook", { query: summarizeHook(item).name });
   const view = displayView(item);
   const f = parseToolInput(view.input);
   if (isWaiting(item)) {
@@ -188,6 +192,8 @@ export function summaryLabel(verb: RowVerb, count: number): string {
       return `Fetched ${n} pages`;
     case "web":
       return `Searched the web ${n} times`;
+    case "hook":
+      return `Ran ${n} hooks`;
     default:
       return `Used ${n} tools`;
   }

@@ -16,30 +16,6 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
-// bookkeepingDropReason is the single table of known Claude Code bookkeeping
-// events dropped on purpose with a DEBUG log (TR-06 v0.4). Each entry states
-// why it carries nothing the user needs in the transcript. Transient
-// system/status states ("requesting" or cleared) are dropped alongside this
-// table by normalizeStatus.
-func bookkeepingDropReason(eventType, subtype string) (string, bool) {
-	switch eventType + "/" + subtype {
-	case "system/hook_started":
-		// Internal CLI hook start lifecycle; hooks are vendor-managed mechanics,
-		// not user-facing transcript events.
-		return "vendor internal hook start", true
-	case "system/hook_response":
-		// Internal CLI hook stdout/output injected into vendor prompt context;
-		// carries no user-facing transcript state.
-		return "vendor internal hook output", true
-	case "command_lifecycle/":
-		// Internal CLI command queue transitions (queued, started, completed);
-		// Fugue already tracks turn lifecycle from Send and result.
-		return "vendor internal command queue lifecycle", true
-	default:
-		return "", false
-	}
-}
-
 type wireSystemStatus struct {
 	Status string `json:"status"`
 }
@@ -52,6 +28,12 @@ func (n *Normalizer) normalizeSystem(line []byte, env *envelope) Observation {
 		return n.normalizePermissionDenied(line, env)
 	case systemSubtypeStatus:
 		return n.normalizeStatus(line, env)
+	case "hook_started":
+		return n.normalizeHookStarted(line, env)
+	case "hook_response":
+		return n.normalizeHookResponse(line, env)
+	case "thinking_tokens":
+		return n.normalizeThinkingTokens(line, env)
 	default:
 		return n.unsupported(env, "system/"+env.Subtype)
 	}
@@ -62,12 +44,14 @@ func (n *Normalizer) normalizeStatus(line []byte, env *envelope) Observation {
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, "system/status")
 	}
-	// Transient per-request status ("requesting") and cleared status ("") are
-	// internal bookkeeping while the turn is already running and streaming;
-	// meaningful status transitions (e.g. "compacting") surface as info notices.
-	if w.Status == "" || w.Status == "requesting" {
-		return n.dropBookkeeping(env, "vendor transient api request status")
+	// A blank or "requesting" status is the live "calling the API" state, not
+	// a transcript item; any other value is a notice and the activity while it
+	// lasts (vendor-runtime §5.1.1).
+	if w.Status == "" || w.Status == activityRequesting {
+		n.setActivityName(activityRequesting)
+		return Observation{}
 	}
+	n.setActivityName(w.Status)
 	return Observation{Records: []transcript.Item{{
 		ID:        "notice-" + n.rawRef(env),
 		SessionID: n.session,
@@ -169,8 +153,12 @@ func (n *Normalizer) normalizeResult(line []byte, env *envelope) Observation {
 	} else {
 		end.Outcome = OutcomeCompleted
 	}
+	// A hook that never answered before the turn ended still ran: it becomes an
+	// "unknown" item ahead of the usage item. The turn's live activity ends too.
+	records := append(n.abandonedHooks(), item)
+	n.activity = vendor.Activity{}
 	n.finalizeTurnResult(currentTurn)
-	return Observation{Records: []transcript.Item{item}, TurnEnd: end}
+	return Observation{Records: records, TurnEnd: end}
 }
 
 // failureClass classifies a failed result by the HTTP status the CLI reports:

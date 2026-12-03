@@ -105,6 +105,7 @@ type VendorSessions struct {
 	sessionDiedHook   func(sessionID string)
 	closed            bool
 	pacer             *vendorPacer
+	activity          *activityBoard
 	capMu             sync.Mutex
 	capabilities      map[string]vendor.Capability
 	slotMu            sync.Mutex
@@ -148,6 +149,7 @@ func NewVendorSessions(ctx context.Context, deps *VendorSessionDeps) (*VendorSes
 		turnWaiters:    make(map[string]chan error),
 		overlaps:       newTurnOverlaps(),
 		pacer:          newVendorPacer(copyDeps.Clock, spawn, copyDeps.HostConfig, copyDeps.PromptPacingJitter),
+		activity:       newActivityBoard(copyDeps.Clock, spawn),
 	}, nil
 }
 

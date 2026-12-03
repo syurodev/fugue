@@ -301,6 +301,7 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 		Model: v.Model, Effort: v.Effort, RootName: v.RootName, CloseReason: v.CloseReason, Resumable: v.Resumable, ResumeBlock: v.ResumeBlock,
 		PermissionMode: v.PermissionMode, PendingPermissionMode: v.PendingPermissionMode,
 		AvailablePermissionModes: v.AvailablePermissionModes,
+		Activity:                 v.Activity, ActivityThinkingTokens: v.ActivityThinkingTokens,
 	}
 }
 

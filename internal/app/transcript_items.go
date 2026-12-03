@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,7 +182,7 @@ func contentStrings(content transcript.Content) ([]*string, func() transcript.Co
 	case transcript.TaskLinkContent:
 		return []*string{&v.Summary}, func() transcript.Content { return v }
 	case transcript.NoticeContent:
-		return []*string{&v.Text}, func() transcript.Content { return v }
+		return []*string{&v.Text, &v.Hook, &v.Event, &v.Outcome}, func() transcript.Content { return v }
 	default:
 		return nil, func() transcript.Content { return content }
 	}
@@ -359,13 +360,7 @@ func buildItemView(content transcript.Content, kind transcript.Kind, redactor tr
 		out.Input = cleanViewSummary(v.OldPath, redactor)
 		return out
 	case transcript.PlanContent:
-		steps := make([]string, len(v.Steps))
-		for i, st := range v.Steps {
-			steps[i] = cleanViewSummary(st, redactor)
-		}
-		out := viewFromTranscript(transcript.BuildView(transcript.ViewText, strings.Join(steps, "\n"), redactor))
-		out.Steps = slices.Clip(steps)
-		return out
+		return planView(&v, redactor)
 	case transcript.TurnDiffContent:
 		return turnDiffView(&v, redactor)
 	case transcript.SubagentContent:
@@ -380,6 +375,8 @@ func buildItemView(content transcript.Content, kind transcript.Kind, redactor tr
 		out.Title = cleanViewSummary(v.Name, redactor)
 		out.Input = cleanViewSummary(args, redactor)
 		return out
+	case transcript.NoticeContent:
+		return noticeView(&v, redactor)
 	default:
 		fields, _ := contentStrings(redacted)
 		if d := largest(fields); d != nil {
@@ -387,6 +384,40 @@ func buildItemView(content transcript.Content, kind transcript.Kind, redactor tr
 		}
 		return TranscriptView{}
 	}
+}
+
+// planView lists the plan's steps, each cleaned like any view summary.
+func planView(v *transcript.PlanContent, redactor transcript.Redactor) TranscriptView {
+	steps := make([]string, len(v.Steps))
+	for i, st := range v.Steps {
+		steps[i] = cleanViewSummary(st, redactor)
+	}
+	out := viewFromTranscript(transcript.BuildView(transcript.ViewText, strings.Join(steps, "\n"), redactor))
+	out.Steps = slices.Clip(steps)
+	return out
+}
+
+// noticeView shows a plain notice as its text and a hook notice as a hook run.
+func noticeView(v *transcript.NoticeContent, redactor transcript.Redactor) TranscriptView {
+	if v.Hook != "" {
+		return hookNoticeView(v, redactor)
+	}
+	return viewFromTranscript(transcript.BuildView(transcript.ViewText, v.Text, redactor))
+}
+
+// hookNoticeView shows a hook run: the output is cut like tool output, the
+// title is the hook's name, and Steps carry its event, its outcome and its exit
+// code (empty when the hook reported none). The fields were redacted with the
+// rest of the content, so nothing here bypasses the redactor.
+func hookNoticeView(v *transcript.NoticeContent, redactor transcript.Redactor) TranscriptView {
+	out := viewFromTranscript(transcript.BuildView(transcript.ViewToolOutput, v.Text, redactor))
+	out.Title = cleanViewSummary(v.Hook, redactor)
+	exit := ""
+	if v.ExitCode != nil {
+		exit = strconv.Itoa(*v.ExitCode)
+	}
+	out.Steps = []string{cleanViewSummary(v.Event, redactor), cleanViewSummary(v.Outcome, redactor), exit}
+	return out
 }
 
 // turnDiffView lists the changed files: the header carries the change kind and

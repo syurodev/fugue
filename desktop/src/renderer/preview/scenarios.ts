@@ -248,3 +248,32 @@ export function unsupportedNoticeScenario(): PreviewScenario {
   add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "ok" } });
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
+
+const hook = (title: string, steps: string[], text: string, level = "info") => ({
+  metadata: { level, code: "hook" },
+  view: { title, steps, text },
+});
+
+/** Hook runs (FUG-167): four startup hooks that fold into one line, then one hook of each look: success, failed, never answered. */
+export function hooksScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Reply with ok." } });
+  for (let i = 0; i < 4; i += 1) add(list, "t1", K.NOTICE, hook("SessionStart:startup", ["SessionStart", "success", "0"], "{}\n"));
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "ok" } });
+  add(list, "t2", K.USER_MESSAGE, { view: { text: "Run the formatter, then stop." } });
+  add(list, "t2", K.NOTICE, hook("PostToolUse:Edit", ["PostToolUse", "success", "0"], "formatted 3 files\n"));
+  add(list, "t2", K.NOTICE, hook("PreToolUse:Bash", ["PreToolUse", "error", "2"], "blocked: rm -rf is not allowed here\nhint: ask the user first\n", "error"));
+  add(list, "t2", K.NOTICE, hook("Stop:session", ["Stop", "unknown", ""], ""));
+  add(list, "t2", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Done." } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
+/** A running turn that has produced nothing yet: queued, or requesting with the thinking tokens so far. */
+export function liveTurnScenario(activity: string, thinkingTokens: number): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Summarise the guard change." } });
+  const running = { ...SESSIONS[0], activity, activityThinkingTokens: BigInt(thinkingTokens) };
+  return { entries: list, openItemIds: [], pending: [], sessions: [running, SESSIONS[1]] as never };
+}

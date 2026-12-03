@@ -1,12 +1,17 @@
 import { memo } from "react";
 import type { PendingInteractionVM, TranscriptItemVM } from "../../../data";
+import { LiveTurnRow } from "./rows/LiveTurnRow";
 import { AssistantRow, ReasoningRow, UserRow } from "./rows/MessageRows";
 import { NoticeRow, PlanRow, QuietRow } from "./rows/OtherRows";
 import { PendingApproval } from "./rows/PendingApproval";
 import { WorkGroup } from "./rows/WorkGroup";
 import type { TranscriptRow } from "./turnModel";
 
-export type RenderRow = TranscriptRow | { readonly type: "pending-request"; readonly key: string; readonly request: PendingInteractionVM };
+export type RenderRow =
+  | TranscriptRow
+  | { readonly type: "pending-request"; readonly key: string; readonly request: PendingInteractionVM }
+  /** The live state of the running turn: never part of the stored transcript. */
+  | { readonly type: "live-turn"; readonly key: string; readonly label: string; readonly tokens: string };
 
 const sameItems = (a: readonly TranscriptItemVM[], b: readonly TranscriptItemVM[]): boolean => a.length === b.length && a.every((item, i) => item === b[i]);
 
@@ -15,6 +20,7 @@ export function sameRow(a: RenderRow, b: RenderRow): boolean {
   if (a.type !== b.type || a.key !== b.key) return false;
   if (a.type === "work" && b.type === "work") return sameItems(a.items, b.items);
   if (a.type === "pending-request" && b.type === "pending-request") return a.request === b.request;
+  if (a.type === "live-turn" && b.type === "live-turn") return a.label === b.label && a.tokens === b.tokens;
   if ("item" in a && "item" in b) return a.item === b.item;
   return false;
 }
@@ -31,6 +37,8 @@ function RowBody({ row }: { readonly row: RenderRow }) {
       return <WorkGroup groupKey={row.key} items={row.items} />;
     case "pending-request":
       return <PendingApproval request={row.request} />;
+    case "live-turn":
+      return <LiveTurnRow label={row.label} tokens={row.tokens} />;
     case "pending":
       return null;
     case "other":

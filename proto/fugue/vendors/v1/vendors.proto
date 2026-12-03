@@ -124,6 +124,13 @@ message VendorSession {
   // vendor_cannot or stop_unproved, in that order when several apply. Empty
   // when resumable, and always empty for a session that is running.
   string resume_block = 16;
+  // activity is the live state of the running turn: "", queued, requesting or
+  // a vendor status such as compacting (vendor-runtime §5.1.1). It is never
+  // stored, is empty when no turn runs, and is lost when the host restarts.
+  string activity = 17;
+  // activity_thinking_tokens is the thinking-token count of the running turn;
+  // 0 when no turn runs or the vendor reports none. Never stored.
+  int64 activity_thinking_tokens = 18;
 }
 
 message ProbeVendorsRequest {

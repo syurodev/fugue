@@ -118,7 +118,7 @@ func renderControlContent(c transcript.Content) map[string]any {
 	case transcript.QuotaContent:
 		return map[string]any{}
 	case transcript.NoticeContent:
-		return map[string]any{keyText: v.Text}
+		return renderNoticeContent(&v)
 	default:
 		return map[string]any{"unknown": true}
 	}
@@ -137,4 +137,15 @@ func renderTime(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+func renderNoticeContent(v *transcript.NoticeContent) map[string]any {
+	out := map[string]any{keyText: v.Text}
+	if v.Hook != "" {
+		out["hook"], out["event"], out["outcome"] = v.Hook, v.Event, v.Outcome
+	}
+	if v.ExitCode != nil {
+		out["exit_code"] = *v.ExitCode
+	}
+	return out
 }

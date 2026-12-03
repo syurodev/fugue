@@ -4,9 +4,113 @@
  "summary": {
   "partials": 21,
   "nested": 0,
-  "notices": 0
+  "notices": 4
  },
  "steps": [
+  {
+   "line": 5,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0005",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0010",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 6,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0007",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0011",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 7,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0009",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0012",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 8,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0003",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0013",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 9,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 10,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
   {
    "line": 11,
    "op": "init",
@@ -21,6 +125,22 @@
      "clear",
      "compact"
     ]
+   }
+  },
+  {
+   "line": 12,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 13,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {
@@ -101,6 +221,14 @@
    }
   },
   {
+   "line": 27,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
    "line": 28,
    "op": "update",
    "before": {
@@ -136,6 +264,30 @@
     "raw": "uuid-0026",
     "revision": 1,
     "turn": "turn-1"
+   }
+  },
+  {
+   "line": 30,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 31,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 32,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {

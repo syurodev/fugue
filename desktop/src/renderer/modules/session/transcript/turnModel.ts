@@ -4,6 +4,7 @@
 
 import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
+import { isHookNotice } from "./hookModel";
 import { formatDuration, inspectRow, type RowVerb, summaryLabel } from "./rowSpec";
 
 const WORK_KINDS: ReadonlySet<string> = new Set(["tool_call", "file_change", "subagent", "command"]);
@@ -30,7 +31,7 @@ export function buildRows(items: readonly TranscriptItemVM[]): TranscriptRow[] {
   };
   for (const item of items) {
     // An approval or question that waits for the user is a work row too (a warning row in the group).
-    const work = WORK_KINDS.has(item.kind);
+    const work = WORK_KINDS.has(item.kind) || isHookNotice(item);
     if (work) {
       if (run[0] && run[0].turnId !== item.turnId) flush();
       run.push(item);

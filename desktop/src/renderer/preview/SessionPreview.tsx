@@ -7,7 +7,16 @@ import { HostDataProvider } from "../data";
 import { SessionSlot } from "../modules/session/SessionSlot";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
-import { draftScenario, markdownScenario, SESSION_ID, stressScenario, transcriptScenario, unsupportedNoticeScenario } from "./scenarios";
+import {
+  draftScenario,
+  hooksScenario,
+  liveTurnScenario,
+  markdownScenario,
+  SESSION_ID,
+  stressScenario,
+  transcriptScenario,
+  unsupportedNoticeScenario,
+} from "./scenarios";
 
 declare global {
   interface Window {
@@ -33,7 +42,13 @@ export function SessionPreview() {
               ? markdownScenario()
               : scenario === "unsupported-notice"
                 ? unsupportedNoticeScenario()
-                : transcriptScenario(),
+                : scenario === "hooks"
+                  ? hooksScenario()
+                  : scenario === "live-queued"
+                    ? liveTurnScenario("queued", 0)
+                    : scenario === "live-requesting"
+                      ? liveTurnScenario("requesting", 1284)
+                      : transcriptScenario(),
       ),
     [scenario],
   );

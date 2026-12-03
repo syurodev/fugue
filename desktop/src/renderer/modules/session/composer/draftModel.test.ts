@@ -41,6 +41,8 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   closeReason: "",
   resumable: false,
   resumeBlock: "",
+  activity: "",
+  activityThinkingTokens: 0,
   availablePermissionModes: [],
   createdAt: "",
   updatedAt: "2026-12-01T10:00:00Z",

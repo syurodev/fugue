@@ -136,12 +136,28 @@ type (
 		ScanIncomplete bool `json:",omitempty"`
 	}
 	// NoticeContent contains the Notice protected content described in transcript §3.
-	NoticeContent struct{ Text string }
+	// A hook notice (code "hook", transcript TR-06 v0.5) also carries the hook's
+	// name, event and outcome and its exit code, with the hook's output in Text;
+	// the fields are omitted for every other notice, so those stay serialized as
+	// before.
+	NoticeContent struct {
+		Text     string
+		Hook     string `json:",omitempty"`
+		Event    string `json:",omitempty"`
+		Outcome  string `json:",omitempty"`
+		ExitCode *int   `json:",omitempty"`
+	}
 )
 
 // NoticePossibleSecret is the notice code of the end-of-turn secret scan
 // (git-guard §3.3).
 const NoticePossibleSecret = "possible_secret"
+
+// NoticeHook is the notice code of a vendor hook run (transcript TR-06 v0.5).
+const NoticeHook = "hook"
+
+// HookOutcomeUnknown is the outcome of a hook that started and never answered.
+const HookOutcomeUnknown = "unknown"
 
 // Turn diff statuses (git-guard §3.2).
 const (
