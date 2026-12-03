@@ -73,6 +73,8 @@ for (const mode of ["light", "dark"] as const) {
       await menu.getByPlaceholder("Search models").fill("");
       await expect(menu.getByRole("button", { name: /claude-sonnet-4-6/ }).last()).toHaveAttribute("aria-pressed", "true");
       await settled(page.locator('[role="dialog"]'));
+      // One Default row per vendor: Claude's own "Default (recommended)" entry is not listed again.
+      await expect(menu.getByRole("button", { name: /Default \(recommended\)/ })).toHaveCount(0);
       await shot(page, `da-e24-model-menu-${mode}-${zoom}`);
       // Picking a model of another vendor sets vendor and model on the chip.
       await menu.getByRole("button", { name: "gpt-5.2-codex", exact: true }).click();
