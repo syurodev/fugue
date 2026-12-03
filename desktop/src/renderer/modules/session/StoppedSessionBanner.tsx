@@ -4,25 +4,31 @@ import { useFailureActions, type VendorSessionVM } from "../../data";
 import { stoppedSessionNotice } from "./stoppedSession";
 
 export interface StoppedSessionBannerProps {
-  readonly session: Pick<VendorSessionVM, "sessionId" | "state" | "closeReason" | "resumable">;
+  readonly session: Pick<VendorSessionVM, "sessionId" | "state" | "closeReason" | "resumable" | "resumeBlock">;
   /** Opens a new session in the same workspace, root, vendor and model. */
   readonly onNewSession: () => void;
   readonly disabled?: boolean;
   readonly onResumed?: () => void;
+  readonly onClosed?: () => void;
 }
 
 /**
  * The card of a session whose process has stopped, `detached` or `closed` (desktop-app §6,
- * vendor-runtime §10.1): why it stopped, Resume when the host says it can, and New session.
+ * vendor-runtime §10.1): why it stopped, Resume when the host says it can, New session, and Close for a detached one.
  * Nothing resumes by itself; only the button does.
  */
-export function StoppedSessionBanner({ session, onNewSession, disabled = false, onResumed }: StoppedSessionBannerProps) {
-  const { busy, error, resumeSession } = useFailureActions();
+export function StoppedSessionBanner({ session, onNewSession, disabled = false, onResumed, onClosed }: StoppedSessionBannerProps) {
+  const { busy, error, resumeSession, closeSession } = useFailureActions();
   const notice = stoppedSessionNotice(session);
 
   const handleResume = async () => {
     const ok = await resumeSession(session.sessionId);
     if (ok) onResumed?.();
+  };
+
+  const handleClose = async () => {
+    const ok = await closeSession(session.sessionId);
+    if (ok) onClosed?.();
   };
 
   return (
@@ -56,6 +62,11 @@ export function StoppedSessionBanner({ session, onNewSession, disabled = false, 
             >
               New session
             </Button>
+            {session.state === "detached" ? (
+              <Button size="sm" variant="danger" disabled={disabled || busy} data-testid="stopped-close-btn" onClick={() => void handleClose()}>
+                Close
+              </Button>
+            ) : null}
           </div>
         </div>
       </PanelCard>

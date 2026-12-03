@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -72,10 +73,13 @@ func playFakeVendorCLI(args []string) bool {
 }
 
 const (
-	fakeCLIVersion     = "2.1.319"
-	fakeCodexVersion   = "codex-cli 0.167.0"
-	fakeAgyVersion     = "1.5.10"
-	fakeCLIHold        = "hold-turn"
+	fakeCLIVersion   = "2.1.319"
+	fakeCodexVersion = "codex-cli 0.167.0"
+	fakeAgyVersion   = "1.5.10"
+	fakeCLIHold      = "hold-turn"
+	// fakeRejectResumeID makes the fake CLI refuse its handshake with fakeVendorMarker.
+	fakeRejectResumeID = "7a1b2c3d-0000-4000-8000-00000000dead"
+	fakeVendorMarker   = "UNTRUSTED-VENDOR-TEXT"
 	fakeCLISession     = `"session_id":"9b2e4f10-5c1d-4e8a-9f3b-2d7c6a1e0b55"`
 	fakeCodexThreadID  = "9b2e4f10-5c1d-4e8a-9f3b-2d7c6a1e0b55"
 	fakeCodexStdinFile = ".codex-stdin.jsonl"
@@ -85,6 +89,14 @@ const (
 // runFakeCLISession speaks the stream-json subset the adapter needs: init,
 // a completed turn per message, a held turn for fakeCLIHold, and interrupt.
 func runFakeCLISession() {
+	if slices.Contains(os.Args, fakeRejectResumeID) {
+		// A vendor that refuses the initialize request with text of its own.
+		writeFakeCLI(`{"type":"control_response","response":{"subtype":"error","request_id":"r","error":"` + fakeVendorMarker + `"}}` + "\n")
+		drain := bufio.NewScanner(os.Stdin)
+		for drain.Scan() {
+		}
+		return
+	}
 	writeFakeCLI(`{"type":"system","subtype":"init",` + fakeCLISession + `,"tools":[],"claude_code_version":"` + fakeCLIVersion +
 		`","model":"m","permissionMode":"default","slash_commands":[],"terminal_slash_commands":[]}` + "\n")
 	lines := bufio.NewScanner(os.Stdin)

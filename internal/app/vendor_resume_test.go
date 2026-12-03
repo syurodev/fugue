@@ -192,6 +192,7 @@ func TestResumeRefusalsKeepTheSessionAndSpawnNothing(t *testing.T) {
 		handle  string
 		prep    func(*testing.T, *resumeFixture)
 		want    string
+		code    errcode.Code
 	}{
 		{name: "no resume id", state: vendorstore.StateClosed, proof: vendorstore.StopProved, handle: "", want: "has not reported a session id"},
 		{
@@ -206,7 +207,7 @@ func TestResumeRefusalsKeepTheSessionAndSpawnNothing(t *testing.T) {
 		{
 			name: "vault locked", state: vendorstore.StateClosed, proof: vendorstore.StopProved, handle: testResumeHandleUUID,
 			prep: func(_ *testing.T, f *resumeFixture) { f.vault.Lock() },
-			want: "vault must be unlocked",
+			want: "the vault is locked", code: errcode.VendorVaultLocked,
 		},
 	}
 	for _, test := range tests {
@@ -216,7 +217,7 @@ func TestResumeRefusalsKeepTheSessionAndSpawnNothing(t *testing.T) {
 			if adapter == nil {
 				adapter = withTestAdapter(newActorTestSession())
 			}
-			requireResumeRefused(t, adapter, test.state, test.proof, test.handle, test.prep, test.want)
+			requireResumeRefused(t, adapter, test.state, test.proof, test.handle, test.prep, test.want, test.code)
 		})
 	}
 }
@@ -246,23 +247,51 @@ func TestResumeRefusedWhenTheHostIsFull(t *testing.T) {
 	mustCloseActorSessions(t, manager)
 }
 
-func TestResumableFollowsHandleCapabilityAndStopProof(t *testing.T) {
+func TestResumableAndResumeBlockFollowHandleCapabilityAndStopProof(t *testing.T) {
 	t.Parallel()
 	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	closed := func(vendorName, proof, handle string) vendorstore.Session {
+		return vendorstore.Session{Vendor: vendorName, State: vendorstore.StateClosed, StopProof: proof, ResumeHandle: handle}
+	}
 	for _, test := range []struct {
-		name string
-		info vendorstore.Session
-		want bool
+		name  string
+		info  vendorstore.Session
+		want  bool
+		block string
 	}{
-		{"closed with handle and proof", vendorstore.Session{Vendor: testVendorName, State: vendorstore.StateClosed, StopProof: vendorstore.StopProved, ResumeHandle: "h"}, true},
-		{"detached with handle", vendorstore.Session{Vendor: testVendorName, State: vendorstore.StateDetached, ResumeHandle: "h"}, true},
-		{"no handle", vendorstore.Session{Vendor: testVendorName, State: vendorstore.StateClosed, StopProof: vendorstore.StopProved}, false},
-		{"unknown proof", vendorstore.Session{Vendor: testVendorName, State: vendorstore.StateClosed, StopProof: vendorstore.StopUnknown, ResumeHandle: "h"}, false},
-		{"unsupported vendor", vendorstore.Session{Vendor: "nobody", State: vendorstore.StateClosed, StopProof: vendorstore.StopProved, ResumeHandle: "h"}, false},
+		{"closed with handle and proof", closed(testVendorName, vendorstore.StopProved, "h"), true, ""},
+		{"detached with handle", vendorstore.Session{Vendor: testVendorName, State: vendorstore.StateDetached, ResumeHandle: "h"}, true, ""},
+		{"no handle", closed(testVendorName, vendorstore.StopProved, ""), false, resumeBlockNoHandle},
+		{"unsupported vendor", closed("nobody", vendorstore.StopProved, "h"), false, resumeBlockVendorCannot},
+		{"unknown proof", closed(testVendorName, vendorstore.StopUnknown, "h"), false, resumeBlockStopUnproved},
+		{"no handle wins over the other two", closed("nobody", vendorstore.StopUnknown, ""), false, resumeBlockNoHandle},
+		{"vendor wins over the proof", closed("nobody", vendorstore.StopUnknown, "h"), false, resumeBlockVendorCannot},
+		{"a running session has no block", vendorstore.Session{Vendor: testVendorName, State: vendorstore.StateReady}, false, ""},
 	} {
 		if got := f.manager.Resumable(t.Context(), &test.info); got != test.want {
 			t.Errorf("%s: Resumable = %v, want %v", test.name, got, test.want)
 		}
+		if got := f.manager.ResumeBlock(t.Context(), &test.info); got != test.block {
+			t.Errorf("%s: ResumeBlock = %q, want %q", test.name, got, test.block)
+		}
+	}
+}
+
+// Vendor text from a failed start never reaches the wire; the refusals of
+// vendor-runtime §10.1 keep their fixed messages.
+func TestServiceResumeStartFailureHidesVendorText(t *testing.T) {
+	t.Parallel()
+	f := newClosedServiceFixture(t)
+	f.seedClosed(t, "reject-start", string(vendor.CloseUserRequest), vendorstore.StopProved, fakeRejectResumeID)
+	_, err := f.svc.Resume(t.Context(), testAppPrincipal, &ResumeVendorSession{CommandID: "r-reject", SessionID: "reject-start"})
+	if err == nil {
+		t.Fatal("Resume succeeded against a vendor that rejects the handshake")
+	}
+	if strings.Contains(err.Error(), fakeVendorMarker) {
+		t.Fatalf("vendor text reached the caller: %v", err)
+	}
+	if got := f.listed(t, "reject-start"); got.State != vendorstore.StateClosed {
+		t.Errorf("a failed resume left state %q, want closed", got.State)
 	}
 }
 
@@ -310,14 +339,15 @@ func TestListShowsCloseReasonAndResumableAndResumeContinuesTheSession(t *testing
 		id        string
 		reason    string
 		resumable bool
+		block     string
 	}{
-		{"closed-ok", string(vendor.CloseVendorExit), true},
-		{"closed-no-id", "user_request", false},
-		{"closed-unknown", "host_stop", false},
+		{"closed-ok", string(vendor.CloseVendorExit), true, ""},
+		{"closed-no-id", "user_request", false, resumeBlockNoHandle},
+		{"closed-unknown", "host_stop", false, resumeBlockStopUnproved},
 	} {
 		got := f.listed(t, want.id)
-		if got.CloseReason != want.reason || got.Resumable != want.resumable {
-			t.Errorf("%s: close_reason=%q resumable=%v, want %q %v", want.id, got.CloseReason, got.Resumable, want.reason, want.resumable)
+		if got.CloseReason != want.reason || got.Resumable != want.resumable || got.ResumeBlock != want.block {
+			t.Errorf("%s: close_reason=%q resumable=%v resume_block=%q, want %q %v %q", want.id, got.CloseReason, got.Resumable, got.ResumeBlock, want.reason, want.resumable, want.block)
 		}
 	}
 	view, err := f.svc.Resume(t.Context(), testAppPrincipal, &ResumeVendorSession{CommandID: "resume-closed", SessionID: "closed-ok"})
@@ -371,8 +401,11 @@ func TestServiceResumeRefusesAMissingWorkingDirectory(t *testing.T) {
 	}
 }
 
-func requireResumeRefused(t *testing.T, adapter func(chan *vendor.StartSpec) vendor.Adapter, state, proof, handle string, prep func(*testing.T, *resumeFixture), want string) {
+func requireResumeRefused(t *testing.T, adapter func(chan *vendor.StartSpec) vendor.Adapter, state, proof, handle string, prep func(*testing.T, *resumeFixture), want string, code errcode.Code) {
 	t.Helper()
+	if code == "" {
+		code = errcode.VendorSessionState
+	}
 	f := newResumeFixture(t, adapter)
 	f.seed(t, state, string(vendor.CloseUserRequest), proof, handle)
 	if prep != nil {
@@ -383,8 +416,8 @@ func requireResumeRefused(t *testing.T, adapter func(chan *vendor.StartSpec) ven
 		t.Fatal(err)
 	}
 	resumeErr := f.resume(t.Context())
-	if errcode.CodeOf(resumeErr) != errcode.FailedPrecondition || !strings.Contains(resumeErr.Error(), want) {
-		t.Fatalf("Resume error = %v, want failed_precondition mentioning %q", resumeErr, want)
+	if errcode.CodeOf(resumeErr) != code || !strings.Contains(resumeErr.Error(), want) {
+		t.Fatalf("Resume error = %v, want %s mentioning %q", resumeErr, code, want)
 	}
 	after, err := f.store.Snapshot(t.Context(), resumeClosedID)
 	if err != nil {

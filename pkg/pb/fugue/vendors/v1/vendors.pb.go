@@ -619,7 +619,11 @@ type VendorSession struct {
 	// resumable is the host's reading of the stored resume id, the vendor's
 	// resume capability and the stop proof (vendor-runtime §10.1). Clients use it
 	// only to show the Resume button; ResumeSession checks every condition again.
-	Resumable     bool `protobuf:"varint,15,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	Resumable bool `protobuf:"varint,15,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	// resume_block says why a stopped session cannot resume: no_handle,
+	// vendor_cannot or stop_unproved, in that order when several apply. Empty
+	// when resumable, and always empty for a session that is running.
+	ResumeBlock   string `protobuf:"bytes,16,opt,name=resume_block,json=resumeBlock,proto3" json:"resume_block,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -757,6 +761,13 @@ func (x *VendorSession) GetResumable() bool {
 		return x.Resumable
 	}
 	return false
+}
+
+func (x *VendorSession) GetResumeBlock() string {
+	if x != nil {
+		return x.ResumeBlock
+	}
+	return ""
 }
 
 type ProbeVendorsRequest struct {
@@ -2247,7 +2258,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
 	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\x12'\n" +
-	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xa9\x04\n" +
+	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xcc\x04\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -2267,7 +2278,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x17pending_permission_mode\x18\f \x01(\tR\x15pendingPermissionMode\x12<\n" +
 	"\x1aavailable_permission_modes\x18\r \x03(\tR\x18availablePermissionModes\x12!\n" +
 	"\fclose_reason\x18\x0e \x01(\tR\vcloseReason\x12\x1c\n" +
-	"\tresumable\x18\x0f \x01(\bR\tresumable\"I\n" +
+	"\tresumable\x18\x0f \x01(\bR\tresumable\x12!\n" +
+	"\fresume_block\x18\x10 \x01(\tR\vresumeBlock\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

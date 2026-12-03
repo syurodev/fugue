@@ -67,6 +67,8 @@ export interface VendorSessionVM {
   readonly closeReason: string;
   /** The host's reading of whether Resume can work (a vendor id, resume support, a proved stop). */
   readonly resumable: boolean;
+  /** Why a stopped session cannot resume: `no_handle`, `vendor_cannot`, `stop_unproved`, or empty. */
+  readonly resumeBlock: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

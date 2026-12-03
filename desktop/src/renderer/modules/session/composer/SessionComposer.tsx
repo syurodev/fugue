@@ -55,7 +55,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       streaming={STREAMING_STATES.has(state)}
       sending={send.isPending}
       disabled={closed}
-      error={closed ? lockedComposerText(session?.resumable ?? false) : error}
+      error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
       onTextKeyDown={(event) => {
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;

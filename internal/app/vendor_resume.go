@@ -17,45 +17,71 @@ const (
 	msgResumeCwdMissing  = "the working directory of this session no longer exists; restore it or start a new session"
 )
 
-// resumeBlock returns the reason a stored session cannot continue in a new
-// process, judged from its record and its vendor's capability alone: an id to
-// resume, a vendor that can, and a previous process known to be stopped. The
-// Resumable flag and Resume both use it, so the button and the refusal agree
-// (vendor-runtime §10.1).
-func (m *VendorSessions) resumeBlock(ctx context.Context, info *vendorstore.Session) error {
+// Resume block codes, in the order the host reports them when several
+// conditions are missing (host-api v0.29 resume_block).
+const (
+	resumeBlockNoHandle     = "no_handle"
+	resumeBlockVendorCannot = "vendor_cannot"
+	resumeBlockStopUnproved = "stop_unproved"
+)
+
+// resumeBlockCode names the first reason a stored session cannot continue in
+// a new process, judged from its record and its vendor's capability alone: an
+// id to resume, a vendor that can, and a previous process known to be stopped.
+// Empty means none. The Resumable flag, the resume_block field and Resume all
+// read it, so the button, the explanation and the refusal agree (vendor-runtime §10.1).
+func (m *VendorSessions) resumeBlockCode(ctx context.Context, info *vendorstore.Session) string {
 	switch {
 	case info.ResumeHandle == "":
-		return errcode.New(errcode.FailedPrecondition, msgResumeNoHandle)
+		return resumeBlockNoHandle
 	case !m.vendorSupportsResume(ctx, info.Vendor):
-		return errcode.New(errcode.FailedPrecondition, msgResumeNoVendorCap)
+		return resumeBlockVendorCannot
 	case info.StopProof == vendorstore.StopUnknown:
-		return errcode.New(errcode.FailedPrecondition, msgResumeProofUnk)
+		return resumeBlockStopUnproved
 	}
-	return nil
+	return ""
+}
+
+// resumeBlockError is the refusal for a block code. It is the session-state
+// code with fixed text, never text from a vendor.
+func resumeBlockError(code string) error {
+	switch code {
+	case "":
+		return nil
+	case resumeBlockNoHandle:
+		return errcode.New(errcode.VendorSessionState, msgResumeNoHandle)
+	case resumeBlockVendorCannot:
+		return errcode.New(errcode.VendorSessionState, msgResumeNoVendorCap)
+	default:
+		return errcode.New(errcode.VendorSessionState, msgResumeProofUnk)
+	}
 }
 
 // Resumable reports whether the host could resume the session now, apart from
 // the vault, the working directory and the session cap, which only the call checks.
 func (m *VendorSessions) Resumable(ctx context.Context, info *vendorstore.Session) bool {
-	return m.resumeBlock(ctx, info) == nil
+	return m.resumeBlockCode(ctx, info) == ""
+}
+
+// ResumeBlock is the resume_block of a session: empty unless it is stopped and
+// cannot resume.
+func (m *VendorSessions) ResumeBlock(ctx context.Context, info *vendorstore.Session) string {
+	if !isStoppedState(info.State) {
+		return ""
+	}
+	return m.resumeBlockCode(ctx, info)
+}
+
+func isStoppedState(state string) bool {
+	return state == vendorstore.StateDetached || state == vendorstore.StateClosed
 }
 
 // resumeRefusal adds the state check: only a stopped session resumes.
 func (m *VendorSessions) resumeRefusal(ctx context.Context, info *vendorstore.Session) error {
-	if info.State != vendorstore.StateDetached && info.State != vendorstore.StateClosed {
-		return errcode.New(errcode.FailedPrecondition, msgResumeNotStopped)
+	if !isStoppedState(info.State) {
+		return errcode.New(errcode.VendorSessionState, msgResumeNotStopped)
 	}
-	return m.resumeBlock(ctx, info)
-}
-
-// publicResumeError keeps the fixed message of a refusal on the wire as the
-// session-state code, which Connect reports as FailedPrecondition.
-func publicResumeError(err error) error {
-	if errcode.CodeOf(err) == errcode.FailedPrecondition {
-		_, msg := errcode.Expose(err)
-		return errcode.New(errcode.VendorSessionState, msg)
-	}
-	return publicVendorError(err)
+	return resumeBlockError(m.resumeBlockCode(ctx, info))
 }
 
 // resumeCwdError turns a missing workspace root into the resume refusal.

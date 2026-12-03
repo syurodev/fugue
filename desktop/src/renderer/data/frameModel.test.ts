@@ -18,6 +18,7 @@ const session = (id: string, over: Partial<VendorSessionVM> = {}): VendorSession
   pendingPermissionMode: "",
   closeReason: "",
   resumable: false,
+  resumeBlock: "",
   availablePermissionModes: [],
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",

@@ -79,6 +79,9 @@ type VendorSessionView struct {
 	// Resumable is the host's reading of the stored id, the vendor's resume
 	// capability and the stop proof; the call still checks everything.
 	Resumable bool `json:"resumable,omitempty"`
+	// ResumeBlock says why a stopped session cannot resume: no_handle,
+	// vendor_cannot or stop_unproved; empty otherwise.
+	ResumeBlock string `json:"resume_block,omitempty"`
 }
 
 // VendorProbeView is one probe result without path or credential material.
@@ -239,7 +242,7 @@ func (s *VendorService) Resume(ctx context.Context, principal string, cmd *Resum
 			return VendorSessionView{}, errcode.New(errcode.VendorSessionState, "vendor session operation failed")
 		}
 		if refusal := s.sessions.resumeRefusal(opCtx, &info); refusal != nil {
-			return VendorSessionView{}, publicResumeError(refusal)
+			return VendorSessionView{}, refusal
 		}
 		spec, _, err := s.spawnSpec(opCtx, info.WorkspaceID, info.WorkspaceRoot, cmd.Profile)
 		if err != nil {
@@ -248,7 +251,7 @@ func (s *VendorService) Resume(ctx context.Context, principal string, cmd *Resum
 		spec.SessionID = cmd.SessionID
 		s.applyAccountHome(&info, spec)
 		if err := s.spawn(spec, info.Role, func() error { return s.sessions.Resume(opCtx, cmd.SessionID, spec) }); err != nil {
-			return VendorSessionView{}, publicResumeError(err)
+			return VendorSessionView{}, publicVendorError(err)
 		}
 		s.notifySessionResumed(opCtx, cmd.SessionID)
 		return s.view(opCtx, cmd.SessionID)
@@ -384,6 +387,7 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 	for i := range sessions {
 		view := vendorSessionView(&sessions[i])
 		view.Resumable = s.sessions.Resumable(ctx, &sessions[i])
+		view.ResumeBlock = s.sessions.ResumeBlock(ctx, &sessions[i])
 		view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
 		out = append(out, view)
 	}
@@ -453,6 +457,7 @@ func (s *VendorService) view(ctx context.Context, sessionID string) (VendorSessi
 	}
 	view := vendorSessionView(&info)
 	view.Resumable = s.sessions.Resumable(ctx, &info)
+	view.ResumeBlock = s.sessions.ResumeBlock(ctx, &info)
 	view.AvailablePermissionModes = s.sessions.availablePermissionModes(sessionID)
 	return view, nil
 }

@@ -40,6 +40,7 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   pendingPermissionMode: "",
   closeReason: "",
   resumable: false,
+  resumeBlock: "",
   availablePermissionModes: [],
   createdAt: "",
   updatedAt: "2026-12-01T10:00:00Z",

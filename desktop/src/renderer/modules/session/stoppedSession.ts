@@ -15,6 +15,8 @@ export interface StoppedSessionInput {
   /** The host's `close_reason`; empty for a detached session. */
   readonly closeReason: string;
   readonly resumable: boolean;
+  /** The host's `resume_block`: why it cannot resume. */
+  readonly resumeBlock: string;
 }
 
 export interface StoppedSessionNotice {
@@ -34,23 +36,31 @@ const CLOSE_REASONS: Readonly<Record<string, string>> = {
 
 const NEXT_RESUMABLE = "Resume continues the same conversation with the vendor's own resume. No earlier turn runs again.";
 
-// The host's `resumable` flag does not say which of its conditions failed, so
-// the text names the two a user can act on (the vendor has not reported a
-// session id, or the previous process may still be running) without claiming one.
-const NEXT_BLOCKED =
-  "It cannot be resumed: the vendor has not reported a session id for it, or its previous process may still be running. Restart the Fugue host if you expect the second, otherwise start a new session.";
+const NEXT_BLOCKED: Readonly<Record<string, string>> = {
+  no_handle: "The vendor has not reported a session id for this session, so it cannot be resumed. Start a new session.",
+  vendor_cannot: "This vendor cannot resume a session. Start a new session.",
+  stop_unproved: "The previous process may still be running on this conversation. Restart the Fugue host, then Resume.",
+};
+const NEXT_BLOCKED_OTHER = "This session cannot be resumed. Start a new session.";
 
-/** The banner text of a stopped session. */
-export function stoppedSessionNotice({ state, closeReason, resumable }: StoppedSessionInput): StoppedSessionNotice {
+const LOCKED_BLOCKED: Readonly<Record<string, string>> = {
+  no_handle: "This session cannot continue: the vendor reported no session id. Start a new session above.",
+  vendor_cannot: "This session cannot continue: this vendor cannot resume. Start a new session above.",
+  stop_unproved: "Restart the Fugue host, then resume this session above.",
+};
+
+/** The banner text of a stopped session. Only fixed text: the host's codes pick it, nothing they carry is shown. */
+export function stoppedSessionNotice({ state, closeReason, resumable, resumeBlock }: StoppedSessionInput): StoppedSessionNotice {
   const closed = state === "closed";
   return {
     title: closed ? "Session closed" : "Session detached",
     reason: closed ? (CLOSE_REASONS[closeReason] ?? "This session is closed.") : "The host restarted while this session ran.",
-    next: resumable ? NEXT_RESUMABLE : NEXT_BLOCKED,
+    next: resumable ? NEXT_RESUMABLE : (NEXT_BLOCKED[resumeBlock] ?? NEXT_BLOCKED_OTHER),
   };
 }
 
 /** The line above a locked composer: it points at the way out instead of ending there. */
-export function lockedComposerText(resumable: boolean): string {
-  return resumable ? "Resume this session above to keep writing." : "This session cannot continue. Start a new session above.";
+export function lockedComposerText(resumable: boolean, resumeBlock: string): string {
+  if (resumable) return "Resume this session above to keep writing.";
+  return LOCKED_BLOCKED[resumeBlock] ?? "This session cannot continue. Start a new session above.";
 }

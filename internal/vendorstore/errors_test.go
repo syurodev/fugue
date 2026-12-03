@@ -225,8 +225,14 @@ func TestClosedSessionReopensOnlyThroughTheResumeEvent(t *testing.T) {
 	if _, err = s.Append(t.Context(), "s", 2, &Event{Type: VendorSessionStateChanged, State: StateReady}); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("a state change other than the resume reached a closed session: %v", err)
 	}
-	if _, err = s.db.ExecContext(t.Context(), `UPDATE vendor_sessions SET payload_bytes = payload_bytes + 1 WHERE session_id='s'`); err == nil {
-		t.Fatal("a direct write reached a closed row")
+	for _, change := range []string{
+		`UPDATE vendor_sessions SET payload_bytes = payload_bytes + 1 WHERE session_id='s'`,
+		`UPDATE vendor_sessions SET resume_handle = 'hijacked', last_sequence = last_sequence + 1 WHERE session_id='s'`,
+		`UPDATE vendor_sessions SET close_reason = 'x', last_sequence = last_sequence + 1 WHERE session_id='s'`,
+	} {
+		if _, err = s.db.ExecContext(t.Context(), change); err == nil {
+			t.Fatalf("a direct write (%s) reached a closed row", change)
+		}
 	}
 	_, err = s.Append(t.Context(), "s", 2, &Event{Type: VendorSessionStateChanged, State: StateStarting, ProcessPID: 4242, ProcessStartToken: "t"})
 	requireNoError(t, err)

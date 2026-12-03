@@ -32,9 +32,9 @@ const SAMPLE_UNKNOWN_TASK: UnknownTaskVM = {
   failureCode: "commit_unknown",
 };
 
-const SAMPLE_DETACHED = { sessionId: "sess-detached-1", state: "detached", closeReason: "", resumable: true } as const;
-const SAMPLE_CLOSED = { sessionId: "sess-closed-1", state: "closed", closeReason: "vendor_exit", resumable: true } as const;
-const SAMPLE_CLOSED_BLOCKED = { sessionId: "sess-closed-2", state: "closed", closeReason: "user_request", resumable: false } as const;
+const SAMPLE_DETACHED = { sessionId: "sess-detached-1", state: "detached", closeReason: "", resumable: true, resumeBlock: "" } as const;
+const SAMPLE_CLOSED = { sessionId: "sess-closed-1", state: "closed", closeReason: "vendor_exit", resumable: true, resumeBlock: "" } as const;
+const SAMPLE_CLOSED_BLOCKED = { sessionId: "sess-closed-2", state: "closed", closeReason: "user_request", resumable: false, resumeBlock: "no_handle" } as const;
 
 const SAMPLE_PAUSED_ACCOUNT: PausedAccountVM = {
   vendor: "claude",

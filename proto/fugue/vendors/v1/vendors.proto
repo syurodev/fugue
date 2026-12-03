@@ -120,6 +120,10 @@ message VendorSession {
   // resume capability and the stop proof (vendor-runtime §10.1). Clients use it
   // only to show the Resume button; ResumeSession checks every condition again.
   bool resumable = 15;
+  // resume_block says why a stopped session cannot resume: no_handle,
+  // vendor_cannot or stop_unproved, in that order when several apply. Empty
+  // when resumable, and always empty for a session that is running.
+  string resume_block = 16;
 }
 
 message ProbeVendorsRequest {

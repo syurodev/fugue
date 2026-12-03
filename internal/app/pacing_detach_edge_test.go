@@ -142,8 +142,8 @@ func runDetachUnprovedCase(t *testing.T, name string, proof process.StopProof, c
 	if snap.State != vendorstore.StateClosed || snap.StopProof != vendorstore.StopUnknown {
 		t.Fatalf("session state/proof = (%s, %s), want (%s, %s)", snap.State, snap.StopProof, vendorstore.StateClosed, vendorstore.StopUnknown)
 	}
-	if resErr := m.Resume(ctx, sessID, &vendor.StartSpec{SessionID: sessID}); errcode.CodeOf(resErr) != errcode.FailedPrecondition {
-		t.Fatalf("Resume error = %v, want failed_precondition", resErr)
+	if resErr := m.Resume(ctx, sessID, &vendor.StartSpec{SessionID: sessID}); errcode.CodeOf(resErr) != errcode.VendorSessionState {
+		t.Fatalf("Resume error = %v, want vendor.session_state", resErr)
 	}
 	verifyWakeSkipsClosedSession(ctx, t, f, name, sessID)
 	mustCloseActorSessions(t, m)

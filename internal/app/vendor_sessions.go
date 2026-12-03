@@ -257,7 +257,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 		return errcode.New(errcode.InvalidArgument, "resume session identity is required")
 	}
 	if m.deps.Vault.Snapshot().State != vault.StateUnlocked {
-		return errcode.New(errcode.FailedPrecondition, "vault must be unlocked to resume a vendor session")
+		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
 	}
 	info, err := m.deps.Store.Snapshot(ctx, sessionID)
 	if err != nil {

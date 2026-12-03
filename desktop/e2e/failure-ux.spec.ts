@@ -44,7 +44,7 @@ test.describe("Failure UX (FUG-149, DA-E05)", () => {
     await expect(page.getByTestId("failure-last-action")).toHaveText("action:open_accounts");
   });
 
-  test("detached session card supports Resume and New session", async ({ page }) => {
+  test("detached session card supports Resume, New session and Close", async ({ page }) => {
     await page.goto(`${server.url}/?failure-preview&scenario=detached`);
     await expect(page.getByTestId("stopped-session-banner")).toContainText("Session detached");
 
@@ -53,11 +53,15 @@ test.describe("Failure UX (FUG-149, DA-E05)", () => {
 
     await page.getByTestId("stopped-resume-btn").click();
     await expect(page.getByTestId("detached-resolved")).toHaveText("resumed:sess-detached-1");
+
+    await page.getByTestId("stopped-close-btn").click();
+    await expect(page.getByTestId("detached-resolved")).toHaveText("closed:sess-detached-1");
   });
 
   test("closed session card names why it closed and offers Resume and New session", async ({ page }) => {
     await page.goto(`${server.url}/?failure-preview&scenario=closed`);
     await expect(page.getByTestId("stopped-session-reason")).toHaveText("The vendor process exited on its own.");
+    await expect(page.getByTestId("stopped-close-btn")).toHaveCount(0);
     await page.getByTestId("stopped-resume-btn").click();
     await expect(page.getByTestId("detached-resolved")).toHaveText("resumed:sess-closed-1");
   });
@@ -65,7 +69,10 @@ test.describe("Failure UX (FUG-149, DA-E05)", () => {
   test("a closed session that cannot resume says why and keeps only New session", async ({ page }) => {
     await page.goto(`${server.url}/?failure-preview&scenario=closed-no-resume`);
     await expect(page.getByTestId("stopped-session-reason")).toHaveText("You closed this session.");
-    await expect(page.getByTestId("stopped-session-next")).toContainText("has not reported a session id");
+    await expect(page.getByTestId("stopped-session-next")).toContainText(
+      "has not reported a session id for this session, so it cannot be resumed. Start a new session.",
+    );
+    await expect(page.getByTestId("stopped-close-btn")).toHaveCount(0);
     await expect(page.getByTestId("stopped-resume-btn")).toHaveCount(0);
     await page.getByTestId("stopped-new-session-btn").click();
     await expect(page.getByTestId("detached-resolved")).toHaveText("new-session:sess-closed-2");
