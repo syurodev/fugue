@@ -23,8 +23,8 @@ export function OutputBlock({ code, label, language }: { readonly code: string; 
 export function useFullText(item: TranscriptItemVM): { text: string | undefined; offer: ReactNode } {
   const { sessionId } = useSessionContext();
   const [wanted, setWanted] = useState(false);
-  const { detail, isLoading, error } = useTranscriptItemDetail(sessionId, item, wanted && item.view.truncated);
-  if (!item.view.truncated || detail) return { text: detail?.view.text, offer: null };
+  const { detail, isLoading, error } = useTranscriptItemDetail(sessionId, item, wanted && !item.provisional && item.view.truncated);
+  if (item.provisional || !item.view.truncated || detail) return { text: detail?.view.text, offer: null };
   return {
     text: undefined,
     offer: (

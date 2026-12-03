@@ -6,6 +6,7 @@ import {
   applyPageFailure,
   applySnapshot,
   applyStateEvent,
+  dropState,
   EMPTY_TRANSCRIPT,
   mergeItems,
   type TranscriptSessionState,
@@ -117,6 +118,157 @@ describe("topic events", () => {
     const base = item(2, 1, { view: { ...view("x"), title: "ls", input: "-la", steps: ["a"] } });
     const state = applyDelta(snapshot(1, [base]), 1, { itemId: "item-2", baseRevision: 1, view: view("out") });
     expect(state.items[0]?.streaming).toMatchObject({ text: "out", title: "ls", input: "-la", steps: ["a"] });
+  });
+});
+
+describe("provisional streaming deltas (FUG-165)", () => {
+  const snapshot = (sequence: number, open: TranscriptItemVM[] = [], sessionState = "running") =>
+    applySnapshot(EMPTY_TRANSCRIPT, { sequence, sessionState, contentLocked: false, items: open });
+
+  it("creates a provisional assistant_message at the end when a text delta arrives before the item is stored", () => {
+    let state = snapshot(5, [item(1, 1, { kind: "user_message", turnId: "turn-user", turnOrigin: "fugue", view: view("hi") })]);
+    state = applyDelta(state, 1, { itemId: "msg-1", baseRevision: 0, view: view("Hello") });
+    expect(state.items).toHaveLength(2);
+    expect(state.items[1]).toMatchObject({
+      id: "msg-1",
+      kind: "assistant_message",
+      turnId: "turn-user",
+      turnOrigin: "fugue",
+      provisional: true,
+      revision: 0,
+      streaming: { text: "Hello" },
+    });
+  });
+
+  it("prefers the running turn from snapshot or state event and infers supported non-text kinds", () => {
+    let state = applySnapshot(EMPTY_TRANSCRIPT, {
+      sequence: 5,
+      sessionState: "running",
+      contentLocked: false,
+      turns: [{ turnId: "turn-running", turnOrigin: "vendor", outcome: "", state: "running" }],
+      items: [item(1, 1, { kind: "user_message", turnId: "turn-old", turnOrigin: "fugue" })],
+    });
+    state = applyDelta(state, 1, { itemId: "p-plan", baseRevision: 0, view: { ...view(), steps: ["step 1"] } });
+    state = applyDelta(state, 2, { itemId: "p-diff", baseRevision: 0, view: { ...view(), files: [{ header: "a.ts", added: 1, removed: 0 }] } });
+    state = applyDelta(state, 3, { itemId: "p-tool", baseRevision: 0, view: { ...view(), input: "{}" } });
+    // Empty or ambiguous title-only views are ignored without creating a provisional item.
+    state = applyDelta(state, 4, { itemId: "p-empty", baseRevision: 0, view: view("") });
+    state = applyDelta(state, 5, { itemId: "p-ambig", baseRevision: 0, view: { ...view("x"), title: "ambiguous" } });
+    expect(state.items.map((i) => [i.id, i.kind, i.turnId, i.provisional])).toEqual([
+      ["item-1", "user_message", "turn-old", undefined],
+      ["p-plan", "plan", "turn-running", true],
+      ["p-diff", "file_change", "turn-running", true],
+      ["p-tool", "tool_call", "turn-running", true],
+    ]);
+  });
+
+  it("applies ordered deltas in place without changing earlier item references, and drops stale deltas", () => {
+    const existing = item(1, 1, { kind: "user_message", turnId: "t1" });
+    let state = snapshot(1, [existing]);
+    state = applyDelta(state, 10, { itemId: "msg-1", baseRevision: 1, view: view("one") });
+    const afterFirst = state.items[0];
+    state = applyDelta(state, 11, { itemId: "msg-1", baseRevision: 1, view: view("one two") });
+    expect(state.items[0]).toBe(afterFirst);
+    expect(state.items[1]?.streaming?.text).toBe("one two");
+
+    // Older sequence and older baseRevision are ignored.
+    const olderSeq = applyDelta(state, 9, { itemId: "msg-1", baseRevision: 1, view: view("stale seq") });
+    expect(olderSeq).toBe(state);
+    const olderRev = applyDelta(state, 12, { itemId: "msg-1", baseRevision: 0, view: view("stale rev") });
+    expect(olderRev.items[1]?.streaming?.text).toBe("one two");
+    expect(olderRev.lastDeltaSequence).toBe(12);
+  });
+
+  it("replaces the provisional item when the stored item arrives by event or page without duplicating", () => {
+    let state = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
+    state = applyDelta(state, 1, { itemId: "msg-2", baseRevision: 1, view: view("partial") });
+    expect(ids(state)).toEqual(["item-1", "msg-2"]);
+
+    state = applyItemEvent(state, 2, item(2, 1, { id: "msg-2", turnId: "t1", view: view("final") }));
+    expect(ids(state)).toEqual(["item-1", "msg-2"]);
+    expect(state.items[1]).toMatchObject({ id: "msg-2", revision: 1, view: { text: "final" } });
+    expect(state.items[1]?.provisional).toBeUndefined();
+    expect(state.items[1]?.streaming).toBeUndefined();
+
+    // Also when the stored item arrives via a page read instead of a topic event.
+    let pageState = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
+    pageState = applyDelta(pageState, 1, { itemId: "msg-3", baseRevision: 0, view: view("draft") });
+    pageState = applyPage(pageState, pageState.generation, "newest", {
+      items: [item(1, 1, { kind: "user_message", turnId: "t1" }), item(3, 1, { id: "msg-3", turnId: "t1", view: view("stored") })],
+      hasMore: false,
+    });
+    expect(ids(pageState)).toEqual(["item-1", "msg-3"]);
+    expect(pageState.items[1]?.provisional).toBeUndefined();
+    expect(pageState.items[1]?.streaming).toBeUndefined();
+  });
+
+  it("removes provisional items when the turn ends, fails, is interrupted, or the session closes", () => {
+    const startTurn = () => {
+      let s = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
+      s = applyStateEvent(s, 2, { turnId: "t1", state: "running", waitingReason: "", outcome: "", failureCode: "", stopProof: "", turnOrigin: "fugue" });
+      return applyDelta(s, 1, { itemId: "msg-tmp", baseRevision: 0, view: view("halfway") });
+    };
+
+    const interrupted = applyStateEvent(startTurn(), 3, {
+      turnId: "t1",
+      state: "ready",
+      waitingReason: "",
+      outcome: "interrupted",
+      failureCode: "",
+      stopProof: "",
+      turnOrigin: "fugue",
+    });
+    expect(ids(interrupted)).toEqual(["item-1"]);
+
+    const failed = applyStateEvent(startTurn(), 3, {
+      turnId: "t1",
+      state: "ready",
+      waitingReason: "",
+      outcome: "failed",
+      failureCode: "vendor_failure",
+      stopProof: "",
+      turnOrigin: "fugue",
+    });
+    expect(ids(failed)).toEqual(["item-1"]);
+
+    const endedEmpty = applyStateEvent(startTurn(), 3, {
+      turnId: "t1",
+      state: "ready",
+      waitingReason: "",
+      outcome: "completed",
+      failureCode: "",
+      stopProof: "",
+      turnOrigin: "fugue",
+    });
+    expect(ids(endedEmpty)).toEqual(["item-1"]);
+
+    const closed = applyStateEvent(startTurn(), 3, {
+      turnId: "",
+      state: "closed",
+      waitingReason: "",
+      outcome: "",
+      failureCode: "",
+      stopProof: "proved",
+      turnOrigin: "",
+    });
+    expect(ids(closed)).toEqual(["item-1"]);
+  });
+
+  it("leaves no ghost provisional items across snapshot, dropState, or stale page generation", () => {
+    let state = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
+    state = applyDelta(state, 1, { itemId: "ghost", baseRevision: 0, view: view("ghost text") });
+    expect(ids(state)).toEqual(["item-1", "ghost"]);
+
+    const resynced = applySnapshot(state, { sequence: 10, sessionState: "ready", contentLocked: false, items: [] });
+    expect(ids(resynced)).toEqual([]);
+    expect(resynced.generation).toBe(state.generation + 1);
+
+    const dropped = dropState(state);
+    expect(ids(dropped)).toEqual([]);
+    expect(dropped.generation).toBe(state.generation + 1);
+
+    // A page from the old generation cannot resurrect anything.
+    expect(applyPage(resynced, state.generation, "newest", { items: [item(1)], hasMore: false })).toBe(resynced);
   });
 });
 

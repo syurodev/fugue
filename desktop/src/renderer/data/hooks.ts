@@ -99,6 +99,6 @@ export function useTranscriptItemDetail(
   enabled: boolean,
 ): { detail: TranscriptDetailVM | undefined; isLoading: boolean; error: Error | null } {
   const data = useHostData();
-  const query = useQuery({ ...data.transcripts.detailQuery(sessionId, item), enabled });
+  const query = useQuery({ ...data.transcripts.detailQuery(sessionId, item), enabled: enabled && !item.provisional });
   return { detail: query.data, isLoading: query.isFetching, error: query.error };
 }
