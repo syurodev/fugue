@@ -613,8 +613,15 @@ type VendorSession struct {
 	// offers when the vendor lists them per session (agy); empty means the
 	// capability's whole allowlist.
 	AvailablePermissionModes []string `protobuf:"bytes,13,rep,name=available_permission_modes,json=availablePermissionModes,proto3" json:"available_permission_modes,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// close_reason is what the host recorded when the session closed:
+	// "", user_request, vendor_exit, host_stop or actor_failure.
+	CloseReason string `protobuf:"bytes,14,opt,name=close_reason,json=closeReason,proto3" json:"close_reason,omitempty"`
+	// resumable is the host's reading of the stored resume id, the vendor's
+	// resume capability and the stop proof (vendor-runtime §10.1). Clients use it
+	// only to show the Resume button; ResumeSession checks every condition again.
+	Resumable     bool `protobuf:"varint,15,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VendorSession) Reset() {
@@ -736,6 +743,20 @@ func (x *VendorSession) GetAvailablePermissionModes() []string {
 		return x.AvailablePermissionModes
 	}
 	return nil
+}
+
+func (x *VendorSession) GetCloseReason() string {
+	if x != nil {
+		return x.CloseReason
+	}
+	return ""
+}
+
+func (x *VendorSession) GetResumable() bool {
+	if x != nil {
+		return x.Resumable
+	}
+	return false
 }
 
 type ProbeVendorsRequest struct {
@@ -2226,7 +2247,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
 	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\x12'\n" +
-	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xe8\x03\n" +
+	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xa9\x04\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -2244,7 +2265,9 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	" \x01(\tR\brootName\x12'\n" +
 	"\x0fpermission_mode\x18\v \x01(\tR\x0epermissionMode\x126\n" +
 	"\x17pending_permission_mode\x18\f \x01(\tR\x15pendingPermissionMode\x12<\n" +
-	"\x1aavailable_permission_modes\x18\r \x03(\tR\x18availablePermissionModes\"I\n" +
+	"\x1aavailable_permission_modes\x18\r \x03(\tR\x18availablePermissionModes\x12!\n" +
+	"\fclose_reason\x18\x0e \x01(\tR\vcloseReason\x12\x1c\n" +
+	"\tresumable\x18\x0f \x01(\bR\tresumable\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

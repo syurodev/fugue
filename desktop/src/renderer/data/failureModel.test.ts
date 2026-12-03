@@ -34,6 +34,7 @@ describe("classifyHostError (FUG-149)", () => {
       ["vendor.needs_login", "vendor.needs_login"],
       ["vendor.logged_out", "vendor.needs_login"],
       ["vendor.capacity", "vendor.capacity"],
+      ["vendor.session_state", "vendor.session_state"],
       ["account.paused", "account.paused"],
       ["session.detached", "session.detached"],
       ["task.unknown", "task.unknown"],

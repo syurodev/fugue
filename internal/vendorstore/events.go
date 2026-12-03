@@ -15,7 +15,7 @@ import (
 
 const (
 	advanceSequenceQuery = `UPDATE vendor_sessions SET last_sequence = last_sequence + 1, updated_at = ?
-		WHERE session_id = ? AND last_sequence = ? AND state <> 'closed'`
+		WHERE session_id = ? AND last_sequence = ? AND (state <> 'closed' OR ?)`
 	rejectPurgedQuery = "SELECT EXISTS(SELECT 1 FROM vendor_purges WHERE session_id=?)"
 	insertEventQuery  = `INSERT INTO vendor_events(session_id,sequence,event_type,recorded_at,payload_id,metadata)
 		VALUES (?,?,?,?,?,?)`
@@ -128,7 +128,7 @@ func (s *Store) appendBatchTx(ctx context.Context, tx *sql.Tx, sessionID string,
 	sequence := expected
 	err := prepareAndRun(ctx, tx, stmts, queries, func() error {
 		for _, event := range normalized {
-			if sequenceErr := advanceSequence(ctx, stmts, sessionID, sequence, now); sequenceErr != nil {
+			if sequenceErr := advanceSequence(ctx, stmts, sessionID, sequence, now, reopensSession(event)); sequenceErr != nil {
 				return sequenceErr
 			}
 			sequence++
@@ -406,8 +406,14 @@ func validateSessionIdentity(session *Session) error {
 	return nil
 }
 
-func advanceSequence(ctx context.Context, tx *txStatements, sessionID string, expected int64, now string) error {
-	result, err := tx.ExecContext(ctx, advanceSequenceQuery, now, sessionID, expected)
+// reopensSession reports the one event a closed session still accepts: the
+// resume that starts a new process on it (vendor-runtime §10.1).
+func reopensSession(event *Event) bool {
+	return event.Type == VendorSessionStateChanged && event.State == StateStarting
+}
+
+func advanceSequence(ctx context.Context, tx *txStatements, sessionID string, expected int64, now string, reopen bool) error {
+	result, err := tx.ExecContext(ctx, advanceSequenceQuery, now, sessionID, expected, reopen)
 	if err != nil {
 		return fmt.Errorf("%w: advance sequence: %w", ErrUnavailable, err)
 	}

@@ -209,8 +209,14 @@ func transitionDetach(current State, fact Fact) (State, []Effect, error) {
 	return stateFrom(current, fact, StateReady, State{Kind: StateDetached}, Effect{Kind: EffectDetach})
 }
 
+// transitionResume takes the two states whose process has stopped: a closed
+// session is not final, its vendor conversation can continue (vendor-runtime
+// §10.1).
 func transitionResume(current State, fact Fact) (State, []Effect, error) {
-	return stateFrom(current, fact, StateDetached, State{Kind: StateStarting}, Effect{Kind: EffectResume})
+	if current.Kind != StateDetached && current.Kind != StateClosed {
+		return invalidTransition(current, fact)
+	}
+	return State{Kind: StateStarting}, []Effect{{Kind: EffectResume}}, nil
 }
 
 func transitionClose(current State, fact Fact) (State, []Effect, error) {

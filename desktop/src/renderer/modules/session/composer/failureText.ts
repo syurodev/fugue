@@ -8,6 +8,7 @@ const KNOWN: Readonly<Record<string, string>> = {
   "vendor.logged_out": "The vendor is signed out. Sign in from Accounts, then send again.",
   "vendor.needs_login": "The vendor is signed out. Sign in from Accounts, then send again.",
   "account.paused": "This account is paused until its vendor quota resets. Wait for reset or switch accounts.",
+  "vendor.session_state": "This session cannot continue. Start a new session.",
   "session.detached": "This session is detached after a host restart. Resume or close it.",
   "budget.exceeded": "This run reached its budget limit. Extend the budget or end the run.",
   rate_limited: "Rate limit reached. Wait a moment, then send again.",

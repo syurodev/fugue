@@ -70,6 +70,8 @@ func mustCloseActorSessions(t *testing.T, manager *VendorSessions) {
 	}
 }
 
+func (a actorTestAdapter) Capability() vendor.Capability { return vendor.Capability{Resume: true} }
+
 func (a actorTestAdapter) Probe(context.Context, vendor.AccountHome) (vendor.Probe, error) {
 	return vendor.Probe{}, nil
 }

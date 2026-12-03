@@ -9,6 +9,7 @@ import {
   permissionChip,
   permissionOptions,
   recentModels,
+  seedOverrides,
   type VendorMenuInput,
 } from "./draftModel";
 
@@ -37,6 +38,8 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   effort: "high",
   permissionMode: "",
   pendingPermissionMode: "",
+  closeReason: "",
+  resumable: false,
   availablePermissionModes: [],
   createdAt: "",
   updatedAt: "2026-12-01T10:00:00Z",
@@ -259,5 +262,22 @@ describe("permission chip", () => {
     const fixed = { ...CAP, permissionModeSwitch: "none" as const };
     expect(permissionChip(fixed, "default", "", true).readOnly).toBe(true);
     expect(permissionChip(fixed, "default", "", false).readOnly).toBe(false);
+  });
+});
+
+describe("seedOverrides (FUG-170)", () => {
+  it("starts a new session with the stopped session's vendor, model, effort and root", () => {
+    expect(seedOverrides({ vendor: "codex", model: "gpt-5", effort: "high", rootName: "api" })).toEqual({
+      vendor: "codex",
+      model: "gpt-5",
+      effort: "high",
+      rootName: "api",
+    });
+  });
+
+  it("leaves the root to the default when the session had none, and ignores a vendor the app does not know", () => {
+    expect(seedOverrides({ vendor: "claude", model: "", effort: "", rootName: "" })).toEqual({ vendor: "claude", model: "", effort: "" });
+    expect(seedOverrides({ vendor: "nobody", model: "x", effort: "", rootName: "main" })).toEqual({});
+    expect(seedOverrides(undefined)).toEqual({});
   });
 });

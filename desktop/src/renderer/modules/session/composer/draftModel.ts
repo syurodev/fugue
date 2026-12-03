@@ -14,6 +14,7 @@ import {
   type VendorSessionVM,
   type WorkspaceVM,
 } from "../../../data";
+import type { DraftSeed } from "../../../slot";
 
 export interface DraftChoice {
   readonly vendor: VendorId;
@@ -27,6 +28,14 @@ export interface DraftChoice {
 }
 
 const newest = (a: VendorSessionVM, b: VendorSessionVM): number => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+
+/** The choices a draft opened from another session starts with. A vendor the app does not know is dropped, and every value stays the vendor's text: shown, never acted on. */
+export function seedOverrides(seed: DraftSeed | undefined): Partial<DraftChoice> {
+  if (!seed) return {};
+  const vendor = VENDOR_IDS.find((id) => id === seed.vendor);
+  if (!vendor) return {};
+  return { vendor, model: seed.model, effort: seed.effort, ...(seed.rootName === "" ? {} : { rootName: seed.rootName }) };
+}
 
 export function usableRoots(workspace: WorkspaceVM | undefined): readonly string[] {
   return workspace?.roots.filter((r) => !r.missing).map((r) => r.name) ?? [];

@@ -17,7 +17,7 @@ import {
   type VendorProbeVM,
 } from "../data";
 import { FailureBannerStack } from "../modules/failure";
-import { DetachedSessionBanner } from "../modules/session/DetachedSessionBanner";
+import { StoppedSessionBanner } from "../modules/session/StoppedSessionBanner";
 import { UnknownTaskRecoveryCard } from "../modules/tasks/UnknownTaskRecoveryCard";
 import { HostConnectionManager, type HostConnectionState } from "../rpc/hostConnection";
 
@@ -31,6 +31,10 @@ const SAMPLE_UNKNOWN_TASK: UnknownTaskVM = {
   diffTruncated: false,
   failureCode: "commit_unknown",
 };
+
+const SAMPLE_DETACHED = { sessionId: "sess-detached-1", state: "detached", closeReason: "", resumable: true } as const;
+const SAMPLE_CLOSED = { sessionId: "sess-closed-1", state: "closed", closeReason: "vendor_exit", resumable: true } as const;
+const SAMPLE_CLOSED_BLOCKED = { sessionId: "sess-closed-2", state: "closed", closeReason: "user_request", resumable: false } as const;
 
 const SAMPLE_PAUSED_ACCOUNT: PausedAccountVM = {
   vendor: "claude",
@@ -142,7 +146,15 @@ export function FailurePreview() {
         <div className="mx-auto flex max-w-3xl flex-col gap-md">
           <FailureBannerStack banners={banners} onAction={handleAction} onDismiss={handleDismiss} />
 
-          {scenario === "all" || scenario === "detached" ? <DetachedSessionBanner sessionId="sess-detached-1" /> : null}
+          {scenario === "all" || scenario === "detached" ? (
+            <StoppedSessionBanner session={SAMPLE_DETACHED} onNewSession={() => setDetachedResolved("new-session:sess-detached-1")} />
+          ) : null}
+          {scenario === "closed" ? (
+            <StoppedSessionBanner session={SAMPLE_CLOSED} onNewSession={() => setDetachedResolved("new-session:sess-closed-1")} />
+          ) : null}
+          {scenario === "closed-no-resume" ? (
+            <StoppedSessionBanner session={SAMPLE_CLOSED_BLOCKED} onNewSession={() => setDetachedResolved("new-session:sess-closed-2")} />
+          ) : null}
 
           {scenario === "all" || scenario === "unknown-task" ? <UnknownTaskRecoveryCard task={SAMPLE_UNKNOWN_TASK} /> : null}
 

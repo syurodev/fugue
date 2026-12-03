@@ -249,9 +249,9 @@ func (m *VendorSessions) Close(ctx context.Context, sessionID string, reason ven
 	}
 }
 
-// Resume attaches a fresh adapter process to a detached session. Existing
-// turns are never replayed; the caller supplies a new resume-enabled spec.
-// Resume starts a new process for a detached session using its stored handle.
+// Resume starts a new process for a detached or closed session using its
+// stored handle (vendor-runtime §10.1). Existing turns are never replayed and
+// an unknown turn stays unknown; the caller supplies the spec.
 func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *vendor.StartSpec) error {
 	if spec == nil || spec.SessionID != sessionID {
 		return errcode.New(errcode.InvalidArgument, "resume session identity is required")
@@ -263,8 +263,8 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	if err != nil {
 		return safeActorError(err)
 	}
-	if info.State != vendorstore.StateDetached || info.ResumeHandle == "" {
-		return errcode.New(errcode.FailedPrecondition, "vendor session is not resumable")
+	if refusal := m.resumeRefusal(ctx, &info); refusal != nil {
+		return refusal
 	}
 	release, capacityErr := m.reserveSlot(ctx, sessionID, info.Vendor, info.AccountID)
 	if capacityErr != nil {
