@@ -220,7 +220,11 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
       listVendorModels: (req) => {
         if (req.vendor === Vendor.CLAUDE)
           return create(ListVendorModelsResponseSchema, {
-            models: ["claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5"].map((id, i) => ({ id, label: id, isDefault: i === 1 })),
+            // Claude lists its own default alias first, as the real vendor does.
+            models: [
+              { id: "default", label: "Default (recommended)", isDefault: true },
+              ...["claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5"].map((id) => ({ id, label: id, isDefault: false })),
+            ],
             refreshing: false,
           });
         if (req.vendor === Vendor.CODEX)

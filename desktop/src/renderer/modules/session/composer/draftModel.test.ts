@@ -110,6 +110,52 @@ describe("model menu", () => {
     expect(claude?.rows[0]?.sub).toBe("SONNET");
   });
 
+  const aliasModels = (): VendorModelsVM => ({
+    models: [
+      { id: "default", label: "Default (recommended)", isDefault: true },
+      { id: "opus", label: "Opus", isDefault: false },
+    ],
+    unavailableReason: "",
+    refreshing: false,
+  });
+
+  it("shows one default row for a vendor that lists its own default entry, with no note", () => {
+    const [claude] = buildModelMenu(inputs({ claude: { vendor: "claude", probe: probe("claude"), models: aliasModels(), loading: false } }), CHOICE, "");
+    expect(claude?.rows.map((r) => [r.kind, r.id, r.label, r.sub])).toEqual([
+      ["default", "", "Default", ""],
+      ["model", "opus", "Opus", ""],
+    ]);
+    expect(claude?.rows.some((r) => r.label === "Default (recommended)")).toBe(false);
+  });
+
+  it("keeps one default row for a vendor without a default entry", () => {
+    const [, , agy] = buildModelMenu(
+      inputs({
+        agy: {
+          vendor: "agy",
+          probe: probe("agy"),
+          models: models(["gemini"], { models: [{ id: "gemini", label: "Gemini", isDefault: false }] }),
+          loading: false,
+        },
+      }),
+      CHOICE,
+      "",
+    );
+    expect(agy?.rows.map((r) => [r.kind, r.id, r.sub])).toEqual([
+      ["default", "", ""],
+      ["model", "gemini", ""],
+    ]);
+  });
+
+  it("finds the default entry by label or id while searching, as a row that selects its own id", () => {
+    const claudeInput = { vendor: "claude" as const, probe: probe("claude"), models: aliasModels(), loading: false };
+    for (const q of ["default", "recommended"]) {
+      const [claude] = buildModelMenu(inputs({ claude: claudeInput }), CHOICE, q);
+      expect(claude?.rows.map((r) => [r.kind, r.id])).toEqual([["model", "default"]]);
+    }
+    expect(buildModelMenu(inputs({ claude: claudeInput }), CHOICE, "opus")[0]?.rows.map((r) => r.id)).toEqual(["opus"]);
+  });
+
   it("filters across every vendor without regard to case, on id and label, and hides Default while searching", () => {
     const groups = buildModelMenu(inputs(), CHOICE, "GPT");
     expect(groups.map((g) => g.rows.map((r) => r.id))).toEqual([[], ["gpt-5"], []]);

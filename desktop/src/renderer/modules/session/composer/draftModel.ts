@@ -120,6 +120,9 @@ function modelsReason(unavailable: string): string {
   return REASONS[unavailable] ?? "Could not list models";
 }
 
+/** The id a vendor gives its own "use the default model" entry; selecting it sends no model. */
+const DEFAULT_ALIAS_ID = "default";
+
 /** The model menu's groups for a search text, filtered across every vendor without regard to case. */
 export function buildModelMenu(inputs: readonly VendorMenuInput[], choice: DraftChoice, query: string): MenuGroup[] {
   const q = query.trim().toLowerCase();
@@ -128,11 +131,16 @@ export function buildModelMenu(inputs: readonly VendorMenuInput[], choice: Draft
     // Not installed or signed out leaves nothing to pick; other reasons leave the vendor usable.
     const blocked = reason !== null && !USABLE_REASONS.has(input.models?.unavailableReason ?? "");
     const current = (id: string) => choice.vendor === input.vendor && choice.model === id;
-    const defaultModel = input.models?.models.find((m) => m.isDefault);
+    const listed = input.models?.models ?? [];
+    // Claude lists its own alias `default` ("Default (recommended)"); the Default row stands for it, so it is no model row
+    // and names no model. Codex marks a real model as default: that one stays pickable and is the Default row's note.
+    const isAlias = (m: { id: string; isDefault: boolean }) => m.isDefault && m.id === DEFAULT_ALIAS_ID;
+    const defaultModel = listed.find((m) => m.isDefault && !isAlias(m));
     const rows: MenuRow[] = [];
     if (!blocked && q === "") rows.push({ kind: "default", id: "", label: "Default", sub: defaultModel?.label ?? "", checked: current("") });
     if (!blocked) {
-      for (const m of input.models?.models ?? []) {
+      for (const m of listed) {
+        if (q === "" && isAlias(m)) continue;
         if (q !== "" && !m.id.toLowerCase().includes(q) && !m.label.toLowerCase().includes(q)) continue;
         rows.push({ kind: "model", id: m.id, label: m.label || m.id, sub: "", checked: current(m.id) });
       }
