@@ -124,16 +124,22 @@ func createJiraPRWorkItem(t *testing.T, f *prTestFixture) string {
 	return lnk.ItemID
 }
 
-func awaitPREvent(t *testing.T, sub *Subscription, itemID string) Event {
+// awaitPREvent waits for the PR event of itemID and then for the refresher to
+// finish that item. The refresher records the event before it clears the
+// in-flight mark, so a test that triggers the next refresh right after the
+// event would otherwise have it skipped as in flight and wait for an event that
+// never comes.
+func awaitPREvent(t *testing.T, f *prTestFixture, itemID string) Event {
 	t.Helper()
 	waitCtx, cancel := context.WithTimeout(t.Context(), testutil.HangTimeout)
 	defer cancel()
 	for {
-		ev, ok := sub.Next(waitCtx)
+		ev, ok := f.sub.Next(waitCtx)
 		if !ok {
 			t.Fatalf("workitems subscription closed or timed out waiting for %s", itemID)
 		}
 		if ev.Type == workitems.EventPRUpdated && ev.Key == itemID {
+			waitForRefreshDone(t, f, itemID, time.Time{})
 			return ev
 		}
 	}
@@ -179,7 +185,7 @@ esac
 	if len(res.Scheduled) != 1 || res.Scheduled[0] != itemID || len(res.SkippedFresh) != 0 {
 		t.Fatalf("first RefreshWorkItems = %+v", res)
 	}
-	ev := awaitPREvent(t, f.sub, itemID)
+	ev := awaitPREvent(t, f, itemID)
 	assertPRTopicEvent(t, ev, itemID)
 	assertPRDetailPopulated(t, f, itemID)
 	assertPRThrottleWindow(t, f, itemID)
@@ -252,7 +258,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("RefreshWorkItems: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	wantRef := workitems.PRTargetRef(testPRRepo, testPRNumber)
 	assertPRLinkState(t, f, itemID, wantRef, workitems.LinkSourcePR, workitems.LinkStateLinked)
@@ -310,7 +316,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(t.Context(), string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("RefreshWorkItems: %v", err)
 	}
-	ev := awaitPREvent(t, f.sub, itemID)
+	ev := awaitPREvent(t, f, itemID)
 	if strings.Contains(string(ev.Payload), testPRTitle) {
 		t.Fatalf("vault-locked PR event leaked title: %s", string(ev.Payload))
 	}
@@ -372,7 +378,7 @@ func assertPRRefreshGHLoggedOut(t *testing.T) {
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("RefreshWorkItems: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 	detail, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil || detail.PRReaderState != workitems.PRReaderStateGHLoggedOut || detail.PRReaderHint == "" || len(detail.PullRequests) != 0 {
 		t.Fatalf("detail = (%+v, %v), want gh_logged_out with empty PRs and hint", detail, err)
@@ -406,7 +412,7 @@ esac
 	if _, refErr := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); refErr != nil {
 		t.Fatalf("RefreshWorkItems: %v", refErr)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	detail, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil {

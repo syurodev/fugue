@@ -86,8 +86,8 @@ esac
 	if len(res.Scheduled) != 3 {
 		t.Fatalf("Scheduled = %v, want 3 items", res.Scheduled)
 	}
-	awaitPREvent(t, f.sub, id1)
-	awaitPREvent(t, f.sub, id2)
+	awaitPREvent(t, f, id1)
+	awaitPREvent(t, f, id2)
 	waitForRefreshDone(t, f, id3, time.Time{})
 
 	calls := readGHCalls(t, logPath)
@@ -217,7 +217,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("RefreshWorkItems: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	detail, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil {
@@ -251,7 +251,7 @@ esac
 	if _, err := f.wiSvc.RefreshWorkItems(ctx, string(KindApp), []string{itemID}); err != nil {
 		t.Fatalf("RefreshWorkItems: %v", err)
 	}
-	awaitPREvent(t, f.sub, itemID)
+	awaitPREvent(t, f, itemID)
 
 	detail, err := f.wiSvc.GetWorkItem(ctx, string(KindApp), itemID)
 	if err != nil {

@@ -116,7 +116,9 @@ func TestFailureUXQuotaExhaustedMidTurnRecordsTheFailureOverARealHost(t *testing
 	h, _, _, resetsAt := failureUXQuotaHost(t, false)
 	ctx := failureUXCtx(t)
 	ws := setupCrashTeamWorkspace(t, ctx, h.client, failureUXRepo(t))
-	sess, err := h.client.StartSession(ctx, "failux-quota-start", client.VendorClaude, ws.ID, failureUXRepoRoot, client.SessionProfile{})
+	sess, err := retryVendorOperation(ctx, func() (client.Session, error) {
+		return h.client.StartSession(ctx, "failux-quota-start", client.VendorClaude, ws.ID, failureUXRepoRoot, client.SessionProfile{})
+	})
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
@@ -129,7 +131,7 @@ func TestFailureUXQuotaExhaustedMidTurnRecordsTheFailureOverARealHost(t *testing
 			t.Logf("close the transcript stream: %v", closeErr)
 		}
 	})
-	if sendErr := h.client.Send(ctx, "failux-quota-send", sess.ID, "FAILUX_QUOTA_MIDTURN;resets="+strconv.FormatInt(resetsAt.Unix(), 10)+";"); sendErr != nil {
+	if sendErr := sendFailureUX(ctx, h.client, "failux-quota-send", sess.ID, "FAILUX_QUOTA_MIDTURN;resets="+strconv.FormatInt(resetsAt.Unix(), 10)+";"); sendErr != nil {
 		t.Fatalf("Send: %v", sendErr)
 	}
 
@@ -153,7 +155,7 @@ func TestFailureUXQuotaExhaustedMidTurnRecordsTheFailureOverARealHost(t *testing
 		}
 		return false
 	})
-	if sendErr := h.client.Send(ctx, "failux-quota-reply", sess.ID, failureUXReplyMarker); sendErr != nil {
+	if sendErr := sendFailureUX(ctx, h.client, "failux-quota-reply", sess.ID, failureUXReplyMarker); sendErr != nil {
 		t.Fatalf("Send after the failed turn: %v", sendErr)
 	}
 	awaitFailureUXText(t, ctx, h.client, sess.ID, failureUXAssistant, failureUXRepliedText)
