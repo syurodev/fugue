@@ -88,6 +88,8 @@ export function vendorSessionFromProto(s: VendorSession): VendorSessionVM {
     closeReason: s.closeReason,
     resumable: s.resumable,
     resumeBlock: s.resumeBlock,
+    activity: s.activity,
+    activityThinkingTokens: Number(s.activityThinkingTokens),
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };

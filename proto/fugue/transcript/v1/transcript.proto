@@ -99,6 +99,19 @@ message TranscriptView {
   string title = 6;
   string input = 7;
   repeated string steps = 8;
+  // hook is set only on a vendor hook run (notice code "hook"); its output is
+  // in text, cut and redacted like tool output.
+  TranscriptHookView hook = 9;
+}
+// TranscriptHookView is the redacted name, event and result of one hook run.
+message TranscriptHookView {
+  string name = 1;
+  string event = 2;
+  string outcome = 3;
+  // exit_code is meaningful only when answered; 0 when the hook reported none.
+  int32 exit_code = 4;
+  // answered is false for a hook that started and never reported a result.
+  bool answered = 5;
 }
 message TranscriptEntry {
   string item_id = 1;

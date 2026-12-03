@@ -40,6 +40,9 @@ export function viewFromProto(view: TranscriptView | undefined): TranscriptViewV
     input: view?.input ?? "",
     steps: view?.steps ?? [],
     files: (view?.files ?? []).map((f) => ({ header: f.header, added: f.added, removed: f.removed })),
+    hook: view?.hook
+      ? { name: view.hook.name, event: view.hook.event, outcome: view.hook.outcome, exitCode: view.hook.exitCode, answered: view.hook.answered }
+      : undefined,
   };
 }
 

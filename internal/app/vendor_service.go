@@ -82,6 +82,15 @@ type VendorSessionView struct {
 	// ResumeBlock says why a stopped session cannot resume: no_handle,
 	// vendor_cannot or stop_unproved; empty otherwise.
 	ResumeBlock string `json:"resume_block,omitempty"`
+	// Activity is the live state of the running turn (queued, requesting, a
+	// vendor status) and ActivityThinkingTokens its thinking-token count. Both
+	// live in memory only and are empty when no turn runs.
+	Activity               string `json:"activity,omitempty"`
+	ActivityThinkingTokens int64  `json:"activity_thinking_tokens,omitempty"`
+}
+
+func (v *VendorSessionView) setActivity(a vendor.Activity) {
+	v.Activity, v.ActivityThinkingTokens = a.Name, a.ThinkingTokens
 }
 
 // VendorProbeView is one probe result without path or credential material.
@@ -389,6 +398,7 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 		view.Resumable = s.sessions.Resumable(ctx, &sessions[i])
 		view.ResumeBlock = s.sessions.ResumeBlock(ctx, &sessions[i])
 		view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
+		view.setActivity(s.sessions.Activity(view.ID))
 		out = append(out, view)
 	}
 	return out, seq, nil
@@ -459,6 +469,7 @@ func (s *VendorService) view(ctx context.Context, sessionID string) (VendorSessi
 	view.Resumable = s.sessions.Resumable(ctx, &info)
 	view.ResumeBlock = s.sessions.ResumeBlock(ctx, &info)
 	view.AvailablePermissionModes = s.sessions.availablePermissionModes(sessionID)
+	view.setActivity(s.sessions.Activity(sessionID))
 	return view, nil
 }
 

@@ -4,9 +4,97 @@
  "summary": {
   "partials": 55,
   "nested": 0,
-  "notices": 1
+  "notices": 4
  },
  "steps": [
+  {
+   "line": 5,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0004",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0010",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 6,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": ""
+    },
+    "id": "hook-uuid-0008",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0011",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 7,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"example context\"}}\n"
+    },
+    "id": "hook-uuid-0006",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0012",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 8,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"example context\"}}\n"
+    },
+    "id": "hook-uuid-0001",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0013",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
   {
    "line": 9,
    "op": "init",
@@ -21,6 +109,22 @@
      "clear",
      "compact"
     ]
+   }
+  },
+  {
+   "line": 10,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 11,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {
@@ -139,53 +243,35 @@
    }
   },
   {
+   "line": 25,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 26,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
    "line": 28,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/thinking_tokens"
-    },
-    "id": "notice-uuid-0033",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0033",
-    "revision": 0,
-    "turn": "turn-2"
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 50
    }
   },
   {
    "line": 31,
-   "op": "update",
-   "before": {
-    "content": {
-     "text": "system/thinking_tokens"
-    },
-    "id": "notice-uuid-0033",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0033",
-    "revision": 0,
-    "turn": "turn-2"
-   },
-   "after": {
-    "content": {
-     "text": "system/thinking_tokens ×2"
-    },
-    "id": "notice-uuid-0033",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0033",
-    "revision": 1,
-    "turn": "turn-2"
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 256
    }
   },
   {
@@ -362,6 +448,22 @@
    }
   },
   {
+   "line": 58,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 256
+   }
+  },
+  {
+   "line": 59,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 256
+   }
+  },
+  {
    "line": 96,
    "op": "record",
    "item": {
@@ -392,6 +494,14 @@
      "Cost": 0.08254979999999999
     },
     "CredentialExpiresAt": "2026-12-08T01:59:13.398Z"
+   }
+  },
+  {
+   "line": 100,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {

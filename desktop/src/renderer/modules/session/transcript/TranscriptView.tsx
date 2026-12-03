@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AnchorRequest, VirtualList } from "../../../../kit";
 import { type UseTranscriptResult, usePendingInteractions } from "../../../data";
+import { placeLiveTurn, thinkingTokensLabel } from "./liveTurn";
 import { SessionContext } from "./SessionContext";
 import { type RenderRow, TranscriptRowView } from "./TranscriptRowView";
 import { buildRows, lastTurnAnchorKey } from "./turnModel";
@@ -11,6 +12,9 @@ export interface TranscriptViewProps {
   readonly sessionId: string;
   readonly transcript: UseTranscriptResult;
   readonly openInbox: () => void;
+  /** The live state of the running turn (`queued`, `requesting`, ...) and its thinking tokens; empty and 0 when none. */
+  readonly activity?: string;
+  readonly thinkingTokens?: number;
 }
 
 /**
@@ -18,15 +22,25 @@ export interface TranscriptViewProps {
  * Reopening a session starts at the last turn's user message; sending anchors the new message
  * near the top; loading older history keeps the row being read in place.
  */
-export function TranscriptView({ sessionId, transcript, openInbox }: TranscriptViewProps) {
+export function TranscriptView({ sessionId, transcript, openInbox, activity = "", thinkingTokens = 0 }: TranscriptViewProps) {
   const pending = usePendingInteractions({ sessionId });
   const { items, hasOlder, loadOlder } = transcript;
 
+  const lastItem = items[items.length - 1];
+  const streaming = lastItem?.streaming !== undefined;
+  const running = streaming || lastItem?.metadata.status === "running" || transcript.sessionState === "running";
+  const live = useMemo(() => {
+    const stored = buildRows(items);
+    return { stored, placement: placeLiveTurn(stored, running, activity, thinkingTokens) };
+  }, [items, running, activity, thinkingTokens]);
+
   const rows = useMemo<RenderRow[]>(() => {
-    const out: RenderRow[] = buildRows(items);
+    const out: RenderRow[] = [...live.stored];
+    const line = live.placement.statusLine;
+    if (line) out.push({ type: "live-turn", key: "live-turn", label: line.label, tokens: line.tokens });
     for (const request of pending.items) out.push({ type: "pending-request", key: `req:${request.requestId}`, request });
     return out;
-  }, [items, pending.items]);
+  }, [live, pending.items]);
 
   const [anchor, setAnchor] = useState<AnchorRequest | undefined>(undefined);
   const newestUserSeq = useRef<number | null>(null);
@@ -47,10 +61,12 @@ export function TranscriptView({ sessionId, transcript, openInbox }: TranscriptV
     }
   }, [items, transcript.isLoading]);
 
-  const lastItem = items[items.length - 1];
-  const streaming = lastItem?.streaming !== undefined;
-  const running = streaming || lastItem?.metadata.status === "running" || transcript.sessionState === "running";
-  const context = useMemo(() => ({ sessionId, openInbox }), [sessionId, openInbox]);
+  const tokensRowKey = live.placement.tokensRowKey;
+  const tokensLabel = thinkingTokensLabel(thinkingTokens);
+  const context = useMemo(
+    () => ({ sessionId, openInbox, liveTokens: tokensRowKey ? { rowKey: tokensRowKey, label: tokensLabel } : null }),
+    [sessionId, openInbox, tokensRowKey, tokensLabel],
+  );
 
   return (
     <SessionContext value={context}>

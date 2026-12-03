@@ -90,6 +90,12 @@ func protoTranscriptView(view *app.TranscriptView) *transcriptv1.TranscriptView 
 		Text: view.Text, Truncated: view.Truncated, CutAt: safeUint32(view.CutAt), OmittedBytes: safeUint32(view.OmittedBytes),
 		Title: view.Title, Input: view.Input, Steps: append([]string(nil), view.Steps...),
 	}
+	if view.Hook != nil {
+		out.Hook = &transcriptv1.TranscriptHookView{
+			Name: view.Hook.Name, Event: view.Hook.Event, Outcome: view.Hook.Outcome,
+			ExitCode: safeInt32(view.Hook.ExitCode), Answered: view.Hook.Answered,
+		}
+	}
 	for i := range view.Files {
 		file := &view.Files[i]
 		out.Files = append(out.Files, &transcriptv1.TranscriptFileSummary{

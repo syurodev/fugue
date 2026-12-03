@@ -1,8 +1,9 @@
-import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceLine, TraceTitle } from "../../../../../kit";
+import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceLine, TraceTitle } from "../../../../../kit";
 import type { TranscriptItemVM } from "../../../../data";
 import { useOpenState } from "../../viewStore";
+import { useLiveTokens } from "../SessionContext";
 import { currentStep, type GroupEntry, groupEntries, groupRunning, workedLabel } from "../turnModel";
-import { ToolRow } from "./ToolRow";
+import { WorkRow } from "./WorkRow";
 
 function Summary({ entry }: { readonly entry: Extract<GroupEntry, { type: "summary" }> }) {
   const [open, setOpen] = useOpenState(`sum:${entry.key}`, false);
@@ -15,7 +16,7 @@ function Summary({ entry }: { readonly entry: Extract<GroupEntry, { type: "summa
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="flex flex-col gap-xs">
         {entry.items.map((item) => (
-          <ToolRow key={item.id} item={item} />
+          <WorkRow key={item.id} item={item} />
         ))}
       </TraceCollapsibleContent>
     </TraceCollapsible>
@@ -29,17 +30,19 @@ function Summary({ entry }: { readonly entry: Extract<GroupEntry, { type: "summa
 export function WorkGroup({ groupKey, items }: { readonly groupKey: string; readonly items: readonly TranscriptItemVM[] }) {
   const running = groupRunning(items);
   const [open, setOpen] = useOpenState(groupKey, running);
+  const tokens = useLiveTokens(groupKey);
   return (
     <Trace data-part="work-group" data-running={running ? "true" : "false"}>
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger>
           <TraceLine status={running ? "running" : undefined}>
             <TraceTitle className="text-small">{running ? currentStep(items) : workedLabel(items)}</TraceTitle>
+            {tokens ? <TraceDescription className="text-small">{tokens}</TraceDescription> : null}
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-xs">
           {groupEntries(items).map((entry) =>
-            entry.type === "item" ? <ToolRow key={entry.key} item={entry.item} /> : <Summary key={entry.key} entry={entry} />,
+            entry.type === "item" ? <WorkRow key={entry.key} item={entry.item} /> : <Summary key={entry.key} entry={entry} />,
           )}
         </TraceCollapsibleContent>
       </TraceCollapsible>

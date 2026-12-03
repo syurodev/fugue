@@ -18,6 +18,15 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
+// TranscriptHook is the redacted name, event and result of one hook run.
+type TranscriptHook struct {
+	Name     string `json:"name"`
+	Event    string `json:"event"`
+	Outcome  string `json:"outcome"`
+	ExitCode int    `json:"exit_code,omitempty"`
+	Answered bool   `json:"answered"`
+}
+
 // TranscriptView is the JSON shape of a redacted display view.
 type TranscriptView struct {
 	Text         string                   `json:"text"`
@@ -28,6 +37,8 @@ type TranscriptView struct {
 	Title        string                   `json:"title,omitempty"`
 	Input        string                   `json:"input,omitempty"`
 	Steps        []string                 `json:"steps,omitempty"`
+	// Hook is set only for a hook run; its output is Text.
+	Hook *TranscriptHook `json:"hook,omitempty"`
 }
 
 // TranscriptTopicItemEvent is the durable item payload. A nil View means the

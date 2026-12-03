@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -22,6 +23,10 @@ const TopicVendorSessions = "vendor-sessions"
 const (
 	EventVendorSessionCreated      = "vendor_session.created"
 	EventVendorSessionStateChanged = "vendor_session.state_changed"
+	// EventVendorSessionActivity carries the live activity of a running turn.
+	// It is not journaled: it keeps the last committed sequence, never enters
+	// catch-up, and a snapshot carries the current value instead.
+	EventVendorSessionActivity = "vendor_session.activity"
 )
 
 // vendorSessionChange is one event payload.
@@ -33,6 +38,13 @@ type vendorSessionChange struct {
 	// PermissionMode is the session's mode when the change committed: the
 	// vendor's own name, never free text (vendorstore validates it).
 	PermissionMode string `json:"permission_mode,omitempty"`
+}
+
+// vendorSessionActivity is the payload of EventVendorSessionActivity.
+type vendorSessionActivity struct {
+	SessionID      string `json:"session_id"`
+	Activity       string `json:"activity,omitempty"`
+	ThinkingTokens int64  `json:"activity_thinking_tokens,omitempty"`
 }
 
 type vendorSessionsSnapshot struct {
@@ -52,6 +64,8 @@ type vendorSessionsTopic struct {
 	// resumable reads the host's resume verdict of a stored session.
 	resumable   func(ctx context.Context, info *vendorstore.Session) bool
 	resumeBlock func(ctx context.Context, info *vendorstore.Session) string
+	// activity reads a live session's in-memory turn activity.
+	activity func(sessionID string) vendor.Activity
 }
 
 func newVendorSessionsTopic(ctx context.Context, store *vendorstore.Store, hub *EventHub) (*vendorSessionsTopic, error) {
@@ -90,6 +104,9 @@ func (t *vendorSessionsTopic) Snapshot(ctx context.Context) ([]byte, EventSeq, e
 		if t.resumable != nil {
 			view.Resumable = t.resumable(ctx, &sessions[i])
 			view.ResumeBlock = t.resumeBlock(ctx, &sessions[i])
+		}
+		if t.activity != nil {
+			view.setActivity(t.activity(view.ID))
 		}
 		snap.Sessions = append(snap.Sessions, view)
 	}
@@ -142,6 +159,34 @@ func vendorChangeEvent(change *vendorstore.SessionChange) (Event, error) {
 		eventType = EventVendorSessionCreated
 	}
 	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence, PermissionMode: change.PermissionMode})
+}
+
+// bind connects the topic to the live sessions it reads and the live activity
+// it publishes; the host does it once, before any client can subscribe.
+func (t *vendorSessionsTopic) bind(sessions *VendorSessions) {
+	t.available = sessions.availablePermissionModes
+	t.resumable = sessions.Resumable
+	t.resumeBlock = sessions.ResumeBlock
+	t.activity = sessions.Activity
+	sessions.activity.publish = t.publishActivity
+}
+
+// publishActivity sends a session's live activity to the subscribers. The
+// payload names the session and the state only; the vendor's own text never
+// reaches it. A cleared state is the final one for its key and is never
+// dropped.
+func (t *vendorSessionsTopic) publishActivity(sessionID string, activity vendor.Activity) {
+	payload, err := json.Marshal(vendorSessionActivity{SessionID: sessionID, Activity: activity.Name, ThinkingTokens: activity.ThinkingTokens})
+	if err != nil {
+		return
+	}
+	t.mu.Lock()
+	seq := t.published
+	t.mu.Unlock()
+	t.hub.PublishLive(TopicVendorSessions, Event{
+		Seq: seq, Type: EventVendorSessionActivity, Key: sessionID, Payload: payload,
+		LatestForKey: activity != (vendor.Activity{}),
+	})
 }
 
 // notify publishes every committed change not yet published. Commits happen

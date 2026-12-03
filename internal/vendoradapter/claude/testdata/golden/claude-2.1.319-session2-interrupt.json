@@ -4,9 +4,97 @@
  "summary": {
   "partials": 4,
   "nested": 0,
-  "notices": 2
+  "notices": 5
  },
  "steps": [
+  {
+   "line": 5,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0004",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0010",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 6,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": ""
+    },
+    "id": "hook-uuid-0008",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0011",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 7,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"example context\"}}\n"
+    },
+    "id": "hook-uuid-0006",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0012",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 8,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"example context\"}}\n"
+    },
+    "id": "hook-uuid-0001",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0013",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
   {
    "line": 9,
    "op": "init",
@@ -24,85 +112,43 @@
    }
   },
   {
+   "line": 10,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 11,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
    "line": 13,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "system/thinking_tokens"
-    },
-    "id": "notice-uuid-0017",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0017",
-    "revision": 0,
-    "turn": "turn-1"
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 50
    }
   },
   {
    "line": 15,
-   "op": "update",
-   "before": {
-    "content": {
-     "text": "system/thinking_tokens"
-    },
-    "id": "notice-uuid-0017",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0017",
-    "revision": 0,
-    "turn": "turn-1"
-   },
-   "after": {
-    "content": {
-     "text": "system/thinking_tokens ×2"
-    },
-    "id": "notice-uuid-0017",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0017",
-    "revision": 1,
-    "turn": "turn-1"
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 200
    }
   },
   {
    "line": 18,
-   "op": "update",
-   "before": {
-    "content": {
-     "text": "system/thinking_tokens ×2"
-    },
-    "id": "notice-uuid-0017",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0017",
-    "revision": 1,
-    "turn": "turn-1"
-   },
-   "after": {
-    "content": {
-     "text": "system/thinking_tokens ×3"
-    },
-    "id": "notice-uuid-0017",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0017",
-    "revision": 2,
-    "turn": "turn-1"
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 368
    }
   },
   {
@@ -180,6 +226,14 @@
      "Cost": 0
     },
     "CredentialExpiresAt": "2026-12-08T01:59:12.069Z"
+   }
+  },
+  {
+   "line": 30,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {

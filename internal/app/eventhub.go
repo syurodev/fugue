@@ -56,6 +56,10 @@ type Event struct {
 	// the same key or dropped (counted). Control events are never dropped;
 	// their subscriber resynchronizes.
 	LatestForKey bool
+	// Live marks an event that is not part of the topic's sequence: it carries
+	// the owner's newest sequence, is delivered even though a subscriber has
+	// already seen that sequence, and moves nothing (PublishLive).
+	Live bool
 }
 
 // EventCursor names a position in one topic's sequence: topic, the host

@@ -69,6 +69,10 @@ export interface VendorSessionVM {
   readonly resumable: boolean;
   /** Why a stopped session cannot resume: `no_handle`, `vendor_cannot`, `stop_unproved`, or empty. */
   readonly resumeBlock: string;
+  /** The live state of the running turn: empty, `queued`, `requesting`, or a vendor status such as `compacting`. Never stored; gone when the turn ends. */
+  readonly activity: string;
+  /** The thinking tokens of the running turn so far; 0 when none are reported. */
+  readonly activityThinkingTokens: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

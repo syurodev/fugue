@@ -81,6 +81,15 @@ type Normalizer struct {
 	init               *Init
 	nested             int
 	line               int
+	// hooks holds the hook runs that started and have not answered yet, by
+	// hook id; pendingHooks holds finished hook items that wait for the first
+	// turn to exist (startup hooks run before the first send).
+	hooks        map[string]*hookRun
+	pendingHooks []transcript.Item
+	// activity is the live state of the running turn and reported is the last
+	// value an observation carried; they differ only inside one event.
+	activity vendor.Activity
+	reported vendor.Activity
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool
@@ -210,30 +219,37 @@ func (n *Normalizer) Normalize(line []byte) (Observation, error) {
 		n.nested++
 		return Observation{Nested: n.nested}, nil
 	}
-	return n.normalizeTop(line, &env)
+	return n.normalizeTop(line, &env), nil
 }
 
-func (n *Normalizer) normalizeTop(line []byte, env *envelope) (Observation, error) {
-	if reason, drop := bookkeepingDropReason(env.Type, env.Subtype); drop {
-		return n.dropBookkeeping(env, reason), nil
-	}
+func (n *Normalizer) normalizeTop(line []byte, env *envelope) Observation {
+	n.clearActivityOnOutput(env)
+	obs := n.dispatch(line, env)
+	n.attachPendingHooks(&obs)
+	n.reportActivity(&obs)
+	return obs
+}
+
+func (n *Normalizer) dispatch(line []byte, env *envelope) Observation {
 	switch env.Type {
 	case "system":
-		return n.normalizeSystem(line, env), nil
+		return n.normalizeSystem(line, env)
 	case "assistant":
-		return n.normalizeAssistant(line, env), nil
+		return n.normalizeAssistant(line, env)
 	case roleUser:
-		return n.normalizeUser(line, env), nil
+		return n.normalizeUser(line, env)
 	case "result":
-		return n.normalizeResult(line, env), nil
+		return n.normalizeResult(line, env)
 	case "rate_limit_event":
-		return n.normalizeRateLimit(line, env), nil
+		return n.normalizeRateLimit(line, env)
 	case "stream_event":
-		return n.normalizeStream(line, env), nil
+		return n.normalizeStream(line, env)
 	case "control_response":
-		return n.normalizeControlResponse(line, env), nil
+		return n.normalizeControlResponse(line, env)
+	case "command_lifecycle":
+		return n.normalizeCommandLifecycle(line, env)
 	default:
-		return n.unsupported(env, env.Type), nil
+		return n.unsupported(env, env.Type)
 	}
 }
 
@@ -257,16 +273,6 @@ func (n *Normalizer) logUnsupportedDebug(label, rawRef string, count int) {
 		"raw_ref", rawRef,
 		"count", count,
 	)
-}
-
-func (n *Normalizer) dropBookkeeping(env *envelope, reason string) Observation {
-	n.effectiveLogger().Debug("claude normalizer: bookkeeping event dropped",
-		"session_id", n.session,
-		"event_type", noticeLabel(env),
-		"raw_ref", n.rawRef(env),
-		"reason", reason,
-	)
-	return Observation{}
 }
 
 // unsupported turns an event the normalizer does not map into at most one

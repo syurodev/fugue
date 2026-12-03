@@ -7,6 +7,7 @@ import {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
+  TraceDescription,
   TraceLine,
   TraceTitle,
 } from "../../../../../kit";
@@ -14,6 +15,7 @@ import { displayView, type TranscriptItemVM } from "../../../../data";
 import { Markdown } from "../../markdown/Markdown";
 import { useOpenState } from "../../viewStore";
 import { formatDuration } from "../rowSpec";
+import { useLiveTokens } from "../SessionContext";
 import { useFullText } from "./OutputBlock";
 
 const ORIGIN_LABEL: Readonly<Record<string, string>> = { lead: "From lead", fugue: "Fugue" };
@@ -56,12 +58,14 @@ export function ReasoningRow({ item }: { readonly item: TranscriptItemVM }) {
   const streaming = item.streaming !== undefined;
   const text = displayView(item).text;
   const [open, setOpen] = useOpenState(`reasoning:${item.id}`, streaming);
+  const tokens = useLiveTokens(item.id);
   const redacted = item.metadata.reasoningState === "redacted";
   const label = streaming ? "Thinking…" : item.metadata.durationMillis > 0 ? `Thought for ${formatDuration(item.metadata.durationMillis)}` : "Thought";
   const openable = text !== "" && !redacted;
   const line = (
     <TraceLine status={streaming ? "running" : undefined}>
       <TraceTitle className="text-small">{redacted ? `${label} (hidden by the vendor)` : label}</TraceTitle>
+      {tokens ? <TraceDescription className="text-small">{tokens}</TraceDescription> : null}
     </TraceLine>
   );
   if (!openable) return <div data-part="reasoning">{line}</div>;

@@ -37,6 +37,8 @@ export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 export const TOPIC_TEAM = "team:";
 
+/** Not journaled: the live activity of one running turn (host `vendor_session.activity`). */
+export const EVENT_VENDOR_SESSION_ACTIVITY = "vendor_session.activity";
 const EVENT_REQUESTED = "requested";
 const EVENT_RESOLVED = "resolved";
 const EVENT_QUOTA_ACCOUNT_CHANGED = "quota.account_changed";
@@ -67,6 +69,8 @@ export interface RouterHooks {
   accountsResynced?(): void;
   /** The `vendor-sessions` topic spoke (snapshot, created, state changed or resync): the session list is stale. */
   vendorSessionsChanged(): void;
+  /** One session's live activity changed: patch it in the cached list; never read the list again. */
+  vendorSessionActivity(sessionId: string, activity: string, thinkingTokens: number): void;
   /** The `workspaces` topic spoke: the workspace list and the workspaces read so far are stale. */
   workspacesChanged(): void;
   /** The `vault` topic spoke (snapshot or change): the vault status is stale. */
@@ -88,7 +92,7 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     else if (update.topic === TOPIC_QUOTA) routeQuota(update, store, hooks);
     else if (update.topic === TOPIC_LOGIN) routeLogin(update, store, hooks);
     // These two topics only say "read again": the unary reads carry the full records, so no payload is decoded.
-    else if (update.topic === TOPIC_VENDOR_SESSIONS) hooks.vendorSessionsChanged();
+    else if (update.topic === TOPIC_VENDOR_SESSIONS) routeVendorSessions(update, hooks);
     else if (update.topic === TOPIC_WORKSPACES) hooks.workspacesChanged();
     // The vault and secrets payloads are never decoded: the unary reads carry the safe views.
     else if (update.topic === TOPIC_VAULT) hooks.vaultChanged();
@@ -98,6 +102,27 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {
     hooks.decodeFailed(update.topic, error);
+  }
+}
+
+/** A live activity event patches one session; every other word of the topic (snapshot, durable event, resync) reads the list again. */
+function routeVendorSessions(update: TopicUpdate, hooks: RouterHooks): void {
+  if (update.kind !== "event" || update.type !== EVENT_VENDOR_SESSION_ACTIVITY) {
+    hooks.vendorSessionsChanged();
+    return;
+  }
+  const live = activityFromJson(update.payload);
+  if (live) hooks.vendorSessionActivity(live.sessionId, live.activity, live.thinkingTokens);
+}
+
+function activityFromJson(bytes: Uint8Array): { sessionId: string; activity: string; thinkingTokens: number } | null {
+  try {
+    const wire = parseJson<{ session_id?: unknown; activity?: unknown; activity_thinking_tokens?: unknown }>(bytes);
+    if (typeof wire.session_id !== "string" || wire.session_id === "") return null;
+    const tokens = typeof wire.activity_thinking_tokens === "number" ? wire.activity_thinking_tokens : 0;
+    return { sessionId: wire.session_id, activity: typeof wire.activity === "string" ? wire.activity : "", thinkingTokens: tokens };
+  } catch {
+    return null;
   }
 }
 

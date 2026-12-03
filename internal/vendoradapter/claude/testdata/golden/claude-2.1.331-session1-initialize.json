@@ -4,9 +4,31 @@
  "summary": {
   "partials": 2,
   "nested": 0,
-  "notices": 0
+  "notices": 1
  },
  "steps": [
+  {
+   "line": 2,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0003",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0006",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
   {
    "line": 3,
    "op": "control_response",
@@ -14,6 +36,22 @@
     "RequestID": "req-measure-1",
     "Subtype": "success",
     "Error": ""
+   }
+  },
+  {
+   "line": 4,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 5,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {
@@ -30,6 +68,22 @@
      "clear",
      "compact"
     ]
+   }
+  },
+  {
+   "line": 7,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 8,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {

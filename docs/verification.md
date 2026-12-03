@@ -59,7 +59,7 @@ exists on `main` (`V-05`).
 | `VR-E13` | `vendor-runtime §15` | `release` | `pr` | `TestFugueToolFromVendorSessionGoesThroughDecide`, `TestFugueToolFromCodexSessionGoesThroughDecide`, `TestFugueToolFromAgySessionGoesThroughDecide`, `TestProductionWiringHonoursTheEnvTagHardRule` | `Done` |
 | `VR-E14` | `vendor-runtime §15` | `release` | `pr` | Per-turn git guard diff checks `GG-E01`–`GG-E05` (FUG-48, FUG-49, FUG-50): `GG-E01` `TestVRE14GGE01ShellChangeAppearsInTurnDiff`; `GG-E02` `TestVRE14GGE02UserGitUntouchedAndNoGitDirectoryWorks`; `GG-E03` `TestVRE14GGE03SnapshotTimeoutIsUnavailableAndTurnCompletes`, `TestVRE14GGE03SnapshotFailureIsUnavailableAndTurnCompletes` `TestVRE14TurnDiffsOutliveTheSessionTurnQuota`, `TestVRE14SnapshotRecordsAreReleasedAfterTurnsAndSession`, `TestVRE14TurnDuringWarmUpWaitsAndGetsACorrectStartSnapshot` (long sessions, bounded journal, warm-up) and the 100 thousand file timing spike in `internal/perf/turn_snapshot_test.go` (nightly `perf` tag, outside the registry check). `GG-E05` (FUG-50, end-of-turn secret scan) `TestVRE14GGE05PlantedSecretInAddedLinesRaisesMaskedNotice` (value absent from the database file, logs and metadata), `TestVRE14GGE05RemovedAndUnchangedSecretsDoNotTrigger`, `TestVRE14GGE05NoHitRaisesNoNotice`, `TestVRE14GGE05AboveTheScanCapScansTheHeadAndSaysIncomplete`, `TestVRE14GGE05ScanFailureKeepsHitsAndTheTurnCompletes`, `TestVRE14GGE05ShortValueShowsRuleOnly`, `TestVRE14GGE05NoticeMetadataAllowlistHoldsCountsOnly`. `GG-E04` (overlap) `TestVRE14GGE04OverlappingTurnsOnOneDirectoryAreBothOverlapped`, `TestVRE14GGE04TurnNestedInsideAnotherMarksBoth`, `TestVRE14GGE04SequentialTurnsAreNotOverlapped`, `TestVRE14GGE04DifferentDirectoriesAreNotOverlapped`, `TestVRE14GGE04SessionClosedMidTurnReleasesItsRegistryEntry`, `TestVRE14GGE04ConcurrentTurnsKeepTheRegistryRaceFree` | `Done` |
 | `TR-E01` | `transcript §9` | `release` | `pr` | `TestVRE01ClaudeFixturesReplayToGoldenTranscript`, `TestVRE02CodexFixturesReplayToGoldenTranscript`, `TestVRE03AgyFixturesReplayToGoldenTranscript` | `Done` |
-| `TR-E02` | `transcript §9` | `release` | `pr` | `TestUnsupportedEventBecomesNoticeWithRawRef`, `TestRepeatedUnsupportedEventUpdatesSingleNoticeWithCountAndLogsDebug`, `TestIntentionalBookkeepingEventsDropWithoutItemsAndLogDebug` | `Done` |
+| `TR-E02` | `transcript §9` | `release` | `pr` | `TestUnsupportedEventBecomesNoticeWithRawRef`, `TestRepeatedUnsupportedEventUpdatesSingleNoticeWithCountAndLogsDebug`, `TestHookStartedAndResponseBecomeOneNoticeWithTheOutput`, `TestStatusNoticeAndActivityTransitions` (FUG-167: the known auxiliary events are adapted, not dropped) | `Done` |
 | `TR-E03` | `transcript §9` | `release` | `pr` | `TestTranscriptReconnectAfterLostDeltaGetsOpenItemsAndFinalDurableState` | `Done` |
 | `TR-E04` | `transcript §9` | `release` | `pr` | `TestTranscriptAndRawPayloadNeverAppearInVendorColumns`, `TestMetadataTypesHoldNoContentStrings` | `Done` |
 | `TR-E05` | `transcript §9` | `release` | `pr` | `TestTranscriptPageIsStableAcrossPagesWithoutDuplicatesOrGaps` | `Done` |
@@ -274,3 +274,24 @@ exists on `main` (`V-05`).
 - `DA-E26` (`desktop-app §5.2` v0.25): vitest `teamFollowUpModel.test.ts`, `teamTreeModel.test.ts`,
   `team.integration.test.ts`, `allowlist.test.ts`; Playwright `team-follow-up.spec.ts` (goldens `follow-up-popover-*`,
   `follow-up-card-*`).
+
+## FUG-167 Claude hook, status and activity events evidence
+
+- `TR-E01` (`transcript TR-06` v0.5, `vendor-runtime §5.1.1` v0.15): fixtures replay with no event dropped
+  `TestVRE01ClaudeFixturesReplayToGoldenTranscript`; hook notice `TestHookStartedAndResponseBecomeOneNoticeWithTheOutput`,
+  `TestHookLevelIsErrorForNonZeroExitOrFailedOutcome`, `TestStartupHooksAttachToTheFirstTurn`,
+  `TestHookWithoutResponseBecomesUnknownWhenTheTurnEnds`, `TestFinishFlushesUnfinishedHooksAndClearsActivity`,
+  `TestHookOutputNeverReachesTheDebugLog`; output cut and secrets masked
+  `TestHookNoticeViewCutsLongOutputAndMasksSecretsLikeToolOutput`, `TestHookNoticeContentIsFittedAsOneStoredPayload`.
+- `VR-E01` (`vendor-runtime §5.1.1`, `host-api` v0.28): activity transitions `TestStatusNoticeAndActivityTransitions`,
+  `TestCompletedClearsEveryActivityOfTheTurn`, `TestUnknownLifecycleStateIsAnUnsupportedNotice`; throttle of four a
+  second with the last update always sent `TestActivityBoardPublishesAtMostFourTimesASecondAndTheLastAlwaysGoesOut`,
+  `TestActivityBoardThrottlesEachSessionOnItsOwn`, `TestActivityBoardSendsTheClearWhenTheTurnEndsInsideTheGap`,
+  `TestEventHubPublishLiveKeepsTheCommittedSequenceAndSkipsCatchUp`; reset and nothing stored
+  `TestVendorActivityLifecycleThroughTheActorIsLiveOnlyAndResetsOnTurnEnd`, `TestVendorActivityResetsWhenTheProcessExits`;
+  Host API `TestProtoVendorSessionCarriesTheLiveActivity`.
+- Desktop, no new evidence code (the design page has none for this): vitest `hookModel.test.ts`, `liveTurn.test.ts`,
+  `sessionActivity.test.ts`, `topicRouter.test.ts`, `composerMappers.test.ts`; Go `TestPublishActivityPayloadHoldsOnlyTheIDAndTheShortValues`,
+  `TestProtoTranscriptViewCarriesTheTypedHook`; Playwright
+  `session-live-turn.spec.ts` (goldens `fug167-hooks-*`, `fug167-hook-output-*`, `fug167-live-queued-*`,
+  `fug167-live-requesting-*`).

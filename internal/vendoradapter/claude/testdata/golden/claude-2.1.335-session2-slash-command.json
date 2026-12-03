@@ -4,9 +4,97 @@
  "summary": {
   "partials": 0,
   "nested": 0,
-  "notices": 0
+  "notices": 4
  },
  "steps": [
+  {
+   "line": 5,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0004",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0010",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 6,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0008",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0011",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 7,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0006",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0012",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 8,
+   "op": "record",
+   "item": {
+    "content": {
+     "event": "SessionStart",
+     "exit_code": 0,
+     "hook": "SessionStart:startup",
+     "outcome": "success",
+     "text": "{}\n"
+    },
+    "id": "hook-uuid-0001",
+    "kind": "notice",
+    "metadata": {
+     "code": "hook",
+     "level": "info"
+    },
+    "raw": "uuid-0013",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
   {
    "line": 9,
    "op": "control_response",
@@ -14,6 +102,22 @@
     "RequestID": "req-init-0001",
     "Subtype": "success",
     "Error": ""
+   }
+  },
+  {
+   "line": 10,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 11,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
    }
   },
   {

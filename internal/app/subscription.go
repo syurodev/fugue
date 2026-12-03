@@ -97,6 +97,9 @@ func (s *Subscription) popEvent() (Event, bool) {
 		if !ok {
 			return Event{}, false
 		}
+		if ev.Live {
+			return ev, true
+		}
 		if ev.Seq > s.lastSent {
 			s.lastSent = ev.Seq
 			return ev, true

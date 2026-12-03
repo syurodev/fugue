@@ -623,9 +623,16 @@ type VendorSession struct {
 	// resume_block says why a stopped session cannot resume: no_handle,
 	// vendor_cannot or stop_unproved, in that order when several apply. Empty
 	// when resumable, and always empty for a session that is running.
-	ResumeBlock   string `protobuf:"bytes,16,opt,name=resume_block,json=resumeBlock,proto3" json:"resume_block,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ResumeBlock string `protobuf:"bytes,16,opt,name=resume_block,json=resumeBlock,proto3" json:"resume_block,omitempty"`
+	// activity is the live state of the running turn: "", queued, requesting or
+	// a vendor status such as compacting (vendor-runtime §5.1.1). It is never
+	// stored, is empty when no turn runs, and is lost when the host restarts.
+	Activity string `protobuf:"bytes,17,opt,name=activity,proto3" json:"activity,omitempty"`
+	// activity_thinking_tokens is the thinking-token count of the running turn;
+	// 0 when no turn runs or the vendor reports none. Never stored.
+	ActivityThinkingTokens int64 `protobuf:"varint,18,opt,name=activity_thinking_tokens,json=activityThinkingTokens,proto3" json:"activity_thinking_tokens,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *VendorSession) Reset() {
@@ -768,6 +775,20 @@ func (x *VendorSession) GetResumeBlock() string {
 		return x.ResumeBlock
 	}
 	return ""
+}
+
+func (x *VendorSession) GetActivity() string {
+	if x != nil {
+		return x.Activity
+	}
+	return ""
+}
+
+func (x *VendorSession) GetActivityThinkingTokens() int64 {
+	if x != nil {
+		return x.ActivityThinkingTokens
+	}
+	return 0
 }
 
 type ProbeVendorsRequest struct {
@@ -2258,7 +2279,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
 	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\x12'\n" +
-	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xcc\x04\n" +
+	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xa2\x05\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -2279,7 +2300,9 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x1aavailable_permission_modes\x18\r \x03(\tR\x18availablePermissionModes\x12!\n" +
 	"\fclose_reason\x18\x0e \x01(\tR\vcloseReason\x12\x1c\n" +
 	"\tresumable\x18\x0f \x01(\bR\tresumable\x12!\n" +
-	"\fresume_block\x18\x10 \x01(\tR\vresumeBlock\"I\n" +
+	"\fresume_block\x18\x10 \x01(\tR\vresumeBlock\x12\x1a\n" +
+	"\bactivity\x18\x11 \x01(\tR\bactivity\x128\n" +
+	"\x18activity_thinking_tokens\x18\x12 \x01(\x03R\x16activityThinkingTokens\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

@@ -1,4 +1,4 @@
-import { FileText, Folder, Globe, HelpCircle, ListChecks, Pencil, Search, Terminal, Wrench } from "lucide-react";
+import { FileText, Folder, Globe, HelpCircle, ListChecks, Pencil, Search, Terminal, Webhook, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Button,
@@ -33,6 +33,7 @@ const ICONS: Readonly<Record<RowVerb, typeof Wrench>> = {
   plan: ListChecks,
   approval: HelpCircle,
   question: HelpCircle,
+  hook: Webhook,
   called: Wrench,
 };
 
