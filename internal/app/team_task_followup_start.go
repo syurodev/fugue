@@ -113,7 +113,7 @@ func resumedFollowUpTurn(task *vendorstore.TaskRecord, spec *teams.ProtectedTask
 	b.WriteString(" was accepted. A follow-up asks you to amend that work. It is the new task ")
 	b.WriteString(teams.EscapeDigestText(task.TaskID))
 	b.WriteString(" (role \"")
-	b.WriteString(task.CatalogRole)
+	b.WriteString(teams.EscapeDigestText(task.CatalogRole))
 	b.WriteString("\"). You continue in this same worktree, now on the new branch fugue/task/")
 	b.WriteString(gitTaskID(task.TaskID))
 	b.WriteString(", created from your delegator's branch, which already holds your earlier result.\n\nDeliverable: ")
