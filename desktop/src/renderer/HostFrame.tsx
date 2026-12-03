@@ -23,6 +23,7 @@ import type { RailSection } from "./frame/types";
 import { FailureBannerStack } from "./modules/failure";
 import type { HostConnectionState } from "./rpc/hostConnection";
 import { useThemePreference } from "./themePreference";
+import { VaultStartupGate } from "./VaultStartupGate";
 import { useWorkspaceDialogs } from "./workspaceDialogs";
 
 /** The first panes of a window with no saved layout: a draft session in the main slot. */
@@ -60,7 +61,17 @@ export function HostFrame(props: HostFrameProps) {
   if (connected) everConnected.current = true;
   // The host's reads start once the connection is up (or has failed, so the sidebar can say so).
   if (connecting && !everConnected.current) return <FramePlaceholder banner={statusBanner} />;
-  return <LoadedFrame {...props} />;
+  // The frame mounts only while the vault is unlocked; before that the window shows the unlock or setup screen (FUG-166).
+  return (
+    <VaultStartupGate
+      initialTheme={props.initialTheme}
+      platformOverride={props.platformOverride}
+      connectionState={props.connectionState}
+      onRetryConnection={props.onRetryConnection}
+    >
+      <LoadedFrame {...props} />
+    </VaultStartupGate>
+  );
 }
 
 function LoadedFrame(props: HostFrameProps) {

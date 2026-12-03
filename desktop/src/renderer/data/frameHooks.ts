@@ -77,5 +77,7 @@ export function useWindowLayout(enabled: boolean): WindowLayoutState {
   }, [data]);
   const save = useCallback((layout: string) => data.windowLayout.save(layout), [data]);
   const status = query.isSuccess ? "ready" : query.isError ? "unavailable" : "loading";
-  return { status, layout: query.data?.layout ?? null, save };
+  // The read happens once, so the query keeps the layout this window started with; a frame that mounts again
+  // (after the vault locked and unlocked) starts from the newest one this window saved.
+  return { status, layout: data.windowLayout.held() ?? query.data?.layout ?? null, save };
 }

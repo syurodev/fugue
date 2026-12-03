@@ -98,6 +98,16 @@ describe("window layout store", () => {
     expect(actions.listWindows).toHaveBeenCalledTimes(1);
   });
 
+  it("holds the newest layout, so a frame that mounts again starts from it (FUG-166)", async () => {
+    const { actions } = fakeActions([saved("a", 1, "old", 4n)]);
+    const store = createWindowLayoutStore({ actions, locks: fakeLocks(), setTimer: timers().setTimer, clearTimer: timers().clearTimer });
+    expect(store.held()).toBeNull();
+    await store.load();
+    expect(store.held()).toBe("old");
+    store.save("newer");
+    expect(store.held()).toBe("newer");
+  });
+
   it("writes once after the pause, with only the last layout", async () => {
     const t = timers();
     const { actions, puts } = fakeActions([saved("a", 1, "old", 4n)]);

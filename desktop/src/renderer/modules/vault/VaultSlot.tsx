@@ -4,6 +4,7 @@ import { Badge, Banner, Button, PanelCard, SlotContainer } from "../../../kit";
 import { asVaultFailure, useStoredSecrets, useVaultLock, useVaultState, useWorkspaces, type VaultFailure, type VaultPhase } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
 import { RecoveryKeyPanel } from "./RecoveryKeyPanel";
+import { replaceRecoveryKey } from "./recoveryKey";
 import { SecretStore } from "./SecretStore";
 import { VaultSetupForm, VaultUnlockForm } from "./VaultGate";
 import { canMutateSecrets, resolveVaultWorkspaceId, vaultFailureMessage } from "./vaultHelpers";
@@ -91,11 +92,11 @@ export function VaultSlot({ pane }: SlotProps) {
     <SlotContainer chrome={chrome} layout="full">
       <div data-part="vault-slot" className="flex flex-col gap-lg">
         {recoveryKey ? (
-          <RecoveryKeyPanel recoveryKey={recoveryKey} onDone={() => setRecoveryKey(null)} />
+          <RecoveryKeyPanel recoveryKey={recoveryKey} onDone={() => setRecoveryKey((held) => replaceRecoveryKey(held, null))} />
         ) : (
           <>
             {vault.failed ? <Banner kind="danger" message="Could not read the vault status." actionLabel="Retry" onAction={vault.refetch} /> : null}
-            {phase === "not_configured" ? <VaultSetupForm onRecoveryKey={setRecoveryKey} /> : null}
+            {phase === "not_configured" ? <VaultSetupForm onRecoveryKey={(key) => setRecoveryKey((held) => replaceRecoveryKey(held, key))} /> : null}
             {phase === "locked" ? <VaultUnlockForm retryAfterSeconds={vault.state.retryAfterSeconds} /> : null}
             {phase === "unlocked" || phase === "unknown" ? (
               <StatusCard phase={phase} onLock={() => void doLock()} locking={lock.isPending} lockError={lockError} />

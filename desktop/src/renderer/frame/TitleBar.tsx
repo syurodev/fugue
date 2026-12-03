@@ -22,6 +22,55 @@ export interface TitleBarProps {
   readonly onClose: () => void;
 }
 
+export interface WindowControlsProps {
+  readonly isMaximized: boolean;
+  readonly onMinimize: () => void;
+  readonly onToggleMaximize: () => void;
+  readonly onClose: () => void;
+}
+
+/** Minimize, maximize and close for frameless Linux and Windows windows (macOS keeps its traffic lights). */
+export function WindowControls({ isMaximized, onMinimize, onToggleMaximize, onClose }: WindowControlsProps) {
+  return (
+    <>
+      <span className="mx-xxs h-[var(--icon-sm)] w-[var(--hairline)] bg-border-subtle" aria-hidden />
+      <div data-testid="linux-window-controls" className="flex items-center gap-xxs">
+        <IconButton
+          size="xs"
+          variant="ghost"
+          focusWash
+          label="Minimize window"
+          onClick={onMinimize}
+          icon={<Minus className="size-[var(--icon-sm)] text-fg" strokeWidth={1.5} aria-hidden />}
+        />
+        <IconButton
+          size="xs"
+          variant="ghost"
+          focusWash
+          label={isMaximized ? "Restore window" : "Maximize window"}
+          onClick={onToggleMaximize}
+          icon={
+            isMaximized ? (
+              <Copy className="size-[var(--icon-xs)] text-fg" strokeWidth={1.5} aria-hidden />
+            ) : (
+              <Square className="size-[var(--icon-xs)] text-fg" strokeWidth={1.5} aria-hidden />
+            )
+          }
+        />
+        <IconButton
+          size="xs"
+          variant="ghost"
+          focusWash
+          label="Close window"
+          onClick={onClose}
+          className="hover:bg-danger-soft-hover hover:text-danger-fg active:bg-danger-soft-pressed"
+          icon={<X className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+        />
+      </div>
+    </>
+  );
+}
+
 export function TitleBar({
   platform,
   contextTitle,
@@ -154,44 +203,7 @@ export function TitleBar({
           />
         </Tooltip>
 
-        {!isMac ? (
-          <>
-            <span className="mx-xxs h-[var(--icon-sm)] w-[var(--hairline)] bg-border-subtle" aria-hidden />
-            <div data-testid="linux-window-controls" className="flex items-center gap-xxs">
-              <IconButton
-                size="xs"
-                variant="ghost"
-                focusWash
-                label="Minimize window"
-                onClick={onMinimize}
-                icon={<Minus className="size-[var(--icon-sm)] text-fg" strokeWidth={1.5} aria-hidden />}
-              />
-              <IconButton
-                size="xs"
-                variant="ghost"
-                focusWash
-                label={isMaximized ? "Restore window" : "Maximize window"}
-                onClick={onToggleMaximize}
-                icon={
-                  isMaximized ? (
-                    <Copy className="size-[var(--icon-xs)] text-fg" strokeWidth={1.5} aria-hidden />
-                  ) : (
-                    <Square className="size-[var(--icon-xs)] text-fg" strokeWidth={1.5} aria-hidden />
-                  )
-                }
-              />
-              <IconButton
-                size="xs"
-                variant="ghost"
-                focusWash
-                label="Close window"
-                onClick={onClose}
-                className="hover:bg-danger-soft-hover hover:text-danger-fg active:bg-danger-soft-pressed"
-                icon={<X className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-              />
-            </div>
-          </>
-        ) : null}
+        {!isMac ? <WindowControls isMaximized={isMaximized} onMinimize={onMinimize} onToggleMaximize={onToggleMaximize} onClose={onClose} /> : null}
       </div>
     </header>
   );
