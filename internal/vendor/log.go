@@ -25,26 +25,54 @@ func LogProtocolFrame(ctx context.Context, logger *slog.Logger, sessionID, direc
 	)
 }
 
-// LogUnsupportedEvent emits a metadata-only INFO log when a vendor emits an unsupported event type.
-func LogUnsupportedEvent(ctx context.Context, logger *slog.Logger, sessionID, vendorName, eventType string) {
+// maxUnsupportedLabel caps the label so a hostile vendor cannot flood the log.
+const maxUnsupportedLabel = 64
+
+// SanitizeLabel keeps only [a-z0-9_./-], replaces every other byte with an
+// underscore and cuts the result at 64 characters. The label comes from vendor
+// output, so it must not carry content or control characters into the log.
+func SanitizeLabel(label string) string {
+	out := make([]byte, 0, min(len(label), maxUnsupportedLabel))
+	for i := 0; i < len(label) && len(out) < maxUnsupportedLabel; i++ {
+		c := label[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_', c == '.', c == '/', c == '-':
+			out = append(out, c)
+		default:
+			out = append(out, '_')
+		}
+	}
+	return string(out)
+}
+
+// LogUnsupportedEvent emits a metadata-only INFO log when a vendor emits an unsupported event.
+// label is the full event label (type/subtype or method) and is sanitized here.
+func LogUnsupportedEvent(ctx context.Context, logger *slog.Logger, sessionID, vendorName, label string) {
 	effectiveLogger(logger).InfoContext(ctx, "vendor unsupported event",
 		"session_id", sessionID,
 		"vendor", vendorName,
-		"event_type", eventType,
+		"event_type", SanitizeLabel(label),
 	)
 }
 
-// HasUnsupportedNotice reports whether any item is an unsupported_event notice.
-func HasUnsupportedNotice(items []transcript.Item) bool {
+// UnsupportedNoticeLabel returns the label of the first unsupported_event notice
+// in items. The normalizers already carry the full label on the notice (its text,
+// or its raw ref for agy), so readers learn it without parsing the line again.
+func UnsupportedNoticeLabel(items []transcript.Item) (string, bool) {
 	for i := range items {
 		if items[i].Kind != transcript.Notice {
 			continue
 		}
-		if meta, ok := items[i].Metadata.(transcript.NoticeMetadata); ok && meta.Code == "unsupported_event" {
-			return true
+		meta, ok := items[i].Metadata.(transcript.NoticeMetadata)
+		if !ok || meta.Code != "unsupported_event" {
+			continue
 		}
+		if content, ok := items[i].Content.(transcript.NoticeContent); ok && content.Text != "" {
+			return content.Text, true
+		}
+		return items[i].RawRef, true
 	}
-	return false
+	return "", false
 }
 
 // JSONFrameType extracts only the top-level method or type name from a JSON frame.

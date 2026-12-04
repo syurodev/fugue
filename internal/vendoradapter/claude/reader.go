@@ -35,8 +35,8 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh cha
 				"error", normErr)
 			continue
 		}
-		if vendor.HasUnsupportedNotice(obs.Records) {
-			vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "claude", frameType)
+		if label, ok := vendor.UnsupportedNoticeLabel(obs.Records); ok {
+			vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "claude", label)
 		}
 
 		s.handleObservation(&obs, &initReported, initCh, ctrlCh)

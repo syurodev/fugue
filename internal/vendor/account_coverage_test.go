@@ -64,10 +64,10 @@ func TestVendorLogAndNoticeHelpers(t *testing.T) {
 	LogProtocolFrame(ctx, nil, "s1", "out", "init", 12)
 	LogUnsupportedEvent(ctx, slog.Default(), "s1", vendorClaude, "weird_event")
 
-	if HasUnsupportedNotice([]transcript.Item{{Kind: transcript.UserMessage}}) {
+	if _, ok := UnsupportedNoticeLabel([]transcript.Item{{Kind: transcript.UserMessage}}); ok {
 		t.Fatal("unexpected unsupported notice")
 	}
-	if !HasUnsupportedNotice([]transcript.Item{{Kind: transcript.Notice, Metadata: transcript.NoticeMetadata{Code: "unsupported_event"}}}) {
+	if _, ok := UnsupportedNoticeLabel([]transcript.Item{{Kind: transcript.Notice, Metadata: transcript.NoticeMetadata{Code: "unsupported_event"}}}); !ok {
 		t.Fatal("expected unsupported notice match")
 	}
 
