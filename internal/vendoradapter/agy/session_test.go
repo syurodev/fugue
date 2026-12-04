@@ -183,7 +183,7 @@ func awaitPromptPartialAndEnd(t *testing.T, sess *Session, turnID string) {
 	t.Helper()
 	sawPartial, sawEnd := false, false
 	for obs := range sess.Observations() {
-		if obs.Partial != nil && obs.Partial.Fragment == "PONG" {
+		if obs.Partial != nil && obs.Partial.Text == "PONG" {
 			sawPartial = true
 		}
 		if obs.TurnEnd != nil && obs.TurnEnd.Outcome == OutcomeCompleted && obs.TurnEnd.TurnID == turnID {

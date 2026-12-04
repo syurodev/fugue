@@ -32,6 +32,7 @@ func sharedTranscriptVaultCases() []sharedTranscriptVaultCase {
 		{"TestCloseCompletesWhileSendIsWedged", runCloseCompletesWhileSendIsWedged},
 		{"TestCloseAllCompletesWhileSendIsWedged", runCloseAllCompletesWhileSendIsWedged},
 		{"TestActorPersistsVendorInitiatedTurnFromLateSteer", runActorPersistsVendorInitiatedTurnFromLateSteer},
+		{"TestActorStreamsAccumulatedPartialUnderTheRecordedItemID", runActorStreamsAccumulatedPartialUnderTheRecordedItemID},
 		{"TestVendorSessionSteerInterruptAndList", runVendorSessionSteerInterruptAndList},
 		{"TestActorAbsorbedSendEndsFugueTurn", runActorAbsorbedSendEndsFugueTurn},
 		{"TestActorProcessExitPersistsStopProofBeforeClose", runActorProcessExitPersistsStopProofBeforeClose},

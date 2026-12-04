@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/syurodev/fugue/internal/transcript"
@@ -127,6 +129,8 @@ func (n *Normalizer) normalizePermissionDenied(line []byte, env *envelope) Obser
 
 func (n *Normalizer) normalizeResult(line []byte, env *envelope) Observation {
 	var w wireResult
+	clear(n.streams)
+	clear(n.streamOrdinals)
 	currentTurn := n.currentTurnID()
 	if json.Unmarshal(line, &w) != nil || currentTurn == "" {
 		return n.unsupported(env, "result")
@@ -250,39 +254,56 @@ func window(name string, w *wireWindow) Window {
 	}
 }
 
+// normalizeStream turns stream_event deltas into live partials. Only assistant
+// text streams: the transcript delta carries an item's complete view, the
+// renderer cannot show a reasoning view yet, and tool input is shown when the
+// tool call is recorded, so thinking and input_json deltas are dropped. The
+// adapter accumulates per content block because the vendor sends fragments and
+// the delta contract wants the full text under the id the item will be
+// recorded with.
 func (n *Normalizer) normalizeStream(line []byte, env *envelope) Observation {
 	var w wireStream
 	if json.Unmarshal(line, &w) != nil || w.Event.Type == "" {
 		return n.unsupported(env, "stream_event")
 	}
-	if w.Event.Delta == nil {
+	if w.APIMessageID == "" {
 		return Observation{}
 	}
-	blockType, fragment := deltaFragment(w.Event.Delta)
-	if blockType == "" {
-		return Observation{}
+	key := streamKey(w.APIMessageID, w.Event.Index)
+	switch w.Event.Type {
+	case "content_block_start":
+		if w.Event.ContentBlock != nil && w.Event.ContentBlock.Type == contentTypeText {
+			n.streamOrdinals[w.APIMessageID]++
+			n.streams[key] = &streamBlock{id: textItemID(w.APIMessageID, contentTypeText, n.streamOrdinals[w.APIMessageID])}
+		}
+	case "content_block_stop":
+		delete(n.streams, key)
+	case "message_stop":
+		n.dropStreamMessage(w.APIMessageID)
+	case "content_block_delta":
+		return n.streamDelta(key, w.Event.Delta)
 	}
-	return Observation{Partial: &Partial{
-		MessageID: w.APIMessageID,
-		BlockType: blockType,
-		DeltaType: w.Event.Delta.Type,
-		Fragment:  fragment,
-	}}
+	return Observation{}
 }
 
-// deltaFragment maps a delta to its block type and fragment; lifecycle deltas
-// (message_start, block starts and stops, signature fragments) carry no
-// display content.
-func deltaFragment(d *wireDelta) (blockType, fragment string) {
-	switch d.Type {
-	case "text_delta":
-		return contentTypeText, d.Text
-	case "thinking_delta":
-		return "thinking", d.Thinking
-	case "input_json_delta":
-		return "tool_use", d.PartialJSON
-	default:
-		return "", ""
+func (n *Normalizer) streamDelta(key string, d *wireDelta) Observation {
+	block := n.streams[key]
+	if d == nil || d.Type != "text_delta" || block == nil {
+		return Observation{}
+	}
+	block.text.WriteString(d.Text)
+	return Observation{Partial: &Partial{ItemID: block.id, Text: block.text.String()}}
+}
+
+func streamKey(msgID string, index int) string { return msgID + "#" + strconv.Itoa(index) }
+
+// dropStreamMessage forgets a finished message's live-stream state.
+func (n *Normalizer) dropStreamMessage(msgID string) {
+	delete(n.streamOrdinals, msgID)
+	for key := range n.streams {
+		if strings.HasPrefix(key, msgID+"#") {
+			delete(n.streams, key)
+		}
 	}
 }
 

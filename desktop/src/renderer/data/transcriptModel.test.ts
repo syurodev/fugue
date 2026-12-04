@@ -202,6 +202,22 @@ describe("provisional streaming deltas (FUG-165)", () => {
     expect(pageState.items[1]?.streaming).toBeUndefined();
   });
 
+  it("replaces accumulated deltas by the recorded item with the same id and leaves nothing behind (FUG-174)", () => {
+    let state = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
+    // The adapter streams the accumulated text under the id the item is recorded with.
+    state = applyDelta(state, 1, { itemId: "msg_x-text-1", baseRevision: 0, view: view("Hel") });
+    state = applyDelta(state, 2, { itemId: "msg_x-text-1", baseRevision: 0, view: view("Hello, world") });
+    expect(ids(state)).toEqual(["item-1", "msg_x-text-1"]);
+    expect(state.items[1]?.streaming?.text).toBe("Hello, world");
+
+    state = applyItemEvent(state, 2, item(2, 0, { id: "msg_x-text-1", kind: "assistant_message", turnId: "t1", view: view("Hello, world") }));
+    expect(ids(state)).toEqual(["item-1", "msg_x-text-1"]);
+    expect(state.items.filter((i) => i.provisional)).toEqual([]);
+    expect(state.items[1]?.streaming).toBeUndefined();
+    expect(state.items[1]?.view.text).toBe("Hello, world");
+    expect(state.provisionalRevisions).toEqual({});
+  });
+
   it("removes provisional items when the turn ends, fails, is interrupted, or the session closes", () => {
     const startTurn = () => {
       let s = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);

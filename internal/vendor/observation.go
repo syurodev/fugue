@@ -22,13 +22,15 @@ type Init struct {
 	SlashCommands  []string
 }
 
-// Partial is one streaming delta, exposed as data so the session actor wires
-// it to the transcript delta topic (transcript §5).
+// Partial is the live state of one assistant text item, exposed as data so the
+// session actor wires it to the transcript delta topic (transcript §5). ItemID
+// is the id the item is recorded with and Text is everything streamed so far:
+// adapters accumulate because only they know which fragments belong to one
+// item and when that item is recorded. Reasoning, tool input and tool output
+// do not stream.
 type Partial struct {
-	MessageID string
-	BlockType string
-	DeltaType string
-	Fragment  string
+	ItemID string
+	Text   string
 }
 
 // UsageData is the turn usage the vendor reports.

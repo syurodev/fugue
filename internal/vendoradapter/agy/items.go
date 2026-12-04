@@ -48,11 +48,11 @@ func (n *Normalizer) normalizeTextChunk(wire *UpdateWire, prefix string, kind tr
 	existing, exists := n.items[key]
 	if !exists {
 		obs := n.recordNew(key, n.currentTurnID(), n.itemID(prefix, key), kind, meta, content)
-		n.attachPartial(&obs, kind, obs.Records[0].ID, text)
+		n.attachPartial(&obs, kind, obs.Records[0].ID, full)
 		return obs
 	}
 	obs := n.updateExisting(existing, meta, content)
-	n.attachPartial(&obs, kind, existing.ID, text)
+	n.attachPartial(&obs, kind, existing.ID, full)
 	return obs
 }
 
@@ -66,20 +66,14 @@ func (n *Normalizer) chunkPayload(kind transcript.Kind, text string) (transcript
 	return transcript.AssistantMessageMetadata{ModelID: n.model}, transcript.AssistantMessageContent{Text: text}
 }
 
-func (n *Normalizer) attachPartial(obs *Observation, kind transcript.Kind, itemID, delta string) {
-	if kind == transcript.UserMessage {
+// attachPartial streams assistant text only, with the item's accumulated text
+// under the id the item is recorded with. Reasoning does not stream and user
+// echoes are never partial.
+func (n *Normalizer) attachPartial(obs *Observation, kind transcript.Kind, itemID, full string) {
+	if kind != transcript.AssistantMessage {
 		return
 	}
-	blockType, deltaType := "text", "text_delta"
-	if kind == transcript.Reasoning {
-		blockType, deltaType = "thinking", "thinking_delta"
-	}
-	obs.Partial = &Partial{
-		MessageID: itemID,
-		BlockType: blockType,
-		DeltaType: deltaType,
-		Fragment:  delta,
-	}
+	obs.Partial = &Partial{ItemID: itemID, Text: full}
 }
 
 func (n *Normalizer) normalizeToolCall(wire *UpdateWire) Observation {

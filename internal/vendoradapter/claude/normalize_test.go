@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -409,31 +410,83 @@ func TestRateLimitEventWithoutWindowsFallsBackToTopLevel(t *testing.T) {
 	}
 }
 
-func TestStreamEventPartialIsExposedAsData(t *testing.T) {
+func streamLine(msg, event string) string {
+	return `{"type":"stream_event","uuid":"u","api_message_id":"` + msg + `","event":` + event + `}`
+}
+
+func textDeltaEvent(index int, text string) string {
+	return `{"type":"content_block_delta","index":` + strconv.Itoa(index) + `,"delta":{"type":"text_delta","text":"` + text + `"}}`
+}
+
+// The live partial carries the accumulated text under the id the recorded
+// item gets, and thinking and tool-input deltas never stream.
+func TestStreamPartialAccumulatesTextUnderTheRecordedItemID(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")
 	n.BeginTurn("t1")
-	for _, tc := range []struct {
-		line     string
-		block    string
-		fragment string
-	}{
-		{`{"type":"stream_event","uuid":"u1","api_message_id":"m-9","event":{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"hi there"}}}`, "text", "hi there"},
-		{`{"type":"stream_event","uuid":"u2","api_message_id":"m-9","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}}`, "thinking", "hmm"},
-		{`{"type":"stream_event","uuid":"u3","api_message_id":"m-9","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\":"}}}`, "tool_use", `{"a":`},
-	} {
-		obs := feed(t, n, tc.line)
-		if obs.Partial == nil {
-			t.Fatalf("%s: no partial exposed", tc.line)
-		}
-		if obs.Partial.MessageID != "m-9" || obs.Partial.BlockType != tc.block || obs.Partial.Fragment != tc.fragment {
-			t.Fatalf("partial = %+v", obs.Partial)
+	feed(t, n, streamLine("m-9", `{"type":"message_start","message":{"id":"m-9","content":[]}}`))
+	if obs := feed(t, n, streamLine("m-9", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`)); obs.Partial != nil {
+		t.Fatal("block start must not expose a partial")
+	}
+	if obs := feed(t, n, streamLine("m-9", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}`)); obs.Partial != nil {
+		t.Fatalf("thinking must not stream, got %+v", obs.Partial)
+	}
+	feed(t, n, streamLine("m-9", `{"type":"content_block_stop","index":0}`))
+	feed(t, n, streamLine("m-9", `{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`))
+	first := feed(t, n, streamLine("m-9", textDeltaEvent(1, "hello ")))
+	second := feed(t, n, streamLine("m-9", textDeltaEvent(1, "world")))
+	if first.Partial == nil || second.Partial == nil {
+		t.Fatal("text deltas must expose partials")
+	}
+	if first.Partial.Text != "hello " || second.Partial.Text != "hello world" {
+		t.Fatalf("accumulated text = %q then %q", first.Partial.Text, second.Partial.Text)
+	}
+	feed(t, n, streamLine("m-9", `{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"tu-1","name":"Bash","input":{}}}`))
+	if obs := feed(t, n, streamLine("m-9", `{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"a\":"}}`)); obs.Partial != nil {
+		t.Fatalf("tool input must not stream, got %+v", obs.Partial)
+	}
+	feed(t, n, streamLine("m-9", `{"type":"content_block_stop","index":1}`))
+
+	rec := oneRecord(t, feedRef(t, n, `{"type":"assistant","uuid":"u-a","session_id":"s","message":{"id":"m-9","model":"x","content":[{"type":"text","text":"hello world"}]}}`))
+	if rec.ID != second.Partial.ItemID {
+		t.Fatalf("recorded id %q != partial id %q", rec.ID, second.Partial.ItemID)
+	}
+}
+
+func TestStreamPartialIDsFollowTheTextBlockOrdinal(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	ids := make([]string, 0, 2)
+	for i, index := range []int{0, 2} {
+		feed(t, n, streamLine("m-5", `{"type":"content_block_start","index":`+strconv.Itoa(index)+`,"content_block":{"type":"text","text":""}}`))
+		obs := feed(t, n, streamLine("m-5", textDeltaEvent(index, "x")))
+		ids = append(ids, obs.Partial.ItemID)
+		feed(t, n, streamLine("m-5", `{"type":"content_block_stop","index":`+strconv.Itoa(index)+`}`))
+		rec := oneRecord(t, feedRef(t, n, `{"type":"assistant","uuid":"u-`+strconv.Itoa(i)+`","session_id":"s","message":{"id":"m-5","model":"x","content":[{"type":"text","text":"x"}]}}`))
+		if rec.ID != ids[i] {
+			t.Fatalf("block %d: recorded id %q != partial id %q", i, rec.ID, ids[i])
 		}
 	}
-	// Lifecycle deltas carry no display content.
-	obs := feed(t, n, `{"type":"stream_event","uuid":"u4","event":{"type":"message_start","message":{"id":"m-9","content":[]}}}`)
-	if obs.Partial != nil {
-		t.Fatal("message_start must not expose a partial")
+	if ids[0] == ids[1] {
+		t.Fatalf("two text blocks share the id %q", ids[0])
+	}
+}
+
+func TestStreamStateIsClearedWhenTheMessageAndTurnEnd(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feed(t, n, streamLine("m-1", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`))
+	feed(t, n, streamLine("m-1", textDeltaEvent(0, "a")))
+	feed(t, n, streamLine("m-1", `{"type":"message_stop"}`))
+	if len(n.streams) != 0 || len(n.streamOrdinals) != 0 {
+		t.Fatalf("message_stop left state: %d blocks, %d ordinals", len(n.streams), len(n.streamOrdinals))
+	}
+	feed(t, n, streamLine("m-2", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`))
+	feed(t, n, `{"type":"result","subtype":"success","uuid":"u-r","session_id":"s","result":"","usage":{}}`)
+	if len(n.streams) != 0 || len(n.streamOrdinals) != 0 {
+		t.Fatalf("turn end left state: %d blocks, %d ordinals", len(n.streams), len(n.streamOrdinals))
 	}
 }
 

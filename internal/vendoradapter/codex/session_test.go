@@ -182,7 +182,7 @@ func assertSteeredAndInterruptedObservations(t *testing.T, obsCh <-chan Observat
 	t.Helper()
 	var sawSteerDelta, sawInterruptedEnd bool
 	for obs := range obsCh {
-		if obs.Partial != nil && obs.Partial.Fragment == "STEERED" {
+		if obs.Partial != nil && obs.Partial.Text == "STEERED" {
 			sawSteerDelta = true
 		}
 		if obs.TurnEnd != nil && obs.TurnEnd.Outcome == OutcomeInterrupted {
