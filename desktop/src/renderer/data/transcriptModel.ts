@@ -119,7 +119,13 @@ const EMPTY_VIEW: TranscriptViewVM = {
 
 const isSessionClosedState = (state: string): boolean => state === "closed" || state === "detached";
 
-/** Infers an item kind from a delta's view when the item has not been stored yet. */
+/** The kind a provisional item takes: the host's when it sends one, else inferred from the view. */
+function kindForDelta(delta: TranscriptDeltaVM): TranscriptKindName | null {
+  if (delta.kind !== "" && delta.kind !== "unspecified") return delta.kind;
+  return inferKindFromView(delta.view);
+}
+
+/** Infers an item kind from a delta's view when the item has not been stored yet and the host sent no kind. */
 function inferKindFromView(view: TranscriptViewVM): TranscriptKindName | null {
   if (view.steps.length > 0) return "plan";
   if (view.files.length > 0) return "file_change";
@@ -276,7 +282,8 @@ export function applyStateEvent(state: TranscriptSessionState, sequence: number,
 /**
  * Applies a delta: the latest complete view of an open item. When no durable
  * item exists yet for `delta.itemId`, creates a provisional streaming item at
- * the end of the list if its kind can be inferred from the view. A delta whose
+ * the end of the list with the delta's kind, or the kind inferred from the view
+ * when the host sent none. A delta whose
  * sequence or base is older than what is held is stale and ignored.
  */
 export function applyDelta(state: TranscriptSessionState, sequence: number, delta: TranscriptDeltaVM): TranscriptSessionState {
@@ -288,7 +295,7 @@ export function applyDelta(state: TranscriptSessionState, sequence: number, delt
     if (!delta.itemId || isSessionClosedState(state.sessionState)) {
       return lastDeltaSequence === state.lastDeltaSequence ? state : { ...state, lastDeltaSequence };
     }
-    const kind = inferKindFromView(delta.view);
+    const kind = kindForDelta(delta);
     if (kind === null) {
       return lastDeltaSequence === state.lastDeltaSequence ? state : { ...state, lastDeltaSequence };
     }

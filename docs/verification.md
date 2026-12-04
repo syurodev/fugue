@@ -10,7 +10,7 @@ exists on `main` (`V-05`).
 | Prefix | Source | Count |
 | --- | --- | --- |
 | `VR-E` | `vendor-runtime §15` | 14 |
-| `TR-E` | `transcript §9` | 8 |
+| `TR-E` | `transcript §9` | 9 |
 | `DA-E` | `desktop-app §10` | 8 |
 | `A-E` | `activation §5` | 10 |
 | `A-S` | `activation §6` | 3 |
@@ -66,6 +66,7 @@ exists on `main` (`V-05`).
 | `TR-E06` | `transcript §9` | `release` | `pr` | `TestOversizedItemsShowTruncatedViewsAndKeepFullContent` | `Done` |
 | `TR-E07` | `transcript §9` | `release` | `pr` | `TestStorageFitKeepsHeadAndTailWithinLimit`, `TestOversizedContentAndRawAreStoredHeadAndTailWithFlags` | `Done` |
 | `TR-E08` | `transcript §9` | `release` | `pr` | `TestViewsRedactBeforeTruncating`, `TestSecretsAreMaskedInPageItemSnapshotAndDeltaAndStoredPayloadIsOriginal` | `Done` |
+| `TR-E09` | `transcript §9` | `release` | `pr` | `TestStreamPartialStreamsThinkingAsReasoningUnderTheRecordedItemID`, `TestStreamPartialAccumulatesReasoningUnderTheRecordedItemID`, `TestStreamPartialAccumulatesThoughtsAsReasoning`, `TestSharedTranscriptVaultSuite`, `TestTranscriptDeltaTopicPayloadsMatchRPCViewMapping` | `Done` |
 | `DA-E01` | `desktop-app §10` | `release` | `live` | Ubuntu performance thresholds live record (F10.4) | `Not started` |
 | `DA-E02` | `desktop-app §10` | `release` | `live` | `quality/records/DA-E02/2026-12-04-linux.json` (Ubuntu Wayland and X11, Telex over IBus). The owner checked the macOS IME by hand on 2026-12-04 and decided no macOS record is needed (FUG-150) | `Done` |
 | `DA-E03` | `desktop-app §10` | `release` | `pr` | `desktop/src/renderer/modules/session/markdown/markdown.test.ts`, `desktop/e2e/session-transcript.spec.ts` (`DA-E03` prose, lists, table, tabbed code block, link; light/dark 100%/125%). Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs | `In progress` |
@@ -309,3 +310,14 @@ exists on `main` (`V-05`).
   (refusal fallback shows alt text and a short path, paths reach the host as written), `desktop/src/shared/allowlist.test.ts`
   (`ReadLocalImage` at the workspace read cap), `desktop/src/main/appProtocol.test.ts` and `hardening.test.ts` (`blob:` only in
   `img-src`), `desktop/e2e/session-local-images.spec.ts` (golden shots, light and dark).
+
+## FUG-177 Reasoning streams live evidence
+
+- `TR-E09` (`transcript §5` v0.6, `host-api` v0.34): adapters Claude `TestStreamPartialAccumulatesTextUnderTheRecordedItemID`,
+  `TestStreamPartialStreamsThinkingAsReasoningUnderTheRecordedItemID` (tool input never streams in the first), Codex
+  `TestStreamPartialAccumulatesAgentMessageText`, `TestStreamPartialAccumulatesReasoningUnderTheRecordedItemID`, agy
+  `TestStreamPartialAccumulatesAssistantText`, `TestStreamPartialAccumulatesThoughtsAsReasoning`; the delta carries the kind
+  `TestActorStreamsAccumulatedPartialUnderTheRecordedItemID`, `TestDeltaCoalescerCapsAt30PerSecondAndKeepsLatest`; Host API
+  `TestTranscriptDeltaTopicPayloadsMatchRPCViewMapping`; renderer vitest `transcriptModel.test.ts` (`provisional reasoning from
+  the delta kind (FUG-177)`), `transcript.integration.test.ts`; Playwright `session-transcript.spec.ts` (`FUG-177`, goldens
+  `reasoning-streaming-light-100`, `reasoning-streaming-dark-100`).

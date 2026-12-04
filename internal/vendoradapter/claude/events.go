@@ -254,10 +254,9 @@ func window(name string, w *wireWindow) Window {
 	}
 }
 
-// normalizeStream turns stream_event deltas into live partials. Only assistant
-// text streams: the transcript delta carries an item's complete view, the
-// renderer cannot show a reasoning view yet, and tool input is shown when the
-// tool call is recorded, so thinking and input_json deltas are dropped. The
+// normalizeStream turns stream_event deltas into live partials. Assistant text
+// and thinking stream, each with the kind its item is recorded with; tool input
+// is shown when the tool call is recorded, so input_json deltas are dropped. The
 // adapter accumulates per content block because the vendor sends fragments and
 // the delta contract wants the full text under the id the item will be
 // recorded with.
@@ -272,10 +271,7 @@ func (n *Normalizer) normalizeStream(line []byte, env *envelope) Observation {
 	key := streamKey(w.APIMessageID, w.Event.Index)
 	switch w.Event.Type {
 	case "content_block_start":
-		if w.Event.ContentBlock != nil && w.Event.ContentBlock.Type == contentTypeText {
-			n.streamOrdinals[w.APIMessageID]++
-			n.streams[key] = &streamBlock{id: textItemID(w.APIMessageID, contentTypeText, n.streamOrdinals[w.APIMessageID])}
-		}
+		n.startStreamBlock(w.APIMessageID, key, w.Event.ContentBlock)
 	case "content_block_stop":
 		delete(n.streams, key)
 	case "message_stop":
@@ -286,20 +282,51 @@ func (n *Normalizer) normalizeStream(line []byte, env *envelope) Observation {
 	return Observation{}
 }
 
+// startStreamBlock opens accumulation for a text or thinking block. The
+// ordinal counts per block type, as the recorded item ids do.
+func (n *Normalizer) startStreamBlock(msgID, key string, block *wireBlock) {
+	if block == nil {
+		return
+	}
+	var kind transcript.Kind
+	switch block.Type {
+	case contentTypeText:
+		kind = transcript.AssistantMessage
+	case contentTypeThinking:
+		kind = transcript.Reasoning
+	default:
+		return
+	}
+	ordKey := msgID + ":" + block.Type
+	n.streamOrdinals[ordKey]++
+	n.streams[key] = &streamBlock{id: textItemID(msgID, block.Type, n.streamOrdinals[ordKey]), kind: kind}
+}
+
 func (n *Normalizer) streamDelta(key string, d *wireDelta) Observation {
 	block := n.streams[key]
-	if d == nil || d.Type != "text_delta" || block == nil {
+	if d == nil || block == nil {
 		return Observation{}
 	}
-	block.text.WriteString(d.Text)
-	return Observation{Partial: &Partial{ItemID: block.id, Text: block.text.String()}}
+	switch {
+	case d.Type == "text_delta" && block.kind == transcript.AssistantMessage:
+		block.text.WriteString(d.Text)
+	case d.Type == "thinking_delta" && block.kind == transcript.Reasoning:
+		block.text.WriteString(d.Thinking)
+	default:
+		return Observation{}
+	}
+	return Observation{Partial: &Partial{ItemID: block.id, Kind: block.kind, Text: block.text.String()}}
 }
 
 func streamKey(msgID string, index int) string { return msgID + "#" + strconv.Itoa(index) }
 
 // dropStreamMessage forgets a finished message's live-stream state.
 func (n *Normalizer) dropStreamMessage(msgID string) {
-	delete(n.streamOrdinals, msgID)
+	for key := range n.streamOrdinals {
+		if strings.HasPrefix(key, msgID+":") {
+			delete(n.streamOrdinals, key)
+		}
+	}
 	for key := range n.streams {
 		if strings.HasPrefix(key, msgID+"#") {
 			delete(n.streams, key)

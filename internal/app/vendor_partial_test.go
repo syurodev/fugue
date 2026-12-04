@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 )
@@ -23,7 +24,7 @@ func runActorStreamsAccumulatedPartialUnderTheRecordedItemID(t *testing.T, v *va
 	})
 	mustStartActorSession(t, manager)
 	watch := subscribe(t, f.hub, TopicTranscriptDelta+testActorSessionID)
-	session.observations <- claude.Observation{Partial: &claude.Partial{ItemID: streamedItemID, Text: "Hello, world"}}
+	session.observations <- claude.Observation{Partial: &claude.Partial{ItemID: streamedItemID, Kind: transcript.Reasoning, Text: "Hello, world"}}
 	ev := nextEvent(t, watch)
 	if ev.Type != EventTranscriptDelta || ev.Key != streamedItemID {
 		t.Fatalf("delta event = %+v, want a delta for the recorded item id", ev)
@@ -32,7 +33,7 @@ func runActorStreamsAccumulatedPartialUnderTheRecordedItemID(t *testing.T, v *va
 	if err := json.Unmarshal(ev.Payload, &delta); err != nil {
 		t.Fatal(err)
 	}
-	if delta.ItemID != streamedItemID || delta.View.Text != "Hello, world" {
+	if delta.ItemID != streamedItemID || delta.View.Text != "Hello, world" || delta.Kind != transcript.Reasoning {
 		t.Fatalf("delta = %+v, want the accumulated text", delta)
 	}
 }

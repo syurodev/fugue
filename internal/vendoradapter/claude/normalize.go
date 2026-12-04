@@ -63,10 +63,11 @@ type unsupportedNotice struct {
 	count int
 }
 
-// streamBlock is one streaming text block: the id its item will be recorded
-// with and the text accumulated so far.
+// streamBlock is one streaming text or thinking block: the id and kind its
+// item will be recorded with and the text accumulated so far.
 type streamBlock struct {
 	id   string
+	kind transcript.Kind
 	text strings.Builder
 }
 

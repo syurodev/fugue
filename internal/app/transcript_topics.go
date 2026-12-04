@@ -60,9 +60,11 @@ type TranscriptTopicItemEvent struct {
 // TranscriptTopicDelta is one delta event: the latest complete display state
 // for its item, never an increment (host-api §6).
 type TranscriptTopicDelta struct {
-	ItemID       string         `json:"item_id"`
-	BaseRevision uint64         `json:"base_revision"`
-	View         TranscriptView `json:"view"`
+	ItemID       string `json:"item_id"`
+	BaseRevision uint64 `json:"base_revision"`
+	// Kind is the item's kind; empty from an older producer.
+	Kind TranscriptKind `json:"kind,omitempty"`
+	View TranscriptView `json:"view"`
 }
 
 // TranscriptTopicStateEvent carries durable turn and session state events.
@@ -289,7 +291,7 @@ func (t *Transcripts) deltaSink(session string) transcript.DeltaSink {
 		if !t.unlocked() {
 			return
 		}
-		payload, err := json.Marshal(TranscriptTopicDelta{ItemID: d.ItemID, BaseRevision: d.BaseRevision, View: viewFromTranscript(d.View)})
+		payload, err := json.Marshal(TranscriptTopicDelta{ItemID: d.ItemID, BaseRevision: d.BaseRevision, Kind: d.Kind, View: viewFromTranscript(d.View)})
 		if err != nil {
 			slog.Warn("a transcript delta payload did not marshal", "err", err.Error())
 			return
@@ -303,6 +305,7 @@ func (t *Transcripts) deltaSink(session string) transcript.DeltaSink {
 		st.mu.Lock()
 		st.views[d.ItemID] = d.View
 		st.revisions[d.ItemID] = d.BaseRevision
+		st.kinds[d.ItemID] = d.Kind
 		st.mu.Unlock()
 		if _, err := t.deps.Hub.Publish(TopicTranscriptDelta+session, Event{
 			Type: EventTranscriptDelta, Key: d.ItemID, Payload: payload, LatestForKey: true,
@@ -327,7 +330,7 @@ func (t *Transcripts) deltaSnapshot(session string) ([]byte, error) {
 	if st != nil {
 		st.mu.Lock()
 		for id, view := range st.views {
-			snap.Items = append(snap.Items, TranscriptTopicDelta{ItemID: id, BaseRevision: st.revisions[id], View: viewFromTranscript(view)})
+			snap.Items = append(snap.Items, TranscriptTopicDelta{ItemID: id, BaseRevision: st.revisions[id], Kind: st.kinds[id], View: viewFromTranscript(view)})
 		}
 		st.mu.Unlock()
 	}

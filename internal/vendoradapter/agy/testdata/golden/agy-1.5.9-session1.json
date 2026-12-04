@@ -2,7 +2,7 @@
  "session": "session-1",
  "vendor": "agy",
  "summary": {
-  "partials": 4,
+  "partials": 6,
   "notices": 5,
   "server_requests": 1
  },

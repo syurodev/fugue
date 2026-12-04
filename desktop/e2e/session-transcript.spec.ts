@@ -242,6 +242,59 @@ test("FUG-165: deltas for an unstored item stream progressively, follow the bott
   expect(errors).toEqual([]);
 });
 
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-177 ${mode}: a reasoning delta streams as an open "Thinking…" row and collapses to "Thought for 6s" when recorded`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await open(page, mode, 100);
+    await page.getByRole("button", { name: /Latest/ }).click();
+    const card = page.getByRole("region", { name: "Approval required for Bash" });
+    await card.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
+
+    const reasoning = page.locator('[data-part="reasoning"]');
+    const before = await reasoning.count();
+    const itemId = "unstored-thinking-1";
+    const thinking = "The user wants the diff summarised.\n\nI will list the changed files first, then explain the risky one.";
+    await page.evaluate(
+      ({ id, text }) => {
+        const preview = (globalThis as unknown as { __fuguePreview: { host: { streamInto(s: string, i: string, t: string, b?: number, k?: string): void } } })
+          .__fuguePreview;
+        preview.host.streamInto("s1", id, text, 0, "reasoning");
+      },
+      { id: itemId, text: thinking },
+    );
+
+    // Streaming reasoning is open, titled "Thinking…" and shows the live text.
+    await expect(reasoning).toHaveCount(before + 1);
+    const row = reasoning.last();
+    await expect(row).toContainText("Thinking…");
+    await expect(row).toContainText("I will list the changed files first");
+    await expect(row.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+    await shot(page, `reasoning-streaming-${mode}-100`);
+
+    // The recorded item replaces it: one row, "Thought for 6s", collapsed.
+    await page.evaluate(
+      ({ id, text }) => {
+        const preview = (
+          globalThis as unknown as {
+            __fuguePreview: {
+              host: { recordItem(s: string, init: { itemId: string; turnId?: string; text: string; kind?: string; durationMillis?: number }): void };
+            };
+          }
+        ).__fuguePreview;
+        preview.host.recordItem("s1", { itemId: id, turnId: "t2", text, kind: "reasoning", durationMillis: 6000 });
+      },
+      { id: itemId, text: thinking },
+    );
+    await expect(reasoning).toHaveCount(before + 1);
+    await expect(reasoning.last()).toContainText("Thought for 6s");
+    await expect(reasoning.last()).not.toContainText("Thinking…");
+    await expect(reasoning.last().getByRole("button")).toHaveAttribute("aria-expanded", "false");
+    expect(errors).toEqual([]);
+  });
+}
+
 test("a link in a message is a real link that the window never follows: it opens through window.open only", async ({ page }) => {
   const errors = watchErrors(page);
   await open(page, "light", 100);

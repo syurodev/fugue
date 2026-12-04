@@ -137,6 +137,8 @@ export interface TranscriptSnapshotVM {
 export interface TranscriptDeltaVM {
   readonly itemId: string;
   readonly baseRevision: number;
+  /** The item's kind from the host; "unspecified" from an older host, then the view decides. */
+  readonly kind: TranscriptKindName;
   readonly view: TranscriptViewVM;
 }
 

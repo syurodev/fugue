@@ -30,7 +30,7 @@ var ErrTranscriptStorageLimit = errcode.New(errcode.FailedPrecondition, "the ses
 // the coalescer publishes the item's complete latest redacted view at most 30
 // times per second (transcript §5). Updates for an unknown session and every
 // update while the vault is locked are dropped.
-func (t *Transcripts) StreamItem(session, itemID string, baseRevision uint64, kind transcript.ViewKind, content string) {
+func (t *Transcripts) StreamItem(session, itemID string, baseRevision uint64, kind transcript.ViewKind, itemKind transcript.Kind, content string) {
 	if !t.unlocked() {
 		return
 	}
@@ -42,7 +42,7 @@ func (t *Transcripts) StreamItem(session, itemID string, baseRevision uint64, ki
 		return
 	}
 	if co := t.coalescerOf(st); co != nil {
-		co.Update(itemID, baseRevision, kind, content)
+		co.Update(itemID, baseRevision, kind, itemKind, content)
 	}
 }
 
@@ -235,6 +235,7 @@ func (t *Transcripts) clearDeltaView(session, itemID string) {
 	st.mu.Lock()
 	delete(st.views, itemID)
 	delete(st.revisions, itemID)
+	delete(st.kinds, itemID)
 	st.mu.Unlock()
 }
 
