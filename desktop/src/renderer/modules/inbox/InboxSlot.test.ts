@@ -19,6 +19,7 @@ import {
   formatResourceErrorMessage,
   isTeamProposalRequest,
   questionTextError,
+  resolveCardConfirmAnswers,
   resolveQuestionCancelAction,
   riskStatusOf,
   sessionPaneInputFor,
@@ -358,5 +359,41 @@ describe("inbox component markup & DOM contract", () => {
     expect(formatResourceErrorMessage({ kind: "unavailable", publicCode: "host.unavailable" }, "Vault status")).toContain("Host connection is unavailable");
     expect(formatResourceErrorMessage({ kind: "unimplemented" }, "Sessions")).toContain("does not implement");
     expect(formatResourceErrorMessage({ kind: "failed", publicCode: "custom.failure" }, "Secret store")).toContain("custom.failure");
+  });
+});
+
+describe("resolveCardConfirmAnswers (FUG-178)", () => {
+  const base: PendingInteractionVM = {
+    requestId: "r1",
+    incarnation: "i1",
+    sessionId: "s1",
+    tool: "",
+    kind: "confirm",
+    risk: "",
+    envTag: "",
+    summary: "Bash: {}",
+    detail: "",
+    body: "",
+    offeredOutcomes: [],
+    options: [],
+    grantScopeLabel: "",
+    questions: [],
+  };
+
+  it("allows a relayed confirm by answering with its allow option and denies with denied", () => {
+    const relayed = {
+      ...base,
+      offeredOutcomes: ["answered", "denied"],
+      options: [
+        { id: "allow", label: "Allow", description: "" },
+        { id: "deny", label: "Deny", description: "" },
+      ],
+    };
+    expect(resolveCardConfirmAnswers(relayed)).toEqual({ allow: { outcome: "answered", optionId: "allow" }, allowSession: false, deny: true });
+  });
+
+  it("keeps allowed_once and allowed_session for a native confirm", () => {
+    const native = { ...base, offeredOutcomes: ["allowed_once", "allowed_session", "denied"] };
+    expect(resolveCardConfirmAnswers(native)).toEqual({ allow: { outcome: "allowed_once" }, allowSession: true, deny: true });
   });
 });

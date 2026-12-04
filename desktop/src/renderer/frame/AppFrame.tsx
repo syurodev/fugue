@@ -45,10 +45,14 @@ function resolvePlatform(override?: WindowPlatform, bridge?: WindowControlsBridg
   return "linux";
 }
 
+function pendingRequestsLabel(count: number): string {
+  return count === 1 ? "1 pending request" : `${count} pending requests`;
+}
+
 function companionPaneForSection(section: Exclude<RailSection, "sessions">, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
   switch (section) {
     case "inbox":
-      return { kind: "inbox", title: "Approvals Inbox", subtitle: pendingCount === 1 ? "1 pending request" : `${pendingCount} pending requests` };
+      return { kind: "inbox", title: "Approvals Inbox", subtitle: pendingRequestsLabel(pendingCount) };
     case "tasks":
       return { kind: "tasks", title: "Workitems & Tasks" };
     case "accounts":
@@ -73,12 +77,19 @@ function resolveActiveWorkspaceId(gridState: SlotGridState, workspaces: readonly
  * session that changed all read the current record.
  */
 function withSessionTitles(state: SlotGridState, sessions: readonly SessionItem[], workspaces: readonly WorkspaceItem[]): SlotGridState {
+  const pendingLabel = pendingRequestsLabel(sessions.reduce((sum, s) => sum + (s.pendingCount ?? 0), 0));
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const workspaceName = new Map(workspaces.map((w) => [w.id, w.name]));
   let changed = false;
   const columns = state.columns.map((col) => ({
     ...col,
     slots: col.slots.map((pane) => {
+      if (pane.kind === "inbox") {
+        // The subtitle saved with the pane is the count at open time; it follows the live count.
+        if (pane.subtitle === pendingLabel) return pane;
+        changed = true;
+        return { ...pane, subtitle: pendingLabel };
+      }
       if (pane.kind !== "session") return pane;
       if (pane.sessionId === undefined) {
         const lockedName = pane.workspaceId ? workspaceName.get(pane.workspaceId) : undefined;
