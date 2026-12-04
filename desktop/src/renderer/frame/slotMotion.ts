@@ -3,7 +3,6 @@ import { SMOOTH_TRANSITION_FALLBACK_MS } from "../../kit";
 import type { SlotGridState } from "./types";
 
 const POSITION_EPSILON_PX = 0.5;
-const SCALE_EPSILON = 0.005;
 
 export function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -44,7 +43,6 @@ function registerTransitionCleanup(el: HTMLElement, expectedProps: readonly stri
     if (timer !== null) clearTimeout(timer);
     cleanups.delete(el);
     el.style.transition = "";
-    el.style.transformOrigin = "";
     el.style.opacity = "";
     el.style.willChange = "";
   };
@@ -69,7 +67,7 @@ function registerTransitionCleanup(el: HTMLElement, expectedProps: readonly stri
 /**
  * FLIP layout animator for SlotGrid:
  * - Captures pre-dispatch slot bounding boxes via `snapshot()`
- * - After React commits a layout change, measures final boxes once, inverts via GPU transforms,
+ * - After React commits a layout change, measures final boxes once, inverts position via GPU translate (never scale: transforms must not change layout measurements),
  *   forces a single reflow, and plays Smooth/Snappy CSS transitions.
  * - Under `prefers-reduced-motion: reduce`, skips all transforms/opacity transitions.
  */
@@ -115,7 +113,6 @@ export function useSlotGridFlip(gridRef: RefObject<HTMLDivElement | null>, state
       el.style.transition = "none";
       el.style.transform = "";
       el.style.opacity = "";
-      el.style.transformOrigin = "";
     }
 
     // 2. Measure final boxes once.
@@ -141,21 +138,16 @@ export function useSlotGridFlip(gridRef: RefObject<HTMLDivElement | null>, state
       if (first) {
         const dx = first.left - last.left;
         const dy = first.top - last.top;
-        const sx = first.width / last.width;
-        const sy = first.height / last.height;
-        if (Math.abs(dx) > POSITION_EPSILON_PX || Math.abs(dy) > POSITION_EPSILON_PX || Math.abs(sx - 1) > SCALE_EPSILON || Math.abs(sy - 1) > SCALE_EPSILON) {
-          el.style.transformOrigin = "top left";
-          el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+        if (Math.abs(dx) > POSITION_EPSILON_PX || Math.abs(dy) > POSITION_EPSILON_PX) {
+          el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
           el.style.willChange = "transform";
           pending.push({ el, kind: "flip" });
         } else {
           untouched.push(el);
         }
       } else {
-        el.style.transformOrigin = "center center";
         el.style.opacity = "0";
-        el.style.transform = "scale(0.97)";
-        el.style.willChange = "transform, opacity";
+        el.style.willChange = "opacity";
         pending.push({ el, kind: "enter" });
       }
     }
@@ -176,10 +168,9 @@ export function useSlotGridFlip(gridRef: RefObject<HTMLDivElement | null>, state
         el.style.transform = "";
         registerTransitionCleanup(el, ["transform"], cleanupsRef.current);
       } else {
-        el.style.transition = "opacity var(--duration-snappy) var(--ease-snappy), transform var(--duration-snappy) var(--ease-snappy)";
+        el.style.transition = "opacity var(--duration-snappy) var(--ease-snappy)";
         el.style.opacity = "1";
-        el.style.transform = "";
-        registerTransitionCleanup(el, ["opacity", "transform"], cleanupsRef.current);
+        registerTransitionCleanup(el, ["opacity"], cleanupsRef.current);
       }
     }
   });

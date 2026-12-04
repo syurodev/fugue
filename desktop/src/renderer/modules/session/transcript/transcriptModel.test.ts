@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "./diffModel";
 import { item } from "./fixtures";
-import { inspectRow, resultText, summaryLabel } from "./rowSpec";
+import { classifyTool, inspectRow, resultText, summaryLabel } from "./rowSpec";
 import { NoticeRow } from "./rows/OtherRows";
 import { sameRow } from "./TranscriptRowView";
 import { buildRows, currentStep, groupEntries, groupRunning, lastTurnAnchorKey, workedLabel } from "./turnModel";
@@ -74,6 +74,50 @@ describe("tool row table (v0.10)", () => {
     expect(inspectRow(tool(1, "Bash", '{"command":"ls -la\\nwc"}'))).toMatchObject({ verb: "ran", query: "ls -la" });
     expect(inspectRow(tool(1, "WebFetch", '{"url":"https://x.test"}'))).toMatchObject({ verb: "fetched", url: "https://x.test" });
     expect(inspectRow(tool(1, "mcp__thing__go"))).toMatchObject({ verb: "called", toolName: "mcp__thing__go" });
+  });
+
+  it("shows every mcp__ tool as Called, whatever words its name holds", () => {
+    for (const name of ["mcp__fugue__fugue_memory_write", "mcp__fs__read_file", "mcp__x__bash", "mcp__jira__task_list"]) {
+      expect(inspectRow(tool(1, name, '{"file_path":"a.ts"}'))).toMatchObject({ verb: "called", label: "Called", toolName: name, path: "" });
+    }
+  });
+
+  it("matches tool words, not substrings", () => {
+    for (const name of ["tools", "category", "taskboard", "workflow", "unknown_tool", "wrapper"]) {
+      expect(classifyTool(name), name).toBe("called");
+    }
+    expect(classifyTool("list_tasks")).toBe("called");
+    expect(classifyTool("ls")).toBe("listed");
+    expect(classifyTool("cat")).toBe("read");
+    expect(classifyTool("Task")).toBe("subagent");
+  });
+
+  it("keeps the vendor tool names of Claude, Codex and agy", () => {
+    const table: Record<string, string> = {
+      Read: "read",
+      Write: "created",
+      Edit: "edited",
+      MultiEdit: "edited",
+      NotebookEdit: "edited",
+      Bash: "ran",
+      Glob: "listed",
+      Grep: "searched",
+      WebFetch: "fetched",
+      WebSearch: "web",
+      Task: "subagent",
+      TodoWrite: "plan",
+      ExitPlanMode: "plan",
+      "codex.exec": "ran",
+      apply_patch: "edited",
+      view_file: "read",
+      list_dir: "listed",
+      find_by_name: "listed",
+      grep_search: "searched",
+      run_command: "ran",
+      create_file: "created",
+      search_web: "web",
+    };
+    for (const [name, verb] of Object.entries(table)) expect(classifyTool(name), name).toBe(verb);
   });
 
   it("reads a file change by its kind with +n −m", () => {
