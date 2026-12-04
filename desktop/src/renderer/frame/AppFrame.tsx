@@ -1,5 +1,5 @@
 import "./frame.css";
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
 import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
@@ -7,7 +7,7 @@ import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
-import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, slotGridReducer } from "./slotGridModel";
+import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { TitleBar } from "./TitleBar";
 import type { RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
 
@@ -119,11 +119,21 @@ export function AppFrame({
   const [activeSection, setActiveSection] = useState<RailSection>("sessions");
   const [isMaximized, setIsMaximized] = useState(false);
   const shortcuts = useMemo(() => createSlotShortcutRegistry(), []);
-  const [gridState, dispatch] = useReducer(
+  const [gridState, rawDispatch] = useReducer(
     slotGridReducer,
     { initialPreset, initialPanes, initialGrid },
     (arg) => arg.initialGrid ?? createInitialSlotGrid(arg.initialPreset, arg.initialPanes),
   );
+  const snapshotSlotsRef = useRef<(() => void) | null>(null);
+  const registerSnapshot = useCallback((fn: (() => void) | null) => {
+    snapshotSlotsRef.current = fn;
+  }, []);
+  const dispatch = useCallback((action: SlotGridAction) => {
+    if (action.type !== "focus_slot") {
+      snapshotSlotsRef.current?.();
+    }
+    rawDispatch(action);
+  }, []);
   const gridChanged = useEffectEvent((state: SlotGridState) => onGridChange?.(state));
   useEffect(() => {
     gridChanged(gridState);
@@ -165,21 +175,19 @@ export function AppFrame({
   const handleSelectSection = useCallback(
     (section: RailSection) => {
       if (section === "sessions") {
-        setActiveSection((prev) => {
-          if (prev === "sessions") {
-            setSidebarCollapsed((collapsed) => !collapsed);
-          } else {
-            setSidebarCollapsed(false);
-          }
-          return "sessions";
-        });
+        if (activeSection === "sessions") {
+          setSidebarCollapsed((collapsed) => !collapsed);
+        } else {
+          setActiveSection("sessions");
+          setSidebarCollapsed(false);
+        }
         return;
       }
       setActiveSection(section);
       const activeWorkspaceId = resolveActiveWorkspaceId(gridState, workspaces);
       dispatch({ type: "open_companion", pane: companionPaneForSection(section, pendingInboxCount, activeWorkspaceId) });
     },
-    [pendingInboxCount, gridState, workspaces],
+    [activeSection, dispatch, pendingInboxCount, gridState, workspaces],
   );
 
   const openRequestedSection = useEffectEvent((section: Exclude<RailSection, "sessions">) => {
@@ -206,7 +214,7 @@ export function AppFrame({
       if (options.newSlot && !open) dispatch({ type: "split_slot", slotId: gridState.activeSlotId, direction: "right", pane });
       else dispatch({ type: "open_in_slot", pane });
     },
-    [workspaces, gridState],
+    [dispatch, workspaces, gridState],
   );
 
   /** A draft session: no RPC until its first send. From a workspace row the workspace is locked. */
@@ -216,7 +224,7 @@ export function AppFrame({
       setActiveSection("sessions");
       dispatch({ type: "open_in_slot", pane: { kind: "session", title: "New session", subtitle: ws?.name, ...(ws ? { workspaceId: ws.id } : {}) } });
     },
-    [workspaces],
+    [dispatch, workspaces],
   );
 
   useEffect(() => {
@@ -258,7 +266,7 @@ export function AppFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar, toggleTheme]);
+  }, [dispatch, gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar, toggleTheme]);
 
   const activePane = useMemo(() => findSlotPosition(viewState, viewState.activeSlotId)?.pane, [viewState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");
@@ -298,20 +306,19 @@ export function AppFrame({
             onNewWindow={handleNewWindow}
           />
         }
+        sidebarCollapsed={sidebarCollapsed}
         sidebar={
-          sidebarCollapsed ? null : (
-            <Sidebar
-              collapsed={sidebarCollapsed}
-              workspaces={workspaces}
-              sessions={sessions}
-              activeSessionId={activePane?.sessionId}
-              status={data.status}
-              workspaceTools={data.workspaceTools}
-              onCollapse={() => setSidebarCollapsed(true)}
-              onSelectSession={handleSelectSession}
-              onNewSession={handleNewSession}
-            />
-          )
+          <Sidebar
+            collapsed={false}
+            workspaces={workspaces}
+            sessions={sessions}
+            activeSessionId={activePane?.sessionId}
+            status={data.status}
+            workspaceTools={data.workspaceTools}
+            onCollapse={() => setSidebarCollapsed(true)}
+            onSelectSession={handleSelectSession}
+            onNewSession={handleNewSession}
+          />
         }
       >
         <SlotGrid
@@ -319,6 +326,7 @@ export function AppFrame({
           sessions={sessions}
           shortcuts={shortcuts}
           dispatch={dispatch}
+          onRegisterSnapshot={registerSnapshot}
           onNewWindow={handleNewWindow}
           onNewSession={() => handleNewSession()}
         />

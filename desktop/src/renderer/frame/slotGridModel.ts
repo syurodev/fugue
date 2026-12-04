@@ -1,8 +1,20 @@
 import type { NewPaneInput, SlotPane } from "../slot";
-import type { SlotColumn, SlotDirection, SlotGridState, SlotPosition, SlotPreset } from "./types";
+import { canDragSlot, canDropSlot, computeSlotDropTarget, dropSlot, type SlotDropKind, type SlotDropTarget, type SlotRect } from "./slotDropModel";
+import { cloneColumns, findSlotPosition, listSlots, MAX_GRID_COLUMNS, MAX_ROWS_PER_COLUMN, makeEmptyPane, normalizeColumns } from "./slotGridHelpers";
+import type { SlotColumn, SlotDirection, SlotGridState, SlotPreset } from "./types";
 
-export const MAX_GRID_COLUMNS = 3;
-export const MAX_ROWS_PER_COLUMN = 2;
+export {
+  canDragSlot,
+  canDropSlot,
+  computeSlotDropTarget,
+  findSlotPosition,
+  listSlots,
+  MAX_GRID_COLUMNS,
+  MAX_ROWS_PER_COLUMN,
+  type SlotDropKind,
+  type SlotDropTarget,
+  type SlotRect,
+};
 
 export type SlotGridAction =
   | { readonly type: "focus_slot"; readonly slotId: string }
@@ -13,17 +25,9 @@ export type SlotGridAction =
   | { readonly type: "close_slot"; readonly slotId: string }
   | { readonly type: "move_slot"; readonly slotId: string; readonly direction: SlotDirection }
   | { readonly type: "make_main"; readonly slotId: string }
+  | { readonly type: "drop_slot"; readonly sourceSlotId: string; readonly target: SlotDropTarget }
   | { readonly type: "open_in_slot"; readonly pane: NewPaneInput; readonly targetSlotId?: string }
   | { readonly type: "open_companion"; readonly pane: NewPaneInput };
-
-function makeEmptyPane(id: string): SlotPane {
-  return {
-    id,
-    kind: "empty",
-    title: "Empty slot",
-    subtitle: "Select a session or view",
-  };
-}
 
 export function createInitialSlotGrid(preset: Exclude<SlotPreset, "custom"> = "2-up", initialPanes: readonly NewPaneInput[] = []): SlotGridState {
   let seq = 1;
@@ -72,25 +76,6 @@ export function createInitialSlotGrid(preset: Exclude<SlotPreset, "custom"> = "2
   };
 }
 
-export function listSlots(state: SlotGridState): SlotPosition[] {
-  const out: SlotPosition[] = [];
-  let flatIndex = 0;
-  for (let colIndex = 0; colIndex < state.columns.length; colIndex++) {
-    const col = state.columns[colIndex];
-    if (!col) continue;
-    for (let rowIndex = 0; rowIndex < col.slots.length; rowIndex++) {
-      const pane = col.slots[rowIndex];
-      if (!pane) continue;
-      out.push({ colIndex, rowIndex, flatIndex: flatIndex++, pane });
-    }
-  }
-  return out;
-}
-
-export function findSlotPosition(state: SlotGridState, slotId: string): SlotPosition | undefined {
-  return listSlots(state).find((pos) => pos.pane.id === slotId);
-}
-
 export function detectPreset(state: SlotGridState): SlotPreset {
   if (state.columns.length === 1 && state.columns[0]?.slots.length === 1) {
     return "1-up";
@@ -120,32 +105,6 @@ export function canMoveSlot(state: SlotGridState, slotId: string, direction: Slo
   const col = state.columns[targetCol];
   if (!col) return false;
   return targetRow >= 0 && targetRow < col.slots.length;
-}
-
-function normalizeColumns(
-  columns: SlotColumn[],
-  fallbackActiveId: string,
-  maximizedSlotId: string | null,
-): Pick<SlotGridState, "columns" | "activeSlotId" | "maximizedSlotId"> {
-  const nonEmpty = columns.filter((col) => col.slots.length > 0);
-  const finalCols = nonEmpty.map((col, idx) => ({ ...col, id: `col-${idx}` }));
-  const allIds = new Set(finalCols.flatMap((c) => c.slots.map((s) => s.id)));
-
-  const activeSlotId = allIds.has(fallbackActiveId) ? fallbackActiveId : (finalCols[0]?.slots[0]?.id ?? "");
-  const nextMaximized = maximizedSlotId && allIds.has(maximizedSlotId) ? maximizedSlotId : null;
-
-  return {
-    columns: finalCols,
-    activeSlotId,
-    maximizedSlotId: nextMaximized,
-  };
-}
-
-function cloneColumns(columns: readonly SlotColumn[]): SlotColumn[] {
-  return columns.map((col) => ({
-    ...col,
-    slots: [...col.slots],
-  }));
 }
 
 function applyPreset(state: SlotGridState, preset: Exclude<SlotPreset, "custom">, fillWith: readonly NewPaneInput[] = []): SlotGridState {
@@ -410,6 +369,8 @@ export function slotGridReducer(state: SlotGridState, action: SlotGridAction): S
       return moveSlot(state, action.slotId, action.direction);
     case "make_main":
       return makeMain(state, action.slotId);
+    case "drop_slot":
+      return dropSlot(state, action.sourceSlotId, action.target);
     case "open_in_slot":
       return openInSlot(state, action.pane, action.targetSlotId);
     case "open_companion":

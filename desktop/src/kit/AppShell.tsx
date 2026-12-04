@@ -1,19 +1,75 @@
-import type { ReactNode } from "react";
+import { type ReactNode, type TransitionEvent, useEffect, useRef, useState } from "react";
 import { cn } from "./cn";
 
 export interface AppShellProps {
   titleBar?: ReactNode;
   rail?: ReactNode;
   sidebar?: ReactNode;
+  /** Collapses the sidebar island with a smooth width and opacity transition when true. */
+  sidebarCollapsed?: boolean;
   banner?: ReactNode;
   children?: ReactNode;
   className?: string;
 }
 
+const SIDEBAR_UNMOUNT_FALLBACK_MS = 320;
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+}
+
 /**
  * Outer Islands application shell on `bg-app-bg` with 4px (`gap-1 px-1 pb-1`) island gutters.
  */
-export function AppShell({ titleBar, rail, sidebar, banner, children, className }: AppShellProps) {
+export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, banner, children, className }: AppShellProps) {
+  const hasSidebar = Boolean(sidebar);
+  const [rendered, setRendered] = useState(hasSidebar && !sidebarCollapsed);
+  const [expanded, setExpanded] = useState(hasSidebar && !sidebarCollapsed);
+  const sidebarRef = useRef<HTMLDivElement | null>(null);
+  const collapsedRef = useRef(sidebarCollapsed);
+  collapsedRef.current = sidebarCollapsed;
+
+  useEffect(() => {
+    if (!hasSidebar) {
+      setRendered(false);
+      setExpanded(false);
+      return;
+    }
+
+    if (prefersReducedMotion()) {
+      setRendered(!sidebarCollapsed);
+      setExpanded(!sidebarCollapsed);
+      return;
+    }
+
+    if (sidebarCollapsed) {
+      setExpanded(false);
+      const timer = setTimeout(() => {
+        if (collapsedRef.current) setRendered(false);
+      }, SIDEBAR_UNMOUNT_FALLBACK_MS);
+      return () => clearTimeout(timer);
+    }
+
+    setRendered(true);
+    let rafId = 0;
+    const rafOuter = requestAnimationFrame(() => {
+      // Flush the initial collapsed width before expanding so CSS transitions from 0px to 260px.
+      sidebarRef.current?.getBoundingClientRect();
+      rafId = requestAnimationFrame(() => {
+        if (!collapsedRef.current) setExpanded(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(rafOuter);
+      cancelAnimationFrame(rafId);
+    };
+  }, [hasSidebar, sidebarCollapsed]);
+
+  const handleSidebarTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.propertyName !== "width") return;
+    if (collapsedRef.current) setRendered(false);
+  };
+
   return (
     <div data-part="app-shell" data-testid="app-frame" className={cn("flex h-screen w-screen flex-col overflow-hidden bg-app-bg text-fg", className)}>
       {titleBar ? (
@@ -36,9 +92,19 @@ export function AppShell({ titleBar, rail, sidebar, banner, children, className 
         ) : null}
 
         <div data-part="app-shell-content" className="flex min-h-0 min-w-0 flex-1 gap-1">
-          {sidebar ? (
-            <div data-part="app-shell-sidebar" className="flex min-h-0 shrink-0">
-              {sidebar}
+          {hasSidebar && rendered ? (
+            <div
+              ref={sidebarRef}
+              data-part="app-shell-sidebar"
+              data-collapsed={expanded ? "false" : "true"}
+              inert={!expanded || undefined}
+              onTransitionEnd={handleSidebarTransitionEnd}
+              className={cn(
+                "kit-sidebar-panel flex min-h-0 shrink-0 overflow-hidden rounded-xl",
+                expanded ? "mr-0 w-[260px] opacity-100" : "-mr-1 w-0 opacity-0",
+              )}
+            >
+              <div className="flex h-full w-[260px] shrink-0">{sidebar}</div>
             </div>
           ) : null}
 
