@@ -78,8 +78,6 @@ Ordinary Go tests that read the package graph with `go list -deps -json` and the
 | Test | Rule |
 | --- | --- |
 | `TestLayerGraph` | Every `internal/*` package has a row in the layer table (ADR F0.2); a reverse import or an undeclared new package fails |
-| `TestCoreNeverImportsUI` | No package of the core module imports the `ui/` module (`github.com/syurodev/fugue/ui/...`) or the UI toolkit (`gioui.org/...`); the core stays cgo-free (DA-E06, ADR 0002) |
-| `TestAppWritesOnlyThroughHostAPI` | Every package under `ui/` imports the core module only through `pkg/client` and `pkg/pb/...`; production files import no socket, SQLite or direct data-file API (`net`, `database/sql`, `modernc.org/*`, `os.Open*`/`os.Create`/`os.ReadFile`/`os.WriteFile`), except the direct file calls of the test-support package `ui/internal/shottest`, which only `_test.go` files may import (DA-E06, ADR 0002, FUG-36) |
 | `TestCoreNeverImportsDesktop` | `desktop/` holds no Go file and no Go module, so the core module can never import it and it reaches the core only through the Host API (ES-01, ADR 0003) |
 | `TestTableOwnership` | `CREATE TABLE` appears only in `internal/storage` migrations; each table has exactly one owning package; only the owner has SQL touching that table; `database/sql` is imported only by an allowlist |
 | `TestPackageDocs` | Every package has a `doc.go` whose package comment states purpose, owner and allowed callers |
@@ -107,7 +105,7 @@ Ordinary Go tests that read the package graph with `go list -deps -json` and the
 | Tests do not measure time: the fake clock drives time, a hang-only deadline is a generous fixed `testutil.Await` or `testutil.Poll`, and a speed or speed-ratio assertion lives in `internal/perf` | `realclock` (§4) |
 | No loop in a test waits with `runtime.Gosched` or `time.Sleep` and no deadline: a wait is `testutil.Await` (a signal), `testutil.Poll` (state outside the process) or `testutil.Spin` (state inside it, such as a fake-clock timer), each of which fails the one test after a generous hang timeout instead of spinning until the package timeout. `t.Context()` is not a deadline. A loop that cannot leave early (a fixed count with no `return` or `break`) is bounded work and may yield | `boundedwait` (§4); `TestBoundedwaitAnalyzerFlagsUnboundedWaitLoops` |
 | Per-test time budget: no test runs longer than 30 s under `-race` on a PR runner. The PR `test` job runs `go test -json`, then `fuguegate slowtests -json test.json -max 30s` lists every test above the budget; the step only reports (a warning, never a failed job) until the owner makes it required. A test over the budget is made smaller (keeping the property it checks) or its full-size variant moves to the nightly `perf` job under the `perf` build tag, as `TestTranscriptPageIsStableAcrossPagesWithoutDuplicatesOrGaps` (637 items; 10,000 in the nightly) did | `fuguegate slowtests`; `TestSlowtestsReportsEveryTestAboveTheBudget` |
-| Speed budgets run only in the nightly `perf` job, as the median of several measurements against each budget with every number in the log; PR CI checks correctness only | Tests under the `perf` build tag (`internal/perf`, and the ui layout budgets); `TestPerfBudgetsRunOnlyInNightly` |
+| Speed budgets run only in the nightly `perf` job, as the median of several measurements against each budget with every number in the log; PR CI checks correctness only | Tests under the `perf` build tag (`internal/perf`); `TestPerfBudgetsRunOnlyInNightly` |
 | A PR that changes test files reruns the test functions those files declare, in their packages, with `-race -shuffle=on`, ten separate `-count=1` runs, on ubuntu, and on macOS when the platform filter is true | `stress` job; `fuguegate changes` prints `test_pkgs` and `test_run`; `TestPRStressRerunsChangedTestPackages` |
 | Nightly: every package, `-race -shuffle=on`, twenty repetitions on ubuntu and macOS; each test that both passed and failed is reported | `repeat-tests` job, `task nightly-test`, `fuguegate flaky`; `TestNightlyStressRunsTwentyCountsOnUbuntuAndMacOS` |
 | Fixtures use the cheap vault and the shared helpers (`internal/testutil`), never production-cost vault setup or an unsafe fake-executable writer | `TestEveryFixtureUsesTheCheapVault`, `TestFakeExecutableWriterHoldsTheForkLock` |
@@ -221,8 +219,8 @@ and title edits, so applying a label reruns only those two. A `changes` job
   `internal/hostapi/`, `internal/storage/`, `internal/sandbox/` or `internal/snapshot/`, or
   `go.mod`, `go.sum`, `Taskfile.yml`, or a workflow that defines a macOS core job (`pr.yml`,
   `build.yml`, `main.yml`, `nightly.yml`, `cache.yml`, `release.yml`); editing any other workflow
-  (`ui.yml`, `pr-meta.yml`, `desktop.yml`) runs no macOS job;
-- the macOS entries of `test`, `stress` and the `ui` gates are separate jobs gated by `if` at the
+  (`pr-meta.yml`, `desktop.yml`) runs no macOS job;
+- the macOS entries of `test` and `stress` gates are separate jobs gated by `if` at the
   job level (2026-11-18), not matrix entries decided by a step: a skipped job requests no runner,
   where a skipped step still boots one first, and GitHub cancels a job that queues without
   acquiring a hosted runner after roughly 15 minutes with zero steps. A skipped job without a
@@ -234,7 +232,6 @@ and title edits, so applying a label reruns only those two. A `changes` job
   names, so the required checks pass. Every pushed `v*` tag runs them in `build.yml`: the full
   suite on ubuntu and macOS, coverage, and ten `-count=1` stress runs of the test functions changed
   since the previous `v*` tag (`fuguegate changes`); a red tag build is not a release;
-- the `ui/` Go module has its own workflow (`ui.yml`, ADR 0002): build, vet, lint and tests with `-race` on ubuntu-latest only (Wayland/X11 dev packages; the macOS job was dropped because the Gio app is frozen by D-35 and is removed at gate E2), triggered when the change set touches `ui/`, `pkg/` or `proto/` (the `changes` job prints `ui=` alongside `code=` and `platform=`).
 - the `desktop/` project (the Electron client, Bun and TypeScript, ADR 0003) has its own workflow (`desktop.yml`): on ubuntu-latest it runs `bun install --frozen-lockfile`, the TypeScript typecheck, Biome, Vitest and the electron-vite build in `desktop/`, plus a `desktop (macos-latest)` job that installs from the frozen lockfile and runs only the platform-dependent tests (`bun run test:platform`, the `*.platform.test.ts` files: socket trust on the real file system, the data directory and the hostlink against a real unix socket; no build or package), triggered when the change set touches `desktop/` or `proto/` (the `changes` job prints `desktop=`; the generated TypeScript lives in `desktop/src/gen` and the `proto` gate checks it is current). Tests run under Node against a fake host on a unix socket and open no window. `desktop/` holds no Go (`TestCoreNeverImportsDesktop`). It is not stress-run.
 
 **Stress (PR, new 2026-11-16):** the `stress` job reruns the `Test` and `Fuzz` functions declared in
@@ -250,7 +247,7 @@ count of the selected tests does. A flaky test the PR
 adds or edits is exactly what the job exists to catch. A helper-only change (a test file with no test
 function) is not stressed; the regular test job still runs the package once, and the nightly run
 repeats everything. The timeout stays at 10 minutes. The stress jobs report only: they are
-not required status checks (owner decision, 2026-11-16). The `ui/` module is not stress-run (known gap).
+not required status checks (owner decision, 2026-11-16).
 
 **Nightly:** long fuzzing, full mutation, every test repeated twenty times on ubuntu and macOS
 (`repeat-tests`, with a report of every test that both passed and failed), the `perf` speed
@@ -259,7 +256,7 @@ budgets, the upgrade and downgrade `drill` (A-E08), Windows build.
 **Release (by hand, new 2026-11-23):** `release.yml` runs `task release-check` on the chosen RC on
 ubuntu and macOS. The task runs `check`, `probes`, the full `mutation`, `drill` and `release-evidence`:
 `TestReleaseEvidence` under the `release` build tag, then `release-evidence.md`. No PR, main, nightly
-or ui job runs any of it (`TestReleaseEvidenceRunsOnlyInRelease`). See [release.md](release.md).
+or desktop job runs any of it (`TestReleaseEvidenceRunsOnlyInRelease`). See [release.md](release.md).
 
 `main` has branch protection: the checks above are required, squash merge only, no direct push
 and no force push.
@@ -306,6 +303,7 @@ Gate-defining files: `.golangci.yml`, `tools/fuguevet/**`, `internal/arch/**`, `
 | 2026-12-01 | FUG-136 (E0a): `desktop.yml` workflow runs the `desktop/` gates (§9); `fuguegate changes` gains the `desktop` scope (`desktop/` and `proto/`); the generated TypeScript moves from `gen/ts` to `desktop/src/gen` (the `proto` gate's default `-generated` follows it); `TestCoreNeverImportsDesktop` added; `TestActionsArePinnedToCommits` and the perf-mention check cover `desktop.yml`; `TestDesktopWorkflowRunsTheProjectGates` and `TestDesktopPackageSettingsCloseTheSupplyChain` added | The Electron client is a Bun project outside the Go modules and needs its own CI; the TypeScript the proto gate already generated now has its one consumer in `desktop/`. No threshold moved and no existing gate was loosened. Guards: `TestChangeScope`, `TestChangesCommandPrintsStepOutputs`, `TestDesktopWorkflowRunsTheProjectGates`, `TestDesktopPackageSettingsCloseTheSupplyChain`, `TestCoreNeverImportsDesktop` | pending (`gate-change-approved` on this PR) |
 | 2026-12-01 | `fuguegate changes`: `.github/workflows/` no longer counts as a platform tree; only the workflows that define a macOS core job do (`pr.yml`, `build.yml`, `main.yml`, `nightly.yml`, `cache.yml`, `release.yml`). Editing `ui.yml`, `pr-meta.yml` or `desktop.yml` leaves `platform` false. The fail-safe scope for an unreadable diff and every other platform trigger are unchanged | Workflow edits unrelated to macOS core jobs no longer spend a macOS run. The owner uses macOS daily, so core macOS coverage on platform code stays. Guards: `TestChangeScope` (`desktop.yml`, `ui.yml` and `pr-meta.yml` cases stay false; `pr.yml`, `main.yml`, `nightly.yml` and the other macOS workflows stay true) | owner (chat, 2026-12-01; `gate-change-approved` on this PR) |
 | 2026-12-01 | FUG-137 (E0b): `desktop.yml` gains the `desktop (macos-latest)` job, which runs only the `*.platform.test.ts` tests (`bun run test:platform`); the ubuntu job still runs everything. `TestDesktopWorkflowRunsTheProjectGates` pins the job | The owner uses Fugue on macOS daily; the socket trust rules and the unix socket path limit (104 bytes) differ there and only a macOS run shows it. Nothing is loosened; the new job is not a required check (repository setting). Guards: `TestDesktopWorkflowRunsTheProjectGates`, `TestActionsArePinnedToCommits` | owner (chat, 2026-12-01; `gate-change-approved` on this PR) |
+| 2026-12-04 | FUG-150 (E2): the Gio app is removed. Deleted: `ui/` with its `go.mod`, `ui.yml`, `internal/arch/uikit_test.go` and the ui arch tests `TestCoreNeverImportsUI` and `TestAppWritesOnlyThroughHostAPI` (with their fixtures; `TestCoreNeverImportsDesktop` stays, moved to `internal/arch/desktop_test.go`), `TestUIWorkflowRunsTheModuleGates`; `nightly.yml` `perf` no longer installs the Gio packages or runs under `xvfb-run`; `fuguegate changes` no longer prints `ui=` and `pr.yml` no longer exports it; `ui.yml` and the ui perf directories leave the `ci_test.go` and `stress_test.go` lists; the ui module rows leave `docs/dependencies.md`. `DA-E06` now names `TestCoreNeverImportsDesktop` as evidence. No threshold or other rule changed | The Electron client in `desktop/` replaced the Gio app (D-35) and the Vietnamese input check passed on it (DA-E02, owner, 2026-12-04); the removed gates guarded only code that no longer exists. The core never importing a UI toolkit stays true by construction: `go.mod` holds no such module and `TestDependencyAllowlist` rejects a new one without a row | owner (FUG-150; `gate-change-approved` on this PR) |
 
 ### Known flaky tests
 

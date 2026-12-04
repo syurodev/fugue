@@ -28,9 +28,6 @@ needs root ownership and the setuid bit: `task desktop:sandbox` prints the two c
 If a host from an older build is still running, the app connects to it; it exits about a minute
 after the last window closes, or stop it with `pkill -f "bin/fugue serve"`.
 
-The frozen Gio app (`ui/`) still builds with `task build` and starts with `./bin/fugue-app` until
-gate E2 removes it.
-
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

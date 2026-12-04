@@ -25,13 +25,11 @@ func scopeFixture(t *testing.T) string {
 		}
 	}
 	write("internal/kernel/decide.go", "// Package kernel.\npackage kernel\n")
-	write("ui/internal/hostconn/hostconn.go", "package hostconn\n")
 	write("pkg/client/client.go", "package client\n")
 	write("internal/kernel/decide_test.go", "package kernel\n")
 	write("internal/kernel/testdata/decide_test.go", "package kernel\n")
 	write("internal/vendor/a_test.go", "package vendor\n")
 	write("internal/vendor/b_test.go", "package vendor\n")
-	write("ui/internal/hostconn/hostconn_test.go", "package hostconn\n")
 	write("pkg/pb/x/x.pb.go", "package x\n")
 	write("internal/vendor/proc.go", "//go:build unix\n\npackage vendor\n")
 	write("internal/vendor/after.go", "package vendor\n\n//go:build unix\n")
@@ -50,18 +48,15 @@ func TestChangeScope(t *testing.T) {
 		want    changeScope
 	}{
 		{"docs only", []string{"docs/plans/f5.2-event-stream.md", "README.md", "docs/adr/0002-vendor-domain.md", "AGENTS.md"}, changeScope{}},
-		{"ui code", []string{"ui/internal/hostconn/hostconn.go"}, changeScope{code: true, ui: true}},
-		{"ui docs only", []string{"ui/README.md"}, changeScope{ui: true}},
 		{"desktop code", []string{"desktop/src/hostlink/link.ts"}, changeScope{code: true, desktop: true}},
 		{"desktop docs only", []string{"desktop/README.md"}, changeScope{desktop: true}},
-		{"client code is ui", []string{"pkg/client/client.go"}, changeScope{code: true, ui: true}},
-		{"generated code is ui", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true, ui: true}},
-		{"proto sources are ui and desktop", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, ui: true, desktop: true}},
+		{"client code", []string{"pkg/client/client.go"}, changeScope{code: true}},
+		{"generated code", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true}},
+		{"proto sources are desktop", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, desktop: true}},
 		{"markdown fixture is code", []string{"internal/arch/testdata/layers-good/docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"root testdata markdown is code", []string{"testdata/notes.md"}, changeScope{code: true}},
 		{"gate document is code", []string{"docs/quality-gates.md"}, changeScope{code: true}},
 		{"portable Go", []string{"internal/kernel/decide.go", "docs/ports.md"}, changeScope{code: true}},
-		{"non-Go code", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, ui: true, desktop: true}},
 		{"build constraint", []string{"internal/vendor/proc.go"}, changeScope{code: true, platform: true}},
 		{"constraint after the package clause is not one", []string{"internal/vendor/after.go"}, changeScope{code: true}},
 		{"deleted Go file", []string{"internal/vendor/gone.go"}, changeScope{code: true, platform: true}},
@@ -80,12 +75,10 @@ func TestChangeScope(t *testing.T) {
 		{"cache workflow drives macOS core jobs", []string{".github/workflows/cache.yml"}, changeScope{code: true, platform: true}},
 		{"release workflow drives macOS core jobs", []string{".github/workflows/release.yml"}, changeScope{code: true, platform: true}},
 		{"desktop workflow runs no macOS core job", []string{".github/workflows/desktop.yml"}, changeScope{code: true}},
-		{"ui workflow runs no macOS core job", []string{".github/workflows/ui.yml"}, changeScope{code: true}},
 		{"pr-meta workflow runs no macOS core job", []string{".github/workflows/pr-meta.yml"}, changeScope{code: true}},
 		{"module", []string{"go.sum"}, changeScope{code: true, platform: true}},
 		{"task file", []string{"Taskfile.yml"}, changeScope{code: true, platform: true}},
 		{"changed tests name their packages once, sorted", []string{"internal/vendor/b_test.go", "internal/kernel/decide_test.go", "internal/vendor/a_test.go", "internal/kernel/decide.go"}, changeScope{code: true, platform: false, testPkgs: []string{"./internal/kernel", "./internal/vendor"}}},
-		{"ui tests have their own workflow", []string{"ui/internal/hostconn/hostconn_test.go"}, changeScope{code: true, ui: true}},
 		{"test fixtures are not packages", []string{"internal/kernel/testdata/decide_test.go"}, changeScope{code: true}},
 		{"a deleted test leaves nothing to rerun", []string{"internal/gone/gone_test.go"}, changeScope{code: true, platform: true}},
 		{"empty change set runs everything", nil, everything()},
@@ -105,14 +98,14 @@ func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=false\nplatform=false\nui=false\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
+	if diff := cmp.Diff("code=false\nplatform=false\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 	out, err = execute(t, "changes", "-files", "cmd/fugue/serve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\nui=false\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }
@@ -125,7 +118,7 @@ func TestChangesFailsSafeOnABrokenDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "code=true") || !strings.Contains(out, "platform=true") ||
-		!strings.Contains(out, "ui=true") || !strings.Contains(out, "desktop=true") {
+		!strings.Contains(out, "desktop=true") {
 		t.Errorf("a broken diff must run everything, got:\n%s", out)
 	}
 	if _, err := execute(t, "changes"); !errors.Is(err, ErrUsage) {

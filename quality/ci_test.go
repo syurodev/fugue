@@ -189,7 +189,7 @@ func TestCoverageJobReusesTheTestProfile(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "nightly.yml", "cache.yml", "ui.yml", "desktop.yml", "build.yml", "release.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "nightly.yml", "cache.yml", "desktop.yml", "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}
@@ -245,41 +245,6 @@ func TestCommitHookIsInstalledByTaskHooks(t *testing.T) {
 	}
 	if !strings.Contains(string(task), "git config core.hooksPath .githooks") {
 		t.Error("`task hooks` does not set core.hooksPath")
-	}
-}
-
-// The ui/ module is a separate Go module with a cgo build, so its gates run
-// in their own workflow, on ubuntu only (build, vet and lint; tests removed in
-// FUG-163 because the Gio app is frozen under D-35 / ES-12), triggered by the
-// changes scope for ui/, pkg/ and proto/ (ADR 0002, quality-gates §9).
-func TestUIWorkflowRunsTheModuleGates(t *testing.T) {
-	t.Parallel()
-	ui := readWorkflow(t, "ui.yml")
-	pr := readWorkflow(t, "pr.yml")
-	task, err := os.ReadFile("../Taskfile.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	lintVersion := versionPattern.FindSubmatch(task)
-	if lintVersion == nil {
-		t.Fatal(errNoVersion)
-	}
-	wantLint := "golangci-lint@" + string(lintVersion[1])
-	for _, want := range []string{osUbuntu, "go build ./...", "go vet ./...", wantLint} {
-		if !strings.Contains(ui, want) {
-			t.Errorf("ui.yml lacks %q", want)
-		}
-	}
-	if strings.Contains(ui, osMacOS) {
-		t.Errorf("ui.yml runs a %s job; the frozen Gio module is built on ubuntu only (D-35)", osMacOS)
-	}
-	for _, pkg := range []string{"gcc", "pkg-config", "libwayland-dev", "libx11-xcb-dev", "libxkbcommon-x11-dev", "libgles2-mesa-dev"} {
-		if !strings.Contains(ui, pkg) {
-			t.Errorf("ui.yml does not install the Gio build requirement %q", pkg)
-		}
-	}
-	if !strings.Contains(pr, "ui: ${{ steps.scope.outputs.ui }}") {
-		t.Error("pr.yml does not export the ui change scope")
 	}
 }
 

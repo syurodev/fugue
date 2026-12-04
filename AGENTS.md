@@ -6,8 +6,8 @@ Fugue by SynX is a local-first, all-in-one Go core. One host process (`fugue ser
 data directory, the vault, the execution store and every service; the desktop shell and other
 clients talk to it only through the versioned Host API (`proto/fugue/<module>/v1`). The current
 goal is stage A, which covers the vendor runtime, the Electron desktop client (`desktop/`, Bun and
-TypeScript; D-35 moved the client there) and teams. The Gio app in `ui/` is frozen to bug fixes and
-is removed at gate E2. The native harness is stage B. DevKit (Wails) is frozen. Never import from or add a dependency on
+TypeScript; D-35 moved the client there) and teams. The Gio app was removed at gate E2
+(FUG-150). The native harness is stage B. DevKit (Wails) is frozen. Never import from or add a dependency on
 `syurodev/dev-kit`. Follow the porting rules in `docs/ports.md`.
 
 Design lives in the base-doc repository under `content/projects/dev-kit/core-harness/`. Read

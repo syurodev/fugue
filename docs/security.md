@@ -68,6 +68,7 @@ stage A. Related limits of the same mechanism:
   Concurrent unlock attempts do not bypass backoff or queue behind Argon2: `attemptMu.TryLock()`
   holds the sequence across `checkBackoff → KDF → record/reset`, immediately rejecting overlapping
   attempts with `vault.rate_limited`.
-- **UI recovery key copy.** The desktop app holds the one-time recovery key in `[]byte` and zeroes
-  that buffer when acknowledged, but rendering the key through Gio's text widget requires passing an
-  immutable Go `string`, leaving a short-lived string copy in memory until garbage collection.
+- **UI recovery key copy.** The desktop app keeps the one-time recovery key as a `Uint8Array` and
+  zeroes it when the screen is dismissed or replaced (`replaceRecoveryKey`). The text shown on
+  screen cannot be zeroed: `RecoveryKeyPanel` decodes the bytes into a JavaScript string and
+  renders it as a DOM text node, and both stay in the renderer until garbage collection.

@@ -65,7 +65,7 @@ func liveChecks() map[string]*liveCheck {
 		},
 		"DA-E01": {
 			name:   "ubuntu-performance-thresholds",
-			covers: []string{"ui/**", "internal/app/**", "internal/hostapi/**"},
+			covers: []string{"desktop/**", "internal/app/**", "internal/hostapi/**"},
 			oses:   []string{osLinux},
 			steps: []liveStep{
 				{text: "You ran the desktop app on your Ubuntu machine, not in a VM or CI"},
@@ -75,7 +75,7 @@ func liveChecks() map[string]*liveCheck {
 		},
 		"DA-E02": {
 			name:   "ime-telex",
-			covers: []string{"ui/**"},
+			covers: []string{"desktop/**"},
 			steps: []liveStep{
 				{text: "Ubuntu, Wayland session, Telex over IBus: composing text shows correctly, commits correctly, backspace deletes exactly one character", oses: []string{osLinux}},
 				{text: "Ubuntu, X11 session, Telex over IBus: composing text shows correctly, commits correctly, backspace deletes exactly one character", oses: []string{osLinux}},
