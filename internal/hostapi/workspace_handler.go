@@ -65,6 +65,23 @@ func (h *workspaceHandler) ReadWorkspaceFile(ctx context.Context, req *connect.R
 	}), nil
 }
 
+func (h *workspaceHandler) ReadLocalImage(ctx context.Context, req *connect.Request[workspacev1.ReadLocalImageRequest]) (*connect.Response[workspacev1.ReadLocalImageResponse], error) {
+	svc, principal, err := h.fileAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Msg == nil {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "request is required"))
+	}
+	img, err := svc.ReadLocalImage(ctx, principal, req.Msg.WorkspaceId, req.Msg.RootName, req.Msg.Path)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&workspacev1.ReadLocalImageResponse{
+		Data: img.Data, MediaType: img.MediaType, Width: img.Width, Height: img.Height,
+	}), nil
+}
+
 func (h *workspaceHandler) ListWorkspaceDir(ctx context.Context, req *connect.Request[workspacev1.ListWorkspaceDirRequest]) (*connect.Response[workspacev1.ListWorkspaceDirResponse], error) {
 	svc, principal, err := h.fileAuth(ctx)
 	if err != nil {

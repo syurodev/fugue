@@ -295,3 +295,17 @@ exists on `main` (`V-05`).
   `TestProtoTranscriptViewCarriesTheTypedHook`; Playwright
   `session-live-turn.spec.ts` (goldens `fug167-hooks-*`, `fug167-hook-output-*`, `fug167-live-queued-*`,
   `fug167-live-requesting-*`).
+
+## FUG-156 local images in the transcript evidence
+
+- `HA-E16` (`host-api §10`, §5.4 v0.26): `TestHAE16ReadLocalImageAllowsBothZones` (relative and absolute path in a root, host-owned file
+  in the OS temp directory), `TestHAE16ReadLocalImageSniffsEveryFormat` (PNG, JPEG, GIF and the three WebP header forms, type from the
+  bytes), `TestHAE16ReadLocalImageRefusesWithTypedCodes` (outside both zones, `..` relative and absolute, symlinks out of a root and out
+  of the temp directory, Fugue runtime and data directories, SVG and text with an image name, over 10 MiB, over the side and megapixel
+  caps, directory, missing, empty), `TestHAE16ReadLocalImageRefusesTempFilesOfAnotherUID`, `TestHAE16ReadLocalImageRefusesAFIFO`,
+  `TestHAE16ReadLocalImageIsAppOnlyAndTyped` (app-only gate and public `image.*` codes).
+- `DA-E12`/ES-04 renderer side: `desktop/src/renderer/data/localImage.test.ts` (blob URL revoked on dispose, none made after an early
+  dispose, typed refusals, path handling), `desktop/src/renderer/modules/session/markdown/localImage.test.ts` and `markdown.test.ts`
+  (refusal fallback shows alt text and a short path, paths reach the host as written), `desktop/src/shared/allowlist.test.ts`
+  (`ReadLocalImage` at the workspace read cap), `desktop/src/main/appProtocol.test.ts` and `hardening.test.ts` (`blob:` only in
+  `img-src`), `desktop/e2e/session-local-images.spec.ts` (golden shots, light and dark).

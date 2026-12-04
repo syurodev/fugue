@@ -41,11 +41,16 @@ describe("content security policy", () => {
     expect(directives.has("frame-src")).toBe(false); // falls back to default-src 'none'
   });
   it("has no unsafe source, wildcard or remote scheme", () => {
-    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|\*|http:|wss?:|blob:/);
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|\*|http:|wss?:/);
   });
-  it("lets only images come over https", () => {
-    expect(directives.get("img-src")).toEqual(["'self'", "data:", "https:"]);
-    for (const [name, sources] of directives) if (name !== "img-src") expect(sources).not.toContain("https:");
+  it("lets only images come over https, or from a blob made by the page", () => {
+    expect(directives.get("img-src")).toEqual(["'self'", "data:", "https:", "blob:"]);
+    for (const [name, sources] of directives) {
+      if (name !== "img-src") {
+        expect(sources).not.toContain("https:");
+        expect(sources).not.toContain("blob:");
+      }
+    }
   });
 });
 

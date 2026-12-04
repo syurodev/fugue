@@ -26,6 +26,11 @@ const (
 	ErrFileNotFound         Code = "workspace.file_not_found"
 	ErrFileTooLarge         Code = "workspace.file_too_large"
 	ErrNotText              Code = "workspace.not_text"
+	// ErrImage* are the ReadLocalImage refusals (host-api v0.26 §5.4).
+	ErrImagePathNotAllowed Code = "image.path_not_allowed"
+	ErrImageNotFound       Code = "image.not_found"
+	ErrImageTooLarge       Code = "image.too_large"
+	ErrImageUnsupported    Code = "image.unsupported_type"
 )
 
 // Error is a typed workspace error with a stable machine-readable Code.

@@ -1,18 +1,59 @@
 import { type ComponentProps, type ComponentType, isValidElement, type ReactElement, type ReactNode, useState } from "react";
-import { type DefaultComponents, defaultRehypePlugins, Streamdown } from "streamdown";
+import { type DefaultComponents, defaultRehypePlugins, defaultRemarkPlugins, defaultUrlTransform, Streamdown } from "streamdown";
 import { cn } from "../../../../kit";
 import { CodeFence } from "./CodeFence";
 import { FileBadge, parseFileRef } from "./FileBadge";
+import { LocalImage } from "./LocalImage";
 import { classifyImageSrc, isAllowedLink, isPublicImageUrl } from "./urlPolicy";
 
+// A local image path (relative, absolute, ~/ or file:) must reach MessageImage exactly as written. The sanitize and
+// harden stages rewrite relative paths and drop file: URLs, so a remark step first wraps the path in this private
+// scheme, both stages let that scheme through, and MessageImage unwraps it. The wrapped value is only ever read as
+// a path to ask the host about (FUG-156); it never becomes an `src`.
+const LOCAL_SCHEME = "fugue-local:";
+
+interface MdNode {
+  type: string;
+  url?: string;
+  children?: MdNode[];
+}
+
+function wrapLocalImages(node: MdNode): void {
+  if (node.type === "image" && typeof node.url === "string" && classifyImageSrc(node.url) === "local") {
+    node.url = LOCAL_SCHEME + encodeURIComponent(node.url);
+  }
+  for (const child of node.children ?? []) wrapLocalImages(child);
+}
+
+const remarkLocalImages = () => (tree: MdNode) => wrapLocalImages(tree);
+
+/** The path a wrapped image `src` carries, or null when `src` is not one of ours. */
+function unwrapLocalImage(src: string): string | null {
+  if (!src.startsWith(LOCAL_SCHEME)) return null;
+  try {
+    return decodeURIComponent(src.slice(LOCAL_SCHEME.length));
+  } catch {
+    return null;
+  }
+}
+
+const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkLocalImages] as NonNullable<React.ComponentProps<typeof Streamdown>["remarkPlugins"]>;
+
+const urlTransform: NonNullable<React.ComponentProps<typeof Streamdown>["urlTransform"]> = (url, key, node) =>
+  url.startsWith(LOCAL_SCHEME) ? url : defaultUrlTransform(url, key, node);
+
 // Raw HTML stays off: there is no rehype-raw, so markup in a message is shown as text, never built into DOM.
-// Sanitize keeps its defaults. Harden takes origins or "*" as prefixes, not bare schemes, so it blocks by
-// protocol (never javascript, data, file or vbscript) and the prefix lists of urlPolicy.ts are enforced
-// again where the element is drawn.
+// Sanitize keeps its defaults plus the private scheme above on `src`. Harden takes origins or "*" as prefixes, not
+// bare schemes, so it blocks by protocol (never javascript, data, file or vbscript) and the prefix lists of
+// urlPolicy.ts are enforced again where the element is drawn.
+const [sanitizePlugin, sanitizeSchema] = defaultRehypePlugins.sanitize as [unknown, { protocols?: { src?: string[] } }];
 const [hardenPlugin] = defaultRehypePlugins.harden as [unknown, unknown];
 const REHYPE_PLUGINS = [
-  defaultRehypePlugins.sanitize,
-  [hardenPlugin, { allowedLinkPrefixes: ["*"], allowedImagePrefixes: ["*"], allowedProtocols: ["https:", "http:", "mailto:"], allowDataImages: false }],
+  [sanitizePlugin, { ...sanitizeSchema, protocols: { ...sanitizeSchema.protocols, src: [...(sanitizeSchema.protocols?.src ?? []), "fugue-local"] } }],
+  [
+    hardenPlugin,
+    { allowedLinkPrefixes: ["*"], allowedImagePrefixes: ["*"], allowedProtocols: ["https:", "http:", "mailto:", LOCAL_SCHEME], allowDataImages: false },
+  ],
 ] as NonNullable<React.ComponentProps<typeof Streamdown>["rehypePlugins"]>;
 
 const HEADINGS: Record<string, string> = {
@@ -121,18 +162,14 @@ function ImageFallback({ alt }: { readonly alt?: string }) {
   return <span className="text-fg-muted">[image: {alt || "no description"}]</span>;
 }
 
-/** Extension point for FUG-156: local paths and file: URLs render as alt text until host-backed blob loading lands. */
-function LocalImagePlaceholder({ src: _src, alt }: { readonly src: string; readonly alt?: string }) {
-  return <ImageFallback alt={alt} />;
-}
-
-/** A remote image, loaded lazily and without a referrer; local, private, or broken images show alt text without issuing a request. */
+/** A remote image, loaded lazily and without a referrer; private or broken ones show alt text without issuing a request; local ones go through the host (FUG-156). */
 function MessageImage(props: ComponentProps<"img">) {
   const [broken, setBroken] = useState(false);
   const src = typeof props.src === "string" ? props.src : "";
   const alt = props.alt;
+  const local = unwrapLocalImage(src);
+  if (local !== null) return <LocalImage src={local} alt={alt} />;
   const kind = classifyImageSrc(src);
-  if (kind === "local") return <LocalImagePlaceholder src={src} alt={alt} />;
   if (kind !== "remote" || !isPublicImageUrl(src) || broken) return <ImageFallback alt={alt} />;
   return <img src={src} alt={alt ?? ""} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-auto max-w-full rounded-md" />;
 }
@@ -200,6 +237,8 @@ export function Markdown({ text, streaming = false }: { readonly text: string; r
         mode={streaming ? "streaming" : "static"}
         isAnimating={streaming}
         rehypePlugins={REHYPE_PLUGINS}
+        remarkPlugins={REMARK_PLUGINS}
+        urlTransform={urlTransform}
         components={COMPONENTS}
         controls={false}
         linkSafety={{ enabled: false }}

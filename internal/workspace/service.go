@@ -55,6 +55,14 @@ func WithLogger(logger *slog.Logger) ServiceOption { return func(s *Service) { s
 // WithUserHome configures the home directory for expanding ~ in root paths.
 func WithUserHome(homeDir string) ServiceOption { return func(s *Service) { s.homeDir = homeDir } }
 
+// WithImageTempDir sets the OS temp directory ReadLocalImage treats as its
+// second zone (tests; production uses os.TempDir()).
+func WithImageTempDir(dir string) ServiceOption { return func(s *Service) { s.tempDir = dir } }
+
+// WithHostUID sets the uid that must own a temp-zone image (tests; production
+// uses os.Getuid()).
+func WithHostUID(fn func() int) ServiceOption { return func(s *Service) { s.hostUID = fn } }
+
 // WithGrantInvalidator wires the interaction grant invalidation hook (plan §2.6).
 func WithGrantInvalidator(inv GrantInvalidator) ServiceOption {
 	return func(s *Service) { s.grantInvalidator = inv }
@@ -73,6 +81,8 @@ type Service struct {
 	ids               ids.Generator
 	statUID           func(os.FileInfo) (int, error)
 	logger            *slog.Logger
+	tempDir           string
+	hostUID           func() int
 	homeDir           string
 	grantInvalidator  GrantInvalidator
 	beforeStoreUpdate func(ctx context.Context, id string) error
@@ -83,7 +93,7 @@ type Service struct {
 func NewService(paths Paths, db *sql.DB, clk clock.Clock, gen ids.Generator, opts ...ServiceOption) *Service {
 	s := &Service{
 		paths: paths, store: NewStore(db), clock: clk, ids: gen,
-		statUID: fileSysUID, logger: slog.Default(),
+		statUID: fileSysUID, logger: slog.Default(), hostUID: os.Getuid,
 	}
 	for _, opt := range opts {
 		opt(s)

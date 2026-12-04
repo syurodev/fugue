@@ -132,6 +132,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(WorkspaceService.method.removeRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.updateRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.deleteWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  // Local images in the transcript (FUG-156): app-only on the host; the request is three short strings, inside the workspace cap.
+  rule(WorkspaceService.method.readLocalImage, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
   rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.putWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),

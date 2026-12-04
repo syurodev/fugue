@@ -33,7 +33,9 @@ describe("policy", () => {
     expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-|http:|\*/);
     // https: appears once, in img-src: a message may show an https image and nothing else comes from the network.
     expect(CONTENT_SECURITY_POLICY.match(/https:/g)).toHaveLength(1);
-    expect(CONTENT_SECURITY_POLICY).toContain("img-src 'self' data: https:");
+    expect(CONTENT_SECURITY_POLICY).toContain("img-src 'self' data: https: blob:");
+    // blob: is the local image of FUG-156 and only an image source.
+    expect(CONTENT_SECURITY_POLICY.match(/blob:/g)).toHaveLength(1);
   });
   it("creates windows sandboxed, isolated and without Node", () => {
     expect(windowPreferences("/p.js")).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, preload: "/p.js" });

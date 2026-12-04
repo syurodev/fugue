@@ -130,6 +130,22 @@ describe("images", () => {
   });
 });
 
+describe("local image paths (FUG-156)", () => {
+  // Outside a host-backed session the host is not asked: the path is shown in short form, exactly as written.
+  it.each([
+    ["./out/chart.png", "out/chart.png"],
+    ["/tmp/shot.png", "…/tmp/shot.png"],
+    ["file:///tmp/my%20shot.png", "…/tmp/my shot.png"],
+    ["../up/x.png", "…/up/x.png"],
+  ])("keeps %s as the path the host would be asked about", (src, shown) => {
+    const html = render(`![alt text](${src})`);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("alt text");
+    expect(html).toContain(shown);
+    expect(html).not.toContain("fugue-local");
+  });
+});
+
 describe("raw HTML", () => {
   it("never becomes DOM", () => {
     const html = render(
