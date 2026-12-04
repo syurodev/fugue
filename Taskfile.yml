@@ -156,19 +156,14 @@ tasks:
       - "{{.GOLANGCI_LINT}} --version"
 
   build:
-    desc: Build the host and the desktop app side by side into bin/
-    # The app starts the host binary named fugue from its own directory, so
-    # both must land in the same place; `go run` would put the app in a
-    # temporary directory with no host beside it.
+    desc: Build the host into bin/
     cmds:
       - go build -o bin/fugue ./cmd/fugue
-      - go -C ui build -o ../bin/fugue-app ./cmd/fugue-app
 
   run:
     desc: Build the host into bin/ and start the Electron desktop app, which starts that host (set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory; run desktop:install first)
     # The app resolves the host as <desktop>/../bin/fugue (desktop-shell ES-05),
-    # so the host is built there first. The frozen Gio app is still built by
-    # `task build` and started with ./bin/fugue-app until gate E2 removes it.
+    # so the host is built there first.
     cmds:
       - go build -o bin/fugue ./cmd/fugue
       - task: desktop:dev

@@ -91,7 +91,7 @@ func TestPerfBudgetsRunOnlyInNightly(t *testing.T) {
 	if !ok || !strings.Contains(afterPerf, "-tags perf") {
 		t.Fatal("Taskfile.yml has no perf task running the perf-tagged tests")
 	}
-	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "ui.yml", "desktop.yml", "cache.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "desktop.yml", "cache.yml"} {
 		if strings.Contains(readWorkflow(t, name), "perf") {
 			t.Errorf("%s mentions perf: speed budgets run only in nightly.yml", name)
 		}
@@ -104,7 +104,7 @@ func TestPerfBudgetsRunOnlyInNightly(t *testing.T) {
 	if strings.Contains(check, "perf") {
 		t.Error("task check runs the perf budgets")
 	}
-	for _, dir := range []string{"internal/perf", "ui/internal/mdview", "ui/internal/transcriptview"} {
+	for _, dir := range []string{"internal/perf"} {
 		for _, file := range perfFiles(t, dir) {
 			if head := readRepoFile(t, dir+"/"+file); !strings.HasPrefix(head, "//go:build perf\n") {
 				t.Errorf("%s/%s must start with //go:build perf", dir, file)
