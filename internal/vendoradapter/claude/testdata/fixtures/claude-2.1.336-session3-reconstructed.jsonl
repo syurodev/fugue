@@ -1,0 +1,13 @@
+{"type":"command_lifecycle","command_uuid":"uuid-0001","state":"queued","uuid":"uuid-0002","session_id":"uuid-0003"}
+{"type":"command_lifecycle","command_uuid":"uuid-0001","state":"cancelled","uuid":"uuid-0004","session_id":"uuid-0003"}
+{"type":"command_lifecycle","command_uuid":"uuid-0005","state":"queued","uuid":"uuid-0006","session_id":"uuid-0003"}
+{"type":"command_lifecycle","command_uuid":"uuid-0005","state":"refused","uuid":"uuid-0007","session_id":"uuid-0003"}
+{"type":"command_lifecycle","command_uuid":"uuid-0008","state":"queued","uuid":"uuid-0009","session_id":"uuid-0003"}
+{"type":"command_lifecycle","command_uuid":"uuid-0008","state":"discarded","uuid":"uuid-0010","session_id":"uuid-0003"}
+{"type":"system","subtype":"status","status":"requesting","session_id":"uuid-0003","uuid":"uuid-0011"}
+{"type":"system","subtype":"permission_check_status","tool_use_id":"toolu-0001","status":"checking","uuid":"uuid-0012","session_id":"uuid-0003"}
+{"type":"system","subtype":"permission_check_status","tool_use_id":"toolu-0001","status":"done","uuid":"uuid-0013","session_id":"uuid-0003"}
+{"type":"system","subtype":"task_started","task_id":"task-0001","description":"example background task","uuid":"uuid-0014","session_id":"uuid-0003"}
+{"type":"system","subtype":"task_notification","task_id":"task-0001","status":"completed","summary":"example background task done","uuid":"uuid-0015","session_id":"uuid-0003"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"parent_tool_use_id":null,"session_id":"uuid-0003","uuid":"uuid-0016"}
+{"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation. Summary: example only."},"parent_tool_use_id":null,"session_id":"uuid-0003","uuid":"uuid-0017","isReplay":false,"isSynthetic":true}

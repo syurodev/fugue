@@ -36,6 +36,13 @@ func (n *Normalizer) normalizeSystem(line []byte, env *envelope) Observation {
 		return n.normalizeHookResponse(line, env)
 	case "thinking_tokens":
 		return n.normalizeThinkingTokens(line, env)
+	case "permission_check_status":
+		return n.normalizePermissionCheck(line, env)
+	case "compact_boundary":
+		return n.normalizeCompactBoundary(line, env)
+	case "task_started", "task_notification":
+		// Background work already shows through the tool row that started it.
+		return Observation{}
 	default:
 		return n.unsupported(env, "system/"+env.Subtype)
 	}

@@ -195,6 +195,12 @@ func (n *Normalizer) normalizeUser(line []byte, env *envelope) Observation {
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, noticeLabel(env))
 	}
+	if isInterruptEcho(w.Message.Content) {
+		return Observation{}
+	}
+	if w.IsSynthetic {
+		return n.compactSummary(env, &w)
+	}
 	if w.IsReplay {
 		return n.handleUserReplay(env, &w)
 	}

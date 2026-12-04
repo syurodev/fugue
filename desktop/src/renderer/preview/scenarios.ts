@@ -343,6 +343,28 @@ export function hooksScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+const COMPACT_SUMMARY = [
+  "This session is being continued from a previous conversation that ran out of context.",
+  "",
+  "Summary:",
+  "1. Primary Request and Intent: fix the failing parser test.",
+  "2. Key Technical Concepts: untrusted <b>markup</b> and **markdown** stay plain text here.",
+].join("\n");
+
+/** A context compaction (FUG-179): one quiet info row that opens to the summary the CLI wrote, and one with no summary yet. */
+export function compactedScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Keep going on the parser fix." } });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "compacted" },
+    view: { text: `Context compacted (27459 tokens before)\n\n${COMPACT_SUMMARY}` },
+  });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "compacted" }, view: { text: "Context compacted" } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Continuing from the summary." } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const EXIT_TAIL = [
   "TypeError: Cannot read properties of undefined (reading 'schema')",
   "    at resolveDeferredTool (cli.js:4812:21)",
