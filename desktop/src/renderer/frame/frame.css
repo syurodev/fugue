@@ -9,3 +9,10 @@
 .app-no-drag {
   -webkit-app-region: no-drag;
 }
+
+.slot-dragging {
+  z-index: var(--layer-sticky);
+  box-shadow: var(--shadow-float);
+  opacity: 0.92;
+  user-select: none;
+}

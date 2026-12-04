@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef } from "react";
 import { Badge, cn, type SlotChrome } from "../../kit";
 import { SLOT_MODULES } from "../modules/registry";
 import {
@@ -12,14 +12,17 @@ import {
   SlotShortcutScope,
 } from "../slot";
 import { SlotHeaderActions } from "./SlotHeaderActions";
-import { detectPreset, listSlots, type SlotGridAction } from "./slotGridModel";
+import { canDragSlot, detectPreset, listSlots, type SlotGridAction } from "./slotGridModel";
+import { useSlotGridFlip } from "./slotMotion";
 import type { SessionItem, SlotGridState, SlotPreset } from "./types";
+import { useSlotDrag } from "./useSlotDrag";
 
 export interface SlotGridProps {
   readonly state: SlotGridState;
   readonly sessions: readonly SessionItem[];
   readonly shortcuts: SlotShortcutRegistry;
   readonly dispatch: (action: SlotGridAction) => void;
+  readonly onRegisterSnapshot?: (snapshot: (() => void) | null) => void;
   readonly onNewWindow: () => void;
   readonly onNewSession: () => void;
 }
@@ -37,14 +40,31 @@ function kindBadgeStatus(kind: SlotKind): { variant: "neutral" | "status"; statu
   }
 }
 
-export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, onNewSession }: SlotGridProps) {
+export function SlotGrid({ state, sessions, shortcuts, dispatch, onRegisterSnapshot, onNewWindow, onNewSession }: SlotGridProps) {
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const captureBeforeDispatch = useSlotGridFlip(gridRef, state);
+
+  useEffect(() => {
+    onRegisterSnapshot?.(captureBeforeDispatch);
+    return () => onRegisterSnapshot?.(null);
+  }, [onRegisterSnapshot, captureBeforeDispatch]);
+
+  const { draggingSlotId, dropTarget, indicatorRef, startSlotDrag } = useSlotDrag(gridRef, state, dispatch);
+
   const allPositions = listSlots(state);
   const preset = detectPreset(state);
   // A stale maximized id (the slot is gone) falls back to the normal grid.
   const maximizedId = allPositions.some((p) => p.pane.id === state.maximizedSlotId) ? state.maximizedSlotId : null;
 
   return (
-    <div data-part="slot-grid" data-testid="slot-grid" data-preset={maximizedId ? "maximized" : preset} className="flex min-h-0 min-w-0 flex-1 gap-1">
+    <div
+      ref={gridRef}
+      data-part="slot-grid"
+      data-testid="slot-grid"
+      data-preset={maximizedId ? "maximized" : preset}
+      data-dragging={draggingSlotId ? "true" : undefined}
+      className={cn("relative flex min-h-0 min-w-0 flex-1 gap-1", draggingSlotId && "select-none")}
+    >
       {state.columns.map((col, colIndex) => {
         const columnHidden = maximizedId !== null && !col.slots.some((pane) => pane.id === maximizedId);
         return (
@@ -65,12 +85,14 @@ export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, on
                     isActive={maximizedId ? pane.id === maximizedId : pane.id === state.activeSlotId}
                     isMain={colIndex === 0 && rowIndex === 0}
                     isMaximized={pane.id === maximizedId}
+                    isDraggable={canDragSlot(state, pane.id)}
                     slotCount={allPositions.length}
                     state={state}
                     preset={preset}
                     sessions={sessions}
                     shortcuts={shortcuts}
                     dispatch={dispatch}
+                    onHeaderPointerDown={(event) => startSlotDrag(pane.id, event)}
                     onNewWindow={onNewWindow}
                     onNewSession={onNewSession}
                   />
@@ -80,6 +102,17 @@ export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, on
           </div>
         );
       })}
+      {dropTarget ? (
+        <div
+          ref={indicatorRef}
+          aria-hidden
+          data-part="slot-drop-indicator"
+          data-testid="slot-drop-indicator"
+          data-drop-kind={dropTarget.kind}
+          data-drop-target={dropTarget.targetSlotId}
+          className="pointer-events-none absolute top-0 left-0 z-sticky rounded-xl border-2 border-focus-border bg-selected-wash transition-[transform,width,height,opacity] duration-[var(--duration-snappy)] ease-[var(--ease-snappy)]"
+        />
+      ) : null}
     </div>
   );
 }
@@ -89,17 +122,34 @@ interface SlotCardProps {
   readonly isActive: boolean;
   readonly isMain: boolean;
   readonly isMaximized: boolean;
+  readonly isDraggable: boolean;
   readonly slotCount: number;
   readonly state: SlotGridState;
   readonly preset: SlotPreset;
   readonly sessions: readonly SessionItem[];
   readonly shortcuts: SlotShortcutRegistry;
   readonly dispatch: (action: SlotGridAction) => void;
+  readonly onHeaderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   readonly onNewWindow: () => void;
   readonly onNewSession: () => void;
 }
 
-function SlotCard({ pane, isActive, isMain, isMaximized, slotCount, state, preset, sessions, shortcuts, dispatch, onNewWindow, onNewSession }: SlotCardProps) {
+function SlotCard({
+  pane,
+  isActive,
+  isMain,
+  isMaximized,
+  isDraggable,
+  slotCount,
+  state,
+  preset,
+  sessions,
+  shortcuts,
+  dispatch,
+  onHeaderPointerDown,
+  onNewWindow,
+  onNewSession,
+}: SlotCardProps) {
   const module = SLOT_MODULES[pane.kind];
   const badgeTone = kindBadgeStatus(pane.kind);
   const latestSession = sessions[0];
@@ -147,6 +197,8 @@ function SlotCard({ pane, isActive, isMain, isMaximized, slotCount, state, prese
       </Badge>
     ),
     subtitle: pane.subtitle,
+    draggable: isDraggable,
+    onHeaderPointerDown: isDraggable ? onHeaderPointerDown : undefined,
     actions: (
       <SlotHeaderActions
         pane={pane}

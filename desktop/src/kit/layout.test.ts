@@ -146,5 +146,19 @@ describe("SlotContainer layout and scroll modes", () => {
     expect(html).toContain('data-part="sidebar-shell"');
     expect(html).toContain('data-part="sidebar-section"');
     expect(html).toContain('data-part="sidebar-item"');
+    expect(html).toContain('data-collapsed="false"');
+    expect(html).toContain("kit-sidebar-panel");
+
+    const collapsedHtml = renderToStaticMarkup(
+      createElement(
+        AppShell,
+        {
+          sidebarCollapsed: true,
+          sidebar: createElement(SidebarShell, { header: createElement("span", null, "Workspaces") }),
+        },
+        createElement("div", null, "Grid"),
+      ),
+    );
+    expect(collapsedHtml).not.toContain('data-part="app-shell-sidebar"');
   });
 });

@@ -1,4 +1,4 @@
-import { type CSSProperties, createContext, type ReactNode, use, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, createContext, type ReactNode, type PointerEvent as ReactPointerEvent, use, useLayoutEffect, useRef, useState } from "react";
 import { Banner } from "./Banner";
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
@@ -121,6 +121,10 @@ export interface SlotChrome {
   readonly subtitle?: string;
   /** The frame's header buttons (split, maximize, arrange menu, close). */
   readonly actions: ReactNode;
+  /** True when this slot may be dragged by its header to reorder/swap in the grid. */
+  readonly draggable?: boolean;
+  /** Frame pointer-down handler attached to the slot header for drag-to-reorder. */
+  readonly onHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
 }
 
 export interface SlotContainerProps {
@@ -223,7 +227,15 @@ export function SlotContainer({
         className,
       )}
     >
-      <header data-part="slot-header" className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 select-none">
+      <header
+        data-part="slot-header"
+        data-slot-draggable={chrome.draggable ? "true" : "false"}
+        onPointerDown={chrome.onHeaderPointerDown}
+        className={cn(
+          "flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 select-none",
+          chrome.draggable && "cursor-grab active:cursor-grabbing",
+        )}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {chrome.icon}
           <h2 className="truncate text-small font-medium text-fg">{chrome.title}</h2>
