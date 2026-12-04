@@ -14,12 +14,13 @@ func TestSanitizeLabel(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, in, want string }{
 		{"keeps allowed", "system/permission_check_status", "system/permission_check_status"},
-		{"codex method", "item.started/command-execution", "item.started/command-execution"},
-		{"replaces others", "Sys tem:acp\n\"x\"", "_ys_tem_acp__x_"},
+		{"codex method", "item/agentMessage/delta", "item/agentMessage/delta"},
+		{"agy update", "acp:session/update", "acp:session/update"},
+		{"replaces others", "Sys tem;acp\n\"x\"", "Sys_tem_acp__x_"},
 		{"multibyte", "é", "__"},
 		{"empty", "", ""},
 		{"caps at 64", strings.Repeat("a", 100), strings.Repeat("a", 64)},
-		{"caps after replace", strings.Repeat("Z", 70), strings.Repeat("_", 64)},
+		{"caps after replace", strings.Repeat("%", 70), strings.Repeat("_", 64)},
 	} {
 		if got := SanitizeLabel(tc.in); got != tc.want {
 			t.Errorf("%s: SanitizeLabel(%q) = %q, want %q", tc.name, tc.in, got, tc.want)

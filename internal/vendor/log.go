@@ -28,7 +28,8 @@ func LogProtocolFrame(ctx context.Context, logger *slog.Logger, sessionID, direc
 // maxUnsupportedLabel caps the label so a hostile vendor cannot flood the log.
 const maxUnsupportedLabel = 64
 
-// SanitizeLabel keeps only [a-z0-9_./-], replaces every other byte with an
+// SanitizeLabel keeps only [A-Za-z0-9_./:-] (Codex methods are camelCase and
+// agy labels carry "acp:"), replaces every other byte with an
 // underscore and cuts the result at 64 characters. The label comes from vendor
 // output, so it must not carry content or control characters into the log.
 func SanitizeLabel(label string) string {
@@ -36,7 +37,7 @@ func SanitizeLabel(label string) string {
 	for i := 0; i < len(label) && len(out) < maxUnsupportedLabel; i++ {
 		c := label[i]
 		switch {
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_', c == '.', c == '/', c == '-':
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '.', c == '/', c == ':', c == '-':
 			out = append(out, c)
 		default:
 			out = append(out, '_')
