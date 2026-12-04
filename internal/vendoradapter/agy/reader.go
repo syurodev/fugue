@@ -20,7 +20,7 @@ func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
 			s.handleReaderError(ctx, err, readerErrCh)
 			return
 		}
-		frameType := s.logInboundFrame(ctx, &frame)
+		s.logInboundFrame(ctx, &frame)
 		registered := false
 		if frame.Kind == FrameServerRequest {
 			if !s.handleServerRequestFrame(ctx, &frame, &registered) {
@@ -28,7 +28,7 @@ func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
 			}
 		}
 		obs := s.normalizer.NormalizeFrame(&frame)
-		s.logUnsupportedFrame(ctx, &obs, frameType)
+		s.logUnsupportedFrame(ctx, &obs)
 		if registered && obs.ServerRequest == nil {
 			s.rejectUnrelayedServerRequest(ctx, frame.CanonicalID, RPCErrorPermissionNotRelayed)
 		}
@@ -45,18 +45,17 @@ func (s *Session) runReader(ctx context.Context, readerErrCh chan<- error) {
 	}
 }
 
-func (s *Session) logInboundFrame(ctx context.Context, frame *Frame) string {
+func (s *Session) logInboundFrame(ctx context.Context, frame *Frame) {
 	frameType := frame.Method
 	if frameType == "" {
 		frameType = vendor.JSONFrameType(frame.Raw)
 	}
 	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdout", frameType, len(frame.Raw))
-	return frameType
 }
 
-func (s *Session) logUnsupportedFrame(ctx context.Context, obs *Observation, frameType string) {
-	if vendor.HasUnsupportedNotice(obs.Records) {
-		vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "agy", frameType)
+func (s *Session) logUnsupportedFrame(ctx context.Context, obs *Observation) {
+	if label, ok := vendor.UnsupportedNoticeLabel(obs.Records); ok {
+		vendor.LogUnsupportedEvent(ctx, s.logger, s.sessionID, "agy", label)
 	}
 }
 
