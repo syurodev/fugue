@@ -220,4 +220,30 @@ test.describe("Approvals Inbox (FUG-144)", () => {
 
     expect(errors).toEqual([]);
   });
+
+  // FUG-178: a Claude permission request relayed by the host, in the Inbox with Allow as an option.
+  for (const theme of ["light", "dark"] as const) {
+    test(`FUG-178 ${theme}: a relayed Claude approval shows in the Inbox; Allow then Confirm choice answers with the allow option`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+      });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`${server.url}/?inbox-preview=1&scene=relayed-claude&theme=${theme}&preset=1-up`, { waitUntil: "networkidle" });
+      await waitForFonts(page);
+      await expect(page.getByTestId("inbox-list")).toBeVisible();
+      await expect(page.getByText("git push origin main").first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Deny" })).toBeVisible();
+      const file = path.join(SHOTS_DIR, `fug178-relayed-inbox-${theme}.png`);
+      await page.screenshot({ path: file });
+      expect(fs.statSync(file).size).toBeGreaterThan(10_000);
+      await page.getByRole("radio", { name: /Allow/ }).check({ force: true });
+      await page.getByRole("button", { name: "Confirm choice" }).click();
+      await expect(page.getByRole("listitem")).toHaveCount(0);
+      const recorded = await page.evaluate(() => (globalThis as unknown as { __inboxPreviewRecorded?: unknown[] }).__inboxPreviewRecorded);
+      expect(recorded).toEqual([{ requestId: "req-claude-relay-1", outcome: "answered", optionId: "allow", text: "" }]);
+      expect(errors).toEqual([]);
+    });
+  }
 });

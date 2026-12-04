@@ -6,6 +6,7 @@ import {
   type AnswerInteractionInput,
   type InboxResourceError,
   type PendingInteractionVM,
+  resolveConfirmActions,
   toInboxResourceError,
   useAnswerInteraction,
   useInboxSecrets,
@@ -24,7 +25,6 @@ import {
   type InboxSlotNotice,
   interactionPinKey,
   isTeamProposalRequest,
-  resolveConfirmActions,
   resolveQuestionCancelAction,
   sessionPaneInputFor,
 } from "./inboxHelpers";

@@ -247,7 +247,12 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
     });
     service(InteractionService, {
       listPending: () => create(ListPendingResponseSchema, { requests: [...scenario.pending], sequence: 1n }),
-      answer: (req) => ({ requestId: req.requestId, outcome: req.outcome }) as never,
+      answer: (req) => {
+        const w = globalThis as unknown as { __previewAnswers?: Array<{ requestId: string; outcome: string; optionId: string }> };
+        w.__previewAnswers ??= [];
+        w.__previewAnswers.push({ requestId: req.requestId, outcome: req.outcome, optionId: req.optionId ?? "" });
+        return { requestId: req.requestId, outcome: req.outcome } as never;
+      },
     });
     service(VendorService, {
       probeVendors: () =>

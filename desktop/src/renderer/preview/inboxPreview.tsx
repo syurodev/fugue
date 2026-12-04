@@ -23,7 +23,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "all";
+type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "relayed-claude" | "all";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -39,6 +39,7 @@ function parseSceneParam(): InboxScene {
     param === "secret" ||
     param === "failed" ||
     param === "resource-error" ||
+    param === "relayed-claude" ||
     param === "all"
   ) {
     return param;
@@ -208,6 +209,23 @@ function buildSceneRequests(scene: InboxScene): PendingRequest[] {
           ...reqRelayed,
           requestId: "req-already-1",
           summary: "Already-answered request in another client",
+        }),
+      ];
+    case "relayed-claude":
+      // As the host relays a Claude permission request: no tool name or risk, allow and deny as options (FUG-178).
+      return [
+        create(PendingRequestSchema, {
+          requestId: "req-claude-relay-1",
+          incarnation: "inc-preview",
+          sessionId: "sess-claude-frame",
+          kind: "confirm",
+          summary: 'Bash: {"command":"git push origin main"}',
+          detail: '{"command":"git push origin main"}',
+          offeredOutcomes: ["answered", "denied"],
+          options: [
+            { id: "allow", label: "Allow" },
+            { id: "deny", label: "Deny" },
+          ],
         }),
       ];
     case "all":
