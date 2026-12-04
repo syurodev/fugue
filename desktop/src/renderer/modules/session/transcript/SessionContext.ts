@@ -2,6 +2,8 @@ import { createContext, useContext } from "react";
 
 export interface SessionTranscriptContext {
   readonly sessionId: string;
+  /** The vendor of this session (`claude`, `codex`, ...), empty when the session is not known yet. */
+  readonly vendor: string;
   /** Opens the approvals inbox beside this slot. */
   readonly openInbox: () => void;
   /** The thinking tokens of the running turn, shown beside the row with this key (the last reasoning or work row). */

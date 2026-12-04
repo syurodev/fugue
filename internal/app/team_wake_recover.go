@@ -44,19 +44,57 @@ type mailboxDecision struct {
 	Plan      *teams.ProposalInput `json:"plan,omitempty"`
 }
 
-func (w *teamWake) logWake(ctx context.Context, err error) {
-	if err != nil && ctx.Err() == nil {
-		slog.WarnContext(ctx, "delivering the team mailbox failed", "error_code", string(errcode.CodeOf(err)))
+// log returns the injected logger, so a test never has to swap the global one.
+func (w *teamWake) log() *slog.Logger {
+	if w.deps.Logger != nil {
+		return w.deps.Logger
 	}
+	return slog.Default()
+}
+
+func (w *teamWake) logWake(ctx context.Context, err error) {
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	code := errcode.CodeOf(err)
+	// A locked vault at start is the normal state and delivery re-runs on unlock.
+	if code == errcode.VendorVaultLocked {
+		w.log().DebugContext(ctx, "the team mailbox waits for the vault", "error_code", string(code))
+		return
+	}
+	w.log().WarnContext(ctx, "delivering the team mailbox failed", "error_code", string(code))
+}
+
+// pass runs one delivery pass. While the vault is locked nothing is read or
+// sent, so neither recovery nor the pump runs; the first pass after the vault
+// unlocks recovers the crash leftovers, then pumps. Checking the lock once up
+// front keeps the pump from starting a delivery that this pass's recovery
+// never saw.
+func (w *teamWake) pass(ctx context.Context, recovered *bool) {
+	if !*recovered {
+		if w.deps.Vault.Snapshot().State != vault.StateUnlocked {
+			w.logWake(ctx, errcode.New(errcode.VendorVaultLocked, "the vault is locked"))
+			return
+		}
+		if err := w.RecoverBatches(ctx); err != nil {
+			// Recovery comes before the pump (Q-122): the next trigger retries it.
+			w.logWake(ctx, err)
+			return
+		}
+		*recovered = true
+	}
+	w.logWake(ctx, w.Pump(ctx))
 }
 
 // RecoverBatches resolves every `delivering` batch a crash left behind
-// (Q-122). A locked vault or an unreadable transcript holds the batch; a
+// (Q-122). A locked vault fails with vendor.vault_locked; an unreadable transcript holds the batch; a
 // found marker means delivered; an absent marker queues the resend with the
 // same batch ID.
 func (w *teamWake) RecoverBatches(ctx context.Context) error {
+	// A locked vault is an error, not a pass: the caller must not mark the
+	// recovery done when it never ran.
 	if w.deps.Vault.Snapshot().State != vault.StateUnlocked {
-		return nil
+		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
 	}
 	batches, err := w.deps.Store.DeliveringMailboxBatches(ctx)
 	if err != nil {
@@ -350,7 +388,7 @@ func (w *teamWake) markHeld(ctx context.Context, entry *HeldMailboxEntry) {
 	if !changed {
 		return
 	}
-	slog.WarnContext(ctx, "holding team mailbox", "team_id", entry.TeamID, "task_id", entry.TaskID, "session_id", entry.SessionID, "vendor", entry.Vendor, "reason", entry.Reason)
+	w.log().WarnContext(ctx, "holding team mailbox", "team_id", entry.TeamID, "task_id", entry.TaskID, "session_id", entry.SessionID, "vendor", entry.Vendor, "reason", entry.Reason)
 	w.publishHeld(ctx)
 }
 
@@ -372,11 +410,11 @@ func (w *teamWake) publishHeld(ctx context.Context) {
 	}
 	data, err := w.heldSnapshot(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "marshal held mailbox failed", "error_code", string(errcode.CodeOf(err)))
+		w.log().WarnContext(ctx, "marshal held mailbox failed", "error_code", string(errcode.CodeOf(err)))
 		return
 	}
 	if _, pubErr := w.deps.Hub.Publish(TopicTeamMailbox, Event{Type: "team.mailbox.held", Key: "held", Payload: data, LatestForKey: true}); pubErr != nil {
-		slog.WarnContext(ctx, "publish held mailbox failed", "error_code", string(errcode.CodeOf(pubErr)))
+		w.log().WarnContext(ctx, "publish held mailbox failed", "error_code", string(errcode.CodeOf(pubErr)))
 	}
 }
 
@@ -418,6 +456,6 @@ func (w *teamWake) recoverReadyLead(ctx context.Context, sessionID string) {
 	}
 	if err := w.deps.RecoverLead(ctx, sessionID); err != nil {
 		w.requeueLeadRecovery(sessionID)
-		slog.WarnContext(ctx, "retrying resumed lead task recovery failed", "session_id", sessionID, "error_code", string(errcode.CodeOf(err)))
+		w.log().WarnContext(ctx, "retrying resumed lead task recovery failed", "session_id", sessionID, "error_code", string(errcode.CodeOf(err)))
 	}
 }

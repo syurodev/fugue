@@ -16,6 +16,7 @@ import {
   stressScenario,
   transcriptScenario,
   unsupportedNoticeScenario,
+  vendorExitScenario,
 } from "./scenarios";
 
 declare global {
@@ -44,11 +45,13 @@ export function SessionPreview() {
                 ? unsupportedNoticeScenario()
                 : scenario === "hooks"
                   ? hooksScenario()
-                  : scenario === "live-queued"
-                    ? liveTurnScenario("queued", 0)
-                    : scenario === "live-requesting"
-                      ? liveTurnScenario("requesting", 1284)
-                      : transcriptScenario(),
+                  : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                    ? vendorExitScenario(scenario === "vendor-exit-locked")
+                    : scenario === "live-queued"
+                      ? liveTurnScenario("queued", 0)
+                      : scenario === "live-requesting"
+                        ? liveTurnScenario("requesting", 1284)
+                        : transcriptScenario(),
       ),
     [scenario],
   );

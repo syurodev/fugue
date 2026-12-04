@@ -401,7 +401,9 @@ func noticeView(v *transcript.NoticeContent, redactor transcript.Redactor) Trans
 	if v.Hook != "" {
 		return hookNoticeView(v, redactor)
 	}
-	return viewFromTranscript(transcript.BuildView(transcript.ViewText, v.Text, redactor))
+	out := viewFromTranscript(transcript.BuildView(transcript.ViewText, v.Text, redactor))
+	out.ExitCode = v.ExitCode
+	return out
 }
 
 // hookNoticeView shows a hook run: the output is cut like tool output and the

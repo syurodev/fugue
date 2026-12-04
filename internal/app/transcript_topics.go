@@ -39,6 +39,8 @@ type TranscriptView struct {
 	Steps        []string                 `json:"steps,omitempty"`
 	// Hook is set only for a hook run; its output is Text.
 	Hook *TranscriptHook `json:"hook,omitempty"`
+	// ExitCode is set only for a vendor_exit notice: the code the process ended with.
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // TranscriptTopicItemEvent is the durable item payload. A nil View means the

@@ -34,6 +34,8 @@ export interface TranscriptViewVM {
   readonly files: readonly TranscriptFileSummaryVM[];
   /** Set only on a hook run; its output is `text`. */
   readonly hook?: TranscriptHookVM;
+  /** Set only on a `vendor_exit` notice: the code the vendor process ended with. */
+  readonly exitCode?: number;
 }
 
 export interface TranscriptMetaVM {

@@ -151,7 +151,7 @@ func assertExitRecorded(t *testing.T, store *vendorstore.Store, sessionID string
 
 func assertExitNotice(t *testing.T, text string) {
 	t.Helper()
-	for _, want := range []string{"exit code 1", "TypeError: cannot read deferred tool schema"} {
+	for _, want := range []string{"exit code 1", `"ExitCode":1`, "TypeError: cannot read deferred tool schema"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("notice %q lacks %q", text, want)
 		}

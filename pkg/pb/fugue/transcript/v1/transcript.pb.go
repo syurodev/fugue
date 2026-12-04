@@ -748,7 +748,10 @@ type TranscriptView struct {
 	Steps        []string                 `protobuf:"bytes,8,rep,name=steps,proto3" json:"steps,omitempty"`
 	// hook is set only on a vendor hook run (notice code "hook"); its output is
 	// in text, cut and redacted like tool output.
-	Hook          *TranscriptHookView `protobuf:"bytes,9,opt,name=hook,proto3" json:"hook,omitempty"`
+	Hook *TranscriptHookView `protobuf:"bytes,9,opt,name=hook,proto3" json:"hook,omitempty"`
+	// exit_code is set only on a vendor_exit notice (the code the vendor process
+	// ended with); text then holds the Fugue sentence and the redacted stderr tail.
+	ExitCode      *int32 `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -844,6 +847,13 @@ func (x *TranscriptView) GetHook() *TranscriptHookView {
 		return x.Hook
 	}
 	return nil
+}
+
+func (x *TranscriptView) GetExitCode() int32 {
+	if x != nil && x.ExitCode != nil {
+		return *x.ExitCode
+	}
+	return 0
 }
 
 // TranscriptHookView is the redacted name, event and result of one hook run.
@@ -1726,7 +1736,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x15TranscriptFileSummary\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x14\n" +
 	"\x05added\x18\x02 \x01(\rR\x05added\x12\x18\n" +
-	"\aremoved\x18\x03 \x01(\rR\aremoved\"\xbf\x02\n" +
+	"\aremoved\x18\x03 \x01(\rR\aremoved\"\xef\x02\n" +
 	"\x0eTranscriptView\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12\x15\n" +
@@ -1736,7 +1746,11 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x05title\x18\x06 \x01(\tR\x05title\x12\x14\n" +
 	"\x05input\x18\a \x01(\tR\x05input\x12\x14\n" +
 	"\x05steps\x18\b \x03(\tR\x05steps\x12;\n" +
-	"\x04hook\x18\t \x01(\v2'.fugue.transcript.v1.TranscriptHookViewR\x04hook\"\x91\x01\n" +
+	"\x04hook\x18\t \x01(\v2'.fugue.transcript.v1.TranscriptHookViewR\x04hook\x12 \n" +
+	"\texit_code\x18\n" +
+	" \x01(\x05H\x00R\bexitCode\x88\x01\x01B\f\n" +
+	"\n" +
+	"_exit_code\"\x91\x01\n" +
 	"\x12TranscriptHookView\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x18\n" +
@@ -1904,6 +1918,7 @@ func file_fugue_transcript_v1_transcript_proto_init() {
 		return
 	}
 	file_fugue_transcript_v1_transcript_proto_msgTypes[4].OneofWrappers = []any{}
+	file_fugue_transcript_v1_transcript_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

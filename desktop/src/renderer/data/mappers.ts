@@ -43,6 +43,7 @@ export function viewFromProto(view: TranscriptView | undefined): TranscriptViewV
     hook: view?.hook
       ? { name: view.hook.name, event: view.hook.event, outcome: view.hook.outcome, exitCode: view.hook.exitCode, answered: view.hook.answered }
       : undefined,
+    exitCode: view?.exitCode,
   };
 }
 

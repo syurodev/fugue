@@ -10,6 +10,8 @@ const ESTIMATED_ROW_PX = 72;
 
 export interface TranscriptViewProps {
   readonly sessionId: string;
+  /** The session's vendor, so a vendor exit names it. */
+  readonly vendor?: string;
   readonly transcript: UseTranscriptResult;
   readonly openInbox: () => void;
   /** The live state of the running turn (`queued`, `requesting`, ...) and its thinking tokens; empty and 0 when none. */
@@ -22,7 +24,7 @@ export interface TranscriptViewProps {
  * Reopening a session starts at the last turn's user message; sending anchors the new message
  * near the top; loading older history keeps the row being read in place.
  */
-export function TranscriptView({ sessionId, transcript, openInbox, activity = "", thinkingTokens = 0 }: TranscriptViewProps) {
+export function TranscriptView({ sessionId, vendor = "", transcript, openInbox, activity = "", thinkingTokens = 0 }: TranscriptViewProps) {
   const pending = usePendingInteractions({ sessionId });
   const { items, hasOlder, loadOlder } = transcript;
 
@@ -64,8 +66,8 @@ export function TranscriptView({ sessionId, transcript, openInbox, activity = ""
   const tokensRowKey = live.placement.tokensRowKey;
   const tokensLabel = thinkingTokensLabel(thinkingTokens);
   const context = useMemo(
-    () => ({ sessionId, openInbox, liveTokens: tokensRowKey ? { rowKey: tokensRowKey, label: tokensLabel } : null }),
-    [sessionId, openInbox, tokensRowKey, tokensLabel],
+    () => ({ sessionId, vendor, openInbox, liveTokens: tokensRowKey ? { rowKey: tokensRowKey, label: tokensLabel } : null }),
+    [sessionId, vendor, openInbox, tokensRowKey, tokensLabel],
   );
 
   return (
