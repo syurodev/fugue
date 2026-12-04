@@ -119,9 +119,7 @@ test("rows that arrive together start 60 ms apart and at most 6 wait", async ({ 
   }
   // Nothing is left animating, and a row's own slot is never transformed by the animation.
   await expect.poll(() => page.locator("[data-enter]").count()).toBe(0);
-  const slotTransforms = await page
-    .locator("[data-part='virtual-list-inner'] [data-index]")
-    .evaluateAll((els) => els.map((el) => el.style.transform));
+  const slotTransforms = await page.locator("[data-part='virtual-list-inner'] [data-index]").evaluateAll((els) => els.map((el) => el.style.transform));
   for (const t of slotTransforms) expect(t).toMatch(/^translateY\(-?[\d.]+px\)$/);
 });
 
