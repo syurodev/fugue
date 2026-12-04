@@ -31,10 +31,10 @@ func (s *WorkspaceService) ReadLocalImage(ctx context.Context, principal, id, ro
 	return &WorkspaceImageView{Data: img.Data, MediaType: img.MediaType, Width: int32(img.Width), Height: int32(img.Height)}, nil // #nosec G115 -- bounded by workspace.ImageMaxSide.
 }
 
-// imageErrorCode maps the ReadLocalImage refusals to their public codes; ok is
-// false for every other workspace code.
-func imageErrorCode(code workspace.Code) (errcode.Code, string, bool) {
-	public, ok := map[workspace.Code]struct {
+// imageErrorCode maps a ReadLocalImage refusal to its public code and message.
+// workspaceErrorCode calls it for the four image codes only.
+func imageErrorCode(code workspace.Code) (errcode.Code, string) {
+	public := map[workspace.Code]struct {
 		code    errcode.Code
 		message string
 	}{
@@ -43,5 +43,5 @@ func imageErrorCode(code workspace.Code) (errcode.Code, string, bool) {
 		workspace.ErrImageTooLarge:       {errcode.ImageTooLarge, "the image exceeds the size limit"},
 		workspace.ErrImageUnsupported:    {errcode.ImageUnsupportedType, "the file is not a supported image"},
 	}[code]
-	return public.code, public.message, ok
+	return public.code, public.message
 }

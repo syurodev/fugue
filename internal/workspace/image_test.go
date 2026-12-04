@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -39,6 +38,8 @@ func newImageFixture(t *testing.T) *imageFixture {
 		}
 	}
 	f.svc.tempDir = ostmp
+	// A runtime dir that is not named fugue-<uid>, as XDG_RUNTIME_DIR may be.
+	f.svc.paths.RuntimeDir = filepath.Join(ostmp, "xdg-run")
 	ws, err := f.svc.CreateWorkspace(t.Context(), CreateWorkspaceRequest{
 		Name:    "images",
 		Roots:   []RootSpec{{Name: testMainRoot, Path: root, Access: AccessReadWrite}},
@@ -172,7 +173,7 @@ func TestHAE16ReadLocalImageRefusesWithTypedCodes(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(f.ostmp, "link-out.png")); err != nil {
 		t.Fatal(err)
 	}
-	f.put(t, f.ostmp, filepath.Join(fmt.Sprintf("fugue-%d", os.Getuid()), "host.png"), pngData)
+	f.put(t, f.ostmp, filepath.Join("xdg-run", "fugue", "host.png"), pngData)
 	f.put(t, f.base, filepath.Join("datadir", "data.png"), pngData)
 	f.put(t, f.root, "vector.png", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`))
 	f.put(t, f.root, "notes.png", []byte("plain text, not an image"))
@@ -192,7 +193,7 @@ func TestHAE16ReadLocalImageRefusesWithTypedCodes(t *testing.T) {
 		"dotdot absolute":             {f.root + "/../ostmp/x.png", ErrImagePathNotAllowed},
 		"symlink out of root":         {"link-out.png", ErrImagePathNotAllowed},
 		"symlink out of temp":         {filepath.Join(f.ostmp, "link-out.png"), ErrImagePathNotAllowed},
-		"fugue runtime directory":     {filepath.Join(f.ostmp, fmt.Sprintf("fugue-%d", os.Getuid()), "host.png"), ErrImagePathNotAllowed},
+		"fugue runtime directory":     {filepath.Join(f.ostmp, "xdg-run", "fugue", "host.png"), ErrImagePathNotAllowed},
 		"fugue data directory":        {filepath.Join(f.base, "datadir", "data.png"), ErrImagePathNotAllowed},
 		"svg with a png name":         {"vector.png", ErrImageUnsupported},
 		"text with a png name":        {"notes.png", ErrImageUnsupported},

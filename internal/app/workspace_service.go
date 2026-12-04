@@ -425,9 +425,6 @@ func publicWorkspaceError(err error) error {
 	if !errors.As(err, &domainErr) {
 		return errcode.Wrap(errcode.Internal, "workspace operation failed", err)
 	}
-	if code, message, ok := imageErrorCode(domainErr.Code); ok {
-		return errcode.New(code, message)
-	}
 	code, message := workspaceErrorCode(domainErr.Code)
 	if domainErr.Code == workspace.ErrConfigInvalid {
 		message = "workspace configuration is invalid"
@@ -488,10 +485,11 @@ func additionalWorkspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 		return errcode.WorkspaceFileTooLarge, "the file exceeds the 1 MiB read limit"
 	case workspace.ErrNotText:
 		return errcode.WorkspaceNotText, "the file is not UTF-8 text"
+	case workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported:
+		return imageErrorCode(code)
 	case workspace.ErrNotFound, workspace.ErrAlreadyExists, workspace.ErrConfigInvalid,
 		workspace.ErrConfigChanged, workspace.ErrConfigUnconfirmed, workspace.ErrRootInvalid,
-		workspace.ErrRootMissing, workspace.ErrPathDenied, workspace.ErrOwnershipInvalid,
-		workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported:
+		workspace.ErrRootMissing, workspace.ErrPathDenied, workspace.ErrOwnershipInvalid:
 		return errcode.Internal, workspaceOperationFailedMessage
 	default:
 		return errcode.Internal, workspaceOperationFailedMessage

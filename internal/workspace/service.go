@@ -55,14 +55,6 @@ func WithLogger(logger *slog.Logger) ServiceOption { return func(s *Service) { s
 // WithUserHome configures the home directory for expanding ~ in root paths.
 func WithUserHome(homeDir string) ServiceOption { return func(s *Service) { s.homeDir = homeDir } }
 
-// WithImageTempDir sets the OS temp directory ReadLocalImage treats as its
-// second zone (tests; production uses os.TempDir()).
-func WithImageTempDir(dir string) ServiceOption { return func(s *Service) { s.tempDir = dir } }
-
-// WithHostUID sets the uid that must own a temp-zone image (tests; production
-// uses os.Getuid()).
-func WithHostUID(fn func() int) ServiceOption { return func(s *Service) { s.hostUID = fn } }
-
 // WithGrantInvalidator wires the interaction grant invalidation hook (plan §2.6).
 func WithGrantInvalidator(inv GrantInvalidator) ServiceOption {
 	return func(s *Service) { s.grantInvalidator = inv }

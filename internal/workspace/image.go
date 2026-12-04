@@ -3,7 +3,6 @@ package workspace
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"image"
 	"io"
 	"os"
@@ -126,7 +125,7 @@ func (s *Service) tempZone(resolved string) (imageZone, error) {
 	if err != nil || !withinDir(root, resolved) {
 		return imageZone{}, NewError(ErrImagePathNotAllowed, "the path is outside the workspace roots and the temp directory")
 	}
-	own := []string{filepath.Join(root, fmt.Sprintf("fugue-%d", s.hostUID())), s.paths.DataDir, s.paths.FugueHome}
+	own := []string{s.paths.RuntimeDir, s.paths.DataDir, s.paths.FugueHome}
 	for _, dir := range own {
 		if dir == "" {
 			continue
@@ -165,15 +164,20 @@ func imageRefusal(err error) error {
 	return err
 }
 
-// openImage opens the file once with os.OpenInRoot (symlinks may not leave the
-// zone, even if swapped after the check) and decides on the opened descriptor.
+// openImage opens the file once, inside the zone root, without following a
+// final symlink and without blocking on a FIFO, and decides on the opened
+// descriptor alone: there is no check before the open to race with.
 func (s *Service) openImage(zone imageZone) (raw []byte, retErr error) {
-	// A FIFO or device would block the open; the stat on the opened file below
-	// is still the authority.
-	if info, err := os.Stat(filepath.Join(zone.root, zone.rel)); err != nil || !info.Mode().IsRegular() {
-		return nil, NewError(ErrImageNotFound, "the path is not a readable file")
+	root, err := os.OpenRoot(zone.root)
+	if err != nil {
+		return nil, NewError(ErrImageNotFound, "the zone could not be opened")
 	}
-	f, err := os.OpenInRoot(zone.root, zone.rel)
+	defer func() {
+		if cerr := root.Close(); cerr != nil && retErr == nil {
+			retErr = WrapError(ErrImageNotFound, "close the zone", cerr)
+		}
+	}()
+	f, err := root.OpenFile(zone.rel, imageOpenFlags, 0)
 	if err != nil {
 		return nil, NewError(ErrImageNotFound, "the image could not be opened")
 	}
