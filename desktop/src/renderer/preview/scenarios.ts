@@ -2,6 +2,8 @@
 // approval and a streaming reply, an empty draft, and a long session for the performance run.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import { PendingRequestSchema } from "../../gen/fugue/interaction/v1/interaction_pb";
 import {
   TranscriptKind as K,
@@ -10,6 +12,7 @@ import {
   type TranscriptViewSchema,
 } from "../../gen/fugue/transcript/v1/transcript_pb";
 import { Vendor } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { ReadLocalImageResponseSchema } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { entry, type PreviewScenario } from "./previewHost";
 
 export const SESSION_ID = "s1";
@@ -220,6 +223,53 @@ export function markdownScenario(): PreviewScenario {
   add(list, "t1", K.USER_MESSAGE, { view: { text: "Show the markdown check." } });
   add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: DA_E03_MARKDOWN } });
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
+// A 360x140 chart. The preview host answers ReadLocalImage with it for the two paths the scenario allows.
+const LOCAL_IMAGE_PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAWgAAACMCAIAAADeJaSiAAAEQUlEQVR42u3UV2pdMRSGUY8kvbl3+9q3N6f3nji9lylmXnkMBwmBIvSWAw4s+Abws9mshVOL3Uq906mlVD90JmvQtBw7GxuWnVsZVRqfT62mJqELWdOmtdjF2Kzs0vq80tHl1EbqauhK1rWmzdhi7HrZ0taNSjeXU9upW6GVrNtNO7HV2J2ytd27le6tp/ZS90MbWQ+a9mObsYdlW51HlR5vpw5ST0I7WU+bDmO7sWdle93nlV7sp3qpl6FO1nFTP3YQe1V2OHhd6U03NUy9DfWy3jWNYv3Y+7LB+EOlj8PUJPUpNMr63DSNjWNfyiazr5W+TVPz1PfQLOtH01FsHvtZtgAOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAAx/8HR+fX75YCRwZHa3cGBzjAAQ5wgAMc4AAHOMABDnCA49/D0d5zgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxwnD472NoMDHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMcJw+O9jaDAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjA8Tcc7Y0GBzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wJH3B5lzCrnQ9zGyAAAAAElFTkSuQmCC",
+  ),
+  (c) => c.charCodeAt(0),
+);
+
+const LOCAL_IMAGES_MARKDOWN = [
+  "The benchmark finished. Here is the chart it wrote into the repo:",
+  "",
+  "![latency chart](./out/latency.png)",
+  "",
+  "And the screenshot the browser run saved in the temp directory:",
+  "",
+  "![login screen](file:///tmp/fugue-shot.png)",
+  "",
+  "This one points outside the workspace, so the host refuses it:",
+  "",
+  "![private notes](/home/user/Pictures/private/notes.png)",
+].join("\n");
+
+const ALLOWED_LOCAL_IMAGES: ReadonlySet<string> = new Set(["./out/latency.png", "/tmp/fugue-shot.png"]);
+
+/** FUG-156: a transcript with two local images the host reads and one it refuses. */
+export function localImagesScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Run the benchmark and show me the chart." } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: LOCAL_IMAGES_MARKDOWN } });
+  return {
+    entries: list,
+    openItemIds: [],
+    pending: [],
+    sessions: SESSIONS as never,
+    workspace: {
+      readLocalImage: (req) => {
+        if (ALLOWED_LOCAL_IMAGES.has(req.path))
+          return create(ReadLocalImageResponseSchema, { data: LOCAL_IMAGE_PNG, mediaType: "image/png", width: 360, height: 140 });
+        throw new ConnectError("the image path is not allowed", Code.PermissionDenied, undefined, [
+          { desc: ErrorDetailSchema, value: { code: "image.path_not_allowed" } },
+        ]);
+      },
+    },
+  };
 }
 
 /** 25 pages of 200 items: user, reply and three tool calls per turn; the last reply is open and streams. */

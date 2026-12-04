@@ -73,6 +73,8 @@ type Service struct {
 	ids               ids.Generator
 	statUID           func(os.FileInfo) (int, error)
 	logger            *slog.Logger
+	tempDir           string
+	hostUID           func() int
 	homeDir           string
 	grantInvalidator  GrantInvalidator
 	beforeStoreUpdate func(ctx context.Context, id string) error
@@ -83,7 +85,7 @@ type Service struct {
 func NewService(paths Paths, db *sql.DB, clk clock.Clock, gen ids.Generator, opts ...ServiceOption) *Service {
 	s := &Service{
 		paths: paths, store: NewStore(db), clock: clk, ids: gen,
-		statUID: fileSysUID, logger: slog.Default(),
+		statUID: fileSysUID, logger: slog.Default(), hostUID: os.Getuid,
 	}
 	for _, opt := range opts {
 		opt(s)

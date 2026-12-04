@@ -120,6 +120,10 @@ func runtimeDir(env Env) (string, error) {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("fugue-%d", os.Getuid())), nil
 }
 
+// ResolveRuntimeDir is the runtime base the host uses for sockets, for callers
+// that must keep out of it (ReadLocalImage).
+func ResolveRuntimeDir(env Env) (string, error) { return runtimeDir(env) }
+
 func dataDir(env Env, userConfigDir func() (string, error)) (string, error) {
 	if v, ok := env.Lookup(EnvDataDir); ok {
 		if !filepath.IsAbs(v) {

@@ -99,6 +99,7 @@ describe("allowlist", () => {
       `/fugue.workspace.v1.WorkspaceService/RemoveRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/UpdateRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/DeleteWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ReadLocalImage unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/DeleteWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
@@ -184,6 +185,13 @@ describe("allowlist", () => {
     for (const name of ["ReadWorkspaceFile", "ListWorkspaceDir"]) {
       expect(checkRequest(`/fugue.workspace.v1.WorkspaceService/${name}`, "unary", 0)).toBe("not_allowlisted");
     }
+  });
+
+  it("allows ReadLocalImage at the workspace read cap and nothing wider (FUG-156)", () => {
+    const path = "/fugue.workspace.v1.WorkspaceService/ReadLocalImage";
+    expect(checkRequest(path, "unary", 1024)).toBeNull();
+    expect(checkRequest(path, "unary", WORKSPACE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
   });
 
   it("limits the app state requests to the host's read cap: a 64 KiB layout fits, one byte over the cap does not", () => {

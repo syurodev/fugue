@@ -22,6 +22,12 @@ func TestMain(m *testing.M) {
 
 var errNoHome = errors.New("neither $XDG_CONFIG_HOME nor $HOME is defined")
 
+// testRuntimeDir and relativeDir are the absolute and relative directory values the runtime and data dir tests reuse.
+const (
+	testRuntimeDir = "/run/user/1000"
+	relativeDir    = "relative/dir"
+)
+
 func userDir(dir string) func() (string, error) {
 	return func() (string, error) { return dir, nil }
 }
@@ -45,12 +51,31 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadReadsRuntimeDirFromEnvironment(t *testing.T) {
 	t.Parallel()
-	got, err := config.Load(config.MapEnv{config.EnvRuntimeDir: "/run/user/1000"}, userDir(t.TempDir()))
+	got, err := config.Load(config.MapEnv{config.EnvRuntimeDir: testRuntimeDir}, userDir(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RuntimeDir != "/run/user/1000" {
+	if got.RuntimeDir != testRuntimeDir {
 		t.Fatalf("RuntimeDir = %q, want /run/user/1000", got.RuntimeDir)
+	}
+}
+
+// TestResolveRuntimeDirMatchesLoad pins that the exported resolver, which
+// ReadLocalImage uses to stay out of the runtime directory, answers what Load
+// does: the cleaned absolute XDG_RUNTIME_DIR, the per-user temp directory when
+// unset, and a typed refusal for a relative value.
+func TestResolveRuntimeDirMatchesLoad(t *testing.T) {
+	t.Parallel()
+	got, err := config.ResolveRuntimeDir(config.MapEnv{config.EnvRuntimeDir: testRuntimeDir + "/"})
+	if err != nil || got != testRuntimeDir {
+		t.Fatalf("absolute = %q, %v", got, err)
+	}
+	unset, err := config.ResolveRuntimeDir(config.MapEnv{})
+	if want := filepath.Join(os.TempDir(), fmt.Sprintf("fugue-%d", os.Getuid())); err != nil || unset != want {
+		t.Fatalf("unset = %q, %v, want %q", unset, err, want)
+	}
+	if _, err := config.ResolveRuntimeDir(config.MapEnv{config.EnvRuntimeDir: relativeDir}); errcode.CodeOf(err) != errcode.InvalidArgument {
+		t.Fatalf("relative error = %v, want invalid_argument", err)
 	}
 }
 
@@ -97,8 +122,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		wantCode errcode.Code
 		wantText string
 	}{
-		"relative data dir":    {config.MapEnv{config.EnvDataDir: "relative/dir"}, userDir("/x"), errcode.InvalidArgument, "absolute"},
-		"relative runtime dir": {config.MapEnv{config.EnvRuntimeDir: "relative/dir"}, userDir("/x"), errcode.InvalidArgument, "absolute"},
+		"relative data dir":    {config.MapEnv{config.EnvDataDir: relativeDir}, userDir("/x"), errcode.InvalidArgument, "absolute"},
+		"relative runtime dir": {config.MapEnv{config.EnvRuntimeDir: relativeDir}, userDir("/x"), errcode.InvalidArgument, "absolute"},
 		"unknown level":        {config.MapEnv{config.EnvLogLevel: "chatty"}, userDir("/x"), errcode.InvalidArgument, "debug, info, warn or error"},
 		"no user dir":          {config.MapEnv{}, func() (string, error) { return "", errNoHome }, errcode.FailedPrecondition, config.EnvDataDir},
 	}

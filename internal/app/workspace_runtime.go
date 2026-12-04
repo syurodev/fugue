@@ -73,3 +73,8 @@ func (rt *HostRuntime) ReadWorkspaceFile(ctx context.Context, principal, id, roo
 func (rt *HostRuntime) ListWorkspaceDir(ctx context.Context, principal, id, rootName, path string) ([]WorkspaceDirEntryView, error) {
 	return rt.workspaces.ListDir(ctx, principal, id, rootName, path)
 }
+
+// ReadLocalImage serves the ReadLocalImage Host API RPC (FUG-156).
+func (rt *HostRuntime) ReadLocalImage(ctx context.Context, principal, id, rootName, path string) (*WorkspaceImageView, error) {
+	return rt.workspaces.ReadLocalImage(ctx, principal, id, rootName, path)
+}

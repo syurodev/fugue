@@ -44,6 +44,10 @@ const (
 	WorkspaceFileNotFound       Code = "workspace.file_not_found"
 	WorkspaceFileTooLarge       Code = "workspace.file_too_large"
 	WorkspaceNotText            Code = "workspace.not_text"
+	ImagePathNotAllowed         Code = "image.path_not_allowed"
+	ImageNotFound               Code = "image.not_found"
+	ImageTooLarge               Code = "image.too_large"
+	ImageUnsupportedType        Code = "image.unsupported_type"
 	VendorUnsupported           Code = "vendor.unsupported"
 	VendorSessionNotFound       Code = "vendor.session_not_found"
 	VendorSessionState          Code = "vendor.session_state"
@@ -148,6 +152,10 @@ func workspaceAndVendorRegistry() []Entry {
 		{WorkspaceFileNotFound, true, "the requested file does not exist inside the workspace root"},
 		{WorkspaceFileTooLarge, true, "the requested file exceeds the 1 MiB read limit"},
 		{WorkspaceNotText, true, "the requested file is not UTF-8 text"},
+		{ImagePathNotAllowed, true, "the image path is outside the workspace roots and the user's temp files"},
+		{ImageNotFound, true, "the image file does not exist"},
+		{ImageTooLarge, true, "the image file or its dimensions exceed the limit"},
+		{ImageUnsupportedType, true, "the file is not a PNG, JPEG, GIF or WebP image"},
 		{VendorUnsupported, true, "the vendor or operation is not supported in this phase"},
 		{VendorSessionNotFound, true, "the vendor session does not exist or is not live"},
 		{VendorSessionState, true, "the vendor session state does not allow the operation (busy, closed or not resumable)"},

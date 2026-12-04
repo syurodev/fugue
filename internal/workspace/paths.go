@@ -12,6 +12,7 @@ import (
 type Paths struct {
 	FugueHome     string // User root for Fugue config and workspaces (default: ~/Fugue).
 	WorkspacesDir string // Directory containing per-workspace directories (default: <FugueHome>/workspaces).
+	RuntimeDir    string // Runtime base for sockets (XDG_RUNTIME_DIR or the per-user temp dir); ReadLocalImage never reads inside it.
 	DataDir       string // Independent data directory for db, sockets, vault (SYNX_FUGUE_DATA_DIR).
 }
 
@@ -55,7 +56,11 @@ func ResolvePaths(env config.Env, userHomeDir func() (string, error), dataDir st
 		}
 		cleanDataDir = filepath.Clean(dataDir)
 	}
-	return Paths{FugueHome: fugueHome, WorkspacesDir: workspacesDir, DataDir: cleanDataDir}, nil
+	runtimeDir, rtErr := config.ResolveRuntimeDir(env)
+	if rtErr != nil {
+		return Paths{}, WrapError(ErrPathDenied, "resolve the runtime directory", rtErr)
+	}
+	return Paths{FugueHome: fugueHome, WorkspacesDir: workspacesDir, RuntimeDir: runtimeDir, DataDir: cleanDataDir}, nil
 }
 
 func resolveFugueHome(env config.Env, userHomeDir func() (string, error)) (string, error) {

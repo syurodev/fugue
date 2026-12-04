@@ -40,6 +40,10 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `workspace.file_not_found` | The requested file does not exist inside the workspace root. |
 | `workspace.file_too_large` | The requested file exceeds the 1 MiB read limit. |
 | `workspace.not_text` | The requested file is not UTF-8 text. |
+| `image.path_not_allowed` | The image path is outside the workspace roots and the user's temp files, or the temp file is not owned by the host user. |
+| `image.not_found` | The image file does not exist. |
+| `image.too_large` | The image file exceeds 10 MiB or its dimensions exceed the limit. |
+| `image.unsupported_type` | The file is not a PNG, JPEG, GIF or WebP image. |
 | `vendor.unsupported` | The vendor or operation is not supported in this phase. |
 | `vendor.session_not_found` | The vendor session does not exist or is not live. |
 | `vendor.session_state` | The vendor session state does not allow the operation (busy, closed or not resumable). |

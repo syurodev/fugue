@@ -109,6 +109,7 @@ type WorkspaceBackend interface {
 	DeleteWorkspace(context.Context, string, string, string, string) error
 	ReadWorkspaceFile(context.Context, string, string, string, string, int64, int64) (*WorkspaceFileView, error)
 	ListWorkspaceDir(context.Context, string, string, string, string) ([]WorkspaceDirEntryView, error)
+	ReadLocalImage(context.Context, string, string, string, string) (*WorkspaceImageView, error)
 }
 
 // WorkspaceService composes workspace domain operations with the ephemeral topic.
@@ -459,7 +460,7 @@ func workspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 		return errcode.WorkspaceOwnershipInvalid, "workspace ownership or permissions are invalid"
 	case workspace.ErrIDInvalid, workspace.ErrConfirmationRequired, workspace.ErrDeleteFailed,
 		workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText,
-		workspace.Code(errcode.WorkitemsConfigInvalid):
+		workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported, workspace.Code(errcode.WorkitemsConfigInvalid):
 		return additionalWorkspaceErrorCode(code)
 	default:
 		return errcode.Internal, workspaceOperationFailedMessage
@@ -484,6 +485,8 @@ func additionalWorkspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 		return errcode.WorkspaceFileTooLarge, "the file exceeds the 1 MiB read limit"
 	case workspace.ErrNotText:
 		return errcode.WorkspaceNotText, "the file is not UTF-8 text"
+	case workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported:
+		return imageErrorCode(code)
 	case workspace.ErrNotFound, workspace.ErrAlreadyExists, workspace.ErrConfigInvalid,
 		workspace.ErrConfigChanged, workspace.ErrConfigUnconfirmed, workspace.ErrRootInvalid,
 		workspace.ErrRootMissing, workspace.ErrPathDenied, workspace.ErrOwnershipInvalid:

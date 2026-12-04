@@ -184,6 +184,18 @@ message ListWorkspaceDirResponse {
   repeated DirEntry entries = 1;
 }
 
+message ReadLocalImageRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+}
+message ReadLocalImageResponse {
+  bytes data = 1;
+  string media_type = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
 service WorkspaceService {
   rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
   rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
@@ -200,4 +212,5 @@ service WorkspaceService {
   rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse);
   rpc ReadWorkspaceFile(ReadWorkspaceFileRequest) returns (ReadWorkspaceFileResponse);
   rpc ListWorkspaceDir(ListWorkspaceDirRequest) returns (ListWorkspaceDirResponse);
+  rpc ReadLocalImage(ReadLocalImageRequest) returns (ReadLocalImageResponse);
 }

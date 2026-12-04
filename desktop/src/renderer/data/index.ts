@@ -103,6 +103,14 @@ export {
   type VaultStatusVM,
 } from "./inboxResources";
 export {
+  LocalImageError,
+  type LocalImageRefusal,
+  type LocalImageState,
+  localPathOf,
+  shortPath,
+} from "./localImage";
+export { useLocalImage } from "./localImageHooks";
+export {
   DEFAULT_PREFERENCES,
   normalizeThemeMode,
   normalizeUiScale,
