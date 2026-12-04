@@ -22,7 +22,14 @@ import {
   ScrollArea,
   Textarea,
 } from "../../../kit";
-import type { AnswerInteractionInput, InteractionOptionVM, PendingInteractionVM, SecretMetaVM, SessionSummaryVM } from "../../data";
+import {
+  type AnswerInteractionInput,
+  type InteractionOptionVM,
+  type PendingInteractionVM,
+  resolveConfirmActions,
+  type SecretMetaVM,
+  type SessionSummaryVM,
+} from "../../data";
 import { InboxSecretQuestion } from "./InboxSecretQuestion";
 import {
   buildQuestionAnswers,
@@ -35,7 +42,6 @@ import {
   denyNoteError,
   type QuestionDraft,
   questionTextError,
-  resolveConfirmActions,
   resolveQuestionCancelAction,
   riskStatusOf,
 } from "./inboxHelpers";

@@ -471,3 +471,24 @@ for (const mode of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+// FUG-178: a Claude permission request relayed by the host shows Allow and Deny in the transcript, and Allow answers with the allow option.
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-178 ${mode}: a relayed Claude approval card in the transcript offers Allow and Deny`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/?session-preview=relayed-approval&theme=${mode}`, { waitUntil: "networkidle" });
+    await expect(page.getByRole("log", { name: "Session transcript" })).toBeVisible();
+    await page.getByRole("button", { name: /Latest/ }).click();
+    const card = page.getByRole("region", { name: /Approval required/ });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
+    await shot(page, `fug178-relayed-transcript-${mode}`);
+    await card.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    const answers = await page.evaluate(() => (globalThis as unknown as { __previewAnswers?: unknown[] }).__previewAnswers);
+    expect(answers).toEqual([{ requestId: "r-relay", outcome: "answered", optionId: "allow" }]);
+    expect(errors).toEqual([]);
+  });
+}

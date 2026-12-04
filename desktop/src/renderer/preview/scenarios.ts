@@ -185,6 +185,29 @@ export function transcriptScenario(remoteImage = true): PreviewScenario {
   };
 }
 
+/** The transcript with a Claude permission request relayed by the host: allow and deny as options, no tool name (FUG-178). */
+export function relayedApprovalScenario(): PreviewScenario {
+  const base = transcriptScenario(false);
+  return {
+    ...base,
+    pending: [
+      create(PendingRequestSchema, {
+        requestId: "r-relay",
+        incarnation: "preview-1",
+        sessionId: SESSION_ID,
+        kind: "confirm",
+        summary: 'Bash: {"command":"git push origin syurodev/fug-143"}',
+        detail: '{"command":"git push origin syurodev/fug-143"}',
+        offeredOutcomes: ["answered", "denied"],
+        options: [
+          { id: "allow", label: "Allow" },
+          { id: "deny", label: "Deny" },
+        ],
+      }),
+    ],
+  };
+}
+
 export function draftScenario(): PreviewScenario {
   return { entries: [], openItemIds: [], pending: [], sessions: SESSIONS as never };
 }

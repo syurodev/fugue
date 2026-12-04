@@ -26,6 +26,8 @@ type Config struct {
 	VaultLocked func() bool
 	Audit       func(AuditEvent)
 	TagPolicy   TagPolicy
+	// Incarnation is the host incarnation, as the hub stamps it on the topic; empty makes a fresh one.
+	Incarnation string
 }
 
 // Owner holds the in-memory interaction requests, session grants and one-use
@@ -59,7 +61,7 @@ type Owner struct {
 	cancelledTurns map[string]string
 }
 
-// NewOwner creates an Owner with a fresh incarnation ID.
+// NewOwner creates an Owner with the configured or a fresh incarnation ID.
 func NewOwner(cfg *Config) (*Owner, error) {
 	if cfg == nil {
 		return nil, errcode.New(errcode.InvalidArgument, "interaction config is required")
@@ -70,9 +72,9 @@ func NewOwner(cfg *Config) (*Owner, error) {
 	if cfg.IDs == nil {
 		return nil, errcode.New(errcode.InvalidArgument, "interaction ID generator is required")
 	}
-	incarnation, err := cfg.IDs.NewID()
+	incarnation, err := cfg.incarnationID()
 	if err != nil {
-		return nil, errcode.Wrap(errcode.Internal, "generate interaction incarnation failed", err)
+		return nil, err
 	}
 	return &Owner{
 		clock:            cfg.Clock,
