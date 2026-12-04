@@ -1,6 +1,5 @@
 import { ApprovalCard, type ApprovalRisk, Button } from "../../../../../kit";
-import { type PendingInteractionVM, useAnswerInteraction } from "../../../../data";
-import { resolveCardConfirmAnswers } from "../../../inbox/inboxHelpers";
+import { type PendingInteractionVM, resolveCardConfirmAnswers, useAnswerInteraction } from "../../../../data";
 import { useSessionContext } from "../SessionContext";
 
 const RISK: Readonly<Record<string, ApprovalRisk>> = { read: "low", write: "medium", destructive: "high", external: "high" };

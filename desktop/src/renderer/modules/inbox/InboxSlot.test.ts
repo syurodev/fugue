@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { type SlotChrome, TooltipProvider } from "../../../kit";
-import { createHostData, type HostDataOptions, HostDataProvider, type PendingInteractionVM, type SecretMetaVM } from "../../data";
+import { createHostData, type HostDataOptions, HostDataProvider, type PendingInteractionVM, resolveCardConfirmAnswers, type SecretMetaVM } from "../../data";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../../slot";
 import { InboxCard } from "./InboxCard";
 import { InboxList } from "./InboxList";
@@ -19,7 +19,6 @@ import {
   formatResourceErrorMessage,
   isTeamProposalRequest,
   questionTextError,
-  resolveCardConfirmAnswers,
   resolveQuestionCancelAction,
   riskStatusOf,
   sessionPaneInputFor,
