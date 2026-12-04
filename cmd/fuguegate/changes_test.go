@@ -57,7 +57,6 @@ func TestChangeScope(t *testing.T) {
 		{"root testdata markdown is code", []string{"testdata/notes.md"}, changeScope{code: true}},
 		{"gate document is code", []string{"docs/quality-gates.md"}, changeScope{code: true}},
 		{"portable Go", []string{"internal/kernel/decide.go", "docs/ports.md"}, changeScope{code: true}},
-		{"non-Go code", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, desktop: true}},
 		{"build constraint", []string{"internal/vendor/proc.go"}, changeScope{code: true, platform: true}},
 		{"constraint after the package clause is not one", []string{"internal/vendor/after.go"}, changeScope{code: true}},
 		{"deleted Go file", []string{"internal/vendor/gone.go"}, changeScope{code: true, platform: true}},

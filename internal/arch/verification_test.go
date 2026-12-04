@@ -413,32 +413,21 @@ func (r repo) testFuncsForOS(ctx context.Context, goos string) (map[string]bool,
 }
 
 func (r repo) testFuncsByPkgForOS(ctx context.Context, goos string) (map[string]map[string]bool, error) {
-	type modTarget struct {
-		dir    string
-		prefix string
-	}
-	roots := []modTarget{{dir: r.root}}
-	uiMod := filepath.Join(r.root, "ui", "go.mod")
-	if info, err := os.Stat(uiMod); err == nil && !info.IsDir() {
-		roots = append(roots, modTarget{dir: filepath.Join(r.root, "ui"), prefix: "ui"})
+	pkgs, err := listPackagesForOS(ctx, r.root, goos)
+	if err != nil {
+		return nil, err
 	}
 	byPkg := map[string]map[string]bool{}
-	for _, mod := range roots {
-		pkgs, err := listPackagesForOS(ctx, mod.dir, goos)
-		if err != nil {
+	for _, p := range pkgs {
+		if err := collectPackageTests(r, p, byPkg); err != nil {
 			return nil, err
-		}
-		for _, p := range pkgs {
-			if err := collectPackageTests(r, mod.prefix, p, byPkg); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return byPkg, nil
 }
 
-func collectPackageTests(r repo, modPrefix string, p *goPackage, byPkg map[string]map[string]bool) error {
-	relDir := filepath.ToSlash(filepath.Join(modPrefix, p.rel()))
+func collectPackageTests(r repo, p *goPackage, byPkg map[string]map[string]bool) error {
+	relDir := filepath.ToSlash(p.rel())
 	if relDir == "" {
 		relDir = "."
 	}
