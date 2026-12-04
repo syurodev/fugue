@@ -1,0 +1,18 @@
+{
+  "id": "DA-E02",
+  "check": "ime-telex",
+  "revision": "f66a28735c5f331503199f881b63d91a267b2d2f",
+  "fugue_version": "f66a2873",
+  "schema_version": 29,
+  "protocol_version": "v1",
+  "os": "linux",
+  "arch": "amd64",
+  "started_at": "2026-12-04T04:47:31Z",
+  "finished_at": "2026-12-04T04:47:41Z",
+  "result": "pass",
+  "measurements": {},
+  "covers": [
+    "desktop/**"
+  ],
+  "notes": ""
+}
