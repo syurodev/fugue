@@ -130,7 +130,7 @@ describe("slotGridModel", () => {
     expect(state.activeSlotId).toBe("slot-1");
   });
 
-  it("enforces drag and drop rules, main-slot swap semantics, and grid bounds", () => {
+  it("enforces drag and drop rules, main-slot protections, non-main swaps, and grid bounds", () => {
     const one = createInitialSlotGrid("1-up", [SESSION_A]);
     expect(canDragSlot(one, "slot-1")).toBe(false);
 
@@ -142,41 +142,38 @@ describe("slotGridModel", () => {
     const maxed = slotGridReducer(two, { type: "toggle_maximize", slotId: "slot-2" });
     expect(canDragSlot(maxed, "slot-2")).toBe(false);
 
-    // Main slot protections: cannot drop left of (0,0) or above (0,0).
+    // Main slot protections: cannot drop left of (0,0), above (0,0), or swap onto (0,0).
     expect(canDropSlot(two, "slot-2", { kind: "column-before", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 })).toBe(false);
     expect(canDropSlot(two, "slot-2", { kind: "row-before", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 })).toBe(false);
-    // No-op column move.
-    expect(canDropSlot(two, "slot-2", { kind: "column-after", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 })).toBe(false);
-
-    // Drop on main slot center swaps content ("Set as main").
-    two = slotGridReducer(two, {
+    expect(canDropSlot(two, "slot-2", { kind: "swap", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 })).toBe(false);
+    const unchanged = slotGridReducer(two, {
       type: "drop_slot",
       sourceSlotId: "slot-2",
       target: { kind: "swap", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 },
     });
-    expect(two.columns[0]?.slots[0]?.id).toBe("slot-2");
-    expect(two.columns[1]?.slots[0]?.id).toBe("slot-1");
-    expect(two.activeSlotId).toBe("slot-2");
+    expect(unchanged).toBe(two);
+    // No-op column move.
+    expect(canDropSlot(two, "slot-2", { kind: "column-after", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 })).toBe(false);
 
-    // Drop below main slot stacks col-1 into col-0 and collapses empty col-1.
+    // Edge drop below main slot keeps main at (0,0), stacks col-1 into col-0, and collapses empty col-1.
     two = slotGridReducer(two, {
       type: "drop_slot",
-      sourceSlotId: "slot-1",
-      target: { kind: "row-after", targetSlotId: "slot-2", targetColIndex: 0, targetRowIndex: 0 },
+      sourceSlotId: "slot-2",
+      target: { kind: "row-after", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 },
     });
     expect(two.columns).toHaveLength(1);
-    expect(two.columns[0]?.slots.map((s) => s.id)).toEqual(["slot-2", "slot-1"]);
+    expect(two.columns[0]?.slots.map((s) => s.id)).toEqual(["slot-1", "slot-2"]);
 
-    // Dragging bottom slot of col-0 to right edge of col-0 splits back into 2-up.
+    // Dragging bottom slot of col-0 to right edge of main (column-after on col 0) splits back into 2-up.
     two = slotGridReducer(two, {
       type: "drop_slot",
-      sourceSlotId: "slot-1",
-      target: { kind: "column-after", targetSlotId: "slot-2", targetColIndex: 0, targetRowIndex: 0 },
+      sourceSlotId: "slot-2",
+      target: { kind: "column-after", targetSlotId: "slot-1", targetColIndex: 0, targetRowIndex: 0 },
     });
     expect(detectPreset(two)).toBe("2-up");
-    expect(two.columns.map((c) => c.slots.map((s) => s.id))).toEqual([["slot-2"], ["slot-1"]]);
+    expect(two.columns.map((c) => c.slots.map((s) => s.id))).toEqual([["slot-1"], ["slot-2"]]);
 
-    // Enforce max 3 columns and max 2 rows.
+    // Enforce max 3 columns, max 2 rows, and swap between two non-main slots.
     let threeCols = createInitialSlotGrid("2-up", [SESSION_A, INBOX_PANE]);
     threeCols = slotGridReducer(threeCols, { type: "split_slot", slotId: "slot-2", direction: "right", pane: TASKS_PANE });
     threeCols = slotGridReducer(threeCols, { type: "split_slot", slotId: "slot-2", direction: "down", pane: ACCOUNTS_PANE });
@@ -191,6 +188,15 @@ describe("slotGridModel", () => {
     // Same-column reorder inside col-1 works when order actually changes.
     expect(canDropSlot(threeCols, "slot-4", { kind: "row-before", targetSlotId: "slot-2", targetColIndex: 1, targetRowIndex: 0 })).toBe(true);
     expect(canDropSlot(threeCols, "slot-4", { kind: "row-after", targetSlotId: "slot-2", targetColIndex: 1, targetRowIndex: 0 })).toBe(false);
+
+    // Swapping two non-main slots (slot-3 with slot-2) keeps main at (0,0).
+    const swapped = slotGridReducer(threeCols, {
+      type: "drop_slot",
+      sourceSlotId: "slot-3",
+      target: { kind: "swap", targetSlotId: "slot-2", targetColIndex: 1, targetRowIndex: 0 },
+    });
+    expect(swapped.columns.map((c) => c.slots.map((s) => s.id))).toEqual([["slot-1"], ["slot-3", "slot-4"], ["slot-2"]]);
+    expect(swapped.activeSlotId).toBe("slot-3");
 
     const reordered = slotGridReducer(threeCols, {
       type: "drop_slot",
@@ -207,15 +213,8 @@ describe("slotGridModel", () => {
       { slotId: "slot-2", colIndex: 1, rowIndex: 0, left: 504, top: 0, width: 400, height: 600 },
     ];
 
-    // Dragging slot-2 over center of main slot -> swap (Set as main).
-    expect(computeSlotDropTarget(state, "slot-2", { x: 250, y: 300 }, rects)).toEqual({
-      kind: "swap",
-      targetSlotId: "slot-1",
-      targetColIndex: 0,
-      targetRowIndex: 0,
-    });
-
-    // Left edge and top edge of main slot are forbidden -> null.
+    // Main slot center, left edge, and top edge do not yield drop indicators -> null.
+    expect(computeSlotDropTarget(state, "slot-2", { x: 250, y: 300 }, rects)).toBeNull();
     expect(computeSlotDropTarget(state, "slot-2", { x: 10, y: 300 }, rects)).toBeNull();
     expect(computeSlotDropTarget(state, "slot-2", { x: 250, y: 10 }, rects)).toBeNull();
 
@@ -231,13 +230,19 @@ describe("slotGridModel", () => {
     expect(computeSlotDropTarget(state, "slot-2", { x: 700, y: 300 }, rects)).toBeNull();
     expect(computeSlotDropTarget(state, "slot-2", { x: 1200, y: 300 }, rects)).toBeNull();
 
-    // Three-column check: dragging slot-3 over left/right edges of slot-2.
+    // Three-column check: dragging slot-3 over main right edge (column-after) and slot-2 center/left edge.
     const threeCols = slotGridReducer(state, { type: "split_slot", slotId: "slot-2", direction: "right", pane: TASKS_PANE });
     const threeRects: SlotRect[] = [
       { slotId: "slot-1", colIndex: 0, rowIndex: 0, left: 0, top: 0, width: 300, height: 600 },
       { slotId: "slot-2", colIndex: 1, rowIndex: 0, left: 304, top: 0, width: 300, height: 600 },
       { slotId: "slot-3", colIndex: 2, rowIndex: 0, left: 608, top: 0, width: 300, height: 600 },
     ];
+    expect(computeSlotDropTarget(threeCols, "slot-3", { x: 280, y: 300 }, threeRects)).toEqual({
+      kind: "column-after",
+      targetSlotId: "slot-1",
+      targetColIndex: 0,
+      targetRowIndex: 0,
+    });
     expect(computeSlotDropTarget(threeCols, "slot-3", { x: 320, y: 300 }, threeRects)).toEqual({
       kind: "column-before",
       targetSlotId: "slot-2",

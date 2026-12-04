@@ -178,25 +178,45 @@ test.describe("App shell motion & drag-to-reorder (FUG-151)", () => {
     await dragHeaderTo(page, slot1Header, slot2BoxBefore.x + slot2BoxBefore.width / 2, slot2BoxBefore.y + slot2BoxBefore.height / 2, true);
     await expect(page.locator('[data-part="slot-grid-column"]').first().locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-1");
 
-    // Dragging slot-2 over slot-1 shows drop indicator, and Escape cancels without modifying layout.
+    // Dragging slot-2 over the main slot's center shows no drop indicator and dropping changes nothing.
     const slot1Box = await slot1.boundingBox();
     if (!slot1Box) throw new Error("missing slot-1 box");
     await dragHeaderTo(page, slot2Header, slot1Box.x + slot1Box.width / 2, slot1Box.y + slot1Box.height / 2, false);
+    await expect(page.getByTestId("slot-drop-indicator")).toHaveCount(0);
+    await page.mouse.up();
+    await waitForSettledAnimations(page);
+    await expect(page.locator('[data-part="slot-grid-column"]').nth(0).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-1");
+    await expect(page.locator('[data-part="slot-grid-column"]').nth(1).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-2");
+
+    // Open a third slot so we can swap two non-main slots (slot-3 <-> slot-2).
+    await page.getByRole("button", { name: "Split Approvals Inbox right" }).click();
+    await expect(page.locator('[data-part="slot-host"]')).toHaveCount(3);
+    await waitForSettledAnimations(page);
+
+    const slot2Box = await slot2.boundingBox();
+    if (!slot2Box) throw new Error("missing slot-2 box");
+    const slot3Header = page.getByTestId("slot-slot-3").locator('[data-part="slot-header"]');
+
+    // Dragging slot-3 over slot-2 shows drop indicator, and Escape cancels without modifying layout.
+    await dragHeaderTo(page, slot3Header, slot2Box.x + slot2Box.width / 2, slot2Box.y + slot2Box.height / 2, false);
     await expect(page.getByTestId("slot-drop-indicator")).toHaveAttribute("data-drop-kind", "swap");
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await waitForSettledAnimations(page);
     await expect(page.getByTestId("slot-drop-indicator")).toHaveCount(0);
-    await expect(page.locator('[data-part="slot-grid-column"]').first().locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-1");
+    await expect(page.locator('[data-part="slot-grid-column"]').nth(1).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-2");
+    await expect(page.locator('[data-part="slot-grid-column"]').nth(2).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-3");
 
-    // Dragging slot-2 onto slot-1 center swaps them ("Set as main" semantics).
-    await dragHeaderTo(page, slot2Header, slot1Box.x + slot1Box.width / 2, slot1Box.y + slot1Box.height / 2, true);
+    // Dragging slot-3 onto slot-2 center swaps the two non-main slots while main stays at (0,0).
+    await dragHeaderTo(page, slot3Header, slot2Box.x + slot2Box.width / 2, slot2Box.y + slot2Box.height / 2, true);
     await waitForSettledAnimations(page);
 
     const col0Slot = page.locator('[data-part="slot-grid-column"]').nth(0).locator('[data-part="slot-container"]');
     const col1Slot = page.locator('[data-part="slot-grid-column"]').nth(1).locator('[data-part="slot-container"]');
-    await expect(col0Slot).toHaveAttribute("data-testid", "slot-slot-2");
-    await expect(col1Slot).toHaveAttribute("data-testid", "slot-slot-1");
+    const col2Slot = page.locator('[data-part="slot-grid-column"]').nth(2).locator('[data-part="slot-container"]');
+    await expect(col0Slot).toHaveAttribute("data-testid", "slot-slot-1");
+    await expect(col1Slot).toHaveAttribute("data-testid", "slot-slot-3");
+    await expect(col2Slot).toHaveAttribute("data-testid", "slot-slot-2");
 
     expect(errors).toEqual([]);
   });
@@ -230,18 +250,19 @@ test.describe("App shell motion & drag-to-reorder (FUG-151)", () => {
     if (!slot1Box) throw new Error("missing slot-1 box");
     const slot2Header = page.getByTestId("slot-slot-2").locator('[data-part="slot-header"]');
 
-    // Hold drag over slot-1 longer than the 500ms layout debounce — must NOT write while dragging.
-    await dragHeaderTo(page, slot2Header, slot1Box.x + slot1Box.width / 2, slot1Box.y + slot1Box.height / 2, false);
-    await expect(page.getByTestId("slot-drop-indicator")).toBeVisible();
+    // Hold drag over slot-1 bottom edge (row-after) longer than the 500ms layout debounce — must NOT write while dragging.
+    await dragHeaderTo(page, slot2Header, slot1Box.x + slot1Box.width / 2, slot1Box.y + slot1Box.height - 14, false);
+    await expect(page.getByTestId("slot-drop-indicator")).toHaveAttribute("data-drop-kind", "row-after");
     await page.waitForTimeout(650);
     expect(await getSavedLayout()).toBe(beforeDrag);
 
-    // Release to drop -> layout saves with inbox now in col-0.
+    // Release to drop -> layout saves with inbox stacked below session in col-0.
     await page.mouse.up();
     await waitForSettledAnimations(page);
     await expect.poll(getSavedLayout).not.toBe(beforeDrag);
     const doc = JSON.parse(await getSavedLayout()) as { columns: { slots: { kind: string }[] }[] };
-    expect(doc.columns[0]?.slots[0]?.kind).toBe("inbox");
+    expect(doc.columns).toHaveLength(1);
+    expect(doc.columns[0]?.slots.map((s) => s.kind)).toEqual(["session", "inbox"]);
 
     expect(errors).toEqual([]);
   });
@@ -270,14 +291,16 @@ test.describe("App shell motion & drag-to-reorder (FUG-151)", () => {
     await page.keyboard.press("Control+b");
     await expect(page.getByTestId("app-sidebar")).toBeVisible();
 
-    // Drag swap completes immediately with zero running animations.
-    const slot1Box = await page.getByTestId("slot-slot-1").boundingBox();
-    if (!slot1Box) throw new Error("missing slot-1 box");
+    // Open a 3rd slot and drag-swap two non-main slots immediately with zero running animations.
+    await page.getByRole("button", { name: "Split Approvals Inbox right" }).click();
+    await expect(page.locator('[data-part="slot-host"]')).toHaveCount(3);
+    const slot2Box = await page.getByTestId("slot-slot-2").boundingBox();
+    if (!slot2Box) throw new Error("missing slot-2 box");
     await dragHeaderTo(
       page,
-      page.getByTestId("slot-slot-2").locator('[data-part="slot-header"]'),
-      slot1Box.x + slot1Box.width / 2,
-      slot1Box.y + slot1Box.height / 2,
+      page.getByTestId("slot-slot-3").locator('[data-part="slot-header"]'),
+      slot2Box.x + slot2Box.width / 2,
+      slot2Box.y + slot2Box.height / 2,
       true,
     );
     const running = await page.evaluate(() => {
@@ -285,7 +308,8 @@ test.describe("App shell motion & drag-to-reorder (FUG-151)", () => {
       return win.document.getAnimations().filter((a) => a.playState === "running" && "transitionProperty" in a).length;
     });
     expect(running).toBe(0);
-    await expect(page.locator('[data-part="slot-grid-column"]').nth(0).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-2");
+    await expect(page.locator('[data-part="slot-grid-column"]').nth(0).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-1");
+    await expect(page.locator('[data-part="slot-grid-column"]').nth(1).locator('[data-part="slot-container"]')).toHaveAttribute("data-testid", "slot-slot-3");
 
     expect(errors).toEqual([]);
   });

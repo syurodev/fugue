@@ -118,6 +118,7 @@ export {
   type EnvKind,
   type HueName,
   PALETTE_HUES,
+  SMOOTH_TRANSITION_FALLBACK_MS,
   STATUS_KINDS,
   type StatusKind,
   THEME_MODES,

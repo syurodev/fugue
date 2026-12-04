@@ -5,7 +5,6 @@ import type { FrameDataStatus, WorkspaceTools } from "./frameData";
 import type { SessionItem, SessionStatus, WorkspaceItem } from "./types";
 
 export interface SidebarProps {
-  readonly collapsed: boolean;
   readonly workspaces: readonly WorkspaceItem[];
   readonly sessions: readonly SessionItem[];
   readonly activeSessionId?: string;
@@ -25,7 +24,7 @@ const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotC
   failed: { label: "failed", dotClass: "bg-status-danger" },
 };
 
-export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, status, workspaceTools, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
+export function Sidebar({ workspaces, sessions, activeSessionId, status, workspaceTools, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
@@ -50,10 +49,6 @@ export function Sidebar({ collapsed, workspaces, sessions, activeSessionId, stat
       })
       .filter((entry) => entry.matchesQuery);
   }, [workspaces, sessions, normalizedQuery]);
-
-  if (collapsed) {
-    return null;
-  }
 
   const toggleWorkspace = (workspaceId: string) => {
     setClosedWorkspaces((prev) => ({ ...prev, [workspaceId]: !prev[workspaceId] }));

@@ -309,7 +309,6 @@ export function AppFrame({
         sidebarCollapsed={sidebarCollapsed}
         sidebar={
           <Sidebar
-            collapsed={false}
             workspaces={workspaces}
             sessions={sessions}
             activeSessionId={activePane?.sessionId}

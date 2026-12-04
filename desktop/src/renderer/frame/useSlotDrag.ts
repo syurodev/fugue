@@ -1,11 +1,11 @@
 import { type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SMOOTH_TRANSITION_FALLBACK_MS } from "../../kit";
 import { computeSlotDropTarget, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { canDragSlot, listSlots, type SlotGridAction } from "./slotGridModel";
 import { prefersReducedMotion } from "./slotMotion";
 import type { SlotGridState } from "./types";
 
 const DRAG_THRESHOLD_PX = 5;
-const RETURN_CLEANUP_TIMEOUT_MS = 280;
 
 interface DragSession {
   readonly slotId: string;
@@ -114,7 +114,7 @@ function animateDragCancelReturn(el: HTMLElement): void {
   };
 
   el.addEventListener("transitionend", onEnd);
-  timer = setTimeout(finish, RETURN_CLEANUP_TIMEOUT_MS);
+  timer = setTimeout(finish, SMOOTH_TRANSITION_FALLBACK_MS);
   el.style.transition = "transform var(--duration-smooth) var(--ease-smooth)";
   el.style.transform = "";
 }
@@ -161,7 +161,7 @@ export function useSlotDrag(gridRef: RefObject<HTMLDivElement | null>, state: Sl
     if (!session?.active) return;
 
     if (commitDrop && target) {
-      // Snapshot visual rects (with the dragged slot still at the pointer) before clearing transform and dispatching.
+      // AppFrame's dispatch wrapper snapshots visual rects before dispatching drop_slot, so clearing drag styles after keeps the pointer-release box as FLIP's first rect.
       const sourceSlotId = session.slotId;
       const el = session.slotEl;
       dispatchRef.current({ type: "drop_slot", sourceSlotId, target });

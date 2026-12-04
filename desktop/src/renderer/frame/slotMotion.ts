@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { SMOOTH_TRANSITION_FALLBACK_MS } from "../../kit";
 import type { SlotGridState } from "./types";
 
-const ANIMATION_CLEANUP_TIMEOUT_MS = 300;
 const POSITION_EPSILON_PX = 0.5;
 const SCALE_EPSILON = 0.005;
 
@@ -55,7 +55,7 @@ function registerTransitionCleanup(el: HTMLElement, expectedProps: readonly stri
   };
 
   el.addEventListener("transitionend", onEnd);
-  timer = setTimeout(finish, ANIMATION_CLEANUP_TIMEOUT_MS);
+  timer = setTimeout(finish, SMOOTH_TRANSITION_FALLBACK_MS);
 
   cleanups.set(el, {
     cancel: () => {

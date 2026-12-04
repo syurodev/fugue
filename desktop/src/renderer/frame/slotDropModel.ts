@@ -46,7 +46,8 @@ export function canDropSlot(state: SlotGridState, sourceSlotId: string, target: 
   if (!sourceCol || !targetCol) return false;
 
   if (target.kind === "swap") {
-    return true;
+    // Main slot (0,0) cannot be a swap target via drag; use "Make main" in the arrange menu instead.
+    return !(targetPos.colIndex === 0 && targetPos.rowIndex === 0);
   }
 
   if (target.kind === "column-before" || target.kind === "column-after") {

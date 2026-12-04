@@ -1,5 +1,6 @@
 import { type ReactNode, type TransitionEvent, useEffect, useRef, useState } from "react";
 import { cn } from "./cn";
+import { SMOOTH_TRANSITION_FALLBACK_MS } from "./tokens";
 
 export interface AppShellProps {
   titleBar?: ReactNode;
@@ -11,8 +12,6 @@ export interface AppShellProps {
   children?: ReactNode;
   className?: string;
 }
-
-const SIDEBAR_UNMOUNT_FALLBACK_MS = 320;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -46,7 +45,7 @@ export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, ba
       setExpanded(false);
       const timer = setTimeout(() => {
         if (collapsedRef.current) setRendered(false);
-      }, SIDEBAR_UNMOUNT_FALLBACK_MS);
+      }, SMOOTH_TRANSITION_FALLBACK_MS);
       return () => clearTimeout(timer);
     }
 

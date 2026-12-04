@@ -14,6 +14,9 @@ export const PALETTE_HUES: readonly HueName[] = ["red", "orange", "yellow", "gre
 
 export type EnvKind = "prod" | "stg" | "dev";
 
+/** `--duration-smooth` (200ms) plus margin for `transitionend` fallback timers. */
+export const SMOOTH_TRANSITION_FALLBACK_MS = 320;
+
 /**
  * Applies the active theme mode to the root document element (`data-theme`).
  */
