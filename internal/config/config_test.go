@@ -54,6 +54,25 @@ func TestLoadReadsRuntimeDirFromEnvironment(t *testing.T) {
 	}
 }
 
+// TestResolveRuntimeDirMatchesLoad pins that the exported resolver, which
+// ReadLocalImage uses to stay out of the runtime directory, answers what Load
+// does: the cleaned absolute XDG_RUNTIME_DIR, the per-user temp directory when
+// unset, and a typed refusal for a relative value.
+func TestResolveRuntimeDirMatchesLoad(t *testing.T) {
+	t.Parallel()
+	got, err := config.ResolveRuntimeDir(config.MapEnv{config.EnvRuntimeDir: "/run/user/1000/"})
+	if err != nil || got != "/run/user/1000" {
+		t.Fatalf("absolute = %q, %v", got, err)
+	}
+	unset, err := config.ResolveRuntimeDir(config.MapEnv{})
+	if want := filepath.Join(os.TempDir(), fmt.Sprintf("fugue-%d", os.Getuid())); err != nil || unset != want {
+		t.Fatalf("unset = %q, %v, want %q", unset, err, want)
+	}
+	if _, err := config.ResolveRuntimeDir(config.MapEnv{config.EnvRuntimeDir: "relative/dir"}); errcode.CodeOf(err) != errcode.InvalidArgument {
+		t.Fatalf("relative error = %v, want invalid_argument", err)
+	}
+}
+
 func TestLoadFallsBackToPerUserTempRuntimeDir(t *testing.T) {
 	t.Parallel()
 	got, err := config.Load(config.MapEnv{}, userDir(t.TempDir()))
