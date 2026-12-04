@@ -87,3 +87,17 @@ func cheapVaultForHookView(t *testing.T) *vault.Service {
 	t.Helper()
 	return cheapvault.Unlocked(t)
 }
+
+func TestVendorExitNoticeViewCarriesTheExitCodeTyped(t *testing.T) {
+	t.Parallel()
+	code := 1
+	content := transcript.NoticeContent{Text: vendorExitText(&vendorExit{code: code, tail: "boom"}), ExitCode: &code}
+	view := buildItemView(content, transcript.Notice, passthroughRedactor{})
+	if view.ExitCode == nil || *view.ExitCode != 1 || view.Hook != nil {
+		t.Fatalf("exit code = %v hook = %+v, want 1 and no hook", view.ExitCode, view.Hook)
+	}
+	plain := buildItemView(transcript.NoticeContent{Text: "x"}, transcript.Notice, passthroughRedactor{})
+	if plain.ExitCode != nil {
+		t.Fatalf("a plain notice carries exit code %v", *plain.ExitCode)
+	}
+}

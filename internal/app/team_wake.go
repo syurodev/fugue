@@ -121,13 +121,13 @@ func (w *teamWake) Start(base context.Context) *supervise.Task {
 }
 
 func (w *teamWake) loop(ctx context.Context) error {
-	// Recovery runs ONCE, before the first pump: a crash leftover resolves
-	// before the pump claims its recipient (Q-122). The pump runs
-	// single-flight in this goroutine — a wake that arrives during a pump
+	// Recovery runs ONCE, before the first pump that can deliver: a crash
+	// leftover resolves before the pump claims its recipient (Q-122). The pump
+	// runs single-flight in this goroutine — a wake that arrives during a pump
 	// stays in the channel and causes exactly one more pump afterwards, so a
 	// recovery can never race a send that is still in flight.
-	w.logWake(ctx, w.RecoverBatches(ctx))
-	w.logWake(ctx, w.Pump(ctx))
+	recovered := false
+	w.pass(ctx, &recovered)
 	var (
 		timer   clock.Timer
 		timerCh <-chan time.Time
@@ -158,7 +158,7 @@ func (w *teamWake) loop(ctx context.Context) error {
 		case <-w.wake:
 		case <-timerCh:
 		}
-		w.logWake(ctx, w.Pump(ctx))
+		w.pass(ctx, &recovered)
 		rearm()
 	}
 }

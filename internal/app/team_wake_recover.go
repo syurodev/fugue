@@ -45,9 +45,34 @@ type mailboxDecision struct {
 }
 
 func (w *teamWake) logWake(ctx context.Context, err error) {
-	if err != nil && ctx.Err() == nil {
-		slog.WarnContext(ctx, "delivering the team mailbox failed", "error_code", string(errcode.CodeOf(err)))
+	if err == nil || ctx.Err() != nil {
+		return
 	}
+	code := errcode.CodeOf(err)
+	// A locked vault at start is the normal state and delivery re-runs on unlock.
+	if code == errcode.VendorVaultLocked {
+		slog.DebugContext(ctx, "the team mailbox waits for the vault", "error_code", string(code))
+		return
+	}
+	slog.WarnContext(ctx, "delivering the team mailbox failed", "error_code", string(code))
+}
+
+// pass runs one delivery pass. While the vault is locked nothing is read or
+// sent, so neither recovery nor the pump runs; the first pass after the vault
+// unlocks recovers the crash leftovers, then pumps. Checking the lock once up
+// front keeps the pump from starting a delivery that this pass's recovery
+// never saw.
+func (w *teamWake) pass(ctx context.Context, recovered *bool) {
+	if !*recovered {
+		if w.deps.Vault.Snapshot().State != vault.StateUnlocked {
+			w.logWake(ctx, errcode.New(errcode.VendorVaultLocked, "the vault is locked"))
+			return
+		}
+		err := w.RecoverBatches(ctx)
+		w.logWake(ctx, err)
+		*recovered = err == nil
+	}
+	w.logWake(ctx, w.Pump(ctx))
 }
 
 // RecoverBatches resolves every `delivering` batch a crash left behind

@@ -102,6 +102,9 @@ message TranscriptView {
   // hook is set only on a vendor hook run (notice code "hook"); its output is
   // in text, cut and redacted like tool output.
   TranscriptHookView hook = 9;
+  // exit_code is set only on a vendor_exit notice (the code the vendor process
+  // ended with); text then holds the Fugue sentence and the redacted stderr tail.
+  optional int32 exit_code = 10;
 }
 // TranscriptHookView is the redacted name, event and result of one hook run.
 message TranscriptHookView {

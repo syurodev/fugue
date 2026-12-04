@@ -75,7 +75,7 @@ func (a *vendorSessionActor) recordVendorExitNotice(ctx context.Context, exit *v
 	item := transcript.Item{
 		ID: id, SessionID: a.info.ID, TurnID: a.turnID, Kind: transcript.Notice,
 		Metadata: transcript.NoticeMetadata{Level: "error", Code: vendorExitNoticeCode},
-		Content:  transcript.NoticeContent{Text: vendorExitText(exit)},
+		Content:  transcript.NoticeContent{Text: vendorExitText(exit), ExitCode: &exit.code},
 	}
 	if err := a.recordItem(ctx, &item); err != nil {
 		a.manager.deps.Logger.WarnContext(ctx, "the vendor exit notice was not recorded", "error_code", string(errcode.CodeOf(err)))

@@ -96,6 +96,10 @@ func protoTranscriptView(view *app.TranscriptView) *transcriptv1.TranscriptView 
 			ExitCode: safeInt32(view.Hook.ExitCode), Answered: view.Hook.Answered,
 		}
 	}
+	if view.ExitCode != nil {
+		code := safeInt32(*view.ExitCode)
+		out.ExitCode = &code
+	}
 	for i := range view.Files {
 		file := &view.Files[i]
 		out.Files = append(out.Files, &transcriptv1.TranscriptFileSummary{

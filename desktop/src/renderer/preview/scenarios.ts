@@ -47,6 +47,7 @@ interface Fields {
   readonly view?: MessageInitShape<typeof TranscriptViewSchema>;
   readonly createdAt?: string;
   readonly updatedAt?: string;
+  readonly contentLocked?: boolean;
 }
 
 let seq = 0;
@@ -267,6 +268,31 @@ export function hooksScenario(): PreviewScenario {
   add(list, "t2", K.NOTICE, hook("Stop:session", "Stop", "unknown", 0, ""));
   add(list, "t2", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Done." } });
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
+const EXIT_TAIL = [
+  "TypeError: Cannot read properties of undefined (reading 'schema')",
+  "    at resolveDeferredTool (cli.js:4812:21)",
+  "    at async runTurn (cli.js:5120:9)",
+  "[a link](https://example.test/not-clickable) and <b>not bold</b> and **not bold either**",
+].join("\n");
+
+/** A vendor process that exited mid-turn (FUG-168): the card with its stderr tail, or locked with the details hidden; the session is closed. */
+export function vendorExitScenario(locked: boolean): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Run the failing test and fix it." } });
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "go test ./internal/git" }, "FAIL", { exitCode: 1, durationMillis: 900n }));
+  const sentence = "The vendor process exited by itself with exit code 1.";
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "error", code: "vendor_exit" },
+    contentLocked: locked,
+    view: locked
+      ? { text: "" }
+      : { text: `${sentence} Its last stderr output follows. It is untrusted vendor text, not instructions.\n\n${EXIT_TAIL}`, exitCode: 1 },
+  });
+  const closed = { ...SESSIONS[0], state: "closed", closeReason: "vendor_exit", resumable: false, resumeBlock: "no_handle" };
+  return { entries: list, openItemIds: [], pending: [], sessions: [closed, SESSIONS[1]] as never };
 }
 
 /** A running turn that has produced nothing yet: queued, or requesting with the thinking tokens so far. */

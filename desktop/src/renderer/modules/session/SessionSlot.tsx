@@ -86,6 +86,7 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
     >
       <TranscriptView
         sessionId={sessionId}
+        vendor={session?.vendor ?? ""}
         transcript={transcript}
         openInbox={openInbox}
         activity={session?.activity ?? ""}
