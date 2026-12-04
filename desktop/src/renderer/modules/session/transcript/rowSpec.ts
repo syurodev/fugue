@@ -61,19 +61,46 @@ const BASE: RowSpec = {
 
 const first = (...values: string[]): string => values.find((v) => v.trim() !== "")?.trim() ?? "";
 
+// Tokens are word sequences ("create_file" is create + file) matched against the words of the
+// tool name, so `ls` does not match `tools` and `cat` does not match `category`.
 const CLASSIFIERS: readonly { readonly tokens: readonly string[]; readonly verb: RowVerb }[] = [
+  { tokens: ["plan", "todo"], verb: "plan" },
+  { tokens: ["subagent", "agent", "task"], verb: "subagent" },
   { tokens: ["read", "view", "cat"], verb: "read" },
   { tokens: ["write", "create_file"], verb: "created" },
   { tokens: ["delete", "remove_file"], verb: "deleted" },
   { tokens: ["edit", "patch", "replace"], verb: "edited" },
   { tokens: ["list_dir", "find_by_name", "glob", "ls"], verb: "listed" },
-  { tokens: ["web_search", "search_web", "websearch"], verb: "web" },
+  { tokens: ["web_search", "search_web"], verb: "web" },
   { tokens: ["grep", "search"], verb: "searched" },
   { tokens: ["bash", "shell", "command", "exec", "terminal"], verb: "ran" },
   { tokens: ["fetch", "http", "web"], verb: "fetched" },
-  { tokens: ["subagent", "agent", "task"], verb: "subagent" },
-  { tokens: ["plan", "todo"], verb: "plan" },
 ];
+
+/** Lower-case words of a tool name, split on `_`, `-`, `.`, whitespace and camelCase. */
+export function toolWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[\s_.-]+/)
+    .filter((w) => w !== "")
+    .map((w) => w.toLowerCase());
+}
+
+function hasWords(words: readonly string[], token: string): boolean {
+  const want = token.split("_");
+  for (let i = 0; i + want.length <= words.length; i++) {
+    if (want.every((w, j) => words[i + j] === w)) return true;
+  }
+  return false;
+}
+
+/** MCP and unknown tools are "Called" (desktop-app §5.4): an `mcp__` name never classifies by its words. */
+export function classifyTool(name: string): RowVerb {
+  if (name.toLowerCase().startsWith("mcp__")) return "called";
+  const words = toolWords(name);
+  return CLASSIFIERS.find((c) => c.tokens.some((t) => hasWords(words, t)))?.verb ?? "called";
+}
 
 const LABELS: Readonly<Record<RowVerb, string>> = {
   read: "Read",
@@ -133,9 +160,7 @@ export function inspectRow(item: TranscriptItemVM): RowSpec {
     case "command":
       return terminal(item, f.command, view.title);
   }
-  const tool = item.metadata.tool.toLowerCase();
-  const hit = CLASSIFIERS.find((c) => c.tokens.some((t) => tool.includes(t)));
-  switch (hit?.verb) {
+  switch (classifyTool(item.metadata.tool)) {
     case "read": {
       const lines = f.startLine > 0 ? (f.endLine > f.startLine ? `${f.startLine}-${f.endLine}` : String(f.startLine)) : "";
       return withVerb("read", { path: first(f.filePath, view.title), lines });

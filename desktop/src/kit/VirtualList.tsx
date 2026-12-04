@@ -144,7 +144,6 @@ export function VirtualList<T>({
           return item !== undefined ? getItemKey(item, index) : index;
         }
       : undefined,
-    measureElement: (el) => el.getBoundingClientRect().height,
   });
 
   const scrollToBottom = useCallback(() => {
