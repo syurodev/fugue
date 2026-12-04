@@ -1,0 +1,119 @@
+{
+ "session": "session-1",
+ "vendor": "claude",
+ "summary": {
+  "partials": 0,
+  "nested": 0,
+  "notices": 2
+ },
+ "steps": [
+  {
+   "line": 1,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 2,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 3,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 4,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 4,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "Claude did not accept this message"
+    },
+    "id": "notice-uuid-0007",
+    "kind": "notice",
+    "metadata": {
+     "code": "status",
+     "level": "warning"
+    },
+    "raw": "uuid-0007",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 5,
+   "op": "activity",
+   "activity": {
+    "Name": "queued",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 6,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 7,
+   "op": "activity",
+   "activity": {
+    "Name": "requesting",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 8,
+   "op": "activity",
+   "activity": {
+    "Name": "checking_permission",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 9,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 13,
+   "op": "record",
+   "item": {
+    "content": {
+     "text": "Context compacted\n\nThis session is being continued from a previous conversation. Summary: example only."
+    },
+    "id": "notice-uuid-0017",
+    "kind": "notice",
+    "metadata": {
+     "code": "compacted",
+     "level": "info"
+    },
+    "raw": "uuid-0017",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  }
+ ]
+}

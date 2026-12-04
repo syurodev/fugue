@@ -281,8 +281,10 @@ func initInteractions(hp *HostProcess, deps *HostDeps, hub *EventHub, tags inter
 		Clock:     deps.Clock,
 		IDs:       deps.IDs,
 		Responder: nil,
-		Headless:  false,
-		TagPolicy: tags,
+		// The topic and every ticket share the host incarnation (FUG-178).
+		Incarnation: hp.rt.incarnation.IncarnationID,
+		Headless:    false,
+		TagPolicy:   tags,
 		VaultLocked: func() bool {
 			v := hp.vaultRef.Load()
 			return v == nil || v.Snapshot().State != vault.StateUnlocked

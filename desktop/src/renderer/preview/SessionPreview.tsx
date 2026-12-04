@@ -8,11 +8,13 @@ import { SessionSlot } from "../modules/session/SessionSlot";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
 import {
+  compactedScenario,
   draftScenario,
   hooksScenario,
   liveTurnScenario,
   localImagesScenario,
   markdownScenario,
+  relayedApprovalScenario,
   SESSION_ID,
   stressScenario,
   transcriptScenario,
@@ -40,21 +42,25 @@ export function SessionPreview() {
           ? draftScenario()
           : scenario === "stress"
             ? stressScenario()
-            : scenario === "markdown"
-              ? markdownScenario()
-              : scenario === "local-images"
-                ? localImagesScenario()
-                : scenario === "unsupported-notice"
-                  ? unsupportedNoticeScenario()
-                  : scenario === "hooks"
-                    ? hooksScenario()
-                    : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                      ? vendorExitScenario(scenario === "vendor-exit-locked")
-                      : scenario === "live-queued"
-                        ? liveTurnScenario("queued", 0)
-                        : scenario === "live-requesting"
-                          ? liveTurnScenario("requesting", 1284)
-                          : transcriptScenario(),
+            : scenario === "relayed-approval"
+              ? relayedApprovalScenario()
+              : scenario === "markdown"
+                ? markdownScenario()
+                : scenario === "local-images"
+                  ? localImagesScenario()
+                  : scenario === "unsupported-notice"
+                    ? unsupportedNoticeScenario()
+                    : scenario === "compacted"
+                      ? compactedScenario()
+                      : scenario === "hooks"
+                        ? hooksScenario()
+                        : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                          ? vendorExitScenario(scenario === "vendor-exit-locked")
+                          : scenario === "live-queued"
+                            ? liveTurnScenario("queued", 0)
+                            : scenario === "live-requesting"
+                              ? liveTurnScenario("requesting", 1284)
+                              : transcriptScenario(),
       ),
     [scenario],
   );

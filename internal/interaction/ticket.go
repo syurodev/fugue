@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"slices"
 	"time"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
 // effectiveOffers reports the effective offers for a spec: relayed requests
@@ -239,4 +241,15 @@ func (o *Owner) EntryCounts() (byRequest, byOperation, receipts int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return len(o.byRequest), len(o.byOperation), len(o.receipts)
+}
+
+func (c *Config) incarnationID() (string, error) {
+	if c.Incarnation != "" {
+		return c.Incarnation, nil
+	}
+	id, err := c.IDs.NewID()
+	if err != nil {
+		return "", errcode.Wrap(errcode.Internal, "generate interaction incarnation failed", err)
+	}
+	return id, nil
 }

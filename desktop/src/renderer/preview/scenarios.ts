@@ -185,6 +185,29 @@ export function transcriptScenario(remoteImage = true): PreviewScenario {
   };
 }
 
+/** The transcript with a Claude permission request relayed by the host: allow and deny as options, no tool name (FUG-178). */
+export function relayedApprovalScenario(): PreviewScenario {
+  const base = transcriptScenario(false);
+  return {
+    ...base,
+    pending: [
+      create(PendingRequestSchema, {
+        requestId: "r-relay",
+        incarnation: "preview-1",
+        sessionId: SESSION_ID,
+        kind: "confirm",
+        summary: 'Bash: {"command":"git push origin syurodev/fug-143"}',
+        detail: '{"command":"git push origin syurodev/fug-143"}',
+        offeredOutcomes: ["answered", "denied"],
+        options: [
+          { id: "allow", label: "Allow" },
+          { id: "deny", label: "Deny" },
+        ],
+      }),
+    ],
+  };
+}
+
 export function draftScenario(): PreviewScenario {
   return { entries: [], openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
@@ -317,6 +340,28 @@ export function hooksScenario(): PreviewScenario {
   add(list, "t2", K.NOTICE, hook("PreToolUse:Bash", "PreToolUse", "error", 2, "blocked: rm -rf is not allowed here\nhint: ask the user first\n", "error"));
   add(list, "t2", K.NOTICE, hook("Stop:session", "Stop", "unknown", 0, ""));
   add(list, "t2", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Done." } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
+const COMPACT_SUMMARY = [
+  "This session is being continued from a previous conversation that ran out of context.",
+  "",
+  "Summary:",
+  "1. Primary Request and Intent: fix the failing parser test.",
+  "2. Key Technical Concepts: untrusted <b>markup</b> and **markdown** stay plain text here.",
+].join("\n");
+
+/** A context compaction (FUG-179): one quiet info row that opens to the summary the CLI wrote, and one with no summary yet. */
+export function compactedScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Keep going on the parser fix." } });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "compacted" },
+    view: { text: `Context compacted (27459 tokens before)\n\n${COMPACT_SUMMARY}` },
+  });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "compacted" }, view: { text: "Context compacted" } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Continuing from the summary." } });
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 

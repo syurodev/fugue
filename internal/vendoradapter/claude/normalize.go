@@ -103,6 +103,9 @@ type Normalizer struct {
 	// value an observation carried; they differ only inside one event.
 	activity vendor.Activity
 	reported vendor.Activity
+	// compacted is the latest compacted notice; the summary that follows the
+	// boundary extends it.
+	compacted *compactedNotice
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool

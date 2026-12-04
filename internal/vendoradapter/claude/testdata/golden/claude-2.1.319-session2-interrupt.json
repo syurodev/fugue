@@ -4,7 +4,7 @@
  "summary": {
   "partials": 4,
   "nested": 0,
-  "notices": 5
+  "notices": 4
  },
  "steps": [
   {
@@ -190,24 +190,6 @@
      "model": "claude-sonnet-5-5"
     },
     "raw": "msg-0001",
-    "revision": 0,
-    "turn": "turn-1"
-   }
-  },
-  {
-   "line": 26,
-   "op": "record",
-   "item": {
-    "content": {
-     "text": "user"
-    },
-    "id": "notice-uuid-0029",
-    "kind": "notice",
-    "metadata": {
-     "code": "unsupported_event",
-     "level": "info"
-    },
-    "raw": "uuid-0029",
     "revision": 0,
     "turn": "turn-1"
    }

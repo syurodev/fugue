@@ -171,17 +171,6 @@ export function resolveQuestionCancelAction(item: PendingInteractionVM): { reado
   return { label: "Cancel", outcome: "cancelled" };
 }
 
-export function resolveConfirmActions(item: PendingInteractionVM): {
-  readonly usesOptionConfirm: boolean;
-  readonly offerAllowOnce: boolean;
-  readonly offerAllowSession: boolean;
-} {
-  const usesOptionConfirm = item.options.length > 0 && item.offeredOutcomes.includes("answered");
-  const offerAllowOnce = !usesOptionConfirm && item.offeredOutcomes.includes("allowed_once");
-  const offerAllowSession = !usesOptionConfirm && item.offeredOutcomes.includes("allowed_session");
-  return { usesOptionConfirm, offerAllowOnce, offerAllowSession };
-}
-
 export interface InboxSlotNotice {
   readonly kind: "info" | "warning";
   readonly message: string;

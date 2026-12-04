@@ -1,6 +1,8 @@
 import { memo } from "react";
 import type { PendingInteractionVM, TranscriptItemVM } from "../../../data";
+import { isCompactedNotice } from "./compactedModel";
 import { RowEnter } from "./RowEnter";
+import { CompactedRow } from "./rows/CompactedRow";
 import { LiveTurnRow } from "./rows/LiveTurnRow";
 import { AssistantRow, ReasoningRow, UserRow } from "./rows/MessageRows";
 import { NoticeRow, PlanRow, QuietRow } from "./rows/OtherRows";
@@ -53,6 +55,7 @@ function RowBody({ row }: { readonly row: RenderRow }) {
       return null;
     case "other":
       if (row.item.kind === "plan") return <PlanRow item={row.item} />;
+      if (isCompactedNotice(row.item)) return <CompactedRow item={row.item} />;
       if (isVendorExitNotice(row.item)) return <VendorExitRow item={row.item} />;
       if (row.item.kind === "notice") return <NoticeRow item={row.item} />;
       return <QuietRow item={row.item} />;

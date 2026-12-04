@@ -87,6 +87,26 @@ Redaction applied in addition to the rules below:
 - All real UUIDs (`uuid`, `session_id`, `hook_id`, `command_uuid`, `user_message_uuid`),
   `msg_...` / `req_...` IDs, and home/temp paths were replaced with fixed placeholders.
 
+## Claude 2.1.336 Fixtures (FUG-179)
+
+Recorded 2026-12-04 from the real `claude` 2.1.336 in empty temporary directories with the
+adapter's argv plus `--permission-mode auto` (`-p --input-format stream-json --output-format
+stream-json --verbose --include-partial-messages --replay-user-messages`), redacted by the rules
+below (control_response, system/init and hook output replaced as for 2.1.335).
+
+- `session1-compact`: `"Reply with the word ok"`, then `/compact`. Carries `system/compact_boundary`
+  (`compact_metadata.pre_tokens`), the synthetic `user` message (`isSynthetic: true`, string content)
+  and the `<local-command-stdout>` echo. The summary text is replaced with a short hand-written one;
+  the echo text is shortened. The sidecar starts `turn-2` at the `/compact` send (line 22).
+- `session2-interrupt-echo`: a long request interrupted with the `interrupt` control request. Carries
+  the replayed `user` message whose only content is one text block `[Request interrupted by user]`.
+- `session3-reconstructed` is **not recorded**: it is written from the closest evidence. The CLI's own
+  schema for `system/permission_check_status` gives `tool_use_id`, optional `agent_id`, `status`
+  (`checking` or `done`), `uuid`; the auto-mode classifier did not run in any attempt (read-only and
+  simple shell commands skip it), so no real line was captured. `command_lifecycle`
+  `cancelled`, `discarded` and `refused` and `task_started` / `task_notification` were not
+  reproduced either; their fields beyond `state` and `subtype` are placeholders.
+
 ## Additional Fixtures (F9.5b)
 
 ### Interrupt: `claude-2.1.319-session2-interrupt.jsonl`
