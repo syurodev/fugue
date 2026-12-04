@@ -383,6 +383,29 @@
   }
 }
 
+/* A transcript row that arrived live (desktop-app §5.4): fades in and rises 6 dp on the Smooth token, after the
+   queue's delay. On the row's inner content, never the virtual list's slot. Reduced motion: no animation. */
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+[data-enter] {
+  animation: row-enter var(--duration-smooth) var(--ease-smooth) var(--row-enter-delay, 0ms) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-enter] {
+    animation: none;
+  }
+}
+
 /* ==========================================================================
    Tailwind v4 @theme integration
    ========================================================================== */

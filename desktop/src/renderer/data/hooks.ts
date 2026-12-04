@@ -72,6 +72,8 @@ export interface UseTranscriptResult {
   readonly reload: () => void;
   readonly sessionState: string;
   readonly contentLocked: boolean;
+  /** Ids of items that arrived through a live event (not a page or snapshot) since the last reset. */
+  readonly liveIds: readonly string[];
 }
 
 /** One session's transcript. Mounting it subscribes to the session's topics; unmounting the last view of the session drops its state. */
@@ -89,6 +91,7 @@ export function useTranscript(sessionId: string): UseTranscriptResult {
     reload: () => void data.transcripts.loadNewest(sessionId),
     sessionState: state.sessionState,
     contentLocked: state.contentLocked,
+    liveIds: state.liveIds,
   };
 }
 

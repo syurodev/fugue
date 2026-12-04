@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type AnchorRequest, VirtualList } from "../../../../kit";
 import { type UseTranscriptResult, usePendingInteractions } from "../../../data";
 import { placeLiveTurn, thinkingTokensLabel } from "./liveTurn";
+import { RowEnterContext } from "./RowEnter";
+import { createRowEnterController } from "./rowEnter";
 import { SessionContext } from "./SessionContext";
 import { type RenderRow, TranscriptRowView } from "./TranscriptRowView";
 import { buildRows, lastTurnAnchorKey } from "./turnModel";
@@ -38,7 +40,16 @@ export function TranscriptView({
   thinkingTokens = 0,
 }: TranscriptViewProps) {
   const pending = usePendingInteractions({ sessionId });
-  const { items, hasOlder, loadOlder } = transcript;
+  const { items, hasOlder, loadOlder, liveIds } = transcript;
+
+  // Which rows enter (desktop-app §5.4): the ids present when the first page arrived are history, and only
+  // ids the data layer reports as arrived by a live event after that animate. Pages, snapshots and a
+  // reopened slot (a new view starts from its own baseline) never do. Idempotent, so a render may repeat.
+  const enter = useRef(createRowEnterController());
+  if (!transcript.isLoading) {
+    enter.current.baseline(items.map((i) => i.id));
+    enter.current.observe(liveIds, performance.now());
+  }
 
   const lastItem = items[items.length - 1];
   const streaming = lastItem?.streaming !== undefined;
@@ -84,21 +95,23 @@ export function TranscriptView({
 
   return (
     <SessionContext value={context}>
-      <VirtualList
-        ariaLabel="Session transcript"
-        role="log"
-        busy={streaming}
-        items={rows}
-        getItemKey={(row) => row.key}
-        estimateSize={() => ESTIMATED_ROW_PX}
-        layout="centered"
-        followBottom
-        gapClassName="pb-xl"
-        latestBusy={running}
-        anchorRequest={anchor}
-        onReachStart={hasOlder ? loadOlder : undefined}
-        renderItem={(row) => <TranscriptRowView row={row} />}
-      />
+      <RowEnterContext value={enter.current}>
+        <VirtualList
+          ariaLabel="Session transcript"
+          role="log"
+          busy={streaming}
+          items={rows}
+          getItemKey={(row) => row.key}
+          estimateSize={() => ESTIMATED_ROW_PX}
+          layout="centered"
+          followBottom
+          gapClassName="pb-xl"
+          latestBusy={running}
+          anchorRequest={anchor}
+          onReachStart={hasOlder ? loadOlder : undefined}
+          renderItem={(row) => <TranscriptRowView row={row} />}
+        />
+      </RowEnterContext>
     </SessionContext>
   );
 }

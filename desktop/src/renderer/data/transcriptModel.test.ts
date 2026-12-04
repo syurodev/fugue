@@ -398,3 +398,36 @@ describe("provisional reasoning from the delta kind (FUG-177)", () => {
     ]);
   });
 });
+
+describe("live ids (FUG-180)", () => {
+  const snapshot = (sequence: number, open: TranscriptItemVM[] = []) =>
+    applySnapshot(EMPTY_TRANSCRIPT, { sequence, sessionState: "running", contentLocked: false, items: open });
+
+  it("records a new durable item and a delta-created provisional item, once each", () => {
+    let state = snapshot(1, [item(1)]);
+    state = applyItemEvent(state, 2, item(2));
+    state = applyDelta(state, 1, { itemId: "stream", baseRevision: 0, kind: "assistant_message", view: view("a") });
+    state = applyDelta(state, 2, { itemId: "stream", baseRevision: 0, kind: "assistant_message", view: view("ab") });
+    expect(state.liveIds).toEqual(["item-2", "stream"]);
+  });
+
+  it("does not record a provisional item that becomes durable, or a revision change", () => {
+    let state = snapshot(1, [item(1)]);
+    state = applyDelta(state, 1, { itemId: "stream", baseRevision: 0, kind: "assistant_message", view: view("a") });
+    state = applyItemEvent(state, 2, item(2, 1, { id: "stream" }));
+    state = applyItemEvent(state, 3, item(2, 2, { id: "stream" }));
+    expect(state.liveIds).toEqual(["stream"]);
+  });
+
+  it("never records snapshot items or pages, and starts empty after a reset", () => {
+    let state = snapshot(1, [item(1), item(2)]);
+    expect(state.liveIds).toEqual([]);
+    state = applyPage(state, state.generation, "newest", { items: [item(3)], hasMore: true });
+    state = applyPage(state, state.generation, "older", { items: [item(0)], hasMore: false });
+    expect(state.liveIds).toEqual([]);
+    state = applyItemEvent(state, 5, item(5));
+    expect(state.liveIds).toEqual(["item-5"]);
+    expect(dropState(state).liveIds).toEqual([]);
+    expect(applySnapshot(state, { items: [], sequence: 9, sessionState: "ready", contentLocked: false }).liveIds).toEqual([]);
+  });
+});
