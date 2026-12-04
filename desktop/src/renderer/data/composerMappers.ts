@@ -111,7 +111,7 @@ export function commandsFromProto(r: ListCommandsResponse): SessionCommandsVM {
   return {
     revision: Number(r.commandsRevision),
     vendor: r.groups.flatMap((g) => g.vendorCommands.map((c) => bare(c.name))),
-    fugue: r.groups.flatMap((g) => g.fugueCommands.map((c) => ({ name: bare(c.name), available: c.available, owner: c.owner }))),
+    fugue: r.groups.flatMap((g) => g.fugueCommands.map((c) => ({ name: bare(c.name), available: c.available }))),
   };
 }
 

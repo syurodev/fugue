@@ -60,14 +60,34 @@ export interface MenuOptions {
   readonly draft: boolean;
 }
 
-function fugueReason(owner: string, draft: boolean): string {
-  if (draft) return "Needs a running session";
-  return owner === "" ? "Not available yet" : `Not available yet (${owner})`;
+// The host's owner field is a spec item ID, which means nothing to a user, so it never reaches the screen.
+const REASON_DRAFT = "Needs a running session";
+const REASON_NOT_READY = "Not available yet";
+
+/** The first line of a draft menu that shows a remembered list. */
+export const NOTE_FROM_LAST_SESSION = "from last session";
+/** The only line of a draft menu before any list was seen. */
+export const NOTE_NO_LIST = "Commands load after the first send";
+
+export interface CommandMenu {
+  /** A line above the groups that is not a row and cannot be picked; empty for none. */
+  readonly note: string;
+  readonly groups: readonly CommandMenuGroup[];
+  /** Whether the menu is showing at all: rows to list, or a draft's note about the missing list. */
+  readonly show: boolean;
 }
 
-/** The menu's groups for the typed text: the vendor's group, then the `fugue:` group; empty groups are left out. */
-export function buildMenu(commands: SessionCommandsVM | undefined, query: string, { draft }: MenuOptions): CommandMenuGroup[] {
-  if (!commands) return [];
+/**
+ * The menu for the typed text: the vendor's group, then the `fugue:` group; empty groups are left out. A draft
+ * names where its list came from, or says that none has loaded yet; a session without a list shows nothing.
+ */
+export function buildMenu(commands: SessionCommandsVM | undefined, query: string, options: MenuOptions): CommandMenu {
+  if (!commands) return { note: options.draft ? NOTE_NO_LIST : "", groups: [], show: options.draft };
+  const groups = buildGroups(commands, query, options);
+  return { note: options.draft ? NOTE_FROM_LAST_SESSION : "", groups, show: groups.length > 0 };
+}
+
+function buildGroups(commands: SessionCommandsVM, query: string, { draft }: MenuOptions): CommandMenuGroup[] {
   const vendor: CommandItem[] = rankNames(commands.vendor, (name) => name, query).map((name) => ({
     key: `vendor:${name}`,
     group: "vendor",
@@ -77,7 +97,7 @@ export function buildMenu(commands: SessionCommandsVM | undefined, query: string
   }));
   const fugue: CommandItem[] = rankNames(commands.fugue, (c) => c.name, query).map((c) => {
     const disabled = draft || !c.available;
-    return { key: `fugue:${c.name}`, group: "fugue", name: c.name, disabled, reason: disabled ? fugueReason(c.owner, draft) : "" };
+    return { key: `fugue:${c.name}`, group: "fugue", name: c.name, disabled, reason: disabled ? (draft ? REASON_DRAFT : REASON_NOT_READY) : "" };
   });
   const groups: CommandMenuGroup[] = [
     { id: "vendor", label: GROUP_LABELS.vendor, items: vendor },

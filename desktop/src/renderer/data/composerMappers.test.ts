@@ -32,7 +32,7 @@ describe("vendorSessionFromProto (FUG-167)", () => {
 });
 
 describe("commandsFromProto", () => {
-  it("flattens the groups, drops a leading slash and keeps the host's order, availability and owner", () => {
+  it("flattens the groups, drops a leading slash and keeps the host's order and availability", () => {
     const res = create(ListCommandsResponseSchema, {
       commandsRevision: 9n,
       groups: [
@@ -43,7 +43,7 @@ describe("commandsFromProto", () => {
     expect(commandsFromProto(res)).toEqual({
       revision: 9,
       vendor: ["compact", "swarm"],
-      fugue: [{ name: "fugue:team", available: false, owner: "F11.2" }],
+      fugue: [{ name: "fugue:team", available: false }],
     });
   });
 });

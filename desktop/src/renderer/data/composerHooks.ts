@@ -85,7 +85,7 @@ export interface CommandOrigin {
 }
 
 /**
- * The command list of one running session. It is read once and kept; a change of the session list marks it
+ * The command list of one running session. It is read on the first `/` and kept; a change of the session list marks it
  * stale, and it is read again only when `wanted` (the menu is asking) finds it stale. Every list read is also
  * remembered under its (vendor, workspace, root) for draft panes. Disabled while `sessionId` is empty.
  */
@@ -93,9 +93,12 @@ export function useSessionCommands(sessionId: string, origin: CommandOrigin, wan
   const data = useHostData();
   const client = useQueryClient();
   const { vendor, workspaceId, rootName } = origin;
+  // The first read waits for the first `/`: an open session that never uses the menu never calls ListCommands.
+  const [asked, setAsked] = useState(false);
+  if (wanted && !asked) setAsked(true);
   const q = useQuery({
     queryKey: queryKeys.sessionCommands(sessionId),
-    queryFn: sessionId === "" ? skipToken : () => data.composer.listCommands(sessionId),
+    queryFn: sessionId === "" || !asked ? skipToken : () => data.composer.listCommands(sessionId),
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnMount: false,
   });

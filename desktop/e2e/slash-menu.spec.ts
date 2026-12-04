@@ -52,6 +52,8 @@ for (const mode of ["light", "dark"] as const) {
   test(`FUG-159 ${mode}: / opens the menu, typing ranks and filters, the keys move and pick, the menu sends nothing`, async ({ page }) => {
     const errors = await open(page, "transcript", mode);
     const input = page.getByPlaceholder(PROMPT);
+    // An open session asks the host for nothing until the first `/`.
+    expect(await calls(page)).toBe(0);
     await input.focus();
     await input.pressSequentially("/");
     const menu = page.getByRole("listbox", { name: "Commands" });
@@ -108,7 +110,7 @@ for (const mode of ["light", "dark"] as const) {
     await input.pressSequentially("/fugue:");
     const team = page.getByRole("option", { name: /fugue:team/ });
     await expect(team).toHaveAttribute("aria-disabled", "true");
-    await expect(team).toContainText("Not available yet (F11.2)");
+    await expect(team).toHaveText("/fugue:teamNot available yet");
     await expect(page.getByRole("option", { name: /fugue:account/ })).not.toHaveAttribute("aria-disabled", "true");
     // The highlight starts on the first row that can be picked and the arrows skip disabled rows.
     await expect(active(page)).toContainText("/fugue:account");
@@ -151,13 +153,24 @@ test("FUG-159: an IME composition neither opens the menu nor moves it", async ({
 });
 
 for (const mode of ["light", "dark"] as const) {
-  test(`FUG-159 ${mode}: a draft pane shows no menu until a list was seen for its vendor, workspace and root, and never asks the host`, async ({ page }) => {
+  test(`FUG-159 ${mode}: a draft pane says commands load after the first send until a list was seen for its vendor, workspace and root, then names its source, and never asks the host`, async ({
+    page,
+  }) => {
     const errors = await open(page, "draft", mode);
     const input = page.getByPlaceholder(PROMPT);
     const menu = page.getByRole("listbox", { name: "Commands" });
     await input.focus();
     await input.pressSequentially("/");
-    await expect(menu).toHaveCount(0);
+    // No list was seen: the menu says so in one line that is not a row.
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveText("Commands load after the first send");
+    await expect(page.getByRole("option")).toHaveCount(0);
+    await shot(page, `fug-159-slash-menu-draft-nolist-${mode}`);
+    // Typing a command by hand still works: the keys stay with the prompt.
+    await input.pressSequentially("x");
+    await expect(menu).toContainText("Commands load after the first send");
+    await expect(input).toHaveValue("/x");
+    await input.fill("/");
 
     // A session of the same (claude, ws1, desktop) read its list earlier.
     await page.evaluate(() =>
@@ -166,11 +179,12 @@ for (const mode of ["light", "dark"] as const) {
         {
           revision: 7,
           vendor: ["compact", "review", "swarm"],
-          fugue: [{ name: "fugue:account", available: true, owner: "F9.10" }],
+          fugue: [{ name: "fugue:account", available: true }],
         },
       ),
     );
     await expect(menu).toBeVisible();
+    await expect(menu.locator('[data-part="command-menu-note"]')).toHaveText("from last session");
     expect(await names(page)).toEqual(["/compact", "/review", "/swarm", "/fugue:account"]);
     // The host's own commands need a session, so a draft shows them disabled.
     await expect(page.getByRole("option", { name: /fugue:account/ })).toContainText("Needs a running session");

@@ -4,6 +4,8 @@ import type { SessionCommandsVM } from "../../../data";
 import { CommandMenu } from "./CommandMenu";
 import { buildMenu, firstEnabled, flatItems, menuKeyAction, moveActive, type NavKey, pickedText, slashQuery } from "./commandMenuModel";
 
+const NO_MENU = { note: "", groups: [], show: false };
+
 export interface SlashMenuInput {
   readonly text: string;
   readonly setText: (text: string) => void;
@@ -39,9 +41,9 @@ export function useSlashMenu({ text, setText, commands, draft, disabled = false 
   if (dismissedAt !== undefined && dismissedAt !== text) setDismissedAt(undefined);
 
   const query = slashQuery(text);
-  const groups = query === undefined || disabled ? [] : buildMenu(commands, query, { draft });
+  const { note, groups, show } = query === undefined || disabled ? NO_MENU : buildMenu(commands, query, { draft });
   const items = flatItems(groups);
-  const open = !composing && items.length > 0 && dismissedAt !== text;
+  const open = !composing && show && dismissedAt !== text;
   const found = items.findIndex((item) => item.key === activeKey && !item.disabled);
   const active = found >= 0 ? found : firstEnabled(items);
   const optionId = useCallback((key: string) => `${id}-${key}`, [id]);
@@ -56,12 +58,14 @@ export function useSlashMenu({ text, setText, commands, draft, disabled = false 
     const imeActive = composing || event.nativeEvent.isComposing || event.keyCode === 229;
     if (!open) return;
     const action = menuKeyAction(event.key, imeActive);
+    // A menu with no row (a draft before any list) leaves every key but Escape to the prompt: `/command` typed by hand still sends.
+    if (action !== "close" && items.length === 0) return;
     if (action === "move") {
       event.preventDefault();
       const next = items[moveActive(items, active, event.key as NavKey)];
       if (next) setActiveKey(next.key);
     } else if (action === "pick") {
-      // Enter with nothing to pick still must not send half a command; Tab then keeps its normal job.
+      // Rows exist but none can be picked: Enter must not send half a command; Tab then keeps its normal job.
       if (active < 0 && event.key === "Tab") return;
       event.preventDefault();
       pick(active);
@@ -74,6 +78,7 @@ export function useSlashMenu({ text, setText, commands, draft, disabled = false 
   const menuSlot = open ? (
     <CommandMenu
       id={`${id}-list`}
+      note={note}
       groups={groups}
       activeKey={items[active]?.key}
       optionId={optionId}

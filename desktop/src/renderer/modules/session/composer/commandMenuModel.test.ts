@@ -1,13 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { SessionCommandsVM } from "../../../data";
-import { buildMenu, firstEnabled, flatItems, menuKeyAction, moveActive, pickedText, rankNames, slashQuery } from "./commandMenuModel";
+import {
+  buildMenu,
+  firstEnabled,
+  flatItems,
+  menuKeyAction,
+  moveActive,
+  NOTE_FROM_LAST_SESSION,
+  NOTE_NO_LIST,
+  pickedText,
+  rankNames,
+  slashQuery,
+} from "./commandMenuModel";
 
 const LIST: SessionCommandsVM = {
   revision: 3,
   vendor: ["compact", "review", "swarm", "recompile", "init"],
   fugue: [
-    { name: "fugue:team", available: false, owner: "F11.2" },
-    { name: "fugue:account", available: true, owner: "F9.10" },
+    { name: "fugue:team", available: false },
+    { name: "fugue:account", available: true },
   ],
 };
 
@@ -41,32 +52,46 @@ describe("rankNames", () => {
 
 describe("buildMenu", () => {
   it("puts the vendor group first and the fugue group second", () => {
-    const groups = buildMenu(LIST, "", { draft: false });
+    const { groups } = buildMenu(LIST, "", { draft: false });
     expect(groups.map((g) => g.id)).toEqual(["vendor", "fugue"]);
     expect(groups[0]?.items.map((i) => i.name)).toEqual(LIST.vendor);
   });
   it("filters both groups and drops an empty group", () => {
-    const groups = buildMenu(LIST, "fugue:t", { draft: false });
+    const { groups } = buildMenu(LIST, "fugue:t", { draft: false });
     expect(groups.map((g) => g.id)).toEqual(["fugue"]);
-    expect(buildMenu(LIST, "swa", { draft: false }).map((g) => g.id)).toEqual(["vendor"]);
+    expect(buildMenu(LIST, "swa", { draft: false }).groups.map((g) => g.id)).toEqual(["vendor"]);
   });
-  it("disables a fugue command that is not available, with the host's owner as the reason", () => {
-    const fugue = buildMenu(LIST, "fugue:", { draft: false }).find((g) => g.id === "fugue");
+  it("disables a fugue command that is not available, with a reason that names no spec ID", () => {
+    const fugue = buildMenu(LIST, "fugue:", { draft: false }).groups.find((g) => g.id === "fugue");
     expect(fugue?.items.map((i) => [i.name, i.disabled, i.reason])).toEqual([
-      ["fugue:team", true, "Not available yet (F11.2)"],
+      ["fugue:team", true, "Not available yet"],
       ["fugue:account", false, ""],
     ]);
   });
   it("disables every fugue command in a draft pane", () => {
-    const fugue = buildMenu(LIST, "fugue:", { draft: true }).find((g) => g.id === "fugue");
+    const fugue = buildMenu(LIST, "fugue:", { draft: true }).groups.find((g) => g.id === "fugue");
     expect(fugue?.items.every((i) => i.disabled && i.reason === "Needs a running session")).toBe(true);
   });
-  it("shows no menu without a list", () => {
-    expect(buildMenu(undefined, "", { draft: true })).toEqual([]);
+  it("shows a session without a list no menu", () => {
+    expect(buildMenu(undefined, "", { draft: false })).toEqual({ note: "", groups: [], show: false });
+  });
+  it("tells a draft without a list that commands load after the first send, with no row to pick", () => {
+    expect(buildMenu(undefined, "co", { draft: true })).toEqual({ note: NOTE_NO_LIST, groups: [], show: true });
+    expect(NOTE_NO_LIST).toBe("Commands load after the first send");
+  });
+  it("names the source of a draft's remembered list", () => {
+    const menu = buildMenu(LIST, "", { draft: true });
+    expect(menu.note).toBe(NOTE_FROM_LAST_SESSION);
+    expect(menu.note).toBe("from last session");
+    expect(menu.show).toBe(true);
+    expect(buildMenu(LIST, "", { draft: false }).note).toBe("");
+  });
+  it("closes a draft's menu when its remembered list has no match", () => {
+    expect(buildMenu(LIST, "zzz", { draft: true }).show).toBe(false);
   });
   it("keeps names as plain strings", () => {
     const hostile: SessionCommandsVM = { revision: 1, vendor: ["<img src=x onerror=1>", "**bold**"], fugue: [] };
-    expect(flatItems(buildMenu(hostile, "", { draft: false })).map((i) => i.name)).toEqual(["<img src=x onerror=1>", "**bold**"]);
+    expect(flatItems(buildMenu(hostile, "", { draft: false }).groups).map((i) => i.name)).toEqual(["<img src=x onerror=1>", "**bold**"]);
   });
 });
 

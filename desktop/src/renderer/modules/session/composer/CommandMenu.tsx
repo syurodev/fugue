@@ -3,6 +3,8 @@ import type { CommandMenuGroup } from "./commandMenuModel";
 
 export interface CommandMenuProps {
   readonly id: string;
+  /** A line above the groups that is not a row; empty for none. */
+  readonly note: string;
   readonly groups: readonly CommandMenuGroup[];
   /** The key of the highlighted row. */
   readonly activeKey: string | undefined;
@@ -16,7 +18,7 @@ export interface CommandMenuProps {
  * at the highlighted row with `aria-activedescendant`, so the kit's focus-taking menus do not fit here. A
  * command's name and the vendor's text are shown as plain text; nothing here parses them.
  */
-export function CommandMenu({ id, groups, activeKey, optionId, onHover, onPick }: CommandMenuProps) {
+export function CommandMenu({ id, note, groups, activeKey, optionId, onHover, onPick }: CommandMenuProps) {
   return (
     <div
       id={id}
@@ -25,6 +27,11 @@ export function CommandMenu({ id, groups, activeKey, optionId, onHover, onPick }
       data-part="command-menu"
       className="absolute inset-x-0 bottom-full mb-xs max-h-[min(320px,50vh)] overflow-y-auto overscroll-contain rounded-lg border border-border-subtle bg-surface-raised p-xs shadow-float"
     >
+      {note ? (
+        <div data-part="command-menu-note" className="px-md py-xs text-small text-fg-muted select-none">
+          {note}
+        </div>
+      ) : null}
       {groups.map((group) => (
         <div key={group.id} data-group={group.id}>
           <div aria-hidden className="px-md py-xs text-caption text-fg-subtle select-none">

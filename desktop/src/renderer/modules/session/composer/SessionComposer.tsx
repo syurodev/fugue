@@ -43,7 +43,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const vendor = session?.vendor ?? "claude";
   const capability = probes.data?.find((p) => p.vendor === vendor)?.capability ?? NO_CAPABILITY_VM;
   const mode = permissionChip(capability, session?.permissionMode ?? "", session?.pendingPermissionMode ?? "", true);
-  // A stopped session has no actor to ask; the menu asks the host only while the prompt is a bare command.
+  // A stopped session has no actor to ask; the host is asked only once the prompt is a bare command (the first `/`).
   const commands = useSessionCommands(
     closed ? "" : sessionId,
     { vendor: session?.vendor, workspaceId: session?.workspaceId ?? "", rootName: session?.rootName ?? "" },

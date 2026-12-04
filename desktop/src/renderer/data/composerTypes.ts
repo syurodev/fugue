@@ -81,8 +81,6 @@ export interface VendorSessionVM {
 export interface FugueCommandVM {
   readonly name: string;
   readonly available: boolean;
-  /** The roadmap item that owns the command's behavior; the host sends no other reason. */
-  readonly owner: string;
 }
 
 /**
