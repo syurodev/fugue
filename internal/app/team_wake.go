@@ -68,6 +68,7 @@ type teamWakeDeps struct {
 	Hub      *EventHub
 	// DataDir roots the task worktrees of a detached session's cwd (Q-119).
 	DataDir string
+	Logger  *slog.Logger // nil means slog.Default()
 	// RecoverLead retries OnSessionResumed when a resumed lead task stays unknown.
 	RecoverLead func(context.Context, string) error
 }
@@ -99,7 +100,7 @@ func newTeamWake(deps *teamWakeDeps) *teamWake {
 	}
 	if deps.Hub != nil {
 		if err := deps.Hub.RegisterEphemeral(TopicTeamMailbox, w.heldSnapshot, defaultEphemeralBufferCap); err != nil {
-			slog.Warn("registering team mailbox topic failed", "error_code", string(errcode.CodeOf(err)))
+			w.log().Warn("registering team mailbox topic failed", "error_code", string(errcode.CodeOf(err)))
 		}
 	}
 	return w
@@ -308,12 +309,12 @@ func (w *teamWake) resumeDetached(ctx context.Context, r vendorstore.MailboxReci
 	cwd, err := w.sessionCwd(ctx, session)
 	if err != nil {
 		w.markResumeFailed(ctx, r, session, "resume_cwd_failed", err)
-		slog.WarnContext(ctx, "deriving a detached session cwd failed", "session_id", session.ID, "error_code", string(errcode.CodeOf(err)))
+		w.log().WarnContext(ctx, "deriving a detached session cwd failed", "session_id", session.ID, "error_code", string(errcode.CodeOf(err)))
 		return
 	}
 	if err := w.deps.Sessions.ResumeTaskSession(ctx, session.ID, cwd); err != nil {
 		w.markResumeFailed(ctx, r, session, "resume_failed", err)
-		slog.WarnContext(ctx, "resuming a detached session failed", "session_id", session.ID, "error_code", string(errcode.CodeOf(err)))
+		w.log().WarnContext(ctx, "resuming a detached session failed", "session_id", session.ID, "error_code", string(errcode.CodeOf(err)))
 		return
 	}
 	w.clearHeld(ctx, session.ID)
@@ -440,7 +441,7 @@ func (w *teamWake) deliverBatch(ctx context.Context, r vendorstore.MailboxRecipi
 	if err := w.deps.Sessions.SendAsync(ctx, sessionID, vendor.Input{Text: text, Origin: vendor.OriginFugue}, func(sendErr error) {
 		defer w.setInflight(sessionID, false)
 		if handleErr := w.handleBatchSendOutcome(opCtx, r.TeamID, batchID, sendErr); handleErr != nil {
-			slog.WarnContext(opCtx, "handling mailbox send outcome failed", "team_id", r.TeamID, "batch_id", batchID, "error_code", string(errcode.CodeOf(handleErr)))
+			w.log().WarnContext(opCtx, "handling mailbox send outcome failed", "team_id", r.TeamID, "batch_id", batchID, "error_code", string(errcode.CodeOf(handleErr)))
 		}
 	}); err != nil {
 		w.setInflight(sessionID, false)
@@ -455,13 +456,13 @@ func (w *teamWake) handleBatchSendOutcome(ctx context.Context, teamID, batchID s
 			// The outcome is unknown: the turn may have reached the vendor.
 			// The claim stays `delivering` and only transcript recovery
 			// resolves it — never re-send an unknown effect (Q-122).
-			slog.WarnContext(ctx, "the mailbox send outcome is unknown", "team_id", teamID, "batch_id", batchID, "error_code", string(errcode.CodeOf(sendErr)))
+			w.log().WarnContext(ctx, "the mailbox send outcome is unknown", "team_id", teamID, "batch_id", batchID, "error_code", string(errcode.CodeOf(sendErr)))
 			return nil
 		}
 		if releaseErr := w.deps.Store.ReleaseMailboxBatch(ctx, batchID); releaseErr != nil {
 			return boundaryError("release the mailbox batch", releaseErr)
 		}
-		slog.WarnContext(ctx, "sending the mailbox turn was refused", "team_id", teamID, "batch_id", batchID, "error_code", string(errcode.CodeOf(sendErr)))
+		w.log().WarnContext(ctx, "sending the mailbox turn was refused", "team_id", teamID, "batch_id", batchID, "error_code", string(errcode.CodeOf(sendErr)))
 		return nil
 	}
 	if err := w.deps.Store.MarkMailboxBatchDelivered(ctx, batchID); err != nil {

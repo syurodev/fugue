@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -21,11 +22,10 @@ const mailboxFailedMsg = "delivering the team mailbox failed"
 func TestLockedStartLogsNoWarnAndRecoversAfterUnlock(t *testing.T) {
 	t.Parallel()
 	var logs syncLogBuffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(redact.NewJSONHandler(&logs, slog.LevelDebug)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logger := slog.New(redact.NewJSONHandler(&logs, slog.LevelDebug))
 
 	f := newWakeFixture(t)
+	f.wake.deps.Logger = logger
 	team := f.newWakeTeam(t, vendorstore.StateReady)
 	f.endMember(t, team, team.a, failWorktree)
 	f.clk.Advance(digestWait + time.Second)
@@ -65,11 +65,9 @@ func TestLockedStartLogsNoWarnAndRecoversAfterUnlock(t *testing.T) {
 func TestLogWakeKeepsRealFailuresAtWarn(t *testing.T) {
 	t.Parallel()
 	var logs syncLogBuffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(redact.NewJSONHandler(&logs, slog.LevelDebug)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logger := slog.New(redact.NewJSONHandler(&logs, slog.LevelDebug))
 
-	w := &teamWake{}
+	w := &teamWake{deps: teamWakeDeps{Logger: logger}}
 	w.logWake(t.Context(), errcode.New(errcode.VendorVaultLocked, "the vault is locked"))
 	if strings.Contains(logs.String(), mailboxFailedMsg) {
 		t.Fatalf("a locked vault warned:\n%s", logs.String())
@@ -77,5 +75,35 @@ func TestLogWakeKeepsRealFailuresAtWarn(t *testing.T) {
 	w.logWake(t.Context(), errcode.New(errcode.Internal, "boom"))
 	if !strings.Contains(logs.String(), mailboxFailedMsg) {
 		t.Fatalf("an internal failure did not warn:\n%s", logs.String())
+	}
+}
+
+// TestFailedRecoveryDoesNotPumpAndIsRetried pins Q-122: recovery comes before
+// the pump, so a recovery that fails stops the pass and the next one retries.
+// The pump is observed through the lead-recovery hook it runs first.
+func TestFailedRecoveryDoesNotPumpAndIsRetried(t *testing.T) {
+	t.Parallel()
+	f := newWakeFixture(t)
+	pumped := 0
+	f.wake.deps.RecoverLead = func(context.Context, string) error { pumped++; return nil }
+	team := f.newWakeTeam(t, vendorstore.StateReady)
+	f.endMember(t, team, team.a, failWorktree)
+	f.clk.Advance(digestWait + time.Second)
+	if claimed, err := f.hp.vendorStore.ClaimMailbox(t.Context(), team.teamID, team.lead); err != nil || len(claimed) != 1 {
+		t.Fatalf("ClaimMailbox: %v, %d rows", err, len(claimed))
+	}
+	f.wake.NotifySessionReady(team.aSession)
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	recovered := false
+	f.wake.pass(cancelled, &recovered)
+	if recovered || pumped != 0 {
+		t.Fatalf("after a failed recovery: recovered=%v pumps=%d, want false and 0", recovered, pumped)
+	}
+
+	f.wake.pass(t.Context(), &recovered)
+	if !recovered || pumped != 1 {
+		t.Fatalf("after the retry: recovered=%v pumps=%d, want true and 1", recovered, pumped)
 	}
 }
