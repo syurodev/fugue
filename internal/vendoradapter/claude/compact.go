@@ -129,7 +129,10 @@ func (n *Normalizer) compactSummary(env *envelope, w *wireUser) Observation {
 // noticeHeadline is the first line of a compacted notice, kept when a later
 // summary replaces the rest.
 func noticeHeadline(item *transcript.Item) string {
-	content, _ := item.Content.(transcript.NoticeContent)
+	content, ok := item.Content.(transcript.NoticeContent)
+	if !ok {
+		return compactedText
+	}
 	head, _, _ := strings.Cut(content.Text, "\n\n")
 	return head
 }

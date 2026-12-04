@@ -67,23 +67,23 @@ func TestInterruptEchoIsMatchedByStructureOnly(t *testing.T) {
 		"bare string":  `{"type":"user","message":{"role":"user","content":"[Request interrupted by user]"},"uuid":"d"}`,
 		"plain prompt": `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hello"}]},"uuid":"e"}`,
 	} {
-		obs := feed(t, normalizerInTurn("t1"), line)
+		obs := feed(t, normalizerInTurn(), line)
 		if len(obs.Records) != 1 {
 			t.Errorf("%s: want one unsupported notice, got %+v", name, obs)
 		}
 	}
 }
 
-// normalizerInTurn builds a normalizer with an active turn.
-func normalizerInTurn(turn string) *Normalizer {
+// normalizerInTurn builds a normalizer with an active turn "t1".
+func normalizerInTurn() *Normalizer {
 	n := NewNormalizer("s")
-	n.BeginTurn(turn)
+	n.BeginTurn("t1")
 	return n
 }
 
 func TestCompactBoundaryThenSummaryExtendsTheSameNotice(t *testing.T) {
 	t.Parallel()
-	n := normalizerInTurn("t1")
+	n := normalizerInTurn()
 	item := oneRecord(t, feedRef(t, n, compactBoundaryLine))
 	meta, content := hookOf(t, &item)
 	if meta.Code != "compacted" || meta.Level != "info" || content.Text != "Context compacted (27459 tokens before)" {
@@ -105,13 +105,13 @@ func TestCompactBoundaryThenSummaryExtendsTheSameNotice(t *testing.T) {
 
 func TestCompactBoundaryWithoutTokenCountAndSummaryWithoutBoundary(t *testing.T) {
 	t.Parallel()
-	n := normalizerInTurn("t1")
+	n := normalizerInTurn()
 	item := oneRecord(t, feedRef(t, n, `{"type":"system","subtype":"compact_boundary","uuid":"u1"}`))
 	if _, content := hookOf(t, &item); content.Text != "Context compacted" {
 		t.Fatalf("text = %q", content.Text)
 	}
 	// A summary in another turn has no notice to extend: it creates one.
-	n = normalizerInTurn("t1")
+	n = normalizerInTurn()
 	feedLine(t, n, compactBoundaryLine)
 	n.BeginTurn("t2")
 	created := oneRecord(t, feedRef(t, n, summaryLine))
@@ -123,7 +123,7 @@ func TestCompactBoundaryWithoutTokenCountAndSummaryWithoutBoundary(t *testing.T)
 
 func TestCompactSummaryIsClippedAndNeverAUserMessage(t *testing.T) {
 	t.Parallel()
-	n := normalizerInTurn("t1")
+	n := normalizerInTurn()
 	huge := strings.Repeat("é", maxSummaryBytes)
 	obs := feed(t, n, `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"`+huge+`"}]},"uuid":"u","isSynthetic":true}`)
 	item := oneRecord(t, &obs)
@@ -135,7 +135,7 @@ func TestCompactSummaryIsClippedAndNeverAUserMessage(t *testing.T) {
 
 func TestTaskEventsProduceNothing(t *testing.T) {
 	t.Parallel()
-	n := normalizerInTurn("t1")
+	n := normalizerInTurn()
 	for _, sub := range []string{"task_started", "task_notification"} {
 		obs := feed(t, n, `{"type":"system","subtype":"`+sub+`","task_id":"x","uuid":"u"}`)
 		if len(obs.Records) != 0 || len(obs.Updates) != 0 {
