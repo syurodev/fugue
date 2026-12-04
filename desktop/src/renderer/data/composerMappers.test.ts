@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
-import { vendorSessionFromProto } from "./composerMappers";
+import { ListCommandsResponseSchema, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { commandsFromProto, vendorSessionFromProto } from "./composerMappers";
 
 describe("vendorSessionFromProto (FUG-170)", () => {
   it("carries the close reason and the resumable flag the host computed", () => {
@@ -28,5 +28,22 @@ describe("vendorSessionFromProto (FUG-167)", () => {
     const vm = vendorSessionFromProto(create(VendorSessionSchema, { sessionId: "s2", state: "ready" }));
     expect(vm.activity).toBe("");
     expect(vm.activityThinkingTokens).toBe(0);
+  });
+});
+
+describe("commandsFromProto", () => {
+  it("flattens the groups, drops a leading slash and keeps the host's order and availability", () => {
+    const res = create(ListCommandsResponseSchema, {
+      commandsRevision: 9n,
+      groups: [
+        { name: "vendor", vendorCommands: [{ name: "compact" }, { name: "/swarm" }] },
+        { name: "fugue", fugueCommands: [{ name: "/fugue:team", available: false, owner: "F11.2" }] },
+      ],
+    });
+    expect(commandsFromProto(res)).toEqual({
+      revision: 9,
+      vendor: ["compact", "swarm"],
+      fugue: [{ name: "fugue:team", available: false }],
+    });
   });
 });

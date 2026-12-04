@@ -49,7 +49,9 @@ export type { DraftSendState } from "./composerHooks";
 export {
   useDraftSend,
   useInterruptSession,
+  useSeenCommands,
   useSendPrompt,
+  useSessionCommands,
   useSetSessionMode,
   useVendorModels,
   useVendorProbes,

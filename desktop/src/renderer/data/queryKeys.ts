@@ -8,6 +8,14 @@ export const queryKeys = {
   transcriptDetail: (session: string, itemId: string, revision: number) => ["transcript", "detail", session, itemId, revision] as const,
   vendorProbes: ["vendors", "probes"] as const,
   vendorSessions: ["vendors", "sessions"] as const,
+  /** One session's command list. Marked stale (not refetched) when the session list changes. */
+  /** The prefix of every session command list. */
+  sessionCommandsAll: ["vendors", "commands"] as const,
+  sessionCommands: (session: string) => ["vendors", "commands", session] as const,
+  /** The prefix of every remembered list. */
+  seenCommandsAll: ["vendors", "commands-seen"] as const,
+  /** The last list seen for a (vendor, workspace, root); written by the session reads, read by the draft. */
+  seenCommands: (vendor: string, workspace: string, root: string) => ["vendors", "commands-seen", vendor, workspace, root] as const,
   vendorModels: (vendor: string, account: string) => ["vendors", "models", vendor, account] as const,
   vaultStatus: ["vault", "status"] as const,
   secrets: ["secrets", "list"] as const,

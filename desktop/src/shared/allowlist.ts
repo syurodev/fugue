@@ -109,6 +109,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VendorService.method.send, "unary", VENDOR_INPUT_MAX_BYTES),
   rule(VendorService.method.interrupt, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.setSessionMode, "unary", VENDOR_REQUEST_MAX_BYTES),
+  // The composer's slash command menu (FUG-159).
+  rule(VendorService.method.listCommands, "unary", VENDOR_REQUEST_MAX_BYTES),
   // Failure UX session recovery (FUG-149).
   rule(VendorService.method.resumeSession, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.closeSession, "unary", VENDOR_REQUEST_MAX_BYTES),

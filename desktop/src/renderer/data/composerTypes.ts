@@ -77,6 +77,22 @@ export interface VendorSessionVM {
   readonly updatedAt: string;
 }
 
+/** A host command of the `fugue:` group. `name` has no leading slash. */
+export interface FugueCommandVM {
+  readonly name: string;
+  readonly available: boolean;
+}
+
+/**
+ * One session's slash commands. Names are the vendor's own text, never trusted, without a leading slash.
+ * `revision` is the host's `commands_revision`: the same revision means the same list.
+ */
+export interface SessionCommandsVM {
+  readonly revision: number;
+  readonly vendor: readonly string[];
+  readonly fugue: readonly FugueCommandVM[];
+}
+
 export interface VendorModelVM {
   readonly id: string;
   readonly label: string;

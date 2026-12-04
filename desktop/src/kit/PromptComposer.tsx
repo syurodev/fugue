@@ -1,5 +1,5 @@
 import { Paperclip, Plus, Send, Square, X } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes, useEffect, useRef, useState } from "react";
 import { Banner } from "./Banner";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 
@@ -26,6 +26,15 @@ export interface PromptComposerProps {
   autoFocus?: boolean;
   /** Runs before Enter is handled; call `preventDefault` to take the key (prompt history uses it). */
   onTextKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** A floating panel anchored above the input (the slash command menu). */
+  menuSlot?: ReactNode;
+  /** ARIA attributes of the textarea for the panel in `menuSlot`. */
+  textAria?: Pick<
+    TextareaHTMLAttributes<HTMLTextAreaElement>,
+    "role" | "aria-expanded" | "aria-controls" | "aria-activedescendant" | "aria-autocomplete" | "aria-haspopup"
+  >;
+  /** An IME composition started (`true`) or ended (`false`) in the textarea. */
+  onComposingChange?: (composing: boolean) => void;
   disabled?: boolean;
   sendDisabled?: boolean;
   className?: string;
@@ -57,6 +66,9 @@ export function PromptComposer({
   sending = false,
   autoFocus = false,
   onTextKeyDown,
+  menuSlot,
+  textAria,
+  onComposingChange,
   disabled = false,
   sendDisabled = false,
   className,
@@ -90,12 +102,13 @@ export function PromptComposer({
 
   return (
     <form
-      className={`flex w-full flex-col gap-sm ${className ?? ""}`.trim()}
+      className={`relative flex w-full flex-col gap-sm ${className ?? ""}`.trim()}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
+      {menuSlot}
       {error ? <Banner kind="danger" message={error} /> : null}
 
       {/* The recipe fades a group that holds any disabled control; an empty prompt only disables Send, which must not fade the card. */}
@@ -134,6 +147,9 @@ export function PromptComposer({
           rows={1}
           onChange={(event) => onValueChange(event.target.value)}
           onKeyDown={handleKeyDown}
+          onCompositionStart={() => onComposingChange?.(true)}
+          onCompositionEnd={() => onComposingChange?.(false)}
+          {...textAria}
           className="max-h-[calc(8*1.45em+var(--space-lg))] min-h-[calc(2*1.45em)] overflow-y-auto focus-visible:outline-none px-lg pt-lg pb-0 font-sans text-body text-fg placeholder:text-placeholder md:text-body"
         />
 
