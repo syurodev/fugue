@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { PendingInteractionVM, TranscriptItemVM } from "../../../data";
 import { isCompactedNotice } from "./compactedModel";
+import { RowEnter } from "./RowEnter";
 import { CompactedRow } from "./rows/CompactedRow";
 import { LiveTurnRow } from "./rows/LiveTurnRow";
 import { AssistantRow, ReasoningRow, UserRow } from "./rows/MessageRows";
@@ -27,6 +28,13 @@ export function sameRow(a: RenderRow, b: RenderRow): boolean {
   if (a.type === "live-turn" && b.type === "live-turn") return a.label === b.label && a.tokens === b.tokens;
   if ("item" in a && "item" in b) return a.item === b.item;
   return false;
+}
+
+/** The item whose arrival makes the row enter: the item itself, a work group's first item. */
+function enterId(row: RenderRow): string | null {
+  if (row.type === "work") return row.items[0]?.id ?? null;
+  if (row.type === "pending-request" || row.type === "live-turn" || row.type === "pending") return null;
+  return row.item.id;
 }
 
 function RowBody({ row }: { readonly row: RenderRow }) {
@@ -56,7 +64,14 @@ function RowBody({ row }: { readonly row: RenderRow }) {
 
 export const TranscriptRowView = memo(
   function TranscriptRowView({ row }: { readonly row: RenderRow }) {
-    return <RowBody row={row} />;
+    const id = enterId(row);
+    return id === null ? (
+      <RowBody row={row} />
+    ) : (
+      <RowEnter itemId={id}>
+        <RowBody row={row} />
+      </RowEnter>
+    );
   },
   (prev, next) => sameRow(prev.row, next.row),
 );

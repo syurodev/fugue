@@ -1,6 +1,7 @@
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceLine, TraceTitle } from "../../../../../kit";
 import type { TranscriptItemVM } from "../../../../data";
 import { useOpenState } from "../../viewStore";
+import { RowEnter } from "../RowEnter";
 import { useLiveTokens } from "../SessionContext";
 import { currentStep, type GroupEntry, groupEntries, groupRunning, workedLabel } from "../turnModel";
 import { WorkRow } from "./WorkRow";
@@ -42,7 +43,18 @@ export function WorkGroup({ groupKey, items }: { readonly groupKey: string; read
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-xs">
           {groupEntries(items).map((entry) =>
-            entry.type === "item" ? <WorkRow key={entry.key} item={entry.item} /> : <Summary key={entry.key} entry={entry} />,
+            entry.type === "item" ? (
+              // The group's first item enters with the group itself (TranscriptRowView).
+              entry.item.id === items[0]?.id ? (
+                <WorkRow key={entry.key} item={entry.item} />
+              ) : (
+                <RowEnter key={entry.key} itemId={entry.item.id}>
+                  <WorkRow item={entry.item} />
+                </RowEnter>
+              )
+            ) : (
+              <Summary key={entry.key} entry={entry} />
+            ),
           )}
         </TraceCollapsibleContent>
       </TraceCollapsible>

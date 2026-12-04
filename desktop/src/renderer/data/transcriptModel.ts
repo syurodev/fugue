@@ -28,6 +28,12 @@ export interface TranscriptSessionState {
   readonly runningTurnOrigin: string;
   /** Highest delta baseRevision seen per provisional item id, to drop stale out-of-order deltas. */
   readonly provisionalRevisions: Readonly<Record<string, number>>;
+  /**
+   * Ids of items that arrived through a live topic event since the last reset: a durable item event for an
+   * id not held, or the delta that created a provisional item. Pages and snapshots never add to it, so a view
+   * can tell a row that arrived while it was open from history (desktop-app §5.4, motion).
+   */
+  readonly liveIds: readonly string[];
   /** Bumped by every reset; a page read that started before the bump is discarded. */
   readonly generation: number;
   readonly newestLoaded: boolean;
@@ -54,6 +60,7 @@ export const EMPTY_TRANSCRIPT: TranscriptSessionState = {
   runningTurnId: null,
   runningTurnOrigin: "",
   provisionalRevisions: {},
+  liveIds: [],
   generation: 0,
   newestLoaded: false,
   loadingNewest: false,
@@ -116,6 +123,11 @@ const EMPTY_VIEW: TranscriptViewVM = {
   steps: [],
   files: [],
 };
+
+/** How many live ids are kept: only recent arrivals matter to a view, so the list stays small. */
+export const LIVE_IDS_KEPT = 64;
+
+const withLiveId = (ids: readonly string[], id: string): readonly string[] => [...ids.slice(-(LIVE_IDS_KEPT - 1)), id];
 
 const isSessionClosedState = (state: string): boolean => state === "closed" || state === "detached";
 
@@ -219,9 +231,11 @@ const isStale = (state: TranscriptSessionState, sequence: number): boolean => se
 
 export function applyItemEvent(state: TranscriptSessionState, sequence: number, item: TranscriptItemVM): TranscriptSessionState {
   if (isStale(state, sequence)) return state;
+  const isNew = !state.items.some((held) => held.id === item.id);
   const items = mergeItems(state.items, [{ ...item, contentLocked: state.contentLocked }]);
   const provisionalRevisions = pruneProvisionalRevisions(state.provisionalRevisions, items);
-  return { ...state, items, provisionalRevisions, lastSequence: Math.max(state.lastSequence, sequence) };
+  const liveIds = isNew && items !== state.items ? withLiveId(state.liveIds, item.id) : state.liveIds;
+  return { ...state, items, provisionalRevisions, liveIds, lastSequence: Math.max(state.lastSequence, sequence) };
 }
 
 export function applyStateEvent(state: TranscriptSessionState, sequence: number, event: TranscriptStateVM): TranscriptSessionState {
@@ -320,6 +334,7 @@ export function applyDelta(state: TranscriptSessionState, sequence: number, delt
       ...state,
       items: [...state.items, provisional],
       lastDeltaSequence,
+      liveIds: withLiveId(state.liveIds, delta.itemId),
       provisionalRevisions: { ...state.provisionalRevisions, [delta.itemId]: delta.baseRevision },
     };
   }
