@@ -9,7 +9,7 @@ import (
 func TestUnsupportedNoticeCarriesTypeAndSubtypeLabel(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ line, want string }{
-		{`{"type":"system","subtype":"permission_check_status","status":"checking"}`, "system/permission_check_status"},
+		{`{"type":"system","subtype":"brand_new_subtype","status":"x"}`, "system/brand_new_subtype"},
 		{`{"type":"brand_new_type","x":1}`, "brand_new_type"},
 	} {
 		n := NewNormalizer("s")

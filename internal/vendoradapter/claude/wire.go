@@ -80,7 +80,9 @@ type wireAssistant struct {
 type wireUser struct {
 	UUID     string `json:"uuid,omitempty"`
 	IsReplay bool   `json:"isReplay,omitempty"`
-	Message  struct {
+	// IsSynthetic marks a message the CLI wrote itself, the compaction summary.
+	IsSynthetic bool `json:"isSynthetic,omitempty"`
+	Message     struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`

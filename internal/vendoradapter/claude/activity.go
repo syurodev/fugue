@@ -8,6 +8,7 @@ package claude
 import (
 	"encoding/json"
 
+	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
@@ -17,6 +18,19 @@ const (
 	lifecycleQueued    = "queued"
 	lifecycleStarted   = "started"
 	lifecycleCompleted = "completed"
+	lifecycleCancelled = "cancelled"
+	lifecycleDiscarded = "discarded"
+	lifecycleRefused   = "refused"
+
+	activityCheckingPermission = "checking_permission"
+	permissionChecking         = "checking"
+	permissionDone             = "done"
+
+	// refusedNoticeText is the fixed sentence of a refused message: the
+	// vendor's own wording is never copied into the notice.
+	refusedNoticeText = "Claude did not accept this message"
+	noticeCodeStatus  = "status"
+	noticeLevelWarn   = "warning"
 )
 
 type wireCommandLifecycle struct {
@@ -40,10 +54,46 @@ func (n *Normalizer) normalizeCommandLifecycle(line []byte, env *envelope) Obser
 		if n.activity.Name == activityQueued {
 			n.setActivityName("")
 		}
-	case lifecycleCompleted:
+	case lifecycleCompleted, lifecycleCancelled, lifecycleDiscarded:
 		n.activity = vendor.Activity{}
+	case lifecycleRefused:
+		n.activity = vendor.Activity{}
+		return Observation{Records: []transcript.Item{{
+			ID:        "notice-" + n.rawRef(env),
+			SessionID: n.session,
+			TurnID:    n.currentTurnID(),
+			Kind:      transcript.Notice,
+			RawRef:    n.rawRef(env),
+			Metadata:  transcript.NoticeMetadata{Level: noticeLevelWarn, Code: noticeCodeStatus},
+			Content:   transcript.NoticeContent{Text: refusedNoticeText},
+		}}}
 	default:
 		return n.unsupported(env, "command_lifecycle/"+w.State)
+	}
+	return Observation{}
+}
+
+type wirePermissionCheck struct {
+	Status string `json:"status"`
+}
+
+// normalizePermissionCheck maps system/permission_check_status: while the
+// auto-mode classifier weighs a tool call the turn is "checking_permission";
+// "done" ends that state. It is never a transcript item.
+func (n *Normalizer) normalizePermissionCheck(line []byte, env *envelope) Observation {
+	var w wirePermissionCheck
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/permission_check_status")
+	}
+	switch w.Status {
+	case permissionChecking:
+		n.setActivityName(activityCheckingPermission)
+	case permissionDone:
+		if n.activity.Name == activityCheckingPermission {
+			n.setActivityName("")
+		}
+	default:
+		return n.unsupported(env, "system/permission_check_status/"+w.Status)
 	}
 	return Observation{}
 }
