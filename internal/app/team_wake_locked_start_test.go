@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil/cheapvault"
+	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -33,7 +36,13 @@ func TestLockedStartLogsNoWarnAndRecoversAfterUnlock(t *testing.T) {
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("ClaimMailbox: %v, %d rows", err, len(claimed))
 	}
-	f.hp.vault.Lock()
+	// The wake gets a vault of its own: unlocking the host's vault would fire the
+	// host's unlock recovery, which resolves the same batch from another goroutine.
+	lockedVault, err := vault.NewService(t.Context(), vault.NewMemoryKeyringStore(cheapvault.Keyring(t)), ids.NewSequence("wake-vault-"))
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	f.wake.deps.Vault = lockedVault
 
 	recovered := false
 	f.wake.pass(t.Context(), &recovered)
@@ -47,9 +56,7 @@ func TestLockedStartLogsNoWarnAndRecoversAfterUnlock(t *testing.T) {
 		t.Fatalf("sent while locked: %v", got)
 	}
 
-	if err := f.hp.vault.Unlock(t.Context(), redact.NewSecret(testMasterPW)); err != nil {
-		t.Fatalf("Unlock: %v", err)
-	}
+	cheapvault.Unlock(t, lockedVault)
 	f.wake.pass(t.Context(), &recovered)
 	if !recovered {
 		t.Fatal("recovery did not run after the unlock")
