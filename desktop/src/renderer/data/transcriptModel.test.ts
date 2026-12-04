@@ -8,6 +8,7 @@ import {
   applyStateEvent,
   dropState,
   EMPTY_TRANSCRIPT,
+  LIVE_IDS_KEPT,
   mergeItems,
   type TranscriptSessionState,
 } from "./transcriptModel";
@@ -429,5 +430,15 @@ describe("live ids (FUG-180)", () => {
     expect(state.liveIds).toEqual(["item-5"]);
     expect(dropState(state).liveIds).toEqual([]);
     expect(applySnapshot(state, { items: [], sequence: 9, sessionState: "ready", contentLocked: false }).liveIds).toEqual([]);
+  });
+
+  it("keeps only the newest ids", () => {
+    let state = snapshot(1);
+    for (let i = 2; i < LIVE_IDS_KEPT + 20; i++) state = applyItemEvent(state, i, item(i));
+    state = applyDelta(state, 1, { itemId: "stream", baseRevision: 0, kind: "assistant_message", view: view("a") });
+    expect(state.liveIds).toHaveLength(LIVE_IDS_KEPT);
+    expect(state.liveIds.at(-1)).toBe("stream");
+    expect(state.liveIds.at(-2)).toBe(`item-${LIVE_IDS_KEPT + 19}`);
+    expect(state.liveIds).not.toContain("item-2");
   });
 });

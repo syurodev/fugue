@@ -85,4 +85,13 @@ describe("row enter controller", () => {
     c.observe(["a"], 0);
     expect(c.claim("a", ENTER_WINDOW_MS + 1, SHOWN)).toBeUndefined();
   });
+
+  it("drops a pending arrival nobody mounted once its window has passed", () => {
+    const c = started();
+    c.observe(["a", "b"], 0);
+    c.observe([], ENTER_WINDOW_MS + 1);
+    expect(c.claim("a", ENTER_WINDOW_MS + 1, SHOWN)).toBeUndefined();
+    c.observe(["b", "c"], ENTER_WINDOW_MS + 2);
+    expect(c.claim("c", ENTER_WINDOW_MS + 2, SHOWN)).toBe(0);
+  });
 });

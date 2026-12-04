@@ -57,6 +57,8 @@ export function createRowEnterController(): RowEnterController {
     },
     observe(liveIds, now) {
       if (!hasBaseline) return;
+      // A row never mounted (arrived offscreen, the list never scrolled to it) cannot enter any more.
+      for (const [id, arrived] of pending) if (now - arrived > ENTER_WINDOW_MS) pending.delete(id);
       for (const id of liveIds) {
         if (seen.has(id)) continue;
         seen.add(id);

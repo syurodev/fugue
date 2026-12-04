@@ -45,10 +45,10 @@ export function TranscriptView({
   // Which rows enter (desktop-app §5.4): the ids present when the first page arrived are history, and only
   // ids the data layer reports as arrived by a live event after that animate. Pages, snapshots and a
   // reopened slot (a new view starts from its own baseline) never do. Idempotent, so a render may repeat.
-  const enter = useRef(createRowEnterController());
+  const [enter] = useState(() => createRowEnterController());
   if (!transcript.isLoading) {
-    enter.current.baseline(items.map((i) => i.id));
-    enter.current.observe(liveIds, performance.now());
+    enter.baseline(items.map((i) => i.id));
+    enter.observe(liveIds, performance.now());
   }
 
   const lastItem = items[items.length - 1];
@@ -95,7 +95,7 @@ export function TranscriptView({
 
   return (
     <SessionContext value={context}>
-      <RowEnterContext value={enter.current}>
+      <RowEnterContext value={enter}>
         <VirtualList
           ariaLabel="Session transcript"
           role="log"

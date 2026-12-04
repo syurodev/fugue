@@ -124,6 +124,11 @@ const EMPTY_VIEW: TranscriptViewVM = {
   files: [],
 };
 
+/** How many live ids are kept: only recent arrivals matter to a view, so the list stays small. */
+export const LIVE_IDS_KEPT = 64;
+
+const withLiveId = (ids: readonly string[], id: string): readonly string[] => [...ids.slice(-(LIVE_IDS_KEPT - 1)), id];
+
 const isSessionClosedState = (state: string): boolean => state === "closed" || state === "detached";
 
 /** The kind a provisional item takes: the host's when it sends one, else inferred from the view. */
@@ -229,7 +234,7 @@ export function applyItemEvent(state: TranscriptSessionState, sequence: number, 
   const isNew = !state.items.some((held) => held.id === item.id);
   const items = mergeItems(state.items, [{ ...item, contentLocked: state.contentLocked }]);
   const provisionalRevisions = pruneProvisionalRevisions(state.provisionalRevisions, items);
-  const liveIds = isNew && items !== state.items ? [...state.liveIds, item.id] : state.liveIds;
+  const liveIds = isNew && items !== state.items ? withLiveId(state.liveIds, item.id) : state.liveIds;
   return { ...state, items, provisionalRevisions, liveIds, lastSequence: Math.max(state.lastSequence, sequence) };
 }
 
@@ -329,7 +334,7 @@ export function applyDelta(state: TranscriptSessionState, sequence: number, delt
       ...state,
       items: [...state.items, provisional],
       lastDeltaSequence,
-      liveIds: [...state.liveIds, delta.itemId],
+      liveIds: withLiveId(state.liveIds, delta.itemId),
       provisionalRevisions: { ...state.provisionalRevisions, [delta.itemId]: delta.baseRevision },
     };
   }
