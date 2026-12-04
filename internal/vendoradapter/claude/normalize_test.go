@@ -419,7 +419,7 @@ func textDeltaEvent(index int, text string) string {
 }
 
 // The live partial carries the accumulated text under the id the recorded
-// item gets, and thinking and tool-input deltas never stream.
+// item gets, and tool-input deltas never stream.
 func TestStreamPartialAccumulatesTextUnderTheRecordedItemID(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")
@@ -428,15 +428,15 @@ func TestStreamPartialAccumulatesTextUnderTheRecordedItemID(t *testing.T) {
 	if obs := feed(t, n, streamLine("m-9", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`)); obs.Partial != nil {
 		t.Fatal("block start must not expose a partial")
 	}
-	if obs := feed(t, n, streamLine("m-9", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}`)); obs.Partial != nil {
-		t.Fatalf("thinking must not stream, got %+v", obs.Partial)
-	}
 	feed(t, n, streamLine("m-9", `{"type":"content_block_stop","index":0}`))
 	feed(t, n, streamLine("m-9", `{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`))
 	first := feed(t, n, streamLine("m-9", textDeltaEvent(1, "hello ")))
 	second := feed(t, n, streamLine("m-9", textDeltaEvent(1, "world")))
 	if first.Partial == nil || second.Partial == nil {
 		t.Fatal("text deltas must expose partials")
+	}
+	if first.Partial.Kind != transcript.AssistantMessage || second.Partial.Kind != transcript.AssistantMessage {
+		t.Fatalf("text kind = %s, %s", first.Partial.Kind, second.Partial.Kind)
 	}
 	if first.Partial.Text != "hello " || second.Partial.Text != "hello world" {
 		t.Fatalf("accumulated text = %q then %q", first.Partial.Text, second.Partial.Text)
@@ -676,5 +676,58 @@ func TestRepeatedUnsupportedEventUpdatesSingleNoticeWithCountAndLogsDebug(t *tes
 	fresh := oneRecord(t, feedRef(t, n2, `{"type":"system","subtype":"future_unknown","uuid":"u-fresh","session_id":"s"}`))
 	if got := contentOf[transcript.NoticeContent](t, fresh.Content).Text; got != "system/future_unknown" {
 		t.Fatalf("new session text = %q, want system/future_unknown", got)
+	}
+}
+
+func thinkingDeltaEvent(index int, text string) string {
+	return `{"type":"content_block_delta","index":` + strconv.Itoa(index) + `,"delta":{"type":"thinking_delta","thinking":"` + text + `"}}`
+}
+
+// Thinking streams accumulated under the id its reasoning item is recorded
+// with, with the reasoning kind; the ordinal counts per block type, so a text
+// block between two thinking blocks does not shift them.
+func TestStreamPartialStreamsThinkingAsReasoningUnderTheRecordedItemID(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feed(t, n, streamLine("m-7", `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`))
+	first := feed(t, n, streamLine("m-7", thinkingDeltaEvent(0, "hm ")))
+	second := feed(t, n, streamLine("m-7", thinkingDeltaEvent(0, "ok")))
+	if first.Partial == nil || second.Partial == nil {
+		t.Fatal("thinking deltas must expose partials")
+	}
+	if second.Partial.Kind != transcript.Reasoning || first.Partial.Text != "hm " || second.Partial.Text != "hm ok" {
+		t.Fatalf("partials = %+v, %+v", first.Partial, second.Partial)
+	}
+	rec := oneRecord(t, feedRef(t, n, `{"type":"assistant","uuid":"u-r","session_id":"s","message":{"id":"m-7","model":"x","content":[{"type":"thinking","thinking":"hm ok"}]}}`))
+	if rec.Kind != transcript.Reasoning || rec.ID != second.Partial.ItemID {
+		t.Fatalf("recorded %s %q != partial id %q", rec.Kind, rec.ID, second.Partial.ItemID)
+	}
+}
+
+// The ordinal counts per block type, so a text block between two thinking
+// blocks does not shift their ids, and each recorded id matches its partial.
+func TestStreamPartialThinkingIDsIgnoreTextBlocksBetween(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	partials := make([]*Partial, 0, 3)
+	for i, step := range []struct{ typ, text string }{{contentTypeThinking, "hm"}, {contentTypeText, "a"}, {contentTypeThinking, "again"}} {
+		feed(t, n, streamLine("m-7", `{"type":"content_block_start","index":`+strconv.Itoa(i)+`,"content_block":{"type":"`+step.typ+`"}}`))
+		delta := textDeltaEvent(i, step.text)
+		if step.typ == contentTypeThinking {
+			delta = thinkingDeltaEvent(i, step.text)
+		}
+		partials = append(partials, feed(t, n, streamLine("m-7", delta)).Partial)
+		feed(t, n, streamLine("m-7", `{"type":"content_block_stop","index":`+strconv.Itoa(i)+`}`))
+	}
+	if partials[1].Kind != transcript.AssistantMessage || partials[0].ItemID == partials[2].ItemID {
+		t.Fatalf("partials = %+v, %+v, %+v", partials[0], partials[1], partials[2])
+	}
+	for i, idx := range []int{0, 2} {
+		rec := oneRecord(t, feedRef(t, n, `{"type":"assistant","uuid":"u-r`+strconv.Itoa(i)+`","session_id":"s","message":{"id":"m-7","model":"x","content":[{"type":"thinking","thinking":"x"}]}}`))
+		if rec.Kind != transcript.Reasoning || rec.ID != partials[idx].ItemID {
+			t.Fatalf("recorded %s %q != partial id %q", rec.Kind, rec.ID, partials[idx].ItemID)
+		}
 	}
 }

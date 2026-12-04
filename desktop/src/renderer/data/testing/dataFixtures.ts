@@ -71,8 +71,8 @@ export function transcriptSnapshot(sequence: number, open: readonly ItemSpec[] =
   );
 }
 
-export function deltaEvent(itemId: string, baseRevision: number, text: string): Uint8Array {
-  return toBinary(TranscriptDeltaSchema, create(TranscriptDeltaSchema, { itemId, baseRevision: BigInt(baseRevision), view: { text } }));
+export function deltaEvent(itemId: string, baseRevision: number, text: string, kind?: TranscriptKind): Uint8Array {
+  return toBinary(TranscriptDeltaSchema, create(TranscriptDeltaSchema, { itemId, baseRevision: BigInt(baseRevision), kind, view: { text } }));
 }
 
 export function deltaSnapshot(deltas: readonly { itemId: string; baseRevision: number; text: string }[]): Uint8Array {

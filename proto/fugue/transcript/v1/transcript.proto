@@ -186,6 +186,8 @@ message TranscriptDelta {
   string item_id = 1;
   uint64 base_revision = 2;
   TranscriptView view = 3;
+  // Kind of the item being streamed; UNSPECIFIED from an older host.
+  TranscriptKind kind = 4;
 }
 
 service TranscriptService {

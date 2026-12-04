@@ -1602,10 +1602,12 @@ func (x *TranscriptDeltaSnapshot) GetItems() []*TranscriptDelta {
 }
 
 type TranscriptDelta struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	BaseRevision  uint64                 `protobuf:"varint,2,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
-	View          *TranscriptView        `protobuf:"bytes,3,opt,name=view,proto3" json:"view,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ItemId       string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	BaseRevision uint64                 `protobuf:"varint,2,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
+	View         *TranscriptView        `protobuf:"bytes,3,opt,name=view,proto3" json:"view,omitempty"`
+	// Kind of the item being streamed; UNSPECIFIED from an older host.
+	Kind          TranscriptKind `protobuf:"varint,4,opt,name=kind,proto3,enum=fugue.transcript.v1.TranscriptKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1659,6 +1661,13 @@ func (x *TranscriptDelta) GetView() *TranscriptView {
 		return x.View
 	}
 	return nil
+}
+
+func (x *TranscriptDelta) GetKind() TranscriptKind {
+	if x != nil {
+		return x.Kind
+	}
+	return TranscriptKind_TRANSCRIPT_KIND_UNSPECIFIED
 }
 
 var File_fugue_transcript_v1_transcript_proto protoreflect.FileDescriptor
@@ -1820,11 +1829,12 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"turnOrigin\"|\n" +
 	"\x17TranscriptDeltaSnapshot\x12%\n" +
 	"\x0econtent_locked\x18\x01 \x01(\bR\rcontentLocked\x12:\n" +
-	"\x05items\x18\x02 \x03(\v2$.fugue.transcript.v1.TranscriptDeltaR\x05items\"\x88\x01\n" +
+	"\x05items\x18\x02 \x03(\v2$.fugue.transcript.v1.TranscriptDeltaR\x05items\"\xc1\x01\n" +
 	"\x0fTranscriptDelta\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12#\n" +
 	"\rbase_revision\x18\x02 \x01(\x04R\fbaseRevision\x127\n" +
-	"\x04view\x18\x03 \x01(\v2#.fugue.transcript.v1.TranscriptViewR\x04view*\xff\x03\n" +
+	"\x04view\x18\x03 \x01(\v2#.fugue.transcript.v1.TranscriptViewR\x04view\x127\n" +
+	"\x04kind\x18\x04 \x01(\x0e2#.fugue.transcript.v1.TranscriptKindR\x04kind*\xff\x03\n" +
 	"\x0eTranscriptKind\x12\x1f\n" +
 	"\x1bTRANSCRIPT_KIND_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cTRANSCRIPT_KIND_USER_MESSAGE\x10\x01\x12%\n" +
@@ -1901,15 +1911,16 @@ var file_fugue_transcript_v1_transcript_proto_depIdxs = []int32{
 	7,  // 15: fugue.transcript.v1.TranscriptItemEvent.view:type_name -> fugue.transcript.v1.TranscriptView
 	17, // 16: fugue.transcript.v1.TranscriptDeltaSnapshot.items:type_name -> fugue.transcript.v1.TranscriptDelta
 	7,  // 17: fugue.transcript.v1.TranscriptDelta.view:type_name -> fugue.transcript.v1.TranscriptView
-	1,  // 18: fugue.transcript.v1.TranscriptService.TranscriptPage:input_type -> fugue.transcript.v1.TranscriptPageRequest
-	3,  // 19: fugue.transcript.v1.TranscriptService.TranscriptItem:input_type -> fugue.transcript.v1.TranscriptItemRequest
-	2,  // 20: fugue.transcript.v1.TranscriptService.TranscriptPage:output_type -> fugue.transcript.v1.TranscriptPageResponse
-	4,  // 21: fugue.transcript.v1.TranscriptService.TranscriptItem:output_type -> fugue.transcript.v1.TranscriptItemResponse
-	20, // [20:22] is the sub-list for method output_type
-	18, // [18:20] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	0,  // 18: fugue.transcript.v1.TranscriptDelta.kind:type_name -> fugue.transcript.v1.TranscriptKind
+	1,  // 19: fugue.transcript.v1.TranscriptService.TranscriptPage:input_type -> fugue.transcript.v1.TranscriptPageRequest
+	3,  // 20: fugue.transcript.v1.TranscriptService.TranscriptItem:input_type -> fugue.transcript.v1.TranscriptItemRequest
+	2,  // 21: fugue.transcript.v1.TranscriptService.TranscriptPage:output_type -> fugue.transcript.v1.TranscriptPageResponse
+	4,  // 22: fugue.transcript.v1.TranscriptService.TranscriptItem:output_type -> fugue.transcript.v1.TranscriptItemResponse
+	21, // [21:23] is the sub-list for method output_type
+	19, // [19:21] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_fugue_transcript_v1_transcript_proto_init() }

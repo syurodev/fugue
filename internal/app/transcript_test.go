@@ -142,7 +142,7 @@ func (f *transcriptFixture) awaitKnownValues() {
 func (f *transcriptFixture) streamAndAwait(item string, base uint64, kind transcript.ViewKind, content string) {
 	f.t.Helper()
 	watch := subscribe(f.t, f.hub, TopicTranscriptDelta+testSession)
-	f.service.StreamItem(testSession, item, base, kind, content)
+	f.service.StreamItem(testSession, item, base, kind, transcript.AssistantMessage, content)
 	if ev := nextEvent(f.t, watch); ev.Type != EventTranscriptDelta || ev.Key != item {
 		f.t.Fatalf("delta event = %+v, want a delta for %q", ev, item)
 	}
@@ -320,7 +320,7 @@ func runCompleteBeforeAppendSoNoStaleDeltaFollowsTheDurableEvent(t *testing.T, v
 	// A delta is pending when the item is recorded: its timer is armed but not
 	// fired, so a complete-after-append implementation would publish it after
 	// the durable event.
-	f.service.StreamItem(testSession, testItem, 0, transcript.ViewText, "streaming text")
+	f.service.StreamItem(testSession, testItem, 0, transcript.ViewText, transcript.AssistantMessage, "streaming text")
 	item := pendingToolCall(testItem, "")
 	if err := f.service.RecordItem(t.Context(), testSession, 2, &item, nil); err != nil {
 		t.Fatal(err)
@@ -335,7 +335,7 @@ func runCompleteBeforeAppendSoNoStaleDeltaFollowsTheDurableEvent(t *testing.T, v
 	f.pumpDelta()
 	assertDeltaMemoryEmpty(t, f, "after completion")
 	// A strictly stale delta is dropped, not published.
-	f.service.StreamItem(testSession, testItem, 0, transcript.ViewText, "stale")
+	f.service.StreamItem(testSession, testItem, 0, transcript.ViewText, transcript.AssistantMessage, "stale")
 	f.pumpDelta()
 	assertDeltaMemoryEmpty(t, f, "after a stale delta")
 }
@@ -396,7 +396,7 @@ func assertLockedTopics(t *testing.T, f *transcriptFixture) {
 	if !snap.ContentLocked || seq != 3 || len(snap.Items) != 1 || snap.Items[0].View != nil {
 		t.Fatalf("locked snapshot = %+v at seq %d, want metadata-only items at seq 3", snap, seq)
 	}
-	f.service.StreamItem(testSession, testItem, 1, transcript.ViewText, "after lock")
+	f.service.StreamItem(testSession, testItem, 1, transcript.ViewText, transcript.AssistantMessage, "after lock")
 	f.pumpDelta()
 	deltaSnap := decodeDeltaSnapshot(t, delta)
 	if !deltaSnap.ContentLocked || len(deltaSnap.Items) != 0 {
@@ -527,7 +527,7 @@ func TestLockBetweenUnlockedCheckAndSessionEntryCreatesNoCoalescer(t *testing.T)
 	f.service.beforeSessionEntry = func() {
 		lockOnce.Do(f.vault.Lock)
 	}
-	f.service.StreamItem(testSession, testItem, 1, transcript.ViewText, "raced across lock")
+	f.service.StreamItem(testSession, testItem, 1, transcript.ViewText, transcript.AssistantMessage, "raced across lock")
 	f.service.beforeSessionEntry = nil
 
 	f.service.mu.Lock()

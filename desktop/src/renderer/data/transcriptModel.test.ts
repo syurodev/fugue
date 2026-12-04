@@ -106,9 +106,9 @@ describe("topic events", () => {
 
   it("shows a delta until a newer durable revision replaces it, and ignores a stale delta", () => {
     let state = snapshot(1, [item(2, 3)]);
-    state = applyDelta(state, 1, { itemId: "item-2", baseRevision: 3, view: view("streaming") });
+    state = applyDelta(state, 1, { itemId: "item-2", baseRevision: 3, kind: "unspecified", view: view("streaming") });
     expect(state.items[0]?.streaming?.text).toBe("streaming");
-    const stale = applyDelta(state, 2, { itemId: "item-2", baseRevision: 2, view: view("old") });
+    const stale = applyDelta(state, 2, { itemId: "item-2", baseRevision: 2, kind: "unspecified", view: view("old") });
     expect(stale.items[0]?.streaming?.text).toBe("streaming");
     state = applyItemEvent(state, 5, item(2, 4));
     expect(state.items[0]?.streaming).toBeUndefined();
@@ -116,7 +116,7 @@ describe("topic events", () => {
 
   it("keeps the durable title, input and steps a delta leaves empty", () => {
     const base = item(2, 1, { view: { ...view("x"), title: "ls", input: "-la", steps: ["a"] } });
-    const state = applyDelta(snapshot(1, [base]), 1, { itemId: "item-2", baseRevision: 1, view: view("out") });
+    const state = applyDelta(snapshot(1, [base]), 1, { itemId: "item-2", baseRevision: 1, kind: "unspecified", view: view("out") });
     expect(state.items[0]?.streaming).toMatchObject({ text: "out", title: "ls", input: "-la", steps: ["a"] });
   });
 });
@@ -127,7 +127,7 @@ describe("provisional streaming deltas (FUG-165)", () => {
 
   it("creates a provisional assistant_message at the end when a text delta arrives before the item is stored", () => {
     let state = snapshot(5, [item(1, 1, { kind: "user_message", turnId: "turn-user", turnOrigin: "fugue", view: view("hi") })]);
-    state = applyDelta(state, 1, { itemId: "msg-1", baseRevision: 0, view: view("Hello") });
+    state = applyDelta(state, 1, { itemId: "msg-1", baseRevision: 0, kind: "unspecified", view: view("Hello") });
     expect(state.items).toHaveLength(2);
     expect(state.items[1]).toMatchObject({
       id: "msg-1",
@@ -148,12 +148,17 @@ describe("provisional streaming deltas (FUG-165)", () => {
       turns: [{ turnId: "turn-running", turnOrigin: "vendor", outcome: "", state: "running" }],
       items: [item(1, 1, { kind: "user_message", turnId: "turn-old", turnOrigin: "fugue" })],
     });
-    state = applyDelta(state, 1, { itemId: "p-plan", baseRevision: 0, view: { ...view(), steps: ["step 1"] } });
-    state = applyDelta(state, 2, { itemId: "p-diff", baseRevision: 0, view: { ...view(), files: [{ header: "a.ts", added: 1, removed: 0 }] } });
-    state = applyDelta(state, 3, { itemId: "p-tool", baseRevision: 0, view: { ...view(), input: "{}" } });
+    state = applyDelta(state, 1, { itemId: "p-plan", baseRevision: 0, kind: "unspecified", view: { ...view(), steps: ["step 1"] } });
+    state = applyDelta(state, 2, {
+      itemId: "p-diff",
+      baseRevision: 0,
+      kind: "unspecified",
+      view: { ...view(), files: [{ header: "a.ts", added: 1, removed: 0 }] },
+    });
+    state = applyDelta(state, 3, { itemId: "p-tool", baseRevision: 0, kind: "unspecified", view: { ...view(), input: "{}" } });
     // Empty or ambiguous title-only views are ignored without creating a provisional item.
-    state = applyDelta(state, 4, { itemId: "p-empty", baseRevision: 0, view: view("") });
-    state = applyDelta(state, 5, { itemId: "p-ambig", baseRevision: 0, view: { ...view("x"), title: "ambiguous" } });
+    state = applyDelta(state, 4, { itemId: "p-empty", baseRevision: 0, kind: "unspecified", view: view("") });
+    state = applyDelta(state, 5, { itemId: "p-ambig", baseRevision: 0, kind: "unspecified", view: { ...view("x"), title: "ambiguous" } });
     expect(state.items.map((i) => [i.id, i.kind, i.turnId, i.provisional])).toEqual([
       ["item-1", "user_message", "turn-old", undefined],
       ["p-plan", "plan", "turn-running", true],
@@ -165,23 +170,23 @@ describe("provisional streaming deltas (FUG-165)", () => {
   it("applies ordered deltas in place without changing earlier item references, and drops stale deltas", () => {
     const existing = item(1, 1, { kind: "user_message", turnId: "t1" });
     let state = snapshot(1, [existing]);
-    state = applyDelta(state, 10, { itemId: "msg-1", baseRevision: 1, view: view("one") });
+    state = applyDelta(state, 10, { itemId: "msg-1", baseRevision: 1, kind: "unspecified", view: view("one") });
     const afterFirst = state.items[0];
-    state = applyDelta(state, 11, { itemId: "msg-1", baseRevision: 1, view: view("one two") });
+    state = applyDelta(state, 11, { itemId: "msg-1", baseRevision: 1, kind: "unspecified", view: view("one two") });
     expect(state.items[0]).toBe(afterFirst);
     expect(state.items[1]?.streaming?.text).toBe("one two");
 
     // Older sequence and older baseRevision are ignored.
-    const olderSeq = applyDelta(state, 9, { itemId: "msg-1", baseRevision: 1, view: view("stale seq") });
+    const olderSeq = applyDelta(state, 9, { itemId: "msg-1", baseRevision: 1, kind: "unspecified", view: view("stale seq") });
     expect(olderSeq).toBe(state);
-    const olderRev = applyDelta(state, 12, { itemId: "msg-1", baseRevision: 0, view: view("stale rev") });
+    const olderRev = applyDelta(state, 12, { itemId: "msg-1", baseRevision: 0, kind: "unspecified", view: view("stale rev") });
     expect(olderRev.items[1]?.streaming?.text).toBe("one two");
     expect(olderRev.lastDeltaSequence).toBe(12);
   });
 
   it("replaces the provisional item when the stored item arrives by event or page without duplicating", () => {
     let state = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
-    state = applyDelta(state, 1, { itemId: "msg-2", baseRevision: 1, view: view("partial") });
+    state = applyDelta(state, 1, { itemId: "msg-2", baseRevision: 1, kind: "unspecified", view: view("partial") });
     expect(ids(state)).toEqual(["item-1", "msg-2"]);
 
     state = applyItemEvent(state, 2, item(2, 1, { id: "msg-2", turnId: "t1", view: view("final") }));
@@ -192,7 +197,7 @@ describe("provisional streaming deltas (FUG-165)", () => {
 
     // Also when the stored item arrives via a page read instead of a topic event.
     let pageState = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
-    pageState = applyDelta(pageState, 1, { itemId: "msg-3", baseRevision: 0, view: view("draft") });
+    pageState = applyDelta(pageState, 1, { itemId: "msg-3", baseRevision: 0, kind: "unspecified", view: view("draft") });
     pageState = applyPage(pageState, pageState.generation, "newest", {
       items: [item(1, 1, { kind: "user_message", turnId: "t1" }), item(3, 1, { id: "msg-3", turnId: "t1", view: view("stored") })],
       hasMore: false,
@@ -205,8 +210,8 @@ describe("provisional streaming deltas (FUG-165)", () => {
   it("replaces accumulated deltas by the recorded item with the same id and leaves nothing behind (FUG-174)", () => {
     let state = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
     // The adapter streams the accumulated text under the id the item is recorded with.
-    state = applyDelta(state, 1, { itemId: "msg_x-text-1", baseRevision: 0, view: view("Hel") });
-    state = applyDelta(state, 2, { itemId: "msg_x-text-1", baseRevision: 0, view: view("Hello, world") });
+    state = applyDelta(state, 1, { itemId: "msg_x-text-1", baseRevision: 0, kind: "unspecified", view: view("Hel") });
+    state = applyDelta(state, 2, { itemId: "msg_x-text-1", baseRevision: 0, kind: "unspecified", view: view("Hello, world") });
     expect(ids(state)).toEqual(["item-1", "msg_x-text-1"]);
     expect(state.items[1]?.streaming?.text).toBe("Hello, world");
 
@@ -222,7 +227,7 @@ describe("provisional streaming deltas (FUG-165)", () => {
     const startTurn = () => {
       let s = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
       s = applyStateEvent(s, 2, { turnId: "t1", state: "running", waitingReason: "", outcome: "", failureCode: "", stopProof: "", turnOrigin: "fugue" });
-      return applyDelta(s, 1, { itemId: "msg-tmp", baseRevision: 0, view: view("halfway") });
+      return applyDelta(s, 1, { itemId: "msg-tmp", baseRevision: 0, kind: "unspecified", view: view("halfway") });
     };
 
     const interrupted = applyStateEvent(startTurn(), 3, {
@@ -272,7 +277,7 @@ describe("provisional streaming deltas (FUG-165)", () => {
 
   it("leaves no ghost provisional items across snapshot, dropState, or stale page generation", () => {
     let state = snapshot(1, [item(1, 1, { kind: "user_message", turnId: "t1" })]);
-    state = applyDelta(state, 1, { itemId: "ghost", baseRevision: 0, view: view("ghost text") });
+    state = applyDelta(state, 1, { itemId: "ghost", baseRevision: 0, kind: "unspecified", view: view("ghost text") });
     expect(ids(state)).toEqual(["item-1", "ghost"]);
 
     const resynced = applySnapshot(state, { sequence: 10, sessionState: "ready", contentLocked: false, items: [] });
@@ -351,5 +356,45 @@ describe("pages", () => {
     const failed = applyPageFailure({ ...base, loadingNewest: true }, base.generation, "newest", "unavailable");
     expect(failed).toMatchObject({ loadingNewest: false, error: { scope: "newest", message: "unavailable" } });
     expect(applyPage(failed, failed.generation, "newest", { items: [item(1)], hasMore: false }).error).toBeNull();
+  });
+});
+
+describe("provisional reasoning from the delta kind (FUG-177)", () => {
+  const snapshot = (sequence: number, open: TranscriptItemVM[] = []) =>
+    applySnapshot(EMPTY_TRANSCRIPT, { sequence, sessionState: "running", contentLocked: false, items: open });
+  const user = () => item(1, 1, { kind: "user_message", turnId: "t1" });
+
+  it("creates a provisional item of the kind the delta carries", () => {
+    let state = snapshot(1, [user()]);
+    state = applyDelta(state, 1, { itemId: "m-1-thinking-1", baseRevision: 0, kind: "reasoning", view: view("weighing options") });
+    expect(state.items[1]).toMatchObject({ id: "m-1-thinking-1", kind: "reasoning", provisional: true, streaming: { text: "weighing options" } });
+  });
+
+  it("lets the delta kind win over what the view suggests", () => {
+    const state = applyDelta(snapshot(1, [user()]), 1, { itemId: "p", baseRevision: 0, kind: "reasoning", view: { ...view("x"), input: "{}" } });
+    expect(state.items[1]?.kind).toBe("reasoning");
+  });
+
+  it("replaces the provisional reasoning item when the recorded item arrives, with no leftover row", () => {
+    let state = snapshot(1, [user()]);
+    state = applyDelta(state, 1, { itemId: "m-1-thinking-1", baseRevision: 0, kind: "reasoning", view: view("hm") });
+    state = applyDelta(state, 2, { itemId: "m-1-thinking-1", baseRevision: 0, kind: "reasoning", view: view("hmm, ok") });
+    expect(state.items.filter((i) => i.provisional)).toHaveLength(1);
+
+    state = applyItemEvent(state, 2, item(2, 1, { id: "m-1-thinking-1", kind: "reasoning", turnId: "t1", view: view("hmm, ok") }));
+    expect(ids(state)).toEqual(["item-1", "m-1-thinking-1"]);
+    expect(state.items[1]).toMatchObject({ kind: "reasoning", revision: 1 });
+    expect(state.items[1]?.provisional).toBeUndefined();
+    expect(state.items[1]?.streaming).toBeUndefined();
+  });
+
+  it("falls back to inference when the kind is unspecified: text becomes a reply and a bare title is ignored", () => {
+    let state = snapshot(1, [user()]);
+    state = applyDelta(state, 1, { itemId: "a", baseRevision: 0, kind: "unspecified", view: view("reply") });
+    state = applyDelta(state, 2, { itemId: "b", baseRevision: 0, kind: "unspecified", view: { ...view("x"), title: "t" } });
+    expect(state.items.map((i) => [i.id, i.kind])).toEqual([
+      ["item-1", "user_message"],
+      ["a", "assistant_message"],
+    ]);
   });
 });

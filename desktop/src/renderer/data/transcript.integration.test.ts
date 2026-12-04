@@ -4,7 +4,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { type TranscriptPageRequest, TranscriptPageResponseSchema } from "../../gen/fugue/transcript/v1/transcript_pb";
+import { TranscriptKind, type TranscriptPageRequest, TranscriptPageResponseSchema } from "../../gen/fugue/transcript/v1/transcript_pb";
 import { until } from "../../testing/harness";
 import { entryFromProto } from "./mappers";
 import { queryKeys } from "./queryKeys";
@@ -366,6 +366,32 @@ describe("transcript item detail", () => {
 });
 
 describe("provisional delta streaming", () => {
+  it("streams a reasoning delta as a provisional reasoning item and replaces it on record (FUG-177)", async () => {
+    const host = transcriptHost(() => range(1, 2));
+    const layer = await startDataLayer({ transcript: host.impl });
+    layer.feeds.initial = snapshotFor("s1", 2);
+    layer.data.watchTranscript("s1");
+    await until(() => stateOf(layer)?.newestLoaded === true);
+
+    layer.feeds.push(transcriptDeltaTopic("s1"), eventMessage(1, "transcript.delta", deltaEvent("m-1-thinking-1", 0, "weighing", TranscriptKind.REASONING)));
+    await until(() => stateOf(layer)?.items.find((i) => i.id === "m-1-thinking-1")?.streaming?.text === "weighing");
+    expect(stateOf(layer)?.items.find((i) => i.id === "m-1-thinking-1")).toMatchObject({ kind: "reasoning", provisional: true });
+
+    layer.feeds.push(
+      transcriptTopic("s1"),
+      eventMessage(
+        3,
+        "transcript.item",
+        itemEvent({ id: "m-1-thinking-1", sequence: 3, revision: 1, kind: TranscriptKind.REASONING, text: "weighing options" }),
+      ),
+    );
+    await until(() => stateOf(layer)?.items.find((i) => i.id === "m-1-thinking-1")?.provisional === undefined);
+    const rows = (stateOf(layer)?.items ?? []).filter((i) => i.id === "m-1-thinking-1");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "reasoning", view: { text: "weighing options" } });
+    expect(rows[0]?.streaming).toBeUndefined();
+  });
+
   it("streams deltas before the item is recorded, replaces the provisional item on record, and cleans up on resync/turn end", async () => {
     const host = transcriptHost(() => range(1, 2));
     const layer = await startDataLayer({ transcript: host.impl });

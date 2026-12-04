@@ -329,28 +329,26 @@ func (n *Normalizer) normalizeCommandModeItem(itemType string, raw json.RawMessa
 }
 
 // normalizeDeltaOrUnknown accumulates every delta the completed item needs and
-// streams only assistant text, under the id the item is recorded with.
-// Reasoning, command and file output, and plan deltas do not stream: the
+// streams assistant text and reasoning, under the id and kind the item is
+// recorded with. Command and file output and plan deltas do not stream: the
 // renderer shows them from the recorded item.
 func (n *Normalizer) normalizeDeltaOrUnknown(frame *Frame) Observation {
 	switch frame.Method {
-	case MethodAgentMessageDelta, MethodCommandOutputDelta, MethodFileChangeOutputDelta:
+	case MethodAgentMessageDelta, MethodCommandOutputDelta, MethodFileChangeOutputDelta,
+		MethodReasoningSummaryDelta, MethodReasoningTextDelta:
 		var d DeltaNotification
 		if json.Unmarshal(frame.Params, &d) != nil || d.ItemID == "" {
 			return n.unsupported(n.lineRef(), frame.Method)
 		}
 		n.deltas[d.ItemID] += d.Delta
-		if frame.Method != MethodAgentMessageDelta {
+		switch frame.Method {
+		case MethodAgentMessageDelta:
+			return Observation{Partial: &Partial{ItemID: d.ItemID, Kind: transcript.AssistantMessage, Text: n.deltas[d.ItemID]}}
+		case MethodReasoningSummaryDelta, MethodReasoningTextDelta:
+			return Observation{Partial: &Partial{ItemID: d.ItemID, Kind: transcript.Reasoning, Text: n.deltas[d.ItemID]}}
+		default:
 			return Observation{}
 		}
-		return Observation{Partial: &Partial{ItemID: d.ItemID, Text: n.deltas[d.ItemID]}}
-	case MethodReasoningSummaryDelta, MethodReasoningTextDelta:
-		var d DeltaNotification
-		if json.Unmarshal(frame.Params, &d) != nil || d.ItemID == "" {
-			return n.unsupported(n.lineRef(), frame.Method)
-		}
-		n.deltas[d.ItemID] += d.Delta
-		return Observation{}
 	case MethodPlanDelta:
 		return Observation{}
 	default:

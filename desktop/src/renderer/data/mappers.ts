@@ -147,7 +147,7 @@ export function stateFromProto(state: TranscriptStateEvent): TranscriptStateVM {
 }
 
 export function deltaFromProto(delta: TranscriptDelta): TranscriptDeltaVM {
-  return { itemId: delta.itemId, baseRevision: num(delta.baseRevision), view: viewFromProto(delta.view) };
+  return { itemId: delta.itemId, baseRevision: num(delta.baseRevision), kind: kindName(delta.kind), view: viewFromProto(delta.view) };
 }
 
 const optionFromProto = (o: Option): InteractionOptionVM => ({ id: o.id, label: o.label, description: o.description });

@@ -17,13 +17,17 @@ type (
 	Delta struct {
 		ItemID       string
 		BaseRevision uint64
-		View         View
+		// Kind is the recorded item's kind, so a client need not infer it from
+		// the view (transcript §5 v0.6).
+		Kind Kind
+		View View
 	}
 	// DeltaSink receives only ephemeral, latest-for-key item views.
 	DeltaSink   interface{ Publish(context.Context, *Delta) }
 	pendingView struct {
 		baseRevision uint64
 		kind         ViewKind
+		itemKind     Kind
 		content      string
 	}
 	// DeltaCoalescer publishes at most 30 item views per second for one session.
@@ -47,7 +51,7 @@ func NewDeltaCoalescer(ctx context.Context, c clock.Clock, sink DeltaSink, redac
 }
 
 // Update replaces an item's pending full content; completion uses a separate durable path.
-func (d *DeltaCoalescer) Update(id string, baseRevision uint64, kind ViewKind, content string) {
+func (d *DeltaCoalescer) Update(id string, baseRevision uint64, kind ViewKind, itemKind Kind, content string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closing || baseRevision < d.completed[id] {
@@ -56,7 +60,7 @@ func (d *DeltaCoalescer) Update(id string, baseRevision uint64, kind ViewKind, c
 	if _, ok := d.pending[id]; !ok {
 		d.order = append(d.order, id)
 	}
-	d.pending[id] = pendingView{baseRevision: baseRevision, kind: kind, content: content}
+	d.pending[id] = pendingView{baseRevision: baseRevision, kind: kind, itemKind: itemKind, content: content}
 	select {
 	case d.wake <- struct{}{}:
 	default:
@@ -151,7 +155,7 @@ func (d *DeltaCoalescer) run(ctx context.Context, c clock.Clock, sink DeltaSink,
 		if !ok {
 			continue
 		}
-		sink.Publish(ctx, &Delta{ItemID: id, BaseRevision: v.baseRevision, View: BuildView(v.kind, v.content, redactor)})
+		sink.Publish(ctx, &Delta{ItemID: id, BaseRevision: v.baseRevision, Kind: v.itemKind, View: BuildView(v.kind, v.content, redactor)})
 		last = c.Now()
 		first = false
 	}

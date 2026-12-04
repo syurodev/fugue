@@ -22,14 +22,15 @@ type Init struct {
 	SlashCommands  []string
 }
 
-// Partial is the live state of one assistant text item, exposed as data so the
+// Partial is the live state of one assistant text or reasoning item, exposed as data so the
 // session actor wires it to the transcript delta topic (transcript §5). ItemID
 // is the id the item is recorded with and Text is everything streamed so far:
 // adapters accumulate because only they know which fragments belong to one
-// item and when that item is recorded. Reasoning, tool input and tool output
-// do not stream.
+// item and when that item is recorded. Tool input and tool output do not
+// stream. Kind is the kind the item is recorded with (assistant_message or reasoning).
 type Partial struct {
 	ItemID string
+	Kind   transcript.Kind
 	Text   string
 }
 

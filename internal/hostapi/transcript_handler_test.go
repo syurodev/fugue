@@ -154,22 +154,23 @@ func TestTranscriptStateTopicEventMapsTypedAppPayload(t *testing.T) {
 func TestTranscriptDeltaTopicPayloadsMatchRPCViewMapping(t *testing.T) {
 	t.Parallel()
 	var delta app.TranscriptTopicDelta
-	if err := json.Unmarshal([]byte(`{"item_id":"item-7","base_revision":3,"view":{"text":"redacted display","truncated":true,"cut_at":16,"omitted_bytes":8,"files":[{"Header":"change.go","Added":3,"Removed":1}]}}`), &delta); err != nil {
+	if err := json.Unmarshal([]byte(`{"item_id":"item-7","base_revision":3,"kind":"reasoning","view":{"text":"redacted display","truncated":true,"cut_at":16,"omitted_bytes":8,"files":[{"Header":"change.go","Added":3,"Removed":1}]}}`), &delta); err != nil {
 		t.Fatal(err)
 	}
 	wantView := protoTranscriptEntry(&app.TranscriptEntry{View: delta.View}).View
 	mapped := decodeDeltaTopicEvent(t, app.TopicTranscriptDelta+"session", marshalTopicPayload(t, delta))
-	wantDelta := &transcriptv1.TranscriptDelta{ItemId: delta.ItemID, BaseRevision: delta.BaseRevision, View: wantView}
+	wantDelta := &transcriptv1.TranscriptDelta{ItemId: delta.ItemID, BaseRevision: delta.BaseRevision, Kind: transcriptv1.TranscriptKind_TRANSCRIPT_KIND_REASONING, View: wantView}
 	if !proto.Equal(mapped, wantDelta) {
 		t.Fatalf("mapped delta = %+v; want RPC view mapping %+v", &mapped, wantDelta)
 	}
 
 	var snapshot app.TranscriptDeltaSnapshot
-	if err := json.Unmarshal([]byte(`{"content_locked":false,"items":[{"item_id":"item-7","base_revision":3,"view":{"text":"redacted display","truncated":true,"cut_at":16,"omitted_bytes":8,"files":[{"Header":"change.go","Added":3,"Removed":1}]}}]}`), &snapshot); err != nil {
+	if err := json.Unmarshal([]byte(`{"content_locked":false,"items":[{"item_id":"item-7","base_revision":3,"kind":"reasoning","view":{"text":"redacted display","truncated":true,"cut_at":16,"omitted_bytes":8,"files":[{"Header":"change.go","Added":3,"Removed":1}]}}]}`), &snapshot); err != nil {
 		t.Fatal(err)
 	}
 	mappedSnapshot := decodeDeltaSnapshotTopic(t, app.TopicTranscriptDelta+"session", marshalTopicPayload(t, snapshot))
-	if len(mappedSnapshot.Items) != 1 || !proto.Equal(mappedSnapshot.Items[0].View, wantView) {
+	if len(mappedSnapshot.Items) != 1 || !proto.Equal(mappedSnapshot.Items[0].View, wantView) ||
+		mappedSnapshot.Items[0].Kind != transcriptv1.TranscriptKind_TRANSCRIPT_KIND_REASONING {
 		t.Fatalf("mapped delta snapshot = %+v; want RPC view mapping %+v", &mappedSnapshot, wantView)
 	}
 }

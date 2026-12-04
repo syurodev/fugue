@@ -53,7 +53,7 @@ func (n *Normalizer) recordBlock(msg wireMessage, block *wireBlock, env *envelop
 		return []transcript.Item{n.textItem(msg, block, transcript.AssistantMessage,
 			transcript.AssistantMessageMetadata{ModelID: msg.Model},
 			transcript.AssistantMessageContent{Text: block.Text})}, nil
-	case "thinking":
+	case contentTypeThinking:
 		return []transcript.Item{n.textItem(msg, block, transcript.Reasoning,
 			transcript.ReasoningMetadata{Status: "plain"},
 			transcript.ReasoningContent{Text: block.Thinking})}, nil

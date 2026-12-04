@@ -98,10 +98,10 @@ export interface PreviewHost {
   setSessionState(sessionId: string, state: string): void;
   /** A session is gone: ListSessions stops listing it and the topic answers with a fresh snapshot. */
   removeSession(sessionId: string): void;
-  /** Shows `text` as the streaming view of the item, as a delta does. */
-  streamInto(session: string, itemId: string, text: string, baseRevision?: number): void;
-  /** Records a completed assistant message item on `transcript:<session>`. */
-  recordItem(session: string, init: { itemId: string; turnId?: string; text: string }): void;
+  /** Shows `text` as the streaming view of the item, as a delta does; `kind` is the item kind the host sends (absent: unspecified, an older host). */
+  streamInto(session: string, itemId: string, text: string, baseRevision?: number, kind?: PreviewItemKind): void;
+  /** Records a completed assistant message (or reasoning) item on `transcript:<session>`. */
+  recordItem(session: string, init: { itemId: string; turnId?: string; text: string; kind?: PreviewItemKind; durationMillis?: number }): void;
   /** The newest sequence the scenario holds. */
   readonly lastSequence: number;
   /** The vault is locked from outside the app (the host, another window): `getStatus` answers `locked` and the `vault` topic speaks. */
@@ -109,6 +109,14 @@ export interface PreviewHost {
   /** Pushes an event on a topic that carries no payload the app reads, such as `workspaces`. */
   emit(topic: string, type: string): void;
 }
+
+/** The item kinds a preview scenario streams or records. */
+export type PreviewItemKind = "assistant_message" | "reasoning";
+
+const PREVIEW_KINDS: Readonly<Record<PreviewItemKind, TranscriptKind>> = {
+  assistant_message: TranscriptKind.ASSISTANT_MESSAGE,
+  reasoning: TranscriptKind.REASONING,
+};
 
 const INCARNATION = "preview-1";
 
@@ -412,8 +420,16 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
     emit(topic, type) {
       publish(topic, create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type, payload: new Uint8Array() } } }));
     },
-    streamInto(session, itemId, text, baseRevision = 1) {
-      const delta = toBinary(TranscriptDeltaSchema, create(TranscriptDeltaSchema, { itemId, baseRevision: BigInt(baseRevision), view: { text } }));
+    streamInto(session, itemId, text, baseRevision = 1, kind) {
+      const delta = toBinary(
+        TranscriptDeltaSchema,
+        create(TranscriptDeltaSchema, {
+          itemId,
+          baseRevision: BigInt(baseRevision),
+          kind: kind ? PREVIEW_KINDS[kind] : TranscriptKind.UNSPECIFIED,
+          view: { text },
+        }),
+      );
       const message = create(SubscribeResponseSchema, {
         kind: { case: "event", value: { sequence: BigInt(++nextDeltaSeq), type: "transcript.delta", payload: delta } },
       });
@@ -426,9 +442,10 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         create(TranscriptItemEventSchema, {
           itemId: init.itemId,
           turnId: init.turnId ?? "t2",
-          kind: TranscriptKind.ASSISTANT_MESSAGE,
+          kind: PREVIEW_KINDS[init.kind ?? "assistant_message"],
           sequence: seq,
           revision: 1n,
+          metadata: init.durationMillis ? { durationMillis: BigInt(init.durationMillis) } : undefined,
           view: { text: init.text },
         }),
       );

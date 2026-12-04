@@ -19,6 +19,7 @@ import (
 const (
 	roleUser                = "user"
 	contentTypeText         = "text"
+	contentTypeThinking     = "thinking"
 	controlRequestFrame     = "control_request"
 	controlInterrupt        = "interrupt"
 	controlInitialize       = "initialize"

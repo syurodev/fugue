@@ -66,14 +66,14 @@ func (n *Normalizer) chunkPayload(kind transcript.Kind, text string) (transcript
 	return transcript.AssistantMessageMetadata{ModelID: n.model}, transcript.AssistantMessageContent{Text: text}
 }
 
-// attachPartial streams assistant text only, with the item's accumulated text
-// under the id the item is recorded with. Reasoning does not stream and user
+// attachPartial streams assistant text and reasoning, with the item's
+// accumulated text under the id and kind the item is recorded with. User
 // echoes are never partial.
 func (n *Normalizer) attachPartial(obs *Observation, kind transcript.Kind, itemID, full string) {
-	if kind != transcript.AssistantMessage {
+	if kind != transcript.AssistantMessage && kind != transcript.Reasoning {
 		return
 	}
-	obs.Partial = &Partial{ItemID: itemID, Text: full}
+	obs.Partial = &Partial{ItemID: itemID, Kind: kind, Text: full}
 }
 
 func (n *Normalizer) normalizeToolCall(wire *UpdateWire) Observation {

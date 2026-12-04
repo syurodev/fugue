@@ -309,3 +309,15 @@ exists on `main` (`V-05`).
   (refusal fallback shows alt text and a short path, paths reach the host as written), `desktop/src/shared/allowlist.test.ts`
   (`ReadLocalImage` at the workspace read cap), `desktop/src/main/appProtocol.test.ts` and `hardening.test.ts` (`blob:` only in
   `img-src`), `desktop/e2e/session-local-images.spec.ts` (golden shots, light and dark).
+
+## FUG-177 Reasoning streams live evidence
+
+- `TR-E09` (`transcript §5` v0.6, `host-api` v0.34): adapters Claude `TestStreamPartialAccumulatesTextUnderTheRecordedItemID`,
+  `TestStreamPartialStreamsThinkingAsReasoningUnderTheRecordedItemID` (tool input never streams in the first), Codex
+  `TestStreamPartialAccumulatesAgentMessageText`, `TestStreamPartialAccumulatesReasoningUnderTheRecordedItemID`, agy
+  `TestStreamPartialAccumulatesAssistantText`, `TestStreamPartialAccumulatesThoughtsAsReasoning`; the delta carries the kind
+  `TestActorStreamsAccumulatedPartialUnderTheRecordedItemID`, `TestDeltaCoalescerCapsAt30PerSecondAndKeepsLatest`; Host API
+  `TestTranscriptDeltaTopicPayloadsMatchRPCViewMapping`; renderer vitest `transcriptModel.test.ts` (`provisional reasoning from
+  the delta kind (FUG-177)`), `transcript.integration.test.ts`; Playwright `session-transcript.spec.ts` (`FUG-177`, goldens
+  `reasoning-streaming-light-100`, `reasoning-streaming-dark-100`). Registry row pending: the `TR-E` count in
+  `internal/arch/verification_test.go` is 8 and that file is a gate file.
