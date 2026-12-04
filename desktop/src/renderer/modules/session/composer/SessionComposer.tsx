@@ -4,6 +4,7 @@ import {
   NO_CAPABILITY_VM,
   useInterruptSession,
   useSendPrompt,
+  useSessionCommands,
   useSetSessionMode,
   useTranscript,
   useVendorProbes,
@@ -13,10 +14,12 @@ import {
 } from "../../../data";
 import { isStopped, lockedComposerText } from "../stoppedSession";
 import { useDraftText } from "../viewStore";
+import { slashQuery } from "./commandMenuModel";
 import { permissionChip, permissionOptions } from "./draftModel";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
+import { useSlashMenu } from "./useSlashMenu";
 
 const STREAMING_STATES: ReadonlySet<string> = new Set(["running", "awaiting_approval"]);
 
@@ -40,6 +43,13 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const vendor = session?.vendor ?? "claude";
   const capability = probes.data?.find((p) => p.vendor === vendor)?.capability ?? NO_CAPABILITY_VM;
   const mode = permissionChip(capability, session?.permissionMode ?? "", session?.pendingPermissionMode ?? "", true);
+  // A stopped session has no actor to ask; the menu asks the host only while the prompt is a bare command.
+  const commands = useSessionCommands(
+    closed ? "" : sessionId,
+    { vendor: session?.vendor, workspaceId: session?.workspaceId ?? "", rootName: session?.rootName ?? "" },
+    slashQuery(text) !== undefined,
+  );
+  const slash = useSlashMenu({ text, setText, commands, draft: false, disabled: closed });
   const error = send.error?.message ?? setMode.error?.message ?? interrupt.error?.message;
 
   const submit = (value: string) => {
@@ -57,7 +67,12 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       disabled={closed}
       error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
+      menuSlot={slash.menuSlot}
+      textAria={slash.textAria}
+      onComposingChange={slash.onComposingChange}
       onTextKeyDown={(event) => {
+        slash.onTextKeyDown(event);
+        if (event.defaultPrevented) return;
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
         const step = stepHistory(prompts, history, event.key, event.currentTarget.value, event.nativeEvent.isComposing);
         if (step.text === undefined) return;

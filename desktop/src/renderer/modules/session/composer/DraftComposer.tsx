@@ -4,6 +4,7 @@ import {
   type DraftSendError,
   NO_CAPABILITY_VM,
   useDraftSend,
+  useSeenCommands,
   useVendorModels,
   useVendorProbes,
   useVendorSessions,
@@ -17,6 +18,7 @@ import { type DraftChoice, defaultChoice, permissionChip, permissionOptions, rec
 import { failureText } from "./failureText";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
+import { useSlashMenu } from "./useSlashMenu";
 
 export interface DraftComposerProps {
   /** Opened from a workspace in the sidebar: the workspace is locked. */
@@ -59,6 +61,10 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   const capability = probes.data?.find((p) => p.vendor === choice.vendor)?.capability ?? NO_CAPABILITY_VM;
   const mode = permissionChip(capability, choice.permissionMode, "", false);
 
+  // Draft panes make no ListCommands call: they use the last list a session of the same vendor, workspace and root read.
+  const seen = useSeenCommands(choice.vendor, workspaceId, choice.rootName);
+  const slash = useSlashMenu({ text, setText, commands: seen, draft: true });
+
   const patch = (change: Partial<DraftChoice>) => setOverrides((prev) => ({ ...prev, ...change }));
 
   const submit = (value: string) => {
@@ -86,6 +92,10 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       sendDisabled={workspaceId === ""}
       error={failure ? failureText(failure) : undefined}
       placeholder="Message Fugue, / for commands"
+      menuSlot={slash.menuSlot}
+      textAria={slash.textAria}
+      onTextKeyDown={slash.onTextKeyDown}
+      onComposingChange={slash.onComposingChange}
       chipsSlot={
         <>
           <ModelChip

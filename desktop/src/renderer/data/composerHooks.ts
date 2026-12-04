@@ -1,12 +1,13 @@
 // Hooks for the composer and the session list: vendors, models, workspaces,
 // vendor sessions, and the draft session's send.
 
-import { type UseMutationResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { skipToken, type UseMutationResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DraftSender } from "./composerActions";
 import type {
   DraftSendError,
   DraftStartInput,
+  SessionCommandsVM,
   VendorId,
   VendorModelsVM,
   VendorProbeVM,
@@ -74,6 +75,44 @@ export function useVendorModels(vendor: VendorId, accountId: string, open: boole
     refetch: () => void q.refetch(),
     refresh: () => void client.fetchQuery({ queryKey: key, queryFn: () => data.composer.listVendorModels(vendor, accountId, true), staleTime: 0 }),
   };
+}
+
+/** Where a session's command list came from: draft panes look it up by this triple. */
+export interface CommandOrigin {
+  readonly vendor: VendorId | undefined;
+  readonly workspaceId: string;
+  readonly rootName: string;
+}
+
+/**
+ * The command list of one running session. It is read once and kept; a change of the session list marks it
+ * stale, and it is read again only when `wanted` (the menu is asking) finds it stale. Every list read is also
+ * remembered under its (vendor, workspace, root) for draft panes. Disabled while `sessionId` is empty.
+ */
+export function useSessionCommands(sessionId: string, origin: CommandOrigin, wanted: boolean): SessionCommandsVM | undefined {
+  const data = useHostData();
+  const client = useQueryClient();
+  const { vendor, workspaceId, rootName } = origin;
+  const q = useQuery({
+    queryKey: queryKeys.sessionCommands(sessionId),
+    queryFn: sessionId === "" ? skipToken : () => data.composer.listCommands(sessionId),
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnMount: false,
+  });
+  const list = q.data;
+  useEffect(() => {
+    if (list && vendor) client.setQueryData(queryKeys.seenCommands(vendor, workspaceId, rootName), list);
+  }, [client, list, vendor, workspaceId, rootName]);
+  const { isStale, isFetching, isError, refetch } = q;
+  useEffect(() => {
+    if (wanted && list !== undefined && isStale && !isFetching && !isError) void refetch();
+  }, [wanted, list, isStale, isFetching, isError, refetch]);
+  return list;
+}
+
+/** The last command list seen for a (vendor, workspace, root), or undefined. It makes no RPC. */
+export function useSeenCommands(vendor: VendorId, workspaceId: string, rootName: string): SessionCommandsVM | undefined {
+  return useQuery<SessionCommandsVM>({ queryKey: queryKeys.seenCommands(vendor, workspaceId, rootName), queryFn: skipToken }).data;
 }
 
 export interface DraftSendState {

@@ -80,6 +80,7 @@ describe("allowlist", () => {
       `/fugue.vendors.v1.VendorService/Send unary ${VENDOR_INPUT_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/Interrupt unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/SetSessionMode unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/ListCommands unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ResumeSession unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/CloseSession unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/ListTeams unary ${TASKS_REQUEST_MAX_BYTES}`,

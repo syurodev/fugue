@@ -5,10 +5,19 @@ import { type Client, Code, ConnectError } from "@connectrpc/connect";
 import type { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
 import type { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { publicCodeOf } from "../rpc/errorDetails";
-import { modelsFromProto, probeFromProto, vendorEnumOf, vendorSessionFromProto, workspaceFromProto, workspaceSummaryFromProto } from "./composerMappers";
+import {
+  commandsFromProto,
+  modelsFromProto,
+  probeFromProto,
+  vendorEnumOf,
+  vendorSessionFromProto,
+  workspaceFromProto,
+  workspaceSummaryFromProto,
+} from "./composerMappers";
 import {
   DraftSendError,
   type DraftStartInput,
+  type SessionCommandsVM,
   type VendorId,
   type VendorModelsVM,
   type VendorProbeVM,
@@ -21,6 +30,7 @@ export interface ComposerActions {
   probeVendors(): Promise<readonly VendorProbeVM[]>;
   listSessions(): Promise<readonly VendorSessionVM[]>;
   listVendorModels(vendor: VendorId, accountId: string, refresh: boolean): Promise<VendorModelsVM>;
+  listCommands(sessionId: string): Promise<SessionCommandsVM>;
   listWorkspaces(): Promise<readonly WorkspaceSummaryVM[]>;
   getWorkspace(id: string): Promise<WorkspaceVM | undefined>;
   /** Sends a prompt into a running session with its own command id. */
@@ -68,6 +78,9 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
     },
     async listVendorModels(vendor, accountId, refresh) {
       return modelsFromProto(await vendors.listVendorModels({ vendor: vendorEnumOf(vendor), accountId, refresh }));
+    },
+    async listCommands(sessionId) {
+      return commandsFromProto(await vendors.listCommands({ sessionId }));
     },
     async listWorkspaces() {
       return (await workspaces.listWorkspaces({})).workspaces.map(workspaceSummaryFromProto);

@@ -126,6 +126,8 @@ export function createHostData({
   readCursorStorage,
   onDecodeError,
 }: HostDataOptions): HostData {
+  // A list a draft pane may need long after the session pane that read it is closed.
+  queryClient.setQueryDefaults(queryKeys.seenCommandsAll, { gcTime: Number.POSITIVE_INFINITY });
   const store = createLiveStore();
   const refreshAccounts = () => void queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
   const refreshPending = () => void queryClient.invalidateQueries({ queryKey: queryKeys.pendingInteractions });
@@ -135,7 +137,11 @@ export function createHostData({
   const vendorsClient = createClient(VendorService, transport);
   const composer = createComposerActions({ vendors: vendorsClient, workspaces: createClient(WorkspaceService, transport) });
   const vault = createVaultActions({ vault: createClient(VaultService, transport), secrets: createClient(SecretService, transport) });
-  const refreshSessions = () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
+  const refreshSessions = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions });
+    // A session change may carry a new command list. Mark it stale without asking: the menu asks when it opens.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.sessionCommandsAll, refetchType: "none" });
+  };
   const failure = createFailureActions({
     vendors: vendorsClient,
     tasks: createClient(TaskService, transport),

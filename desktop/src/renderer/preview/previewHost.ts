@@ -30,6 +30,7 @@ import {
   VaultStatusSchema,
 } from "../../gen/fugue/vault/v1/vault_pb";
 import {
+  ListCommandsResponseSchema,
   ListSessionsResponseSchema,
   ListVendorModelsResponseSchema,
   ProbeVendorsResponseSchema,
@@ -87,6 +88,8 @@ class Channel {
 export interface PreviewHost {
   readonly data: HostData;
   readonly starts: () => number;
+  /** How many ListCommands calls the host has answered. */
+  readonly commandCalls: () => number;
   /** The sessions the host lists now. */
   readonly sessions: () => readonly VendorSession[];
   /** A session appears: ListSessions lists it and `vendor-sessions` reports it. */
@@ -125,6 +128,7 @@ function merged<T extends object>(base: Partial<T>, over: Partial<T> | undefined
 export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
   const channels = new Map<string, Set<Channel>>();
   let starts = 0;
+  let commandCalls = 0;
   const sessions: VendorSession[] = scenario.sessions.map((s) => create(VendorSessionSchema, s as never));
   let sessionSeq = 1;
   const publish = (topic: string, message: SubscribeResponse) => {
@@ -274,6 +278,23 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
             { vendor: Vendor.AGY, outcome: "not_installed", login: "unknown", capability: { effort: false, modelList: false } },
           ],
         }),
+      listCommands: () => {
+        commandCalls++;
+        return create(ListCommandsResponseSchema, {
+          commandsRevision: 7n,
+          groups: [
+            { name: "vendor", vendorCommands: ["compact", "review", "swarm", "init", "recompile"].map((name) => ({ name })) },
+            {
+              name: "fugue",
+              fugueCommands: [
+                { name: "/fugue:team", available: false, owner: "F11.2" },
+                { name: "/fugue:solo", available: false, owner: "F11.2" },
+                { name: "/fugue:account", available: true, owner: "F9.10" },
+              ],
+            },
+          ],
+        });
+      },
       listSessions: () => create(ListSessionsResponseSchema, { sessions: [...sessions] }),
       listVendorModels: (req) => {
         if (req.vendor === Vendor.CLAUDE)
@@ -363,6 +384,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
   return {
     data,
     starts: () => starts,
+    commandCalls: () => commandCalls,
     sessions: () => sessions,
     addSession(init) {
       const session = create(VendorSessionSchema, init);

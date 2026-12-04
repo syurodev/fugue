@@ -3,6 +3,7 @@
 
 import {
   type Capability,
+  type ListCommandsResponse,
   type ListVendorModelsResponse,
   PermissionModeSwitch,
   type Vendor,
@@ -13,6 +14,7 @@ import {
 import type { Workspace, WorkspaceSummary } from "../../gen/fugue/workspace/v1/workspace_pb";
 import {
   NO_CAPABILITY_VM,
+  type SessionCommandsVM,
   type PermissionModeSwitch as SwitchName,
   type VendorCapabilityVM,
   type VendorId,
@@ -100,6 +102,16 @@ export function modelsFromProto(r: ListVendorModelsResponse): VendorModelsVM {
     models: r.models.map((m) => ({ id: m.id, label: m.label, isDefault: m.isDefault })),
     unavailableReason: r.unavailableReason,
     refreshing: r.refreshing,
+  };
+}
+
+const bare = (name: string): string => (name.startsWith("/") ? name.slice(1) : name);
+
+export function commandsFromProto(r: ListCommandsResponse): SessionCommandsVM {
+  return {
+    revision: Number(r.commandsRevision),
+    vendor: r.groups.flatMap((g) => g.vendorCommands.map((c) => bare(c.name))),
+    fugue: r.groups.flatMap((g) => g.fugueCommands.map((c) => ({ name: bare(c.name), available: c.available, owner: c.owner }))),
   };
 }
 
