@@ -26,7 +26,12 @@ func (n *Normalizer) normalizeItem(frame *Frame, completed bool) Observation {
 	if json.Unmarshal(notif.Item, &hdr) != nil || hdr.ID == "" || hdr.Type == "" {
 		return n.unsupported(n.lineRef(), frame.Method)
 	}
-	return n.dispatchItemByType(&hdr, notif.Item, n.resolveTurnID(notif.TurnID), frame.Method, completed)
+	obs := n.dispatchItemByType(&hdr, notif.Item, n.resolveTurnID(notif.TurnID), frame.Method, completed)
+	if completed {
+		// The completed item has consumed its accumulated deltas.
+		delete(n.deltas, hdr.ID)
+	}
+	return obs
 }
 
 func (n *Normalizer) dispatchItemByType(
@@ -323,58 +328,33 @@ func (n *Normalizer) normalizeCommandModeItem(itemType string, raw json.RawMessa
 	)
 }
 
+// normalizeDeltaOrUnknown accumulates every delta the completed item needs and
+// streams only assistant text, under the id the item is recorded with.
+// Reasoning, command and file output, and plan deltas do not stream: the
+// renderer shows them from the recorded item.
 func (n *Normalizer) normalizeDeltaOrUnknown(frame *Frame) Observation {
 	switch frame.Method {
-	case MethodAgentMessageDelta, MethodCommandOutputDelta, MethodFileChangeOutputDelta, MethodPlanDelta:
+	case MethodAgentMessageDelta, MethodCommandOutputDelta, MethodFileChangeOutputDelta:
 		var d DeltaNotification
 		if json.Unmarshal(frame.Params, &d) != nil || d.ItemID == "" {
 			return n.unsupported(n.lineRef(), frame.Method)
 		}
 		n.deltas[d.ItemID] += d.Delta
-		blockType, deltaType := mapDeltaKind(frame.Method)
-		return Observation{Partial: &Partial{
-			MessageID: d.ItemID,
-			BlockType: blockType,
-			DeltaType: deltaType,
-			Fragment:  d.Delta,
-		}}
-	case MethodReasoningSummaryDelta:
-		var d ReasoningSummaryDeltaNotification
+		if frame.Method != MethodAgentMessageDelta {
+			return Observation{}
+		}
+		return Observation{Partial: &Partial{ItemID: d.ItemID, Text: n.deltas[d.ItemID]}}
+	case MethodReasoningSummaryDelta, MethodReasoningTextDelta:
+		var d DeltaNotification
 		if json.Unmarshal(frame.Params, &d) != nil || d.ItemID == "" {
 			return n.unsupported(n.lineRef(), frame.Method)
 		}
 		n.deltas[d.ItemID] += d.Delta
-		return Observation{Partial: &Partial{
-			MessageID: d.ItemID,
-			BlockType: "thinking",
-			DeltaType: "thinking_delta",
-			Fragment:  d.Delta,
-		}}
-	case MethodReasoningTextDelta:
-		var d ReasoningTextDeltaNotification
-		if json.Unmarshal(frame.Params, &d) != nil || d.ItemID == "" {
-			return n.unsupported(n.lineRef(), frame.Method)
-		}
-		n.deltas[d.ItemID] += d.Delta
-		return Observation{Partial: &Partial{
-			MessageID: d.ItemID,
-			BlockType: "thinking",
-			DeltaType: "thinking_delta",
-			Fragment:  d.Delta,
-		}}
+		return Observation{}
+	case MethodPlanDelta:
+		return Observation{}
 	default:
 		return n.unsupported(n.lineRef(), frame.Method)
-	}
-}
-
-func mapDeltaKind(method string) (blockType, deltaType string) {
-	switch method {
-	case MethodAgentMessageDelta:
-		return "text", "text_delta"
-	case MethodPlanDelta:
-		return "plan", "plan_delta"
-	default:
-		return "tool_use", "output_delta"
 	}
 }
 

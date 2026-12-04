@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -62,21 +63,32 @@ type unsupportedNotice struct {
 	count int
 }
 
+// streamBlock is one streaming text block: the id its item will be recorded
+// with and the text accumulated so far.
+type streamBlock struct {
+	id   string
+	text strings.Builder
+}
+
 // Normalizer is one session's stream state. The actor calls BeginTurn with the
 // turn id it minted before sending the user line; events attach to the active
 // turn and the result event closes it.
 type Normalizer struct {
-	mu                 sync.Mutex
-	logger             *slog.Logger
-	session            string
-	turn               string
-	prevTurn           string
-	vendorTurn         string
-	sendTurns          map[string]string
-	steerTurns         map[string]string
-	turnFinished       map[string]bool
-	items              map[string]*transcript.Item
-	msgCounts          map[string]int
+	mu           sync.Mutex
+	logger       *slog.Logger
+	session      string
+	turn         string
+	prevTurn     string
+	vendorTurn   string
+	sendTurns    map[string]string
+	steerTurns   map[string]string
+	turnFinished map[string]bool
+	items        map[string]*transcript.Item
+	msgCounts    map[string]int
+	// streams and streamOrdinals hold live text accumulation for the message
+	// being streamed; they are dropped at block stop, message stop and turn end.
+	streams            map[string]*streamBlock
+	streamOrdinals     map[string]int
 	unsupportedNotices map[string]*unsupportedNotice
 	init               *Init
 	nested             int
@@ -110,6 +122,8 @@ func NewNormalizerWithLogger(sessionID string, logger *slog.Logger) *Normalizer 
 		turnFinished:       map[string]bool{},
 		items:              map[string]*transcript.Item{},
 		msgCounts:          map[string]int{},
+		streams:            map[string]*streamBlock{},
+		streamOrdinals:     map[string]int{},
 		unsupportedNotices: map[string]*unsupportedNotice{},
 	}
 }

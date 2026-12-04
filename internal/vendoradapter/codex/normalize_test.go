@@ -96,7 +96,7 @@ func assertReasoningRevisions(t *testing.T, n *Normalizer) {
 		t.Fatalf("reasoning start = %+v", rStart)
 	}
 	rDelta := feed(t, n, `{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"th-1","turnId":"t-1","itemId":"rs-1","delta":"thinking step","summaryIndex":0}}`)
-	if rDelta.Partial == nil || rDelta.Partial.Fragment != "thinking step" {
+	if rDelta.Partial != nil {
 		t.Fatalf("reasoning delta = %+v", rDelta.Partial)
 	}
 	rDone := feed(t, n, `{"method":"item/completed","params":{"threadId":"th-1","turnId":"t-1","item":{"type":"reasoning","id":"rs-1","summary":["thinking step"],"content":[]}}}`)

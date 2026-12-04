@@ -147,7 +147,7 @@ func (a *vendorSessionActor) persistObservedUpdates(ctx context.Context, updates
 
 func (a *vendorSessionActor) publishPartial(partial *vendor.Partial) {
 	if partial != nil && a.manager.deps.Vault.Snapshot().State == vault.StateUnlocked {
-		a.manager.deps.Transcripts.StreamItem(a.info.ID, partial.MessageID, 0, transcript.ViewText, partial.Fragment)
+		a.manager.deps.Transcripts.StreamItem(a.info.ID, partial.ItemID, 0, transcript.ViewText, partial.Text)
 	}
 }
 

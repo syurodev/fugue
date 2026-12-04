@@ -65,6 +65,13 @@ func (n *Normalizer) recordBlock(msg wireMessage, block *wireBlock, env *envelop
 	}
 }
 
+// textItemID is the id of a message's nth text or thinking item. The stream
+// path computes the same id before the item is recorded, so the live row and
+// the stored item are one row.
+func textItemID(msgID, blockType string, ordinal int) string {
+	return msgID + "-" + blockType + "-" + strconv.Itoa(ordinal)
+}
+
 // textItem mints the per-message text/thinking item with a stable counter id.
 func (n *Normalizer) textItem(msg wireMessage, block *wireBlock, kind transcript.Kind,
 	metadata transcript.Metadata, content transcript.Content,
@@ -72,7 +79,7 @@ func (n *Normalizer) textItem(msg wireMessage, block *wireBlock, kind transcript
 	key := msg.ID + ":" + block.Type
 	n.msgCounts[key]++
 	return transcript.Item{
-		ID:        msg.ID + "-" + block.Type + "-" + strconv.Itoa(n.msgCounts[key]),
+		ID:        textItemID(msg.ID, block.Type, n.msgCounts[key]),
 		SessionID: n.session,
 		TurnID:    n.currentTurnID(),
 		Kind:      kind,
