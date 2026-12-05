@@ -88,7 +88,7 @@ export function NoticeRow({ item }: { readonly item: TranscriptItemVM }) {
   return <Banner kind={kind} message={formatNoticeMessage(item)} />;
 }
 
-/** Items this view has no card for yet (team proposal, task link, turn diff): one quiet line naming the kind. */
+/** Items this view has no card for yet (team proposal, task link): one quiet line naming the kind. */
 export function QuietRow({ item }: { readonly item: TranscriptItemVM }) {
   const view = displayView(item);
   const text = view.title || view.text.split("\n")[0] || "";

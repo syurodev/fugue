@@ -29,6 +29,19 @@ describe("rows of a transcript", () => {
     expect(buildRows([item({ id: "q", kind: "quota", sequence: 1 }), item({ id: "u", kind: "usage", sequence: 2 })])).toEqual([]);
   });
 
+  it("drops a turn diff with no changed files and keeps one with edits as a quiet row (FUG-196)", () => {
+    const empty = item({ id: "td0", kind: "turn_diff", sequence: 1, meta: { status: "complete" } });
+    const edited = item({
+      id: "td1",
+      kind: "turn_diff",
+      sequence: 2,
+      meta: { filesModified: 2, linesAdded: 5, status: "complete" },
+      view: { files: [{ header: "modified a.ts", added: 3, removed: 2 }] },
+    });
+    expect(buildRows([empty])).toEqual([]);
+    expect(buildRows([edited])).toMatchObject([{ type: "other", key: "td1", item: { id: "td1" } }]);
+  });
+
   it("folds only runs of four or more of one kind and never folds a row that waits for the user", () => {
     const three = groupEntries([tool(1, "Read"), tool(2, "Read"), tool(3, "Read")]);
     expect(three.map((e) => e.type)).toEqual(["item", "item", "item"]);

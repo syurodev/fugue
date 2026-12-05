@@ -71,7 +71,8 @@ function RowObject({ spec }: { readonly spec: RowSpec }): ReactNode {
   }
 }
 
-function DiffStat({ added, removed }: { readonly added: number; readonly removed: number }) {
+/** "+12 −5" in the shared line-count style; nothing when the file or turn changed no lines. */
+export function DiffStat({ added, removed }: { readonly added: number; readonly removed: number }) {
   if (added === 0 && removed === 0) return null;
   return (
     <span className="kit-tabular shrink-0 font-mono text-code-small">

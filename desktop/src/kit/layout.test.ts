@@ -99,6 +99,29 @@ describe("SlotContainer layout and scroll modes", () => {
     expect(virtualHtml).not.toContain("base-ui-disable-scrollbar");
   });
 
+  it("renders the banner as its own shrink-0 flex row above the body with spacing below it (FUG-196)", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        SlotContainer,
+        {
+          layout: "centered",
+          scroll: "virtual",
+          chrome: chromeFor("Session"),
+          banner: createElement("div", { "data-testid": "slot-banner-content" }, "Session closed"),
+        },
+        createElement("div", { "data-part": "virtual-list" }, "Rows"),
+      ),
+    );
+    const bannerAt = html.indexOf('data-part="slot-banner"');
+    const bodyAt = html.indexOf('data-part="slot-body"');
+    // The banner is a sibling rendered before the body, never inside the scroll container's subtree.
+    expect(bannerAt).toBeGreaterThanOrEqual(0);
+    expect(bodyAt).toBeGreaterThan(bannerAt);
+    expect(html.indexOf("slot-banner-content")).toBeLessThan(bodyAt);
+    // `shrink-0` keeps the row's height, and the padding under the banner keeps scrolled content clear of it.
+    expect(html).toMatch(/data-part="slot-banner" class="[^"]*\bshrink-0\b[^"]*\bpt-3\b[^"]*\bpb-3\b[^"]*"/);
+  });
+
   it("renders loading, error with Retry, and empty shared states", () => {
     const loadingHtml = renderToStaticMarkup(createElement(SlotContainer, { chrome: chromeFor("S"), loading: true }, "Hidden"));
     expect(loadingHtml).toContain('role="status"');

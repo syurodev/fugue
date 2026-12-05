@@ -1,5 +1,22 @@
+import { createRouterTransport } from "@connectrpc/connect";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { createHostData, type HostDataOptions, HostDataProvider } from "../../data";
+import { StoppedSessionBanner } from "./StoppedSessionBanner";
 import { isStopped, lockedComposerText, stoppedSessionNotice } from "./stoppedSession";
+
+const NOOP_MANAGER = {
+  addTopic: () => undefined,
+  onTopicUpdate: () => () => undefined,
+  onStateChange: () => () => undefined,
+  forgetCursors: () => undefined,
+} as unknown as HostDataOptions["manager"];
+
+/** A data layer over an empty host, so the banner's action hooks have a home in a static render. */
+function createTestHostData() {
+  return createHostData({ transport: createRouterTransport(() => {}), manager: NOOP_MANAGER });
+}
 
 describe("stoppedSessionNotice (FUG-170)", () => {
   it.each([
@@ -62,5 +79,33 @@ describe("composer lock (FUG-170)", () => {
     ["", "Start a new session above"],
   ])("follows resume_block %j when it cannot", (resumeBlock, said) => {
     expect(lockedComposerText(false, resumeBlock)).toContain(said);
+  });
+});
+
+describe("StoppedSessionBanner markup (FUG-196)", () => {
+  const renderBanner = (session: Parameters<typeof StoppedSessionBanner>[0]["session"]) =>
+    renderToStaticMarkup(
+      createElement(HostDataProvider, { data: createTestHostData() }, createElement(StoppedSessionBanner, { session, onNewSession: () => undefined })),
+    );
+
+  it("draws one bordered warning card with its own surface, never transparent over content", () => {
+    const html = renderBanner({ sessionId: "s1", state: "closed", closeReason: "vendor_exit", resumable: false, resumeBlock: "no_handle" });
+    expect(html).toContain('data-testid="stopped-session-banner"');
+    expect(html).toContain('data-testid="stopped-session-reason"');
+    expect(html).toContain("The vendor process exited on its own.");
+    expect(html).toMatch(/border-status-warning/);
+    expect(html).toMatch(/bg-tone-warning-bg/);
+    expect(html).not.toContain("absolute");
+    expect(html).not.toContain("-mt-");
+  });
+
+  it("offers Resume only when the host says the session can resume, and Close only for a detached one", () => {
+    const resumable = renderBanner({ sessionId: "s1", state: "closed", closeReason: "user_request", resumable: true, resumeBlock: "" });
+    expect(resumable).toContain('data-testid="stopped-resume-btn"');
+    expect(resumable).toContain('data-testid="stopped-new-session-btn"');
+    expect(resumable).not.toContain('data-testid="stopped-close-btn"');
+
+    const detached = renderBanner({ sessionId: "s1", state: "detached", closeReason: "", resumable: true, resumeBlock: "" });
+    expect(detached).toContain('data-testid="stopped-close-btn"');
   });
 });

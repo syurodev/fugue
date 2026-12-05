@@ -6,6 +6,7 @@ import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
 import { isHookNotice } from "./hookModel";
 import { formatDuration, inspectRow, type RowVerb, summaryLabel } from "./rowSpec";
+import { isEmptyTurnDiff } from "./turnDiffModel";
 
 const WORK_KINDS: ReadonlySet<string> = new Set(["tool_call", "file_change", "subagent", "command"]);
 
@@ -53,6 +54,11 @@ export function buildRows(items: readonly TranscriptItemVM[]): TranscriptRow[] {
         break;
       case "usage":
       case "quota":
+        break;
+      case "turn_diff":
+        // The host records one item per turn, also for a turn that changed no files; that one shows nothing.
+        if (isEmptyTurnDiff(item)) break;
+        rows.push({ type: "other", key: item.id, item });
         break;
       default:
         rows.push({ type: "other", key: item.id, item });
