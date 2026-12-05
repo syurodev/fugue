@@ -24,6 +24,14 @@ describe("ApprovalCard relayed vendor approval", () => {
     expect(html).not.toContain("risk");
   });
 
+  it("names the fields the preview hides on the toggle", () => {
+    const toggle = (hiddenFieldCount: number) =>
+      renderToStaticMarkup(createElement(ApprovalFullInput, { input: RAW, open: false, onToggle: () => undefined, hiddenFieldCount }));
+    expect(toggle(0)).toContain("Show full<");
+    expect(toggle(1)).toContain("Show full (+1 field)");
+    expect(toggle(2)).toContain("Show full (+2 fields)");
+  });
+
   it("reveals the complete raw input when opened", () => {
     const closed = renderToStaticMarkup(createElement(ApprovalFullInput, { input: RAW, open: false, onToggle: () => undefined }));
     const open = renderToStaticMarkup(createElement(ApprovalFullInput, { input: RAW, open: true, onToggle: () => undefined }));

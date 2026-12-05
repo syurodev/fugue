@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -20,6 +21,8 @@ func TestApproveDisplayInputPicksCommandOrFilePathOnly(t *testing.T) {
 		{"non string command", `{"command":["ls"]}`, `{"command":["ls"]}`},
 		{"not an object", `["a"]`, `["a"]`},
 		{"scalar", `7`, `7`},
+		{"key case differs", `{"Command":"echo fake"}`, `{"Command":"echo fake"}`},
+		{"upper case file path", `{"FILE_PATH":"/fake"}`, `{"FILE_PATH":"/fake"}`},
 		{"malformed", `{"command":`, `{"command":`},
 	}
 	for _, tc := range cases {
@@ -50,5 +53,41 @@ func TestBuildApproveSpecLabelsTheToolAndKeepsTheInputVerbatim(t *testing.T) {
 	}
 	if !json.Valid([]byte(spec.Detail)) {
 		t.Fatal("detail must stay valid JSON")
+	}
+}
+
+func TestParseApproveArgsRejectsAToolNameThatCouldSpoofTheHeader(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"too long":    strings.Repeat("a", approveMaxToolNameBytes+1),
+		"newline":     "Bash\nEdit",
+		"carriage":    "Bash\rEdit",
+		"nul":         "Bash\u0000",
+		"escape":      "Bash\u001b[2J",
+		"rlo":         "Bash\u202eEdit",
+		"lre":         "\u202aBash",
+		"isolate":     "Bash\u2066",
+		"pop isolate": "Bash\u2069",
+		"lrm":         "Bash\u200e",
+		"rlm":         "Bash\u200f",
+	}
+	for name, tool := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args, err := json.Marshal(map[string]string{"tool_name": tool, "tool_use_id": "tu-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := parseApproveArgs(args); err == nil {
+				t.Fatalf("parseApproveArgs accepted tool_name %q", tool)
+			}
+		})
+	}
+	okName := strings.Repeat("a", approveMaxToolNameBytes)
+	if _, err := parseApproveArgs([]byte(`{"tool_name":"` + okName + `","tool_use_id":"tu-1"}`)); err != nil {
+		t.Fatalf("parseApproveArgs rejected a %d byte tool_name: %v", approveMaxToolNameBytes, err)
+	}
+	if _, err := parseApproveArgs([]byte(`{"tool_name":"mcp__srv__tool-é","tool_use_id":"tu-1"}`)); err != nil {
+		t.Fatalf("parseApproveArgs rejected an ordinary tool name: %v", err)
 	}
 }

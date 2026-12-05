@@ -15,6 +15,8 @@ export interface ApprovalCardProps {
   commandPreview?: string;
   /** The verbatim input behind `commandPreview`, revealed by "Show full". */
   fullInput?: string;
+  /** Fields of `fullInput` that `commandPreview` does not show. */
+  hiddenFieldCount?: number;
   language?: string;
   risk?: ApprovalRisk;
   title?: string;
@@ -49,12 +51,23 @@ const RISK_META: Record<ApprovalRisk, { status: StatusKind; label: string }> = {
 };
 
 /** The collapsible verbatim input behind a shortened preview; closed until the user asks. */
-export function ApprovalFullInput({ input, open, onToggle }: { input: string; open: boolean; onToggle: () => void }) {
+export function ApprovalFullInput({
+  input,
+  open,
+  onToggle,
+  hiddenFieldCount = 0,
+}: {
+  input: string;
+  open: boolean;
+  onToggle: () => void;
+  /** Fields of the input the preview leaves out; named on the toggle so they are not a surprise. */
+  hiddenFieldCount?: number;
+}) {
   return (
     <div data-part="approval-full-input" className="flex flex-col gap-xs">
       <div>
         <Button size="xs" variant="ghost" aria-expanded={open} onClick={onToggle}>
-          {open ? "Hide full" : "Show full"}
+          {open ? "Hide full" : hiddenFieldCount > 0 ? `Show full (+${hiddenFieldCount} ${hiddenFieldCount === 1 ? "field" : "fields"})` : "Show full"}
         </Button>
       </div>
       {open ? (
@@ -74,6 +87,7 @@ export function ApprovalCard({
   summary,
   commandPreview,
   fullInput,
+  hiddenFieldCount,
   language = "sh",
   risk,
   title = "Approval required",
@@ -104,7 +118,8 @@ export function ApprovalCard({
   const resolvedRiskStatus: StatusKind | undefined = riskStatus ?? baseRiskMeta?.status ?? (riskLabel ? "warning" : undefined);
   const resolvedRiskText = riskLabel ?? baseRiskMeta?.label;
   const isDanger = risk === "high" || resolvedRiskStatus === "danger";
-  const [showFull, setShowFull] = useState(false);
+  // Keyed by the input, so a card reused for another approval starts closed.
+  const [openInput, setOpenInput] = useState<string | undefined>();
   const hasDefaultActions = Boolean(onDeny || onAllowSession || onAllow);
 
   return (
@@ -159,7 +174,14 @@ export function ApprovalCard({
 
       {commandPreview ? <CodeBlock language={language} code={commandPreview} showLineNumbers={false} /> : null}
 
-      {commandPreview && fullInput ? <ApprovalFullInput input={fullInput} open={showFull} onToggle={() => setShowFull((open) => !open)} /> : null}
+      {commandPreview && fullInput ? (
+        <ApprovalFullInput
+          input={fullInput}
+          open={openInput === fullInput}
+          hiddenFieldCount={hiddenFieldCount}
+          onToggle={() => setOpenInput((current) => (current === fullInput ? undefined : fullInput))}
+        />
+      ) : null}
 
       {body}
 

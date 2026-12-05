@@ -70,6 +70,9 @@ func parseApproveArgs(args []byte) (*parsedApproveArgs, error) {
 	if !utf8.ValidString(req.ToolName) || !utf8.ValidString(req.ToolUseID) {
 		return nil, errcode.New(errcode.InvalidArgument, "approve fields must be valid UTF-8")
 	}
+	if !displaySafeToolName(req.ToolName) {
+		return nil, errcode.New(errcode.InvalidArgument, "approve tool_name is too long or has control characters")
+	}
 	trimmed := bytes.TrimSpace(req.Input)
 	if len(trimmed) == 0 {
 		trimmed = []byte("{}")
@@ -97,20 +100,6 @@ func approveArgsDigest(toolName, compactInput string) [sha256.Size]byte {
 	var digest [sha256.Size]byte
 	copy(digest[:], h.Sum(nil))
 	return digest
-}
-
-func formatApproveSummary(toolName, compactInput string) string {
-	raw := toolName + ": " + compactInput
-	if len(raw) <= interaction.MaxSummaryBytes {
-		return raw
-	}
-	const marker = "… [truncated, full input in detail]"
-	limit := interaction.MaxSummaryBytes - len(marker)
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(raw[cut]) {
-		cut--
-	}
-	return raw[:cut] + marker
 }
 
 func formatApproveResult(allow bool, compactInput, note string) (FugueToolResult, error) {
