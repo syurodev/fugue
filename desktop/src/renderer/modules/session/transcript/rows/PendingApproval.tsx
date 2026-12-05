@@ -1,5 +1,5 @@
 import { ApprovalCard, type ApprovalRisk, Button } from "../../../../../kit";
-import { type PendingInteractionVM, resolveCardConfirmAnswers, useAnswerInteraction } from "../../../../data";
+import { type PendingInteractionVM, relayedInputPreview, resolveCardConfirmAnswers, useAnswerInteraction } from "../../../../data";
 import { useSessionContext } from "../SessionContext";
 
 const RISK: Readonly<Record<string, ApprovalRisk>> = { read: "low", write: "medium", destructive: "high", external: "high" };
@@ -19,6 +19,7 @@ export function PendingApproval({ request }: { readonly request: PendingInteract
     answer.mutate({ requestId: request.requestId, incarnation: request.incarnation, outcome, ...(optionId ? { optionId } : {}) });
   const actions = resolveCardConfirmAnswers(request);
   const allow = actions.allow;
+  const preview = request.detail ? relayedInputPreview(request.detail) : undefined;
 
   if (request.kind !== "confirm") {
     return (
@@ -35,8 +36,9 @@ export function PendingApproval({ request }: { readonly request: PendingInteract
       <ApprovalCard
         toolName={request.tool}
         summary={request.summary}
-        commandPreview={request.detail || request.body || undefined}
-        risk={RISK[request.risk] ?? "medium"}
+        commandPreview={preview ?? (request.detail || request.body || undefined)}
+        fullInput={preview ? request.detail : undefined}
+        risk={RISK[request.risk]}
         busy={answer.isPending}
         onAllow={allow ? () => respond(allow.outcome, allow.optionId) : undefined}
         onAllowSession={actions.allowSession && offers.has(ALLOWED_SESSION) ? () => respond(ALLOWED_SESSION) : undefined}

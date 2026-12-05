@@ -1,4 +1,4 @@
-export { ApprovalCard, type ApprovalCardProps, type ApprovalRisk } from "./ApprovalCard";
+export { ApprovalCard, type ApprovalCardProps, ApprovalFullInput, type ApprovalRisk } from "./ApprovalCard";
 export { AppShell, type AppShellProps } from "./AppShell";
 export { Avatar, AvatarBadge, AvatarFallback } from "./avatar";
 export { Badge, type BadgeProps, type BadgeVariant, Chip, type ChipProps } from "./Badge";

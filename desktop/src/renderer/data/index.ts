@@ -125,6 +125,7 @@ export {
 } from "./preferencesModel";
 export * from "./proposalModel";
 export type { CursorStorage, ReadPositions } from "./readCursors";
+export { relayedInputPreview } from "./relayedPreview";
 export * from "./teamChannelModel";
 export * from "./teamFollowUpModel";
 export * from "./teamGraphModel";

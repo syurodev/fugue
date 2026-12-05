@@ -197,7 +197,7 @@ func buildApproveSpec(sessionID, turnID, opID string, req *parsedApproveArgs) *i
 	return &interaction.Spec{
 		OperationID: opID,
 		Kind:        interaction.KindConfirm,
-		Summary:     formatApproveSummary(req.toolName, req.compactInput),
+		Summary:     formatApproveSummary(req.toolName, approveDisplayInput(req.compactInput)),
 		Detail:      req.compactInput,
 		Relayed:     true,
 		Options: []interaction.Option{
@@ -208,6 +208,7 @@ func buildApproveSpec(sessionID, turnID, opID string, req *parsedApproveArgs) *i
 			SessionID:       sessionID,
 			TurnID:          turnID,
 			VendorRequestID: req.toolUseID,
+			ToolName:        req.toolName,
 		},
 	}
 }

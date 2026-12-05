@@ -1,9 +1,10 @@
 import { ShieldAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { CodeBlock } from "./CodeBlock";
 import { cn } from "./cn";
+import { ScrollArea } from "./ScrollArea";
 import type { StatusKind } from "./tokens";
 
 export type ApprovalRisk = "low" | "medium" | "high";
@@ -12,6 +13,8 @@ export interface ApprovalCardProps {
   toolName: string;
   summary: string;
   commandPreview?: string;
+  /** The verbatim input behind `commandPreview`, revealed by "Show full". */
+  fullInput?: string;
   language?: string;
   risk?: ApprovalRisk;
   title?: string;
@@ -45,6 +48,24 @@ const RISK_META: Record<ApprovalRisk, { status: StatusKind; label: string }> = {
   high: { status: "danger", label: "high risk" },
 };
 
+/** The collapsible verbatim input behind a shortened preview; closed until the user asks. */
+export function ApprovalFullInput({ input, open, onToggle }: { input: string; open: boolean; onToggle: () => void }) {
+  return (
+    <div data-part="approval-full-input" className="flex flex-col gap-xs">
+      <div>
+        <Button size="xs" variant="ghost" aria-expanded={open} onClick={onToggle}>
+          {open ? "Hide full" : "Show full"}
+        </Button>
+      </div>
+      {open ? (
+        <ScrollArea orientation="both" className="max-h-48 rounded-md border border-border-subtle bg-surface-tinted p-md">
+          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-code-small text-fg">{input}</pre>
+        </ScrollArea>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Approval and interaction card with risk/env badges, command or detail preview, and action buttons.
  */
@@ -52,6 +73,7 @@ export function ApprovalCard({
   toolName,
   summary,
   commandPreview,
+  fullInput,
   language = "sh",
   risk,
   title = "Approval required",
@@ -82,6 +104,7 @@ export function ApprovalCard({
   const resolvedRiskStatus: StatusKind | undefined = riskStatus ?? baseRiskMeta?.status ?? (riskLabel ? "warning" : undefined);
   const resolvedRiskText = riskLabel ?? baseRiskMeta?.label;
   const isDanger = risk === "high" || resolvedRiskStatus === "danger";
+  const [showFull, setShowFull] = useState(false);
   const hasDefaultActions = Boolean(onDeny || onAllowSession || onAllow);
 
   return (
@@ -135,6 +158,8 @@ export function ApprovalCard({
       {summary ? <p className="m-0 whitespace-pre-wrap break-words text-body text-fg-muted">{summary}</p> : null}
 
       {commandPreview ? <CodeBlock language={language} code={commandPreview} showLineNumbers={false} /> : null}
+
+      {commandPreview && fullInput ? <ApprovalFullInput input={fullInput} open={showFull} onToggle={() => setShowFull((open) => !open)} /> : null}
 
       {body}
 
