@@ -14,12 +14,20 @@ const KNOWN: Readonly<Record<string, string>> = {
   rate_limited: "Rate limit reached. Wait a moment, then send again.",
   "host.unavailable": "The host is not reachable.",
   "draft.busy": "A send is already in progress.",
+  "workspace.not_found": "This workspace no longer exists. Pick another workspace in the Workspace chip, then send again.",
+  "workspace.config_invalid": "This workspace's configuration is invalid. Fix it in Workspace settings, then send again.",
+  "workspace.root_invalid": "The selected source folder is not part of this workspace. Pick one of its folders in the Workspace chip, then send again.",
+  "workspace.root_missing": "The selected source folder is missing on disk. Add a source folder in Workspace settings, then send again.",
+  "vendor.invalid_profile": "The vendor rejected this draft's model or effort. Pick them again in the Model chip, then send again.",
+  "vendor.invalid_mode": "This permission mode is not allowed for the vendor. Pick another in the Permission chip, then send again.",
 };
 
 /**
  * The reason shown above the composer. Maps strictly from the host's public
- * error code; never leaks raw host/transport `rawMessage` to the DOM.
+ * error code; never leaks raw host/transport `rawMessage` to the DOM. The
+ * fallback blames the draft, not the connection: only `host.unavailable` is
+ * about reachability.
  */
 export function failureText(error: DraftSendError): string {
-  return KNOWN[error.code] ?? "The host refused the request. Check the connection and try again.";
+  return KNOWN[error.code] ?? "The host refused this request. Check the draft's settings, then try again.";
 }

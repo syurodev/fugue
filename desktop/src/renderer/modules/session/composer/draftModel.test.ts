@@ -5,6 +5,7 @@ import {
   buildModelMenu,
   type DraftChoice,
   defaultChoice,
+  draftSendGuard,
   modelChipLabel,
   permissionChip,
   permissionOptions,
@@ -282,5 +283,46 @@ describe("seedOverrides (FUG-170)", () => {
     expect(seedOverrides({ vendor: "claude", model: "", effort: "", rootName: "" })).toEqual({ vendor: "claude", model: "", effort: "" });
     expect(seedOverrides({ vendor: "nobody", model: "x", effort: "", rootName: "main" })).toEqual({});
     expect(seedOverrides(undefined)).toEqual({});
+  });
+});
+
+describe("draft send guard (FUG-191)", () => {
+  const ws = (roots: WorkspaceVM["roots"]): WorkspaceVM => ({ id: "ws1", name: "Fugue", roots });
+
+  it("blocks nothing while the workspace is loading or absent", () => {
+    expect(draftSendGuard(undefined, "")).toEqual({ blocked: false, hint: null });
+  });
+
+  it("blocks a workspace with no source folder and tells the user to add one in Workspace settings", () => {
+    expect(draftSendGuard(ws([]), "")).toEqual({
+      blocked: true,
+      hint: "This workspace has no source folder. Add one in Workspace settings before starting a session.",
+    });
+  });
+
+  it("blocks a workspace whose only root is missing on disk", () => {
+    const guard = draftSendGuard(ws([{ name: "gone", missing: true }]), "");
+    expect(guard.blocked).toBe(true);
+    expect(guard.hint).toContain("no source folder");
+  });
+
+  it("passes when the draft selects one of the usable roots, skipping a missing one", () => {
+    expect(draftSendGuard(WS, "docs")).toEqual({ blocked: false, hint: null });
+    expect(
+      draftSendGuard(
+        ws([
+          { name: "main", missing: false },
+          { name: "gone", missing: true },
+        ]),
+        "main",
+      ).blocked,
+    ).toBe(false);
+  });
+
+  it("blocks when the selected root is not one of the usable roots and says to pick one", () => {
+    const guard = draftSendGuard(WS, "gone");
+    expect(guard.blocked).toBe(true);
+    expect(guard.hint).toContain("Pick one of its folders in the Workspace chip");
+    expect(draftSendGuard(WS, "").hint).toContain("Pick one of its folders in the Workspace chip");
   });
 });

@@ -14,7 +14,16 @@ import {
   type VendorId,
 } from "../../../data";
 import type { DraftSeed } from "../../../slot";
-import { type DraftChoice, defaultChoice, permissionChip, permissionOptions, recentModels, seedOverrides, type VendorMenuInput } from "./draftModel";
+import {
+  type DraftChoice,
+  defaultChoice,
+  draftSendGuard,
+  permissionChip,
+  permissionOptions,
+  recentModels,
+  seedOverrides,
+  type VendorMenuInput,
+} from "./draftModel";
 import { failureText } from "./failureText";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
@@ -47,6 +56,7 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   const workspace = useWorkspace(workspaceId);
   const base = useMemo(() => defaultChoice(workspaceId, workspace.data, sessions.data ?? []), [workspaceId, workspace.data, sessions.data]);
   const choice: DraftChoice = { ...base, ...overrides, workspaceId };
+  const guard = draftSendGuard(workspace.data, choice.rootName);
 
   const claude = useVendorModels("claude", "", menuOpen);
   const codex = useVendorModels("codex", "", menuOpen);
@@ -89,8 +99,8 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       onSubmit={submit}
       autoFocus
       sending={send.isSending}
-      sendDisabled={workspaceId === ""}
-      error={failure ? failureText(failure) : undefined}
+      sendDisabled={workspaceId === "" || guard.blocked}
+      error={guard.hint ?? (failure ? failureText(failure) : undefined)}
       placeholder="Message Fugue, / for commands"
       menuSlot={slash.menuSlot}
       textAria={slash.textAria}
