@@ -26,6 +26,7 @@ import {
   type AnswerInteractionInput,
   type InteractionOptionVM,
   type PendingInteractionVM,
+  relayedCardPreview,
   resolveConfirmActions,
   type SecretMetaVM,
   type SessionSummaryVM,
@@ -192,11 +193,14 @@ export function InboxCard({
     );
   };
 
+  const preview = item.detail ? relayedCardPreview(item.detail, "") : undefined;
+  const hasPreview = preview?.fullInput !== undefined;
+
   const renderBody = () => (
     <div className="flex min-w-0 flex-col gap-md">
       {item.body ? <p className="m-0 whitespace-pre-wrap break-words text-body text-fg">{item.body}</p> : null}
 
-      {item.detail ? (
+      {item.detail && !hasPreview ? (
         <div data-part="inbox-detail" className="flex flex-col gap-xs">
           <span className="text-caption text-fg-muted">Full detail</span>
           <ScrollArea orientation="both" className="max-h-48 rounded-md border border-border-subtle bg-surface-tinted p-md">
@@ -430,6 +434,10 @@ export function InboxCard({
         </Button>
       }
       summary={item.summary}
+      commandPreview={hasPreview ? preview?.commandPreview : undefined}
+      fullInput={preview?.fullInput}
+      hiddenFieldCount={preview?.hiddenFieldCount}
+      language={preview?.language}
       body={renderBody()}
       errorBanner={
         failure ? (

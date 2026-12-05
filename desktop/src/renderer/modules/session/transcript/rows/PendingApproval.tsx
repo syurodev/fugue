@@ -1,8 +1,7 @@
-import { ApprovalCard, type ApprovalRisk, Button } from "../../../../../kit";
+import { ApprovalCard, Button } from "../../../../../kit";
 import { type PendingInteractionVM, resolveCardConfirmAnswers, useAnswerInteraction } from "../../../../data";
 import { useSessionContext } from "../SessionContext";
-
-const RISK: Readonly<Record<string, ApprovalRisk>> = { read: "low", write: "medium", destructive: "high", external: "high" };
+import { pendingApprovalViewProps } from "./pendingApprovalProps";
 
 const ALLOWED_SESSION = "allowed_session";
 const DENIED = "denied";
@@ -33,10 +32,7 @@ export function PendingApproval({ request }: { readonly request: PendingInteract
   return (
     <div className="flex flex-col gap-xs">
       <ApprovalCard
-        toolName={request.tool}
-        summary={request.summary}
-        commandPreview={request.detail || request.body || undefined}
-        risk={RISK[request.risk] ?? "medium"}
+        {...pendingApprovalViewProps(request)}
         busy={answer.isPending}
         onAllow={allow ? () => respond(allow.outcome, allow.optionId) : undefined}
         onAllowSession={actions.allowSession && offers.has(ALLOWED_SESSION) ? () => respond(ALLOWED_SESSION) : undefined}

@@ -305,8 +305,10 @@ func validateBinding(b *Binding) error {
 // validateRelayedBinding validates the vendor binding shape (vendor-runtime
 // VR-05): the session plus the vendor turn and request IDs. The native check
 // fields are absent because the vendor runtime owns the execution context.
+// ToolName is allowed as the vendor's own tool label for display; no policy
+// reads it on a relayed request.
 func validateRelayedBinding(b *Binding) error {
-	if b.InvocationID != "" || b.AttemptID != "" || b.CheckGeneration != 0 || b.ToolName != "" || b.ArgsDigest != "" {
+	if b.InvocationID != "" || b.AttemptID != "" || b.CheckGeneration != 0 || b.ArgsDigest != "" {
 		return errcode.New(errcode.InvalidArgument, "relayed binding must not carry native fields")
 	}
 	if b.SessionID == "" || b.TurnID == "" || b.VendorRequestID == "" {

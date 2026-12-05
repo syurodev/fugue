@@ -232,8 +232,8 @@ func (f *approveFixture) runVerbatimAllow(t *testing.T, sub *Subscription, allow
 	t.Helper()
 	ch := f.startApprove(t, "allow", "Bash", allowInput, "tu:allow:1")
 	prompt := awaitRequested(t, sub)
-	if !strings.Contains(prompt.Summary, "Bash") || !strings.Contains(prompt.Summary, `"echo hi"`) {
-		t.Fatalf("relayed allow summary = %q, want tool_name and input verbatim", prompt.Summary)
+	if prompt.Tool != toolLineTestName || prompt.Summary != "Bash: echo hi" || prompt.Detail != string(allowInput) {
+		t.Fatalf("relayed allow tool/summary/detail = %q/%q/%q, want Bash, the command and the verbatim input", prompt.Tool, prompt.Summary, prompt.Detail)
 	}
 	if prompt.GrantScopeLabel != "" || prompt.Risk != "" || prompt.EnvTag != "" {
 		t.Fatalf("relayed prompt carried Fugue policy metadata: %+v", prompt)

@@ -396,3 +396,38 @@ describe("resolveCardConfirmAnswers (FUG-178)", () => {
     expect(resolveCardConfirmAnswers(native)).toEqual({ allow: { outcome: "allowed_once" }, allowSession: true, deny: true });
   });
 });
+
+describe("relayed vendor approval card (FUG-182)", () => {
+  const renderCard = (item: PendingInteractionVM) =>
+    renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxCard, {
+          item,
+          secrets: [],
+          vaultUnlocked: true,
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+
+  it("shows the vendor tool and the command with no risk badge, and keeps the raw input behind Show full", () => {
+    const html = renderCard(
+      makeVM({ tool: "Bash", risk: "", envTag: "", detail: '{"command":"git push origin main","timeout":9000}', summary: "Bash: git push origin main" }),
+    );
+    expect(html).toContain("Bash");
+    expect(html).toContain("git push origin main");
+    expect(html).toContain("Show full");
+    expect(html).not.toContain("timeout");
+    expect(html).not.toContain("risk");
+  });
+
+  it("still shows the whole input when it has no command or path to extract", () => {
+    const html = renderCard(makeVM({ tool: "Grep", risk: "", detail: '{"pattern":"TODO"}' }));
+    expect(html).toContain("pattern");
+    expect(html).not.toContain("Show full");
+  });
+});
