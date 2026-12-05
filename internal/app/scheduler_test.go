@@ -210,11 +210,11 @@ func runTeamSubTasksGetLowerCPUWeight(t *testing.T, v *vault.Service) {
 	})
 	svc := &VendorService{sessions: m, adapters: map[string]vendor.Adapter{VendorClaude: ad}, tokens: newSessionTokens(nil)}
 	specSolo := &vendor.StartSpec{SessionID: "solo"}
-	if err := svc.spawn(specSolo, vendorSessionRole, func() error { _, err := ad.Start(t.Context(), specSolo); return err }); err != nil {
+	if err := svc.spawn(specSolo, &vendorstore.Session{ID: "solo", Role: vendorSessionRole}, func() error { _, err := ad.Start(t.Context(), specSolo); return err }); err != nil {
 		t.Fatal(err)
 	}
 	specTask := &vendor.StartSpec{SessionID: "member"}
-	if err := svc.spawn(specTask, string(vendorstore.RoleMember), func() error { _, err := ad.Start(t.Context(), specTask); return err }); err != nil {
+	if err := svc.spawn(specTask, &vendorstore.Session{ID: "member", Role: string(vendorstore.RoleMember)}, func() error { _, err := ad.Start(t.Context(), specTask); return err }); err != nil {
 		t.Fatal(err)
 	}
 	if ad.weights["solo"] != 0 || ad.weights["member"] != teamTaskCPUWeight {

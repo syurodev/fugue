@@ -362,14 +362,18 @@ func assertAutoWriteAndUserVerifyProvenance(t *testing.T) {
 	t.Helper()
 	f := newMemoryToolFixture(t, vendorstore.ApprovalAuto)
 	ctx := t.Context()
-	for _, tc := range []struct {
+	// Indexed, not ranged: the table row grew past the rangeValCopy budget
+	// when SessionBinding carried the minted identity (FUG-194).
+	writes := []struct {
 		binding SessionBinding
 		role    string
 		label   string
 	}{
 		{f.leadA, roleLead, "lead-note"},
 		{f.workerA, roleWorker, "worker-note"},
-	} {
+	}
+	for i := range writes {
+		tc := &writes[i]
 		res, err := f.tools.Call(ctx, tc.binding, memoryWriteToolName, []byte(`{"op":"add","kind":"note","label":"`+tc.label+`","summary":"Written by `+tc.role+`.","body":"Agent body for `+tc.role+`."}`))
 		if err != nil || res.IsError {
 			t.Fatalf("%s write = (%+v, %v)", tc.role, res, err)

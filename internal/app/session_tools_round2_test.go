@@ -221,7 +221,7 @@ func TestRejectedResumeKeepsLiveSessionToken(t *testing.T) {
 
 	capSpec := &vendor.StartSpec{SessionID: s1.ID, Cwd: t.TempDir()}
 	var capToken string
-	err = f.svc.spawn(capSpec, vendorSessionRole, func() error {
+	err = f.svc.spawn(capSpec, &vendorstore.Session{ID: s1.ID, Role: vendorSessionRole, Vendor: VendorClaude, WorkspaceID: s1.WorkspaceID}, func() error {
 		capToken = capSpec.SessionToken.Reveal()
 		return f.svc.sessions.Resume(t.Context(), s1.ID, capSpec)
 	})
@@ -233,7 +233,7 @@ func TestRejectedResumeKeepsLiveSessionToken(t *testing.T) {
 
 	failSpec := &vendor.StartSpec{SessionID: s1.ID, Cwd: t.TempDir()}
 	var failToken string
-	err = f.svc.spawn(failSpec, vendorSessionRole, func() error {
+	err = f.svc.spawn(failSpec, &vendorstore.Session{ID: s1.ID, Role: vendorSessionRole, Vendor: VendorClaude, WorkspaceID: s1.WorkspaceID}, func() error {
 		failToken = failSpec.SessionToken.Reveal()
 		return errSimulatedSpawn
 	})

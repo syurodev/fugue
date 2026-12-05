@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -118,18 +119,32 @@ func (s *SessionToolService) Instructions(ctx context.Context, binding SessionBi
 	if s.memory == nil {
 		return memoryInstructionsPreamble, nil
 	}
-	info, err := s.sessions.Snapshot(ctx, binding.SessionID)
+	workspaceID, err := s.bindingWorkspace(ctx, binding)
 	if err != nil {
-		return "", errcode.Wrap(errcode.FailedPrecondition, "read session workspace", err)
+		return "", err
 	}
-	if strings.TrimSpace(info.WorkspaceID) == "" {
+	if strings.TrimSpace(workspaceID) == "" {
 		return memoryInstructionsPreamble, nil
 	}
-	ov, err := s.memory.Overview(ctx, info.WorkspaceID)
+	ov, err := s.memory.Overview(ctx, workspaceID)
 	if err != nil {
 		return "", wrapMemoryStoreError(err)
 	}
 	return renderMemoryInstructions(&ov, s.random)
+}
+
+// bindingWorkspace returns the workspace the binding's session belongs to:
+// the one carried at mint time for an in-flight spawn (FUG-194), the
+// session record's for any other binding.
+func (s *SessionToolService) bindingWorkspace(ctx context.Context, binding SessionBinding) (string, error) {
+	if binding.WorkspaceID() != "" {
+		return binding.WorkspaceID(), nil
+	}
+	info, err := s.sessions.Snapshot(ctx, binding.SessionID)
+	if err != nil {
+		return "", errcode.Wrap(errcode.FailedPrecondition, "read session workspace", err)
+	}
+	return info.WorkspaceID, nil
 }
 
 func newSessionToolService(tokens *sessionTokens, tools []*FugueTool, sessions sessionRecords,
@@ -160,20 +175,30 @@ func (s *SessionToolService) Attach(token string) (SessionBinding, error) {
 // callBuiltinApprove serves the approve relay to the sessions that may see
 // it; every other session gets the same refusal an unknown tool gets.
 func (s *SessionToolService) callBuiltinApprove(ctx context.Context, binding SessionBinding, args []byte) (FugueToolResult, error) {
-	if !approveServed(s.sessionVendor(ctx, binding)) {
+	if !approveServed(s.bindingVendor(ctx, binding)) {
 		return FugueToolResult{}, errcode.New(errcode.NotFound, "the tool is not available to this session")
 	}
 	return s.callApprove(ctx, binding, args)
 }
 
-// sessionVendor reads the vendor of the binding's session; a snapshot that
-// fails has no vendor, which serves nothing vendor-specific.
+// sessionVendor reads the vendor of the binding's session from the store; a
+// snapshot that fails has no vendor, which serves nothing vendor-specific.
 func (s *SessionToolService) sessionVendor(ctx context.Context, binding SessionBinding) string {
 	info, err := s.sessions.Snapshot(ctx, binding.SessionID)
 	if err != nil {
 		return ""
 	}
 	return info.Vendor
+}
+
+// bindingVendor returns the vendor the binding's session runs on: the one
+// carried at mint time for an in-flight spawn (FUG-194), the session
+// record's for any other binding.
+func (s *SessionToolService) bindingVendor(ctx context.Context, binding SessionBinding) string {
+	if binding.Vendor() != "" {
+		return binding.Vendor()
+	}
+	return s.sessionVendor(ctx, binding)
 }
 
 // approveServed reports whether the binding's session sees the approve relay
@@ -192,9 +217,9 @@ func (s *SessionToolService) List(ctx context.Context, binding SessionBinding) (
 	if !s.tokens.live(binding) {
 		return nil, errSessionEnded()
 	}
-	info := s.lazySnapshot(ctx, binding.SessionID)
+	info := s.lazySnapshot(ctx, binding)
 	out := make([]FugueToolView, 0, len(s.tools)+1)
-	if approveServed(s.sessionVendor(ctx, binding)) {
+	if approveServed(s.bindingVendor(ctx, binding)) {
 		out = append(out, approveToolView())
 	}
 	for _, tool := range s.tools {
@@ -208,19 +233,39 @@ func (s *SessionToolService) List(ctx context.Context, binding SessionBinding) (
 }
 
 // lazySnapshot reads the session record at most once, and only when a tool's
-// Available gate asks for it.
-func (s *SessionToolService) lazySnapshot(ctx context.Context, sessionID string) func() (vendorstore.Session, bool) {
+// Available gate asks for it. Before commandCreate commits the row — the
+// startup handshake (FUG-194) — the identity the binding was minted with
+// stands in through bindingRecord.
+func (s *SessionToolService) lazySnapshot(ctx context.Context, binding SessionBinding) func() (vendorstore.Session, bool) {
 	var info *vendorstore.Session
 	return func() (vendorstore.Session, bool) {
 		if info == nil {
-			snapshot, err := s.sessions.Snapshot(ctx, sessionID)
-			if err != nil {
+			snapshot, ok := s.bindingRecord(ctx, binding)
+			if !ok {
 				return vendorstore.Session{}, false
 			}
 			info = &snapshot
 		}
 		return *info, true
 	}
+}
+
+// bindingRecord reads the binding's session record for the availability
+// gates. When the store does not hold the row yet and the binding carries
+// the identity it was minted with (FUG-194), that identity stands in, so a
+// gate that reads only the vendor or workspace answers during the startup
+// handshake; every other read failure fails the gate closed.
+func (s *SessionToolService) bindingRecord(ctx context.Context, binding SessionBinding) (vendorstore.Session, bool) {
+	info, err := s.sessions.Snapshot(ctx, binding.SessionID)
+	if err == nil {
+		return info, true
+	}
+	if !errors.Is(err, vendorstore.ErrSessionNotFound) || (binding.Vendor() == "" && binding.WorkspaceID() == "") {
+		return vendorstore.Session{}, false
+	}
+	return vendorstore.Session{
+		ID: binding.SessionID, Role: binding.Role, Vendor: binding.Vendor(), WorkspaceID: binding.WorkspaceID(),
+	}, true
 }
 
 // toolAvailable applies the tool's Available gate; a session that cannot be
@@ -409,8 +454,8 @@ func (s *SessionToolService) lookupTool(ctx context.Context, binding SessionBind
 		return nil, false
 	}
 	if tool.Available != nil {
-		info, err := s.sessions.Snapshot(ctx, binding.SessionID)
-		if err != nil || !tool.Available(ctx, info) {
+		info, ok := s.bindingRecord(ctx, binding)
+		if !ok || !tool.Available(ctx, info) {
 			return nil, false
 		}
 	}
