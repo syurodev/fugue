@@ -237,7 +237,9 @@ func (n *Normalizer) finishPrompt(stopReason string, usage *PromptUsage) Observa
 		usageData = UsageData{
 			InputTokens:  usage.InputTokens,
 			OutputTokens: usage.OutputTokens,
-			CacheTokens:  usage.CachedReadTokens,
+			// Same convention as the Claude adapter: cache reads plus writes.
+			CacheTokens:   usage.CachedReadTokens + usage.CachedWriteTokens,
+			ThoughtTokens: usage.ThoughtTokens,
 		}
 	}
 	return Observation{

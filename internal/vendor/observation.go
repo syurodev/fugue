@@ -39,7 +39,10 @@ type UsageData struct {
 	InputTokens  int64
 	OutputTokens int64
 	CacheTokens  int64
-	Cost         float64
+	// ThoughtTokens is the reasoning share the vendor reports separately;
+	// it is already inside OutputTokens, so it is never summed with it.
+	ThoughtTokens int64 `json:",omitempty"`
+	Cost          float64
 }
 
 // TurnEnd closes the active turn: outcome, failure code, usage and the

@@ -23,6 +23,12 @@ func (n *Normalizer) normalizeUpdate(wire *UpdateWire) Observation {
 		return n.normalizePlan(wire)
 	case UpdateAvailableCommands:
 		return n.normalizeAvailableCommands(wire)
+	case UpdateUsage, UpdateSessionInfo:
+		// usage_update is context-window fill, not vendor quota (OR-09 stays
+		// unknown), and session_info_update only carries a title; the
+		// Observation has no slot for either, so they are known and silent
+		// instead of an unsupported_event notice per update.
+		return Observation{}
 	default:
 		return n.unsupported(n.lineRef(), "acp:"+wire.SessionUpdate)
 	}

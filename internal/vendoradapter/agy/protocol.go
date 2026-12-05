@@ -266,11 +266,17 @@ type (
 		Prompt    []ContentBlock `json:"prompt"`
 	}
 
-	// PromptUsage holds token counts returned at prompt completion.
+	// PromptUsage holds the six token counts returned at prompt completion.
+	// ThoughtTokens is a subset of OutputTokens and TotalTokens is
+	// input + output + cached read (FUG-160 captures), so neither is added
+	// to a sum.
 	PromptUsage struct {
-		InputTokens      int64 `json:"inputTokens"`
-		OutputTokens     int64 `json:"outputTokens"`
-		CachedReadTokens int64 `json:"cachedReadTokens"`
+		InputTokens       int64 `json:"inputTokens"`
+		OutputTokens      int64 `json:"outputTokens"`
+		CachedReadTokens  int64 `json:"cachedReadTokens"`
+		CachedWriteTokens int64 `json:"cachedWriteTokens"`
+		ThoughtTokens     int64 `json:"thoughtTokens"`
+		TotalTokens       int64 `json:"totalTokens"`
 	}
 
 	// PromptResult is the response result of session/prompt.
