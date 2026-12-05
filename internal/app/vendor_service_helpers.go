@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -12,11 +13,70 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
+// The operation names of the vendor RPC boundary, shared by the refusal log
+// and the dedup canonical of each call.
+const (
+	vendorOpStart  = "start"
+	vendorOpResume = "resume"
+	vendorOpSend   = "send"
+	vendorOpSteer  = "steer"
+)
+
+// The refusal log keys (FUG-192); logFieldVendor lives with the model cache.
+const (
+	logFieldOperation   = "operation"
+	logFieldWorkspaceID = "workspace_id"
+	logFieldSessionID   = "session_id"
+	logFieldErrorCode   = "error_code"
+)
+
 // validateVendorProfile reuses the vetted adapter profile allowlist, so a value
 // that would not reach argv or RPC never reaches spawn either. The value is
 // never echoed back.
 func validateVendorProfile(profile VendorProfile) error {
 	return validateVendorProfileFor(VendorClaude, profile)
+}
+
+// Start validates the vendor, profile and workspace root, then spawns a
+// session. A refused call is logged with metadata only (FUG-192, vendor-runtime
+// §17): operation, vendor, workspace_id, the session when present, and
+// error_code. Prompt text, attachment bytes and profile values never reach the
+// log.
+func (s *VendorService) Start(ctx context.Context, principal string, cmd *StartVendorSession) (VendorSessionView, error) {
+	view, err := s.startSession(ctx, principal, cmd)
+	s.logRefusal(ctx, vendorOpStart, cmd.Vendor, cmd.WorkspaceID, "", err)
+	return view, err
+}
+
+// Resume attaches a new process to a stopped session's stored handle and logs
+// every refused call with the session the request names.
+func (s *VendorService) Resume(ctx context.Context, principal string, cmd *ResumeVendorSession) (VendorSessionView, error) {
+	view, err := s.resumeSession(ctx, principal, cmd)
+	s.logRefusal(ctx, vendorOpResume, "", cmd.WorkspaceID, cmd.SessionID, err)
+	return view, err
+}
+
+// logRefusal records one refused vendor RPC at WARN. It carries the request's
+// identifying metadata only; every field the request does not name is omitted.
+func (s *VendorService) logRefusal(ctx context.Context, operation, vendorName, workspaceID, sessionID string, err error) {
+	if err == nil {
+		return
+	}
+	attrs := make([]any, 0, 8)
+	attrs = append(attrs,
+		logFieldOperation, operation,
+		logFieldErrorCode, string(errcode.CodeOf(err)),
+	)
+	if vendorName != "" {
+		attrs = append(attrs, logFieldVendor, vendorName)
+	}
+	if workspaceID != "" {
+		attrs = append(attrs, logFieldWorkspaceID, workspaceID)
+	}
+	if sessionID != "" {
+		attrs = append(attrs, logFieldSessionID, sessionID)
+	}
+	s.log().WarnContext(ctx, "vendor rpc refused", attrs...)
 }
 
 func validateVendorProfileFor(vendorName string, profile VendorProfile) error {
