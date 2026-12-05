@@ -199,8 +199,9 @@ func (s *VendorService) observeLogin(name string, login vendor.LoginState) {
 	}
 }
 
-// Start validates the vendor, profile and workspace root, then spawns a session.
-func (s *VendorService) Start(ctx context.Context, principal string, cmd *StartVendorSession) (VendorSessionView, error) {
+// startSession validates the vendor, profile and workspace root, then spawns
+// a session; Start wraps it with the refusal log.
+func (s *VendorService) startSession(ctx context.Context, principal string, cmd *StartVendorSession) (VendorSessionView, error) {
 	if err := authorizeVendor(principal); err != nil {
 		return VendorSessionView{}, err
 	}
@@ -210,7 +211,7 @@ func (s *VendorService) Start(ctx context.Context, principal string, cmd *StartV
 	if err := validateVendorProfileFor(cmd.Vendor, cmd.Profile); err != nil {
 		return VendorSessionView{}, err
 	}
-	canonical := []string{"start", cmd.Vendor, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort, cmd.Profile.ResumeSessionID, cmd.Profile.PermissionMode}
+	canonical := []string{vendorOpStart, cmd.Vendor, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort, cmd.Profile.ResumeSessionID, cmd.Profile.PermissionMode}
 	return s.runForView(ctx, cmd.CommandID, canonical, VendorSpawnLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		spec, root, err := s.spawnSpec(opCtx, cmd.WorkspaceID, cmd.RootName, cmd.Profile)
 		if err != nil {
@@ -230,8 +231,9 @@ func (s *VendorService) Start(ctx context.Context, principal string, cmd *StartV
 	})
 }
 
-// Resume attaches a new process to a stopped session's stored handle.
-func (s *VendorService) Resume(ctx context.Context, principal string, cmd *ResumeVendorSession) (VendorSessionView, error) {
+// resumeSession attaches a new process to a stopped session's stored handle;
+// Resume wraps it with the refusal log.
+func (s *VendorService) resumeSession(ctx context.Context, principal string, cmd *ResumeVendorSession) (VendorSessionView, error) {
 	if err := authorizeVendor(principal); err != nil {
 		return VendorSessionView{}, err
 	}
@@ -241,7 +243,7 @@ func (s *VendorService) Resume(ctx context.Context, principal string, cmd *Resum
 	if err := validateVendorProfile(cmd.Profile); err != nil {
 		return VendorSessionView{}, err
 	}
-	canonical := []string{"resume", cmd.SessionID, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort}
+	canonical := []string{vendorOpResume, cmd.SessionID, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort}
 	return s.runForView(ctx, cmd.CommandID, canonical, VendorSpawnLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		info, err := s.boundWorkspace(opCtx, cmd)
 		if err != nil {
@@ -316,15 +318,25 @@ func (s *VendorService) boundWorkspace(ctx context.Context, cmd *ResumeVendorSes
 // Send starts a turn. A /fugue: input, leading whitespace ignored, is
 // rejected before vendor dispatch: stage A registers no host command (Q-54 A).
 func (s *VendorService) Send(ctx context.Context, principal string, cmd VendorInput) error {
-	return s.input(ctx, principal, "send", cmd, s.sessions.Send)
+	return s.input(ctx, principal, vendorOpSend, cmd, s.sessions.Send)
 }
 
 // Steer adds input to the running turn under the same /fugue: rule.
 func (s *VendorService) Steer(ctx context.Context, principal string, cmd VendorInput) error {
-	return s.input(ctx, principal, "steer", cmd, s.sessions.Steer)
+	return s.input(ctx, principal, vendorOpSteer, cmd, s.sessions.Steer)
 }
 
+// input funnels Send and Steer and logs every refused delivery with its
+// error_code (FUG-192); the prompt and its attachments never reach the log.
 func (s *VendorService) input(ctx context.Context, principal, kind string, cmd VendorInput,
+	deliver func(context.Context, string, vendor.Input) error,
+) error {
+	err := s.deliverInput(ctx, principal, kind, cmd, deliver)
+	s.logRefusal(ctx, kind, "", "", cmd.SessionID, err)
+	return err
+}
+
+func (s *VendorService) deliverInput(ctx context.Context, principal, kind string, cmd VendorInput,
 	deliver func(context.Context, string, vendor.Input) error,
 ) error {
 	if err := authorizeVendor(principal); err != nil {
