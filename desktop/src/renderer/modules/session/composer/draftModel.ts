@@ -1,7 +1,7 @@
 // The draft composer's choices and the menus built from them, as pure
 // functions: defaults from the workspace's latest session, the model menu's
-// groups, and the permission chip. Every name and id in the lists is the
-// vendor's text: shown, never acted on.
+// groups, the permission chip, and the send guard from the workspace's roots.
+// Every name and id in the lists is the vendor's text: shown, never acted on.
 
 import {
   type PermissionModeOptionVM,
@@ -51,6 +51,29 @@ export function defaultChoice(workspaceId: string, workspace: WorkspaceVM | unde
   const rootName = latest && roots.includes(latest.rootName) ? latest.rootName : (roots[0] ?? "");
   if (!latest?.vendor) return { vendor: "claude", model: "", effort: "", permissionMode: "", workspaceId, rootName };
   return { vendor: latest.vendor, model: latest.model, effort: latest.effort, permissionMode: "", workspaceId, rootName };
+}
+
+export interface DraftSendGuard {
+  /** Send is blocked: the workspace has no usable root, or the draft's root is not one of them. */
+  readonly blocked: boolean;
+  /** The hint shown above the composer while blocked; null when the draft can send. */
+  readonly hint: string | null;
+}
+
+const NO_ROOT_HINT = "This workspace has no source folder. Add one in Workspace settings before starting a session.";
+const PICK_ROOT_HINT = "The selected source folder is not part of this workspace. Pick one of its folders in the Workspace chip before starting a session.";
+
+/**
+ * The guard on a draft's first send, from the workspace's roots: the host refuses such a start with
+ * `workspace.root_invalid` / `workspace.root_missing`, so Send is disabled up front and the fix is
+ * named instead. A workspace still loading (undefined) blocks nothing.
+ */
+export function draftSendGuard(workspace: WorkspaceVM | undefined, rootName: string): DraftSendGuard {
+  if (!workspace) return { blocked: false, hint: null };
+  const roots = usableRoots(workspace);
+  if (roots.length === 0) return { blocked: true, hint: NO_ROOT_HINT };
+  if (!roots.includes(rootName)) return { blocked: true, hint: PICK_ROOT_HINT };
+  return { blocked: false, hint: null };
 }
 
 export interface ModelChipLabel {
