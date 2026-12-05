@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
-import type { RowEnterController } from "./rowEnter";
+import type { RowEnterController } from "./rowEnterModel";
 
 /** The transcript's enter controller; absent outside a transcript, where nothing enters. */
 export const RowEnterContext = createContext<RowEnterController | null>(null);

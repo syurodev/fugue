@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEnterQueue, createRowEnterController, ENTER_MAX_WAITING, ENTER_STAGGER_MS, ENTER_WINDOW_MS } from "./rowEnter";
+import { createEnterQueue, createRowEnterController, ENTER_MAX_WAITING, ENTER_STAGGER_MS, ENTER_WINDOW_MS } from "./rowEnterModel";
 
 const SHOWN = { visible: true, reducedMotion: false };
 

@@ -3,7 +3,7 @@ import { type AnchorRequest, VirtualList } from "../../../../kit";
 import { type UseTranscriptResult, usePendingInteractions } from "../../../data";
 import { placeLiveTurn, thinkingTokensLabel } from "./liveTurn";
 import { RowEnterContext } from "./RowEnter";
-import { createRowEnterController } from "./rowEnter";
+import { createRowEnterController } from "./rowEnterModel";
 import { SessionContext } from "./SessionContext";
 import { type RenderRow, TranscriptRowView } from "./TranscriptRowView";
 import { buildRows, lastTurnAnchorKey } from "./turnModel";
