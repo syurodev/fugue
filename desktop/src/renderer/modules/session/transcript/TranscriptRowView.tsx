@@ -7,8 +7,10 @@ import { LiveTurnRow } from "./rows/LiveTurnRow";
 import { AssistantRow, ReasoningRow, UserRow } from "./rows/MessageRows";
 import { NoticeRow, PlanRow, QuietRow } from "./rows/OtherRows";
 import { PendingApproval } from "./rows/PendingApproval";
+import { TurnDiffRow } from "./rows/TurnDiffRow";
 import { VendorExitRow } from "./rows/VendorExitRow";
 import { WorkGroup } from "./rows/WorkGroup";
+import { isTurnDiffItem } from "./turnDiffModel";
 import type { TranscriptRow } from "./turnModel";
 import { isVendorExitNotice } from "./vendorExitModel";
 
@@ -57,6 +59,7 @@ function RowBody({ row }: { readonly row: RenderRow }) {
       if (row.item.kind === "plan") return <PlanRow item={row.item} />;
       if (isCompactedNotice(row.item)) return <CompactedRow item={row.item} />;
       if (isVendorExitNotice(row.item)) return <VendorExitRow item={row.item} />;
+      if (isTurnDiffItem(row.item)) return <TurnDiffRow item={row.item} />;
       if (row.item.kind === "notice") return <NoticeRow item={row.item} />;
       return <QuietRow item={row.item} />;
   }

@@ -253,7 +253,7 @@ export function SlotContainer({
       </header>
 
       {banner ? (
-        <div data-part="slot-banner" className="shrink-0 px-4 pt-3">
+        <div data-part="slot-banner" className="shrink-0 px-4 pt-3 pb-3">
           {banner}
         </div>
       ) : null}
