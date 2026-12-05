@@ -224,7 +224,7 @@ func (s *VendorService) startSession(ctx context.Context, principal string, cmd 
 			ID: spec.SessionID, Vendor: cmd.Vendor, AccountID: vendorDefaultAccount, Role: vendorSessionRole,
 			WorkspaceID: cmd.WorkspaceID, WorkspaceRoot: root,
 		}
-		if err := s.spawn(spec, info.Role, func() error { return s.sessions.Start(opCtx, info, spec) }); err != nil {
+		if err := s.spawn(spec, info, func() error { return s.sessions.Start(opCtx, info, spec) }); err != nil {
 			return VendorSessionView{}, publicVendorError(err)
 		}
 		return s.view(opCtx, spec.SessionID)
@@ -261,7 +261,7 @@ func (s *VendorService) resumeSession(ctx context.Context, principal string, cmd
 		}
 		spec.SessionID = cmd.SessionID
 		s.applyAccountHome(&info, spec)
-		if err := s.spawn(spec, info.Role, func() error { return s.sessions.Resume(opCtx, cmd.SessionID, spec) }); err != nil {
+		if err := s.spawn(spec, &info, func() error { return s.sessions.Resume(opCtx, cmd.SessionID, spec) }); err != nil {
 			return VendorSessionView{}, publicVendorError(err)
 		}
 		s.notifySessionResumed(opCtx, cmd.SessionID)
@@ -269,15 +269,18 @@ func (s *VendorService) resumeSession(ctx context.Context, principal string, cmd
 	})
 }
 
-// spawn mints a pending session token (host-api §7), hands it to the process
-// through the spec, and promotes it only after start succeeds. On any failure
-// only the token this call minted is discarded, leaving any existing live
-// session's token untouched.
-func (s *VendorService) spawn(spec *vendor.StartSpec, role string, start func() error) error {
-	if isTeamSubTaskRole(role) && spec.CPUWeight == 0 {
+// spawn mints a pending session token (host-api §7) for the session record
+// info, hands it to the process through the spec, and promotes it only after
+// start succeeds. The binding carries the record's vendor and workspace
+// (FUG-194): the vendor process runs its MCP handshake — its first
+// tools/list and initialize — while start is still waiting, before
+// commandCreate commits the row. On any failure only the token this call
+// minted is discarded, leaving any existing live session's token untouched.
+func (s *VendorService) spawn(spec *vendor.StartSpec, info *vendorstore.Session, start func() error) error {
+	if isTeamSubTaskRole(info.Role) && spec.CPUWeight == 0 {
 		spec.CPUWeight = teamTaskCPUWeight
 	}
-	token, binding, err := s.tokens.mintPending(spec.SessionID, role)
+	token, binding, err := s.tokens.mintPending(info)
 	if err != nil {
 		return err
 	}

@@ -202,7 +202,7 @@ func exerciseApprovalAndErrorLogs(t *testing.T, f *transcriptFixture, manager *V
 		t.Fatal(err)
 	}
 	tokens := newSessionTokens(ids.CryptoRandom{})
-	_, binding, err := tokens.mintPending(sessionID, vendorSessionRole)
+	_, binding, err := tokens.mintPending(&vendorstore.Session{ID: sessionID, Role: vendorSessionRole, Vendor: VendorClaude})
 	if err != nil {
 		t.Fatal(err)
 	}

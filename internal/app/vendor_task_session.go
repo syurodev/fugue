@@ -121,7 +121,7 @@ func (s *VendorService) resumeTaskSession(ctx context.Context, sessionID, cwd st
 	// A conversation lives in the home of the account that held it, so the
 	// resume must open that home too (orchestration §8).
 	s.applyAccountHome(&info, spec)
-	if err := s.spawn(spec, info.Role, func() error { return s.sessions.Resume(ctx, sessionID, spec) }); err != nil {
+	if err := s.spawn(spec, &info, func() error { return s.sessions.Resume(ctx, sessionID, spec) }); err != nil {
 		return err
 	}
 	s.notifySessionResumed(ctx, sessionID)
@@ -223,7 +223,7 @@ func (s *VendorService) startTaskSession(ctx context.Context, req *taskSessionRe
 	if req.SlotReserved {
 		start = func() error { return s.sessions.StartWithReservation(ctx, info, spec) }
 	}
-	if err := s.spawn(spec, info.Role, start); err != nil {
+	if err := s.spawn(spec, info, start); err != nil {
 		return publicVendorError(err)
 	}
 	return nil
