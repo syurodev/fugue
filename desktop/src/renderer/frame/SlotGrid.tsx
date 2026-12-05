@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef } from "react";
+import { type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
 import { Badge, cn, type SlotChrome } from "../../kit";
 import { SLOT_MODULES } from "../modules/registry";
 import {
@@ -13,7 +13,7 @@ import {
 } from "../slot";
 import { SlotHeaderActions } from "./SlotHeaderActions";
 import { canDragSlot, detectPreset, listSlots, type SlotGridAction } from "./slotGridModel";
-import { useSlotGridFlip } from "./slotMotion";
+import { slotViewTransitionName } from "./slotMotion";
 import type { SessionItem, SlotGridState, SlotPreset } from "./types";
 import { useSlotDrag } from "./useSlotDrag";
 
@@ -22,7 +22,6 @@ export interface SlotGridProps {
   readonly sessions: readonly SessionItem[];
   readonly shortcuts: SlotShortcutRegistry;
   readonly dispatch: (action: SlotGridAction) => void;
-  readonly onRegisterSnapshot?: (snapshot: (() => void) | null) => void;
   readonly onNewWindow: () => void;
   readonly onNewSession: () => void;
 }
@@ -40,14 +39,8 @@ function kindBadgeStatus(kind: SlotKind): { variant: "neutral" | "status"; statu
   }
 }
 
-export function SlotGrid({ state, sessions, shortcuts, dispatch, onRegisterSnapshot, onNewWindow, onNewSession }: SlotGridProps) {
+export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, onNewSession }: SlotGridProps) {
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const captureBeforeDispatch = useSlotGridFlip(gridRef, state);
-
-  useEffect(() => {
-    onRegisterSnapshot?.(captureBeforeDispatch);
-    return () => onRegisterSnapshot?.(null);
-  }, [onRegisterSnapshot, captureBeforeDispatch]);
 
   const { draggingSlotId, dropTarget, indicatorRef, startSlotDrag } = useSlotDrag(gridRef, state, dispatch);
 
@@ -185,6 +178,7 @@ function SlotCard({
   const chrome: SlotChrome = {
     ariaLabel: `${pane.title} slot`,
     testId: `slot-${pane.id}`,
+    viewTransitionName: slotViewTransitionName(pane.id),
     active: isActive,
     onActivate: () => {
       if (!isActive) dispatch({ type: "focus_slot", slotId: pane.id });

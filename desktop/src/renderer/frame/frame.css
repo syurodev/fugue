@@ -16,3 +16,24 @@
   opacity: 0.92;
   user-select: none;
 }
+
+/* Slot grid layout animations (FUG-190, View Transitions API): each slot container carries a
+   unique view-transition-name set by the frame, so slot geometry (position, width, height) and
+   enter/exit are animated on the transition's snapshots. The root is unnamed so un-named chrome
+   never joins a transition and the page never drops to the overlay's hidden state. Reduced motion
+   needs no extra rules here: the JS gate skips starting transitions, and tokens.css zeroes the
+   duration vars this block animates with. */
+:root {
+  view-transition-name: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--duration-smooth);
+  animation-timing-function: var(--ease-smooth);
+}
+
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--duration-snappy);
+  animation-timing-function: var(--ease-snappy);
+}
