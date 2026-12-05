@@ -1,7 +1,8 @@
 // The rows of the source folders list (DA-E19, DA-E20, §5.3.1) and the rules
 // that act on them. Pure: no React, no host. A picked path is untrusted
-// data; the only check here is that it is not already in the list, and the
-// host still enforces every root rule when the row is posted.
+// data; the checks here are only those the dialog needs to guide the user —
+// a path not already in the list and a name in the form the host accepts —
+// and the host still enforces every root rule when the row is posted.
 
 import type { RootAccess, RootDetailVM } from "../../data";
 
@@ -25,6 +26,10 @@ export interface FolderRow {
 
 export const ACCESS_LABELS: Readonly<Record<RootAccess, string>> = { rw: "Read & write", ro: "Read only" };
 
+/** The name form the host enforces (`ValidateRootName` in `internal/workspace`). */
+export const ROOT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const MAX_ROOT_NAME_LENGTH = 32;
+
 export function rowsFromRoots(roots: readonly RootDetailVM[]): readonly FolderRow[] {
   return roots.map((root, i) => ({
     key: `root-${i}-${root.name}`,
@@ -39,18 +44,31 @@ export function rowsFromRoots(roots: readonly RootDetailVM[]): readonly FolderRo
   }));
 }
 
-/** The folder's own name: the last path segment, whichever separator the path uses. */
+/**
+ * The folder's own name, slugified into a root name the host accepts: the last
+ * path segment, whichever separator the path uses, lowercased with every run of
+ * characters outside the rule collapsed into one hyphen. A segment with nothing
+ * left after that (`/`, `:` or `___`) falls back to `root`.
+ */
 export function defaultRootName(path: string): string {
   const segments = path.split(/[\\/]+/).filter((s) => s !== "");
   const last = segments[segments.length - 1];
-  return last && last !== ":" ? last : "root";
+  if (!last || last === ":") return "root";
+  const slug = last
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, MAX_ROOT_NAME_LENGTH)
+    .replace(/-+$/, "");
+  return slug === "" ? "root" : slug;
 }
 
-/** `api`, then `api-2`, `api-3`, … the first name no live row holds. */
+/** `api`, then `api-2`, `api-3`, … the first name no live row holds, suffix and all kept within the host's length rule. */
 export function uniqueRootName(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;
   for (let n = 2; ; n += 1) {
-    const candidate = `${base}-${n}`;
+    const suffix = `-${n}`;
+    const candidate = base.slice(0, MAX_ROOT_NAME_LENGTH - suffix.length).replace(/-+$/, "") + suffix;
     if (!taken.has(candidate)) return candidate;
   }
 }
@@ -128,7 +146,7 @@ export interface RowProblem {
   readonly message: string;
 }
 
-/** What blocks a submit: a blank or repeated name. Shown only after the first submit attempt. */
+/** What blocks a submit: a blank, a repeated or a misformed name. Shown only after the first submit attempt. */
 export function rowProblems(rows: readonly FolderRow[]): readonly RowProblem[] {
   const problems: RowProblem[] = [];
   const seen = new Set<string>();
@@ -136,6 +154,7 @@ export function rowProblems(rows: readonly FolderRow[]): readonly RowProblem[] {
     const name = row.name.trim();
     if (name === "") problems.push({ key: row.key, message: "Enter a name for this folder" });
     else if (seen.has(name)) problems.push({ key: row.key, message: "Another folder in this workspace has this name" });
+    else if (!ROOT_NAME_PATTERN.test(name)) problems.push({ key: row.key, message: "Use lowercase letters, numbers, and hyphens (max 32 characters)" });
     seen.add(name);
   }
   return problems;

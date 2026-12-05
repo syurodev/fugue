@@ -6,7 +6,9 @@ import {
   defaultRootName,
   type FolderRow,
   keepRow,
+  MAX_ROOT_NAME_LENGTH,
   patchRow,
+  ROOT_NAME_PATTERN,
   requestRemove,
   rowProblems,
   rowsDirty,
@@ -36,6 +38,30 @@ describe("source folder rows (DA-E19, DA-E20)", () => {
     rows = added(rows, "/c/api");
     expect(rows.map((r) => r.name)).toEqual(["api", "api-2", "api-3"]);
     expect(rows.every((r) => r.access === "rw" && r.origin === "new")).toBe(true);
+  });
+
+  it("slugifies the folder's own name into a root name the host accepts", () => {
+    expect(defaultRootName("/Users/u/CHIRO")).toBe("chiro");
+    expect(defaultRootName("/home/u/my_app")).toBe("my-app");
+    expect(defaultRootName("/home/u/My App v1.0")).toBe("my-app-v1-0");
+    expect(defaultRootName("/home/u/Grüße")).toBe("gr-e");
+    expect(defaultRootName("/home/u/___")).toBe("root");
+    // Longer than the rule allows: cut at 32, and a cut on a hyphen leaves none behind.
+    expect(defaultRootName("0123456789012345678901234567890123456789")).toBe("01234567890123456789012345678901");
+    expect(defaultRootName(`a${"a".repeat(30)}-b`)).toBe("a".repeat(31));
+    expect(defaultRootName("C:\\work\\Web App")).toBe("web-app");
+    for (const name of [defaultRootName("/Users/u/CHIRO"), defaultRootName("/home/u/Grüße"), defaultRootName("/home/u/___")])
+      expect(ROOT_NAME_PATTERN.test(name)).toBe(true);
+  });
+
+  it("keeps a suffixed name within the rule when the base fills it", () => {
+    const full = "a".repeat(MAX_ROOT_NAME_LENGTH);
+    const suffixed = uniqueRootName(full, new Set([full]));
+    expect(suffixed).toBe(`${"a".repeat(30)}-2`);
+    expect(ROOT_NAME_PATTERN.test(suffixed)).toBe(true);
+    // A base cut just before its own hyphen does not leave a double hyphen.
+    const hyphenated = `${"b".repeat(29)}-c`;
+    expect(uniqueRootName(hyphenated, new Set([hyphenated]))).toBe(`${"b".repeat(29)}-2`);
   });
 
   it("rejects a path already in the list, naming the row that holds it, whatever its trailing separator", () => {
@@ -100,5 +126,16 @@ describe("source folder rows (DA-E19, DA-E20)", () => {
     rows = patchRow(rows, rows[1]?.key ?? "", { name: " " });
     expect(rowProblems(rows)[0]?.message).toBe("Enter a name for this folder");
     expect(rowProblems(confirmRemove(rows, rows[1]?.key ?? ""))).toEqual([]);
+  });
+
+  it("reports a name the host would refuse and says what it wants instead", () => {
+    let rows = rowsFromRoots([root("api", "/a/api")]);
+    const key = rows[0]?.key ?? "";
+    for (const bad of ["API", "my app", "-api", "a".repeat(MAX_ROOT_NAME_LENGTH + 1)]) {
+      rows = patchRow(rows, key, { name: bad });
+      expect(rowProblems(rows)[0]?.message).toBe("Use lowercase letters, numbers, and hyphens (max 32 characters)");
+    }
+    rows = patchRow(rows, key, { name: "api-2" });
+    expect(rowProblems(rows)).toEqual([]);
   });
 });
