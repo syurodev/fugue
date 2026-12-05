@@ -62,3 +62,43 @@ func TestStreamPartialAccumulatesThoughtsAsReasoning(t *testing.T) {
 		t.Fatalf("partials = %+v, %+v", first.Partial, second.Partial)
 	}
 }
+
+// usage_update is context-window fill and session_info_update only a title:
+// neither becomes an unsupported_event notice or any other record.
+func TestKnownMetadataUpdatesAreSilent(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s1")
+	n.BeginTurn("t1", "")
+	for _, update := range []string{
+		`{"sessionUpdate":"usage_update","used":10767,"size":1048576}`,
+		`{"sessionUpdate":"session_info_update","title":"Swarm File Creation Task"}`,
+	} {
+		obs, err := n.Normalize([]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":` + update + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(obs.Records) != 0 || obs.TurnEnd != nil || obs.Partial != nil {
+			t.Fatalf("%s produced %+v, want nothing", update, obs)
+		}
+	}
+}
+
+// The prompt result carries six counts; thought tokens stay a separate
+// field and cache writes join cache reads.
+func TestPromptCompletionParsesAllUsageFields(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s1")
+	n.BeginTurn("t1", "")
+	n.promptCID = "p1"
+	obs := n.finishPrompt(StopReasonEndTurn, &PromptUsage{
+		InputTokens: 24464, OutputTokens: 3032, CachedReadTokens: 48903,
+		CachedWriteTokens: 7, ThoughtTokens: 2133, TotalTokens: 76399,
+	})
+	if obs.TurnEnd == nil {
+		t.Fatal("no turn end")
+	}
+	want := UsageData{InputTokens: 24464, OutputTokens: 3032, CacheTokens: 48910, ThoughtTokens: 2133}
+	if obs.TurnEnd.Usage != want {
+		t.Fatalf("usage = %+v, want %+v", obs.TurnEnd.Usage, want)
+	}
+}

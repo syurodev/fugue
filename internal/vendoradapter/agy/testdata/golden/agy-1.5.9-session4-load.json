@@ -3,7 +3,7 @@
  "vendor": "agy",
  "summary": {
   "partials": 1,
-  "notices": 1,
+  "notices": 0,
   "server_requests": 0
  },
  "steps": [
@@ -51,24 +51,6 @@
     "Model": "gemini-4-argon-medium",
     "PermissionMode": "default",
     "SlashCommands": null
-   }
-  },
-  {
-   "line": 5,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-5",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:session_info_update",
-    "revision": 0,
-    "turnId": ""
    }
   }
  ]

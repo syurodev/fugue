@@ -3,7 +3,7 @@
  "vendor": "agy",
  "summary": {
   "partials": 0,
-  "notices": 4,
+  "notices": 1,
   "server_requests": 1
  },
  "steps": [
@@ -85,24 +85,6 @@
    }
   },
   {
-   "line": 7,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-7",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:usage_update",
-    "revision": 0,
-    "turnId": ""
-   }
-  },
-  {
    "line": 8,
    "op": "record",
    "item": {
@@ -116,42 +98,6 @@
      "Origin": "user"
     },
     "rawRef": "",
-    "revision": 0,
-    "turnId": "turn-1"
-   }
-  },
-  {
-   "line": 9,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-9",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:session_info_update",
-    "revision": 0,
-    "turnId": "turn-1"
-   }
-  },
-  {
-   "line": 10,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-10",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:usage_update",
     "revision": 0,
     "turnId": "turn-1"
    }
@@ -341,6 +287,7 @@
      "InputTokens": 8819,
      "OutputTokens": 117,
      "CacheTokens": 0,
+     "ThoughtTokens": 79,
      "Cost": 0
     },
     "CredentialExpiresAt": null

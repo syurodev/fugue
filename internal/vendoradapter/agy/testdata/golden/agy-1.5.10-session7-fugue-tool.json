@@ -3,7 +3,7 @@
  "vendor": "agy",
  "summary": {
   "partials": 1,
-  "notices": 6,
+  "notices": 1,
   "server_requests": 2
  },
  "steps": [
@@ -82,60 +82,6 @@
      "run-workflow",
      "swarm"
     ]
-   }
-  },
-  {
-   "line": 7,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-7",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:usage_update",
-    "revision": 0,
-    "turnId": "turn-1"
-   }
-  },
-  {
-   "line": 8,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-8",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:session_info_update",
-    "revision": 0,
-    "turnId": "turn-1"
-   }
-  },
-  {
-   "line": 9,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-9",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:usage_update",
-    "revision": 0,
-    "turnId": "turn-1"
    }
   },
   {
@@ -309,24 +255,6 @@
     },
     "rawRef": "",
     "revision": 3,
-    "turnId": "turn-1"
-   }
-  },
-  {
-   "line": 15,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-15",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:usage_update",
-    "revision": 0,
     "turnId": "turn-1"
    }
   },
@@ -522,24 +450,6 @@
    }
   },
   {
-   "line": 22,
-   "op": "record",
-   "item": {
-    "content": {
-     "Text": ""
-    },
-    "id": "agy-notice-line-22",
-    "kind": "notice",
-    "meta": {
-     "Level": "info",
-     "Code": "unsupported_event"
-    },
-    "rawRef": "acp:usage_update",
-    "revision": 0,
-    "turnId": "turn-1"
-   }
-  },
-  {
    "line": 23,
    "op": "turn_end",
    "turn_end": {
@@ -550,6 +460,7 @@
      "InputTokens": 15181,
      "OutputTokens": 182,
      "CacheTokens": 17466,
+     "ThoughtTokens": 95,
      "Cost": 0
     },
     "CredentialExpiresAt": null
