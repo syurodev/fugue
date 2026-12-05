@@ -306,8 +306,7 @@ func runFakeClaudeSession() {
 		runListingSession(path)
 		return
 	}
-	if variant, ok := fakeModeVariant(); ok {
-		runPermissionModeSession(variant)
+	if runVariantSession() {
 		return
 	}
 

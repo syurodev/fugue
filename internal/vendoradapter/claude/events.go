@@ -40,11 +40,12 @@ func (n *Normalizer) normalizeSystem(line []byte, env *envelope) Observation {
 		return n.normalizePermissionCheck(line, env)
 	case "compact_boundary":
 		return n.normalizeCompactBoundary(line, env)
-	case "task_started", "task_notification":
-		// Background work already shows through the tool row that started it.
-		return Observation{}
+	case "api_retry":
+		return n.normalizeAPIRetry(line, env)
+	case "commands_changed":
+		return n.normalizeCommandsChanged(line, env)
 	default:
-		return n.unsupported(env, "system/"+env.Subtype)
+		return n.unhandledSystem(env)
 	}
 }
 
@@ -97,6 +98,7 @@ func (n *Normalizer) normalizeControlResponse(line []byte, env *envelope) Observ
 	if json.Unmarshal(line, &w) != nil || w.Response.RequestID == "" {
 		return n.unsupported(env, "control_response")
 	}
+	n.rememberControlData(w.Response.RequestID, controlPayloadOf(&w.Response.Payload))
 	mode := w.Response.Payload.Mode
 	if mode == "" {
 		mode = w.Response.Payload.CurrentPermissionMode

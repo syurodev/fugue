@@ -15,6 +15,7 @@ import (
 const (
 	activityQueued     = "queued"
 	activityRequesting = "requesting"
+	activityRetrying   = "retrying"
 	lifecycleQueued    = "queued"
 	lifecycleStarted   = "started"
 	lifecycleCompleted = "completed"

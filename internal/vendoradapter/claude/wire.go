@@ -32,20 +32,38 @@ type wireInit struct {
 
 // wireControlResponse is the answer frame to an adapter-sent control request
 // (vendor-runtime §5.1). Only the routing fields are decoded: the inner
-// `response` payload is vendor data the adapter reads only for the permission mode.
+// `response` payload is vendor data the adapter reads field by field (VR-02).
 type wireControlResponse struct {
 	Response struct {
-		Subtype   string `json:"subtype"`
-		RequestID string `json:"request_id"`
-		Error     string `json:"error"`
-		// Payload holds the two fields the adapter reads from the vendor's
-		// answer: the mode now in effect (set_permission_mode) and the mode at
-		// connect time (initialize).
-		Payload struct {
-			Mode                  string `json:"mode"`
-			CurrentPermissionMode string `json:"current_permission_mode"`
-		} `json:"response"`
+		Subtype   string             `json:"subtype"`
+		RequestID string             `json:"request_id"`
+		Error     string             `json:"error"`
+		Payload   wireControlPayload `json:"response"`
 	} `json:"response"`
+}
+
+// wireControlPayload is the inner `response` payload of a control answer: the
+// fields the adapter's own requests read — the mode now in effect
+// (set_permission_mode, initialize), the model echo (set_model) and the
+// /context breakdown (get_context_usage, claude 2.1.257+).
+type wireControlPayload struct {
+	Mode                  string                `json:"mode"`
+	CurrentPermissionMode string                `json:"current_permission_mode"`
+	Model                 string                `json:"model"`
+	TotalTokens           int64                 `json:"totalTokens"`
+	RawMaxTokens          int64                 `json:"rawMaxTokens"`
+	MaxTokens             int64                 `json:"maxTokens"`
+	Percentage            float64               `json:"percentage"`
+	IsAutoCompactEnabled  bool                  `json:"isAutoCompactEnabled"`
+	AutoCompactThreshold  int64                 `json:"autoCompactThreshold"`
+	Categories            []wireContextCategory `json:"categories"`
+}
+
+// wireContextCategory is one row of a get_context_usage breakdown.
+type wireContextCategory struct {
+	Name       string `json:"name"`
+	Tokens     int64  `json:"tokens"`
+	IsDeferred bool   `json:"isDeferred"`
 }
 
 type wirePermissionDenied struct {
