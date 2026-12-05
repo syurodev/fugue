@@ -41,7 +41,7 @@ type UsageData struct {
 	CacheTokens  int64
 	// ThoughtTokens is the reasoning share the vendor reports separately;
 	// it is already inside OutputTokens, so it is never summed with it.
-	ThoughtTokens int64
+	ThoughtTokens int64 `json:",omitempty"`
 	Cost          float64
 }
 
