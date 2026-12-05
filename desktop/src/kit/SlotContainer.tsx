@@ -112,6 +112,11 @@ export function PanelCard({ title, description, actions, children, className }: 
 export interface SlotChrome {
   readonly ariaLabel: string;
   readonly testId: string;
+  /**
+   * `view-transition-name` for the frame's slot grid layout animations (FUG-190). Standalone slot
+   * usages outside the grid leave it undefined, so they never join a view transition.
+   */
+  readonly viewTransitionName?: string;
   readonly active: boolean;
   /** Called on pointer down and on focus entering the slot. */
   readonly onActivate: () => void;
@@ -222,6 +227,7 @@ export function SlotContainer({
       data-slot-active={chrome.active ? "true" : "false"}
       onPointerDown={chrome.onActivate}
       onFocus={chrome.onActivate}
+      style={chrome.viewTransitionName ? { viewTransitionName: chrome.viewTransitionName } : undefined}
       className={cn(
         "flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-canvas-bg transition-colors duration-[var(--duration-snappy)]",
         className,

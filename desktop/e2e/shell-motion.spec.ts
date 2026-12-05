@@ -17,6 +17,10 @@ test.afterAll(async () => {
   await server?.close();
 });
 
+test.beforeEach(async ({ page }) => {
+  await trackViewTransitions(page);
+});
+
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
@@ -39,7 +43,48 @@ interface BrowserGlobal {
     getAnimations(): AnimationLike[];
   };
   getComputedStyle(el: unknown): { getPropertyValue(name: string): string };
+  /** Resolves once every view transition started so far has finished and the page can be hit again. */
+  readonly __vtIdle?: () => Promise<void>;
   requestAnimationFrame(cb: () => void): number;
+}
+
+// Chromium does not expose ::view-transition animations to document.getAnimations(), so the settle
+// helpers track transitions through a startViewTransition wrapper instead (FUG-190).
+async function trackViewTransitions(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    interface TrackedTransition {
+      readonly finished: Promise<unknown>;
+    }
+    interface TrackedDocument {
+      startViewTransition?: (updateCallback?: () => void) => TrackedTransition;
+    }
+    const g = globalThis as {
+      __vtPending?: Set<Promise<unknown>>;
+      __vtIdle?: () => Promise<void>;
+      readonly document?: TrackedDocument;
+      readonly requestAnimationFrame?: (callback: (time: number) => void) => number;
+    };
+    const pending = new Set<Promise<unknown>>();
+    g.__vtPending = pending;
+    const doc = g.document;
+    const original = doc?.startViewTransition?.bind(doc);
+    if (doc && original) {
+      doc.startViewTransition = (updateCallback?: () => void) => {
+        const transition = original(updateCallback);
+        const settled = transition.finished.catch(() => undefined);
+        pending.add(settled);
+        void settled.then(() => pending.delete(settled));
+        return transition;
+      };
+    }
+    g.__vtIdle = async () => {
+      while (pending.size > 0) {
+        await Promise.all([...pending]);
+      }
+      // `finished` can resolve a frame before the ::view-transition overlay is torn down.
+      await new Promise<void>((resolve) => g.requestAnimationFrame?.(() => resolve()));
+    };
+  });
 }
 
 async function waitForSettledAnimations(page: Page): Promise<void> {
@@ -48,6 +93,7 @@ async function waitForSettledAnimations(page: Page): Promise<void> {
     // Wait for running CSS transitions (ignore scroll-driven animations like scroll-fade).
     const anims = win.document.getAnimations().filter((a) => a.playState === "running" && "transitionProperty" in a);
     await Promise.all(anims.map((a) => a.finished.catch(() => undefined)));
+    await win.__vtIdle?.();
     await new Promise<void>((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
   });
 }

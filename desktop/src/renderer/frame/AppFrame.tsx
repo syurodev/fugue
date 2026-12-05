@@ -1,5 +1,5 @@
 import "./frame.css";
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
 import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
@@ -8,6 +8,7 @@ import { LeftRail } from "./LeftRail";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, type SlotGridAction, slotGridReducer } from "./slotGridModel";
+import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
 import type { RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
 
@@ -135,15 +136,14 @@ export function AppFrame({
     { initialPreset, initialPanes, initialGrid },
     (arg) => arg.initialGrid ?? createInitialSlotGrid(arg.initialPreset, arg.initialPanes),
   );
-  const snapshotSlotsRef = useRef<(() => void) | null>(null);
-  const registerSnapshot = useCallback((fn: (() => void) | null) => {
-    snapshotSlotsRef.current = fn;
-  }, []);
   const dispatch = useCallback((action: SlotGridAction) => {
-    if (action.type !== "focus_slot") {
-      snapshotSlotsRef.current?.();
+    // focus_slot changes no layout. drop_slot starts its own transition in useSlotDrag so the
+    // drag-transform cleanup lands inside the same update callback as the commit.
+    if (action.type === "focus_slot" || action.type === "drop_slot") {
+      rawDispatch(action);
+      return;
     }
-    rawDispatch(action);
+    runSlotGridTransition(() => rawDispatch(action));
   }, []);
   const gridChanged = useEffectEvent((state: SlotGridState) => onGridChange?.(state));
   useEffect(() => {
@@ -336,7 +336,6 @@ export function AppFrame({
           sessions={sessions}
           shortcuts={shortcuts}
           dispatch={dispatch}
-          onRegisterSnapshot={registerSnapshot}
           onNewWindow={handleNewWindow}
           onNewSession={() => handleNewSession()}
         />

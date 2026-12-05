@@ -1,189 +1,58 @@
-import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
-import { SMOOTH_TRANSITION_FALLBACK_MS } from "../../kit";
-import type { SlotGridState } from "./types";
+import { flushSync } from "react-dom";
 
-const POSITION_EPSILON_PX = 0.5;
+/**
+ * Layout animation for SlotGrid via the same-document View Transitions API (FUG-190).
+ *
+ * Every slot container carries a unique `view-transition-name` (`slotViewTransitionName`), so a
+ * transition started around a grid dispatch captures each slot's old and new state and animates
+ * position, width and height together with a snapshot cross-fade: text and scrollbars never
+ * stretch because the animation runs on rasterized snapshots, not on live layout. Slots that
+ * appear fade in, slots that disappear keep a frozen snapshot that fades out, and a transition
+ * started while another one is running skips it, so rapid layout changes stay interruptible.
+ *
+ * Under `prefers-reduced-motion: reduce` (or where `startViewTransition` is missing, such as test
+ * DOMs) the update runs synchronously with no transition.
+ */
 
 export function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-export function slotGridLayoutKey(state: SlotGridState): string {
-  const colsKey = state.columns.map((c) => `${c.widthWeight}:${c.slots.map((s) => `${s.id}:${s.kind}`).join(",")}`).join(";");
-  return `${state.maximizedSlotId ?? ""}|${colsKey}`;
-}
-
-export function snapshotSlotRects(gridEl: HTMLElement | null): Map<string, DOMRect> {
-  const rects = new Map<string, DOMRect>();
-  if (!gridEl) return rects;
-
-  const containers = gridEl.querySelectorAll<HTMLElement>('[data-part="slot-container"][data-testid]');
-  for (const el of containers) {
-    const testId = el.getAttribute("data-testid");
-    if (!testId?.startsWith("slot-")) continue;
-    const slotId = testId.slice("slot-".length);
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      rects.set(slotId, rect);
-    }
-  }
-  return rects;
-}
-
-interface ActiveCleanup {
-  cancel: () => void;
-}
-
-function registerTransitionCleanup(el: HTMLElement, expectedProps: readonly string[], cleanups: Map<HTMLElement, ActiveCleanup>): void {
-  cleanups.get(el)?.cancel();
-
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const finish = () => {
-    el.removeEventListener("transitionend", onEnd);
-    if (timer !== null) clearTimeout(timer);
-    cleanups.delete(el);
-    el.style.transition = "";
-    el.style.opacity = "";
-    el.style.willChange = "";
-  };
-
-  const onEnd = (event: TransitionEvent) => {
-    if (event.target !== el || !expectedProps.includes(event.propertyName)) return;
-    finish();
-  };
-
-  el.addEventListener("transitionend", onEnd);
-  timer = setTimeout(finish, SMOOTH_TRANSITION_FALLBACK_MS);
-
-  cleanups.set(el, {
-    cancel: () => {
-      el.removeEventListener("transitionend", onEnd);
-      if (timer !== null) clearTimeout(timer);
-      cleanups.delete(el);
-    },
-  });
+/** Stable per-slot `view-transition-name`; pane ids (`slot-N`) keep it a valid CSS ident. */
+export function slotViewTransitionName(paneId: string): string {
+  return `fugue-slot-${paneId}`;
 }
 
 /**
- * FLIP layout animator for SlotGrid:
- * - Captures pre-dispatch slot bounding boxes via `snapshot()`
- * - After React commits a layout change, measures final boxes once, inverts position via GPU translate (never scale: transforms must not change layout measurements),
- *   forces a single reflow, and plays Smooth/Snappy CSS transitions.
- * - Under `prefers-reduced-motion: reduce`, skips all transforms/opacity transitions.
+ * Runs a slot-grid state update inside a view transition when motion is allowed. The update must
+ * apply its DOM changes synchronously, so it is flushed through React inside the transition's
+ * update callback; work that must land between the old capture and the new capture (such as
+ * clearing drag styles) belongs in the same callback.
+ *
+ * While a transition runs, its captured elements are hidden from hit testing, so any pointer
+ * press skips the running transition (the update callback still runs): input always wins over
+ * the animation and the grid is immediately interactive again.
  */
-export function useSlotGridFlip(gridRef: RefObject<HTMLDivElement | null>, state: SlotGridState): () => void {
-  const pendingFirstRectsRef = useRef<Map<string, DOMRect> | null>(null);
-  const prevLayoutKeyRef = useRef<string>(slotGridLayoutKey(state));
-  const cleanupsRef = useRef<Map<HTMLElement, ActiveCleanup>>(new Map());
+export function runSlotGridTransition(update: () => void, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  if (!doc || typeof doc.startViewTransition !== "function" || prefersReducedMotion()) {
+    update();
+    return;
+  }
 
-  const captureBeforeDispatch = useCallback(() => {
-    if (prefersReducedMotion()) {
-      pendingFirstRectsRef.current = null;
-      return;
-    }
-    pendingFirstRectsRef.current = snapshotSlotRects(gridRef.current);
-  }, [gridRef]);
+  let transition: ViewTransition;
+  try {
+    transition = doc.startViewTransition(() => flushSync(update));
+  } catch {
+    // A transition that cannot start must not swallow the state update itself.
+    update();
+    return;
+  }
 
-  useLayoutEffect(() => {
-    const nextKey = slotGridLayoutKey(state);
-    if (nextKey === prevLayoutKeyRef.current) {
-      pendingFirstRectsRef.current = null;
-      return;
-    }
-    prevLayoutKeyRef.current = nextKey;
-
-    const firstRects = pendingFirstRectsRef.current;
-    pendingFirstRectsRef.current = null;
-
-    const gridEl = gridRef.current;
-    if (!gridEl || !firstRects || prefersReducedMotion()) return;
-
-    const containers = Array.from(gridEl.querySelectorAll<HTMLElement>('[data-part="slot-container"][data-testid]'));
-    const visible: { id: string; el: HTMLElement }[] = [];
-    for (const el of containers) {
-      const testId = el.getAttribute("data-testid");
-      if (!testId?.startsWith("slot-")) continue;
-      if (el.closest("[hidden]")) continue;
-      visible.push({ id: testId.slice("slot-".length), el });
-    }
-
-    // 1. Reset any active transforms so final layout measurements are un-transformed.
-    for (const { el } of visible) {
-      cleanupsRef.current.get(el)?.cancel();
-      el.style.transition = "none";
-      el.style.transform = "";
-      el.style.opacity = "";
-    }
-
-    // 2. Measure final boxes once.
-    const lastRects = new Map<string, DOMRect>();
-    for (const { id, el } of visible) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        lastRects.set(id, rect);
-      }
-    }
-
-    // 3. Invert in a batch.
-    const pending: { el: HTMLElement; kind: "flip" | "enter" }[] = [];
-    const untouched: HTMLElement[] = [];
-
-    for (const { id, el } of visible) {
-      const last = lastRects.get(id);
-      if (!last) {
-        untouched.push(el);
-        continue;
-      }
-      const first = firstRects.get(id);
-      if (first) {
-        const dx = first.left - last.left;
-        const dy = first.top - last.top;
-        if (Math.abs(dx) > POSITION_EPSILON_PX || Math.abs(dy) > POSITION_EPSILON_PX) {
-          el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
-          el.style.willChange = "transform";
-          pending.push({ el, kind: "flip" });
-        } else {
-          untouched.push(el);
-        }
-      } else {
-        el.style.opacity = "0";
-        el.style.willChange = "opacity";
-        pending.push({ el, kind: "enter" });
-      }
-    }
-
-    for (const el of untouched) {
-      el.style.transition = "";
-    }
-
-    if (pending.length === 0) return;
-
-    // 4. Commit inverted start frame with a single reflow.
-    void gridEl.offsetWidth;
-
-    // 5. Play Smooth/Snappy transitions via GPU-composited properties.
-    for (const { el, kind } of pending) {
-      if (kind === "flip") {
-        el.style.transition = "transform var(--duration-smooth) var(--ease-smooth)";
-        el.style.transform = "";
-        registerTransitionCleanup(el, ["transform"], cleanupsRef.current);
-      } else {
-        el.style.transition = "opacity var(--duration-snappy) var(--ease-snappy)";
-        el.style.opacity = "1";
-        registerTransitionCleanup(el, ["opacity"], cleanupsRef.current);
-      }
-    }
-  });
-
-  useLayoutEffect(() => {
-    const cleanups = cleanupsRef.current;
-    return () => {
-      for (const item of cleanups.values()) {
-        item.cancel();
-      }
-      cleanups.clear();
-    };
-  }, []);
-
-  return captureBeforeDispatch;
+  const view = doc.defaultView;
+  const skip = () => transition.skipTransition();
+  const done = () => view?.removeEventListener("pointerdown", skip, true);
+  view?.addEventListener("pointerdown", skip, true);
+  // `finished` fulfills on skip and rejects when the update callback or the transition fails; the
+  // commit already happened, so the rejection is only noise on the console.
+  transition.finished.then(done, done);
 }

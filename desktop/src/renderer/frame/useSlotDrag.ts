@@ -2,7 +2,7 @@ import { type PointerEvent as ReactPointerEvent, type RefObject, useCallback, us
 import { SMOOTH_TRANSITION_FALLBACK_MS } from "../../kit";
 import { computeSlotDropTarget, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { canDragSlot, listSlots, type SlotGridAction } from "./slotGridModel";
-import { prefersReducedMotion } from "./slotMotion";
+import { prefersReducedMotion, runSlotGridTransition } from "./slotMotion";
 import type { SlotGridState } from "./types";
 
 const DRAG_THRESHOLD_PX = 5;
@@ -161,11 +161,15 @@ export function useSlotDrag(gridRef: RefObject<HTMLDivElement | null>, state: Sl
     if (!session?.active) return;
 
     if (commitDrop && target) {
-      // AppFrame's dispatch wrapper snapshots visual rects before dispatching drop_slot, so clearing drag styles after keeps the pointer-release box as FLIP's first rect.
+      // AppFrame passes drop_slot through without a transition; this one owns the drop. Everything
+      // runs inside the update callback: the old capture still shows the dragged card at its
+      // release position (drag styles intact), and the styles clear before the new capture, so the
+      // card and the resized siblings animate to the dropped layout together.
       const sourceSlotId = session.slotId;
-      const el = session.slotEl;
-      dispatchRef.current({ type: "drop_slot", sourceSlotId, target });
-      clearDragAppearance(el);
+      runSlotGridTransition(() => {
+        dispatchRef.current({ type: "drop_slot", sourceSlotId, target });
+        clearDragAppearance(session.slotEl);
+      });
       return;
     }
 
