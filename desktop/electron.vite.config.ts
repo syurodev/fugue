@@ -27,6 +27,20 @@ export default defineConfig({
     },
     build: {
       minify: true,
+      // Local Electron app bundles a lazy 2.1 MB Shiki highlight worker and 778 kB C++ grammar on disk.
+      chunkSizeWarningLimit: 2500,
+      rolldownOptions: {
+        onwarn(warning, defaultHandler) {
+          if (
+            warning.code === "MODULE_LEVEL_DIRECTIVE" &&
+            warning.message.includes('"use no memo"') &&
+            (warning.id ?? warning.message).includes("react-compiler-runtime")
+          ) {
+            return;
+          }
+          defaultHandler(warning);
+        },
+      },
     },
     plugins: [react(), tailwindcss()],
   },
