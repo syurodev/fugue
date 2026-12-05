@@ -93,8 +93,10 @@ func (s *Session) setMode(mode string) {
 	s.mu.Unlock()
 }
 
-// routeControlResponse hands an answer to the waiter of its request id.
+// routeControlResponse hands an answer to the waiter of its request id,
+// together with the payload the normalizer decoded from it (FUG-187).
 func (s *Session) routeControlResponse(obs *Observation) {
+	payload := s.normalizer.takeControlData(obs.ControlResponse.RequestID)
 	s.mu.Lock()
 	ch := s.controlWaiters[obs.ControlResponse.RequestID]
 	s.mu.Unlock()
@@ -102,15 +104,17 @@ func (s *Session) routeControlResponse(obs *Observation) {
 		return
 	}
 	select {
-	case ch <- controlAnswer{resp: obs.ControlResponse, mode: obs.PermissionMode}:
+	case ch <- controlAnswer{resp: obs.ControlResponse, mode: obs.PermissionMode, payload: payload}:
 	default:
 	}
 }
 
-// controlAnswer is one control_response with the mode it reports.
+// controlAnswer is one control_response with the mode it reports and the
+// payload the normalizer decoded from it (model echo, context usage).
 type controlAnswer struct {
-	resp *ControlResponse
-	mode string
+	resp    *ControlResponse
+	mode    string
+	payload controlPayload
 }
 
 func (s *Session) registerControlWaiter(id string) chan controlAnswer {

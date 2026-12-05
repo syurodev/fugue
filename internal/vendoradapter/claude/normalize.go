@@ -106,6 +106,13 @@ type Normalizer struct {
 	// compacted is the latest compacted notice; the summary that follows the
 	// boundary extends it.
 	compacted *compactedNotice
+	// retry is the session's single api_retry notice: repeats bump its counter
+	// instead of adding rows (the unsupported-notice dedupe, TR-06 v0.4).
+	retry *unsupportedNotice
+	// controlData holds the decoded response payload of a control answer until
+	// the session routes it to the waiter of its request id (FUG-187); the
+	// entries live for the moment between decode and route.
+	controlData map[string]controlPayload
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool
@@ -266,6 +273,12 @@ func (n *Normalizer) dispatch(line []byte, env *envelope) Observation {
 		return n.normalizeControlResponse(line, env)
 	case "command_lifecycle":
 		return n.normalizeCommandLifecycle(line, env)
+	case "tool_progress":
+		// Progress ticks for a tool call the transcript already records; the
+		// live activity stays untouched.
+		return Observation{}
+	case "conversation_reset":
+		return n.normalizeConversationReset(env)
 	default:
 		return n.unsupported(env, env.Type)
 	}
