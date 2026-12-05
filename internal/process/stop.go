@@ -124,6 +124,27 @@ func (p *Process) buildStopProof(reason string) StopProof {
 	}
 }
 
+// TreeConfirmedGone reports whether a StopProof certifies that the whole
+// process tree — leader, process group and tracked descendants — has exited.
+// A proved status certifies it through a verified-empty cgroup v2 scope. Stop
+// and Reap also verify the group empty without a scope (macOS, uncontained
+// Linux) but record those outcomes as StopProofUnknown, because a proved
+// status is reserved for an empty cgroup; the reason then names the
+// verified-empty group. Surviving members, failed kills, held pipes and
+// canceled escalations never qualify, so a caller that finds this true may
+// treat the process tree as confirmed dead (FUG-195).
+func TreeConfirmedGone(proof StopProof) bool {
+	if proof.Status == StopProofProved {
+		return true
+	}
+	switch proof.Reason {
+	case ReasonGroupEmpty, ReasonScopeUnavailable, ReasonScopeUnverified:
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *Process) defaultGoneReason() string {
 	if p.scope != nil {
 		return ReasonCgroupEmpty

@@ -73,7 +73,9 @@ exit 1
 // evidence test: a vendor process that exits 1 by itself mid-turn keeps a
 // bounded redacted stderr tail, records the vendor-exit reason (not host_stop),
 // ends the turn as unknown (event-storage effect-unknown rules) and does not
-// warn about closing stdin.
+// warn about closing stdin. Since FUG-195 the exit also records a confirmed
+// stop proof — Close verified the tree empty — so the session may resume
+// without restarting the host.
 func TestVendorExitKeepsRedactedStderrTailAndRecordsVendorExit(t *testing.T) {
 	t.Parallel()
 	var logBuf syncLogBuffer
@@ -126,12 +128,12 @@ func TestVendorExitKeepsRedactedStderrTailAndRecordsVendorExit(t *testing.T) {
 		return err == nil && s.State == vendorstore.StateClosed
 	})
 
-	assertExitRecorded(t, f.store, info.ID)
+	assertExitRecorded(t, manager, f.store, info.ID)
 	assertExitNotice(t, exitNoticeText(t, f.store, info.ID))
 	assertExitLogs(t, logBuf.String())
 }
 
-func assertExitRecorded(t *testing.T, store *vendorstore.Store, sessionID string) {
+func assertExitRecorded(t *testing.T, manager *VendorSessions, store *vendorstore.Store, sessionID string) {
 	t.Helper()
 	s, err := store.Snapshot(t.Context(), sessionID)
 	if err != nil {
@@ -139,6 +141,12 @@ func assertExitRecorded(t *testing.T, store *vendorstore.Store, sessionID string
 	}
 	if s.CloseReason != "vendor_exit" {
 		t.Errorf("close reason = %q, want vendor_exit", s.CloseReason)
+	}
+	if s.StopProof != vendorstore.StopProved {
+		t.Errorf("stop proof = %q, want proved (FUG-195)", s.StopProof)
+	}
+	if code := manager.ResumeBlock(t.Context(), &s); code != "" {
+		t.Errorf("resume block after the vendor exit = %q, want none (FUG-195)", code)
 	}
 	turns, err := store.SessionTurns(t.Context(), sessionID)
 	if err != nil {
@@ -178,6 +186,16 @@ func assertExitLogs(t *testing.T, logs string) {
 	}
 	if !strings.Contains(logs, `"reason":"vendor_exit"`) || !strings.Contains(logs, `"exit_code":1`) {
 		t.Errorf("session stop log lacks reason=vendor_exit and exit_code=1:\n%s", logs)
+	}
+	stopLine := ""
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, `"reason":"vendor_exit"`) {
+			stopLine = line
+			break
+		}
+	}
+	if !strings.Contains(stopLine, `"stop_proof":"proved"`) {
+		t.Errorf("vendor_exit stop log lacks stop_proof=proved (FUG-195): %s", stopLine)
 	}
 }
 

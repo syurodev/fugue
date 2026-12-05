@@ -101,6 +101,7 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 	// Stop first: only a stopped process has an exit code and a complete
 	// stderr tail, and the exit notice must land before the turn ends.
 	proof, stopErr := a.session.Close(context.WithoutCancel(ctx), reason)
+	proof = recordedExitProof(reason, proof, stopErr)
 	a.recordStopResult(proof, stopErr)
 	exit := a.exitDetails(requested)
 	next, err := a.exitState(ctx, exit)
@@ -120,6 +121,26 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 		a.manager.notifySessionDied(a.info.ID)
 	}
 	return nil
+}
+
+// recordedExitProof upgrades the stop proof recorded for a natural vendor exit
+// (FUG-195). The process died and was reaped before Close ran, so Stop starts
+// on a dead tree and verifies the group and the tracker empty; without a
+// verified cgroup scope that outcome still carries StopProofUnknown, because a
+// proved status is reserved for an empty cgroup. A tree-confirmed proof
+// (process.TreeConfirmedGone) shows the process and its process group are
+// gone, so the session may resume without restarting the host. Every other
+// outcome — a surviving group, a failed kill, an abnormal escalation, a Close
+// error — and every stop somebody requested keeps its unknown proof and fails
+// closed.
+func recordedExitProof(reason vendor.CloseReason, proof process.StopProof, closeErr error) process.StopProof {
+	if reason != vendor.CloseVendorExit || closeErr != nil {
+		return proof
+	}
+	if process.TreeConfirmedGone(proof) {
+		proof.Status = process.StopProofProved
+	}
+	return proof
 }
 
 // exitState transitions the session to closed and ends an open turn as
