@@ -45,7 +45,7 @@
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "lucide-react": "1.79.0",
-    "morphicons": "^2.0.2",
+    "morphicons": "2.0.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shiki": "4.6.0",
