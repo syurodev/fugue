@@ -10,10 +10,10 @@ import {
   MORPH_ICONS,
   MorphingIcon,
   ScrollArea,
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
+  ShadcnTabs,
+  ShadcnTabsContent,
+  ShadcnTabsList,
+  ShadcnTabsTrigger,
 } from "../../../../../kit";
 import { parseTabularPayload, serializeTabularCsv, serializeTabularJson, type TabularPayload } from "./parsers";
 import type { ToolResultContext, ToolResultRenderer } from "./types";
@@ -86,7 +86,7 @@ export function DataTableView({ data, rawText, title }: DataTableViewProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-sm rounded-lg border border-border-subtle bg-surface-base p-md">
-      <Tabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "table")} variant="mode">
+      <ShadcnTabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "table")} className="gap-0">
         <div className="flex flex-wrap items-center justify-between gap-sm">
           <div className="flex min-w-0 items-center gap-sm">
             <Table2 className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
@@ -99,14 +99,18 @@ export function DataTableView({ data, rawText, title }: DataTableViewProps) {
           <div className="flex flex-wrap items-center gap-xs">
             <CopyActionButton label="Copy CSV" copiedLabel="Copied CSV" getValue={() => serializeTabularCsv(data)} />
             <CopyActionButton label="Copy JSON" copiedLabel="Copied JSON" getValue={() => serializeTabularJson(data)} />
-            <TabsList>
-              <TabsTab value="table">Table</TabsTab>
-              <TabsTab value="raw">Raw</TabsTab>
-            </TabsList>
+            <ShadcnTabsList className="h-7">
+              <ShadcnTabsTrigger value="table" className="px-2 text-xs">
+                Table
+              </ShadcnTabsTrigger>
+              <ShadcnTabsTrigger value="raw" className="px-2 text-xs">
+                Raw
+              </ShadcnTabsTrigger>
+            </ShadcnTabsList>
           </div>
         </div>
 
-        <TabsPanel value="table" className="pt-sm">
+        <ShadcnTabsContent value="table" className="pt-sm">
           <div className="flex flex-col gap-sm">
             {data.truncated ? <Banner kind="warning" message={`Showing first ${data.rows.length} of ${data.totalRows} rows.`} /> : null}
 
@@ -147,12 +151,12 @@ export function DataTableView({ data, rawText, title }: DataTableViewProps) {
               </table>
             </ScrollArea>
           </div>
-        </TabsPanel>
+        </ShadcnTabsContent>
 
-        <TabsPanel value="raw" className="pt-sm">
+        <ShadcnTabsContent value="raw" className="pt-sm">
           <CodeBlock filename={title ?? "output"} language="json" code={rawText} showLineNumbers={false} maxLines={LONG_BLOCK_LINES} />
-        </TabsPanel>
-      </Tabs>
+        </ShadcnTabsContent>
+      </ShadcnTabs>
     </div>
   );
 }

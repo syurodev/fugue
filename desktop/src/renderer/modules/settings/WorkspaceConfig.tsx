@@ -4,7 +4,7 @@
 // separate screen and never appear here.
 
 import { useState } from "react";
-import { Banner, PanelCard, Select, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from "../../../kit";
+import { Banner, PanelCard, Select, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger, Spinner } from "../../../kit";
 import { useWorkspaceDetail, useWorkspaces } from "../../data";
 import { EffectiveConfigView } from "./EffectiveConfigView";
 import { PolicyConfirmCard } from "./PolicyConfirmCard";
@@ -53,18 +53,18 @@ export function WorkspaceConfig({ initialWorkspaceId }: { readonly initialWorksp
                   />
                 ) : null}
                 {detail.data.pendingPolicyConfirmation ? <PolicyConfirmCard detail={detail.data} onStale={() => void reload()} /> : null}
-                <Tabs defaultValue="effective" variant="mode">
-                  <TabsList>
-                    <TabsTab value="effective">Effective</TabsTab>
-                    <TabsTab value="raw">Raw TOML</TabsTab>
-                  </TabsList>
-                  <TabsPanel value="effective" className="pt-md">
+                <ShadcnTabs defaultValue="effective" className="gap-0">
+                  <ShadcnTabsList>
+                    <ShadcnTabsTrigger value="effective">Effective</ShadcnTabsTrigger>
+                    <ShadcnTabsTrigger value="raw">Raw TOML</ShadcnTabsTrigger>
+                  </ShadcnTabsList>
+                  <ShadcnTabsContent value="effective" className="pt-md">
                     <EffectiveConfigView workspaceId={workspaceId} />
-                  </TabsPanel>
-                  <TabsPanel value="raw" className="pt-md">
+                  </ShadcnTabsContent>
+                  <ShadcnTabsContent value="raw" className="pt-md">
                     <RawTomlEditor key={`${workspaceId}:${generation}`} detail={detail.data} onReload={reload} />
-                  </TabsPanel>
-                </Tabs>
+                  </ShadcnTabsContent>
+                </ShadcnTabs>
               </>
             )}
           </>

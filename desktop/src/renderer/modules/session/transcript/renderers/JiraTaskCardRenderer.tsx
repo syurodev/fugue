@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDashed, CircleDot } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { CodeBlock, cn, LONG_BLOCK_LINES, Tabs, TabsList, TabsPanel, TabsTab } from "../../../../../kit";
+import { CodeBlock, cn, LONG_BLOCK_LINES, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "../../../../../kit";
 import { formatCountdown, useWorkItems, type WorkItemStatusCategoryVM } from "../../../../data";
 import { useSlotActions } from "../../../../slot";
 import { type JiraIssueCard, jiraCardOf } from "./jiraIssue";
@@ -72,10 +72,10 @@ function JiraTaskCard({ card, ctx }: { readonly card: JiraIssueCard; readonly ct
   const rawIsJson = parseJsonPayload(ctx.text).ok;
   return (
     <div className="min-w-0" data-part="jira-task-card">
-      <Tabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "card")} variant="mode">
+      <ShadcnTabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "card")} className="gap-0">
         <div className="flex items-start gap-sm">
           <div className="min-w-0 flex-1">
-            <TabsPanel value="card">
+            <ShadcnTabsContent value="card">
               <JiraTaskCardView
                 card={card}
                 readLabel={readTimeLabel(ctx.atMs, Date.now())}
@@ -83,17 +83,21 @@ function JiraTaskCard({ card, ctx }: { readonly card: JiraIssueCard; readonly ct
                   item ? () => actions.openInNewSlot({ kind: "workitems", title: item.key, subtitle: item.title || undefined, itemId: item.itemId }) : undefined
                 }
               />
-            </TabsPanel>
-            <TabsPanel value="raw">
+            </ShadcnTabsContent>
+            <ShadcnTabsContent value="raw">
               <CodeBlock filename={`${card.key}`} language={rawIsJson ? "json" : "text"} code={ctx.text} showLineNumbers={false} maxLines={LONG_BLOCK_LINES} />
-            </TabsPanel>
+            </ShadcnTabsContent>
           </div>
-          <TabsList>
-            <TabsTab value="card">Card</TabsTab>
-            <TabsTab value="raw">Raw</TabsTab>
-          </TabsList>
+          <ShadcnTabsList className="h-7">
+            <ShadcnTabsTrigger value="card" className="px-2 text-xs">
+              Card
+            </ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="raw" className="px-2 text-xs">
+              Raw
+            </ShadcnTabsTrigger>
+          </ShadcnTabsList>
         </div>
-      </Tabs>
+      </ShadcnTabs>
     </div>
   );
 }

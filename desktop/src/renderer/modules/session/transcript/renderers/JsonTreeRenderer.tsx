@@ -10,10 +10,10 @@ import {
   MORPH_ICONS,
   MorphingIcon,
   ScrollArea,
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
+  ShadcnTabs,
+  ShadcnTabsContent,
+  ShadcnTabsList,
+  ShadcnTabsTrigger,
 } from "../../../../../kit";
 import { parseJsonPayload } from "./parsers";
 import type { ToolResultContext, ToolResultRenderer } from "./types";
@@ -209,7 +209,7 @@ export function JsonTreeView({ value, rawText, title }: JsonTreeViewProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-sm rounded-lg border border-border-subtle bg-surface-base p-md">
-      <Tabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "structured")} variant="mode">
+      <ShadcnTabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "structured")} className="gap-0">
         <div className="flex flex-wrap items-center justify-between gap-sm">
           <div className="flex min-w-0 items-center gap-sm">
             <Braces className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
@@ -221,23 +221,27 @@ export function JsonTreeView({ value, rawText, title }: JsonTreeViewProps) {
 
           <div className="flex flex-wrap items-center gap-xs">
             <CopyButton value={formattedJson} label="Copy JSON" copiedLabel="Copied JSON" />
-            <TabsList>
-              <TabsTab value="structured">Structured</TabsTab>
-              <TabsTab value="raw">Raw</TabsTab>
-            </TabsList>
+            <ShadcnTabsList className="h-7">
+              <ShadcnTabsTrigger value="structured" className="px-2 text-xs">
+                Structured
+              </ShadcnTabsTrigger>
+              <ShadcnTabsTrigger value="raw" className="px-2 text-xs">
+                Raw
+              </ShadcnTabsTrigger>
+            </ShadcnTabsList>
           </div>
         </div>
 
-        <TabsPanel value="structured" className="pt-sm">
+        <ShadcnTabsContent value="structured" className="pt-sm">
           <ScrollArea orientation="both" className="max-h-80 rounded-md border border-border-subtle bg-canvas-bg p-md">
             <JsonNode value={value} depth={0} />
           </ScrollArea>
-        </TabsPanel>
+        </ShadcnTabsContent>
 
-        <TabsPanel value="raw" className="pt-sm">
+        <ShadcnTabsContent value="raw" className="pt-sm">
           <CodeBlock filename={title ?? "output"} language="json" code={rawText} showLineNumbers={false} maxLines={LONG_BLOCK_LINES} />
-        </TabsPanel>
-      </Tabs>
+        </ShadcnTabsContent>
+      </ShadcnTabs>
     </div>
   );
 }
