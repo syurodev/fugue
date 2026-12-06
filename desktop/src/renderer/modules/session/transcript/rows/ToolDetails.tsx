@@ -2,6 +2,7 @@ import { DiffBlock } from "../../../../../kit";
 import { displayView, type TranscriptItemVM } from "../../../../data";
 import { FileBadge } from "../../markdown/FileBadge";
 import { parseUnifiedDiff } from "../diffModel";
+import { defaultToolResultRegistry, parseMcpToolName, type ToolResultContext } from "../renderers";
 import type { RowSpec } from "../rowSpec";
 import { OutputBlock, useFullText } from "./OutputBlock";
 
@@ -51,13 +52,23 @@ function Body({ item, spec, text }: { readonly item: TranscriptItemVM; readonly 
           {text ? <OutputBlock code={text} label="output" language="text" /> : null}
         </div>
       );
-    default:
+    default: {
+      const toolName = spec.toolName || item.metadata.tool;
+      const ctx: ToolResultContext = {
+        toolName,
+        mcp: parseMcpToolName(toolName),
+        status: item.metadata.status,
+        text,
+        input: view.input || undefined,
+      };
+      const renderer = text || item.metadata.status === "failed" ? defaultToolResultRegistry.resolve(ctx) : null;
       return (
         <div className="flex flex-col gap-sm">
           {view.input ? <OutputBlock code={view.input} label="input" language="json" /> : null}
-          {text ? <OutputBlock code={text} label="output" language={looksJson(text) ? "json" : "text"} /> : null}
+          {renderer ? renderer.render(ctx) : text ? <OutputBlock code={text} label="output" language={looksJson(text) ? "json" : "text"} /> : null}
         </div>
       );
+    }
   }
 }
 
