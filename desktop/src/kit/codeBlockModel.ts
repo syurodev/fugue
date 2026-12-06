@@ -24,3 +24,15 @@ export function foldLabel(clip: ClipResult, expanded: boolean): string {
   if (expanded) return "Collapse output";
   return clip.hidden === 1 ? "Show full output (1 more line)" : `Show full output (${clip.hidden} more lines)`;
 }
+
+/** `Preview | Raw` of a block that can draw itself (FUG-202). */
+export type BlockView = "preview" | "raw";
+
+/**
+ * The view a block shows: the reader's choice once made, else Preview when there is one to show. A preview that
+ * failed (a diagram that does not parse) forces Raw, whatever was chosen, so the source is never hidden.
+ */
+export function effectiveView(choice: BlockView | null, hasPreview: boolean, failed: boolean): BlockView {
+  if (!hasPreview || failed) return "raw";
+  return choice ?? "preview";
+}

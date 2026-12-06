@@ -12,7 +12,7 @@ import {
   CodeBlock as CodeBlockShell,
   CodeBlockTitle,
 } from "./code-block";
-import { clipLines, foldLabel } from "./codeBlockModel";
+import { type BlockView, clipLines, effectiveView, foldLabel } from "./codeBlockModel";
 import { IconButton } from "./IconButton";
 
 /** A syntax role of the theme (`--syntax-*` tokens); `plain` keeps the block's text colour. */
@@ -89,6 +89,10 @@ export interface CodeBlockProps {
   maxLines?: number;
   /** Starts with long lines wrapped; the reader can toggle it. */
   defaultWrap?: boolean;
+  /** A rendered form of the source (nested markdown, a diagram). With it the header offers `Preview | Raw`, Preview first; Copy still copies `code`. */
+  preview?: ReactNode;
+  /** The preview could not be drawn: the block shows Raw, and the Preview segment is off with this as its reason. */
+  previewError?: string;
   className?: string;
 }
 
@@ -96,7 +100,47 @@ export interface CodeBlockProps {
  * The kit's code block: the shadcn code-block shell (header, title, copy, lines) fed with tokens
  * from our own highlighter. The shell never highlights; nothing here runs Shiki on the main thread.
  */
-export function CodeBlock({ code, language, filename, showLineNumbers = true, tokens, maxLines, defaultWrap = false, className }: CodeBlockProps) {
+/** The `Preview | Raw` segmented control of the header. */
+function ViewToggle({ view, onChange, error }: { view: BlockView; onChange: (view: BlockView) => void; error?: string }) {
+  const segment = (value: BlockView, label: string, disabled = false, title?: string) => (
+    <button
+      type="button"
+      aria-pressed={view === value}
+      disabled={disabled}
+      title={title}
+      onClick={() => onChange(value)}
+      className={cn(
+        "rounded-sm px-md py-xxs text-caption transition-colors disabled:cursor-not-allowed",
+        view === value ? "bg-surface-tinted text-fg" : "text-fg-muted hover:bg-hover-wash",
+        disabled && "text-fg-disabled hover:bg-transparent",
+      )}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <fieldset aria-label="View" data-part="view-toggle" className="m-0 ms-md flex min-w-0 shrink-0 items-center gap-xxs rounded-md border-0 bg-fill-soft p-xxs">
+      {segment("preview", error ? "Preview unavailable" : "Preview", Boolean(error), error)}
+      {segment("raw", "Raw")}
+    </fieldset>
+  );
+}
+
+export function CodeBlock({
+  code,
+  language,
+  filename,
+  showLineNumbers = true,
+  tokens,
+  maxLines,
+  defaultWrap = false,
+  preview,
+  previewError,
+  className,
+}: CodeBlockProps) {
+  const [choice, setChoice] = useState<BlockView | null>(null);
+  const hasPreview = preview !== undefined && preview !== null;
+  const view = effectiveView(choice, hasPreview, Boolean(previewError));
   const [expanded, setExpanded] = useState(false);
   const [wrap, setWrap] = useState(defaultWrap);
   const rawLines = code.split("\n");
@@ -114,24 +158,39 @@ export function CodeBlock({ code, language, filename, showLineNumbers = true, to
             {rawLines.length} {rawLines.length === 1 ? "line" : "lines"}
           </span>
         </CodeBlockTitle>
+        {hasPreview || previewError ? <ViewToggle view={view} onChange={setChoice} error={previewError} /> : null}
         <CodeBlockActions>
-          <IconButton
-            size="xs"
-            label={wrap ? "Do not wrap lines" : "Wrap lines"}
-            toggled={wrap}
-            onClick={() => setWrap((on) => !on)}
-            icon={<WrapText className="size-3.5" strokeWidth={1.5} aria-hidden />}
-          />
+          {view === "raw" ? (
+            <IconButton
+              size="xs"
+              label={wrap ? "Do not wrap lines" : "Wrap lines"}
+              toggled={wrap}
+              onClick={() => setWrap((on) => !on)}
+              icon={<WrapText className="size-3.5" strokeWidth={1.5} aria-hidden />}
+            />
+          ) : null}
+          {/* The source, whichever view is open. */}
           <CodeBlockCopyButton value={code} />
         </CodeBlockActions>
       </CodeBlockHeader>
-      <CodeBlockContent lineNumbers={numbered} wrap={wrap}>
-        {keyedLines(shown).map(({ key, text, index }) => {
-          const line = tokens?.[index];
-          return <CodeBlockLine key={key}>{line?.length ? keyedTokens(line) : text}</CodeBlockLine>;
-        })}
-      </CodeBlockContent>
-      {clip.collapsible ? (
+      {view === "preview" ? (
+        <div data-part="block-preview" className="min-w-0 overflow-x-auto px-lg py-md">
+          {preview}
+        </div>
+      ) : (
+        <CodeBlockContent lineNumbers={numbered} wrap={wrap}>
+          {keyedLines(shown).map(({ key, text, index }) => {
+            const line = tokens?.[index];
+            return <CodeBlockLine key={key}>{line?.length ? keyedTokens(line) : text}</CodeBlockLine>;
+          })}
+        </CodeBlockContent>
+      )}
+      {previewError && view === "raw" ? (
+        <p role="status" data-part="preview-error" className="m-0 px-lg pb-md text-caption text-tone-warning-fg">
+          Preview failed: {previewError}
+        </p>
+      ) : null}
+      {clip.collapsible && view === "raw" ? (
         <div className="px-lg pb-md">
           <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
             {foldLabel(clip, expanded)}

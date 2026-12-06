@@ -1,8 +1,13 @@
+import "katex/dist/katex.min.css";
 import { type ComponentProps, type ComponentType, isValidElement, type ReactElement, type ReactNode, useState } from "react";
+import rehypeKatex from "rehype-katex";
+import remarkMath from "remark-math";
 import { type DefaultComponents, defaultRehypePlugins, defaultRemarkPlugins, defaultUrlTransform, Streamdown } from "streamdown";
 import { cn } from "../../../../kit";
-import { CodeFence } from "./CodeFence";
+import { ALERT_CLASS_PREFIX, ALERT_KINDS, type AlertKind, alertKindOf, remarkAlerts } from "./alerts";
+import { CodeFence, MarkdownDepth } from "./CodeFence";
 import { FileBadge, parseFileRef } from "./FileBadge";
+import { remarkInlineMath } from "./inlineMath";
 import { LocalImage } from "./LocalImage";
 import { classifyImageSrc, isAllowedLink, isPublicImageUrl } from "./urlPolicy";
 
@@ -37,7 +42,14 @@ function unwrapLocalImage(src: string): string | null {
   }
 }
 
-const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkLocalImages] as NonNullable<React.ComponentProps<typeof Streamdown>["remarkPlugins"]>;
+// `$$` goes through remark-math; `$...$` through our own step, which keeps `$100` and `$HOME` as text.
+const REMARK_PLUGINS = [
+  ...Object.values(defaultRemarkPlugins),
+  [remarkMath, { singleDollarTextMath: false }],
+  remarkInlineMath,
+  remarkAlerts,
+  remarkLocalImages,
+] as NonNullable<React.ComponentProps<typeof Streamdown>["remarkPlugins"]>;
 
 const urlTransform: NonNullable<React.ComponentProps<typeof Streamdown>["urlTransform"]> = (url, key, node) =>
   url.startsWith(LOCAL_SCHEME) ? url : defaultUrlTransform(url, key, node);
@@ -46,14 +58,30 @@ const urlTransform: NonNullable<React.ComponentProps<typeof Streamdown>["urlTran
 // Sanitize keeps its defaults plus the private scheme above on `src`. Harden takes origins or "*" as prefixes, not
 // bare schemes, so it blocks by protocol (never javascript, data, file or vbscript) and the prefix lists of
 // urlPolicy.ts are enforced again where the element is drawn.
-const [sanitizePlugin, sanitizeSchema] = defaultRehypePlugins.sanitize as [unknown, { protocols?: { src?: string[] } }];
+type Schema = { protocols?: { src?: string[] }; attributes?: Record<string, unknown[]> };
+const [sanitizePlugin, sanitizeSchema] = defaultRehypePlugins.sanitize as [unknown, Schema];
 const [hardenPlugin] = defaultRehypePlugins.harden as [unknown, unknown];
+
+/** The sanitize schema plus what the extensions need: the private image scheme, and the classes that mark an alert and a math node. */
+const SCHEMA = {
+  ...sanitizeSchema,
+  protocols: { ...sanitizeSchema.protocols, src: [...(sanitizeSchema.protocols?.src ?? []), "fugue-local"] },
+  attributes: {
+    ...sanitizeSchema.attributes,
+    blockquote: [...(sanitizeSchema.attributes?.blockquote ?? []), ["className", ...ALERT_KINDS.map((kind) => ALERT_CLASS_PREFIX + kind)]],
+    code: [...(sanitizeSchema.attributes?.code ?? []), ["className", "math-inline", "math-display"]],
+  },
+};
+
+// KaTeX runs after sanitize on purpose: its markup (spans with inline sizes, MathML) is generated here from the TeX
+// source, never taken from the message, and sanitize would strip it. `trust` stays off so `\href` and `\url` are inert.
 const REHYPE_PLUGINS = [
-  [sanitizePlugin, { ...sanitizeSchema, protocols: { ...sanitizeSchema.protocols, src: [...(sanitizeSchema.protocols?.src ?? []), "fugue-local"] } }],
+  [sanitizePlugin, SCHEMA],
   [
     hardenPlugin,
     { allowedLinkPrefixes: ["*"], allowedImagePrefixes: ["*"], allowedProtocols: ["https:", "http:", "mailto:", LOCAL_SCHEME], allowDataImages: false },
   ],
+  [rehypeKatex, { throwOnError: false, strict: "ignore", trust: false, errorColor: "currentColor" }],
 ] as NonNullable<React.ComponentProps<typeof Streamdown>["rehypePlugins"]>;
 
 const HEADINGS: Record<string, string> = {
@@ -90,9 +118,42 @@ function ListItem({ children, className }: ComponentProps<"li">) {
   return <li className={cn("text-prose text-fg [&>ol]:mt-xs [&>p:first-child]:inline [&>ul]:mt-xs", className)}>{children}</li>;
 }
 
+const ALERTS: Record<AlertKind, { label: string; tone: string }> = {
+  note: { label: "Note", tone: "border-status-info bg-tone-info-bg text-tone-info-fg" },
+  tip: { label: "Tip", tone: "border-status-success bg-tone-success-bg text-tone-success-fg" },
+  important: { label: "Important", tone: "border-palette-violet bg-tone-violet-bg text-tone-violet-fg" },
+  warning: { label: "Warning", tone: "border-status-warning bg-tone-warning-bg text-tone-warning-fg" },
+  caution: { label: "Caution", tone: "border-status-danger bg-tone-danger-bg text-tone-danger-fg" },
+};
+
 function Blockquote({ children, className }: ComponentProps<"blockquote">) {
+  const kind = alertKindOf(className);
+  if (kind) {
+    const alert = ALERTS[kind];
+    return (
+      <blockquote data-part="alert" data-alert={kind} className={cn("m-0 flex flex-col gap-xs rounded-md border-s-2 px-lg py-md text-prose", alert.tone)}>
+        <span className="text-label font-medium">{alert.label}</span>
+        <div className="flex flex-col gap-xs text-fg">{children}</div>
+      </blockquote>
+    );
+  }
   return (
     <blockquote className={cn("m-0 flex flex-col gap-xs border-s-2 border-border-subtle ps-xl text-prose text-fg-muted", className)}>{children}</blockquote>
+  );
+}
+
+/** GFM task list item: the read-only native box, coloured with the action token. */
+function TaskCheckbox({ checked, type }: ComponentProps<"input">) {
+  if (type !== "checkbox") return null;
+  return (
+    <input
+      type="checkbox"
+      checked={Boolean(checked)}
+      disabled
+      readOnly
+      data-part="task-checkbox"
+      className="me-md size-4 translate-y-[3px] accent-[var(--action)]"
+    />
   );
 }
 
@@ -195,12 +256,14 @@ function InlineCode(props: ComponentProps<"code">) {
 const COMPONENTS: Partial<DefaultComponents> & {
   em: ComponentType<ComponentProps<"em">>;
   del: ComponentType<ComponentProps<"del">>;
+  input: ComponentType<ComponentProps<"input">>;
 } = {
   p: Paragraph,
   ul: UnorderedList,
   ol: OrderedList,
   li: ListItem,
   blockquote: Blockquote,
+  input: TaskCheckbox,
   hr: HorizontalRule,
   table: Table,
   thead: TableHead,
@@ -228,24 +291,27 @@ const COMPONENTS: Partial<DefaultComponents> & {
 /**
  * Markdown through Streamdown: it splits into blocks and re-parses only the one still being written.
  * Links open in the system browser through the window-open handler of the main process; there are no
- * plugins (no mermaid, no math, no highlighting here), and fenced code goes to our own code block.
+ * plugins of its own: math, alerts and task lists are set up above, and fenced code goes to our own code block,
+ * which previews `markdown` (one level deep, see `depth`) and `mermaid` fences.
  */
-export function Markdown({ text, streaming = false }: { readonly text: string; readonly streaming?: boolean }) {
+export function Markdown({ text, streaming = false, depth = 0 }: { readonly text: string; readonly streaming?: boolean; readonly depth?: number }) {
   return (
-    <div data-part="markdown" className="min-w-0 text-prose text-fg">
-      <Streamdown
-        mode={streaming ? "streaming" : "static"}
-        isAnimating={streaming}
-        rehypePlugins={REHYPE_PLUGINS}
-        remarkPlugins={REMARK_PLUGINS}
-        urlTransform={urlTransform}
-        components={COMPONENTS}
-        controls={false}
-        linkSafety={{ enabled: false }}
-        className="flex flex-col gap-md whitespace-normal"
-      >
-        {text}
-      </Streamdown>
-    </div>
+    <MarkdownDepth.Provider value={depth}>
+      <div data-part="markdown" className="min-w-0 text-prose text-fg">
+        <Streamdown
+          mode={streaming ? "streaming" : "static"}
+          isAnimating={streaming}
+          rehypePlugins={REHYPE_PLUGINS}
+          remarkPlugins={REMARK_PLUGINS}
+          urlTransform={urlTransform}
+          components={COMPONENTS}
+          controls={false}
+          linkSafety={{ enabled: false }}
+          className="flex flex-col gap-md whitespace-normal"
+        >
+          {text}
+        </Streamdown>
+      </div>
+    </MarkdownDepth.Provider>
   );
 }
