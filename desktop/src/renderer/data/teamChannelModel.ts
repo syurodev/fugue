@@ -10,6 +10,7 @@ export const KIND_APPROVAL = "approval";
 export const STATE_ASKING = "asking";
 export const STATE_FAILED = "failed";
 export const STATE_DONE = "done";
+export const STATE_STOPPED = "stopped";
 
 /** Replaces replayed lines by their number and keeps paged history; oldest first. */
 export function mergeLines(current: readonly ChannelLineVM[], delivered: readonly ChannelLineVM[]): readonly ChannelLineVM[] {
@@ -92,6 +93,8 @@ export function threadStatus(state: string): ThreadStatus {
       return { label: "Failed", tone: "danger" };
     case STATE_DONE:
       return { label: "Done", tone: "success" };
+    case STATE_STOPPED:
+      return { label: "Stopped", tone: "neutral" };
     default:
       return { label: state === "" ? "Unknown" : state.replaceAll("_", " "), tone: "neutral" };
   }

@@ -74,6 +74,9 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `tasks.post_too_large` | The channel post exceeds the 4 KiB limit. |
 | `tasks.task_not_unknown` | The team task is not in the unknown state and cannot be recovered. |
 | `tasks.task_not_done` | The team task is not done and cannot be followed up. |
+| `tasks.task_not_running` | The team task is not active and cannot be stopped. |
+| `tasks.task_not_restartable` | The team task is not stopped or failed and cannot be restarted. |
+| `tasks.revision_conflict` | The team changed under the caller's expected revision; the typed detail names the current one. |
 | `secrets.not_found` | The requested secret does not exist. |
 | `secrets.invalid_name` | The secret name does not match the allowed ASCII identifier format. |
 | `secrets.value_too_large` | The secret value is empty or exceeds the 64 KiB limit. |

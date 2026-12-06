@@ -20,6 +20,7 @@ import {
   type PostChannelInput,
   type PruneResultVM,
   type RecoverDecision,
+  type TaskControlInput,
   type TaskNodeVM,
   TeamFailure,
   type TeamSummaryVM,
@@ -244,6 +245,35 @@ export function usePruneWorktrees(): TeamCall<undefined, PruneResultVM> {
   const data = useHostData();
   const call = useCallback(() => data.teams.actions.pruneWorktrees(), [data]);
   return useTeamCall(call);
+}
+
+/** The revision a caller last read: a stale one makes the host refuse the write with `revision_conflict`. */
+function useControlCall(action: "stopTask" | "restartTask"): TeamCall<TaskControlInput, TaskNodeVM> {
+  const data = useHostData();
+  const client = useQueryClient();
+  const attempt = useRef<{ readonly key: string; readonly id: string } | null>(null);
+  const call = useCallback(
+    async (input: TaskControlInput) => {
+      const key = `${action}\u0000${input.teamId}\u0000${input.taskId}`;
+      if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
+      const node = await data.teams.actions[action](input, attempt.current.id);
+      attempt.current = null;
+      return node;
+    },
+    [data, action],
+  );
+  const settled = useCallback(() => void client.invalidateQueries({ queryKey: queryKeys.teamsAll }), [client]);
+  return useTeamCall(call, settled);
+}
+
+/** Stops one active task; a retry after a failure reuses its command id, so the stop is applied once. */
+export function useStopTask(): TeamCall<TaskControlInput, TaskNodeVM> {
+  return useControlCall("stopTask");
+}
+
+/** Restarts a stopped or failed task; a retry after a failure reuses its command id, so one attempt is queued. */
+export function useRestartTask(): TeamCall<TaskControlInput, TaskNodeVM> {
+  return useControlCall("restartTask");
 }
 
 export interface RoleOption {

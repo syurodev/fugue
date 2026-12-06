@@ -107,7 +107,7 @@ test("a node opens the inspector in a sheet, and Close removes it", async ({ bro
   await page.locator('[data-part="agent-card"]', { hasText: "Specs" }).click();
   const inspector = page.locator('[data-part="agent-inspector"]');
   await expect(inspector).toBeVisible();
-  await expect(inspector.getByText("tests_failed")).toBeVisible();
+  await expect(inspector.getByText("Tests failed")).toBeVisible();
   await expect(inspector.getByText("$0.03")).toBeVisible();
   await expect(inspector.locator('[data-part="agent-tools"]')).toContainText("Bash");
   await shot(page, "team-board-inspector-light-100");

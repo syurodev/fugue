@@ -185,6 +185,55 @@ func (c *Client) RecoverTask(ctx context.Context, in *RecoverTaskInput) (TaskNod
 	return taskNodeFromProto(res.Msg.GetTask()), nil
 }
 
+// TaskControlInput carries one StopTask or RestartTask request; the two RPCs
+// share the wire shape. ExpectedRevision is the team revision the caller last
+// read (TeamSummary.LastSeq).
+type TaskControlInput struct {
+	CommandID        string
+	TeamID           string
+	TaskID           string
+	ExpectedRevision int64
+	Reason           string
+}
+
+func (in *TaskControlInput) wireFields() (commandID, teamID, taskID string, expectedRevision int64, reason string) {
+	if in == nil {
+		return "", "", "", 0, ""
+	}
+	return in.CommandID, in.TeamID, in.TaskID, in.ExpectedRevision, in.Reason
+}
+
+// taskNodeCall dials one TaskService RPC that answers with a TaskNode; nodeOf
+// reads the answer's task.
+func taskNodeCall[Req, Resp any](
+	c *Client, ctx context.Context, req *Req, what string, nodeOf func(*Resp) *tasksv1.TaskNode,
+	call func(tasksv1connect.TaskServiceClient, context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),
+) (TaskNode, error) {
+	res, err := call(tasksv1connect.NewTaskServiceClient(c.hc, c.base), ctx, connect.NewRequest(req))
+	if err != nil {
+		return TaskNode{}, fmt.Errorf("%s: %w", what, err)
+	}
+	return taskNodeFromProto(nodeOf(res.Msg)), nil
+}
+
+// StopTask stops one active task for the local user with command_id
+// deduplication and CAS on the team revision; the worktree and diff are kept
+// (§5.3).
+func (c *Client) StopTask(ctx context.Context, in *TaskControlInput) (TaskNode, error) {
+	req := &tasksv1.StopTaskRequest{}
+	req.CommandId, req.TeamId, req.TaskId, req.ExpectedRevision, req.Reason = in.wireFields()
+	return taskNodeCall(c, ctx, req, "stop task", (*tasksv1.StopTaskResponse).GetTask, tasksv1connect.TaskServiceClient.StopTask)
+}
+
+// RestartTask restarts one stopped or failed task for the local user as a
+// fresh queued attempt, with command_id deduplication and CAS on the team
+// revision (§5.3).
+func (c *Client) RestartTask(ctx context.Context, in *TaskControlInput) (TaskNode, error) {
+	req := &tasksv1.RestartTaskRequest{}
+	req.CommandId, req.TeamId, req.TaskId, req.ExpectedRevision, req.Reason = in.wireFields()
+	return taskNodeCall(c, ctx, req, "restart task", (*tasksv1.RestartTaskResponse).GetTask, tasksv1connect.TaskServiceClient.RestartTask)
+}
+
 func teamSummaryFromProto(s *tasksv1.TeamSummary) TeamSummary {
 	out := TeamSummary{
 		TeamID:        s.GetTeamId(),

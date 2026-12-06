@@ -16,6 +16,10 @@ import {
   PruneWorktreesResponseSchema,
   type RecoverTaskRequest,
   RecoverTaskResponseSchema,
+  type RestartTaskRequest,
+  RestartTaskResponseSchema,
+  type StopTaskRequest,
+  StopTaskResponseSchema,
   TaskNodeSchema,
   TeamSummarySchema,
   TeamViewSchema,
@@ -295,6 +299,38 @@ describe("team reads and writes over the fake host", () => {
       task: { taskId: "t1.api.f1", followUpOf: "t1.api", followUpMode: "fresh", followUpReason: "no_handle" },
     });
     await expect(layer.data.teams.actions.followUpTask({ ...input, message: "again" }, "cmd-10")).rejects.toMatchObject({ kind: "task_not_done" });
+  });
+
+  it("stops and restarts a task, carrying the command id and the expected revision, and maps the typed refusals", async () => {
+    const stops: StopTaskRequest[] = [];
+    const restarts: RestartTaskRequest[] = [];
+    const layer = await startDataLayer({
+      tasks: {
+        stopTask: (request) => {
+          stops.push(request);
+          if (request.taskId === "t1.stale") throw hostError("fixed sentence", Code.FailedPrecondition, "tasks.revision_conflict");
+          return create(StopTaskResponseSchema, { task: task("t1.api", { state: "stopped", failureCode: "stopped_by_user" }) });
+        },
+        restartTask: (request) => {
+          restarts.push(request);
+          if (request.taskId === "t1.busy") throw hostError("fixed sentence", Code.FailedPrecondition, "tasks.task_not_restartable");
+          return create(RestartTaskResponseSchema, { task: task("t1.api.r1", { state: "queued", attempt: 2, retryOf: "t1.api" }) });
+        },
+      },
+    });
+    await layer.connected();
+    const stopped = await layer.data.teams.actions.stopTask({ teamId: "t1", taskId: "t1.api", expectedRevision: 7 }, "cmd-stop");
+    expect(stops[0]).toMatchObject({ commandId: "cmd-stop", teamId: "t1", taskId: "t1.api", expectedRevision: 7n });
+    expect(stopped).toMatchObject({ taskId: "t1.api", state: "stopped", failureCode: "stopped_by_user" });
+    const restarted = await layer.data.teams.actions.restartTask({ teamId: "t1", taskId: "t1.api", expectedRevision: 8 }, "cmd-restart");
+    expect(restarts[0]).toMatchObject({ commandId: "cmd-restart", teamId: "t1", taskId: "t1.api", expectedRevision: 8n });
+    expect(restarted).toMatchObject({ taskId: "t1.api.r1", state: "queued", attempt: 2, retryOf: "t1.api" });
+    await expect(layer.data.teams.actions.stopTask({ teamId: "t1", taskId: "t1.stale", expectedRevision: 7 }, "cmd-11")).rejects.toMatchObject({
+      kind: "revision_conflict",
+    });
+    await expect(layer.data.teams.actions.restartTask({ teamId: "t1", taskId: "t1.busy", expectedRevision: 9 }, "cmd-12")).rejects.toMatchObject({
+      kind: "task_not_restartable",
+    });
   });
 
   it("classifies failures by public code and never carries the host's text", async () => {

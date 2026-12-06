@@ -340,7 +340,7 @@ func TestCrossReviewCheckReadAndAggregate(t *testing.T) {
 	}
 	if chkErr := svc.appendTaskEventWithRetry(ctx, fx.teamID, func(_ *vendorstore.TeamRecord, _ []vendorstore.TaskRecord) (*vendorstore.AppendTeamEventInput, error) {
 		return &vendorstore.AppendTeamEventInput{
-			EventID: "ev-chk-ta", EventType: vendorstore.EventTaskCheckCompleted, TaskID: teamTestTaskA, Outcome: "passed", ProtectedPayload: payload,
+			EventID: "ev-chk-ta", EventType: vendorstore.EventTaskCheckCompleted, TaskID: teamTestTaskA, Outcome: testChecksPassed, ProtectedPayload: payload,
 		}, nil
 	}); chkErr != nil {
 		t.Fatal(chkErr)

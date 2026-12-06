@@ -155,6 +155,9 @@ const PUBLIC_CODES: Readonly<Record<string, TeamFailure["kind"]>> = {
   "tasks.send_rate_limited": "send_rate_limited",
   "tasks.task_not_unknown": "task_not_unknown",
   "tasks.task_not_done": "task_not_done",
+  "tasks.task_not_running": "task_not_running",
+  "tasks.task_not_restartable": "task_not_restartable",
+  "tasks.revision_conflict": "revision_conflict",
   "host.unavailable": "unavailable",
 };
 

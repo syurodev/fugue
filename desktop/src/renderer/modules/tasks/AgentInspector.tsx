@@ -15,30 +15,37 @@ import {
 } from "../../../kit";
 import {
   canFollowUp,
+  canRestartTask,
+  canStopTask,
   channelThreads,
   formatCost,
   formatElapsed,
   formatTokens,
+  isSuperseded,
   type RecoverDecision,
   roleName,
   stateBadge,
   type TeamViewVM,
   threadStatus,
   useRecoverTask,
+  useRestartTask,
   useTeamDiff,
 } from "../../data";
 import { AgentAvatar } from "./AgentAvatar";
 import { ChannelComposer } from "./ChannelPane";
 import { parseDiffFiles } from "./diffFiles";
 import { FollowUpPopover } from "./FollowUpPopover";
+import { StopConfirmPopover } from "./StopConfirm";
 import { StateBadge } from "./TeamBadge";
-import { failureText } from "./teamText";
+import { failureCodeText, failureText } from "./teamText";
 
 export interface AgentInspectorProps {
   readonly teamId: string;
   readonly view: TeamViewVM;
   readonly taskId: string;
   readonly onOpenTranscript: (sessionId: string) => void;
+  /** Selects another agent in the board; a restart hands the sheet to the fresh attempt. */
+  readonly onSelectTask?: (taskId: string) => void;
 }
 
 const RECOVERY: readonly { readonly id: RecoverDecision; readonly label: string }[] = [
@@ -47,11 +54,12 @@ const RECOVERY: readonly { readonly id: RecoverDecision; readonly label: string 
   { id: "cancel", label: "Cancel" },
 ];
 
-/** The agent picked on the canvas, in a sheet: overview, its diff, a direct message box and the recovery choice. */
-export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: AgentInspectorProps) {
+/** The agent picked on the canvas, in a sheet: the stop/restart controls, overview, its diff, a direct message box and the recovery choice. */
+export function AgentInspector({ teamId, view, taskId, onOpenTranscript, onSelectTask }: AgentInspectorProps) {
   const node = view.tasks.find((t) => t.taskId === taskId);
   const diff = useTeamDiff(teamId, taskId, node !== undefined && !view.vaultLocked);
   const recover = useRecoverTask();
+  const restart = useRestartTask();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [followUpOpen, setFollowUpOpen] = useState(false);
@@ -69,11 +77,23 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
   const name = node.name || roleName(node);
   const files = parseDiffFiles(diff.data?.diffText ?? "");
   const usage = node.usage;
+  const restartable = canRestartTask(node) && !isSuperseded(node, view.tasks);
   const decide = async (decision: RecoverDecision) => {
     if (view.vaultLocked) return;
     setError("");
     const result = await recover.run({ teamId, taskId, decision });
     if (!result.ok) setError(failureText(result.error));
+  };
+  const restartTask = async () => {
+    if (view.vaultLocked) return;
+    setError("");
+    const result = await restart.run({ teamId, taskId, expectedRevision: view.summary.lastSeq });
+    if (!result.ok) {
+      setError(failureText(result.error));
+      return;
+    }
+    // The fresh attempt becomes the inspected agent, so the sheet follows the work.
+    onSelectTask?.(result.value.taskId);
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-md" data-part="agent-inspector" data-task={taskId}>
@@ -100,6 +120,37 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
         ) : null}
         <SheetCloseButton />
       </SheetHeader>
+      {/* The controls sit above the tabs, so Stop and Restart are reachable from the Diff tab too. */}
+      {canStopTask(node) || restartable ? (
+        <span className="flex shrink-0 items-center gap-xs px-lg" data-part="task-controls">
+          {canStopTask(node) ? (
+            <StopConfirmPopover
+              teamId={teamId}
+              taskId={node.taskId}
+              taskName={name}
+              expectedRevision={view.summary.lastSeq}
+              onDone={() => setError("")}
+              trigger={
+                <Button size="sm" variant="danger" disabled={view.vaultLocked} title="Stop this agent. Its worktree and diff are kept.">
+                  Stop
+                </Button>
+              }
+            />
+          ) : null}
+          {restartable ? (
+            <Button
+              size="sm"
+              variant="bordered"
+              busy={restart.isPending}
+              disabled={view.vaultLocked}
+              onClick={() => void restartTask()}
+              title="Queue a fresh attempt of this agent."
+            >
+              Restart
+            </Button>
+          ) : null}
+        </span>
+      ) : null}
       <ShadcnTabs defaultValue="overview" className="min-h-0 flex-1 gap-0 px-lg">
         <ShadcnTabsList variant="line">
           <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
@@ -142,7 +193,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
           <Field name="Write scope" value={node.writeScope.length > 0 ? node.writeScope.join(", ") : "None"} />
           <Field name="Depends on" value={node.dependsOn.length > 0 ? node.dependsOn.join(", ") : "None"} />
           {node.accountId ? <Field name="Account" value={node.accountId} /> : null}
-          {node.failureCode ? <Field name="Failure" value={node.failureCode} /> : null}
+          {node.failureCode ? <Field name="Failure" value={failureCodeText(node.failureCode)} /> : null}
           {node.tools.length > 0 ? (
             <div className="flex shrink-0 flex-col gap-xxs" data-part="agent-tools">
               <span className="text-caption uppercase text-fg-subtle">Tools</span>

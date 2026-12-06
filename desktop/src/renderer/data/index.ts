@@ -139,6 +139,7 @@ export type { CursorStorage, ReadPositions } from "./readCursors";
 export { type RelayedCardPreview, type RelayedPreview, relayedCardPreview, relayedInputPreview } from "./relayedPreview";
 export { BLOCKED_HTTPS_URL_ERROR, isSafeHttpsUrl, openSafeHttpsUrl } from "./safeUrls";
 export * from "./teamChannelModel";
+export * from "./teamControlsModel";
 export * from "./teamFollowUpModel";
 export * from "./teamGraphModel";
 export {
@@ -157,7 +158,9 @@ export {
   useReadCursor,
   useRecoverTask,
   useReopenSealedLines,
+  useRestartTask,
   useRoleCatalog,
+  useStopTask,
   useTeamChannel,
   useTeamDiff,
   useTeamList,

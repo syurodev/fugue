@@ -21,6 +21,7 @@ const (
 	testTaskID      = "t-1"
 	testModeFresh   = "fresh"
 	testFreshReason = "no_handle"
+	testTaskStopped = "stopped"
 )
 
 func (f *tasksFake) ListTeams(_ context.Context, req *connect.Request[tasksv1.ListTeamsRequest]) (*connect.Response[tasksv1.ListTeamsResponse], error) {
@@ -103,6 +104,24 @@ func (f *tasksFake) FollowUpTask(_ context.Context, req *connect.Request[tasksv1
 	}), nil
 }
 
+func (f *tasksFake) StopTask(_ context.Context, req *connect.Request[tasksv1.StopTaskRequest]) (*connect.Response[tasksv1.StopTaskResponse], error) {
+	if req.Msg.GetTaskId() == "queued-task" {
+		return nil, errTasksDetail("tasks.task_not_running", connect.CodeFailedPrecondition)
+	}
+	return connect.NewResponse(&tasksv1.StopTaskResponse{
+		Task: &tasksv1.TaskNode{TaskId: req.Msg.GetTaskId(), State: testTaskStopped, FailureCode: "stopped_by_user"},
+	}), nil
+}
+
+func (f *tasksFake) RestartTask(_ context.Context, req *connect.Request[tasksv1.RestartTaskRequest]) (*connect.Response[tasksv1.RestartTaskResponse], error) {
+	if req.Msg.GetTaskId() == "running-task" {
+		return nil, errTasksDetail("tasks.task_not_restartable", connect.CodeFailedPrecondition)
+	}
+	return connect.NewResponse(&tasksv1.RestartTaskResponse{
+		Task: &tasksv1.TaskNode{TaskId: req.Msg.GetTaskId() + "~r1", State: "queued", Attempt: 2, RetryOf: req.Msg.GetTaskId()},
+	}), nil
+}
+
 func TestTasksTeamClientMethodsOverRealSocket(t *testing.T) {
 	t.Parallel()
 	c := serveTasksFake(t, &tasksFake{posted: map[string]int64{}})
@@ -111,6 +130,8 @@ func TestTasksTeamClientMethodsOverRealSocket(t *testing.T) {
 	assertGetTeamClient(t, c)
 	assertRecoverTaskClient(t, c)
 	assertFollowUpTaskClient(t, c)
+	assertStopTaskClient(t, c)
+	assertRestartTaskClient(t, c)
 }
 
 func assertListTeamsClient(t *testing.T, c *client.Client) {
@@ -166,5 +187,37 @@ func assertFollowUpTaskClient(t *testing.T, c *client.Client) {
 	_, codedErr := c.FollowUpTask(t.Context(), &client.FollowUpTaskInput{CommandID: "fu-2", TeamID: testReadTeamID, TaskID: "not-done", Message: "fix"})
 	if code, ok := client.TasksCodeOf(codedErr); !ok || code != "tasks.task_not_done" {
 		t.Fatalf("TasksCodeOf = (%q, %v), want tasks.task_not_done", code, ok)
+	}
+}
+
+func assertStopTaskClient(t *testing.T, c *client.Client) {
+	t.Helper()
+	node, err := c.StopTask(t.Context(), &client.TaskControlInput{
+		CommandID: "stop-1", TeamID: testReadTeamID, TaskID: testTaskID, ExpectedRevision: 7,
+	})
+	if err != nil || node.State != testTaskStopped || node.FailureCode != "stopped_by_user" {
+		t.Fatalf("StopTask = (%+v, %v)", node, err)
+	}
+	_, codedErr := c.StopTask(t.Context(), &client.TaskControlInput{
+		CommandID: "stop-2", TeamID: testReadTeamID, TaskID: "queued-task", ExpectedRevision: 7,
+	})
+	if code, ok := client.TasksCodeOf(codedErr); !ok || code != "tasks.task_not_running" {
+		t.Fatalf("TasksCodeOf = (%q, %v), want tasks.task_not_running", code, ok)
+	}
+}
+
+func assertRestartTaskClient(t *testing.T, c *client.Client) {
+	t.Helper()
+	node, err := c.RestartTask(t.Context(), &client.TaskControlInput{
+		CommandID: "restart-1", TeamID: testReadTeamID, TaskID: testTaskID, ExpectedRevision: 7,
+	})
+	if err != nil || node.State != "queued" || node.RetryOf != testTaskID || node.Attempt != 2 {
+		t.Fatalf("RestartTask = (%+v, %v)", node, err)
+	}
+	_, codedErr := c.RestartTask(t.Context(), &client.TaskControlInput{
+		CommandID: "restart-2", TeamID: testReadTeamID, TaskID: "running-task", ExpectedRevision: 7,
+	})
+	if code, ok := client.TasksCodeOf(codedErr); !ok || code != "tasks.task_not_restartable" {
+		t.Fatalf("TasksCodeOf = (%q, %v), want tasks.task_not_restartable", code, ok)
 	}
 }

@@ -91,7 +91,7 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
       </ShadcnTabs>
       <Sheet open={agent !== ""} onOpenChange={(open) => !open && setAgent("")}>
         <SheetContent>
-          <AgentInspector teamId={teamId} view={view} taskId={agent} onOpenTranscript={onOpenTranscript} />
+          <AgentInspector teamId={teamId} view={view} taskId={agent} onOpenTranscript={onOpenTranscript} onSelectTask={setAgent} />
         </SheetContent>
       </Sheet>
     </div>

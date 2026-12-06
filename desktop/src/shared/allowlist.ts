@@ -167,6 +167,9 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(TaskService.method.pruneWorktrees, "unary", TASKS_REQUEST_MAX_BYTES),
   // Follow up a done task (FUG-171): command_id, ids, a message of at most 4 KiB and the write scope, inside the same cap.
   rule(TaskService.method.followUpTask, "unary", TASKS_REQUEST_MAX_BYTES),
+  // Stop and restart a team task from Agent Detail (FUG-28): command_id, ids, the expected team revision and a short reason, inside the same cap.
+  rule(TaskService.method.stopTask, "unary", TASKS_REQUEST_MAX_BYTES),
+  rule(TaskService.method.restartTask, "unary", TASKS_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

@@ -180,6 +180,62 @@ func (h *tasksHandler) FollowUpTask(ctx context.Context, req *connect.Request[ta
 	}), nil
 }
 
+// taskControlWire is the shared wire shape of the StopTaskRequest and
+// RestartTaskRequest messages.
+type taskControlWire interface {
+	GetCommandId() string
+	GetTeamId() string
+	GetTaskId() string
+	GetExpectedRevision() int64
+	GetReason() string
+}
+
+// taskControlMethod is one TasksService control the wire maps onto.
+type taskControlMethod = func(svc *app.TasksService, ctx context.Context, cmd *app.TaskControlCommand) (app.TaskNodeView, error)
+
+// controlTaskNode parses one stop/restart request into the shared command and
+// applies it (§5.3, FUG-28). The returned error is already a connect error:
+// the principal gate's error passes through untouched, and only the service's
+// own error goes through toConnectError, so a denial is never re-mapped.
+func controlTaskNode[Msg taskControlWire](ctx context.Context, h *tasksHandler, msg Msg, apply taskControlMethod) (app.TaskNodeView, error) {
+	svc, svcErr := h.service(ctx)
+	if svcErr != nil {
+		return app.TaskNodeView{}, svcErr
+	}
+	node, err := apply(svc, ctx, &app.TaskControlCommand{
+		CommandID:        msg.GetCommandId(),
+		TeamID:           msg.GetTeamId(),
+		TaskID:           msg.GetTaskId(),
+		ExpectedRevision: msg.GetExpectedRevision(),
+		Reason:           msg.GetReason(),
+	})
+	if err != nil {
+		return app.TaskNodeView{}, toConnectError(ctx, h.backend, err)
+	}
+	return node, nil
+}
+
+// StopTask stops one active team task for the local user with command_id
+// deduplication and CAS on the team revision (§5.3, FUG-28).
+func (h *tasksHandler) StopTask(ctx context.Context, req *connect.Request[tasksv1.StopTaskRequest]) (*connect.Response[tasksv1.StopTaskResponse], error) {
+	node, err := controlTaskNode(ctx, h, req.Msg, (*app.TasksService).StopTask)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&tasksv1.StopTaskResponse{Task: protoTaskNode(&node)}), nil
+}
+
+// RestartTask restarts one stopped or failed team task for the local user as a
+// fresh queued attempt, with command_id deduplication and CAS on the team
+// revision (§5.3, FUG-28).
+func (h *tasksHandler) RestartTask(ctx context.Context, req *connect.Request[tasksv1.RestartTaskRequest]) (*connect.Response[tasksv1.RestartTaskResponse], error) {
+	node, err := controlTaskNode(ctx, h, req.Msg, (*app.TasksService).RestartTask)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&tasksv1.RestartTaskResponse{Task: protoTaskNode(&node)}), nil
+}
+
 func protoTeamSummary(s *app.TeamSummaryView) *tasksv1.TeamSummary {
 	out := &tasksv1.TeamSummary{
 		TeamId:        s.TeamID,

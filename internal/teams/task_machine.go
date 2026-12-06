@@ -172,9 +172,12 @@ func TaskTransitionTable() map[TaskTransitionKey]TaskState {
 		{TaskStateIntegrating, TaskEventFail}:                TaskStateFailed,
 		{TaskStateIntegrating, TaskEventCancel}:              TaskStateCancelled,
 		{TaskStateFailed, TaskEventSupersede}:                TaskStateStopped,
-		{TaskStateUnknown, TaskEventDecisionResume}:          TaskStateStarting,
-		{TaskStateUnknown, TaskEventDecisionKeep}:            TaskStateReview,
-		{TaskStateUnknown, TaskEventDecisionCancel}:          TaskStateCancelled,
+		// FUG-28: a user restart supersedes a stopped task the same way a
+		// failed one is superseded; the state stays stopped.
+		{TaskStateStopped, TaskEventSupersede}:      TaskStateStopped,
+		{TaskStateUnknown, TaskEventDecisionResume}: TaskStateStarting,
+		{TaskStateUnknown, TaskEventDecisionKeep}:   TaskStateReview,
+		{TaskStateUnknown, TaskEventDecisionCancel}: TaskStateCancelled,
 	}
 }
 

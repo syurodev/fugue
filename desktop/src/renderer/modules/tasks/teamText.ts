@@ -20,6 +20,12 @@ export function failureText(failure: TeamFailure): string {
       return "This agent is no longer waiting for a decision.";
     case "task_not_done":
       return "This agent is not done, so it cannot be followed up.";
+    case "task_not_running":
+      return "This agent is not running, so there is nothing to stop.";
+    case "task_not_restartable":
+      return "Only a stopped or failed agent can be restarted.";
+    case "revision_conflict":
+      return "This team moved on while the request was in flight. Reload and try again.";
     case "busy":
       return "Another request is still running.";
     case "unavailable":
@@ -31,6 +37,22 @@ export function failureText(failure: TeamFailure): string {
 
 export function toneStatus(tone: ThreadTone): StatusKind | null {
   return tone === "neutral" ? null : tone;
+}
+
+const FAILURE_CODES: Readonly<Record<string, string>> = {
+  stopped_by_user: "Stopped by user",
+  cancelled_by_delegator: "Cancelled by delegator",
+  tests_failed: "Tests failed",
+  vendor_error: "Vendor error",
+};
+
+/** The words of a task's FAILURE field: known codes are plain English; anything else is humanized, never shown raw. */
+export function failureCodeText(code: string): string {
+  if (code === "") return "";
+  const known = FAILURE_CODES[code];
+  if (known) return known;
+  const words = code.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });

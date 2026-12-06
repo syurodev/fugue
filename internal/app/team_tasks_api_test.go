@@ -197,7 +197,7 @@ func (f *channelFixture) endTeam(t *testing.T) {
 		}
 		next, cancelErr := f.hp.vendorStore.AppendTeamEvent(ctx, f.teamID, seq, &vendorstore.AppendTeamEventInput{
 			EventID: "cancel-api-" + tasks[i].TaskID, TaskID: tasks[i].TaskID,
-			EventType: vendorstore.EventTaskEnded, Outcome: "cancelled",
+			EventType: vendorstore.EventTaskEnded, Outcome: testStateCancelled,
 		})
 		if cancelErr != nil {
 			t.Fatalf("cancel %s: %v", tasks[i].TaskID, cancelErr)
@@ -205,7 +205,7 @@ func (f *channelFixture) endTeam(t *testing.T) {
 		seq = next
 	}
 	if _, err := f.hp.vendorStore.AppendTeamEvent(ctx, f.teamID, seq, &vendorstore.AppendTeamEventInput{
-		EventID: "end-api", EventType: vendorstore.EventTeamEnded, Outcome: "cancelled",
+		EventID: "end-api", EventType: vendorstore.EventTeamEnded, Outcome: testStateCancelled,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -424,11 +424,11 @@ func TestChannelContentExtractsAllKinds(t *testing.T) {
 		{vendorstore.ChannelKindNote, `{"note":"keep tests green"}`, "keep tests green"},
 		{vendorstore.ChannelKindQuestion, `{"to":"lead","question":"which port?"}`, "which port?"},
 		{vendorstore.ChannelKindAnswer, `{"answer":"8080","answered_by":"lead"}`, "8080"},
-		{vendorstore.ChannelKindResult, `{"status":"complete","summary":"done"}`, "done"},
+		{vendorstore.ChannelKindResult, `{"status":"complete","summary":"done"}`, testStateDone},
 		{vendorstore.ChannelKindStall, `{"task_id":"t1","waiting_on":"user","silent_seconds":30,"team_wide":true}`, "waiting_on=user"},
 		{vendorstore.ChannelKindDecision, `{"role_edits":[{"name":"r","vendor":"claude","permission":"read"}]}`, "amended"},
 		{vendorstore.ChannelKindSend, `{"to_task_id":"t1","message":"ping"}`, "ping"},
-		{"unknown", "raw-fallback", "raw-fallback"},
+		{testUnknown, "raw-fallback", "raw-fallback"},
 	} {
 		row := &vendorstore.TeamChannelMessage{Kind: tc.kind, ThreadRoot: "t1"}
 		parts := channelPayloadParts(tc.kind, []byte(tc.raw), "lbl")

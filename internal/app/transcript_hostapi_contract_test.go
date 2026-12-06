@@ -86,7 +86,7 @@ func TestTranscriptRPCsWhileVaultLockedReturnMetadataOnly(t *testing.T) {
 	if _, _, err := f.service.TranscriptPageFor(t.Context(), adapterSession, TranscriptPageParams{Session: testSession}); errcode.CodeOf(err) != errcode.PermissionDenied {
 		t.Fatalf("session principal page error = %v, want permission denied", err)
 	}
-	if _, err := f.service.TranscriptItemFor(t.Context(), "unknown", testSession, testItem); errcode.CodeOf(err) != errcode.PermissionDenied {
+	if _, err := f.service.TranscriptItemFor(t.Context(), testUnknown, testSession, testItem); errcode.CodeOf(err) != errcode.PermissionDenied {
 		t.Fatalf("unknown principal item error = %v, want permission denied", err)
 	}
 }
@@ -94,7 +94,7 @@ func TestTranscriptRPCsWhileVaultLockedReturnMetadataOnly(t *testing.T) {
 func runTranscriptRPCsDenyNonLocalPrincipal(t *testing.T, v *vault.Service) {
 	t.Helper()
 	f := newTranscriptFixtureWithVault(t, v, nil)
-	for _, principal := range []string{adapterSession, "unknown"} {
+	for _, principal := range []string{adapterSession, testUnknown} {
 		if _, _, err := f.service.TranscriptPageFor(t.Context(), principal, TranscriptPageParams{Session: testSession}); errcode.CodeOf(err) != errcode.PermissionDenied {
 			t.Fatalf("principal %q page error = %v, want permission denied", principal, err)
 		}

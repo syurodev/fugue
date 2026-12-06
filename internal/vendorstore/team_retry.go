@@ -15,6 +15,12 @@ import (
 // without user approval via fugue_team_amend (Q-126, OR-E16).
 const MaxTaskRetries = 2
 
+// MaxManualRestarts bounds explicit local-user restarts of one root chain
+// (FUG-28): generous next to MaxTaskRetries, which only caps the automatic
+// paths, with the safety ceiling keeping a runaway client from growing the
+// chain forever.
+const MaxManualRestarts = 16
+
 // maxQuotaReassignRetries bounds automatic quota-exhaustion reassignments per
 // task so repeated quota failures across accounts cannot loop indefinitely.
 const maxQuotaReassignRetries = 6
@@ -31,6 +37,10 @@ type TaskRetryInput struct {
 	// QuotaReassign bypasses MaxTaskRetries for automatic quota-exhaustion
 	// reassignment across accounts (orchestration §8, budget §3).
 	QuotaReassign bool
+	// UserRestart marks an explicit local-user restart (FUG-28): the cap is
+	// MaxManualRestarts, not MaxTaskRetries, so a user can restart after the
+	// automatic retries were exhausted.
+	UserRestart bool
 }
 
 // TaskRetryResult returns the newly created queued retry attempt and new team sequence.
@@ -55,8 +65,22 @@ type retrySourceRow struct {
 
 // RetryTask atomically supersedes a failed task (failed -> stopped via
 // TaskSuperseded) and inserts the next attempt (<root>~r<n>, queued) with the
-// identical sealed spec in one SQLite transaction (Q-126).
+// identical sealed spec in one SQLite transaction (Q-126). It backs the
+// automatic retry paths; the Host API user path is RestartTask.
 func (s *Store) RetryTask(ctx context.Context, teamID, taskID string, in *TaskRetryInput) (TaskRetryResult, error) {
+	return s.retryTaskSource(ctx, teamID, taskID, in, false)
+}
+
+// RestartTask atomically supersedes a stopped or failed task (both land in
+// stopped via TaskSuperseded) and inserts the next attempt (<root>~r<n>,
+// queued) with the identical sealed spec in one SQLite transaction (FUG-28).
+// It is the local user's restart path; the attempt cap and one-retry-child
+// rule of RetryTask apply unchanged.
+func (s *Store) RestartTask(ctx context.Context, teamID, taskID string, in *TaskRetryInput) (TaskRetryResult, error) {
+	return s.retryTaskSource(ctx, teamID, taskID, in, true)
+}
+
+func (s *Store) retryTaskSource(ctx context.Context, teamID, taskID string, in *TaskRetryInput, allowStopped bool) (TaskRetryResult, error) {
 	if in == nil || teamID == "" || taskID == "" || in.ExpectedSeq < 1 ||
 		in.SupersededEventID == "" || in.CreatedEventID == "" {
 		return TaskRetryResult{}, fmt.Errorf("%w: team_id, task_id, event IDs and positive expected_seq are required", ErrTeamInvalidInput)
@@ -71,7 +95,7 @@ func (s *Store) RetryTask(ctx context.Context, teamID, taskID string, in *TaskRe
 	}
 	defer rollback(ctx, tx)
 
-	res, err := s.executeRetryTx(ctx, tx, teamID, taskID, in)
+	res, err := s.executeRetryTx(ctx, tx, teamID, taskID, in, allowStopped)
 	if err != nil {
 		return TaskRetryResult{}, err
 	}
@@ -81,7 +105,7 @@ func (s *Store) RetryTask(ctx context.Context, teamID, taskID string, in *TaskRe
 	return res, nil
 }
 
-func (s *Store) executeRetryTx(ctx context.Context, tx *sql.Tx, teamID, taskID string, in *TaskRetryInput) (TaskRetryResult, error) {
+func (s *Store) executeRetryTx(ctx context.Context, tx *sql.Tx, teamID, taskID string, in *TaskRetryInput, allowStopped bool) (TaskRetryResult, error) {
 	meta, err := loadTeamMetaForUpdate(ctx, tx, teamID, in.ExpectedSeq)
 	if err != nil {
 		return TaskRetryResult{}, err
@@ -92,13 +116,16 @@ func (s *Store) executeRetryTx(ctx context.Context, tx *sql.Tx, teamID, taskID s
 	if meta.State != TeamStateActive {
 		return TaskRetryResult{}, fmt.Errorf("%w: team %s is not active", ErrTeamTransition, teamID)
 	}
-	src, err := loadRetrySource(ctx, tx, teamID, taskID)
+	src, err := loadRetrySource(ctx, tx, teamID, taskID, allowStopped)
 	if err != nil {
 		return TaskRetryResult{}, err
 	}
 	retryCap := MaxTaskRetries
 	if in.QuotaReassign {
 		retryCap = maxQuotaReassignRetries
+	}
+	if in.UserRestart {
+		retryCap = MaxManualRestarts
 	}
 	if src.attempt >= 1+retryCap {
 		return TaskRetryResult{}, ErrRetryLimitReached
@@ -228,7 +255,7 @@ func retryFollowUpMode(followUpOf string) string {
 	return FollowUpFresh
 }
 
-func loadRetrySource(ctx context.Context, tx *sql.Tx, teamID, taskID string) (retrySourceRow, error) {
+func loadRetrySource(ctx context.Context, tx *sql.Tx, teamID, taskID string, allowStopped bool) (retrySourceRow, error) {
 	var row retrySourceRow
 	var roleStr, delivStr, stateStr string
 	err := tx.QueryRowContext(ctx, `
@@ -247,7 +274,8 @@ func loadRetrySource(ctx context.Context, tx *sql.Tx, teamID, taskID string) (re
 	row.role = TeamRole(roleStr)
 	row.deliverable = TeamDeliverable(delivStr)
 	row.state = TaskState(stateStr)
-	if row.state != TaskStateFailed {
+	retryable := row.state == TaskStateFailed || (allowStopped && row.state == TaskStateStopped)
+	if !retryable {
 		return retrySourceRow{}, fmt.Errorf("%w: only failed tasks can retry (state is %s)", ErrTeamTransition, row.state)
 	}
 	var existingChild int
