@@ -6,6 +6,7 @@ import { RowEnterContext } from "./RowEnter";
 import { createRowEnterController } from "./rowEnterModel";
 import { SessionContext } from "./SessionContext";
 import { type RenderRow, TranscriptRowView } from "./TranscriptRowView";
+import { turnFooters } from "./turnMetaModel";
 import { buildRows, lastTurnAnchorKey } from "./turnModel";
 
 const ESTIMATED_ROW_PX = 72;
@@ -55,7 +56,7 @@ export function TranscriptView({
   const streaming = lastItem?.streaming !== undefined;
   const running = streaming || lastItem?.metadata.status === "running" || transcript.sessionState === "running";
   const live = useMemo(() => {
-    const stored = buildRows(items);
+    const stored = buildRows(items, turnFooters(items, running));
     return { stored, placement: placeLiveTurn(stored, running, activity, thinkingTokens) };
   }, [items, running, activity, thinkingTokens]);
 

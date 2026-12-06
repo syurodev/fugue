@@ -9,6 +9,9 @@ import type {
   PendingInteractionVM,
   SessionSummaryVM,
 } from "../../data";
+import { isHighRiskConfirm } from "../../data";
+
+export { isHighRiskConfirm };
 
 export const TEAM_PROPOSAL_TOOL = "fugue_team_propose";
 
@@ -35,13 +38,6 @@ export function riskStatusOf(risk: string): StatusKind {
   if (lower === "read" || lower === "low") return "info";
   if (lower === "destructive" || lower === "high") return "danger";
   return "warning";
-}
-
-/** A confirm whose risk or environment calls for care: danger risk, or any env tag but dev. */
-export function isHighRiskConfirm(item: Pick<PendingInteractionVM, "risk" | "envTag">): boolean {
-  if (item.risk && riskStatusOf(item.risk) === "danger") return true;
-  const env = item.envTag.trim().toLowerCase();
-  return env !== "" && env !== "dev";
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PendingInteractionVM } from "../../../../data";
-import { pendingApprovalViewProps } from "./pendingApprovalProps";
+import { approvalQuickActions, pendingApprovalViewProps } from "./pendingApprovalProps";
 
 function request(overrides: Partial<PendingInteractionVM>): PendingInteractionVM {
   return {
@@ -59,5 +59,42 @@ describe("pendingApprovalViewProps", () => {
       hiddenFieldCount: 0,
       language: "json",
     });
+  });
+});
+
+describe("approvalQuickActions", () => {
+  const native = ["allowed_once", "allowed_session", "denied"];
+
+  it("dispatches the outcomes a native confirm offers", () => {
+    const actions = approvalQuickActions(request({ offeredOutcomes: native }));
+    expect(actions.allowOnce).toEqual({ outcome: "allowed_once" });
+    expect(actions.allowSession).toEqual({ outcome: "allowed_session" });
+    expect(actions.deny).toEqual({ outcome: "denied" });
+  });
+
+  it("offers only what the request offers", () => {
+    const actions = approvalQuickActions(request({ offeredOutcomes: ["allowed_once"] }));
+    expect(actions.allowOnce).toEqual({ outcome: "allowed_once" });
+    expect(actions.allowSession).toBeUndefined();
+    expect(actions.deny).toBeUndefined();
+  });
+
+  it("answers a relayed vendor approval with its allow option", () => {
+    const actions = approvalQuickActions(request({ offeredOutcomes: ["answered", "denied"], options: [{ id: "allow", label: "Allow" }] as never }));
+    expect(actions.allowOnce).toEqual({ outcome: "answered", optionId: "allow" });
+    expect(actions.allowSession).toBeUndefined();
+  });
+
+  it("never makes Allow for session primary on a destructive or prod request", () => {
+    for (const risky of [{ risk: "destructive" }, { risk: "external" }, { envTag: "prod" }, { envTag: "unknown-tag" }]) {
+      const actions = approvalQuickActions(request({ offeredOutcomes: native, ...risky }));
+      expect(actions.allowSessionVariant).toBe("bordered");
+      expect(actions.allowOnceVariant).toBe("secondary");
+    }
+  });
+
+  it("lets Allow for session lead only on a calm request that offers it", () => {
+    expect(approvalQuickActions(request({ offeredOutcomes: native, risk: "write", envTag: "dev" })).allowSessionVariant).toBe("primary");
+    expect(approvalQuickActions(request({ offeredOutcomes: ["allowed_once", "denied"], risk: "write" })).allowOnceVariant).toBe("primary");
   });
 });

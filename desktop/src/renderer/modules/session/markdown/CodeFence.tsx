@@ -1,5 +1,5 @@
 import { useIsCodeFenceIncomplete } from "streamdown";
-import { CodeBlock } from "../../../../kit";
+import { CodeBlock, LONG_BLOCK_LINES } from "../../../../kit";
 import { useHighlight } from "../highlight/highlightClient";
 import { untab } from "./text";
 
@@ -11,5 +11,5 @@ export function CodeFence({ code, lang }: { readonly code: string; readonly lang
   const incomplete = useIsCodeFenceIncomplete();
   const text = untab(code.replace(/\n$/, ""));
   const tokens = useHighlight(text, lang, !incomplete);
-  return <CodeBlock code={text} language={lang || "text"} tokens={tokens} />;
+  return <CodeBlock code={text} language={lang || "text"} tokens={tokens} maxLines={LONG_BLOCK_LINES} />;
 }

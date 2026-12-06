@@ -1,6 +1,7 @@
 export { ApprovalCard, type ApprovalCardProps, ApprovalFullInput, type ApprovalRisk } from "./ApprovalCard";
 export { type ApprovalDetailRow, ApprovalDetailView, parseApprovalDetail } from "./ApprovalDetail";
 export { AppShell, type AppShellProps } from "./AppShell";
+export { type AnsiColor, type AnsiSpan, applySgr, hasAnsi, parseAnsi, stripAnsi } from "./ansi";
 export { Avatar, AvatarBadge, AvatarFallback } from "./avatar";
 export { Badge, type BadgeProps, type BadgeVariant, Chip, type ChipProps } from "./Badge";
 export { Banner, type BannerKind, type BannerProps } from "./Banner";
@@ -20,6 +21,7 @@ export {
   CodeBlockLine,
   CodeBlockTitle,
 } from "./code-block";
+export { LONG_BLOCK_LINES } from "./codeBlockModel";
 export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";

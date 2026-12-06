@@ -16,6 +16,7 @@ import { FileBadge } from "../../markdown/FileBadge";
 import { useOpenState } from "../../viewStore";
 import { inspectRow, type RowSpec, type RowVerb, resultText } from "../rowSpec";
 import { useSessionContext } from "../SessionContext";
+import { firstReasonLine } from "./outputModel";
 import { hasDetails, ToolDetails } from "./ToolDetails";
 
 const ICONS: Readonly<Record<RowVerb, typeof Wrench>> = {
@@ -83,14 +84,8 @@ export function DiffStat({ added, removed }: { readonly added: number; readonly 
   );
 }
 
-/** First non-empty line of the output: the reason a failed row gives. */
 function reasonOf(item: TranscriptItemVM): string {
-  return (
-    displayView(item)
-      .text.split("\n")
-      .map((l) => l.trim())
-      .find(Boolean) ?? ""
-  );
+  return firstReasonLine(displayView(item).text);
 }
 
 /** One tool row (v0.10), composed from the Trace recipe: icon, verb and object, the short result, and a chevron when it opens. */

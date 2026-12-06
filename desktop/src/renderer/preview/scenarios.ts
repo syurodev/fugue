@@ -248,6 +248,71 @@ export function markdownScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+const ESC = "\u001b";
+const GO_TEST_OUTPUT = [
+  `${ESC}[1m=== RUN${ESC}[0m   TestGuard`,
+  `${ESC}[31m--- FAIL: TestGuard (0.00s)${ESC}[0m`,
+  `    git_test.go:44: ${ESC}[33mwant${ESC}[0m ErrOutside, ${ESC}[33mgot${ESC}[0m nil`,
+  `${ESC}[31mFAIL${ESC}[0m	internal/git	0.31s`,
+  `${ESC}[32mok${ESC}[0m  	internal/fs	0.12s`,
+  `${ESC}[2m(cached)${ESC}[0m ${ESC}[32mok${ESC}[0m  	internal/arch	0.01s`,
+  `${ESC}[36m+ added line${ESC}[0m`,
+  `${ESC}[38;5;196munsupported 256 colour stays plain${ESC}[0m${ESC}[2K`,
+].join("\n");
+
+const LONG_OUTPUT = Array.from(
+  { length: 60 },
+  (_, i) =>
+    `${ESC}[32mok${ESC}[0m  \tinternal/pkg${i + 1}\t0.${String(10 + i)}s a very long package line that overflows the block so wrapping has something to do ${"x".repeat(60)}`,
+).join("\n");
+
+/** FUG-201: ANSI test output, a long folded block, a footer on the finished turn and an inline approval. */
+export function ergonomicsScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Run the tests and show me the output." } });
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "go test ./..." }, GO_TEST_OUTPUT, { status: "failed", exitCode: 1, durationMillis: 3400n }));
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "go test -v ./internal/..." }, LONG_OUTPUT, { exitCode: 0, durationMillis: 5100n }));
+  add(list, "t1", K.ASSISTANT_MESSAGE, {
+    metadata: { model: "claude-sonnet-4-6" },
+    view: { text: "One package fails: `TestGuard` wants `ErrOutside`. The rest pass." },
+    createdAt: at(1),
+    updatedAt: at(14),
+  });
+  add(list, "t1", K.USAGE, { metadata: { inputTokens: 11_200n, outputTokens: 1_340n }, createdAt: at(14), updatedAt: at(14) });
+  return {
+    entries: list,
+    openItemIds: [],
+    sessionState: "idle",
+    sessions: [{ ...SESSIONS[0], state: "idle" }, SESSIONS[1]] as never,
+    pending: [
+      create(PendingRequestSchema, {
+        requestId: "r-calm",
+        incarnation: "preview-1",
+        sessionId: SESSION_ID,
+        tool: "Edit",
+        kind: "confirm",
+        risk: "write",
+        envTag: "dev",
+        summary: "Edit internal/git/git.go",
+        offeredOutcomes: ["allowed_once", "allowed_session", "denied"],
+      }),
+      create(PendingRequestSchema, {
+        requestId: "r-risky",
+        incarnation: "preview-1",
+        sessionId: SESSION_ID,
+        tool: "Bash",
+        kind: "confirm",
+        risk: "destructive",
+        envTag: "prod",
+        summary: "Delete the release branch",
+        detail: "git push origin --delete release",
+        offeredOutcomes: ["allowed_once", "allowed_session", "denied"],
+      }),
+    ],
+  };
+}
+
 // A 360x140 chart. The preview host answers ReadLocalImage with it for the two paths the scenario allows.
 const LOCAL_IMAGE_PNG = Uint8Array.from(
   atob(

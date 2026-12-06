@@ -1,19 +1,19 @@
 import { type ReactNode, useState } from "react";
-import { CodeBlock } from "../../../../../kit";
+import { CodeBlock, LONG_BLOCK_LINES } from "../../../../../kit";
 import { type TranscriptItemVM, useTranscriptItemDetail } from "../../../../data";
 import { useHighlight } from "../../highlight/highlightClient";
 import { grammarFor } from "../../highlight/languages";
-import { untab } from "../../markdown/text";
 import { useSessionContext } from "../SessionContext";
+import { prepareOutput } from "./outputModel";
 
-export const OUTPUT_MAX_LINES = 40;
+export const OUTPUT_MAX_LINES = LONG_BLOCK_LINES;
 
-/** A code, terminal or output block with the shared header; highlighted when its format is one we know. */
+/** A code, terminal or output block with the shared header; ANSI colours kept, else highlighted when its format is known. */
 export function OutputBlock({ code, label, language }: { readonly code: string; readonly label: string; readonly language: string }) {
-  const text = untab(code);
-  const known = grammarFor(language) !== undefined;
-  const tokens = useHighlight(text, language, known);
-  return <CodeBlock filename={label} language={language} code={text} tokens={tokens} showLineNumbers={false} maxLines={OUTPUT_MAX_LINES} />;
+  const { text, ansiTokens } = prepareOutput(code);
+  const known = ansiTokens === undefined && grammarFor(language) !== undefined;
+  const highlighted = useHighlight(text, language, known);
+  return <CodeBlock filename={label} language={language} code={text} tokens={ansiTokens ?? highlighted} showLineNumbers={false} maxLines={OUTPUT_MAX_LINES} />;
 }
 
 /**

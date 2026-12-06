@@ -173,7 +173,7 @@ test("FUG-165: deltas for an unstored item stream progressively, follow the bott
   await page.getByRole("button", { name: /Latest/ }).click();
   // Answer the pending approval so the new provisional assistant row sits at the very bottom.
   const card = page.getByRole("region", { name: "Approval required for Bash" });
-  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await card.getByRole("button", { name: "Allow once", exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
 
@@ -248,7 +248,7 @@ for (const mode of ["light", "dark"] as const) {
     await open(page, mode, 100);
     await page.getByRole("button", { name: /Latest/ }).click();
     const card = page.getByRole("region", { name: "Approval required for Bash" });
-    await card.getByRole("button", { name: "Allow", exact: true }).click();
+    await card.getByRole("button", { name: "Allow once", exact: true }).click();
     await expect(card).toHaveCount(0);
     await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
 
@@ -346,7 +346,7 @@ test("a pending approval of the session is answered in the transcript with the a
   const card = page.getByRole("region", { name: "Approval required for Bash" });
   await expect(card).toBeVisible();
   await expect(card.getByRole("button", { name: "Allow for session" })).toBeVisible();
-  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await card.getByRole("button", { name: "Allow once", exact: true }).click();
   await expect(card).toHaveCount(0);
 });
 
@@ -484,10 +484,10 @@ for (const mode of ["light", "dark"] as const) {
     await page.getByRole("button", { name: /Latest/ }).click();
     const card = page.getByRole("region", { name: /Approval required/ });
     await expect(card).toBeVisible();
-    await expect(card.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
     await expect(card.getByRole("button", { name: "Deny", exact: true })).toBeVisible();
     await shot(page, `fug178-relayed-transcript-${mode}`);
-    await card.getByRole("button", { name: "Allow", exact: true }).click();
+    await card.getByRole("button", { name: "Allow once", exact: true }).click();
     await expect(card).toHaveCount(0);
     const answers = await page.evaluate(() => (globalThis as unknown as { __previewAnswers?: unknown[] }).__previewAnswers);
     expect(answers).toEqual([{ requestId: "r-relay", outcome: "answered", optionId: "allow" }]);

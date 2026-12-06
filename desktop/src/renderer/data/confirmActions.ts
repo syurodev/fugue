@@ -37,3 +37,11 @@ export function resolveCardConfirmAnswers(item: PendingInteractionVM): {
   }
   return { allow, allowSession: offerAllowSession, deny: item.offeredOutcomes.includes("denied") };
 }
+
+/** A confirm whose risk or environment calls for care: danger risk, or any env tag but dev (FUG-199). */
+export function isHighRiskConfirm(item: Pick<PendingInteractionVM, "risk" | "envTag">): boolean {
+  const risk = item.risk.toLowerCase();
+  if (risk === "destructive" || risk === "high") return true;
+  const env = item.envTag.trim().toLowerCase();
+  return env !== "" && env !== "dev";
+}
