@@ -19,9 +19,7 @@ const vendorFailureCode = "vendor_failure"
 
 func (a *vendorSessionActor) handleObservation(ctx context.Context, observation *vendor.Observation) error {
 	a.observeAccount(observation)
-	if observation.Activity != nil {
-		a.manager.activity.Set(a.info.ID, *observation.Activity)
-	}
+	a.observeActivity(observation)
 	a.manager.notifyObservation(a.info.ID)
 	if observation.Init != nil {
 		commands := slices.Clone(observation.Init.SlashCommands)
@@ -315,6 +313,7 @@ func (a *vendorSessionActor) append(ctx context.Context, event *vendorstore.Even
 		// turn_diff item are written once, before the turn is marked ended.
 		a.recordTurnDiff(ctx, event.TurnID)
 		// The turn is over, however it ended: nothing of it stays live.
+		a.activity = vendor.Activity{}
 		a.manager.activity.Set(a.info.ID, vendor.Activity{})
 	}
 	next, err := a.manager.deps.Store.Append(ctx, a.info.ID, a.sequence, event)

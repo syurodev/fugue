@@ -36,6 +36,10 @@ message Capability {
   // permission_mode_options describes the same modes for display: the vendor's
   // own name for each, and whether the vendor auto-approves actions in it.
   repeated PermissionModeOption permission_mode_options = 15;
+  bool live_model_switch = 16;
+  bool context_usage = 17;
+  bool live_mcp_control = 18;
+  bool background_task_control = 19;
 }
 
 // PermissionModeOption is one allowlisted mode for display. auto_approves marks
@@ -131,6 +135,10 @@ message VendorSession {
   // activity_thinking_tokens is the thinking-token count of the running turn;
   // 0 when no turn runs or the vendor reports none. Never stored.
   int64 activity_thinking_tokens = 18;
+  // subagent_parent_item_id and subagent_events carry the live nested-work
+  // tally for a running Task tool call (FUG-188). Transient like activity.
+  string subagent_parent_item_id = 19;
+  int32 subagent_events = 20;
 }
 
 message ProbeVendorsRequest {
@@ -301,4 +309,106 @@ service VendorService {
   rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
   rpc ListVendorModels(ListVendorModelsRequest) returns (ListVendorModelsResponse);
   rpc SetSessionMode(SetSessionModeRequest) returns (SetSessionModeResponse);
+  rpc SetSessionModel(SetSessionModelRequest) returns (SetSessionModelResponse);
+  rpc GetContextUsage(GetContextUsageRequest) returns (GetContextUsageResponse);
+  rpc GetSessionMcpStatus(GetSessionMcpStatusRequest) returns (GetSessionMcpStatusResponse);
+  rpc ReconnectSessionMcp(ReconnectSessionMcpRequest) returns (ReconnectSessionMcpResponse);
+  rpc ToggleSessionMcp(ToggleSessionMcpRequest) returns (ToggleSessionMcpResponse);
+  rpc AuthenticateSessionMcp(AuthenticateSessionMcpRequest) returns (AuthenticateSessionMcpResponse);
+  rpc SubmitSessionMcpOAuthCallback(SubmitSessionMcpOAuthCallbackRequest) returns (SubmitSessionMcpOAuthCallbackResponse);
+  rpc StopSessionTask(StopSessionTaskRequest) returns (StopSessionTaskResponse);
+  rpc BackgroundSessionTask(BackgroundSessionTaskRequest) returns (BackgroundSessionTaskResponse);
+  rpc CancelSessionQueued(CancelSessionQueuedRequest) returns (CancelSessionQueuedResponse);
+}
+
+// SetSessionModelRequest switches the model of a running session. Only a
+// local principal may send it; empty model resets to the account default.
+message SetSessionModelRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string model = 3;
+}
+message SetSessionModelResponse {
+  VendorSession session = 1;
+}
+
+message ContextUsageCategory {
+  string name = 1;
+  int64 tokens = 2;
+  bool deferred = 3;
+}
+message GetContextUsageRequest {
+  string session_id = 1;
+}
+message GetContextUsageResponse {
+  string model = 1;
+  int64 used_tokens = 2;
+  int64 window_tokens = 3;
+  double percentage = 4;
+  repeated ContextUsageCategory categories = 5;
+  bool auto_compact_enabled = 6;
+  int64 auto_compact_at = 7;
+}
+
+message McpServerStatus {
+  string name = 1;
+  string status = 2;
+}
+message GetSessionMcpStatusRequest {
+  string session_id = 1;
+}
+message GetSessionMcpStatusResponse {
+  repeated McpServerStatus servers = 1;
+}
+message ReconnectSessionMcpRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string name = 3;
+}
+message ReconnectSessionMcpResponse {}
+message ToggleSessionMcpRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string name = 3;
+  bool enabled = 4;
+}
+message ToggleSessionMcpResponse {}
+message AuthenticateSessionMcpRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string name = 3;
+}
+message AuthenticateSessionMcpResponse {
+  string auth_url = 1;
+  bool callback_expected = 2;
+}
+message SubmitSessionMcpOAuthCallbackRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string name = 3;
+  string callback_url = 4;
+}
+message SubmitSessionMcpOAuthCallbackResponse {}
+
+message StopSessionTaskRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+}
+message StopSessionTaskResponse {}
+message BackgroundSessionTaskRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string tool_use_id = 3;
+}
+message BackgroundSessionTaskResponse {
+  bool background = 1;
+}
+message CancelSessionQueuedRequest {
+  string command_id = 1;
+  string session_id = 2;
+}
+message CancelSessionQueuedResponse {
+  repeated string cancelled = 1;
+  repeated string still_queued = 2;
 }

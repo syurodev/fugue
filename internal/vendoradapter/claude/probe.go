@@ -153,17 +153,21 @@ func (*Adapter) Capability() vendor.Capability { return Capability() }
 // claude 2.1.331 (vendor-runtime §5.1, FUG-123 and FUG-125).
 func Capability() vendor.Capability {
 	return vendor.Capability{
-		PerRequestApproval:  true,
-		Interrupt:           true,
-		Steer:               true,
-		Resume:              true,
-		PartialDeltas:       true,
-		VendorSlashCommands: true,
-		DirectQuota:         true,
-		Effort:              true,
-		ImageInput:          true,
-		FileInput:           true,
-		ModelList:           true,
-		Mode:                modeCapability(),
+		PerRequestApproval:    true,
+		Interrupt:             true,
+		Steer:                 true,
+		Resume:                true,
+		PartialDeltas:         true,
+		VendorSlashCommands:   true,
+		DirectQuota:           true,
+		Effort:                true,
+		ImageInput:            true,
+		FileInput:             true,
+		ModelList:             true,
+		Mode:                  modeCapability(),
+		LiveModelSwitch:       true,
+		ContextUsage:          true,
+		LiveMCPControl:        true,
+		BackgroundTaskControl: true,
 	}
 }

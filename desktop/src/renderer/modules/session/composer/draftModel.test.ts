@@ -26,6 +26,10 @@ const CAP: VendorCapabilityVM = {
     { id: "auto", label: "auto", autoApproves: true },
     { id: "plan", label: "Plan", autoApproves: false },
   ],
+  liveModelSwitch: false,
+  contextUsage: false,
+  liveMcpControl: false,
+  backgroundTaskControl: false,
 };
 
 const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
@@ -44,6 +48,8 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   resumeBlock: "",
   activity: "",
   activityThinkingTokens: 0,
+  subagentParentItemId: "",
+  subagentEvents: 0,
   availablePermissionModes: [],
   createdAt: "",
   updatedAt: "2026-12-01T10:00:00Z",

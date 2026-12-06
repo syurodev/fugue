@@ -25,6 +25,10 @@ export interface VendorCapabilityVM {
   readonly fileInput: boolean;
   readonly permissionModeSwitch: PermissionModeSwitch;
   readonly permissionModeOptions: readonly PermissionModeOptionVM[];
+  readonly liveModelSwitch: boolean;
+  readonly contextUsage: boolean;
+  readonly liveMcpControl: boolean;
+  readonly backgroundTaskControl: boolean;
 }
 
 /** What the composer assumes about a vendor whose probe has not answered: nothing optional. */
@@ -36,6 +40,10 @@ export const NO_CAPABILITY_VM: VendorCapabilityVM = {
   fileInput: false,
   permissionModeSwitch: "none",
   permissionModeOptions: [],
+  liveModelSwitch: false,
+  contextUsage: false,
+  liveMcpControl: false,
+  backgroundTaskControl: false,
 };
 
 /** What a probe found out about one vendor CLI. */
@@ -73,8 +81,47 @@ export interface VendorSessionVM {
   readonly activity: string;
   /** The thinking tokens of the running turn so far; 0 when none are reported. */
   readonly activityThinkingTokens: number;
+  /** The parent Task tool item id of a live subagent, or empty. Never stored. */
+  readonly subagentParentItemId: string;
+  /** Live nested-work event count for the running subagent; 0 when none. Never stored. */
+  readonly subagentEvents: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+export interface ContextUsageCategoryVM {
+  readonly name: string;
+  readonly tokens: number;
+  readonly deferred: boolean;
+}
+
+export interface ContextUsageVM {
+  readonly model: string;
+  readonly usedTokens: number;
+  readonly windowTokens: number;
+  readonly percentage: number;
+  readonly categories: readonly ContextUsageCategoryVM[];
+  readonly autoCompactEnabled: boolean;
+  readonly autoCompactAt: number;
+}
+
+export interface McpServerStatusVM {
+  readonly name: string;
+  readonly status: string;
+}
+
+export interface McpAuthResultVM {
+  readonly authUrl: string;
+  readonly callbackExpected: boolean;
+}
+
+export interface BackgroundTaskResultVM {
+  readonly background: boolean;
+}
+
+export interface CancelQueuedResultVM {
+  readonly cancelled: readonly string[];
+  readonly stillQueued: readonly string[];
 }
 
 /** A host command of the `fugue:` group. `name` has no leading slash. */

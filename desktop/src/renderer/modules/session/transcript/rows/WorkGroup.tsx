@@ -46,10 +46,10 @@ export function WorkGroup({ groupKey, items }: { readonly groupKey: string; read
             entry.type === "item" ? (
               // The group's first item enters with the group itself (TranscriptRowView).
               entry.item.id === items[0]?.id ? (
-                <WorkRow key={entry.key} item={entry.item} />
+                <WorkRow key={entry.key} item={entry.item} nestedItems={entry.children} />
               ) : (
                 <RowEnter key={entry.key} itemId={entry.item.id}>
-                  <WorkRow item={entry.item} />
+                  <WorkRow item={entry.item} nestedItems={entry.children} />
                 </RowEnter>
               )
             ) : (

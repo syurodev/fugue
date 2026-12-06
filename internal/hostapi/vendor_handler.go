@@ -63,6 +63,10 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 				ImageInput: c.ImageInput, FileInput: c.FileInput,
 				PermissionModes: c.Mode.Modes, PermissionModeSwitch: protoModeSwitch(string(c.Mode.Switch)),
 				PermissionModeOptions: protoModeOptions(c.Mode.Info),
+				LiveModelSwitch:       c.LiveModelSwitch,
+				ContextUsage:          c.ContextUsage,
+				LiveMcpControl:        c.LiveMCPControl,
+				BackgroundTaskControl: c.BackgroundTaskControl,
 			},
 		})
 	}
@@ -302,6 +306,7 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 		PermissionMode: v.PermissionMode, PendingPermissionMode: v.PendingPermissionMode,
 		AvailablePermissionModes: v.AvailablePermissionModes,
 		Activity:                 v.Activity, ActivityThinkingTokens: v.ActivityThinkingTokens,
+		SubagentParentItemId: v.SubagentParentItemID, SubagentEvents: clampInt32(v.SubagentEvents),
 	}
 }
 

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/vendors/v1/vendors.proto.
  */
 export const file_fugue_vendors_v1_vendors: GenFile = /*@__PURE__*/
-  fileDesc("Ch5mdWd1ZS92ZW5kb3JzL3YxL3ZlbmRvcnMucHJvdG8SEGZ1Z3VlLnZlbmRvcnMudjEivwMKCkNhcGFiaWxpdHkSHAoUcGVyX3JlcXVlc3RfYXBwcm92YWwYASABKAgSHAoUYmxvY2tfYWxsX3Rvb2xfY2FsbHMYAiABKAgSEQoJaW50ZXJydXB0GAMgASgIEg0KBXN0ZWVyGAQgASgIEg4KBnJlc3VtZRgFIAEoCBIWCg5wYXJ0aWFsX2RlbHRhcxgGIAEoCBIdChV2ZW5kb3Jfc2xhc2hfY29tbWFuZHMYByABKAgSFAoMZGlyZWN0X3F1b3RhGAggASgIEhIKCm1vZGVsX2xpc3QYCSABKAgSDgoGZWZmb3J0GAogASgIEhMKC2ltYWdlX2lucHV0GAsgASgIEhIKCmZpbGVfaW5wdXQYDCABKAgSGAoQcGVybWlzc2lvbl9tb2RlcxgNIAMoCRJGChZwZXJtaXNzaW9uX21vZGVfc3dpdGNoGA4gASgOMiYuZnVndWUudmVuZG9ycy52MS5QZXJtaXNzaW9uTW9kZVN3aXRjaBJHChdwZXJtaXNzaW9uX21vZGVfb3B0aW9ucxgPIAMoCzImLmZ1Z3VlLnZlbmRvcnMudjEuUGVybWlzc2lvbk1vZGVPcHRpb24iSAoUUGVybWlzc2lvbk1vZGVPcHRpb24SCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSFQoNYXV0b19hcHByb3ZlcxgDIAEoCCLTAQoLVmVuZG9yUHJvYmUSKAoGdmVuZG9yGAEgASgOMhguZnVndWUudmVuZG9ycy52MS5WZW5kb3ISDwoHdmVyc2lvbhgCIAEoCRIaCg52ZXJzaW9uX3Rlc3RlZBgDIAEoCEICGAESGwoPdmVyc2lvbl93YXJuaW5nGAQgASgJQgIYARINCgVsb2dpbhgFIAEoCRIwCgpjYXBhYmlsaXR5GAYgASgLMhwuZnVndWUudmVuZG9ycy52MS5DYXBhYmlsaXR5Eg8KB291dGNvbWUYByABKAkiYwoOU2Vzc2lvblByb2ZpbGUSDQoFbW9kZWwYASABKAkSDgoGZWZmb3J0GAIgASgJEhkKEXJlc3VtZV9zZXNzaW9uX2lkGAMgASgJEhcKD3Blcm1pc3Npb25fbW9kZRgEIAEoCSK1AwoNVmVuZG9yU2Vzc2lvbhISCgpzZXNzaW9uX2lkGAEgASgJEigKBnZlbmRvchgCIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEg0KBXN0YXRlGAMgASgJEhYKDndhaXRpbmdfcmVhc29uGAQgASgJEhIKCmNyZWF0ZWRfYXQYBSABKAkSEgoKdXBkYXRlZF9hdBgGIAEoCRIUCgx3b3Jrc3BhY2VfaWQYByABKAkSDQoFbW9kZWwYCCABKAkSDgoGZWZmb3J0GAkgASgJEhEKCXJvb3RfbmFtZRgKIAEoCRIXCg9wZXJtaXNzaW9uX21vZGUYCyABKAkSHwoXcGVuZGluZ19wZXJtaXNzaW9uX21vZGUYDCABKAkSIgoaYXZhaWxhYmxlX3Blcm1pc3Npb25fbW9kZXMYDSADKAkSFAoMY2xvc2VfcmVhc29uGA4gASgJEhEKCXJlc3VtYWJsZRgPIAEoCBIUCgxyZXN1bWVfYmxvY2sYECABKAkSEAoIYWN0aXZpdHkYESABKAkSIAoYYWN0aXZpdHlfdGhpbmtpbmdfdG9rZW5zGBIgASgDIkAKE1Byb2JlVmVuZG9yc1JlcXVlc3QSKQoHdmVuZG9ycxgBIAMoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yIkUKFFByb2JlVmVuZG9yc1Jlc3BvbnNlEi0KBnByb2JlcxgBIAMoCzIdLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yUHJvYmUirwEKE1N0YXJ0U2Vzc2lvblJlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRIoCgZ2ZW5kb3IYAiABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvchIUCgx3b3Jrc3BhY2VfaWQYAyABKAkSEQoJcm9vdF9uYW1lGAQgASgJEjEKB3Byb2ZpbGUYBSABKAsyIC5mdWd1ZS52ZW5kb3JzLnYxLlNlc3Npb25Qcm9maWxlIkgKFFN0YXJ0U2Vzc2lvblJlc3BvbnNlEjAKB3Nlc3Npb24YASABKAsyHy5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvclNlc3Npb24iPAoKQXR0YWNobWVudBIMCgRuYW1lGAEgASgJEhIKCm1lZGlhX3R5cGUYAiABKAkSDAoEZGF0YRgDIAEoDCJ2CgtTZW5kUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSDAoEdGV4dBgDIAEoCRIxCgthdHRhY2htZW50cxgEIAMoCzIcLmZ1Z3VlLnZlbmRvcnMudjEuQXR0YWNobWVudCIOCgxTZW5kUmVzcG9uc2UidwoMU3RlZXJSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIMCgR0ZXh0GAMgASgJEjEKC2F0dGFjaG1lbnRzGAQgAygLMhwuZnVndWUudmVuZG9ycy52MS5BdHRhY2htZW50Ig8KDVN0ZWVyUmVzcG9uc2UiOgoQSW50ZXJydXB0UmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkiRgoRSW50ZXJydXB0UmVzcG9uc2USMQoGc3RhdHVzGAEgASgOMiEuZnVndWUudmVuZG9ycy52MS5PcGVyYXRpb25TdGF0dXMiPQoTQ2xvc2VTZXNzaW9uUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkiSQoUQ2xvc2VTZXNzaW9uUmVzcG9uc2USMQoGc3RhdHVzGAEgASgOMiEuZnVndWUudmVuZG9ycy52MS5PcGVyYXRpb25TdGF0dXMimgEKFFJlc3VtZVNlc3Npb25SZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAyABKAkSEQoJcm9vdF9uYW1lGAQgASgJEjEKB3Byb2ZpbGUYBSABKAsyIC5mdWd1ZS52ZW5kb3JzLnYxLlNlc3Npb25Qcm9maWxlIkkKFVJlc3VtZVNlc3Npb25SZXNwb25zZRIwCgdzZXNzaW9uGAEgASgLMh8uZnVndWUudmVuZG9ycy52MS5WZW5kb3JTZXNzaW9uIk0KFVNldFNlc3Npb25Nb2RlUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSDAoEbW9kZRgDIAEoCSJKChZTZXRTZXNzaW9uTW9kZVJlc3BvbnNlEjAKB3Nlc3Npb24YASABKAsyHy5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvclNlc3Npb24iFQoTTGlzdFNlc3Npb25zUmVxdWVzdCJbChRMaXN0U2Vzc2lvbnNSZXNwb25zZRIxCghzZXNzaW9ucxgBIAMoCzIfLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yU2Vzc2lvbhIQCghzZXF1ZW5jZRgCIAEoBCIpChNMaXN0Q29tbWFuZHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiHQoNVmVuZG9yQ29tbWFuZBIMCgRuYW1lGAEgASgJIj4KDEZ1Z3VlQ29tbWFuZBIMCgRuYW1lGAEgASgJEhEKCWF2YWlsYWJsZRgCIAEoCBINCgVvd25lchgDIAEoCSKOAQoMQ29tbWFuZEdyb3VwEgwKBG5hbWUYASABKAkSOAoPdmVuZG9yX2NvbW1hbmRzGAIgAygLMh8uZnVndWUudmVuZG9ycy52MS5WZW5kb3JDb21tYW5kEjYKDmZ1Z3VlX2NvbW1hbmRzGAMgAygLMh4uZnVndWUudmVuZG9ycy52MS5GdWd1ZUNvbW1hbmQiYQoUTGlzdENvbW1hbmRzUmVzcG9uc2USLgoGZ3JvdXBzGAEgAygLMh4uZnVndWUudmVuZG9ycy52MS5Db21tYW5kR3JvdXASGQoRY29tbWFuZHNfcmV2aXNpb24YAiABKAQiPAoLVmVuZG9yTW9kZWwSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSEgoKaXNfZGVmYXVsdBgDIAEoCCJoChdMaXN0VmVuZG9yTW9kZWxzUmVxdWVzdBIoCgZ2ZW5kb3IYASABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvchISCgphY2NvdW50X2lkGAIgASgJEg8KB3JlZnJlc2gYAyABKAgieQoYTGlzdFZlbmRvck1vZGVsc1Jlc3BvbnNlEi0KBm1vZGVscxgBIAMoCzIdLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yTW9kZWwSGgoSdW5hdmFpbGFibGVfcmVhc29uGAIgASgJEhIKCnJlZnJlc2hpbmcYAyABKAgqVQoGVmVuZG9yEhYKElZFTkRPUl9VTlNQRUNJRklFRBAAEhEKDVZFTkRPUl9DTEFVREUQARIQCgxWRU5ET1JfQ09ERVgQAhIOCgpWRU5ET1JfQUdZEAMqigEKFFBlcm1pc3Npb25Nb2RlU3dpdGNoEiYKIlBFUk1JU1NJT05fTU9ERV9TV0lUQ0hfVU5TUEVDSUZJRUQQABIkCiBQRVJNSVNTSU9OX01PREVfU1dJVENIX0lNTUVESUFURRABEiQKIFBFUk1JU1NJT05fTU9ERV9TV0lUQ0hfTkVYVF9UVVJOEAIqbAoPT3BlcmF0aW9uU3RhdHVzEiAKHE9QRVJBVElPTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIZChVPUEVSQVRJT05fU1RBVFVTX0RPTkUQARIcChhPUEVSQVRJT05fU1RBVFVTX1BFTkRJTkcQAjKDCAoNVmVuZG9yU2VydmljZRJdCgxQcm9iZVZlbmRvcnMSJS5mdWd1ZS52ZW5kb3JzLnYxLlByb2JlVmVuZG9yc1JlcXVlc3QaJi5mdWd1ZS52ZW5kb3JzLnYxLlByb2JlVmVuZG9yc1Jlc3BvbnNlEl0KDFN0YXJ0U2Vzc2lvbhIlLmZ1Z3VlLnZlbmRvcnMudjEuU3RhcnRTZXNzaW9uUmVxdWVzdBomLmZ1Z3VlLnZlbmRvcnMudjEuU3RhcnRTZXNzaW9uUmVzcG9uc2USRQoEU2VuZBIdLmZ1Z3VlLnZlbmRvcnMudjEuU2VuZFJlcXVlc3QaHi5mdWd1ZS52ZW5kb3JzLnYxLlNlbmRSZXNwb25zZRJICgVTdGVlchIeLmZ1Z3VlLnZlbmRvcnMudjEuU3RlZXJSZXF1ZXN0Gh8uZnVndWUudmVuZG9ycy52MS5TdGVlclJlc3BvbnNlElQKCUludGVycnVwdBIiLmZ1Z3VlLnZlbmRvcnMudjEuSW50ZXJydXB0UmVxdWVzdBojLmZ1Z3VlLnZlbmRvcnMudjEuSW50ZXJydXB0UmVzcG9uc2USXQoMQ2xvc2VTZXNzaW9uEiUuZnVndWUudmVuZG9ycy52MS5DbG9zZVNlc3Npb25SZXF1ZXN0GiYuZnVndWUudmVuZG9ycy52MS5DbG9zZVNlc3Npb25SZXNwb25zZRJgCg1SZXN1bWVTZXNzaW9uEiYuZnVndWUudmVuZG9ycy52MS5SZXN1bWVTZXNzaW9uUmVxdWVzdBonLmZ1Z3VlLnZlbmRvcnMudjEuUmVzdW1lU2Vzc2lvblJlc3BvbnNlEl0KDExpc3RTZXNzaW9ucxIlLmZ1Z3VlLnZlbmRvcnMudjEuTGlzdFNlc3Npb25zUmVxdWVzdBomLmZ1Z3VlLnZlbmRvcnMudjEuTGlzdFNlc3Npb25zUmVzcG9uc2USXQoMTGlzdENvbW1hbmRzEiUuZnVndWUudmVuZG9ycy52MS5MaXN0Q29tbWFuZHNSZXF1ZXN0GiYuZnVndWUudmVuZG9ycy52MS5MaXN0Q29tbWFuZHNSZXNwb25zZRJpChBMaXN0VmVuZG9yTW9kZWxzEikuZnVndWUudmVuZG9ycy52MS5MaXN0VmVuZG9yTW9kZWxzUmVxdWVzdBoqLmZ1Z3VlLnZlbmRvcnMudjEuTGlzdFZlbmRvck1vZGVsc1Jlc3BvbnNlEmMKDlNldFNlc3Npb25Nb2RlEicuZnVndWUudmVuZG9ycy52MS5TZXRTZXNzaW9uTW9kZVJlcXVlc3QaKC5mdWd1ZS52ZW5kb3JzLnYxLlNldFNlc3Npb25Nb2RlUmVzcG9uc2VCwwEKFGNvbS5mdWd1ZS52ZW5kb3JzLnYxQgxWZW5kb3JzUHJvdG9QAVo7Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvdmVuZG9ycy92MTt2ZW5kb3JzdjGiAgNGVliqAhBGdWd1ZS5WZW5kb3JzLlYxygIQRnVndWVcVmVuZG9yc1xWMeICHEZ1Z3VlXFZlbmRvcnNcVjFcR1BCTWV0YWRhdGHqAhJGdWd1ZTo6VmVuZG9yczo6VjFiBnByb3RvMw");
+  fileDesc("Ch5mdWd1ZS92ZW5kb3JzL3YxL3ZlbmRvcnMucHJvdG8SEGZ1Z3VlLnZlbmRvcnMudjEirAQKCkNhcGFiaWxpdHkSHAoUcGVyX3JlcXVlc3RfYXBwcm92YWwYASABKAgSHAoUYmxvY2tfYWxsX3Rvb2xfY2FsbHMYAiABKAgSEQoJaW50ZXJydXB0GAMgASgIEg0KBXN0ZWVyGAQgASgIEg4KBnJlc3VtZRgFIAEoCBIWCg5wYXJ0aWFsX2RlbHRhcxgGIAEoCBIdChV2ZW5kb3Jfc2xhc2hfY29tbWFuZHMYByABKAgSFAoMZGlyZWN0X3F1b3RhGAggASgIEhIKCm1vZGVsX2xpc3QYCSABKAgSDgoGZWZmb3J0GAogASgIEhMKC2ltYWdlX2lucHV0GAsgASgIEhIKCmZpbGVfaW5wdXQYDCABKAgSGAoQcGVybWlzc2lvbl9tb2RlcxgNIAMoCRJGChZwZXJtaXNzaW9uX21vZGVfc3dpdGNoGA4gASgOMiYuZnVndWUudmVuZG9ycy52MS5QZXJtaXNzaW9uTW9kZVN3aXRjaBJHChdwZXJtaXNzaW9uX21vZGVfb3B0aW9ucxgPIAMoCzImLmZ1Z3VlLnZlbmRvcnMudjEuUGVybWlzc2lvbk1vZGVPcHRpb24SGQoRbGl2ZV9tb2RlbF9zd2l0Y2gYECABKAgSFQoNY29udGV4dF91c2FnZRgRIAEoCBIYChBsaXZlX21jcF9jb250cm9sGBIgASgIEh8KF2JhY2tncm91bmRfdGFza19jb250cm9sGBMgASgIIkgKFFBlcm1pc3Npb25Nb2RlT3B0aW9uEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEhUKDWF1dG9fYXBwcm92ZXMYAyABKAgi0wEKC1ZlbmRvclByb2JlEigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEg8KB3ZlcnNpb24YAiABKAkSGgoOdmVyc2lvbl90ZXN0ZWQYAyABKAhCAhgBEhsKD3ZlcnNpb25fd2FybmluZxgEIAEoCUICGAESDQoFbG9naW4YBSABKAkSMAoKY2FwYWJpbGl0eRgGIAEoCzIcLmZ1Z3VlLnZlbmRvcnMudjEuQ2FwYWJpbGl0eRIPCgdvdXRjb21lGAcgASgJImMKDlNlc3Npb25Qcm9maWxlEg0KBW1vZGVsGAEgASgJEg4KBmVmZm9ydBgCIAEoCRIZChFyZXN1bWVfc2Vzc2lvbl9pZBgDIAEoCRIXCg9wZXJtaXNzaW9uX21vZGUYBCABKAki7wMKDVZlbmRvclNlc3Npb24SEgoKc2Vzc2lvbl9pZBgBIAEoCRIoCgZ2ZW5kb3IYAiABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvchINCgVzdGF0ZRgDIAEoCRIWCg53YWl0aW5nX3JlYXNvbhgEIAEoCRISCgpjcmVhdGVkX2F0GAUgASgJEhIKCnVwZGF0ZWRfYXQYBiABKAkSFAoMd29ya3NwYWNlX2lkGAcgASgJEg0KBW1vZGVsGAggASgJEg4KBmVmZm9ydBgJIAEoCRIRCglyb290X25hbWUYCiABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAsgASgJEh8KF3BlbmRpbmdfcGVybWlzc2lvbl9tb2RlGAwgASgJEiIKGmF2YWlsYWJsZV9wZXJtaXNzaW9uX21vZGVzGA0gAygJEhQKDGNsb3NlX3JlYXNvbhgOIAEoCRIRCglyZXN1bWFibGUYDyABKAgSFAoMcmVzdW1lX2Jsb2NrGBAgASgJEhAKCGFjdGl2aXR5GBEgASgJEiAKGGFjdGl2aXR5X3RoaW5raW5nX3Rva2VucxgSIAEoAxIfChdzdWJhZ2VudF9wYXJlbnRfaXRlbV9pZBgTIAEoCRIXCg9zdWJhZ2VudF9ldmVudHMYFCABKAUiQAoTUHJvYmVWZW5kb3JzUmVxdWVzdBIpCgd2ZW5kb3JzGAEgAygOMhguZnVndWUudmVuZG9ycy52MS5WZW5kb3IiRQoUUHJvYmVWZW5kb3JzUmVzcG9uc2USLQoGcHJvYmVzGAEgAygLMh0uZnVndWUudmVuZG9ycy52MS5WZW5kb3JQcm9iZSKvAQoTU3RhcnRTZXNzaW9uUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEigKBnZlbmRvchgCIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEhQKDHdvcmtzcGFjZV9pZBgDIAEoCRIRCglyb290X25hbWUYBCABKAkSMQoHcHJvZmlsZRgFIAEoCzIgLmZ1Z3VlLnZlbmRvcnMudjEuU2Vzc2lvblByb2ZpbGUiSAoUU3RhcnRTZXNzaW9uUmVzcG9uc2USMAoHc2Vzc2lvbhgBIAEoCzIfLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yU2Vzc2lvbiI8CgpBdHRhY2htZW50EgwKBG5hbWUYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIMCgRkYXRhGAMgASgMInYKC1NlbmRSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIMCgR0ZXh0GAMgASgJEjEKC2F0dGFjaG1lbnRzGAQgAygLMhwuZnVndWUudmVuZG9ycy52MS5BdHRhY2htZW50Ig4KDFNlbmRSZXNwb25zZSJ3CgxTdGVlclJlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEgwKBHRleHQYAyABKAkSMQoLYXR0YWNobWVudHMYBCADKAsyHC5mdWd1ZS52ZW5kb3JzLnYxLkF0dGFjaG1lbnQiDwoNU3RlZXJSZXNwb25zZSI6ChBJbnRlcnJ1cHRSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCSJGChFJbnRlcnJ1cHRSZXNwb25zZRIxCgZzdGF0dXMYASABKA4yIS5mdWd1ZS52ZW5kb3JzLnYxLk9wZXJhdGlvblN0YXR1cyI9ChNDbG9zZVNlc3Npb25SZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCSJJChRDbG9zZVNlc3Npb25SZXNwb25zZRIxCgZzdGF0dXMYASABKA4yIS5mdWd1ZS52ZW5kb3JzLnYxLk9wZXJhdGlvblN0YXR1cyKaAQoUUmVzdW1lU2Vzc2lvblJlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEhQKDHdvcmtzcGFjZV9pZBgDIAEoCRIRCglyb290X25hbWUYBCABKAkSMQoHcHJvZmlsZRgFIAEoCzIgLmZ1Z3VlLnZlbmRvcnMudjEuU2Vzc2lvblByb2ZpbGUiSQoVUmVzdW1lU2Vzc2lvblJlc3BvbnNlEjAKB3Nlc3Npb24YASABKAsyHy5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvclNlc3Npb24iTQoVU2V0U2Vzc2lvbk1vZGVSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIMCgRtb2RlGAMgASgJIkoKFlNldFNlc3Npb25Nb2RlUmVzcG9uc2USMAoHc2Vzc2lvbhgBIAEoCzIfLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yU2Vzc2lvbiIVChNMaXN0U2Vzc2lvbnNSZXF1ZXN0IlsKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEjEKCHNlc3Npb25zGAEgAygLMh8uZnVndWUudmVuZG9ycy52MS5WZW5kb3JTZXNzaW9uEhAKCHNlcXVlbmNlGAIgASgEIikKE0xpc3RDb21tYW5kc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSIdCg1WZW5kb3JDb21tYW5kEgwKBG5hbWUYASABKAkiPgoMRnVndWVDb21tYW5kEgwKBG5hbWUYASABKAkSEQoJYXZhaWxhYmxlGAIgASgIEg0KBW93bmVyGAMgASgJIo4BCgxDb21tYW5kR3JvdXASDAoEbmFtZRgBIAEoCRI4Cg92ZW5kb3JfY29tbWFuZHMYAiADKAsyHy5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvckNvbW1hbmQSNgoOZnVndWVfY29tbWFuZHMYAyADKAsyHi5mdWd1ZS52ZW5kb3JzLnYxLkZ1Z3VlQ29tbWFuZCJhChRMaXN0Q29tbWFuZHNSZXNwb25zZRIuCgZncm91cHMYASADKAsyHi5mdWd1ZS52ZW5kb3JzLnYxLkNvbW1hbmRHcm91cBIZChFjb21tYW5kc19yZXZpc2lvbhgCIAEoBCI8CgtWZW5kb3JNb2RlbBIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRISCgppc19kZWZhdWx0GAMgASgIImgKF0xpc3RWZW5kb3JNb2RlbHNSZXF1ZXN0EigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEhIKCmFjY291bnRfaWQYAiABKAkSDwoHcmVmcmVzaBgDIAEoCCJ5ChhMaXN0VmVuZG9yTW9kZWxzUmVzcG9uc2USLQoGbW9kZWxzGAEgAygLMh0uZnVndWUudmVuZG9ycy52MS5WZW5kb3JNb2RlbBIaChJ1bmF2YWlsYWJsZV9yZWFzb24YAiABKAkSEgoKcmVmcmVzaGluZxgDIAEoCCJPChZTZXRTZXNzaW9uTW9kZWxSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRINCgVtb2RlbBgDIAEoCSJLChdTZXRTZXNzaW9uTW9kZWxSZXNwb25zZRIwCgdzZXNzaW9uGAEgASgLMh8uZnVndWUudmVuZG9ycy52MS5WZW5kb3JTZXNzaW9uIkYKFENvbnRleHRVc2FnZUNhdGVnb3J5EgwKBG5hbWUYASABKAkSDgoGdG9rZW5zGAIgASgDEhAKCGRlZmVycmVkGAMgASgIIiwKFkdldENvbnRleHRVc2FnZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSLbAQoXR2V0Q29udGV4dFVzYWdlUmVzcG9uc2USDQoFbW9kZWwYASABKAkSEwoLdXNlZF90b2tlbnMYAiABKAMSFQoNd2luZG93X3Rva2VucxgDIAEoAxISCgpwZXJjZW50YWdlGAQgASgBEjoKCmNhdGVnb3JpZXMYBSADKAsyJi5mdWd1ZS52ZW5kb3JzLnYxLkNvbnRleHRVc2FnZUNhdGVnb3J5EhwKFGF1dG9fY29tcGFjdF9lbmFibGVkGAYgASgIEhcKD2F1dG9fY29tcGFjdF9hdBgHIAEoAyIvCg9NY3BTZXJ2ZXJTdGF0dXMSDAoEbmFtZRgBIAEoCRIOCgZzdGF0dXMYAiABKAkiMAoaR2V0U2Vzc2lvbk1jcFN0YXR1c1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSJRChtHZXRTZXNzaW9uTWNwU3RhdHVzUmVzcG9uc2USMgoHc2VydmVycxgBIAMoCzIhLmZ1Z3VlLnZlbmRvcnMudjEuTWNwU2VydmVyU3RhdHVzIlIKGlJlY29ubmVjdFNlc3Npb25NY3BSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIMCgRuYW1lGAMgASgJIh0KG1JlY29ubmVjdFNlc3Npb25NY3BSZXNwb25zZSJgChdUb2dnbGVTZXNzaW9uTWNwUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSDAoEbmFtZRgDIAEoCRIPCgdlbmFibGVkGAQgASgIIhoKGFRvZ2dsZVNlc3Npb25NY3BSZXNwb25zZSJVCh1BdXRoZW50aWNhdGVTZXNzaW9uTWNwUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSDAoEbmFtZRgDIAEoCSJNCh5BdXRoZW50aWNhdGVTZXNzaW9uTWNwUmVzcG9uc2USEAoIYXV0aF91cmwYASABKAkSGQoRY2FsbGJhY2tfZXhwZWN0ZWQYAiABKAgicgokU3VibWl0U2Vzc2lvbk1jcE9BdXRoQ2FsbGJhY2tSZXF1ZXN0EhIKCmNvbW1hbmRfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhQKDGNhbGxiYWNrX3VybBgEIAEoCSInCiVTdWJtaXRTZXNzaW9uTWNwT0F1dGhDYWxsYmFja1Jlc3BvbnNlIlEKFlN0b3BTZXNzaW9uVGFza1JlcXVlc3QSEgoKY29tbWFuZF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkiGQoXU3RvcFNlc3Npb25UYXNrUmVzcG9uc2UiWwocQmFja2dyb3VuZFNlc3Npb25UYXNrUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSEwoLdG9vbF91c2VfaWQYAyABKAkiMwodQmFja2dyb3VuZFNlc3Npb25UYXNrUmVzcG9uc2USEgoKYmFja2dyb3VuZBgBIAEoCCJEChpDYW5jZWxTZXNzaW9uUXVldWVkUmVxdWVzdBISCgpjb21tYW5kX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkiRgobQ2FuY2VsU2Vzc2lvblF1ZXVlZFJlc3BvbnNlEhEKCWNhbmNlbGxlZBgBIAMoCRIUCgxzdGlsbF9xdWV1ZWQYAiADKAkqVQoGVmVuZG9yEhYKElZFTkRPUl9VTlNQRUNJRklFRBAAEhEKDVZFTkRPUl9DTEFVREUQARIQCgxWRU5ET1JfQ09ERVgQAhIOCgpWRU5ET1JfQUdZEAMqigEKFFBlcm1pc3Npb25Nb2RlU3dpdGNoEiYKIlBFUk1JU1NJT05fTU9ERV9TV0lUQ0hfVU5TUEVDSUZJRUQQABIkCiBQRVJNSVNTSU9OX01PREVfU1dJVENIX0lNTUVESUFURRABEiQKIFBFUk1JU1NJT05fTU9ERV9TV0lUQ0hfTkVYVF9UVVJOEAIqbAoPT3BlcmF0aW9uU3RhdHVzEiAKHE9QRVJBVElPTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIZChVPUEVSQVRJT05fU1RBVFVTX0RPTkUQARIcChhPUEVSQVRJT05fU1RBVFVTX1BFTkRJTkcQAjKMEQoNVmVuZG9yU2VydmljZRJdCgxQcm9iZVZlbmRvcnMSJS5mdWd1ZS52ZW5kb3JzLnYxLlByb2JlVmVuZG9yc1JlcXVlc3QaJi5mdWd1ZS52ZW5kb3JzLnYxLlByb2JlVmVuZG9yc1Jlc3BvbnNlEl0KDFN0YXJ0U2Vzc2lvbhIlLmZ1Z3VlLnZlbmRvcnMudjEuU3RhcnRTZXNzaW9uUmVxdWVzdBomLmZ1Z3VlLnZlbmRvcnMudjEuU3RhcnRTZXNzaW9uUmVzcG9uc2USRQoEU2VuZBIdLmZ1Z3VlLnZlbmRvcnMudjEuU2VuZFJlcXVlc3QaHi5mdWd1ZS52ZW5kb3JzLnYxLlNlbmRSZXNwb25zZRJICgVTdGVlchIeLmZ1Z3VlLnZlbmRvcnMudjEuU3RlZXJSZXF1ZXN0Gh8uZnVndWUudmVuZG9ycy52MS5TdGVlclJlc3BvbnNlElQKCUludGVycnVwdBIiLmZ1Z3VlLnZlbmRvcnMudjEuSW50ZXJydXB0UmVxdWVzdBojLmZ1Z3VlLnZlbmRvcnMudjEuSW50ZXJydXB0UmVzcG9uc2USXQoMQ2xvc2VTZXNzaW9uEiUuZnVndWUudmVuZG9ycy52MS5DbG9zZVNlc3Npb25SZXF1ZXN0GiYuZnVndWUudmVuZG9ycy52MS5DbG9zZVNlc3Npb25SZXNwb25zZRJgCg1SZXN1bWVTZXNzaW9uEiYuZnVndWUudmVuZG9ycy52MS5SZXN1bWVTZXNzaW9uUmVxdWVzdBonLmZ1Z3VlLnZlbmRvcnMudjEuUmVzdW1lU2Vzc2lvblJlc3BvbnNlEl0KDExpc3RTZXNzaW9ucxIlLmZ1Z3VlLnZlbmRvcnMudjEuTGlzdFNlc3Npb25zUmVxdWVzdBomLmZ1Z3VlLnZlbmRvcnMudjEuTGlzdFNlc3Npb25zUmVzcG9uc2USXQoMTGlzdENvbW1hbmRzEiUuZnVndWUudmVuZG9ycy52MS5MaXN0Q29tbWFuZHNSZXF1ZXN0GiYuZnVndWUudmVuZG9ycy52MS5MaXN0Q29tbWFuZHNSZXNwb25zZRJpChBMaXN0VmVuZG9yTW9kZWxzEikuZnVndWUudmVuZG9ycy52MS5MaXN0VmVuZG9yTW9kZWxzUmVxdWVzdBoqLmZ1Z3VlLnZlbmRvcnMudjEuTGlzdFZlbmRvck1vZGVsc1Jlc3BvbnNlEmMKDlNldFNlc3Npb25Nb2RlEicuZnVndWUudmVuZG9ycy52MS5TZXRTZXNzaW9uTW9kZVJlcXVlc3QaKC5mdWd1ZS52ZW5kb3JzLnYxLlNldFNlc3Npb25Nb2RlUmVzcG9uc2USZgoPU2V0U2Vzc2lvbk1vZGVsEiguZnVndWUudmVuZG9ycy52MS5TZXRTZXNzaW9uTW9kZWxSZXF1ZXN0GikuZnVndWUudmVuZG9ycy52MS5TZXRTZXNzaW9uTW9kZWxSZXNwb25zZRJmCg9HZXRDb250ZXh0VXNhZ2USKC5mdWd1ZS52ZW5kb3JzLnYxLkdldENvbnRleHRVc2FnZVJlcXVlc3QaKS5mdWd1ZS52ZW5kb3JzLnYxLkdldENvbnRleHRVc2FnZVJlc3BvbnNlEnIKE0dldFNlc3Npb25NY3BTdGF0dXMSLC5mdWd1ZS52ZW5kb3JzLnYxLkdldFNlc3Npb25NY3BTdGF0dXNSZXF1ZXN0Gi0uZnVndWUudmVuZG9ycy52MS5HZXRTZXNzaW9uTWNwU3RhdHVzUmVzcG9uc2UScgoTUmVjb25uZWN0U2Vzc2lvbk1jcBIsLmZ1Z3VlLnZlbmRvcnMudjEuUmVjb25uZWN0U2Vzc2lvbk1jcFJlcXVlc3QaLS5mdWd1ZS52ZW5kb3JzLnYxLlJlY29ubmVjdFNlc3Npb25NY3BSZXNwb25zZRJpChBUb2dnbGVTZXNzaW9uTWNwEikuZnVndWUudmVuZG9ycy52MS5Ub2dnbGVTZXNzaW9uTWNwUmVxdWVzdBoqLmZ1Z3VlLnZlbmRvcnMudjEuVG9nZ2xlU2Vzc2lvbk1jcFJlc3BvbnNlEnsKFkF1dGhlbnRpY2F0ZVNlc3Npb25NY3ASLy5mdWd1ZS52ZW5kb3JzLnYxLkF1dGhlbnRpY2F0ZVNlc3Npb25NY3BSZXF1ZXN0GjAuZnVndWUudmVuZG9ycy52MS5BdXRoZW50aWNhdGVTZXNzaW9uTWNwUmVzcG9uc2USkAEKHVN1Ym1pdFNlc3Npb25NY3BPQXV0aENhbGxiYWNrEjYuZnVndWUudmVuZG9ycy52MS5TdWJtaXRTZXNzaW9uTWNwT0F1dGhDYWxsYmFja1JlcXVlc3QaNy5mdWd1ZS52ZW5kb3JzLnYxLlN1Ym1pdFNlc3Npb25NY3BPQXV0aENhbGxiYWNrUmVzcG9uc2USZgoPU3RvcFNlc3Npb25UYXNrEiguZnVndWUudmVuZG9ycy52MS5TdG9wU2Vzc2lvblRhc2tSZXF1ZXN0GikuZnVndWUudmVuZG9ycy52MS5TdG9wU2Vzc2lvblRhc2tSZXNwb25zZRJ4ChVCYWNrZ3JvdW5kU2Vzc2lvblRhc2sSLi5mdWd1ZS52ZW5kb3JzLnYxLkJhY2tncm91bmRTZXNzaW9uVGFza1JlcXVlc3QaLy5mdWd1ZS52ZW5kb3JzLnYxLkJhY2tncm91bmRTZXNzaW9uVGFza1Jlc3BvbnNlEnIKE0NhbmNlbFNlc3Npb25RdWV1ZWQSLC5mdWd1ZS52ZW5kb3JzLnYxLkNhbmNlbFNlc3Npb25RdWV1ZWRSZXF1ZXN0Gi0uZnVndWUudmVuZG9ycy52MS5DYW5jZWxTZXNzaW9uUXVldWVkUmVzcG9uc2VCwwEKFGNvbS5mdWd1ZS52ZW5kb3JzLnYxQgxWZW5kb3JzUHJvdG9QAVo7Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvdmVuZG9ycy92MTt2ZW5kb3JzdjGiAgNGVliqAhBGdWd1ZS5WZW5kb3JzLlYxygIQRnVndWVcVmVuZG9yc1xWMeICHEZ1Z3VlXFZlbmRvcnNcVjFcR1BCTWV0YWRhdGHqAhJGdWd1ZTo6VmVuZG9yczo6VjFiBnByb3RvMw");
 
 /**
  * Capability is the adapter's declared contract (vendor-runtime §6).
@@ -103,6 +103,26 @@ export type Capability = Message<"fugue.vendors.v1.Capability"> & {
    * @generated from field: repeated fugue.vendors.v1.PermissionModeOption permission_mode_options = 15;
    */
   permissionModeOptions: PermissionModeOption[];
+
+  /**
+   * @generated from field: bool live_model_switch = 16;
+   */
+  liveModelSwitch: boolean;
+
+  /**
+   * @generated from field: bool context_usage = 17;
+   */
+  contextUsage: boolean;
+
+  /**
+   * @generated from field: bool live_mcp_control = 18;
+   */
+  liveMcpControl: boolean;
+
+  /**
+   * @generated from field: bool background_task_control = 19;
+   */
+  backgroundTaskControl: boolean;
 };
 
 /**
@@ -374,6 +394,19 @@ export type VendorSession = Message<"fugue.vendors.v1.VendorSession"> & {
    * @generated from field: int64 activity_thinking_tokens = 18;
    */
   activityThinkingTokens: bigint;
+
+  /**
+   * subagent_parent_item_id and subagent_events carry the live nested-work
+   * tally for a running Task tool call (FUG-188). Transient like activity.
+   *
+   * @generated from field: string subagent_parent_item_id = 19;
+   */
+  subagentParentItemId: string;
+
+  /**
+   * @generated from field: int32 subagent_events = 20;
+   */
+  subagentEvents: number;
 };
 
 /**
@@ -1028,6 +1061,507 @@ export const ListVendorModelsResponseSchema: GenMessage<ListVendorModelsResponse
   messageDesc(file_fugue_vendors_v1_vendors, 31);
 
 /**
+ * SetSessionModelRequest switches the model of a running session. Only a
+ * local principal may send it; empty model resets to the account default.
+ *
+ * @generated from message fugue.vendors.v1.SetSessionModelRequest
+ */
+export type SetSessionModelRequest = Message<"fugue.vendors.v1.SetSessionModelRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string model = 3;
+   */
+  model: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.SetSessionModelRequest.
+ * Use `create(SetSessionModelRequestSchema)` to create a new message.
+ */
+export const SetSessionModelRequestSchema: GenMessage<SetSessionModelRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 32);
+
+/**
+ * @generated from message fugue.vendors.v1.SetSessionModelResponse
+ */
+export type SetSessionModelResponse = Message<"fugue.vendors.v1.SetSessionModelResponse"> & {
+  /**
+   * @generated from field: fugue.vendors.v1.VendorSession session = 1;
+   */
+  session?: VendorSession | undefined;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.SetSessionModelResponse.
+ * Use `create(SetSessionModelResponseSchema)` to create a new message.
+ */
+export const SetSessionModelResponseSchema: GenMessage<SetSessionModelResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 33);
+
+/**
+ * @generated from message fugue.vendors.v1.ContextUsageCategory
+ */
+export type ContextUsageCategory = Message<"fugue.vendors.v1.ContextUsageCategory"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 tokens = 2;
+   */
+  tokens: bigint;
+
+  /**
+   * @generated from field: bool deferred = 3;
+   */
+  deferred: boolean;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.ContextUsageCategory.
+ * Use `create(ContextUsageCategorySchema)` to create a new message.
+ */
+export const ContextUsageCategorySchema: GenMessage<ContextUsageCategory> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 34);
+
+/**
+ * @generated from message fugue.vendors.v1.GetContextUsageRequest
+ */
+export type GetContextUsageRequest = Message<"fugue.vendors.v1.GetContextUsageRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.GetContextUsageRequest.
+ * Use `create(GetContextUsageRequestSchema)` to create a new message.
+ */
+export const GetContextUsageRequestSchema: GenMessage<GetContextUsageRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 35);
+
+/**
+ * @generated from message fugue.vendors.v1.GetContextUsageResponse
+ */
+export type GetContextUsageResponse = Message<"fugue.vendors.v1.GetContextUsageResponse"> & {
+  /**
+   * @generated from field: string model = 1;
+   */
+  model: string;
+
+  /**
+   * @generated from field: int64 used_tokens = 2;
+   */
+  usedTokens: bigint;
+
+  /**
+   * @generated from field: int64 window_tokens = 3;
+   */
+  windowTokens: bigint;
+
+  /**
+   * @generated from field: double percentage = 4;
+   */
+  percentage: number;
+
+  /**
+   * @generated from field: repeated fugue.vendors.v1.ContextUsageCategory categories = 5;
+   */
+  categories: ContextUsageCategory[];
+
+  /**
+   * @generated from field: bool auto_compact_enabled = 6;
+   */
+  autoCompactEnabled: boolean;
+
+  /**
+   * @generated from field: int64 auto_compact_at = 7;
+   */
+  autoCompactAt: bigint;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.GetContextUsageResponse.
+ * Use `create(GetContextUsageResponseSchema)` to create a new message.
+ */
+export const GetContextUsageResponseSchema: GenMessage<GetContextUsageResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 36);
+
+/**
+ * @generated from message fugue.vendors.v1.McpServerStatus
+ */
+export type McpServerStatus = Message<"fugue.vendors.v1.McpServerStatus"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string status = 2;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.McpServerStatus.
+ * Use `create(McpServerStatusSchema)` to create a new message.
+ */
+export const McpServerStatusSchema: GenMessage<McpServerStatus> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 37);
+
+/**
+ * @generated from message fugue.vendors.v1.GetSessionMcpStatusRequest
+ */
+export type GetSessionMcpStatusRequest = Message<"fugue.vendors.v1.GetSessionMcpStatusRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.GetSessionMcpStatusRequest.
+ * Use `create(GetSessionMcpStatusRequestSchema)` to create a new message.
+ */
+export const GetSessionMcpStatusRequestSchema: GenMessage<GetSessionMcpStatusRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 38);
+
+/**
+ * @generated from message fugue.vendors.v1.GetSessionMcpStatusResponse
+ */
+export type GetSessionMcpStatusResponse = Message<"fugue.vendors.v1.GetSessionMcpStatusResponse"> & {
+  /**
+   * @generated from field: repeated fugue.vendors.v1.McpServerStatus servers = 1;
+   */
+  servers: McpServerStatus[];
+};
+
+/**
+ * Describes the message fugue.vendors.v1.GetSessionMcpStatusResponse.
+ * Use `create(GetSessionMcpStatusResponseSchema)` to create a new message.
+ */
+export const GetSessionMcpStatusResponseSchema: GenMessage<GetSessionMcpStatusResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 39);
+
+/**
+ * @generated from message fugue.vendors.v1.ReconnectSessionMcpRequest
+ */
+export type ReconnectSessionMcpRequest = Message<"fugue.vendors.v1.ReconnectSessionMcpRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.ReconnectSessionMcpRequest.
+ * Use `create(ReconnectSessionMcpRequestSchema)` to create a new message.
+ */
+export const ReconnectSessionMcpRequestSchema: GenMessage<ReconnectSessionMcpRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 40);
+
+/**
+ * @generated from message fugue.vendors.v1.ReconnectSessionMcpResponse
+ */
+export type ReconnectSessionMcpResponse = Message<"fugue.vendors.v1.ReconnectSessionMcpResponse"> & {
+};
+
+/**
+ * Describes the message fugue.vendors.v1.ReconnectSessionMcpResponse.
+ * Use `create(ReconnectSessionMcpResponseSchema)` to create a new message.
+ */
+export const ReconnectSessionMcpResponseSchema: GenMessage<ReconnectSessionMcpResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 41);
+
+/**
+ * @generated from message fugue.vendors.v1.ToggleSessionMcpRequest
+ */
+export type ToggleSessionMcpRequest = Message<"fugue.vendors.v1.ToggleSessionMcpRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool enabled = 4;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.ToggleSessionMcpRequest.
+ * Use `create(ToggleSessionMcpRequestSchema)` to create a new message.
+ */
+export const ToggleSessionMcpRequestSchema: GenMessage<ToggleSessionMcpRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 42);
+
+/**
+ * @generated from message fugue.vendors.v1.ToggleSessionMcpResponse
+ */
+export type ToggleSessionMcpResponse = Message<"fugue.vendors.v1.ToggleSessionMcpResponse"> & {
+};
+
+/**
+ * Describes the message fugue.vendors.v1.ToggleSessionMcpResponse.
+ * Use `create(ToggleSessionMcpResponseSchema)` to create a new message.
+ */
+export const ToggleSessionMcpResponseSchema: GenMessage<ToggleSessionMcpResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 43);
+
+/**
+ * @generated from message fugue.vendors.v1.AuthenticateSessionMcpRequest
+ */
+export type AuthenticateSessionMcpRequest = Message<"fugue.vendors.v1.AuthenticateSessionMcpRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.AuthenticateSessionMcpRequest.
+ * Use `create(AuthenticateSessionMcpRequestSchema)` to create a new message.
+ */
+export const AuthenticateSessionMcpRequestSchema: GenMessage<AuthenticateSessionMcpRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 44);
+
+/**
+ * @generated from message fugue.vendors.v1.AuthenticateSessionMcpResponse
+ */
+export type AuthenticateSessionMcpResponse = Message<"fugue.vendors.v1.AuthenticateSessionMcpResponse"> & {
+  /**
+   * @generated from field: string auth_url = 1;
+   */
+  authUrl: string;
+
+  /**
+   * @generated from field: bool callback_expected = 2;
+   */
+  callbackExpected: boolean;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.AuthenticateSessionMcpResponse.
+ * Use `create(AuthenticateSessionMcpResponseSchema)` to create a new message.
+ */
+export const AuthenticateSessionMcpResponseSchema: GenMessage<AuthenticateSessionMcpResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 45);
+
+/**
+ * @generated from message fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest
+ */
+export type SubmitSessionMcpOAuthCallbackRequest = Message<"fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string callback_url = 4;
+   */
+  callbackUrl: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest.
+ * Use `create(SubmitSessionMcpOAuthCallbackRequestSchema)` to create a new message.
+ */
+export const SubmitSessionMcpOAuthCallbackRequestSchema: GenMessage<SubmitSessionMcpOAuthCallbackRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 46);
+
+/**
+ * @generated from message fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
+ */
+export type SubmitSessionMcpOAuthCallbackResponse = Message<"fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse"> & {
+};
+
+/**
+ * Describes the message fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse.
+ * Use `create(SubmitSessionMcpOAuthCallbackResponseSchema)` to create a new message.
+ */
+export const SubmitSessionMcpOAuthCallbackResponseSchema: GenMessage<SubmitSessionMcpOAuthCallbackResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 47);
+
+/**
+ * @generated from message fugue.vendors.v1.StopSessionTaskRequest
+ */
+export type StopSessionTaskRequest = Message<"fugue.vendors.v1.StopSessionTaskRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string task_id = 3;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.StopSessionTaskRequest.
+ * Use `create(StopSessionTaskRequestSchema)` to create a new message.
+ */
+export const StopSessionTaskRequestSchema: GenMessage<StopSessionTaskRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 48);
+
+/**
+ * @generated from message fugue.vendors.v1.StopSessionTaskResponse
+ */
+export type StopSessionTaskResponse = Message<"fugue.vendors.v1.StopSessionTaskResponse"> & {
+};
+
+/**
+ * Describes the message fugue.vendors.v1.StopSessionTaskResponse.
+ * Use `create(StopSessionTaskResponseSchema)` to create a new message.
+ */
+export const StopSessionTaskResponseSchema: GenMessage<StopSessionTaskResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 49);
+
+/**
+ * @generated from message fugue.vendors.v1.BackgroundSessionTaskRequest
+ */
+export type BackgroundSessionTaskRequest = Message<"fugue.vendors.v1.BackgroundSessionTaskRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string tool_use_id = 3;
+   */
+  toolUseId: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.BackgroundSessionTaskRequest.
+ * Use `create(BackgroundSessionTaskRequestSchema)` to create a new message.
+ */
+export const BackgroundSessionTaskRequestSchema: GenMessage<BackgroundSessionTaskRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 50);
+
+/**
+ * @generated from message fugue.vendors.v1.BackgroundSessionTaskResponse
+ */
+export type BackgroundSessionTaskResponse = Message<"fugue.vendors.v1.BackgroundSessionTaskResponse"> & {
+  /**
+   * @generated from field: bool background = 1;
+   */
+  background: boolean;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.BackgroundSessionTaskResponse.
+ * Use `create(BackgroundSessionTaskResponseSchema)` to create a new message.
+ */
+export const BackgroundSessionTaskResponseSchema: GenMessage<BackgroundSessionTaskResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 51);
+
+/**
+ * @generated from message fugue.vendors.v1.CancelSessionQueuedRequest
+ */
+export type CancelSessionQueuedRequest = Message<"fugue.vendors.v1.CancelSessionQueuedRequest"> & {
+  /**
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.CancelSessionQueuedRequest.
+ * Use `create(CancelSessionQueuedRequestSchema)` to create a new message.
+ */
+export const CancelSessionQueuedRequestSchema: GenMessage<CancelSessionQueuedRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 52);
+
+/**
+ * @generated from message fugue.vendors.v1.CancelSessionQueuedResponse
+ */
+export type CancelSessionQueuedResponse = Message<"fugue.vendors.v1.CancelSessionQueuedResponse"> & {
+  /**
+   * @generated from field: repeated string cancelled = 1;
+   */
+  cancelled: string[];
+
+  /**
+   * @generated from field: repeated string still_queued = 2;
+   */
+  stillQueued: string[];
+};
+
+/**
+ * Describes the message fugue.vendors.v1.CancelSessionQueuedResponse.
+ * Use `create(CancelSessionQueuedResponseSchema)` to create a new message.
+ */
+export const CancelSessionQueuedResponseSchema: GenMessage<CancelSessionQueuedResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_vendors, 53);
+
+/**
  * Vendor names a vendor CLI. Stage A serves Claude only; Codex and agy return
  * the typed vendor.unsupported error until their adapters land.
  *
@@ -1215,6 +1749,86 @@ export const VendorService: GenService<{
     methodKind: "unary";
     input: typeof SetSessionModeRequestSchema;
     output: typeof SetSessionModeResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.SetSessionModel
+   */
+  setSessionModel: {
+    methodKind: "unary";
+    input: typeof SetSessionModelRequestSchema;
+    output: typeof SetSessionModelResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.GetContextUsage
+   */
+  getContextUsage: {
+    methodKind: "unary";
+    input: typeof GetContextUsageRequestSchema;
+    output: typeof GetContextUsageResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.GetSessionMcpStatus
+   */
+  getSessionMcpStatus: {
+    methodKind: "unary";
+    input: typeof GetSessionMcpStatusRequestSchema;
+    output: typeof GetSessionMcpStatusResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.ReconnectSessionMcp
+   */
+  reconnectSessionMcp: {
+    methodKind: "unary";
+    input: typeof ReconnectSessionMcpRequestSchema;
+    output: typeof ReconnectSessionMcpResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.ToggleSessionMcp
+   */
+  toggleSessionMcp: {
+    methodKind: "unary";
+    input: typeof ToggleSessionMcpRequestSchema;
+    output: typeof ToggleSessionMcpResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.AuthenticateSessionMcp
+   */
+  authenticateSessionMcp: {
+    methodKind: "unary";
+    input: typeof AuthenticateSessionMcpRequestSchema;
+    output: typeof AuthenticateSessionMcpResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback
+   */
+  submitSessionMcpOAuthCallback: {
+    methodKind: "unary";
+    input: typeof SubmitSessionMcpOAuthCallbackRequestSchema;
+    output: typeof SubmitSessionMcpOAuthCallbackResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.StopSessionTask
+   */
+  stopSessionTask: {
+    methodKind: "unary";
+    input: typeof StopSessionTaskRequestSchema;
+    output: typeof StopSessionTaskResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.BackgroundSessionTask
+   */
+  backgroundSessionTask: {
+    methodKind: "unary";
+    input: typeof BackgroundSessionTaskRequestSchema;
+    output: typeof BackgroundSessionTaskResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.vendors.v1.VendorService.CancelSessionQueued
+   */
+  cancelSessionQueued: {
+    methodKind: "unary";
+    input: typeof CancelSessionQueuedRequestSchema;
+    output: typeof CancelSessionQueuedResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_fugue_vendors_v1_vendors, 0);

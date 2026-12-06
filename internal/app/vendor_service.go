@@ -87,10 +87,15 @@ type VendorSessionView struct {
 	// live in memory only and are empty when no turn runs.
 	Activity               string `json:"activity,omitempty"`
 	ActivityThinkingTokens int64  `json:"activity_thinking_tokens,omitempty"`
+	// SubagentParentItemID and SubagentEvents carry the live nested-work tally
+	// for a running Task tool call. Both live in memory only.
+	SubagentParentItemID string `json:"subagent_parent_item_id,omitempty"`
+	SubagentEvents       int    `json:"subagent_events,omitempty"`
 }
 
 func (v *VendorSessionView) setActivity(a vendor.Activity) {
 	v.Activity, v.ActivityThinkingTokens = a.Name, a.ThinkingTokens
+	v.SubagentParentItemID, v.SubagentEvents = a.SubagentParentItemID, a.SubagentEvents
 }
 
 // VendorProbeView is one probe result without path or credential material.
@@ -409,12 +414,7 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 	}
 	out := make([]VendorSessionView, 0, len(sessions))
 	for i := range sessions {
-		view := vendorSessionView(&sessions[i])
-		view.Resumable = s.sessions.Resumable(ctx, &sessions[i])
-		view.ResumeBlock = s.sessions.ResumeBlock(ctx, &sessions[i])
-		view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
-		view.setActivity(s.sessions.Activity(view.ID))
-		out = append(out, view)
+		out = append(out, s.enrichSessionView(ctx, &sessions[i]))
 	}
 	return out, seq, nil
 }
@@ -480,12 +480,7 @@ func (s *VendorService) view(ctx context.Context, sessionID string) (VendorSessi
 	if err != nil {
 		return VendorSessionView{}, publicVendorError(err)
 	}
-	view := vendorSessionView(&info)
-	view.Resumable = s.sessions.Resumable(ctx, &info)
-	view.ResumeBlock = s.sessions.ResumeBlock(ctx, &info)
-	view.AvailablePermissionModes = s.sessions.availablePermissionModes(sessionID)
-	view.setActivity(s.sessions.Activity(sessionID))
-	return view, nil
+	return s.enrichSessionView(ctx, &info), nil
 }
 
 func authorizeVendor(principal string) error {

@@ -33,6 +33,7 @@ const (
 	commandRecordEvent
 	commandRecordItem
 	commandSetMode
+	commandControl
 )
 
 type transcriptItemOp struct {
@@ -49,6 +50,7 @@ type actorCommand struct {
 	itemOp  *transcriptItemOp
 	mode    string
 	modeOut *vendor.ModeResult
+	control *actorControl
 }
 
 type actorRequest struct {
@@ -95,20 +97,10 @@ type vendorSessionActor struct {
 	idleTimer            clock.Timer
 	idleCh               <-chan time.Time
 	detaching            bool
+	activity             vendor.Activity
 	closeOnce            sync.Once
 	closeMu              sync.Mutex
 	closeReason          vendor.CloseReason
-}
-
-type vaultInterruptResult struct {
-	turnID string
-	err    error
-}
-
-type actorCloseResult struct {
-	reason vendor.CloseReason
-	proof  process.StopProof
-	err    error
 }
 
 func newVendorSessionActor(manager *VendorSessions, info *vendorstore.Session, session vendor.Session, obs <-chan vendor.Observation) *vendorSessionActor {
@@ -300,7 +292,7 @@ func (a *vendorSessionActor) handleCommand(ctx context.Context, command *actorCo
 		return a.startDetach()
 	case commandClose:
 		return a.requestClose(command.reason)
-	case commandActiveTurn, commandRecordEvent, commandRecordItem:
+	case commandActiveTurn, commandRecordEvent, commandRecordItem, commandControl:
 		return a.handleRecordCommand(ctx, command)
 	default:
 		return errcode.New(errcode.InvalidArgument, "unknown vendor session command")
@@ -308,6 +300,9 @@ func (a *vendorSessionActor) handleCommand(ctx context.Context, command *actorCo
 }
 
 func (a *vendorSessionActor) handleRecordCommand(ctx context.Context, command *actorCommand) error {
+	if command.kind == commandControl {
+		return a.handleControl(ctx, command.control)
+	}
 	if command.kind == commandActiveTurn {
 		return a.readActiveTurn(command.turnOut)
 	}
