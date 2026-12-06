@@ -158,6 +158,8 @@ export function Sidebar({ workspaces, sessions, activeSessionId, status, workspa
                     size="xs"
                     variant="ghost"
                     label={`New session in ${workspace.name}`}
+                    // Collapsed, not hidden: it stays in the tab order and opens on row hover or focus, so the name keeps the width.
+                    className="w-0 min-w-0 overflow-hidden opacity-0 focus-visible:w-[var(--control-xs)] focus-visible:min-w-[var(--hit-min)] focus-visible:opacity-100 group-focus-within/ws:w-[var(--control-xs)] group-focus-within/ws:min-w-[var(--hit-min)] group-focus-within/ws:opacity-100 group-hover/ws:w-[var(--control-xs)] group-hover/ws:min-w-[var(--hit-min)] group-hover/ws:opacity-100"
                     onClick={() => onNewSession(workspace.id)}
                     icon={<Plus className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
                   />

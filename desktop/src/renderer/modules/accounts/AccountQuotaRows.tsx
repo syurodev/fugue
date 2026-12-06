@@ -1,7 +1,7 @@
 import { HelpCircle } from "lucide-react";
 import { cn, Progress, Tooltip } from "../../../kit";
 import type { AccountVM } from "../../data";
-import { emptyQuotaMessage, formatWindowRightText, formatWindowTooltip, shortWindowLabel, windowProgressTone } from "./accountsHelpers";
+import { emptyQuotaMessage, formatWindowRightText, formatWindowTooltip, shortWindowLabel, vendorDisplayName, windowProgressTone } from "./accountsHelpers";
 
 export interface AccountQuotaRowsProps {
   readonly account: AccountVM;
@@ -39,7 +39,13 @@ export function AccountQuotaRows({ account, nowMs }: AccountQuotaRowsProps) {
               {label}
             </span>
             <div className="min-w-0 flex-1">
-              <Progress value={win.utilization} secondary={account.quotaGate} tone={tone} size="md" label={`${account.vendor} ${label} quota`} />
+              <Progress
+                value={win.utilization}
+                secondary={account.quotaGate}
+                tone={tone}
+                size="md"
+                label={`${vendorDisplayName(account.vendor)} ${label} quota`}
+              />
             </div>
             <span
               data-part="quota-window-value"

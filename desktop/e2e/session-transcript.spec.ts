@@ -411,10 +411,12 @@ for (const mode of ["light", "dark"] as const) {
     const mid = await edges(page);
     expect(mid.fade).toBe("40px");
     const mask = await viewport(page).evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).maskImage ?? "");
-    // The fade is a gradient that ends at the composer's top edge, so nothing shows beside or below it.
+    // The fade is a gradient that ends at the top of the Latest pill, which floats above the composer
+    // (FUG-199), so no line shows beside or under the pill.
     expect(mask).toContain("linear-gradient");
     const transparentFrom = Number(/rgba\(0, 0, 0, 0\) calc\(100% - ([\d.]+)px\)/.exec(mask)?.[1]);
-    expect(Math.abs(transparentFrom - (mid.viewBottom - mid.footerTop))).toBeLessThan(1);
+    const pillTop = await page.locator('[data-part="virtual-list-latest"]').evaluate((el) => el.getBoundingClientRect().top);
+    expect(Math.abs(transparentFrom - (mid.viewBottom - pillTop))).toBeLessThan(1);
     const cardBox = await card.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };

@@ -1,4 +1,5 @@
 export { ApprovalCard, type ApprovalCardProps, ApprovalFullInput, type ApprovalRisk } from "./ApprovalCard";
+export { type ApprovalDetailRow, ApprovalDetailView, parseApprovalDetail } from "./ApprovalDetail";
 export { AppShell, type AppShellProps } from "./AppShell";
 export { Avatar, AvatarBadge, AvatarFallback } from "./avatar";
 export { Badge, type BadgeProps, type BadgeVariant, Chip, type ChipProps } from "./Badge";

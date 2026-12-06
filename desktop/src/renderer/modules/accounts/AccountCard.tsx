@@ -3,7 +3,7 @@ import { Badge, Button, PanelCard } from "../../../kit";
 import { type AccountVM, isLoginActive, type LoginEntryVM } from "../../data";
 import { AccountLoginBlock } from "./AccountLoginBlock";
 import { AccountQuotaRows } from "./AccountQuotaRows";
-import { accountLoginChip, checkedLabel, shouldShowLoginSection, signInButtonLabel } from "./accountsHelpers";
+import { accountLoginChip, checkedLabel, shouldShowLoginSection, signInButtonLabel, vendorDisplayName } from "./accountsHelpers";
 
 export interface AccountCardProps {
   readonly account: AccountVM;
@@ -66,7 +66,7 @@ export function AccountCard({
         <div data-part="account-card-header" className="flex flex-wrap items-center justify-between gap-sm">
           <div className="flex min-w-0 items-center gap-sm">
             <h3 data-part="account-vendor-title" className="text-title text-fg">
-              {account.vendor}
+              {vendorDisplayName(account.vendor)}
             </h3>
             <Badge
               variant={chip.variant}

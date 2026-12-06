@@ -37,6 +37,24 @@ export function riskStatusOf(risk: string): StatusKind {
   return "warning";
 }
 
+/** A confirm whose risk or environment calls for care: danger risk, or any env tag but dev. */
+export function isHighRiskConfirm(item: Pick<PendingInteractionVM, "risk" | "envTag">): boolean {
+  if (item.risk && riskStatusOf(item.risk) === "danger") return true;
+  const env = item.envTag.trim().toLowerCase();
+  return env !== "" && env !== "dev";
+}
+
+/**
+ * Button emphasis of a native confirm. Allow for session is the widest grant, so it is never the
+ * solid primary action of a high-risk card; Allow once stays neutral there (FUG-199).
+ */
+export function confirmButtonVariants(item: Pick<PendingInteractionVM, "risk" | "envTag">): {
+  readonly allowOnce: "secondary";
+  readonly allowSession: "bordered" | "primary";
+} {
+  return isHighRiskConfirm(item) ? { allowOnce: "secondary", allowSession: "bordered" } : { allowOnce: "secondary", allowSession: "primary" };
+}
+
 export function cardTitleFor(item: PendingInteractionVM): string {
   if (item.kind === "question") return "Agent question";
   if (item.kind === "select") return "Selection required";

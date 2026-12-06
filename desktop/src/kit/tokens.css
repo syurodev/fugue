@@ -311,6 +311,34 @@
 }
 
 /* ==========================================================================
+   Increase Contrast (prefers-contrast: more, FUG-199)
+   Control and card boundaries reach WCAG 1.4.11 (>= 3:1 against --surface-base) and the focus
+   ring thickens. Selector order mirrors the mode blocks above: light, forced dark, system dark.
+   ========================================================================== */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme="light"] {
+    --border: #4d4e56;
+    --border-subtle: #7b7c85;
+    --focus-stroke: 3px;
+    --focus-offset: 3px;
+  }
+
+  [data-theme="dark"],
+  .dark {
+    --border: #8a8a90;
+    --border-subtle: #6b6b72;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --border: #8a8a90;
+    --border-subtle: #6b6b72;
+  }
+}
+
+/* ==========================================================================
    Dimension, Typography, Radius & Elevation Tokens (ui/internal/theme/tokens.go)
    ========================================================================== */
 :root {

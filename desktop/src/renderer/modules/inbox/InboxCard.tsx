@@ -2,6 +2,7 @@ import { ExternalLink, MessageSquareWarning, ShieldAlert } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import {
   ApprovalCard,
+  ApprovalDetailView,
   Banner,
   Button,
   cn,
@@ -19,7 +20,6 @@ import {
   QuestionnaireSkip,
   QuestionnaireSubmit,
   QuestionnaireTitle,
-  ScrollArea,
   Textarea,
 } from "../../../kit";
 import {
@@ -38,6 +38,7 @@ import {
   canSubmitQuestions,
   cardTitleFor,
   clearSecretDrafts,
+  confirmButtonVariants,
   createEmptyQuestionDraft,
   createInitialQuestionDrafts,
   denyNoteError,
@@ -203,9 +204,7 @@ export function InboxCard({
       {item.detail && !hasPreview ? (
         <div data-part="inbox-detail" className="flex flex-col gap-xs">
           <span className="text-caption text-fg-muted">Full detail</span>
-          <ScrollArea orientation="both" className="max-h-48 rounded-md border border-border-subtle bg-surface-tinted p-md">
-            <pre className="m-0 whitespace-pre-wrap break-words font-mono text-code-small text-fg">{item.detail}</pre>
-          </ScrollArea>
+          <ApprovalDetailView detail={item.detail} />
         </div>
       ) : null}
 
@@ -351,6 +350,7 @@ export function InboxCard({
     }
 
     const { usesOptionConfirm, offerAllowOnce, offerAllowSession } = resolveConfirmActions(item);
+    const variants = confirmButtonVariants(item);
     return (
       <div data-part="inbox-actions" className="flex flex-wrap items-center justify-end gap-sm pt-xxs">
         <Button
@@ -376,7 +376,7 @@ export function InboxCard({
             {offerAllowOnce ? (
               <Button
                 size="sm"
-                variant="secondary"
+                variant={variants.allowOnce}
                 busy={busy}
                 onClick={() => onSubmit({ requestId: item.requestId, incarnation: item.incarnation, outcome: "allowed_once" }, false)}
               >
@@ -386,7 +386,7 @@ export function InboxCard({
             {offerAllowSession ? (
               <Button
                 size="sm"
-                variant="primary"
+                variant={variants.allowSession}
                 busy={busy}
                 onClick={() => onSubmit({ requestId: item.requestId, incarnation: item.incarnation, outcome: "allowed_session" }, false)}
               >

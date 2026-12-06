@@ -248,7 +248,7 @@ export function formatWindowTooltip(resetsAt: string, quotaGate: number, nowMs: 
 }
 
 export function emptyQuotaMessage(account: AccountVM): string {
-  if (!account.quotaKnown) return `${account.vendor} doesn't report quota`;
+  if (!account.quotaKnown) return `Quota usage isn't reported by ${vendorDisplayName(account.vendor)}.`;
   return "No usage yet — appears after the first session";
 }
 
@@ -256,10 +256,11 @@ export function vendorAcceptsCode(vendor: string): boolean {
   return vendor === "claude";
 }
 
+// Product names for the vendor ids the host reports; an id not listed here shows as sent.
+const VENDOR_DISPLAY_NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
+
 export function vendorDisplayName(vendor: string): string {
-  if (vendor === "claude") return "Claude";
-  if (vendor === "codex") return "Codex";
-  return vendor;
+  return VENDOR_DISPLAY_NAMES[vendor] ?? vendor;
 }
 
 export function loginCodeGuidance(vendor: string): string {

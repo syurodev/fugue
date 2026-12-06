@@ -63,7 +63,7 @@ test.describe("Accounts & Quota (FUG-145: DA-E14, DA-E18, DA-E23)", () => {
           await expect(page.getByText("Signed in").first()).toBeVisible();
           await expect(page.getByText(/^Paused · /)).toBeVisible();
           await expect(page.getByText("Limit")).toBeVisible();
-          await expect(page.getByText("agy doesn't report quota")).toBeVisible();
+          await expect(page.getByText("Quota usage isn't reported by Antigravity.")).toBeVisible();
           await expect(page.locator("body")).not.toContainText("CLI login:");
           const overviewPath = path.join(SHOTS_DIR, `accounts-overview-${theme}-${scale.label}.png`);
           await page.screenshot({ path: overviewPath, fullPage: false });
