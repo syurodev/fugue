@@ -79,10 +79,12 @@ export interface ModelChipProps {
   readonly onEffort: (effort: string) => void;
   /** After the session started the chip only reads. */
   readonly readOnly?: boolean;
+  /** Hide the live effort picker while still displaying the current effort in the chip label. */
+  readonly effortReadOnly?: boolean;
 }
 
 /** The model and effort chip, and the grouped model menu it opens (desktop-app §5.7, v0.21). */
-export function ModelChip({ choice, hasEffort, inputs, recent, onOpenChange, onPick, onEffort, readOnly = false }: ModelChipProps) {
+export function ModelChip({ choice, hasEffort, inputs, recent, onOpenChange, onPick, onEffort, readOnly = false, effortReadOnly = false }: ModelChipProps) {
   const [query, setQuery] = useState("");
   const [custom, setCustom] = useState(false);
   const [open, setOpen] = useState(false);
@@ -153,7 +155,7 @@ export function ModelChip({ choice, hasEffort, inputs, recent, onOpenChange, onP
             </button>
           )}
         </div>
-        {hasEffort ? (
+        {hasEffort && !effortReadOnly ? (
           <fieldset aria-label="Effort" className="m-0 flex min-w-0 items-center gap-xs border-0 border-t border-border-subtle p-0 px-xs pt-xs">
             <legend className="sr-only">Effort</legend>
             <span className="mr-xs text-small text-fg-muted">Effort</span>

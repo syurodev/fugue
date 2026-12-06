@@ -42,9 +42,11 @@ type vendorSessionChange struct {
 
 // vendorSessionActivity is the payload of EventVendorSessionActivity.
 type vendorSessionActivity struct {
-	SessionID      string `json:"session_id"`
-	Activity       string `json:"activity,omitempty"`
-	ThinkingTokens int64  `json:"activity_thinking_tokens,omitempty"`
+	SessionID            string `json:"session_id"`
+	Activity             string `json:"activity,omitempty"`
+	ThinkingTokens       int64  `json:"activity_thinking_tokens,omitempty"`
+	SubagentParentItemID string `json:"subagent_parent_item_id,omitempty"`
+	SubagentEvents       int    `json:"subagent_events,omitempty"`
 }
 
 type vendorSessionsSnapshot struct {
@@ -176,7 +178,13 @@ func (t *vendorSessionsTopic) bind(sessions *VendorSessions) {
 // reaches it. A cleared state is the final one for its key and is never
 // dropped.
 func (t *vendorSessionsTopic) publishActivity(sessionID string, activity vendor.Activity) {
-	payload, err := json.Marshal(vendorSessionActivity{SessionID: sessionID, Activity: activity.Name, ThinkingTokens: activity.ThinkingTokens})
+	payload, err := json.Marshal(vendorSessionActivity{
+		SessionID:            sessionID,
+		Activity:             activity.Name,
+		ThinkingTokens:       activity.ThinkingTokens,
+		SubagentParentItemID: activity.SubagentParentItemID,
+		SubagentEvents:       activity.SubagentEvents,
+	})
 	if err != nil {
 		return
 	}

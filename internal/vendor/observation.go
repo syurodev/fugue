@@ -136,11 +136,14 @@ type ControlResponse struct {
 }
 
 // Activity is the live, non-durable state of a running turn: a short label
-// (queued, requesting, a vendor status such as compacting) and the thinking
-// tokens the vendor reported so far. Both are zero when nothing is live.
+// (queued, requesting, a vendor status such as compacting), the thinking
+// tokens the vendor reported so far, and any live subagent tally.
+// All fields are zero when nothing is live.
 type Activity struct {
-	Name           string
-	ThinkingTokens int64
+	Name                 string
+	ThinkingTokens       int64
+	SubagentParentItemID string `json:",omitempty"`
+	SubagentEvents       int    `json:",omitempty"`
 }
 
 // Observation is everything one vendor event normalized into.

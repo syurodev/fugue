@@ -63,6 +63,36 @@ const (
 	// VendorServiceSetSessionModeProcedure is the fully-qualified name of the VendorService's
 	// SetSessionMode RPC.
 	VendorServiceSetSessionModeProcedure = "/fugue.vendors.v1.VendorService/SetSessionMode"
+	// VendorServiceSetSessionModelProcedure is the fully-qualified name of the VendorService's
+	// SetSessionModel RPC.
+	VendorServiceSetSessionModelProcedure = "/fugue.vendors.v1.VendorService/SetSessionModel"
+	// VendorServiceGetContextUsageProcedure is the fully-qualified name of the VendorService's
+	// GetContextUsage RPC.
+	VendorServiceGetContextUsageProcedure = "/fugue.vendors.v1.VendorService/GetContextUsage"
+	// VendorServiceGetSessionMcpStatusProcedure is the fully-qualified name of the VendorService's
+	// GetSessionMcpStatus RPC.
+	VendorServiceGetSessionMcpStatusProcedure = "/fugue.vendors.v1.VendorService/GetSessionMcpStatus"
+	// VendorServiceReconnectSessionMcpProcedure is the fully-qualified name of the VendorService's
+	// ReconnectSessionMcp RPC.
+	VendorServiceReconnectSessionMcpProcedure = "/fugue.vendors.v1.VendorService/ReconnectSessionMcp"
+	// VendorServiceToggleSessionMcpProcedure is the fully-qualified name of the VendorService's
+	// ToggleSessionMcp RPC.
+	VendorServiceToggleSessionMcpProcedure = "/fugue.vendors.v1.VendorService/ToggleSessionMcp"
+	// VendorServiceAuthenticateSessionMcpProcedure is the fully-qualified name of the VendorService's
+	// AuthenticateSessionMcp RPC.
+	VendorServiceAuthenticateSessionMcpProcedure = "/fugue.vendors.v1.VendorService/AuthenticateSessionMcp"
+	// VendorServiceSubmitSessionMcpOAuthCallbackProcedure is the fully-qualified name of the
+	// VendorService's SubmitSessionMcpOAuthCallback RPC.
+	VendorServiceSubmitSessionMcpOAuthCallbackProcedure = "/fugue.vendors.v1.VendorService/SubmitSessionMcpOAuthCallback"
+	// VendorServiceStopSessionTaskProcedure is the fully-qualified name of the VendorService's
+	// StopSessionTask RPC.
+	VendorServiceStopSessionTaskProcedure = "/fugue.vendors.v1.VendorService/StopSessionTask"
+	// VendorServiceBackgroundSessionTaskProcedure is the fully-qualified name of the VendorService's
+	// BackgroundSessionTask RPC.
+	VendorServiceBackgroundSessionTaskProcedure = "/fugue.vendors.v1.VendorService/BackgroundSessionTask"
+	// VendorServiceCancelSessionQueuedProcedure is the fully-qualified name of the VendorService's
+	// CancelSessionQueued RPC.
+	VendorServiceCancelSessionQueuedProcedure = "/fugue.vendors.v1.VendorService/CancelSessionQueued"
 )
 
 // VendorServiceClient is a client for the fugue.vendors.v1.VendorService service.
@@ -78,6 +108,16 @@ type VendorServiceClient interface {
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
+	SetSessionModel(context.Context, *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error)
+	GetContextUsage(context.Context, *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error)
+	GetSessionMcpStatus(context.Context, *connect.Request[v1.GetSessionMcpStatusRequest]) (*connect.Response[v1.GetSessionMcpStatusResponse], error)
+	ReconnectSessionMcp(context.Context, *connect.Request[v1.ReconnectSessionMcpRequest]) (*connect.Response[v1.ReconnectSessionMcpResponse], error)
+	ToggleSessionMcp(context.Context, *connect.Request[v1.ToggleSessionMcpRequest]) (*connect.Response[v1.ToggleSessionMcpResponse], error)
+	AuthenticateSessionMcp(context.Context, *connect.Request[v1.AuthenticateSessionMcpRequest]) (*connect.Response[v1.AuthenticateSessionMcpResponse], error)
+	SubmitSessionMcpOAuthCallback(context.Context, *connect.Request[v1.SubmitSessionMcpOAuthCallbackRequest]) (*connect.Response[v1.SubmitSessionMcpOAuthCallbackResponse], error)
+	StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error)
+	BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error)
+	CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error)
 }
 
 // NewVendorServiceClient constructs a client for the fugue.vendors.v1.VendorService service. By
@@ -157,22 +197,92 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(vendorServiceMethods.ByName("SetSessionMode")),
 			connect.WithClientOptions(opts...),
 		),
+		setSessionModel: connect.NewClient[v1.SetSessionModelRequest, v1.SetSessionModelResponse](
+			httpClient,
+			baseURL+VendorServiceSetSessionModelProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("SetSessionModel")),
+			connect.WithClientOptions(opts...),
+		),
+		getContextUsage: connect.NewClient[v1.GetContextUsageRequest, v1.GetContextUsageResponse](
+			httpClient,
+			baseURL+VendorServiceGetContextUsageProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("GetContextUsage")),
+			connect.WithClientOptions(opts...),
+		),
+		getSessionMcpStatus: connect.NewClient[v1.GetSessionMcpStatusRequest, v1.GetSessionMcpStatusResponse](
+			httpClient,
+			baseURL+VendorServiceGetSessionMcpStatusProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("GetSessionMcpStatus")),
+			connect.WithClientOptions(opts...),
+		),
+		reconnectSessionMcp: connect.NewClient[v1.ReconnectSessionMcpRequest, v1.ReconnectSessionMcpResponse](
+			httpClient,
+			baseURL+VendorServiceReconnectSessionMcpProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("ReconnectSessionMcp")),
+			connect.WithClientOptions(opts...),
+		),
+		toggleSessionMcp: connect.NewClient[v1.ToggleSessionMcpRequest, v1.ToggleSessionMcpResponse](
+			httpClient,
+			baseURL+VendorServiceToggleSessionMcpProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("ToggleSessionMcp")),
+			connect.WithClientOptions(opts...),
+		),
+		authenticateSessionMcp: connect.NewClient[v1.AuthenticateSessionMcpRequest, v1.AuthenticateSessionMcpResponse](
+			httpClient,
+			baseURL+VendorServiceAuthenticateSessionMcpProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("AuthenticateSessionMcp")),
+			connect.WithClientOptions(opts...),
+		),
+		submitSessionMcpOAuthCallback: connect.NewClient[v1.SubmitSessionMcpOAuthCallbackRequest, v1.SubmitSessionMcpOAuthCallbackResponse](
+			httpClient,
+			baseURL+VendorServiceSubmitSessionMcpOAuthCallbackProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("SubmitSessionMcpOAuthCallback")),
+			connect.WithClientOptions(opts...),
+		),
+		stopSessionTask: connect.NewClient[v1.StopSessionTaskRequest, v1.StopSessionTaskResponse](
+			httpClient,
+			baseURL+VendorServiceStopSessionTaskProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("StopSessionTask")),
+			connect.WithClientOptions(opts...),
+		),
+		backgroundSessionTask: connect.NewClient[v1.BackgroundSessionTaskRequest, v1.BackgroundSessionTaskResponse](
+			httpClient,
+			baseURL+VendorServiceBackgroundSessionTaskProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("BackgroundSessionTask")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelSessionQueued: connect.NewClient[v1.CancelSessionQueuedRequest, v1.CancelSessionQueuedResponse](
+			httpClient,
+			baseURL+VendorServiceCancelSessionQueuedProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("CancelSessionQueued")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // vendorServiceClient implements VendorServiceClient.
 type vendorServiceClient struct {
-	probeVendors     *connect.Client[v1.ProbeVendorsRequest, v1.ProbeVendorsResponse]
-	startSession     *connect.Client[v1.StartSessionRequest, v1.StartSessionResponse]
-	send             *connect.Client[v1.SendRequest, v1.SendResponse]
-	steer            *connect.Client[v1.SteerRequest, v1.SteerResponse]
-	interrupt        *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
-	closeSession     *connect.Client[v1.CloseSessionRequest, v1.CloseSessionResponse]
-	resumeSession    *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
-	listSessions     *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
-	listCommands     *connect.Client[v1.ListCommandsRequest, v1.ListCommandsResponse]
-	listVendorModels *connect.Client[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse]
-	setSessionMode   *connect.Client[v1.SetSessionModeRequest, v1.SetSessionModeResponse]
+	probeVendors                  *connect.Client[v1.ProbeVendorsRequest, v1.ProbeVendorsResponse]
+	startSession                  *connect.Client[v1.StartSessionRequest, v1.StartSessionResponse]
+	send                          *connect.Client[v1.SendRequest, v1.SendResponse]
+	steer                         *connect.Client[v1.SteerRequest, v1.SteerResponse]
+	interrupt                     *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
+	closeSession                  *connect.Client[v1.CloseSessionRequest, v1.CloseSessionResponse]
+	resumeSession                 *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
+	listSessions                  *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
+	listCommands                  *connect.Client[v1.ListCommandsRequest, v1.ListCommandsResponse]
+	listVendorModels              *connect.Client[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse]
+	setSessionMode                *connect.Client[v1.SetSessionModeRequest, v1.SetSessionModeResponse]
+	setSessionModel               *connect.Client[v1.SetSessionModelRequest, v1.SetSessionModelResponse]
+	getContextUsage               *connect.Client[v1.GetContextUsageRequest, v1.GetContextUsageResponse]
+	getSessionMcpStatus           *connect.Client[v1.GetSessionMcpStatusRequest, v1.GetSessionMcpStatusResponse]
+	reconnectSessionMcp           *connect.Client[v1.ReconnectSessionMcpRequest, v1.ReconnectSessionMcpResponse]
+	toggleSessionMcp              *connect.Client[v1.ToggleSessionMcpRequest, v1.ToggleSessionMcpResponse]
+	authenticateSessionMcp        *connect.Client[v1.AuthenticateSessionMcpRequest, v1.AuthenticateSessionMcpResponse]
+	submitSessionMcpOAuthCallback *connect.Client[v1.SubmitSessionMcpOAuthCallbackRequest, v1.SubmitSessionMcpOAuthCallbackResponse]
+	stopSessionTask               *connect.Client[v1.StopSessionTaskRequest, v1.StopSessionTaskResponse]
+	backgroundSessionTask         *connect.Client[v1.BackgroundSessionTaskRequest, v1.BackgroundSessionTaskResponse]
+	cancelSessionQueued           *connect.Client[v1.CancelSessionQueuedRequest, v1.CancelSessionQueuedResponse]
 }
 
 // ProbeVendors calls fugue.vendors.v1.VendorService.ProbeVendors.
@@ -230,6 +340,56 @@ func (c *vendorServiceClient) SetSessionMode(ctx context.Context, req *connect.R
 	return c.setSessionMode.CallUnary(ctx, req)
 }
 
+// SetSessionModel calls fugue.vendors.v1.VendorService.SetSessionModel.
+func (c *vendorServiceClient) SetSessionModel(ctx context.Context, req *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error) {
+	return c.setSessionModel.CallUnary(ctx, req)
+}
+
+// GetContextUsage calls fugue.vendors.v1.VendorService.GetContextUsage.
+func (c *vendorServiceClient) GetContextUsage(ctx context.Context, req *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error) {
+	return c.getContextUsage.CallUnary(ctx, req)
+}
+
+// GetSessionMcpStatus calls fugue.vendors.v1.VendorService.GetSessionMcpStatus.
+func (c *vendorServiceClient) GetSessionMcpStatus(ctx context.Context, req *connect.Request[v1.GetSessionMcpStatusRequest]) (*connect.Response[v1.GetSessionMcpStatusResponse], error) {
+	return c.getSessionMcpStatus.CallUnary(ctx, req)
+}
+
+// ReconnectSessionMcp calls fugue.vendors.v1.VendorService.ReconnectSessionMcp.
+func (c *vendorServiceClient) ReconnectSessionMcp(ctx context.Context, req *connect.Request[v1.ReconnectSessionMcpRequest]) (*connect.Response[v1.ReconnectSessionMcpResponse], error) {
+	return c.reconnectSessionMcp.CallUnary(ctx, req)
+}
+
+// ToggleSessionMcp calls fugue.vendors.v1.VendorService.ToggleSessionMcp.
+func (c *vendorServiceClient) ToggleSessionMcp(ctx context.Context, req *connect.Request[v1.ToggleSessionMcpRequest]) (*connect.Response[v1.ToggleSessionMcpResponse], error) {
+	return c.toggleSessionMcp.CallUnary(ctx, req)
+}
+
+// AuthenticateSessionMcp calls fugue.vendors.v1.VendorService.AuthenticateSessionMcp.
+func (c *vendorServiceClient) AuthenticateSessionMcp(ctx context.Context, req *connect.Request[v1.AuthenticateSessionMcpRequest]) (*connect.Response[v1.AuthenticateSessionMcpResponse], error) {
+	return c.authenticateSessionMcp.CallUnary(ctx, req)
+}
+
+// SubmitSessionMcpOAuthCallback calls fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback.
+func (c *vendorServiceClient) SubmitSessionMcpOAuthCallback(ctx context.Context, req *connect.Request[v1.SubmitSessionMcpOAuthCallbackRequest]) (*connect.Response[v1.SubmitSessionMcpOAuthCallbackResponse], error) {
+	return c.submitSessionMcpOAuthCallback.CallUnary(ctx, req)
+}
+
+// StopSessionTask calls fugue.vendors.v1.VendorService.StopSessionTask.
+func (c *vendorServiceClient) StopSessionTask(ctx context.Context, req *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error) {
+	return c.stopSessionTask.CallUnary(ctx, req)
+}
+
+// BackgroundSessionTask calls fugue.vendors.v1.VendorService.BackgroundSessionTask.
+func (c *vendorServiceClient) BackgroundSessionTask(ctx context.Context, req *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error) {
+	return c.backgroundSessionTask.CallUnary(ctx, req)
+}
+
+// CancelSessionQueued calls fugue.vendors.v1.VendorService.CancelSessionQueued.
+func (c *vendorServiceClient) CancelSessionQueued(ctx context.Context, req *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error) {
+	return c.cancelSessionQueued.CallUnary(ctx, req)
+}
+
 // VendorServiceHandler is an implementation of the fugue.vendors.v1.VendorService service.
 type VendorServiceHandler interface {
 	ProbeVendors(context.Context, *connect.Request[v1.ProbeVendorsRequest]) (*connect.Response[v1.ProbeVendorsResponse], error)
@@ -243,6 +403,16 @@ type VendorServiceHandler interface {
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
+	SetSessionModel(context.Context, *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error)
+	GetContextUsage(context.Context, *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error)
+	GetSessionMcpStatus(context.Context, *connect.Request[v1.GetSessionMcpStatusRequest]) (*connect.Response[v1.GetSessionMcpStatusResponse], error)
+	ReconnectSessionMcp(context.Context, *connect.Request[v1.ReconnectSessionMcpRequest]) (*connect.Response[v1.ReconnectSessionMcpResponse], error)
+	ToggleSessionMcp(context.Context, *connect.Request[v1.ToggleSessionMcpRequest]) (*connect.Response[v1.ToggleSessionMcpResponse], error)
+	AuthenticateSessionMcp(context.Context, *connect.Request[v1.AuthenticateSessionMcpRequest]) (*connect.Response[v1.AuthenticateSessionMcpResponse], error)
+	SubmitSessionMcpOAuthCallback(context.Context, *connect.Request[v1.SubmitSessionMcpOAuthCallbackRequest]) (*connect.Response[v1.SubmitSessionMcpOAuthCallbackResponse], error)
+	StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error)
+	BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error)
+	CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error)
 }
 
 // NewVendorServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -318,6 +488,66 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(vendorServiceMethods.ByName("SetSessionMode")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vendorServiceSetSessionModelHandler := connect.NewUnaryHandler(
+		VendorServiceSetSessionModelProcedure,
+		svc.SetSessionModel,
+		connect.WithSchema(vendorServiceMethods.ByName("SetSessionModel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceGetContextUsageHandler := connect.NewUnaryHandler(
+		VendorServiceGetContextUsageProcedure,
+		svc.GetContextUsage,
+		connect.WithSchema(vendorServiceMethods.ByName("GetContextUsage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceGetSessionMcpStatusHandler := connect.NewUnaryHandler(
+		VendorServiceGetSessionMcpStatusProcedure,
+		svc.GetSessionMcpStatus,
+		connect.WithSchema(vendorServiceMethods.ByName("GetSessionMcpStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceReconnectSessionMcpHandler := connect.NewUnaryHandler(
+		VendorServiceReconnectSessionMcpProcedure,
+		svc.ReconnectSessionMcp,
+		connect.WithSchema(vendorServiceMethods.ByName("ReconnectSessionMcp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceToggleSessionMcpHandler := connect.NewUnaryHandler(
+		VendorServiceToggleSessionMcpProcedure,
+		svc.ToggleSessionMcp,
+		connect.WithSchema(vendorServiceMethods.ByName("ToggleSessionMcp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceAuthenticateSessionMcpHandler := connect.NewUnaryHandler(
+		VendorServiceAuthenticateSessionMcpProcedure,
+		svc.AuthenticateSessionMcp,
+		connect.WithSchema(vendorServiceMethods.ByName("AuthenticateSessionMcp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceSubmitSessionMcpOAuthCallbackHandler := connect.NewUnaryHandler(
+		VendorServiceSubmitSessionMcpOAuthCallbackProcedure,
+		svc.SubmitSessionMcpOAuthCallback,
+		connect.WithSchema(vendorServiceMethods.ByName("SubmitSessionMcpOAuthCallback")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceStopSessionTaskHandler := connect.NewUnaryHandler(
+		VendorServiceStopSessionTaskProcedure,
+		svc.StopSessionTask,
+		connect.WithSchema(vendorServiceMethods.ByName("StopSessionTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceBackgroundSessionTaskHandler := connect.NewUnaryHandler(
+		VendorServiceBackgroundSessionTaskProcedure,
+		svc.BackgroundSessionTask,
+		connect.WithSchema(vendorServiceMethods.ByName("BackgroundSessionTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceCancelSessionQueuedHandler := connect.NewUnaryHandler(
+		VendorServiceCancelSessionQueuedProcedure,
+		svc.CancelSessionQueued,
+		connect.WithSchema(vendorServiceMethods.ByName("CancelSessionQueued")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.vendors.v1.VendorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VendorServiceProbeVendorsProcedure:
@@ -342,6 +572,26 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceListVendorModelsHandler.ServeHTTP(w, r)
 		case VendorServiceSetSessionModeProcedure:
 			vendorServiceSetSessionModeHandler.ServeHTTP(w, r)
+		case VendorServiceSetSessionModelProcedure:
+			vendorServiceSetSessionModelHandler.ServeHTTP(w, r)
+		case VendorServiceGetContextUsageProcedure:
+			vendorServiceGetContextUsageHandler.ServeHTTP(w, r)
+		case VendorServiceGetSessionMcpStatusProcedure:
+			vendorServiceGetSessionMcpStatusHandler.ServeHTTP(w, r)
+		case VendorServiceReconnectSessionMcpProcedure:
+			vendorServiceReconnectSessionMcpHandler.ServeHTTP(w, r)
+		case VendorServiceToggleSessionMcpProcedure:
+			vendorServiceToggleSessionMcpHandler.ServeHTTP(w, r)
+		case VendorServiceAuthenticateSessionMcpProcedure:
+			vendorServiceAuthenticateSessionMcpHandler.ServeHTTP(w, r)
+		case VendorServiceSubmitSessionMcpOAuthCallbackProcedure:
+			vendorServiceSubmitSessionMcpOAuthCallbackHandler.ServeHTTP(w, r)
+		case VendorServiceStopSessionTaskProcedure:
+			vendorServiceStopSessionTaskHandler.ServeHTTP(w, r)
+		case VendorServiceBackgroundSessionTaskProcedure:
+			vendorServiceBackgroundSessionTaskHandler.ServeHTTP(w, r)
+		case VendorServiceCancelSessionQueuedProcedure:
+			vendorServiceCancelSessionQueuedHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -393,4 +643,44 @@ func (UnimplementedVendorServiceHandler) ListVendorModels(context.Context, *conn
 
 func (UnimplementedVendorServiceHandler) SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SetSessionMode is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) SetSessionModel(context.Context, *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SetSessionModel is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) GetContextUsage(context.Context, *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.GetContextUsage is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) GetSessionMcpStatus(context.Context, *connect.Request[v1.GetSessionMcpStatusRequest]) (*connect.Response[v1.GetSessionMcpStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.GetSessionMcpStatus is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) ReconnectSessionMcp(context.Context, *connect.Request[v1.ReconnectSessionMcpRequest]) (*connect.Response[v1.ReconnectSessionMcpResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ReconnectSessionMcp is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) ToggleSessionMcp(context.Context, *connect.Request[v1.ToggleSessionMcpRequest]) (*connect.Response[v1.ToggleSessionMcpResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ToggleSessionMcp is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) AuthenticateSessionMcp(context.Context, *connect.Request[v1.AuthenticateSessionMcpRequest]) (*connect.Response[v1.AuthenticateSessionMcpResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.AuthenticateSessionMcp is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) SubmitSessionMcpOAuthCallback(context.Context, *connect.Request[v1.SubmitSessionMcpOAuthCallbackRequest]) (*connect.Response[v1.SubmitSessionMcpOAuthCallbackResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.StopSessionTask is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.BackgroundSessionTask is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.CancelSessionQueued is not implemented"))
 }

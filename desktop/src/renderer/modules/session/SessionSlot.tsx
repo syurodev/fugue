@@ -1,7 +1,7 @@
 import { MessageSquarePlus } from "lucide-react";
 import { useCallback } from "react";
 import { Banner, SlotContainer } from "../../../kit";
-import { classifyHostError, useTranscript, useVendorSessions } from "../../data";
+import { classifyHostError, NO_CAPABILITY_VM, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { DraftComposer } from "./composer/DraftComposer";
 import { SessionComposer } from "./composer/SessionComposer";
@@ -47,7 +47,9 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
   const chrome = useSlotChrome();
   const transcript = useTranscript(sessionId);
   const { data: sessions = [] } = useVendorSessions();
+  const { data: probes = [] } = useVendorProbes();
   const session = sessions.find((s) => s.sessionId === sessionId);
+  const capability = probes.find((p) => p.vendor === session?.vendor)?.capability ?? NO_CAPABILITY_VM;
   const actions = useSlotActions();
   const stopped = session !== undefined && isStopped(session.state);
   const { error } = transcript;
@@ -95,6 +97,9 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
         openInbox={openInbox}
         activity={session?.activity ?? ""}
         thinkingTokens={session?.activityThinkingTokens ?? 0}
+        subagentParentItemId={session?.subagentParentItemId ?? ""}
+        subagentEvents={session?.subagentEvents ?? 0}
+        backgroundTaskControl={capability.backgroundTaskControl && !stopped}
       />
     </SlotContainer>
   );

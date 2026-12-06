@@ -2,7 +2,10 @@
 // types stay behind this file.
 
 import {
+  type AuthenticateSessionMcpResponse,
   type Capability,
+  type GetContextUsageResponse,
+  type GetSessionMcpStatusResponse,
   type ListCommandsResponse,
   type ListVendorModelsResponse,
   PermissionModeSwitch,
@@ -13,6 +16,9 @@ import {
 } from "../../gen/fugue/vendors/v1/vendors_pb";
 import type { Workspace, WorkspaceSummary } from "../../gen/fugue/workspace/v1/workspace_pb";
 import {
+  type ContextUsageVM,
+  type McpAuthResultVM,
+  type McpServerStatusVM,
   NO_CAPABILITY_VM,
   type SessionCommandsVM,
   type PermissionModeSwitch as SwitchName,
@@ -65,6 +71,10 @@ export function capabilityFromProto(c: Capability | undefined): VendorCapability
     fileInput: c.fileInput,
     permissionModeSwitch: switchOf(c.permissionModeSwitch),
     permissionModeOptions: c.permissionModeOptions.map((o) => ({ id: o.id, label: o.label, autoApproves: o.autoApproves })),
+    liveModelSwitch: c.liveModelSwitch,
+    contextUsage: c.contextUsage,
+    liveMcpControl: c.liveMcpControl,
+    backgroundTaskControl: c.backgroundTaskControl,
   };
 }
 
@@ -92,9 +102,31 @@ export function vendorSessionFromProto(s: VendorSession): VendorSessionVM {
     resumeBlock: s.resumeBlock,
     activity: s.activity,
     activityThinkingTokens: Number(s.activityThinkingTokens),
+    subagentParentItemId: s.subagentParentItemId,
+    subagentEvents: s.subagentEvents,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };
+}
+
+export function contextUsageFromProto(r: GetContextUsageResponse): ContextUsageVM {
+  return {
+    model: r.model,
+    usedTokens: Number(r.usedTokens),
+    windowTokens: Number(r.windowTokens),
+    percentage: r.percentage,
+    categories: r.categories.map((c) => ({ name: c.name, tokens: Number(c.tokens), deferred: c.deferred })),
+    autoCompactEnabled: r.autoCompactEnabled,
+    autoCompactAt: Number(r.autoCompactAt),
+  };
+}
+
+export function mcpServersFromProto(r: GetSessionMcpStatusResponse): readonly McpServerStatusVM[] {
+  return r.servers.map((s) => ({ name: s.name, status: s.status }));
+}
+
+export function mcpAuthResultFromProto(r: AuthenticateSessionMcpResponse): McpAuthResultVM {
+  return { authUrl: r.authUrl, callbackExpected: r.callbackExpected };
 }
 
 export function modelsFromProto(r: ListVendorModelsResponse): VendorModelsVM {

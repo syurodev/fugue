@@ -56,6 +56,14 @@ type Capability struct {
 	// Mode lists the permission modes the host may set and whether a running
 	// session can change them (vendor-runtime §7).
 	Mode ModeCapability
+	// LiveModelSwitch: the vendor supports switching models on a running session.
+	LiveModelSwitch bool
+	// ContextUsage: the vendor reports a /context token breakdown for a running session.
+	ContextUsage bool
+	// LiveMCPControl: the vendor supports live MCP server status, reconnect, toggle, and OAuth.
+	LiveMCPControl bool
+	// BackgroundTaskControl: the vendor supports stopping/backgrounding tasks and cancelling queued messages.
+	BackgroundTaskControl bool
 }
 
 // Probe reports what a probe learned: the CLI version (shown and logged, never

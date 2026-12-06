@@ -1,7 +1,21 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { ListCommandsResponseSchema, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
-import { commandsFromProto, vendorSessionFromProto } from "./composerMappers";
+import {
+  AuthenticateSessionMcpResponseSchema,
+  CapabilitySchema,
+  GetContextUsageResponseSchema,
+  GetSessionMcpStatusResponseSchema,
+  ListCommandsResponseSchema,
+  VendorSessionSchema,
+} from "../../gen/fugue/vendors/v1/vendors_pb";
+import {
+  capabilityFromProto,
+  commandsFromProto,
+  contextUsageFromProto,
+  mcpAuthResultFromProto,
+  mcpServersFromProto,
+  vendorSessionFromProto,
+} from "./composerMappers";
 
 describe("vendorSessionFromProto (FUG-170)", () => {
   it("carries the close reason and the resumable flag the host computed", () => {
@@ -45,5 +59,74 @@ describe("commandsFromProto", () => {
       vendor: ["compact", "swarm"],
       fugue: [{ name: "fugue:team", available: false }],
     });
+  });
+});
+
+describe("FUG-197 mappers", () => {
+  it("maps capability flags for live controls", () => {
+    const cap = capabilityFromProto(
+      create(CapabilitySchema, {
+        liveModelSwitch: true,
+        contextUsage: true,
+        liveMcpControl: true,
+        backgroundTaskControl: true,
+      }),
+    );
+    expect(cap.liveModelSwitch).toBe(true);
+    expect(cap.contextUsage).toBe(true);
+    expect(cap.liveMcpControl).toBe(true);
+    expect(cap.backgroundTaskControl).toBe(true);
+  });
+
+  it("maps subagent parent item id and event count on VendorSession", () => {
+    const vm = vendorSessionFromProto(
+      create(VendorSessionSchema, {
+        sessionId: "s1",
+        subagentParentItemId: "item-task-1",
+        subagentEvents: 7,
+      }),
+    );
+    expect(vm.subagentParentItemId).toBe("item-task-1");
+    expect(vm.subagentEvents).toBe(7);
+  });
+
+  it("maps context usage and categories", () => {
+    const vm = contextUsageFromProto(
+      create(GetContextUsageResponseSchema, {
+        model: "claude-sonnet-4-6",
+        usedTokens: 84000n,
+        windowTokens: 200000n,
+        percentage: 42,
+        categories: [{ name: "Messages", tokens: 48000n, deferred: false }],
+        autoCompactEnabled: true,
+        autoCompactAt: 160000n,
+      }),
+    );
+    expect(vm).toEqual({
+      model: "claude-sonnet-4-6",
+      usedTokens: 84000,
+      windowTokens: 200000,
+      percentage: 42,
+      categories: [{ name: "Messages", tokens: 48000, deferred: false }],
+      autoCompactEnabled: true,
+      autoCompactAt: 160000,
+    });
+  });
+
+  it("maps MCP server statuses and auth result", () => {
+    const servers = mcpServersFromProto(
+      create(GetSessionMcpStatusResponseSchema, {
+        servers: [
+          { name: "filesystem", status: "connected" },
+          { name: "github", status: "needs-auth" },
+        ],
+      }),
+    );
+    expect(servers).toEqual([
+      { name: "filesystem", status: "connected" },
+      { name: "github", status: "needs-auth" },
+    ]);
+    const auth = mcpAuthResultFromProto(create(AuthenticateSessionMcpResponseSchema, { authUrl: "https://example.com/auth", callbackExpected: true }));
+    expect(auth).toEqual({ authUrl: "https://example.com/auth", callbackExpected: true });
   });
 });

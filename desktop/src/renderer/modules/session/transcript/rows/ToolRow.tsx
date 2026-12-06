@@ -1,6 +1,7 @@
 import { FileText, Folder, Globe, HelpCircle, ListChecks, Pencil, Search, Terminal, Webhook, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import {
+  Badge,
   Button,
   cn,
   TraceCollapsible,
@@ -11,7 +12,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "../../../../../kit";
-import { displayView, type TranscriptItemVM } from "../../../../data";
+import { displayView, type TranscriptItemVM, useBackgroundSessionTask, useStopSessionTask } from "../../../../data";
 import { FileBadge } from "../../markdown/FileBadge";
 import { useOpenState } from "../../viewStore";
 import { inspectRow, type RowSpec, type RowVerb, resultText } from "../rowSpec";
@@ -89,16 +90,22 @@ function reasonOf(item: TranscriptItemVM): string {
 }
 
 /** One tool row (v0.10), composed from the Trace recipe: icon, verb and object, the short result, and a chevron when it opens. */
-export function ToolRow({ item }: { readonly item: TranscriptItemVM }) {
+export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptItemVM; readonly nestedItems?: readonly TranscriptItemVM[] }) {
   const spec = inspectRow(item);
   const result = resultText(item);
   const failed = item.metadata.status === "failed";
   const running = result.text === "running…";
   const expandable = hasDetails(item, spec);
   const [open, setOpen] = useOpenState(`tool:${item.id}`, failed);
-  const { openInbox } = useSessionContext();
+  const [nestedOpen, setNestedOpen] = useOpenState(`subagent:${item.id}`, running);
+  const { sessionId, openInbox, subagentActivity, backgroundTaskControl } = useSessionContext();
+  const stopTask = useStopSessionTask(sessionId);
+  const backgroundTask = useBackgroundSessionTask(sessionId);
   const Icon = ICONS[spec.verb];
   const reason = failed ? reasonOf(item) : "";
+  const liveSubagentCount = spec.verb === "subagent" && subagentActivity?.parentItemId === item.id ? subagentActivity.events : 0;
+  const tallyCount = Math.max(nestedItems.length, liveSubagentCount);
+  const canControlTask = Boolean(backgroundTaskControl) && running && !spec.action;
 
   const line = (
     <TraceLine status={failed ? "error" : running ? "running" : undefined} className={spec.warning ? "text-status-warning" : undefined}>
@@ -110,6 +117,11 @@ export function ToolRow({ item }: { readonly item: TranscriptItemVM }) {
         <RowObject spec={spec} />
       </TraceTitle>
       <DiffStat added={spec.added} removed={spec.removed} />
+      {tallyCount > 0 ? (
+        <Badge variant="neutral" data-part="subagent-tally">
+          {tallyCount} {tallyCount === 1 ? "step" : "steps"}
+        </Badge>
+      ) : null}
       {result.text && !spec.warning ? (
         <TraceDescription className={cn("text-small", result.danger && "text-status-danger")}>{result.text}</TraceDescription>
       ) : null}
@@ -140,7 +152,41 @@ export function ToolRow({ item }: { readonly item: TranscriptItemVM }) {
             {spec.action}
           </Button>
         ) : null}
+        {canControlTask ? (
+          <div className="flex shrink-0 items-center gap-xs" data-part="task-controls">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={backgroundTask.isPending}
+              onClick={() => backgroundTask.mutate(item.id)}
+              aria-label="Send task to background"
+            >
+              Background
+            </Button>
+            {item.metadata.taskId !== "" ? (
+              <Button size="xs" variant="ghost" disabled={stopTask.isPending} onClick={() => stopTask.mutate(item.metadata.taskId)} aria-label="Stop task">
+                Stop
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+      {nestedItems.length > 0 ? (
+        <TraceCollapsible open={nestedOpen} onOpenChange={setNestedOpen} data-part="subagent-nested" className="ml-sm border-l border-border-subtle pl-md">
+          <TraceCollapsibleTrigger>
+            <TraceLine>
+              <TraceTitle className="text-small text-fg-muted">
+                {nestedItems.length} nested {nestedItems.length === 1 ? "action" : "actions"}
+              </TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent className="flex flex-col gap-xs pt-xs">
+            {nestedItems.map((child) => (
+              <ToolRow key={child.id} item={child} />
+            ))}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      ) : null}
       {reason && !expandable ? <p className="m-0 pl-6 text-small text-status-danger">{reason}</p> : null}
     </div>
   );

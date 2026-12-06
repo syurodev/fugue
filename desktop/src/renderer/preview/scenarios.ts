@@ -597,3 +597,48 @@ export function mcpRenderersScenario(): PreviewScenario {
   });
   return { entries: list, openItemIds: [], pending: [], sessions: [{ ...SESSIONS[0], state: "idle" }, SESSIONS[1]] as never };
 }
+
+/** FUG-197: Claude parity controls (live ModelChip, ContextUsagePill, McpStatusChip, nested subagent + Background/Stop, queued Cancel). */
+export function claudeParityScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Audit the Claude parity controls and check MCP server health." } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, {
+    metadata: { model: "claude-sonnet-4-6" },
+    view: { text: "Starting a subagent to inspect the vendor adapter and capability flags." },
+  });
+  add(list, "t2", K.USER_MESSAGE, { view: { text: "Run the subagent audit and queue the follow-up summary." } });
+  add(
+    list,
+    "t2",
+    K.TOOL_CALL,
+    TOOL("Task", { description: "Audit OAuth & capability gating", subagent_type: "Explore" }, "", {
+      taskId: "subagent-1",
+      status: "running",
+      durationMillis: 0n,
+    }),
+  );
+  const parentId = `i${seq}`;
+  add(list, "t2", K.TOOL_CALL, TOOL("Read", { file_path: "internal/app/vendor_controls.go" }, "package app", { taskId: "subagent-1", durationMillis: 32n }));
+  add(
+    list,
+    "t2",
+    K.TOOL_CALL,
+    TOOL("Grep", { pattern: "checkSessionCapability", path: "internal/app" }, "vendor_controls.go:61", { taskId: "subagent-1", durationMillis: 19n }),
+  );
+  return {
+    entries: list,
+    openItemIds: [parentId],
+    pending: [],
+    sessions: [
+      {
+        ...SESSIONS[0],
+        activity: "queued",
+        activeTurnId: "t2",
+        subagentParentItemId: parentId,
+        subagentEvents: 2,
+      },
+      SESSIONS[1],
+    ] as never,
+  };
+}

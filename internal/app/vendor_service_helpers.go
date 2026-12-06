@@ -118,6 +118,18 @@ func vendorSessionView(info *vendorstore.Session) VendorSessionView {
 	}
 }
 
+func (s *VendorService) enrichSessionView(ctx context.Context, info *vendorstore.Session) VendorSessionView {
+	view := vendorSessionView(info)
+	view.Resumable = s.sessions.Resumable(ctx, info)
+	view.ResumeBlock = s.sessions.ResumeBlock(ctx, info)
+	view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
+	view.setActivity(s.sessions.Activity(view.ID))
+	if model, ok := s.sessions.liveModel(view.ID); ok {
+		view.Model = model
+	}
+	return view
+}
+
 // publicVendorError maps actor, store and adapter failures onto typed public
 // codes with fixed messages; nothing from the vendor process passes through.
 func publicVendorError(err error) error {

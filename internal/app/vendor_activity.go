@@ -37,10 +37,11 @@ type activityBoard struct {
 
 	mu       sync.Mutex
 	sessions map[string]*activityEntry
+	models   map[string]string
 }
 
 func newActivityBoard(clk clock.Clock, spawn func(string, func(context.Context) error) *supervise.Task) *activityBoard {
-	return &activityBoard{clk: clk, spawn: spawn, sessions: map[string]*activityEntry{}}
+	return &activityBoard{clk: clk, spawn: spawn, sessions: map[string]*activityEntry{}, models: map[string]string{}}
 }
 
 // Get returns the session's current activity; the zero value when none.
@@ -122,9 +123,23 @@ func (b *activityBoard) Forget(sessionID string) {
 	b.Set(sessionID, vendor.Activity{})
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	delete(b.models, sessionID)
 	if e := b.sessions[sessionID]; e != nil && !e.waiting && e.current == (vendor.Activity{}) {
 		delete(b.sessions, sessionID)
 	}
+}
+
+func (b *activityBoard) SetModel(sessionID, model string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.models[sessionID] = model
+}
+
+func (b *activityBoard) GetModel(sessionID string) (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m, ok := b.models[sessionID]
+	return m, ok
 }
 
 func (b *activityBoard) emit(sessionID string, activity vendor.Activity) {

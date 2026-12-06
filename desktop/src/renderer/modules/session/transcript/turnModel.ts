@@ -74,22 +74,48 @@ export function buildRows(items: readonly TranscriptItemVM[], footers?: Readonly
 
 /** Items of a group, split into single rows and summary runs. */
 export type GroupEntry =
-  | { readonly type: "item"; readonly key: string; readonly item: TranscriptItemVM }
+  | { readonly type: "item"; readonly key: string; readonly item: TranscriptItemVM; readonly children?: readonly TranscriptItemVM[] }
   | { readonly type: "summary"; readonly key: string; readonly verb: RowVerb; readonly label: string; readonly items: readonly TranscriptItemVM[] };
 
 export function groupEntries(items: readonly TranscriptItemVM[]): GroupEntry[] {
-  const verbs = items.map((i) => inspectRow(i).verb);
+  const parentByTask = new Map<string, string>();
+  for (const item of items) {
+    if (item.metadata.taskId !== "" && inspectRow(item).verb === "subagent" && !parentByTask.has(item.metadata.taskId)) {
+      parentByTask.set(item.metadata.taskId, item.id);
+    }
+  }
+  const childrenByParent = new Map<string, TranscriptItemVM[]>();
+  const topItems: TranscriptItemVM[] = [];
+  for (const item of items) {
+    const parentId = item.metadata.taskId !== "" ? parentByTask.get(item.metadata.taskId) : undefined;
+    if (parentId && parentId !== item.id) {
+      const list = childrenByParent.get(parentId);
+      if (list) list.push(item);
+      else childrenByParent.set(parentId, [item]);
+      continue;
+    }
+    topItems.push(item);
+  }
+
+  const verbs = topItems.map((i) => inspectRow(i).verb);
   const out: GroupEntry[] = [];
   let i = 0;
-  while (i < items.length) {
+  while (i < topItems.length) {
     let j = i;
-    while (j < items.length && verbs[j] === verbs[i]) j++;
-    const slice = items.slice(i, j);
+    while (j < topItems.length && verbs[j] === verbs[i]) j++;
+    const slice = topItems.slice(i, j);
     const verb = verbs[i] ?? "called";
-    // Rows that wait for the user stay visible; they are never folded away.
-    const foldable = slice.length >= SUMMARY_MIN_RUN && verb !== "approval" && verb !== "question";
-    if (foldable) out.push({ type: "summary", key: `sum:${slice[0]?.id}`, verb, label: summaryLabel(verb, slice.length), items: slice });
-    else for (const item of slice) out.push({ type: "item", key: item.id, item });
+    const hasNested = slice.some((item) => (childrenByParent.get(item.id)?.length ?? 0) > 0);
+    // Rows that wait for the user or carry nested subagent work stay visible; they are never folded away.
+    const foldable = slice.length >= SUMMARY_MIN_RUN && verb !== "approval" && verb !== "question" && !hasNested;
+    if (foldable) {
+      out.push({ type: "summary", key: `sum:${slice[0]?.id}`, verb, label: summaryLabel(verb, slice.length), items: slice });
+    } else {
+      for (const item of slice) {
+        const children = childrenByParent.get(item.id);
+        out.push(children && children.length > 0 ? { type: "item", key: item.id, item, children } : { type: "item", key: item.id, item });
+      }
+    }
     i = j;
   }
   return out;

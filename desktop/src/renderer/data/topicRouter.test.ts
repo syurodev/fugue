@@ -162,6 +162,15 @@ describe("routeTopicUpdate", () => {
     expect(hooks.vendorSessionActivity).toHaveBeenLastCalledWith("s1", "requesting", 80);
     route(event("vendor-sessions", 5, "vendor_session.activity", jsonBytes({ session_id: "s1" })));
     expect(hooks.vendorSessionActivity).toHaveBeenLastCalledWith("s1", "", 0);
+    route(
+      event(
+        "vendor-sessions",
+        6,
+        "vendor_session.activity",
+        jsonBytes({ session_id: "s1", activity: "running", subagent_parent_item_id: "task-1", subagent_events: 3 }),
+      ),
+    );
+    expect(hooks.vendorSessionActivity).toHaveBeenLastCalledWith("s1", "running", 0, "task-1", 3);
   });
 
   it("skips a broken or nameless activity payload without reading the list", () => {

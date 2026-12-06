@@ -21,6 +21,8 @@ const session = (id: string, over: Partial<VendorSessionVM> = {}): VendorSession
   resumeBlock: "",
   activity: "",
   activityThinkingTokens: 0,
+  subagentParentItemId: "",
+  subagentEvents: 0,
   availablePermissionModes: [],
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",

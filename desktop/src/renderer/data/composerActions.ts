@@ -7,6 +7,9 @@ import type { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb
 import { publicCodeOf } from "../rpc/errorDetails";
 import {
   commandsFromProto,
+  contextUsageFromProto,
+  mcpAuthResultFromProto,
+  mcpServersFromProto,
   modelsFromProto,
   probeFromProto,
   vendorEnumOf,
@@ -15,8 +18,13 @@ import {
   workspaceSummaryFromProto,
 } from "./composerMappers";
 import {
+  type BackgroundTaskResultVM,
+  type CancelQueuedResultVM,
+  type ContextUsageVM,
   DraftSendError,
   type DraftStartInput,
+  type McpAuthResultVM,
+  type McpServerStatusVM,
   type SessionCommandsVM,
   type VendorId,
   type VendorModelsVM,
@@ -37,6 +45,16 @@ export interface ComposerActions {
   send(sessionId: string, text: string): Promise<void>;
   interrupt(sessionId: string): Promise<void>;
   setSessionMode(sessionId: string, mode: string): Promise<void>;
+  setSessionModel(sessionId: string, model: string): Promise<void>;
+  getContextUsage(sessionId: string): Promise<ContextUsageVM>;
+  getSessionMcpStatus(sessionId: string): Promise<readonly McpServerStatusVM[]>;
+  reconnectSessionMcp(sessionId: string, name: string): Promise<void>;
+  toggleSessionMcp(sessionId: string, name: string, enabled: boolean): Promise<void>;
+  authenticateSessionMcp(sessionId: string, name: string): Promise<McpAuthResultVM>;
+  submitSessionMcpOAuthCallback(sessionId: string, name: string, callbackUrl: string): Promise<void>;
+  stopSessionTask(sessionId: string, taskId: string): Promise<void>;
+  backgroundSessionTask(sessionId: string, toolUseId: string): Promise<BackgroundTaskResultVM>;
+  cancelSessionQueued(sessionId: string): Promise<CancelQueuedResultVM>;
   /** A sender for one draft session: see `DraftSender`. */
   draftSender(): DraftSender;
 }
@@ -95,6 +113,38 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
     },
     async setSessionMode(sessionId, mode) {
       await vendors.setSessionMode({ commandId: crypto.randomUUID(), sessionId, mode });
+    },
+    async setSessionModel(sessionId, model) {
+      await vendors.setSessionModel({ commandId: crypto.randomUUID(), sessionId, model });
+    },
+    async getContextUsage(sessionId) {
+      return contextUsageFromProto(await vendors.getContextUsage({ sessionId }));
+    },
+    async getSessionMcpStatus(sessionId) {
+      return mcpServersFromProto(await vendors.getSessionMcpStatus({ sessionId }));
+    },
+    async reconnectSessionMcp(sessionId, name) {
+      await vendors.reconnectSessionMcp({ commandId: crypto.randomUUID(), sessionId, name });
+    },
+    async toggleSessionMcp(sessionId, name, enabled) {
+      await vendors.toggleSessionMcp({ commandId: crypto.randomUUID(), sessionId, name, enabled });
+    },
+    async authenticateSessionMcp(sessionId, name) {
+      return mcpAuthResultFromProto(await vendors.authenticateSessionMcp({ commandId: crypto.randomUUID(), sessionId, name }));
+    },
+    async submitSessionMcpOAuthCallback(sessionId, name, callbackUrl) {
+      await vendors.submitSessionMcpOAuthCallback({ commandId: crypto.randomUUID(), sessionId, name, callbackUrl });
+    },
+    async stopSessionTask(sessionId, taskId) {
+      await vendors.stopSessionTask({ commandId: crypto.randomUUID(), sessionId, taskId });
+    },
+    async backgroundSessionTask(sessionId, toolUseId) {
+      const res = await vendors.backgroundSessionTask({ commandId: crypto.randomUUID(), sessionId, toolUseId });
+      return { background: res.background };
+    },
+    async cancelSessionQueued(sessionId) {
+      const res = await vendors.cancelSessionQueued({ commandId: crypto.randomUUID(), sessionId });
+      return { cancelled: res.cancelled, stillQueued: res.stillQueued };
     },
     draftSender() {
       let started: string | undefined;

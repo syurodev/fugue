@@ -11,6 +11,10 @@ export interface SessionTranscriptContext {
   readonly openInbox: () => void;
   /** The thinking tokens of the running turn, shown beside the row with this key (the last reasoning or work row). */
   readonly liveTokens: { readonly rowKey: string; readonly label: string } | null;
+  /** Live nested-work tally for a running Task tool call. */
+  readonly subagentActivity?: { readonly parentItemId: string; readonly events: number } | null;
+  /** True when the vendor supports stopping/backgrounding running tasks and cancelling queued prompts. */
+  readonly backgroundTaskControl?: boolean;
 }
 
 export const SessionContext = createContext<SessionTranscriptContext | null>(null);

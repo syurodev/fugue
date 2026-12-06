@@ -114,6 +114,17 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // Failure UX session recovery (FUG-149).
   rule(VendorService.method.resumeSession, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.closeSession, "unary", VENDOR_REQUEST_MAX_BYTES),
+  // Live session parity controls (FUG-197).
+  rule(VendorService.method.setSessionModel, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.getContextUsage, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.getSessionMcpStatus, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.reconnectSessionMcp, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.toggleSessionMcp, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.authenticateSessionMcp, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.submitSessionMcpOAuthCallback, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.stopSessionTask, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.backgroundSessionTask, "unary", VENDOR_REQUEST_MAX_BYTES),
+  rule(VendorService.method.cancelSessionQueued, "unary", VENDOR_REQUEST_MAX_BYTES),
   // TaskService read & unknown-task recovery (FUG-149). Cap matches internal/app/tasks_service.go.
   rule(TaskService.method.listTeams, "unary", TASKS_REQUEST_MAX_BYTES),
   rule(TaskService.method.getTeam, "unary", TASKS_REQUEST_MAX_BYTES),

@@ -9,9 +9,20 @@ export function patchSessionActivity(
   sessionId: string,
   activity: string,
   thinkingTokens: number,
+  subagentParentItemId = "",
+  subagentEvents = 0,
 ): readonly VendorSessionVM[] | undefined {
   const index = list?.findIndex((s) => s.sessionId === sessionId) ?? -1;
   const held = list?.[index];
-  if (!list || !held || (held.activity === activity && held.activityThinkingTokens === thinkingTokens)) return list;
-  return list.map((s, i) => (i === index ? { ...s, activity, activityThinkingTokens: thinkingTokens } : s));
+  if (
+    !list ||
+    !held ||
+    (held.activity === activity &&
+      held.activityThinkingTokens === thinkingTokens &&
+      held.subagentParentItemId === subagentParentItemId &&
+      held.subagentEvents === subagentEvents)
+  ) {
+    return list;
+  }
+  return list.map((s, i) => (i === index ? { ...s, activity, activityThinkingTokens: thinkingTokens, subagentParentItemId, subagentEvents } : s));
 }

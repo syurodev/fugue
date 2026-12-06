@@ -2,11 +2,19 @@ import { useMemo, useState } from "react";
 import { PromptComposer } from "../../../../kit";
 import {
   NO_CAPABILITY_VM,
+  useAuthenticateSessionMcp,
+  useContextUsage,
   useInterruptSession,
+  useReconnectSessionMcp,
   useSendPrompt,
   useSessionCommands,
+  useSessionMcpStatus,
   useSetSessionMode,
+  useSetSessionModel,
+  useSubmitSessionMcpOAuthCallback,
+  useToggleSessionMcp,
   useTranscript,
+  useVendorModels,
   useVendorProbes,
   useVendorSessions,
   useWorkspace,
@@ -14,8 +22,10 @@ import {
 } from "../../../data";
 import { isStopped, lockedComposerText } from "../stoppedSession";
 import { useDraftText } from "../viewStore";
+import { ContextUsagePill } from "./ContextUsagePill";
 import { slashQuery } from "./commandMenuModel";
-import { permissionChip, permissionOptions } from "./draftModel";
+import { permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
+import { McpStatusChip } from "./McpStatusChip";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
@@ -34,6 +44,8 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const send = useSendPrompt(sessionId);
   const interrupt = useInterruptSession(sessionId);
   const setMode = useSetSessionMode(sessionId);
+  const setModel = useSetSessionModel(sessionId);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [text, setText] = useDraftText(sessionId);
   const [history, setHistory] = useState(NO_HISTORY);
   const prompts = useMemo(() => transcript.items.filter((i) => i.kind === "user_message").map((i) => i.view.text), [transcript.items]);
@@ -41,7 +53,17 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const state = session?.state ?? transcript.sessionState;
   const closed = isStopped(state);
   const vendor = session?.vendor ?? "claude";
-  const capability = probes.data?.find((p) => p.vendor === vendor)?.capability ?? NO_CAPABILITY_VM;
+  const probe = probes.data?.find((p) => p.vendor === vendor);
+  const capability = probe?.capability ?? NO_CAPABILITY_VM;
+  const canSwitchModel = capability.liveModelSwitch && !closed;
+  const vendorModels = useVendorModels(vendor, "", canSwitchModel && modelMenuOpen);
+  const modelInputs: VendorMenuInput[] = canSwitchModel ? [{ vendor, probe, models: vendorModels.data, loading: vendorModels.isLoading }] : [];
+  const contextUsage = useContextUsage(sessionId, capability.contextUsage);
+  const mcpStatus = useSessionMcpStatus(sessionId, capability.liveMcpControl);
+  const reconnectMcp = useReconnectSessionMcp(sessionId);
+  const toggleMcp = useToggleSessionMcp(sessionId);
+  const authenticateMcp = useAuthenticateSessionMcp(sessionId);
+  const submitMcpCallback = useSubmitSessionMcpOAuthCallback(sessionId);
   const mode = permissionChip(capability, session?.permissionMode ?? "", session?.pendingPermissionMode ?? "", true);
   // A stopped session has no actor to ask; the host is asked only once the prompt is a bare command (the first `/`).
   const commands = useSessionCommands(
@@ -50,7 +72,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
     slashQuery(text) !== undefined,
   );
   const slash = useSlashMenu({ text, setText, commands, draft: false, disabled: closed });
-  const error = send.error?.message ?? setMode.error?.message ?? interrupt.error?.message;
+  const error = send.error?.message ?? setMode.error?.message ?? setModel.error?.message ?? interrupt.error?.message;
 
   const submit = (value: string) => {
     send.mutate(value, { onSuccess: () => setText("") });
@@ -83,7 +105,8 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       chipsSlot={
         <>
           <ModelChip
-            readOnly
+            readOnly={!canSwitchModel}
+            effortReadOnly
             choice={{
               vendor,
               model: session?.model ?? "",
@@ -93,10 +116,10 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
               rootName: session?.rootName ?? "",
             }}
             hasEffort={capability.effort}
-            inputs={[]}
-            recent={[]}
-            onOpenChange={() => undefined}
-            onPick={() => undefined}
+            inputs={modelInputs}
+            recent={canSwitchModel ? recentModels(sessions.data ?? [], vendor, session?.workspaceId ?? "") : []}
+            onOpenChange={setModelMenuOpen}
+            onPick={(_v, model) => setModel.mutate(model)}
             onEffort={() => undefined}
           />
           <PermissionChip
@@ -105,6 +128,28 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
             selected={session?.permissionMode ?? ""}
             onSelect={(next) => setMode.mutate(next)}
           />
+          {capability.liveMcpControl ? (
+            <McpStatusChip
+              servers={mcpStatus.data ?? []}
+              isLoading={mcpStatus.isLoading}
+              disabled={closed}
+              error={mcpStatus.error ?? reconnectMcp.error ?? toggleMcp.error}
+              busyServer={
+                reconnectMcp.isPending
+                  ? reconnectMcp.variables
+                  : toggleMcp.isPending
+                    ? toggleMcp.variables?.name
+                    : authenticateMcp.isPending
+                      ? authenticateMcp.variables
+                      : undefined
+              }
+              onRefresh={mcpStatus.refetch}
+              onToggle={(name, enabled) => toggleMcp.mutate({ name, enabled })}
+              onReconnect={(name) => reconnectMcp.mutate(name)}
+              onAuthenticate={(name) => authenticateMcp.mutateAsync(name)}
+              onSubmitOAuthCallback={(name, callbackUrl) => submitMcpCallback.mutateAsync({ name, callbackUrl })}
+            />
+          ) : null}
           <WorkspaceChip
             readOnly
             workspaces={workspaces.data ?? []}
@@ -115,6 +160,11 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
             onRoot={() => undefined}
           />
         </>
+      }
+      trailingSlot={
+        capability.contextUsage ? (
+          <ContextUsagePill usage={contextUsage.data} isLoading={contextUsage.isLoading} error={contextUsage.error} onRefresh={contextUsage.refetch} />
+        ) : undefined
       }
     />
   );

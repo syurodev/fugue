@@ -30,12 +30,22 @@ import {
   VaultStatusSchema,
 } from "../../gen/fugue/vault/v1/vault_pb";
 import {
+  AuthenticateSessionMcpResponseSchema,
+  BackgroundSessionTaskResponseSchema,
+  CancelSessionQueuedResponseSchema,
+  GetContextUsageResponseSchema,
+  GetSessionMcpStatusResponseSchema,
   ListCommandsResponseSchema,
   ListSessionsResponseSchema,
   ListVendorModelsResponseSchema,
   ProbeVendorsResponseSchema,
+  ReconnectSessionMcpResponseSchema,
   SendResponseSchema,
+  SetSessionModelResponseSchema,
   StartSessionResponseSchema,
+  StopSessionTaskResponseSchema,
+  SubmitSessionMcpOAuthCallbackResponseSchema,
+  ToggleSessionMcpResponseSchema,
   Vendor,
   VendorService,
   type VendorSession,
@@ -277,6 +287,10 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
                   { id: "plan", label: "Plan mode", autoApproves: false },
                   { id: "auto", label: "auto", autoApproves: true },
                 ],
+                liveModelSwitch: true,
+                contextUsage: true,
+                liveMcpControl: true,
+                backgroundTaskControl: true,
               },
             },
             {
@@ -347,6 +361,55 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         return create(StartSessionResponseSchema, { session: { sessionId: session.sessionId } });
       },
       send: () => create(SendResponseSchema, {}),
+      setSessionModel: (req) => {
+        const idx = sessions.findIndex((s) => s.sessionId === req.sessionId);
+        if (idx >= 0) {
+          const existing = sessions[idx];
+          if (existing) {
+            const updated = create(VendorSessionSchema, { ...existing, model: req.model, updatedAt: new Date().toISOString() });
+            sessions[idx] = updated;
+            publish("vendor-sessions", sessionEvent("vendor_session.state_changed", updated));
+            return create(SetSessionModelResponseSchema, { session: updated });
+          }
+        }
+        return create(SetSessionModelResponseSchema, {});
+      },
+      getContextUsage: (req) => {
+        const sess = sessions.find((s) => s.sessionId === req.sessionId);
+        return create(GetContextUsageResponseSchema, {
+          model: sess?.model || "claude-sonnet-4-6",
+          usedTokens: 84000n,
+          windowTokens: 200000n,
+          percentage: 42,
+          categories: [
+            { name: "System prompt", tokens: 12000n, deferred: false },
+            { name: "Messages", tokens: 48000n, deferred: false },
+            { name: "Tools", tokens: 16000n, deferred: false },
+            { name: "MCP tools", tokens: 8000n, deferred: true },
+          ],
+          autoCompactEnabled: true,
+          autoCompactAt: 160000n,
+        });
+      },
+      getSessionMcpStatus: () =>
+        create(GetSessionMcpStatusResponseSchema, {
+          servers: [
+            { name: "filesystem", status: "connected" },
+            { name: "github", status: "needs-auth" },
+            { name: "postgres", status: "disabled" },
+          ],
+        }),
+      reconnectSessionMcp: () => create(ReconnectSessionMcpResponseSchema, {}),
+      toggleSessionMcp: () => create(ToggleSessionMcpResponseSchema, {}),
+      authenticateSessionMcp: () =>
+        create(AuthenticateSessionMcpResponseSchema, {
+          authUrl: "https://example.com/oauth/authorize",
+          callbackExpected: true,
+        }),
+      submitSessionMcpOAuthCallback: () => create(SubmitSessionMcpOAuthCallbackResponseSchema, {}),
+      stopSessionTask: () => create(StopSessionTaskResponseSchema, {}),
+      backgroundSessionTask: () => create(BackgroundSessionTaskResponseSchema, { background: true }),
+      cancelSessionQueued: () => create(CancelSessionQueuedResponseSchema, { cancelled: ["queued-1"], stillQueued: [] }),
     });
     service(
       AppStateService,

@@ -17,6 +17,8 @@ export const queryKeys = {
   /** The last list seen for a (vendor, workspace, root); written by the session reads, read by the draft. */
   seenCommands: (vendor: string, workspace: string, root: string) => ["vendors", "commands-seen", vendor, workspace, root] as const,
   vendorModels: (vendor: string, account: string) => ["vendors", "models", vendor, account] as const,
+  contextUsage: (session: string) => ["vendors", "context-usage", session] as const,
+  sessionMcpStatus: (session: string) => ["vendors", "mcp-status", session] as const,
   vaultStatus: ["vault", "status"] as const,
   secrets: ["secrets", "list"] as const,
   // The inbox reads the same two things in its own view-model shape, so it keeps its own entries.

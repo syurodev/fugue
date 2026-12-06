@@ -31,6 +31,7 @@ type vendorOp struct {
 	digest     [sha256.Size]byte
 	done       chan struct{}
 	view       VendorSessionView
+	extra      any
 	err        error
 	finished   bool
 	finishedAt time.Time
@@ -47,26 +48,36 @@ func newVendorOps(clk clock.Clock, spawn func(string, func(context.Context) erro
 func (o *vendorOps) run(ctx context.Context, commandID string, canonical []string, limit time.Duration,
 	fn func(context.Context) (VendorSessionView, error),
 ) (VendorSessionView, bool, error) {
+	view, _, done, err := o.runExtra(ctx, commandID, canonical, limit, func(opCtx context.Context) (VendorSessionView, any, error) {
+		v, fnErr := fn(opCtx)
+		return v, nil, fnErr
+	})
+	return view, done, err
+}
+
+func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []string, limit time.Duration,
+	fn func(context.Context) (VendorSessionView, any, error),
+) (VendorSessionView, any, bool, error) {
 	if commandID == "" {
-		return VendorSessionView{}, false, errcode.New(errcode.InvalidArgument, "command_id is required")
+		return VendorSessionView{}, nil, false, errcode.New(errcode.InvalidArgument, "command_id is required")
 	}
 	digest := sha256.Sum256([]byte(strings.Join(canonical, "\x00")))
 	op, err := o.attach(commandID, digest, limit, fn)
 	if err != nil {
-		return VendorSessionView{}, false, err
+		return VendorSessionView{}, nil, false, err
 	}
 	select {
 	case <-op.done:
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		return op.view, true, op.err
+		return op.view, op.extra, true, op.err
 	case <-ctx.Done():
-		return VendorSessionView{}, false, nil
+		return VendorSessionView{}, nil, false, nil
 	}
 }
 
 func (o *vendorOps) attach(commandID string, digest [sha256.Size]byte, limit time.Duration,
-	fn func(context.Context) (VendorSessionView, error),
+	fn func(context.Context) (VendorSessionView, any, error),
 ) (*vendorOp, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -86,9 +97,9 @@ func (o *vendorOps) attach(commandID string, digest [sha256.Size]byte, limit tim
 	o.spawn("app.vendor-command", func(base context.Context) error {
 		opCtx, cancel := context.WithTimeout(base, limit)
 		defer cancel()
-		view, opErr := fn(opCtx)
+		view, extra, opErr := fn(opCtx)
 		o.mu.Lock()
-		op.view, op.err, op.finished, op.finishedAt = view, opErr, true, o.clock.Now()
+		op.view, op.extra, op.err, op.finished, op.finishedAt = view, extra, opErr, true, o.clock.Now()
 		o.mu.Unlock()
 		close(op.done)
 		return nil

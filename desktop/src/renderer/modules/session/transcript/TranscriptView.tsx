@@ -23,6 +23,11 @@ export interface TranscriptViewProps {
   /** The live state of the running turn (`queued`, `requesting`, ...) and its thinking tokens; empty and 0 when none. */
   readonly activity?: string;
   readonly thinkingTokens?: number;
+  /** Live nested-work tally for a running Task tool call. */
+  readonly subagentParentItemId?: string;
+  readonly subagentEvents?: number;
+  /** True when the session supports stopping/backgrounding running tasks and cancelling queued prompts. */
+  readonly backgroundTaskControl?: boolean;
 }
 
 /**
@@ -39,6 +44,9 @@ export function TranscriptView({
   openInbox,
   activity = "",
   thinkingTokens = 0,
+  subagentParentItemId = "",
+  subagentEvents = 0,
+  backgroundTaskControl = false,
 }: TranscriptViewProps) {
   const pending = usePendingInteractions({ sessionId });
   const { items, hasOlder, loadOlder, liveIds } = transcript;
@@ -63,10 +71,18 @@ export function TranscriptView({
   const rows = useMemo<RenderRow[]>(() => {
     const out: RenderRow[] = [...live.stored];
     const line = live.placement.statusLine;
-    if (line) out.push({ type: "live-turn", key: "live-turn", label: line.label, tokens: line.tokens });
+    if (line) {
+      out.push({
+        type: "live-turn",
+        key: "live-turn",
+        label: line.label,
+        tokens: line.tokens,
+        cancellable: backgroundTaskControl && activity.trim().toLowerCase() === "queued",
+      });
+    }
     for (const request of pending.items) out.push({ type: "pending-request", key: `req:${request.requestId}`, request });
     return out;
-  }, [live, pending.items]);
+  }, [live, pending.items, backgroundTaskControl, activity]);
 
   const [anchor, setAnchor] = useState<AnchorRequest | undefined>(undefined);
   const newestUserSeq = useRef<number | null>(null);
@@ -89,9 +105,22 @@ export function TranscriptView({
 
   const tokensRowKey = live.placement.tokensRowKey;
   const tokensLabel = thinkingTokensLabel(thinkingTokens);
+  const subagentActivity = useMemo(
+    () => (subagentParentItemId !== "" && subagentEvents > 0 ? { parentItemId: subagentParentItemId, events: subagentEvents } : null),
+    [subagentParentItemId, subagentEvents],
+  );
   const context = useMemo(
-    () => ({ sessionId, vendor, workspaceId, rootName, openInbox, liveTokens: tokensRowKey ? { rowKey: tokensRowKey, label: tokensLabel } : null }),
-    [sessionId, vendor, workspaceId, rootName, openInbox, tokensRowKey, tokensLabel],
+    () => ({
+      sessionId,
+      vendor,
+      workspaceId,
+      rootName,
+      openInbox,
+      liveTokens: tokensRowKey ? { rowKey: tokensRowKey, label: tokensLabel } : null,
+      subagentActivity,
+      backgroundTaskControl,
+    }),
+    [sessionId, vendor, workspaceId, rootName, openInbox, tokensRowKey, tokensLabel, subagentActivity, backgroundTaskControl],
   );
 
   return (

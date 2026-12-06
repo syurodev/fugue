@@ -47,12 +47,22 @@ export {
 export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState } from "./composerHooks";
 export {
+  useAuthenticateSessionMcp,
+  useBackgroundSessionTask,
+  useCancelSessionQueued,
+  useContextUsage,
   useDraftSend,
   useInterruptSession,
+  useReconnectSessionMcp,
   useSeenCommands,
   useSendPrompt,
   useSessionCommands,
+  useSessionMcpStatus,
   useSetSessionMode,
+  useSetSessionModel,
+  useStopSessionTask,
+  useSubmitSessionMcpOAuthCallback,
+  useToggleSessionMcp,
   useVendorModels,
   useVendorProbes,
   useVendorSessions,

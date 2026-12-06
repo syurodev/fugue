@@ -5,8 +5,13 @@ import { skipToken, type UseMutationResult, useMutation, useQuery, useQueryClien
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DraftSender } from "./composerActions";
 import type {
+  BackgroundTaskResultVM,
+  CancelQueuedResultVM,
+  ContextUsageVM,
   DraftSendError,
   DraftStartInput,
+  McpAuthResultVM,
+  McpServerStatusVM,
   SessionCommandsVM,
   VendorId,
   VendorModelsVM,
@@ -172,5 +177,91 @@ export function useSetSessionMode(sessionId: string): UseMutationResult<void, Er
   return useMutation({
     mutationFn: (mode: string) => data.composer.setSessionMode(sessionId, mode),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions }),
+  });
+}
+
+export function useSetSessionModel(sessionId: string): UseMutationResult<void, Error, string> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (model: string) => data.composer.setSessionModel(sessionId, model),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.vendorSessions }),
+  });
+}
+
+export function useContextUsage(sessionId: string, enabled: boolean): Read<ContextUsageVM> {
+  const data = useHostData();
+  const q = useQuery({
+    queryKey: queryKeys.contextUsage(sessionId),
+    queryFn: () => data.composer.getContextUsage(sessionId),
+    enabled: sessionId !== "" && enabled,
+    staleTime: 10_000,
+  });
+  return { data: q.data, isLoading: enabled && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+export function useSessionMcpStatus(sessionId: string, enabled: boolean): Read<readonly McpServerStatusVM[]> {
+  const data = useHostData();
+  const q = useQuery({
+    queryKey: queryKeys.sessionMcpStatus(sessionId),
+    queryFn: () => data.composer.getSessionMcpStatus(sessionId),
+    enabled: sessionId !== "" && enabled,
+    staleTime: 10_000,
+  });
+  return { data: q.data, isLoading: enabled && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+export function useReconnectSessionMcp(sessionId: string): UseMutationResult<void, Error, string> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => data.composer.reconnectSessionMcp(sessionId, name),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.sessionMcpStatus(sessionId) }),
+  });
+}
+
+export function useToggleSessionMcp(sessionId: string): UseMutationResult<void, Error, { readonly name: string; readonly enabled: boolean }> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, enabled }) => data.composer.toggleSessionMcp(sessionId, name, enabled),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.sessionMcpStatus(sessionId) }),
+  });
+}
+
+export function useAuthenticateSessionMcp(sessionId: string): UseMutationResult<McpAuthResultVM, Error, string> {
+  const data = useHostData();
+  return useMutation({
+    mutationFn: (name: string) => data.composer.authenticateSessionMcp(sessionId, name),
+  });
+}
+
+export function useSubmitSessionMcpOAuthCallback(sessionId: string): UseMutationResult<void, Error, { readonly name: string; readonly callbackUrl: string }> {
+  const data = useHostData();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, callbackUrl }) => data.composer.submitSessionMcpOAuthCallback(sessionId, name, callbackUrl),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.sessionMcpStatus(sessionId) }),
+  });
+}
+
+export function useStopSessionTask(sessionId: string): UseMutationResult<void, Error, string> {
+  const data = useHostData();
+  return useMutation({
+    mutationFn: (taskId: string) => data.composer.stopSessionTask(sessionId, taskId),
+  });
+}
+
+export function useBackgroundSessionTask(sessionId: string): UseMutationResult<BackgroundTaskResultVM, Error, string> {
+  const data = useHostData();
+  return useMutation({
+    mutationFn: (toolUseId: string) => data.composer.backgroundSessionTask(sessionId, toolUseId),
+  });
+}
+
+export function useCancelSessionQueued(sessionId: string): UseMutationResult<CancelQueuedResultVM, Error, void> {
+  const data = useHostData();
+  return useMutation({
+    mutationFn: () => data.composer.cancelSessionQueued(sessionId),
   });
 }
