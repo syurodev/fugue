@@ -1,10 +1,10 @@
 "use client";
 
 import { cva, type VariantProps } from "class-variance-authority";
-import { CheckIcon, CopyIcon } from "lucide-react";
 import * as React from "react";
 import { cn } from "./cn";
 import { IconButton, type IconButtonProps } from "./IconButton";
+import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
 
 const codeBlockVariants = cva(
   "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg text-sm has-[>[data-slot=code-block-content]:focus-visible]:ring-3 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=sm]:text-xs",
@@ -97,7 +97,7 @@ function CodeBlockCopyButton({
         variant={variant}
         size={size}
         label={copied ? "Copied" : "Copy"}
-        icon={copied ? <CheckIcon className="size-3.5 text-status-success" /> : <CopyIcon className="size-3.5" />}
+        icon={<MorphingIcon icon={copied ? MORPH_ICONS.check : MORPH_ICONS.copy} className={cn("size-3.5", copied && "text-status-success")} />}
         className={cn(className)}
         onClick={(event) => {
           onClick?.(event);

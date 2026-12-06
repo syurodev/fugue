@@ -59,12 +59,29 @@ function InputGroupButton({
   type = "button",
   variant = "ghost",
   size = "xs",
+  children,
+  icon,
   ...props
 }: Omit<ButtonProps, "size" | "type"> &
   VariantProps<typeof inputGroupButtonVariants> & {
     type?: "button" | "submit" | "reset";
   }) {
-  return <Button type={type} data-size={size} size="xs" variant={variant} className={cn(inputGroupButtonVariants({ size }), className)} {...props} />;
+  const isIconOnly = size === "icon-xs" || size === "icon-sm";
+  const resolvedIcon = isIconOnly && icon === undefined ? children : icon;
+  const resolvedChildren = isIconOnly && icon === undefined ? undefined : children;
+  return (
+    <Button
+      type={type}
+      data-size={size}
+      size="xs"
+      variant={variant}
+      icon={resolvedIcon}
+      className={cn(inputGroupButtonVariants({ size }), className)}
+      {...props}
+    >
+      {resolvedChildren}
+    </Button>
+  );
 }
 
 function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {

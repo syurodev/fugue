@@ -1,7 +1,8 @@
-import { Paperclip, Plus, Send, Square, X } from "lucide-react";
+import { Paperclip, Plus, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes, useEffect, useRef, useState } from "react";
 import { Banner } from "./Banner";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
+import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
 
 export interface ComposerAttachment {
   id: string;
@@ -169,24 +170,22 @@ export function PromptComposer({
             {chipsSlot}
           </div>
           {trailingSlot}
-          {streaming ? (
-            <InputGroupButton variant="primary" size="icon-sm" className="ml-auto rounded-full!" aria-label="Stop response" title="Stop" onClick={onStop}>
-              <Square className="size-[var(--icon-xs)] fill-current" strokeWidth={1.5} aria-hidden />
-            </InputGroupButton>
-          ) : (
-            <InputGroupButton
-              type="submit"
-              variant="primary"
-              size="icon-sm"
-              className="ml-auto rounded-full!"
-              aria-label="Send prompt"
-              title="Send (Enter)"
-              busy={sending}
-              disabled={!canSend}
-            >
-              <Send className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
-            </InputGroupButton>
-          )}
+          <InputGroupButton
+            type={streaming ? "button" : "submit"}
+            variant="primary"
+            size="icon-sm"
+            className="ml-auto rounded-full!"
+            aria-label={streaming ? "Stop response" : "Send prompt"}
+            title={streaming ? "Stop" : "Send (Enter)"}
+            busy={!streaming && sending}
+            disabled={streaming ? false : !canSend}
+            onClick={streaming ? onStop : undefined}
+          >
+            <MorphingIcon
+              icon={streaming ? MORPH_ICONS.stop : MORPH_ICONS.send}
+              className={streaming ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
+            />
+          </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
     </form>
