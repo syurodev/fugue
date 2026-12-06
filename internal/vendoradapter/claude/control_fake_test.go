@@ -240,5 +240,5 @@ func writeFakeInboundControl(dialog bool) {
 		writeOut(`{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"request_user_dialog","tool_use_id":"toolu-1","dialog":{"kind":"ask_user_question","questions":[{"question":"Which database?","options":[{"label":"Postgres"},{"label":"SQLite"}]}]}}}` + "\n")
 		return
 	}
-	writeOut(`{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":{"command":"rm -rf build"}}}` + "\n")
+	writeOut(`{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]}}` + "\n")
 }

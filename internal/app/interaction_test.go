@@ -93,7 +93,7 @@ func ensureTestRelayed(t *testing.T, svc *InteractionService, sessionID, turnID,
 		Relayed:     true,
 		Options: []interaction.Option{
 			{ID: testAllow, Label: "Allow"},
-			{ID: "deny", Label: "Deny"},
+			{ID: approveOptionDeny, Label: "Deny"},
 		},
 		Binding: interaction.Binding{
 			SessionID:       sessionID,
@@ -471,7 +471,7 @@ func TestInteractionServiceTakeRelayed(t *testing.T) {
 		Relayed:     true,
 		Options: []interaction.Option{
 			{ID: testAllow, Label: "Allow"},
-			{ID: "deny", Label: "Deny"},
+			{ID: approveOptionDeny, Label: "Deny"},
 		},
 		Binding: interaction.Binding{
 			SessionID:       testSessionID,

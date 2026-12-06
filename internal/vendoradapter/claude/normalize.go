@@ -117,6 +117,10 @@ type Normalizer struct {
 	// produced (FUG-188); the tally rides the observation and clears with the
 	// turn, it is never stored.
 	subagentEvents map[string]int
+	// inboundSuggestions holds the vendor's own permission suggestions of a
+	// relayed can_use_tool until its answer scopes them to the session
+	// (FUG-188); entries live for as long as the request stays unanswered.
+	inboundSuggestions map[string]string
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool

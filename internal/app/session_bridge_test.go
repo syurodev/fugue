@@ -304,7 +304,7 @@ func assertNoApproveTool(t *testing.T, tools *SessionToolService, binding Sessio
 		t.Fatal(err)
 	}
 	for _, view := range views {
-		if view.Name == approveToolName {
+		if view.Name == decisionApprove {
 			t.Errorf("%s bridge lists the approve tool", label)
 		}
 	}
@@ -358,8 +358,8 @@ func readVendorRPCResponses(t *testing.T, root, stdinFile, id string) *vendorRPC
 
 // TestBridgeRefusesAnotherSessionsToken (F9.11 evidence): a token binds its
 // bridge to exactly its own session and role (host-api §7, HA-06) — the
-// approve relay stays Claude-only, each binding runs only its own session's
-// tools, and a replaced or foreign token opens nothing.
+// bridge serves no approve tool for any vendor, each binding runs only its
+// own session's tools, and a replaced or foreign token opens nothing.
 type bridgeBindings struct {
 	lead, worker, codex, agy SessionBinding
 }
@@ -391,9 +391,9 @@ func attachBridgeSession(t *testing.T, f *toolFixture, sessionID string) Session
 }
 
 // TestBridgeRefusesAnotherSessionsToken (F9.11 evidence): a token binds its
-// bridge to exactly its own session and role (host-api §7, HA-06) — the
-// approve relay stays Claude-only, each binding runs only its own session's
-// tools, and a replaced or foreign token opens nothing.
+// bridge to exactly its own session and role (host-api §7, HA-06) — no
+// bridge serves an approve tool (FUG-188), each binding runs only its own
+// session's tools, and a replaced or foreign token opens nothing.
 func TestBridgeRefusesAnotherSessionsToken(t *testing.T) {
 	t.Parallel()
 	f := newToolFixture(t)
@@ -403,9 +403,9 @@ func TestBridgeRefusesAnotherSessionsToken(t *testing.T) {
 	f.records.mu.Unlock()
 	b := attachBridgeBindings(t, f)
 
-	// Each bridge sees only its own session's tools; the approve relay is
-	// Claude's alone, because Codex and agy approvals arrive as server
-	// requests (VR-05).
+	// Each bridge sees only its own session's tools; no bridge serves an
+	// approve tool, because vendor approvals relay through their own
+	// protocol surfaces (VR-05, FUG-188).
 	assertBridgeToolLists(t, f, &b)
 	// A tool call runs for the binding's own session, never another's.
 	assertBridgeRunsOwnSession(t, f, &b)
@@ -425,7 +425,7 @@ func assertBridgeToolLists(t *testing.T, f *toolFixture, b *bridgeBindings) {
 	t.Helper()
 	assertNoApproveTool(t, f.svc, b.codex, "codex")
 	assertNoApproveTool(t, f.svc, b.agy, "agy")
-	if diff := cmp.Diff([]string{approveToolName, toolDeploy, toolEcho, toolLeadOnly}, toolNames(t, f.svc, b.lead)); diff != "" {
+	if diff := cmp.Diff([]string{toolDeploy, toolEcho, toolLeadOnly}, toolNames(t, f.svc, b.lead)); diff != "" {
 		t.Errorf("lead tools (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff([]string{toolDeploy, toolEcho}, toolNames(t, f.svc, b.codex)); diff != "" {
@@ -452,7 +452,7 @@ func assertBridgeRunsOwnSession(t *testing.T, f *toolFixture, b *bridgeBindings)
 			t.Errorf("another session's bridge ran a tool for %q", run)
 		}
 	}
-	if _, err := f.svc.Call(t.Context(), b.codex, approveToolName, []byte(`{"tool_name":"Bash","input":{},"tool_use_id":"x"}`)); errcode.CodeOf(err) != errcode.NotFound {
+	if _, err := f.svc.Call(t.Context(), b.codex, decisionApprove, []byte(`{"tool_name":"Bash","input":{},"tool_use_id":"x"}`)); errcode.CodeOf(err) != errcode.NotFound {
 		t.Errorf("approve over the codex bridge = %v, want not found", err)
 	}
 }
@@ -660,7 +660,7 @@ func TestToolListFollowsVendorAndTeamsFlag(t *testing.T) {
 		label, session string
 		want           []string
 	}{
-		{"claude, teams on", claudeTeams, []string{approveToolName, teamProposeToolName, toolDeploy, toolEcho}},
+		{"claude, teams on", claudeTeams, []string{teamProposeToolName, toolDeploy, toolEcho}},
 		{"codex, teams on", codexTeams, []string{teamProposeToolName, toolDeploy, toolEcho}},
 		{"agy, teams off", agyNoTeams, []string{toolDeploy, toolEcho}},
 	} {

@@ -170,6 +170,10 @@ type Decision struct {
 	Answers   map[string][]string
 	Cancelled bool
 	Error     error
+	// AllowSession grants the tool for the rest of the vendor session
+	// instead of once; only meaningful with Allow. The adapter turns it
+	// into the vendor's own session-scope answer (FUG-188).
+	AllowSession bool
 }
 
 // CloseReason says why a session is being closed.

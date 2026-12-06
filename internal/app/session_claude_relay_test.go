@@ -18,7 +18,7 @@ import (
 
 func TestIsClaudeControlMethod(t *testing.T) {
 	t.Parallel()
-	for _, method := range []string{"can_use_tool", "request_user_dialog"} {
+	for _, method := range []string{controlMethodCanUseTool, "request_user_dialog"} {
 		if !isClaudeControlMethod(method) {
 			t.Fatalf("%q should be a Claude control method", method)
 		}
@@ -47,6 +47,13 @@ func TestTranslateClaudeRelayedOutcomeConfirms(t *testing.T) {
 			wantOpt: claudeOptionAllow,
 		},
 		{
+			name:    "session grant",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered, SelectedOptionID: "allow_session"},
+			want:    vendor.Decision{Allow: true, AllowSession: true},
+			wantOK:  true,
+			wantOpt: "allow_session",
+		},
+		{
 			name:    "deny carries the user's note",
 			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered, SelectedOptionID: claudeOptionDeny, Text: "use the sandbox instead"},
 			want:    vendor.Decision{Allow: false, Message: "use the sandbox instead"},
@@ -54,22 +61,11 @@ func TestTranslateClaudeRelayedOutcomeConfirms(t *testing.T) {
 			wantOpt: claudeOptionDeny,
 		},
 		{
-			name:    "answered confirm without a pick is not translatable",
-			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered},
-			wantOK:  false,
-			wantOpt: "",
-		},
-		{
-			name:    "cancellation has no verbatim answer",
-			ticket:  interaction.Ticket{Outcome: interaction.OutcomeCancelled, TurnCancelled: true},
-			wantOK:  false,
-			wantOpt: "",
-		},
-		{
-			name:    "a session grant has no verbatim answer",
-			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAllowedSession},
-			wantOK:  false,
-			wantOpt: "",
+			name:    "an unknown option id fails closed",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered, SelectedOptionID: "maybe"},
+			want:    vendor.Decision{Allow: false},
+			wantOK:  true,
+			wantOpt: "maybe",
 		},
 	} {
 		choice, ok := translateClaudeRelayedOutcome(&tc.ticket, vendor.ServerRequestConfirm)
@@ -84,6 +80,27 @@ func TestTranslateClaudeRelayedOutcomeConfirms(t *testing.T) {
 		}
 		if choice.selectedOption != tc.wantOpt {
 			t.Fatalf("%s: selected option = %q, want %q", tc.name, choice.selectedOption, tc.wantOpt)
+		}
+	}
+}
+
+// TestTranslateClaudeRelayedOutcomeHasNoVerbatimAnswer pins the outcomes the
+// host never answers for the user: without a verbatim answer the relay
+// resolves with the typed error instead (VR-05).
+func TestTranslateClaudeRelayedOutcomeHasNoVerbatimAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		ticket interaction.Ticket
+	}{
+		{"answered confirm without a pick", interaction.Ticket{Outcome: interaction.OutcomeAnswered}},
+		{"cancellation", interaction.Ticket{Outcome: interaction.OutcomeCancelled, TurnCancelled: true}},
+		{"a session grant outcome", interaction.Ticket{Outcome: interaction.OutcomeAllowedSession}},
+		{"unavailable", interaction.Ticket{Outcome: interaction.OutcomeUnavailable}},
+		{"expired", interaction.Ticket{Outcome: interaction.OutcomeExpired}},
+	} {
+		if choice, ok := translateClaudeRelayedOutcome(&tc.ticket, vendor.ServerRequestConfirm); ok {
+			t.Fatalf("%s: translated to %+v, want no verbatim answer", tc.name, choice.decision)
 		}
 	}
 }

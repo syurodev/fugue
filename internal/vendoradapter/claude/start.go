@@ -148,11 +148,13 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 		}
 	}
 	// The denylist above covers every profile-derived argument. The MCP
-	// flags below are Fugue's own and are appended after it: a profile can
-	// never set them. No --strict-mcp-config by default (VR-04): the
-	// session keeps the user's and the project's MCP servers next to the
-	// Fugue bridge; strict belongs only to the future isolation profile of
-	// vendor-runtime §7.
+	// config below is Fugue's own and is appended after it: a profile can
+	// never set it. No --strict-mcp-config by default (VR-04): the session
+	// keeps the user's and the project's MCP servers next to the Fugue
+	// bridge; strict belongs only to the future isolation profile of
+	// vendor-runtime §7. Permission asks travel the vendor's own
+	// can_use_tool control request (FUG-188): no --permission-prompt-tool,
+	// which the vendor forbids combining with the control surface anyway.
 	if spec.Bridge.Binary == "" {
 		return argv, nil
 	}
@@ -160,7 +162,7 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(argv, "--mcp-config", config, "--permission-prompt-tool", "mcp__fugue__approve"), nil
+	return append(argv, "--mcp-config", config), nil
 }
 
 // BridgeServerName is the MCP server name Claude sees; its tools are named

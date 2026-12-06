@@ -1,12 +1,16 @@
 package claude
 
-// Inbound control requests (FUG-188, vendor-runtime §5.1): the CLI can ask
-// the host over the control channel — can_use_tool for a permission, and
+// Inbound control requests (FUG-188, vendor-runtime §5.1): the CLI asks the
+// host over the control channel — can_use_tool for a permission (with the
+// permission suggestions it proposes for a session grant) and
 // request_user_dialog for its own dialogs. Fugue relays both verbatim
 // through the interaction owner (VR-05) and answers with the user's own
-// choice as a control_response on stdin. The permission surface stays the
-// MCP approve relay: --permission-prompt-tool is unchanged, and a control
-// channel answer only ever happens for a request the CLI itself sent here.
+// choice as a control_response on stdin: allow once, allow for the session
+// (the vendor's own suggestions scoped to it, never persisted to settings
+// files), deny with the user's note verbatim, or a typed error when the
+// host never obtained a decision. This is the approval surface (owner
+// decision 2026-12-06); no --permission-prompt-tool relay exists alongside
+// it, because the vendor forbids combining the two.
 
 import (
 	"bytes"
@@ -22,13 +26,16 @@ const (
 	controlMethodUserDialog = "request_user_dialog"
 	controlResponseFrame    = "control_response"
 
-	// controlAllow and controlDeny are the vendor's own behavior labels.
-	controlAllow = "allow"
-	controlDeny  = "deny"
-
+	// controlAllow and controlDeny are the vendor's own behavior labels;
+	// controlAllowSession is the relay's option for a session grant.
+	controlAllow          = "allow"
+	controlAllowSession   = "allow_session"
+	controlDeny           = "deny"
+	sessionScopeHint      = "Allow for this session, per the vendor's own suggestion"
 	inboundConfirmSummary = "Claude requests permission"
 	inboundDialogSummary  = "Claude asks for input"
 	cancelledAnswerText   = "the request was cancelled"
+	controlDenyBehavior   = "deny"
 
 	// maxInboundDetailBytes bounds what the normalizer relays as request
 	// detail; the interaction owner enforces its own limit and fails closed
@@ -43,7 +50,7 @@ type wireInboundControlRequest struct {
 		ToolName                string          `json:"tool_name"`
 		Input                   json.RawMessage `json:"input"`
 		ToolUseID               string          `json:"tool_use_id"`
-		AgentID                 string          `json:"agent_id"`
+		Suggestions             json.RawMessage `json:"permission_suggestions"`
 		RequiresUserInteraction bool            `json:"requires_user_interaction"`
 		Dialog                  json.RawMessage `json:"dialog"`
 	} `json:"request"`
@@ -96,6 +103,20 @@ func (n *Normalizer) inboundPermissionRequest(env *envelope, w *wireInboundContr
 		// and never auto-answered.
 		kind = vendor.ServerRequestQuestion
 	}
+	// The vendor's own suggestions make the session grant offerable: without
+	// a readable suggestion list the relay offers allow-once and deny only.
+	suggestions, suggestionsOK := compactJSON(w.Request.Suggestions)
+	options := []string{controlAllow, controlDeny}
+	details := []vendor.ServerRequestOption{{ID: controlAllow, Name: "Allow"}, {ID: controlDeny, Name: "Deny"}}
+	if suggestionsOK && suggestions != "{}" {
+		options = []string{controlAllow, controlAllowSession, controlDeny}
+		details = []vendor.ServerRequestOption{
+			{ID: controlAllow, Name: "Allow"},
+			{ID: controlAllowSession, Name: "Allow for session", Kind: sessionScopeHint},
+			{ID: controlDeny, Name: "Deny"},
+		}
+		n.rememberInboundSuggestions(w.RequestID, suggestions)
+	}
 	return Observation{ServerRequest: &vendor.ServerRequest{
 		RequestID: w.RequestID,
 		TurnID:    n.currentTurnID(),
@@ -104,10 +125,10 @@ func (n *Normalizer) inboundPermissionRequest(env *envelope, w *wireInboundContr
 		Kind:      kind,
 		Summary:   summary,
 		Detail:    detail,
-		// The vendor's own behavior labels are the relay's two choices; the
+		// The vendor's own behavior labels are the relay's choices; the
 		// user's note rides the deny answer verbatim (VR-05).
-		Options:       []string{controlAllow, controlDeny},
-		OptionDetails: []vendor.ServerRequestOption{{ID: controlAllow, Name: "Allow"}, {ID: controlDeny, Name: "Deny"}},
+		Options:       options,
+		OptionDetails: details,
 	}}
 }
 
@@ -129,7 +150,7 @@ func (n *Normalizer) inboundDialogRequest(env *envelope, w *wireInboundControlRe
 
 // compactJSON trims and compacts one raw vendor JSON payload for the relayed
 // detail; an empty payload is the empty object. It reports false for a
-// payload that is not valid JSON.
+// payload that is not valid JSON or too large to relay whole.
 func compactJSON(raw []byte) (string, bool) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -147,9 +168,33 @@ func compactJSON(raw []byte) (string, bool) {
 	return buf.String(), true
 }
 
+// rememberInboundSuggestions stores the vendor's own permission suggestions
+// of one relayed can_use_tool so Resolve can scope them to the session in
+// the answer; it runs under the normalizer lock.
+func (n *Normalizer) rememberInboundSuggestions(id, suggestions string) {
+	if suggestions == "" || suggestions == "{}" {
+		return
+	}
+	if n.inboundSuggestions == nil {
+		n.inboundSuggestions = map[string]string{}
+	}
+	n.inboundSuggestions[id] = suggestions
+}
+
+// takeInboundSuggestions removes and returns the stored suggestions of one
+// inbound request.
+func (n *Normalizer) takeInboundSuggestions(id string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	suggestions := n.inboundSuggestions[id]
+	delete(n.inboundSuggestions, id)
+	return suggestions
+}
+
 // Resolve answers an inbound control request with the user's verbatim
-// decision (VR-05): allow or deny with the user's note, the dialog answers
-// on an allow, and a typed error response when the host never obtained a
+// decision (VR-05): allow once, allow for the session with the vendor's own
+// suggestions scoped to it, deny with the user's note, the dialog answers on
+// an allow, and a typed error response when the host never obtained a
 // decision (relay unavailable, turn cancelled). The vendor's own error text
 // and the tool input never enter the answer.
 func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.Decision) error {
@@ -159,6 +204,7 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 	if err := ctx.Err(); err != nil {
 		return errcode.Wrap(errcode.Canceled, "claude control answer canceled", err)
 	}
+	pending := s.normalizer.takeInboundSuggestions(req.ID)
 	s.mu.Lock()
 	closed := s.state == stateClosed
 	answered := s.answeredControls[req.ID]
@@ -175,7 +221,7 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 	if answered {
 		return errcode.New(errcode.FailedPrecondition, "claude control request already answered")
 	}
-	raw, err := encodeControlAnswer(req.ID, d)
+	raw, err := encodeControlAnswer(req.ID, d, pending)
 	if err != nil {
 		return err
 	}
@@ -184,43 +230,98 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 
 // encodeControlAnswer builds the control_response frame: a success carries
 // the behavior payload, an unset decision an error the CLI reads as a failed
-// request rather than a choice the user never made.
-func encodeControlAnswer(id string, d vendor.Decision) ([]byte, error) {
-	body := wireControlResponseBody{RequestID: id}
-	switch {
-	case d.Error != nil:
-		body.Subtype = levelError
-		body.Error = "claude control request failed"
-	case d.Cancelled:
-		body.Subtype = levelError
-		body.Error = cancelledAnswerText
-	case d.Allow && len(d.Answers) > 0:
-		payload, err := json.Marshal(struct {
-			Behavior string              `json:"behavior"`
-			Answers  map[string][]string `json:"answers"`
-		}{Behavior: controlAllow, Answers: d.Answers})
-		if err != nil {
-			return nil, errcode.Wrap(errcode.Internal, "encode claude control answer", err)
-		}
-		body.Subtype = controlResponseSuccess
-		body.Payload = payload
-	case d.Allow:
-		body.Subtype = controlResponseSuccess
-		body.Payload = json.RawMessage(`{"behavior":"allow"}`)
-	default:
-		payload, err := json.Marshal(struct {
-			Behavior string `json:"behavior"`
-			Message  string `json:"message"`
-		}{Behavior: controlDeny, Message: d.Message})
-		if err != nil {
-			return nil, errcode.Wrap(errcode.Internal, "encode claude control answer", err)
-		}
-		body.Subtype = controlResponseSuccess
-		body.Payload = payload
+// request rather than a choice the user never made. A session grant scopes
+// the vendor's own suggestions to the session; without suggestions it
+// degrades to the plain allow.
+func encodeControlAnswer(id string, d vendor.Decision, suggestions string) ([]byte, error) {
+	body, err := controlAnswerBody(d, suggestions)
+	if err != nil {
+		return nil, err
 	}
+	body.RequestID = id
 	raw, err := json.Marshal(wireControlResponseFrame{Type: controlResponseFrame, Response: body})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "encode claude control answer", err)
 	}
 	return raw, nil
+}
+
+// controlAnswerBody picks the response body of one decision: the behavior
+// payload on a success, the fixed host error otherwise.
+func controlAnswerBody(d vendor.Decision, suggestions string) (wireControlResponseBody, error) {
+	var (
+		body wireControlResponseBody
+		err  error
+	)
+	switch {
+	case d.Error != nil:
+		body = wireControlResponseBody{Subtype: levelError, Error: "claude control request failed"}
+	case d.Cancelled:
+		body = wireControlResponseBody{Subtype: levelError, Error: cancelledAnswerText}
+	case d.Allow && len(d.Answers) > 0:
+		body, err = marshalAnswerBody(behaviorPayload{Behavior: controlAllow, Answers: d.Answers})
+	case d.Allow && d.AllowSession:
+		var payload json.RawMessage
+		payload, err = sessionScopedAnswer(suggestions)
+		body = wireControlResponseBody{Subtype: controlResponseSuccess, Payload: payload}
+	case d.Allow:
+		body = wireControlResponseBody{Subtype: controlResponseSuccess, Payload: json.RawMessage(`{"behavior":"allow"}`)}
+	default:
+		body, err = marshalAnswerBody(denyPayload{Behavior: controlDenyBehavior, Message: d.Message})
+	}
+	return body, err
+}
+
+// behaviorPayload is the allow answer: dialog answers ride it as answers.
+type behaviorPayload struct {
+	Behavior string              `json:"behavior"`
+	Answers  map[string][]string `json:"answers,omitempty"`
+	Message  string              `json:"message,omitempty"`
+}
+
+// denyPayload is the deny answer: the user's note verbatim.
+type denyPayload struct {
+	Behavior string `json:"behavior"`
+	Message  string `json:"message"`
+}
+
+func marshalAnswerBody(payload any) (wireControlResponseBody, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return wireControlResponseBody{}, errcode.Wrap(errcode.Internal, "encode claude control answer", err)
+	}
+	return wireControlResponseBody{Subtype: controlResponseSuccess, Payload: raw}, nil
+}
+
+// sessionScopedAnswer builds the allow payload of a session grant: the
+// vendor's own suggestions with every update scoped to this session, so
+// nothing lands in settings files. Without suggestions the grant degrades
+// to the plain allow.
+func sessionScopedAnswer(suggestions string) (json.RawMessage, error) {
+	var updates []map[string]json.RawMessage
+	if suggestions != "" && suggestions != "{}" &&
+		json.Unmarshal([]byte(suggestions), &updates) == nil && len(updates) > 0 {
+		return sessionScopedPayload(updates)
+	}
+	// Without readable suggestions the grant degrades to the plain allow.
+	return json.RawMessage(`{"behavior":"allow"}`), nil
+}
+
+func sessionScopedPayload(updates []map[string]json.RawMessage) (json.RawMessage, error) {
+	scoped := make([]map[string]json.RawMessage, 0, len(updates))
+	for _, update := range updates {
+		if update == nil {
+			continue
+		}
+		update["destination"] = json.RawMessage(`"session"`)
+		scoped = append(scoped, update)
+	}
+	payload, err := json.Marshal(struct {
+		Behavior           string                       `json:"behavior"`
+		UpdatedPermissions []map[string]json.RawMessage `json:"updatedPermissions"`
+	}{Behavior: controlAllow, UpdatedPermissions: scoped})
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "encode claude control answer", err)
+	}
+	return payload, nil
 }

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -28,7 +30,7 @@ func TestInboundCanUseToolRelaysVerbatim(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")
 	n.BeginTurn("t1")
-	obs := feed(t, n, `{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":{"command":"rm -rf build"}}}`)
+	obs := feed(t, n, `{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]}}`)
 	req := obs.ServerRequest
 	if req == nil {
 		t.Fatal("no server request relayed")
@@ -41,14 +43,39 @@ func TestInboundCanUseToolRelaysVerbatim(t *testing.T) {
 		Kind:      vendor.ServerRequestConfirm,
 		Summary:   "Bash",
 		Detail:    `{"command":"rm -rf build"}`,
-		Options:   []string{controlAllow, controlDeny},
+		Options:   []string{controlAllow, controlAllowSession, controlDeny},
 		OptionDetails: []vendor.ServerRequestOption{
 			{ID: controlAllow, Name: "Allow"},
+			{ID: controlAllowSession, Name: "Allow for session", Kind: sessionScopeHint},
 			{ID: controlDeny, Name: "Deny"},
 		},
 	}
 	if diff := cmp.Diff(want, *req); diff != "" {
 		t.Fatalf("relayed request (-want +got):\n%s", diff)
+	}
+	// The suggestions wait for the answer, which scopes them to the session.
+	if got := n.takeInboundSuggestions(inboundRequestID); got != `[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]` {
+		t.Fatalf("stored suggestions = %q", got)
+	}
+}
+
+// TestInboundWithoutSuggestionsOffersNoSessionGrant pins the graceful
+// degradation: a request the vendor sends without suggestions offers
+// allow-once and deny only.
+func TestInboundWithoutSuggestionsOffersNoSessionGrant(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	obs := feed(t, n, `{"type":"control_request","request_id":"req-cli-6","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-6","input":{}}}`)
+	req := obs.ServerRequest
+	if req == nil {
+		t.Fatal("no server request relayed")
+	}
+	if diff := cmp.Diff([]string{controlAllow, controlDeny}, req.Options); diff != "" {
+		t.Fatalf("options without suggestions (-want +got):\n%s", diff)
+	}
+	if got := n.takeInboundSuggestions("req-cli-6"); got != "" {
+		t.Fatalf("stored suggestions = %q, want none", got)
 	}
 }
 
@@ -123,16 +150,19 @@ func TestInboundOversizedSubjectStaysUnsupported(t *testing.T) {
 func TestResolveAnswerShapes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		decision vendor.Decision
-		wantSub  string
-		wantJSON string
+		name        string
+		decision    vendor.Decision
+		suggestions string
+		wantSub     string
+		wantJSON    string
 	}{
-		{"allow", vendor.Decision{Allow: true}, controlResponseSuccess, `{"behavior":"allow"}`},
-		{"deny with the user's note", vendor.Decision{Message: "use the sandbox instead"}, controlResponseSuccess, `{"behavior":"deny","message":"use the sandbox instead"}`},
-		{"dialog answers", vendor.Decision{Allow: true, Answers: map[string][]string{"db": {"Postgres"}}}, controlResponseSuccess, `{"behavior":"allow","answers":{"db":["Postgres"]}}`},
+		{"allow", vendor.Decision{Allow: true}, "", controlResponseSuccess, `{"behavior":"allow"}`},
+		{"session grant scopes the vendor's suggestions", vendor.Decision{Allow: true, AllowSession: true}, `[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]`, controlResponseSuccess, `{"behavior":"allow","updatedPermissions":[{"destination":"session","rules":[{"toolName":"Bash"}],"type":"addRules"}]}`},
+		{"session grant without suggestions degrades to the plain allow", vendor.Decision{Allow: true, AllowSession: true}, "", controlResponseSuccess, `{"behavior":"allow"}`},
+		{"deny with the user's note", vendor.Decision{Message: "use the sandbox instead"}, "", controlResponseSuccess, `{"behavior":"deny","message":"use the sandbox instead"}`},
+		{"dialog answers", vendor.Decision{Allow: true, Answers: map[string][]string{"db": {"Postgres"}}}, "", controlResponseSuccess, `{"behavior":"allow","answers":{"db":["Postgres"]}}`},
 	} {
-		raw, err := encodeControlAnswer(inboundRequestID, tc.decision)
+		raw, err := encodeControlAnswer(inboundRequestID, tc.decision, tc.suggestions)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -160,7 +190,7 @@ func TestResolveAnswerShapes(t *testing.T) {
 		{"cancelled", vendor.Decision{Cancelled: true}, cancelledAnswerText},
 		{"host error", vendor.Decision{Error: errcode.New(errcode.FailedPrecondition, "unavailable")}, "claude control request failed"},
 	} {
-		raw, err := encodeControlAnswer(inboundRequestID, tc.decision)
+		raw, err := encodeControlAnswer(inboundRequestID, tc.decision, "")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -210,21 +240,42 @@ func TestInboundCanUseToolRoundTrip(t *testing.T) {
 	if req.Method != controlMethodCanUseTool || req.Kind != vendor.ServerRequestConfirm || req.Summary != "Bash" {
 		t.Fatalf("relayed request = %+v", req)
 	}
-	if err := sess.Resolve(t.Context(), vendor.ApprovalRef{ID: req.RequestID}, vendor.Decision{Allow: true}); err != nil {
+	if diff := cmp.Diff([]string{controlAllow, controlAllowSession, controlDeny}, req.Options); diff != "" {
+		t.Fatalf("relayed options (-want +got):\n%s", diff)
+	}
+	if err := sess.Resolve(t.Context(), vendor.ApprovalRef{ID: req.RequestID}, vendor.Decision{Allow: true, AllowSession: true}); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	recording := readFakeControlStdin(t, cwd)
-	if !strings.Contains(recording, `"type":"control_response"`) || !strings.Contains(recording, `"request_id":"req-cli-1"`) {
+	// The write returns when the pipe accepted the line; the fake records it
+	// only when its reader gets there, so the test waits for the frame.
+	recording := spinForRecording(t, cwd, `"request_id":"req-cli-1"`)
+	if !strings.Contains(recording, `"type":"control_response"`) {
 		t.Fatalf("recorded stdin misses the answer frame")
 	}
-	if !strings.Contains(recording, `{"behavior":"allow"}`) {
-		t.Fatalf("recorded stdin misses the allow payload")
+	if !strings.Contains(recording, `"updatedPermissions":[{"destination":"session","rules":[{"toolName":"Bash"}],"type":"addRules"}]`) {
+		t.Fatalf("recorded stdin misses the session-scoped payload")
 	}
 	// A replayed answer fails typed instead of writing twice.
 	err := sess.Resolve(t.Context(), vendor.ApprovalRef{ID: req.RequestID}, vendor.Decision{Allow: true})
 	if errcode.CodeOf(err) != errcode.FailedPrecondition {
 		t.Fatalf("replayed Resolve = %v, want failed_precondition", err)
 	}
+}
+
+// spinForRecording polls the fake's stdin recording until it contains the
+// fragment: the fake process records on its own schedule.
+func spinForRecording(t *testing.T, cwd, fragment string) string {
+	t.Helper()
+	var recording string
+	testutil.Spin(t, "the fake to record the answer frame", func() bool {
+		raw, err := os.ReadFile(filepath.Clean(filepath.Join(cwd, fakeControlStdinFile)))
+		if err != nil {
+			return false
+		}
+		recording = string(raw)
+		return strings.Contains(recording, fragment)
+	})
+	return recording
 }
 
 func TestInboundDialogRoundTrip(t *testing.T) {
@@ -237,8 +288,8 @@ func TestInboundDialogRoundTrip(t *testing.T) {
 	if err := sess.Resolve(t.Context(), vendor.ApprovalRef{ID: req.RequestID}, decision); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	recording := readFakeControlStdin(t, cwd)
-	if !strings.Contains(recording, `"request_id":"req-cli-1"`) || !strings.Contains(recording, `"answers":{"db":["Postgres"]}`) {
+	recording := spinForRecording(t, cwd, `"answers":{"db":["Postgres"]}`)
+	if !strings.Contains(recording, `"request_id":"req-cli-1"`) {
 		t.Fatalf("recorded stdin misses the dialog answer")
 	}
 }

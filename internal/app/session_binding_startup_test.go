@@ -53,7 +53,7 @@ func playBridgeHandshake(t *testing.T, f *vendorServiceFixture, tools *SessionTo
 		for _, view := range views {
 			obs.listed = append(obs.listed, view.Name)
 		}
-		obs.approveRes, obs.approveErr = tools.Call(t.Context(), binding, approveToolName,
+		obs.approveRes, obs.approveErr = tools.Call(t.Context(), binding, decisionApprove,
 			[]byte(`{"tool_name":"Bash","tool_use_id":"tu-handshake","input":{"command":"echo hi"}}`))
 		obs.instructions, obs.instrErr = tools.Instructions(t.Context(), binding)
 		return nil
@@ -65,11 +65,12 @@ func playBridgeHandshake(t *testing.T, f *vendorServiceFixture, tools *SessionTo
 }
 
 // The MCP bridge of a starting vendor session serves its first tools/list,
-// approve call and initialize while startSession still waits for the
+// tool call and initialize while startSession still waits for the
 // handshake — before commandCreate commits the vendor_sessions row. The
 // binding must carry the vendor and workspace it was minted with: the store
-// lookup that decided this before FUG-194 finds no row and Claude starts
-// without mcp__fugue__approve in its cached tools list.
+// lookup that decided this before FUG-194 finds no row. No bridge sees an
+// approve tool: vendor approvals relay through their own protocol surfaces
+// (FUG-188, VR-05).
 func TestStartupHandshakeServesTheMintedIdentityBeforeTheRowCommits(t *testing.T) {
 	t.Parallel()
 	f := newVendorServiceFixture(t)
@@ -77,30 +78,18 @@ func TestStartupHandshakeServesTheMintedIdentityBeforeTheRowCommits(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		vendor      string
-		wantApprove bool
-	}{
-		{vendor: VendorClaude, wantApprove: true},
-		{vendor: VendorCodex},
-		{vendor: VendorAGY},
-	} {
-		t.Run(tc.vendor, func(t *testing.T) {
+	for _, vendorName := range []string{VendorClaude, VendorCodex, VendorAGY} {
+		t.Run(vendorName, func(t *testing.T) {
 			t.Parallel()
-			obs := playBridgeHandshake(t, f, tools, tc.vendor)
-			assertHandshakeBinding(t, tools, obs, tc.vendor, f.ws)
-			if !tc.wantApprove {
-				assertHandshakeRefusesApprove(t, obs, tc.vendor)
-				return
-			}
-			assertHandshakeServesApprove(t, obs)
+			obs := playBridgeHandshake(t, f, tools, vendorName)
+			assertHandshakeBinding(t, tools, obs, vendorName, f.ws)
 		})
 	}
 }
 
 // assertHandshakeBinding checks that the attached binding carries the
-// identity it was minted with, survived the spawn's commit, and saw the
-// approve relay exactly when the vendor is Claude.
+// identity it was minted with, survived the spawn's commit, and saw neither
+// an approve tool nor a serving approve call.
 func assertHandshakeBinding(t *testing.T, tools *SessionToolService, obs *handshakeObservation, vendorName, workspaceID string) {
 	t.Helper()
 	if obs.binding.Vendor() != vendorName || obs.binding.WorkspaceID() != workspaceID {
@@ -109,29 +98,11 @@ func assertHandshakeBinding(t *testing.T, tools *SessionToolService, obs *handsh
 	if !tools.tokens.live(obs.binding) {
 		t.Fatal("the pending token did not survive the spawn's commit")
 	}
-	wantApprove := vendorName == VendorClaude
-	if has := slices.Contains(obs.listed, approveToolName); has != wantApprove {
-		t.Errorf("approve listed = %v, want %v (listed: %v)", has, wantApprove, obs.listed)
+	if slices.Contains(obs.listed, "approve") {
+		t.Errorf("approve listed = true, want never (listed: %v)", obs.listed)
 	}
-}
-
-// assertHandshakeRefusesApprove: a vendor whose approvals relay through its
-// own adapter protocol gets the same refusal an unknown tool gets.
-func assertHandshakeRefusesApprove(t *testing.T, obs *handshakeObservation, vendorName string) {
-	t.Helper()
 	if errcode.CodeOf(obs.approveErr) != errcode.NotFound {
 		t.Fatalf("approve call of a %s session = %v, want not_found", vendorName, obs.approveErr)
-	}
-}
-
-// assertHandshakeServesApprove: the relay answers Claude during the
-// handshake. No turn exists before the row commits, so it answers with the
-// fixed unavailable text instead of the vendor refusal, and the initialize
-// instructions carry the workspace preamble.
-func assertHandshakeServesApprove(t *testing.T, obs *handshakeObservation) {
-	t.Helper()
-	if obs.approveErr != nil || !obs.approveRes.IsError || obs.approveRes.Text != approveUnavailableMessage {
-		t.Fatalf("approve during the handshake = (%+v, %v), want the unavailable result", obs.approveRes, obs.approveErr)
 	}
 	if obs.instrErr != nil || !strings.HasPrefix(obs.instructions, memoryInstructionsPreamble) {
 		t.Fatalf("instructions during the handshake = (%q, %v), want the preamble", obs.instructions, obs.instrErr)
@@ -157,7 +128,7 @@ func TestStartupHandshakeServesWorkspaceGatesFromTheMintedIdentity(t *testing.T)
 		t.Fatal(err)
 	}
 	obs := playBridgeHandshake(t, f, tools, VendorClaude)
-	for _, want := range []string{approveToolName, toolGatedStartup} {
+	for _, want := range []string{toolGatedStartup} {
 		if !slices.Contains(obs.listed, want) {
 			t.Errorf("%s not listed during the handshake (listed: %v)", want, obs.listed)
 		}
@@ -178,7 +149,7 @@ func TestStartupHandshakeServesWorkspaceGatesFromTheMintedIdentity(t *testing.T)
 		t.Fatal(listErr)
 	}
 	for _, view := range views {
-		if view.Name == approveToolName || view.Name == toolGatedStartup {
+		if view.Name == "approve" || view.Name == toolGatedStartup {
 			t.Errorf("%s listed for a binding of unknown identity with no session row", view.Name)
 		}
 	}

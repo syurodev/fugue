@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"testing"
 )
 
@@ -13,7 +12,7 @@ func TestInteractionTicketsCarryTheTopicIncarnation(t *testing.T) {
 	f := newApproveFixture(t)
 	sub := f.subscribeInteractions(t)
 
-	ch := f.startApprove(t, "incarnation", "Bash", json.RawMessage(`{"command":"echo hi"}`), "tu-incarnation-1")
+	f.sendCanUseTool(t, "incarnation", "req-cli-inc")
 	var pending []PendingInteractionView
 	awaitActor(t, func() bool {
 		var err error
@@ -27,5 +26,8 @@ func TestInteractionTicketsCarryTheTopicIncarnation(t *testing.T) {
 		t.Fatalf("interaction owner incarnation = %q, host incarnation = %q", got, want)
 	}
 	f.answerDeny(t, "cmd-incarnation", pending[0].RequestID, "no")
-	<-ch
+	awaitActor(t, func() bool {
+		pending, _, err := f.inter.ListPending(t.Context(), testAppPrincipal)
+		return err == nil && len(pending) == 0
+	})
 }

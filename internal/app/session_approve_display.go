@@ -3,15 +3,10 @@ package app
 import (
 	"encoding/json"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/interaction"
 )
-
-// approveMaxToolNameBytes bounds the vendor's tool name, which is shown as a
-// badge in the approval header and so must not crowd out or spoof the card.
-const approveMaxToolNameBytes = 128
 
 // approveDisplayInput picks the part of a relayed tool input a person reads in
 // the approval header: the shell command or the file path. It is display only
@@ -32,34 +27,6 @@ func approveDisplayInput(compactInput string) string {
 		}
 	}
 	return compactInput
-}
-
-// displaySafeToolName reports whether a vendor tool name can be shown as a
-// header badge: bounded, and free of control and bidirectional formatting
-// characters that could reorder or hide the text around it.
-func displaySafeToolName(name string) bool {
-	if len(name) > approveMaxToolNameBytes {
-		return false
-	}
-	for _, r := range name {
-		if unicode.IsControl(r) || isBidiControl(r) {
-			return false
-		}
-	}
-	return true
-}
-
-func isBidiControl(r rune) bool {
-	switch {
-	case r == 0x061C, r == 0x200E, r == 0x200F:
-		return true
-	case r >= 0x202A && r <= 0x202E:
-		return true
-	case r >= 0x2066 && r <= 0x2069:
-		return true
-	default:
-		return false
-	}
 }
 
 func formatApproveSummary(toolName, compactInput string) string {

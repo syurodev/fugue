@@ -211,11 +211,16 @@ func exerciseApprovalAndErrorLogs(t *testing.T, f *transcriptFixture, manager *V
 	tools.logger = logger
 
 	relayDone := make(chan struct{})
+	relayReq := &vendor.ServerRequest{
+		RequestID: "req-cli-log-1", TurnID: "turn-log-1", Kind: vendor.ServerRequestConfirm,
+		Method: controlMethodCanUseTool, Summary: toolLineTestName, Detail: `{"command":"echo ok"}`,
+		Options: []string{approveOptionAllow, approveOptionDeny},
+	}
 	supervise.Go(t.Context(), "test-approve", func(ctx context.Context) error {
 		defer close(relayDone)
-		if _, appErr := tools.callBuiltinApprove(ctx, binding, []byte(`{"tool_name":"Bash","tool_use_id":"tu-log-1","input":{"command":"echo ok"}}`)); appErr != nil {
-			t.Errorf("callBuiltinApprove: %v", appErr)
-		}
+		tools.RelayServerRequest(ctx, sessionID, relayReq, callbackResolveSession{
+			onResolve: func(vendor.Decision) {},
+		})
 		return nil
 	})
 	testutil.Spin(t, "pending approval", func() bool { return len(owner.Pending()) == 1 })

@@ -397,12 +397,9 @@ func TestSessionResolveWritesAnAnswer(t *testing.T) {
 	if err := sess.Resolve(t.Context(), vendor.ApprovalRef{ID: inboundRequestID}, vendor.Decision{Allow: true}); err != nil {
 		t.Fatalf("Resolve failed: %v", err)
 	}
-	raw, err := os.ReadFile(filepath.Clean(filepath.Join(cwd, fakeControlStdinFile)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"type":"control_response"`) || !strings.Contains(string(raw), `"request_id":"req-cli-1"`) {
-		t.Fatalf("Resolve wrote %q, want the answer frame for req-cli-1", raw)
+	recording := spinForRecording(t, cwd, `"request_id":"req-cli-1"`)
+	if !strings.Contains(recording, `"type":"control_response"`) {
+		t.Fatalf("Resolve wrote %q, want the answer frame for req-cli-1", recording)
 	}
 }
 

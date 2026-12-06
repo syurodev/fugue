@@ -128,11 +128,3 @@ func (s *SessionToolService) logApprovalAnswered(ctx context.Context, sessionID,
 		"decision", decision,
 	)
 }
-
-func (s *SessionToolService) logApprovalAllowed(ctx context.Context, sessionID, requestID, toolName string, allow bool) {
-	decision := approveOptionDeny
-	if allow {
-		decision = approveOptionAllow
-	}
-	s.logApprovalAnswered(ctx, sessionID, requestID, toolName, decision)
-}

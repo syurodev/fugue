@@ -193,10 +193,10 @@ func TestSessionTokenOpensOnlyItsSessionAndRole(t *testing.T) {
 // own role and session only.
 func (f *toolFixture) assertToolsByRole(t *testing.T, lead, worker SessionBinding) {
 	t.Helper()
-	if diff := cmp.Diff([]string{approveToolName, toolDeploy, toolEcho, toolLeadOnly}, toolNames(t, f.svc, lead)); diff != "" {
+	if diff := cmp.Diff([]string{toolDeploy, toolEcho, toolLeadOnly}, toolNames(t, f.svc, lead)); diff != "" {
 		t.Errorf("lead tools (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{approveToolName, toolDeploy, toolEcho}, toolNames(t, f.svc, worker)); diff != "" {
+	if diff := cmp.Diff([]string{toolDeploy, toolEcho}, toolNames(t, f.svc, worker)); diff != "" {
 		t.Errorf("worker tools (-want +got):\n%s", diff)
 	}
 	if _, err := f.svc.Call(t.Context(), worker, toolLeadOnly, nil); errcode.CodeOf(err) != errcode.NotFound {
