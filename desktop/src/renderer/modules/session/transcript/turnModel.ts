@@ -15,14 +15,15 @@ export const SUMMARY_MIN_RUN = 4;
 
 export type TranscriptRow =
   | { readonly type: "user"; readonly key: string; readonly item: TranscriptItemVM }
-  | { readonly type: "assistant"; readonly key: string; readonly item: TranscriptItemVM }
+  | { readonly type: "assistant"; readonly key: string; readonly item: TranscriptItemVM; readonly footer?: string }
   | { readonly type: "reasoning"; readonly key: string; readonly item: TranscriptItemVM }
   | { readonly type: "work"; readonly key: string; readonly items: readonly TranscriptItemVM[] }
   | { readonly type: "other"; readonly key: string; readonly item: TranscriptItemVM }
   /** A pending approval of this session: rendered by the approval card, not part of the stored transcript. */
   | { readonly type: "pending"; readonly key: string; readonly requestId: string };
 
-export function buildRows(items: readonly TranscriptItemVM[]): TranscriptRow[] {
+/** `footers` maps an assistant message id to its completed-turn footer (turnMetaModel). */
+export function buildRows(items: readonly TranscriptItemVM[], footers?: ReadonlyMap<string, string>): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   let run: TranscriptItemVM[] = [];
   const flush = () => {
@@ -44,7 +45,10 @@ export function buildRows(items: readonly TranscriptItemVM[]): TranscriptRow[] {
         rows.push({ type: "user", key: item.id, item });
         break;
       case "assistant_message":
-        rows.push({ type: "assistant", key: item.id, item });
+        {
+          const footer = footers?.get(item.id);
+          rows.push(footer ? { type: "assistant", key: item.id, item, footer } : { type: "assistant", key: item.id, item });
+        }
         break;
       case "reasoning":
         rows.push({ type: "reasoning", key: item.id, item });

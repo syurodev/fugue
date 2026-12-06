@@ -60,7 +60,7 @@ export {
   useWorkspaces,
 } from "./composerHooks";
 export * from "./composerTypes";
-export { RELAYED_ALLOW_OPTION_ID, resolveCardConfirmAnswers, resolveConfirmActions } from "./confirmActions";
+export { isHighRiskConfirm, RELAYED_ALLOW_OPTION_ID, resolveCardConfirmAnswers, resolveConfirmActions } from "./confirmActions";
 export { createFailureActions, type FailureActions, type RecoverTaskInput } from "./failureActions";
 export { type UseFailureActionState, type UseUnknownTasksResult, useFailureActions, useUnknownTasks } from "./failureHooks";
 export {

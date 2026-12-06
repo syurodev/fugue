@@ -28,6 +28,7 @@ export function sameRow(a: RenderRow, b: RenderRow): boolean {
   if (a.type === "work" && b.type === "work") return sameItems(a.items, b.items);
   if (a.type === "pending-request" && b.type === "pending-request") return a.request === b.request;
   if (a.type === "live-turn" && b.type === "live-turn") return a.label === b.label && a.tokens === b.tokens;
+  if (a.type === "assistant" && b.type === "assistant") return a.item === b.item && a.footer === b.footer;
   if ("item" in a && "item" in b) return a.item === b.item;
   return false;
 }
@@ -44,7 +45,7 @@ function RowBody({ row }: { readonly row: RenderRow }) {
     case "user":
       return <UserRow item={row.item} />;
     case "assistant":
-      return <AssistantRow item={row.item} />;
+      return <AssistantRow item={row.item} footer={row.footer} />;
     case "reasoning":
       return <ReasoningRow item={row.item} />;
     case "work":

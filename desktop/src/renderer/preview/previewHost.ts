@@ -49,6 +49,8 @@ export interface PreviewScenario {
   readonly entries: readonly TranscriptEntry[];
   readonly pending: readonly PendingRequest[];
   readonly sessions: readonly VendorSession[];
+  /** The session state the snapshot reports; `running` when absent. */
+  readonly sessionState?: string;
   /** Items the snapshot holds open (they stream). */
   readonly openItemIds: readonly string[];
   /** Every session answers with its own id in front of the first user message, so a test can tell which transcript opened. */
@@ -197,7 +199,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
             TranscriptSnapshotSchema,
             create(TranscriptSnapshotSchema, {
               sequence: BigInt(lastSequence),
-              sessionState: "running",
+              sessionState: scenario.sessionState ?? "running",
               items: open.map((e) => ({
                 itemId: e.itemId,
                 turnId: e.turnId,

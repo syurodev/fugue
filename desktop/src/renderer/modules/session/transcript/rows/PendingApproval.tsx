@@ -1,23 +1,19 @@
 import { ApprovalCard, Button } from "../../../../../kit";
-import { type PendingInteractionVM, resolveCardConfirmAnswers, useAnswerInteraction } from "../../../../data";
+import { type PendingInteractionVM, useAnswerInteraction } from "../../../../data";
 import { useSessionContext } from "../SessionContext";
-import { pendingApprovalViewProps } from "./pendingApprovalProps";
-
-const ALLOWED_SESSION = "allowed_session";
-const DENIED = "denied";
+import { type ApprovalAnswer, approvalQuickActions, pendingApprovalViewProps } from "./pendingApprovalProps";
 
 /**
  * A pending request of this session at the end of the transcript. A tool approval is answered
- * here; a question or selection needs its own form, so it points to the inbox.
+ * here (Allow once, Deny, and Allow for session when offered) with the inbox one click away; a
+ * question or selection needs its own form, so it points to the inbox.
  */
 export function PendingApproval({ request }: { readonly request: PendingInteractionVM }) {
   const answer = useAnswerInteraction();
   const { openInbox } = useSessionContext();
-  const offers = new Set(request.offeredOutcomes);
-  const respond = (outcome: string, optionId?: string) =>
+  const respond = ({ outcome, optionId }: ApprovalAnswer) =>
     answer.mutate({ requestId: request.requestId, incarnation: request.incarnation, outcome, ...(optionId ? { optionId } : {}) });
-  const actions = resolveCardConfirmAnswers(request);
-  const allow = actions.allow;
+  const { allowOnce, allowSession, deny, allowOnceVariant, allowSessionVariant } = approvalQuickActions(request);
 
   if (request.kind !== "confirm") {
     return (
@@ -34,9 +30,17 @@ export function PendingApproval({ request }: { readonly request: PendingInteract
       <ApprovalCard
         {...pendingApprovalViewProps(request)}
         busy={answer.isPending}
-        onAllow={allow ? () => respond(allow.outcome, allow.optionId) : undefined}
-        onAllowSession={actions.allowSession && offers.has(ALLOWED_SESSION) ? () => respond(ALLOWED_SESSION) : undefined}
-        onDeny={actions.deny ? () => respond(DENIED) : undefined}
+        allowLabel="Allow once"
+        allowVariant={allowOnceVariant}
+        allowSessionVariant={allowSessionVariant}
+        headerAction={
+          <Button size="xs" variant="ghost" onClick={openInbox}>
+            Open inbox
+          </Button>
+        }
+        onAllow={allowOnce ? () => respond(allowOnce) : undefined}
+        onAllowSession={allowSession ? () => respond(allowSession) : undefined}
+        onDeny={deny ? () => respond(deny) : undefined}
       />
       {answer.error ? <p className="m-0 text-small text-status-danger">{answer.error.message}</p> : null}
     </div>

@@ -16,6 +16,7 @@ import { Markdown } from "../../markdown/Markdown";
 import { useOpenState } from "../../viewStore";
 import { formatDuration } from "../rowSpec";
 import { useLiveTokens } from "../SessionContext";
+import { MessageActions } from "./MessageActions";
 import { useFullText } from "./OutputBlock";
 
 const ORIGIN_LABEL: Readonly<Record<string, string>> = { lead: "From lead", fugue: "Fugue" };
@@ -23,31 +24,35 @@ const ORIGIN_LABEL: Readonly<Record<string, string>> = { lead: "From lead", fugu
 /** The user's message: a soft pill on the right (Message and Bubble lay it out; the text is plain). */
 export function UserRow({ item }: { readonly item: TranscriptItemVM }) {
   const label = ORIGIN_LABEL[item.metadata.origin || item.turnOrigin];
+  const text = displayView(item).text;
   return (
     <Message align="end" data-part="user-message">
       <MessageContent>
         {label ? <MessageHeader className="justify-end">{label}</MessageHeader> : null}
         <Bubble variant="secondary" align="end">
-          <BubbleContent className="whitespace-pre-wrap text-prose text-fg">{displayView(item).text}</BubbleContent>
+          <BubbleContent className="whitespace-pre-wrap text-prose text-fg">{text}</BubbleContent>
         </Bubble>
+        <MessageActions text={text} createdAt={item.createdAt} align="end" />
       </MessageContent>
     </Message>
   );
 }
 
 /** The assistant's message: a ghost bubble, so no bubble, avatar or border; our markdown draws the page. */
-export function AssistantRow({ item }: { readonly item: TranscriptItemVM }) {
+export function AssistantRow({ item, footer }: { readonly item: TranscriptItemVM; readonly footer?: string }) {
   const streaming = item.streaming !== undefined;
   const full = useFullText(item);
+  const text = full.text ?? displayView(item).text;
   return (
     <Message data-part="assistant-message" aria-busy={streaming || undefined}>
       <MessageContent>
         <Bubble variant="ghost">
           <BubbleContent>
-            <Markdown text={full.text ?? displayView(item).text} streaming={streaming} />
+            <Markdown text={text} streaming={streaming} />
           </BubbleContent>
         </Bubble>
         {full.offer}
+        {streaming ? null : <MessageActions text={text} createdAt={item.createdAt} footer={footer} />}
       </MessageContent>
     </Message>
   );

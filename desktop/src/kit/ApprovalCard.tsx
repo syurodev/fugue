@@ -41,6 +41,9 @@ export interface ApprovalCardProps {
   allowLabel?: string;
   allowSessionLabel?: string;
   denyLabel?: string;
+  /** Emphasis of the Allow button; `primary` unless the caller needs it quieter (FUG-199). */
+  allowVariant?: "primary" | "secondary";
+  allowSessionVariant?: "bordered" | "primary";
   className?: string;
 }
 
@@ -122,6 +125,8 @@ export function ApprovalCard({
   allowLabel = "Allow",
   allowSessionLabel = "Allow for session",
   denyLabel = "Deny",
+  allowVariant = "primary",
+  allowSessionVariant = "bordered",
   className,
 }: ApprovalCardProps) {
   const baseRiskMeta = risk ? RISK_META[risk] : undefined;
@@ -212,12 +217,12 @@ export function ApprovalCard({
             </Button>
           ) : null}
           {onAllowSession ? (
-            <Button size="sm" variant="bordered" disabled={busy} onClick={onAllowSession}>
+            <Button size="sm" variant={allowSessionVariant} disabled={busy} onClick={onAllowSession}>
               {allowSessionLabel}
             </Button>
           ) : null}
           {onAllow ? (
-            <Button size="sm" variant="primary" busy={busy} onClick={onAllow}>
+            <Button size="sm" variant={allowVariant} busy={busy} onClick={onAllow}>
               {allowLabel}
             </Button>
           ) : null}

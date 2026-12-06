@@ -1,5 +1,8 @@
+import { WrapText } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import type { AnsiColor } from "./ansi";
 import { Button } from "./Button";
+import { cn } from "./cn";
 import {
   CodeBlockActions,
   CodeBlockContent,
@@ -9,6 +12,8 @@ import {
   CodeBlock as CodeBlockShell,
   CodeBlockTitle,
 } from "./code-block";
+import { clipLines, foldLabel } from "./codeBlockModel";
+import { IconButton } from "./IconButton";
 
 /** A syntax role of the theme (`--syntax-*` tokens); `plain` keeps the block's text colour. */
 export type SyntaxRole = "plain" | "keyword" | "string" | "number" | "type" | "function" | "variable" | "operator" | "comment" | "meta" | "invalid";
@@ -16,6 +21,23 @@ export type SyntaxRole = "plain" | "keyword" | "string" | "number" | "type" | "f
 export interface SyntaxToken {
   readonly text: string;
   readonly role: SyntaxRole;
+  /** Terminal output (FUG-201): the ANSI hue and intensity of the span, drawn with theme tokens. */
+  readonly ansi?: { readonly color?: AnsiColor; readonly bold?: boolean; readonly dim?: boolean };
+}
+
+const ANSI_CLASS: Record<AnsiColor, string> = {
+  black: "text-fg-subtle",
+  red: "text-palette-red",
+  green: "text-palette-green",
+  yellow: "text-palette-yellow",
+  blue: "text-palette-blue",
+  magenta: "text-palette-violet",
+  cyan: "text-palette-teal",
+  white: "text-fg",
+};
+
+function tokenClass(tok: SyntaxToken): string {
+  return cn(SYNTAX_CLASS[tok.role], tok.ansi?.color && ANSI_CLASS[tok.ansi.color], tok.ansi?.bold && "font-semibold", tok.ansi?.dim && "opacity-70");
 }
 
 const SYNTAX_CLASS: Record<SyntaxRole, string> = {
@@ -39,7 +61,7 @@ function keyedTokens(line: readonly SyntaxToken[]): ReactNode[] {
     const key = offset;
     offset += tok.text.length;
     return (
-      <span key={key} className={SYNTAX_CLASS[tok.role]}>
+      <span key={key} className={tokenClass(tok) || undefined}>
         {tok.text}
       </span>
     );
@@ -63,8 +85,10 @@ export interface CodeBlockProps {
   showLineNumbers?: boolean;
   /** Highlighted tokens per line, same length as `code.split("\n")`; plain text while absent. They come from the Shiki worker. */
   tokens?: readonly (readonly SyntaxToken[])[];
-  /** Keeps the block to this many lines with a "Show full output" button. */
+  /** Folds the block to this many lines with a toggle that expands it and folds it back. */
   maxLines?: number;
+  /** Starts with long lines wrapped; the reader can toggle it. */
+  defaultWrap?: boolean;
   className?: string;
 }
 
@@ -72,16 +96,17 @@ export interface CodeBlockProps {
  * The kit's code block: the shadcn code-block shell (header, title, copy, lines) fed with tokens
  * from our own highlighter. The shell never highlights; nothing here runs Shiki on the main thread.
  */
-export function CodeBlock({ code, language, filename, showLineNumbers = true, tokens, maxLines, className }: CodeBlockProps) {
+export function CodeBlock({ code, language, filename, showLineNumbers = true, tokens, maxLines, defaultWrap = false, className }: CodeBlockProps) {
   const [expanded, setExpanded] = useState(false);
+  const [wrap, setWrap] = useState(defaultWrap);
   const rawLines = code.split("\n");
-  const clipped = maxLines !== undefined && !expanded && rawLines.length > maxLines;
-  const shown = clipped ? rawLines.slice(0, maxLines) : rawLines;
+  const clip = clipLines(rawLines.length, maxLines, expanded);
+  const shown = rawLines.slice(0, clip.shown);
   // A one-line block has nothing to number.
   const numbered = showLineNumbers && rawLines.length > 1;
 
   return (
-    <CodeBlockShell className={`bg-surface-base ${className ?? ""}`.trim()}>
+    <CodeBlockShell className={cn("bg-surface-base", className)}>
       <CodeBlockHeader>
         <CodeBlockTitle className="font-mono text-code-small">
           {filename ?? language ?? "text"}
@@ -90,19 +115,26 @@ export function CodeBlock({ code, language, filename, showLineNumbers = true, to
           </span>
         </CodeBlockTitle>
         <CodeBlockActions>
+          <IconButton
+            size="xs"
+            label={wrap ? "Do not wrap lines" : "Wrap lines"}
+            toggled={wrap}
+            onClick={() => setWrap((on) => !on)}
+            icon={<WrapText className="size-3.5" strokeWidth={1.5} aria-hidden />}
+          />
           <CodeBlockCopyButton value={code} />
         </CodeBlockActions>
       </CodeBlockHeader>
-      <CodeBlockContent lineNumbers={numbered}>
+      <CodeBlockContent lineNumbers={numbered} wrap={wrap}>
         {keyedLines(shown).map(({ key, text, index }) => {
           const line = tokens?.[index];
           return <CodeBlockLine key={key}>{line?.length ? keyedTokens(line) : text}</CodeBlockLine>;
         })}
       </CodeBlockContent>
-      {clipped ? (
+      {clip.collapsible ? (
         <div className="px-lg pb-md">
-          <Button size="xs" variant="ghost" onClick={() => setExpanded(true)}>
-            Show full output
+          <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
+            {foldLabel(clip, expanded)}
           </Button>
         </div>
       ) : null}

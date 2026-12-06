@@ -10,6 +10,7 @@ import { createPreviewHost, type PreviewHost } from "./previewHost";
 import {
   compactedScenario,
   draftScenario,
+  ergonomicsScenario,
   hooksScenario,
   liveTurnScenario,
   localImagesScenario,
@@ -40,27 +41,29 @@ export function SessionPreview() {
       createPreviewHost(
         scenario === "draft"
           ? draftScenario()
-          : scenario === "stress"
-            ? stressScenario()
-            : scenario === "relayed-approval"
-              ? relayedApprovalScenario()
-              : scenario === "markdown"
-                ? markdownScenario()
-                : scenario === "local-images"
-                  ? localImagesScenario()
-                  : scenario === "unsupported-notice"
-                    ? unsupportedNoticeScenario()
-                    : scenario === "compacted"
-                      ? compactedScenario()
-                      : scenario === "hooks"
-                        ? hooksScenario()
-                        : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                          ? vendorExitScenario(scenario === "vendor-exit-locked")
-                          : scenario === "live-queued"
-                            ? liveTurnScenario("queued", 0)
-                            : scenario === "live-requesting"
-                              ? liveTurnScenario("requesting", 1284)
-                              : transcriptScenario(),
+          : scenario === "ergonomics"
+            ? ergonomicsScenario()
+            : scenario === "stress"
+              ? stressScenario()
+              : scenario === "relayed-approval"
+                ? relayedApprovalScenario()
+                : scenario === "markdown"
+                  ? markdownScenario()
+                  : scenario === "local-images"
+                    ? localImagesScenario()
+                    : scenario === "unsupported-notice"
+                      ? unsupportedNoticeScenario()
+                      : scenario === "compacted"
+                        ? compactedScenario()
+                        : scenario === "hooks"
+                          ? hooksScenario()
+                          : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                            ? vendorExitScenario(scenario === "vendor-exit-locked")
+                            : scenario === "live-queued"
+                              ? liveTurnScenario("queued", 0)
+                              : scenario === "live-requesting"
+                                ? liveTurnScenario("requesting", 1284)
+                                : transcriptScenario(),
       ),
     [scenario],
   );
