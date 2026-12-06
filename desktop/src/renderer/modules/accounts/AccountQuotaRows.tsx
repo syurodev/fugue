@@ -20,7 +20,7 @@ export function AccountQuotaRows({ account, nowMs }: AccountQuotaRowsProps) {
     return (
       <div data-part="account-quota-note" className="flex items-center gap-sm text-small text-fg-muted">
         <HelpCircle className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
-        <span>{emptyQuotaMessage(account)}</span>
+        <span className="min-w-0 flex-1">{emptyQuotaMessage(account)}</span>
       </div>
     );
   }

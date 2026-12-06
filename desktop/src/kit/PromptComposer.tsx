@@ -1,5 +1,5 @@
 import { Paperclip, Plus, X } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes, useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode, TextareaHTMLAttributes } from "react";
 import { Banner } from "./Banner";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
@@ -75,17 +75,6 @@ export function PromptComposer({
   className,
 }: PromptComposerProps) {
   const canSend = !disabled && !sendDisabled && !sending && value.trim().length > 0;
-  const [chipsOverflow, setChipsOverflow] = useState(false);
-  const chipsRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const el = chipsRef.current;
-    if (!el) return;
-    const measure = () => setChipsOverflow(el.scrollWidth > el.clientWidth + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   const submit = () => {
     if (streaming || !canSend) return;
@@ -160,13 +149,7 @@ export function PromptComposer({
               <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
             </InputGroupButton>
           ) : null}
-          {/* One line, always: what does not fit is cut at the right edge with a fade, and scrolls sideways. */}
-          <div
-            ref={chipsRef}
-            data-part="composer-chip-row"
-            data-overflow={chipsOverflow || undefined}
-            className="flex min-w-0 flex-1 flex-nowrap items-center gap-xs overflow-x-auto [scrollbar-width:none] data-[overflow]:[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]"
-          >
+          <div data-part="composer-chip-row" className="flex min-w-0 flex-1 flex-wrap items-center gap-xs">
             {chipsSlot}
           </div>
           {trailingSlot}

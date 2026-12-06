@@ -31,12 +31,24 @@ export function MessageActions({
   if (!canCopy && !time && !footer) return null;
 
   return (
-    <div data-part="message-actions" className={cn("flex min-h-[var(--control-xs)] items-center gap-sm", align === "end" && "justify-end")}>
-      <div
-        data-part="message-actions-bar"
-        className="flex items-center gap-xs opacity-0 transition-opacity duration-[var(--duration-snappy)] group-focus-within/message:opacity-100 group-hover/message:opacity-100 pointer-coarse:opacity-100"
-      >
-        {canCopy ? (
+    <div data-part="message-actions" className={cn("flex min-h-[var(--control-xs)] flex-wrap items-center gap-sm", align === "end" && "justify-end")}>
+      {time ? (
+        <Tooltip content={time.full}>
+          <button type="button" className="kit-focus-ring kit-tabular cursor-default rounded-xs px-xs text-caption text-fg-muted">
+            <time dateTime={createdAt}>{time.label}</time>
+          </button>
+        </Tooltip>
+      ) : null}
+      {footer ? (
+        <span data-part="turn-meta" className="kit-tabular text-caption text-fg-muted">
+          {footer}
+        </span>
+      ) : null}
+      {canCopy ? (
+        <div
+          data-part="message-actions-bar"
+          className="flex items-center gap-xs opacity-60 transition-opacity duration-[var(--duration-snappy)] hover:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 pointer-coarse:opacity-100"
+        >
           <IconButton
             size="xs"
             label={copied ? "Copied" : "Copy markdown"}
@@ -48,19 +60,7 @@ export function MessageActions({
                 .catch(() => {});
             }}
           />
-        ) : null}
-        {time ? (
-          <Tooltip content={time.full}>
-            <button type="button" className="kit-focus-ring kit-tabular cursor-default rounded-xs px-xs text-caption text-fg-subtle">
-              <time dateTime={createdAt}>{time.label}</time>
-            </button>
-          </Tooltip>
-        ) : null}
-      </div>
-      {footer ? (
-        <span data-part="turn-meta" className="kit-tabular text-caption text-fg-subtle">
-          {footer}
-        </span>
+        </div>
       ) : null}
       <span aria-live="polite" className="sr-only">
         {copied ? "Copied" : ""}

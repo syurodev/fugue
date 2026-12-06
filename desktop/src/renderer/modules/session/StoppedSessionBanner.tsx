@@ -35,7 +35,7 @@ export function StoppedSessionBanner({ session, onNewSession, disabled = false, 
     <div data-testid="stopped-session-banner" data-state={session.state} className="flex flex-col gap-xs">
       <PanelCard className="border-status-warning bg-tone-warning-bg text-tone-warning-fg">
         <div className="flex flex-wrap items-start justify-between gap-md">
-          <div className="flex min-w-0 flex-1 items-start gap-sm">
+          <div className="flex min-w-[min(180px,100%)] flex-1 items-start gap-sm">
             <AlertTriangle className="mt-xxs size-[var(--icon-md)] shrink-0" strokeWidth={1.5} aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="text-label">{notice.title}</div>
@@ -47,7 +47,7 @@ export function StoppedSessionBanner({ session, onNewSession, disabled = false, 
               </div>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-xs">
+          <div className="flex shrink-0 flex-wrap items-center gap-xs">
             {session.resumable ? (
               <Button size="sm" variant="primary" disabled={disabled || busy} data-testid="stopped-resume-btn" onClick={() => void handleResume()}>
                 Resume

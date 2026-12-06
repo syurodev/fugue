@@ -20,15 +20,15 @@ function StatusCard({ phase, onLock, locking, lockError }: { phase: VaultPhase; 
   const badge = PHASE_BADGE[phase];
   return (
     <PanelCard>
-      <div className="flex items-center justify-between gap-md">
-        <div className="flex items-center gap-md">
-          <KeyRound className="size-[var(--icon-md)] text-icon-muted" strokeWidth={1.5} aria-hidden />
-          <div className="flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-sm">
+        <div className="flex min-w-[min(180px,100%)] flex-1 items-center gap-md">
+          <KeyRound className="size-[var(--icon-md)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-col">
             <span className="text-label text-fg">Host vault</span>
             <span className="text-small text-fg-muted">Secrets stay encrypted in the local host</span>
           </div>
         </div>
-        <div className="flex items-center gap-md">
+        <div className="flex shrink-0 flex-wrap items-center gap-sm">
           <Badge variant="status" status={badge.status}>
             {badge.label}
           </Badge>

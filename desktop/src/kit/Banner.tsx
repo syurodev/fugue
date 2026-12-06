@@ -39,9 +39,9 @@ export function Banner({ kind = "info", title, message, actionLabel, onAction, d
   return (
     <div
       role={kind === "danger" ? "alert" : "status"}
-      className={cn("flex w-full items-start justify-between gap-md rounded-lg px-lg py-md", KIND_CLASSES[kind], className)}
+      className={cn("flex w-full flex-wrap items-start justify-between gap-md rounded-lg px-lg py-md", KIND_CLASSES[kind], className)}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-md">
+      <div className="flex min-w-[min(160px,100%)] flex-1 items-start gap-md">
         <span className="mt-xxs inline-flex shrink-0">{kindIcon(kind)}</span>
         <div className="min-w-0 flex-1">
           {title ? <div className="text-label">{title}</div> : null}
@@ -50,7 +50,7 @@ export function Banner({ kind = "info", title, message, actionLabel, onAction, d
       </div>
 
       {actionLabel || dismissible ? (
-        <div className="flex shrink-0 items-center gap-xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-xs">
           {actionLabel ? (
             <Button size="sm" variant="secondary" onClick={onAction}>
               {actionLabel}

@@ -55,8 +55,8 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
         <TreeTab view={view} onOpenAgent={setAgent} onReview={() => setReview(true)} />
       </div>
       <ShadcnTabs value={tab} onValueChange={(v) => isDockTab(v) && setTab(v)} className="min-h-0 flex-[4] gap-0">
-        <div className="flex items-center justify-between gap-sm px-md py-sm">
-          <ShadcnTabsList>
+        <div className="flex flex-wrap items-center justify-between gap-sm px-md py-sm">
+          <ShadcnTabsList className="max-w-full overflow-x-auto [scrollbar-width:none]">
             <ShadcnTabsTrigger value="channel">Channel</ShadcnTabsTrigger>
             <ShadcnTabsTrigger value="members">Members</ShadcnTabsTrigger>
             <ShadcnTabsTrigger value="events">Events</ShadcnTabsTrigger>
