@@ -60,6 +60,7 @@ function Body({ item, spec, text }: { readonly item: TranscriptItemVM; readonly 
         status: item.metadata.status,
         text,
         input: view.input || undefined,
+        atMs: Date.parse(item.updatedAt) || undefined,
       };
       const renderer = text || item.metadata.status === "failed" ? defaultToolResultRegistry.resolve(ctx) : null;
       return (
