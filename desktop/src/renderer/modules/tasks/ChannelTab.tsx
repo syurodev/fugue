@@ -144,7 +144,7 @@ function ThreadItem({ id, title, subtitle, selected, unread, tone, onSelect }: T
       data-thread={id}
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect(id)}
-      className={`flex items-center gap-sm rounded-md px-sm py-xs text-left ${selected ? "bg-selected-wash" : "hover:bg-hover-wash"}`}
+      className={`flex items-center gap-md rounded-md px-sm py-xs text-left ${selected ? "bg-selected-wash" : "hover:bg-hover-wash"}`}
     >
       <AgentAvatar name={title} tone={tone} />
       <span className="flex min-w-0 flex-1 flex-col">

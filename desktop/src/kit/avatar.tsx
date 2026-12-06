@@ -30,17 +30,24 @@ function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props)
   );
 }
 
-function AvatarBadge({ className, ...props }: React.ComponentProps<"span">) {
+/** Sits on the avatar's lower-right rim, pushed out past the corner so it never covers the initials; the ring masks the avatar edge beneath it. A badge with children is a labelled pill sized by its text, without children a status dot. */
+function AvatarBadge({ className, children, ...props }: React.ComponentProps<"span">) {
+  const labelled = children !== undefined && children !== null;
   return (
     <span
       data-slot="avatar-badge"
+      data-variant={labelled ? "label" : "dot"}
       className={cn(
-        "absolute right-0 bottom-0 z-10 inline-flex items-center justify-center rounded-full ring-2 ring-background select-none",
-        "group-data-[size=sm]/avatar:size-2 group-data-[size=default]/avatar:size-2.5 group-data-[size=lg]/avatar:size-3",
+        "absolute -right-1 -bottom-1 z-10 inline-flex items-center justify-center rounded-full ring-2 ring-surface-base select-none",
+        labelled
+          ? "h-3.5 min-w-3.5 bg-surface-raised px-xxs text-[9px] leading-none text-fg-muted"
+          : "group-data-[size=sm]/avatar:size-2.5 group-data-[size=default]/avatar:size-3 group-data-[size=lg]/avatar:size-3.5",
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </span>
   );
 }
 

@@ -130,6 +130,8 @@ export function FailurePreview() {
     waitingVaultSessions: scenario === "all" || scenario === "paused-vault" ? 2 : 0,
     pausedAccounts: scenario === "all" || scenario === "paused-vault" ? [SAMPLE_PAUSED_ACCOUNT] : [],
     dismissedPinKeys: dismissed,
+    // A fixed clock and zone keep the golden shots deterministic.
+    timeFormat: { locale: "en-US", timeZone: "UTC", nowMs: Date.parse("2026-12-01T01:00:00Z") },
   });
 
   const handleAction = (action: FailureActionKind) => {
