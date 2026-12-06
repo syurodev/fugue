@@ -114,7 +114,7 @@ export function ChannelPane(props: ChannelPaneProps) {
           </Button>
         </div>
       )}
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 flex-1 pb-lg" data-part="channel-feed">
         {rows.length === 0 ? (
           <p className="m-0 p-lg text-small text-fg-muted" data-part="channel-empty">
             {locked ? "Messages are sealed while the vault is locked." : "No messages yet."}

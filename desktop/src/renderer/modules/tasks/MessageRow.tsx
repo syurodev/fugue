@@ -52,7 +52,7 @@ export const MessageRow = memo(function MessageRow({
       aria-label={`${sender} #${line.channelSeq}`}
       className={`flex gap-md rounded-md px-md py-sm ${tinted}`}
     >
-      <Avatar className="mt-xxs" aria-hidden>
+      <Avatar className="mt-xxs mr-xs" aria-hidden>
         <AvatarFallback>
           {isUser ? (
             <User className="size-[var(--icon-sm)]" strokeWidth={1.5} />
@@ -62,7 +62,7 @@ export const MessageRow = memo(function MessageRow({
             <Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} />
           )}
         </AvatarFallback>
-        {vendor ? <AvatarBadge className="bg-bg px-xxs text-[9px] leading-3 text-fg-muted ring-0">{vendor.slice(0, 2)}</AvatarBadge> : null}
+        {vendor ? <AvatarBadge>{vendor.slice(0, 2)}</AvatarBadge> : null}
       </Avatar>
       <div className="flex min-w-0 flex-1 flex-col gap-xxs">
         <div className="flex min-w-0 flex-wrap items-center gap-sm">

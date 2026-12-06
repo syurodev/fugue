@@ -104,10 +104,10 @@ test.describe("Failure UX (FUG-149, DA-E05)", () => {
     await expect(page.getByTestId("task-resolved")).toHaveText("cancel:task-42");
   });
 
-  test("paused account shows host-reported reset timestamp verbatim and vault locked names waiting sessions", async ({ page }) => {
+  test("paused account shows a human-readable reset time and vault locked names waiting sessions", async ({ page }) => {
     await page.goto(`${server.url}/?failure-preview&scenario=paused-vault`);
     await expect(page.getByTestId("failure-banner-vault-locked")).toContainText("2 sessions are waiting for unlock");
-    await expect(page.getByTestId("failure-banner-account-paused-claude-work-sub")).toContainText("2026-12-03T04:00:00Z");
+    await expect(page.getByTestId("failure-banner-account-paused-claude-work-sub")).toContainText("Resets: Dec 3, 2026, 4:00 AM (in 2d 3h)");
   });
 
   for (const theme of ["light", "dark"] as const) {

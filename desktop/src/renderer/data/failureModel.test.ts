@@ -145,9 +145,11 @@ describe("deriveWindowFailureBanners (FUG-149)", () => {
       vaultLocked: true,
       waitingVaultSessions: 2,
       pausedAccounts: [{ vendor: "claude", accountName: "work", resetsAt: "2026-12-03T04:00:00Z" }],
+      timeFormat: { locale: "en-US", timeZone: "UTC", nowMs: Date.parse("2026-12-01T01:00:00Z") },
     });
     expect(banners.map((b) => b.id)).toEqual(["vault-locked", "account-paused-claude-work"]);
     expect(banners[0]?.message).toContain("2 sessions are waiting");
-    expect(banners[1]?.message).toContain("2026-12-03T04:00:00Z");
+    expect(banners[1]?.message).toContain("Resets: Dec 3, 2026, 4:00 AM (in 2d 3h).");
+    expect(banners[1]?.message).not.toContain("2026-12-03T04:00:00Z");
   });
 });

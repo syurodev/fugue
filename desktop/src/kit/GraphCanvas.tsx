@@ -56,6 +56,9 @@ const EDGE_STROKE: Record<GraphEdgeTone, string> = {
   danger: "var(--color-status-danger)",
 };
 
+/** The canvas is a plain agent tree, so the floating "React Flow" watermark is hidden (FUG-200); the library stays listed in docs/dependencies.md. */
+export const GRAPH_PRO_OPTIONS = { hideAttribution: true } as const;
+
 type CardData = { readonly content: ReactNode; readonly width: number };
 type CardNode = Node<CardData, "card">;
 
@@ -134,7 +137,6 @@ export function GraphCanvas({ nodes, edges, ariaLabel, focus, onSelect, classNam
         "[--xy-background-color:var(--color-surface-base)] [--xy-background-pattern-color:var(--color-border)]",
         "[--xy-controls-button-background-color:var(--color-surface-raised)] [--xy-controls-button-background-color-hover:var(--color-fill-soft-hover)]",
         "[--xy-controls-button-color:var(--color-fg)] [--xy-controls-button-border-color:var(--color-border)]",
-        "[--xy-attribution-background-color:transparent]",
         className,
       )}
     >
@@ -151,7 +153,7 @@ export function GraphCanvas({ nodes, edges, ariaLabel, focus, onSelect, classNam
           minZoom={0.25}
           maxZoom={1.5}
           onNodeClick={(_, node) => onSelect?.(node.id)}
-          proOptions={{ hideAttribution: false }}
+          proOptions={GRAPH_PRO_OPTIONS}
         >
           <Background variant={BackgroundVariant.Dots} gap={14} size={1} />
           <Controls showInteractive={false} position="bottom-left" orientation="horizontal" />

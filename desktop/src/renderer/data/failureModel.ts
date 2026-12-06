@@ -7,6 +7,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { publicCodeOf, retryAfterSecondsOf } from "../rpc/errorDetails";
 import type { HostConnectionState } from "../rpc/hostConnection";
 import { VENDOR_LABELS, type VendorId, type VendorProbeVM } from "./composerTypes";
+import { formatTimestamp, type TimestampFormat } from "./formatTimestamp";
 
 export type FailureTone = "info" | "warning" | "danger";
 
@@ -296,6 +297,8 @@ export interface WindowFailureInput {
   readonly waitingVaultSessions?: number;
   readonly pausedAccounts?: readonly PausedAccountVM[];
   readonly dismissedPinKeys?: ReadonlySet<string>;
+  /** Clock, locale and zone for reset times; only the display changes, never the host value. */
+  readonly timeFormat?: TimestampFormat;
 }
 
 /**
@@ -305,7 +308,7 @@ export interface WindowFailureInput {
  */
 export function deriveWindowFailureBanners(input: WindowFailureInput): readonly WindowFailureBanner[] {
   const banners: WindowFailureBanner[] = [];
-  const { connection, dataDir, probes, probeError, vaultLocked, waitingVaultSessions = 0, pausedAccounts = [], dismissedPinKeys } = input;
+  const { connection, dataDir, probes, probeError, vaultLocked, waitingVaultSessions = 0, pausedAccounts = [], dismissedPinKeys, timeFormat } = input;
 
   // 1. Host connection / startup refusal states.
   if (connection.state === "incompatible") {
@@ -424,7 +427,7 @@ export function deriveWindowFailureBanners(input: WindowFailureInput): readonly 
 
   // 4. Paused accounts (host-reported reset time verbatim, never guessed).
   for (const acc of pausedAccounts) {
-    const resetClause = acc.resetsAt ? ` Resets: ${acc.resetsAt}.` : " No reset time was reported by the vendor.";
+    const resetClause = acc.resetsAt ? ` Resets: ${formatTimestamp(acc.resetsAt, timeFormat)}.` : " No reset time was reported by the vendor.";
     banners.push({
       id: `account-paused-${acc.vendor}-${acc.accountName}`,
       kind: "warning",
