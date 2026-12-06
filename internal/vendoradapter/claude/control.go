@@ -49,12 +49,14 @@ type ContextUsageCategory struct {
 }
 
 // controlPayload is what an answer to an adapter-sent control request carries
-// beyond the permission mode: the model echo of set_model and the context
-// breakdown of get_context_usage. It travels from the normalizer's decode to
-// the session's routing by request id.
+// beyond the permission mode: the model echo of set_model, the context
+// breakdown of get_context_usage and the raw inner payload the later
+// controls (mcp answers, interrupt receipt) read field by field. It travels
+// from the normalizer's decode to the session's routing by request id.
 type controlPayload struct {
 	model string
 	usage *ContextUsage
+	raw   json.RawMessage
 }
 
 // maxContextUsageCategories bounds the vendor's untrusted category list: a
@@ -64,11 +66,20 @@ const maxContextUsageCategories = 64
 // controlPayloadOf extracts what the adapter's own requests read from an
 // answer payload. A success with no usable window — the numbers the vendor
 // did not fill or filled with negatives — carries no usage, and the caller
-// fails typed on it.
-func controlPayloadOf(p *wireControlPayload) controlPayload {
-	payload := controlPayload{model: p.Model}
-	if p.TotalTokens >= 0 && p.RawMaxTokens >= 0 && p.MaxTokens >= 0 && p.TotalTokens+p.RawMaxTokens+p.MaxTokens > 0 {
-		payload.usage = contextUsageOf(p)
+// fails typed on it. A payload the typed decode cannot read still keeps its
+// raw bytes for the controls that read fewer fields.
+func controlPayloadOf(raw json.RawMessage) controlPayload {
+	payload := controlPayload{raw: raw}
+	if len(raw) == 0 {
+		return payload
+	}
+	var typed wireControlPayload
+	if json.Unmarshal(raw, &typed) != nil {
+		return payload
+	}
+	payload.model = typed.Model
+	if typed.TotalTokens >= 0 && typed.RawMaxTokens >= 0 && typed.MaxTokens >= 0 && typed.TotalTokens+typed.RawMaxTokens+typed.MaxTokens > 0 {
+		payload.usage = contextUsageOf(&typed)
 	}
 	return payload
 }
@@ -205,7 +216,7 @@ func (s *Session) sendControl(ctx context.Context, prefix string, request any) (
 		return nil, errcode.Wrap(errcode.Internal, "encode control request", err)
 	}
 	answer := s.registerControlWaiter(id)
-	if err := s.writeControl(ctx, raw); err != nil {
+	if err := s.writeControl(ctx, raw, controlRequestFrame); err != nil {
 		s.dropControlWaiter(id)
 		return nil, err
 	}
@@ -215,7 +226,11 @@ func (s *Session) sendControl(ctx context.Context, prefix string, request any) (
 // awaitControl waits for the vendor's answer to an adapter-sent request: the
 // typed deadline and the session's closure end the wait like a mode switch.
 func (s *Session) awaitControl(ctx context.Context, answer <-chan controlAnswer, what string) (controlAnswer, error) {
-	timer := s.clock.NewTimer(controlAnswerTimeout)
+	return s.awaitControlFor(ctx, answer, controlAnswerTimeout, what)
+}
+
+func (s *Session) awaitControlFor(ctx context.Context, answer <-chan controlAnswer, timeout time.Duration, what string) (controlAnswer, error) {
+	timer := s.clock.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case got := <-answer:

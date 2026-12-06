@@ -13,6 +13,13 @@ import (
 	"github.com/syurodev/fugue/internal/vendoradapter/codex"
 )
 
+// fakeTurnComplete is the message text that makes every fake vendor finish
+// its held turn.
+const fakeTurnComplete = "complete"
+
+// controlMethodCanUseTool is the Claude control-channel permission method.
+const controlMethodCanUseTool = "can_use_tool"
+
 func seedNativePendingConfirm(t *testing.T, inter *InteractionService, sub *Subscription, sessionID, opID string) PendingInteractionView {
 	t.Helper()
 	ticket, _, err := inter.owner.Ensure(&interaction.Spec{
@@ -75,7 +82,7 @@ func assertStaleTicketRejected(t *testing.T, inter *InteractionService, requestI
 }
 
 // TestRelayedApprovalIsCancelledWhenItsTurnEnds verifies Q-161 for both
-// Claude (`approve`) and Codex (`RelayServerRequest`): when a turn ends while
+// Claude (the can_use_tool relay) and Codex (`RelayServerRequest`): when a turn ends while
 // the session stays open, pending relayed requests for that turn are cancelled,
 // already-answered requests are untouched, and native confirms remain pending.
 func TestRelayedApprovalIsCancelledWhenItsTurnEnds(t *testing.T) {
@@ -97,25 +104,22 @@ func testClaudeTurnEndCancelsPendingRelayed(t *testing.T) {
 
 	native := seedNativePendingConfirm(t, f.inter, sub, f.session.ID, "op-native-claude-turn")
 
-	ansCh := f.startApprove(t, "claude-turn-ans", "Bash", json.RawMessage(`{"command":"echo 1"}`), "tu-turn-ans")
+	f.sendCanUseTool(t, "claude-turn-ans", "req-cli-turn-ans")
 	ansPrompt := awaitRequested(t, sub)
 	f.answerAllow(t, "cmd-turn-ans", ansPrompt.RequestID)
-	if res := <-ansCh; res.IsError {
-		t.Fatalf("answered approve failed: %+v", res)
-	}
+	awaitActor(t, func() bool { return len(f.recordedDecisions(t)) == 1 })
 	awaitResolvedEvent(t, sub, ansPrompt.RequestID)
 
-	pendCh := f.startApprove(t, "claude-turn-pend", "Bash", json.RawMessage(`{"command":"sleep 10"}`), "tu-turn-pend")
+	f.steerCanUseTool(t, "claude-turn-pend", "req-cli-turn-pend")
 	pendPrompt := awaitRequested(t, sub)
 
 	if err := f.svc.Steer(t.Context(), testAppPrincipal, VendorInput{
-		CommandID: "claude-complete-turn", SessionID: f.session.ID, Text: "complete",
+		CommandID: "claude-complete-turn", SessionID: f.session.ID, Text: fakeTurnComplete,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	awaitCancelledResolvedEvent(t, sub, pendPrompt.RequestID)
-	assertGenericToolError(t, <-pendCh, "turn ended")
 	assertStaleTicketRejected(t, f.inter, pendPrompt.RequestID, approveOptionAllow)
 
 	pending, _, err := f.inter.ListPending(t.Context(), testAppPrincipal)
@@ -151,7 +155,7 @@ func testCodexTurnEndCancelsPendingRelayed(t *testing.T) {
 	pendPrompt := awaitRequested(t, sub)
 
 	if err := f.svc.Steer(t.Context(), testAppPrincipal, VendorInput{
-		CommandID: "codex-complete-turn", SessionID: f.session.ID, Text: "complete",
+		CommandID: "codex-complete-turn", SessionID: f.session.ID, Text: fakeTurnComplete,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,9 +196,10 @@ func awaitResolvedEvent(t *testing.T, sub *Subscription, requestID string) {
 }
 
 // TestRelayedApprovalIsCancelledWhenTheVendorAbortsTheCall verifies Q-161 for
-// both Claude (`awaitAndTakeRelayed`) and Codex (`awaitAndTakeCodexRelayed`):
-// cancelling the relayed call context while the session token stays live
-// invalidates the operation and removes the pending ticket.
+// both Claude (`RelayServerRequest` on a can_use_tool) and Codex
+// (`awaitAndTakeCodexRelayed`): cancelling the relayed call context while the
+// session token stays live invalidates the operation and removes the pending
+// ticket.
 func TestRelayedApprovalIsCancelledWhenTheVendorAbortsTheCall(t *testing.T) {
 	t.Parallel()
 	t.Run("claude", func(t *testing.T) {
@@ -212,26 +217,49 @@ func testClaudeVendorAbortCancelsRelayed(t *testing.T) {
 	f := newApproveFixture(t)
 	sub := f.subscribeInteractions(t)
 
+	// The relay only runs against an active turn: hold one open first.
+	if err := f.svc.Send(t.Context(), testAppPrincipal, VendorInput{
+		CommandID: "claude-abort-hold", SessionID: f.session.ID, Text: fakeCLIHold,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	callCtx, cancelCall := context.WithCancel(t.Context())
 	defer cancelCall()
-	args := []byte(`{"tool_name":"Bash","input":{"command":"sleep 10"},"tool_use_id":"tu-abort-1"}`)
-	resCh := make(chan FugueToolResult, 1)
+	decidedCh := make(chan vendor.Decision, 1)
+	doneCh := make(chan struct{})
+	req := &vendor.ServerRequest{
+		RequestID: "req-cli-abort",
+		TurnID:    "turn-claude-abort",
+		Kind:      vendor.ServerRequestConfirm,
+		Method:    controlMethodCanUseTool,
+		Summary:   toolLineTestName,
+		Detail:    `{"command":"sleep 10"}`,
+		Options:   []string{approveOptionAllow, approveOptionDeny},
+	}
 	supervise.Go(t.Context(), "test.claude-abort", func(context.Context) error {
-		res, err := f.tools.Call(callCtx, f.binding, approveToolName, args)
-		if err != nil {
-			t.Errorf("approve Call error: %v", err)
-		}
-		resCh <- res
+		defer close(doneCh)
+		f.tools.RelayServerRequest(callCtx, f.session.ID, req, callbackResolveSession{
+			onResolve: func(d vendor.Decision) { decidedCh <- d },
+		})
 		return nil
 	})
 
 	prompt := awaitRequested(t, sub)
 	cancelCall()
+	<-doneCh
 
 	awaitCancelledResolvedEvent(t, sub, prompt.RequestID)
-	assertGenericToolError(t, <-resCh, "vendor abort")
+	select {
+	case d := <-decidedCh:
+		if d.Error == nil || d.Allow {
+			t.Fatalf("Resolve after vendor abort = %+v, want error decision", d)
+		}
+	default:
+		t.Fatal("RelayServerRequest did not resolve the Claude request on abort")
+	}
 	if !f.tools.tokens.live(f.binding) {
-		t.Fatal("session token became dead after single call abort")
+		t.Fatal("session token became dead after single server request abort")
 	}
 	if pending, _, err := f.inter.ListPending(t.Context(), testAppPrincipal); err != nil || len(pending) != 0 {
 		t.Fatalf("ListPending after vendor abort = (%+v, %v), want 0", pending, err)

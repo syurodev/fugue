@@ -67,9 +67,12 @@ type Session struct {
 	turnDoneCh  chan struct{}
 	fatalErr    error
 	// mode is the permission mode the vendor last reported as in effect;
-	// controlWaiters holds the callers waiting for a control answer by request id.
-	mode           string
-	controlWaiters map[string]chan controlAnswer
+	// controlWaiters holds the callers waiting for a control answer by request
+	// id, and answeredControls the inbound requests Resolve already answered
+	// so a replayed answer fails typed instead of writing twice (FUG-188).
+	mode             string
+	controlWaiters   map[string]chan controlAnswer
+	answeredControls map[string]bool
 
 	closeOnce  sync.Once
 	closeProof process.StopProof
@@ -410,18 +413,6 @@ func (s *Session) Interrupt(ctx context.Context, turn vendor.TurnRef) error {
 	return s.awaitInterruptDone(ctx, doneCh, timer)
 }
 
-// Resolve answers a relayed approval request. In F9.5, before F9.6 introduces
-// the MCP bridge, it always returns vendor.ErrUnsupported.
-func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.Decision) error {
-	s.mu.Lock()
-	closed := s.state == stateClosed
-	s.mu.Unlock()
-	if closed {
-		return s.closedErr()
-	}
-	return vendor.ErrUnsupported
-}
-
 // Close idempotently closes stdin, executes the stop escalation order, and
 // returns the resulting StopProof.
 func (s *Session) Close(ctx context.Context, reason vendor.CloseReason) (process.StopProof, error) {
@@ -433,6 +424,7 @@ func (s *Session) Close(ctx context.Context, reason vendor.CloseReason) (process
 			s.turnDoneCh = nil
 		}
 		s.mu.Unlock()
+		s.normalizer.clearInboundSuggestions()
 
 		close(s.closeNotify)
 		if err := s.proc.CloseStdin(); err != nil {

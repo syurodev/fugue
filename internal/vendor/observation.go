@@ -165,4 +165,16 @@ type Observation struct {
 	Activity *Activity
 	// Nested counts events with a parent_tool_use_id (subagent streams).
 	Nested int
+	// Subagent is the live nested-work tally under one Task tool call
+	// (FUG-188): the Subagent item the nested events belong to and how many
+	// have arrived so far. Transient like Activity; the transcript model keeps
+	// nested events out of the item stream.
+	Subagent *SubagentObservation
+}
+
+// SubagentObservation is the live progress of one running subagent: the
+// parent Subagent item id and the count of nested events seen so far.
+type SubagentObservation struct {
+	ParentItemID string
+	Events       int
 }

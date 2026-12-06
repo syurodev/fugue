@@ -152,9 +152,6 @@ func newSessionToolService(tokens *sessionTokens, tools []*FugueTool, sessions s
 ) *SessionToolService {
 	byName := make(map[string]*FugueTool, len(tools))
 	for _, tool := range tools {
-		if tool.Name == approveToolName {
-			continue
-		}
 		byName[tool.Name] = tool
 	}
 	return &SessionToolService{
@@ -172,56 +169,14 @@ func (s *SessionToolService) Attach(token string) (SessionBinding, error) {
 	return binding, nil
 }
 
-// callBuiltinApprove serves the approve relay to the sessions that may see
-// it; every other session gets the same refusal an unknown tool gets.
-func (s *SessionToolService) callBuiltinApprove(ctx context.Context, binding SessionBinding, args []byte) (FugueToolResult, error) {
-	if !approveServed(s.bindingVendor(ctx, binding)) {
-		return FugueToolResult{}, errcode.New(errcode.NotFound, "the tool is not available to this session")
-	}
-	return s.callApprove(ctx, binding, args)
-}
-
-// sessionVendor reads the vendor of the binding's session from the store; a
-// snapshot that fails has no vendor, which serves nothing vendor-specific.
-func (s *SessionToolService) sessionVendor(ctx context.Context, binding SessionBinding) string {
-	info, err := s.sessions.Snapshot(ctx, binding.SessionID)
-	if err != nil {
-		return ""
-	}
-	return info.Vendor
-}
-
-// bindingVendor returns the vendor the binding's session runs on: the one
-// carried at mint time for an in-flight spawn (FUG-194), the session
-// record's for any other binding.
-func (s *SessionToolService) bindingVendor(ctx context.Context, binding SessionBinding) string {
-	if binding.Vendor() != "" {
-		return binding.Vendor()
-	}
-	return s.sessionVendor(ctx, binding)
-}
-
-// approveServed reports whether the binding's session sees the approve relay
-// tool: only Claude sessions, whose approval requests arrive as MCP
-// permission prompts (vendor-runtime VR-05). Codex and agy relays arrive as
-// protocol server requests through their adapters, so their bridge serves no
-// approve tool — a model calling it could answer its own request.
-func approveServed(vendor string) bool {
-	return vendor == VendorClaude
-}
-
-// List returns the tools of the binding's role, by name. The approve relay
-// is listed to Claude sessions only, and a tool whose Available gate fails
-// for this session is not listed.
+// List returns the tools of the binding's role, by name; a tool whose
+// Available gate fails for this session is not listed.
 func (s *SessionToolService) List(ctx context.Context, binding SessionBinding) ([]FugueToolView, error) {
 	if !s.tokens.live(binding) {
 		return nil, errSessionEnded()
 	}
 	info := s.lazySnapshot(ctx, binding)
-	out := make([]FugueToolView, 0, len(s.tools)+1)
-	if approveServed(s.bindingVendor(ctx, binding)) {
-		out = append(out, approveToolView())
-	}
+	out := make([]FugueToolView, 0, len(s.tools))
 	for _, tool := range s.tools {
 		if !servesRole(tool, binding.Role) || !toolAvailable(ctx, tool, info) {
 			continue
@@ -287,17 +242,14 @@ func (s *SessionToolService) recordActivity(sessionID string) {
 // Call runs one tool call of the binding's session through Decide: the
 // session's approval mode, the env-tag hard rule (I-03), grants and the
 // tool's own facts decide whether it runs, asks the user or is refused.
-// The built-in approve relay bypasses Decide completely (vendor-runtime VR-05)
-// and is served to Claude sessions only.
+// Vendor approval requests never come through here: the relays arrive as
+// protocol server requests and are answered verbatim (vendor-runtime VR-05).
 func (s *SessionToolService) Call(ctx context.Context, binding SessionBinding, name string, args []byte) (FugueToolResult, error) {
 	if !s.tokens.live(binding) {
 		return FugueToolResult{}, errSessionEnded()
 	}
 	s.recordActivity(binding.SessionID)
 	defer s.recordActivity(binding.SessionID)
-	if name == approveToolName {
-		return s.callBuiltinApprove(ctx, binding, args)
-	}
 	tool, ok := s.lookupTool(ctx, binding, name)
 	if !ok {
 		return FugueToolResult{}, errcode.New(errcode.NotFound, "the tool is not available to this session")

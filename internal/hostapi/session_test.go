@@ -280,7 +280,7 @@ func TestTestOnlyToolIsRefusedByTheNormalHost(t *testing.T) {
 	}
 	list, err := client.ListTools(t.Context(), connect.NewRequest(&sessiontoolsv1.ListToolsRequest{}))
 	wantTools := []string{
-		"approve", "fugue_team_propose",
+		"fugue_team_propose",
 		testMemOverviewTool, testMemSearchTool, testMemGetTool, testMemWriteTool,
 	}
 	if err != nil || len(list.Msg.Tools) != len(wantTools) {
@@ -494,7 +494,7 @@ func assertBridgeLifecycle(t *testing.T, run *fakeBridgeRun, replies []mcpReply)
 	}
 	// The workspace memory tools are served to every session (FUG-111).
 	wantTools := []string{
-		"approve", "fugue_team_propose", testEchoTool,
+		"fugue_team_propose", testEchoTool,
 		testMemOverviewTool, testMemSearchTool, testMemGetTool, testMemWriteTool,
 	}
 	if len(list.Result.Tools) != len(wantTools) {

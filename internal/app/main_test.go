@@ -77,6 +77,12 @@ const (
 	fakeCodexVersion = "codex-cli 0.167.0"
 	fakeAgyVersion   = "1.5.10"
 	fakeCLIHold      = "hold-turn"
+	// fakeCLICanUseTool is a message prefix that makes the fake CLI send one
+	// inbound can_use_tool control request (id taken after the colon) and
+	// hold the turn; fakeCLICanUseToolOversized sends one whose input is over
+	// the relay detail bound.
+	fakeCLICanUseTool          = "ask-permission:"
+	fakeCLICanUseToolOversized = "ask-permission-oversized"
 	// fakeRejectResumeID makes the fake CLI refuse its handshake with fakeVendorMarker.
 	fakeRejectResumeID = "7a1b2c3d-0000-4000-8000-00000000dead"
 	fakeVendorMarker   = "UNTRUSTED-VENDOR-TEXT"
@@ -112,10 +118,34 @@ func runFakeCLISession() {
 			writeFakeCLI(`{"type":"control_response","response":{"subtype":"success","request_id":"r"}}` + "\n")
 			writeFakeCLI(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"stop",` + fakeCLISession + "}\n")
 		}
+		if user && (strings.Contains(line, fakeCLICanUseTool) || strings.Contains(line, fakeCLICanUseToolOversized)) {
+			writeFakeCLICanUseTool(line)
+			continue
+		}
 		if user && !strings.Contains(line, fakeCLIHold) {
 			writeFakeCLI(`{"type":"result","subtype":"success","is_error":false,"result":"ok",` + fakeCLISession + "}\n")
 		}
 	}
+}
+
+// writeFakeCLICanUseTool sends the inbound can_use_tool control request the
+// message text names (ask-permission:<id>), with the vendor's own permission
+// suggestion so the relay can offer a session grant.
+func writeFakeCLICanUseTool(line string) {
+	requestID := "req-cli-1"
+	if _, id, ok := strings.Cut(line, fakeCLICanUseTool); ok {
+		if end := strings.Index(id, "\""); end != -1 {
+			id = id[:end]
+		}
+		if id = strings.TrimSpace(id); id != "" {
+			requestID = id
+		}
+	}
+	input := `{"command":"echo hi","nested":[1,2]}`
+	if strings.Contains(line, fakeCLICanUseToolOversized) {
+		input = `{"command":"` + strings.Repeat("x", interaction.MaxRelayedDetailBytes) + `"}`
+	}
+	writeFakeCLI(`{"type":"control_request","request_id":"` + requestID + `","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":` + input + `,"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]}}` + "\n")
 }
 
 type fakeCodexInbound struct {

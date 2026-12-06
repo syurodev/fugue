@@ -162,7 +162,7 @@ func (s *Session) SetPermissionMode(ctx context.Context, mode string) (vendor.Mo
 	}
 	answer := s.registerControlWaiter(id)
 	defer s.dropControlWaiter(id)
-	if err := s.writeControl(ctx, raw); err != nil {
+	if err := s.writeControl(ctx, raw, controlRequestFrame); err != nil {
 		return vendor.ModeResult{}, err
 	}
 	return s.awaitModeAnswer(ctx, answer, mode)
@@ -192,8 +192,10 @@ func (s *Session) awaitModeAnswer(ctx context.Context, answer <-chan controlAnsw
 	}
 }
 
-// writeControl writes one control request line under the write lock.
-func (s *Session) writeControl(ctx context.Context, raw []byte) error {
+// writeControl writes one control frame line under the write lock; the frame
+// type names the direction in the protocol log, which carries counts only,
+// never content (§12).
+func (s *Session) writeControl(ctx context.Context, raw []byte, frameType string) error {
 	select {
 	case s.writeSem <- struct{}{}:
 		defer func() { <-s.writeSem }()
@@ -208,7 +210,7 @@ func (s *Session) writeControl(ctx context.Context, raw []byte) error {
 		}
 		return errcode.Wrap(errcode.Internal, "write control request", err)
 	}
-	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", controlRequestFrame, len(raw))
+	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", frameType, len(raw))
 	return nil
 }
 

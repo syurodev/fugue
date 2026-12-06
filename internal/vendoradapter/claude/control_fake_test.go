@@ -15,6 +15,11 @@ const (
 	fakeControlOKConfigDir         = "/session/control-ok"
 	fakeControlRefuseConfigDir     = "/session/control-refuse"
 	fakeControlEmptyUsageConfigDir = "/session/control-empty-usage"
+	// fakeControlTurnConfigDir plays a session whose turn stays running until
+	// an interrupt arrives, then sends an inbound can_use_tool;
+	// fakeControlDialogConfigDir sends a request_user_dialog instead.
+	fakeControlTurnConfigDir   = "/session/control-turn"
+	fakeControlDialogConfigDir = "/session/control-dialog"
 	// fakeControlStdinFile is written in the fake's working directory.
 	fakeControlStdinFile  = ".claude-control-stdin.jsonl"
 	fakeControlVendorText = "vendor-control-secret"
@@ -35,6 +40,14 @@ func fakeControlVariant() (string, bool) {
 func runVariantSession() bool {
 	if variant, ok := fakeControlVariant(); ok {
 		runControlParitySession(variant)
+		return true
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeControlTurnConfigDir) {
+		runControlTurnSession(false)
+		return true
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeControlDialogConfigDir) {
+		runControlTurnSession(true)
 		return true
 	}
 	if variant, ok := fakeModeVariant(); ok {
@@ -80,6 +93,9 @@ func runControlParitySession(variant string) {
 
 // answerFakeControl answers one control_request by its subtype.
 func answerFakeControl(variant, id, line string) {
+	if answerFakeMCPControl(variant, id, line) || answerFakeTaskControl(variant, id, line) {
+		return
+	}
 	switch {
 	case strings.Contains(line, `"subtype":"initialize"`):
 		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"commands":[]}}}`+"\n", id))
@@ -126,4 +142,103 @@ func answerFakeContextUsage(variant, id string) {
 // adapter must never echo.
 func writeFakeControlError(id string) {
 	writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":%q,"error_code":"unsupported"}}`+"\n", id, fakeControlVendorText))
+}
+
+// answerFakeMCPControl answers the live MCP server controls; it reports
+// whether the line was one of them.
+func answerFakeMCPControl(variant, id, line string) bool {
+	switch {
+	case strings.Contains(line, `"subtype":"`+controlMCPStatus+`"`):
+		if variant == fakeControlRefuseConfigDir {
+			writeFakeControlError(id)
+			return true
+		}
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"servers":[{"name":"fugue-bridge","status":"connected"},{"name":"search","status":"needs-authentication"}]}}}`+"\n", id))
+	case strings.Contains(line, `"subtype":"`+controlMCPAuthenticate+`"`):
+		if variant == fakeControlRefuseConfigDir {
+			writeFakeControlError(id)
+			return true
+		}
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"authUrl":%q,"callbackExpected":true}}}`+"\n", id, fakeControlAuthURL))
+	case strings.Contains(line, `"subtype":"`+controlMCPToggle+`"`),
+		strings.Contains(line, `"subtype":"`+controlMCPReconnect+`"`),
+		strings.Contains(line, `"subtype":"`+controlMCPCallbackURL+`"`):
+		if variant == fakeControlRefuseConfigDir {
+			writeFakeControlError(id)
+		} else {
+			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{}}}`+"\n", id))
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// answerFakeTaskControl answers the queue and background task controls; it
+// reports whether the line was one of them.
+func answerFakeTaskControl(variant, id, line string) bool {
+	switch {
+	case strings.Contains(line, `"subtype":"`+controlCancelAsyncMessage+`"`):
+		if variant == fakeControlRefuseConfigDir {
+			writeFakeControlError(id)
+			return true
+		}
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"cancelled":true}}}`+"\n", id))
+	case strings.Contains(line, `"subtype":"`+controlStopTask+`"`),
+		strings.Contains(line, `"subtype":"`+controlBackgroundTasks+`"`):
+		if variant == fakeControlRefuseConfigDir {
+			writeFakeControlError(id)
+			return true
+		}
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"background":true}}}`+"\n", id))
+	default:
+		return false
+	}
+	return true
+}
+
+// runControlTurnSession plays a CLI whose turns stay running until the host
+// interrupts them: a cancel_queued interrupt is answered with a receipt and
+// then the turn ends, and the first user message is followed by one inbound
+// control_request (a permission ask, or a dialog in the dialog variant).
+func runControlTurnSession(dialog bool) {
+	scanner := bufio.NewScanner(os.Stdin)
+	asked := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		recordFakeControlStdin(line)
+		switch {
+		case strings.Contains(line, `"subtype":"initialize"`):
+			id := controlRequestID(line)
+			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"commands":[]}}}`+"\n", id))
+		case strings.Contains(line, `"type":"user"`) && !asked:
+			asked = true
+			writeFakeInboundControl(dialog)
+		case strings.Contains(line, `"subtype":"`+controlInterrupt+`"`):
+			id := controlRequestID(line)
+			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"cancelled":["uuid-queued-1"],"still_queued":[]}}}`+"\n", id))
+			writeOut(`{"type":"result","subtype":"success","is_error":false,"result":"interrupted","session_id":"uuid-fake"}` + "\n")
+		case strings.Contains(line, `"type":"control_response"`):
+			// The host's answer to an inbound request: recorded, never replied.
+		}
+	}
+	os.Exit(0)
+}
+
+// fakeControlAuthURL is the OAuth URL the authenticate fake reports; the
+// code in it is the secret the tests must never find in a log or an error.
+const fakeControlAuthURL = "https://mcp.example/oauth?code=secret-auth-code-xyz"
+
+// fakeControlCallbackURL is the URL the tests hand back to the CLI; its code
+// is a second secret with the same rule.
+const fakeControlCallbackURL = "https://callback.example/done?code=secret-callback-code-xyz"
+
+// writeFakeInboundControl sends the inbound control_request the real CLI
+// sends for a permission ask (or, in the dialog variant, for its dialog).
+func writeFakeInboundControl(dialog bool) {
+	if dialog {
+		writeOut(`{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"request_user_dialog","tool_use_id":"toolu-1","dialog":{"kind":"ask_user_question","questions":[{"question":"Which database?","options":[{"label":"Postgres"},{"label":"SQLite"}]}]}}}` + "\n")
+		return
+	}
+	writeOut(`{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]}}` + "\n")
 }

@@ -31,14 +31,15 @@ type wireInit struct {
 }
 
 // wireControlResponse is the answer frame to an adapter-sent control request
-// (vendor-runtime §5.1). Only the routing fields are decoded: the inner
-// `response` payload is vendor data the adapter reads field by field (VR-02).
+// (vendor-runtime §5.1). Only the routing fields are decoded here: the inner
+// `response` payload is vendor data the adapter reads field by field (VR-02),
+// so it travels as raw JSON until a reader picks its fields.
 type wireControlResponse struct {
 	Response struct {
-		Subtype   string             `json:"subtype"`
-		RequestID string             `json:"request_id"`
-		Error     string             `json:"error"`
-		Payload   wireControlPayload `json:"response"`
+		Subtype   string          `json:"subtype"`
+		RequestID string          `json:"request_id"`
+		Error     string          `json:"error"`
+		Payload   json.RawMessage `json:"response"`
 	} `json:"response"`
 }
 
