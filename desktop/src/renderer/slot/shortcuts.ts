@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useEffectEvent } from "react";
 
 /** Keys the frame owns. A module cannot register them; the frame handles them before any slot shortcut. */
-export const RESERVED_GLOBAL_KEYS: readonly string[] = ["mod+b", "mod+shift+n", "mod+d", "mod+shift+enter", "mod+1", "mod+2", "mod+3", "mod+4"];
+export const RESERVED_GLOBAL_KEYS: readonly string[] = ["mod+b", "mod+shift+n", "mod+shift+enter", "mod+1", "mod+2", "mod+3", "mod+4"];
 
 export function isReservedGlobalKey(keys: string): boolean {
   return RESERVED_GLOBAL_KEYS.includes(keys.toLowerCase());

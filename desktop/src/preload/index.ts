@@ -3,6 +3,7 @@
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
+import { MENU_COMMAND_CHANNEL, type MenuCommandsBridge, parseMenuCommand } from "../shared/menuCommands";
 import { normalizeWindowPlatform, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
 
 const APP_ORIGIN = "app://app";
@@ -34,9 +35,21 @@ const folderPicker: FolderPickerBridge = {
   },
 };
 
+const menuCommands: MenuCommandsBridge = {
+  onCommand: (listener) => {
+    const handler = (_event: IpcRendererEvent, payload: unknown) => {
+      const command = parseMenuCommand(payload);
+      if (command) listener(command);
+    };
+    ipcRenderer.on(MENU_COMMAND_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(MENU_COMMAND_CHANNEL, handler);
+  },
+};
+
 contextBridge.exposeInMainWorld("fugue", {
   requestPort: (): void => ipcRenderer.send("fugue:request-port"),
   windowControls,
+  menuCommands,
   ...folderPicker,
 });
 

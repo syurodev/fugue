@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { CONTENT_SECURITY_POLICY, mimeOf } from "../src/main/appProtocol";
 
 const DESKTOP_DIR = fs.existsSync(path.join(process.cwd(), "out", "renderer")) ? process.cwd() : path.resolve(process.cwd(), "desktop");
@@ -39,6 +39,13 @@ function startRendererServer(): Promise<{ url: string; close: () => Promise<void
       });
     });
   });
+}
+
+async function fireWindowEvent(page: Page, type: "focus" | "blur"): Promise<void> {
+  await page.evaluate((t) => {
+    const g = globalThis as unknown as { dispatchEvent(event: unknown): boolean; Event: new (type: string) => unknown };
+    g.dispatchEvent(new g.Event(t));
+  }, type);
 }
 
 test.describe("App Frame under strict Electron CSP (FUG-142)", () => {
@@ -131,8 +138,9 @@ test.describe("App Frame under strict Electron CSP (FUG-142)", () => {
     await expect(page.getByText("Codex · Window IPC")).toBeVisible();
     await page.getByRole("button", { name: "Clear search" }).click();
 
-    // Collapse and restore sidebar.
-    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    // Collapse and restore sidebar from the title bar toggle (the sidebar header has no duplicate).
+    await expect(page.getByRole("button", { name: "Collapse sidebar" })).toHaveCount(0);
+    await page.getByTestId("app-titlebar").getByRole("button", { name: "Hide sidebar", exact: true }).click();
     await expect(page.getByTestId("app-sidebar")).toHaveCount(0);
     await page.getByTestId("app-titlebar").getByRole("button", { name: "Show sidebar", exact: true }).click();
     await expect(page.getByTestId("app-sidebar")).toBeVisible();
@@ -177,5 +185,71 @@ test.describe("App Frame under strict Electron CSP (FUG-142)", () => {
 
     await second.getByRole("button", { name: /^Arrange / }).focus();
     await expect(second).toHaveAttribute("data-slot-active", "true");
+  });
+
+  test("chrome has one New window button, no theme toggle, and platform-aware shortcut hints", async ({ page }) => {
+    await page.goto(`${server.url}/?app-frame=1&theme=light&platform=linux`, { waitUntil: "networkidle" });
+    await expect(page.getByRole("button", { name: /Switch to (light|dark) theme/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New window", exact: true })).toHaveCount(1);
+    await expect(page.getByTestId("app-titlebar").getByRole("button", { name: "New window", exact: true })).toHaveCount(1);
+    await expect(page.getByTestId("app-left-rail").getByRole("button", { name: "New window" })).toHaveCount(0);
+    await expect(page.getByTestId("app-left-rail").getByRole("button", { name: "Settings" })).toHaveCount(1);
+
+    await page.getByTestId("app-titlebar").getByRole("button", { name: "Hide sidebar", exact: true }).hover();
+    await expect(page.getByText("Ctrl+B", { exact: true })).toBeVisible();
+
+    await page.goto(`${server.url}/?app-frame=1&theme=light&platform=darwin`, { waitUntil: "networkidle" });
+    await page.getByTestId("app-titlebar").getByRole("button", { name: "Hide sidebar", exact: true }).hover();
+    await expect(page.getByText("⌘B", { exact: true })).toBeVisible();
+    await page.getByTestId("app-left-rail").getByRole("button", { name: "Settings" }).hover();
+    await expect(page.getByText("⌘,", { exact: true })).toBeVisible();
+  });
+
+  test("dims the title bar while the window is in the background", async ({ page }) => {
+    await page.goto(`${server.url}/?app-frame=1&theme=light&platform=darwin`, { waitUntil: "networkidle" });
+    const bar = page.getByTestId("app-titlebar");
+    await fireWindowEvent(page, "focus");
+    await expect(bar).toHaveAttribute("data-window-active", "true");
+    await fireWindowEvent(page, "blur");
+    await expect(bar).toHaveAttribute("data-window-active", "false");
+    await expect(bar.locator("> *").first()).toHaveCSS("opacity", "0.5");
+    await fireWindowEvent(page, "focus");
+    await expect(bar).toHaveAttribute("data-window-active", "true");
+  });
+
+  test("native menu commands run the same handlers as the in-app controls", async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = globalThis as unknown as { fugue: unknown; __menu: (command: unknown) => void };
+      w.fugue = {
+        requestPort: () => undefined,
+        menuCommands: {
+          onCommand: (listener: (command: unknown) => void) => {
+            w.__menu = listener;
+            return () => undefined;
+          },
+        },
+      };
+    });
+    await page.goto(`${server.url}/?app-frame=1&theme=light&platform=darwin`, { waitUntil: "networkidle" });
+    const send = (command: unknown) => page.evaluate((c) => (globalThis as unknown as { __menu: (c: unknown) => void }).__menu(c), command);
+
+    await send({ type: "toggle-sidebar" });
+    await expect(page.getByTestId("app-sidebar")).toHaveCount(0);
+    await send({ type: "toggle-sidebar" });
+    await expect(page.getByTestId("app-sidebar")).toBeVisible();
+
+    await send({ type: "layout-preset", preset: "1-up" });
+    await expect(page.getByTestId("slot-grid")).toHaveAttribute("data-preset", "1-up");
+    await send({ type: "layout-preset", preset: "2x2" });
+    await expect(page.getByTestId("slot-grid")).toHaveAttribute("data-preset", "2x2");
+
+    await send({ type: "close-slot" });
+    await expect(page.getByTestId("slot-grid")).not.toHaveAttribute("data-preset", "2x2");
+
+    await send({ type: "new-session" });
+    await expect(page.getByTestId("slot-grid").getByText("New session").first()).toBeVisible();
+
+    await send({ type: "open-settings" });
+    await expect(page.getByTestId("app-left-rail").getByRole("button", { name: "Settings" })).toHaveAttribute("aria-pressed", "true");
   });
 });

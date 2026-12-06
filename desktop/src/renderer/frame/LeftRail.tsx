@@ -1,16 +1,14 @@
-import { AppWindow, CircleUser, Inbox, KeyRound, ListTodo, MessageSquare, Moon, Settings, Sun } from "lucide-react";
+import { CircleUser, Inbox, KeyRound, ListTodo, MessageSquare, Settings } from "lucide-react";
 import type { ReactNode } from "react";
-import { IconButton, type ThemeMode, Tooltip } from "../../kit";
+import { IconButton, Tooltip } from "../../kit";
+import { useShortcutLabel } from "./platformShortcut";
 import type { RailSection } from "./types";
 
 export interface LeftRailProps {
   readonly activeSection: RailSection;
   readonly sidebarCollapsed: boolean;
   readonly pendingInboxCount: number;
-  readonly theme: ThemeMode;
   readonly onSelectSection: (section: RailSection) => void;
-  readonly onToggleTheme: () => void;
-  readonly onNewWindow: () => void;
 }
 
 interface RailItemSpec {
@@ -20,8 +18,8 @@ interface RailItemSpec {
   readonly badgeDot?: boolean;
 }
 
-export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, theme, onSelectSection, onToggleTheme, onNewWindow }: LeftRailProps) {
-  const isDark = theme === "dark";
+export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, onSelectSection }: LeftRailProps) {
+  const shortcut = useShortcutLabel();
 
   const topItems: RailItemSpec[] = [
     {
@@ -85,36 +83,8 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, t
         })}
       </div>
 
-      <div className="flex flex-col items-center gap-xs">
-        <Tooltip content="New window" shortcut="⌘⇧N" side="right">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            focusWash
-            label="New window"
-            onClick={onNewWindow}
-            icon={<AppWindow className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
-          />
-        </Tooltip>
-
-        <Tooltip content={isDark ? "Switch to light theme" : "Switch to dark theme"} shortcut="⌘D" side="right">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            focusWash
-            label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-            onClick={onToggleTheme}
-            icon={
-              isDark ? (
-                <Sun className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />
-              ) : (
-                <Moon className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />
-              )
-            }
-          />
-        </Tooltip>
-
-        <Tooltip content="Settings" shortcut="⌘," side="right">
+      <div className="flex flex-col items-center">
+        <Tooltip content="Settings" shortcut={shortcut({ mod: true, key: "," })} side="right">
           <IconButton
             size="sm"
             variant="ghost"

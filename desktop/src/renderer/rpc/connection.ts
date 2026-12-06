@@ -3,6 +3,7 @@
 // UI code builds its clients on.
 import type { Transport } from "@connectrpc/connect";
 import type { FolderPickerBridge } from "../../shared/folderPicker";
+import type { MenuCommandsBridge } from "../../shared/menuCommands";
 import type { WindowControlsBridge } from "../../shared/windowControls";
 import { WorkerLink } from "./link";
 import { createWorkerTransport } from "./transport";
@@ -13,6 +14,7 @@ export interface FugueBridge extends Partial<FolderPickerBridge> {
   /** Asks the main process for a new hostlink port; it arrives as a window message. */
   requestPort(): void;
   readonly windowControls?: WindowControlsBridge;
+  readonly menuCommands?: MenuCommandsBridge;
 }
 
 declare global {

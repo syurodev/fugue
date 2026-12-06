@@ -1,6 +1,7 @@
 import { AppWindow, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Ellipsis, Grid2x2, Maximize2, Minimize2, Rows2, Square, Star, X } from "lucide-react";
 import { IconButton, Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, Tooltip } from "../../kit";
 import type { SlotPane } from "../slot";
+import { useShortcutLabel } from "./platformShortcut";
 import { canMoveSlot, type SlotGridAction } from "./slotGridModel";
 import type { SlotGridState, SlotPreset } from "./types";
 
@@ -17,6 +18,7 @@ export interface SlotHeaderActionsProps {
 
 /** The frame-owned buttons on every slot header: split, maximize, arrange menu, close. */
 export function SlotHeaderActions({ pane, isMain, isMaximized, slotCount, state, preset, dispatch, onNewWindow }: SlotHeaderActionsProps) {
+  const shortcut = useShortcutLabel();
   const canMoveLeft = canMoveSlot(state, pane.id, "left");
   const canMoveRight = canMoveSlot(state, pane.id, "right");
   const canMoveUp = canMoveSlot(state, pane.id, "up");
@@ -36,7 +38,7 @@ export function SlotHeaderActions({ pane, isMain, isMaximized, slotCount, state,
         />
       </Tooltip>
 
-      <Tooltip content={isMaximized ? "Restore grid" : "Maximize slot"} shortcut="⌘⇧↵" side="bottom">
+      <Tooltip content={isMaximized ? "Restore grid" : "Maximize slot"} shortcut={shortcut({ mod: true, shift: true, key: "Enter" })} side="bottom">
         <IconButton
           size="xs"
           variant="ghost"
@@ -103,7 +105,7 @@ export function SlotHeaderActions({ pane, isMain, isMaximized, slotCount, state,
         <MenuSeparator />
 
         <MenuItem
-          shortcut="⌘⇧↵"
+          shortcut={shortcut({ mod: true, shift: true, key: "Enter" })}
           icon={
             isMaximized ? (
               <Minimize2 className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />

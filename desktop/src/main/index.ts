@@ -3,9 +3,11 @@
 // host data never passes through it.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
 import { FOLDER_PICKER_CHANNEL } from "../shared/folderPicker";
+import { MENU_COMMAND_CHANNEL } from "../shared/menuCommands";
+import { buildMenuTemplate } from "./appMenu";
 import { APP_SCHEME, CONTENT_SECURITY_POLICY, mimeOf, resolveAppFile } from "./appProtocol";
 import { BackgroundController, isBackgroundEnabled, setBackgroundEnabled, tryAcquireBackgroundLock } from "./background";
 import { CloseGuard } from "./closeGuard";
@@ -143,6 +145,22 @@ function openWindow(): void {
   windowManager.openWindow(BrowserWindow.getFocusedWindow() ?? undefined);
 }
 
+function installAppMenu(): void {
+  const template = buildMenuTemplate({
+    platform: process.platform,
+    appName: "Fugue",
+    // Only a managed window with a live renderer receives commands.
+    dispatch: (command) => {
+      const win = BrowserWindow.getFocusedWindow();
+      if (!win || win.isDestroyed() || !windowManager.getWindow(win.id)) return;
+      win.webContents.send(MENU_COMMAND_CHANNEL, command);
+    },
+    newWindow: openWindow,
+    showAbout: () => app.showAboutPanel(),
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 async function handleCliArgs(): Promise<"exit" | "continue"> {
   const args = process.argv.slice(1);
   if (args.includes("--background-off")) {
@@ -173,6 +191,7 @@ void app.whenReady().then(async () => {
   serveApp();
   hardenSession(session.defaultSession);
   wireIpc();
+  installAppMenu();
   void lifecycle.ensureHost().catch(() => undefined);
   void backgroundController.start();
   openWindow();

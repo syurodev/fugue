@@ -10,6 +10,11 @@
   -webkit-app-region: no-drag;
 }
 
+/* A window in the background dims its title bar so the key window reads at a glance (macOS HIG). */
+[data-testid="app-titlebar"][data-window-active="false"] > * {
+  opacity: var(--opacity-disabled);
+}
+
 .slot-dragging {
   z-index: var(--layer-sticky);
   box-shadow: var(--shadow-float);
