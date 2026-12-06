@@ -39,7 +39,7 @@ export function EmptySlot(_props: SlotProps) {
           size="sm"
           variant="secondary"
           icon={<ListTodo className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-          onClick={() => actions.openInThisSlot({ kind: "tasks", title: "Workitems & Tasks", subtitle: "Gate E1 queue" })}
+          onClick={() => actions.openInThisSlot({ kind: "tasks", title: "Teams", subtitle: "Gate E1 queue" })}
         >
           Tasks
         </Button>

@@ -41,6 +41,7 @@ import {
   type VendorSession,
   VendorSessionSchema,
 } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { GetWorkItemResponseSchema, ListWorkItemsResponseSchema, WorkItemPRReaderState, WorkItemService } from "../../gen/fugue/workitems/v1/workitems_pb";
 import { GetWorkspaceResponseSchema, ListWorkspacesResponseSchema, WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { createHostData, type HostData } from "../data";
 import { HostConnectionManager } from "../rpc/hostConnection";
@@ -61,6 +62,8 @@ export interface PreviewScenario {
   readonly workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
   /** Handlers added to the app state service, for example the preferences. */
   readonly appstate?: Partial<ServiceImpl<typeof AppStateService>>;
+  /** The task hub's answers (fugue.workitems.v1); the default answers with an empty list. */
+  readonly workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
 }
 
 class Channel {
@@ -358,6 +361,21 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
           },
         },
         scenario.appstate,
+      ),
+    );
+    service(
+      WorkItemService,
+      merged(
+        {
+          listWorkItems: () =>
+            create(ListWorkItemsResponseSchema, {
+              items: [],
+              prReaderState: WorkItemPRReaderState.WORK_ITEM_PR_READER_STATE_OK,
+              prReaderHint: "",
+            }),
+          getWorkItem: () => create(GetWorkItemResponseSchema, { prReaderState: WorkItemPRReaderState.WORK_ITEM_PR_READER_STATE_OK, prReaderHint: "" }),
+        },
+        scenario.workitems,
       ),
     );
     service(

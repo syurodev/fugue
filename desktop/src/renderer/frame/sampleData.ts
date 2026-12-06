@@ -99,7 +99,7 @@ export const SAMPLE_FILL_PANES: readonly NewPaneInput[] = [
   },
   {
     kind: "tasks",
-    title: "Workitems & Tasks",
+    title: "Teams",
     subtitle: "Gate E1 queue",
   },
   {

@@ -35,4 +35,8 @@ export const queryKeys = {
   teamDiff: (id: string, task: string) => ["teams", "diff", id, task] as const,
   /** The prefix of every team read. */
   teamsAll: ["teams"] as const,
+  workitems: ["workitems", "list"] as const,
+  workitem: (id: string) => ["workitems", "one", id] as const,
+  /** The prefix of every work item read. */
+  workitemsAll: ["workitems"] as const,
 };

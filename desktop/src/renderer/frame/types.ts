@@ -1,6 +1,6 @@
 import type { SlotPane } from "../slot";
 
-export type RailSection = "sessions" | "inbox" | "tasks" | "accounts" | "vault" | "settings";
+export type RailSection = "sessions" | "workitems" | "inbox" | "tasks" | "accounts" | "vault" | "settings";
 
 export type SessionStatus = "ready" | "running" | "needs_approval" | "waiting" | "failed";
 

@@ -1,7 +1,7 @@
 import { Field as BaseField } from "@base-ui/react/field";
 import { Input as BaseInput } from "@base-ui/react/input";
 import { Eye, EyeOff, Search, X } from "lucide-react";
-import { type ClipboardEvent, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode, useState } from "react";
+import { type ClipboardEvent, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode, type Ref, useState } from "react";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
 
@@ -79,6 +79,8 @@ export interface TextFieldProps {
   id?: string;
   ariaLabel?: string;
   className?: string;
+  /** Focus handle on the inner input, as when a shortcut focuses the search field. */
+  ref?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -109,6 +111,7 @@ export function TextField({
   id,
   ariaLabel,
   className,
+  ref,
 }: TextFieldProps) {
   const [internalValue, setInternalValue] = useState(defaultValue ?? "");
   const [revealed, setRevealed] = useState(false);
@@ -172,6 +175,7 @@ export function TextField({
         {leadingIcon ? <span className="inline-flex shrink-0 items-center text-icon-muted">{leadingIcon}</span> : null}
 
         <BaseInput
+          ref={ref}
           id={id}
           name={name}
           type={inputType}

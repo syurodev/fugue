@@ -14,7 +14,7 @@ export const LAYOUT_SCHEMA_VERSION = 1;
 
 const MAX_COLUMNS = 3;
 const MAX_ROWS = 2;
-const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "accounts", "vault", "settings", "empty"]);
+const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "workitems", "accounts", "vault", "settings", "empty"]);
 
 interface SlotDoc {
   readonly kind: SlotKind;
@@ -40,7 +40,8 @@ export interface LayoutDocument {
 export const SLOT_KIND_TITLES: Readonly<Record<SlotKind, string>> = {
   session: "Session",
   inbox: "Approvals Inbox",
-  tasks: "Workitems & Tasks",
+  tasks: "Teams",
+  workitems: "Tasks",
   accounts: "Accounts & Quota",
   vault: "Vault & Secrets",
   settings: "Settings",

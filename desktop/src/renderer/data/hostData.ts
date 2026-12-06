@@ -13,6 +13,7 @@ import { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { WorkItemService } from "../../gen/fugue/workitems/v1/workitems_pb";
 import { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import type { HostConnectionManager } from "../rpc/hostConnection";
 import { type AccountsActions, createAccountsActions } from "./accountsActions";
@@ -38,6 +39,7 @@ import {
   TOPIC_SECRETS,
   TOPIC_VAULT,
   TOPIC_VENDOR_SESSIONS,
+  TOPIC_WORKITEMS,
   TOPIC_WORKSPACES,
   teamTopic,
   transcriptDeltaTopic,
@@ -47,6 +49,7 @@ import { createTranscriptLoader, type TranscriptLoader } from "./transcriptLoade
 import { createVaultActions, type VaultActions } from "./vaultActions";
 import { invalidateSecrets, invalidateVaultStatus } from "./vaultCache";
 import { createWindowLayoutStore, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
+import { createWorkItemsActions, type WorkItemsActions } from "./workitemsActions";
 import { createWorkspaceActions, type WorkspaceActions } from "./workspaceActions";
 import { invalidatePreferences, invalidateWorkspaces, withWorkspaceInvalidation } from "./workspaceCache";
 
@@ -99,6 +102,8 @@ export interface HostData {
   readonly failure: FailureActions;
   /** Team proposals and the team board. */
   readonly teams: TeamData;
+  /** The task hub: work items, links, checklists and notes (fugue.workitems.v1). */
+  readonly workitems: WorkItemsActions;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -215,6 +220,7 @@ export function createHostData({
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   const refreshVault = () => invalidateVaultStatus(queryClient);
   const refreshSecrets = () => invalidateSecrets(queryClient);
+  const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
 
   const hooks = {
     transcriptSnapshotApplied: (session: string) => void transcripts.loadNewest(session),
@@ -226,6 +232,7 @@ export function createHostData({
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,
     secretsChanged: refreshSecrets,
+    workitemsChanged: refreshWorkItems,
     teamChannel: (team: string, change: TeamChannelChange) => {
       const live = teamStore.getState();
       if (change.kind === "snapshot") live.snapshot(team, change.lines);
@@ -252,6 +259,7 @@ export function createHostData({
     preferences,
     failure,
     teams,
+    workitems: createWorkItemsActions(createClient(WorkItemService, transport)),
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);
@@ -261,6 +269,7 @@ export function createHostData({
       manager.addTopic(TOPIC_WORKSPACES);
       manager.addTopic(TOPIC_VAULT);
       manager.addTopic(TOPIC_SECRETS);
+      manager.addTopic(TOPIC_WORKITEMS);
       const stopUpdates = manager.onTopicUpdate((update) => routeTopicUpdate(update, store, hooks));
       const stopState = manager.onStateChange((state) => {
         if (state.state !== "connected" || state.incarnationId === store.getState().incarnationId) return;
@@ -280,6 +289,7 @@ export function createHostData({
           refreshVault();
           refreshSecrets();
           refreshTeams();
+          refreshWorkItems();
         }
       });
       return () => {
@@ -292,6 +302,7 @@ export function createHostData({
         manager.removeTopic(TOPIC_WORKSPACES);
         manager.removeTopic(TOPIC_VAULT);
         manager.removeTopic(TOPIC_SECRETS);
+        manager.removeTopic(TOPIC_WORKITEMS);
       };
     },
 

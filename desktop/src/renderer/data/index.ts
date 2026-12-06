@@ -127,6 +127,7 @@ export {
 export * from "./proposalModel";
 export type { CursorStorage, ReadPositions } from "./readCursors";
 export { type RelayedCardPreview, type RelayedPreview, relayedCardPreview, relayedInputPreview } from "./relayedPreview";
+export { BLOCKED_HTTPS_URL_ERROR, isSafeHttpsUrl, openSafeHttpsUrl } from "./safeUrls";
 export * from "./teamChannelModel";
 export * from "./teamFollowUpModel";
 export * from "./teamGraphModel";
@@ -171,6 +172,48 @@ export {
 } from "./vaultActions";
 export { useDeleteSecret, usePutSecret, useStoredSecrets, useVaultLock, useVaultSetup, useVaultState, useVaultUnlock } from "./vaultHooks";
 export { claimWindow, createWindowLayoutStore, LAYOUT_SAVE_DELAY_MS, MAX_SAVED_WINDOWS, type WindowLayoutStore, type WindowLocks } from "./windowLayout";
+export {
+  type LinkInput,
+  type RootInput,
+  type StepInput,
+  WORK_ITEMS_PAGE_LIMIT,
+  type WorkItemLinkTargetKindName,
+  type WorkItemListFilter,
+  type WorkItemListResult,
+  type WorkItemsActions,
+} from "./workitemsActions";
+export {
+  useWorkItem,
+  useWorkItemDetails,
+  useWorkItems,
+  useWorkItemsRefresh,
+  useWorkItemWrite,
+  type WorkItemRead,
+  workItemFailureText,
+} from "./workitemsHooks";
+export {
+  classifyWorkItemError,
+  type PRReaderVM,
+  type SessionPlanVM,
+  type WorkItemCombinedCIVM,
+  type WorkItemDetailVM,
+  WorkItemFailure,
+  type WorkItemFailureKind,
+  type WorkItemKindVM,
+  type WorkItemLinkSourceVM,
+  type WorkItemLinkStateVM,
+  type WorkItemLinkTargetKindVM,
+  type WorkItemLinkVM,
+  type WorkItemListViewVM,
+  type WorkItemNoteVM,
+  type WorkItemPRReaderStateVM,
+  type WorkItemPullRequestVM,
+  type WorkItemSnapshotSourceVM,
+  type WorkItemSnapshotVM,
+  type WorkItemStatusCategoryVM,
+  type WorkItemStepVM,
+  type WorkItemSummaryVM,
+} from "./workitemsTypes";
 export type {
   ConfigPatchInput,
   ConfigPatchValue,

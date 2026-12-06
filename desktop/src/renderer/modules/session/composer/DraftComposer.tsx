@@ -49,7 +49,8 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   const probes = useVendorProbes();
   const [overrides, setOverrides] = useState<Partial<DraftChoice>>(() => seedOverrides(seed));
   const [menuOpen, setMenuOpen] = useState(false);
-  const [text, setText] = useState("");
+  // A seeded prompt (a work item's key) lands in the input once; editing clears it for good.
+  const [text, setText] = useState(() => seed?.prompt ?? "");
   const send = useDraftSend();
 
   const workspaceId = overrides.workspaceId ?? lockedWorkspaceId ?? workspaces.data?.[0]?.id ?? "";
