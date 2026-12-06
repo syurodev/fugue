@@ -1,5 +1,5 @@
 import { AppWindow, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Ellipsis, Grid2x2, Maximize2, Minimize2, Rows2, Square, Star, X } from "lucide-react";
-import { IconButton, Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, Tooltip } from "../../kit";
+import { IconButton, Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, MORPH_ICONS, MorphingIcon, Tooltip } from "../../kit";
 import type { SlotPane } from "../slot";
 import { useShortcutLabel } from "./platformShortcut";
 import { canMoveSlot, type SlotGridAction } from "./slotGridModel";
@@ -48,13 +48,7 @@ export function SlotHeaderActions({ pane, isMain, isMaximized, slotCount, state,
             e.stopPropagation();
             dispatch({ type: "toggle_maximize", slotId: pane.id });
           }}
-          icon={
-            isMaximized ? (
-              <Minimize2 className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />
-            ) : (
-              <Maximize2 className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />
-            )
-          }
+          icon={<MorphingIcon icon={isMaximized ? MORPH_ICONS.minimize2 : MORPH_ICONS.maximize2} className="size-[var(--icon-sm)] text-icon-muted" />}
         />
       </Tooltip>
 

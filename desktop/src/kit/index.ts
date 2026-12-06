@@ -43,6 +43,7 @@ export {
   MenuSubmenu,
   type MenuSubmenuProps,
 } from "./Menu";
+export { MORPH_ICONS, MorphingIcon, type MorphingIconProps } from "./MorphingIcon";
 export { Message, MessageAvatar, MessageContent, MessageFooter, MessageGroup, MessageHeader } from "./message";
 export { Popover, PopoverClose, type PopoverProps } from "./Popover";
 export {
