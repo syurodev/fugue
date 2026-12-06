@@ -1,6 +1,6 @@
 import { AlertCircle, ChevronDown, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Badge, Button, CodeBlock, LONG_BLOCK_LINES, Tabs, TabsList, TabsPanel, TabsTab } from "../../../../../kit";
+import { Badge, Button, CodeBlock, LONG_BLOCK_LINES, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "../../../../../kit";
 import { type McpErrorPayload, parseJsonPayload, parseMcpErrorPayload } from "./parsers";
 import type { ToolResultContext, ToolResultRenderer } from "./types";
 
@@ -24,7 +24,7 @@ export function McpErrorView({ error, rawText, title }: McpErrorViewProps) {
 
   return (
     <div role="alert" className="flex min-w-0 flex-col gap-sm rounded-lg border border-status-danger/30 bg-surface-base p-md">
-      <Tabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "details")} variant="mode">
+      <ShadcnTabs value={mode} onValueChange={(next) => setMode(next === "raw" ? "raw" : "details")} className="gap-0">
         <div className="flex flex-wrap items-center justify-between gap-sm">
           <div className="flex min-w-0 flex-wrap items-center gap-sm">
             <AlertCircle className="size-[var(--icon-sm)] shrink-0 text-status-danger" strokeWidth={1.5} aria-hidden />
@@ -39,13 +39,17 @@ export function McpErrorView({ error, rawText, title }: McpErrorViewProps) {
             ) : null}
           </div>
 
-          <TabsList>
-            <TabsTab value="details">Details</TabsTab>
-            <TabsTab value="raw">Raw</TabsTab>
-          </TabsList>
+          <ShadcnTabsList className="h-7">
+            <ShadcnTabsTrigger value="details" className="px-2 text-xs">
+              Details
+            </ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="raw" className="px-2 text-xs">
+              Raw
+            </ShadcnTabsTrigger>
+          </ShadcnTabsList>
         </div>
 
-        <TabsPanel value="details" className="pt-sm">
+        <ShadcnTabsContent value="details" className="pt-sm">
           <div className="flex flex-col gap-sm">
             <div className="rounded-md bg-tone-danger-bg px-md py-sm text-body text-tone-danger-fg">{error.message}</div>
 
@@ -80,9 +84,9 @@ export function McpErrorView({ error, rawText, title }: McpErrorViewProps) {
               </div>
             ) : null}
           </div>
-        </TabsPanel>
+        </ShadcnTabsContent>
 
-        <TabsPanel value="raw" className="pt-sm">
+        <ShadcnTabsContent value="raw" className="pt-sm">
           <CodeBlock
             filename={title ?? "error"}
             language={rawIsJson ? "json" : "text"}
@@ -90,8 +94,8 @@ export function McpErrorView({ error, rawText, title }: McpErrorViewProps) {
             showLineNumbers={false}
             maxLines={LONG_BLOCK_LINES}
           />
-        </TabsPanel>
-      </Tabs>
+        </ShadcnTabsContent>
+      </ShadcnTabs>
     </div>
   );
 }

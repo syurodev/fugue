@@ -2,7 +2,7 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "./cn";
 
-// shadcn base-nova `tabs` with the kit's `cn`. It sits beside `Tabs.tsx`, which keeps the document and mode variants other screens use.
+// shadcn base-nova `tabs` with the kit's `cn`.
 function ShadcnTabs({ className, orientation = "horizontal", ...props }: TabsPrimitive.Root.Props) {
   return (
     <TabsPrimitive.Root

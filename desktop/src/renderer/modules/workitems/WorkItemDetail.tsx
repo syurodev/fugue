@@ -15,11 +15,11 @@ import {
   MenuItem,
   Progress,
   Separator,
+  ShadcnTabs,
+  ShadcnTabsContent,
+  ShadcnTabsList,
+  ShadcnTabsTrigger,
   SlotContainer,
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
   TextField,
 } from "../../../kit";
 import { openSafeHttpsUrl, useVendorSessions, useWorkItem, useWorkItemWrite, type WorkItemDetailVM, workItemFailureText } from "../../data";
@@ -201,28 +201,30 @@ function DetailBody({
           ) : null}
         </div>
       </div>
-      <Tabs value={tab} onValueChange={(value) => isDetailTab(value) && onTab(value)} className="flex min-h-0 flex-1 flex-col">
-        <TabsList className="px-md">
-          <TabsTab value="overview">{TAB_LABELS.overview}</TabsTab>
-          <TabsTab value="checklist" dirty={false}>
-            {TAB_LABELS.checklist}
-          </TabsTab>
-          <TabsTab value="note">{TAB_LABELS.note}</TabsTab>
-          <TabsTab value="activity">{TAB_LABELS.activity}</TabsTab>
-        </TabsList>
-        <TabsPanel value="overview" className="min-h-0 flex-1 overflow-hidden">
+      <ShadcnTabs
+        value={tab}
+        onValueChange={(value) => typeof value === "string" && isDetailTab(value) && onTab(value)}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
+        <ShadcnTabsList variant="line" className="px-md">
+          <ShadcnTabsTrigger value="overview">{TAB_LABELS.overview}</ShadcnTabsTrigger>
+          <ShadcnTabsTrigger value="checklist">{TAB_LABELS.checklist}</ShadcnTabsTrigger>
+          <ShadcnTabsTrigger value="note">{TAB_LABELS.note}</ShadcnTabsTrigger>
+          <ShadcnTabsTrigger value="activity">{TAB_LABELS.activity}</ShadcnTabsTrigger>
+        </ShadcnTabsList>
+        <ShadcnTabsContent value="overview" className="min-h-0 flex-1 overflow-hidden pt-lg">
           <OverviewTab item={item} running={running} />
-        </TabsPanel>
-        <TabsPanel value="checklist" className="min-h-0 flex-1 overflow-hidden">
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="checklist" className="min-h-0 flex-1 overflow-hidden pt-lg">
           <ChecklistTab item={item} />
-        </TabsPanel>
-        <TabsPanel value="note" className="min-h-0 flex-1 overflow-hidden">
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="note" className="min-h-0 flex-1 overflow-hidden pt-lg">
           <NoteTab item={item} />
-        </TabsPanel>
-        <TabsPanel value="activity" className="min-h-0 flex-1 overflow-hidden">
+        </ShadcnTabsContent>
+        <ShadcnTabsContent value="activity" className="min-h-0 flex-1 overflow-hidden pt-lg">
           <ActivityTab item={item} />
-        </TabsPanel>
-      </Tabs>
+        </ShadcnTabsContent>
+      </ShadcnTabs>
     </div>
   );
 }

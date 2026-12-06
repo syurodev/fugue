@@ -48,12 +48,12 @@ import {
   ScrollArea,
   Select,
   Separator,
+  ShadcnTabs,
+  ShadcnTabsContent,
+  ShadcnTabsList,
+  ShadcnTabsTrigger,
   STATUS_KINDS,
   Switch,
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
   TextField,
   type ThemeMode,
   Tooltip,
@@ -167,16 +167,18 @@ export function KitShowcase() {
             </div>
 
             <div className="flex items-center gap-md">
-              <Tabs value={theme} onValueChange={(next) => setTheme(next as ThemeMode)} variant="mode">
-                <TabsList>
-                  <TabsTab value="light" icon={<Sun className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}>
+              <ShadcnTabs className="gap-0" value={theme} onValueChange={(next) => setTheme(next as ThemeMode)}>
+                <ShadcnTabsList>
+                  <ShadcnTabsTrigger value="light">
+                    <Sun className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
                     Light
-                  </TabsTab>
-                  <TabsTab value="dark" icon={<Moon className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}>
+                  </ShadcnTabsTrigger>
+                  <ShadcnTabsTrigger value="dark">
+                    <Moon className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
                     Dark
-                  </TabsTab>
-                </TabsList>
-              </Tabs>
+                  </ShadcnTabsTrigger>
+                </ShadcnTabsList>
+              </ShadcnTabs>
             </div>
           </header>
 
@@ -411,35 +413,37 @@ export function KitShowcase() {
           <Section title="Tabs, Overlays & ScrollArea" subtitle="Document & mode tabs, anchored Menu/Popover, Modal Dialog, and fading ScrollArea.">
             <div className="grid grid-cols-1 gap-xl lg:grid-cols-2">
               <div className="flex flex-col gap-lg">
-                <Tabs value={docTab} onValueChange={setDocTab} variant="document">
-                  <TabsList>
-                    <TabsTab value="overview">Overview</TabsTab>
-                    <TabsTab value="tokens" dirty>
+                <ShadcnTabs value={docTab} onValueChange={(next) => typeof next === "string" && setDocTab(next)} className="gap-0">
+                  <ShadcnTabsList variant="line">
+                    <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
+                    <ShadcnTabsTrigger value="tokens">
                       Tokens
-                    </TabsTab>
-                    <TabsTab value="history" disabled>
+                      <span aria-hidden="true" title="Unsaved changes" className="size-[var(--space-sm)] rounded-full bg-status-info" />
+                      <span className="sr-only">(unsaved)</span>
+                    </ShadcnTabsTrigger>
+                    <ShadcnTabsTrigger value="history" disabled>
                       History
-                    </TabsTab>
-                  </TabsList>
-                  <TabsPanel value="overview">
+                    </ShadcnTabsTrigger>
+                  </ShadcnTabsList>
+                  <ShadcnTabsContent value="overview" className="pt-lg">
                     <p className="text-body text-fg-muted">Document tabs support icons, dirty indicators, disabled tabs, and keyboard arrow navigation.</p>
-                  </TabsPanel>
-                  <TabsPanel value="tokens">
+                  </ShadcnTabsContent>
+                  <ShadcnTabsContent value="tokens" className="pt-lg">
                     <p className="text-body text-fg-muted">All color and dimension tokens resolve from CSS custom properties.</p>
-                  </TabsPanel>
-                  <TabsPanel value="history">
+                  </ShadcnTabsContent>
+                  <ShadcnTabsContent value="history" className="pt-lg">
                     <p className="text-body text-fg-muted">Disabled panel.</p>
-                  </TabsPanel>
-                </Tabs>
+                  </ShadcnTabsContent>
+                </ShadcnTabs>
 
                 <div className="flex flex-wrap items-center gap-md">
-                  <Tabs value={modeTab} onValueChange={setModeTab} variant="mode">
-                    <TabsList>
-                      <TabsTab value="chat">Chat</TabsTab>
-                      <TabsTab value="diff">Diff</TabsTab>
-                      <TabsTab value="logs">Logs</TabsTab>
-                    </TabsList>
-                  </Tabs>
+                  <ShadcnTabs value={modeTab} onValueChange={(next) => typeof next === "string" && setModeTab(next)} className="gap-0">
+                    <ShadcnTabsList>
+                      <ShadcnTabsTrigger value="chat">Chat</ShadcnTabsTrigger>
+                      <ShadcnTabsTrigger value="diff">Diff</ShadcnTabsTrigger>
+                      <ShadcnTabsTrigger value="logs">Logs</ShadcnTabsTrigger>
+                    </ShadcnTabsList>
+                  </ShadcnTabs>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-md pt-xs">

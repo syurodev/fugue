@@ -1,5 +1,5 @@
 import { KeyRound } from "lucide-react";
-import { Checkbox, Select, Tabs, TabsList, TabsPanel, TabsTab, TextField } from "../../../kit";
+import { Checkbox, Select, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger, TextField } from "../../../kit";
 import type { InteractionQuestionVM } from "../../data";
 import { type SecretMetaVM, secretsForScope } from "../../data";
 import { type QuestionDraft, questionTextError } from "./inboxHelpers";
@@ -40,8 +40,8 @@ export function InboxSecretQuestion({
         <span>Secret answer</span>
       </div>
 
-      <Tabs
-        variant="mode"
+      <ShadcnTabs
+        className="gap-0"
         value={draft.secretMode}
         onValueChange={(next) => {
           const mode = next === "pick" ? "pick" : "enter";
@@ -53,16 +53,16 @@ export function InboxSecretQuestion({
           });
         }}
       >
-        <TabsList>
-          <TabsTab value="enter" disabled={busy}>
+        <ShadcnTabsList>
+          <ShadcnTabsTrigger value="enter" disabled={busy}>
             Enter value
-          </TabsTab>
-          <TabsTab value="pick" disabled={busy || !hasSavedSecrets}>
+          </ShadcnTabsTrigger>
+          <ShadcnTabsTrigger value="pick" disabled={busy || !hasSavedSecrets}>
             From Secret Store
-          </TabsTab>
-        </TabsList>
+          </ShadcnTabsTrigger>
+        </ShadcnTabsList>
 
-        <TabsPanel value="enter" className="flex flex-col gap-md pt-md">
+        <ShadcnTabsContent value="enter" className="flex flex-col gap-md pt-md">
           <TextField
             label="Secret value"
             variant="secret"
@@ -101,26 +101,26 @@ export function InboxSecretQuestion({
 
               <div className="flex flex-col gap-xs">
                 <span className="text-label text-fg">Scope</span>
-                <Tabs
-                  variant="mode"
+                <ShadcnTabs
+                  className="gap-0"
                   value={draft.saveScopeKind}
                   onValueChange={(next) => onChange({ ...draft, saveScopeKind: next === "workspace" ? "workspace" : "global" })}
                 >
-                  <TabsList>
-                    <TabsTab value="global" disabled={busy}>
+                  <ShadcnTabsList>
+                    <ShadcnTabsTrigger value="global" disabled={busy}>
                       Global
-                    </TabsTab>
-                    <TabsTab value="workspace" disabled={busy || workspaceId === ""}>
+                    </ShadcnTabsTrigger>
+                    <ShadcnTabsTrigger value="workspace" disabled={busy || workspaceId === ""}>
                       Workspace
-                    </TabsTab>
-                  </TabsList>
-                </Tabs>
+                    </ShadcnTabsTrigger>
+                  </ShadcnTabsList>
+                </ShadcnTabs>
               </div>
             </div>
           ) : null}
-        </TabsPanel>
+        </ShadcnTabsContent>
 
-        <TabsPanel value="pick" className="pt-md">
+        <ShadcnTabsContent value="pick" className="pt-md">
           <Select
             label="Saved secret"
             placeholder="Choose a secret…"
@@ -135,8 +135,8 @@ export function InboxSecretQuestion({
             disabled={busy || !hasSavedSecrets}
             block
           />
-        </TabsPanel>
-      </Tabs>
+        </ShadcnTabsContent>
+      </ShadcnTabs>
     </div>
   );
 }

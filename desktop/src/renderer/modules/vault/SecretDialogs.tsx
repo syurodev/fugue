@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Dialog, Tabs, TabsList, TabsTab, TextField } from "../../../kit";
+import { Dialog, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, TextField } from "../../../kit";
 import { asVaultFailure, type StoredSecretVM, useDeleteSecret, usePutSecret, type VaultFailure } from "../../data";
 import { secretNameError, secretValueError, vaultFailureMessage } from "./vaultHelpers";
 
@@ -73,16 +73,16 @@ export function SecretFormDialog({ existing, workspaceId, workspaceName, onClose
           <>
             <div className="flex flex-col gap-xs">
               <span className="text-label text-fg">Scope</span>
-              <Tabs variant="mode" value={scope} onValueChange={(next) => setScope(next === "workspace" ? "workspace" : "global")}>
-                <TabsList>
-                  <TabsTab value="global" disabled={put.isPending}>
+              <ShadcnTabs className="gap-0" value={scope} onValueChange={(next) => setScope(next === "workspace" ? "workspace" : "global")}>
+                <ShadcnTabsList>
+                  <ShadcnTabsTrigger value="global" disabled={put.isPending}>
                     Global
-                  </TabsTab>
-                  <TabsTab value="workspace" disabled={put.isPending || workspaceId === ""}>
+                  </ShadcnTabsTrigger>
+                  <ShadcnTabsTrigger value="workspace" disabled={put.isPending || workspaceId === ""}>
                     {workspaceName === "" ? "Workspace" : `Workspace · ${workspaceName}`}
-                  </TabsTab>
-                </TabsList>
-              </Tabs>
+                  </ShadcnTabsTrigger>
+                </ShadcnTabsList>
+              </ShadcnTabs>
             </div>
             <TextField
               label="Name"
