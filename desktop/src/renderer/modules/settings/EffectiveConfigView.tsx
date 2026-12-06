@@ -12,7 +12,7 @@ export function EffectiveConfigView({ workspaceId }: { readonly workspaceId: str
   return (
     <ul className="m-0 flex list-none flex-col p-0" data-part="effective-config">
       {rows.map((row) => (
-        <li key={row.key} className="flex items-baseline justify-between gap-md border-b border-border-subtle py-sm">
+        <li key={row.key} className="flex flex-wrap items-baseline justify-between gap-sm border-b border-border-subtle py-sm">
           <span className="min-w-0 truncate font-mono text-small text-fg">{row.key}</span>
           <span className="flex min-w-0 items-center gap-md">
             <span className="min-w-0 truncate font-mono text-small text-fg-muted">{row.value}</span>

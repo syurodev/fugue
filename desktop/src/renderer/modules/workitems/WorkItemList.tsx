@@ -172,7 +172,7 @@ export function WorkItemList(_props: SlotProps) {
       }}
     >
       <div className="flex min-h-0 flex-1 flex-col" data-part="workitems-list">
-        <div className="flex items-center gap-sm border-b border-border-subtle px-md py-xs" data-testid="workitems-toolbar">
+        <div className="flex flex-wrap items-center gap-sm border-b border-border-subtle px-md py-xs" data-testid="workitems-toolbar">
           <TextField
             ref={searchRef}
             variant="search"
@@ -180,7 +180,7 @@ export function WorkItemList(_props: SlotProps) {
             placeholder="Filter work items..."
             value={query}
             onValueChange={setQuery}
-            className="max-w-72 min-w-0 flex-1"
+            className="max-w-72 min-w-[120px] flex-1"
           />
           <DisplayMenu grouping={display.grouping} columns={display.columns} onGrouping={setGrouping} onColumn={setColumn} />
           <Tooltip content="Refresh from Jira and GitHub">

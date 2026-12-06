@@ -76,10 +76,10 @@ for (const mode of ["light", "dark"] as const) {
     await long.getByRole("button", { name: "Wrap lines" }).click();
     await expect(content).toHaveAttribute("data-wrap", "true");
 
-    // Hover actions: hidden until the message is hovered, copy gives the markdown.
+    // Copy button: resting at subtle opacity without leaving a blank gap, brightening on hover.
     const assistant = page.locator('[data-part="assistant-message"]').first();
     const bar = assistant.locator('[data-part="message-actions-bar"]');
-    await expect(bar).toHaveCSS("opacity", "0");
+    await expect(bar).toHaveCSS("opacity", "0.6");
     await assistant.hover();
     await expect(bar).toHaveCSS("opacity", "1");
     await assistant.getByRole("button", { name: "Copy markdown" }).click();

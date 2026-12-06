@@ -92,12 +92,12 @@ export function PanelCard({ title, description, actions, children, className }: 
   return (
     <section data-part="panel-card" className={cn("flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-base p-4", className)}>
       {title || description || actions ? (
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-[min(160px,100%)] flex-1 flex-col gap-0.5">
             {title ? <div className="text-label text-fg">{title}</div> : null}
             {description ? <div className="text-small text-fg-muted">{description}</div> : null}
           </div>
-          {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+          {actions ? <div className="flex shrink-0 flex-wrap items-center gap-1">{actions}</div> : null}
         </div>
       ) : null}
       {children}
@@ -253,7 +253,7 @@ export function SlotContainer({
       </header>
 
       {banner ? (
-        <div data-part="slot-banner" className="shrink-0 px-4 pt-3 pb-3">
+        <div data-part="slot-banner" className={cn("min-h-0 max-h-[45%] overflow-y-auto", overlay ? "shrink" : "shrink-0", "px-4 pt-3 pb-3")}>
           {banner}
         </div>
       ) : null}
@@ -261,7 +261,14 @@ export function SlotContainer({
       <div
         data-part="slot-body"
         className={cn("flex min-h-0 min-w-0 flex-1 flex-col", overlay && "relative")}
-        style={overlay ? ({ [SLOT_FOOTER_HEIGHT_VAR]: `${footerHeight}px` } as CSSProperties) : undefined}
+        style={
+          overlay
+            ? ({
+                [SLOT_FOOTER_HEIGHT_VAR]: `${footerHeight}px`,
+                ...(footerHeight > 0 ? { minHeight: `${footerHeight}px` } : {}),
+              } as CSSProperties)
+            : undefined
+        }
       >
         <SlotFooterHeightContext value={overlay ? footerHeight : 0}>{renderStateBody()}</SlotFooterHeightContext>
         {overlay ? (

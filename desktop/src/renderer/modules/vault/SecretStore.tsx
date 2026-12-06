@@ -55,16 +55,16 @@ export function SecretStore({ phase, secrets, workspaceId, workspaceName, mutabl
               <h3 className="text-label text-fg-muted">{group.title}</h3>
               {group.secrets.length === 0 ? <p className="text-small text-fg-muted">No secrets in this scope.</p> : null}
               {group.secrets.map((secret) => (
-                <div key={secret.secretId} data-part="secret-row" className="flex items-center justify-between gap-md py-xs">
-                  <div className="flex min-w-0 flex-col">
-                    <div className="flex items-center gap-sm">
+                <div key={secret.secretId} data-part="secret-row" className="flex flex-wrap items-center justify-between gap-sm py-xs">
+                  <div className="flex min-w-[min(160px,100%)] flex-1 flex-col">
+                    <div className="flex flex-wrap items-center gap-sm">
                       <span className="truncate text-code-small font-mono text-fg">{secret.name}</span>
                       <Badge>{secret.scopeKind === "workspace" ? "Workspace" : "Global"}</Badge>
                     </div>
                     {secret.description ? <span className="truncate text-small text-fg-muted">{secret.description}</span> : null}
                     <span className="text-caption text-fg-muted">Updated {formatUpdated(secret.updatedAtMs)}</span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-xs">
+                  <div className="flex shrink-0 flex-wrap items-center gap-xs">
                     <Button size="xs" variant="bordered" disabled={!mutable} onClick={() => setDialog({ kind: "form", existing: secret })}>
                       Replace
                     </Button>

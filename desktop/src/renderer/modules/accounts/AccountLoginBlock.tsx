@@ -64,15 +64,15 @@ export function AccountLoginBlock({ vendor, login, onSubmitCode, onDismiss, onOp
     <div data-part="account-login-block" data-login-state={login.state} className="flex flex-col gap-sm pt-xs">
       <Separator orientation="horizontal" />
 
-      <div className="flex items-center justify-between gap-sm pt-xs">
-        <div className="flex min-w-0 flex-1 items-center gap-sm">
+      <div className="flex flex-wrap items-center justify-between gap-sm pt-xs">
+        <div className="flex min-w-[min(160px,100%)] flex-1 flex-wrap items-center gap-sm">
           <Badge variant={presentation.badgeVariant} status={presentation.badgeStatus}>
             {presentation.badgeText}
           </Badge>
-          <span className="text-small text-fg">{presentation.summary}</span>
+          <span className="min-w-0 text-small text-fg">{presentation.summary}</span>
         </div>
         {!active ? (
-          <Button variant="ghost" size="sm" onClick={() => onDismiss(vendor)}>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => onDismiss(vendor)}>
             Dismiss
           </Button>
         ) : null}
@@ -85,8 +85,8 @@ export function AccountLoginBlock({ vendor, login, onSubmitCode, onDismiss, onOp
       {active && acceptsCode ? (
         <div data-part="login-code-controls" className="flex flex-col gap-xs pt-xxs">
           <p className="text-small text-fg">{loginCodeGuidance(vendor)}</p>
-          <div className="flex items-start gap-sm">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start gap-sm">
+            <div className="min-w-[min(160px,100%)] flex-1">
               <TextField
                 variant="secret"
                 noReveal

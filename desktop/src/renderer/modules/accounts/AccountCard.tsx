@@ -64,7 +64,7 @@ export function AccountCard({
     <PanelCard className="gap-md">
       <div data-part="account-card" data-vendor={account.vendor} className="flex flex-col gap-md">
         <div data-part="account-card-header" className="flex flex-wrap items-center justify-between gap-sm">
-          <div className="flex min-w-0 items-center gap-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-sm">
             <h3 data-part="account-vendor-title" className="text-title text-fg">
               {vendorDisplayName(account.vendor)}
             </h3>
@@ -78,7 +78,7 @@ export function AccountCard({
             </Badge>
           </div>
 
-          <div className="flex shrink-0 items-center gap-md">
+          <div className="flex shrink-0 flex-wrap items-center gap-md">
             {checked ? (
               <span data-part="account-checked-age" className="text-small text-fg-muted">
                 {checked}
