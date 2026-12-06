@@ -75,7 +75,7 @@ func (h *followUpHarness) accept(t *testing.T, taskID string) {
 	task := mustTask(t, ctx, h, taskID)
 	for i, ev := range []*vendorstore.AppendTeamEventInput{
 		{EventType: vendorstore.EventTaskReported},
-		{EventType: vendorstore.EventTaskCheckCompleted, Outcome: "passed"},
+		{EventType: vendorstore.EventTaskCheckCompleted, Outcome: testChecksPassed},
 		{EventType: vendorstore.EventTaskReviewed, Outcome: "complete_no_diff"},
 	} {
 		ev.TaskID, ev.EventID = taskID, taskID+"-accept-"+string(rune('a'+i))

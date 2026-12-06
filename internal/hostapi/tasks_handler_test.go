@@ -81,6 +81,25 @@ func assertSessionDeniedTeamRPCs(t *testing.T, sessionTasks tasksv1connect.TaskS
 	if !errors.Is(deniedFollowUp, ErrSessionPrincipalDenied) && connect.CodeOf(deniedFollowUp) != connect.CodePermissionDenied {
 		t.Fatalf("session principal FollowUpTask err = %v, want permission_denied", deniedFollowUp)
 	}
+	assertSessionDeniedTaskControls(t, sessionTasks)
+}
+
+// assertSessionDeniedTaskControls denies the FUG-28 stop/restart controls to a
+// session principal (§5.3: vendor sessions never control team tasks).
+func assertSessionDeniedTaskControls(t *testing.T, sessionTasks tasksv1connect.TaskServiceClient) {
+	t.Helper()
+	_, deniedStop := sessionTasks.StopTask(t.Context(), connect.NewRequest(&tasksv1.StopTaskRequest{
+		CommandId: "stop-1", TeamId: testTasksTeamID, TaskId: testTasksTaskID, ExpectedRevision: 1,
+	}))
+	if !errors.Is(deniedStop, ErrSessionPrincipalDenied) && connect.CodeOf(deniedStop) != connect.CodePermissionDenied {
+		t.Fatalf("session principal StopTask err = %v, want permission_denied", deniedStop)
+	}
+	_, deniedRestart := sessionTasks.RestartTask(t.Context(), connect.NewRequest(&tasksv1.RestartTaskRequest{
+		CommandId: "restart-1", TeamId: testTasksTeamID, TaskId: testTasksTaskID, ExpectedRevision: 1,
+	}))
+	if !errors.Is(deniedRestart, ErrSessionPrincipalDenied) && connect.CodeOf(deniedRestart) != connect.CodePermissionDenied {
+		t.Fatalf("session principal RestartTask err = %v, want permission_denied", deniedRestart)
+	}
 }
 
 func TestChannelHostAPIMapsLocalErrors(t *testing.T) {
@@ -136,5 +155,25 @@ func assertLocalTeamErrors(t *testing.T, localTasks tasksv1connect.TaskServiceCl
 	}))
 	if connect.CodeOf(followErr) != connect.CodeNotFound {
 		t.Fatalf("local FollowUpTask on missing team err = %v, want not_found", followErr)
+	}
+	// FUG-28: the stop/restart controls fail typed on a missing team and on a
+	// missing expected_revision before any state is read.
+	_, stopErr := localTasks.StopTask(t.Context(), connect.NewRequest(&tasksv1.StopTaskRequest{
+		CommandId: "stop-1", TeamId: testTasksMissingTeamID, TaskId: testTasksTaskID, ExpectedRevision: 1,
+	}))
+	if connect.CodeOf(stopErr) != connect.CodeNotFound {
+		t.Fatalf("local StopTask on missing team err = %v, want not_found", stopErr)
+	}
+	_, restartErr := localTasks.RestartTask(t.Context(), connect.NewRequest(&tasksv1.RestartTaskRequest{
+		CommandId: "restart-1", TeamId: testTasksMissingTeamID, TaskId: testTasksTaskID, ExpectedRevision: 1,
+	}))
+	if connect.CodeOf(restartErr) != connect.CodeNotFound {
+		t.Fatalf("local RestartTask on missing team err = %v, want not_found", restartErr)
+	}
+	_, noRevErr := localTasks.StopTask(t.Context(), connect.NewRequest(&tasksv1.StopTaskRequest{
+		CommandId: "stop-2", TeamId: testTasksTeamID, TaskId: testTasksTaskID,
+	}))
+	if connect.CodeOf(noRevErr) != connect.CodeInvalidArgument {
+		t.Fatalf("local StopTask without expected_revision err = %v, want invalid_argument", noRevErr)
 	}
 }

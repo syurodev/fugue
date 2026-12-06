@@ -20,6 +20,12 @@ export function failureText(failure: TeamFailure): string {
       return "This agent is no longer waiting for a decision.";
     case "task_not_done":
       return "This agent is not done, so it cannot be followed up.";
+    case "task_not_running":
+      return "This agent is not running, so there is nothing to stop.";
+    case "task_not_restartable":
+      return "Only a stopped or failed agent can be restarted.";
+    case "revision_conflict":
+      return "This team moved on while the request was in flight. Reload and try again.";
     case "busy":
       return "Another request is still running.";
     case "unavailable":

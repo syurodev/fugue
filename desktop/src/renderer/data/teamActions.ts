@@ -12,6 +12,7 @@ import type {
   PostChannelInput,
   PruneResultVM,
   RecoverDecision,
+  TaskControlInput,
   TaskNodeVM,
   TeamSummaryVM,
   TeamViewVM,
@@ -30,6 +31,10 @@ export interface TeamActions {
   recoverTask(teamId: string, taskId: string, decision: RecoverDecision, commandId: string): Promise<TaskNodeVM>;
   /** Follows up a done task with a new one under it. `commandId` makes a retry safe. */
   followUpTask(input: FollowUpInput, commandId: string): Promise<FollowUpResultVM>;
+  /** Stops one active task; the worktree and diff are kept. `commandId` makes a retry safe. */
+  stopTask(input: TaskControlInput, commandId: string): Promise<TaskNodeVM>;
+  /** Restarts a stopped or failed task as a fresh queued attempt. `commandId` makes a retry safe. */
+  restartTask(input: TaskControlInput, commandId: string): Promise<TaskNodeVM>;
   pruneWorktrees(): Promise<PruneResultVM>;
 }
 
@@ -89,6 +94,32 @@ export function createTeamActions(client: Client<typeof TaskService>): TeamActio
         });
         if (!res.task) throw classifyTeamError(new Error("empty task"));
         return { task: taskFromProto(res.task), mode: res.followUpMode, freshReason: res.freshReason };
+      }),
+
+    stopTask: (input, commandId) =>
+      guarded(async () => {
+        const res = await client.stopTask({
+          commandId,
+          teamId: input.teamId,
+          taskId: input.taskId,
+          expectedRevision: BigInt(input.expectedRevision),
+          reason: "",
+        });
+        if (!res.task) throw classifyTeamError(new Error("empty task"));
+        return taskFromProto(res.task);
+      }),
+
+    restartTask: (input, commandId) =>
+      guarded(async () => {
+        const res = await client.restartTask({
+          commandId,
+          teamId: input.teamId,
+          taskId: input.taskId,
+          expectedRevision: BigInt(input.expectedRevision),
+          reason: "",
+        });
+        if (!res.task) throw classifyTeamError(new Error("empty task"));
+        return taskFromProto(res.task);
       }),
 
     pruneWorktrees: () =>

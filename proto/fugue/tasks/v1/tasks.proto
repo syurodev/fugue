@@ -236,6 +236,43 @@ message FollowUpTaskResponse {
   string fresh_reason = 3;
 }
 
+// StopTaskRequest is a local user's stop of one active team task
+// (starting, running, asking or checking; orchestration §3.1): the task ends
+// as stopped, its vendor session is closed, and its worktree and diff are
+// kept. expected_revision is the team revision the caller last read
+// (TeamSummary.last_seq) and the write fails when the team has moved past it;
+// command_id deduplicates the call. reason is at most 512 bytes and optional.
+message StopTaskRequest {
+  string command_id = 1;
+  string team_id = 2;
+  string task_id = 3;
+  int64 expected_revision = 4;
+  string reason = 5;
+}
+
+// StopTaskResponse is the stopped task.
+message StopTaskResponse {
+  TaskNode task = 1;
+}
+
+// RestartTaskRequest is a local user's restart of one stopped or failed team
+// task: the source is superseded and a fresh attempt (<root>~r<n>, attempt
+// incremented, retry_of linked, identical sealed spec) is queued through the
+// team scheduler. expected_revision and command_id behave as in
+// StopTaskRequest; reason is at most 512 bytes and optional.
+message RestartTaskRequest {
+  string command_id = 1;
+  string team_id = 2;
+  string task_id = 3;
+  int64 expected_revision = 4;
+  string reason = 5;
+}
+
+// RestartTaskResponse is the newly queued retry attempt.
+message RestartTaskResponse {
+  TaskNode task = 1;
+}
+
 // TaskService serves the team channel, team read model, and unknown-task
 // recovery of host-api v0.17/v0.19 §5.3: local principals only — vendor
 // session and guard principals never read, post, recover, or subscribe.
@@ -251,4 +288,6 @@ service TaskService {
   rpc GetTeam(GetTeamRequest) returns (GetTeamResponse);
   rpc RecoverTask(RecoverTaskRequest) returns (RecoverTaskResponse);
   rpc FollowUpTask(FollowUpTaskRequest) returns (FollowUpTaskResponse);
+  rpc StopTask(StopTaskRequest) returns (StopTaskResponse);
+  rpc RestartTask(RestartTaskRequest) returns (RestartTaskResponse);
 }

@@ -13,6 +13,8 @@ import {
   ListTeamsResponseSchema,
   PageChannelResponseSchema,
   PostChannelMessageResponseSchema,
+  RestartTaskResponseSchema,
+  StopTaskResponseSchema,
   TaskNodeSchema,
   TaskService,
   TeamBudgetSchema,
@@ -31,7 +33,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "board" | "followup";
+type TeamScene = "proposal" | "board" | "followup" | "controls";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -55,7 +57,7 @@ const tools = (...entries: readonly (readonly [string, number])[]) => entries.ma
 const params = () => new URLSearchParams(window.location.search);
 const sceneParam = (): TeamScene => {
   const scene = params().get("scene");
-  return scene === "board" || scene === "followup" ? scene : "proposal";
+  return scene === "board" || scene === "followup" || scene === "controls" ? scene : "proposal";
 };
 const teamStateParam = () => (params().get("state") === "final_review" ? "final_review" : "active");
 const themeParam = (): ThemeMode => (params().get("theme") === "dark" ? "dark" : "light");
@@ -279,6 +281,90 @@ function followUpView() {
   });
 }
 
+/** Active work next to stopped and failed work, so the Agent Detail Stop and Restart controls have their states (FUG-28). */
+function controlsView() {
+  const lead = `${TEAM}.lead`;
+  return create(TeamViewSchema, {
+    summary: create(TeamSummarySchema, {
+      teamId: TEAM,
+      workspaceId: "ws-fugue",
+      sessionId: SESSION,
+      state: "active",
+      taskCount: 5,
+      runningCount: 2,
+      askingCount: 0,
+      failedCount: 1,
+      lastSeq: 12n,
+    }),
+    title: "Gate E1 team board",
+    tasks: [
+      node("lead", {
+        hierarchyRole: "lead",
+        catalogRole: "lead",
+        model: "claude-opus",
+        state: "running",
+        goal: "Coordinate the team",
+        elapsedMs: 754000n,
+        name: "Coordinate",
+        startedAt: ago(760),
+      }),
+      node("backend", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "backend",
+        model: "claude-sonnet",
+        state: "running",
+        goal: "Add the TaskService read model",
+        elapsedMs: 421000n,
+        lastChannelSeq: 4n,
+        name: "Read model",
+        startedAt: ago(700),
+        usage: usage(52300, 7900, 18400, 27),
+        toolCallCount: 37,
+      }),
+      node("bench", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "backend",
+        model: "claude-sonnet",
+        state: "stopped",
+        failureCode: "stopped_by_user",
+        goal: "Benchmark the tree layout",
+        elapsedMs: 88000n,
+        name: "Bench",
+        startedAt: ago(300),
+        endedAt: ago(212),
+      }),
+      node("specs", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "tester",
+        model: "claude-haiku",
+        state: "failed",
+        failureCode: "tests_failed",
+        goal: "Write the Playwright specs",
+        elapsedMs: 96000n,
+        name: "Specs",
+        startedAt: ago(200),
+        endedAt: ago(104),
+        usage: usage(41900, 2600, 0, 3),
+      }),
+      node("docs", {
+        parentTaskId: lead,
+        hierarchyRole: "member",
+        catalogRole: "writer",
+        model: "claude-haiku",
+        state: "done",
+        goal: "Update the verification register",
+        elapsedMs: 61000n,
+        name: "Register",
+        startedAt: ago(400),
+        endedAt: ago(339),
+      }),
+    ],
+  });
+}
+
 const line = (seq: number, init: Record<string, unknown>) =>
   create(ChannelLineSchema, {
     channelSeq: BigInt(seq),
@@ -337,8 +423,8 @@ export function TeamPreview() {
   const scene = sceneParam();
 
   const { hostData, manager } = useMemo(() => {
-    const view = scene === "proposal" ? proposedView() : scene === "followup" ? followUpView() : boardView();
-    const lines = scene === "board" || scene === "followup" ? boardLines() : [];
+    const view = scene === "proposal" ? proposedView() : scene === "followup" ? followUpView() : scene === "controls" ? controlsView() : boardView();
+    const lines = scene !== "proposal" ? boardLines() : [];
     const requests = scene === "proposal" ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
       service(HostService, {
@@ -396,6 +482,35 @@ export function TeamPreview() {
             task: node("docs.f2", { parentTaskId: `${TEAM}.lead`, state: "running", followUpOf: req.taskId, followUpMode: "resumed" }),
             followUpMode: "resumed",
           }),
+        // FUG-28: the fake host applies the control to the view it serves, so
+        // the refetch after the mutation shows the stopped task or the fresh
+        // queued attempt, exactly as the real host would.
+        stopTask: (req) => {
+          const target = view.tasks.find((t) => t.taskId === req.taskId);
+          if (target) {
+            target.state = "stopped";
+            target.failureCode = "stopped_by_user";
+          }
+          return create(StopTaskResponseSchema, {
+            task: target ?? node("gone", { parentTaskId: `${TEAM}.lead`, state: "stopped", failureCode: "stopped_by_user" }),
+          });
+        },
+        restartTask: (req) => {
+          const source = view.tasks.find((t) => t.taskId === req.taskId);
+          if (source) source.state = "stopped";
+          const fresh = node(`${req.taskId.split(".").pop() ?? "task"}.r1`, {
+            parentTaskId: source?.parentTaskId ?? `${TEAM}.lead`,
+            hierarchyRole: source?.hierarchyRole ?? "member",
+            catalogRole: source?.catalogRole ?? "tester",
+            model: source?.model ?? "claude-haiku",
+            state: "queued",
+            attempt: (source?.attempt ?? 1) + 1,
+            retryOf: req.taskId,
+            goal: source?.goal ?? "Restarted work",
+          });
+          view.tasks.push(fresh);
+          return create(RestartTaskResponseSchema, { task: fresh });
+        },
       });
       service(InteractionService, {
         listPending: () =>

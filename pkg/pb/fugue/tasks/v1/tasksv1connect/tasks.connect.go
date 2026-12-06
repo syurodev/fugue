@@ -50,6 +50,10 @@ const (
 	// TaskServiceFollowUpTaskProcedure is the fully-qualified name of the TaskService's FollowUpTask
 	// RPC.
 	TaskServiceFollowUpTaskProcedure = "/fugue.tasks.v1.TaskService/FollowUpTask"
+	// TaskServiceStopTaskProcedure is the fully-qualified name of the TaskService's StopTask RPC.
+	TaskServiceStopTaskProcedure = "/fugue.tasks.v1.TaskService/StopTask"
+	// TaskServiceRestartTaskProcedure is the fully-qualified name of the TaskService's RestartTask RPC.
+	TaskServiceRestartTaskProcedure = "/fugue.tasks.v1.TaskService/RestartTask"
 )
 
 // TaskServiceClient is a client for the fugue.tasks.v1.TaskService service.
@@ -61,6 +65,8 @@ type TaskServiceClient interface {
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
 	RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error)
 	FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error)
+	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
+	RestartTask(context.Context, *connect.Request[v1.RestartTaskRequest]) (*connect.Response[v1.RestartTaskResponse], error)
 }
 
 // NewTaskServiceClient constructs a client for the fugue.tasks.v1.TaskService service. By default,
@@ -116,6 +122,18 @@ func NewTaskServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(taskServiceMethods.ByName("FollowUpTask")),
 			connect.WithClientOptions(opts...),
 		),
+		stopTask: connect.NewClient[v1.StopTaskRequest, v1.StopTaskResponse](
+			httpClient,
+			baseURL+TaskServiceStopTaskProcedure,
+			connect.WithSchema(taskServiceMethods.ByName("StopTask")),
+			connect.WithClientOptions(opts...),
+		),
+		restartTask: connect.NewClient[v1.RestartTaskRequest, v1.RestartTaskResponse](
+			httpClient,
+			baseURL+TaskServiceRestartTaskProcedure,
+			connect.WithSchema(taskServiceMethods.ByName("RestartTask")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -128,6 +146,8 @@ type taskServiceClient struct {
 	getTeam            *connect.Client[v1.GetTeamRequest, v1.GetTeamResponse]
 	recoverTask        *connect.Client[v1.RecoverTaskRequest, v1.RecoverTaskResponse]
 	followUpTask       *connect.Client[v1.FollowUpTaskRequest, v1.FollowUpTaskResponse]
+	stopTask           *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
+	restartTask        *connect.Client[v1.RestartTaskRequest, v1.RestartTaskResponse]
 }
 
 // PageChannel calls fugue.tasks.v1.TaskService.PageChannel.
@@ -165,6 +185,16 @@ func (c *taskServiceClient) FollowUpTask(ctx context.Context, req *connect.Reque
 	return c.followUpTask.CallUnary(ctx, req)
 }
 
+// StopTask calls fugue.tasks.v1.TaskService.StopTask.
+func (c *taskServiceClient) StopTask(ctx context.Context, req *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
+	return c.stopTask.CallUnary(ctx, req)
+}
+
+// RestartTask calls fugue.tasks.v1.TaskService.RestartTask.
+func (c *taskServiceClient) RestartTask(ctx context.Context, req *connect.Request[v1.RestartTaskRequest]) (*connect.Response[v1.RestartTaskResponse], error) {
+	return c.restartTask.CallUnary(ctx, req)
+}
+
 // TaskServiceHandler is an implementation of the fugue.tasks.v1.TaskService service.
 type TaskServiceHandler interface {
 	PageChannel(context.Context, *connect.Request[v1.PageChannelRequest]) (*connect.Response[v1.PageChannelResponse], error)
@@ -174,6 +204,8 @@ type TaskServiceHandler interface {
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
 	RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error)
 	FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error)
+	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
+	RestartTask(context.Context, *connect.Request[v1.RestartTaskRequest]) (*connect.Response[v1.RestartTaskResponse], error)
 }
 
 // NewTaskServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -225,6 +257,18 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(taskServiceMethods.ByName("FollowUpTask")),
 		connect.WithHandlerOptions(opts...),
 	)
+	taskServiceStopTaskHandler := connect.NewUnaryHandler(
+		TaskServiceStopTaskProcedure,
+		svc.StopTask,
+		connect.WithSchema(taskServiceMethods.ByName("StopTask")),
+		connect.WithHandlerOptions(opts...),
+	)
+	taskServiceRestartTaskHandler := connect.NewUnaryHandler(
+		TaskServiceRestartTaskProcedure,
+		svc.RestartTask,
+		connect.WithSchema(taskServiceMethods.ByName("RestartTask")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.tasks.v1.TaskService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TaskServicePageChannelProcedure:
@@ -241,6 +285,10 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 			taskServiceRecoverTaskHandler.ServeHTTP(w, r)
 		case TaskServiceFollowUpTaskProcedure:
 			taskServiceFollowUpTaskHandler.ServeHTTP(w, r)
+		case TaskServiceStopTaskProcedure:
+			taskServiceStopTaskHandler.ServeHTTP(w, r)
+		case TaskServiceRestartTaskProcedure:
+			taskServiceRestartTaskHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -276,4 +324,12 @@ func (UnimplementedTaskServiceHandler) RecoverTask(context.Context, *connect.Req
 
 func (UnimplementedTaskServiceHandler) FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.FollowUpTask is not implemented"))
+}
+
+func (UnimplementedTaskServiceHandler) StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.StopTask is not implemented"))
+}
+
+func (UnimplementedTaskServiceHandler) RestartTask(context.Context, *connect.Request[v1.RestartTaskRequest]) (*connect.Response[v1.RestartTaskResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.RestartTask is not implemented"))
 }

@@ -417,7 +417,7 @@ func assertSessionPlansDetail(t *testing.T, wiSvc *WorkitemsService, itemID stri
 		t.Fatalf("SessionPlans = %+v, want 1 plan", detail.SessionPlans)
 	}
 	steps := detail.SessionPlans[0].Steps
-	if len(steps) != 3 || steps[0].Status != "done" || steps[1].Status != "in_progress" || steps[2].Status != "pending" {
+	if len(steps) != 3 || steps[0].Status != testStateDone || steps[1].Status != "in_progress" || steps[2].Status != "pending" {
 		t.Fatalf("plan step statuses = %+v", steps)
 	}
 }

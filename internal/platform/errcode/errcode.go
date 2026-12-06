@@ -78,6 +78,9 @@ const (
 	TasksPostTooLarge           Code = "tasks.post_too_large"
 	TasksTaskNotUnknown         Code = "tasks.task_not_unknown"
 	TasksTaskNotDone            Code = "tasks.task_not_done"
+	TasksTaskNotRunning         Code = "tasks.task_not_running"
+	TasksTaskNotRestartable     Code = "tasks.task_not_restartable"
+	TasksRevisionConflict       Code = "tasks.revision_conflict"
 	StoreRecordNotFound         Code = "secrets.not_found"
 	SecretsInvalidName          Code = "secrets.invalid_name"
 	SecretsValueTooLarge        Code = "secrets.value_too_large"
@@ -191,6 +194,9 @@ func serviceRegistry() []Entry {
 		{TasksPostTooLarge, true, "the channel post exceeds the 4 KiB limit"},
 		{TasksTaskNotUnknown, true, "the team task is not in the unknown state and cannot be recovered"},
 		{TasksTaskNotDone, true, "the team task is not done and cannot be followed up"},
+		{TasksTaskNotRunning, true, "the team task is not active and cannot be stopped"},
+		{TasksTaskNotRestartable, true, "the team task is not stopped or failed and cannot be restarted"},
+		{TasksRevisionConflict, true, "the team changed under the caller's expected revision; the typed detail names the current one"},
 		{StoreRecordNotFound, true, "the requested secret does not exist"},
 		{SecretsInvalidName, true, "the secret name does not match the allowed ASCII identifier format"},
 		{SecretsValueTooLarge, true, "the secret value exceeds the 64 KiB limit or is empty"},

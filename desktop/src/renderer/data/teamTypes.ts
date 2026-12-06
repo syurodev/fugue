@@ -11,6 +11,9 @@ export type TeamFailureKind =
   | "send_rate_limited"
   | "task_not_unknown"
   | "task_not_done"
+  | "task_not_running"
+  | "task_not_restartable"
+  | "revision_conflict"
   | "busy"
   | "unavailable"
   | "failed";
@@ -142,6 +145,17 @@ export interface PostChannelInput {
 
 /** What the host does with an unknown task (orchestration §3.1): continue it, keep its diff or cancel it. */
 export type RecoverDecision = "resume" | "keep_diff" | "cancel";
+
+/**
+ * One user stop or restart of a team task (host-api §5.3). `expectedRevision`
+ * is the team revision the caller last read (`summary.lastSeq`); the host
+ * refuses a stale one with `revision_conflict` instead of writing.
+ */
+export interface TaskControlInput {
+  readonly teamId: string;
+  readonly taskId: string;
+  readonly expectedRevision: number;
+}
 
 /** A follow-up of a done task (orchestration §5.5). `writeScope` is empty when the old task's scope is kept as it is. */
 export interface FollowUpInput {

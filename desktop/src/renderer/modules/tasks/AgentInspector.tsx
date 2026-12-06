@@ -15,6 +15,8 @@ import {
 } from "../../../kit";
 import {
   canFollowUp,
+  canRestartTask,
+  canStopTask,
   channelThreads,
   formatCost,
   formatElapsed,
@@ -22,9 +24,14 @@ import {
   type RecoverDecision,
   roleName,
   stateBadge,
+  type TaskControlInput,
+  type TaskNodeVM,
+  type TeamCall,
   type TeamViewVM,
   threadStatus,
   useRecoverTask,
+  useRestartTask,
+  useStopTask,
   useTeamDiff,
 } from "../../data";
 import { AgentAvatar } from "./AgentAvatar";
@@ -47,11 +54,13 @@ const RECOVERY: readonly { readonly id: RecoverDecision; readonly label: string 
   { id: "cancel", label: "Cancel" },
 ];
 
-/** The agent picked on the canvas, in a sheet: overview, its diff, a direct message box and the recovery choice. */
+/** The agent picked on the canvas, in a sheet: overview, its diff, a direct message box, the recovery choice and the stop/restart controls. */
 export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: AgentInspectorProps) {
   const node = view.tasks.find((t) => t.taskId === taskId);
   const diff = useTeamDiff(teamId, taskId, node !== undefined && !view.vaultLocked);
   const recover = useRecoverTask();
+  const stop = useStopTask();
+  const restart = useRestartTask();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [followUpOpen, setFollowUpOpen] = useState(false);
@@ -73,6 +82,12 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
     if (view.vaultLocked) return;
     setError("");
     const result = await recover.run({ teamId, taskId, decision });
+    if (!result.ok) setError(failureText(result.error));
+  };
+  const control = async (call: TeamCall<TaskControlInput, TaskNodeVM>) => {
+    if (view.vaultLocked) return;
+    setError("");
+    const result = await call.run({ teamId, taskId, expectedRevision: view.summary.lastSeq });
     if (!result.ok) setError(failureText(result.error));
   };
   return (
@@ -126,6 +141,39 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript }: Agent
                 ))}
               </span>
             </div>
+          ) : null}
+          {canStopTask(node) || canRestartTask(node) ? (
+            <span className="flex flex-col gap-xs" data-part="task-controls">
+              <span className="flex gap-xs">
+                {canStopTask(node) ? (
+                  <Button
+                    size="xs"
+                    variant="danger"
+                    busy={stop.isPending}
+                    disabled={view.vaultLocked}
+                    onClick={() => void control(stop)}
+                    title="Stop this agent. Its worktree and diff are kept."
+                  >
+                    Stop
+                  </Button>
+                ) : null}
+                {canRestartTask(node) ? (
+                  <Button
+                    size="xs"
+                    variant="bordered"
+                    busy={restart.isPending}
+                    disabled={view.vaultLocked}
+                    onClick={() => void control(restart)}
+                    title="Queue a fresh attempt of this agent."
+                  >
+                    Restart
+                  </Button>
+                ) : null}
+              </span>
+              <span className="text-caption text-fg-muted">
+                {canStopTask(node) ? "Stopping keeps the agent's worktree and diff." : "Restarting queues a fresh attempt with the same goal."}
+              </span>
+            </span>
           ) : null}
           {error ? <Banner kind="danger" message={error} /> : null}
           <Field name="Goal" value={node.goal || (view.vaultLocked ? "Sealed while the vault is locked." : "No goal recorded.")} />
