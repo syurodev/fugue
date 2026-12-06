@@ -72,6 +72,10 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `lucide-react` | 1.79.0 | ISC | Icons (ES-06) | owner, D-35 | FUG-141 |
 | `shiki` | 4.6.0 | MIT | Syntax tokens in a Web Worker only, never on the main thread (DA-03, H-60 ER-13) | owner, D-35 | FUG-143 |
 | `streamdown` | 2.8.0 | Apache-2.0 | Block-wise markdown of the transcript; raw HTML off, link and image prefix allowlist (H-60 ER-13) | owner, D-35 | FUG-143 |
+| `katex` | 0.19.1 | MIT | Math rendering of `$...$` and `$$...$$` in transcript markdown, markup generated from TeX with `trust` off (FUG-202) | owner approval pending | FUG-202 |
+| `remark-math` | 6.0.0 | MIT | Parses `$$` math blocks and inline `$$` in transcript markdown (FUG-202) | owner approval pending | FUG-202 |
+| `rehype-katex` | 7.0.1 | MIT | Renders math nodes with KaTeX after sanitize; parsed with Parse5, not a DOM, to stay inside the CSP (FUG-202) | owner approval pending | FUG-202 |
+| `mermaid` | 12.4.0 | MIT | Mermaid fence preview, loaded lazily, `securityLevel: "strict"`, SVG mounted through the CSSOM under the CSP (FUG-202; 12.4.1 is under the 7-day release age) | owner approval pending | FUG-202 |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | Variant classes of the shadcn registry items in `kit/` (H-60 ER-14) | owner, D-35 | FUG-143 |
 | `clsx` | 2.1.1 | MIT | Class joining of the merging `cn` used by shadcn registry items | owner, D-35 | FUG-143 |
 | `tailwind-merge` | 3.7.1 | MIT | Class conflict merging of the merging `cn` used by shadcn registry items | owner, D-35 | FUG-143 |

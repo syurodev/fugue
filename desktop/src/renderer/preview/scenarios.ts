@@ -248,6 +248,69 @@ export function markdownScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+const RICH_MARKDOWN = [
+  "Here is the spec I drafted, as a nested markdown block:",
+  "",
+  "```markdown",
+  "# Retry policy",
+  "",
+  "- [x] Cap attempts at three",
+  "- [ ] Add jitter to the delay",
+  "",
+  "> [!WARNING]",
+  "> Never replay an effect whose outcome is unknown.",
+  "",
+  "| Attempt | Delay |",
+  "| --- | --- |",
+  "| 1 | 1s |",
+  "```",
+  "",
+  "> [!NOTE]",
+  "> Useful context that readers should notice.",
+  "",
+  "> [!TIP]",
+  "> Optional advice to do things better.",
+  "",
+  "> [!IMPORTANT]",
+  "> Key information users need to know.",
+  "",
+  "> [!WARNING]",
+  "> Urgent info that needs attention.",
+  "",
+  "> [!CAUTION]",
+  "> Negative potential consequences of an action.",
+  "",
+  "- [x] Parse the stream",
+  "- [ ] Render the preview",
+  "",
+  "Inline math $E = mc^2$ sits next to a price of $100 and $HOME, and a block follows:",
+  "",
+  "$$",
+  "\\int_0^1 x^2 \\, dx = \\frac{1}{3}",
+  "$$",
+  "",
+  "```mermaid",
+  "graph LR",
+  "  Client --> Host",
+  "  Host --> Vendor",
+  "  Host --> Vault",
+  "```",
+  "",
+  "```mermaid",
+  "graph LR",
+  "  A --> --> B",
+  "```",
+].join("\n");
+
+/** FUG-202: nested markdown, GFM alerts and task lists, KaTeX, and Mermaid (one valid diagram, one that fails to parse). */
+export function richMarkdownScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Show rich markdown." } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: RICH_MARKDOWN } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const ESC = "\u001b";
 const GO_TEST_OUTPUT = [
   `${ESC}[1m=== RUN${ESC}[0m   TestGuard`,
