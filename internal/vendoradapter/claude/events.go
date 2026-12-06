@@ -98,10 +98,16 @@ func (n *Normalizer) normalizeControlResponse(line []byte, env *envelope) Observ
 	if json.Unmarshal(line, &w) != nil || w.Response.RequestID == "" {
 		return n.unsupported(env, "control_response")
 	}
-	n.rememberControlData(w.Response.RequestID, controlPayloadOf(&w.Response.Payload))
-	mode := w.Response.Payload.Mode
+	n.rememberControlData(w.Response.RequestID, controlPayloadOf(w.Response.Payload))
+	var payload wireControlPayload
+	// An inner payload the typed decode cannot read is vendor data the adapter
+	// does not map; its fields stay empty and the raw bytes still route (VR-02).
+	if json.Unmarshal(w.Response.Payload, &payload) != nil {
+		payload = wireControlPayload{}
+	}
+	mode := payload.Mode
 	if mode == "" {
-		mode = w.Response.Payload.CurrentPermissionMode
+		mode = payload.CurrentPermissionMode
 	}
 	obs := Observation{ControlResponse: &ControlResponse{
 		RequestID: w.Response.RequestID,
@@ -140,6 +146,7 @@ func (n *Normalizer) normalizeResult(line []byte, env *envelope) Observation {
 	var w wireResult
 	clear(n.streams)
 	clear(n.streamOrdinals)
+	clear(n.subagentEvents)
 	currentTurn := n.currentTurnID()
 	if json.Unmarshal(line, &w) != nil || currentTurn == "" {
 		return n.unsupported(env, "result")

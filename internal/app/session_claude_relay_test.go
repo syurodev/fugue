@@ -1,0 +1,109 @@
+package app
+
+// FUG-188: the Claude control-channel relay translation. The user's ticket
+// maps onto the decision the adapter writes back as a control_response;
+// outcomes without a verbatim answer (grants, cancellation, unavailability)
+// stay untranslated so the caller resolves with the typed error instead of
+// deciding for the user (VR-05).
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/syurodev/fugue/internal/interaction"
+	"github.com/syurodev/fugue/internal/vendor"
+	"github.com/syurodev/fugue/internal/vendoradapter/agy"
+)
+
+func TestIsClaudeControlMethod(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{"can_use_tool", "request_user_dialog"} {
+		if !isClaudeControlMethod(method) {
+			t.Fatalf("%q should be a Claude control method", method)
+		}
+	}
+	for _, method := range []string{"", "item/commandExecution/requestApproval", agy.MethodSessionRequestPermission} {
+		if isClaudeControlMethod(method) {
+			t.Fatalf("%q should not be a Claude control method", method)
+		}
+	}
+}
+
+func TestTranslateClaudeRelayedOutcomeConfirms(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		ticket  interaction.Ticket
+		want    vendor.Decision
+		wantOK  bool
+		wantOpt string
+	}{
+		{
+			name:    "allow",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered, SelectedOptionID: claudeOptionAllow},
+			want:    vendor.Decision{Allow: true},
+			wantOK:  true,
+			wantOpt: claudeOptionAllow,
+		},
+		{
+			name:    "deny carries the user's note",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered, SelectedOptionID: claudeOptionDeny, Text: "use the sandbox instead"},
+			want:    vendor.Decision{Allow: false, Message: "use the sandbox instead"},
+			wantOK:  true,
+			wantOpt: claudeOptionDeny,
+		},
+		{
+			name:    "answered confirm without a pick is not translatable",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAnswered},
+			wantOK:  false,
+			wantOpt: "",
+		},
+		{
+			name:    "cancellation has no verbatim answer",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeCancelled, TurnCancelled: true},
+			wantOK:  false,
+			wantOpt: "",
+		},
+		{
+			name:    "a session grant has no verbatim answer",
+			ticket:  interaction.Ticket{Outcome: interaction.OutcomeAllowedSession},
+			wantOK:  false,
+			wantOpt: "",
+		},
+	} {
+		choice, ok := translateClaudeRelayedOutcome(&tc.ticket, vendor.ServerRequestConfirm)
+		if ok != tc.wantOK {
+			t.Fatalf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
+		}
+		if !ok {
+			continue
+		}
+		if diff := cmp.Diff(tc.want, choice.decision); diff != "" {
+			t.Fatalf("%s: decision (-want +got):\n%s", tc.name, diff)
+		}
+		if choice.selectedOption != tc.wantOpt {
+			t.Fatalf("%s: selected option = %q, want %q", tc.name, choice.selectedOption, tc.wantOpt)
+		}
+	}
+}
+
+func TestTranslateClaudeRelayedOutcomeQuestions(t *testing.T) {
+	t.Parallel()
+	answered := interaction.Ticket{
+		Outcome: interaction.OutcomeAnswered,
+		Answers: []interaction.Answer{{QuestionID: "db", OptionIDs: []string{"Postgres"}}},
+	}
+	choice, ok := translateClaudeRelayedOutcome(&answered, vendor.ServerRequestQuestion)
+	if !ok {
+		t.Fatal("an answered question is translatable")
+	}
+	if diff := cmp.Diff(vendor.Decision{Allow: true, Answers: map[string][]string{"db": {"Postgres"}}}, choice.decision); diff != "" {
+		t.Fatalf("question decision (-want +got):\n%s", diff)
+	}
+	denied := interaction.Ticket{Outcome: interaction.OutcomeDenied, Text: "closed"}
+	choice, ok = translateClaudeRelayedOutcome(&denied, vendor.ServerRequestQuestion)
+	if !ok || choice.decision.Allow {
+		t.Fatalf("denied question = (%+v, %v), want a translatable deny", choice.decision, ok)
+	}
+}

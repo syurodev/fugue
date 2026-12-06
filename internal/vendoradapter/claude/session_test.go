@@ -387,27 +387,22 @@ func TestSessionFrameTooLargeFailsAndCloses(t *testing.T) {
 	}
 }
 
-func TestSessionResolveReturnsErrUnsupported(t *testing.T) {
+// TestSessionResolveWritesAnAnswer pins the FUG-188 contract: Resolve answers
+// an inbound control request on stdin instead of refusing; the full
+// can_use_tool round trip lives in inbound_test.go.
+func TestSessionResolveWritesAnAnswer(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
-	exe := fakeClaudeExe(t)
-
-	adapter := NewAdapter(nil, WithBinary(exe))
-	spec := vendor.StartSpec{
-		Cwd:       t.TempDir(),
-		SessionID: "session-test-resolve",
+	sess, cwd := startControlSession(t, fakeControlOKConfigDir)
+	if err := sess.Resolve(t.Context(), vendor.ApprovalRef{ID: inboundRequestID}, vendor.Decision{Allow: true}); err != nil {
+		t.Fatalf("Resolve failed: %v", err)
 	}
-
-	sess, err := adapter.Start(ctx, &spec)
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(cwd, fakeControlStdinFile)))
 	if err != nil {
-		t.Fatalf("Start failed: %v", err)
+		t.Fatal(err)
 	}
-	defer closeSession(t, ctx, sess)
-
-	err = sess.Resolve(ctx, vendor.ApprovalRef{ID: "appr-1"}, vendor.Decision{Allow: true})
-	if !errors.Is(err, vendor.ErrUnsupported) {
-		t.Fatalf("expected ErrUnsupported from Resolve, got %v", err)
+	if !strings.Contains(string(raw), `"type":"control_response"`) || !strings.Contains(string(raw), `"request_id":"req-cli-1"`) {
+		t.Fatalf("Resolve wrote %q, want the answer frame for req-cli-1", raw)
 	}
 }
 

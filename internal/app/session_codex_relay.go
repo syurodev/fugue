@@ -338,6 +338,9 @@ func canRelayResolvedTicket(resolved *interaction.Ticket, req *vendor.ServerRequ
 }
 
 func translateServerRelayedOutcome(ticket *interaction.Ticket, req *vendor.ServerRequest) (codexRelayChoice, bool) {
+	if req != nil && isClaudeControlMethod(req.Method) {
+		return translateClaudeRelayedOutcome(ticket, req.Kind)
+	}
 	if req != nil && isAgyPermissionMethod(req.Method) {
 		return translateAgyRelayedOutcome(ticket, req)
 	}

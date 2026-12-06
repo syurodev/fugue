@@ -113,6 +113,10 @@ type Normalizer struct {
 	// the session routes it to the waiter of its request id (FUG-187); the
 	// entries live for the moment between decode and route.
 	controlData map[string]controlPayload
+	// subagentEvents counts the nested events each live Task subagent has
+	// produced (FUG-188); the tally rides the observation and clears with the
+	// turn, it is never stored.
+	subagentEvents map[string]int
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool
@@ -242,7 +246,21 @@ func (n *Normalizer) Normalize(line []byte) (Observation, error) {
 	}
 	if env.ParentToolUseID != "" {
 		n.nested++
-		return Observation{Nested: n.nested}, nil
+		obs := Observation{Nested: n.nested}
+		// Nested work is attributed to the Task subagent item it belongs to so
+		// the host can show live subagent progress; the transcript model still
+		// keeps nested events out of the item stream (vendor-runtime §5.1.1).
+		if item := n.items[env.ParentToolUseID]; item != nil && item.Kind == transcript.Subagent {
+			if n.subagentEvents == nil {
+				n.subagentEvents = map[string]int{}
+			}
+			n.subagentEvents[item.ID]++
+			obs.Subagent = &vendor.SubagentObservation{
+				ParentItemID: item.ID,
+				Events:       n.subagentEvents[item.ID],
+			}
+		}
+		return obs, nil
 	}
 	return n.normalizeTop(line, &env), nil
 }
@@ -256,6 +274,9 @@ func (n *Normalizer) normalizeTop(line []byte, env *envelope) Observation {
 }
 
 func (n *Normalizer) dispatch(line []byte, env *envelope) Observation {
+	if obs, quiet := n.quietTopLevelFrame(line, env); quiet {
+		return obs
+	}
 	switch env.Type {
 	case "system":
 		return n.normalizeSystem(line, env)
@@ -271,17 +292,28 @@ func (n *Normalizer) dispatch(line []byte, env *envelope) Observation {
 		return n.normalizeStream(line, env)
 	case "control_response":
 		return n.normalizeControlResponse(line, env)
-	case "command_lifecycle":
-		return n.normalizeCommandLifecycle(line, env)
-	case "tool_progress":
-		// Progress ticks for a tool call the transcript already records; the
-		// live activity stays untouched.
-		return Observation{}
-	case "conversation_reset":
-		return n.normalizeConversationReset(env)
+	case "control_request":
+		return n.normalizeInboundControl(line, env)
 	default:
 		return n.unsupported(env, env.Type)
 	}
+}
+
+// quietTopLevelFrame maps the top-level frames whose payload the transcript
+// never needs: command lifecycle bookkeeping and progress ticks, and the
+// conversation boundary. It reports false for any other frame.
+func (n *Normalizer) quietTopLevelFrame(line []byte, env *envelope) (Observation, bool) {
+	switch env.Type {
+	case "command_lifecycle":
+		return n.normalizeCommandLifecycle(line, env), true
+	case "tool_progress":
+		// Progress ticks for a tool call the transcript already records; the
+		// live activity stays untouched.
+		return Observation{}, true
+	case "conversation_reset":
+		return n.normalizeConversationReset(env), true
+	}
+	return Observation{}, false
 }
 
 // rawRef references the raw event payload (TR-05): the CLI's event uuid, or

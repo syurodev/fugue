@@ -6,6 +6,7 @@ package claude
 // text; a refused or unparseable model never reaches stdin.
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -205,12 +206,12 @@ func TestContextUsageDerivesTheWindowAndPercentage(t *testing.T) {
 // payload with negative counts carries no usage and the caller fails typed.
 func TestControlPayloadOfRejectsNegativeNumbers(t *testing.T) {
 	t.Parallel()
-	for _, p := range []*wireControlPayload{
-		{TotalTokens: -1, RawMaxTokens: 200000},
-		{TotalTokens: 48000, MaxTokens: -200000},
+	for _, raw := range []string{
+		`{"totalTokens":-1,"rawMaxTokens":200000}`,
+		`{"totalTokens":48000,"maxTokens":-200000}`,
 	} {
-		if payload := controlPayloadOf(p); payload.usage != nil {
-			t.Fatalf("payload %+v produced usage %+v, want none", p, payload.usage)
+		if payload := controlPayloadOf(json.RawMessage(raw)); payload.usage != nil {
+			t.Fatalf("payload %s produced usage %+v, want none", raw, payload.usage)
 		}
 	}
 }
