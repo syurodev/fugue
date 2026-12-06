@@ -50,8 +50,44 @@ import {
   loginStatePresentation,
   SIGN_IN_AGAIN_LABEL,
   shortWindowLabel,
+  vendorDisplayName,
   windowProgressTone,
 } from "./accountsHelpers";
+
+describe("vendor display names (FUG-199)", () => {
+  it("maps host vendor ids to product names and leaves an unknown id as sent", () => {
+    expect(vendorDisplayName("claude")).toBe("Claude");
+    expect(vendorDisplayName("codex")).toBe("Codex");
+    expect(vendorDisplayName("agy")).toBe("Antigravity");
+    expect(vendorDisplayName("other")).toBe("other");
+  });
+
+  it("titles the account card with the product name, keeping the id in data-vendor", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountCard, {
+          account: makeAccount({ vendor: "agy", quotaKnown: false, windows: [] }),
+          login: undefined,
+          nowMs: 0,
+          checking: false,
+          checkingVendor: false,
+          hasListError: false,
+          onRetry: () => undefined,
+          onStartLogin: () => undefined,
+          onCancelLogin: () => undefined,
+          onSubmitCode: async () => true,
+          onDismissLogin: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+    expect(html).toContain("Antigravity");
+    expect(html).toContain('data-vendor="agy"');
+    expect(html).toContain("Quota usage isn&#x27;t reported by Antigravity.");
+  });
+});
 
 const NOW_MS = Date.parse("2026-12-02T10:10:00Z");
 
@@ -222,7 +258,8 @@ describe("accounts helpers (DA-E14, DA-E18, DA-E23)", () => {
     expect(tipNoGate).not.toContain("Teams stop");
 
     expect(emptyQuotaMessage(makeAccount({ quotaKnown: true, windows: [] }))).toBe("No usage yet — appears after the first session");
-    expect(emptyQuotaMessage(makeAccount({ vendor: "agy", quotaKnown: false, windows: [] }))).toBe("agy doesn't report quota");
+    expect(emptyQuotaMessage(makeAccount({ vendor: "agy", quotaKnown: false, windows: [] }))).toBe("Quota usage isn't reported by Antigravity.");
+    expect(emptyQuotaMessage(makeAccount({ vendor: "claude", quotaKnown: false, windows: [] }))).toBe("Quota usage isn't reported by Claude.");
   });
 
   it("surfaces already_exists errorMessage while login stays in started state", () => {
@@ -261,7 +298,7 @@ describe("accounts component markup & security (DA-E14, DA-E18, DA-E23)", () => 
       ),
     );
 
-    expect(html).toContain(">claude<");
+    expect(html).toContain(">Claude<");
     expect(html).toContain(CHIP_SIGNED_IN);
     expect(html).toContain("checked 2m ago");
     expect(html).not.toContain("CLI login:");

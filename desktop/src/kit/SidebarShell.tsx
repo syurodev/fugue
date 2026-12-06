@@ -72,7 +72,10 @@ export function SidebarSection({ label, actions, children, className }: SidebarS
   return (
     <section data-part="sidebar-section" className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}>
       {label || actions ? (
-        <div data-part="sidebar-section-header" className="flex min-w-0 items-center justify-between gap-1 px-2 py-1 text-caption font-medium text-fg-subtle">
+        <div
+          data-part="sidebar-section-header"
+          className="group/ws flex min-w-0 items-center justify-between gap-1 px-2 py-1 text-caption font-medium text-fg-subtle"
+        >
           <div className="min-w-0 flex-1 truncate">{label}</div>
           {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
         </div>

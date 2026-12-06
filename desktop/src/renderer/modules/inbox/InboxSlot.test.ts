@@ -427,7 +427,8 @@ describe("relayed vendor approval card (FUG-182)", () => {
 
   it("still shows the whole input when it has no command or path to extract", () => {
     const html = renderCard(makeVM({ tool: "Grep", risk: "", detail: '{"pattern":"TODO"}' }));
-    expect(html).toContain("pattern");
+    expect(html).toContain("Pattern");
+    expect(html).toContain("TODO");
     expect(html).not.toContain("Show full");
   });
 });

@@ -235,7 +235,12 @@ export function VirtualList<T>({
         onTouchStart={endAnchorSettle}
         className={cn(
           "kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
-          endPadding > 0 && "scroll-fade-b scroll-fade-b-10 [--scroll-fade-b-offset:var(--slot-footer-h)]",
+          endPadding > 0 && "scroll-fade-b scroll-fade-b-10",
+          // The Latest pill floats above the footer: the fade ends above it so lines never show under it.
+          endPadding > 0 &&
+            (showLatest
+              ? "[--scroll-fade-b-offset:calc(var(--slot-footer-h,0px)+var(--spacing-xl)+var(--control-sm))]"
+              : "[--scroll-fade-b-offset:var(--slot-footer-h)]"),
           viewportClassName,
         )}
       >

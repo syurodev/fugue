@@ -1,10 +1,10 @@
 import { ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { ApprovalDetailView } from "./ApprovalDetail";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { CodeBlock } from "./CodeBlock";
 import { cn } from "./cn";
-import { ScrollArea } from "./ScrollArea";
 import type { StatusKind } from "./tokens";
 
 export type ApprovalRisk = "low" | "medium" | "high";
@@ -70,13 +70,23 @@ export function ApprovalFullInput({
           {open ? "Hide full" : hiddenFieldCount > 0 ? `Show full (+${hiddenFieldCount} ${hiddenFieldCount === 1 ? "field" : "fields"})` : "Show full"}
         </Button>
       </div>
-      {open ? (
-        <ScrollArea orientation="both" className="max-h-48 rounded-md border border-border-subtle bg-surface-tinted p-md">
-          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-code-small text-fg">{input}</pre>
-        </ScrollArea>
-      ) : null}
+      {open ? <ApprovalDetailView detail={input} /> : null}
     </div>
   );
+}
+
+/** One pill for the two risk signals (env tag, risk) so the header names each only once. */
+function resolveRiskPill(
+  envTag: string | undefined,
+  riskText: string | undefined,
+  riskStatus: StatusKind | undefined,
+): { text: string; status: StatusKind } | undefined {
+  const envStatus: StatusKind | undefined = envTag ? (envTag === "prod" ? "danger" : "warning") : undefined;
+  if (envTag && riskText && riskStatus) {
+    return { text: `${envTag} · ${riskText}`, status: envStatus === "danger" || riskStatus === "danger" ? "danger" : "warning" };
+  }
+  if (riskText && riskStatus) return { text: riskText, status: riskStatus };
+  return undefined;
 }
 
 /**
@@ -117,6 +127,7 @@ export function ApprovalCard({
   const baseRiskMeta = risk ? RISK_META[risk] : undefined;
   const resolvedRiskStatus: StatusKind | undefined = riskStatus ?? baseRiskMeta?.status ?? (riskLabel ? "warning" : undefined);
   const resolvedRiskText = riskLabel ?? baseRiskMeta?.label;
+  const riskPill = resolveRiskPill(envTag, resolvedRiskText, resolvedRiskStatus);
   const isDanger = risk === "high" || resolvedRiskStatus === "danger";
   // Keyed by the input, so a card reused for another approval starts closed.
   const [openInput, setOpenInput] = useState<string | undefined>();
@@ -146,7 +157,6 @@ export function ApprovalCard({
             )}
             <span className="text-label text-fg">{title}</span>
             {toolName ? <Badge code>{toolName}</Badge> : null}
-            {kindLabel ? <Badge variant="neutral">{kindLabel}</Badge> : null}
             {originLabel ? (
               <Badge variant="status" status="info">
                 {originLabel}
@@ -154,12 +164,11 @@ export function ApprovalCard({
             ) : null}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-sm">
-            {resolvedRiskText && resolvedRiskStatus ? (
-              <Badge variant="status" status={resolvedRiskStatus}>
-                {resolvedRiskText}
+            {riskPill ? (
+              <Badge variant="status" status={riskPill.status}>
+                {riskPill.text}
               </Badge>
-            ) : null}
-            {envTag ? (
+            ) : envTag ? (
               <Badge variant="env" env={envTag}>
                 {envTag}
               </Badge>
@@ -167,7 +176,13 @@ export function ApprovalCard({
             {headerAction}
           </div>
         </div>
-        {subtitle ? <div className="text-caption text-fg-muted">{subtitle}</div> : null}
+        {subtitle || kindLabel ? (
+          <div className="text-caption text-fg-muted">
+            {kindLabel ? <span data-part="approval-kind">{kindLabel}</span> : null}
+            {kindLabel && subtitle ? " · " : null}
+            {subtitle}
+          </div>
+        ) : null}
       </div>
 
       {summary ? <p className="m-0 whitespace-pre-wrap break-words text-body text-fg-muted">{summary}</p> : null}

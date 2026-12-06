@@ -145,3 +145,62 @@ describe("tokens.css contrast and derivation invariants", () => {
     }
   });
 });
+
+// The `prefers-contrast: more` blocks, by brace matching since they nest rules.
+function contrastMoreVars(selector: string, mediaQuery: string): Map<string, string> {
+  const start = TOKENS_CSS.indexOf(`@media ${mediaQuery} {`);
+  if (start < 0) throw new Error(`missing media: ${mediaQuery}`);
+  let depth = 0;
+  let end = start;
+  for (let i = TOKENS_CSS.indexOf("{", start); i < TOKENS_CSS.length; i++) {
+    if (TOKENS_CSS[i] === "{") depth++;
+    if (TOKENS_CSS[i] === "}" && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  const body = TOKENS_CSS.slice(start, end);
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rule = body.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
+  if (!rule?.[1]) throw new Error(`missing rule ${selector} in ${mediaQuery}`);
+  const vars = new Map<string, string>();
+  for (const line of rule[1].split("\n")) {
+    const kv = line.match(/^\s*(--[a-z0-9-]+):\s*([^;]+);/);
+    if (kv?.[1] && kv[2]) vars.set(kv[1], kv[2].trim());
+  }
+  return vars;
+}
+
+describe("tokens.css prefers-contrast: more (FUG-199)", () => {
+  const cases = [
+    { name: "light", base: MODES[0].vars, more: contrastMoreVars('[data-theme="light"]', "(prefers-contrast: more)") },
+    { name: "dark", base: MODES[1].vars, more: contrastMoreVars(".dark", "(prefers-contrast: more)") },
+    {
+      name: "system dark",
+      base: MODES[1].vars,
+      more: contrastMoreVars(':root:not([data-theme="light"])', "(prefers-contrast: more) and (prefers-color-scheme: dark)"),
+    },
+  ] as const;
+
+  it("lifts --border-subtle and --border to >= 3:1 on --surface-base, from the resolved token values", () => {
+    for (const mode of cases) {
+      const surface = parseHex(mode.base.get("--surface-base") ?? "");
+      for (const key of ["--border-subtle", "--border"] as const) {
+        const border = parseHex(mode.more.get(key) ?? "");
+        const ratio = contrastRatio(border, surface);
+        expect(ratio, `${mode.name} ${key} on --surface-base`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("keeps --border at least as strong as --border-subtle and the focus ring visible", () => {
+    for (const mode of cases) {
+      const surface = parseHex(mode.base.get("--surface-base") ?? "");
+      const subtle = contrastRatio(parseHex(mode.more.get("--border-subtle") ?? ""), surface);
+      const strong = contrastRatio(parseHex(mode.more.get("--border") ?? ""), surface);
+      expect(strong, `${mode.name} border vs subtle`).toBeGreaterThanOrEqual(subtle);
+      expect(contrastRatio(parseHex(mode.base.get("--focus-border") ?? ""), surface), `${mode.name} focus-border`).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrastMoreVars('[data-theme="light"]', "(prefers-contrast: more)").get("--focus-stroke")).toBe("3px");
+  });
+});

@@ -131,6 +131,8 @@ test("FUG-162: New session opens a draft, a workspace row locks the workspace, a
   expect(await host(page, (h) => h.starts())).toBe(0);
 
   // From a workspace row: the draft is locked to that workspace.
+  // The + opens when the workspace row is hovered or focused (FUG-199).
+  await sidebar(page).getByRole("button", { name: "base-doc" }).first().hover();
   await sidebar(page).getByRole("button", { name: "New session in base-doc" }).click();
   await expect(page.locator('[data-part="composer-chip-row"]')).toContainText("base-doc");
 

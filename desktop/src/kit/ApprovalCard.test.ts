@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalCard, ApprovalFullInput } from "./ApprovalCard";
+import { parseApprovalDetail } from "./ApprovalDetail";
 import { TooltipProvider } from "./Tooltip";
 
 const RAW = '{"command":"git push origin main","timeout":9000}';
@@ -37,6 +38,40 @@ describe("ApprovalCard relayed vendor approval", () => {
     const open = renderToStaticMarkup(createElement(ApprovalFullInput, { input: RAW, open: true, onToggle: () => undefined }));
     expect(closed).not.toContain("timeout");
     expect(open).toContain("Hide full");
-    expect(open).toContain("timeout");
+    expect(open).toContain("Timeout");
+    expect(open).toContain("9000");
+  });
+});
+
+describe("parseApprovalDetail (FUG-199)", () => {
+  it("labels a tool input as rows with the command first and env as KEY=value lines", () => {
+    const rows = parseApprovalDetail('{"cwd":"/srv","env":{"A":"1","B":"two"},"command":"make deploy"}');
+    expect(rows?.map((r) => [r.label, r.value, r.mono])).toEqual([
+      ["Command", "make deploy", true],
+      ["Working dir", "/srv", true],
+      ["Env", "A=1\nB=two", true],
+    ]);
+  });
+
+  it("pretty-prints nested values, humanises unknown keys and shows scalars as text", () => {
+    const rows = parseApprovalDetail('{"old_string":"a","edits":[1],"replace_all":true}');
+    expect(rows?.map((r) => [r.label, r.value])).toEqual([
+      ["Old string", "a"],
+      ["Edits", "[\n  1\n]"],
+      ["Replace all", "true"],
+    ]);
+  });
+
+  it("returns undefined for text that is not a non-empty JSON object", () => {
+    for (const raw of ["", "ls -la", "[1,2]", "42", "null", "{}", '{"command":']) {
+      expect(parseApprovalDetail(raw), raw).toBeUndefined();
+    }
+  });
+
+  it("renders the open full input as rows", () => {
+    const open = renderToStaticMarkup(createElement(ApprovalFullInput, { input: RAW, open: true, onToggle: () => undefined }));
+    expect(open).toContain('data-part="approval-detail-rows"');
+    expect(open).toContain("Command");
+    expect(open).toContain("git push origin main");
   });
 });
