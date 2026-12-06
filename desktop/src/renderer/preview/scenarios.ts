@@ -526,3 +526,74 @@ export function liveTurnScenario(activity: string, thinkingTokens: number): Prev
   const running = { ...SESSIONS[0], activity, activityThinkingTokens: BigInt(thinkingTokens) };
   return { entries: list, openItemIds: [], pending: [], sessions: [running, SESSIONS[1]] as never };
 }
+
+const POSTGRES_ROWS = Array.from({ length: 105 }, (_, i) => [
+  i + 1,
+  i === 0 ? "alice@acme.dev" : i === 1 ? "bob@acme.dev" : `user${i + 1}@acme.dev`,
+  i % 3 === 0 ? null : i % 2 === 0 ? "admin" : "member",
+  i % 2 === 0,
+  1200 + i * 17,
+]);
+
+const POSTGRES_TABLE_JSON = JSON.stringify({
+  columns: ["id", "email", "role", "active", "credits"],
+  rows: POSTGRES_ROWS,
+});
+
+const LINEAR_ISSUE_JSON = JSON.stringify({
+  identifier: "FUG-203",
+  title: "MCP Tool Result Renderers & Structured Viewers",
+  state: { name: "In Progress", type: "started" },
+  priority: 1,
+  estimate: 5,
+  archived: false,
+  assignee: { id: "usr_42", name: "Syuro", email: "syuro@fugue.dev" },
+  labels: ["desktop", "mcp", "ui"],
+  metadata: {
+    sprint: { id: "spr_19", name: "Q4-W6", active: true },
+    notes: null,
+  },
+});
+
+const MCP_ERROR_JSON = JSON.stringify({
+  isError: true,
+  error: {
+    code: "QUERY_TIMEOUT",
+    message: "Statement cancelled due to statement timeout after 5000ms.",
+    details: {
+      database: "analytics_prod",
+      statementTimeoutMs: 5000,
+      hint: "Add an index on events(created_at) or narrow the date range.",
+    },
+  },
+});
+
+/** FUG-203: structured MCP tool result renderers (DataTable with NULLs/truncation, JsonTree, and McpError). */
+export function mcpRenderersScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Inspect the Postgres users table, fetch FUG-203 from Linear, and check the analytics query." } });
+  add(
+    list,
+    "t1",
+    K.TOOL_CALL,
+    TOOL("mcp__postgres__query", { sql: "SELECT id, email, role, active, credits FROM users ORDER BY id LIMIT 105" }, POSTGRES_TABLE_JSON, {
+      durationMillis: 48n,
+    }),
+  );
+  add(list, "t1", K.TOOL_CALL, TOOL("mcp__linear__get_issue", { id: "FUG-203" }, LINEAR_ISSUE_JSON, { durationMillis: 210n }));
+  add(
+    list,
+    "t1",
+    K.TOOL_CALL,
+    TOOL("mcp__postgres__query", { sql: "SELECT count(*) FROM events WHERE created_at > now() - interval '90 days'" }, MCP_ERROR_JSON, {
+      status: "failed",
+      durationMillis: 5004n,
+    }),
+  );
+  add(list, "t1", K.ASSISTANT_MESSAGE, {
+    metadata: { model: "claude-sonnet-4-6" },
+    view: { text: "Fetched the users table (105 rows, showing first 100) and issue `FUG-203`. The analytics `events` query timed out." },
+  });
+  return { entries: list, openItemIds: [], pending: [], sessions: [{ ...SESSIONS[0], state: "idle" }, SESSIONS[1]] as never };
+}

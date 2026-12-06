@@ -15,6 +15,7 @@ import {
   liveTurnScenario,
   localImagesScenario,
   markdownScenario,
+  mcpRenderersScenario,
   relayedApprovalScenario,
   richMarkdownScenario,
   SESSION_ID,
@@ -44,29 +45,31 @@ export function SessionPreview() {
           ? draftScenario()
           : scenario === "ergonomics"
             ? ergonomicsScenario()
-            : scenario === "stress"
-              ? stressScenario()
-              : scenario === "relayed-approval"
-                ? relayedApprovalScenario()
-                : scenario === "rich-markdown"
-                  ? richMarkdownScenario()
-                  : scenario === "markdown"
-                    ? markdownScenario()
-                    : scenario === "local-images"
-                      ? localImagesScenario()
-                      : scenario === "unsupported-notice"
-                        ? unsupportedNoticeScenario()
-                        : scenario === "compacted"
-                          ? compactedScenario()
-                          : scenario === "hooks"
-                            ? hooksScenario()
-                            : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                              ? vendorExitScenario(scenario === "vendor-exit-locked")
-                              : scenario === "live-queued"
-                                ? liveTurnScenario("queued", 0)
-                                : scenario === "live-requesting"
-                                  ? liveTurnScenario("requesting", 1284)
-                                  : transcriptScenario(),
+            : scenario === "mcp-renderers"
+              ? mcpRenderersScenario()
+              : scenario === "stress"
+                ? stressScenario()
+                : scenario === "relayed-approval"
+                  ? relayedApprovalScenario()
+                  : scenario === "rich-markdown"
+                    ? richMarkdownScenario()
+                    : scenario === "markdown"
+                      ? markdownScenario()
+                      : scenario === "local-images"
+                        ? localImagesScenario()
+                        : scenario === "unsupported-notice"
+                          ? unsupportedNoticeScenario()
+                          : scenario === "compacted"
+                            ? compactedScenario()
+                            : scenario === "hooks"
+                              ? hooksScenario()
+                              : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                : scenario === "live-queued"
+                                  ? liveTurnScenario("queued", 0)
+                                  : scenario === "live-requesting"
+                                    ? liveTurnScenario("requesting", 1284)
+                                    : transcriptScenario(),
       ),
     [scenario],
   );
