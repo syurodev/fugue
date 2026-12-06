@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, ChevronRight, FolderGit2, FolderPlus, PanelLeftClose, Plus } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, FolderGit2, FolderPlus, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Banner, Button, cn, EmptyState, IconButton, SidebarItem, SidebarSection, SidebarShell, Skeleton, TextField, Tooltip } from "../../kit";
 import type { FrameDataStatus, WorkspaceTools } from "./frameData";
@@ -10,7 +10,6 @@ export interface SidebarProps {
   readonly activeSessionId?: string;
   readonly status?: FrameDataStatus;
   readonly workspaceTools?: WorkspaceTools;
-  readonly onCollapse: () => void;
   /** `newSlot` is set when the user held Ctrl or Cmd: open the session beside the others. */
   readonly onSelectSession: (session: SessionItem, options: { readonly newSlot: boolean }) => void;
   readonly onNewSession: (workspaceId?: string) => void;
@@ -24,7 +23,7 @@ const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotC
   failed: { label: "failed", dotClass: "bg-status-danger" },
 };
 
-export function Sidebar({ workspaces, sessions, activeSessionId, status, workspaceTools, onCollapse, onSelectSession, onNewSession }: SidebarProps) {
+export function Sidebar({ workspaces, sessions, activeSessionId, status, workspaceTools, onSelectSession, onNewSession }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
@@ -79,15 +78,6 @@ export function Sidebar({ workspaces, sessions, activeSessionId, status, workspa
                 label="New session"
                 onClick={() => onNewSession()}
                 icon={<Plus className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
-              />
-            </Tooltip>
-            <Tooltip content="Collapse sidebar" shortcut="⌘B" side="bottom">
-              <IconButton
-                size="xs"
-                variant="ghost"
-                label="Collapse sidebar"
-                onClick={onCollapse}
-                icon={<PanelLeftClose className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
               />
             </Tooltip>
           </div>

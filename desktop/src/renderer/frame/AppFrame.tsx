@@ -1,16 +1,19 @@
 import "./frame.css";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
+import type { MenuCommand } from "../../shared/menuCommands";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
 import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
+import { PlatformContext } from "./platformShortcut";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
 import type { RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
+import { useWindowActive } from "./useWindowActive";
 
 export interface AppFrameProps {
   readonly initialTheme?: ThemeMode;
@@ -126,7 +129,8 @@ export function AppFrame({
   const platform = resolvePlatform(platformOverride, bridge);
   const { workspaces, sessions, initialPanes, fillPanes } = data;
 
-  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  const theme = initialTheme;
+  const windowActive = useWindowActive();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeSection, setActiveSection] = useState<RailSection>("sessions");
   const [isMaximized, setIsMaximized] = useState(false);
@@ -170,10 +174,6 @@ export function AppFrame({
       unsubscribe();
     };
   }, [bridge]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  }, []);
 
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
@@ -238,6 +238,29 @@ export function AppFrame({
     [dispatch, workspaces],
   );
 
+  const runMenuCommand = useEffectEvent((command: MenuCommand) => {
+    switch (command.type) {
+      case "new-session":
+        handleNewSession();
+        return;
+      case "close-slot":
+        if (listSlots(gridState).length > 1) dispatch({ type: "close_slot", slotId: gridState.activeSlotId });
+        return;
+      case "open-settings":
+        handleSelectSection("settings");
+        return;
+      case "toggle-sidebar":
+        toggleSidebar();
+        return;
+      case "layout-preset":
+        dispatch({ type: "apply_preset", preset: command.preset, fillWith: [...fillPanes] });
+        return;
+    }
+  });
+
+  const menuCommands = typeof window !== "undefined" ? window.fugue?.menuCommands : undefined;
+  useEffect(() => menuCommands?.onCommand(runMenuCommand), [menuCommands]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -245,8 +268,8 @@ export function AppFrame({
       const lower = event.key.toLowerCase();
       const overlayOpen = isOverlayOpen();
 
-      // Global keys win over slot shortcuts. While an overlay is open only the theme toggle (mod+d) still works.
-      if (mod && (!overlayOpen || (lower === "d" && !event.shiftKey && !event.altKey))) {
+      // Global keys win over slot shortcuts. While an overlay is open none of them run.
+      if (mod && !overlayOpen) {
         if (lower === "b" && !event.shiftKey && !event.altKey) {
           event.preventDefault();
           toggleSidebar();
@@ -255,11 +278,6 @@ export function AppFrame({
         if (lower === "n" && event.shiftKey && !event.altKey) {
           event.preventDefault();
           handleNewWindow();
-          return;
-        }
-        if (lower === "d" && !event.shiftKey && !event.altKey) {
-          event.preventDefault();
-          toggleTheme();
           return;
         }
         if (event.key === "Enter" && event.shiftKey && !event.altKey) {
@@ -277,69 +295,66 @@ export function AppFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar, toggleTheme]);
+  }, [dispatch, gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar]);
 
   const activePane = useMemo(() => findSlotPosition(viewState, viewState.activeSlotId)?.pane, [viewState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");
   const activePreset = detectPreset(gridState);
 
   return (
-    <TooltipProvider>
-      <AppShell
-        titleBar={
-          <TitleBar
-            platform={platform}
-            contextTitle={contextTitle}
-            theme={theme}
-            sidebarCollapsed={sidebarCollapsed}
-            activePreset={activePreset}
-            isMaximized={isMaximized}
-            connectionLabel={connectionLabel}
-            connectionStatus={connectionStatus}
-            onToggleTheme={toggleTheme}
-            onToggleSidebar={toggleSidebar}
-            onSelectPreset={(preset) => dispatch({ type: "apply_preset", preset, fillWith: [...fillPanes] })}
-            onNewWindow={handleNewWindow}
-            onMinimize={() => void bridge?.minimize()}
-            onToggleMaximize={() => void bridge?.toggleMaximize()}
-            onClose={() => void bridge?.close()}
-          />
-        }
-        banner={statusBanner}
-        rail={
-          <LeftRail
-            activeSection={activeSection}
-            sidebarCollapsed={sidebarCollapsed}
-            pendingInboxCount={pendingInboxCount}
-            theme={theme}
-            onSelectSection={handleSelectSection}
-            onToggleTheme={toggleTheme}
-            onNewWindow={handleNewWindow}
-          />
-        }
-        sidebarCollapsed={sidebarCollapsed}
-        sidebar={
-          <Sidebar
-            workspaces={workspaces}
+    <PlatformContext value={platform}>
+      <TooltipProvider>
+        <AppShell
+          titleBar={
+            <TitleBar
+              platform={platform}
+              contextTitle={contextTitle}
+              sidebarCollapsed={sidebarCollapsed}
+              activePreset={activePreset}
+              isMaximized={isMaximized}
+              windowActive={windowActive}
+              connectionLabel={connectionLabel}
+              connectionStatus={connectionStatus}
+              onToggleSidebar={toggleSidebar}
+              onSelectPreset={(preset) => dispatch({ type: "apply_preset", preset, fillWith: [...fillPanes] })}
+              onNewWindow={handleNewWindow}
+              onMinimize={() => void bridge?.minimize()}
+              onToggleMaximize={() => void bridge?.toggleMaximize()}
+              onClose={() => void bridge?.close()}
+            />
+          }
+          banner={statusBanner}
+          rail={
+            <LeftRail
+              activeSection={activeSection}
+              sidebarCollapsed={sidebarCollapsed}
+              pendingInboxCount={pendingInboxCount}
+              onSelectSection={handleSelectSection}
+            />
+          }
+          sidebarCollapsed={sidebarCollapsed}
+          sidebar={
+            <Sidebar
+              workspaces={workspaces}
+              sessions={sessions}
+              activeSessionId={activePane?.sessionId}
+              status={data.status}
+              workspaceTools={data.workspaceTools}
+              onSelectSession={handleSelectSession}
+              onNewSession={handleNewSession}
+            />
+          }
+        >
+          <SlotGrid
+            state={viewState}
             sessions={sessions}
-            activeSessionId={activePane?.sessionId}
-            status={data.status}
-            workspaceTools={data.workspaceTools}
-            onCollapse={() => setSidebarCollapsed(true)}
-            onSelectSession={handleSelectSession}
-            onNewSession={handleNewSession}
+            shortcuts={shortcuts}
+            dispatch={dispatch}
+            onNewWindow={handleNewWindow}
+            onNewSession={() => handleNewSession()}
           />
-        }
-      >
-        <SlotGrid
-          state={viewState}
-          sessions={sessions}
-          shortcuts={shortcuts}
-          dispatch={dispatch}
-          onNewWindow={handleNewWindow}
-          onNewSession={() => handleNewSession()}
-        />
-      </AppShell>
-    </TooltipProvider>
+        </AppShell>
+      </TooltipProvider>
+    </PlatformContext>
   );
 }

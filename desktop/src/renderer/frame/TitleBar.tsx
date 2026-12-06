@@ -1,19 +1,19 @@
-import { AppWindow, Check, Columns2, Copy, Grid2x2, LayoutGrid, Minus, Moon, PanelLeft, Square, Sun, X } from "lucide-react";
-import type { ThemeMode } from "../../kit";
+import { AppWindow, Check, Columns2, Copy, Grid2x2, LayoutGrid, Minus, PanelLeft, Square, X } from "lucide-react";
 import { Badge, cn, IconButton, Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, Tooltip } from "../../kit";
+import { formatShortcut } from "../../shared/formatShortcut";
 import type { WindowPlatform } from "../../shared/windowControls";
 import type { SlotPreset } from "./types";
 
 export interface TitleBarProps {
   readonly platform: WindowPlatform;
   readonly contextTitle: string;
-  readonly theme: ThemeMode;
   readonly sidebarCollapsed: boolean;
   readonly activePreset: SlotPreset;
   readonly isMaximized: boolean;
+  /** False while the window is in the background; the title bar dims. */
+  readonly windowActive?: boolean;
   readonly connectionLabel?: string;
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
-  readonly onToggleTheme: () => void;
   readonly onToggleSidebar: () => void;
   readonly onSelectPreset: (preset: Exclude<SlotPreset, "custom">) => void;
   readonly onNewWindow: () => void;
@@ -74,13 +74,12 @@ export function WindowControls({ isMaximized, onMinimize, onToggleMaximize, onCl
 export function TitleBar({
   platform,
   contextTitle,
-  theme,
   sidebarCollapsed,
   activePreset,
   isMaximized,
+  windowActive = true,
   connectionLabel,
   connectionStatus = "info",
-  onToggleTheme,
   onToggleSidebar,
   onSelectPreset,
   onNewWindow,
@@ -89,10 +88,10 @@ export function TitleBar({
   onClose,
 }: TitleBarProps) {
   const isMac = platform === "darwin";
-  const isDark = theme === "dark";
+  const shortcut = (spec: Parameters<typeof formatShortcut>[1]) => formatShortcut(platform, spec);
 
   const sidebarToggleBtn = (
-    <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut="⌘B" side="bottom">
+    <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut={shortcut({ mod: true, key: "B" })} side="bottom">
       <IconButton
         size="xs"
         variant="ghost"
@@ -109,6 +108,7 @@ export function TitleBar({
     <header
       data-testid="app-titlebar"
       data-platform={platform}
+      data-window-active={windowActive}
       className={cn("flex h-9 w-full shrink-0 items-center justify-between bg-app-bg select-none", isMac ? "pl-[var(--mac-traffic-inset)] pr-1" : "px-1")}
     >
       <div className="app-no-drag flex min-w-0 items-center gap-1">
@@ -167,32 +167,16 @@ export function TitleBar({
             </MenuItem>
           </MenuGroup>
           <MenuSeparator />
-          <MenuItem shortcut="⌘B" icon={<PanelLeft className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />} onClick={onToggleSidebar}>
+          <MenuItem
+            shortcut={shortcut({ mod: true, key: "B" })}
+            icon={<PanelLeft className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+            onClick={onToggleSidebar}
+          >
             {sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-          </MenuItem>
-          <MenuItem shortcut="⌘⇧N" icon={<AppWindow className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />} onClick={onNewWindow}>
-            New window
           </MenuItem>
         </Menu>
 
-        <Tooltip content={isDark ? "Switch to light theme" : "Switch to dark theme"} shortcut="⌘D" side="bottom">
-          <IconButton
-            size="xs"
-            variant="ghost"
-            focusWash
-            label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-            onClick={onToggleTheme}
-            icon={
-              isDark ? (
-                <Sun className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />
-              ) : (
-                <Moon className="size-[var(--icon-sm)] text-icon-muted" strokeWidth={1.5} aria-hidden />
-              )
-            }
-          />
-        </Tooltip>
-
-        <Tooltip content="New window" shortcut="⌘⇧N" side="bottom">
+        <Tooltip content="New window" shortcut={shortcut({ mod: true, shift: true, key: "N" })} side="bottom">
           <IconButton
             size="xs"
             variant="ghost"
