@@ -339,3 +339,24 @@ func TestNestedFramesAttributeToTheSubagent(t *testing.T) {
 		t.Fatalf("unknown parent = (nested %d, subagent %+v)", obs.Nested, obs.Subagent)
 	}
 }
+
+func TestInboundSuggestionsBoundedAndCleared(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	for i := range maxInboundSuggestions + 10 {
+		id := fmt.Sprintf("req-%d", i)
+		feed(t, n, fmt.Sprintf(`{"type":"control_request","request_id":%q,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"pwd"},"permission_suggestions":[{"type":"addRules","behavior":"allow"}]}}`, id))
+	}
+	if got := n.takeInboundSuggestions("req-0"); got != "" {
+		t.Fatalf("oldest abandoned entry was not evicted: got %q", got)
+	}
+	newestID := fmt.Sprintf("req-%d", maxInboundSuggestions+9)
+	if got := n.takeInboundSuggestions(newestID); got == "" {
+		t.Fatalf("newest entry %s was evicted prematurely", newestID)
+	}
+	n.clearInboundSuggestions()
+	secondNewestID := fmt.Sprintf("req-%d", maxInboundSuggestions+8)
+	if got := n.takeInboundSuggestions(secondNewestID); got != "" {
+		t.Fatalf("clearInboundSuggestions left entry %s: %q", secondNewestID, got)
+	}
+}

@@ -60,6 +60,7 @@ func (s *Session) handleReaderError(ctx context.Context, err error, initReported
 		s.turnDoneCh = nil
 	}
 	s.mu.Unlock()
+	s.normalizer.clearInboundSuggestions()
 
 	if !initReported {
 		select {

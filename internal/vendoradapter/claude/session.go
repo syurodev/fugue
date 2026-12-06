@@ -424,6 +424,7 @@ func (s *Session) Close(ctx context.Context, reason vendor.CloseReason) (process
 			s.turnDoneCh = nil
 		}
 		s.mu.Unlock()
+		s.normalizer.clearInboundSuggestions()
 
 		close(s.closeNotify)
 		if err := s.proc.CloseStdin(); err != nil {

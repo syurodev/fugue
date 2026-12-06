@@ -41,6 +41,10 @@ const (
 	// detail; the interaction owner enforces its own limit and fails closed
 	// on anything larger (interaction §relay).
 	maxInboundDetailBytes = 32 << 10
+
+	// maxInboundSuggestions bounds unanswered can_use_tool suggestion entries
+	// retained by a single session normalizer.
+	maxInboundSuggestions = 64
 )
 
 type wireInboundControlRequest struct {
@@ -170,7 +174,7 @@ func compactJSON(raw []byte) (string, bool) {
 
 // rememberInboundSuggestions stores the vendor's own permission suggestions
 // of one relayed can_use_tool so Resolve can scope them to the session in
-// the answer; it runs under the normalizer lock.
+// the answer; it runs under the normalizer lock and bounds retained entries.
 func (n *Normalizer) rememberInboundSuggestions(id, suggestions string) {
 	if suggestions == "" || suggestions == "{}" {
 		return
@@ -178,7 +182,24 @@ func (n *Normalizer) rememberInboundSuggestions(id, suggestions string) {
 	if n.inboundSuggestions == nil {
 		n.inboundSuggestions = map[string]string{}
 	}
+	if _, exists := n.inboundSuggestions[id]; !exists {
+		n.inboundSuggestionOrder = append(n.inboundSuggestionOrder, id)
+	}
 	n.inboundSuggestions[id] = suggestions
+	for len(n.inboundSuggestions) > maxInboundSuggestions && len(n.inboundSuggestionOrder) > 0 {
+		oldest := n.inboundSuggestionOrder[0]
+		n.inboundSuggestionOrder = n.inboundSuggestionOrder[1:]
+		delete(n.inboundSuggestions, oldest)
+	}
+}
+
+// clearInboundSuggestions releases any unanswered can_use_tool suggestions
+// when the session closes.
+func (n *Normalizer) clearInboundSuggestions() {
+	n.mu.Lock()
+	n.inboundSuggestions = nil
+	n.inboundSuggestionOrder = nil
+	n.mu.Unlock()
 }
 
 // takeInboundSuggestions removes and returns the stored suggestions of one
