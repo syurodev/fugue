@@ -108,6 +108,7 @@ describe("threads", () => {
   it("maps a state to its badge and filters by it", () => {
     expect(threadStatus("asking")).toEqual({ label: "Needs you", tone: "warning" });
     expect(threadStatus("checking").tone).toBe("info");
+    expect(threadStatus("stopped").label).toBe("Stopped");
     expect(threadStatus("").label).toBe("Unknown");
     expect(matchesThreadFilter("asking", "asking")).toBe(true);
     expect(matchesThreadFilter("failed", "running")).toBe(false);

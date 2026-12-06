@@ -424,7 +424,7 @@ func TestChannelContentExtractsAllKinds(t *testing.T) {
 		{vendorstore.ChannelKindNote, `{"note":"keep tests green"}`, "keep tests green"},
 		{vendorstore.ChannelKindQuestion, `{"to":"lead","question":"which port?"}`, "which port?"},
 		{vendorstore.ChannelKindAnswer, `{"answer":"8080","answered_by":"lead"}`, "8080"},
-		{vendorstore.ChannelKindResult, `{"status":"complete","summary":testStateDone}`, testStateDone},
+		{vendorstore.ChannelKindResult, `{"status":"complete","summary":"done"}`, testStateDone},
 		{vendorstore.ChannelKindStall, `{"task_id":"t1","waiting_on":"user","silent_seconds":30,"team_wide":true}`, "waiting_on=user"},
 		{vendorstore.ChannelKindDecision, `{"role_edits":[{"name":"r","vendor":"claude","permission":"read"}]}`, "amended"},
 		{vendorstore.ChannelKindSend, `{"to_task_id":"t1","message":"ping"}`, "ping"},

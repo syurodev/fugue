@@ -296,12 +296,13 @@ func TestStopTaskDedupReplaysAndLocksVault(t *testing.T) {
 }
 
 // seedRestartChainTask amends one member task and stops it, so the restart
-// tests have a fresh source attempt (the team stays far under the §11 agent
-// cap while the chain grows).
+// tests have a fresh source attempt. Its amend payload also raises the team's
+// §11 budget to 64 agents, so a whole manual restart chain fits under the
+// ceiling while the test walks it.
 func seedRestartChainTask(t *testing.T, f *activeTeamFixture) string {
 	t.Helper()
 	s := taskControlsSetup{stopped: "t-ctl-chain"}
-	amendControlsTasks(t, f, s.stopped)
+	amendControlsTaskWithBudget(t, f, s.stopped)
 	store := f.hp.vendorStore
 	rec, _, err := store.TeamSnapshot(t.Context(), f.teamID)
 	if err != nil {
@@ -313,6 +314,28 @@ func seedRestartChainTask(t *testing.T, f *activeTeamFixture) string {
 		{EventID: "ev-e-chain", TaskID: s.stopped, EventType: vendorstore.EventTaskEnded, Outcome: string(vendorstore.TaskStateStopped), FailureCode: stopFailureCode},
 	})
 	return s.stopped
+}
+
+// amendControlsTaskWithBudget adds one task and raises the team's §11 agent
+// budget in the same amendment, so a long restart chain stays under the cap.
+func amendControlsTaskWithBudget(t *testing.T, f *activeTeamFixture, taskID string) {
+	t.Helper()
+	specBytes := mustMarshalJSON(t, teams.ProtectedTaskContent{Goal: "Controlled work."})
+	rec, _, err := f.hp.vendorStore.TeamSnapshot(t.Context(), f.teamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.hp.vendorStore.AmendTeam(t.Context(), f.teamID, &vendorstore.TeamAmendInput{
+		ExpectedSeq: rec.LastSeq, AmendEventID: "am-ctl-" + taskID,
+		AmendPayload: []byte(`{"op":"add","budget":{"max_agents":64}}`),
+		AddedTasks: []vendorstore.NewTaskInput{{
+			TaskID: taskID, ParentTaskID: f.leadTaskID, HierarchyRole: vendorstore.RoleMember,
+			CatalogRole: teamTestRole, Deliverable: vendorstore.DeliverableDiff,
+			CreatedEventID: "cr-" + taskID, ProtectedSpec: specBytes,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // failQueuedTask fails a queued attempt so the next restart supersedes it.
@@ -348,17 +371,24 @@ func TestRestartTaskQueuesAttemptsUpToTheCap(t *testing.T) {
 	source := seedRestartChainTask(t, f)
 	svc := f.rt.tasksService
 
-	first := assertRestartAttempt(t, f, source, 2)
-	failQueuedTask(t, f, first)
-	second := assertRestartAttempt(t, f, first, 3)
-	failQueuedTask(t, f, second)
+	// A user restart is not bound by the automatic retry cap (MaxTaskRetries
+	// = 2): the chain walks past attempts the automatic paths refuse, up to
+	// the generous manual ceiling.
+	current := assertRestartAttempt(t, f, source, 2)
+	for attempt := uint32(3); attempt <= 1+vendorstore.MaxManualRestarts; attempt++ {
+		failQueuedTask(t, f, current)
+		current = assertRestartAttempt(t, f, current, attempt)
+	}
 
+	// The manual ceiling is still a ceiling: fail the last attempt (it is
+	// queued) and the next restart refuses at the pre-check.
+	failQueuedTask(t, f, current)
 	_, capErr := svc.RestartTask(t.Context(), &TaskControlCommand{
-		CommandID: "ctl-restart-cap", TeamID: f.teamID, TaskID: second,
+		CommandID: "ctl-restart-cap", TeamID: f.teamID, TaskID: current,
 		ExpectedRevision: controlsTeamRevision(t, f.hp.vendorStore, f.teamID),
 	})
 	if errcode.CodeOf(capErr) != errcode.FailedPrecondition {
-		t.Fatalf("restart past the attempt cap code = %q, want failed_precondition (err=%v)", errcode.CodeOf(capErr), capErr)
+		t.Fatalf("restart at the manual ceiling code = %q, want failed_precondition (err=%v)", errcode.CodeOf(capErr), capErr)
 	}
 	if _, srcErr := svc.RestartTask(t.Context(), &TaskControlCommand{
 		CommandID: "ctl-restart-src", TeamID: f.teamID, TaskID: source,

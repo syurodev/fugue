@@ -15,6 +15,12 @@ import (
 // without user approval via fugue_team_amend (Q-126, OR-E16).
 const MaxTaskRetries = 2
 
+// MaxManualRestarts bounds explicit local-user restarts of one root chain
+// (FUG-28): generous next to MaxTaskRetries, which only caps the automatic
+// paths, with the safety ceiling keeping a runaway client from growing the
+// chain forever.
+const MaxManualRestarts = 16
+
 // maxQuotaReassignRetries bounds automatic quota-exhaustion reassignments per
 // task so repeated quota failures across accounts cannot loop indefinitely.
 const maxQuotaReassignRetries = 6
@@ -31,6 +37,10 @@ type TaskRetryInput struct {
 	// QuotaReassign bypasses MaxTaskRetries for automatic quota-exhaustion
 	// reassignment across accounts (orchestration §8, budget §3).
 	QuotaReassign bool
+	// UserRestart marks an explicit local-user restart (FUG-28): the cap is
+	// MaxManualRestarts, not MaxTaskRetries, so a user can restart after the
+	// automatic retries were exhausted.
+	UserRestart bool
 }
 
 // TaskRetryResult returns the newly created queued retry attempt and new team sequence.
@@ -113,6 +123,9 @@ func (s *Store) executeRetryTx(ctx context.Context, tx *sql.Tx, teamID, taskID s
 	retryCap := MaxTaskRetries
 	if in.QuotaReassign {
 		retryCap = maxQuotaReassignRetries
+	}
+	if in.UserRestart {
+		retryCap = MaxManualRestarts
 	}
 	if src.attempt >= 1+retryCap {
 		return TaskRetryResult{}, ErrRetryLimitReached

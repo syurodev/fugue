@@ -47,8 +47,11 @@ func (s *teamTaskService) resolveRestartTarget(ctx context.Context, teamID, task
 	if target.State != vendorstore.TaskStateStopped && target.State != vendorstore.TaskStateFailed {
 		return nil, 0, errcode.New(errcode.TasksTaskNotRestartable, "the team task is not stopped or failed and cannot be restarted")
 	}
-	if target.Attempt >= 1+vendorstore.MaxTaskRetries {
-		return nil, 0, errcode.New(errcode.FailedPrecondition, "retry limit reached; use team amend to add another attempt")
+	// A user restart is not bound by MaxTaskRetries (FUG-28): the automatic
+	// retries may be exhausted and the user still restarts, up to the generous
+	// manual ceiling.
+	if target.Attempt >= 1+vendorstore.MaxManualRestarts {
+		return nil, 0, errcode.New(errcode.FailedPrecondition, "restart limit reached; this task cannot be restarted again")
 	}
 	if rec.LastSeq != expectedRevision {
 		return nil, 0, revisionConflict(rec.LastSeq)
@@ -77,6 +80,7 @@ func (s *teamTaskService) restartTaskAttempt(ctx context.Context, teamID string,
 		CreatedEventID:    creID,
 		SupersededPayload: payload,
 		MaxTeamAgents:     maxAgents,
+		UserRestart:       true,
 	})
 	if retryErr != nil {
 		return "", restartAppendError(ctx, s.store, teamID, retryErr)
@@ -100,7 +104,7 @@ func restartAppendError(ctx context.Context, store *vendorstore.Store, teamID st
 	case errors.Is(retryErr, vendorstore.ErrTeamAgentCapReached):
 		return errcode.New(errcode.FailedPrecondition, "team agent cap reached; raise the team's capacity before restarting")
 	case errors.Is(retryErr, vendorstore.ErrRetryLimitReached):
-		return errcode.New(errcode.FailedPrecondition, "retry limit reached; use team amend to add another attempt")
+		return errcode.New(errcode.FailedPrecondition, "restart limit reached; this task cannot be restarted again")
 	default:
 		return boundaryError("restart the task", retryErr)
 	}

@@ -3,9 +3,10 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 
-// FUG-28: Agent Detail shows Stop on an active agent and Restart on a stopped
-// or failed one; sending either RPC updates the board through the refetch the
-// mutation invalidates, against the preview host in
+// FUG-28: Agent Detail shows Stop on an active agent (behind a two-step
+// confirm) and Restart on a stopped or failed one; sending either RPC updates
+// the board through the refetch the mutation invalidates, and a restart hands
+// the sheet to the fresh attempt. Against the preview host in
 // src/renderer/preview/teamPreview.tsx (scene=controls).
 
 let server: { url: string; close: () => Promise<void> };
@@ -51,7 +52,7 @@ async function openInspector(page: Page, label: string) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`agent detail (${theme}): Stop on a running agent sends the RPC and the tree flips to stopped`, async ({ browser }) => {
+  test(`agent detail (${theme}): Stop is confirmed in a popover, fires the RPC, and the tree flips to stopped`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -63,21 +64,29 @@ for (const theme of ["light", "dark"] as const) {
 
     const inspector = await openInspector(page, "Read model");
     const controls = inspector.locator('[data-part="task-controls"]');
-    await expect(controls.getByRole("button", { name: "Stop" })).toBeEnabled();
+    const stopButton = controls.getByRole("button", { name: "Stop", exact: true });
+    await expect(stopButton).toBeEnabled();
     await expect(controls.getByRole("button", { name: "Restart" })).toHaveCount(0);
     await shot(page, `fug28-stop-running-${theme}`);
 
-    await controls.getByRole("button", { name: "Stop" }).click();
+    // One click never stops: the popover carries the worktree-and-diff promise.
+    await stopButton.click();
+    const confirm = page.locator('[data-part="stop-confirm"]');
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText("worktree and diff are kept");
+    await shot(page, `fug28-stop-confirm-${theme}`);
+    await confirm.getByRole("button", { name: "Stop agent" }).click();
+
     await expect(controls.getByRole("button", { name: "Restart" })).toBeVisible({ timeout: 10_000 });
-    await expect(controls.getByRole("button", { name: "Stop" })).toHaveCount(0);
-    // The refetch the mutation invalidates also redraws the tree: the running card is stopped.
+    await expect(controls.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    // The refetch the mutation invalidates also redraws the tree.
     await expect(page.locator('[data-part="agent-card"][data-state="stopped"]', { hasText: "Read model" })).toBeVisible({ timeout: 10_000 });
     await shot(page, `fug28-stopped-tree-${theme}`);
     expect(errors).toEqual([]);
     await context.close();
   });
 
-  test(`agent detail (${theme}): Restart on a stopped or failed agent queues a fresh attempt`, async ({ browser }) => {
+  test(`agent detail (${theme}): Restart on a stopped or failed agent queues a fresh attempt and follows it`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -93,11 +102,13 @@ for (const theme of ["light", "dark"] as const) {
     await stopped.getByRole("button", { name: "Close" }).click();
 
     const failed = await openInspector(page, "Specs");
-    await expect(failed.locator('[data-part="task-controls"]').getByRole("button", { name: "Restart" })).toBeEnabled();
+    const failedControls = failed.locator('[data-part="task-controls"]');
+    await expect(failedControls.getByRole("button", { name: "Restart" })).toBeEnabled();
     await shot(page, `fug28-restart-failed-${theme}`);
-    await failed.locator('[data-part="task-controls"]').getByRole("button", { name: "Restart" }).click();
+    await failedControls.getByRole("button", { name: "Restart" }).click();
 
-    // The fake host queues the fresh attempt: the board gains its card and the source flips to stopped.
+    // The sheet follows the fresh attempt, and the superseded source flips to stopped.
+    await expect(page.locator('[data-part="agent-inspector"]')).toHaveAttribute("data-task", /specs\.r1$/, { timeout: 10_000 });
     await expect(page.locator('[data-part="agent-card"][data-state="stopped"]', { hasText: "Specs" })).toBeVisible({ timeout: 10_000 });
     await shot(page, `fug28-restarted-tree-${theme}`);
     expect(errors).toEqual([]);

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canRestartTask, canStopTask } from "./teamControlsModel";
+import { canRestartTask, canStopTask, isSuperseded } from "./teamControlsModel";
 import type { TaskNodeVM } from "./teamTypes";
 
 const nodeWithState = (state: string): Pick<TaskNodeVM, "state"> => ({ state });
+
+const taskWithIds = (taskId: string, retryOf = ""): Pick<TaskNodeVM, "taskId" | "retryOf"> => ({ taskId, retryOf });
 
 describe("canStopTask", () => {
   it("shows Stop on the active states and nowhere else", () => {
@@ -30,5 +32,15 @@ describe("canRestartTask", () => {
       const node = nodeWithState(state);
       expect(canStopTask(node) && canRestartTask(node), state).toBe(false);
     }
+  });
+});
+
+describe("isSuperseded", () => {
+  it("reports a task another attempt was restarted from", () => {
+    const tasks = [taskWithIds("t1.api"), taskWithIds("t1.api.r1", "t1.api")];
+    expect(isSuperseded(taskWithIds("t1.api"), tasks)).toBe(true);
+    expect(isSuperseded(taskWithIds("t1.api.r1"), tasks)).toBe(false);
+    expect(isSuperseded(taskWithIds("t1.docs"), tasks)).toBe(false);
+    expect(isSuperseded(taskWithIds("t1.docs"), [])).toBe(false);
   });
 });

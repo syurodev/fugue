@@ -20,3 +20,8 @@ export function canStopTask(node: Pick<TaskNodeVM, "state">): boolean {
 export function canRestartTask(node: Pick<TaskNodeVM, "state">): boolean {
   return RESTARTABLE.has(node.state);
 }
+
+/** A task another attempt was already restarted from; Restart hides so the old node cannot double-restart. */
+export function isSuperseded(node: Pick<TaskNodeVM, "taskId">, tasks: readonly Pick<TaskNodeVM, "retryOf">[]): boolean {
+  return tasks.some((t) => t.retryOf === node.taskId);
+}
