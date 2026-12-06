@@ -80,6 +80,22 @@ type TaskNodeView struct {
 	FollowUpOf     string
 	FollowUpMode   string
 	FollowUpReason string
+	// WorkItem is the item the proposal named for the task (TH-12), read
+	// from its sealed spec; nil when the task names none or the vault is
+	// locked.
+	WorkItem *TeamWorkItemView
+}
+
+// TeamWorkItemView is the chip data of one work item a proposal named
+// (TH-12): the normalized key plus the snapshot data of the item when it
+// exists. Title stays empty while the vault is locked; UnknownProject marks
+// a Jira key whose project is not known and warns on the card.
+type TeamWorkItemView struct {
+	Key            string
+	Kind           WorkItemKind
+	StatusCategory WorkItemStatusCategory
+	Title          string
+	UnknownProject bool
 }
 
 // TeamView is the full read model of one team (§5.3).
@@ -95,6 +111,9 @@ type TeamView struct {
 	DiffTruncated    bool
 	EstimatedUsage   []AccountUsageEstimateView
 	TotalUsage       UsageView
+	// WorkItems are the items the proposal named for the team as a whole
+	// (TH-12); empty for active teams, whose items are links instead.
+	WorkItems []TeamWorkItemView
 }
 
 // SetTeamServices wires the team task recovery and interaction services for
@@ -102,6 +121,12 @@ type TeamView struct {
 func (s *TasksService) SetTeamServices(teamTasks *teamTaskService, interactions *InteractionService) {
 	s.teamTasks = teamTasks
 	s.interactions = interactions
+}
+
+// SetWorkItemLinks wires the TH-12 chip resolution of GetTeam; nil in tests
+// that build the service directly, which leaves the chips key-only.
+func (s *TasksService) SetWorkItemLinks(l *teamWorkItemLinks) {
+	s.workItemLinks = l
 }
 
 // ListTeams returns metadata-only team summaries, optionally filtered by
@@ -173,15 +198,18 @@ func (s *TasksService) populateTeamViewContent(
 	tasks []vendorstore.TaskRecord, lastSeqs map[string]int64,
 ) map[string]teams.ProposedRole {
 	var roleProfiles map[string]teams.ProposedRole
+	var chips *teamChipContext
 	if !view.VaultLocked {
 		var lockedNow bool
 		roleProfiles, lockedNow = s.loadProposalContent(ctx, view, rec.TeamID)
 		if lockedNow {
 			view.VaultLocked = true
+		} else {
+			chips = s.teamChipContext(ctx, rec.WorkspaceID)
 		}
 	}
 	for i := range tasks {
-		node, lockedNow := s.buildTaskNode(ctx, rec.TeamID, &tasks[i], lastSeqs, roleProfiles, view.VaultLocked)
+		node, lockedNow := s.buildTaskNode(ctx, rec.TeamID, &tasks[i], lastSeqs, roleProfiles, view.VaultLocked, chips)
 		if lockedNow && !view.VaultLocked {
 			view.VaultLocked = true
 			clearSealedTeamView(view)
@@ -197,10 +225,12 @@ func clearSealedTeamView(view *TeamView) {
 	view.Budget = nil
 	view.DiffText = ""
 	view.DiffTruncated = false
+	view.WorkItems = nil
 	for i := range view.Tasks {
 		view.Tasks[i].Goal = ""
 		view.Tasks[i].WriteScope = nil
 		view.Tasks[i].Name = ""
+		view.Tasks[i].WorkItem = nil
 	}
 }
 
@@ -226,6 +256,9 @@ func (s *TasksService) loadProposalContent(ctx context.Context, view *TeamView, 
 			MaxAgents:          clampUint32(prop.Budget.MaxAgents),
 			MaxDurationSeconds: prop.Budget.MaxDurationSeconds,
 		}
+	}
+	if len(prop.WorkItems) > 0 {
+		view.WorkItems = s.teamWorkItemChips(ctx, view.Summary.WorkspaceID, prop.WorkItems)
 	}
 	roles := make(map[string]teams.ProposedRole, len(prop.Roles))
 	for i := range prop.Roles {
@@ -273,6 +306,7 @@ func overlayDecidedRoles(ctx context.Context, store *vendorstore.Store, teamID s
 func (s *TasksService) buildTaskNode(
 	ctx context.Context, teamID string, t *vendorstore.TaskRecord,
 	lastSeqs map[string]int64, roleProfiles map[string]teams.ProposedRole, vaultLocked bool,
+	chips *teamChipContext,
 ) (TaskNodeView, bool) {
 	node := TaskNodeView{
 		TaskID:         t.TaskID,
@@ -310,6 +344,9 @@ func (s *TasksService) buildTaskNode(
 		node.Goal = spec.Goal
 		node.Name = taskName(spec.Goal)
 		node.WriteScope = slices.Clone(spec.WriteScope)
+		if spec.WorkItem != "" {
+			node.WorkItem = s.taskWorkItemChip(ctx, chips, spec.WorkItem)
+		}
 		if node.Vendor == "" && spec.Profile != nil {
 			node.Vendor = string(spec.Profile.Vendor)
 			node.Model = spec.Profile.Model

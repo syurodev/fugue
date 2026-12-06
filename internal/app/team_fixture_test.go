@@ -48,6 +48,14 @@ func newTeamFixture(t *testing.T, extraTOML string, noDispatch bool) *teamPropos
 // newTeamFixtureWithGit builds the team fixture with an optional git binary override.
 func newTeamFixtureWithGit(t *testing.T, extraTOML string, noDispatch bool, gitBinary string) *teamProposalFixture {
 	t.Helper()
+	return newTeamFixtureWithHomeConfig(t, extraTOML, "", noDispatch, gitBinary)
+}
+
+// newTeamFixtureWithHomeConfig builds the team fixture and additionally
+// writes homeTOML into the host's global config (FugueHome/config.toml)
+// before StartHost, for tests that need global-tier keys ([workitems.jira]).
+func newTeamFixtureWithHomeConfig(t *testing.T, extraTOML, homeTOML string, noDispatch bool, gitBinary string) *teamProposalFixture {
+	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +63,10 @@ func newTeamFixtureWithGit(t *testing.T, extraTOML string, noDispatch bool, gitB
 	if gitBinary == "" {
 		gitBinary = testGitBinary(t)
 	}
+	fugueHome := writeFugueHomeConfig(t, homeTOML)
 	clk := clock.NewFake(time.Unix(200, 0))
 	hp, err := StartHost(t.Context(), &HostDeps{
-		DataDir: cheapVaultDataDir(t), WorkspaceEnv: config.MapEnv{config.EnvFugueHome: filepath.Join(t.TempDir(), "Fugue")},
+		DataDir: cheapVaultDataDir(t), WorkspaceEnv: config.MapEnv{config.EnvFugueHome: fugueHome},
 		Config: testHostConfig(), Clock: clk, IDs: ids.NewUUIDv7(clk, ids.NewDeterministic("team-test")),
 		Transport: newScriptedTransport(), VendorBinary: exe, GitBinary: gitBinary, OCRBinary: testNoOCRBinary(),
 		Bridge: VendorBridge{Binary: exe, Socket: filepath.Join(t.TempDir(), "host.sock")}, TeamAdmitter: admitterFor(noDispatch),
@@ -65,6 +74,46 @@ func newTeamFixtureWithGit(t *testing.T, extraTOML string, noDispatch bool, gitB
 	if err != nil {
 		t.Fatal(err)
 	}
+	registerHostCloseCleanup(t, hp, clk)
+	unlockCheapVault(t, hp)
+	rt := hp.Runtime()
+	svc, err := rt.VendorService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := rt.SessionTools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := rt.CreateWorkspace(t.Context(), testAppPrincipal, teamTestWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if _, cfgErr := rt.UpdateWorkspaceConfig(t.Context(), testAppPrincipal, ws.ID, teamWorkspaceTOMLAt(t, extraTOML, root), ws.ConfigHash); cfgErr != nil {
+		t.Fatal(cfgErr)
+	}
+	session, binding := startTeamFixtureSession(t, rt, svc, tools, ws.ID)
+	return &teamProposalFixture{hp: hp, rt: rt, svc: svc, tools: tools, session: session, binding: binding, wsID: ws.ID, root: root, clk: clk}
+}
+
+func writeFugueHomeConfig(t *testing.T, homeTOML string) string {
+	t.Helper()
+	fugueHome := filepath.Join(t.TempDir(), "Fugue")
+	if homeTOML == "" {
+		return fugueHome
+	}
+	if mkErr := os.MkdirAll(fugueHome, 0o700); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	if writeErr := os.WriteFile(filepath.Join(fugueHome, "config.toml"), []byte(homeTOML), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	return fugueHome
+}
+
+func registerHostCloseCleanup(t *testing.T, hp *HostProcess, clk *clock.Fake) {
+	t.Helper()
 	t.Cleanup(func() {
 		// process.Stop waits on HostDeps.Clock for pipes/interrupts; advance
 		// the fake clock while Close runs so it cannot deadlock on a frozen clock.
@@ -89,26 +138,6 @@ func newTeamFixtureWithGit(t *testing.T, extraTOML string, noDispatch bool, gitB
 			t.Errorf("close host: %v", closeErr)
 		}
 	})
-	unlockCheapVault(t, hp)
-	rt := hp.Runtime()
-	svc, err := rt.VendorService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tools, err := rt.SessionTools()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws, err := rt.CreateWorkspace(t.Context(), testAppPrincipal, teamTestWorkspace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	if _, cfgErr := rt.UpdateWorkspaceConfig(t.Context(), testAppPrincipal, ws.ID, teamWorkspaceTOMLAt(t, extraTOML, root), ws.ConfigHash); cfgErr != nil {
-		t.Fatal(cfgErr)
-	}
-	session, binding := startTeamFixtureSession(t, rt, svc, tools, ws.ID)
-	return &teamProposalFixture{hp: hp, rt: rt, svc: svc, tools: tools, session: session, binding: binding, wsID: ws.ID, root: root, clk: clk}
 }
 
 // startTeamFixtureSession starts one Claude session in the workspace and

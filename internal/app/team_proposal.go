@@ -77,10 +77,14 @@ type TeamProposalService struct {
 	// (F11.2b), so a new amend supersedes the old and the session-end
 	// cancel invalidates them.
 	pendingAmends amendCards
-	rebuildMu     sync.Mutex
-	clk           clock.Clock
-	onTimerArmed  func()
-	crashPoint    string
+	// items applies the deferred TH-12 links after a decision and resolves
+	// the chip data; nil in tests that build the service directly skips
+	// linking (the decision still lands).
+	items        *teamWorkItemLinks
+	rebuildMu    sync.Mutex
+	clk          clock.Clock
+	onTimerArmed func()
+	crashPoint   string
 }
 
 // sessionSettles counts in-flight session-end cancels per session and hands
@@ -156,6 +160,9 @@ func (s *TeamProposalService) SetOnMailbox(fn func()) {
 
 // SetClock binds the injected clock for arming team deadline timers (F11.6c).
 func (s *TeamProposalService) SetClock(clk clock.Clock) { s.clk = clk }
+
+// SetWorkItemLinks wires the TH-12 linker; called once during startup.
+func (s *TeamProposalService) SetWorkItemLinks(l *teamWorkItemLinks) { s.items = l }
 
 // SetOnTimerArmed installs the notification fired after a durable timer is armed.
 func (s *TeamProposalService) SetOnTimerArmed(fn func()) { s.onTimerArmed = fn }
@@ -304,13 +311,18 @@ func (s *TeamProposalService) Propose(ctx context.Context, sessionID string, arg
 	if err != nil {
 		return "", err
 	}
+	if normErr := normalizeTeamWorkItemArgs(&args.WorkItems, args.Tasks, eff.Workitems.Jira.Sites); normErr != nil {
+		return "", normErr
+	}
 	input := &teams.ProposalInput{
 		Title: args.Title, Brief: args.Brief, Roles: args.Roles, Tasks: args.Tasks, Budget: args.Budget,
+		WorkItems: args.WorkItems,
 	}
 	warnings, warnErr := s.validateProposal(input, &eff)
 	if warnErr != nil {
 		return "", warnErr
 	}
+	warnings = append(warnings, s.proposalWorkItemWarnings(ctx, snap.WorkspaceID, &eff, input)...)
 	if supErr := s.supersedePending(ctx, sessionID); supErr != nil {
 		return "", supErr
 	}
@@ -334,16 +346,23 @@ func (s *TeamProposalService) Propose(ctx context.Context, sessionID string, arg
 	// decision is recorded as decided by "auto" and leaves no pending card;
 	// a failure falls back to the user's card, so nothing is decided
 	// silently and nothing else waits for the user (§5.3).
-	if s.autoApprovable(&eff, input) {
-		if err := s.applyDecisionLocked(ctx, sessionID, teamID, decisionApprove, "", decidedByAuto, &eff); err == nil {
-			return teamID, nil
-		}
-	}
-	if err := s.ensureCard(ctx, &snap, teamID, input, warnings, &eff); err != nil {
+	if err := s.autoApproveOrEnsureCard(ctx, &snap, teamID, input, warnings, &eff); err != nil {
 		return "", err
 	}
-	config.TriggerCrashPoint(s.crashPoint, config.CrashPointInteractionCardPending)
 	return teamID, nil
+}
+
+func (s *TeamProposalService) autoApproveOrEnsureCard(ctx context.Context, snap *vendorstore.Session, teamID string, input *teams.ProposalInput, warnings []teams.Warning, eff *workspace.EffectiveConfig) error {
+	if s.autoApprovable(eff, input) {
+		if err := s.applyDecisionLocked(ctx, snap.ID, teamID, decisionApprove, "", decidedByAuto, eff); err == nil {
+			return nil
+		}
+	}
+	if err := s.ensureCard(ctx, snap, teamID, input, warnings, eff); err != nil {
+		return err
+	}
+	config.TriggerCrashPoint(s.crashPoint, config.CrashPointInteractionCardPending)
+	return nil
 }
 
 // catalogRoles converts the workspace catalog to the teams domain.
@@ -425,11 +444,13 @@ func durableTaskID(teamID, taskID string) string {
 	return teamID + "." + taskID
 }
 
-// ProposeArgs is the fugue_team_propose input after decoding.
+// ProposeArgs is the fugue_team_propose input after decoding. WorkItems
+// holds the normalized TH-12 keys after Propose normalizes them.
 type ProposeArgs struct {
-	Title  string               `json:"title"`
-	Brief  string               `json:"brief"`
-	Roles  []teams.ProposedRole `json:"roles,omitempty"`
-	Tasks  []teams.ProposedTask `json:"tasks"`
-	Budget *teams.TeamBudget    `json:"budget,omitempty"`
+	Title     string               `json:"title"`
+	Brief     string               `json:"brief"`
+	Roles     []teams.ProposedRole `json:"roles,omitempty"`
+	Tasks     []teams.ProposedTask `json:"tasks"`
+	Budget    *teams.TeamBudget    `json:"budget,omitempty"`
+	WorkItems []string             `json:"work_items,omitempty"`
 }

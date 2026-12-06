@@ -1,7 +1,11 @@
 import { Undo2, X } from "lucide-react";
 import { memo } from "react";
 import { Badge, IconButton, Select, type SelectOption } from "../../../kit";
-import type { ProposalWarning, TaskNodeVM } from "../../data";
+import type { ProposalWarning, TaskNodeVM, WorkItemChipVM, WorkItemSummaryVM } from "../../data";
+import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
+import { ProposalWorkItemPicker } from "./ProposalWorkItemPicker";
+
+const EMPTY_KEYS = new Set<string>();
 
 export interface NodeProps {
   readonly node: TaskNodeVM;
@@ -13,9 +17,13 @@ export interface NodeProps {
   readonly model: string;
   readonly modelOptions: readonly SelectOption[];
   readonly warnings: readonly ProposalWarning[];
+  readonly workItemChip: WorkItemChipVM | null;
+  readonly workspaceId: string;
+  readonly workItems: readonly WorkItemSummaryVM[];
   readonly disabled: boolean;
   readonly onModel: (role: string, model: string) => void;
   readonly onToggle: (localId: string) => void;
+  readonly onWorkItem: (localId: string, key: string) => void;
 }
 
 const WARNING_LABELS: Readonly<Record<ProposalWarning["kind"], string>> = {
@@ -35,9 +43,13 @@ export const ProposalNode = memo(function ProposalNode({
   model,
   modelOptions,
   warnings,
+  workItemChip,
+  workspaceId,
+  workItems,
   disabled,
   onModel,
   onToggle,
+  onWorkItem,
 }: NodeProps) {
   const isLead = node.hierarchyRole === "lead";
   const role = isLead ? "Lead" : node.catalogRole || node.hierarchyRole;
@@ -93,6 +105,19 @@ export const ProposalNode = memo(function ProposalNode({
           {node.dependsOn.length > 0 ? (
             <span className="text-caption text-fg-muted">{`Depends on: ${node.dependsOn.map((d) => d.split(".").pop()).join(", ")}`}</span>
           ) : null}
+          <div data-part="proposal-node-work-item" className="flex flex-wrap items-center gap-xs">
+            {workItemChip ? <ProposalWorkItemChip chip={workItemChip} disabled={disabled} onRemove={() => onWorkItem(localId, "")} /> : null}
+            <ProposalWorkItemPicker
+              workspaceId={workspaceId}
+              items={workItems}
+              excludeKeys={workItemChip ? new Set([workItemChip.key]) : EMPTY_KEYS}
+              label={workItemChip ? "Change item" : "Link item"}
+              triggerAriaLabel={workItemChip ? `Change work item for ${role}` : `Link work item to ${role}`}
+              disabled={disabled}
+              testId={`task-work-item-picker-${localId}`}
+              onSelectKey={(key) => onWorkItem(localId, key)}
+            />
+          </div>
           {isLead ? null : (
             <div className="flex flex-wrap items-end gap-md">
               {primary ? (

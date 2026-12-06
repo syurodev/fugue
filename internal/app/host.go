@@ -150,6 +150,7 @@ type HostRuntime struct {
 	transcripts      *Transcripts
 	sessionTools     *SessionToolService
 	teamProposals    *TeamProposalService
+	teamItems        *teamWorkItemLinks
 	teamTasks        *teamTaskService
 	teamDispatch     *teamDispatcher
 	teamWake         *teamWake

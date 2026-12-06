@@ -50,6 +50,7 @@ const node = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   endedAtMs: 0,
   toolSpans: [],
   toolCallCount: 0,
+  workItem: null,
   ...extra,
 });
 

@@ -11,6 +11,9 @@ import (
 const (
 	MaxProposalTasks = 64
 	MaxProposalRoles = 24
+	// MaxProposalWorkItems bounds the team-level work_items list (TH-12): a
+	// team names the items it works, it does not enumerate a backlog.
+	MaxProposalWorkItems = 16
 	// maxTitleBytes and maxBriefBytes bound the free-text fields of the
 	// proposal card; the brief is also the §6.5 team brief.
 	maxTitleBytes = 512
@@ -22,6 +25,9 @@ const (
 	WarnNewRole         = "new_role"
 	WarnModelUnverified = "model_unverified"
 	WarnScopeOverlap    = "scope_overlap"
+	// WarnWorkItemUnknownProject flags a proposed work item whose Jira project
+	// is not known (TH-12): the proposal is accepted and the card warns.
+	WarnWorkItemUnknownProject = "work_item_unknown_project"
 )
 
 // ProposedRole is one role entry of a proposal (§5.3). A name that matches a
@@ -39,6 +45,8 @@ type ProposedRole struct {
 // ProposedTask is one task of a proposal tree (§5.3). TeamRole carries the
 // OR-01 hierarchy position; Role names a catalog or proposed role. Budget is
 // set by an approved edit or amend (§11); the propose tool does not offer it.
+// WorkItem optionally names the task's work item (TH-12): a normalized key,
+// at most one per task. It is a link declaration only, never a status write.
 type ProposedTask struct {
 	ID           string           `json:"id"`
 	ParentTaskID string           `json:"parent_task_id,omitempty"`
@@ -52,18 +60,22 @@ type ProposedTask struct {
 	Checks       []string         `json:"checks,omitempty"`
 	Profile      *ProfileOverride `json:"profile,omitempty"`
 	Budget       *TaskBudget      `json:"budget,omitempty"`
+	WorkItem     string           `json:"work_item,omitempty"`
 }
 
 // ProposalInput is a team proposal as the proposing model wrote it. It is
 // untrusted data: nothing in it becomes an instruction to Fugue (OR-13, §13).
 // The JSON shape is also the sealed TeamProposed payload, so the decide path
 // (F11.2b) can re-validate edits against exactly what was proposed.
+// WorkItems are the items proposed for the team as a whole (TH-12), each a
+// normalized key; nothing links until the user approves the card.
 type ProposalInput struct {
-	Title  string         `json:"title"`
-	Brief  string         `json:"brief"`
-	Roles  []ProposedRole `json:"roles,omitempty"`
-	Tasks  []ProposedTask `json:"tasks"`
-	Budget *TeamBudget    `json:"budget,omitempty"`
+	Title     string         `json:"title"`
+	Brief     string         `json:"brief"`
+	Roles     []ProposedRole `json:"roles,omitempty"`
+	Tasks     []ProposedTask `json:"tasks"`
+	Budget    *TeamBudget    `json:"budget,omitempty"`
+	WorkItems []string       `json:"work_items,omitempty"`
 }
 
 // Warning is one §5.3 finding shown on the proposal card. Codes are stable
@@ -121,7 +133,46 @@ func validateProposalBounds(in *ProposalInput) error {
 	if len(in.Roles) > MaxProposalRoles {
 		return &ValidationError{Field: "proposal.roles", Detail: "a proposal carries at most 24 roles", Reason: ErrInvalidSpec}
 	}
+	if err := validateWorkItemKeys("proposal.work_items", in.WorkItems); err != nil {
+		return err
+	}
+	if err := validateTaskWorkItems(in.Tasks); err != nil {
+		return err
+	}
 	return ValidateTeamBudget(in.Budget)
+}
+
+func validateTaskWorkItems(tasks []ProposedTask) error {
+	for i := range tasks {
+		if err := validateWorkItemKeys("task.work_item", []string{tasks[i].WorkItem}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateWorkItemKeys checks the structural bounds of TH-12 work item keys:
+// at most MaxProposalWorkItems entries, each a non-empty normalized key
+// without NUL, and no duplicates. Shape (Jira key, browse URL, local key) is
+// validated at the tool boundary, which has the workspace context.
+func validateWorkItemKeys(field string, keys []string) error {
+	if len(keys) > MaxProposalWorkItems {
+		return &ValidationError{Field: field, Detail: "at most 16 work items per proposal", Reason: ErrInvalidSpec}
+	}
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if strings.ContainsRune(key, '\x00') {
+			return &ValidationError{Field: field, Detail: "work item keys must not contain NUL", Reason: ErrInvalidSpec}
+		}
+		if _, dup := seen[key]; dup {
+			return &ValidationError{Field: field, Detail: "duplicate work item key " + key, Reason: ErrInvalidSpec}
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
 }
 
 // validateProposalRoles checks every proposed entry and returns the resolved
@@ -167,7 +218,7 @@ func taskSpecOf(t *ProposedTask) TaskSpec {
 	return TaskSpec{
 		Role: t.Role, Goal: t.Goal, Context: t.Context, WriteScope: t.WriteScope,
 		Deliverable: t.Deliverable, DependsOn: t.DependsOn, Checks: t.Checks, Profile: t.Profile,
-		Budget: t.Budget,
+		Budget: t.Budget, WorkItem: t.WorkItem,
 	}
 }
 

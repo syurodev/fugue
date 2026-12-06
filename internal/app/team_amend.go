@@ -17,6 +17,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/teams"
 	"github.com/syurodev/fugue/internal/vendorstore"
+	"github.com/syurodev/fugue/internal/workitems"
 )
 
 // teamAmendToolName is the MCP tool name the lead's session calls.
@@ -35,6 +36,8 @@ type teamAmendPayload struct {
 	Budget       *teams.TeamBudget `json:"budget,omitempty"`
 	// FollowUpLimits raise the follow-up limit of a chain (§5.5), by chain root.
 	FollowUpLimits []followUpLimitEdit `json:"follow_up_limits,omitempty"`
+	// WorkItems are the team-level items the user-approved amend adds (TH-12).
+	WorkItems []string `json:"work_items,omitempty"`
 }
 
 // AmendArgs is the fugue_team_amend input after decoding. Roles and
@@ -51,6 +54,9 @@ type AmendArgs struct {
 	// FollowUpLimits ask for more follow-ups in a chain than an agent may start
 	// alone (§5.5); they wait for the user like a budget change.
 	FollowUpLimits []followUpLimitEdit `json:"follow_up_limits,omitempty"`
+	// WorkItems names additional items for the team as a whole (TH-12,
+	// normalized keys); they link only after the user approves the card.
+	WorkItems []string `json:"work_items,omitempty"`
 }
 
 // teamAmendInputSchema is the JSON Schema of fugue_team_amend shown to the
@@ -120,7 +126,8 @@ const teamAmendInputSchema = `{
           "write_scope": {"type": "array", "items": {"type": "string"}},
           "deliverable": {"type": "string", "enum": ["diff", "report", "both"]},
           "depends_on": {"type": "array", "items": {"type": "string"}},
-          "checks": {"type": "array", "items": {"type": "string"}}
+          "checks": {"type": "array", "items": {"type": "string"}},
+          "work_item": {"type": "string", "maxLength": 128, "description": "The work item this new task works, as a Jira key (PROJ-123), a Jira browse URL, or a local item key. At most one per task."}
         },
         "required": ["id", "team_role", "role", "goal", "write_scope", "deliverable"]
       }
@@ -136,6 +143,11 @@ const teamAmendInputSchema = `{
         "required": ["task_id", "limit"],
         "additionalProperties": false
       }
+    },
+    "work_items": {
+      "type": "array", "maxItems": 16,
+      "items": {"type": "string", "minLength": 1, "maxLength": 128},
+      "description": "Additional work items the team works, as Jira keys (PROJ-123), Jira browse URLs, or local item keys. They link only after the user approves the amendment."
     },
     "budget": {
       "type": "object",
@@ -199,8 +211,12 @@ func (s *TeamProposalService) Amend(ctx context.Context, sessionID string, args 
 	}
 	unlock := s.locks.lock(sessionID)
 	defer unlock()
-	if _, _, err := s.resolveTeamsSession(ctx, sessionID); err != nil {
+	eff, _, err := s.resolveTeamsSession(ctx, sessionID)
+	if err != nil {
 		return "", err
+	}
+	if normErr := normalizeTeamWorkItemArgs(&args.WorkItems, args.AddTasks, eff.Workitems.Jira.Sites); normErr != nil {
+		return "", normErr
 	}
 	rec, _, err := s.store.TeamSnapshot(ctx, args.TeamID)
 	if err != nil {
@@ -236,7 +252,7 @@ func validateAmendRequest(args *AmendArgs) error {
 }
 
 func isDirectAmend(args *AmendArgs) bool {
-	return len(args.AddRoles) == 0 && len(args.AddTasks) == 0 && args.Budget == nil && len(args.FollowUpLimits) == 0
+	return len(args.AddRoles) == 0 && len(args.AddTasks) == 0 && args.Budget == nil && len(args.FollowUpLimits) == 0 && len(args.WorkItems) == 0
 }
 
 // validateAmendAnswer pre-validates one amend card answer before the card
@@ -330,15 +346,54 @@ func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, t
 	if err != nil {
 		return err
 	}
+	edits.payload, err = s.amendPayloadWithWorkItems(edits.payload, args)
+	if err != nil {
+		return err
+	}
 	if _, amendErr := s.store.AmendTeam(ctx, teamID, &vendorstore.TeamAmendInput{
 		ExpectedSeq: rec.LastSeq, AmendEventID: edits.eventID, AmendPayload: edits.payload,
 		ResealedSpecs: edits.reseals, AddedTasks: added,
 	}); amendErr != nil {
 		return boundaryError("apply the amendment", amendErr)
 	}
+	s.applyAmendWorkItemLinks(ctx, &rec, args)
 	s.rearmTeamDeadlineOnAmend(ctx, teamID, args.Budget)
 	s.pendingAmends.clear(teamID)
 	return nil
+}
+
+// amendPayloadWithWorkItems records the TH-12 team-level items an approved
+// amend adds in the sealed payload, so the decided baseline stays readable.
+func (s *TeamProposalService) amendPayloadWithWorkItems(raw []byte, args *AmendArgs) ([]byte, error) {
+	if len(args.WorkItems) == 0 {
+		return raw, nil
+	}
+	var payload teamAmendPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "decode the amendment payload", err)
+	}
+	payload.WorkItems = args.WorkItems
+	out, err := json.Marshal(payload)
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "marshal the amendment payload", err)
+	}
+	return out, nil
+}
+
+// applyAmendWorkItemLinks applies the TH-12 links of a user-approved amend
+// after the TeamAmended transaction committed: team-level items with
+// source=team_proposal, the added tasks' items with source=team_task.
+// Best-effort, like every post-decision effect.
+func (s *TeamProposalService) applyAmendWorkItemLinks(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs) {
+	if s.items == nil || rec == nil {
+		return
+	}
+	for _, key := range args.WorkItems {
+		s.items.linkTeamItem(ctx, rec.WorkspaceID, rec.TeamID, key, workitems.LinkSourceTeamProposal)
+	}
+	for _, key := range amendTaskWorkItems(args.AddTasks) {
+		s.items.linkTeamItem(ctx, rec.WorkspaceID, rec.TeamID, key, workitems.LinkSourceTeamTask)
+	}
 }
 
 func (s *TeamProposalService) rearmTeamDeadlineOnAmend(ctx context.Context, teamID string, budget *teams.TeamBudget) {

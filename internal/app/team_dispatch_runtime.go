@@ -140,6 +140,7 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 		Store: vs, Sessions: vendorTaskSessions{svc: hp.rt.vendors}, Admit: admit,
 		Roots: hp.rt.workspaces.domain, Git: locateTeamGit(ctx, deps), DataDir: deps.DataDir, IDs: deps.IDs, Vault: v,
 		Wake: hp.rt.teamWake, Clock: deps.Clock, TeamsConfig: teamsCfg, HostConfig: hostCfg, Accounts: accounts, Budgets: hp.rt.teamBudgets,
+		Items:      hp.rt.teamItems,
 		Disk:       resolveDiskSpace(deps.DiskSpace),
 		CrashPoint: deps.Config.CrashPoint,
 	})

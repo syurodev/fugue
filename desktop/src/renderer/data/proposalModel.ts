@@ -4,8 +4,9 @@
 // Fugue shows beside a node. Task ids inside the edit document are plan-local
 // (the team id prefix is cut); GetTeam returns the durable ids.
 
-import type { TaskNodeVM, TeamViewVM } from "./teamTypes";
+import type { TaskNodeVM, TeamViewVM, WorkItemChipVM } from "./teamTypes";
 import type { AnswerInteractionInput, PendingInteractionVM } from "./types";
+import type { WorkItemSummaryVM } from "./workitemsTypes";
 
 export const PROPOSAL_TOOL = "fugue_team_propose";
 export const DECISION_QUESTION = "decision";
@@ -42,6 +43,10 @@ export interface ProposalDraft {
   readonly maxAgents: string;
   readonly deadlineSeconds: string;
   readonly nextAdded: number;
+  /** The team-level items (TH-12) as edited, normalized keys; null leaves the proposal's list unchanged and an empty list clears it. */
+  readonly workItems: readonly string[] | null;
+  /** Plan-local task id → the normalized key the user set for that task, "" clears it; only tasks the user changed appear. */
+  readonly taskWorkItems: Readonly<Record<string, string>>;
 }
 
 export function localTaskId(teamId: string, taskId: string): string {
@@ -64,6 +69,8 @@ export function initialDraft(view: TeamViewVM): ProposalDraft {
     maxAgents: budget ? String(budget.maxAgents) : "",
     deadlineSeconds: budget ? String(budget.maxDurationSeconds) : "",
     nextAdded: 0,
+    workItems: null,
+    taskWorkItems: {},
   };
 }
 
@@ -134,6 +141,8 @@ export interface EditDocument {
     readonly deliverable: string;
   }[];
   readonly team_budget?: { readonly max_agents?: number; readonly max_duration_seconds?: number };
+  readonly work_items?: readonly string[];
+  readonly task_work_items?: readonly { readonly task_id: string; readonly work_item?: string }[];
 }
 
 export interface ProposalEdits {
@@ -143,6 +152,88 @@ export interface ProposalEdits {
   /** Every edited field is acceptable: no empty model, a budget inside its limits, a document under its cap. */
   readonly valid: boolean;
   readonly problem: string;
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+export function effectiveTeamWorkItems(view: TeamViewVM, draft: ProposalDraft): readonly string[] {
+  return draft.workItems ?? view.workItems.map((w) => w.key);
+}
+
+export function effectiveTaskWorkItem(view: TeamViewVM, draft: ProposalDraft, localId: string): string {
+  if (localId in draft.taskWorkItems) return draft.taskWorkItems[localId] ?? "";
+  const task = view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === localId);
+  return task?.workItem?.key ?? "";
+}
+
+export function addTeamWorkItem(view: TeamViewVM, draft: ProposalDraft, key: string): ProposalDraft {
+  const normalized = key.trim().toUpperCase();
+  if (normalized === "") return draft;
+  const current = effectiveTeamWorkItems(view, draft);
+  if (current.includes(normalized)) return draft;
+  const next = [...current, normalized];
+  const orig = view.workItems.map((w) => w.key);
+  return { ...draft, workItems: sameStringList(next, orig) ? null : next };
+}
+
+export function removeTeamWorkItem(view: TeamViewVM, draft: ProposalDraft, key: string): ProposalDraft {
+  const normalized = key.trim().toUpperCase();
+  const current = effectiveTeamWorkItems(view, draft);
+  const next = current.filter((k) => k !== normalized);
+  if (next.length === current.length) return draft;
+  const orig = view.workItems.map((w) => w.key);
+  return { ...draft, workItems: sameStringList(next, orig) ? null : next };
+}
+
+export function setTaskWorkItem(view: TeamViewVM, draft: ProposalDraft, localId: string, key: string): ProposalDraft {
+  const normalized = key.trim().toUpperCase();
+  const origTask = view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === localId);
+  const origKey = origTask?.workItem?.key ?? "";
+  if (normalized === origKey) {
+    if (!(localId in draft.taskWorkItems)) return draft;
+    const { [localId]: _removed, ...rest } = draft.taskWorkItems;
+    return { ...draft, taskWorkItems: rest };
+  }
+  return { ...draft, taskWorkItems: { ...draft.taskWorkItems, [localId]: normalized } };
+}
+
+export type WorkItemInputReference = { readonly kind: "key"; readonly key: string } | { readonly kind: "url"; readonly url: string; readonly key: string };
+
+const WORK_ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$/;
+
+/** Reads `PROJ-123` (any case) or `https://<site>/browse/PROJ-123`; anything else is a plain search. */
+export function parseWorkItemInput(input: string): WorkItemInputReference | null {
+  const text = input.trim();
+  if (text === "") return null;
+  if (/^https:\/\//i.test(text)) {
+    let url: URL;
+    try {
+      url = new URL(text);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
+    const match = /^\/browse\/([A-Za-z][A-Za-z0-9_]{1,9}-[1-9][0-9]{0,6})\/?$/.exec(url.pathname);
+    return match?.[1] ? { kind: "url", url: text, key: match[1].toUpperCase() } : null;
+  }
+  const key = text.toUpperCase();
+  return WORK_ITEM_KEY_PATTERN.test(key) ? { kind: "key", key } : null;
+}
+
+/** Resolves a work item chip from the proposal's own metadata or the workspace's known items. */
+export function resolveWorkItemChip(key: string, view: TeamViewVM, knownByKey: ReadonlyMap<string, WorkItemSummaryVM>): WorkItemChipVM {
+  const fromTeam = view.workItems.find((w) => w.key === key);
+  if (fromTeam) return fromTeam;
+  for (const t of view.tasks) {
+    if (t.workItem?.key === key) return t.workItem;
+  }
+  const known = knownByKey.get(key);
+  if (known) {
+    return { key: known.key, kind: known.kind, statusCategory: known.statusCategory, title: known.title, unknownProject: false };
+  }
+  return { key, kind: "", statusCategory: "", title: "", unknownProject: false };
 }
 
 export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
@@ -160,6 +251,17 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
   const base = view.budget ?? { maxAgents: 0, maxDurationSeconds: 0 };
   const budgetChanged = budget.maxAgents !== base.maxAgents || budget.maxDurationSeconds !== base.maxDurationSeconds;
   const removed = [...draft.removed].sort();
+  const origWorkItems = view.workItems.map((w) => w.key);
+  const workItemsChanged = draft.workItems !== null && !sameStringList(draft.workItems, origWorkItems);
+  const taskWorkItems: { task_id: string; work_item?: string }[] = [];
+  for (const taskId of Object.keys(draft.taskWorkItems).sort()) {
+    if (removed.includes(taskId)) continue;
+    const origTask = view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === taskId);
+    const origKey = origTask?.workItem?.key ?? "";
+    const nextKey = draft.taskWorkItems[taskId] ?? "";
+    if (nextKey === origKey) continue;
+    taskWorkItems.push(nextKey !== "" ? { task_id: taskId, work_item: nextKey } : { task_id: taskId });
+  }
   const document: EditDocument = {
     version: 1,
     ...(roles.length > 0 ? { roles } : {}),
@@ -185,8 +287,10 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
           },
         }
       : {}),
+    ...(workItemsChanged && draft.workItems !== null ? { work_items: [...draft.workItems] } : {}),
+    ...(taskWorkItems.length > 0 ? { task_work_items: taskWorkItems } : {}),
   };
-  const changed = roles.length + removed.length + draft.added.length > 0 || (budgetChanged && budgetValid);
+  const changed = roles.length + removed.length + draft.added.length + taskWorkItems.length > 0 || (budgetChanged && budgetValid) || workItemsChanged;
   if (changed && byteLength(JSON.stringify(document)) > EDIT_DOCUMENT_MAX_BYTES) problem ||= "The edits are too large to send.";
   return { document, changed, valid: problem === "", problem };
 }
@@ -306,10 +410,12 @@ export function primaryNodes(view: TeamViewVM, draft: ProposalDraft): ReadonlySe
   return primary;
 }
 
-/** Whether a node shows the "edited" marker: its role's model changed, or the task is removed. */
+/** Whether a node shows the "edited" marker: its role's model changed, its work item changed, or the task is removed. */
 export function nodeEdited(view: TeamViewVM, draft: ProposalDraft, node: TaskNodeVM): boolean {
-  const removed = draft.removed.includes(localTaskId(view.summary.teamId, node.taskId));
+  const localId = localTaskId(view.summary.teamId, node.taskId);
+  const removed = draft.removed.includes(localId);
   const original = originalModels(view.tasks);
   const model = (draft.models[node.catalogRole] ?? "").trim();
-  return removed || (node.catalogRole !== "" && model !== (original[node.catalogRole] ?? ""));
+  const taskWorkItemChanged = localId in draft.taskWorkItems && (draft.taskWorkItems[localId] ?? "") !== (node.workItem?.key ?? "");
+  return removed || taskWorkItemChanged || (node.catalogRole !== "" && model !== (original[node.catalogRole] ?? ""));
 }

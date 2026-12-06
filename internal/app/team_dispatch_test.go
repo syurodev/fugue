@@ -231,7 +231,14 @@ func initRepo(t *testing.T, dir string) {
 
 func newDispatchFixture(t *testing.T, withGit bool) *dispatchFixture {
 	t.Helper()
-	f := newTeamProposalFixture(t, "")
+	return newDispatchFixtureWithHomeConfig(t, withGit, "", false)
+}
+
+// newDispatchFixtureWithHomeConfig builds the dispatch fixture with extra
+// TOML in the host's global config, for tests that need global-tier keys.
+func newDispatchFixtureWithHomeConfig(t *testing.T, withGit bool, homeTOML string, noDispatch bool) *dispatchFixture {
+	t.Helper()
+	f := newTeamFixtureWithHomeConfig(t, "", homeTOML, noDispatch, "")
 	if withGit {
 		initRepo(t, f.root)
 	}
@@ -245,7 +252,7 @@ func newDispatchFixture(t *testing.T, withGit bool) *dispatchFixture {
 	disp := newTeamDispatcher(&teamDispatcherDeps{
 		Store: f.hp.vendorStore, Sessions: fake, Admit: localAdmitter{capacity: fake},
 		Roots: f.rt.workspaces.domain, Git: manager, DataDir: dataDir, IDs: ids.NewSequence("disp"), Vault: f.hp.vault,
-		Disk: disk, Clock: f.clk,
+		Disk: disk, Clock: f.clk, Items: f.rt.teamItems,
 	})
 	return &dispatchFixture{teamProposalFixture: f, sessions: fake, disp: disp, disk: disk, dataDir: dataDir}
 }
