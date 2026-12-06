@@ -33,6 +33,7 @@ export const TOPIC_VENDOR_SESSIONS = "vendor-sessions";
 export const TOPIC_WORKSPACES = "workspaces";
 export const TOPIC_VAULT = "vault";
 export const TOPIC_SECRETS = "secrets";
+export const TOPIC_WORKITEMS = "workitems";
 export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 export const TOPIC_TEAM = "team:";
@@ -77,6 +78,8 @@ export interface RouterHooks {
   vaultChanged(): void;
   /** The `secrets` topic spoke: the secret metadata list is stale. */
   secretsChanged(): void;
+  /** The `workitems` topic spoke: every work item read is stale; events carry metadata only. */
+  workitemsChanged(): void;
   /** The `team:<id>` topic spoke: the channel lines changed, and the team read model is stale. */
   teamChannel(team: string, change: TeamChannelChange): void;
   /** An update could not be decoded; it was skipped. */
@@ -97,6 +100,8 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     // The vault and secrets payloads are never decoded: the unary reads carry the safe views.
     else if (update.topic === TOPIC_VAULT) hooks.vaultChanged();
     else if (update.topic === TOPIC_SECRETS) hooks.secretsChanged();
+    // The workitems payload is metadata only (task-hub §9): the reads carry the content.
+    else if (update.topic === TOPIC_WORKITEMS) hooks.workitemsChanged();
     else if (update.topic.startsWith(TOPIC_TEAM)) routeTeam(update, hooks, update.topic.slice(TOPIC_TEAM.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT_DELTA)) routeDelta(update, store, update.topic.slice(TOPIC_TRANSCRIPT_DELTA.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));

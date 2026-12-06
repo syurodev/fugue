@@ -1,4 +1,4 @@
-import { CircleUser, Inbox, KeyRound, ListTodo, MessageSquare, Settings } from "lucide-react";
+import { CircleUser, Inbox, KeyRound, ListTodo, MessageSquare, Settings, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconButton, Tooltip } from "../../kit";
 import { useShortcutLabel } from "./platformShortcut";
@@ -28,6 +28,11 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, o
       icon: <MessageSquare className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
     },
     {
+      id: "workitems",
+      label: "Tasks",
+      icon: <ListTodo className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
+    },
+    {
       id: "inbox",
       label: pendingInboxCount > 0 ? `Inbox & Approvals (${pendingInboxCount} pending)` : "Inbox & Approvals",
       icon: <Inbox className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
@@ -35,8 +40,8 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, o
     },
     {
       id: "tasks",
-      label: "Workitems & Tasks",
-      icon: <ListTodo className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
+      label: "Teams",
+      icon: <Users className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
     },
     {
       id: "accounts",

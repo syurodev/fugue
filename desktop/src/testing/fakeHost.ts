@@ -24,6 +24,7 @@ import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/f
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
+import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
 import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 
 /** An error as the real host sends it: a Connect code, a message and an ErrorDetail with the public code. */
@@ -56,6 +57,8 @@ export interface FakeHostOptions {
   workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
   /** Registers TaskService with these handlers (unset methods are unimplemented). */
   tasks?: Partial<ServiceImpl<typeof TaskService>>;
+  /** Registers WorkItemService with these handlers (unset methods are unimplemented). */
+  workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
 }
 
 /**
@@ -138,6 +141,7 @@ export class FakeHost {
           if (options.transcript) router.service(TranscriptService, options.transcript);
           if (options.secrets) router.service(SecretService, options.secrets);
           if (options.vault) router.service(VaultService, options.vault);
+          if (options.workitems) router.service(WorkItemService, options.workitems);
         },
       }),
     );

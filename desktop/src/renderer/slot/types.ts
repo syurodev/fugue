@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-export type SlotKind = "session" | "inbox" | "tasks" | "accounts" | "vault" | "settings" | "empty";
+export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "settings" | "empty";
 
 /** What a draft session starts with when it is opened from another session: its vendor, model, effort and root. Never persisted. */
 export interface DraftSeed {
@@ -8,6 +8,8 @@ export interface DraftSeed {
   readonly model: string;
   readonly effort: string;
   readonly rootName: string;
+  /** The first message, as when a work item opens a session with its key prefilled. */
+  readonly prompt?: string;
 }
 
 export interface SlotPane {
@@ -19,6 +21,8 @@ export interface SlotPane {
   readonly workspaceId?: string;
   /** On a draft pane only. */
   readonly draft?: DraftSeed;
+  /** On a work items pane: the item's id when the pane is a detail view, absent for the list. */
+  readonly itemId?: string;
 }
 
 /** What a module asks the frame to put in a slot. The frame assigns the id. */
@@ -41,4 +45,6 @@ export interface SlotModule {
   readonly label: string;
   readonly icon: ComponentType<SlotIconProps>;
   readonly Slot: ComponentType<SlotProps>;
+  /** The sidebar the frame shows while this section is active (absent: the frame keeps the sessions sidebar). */
+  readonly Sidebar?: ComponentType;
 }

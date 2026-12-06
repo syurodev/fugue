@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRed
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { MenuCommand } from "../../shared/menuCommands";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
+import { SLOT_MODULES } from "../modules/registry";
 import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
@@ -55,10 +56,12 @@ function pendingRequestsLabel(count: number): string {
 
 function companionPaneForSection(section: Exclude<RailSection, "sessions">, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
   switch (section) {
+    case "workitems":
+      return { kind: "workitems", title: "Tasks" };
     case "inbox":
       return { kind: "inbox", title: "Approvals Inbox", subtitle: pendingRequestsLabel(pendingCount) };
     case "tasks":
-      return { kind: "tasks", title: "Workitems & Tasks" };
+      return { kind: "tasks", title: "Teams" };
     case "accounts":
       return { kind: "accounts", title: "Accounts & Quota" };
     case "vault":
@@ -334,15 +337,19 @@ export function AppFrame({
           }
           sidebarCollapsed={sidebarCollapsed}
           sidebar={
-            <Sidebar
-              workspaces={workspaces}
-              sessions={sessions}
-              activeSessionId={activePane?.sessionId}
-              status={data.status}
-              workspaceTools={data.workspaceTools}
-              onSelectSession={handleSelectSession}
-              onNewSession={handleNewSession}
-            />
+            activeSection === "workitems" && SLOT_MODULES.workitems.Sidebar ? (
+              <SLOT_MODULES.workitems.Sidebar />
+            ) : (
+              <Sidebar
+                workspaces={workspaces}
+                sessions={sessions}
+                activeSessionId={activePane?.sessionId}
+                status={data.status}
+                workspaceTools={data.workspaceTools}
+                onSelectSession={handleSelectSession}
+                onNewSession={handleNewSession}
+              />
+            )
           }
         >
           <SlotGrid

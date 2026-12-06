@@ -14,6 +14,7 @@ function setup() {
     workspacesChanged: vi.fn(),
     vaultChanged: vi.fn(),
     secretsChanged: vi.fn(),
+    workitemsChanged: vi.fn(),
     teamChannel: vi.fn(),
     decodeFailed: vi.fn(),
   };
