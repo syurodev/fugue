@@ -7,6 +7,7 @@ import { DraftComposer } from "./composer/DraftComposer";
 import { SessionComposer } from "./composer/SessionComposer";
 import { StoppedSessionBanner } from "./StoppedSessionBanner";
 import { isStopped } from "./stoppedSession";
+import { SessionTaskButton } from "./tasks/SessionTaskButton";
 import { TranscriptView } from "./transcript/TranscriptView";
 
 /** A pane without a session id is a draft: an empty transcript and a composer that starts the session on the first send. */
@@ -75,6 +76,7 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
   return (
     <SlotContainer
       chrome={chrome}
+      headerExtras={<SessionTaskButton sessionId={sessionId} workspaceId={session?.workspaceId ?? ""} />}
       layout="centered"
       scroll="virtual"
       loading={transcript.isLoading}

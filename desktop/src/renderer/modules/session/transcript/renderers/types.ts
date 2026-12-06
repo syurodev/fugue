@@ -29,6 +29,8 @@ export interface ToolResultContext {
   readonly text: string;
   readonly input?: string;
   readonly mimeType?: string;
+  /** When the tool result arrived (ms since epoch); a card shows it as the read time. */
+  readonly atMs?: number;
 }
 
 /**
