@@ -30,8 +30,10 @@ const shot = (page: Page, name: string) => page.screenshot({ path: path.join(SHO
 
 const titleStyle = (title: Locator) =>
   title.evaluate((el) => {
-    const style = (globalThis as unknown as { getComputedStyle(e: unknown): { animationName: string; color: string } }).getComputedStyle(el);
-    return { animation: style.animationName, color: style.color };
+    const style = (
+      globalThis as unknown as { getComputedStyle(e: unknown): { animationName: string; color: string; webkitTextFillColor: string } }
+    ).getComputedStyle(el);
+    return { animation: style.animationName, color: style.color, fill: style.webkitTextFillColor };
   });
 
 for (const mode of ["light", "dark"] as const) {
@@ -77,17 +79,20 @@ for (const mode of ["light", "dark"] as const) {
     await expect(page.locator('[data-part="reasoning"]')).toHaveCount(0);
     const header = group.locator('[data-slot="trace-title"]').first();
     await expect(header).toContainText("go test");
-    expect(await titleStyle(header)).toMatchObject({ animation: "tw-shimmer", color: "rgba(0, 0, 0, 0)" });
+    expect(await titleStyle(header)).toMatchObject({ animation: "tw-shimmer", fill: "rgba(0, 0, 0, 0)" });
     // The finished rows above the running one stay plain.
     const rows = group.locator('[data-part="tool-row"]');
     await expect(rows).toHaveCount(3);
-    expect((await titleStyle(rows.first().locator('[data-slot="trace-title"]').first())).animation).toBe("none");
+    const finished = await titleStyle(rows.first().locator('[data-slot="trace-title"]').first());
+    expect(finished.animation).toBe("none");
+    // The shimmer never touches the element's own colour: only the text fill goes transparent.
+    expect((await titleStyle(header)).color).not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, `running-${mode}`);
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     const plain = await titleStyle(header);
     expect(plain.animation).toBe("none");
-    expect(plain.color).not.toBe("rgba(0, 0, 0, 0)");
+    expect(plain.fill).toBe(plain.color);
     expect(errors).toEqual([]);
   });
 }

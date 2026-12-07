@@ -16,40 +16,38 @@
   }
 }
 
-/* The glyphs are painted by the background (clip: text), so currentColor is gone once the text is
-   transparent. --shimmer-base is the resting colour and falls back to the muted text the trace lines use. */
+/* The glyphs are painted by the background (clip: text) and the text fill goes transparent, so the element keeps
+   its own `color`: the resting layer is currentColor and the highlight is derived from it. Plain text is
+   restored through --shimmer-text-fill and never through `color`. */
 @utility shimmer {
+  --shimmer-text-fill: transparent;
   background-image:
     linear-gradient(
       90deg,
       transparent calc(50% - var(--shimmer-spread, 8%)),
-      var(--shimmer-color, var(--color-foreground)),
+      var(--shimmer-color, color-mix(in oklch, currentColor 35%, var(--color-foreground))),
       transparent calc(50% + var(--shimmer-spread, 8%))
     ),
-    linear-gradient(var(--shimmer-base, var(--color-muted-foreground)), var(--shimmer-base, var(--color-muted-foreground)));
+    linear-gradient(var(--shimmer-base, currentColor), var(--shimmer-base, currentColor));
   background-size:
     250% 100%,
     100% 100%;
   background-repeat: no-repeat;
   background-clip: text;
   -webkit-background-clip: text;
-  color: transparent;
+  -webkit-text-fill-color: var(--shimmer-text-fill);
   animation: tw-shimmer var(--shimmer-duration, 2s) linear var(--shimmer-iterations, infinite);
 
   @media (prefers-reduced-motion: reduce) {
+    --shimmer-text-fill: currentColor;
     background-image: none;
-    background-clip: border-box;
-    -webkit-background-clip: border-box;
-    color: inherit;
     animation: none;
   }
 }
 
 @utility shimmer-none {
+  --shimmer-text-fill: currentColor;
   background-image: none;
-  background-clip: border-box;
-  -webkit-background-clip: border-box;
-  color: inherit;
   animation: none;
 }
 
