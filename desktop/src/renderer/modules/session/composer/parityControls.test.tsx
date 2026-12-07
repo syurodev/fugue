@@ -115,6 +115,7 @@ describe("McpStatusChip component", () => {
 
     mount(
       <McpStatusChip
+        sessionId="s-parity"
         servers={[
           { name: "filesystem", status: "connected" },
           { name: "github", status: "needs-auth" },
@@ -137,19 +138,20 @@ describe("McpStatusChip component", () => {
     });
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    const reconnect = document.querySelector<HTMLButtonElement>('button[aria-label="Reconnect filesystem"]');
-    act(() => {
-      reconnect?.click();
-    });
-    expect(onReconnect).toHaveBeenCalledWith("filesystem");
+    expect(trigger?.getAttribute("aria-label")).toBe("MCP servers: 1 of 2 connected, 1 needs attention");
 
-    const toggle = document.querySelector<HTMLElement>('[aria-label="Toggle filesystem"]');
+    const toggle = document.querySelector<HTMLElement>('[aria-label="Enable filesystem"]');
     act(() => {
       toggle?.click();
     });
     expect(onToggle).toHaveBeenCalledWith("filesystem", false);
 
-    const signIn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Sign in");
+    // Reconnect lives in the row menu of a connected server, not as a button on every row.
+    expect(document.querySelector('button[aria-label="Reconnect filesystem"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="More actions for filesystem"]')).not.toBeNull();
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    const signIn = document.querySelector<HTMLButtonElement>('button[aria-label="Sign in to github"]');
     await act(async () => {
       signIn?.click();
     });
