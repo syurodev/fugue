@@ -93,6 +93,8 @@ for (const theme of ["light", "dark"] as const) {
     await effortTrigger("frontend").focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("option")).toHaveText(["med", "high"]);
+    await expect(page.getByRole("listbox")).toHaveCSS("opacity", "1");
+    await page.waitForTimeout(300);
     await shot(page, `fug222-proposal-effort-levels-${theme}`);
     await page.keyboard.press("Escape");
 
