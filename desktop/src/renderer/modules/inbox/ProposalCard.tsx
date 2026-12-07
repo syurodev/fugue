@@ -17,7 +17,6 @@ import {
   nodeEdited,
   noteError,
   offers,
-  originalEfforts,
   type PendingInteractionVM,
   type ProposalChoice,
   type ProposalDraft,
@@ -329,11 +328,7 @@ function ProposalEditor(props: EditorProps) {
               model={draft.models[row.node.catalogRole] ?? row.node.model}
               modelOptions={optionsFor(row.node.taskId, modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor)), (o) => o.value)}
               effort={draft.efforts[row.node.catalogRole] ?? row.node.effort}
-              effortOptions={optionsFor(
-                `${row.node.taskId}#effort`,
-                effortOptionsFor(row.node, view, draft, effortIdsByVendor.get(row.node.vendor)),
-                (o) => o.value,
-              )}
+              effortOptions={optionsFor(`${row.node.taskId}#effort`, effortOptionsFor(effortIdsByVendor.get(row.node.vendor)), (o) => o.value)}
               effortNote={draft.effortNotes[row.node.catalogRole] ?? ""}
               warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
               workItemChip={taskKey ? resolveWorkItemChip(taskKey, view, knownByKey) : null}
@@ -438,14 +433,10 @@ function modelOptionsFor(
   return [...ids].map((id) => ({ value: id, label: id }));
 }
 
-/** The levels a role's selector offers: the vendor's own, none when it has no effort; the default only when the proposal had none or the effort was reset. */
-function effortOptionsFor(node: TaskNodeVM, view: TeamViewVM, draft: ProposalDraft, ids: readonly string[] | undefined): readonly SelectOption[] {
+/** The levels a role's selector offers: the vendor's own, none when it has no effort; Auto always, since a role that had an effort can go back to the vendor default. */
+function effortOptionsFor(ids: readonly string[] | undefined): readonly SelectOption[] {
   if (!ids || ids.length === 0) return [];
-  const offersDefault = (originalEfforts(view.tasks)[node.catalogRole] ?? "") === "" || (draft.efforts[node.catalogRole] ?? "") === "";
-  return EFFORT_LEVELS.filter((e) => (e.id === "" ? offersDefault : ids.includes(e.id))).map((e) => ({
-    value: e.id,
-    label: e.id === "" ? "Vendor default" : e.label,
-  }));
+  return EFFORT_LEVELS.filter((e) => e.id === "" || ids.includes(e.id)).map((e) => ({ value: e.id, label: e.label }));
 }
 
 /**

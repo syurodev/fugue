@@ -269,6 +269,9 @@ func overlayProfile(role *decidedRole, p *teams.ProfileOverride) {
 	if p.Effort != "" {
 		role.Effort = string(p.Effort)
 	}
+	if p.ClearEffort {
+		role.Effort = ""
+	}
 }
 
 // repoIDFor derives the stable repository identifier from the root directory;
