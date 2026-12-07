@@ -1,0 +1,1 @@
+{"type":"system","subtype":"session_writes_lost","error_code":"ENOSPC","lost":["transcript","global_config"],"transcript_session_ids":["s"],"uuid":"lost-1","session_id":"s"}

@@ -403,6 +403,7 @@ func noticeView(v *transcript.NoticeContent, redactor transcript.Redactor) Trans
 	}
 	out := viewFromTranscript(transcript.BuildView(transcript.ViewText, v.Text, redactor))
 	out.ExitCode = v.ExitCode
+	out.Link = strings.TrimSpace(redactor.Redact(v.Link))
 	return out
 }
 

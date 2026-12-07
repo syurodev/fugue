@@ -91,6 +91,9 @@ type Normalizer struct {
 	streams            map[string]*streamBlock
 	streamOrdinals     map[string]int
 	unsupportedNotices map[string]*unsupportedNotice
+	// published holds the change notices already shown, by turn, repository,
+	// number and action (FUG-217).
+	published map[string]struct{}
 	init               *Init
 	nested             int
 	line               int

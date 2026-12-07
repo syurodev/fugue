@@ -1,0 +1,1 @@
+{"type":"system","subtype":"model_refusal_fallback","trigger":"refusal","direction":"retry","scope":"session","original_model":"model-a","fallback_model":"model-b","request_id":null,"uuid":"refuse-1","session_id":"s"}

@@ -36,6 +36,8 @@ export interface TranscriptViewVM {
   readonly hook?: TranscriptHookVM;
   /** Set only on a `vendor_exit` notice: the code the vendor process ended with. */
   readonly exitCode?: number;
+  /** Set only on a `code_change_published` notice: the vendor's address for the change. Untrusted; open it only through `openSafeHttpsUrl`. */
+  readonly link?: string;
 }
 
 export interface TranscriptMetaVM {

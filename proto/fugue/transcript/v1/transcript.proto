@@ -108,6 +108,9 @@ message TranscriptView {
   // exit_code is set only on a vendor_exit notice (the code the vendor process
   // ended with); text then holds the Fugue sentence and the redacted stderr tail.
   optional int32 exit_code = 10;
+  // link is set only on a code_change_published notice: the vendor's address for
+  // the change, untrusted. The client opens it only when it is a public https URL.
+  string link = 11;
 }
 // TranscriptHookView is the redacted name, event and result of one hook run.
 message TranscriptHookView {

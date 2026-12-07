@@ -45,7 +45,7 @@ func (n *Normalizer) normalizeSystem(line []byte, env *envelope) Observation {
 	case "commands_changed":
 		return n.normalizeCommandsChanged(line, env)
 	default:
-		return n.unhandledSystem(env)
+		return n.unhandledSystem(line, env)
 	}
 }
 

@@ -1,0 +1,160 @@
+package claude
+
+// Visible and silent mappings for the public system frames beyond the ones the
+// transcript already had (FUG-217). A visible frame becomes a notice whose text
+// Fugue writes itself; the vendor's own text, error strings and paths never
+// reach a transcript item. A frame that cannot be decoded stays an unsupported
+// notice (TR-06).
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+
+	"github.com/syurodev/fugue/internal/transcript"
+)
+
+const (
+	noticeCodeVendorInfo        = "vendor_informational"
+	noticeCodeMirrorError       = "transcript_mirror_error"
+	noticeCodeRefusalFallback   = "model_refusal_fallback"
+	noticeCodeRefusalNoFallback = "model_refusal_no_fallback"
+	noticeCodePluginInstall     = "plugin_install_failed"
+	noticeCodeWritesLost        = "session_writes_lost"
+)
+
+// modelIDPattern lets only a plain model identifier into a notice.
+var modelIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$`)
+
+type wireRefusalFallback struct {
+	OriginalModel string `json:"original_model"`
+	FallbackModel string `json:"fallback_model"`
+	Scope         string `json:"scope"`
+}
+
+type wireWritesLost struct {
+	ErrorCode string   `json:"error_code"`
+	Lost      []string `json:"lost"`
+}
+
+// mappedSystem handles the public subtypes that become a notice; it reports
+// false for any other subtype.
+func (n *Normalizer) mappedSystem(line []byte, env *envelope) (Observation, bool) {
+	switch env.Subtype {
+	case "code_change_published":
+		return n.normalizeCodeChange(line, env), true
+	case "informational":
+		return n.normalizeInformational(line, env), true
+	case "mirror_error":
+		return n.systemNotice(env, noticeLevelWarn, noticeCodeMirrorError,
+			"Claude could not mirror the session transcript to its store"), true
+	case "model_refusal_fallback":
+		return n.normalizeRefusalFallback(line, env), true
+	case "model_refusal_no_fallback":
+		return n.systemNotice(env, noticeLevelWarn, noticeCodeRefusalNoFallback,
+			"Claude declined the request and no fallback model was available"), true
+	case "plugin_install":
+		return n.normalizePluginInstall(line, env), true
+	case "session_writes_lost":
+		return n.normalizeWritesLost(line, env), true
+	}
+	return Observation{}, false
+}
+
+func (n *Normalizer) systemNotice(env *envelope, level, code, text string) Observation {
+	return Observation{Records: []transcript.Item{{
+		ID:        "notice-" + n.rawRef(env),
+		SessionID: n.session,
+		TurnID:    n.currentTurnID(),
+		Kind:      transcript.Notice,
+		RawRef:    n.rawRef(env),
+		Metadata:  transcript.NoticeMetadata{Level: level, Code: code},
+		Content:   transcript.NoticeContent{Text: text},
+	}}}
+}
+
+// normalizeInformational maps system/informational by its render level: the
+// quiet levels are transcript-mode chatter and stay silent; a suggestion or
+// warning becomes a fixed notice, because its banner text is vendor text.
+func (n *Normalizer) normalizeInformational(line []byte, env *envelope) Observation {
+	var w struct {
+		Level string `json:"level"`
+	}
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/informational")
+	}
+	switch w.Level {
+	case "warning":
+		return n.systemNotice(env, noticeLevelWarn, noticeCodeVendorInfo, "Claude reported a warning")
+	case "suggestion":
+		return n.systemNotice(env, noticeLevelInfo, noticeCodeVendorInfo, "Claude has a suggestion")
+	}
+	return Observation{}
+}
+
+// normalizeRefusalFallback maps system/model_refusal_fallback. Only the two
+// model identifiers are carried, and only when they are plain identifiers.
+func (n *Normalizer) normalizeRefusalFallback(line []byte, env *envelope) Observation {
+	var w wireRefusalFallback
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/model_refusal_fallback")
+	}
+	text := "Claude declined the request and retried on a fallback model"
+	if modelIDPattern.MatchString(w.OriginalModel) && modelIDPattern.MatchString(w.FallbackModel) {
+		text = w.OriginalModel + " declined the request; retried on " + w.FallbackModel
+	}
+	if w.Scope == "local" {
+		text += " (this response only)"
+	}
+	return n.systemNotice(env, noticeLevelWarn, noticeCodeRefusalFallback, text)
+}
+
+// normalizePluginInstall maps system/plugin_install: only a failed install is
+// shown, with no plugin name and no error text, which is untrusted.
+func (n *Normalizer) normalizePluginInstall(line []byte, env *envelope) Observation {
+	var w struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/plugin_install")
+	}
+	if w.Status != "failed" {
+		return Observation{}
+	}
+	return n.systemNotice(env, noticeLevelWarn, noticeCodePluginInstall, "A Claude plugin failed to install")
+}
+
+// normalizeWritesLost maps system/session_writes_lost: the CLI could not save
+// the transcript or its config, so resuming may miss part of the session.
+func (n *Normalizer) normalizeWritesLost(line []byte, env *envelope) Observation {
+	var w wireWritesLost
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/session_writes_lost")
+	}
+	what := "session data"
+	switch {
+	case containsString(w.Lost, "transcript") && containsString(w.Lost, "global_config"):
+		what = "the session transcript and its settings"
+	case containsString(w.Lost, "transcript"):
+		what = "the session transcript"
+	case containsString(w.Lost, "global_config"):
+		what = "its settings"
+	}
+	why := ""
+	switch strings.ToUpper(w.ErrorCode) {
+	case "ENOSPC":
+		why = ": the disk is full"
+	case "EDQUOT":
+		why = ": the disk quota is used up"
+	}
+	return n.systemNotice(env, noticeLevelWarn, noticeCodeWritesLost, "Claude could not save "+what+why)
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
