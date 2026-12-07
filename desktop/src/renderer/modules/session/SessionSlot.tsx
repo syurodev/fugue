@@ -36,7 +36,7 @@ export function SessionSlot({ pane }: SlotProps) {
           testId: "draft-empty-state",
         }}
         footerPlacement="overlay"
-        footer={<DraftComposer lockedWorkspaceId={pane.workspaceId} seed={pane.draft} onStarted={onStarted} />}
+        footer={<DraftComposer key={pane.draftNonce} lockedWorkspaceId={pane.workspaceId} seed={pane.draft} onStarted={onStarted} />}
       />
     );
   }

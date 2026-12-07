@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { VendorSessionVM } from "./composerTypes";
-import { deriveFrameSessions, deriveFrameWorkspaces, sessionStatus } from "./frameModel";
+import type { VendorSessionVM, WorkspaceVM } from "./composerTypes";
+import { deriveFrameSessions, deriveFrameWorkspaces, newSessionBlock, sessionStatus } from "./frameModel";
 import type { PendingInteractionVM } from "./types";
 
 const request = (requestId: string, sessionId: string): PendingInteractionVM => ({ requestId, sessionId }) as PendingInteractionVM;
@@ -93,5 +93,19 @@ describe("frame sessions", () => {
       { id: "b", name: "B" },
       { id: "a", name: "A" },
     ]);
+  });
+});
+
+describe("quick new session block (FUG-122)", () => {
+  const ws = (roots: WorkspaceVM["roots"]): WorkspaceVM => ({ id: "ws1", name: "Fugue", roots });
+
+  it("blocks nothing while the workspace is loading, or when it has a usable root", () => {
+    expect(newSessionBlock(undefined)).toBeNull();
+    expect(newSessionBlock(ws([{ name: "main", missing: false }]))).toBeNull();
+  });
+
+  it("names the workspace and the fix when it has no root, or only missing ones", () => {
+    expect(newSessionBlock(ws([]))).toBe("Fugue has no source folder. Add one in Workspace settings.");
+    expect(newSessionBlock(ws([{ name: "main", missing: true }]))).toContain("no source folder");
   });
 });

@@ -20,6 +20,7 @@ import type {
   WorkspaceSummaryVM,
   WorkspaceVM,
 } from "./composerTypes";
+import { newSessionBlock } from "./frameModel";
 import { useHostData } from "./HostDataProvider";
 import { queryKeys } from "./queryKeys";
 
@@ -57,6 +58,14 @@ export function useWorkspace(id: string): Read<WorkspaceVM | undefined> {
   const data = useHostData();
   const q = useQuery({ queryKey: queryKeys.workspace(id), queryFn: () => data.composer.getWorkspace(id), enabled: id !== "", staleTime: 30_000 });
   return { data: q.data, isLoading: id !== "" && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/**
+ * Why a draft cannot start in the workspace of a sidebar row (no source folder), null when it can.
+ * It shares the GetWorkspace read the draft composer makes, so opening the draft right after costs no second call.
+ */
+export function useNewSessionBlock(workspaceId: string): string | null {
+  return newSessionBlock(useWorkspace(workspaceId).data);
 }
 
 /**

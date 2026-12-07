@@ -1,5 +1,5 @@
 import "./frame.css";
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
 import type { MenuCommand } from "../../shared/menuCommands";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
@@ -231,12 +231,18 @@ export function AppFrame({
     [dispatch, workspaces, gridState],
   );
 
+  const draftCount = useRef(0);
+
   /** A draft session: no RPC until its first send. From a workspace row the workspace is locked. */
   const handleNewSession = useCallback(
     (workspaceId?: string) => {
       const ws = workspaces.find((w) => w.id === workspaceId);
       setActiveSection("sessions");
-      dispatch({ type: "open_in_slot", pane: { kind: "session", title: "New session", subtitle: ws?.name, ...(ws ? { workspaceId: ws.id } : {}) } });
+      draftCount.current += 1;
+      dispatch({
+        type: "open_in_slot",
+        pane: { kind: "session", title: "New session", subtitle: ws?.name, draftNonce: draftCount.current, ...(ws ? { workspaceId: ws.id } : {}) },
+      });
     },
     [dispatch, workspaces],
   );

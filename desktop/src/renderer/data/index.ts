@@ -53,6 +53,7 @@ export {
   useContextUsage,
   useDraftSend,
   useInterruptSession,
+  useNewSessionBlock,
   useReconnectSessionMcp,
   useSeenCommands,
   useSendPrompt,
@@ -89,7 +90,7 @@ export {
 } from "./failureModel";
 export { formatCountdown, formatTimestamp, type TimestampFormat } from "./formatTimestamp";
 export { type FrameData as HostFrameData, useFrameData, useWindowLayout, type WindowLayoutState } from "./frameHooks";
-export { deriveFrameSessions, type FrameSessionStatus, type FrameSessionVM, type FrameWorkspaceVM, sessionStatus } from "./frameModel";
+export { deriveFrameSessions, type FrameSessionStatus, type FrameSessionVM, type FrameWorkspaceVM, newSessionBlock, sessionStatus } from "./frameModel";
 export { HostDataProvider, useHostData, useOptionalHostData } from "./HostDataProvider";
 export {
   type PendingInteractions,
