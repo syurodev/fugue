@@ -156,6 +156,21 @@ func (q *teamMergeQueue) recordIntegrated(
 	}
 }
 
+// resolveTaskRepo is resolveTeamRepo for one task: the repository the task
+// names under the workspace root (Q-119, FUG-218), or the root's when it names
+// none. An unresolvable repo reads as not configured, like a missing root.
+func resolveTaskRepo(ctx context.Context, workspaces *workspace.Service, store *vendorstore.Store, team *vendorstore.TeamRecord, task *vendorstore.TaskRecord) (repoDir, repoID string) {
+	root, rootID := resolveTeamRepo(ctx, workspaces, team)
+	if root == "" {
+		return root, rootID
+	}
+	dir, err := taskRepoDir(ctx, store, root, team.TeamID, task.TaskID)
+	if err != nil {
+		return "", ""
+	}
+	return dir, repoIDFor(dir)
+}
+
 func resolveTeamRepo(ctx context.Context, workspaces *workspace.Service, team *vendorstore.TeamRecord) (repoDir, repoID string) {
 	if workspaces != nil && team.WorkspaceID != "" {
 		if ws, err := workspaces.GetWorkspace(ctx, team.WorkspaceID); err == nil && len(ws.Roots) > 0 {

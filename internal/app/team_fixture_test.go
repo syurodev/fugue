@@ -77,6 +77,9 @@ func newTeamFixtureWithHomeConfig(t *testing.T, extraTOML, homeTOML string, noDi
 	registerHostCloseCleanup(t, hp, clk)
 	unlockCheapVault(t, hp)
 	rt := hp.Runtime()
+	// Most team tests propose on a bare temporary root. The up-front repository
+	// check (FUG-218) is off for them and has its own tests, which switch it on.
+	rt.teamProposals.SetGit(nil)
 	svc, err := rt.VendorService()
 	if err != nil {
 		t.Fatal(err)

@@ -84,16 +84,17 @@ func (s *TasksService) collectEndedTeamPruneTasks(ctx context.Context, cutoff ti
 		if endedAt.After(cutoff) {
 			continue
 		}
-		repoDir, repoID := resolveTeamRepo(ctx, s.workspaces, rec)
-		if repoDir == "" {
-			continue
-		}
 		_, tasks, snapErr := s.store.TeamSnapshot(ctx, rec.TeamID)
 		if snapErr != nil {
 			return nil, nil, boundaryError("read ended team tasks for prune", snapErr)
 		}
-		key := pruneRepoKey{repoDir: repoDir, repoID: repoID}
 		for j := range tasks {
+			// Each task is pruned from its own repository (FUG-218).
+			repoDir, repoID := resolveTaskRepo(ctx, s.workspaces, s.store, rec, &tasks[j])
+			if repoDir == "" {
+				continue
+			}
+			key := pruneRepoKey{repoDir: repoDir, repoID: repoID}
 			grouped[key] = append(grouped[key], gitops.PruneTask{
 				TaskID:      gitTaskID(tasks[j].TaskID),
 				WorktreeDir: worktreeDirID(&tasks[j]),

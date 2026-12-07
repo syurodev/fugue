@@ -146,7 +146,7 @@ func (s *TeamProposalService) validateProposalAnswer(ctx context.Context, ticket
 	if err != nil {
 		return boundaryError("read the workspace configuration", err)
 	}
-	_, err = s.applyEditSet(editsText, input, &eff)
+	_, err = s.applyEditSet(ctx, ticket.Binding.SessionID, editsText, input, &eff)
 	return err
 }
 
@@ -203,7 +203,7 @@ func (s *TeamProposalService) applyDecisionLocked(ctx context.Context, sessionID
 	case decisionApprove, decisionApproveEdited:
 		var edited *teams.ProposalInput
 		if option == decisionApproveEdited {
-			if edited, err = s.applyEditSet(text, input, eff); err != nil {
+			if edited, err = s.applyEditSet(ctx, sessionID, text, input, eff); err != nil {
 				return err
 			}
 		}
@@ -321,7 +321,7 @@ func (s *TeamProposalService) approvePlan(ctx context.Context, rec *vendorstore.
 // plan and re-validates the edited plan against the role catalog and the
 // F11.1 rules. The document is untrusted data: its text never reaches an
 // error or a log (OR-13).
-func (s *TeamProposalService) applyEditSet(editsText string, input *teams.ProposalInput, eff *workspace.EffectiveConfig) (*teams.ProposalInput, error) {
+func (s *TeamProposalService) applyEditSet(ctx context.Context, sessionID, editsText string, input *teams.ProposalInput, eff *workspace.EffectiveConfig) (*teams.ProposalInput, error) {
 	edit, err := teams.DecodeEditSet([]byte(editsText))
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)
@@ -340,6 +340,9 @@ func (s *TeamProposalService) applyEditSet(editsText string, input *teams.Propos
 		return nil, errcode.New(errcode.InvalidArgument, "the edited plan exceeds the team max_agents budget")
 	}
 	if err := refuseTaskIdentityChanges(input, edited); err != nil {
+		return nil, err
+	}
+	if err := s.checkEditedRepos(ctx, sessionID, edited); err != nil {
 		return nil, err
 	}
 	return edited, nil

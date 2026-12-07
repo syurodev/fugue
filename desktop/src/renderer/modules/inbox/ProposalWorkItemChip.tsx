@@ -45,7 +45,7 @@ export interface ProposalWorkItemChipProps {
 /**
  * Work item chip on the team proposal card (TH-12): built on kit `Chip` with
  * status-category icon, key, title when a snapshot exists, an unknown-project
- * warning badge, and a remove or undo button.
+ * or cannot-link-yet warning badge, and a remove or undo button.
  */
 export function ProposalWorkItemChip({ chip, disabled = false, removed = false, onRemove, onUndo }: ProposalWorkItemChipProps) {
   const trailingAction =
@@ -72,7 +72,7 @@ export function ProposalWorkItemChip({ chip, disabled = false, removed = false, 
     ) : undefined;
 
   const suffix =
-    chip.title || chip.unknownProject ? (
+    chip.title || chip.unknownProject || chip.unresolvable ? (
       <>
         {chip.title ? (
           <span title={chip.title} className={cn("min-w-0 max-w-[16rem] truncate text-small text-fg-muted", removed && "line-through opacity-60")}>
@@ -89,6 +89,16 @@ export function ProposalWorkItemChip({ chip, disabled = false, removed = false, 
             Unknown project
           </Badge>
         ) : null}
+        {chip.unresolvable ? (
+          <Badge
+            variant="status"
+            status="warning"
+            className={removed ? "opacity-60" : undefined}
+            icon={<AlertTriangle className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
+          >
+            Cannot link yet
+          </Badge>
+        ) : null}
       </>
     ) : undefined;
 
@@ -101,6 +111,7 @@ export function ProposalWorkItemChip({ chip, disabled = false, removed = false, 
       data-part="proposal-work-item-chip"
       data-item-key={chip.key}
       data-unknown-project={chip.unknownProject ? "true" : undefined}
+      data-unresolvable={chip.unresolvable ? "true" : undefined}
       data-removed={removed ? "true" : undefined}
       icon={removed ? <span className="inline-flex shrink-0 items-center opacity-60">{glyph}</span> : glyph}
       label={chip.key}

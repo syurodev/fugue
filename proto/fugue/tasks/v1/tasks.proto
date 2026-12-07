@@ -142,6 +142,9 @@ message TeamWorkItem {
   fugue.workitems.v1.WorkItemStatusCategory status_category = 3;
   string title = 4;
   bool unknown_project = 5;
+  // unresolvable marks a key that cannot be linked when the team is approved
+  // (ambiguous, or no single Jira site to create it on); the card warns.
+  bool unresolvable = 6;
 }
 
 // TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
@@ -184,6 +187,10 @@ message TaskNode {
   // work_item is the item the proposal named for this task (TH-12), read from
   // its sealed spec; absent when the task names none.
   TeamWorkItem work_item = 28;
+  // repo is the repository the task works in, a path relative to the workspace
+  // root, read from its sealed spec (Q-119); empty means the root itself and
+  // while the vault is locked.
+  string repo = 29;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is

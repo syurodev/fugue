@@ -20,6 +20,7 @@ export function workItemChipFromProto(w: TeamWorkItem | undefined): WorkItemChip
     statusCategory: statusCategoryFromProto(w.statusCategory),
     title: w.title,
     unknownProject: w.unknownProject,
+    unresolvable: w.unresolvable,
   };
 }
 
@@ -80,6 +81,7 @@ export function taskFromProto(n: TaskNode): TaskNodeVM {
     toolSpans: n.toolSpans.map((s) => ({ name: s.name, kind: s.kind, startedAtMs: tsMs(s.startedAt), durationMs: Number(s.durationMs), status: s.status })),
     toolCallCount: n.toolCallCount,
     workItem: workItemChipFromProto(n.workItem),
+    repo: n.repo,
   };
 }
 

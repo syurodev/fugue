@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/syurodev/fugue/internal/gitops"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
@@ -358,18 +357,7 @@ func (w *teamWake) sessionCwd(ctx context.Context, session *vendorstore.Session)
 	if session.TaskID == "" || session.Role == string(vendorstore.RoleLead) || session.Role == string(vendorstore.RoleSolo) {
 		return root, nil
 	}
-	repoID := repoIDFor(root)
-	dirID := gitTaskID(session.TaskID)
-	// The session runs the newest task bound to it: a resumed follow-up reuses
-	// the worktree directory of the task it continues (§5.5).
-	if task, found, taskErr := w.deps.Store.TaskForSession(ctx, session.ID); taskErr == nil && found {
-		dirID = worktreeDirID(&task)
-	}
-	path, err := gitops.TaskWorktreePath(w.deps.DataDir, repoID, dirID)
-	if err != nil {
-		return "", boundaryError("derive the resumed session worktree path", err)
-	}
-	return path, nil
+	return resumedWorktreePath(ctx, w.deps.Store, w.deps.DataDir, root, session)
 }
 
 // digestReady reports whether a lead or manager digest may go out: the 30 s

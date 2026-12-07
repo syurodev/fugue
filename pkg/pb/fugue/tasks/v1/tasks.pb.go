@@ -1010,8 +1010,11 @@ type TeamWorkItem struct {
 	StatusCategory v1.WorkItemStatusCategory `protobuf:"varint,3,opt,name=status_category,json=statusCategory,proto3,enum=fugue.workitems.v1.WorkItemStatusCategory" json:"status_category,omitempty"`
 	Title          string                    `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	UnknownProject bool                      `protobuf:"varint,5,opt,name=unknown_project,json=unknownProject,proto3" json:"unknown_project,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// unresolvable marks a key that cannot be linked when the team is approved
+	// (ambiguous, or no single Jira site to create it on); the card warns.
+	Unresolvable  bool `protobuf:"varint,6,opt,name=unresolvable,proto3" json:"unresolvable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TeamWorkItem) Reset() {
@@ -1079,6 +1082,13 @@ func (x *TeamWorkItem) GetUnknownProject() bool {
 	return false
 }
 
+func (x *TeamWorkItem) GetUnresolvable() bool {
+	if x != nil {
+		return x.Unresolvable
+	}
+	return false
+}
+
 // TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
 // sealed fields (goal, write_scope, name) are omitted.
 type TaskNode struct {
@@ -1119,7 +1129,11 @@ type TaskNode struct {
 	FollowUpReason string `protobuf:"bytes,27,opt,name=follow_up_reason,json=followUpReason,proto3" json:"follow_up_reason,omitempty"`
 	// work_item is the item the proposal named for this task (TH-12), read from
 	// its sealed spec; absent when the task names none.
-	WorkItem      *TeamWorkItem `protobuf:"bytes,28,opt,name=work_item,json=workItem,proto3" json:"work_item,omitempty"`
+	WorkItem *TeamWorkItem `protobuf:"bytes,28,opt,name=work_item,json=workItem,proto3" json:"work_item,omitempty"`
+	// repo is the repository the task works in, a path relative to the workspace
+	// root, read from its sealed spec (Q-119); empty means the root itself and
+	// while the vault is locked.
+	Repo          string `protobuf:"bytes,29,opt,name=repo,proto3" json:"repo,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1348,6 +1362,13 @@ func (x *TaskNode) GetWorkItem() *TeamWorkItem {
 		return x.WorkItem
 	}
 	return nil
+}
+
+func (x *TaskNode) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -2299,13 +2320,14 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\n" +
 	"near_quota\x18\x04 \x01(\bR\tnearQuota\x120\n" +
 	"\x14estimated_cost_minor\x18\x05 \x01(\x03R\x12estimatedCostMinor\x12\x1a\n" +
-	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\xea\x01\n" +
+	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\x8e\x02\n" +
 	"\fTeamWorkItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
 	"\x04kind\x18\x02 \x01(\x0e2 .fugue.workitems.v1.WorkItemKindR\x04kind\x12S\n" +
 	"\x0fstatus_category\x18\x03 \x01(\x0e2*.fugue.workitems.v1.WorkItemStatusCategoryR\x0estatusCategory\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12'\n" +
-	"\x0funknown_project\x18\x05 \x01(\bR\x0eunknownProject\"\x83\b\n" +
+	"\x0funknown_project\x18\x05 \x01(\bR\x0eunknownProject\x12\"\n" +
+	"\funresolvable\x18\x06 \x01(\bR\funresolvable\"\x97\b\n" +
 	"\bTaskNode\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\x19\n" +
@@ -2343,7 +2365,8 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"followUpOf\x12$\n" +
 	"\x0efollow_up_mode\x18\x1a \x01(\tR\ffollowUpMode\x12(\n" +
 	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\x129\n" +
-	"\twork_item\x18\x1c \x01(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\bworkItem\"\xb1\x04\n" +
+	"\twork_item\x18\x1c \x01(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\bworkItem\x12\x12\n" +
+	"\x04repo\x18\x1d \x01(\tR\x04repo\"\xb1\x04\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +

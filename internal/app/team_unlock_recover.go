@@ -122,35 +122,36 @@ func (s *teamTaskService) recoverOneFinalReviewTeam(ctx context.Context, teamID 
 	if snapErr != nil || rec.State != vendorstore.TeamStateFinalReview {
 		return
 	}
-	repoDir, targetBranch, teamBranch, ok := s.resolveFinalReviewBranches(ctx, &rec)
+	repos, teamBranch, ok := s.finalReviewRepos(ctx, &rec, tasks)
 	if !ok {
-		// Check if target already contains teamHead in case HasUnmergedCommits was false.
-		s.reconcileMergedFinalReview(ctx, &rec)
+		// Check if every target already contains its team branch in case HasUnmergedCommits was false.
+		s.reconcileMergedFinalReview(ctx, &rec, tasks)
 		return
 	}
-	if cardErr := s.ensureFinalReviewCard(ctx, &rec, tasks, repoDir, targetBranch, teamBranch); cardErr != nil {
+	if cardErr := s.ensureFinalReviewCard(ctx, &rec, tasks, repos, teamBranch); cardErr != nil {
 		slog.WarnContext(ctx, "rebuilding final review card failed", "team_id", teamID, "error_code", string(errcode.CodeOf(cardErr)))
 	}
 }
 
-func (s *teamTaskService) reconcileMergedFinalReview(ctx context.Context, rec *vendorstore.TeamRecord) {
-	repoDir, _ := resolveTeamRepo(ctx, s.workspaces, rec)
-	if repoDir == "" {
-		return
-	}
-	targetBranch, brErr := s.git.CurrentBranch(ctx, repoDir)
+func (s *teamTaskService) reconcileMergedFinalReview(ctx context.Context, rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord) {
 	teamBranch, tbErr := gitops.TeamBranchName(rec.TeamID)
-	if brErr != nil || tbErr != nil || targetBranch == "" {
+	if tbErr != nil || !s.allReposMerged(ctx, rec, tasks, teamBranch) {
 		return
 	}
-	teamHead, headErr := s.git.BranchHead(ctx, repoDir, teamBranch)
-	if headErr != nil || teamHead == "" {
-		return
-	}
-	if merged, contErr := s.git.BranchContainsCommit(ctx, repoDir, targetBranch, teamHead); contErr == nil && merged {
-		if compErr := s.completeFinalReview(ctx, rec.TeamID, targetBranch, teamHead); compErr != nil {
-			slog.WarnContext(ctx, "reconciling final review completion failed", "team_id", rec.TeamID, "error_code", string(errcode.CodeOf(compErr)))
+	var target, head string
+	for _, ref := range teamRepos(ctx, s.store, s.workspaces, rec, tasks) {
+		h, headErr := s.git.BranchHead(ctx, ref.dir, teamBranch)
+		t, brErr := s.git.CurrentBranch(ctx, ref.dir)
+		if headErr == nil && brErr == nil && h != "" {
+			target, head = t, h
+			break
 		}
+	}
+	if head == "" {
+		return
+	}
+	if compErr := s.completeFinalReview(ctx, rec.TeamID, target, head); compErr != nil {
+		slog.WarnContext(ctx, "reconciling final review completion failed", "team_id", rec.TeamID, "error_code", string(errcode.CodeOf(compErr)))
 	}
 }
 
@@ -209,7 +210,7 @@ func (s *teamTaskService) reconcileIntegratingTask(
 	if s.git == nil {
 		return false
 	}
-	repoDir, repoID := resolveTeamRepo(ctx, s.workspaces, rec)
+	repoDir, repoID := resolveTaskRepo(ctx, s.workspaces, s.store, rec, t)
 	if repoDir == "" {
 		return false
 	}

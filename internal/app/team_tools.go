@@ -7,6 +7,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/interaction"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/teams"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -55,6 +56,7 @@ const teamProposeInputSchema = `{
           "depends_on": {"type": "array", "items": {"type": "string"}},
           "checks": {"type": "array", "items": {"type": "string"}},
           "work_item": {"type": "string", "maxLength": 128, "description": "The work item this task works, as a Jira key (PROJ-123), a Jira browse URL, or a local item key. At most one per task."},
+          "repo": {"type": "string", "maxLength": 256, "description": "The repository this task works in: a path relative to the workspace root, for example fsap-audit-service. Required when the root is not a git repository. A child task inherits its parent's."},
           "profile": {
             "type": "object",
             "properties": {
@@ -108,11 +110,11 @@ func teamProposeTool(svc *TeamProposalService) *FugueTool {
 			if err != nil {
 				return "", err
 			}
-			proposalID, err := svc.Propose(ctx, sessionID, decoded)
+			proposalID, warnings, err := svc.ProposeWithWarnings(ctx, sessionID, decoded)
 			if err != nil {
 				return "", err
 			}
-			return "proposal " + proposalID + " is recorded and waits for the user's decision in the approval inbox", nil
+			return proposalAnswer(proposalID, warnings), nil
 		},
 	}
 }
@@ -127,4 +129,19 @@ func decodeProposeArgs(raw json.RawMessage) (*ProposeArgs, error) {
 		return nil, errcode.New(errcode.InvalidArgument, "the proposal arguments do not match the tool schema")
 	}
 	return &args, nil
+}
+
+// proposalAnswer is the tool result: the proposal ID and, when the card shows
+// warnings, their fixed codes and details so the proposing model can fix and
+// propose again (FUG-218). Details name fields and IDs, never task content.
+func proposalAnswer(proposalID string, warnings []teams.Warning) string {
+	answer := "proposal " + proposalID + " is recorded and waits for the user's decision in the approval inbox"
+	if len(warnings) == 0 {
+		return answer
+	}
+	lines := make([]string, 0, len(warnings))
+	for i := range warnings {
+		lines = append(lines, warnings[i].Code+": "+warnings[i].Detail)
+	}
+	return answer + "\nwarnings shown on the card:\n" + strings.Join(lines, "\n")
 }

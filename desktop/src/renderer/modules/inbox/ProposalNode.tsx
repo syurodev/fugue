@@ -92,6 +92,12 @@ export const ProposalNode = memo(function ProposalNode({
       ) : (
         <>
           {node.goal ? <p className="m-0 whitespace-pre-wrap text-small text-fg">{node.goal}</p> : null}
+          {node.repo !== "" ? (
+            <div data-part="proposal-node-repo" className="flex flex-wrap items-center gap-xs">
+              <span className="text-caption text-fg-muted">Repository</span>
+              <Badge code>{node.repo}</Badge>
+            </div>
+          ) : null}
           {node.writeScope.length > 0 ? (
             <div className="flex flex-wrap items-center gap-xs">
               <span className="text-caption text-fg-muted">Write scope</span>

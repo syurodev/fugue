@@ -31,6 +31,7 @@ const node = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   toolSpans: [],
   toolCallCount: 0,
   workItem: null,
+  repo: "",
   ...extra,
 });
 

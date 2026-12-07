@@ -34,8 +34,14 @@ const (
 	failSpecUnreadable = "spec_unreadable"
 	failProfile        = "profile_invalid"
 	failWorktree       = "worktree"
-	failSessionStart   = "session_start"
-	failIntro          = "intro"
+	// The worktree failures that have a known cause carry their own stable
+	// code, so the lead and the team UI can say why without git's text or any
+	// path (FUG-218, failureReason).
+	failRootNotRepo  = "worktree_root_not_repo"
+	failRepoInvalid  = "worktree_repo_invalid"
+	failGitMissing   = "worktree_git_missing"
+	failSessionStart = "session_start"
+	failIntro        = "intro"
 	// failDisk ends a task whose worktree creation or session start hit
 	// ENOSPC (§12, F11.9); the scheduler pauses new worktrees until space
 	// is free again.
@@ -441,4 +447,22 @@ func (d *teamDispatcher) startTaskAttempt(ctx context.Context, teamID, taskID st
 		return errcode.New(errcode.FailedPrecondition, "no capacity to start the task")
 	}
 	return nil
+}
+
+// failureReason returns the fixed, short reason of a start failure code
+// (FUG-218), empty when the code has none. It reaches the lead's mailbox digest
+// and the team UI, and never carries git output or a path.
+func failureReason(code string) string {
+	switch code {
+	case failWorktree:
+		return "worktree: the task worktree could not be created"
+	case failRootNotRepo:
+		return "worktree: the workspace root is not a git repository"
+	case failRepoInvalid:
+		return "worktree: the task repo is not a git repository inside the workspace root"
+	case failGitMissing:
+		return "worktree: git is not installed"
+	default:
+		return ""
+	}
 }

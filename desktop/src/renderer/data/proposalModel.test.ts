@@ -57,6 +57,7 @@ const node = (local: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   toolSpans: [],
   toolCallCount: 0,
   workItem: null,
+  repo: "",
   ...extra,
 });
 
@@ -266,14 +267,14 @@ describe("work item chips on proposal (TH-12)", () => {
   const withItems: TeamViewVM = {
     ...VIEW,
     workItems: [
-      { key: "PROJ-1", kind: "jira", statusCategory: "in_progress", title: "Ship team links", unknownProject: false },
-      { key: "UNK-9", kind: "jira", statusCategory: "", title: "", unknownProject: true },
+      { key: "PROJ-1", kind: "jira", statusCategory: "in_progress", title: "Ship team links", unknownProject: false, unresolvable: false },
+      { key: "UNK-9", kind: "jira", statusCategory: "", title: "", unknownProject: true, unresolvable: false },
     ],
     tasks: [
       node("lead"),
       node("api", {
         writeScope: ["server/api/**"],
-        workItem: { key: "PROJ-2", kind: "jira", statusCategory: "todo", title: "API work", unknownProject: false },
+        workItem: { key: "PROJ-2", kind: "jira", statusCategory: "todo", title: "API work", unknownProject: false, unresolvable: false },
       }),
       node("ui", { vendor: "codex", model: "gpt-5", writeScope: ["web"] }),
     ],
@@ -399,6 +400,7 @@ describe("work item chips on proposal (TH-12)", () => {
       statusCategory: "done",
       title: "Known title",
       unknownProject: false,
+      unresolvable: false,
     });
     expect(resolveWorkItemChip("NEW-1", withItems, known)).toEqual({
       key: "NEW-1",
@@ -406,6 +408,7 @@ describe("work item chips on proposal (TH-12)", () => {
       statusCategory: "",
       title: "",
       unknownProject: false,
+      unresolvable: false,
     });
   });
 });

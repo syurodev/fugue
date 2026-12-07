@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/syurodev/fugue/internal/gitops"
 	"github.com/syurodev/fugue/internal/interaction"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -35,14 +34,14 @@ func isTeamFinalReviewCard(ticket *interaction.Ticket) bool {
 // non-lead tasks with unmerged commits on its team branch; if so, it moves
 // the team to TeamStateFinalReview and raises one final user review card (§9).
 func (s *teamTaskService) maybeTriggerFinalReview(ctx context.Context, teamID string) {
-	rec, tasks, repoDir, targetBranch, teamBranch, ok := s.readyForFinalReview(ctx, teamID)
+	rec, tasks, repos, teamBranch, ok := s.readyForFinalReview(ctx, teamID)
 	if !ok {
 		return
 	}
 	payload, err := json.Marshal(struct {
 		TargetBranch string `json:"target_branch"`
 		TeamBranch   string `json:"team_branch"`
-	}{TargetBranch: targetBranch, TeamBranch: teamBranch})
+	}{TargetBranch: repos[0].targetBranch, TeamBranch: teamBranch})
 	if err != nil {
 		return
 	}
@@ -61,7 +60,7 @@ func (s *teamTaskService) maybeTriggerFinalReview(ctx context.Context, teamID st
 		return
 	}
 	rec.State = vendorstore.TeamStateFinalReview
-	if cardErr := s.ensureFinalReviewCard(ctx, rec, tasks, repoDir, targetBranch, teamBranch); cardErr != nil {
+	if cardErr := s.ensureFinalReviewCard(ctx, rec, tasks, repos, teamBranch); cardErr != nil {
 		slog.WarnContext(ctx, "raising final review card failed", "team_id", teamID, "error_code", string(errcode.CodeOf(cardErr)))
 	}
 }
@@ -69,39 +68,19 @@ func (s *teamTaskService) maybeTriggerFinalReview(ctx context.Context, teamID st
 func (s *teamTaskService) readyForFinalReview(
 	ctx context.Context,
 	teamID string,
-) (rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord, repoDir, targetBranch, teamBranch string, ok bool) {
+) (rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord, repos []finalReviewRepo, teamBranch string, ok bool) {
 	if s.git == nil || s.interactions == nil || s.interactions.owner == nil {
-		return nil, nil, "", "", "", false
+		return nil, nil, nil, "", false
 	}
 	snap, tasks, err := s.store.TeamSnapshot(ctx, teamID)
 	if err != nil || snap.State != vendorstore.TeamStateActive || !allNonLeadTasksTerminal(tasks) {
-		return nil, nil, "", "", "", false
+		return nil, nil, nil, "", false
 	}
-	repoDir, targetBranch, teamBranch, ok = s.resolveFinalReviewBranches(ctx, &snap)
+	repos, teamBranch, ok = s.finalReviewRepos(ctx, &snap, tasks)
 	if !ok {
-		return nil, nil, "", "", "", false
+		return nil, nil, nil, "", false
 	}
-	return &snap, tasks, repoDir, targetBranch, teamBranch, true
-}
-
-func (s *teamTaskService) resolveFinalReviewBranches(
-	ctx context.Context,
-	snap *vendorstore.TeamRecord,
-) (repoDir, targetBranch, teamBranch string, ok bool) {
-	repoDir, _ = resolveTeamRepo(ctx, s.workspaces, snap)
-	if repoDir == "" {
-		return "", "", "", false
-	}
-	targetBranch, err := s.git.CurrentBranch(ctx, repoDir)
-	teamBranch, tbErr := gitops.TeamBranchName(snap.TeamID)
-	if err != nil || tbErr != nil || targetBranch == "" {
-		return "", "", "", false
-	}
-	unmerged, err := s.git.HasUnmergedCommits(ctx, repoDir, targetBranch, teamBranch)
-	if err != nil || !unmerged {
-		return "", "", "", false
-	}
-	return repoDir, targetBranch, teamBranch, true
+	return &snap, tasks, repos, teamBranch, true
 }
 
 func allNonLeadTasksTerminal(tasks []vendorstore.TaskRecord) bool {
@@ -122,12 +101,13 @@ func (s *teamTaskService) ensureFinalReviewCard(
 	ctx context.Context,
 	rec *vendorstore.TeamRecord,
 	tasks []vendorstore.TaskRecord,
-	repoDir, targetBranch, teamBranch string,
+	repos []finalReviewRepo,
+	teamBranch string,
 ) error {
 	if s.interactions == nil || s.interactions.owner == nil {
 		return nil
 	}
-	spec, err := s.finalReviewCardSpec(ctx, rec, tasks, repoDir, targetBranch, teamBranch)
+	spec, err := s.finalReviewCardSpec(ctx, rec, tasks, repos, teamBranch)
 	if err != nil {
 		return err
 	}
@@ -138,13 +118,14 @@ func (s *teamTaskService) finalReviewCardSpec(
 	ctx context.Context,
 	rec *vendorstore.TeamRecord,
 	tasks []vendorstore.TaskRecord,
-	repoDir, targetBranch, teamBranch string,
+	repos []finalReviewRepo,
+	teamBranch string,
 ) (*interaction.Spec, error) {
 	opID, err := interaction.NativeOperationKey(rec.TeamID, rec.TeamID, 2)
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "key final review card", err)
 	}
-	body := s.buildFinalReviewBody(ctx, rec.TeamID, tasks, repoDir, targetBranch, teamBranch)
+	body := s.buildFinalReviewBody(ctx, rec.TeamID, tasks, repos, teamBranch)
 	return &interaction.Spec{
 		OperationID: opID,
 		Kind:        interaction.KindQuestion,
@@ -174,10 +155,11 @@ func (s *teamTaskService) buildFinalReviewBody(
 	ctx context.Context,
 	teamID string,
 	tasks []vendorstore.TaskRecord,
-	repoDir, targetBranch, teamBranch string,
+	repos []finalReviewRepo,
+	teamBranch string,
 ) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Target: %s <- %s\n\nBranches:\n", targetBranch, teamBranch)
+	writeFinalReviewTargets(&b, repos, teamBranch)
 	sorted := slices.Clone(tasks)
 	slices.SortFunc(sorted, func(a, c vendorstore.TaskRecord) int { return strings.Compare(a.TaskID, c.TaskID) })
 	for i := range sorted {
@@ -191,21 +173,48 @@ func (s *teamTaskService) buildFinalReviewBody(
 	if covLine != "" {
 		fmt.Fprintf(&b, "\nCross review:\n%s\n", covLine)
 	}
-	diffRes, err := s.git.DiffBetween(ctx, repoDir, targetBranch, teamBranch, interaction.MaxPromptBytes)
-	if err != nil {
-		fmt.Fprintf(&b, "\nDiff unavailable (%s).\n", errcode.CodeOf(err))
-		return b.String()
+	for i := range repos {
+		s.writeRepoDiff(ctx, &b, &repos[i], teamBranch)
 	}
-	header := fmt.Sprintf("\nDiff (%d bytes):\n", diffRes.TotalBytes)
+	return b.String()
+}
+
+// writeFinalReviewTargets opens the card body: one target line for the root,
+// one per repository when the team used several.
+func writeFinalReviewTargets(b *strings.Builder, repos []finalReviewRepo, teamBranch string) {
+	if len(repos) == 1 && repos[0].name == "" {
+		fmt.Fprintf(b, "Target: %s <- %s\n\nBranches:\n", repos[0].targetBranch, teamBranch)
+		return
+	}
+	b.WriteString("Targets:\n")
+	for i := range repos {
+		name := repos[i].name
+		if name == "" {
+			name = "(workspace root)"
+		}
+		fmt.Fprintf(b, "- %s: %s <- %s\n", name, repos[i].targetBranch, teamBranch)
+	}
+	b.WriteString("\nBranches:\n")
+}
+
+// writeRepoDiff appends one repository's diff, labelled with its name when the
+// team used several, or a pointer when it does not fit the card.
+func (s *teamTaskService) writeRepoDiff(ctx context.Context, b *strings.Builder, repo *finalReviewRepo, teamBranch string) {
+	label := repo.label()
+	diffRes, err := s.git.DiffBetween(ctx, repo.dir, repo.targetBranch, teamBranch, interaction.MaxPromptBytes)
+	if err != nil {
+		fmt.Fprintf(b, "\nDiff%s unavailable (%s).\n", label, errcode.CodeOf(err))
+		return
+	}
+	header := fmt.Sprintf("\nDiff%s (%d bytes):\n", label, diffRes.TotalBytes)
 	// Link to the F10.4e diff viewer once it lands.
 	if diffRes.HasMore || b.Len()+len(header)+len(diffRes.Text) > interaction.MaxPromptBytes {
-		fmt.Fprintf(&b, "\nFull diff (%d bytes) exceeds card limit; inspect `git diff %s..%s`.\n",
-			diffRes.TotalBytes, targetBranch, teamBranch)
-		return b.String()
+		fmt.Fprintf(b, "\nFull diff%s (%d bytes) exceeds card limit; inspect `git diff %s..%s`.\n",
+			label, diffRes.TotalBytes, repo.targetBranch, teamBranch)
+		return
 	}
 	b.WriteString(header)
 	b.WriteString(diffRes.Text)
-	return b.String()
 }
 
 func (s *teamTaskService) aggregateCrossReviewSummary(ctx context.Context, teamID string, tasks []vendorstore.TaskRecord) string {

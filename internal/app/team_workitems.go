@@ -138,15 +138,11 @@ func (t *teamWorkItemLinks) resolveJiraItemID(ctx context.Context, workspaceID, 
 	if len(jira) > 1 {
 		return "", errWorkItemSkipped
 	}
-	eff, err := t.config(ctx, workspaceID)
+	eff, creatable, err := t.jiraCreatable(ctx, workspaceID, key)
 	if err != nil {
 		return "", err
 	}
-	known, err := t.store.KnownProjects(ctx, eff.Workitems.Jira.Projects)
-	if err != nil {
-		return "", wrapWorkitemsErr("load known jira projects", err)
-	}
-	if !known.Has(workitems.ProjectFromKey(key)) || len(eff.Workitems.Jira.Sites) != 1 {
+	if !creatable {
 		return "", errWorkItemSkipped
 	}
 	item, _, err := t.store.GetOrCreateJiraItem(ctx, workspaceID, eff.Workitems.Jira.Sites[0], key)
@@ -154,6 +150,47 @@ func (t *teamWorkItemLinks) resolveJiraItemID(ctx context.Context, workspaceID, 
 		return "", wrapWorkitemsErr("get or create jira work item", err)
 	}
 	return item.ItemID, nil
+}
+
+// jiraCreatable reports whether the trusted creation ladder (task-hub §5)
+// would create the Jira item of key: its project is known and exactly one site
+// is configured. It returns the workspace configuration it read.
+func (t *teamWorkItemLinks) jiraCreatable(ctx context.Context, workspaceID, key string) (workspace.EffectiveConfig, bool, error) {
+	eff, err := t.config(ctx, workspaceID)
+	if err != nil {
+		return eff, false, err
+	}
+	known, err := t.store.KnownProjects(ctx, eff.Workitems.Jira.Projects)
+	if err != nil {
+		return eff, false, wrapWorkitemsErr("load known jira projects", err)
+	}
+	return eff, known.Has(workitems.ProjectFromKey(key)) && len(eff.Workitems.Jira.Sites) == 1, nil
+}
+
+// resolvable reports whether approving the team would link key: the same
+// ladder as resolveItemID, but it never creates an item, so the propose-time
+// check has no side effect (FUG-218).
+func (t *teamWorkItemLinks) resolvable(ctx context.Context, workspaceID, key string) (bool, error) {
+	local, err := t.store.FindLocalByKey(ctx, workspaceID, key)
+	if err != nil {
+		return false, wrapWorkitemsErr("find local work item by key", err)
+	}
+	if len(local) == 1 {
+		return true, nil
+	}
+	isJira := workitems.ValidateJiraKey(key) == nil
+	if len(local) > 1 || !isJira {
+		return false, nil
+	}
+	jira, err := t.store.FindJiraByKey(ctx, key)
+	if err != nil {
+		return false, wrapWorkitemsErr("find jira work item by key", err)
+	}
+	if len(jira) > 0 {
+		return len(jira) == 1, nil
+	}
+	_, creatable, err := t.jiraCreatable(ctx, workspaceID, key)
+	return creatable, err
 }
 
 // linkTeamItem links one named key to the team with the TH-12 source of the
@@ -329,10 +366,13 @@ func (t *teamWorkItemLinks) workItemWarnings(ctx context.Context, ws *workspace.
 	var out []teams.Warning
 	for _, key := range keys {
 		project := workitems.ProjectFromKey(key)
-		if known.Has(project) {
+		if !known.Has(project) {
+			out = append(out, teams.Warning{Code: teams.WarnWorkItemUnknownProject, Detail: "project " + project + " of work item " + key + " is not known"})
 			continue
 		}
-		out = append(out, teams.Warning{Code: teams.WarnWorkItemUnknownProject, Detail: "project " + project + " of work item " + key + " is not known"})
+		if ok, rErr := t.resolvable(ctx, ws.ID, key); rErr == nil && !ok {
+			out = append(out, teams.Warning{Code: teams.WarnWorkItemUnresolvable, Detail: "work item " + key + " cannot be linked when the team is approved"})
+		}
 	}
 	return out
 }
@@ -364,5 +404,9 @@ func (t *teamWorkItemLinks) chipOf(ctx context.Context, ws *workspace.Workspace,
 		}
 	}
 	chip.UnknownProject = !known.Has(workitems.ProjectFromKey(key))
+	if !chip.UnknownProject {
+		ok, rErr := t.resolvable(ctx, ws.ID, key)
+		chip.Unresolvable = rErr == nil && !ok
+	}
 	return chip
 }

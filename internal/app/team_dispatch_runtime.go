@@ -71,6 +71,14 @@ func locateTeamGit(ctx context.Context, deps *HostDeps) *gitops.Manager {
 	return m
 }
 
+// shareTeamGit locates the git manager and hands it to the proposal service,
+// which checks task repositories up front (FUG-218).
+func (hp *HostProcess) shareTeamGit(ctx context.Context, deps *HostDeps) *gitops.Manager {
+	git := locateTeamGit(ctx, deps)
+	hp.rt.teamProposals.SetGit(git)
+	return git
+}
+
 // dispatchTeamAsync runs one dispatch of a team on the host's lifetime; the
 // decision that activated the team never waits for sessions to spawn. A failed
 // run is logged by its code only and retried by the next trigger.
@@ -136,9 +144,10 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 			return nil
 		})
 	})
+	teamGit := hp.shareTeamGit(ctx, deps)
 	hp.rt.teamDispatch = newTeamDispatcher(&teamDispatcherDeps{
 		Store: vs, Sessions: vendorTaskSessions{svc: hp.rt.vendors}, Admit: admit,
-		Roots: hp.rt.workspaces.domain, Git: locateTeamGit(ctx, deps), DataDir: deps.DataDir, IDs: deps.IDs, Vault: v,
+		Roots: hp.rt.workspaces.domain, Git: teamGit, DataDir: deps.DataDir, IDs: deps.IDs, Vault: v,
 		Wake: hp.rt.teamWake, Clock: deps.Clock, TeamsConfig: teamsCfg, HostConfig: hostCfg, Accounts: accounts, Budgets: hp.rt.teamBudgets,
 		Items:      hp.rt.teamItems,
 		Disk:       resolveDiskSpace(deps.DiskSpace),

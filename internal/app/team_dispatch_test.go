@@ -430,8 +430,8 @@ func TestStartOnANonGitRootFailsTheTaskWithATypedCode(t *testing.T) {
 	}
 	tasks := f.tasks(t, teamID)
 	for _, key := range []string{teamTestTaskA, teamTestTaskB} {
-		if task := tasks[teamID+"."+key]; task.State != vendorstore.TaskStateFailed || task.FailureCode != failWorktree {
-			t.Fatalf("task %s = %s (%q), want failed(%s)", key, task.State, task.FailureCode, failWorktree)
+		if task := tasks[teamID+"."+key]; task.State != vendorstore.TaskStateFailed || task.FailureCode != failRootNotRepo {
+			t.Fatalf("task %s = %s (%q), want failed(%s)", key, task.State, task.FailureCode, failRootNotRepo)
 		}
 	}
 	if f.sessions.startCount() != 0 {
