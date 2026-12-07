@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 const (
@@ -134,14 +134,18 @@ func TestCallerWaitEndsWhenTheInjectedClockReachesTheLimit(t *testing.T) {
 		return VendorSessionView{ID: <-release}, opCtx.Err()
 	}
 	result := make(chan bool, 1)
-	go func() {
-		_, done, err := ops.run(t.Context(), "stuck-1", []string{testOpSend, testOpSession}, 5*time.Second, stuck)
+	waiter := supervise.Go(t.Context(), "test.caller-wait", func(ctx context.Context) error {
+		_, done, err := ops.run(ctx, "stuck-1", []string{testOpSend, testOpSession}, 5*time.Second, stuck)
 		result <- done && err == nil
-	}()
+		return nil
+	})
+	t.Cleanup(func() {
+		if err := waiter.Wait(); err != nil {
+			t.Errorf("caller wait task: %v", err)
+		}
+	})
 	// The operation's budget timer and the caller's wait timer.
-	for clk.Pending() < 2 {
-		runtime.Gosched()
-	}
+	testutil.Spin(t, "both budget timers armed", func() bool { return clk.Pending() >= 2 })
 	select {
 	case <-result:
 		t.Fatal("the wait ended before the injected clock reached the limit")
