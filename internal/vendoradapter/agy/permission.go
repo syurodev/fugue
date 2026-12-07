@@ -73,6 +73,7 @@ func (n *Normalizer) normalizeRequestPermission(frame *Frame) Observation {
 			RequestID:     frame.CanonicalID,
 			TurnID:        n.currentTurnID(),
 			ItemID:        tc.ToolCallID,
+			WorkerID:      workerIDFromToolCallID(tc.ToolCallID),
 			Method:        MethodSessionRequestPermission,
 			Kind:          vendor.ServerRequestConfirm,
 			Summary:       summary,

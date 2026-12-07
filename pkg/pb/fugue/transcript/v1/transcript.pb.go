@@ -362,8 +362,11 @@ type TranscriptMetadata struct {
 	FilesDeleted         int64                  `protobuf:"varint,38,opt,name=files_deleted,json=filesDeleted,proto3" json:"files_deleted,omitempty"`
 	FilesRenamed         int64                  `protobuf:"varint,39,opt,name=files_renamed,json=filesRenamed,proto3" json:"files_renamed,omitempty"`
 	Overlapped           bool                   `protobuf:"varint,40,opt,name=overlapped,proto3" json:"overlapped,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// worker_id is the full vendor worker UUID of a tool call raised by a vendor
+	// worker (agy swarm). Display metadata only, empty for coordinator calls.
+	WorkerId      string `protobuf:"bytes,41,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TranscriptMetadata) Reset() {
@@ -674,6 +677,13 @@ func (x *TranscriptMetadata) GetOverlapped() bool {
 		return x.Overlapped
 	}
 	return false
+}
+
+func (x *TranscriptMetadata) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
 }
 
 type TranscriptFileSummary struct {
@@ -1688,7 +1698,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\"S\n" +
 	"\x16TranscriptItemResponse\x129\n" +
-	"\x04item\x18\x01 \x01(\v2%.fugue.transcript.v1.TranscriptDetailR\x04item\"\x87\n" +
+	"\x04item\x18\x01 \x01(\v2%.fugue.transcript.v1.TranscriptDetailR\x04item\"\xa4\n" +
 	"\n" +
 	"\x12TranscriptMetadata\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12\x14\n" +
@@ -1739,7 +1749,8 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\rfiles_renamed\x18' \x01(\x03R\ffilesRenamed\x12\x1e\n" +
 	"\n" +
 	"overlapped\x18( \x01(\bR\n" +
-	"overlappedB\f\n" +
+	"overlapped\x12\x1b\n" +
+	"\tworker_id\x18) \x01(\tR\bworkerIdB\f\n" +
 	"\n" +
 	"_exit_code\"_\n" +
 	"\x15TranscriptFileSummary\x12\x16\n" +

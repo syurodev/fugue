@@ -1,10 +1,19 @@
 import type { ApprovalRisk } from "../../../../../kit";
-import { isHighRiskConfirm, type PendingInteractionVM, type RelayedCardPreview, relayedCardPreview, resolveCardConfirmAnswers } from "../../../../data";
+import {
+  isHighRiskConfirm,
+  type PendingInteractionVM,
+  type RelayedCardPreview,
+  relayedCardPreview,
+  resolveCardConfirmAnswers,
+  type WorkerLabel,
+  workerLabel,
+} from "../../../../data";
 
 const RISK: Readonly<Record<string, ApprovalRisk>> = { read: "low", write: "medium", destructive: "high", external: "high" };
 
 export interface PendingApprovalViewProps extends RelayedCardPreview {
   readonly toolName: string;
+  readonly worker: WorkerLabel | undefined;
   readonly summary: string;
   /** Undefined when the request names no known risk: nothing is guessed for a vendor's own tool. */
   readonly risk: ApprovalRisk | undefined;
@@ -13,6 +22,7 @@ export interface PendingApprovalViewProps extends RelayedCardPreview {
 export function pendingApprovalViewProps(request: PendingInteractionVM): PendingApprovalViewProps {
   return {
     toolName: request.tool,
+    worker: workerLabel(request.workerId),
     summary: request.summary,
     risk: RISK[request.risk],
     ...relayedCardPreview(request.detail, request.body),

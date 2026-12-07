@@ -11,6 +11,7 @@ const META: TranscriptMetaVM = {
   status: "succeeded",
   exitCode: undefined,
   durationMillis: 0,
+  workerId: "",
   changeKind: "",
   linesAdded: 0,
   linesRemoved: 0,

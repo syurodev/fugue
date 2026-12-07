@@ -68,6 +68,10 @@ message PendingRequest {
   // cards). Content only: never written to audit, logs, errors, or journal
   // metadata.
   string body = 14;
+  // worker_id is the full vendor worker UUID of a relayed request that a vendor
+  // worker raised (agy swarm). Display metadata only, empty for coordinator
+  // requests; clients render at most its first 8 characters.
+  string worker_id = 15;
 }
 
 // ListPendingRequest asks for the current snapshot of pending interaction

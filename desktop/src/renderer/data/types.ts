@@ -46,6 +46,8 @@ export interface TranscriptMetaVM {
   readonly status: string;
   readonly exitCode: number | undefined;
   readonly durationMillis: number;
+  /** The vendor worker UUID that raised a tool call (agy swarm), for the worker chip; "" for the coordinator. */
+  readonly workerId: string;
   readonly changeKind: string;
   readonly linesAdded: number;
   readonly linesRemoved: number;
@@ -187,6 +189,8 @@ export interface PendingInteractionVM {
   readonly offeredOutcomes: readonly string[];
   readonly options: readonly InteractionOptionVM[];
   readonly grantScopeLabel: string;
+  /** The vendor worker UUID a relayed request came from (agy swarm); "" for the coordinator. */
+  readonly workerId?: string;
   readonly questions: readonly InteractionQuestionVM[];
 }
 

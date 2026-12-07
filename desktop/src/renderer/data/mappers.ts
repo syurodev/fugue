@@ -56,6 +56,7 @@ function metaFromProto(m: TranscriptMetadata | undefined): TranscriptMetaVM {
     status: m?.status ?? "",
     exitCode: m?.exitCode,
     durationMillis: num(m?.durationMillis ?? 0n),
+    workerId: m?.workerId ?? "",
     changeKind: m?.changeKind ?? "",
     linesAdded: num(m?.linesAdded ?? 0n),
     linesRemoved: num(m?.linesRemoved ?? 0n),
@@ -178,6 +179,7 @@ export function pendingFromProto(r: PendingRequest): PendingInteractionVM {
     offeredOutcomes: r.offeredOutcomes,
     options: r.options.map(optionFromProto),
     grantScopeLabel: r.grantScopeLabel,
+    workerId: r.workerId,
     questions: r.questions.map(questionFromProto),
   };
 }
@@ -210,6 +212,7 @@ export interface WireJsonPending {
   offered_outcomes?: string[];
   options?: WireJsonOption[];
   grant_scope_label?: string;
+  worker_id?: string;
   questions?: WireJsonQuestion[];
 }
 
@@ -230,6 +233,7 @@ export function pendingFromJson(r: WireJsonPending): PendingInteractionVM {
     offeredOutcomes: r.offered_outcomes ?? [],
     options: (r.options ?? []).map(jsonOption),
     grantScopeLabel: r.grant_scope_label ?? "",
+    workerId: r.worker_id ?? "",
     questions: (r.questions ?? []).map((q) => ({
       questionId: q.question_id ?? "",
       prompt: q.prompt ?? "",

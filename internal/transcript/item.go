@@ -52,6 +52,8 @@ type (
 		ToolName, Status string
 		ExitCode         *int
 		Duration         time.Duration
+		// WorkerID is the vendor worker UUID that raised the call, for display.
+		WorkerID string
 	}
 )
 

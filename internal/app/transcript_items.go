@@ -48,7 +48,7 @@ func storeMetadata(m transcript.Metadata) vendorstore.ItemMetadata {
 	case transcript.ReasoningMetadata:
 		return vendorstore.ItemMetadata{ReasoningState: v.Status}
 	case transcript.ToolCallMetadata:
-		return vendorstore.ItemMetadata{Tool: v.ToolName, Status: v.Status, ExitCode: v.ExitCode, DurationMillis: v.Duration.Milliseconds()}
+		return vendorstore.ItemMetadata{Tool: v.ToolName, Status: v.Status, ExitCode: v.ExitCode, DurationMillis: v.Duration.Milliseconds(), WorkerID: v.WorkerID}
 	case transcript.FileChangeMetadata:
 		return vendorstore.ItemMetadata{ChangeKind: v.Change, LinesAdded: int64(v.Added), LinesRemoved: int64(v.Removed)}
 	case transcript.ApprovalMetadata:

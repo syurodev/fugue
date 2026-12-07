@@ -111,6 +111,9 @@ type Binding struct {
 	// own request inside it; they exist only on relayed bindings.
 	TurnID          string
 	VendorRequestID string
+	// WorkerID labels the vendor worker a relayed request came from. Display
+	// only: no policy, key or correlation reads it.
+	WorkerID string
 }
 
 // Spec describes an interaction to ensure for an operation ID.

@@ -305,7 +305,11 @@ type PendingRequest struct {
 	// question-kind request (docs: interaction §4.1, F11.2a team proposal
 	// cards). Content only: never written to audit, logs, errors, or journal
 	// metadata.
-	Body          string `protobuf:"bytes,14,opt,name=body,proto3" json:"body,omitempty"`
+	Body string `protobuf:"bytes,14,opt,name=body,proto3" json:"body,omitempty"`
+	// worker_id is the full vendor worker UUID of a relayed request that a vendor
+	// worker raised (agy swarm). Display metadata only, empty for coordinator
+	// requests; clients render at most its first 8 characters.
+	WorkerId      string `protobuf:"bytes,15,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -434,6 +438,13 @@ func (x *PendingRequest) GetDetail() string {
 func (x *PendingRequest) GetBody() string {
 	if x != nil {
 		return x.Body
+	}
+	return ""
+}
+
+func (x *PendingRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
 	}
 	return ""
 }
@@ -706,7 +717,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\fsecret_value\x18\x05 \x01(\fR\vsecretValue\x12(\n" +
 	"\x10save_secret_name\x18\x06 \x01(\tR\x0esaveSecretName\x12&\n" +
 	"\x0fsave_scope_kind\x18\a \x01(\tR\rsaveScopeKind\x12\"\n" +
-	"\rsave_scope_id\x18\b \x01(\tR\vsaveScopeId\"\xd8\x03\n" +
+	"\rsave_scope_id\x18\b \x01(\tR\vsaveScopeId\"\xf5\x03\n" +
 	"\x0ePendingRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12 \n" +
@@ -724,7 +735,8 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x11grant_scope_label\x18\v \x01(\tR\x0fgrantScopeLabel\x12<\n" +
 	"\tquestions\x18\f \x03(\v2\x1e.fugue.interaction.v1.QuestionR\tquestions\x12\x16\n" +
 	"\x06detail\x18\r \x01(\tR\x06detail\x12\x12\n" +
-	"\x04body\x18\x0e \x01(\tR\x04body\"\x14\n" +
+	"\x04body\x18\x0e \x01(\tR\x04body\x12\x1b\n" +
+	"\tworker_id\x18\x0f \x01(\tR\bworkerId\"\x14\n" +
 	"\x12ListPendingRequest\"s\n" +
 	"\x13ListPendingResponse\x12@\n" +
 	"\brequests\x18\x01 \x03(\v2$.fugue.interaction.v1.PendingRequestR\brequests\x12\x1a\n" +

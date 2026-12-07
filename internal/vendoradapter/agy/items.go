@@ -91,6 +91,7 @@ func (n *Normalizer) normalizeToolCall(wire *UpdateWire) Observation {
 		ToolName: st.name,
 		Status:   st.status,
 		ExitCode: st.exitCode,
+		WorkerID: workerIDFromToolCallID(wire.ToolCallID),
 	}
 	content := transcript.ToolCallContent{
 		Title:  st.title,

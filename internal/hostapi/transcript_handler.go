@@ -117,7 +117,7 @@ func protoTranscriptMetadata(metadata *app.TranscriptMetadata) *transcriptv1.Tra
 	}
 	return &transcriptv1.TranscriptMetadata{
 		Origin: metadata.Origin, Model: metadata.Model, ReasoningState: metadata.ReasoningState,
-		Tool: metadata.Tool, Status: metadata.Status, ExitCode: exitCode, DurationMillis: metadata.DurationMillis,
+		Tool: metadata.Tool, Status: metadata.Status, ExitCode: exitCode, DurationMillis: metadata.DurationMillis, WorkerId: metadata.WorkerID,
 		ChangeKind: metadata.ChangeKind, LinesAdded: metadata.LinesAdded, LinesRemoved: metadata.LinesRemoved,
 		RequestKind: metadata.RequestKind, Decision: metadata.Decision, Decider: metadata.Decider, Receipt: metadata.Receipt,
 		StepCount: metadata.StepCount, CurrentStep: metadata.CurrentStep, Source: metadata.Source, ProposalId: metadata.ProposalID,

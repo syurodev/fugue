@@ -1,7 +1,7 @@
 import { ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ApprovalDetailView } from "./ApprovalDetail";
-import { Badge } from "./Badge";
+import { Badge, Chip } from "./Badge";
 import { Button } from "./Button";
 import { CodeBlock } from "./CodeBlock";
 import { cn } from "./cn";
@@ -11,6 +11,8 @@ export type ApprovalRisk = "low" | "medium" | "high";
 
 export interface ApprovalCardProps {
   toolName: string;
+  /** The vendor worker that raised the request (agy swarm): chip text and the tooltip with the full id. */
+  worker?: { label: string; title: string };
   summary: string;
   commandPreview?: string;
   /** The verbatim input behind `commandPreview`, revealed by "Show full". */
@@ -97,6 +99,7 @@ function resolveRiskPill(
  */
 export function ApprovalCard({
   toolName,
+  worker,
   summary,
   commandPreview,
   fullInput,
@@ -162,6 +165,7 @@ export function ApprovalCard({
             )}
             <span className="text-label text-fg">{title}</span>
             {toolName ? <Badge code>{toolName}</Badge> : null}
+            {worker ? <Chip readOnly label={worker.label} title={worker.title} /> : null}
             {originLabel ? (
               <Badge variant="status" status="info">
                 {originLabel}

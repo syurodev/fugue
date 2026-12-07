@@ -18,6 +18,7 @@ type PendingInteractionView struct {
 	EnvTag      string `json:"env_tag"`
 	Summary     string `json:"summary"`
 	Detail      string `json:"detail,omitempty"`
+	WorkerID    string `json:"worker_id,omitempty"`
 	// Body is the optional text shown alongside the questions (§4.1): the
 	// team proposal card's plan, estimates and warnings. Content only.
 	Body            string                `json:"body,omitempty"`
@@ -107,6 +108,7 @@ func viewFromTicket(t *interaction.Ticket) PendingInteractionView {
 		Incarnation:     t.Incarnation,
 		SessionID:       t.Binding.SessionID,
 		Tool:            t.Binding.ToolName,
+		WorkerID:        t.Binding.WorkerID,
 		Kind:            string(t.Kind),
 		Risk:            t.Risk,
 		EnvTag:          t.Binding.EnvTag,
