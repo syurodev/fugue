@@ -39,20 +39,26 @@ type wireCodeChange struct {
 // and an optional tail after its number.
 type changeVerb struct{ lead, tail string }
 
-var changeVerbs = map[string]changeVerb{
-	"created":             {lead: "Opened"},
-	"edited":              {lead: "Edited"},
-	"merged":              {lead: "Merged"},
-	"commented":           {lead: "Commented on"},
-	"closed":              {lead: "Closed"},
-	"reopened":            {lead: "Reopened"},
-	"ready":               {lead: "Marked", tail: " ready for review"},
-	"draft":               {lead: "Marked", tail: " as draft"},
-	"auto-merge-enabled":  {lead: "Enabled auto-merge on"},
-	"auto-merge-disabled": {lead: "Disabled auto-merge on"},
-	"pushed":              {lead: "Pushed to"},
-	"checked-out":         {lead: "Checked out"},
-	"started":             {lead: "Started"},
+// changeVerbFor returns the fixed wording of an action. The table is built per
+// call because the package keeps no mutable globals.
+func changeVerbFor(action string) (changeVerb, bool) {
+	verbs := map[string]changeVerb{
+		"created":             {lead: "Opened"},
+		"edited":              {lead: "Edited"},
+		"merged":              {lead: "Merged"},
+		"commented":           {lead: "Commented on"},
+		"closed":              {lead: "Closed"},
+		"reopened":            {lead: "Reopened"},
+		"ready":               {lead: "Marked", tail: " ready for review"},
+		"draft":               {lead: "Marked", tail: " as draft"},
+		"auto-merge-enabled":  {lead: "Enabled auto-merge on"},
+		"auto-merge-disabled": {lead: "Disabled auto-merge on"},
+		"pushed":              {lead: "Pushed to"},
+		"checked-out":         {lead: "Checked out"},
+		"started":             {lead: "Started"},
+	}
+	v, ok := verbs[action]
+	return v, ok
 }
 
 // changeNoun names the kind of change a forge calls its own way; an
@@ -81,7 +87,7 @@ func safeChangeLink(raw string) string {
 }
 
 func changeText(w *wireCodeChange) string {
-	verb, ok := changeVerbs[w.Action]
+	verb, ok := changeVerbFor(w.Action)
 	if !ok {
 		verb = changeVerb{lead: defaultChangeVerb}
 	}
@@ -99,12 +105,15 @@ func (n *Normalizer) normalizeCodeChange(line []byte, env *envelope) Observation
 		return n.unsupported(env, "system/code_change_published")
 	}
 	turnID := n.currentTurnID()
-	key := turnID + "\x00" + w.Repo + "\x00" + w.Identifier + "\x00" + w.Action
+	key := w.Repo + "\x00" + w.Identifier + "\x00" + w.Action
+	if n.published == nil || n.publishedTurn != turnID {
+		// Only the current turn needs de-duplication, so a turn change drops
+		// the old keys and the set stays bounded in a long session.
+		n.published = map[string]struct{}{}
+		n.publishedTurn = turnID
+	}
 	if _, seen := n.published[key]; seen {
 		return Observation{}
-	}
-	if n.published == nil {
-		n.published = map[string]struct{}{}
 	}
 	n.published[key] = struct{}{}
 	return Observation{Records: []transcript.Item{{

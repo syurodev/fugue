@@ -5,10 +5,10 @@ package claude
 // testdata/system are the shapes the CLI's stream-json declares.
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendor"
@@ -16,66 +16,71 @@ import (
 
 func systemFrame(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "system", name+".json"))
-	if err != nil {
-		t.Fatalf("read frame %s: %v", name, err)
-	}
-	return strings.TrimSpace(string(raw))
+	return strings.TrimSpace(string(readFile(t, filepath.Join("testdata", "system", name+".json"))))
 }
 
-func TestPublicSystemFramesMapToSilenceOrANotice(t *testing.T) {
+func TestPublicSystemFramesStaySilent(t *testing.T) {
 	t.Parallel()
-	type want struct {
-		frame, code, level, text string // empty code: silent
+	for _, frame := range []string{
+		"vcs_state_changed", "control_request_progress", "elicitation_complete", "notification_empty",
+		"session_state_changed", "worker_shutting_down", "plugin_install_completed",
+	} {
+		t.Run(frame, func(t *testing.T) {
+			t.Parallel()
+			n := NewNormalizer("s")
+			n.BeginTurn("t1")
+			obs := feed(t, n, systemFrame(t, frame))
+			if len(obs.Records) != 0 || len(obs.Updates) != 0 {
+				t.Fatalf("want silence, got %d records", len(obs.Records))
+			}
+		})
 	}
-	cases := []want{
-		{frame: "vcs_state_changed"},
-		{frame: "control_request_progress"},
-		{frame: "elicitation_complete"},
-		{frame: "notification"},
-		{frame: "session_state_changed"},
-		{frame: "worker_shutting_down"},
-		{frame: "informational_info"},
-		{frame: "plugin_install_completed"},
-		{frame: "informational_warning", code: "vendor_informational", level: "warning", text: "Claude reported a warning"},
-		{frame: "informational_suggestion", code: "vendor_informational", level: "info", text: "Claude has a suggestion"},
-		{frame: "mirror_error", code: "transcript_mirror_error", level: "warning", text: "Claude could not mirror the session transcript to its store"},
-		{frame: "model_refusal_fallback", code: "model_refusal_fallback", level: "warning", text: "model-a declined the request; retried on model-b"},
-		{frame: "model_refusal_fallback_local", code: "model_refusal_fallback", level: "warning", text: "Claude declined the request and retried on a fallback model (this response only)"},
-		{frame: "model_refusal_no_fallback", code: "model_refusal_no_fallback", level: "warning", text: "Claude declined the request and no fallback model was available"},
-		{frame: "plugin_install_failed", code: "plugin_install_failed", level: "warning", text: "A Claude plugin failed to install"},
-		{frame: "session_writes_lost", code: "session_writes_lost", level: "warning", text: "Claude could not save the session transcript and its settings: the disk is full"},
+}
+
+func TestPublicSystemFramesBecomeAFixedNotice(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ frame, code, level, text string }{
+		{"informational_warning", noticeCodeVendorInfo, noticeLevelWarn, "hook said /work/repo/secret failed"},
+		{"informational_suggestion", noticeCodeVendorInfo, noticeLevelInfo, "try /compact"},
+		{"informational_info", noticeCodeVendorInfo, noticeLevelInfo, "all good"},
+		{"informational_dirty", noticeCodeVendorInfo, noticeLevelInfo, "hook said:\n\n**bold** <b>x</b>"},
+		{"informational_empty_warning", noticeCodeVendorInfo, noticeLevelWarn, "Claude reported a warning"},
+		{"notification", noticeCodeVendorNotification, noticeLevelInfo, "Rate limit near"},
+		{"mirror_error", noticeCodeMirrorError, noticeLevelWarn, "Claude could not mirror the session transcript to its store"},
+		{"model_refusal_fallback", noticeCodeRefusalFallback, noticeLevelWarn, "model-a declined the request; retried on model-b"},
+		{"model_refusal_fallback_local", noticeCodeRefusalFallback, noticeLevelWarn, "Claude declined the request and retried on a fallback model (this response only)"},
+		{"model_refusal_no_fallback", noticeCodeRefusalNoFallback, noticeLevelWarn, "Claude declined the request and no fallback model was available"},
+		{"plugin_install_failed", noticeCodePluginInstall, noticeLevelWarn, "A Claude plugin failed to install"},
+		{"session_writes_lost", noticeCodeWritesLost, noticeLevelWarn, "Claude could not save the session transcript and its settings: the disk is full"},
 	}
 	for _, c := range cases {
 		t.Run(c.frame, func(t *testing.T) {
 			t.Parallel()
-			n := NewNormalizer("s")
-			n.BeginTurn("t1")
-			obs := feed(t, n, systemFrame(t, c.frame))
-			if label, ok := vendor.UnsupportedNoticeLabel(obs.Records); ok {
-				t.Fatalf("became notice(%s)", label)
-			}
-			if c.code == "" {
-				if len(obs.Records) != 0 || len(obs.Updates) != 0 {
-					t.Fatalf("want silence, got %d records", len(obs.Records))
-				}
-				return
-			}
-			item := oneRecord(t, &obs)
-			meta := metaOf[transcript.NoticeMetadata](t, item.Metadata)
-			if meta.Code != c.code || meta.Level != c.level {
-				t.Errorf("metadata = %+v, want code %s level %s", meta, c.code, c.level)
-			}
-			content := contentOf[transcript.NoticeContent](t, item.Content)
-			if content.Text != c.text || content.Link != "" {
-				t.Errorf("content = %+v, want text %q", content, c.text)
-			}
-			for _, leak := range []string{"/work/", "vendor text", "ECONNRESET", "clone failed"} {
-				if strings.Contains(content.Text, leak) {
-					t.Errorf("notice text leaks %q", leak)
-				}
-			}
+			assertFixedNotice(t, c.frame, c.code, c.level, c.text)
 		})
+	}
+}
+
+func assertFixedNotice(t *testing.T, frame, code, level, text string) {
+	t.Helper()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	item := oneRecord(t, feedRef(t, n, systemFrame(t, frame)))
+	if label, ok := vendor.UnsupportedNoticeLabel([]transcript.Item{item}); ok {
+		t.Fatalf("became notice(%s)", label)
+	}
+	meta := metaOf[transcript.NoticeMetadata](t, item.Metadata)
+	if meta.Code != code || meta.Level != level {
+		t.Errorf("metadata = %+v, want code %s level %s", meta, code, level)
+	}
+	content := contentOf[transcript.NoticeContent](t, item.Content)
+	if content.Text != text || content.Link != "" {
+		t.Errorf("content = %+v, want text %q", content, text)
+	}
+	for _, leak := range []string{"vendor text", "ECONNRESET", "clone failed"} {
+		if strings.Contains(content.Text, leak) {
+			t.Errorf("notice text leaks %q", leak)
+		}
 	}
 }
 
@@ -131,9 +136,43 @@ func TestCodeChangeRepeatsInOneTurnGiveOneRowAndANewTurnGivesANewRow(t *testing.
 	// Another action on the same change is its own row.
 	created := feed(t, n, systemFrame(t, "code_change_published_created"))
 	oneRecord(t, &created)
+	if len(n.published) != 2 {
+		t.Fatalf("published keys in turn t1 = %d, want 2", len(n.published))
+	}
 	n.BeginTurn("t2")
 	next := feed(t, n, systemFrame(t, "code_change_published_pushed"))
 	if item := oneRecord(t, &next); item.TurnID != "t2" {
 		t.Errorf("new row turn = %q, want t2", item.TurnID)
+	}
+	if len(n.published) != 1 || n.publishedTurn != "t2" {
+		t.Errorf("after a turn change published holds %d keys for %q, want 1 for t2", len(n.published), n.publishedTurn)
+	}
+}
+
+func TestSanitizeVendorText(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("é", 2000)
+	cases := []struct{ name, in, want string }{
+		{"plain", "hello", "hello"},
+		{"keeps markup as text", "**a** <b>c</b> [l](https://x.test)", "**a** <b>c</b> [l](https://x.test)"},
+		{"drops control characters", "a\x00b\x07c\x1b[31md\r", "abc[31md"},
+		{"drops bidi overrides", "a\u202eb\u2066c", "abc"},
+		{"tab becomes a space", "a\tb", "a b"},
+		{"keeps single and double newlines", "a\nb\n\nc", "a\nb\n\nc"},
+		{"collapses blank runs", "a\n\n\n\n\nb", "a\n\nb"},
+		{"trims the ends", "\n\n a \n\n", "a"},
+		{"empty after cleaning", "\x00\x07 \n", ""},
+	}
+	for _, c := range cases {
+		if got := sanitizeVendorText(c.in); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+	got := sanitizeVendorText(long)
+	if len(got) > maxVendorTextBytes+len("…") || !strings.HasSuffix(got, "…") || !utf8.ValidString(got) {
+		t.Errorf("long text: %d bytes, valid=%v, suffix ellipsis=%v", len(got), utf8.ValidString(got), strings.HasSuffix(got, "…"))
+	}
+	if short := sanitizeVendorText(strings.Repeat("a", maxVendorTextBytes)); strings.HasSuffix(short, "…") {
+		t.Error("text at the cap must not be cut")
 	}
 }

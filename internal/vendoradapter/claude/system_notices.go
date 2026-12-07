@@ -15,12 +15,13 @@ import (
 )
 
 const (
-	noticeCodeVendorInfo        = "vendor_informational"
-	noticeCodeMirrorError       = "transcript_mirror_error"
-	noticeCodeRefusalFallback   = "model_refusal_fallback"
-	noticeCodeRefusalNoFallback = "model_refusal_no_fallback"
-	noticeCodePluginInstall     = "plugin_install_failed"
-	noticeCodeWritesLost        = "session_writes_lost"
+	noticeCodeVendorInfo         = "vendor_informational"
+	noticeCodeVendorNotification = "vendor_notification"
+	noticeCodeMirrorError        = "transcript_mirror_error"
+	noticeCodeRefusalFallback    = "model_refusal_fallback"
+	noticeCodeRefusalNoFallback  = "model_refusal_no_fallback"
+	noticeCodePluginInstall      = "plugin_install_failed"
+	noticeCodeWritesLost         = "session_writes_lost"
 )
 
 // modelIDPattern lets only a plain model identifier into a notice.
@@ -45,6 +46,8 @@ func (n *Normalizer) mappedSystem(line []byte, env *envelope) (Observation, bool
 		return n.normalizeCodeChange(line, env), true
 	case "informational":
 		return n.normalizeInformational(line, env), true
+	case "notification":
+		return n.normalizeNotification(line, env), true
 	case "mirror_error":
 		return n.systemNotice(env, noticeLevelWarn, noticeCodeMirrorError,
 			"Claude could not mirror the session transcript to its store"), true
@@ -73,23 +76,50 @@ func (n *Normalizer) systemNotice(env *envelope, level, code, text string) Obser
 	}}}
 }
 
-// normalizeInformational maps system/informational by its render level: the
-// quiet levels are transcript-mode chatter and stay silent; a suggestion or
-// warning becomes a fixed notice, because its banner text is vendor text.
+// normalizeInformational maps system/informational: the banner text is shown
+// as sanitized plain text at the frame's level (a warning is a warning notice,
+// anything else an info notice). A frame with no usable text falls back to a
+// fixed sentence for the two prominent levels and stays silent otherwise.
 func (n *Normalizer) normalizeInformational(line []byte, env *envelope) Observation {
 	var w struct {
-		Level string `json:"level"`
+		Level   string `json:"level"`
+		Content string `json:"content"`
 	}
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, "system/informational")
 	}
+	level := noticeLevelInfo
+	fallback := ""
 	switch w.Level {
 	case "warning":
-		return n.systemNotice(env, noticeLevelWarn, noticeCodeVendorInfo, "Claude reported a warning")
+		level, fallback = noticeLevelWarn, "Claude reported a warning"
 	case "suggestion":
-		return n.systemNotice(env, noticeLevelInfo, noticeCodeVendorInfo, "Claude has a suggestion")
+		fallback = "Claude has a suggestion"
 	}
-	return Observation{}
+	text := sanitizeVendorText(w.Content)
+	if text == "" {
+		text = fallback
+	}
+	if text == "" {
+		return Observation{}
+	}
+	return n.systemNotice(env, level, noticeCodeVendorInfo, text)
+}
+
+// normalizeNotification maps system/notification: the loop's text shown as an
+// info notice, sanitized like an informational banner. An empty text is silent.
+func (n *Normalizer) normalizeNotification(line []byte, env *envelope) Observation {
+	var w struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/notification")
+	}
+	text := sanitizeVendorText(w.Text)
+	if text == "" {
+		return Observation{}
+	}
+	return n.systemNotice(env, noticeLevelInfo, noticeCodeVendorNotification, text)
 }
 
 // normalizeRefusalFallback maps system/model_refusal_fallback. Only the two

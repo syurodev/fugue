@@ -59,11 +59,11 @@ func isSilentSystemFrame(subtype string) bool {
 		// Memory recall is the CLI's own context bookkeeping; nothing to show.
 		return true
 	case "vcs_state_changed", "control_request_progress", "elicitation_complete",
-		"notification", "session_state_changed", "worker_shutting_down":
+		"session_state_changed", "worker_shutting_down":
 		// FUG-217. A git state hint (the Bash row already shows the command and
 		// its cwd is a path), progress of a side question, an MCP elicitation
 		// confirmation (the request is answered through its own approval),
-		// REPL toast text, session idle/running bookkeeping and a bridge-only
+		// session idle/running bookkeeping and a bridge-only
 		// live-tail signal; none adds anything a row would carry.
 		return true
 	}
