@@ -1,6 +1,8 @@
 // The transcript as rows (desktop-app §5.4): messages stand alone and the work
-// items of one turn that follow each other fold into one "Worked for …" group.
-// Inside a group, four or more neighbours of one kind fold into one summary.
+// items of one turn between two messages fold into one "Worked for …" group.
+// A thought between two work items belongs to that group; a thought before the first one,
+// or after the last one, keeps its own row. Inside a group, four or more neighbours of one
+// kind fold into one summary.
 
 import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
@@ -9,6 +11,17 @@ import { formatDuration, inspectRow, type RowVerb, summaryLabel } from "./rowSpe
 import { isEmptyTurnDiff } from "./turnDiffModel";
 
 const WORK_KINDS: ReadonlySet<string> = new Set(["tool_call", "file_change", "subagent", "command"]);
+
+/** A finished thought with nothing to show: Claude sends a signed block without text. It draws nothing and breaks nothing. */
+export function isEmptyReasoning(item: TranscriptItemVM): boolean {
+  return (
+    item.kind === "reasoning" &&
+    item.streaming === undefined &&
+    displayView(item).text === "" &&
+    item.metadata.reasoningState !== "redacted" &&
+    item.metadata.durationMillis <= 0
+  );
+}
 
 /** Four or more neighbours of one kind fold into one line (v0.11). */
 export const SUMMARY_MIN_RUN = 4;
@@ -27,14 +40,21 @@ export function buildRows(items: readonly TranscriptItemVM[], footers?: Readonly
   const rows: TranscriptRow[] = [];
   let run: TranscriptItemVM[] = [];
   const flush = () => {
+    // A thought that ends the run has no work after it: it leaves the group and stands as its own row.
+    let end = run.length;
+    while (end > 0 && run[end - 1]?.kind === "reasoning") end--;
     const head = run[0];
-    if (head) rows.push({ type: "work", key: `work:${head.id}`, items: run });
+    if (head && end > 0) rows.push({ type: "work", key: `work:${head.id}`, items: run.slice(0, end) });
+    for (const thought of run.slice(end)) rows.push({ type: "reasoning", key: thought.id, item: thought });
     run = [];
   };
   for (const item of items) {
+    if (isEmptyReasoning(item)) continue;
     // An approval or question that waits for the user is a work row too (a warning row in the group).
     const work = WORK_KINDS.has(item.kind) || isHookNotice(item);
-    if (work) {
+    // Only a thought inside a run of work folds in; one that starts a segment stands alone.
+    const folded = item.kind === "reasoning" && run[0] !== undefined && run[0].turnId === item.turnId;
+    if (work || folded) {
       if (run[0] && run[0].turnId !== item.turnId) flush();
       run.push(item);
       continue;
@@ -97,7 +117,8 @@ export function groupEntries(items: readonly TranscriptItemVM[]): GroupEntry[] {
     topItems.push(item);
   }
 
-  const verbs = topItems.map((i) => inspectRow(i).verb);
+  // A thought with text is a visible entry of its own: it never folds into a summary and ends the run around it.
+  const verbs = topItems.map((i) => (i.kind === "reasoning" ? ("thought" as const) : inspectRow(i).verb));
   const out: GroupEntry[] = [];
   let i = 0;
   while (i < topItems.length) {
@@ -107,8 +128,7 @@ export function groupEntries(items: readonly TranscriptItemVM[]): GroupEntry[] {
     const verb = verbs[i] ?? "called";
     const hasNested = slice.some((item) => (childrenByParent.get(item.id)?.length ?? 0) > 0);
     // Rows that wait for the user or carry nested subagent work stay visible; they are never folded away.
-    const foldable = slice.length >= SUMMARY_MIN_RUN && verb !== "approval" && verb !== "question" && !hasNested;
-    if (foldable) {
+    if (verb !== "thought" && slice.length >= SUMMARY_MIN_RUN && verb !== "approval" && verb !== "question" && !hasNested) {
       out.push({ type: "summary", key: `sum:${slice[0]?.id}`, verb, label: summaryLabel(verb, slice.length), items: slice });
     } else {
       for (const item of slice) {
@@ -143,6 +163,7 @@ export function workedLabel(items: readonly TranscriptItemVM[]): string {
 export function currentStep(items: readonly TranscriptItemVM[]): string {
   const live = [...items].reverse().find(isRunning) ?? items[items.length - 1];
   if (!live) return "Working…";
+  if (live.kind === "reasoning") return "Thinking…";
   const spec = inspectRow(live);
   const object = spec.path || spec.query || spec.command || spec.url || spec.dir || spec.toolName || displayView(live).title;
   return object ? `${spec.label} ${object.split("\n")[0]}` : spec.label;

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./shimmer.css";
 @source "./";
 @source "../renderer";
 

@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { item } from "./fixtures";
+import { placeLiveTurn } from "./liveTurn";
+import { buildRows, currentStep, groupEntries, isEmptyReasoning } from "./turnModel";
+
+let n = 0;
+const next = () => ++n;
+const bash = (turnId = "t1") => item({ id: `b${next()}`, kind: "tool_call", sequence: n, turnId, meta: { tool: "Bash" }, view: { input: '{"command":"ls"}' } });
+/** Claude's thinking block: a signature but no text, no duration. */
+const empty = (turnId = "t1") => item({ id: `e${next()}`, kind: "reasoning", sequence: n, turnId, meta: { reasoningState: "plain" } });
+const thought = (text: string, extra: Parameters<typeof item>[0]["meta"] = {}) =>
+  item({ id: `r${next()}`, kind: "reasoning", sequence: n, meta: { reasoningState: "plain", durationMillis: 4000, ...extra }, view: { text } });
+const message = () => item({ id: `a${next()}`, kind: "assistant_message", sequence: n });
+
+describe("reasoning inside the rows of a turn (FUG-206)", () => {
+  it("replays the ladder turn from the host log as four rows", () => {
+    n = 0;
+    const turn = [...[1, 2, 3, 4, 5].flatMap(() => [empty(), bash()]), message(), bash(), bash(), empty(), bash(), bash(), empty(), message()];
+    const rows = buildRows(turn);
+    expect(rows.map((r) => r.type)).toEqual(["work", "assistant", "work", "assistant"]);
+    expect(rows[0]).toMatchObject({ items: { length: 5 } });
+    // The empty thought between the Bash calls neither shows nor splits the run of four.
+    const second = rows[2];
+    if (second?.type !== "work") throw new Error("expected a work row");
+    expect(groupEntries(second.items).map((e) => e.type)).toEqual(["summary"]);
+  });
+
+  it("drops a finished thought with no text, no duration and no redaction, and keeps a streaming one", () => {
+    n = 0;
+    expect(isEmptyReasoning(empty())).toBe(true);
+    expect(isEmptyReasoning(thought("", { durationMillis: 0, reasoningState: "redacted" }))).toBe(false);
+    expect(isEmptyReasoning(thought("", { durationMillis: 3000 }))).toBe(false);
+    const streaming = { ...empty(), streaming: { text: "", truncated: false, cutAt: 0, omittedBytes: 0, title: "", input: "", steps: [], files: [] } };
+    expect(isEmptyReasoning(streaming)).toBe(false);
+  });
+
+  it("keeps a leading thought as its own row before the group", () => {
+    n = 0;
+    const rows = buildRows([thought("Check git.go first."), bash(), bash()]);
+    expect(rows.map((r) => r.type)).toEqual(["reasoning", "work"]);
+  });
+
+  it("leaves a turn that only thinks and answers unchanged", () => {
+    n = 0;
+    const rows = buildRows([thought("Easy one."), message()]);
+    expect(rows.map((r) => r.type)).toEqual(["reasoning", "assistant"]);
+  });
+
+  it("moves a thought with no work after it out of the group, behind it", () => {
+    n = 0;
+    const rows = buildRows([bash(), bash(), thought("Now I can answer."), message()]);
+    expect(rows.map((r) => r.type)).toEqual(["work", "reasoning", "assistant"]);
+    expect(rows[0]).toMatchObject({ items: { length: 2 } });
+  });
+
+  it("folds a thought with text into the group as an entry that ends a summary run", () => {
+    n = 0;
+    const rows = buildRows([bash(), bash(), thought("Why the second run failed."), bash(), bash()]);
+    expect(rows.map((r) => r.type)).toEqual(["work"]);
+    const group = rows[0];
+    if (group?.type !== "work") throw new Error("expected a work row");
+    expect(group.items).toHaveLength(5);
+    expect(groupEntries(group.items).map((e) => (e.type === "item" ? e.item.kind : e.type))).toEqual([
+      "tool_call",
+      "tool_call",
+      "reasoning",
+      "tool_call",
+      "tool_call",
+    ]);
+  });
+
+  it("keeps a redacted thought inside the group", () => {
+    n = 0;
+    const rows = buildRows([bash(), thought("", { reasoningState: "redacted", durationMillis: 0 }), bash()]);
+    expect(rows.map((r) => r.type)).toEqual(["work"]);
+    expect(rows[0]).toMatchObject({ items: { length: 3 } });
+  });
+
+  it("closes the group at a turn boundary inside a run and starts the next turn's thought as its own row", () => {
+    n = 0;
+    const rows = buildRows([bash("t1"), thought("Second turn."), bash("t2"), bash("t2")]);
+    expect(rows.map((r) => r.type)).toEqual(["work", "reasoning", "work"]);
+  });
+
+  it("names a streaming thought as the current step", () => {
+    n = 0;
+    const streaming = { ...thought(""), streaming: { text: "so", truncated: false, cutAt: 0, omittedBytes: 0, title: "", input: "", steps: [], files: [] } };
+    expect(currentStep([bash(), streaming])).toBe("Thinking…");
+  });
+
+  it("keeps the live token counter on the group after a thought folded into it", () => {
+    n = 0;
+    const rows = buildRows([bash(), empty(), bash(), thought("Mid-turn note."), bash()]);
+    expect(placeLiveTurn(rows, true, "", 120).tokensRowKey).toBe(rows[0]?.key);
+  });
+});
