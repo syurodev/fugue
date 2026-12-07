@@ -64,6 +64,7 @@ export function taskFromProto(n: TaskNode): TaskNodeVM {
     catalogRole: n.catalogRole,
     vendor: n.vendor,
     model: n.model,
+    effort: n.effort,
     accountId: n.accountId,
     state: n.state,
     failureCode: n.failureCode,

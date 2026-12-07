@@ -1,7 +1,7 @@
 import { Undo2, X } from "lucide-react";
 import { memo } from "react";
 import { Badge, IconButton, Select, type SelectOption } from "../../../kit";
-import type { ProposalWarning, TaskNodeVM, WorkItemChipVM, WorkItemSummaryVM } from "../../data";
+import { type ProposalWarning, roleProfileLine, type TaskNodeVM, type WorkItemChipVM, type WorkItemSummaryVM } from "../../data";
 import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
 import { ProposalWorkItemPicker } from "./ProposalWorkItemPicker";
 
@@ -16,12 +16,19 @@ export interface NodeProps {
   readonly primary: boolean;
   readonly model: string;
   readonly modelOptions: readonly SelectOption[];
+  /** The role's effort; "" is the vendor default. */
+  readonly effort: string;
+  /** The levels the role's model offers; empty hides the selector. */
+  readonly effortOptions: readonly SelectOption[];
+  /** Why the effort was reset by a model change; empty shows nothing. */
+  readonly effortNote: string;
   readonly warnings: readonly ProposalWarning[];
   readonly workItemChip: WorkItemChipVM | null;
   readonly workspaceId: string;
   readonly workItems: readonly WorkItemSummaryVM[];
   readonly disabled: boolean;
   readonly onModel: (role: string, model: string) => void;
+  readonly onEffort: (role: string, effort: string) => void;
   readonly onToggle: (localId: string) => void;
   readonly onWorkItem: (localId: string, key: string) => void;
 }
@@ -29,6 +36,7 @@ export interface NodeProps {
 const WARNING_LABELS: Readonly<Record<ProposalWarning["kind"], string>> = {
   new_role: "New role",
   model_unavailable: "Model unavailable",
+  effort_unsupported: "Effort unsupported",
   overlap: "Write scope overlaps",
 };
 
@@ -42,12 +50,16 @@ export const ProposalNode = memo(function ProposalNode({
   primary,
   model,
   modelOptions,
+  effort,
+  effortOptions,
+  effortNote,
   warnings,
   workItemChip,
   workspaceId,
   workItems,
   disabled,
   onModel,
+  onEffort,
   onToggle,
   onWorkItem,
 }: NodeProps) {
@@ -140,10 +152,28 @@ export const ProposalNode = memo(function ProposalNode({
               ) : (
                 <span className="text-caption text-fg-muted">{`Role model: ${model || "vendor default"}`}</span>
               )}
+              {primary && effortOptions.length > 0 ? (
+                <div data-part="proposal-node-effort" className="min-w-[8rem]">
+                  <Select
+                    label="Role effort"
+                    options={effortOptions}
+                    value={effort}
+                    disabled={disabled}
+                    onValueChange={(next) => next !== null && onEffort(node.catalogRole, next)}
+                  />
+                </div>
+              ) : null}
               <span className="text-caption text-fg-muted">{node.accountId ? `Account: ${node.accountId}` : "Account: chosen by the host"}</span>
-              <span className="text-caption text-fg-muted">{`${node.vendor}${model ? ` / ${model}` : ""}`}</span>
+              <span data-part="proposal-node-profile" className="text-caption text-fg-muted">
+                {roleProfileLine(node.vendor, model, effort)}
+              </span>
             </div>
           )}
+          {effortNote !== "" ? (
+            <span data-part="proposal-node-effort-note" className="text-caption text-fg-muted">
+              {effortNote}
+            </span>
+          ) : null}
           {warnings.map((w) => (
             <span key={`${w.kind}:${w.message}`} className="text-caption text-tone-warning-fg">
               {w.message}

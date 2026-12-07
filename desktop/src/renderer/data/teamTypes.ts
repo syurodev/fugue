@@ -104,6 +104,8 @@ export interface TaskNodeVM {
   readonly catalogRole: string;
   readonly vendor: string;
   readonly model: string;
+  /** The effort the task runs or ran with; empty is the vendor default. */
+  readonly effort: string;
   readonly accountId: string;
   readonly state: string;
   readonly failureCode: string;

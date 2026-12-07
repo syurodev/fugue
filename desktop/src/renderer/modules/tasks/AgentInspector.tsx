@@ -24,6 +24,7 @@ import {
   isSuperseded,
   type RecoverDecision,
   roleName,
+  roleProfileLine,
   stateBadge,
   type TeamViewVM,
   threadStatus,
@@ -101,7 +102,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript, onSelec
         <AgentAvatar name={name} tone={threadStatus(node.state).tone} size="default" />
         <div className="flex min-w-0 flex-1 flex-col">
           <SheetTitle className="truncate">{name}</SheetTitle>
-          <SheetDescription className="truncate">{[node.vendor, node.model].filter(Boolean).join(" · ")}</SheetDescription>
+          <SheetDescription className="truncate">{roleProfileLine(node.vendor, node.model, node.effort)}</SheetDescription>
         </div>
         <StateBadge style={stateBadge(node.state)} />
         {canFollowUp(node, view.summary.state) ? (

@@ -175,7 +175,7 @@ export const AgentNode = memo(function AgentNode({ placement, focused, onToggle,
           </>
         ) : (
           <span className="truncate pl-[calc(0.5rem+var(--space-sm))] text-caption text-fg-subtle">
-            {[node.attempt > 1 ? `${role} · retry ${node.attempt}` : role, node.model].filter(Boolean).join(" · ")}
+            {[node.attempt > 1 ? `${role} · retry ${node.attempt}` : role, node.model, node.effort].filter(Boolean).join(" · ")}
           </span>
         )}
       </div>

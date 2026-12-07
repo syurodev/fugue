@@ -1,20 +1,11 @@
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Chip, cn, Popover, Spinner, TextField } from "../../../../kit";
-import { VENDOR_LABELS, type VendorId } from "../../../data";
+import { EFFORT_LEVELS, VENDOR_LABELS, type VendorId } from "../../../data";
 import { ChipButton } from "./ChipButton";
 import { buildModelMenu, type DraftChoice, type MenuGroup, type MenuRow, modelChipLabel, type VendorMenuInput } from "./draftModel";
 
 export const READ_ONLY_CHIP_TOOLTIP = "Fixed for this session — start a new session to change it";
-
-const EFFORTS: readonly { readonly id: string; readonly label: string }[] = [
-  { id: "", label: "Auto" },
-  { id: "low", label: "low" },
-  { id: "medium", label: "med" },
-  { id: "high", label: "high" },
-  { id: "xhigh", label: "xhigh" },
-  { id: "max", label: "max" },
-];
 
 function Row({ row, onPick }: { readonly row: MenuRow; readonly onPick: () => void }) {
   return (
@@ -159,7 +150,7 @@ export function ModelChip({ choice, hasEffort, inputs, recent, onOpenChange, onP
           <fieldset aria-label="Effort" className="m-0 flex min-w-0 items-center gap-xs border-0 border-t border-border-subtle p-0 px-xs pt-xs">
             <legend className="sr-only">Effort</legend>
             <span className="mr-xs text-small text-fg-muted">Effort</span>
-            {EFFORTS.map((e) => (
+            {EFFORT_LEVELS.map((e) => (
               <button
                 key={e.id || "auto"}
                 type="button"

@@ -191,6 +191,10 @@ message TaskNode {
   // root, read from its sealed spec (Q-119); empty means the root itself and
   // while the vault is locked.
   string repo = 29;
+  // effort is the reasoning effort the task runs or ran with: the session's,
+  // else the task profile's, else the proposal or decided role's, else empty
+  // for the vendor default.
+  string effort = 30;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is

@@ -6,15 +6,18 @@ import {
   addTask,
   addTeamWorkItem,
   buildTree,
+  EFFORT_LEVELS,
   editsOf,
   effectiveTaskWorkItem,
   effectiveTeamWorkItems,
+  effortIdsOf,
   flattenTree,
   initialDraft,
   localTaskId,
   nodeEdited,
   noteError,
   offers,
+  originalEfforts,
   type PendingInteractionVM,
   type ProposalChoice,
   type ProposalDraft,
@@ -29,6 +32,7 @@ import {
   resolveWorkItemChip,
   restoreTeamWorkItem,
   type SessionSummaryVM,
+  setEffort,
   setModel,
   setTaskWorkItem,
   type TaskNodeVM,
@@ -40,6 +44,7 @@ import {
   useTeamList,
   useTeamView,
   useVendorModelSets,
+  useVendorProbes,
   useWorkItems,
   type WorkItemSummaryVM,
 } from "../../data";
@@ -202,11 +207,20 @@ function ProposalEditor(props: EditorProps) {
   }, [workItemsList]);
   const vendors = useMemo(() => [...new Set(view.tasks.map((t) => t.vendor))], [view.tasks]);
   const modelsByVendor = useVendorModelSets(vendors);
+  const probes = useVendorProbes();
+  const effortIdsByVendor = useMemo(() => {
+    const map = new Map<string, readonly string[]>();
+    for (const p of probes.data ?? []) if (p.outcome === "ok") map.set(p.vendor, effortIdsOf(p.capability));
+    return map;
+  }, [probes.data]);
   const catalogRoles = useMemo(() => (catalog ? new Set(catalog.map((r) => r.name)) : null), [catalog]);
 
   const locked = view.vaultLocked;
   const edits = useMemo(() => editsOf(view, draft), [view, draft]);
-  const warnings = useMemo(() => proposalWarnings({ view, draft, catalogRoles, modelsByVendor }), [view, draft, catalogRoles, modelsByVendor]);
+  const warnings = useMemo(
+    () => proposalWarnings({ view, draft, catalogRoles, modelsByVendor, effortIdsByVendor }),
+    [view, draft, catalogRoles, modelsByVendor, effortIdsByVendor],
+  );
   const warningsFor = useStablePerTask<ProposalWarning>();
   const optionsFor = useStablePerTask<SelectOption>();
   const warningsByTask = useMemo(() => {
@@ -225,7 +239,12 @@ function ProposalEditor(props: EditorProps) {
     [view, draft, knownByKey],
   );
 
-  const onModel = useCallback((role: string, model: string) => setDraft((d) => setModel(d, role, model)), []);
+  const roleVendor = useMemo(() => new Map(view.tasks.map((t) => [t.catalogRole, t.vendor] as const)), [view.tasks]);
+  const onModel = useCallback(
+    (role: string, model: string) => setDraft((d) => setModel(d, role, model, effortIdsByVendor.get(roleVendor.get(role) ?? "") ?? null)),
+    [effortIdsByVendor, roleVendor],
+  );
+  const onEffort = useCallback((role: string, effort: string) => setDraft((d) => setEffort(d, role, effort)), []);
   const onToggle = useCallback((id: string) => setDraft((d) => toggleRemoved(d, id)), []);
   const onWorkItem = useCallback((id: string, key: string) => setDraft((d) => setTaskWorkItem(view, d, id, key)), [view]);
 
@@ -309,12 +328,20 @@ function ProposalEditor(props: EditorProps) {
               primary={primary.has(row.node.taskId)}
               model={draft.models[row.node.catalogRole] ?? row.node.model}
               modelOptions={optionsFor(row.node.taskId, modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor)), (o) => o.value)}
+              effort={draft.efforts[row.node.catalogRole] ?? row.node.effort}
+              effortOptions={optionsFor(
+                `${row.node.taskId}#effort`,
+                effortOptionsFor(row.node, view, draft, effortIdsByVendor.get(row.node.vendor)),
+                (o) => o.value,
+              )}
+              effortNote={draft.effortNotes[row.node.catalogRole] ?? ""}
               warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
               workItemChip={taskKey ? resolveWorkItemChip(taskKey, view, knownByKey) : null}
               workspaceId={view.summary.workspaceId}
               workItems={workItemsList}
               disabled={disabled}
               onModel={onModel}
+              onEffort={onEffort}
               onToggle={onToggle}
               onWorkItem={onWorkItem}
             />
@@ -409,6 +436,16 @@ function modelOptionsFor(
   const current = (draft.models[node.catalogRole] ?? "").trim();
   if (current !== "") ids.add(current);
   return [...ids].map((id) => ({ value: id, label: id }));
+}
+
+/** The levels a role's selector offers: the vendor's own, none when it has no effort; the default only when the proposal had none or the effort was reset. */
+function effortOptionsFor(node: TaskNodeVM, view: TeamViewVM, draft: ProposalDraft, ids: readonly string[] | undefined): readonly SelectOption[] {
+  if (!ids || ids.length === 0) return [];
+  const offersDefault = (originalEfforts(view.tasks)[node.catalogRole] ?? "") === "" || (draft.efforts[node.catalogRole] ?? "") === "";
+  return EFFORT_LEVELS.filter((e) => (e.id === "" ? offersDefault : ids.includes(e.id))).map((e) => ({
+    value: e.id,
+    label: e.id === "" ? "Vendor default" : e.label,
+  }));
 }
 
 /**

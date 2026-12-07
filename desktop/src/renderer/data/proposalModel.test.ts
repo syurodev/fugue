@@ -18,7 +18,9 @@ import {
   removeTeamWorkItem,
   resolveWorkItemChip,
   restoreTeamWorkItem,
+  roleProfileLine,
   scopesOverlap,
+  setEffort,
   setModel,
   setTaskWorkItem,
   teamWorkItemEntries,
@@ -58,6 +60,7 @@ const node = (local: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   toolCallCount: 0,
   workItem: null,
   repo: "",
+  effort: "",
   ...extra,
 });
 
@@ -410,5 +413,69 @@ describe("work item chips on proposal (TH-12)", () => {
       unknownProject: false,
       unresolvable: false,
     });
+  });
+});
+
+describe("role effort (FUG-219)", () => {
+  const withEffort: TeamViewVM = {
+    ...VIEW,
+    tasks: [node("lead"), node("api", { effort: "high" }), node("ui", { vendor: "codex", model: "gpt-5" })],
+  };
+  const LEVELS = ["low", "medium", "high"];
+
+  it("starts from the proposed effort and sends nothing while it is unchanged", () => {
+    const draft = initialDraft(withEffort);
+    expect(draft.efforts).toEqual({ api: "high", ui: "" });
+    expect(editsOf(withEffort, draft).document).toEqual({ version: 1 });
+  });
+
+  it("sends effort only for the role whose effort changed, and not the model", () => {
+    const edits = editsOf(withEffort, setEffort(initialDraft(withEffort), "api", "low"));
+    expect(edits.changed).toBe(true);
+    expect(edits.document).toEqual({ version: 1, roles: [{ name: "api", effort: "low" }] });
+  });
+
+  it("sends model and effort together when both changed, and is unchanged again after reverting", () => {
+    let draft = setEffort(setModel(initialDraft(withEffort), "api", "opus-2", LEVELS), "api", "medium");
+    expect(editsOf(withEffort, draft).document).toEqual({ version: 1, roles: [{ name: "api", model: "opus-2", effort: "medium" }] });
+    draft = setEffort(setModel(draft, "api", "opus", LEVELS), "api", "high");
+    expect(editsOf(withEffort, draft).changed).toBe(false);
+  });
+
+  it("keeps the effort when the new model offers it, or when its levels are unknown", () => {
+    expect(setModel(initialDraft(withEffort), "api", "sonnet", LEVELS).efforts.api).toBe("high");
+    const unknown = setModel(initialDraft(withEffort), "api", "sonnet", null);
+    expect(unknown.efforts.api).toBe("high");
+    expect(unknown.effortNotes).toEqual({});
+  });
+
+  it("resets the effort and says so when the new model lacks it, then asks for a choice because the host cannot clear one", () => {
+    const draft = setModel(initialDraft(withEffort), "api", "mini", ["low"]);
+    expect(draft.efforts.api).toBe("");
+    expect(draft.effortNotes.api).toContain("high is not available for mini");
+    const edits = editsOf(withEffort, draft);
+    expect(edits.valid).toBe(false);
+    expect(edits.problem).toBe("Choose an effort for api.");
+    expect(setEffort(draft, "api", "low").effortNotes).toEqual({});
+  });
+
+  it("resets to the default for a model with no effort levels and marks the node edited", () => {
+    const draft = setEffort(initialDraft(withEffort), "ui", "medium");
+    const none = setModel(draft, "ui", "plain", []);
+    expect(none.efforts.ui).toBe("");
+    expect(editsOf(withEffort, none).document).toEqual({ version: 1, roles: [{ name: "ui", model: "plain" }] });
+    const changed = setEffort(initialDraft(withEffort), "api", "low");
+    const apiNode = withEffort.tasks[1] as TaskNodeVM;
+    expect(nodeEdited(withEffort, changed, apiNode)).toBe(true);
+    expect(nodeEdited(withEffort, initialDraft(withEffort), apiNode)).toBe(false);
+  });
+
+  it("warns when the chosen effort is not accepted by the vendor, and says nothing for an unknown vendor", () => {
+    const base = { view: withEffort, draft: initialDraft(withEffort), catalogRoles: null, modelsByVendor: new Map() };
+    const warn = proposalWarnings({ ...base, effortIdsByVendor: new Map([["claude", ["low"]]]) });
+    expect(warn.filter((w) => w.kind === "effort_unsupported").map((w) => w.taskId)).toEqual(["team-1.api"]);
+    expect(proposalWarnings({ ...base, effortIdsByVendor: new Map() }).filter((w) => w.kind === "effort_unsupported")).toEqual([]);
+    expect(roleProfileLine("claude", "opus", "high")).toBe("claude / opus · high");
+    expect(roleProfileLine("codex", "", "")).toBe("codex");
   });
 });

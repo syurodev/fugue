@@ -31,6 +31,21 @@ export interface VendorCapabilityVM {
   readonly backgroundTaskControl: boolean;
 }
 
+/** The effort levels a vendor can offer, in order; "" is the vendor default. The composer's chip and the proposal card read the same list. */
+export const EFFORT_LEVELS: readonly { readonly id: string; readonly label: string }[] = [
+  { id: "", label: "Auto" },
+  { id: "low", label: "low" },
+  { id: "medium", label: "med" },
+  { id: "high", label: "high" },
+  { id: "xhigh", label: "xhigh" },
+  { id: "max", label: "max" },
+];
+
+/** The effort ids a vendor accepts (without the default); empty when its capability has no effort. */
+export function effortIdsOf(capability: VendorCapabilityVM): readonly string[] {
+  return capability.effort ? EFFORT_LEVELS.filter((e) => e.id !== "").map((e) => e.id) : [];
+}
+
 /** What the composer assumes about a vendor whose probe has not answered: nothing optional. */
 export const NO_CAPABILITY_VM: VendorCapabilityVM = {
   effort: false,

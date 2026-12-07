@@ -136,3 +136,39 @@ func sameProtectedContent(a, b *teams.TaskSpec) bool {
 	bJSON, bErr := json.Marshal(b.ProtectedContent())
 	return aErr == nil && bErr == nil && string(aJSON) == string(bJSON)
 }
+
+// validateEditedEfforts checks every role edit's effort with the session
+// profile validator, against the vendor the role will run on, so a client
+// cannot send a level the vendor refuses (OR-13). The value is never echoed.
+func validateEditedEfforts(edits []teams.RoleEdit, input *teams.ProposalInput, catalog []teams.Role) error {
+	for i := range edits {
+		e := &edits[i]
+		if e.Effort == "" {
+			continue
+		}
+		vendorName := string(e.Vendor)
+		if vendorName == "" {
+			vendorName = string(editedRoleVendor(e.Name, input, catalog))
+		}
+		if err := validateVendorProfileFor(vendorName, VendorProfile{Effort: string(e.Effort)}); err != nil {
+			return errcode.Wrap(errcode.InvalidArgument, "the edits do not apply: the role effort is not allowed", err)
+		}
+	}
+	return nil
+}
+
+// editedRoleVendor is the vendor a role edit without a vendor keeps: the
+// catalog definition wins over a proposal entry of the same name (§5.2).
+func editedRoleVendor(name string, input *teams.ProposalInput, catalog []teams.Role) teams.Vendor {
+	for i := range catalog {
+		if catalog[i].Name == name {
+			return catalog[i].Vendor
+		}
+	}
+	for i := range input.Roles {
+		if input.Roles[i].Name == name {
+			return input.Roles[i].Vendor
+		}
+	}
+	return ""
+}

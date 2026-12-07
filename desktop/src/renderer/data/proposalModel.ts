@@ -36,6 +36,10 @@ export interface AddedTask {
 export interface ProposalDraft {
   /** The model chosen for each catalog role. */
   readonly models: Readonly<Record<string, string>>;
+  /** The effort chosen for each catalog role; "" is the vendor default. */
+  readonly efforts: Readonly<Record<string, string>>;
+  /** Roles whose effort was reset by a model change, with the hint the card shows. */
+  readonly effortNotes: Readonly<Record<string, string>>;
   /** Plan-local ids of removed tasks. */
   readonly removed: readonly string[];
   readonly added: readonly AddedTask[];
@@ -49,6 +53,11 @@ export interface ProposalDraft {
   readonly taskWorkItems: Readonly<Record<string, string>>;
 }
 
+/** `vendor / model · effort`; the model and the effort are left out while empty. */
+export function roleProfileLine(vendor: string, model: string, effort: string): string {
+  return `${vendor}${model ? ` / ${model}` : ""}${effort ? ` · ${effort}` : ""}`;
+}
+
 export function localTaskId(teamId: string, taskId: string): string {
   return taskId.startsWith(`${teamId}.`) ? taskId.slice(teamId.length + 1) : taskId;
 }
@@ -60,10 +69,19 @@ export function originalModels(tasks: readonly TaskNodeVM[]): Readonly<Record<st
   return models;
 }
 
+/** The first effort each catalog role was proposed with. */
+export function originalEfforts(tasks: readonly TaskNodeVM[]): Readonly<Record<string, string>> {
+  const efforts: Record<string, string> = {};
+  for (const t of tasks) if (t.catalogRole !== "" && !(t.catalogRole in efforts)) efforts[t.catalogRole] = t.effort;
+  return efforts;
+}
+
 export function initialDraft(view: TeamViewVM): ProposalDraft {
   const budget = view.budget;
   return {
     models: originalModels(view.tasks),
+    efforts: originalEfforts(view.tasks),
+    effortNotes: {},
     removed: [],
     added: [],
     maxAgents: budget ? String(budget.maxAgents) : "",
@@ -74,8 +92,25 @@ export function initialDraft(view: TeamViewVM): ProposalDraft {
   };
 }
 
-export function setModel(draft: ProposalDraft, role: string, model: string): ProposalDraft {
-  return { ...draft, models: { ...draft.models, [role]: model } };
+/**
+ * Chooses the role's model. `effortIds` are the levels the new model offers
+ * (null when unknown, which keeps the effort): an effort outside them resets to
+ * the default with a hint, so the card never shows a level the model lacks.
+ */
+export function setModel(draft: ProposalDraft, role: string, model: string, effortIds: readonly string[] | null = null): ProposalDraft {
+  const models = { ...draft.models, [role]: model };
+  const effort = draft.efforts[role] ?? "";
+  if (effortIds === null || effort === "" || effortIds.includes(effort)) {
+    const { [role]: _cleared, ...effortNotes } = draft.effortNotes;
+    return { ...draft, models, effortNotes };
+  }
+  const hint = `${effort} is not available for ${model || "the vendor default"}; effort reset to the default.`;
+  return { ...draft, models, efforts: { ...draft.efforts, [role]: "" }, effortNotes: { ...draft.effortNotes, [role]: hint } };
+}
+
+export function setEffort(draft: ProposalDraft, role: string, effort: string): ProposalDraft {
+  const { [role]: _cleared, ...effortNotes } = draft.effortNotes;
+  return { ...draft, efforts: { ...draft.efforts, [role]: effort }, effortNotes };
 }
 
 export function toggleRemoved(draft: ProposalDraft, id: string): ProposalDraft {
@@ -129,7 +164,7 @@ export function budgetOf(draft: ProposalDraft): { readonly budget: Budget; reado
 /** The edit document of the host (`proposalEditSet` in the Gio client). Omitted parts are unchanged. */
 export interface EditDocument {
   readonly version: 1;
-  readonly roles?: readonly { readonly name: string; readonly model: string }[];
+  readonly roles?: readonly { readonly name: string; readonly model?: string; readonly effort?: string }[];
   readonly remove_tasks?: readonly string[];
   readonly add_tasks?: readonly {
     readonly id: string;
@@ -283,13 +318,18 @@ export function resolveWorkItemChip(key: string, view: TeamViewVM, knownByKey: R
 
 export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
   const original = originalModels(view.tasks);
-  const roles: { name: string; model: string }[] = [];
+  const originalEffort = originalEfforts(view.tasks);
+  const roles: { name: string; model?: string; effort?: string }[] = [];
   let problem = "";
-  for (const name of Object.keys(draft.models).sort()) {
-    const next = (draft.models[name] ?? "").trim();
-    if (next === (original[name] ?? "")) continue;
-    if (next === "") problem = `Choose a model for ${name}.`;
-    else roles.push({ name, model: next });
+  for (const name of [...new Set([...Object.keys(draft.models), ...Object.keys(draft.efforts)])].sort()) {
+    const next = (draft.models[name] ?? original[name] ?? "").trim();
+    const modelChanged = next !== (original[name] ?? "");
+    const effort = (draft.efforts[name] ?? originalEffort[name] ?? "").trim();
+    const effortChanged = effort !== (originalEffort[name] ?? "");
+    if (modelChanged && next === "") problem = `Choose a model for ${name}.`;
+    // An empty effort in an edit means "unchanged" to the host, so a cleared one cannot be sent.
+    else if (effortChanged && effort === "") problem ||= `Choose an effort for ${name}.`;
+    else if (modelChanged || effortChanged) roles.push({ name, ...(modelChanged ? { model: next } : {}), ...(effortChanged ? { effort } : {}) });
   }
   const { budget, valid: budgetValid } = budgetOf(draft);
   if (!budgetValid) problem ||= "Max agents is 0–64 and the deadline 0–604800 seconds.";
@@ -379,7 +419,7 @@ export function proposalAnswer(
   };
 }
 
-export type WarningKind = "new_role" | "model_unavailable" | "overlap";
+export type WarningKind = "new_role" | "model_unavailable" | "effort_unsupported" | "overlap";
 
 export interface ProposalWarning {
   readonly kind: WarningKind;
@@ -406,9 +446,11 @@ export interface WarningInputs {
   readonly catalogRoles: ReadonlySet<string> | null;
   /** The models each vendor lists; a vendor missing here has no known list, so none of its models is called unavailable. */
   readonly modelsByVendor: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The effort ids each vendor accepts; a vendor missing here is unknown, so none of its efforts is called unsupported. */
+  readonly effortIdsByVendor?: ReadonlyMap<string, readonly string[]>;
 }
 
-export function proposalWarnings({ view, draft, catalogRoles, modelsByVendor }: WarningInputs): readonly ProposalWarning[] {
+export function proposalWarnings({ view, draft, catalogRoles, modelsByVendor, effortIdsByVendor }: WarningInputs): readonly ProposalWarning[] {
   const out: ProposalWarning[] = [];
   const live = view.tasks.filter((t) => !draft.removed.includes(localTaskId(view.summary.teamId, t.taskId)));
   for (const t of live) {
@@ -420,6 +462,11 @@ export function proposalWarnings({ view, draft, catalogRoles, modelsByVendor }: 
     const listed = modelsByVendor.get(t.vendor);
     if (listed && model !== "" && !listed.has(model)) {
       out.push({ kind: "model_unavailable", taskId: t.taskId, message: `${model} is not offered by ${t.vendor}.` });
+    }
+    const effort = (draft.efforts[t.catalogRole] ?? t.effort).trim();
+    const accepted = effortIdsByVendor?.get(t.vendor);
+    if (accepted && effort !== "" && !accepted.includes(effort)) {
+      out.push({ kind: "effort_unsupported", taskId: t.taskId, message: `${effort} effort is not supported for ${model || t.vendor}.` });
     }
   }
   for (let i = 0; i < live.length; i++) {
@@ -461,6 +508,11 @@ export function nodeEdited(view: TeamViewVM, draft: ProposalDraft, node: TaskNod
   const removed = draft.removed.includes(localId);
   const original = originalModels(view.tasks);
   const model = (draft.models[node.catalogRole] ?? "").trim();
+  const effort = (draft.efforts[node.catalogRole] ?? "").trim();
   const taskWorkItemChanged = localId in draft.taskWorkItems && (draft.taskWorkItems[localId] ?? "") !== (node.workItem?.key ?? "");
-  return removed || taskWorkItemChanged || (node.catalogRole !== "" && model !== (original[node.catalogRole] ?? ""));
+  return (
+    removed ||
+    taskWorkItemChanged ||
+    (node.catalogRole !== "" && (model !== (original[node.catalogRole] ?? "") || effort !== (originalEfforts(view.tasks)[node.catalogRole] ?? "")))
+  );
 }
