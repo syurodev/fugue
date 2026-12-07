@@ -9,6 +9,13 @@ describe("failureCodeText", () => {
     expect(failureCodeText("vendor_error")).toBe("Vendor error");
   });
 
+  it("states why a task could not start, in fixed words (FUG-218)", () => {
+    expect(failureCodeText("worktree_root_not_repo")).toBe("The workspace root is not a git repository");
+    expect(failureCodeText("worktree_repo_invalid")).toBe("The task repo is not a git repository inside the workspace root");
+    expect(failureCodeText("worktree_git_missing")).toBe("Git is not installed");
+    expect(failureCodeText("worktree")).toBe("The task worktree could not be created");
+  });
+
   it("humanizes an unknown code instead of showing it raw, and keeps empty empty", () => {
     expect(failureCodeText("flaky_vendor")).toBe("Flaky vendor");
     expect(failureCodeText("account_unavailable")).toBe("Account unavailable");

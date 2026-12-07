@@ -431,7 +431,11 @@ func (s *teamTaskService) readTaskDiff(ctx context.Context, c *callerTeamContext
 	if err != nil {
 		return "", err
 	}
-	res, err := s.git.DiffAgainstParent(ctx, s.dataDir, repoIDFor(root), worktreeDirID(target), parentRef, offset, limit)
+	repoDir, err := taskRepoDir(ctx, s.store, root, target.TeamID, target.TaskID)
+	if err != nil {
+		return "", err
+	}
+	res, err := s.git.DiffAgainstParent(ctx, s.dataDir, repoIDFor(repoDir), worktreeDirID(target), parentRef, offset, limit)
 	if err != nil {
 		return "", boundaryError("read task diff", err)
 	}

@@ -318,7 +318,7 @@ func (s *teamTaskService) ensureWorktreeForRecovery(ctx context.Context, rec *ve
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return "", errcode.Wrap(errcode.Unavailable, "inspect task worktree", statErr)
 	}
-	root, head, err := s.recoveryRepoRoot(ctx, rec.SessionID)
+	root, head, err := s.recoveryRepoRoot(ctx, rec.SessionID, target)
 	if err != nil {
 		return "", err
 	}
@@ -336,7 +336,7 @@ func (s *teamTaskService) ensureWorktreeForRecovery(ctx context.Context, rec *ve
 	return created, nil
 }
 
-func (s *teamTaskService) recoveryRepoRoot(ctx context.Context, leadSessionID string) (string, string, error) {
+func (s *teamTaskService) recoveryRepoRoot(ctx context.Context, leadSessionID string, target *vendorstore.TaskRecord) (string, string, error) {
 	if s.git == nil || s.roots == nil {
 		return "", "", errcode.New(errcode.FailedPrecondition, "gitops is not configured")
 	}
@@ -344,9 +344,9 @@ func (s *teamTaskService) recoveryRepoRoot(ctx context.Context, leadSessionID st
 	if err != nil {
 		return "", "", boundaryError("read lead session", err)
 	}
-	root, err := s.roots.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
+	root, err := leadTaskRepoDir(ctx, s.store, s.roots, &lead, target)
 	if err != nil {
-		return "", "", boundaryError("resolve workspace root", err)
+		return "", "", err
 	}
 	head, err := s.git.WorktreeHead(ctx, root)
 	if err != nil || head == "" {
@@ -419,11 +419,11 @@ func (s *teamTaskService) taskWorktreeDir(ctx context.Context, rec *vendorstore.
 	if err != nil {
 		return "", boundaryError("read lead session", err)
 	}
-	root, err := s.roots.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
+	repoDir, err := leadTaskRepoDir(ctx, s.store, s.roots, &lead, task)
 	if err != nil {
-		return "", boundaryError("resolve workspace root", err)
+		return "", err
 	}
-	wt, err := gitops.TaskWorktreePath(s.dataDir, repoIDFor(root), worktreeDirID(task))
+	wt, err := gitops.TaskWorktreePath(s.dataDir, repoIDFor(repoDir), worktreeDirID(task))
 	if err != nil {
 		return "", boundaryError("derive task worktree", err)
 	}

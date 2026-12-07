@@ -43,7 +43,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "proposal-workitems" | "board" | "followup" | "controls";
+type TeamScene = "proposal" | "proposal-workitems" | "proposal-repos" | "board" | "followup" | "controls";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -67,7 +67,7 @@ const tools = (...entries: readonly (readonly [string, number])[]) => entries.ma
 const params = () => new URLSearchParams(window.location.search);
 const sceneParam = (): TeamScene => {
   const scene = params().get("scene");
-  if (scene === "board" || scene === "followup" || scene === "controls" || scene === "proposal-workitems") return scene;
+  if (scene === "board" || scene === "followup" || scene === "controls" || scene === "proposal-workitems" || scene === "proposal-repos") return scene;
   return "proposal";
 };
 const teamStateParam = () => (params().get("state") === "final_review" ? "final_review" : "active");
@@ -113,6 +113,36 @@ function proposedView() {
         writeScope: ["desktop/src/**"],
       }),
     ],
+  });
+}
+
+const REPOS: Readonly<Record<string, string>> = {
+  backend: "fsap-audit-service",
+  frontend: "fsap-console-web",
+  reviewer: "fsap-audit-service",
+};
+
+/** A proposal under a folder of repositories (FUG-218): each task names its repository, one work item cannot be linked yet. */
+function proposedReposView() {
+  const base = proposedView();
+  return create(TeamViewSchema, {
+    ...base,
+    workItems: [
+      create(TeamWorkItemSchema, {
+        key: "FSAP-210",
+        kind: WorkItemKind.JIRA,
+        statusCategory: WorkItemStatusCategory.IN_PROGRESS,
+        title: "Audit trail for the policy service",
+      }),
+      create(TeamWorkItemSchema, { key: "FSAP-211", kind: WorkItemKind.JIRA, unresolvable: true }),
+    ],
+    tasks: base.tasks.map((t) =>
+      create(TaskNodeSchema, {
+        ...t,
+        repo: REPOS[t.catalogRole] ?? "",
+        workItem: t.catalogRole === "backend" ? create(TeamWorkItemSchema, { key: "FSAP-211", kind: WorkItemKind.JIRA, unresolvable: true }) : t.workItem,
+      }),
+    ),
   });
 }
 
@@ -522,7 +552,7 @@ const PREVIEW_WORK_ITEMS = [
 
 function previewFrameData(scene: TeamScene): FrameData {
   const pane =
-    scene === "proposal" || scene === "proposal-workitems"
+    scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
       : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
   return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
@@ -533,17 +563,19 @@ export function TeamPreview() {
   const scene = sceneParam();
 
   const { hostData, manager } = useMemo(() => {
-    const isProposal = scene === "proposal" || scene === "proposal-workitems";
+    const isProposal = scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos";
     const view =
       scene === "proposal"
         ? proposedView()
         : scene === "proposal-workitems"
           ? proposedWorkItemsView()
-          : scene === "followup"
-            ? followUpView()
-            : scene === "controls"
-              ? controlsView()
-              : boardView();
+          : scene === "proposal-repos"
+            ? proposedReposView()
+            : scene === "followup"
+              ? followUpView()
+              : scene === "controls"
+                ? controlsView()
+                : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {

@@ -96,6 +96,9 @@ type TaskSpec struct {
 	// WorkItem names the task's work item (TH-12): a normalized key, sealed
 	// with the spec so the dispatcher can link the task's session on start.
 	WorkItem string
+	// Repo is the repository the task works in, relative to the workspace
+	// root (Q-119); empty means the root.
+	Repo string
 }
 
 // ProtectedTaskContent extracts only the content fields of TaskSpec that must stay
@@ -120,6 +123,10 @@ type ProtectedTaskContent struct {
 	// WorkItem is the normalized work item key the proposal or an approved
 	// edit named for this task (TH-12); empty when the task names none.
 	WorkItem string `json:"work_item,omitempty"`
+	// Repo is the repository the task works in, relative to the workspace
+	// root (Q-119, FUG-218). Specs sealed before it existed decode with it
+	// empty, which means the root.
+	Repo string `json:"repo,omitempty"`
 }
 
 // ProtectedContent returns the protected content view of spec for envelope sealing.
@@ -129,6 +136,7 @@ func (s *TaskSpec) ProtectedContent() ProtectedTaskContent {
 		Context:    s.Context,
 		WriteScope: append([]string{}, s.WriteScope...),
 		WorkItem:   s.WorkItem,
+		Repo:       s.Repo,
 	}
 	if len(s.Checks) > 0 {
 		out.Checks = append([]string{}, s.Checks...)
@@ -181,6 +189,9 @@ func ValidateTaskSpec(spec *TaskSpec) error {
 	}
 	if strings.ContainsRune(spec.WorkItem, '\x00') {
 		return &ValidationError{Field: "spec.work_item", Detail: "work item key must not contain NUL", Reason: ErrInvalidSpec}
+	}
+	if err := ValidateRepoPath(spec.Repo); err != nil {
+		return err
 	}
 	return validateProfileAndBudget(spec.Profile, spec.Budget)
 }

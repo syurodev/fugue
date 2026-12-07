@@ -44,6 +44,10 @@ const FAILURE_CODES: Readonly<Record<string, string>> = {
   cancelled_by_delegator: "Cancelled by delegator",
   tests_failed: "Tests failed",
   vendor_error: "Vendor error",
+  worktree: "The task worktree could not be created",
+  worktree_root_not_repo: "The workspace root is not a git repository",
+  worktree_repo_invalid: "The task repo is not a git repository inside the workspace root",
+  worktree_git_missing: "Git is not installed",
 };
 
 /** The words of a task's FAILURE field: known codes are plain English; anything else is humanized, never shown raw. */

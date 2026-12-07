@@ -354,6 +354,7 @@ func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 		FollowUpMode:   n.FollowUpMode,
 		FollowUpReason: n.FollowUpReason,
 		WorkItem:       protoTeamWorkItemOf(n.WorkItem),
+		Repo:           n.Repo,
 	}
 }
 
@@ -373,6 +374,7 @@ func protoTeamWorkItem(v *app.TeamWorkItemView) *tasksv1.TeamWorkItem {
 		StatusCategory: workItemStatusCategoryToProto(v.StatusCategory),
 		Title:          v.Title,
 		UnknownProject: v.UnknownProject,
+		Unresolvable:   v.Unresolvable,
 	}
 }
 

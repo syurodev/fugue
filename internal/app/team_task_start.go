@@ -287,16 +287,22 @@ func approvalModeFor(permission string) string {
 	return vendorstore.ApprovalPlan
 }
 
-// resolveRepo derives the repository of the team from the lead session's
-// workspace root and the branch the task starts from (Q-119). A root that is
-// not a git repository, or a missing git binary, is a worktree failure.
+// resolveRepo derives the repository of the task from the lead session's
+// workspace root, the task's own repo when it names one, and the branch the
+// task starts from (Q-119). A root that is not a git repository, a repo that is
+// not a work tree's top level inside the root, or a missing git binary is a
+// worktree failure with its own fixed reason.
 func (d *teamDispatcher) resolveRepo(ctx context.Context, launch *taskLaunch, lead *vendorstore.Session, task *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord) string {
 	if d.deps.Git == nil {
-		return failWorktree
+		return failGitMissing
 	}
-	dir, err := d.deps.Roots.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
+	root, err := d.deps.Roots.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
 	if err != nil {
 		return worktreeFailure(ctx, err)
+	}
+	dir, code := d.taskRepoDir(ctx, root, launch.spec.Repo)
+	if code != "" {
+		return code
 	}
 	head, err := d.deps.Git.WorktreeHead(ctx, dir)
 	if err != nil || head == "" {
@@ -475,7 +481,7 @@ func digestItemRows(taskID, recipientTaskID, code string) []vendorstore.MailboxE
 	if recipientTaskID == "" {
 		return nil
 	}
-	payload, err := json.Marshal(mailboxDigestItem{TaskID: taskID, State: string(vendorstore.TaskStateFailed), FailureCode: code})
+	payload, err := json.Marshal(mailboxDigestItem{TaskID: taskID, State: string(vendorstore.TaskStateFailed), FailureCode: code, Summary: failureReason(code)})
 	if err != nil {
 		return nil
 	}

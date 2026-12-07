@@ -276,9 +276,9 @@ export function resolveWorkItemChip(key: string, view: TeamViewVM, knownByKey: R
   }
   const known = knownByKey.get(key);
   if (known) {
-    return { key: known.key, kind: known.kind, statusCategory: known.statusCategory, title: known.title, unknownProject: false };
+    return { key: known.key, kind: known.kind, statusCategory: known.statusCategory, title: known.title, unknownProject: false, unresolvable: false };
   }
-  return { key, kind: "", statusCategory: "", title: "", unknownProject: false };
+  return { key, kind: "", statusCategory: "", title: "", unknownProject: false, unresolvable: false };
 }
 
 export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {

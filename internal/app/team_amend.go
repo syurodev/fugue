@@ -127,7 +127,8 @@ const teamAmendInputSchema = `{
           "deliverable": {"type": "string", "enum": ["diff", "report", "both"]},
           "depends_on": {"type": "array", "items": {"type": "string"}},
           "checks": {"type": "array", "items": {"type": "string"}},
-          "work_item": {"type": "string", "maxLength": 128, "description": "The work item this new task works, as a Jira key (PROJ-123), a Jira browse URL, or a local item key. At most one per task."}
+          "work_item": {"type": "string", "maxLength": 128, "description": "The work item this new task works, as a Jira key (PROJ-123), a Jira browse URL, or a local item key. At most one per task."},
+          "repo": {"type": "string", "maxLength": 256, "description": "The repository this new task works in: a path relative to the workspace root. A child task inherits its parent's."}
         },
         "required": ["id", "team_role", "role", "goal", "write_scope", "deliverable"]
       }
@@ -211,12 +212,15 @@ func (s *TeamProposalService) Amend(ctx context.Context, sessionID string, args 
 	}
 	unlock := s.locks.lock(sessionID)
 	defer unlock()
-	eff, _, err := s.resolveTeamsSession(ctx, sessionID)
+	eff, snap, err := s.resolveTeamsSession(ctx, sessionID)
 	if err != nil {
 		return "", err
 	}
 	if normErr := normalizeTeamWorkItemArgs(&args.WorkItems, args.AddTasks, eff.Workitems.Jira.Sites); normErr != nil {
 		return "", normErr
+	}
+	if repoErr := s.prepareAmendRepos(ctx, &snap, args); repoErr != nil {
+		return "", repoErr
 	}
 	rec, _, err := s.store.TeamSnapshot(ctx, args.TeamID)
 	if err != nil {

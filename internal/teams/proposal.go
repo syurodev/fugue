@@ -28,6 +28,10 @@ const (
 	// WarnWorkItemUnknownProject flags a proposed work item whose Jira project
 	// is not known (TH-12): the proposal is accepted and the card warns.
 	WarnWorkItemUnknownProject = "work_item_unknown_project"
+	// WarnWorkItemUnresolvable flags a proposed work item key that cannot be
+	// linked when the team is approved (FUG-218): the proposal is accepted,
+	// the card warns and the proposing model reads the same warning.
+	WarnWorkItemUnresolvable = "work_item_unresolvable"
 )
 
 // ProposedRole is one role entry of a proposal (§5.3). A name that matches a
@@ -47,6 +51,9 @@ type ProposedRole struct {
 // set by an approved edit or amend (§11); the propose tool does not offer it.
 // WorkItem optionally names the task's work item (TH-12): a normalized key,
 // at most one per task. It is a link declaration only, never a status write.
+// Repo optionally names the repository the task works in (Q-119, FUG-218): a
+// path relative to the session's workspace root. Empty means the root itself,
+// or the parent task's repo once InheritRepos ran.
 type ProposedTask struct {
 	ID           string           `json:"id"`
 	ParentTaskID string           `json:"parent_task_id,omitempty"`
@@ -61,6 +68,7 @@ type ProposedTask struct {
 	Profile      *ProfileOverride `json:"profile,omitempty"`
 	Budget       *TaskBudget      `json:"budget,omitempty"`
 	WorkItem     string           `json:"work_item,omitempty"`
+	Repo         string           `json:"repo,omitempty"`
 }
 
 // ProposalInput is a team proposal as the proposing model wrote it. It is
@@ -136,10 +144,18 @@ func validateProposalBounds(in *ProposalInput) error {
 	if err := validateWorkItemKeys("proposal.work_items", in.WorkItems); err != nil {
 		return err
 	}
-	if err := validateTaskWorkItems(in.Tasks); err != nil {
+	if err := validateTaskFields(in.Tasks); err != nil {
 		return err
 	}
 	return ValidateTeamBudget(in.Budget)
+}
+
+// validateTaskFields checks the per-task work item keys and repo paths.
+func validateTaskFields(tasks []ProposedTask) error {
+	if err := validateTaskWorkItems(tasks); err != nil {
+		return err
+	}
+	return validateTaskRepos(tasks)
 }
 
 func validateTaskWorkItems(tasks []ProposedTask) error {
@@ -218,7 +234,7 @@ func taskSpecOf(t *ProposedTask) TaskSpec {
 	return TaskSpec{
 		Role: t.Role, Goal: t.Goal, Context: t.Context, WriteScope: t.WriteScope,
 		Deliverable: t.Deliverable, DependsOn: t.DependsOn, Checks: t.Checks, Profile: t.Profile,
-		Budget: t.Budget, WorkItem: t.WorkItem,
+		Budget: t.Budget, WorkItem: t.WorkItem, Repo: t.Repo,
 	}
 }
 

@@ -105,7 +105,7 @@ func (g *hostResultGate) runCrossReview(
 	task *vendorstore.TaskRecord,
 	authorRole *decidedRole,
 ) (*CrossReviewReport, error) {
-	repoDir, repoID := resolveTeamRepo(ctx, g.workspaces, team)
+	repoDir, repoID := resolveTaskRepo(ctx, g.workspaces, g.store, team, task)
 	parentRef, err := g.resolvePreRebaseParent(ctx, team, tasks, task, repoDir)
 	if err != nil {
 		return nil, err

@@ -92,7 +92,7 @@ func (q *teamMergeQueue) Enqueue(ctx context.Context, teamID, taskID string) err
 	if err != nil {
 		return err
 	}
-	_, repoID := resolveTeamRepo(ctx, q.svc.workspaces, &rec)
+	_, repoID := resolveTaskRepo(ctx, q.svc.workspaces, q.svc.store, &rec, task)
 	key := mergeTargetKey{repoID: repoID, targetBranch: targetBranch}
 
 	q.mu.Lock()
@@ -323,7 +323,7 @@ func (q *teamMergeQueue) resolveEntryPaths(ctx context.Context, entry mergeQueue
 	if !ok || task.State != vendorstore.TaskStateIntegrating {
 		return mergeEntryPaths{}, false
 	}
-	repoDir, repoID := resolveTeamRepo(ctx, q.svc.workspaces, &rec)
+	repoDir, repoID := resolveTaskRepo(ctx, q.svc.workspaces, q.svc.store, &rec, task)
 	if repoDir == "" || q.svc.git == nil {
 		return mergeEntryPaths{}, false
 	}

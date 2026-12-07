@@ -13,6 +13,8 @@ export interface WorkItemChipVM {
   /** Sealed: empty while the vault is locked or no snapshot exists. */
   readonly title: string;
   readonly unknownProject: boolean;
+  /** The key cannot be linked when the team is approved (ambiguous, or no single Jira site); the card warns. */
+  readonly unresolvable: boolean;
 }
 
 export type WorkItemChipKind = "" | "jira" | "local";
@@ -124,6 +126,8 @@ export interface TaskNodeVM {
   readonly toolCallCount: number;
   /** The item the proposal named for this task (TH-12); null when none or the vault is locked. */
   readonly workItem: WorkItemChipVM | null;
+  /** The repository the task works in, relative to the workspace root (Q-119); "" is the root itself, and while the vault is locked. */
+  readonly repo: string;
 }
 
 export interface TeamViewVM {

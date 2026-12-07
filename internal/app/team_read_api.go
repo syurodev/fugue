@@ -84,6 +84,9 @@ type TaskNodeView struct {
 	// from its sealed spec; nil when the task names none or the vault is
 	// locked.
 	WorkItem *TeamWorkItemView
+	// Repo is the repository the task works in, relative to the workspace
+	// root (Q-119); empty for the root itself and while the vault is locked.
+	Repo string
 }
 
 // TeamWorkItemView is the chip data of one work item a proposal named
@@ -96,6 +99,9 @@ type TeamWorkItemView struct {
 	StatusCategory WorkItemStatusCategory
 	Title          string
 	UnknownProject bool
+	// Unresolvable marks a key that cannot be linked when the team is
+	// approved; the card warns (FUG-218).
+	Unresolvable bool
 }
 
 // TeamView is the full read model of one team (§5.3).
@@ -229,6 +235,7 @@ func clearSealedTeamView(view *TeamView) {
 	for i := range view.Tasks {
 		view.Tasks[i].Goal = ""
 		view.Tasks[i].WriteScope = nil
+		view.Tasks[i].Repo = ""
 		view.Tasks[i].Name = ""
 		view.Tasks[i].WorkItem = nil
 	}
@@ -344,6 +351,7 @@ func (s *TasksService) buildTaskNode(
 		node.Goal = spec.Goal
 		node.Name = taskName(spec.Goal)
 		node.WriteScope = slices.Clone(spec.WriteScope)
+		node.Repo = spec.Repo
 		if spec.WorkItem != "" {
 			node.WorkItem = s.taskWorkItemChip(ctx, chips, spec.WorkItem)
 		}

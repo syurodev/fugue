@@ -296,7 +296,11 @@ func (s *teamTaskService) captureQuotaWorktreeDiff(ctx context.Context, task *ve
 	if err != nil {
 		return ""
 	}
-	repoDir, err := s.roots.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
+	root, err := s.roots.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
+	if err != nil {
+		return ""
+	}
+	repoDir, err := taskRepoDir(ctx, s.store, root, task.TeamID, task.TaskID)
 	if err != nil {
 		return ""
 	}

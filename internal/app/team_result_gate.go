@@ -88,7 +88,7 @@ func (g *hostResultGate) Evaluate(ctx context.Context, teamID, taskID string) (R
 	if err != nil {
 		return ResultGateVerdict{}, err
 	}
-	repoDir, repoID := resolveTeamRepo(ctx, g.workspaces, &team)
+	repoDir, repoID := resolveTaskRepo(ctx, g.workspaces, g.store, &team, task)
 	workDir := repoDir
 
 	if task.Deliverable != vendorstore.DeliverableReport {

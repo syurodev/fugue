@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/syurodev/fugue/internal/config"
+	"github.com/syurodev/fugue/internal/gitops"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
@@ -49,6 +50,9 @@ type TeamProposalService struct {
 	// accounts renders the §5.3 card account line (F11.2b moved it here from
 	// F11.2a); nil until the runtime wires it, which reads as unknown.
 	accounts *AccountsService
+	// git checks the task repositories of a plan (Q-119, FUG-218); nil skips
+	// the check, and the start path then fails closed on its own.
+	git *gitops.Manager
 	// onTeamActive runs after an approved decision made a team active; nil
 	// leaves the tasks queued (the decide-path tests).
 	onTeamActive func(teamID string)
@@ -145,6 +149,10 @@ func (s *TeamProposalService) BeginSessionEnd(sessionID string) func() {
 func (s *TeamProposalService) SetAccounts(accounts *AccountsService) {
 	s.accounts = accounts
 }
+
+// SetGit wires the git manager of the task repository check; called once at
+// startup, nil when no usable git was found.
+func (s *TeamProposalService) SetGit(git *gitops.Manager) { s.git = git }
 
 // SetOnTeamActive installs the hook run after an approved team became active;
 // the start path of F11.3a hangs on it. It is called once during startup.
@@ -302,35 +310,66 @@ func (s *TeamProposalService) teamsEnabled(ctx context.Context, workspaceID stri
 // at once (OR-03). A pending proposal of the same session is superseded first
 // (Q-103).
 func (s *TeamProposalService) Propose(ctx context.Context, sessionID string, args *ProposeArgs) (string, error) {
+	teamID, _, err := s.ProposeWithWarnings(ctx, sessionID, args)
+	return teamID, err
+}
+
+// ProposeWithWarnings is Propose that also returns the §5.3 card warnings, so
+// the tool can hand them to the proposing model (FUG-218).
+func (s *TeamProposalService) ProposeWithWarnings(ctx context.Context, sessionID string, args *ProposeArgs) (string, []teams.Warning, error) {
 	if args == nil {
-		return "", errcode.New(errcode.InvalidArgument, "proposal arguments are required")
+		return "", nil, errcode.New(errcode.InvalidArgument, "proposal arguments are required")
 	}
 	unlock := s.locks.lock(sessionID)
 	defer unlock()
 	eff, snap, err := s.resolveTeamsSession(ctx, sessionID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if normErr := normalizeTeamWorkItemArgs(&args.WorkItems, args.Tasks, eff.Workitems.Jira.Sites); normErr != nil {
-		return "", normErr
+		return "", nil, normErr
 	}
 	input := &teams.ProposalInput{
 		Title: args.Title, Brief: args.Brief, Roles: args.Roles, Tasks: args.Tasks, Budget: args.Budget,
 		WorkItems: args.WorkItems,
 	}
-	warnings, warnErr := s.validateProposal(input, &eff)
-	if warnErr != nil {
-		return "", warnErr
+	warnings, prepErr := s.prepareProposal(ctx, &snap, input, &eff)
+	if prepErr != nil {
+		return "", nil, prepErr
 	}
-	warnings = append(warnings, s.proposalWorkItemWarnings(ctx, snap.WorkspaceID, &eff, input)...)
-	if supErr := s.supersedePending(ctx, sessionID); supErr != nil {
+	teamID, err := s.storeProposal(ctx, &snap, input, warnings, &eff)
+	if err != nil {
+		return "", nil, err
+	}
+	return teamID, warnings, nil
+}
+
+// prepareProposal checks a proposal up front, before any state exists: the
+// team rules, each task's repository (a child inherits its parent's) and the
+// work items, which only warn.
+func (s *TeamProposalService) prepareProposal(ctx context.Context, snap *vendorstore.Session, input *teams.ProposalInput, eff *workspace.EffectiveConfig) ([]teams.Warning, error) {
+	warnings, err := s.validateProposal(input, eff)
+	if err != nil {
+		return nil, err
+	}
+	teams.InheritRepos(input.Tasks)
+	if repoErr := s.checkTaskRepos(ctx, snap, input.Tasks); repoErr != nil {
+		return nil, repoErr
+	}
+	return append(warnings, s.proposalWorkItemWarnings(ctx, snap.WorkspaceID, eff, input)...), nil
+}
+
+// storeProposal supersedes the session's pending proposal, stores the team,
+// records the transcript item and creates the card (or auto-approves).
+func (s *TeamProposalService) storeProposal(ctx context.Context, snap *vendorstore.Session, input *teams.ProposalInput, warnings []teams.Warning, eff *workspace.EffectiveConfig) (string, error) {
+	if supErr := s.supersedePending(ctx, snap.ID); supErr != nil {
 		return "", supErr
 	}
 	teamID, err := s.ids.NewID()
 	if err != nil {
 		return "", errcode.Wrap(errcode.Internal, "generate the proposal ID", err)
 	}
-	teamInput, err := newTeamInput(teamID, sessionID, snap.WorkspaceID, input, s.ids)
+	teamInput, err := newTeamInput(teamID, snap.ID, snap.WorkspaceID, input, s.ids)
 	if err != nil {
 		return "", err
 	}
@@ -338,7 +377,7 @@ func (s *TeamProposalService) Propose(ctx context.Context, sessionID string, arg
 		return "", boundaryError("store the proposal", createErr)
 	}
 	s.registerChannelTopic(teamID)
-	if itemErr := s.recordProposalItem(ctx, sessionID, teamID, input); itemErr != nil {
+	if itemErr := s.recordProposalItem(ctx, snap.ID, teamID, input); itemErr != nil {
 		return "", itemErr
 	}
 	// Auto-approve (Q-102, Q-111): only when the workspace setting is on and
@@ -346,7 +385,7 @@ func (s *TeamProposalService) Propose(ctx context.Context, sessionID string, arg
 	// decision is recorded as decided by "auto" and leaves no pending card;
 	// a failure falls back to the user's card, so nothing is decided
 	// silently and nothing else waits for the user (§5.3).
-	if err := s.autoApproveOrEnsureCard(ctx, &snap, teamID, input, warnings, &eff); err != nil {
+	if err := s.autoApproveOrEnsureCard(ctx, snap, teamID, input, warnings, eff); err != nil {
 		return "", err
 	}
 	return teamID, nil
