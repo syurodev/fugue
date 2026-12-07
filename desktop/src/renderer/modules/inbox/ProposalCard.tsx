@@ -10,6 +10,7 @@ import {
   editsOf,
   effectiveTaskWorkItem,
   effectiveTeamWorkItems,
+  effortIdsForModel,
   effortIdsOf,
   flattenTree,
   initialDraft,
@@ -42,6 +43,7 @@ import {
   useRoleCatalog,
   useTeamList,
   useTeamView,
+  useVendorModelLists,
   useVendorModelSets,
   useVendorProbes,
   useWorkItems,
@@ -207,18 +209,27 @@ function ProposalEditor(props: EditorProps) {
   const vendors = useMemo(() => [...new Set(view.tasks.map((t) => t.vendor))], [view.tasks]);
   const modelsByVendor = useVendorModelSets(vendors);
   const probes = useVendorProbes();
+  const modelLists = useVendorModelLists(vendors);
   const effortIdsByVendor = useMemo(() => {
     const map = new Map<string, readonly string[]>();
     for (const p of probes.data ?? []) if (p.outcome === "ok") map.set(p.vendor, effortIdsOf(p.capability));
     return map;
   }, [probes.data]);
+  // The levels one model offers: the listing's own when it named them, else the vendor's (FUG-222). A vendor whose probe has not answered is unknown.
+  const effortIdsFor = useCallback(
+    (vendor: string, model: string): readonly string[] | undefined => {
+      const base = effortIdsByVendor.get(vendor);
+      return base ? effortIdsForModel(base, modelLists.get(vendor), model) : undefined;
+    },
+    [effortIdsByVendor, modelLists],
+  );
   const catalogRoles = useMemo(() => (catalog ? new Set(catalog.map((r) => r.name)) : null), [catalog]);
 
   const locked = view.vaultLocked;
   const edits = useMemo(() => editsOf(view, draft), [view, draft]);
   const warnings = useMemo(
-    () => proposalWarnings({ view, draft, catalogRoles, modelsByVendor, effortIdsByVendor }),
-    [view, draft, catalogRoles, modelsByVendor, effortIdsByVendor],
+    () => proposalWarnings({ view, draft, catalogRoles, modelsByVendor, effortIdsFor }),
+    [view, draft, catalogRoles, modelsByVendor, effortIdsFor],
   );
   const warningsFor = useStablePerTask<ProposalWarning>();
   const optionsFor = useStablePerTask<SelectOption>();
@@ -240,8 +251,8 @@ function ProposalEditor(props: EditorProps) {
 
   const roleVendor = useMemo(() => new Map(view.tasks.map((t) => [t.catalogRole, t.vendor] as const)), [view.tasks]);
   const onModel = useCallback(
-    (role: string, model: string) => setDraft((d) => setModel(d, role, model, effortIdsByVendor.get(roleVendor.get(role) ?? "") ?? null)),
-    [effortIdsByVendor, roleVendor],
+    (role: string, model: string) => setDraft((d) => setModel(d, role, model, effortIdsFor(roleVendor.get(role) ?? "", model) ?? null)),
+    [effortIdsFor, roleVendor],
   );
   const onEffort = useCallback((role: string, effort: string) => setDraft((d) => setEffort(d, role, effort)), []);
   const onToggle = useCallback((id: string) => setDraft((d) => toggleRemoved(d, id)), []);
@@ -328,7 +339,11 @@ function ProposalEditor(props: EditorProps) {
               model={draft.models[row.node.catalogRole] ?? row.node.model}
               modelOptions={optionsFor(row.node.taskId, modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor)), (o) => o.value)}
               effort={draft.efforts[row.node.catalogRole] ?? row.node.effort}
-              effortOptions={optionsFor(`${row.node.taskId}#effort`, effortOptionsFor(effortIdsByVendor.get(row.node.vendor)), (o) => o.value)}
+              effortOptions={optionsFor(
+                `${row.node.taskId}#effort`,
+                effortOptionsFor(effortIdsFor(row.node.vendor, (draft.models[row.node.catalogRole] ?? row.node.model).trim())),
+                (o) => o.value,
+              )}
               effortNote={draft.effortNotes[row.node.catalogRole] ?? ""}
               warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
               workItemChip={taskKey ? resolveWorkItemChip(taskKey, view, knownByKey) : null}

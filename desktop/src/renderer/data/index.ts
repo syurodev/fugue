@@ -223,6 +223,7 @@ export {
   useTeamDiff,
   useTeamList,
   useTeamView,
+  useVendorModelLists,
   useVendorModelSets,
 } from "./teamHooks";
 export * from "./teamMetrics";

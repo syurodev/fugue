@@ -314,7 +314,7 @@ func handleFakeModelList(home string, msg *wireMessage, id string) {
 		return
 	}
 	if home == fakeListingPagedConfigDir {
-		writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-default","model":"m-default","displayName":"Default","description":"d","hidden":false,"isDefault":true}],"nextCursor":null}}`+"\n", id))
+		writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-default","model":"m-default","displayName":"Default","description":"d","hidden":false,"isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"none","description":"d"},{"reasoningEffort":"low","description":"d"},{"reasoningEffort":"xhigh","description":"d"}]}],"nextCursor":null}}`+"\n", id))
 		return
 	}
 	writeOut(fmt.Sprintf(`{"id":%s,"result":{"data":[{"id":"m-solo","model":"m-solo","displayName":"Solo","description":"d","hidden":false,"isDefault":true}],"nextCursor":null}}`+"\n", id))

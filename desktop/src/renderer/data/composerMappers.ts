@@ -132,7 +132,7 @@ export function mcpAuthResultFromProto(r: AuthenticateSessionMcpResponse): McpAu
 
 export function modelsFromProto(r: ListVendorModelsResponse): VendorModelsVM {
   return {
-    models: r.models.map((m) => ({ id: m.id, label: m.label, isDefault: m.isDefault })),
+    models: r.models.map((m) => ({ id: m.id, label: m.label, isDefault: m.isDefault, efforts: [...m.efforts], effortsKnown: m.effortsKnown })),
     unavailableReason: r.unavailableReason,
     refreshing: r.refreshing,
   };

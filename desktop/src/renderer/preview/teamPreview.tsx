@@ -26,7 +26,14 @@ import {
   UsageMetricsSchema,
 } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { GetStatusResponseSchema, VaultService, VaultStatusSchema } from "../../gen/fugue/vault/v1/vault_pb";
-import { ListSessionsResponseSchema, ProbeVendorsResponseSchema, Vendor, VendorService, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
+import {
+  ListSessionsResponseSchema,
+  ListVendorModelsResponseSchema,
+  ProbeVendorsResponseSchema,
+  Vendor,
+  VendorService,
+  VendorSessionSchema,
+} from "../../gen/fugue/vendors/v1/vendors_pb";
 import {
   CreateLocalWorkItemResponseSchema,
   ListWorkItemsResponseSchema,
@@ -43,7 +50,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "proposal-workitems" | "proposal-repos" | "proposal-effort" | "board" | "followup" | "controls";
+type TeamScene = "proposal" | "proposal-workitems" | "proposal-repos" | "proposal-effort" | "proposal-model-effort" | "board" | "followup" | "controls";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -73,7 +80,8 @@ const sceneParam = (): TeamScene => {
     scene === "controls" ||
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
-    scene === "proposal-effort"
+    scene === "proposal-effort" ||
+    scene === "proposal-model-effort"
   )
     return scene;
   return "proposal";
@@ -169,6 +177,21 @@ function proposedEffortView() {
         model: t.catalogRole === "reviewer" ? "gemini-3-pro" : t.model,
       }),
     ),
+  });
+}
+
+/** The proposal with per-model effort levels (FUG-222): the listing gives model A `high` only and model B `high, medium`. */
+const MODEL_A = "claude-opus-4-7";
+const MODEL_B = "claude-sonnet-4-6";
+function proposedModelEffortView() {
+  const base = proposedView();
+  const per: Readonly<Record<string, { model: string; effort: string }>> = {
+    backend: { model: MODEL_A, effort: "high" },
+    frontend: { model: MODEL_B, effort: "medium" },
+  };
+  return create(TeamViewSchema, {
+    ...base,
+    tasks: base.tasks.map((t) => create(TaskNodeSchema, { ...t, ...(per[t.catalogRole] ?? {}) })),
   });
 }
 
@@ -578,7 +601,7 @@ const PREVIEW_WORK_ITEMS = [
 
 function previewFrameData(scene: TeamScene): FrameData {
   const pane =
-    scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort"
+    scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort" || scene === "proposal-model-effort"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
       : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
   return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
@@ -589,7 +612,8 @@ export function TeamPreview() {
   const scene = sceneParam();
 
   const { hostData, manager } = useMemo(() => {
-    const isProposal = scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort";
+    const isProposal =
+      scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort" || scene === "proposal-model-effort";
     const view =
       scene === "proposal"
         ? proposedView()
@@ -599,11 +623,13 @@ export function TeamPreview() {
             ? proposedReposView()
             : scene === "proposal-effort"
               ? proposedEffortView()
-              : scene === "followup"
-                ? followUpView()
-                : scene === "controls"
-                  ? controlsView()
-                  : boardView();
+              : scene === "proposal-model-effort"
+                ? proposedModelEffortView()
+                : scene === "followup"
+                  ? followUpView()
+                  : scene === "controls"
+                    ? controlsView()
+                    : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
@@ -731,6 +757,18 @@ export function TeamPreview() {
           create(ListSessionsResponseSchema, {
             sessions: [create(VendorSessionSchema, { sessionId: SESSION, workspaceId: "ws-fugue", vendor: Vendor.CLAUDE, model: "Claude Sonnet 4" })],
           }),
+        // Only this scene lists models, so the other scenes keep their goldens.
+        ...(scene === "proposal-model-effort"
+          ? {
+              listVendorModels: () =>
+                create(ListVendorModelsResponseSchema, {
+                  models: [
+                    { id: MODEL_A, label: MODEL_A, efforts: ["high"], effortsKnown: true },
+                    { id: MODEL_B, label: MODEL_B, efforts: ["high", "medium"], effortsKnown: true },
+                  ],
+                }),
+            }
+          : {}),
       });
     });
     const mgr = new HostConnectionManager({ transport });

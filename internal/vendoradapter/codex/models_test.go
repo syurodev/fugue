@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -70,6 +71,14 @@ func TestModelListingFollowsPagesAndDropsHidden(t *testing.T) {
 	}
 	if models[1].ID != "m-default" || !models[1].IsDefault {
 		t.Fatalf("models[1] = %+v, want the second page entry with the default marker", models[1])
+	}
+	// FUG-222: an entry without supportedReasoningEfforts is unknown; codex's
+	// "none" is outside Fugue's set and dropped.
+	if models[0].EffortsKnown || len(models[0].Efforts) != 0 {
+		t.Fatalf("models[0] efforts = %v known=%v, want unknown", models[0].Efforts, models[0].EffortsKnown)
+	}
+	if !models[1].EffortsKnown || !slices.Equal(models[1].Efforts, []string{"low", "xhigh"}) {
+		t.Fatalf("models[1] efforts = %v known=%v, want low,xhigh known", models[1].Efforts, models[1].EffortsKnown)
 	}
 }
 

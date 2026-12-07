@@ -76,8 +76,8 @@ func TestModelListingParsesTheMeasuredShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(models) != 3 {
-		t.Fatalf("models = %d entries, want the three measured entries", len(models))
+	if len(models) != 4 {
+		t.Fatalf("models = %d entries, want the four fixture entries", len(models))
 	}
 	if models[0].ID != "default" || !models[0].IsDefault || models[0].Label != "Default model" {
 		t.Fatalf("models[0] = %+v, want the default alias entry with the marker", models[0])
@@ -87,6 +87,34 @@ func TestModelListingParsesTheMeasuredShape(t *testing.T) {
 	}
 	if models[2].ID != "claude-haiku-4-5-20251001" || models[2].Label != "Haiku" {
 		t.Fatalf("models[2] = %+v, want the concrete entry with the vendor's label", models[2])
+	}
+}
+
+// FUG-222: each model carries the levels its own entry lists, restricted to
+// Fugue's set; an entry without effort fields is unknown, not "none".
+func TestModelListingCarriesPerModelEffortLevels(t *testing.T) {
+	t.Parallel()
+	a := listingTestAdapter(t)
+	models, err := a.ListModels(t.Context(), vendor.AccountHome{ConfigDir: fakeListingRecordPrefix + filepath.Join(t.TempDir(), listingRecordSuffix)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Index 1 drops "ultra" and the duplicate; index 2 is an older CLI with no
+	// effort fields; index 3 has supportsEffort=false.
+	const high = "high"
+	want := []struct {
+		efforts []string
+		known   bool
+	}{
+		{[]string{high}, true},
+		{[]string{high, "medium"}, true},
+		{nil, false},
+		{[]string{}, true},
+	}
+	for i, w := range want {
+		if models[i].EffortsKnown != w.known || !slices.Equal(models[i].Efforts, w.efforts) {
+			t.Errorf("models[%d] efforts = %v known=%v, want %v known=%v", i, models[i].Efforts, models[i].EffortsKnown, w.efforts, w.known)
+		}
 	}
 }
 

@@ -11,7 +11,7 @@ import {
   type TranscriptMetadataSchema,
   type TranscriptViewSchema,
 } from "../../gen/fugue/transcript/v1/transcript_pb";
-import { Vendor } from "../../gen/fugue/vendors/v1/vendors_pb";
+import { ListVendorModelsResponseSchema, Vendor } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { ReadLocalImageResponseSchema } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { entry, type PreviewScenario } from "./previewHost";
 
@@ -253,6 +253,27 @@ export function relayedApprovalScenario(): PreviewScenario {
 
 export function draftScenario(): PreviewScenario {
   return { entries: [], openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
+/** A draft whose Claude listing gives model A `high` only and model B `high, medium` (FUG-222); Codex has no effort data (an older CLI). */
+export function draftModelEffortScenario(): PreviewScenario {
+  return {
+    ...draftScenario(),
+    vendor: {
+      listVendorModels: (req) =>
+        create(ListVendorModelsResponseSchema, {
+          models:
+            req.vendor === Vendor.CLAUDE
+              ? [
+                  { id: "default", label: "Default (recommended)", isDefault: true, efforts: ["high"], effortsKnown: true },
+                  { id: "claude-opus-4-7", label: "claude-opus-4-7", efforts: ["high"], effortsKnown: true },
+                  { id: "claude-sonnet-4-6", label: "claude-sonnet-4-6", efforts: ["high", "medium"], effortsKnown: true },
+                ]
+              : [],
+          unavailableReason: req.vendor === Vendor.CLAUDE ? "" : "not_installed",
+        }),
+    },
+  };
 }
 
 const DA_E03_MARKDOWN = [

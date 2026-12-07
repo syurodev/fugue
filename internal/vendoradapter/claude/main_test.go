@@ -471,8 +471,9 @@ func listingAnswer(line string) bool {
 	writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{`+
 		`"commands":["clear"],"models":[`+
 		`{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default model","description":"d","supportsEffort":true,"supportedEffortLevels":["high"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsFastMode":true,"supportsThinkingOff":false},`+
-		`{"value":"claude-sonnet-5","resolvedModel":"claude-sonnet-5","displayName":"Sonnet","description":"d","supportsEffort":true,"supportedEffortLevels":["high","medium"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsThinkingOff":true},`+
-		`{"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku","description":"d","supportsThinkingOff":true}`+
+		`{"value":"claude-sonnet-5","resolvedModel":"claude-sonnet-5","displayName":"Sonnet","description":"d","supportsEffort":true,"supportedEffortLevels":["high","medium","ultra","high"],"supportsAdaptiveThinking":true,"supportsAutoMode":true,"supportsThinkingOff":true},`+
+		`{"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku","description":"d","supportsThinkingOff":true},`+
+		`{"value":"claude-noeffort","displayName":"No effort","supportsEffort":false}`+
 		`],"account":{"apiProvider":"firstParty"},"pid":42}}}`+"\n", controlRequestID(line)))
 	return true
 }

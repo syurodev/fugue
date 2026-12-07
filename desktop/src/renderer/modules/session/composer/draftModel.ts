@@ -76,6 +76,16 @@ export function draftSendGuard(workspace: WorkspaceVM | undefined, rootName: str
   return { blocked: false, hint: null };
 }
 
+/** The current effort is set and the new model's levels do not include it. */
+export function modelLacksEffort(effort: string, offered: readonly string[]): boolean {
+  return effort !== "" && !offered.includes(effort);
+}
+
+/** The hint shown after a model change reset the effort to Auto, in the proposal card's wording. */
+export function effortResetNote(effort: string, model: string): string {
+  return `${effort} is not available for ${model || "the vendor default"}; effort reset to the default.`;
+}
+
 export interface ModelChipLabel {
   readonly model: string;
   readonly effort: string;

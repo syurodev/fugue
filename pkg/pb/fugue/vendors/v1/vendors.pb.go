@@ -2109,10 +2109,16 @@ func (x *ListCommandsResponse) GetCommandsRevision() uint64 {
 // VendorModel is one model of a vendor's own listing (FUG-125). id and label
 // are vendor data passed through; the host never logs them.
 type VendorModel struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	IsDefault     bool                   `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label     string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	IsDefault bool                   `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	// efforts are the effort levels the listing says this model offers, already
+	// restricted to Fugue's effort set. Read only when efforts_known.
+	Efforts []string `protobuf:"bytes,4,rep,name=efforts,proto3" json:"efforts,omitempty"`
+	// efforts_known is false when the listing said nothing about effort (older
+	// CLIs); the client then falls back to the vendor capability.
+	EffortsKnown  bool `protobuf:"varint,5,opt,name=efforts_known,json=effortsKnown,proto3" json:"efforts_known,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2164,6 +2170,20 @@ func (x *VendorModel) GetLabel() string {
 func (x *VendorModel) GetIsDefault() bool {
 	if x != nil {
 		return x.IsDefault
+	}
+	return false
+}
+
+func (x *VendorModel) GetEfforts() []string {
+	if x != nil {
+		return x.Efforts
+	}
+	return nil
+}
+
+func (x *VendorModel) GetEffortsKnown() bool {
+	if x != nil {
+		return x.EffortsKnown
 	}
 	return false
 }
@@ -3619,12 +3639,14 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x0efugue_commands\x18\x03 \x03(\v2\x1e.fugue.vendors.v1.FugueCommandR\rfugueCommands\"{\n" +
 	"\x14ListCommandsResponse\x126\n" +
 	"\x06groups\x18\x01 \x03(\v2\x1e.fugue.vendors.v1.CommandGroupR\x06groups\x12+\n" +
-	"\x11commands_revision\x18\x02 \x01(\x04R\x10commandsRevision\"R\n" +
+	"\x11commands_revision\x18\x02 \x01(\x04R\x10commandsRevision\"\x91\x01\n" +
 	"\vVendorModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1d\n" +
 	"\n" +
-	"is_default\x18\x03 \x01(\bR\tisDefault\"\x84\x01\n" +
+	"is_default\x18\x03 \x01(\bR\tisDefault\x12\x18\n" +
+	"\aefforts\x18\x04 \x03(\tR\aefforts\x12#\n" +
+	"\refforts_known\x18\x05 \x01(\bR\feffortsKnown\"\x84\x01\n" +
 	"\x17ListVendorModelsRequest\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x1d\n" +
 	"\n" +

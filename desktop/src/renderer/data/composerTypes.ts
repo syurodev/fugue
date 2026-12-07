@@ -46,6 +46,20 @@ export function effortIdsOf(capability: VendorCapabilityVM): readonly string[] {
   return capability.effort ? EFFORT_LEVELS.filter((e) => e.id !== "").map((e) => e.id) : [];
 }
 
+/**
+ * The effort ids one model offers: the listing's own levels when it named them,
+ * else the vendor capability's `base`. The listing can only narrow the
+ * capability (a vendor without effort offers none), and an empty model id reads
+ * the entry the vendor marks as its default. Ids outside Fugue's set never pass.
+ */
+export function effortIdsForModel(base: readonly string[], models: VendorModelsVM | undefined, modelId: string): readonly string[] {
+  if (base.length === 0) return base;
+  const listed = models && models.unavailableReason === "" ? models.models : [];
+  const entry = modelId === "" ? listed.find((m) => m.isDefault) : listed.find((m) => m.id === modelId);
+  if (!entry?.effortsKnown) return base;
+  return entry.efforts.filter((id) => base.includes(id));
+}
+
 /** What the composer assumes about a vendor whose probe has not answered: nothing optional. */
 export const NO_CAPABILITY_VM: VendorCapabilityVM = {
   effort: false,
@@ -161,6 +175,10 @@ export interface VendorModelVM {
   readonly id: string;
   readonly label: string;
   readonly isDefault: boolean;
+  /** The effort ids the listing says this model offers, already inside Fugue's set. Read only when `effortsKnown`. */
+  readonly efforts: readonly string[];
+  /** False when the listing said nothing about effort (an older CLI): the vendor capability applies. */
+  readonly effortsKnown: boolean;
 }
 
 /** One vendor's model list. A model name is the vendor's text: show it, never act on it. */

@@ -6,7 +6,7 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
-import { VENDOR_IDS, type VendorId } from "./composerTypes";
+import { VENDOR_IDS, type VendorId, type VendorModelsVM } from "./composerTypes";
 import { useHostData } from "./HostDataProvider";
 import { queryKeys } from "./queryKeys";
 import type { ReadPositions } from "./readCursors";
@@ -303,6 +303,35 @@ export function useRoleCatalog(workspaceId: string): readonly RoleOption[] | und
   const config = useEffectiveConfig(workspaceId);
   const values = config.data?.values;
   return useMemo(() => (values ? rolesFromConfig(values) : undefined), [values]);
+}
+
+/** The model list each vendor answered, for the vendors whose list could be read; the proposal card reads the per-model effort levels from it. */
+export function useVendorModelLists(vendors: readonly string[]): ReadonlyMap<string, VendorModelsVM> {
+  const data = useHostData();
+  const knownKey = [...new Set(vendors)]
+    .filter((v) => VENDOR_IDS.some((id) => id === v))
+    .sort()
+    .join(",");
+  const known = useMemo(() => (knownKey === "" ? [] : knownKey.split(",")).filter((v): v is VendorId => VENDOR_IDS.some((id) => id === v)), [knownKey]);
+  const combine = useCallback(
+    (results: readonly { readonly data?: VendorModelsVM }[]) => {
+      const map = new Map<string, VendorModelsVM>();
+      known.forEach((vendor, i) => {
+        const read = results[i]?.data;
+        if (read && read.unavailableReason === "") map.set(vendor, read);
+      });
+      return map;
+    },
+    [known],
+  );
+  return useQueries({
+    queries: known.map((vendor) => ({
+      queryKey: queryKeys.vendorModels(vendor, ""),
+      queryFn: () => data.composer.listVendorModels(vendor, "", false),
+      staleTime: 60_000,
+    })),
+    combine,
+  });
 }
 
 /** The models each vendor lists, for the vendors whose list could be read; a vendor with no list is left out. */
