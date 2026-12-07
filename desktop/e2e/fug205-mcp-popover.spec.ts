@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 
-// FUG-205: the composer MCP servers popover with 26 servers (1 needs sign-in, 1 failed, 9 disabled), light and dark.
+// FUG-205: the composer MCP servers popover with 26 servers (1 connecting, 1 needs sign-in, 1 failed, 9 disabled), light and dark.
 
 let server: { url: string; close: () => Promise<void> };
 
@@ -33,8 +33,8 @@ for (const mode of ["light", "dark"] as const) {
     await open(page, mode);
 
     const chip = page.locator('[data-part="mcp-status-chip"]');
-    await expect(chip).toContainText("15/26");
-    await expect(chip).toHaveAttribute("aria-label", "MCP servers: 15 of 26 connected, 2 need attention");
+    await expect(chip).toContainText("14/26");
+    await expect(chip).toHaveAttribute("aria-label", "MCP servers: 14 of 26 connected, 1 connecting, 2 need attention");
     await chip.click();
     const popover = page.locator('[data-part="mcp-status-popover"]');
     await expect(popover).toBeVisible();
@@ -43,6 +43,13 @@ for (const mode of ["light", "dark"] as const) {
     const headings = await popover.locator("h3, [data-mcp-nav][data-nav-key='section:disabled']").allTextContents();
     expect(headings.map((h) => h.replace(/\s+/g, " ").trim())).toEqual(["Connected · 15", "Needs attention · 2", "Disabled · 9"]);
     await expect(popover.getByRole("switch", { name: "Enable brave-search" })).toHaveCount(0);
+
+    // A pending server is Connecting: neutral, no Retry, switch present, and not an attention item.
+    const connecting = popover.locator('[data-state="connecting"]');
+    await expect(connecting).toHaveCount(1);
+    await expect(connecting).toContainText("Connecting…");
+    await expect(popover.getByRole("button", { name: "Retry sentry" })).toHaveCount(0);
+    await expect(popover.getByRole("switch", { name: "Enable sentry" })).toBeVisible();
 
     // Full names for typical servers; only one primary action per row; Reconnect is not on every row.
     await expect(popover.getByText("claude.ai Atlassian").first()).toBeVisible();
@@ -60,7 +67,7 @@ for (const mode of ["light", "dark"] as const) {
 
     // The summary button scrolls to and focuses the first Needs-attention row.
     const jump = popover.getByRole("button", { name: "2 need attention" });
-    await expect(popover.getByText("15 of 26 connected")).toBeVisible();
+    await expect(popover.getByText("14 of 26 connected · 1 connecting")).toBeVisible();
     await jump.click();
     const firstAttention = popover.locator("[data-mcp-attention-first]");
     await expect(firstAttention).toBeFocused();

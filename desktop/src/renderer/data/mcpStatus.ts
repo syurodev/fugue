@@ -1,11 +1,11 @@
 import type { McpServerStatusVM } from "./composerTypes";
 
 /** The states a vendor MCP status string collapses to. Anything the host does not know is `unknown`. */
-export type McpState = "connected" | "needs-auth" | "failed" | "disabled" | "unknown";
+export type McpState = "connected" | "connecting" | "needs-auth" | "failed" | "disabled" | "unknown";
 
 export type McpSection = "connected" | "attention" | "disabled";
 
-export type McpGlyph = "check" | "warning" | "cross" | "dash" | "unknown";
+export type McpGlyph = "check" | "ring" | "warning" | "cross" | "dash" | "unknown";
 
 export interface McpStateMeta {
   readonly glyph: McpGlyph;
@@ -18,6 +18,8 @@ export interface McpStateMeta {
 
 export const MCP_STATE_META: Readonly<Record<McpState, McpStateMeta>> = {
   connected: { glyph: "check", label: "Connected", section: "connected", rank: 0 },
+  // Claude reports `pending` while a server starts: working as intended, so it is not a problem to surface.
+  connecting: { glyph: "ring", label: "Connecting…", section: "connected", rank: 1 },
   "needs-auth": { glyph: "warning", label: "Sign-in required", section: "attention", rank: 0 },
   failed: { glyph: "cross", label: "Couldn't connect", section: "attention", rank: 1 },
   unknown: { glyph: "unknown", label: "Status unknown", section: "attention", rank: 2 },
@@ -37,6 +39,7 @@ export const MCP_SECTION_TITLE: Readonly<Record<McpSection, string>> = {
 export function mcpStateOf(status: string): McpState {
   const s = status.trim().toLowerCase().replaceAll("_", "-");
   if (s === "connected") return "connected";
+  if (s === "pending") return "connecting";
   if (s === "needs-auth") return "needs-auth";
   if (s === "failed" || s === "error") return "failed";
   if (s === "disabled") return "disabled";
@@ -75,23 +78,27 @@ export function groupMcpServers(servers: readonly McpServerStatusVM[], filter = 
 export interface McpSummary {
   readonly total: number;
   readonly connected: number;
+  readonly connecting: number;
   readonly attention: number;
 }
 
 export function summarizeMcp(servers: readonly McpServerStatusVM[]): McpSummary {
   let connected = 0;
+  let connecting = 0;
   let attention = 0;
   for (const s of servers) {
-    const section = MCP_STATE_META[mcpStateOf(s.status)].section;
-    if (section === "connected") connected++;
-    else if (section === "attention") attention++;
+    const state = mcpStateOf(s.status);
+    if (state === "connected") connected++;
+    else if (state === "connecting") connecting++;
+    else if (MCP_STATE_META[state].section === "attention") attention++;
   }
-  return { total: servers.length, connected, attention };
+  return { total: servers.length, connected, connecting, attention };
 }
 
 /** "6 of 26 connected, 2 need attention": the chip's tooltip and accessible description. */
 export function describeMcpSummary(s: McpSummary): string {
-  const base = `${s.connected} of ${s.total} connected`;
-  if (s.attention === 0) return base;
-  return `${base}, ${s.attention} ${s.attention === 1 ? "needs" : "need"} attention`;
+  let text = `${s.connected} of ${s.total} connected`;
+  if (s.connecting > 0) text += `, ${s.connecting} connecting`;
+  if (s.attention > 0) text += `, ${s.attention} ${s.attention === 1 ? "needs" : "need"} attention`;
+  return text;
 }

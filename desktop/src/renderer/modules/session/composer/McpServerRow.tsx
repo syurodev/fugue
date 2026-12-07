@@ -1,5 +1,5 @@
 import { Check, CircleHelp, MoreHorizontal, RotateCw, TriangleAlert, X } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { Button, cn, IconButton, Menu, MenuItem, Spinner, Switch } from "../../../../kit";
 import { MCP_STATE_META, type McpGlyph, type McpServerEntry, type McpState, useMcpAuthFlow } from "../../../data";
 
@@ -8,12 +8,14 @@ const GLYPHS: Record<McpGlyph, ReactElement> = {
   warning: <TriangleAlert className="size-[var(--icon-sm)]" strokeWidth={2} aria-hidden />,
   cross: <X className="size-[var(--icon-sm)]" strokeWidth={2} aria-hidden />,
   dash: <span className="block h-[2px] w-[10px] rounded-full bg-current" aria-hidden />,
+  ring: <span className="block size-[10px] rounded-full border-2 border-current" aria-hidden />,
   unknown: <CircleHelp className="size-[var(--icon-sm)]" strokeWidth={2} aria-hidden />,
 };
 
 /** Text and glyph colors per state: the soft-tone foregrounds, which hold 4.5:1 on the popover surface in both themes. */
 export const MCP_STATE_TONE: Record<McpState, string> = {
   connected: "text-tone-success-fg",
+  connecting: "text-fg-muted",
   "needs-auth": "text-tone-warning-fg",
   failed: "text-tone-danger-fg",
   unknown: "text-fg-muted",
@@ -23,22 +25,51 @@ export const MCP_STATE_TONE: Record<McpState, string> = {
 const TAIL_CHARS = 8;
 const SPLIT_FROM = 18;
 
-/** The name in full; when the row is too narrow it shortens in the middle so both ends stay readable. */
+/**
+ * The name in full. Only when it does not fit does it shorten in the middle: the head is clipped and an
+ * ellipsis of our own sits flush against the tail (CSS text-overflow would leave a gap before it).
+ */
 function ServerName({ name, muted }: { readonly name: string; readonly muted: boolean }) {
-  const split = name.length >= SPLIT_FROM;
-  const head = split ? name.slice(0, -TAIL_CHARS) : name;
-  const tail = split ? name.slice(-TAIL_CHARS) : "";
+  const box = useRef<HTMLSpanElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const splittable = name.length >= SPLIT_FROM;
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    const full = probe.current;
+    if (!el || !full || !splittable) return;
+    const measure = () => setCut(full.offsetWidth > el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [splittable]);
+
+  const head = name.slice(0, -TAIL_CHARS);
+  const tail = name.slice(-TAIL_CHARS);
   return (
-    <span title={name} className={cn("flex min-w-0 text-body font-medium", muted ? "text-fg-muted" : "text-fg")}>
+    <span ref={box} title={name} className={cn("relative flex min-w-0 text-body font-medium", muted ? "text-fg-muted" : "text-fg")}>
       <span className="sr-only">{name}</span>
-      <span aria-hidden className="min-w-0 truncate whitespace-pre">
-        {head}
-      </span>
-      {split ? (
-        <span aria-hidden className="shrink-0 whitespace-pre">
-          {tail}
+      {splittable ? (
+        <span ref={probe} aria-hidden className="invisible absolute whitespace-pre">
+          {name}
         </span>
       ) : null}
+      {cut ? (
+        <>
+          <span aria-hidden className="min-w-0 overflow-hidden whitespace-pre">
+            {head}
+          </span>
+          <span aria-hidden className="shrink-0 whitespace-pre">
+            …{tail}
+          </span>
+        </>
+      ) : (
+        <span aria-hidden className="whitespace-pre">
+          {name}
+        </span>
+      )}
     </span>
   );
 }
@@ -62,6 +93,7 @@ export function McpServerRow({ sessionId, server, disabled, busy, active, firstA
   const meta = MCP_STATE_META[state];
   const tone = MCP_STATE_TONE[state];
   const attention = meta.section === "attention";
+  const twoLine = attention || state === "connecting";
   const enabled = state !== "disabled";
   const flow = useMcpAuthFlow(sessionId, state === "needs-auth" ? name : null);
   const tab = active ? 0 : -1;
@@ -77,7 +109,7 @@ export function McpServerRow({ sessionId, server, disabled, busy, active, firstA
       tabIndex={tab}
       className={cn(
         "kit-focus-ring flex items-center gap-md rounded-md px-lg hover:bg-hover-wash focus-visible:bg-hover-wash",
-        attention ? "min-h-[44px] py-xs" : "min-h-[34px]",
+        twoLine ? "min-h-[44px] py-xs" : "min-h-[34px]",
       )}
     >
       <span className={cn("inline-flex size-[var(--icon-md)] shrink-0 items-center justify-center", tone)} data-part="mcp-glyph" data-glyph={meta.glyph}>
@@ -86,7 +118,7 @@ export function McpServerRow({ sessionId, server, disabled, busy, active, firstA
 
       <span className="flex min-w-0 flex-1 flex-col">
         <ServerName name={name} muted={!enabled} />
-        <span className={cn(attention ? cn("text-caption", tone) : "sr-only")}>{meta.label}</span>
+        <span className={cn(twoLine ? cn("text-caption", tone) : "sr-only")}>{meta.label}</span>
       </span>
 
       <span className="flex shrink-0 items-center gap-md">

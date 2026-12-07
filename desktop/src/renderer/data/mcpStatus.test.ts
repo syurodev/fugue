@@ -11,7 +11,9 @@ describe("mcpStateOf", () => {
     ["failed", "failed"],
     ["error", "failed"],
     ["disabled", "disabled"],
-    ["pending", "unknown"],
+    ["pending", "connecting"],
+    ["Pending", "connecting"],
+    ["something-new", "unknown"],
     ["", "unknown"],
   ] as const)("maps %j to %s", (status, state) => {
     expect(mcpStateOf(status)).toBe(state);
@@ -23,6 +25,8 @@ describe("mcpStateOf", () => {
     for (const m of metas) expect(m.label).toMatch(/^[A-Z][a-z]/);
     expect(MCP_STATE_META["needs-auth"].section).toBe("attention");
     expect(MCP_STATE_META.failed.section).toBe("attention");
+    expect(MCP_STATE_META.connecting.section).toBe("connected");
+    expect(MCP_STATE_META.unknown.section).toBe("attention");
     expect(MCP_STATE_META.disabled.section).toBe("disabled");
   });
 });
@@ -33,14 +37,15 @@ const SERVERS = [
   { name: "off-two", status: "disabled" },
   { name: "plugin:atlassian", status: "needs_auth" },
   { name: "alpha", status: "connected" },
-  { name: "mystery", status: "pending" },
+  { name: "mystery", status: "something-new" },
+  { name: "warming-up", status: "pending" },
   { name: "off-one", status: "disabled" },
 ];
 
 describe("groupMcpServers", () => {
   it("groups by section and sorts each: needs-auth before failed before unknown, then by name", () => {
     const g = groupMcpServers(SERVERS);
-    expect(g.connected.map((s) => s.name)).toEqual(["alpha", "zeta"]);
+    expect(g.connected.map((s) => `${s.name}:${s.state}`)).toEqual(["alpha:connected", "zeta:connected", "warming-up:connecting"]);
     expect(g.attention.map((s) => `${s.name}:${s.state}`)).toEqual(["plugin:atlassian:needs-auth", "idea:failed", "mystery:unknown"]);
     expect(g.disabled.map((s) => s.name)).toEqual(["off-one", "off-two"]);
   });
@@ -55,12 +60,13 @@ describe("groupMcpServers", () => {
 
 describe("summaries", () => {
   it("counts connected and attention servers over the whole list", () => {
-    expect(summarizeMcp(SERVERS)).toEqual({ total: 7, connected: 2, attention: 3 });
+    expect(summarizeMcp(SERVERS)).toEqual({ total: 8, connected: 2, connecting: 1, attention: 3 });
   });
 
   it("words the summary for the chip tooltip", () => {
-    expect(describeMcpSummary({ total: 26, connected: 6, attention: 2 })).toBe("6 of 26 connected, 2 need attention");
-    expect(describeMcpSummary({ total: 26, connected: 6, attention: 1 })).toBe("6 of 26 connected, 1 needs attention");
-    expect(describeMcpSummary({ total: 3, connected: 3, attention: 0 })).toBe("3 of 3 connected");
+    expect(describeMcpSummary({ total: 26, connected: 6, connecting: 0, attention: 2 })).toBe("6 of 26 connected, 2 need attention");
+    expect(describeMcpSummary({ total: 26, connected: 6, connecting: 0, attention: 1 })).toBe("6 of 26 connected, 1 needs attention");
+    expect(describeMcpSummary({ total: 3, connected: 3, connecting: 0, attention: 0 })).toBe("3 of 3 connected");
+    expect(describeMcpSummary({ total: 26, connected: 24, connecting: 2, attention: 0 })).toBe("24 of 26 connected, 2 connecting");
   });
 });

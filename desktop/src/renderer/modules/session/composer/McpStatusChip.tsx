@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Popover } from "../../../../kit";
 import {
   clearMcpAuthFlow,
+  clearMcpAuthFlowsForSession,
   describeMcpSummary,
   getMcpAuthFlow,
   type McpAuthResultVM,
@@ -51,11 +52,19 @@ export function McpStatusChip({
   const description = describeMcpSummary(summary);
   const suffix = servers.length > 0 ? `${summary.connected}/${summary.total}` : undefined;
 
+  // A closed session can no longer sign in: drop its flows (URLs, pasted callbacks) instead of keeping them for the app's lifetime.
+  useEffect(() => {
+    if (disabled) clearMcpAuthFlowsForSession(sessionId);
+  }, [disabled, sessionId]);
+
   // A server that connected has finished signing in, whichever way: drop its flow and close the dialog.
   useEffect(() => {
     for (const s of servers) {
       if (mcpStateOf(s.status) !== "connected") continue;
-      if (getMcpAuthFlow(sessionId, s.name)) clearMcpAuthFlow(sessionId, s.name);
+      if (getMcpAuthFlow(sessionId, s.name)) {
+        clearMcpAuthFlow(sessionId, s.name);
+        setAuthError(null);
+      }
       setSignInFor((current) => (current === s.name ? null : current));
     }
   }, [servers, sessionId]);
@@ -81,6 +90,7 @@ export function McpStatusChip({
         onOpenChange={(next) => {
           setOpen(next);
           if (next) onRefresh();
+          else setAuthError(null);
         }}
         side="top"
         className="flex max-h-[min(60vh,480px)] w-[400px] max-w-[400px] flex-col p-0"
@@ -115,7 +125,10 @@ export function McpStatusChip({
         server={signInFor}
         disabled={disabled}
         onDismiss={() => setSignInFor(null)}
-        onSubmitOAuthCallback={onSubmitOAuthCallback}
+        onSubmitOAuthCallback={async (name, callbackUrl) => {
+          await onSubmitOAuthCallback(name, callbackUrl);
+          setAuthError(null);
+        }}
       />
     </>
   );

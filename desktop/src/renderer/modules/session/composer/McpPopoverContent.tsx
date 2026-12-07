@@ -141,6 +141,7 @@ export function McpPopoverContent({
         {empty ? null : (
           <p data-part="mcp-summary" className="m-0 text-small text-fg-muted">
             {summary.connected} of {summary.total} connected
+            {summary.connecting > 0 ? ` · ${summary.connecting} connecting` : null}
             {summary.attention > 0 ? (
               <>
                 {" · "}

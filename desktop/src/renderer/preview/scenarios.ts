@@ -662,13 +662,13 @@ const CONNECTED_MCP = [
 ];
 const DISABLED_MCP = ["brave-search", "puppeteer", "memory", "fetch", "time", "sqlite", "git", "everything", "sequential-thinking"];
 
-/** FUG-205: the composer MCP popover with 26 servers, one needing sign-in, one failed and several disabled. */
+/** FUG-205: the composer MCP popover with 26 servers, one still connecting (`pending`), one needing sign-in, one failed and several disabled. */
 export function mcpPopoverScenario(): PreviewScenario {
   const base = claudeParityScenario();
   return {
     ...base,
     mcpServers: [
-      ...CONNECTED_MCP.map((name) => ({ name, status: "connected" })),
+      ...CONNECTED_MCP.map((name) => ({ name, status: name === "sentry" ? "pending" : "connected" })),
       { name: "plugin:atlassian", status: "needs-auth" },
       { name: "idea", status: "failed" },
       ...DISABLED_MCP.map((name) => ({ name, status: "disabled" })),

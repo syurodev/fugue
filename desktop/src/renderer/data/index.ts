@@ -124,6 +124,7 @@ export {
 export { useLocalImage } from "./localImageHooks";
 export {
   clearMcpAuthFlow,
+  clearMcpAuthFlowsForSession,
   getMcpAuthFlow,
   type McpAuthFlow,
   setMcpAuthCallback,

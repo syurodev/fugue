@@ -44,6 +44,16 @@ export function clearMcpAuthFlow(sessionId: string, server: string): void {
   if (flows.delete(keyOf(sessionId, server))) emit();
 }
 
+/** Drops every flow of a session that has ended, so the store does not keep its URLs and pasted callbacks. */
+export function clearMcpAuthFlowsForSession(sessionId: string): void {
+  const prefix = `${sessionId}\u0000`;
+  let removed = false;
+  for (const key of [...flows.keys()]) {
+    if (key.startsWith(prefix)) removed = flows.delete(key) || removed;
+  }
+  if (removed) emit();
+}
+
 /** Test seam: forget every flow. */
 export function resetMcpAuthFlows(): void {
   flows.clear();
