@@ -64,6 +64,7 @@ type TasksService struct {
 	dataDir           string
 	teamTasks         *teamTaskService
 	interactions      *InteractionService
+	workItemLinks     *teamWorkItemLinks
 	board             boardState
 	dedupMu           sync.Mutex
 	dedup             map[string]tasksDedupEntry

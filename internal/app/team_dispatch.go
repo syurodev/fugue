@@ -11,7 +11,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/teams"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -67,6 +70,9 @@ type teamDispatcherDeps struct {
 	HostConfig  HostConfigReader
 	Accounts    *vendor.Accounts
 	Budgets     *teamBudgets
+	// Items applies the TH-12 session links of a started task; nil skips
+	// linking (the decide-path tests).
+	Items *teamWorkItemLinks
 	// Test hooks, nil in production, invoked between TeamSnapshot and
 	// appendTaskEvent so tests can inject real races.
 	TestBeforeStartAppend func(context.Context)
@@ -273,7 +279,29 @@ func (d *teamDispatcher) bindLead(ctx context.Context, rec *vendorstore.TeamReco
 		}
 		return false, err
 	}
+	d.linkTaskSessionItem(ctx, rec, task.TaskID, rec.SessionID)
 	return true, nil
+}
+
+// linkTaskSessionItem links the task's named work item (TH-12) to the
+// session now running it. The key comes from the task's sealed spec; the
+// link is best-effort — a resolution failure is logged and never fails the
+// started task.
+func (d *teamDispatcher) linkTaskSessionItem(ctx context.Context, rec *vendorstore.TeamRecord, taskID, sessionID string) {
+	if d.deps.Items == nil || d.deps.Items.store == nil {
+		return
+	}
+	raw, err := d.deps.Store.OpenTaskSpec(ctx, rec.TeamID, taskID)
+	if err != nil {
+		slog.WarnContext(ctx, "opening the task spec for its work item link failed",
+			"team_id", rec.TeamID, "task_id", taskID, "error_code", string(errcode.CodeOf(err)))
+		return
+	}
+	var spec teams.ProtectedTaskContent
+	if json.Unmarshal(raw, &spec) != nil || spec.WorkItem == "" {
+		return
+	}
+	d.deps.Items.linkTaskSession(ctx, rec.WorkspaceID, rec.TeamID, spec.WorkItem, sessionID)
 }
 
 // appendTaskStartedWithRetry records EventTaskStarted after verifying the task

@@ -20,12 +20,22 @@ import {
   TeamBudgetSchema,
   TeamSummarySchema,
   TeamViewSchema,
+  TeamWorkItemSchema,
   ToolSpanSchema,
   ToolUsageSchema,
   UsageMetricsSchema,
 } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { GetStatusResponseSchema, VaultService, VaultStatusSchema } from "../../gen/fugue/vault/v1/vault_pb";
 import { ListSessionsResponseSchema, Vendor, VendorService, VendorSessionSchema } from "../../gen/fugue/vendors/v1/vendors_pb";
+import {
+  CreateLocalWorkItemResponseSchema,
+  ListWorkItemsResponseSchema,
+  WorkItemKind,
+  WorkItemSchema,
+  WorkItemService,
+  WorkItemStatusCategory,
+  WorkItemSummarySchema,
+} from "../../gen/fugue/workitems/v1/workitems_pb";
 import type { ThemeMode } from "../../kit";
 import { createHostData, HostDataProvider } from "../data";
 import { AppFrame } from "../frame/AppFrame";
@@ -33,7 +43,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "board" | "followup" | "controls";
+type TeamScene = "proposal" | "proposal-workitems" | "board" | "followup" | "controls";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -57,7 +67,8 @@ const tools = (...entries: readonly (readonly [string, number])[]) => entries.ma
 const params = () => new URLSearchParams(window.location.search);
 const sceneParam = (): TeamScene => {
   const scene = params().get("scene");
-  return scene === "board" || scene === "followup" || scene === "controls" ? scene : "proposal";
+  if (scene === "board" || scene === "followup" || scene === "controls" || scene === "proposal-workitems") return scene;
+  return "proposal";
 };
 const teamStateParam = () => (params().get("state") === "final_review" ? "final_review" : "active");
 const themeParam = (): ThemeMode => (params().get("theme") === "dark" ? "dark" : "light");
@@ -410,9 +421,108 @@ const PROPOSAL_REQUEST = create(PendingRequestSchema, {
   offeredOutcomes: ["answered", "cancelled"],
 });
 
+function proposedWorkItemsView() {
+  const base = proposedView();
+  return create(TeamViewSchema, {
+    ...base,
+    workItems: [
+      create(TeamWorkItemSchema, {
+        key: "PROJ-123",
+        kind: WorkItemKind.JIRA,
+        statusCategory: WorkItemStatusCategory.IN_PROGRESS,
+        title: "Fix the retry policy for flaky vendor calls",
+      }),
+      create(TeamWorkItemSchema, {
+        key: "OPS-41",
+        kind: WorkItemKind.JIRA,
+        statusCategory: WorkItemStatusCategory.TODO,
+        title: "Rotate the deploy keys",
+      }),
+      create(TeamWorkItemSchema, {
+        key: "UNK-9",
+        kind: WorkItemKind.JIRA,
+        unknownProject: true,
+      }),
+    ],
+    tasks: base.tasks.map((t) => {
+      if (t.catalogRole === "backend") {
+        return create(TaskNodeSchema, {
+          ...t,
+          workItem: create(TeamWorkItemSchema, {
+            key: "PROJ-118",
+            kind: WorkItemKind.JIRA,
+            statusCategory: WorkItemStatusCategory.IN_PROGRESS,
+            title: "Webhook hardening for the event fan-out",
+          }),
+        });
+      }
+      if (t.catalogRole === "frontend") {
+        return create(TaskNodeSchema, {
+          ...t,
+          workItem: create(TeamWorkItemSchema, {
+            key: "PAY-7",
+            kind: WorkItemKind.LOCAL,
+            statusCategory: WorkItemStatusCategory.TODO,
+            title: "Split the invoice draft from the send path",
+          }),
+        });
+      }
+      return t;
+    }),
+  });
+}
+
+const PREVIEW_WORK_ITEMS = [
+  create(WorkItemSummarySchema, {
+    itemId: "item-123",
+    workspaceId: "ws-fugue",
+    kind: WorkItemKind.JIRA,
+    key: "PROJ-123",
+    title: "Fix the retry policy for flaky vendor calls",
+    statusCategory: WorkItemStatusCategory.IN_PROGRESS,
+    updatedAt: ago(180),
+  }),
+  create(WorkItemSummarySchema, {
+    itemId: "item-118",
+    workspaceId: "ws-fugue",
+    kind: WorkItemKind.JIRA,
+    key: "PROJ-118",
+    title: "Webhook hardening for the event fan-out",
+    statusCategory: WorkItemStatusCategory.IN_PROGRESS,
+    updatedAt: ago(900),
+  }),
+  create(WorkItemSummarySchema, {
+    itemId: "item-41",
+    workspaceId: "ws-fugue",
+    kind: WorkItemKind.JIRA,
+    key: "OPS-41",
+    title: "Rotate the deploy keys",
+    statusCategory: WorkItemStatusCategory.TODO,
+    updatedAt: ago(3600),
+  }),
+  create(WorkItemSummarySchema, {
+    itemId: "item-97",
+    workspaceId: "ws-fugue",
+    kind: WorkItemKind.JIRA,
+    key: "PROJ-97",
+    title: "Rate limits for the workbench API",
+    statusCategory: WorkItemStatusCategory.DONE,
+    updatedAt: ago(7200),
+  }),
+  create(WorkItemSummarySchema, {
+    itemId: "item-7",
+    workspaceId: "ws-fugue",
+    kind: WorkItemKind.LOCAL,
+    key: "PAY-7",
+    title: "Split the invoice draft from the send path",
+    statusCategory: WorkItemStatusCategory.TODO,
+    updatedAt: ago(10800),
+  }),
+];
+
 function previewFrameData(scene: TeamScene): FrameData {
   const pane =
-    scene === "proposal"
+    scene === "proposal" || scene === "proposal-workitems"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
       : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
   return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
@@ -423,9 +533,19 @@ export function TeamPreview() {
   const scene = sceneParam();
 
   const { hostData, manager } = useMemo(() => {
-    const view = scene === "proposal" ? proposedView() : scene === "followup" ? followUpView() : scene === "controls" ? controlsView() : boardView();
-    const lines = scene !== "proposal" ? boardLines() : [];
-    const requests = scene === "proposal" ? [PROPOSAL_REQUEST] : [];
+    const isProposal = scene === "proposal" || scene === "proposal-workitems";
+    const view =
+      scene === "proposal"
+        ? proposedView()
+        : scene === "proposal-workitems"
+          ? proposedWorkItemsView()
+          : scene === "followup"
+            ? followUpView()
+            : scene === "controls"
+              ? controlsView()
+              : boardView();
+    const lines = isProposal ? [] : boardLines();
+    const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
       service(HostService, {
         hostStatus: () => create(HostStatusResponseSchema, { hostVersion: "preview-1", incarnationId: "inc-preview" }),
@@ -516,9 +636,23 @@ export function TeamPreview() {
         listPending: () =>
           create(ListPendingResponseSchema, {
             sequence: 1n,
-            requests: scene === "proposal" ? requests : [],
+            requests: isProposal ? requests : [],
           }),
         answer: (req) => create(AnswerResponseSchema, { requestId: req.requestId, outcome: req.outcome }),
+      });
+      service(WorkItemService, {
+        listWorkItems: () => create(ListWorkItemsResponseSchema, { items: PREVIEW_WORK_ITEMS }),
+        createLocalWorkItem: (req) =>
+          create(CreateLocalWorkItemResponseSchema, {
+            item: create(WorkItemSchema, {
+              itemId: "item-local-new",
+              workspaceId: req.workspaceId,
+              kind: WorkItemKind.LOCAL,
+              key: "LOCAL-1",
+              title: req.title,
+              statusCategory: WorkItemStatusCategory.TODO,
+            }),
+          }),
       });
       service(SecretService, { listSecrets: () => create(ListSecretsResponseSchema, { secrets: [] }) });
       service(VaultService, {

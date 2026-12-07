@@ -4,8 +4,11 @@ import { ApprovalCard, Badge, Banner, Button, type SelectOption, Textarea, TextF
 import {
   type AnswerInteractionInput,
   addTask,
+  addTeamWorkItem,
   buildTree,
   editsOf,
+  effectiveTaskWorkItem,
+  effectiveTeamWorkItems,
   flattenTree,
   initialDraft,
   localTaskId,
@@ -22,19 +25,29 @@ import {
   proposedAgentCount,
   type RoleOption,
   removeAdded,
+  removeTeamWorkItem,
+  resolveWorkItemChip,
+  restoreTeamWorkItem,
   type SessionSummaryVM,
   setModel,
+  setTaskWorkItem,
   type TaskNodeVM,
   type TeamViewVM,
+  teamWorkItemEntries,
+  teamWorkItemsEdited,
   toggleRemoved,
   useRoleCatalog,
   useTeamList,
   useTeamView,
   useVendorModelSets,
+  useWorkItems,
+  type WorkItemSummaryVM,
 } from "../../data";
 import { AddAgent } from "./AddAgent";
 import type { CardFailureState } from "./inboxHelpers";
 import { ProposalNode } from "./ProposalNode";
+import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
+import { ProposalWorkItemPicker } from "./ProposalWorkItemPicker";
 import { teamFailureMessage } from "./proposalText";
 
 export interface ProposalCardProps {
@@ -98,6 +111,7 @@ interface FrameProps extends ProposalCardProps {
   readonly agentCount: number | null;
   readonly title?: string;
   readonly deadline?: string;
+  readonly headerExtra?: React.ReactNode;
   readonly footer?: React.ReactNode;
   readonly children?: React.ReactNode;
 }
@@ -113,6 +127,7 @@ function ProposalFrame({
   agentCount,
   title,
   deadline,
+  headerExtra,
   footer,
   children,
 }: FrameProps) {
@@ -142,10 +157,13 @@ function ProposalFrame({
         body={
           <div data-part="proposal-body" className="flex flex-col gap-lg">
             {title ? (
-              <div className="flex flex-wrap items-center gap-sm" data-part="proposal-header">
-                <span className="text-label text-fg">{title}</span>
-                {agentCount !== null ? <Badge variant="status" status="info">{`${agentCount} agent${agentCount === 1 ? "" : "s"}`}</Badge> : null}
-                {deadline ? <Badge>{`deadline ${deadline}`}</Badge> : null}
+              <div className="flex flex-col gap-sm" data-part="proposal-header">
+                <div className="flex flex-wrap items-center gap-sm">
+                  <span className="text-label text-fg">{title}</span>
+                  {agentCount !== null ? <Badge variant="status" status="info">{`${agentCount} agent${agentCount === 1 ? "" : "s"}`}</Badge> : null}
+                  {deadline ? <Badge>{`deadline ${deadline}`}</Badge> : null}
+                </div>
+                {headerExtra}
               </div>
             ) : null}
             {children}
@@ -175,6 +193,13 @@ function ProposalEditor(props: EditorProps) {
   }, [busy]);
 
   const catalog = useRoleCatalog(view.summary.workspaceId);
+  const workItemsRead = useWorkItems({ workspaceId: view.summary.workspaceId || undefined });
+  const workItemsList = workItemsRead.data ?? [];
+  const knownByKey = useMemo(() => {
+    const map = new Map<string, WorkItemSummaryVM>();
+    for (const w of workItemsList) map.set(w.key, w);
+    return map;
+  }, [workItemsList]);
   const vendors = useMemo(() => [...new Set(view.tasks.map((t) => t.vendor))], [view.tasks]);
   const modelsByVendor = useVendorModelSets(vendors);
   const catalogRoles = useMemo(() => (catalog ? new Set(catalog.map((r) => r.name)) : null), [catalog]);
@@ -192,9 +217,17 @@ function ProposalEditor(props: EditorProps) {
   const rows = useMemo(() => flattenTree(buildTree(view.tasks), new Set()), [view.tasks]);
   const primary = useMemo(() => primaryNodes(view, draft), [view, draft]);
   const noteProblem = noteError(note);
+  const teamWorkItemKeys = useMemo(() => effectiveTeamWorkItems(view, draft), [view, draft]);
+  const teamWorkItemSet = useMemo(() => new Set(teamWorkItemKeys), [teamWorkItemKeys]);
+  const teamWorkItemsChanged = useMemo(() => teamWorkItemsEdited(view, draft), [view, draft]);
+  const teamWorkItemList = useMemo(
+    () => teamWorkItemEntries(view, draft).map((entry) => ({ ...entry, chip: resolveWorkItemChip(entry.key, view, knownByKey) })),
+    [view, draft, knownByKey],
+  );
 
   const onModel = useCallback((role: string, model: string) => setDraft((d) => setModel(d, role, model)), []);
   const onToggle = useCallback((id: string) => setDraft((d) => toggleRemoved(d, id)), []);
+  const onWorkItem = useCallback((id: string, key: string) => setDraft((d) => setTaskWorkItem(view, d, id, key)), [view]);
 
   const decide = (choice: ProposalChoice) => {
     if (busy || submitted.current || locked || !edits.valid) return;
@@ -220,34 +253,73 @@ function ProposalEditor(props: EditorProps) {
     </div>
   );
 
+  const headerExtra = (
+    <div data-part="proposal-work-items" className="flex flex-wrap items-center gap-xs">
+      {teamWorkItemsChanged ? (
+        <Badge variant="status" status="info">
+          Edited
+        </Badge>
+      ) : null}
+      {teamWorkItemList.map(({ chip, removed }) => (
+        <ProposalWorkItemChip
+          key={chip.key}
+          chip={chip}
+          disabled={disabled}
+          removed={removed}
+          onRemove={removed ? undefined : () => setDraft((d) => removeTeamWorkItem(view, d, chip.key))}
+          onUndo={removed ? () => setDraft((d) => restoreTeamWorkItem(view, d, chip.key)) : undefined}
+        />
+      ))}
+      <ProposalWorkItemPicker
+        workspaceId={view.summary.workspaceId}
+        items={workItemsList}
+        excludeKeys={teamWorkItemSet}
+        mode="add"
+        label="Add work item"
+        disabled={disabled}
+        testId="team-add-work-item"
+        onSelectKey={(key) => setDraft((d) => addTeamWorkItem(view, d, key))}
+      />
+    </div>
+  );
+
   return (
     <ProposalFrame
       {...props}
       agentCount={proposedAgentCount(view, draft)}
       title={view.title || "Proposed team"}
       deadline={view.budget ? formatDeadline(view.budget.maxDurationSeconds) : undefined}
+      headerExtra={headerExtra}
       footer={footer}
     >
       {locked ? <Banner kind="warning" message="The vault is locked, so the proposal cannot be reviewed. Unlock the vault to continue." /> : null}
       {view.brief ? <p className="m-0 whitespace-pre-wrap text-body text-fg">{view.brief}</p> : null}
       <ul aria-label="Proposed agents" data-part="proposal-tree" className="m-0 flex list-none flex-col gap-sm p-0">
-        {rows.map((row) => (
-          <ProposalNode
-            key={row.node.taskId}
-            node={row.node}
-            depth={row.depth}
-            edited={nodeEdited(view, draft, row.node)}
-            removed={draft.removed.includes(localTaskId(view.summary.teamId, row.node.taskId))}
-            localId={localTaskId(view.summary.teamId, row.node.taskId)}
-            primary={primary.has(row.node.taskId)}
-            model={draft.models[row.node.catalogRole] ?? row.node.model}
-            modelOptions={optionsFor(row.node.taskId, modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor)), (o) => o.value)}
-            warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
-            disabled={disabled}
-            onModel={onModel}
-            onToggle={onToggle}
-          />
-        ))}
+        {rows.map((row) => {
+          const localId = localTaskId(view.summary.teamId, row.node.taskId);
+          const taskKey = effectiveTaskWorkItem(view, draft, localId);
+          return (
+            <ProposalNode
+              key={row.node.taskId}
+              node={row.node}
+              depth={row.depth}
+              edited={nodeEdited(view, draft, row.node)}
+              removed={draft.removed.includes(localId)}
+              localId={localId}
+              primary={primary.has(row.node.taskId)}
+              model={draft.models[row.node.catalogRole] ?? row.node.model}
+              modelOptions={optionsFor(row.node.taskId, modelOptionsFor(row.node, draft, catalog, modelsByVendor.get(row.node.vendor)), (o) => o.value)}
+              warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
+              workItemChip={taskKey ? resolveWorkItemChip(taskKey, view, knownByKey) : null}
+              workspaceId={view.summary.workspaceId}
+              workItems={workItemsList}
+              disabled={disabled}
+              onModel={onModel}
+              onToggle={onToggle}
+              onWorkItem={onWorkItem}
+            />
+          );
+        })}
       </ul>
       {draft.added.length > 0 ? (
         <ul aria-label="Added agents" className="m-0 flex list-none flex-col gap-xs p-0">

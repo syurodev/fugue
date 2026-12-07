@@ -273,6 +273,9 @@ func protoTeamView(v *app.TeamView) *tasksv1.TeamView {
 		DiffTruncated:    v.DiffTruncated,
 		TotalUsage:       protoUsage(&v.TotalUsage),
 	}
+	for i := range v.WorkItems {
+		out.WorkItems = append(out.WorkItems, protoTeamWorkItem(&v.WorkItems[i]))
+	}
 	for i := range v.EstimatedUsage {
 		e := &v.EstimatedUsage[i]
 		out.EstimatedUsage = append(out.EstimatedUsage, &tasksv1.AccountUsageEstimate{
@@ -350,6 +353,26 @@ func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 		FollowUpOf:     n.FollowUpOf,
 		FollowUpMode:   n.FollowUpMode,
 		FollowUpReason: n.FollowUpReason,
+		WorkItem:       protoTeamWorkItemOf(n.WorkItem),
+	}
+}
+
+// protoTeamWorkItemOf maps a task's named work item; nil for none.
+func protoTeamWorkItemOf(v *app.TeamWorkItemView) *tasksv1.TeamWorkItem {
+	if v == nil {
+		return nil
+	}
+	return protoTeamWorkItem(v)
+}
+
+// protoTeamWorkItem maps one TH-12 chip view onto the wire.
+func protoTeamWorkItem(v *app.TeamWorkItemView) *tasksv1.TeamWorkItem {
+	return &tasksv1.TeamWorkItem{
+		Key:            v.Key,
+		Kind:           workItemKindToProto(v.Kind),
+		StatusCategory: workItemStatusCategoryToProto(v.StatusCategory),
+		Title:          v.Title,
+		UnknownProject: v.UnknownProject,
 	}
 }
 

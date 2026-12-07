@@ -3,11 +3,25 @@
 // payloads cross a process boundary: every field is checked, never cast.
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ChannelLine, TaskNode, TeamSummary, TeamView, UsageMetrics } from "../../gen/fugue/tasks/v1/tasks_pb";
+import type { ChannelLine, TaskNode, TeamSummary, TeamView, TeamWorkItem, UsageMetrics } from "../../gen/fugue/tasks/v1/tasks_pb";
+import { WorkItemKind } from "../../gen/fugue/workitems/v1/workitems_pb";
 import { publicCodeOf } from "../rpc/errorDetails";
-import { type ChannelLineVM, type TaskNodeVM, TeamFailure, type TeamSummaryVM, type TeamViewVM, type UsageVM } from "./teamTypes";
+import { type ChannelLineVM, type TaskNodeVM, TeamFailure, type TeamSummaryVM, type TeamViewVM, type UsageVM, type WorkItemChipVM } from "./teamTypes";
+import { statusCategoryFromProto } from "./workitemsMappers";
 
 const tsMs = (t: { readonly seconds: bigint; readonly nanos: number } | undefined): number => (t ? Number(t.seconds) * 1000 + Math.floor(t.nanos / 1e6) : 0);
+
+/** One TH-12 chip of a team read; null when the message is absent or keyless. */
+export function workItemChipFromProto(w: TeamWorkItem | undefined): WorkItemChipVM | null {
+  if (!w || w.key === "") return null;
+  return {
+    key: w.key,
+    kind: w.kind === WorkItemKind.JIRA ? "jira" : w.kind === WorkItemKind.LOCAL ? "local" : "",
+    statusCategory: statusCategoryFromProto(w.statusCategory),
+    title: w.title,
+    unknownProject: w.unknownProject,
+  };
+}
 
 export function summaryFromProto(s: TeamSummary): TeamSummaryVM {
   return {
@@ -65,6 +79,7 @@ export function taskFromProto(n: TaskNode): TaskNodeVM {
     endedAtMs: tsMs(n.endedAt),
     toolSpans: n.toolSpans.map((s) => ({ name: s.name, kind: s.kind, startedAtMs: tsMs(s.startedAt), durationMs: Number(s.durationMs), status: s.status })),
     toolCallCount: n.toolCallCount,
+    workItem: workItemChipFromProto(n.workItem),
   };
 }
 
@@ -94,6 +109,7 @@ export function viewFromProto(v: TeamView): TeamViewVM {
     diffText: v.diffText,
     diffTruncated: v.diffTruncated,
     totalUsage: usageFromProto(v.totalUsage),
+    workItems: v.workItems.map(workItemChipFromProto).filter((w): w is WorkItemChipVM => w !== null),
   };
 }
 

@@ -7,6 +7,7 @@
 package tasksv1
 
 import (
+	v1 "github.com/syurodev/fugue/pkg/pb/fugue/workitems/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -997,6 +998,87 @@ func (x *AccountUsageEstimate) GetCurrency() string {
 	return ""
 }
 
+// TeamWorkItem is a work item a team proposal named for the team or for one
+// task (task-hub TH-12): the normalized key plus the snapshot data a chip
+// shows when an item exists. title stays empty while the vault is locked or
+// no snapshot exists; unknown_project marks a Jira key whose project is not
+// known, which the proposal card warns about.
+type TeamWorkItem struct {
+	state          protoimpl.MessageState    `protogen:"open.v1"`
+	Key            string                    `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Kind           v1.WorkItemKind           `protobuf:"varint,2,opt,name=kind,proto3,enum=fugue.workitems.v1.WorkItemKind" json:"kind,omitempty"`
+	StatusCategory v1.WorkItemStatusCategory `protobuf:"varint,3,opt,name=status_category,json=statusCategory,proto3,enum=fugue.workitems.v1.WorkItemStatusCategory" json:"status_category,omitempty"`
+	Title          string                    `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	UnknownProject bool                      `protobuf:"varint,5,opt,name=unknown_project,json=unknownProject,proto3" json:"unknown_project,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TeamWorkItem) Reset() {
+	*x = TeamWorkItem{}
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TeamWorkItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TeamWorkItem) ProtoMessage() {}
+
+func (x *TeamWorkItem) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TeamWorkItem.ProtoReflect.Descriptor instead.
+func (*TeamWorkItem) Descriptor() ([]byte, []int) {
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *TeamWorkItem) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *TeamWorkItem) GetKind() v1.WorkItemKind {
+	if x != nil {
+		return x.Kind
+	}
+	return v1.WorkItemKind(0)
+}
+
+func (x *TeamWorkItem) GetStatusCategory() v1.WorkItemStatusCategory {
+	if x != nil {
+		return x.StatusCategory
+	}
+	return v1.WorkItemStatusCategory(0)
+}
+
+func (x *TeamWorkItem) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TeamWorkItem) GetUnknownProject() bool {
+	if x != nil {
+		return x.UnknownProject
+	}
+	return false
+}
+
 // TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
 // sealed fields (goal, write_scope, name) are omitted.
 type TaskNode struct {
@@ -1035,13 +1117,16 @@ type TaskNode struct {
 	FollowUpOf     string `protobuf:"bytes,25,opt,name=follow_up_of,json=followUpOf,proto3" json:"follow_up_of,omitempty"`
 	FollowUpMode   string `protobuf:"bytes,26,opt,name=follow_up_mode,json=followUpMode,proto3" json:"follow_up_mode,omitempty"`
 	FollowUpReason string `protobuf:"bytes,27,opt,name=follow_up_reason,json=followUpReason,proto3" json:"follow_up_reason,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// work_item is the item the proposal named for this task (TH-12), read from
+	// its sealed spec; absent when the task names none.
+	WorkItem      *TeamWorkItem `protobuf:"bytes,28,opt,name=work_item,json=workItem,proto3" json:"work_item,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskNode) Reset() {
 	*x = TaskNode{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1138,7 @@ func (x *TaskNode) String() string {
 func (*TaskNode) ProtoMessage() {}
 
 func (x *TaskNode) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[13]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1151,7 @@ func (x *TaskNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskNode.ProtoReflect.Descriptor instead.
 func (*TaskNode) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{13}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TaskNode) GetTaskId() string {
@@ -1258,6 +1343,13 @@ func (x *TaskNode) GetFollowUpReason() string {
 	return ""
 }
 
+func (x *TaskNode) GetWorkItem() *TeamWorkItem {
+	if x != nil {
+		return x.WorkItem
+	}
+	return nil
+}
+
 // TeamView is the full read model of one team (§5.3). When vault_locked is
 // true, sealed content (title, brief, goal, write_scope, diff_text) is omitted.
 type TeamView struct {
@@ -1273,13 +1365,17 @@ type TeamView struct {
 	DiffTruncated    bool                    `protobuf:"varint,9,opt,name=diff_truncated,json=diffTruncated,proto3" json:"diff_truncated,omitempty"`
 	EstimatedUsage   []*AccountUsageEstimate `protobuf:"bytes,10,rep,name=estimated_usage,json=estimatedUsage,proto3" json:"estimated_usage,omitempty"`
 	TotalUsage       *UsageMetrics           `protobuf:"bytes,11,opt,name=total_usage,json=totalUsage,proto3" json:"total_usage,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// work_items are the items the proposal named for the team as a whole
+	// (TH-12); empty for active teams, whose items are links in the work item
+	// store instead.
+	WorkItems     []*TeamWorkItem `protobuf:"bytes,12,rep,name=work_items,json=workItems,proto3" json:"work_items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TeamView) Reset() {
 	*x = TeamView{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1291,7 +1387,7 @@ func (x *TeamView) String() string {
 func (*TeamView) ProtoMessage() {}
 
 func (x *TeamView) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[14]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1304,7 +1400,7 @@ func (x *TeamView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TeamView.ProtoReflect.Descriptor instead.
 func (*TeamView) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{14}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TeamView) GetSummary() *TeamSummary {
@@ -1384,6 +1480,13 @@ func (x *TeamView) GetTotalUsage() *UsageMetrics {
 	return nil
 }
 
+func (x *TeamView) GetWorkItems() []*TeamWorkItem {
+	if x != nil {
+		return x.WorkItems
+	}
+	return nil
+}
+
 type ListTeamsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
@@ -1394,7 +1497,7 @@ type ListTeamsRequest struct {
 
 func (x *ListTeamsRequest) Reset() {
 	*x = ListTeamsRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1406,7 +1509,7 @@ func (x *ListTeamsRequest) String() string {
 func (*ListTeamsRequest) ProtoMessage() {}
 
 func (x *ListTeamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[15]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1419,7 +1522,7 @@ func (x *ListTeamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTeamsRequest.ProtoReflect.Descriptor instead.
 func (*ListTeamsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{15}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListTeamsRequest) GetWorkspaceId() string {
@@ -1445,7 +1548,7 @@ type ListTeamsResponse struct {
 
 func (x *ListTeamsResponse) Reset() {
 	*x = ListTeamsResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1457,7 +1560,7 @@ func (x *ListTeamsResponse) String() string {
 func (*ListTeamsResponse) ProtoMessage() {}
 
 func (x *ListTeamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[16]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1470,7 +1573,7 @@ func (x *ListTeamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTeamsResponse.ProtoReflect.Descriptor instead.
 func (*ListTeamsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{16}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListTeamsResponse) GetTeams() []*TeamSummary {
@@ -1490,7 +1593,7 @@ type GetTeamRequest struct {
 
 func (x *GetTeamRequest) Reset() {
 	*x = GetTeamRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[17]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1502,7 +1605,7 @@ func (x *GetTeamRequest) String() string {
 func (*GetTeamRequest) ProtoMessage() {}
 
 func (x *GetTeamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[17]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1515,7 +1618,7 @@ func (x *GetTeamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTeamRequest.ProtoReflect.Descriptor instead.
 func (*GetTeamRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{17}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetTeamRequest) GetTeamId() string {
@@ -1541,7 +1644,7 @@ type GetTeamResponse struct {
 
 func (x *GetTeamResponse) Reset() {
 	*x = GetTeamResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[18]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1553,7 +1656,7 @@ func (x *GetTeamResponse) String() string {
 func (*GetTeamResponse) ProtoMessage() {}
 
 func (x *GetTeamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[18]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1566,7 +1669,7 @@ func (x *GetTeamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTeamResponse.ProtoReflect.Descriptor instead.
 func (*GetTeamResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{18}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetTeamResponse) GetTeam() *TeamView {
@@ -1589,7 +1692,7 @@ type RecoverTaskRequest struct {
 
 func (x *RecoverTaskRequest) Reset() {
 	*x = RecoverTaskRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[19]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1601,7 +1704,7 @@ func (x *RecoverTaskRequest) String() string {
 func (*RecoverTaskRequest) ProtoMessage() {}
 
 func (x *RecoverTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[19]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1614,7 +1717,7 @@ func (x *RecoverTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverTaskRequest.ProtoReflect.Descriptor instead.
 func (*RecoverTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{19}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RecoverTaskRequest) GetCommandId() string {
@@ -1661,7 +1764,7 @@ type RecoverTaskResponse struct {
 
 func (x *RecoverTaskResponse) Reset() {
 	*x = RecoverTaskResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[20]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1673,7 +1776,7 @@ func (x *RecoverTaskResponse) String() string {
 func (*RecoverTaskResponse) ProtoMessage() {}
 
 func (x *RecoverTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[20]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1686,7 +1789,7 @@ func (x *RecoverTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverTaskResponse.ProtoReflect.Descriptor instead.
 func (*RecoverTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{20}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RecoverTaskResponse) GetTask() *TaskNode {
@@ -1713,7 +1816,7 @@ type FollowUpTaskRequest struct {
 
 func (x *FollowUpTaskRequest) Reset() {
 	*x = FollowUpTaskRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[21]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1725,7 +1828,7 @@ func (x *FollowUpTaskRequest) String() string {
 func (*FollowUpTaskRequest) ProtoMessage() {}
 
 func (x *FollowUpTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[21]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1738,7 +1841,7 @@ func (x *FollowUpTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowUpTaskRequest.ProtoReflect.Descriptor instead.
 func (*FollowUpTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{21}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *FollowUpTaskRequest) GetCommandId() string {
@@ -1797,7 +1900,7 @@ type FollowUpTaskResponse struct {
 
 func (x *FollowUpTaskResponse) Reset() {
 	*x = FollowUpTaskResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[22]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1809,7 +1912,7 @@ func (x *FollowUpTaskResponse) String() string {
 func (*FollowUpTaskResponse) ProtoMessage() {}
 
 func (x *FollowUpTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[22]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1822,7 +1925,7 @@ func (x *FollowUpTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowUpTaskResponse.ProtoReflect.Descriptor instead.
 func (*FollowUpTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{22}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *FollowUpTaskResponse) GetTask() *TaskNode {
@@ -1865,7 +1968,7 @@ type StopTaskRequest struct {
 
 func (x *StopTaskRequest) Reset() {
 	*x = StopTaskRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[23]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1877,7 +1980,7 @@ func (x *StopTaskRequest) String() string {
 func (*StopTaskRequest) ProtoMessage() {}
 
 func (x *StopTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[23]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1890,7 +1993,7 @@ func (x *StopTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopTaskRequest.ProtoReflect.Descriptor instead.
 func (*StopTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{23}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *StopTaskRequest) GetCommandId() string {
@@ -1938,7 +2041,7 @@ type StopTaskResponse struct {
 
 func (x *StopTaskResponse) Reset() {
 	*x = StopTaskResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[24]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +2053,7 @@ func (x *StopTaskResponse) String() string {
 func (*StopTaskResponse) ProtoMessage() {}
 
 func (x *StopTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[24]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +2066,7 @@ func (x *StopTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopTaskResponse.ProtoReflect.Descriptor instead.
 func (*StopTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{24}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *StopTaskResponse) GetTask() *TaskNode {
@@ -1991,7 +2094,7 @@ type RestartTaskRequest struct {
 
 func (x *RestartTaskRequest) Reset() {
 	*x = RestartTaskRequest{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[25]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2003,7 +2106,7 @@ func (x *RestartTaskRequest) String() string {
 func (*RestartTaskRequest) ProtoMessage() {}
 
 func (x *RestartTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[25]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2016,7 +2119,7 @@ func (x *RestartTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartTaskRequest.ProtoReflect.Descriptor instead.
 func (*RestartTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{25}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RestartTaskRequest) GetCommandId() string {
@@ -2064,7 +2167,7 @@ type RestartTaskResponse struct {
 
 func (x *RestartTaskResponse) Reset() {
 	*x = RestartTaskResponse{}
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[26]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2076,7 +2179,7 @@ func (x *RestartTaskResponse) String() string {
 func (*RestartTaskResponse) ProtoMessage() {}
 
 func (x *RestartTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[26]
+	mi := &file_fugue_tasks_v1_tasks_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2089,7 +2192,7 @@ func (x *RestartTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartTaskResponse.ProtoReflect.Descriptor instead.
 func (*RestartTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{26}
+	return file_fugue_tasks_v1_tasks_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RestartTaskResponse) GetTask() *TaskNode {
@@ -2103,7 +2206,7 @@ var File_fugue_tasks_v1_tasks_proto protoreflect.FileDescriptor
 
 const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\n" +
-	"\x1afugue/tasks/v1/tasks.proto\x12\x0efugue.tasks.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf2\x02\n" +
+	"\x1afugue/tasks/v1/tasks.proto\x12\x0efugue.tasks.v1\x1a\"fugue/workitems/v1/workitems.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf2\x02\n" +
 	"\vChannelLine\x12\x1f\n" +
 	"\vchannel_seq\x18\x01 \x01(\x03R\n" +
 	"channelSeq\x12\x12\n" +
@@ -2196,7 +2299,13 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\n" +
 	"near_quota\x18\x04 \x01(\bR\tnearQuota\x120\n" +
 	"\x14estimated_cost_minor\x18\x05 \x01(\x03R\x12estimatedCostMinor\x12\x1a\n" +
-	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\xc8\a\n" +
+	"\bcurrency\x18\x06 \x01(\tR\bcurrency\"\xea\x01\n" +
+	"\fTeamWorkItem\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
+	"\x04kind\x18\x02 \x01(\x0e2 .fugue.workitems.v1.WorkItemKindR\x04kind\x12S\n" +
+	"\x0fstatus_category\x18\x03 \x01(\x0e2*.fugue.workitems.v1.WorkItemStatusCategoryR\x0estatusCategory\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12'\n" +
+	"\x0funknown_project\x18\x05 \x01(\bR\x0eunknownProject\"\x83\b\n" +
 	"\bTaskNode\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\x19\n" +
@@ -2233,7 +2342,8 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\ffollow_up_of\x18\x19 \x01(\tR\n" +
 	"followUpOf\x12$\n" +
 	"\x0efollow_up_mode\x18\x1a \x01(\tR\ffollowUpMode\x12(\n" +
-	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\"\xf4\x03\n" +
+	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\x129\n" +
+	"\twork_item\x18\x1c \x01(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\bworkItem\"\xb1\x04\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +
@@ -2247,7 +2357,9 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x0festimated_usage\x18\n" +
 	" \x03(\v2$.fugue.tasks.v1.AccountUsageEstimateR\x0eestimatedUsage\x12=\n" +
 	"\vtotal_usage\x18\v \x01(\v2\x1c.fugue.tasks.v1.UsageMetricsR\n" +
-	"totalUsage\"T\n" +
+	"totalUsage\x12;\n" +
+	"\n" +
+	"work_items\x18\f \x03(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\tworkItems\"T\n" +
 	"\x10ListTeamsRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
 	"\n" +
@@ -2325,7 +2437,7 @@ func file_fugue_tasks_v1_tasks_proto_rawDescGZIP() []byte {
 	return file_fugue_tasks_v1_tasks_proto_rawDescData
 }
 
-var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
 	(*ChannelLine)(nil),                // 0: fugue.tasks.v1.ChannelLine
 	(*PageChannelRequest)(nil),         // 1: fugue.tasks.v1.PageChannelRequest
@@ -2340,68 +2452,75 @@ var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
 	(*ToolUsage)(nil),                  // 10: fugue.tasks.v1.ToolUsage
 	(*ToolSpan)(nil),                   // 11: fugue.tasks.v1.ToolSpan
 	(*AccountUsageEstimate)(nil),       // 12: fugue.tasks.v1.AccountUsageEstimate
-	(*TaskNode)(nil),                   // 13: fugue.tasks.v1.TaskNode
-	(*TeamView)(nil),                   // 14: fugue.tasks.v1.TeamView
-	(*ListTeamsRequest)(nil),           // 15: fugue.tasks.v1.ListTeamsRequest
-	(*ListTeamsResponse)(nil),          // 16: fugue.tasks.v1.ListTeamsResponse
-	(*GetTeamRequest)(nil),             // 17: fugue.tasks.v1.GetTeamRequest
-	(*GetTeamResponse)(nil),            // 18: fugue.tasks.v1.GetTeamResponse
-	(*RecoverTaskRequest)(nil),         // 19: fugue.tasks.v1.RecoverTaskRequest
-	(*RecoverTaskResponse)(nil),        // 20: fugue.tasks.v1.RecoverTaskResponse
-	(*FollowUpTaskRequest)(nil),        // 21: fugue.tasks.v1.FollowUpTaskRequest
-	(*FollowUpTaskResponse)(nil),       // 22: fugue.tasks.v1.FollowUpTaskResponse
-	(*StopTaskRequest)(nil),            // 23: fugue.tasks.v1.StopTaskRequest
-	(*StopTaskResponse)(nil),           // 24: fugue.tasks.v1.StopTaskResponse
-	(*RestartTaskRequest)(nil),         // 25: fugue.tasks.v1.RestartTaskRequest
-	(*RestartTaskResponse)(nil),        // 26: fugue.tasks.v1.RestartTaskResponse
-	(*timestamppb.Timestamp)(nil),      // 27: google.protobuf.Timestamp
+	(*TeamWorkItem)(nil),               // 13: fugue.tasks.v1.TeamWorkItem
+	(*TaskNode)(nil),                   // 14: fugue.tasks.v1.TaskNode
+	(*TeamView)(nil),                   // 15: fugue.tasks.v1.TeamView
+	(*ListTeamsRequest)(nil),           // 16: fugue.tasks.v1.ListTeamsRequest
+	(*ListTeamsResponse)(nil),          // 17: fugue.tasks.v1.ListTeamsResponse
+	(*GetTeamRequest)(nil),             // 18: fugue.tasks.v1.GetTeamRequest
+	(*GetTeamResponse)(nil),            // 19: fugue.tasks.v1.GetTeamResponse
+	(*RecoverTaskRequest)(nil),         // 20: fugue.tasks.v1.RecoverTaskRequest
+	(*RecoverTaskResponse)(nil),        // 21: fugue.tasks.v1.RecoverTaskResponse
+	(*FollowUpTaskRequest)(nil),        // 22: fugue.tasks.v1.FollowUpTaskRequest
+	(*FollowUpTaskResponse)(nil),       // 23: fugue.tasks.v1.FollowUpTaskResponse
+	(*StopTaskRequest)(nil),            // 24: fugue.tasks.v1.StopTaskRequest
+	(*StopTaskResponse)(nil),           // 25: fugue.tasks.v1.StopTaskResponse
+	(*RestartTaskRequest)(nil),         // 26: fugue.tasks.v1.RestartTaskRequest
+	(*RestartTaskResponse)(nil),        // 27: fugue.tasks.v1.RestartTaskResponse
+	(*timestamppb.Timestamp)(nil),      // 28: google.protobuf.Timestamp
+	(v1.WorkItemKind)(0),               // 29: fugue.workitems.v1.WorkItemKind
+	(v1.WorkItemStatusCategory)(0),     // 30: fugue.workitems.v1.WorkItemStatusCategory
 }
 var file_fugue_tasks_v1_tasks_proto_depIdxs = []int32{
-	27, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
+	28, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: fugue.tasks.v1.PageChannelResponse.lines:type_name -> fugue.tasks.v1.ChannelLine
-	27, // 2: fugue.tasks.v1.TeamSummary.created_at:type_name -> google.protobuf.Timestamp
-	27, // 3: fugue.tasks.v1.TeamSummary.updated_at:type_name -> google.protobuf.Timestamp
-	27, // 4: fugue.tasks.v1.TeamSummary.ended_at:type_name -> google.protobuf.Timestamp
-	27, // 5: fugue.tasks.v1.ToolSpan.started_at:type_name -> google.protobuf.Timestamp
-	9,  // 6: fugue.tasks.v1.TaskNode.usage:type_name -> fugue.tasks.v1.UsageMetrics
-	10, // 7: fugue.tasks.v1.TaskNode.tools:type_name -> fugue.tasks.v1.ToolUsage
-	27, // 8: fugue.tasks.v1.TaskNode.started_at:type_name -> google.protobuf.Timestamp
-	27, // 9: fugue.tasks.v1.TaskNode.ended_at:type_name -> google.protobuf.Timestamp
-	11, // 10: fugue.tasks.v1.TaskNode.tool_spans:type_name -> fugue.tasks.v1.ToolSpan
-	7,  // 11: fugue.tasks.v1.TeamView.summary:type_name -> fugue.tasks.v1.TeamSummary
-	8,  // 12: fugue.tasks.v1.TeamView.budget:type_name -> fugue.tasks.v1.TeamBudget
-	13, // 13: fugue.tasks.v1.TeamView.tasks:type_name -> fugue.tasks.v1.TaskNode
-	12, // 14: fugue.tasks.v1.TeamView.estimated_usage:type_name -> fugue.tasks.v1.AccountUsageEstimate
-	9,  // 15: fugue.tasks.v1.TeamView.total_usage:type_name -> fugue.tasks.v1.UsageMetrics
-	7,  // 16: fugue.tasks.v1.ListTeamsResponse.teams:type_name -> fugue.tasks.v1.TeamSummary
-	14, // 17: fugue.tasks.v1.GetTeamResponse.team:type_name -> fugue.tasks.v1.TeamView
-	13, // 18: fugue.tasks.v1.RecoverTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
-	13, // 19: fugue.tasks.v1.FollowUpTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
-	13, // 20: fugue.tasks.v1.StopTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
-	13, // 21: fugue.tasks.v1.RestartTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
-	1,  // 22: fugue.tasks.v1.TaskService.PageChannel:input_type -> fugue.tasks.v1.PageChannelRequest
-	3,  // 23: fugue.tasks.v1.TaskService.PostChannelMessage:input_type -> fugue.tasks.v1.PostChannelMessageRequest
-	5,  // 24: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
-	15, // 25: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
-	17, // 26: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
-	19, // 27: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
-	21, // 28: fugue.tasks.v1.TaskService.FollowUpTask:input_type -> fugue.tasks.v1.FollowUpTaskRequest
-	23, // 29: fugue.tasks.v1.TaskService.StopTask:input_type -> fugue.tasks.v1.StopTaskRequest
-	25, // 30: fugue.tasks.v1.TaskService.RestartTask:input_type -> fugue.tasks.v1.RestartTaskRequest
-	2,  // 31: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
-	4,  // 32: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
-	6,  // 33: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
-	16, // 34: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
-	18, // 35: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
-	20, // 36: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
-	22, // 37: fugue.tasks.v1.TaskService.FollowUpTask:output_type -> fugue.tasks.v1.FollowUpTaskResponse
-	24, // 38: fugue.tasks.v1.TaskService.StopTask:output_type -> fugue.tasks.v1.StopTaskResponse
-	26, // 39: fugue.tasks.v1.TaskService.RestartTask:output_type -> fugue.tasks.v1.RestartTaskResponse
-	31, // [31:40] is the sub-list for method output_type
-	22, // [22:31] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	28, // 2: fugue.tasks.v1.TeamSummary.created_at:type_name -> google.protobuf.Timestamp
+	28, // 3: fugue.tasks.v1.TeamSummary.updated_at:type_name -> google.protobuf.Timestamp
+	28, // 4: fugue.tasks.v1.TeamSummary.ended_at:type_name -> google.protobuf.Timestamp
+	28, // 5: fugue.tasks.v1.ToolSpan.started_at:type_name -> google.protobuf.Timestamp
+	29, // 6: fugue.tasks.v1.TeamWorkItem.kind:type_name -> fugue.workitems.v1.WorkItemKind
+	30, // 7: fugue.tasks.v1.TeamWorkItem.status_category:type_name -> fugue.workitems.v1.WorkItemStatusCategory
+	9,  // 8: fugue.tasks.v1.TaskNode.usage:type_name -> fugue.tasks.v1.UsageMetrics
+	10, // 9: fugue.tasks.v1.TaskNode.tools:type_name -> fugue.tasks.v1.ToolUsage
+	28, // 10: fugue.tasks.v1.TaskNode.started_at:type_name -> google.protobuf.Timestamp
+	28, // 11: fugue.tasks.v1.TaskNode.ended_at:type_name -> google.protobuf.Timestamp
+	11, // 12: fugue.tasks.v1.TaskNode.tool_spans:type_name -> fugue.tasks.v1.ToolSpan
+	13, // 13: fugue.tasks.v1.TaskNode.work_item:type_name -> fugue.tasks.v1.TeamWorkItem
+	7,  // 14: fugue.tasks.v1.TeamView.summary:type_name -> fugue.tasks.v1.TeamSummary
+	8,  // 15: fugue.tasks.v1.TeamView.budget:type_name -> fugue.tasks.v1.TeamBudget
+	14, // 16: fugue.tasks.v1.TeamView.tasks:type_name -> fugue.tasks.v1.TaskNode
+	12, // 17: fugue.tasks.v1.TeamView.estimated_usage:type_name -> fugue.tasks.v1.AccountUsageEstimate
+	9,  // 18: fugue.tasks.v1.TeamView.total_usage:type_name -> fugue.tasks.v1.UsageMetrics
+	13, // 19: fugue.tasks.v1.TeamView.work_items:type_name -> fugue.tasks.v1.TeamWorkItem
+	7,  // 20: fugue.tasks.v1.ListTeamsResponse.teams:type_name -> fugue.tasks.v1.TeamSummary
+	15, // 21: fugue.tasks.v1.GetTeamResponse.team:type_name -> fugue.tasks.v1.TeamView
+	14, // 22: fugue.tasks.v1.RecoverTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
+	14, // 23: fugue.tasks.v1.FollowUpTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
+	14, // 24: fugue.tasks.v1.StopTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
+	14, // 25: fugue.tasks.v1.RestartTaskResponse.task:type_name -> fugue.tasks.v1.TaskNode
+	1,  // 26: fugue.tasks.v1.TaskService.PageChannel:input_type -> fugue.tasks.v1.PageChannelRequest
+	3,  // 27: fugue.tasks.v1.TaskService.PostChannelMessage:input_type -> fugue.tasks.v1.PostChannelMessageRequest
+	5,  // 28: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
+	16, // 29: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
+	18, // 30: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
+	20, // 31: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
+	22, // 32: fugue.tasks.v1.TaskService.FollowUpTask:input_type -> fugue.tasks.v1.FollowUpTaskRequest
+	24, // 33: fugue.tasks.v1.TaskService.StopTask:input_type -> fugue.tasks.v1.StopTaskRequest
+	26, // 34: fugue.tasks.v1.TaskService.RestartTask:input_type -> fugue.tasks.v1.RestartTaskRequest
+	2,  // 35: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
+	4,  // 36: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
+	6,  // 37: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
+	17, // 38: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
+	19, // 39: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
+	21, // 40: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
+	23, // 41: fugue.tasks.v1.TaskService.FollowUpTask:output_type -> fugue.tasks.v1.FollowUpTaskResponse
+	25, // 42: fugue.tasks.v1.TaskService.StopTask:output_type -> fugue.tasks.v1.StopTaskResponse
+	27, // 43: fugue.tasks.v1.TaskService.RestartTask:output_type -> fugue.tasks.v1.RestartTaskResponse
+	35, // [35:44] is the sub-list for method output_type
+	26, // [26:35] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_fugue_tasks_v1_tasks_proto_init() }
@@ -2415,7 +2534,7 @@ func file_fugue_tasks_v1_tasks_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_tasks_v1_tasks_proto_rawDesc), len(file_fugue_tasks_v1_tasks_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   27,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

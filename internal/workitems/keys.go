@@ -26,10 +26,11 @@ type KeyMatch struct {
 }
 
 var (
-	keyPrefixRegexp = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,5}$`)
-	jiraKeyExact    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$`)
-	jiraKeySearch   = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}`)
-	browseURLSearch = regexp.MustCompile(`https://([A-Za-z0-9.-]+)/browse/([A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6})`)
+	keyPrefixRegexp     = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,5}$`)
+	localKeyNumberRegex = regexp.MustCompile(`^[1-9][0-9]{0,6}$`)
+	jiraKeyExact        = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$`)
+	jiraKeySearch       = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}`)
+	browseURLSearch     = regexp.MustCompile(`https://([A-Za-z0-9.-]+)/browse/([A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6})`)
 )
 
 // ValidateKeyPrefix checks that prefix matches [A-Z][A-Z0-9]{0,5}.
@@ -46,6 +47,31 @@ func ValidateJiraKey(key string) error {
 		return errInvalidKey("jira key must match [A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}")
 	}
 	return nil
+}
+
+// ValidateLocalKey checks that key has the form <prefix>-<N>, where prefix
+// satisfies ValidateKeyPrefix (1–6 characters, e.g. "F" or "WRK") and N is a
+// positive integer without leading zeroes.
+func ValidateLocalKey(key string) error {
+	idx := strings.LastIndexByte(key, '-')
+	if idx <= 0 || idx == len(key)-1 {
+		return errInvalidKey("local work item key must be <PREFIX>-<N>")
+	}
+	if err := ValidateKeyPrefix(key[:idx]); err != nil {
+		return err
+	}
+	if !localKeyNumberRegex.MatchString(key[idx+1:]) {
+		return errInvalidKey("local work item key number must be a positive integer without leading zeroes")
+	}
+	return nil
+}
+
+// ValidateItemKey accepts either a Jira key or a local work item board key.
+func ValidateItemKey(key string) error {
+	if ValidateJiraKey(key) == nil || ValidateLocalKey(key) == nil {
+		return nil
+	}
+	return errInvalidKey("work item key must be a valid Jira key or local item key")
 }
 
 // DefaultKeyPrefix derives the default uppercase initials prefix (at most 6

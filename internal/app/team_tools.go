@@ -11,12 +11,19 @@ import (
 )
 
 // teamProposeInputSchema is the JSON Schema of fugue_team_propose shown to
-// the vendor. Bounds mirror the teams package input bounds (§5.3).
+// the vendor. Bounds mirror the teams package input bounds (§5.3). The
+// work item fields (TH-12) are optional link declarations: a Jira key, a
+// Jira browse URL, or a local item key; at most one work_item per task.
 const teamProposeInputSchema = `{
   "type": "object",
   "properties": {
     "title": {"type": "string", "maxLength": 512},
     "brief": {"type": "string", "maxLength": 16384},
+    "work_items": {
+      "type": "array", "maxItems": 16,
+      "items": {"type": "string", "minLength": 1, "maxLength": 128},
+      "description": "Work items this team works, as Jira keys (PROJ-123), Jira browse URLs, or local item keys. Nothing links until the user approves the proposal."
+    },
     "roles": {
       "type": "array", "maxItems": 24,
       "items": {
@@ -47,6 +54,7 @@ const teamProposeInputSchema = `{
           "deliverable": {"type": "string", "enum": ["diff", "report", "both"]},
           "depends_on": {"type": "array", "items": {"type": "string"}},
           "checks": {"type": "array", "items": {"type": "string"}},
+          "work_item": {"type": "string", "maxLength": 128, "description": "The work item this task works, as a Jira key (PROJ-123), a Jira browse URL, or a local item key. At most one per task."},
           "profile": {
             "type": "object",
             "properties": {

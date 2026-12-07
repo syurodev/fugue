@@ -86,7 +86,7 @@ func (s *TasksService) readRecoveredTaskNode(ctx context.Context, teamID, taskID
 		return TaskNodeView{}, boundaryError("read task channel sequences", err)
 	}
 	roleProfiles, _ := s.loadProposalContent(ctx, &TeamView{}, teamID)
-	node, _ := s.buildTaskNode(ctx, teamID, task, lastSeqs, roleProfiles, false)
+	node, _ := s.buildTaskNode(ctx, teamID, task, lastSeqs, roleProfiles, false, nil)
 	return node, nil
 }
 

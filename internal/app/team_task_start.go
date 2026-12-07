@@ -109,6 +109,7 @@ func (d *teamDispatcher) startLaunchedChild(ctx context.Context, rec *vendorstor
 		d.removeWorktree(ctx, launch, task.TaskID)
 		return true, d.failTaskInState(ctx, rec.TeamID, task.TaskID, vendorstore.TaskStateStarting, launch.req.SessionID, failSessionStart)
 	}
+	d.linkTaskSessionItem(ctx, rec, task.TaskID, launch.req.SessionID)
 	return d.sendTaskIntro(ctx, rec.TeamID, task, launch)
 }
 

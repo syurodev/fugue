@@ -297,6 +297,12 @@ func (s *TeamProposalService) approvePlan(ctx context.Context, rec *vendorstore.
 	}); err != nil {
 		return boundaryError("apply the decision", err)
 	}
+	// The TH-12 links apply now, from the plan the user decided on: removed
+	// items never link, edited lists decide (§5.3). Best-effort: the durable
+	// decision is authoritative, a skipped key is logged and moves on.
+	if s.items != nil {
+		s.items.applyTeamPlanLinks(ctx, rec.WorkspaceID, rec.TeamID, plan)
+	}
 	if s.onTimerArmed != nil && len(armTimers) > 0 {
 		s.onTimerArmed()
 	}
@@ -324,6 +330,9 @@ func (s *TeamProposalService) applyEditSet(editsText string, input *teams.Propos
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)
 	}
+	if err := validateEditedWorkItemKeys(edited); err != nil {
+		return nil, err
+	}
 	if _, err := teams.ValidateProposal(edited, catalogRoles(eff)); err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edited plan does not satisfy the team rules", err)
 	}
@@ -334,6 +343,21 @@ func (s *TeamProposalService) applyEditSet(editsText string, input *teams.Propos
 		return nil, err
 	}
 	return edited, nil
+}
+
+// validateEditedWorkItemKeys re-checks the TH-12 keys of an edited plan: the
+// card answers with normalized keys, so a URL (or any non-key) in the edit
+// document is refused invalid_argument and the card stays answerable.
+func validateEditedWorkItemKeys(edited *teams.ProposalInput) error {
+	if err := validateNormalizedWorkItemKeys(edited.WorkItems); err != nil {
+		return err
+	}
+	for i := range edited.Tasks {
+		if err := validateNormalizedWorkItemKeys([]string{edited.Tasks[i].WorkItem}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // flipItemDecision flips the proposal item through the actor's single-writer

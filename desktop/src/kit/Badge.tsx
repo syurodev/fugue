@@ -69,9 +69,12 @@ export function Badge({ children, variant = "neutral", status = "info", hue = "b
 export interface ChipProps {
   label: string;
   prefix?: string;
-  suffix?: string;
+  suffix?: ReactNode;
   icon?: ReactNode;
   trailingIcon?: ReactNode;
+  trailingAction?: ReactNode;
+  code?: boolean;
+  labelClassName?: string;
   active?: boolean;
   warning?: boolean;
   disabled?: boolean;
@@ -79,6 +82,8 @@ export interface ChipProps {
   onClick?: () => void;
   title?: string;
   className?: string;
+  /** Optional data-* attributes forwarded to the root element. */
+  [dataAttr: `data-${string}`]: string | undefined;
   /** Props a Base UI trigger passes down (aria-expanded, ref, handlers) when the chip is a menu or popover trigger. */
   ref?: Ref<HTMLButtonElement>;
 }
@@ -92,6 +97,9 @@ export function Chip({
   suffix,
   icon,
   trailingIcon,
+  trailingAction,
+  code = false,
+  labelClassName,
   active = false,
   warning = false,
   disabled = false,
@@ -106,9 +114,18 @@ export function Chip({
     <>
       {icon ? <span className={cn("inline-flex shrink-0 items-center", warning ? "text-status-warning" : "text-icon-muted")}>{icon}</span> : null}
       {prefix ? <span className="text-fg-muted shrink-0">{prefix}</span> : null}
-      <span className={cn("truncate", warning ? "text-status-warning font-medium" : "text-fg font-medium")}>{label}</span>
-      {suffix ? <span className="text-fg-muted shrink-0">{suffix}</span> : null}
+      <span
+        className={cn(
+          code ? "shrink-0 font-mono text-code-small" : "truncate",
+          warning ? "text-status-warning font-medium" : "text-fg font-medium",
+          labelClassName,
+        )}
+      >
+        {label}
+      </span>
+      {suffix ? typeof suffix === "string" ? <span className="text-fg-muted shrink-0">{suffix}</span> : suffix : null}
       {trailingIcon ? <span className="inline-flex shrink-0 items-center text-icon-muted">{trailingIcon}</span> : null}
+      {readOnly && trailingAction ? <span className="inline-flex shrink-0 items-center">{trailingAction}</span> : null}
     </>
   );
 
@@ -121,7 +138,7 @@ export function Chip({
 
   if (readOnly) {
     return (
-      <span title={title ?? label} className={cn(baseClass, "select-none")}>
+      <span {...triggerProps} title={title ?? label} className={cn(baseClass, "select-none")}>
         {content}
       </span>
     );

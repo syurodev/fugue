@@ -2,6 +2,21 @@
 // host's team read model, channel lines and the typed failure every team call
 // rejects with. No protobuf types leave this layer.
 
+import type { WorkItemStatusCategoryVM } from "./workitemsTypes";
+
+/** A work item a proposal named (TH-12): the normalized key plus the item's data when one exists. `unknownProject` warns on the card. */
+export interface WorkItemChipVM {
+  readonly key: string;
+  /** "jira", "local", or "" when the host has no item for the key yet. */
+  readonly kind: WorkItemChipKind;
+  readonly statusCategory: WorkItemStatusCategoryVM | "";
+  /** Sealed: empty while the vault is locked or no snapshot exists. */
+  readonly title: string;
+  readonly unknownProject: boolean;
+}
+
+export type WorkItemChipKind = "" | "jira" | "local";
+
 export type TeamFailureKind =
   | "vault_locked"
   | "team_not_found"
@@ -107,6 +122,8 @@ export interface TaskNodeVM {
   /** The most recent calls, oldest first; `toolCallCount` is every named call, so the difference is how many are not listed. */
   readonly toolSpans: readonly ToolSpanVM[];
   readonly toolCallCount: number;
+  /** The item the proposal named for this task (TH-12); null when none or the vault is locked. */
+  readonly workItem: WorkItemChipVM | null;
 }
 
 export interface TeamViewVM {
@@ -120,6 +137,8 @@ export interface TeamViewVM {
   readonly diffText: string;
   readonly diffTruncated: boolean;
   readonly totalUsage: UsageVM | null;
+  /** The items the proposal named for the team as a whole (TH-12); empty for active teams. */
+  readonly workItems: readonly WorkItemChipVM[];
 }
 
 export interface ChannelLineVM {

@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package fugue.tasks.v1;
 
+import "fugue/workitems/v1/workitems.proto";
 import "google/protobuf/timestamp.proto";
 
 // ChannelLine is one line of a team's channel (host-api §5.3, orchestration
@@ -130,6 +131,19 @@ message AccountUsageEstimate {
   string currency = 6;
 }
 
+// TeamWorkItem is a work item a team proposal named for the team or for one
+// task (task-hub TH-12): the normalized key plus the snapshot data a chip
+// shows when an item exists. title stays empty while the vault is locked or
+// no snapshot exists; unknown_project marks a Jira key whose project is not
+// known, which the proposal card warns about.
+message TeamWorkItem {
+  string key = 1;
+  fugue.workitems.v1.WorkItemKind kind = 2;
+  fugue.workitems.v1.WorkItemStatusCategory status_category = 3;
+  string title = 4;
+  bool unknown_project = 5;
+}
+
 // TaskNode is one node in a team's task tree (§5.3). When the vault is locked,
 // sealed fields (goal, write_scope, name) are omitted.
 message TaskNode {
@@ -167,6 +181,9 @@ message TaskNode {
   string follow_up_of = 25;
   string follow_up_mode = 26;
   string follow_up_reason = 27;
+  // work_item is the item the proposal named for this task (TH-12), read from
+  // its sealed spec; absent when the task names none.
+  TeamWorkItem work_item = 28;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -183,6 +200,10 @@ message TeamView {
   bool diff_truncated = 9;
   repeated AccountUsageEstimate estimated_usage = 10;
   UsageMetrics total_usage = 11;
+  // work_items are the items the proposal named for the team as a whole
+  // (TH-12); empty for active teams, whose items are links in the work item
+  // store instead.
+  repeated TeamWorkItem work_items = 12;
 }
 
 message ListTeamsRequest {

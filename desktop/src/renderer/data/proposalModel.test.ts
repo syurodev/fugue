@@ -1,18 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
   addTask,
+  addTeamWorkItem,
   budgetOf,
   editsOf,
+  effectiveTaskWorkItem,
+  effectiveTeamWorkItems,
   initialDraft,
   nodeEdited,
   offers,
+  parseWorkItemInput,
   primaryNodes,
   proposalAnswer,
   proposalWarnings,
   proposedAgentCount,
   removeAdded,
+  removeTeamWorkItem,
+  resolveWorkItemChip,
+  restoreTeamWorkItem,
   scopesOverlap,
   setModel,
+  setTaskWorkItem,
+  teamWorkItemEntries,
+  teamWorkItemsEdited,
   toggleRemoved,
 } from "./proposalModel";
 import type { TaskNodeVM, TeamViewVM } from "./teamTypes";
@@ -46,6 +56,7 @@ const node = (local: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   endedAtMs: 0,
   toolSpans: [],
   toolCallCount: 0,
+  workItem: null,
   ...extra,
 });
 
@@ -77,6 +88,7 @@ const VIEW: TeamViewVM = {
   diffText: "",
   diffTruncated: false,
   totalUsage: null,
+  workItems: [],
 };
 
 const REQUEST: PendingInteractionVM = {
@@ -247,5 +259,153 @@ describe("warnings", () => {
     expect(scopesOverlap("web", "server")).toBe(false);
     expect(scopesOverlap("**", "anything")).toBe(true);
     expect(scopesOverlap("", "x")).toBe(false);
+  });
+});
+
+describe("work item chips on proposal (TH-12)", () => {
+  const withItems: TeamViewVM = {
+    ...VIEW,
+    workItems: [
+      { key: "PROJ-1", kind: "jira", statusCategory: "in_progress", title: "Ship team links", unknownProject: false },
+      { key: "UNK-9", kind: "jira", statusCategory: "", title: "", unknownProject: true },
+    ],
+    tasks: [
+      node("lead"),
+      node("api", {
+        writeScope: ["server/api/**"],
+        workItem: { key: "PROJ-2", kind: "jira", statusCategory: "todo", title: "API work", unknownProject: false },
+      }),
+      node("ui", { vendor: "codex", model: "gpt-5", writeScope: ["web"] }),
+    ],
+  };
+
+  it("adds, removes, and clears team work items, reverting cleanly when back to original", () => {
+    let draft = initialDraft(withItems);
+    expect(effectiveTeamWorkItems(withItems, draft)).toEqual(["PROJ-1", "UNK-9"]);
+
+    draft = removeTeamWorkItem(withItems, draft, "UNK-9");
+    expect(effectiveTeamWorkItems(withItems, draft)).toEqual(["PROJ-1"]);
+    expect(editsOf(withItems, draft).changed).toBe(true);
+    expect(editsOf(withItems, draft).document.work_items).toEqual(["PROJ-1"]);
+
+    // Clearing all team items sends an explicit empty work_items array so the host clears them.
+    const cleared = removeTeamWorkItem(withItems, draft, "PROJ-1");
+    expect(editsOf(withItems, cleared).changed).toBe(true);
+    expect(editsOf(withItems, cleared).document.work_items).toEqual([]);
+
+    // Re-adding UNK-9 in the original order reverts changed to false.
+    const reverted = addTeamWorkItem(withItems, draft, "unk-9");
+    expect(editsOf(withItems, reverted).changed).toBe(false);
+    expect(editsOf(withItems, reverted).document.work_items).toBeUndefined();
+  });
+
+  it("tracks removed original team work items for undo and drops removed newly added items", () => {
+    let draft = initialDraft(withItems);
+    expect(teamWorkItemsEdited(withItems, draft)).toBe(false);
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: false },
+      { key: "UNK-9", removed: false },
+    ]);
+
+    // Removing an original item keeps it visible as removed with Edited state.
+    draft = removeTeamWorkItem(withItems, draft, "PROJ-1");
+    expect(teamWorkItemsEdited(withItems, draft)).toBe(true);
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: true },
+      { key: "UNK-9", removed: false },
+    ]);
+
+    // Adding a new item puts it after the original items; removing it drops it completely.
+    draft = addTeamWorkItem(withItems, draft, "F-1");
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: true },
+      { key: "UNK-9", removed: false },
+      { key: "F-1", removed: false },
+    ]);
+    draft = removeTeamWorkItem(withItems, draft, "F-1");
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: true },
+      { key: "UNK-9", removed: false },
+    ]);
+
+    // Undoing PROJ-1 restores its original order and clears Edited.
+    draft = restoreTeamWorkItem(withItems, draft, "PROJ-1");
+    expect(teamWorkItemsEdited(withItems, draft)).toBe(false);
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: false },
+      { key: "UNK-9", removed: false },
+    ]);
+  });
+
+  it("sets, clears, and reverts per-task work items and skips removed tasks", () => {
+    let draft = initialDraft(withItems);
+    expect(effectiveTaskWorkItem(withItems, draft, "api")).toBe("PROJ-2");
+
+    draft = setTaskWorkItem(withItems, draft, "ui", "proj-3");
+    draft = setTaskWorkItem(withItems, draft, "api", "");
+    expect(nodeEdited(withItems, draft, withItems.tasks[1] as TaskNodeVM)).toBe(true);
+    expect(editsOf(withItems, draft).document.task_work_items).toEqual([{ task_id: "api" }, { task_id: "ui", work_item: "PROJ-3" }]);
+
+    // Removing ui drops its task_work_items edit so the host does not reject an edit for a removed task.
+    const withRemoved = toggleRemoved(draft, "ui");
+    expect(editsOf(withItems, withRemoved).document.task_work_items).toEqual([{ task_id: "api" }]);
+
+    // Reverting api back to PROJ-2 removes its edit.
+    const reverted = setTaskWorkItem(withItems, setTaskWorkItem(withItems, draft, "api", "PROJ-2"), "ui", "");
+    expect(editsOf(withItems, reverted).changed).toBe(false);
+  });
+
+  it("parses Jira keys, local keys, and browse URLs and resolves chip metadata", () => {
+    expect(parseWorkItemInput("proj-42")).toEqual({ kind: "key", key: "PROJ-42" });
+    expect(parseWorkItemInput("F-1")).toEqual({ kind: "key", key: "F-1" });
+    expect(parseWorkItemInput("f-1")).toEqual({ kind: "key", key: "F-1" });
+    expect(parseWorkItemInput("F-0")).toBeNull();
+    expect(parseWorkItemInput("F-01")).toBeNull();
+    expect(parseWorkItemInput("F-12345678")).toBeNull();
+    expect(parseWorkItemInput("https://acme.atlassian.net/browse/PROJ-99")).toEqual({
+      kind: "url",
+      url: "https://acme.atlassian.net/browse/PROJ-99",
+      key: "PROJ-99",
+    });
+    expect(parseWorkItemInput("not a key")).toBeNull();
+
+    const known = new Map([
+      [
+        "PROJ-9",
+        {
+          itemId: "i9",
+          workspaceId: "w1",
+          kind: "jira" as const,
+          externalKey: "PROJ-9",
+          externalSite: "acme.atlassian.net",
+          boardKey: "",
+          key: "PROJ-9",
+          title: "Known title",
+          statusCategory: "done" as const,
+          archivedAtMs: null,
+          revision: 1,
+          createdAtMs: 0,
+          updatedAtMs: 0,
+          vaultLocked: false,
+          snapshot: null,
+          pullRequests: [],
+        },
+      ],
+    ]);
+    expect(resolveWorkItemChip("UNK-9", withItems, known).unknownProject).toBe(true);
+    expect(resolveWorkItemChip("PROJ-9", withItems, known)).toEqual({
+      key: "PROJ-9",
+      kind: "jira",
+      statusCategory: "done",
+      title: "Known title",
+      unknownProject: false,
+    });
+    expect(resolveWorkItemChip("NEW-1", withItems, known)).toEqual({
+      key: "NEW-1",
+      kind: "",
+      statusCategory: "",
+      title: "",
+      unknownProject: false,
+    });
   });
 });

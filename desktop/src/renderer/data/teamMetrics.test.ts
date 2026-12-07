@@ -30,6 +30,7 @@ const task = (id: string, parent: string, over: Partial<TaskNodeVM> = {}): TaskN
   endedAtMs: 0,
   toolSpans: [],
   toolCallCount: 0,
+  workItem: null,
   ...over,
 });
 const usage = (costMinor: number, currency = "USD") => ({ inputTokens: 1000, outputTokens: 100, cachedTokens: 0, costMinor, currency });

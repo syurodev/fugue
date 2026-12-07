@@ -43,17 +43,29 @@ type AccountEdit struct {
 	Account string `json:"account"`
 }
 
+// TaskWorkItemEdit sets or clears one task's work item (TH-12): an empty
+// WorkItem removes the naming, so an item the user dropped on the card never
+// becomes a link.
+type TaskWorkItemEdit struct {
+	TaskID   string `json:"task_id"`
+	WorkItem string `json:"work_item,omitempty"`
+}
+
 // EditSet is the typed approve-with-edits document (§5.3). Everything in it
 // is untrusted data: it is decoded strictly, re-validated against the role
 // catalog and the F11.1 rules, and never logged, never audited (OR-13).
+// WorkItems replaces the proposal's team-level item list wholesale (an empty
+// list clears it); TaskWorkItems sets or clears per-task items.
 type EditSet struct {
-	Version     int              `json:"version"`
-	Roles       []RoleEdit       `json:"roles,omitempty"`
-	RemoveTasks []string         `json:"remove_tasks,omitempty"`
-	AddTasks    []ProposedTask   `json:"add_tasks,omitempty"`
-	TaskBudgets []TaskBudgetEdit `json:"task_budgets,omitempty"`
-	TeamBudget  *TeamBudget      `json:"team_budget,omitempty"`
-	Accounts    []AccountEdit    `json:"accounts,omitempty"`
+	Version       int                `json:"version"`
+	Roles         []RoleEdit         `json:"roles,omitempty"`
+	RemoveTasks   []string           `json:"remove_tasks,omitempty"`
+	AddTasks      []ProposedTask     `json:"add_tasks,omitempty"`
+	TaskBudgets   []TaskBudgetEdit   `json:"task_budgets,omitempty"`
+	TeamBudget    *TeamBudget        `json:"team_budget,omitempty"`
+	Accounts      []AccountEdit      `json:"accounts,omitempty"`
+	WorkItems     []string           `json:"work_items,omitempty"`
+	TaskWorkItems []TaskWorkItemEdit `json:"task_work_items,omitempty"`
 }
 
 // DecodeEditSet decodes the edit document strictly: unknown fields, wrong
@@ -88,6 +100,17 @@ func validateEditBounds(edit *EditSet) error {
 	if len(edit.RemoveTasks)+len(edit.AddTasks) > MaxProposalTasks {
 		return &ValidationError{Field: "edits.tasks", Detail: "an edit carries at most 64 task changes", Reason: ErrInvalidSpec}
 	}
+	if err := validateWorkItemKeys("edits.work_items", edit.WorkItems); err != nil {
+		return err
+	}
+	if len(edit.TaskWorkItems) > MaxProposalTasks {
+		return &ValidationError{Field: "edits.task_work_items", Detail: "an edit carries at most 64 task work item changes", Reason: ErrInvalidSpec}
+	}
+	for i := range edit.TaskWorkItems {
+		if edit.TaskWorkItems[i].TaskID == "" {
+			return &ValidationError{Field: "edits.task_work_items.task_id", Detail: detailTaskIDRequired, Reason: ErrInvalidSpec}
+		}
+	}
 	return nil
 }
 
@@ -117,6 +140,9 @@ func ApplyEdits(edit *EditSet, input *ProposalInput, catalog []Role, accounts Ac
 	}
 	applyTaskRemovals(edit.RemoveTasks, edited)
 	edited.Tasks = append(edited.Tasks, cloneTasks(edit.AddTasks)...)
+	if err := applyWorkItemEdits(edit, edited); err != nil {
+		return nil, err
+	}
 	applyProfileOverrides(profiles, edited)
 	if err := applyAccountAssignments(edit.Accounts, accounts, resolved, profiles, newRoles, edited); err != nil {
 		return nil, err
@@ -227,6 +253,27 @@ func applyBudgetEdits(edits []TaskBudgetEdit, edited *ProposalInput) error {
 	return nil
 }
 
+// applyWorkItemEdits applies the TH-12 edits: the team-level list is replaced
+// wholesale (nil leaves it unchanged, so a document without the field keeps
+// the proposed items), and each task edit sets or clears that task's item.
+// A task edit that names a task the edited plan does not have is refused.
+func applyWorkItemEdits(edit *EditSet, edited *ProposalInput) error {
+	if edit.WorkItems != nil {
+		keys := make([]string, len(edit.WorkItems))
+		copy(keys, edit.WorkItems)
+		edited.WorkItems = keys
+	}
+	for i := range edit.TaskWorkItems {
+		e := &edit.TaskWorkItems[i]
+		target := findTask(edited, e.TaskID)
+		if target == nil {
+			return &ValidationError{Field: "edits.task_work_items.task_id", Detail: "task " + e.TaskID + " is not in the plan", Reason: ErrMissingDependency}
+		}
+		target.WorkItem = e.WorkItem
+	}
+	return nil
+}
+
 // applyTaskRemovals drops the named tasks; a removal that orphans a parent or
 // depends_on reference is refused later by the plan re-validation.
 func applyTaskRemovals(remove []string, edited *ProposalInput) {
@@ -267,6 +314,9 @@ func cloneProposalInput(in *ProposalInput) *ProposalInput {
 	if in.Budget != nil {
 		b := *in.Budget
 		out.Budget = &b
+	}
+	if in.WorkItems != nil {
+		out.WorkItems = append([]string{}, in.WorkItems...)
 	}
 	return out
 }

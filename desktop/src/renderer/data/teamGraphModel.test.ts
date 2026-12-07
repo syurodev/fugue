@@ -30,6 +30,7 @@ const task = (id: string, parent: string, state = "running"): TaskNodeVM => ({
   endedAtMs: 0,
   toolSpans: [],
   toolCallCount: 0,
+  workItem: null,
 });
 
 const TASKS = [task("lead", ""), task("a", "lead"), task("b", "lead", "failed"), task("b1", "b"), task("c", "lead", "asking")];

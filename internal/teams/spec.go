@@ -93,6 +93,9 @@ type TaskSpec struct {
 	OutputSchema json.RawMessage
 	Profile      *ProfileOverride
 	Budget       *TaskBudget
+	// WorkItem names the task's work item (TH-12): a normalized key, sealed
+	// with the spec so the dispatcher can link the task's session on start.
+	WorkItem string
 }
 
 // ProtectedTaskContent extracts only the content fields of TaskSpec that must stay
@@ -114,6 +117,9 @@ type ProtectedTaskContent struct {
 	FollowUpOf      string `json:"follow_up_of,omitempty"`
 	FollowUpBy      string `json:"follow_up_by,omitempty"`
 	FollowUpMessage string `json:"follow_up_message,omitempty"`
+	// WorkItem is the normalized work item key the proposal or an approved
+	// edit named for this task (TH-12); empty when the task names none.
+	WorkItem string `json:"work_item,omitempty"`
 }
 
 // ProtectedContent returns the protected content view of spec for envelope sealing.
@@ -122,6 +128,7 @@ func (s *TaskSpec) ProtectedContent() ProtectedTaskContent {
 		Goal:       s.Goal,
 		Context:    s.Context,
 		WriteScope: append([]string{}, s.WriteScope...),
+		WorkItem:   s.WorkItem,
 	}
 	if len(s.Checks) > 0 {
 		out.Checks = append([]string{}, s.Checks...)
@@ -171,6 +178,9 @@ func ValidateTaskSpec(spec *TaskSpec) error {
 	}
 	if len(spec.OutputSchema) > 0 && !json.Valid(spec.OutputSchema) {
 		return &ValidationError{Field: "spec.output_schema", Detail: "must be valid JSON", Reason: ErrInvalidSpec}
+	}
+	if strings.ContainsRune(spec.WorkItem, '\x00') {
+		return &ValidationError{Field: "spec.work_item", Detail: "work item key must not contain NUL", Reason: ErrInvalidSpec}
 	}
 	return validateProfileAndBudget(spec.Profile, spec.Budget)
 }
