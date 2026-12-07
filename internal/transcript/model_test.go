@@ -119,7 +119,8 @@ func TestInvalidKindsAndStatusesFailTyped(t *testing.T) {
 func TestMetadataTypesHoldNoContentStrings(t *testing.T) {
 	t.Parallel()
 	metadata := []any{UserMessageMetadata{}, AssistantMessageMetadata{}, ReasoningMetadata{}, ToolCallMetadata{}, FileChangeMetadata{}, ApprovalMetadata{}, PlanMetadata{}, SubagentMetadata{}, CommandMetadata{}, TeamProposalMetadata{}, TaskLinkMetadata{}, UsageMetadata{}, QuotaMetadata{}, NoticeMetadata{}}
-	allowed := map[string]bool{"Origin": true, "ModelID": true, "Status": true, "ToolName": true, "Change": true, "RequestType": true, "Decision": true, "Decider": true, "Receipt": true, "Source": true, "ProposalID": true, "TaskID": true, "AgentID": true, "AccountID": true, "Window": true, "Level": true, "Code": true}
+	// WorkerID is a vendor worker UUID, display-only identifier, not content.
+	allowed := map[string]bool{"WorkerID": true, "Origin": true, "ModelID": true, "Status": true, "ToolName": true, "Change": true, "RequestType": true, "Decision": true, "Decider": true, "Receipt": true, "Source": true, "ProposalID": true, "TaskID": true, "AgentID": true, "AccountID": true, "Window": true, "Level": true, "Code": true}
 	for _, value := range metadata {
 		typ := reflect.TypeOf(value)
 		for i := range typ.NumField() {

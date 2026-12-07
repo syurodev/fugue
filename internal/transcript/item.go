@@ -53,7 +53,8 @@ type (
 		ExitCode         *int
 		Duration         time.Duration
 		// WorkerID is the vendor worker UUID that raised the call, for display.
-		WorkerID string
+		// omitempty keeps coordinator-only replays byte-identical to existing goldens.
+		WorkerID string `json:",omitempty"`
 	}
 )
 
