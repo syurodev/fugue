@@ -39,6 +39,9 @@ func (a *vendorSessionActor) handleObservation(ctx context.Context, observation 
 			return err
 		}
 	}
+	if err := a.syncTitle(ctx, observation.Title); err != nil {
+		return err
+	}
 	if err := a.persistObservedItems(ctx, observation.Records); err != nil {
 		return err
 	}
@@ -401,4 +404,22 @@ func (m *VendorSessions) notifySessionDied(sessionID string) {
 	if m.sessionDiedHook != nil {
 		m.sessionDiedHook(sessionID)
 	}
+}
+
+// syncTitle records a title the vendor reported when it differs from the
+// stored one; the state-changed event it appends is what publishes the new
+// title on the vendor-sessions topic. A closed session takes no write.
+func (a *vendorSessionActor) syncTitle(ctx context.Context, reported string) error {
+	title := vendor.SanitizeTitle(reported)
+	if title == "" || title == a.info.Title || a.state.Kind == vendor.StateClosed {
+		return nil
+	}
+	state, waiting := stateToStore(a.state)
+	if err := a.append(ctx, &vendorstore.Event{
+		Type: vendorstore.VendorSessionStateChanged, State: state, WaitingReason: waiting, Title: title,
+	}); err != nil {
+		return err
+	}
+	a.info.Title = title
+	return nil
 }

@@ -1,0 +1,4 @@
+{"type":"control_request","request_id":"t1","request":{"subtype":"generate_session_title","description":"How do bloom filters get false positives?","persist":true}}
+{"type":"control_response","response":{"subtype":"success","request_id":"t1","response":{"title":"Bloom filter false positives"}}}
+{"type":"control_request","request_id":"t2","request":{"subtype":"generate_session_title","description":"hi","persist":true}}
+{"type":"control_response","response":{"subtype":"success","request_id":"t2","response":{"title":null}}}

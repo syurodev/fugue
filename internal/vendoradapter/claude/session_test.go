@@ -265,6 +265,7 @@ func TestSessionInterruptEscalatesToStopWhenCLIHangs(t *testing.T) {
 		Home: vendor.AccountHome{
 			ConfigDir: fakeIgnoreInterruptConfigDir,
 		},
+		Title:     storedTitleSoNoTimerIsArmed,
 		SessionID: "session-test-interrupt-escalates",
 	}
 
@@ -518,6 +519,7 @@ func TestSessionCloseUnblocksWhenSendBlocked(t *testing.T) {
 	ctx := t.Context()
 	sess, err := adapter.Start(ctx, &vendor.StartSpec{
 		SessionID: "session-blocked-write",
+		Title:     storedTitleSoNoTimerIsArmed,
 		Home: vendor.AccountHome{
 			ConfigDir: fakeNeverReadStdinConfigDir,
 		},

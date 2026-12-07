@@ -41,6 +41,7 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   rootName: "main",
   model: "gpt-5",
   effort: "high",
+  title: "",
   permissionMode: "",
   pendingPermissionMode: "",
   closeReason: "",

@@ -66,6 +66,8 @@ export interface VendorSessionVM {
   readonly rootName: string;
   readonly model: string;
   readonly effort: string;
+  /** The one-line plain-text title the vendor gave the session; empty until it reports one. Never markdown. */
+  readonly title: string;
   /** The mode the vendor reports as in effect. */
   readonly permissionMode: string;
   /** A requested mode the vendor has not confirmed yet. */

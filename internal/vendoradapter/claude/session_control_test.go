@@ -174,6 +174,7 @@ func TestSessionInterruptEscalatesWhenWriteIsWedged(t *testing.T) {
 	spec := vendor.StartSpec{
 		Cwd:       t.TempDir(),
 		Home:      vendor.AccountHome{ConfigDir: fakeNeverReadStdinConfigDir},
+		Title:     storedTitleSoNoTimerIsArmed,
 		SessionID: "session-test-interrupt-wedged",
 	}
 
@@ -447,6 +448,7 @@ func TestInterruptWithStaleTurnWhileWriteWedgedDoesNotCloseSession(t *testing.T)
 	spec := vendor.StartSpec{
 		Cwd:       t.TempDir(),
 		Home:      vendor.AccountHome{ConfigDir: fakeNeverReadStdinConfigDir},
+		Title:     storedTitleSoNoTimerIsArmed,
 		SessionID: "session-test-interrupt-stale-wedged",
 	}
 

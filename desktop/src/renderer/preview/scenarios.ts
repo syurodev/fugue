@@ -42,6 +42,49 @@ const SESSIONS = [
   },
 ];
 
+/** Sessions the vendors gave a title (FUG-215): one with markdown characters (shown as text), one far too long for a row, one still untitled. */
+export const TITLED_SESSIONS = [
+  {
+    sessionId: "t1",
+    vendor: Vendor.CLAUDE,
+    state: "ready",
+    workspaceId: "ws1",
+    model: "claude-sonnet-4-6",
+    rootName: "desktop",
+    title: "Bloom filter false positives",
+    updatedAt: "2026-12-07T09:00:00Z",
+  },
+  {
+    sessionId: "t2",
+    vendor: Vendor.CODEX,
+    state: "ready",
+    workspaceId: "ws1",
+    model: "gpt-5.2-codex",
+    rootName: "core",
+    title: "Fix the **login** [bug](http://x) in `auth`",
+    updatedAt: "2026-12-07T08:00:00Z",
+  },
+  {
+    sessionId: "t3",
+    vendor: Vendor.AGY,
+    state: "ready",
+    workspaceId: "ws1",
+    model: "gemini-3.8-flash",
+    rootName: "core",
+    title: "Swarm file creation task that keeps going well past the end of the row so the display has to cut it short with CSS and show the rest in a tooltip",
+    updatedAt: "2026-12-07T07:00:00Z",
+  },
+  {
+    sessionId: "t4",
+    vendor: Vendor.CLAUDE,
+    state: "ready",
+    workspaceId: "ws1",
+    model: "claude-sonnet-4-6",
+    rootName: "docs",
+    updatedAt: "2026-12-07T06:00:00Z",
+  },
+];
+
 const T0 = Date.parse("2026-12-01T10:00:00Z");
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
 

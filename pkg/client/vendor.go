@@ -329,7 +329,7 @@ func sessionFromProto(s *vendorsv1.VendorSession) Session {
 		WaitingReason: s.GetWaitingReason(), CreatedAt: s.GetCreatedAt(), UpdatedAt: s.GetUpdatedAt(),
 		WorkspaceID: s.GetWorkspaceId(), Model: s.GetModel(), Effort: s.GetEffort(), RootName: s.GetRootName(),
 		PermissionMode: s.GetPermissionMode(), PendingPermissionMode: s.GetPendingPermissionMode(),
-		AvailablePermissionModes: s.GetAvailablePermissionModes(),
+		AvailablePermissionModes: s.GetAvailablePermissionModes(), Title: s.GetTitle(),
 	}
 }
 

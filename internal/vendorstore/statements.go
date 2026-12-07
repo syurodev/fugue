@@ -96,12 +96,18 @@ func observeEvent(shape *batchShape, e *Event) {
 	case VendorSessionClosed:
 		shape.state = true
 	}
-	if e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" {
+	if updatesSessionRow(e) {
 		shape.process = true
 	}
 	if e.State != "" {
 		shape.state = true
 	}
+}
+
+// updatesSessionRow reports whether the event writes the session row's
+// process, resume, close, mode or title columns.
+func updatesSessionRow(e *Event) bool {
+	return e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" || e.Title != ""
 }
 
 func eventHasPayload(e *Event) bool {

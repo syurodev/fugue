@@ -74,6 +74,12 @@ type Session struct {
 	controlWaiters   map[string]chan controlAnswer
 	answeredControls map[string]bool
 
+	// obsMu orders emitObservation against closing obsCh; titles is the
+	// session-title state (FUG-215).
+	obsMu     sync.RWMutex
+	obsClosed bool
+	titles    *sessionTitler
+
 	closeOnce  sync.Once
 	closeProof process.StopProof
 	closeErr   error
@@ -257,6 +263,7 @@ func (s *Session) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, er
 		return vendor.TurnRef{}, errcode.Wrap(errcode.Internal, "write user message", err)
 	}
 	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", roleUser, len(raw))
+	s.titles.promptSent(ctx, in.Text)
 
 	return vendor.TurnRef{ID: turnID}, nil
 }
@@ -438,6 +445,7 @@ func (s *Session) Close(ctx context.Context, reason vendor.CloseReason) (process
 		s.closeErr = err
 
 		<-s.readerDoneCh
+		s.titles.close()
 	})
 	return s.closeProof, s.closeErr
 }

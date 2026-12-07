@@ -45,6 +45,15 @@ describe("vendorSessionFromProto (FUG-167)", () => {
   });
 });
 
+describe("vendorSessionFromProto (FUG-215)", () => {
+  it("carries the vendor's title, and reads a session with none as untitled", () => {
+    expect(vendorSessionFromProto(create(VendorSessionSchema, { sessionId: "s1", title: "Bloom filter false positives" })).title).toBe(
+      "Bloom filter false positives",
+    );
+    expect(vendorSessionFromProto(create(VendorSessionSchema, { sessionId: "s2" })).title).toBe("");
+  });
+});
+
 describe("commandsFromProto", () => {
   it("flattens the groups, drops a leading slash and keeps the host's order and availability", () => {
     const res = create(ListCommandsResponseSchema, {

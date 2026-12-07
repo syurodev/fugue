@@ -41,6 +41,9 @@ type Session struct {
 	// AvailablePermissionModes is the allowlisted modes this session offers when
 	// the vendor lists them per session (agy); empty means the capability's list.
 	AvailablePermissionModes []string
+	// Title is the one-line plain-text title the vendor gave the session;
+	// empty until it reports one.
+	Title string
 }
 
 // SessionList is the answer to ListSessions: every session and the

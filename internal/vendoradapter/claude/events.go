@@ -40,10 +40,21 @@ func (n *Normalizer) normalizeSystem(line []byte, env *envelope) Observation {
 		return n.normalizePermissionCheck(line, env)
 	case "compact_boundary":
 		return n.normalizeCompactBoundary(line, env)
+	default:
+		return n.normalizeSessionSystem(line, env)
+	}
+}
+
+// normalizeSessionSystem maps the system frames about the session itself: the
+// CLI's retry backoff, its command list and its title.
+func (n *Normalizer) normalizeSessionSystem(line []byte, env *envelope) Observation {
+	switch env.Subtype {
 	case "api_retry":
 		return n.normalizeAPIRetry(line, env)
 	case "commands_changed":
 		return n.normalizeCommandsChanged(line, env)
+	case systemSubtypeTitleSet:
+		return n.normalizeTitleChanged(line, env)
 	default:
 		return n.unhandledSystem(env)
 	}

@@ -313,7 +313,7 @@ func newSession(spec *vendor.StartSpec, clk clock.Clock, idGen ids.Generator) (*
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "generate initialize request id", err)
 	}
-	return &Session{
+	sess := &Session{
 		sessionID:      spec.SessionID,
 		logger:         spec.Logger,
 		clock:          clk,
@@ -325,7 +325,11 @@ func newSession(spec *vendor.StartSpec, clk clock.Clock, idGen ids.Generator) (*
 		state:          stateStarting,
 		controlWaiters: make(map[string]chan controlAnswer),
 		initRequestID:  controlInitializeRequestIDPrefix + initReqID,
-	}, nil
+	}
+	sess.titles = newSessionTitler(sess.askGenerateTitle, func(title string) {
+		sess.emitObservation(&Observation{Title: title})
+	}, spec.Title)
+	return sess, nil
 }
 
 // writeInitializeRequest sends the control request the official Claude Agent

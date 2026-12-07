@@ -11,7 +11,7 @@ import (
 
 func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh chan<- *ControlResponse, readerErrCh chan<- error) {
 	defer close(s.readerDoneCh)
-	defer close(s.obsCh)
+	defer s.closeObservations()
 
 	initReported := false
 	lineNum := 0
@@ -40,6 +40,7 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh cha
 		}
 
 		s.handleObservation(&obs, &initReported, initCh, ctrlCh)
+		s.observeTitleFlow(ctx, &obs)
 
 		select {
 		case s.obsCh <- obs:
