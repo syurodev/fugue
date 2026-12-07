@@ -75,17 +75,24 @@ export function ProposalWorkItemChip({ chip, disabled = false, removed = false, 
     chip.title || chip.unknownProject ? (
       <>
         {chip.title ? (
-          <span title={chip.title} className={cn("min-w-0 max-w-[16rem] truncate text-small text-fg-muted", removed && "line-through")}>
+          <span title={chip.title} className={cn("min-w-0 max-w-[16rem] truncate text-small text-fg-muted", removed && "line-through opacity-60")}>
             {chip.title}
           </span>
         ) : null}
         {chip.unknownProject ? (
-          <Badge variant="status" status="warning" icon={<AlertTriangle className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}>
+          <Badge
+            variant="status"
+            status="warning"
+            className={removed ? "opacity-60" : undefined}
+            icon={<AlertTriangle className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
+          >
             Unknown project
           </Badge>
         ) : null}
       </>
     ) : undefined;
+
+  const glyph = <WorkItemStatusGlyph category={chip.statusCategory} />;
 
   return (
     <Chip
@@ -95,13 +102,13 @@ export function ProposalWorkItemChip({ chip, disabled = false, removed = false, 
       data-item-key={chip.key}
       data-unknown-project={chip.unknownProject ? "true" : undefined}
       data-removed={removed ? "true" : undefined}
-      icon={<WorkItemStatusGlyph category={chip.statusCategory} />}
+      icon={removed ? <span className="inline-flex shrink-0 items-center opacity-60">{glyph}</span> : glyph}
       label={chip.key}
-      labelClassName={removed ? "line-through text-fg-muted" : undefined}
+      labelClassName={removed ? "line-through text-fg-muted opacity-60" : undefined}
       suffix={suffix}
       trailingAction={trailingAction}
       title={chip.title || chip.key}
-      className={cn("bg-surface border-border", removed && "opacity-60")}
+      className="bg-surface border-border"
     />
   );
 }

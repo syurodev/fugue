@@ -361,6 +361,7 @@ describe("work item chips on proposal (TH-12)", () => {
     expect(parseWorkItemInput("f-1")).toEqual({ kind: "key", key: "F-1" });
     expect(parseWorkItemInput("F-0")).toBeNull();
     expect(parseWorkItemInput("F-01")).toBeNull();
+    expect(parseWorkItemInput("F-12345678")).toBeNull();
     expect(parseWorkItemInput("https://acme.atlassian.net/browse/PROJ-99")).toEqual({
       kind: "url",
       url: "https://acme.atlassian.net/browse/PROJ-99",

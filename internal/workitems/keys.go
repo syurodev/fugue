@@ -27,7 +27,7 @@ type KeyMatch struct {
 
 var (
 	keyPrefixRegexp     = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,5}$`)
-	localKeyNumberRegex = regexp.MustCompile(`^[1-9][0-9]*$`)
+	localKeyNumberRegex = regexp.MustCompile(`^[1-9][0-9]{0,6}$`)
 	jiraKeyExact        = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$`)
 	jiraKeySearch       = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}`)
 	browseURLSearch     = regexp.MustCompile(`https://([A-Za-z0-9.-]+)/browse/([A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6})`)

@@ -231,7 +231,7 @@ func initRepo(t *testing.T, dir string) {
 
 func newDispatchFixture(t *testing.T, withGit bool) *dispatchFixture {
 	t.Helper()
-	return newDispatchFixtureWithHomeConfig(t, withGit, "", false)
+	return newDispatchFixtureWithHomeConfig(t, withGit, "", true)
 }
 
 // newDispatchFixtureWithHomeConfig builds the dispatch fixture with extra

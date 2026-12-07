@@ -246,7 +246,7 @@ export function setTaskWorkItem(view: TeamViewVM, draft: ProposalDraft, localId:
 export type WorkItemInputReference = { readonly kind: "key"; readonly key: string } | { readonly kind: "url"; readonly url: string; readonly key: string };
 
 const WORK_ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$/;
-const LOCAL_WORK_ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9]{0,5}-[1-9][0-9]*$/;
+const LOCAL_WORK_ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9]{0,5}-[1-9][0-9]{0,6}$/;
 
 /** Reads `PROJ-123` (any case), a local key like `F-1`, or `https://<site>/browse/PROJ-123`; anything else is a plain search. */
 export function parseWorkItemInput(input: string): WorkItemInputReference | null {
