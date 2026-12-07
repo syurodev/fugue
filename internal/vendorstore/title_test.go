@@ -2,8 +2,9 @@ package vendorstore
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,9 +13,9 @@ import (
 	"github.com/syurodev/fugue/internal/vault"
 )
 
-// titleSecret is a title made from the user's prompt: it must never reach a
+// titleText is a title made from the user's prompt: it must never reach a
 // plaintext row, the journal or an error.
-const titleSecret = "Rotate the prod signing key for acme-billing"
+const titleText = "Rotate the prod signing key for acme-billing"
 
 func setTitle(t *testing.T, s *Store, seq int64, title string) {
 	t.Helper()
@@ -22,42 +23,15 @@ func setTitle(t *testing.T, s *Store, seq int64, title string) {
 	requireNoError(t, err)
 }
 
-// dumpAllRows reads every row of every table as raw bytes, so a test can look
-// for a string anywhere the database holds it in the clear.
-func dumpAllRows(t *testing.T, db *sql.DB) []byte {
+// databaseBytes checkpoints the write-ahead log and returns the whole database
+// file, so a test can look for a string anywhere the store holds it in the clear.
+func databaseBytes(t *testing.T, s *Store, path string) []byte {
 	t.Helper()
-	tables, err := db.QueryContext(t.Context(), `SELECT name FROM sqlite_master WHERE type='table'`)
+	_, err := s.db.ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	requireNoError(t, err)
-	var names []string
-	for tables.Next() {
-		var name string
-		requireNoError(t, tables.Scan(&name))
-		names = append(names, name)
-	}
-	requireNoError(t, tables.Err())
-	requireNoError(t, tables.Close())
-	var dump bytes.Buffer
-	for _, name := range names {
-		rows, qErr := db.QueryContext(t.Context(), `SELECT * FROM "`+name+`"`)
-		requireNoError(t, qErr)
-		cols, cErr := rows.Columns()
-		requireNoError(t, cErr)
-		for rows.Next() {
-			cells := make([]sql.RawBytes, len(cols))
-			dest := make([]any, len(cols))
-			for i := range cells {
-				dest[i] = &cells[i]
-			}
-			requireNoError(t, rows.Scan(dest...))
-			for _, c := range cells {
-				dump.Write(c)
-				dump.WriteByte(0)
-			}
-		}
-		requireNoError(t, rows.Err())
-		requireNoError(t, rows.Close())
-	}
-	return dump.Bytes()
+	raw, err := os.ReadFile(filepath.Clean(path))
+	requireNoError(t, err)
+	return raw
 }
 
 // FUG-215 / INV-09: the title is sealed. The session row keeps only the id of
@@ -65,21 +39,21 @@ func dumpAllRows(t *testing.T, db *sql.DB) []byte {
 // that the session changed.
 func TestSessionTitleIsSealedAndNeverStoredInTheClear(t *testing.T) {
 	t.Parallel()
-	s, _, _ := protectedStore(t)
+	s, _, path := protectedStore(t)
 	_, last, err := s.SessionList(t.Context())
 	requireNoError(t, err)
-	setTitle(t, s, 1, titleSecret)
+	setTitle(t, s, 1, titleText)
 
 	snap, err := s.Snapshot(t.Context(), "s")
 	requireNoError(t, err)
 	if snap.TitlePayloadID == "" || strings.Contains(snap.TitlePayloadID, "Rotate") {
 		t.Fatalf("title payload id = %q, want an opaque id", snap.TitlePayloadID)
 	}
-	if got := s.SessionTitle(t.Context(), &snap); got != titleSecret {
+	if got := s.SessionTitle(t.Context(), &snap); got != titleText {
 		t.Fatalf("SessionTitle = %q", got)
 	}
-	if bytes.Contains(dumpAllRows(t, s.db), []byte("signing key")) {
-		t.Fatal("a table holds the title in the clear")
+	if bytes.Contains(databaseBytes(t, s, path), []byte("signing key")) {
+		t.Fatal("the database file holds the title in the clear")
 	}
 	changes, err := s.SessionChangesSince(t.Context(), last, 10)
 	requireNoError(t, err)
@@ -93,7 +67,7 @@ func TestSessionTitleIsSealedAndNeverStoredInTheClear(t *testing.T) {
 func TestSessionTitleIsHiddenWhileTheVaultIsLockedAndReturnsAfterUnlock(t *testing.T) {
 	t.Parallel()
 	s, v, _ := protectedStore(t)
-	setTitle(t, s, 1, titleSecret)
+	setTitle(t, s, 1, titleText)
 	snap, err := s.Snapshot(t.Context(), "s")
 	requireNoError(t, err)
 
@@ -107,7 +81,7 @@ func TestSessionTitleIsHiddenWhileTheVaultIsLockedAndReturnsAfterUnlock(t *testi
 	}
 
 	cheapvault.Unlock(t, v)
-	if got := s.SessionTitle(t.Context(), &snap); got != titleSecret {
+	if got := s.SessionTitle(t.Context(), &snap); got != titleText {
 		t.Fatalf("after unlock SessionTitle = %q", got)
 	}
 	setTitle(t, s, 2, "Replacing title")
@@ -123,7 +97,7 @@ func TestSessionTitleIsHiddenWhileTheVaultIsLockedAndReturnsAfterUnlock(t *testi
 func TestSessionTitleIsKeptAcrossEventsAndARestart(t *testing.T) {
 	t.Parallel()
 	s, v, path := protectedStore(t)
-	setTitle(t, s, 1, titleSecret)
+	setTitle(t, s, 1, titleText)
 	_, err := s.Append(t.Context(), "s", 2, &Event{Type: UsageObserved})
 	requireNoError(t, err)
 	setTitle(t, s, 3, "")
@@ -132,7 +106,7 @@ func TestSessionTitleIsKeptAcrossEventsAndARestart(t *testing.T) {
 	s2 := reopenStoreLocked(t, s, v, path)
 	list, _, err := s2.SessionList(t.Context())
 	requireNoError(t, err)
-	if len(list) != 1 || s2.SessionTitle(t.Context(), &list[0]) != titleSecret {
+	if len(list) != 1 || s2.SessionTitle(t.Context(), &list[0]) != titleText {
 		t.Fatalf("session list after a restart = %+v, want the sealed title", list)
 	}
 }
