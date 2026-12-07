@@ -235,7 +235,7 @@ function buildSceneRequests(scene: InboxScene): PendingRequest[] {
         create(PendingRequestSchema, {
           requestId: "req-agy-worker-1",
           incarnation: "inc-preview",
-          sessionId: "sess-claude-frame",
+          sessionId: "sess-gemini-tokens",
           kind: "confirm",
           summary: "run_command: git push origin main",
           detail: '{"command":"git push origin main"}',

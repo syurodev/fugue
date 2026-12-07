@@ -4,6 +4,7 @@
 import { create } from "@bufbuild/protobuf";
 import { PendingRequestSchema } from "../../gen/fugue/interaction/v1/interaction_pb";
 import { TranscriptKind as K, type TranscriptEntry } from "../../gen/fugue/transcript/v1/transcript_pb";
+import { Vendor } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { entry, type PreviewScenario } from "./previewHost";
 import { SESSION_ID, transcriptScenario } from "./scenarios";
 
@@ -46,6 +47,8 @@ export function agyWorkerScenario(): PreviewScenario {
     ...base,
     entries,
     openItemIds: [],
+    // An Antigravity session, as the inbox preview names it, so the composer reads as agy.
+    sessions: [{ ...base.sessions[0], vendor: Vendor.AGY, model: "Gemini 2.5 Pro" }, ...base.sessions.slice(1)] as never,
     pending: [
       create(PendingRequestSchema, {
         requestId: "r-agy-worker",
