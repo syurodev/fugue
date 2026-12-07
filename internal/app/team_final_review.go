@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/syurodev/fugue/internal/gitops"
@@ -162,11 +163,12 @@ func leadSettleEvent(eventID string, t *vendorstore.TaskRecord) *vendorstore.App
 	}
 }
 
-func (q *teamMergeQueue) executeFinalTeamMerge(ctx context.Context, teamID string) {
-	rec, tasks, repoDir, repoID, targetBranch, teamBranch, ok := q.resolveFinalMergePaths(ctx, teamID)
+func (q *teamMergeQueue) executeFinalTeamMerge(ctx context.Context, teamID, repoName string) {
+	rec, tasks, repo, targetBranch, teamBranch, ok := q.resolveFinalMergePaths(ctx, teamID, repoName)
 	if !ok {
 		return
 	}
+	repoDir, repoID := repo.dir, repo.id
 	wt, err := q.svc.git.AddTeamWorktree(ctx, q.svc.dataDir, repoDir, repoID, teamID, teamBranch)
 	if err != nil {
 		slog.WarnContext(ctx, "add team worktree for final merge failed", "team_id", teamID, "error_code", string(errcode.CodeOf(err)))
@@ -184,7 +186,7 @@ func (q *teamMergeQueue) executeFinalTeamMerge(ctx context.Context, teamID strin
 		return
 	}
 	if reb.Conflicted {
-		q.sendFinalMergeBackToLead(ctx, teamID, "target merge conflict in files: "+strings.Join(reb.ConflictedFiles, ", "))
+		q.sendFinalMergeBackToLead(ctx, teamID, "target merge conflict"+repo.label()+" in files: "+strings.Join(reb.ConflictedFiles, ", "))
 		return
 	}
 	if gateReason, passed := q.evaluateFinalTeamGates(ctx, rec, tasks, repoDir, wt, targetBranch, teamBranch); !passed {
@@ -196,32 +198,39 @@ func (q *teamMergeQueue) executeFinalTeamMerge(ctx context.Context, teamID strin
 		slog.WarnContext(ctx, "final merge fast-forward failed", "team_id", teamID, "error_code", string(errcode.CodeOf(ffErr)))
 		return
 	}
-	if compErr := q.svc.completeFinalReview(ctx, teamID, targetBranch, mergedSHA); compErr != nil {
+	// The team is done when every repository it used has merged; the last
+	// merge to finish records it, and a concurrent finisher that lost the race
+	// finds the team already settled.
+	if !q.svc.allReposMerged(ctx, rec, tasks, teamBranch) {
+		return
+	}
+	if compErr := q.svc.completeFinalReview(ctx, teamID, targetBranch, mergedSHA); compErr != nil && errcode.CodeOf(compErr) != errcode.FailedPrecondition {
 		slog.WarnContext(ctx, "record final review complete failed", "team_id", teamID, "error_code", string(errcode.CodeOf(compErr)))
 	}
 }
 
 func (q *teamMergeQueue) resolveFinalMergePaths(
 	ctx context.Context,
-	teamID string,
-) (rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord, repoDir, repoID, targetBranch, teamBranch string, ok bool) {
+	teamID, repoName string,
+) (rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord, repo *teamRepoRef, targetBranch, teamBranch string, ok bool) {
 	snap, tasks, err := q.svc.store.TeamSnapshot(ctx, teamID)
 	if err != nil || snap.State != vendorstore.TeamStateFinalReview || q.svc.git == nil {
-		return nil, nil, "", "", "", "", false
+		return nil, nil, nil, "", "", false
 	}
-	repoDir, repoID = resolveTeamRepo(ctx, q.svc.workspaces, &snap)
-	if repoDir == "" {
-		return nil, nil, "", "", "", "", false
+	refs := teamRepos(ctx, q.svc.store, q.svc.workspaces, &snap, tasks)
+	idx := slices.IndexFunc(refs, func(r teamRepoRef) bool { return r.name == repoName })
+	if idx < 0 {
+		return nil, nil, nil, "", "", false
 	}
-	targetBranch, err = q.svc.git.CurrentBranch(ctx, repoDir)
+	targetBranch, err = q.svc.git.CurrentBranch(ctx, refs[idx].dir)
 	if err != nil || targetBranch == "" {
-		return nil, nil, "", "", "", "", false
+		return nil, nil, nil, "", "", false
 	}
 	teamBranch, err = gitops.TeamBranchName(teamID)
 	if err != nil {
-		return nil, nil, "", "", "", "", false
+		return nil, nil, nil, "", "", false
 	}
-	return &snap, tasks, repoDir, repoID, targetBranch, teamBranch, true
+	return &snap, tasks, &refs[idx], targetBranch, teamBranch, true
 }
 
 func (q *teamMergeQueue) sendFinalMergeBackToLead(ctx context.Context, teamID, reason string) {

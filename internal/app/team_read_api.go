@@ -404,29 +404,6 @@ func validateDiffTarget(tasks []vendorstore.TaskRecord, diffTaskID string) error
 	return nil
 }
 
-func (s *TasksService) populateTeamDiff(
-	view *TeamView, rec *vendorstore.TeamRecord,
-	tasks []vendorstore.TaskRecord, diffTaskID string, ctx context.Context,
-) {
-	if view.VaultLocked || s.git == nil {
-		return
-	}
-	repoDir, _ := resolveTeamRepo(ctx, s.workspaces, rec)
-	if repoDir == "" {
-		return
-	}
-	baseRef, headRef, ok := s.resolveDiffRefs(ctx, rec, tasks, repoDir, diffTaskID)
-	if !ok {
-		return
-	}
-	res, diffErr := s.git.DiffBetween(ctx, repoDir, baseRef, headRef, maxTeamDiffBytes)
-	if diffErr != nil {
-		return
-	}
-	view.DiffText = res.Text
-	view.DiffTruncated = res.HasMore || res.Truncated
-}
-
 func (s *TasksService) resolveDiffRefs(
 	ctx context.Context, rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord,
 	repoDir, diffTaskID string,

@@ -80,6 +80,15 @@ func usableRepoDir(ctx context.Context, git *gitops.Manager, root, repo string) 
 // taskRepoDir derives the repository directory of one task from its sealed
 // spec; a task without a repo works in the root.
 func taskRepoDir(ctx context.Context, store *vendorstore.Store, root, teamID, taskID string) (string, error) {
+	repo, err := taskRepoName(ctx, store, teamID, taskID)
+	if err != nil {
+		return "", err
+	}
+	return repoDirOf(root, repo)
+}
+
+// taskRepoName reads the repo a task's sealed spec names; empty is the root.
+func taskRepoName(ctx context.Context, store *vendorstore.Store, teamID, taskID string) (string, error) {
 	raw, err := store.OpenTaskSpec(ctx, teamID, taskID)
 	if err != nil {
 		return "", boundaryError("open the task spec", err)
@@ -88,7 +97,7 @@ func taskRepoDir(ctx context.Context, store *vendorstore.Store, root, teamID, ta
 	if decodeErr := json.Unmarshal(raw, &spec); decodeErr != nil {
 		return "", errcode.Wrap(errcode.Internal, "decode the task spec", decodeErr)
 	}
-	return repoDirOf(root, spec.Repo)
+	return spec.Repo, nil
 }
 
 // repoDemands splits the tasks that need a repository: starting tasks (manager

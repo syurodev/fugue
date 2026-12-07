@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/syurodev/fugue/internal/config"
@@ -23,6 +24,9 @@ type mergeQueueEntry struct {
 	teamID      string
 	taskID      string
 	isFinalTeam bool
+	// repo names the repository of a final-team entry (empty is the root);
+	// the final merge runs once per repository the team used (FUG-218).
+	repo string
 }
 
 type targetMergeQueue struct {
@@ -115,44 +119,59 @@ func (q *teamMergeQueue) Enqueue(ctx context.Context, teamID, taskID string) err
 	return nil
 }
 
-// EnqueueFinalTeamMerge adds an approved team's final merge (team branch ->
-// workspace target branch) to its per-target merge queue (§9).
+// EnqueueFinalTeamMerge adds an approved team's final merges (team branch ->
+// the repository's current branch) to the per-target merge queues (§9): one
+// entry per repository the team used, so a root that is itself a repository
+// still gets exactly one.
 func (q *teamMergeQueue) EnqueueFinalTeamMerge(ctx context.Context, teamID string) error {
-	rec, _, err := q.svc.store.TeamSnapshot(ctx, teamID)
+	rec, tasks, err := q.svc.store.TeamSnapshot(ctx, teamID)
 	if err != nil {
 		return boundaryError("read team for final merge queue", err)
 	}
 	if rec.State != vendorstore.TeamStateFinalReview {
 		return errcode.New(errcode.FailedPrecondition, "team is not awaiting final review")
 	}
-	repoDir, repoID := resolveTeamRepo(ctx, q.svc.workspaces, &rec)
-	if repoDir == "" || q.svc.git == nil {
+	refs := teamRepos(ctx, q.svc.store, q.svc.workspaces, &rec, tasks)
+	if len(refs) == 0 || q.svc.git == nil {
 		return errcode.New(errcode.FailedPrecondition, "gitops is not configured")
 	}
-	targetBranch, err := q.svc.git.CurrentBranch(ctx, repoDir)
-	if err != nil {
-		return boundaryError("resolve workspace target branch", err)
+	teamBranch, tbErr := gitops.TeamBranchName(teamID)
+	if tbErr != nil {
+		return boundaryError("derive the team branch", tbErr)
 	}
-	key := mergeTargetKey{repoID: repoID, targetBranch: targetBranch}
+	for i := range refs {
+		if len(refs) > 1 && !q.hasTeamBranch(ctx, refs[i].dir, teamBranch) {
+			continue
+		}
+		targetBranch, brErr := q.svc.git.CurrentBranch(ctx, refs[i].dir)
+		if brErr != nil {
+			return boundaryError("resolve workspace target branch", brErr)
+		}
+		q.enqueueFinal(mergeTargetKey{repoID: refs[i].id, targetBranch: targetBranch}, mergeQueueEntry{teamID: teamID, isFinalTeam: true, repo: refs[i].name})
+	}
+	return nil
+}
 
+// hasTeamBranch reports whether the repository holds the team branch; a
+// repository whose tasks never started has none and takes no final merge.
+func (q *teamMergeQueue) hasTeamBranch(ctx context.Context, repoDir, teamBranch string) bool {
+	head, err := q.svc.git.BranchHead(ctx, repoDir, teamBranch)
+	return err == nil && head != ""
+}
+
+func (q *teamMergeQueue) enqueueFinal(key mergeTargetKey, entry mergeQueueEntry) {
 	q.mu.Lock()
 	tq, exists := q.targets[key]
 	if !exists {
 		tq = &targetMergeQueue{}
 		q.targets[key] = tq
 	}
-	for _, existing := range tq.entries {
-		if existing.isFinalTeam && existing.teamID == teamID {
-			q.mu.Unlock()
-			q.Notify()
-			return nil
-		}
+	if !slices.Contains(tq.entries, entry) {
+		tq.entries = append(tq.entries, entry)
+		q.markBusyLocked()
 	}
-	tq.entries = append(tq.entries, mergeQueueEntry{teamID: teamID, isFinalTeam: true})
-	q.markBusyLocked()
 	q.mu.Unlock()
 	q.Notify()
-	return nil
 }
 
 // WaitIdle blocks until all queued merge entries have finished processing or
@@ -289,7 +308,7 @@ type mergeEntryPaths struct {
 
 func (q *teamMergeQueue) processEntry(ctx context.Context, entry mergeQueueEntry) (waitTurn bool) {
 	if entry.isFinalTeam {
-		q.executeFinalTeamMerge(ctx, entry.teamID)
+		q.executeFinalTeamMerge(ctx, entry.teamID, entry.repo)
 		return false
 	}
 	ep, ok := q.resolveEntryPaths(ctx, entry)
