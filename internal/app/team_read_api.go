@@ -55,6 +55,7 @@ type TaskNodeView struct {
 	CatalogRole    string
 	Vendor         string
 	Model          string
+	Effort         string
 	AccountID      string
 	State          string
 	FailureCode    string
@@ -305,6 +306,7 @@ func overlayDecidedRoles(ctx context.Context, store *vendorstore.Store, teamID s
 		role.Name = dr.Name
 		role.Vendor = teams.Vendor(dr.Vendor)
 		role.Model = dr.Model
+		role.Effort = teams.Effort(dr.Effort)
 		roles[dr.Name] = role
 	}
 	return false
@@ -336,6 +338,7 @@ func (s *TasksService) buildTaskNode(
 		if sess, err := s.store.Snapshot(ctx, t.SessionID); err == nil {
 			node.Vendor = sess.Vendor
 			node.Model = sess.Model
+			node.Effort = sess.Effort
 			node.AccountID = sess.AccountID
 		}
 	}
@@ -358,12 +361,14 @@ func (s *TasksService) buildTaskNode(
 		if node.Vendor == "" && spec.Profile != nil {
 			node.Vendor = string(spec.Profile.Vendor)
 			node.Model = spec.Profile.Model
+			node.Effort = string(spec.Profile.Effort)
 		}
 	}
 	if node.Vendor == "" && roleProfiles != nil {
 		if rp, ok := roleProfiles[t.CatalogRole]; ok {
 			node.Vendor = string(rp.Vendor)
 			node.Model = rp.Model
+			node.Effort = string(rp.Effort)
 		}
 	}
 	return node, false

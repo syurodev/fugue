@@ -1133,7 +1133,11 @@ type TaskNode struct {
 	// repo is the repository the task works in, a path relative to the workspace
 	// root, read from its sealed spec (Q-119); empty means the root itself and
 	// while the vault is locked.
-	Repo          string `protobuf:"bytes,29,opt,name=repo,proto3" json:"repo,omitempty"`
+	Repo string `protobuf:"bytes,29,opt,name=repo,proto3" json:"repo,omitempty"`
+	// effort is the reasoning effort the task runs or ran with: the session's,
+	// else the task profile's, else the proposal or decided role's, else empty
+	// for the vendor default.
+	Effort        string `protobuf:"bytes,30,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1367,6 +1371,13 @@ func (x *TaskNode) GetWorkItem() *TeamWorkItem {
 func (x *TaskNode) GetRepo() string {
 	if x != nil {
 		return x.Repo
+	}
+	return ""
+}
+
+func (x *TaskNode) GetEffort() string {
+	if x != nil {
+		return x.Effort
 	}
 	return ""
 }
@@ -2327,7 +2338,7 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x0fstatus_category\x18\x03 \x01(\x0e2*.fugue.workitems.v1.WorkItemStatusCategoryR\x0estatusCategory\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12'\n" +
 	"\x0funknown_project\x18\x05 \x01(\bR\x0eunknownProject\x12\"\n" +
-	"\funresolvable\x18\x06 \x01(\bR\funresolvable\"\x97\b\n" +
+	"\funresolvable\x18\x06 \x01(\bR\funresolvable\"\xaf\b\n" +
 	"\bTaskNode\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\x19\n" +
@@ -2366,7 +2377,8 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x0efollow_up_mode\x18\x1a \x01(\tR\ffollowUpMode\x12(\n" +
 	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\x129\n" +
 	"\twork_item\x18\x1c \x01(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\bworkItem\x12\x12\n" +
-	"\x04repo\x18\x1d \x01(\tR\x04repo\"\xb1\x04\n" +
+	"\x04repo\x18\x1d \x01(\tR\x04repo\x12\x16\n" +
+	"\x06effort\x18\x1e \x01(\tR\x06effort\"\xb1\x04\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +

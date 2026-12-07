@@ -330,6 +330,9 @@ func (s *TeamProposalService) applyEditSet(ctx context.Context, sessionID, edits
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)
 	}
+	if err := validateEditedEfforts(edit.Roles, input, catalogRoles(eff)); err != nil {
+		return nil, err
+	}
 	if err := validateEditedWorkItemKeys(edited); err != nil {
 		return nil, err
 	}

@@ -341,6 +341,7 @@ func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 		CatalogRole:    n.CatalogRole,
 		Vendor:         n.Vendor,
 		Model:          n.Model,
+		Effort:         n.Effort,
 		AccountId:      n.AccountID,
 		State:          n.State,
 		FailureCode:    n.FailureCode,

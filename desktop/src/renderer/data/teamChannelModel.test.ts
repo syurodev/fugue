@@ -52,6 +52,7 @@ const node = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   toolCallCount: 0,
   workItem: null,
   repo: "",
+  effort: "",
   ...extra,
 });
 
