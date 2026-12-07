@@ -23,7 +23,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "relayed-claude" | "all";
+type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "relayed-claude" | "relayed-agy-worker" | "all";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -40,6 +40,7 @@ function parseSceneParam(): InboxScene {
     param === "failed" ||
     param === "resource-error" ||
     param === "relayed-claude" ||
+    param === "relayed-agy-worker" ||
     param === "all"
   ) {
     return param;
@@ -228,6 +229,24 @@ function buildSceneRequests(scene: InboxScene): PendingRequest[] {
           ],
         }),
       ];
+    case "relayed-agy-worker":
+      // A relayed agy permission request raised by a swarm worker (FUG-184).
+      return [
+        create(PendingRequestSchema, {
+          requestId: "req-agy-worker-1",
+          incarnation: "inc-preview",
+          sessionId: "sess-gemini-tokens",
+          kind: "confirm",
+          summary: "run_command: git push origin main",
+          detail: '{"command":"git push origin main"}',
+          workerId: "3f2a9c1e-7b64-4d08-9e15-a0c2b7d4e6f1",
+          offeredOutcomes: ["answered", "denied"],
+          options: [
+            { id: "allow", label: "Allow" },
+            { id: "deny", label: "Deny" },
+          ],
+        }),
+      ];
     case "all":
       return [reqApproval, reqQuestionOptions, reqQuestionText, reqQuestionSecret, reqRelayed, reqProposal];
   }
@@ -300,6 +319,7 @@ export function InboxPreview() {
                         offered_outcomes: r.offeredOutcomes,
                         options: r.options.map((o) => ({ id: o.id, label: o.label, description: o.description })),
                         grant_scope_label: r.grantScopeLabel,
+                        worker_id: r.workerId,
                         questions: r.questions.map((q) => ({
                           question_id: q.questionId,
                           prompt: q.prompt,

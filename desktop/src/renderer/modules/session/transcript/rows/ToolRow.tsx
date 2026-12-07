@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import {
   Badge,
   Button,
+  Chip,
   cn,
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -12,7 +13,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "../../../../../kit";
-import { displayView, type TranscriptItemVM, useBackgroundSessionTask, useStopSessionTask } from "../../../../data";
+import { displayView, type TranscriptItemVM, useBackgroundSessionTask, useStopSessionTask, workerLabel } from "../../../../data";
 import { FileBadge } from "../../markdown/FileBadge";
 import { useOpenState } from "../../viewStore";
 import { inspectRow, type RowSpec, type RowVerb, resultText } from "../rowSpec";
@@ -102,6 +103,7 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
   const stopTask = useStopSessionTask(sessionId);
   const backgroundTask = useBackgroundSessionTask(sessionId);
   const Icon = ICONS[spec.verb];
+  const worker = workerLabel(item.metadata.workerId);
   const reason = failed ? reasonOf(item) : "";
   const liveSubagentCount = spec.verb === "subagent" && subagentActivity?.parentItemId === item.id ? subagentActivity.events : 0;
   const tallyCount = Math.max(nestedItems.length, liveSubagentCount);
@@ -117,6 +119,7 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
         <RowObject spec={spec} />
       </TraceTitle>
       <DiffStat added={spec.added} removed={spec.removed} />
+      {worker ? <Chip readOnly label={worker.label} title={worker.title} /> : null}
       {tallyCount > 0 ? (
         <Badge variant="neutral" data-part="subagent-tally">
           {tallyCount} {tallyCount === 1 ? "step" : "steps"}

@@ -113,6 +113,7 @@ type TranscriptMetadata struct {
 	Tool, Status                  string
 	ExitCode                      *int32
 	DurationMillis                int64
+	WorkerID                      string
 	ChangeKind                    string
 	LinesAdded, LinesRemoved      int64
 	RequestKind                   string
@@ -215,7 +216,7 @@ func itemFromProto(e *transcriptv1.TranscriptEntry) TranscriptItem {
 func metadataFromProto(m *transcriptv1.TranscriptMetadata) TranscriptMetadata {
 	return TranscriptMetadata{
 		Origin: m.GetOrigin(), Model: m.GetModel(), ReasoningState: m.GetReasoningState(),
-		Tool: m.GetTool(), Status: m.GetStatus(), ExitCode: m.ExitCode, DurationMillis: m.GetDurationMillis(),
+		Tool: m.GetTool(), Status: m.GetStatus(), ExitCode: m.ExitCode, DurationMillis: m.GetDurationMillis(), WorkerID: m.GetWorkerId(),
 		ChangeKind: m.GetChangeKind(), LinesAdded: m.GetLinesAdded(), LinesRemoved: m.GetLinesRemoved(),
 		RequestKind: m.GetRequestKind(), Decision: m.GetDecision(), Decider: m.GetDecider(), Receipt: m.GetReceipt(),
 		StepCount: m.GetStepCount(), CurrentStep: m.GetCurrentStep(), Source: m.GetSource(), ProposalID: m.GetProposalId(),

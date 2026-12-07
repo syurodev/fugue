@@ -23,7 +23,7 @@ func validateItemMetadata(item *Item) error {
 		KindUserMessage:      {metadataOrigin},
 		KindAssistantMessage: {"Model"},
 		KindReasoning:        {metadataReasoningState},
-		KindToolCall:         {"Tool", metadataStatus, "ExitCode", "DurationMillis"},
+		KindToolCall:         {"Tool", metadataStatus, "ExitCode", "DurationMillis", "WorkerID"},
 		KindFileChange:       {metadataChangeKind, "LinesAdded", "LinesRemoved"},
 		KindApproval:         {"RequestKind", "Decision", metadataDecider, "Receipt"},
 		KindPlan:             {"StepCount", "CurrentStep"},

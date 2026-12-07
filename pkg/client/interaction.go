@@ -67,6 +67,7 @@ type PendingInteraction struct {
 	Summary         string                `json:"summary"`
 	Detail          string                `json:"detail,omitempty"`
 	Body            string                `json:"body,omitempty"`
+	WorkerID        string                `json:"worker_id,omitempty"`
 	OfferedOutcomes []string              `json:"offered_outcomes,omitempty"`
 	Options         []InteractionOption   `json:"options,omitempty"`
 	GrantScopeLabel string                `json:"grant_scope_label,omitempty"`
@@ -193,7 +194,7 @@ func pendingInteractionFromProto(r *interactionv1.PendingRequest) PendingInterac
 	return PendingInteraction{
 		RequestID: r.GetRequestId(), Incarnation: r.GetIncarnation(), SessionID: r.GetSessionId(),
 		Tool: r.GetTool(), Kind: r.GetKind(), Risk: r.GetRisk(), EnvTag: r.GetEnvTag(),
-		Summary: r.GetSummary(), Detail: r.GetDetail(), Body: r.GetBody(),
+		Summary: r.GetSummary(), Detail: r.GetDetail(), Body: r.GetBody(), WorkerID: r.GetWorkerId(),
 		OfferedOutcomes: slices.Clone(r.GetOfferedOutcomes()), Options: interactionOptionsFromProto(r.GetOptions()),
 		GrantScopeLabel: r.GetGrantScopeLabel(), Questions: interactionQuestionsFromProto(r.GetQuestions()),
 	}

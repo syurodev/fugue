@@ -193,6 +193,7 @@ func buildCodexRelaySpec(sessionID, turnID, opID string, req *vendor.ServerReque
 		SessionID:       sessionID,
 		TurnID:          turnID,
 		VendorRequestID: req.RequestID,
+		WorkerID:        req.WorkerID,
 	}
 	switch req.Kind {
 	case vendor.ServerRequestConfirm:

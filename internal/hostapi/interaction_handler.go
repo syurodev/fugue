@@ -81,6 +81,7 @@ func protoPendingRequest(v *app.PendingInteractionView) *interactionv1.PendingRe
 		Incarnation:     v.Incarnation,
 		SessionId:       v.SessionID,
 		Tool:            v.Tool,
+		WorkerId:        v.WorkerID,
 		Kind:            v.Kind,
 		Risk:            v.Risk,
 		EnvTag:          v.EnvTag,

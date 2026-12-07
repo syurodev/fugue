@@ -98,3 +98,16 @@ describe("approvalQuickActions", () => {
     expect(approvalQuickActions(request({ offeredOutcomes: ["allowed_once", "denied"], risk: "write" })).allowOnceVariant).toBe("primary");
   });
 });
+
+describe("pendingApprovalViewProps worker label (FUG-184)", () => {
+  const id = "3f2a9c1e-7b64-4d08-9e15-a0c2b7d4e6f1";
+
+  it("labels a relayed request raised by a vendor worker with the uuid8 only", () => {
+    expect(pendingApprovalViewProps(request({ workerId: id })).worker).toEqual({ label: "agy worker 3f2a9c1e", title: `agy worker ${id}` });
+  });
+
+  it("has no label for a coordinator request or a malformed id", () => {
+    expect(pendingApprovalViewProps(request({ workerId: "" })).worker).toBeUndefined();
+    expect(pendingApprovalViewProps(request({ workerId: "not-a-uuid" })).worker).toBeUndefined();
+  });
+});

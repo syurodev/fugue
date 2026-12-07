@@ -78,6 +78,7 @@ const EMPTY_META: TranscriptMetaVM = {
   status: "",
   exitCode: undefined,
   durationMillis: 0,
+  workerId: "",
   changeKind: "",
   linesAdded: 0,
   linesRemoved: 0,

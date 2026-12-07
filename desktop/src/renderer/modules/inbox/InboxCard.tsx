@@ -30,6 +30,7 @@ import {
   resolveConfirmActions,
   type SecretMetaVM,
   type SessionSummaryVM,
+  workerLabel,
 } from "../../data";
 import { InboxSecretQuestion } from "./InboxSecretQuestion";
 import {
@@ -418,6 +419,7 @@ export function InboxCard({
       title={cardTitleFor(item)}
       headerIcon={headerIcon}
       toolName={item.tool}
+      worker={workerLabel(item.workerId)}
       kindLabel={item.kind}
       originLabel={item.kind === "question" ? "Model output" : undefined}
       riskLabel={item.risk || undefined}

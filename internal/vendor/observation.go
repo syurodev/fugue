@@ -109,9 +109,13 @@ type ServerRequestOption struct {
 // ServerRequest describes a vendor server request that must be relayed verbatim
 // through the interaction owner and answered via Session.Resolve.
 type ServerRequest struct {
-	RequestID       string
-	TurnID          string
-	ItemID          string
+	RequestID string
+	TurnID    string
+	ItemID    string
+	// WorkerID is the vendor-side worker the request came from, when the
+	// vendor namespaces it. Display metadata only: never used to correlate or
+	// answer the request. Empty for the vendor's own (coordinator) requests.
+	WorkerID        string `json:",omitempty"`
 	Method          string
 	Kind            ServerRequestKind
 	Summary         string

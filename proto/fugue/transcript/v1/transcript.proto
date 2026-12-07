@@ -84,6 +84,9 @@ message TranscriptMetadata {
   int64 files_deleted = 38;
   int64 files_renamed = 39;
   bool overlapped = 40;
+  // worker_id is the full vendor worker UUID of a tool call raised by a vendor
+  // worker (agy swarm). Display metadata only, empty for coordinator calls.
+  string worker_id = 41;
 }
 message TranscriptFileSummary {
   string header = 1;
