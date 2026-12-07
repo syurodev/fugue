@@ -44,6 +44,10 @@ type VendorModelView struct {
 	ID        string
 	Label     string
 	IsDefault bool
+	// Efforts and EffortsKnown mirror vendor.Model: unknown means the vendor
+	// capability applies.
+	Efforts      []string
+	EffortsKnown bool
 }
 
 // VendorModelsView is the safe answer of one model listing.
@@ -230,7 +234,10 @@ func (c *vendorModelsCache) listing(ctx context.Context, key vendorModelKey, ad 
 	}
 	view := VendorModelsView{Vendor: key.vendor, AccountID: key.account, Models: make([]VendorModelView, 0, len(models))}
 	for i := range models {
-		view.Models = append(view.Models, VendorModelView{ID: models[i].ID, Label: models[i].Label, IsDefault: models[i].IsDefault})
+		view.Models = append(view.Models, VendorModelView{
+			ID: models[i].ID, Label: models[i].Label, IsDefault: models[i].IsDefault,
+			Efforts: models[i].Efforts, EffortsKnown: models[i].EffortsKnown,
+		})
 	}
 	c.logListing(ctx, key, "", len(view.Models), started)
 	return view

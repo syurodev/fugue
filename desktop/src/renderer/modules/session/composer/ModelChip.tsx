@@ -63,6 +63,8 @@ function Group({ group, onPick }: { readonly group: MenuGroup; readonly onPick: 
 export interface ModelChipProps {
   readonly choice: DraftChoice;
   readonly hasEffort: boolean;
+  /** The effort ids the selected model offers (without Auto); omitted offers every level. */
+  readonly effortIds?: readonly string[];
   readonly inputs: readonly VendorMenuInput[];
   readonly recent: readonly string[];
   readonly onOpenChange: (open: boolean) => void;
@@ -75,7 +77,18 @@ export interface ModelChipProps {
 }
 
 /** The model and effort chip, and the grouped model menu it opens (desktop-app §5.7, v0.21). */
-export function ModelChip({ choice, hasEffort, inputs, recent, onOpenChange, onPick, onEffort, readOnly = false, effortReadOnly = false }: ModelChipProps) {
+export function ModelChip({
+  choice,
+  hasEffort,
+  effortIds,
+  inputs,
+  recent,
+  onOpenChange,
+  onPick,
+  onEffort,
+  readOnly = false,
+  effortReadOnly = false,
+}: ModelChipProps) {
   const [query, setQuery] = useState("");
   const [custom, setCustom] = useState(false);
   const [open, setOpen] = useState(false);
@@ -150,7 +163,7 @@ export function ModelChip({ choice, hasEffort, inputs, recent, onOpenChange, onP
           <fieldset aria-label="Effort" className="m-0 flex min-w-0 items-center gap-xs border-0 border-t border-border-subtle p-0 px-xs pt-xs">
             <legend className="sr-only">Effort</legend>
             <span className="mr-xs text-small text-fg-muted">Effort</span>
-            {EFFORT_LEVELS.map((e) => (
+            {EFFORT_LEVELS.filter((e) => e.id === "" || effortIds === undefined || effortIds.includes(e.id)).map((e) => (
               <button
                 key={e.id || "auto"}
                 type="button"

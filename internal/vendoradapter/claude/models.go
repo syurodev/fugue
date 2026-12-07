@@ -79,6 +79,10 @@ func BuildListingArgv(binary string) ([]string, error) {
 type wireModelEntry struct {
 	Value       string `json:"value"`
 	DisplayName string `json:"displayName"`
+	// SupportsEffort is a pointer so an older CLI that omits it reads as
+	// "unknown", not as "no effort".
+	SupportsEffort        *bool    `json:"supportsEffort"`
+	SupportedEffortLevels []string `json:"supportedEffortLevels"`
 }
 
 type wireListingResponse struct {
@@ -233,11 +237,27 @@ func listingModels(entries []wireModelEntry) []vendor.Model {
 		if label == "" {
 			label = entries[i].Value
 		}
+		efforts, known := entries[i].efforts()
 		models = append(models, vendor.Model{
-			ID:        entries[i].Value,
-			Label:     label,
-			IsDefault: entries[i].Value == listingModelValue,
+			ID:           entries[i].Value,
+			Label:        label,
+			IsDefault:    entries[i].Value == listingModelValue,
+			Efforts:      efforts,
+			EffortsKnown: known,
 		})
 	}
 	return models
+}
+
+// efforts maps the entry's effort flags: a CLI that sends neither field is
+// unknown (vendor capability applies); supportsEffort=false is a known "no
+// effort"; otherwise the levels are the vendor's list, normalized.
+func (e *wireModelEntry) efforts() ([]string, bool) {
+	if e.SupportsEffort == nil && e.SupportedEffortLevels == nil {
+		return nil, false
+	}
+	if e.SupportsEffort != nil && !*e.SupportsEffort {
+		return vendor.EffortsOf(true, nil)
+	}
+	return vendor.EffortsOf(true, e.SupportedEffortLevels)
 }

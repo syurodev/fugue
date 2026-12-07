@@ -52,7 +52,14 @@ function vendorHost(options: { failSendOnce?: boolean; failStart?: string } = {}
             },
           ],
         }),
-      listVendorModels: () => create(ListVendorModelsResponseSchema, { models: [{ id: "m1", label: "Model 1", isDefault: true }], refreshing: true }),
+      listVendorModels: () =>
+        create(ListVendorModelsResponseSchema, {
+          models: [
+            { id: "m1", label: "Model 1", isDefault: true, efforts: ["high", "medium"], effortsKnown: true },
+            { id: "m2", label: "Model 2" },
+          ],
+          refreshing: true,
+        }),
     },
   };
 }
@@ -130,7 +137,11 @@ describe("composer reads", () => {
       capability: { effort: true, permissionModeOptions: [{ id: "auto", autoApproves: true }] },
     });
     expect(await layer.data.composer.listVendorModels("claude", "", false)).toEqual({
-      models: [{ id: "m1", label: "Model 1", isDefault: true }],
+      models: [
+        { id: "m1", label: "Model 1", isDefault: true, efforts: ["high", "medium"], effortsKnown: true },
+        // A listing without effort data decodes as unknown, so the vendor capability applies.
+        { id: "m2", label: "Model 2", isDefault: false, efforts: [], effortsKnown: false },
+      ],
       unavailableReason: "",
       refreshing: true,
     });

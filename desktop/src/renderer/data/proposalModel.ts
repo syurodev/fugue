@@ -448,9 +448,11 @@ export interface WarningInputs {
   readonly modelsByVendor: ReadonlyMap<string, ReadonlySet<string>>;
   /** The effort ids each vendor accepts; a vendor missing here is unknown, so none of its efforts is called unsupported. */
   readonly effortIdsByVendor?: ReadonlyMap<string, readonly string[]>;
+  /** The effort ids one vendor's model offers (the listing's levels, else the vendor's); undefined is unknown. Wins over `effortIdsByVendor`. */
+  readonly effortIdsFor?: (vendor: string, model: string) => readonly string[] | undefined;
 }
 
-export function proposalWarnings({ view, draft, catalogRoles, modelsByVendor, effortIdsByVendor }: WarningInputs): readonly ProposalWarning[] {
+export function proposalWarnings({ view, draft, catalogRoles, modelsByVendor, effortIdsByVendor, effortIdsFor }: WarningInputs): readonly ProposalWarning[] {
   const out: ProposalWarning[] = [];
   const live = view.tasks.filter((t) => !draft.removed.includes(localTaskId(view.summary.teamId, t.taskId)));
   for (const t of live) {
@@ -464,7 +466,7 @@ export function proposalWarnings({ view, draft, catalogRoles, modelsByVendor, ef
       out.push({ kind: "model_unavailable", taskId: t.taskId, message: `${model} is not offered by ${t.vendor}.` });
     }
     const effort = (draft.efforts[t.catalogRole] ?? t.effort).trim();
-    const accepted = effortIdsByVendor?.get(t.vendor);
+    const accepted = effortIdsFor ? effortIdsFor(t.vendor, model) : effortIdsByVendor?.get(t.vendor);
     if (accepted && effort !== "" && !accepted.includes(effort)) {
       out.push({ kind: "effort_unsupported", taskId: t.taskId, message: `${effort} effort is not supported for ${model || t.vendor}.` });
     }

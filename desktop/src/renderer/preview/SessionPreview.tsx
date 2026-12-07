@@ -13,6 +13,7 @@ import {
   claudeParityScenario,
   codeChangeScenario,
   compactedScenario,
+  draftModelEffortScenario,
   draftScenario,
   ergonomicsScenario,
   hooksScenario,
@@ -49,45 +50,47 @@ export function SessionPreview() {
       createPreviewHost(
         scenario === "draft"
           ? draftScenario()
-          : scenario === "ergonomics"
-            ? ergonomicsScenario()
-            : scenario === "mcp-renderers"
-              ? mcpRenderersScenario()
-              : scenario === "tasks" || scenario === "tasks-none"
-                ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
-                : scenario === "claude-parity"
-                  ? claudeParityScenario()
-                  : scenario === "mcp-popover"
-                    ? mcpPopoverScenario()
-                    : scenario === "stress"
-                      ? stressScenario()
-                      : scenario === "agy-worker"
-                        ? agyWorkerScenario()
-                        : scenario === "fold" || scenario === "fold-running"
-                          ? foldScenario(scenario === "fold-running")
-                          : scenario === "relayed-approval"
-                            ? relayedApprovalScenario()
-                            : scenario === "rich-markdown"
-                              ? richMarkdownScenario()
-                              : scenario === "markdown"
-                                ? markdownScenario()
-                                : scenario === "local-images"
-                                  ? localImagesScenario()
-                                  : scenario === "unsupported-notice"
-                                    ? unsupportedNoticeScenario()
-                                    : scenario === "compacted"
-                                      ? compactedScenario()
-                                      : scenario === "hooks"
-                                        ? hooksScenario()
-                                        : scenario === "code-change"
-                                          ? codeChangeScenario()
-                                          : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                            ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                            : scenario === "live-queued"
-                                              ? liveTurnScenario("queued", 0)
-                                              : scenario === "live-requesting"
-                                                ? liveTurnScenario("requesting", 1284)
-                                                : transcriptScenario(),
+          : scenario === "draft-model-effort"
+            ? draftModelEffortScenario()
+            : scenario === "ergonomics"
+              ? ergonomicsScenario()
+              : scenario === "mcp-renderers"
+                ? mcpRenderersScenario()
+                : scenario === "tasks" || scenario === "tasks-none"
+                  ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
+                  : scenario === "claude-parity"
+                    ? claudeParityScenario()
+                    : scenario === "mcp-popover"
+                      ? mcpPopoverScenario()
+                      : scenario === "stress"
+                        ? stressScenario()
+                        : scenario === "agy-worker"
+                          ? agyWorkerScenario()
+                          : scenario === "fold" || scenario === "fold-running"
+                            ? foldScenario(scenario === "fold-running")
+                            : scenario === "relayed-approval"
+                              ? relayedApprovalScenario()
+                              : scenario === "rich-markdown"
+                                ? richMarkdownScenario()
+                                : scenario === "markdown"
+                                  ? markdownScenario()
+                                  : scenario === "local-images"
+                                    ? localImagesScenario()
+                                    : scenario === "unsupported-notice"
+                                      ? unsupportedNoticeScenario()
+                                      : scenario === "compacted"
+                                        ? compactedScenario()
+                                        : scenario === "hooks"
+                                          ? hooksScenario()
+                                          : scenario === "code-change"
+                                            ? codeChangeScenario()
+                                            : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                              ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                              : scenario === "live-queued"
+                                                ? liveTurnScenario("queued", 0)
+                                                : scenario === "live-requesting"
+                                                  ? liveTurnScenario("requesting", 1284)
+                                                  : transcriptScenario(),
       ),
     [scenario],
   );
@@ -114,10 +117,15 @@ export function SessionPreview() {
     active: true,
     onActivate: noop,
     icon: null,
-    title: scenario === "draft" ? "New session" : "fugue · Fix the guard test",
+    title: scenario === "draft" || scenario === "draft-model-effort" ? "New session" : "fugue · Fix the guard test",
     actions: null,
   };
-  const pane: SlotPane = { id: "p1", kind: "session", title: chrome.title, sessionId: scenario === "draft" ? undefined : SESSION_ID };
+  const pane: SlotPane = {
+    id: "p1",
+    kind: "session",
+    title: chrome.title,
+    sessionId: scenario === "draft" || scenario === "draft-model-effort" ? undefined : SESSION_ID,
+  };
 
   return (
     <TooltipProvider>

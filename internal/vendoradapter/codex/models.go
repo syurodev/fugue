@@ -206,7 +206,15 @@ func listingModel(entry *ModelEntry) (vendor.Model, bool) {
 	if label == "" {
 		label = id
 	}
-	return vendor.Model{ID: id, Label: label, IsDefault: entry.IsDefault}, true
+	model := vendor.Model{ID: id, Label: label, IsDefault: entry.IsDefault}
+	if entry.SupportedReasoningEfforts != nil {
+		raw := make([]string, 0, len(entry.SupportedReasoningEfforts))
+		for _, option := range entry.SupportedReasoningEfforts {
+			raw = append(raw, option.ReasoningEffort)
+		}
+		model.Efforts, model.EffortsKnown = vendor.EffortsOf(true, raw)
+	}
+	return model, true
 }
 
 // readListingResponse reads frames until the response with the given request

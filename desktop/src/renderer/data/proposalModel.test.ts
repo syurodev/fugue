@@ -478,4 +478,25 @@ describe("role effort (FUG-219)", () => {
     expect(roleProfileLine("claude", "opus", "high")).toBe("claude / opus · high");
     expect(roleProfileLine("codex", "", "")).toBe("codex");
   });
+
+  it("warns per model when the listing's levels for the chosen model exclude the effort (FUG-222)", () => {
+    const base = { view: withEffort, draft: initialDraft(withEffort), catalogRoles: null, modelsByVendor: new Map() };
+    const perModel = (_vendor: string, model: string) => (model === "opus" ? ["high"] : ["low"]);
+    const warn = proposalWarnings({ ...base, effortIdsFor: perModel });
+    expect(warn.filter((w) => w.kind === "effort_unsupported")).toEqual([]);
+    const switched = proposalWarnings({ ...base, draft: setEffort(setModel(base.draft, "api", "sonnet"), "api", "high"), effortIdsFor: perModel });
+    expect(switched.filter((w) => w.kind === "effort_unsupported").map((w) => w.taskId)).toEqual(["team-1.api"]);
+    // An unknown answer (undefined) says nothing.
+    expect(proposalWarnings({ ...base, effortIdsFor: () => undefined }).filter((w) => w.kind === "effort_unsupported")).toEqual([]);
+  });
+
+  it("resets the role's effort to the default when the per-model levels exclude it, and keeps it otherwise", () => {
+    const levels = (model: string) => (model === "a" ? ["high"] : ["high", "medium"]);
+    let draft = setEffort(initialDraft(withEffort), "api", "medium");
+    draft = setModel(draft, "api", "a", levels("a"));
+    expect(draft.efforts.api).toBe("");
+    expect(draft.effortNotes.api).toContain("medium is not available for a");
+    draft = setEffort(draft, "api", "medium");
+    expect(setModel(draft, "api", "b", levels("b")).efforts.api).toBe("medium");
+  });
 });

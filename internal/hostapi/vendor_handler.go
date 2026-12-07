@@ -256,6 +256,7 @@ func (h *vendorHandler) ListVendorModels(ctx context.Context, req *connect.Reque
 	for i := range view.Models {
 		out.Models = append(out.Models, &vendorsv1.VendorModel{
 			Id: view.Models[i].ID, Label: view.Models[i].Label, IsDefault: view.Models[i].IsDefault,
+			Efforts: view.Models[i].Efforts, EffortsKnown: view.Models[i].EffortsKnown,
 		})
 	}
 	return connect.NewResponse(out), nil
