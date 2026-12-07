@@ -8,6 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { AccountService } from "../../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { MemoryService } from "../../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
@@ -24,6 +25,8 @@ import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { createLocalImageReader } from "./localImage";
+import { createMemoryActions, type MemoryActions } from "./memoryActions";
+import { withMemoryInvalidation } from "./memoryCache";
 import { createPreferencesActions, type PreferencesActions } from "./preferencesActions";
 import { queryKeys } from "./queryKeys";
 import { type CursorStorage, createReadCursors, type ReadCursors } from "./readCursors";
@@ -104,6 +107,8 @@ export interface HostData {
   readonly teams: TeamData;
   /** The task hub: work items, links, checklists and notes (fugue.workitems.v1). */
   readonly workitems: WorkItemsActions;
+  /** Workspace memory: entries, history and import/export (fugue.memory.v1). */
+  readonly memory: MemoryActions;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -221,6 +226,7 @@ export function createHostData({
   const refreshVault = () => invalidateVaultStatus(queryClient);
   const refreshSecrets = () => invalidateSecrets(queryClient);
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
+  const refreshMemory = () => void queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll });
 
   const hooks = {
     transcriptSnapshotApplied: (session: string) => void transcripts.loadNewest(session),
@@ -262,6 +268,7 @@ export function createHostData({
     failure,
     teams,
     workitems: createWorkItemsActions(createClient(WorkItemService, transport)),
+    memory: withMemoryInvalidation(createMemoryActions(createClient(MemoryService, transport)), queryClient),
 
     start() {
       manager.addTopic(TOPIC_INTERACTION);
@@ -292,6 +299,7 @@ export function createHostData({
           refreshSecrets();
           refreshTeams();
           refreshWorkItems();
+          refreshMemory();
         }
       });
       return () => {

@@ -41,4 +41,12 @@ export const queryKeys = {
   workitem: (id: string) => ["workitems", "one", id] as const,
   /** The prefix of every work item read. */
   workitemsAll: ["workitems"] as const,
+  /** The prefix of every memory read. */
+  memoryAll: ["memory"] as const,
+  /** The prefix of every read of one workspace's memory: entries, searches, history and the unverified count. */
+  memoryWorkspace: (workspaceId: string) => ["memory", workspaceId] as const,
+  memoryEntries: (workspaceId: string) => ["memory", workspaceId, "entries"] as const,
+  memoryUnverified: (workspaceId: string) => ["memory", workspaceId, "unverified"] as const,
+  memorySearch: (workspaceId: string, query: string, filter: string) => ["memory", workspaceId, "search", query, filter] as const,
+  memoryHistory: (workspaceId: string, entryId: string) => ["memory", workspaceId, "history", entryId] as const,
 };

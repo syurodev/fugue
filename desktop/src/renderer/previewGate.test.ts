@@ -12,6 +12,7 @@ const ALL_PREVIEWS: readonly PreviewKind[] = [
   "accounts-preview",
   "failure-preview",
   "team-preview",
+  "memory-preview",
 ];
 
 describe("previewGate", () => {

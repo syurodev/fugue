@@ -16,8 +16,10 @@ export interface FrameDataStatus {
 /** What the sidebar offers for managing workspaces; absent where the frame has no host to change (previews). */
 export interface WorkspaceTools {
   readonly onNewWorkspace: () => void;
-  /** The "…" menu of one workspace section. */
-  readonly renderMenu: (workspace: WorkspaceItem) => ReactNode;
+  /** The "…" menu of one workspace section; `onOpenMemory` opens that workspace's Memory slot. */
+  readonly renderMenu: (workspace: WorkspaceItem, actions: { readonly onOpenMemory: () => void }) => ReactNode;
+  /** A hook, called once per workspace row: how many memory entries wait for review, undefined while unknown. */
+  readonly useUnverifiedMemoryCount: (workspaceId: string) => number | undefined;
   /**
    * A hook, called once per workspace row: why a session cannot start in this workspace, null when it can.
    * It is the frame's only way to read a workspace's roots, which the sidebar's own data does not carry.

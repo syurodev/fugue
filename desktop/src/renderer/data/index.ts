@@ -147,6 +147,31 @@ export {
   mcpStateOf,
   summarizeMcp,
 } from "./mcpStatus";
+export type { MemoryActions, MemorySearchFilter } from "./memoryActions";
+export { type MemoryRead, useMemoryCall, useMemoryEntries, useMemoryHistory, useMemorySearch, useUnverifiedMemoryCount } from "./memoryHooks";
+export * from "./memoryModel";
+export {
+  classifyMemoryError,
+  MEMORY_KINDS,
+  type MemoryAuthorVM,
+  type MemoryDraftVM,
+  type MemoryEntryVM,
+  MemoryFailure,
+  type MemoryFailureKind,
+  type MemoryFreshnessVM,
+  type MemoryImportChoiceInput,
+  type MemoryImportChoiceVM,
+  type MemoryImportClassVM,
+  type MemoryImportItemVM,
+  type MemoryImportPreviewVM,
+  type MemoryImportResultVM,
+  type MemoryKindVM,
+  type MemoryOperationVM,
+  type MemoryRevisionVM,
+  type MemorySearchResultVM,
+  type MemoryValidityVM,
+  memoryFailureText,
+} from "./memoryTypes";
 export {
   DEFAULT_PREFERENCES,
   normalizeThemeMode,

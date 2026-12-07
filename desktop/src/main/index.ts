@@ -1,11 +1,12 @@
 // Electron main process: windows, the app:// protocol, the host lifecycle
 // (DA-07) and the hostlink utility process. It only hands out MessagePorts;
 // host data never passes through it.
-import { readFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
 import { FOLDER_PICKER_CHANNEL } from "../shared/folderPicker";
+import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL } from "../shared/menuCommands";
 import { buildMenuTemplate } from "./appMenu";
 import { APP_SCHEME, CONTENT_SECURITY_POLICY, mimeOf, resolveAppFile } from "./appProtocol";
@@ -16,6 +17,7 @@ import { hardenContents, hardenSession } from "./hardening";
 import { HostBridge } from "./hostBridge";
 import { resolveHostBinaryPath } from "./hostExecutable";
 import { createDefaultHostLifecycle } from "./hostLifecycle";
+import { createMemoryFilesHandlers } from "./memoryFiles";
 import { type HostlinkHandle, PortBroker } from "./portBroker";
 import { createMainWindow } from "./window";
 import { WindowManager } from "./windowManager";
@@ -139,6 +141,27 @@ function wireIpc(): void {
       },
     }),
   );
+  const memoryFiles = createMemoryFilesHandlers({
+    trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
+    // Fixed dialogs: a Markdown filter and nothing the renderer can widen.
+    chooseSavePath: async (windowId, defaultName) => {
+      const win = BrowserWindow.fromId(windowId);
+      if (!win || win.isDestroyed()) return null;
+      const result = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters: [{ name: "Markdown", extensions: ["md"] }] });
+      return result.canceled || !result.filePath ? null : result.filePath;
+    },
+    chooseOpenPath: async (windowId) => {
+      const win = BrowserWindow.fromId(windowId);
+      if (!win || win.isDestroyed()) return null;
+      const result = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: "Markdown", extensions: ["md"] }] });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
+    writeFile: (filePath, content) => writeFile(filePath, content),
+    fileSize: async (filePath) => (await stat(filePath)).size,
+    readFile: async (filePath) => new Uint8Array(await readFile(filePath)),
+  });
+  ipcMain.handle(MEMORY_SAVE_FILE_CHANNEL, (event, content: unknown, suggestedName: unknown) => memoryFiles.save(event, content, suggestedName));
+  ipcMain.handle(MEMORY_OPEN_FILE_CHANNEL, (event) => memoryFiles.open(event));
 }
 
 function openWindow(): void {

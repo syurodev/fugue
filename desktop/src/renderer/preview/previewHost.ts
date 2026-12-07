@@ -10,6 +10,7 @@ import { type SubscribeResponse, SubscribeResponseSchema } from "../../gen/fugue
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
 import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
 import { InteractionService, ListPendingResponseSchema, type PendingRequest } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { ListEntriesResponseSchema, MemoryService } from "../../gen/fugue/memory/v1/memory_pb";
 import {
   TranscriptDeltaSchema,
   type TranscriptEntry,
@@ -78,6 +79,8 @@ export interface PreviewScenario {
   readonly appstate?: Partial<ServiceImpl<typeof AppStateService>>;
   /** The task hub's answers (fugue.workitems.v1); the default answers with an empty list. */
   readonly workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
+  /** Workspace memory's answers (fugue.memory.v1); the default answers with no entries. */
+  readonly memory?: Partial<ServiceImpl<typeof MemoryService>>;
 }
 
 class Channel {
@@ -447,6 +450,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         scenario.workitems,
       ),
     );
+    service(MemoryService, merged({ listEntries: () => create(ListEntriesResponseSchema, { entries: [] }) }, scenario.memory));
     service(
       WorkspaceService,
       merged(
