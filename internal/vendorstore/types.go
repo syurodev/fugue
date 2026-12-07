@@ -34,9 +34,10 @@ type Session struct {
 	// PermissionMode is the mode the vendor reported as in effect, in the
 	// vendor's own name; empty until it reports one (vendor-runtime §7).
 	PermissionMode string
-	// Title is the one-line title the vendor gave the session; empty until it
-	// reports one (vendor-runtime §5.1.1).
-	Title string
+	// TitlePayloadID names the sealed payload that holds the session's title
+	// (INV-09: a title comes from the user's prompt, so it is never a plain
+	// column); empty until the vendor reports one. Read it with SessionTitle.
+	TitlePayloadID string
 }
 
 // TurnState is the read-only turn grouping exposed by an atomic transcript overview.
@@ -61,9 +62,12 @@ type Event struct {
 	WaitingReason     string
 	// PermissionMode records the mode the vendor confirmed; empty leaves it.
 	PermissionMode string
-	// Title records the session title the vendor reported; empty leaves it.
-	// A non-empty title replaces the stored one.
-	Title       string
+	// Title is the session title the vendor reported; empty leaves it. A
+	// non-empty title is sealed as its own payload and replaces the stored one;
+	// it is never written to the event row, the journal or a log.
+	Title string
+	// titleID is the sealed payload written for Title.
+	titleID     string
 	TurnID      string
 	TurnOrigin  string
 	Outcome     string

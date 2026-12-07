@@ -75,6 +75,7 @@ type VendorSessionView struct {
 	RootName string `json:"root_name,omitempty"`
 	// Title is the one-line title the vendor gave the session; clients show it
 	// as plain text and fall back to the vendor and root name when it is empty.
+	// It is sealed in the store (INV-09), so it is empty while the vault is locked.
 	Title string `json:"title,omitempty"`
 	// CloseReason is the reason the host recorded when the session closed
 	// (vendor-runtime §10.1); empty until then.

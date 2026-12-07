@@ -1,79 +1,145 @@
 package vendorstore
 
 import (
+	"bytes"
 	"database/sql"
-	"path/filepath"
+	"errors"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/testutil/cheapvault"
+	"github.com/syurodev/fugue/internal/vault"
 )
 
-// openTitleStore opens the store at path, migrated, for a test that reopens it.
-func openTitleStore(t *testing.T, path string, clk clock.Clock) (*Store, *sql.DB) {
+// titleSecret is a title made from the user's prompt: it must never reach a
+// plaintext row, the journal or an error.
+const titleSecret = "Rotate the prod signing key for acme-billing"
+
+func setTitle(t *testing.T, s *Store, seq int64, title string) {
 	t.Helper()
-	db, err := storage.Open(t.Context(), path)
+	_, err := s.Append(t.Context(), "s", seq, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: title})
 	requireNoError(t, err)
-	requireNoError(t, storage.Migrate(t.Context(), db, clk))
-	s, err := New(t.Context(), db, nil, clk, nil)
-	requireNoError(t, err)
-	return s, db
 }
 
-// FUG-215: the title the vendor gave a session is stored with it, replaced by
-// a newer one, kept by an unrelated event and an empty one, journaled as a
-// state change, and survives the store being reopened.
-func TestSessionTitleRoundTripsReplacesAndSurvivesARestart(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	clk := clock.NewFake(time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC))
-	path := filepath.Join(t.TempDir(), "title.db")
-	s, db := openTitleStore(t, path, clk)
-	requireNoError(t, s.CreateSession(ctx, &Session{ID: "s", Vendor: journalTestVendor, AccountID: "a", Role: "r", State: StateStarting}))
-	_, last, err := s.SessionList(ctx)
+// dumpAllRows reads every row of every table as raw bytes, so a test can look
+// for a string anywhere the database holds it in the clear.
+func dumpAllRows(t *testing.T, db *sql.DB) []byte {
+	t.Helper()
+	tables, err := db.QueryContext(t.Context(), `SELECT name FROM sqlite_master WHERE type='table'`)
 	requireNoError(t, err)
+	var names []string
+	for tables.Next() {
+		var name string
+		requireNoError(t, tables.Scan(&name))
+		names = append(names, name)
+	}
+	requireNoError(t, tables.Err())
+	requireNoError(t, tables.Close())
+	var dump bytes.Buffer
+	for _, name := range names {
+		rows, qErr := db.QueryContext(t.Context(), `SELECT * FROM "`+name+`"`)
+		requireNoError(t, qErr)
+		cols, cErr := rows.Columns()
+		requireNoError(t, cErr)
+		for rows.Next() {
+			cells := make([]sql.RawBytes, len(cols))
+			dest := make([]any, len(cols))
+			for i := range cells {
+				dest[i] = &cells[i]
+			}
+			requireNoError(t, rows.Scan(dest...))
+			for _, c := range cells {
+				dump.Write(c)
+				dump.WriteByte(0)
+			}
+		}
+		requireNoError(t, rows.Err())
+		requireNoError(t, rows.Close())
+	}
+	return dump.Bytes()
+}
 
-	_, err = s.Append(ctx, "s", 1, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: "Bloom filter false positives"})
+// FUG-215 / INV-09: the title is sealed. The session row keeps only the id of
+// the payload, no table holds the title in the clear, and the journal says only
+// that the session changed.
+func TestSessionTitleIsSealedAndNeverStoredInTheClear(t *testing.T) {
+	t.Parallel()
+	s, _, _ := protectedStore(t)
+	_, last, err := s.SessionList(t.Context())
 	requireNoError(t, err)
-	changes, err := s.SessionChangesSince(ctx, last, 10)
+	setTitle(t, s, 1, titleSecret)
+
+	snap, err := s.Snapshot(t.Context(), "s")
+	requireNoError(t, err)
+	if snap.TitlePayloadID == "" || strings.Contains(snap.TitlePayloadID, "Rotate") {
+		t.Fatalf("title payload id = %q, want an opaque id", snap.TitlePayloadID)
+	}
+	if got := s.SessionTitle(t.Context(), &snap); got != titleSecret {
+		t.Fatalf("SessionTitle = %q", got)
+	}
+	if bytes.Contains(dumpAllRows(t, s.db), []byte("signing key")) {
+		t.Fatal("a table holds the title in the clear")
+	}
+	changes, err := s.SessionChangesSince(t.Context(), last, 10)
 	requireNoError(t, err)
 	if len(changes) != 1 || changes[0].Kind != ChangeStateChanged {
-		t.Fatalf("changes after a title = %+v, want one state change that publishes it", changes)
+		t.Fatalf("changes = %+v, want one state change", changes)
+	}
+}
+
+// A locked vault returns no title, refuses to write one (the actor then keeps it
+// in memory), and after the unlock the stored title comes back.
+func TestSessionTitleIsHiddenWhileTheVaultIsLockedAndReturnsAfterUnlock(t *testing.T) {
+	t.Parallel()
+	s, v, _ := protectedStore(t)
+	setTitle(t, s, 1, titleSecret)
+	snap, err := s.Snapshot(t.Context(), "s")
+	requireNoError(t, err)
+
+	v.Lock()
+	if got := s.SessionTitle(t.Context(), &snap); got != "" {
+		t.Fatalf("a locked vault returned the title %q", got)
+	}
+	_, err = s.Append(t.Context(), "s", 2, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: "new title"})
+	if !errors.Is(err, vault.ErrLocked) || strings.Contains(err.Error(), "new title") {
+		t.Fatalf("append of a title while locked = %v, want a vault-locked error without the title", err)
 	}
 
-	// An event without a title, and one with an empty title, keep it.
-	_, err = s.Append(ctx, "s", 2, &Event{Type: UsageObserved})
-	requireNoError(t, err)
-	_, err = s.Append(ctx, "s", 3, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: ""})
-	requireNoError(t, err)
-	snap, err := s.Snapshot(ctx, "s")
-	requireNoError(t, err)
-	if snap.Title != "Bloom filter false positives" {
-		t.Fatalf("title after unrelated events = %q", snap.Title)
+	cheapvault.Unlock(t, v)
+	if got := s.SessionTitle(t.Context(), &snap); got != titleSecret {
+		t.Fatalf("after unlock SessionTitle = %q", got)
 	}
-
-	_, err = s.Append(ctx, "s", 4, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: "Sizing a bloom filter"})
+	setTitle(t, s, 2, "Replacing title")
+	snap, err = s.Snapshot(t.Context(), "s")
 	requireNoError(t, err)
+	if got := s.SessionTitle(t.Context(), &snap); got != "Replacing title" {
+		t.Fatalf("replaced title = %q", got)
+	}
+}
+
+// An event without a title, and one with an empty title, keep the stored one,
+// and the title survives the store being reopened.
+func TestSessionTitleIsKeptAcrossEventsAndARestart(t *testing.T) {
+	t.Parallel()
+	s, v, path := protectedStore(t)
+	setTitle(t, s, 1, titleSecret)
+	_, err := s.Append(t.Context(), "s", 2, &Event{Type: UsageObserved})
+	requireNoError(t, err)
+	setTitle(t, s, 3, "")
 	requireNoError(t, s.Close())
-	requireNoError(t, db.Close())
 
-	s2, db2 := openTitleStore(t, path, clk)
-	t.Cleanup(func() { requireNoError(t, db2.Close()) })
-	t.Cleanup(func() { requireNoError(t, s2.Close()) })
-	list, _, err := s2.SessionList(ctx)
+	s2 := reopenStoreLocked(t, s, v, path)
+	list, _, err := s2.SessionList(t.Context())
 	requireNoError(t, err)
-	if len(list) != 1 || list[0].Title != "Sizing a bloom filter" {
-		t.Fatalf("session list after a restart = %+v, want the replacing title", list)
+	if len(list) != 1 || s2.SessionTitle(t.Context(), &list[0]) != titleSecret {
+		t.Fatalf("session list after a restart = %+v, want the sealed title", list)
 	}
 }
 
 func TestSessionTitleRefusesWhatIsNotOnePlainLine(t *testing.T) {
 	t.Parallel()
-	s, _ := testStore(t)
-	requireNoError(t, s.CreateSession(t.Context(), &Session{ID: "s", Vendor: journalTestVendor, AccountID: "a", Role: "r", State: StateStarting}))
+	s, _, _ := protectedStore(t)
 	for _, bad := range []string{"two\nlines", "bell\x07", strings.Repeat("a", maxTitleRunes+1), "bad\xffutf8"} {
 		_, err := s.Append(t.Context(), "s", 1, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: bad})
 		if got := errcode.CodeOf(err); got != errcode.InvalidArgument {
@@ -82,9 +148,8 @@ func TestSessionTitleRefusesWhatIsNotOnePlainLine(t *testing.T) {
 	}
 	snap, err := s.Snapshot(t.Context(), "s")
 	requireNoError(t, err)
-	if snap.Title != "" {
-		t.Fatalf("a refused title was recorded: %q", snap.Title)
+	if snap.TitlePayloadID != "" {
+		t.Fatalf("a refused title was recorded: %q", snap.TitlePayloadID)
 	}
-	_, err = s.Append(t.Context(), "s", 1, &Event{Type: VendorSessionStateChanged, State: StateReady, Title: strings.Repeat("é", maxTitleRunes)})
-	requireNoError(t, err)
+	setTitle(t, s, 1, strings.Repeat("é", maxTitleRunes))
 }

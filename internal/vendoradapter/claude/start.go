@@ -328,7 +328,7 @@ func newSession(spec *vendor.StartSpec, clk clock.Clock, idGen ids.Generator) (*
 	}
 	sess.titles = newSessionTitler(sess.askGenerateTitle, func(title string) {
 		sess.emitObservation(&Observation{Title: title})
-	}, spec.Title)
+	}, spec.HasTitle)
 	return sess, nil
 }
 

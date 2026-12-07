@@ -77,10 +77,10 @@ type sessionTitler struct {
 	tasks  sync.WaitGroup
 }
 
-// newSessionTitler returns a titler; stored is the title the host already
-// keeps for a resumed session, which latches it so the CLI is never asked.
-func newSessionTitler(ask titleAsker, emit titleSink, stored string) *sessionTitler {
-	return &sessionTitler{ask: ask, emit: emit, settled: stored != ""}
+// newSessionTitler returns a titler; hasTitle says the host already keeps a
+// title for a resumed session, which latches it so the CLI is never asked.
+func newSessionTitler(ask titleAsker, emit titleSink, hasTitle bool) *sessionTitler {
+	return &sessionTitler{ask: ask, emit: emit, settled: hasTitle}
 }
 
 // appendTitleContext keeps only the trailing maxTitleContext bytes of the

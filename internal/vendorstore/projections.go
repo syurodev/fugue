@@ -123,7 +123,7 @@ const (
 				resume_handle=CASE WHEN ?<>'' THEN ? ELSE resume_handle END,
 				close_reason=CASE WHEN ?<>'' THEN ? ELSE close_reason END,
 				permission_mode=CASE WHEN ?<>'' THEN ? ELSE permission_mode END,
-				title=CASE WHEN ?<>'' THEN ? ELSE title END
+				title_payload_id=CASE WHEN ?<>'' THEN ? ELSE title_payload_id END
 			WHERE session_id=?`
 	updateSessionStateQuery = `UPDATE vendor_sessions SET state=?,waiting_reason=?,stop_proof=?,
 		close_reason=CASE WHEN ?='closed' THEN close_reason ELSE '' END WHERE session_id=?`
@@ -263,7 +263,7 @@ func projectSessionProcess(ctx context.Context, tx *txStatements, session string
 		e.ResumeHandle, e.ResumeHandle,
 		e.CloseReason, e.CloseReason,
 		e.PermissionMode, e.PermissionMode,
-		e.Title, e.Title,
+		e.titleID, e.titleID,
 		session)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)

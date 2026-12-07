@@ -111,7 +111,7 @@ func updatesSessionRow(e *Event) bool {
 }
 
 func eventHasPayload(e *Event) bool {
-	if e.Payload != nil {
+	if e.Payload != nil || e.Title != "" {
 		return true
 	}
 	return e.Item != nil && (e.Item.Content != nil || e.Item.Raw != nil)

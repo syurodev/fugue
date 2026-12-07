@@ -12,11 +12,6 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
-// storedTitleSoNoTimerIsArmed is the stored title a test gives a session whose
-// fake clock it counts timers on: a session with a title never asks for one, so
-// the title request's own timer cannot change the count.
-const storedTitleSoNoTimerIsArmed = "Named earlier"
-
 // errVendorRefused stands for the failure of a title request.
 var errVendorRefused = errors.New("vendor refused")
 
@@ -36,7 +31,7 @@ type titleAnswer struct {
 	err   error
 }
 
-func newTitleFixture(t *testing.T, stored string, answers ...titleAnswer) *titleFixture {
+func newTitleFixture(t *testing.T, stored bool, answers ...titleAnswer) *titleFixture {
 	t.Helper()
 	f := &titleFixture{asks: make(chan string, 8), titles: make(chan string, 8), answers: answers}
 	f.titler = newSessionTitler(func(_ context.Context, description string) (string, error) {
@@ -87,7 +82,7 @@ func (f *titleFixture) settle(t *testing.T) {
 
 func TestTitleIsAskedAtThePromptAndPublished(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{title: "Bloom filter\nfalse positives"})
+	f := newTitleFixture(t, false, titleAnswer{title: "Bloom filter\nfalse positives"})
 	f.titler.promptSent(t.Context(), "  How do bloom filters get false positives?  ")
 	f.wantAsk(t, "How do bloom filters get false positives?")
 	f.wantTitle(t, "Bloom filter false positives")
@@ -100,7 +95,7 @@ func TestTitleIsAskedAtThePromptAndPublished(t *testing.T) {
 
 func TestShortPromptDoesNotAskButTheTurnEndDoes(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{title: "Greeting"})
+	f := newTitleFixture(t, false, titleAnswer{title: "Greeting"})
 	f.titler.promptSent(t.Context(), "hi")
 	f.settle(t)
 	f.titler.assistantText("Hello! How can I help you today?")
@@ -111,7 +106,7 @@ func TestShortPromptDoesNotAskButTheTurnEndDoes(t *testing.T) {
 
 func TestTurnEndWithTooLittleTextDoesNotAsk(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "")
+	f := newTitleFixture(t, false)
 	f.titler.promptSent(t.Context(), "hi")
 	f.titler.assistantText("yo")
 	f.titler.turnEnded(t.Context())
@@ -120,7 +115,7 @@ func TestTurnEndWithTooLittleTextDoesNotAsk(t *testing.T) {
 
 func TestTurnEndDoesNotAskAgainAfterThePromptAsked(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{})
+	f := newTitleFixture(t, false, titleAnswer{})
 	f.titler.promptSent(t.Context(), "explain the borrow checker please")
 	f.wantAsk(t, "explain the borrow checker please")
 	f.titler.tasks.Wait()
@@ -131,7 +126,7 @@ func TestTurnEndDoesNotAskAgainAfterThePromptAsked(t *testing.T) {
 
 func TestNullAnswerReleasesTheLatchSoTheNextPromptAsks(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{}, titleAnswer{title: "Borrow checker"})
+	f := newTitleFixture(t, false, titleAnswer{}, titleAnswer{title: "Borrow checker"})
 	f.titler.promptSent(t.Context(), "explain the borrow checker please")
 	f.wantAsk(t, "explain the borrow checker please")
 	f.titler.tasks.Wait()
@@ -142,7 +137,7 @@ func TestNullAnswerReleasesTheLatchSoTheNextPromptAsks(t *testing.T) {
 
 func TestFailedAnswerIsSilentAndReleasesTheLatch(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{err: errVendorRefused}, titleAnswer{title: "Second try"})
+	f := newTitleFixture(t, false, titleAnswer{err: errVendorRefused}, titleAnswer{title: "Second try"})
 	f.titler.promptSent(t.Context(), "explain the borrow checker please")
 	f.wantAsk(t, "explain the borrow checker please")
 	f.titler.tasks.Wait()
@@ -158,7 +153,7 @@ func TestFailedAnswerIsSilentAndReleasesTheLatch(t *testing.T) {
 
 func TestAnswerThatSanitisesToNothingReleasesTheLatch(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{title: " \n\t "}, titleAnswer{title: "Real"})
+	f := newTitleFixture(t, false, titleAnswer{title: " \n\t "}, titleAnswer{title: "Real"})
 	f.titler.promptSent(t.Context(), "explain the borrow checker please")
 	f.wantAsk(t, "explain the borrow checker please")
 	f.titler.tasks.Wait()
@@ -169,7 +164,7 @@ func TestAnswerThatSanitisesToNothingReleasesTheLatch(t *testing.T) {
 
 func TestStoredTitleLatchesFromTheStart(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "Named by the user")
+	f := newTitleFixture(t, true)
 	f.titler.promptSent(t.Context(), "explain the borrow checker please")
 	f.titler.assistantText("It tracks ownership of values.")
 	f.titler.turnEnded(t.Context())
@@ -178,7 +173,7 @@ func TestStoredTitleLatchesFromTheStart(t *testing.T) {
 
 func TestAnnouncedTitleLatches(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "")
+	f := newTitleFixture(t, false)
 	f.titler.adopt()
 	f.titler.promptSent(t.Context(), "explain the borrow checker please")
 	f.settle(t)
@@ -193,7 +188,7 @@ func TestResetClearsTheStateAndDropsAnAnswerInFlight(t *testing.T) {
 		asked <- description
 		<-release
 		return "stale", nil
-	}, func(title string) { published <- title }, "")
+	}, func(title string) { published <- title }, false)
 	t.Cleanup(titler.close)
 
 	titler.promptSent(t.Context(), "explain the borrow checker please")
@@ -227,7 +222,7 @@ func TestTitleContextKeepsTheTrailingWindowOnARuneBoundary(t *testing.T) {
 
 func TestPromptWithoutTextIsNotAsked(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "")
+	f := newTitleFixture(t, false)
 	f.titler.promptSent(t.Context(), "")
 	f.settle(t)
 }
@@ -236,7 +231,7 @@ func TestPromptWithoutTextIsNotAsked(t *testing.T) {
 // the context, a conversation_reset notice resets, a turn end asks.
 func TestObserveTitleFlowDrivesTheTitler(t *testing.T) {
 	t.Parallel()
-	f := newTitleFixture(t, "", titleAnswer{title: "From the turn end"})
+	f := newTitleFixture(t, false, titleAnswer{title: "From the turn end"})
 	s := &Session{titles: f.titler}
 	f.titler.promptSent(t.Context(), "hi")
 	assistant := transcript.Item{Kind: transcript.AssistantMessage, Content: transcript.AssistantMessageContent{Text: "Hello there, friend!"}}

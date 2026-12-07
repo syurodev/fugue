@@ -114,12 +114,13 @@ func vendorSessionView(info *vendorstore.Session) VendorSessionView {
 		ID: info.ID, Vendor: info.Vendor, State: info.State, WaitingReason: info.WaitingReason,
 		CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, WorkspaceID: info.WorkspaceID,
 		Model: info.Model, Effort: info.Effort, PermissionMode: info.PermissionMode, RootName: info.WorkspaceRoot,
-		CloseReason: info.CloseReason, Title: info.Title,
+		CloseReason: info.CloseReason,
 	}
 }
 
 func (s *VendorService) enrichSessionView(ctx context.Context, info *vendorstore.Session) VendorSessionView {
 	view := vendorSessionView(info)
+	view.Title = s.store.SessionTitle(ctx, info)
 	view.Resumable = s.sessions.Resumable(ctx, info)
 	view.ResumeBlock = s.sessions.ResumeBlock(ctx, info)
 	view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
