@@ -123,6 +123,7 @@ for (const theme of ["light", "dark"] as const) {
       await row(page, "Commit messages").click();
       await page.getByRole("button", { name: "Edit" }).click();
       await page.getByLabel("Summary").fill("Conventional Commits, issue id last, no trailers");
+      await expect(page.getByRole("tab", { name: "Write" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
       await shot(page, `fug210-memory-edit-${theme}`);
     });
@@ -237,6 +238,33 @@ test.describe("flows", () => {
     await expect(page.getByTestId("memory-detail-title")).toHaveText("Release notes");
     await expect(page.getByTestId("memory-counts")).toHaveText("8 entries · 3 unverified");
     await expect(page.getByTestId("memory-detail-provenance")).toContainText("Added by you");
+  });
+
+  test("the body editor previews the text as untrusted markdown and keeps the typed text as it is", async ({ page }) => {
+    await open(page, "light");
+    await openMemory(page);
+    await ready(page);
+    await row(page, "Commit messages").click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    const body = page.getByLabel("Body (markdown)");
+    const typed = "# Notes\n\n- a\n\n![pic](https://example.com/p.png)\n\n$x^2$";
+    await body.fill(typed);
+    await expect(body).toHaveValue(typed);
+    await page.getByRole("tab", { name: "Preview" }).click();
+    const preview = page.getByTestId("markdown-editor-preview");
+    await expect(preview).toContainText("[image: pic]");
+    await expect(preview.locator("img")).toHaveCount(0);
+    await expect(preview.locator(".katex")).toHaveCount(1);
+    await page.getByRole("tab", { name: "Write" }).click();
+    await expect(page.getByLabel("Body (markdown)")).toHaveValue(typed);
+  });
+
+  test("the slot header names the workspace once", async ({ page }) => {
+    await open(page, "light");
+    await openMemory(page);
+    const header = page.locator('[data-part="slot-header"]').filter({ hasText: "Memory · fugue" });
+    await expect(header.getByText("fugue", { exact: false })).toHaveCount(1);
+    await expect(header.getByText("Memory", { exact: true })).toHaveCount(0);
   });
 
   test("a refused write shows the host's reason without losing the form", async ({ page }) => {

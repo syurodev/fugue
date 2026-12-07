@@ -1,19 +1,19 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { effectiveView } from "../../../../kit/codeBlockModel";
-import { Markdown } from "./Markdown";
+import { effectiveView } from "../../kit/codeBlockModel";
+import { MarkdownView } from "./MarkdownView";
 import { parseDeclarations } from "./MermaidPreview";
 import { type MermaidApi, mermaidThemeVariables, renderMermaid } from "./mermaid";
 
-vi.mock("../highlight/highlightClient", () => ({ useHighlight: () => undefined }));
+vi.mock("./highlight/highlightClient", () => ({ useHighlight: () => undefined }));
 // The copy button writes to the clipboard on click; a stub that prints its value shows what it would copy.
-vi.mock("../../../../kit/code-block", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../kit/code-block")>()),
+vi.mock("../../kit/code-block", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../kit/code-block")>()),
   CodeBlockCopyButton: ({ value }: { value: string }) => createElement("button", { type: "button", "data-copy": encodeURIComponent(value) }),
 }));
 
-const render = (text: string, streaming = false) => renderToStaticMarkup(createElement(Markdown, { text, streaming }));
+const render = (text: string, streaming = false) => renderToStaticMarkup(createElement(MarkdownView, { text, streaming, trust: "trusted" }));
 const copies = (html: string) => [...html.matchAll(/data-copy="([^"]*)"/g)].map((m) => decodeURIComponent(m[1] ?? ""));
 
 describe("GitHub alerts", () => {
@@ -141,7 +141,7 @@ describe("Mermaid", () => {
   });
 
   it("shows source with a Preview-unavailable toggle when the preview failed", async () => {
-    const { CodeBlock } = await import("../../../../kit");
+    const { CodeBlock } = await import("../../kit");
     const html = renderToStaticMarkup(createElement(CodeBlock, { code: "bad", language: "mermaid", previewError: "Parse error" }));
     expect(html).toContain("Preview unavailable");
     expect(html).toContain("Preview failed: Parse error");

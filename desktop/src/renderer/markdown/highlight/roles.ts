@@ -1,4 +1,4 @@
-import type { SyntaxRole } from "../../../../kit";
+import type { SyntaxRole } from "../../../kit";
 
 // Shiki's css-variables theme names its colours `var(--shiki-token-keyword)`
 // and so on. The worker maps each to a role of the app's own syntax tokens, so

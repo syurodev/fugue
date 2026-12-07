@@ -3,7 +3,7 @@
 // arrive (or when the language is unknown) a block shows plain text.
 
 import { useEffect, useState } from "react";
-import type { SyntaxToken } from "../../../../kit";
+import type { SyntaxToken } from "../../../kit";
 import HighlightWorker from "./highlight.worker?worker";
 import { HIGHLIGHT_MAX_CHARS, type HighlightResponse } from "./protocol";
 

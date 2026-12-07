@@ -3,13 +3,13 @@ import { type ComponentProps, type ComponentType, isValidElement, type ReactElem
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
 import { type DefaultComponents, defaultRehypePlugins, defaultRemarkPlugins, defaultUrlTransform, Streamdown } from "streamdown";
-import { cn } from "../../../../kit";
+import { cn } from "../../kit";
 import { ALERT_CLASS_PREFIX, ALERT_KINDS, type AlertKind, alertKindOf, remarkAlerts } from "./alerts";
-import { CodeFence, MarkdownDepth } from "./CodeFence";
+import { CodeFence, MarkdownDepth, type MarkdownTrust, MarkdownTrustContext } from "./CodeFence";
 import { FileBadge, parseFileRef } from "./FileBadge";
 import { remarkInlineMath } from "./inlineMath";
-import { LocalImage } from "./LocalImage";
-import { classifyImageSrc, isAllowedLink, isPublicImageUrl } from "./urlPolicy";
+import { LocalImage, type LocalImageScope, LocalImageScopeContext } from "./LocalImage";
+import { classifyImageSrc, isAllowedLink, isPublicImageUrl, isSafeHttpsUrl } from "./urlPolicy";
 
 // A local image path (relative, absolute, ~/ or file:) must reach MessageImage exactly as written. The sanitize and
 // harden stages rewrite relative paths and drop file: URLs, so a remark step first wraps the path in this private
@@ -43,15 +43,29 @@ function unwrapLocalImage(src: string): string | null {
 }
 
 // `$$` goes through remark-math; `$...$` through our own step, which keeps `$100` and `$HOME` as text.
-const REMARK_PLUGINS = [
-  ...Object.values(defaultRemarkPlugins),
-  [remarkMath, { singleDollarTextMath: false }],
-  remarkInlineMath,
-  remarkAlerts,
-  remarkLocalImages,
-] as NonNullable<React.ComponentProps<typeof Streamdown>["remarkPlugins"]>;
+const MATH_AND_ALERTS = [[remarkMath, { singleDollarTextMath: false }], remarkInlineMath, remarkAlerts] as const;
 
-const urlTransform: NonNullable<React.ComponentProps<typeof Streamdown>["urlTransform"]> = (url, key, node) =>
+type RemarkPlugins = NonNullable<React.ComponentProps<typeof Streamdown>["remarkPlugins"]>;
+
+const TRUSTED_REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), ...MATH_AND_ALERTS, remarkLocalImages] as RemarkPlugins;
+
+// Untrusted text (a memory entry written by an agent) never loads anything: every image becomes its alt text here,
+// before the local-image wrapping or any renderer could see it, so no <img> exists whatever the sanitizer allows.
+function replaceImages(node: MdNode & { alt?: string | null }): void {
+  // A leaf must not gain an empty `children` key: mdast-to-hast reads it as a parent.
+  if (!node.children) return;
+  node.children = node.children.map((child: MdNode & { alt?: string | null }) => {
+    if (child.type === "image") return { type: "text", value: `[image: ${child.alt || "no description"}]` };
+    replaceImages(child);
+    return child;
+  });
+}
+
+const remarkNoImages = () => (tree: MdNode) => replaceImages(tree);
+
+const UNTRUSTED_REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), ...MATH_AND_ALERTS, remarkNoImages] as RemarkPlugins;
+
+const trustedUrlTransform: NonNullable<React.ComponentProps<typeof Streamdown>["urlTransform"]> = (url, key, node) =>
   url.startsWith(LOCAL_SCHEME) ? url : defaultUrlTransform(url, key, node);
 
 // Raw HTML stays off: there is no rehype-raw, so markup in a message is shown as text, never built into DOM.
@@ -219,6 +233,17 @@ function Link(props: ComponentProps<"a">) {
   );
 }
 
+/** An untrusted link is clickable only for a public https address (the main process opens it in the system browser); anything else is plain text. */
+function SafeLink(props: ComponentProps<"a">) {
+  const href = props.href;
+  if (typeof href !== "string" || !isSafeHttpsUrl(href)) return <span className="text-fg-muted">{props.children}</span>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" title={href} className="text-action underline underline-offset-2">
+      {props.children}
+    </a>
+  );
+}
+
 function ImageFallback({ alt }: { readonly alt?: string }) {
   return <span className="text-fg-muted">[image: {alt || "no description"}]</span>;
 }
@@ -253,7 +278,7 @@ function InlineCode(props: ComponentProps<"code">) {
   return <code className="rounded-sm bg-fill-soft px-xs font-mono text-code-small text-fg">{children}</code>;
 }
 
-const COMPONENTS: Partial<DefaultComponents> & {
+const COMMON_COMPONENTS: Partial<DefaultComponents> & {
   em: ComponentType<ComponentProps<"em">>;
   del: ComponentType<ComponentProps<"del">>;
   input: ComponentType<ComponentProps<"input">>;
@@ -276,8 +301,6 @@ const COMPONENTS: Partial<DefaultComponents> & {
   del: Deleted,
   sup: Superscript,
   sub: Subscript,
-  a: Link,
-  img: MessageImage,
   pre: Pre,
   code: InlineCode,
   h1: (p) => <Heading depth={1}>{p.children}</Heading>,
@@ -288,30 +311,53 @@ const COMPONENTS: Partial<DefaultComponents> & {
   h6: (p) => <Heading depth={6}>{p.children}</Heading>,
 };
 
+const TRUSTED_COMPONENTS = { ...COMMON_COMPONENTS, a: Link, img: MessageImage };
+
+const UNTRUSTED_COMPONENTS = { ...COMMON_COMPONENTS, a: SafeLink };
+
+export interface MarkdownViewProps {
+  readonly text: string;
+  /**
+   * `trusted`: text this app or the user's own session produced: remote images, local file previews and http links.
+   * `untrusted`: text another party wrote and that lives on (a memory entry): no image, no local file, https links only.
+   * Both draw the same components, with highlighted code fences and math; raw HTML is text in both.
+   */
+  readonly trust: MarkdownTrust;
+  readonly streaming?: boolean;
+  readonly depth?: number;
+  /** Where a trusted message's local image paths are read from; none outside a transcript. */
+  readonly localImageScope?: LocalImageScope;
+}
+
 /**
  * Markdown through Streamdown: it splits into blocks and re-parses only the one still being written.
  * Links open in the system browser through the window-open handler of the main process; there are no
  * plugins of its own: math, alerts and task lists are set up above, and fenced code goes to our own code block,
  * which previews `markdown` (one level deep, see `depth`) and `mermaid` fences.
  */
-export function Markdown({ text, streaming = false, depth = 0 }: { readonly text: string; readonly streaming?: boolean; readonly depth?: number }) {
+export function MarkdownView({ text, trust, streaming = false, depth = 0, localImageScope }: MarkdownViewProps) {
+  const trusted = trust === "trusted";
   return (
-    <MarkdownDepth.Provider value={depth}>
-      <div data-part="markdown" className="min-w-0 text-prose text-fg">
-        <Streamdown
-          mode={streaming ? "streaming" : "static"}
-          isAnimating={streaming}
-          rehypePlugins={REHYPE_PLUGINS}
-          remarkPlugins={REMARK_PLUGINS}
-          urlTransform={urlTransform}
-          components={COMPONENTS}
-          controls={false}
-          linkSafety={{ enabled: false }}
-          className="flex flex-col gap-md whitespace-normal"
-        >
-          {text}
-        </Streamdown>
-      </div>
-    </MarkdownDepth.Provider>
+    <MarkdownTrustContext.Provider value={trust}>
+      <LocalImageScopeContext.Provider value={localImageScope ?? null}>
+        <MarkdownDepth.Provider value={depth}>
+          <div data-part="markdown" className="min-w-0 text-prose text-fg">
+            <Streamdown
+              mode={streaming ? "streaming" : "static"}
+              isAnimating={streaming}
+              rehypePlugins={REHYPE_PLUGINS}
+              remarkPlugins={trusted ? TRUSTED_REMARK_PLUGINS : UNTRUSTED_REMARK_PLUGINS}
+              urlTransform={trusted ? trustedUrlTransform : defaultUrlTransform}
+              components={trusted ? TRUSTED_COMPONENTS : UNTRUSTED_COMPONENTS}
+              controls={false}
+              linkSafety={{ enabled: false }}
+              className="flex flex-col gap-md whitespace-normal"
+            >
+              {text}
+            </Streamdown>
+          </div>
+        </MarkdownDepth.Provider>
+      </LocalImageScopeContext.Provider>
+    </MarkdownTrustContext.Provider>
   );
 }

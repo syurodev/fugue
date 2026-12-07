@@ -1,8 +1,8 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { useIsCodeFenceIncomplete } from "streamdown";
-import { CodeBlock, LONG_BLOCK_LINES } from "../../../../kit";
-import { useHighlight } from "../highlight/highlightClient";
-import { Markdown } from "./Markdown";
+import { CodeBlock, LONG_BLOCK_LINES } from "../../kit";
+import { useHighlight } from "./highlight/highlightClient";
+import { MarkdownView } from "./MarkdownView";
 import { MermaidSvg, useMermaid } from "./MermaidPreview";
 import { untab } from "./text";
 
@@ -11,6 +11,11 @@ export const MAX_NESTED_DEPTH = 1;
 
 /** The depth of the markdown being drawn: 0 for a message, 1 inside a previewed fence. */
 export const MarkdownDepth = createContext(0);
+
+export type MarkdownTrust = "trusted" | "untrusted";
+
+/** How much the markdown being drawn is trusted; a previewed `markdown` fence inherits it. */
+export const MarkdownTrustContext = createContext<MarkdownTrust>("trusted");
 
 export type PreviewKind = "markdown" | "mermaid";
 
@@ -47,10 +52,11 @@ function MermaidFence({ text, tokens, incomplete }: { text: string; tokens: Retu
 export function CodeFence({ code, lang }: { readonly code: string; readonly lang: string }) {
   const incomplete = useIsCodeFenceIncomplete();
   const depth = useContext(MarkdownDepth);
+  const trust = useContext(MarkdownTrustContext);
   const text = untab(code.replace(/\n$/, ""));
   const tokens = useHighlight(text, lang, !incomplete);
   const kind = previewKind(lang, depth);
   if (kind === "mermaid") return <MermaidFence text={text} tokens={tokens} incomplete={incomplete} />;
-  const preview = kind === "markdown" && !incomplete ? <Markdown text={text} depth={depth + 1} /> : undefined;
+  const preview = kind === "markdown" && !incomplete ? <MarkdownView text={text} trust={trust} depth={depth + 1} /> : undefined;
   return <CodeBlock code={text} language={lang || "text"} tokens={tokens} maxLines={LONG_BLOCK_LINES} preview={preview} />;
 }

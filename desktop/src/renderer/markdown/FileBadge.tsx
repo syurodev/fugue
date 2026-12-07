@@ -1,5 +1,5 @@
 import { FileText, Folder } from "lucide-react";
-import { cn } from "../../../../kit";
+import { cn } from "../../kit";
 
 /** One look for a file or folder everywhere: in prose, in tool rows and in search results. */
 export function FileBadge({

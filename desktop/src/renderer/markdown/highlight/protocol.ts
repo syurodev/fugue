@@ -1,4 +1,4 @@
-import type { SyntaxToken } from "../../../../kit";
+import type { SyntaxToken } from "../../../kit";
 
 export interface HighlightRequest {
   readonly id: number;

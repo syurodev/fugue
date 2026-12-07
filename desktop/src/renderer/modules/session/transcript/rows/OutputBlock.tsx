@@ -1,8 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { CodeBlock, LONG_BLOCK_LINES } from "../../../../../kit";
 import { type TranscriptItemVM, useTranscriptItemDetail } from "../../../../data";
-import { useHighlight } from "../../highlight/highlightClient";
-import { grammarFor } from "../../highlight/languages";
+import { grammarFor, useHighlight } from "../../../../markdown";
 import { useSessionContext } from "../SessionContext";
 import { prepareOutput } from "./outputModel";
 

@@ -5,7 +5,7 @@
 import { ArrowLeft, History, Pencil, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge, Banner, Button, ScrollArea } from "../../../kit";
 import { formatLocalTime, MEMORY_KIND_NAME, type MemoryEntryVM, provenanceText, rowTitle } from "../../data";
-import { MemoryMarkdown } from "./MemoryMarkdown";
+import { MarkdownView } from "../../markdown";
 import { MemoryTags } from "./MemoryTags";
 
 export interface MemoryDetailProps {
@@ -59,7 +59,7 @@ function Anchors({ entry }: { readonly entry: MemoryEntryVM }) {
 
 export function MemoryDetail({ entry, busy, error, onEdit, onVerify, onInvalidate, onHistory, onBack, onDismissError }: MemoryDetailProps) {
   const live = entry.validity === "valid";
-  const meta = [MEMORY_KIND_NAME[entry.kind].toLowerCase(), entry.author, `r${entry.revision}`, entry.id].join(" · ");
+  const meta = [MEMORY_KIND_NAME[entry.kind].toLowerCase(), entry.author, `r${entry.revision}`].join(" · ");
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-part="memory-detail" data-entry-id={entry.id}>
       <div className="flex flex-col gap-xs px-xl pt-lg pb-md">
@@ -78,7 +78,7 @@ export function MemoryDetail({ entry, busy, error, onEdit, onVerify, onInvalidat
           </h3>
           <MemoryTags entry={entry} className="shrink-0" />
         </div>
-        <p className="m-0 truncate font-mono text-code-small text-fg-muted" data-testid="memory-detail-meta">
+        <p className="m-0 truncate font-mono text-code-small text-fg-muted" title={`Entry ${entry.id}`} data-testid="memory-detail-meta">
           {meta}
         </p>
         <p className="m-0 text-small text-fg-muted" data-testid="memory-detail-provenance">
@@ -99,7 +99,14 @@ export function MemoryDetail({ entry, busy, error, onEdit, onVerify, onInvalidat
             History
           </Button>
           {live ? (
-            <Button size="sm" variant="danger" disabled={busy} icon={<Trash2 className={ICON} strokeWidth={1.5} aria-hidden />} onClick={onInvalidate}>
+            <Button
+              size="sm"
+              variant="bordered"
+              className="text-danger-fg"
+              disabled={busy}
+              icon={<Trash2 className={ICON} strokeWidth={1.5} aria-hidden />}
+              onClick={onInvalidate}
+            >
               Invalidate
             </Button>
           ) : null}
@@ -114,7 +121,7 @@ export function MemoryDetail({ entry, busy, error, onEdit, onVerify, onInvalidat
               <Banner kind="info" title="Superseded" message={entry.supersededBy ? `Replaced by entry ${entry.supersededBy}.` : "Replaced by a newer entry."} />
             ) : null}
             {entry.summary ? <p className="m-0 text-body text-fg-muted">{entry.summary}</p> : null}
-            {entry.body ? <MemoryMarkdown text={entry.body} /> : <p className="m-0 text-small text-fg-subtle">This entry has no body.</p>}
+            {entry.body ? <MarkdownView text={entry.body} trust="untrusted" /> : <p className="m-0 text-small text-fg-subtle">This entry has no body.</p>}
             {entry.keywords.length > 0 ? (
               <div className="flex flex-wrap items-center gap-xs" data-testid="memory-keywords">
                 {entry.keywords.map((k) => (

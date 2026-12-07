@@ -16,7 +16,7 @@ import {
   useMemoryCall,
   useMemoryHistory,
 } from "../../data";
-import { MemoryMarkdown } from "./MemoryMarkdown";
+import { MarkdownView } from "../../markdown";
 
 const OP_LABEL: Readonly<Record<MemoryOperationVM, string>> = {
   add: "Added",
@@ -148,7 +148,11 @@ export function MemoryHistory({ workspaceId, entry, onClose, onRestored }: Memor
               <ScrollArea className="min-h-0 flex-1">
                 <div className="flex flex-col gap-md p-lg">
                   {opened.summary ? <p className="m-0 text-body text-fg-muted">{opened.summary}</p> : null}
-                  {opened.body ? <MemoryMarkdown text={opened.body} /> : <p className="m-0 text-small text-fg-subtle">This revision has no body.</p>}
+                  {opened.body ? (
+                    <MarkdownView text={opened.body} trust="untrusted" />
+                  ) : (
+                    <p className="m-0 text-small text-fg-subtle">This revision has no body.</p>
+                  )}
                 </div>
               </ScrollArea>
             </div>

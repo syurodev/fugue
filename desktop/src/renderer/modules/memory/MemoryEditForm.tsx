@@ -25,6 +25,7 @@ import {
   useMemoryCall,
   validateDraft,
 } from "../../data";
+import { MarkdownEditor } from "../../markdown";
 
 export interface MemoryEditFormProps {
   readonly workspaceId: string;
@@ -165,13 +166,13 @@ export function MemoryEditForm({ workspaceId, entry, onSaved, onCancel }: Memory
           <label htmlFor="memory-body" className="text-label text-fg">
             Body (markdown)
           </label>
-          <Textarea
+          <MarkdownEditor
             id="memory-body"
-            aria-invalid={errors.body ? true : undefined}
-            rows={8}
-            className="font-mono text-code-small"
+            aria-label="Body (markdown)"
+            invalid={Boolean(errors.body)}
+            minRows={8}
             value={draft.body}
-            onChange={(e) => set("body", e.target.value)}
+            onChange={(v) => set("body", v)}
           />
           {errors.body ? <p className="m-0 text-small text-status-danger">{errors.body}</p> : null}
         </div>

@@ -14,7 +14,7 @@ import {
   TraceTitle,
 } from "../../../../../kit";
 import { displayView, type TranscriptItemVM, useBackgroundSessionTask, useStopSessionTask, workerLabel } from "../../../../data";
-import { FileBadge } from "../../markdown/FileBadge";
+import { FileBadge } from "../../../../markdown";
 import { useOpenState } from "../../viewStore";
 import { inspectRow, type RowSpec, type RowVerb, resultText } from "../rowSpec";
 import { useSessionContext } from "../SessionContext";
