@@ -91,9 +91,13 @@ type Normalizer struct {
 	streams            map[string]*streamBlock
 	streamOrdinals     map[string]int
 	unsupportedNotices map[string]*unsupportedNotice
-	init               *Init
-	nested             int
-	line               int
+	// published holds the change notices already shown in publishedTurn, by
+	// repository, number and action (FUG-217); a turn change replaces it.
+	published     map[string]struct{}
+	publishedTurn string
+	init          *Init
+	nested        int
+	line          int
 	// hooks holds the hook runs that started and have not answered yet, by
 	// hook id; pendingHooks holds finished hook items that wait for the first
 	// turn to exist (startup hooks run before the first send).

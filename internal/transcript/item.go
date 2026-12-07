@@ -149,6 +149,9 @@ type (
 		Event    string `json:",omitempty"`
 		Outcome  string `json:",omitempty"`
 		ExitCode *int   `json:",omitempty"`
+		// Link is the untrusted https address of a code_change_published
+		// notice (FUG-217); the client opens it only after its own check.
+		Link string `json:",omitempty"`
 	}
 )
 

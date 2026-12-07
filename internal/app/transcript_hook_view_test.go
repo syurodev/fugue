@@ -101,3 +101,15 @@ func TestVendorExitNoticeViewCarriesTheExitCodeTyped(t *testing.T) {
 		t.Fatalf("a plain notice carries exit code %v", *plain.ExitCode)
 	}
 }
+
+func TestCodeChangeNoticeViewCarriesItsLink(t *testing.T) {
+	t.Parallel()
+	content := transcript.NoticeContent{Text: "Opened pull request acme/widgets #42", Link: "https://github.com/acme/widgets/pull/42"}
+	view := buildItemView(content, transcript.Notice, passthroughRedactor{})
+	if view.Text != content.Text || view.Link != content.Link {
+		t.Fatalf("view = %+v, want the text and the link", view)
+	}
+	if plain := buildItemView(transcript.NoticeContent{Text: "x"}, transcript.Notice, passthroughRedactor{}); plain.Link != "" {
+		t.Fatalf("a plain notice carries link %q", plain.Link)
+	}
+}

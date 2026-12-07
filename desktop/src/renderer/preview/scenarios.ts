@@ -518,6 +518,36 @@ export function vendorExitScenario(locked: boolean): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: [closed, SESSIONS[1]] as never };
 }
 
+/**
+ * A turn that commits, pushes twice and opens a pull request (FUG-217). The host de-duplicates the repeated push
+ * frames, so the transcript holds one "Opened pull request" row; a second row carries an address that is not https
+ * and shows without a link. No "Unsupported event" notice appears.
+ */
+export function codeChangeScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Commit the guard fix, push it and open a pull request." } });
+  add(
+    list,
+    "t1",
+    K.TOOL_CALL,
+    TOOL("Bash", { command: 'git commit -am "fix(git): reject paths outside the root"' }, "[fix/guard 3f2a1c9] fix(git): reject paths outside the root"),
+  );
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "git push -u origin fix/guard" }, "branch 'fix/guard' set up to track 'origin/fix/guard'."));
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "git push" }, "Everything up-to-date"));
+  add(list, "t1", K.TOOL_CALL, TOOL("Bash", { command: "gh pr create --fill" }, "https://github.com/acme/widgets/pull/42"));
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "code_change_published" },
+    view: { text: "Opened pull request acme/widgets #42", link: "https://github.com/acme/widgets/pull/42" },
+  });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "code_change_published" },
+    view: { text: "Opened pull request acme/widgets #43", link: "javascript:alert(1)" },
+  });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { view: { text: "Pushed `fix/guard` and opened pull request #42." } });
+  return { entries: list, openItemIds: [], pending: [], sessions: [SESSIONS[0], SESSIONS[1]] as never };
+}
+
 /** A running turn that has produced nothing yet: queued, or requesting with the thinking tokens so far. */
 export function liveTurnScenario(activity: string, thinkingTokens: number): PreviewScenario {
   seq = 0;

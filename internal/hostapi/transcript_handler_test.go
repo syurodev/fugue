@@ -304,3 +304,11 @@ func TestTranscriptPageRPCReportsHasMore(t *testing.T) {
 		t.Fatalf("short page = %d entries, has_more=%v; want %d and true", len(short.Entries), short.HasMore, len(full.Entries)-1)
 	}
 }
+
+func TestTranscriptViewMappingCarriesTheNoticeLink(t *testing.T) {
+	t.Parallel()
+	view := protoTranscriptView(&app.TranscriptView{Text: "Opened pull request acme/widgets #1", Link: "https://github.com/acme/widgets/pull/1"})
+	if view.Link != "https://github.com/acme/widgets/pull/1" {
+		t.Fatalf("link = %q", view.Link)
+	}
+}

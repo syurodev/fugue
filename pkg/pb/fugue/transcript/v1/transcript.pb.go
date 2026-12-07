@@ -761,7 +761,10 @@ type TranscriptView struct {
 	Hook *TranscriptHookView `protobuf:"bytes,9,opt,name=hook,proto3" json:"hook,omitempty"`
 	// exit_code is set only on a vendor_exit notice (the code the vendor process
 	// ended with); text then holds the Fugue sentence and the redacted stderr tail.
-	ExitCode      *int32 `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	ExitCode *int32 `protobuf:"varint,10,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	// link is set only on a code_change_published notice: the vendor's address for
+	// the change, untrusted. The client opens it only when it is a public https URL.
+	Link          string `protobuf:"bytes,11,opt,name=link,proto3" json:"link,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -864,6 +867,13 @@ func (x *TranscriptView) GetExitCode() int32 {
 		return *x.ExitCode
 	}
 	return 0
+}
+
+func (x *TranscriptView) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
 }
 
 // TranscriptHookView is the redacted name, event and result of one hook run.
@@ -1756,7 +1766,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x15TranscriptFileSummary\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x14\n" +
 	"\x05added\x18\x02 \x01(\rR\x05added\x12\x18\n" +
-	"\aremoved\x18\x03 \x01(\rR\aremoved\"\xef\x02\n" +
+	"\aremoved\x18\x03 \x01(\rR\aremoved\"\x83\x03\n" +
 	"\x0eTranscriptView\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12\x15\n" +
@@ -1768,7 +1778,8 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x05steps\x18\b \x03(\tR\x05steps\x12;\n" +
 	"\x04hook\x18\t \x01(\v2'.fugue.transcript.v1.TranscriptHookViewR\x04hook\x12 \n" +
 	"\texit_code\x18\n" +
-	" \x01(\x05H\x00R\bexitCode\x88\x01\x01B\f\n" +
+	" \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x12\n" +
+	"\x04link\x18\v \x01(\tR\x04linkB\f\n" +
 	"\n" +
 	"_exit_code\"\x91\x01\n" +
 	"\x12TranscriptHookView\x12\x12\n" +

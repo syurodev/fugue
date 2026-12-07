@@ -41,6 +41,9 @@ type TranscriptView struct {
 	Hook *TranscriptHook `json:"hook,omitempty"`
 	// ExitCode is set only for a vendor_exit notice: the code the process ended with.
 	ExitCode *int `json:"exit_code,omitempty"`
+	// Link is set only for a code_change_published notice: an untrusted https
+	// address the client re-checks before it opens it.
+	Link string `json:"link,omitempty"`
 }
 
 // TranscriptTopicItemEvent is the durable item payload. A nil View means the

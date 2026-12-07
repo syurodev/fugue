@@ -58,15 +58,26 @@ func isSilentSystemFrame(subtype string) bool {
 	case "memory_recall":
 		// Memory recall is the CLI's own context bookkeeping; nothing to show.
 		return true
+	case "vcs_state_changed", "control_request_progress", "elicitation_complete",
+		"session_state_changed", "worker_shutting_down":
+		// FUG-217. A git state hint (the Bash row already shows the command and
+		// its cwd is a path), progress of a side question, an MCP elicitation
+		// confirmation (the request is answered through its own approval),
+		// session idle/running bookkeeping and a bridge-only
+		// live-tail signal; none adds anything a row would carry.
+		return true
 	}
 	return false
 }
 
 // unhandledSystem maps the system subtypes the transcript already represents
 // another way and keeps everything else a notice — never a silent drop (TR-06).
-func (n *Normalizer) unhandledSystem(env *envelope) Observation {
+func (n *Normalizer) unhandledSystem(line []byte, env *envelope) Observation {
 	if isSilentSystemFrame(env.Subtype) {
 		return Observation{}
+	}
+	if obs, ok := n.mappedSystem(line, env); ok {
+		return obs
 	}
 	return n.unsupported(env, "system/"+env.Subtype)
 }
