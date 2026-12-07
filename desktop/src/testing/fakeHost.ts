@@ -19,6 +19,7 @@ import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { ShutdownResponseSchema } from "../gen/fugue/host/v1/shutdown_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "../gen/fugue/host/v1/status_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
@@ -59,6 +60,8 @@ export interface FakeHostOptions {
   tasks?: Partial<ServiceImpl<typeof TaskService>>;
   /** Registers WorkItemService with these handlers (unset methods are unimplemented). */
   workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
+  /** Registers MemoryService with these handlers (unset methods are unimplemented). */
+  memory?: Partial<ServiceImpl<typeof MemoryService>>;
 }
 
 /**
@@ -142,6 +145,7 @@ export class FakeHost {
           if (options.secrets) router.service(SecretService, options.secrets);
           if (options.vault) router.service(VaultService, options.vault);
           if (options.workitems) router.service(WorkItemService, options.workitems);
+          if (options.memory) router.service(MemoryService, options.memory);
         },
       }),
     );

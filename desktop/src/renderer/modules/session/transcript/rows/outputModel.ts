@@ -2,7 +2,7 @@
 // its stripped text, so copy gives the plain text and the syntax highlighter is skipped.
 
 import { hasAnsi, parseAnsi, type SyntaxToken, stripAnsi } from "../../../../../kit";
-import { untab } from "../../markdown/text";
+import { untab } from "../../../../markdown";
 
 export interface PreparedOutput {
   /** The text shown and copied: tabs as spaces, escape sequences removed. */

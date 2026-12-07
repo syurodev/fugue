@@ -10,7 +10,7 @@ import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
-import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, type SlotGridAction, slotGridReducer } from "./slotGridModel";
+import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memoryOpenAction, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
 import type { RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
@@ -231,6 +231,14 @@ export function AppFrame({
     [dispatch, workspaces, gridState],
   );
 
+  /** The workspace's Memory slot: focused when open, else opened beside the main slot. */
+  const handleOpenMemory = useCallback(
+    (workspace: WorkspaceItem) => {
+      dispatch(memoryOpenAction(gridState, { kind: "memory", title: `Memory · ${workspace.name}`, subtitle: workspace.name, workspaceId: workspace.id }));
+    },
+    [dispatch, gridState],
+  );
+
   const draftCount = useRef(0);
 
   /** A draft session: no RPC until its first send. From a workspace row the workspace is locked. */
@@ -354,6 +362,7 @@ export function AppFrame({
                 workspaceTools={data.workspaceTools}
                 onSelectSession={handleSelectSession}
                 onNewSession={handleNewSession}
+                onOpenMemory={handleOpenMemory}
               />
             )
           }

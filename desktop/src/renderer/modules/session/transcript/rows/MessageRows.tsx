@@ -12,10 +12,10 @@ import {
   TraceTitle,
 } from "../../../../../kit";
 import { displayView, type TranscriptItemVM } from "../../../../data";
-import { Markdown } from "../../markdown/Markdown";
+import { MarkdownView } from "../../../../markdown";
 import { useOpenState } from "../../viewStore";
 import { formatDuration } from "../rowSpec";
-import { useLiveTokens } from "../SessionContext";
+import { useLiveTokens, useOptionalSessionContext } from "../SessionContext";
 import { MessageActions } from "./MessageActions";
 import { useFullText } from "./OutputBlock";
 
@@ -43,12 +43,14 @@ export function AssistantRow({ item, footer }: { readonly item: TranscriptItemVM
   const streaming = item.streaming !== undefined;
   const full = useFullText(item);
   const text = full.text ?? displayView(item).text;
+  const session = useOptionalSessionContext();
+  const scope = session ? { workspaceId: session.workspaceId, rootName: session.rootName } : undefined;
   return (
     <Message data-part="assistant-message" aria-busy={streaming || undefined}>
       <MessageContent>
         <Bubble variant="ghost">
           <BubbleContent>
-            <Markdown text={text} streaming={streaming} />
+            <MarkdownView text={text} trust="trusted" streaming={streaming} localImageScope={scope} />
           </BubbleContent>
         </Bubble>
         {full.offer}

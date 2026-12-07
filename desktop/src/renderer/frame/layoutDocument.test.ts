@@ -62,6 +62,11 @@ describe("layout document", () => {
     expect(back?.columns[0]?.slots[0]?.kind).toBe("empty");
   });
 
+  it("saves a Memory slot as an empty one: the document carries no workspace for it (FUG-210)", () => {
+    const state = createInitialSlotGrid("1-up", [{ kind: "memory", title: "Memory · fugue", workspaceId: "ws1" }]);
+    expect(JSON.parse(encodeLayout(state)).columns[0].slots).toEqual([{ kind: "empty" }]);
+  });
+
   it("drops a session that no longer exists and keeps the slot as an empty one", () => {
     const back = decodeLayout(encodeLayout(grid()), new Set(["s2"]));
     const kinds = listSlots(back as SlotGridState).map((p) => `${p.pane.kind}:${p.pane.sessionId ?? ""}`);

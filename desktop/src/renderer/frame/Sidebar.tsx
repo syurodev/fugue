@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Badge, Banner, Button, cn, EmptyState, IconButton, SidebarItem, SidebarSection, SidebarShell, Skeleton, TextField, Tooltip } from "../../kit";
 import type { FrameDataStatus, WorkspaceTools } from "./frameData";
 import type { SessionItem, SessionStatus, WorkspaceItem } from "./types";
+import { WorkspaceMemoryBadge } from "./WorkspaceMemoryBadge";
 import { WorkspaceNewSessionButton } from "./WorkspaceNewSessionButton";
 
 export interface SidebarProps {
@@ -14,6 +15,8 @@ export interface SidebarProps {
   /** `newSlot` is set when the user held Ctrl or Cmd: open the session beside the others. */
   readonly onSelectSession: (session: SessionItem, options: { readonly newSlot: boolean }) => void;
   readonly onNewSession: (workspaceId?: string) => void;
+  /** Opens (or focuses) the workspace's Memory slot. */
+  readonly onOpenMemory?: (workspace: WorkspaceItem) => void;
 }
 
 const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotClass: string }> = {
@@ -24,7 +27,7 @@ const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotC
   failed: { label: "failed", dotClass: "bg-status-danger" },
 };
 
-export function Sidebar({ workspaces, sessions, activeSessionId, status, workspaceTools, onSelectSession, onNewSession }: SidebarProps) {
+export function Sidebar({ workspaces, sessions, activeSessionId, status, workspaceTools, onSelectSession, onNewSession, onOpenMemory }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
@@ -149,13 +152,20 @@ export function Sidebar({ workspaces, sessions, activeSessionId, status, workspa
               }
               actions={
                 <div className="group flex items-center gap-0.5">
+                  {workspaceTools ? (
+                    <WorkspaceMemoryBadge
+                      workspace={workspace}
+                      useUnverifiedMemoryCount={workspaceTools.useUnverifiedMemoryCount}
+                      onOpen={() => onOpenMemory?.(workspace)}
+                    />
+                  ) : null}
                   {workspace.env && workspace.branch ? (
                     <Badge variant="env" env={workspace.env} className="max-w-[92px] truncate px-1.5 py-0 text-caption">
                       {workspace.branch}
                     </Badge>
                   ) : null}
                   <WorkspaceNewSessionButton workspace={workspace} useNewSessionBlock={workspaceTools?.useNewSessionBlock} onNewSession={onNewSession} />
-                  {workspaceTools?.renderMenu(workspace)}
+                  {workspaceTools?.renderMenu(workspace, { onOpenMemory: () => onOpenMemory?.(workspace) })}
                 </div>
               }
             >

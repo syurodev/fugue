@@ -10,6 +10,7 @@ import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
@@ -73,6 +74,12 @@ export const APPSTATE_REQUEST_MAX_BYTES = 96 * 1024;
  */
 export const LOGIN_CODE_MAX_BYTES = 1024;
 export const SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES = LOGIN_CODE_MAX_BYTES + 1024;
+
+/** app.MemoryRequestMaxBytes: the host's read cap for every MemoryService request except PreviewImport. */
+export const MEMORY_REQUEST_MAX_BYTES = 256 * 1024;
+
+/** app.MemoryExportImportWireMaxBytes: PreviewImport carries a whole export file (32 MiB) plus framing. */
+export const MEMORY_IMPORT_REQUEST_MAX_BYTES = 32 * 1024 * 1024 + 64 * 1024;
 
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
@@ -170,6 +177,17 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // Stop and restart a team task from Agent Detail (FUG-28): command_id, ids, the expected team revision and a short reason, inside the same cap.
   rule(TaskService.method.stopTask, "unary", TASKS_REQUEST_MAX_BYTES),
   rule(TaskService.method.restartTask, "unary", TASKS_REQUEST_MAX_BYTES),
+  // Workspace memory (FUG-210): every method, at the host's own read caps. Import and apply are app-only on the host.
+  rule(MemoryService.method.listEntries, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.searchEntries, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.getEntry, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.getEntryHistory, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.writeEntry, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.verifyEntry, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.restoreEntry, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.exportMemory, "unary", MEMORY_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.previewImport, "unary", MEMORY_IMPORT_REQUEST_MAX_BYTES),
+  rule(MemoryService.method.applyImport, "unary", MEMORY_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

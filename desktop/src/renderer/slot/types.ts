@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "settings" | "empty";
+export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "settings" | "memory" | "empty";
 
 /** What a draft session starts with when it is opened from another session: its vendor, model, effort and root. Never persisted. */
 export interface DraftSeed {
@@ -50,6 +50,11 @@ export interface SlotModule {
   readonly label: string;
   readonly icon: ComponentType<SlotIconProps>;
   readonly Slot: ComponentType<SlotProps>;
+  /**
+   * The pane's title already names the kind and what it is about ("Memory · fugue"), so the frame draws the title
+   * alone: no kind badge and no subtitle repeating it.
+   */
+  readonly titleNamesKind?: boolean;
   /** The sidebar the frame shows while this section is active (absent: the frame keeps the sessions sidebar). */
   readonly Sidebar?: ComponentType;
 }

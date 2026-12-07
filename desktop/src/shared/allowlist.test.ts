@@ -3,6 +3,7 @@ import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
@@ -14,6 +15,8 @@ import {
   checkRequest,
   INTERACTION_REQUEST_MAX_BYTES,
   LOGIN_CODE_MAX_BYTES,
+  MEMORY_IMPORT_REQUEST_MAX_BYTES,
+  MEMORY_REQUEST_MAX_BYTES,
   methodOf,
   procedureOf,
   SECRET_REQUEST_MAX_BYTES,
@@ -126,6 +129,16 @@ describe("allowlist", () => {
       `/fugue.tasks.v1.TaskService/FollowUpTask unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/StopTask unary ${TASKS_REQUEST_MAX_BYTES}`,
       `/fugue.tasks.v1.TaskService/RestartTask unary ${TASKS_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/ListEntries unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/SearchEntries unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/GetEntry unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/GetEntryHistory unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/WriteEntry unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/VerifyEntry unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/RestoreEntry unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/ExportMemory unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/PreviewImport unary ${MEMORY_IMPORT_REQUEST_MAX_BYTES}`,
+      `/fugue.memory.v1.MemoryService/ApplyImport unary ${MEMORY_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -246,6 +259,7 @@ describe("allowlist", () => {
       HostService,
       TranscriptService,
       InteractionService,
+      MemoryService,
       SecretService,
       VaultService,
       VendorService,

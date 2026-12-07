@@ -1,6 +1,6 @@
-import { classifyImageSrc, type ImageSrcKind, isPublicImageUrl } from "../../../data";
+import { classifyImageSrc, type ImageSrcKind, isPublicImageUrl, isSafeHttpsUrl } from "../data";
 
-export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl };
+export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl, isSafeHttpsUrl };
 
 /** What a link in a message may point to. Anything else is not a link. */
 export const LINK_PREFIXES: readonly string[] = ["https://", "http://", "mailto:"];

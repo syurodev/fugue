@@ -9,6 +9,7 @@ import {
   detectPreset,
   findSlotPosition,
   listSlots,
+  memoryOpenAction,
   type SlotRect,
   slotGridReducer,
 } from "./slotGridModel";
@@ -255,5 +256,36 @@ describe("slotGridModel", () => {
       targetColIndex: 1,
       targetRowIndex: 0,
     });
+  });
+});
+
+describe("memoryOpenAction (FUG-210)", () => {
+  const memory = (id: string): NewPaneInput => ({ kind: "memory", title: `Memory · ${id}`, subtitle: id, workspaceId: id });
+  const grid = () => createInitialSlotGrid("2-up", [SESSION_A, INBOX_PANE]);
+
+  it("opens a Memory slot beside the main slot when none is open", () => {
+    const state = grid();
+    const action = memoryOpenAction(state, memory("ws-1"));
+    expect(action).toEqual({ type: "open_companion", pane: memory("ws-1") });
+  });
+
+  it("focuses the Memory slot of the same workspace instead of opening a second one", () => {
+    const opened = slotGridReducer(grid(), memoryOpenAction(grid(), memory("ws-1")));
+    const slot = listSlots(opened).find((p) => p.pane.kind === "memory");
+    expect(slot).toBeDefined();
+    expect(memoryOpenAction(opened, memory("ws-1"))).toEqual({ type: "focus_slot", slotId: slot?.pane.id });
+  });
+
+  it("reuses the Memory slot for another workspace, replacing what it showed", () => {
+    const opened = slotGridReducer(grid(), memoryOpenAction(grid(), memory("ws-1")));
+    const slot = listSlots(opened).find((p) => p.pane.kind === "memory");
+    const action = memoryOpenAction(opened, memory("ws-2"));
+    expect(action).toEqual({ type: "open_in_slot", pane: memory("ws-2"), targetSlotId: slot?.pane.id });
+    const next = slotGridReducer(opened, action);
+    expect(
+      listSlots(next)
+        .filter((p) => p.pane.kind === "memory")
+        .map((p) => p.pane.workspaceId),
+    ).toEqual(["ws-2"]);
   });
 });

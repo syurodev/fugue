@@ -24,7 +24,7 @@ export default defineConfig({
       alias: {
         "@": resolve("src"),
         // See fromHtml.ts: keeps KaTeX's markup from being parsed through a DOM, which the CSP reports.
-        "hast-util-from-html-isomorphic": resolve("src/renderer/modules/session/markdown/fromHtml.ts"),
+        "hast-util-from-html-isomorphic": resolve("src/renderer/markdown/fromHtml.ts"),
       },
     },
     build: {

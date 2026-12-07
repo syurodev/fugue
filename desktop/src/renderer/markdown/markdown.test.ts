@@ -1,11 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Markdown } from "./Markdown";
+import { MarkdownView } from "./MarkdownView";
 
-vi.mock("../highlight/highlightClient", () => ({ useHighlight: () => undefined }));
+vi.mock("./highlight/highlightClient", () => ({ useHighlight: () => undefined }));
 
-const render = (text: string, streaming = false) => renderToStaticMarkup(createElement(Markdown, { text, streaming }));
+const render = (text: string, streaming = false) => renderToStaticMarkup(createElement(MarkdownView, { text, streaming, trust: "trusted" }));
 
 describe("markdown structure", () => {
   it("renders structure as elements, headings from h3, and styles all tags with kit tokens", () => {

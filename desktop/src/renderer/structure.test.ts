@@ -45,7 +45,7 @@ function resolveTarget(file: string, spec: string): { rel: string } | { pkg: str
   };
 }
 
-type Area = "kit" | "slot" | "data" | "frame" | "rpc" | "gen" | "shared" | "module" | "registry" | "other";
+type Area = "kit" | "slot" | "data" | "frame" | "rpc" | "gen" | "shared" | "module" | "registry" | "markdown" | "other";
 
 function areaOfRel(rel: string): { area: Area; module?: string } {
   const parts = rel.split("/");
@@ -60,6 +60,8 @@ function areaOfRel(rel: string): { area: Area; module?: string } {
       return { area: "data" };
     case "frame":
       return { area: "frame" };
+    case "markdown":
+      return { area: "markdown" };
     case "rpc":
       return { area: "rpc" };
     case "modules":
@@ -89,11 +91,16 @@ function violationsFor(file: string, text: string): string[] {
       if (to.area === "module" && to.module !== from.module) fail("a module must not import another module");
       if (to.area === "frame" || to.area === "rpc" || to.area === "gen" || to.area === "shared" || to.area === "registry")
         fail(`a module must not import ${to.area}/`);
+      if (to.area === "markdown" && target.rel !== "renderer/markdown" && target.rel !== "renderer/markdown/index")
+        fail("a module imports markdown/ only through its index");
       if (to.area === "data" && target.rel !== "renderer/data" && target.rel !== "renderer/data/index") fail("a module imports data/ only through its index");
     }
     if (from.area === "frame") {
       if (to.area === "module") fail("frame/ sees modules only through modules/registry.ts");
     }
+    // The shared markdown view serves modules, so it must not reach back into any of them or into the frame.
+    if (from.area === "markdown" && (to.area === "frame" || to.area === "module" || to.area === "registry" || to.area === "slot" || to.area === "rpc"))
+      fail(`markdown/ must not import ${to.area}/`);
     if (from.area === "slot" && (to.area === "frame" || to.area === "module" || to.area === "registry" || to.area === "data"))
       fail(`slot/ must not import ${to.area}/`);
     if (from.area === "data" && (to.area === "frame" || to.area === "module" || to.area === "registry" || to.area === "slot"))
@@ -132,5 +139,8 @@ describe("renderer import structure", () => {
     expect(violationsFor(at("renderer/slot/A.ts"), 'import x from "../frame/types";')).toHaveLength(1);
     expect(violationsFor(at("renderer/data/A.ts"), 'import x from "../slot";')).toHaveLength(1);
     expect(violationsFor(at("kit/A.tsx"), 'import x from "../renderer/data";')).toHaveLength(1);
+    expect(violationsFor(at("renderer/markdown/A.tsx"), 'import x from "../modules/session/transcript/SessionContext";')).toHaveLength(1);
+    expect(violationsFor(at("renderer/modules/memory/A.tsx"), 'import x from "../../markdown/MarkdownView";')).toHaveLength(1);
+    expect(violationsFor(at("renderer/modules/memory/A.tsx"), 'import { MarkdownView } from "../../markdown";')).toEqual([]);
   });
 });

@@ -185,12 +185,12 @@ function SlotCard({
     },
     icon: <Icon className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />,
     title: pane.title,
-    badge: (
+    badge: module.titleNamesKind ? undefined : (
       <Badge variant={badgeTone.variant} status={badgeTone.status} className="px-2 py-0 text-caption">
         {module.label}
       </Badge>
     ),
-    subtitle: pane.subtitle,
+    subtitle: module.titleNamesKind ? undefined : pane.subtitle,
     draggable: isDraggable,
     onHeaderPointerDown: isDraggable ? onHeaderPointerDown : undefined,
     actions: (

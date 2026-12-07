@@ -335,6 +335,19 @@ function openCompanion(state: SlotGridState, pane: NewPaneInput): SlotGridState 
   return openInSlot(state, pane, state.activeSlotId);
 }
 
+/**
+ * What opening a workspace's Memory slot does: focus it when it is open, reuse the Memory slot of another workspace,
+ * else open one beside the main slot. `open_companion` alone would only focus a Memory slot of the wrong workspace.
+ */
+export function memoryOpenAction(state: SlotGridState, pane: NewPaneInput): SlotGridAction {
+  const memory = listSlots(state).filter((p) => p.pane.kind === "memory");
+  const same = memory.find((p) => p.pane.workspaceId === pane.workspaceId);
+  if (same) return { type: "focus_slot", slotId: same.pane.id };
+  const other = memory[0];
+  if (other) return { type: "open_in_slot", pane, targetSlotId: other.pane.id };
+  return { type: "open_companion", pane };
+}
+
 export function slotGridReducer(state: SlotGridState, action: SlotGridAction): SlotGridState {
   switch (action.type) {
     case "focus_slot": {

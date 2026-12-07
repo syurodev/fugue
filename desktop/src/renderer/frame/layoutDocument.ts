@@ -45,12 +45,15 @@ export const SLOT_KIND_TITLES: Readonly<Record<SlotKind, string>> = {
   accounts: "Accounts & Quota",
   vault: "Vault & Secrets",
   settings: "Settings",
+  memory: "Memory",
   empty: "Empty slot",
 };
 
 const EMPTY_SUBTITLE = "Select a session or view";
 
 function slotDoc(pane: SlotPane): SlotDoc {
+  // A Memory slot belongs to one workspace, which the layout document does not carry, so it comes back as an empty slot.
+  if (pane.kind === "memory") return { kind: "empty" };
   if (pane.kind === "session" && pane.sessionId === undefined) return { kind: "empty" };
   if (pane.kind === "session") return { kind: "session", session_id: pane.sessionId, ...(pane.workspaceId ? { workspace_id: pane.workspaceId } : {}) };
   return { kind: pane.kind };

@@ -3,6 +3,7 @@
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
+import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL, type MemoryFilesBridge } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL, type MenuCommandsBridge, parseMenuCommand } from "../shared/menuCommands";
 import { normalizeWindowPlatform, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
 
@@ -35,6 +36,19 @@ const folderPicker: FolderPickerBridge = {
   },
 };
 
+const memoryFiles: MemoryFilesBridge = {
+  saveMemoryFile: async (content, suggestedName) => {
+    const saved: unknown = await ipcRenderer.invoke(MEMORY_SAVE_FILE_CHANNEL, content, suggestedName);
+    return typeof saved === "string" && saved !== "" ? saved : null;
+  },
+  openMemoryFile: async () => {
+    const picked: unknown = await ipcRenderer.invoke(MEMORY_OPEN_FILE_CHANNEL);
+    if (typeof picked !== "object" || picked === null) return null;
+    const { name, content } = picked as { name?: unknown; content?: unknown };
+    return typeof name === "string" && content instanceof Uint8Array ? { name, content } : null;
+  },
+};
+
 const menuCommands: MenuCommandsBridge = {
   onCommand: (listener) => {
     const handler = (_event: IpcRendererEvent, payload: unknown) => {
@@ -51,6 +65,7 @@ contextBridge.exposeInMainWorld("fugue", {
   windowControls,
   menuCommands,
   ...folderPicker,
+  ...memoryFiles,
 });
 
 contextBridge.exposeInMainWorld("windowControls", windowControls);
