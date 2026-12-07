@@ -56,6 +56,7 @@ export function TeamBoard({ teamId, view, onOpenInbox, onOpenTranscript }: TeamB
       </div>
       <ShadcnTabs value={tab} onValueChange={(v) => isDockTab(v) && setTab(v)} className="min-h-0 flex-[4] gap-0">
         <div className="flex flex-wrap items-center justify-between gap-sm px-md py-sm">
+          {/* Deliberate: the tab strip scrolls without any bar, unlike the global slim scrollbar elsewhere. */}
           <ShadcnTabsList className="max-w-full overflow-x-auto [scrollbar-width:none]">
             <ShadcnTabsTrigger value="channel">Channel</ShadcnTabsTrigger>
             <ShadcnTabsTrigger value="members">Members</ShadcnTabsTrigger>

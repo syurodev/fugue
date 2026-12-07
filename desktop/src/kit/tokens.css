@@ -644,6 +644,77 @@
   samp {
     font-family: var(--font-mono);
   }
+
+  /*
+   * One scrollbar for the whole app (FUG-204). Defined once on `*`, so every native scroller, the
+   * transcript VirtualList and any container added later gets it with no class or opt-in.
+   *
+   * Mechanism: `::-webkit-scrollbar*`, not `scrollbar-width`/`scrollbar-color`. The standard
+   * properties cannot remove the arrow buttons, inset and round the thumb, or widen it on hover, and Chromium ignores every `::-webkit-scrollbar*` rule on an element once either
+   * standard property is set, so the two must never be mixed. Never set `scrollbar-width` or
+   * `scrollbar-color` on app elements, except `none` where hiding the bar is deliberate.
+   *
+   * Layout: a stable gutter of `--scrollbar-size` is reserved wherever a container overflows, so
+   * the thumb fading in never shifts content. Linux shows classic scrollbars, which this styles
+   * directly. On macOS a custom `::-webkit-scrollbar` replaces the system overlay bar with the
+   * same gutter, so the look and layout match on both platforms whatever the "Show scroll bars"
+   * system setting says.
+   *
+   * Fade without JS: at rest the thumb is a very faint token colour (no listeners, nothing to
+   * keep in sync per container). Hovering the thumb itself widens it (a smaller transparent
+   * inset) and strengthens it, and dragging strengthens it more. A "show while the pointer is over
+   * the scroller" rule such as `*:hover::-webkit-scrollbar-thumb` is deliberately not used:
+   * Chromium does not repaint a custom scrollbar when only a descendant of the scroller gets the
+   * pointer, so it would work on some containers and silently not on others.
+   *
+   * kit/ScrollArea.tsx (Base UI) reads the same `--scrollbar-*` tokens, so both look identical.
+   */
+  :root,
+  [data-theme],
+  .dark {
+    --scrollbar-size: 10px;
+    --scrollbar-inset: 3px;
+    --scrollbar-inset-hover: 2px;
+    --scrollbar-thumb: color-mix(in srgb, var(--fg) 18%, transparent);
+    --scrollbar-thumb-hover: var(--fg-subtle);
+    --scrollbar-thumb-active: var(--fg-muted);
+  }
+
+  *::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    min-height: 24px;
+    min-width: 24px;
+    border: var(--scrollbar-inset) solid transparent;
+    border-radius: 9999px;
+    background-color: var(--scrollbar-thumb);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    border-width: var(--scrollbar-inset-hover);
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    border-width: var(--scrollbar-inset-hover);
+    background-color: var(--scrollbar-thumb-active);
+  }
 }
 
 @utility z-sticky {
@@ -697,7 +768,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Required when @base-ui/react CSPProvider disables inline <style> elements */
+  /* Required when @base-ui/react CSPProvider disables inline <style> elements. Its selector is more
+     specific than the global scrollbar rule, so Base UI's own native bar stays hidden. */
   .base-ui-disable-scrollbar {
     scrollbar-width: none;
   }

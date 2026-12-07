@@ -10,6 +10,10 @@ export interface ScrollAreaProps {
   viewportClassName?: string;
 }
 
+// Same `--scrollbar-*` tokens as the global native rule in tokens.css (FUG-204): size, inset and colours: a faint thumb at rest, stronger on hover and drag.
+const SCROLLBAR_BASE = "flex touch-none select-none p-[var(--scrollbar-inset)] hover:p-[var(--scrollbar-inset-hover)]";
+const THUMB_BASE = "flex-1 rounded-full bg-[var(--scrollbar-thumb)] hover:bg-[var(--scrollbar-thumb-hover)] active:bg-[var(--scrollbar-thumb-active)]";
+
 /**
  * Scrollable container (§6.29) backed by Base UI ScrollArea with thin fading scrollbars.
  */
@@ -30,26 +34,14 @@ export function ScrollArea({ children, orientation = "vertical", className, view
         </BaseScrollArea.Viewport>
 
         {showVertical ? (
-          <BaseScrollArea.Scrollbar
-            orientation="vertical"
-            className={cn(
-              "flex w-[var(--space-md)] touch-none select-none p-[var(--space-xxs)] transition-opacity duration-[var(--duration-snappy)]",
-              "opacity-0 data-[hovering]:opacity-100 data-[scrolling]:opacity-100",
-            )}
-          >
-            <BaseScrollArea.Thumb className="w-full flex-1 rounded-full bg-line-rest hover:bg-fg-subtle" />
+          <BaseScrollArea.Scrollbar orientation="vertical" className={cn(SCROLLBAR_BASE, "w-[var(--scrollbar-size)]")}>
+            <BaseScrollArea.Thumb className={cn(THUMB_BASE, "w-full")} />
           </BaseScrollArea.Scrollbar>
         ) : null}
 
         {showHorizontal ? (
-          <BaseScrollArea.Scrollbar
-            orientation="horizontal"
-            className={cn(
-              "flex h-[var(--space-md)] touch-none select-none p-[var(--space-xxs)] transition-opacity duration-[var(--duration-snappy)]",
-              "opacity-0 data-[hovering]:opacity-100 data-[scrolling]:opacity-100",
-            )}
-          >
-            <BaseScrollArea.Thumb className="h-full flex-1 rounded-full bg-line-rest hover:bg-fg-subtle" />
+          <BaseScrollArea.Scrollbar orientation="horizontal" className={cn(SCROLLBAR_BASE, "h-[var(--scrollbar-size)]")}>
+            <BaseScrollArea.Thumb className={cn(THUMB_BASE, "h-full")} />
           </BaseScrollArea.Scrollbar>
         ) : null}
 
