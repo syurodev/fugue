@@ -109,7 +109,7 @@ export {
   useSlotFooterHeight,
 } from "./SlotContainer";
 export { Spinner, type SpinnerProps } from "./Spinner";
-export { Switch, type SwitchProps, type SwitchStatus } from "./Switch";
+export { Switch, type SwitchProps, type SwitchSize, type SwitchStatus } from "./Switch";
 export { ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "./shadcn-tabs";
 export { Sheet, SheetClose, SheetCloseButton, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "./sheet";
 export { Skeleton } from "./skeleton";

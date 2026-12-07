@@ -130,6 +130,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
           />
           {capability.liveMcpControl ? (
             <McpStatusChip
+              sessionId={sessionId}
               servers={mcpStatus.data ?? []}
               isLoading={mcpStatus.isLoading}
               disabled={closed}

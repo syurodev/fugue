@@ -61,22 +61,25 @@ for (const mode of ["light", "dark"] as const) {
     await mcpChip.click();
     const mcpPopover = page.locator('[data-part="mcp-status-popover"]');
     await expect(mcpPopover).toBeVisible();
-    await expect(mcpPopover.getByText("filesystem")).toBeVisible();
-    await expect(mcpPopover.getByText("github")).toBeVisible();
-    await expect(mcpPopover.getByText("needs auth")).toBeVisible();
-    await expect(mcpPopover.getByText("postgres")).toBeVisible();
+    await expect(mcpPopover.getByText("filesystem").first()).toBeVisible();
+    await expect(mcpPopover.getByText("Sign-in required")).toBeVisible();
+    await expect(mcpPopover.getByRole("switch", { name: "Enable github" })).toBeVisible();
 
-    // Toggle postgres and reconnect filesystem.
-    await mcpPopover.locator('[data-part="mcp-server-row"]', { hasText: "postgres" }).getByRole("switch").click();
-    await mcpPopover.getByRole("button", { name: "Reconnect filesystem" }).click();
+    // Reconnect lives in the connected row's menu; Disabled starts collapsed.
+    await mcpPopover.getByRole("button", { name: "More actions for filesystem" }).click();
+    await page.getByRole("menuitem", { name: "Reconnect" }).click();
+    await mcpPopover.getByRole("button", { name: /Disabled · 1/ }).click();
+    await mcpPopover.getByRole("switch", { name: "Enable postgres" }).click();
 
-    // Start OAuth Sign-in for github and submit callback URL.
-    await mcpPopover.locator('[data-part="mcp-server-row"]', { hasText: "github" }).getByRole("button", { name: "Sign in" }).click();
-    const callbackInput = mcpPopover.getByPlaceholder("Paste OAuth callback URL");
+    // Sign in to github: the paste step opens in a dialog; submitting clears it.
+    await mcpPopover.getByRole("button", { name: "Sign in to github" }).click();
+    const callbackInput = page.getByPlaceholder("Paste OAuth callback URL");
     await expect(callbackInput).toBeVisible();
     await callbackInput.fill("https://localhost/callback?code=preview-secret");
-    await mcpPopover.getByRole("button", { name: "Submit" }).click();
+    await page.getByRole("button", { name: "Submit" }).click();
     await expect(callbackInput).toBeHidden();
+    await page.locator('[data-part="mcp-status-chip"]').click();
+    await expect(mcpPopover).toBeVisible();
 
     // Close MCP popover before opening Context usage popover for the final screenshot.
     await page.keyboard.press("Escape");

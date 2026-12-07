@@ -66,6 +66,8 @@ export interface PreviewScenario {
   readonly openItemIds: readonly string[];
   /** Every session answers with its own id in front of the first user message, so a test can tell which transcript opened. */
   readonly tagSessions?: boolean;
+  /** The MCP servers `GetSessionMcpStatus` lists; filesystem, github and postgres when absent. */
+  readonly mcpServers?: readonly { readonly name: string; readonly status: string }[];
   /** What the vault holds when the host starts; unlocked when absent. */
   readonly vault?: "unlocked" | "locked" | "not_configured";
   /** The host has no workspace. */
@@ -394,9 +396,11 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
       getSessionMcpStatus: () =>
         create(GetSessionMcpStatusResponseSchema, {
           servers: [
-            { name: "filesystem", status: "connected" },
-            { name: "github", status: "needs-auth" },
-            { name: "postgres", status: "disabled" },
+            ...(scenario.mcpServers ?? [
+              { name: "filesystem", status: "connected" },
+              { name: "github", status: "needs-auth" },
+              { name: "postgres", status: "disabled" },
+            ]),
           ],
         }),
       reconnectSessionMcp: () => create(ReconnectSessionMcpResponseSchema, {}),

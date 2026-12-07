@@ -123,6 +123,30 @@ export {
 } from "./localImage";
 export { useLocalImage } from "./localImageHooks";
 export {
+  clearMcpAuthFlow,
+  clearMcpAuthFlowsForSession,
+  getMcpAuthFlow,
+  type McpAuthFlow,
+  setMcpAuthCallback,
+  startMcpAuthFlow,
+  useMcpAuthFlow,
+} from "./mcpAuthStore";
+export {
+  describeMcpSummary,
+  groupMcpServers,
+  MCP_SECTION_ORDER,
+  MCP_SECTION_TITLE,
+  MCP_STATE_META,
+  type McpGlyph,
+  type McpGroups,
+  type McpSection,
+  type McpServerEntry,
+  type McpState,
+  type McpSummary,
+  mcpStateOf,
+  summarizeMcp,
+} from "./mcpStatus";
+export {
   DEFAULT_PREFERENCES,
   normalizeThemeMode,
   normalizeUiScale,
