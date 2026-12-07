@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { expandWorkGroup } from "./expandWork";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 
 // FUG-203: structured MCP tool result renderers (DataTable, JsonTree, McpError) in light and dark themes.
@@ -22,12 +23,7 @@ async function open(page: Page, mode: string): Promise<void> {
   await page.goto(`${server.url}/?session-preview=mcp-renderers&theme=${mode}`, { waitUntil: "networkidle" });
   await expect(page.getByRole("log", { name: "Session transcript" })).toBeVisible();
   const group = page.locator('[data-part="work-group"]').first();
-  await group.getByRole("button", { name: /Worked for/ }).click();
-  // A failed row opens by itself; open the others, never toggle one shut.
-  for (const row of await group.locator('[data-part="tool-row"]').all()) {
-    const toggle = row.getByRole("button").first();
-    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
-  }
+  await expandWorkGroup(group);
   await page.evaluate(async () => {
     await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
   });
