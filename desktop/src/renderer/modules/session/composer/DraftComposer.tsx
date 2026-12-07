@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { PromptComposer } from "../../../../kit";
 import {
   type DraftSendError,
+  effortIdsForModel,
+  effortIdsOf,
   NO_CAPABILITY_VM,
   useDraftSend,
   useSeenCommands,
@@ -18,6 +20,8 @@ import {
   type DraftChoice,
   defaultChoice,
   draftSendGuard,
+  effortResetNote,
+  modelLacksEffort,
   permissionChip,
   permissionOptions,
   recentModels,
@@ -49,6 +53,8 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   const probes = useVendorProbes();
   const [overrides, setOverrides] = useState<Partial<DraftChoice>>(() => seedOverrides(seed));
   const [menuOpen, setMenuOpen] = useState(false);
+  // Why the effort went back to Auto after a model change; the next pick or effort choice clears it.
+  const [effortNote, setEffortNote] = useState("");
   // A seeded prompt (a work item's key) lands in the input once; editing clears it for good.
   const [text, setText] = useState(() => seed?.prompt ?? "");
   const send = useDraftSend();
@@ -71,6 +77,8 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   }));
   const capability = probes.data?.find((p) => p.vendor === choice.vendor)?.capability ?? NO_CAPABILITY_VM;
   const mode = permissionChip(capability, choice.permissionMode, "", false);
+  const baseEffortIds = effortIdsOf(capability);
+  const effortIds = effortIdsForModel(baseEffortIds, modelsOf[choice.vendor].data, choice.model);
 
   // Draft panes make no ListCommands call: they use the last list a session of the same vendor, workspace and root read.
   const seen = useSeenCommands(choice.vendor, workspaceId, choice.rootName);
@@ -102,6 +110,7 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       sending={send.isSending}
       sendDisabled={workspaceId === "" || guard.blocked}
       error={guard.hint ?? (failure ? failureText(failure) : undefined)}
+      notice={effortNote}
       placeholder="Message Fugue, / for commands"
       menuSlot={slash.menuSlot}
       textAria={slash.textAria}
@@ -112,18 +121,25 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
           <ModelChip
             choice={choice}
             hasEffort={capability.effort}
+            effortIds={effortIds}
             inputs={inputs}
             recent={recentModels(sessions.data ?? [], choice.vendor, workspaceId)}
             onOpenChange={setMenuOpen}
-            onPick={(vendor, model) =>
+            onPick={(vendor, model) => {
+              const kept = vendor === choice.vendor;
+              const reset = kept && modelLacksEffort(choice.effort, effortIdsForModel(baseEffortIds, modelsOf[vendor].data, model));
+              setEffortNote(reset ? effortResetNote(choice.effort, model) : "");
               patch({
                 vendor,
                 model,
-                effort: vendor === choice.vendor ? choice.effort : "",
-                permissionMode: vendor === choice.vendor ? choice.permissionMode : "",
-              })
-            }
-            onEffort={(effort) => patch({ effort })}
+                effort: kept && !reset ? choice.effort : "",
+                permissionMode: kept ? choice.permissionMode : "",
+              });
+            }}
+            onEffort={(effort) => {
+              setEffortNote("");
+              patch({ effort });
+            }}
           />
           <PermissionChip
             state={mode}

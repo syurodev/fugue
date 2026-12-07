@@ -210,7 +210,11 @@ describe("ModelChip effortReadOnly", () => {
                 backgroundTaskControl: true,
               },
             },
-            models: { models: [{ id: "claude-opus-4-7", label: "claude-opus-4-7", isDefault: false }], unavailableReason: "", refreshing: false },
+            models: {
+              models: [{ id: "claude-opus-4-7", label: "claude-opus-4-7", isDefault: false, efforts: [], effortsKnown: false }],
+              unavailableReason: "",
+              refreshing: false,
+            },
             loading: false,
           },
         ]}

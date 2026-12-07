@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
-import type { VendorCapabilityVM, VendorModelsVM, VendorProbeVM, VendorSessionVM, WorkspaceVM } from "../../../data";
+import {
+  effortIdsForModel,
+  effortIdsOf,
+  type VendorCapabilityVM,
+  type VendorModelsVM,
+  type VendorProbeVM,
+  type VendorSessionVM,
+  type WorkspaceVM,
+} from "../../../data";
 import {
   AUTO_APPROVES_TOOLTIP,
   buildModelMenu,
   type DraftChoice,
   defaultChoice,
   draftSendGuard,
+  effortResetNote,
   modelChipLabel,
+  modelLacksEffort,
   permissionChip,
   permissionOptions,
   recentModels,
@@ -92,7 +102,7 @@ describe("model chip label", () => {
 });
 
 const models = (ids: string[], over: Partial<VendorModelsVM> = {}): VendorModelsVM => ({
-  models: ids.map((id, i) => ({ id, label: id.toUpperCase(), isDefault: i === 0 })),
+  models: ids.map((id, i) => ({ id, label: id.toUpperCase(), isDefault: i === 0, efforts: [], effortsKnown: false })),
   unavailableReason: "",
   refreshing: false,
   ...over,
@@ -126,8 +136,8 @@ describe("model menu", () => {
 
   const aliasModels = (): VendorModelsVM => ({
     models: [
-      { id: "default", label: "Default (recommended)", isDefault: true },
-      { id: "opus", label: "Opus", isDefault: false },
+      { id: "default", label: "Default (recommended)", isDefault: true, efforts: [], effortsKnown: false },
+      { id: "opus", label: "Opus", isDefault: false, efforts: [], effortsKnown: false },
     ],
     unavailableReason: "",
     refreshing: false,
@@ -148,7 +158,7 @@ describe("model menu", () => {
         agy: {
           vendor: "agy",
           probe: probe("agy"),
-          models: models(["gemini"], { models: [{ id: "gemini", label: "Gemini", isDefault: false }] }),
+          models: models(["gemini"], { models: [{ id: "gemini", label: "Gemini", isDefault: false, efforts: [], effortsKnown: false }] }),
           loading: false,
         },
       }),
@@ -331,5 +341,44 @@ describe("draft send guard (FUG-191)", () => {
     expect(guard.blocked).toBe(true);
     expect(guard.hint).toContain("Pick one of its folders in the Workspace chip");
     expect(draftSendGuard(WS, "").hint).toContain("Pick one of its folders in the Workspace chip");
+  });
+});
+
+describe("per-model effort levels (FUG-222)", () => {
+  const entry = (id: string, efforts: string[], effortsKnown: boolean, isDefault = false) => ({ id, label: id, isDefault, efforts, effortsKnown });
+  const listing = (...entries: ReturnType<typeof entry>[]): VendorModelsVM => ({ models: entries, unavailableReason: "", refreshing: false });
+  const base = effortIdsOf(CAP);
+
+  it("offers exactly the levels the listing gives each model", () => {
+    const list = listing(entry("a", ["high"], true), entry("b", ["high", "medium"], true));
+    expect(effortIdsForModel(base, list, "a")).toEqual(["high"]);
+    expect(effortIdsForModel(base, list, "b")).toEqual(["high", "medium"]);
+  });
+
+  it("falls back to the vendor capability for an older listing, an unlisted model and a missing listing", () => {
+    const list = listing(entry("old", [], false));
+    expect(effortIdsForModel(base, list, "old")).toEqual(base);
+    expect(effortIdsForModel(base, list, "unlisted")).toEqual(base);
+    expect(effortIdsForModel(base, undefined, "old")).toEqual(base);
+    expect(effortIdsForModel(base, { ...list, unavailableReason: "failed" }, "old")).toEqual(base);
+  });
+
+  it("offers none for a model the listing says has no effort, and never more than the capability", () => {
+    expect(effortIdsForModel(base, listing(entry("n", [], true)), "n")).toEqual([]);
+    expect(effortIdsForModel(base, listing(entry("x", ["high", "ultra"], true)), "x")).toEqual(["high"]);
+    expect(effortIdsForModel([], listing(entry("x", ["high"], true)), "x")).toEqual([]);
+  });
+
+  it("reads the vendor's default entry for an empty model id", () => {
+    const list = listing(entry("default", ["high"], true, true), entry("b", ["high", "medium"], true));
+    expect(effortIdsForModel(base, list, "")).toEqual(["high"]);
+  });
+
+  it("resets an effort the new model lacks and says so, keeps Auto and offered levels", () => {
+    expect(modelLacksEffort("medium", ["high"])).toBe(true);
+    expect(modelLacksEffort("high", ["high"])).toBe(false);
+    expect(modelLacksEffort("", ["high"])).toBe(false);
+    expect(effortResetNote("medium", "opus")).toBe("medium is not available for opus; effort reset to the default.");
+    expect(effortResetNote("medium", "")).toContain("the vendor default");
   });
 });

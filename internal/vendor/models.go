@@ -27,6 +27,62 @@ type Model struct {
 	// IsDefault marks the vendor's own default entry, when the surface
 	// declares one.
 	IsDefault bool
+	// Efforts are the effort levels the listing says this model offers, in
+	// the vendor's order, already restricted to Fugue's own set and capped
+	// (NormalizeEfforts). Meaningful only when EffortsKnown.
+	Efforts []string
+	// EffortsKnown reports that the listing said something about effort for
+	// this model. False means "use the vendor capability" (older CLIs); an
+	// empty Efforts with EffortsKnown means the model offers no effort.
+	EffortsKnown bool
+}
+
+// maxModelEfforts caps the effort list of one model: Fugue's set has five
+// levels, so a longer vendor list is padding or abuse.
+const maxModelEfforts = 8
+
+// EffortsOf is the single mapping from a vendor's untrusted effort list to a
+// Model's effort fields: known says whether the listing spoke about effort.
+func EffortsOf(known bool, raw []string) (efforts []string, isKnown bool) {
+	if !known {
+		return nil, false
+	}
+	return NormalizeEfforts(raw), true
+}
+
+// NormalizeEfforts keeps only levels in Fugue's effort set (the same set as
+// teams.IsValidEffort), drops duplicates and caps the result. Vendor data is
+// untrusted: an unknown level is dropped, never shown or passed on.
+func NormalizeEfforts(raw []string) []string {
+	out := make([]string, 0, len(raw))
+	for _, level := range raw {
+		if !isKnownEffort(level) || containsString(out, level) {
+			continue
+		}
+		out = append(out, level)
+		if len(out) >= maxModelEfforts {
+			break
+		}
+	}
+	return out
+}
+
+func isKnownEffort(level string) bool {
+	switch level {
+	case "low", "medium", "high", "xhigh", "max":
+		return true
+	default:
+		return false
+	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
 
 // ModelLister is the port of an adapter that can list the vendor's selectable

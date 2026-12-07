@@ -278,6 +278,12 @@ message VendorModel {
   string id = 1;
   string label = 2;
   bool is_default = 3;
+  // efforts are the effort levels the listing says this model offers, already
+  // restricted to Fugue's effort set. Read only when efforts_known.
+  repeated string efforts = 4;
+  // efforts_known is false when the listing said nothing about effort (older
+  // CLIs); the client then falls back to the vendor capability.
+  bool efforts_known = 5;
 }
 
 message ListVendorModelsRequest {

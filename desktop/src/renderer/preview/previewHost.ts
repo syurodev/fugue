@@ -77,6 +77,8 @@ export interface PreviewScenario {
   readonly workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
   /** Handlers added to the app state service, for example the preferences. */
   readonly appstate?: Partial<ServiceImpl<typeof AppStateService>>;
+  /** Handlers that replace the default vendor answers (a scenario that lists models with their effort levels). */
+  readonly vendor?: Partial<ServiceImpl<typeof VendorService>>;
   /** The task hub's answers (fugue.workitems.v1); the default answers with an empty list. */
   readonly workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
   /** Workspace memory's answers (fugue.memory.v1); the default answers with no entries. */
@@ -274,150 +276,156 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         return { requestId: req.requestId, outcome: req.outcome } as never;
       },
     });
-    service(VendorService, {
-      probeVendors: () =>
-        create(ProbeVendorsResponseSchema, {
-          probes: [
-            {
-              vendor: Vendor.CLAUDE,
-              outcome: "ok",
-              login: "logged_in",
-              capability: {
-                effort: true,
-                modelList: true,
-                permissionModeSwitch: 1,
-                permissionModeOptions: [
-                  { id: "default", label: "Ask before edits", autoApproves: false },
-                  { id: "acceptEdits", label: "Accept edits", autoApproves: false },
-                  { id: "plan", label: "Plan mode", autoApproves: false },
-                  { id: "auto", label: "auto", autoApproves: true },
-                ],
-                liveModelSwitch: true,
-                contextUsage: true,
-                liveMcpControl: true,
-                backgroundTaskControl: true,
-              },
-            },
-            {
-              vendor: Vendor.CODEX,
-              outcome: "ok",
-              login: "logged_in",
-              capability: {
-                effort: true,
-                modelList: true,
-                permissionModeSwitch: 2,
-                permissionModeOptions: [
-                  { id: "on-request", label: "on-request", autoApproves: false },
-                  { id: "never", label: "never", autoApproves: true },
-                ],
-              },
-            },
-            { vendor: Vendor.AGY, outcome: "not_installed", login: "unknown", capability: { effort: false, modelList: false } },
-          ],
-        }),
-      listCommands: () => {
-        commandCalls++;
-        return create(ListCommandsResponseSchema, {
-          commandsRevision: 7n,
-          groups: [
-            { name: "vendor", vendorCommands: ["compact", "review", "swarm", "init", "recompile"].map((name) => ({ name })) },
-            {
-              name: "fugue",
-              fugueCommands: [
-                { name: "/fugue:team", available: false, owner: "F11.2" },
-                { name: "/fugue:solo", available: false, owner: "F11.2" },
-                { name: "/fugue:account", available: true, owner: "F9.10" },
+    service(
+      VendorService,
+      merged<ServiceImpl<typeof VendorService>>(
+        {
+          probeVendors: () =>
+            create(ProbeVendorsResponseSchema, {
+              probes: [
+                {
+                  vendor: Vendor.CLAUDE,
+                  outcome: "ok",
+                  login: "logged_in",
+                  capability: {
+                    effort: true,
+                    modelList: true,
+                    permissionModeSwitch: 1,
+                    permissionModeOptions: [
+                      { id: "default", label: "Ask before edits", autoApproves: false },
+                      { id: "acceptEdits", label: "Accept edits", autoApproves: false },
+                      { id: "plan", label: "Plan mode", autoApproves: false },
+                      { id: "auto", label: "auto", autoApproves: true },
+                    ],
+                    liveModelSwitch: true,
+                    contextUsage: true,
+                    liveMcpControl: true,
+                    backgroundTaskControl: true,
+                  },
+                },
+                {
+                  vendor: Vendor.CODEX,
+                  outcome: "ok",
+                  login: "logged_in",
+                  capability: {
+                    effort: true,
+                    modelList: true,
+                    permissionModeSwitch: 2,
+                    permissionModeOptions: [
+                      { id: "on-request", label: "on-request", autoApproves: false },
+                      { id: "never", label: "never", autoApproves: true },
+                    ],
+                  },
+                },
+                { vendor: Vendor.AGY, outcome: "not_installed", login: "unknown", capability: { effort: false, modelList: false } },
               ],
-            },
-          ],
-        });
-      },
-      listSessions: () => create(ListSessionsResponseSchema, { sessions: [...sessions] }),
-      listVendorModels: (req) => {
-        if (req.vendor === Vendor.CLAUDE)
-          return create(ListVendorModelsResponseSchema, {
-            // Claude lists its own default alias first, as the real vendor does.
-            models: [
-              { id: "default", label: "Default (recommended)", isDefault: true },
-              ...["claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5"].map((id) => ({ id, label: id, isDefault: false })),
-            ],
-            refreshing: false,
-          });
-        if (req.vendor === Vendor.CODEX)
-          return create(ListVendorModelsResponseSchema, {
-            models: ["gpt-5.2-codex", "gpt-5.2", "o4-mini"].map((id, i) => ({ id, label: id, isDefault: i === 0 })),
-            refreshing: true,
-          });
-        return create(ListVendorModelsResponseSchema, { models: [], unavailableReason: "not_installed" });
-      },
-      startSession: (req) => {
-        starts++;
-        const session = create(VendorSessionSchema, {
-          sessionId: "preview-started",
-          vendor: req.vendor,
-          state: "ready",
-          workspaceId: req.workspaceId,
-          rootName: req.rootName,
-          model: req.profile?.model ?? "",
-          updatedAt: new Date().toISOString(),
-        });
-        sessions.push(session);
-        publish("vendor-sessions", sessionEvent("vendor_session.created", session));
-        return create(StartSessionResponseSchema, { session: { sessionId: session.sessionId } });
-      },
-      send: () => create(SendResponseSchema, {}),
-      setSessionModel: (req) => {
-        const idx = sessions.findIndex((s) => s.sessionId === req.sessionId);
-        if (idx >= 0) {
-          const existing = sessions[idx];
-          if (existing) {
-            const updated = create(VendorSessionSchema, { ...existing, model: req.model, updatedAt: new Date().toISOString() });
-            sessions[idx] = updated;
-            publish("vendor-sessions", sessionEvent("vendor_session.state_changed", updated));
-            return create(SetSessionModelResponseSchema, { session: updated });
-          }
-        }
-        return create(SetSessionModelResponseSchema, {});
-      },
-      getContextUsage: (req) => {
-        const sess = sessions.find((s) => s.sessionId === req.sessionId);
-        return create(GetContextUsageResponseSchema, {
-          model: sess?.model || "claude-sonnet-4-6",
-          usedTokens: 84000n,
-          windowTokens: 200000n,
-          percentage: 42,
-          categories: [
-            { name: "System prompt", tokens: 12000n, deferred: false },
-            { name: "Messages", tokens: 48000n, deferred: false },
-            { name: "Tools", tokens: 16000n, deferred: false },
-            { name: "MCP tools", tokens: 8000n, deferred: true },
-          ],
-          autoCompactEnabled: true,
-          autoCompactAt: 160000n,
-        });
-      },
-      getSessionMcpStatus: () =>
-        create(GetSessionMcpStatusResponseSchema, {
-          servers: [
-            ...(scenario.mcpServers ?? [
-              { name: "filesystem", status: "connected" },
-              { name: "github", status: "needs-auth" },
-              { name: "postgres", status: "disabled" },
-            ]),
-          ],
-        }),
-      reconnectSessionMcp: () => create(ReconnectSessionMcpResponseSchema, {}),
-      toggleSessionMcp: () => create(ToggleSessionMcpResponseSchema, {}),
-      authenticateSessionMcp: () =>
-        create(AuthenticateSessionMcpResponseSchema, {
-          authUrl: "https://example.com/oauth/authorize",
-          callbackExpected: true,
-        }),
-      submitSessionMcpOAuthCallback: () => create(SubmitSessionMcpOAuthCallbackResponseSchema, {}),
-      stopSessionTask: () => create(StopSessionTaskResponseSchema, {}),
-      backgroundSessionTask: () => create(BackgroundSessionTaskResponseSchema, { background: true }),
-      cancelSessionQueued: () => create(CancelSessionQueuedResponseSchema, { cancelled: ["queued-1"], stillQueued: [] }),
-    });
+            }),
+          listCommands: () => {
+            commandCalls++;
+            return create(ListCommandsResponseSchema, {
+              commandsRevision: 7n,
+              groups: [
+                { name: "vendor", vendorCommands: ["compact", "review", "swarm", "init", "recompile"].map((name) => ({ name })) },
+                {
+                  name: "fugue",
+                  fugueCommands: [
+                    { name: "/fugue:team", available: false, owner: "F11.2" },
+                    { name: "/fugue:solo", available: false, owner: "F11.2" },
+                    { name: "/fugue:account", available: true, owner: "F9.10" },
+                  ],
+                },
+              ],
+            });
+          },
+          listSessions: () => create(ListSessionsResponseSchema, { sessions: [...sessions] }),
+          listVendorModels: (req) => {
+            if (req.vendor === Vendor.CLAUDE)
+              return create(ListVendorModelsResponseSchema, {
+                // Claude lists its own default alias first, as the real vendor does.
+                models: [
+                  { id: "default", label: "Default (recommended)", isDefault: true },
+                  ...["claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5"].map((id) => ({ id, label: id, isDefault: false })),
+                ],
+                refreshing: false,
+              });
+            if (req.vendor === Vendor.CODEX)
+              return create(ListVendorModelsResponseSchema, {
+                models: ["gpt-5.2-codex", "gpt-5.2", "o4-mini"].map((id, i) => ({ id, label: id, isDefault: i === 0 })),
+                refreshing: true,
+              });
+            return create(ListVendorModelsResponseSchema, { models: [], unavailableReason: "not_installed" });
+          },
+          startSession: (req) => {
+            starts++;
+            const session = create(VendorSessionSchema, {
+              sessionId: "preview-started",
+              vendor: req.vendor,
+              state: "ready",
+              workspaceId: req.workspaceId,
+              rootName: req.rootName,
+              model: req.profile?.model ?? "",
+              updatedAt: new Date().toISOString(),
+            });
+            sessions.push(session);
+            publish("vendor-sessions", sessionEvent("vendor_session.created", session));
+            return create(StartSessionResponseSchema, { session: { sessionId: session.sessionId } });
+          },
+          send: () => create(SendResponseSchema, {}),
+          setSessionModel: (req) => {
+            const idx = sessions.findIndex((s) => s.sessionId === req.sessionId);
+            if (idx >= 0) {
+              const existing = sessions[idx];
+              if (existing) {
+                const updated = create(VendorSessionSchema, { ...existing, model: req.model, updatedAt: new Date().toISOString() });
+                sessions[idx] = updated;
+                publish("vendor-sessions", sessionEvent("vendor_session.state_changed", updated));
+                return create(SetSessionModelResponseSchema, { session: updated });
+              }
+            }
+            return create(SetSessionModelResponseSchema, {});
+          },
+          getContextUsage: (req) => {
+            const sess = sessions.find((s) => s.sessionId === req.sessionId);
+            return create(GetContextUsageResponseSchema, {
+              model: sess?.model || "claude-sonnet-4-6",
+              usedTokens: 84000n,
+              windowTokens: 200000n,
+              percentage: 42,
+              categories: [
+                { name: "System prompt", tokens: 12000n, deferred: false },
+                { name: "Messages", tokens: 48000n, deferred: false },
+                { name: "Tools", tokens: 16000n, deferred: false },
+                { name: "MCP tools", tokens: 8000n, deferred: true },
+              ],
+              autoCompactEnabled: true,
+              autoCompactAt: 160000n,
+            });
+          },
+          getSessionMcpStatus: () =>
+            create(GetSessionMcpStatusResponseSchema, {
+              servers: [
+                ...(scenario.mcpServers ?? [
+                  { name: "filesystem", status: "connected" },
+                  { name: "github", status: "needs-auth" },
+                  { name: "postgres", status: "disabled" },
+                ]),
+              ],
+            }),
+          reconnectSessionMcp: () => create(ReconnectSessionMcpResponseSchema, {}),
+          toggleSessionMcp: () => create(ToggleSessionMcpResponseSchema, {}),
+          authenticateSessionMcp: () =>
+            create(AuthenticateSessionMcpResponseSchema, {
+              authUrl: "https://example.com/oauth/authorize",
+              callbackExpected: true,
+            }),
+          submitSessionMcpOAuthCallback: () => create(SubmitSessionMcpOAuthCallbackResponseSchema, {}),
+          stopSessionTask: () => create(StopSessionTaskResponseSchema, {}),
+          backgroundSessionTask: () => create(BackgroundSessionTaskResponseSchema, { background: true }),
+          cancelSessionQueued: () => create(CancelSessionQueuedResponseSchema, { cancelled: ["queued-1"], stillQueued: [] }),
+        },
+        scenario.vendor,
+      ),
+    );
     service(
       AppStateService,
       merged(
