@@ -13,6 +13,8 @@ export interface SessionItem {
   readonly status: SessionStatus;
   readonly statusDetail?: string;
   readonly pendingCount?: number;
+  readonly closed?: boolean;
+  readonly closedByError?: boolean;
   readonly updatedAt: string;
 }
 

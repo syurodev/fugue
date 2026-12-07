@@ -1,7 +1,24 @@
 import { Bot, ChevronDown, ChevronRight, FolderGit2, FolderPlus, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Badge, Banner, Button, cn, EmptyState, IconButton, SidebarItem, SidebarSection, SidebarShell, Skeleton, TextField, Tooltip } from "../../kit";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Badge,
+  Banner,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  cn,
+  EmptyState,
+  IconButton,
+  SidebarItem,
+  SidebarSection,
+  SidebarShell,
+  Skeleton,
+  TextField,
+  Tooltip,
+} from "../../kit";
 import type { FrameDataStatus, WorkspaceTools } from "./frameData";
+import { buildSessionList, CLOSED_PAGE_SIZE, sessionStatusLine } from "./sessionListModel";
 import type { SessionItem, SessionStatus, WorkspaceItem } from "./types";
 import { WorkspaceMemoryBadge } from "./WorkspaceMemoryBadge";
 import { WorkspaceNewSessionButton } from "./WorkspaceNewSessionButton";
@@ -10,6 +27,13 @@ export interface SidebarProps {
   readonly workspaces: readonly WorkspaceItem[];
   readonly sessions: readonly SessionItem[];
   readonly activeSessionId?: string;
+  /** Sessions open in a slot: they stay visible even when closed. */
+  readonly pinnedSessionIds?: readonly string[];
+  /** Workspaces whose Closed fold is open. */
+  readonly foldOpenIds?: readonly string[];
+  /** Sessions closed by an error that were opened once, so they may fold away. */
+  readonly seenSessionIds?: readonly string[];
+  readonly onToggleFold?: (workspaceId: string) => void;
   readonly status?: FrameDataStatus;
   readonly workspaceTools?: WorkspaceTools;
   /** `newSlot` is set when the user held Ctrl or Cmd: open the session beside the others. */
@@ -19,16 +43,46 @@ export interface SidebarProps {
   readonly onOpenMemory?: (workspace: WorkspaceItem) => void;
 }
 
-const STATUS_META: Record<SessionStatus, { readonly label: string; readonly dotClass: string }> = {
-  ready: { label: "ready", dotClass: "bg-status-success" },
-  running: { label: "running", dotClass: "bg-status-info" },
-  needs_approval: { label: "needs you", dotClass: "bg-status-warning" },
-  waiting: { label: "waiting", dotClass: "bg-status-warning" },
-  failed: { label: "failed", dotClass: "bg-status-danger" },
+const STATUS_DOT: Record<SessionStatus, string> = {
+  ready: "bg-status-success",
+  running: "bg-status-info",
+  needs_approval: "bg-status-warning",
+  waiting: "bg-status-warning",
+  failed: "bg-status-danger",
 };
 
-export function Sidebar({ workspaces, sessions, activeSessionId, status, workspaceTools, onSelectSession, onNewSession, onOpenMemory }: SidebarProps) {
+const NO_IDS: readonly string[] = [];
+
+/** The clock for relative times, re-read each minute. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
+export function Sidebar({
+  workspaces,
+  sessions,
+  activeSessionId,
+  pinnedSessionIds = NO_IDS,
+  foldOpenIds = NO_IDS,
+  seenSessionIds = NO_IDS,
+  onToggleFold,
+  status,
+  workspaceTools,
+  onSelectSession,
+  onNewSession,
+  onOpenMemory,
+}: SidebarProps) {
   const [query, setQuery] = useState("");
+  // Pages of closed sessions shown per workspace; a run-long convenience that starts at one page.
+  const [closedPages, setClosedPages] = useState<Record<string, number>>({});
+  const now = useNow();
+  const pinned = useMemo(() => new Set(activeSessionId ? [...pinnedSessionIds, activeSessionId] : pinnedSessionIds), [pinnedSessionIds, activeSessionId]);
+  const seen = useMemo(() => new Set(seenSessionIds), [seenSessionIds]);
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -173,31 +227,19 @@ export function Sidebar({ workspaces, sessions, activeSessionId, status, workspa
                 wsSessions.length === 0 ? (
                   <div className="px-2.5 py-1 text-caption text-fg-subtle">No sessions yet</div>
                 ) : (
-                  wsSessions.map((session) => {
-                    const status = STATUS_META[session.status];
-                    return (
-                      <SidebarItem
-                        key={session.id}
-                        selected={session.id === activeSessionId}
-                        onClick={(event) => onSelectSession(session, { newSlot: event.metaKey || event.ctrlKey })}
-                        icon={<Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-                        label={session.title}
-                        secondary={
-                          <span className="flex min-w-0 items-center gap-1">
-                            <span className={cn("inline-block size-1.5 shrink-0 rounded-full", status.dotClass)} aria-hidden />
-                            <span className="min-w-0 truncate">{session.statusDetail ? `${status.label} · ${session.statusDetail}` : status.label}</span>
-                          </span>
-                        }
-                        trailing={
-                          session.pendingCount && session.pendingCount > 0 ? (
-                            <Badge variant="status" status="warning" className="px-1.5 py-0 text-caption">
-                              {session.pendingCount}
-                            </Badge>
-                          ) : null
-                        }
-                      />
-                    );
-                  })
+                  <WorkspaceSessions
+                    sessions={wsSessions}
+                    filtering={normalizedQuery.length > 0}
+                    pinned={pinned}
+                    seen={seen}
+                    activeSessionId={activeSessionId}
+                    expanded={foldOpenIds.includes(workspace.id)}
+                    pages={closedPages[workspace.id] ?? 1}
+                    now={now}
+                    onToggleFold={() => onToggleFold?.(workspace.id)}
+                    onShowMore={() => setClosedPages((prev) => ({ ...prev, [workspace.id]: (prev[workspace.id] ?? 1) + 1 }))}
+                    onSelectSession={onSelectSession}
+                  />
                 )
               ) : null}
             </SidebarSection>
@@ -205,6 +247,113 @@ export function Sidebar({ workspaces, sessions, activeSessionId, status, workspa
         })
       )}
     </SidebarShell>
+  );
+}
+
+interface WorkspaceSessionsProps {
+  readonly sessions: readonly SessionItem[];
+  readonly filtering: boolean;
+  readonly pinned: ReadonlySet<string>;
+  readonly seen: ReadonlySet<string>;
+  readonly activeSessionId?: string;
+  readonly expanded: boolean;
+  readonly pages: number;
+  readonly now: number;
+  readonly onToggleFold: () => void;
+  readonly onShowMore: () => void;
+  readonly onSelectSession: SidebarProps["onSelectSession"];
+}
+
+/** Open sessions, then one `Closed · N` disclosure that pages in. All the choices are in `buildSessionList`. */
+function WorkspaceSessions({
+  sessions,
+  filtering,
+  pinned,
+  seen,
+  activeSessionId,
+  expanded,
+  pages,
+  now,
+  onToggleFold,
+  onShowMore,
+  onSelectSession,
+}: WorkspaceSessionsProps) {
+  const list = buildSessionList({ sessions, filtering, pinnedIds: pinned, seenIds: seen, expanded, pages });
+  const row = (session: SessionItem) => (
+    <SessionRow key={session.id} session={session} selected={session.id === activeSessionId} now={now} onSelectSession={onSelectSession} />
+  );
+  return (
+    <>
+      {list.open.map(row)}
+      {list.hasFold ? (
+        <Collapsible open={expanded} onOpenChange={onToggleFold} className="flex min-w-0 flex-col gap-0.5">
+          <CollapsibleTrigger
+            data-part="closed-fold"
+            aria-label={`Closed sessions, ${list.closedCount}`}
+            className="kit-focus-ring group/fold flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-left text-caption text-fg-muted transition-colors duration-[var(--duration-snappy)] hover:bg-hover-wash active:bg-pressed-wash"
+          >
+            <ChevronRight
+              className="size-[var(--icon-xs)] shrink-0 text-icon-muted transition-transform duration-[var(--duration-snappy)] group-aria-expanded/fold:rotate-90"
+              strokeWidth={1.5}
+              aria-hidden
+            />
+            <span className="truncate">Closed · {list.closedCount}</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-[height] duration-[var(--duration-smooth)] data-ending-style:h-0 data-starting-style:h-0">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              {list.closed.map(row)}
+              {list.remaining > 0 ? (
+                <button
+                  type="button"
+                  data-part="closed-show-more"
+                  onClick={onShowMore}
+                  className="kit-focus-ring min-h-7 w-full cursor-pointer rounded-md px-2.5 text-left text-caption text-fg-muted transition-colors duration-[var(--duration-snappy)] hover:bg-hover-wash active:bg-pressed-wash"
+                >
+                  Show more
+                  <span className="sr-only">
+                    , {Math.min(CLOSED_PAGE_SIZE, list.remaining)} of {list.remaining} remaining
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+    </>
+  );
+}
+
+function SessionRow({
+  session,
+  selected,
+  now,
+  onSelectSession,
+}: {
+  readonly session: SessionItem;
+  readonly selected: boolean;
+  readonly now: number;
+  readonly onSelectSession: SidebarProps["onSelectSession"];
+}) {
+  return (
+    <SidebarItem
+      selected={selected}
+      onClick={(event) => onSelectSession(session, { newSlot: event.metaKey || event.ctrlKey })}
+      icon={<Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+      label={session.title}
+      secondary={
+        <span className="flex min-w-0 items-center gap-1">
+          <span className={cn("inline-block size-1.5 shrink-0 rounded-full", session.closed ? "bg-fg-subtle" : STATUS_DOT[session.status])} aria-hidden />
+          <span className="min-w-0 truncate">{sessionStatusLine(session, now)}</span>
+        </span>
+      }
+      trailing={
+        session.pendingCount && session.pendingCount > 0 ? (
+          <Badge variant="status" status="warning" className="px-1.5 py-0 text-caption">
+            {session.pendingCount}
+          </Badge>
+        ) : null
+      }
+    />
   );
 }
 
