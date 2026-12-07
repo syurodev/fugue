@@ -94,6 +94,7 @@ export function vendorSessionFromProto(s: VendorSession): VendorSessionVM {
     rootName: s.rootName,
     model: s.model,
     effort: s.effort,
+    title: s.title,
     permissionMode: s.permissionMode,
     pendingPermissionMode: s.pendingPermissionMode,
     availablePermissionModes: s.availablePermissionModes,

@@ -307,6 +307,7 @@ func protoVendorSession(v *app.VendorSessionView) *vendorsv1.VendorSession {
 		AvailablePermissionModes: v.AvailablePermissionModes,
 		Activity:                 v.Activity, ActivityThinkingTokens: v.ActivityThinkingTokens,
 		SubagentParentItemId: v.SubagentParentItemID, SubagentEvents: clampInt32(v.SubagentEvents),
+		Title: v.Title,
 	}
 }
 

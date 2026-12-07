@@ -39,6 +39,9 @@ func (a *vendorSessionActor) handleObservation(ctx context.Context, observation 
 			return err
 		}
 	}
+	if err := a.syncTitle(ctx, observation.Title); err != nil {
+		return err
+	}
 	if err := a.persistObservedItems(ctx, observation.Records); err != nil {
 		return err
 	}
@@ -401,4 +404,34 @@ func (m *VendorSessions) notifySessionDied(sessionID string) {
 	if m.sessionDiedHook != nil {
 		m.sessionDiedHook(sessionID)
 	}
+}
+
+// syncTitle records a title the vendor reported when it differs from the
+// stored one. The title is protected content (INV-09): the store seals it, and
+// while the vault is locked it waits in memory and is written on the first
+// observation after the unlock. The state-changed event it appends says only
+// that the session changed, which is what makes the topic publish it. A closed
+// session takes no write.
+func (a *vendorSessionActor) syncTitle(ctx context.Context, reported string) error {
+	if title := vendor.SanitizeTitle(reported); title != "" {
+		a.pendingTitle = title
+	}
+	if a.pendingTitle == "" || a.state.Kind == vendor.StateClosed {
+		return nil
+	}
+	if a.pendingTitle == a.title {
+		a.pendingTitle = ""
+		return nil
+	}
+	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
+		return nil
+	}
+	state, waiting := stateToStore(a.state)
+	if err := a.append(ctx, &vendorstore.Event{
+		Type: vendorstore.VendorSessionStateChanged, State: state, WaitingReason: waiting, Title: a.pendingTitle,
+	}); err != nil {
+		return err
+	}
+	a.title, a.pendingTitle = a.pendingTitle, ""
+	return nil
 }

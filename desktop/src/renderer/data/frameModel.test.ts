@@ -14,6 +14,7 @@ const session = (id: string, over: Partial<VendorSessionVM> = {}): VendorSession
   rootName: "desktop",
   model: "claude-sonnet-4-6",
   effort: "",
+  title: "",
   permissionMode: "",
   pendingPermissionMode: "",
   closeReason: "",
@@ -82,6 +83,14 @@ describe("frame sessions", () => {
     expect(out.map((s) => s.id)).toEqual(["b", "a"]);
     expect(out[0]?.title).toBe("Codex · core");
     expect(out[0]?.vendor).toBe("codex");
+  });
+
+  it("shows the vendor's title, as plain text, and falls back to vendor and root without one (FUG-215)", () => {
+    const out = deriveFrameSessions(
+      [session("a", { title: "Bloom filter false positives" }), session("b", { title: "**bold** [link](http://x) <b>tag</b>" }), session("c", { title: "" })],
+      [],
+    );
+    expect(out.map((s) => s.title).sort()).toEqual(["**bold** [link](http://x) <b>tag</b>", "Bloom filter false positives", "Claude · desktop"].sort());
   });
 
   it("keeps the workspaces the host listed, in order", () => {

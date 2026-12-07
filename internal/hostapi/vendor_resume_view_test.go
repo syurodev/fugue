@@ -39,3 +39,11 @@ func TestProtoTranscriptViewCarriesTheTypedHook(t *testing.T) {
 		t.Fatal("a view without a hook carries none")
 	}
 }
+
+func TestProtoVendorSessionCarriesTheTitle(t *testing.T) {
+	t.Parallel()
+	got := protoVendorSession(&app.VendorSessionView{ID: "s", Title: "Bloom filter false positives"})
+	if got.GetTitle() != "Bloom filter false positives" {
+		t.Fatalf("title = %q", got.GetTitle())
+	}
+}

@@ -139,6 +139,10 @@ message VendorSession {
   // tally for a running Task tool call (FUG-188). Transient like activity.
   string subagent_parent_item_id = 19;
   int32 subagent_events = 20;
+  // title is the one-line plain-text title the vendor gave the session, kept by
+  // the host across restarts; empty until the vendor reports one. Clients show
+  // it as text, never as markdown, and fall back to the vendor and root name.
+  string title = 21;
 }
 
 message ProbeVendorsRequest {

@@ -100,6 +100,7 @@ func (t *vendorSessionsTopic) Snapshot(ctx context.Context) ([]byte, EventSeq, e
 	snap := vendorSessionsSnapshot{Sessions: make([]VendorSessionView, 0, len(sessions))}
 	for i := range sessions {
 		view := vendorSessionView(&sessions[i])
+		view.Title = t.store.SessionTitle(ctx, &sessions[i])
 		if t.available != nil {
 			view.AvailablePermissionModes = t.available(view.ID)
 		}

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
+import { Tooltip } from "./Tooltip";
 
 export type SidebarScrollMode = "auto" | "virtual";
 
@@ -94,13 +95,15 @@ export interface SidebarItemProps {
   disabled?: boolean;
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   className?: string;
+  /** Full text shown on hover when the label is cut off by the row's width. */
+  tooltip?: string;
 }
 
 /**
  * Interactive row inside SidebarShell (`min-h-8 px-2.5 rounded-md gap-2`).
  */
-export function SidebarItem({ icon, label, secondary, trailing, selected = false, disabled = false, onClick, className }: SidebarItemProps) {
-  return (
+export function SidebarItem({ icon, label, secondary, trailing, selected = false, disabled = false, onClick, className, tooltip }: SidebarItemProps) {
+  const row = (
     <button
       type="button"
       data-part="sidebar-item"
@@ -123,5 +126,12 @@ export function SidebarItem({ icon, label, secondary, trailing, selected = false
       </span>
       {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
     </button>
+  );
+  return tooltip ? (
+    <Tooltip content={tooltip} side="right">
+      {row}
+    </Tooltip>
+  ) : (
+    row
   );
 }

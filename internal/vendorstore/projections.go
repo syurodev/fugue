@@ -7,13 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 )
 
 func validateEvent(e *Event) error {
-	for _, check := range []func(*Event) error{validateTurn, validateState, validateItemEvent, validatePermissionMode} {
+	for _, check := range []func(*Event) error{validateTurn, validateState, validateItemEvent, validatePermissionMode, validateTitle} {
 		if err := check(e); err != nil {
 			return err
 		}
@@ -120,7 +122,8 @@ const (
 				process_scope_unit=CASE WHEN ?>0 THEN ? ELSE process_scope_unit END,
 				resume_handle=CASE WHEN ?<>'' THEN ? ELSE resume_handle END,
 				close_reason=CASE WHEN ?<>'' THEN ? ELSE close_reason END,
-				permission_mode=CASE WHEN ?<>'' THEN ? ELSE permission_mode END
+				permission_mode=CASE WHEN ?<>'' THEN ? ELSE permission_mode END,
+				title_payload_id=CASE WHEN ?<>'' THEN ? ELSE title_payload_id END
 			WHERE session_id=?`
 	updateSessionStateQuery = `UPDATE vendor_sessions SET state=?,waiting_reason=?,stop_proof=?,
 		close_reason=CASE WHEN ?='closed' THEN close_reason ELSE '' END WHERE session_id=?`
@@ -250,7 +253,7 @@ func (s *Store) projectSession(ctx context.Context, tx *txStatements, session st
 }
 
 func projectSessionProcess(ctx context.Context, tx *txStatements, session string, e *Event) error {
-	if e.ProcessPID == 0 && e.ResumeHandle == "" && e.CloseReason == "" && e.PermissionMode == "" {
+	if !updatesSessionRow(e) {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, updateSessionProcessQuery,
@@ -260,6 +263,7 @@ func projectSessionProcess(ctx context.Context, tx *txStatements, session string
 		e.ResumeHandle, e.ResumeHandle,
 		e.CloseReason, e.CloseReason,
 		e.PermissionMode, e.PermissionMode,
+		e.titleID, e.titleID,
 		session)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -276,6 +280,27 @@ func (s *Store) projectSessionState(ctx context.Context, tx *txStatements, sessi
 	}
 	return recordChange(ctx, tx, session, ChangeStateChanged, e.State, e.WaitingReason, now, s.changeRetention)
 }
+
+// validateTitle refuses a title that is not one plain line within the cap the
+// vendor port sanitises to; the adapters already sanitise, so a refusal here is
+// a bug, not user input.
+func validateTitle(e *Event) error {
+	if e.Title == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(e.Title) > maxTitleRunes || !utf8.ValidString(e.Title) {
+		return errcode.New(errcode.InvalidArgument, "session title is invalid")
+	}
+	for _, r := range e.Title {
+		if unicode.IsControl(r) {
+			return errcode.New(errcode.InvalidArgument, "session title is invalid")
+		}
+	}
+	return nil
+}
+
+// maxTitleRunes mirrors vendor.MaxTitleRunes; the store does not import the vendor port.
+const maxTitleRunes = 256
 
 const maxPermissionModeLength = 64
 

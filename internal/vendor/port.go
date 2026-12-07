@@ -101,6 +101,11 @@ type StartSpec struct {
 	// the vendor's own default. The adapter sets it through the vendor's own
 	// protocol and fails the start when the vendor refuses it.
 	PermissionMode string
+	// HasTitle is set when the host already stores a title for a resumed
+	// session. An adapter that asks the vendor for a title never asks while one
+	// exists, so a name the user chose is not overwritten. The title itself stays
+	// sealed in the host's store and never reaches the adapter.
+	HasTitle bool
 	// SessionToken is the per-session token of the session principal
 	// (host-api §7). It reaches the vendor process only as SessionTokenEnv
 	// and never appears in argv, files, logs or errors.

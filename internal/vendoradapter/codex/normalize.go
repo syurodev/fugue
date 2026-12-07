@@ -253,11 +253,7 @@ func (n *Normalizer) normalizeLifecycleNotification(frame *Frame) Observation {
 		}
 		return Observation{}
 	case MethodThreadNameUpdated:
-		var notif ThreadNameUpdatedNotification
-		if json.Unmarshal(frame.Params, &notif) != nil || notif.ThreadID == "" {
-			return n.unsupported(n.lineRef(), frame.Method)
-		}
-		return Observation{}
+		return n.normalizeThreadName(frame)
 	case MethodServerRequestResolved:
 		var notif ServerRequestResolvedNotification
 		if json.Unmarshal(frame.Params, &notif) != nil || notif.ThreadID == "" || len(notif.RequestID) == 0 {
@@ -267,6 +263,19 @@ func (n *Normalizer) normalizeLifecycleNotification(frame *Frame) Observation {
 	default:
 		return n.unsupported(n.lineRef(), frame.Method)
 	}
+}
+
+// normalizeThreadName maps thread/name/updated onto the session title. A null
+// name means the thread was unnamed; the session keeps the title it has.
+func (n *Normalizer) normalizeThreadName(frame *Frame) Observation {
+	var notif ThreadNameUpdatedNotification
+	if json.Unmarshal(frame.Params, &notif) != nil || notif.ThreadID == "" {
+		return n.unsupported(n.lineRef(), frame.Method)
+	}
+	if notif.ThreadName == nil {
+		return Observation{}
+	}
+	return Observation{Title: vendor.SanitizeTitle(*notif.ThreadName)}
 }
 
 func (n *Normalizer) normalizeTurnStarted(frame *Frame) Observation {

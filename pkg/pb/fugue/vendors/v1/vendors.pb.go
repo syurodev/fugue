@@ -667,8 +667,12 @@ type VendorSession struct {
 	// tally for a running Task tool call (FUG-188). Transient like activity.
 	SubagentParentItemId string `protobuf:"bytes,19,opt,name=subagent_parent_item_id,json=subagentParentItemId,proto3" json:"subagent_parent_item_id,omitempty"`
 	SubagentEvents       int32  `protobuf:"varint,20,opt,name=subagent_events,json=subagentEvents,proto3" json:"subagent_events,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// title is the one-line plain-text title the vendor gave the session, kept by
+	// the host across restarts; empty until the vendor reports one. Clients show
+	// it as text, never as markdown, and fall back to the vendor and root name.
+	Title         string `protobuf:"bytes,21,opt,name=title,proto3" json:"title,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VendorSession) Reset() {
@@ -839,6 +843,13 @@ func (x *VendorSession) GetSubagentEvents() int32 {
 		return x.SubagentEvents
 	}
 	return 0
+}
+
+func (x *VendorSession) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 type ProbeVendorsRequest struct {
@@ -3495,7 +3506,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
 	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\x12'\n" +
-	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\x82\x06\n" +
+	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\x98\x06\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -3520,7 +3531,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\bactivity\x18\x11 \x01(\tR\bactivity\x128\n" +
 	"\x18activity_thinking_tokens\x18\x12 \x01(\x03R\x16activityThinkingTokens\x125\n" +
 	"\x17subagent_parent_item_id\x18\x13 \x01(\tR\x14subagentParentItemId\x12'\n" +
-	"\x0fsubagent_events\x18\x14 \x01(\x05R\x0esubagentEvents\"I\n" +
+	"\x0fsubagent_events\x18\x14 \x01(\x05R\x0esubagentEvents\x12\x14\n" +
+	"\x05title\x18\x15 \x01(\tR\x05title\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

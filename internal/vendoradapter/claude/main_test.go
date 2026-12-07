@@ -518,13 +518,16 @@ func writeFixtureSlice(lines []string, start, end int) {
 	}
 }
 
+// scanSteerUUID returns the uuid of the next user message on stdin; control
+// requests the adapter writes in between (a title request after the first
+// prompt, FUG-215) are skipped.
 func scanSteerUUID(scanner *bufio.Scanner) string {
-	if scanner.Scan() {
+	for scanner.Scan() {
 		var msg struct {
 			Type string `json:"type"`
 			UUID string `json:"uuid"`
 		}
-		if json.Unmarshal(scanner.Bytes(), &msg) == nil {
+		if json.Unmarshal(scanner.Bytes(), &msg) == nil && msg.Type == roleUser {
 			return msg.UUID
 		}
 	}

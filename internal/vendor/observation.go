@@ -166,6 +166,10 @@ type Observation struct {
 	// current mode of a Claude initialize answer, the new mode of its switch
 	// answer, or a Codex turn that accepted a staged override.
 	PermissionMode string
+	// Title is a session title the vendor reported or the adapter obtained for
+	// it, already passed through SanitizeTitle. Empty means no title change; a
+	// new title replaces the stored one.
+	Title string
 	// Activity is the complete live state of the running turn after this
 	// event, set only when it changed. It is never stored (vendor-runtime
 	// §5.1.1); the zero value clears it.

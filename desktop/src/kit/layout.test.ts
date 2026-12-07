@@ -75,7 +75,8 @@ describe("SlotContainer layout and scroll modes", () => {
     );
     expect(autoHtml).toContain('data-part="slot-container"');
     expect(autoHtml).toContain('data-part="slot-header"');
-    expect(autoHtml).toContain('<h2 class="truncate text-small font-medium text-fg">Header</h2>');
+    // The title carries the tooltip trigger's own attributes (FUG-215), so match the tag, not its exact markup.
+    expect(autoHtml).toMatch(/<h2 class="truncate text-small font-medium text-fg"[^>]*>Header<\/h2>/);
     expect(autoHtml).toContain('data-slot-active="true"');
     expect(autoHtml).toContain('aria-label="Header slot"');
     expect(autoHtml).toContain('data-part="slot-body"');

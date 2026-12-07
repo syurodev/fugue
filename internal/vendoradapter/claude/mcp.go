@@ -192,7 +192,12 @@ func validateCallbackURL(callbackURL string) error {
 
 // requestControl sends one control request and returns its success answer.
 func (s *Session) requestControl(ctx context.Context, request any, timeout time.Duration, what string) (controlAnswer, error) {
-	answer, err := s.sendControl(ctx, mcpRequestIDPrefix, request)
+	return s.requestControlWith(ctx, mcpRequestIDPrefix, request, timeout, what)
+}
+
+// requestControlWith is requestControl under a caller-chosen request id prefix.
+func (s *Session) requestControlWith(ctx context.Context, prefix string, request any, timeout time.Duration, what string) (controlAnswer, error) {
+	answer, err := s.sendControl(ctx, prefix, request)
 	if err != nil {
 		return controlAnswer{}, err
 	}

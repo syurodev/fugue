@@ -69,9 +69,13 @@ type vendorSessionActor struct {
 	sequence      int64
 	turnID        string
 	slashCommands []string
-	turns         map[string]bool
-	turnStartedAt map[string]time.Time
-	turnItemCount map[string]int
+	// title is the title last written for the session and pendingTitle one the
+	// vendor reported that waits for an unlocked vault; both are plaintext in
+	// memory only, the store keeps the title sealed.
+	title, pendingTitle string
+	turns               map[string]bool
+	turnStartedAt       map[string]time.Time
+	turnItemCount       map[string]int
 	// cwd is the session's working directory and snaps the opening snapshot of
 	// each open turn (git-guard §3.1); a zero TurnSnapshot marks a failed one.
 	cwd   string

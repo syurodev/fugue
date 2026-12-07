@@ -3,6 +3,7 @@ import { Banner } from "./Banner";
 import { cn } from "./cn";
 import { ScrollArea } from "./ScrollArea";
 import { Spinner } from "./Spinner";
+import { Tooltip } from "./Tooltip";
 
 export type SlotLayoutMode = "centered" | "full" | "flush";
 export type SlotScrollMode = "auto" | "virtual";
@@ -244,7 +245,9 @@ export function SlotContainer({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {chrome.icon}
-          <h2 className="truncate text-small font-medium text-fg">{chrome.title}</h2>
+          <Tooltip content={chrome.title} side="bottom">
+            <h2 className="truncate text-small font-medium text-fg">{chrome.title}</h2>
+          </Tooltip>
           {chrome.badge}
           {chrome.subtitle ? <span className="hidden truncate text-caption text-fg-subtle lg:inline">{chrome.subtitle}</span> : null}
         </div>

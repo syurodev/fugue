@@ -340,6 +340,7 @@ function SessionRow({
       onClick={(event) => onSelectSession(session, { newSlot: event.metaKey || event.ctrlKey })}
       icon={<Bot className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
       label={session.title}
+      tooltip={session.title}
       secondary={
         <span className="flex min-w-0 items-center gap-1">
           <span className={cn("inline-block size-1.5 shrink-0 rounded-full", session.closed ? "bg-fg-subtle" : STATUS_DOT[session.status])} aria-hidden />

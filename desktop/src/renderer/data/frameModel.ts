@@ -76,8 +76,9 @@ const time = (iso: string): number => {
   return Number.isNaN(ms) ? 0 : ms;
 };
 
-/** The sidebar title: the host has no session title, so it names the vendor and the root the session runs in. */
+/** The session's title as the vendor gave it (plain text); with none yet, it names the vendor and the root the session runs in. */
 export function sessionTitle(session: VendorSessionVM): string {
+  if (session.title) return session.title;
   const vendor = session.vendor ? VENDOR_LABELS[session.vendor] : "Session";
   return session.rootName ? `${vendor} · ${session.rootName}` : vendor;
 }

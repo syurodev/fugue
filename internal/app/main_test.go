@@ -108,8 +108,8 @@ func runFakeCLISession() {
 	lines := bufio.NewScanner(os.Stdin)
 	for lines.Scan() {
 		line := lines.Text()
-		if strings.Contains(line, `"subtype":"set_permission_mode"`) {
-			writeFakeCLI(fakeModeAnswer(line))
+		if answer, ok := fakeControlAnswer(line); ok {
+			writeFakeCLI(answer)
 			continue
 		}
 		interrupt := strings.Contains(line, `"subtype":"interrupt"`)
@@ -464,4 +464,39 @@ func fakeModeAnswer(line string) string {
 		return ""
 	}
 	return fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"mode":%q}}}`+"\n", req.RequestID, req.Request.Mode)
+}
+
+// fakeTitleMarker in a prompt makes the fake CLI generate fakeCLITitle for it;
+// any other prompt gets the null answer the CLI gives when it has nothing to
+// title from.
+const (
+	fakeTitleMarker = "title-me"
+	fakeCLITitle    = "Bloom filter false positives"
+)
+
+// fakeControlAnswer answers the control requests the adapter sends on its own:
+// a permission mode switch and a session title request.
+func fakeControlAnswer(line string) (string, bool) {
+	switch {
+	case strings.Contains(line, `"subtype":"set_permission_mode"`):
+		return fakeModeAnswer(line), true
+	case strings.Contains(line, `"subtype":"generate_session_title"`):
+		return fakeTitleAnswer(line), true
+	}
+	return "", false
+}
+
+// fakeTitleAnswer answers a generate_session_title control request in the
+// wire shape recorded from the CLI.
+func fakeTitleAnswer(line string) string {
+	var req struct {
+		RequestID string `json:"request_id"`
+	}
+	if json.Unmarshal([]byte(line), &req) != nil {
+		return ""
+	}
+	if strings.Contains(line, fakeTitleMarker) {
+		return fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"title":%q}}}`+"\n", req.RequestID, "  "+fakeCLITitle+"\n")
+	}
+	return fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"title":null}}}`+"\n", req.RequestID)
 }

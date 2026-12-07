@@ -294,6 +294,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 func (m *VendorSessions) resumeSpecFor(info *vendorstore.Session, spec *vendor.StartSpec) vendor.StartSpec {
 	out := *spec
 	out.ResumeSessionID = info.ResumeHandle
+	out.HasTitle = info.TitlePayloadID != ""
 	if out.PermissionMode == "" {
 		out.PermissionMode = m.restorableMode(info.Vendor, info.PermissionMode)
 	}

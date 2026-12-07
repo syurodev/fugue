@@ -103,6 +103,8 @@ func answerFakeControl(variant, id, line string) {
 		answerFakeSetModel(variant, id, line)
 	case strings.Contains(line, `"subtype":"`+controlGetContextUsage+`"`):
 		answerFakeContextUsage(variant, id)
+	case strings.Contains(line, `"subtype":"`+controlGenerateTitle+`"`):
+		answerFakeGenerateTitle(variant, id, line)
 	}
 }
 
@@ -241,4 +243,26 @@ func writeFakeInboundControl(dialog bool) {
 		return
 	}
 	writeOut(`{"type":"control_request","request_id":"req-cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]}}` + "\n")
+}
+
+// fakeGeneratedTitle is the title the ok-variant fake generates, with the
+// newline and padding a real answer must not be trusted to be free of.
+const fakeGeneratedTitle = "  Bloom filter\nfalse positives  "
+
+// fakeNullTitleMarker in the description makes the fake answer {title: null},
+// the way the CLI does when there is nothing to title from.
+const fakeNullTitleMarker = "no-title-please"
+
+// answerFakeGenerateTitle answers generate_session_title in the wire shape
+// recorded from the CLI: a null title for the marker, the vendor's own error
+// for the refuse variant, a title otherwise.
+func answerFakeGenerateTitle(variant, id, line string) {
+	switch {
+	case variant == fakeControlRefuseConfigDir:
+		writeFakeControlError(id)
+	case strings.Contains(line, fakeNullTitleMarker):
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"title":null}}}`+"\n", id))
+	default:
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"title":%q}}}`+"\n", id, fakeGeneratedTitle))
+	}
 }

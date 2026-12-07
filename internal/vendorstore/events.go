@@ -189,7 +189,7 @@ func (s *Store) Snapshot(ctx context.Context, sessionID string) (Session, error)
 }
 
 func (s *Store) payloadGate(event *Event) (vault.Snapshot, bool, error) {
-	protected := event.Payload != nil || (event.Item != nil && (event.Item.Content != nil || event.Item.Raw != nil))
+	protected := event.Payload != nil || event.Title != "" || (event.Item != nil && (event.Item.Content != nil || event.Item.Raw != nil))
 	if !protected {
 		return vault.Snapshot{}, false, nil
 	}
@@ -210,6 +210,12 @@ func (s *Store) appendRows(ctx context.Context, tx *txStatements, sessionID stri
 	payloadID, err := s.writePayload(ctx, tx, sessionID, "event", event.Payload, now)
 	if err != nil {
 		return err
+	}
+	if event.Title != "" {
+		event.titleID, err = s.writePayload(ctx, tx, sessionID, "title", []byte(event.Title), now)
+		if err != nil {
+			return err
+		}
 	}
 	if event.Item != nil {
 		event.contentID, err = s.writePayload(ctx, tx, sessionID, "content", event.Item.Content, now)
