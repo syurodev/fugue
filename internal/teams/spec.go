@@ -35,6 +35,9 @@ type ProfileOverride struct {
 	Vendor Vendor `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Effort Effort `json:"effort,omitempty"`
+	// ClearEffort starts the task with no effort flag (the vendor default)
+	// although the role has one; an absent value keeps the role's effort.
+	ClearEffort bool `json:"clear_effort,omitempty"`
 	// Account pins the vendor account the task runs on (DA-E07); empty lets
 	// the host pick.
 	Account string `json:"account,omitempty"`

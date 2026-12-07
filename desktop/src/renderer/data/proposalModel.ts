@@ -164,7 +164,7 @@ export function budgetOf(draft: ProposalDraft): { readonly budget: Budget; reado
 /** The edit document of the host (`proposalEditSet` in the Gio client). Omitted parts are unchanged. */
 export interface EditDocument {
   readonly version: 1;
-  readonly roles?: readonly { readonly name: string; readonly model?: string; readonly effort?: string }[];
+  readonly roles?: readonly { readonly name: string; readonly model?: string; readonly effort?: string; readonly clear_effort?: true }[];
   readonly remove_tasks?: readonly string[];
   readonly add_tasks?: readonly {
     readonly id: string;
@@ -319,7 +319,7 @@ export function resolveWorkItemChip(key: string, view: TeamViewVM, knownByKey: R
 export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
   const original = originalModels(view.tasks);
   const originalEffort = originalEfforts(view.tasks);
-  const roles: { name: string; model?: string; effort?: string }[] = [];
+  const roles: { name: string; model?: string; effort?: string; clear_effort?: true }[] = [];
   let problem = "";
   for (const name of [...new Set([...Object.keys(draft.models), ...Object.keys(draft.efforts)])].sort()) {
     const next = (draft.models[name] ?? original[name] ?? "").trim();
@@ -327,9 +327,11 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
     const effort = (draft.efforts[name] ?? originalEffort[name] ?? "").trim();
     const effortChanged = effort !== (originalEffort[name] ?? "");
     if (modelChanged && next === "") problem = `Choose a model for ${name}.`;
-    // An empty effort in an edit means "unchanged" to the host, so a cleared one cannot be sent.
-    else if (effortChanged && effort === "") problem ||= `Choose an effort for ${name}.`;
-    else if (modelChanged || effortChanged) roles.push({ name, ...(modelChanged ? { model: next } : {}), ...(effortChanged ? { effort } : {}) });
+    // An empty effort in an edit means "unchanged" to the host, so Auto on a role that had an effort is the explicit clear.
+    else if (modelChanged || effortChanged) {
+      const effortEdit = !effortChanged ? {} : effort === "" ? { clear_effort: true as const } : { effort };
+      roles.push({ name, ...(modelChanged ? { model: next } : {}), ...effortEdit });
+    }
   }
   const { budget, valid: budgetValid } = budgetOf(draft);
   if (!budgetValid) problem ||= "Max agents is 0–64 and the deadline 0–604800 seconds.";
