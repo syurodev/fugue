@@ -16,6 +16,10 @@ const (
 	osUbuntu     = "ubuntu-latest"
 	osMacOS      = "macos-latest"
 	changesCmd   = "fuguegate changes"
+
+	desktopGate = "needs.changes.outputs.desktop == 'true'"
+	bunInstall  = "bun install --frozen-lockfile"
+	bunBuild    = "bun run build"
 )
 
 var (
@@ -255,8 +259,8 @@ func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
 	t.Parallel()
 	desktop := readWorkflow(t, "desktop.yml")
 	for _, want := range []string{
-		changesCmd, "needs.changes.outputs.desktop == 'true'", "working-directory: desktop", osUbuntu,
-		"bun install --frozen-lockfile", "bun run typecheck", "bun run lint", "bun run test", "bun run build",
+		changesCmd, desktopGate, "working-directory: desktop", osUbuntu,
+		bunInstall, "bun run typecheck", "bun run lint", "bun run test", bunBuild,
 	} {
 		if !strings.Contains(desktop, want) {
 			t.Errorf("desktop.yml lacks %q", want)
@@ -266,20 +270,40 @@ func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
 		t.Error("desktop.yml weakens the lockfile or the sandbox")
 	}
 	// The macOS job runs only the platform-dependent tests, no build.
-	_, macJob, ok := strings.Cut(desktop, "  desktop-macos:")
-	if !ok {
-		t.Fatal("desktop.yml has no desktop (macos-latest) job")
-	}
-	for _, want := range []string{"name: desktop (macos-latest)", "runs-on: " + osMacOS, "needs.changes.outputs.desktop == 'true'", "bun install --frozen-lockfile", "bun run test:platform"} {
-		if !strings.Contains(macJob, want) {
-			t.Errorf("the desktop macOS job lacks %q", want)
-		}
-	}
-	for _, banned := range []string{"bun run build", "bun run package", "bun run typecheck", "bun run test\n"} {
+	macJob := desktopJob(t, desktop, "  desktop-macos:", "name: desktop (macos-latest)", "runs-on: "+osMacOS, desktopGate, bunInstall, "bun run test:platform")
+	for _, banned := range []string{bunBuild, "bun run package", "bun run typecheck", "bun run test\n"} {
 		if strings.Contains(macJob, banned) {
 			t.Errorf("the desktop macOS job runs %q; it only runs the platform tests", banned)
 		}
 	}
+}
+
+// The e2e job runs the Playwright suite against the built renderer and keeps
+// the results on failure; it never compares golden PNGs (desktop/e2e/README.md).
+func TestDesktopWorkflowRunsTheE2ESuite(t *testing.T) {
+	t.Parallel()
+	desktopJob(t, readWorkflow(t, "desktop.yml"), "  e2e:\n", "name: e2e (ubuntu-latest)", "runs-on: "+osUbuntu, desktopGate,
+		"working-directory: desktop", bunInstall, "bunx playwright install --with-deps chromium", bunBuild, "bunx playwright test",
+		"if: failure()", "upload-artifact", "desktop/test-results")
+}
+
+// desktopJob returns the text of the job that starts at header (up to the next
+// job) and reports each wanted string it lacks.
+func desktopJob(t *testing.T, workflow, header string, wants ...string) string {
+	t.Helper()
+	_, job, ok := strings.Cut(workflow, header)
+	if !ok {
+		t.Fatalf("desktop.yml has no job %q", header)
+	}
+	if i := strings.Index(job, "\n  # "); i >= 0 {
+		job = job[:i]
+	}
+	for _, want := range wants {
+		if !strings.Contains(job, want) {
+			t.Errorf("desktop.yml job %q lacks %q", strings.TrimSpace(header), want)
+		}
+	}
+	return job
 }
 
 // The package manager settings that keep the npm supply chain closed

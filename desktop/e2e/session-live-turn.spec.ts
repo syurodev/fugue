@@ -86,7 +86,8 @@ for (const mode of ["light", "dark"] as const) {
     const errors = watchErrors(page);
     await open(page, "live-queued", mode);
     const live = page.locator('[data-part="live-turn"]');
-    await expect(live).toHaveText("Queued…");
+    await expect(live.locator('[data-slot="trace-title"]')).toHaveText("Queued…");
+    await expect(live.getByRole("button", { name: "Cancel queued prompt" })).toBeVisible();
     await shot(page, `fug167-live-queued-${mode}`);
     expect(errors).toEqual([]);
   });

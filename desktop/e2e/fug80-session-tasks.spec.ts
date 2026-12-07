@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { expandWorkGroup } from "./expandWork";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 
 // FUG-80: the session header's task dropdown (C1) and the task card in the transcript (C2).
@@ -54,11 +55,7 @@ async function openedPanes(page: Page) {
 
 async function expandWork(page: Page) {
   const group = page.locator('[data-part="work-group"]').first();
-  await group.getByRole("button", { name: /Worked for/ }).click();
-  for (const row of await group.locator('[data-part="tool-row"]').all()) {
-    const toggle = row.getByRole("button").first();
-    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
-  }
+  await expandWorkGroup(group);
 }
 
 for (const scale of SCALES) {
