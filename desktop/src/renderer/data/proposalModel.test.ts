@@ -17,9 +17,12 @@ import {
   removeAdded,
   removeTeamWorkItem,
   resolveWorkItemChip,
+  restoreTeamWorkItem,
   scopesOverlap,
   setModel,
   setTaskWorkItem,
+  teamWorkItemEntries,
+  teamWorkItemsEdited,
   toggleRemoved,
 } from "./proposalModel";
 import type { TaskNodeVM, TeamViewVM } from "./teamTypes";
@@ -296,6 +299,44 @@ describe("work item chips on proposal (TH-12)", () => {
     expect(editsOf(withItems, reverted).document.work_items).toBeUndefined();
   });
 
+  it("tracks removed original team work items for undo and drops removed newly added items", () => {
+    let draft = initialDraft(withItems);
+    expect(teamWorkItemsEdited(withItems, draft)).toBe(false);
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: false },
+      { key: "UNK-9", removed: false },
+    ]);
+
+    // Removing an original item keeps it visible as removed with Edited state.
+    draft = removeTeamWorkItem(withItems, draft, "PROJ-1");
+    expect(teamWorkItemsEdited(withItems, draft)).toBe(true);
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: true },
+      { key: "UNK-9", removed: false },
+    ]);
+
+    // Adding a new item puts it after the original items; removing it drops it completely.
+    draft = addTeamWorkItem(withItems, draft, "F-1");
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: true },
+      { key: "UNK-9", removed: false },
+      { key: "F-1", removed: false },
+    ]);
+    draft = removeTeamWorkItem(withItems, draft, "F-1");
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: true },
+      { key: "UNK-9", removed: false },
+    ]);
+
+    // Undoing PROJ-1 restores its original order and clears Edited.
+    draft = restoreTeamWorkItem(withItems, draft, "PROJ-1");
+    expect(teamWorkItemsEdited(withItems, draft)).toBe(false);
+    expect(teamWorkItemEntries(withItems, draft)).toEqual([
+      { key: "PROJ-1", removed: false },
+      { key: "UNK-9", removed: false },
+    ]);
+  });
+
   it("sets, clears, and reverts per-task work items and skips removed tasks", () => {
     let draft = initialDraft(withItems);
     expect(effectiveTaskWorkItem(withItems, draft, "api")).toBe("PROJ-2");
@@ -314,8 +355,12 @@ describe("work item chips on proposal (TH-12)", () => {
     expect(editsOf(withItems, reverted).changed).toBe(false);
   });
 
-  it("parses Jira keys and browse URLs and resolves chip metadata", () => {
+  it("parses Jira keys, local keys, and browse URLs and resolves chip metadata", () => {
     expect(parseWorkItemInput("proj-42")).toEqual({ kind: "key", key: "PROJ-42" });
+    expect(parseWorkItemInput("F-1")).toEqual({ kind: "key", key: "F-1" });
+    expect(parseWorkItemInput("f-1")).toEqual({ kind: "key", key: "F-1" });
+    expect(parseWorkItemInput("F-0")).toBeNull();
+    expect(parseWorkItemInput("F-01")).toBeNull();
     expect(parseWorkItemInput("https://acme.atlassian.net/browse/PROJ-99")).toEqual({
       kind: "url",
       url: "https://acme.atlassian.net/browse/PROJ-99",

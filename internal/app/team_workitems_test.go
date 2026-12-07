@@ -375,3 +375,68 @@ func TestTHE11AmendAttachesWorkItemToNewTask(t *testing.T) {
 		t.Fatalf("added task spec work_item = %q, want PROJ-777", spec.WorkItem)
 	}
 }
+
+// TestTHE11LocalSingleCharPrefixKey verifies that a 1-character local board
+// key (such as F-1 for workspace "fugue") is accepted across propose, amend,
+// and approve-with-edits, while malformed keys (lowercase, zero, URL) are
+// rejected with a key-format message rather than a misleading "URL" error.
+func TestTHE11LocalSingleCharPrefixKey(t *testing.T) {
+	t.Parallel()
+	f := newTeamWorkItemsFixture(t)
+	const singleCharWS = "F"
+	created1, err := f.rt.workitems.CreateLocalItem(t.Context(), &workitems.CreateLocalInput{
+		WorkspaceID:       f.wsID,
+		WorkspaceName:     singleCharWS,
+		KeyPrefixOverride: "F",
+		Title:             "Single-char prefix local item 1",
+		StatusCategory:    workitems.StatusTodo,
+	})
+	if err != nil {
+		t.Fatalf("CreateLocalItem 1: %v", err)
+	}
+	if created1.BoardKey != "F-1" {
+		t.Fatalf("created1.BoardKey = %q, want F-1", created1.BoardKey)
+	}
+	created2, err := f.rt.workitems.CreateLocalItem(t.Context(), &workitems.CreateLocalInput{
+		WorkspaceID:    f.wsID,
+		WorkspaceName:  singleCharWS,
+		Title:          "Single-char prefix local item 2",
+		StatusCategory: workitems.StatusTodo,
+	})
+	if err != nil {
+		t.Fatalf("CreateLocalItem 2: %v", err)
+	}
+	if created2.BoardKey != "F-2" {
+		t.Fatalf("created2.BoardKey = %q, want F-2", created2.BoardKey)
+	}
+
+	// Propose with F-1 on team level and F-2 on task level.
+	args := validTeamProposalArgs()
+	args.WorkItems = []string{"F-1"}
+	args.Tasks[0].WorkItem = "F-2"
+	teamID, err := f.rt.teamProposals.Propose(t.Context(), f.session.ID, args)
+	if err != nil {
+		t.Fatalf("Propose with F-1/F-2: %v", err)
+	}
+
+	// Invalid edit keys must be rejected with a key-format error, not "not URLs".
+	for _, bad := range []string{"f-1", "F-0", "https://acme.atlassian.net/browse/PROJ-123"} {
+		badEdits := `{"version":1,"work_items":["` + bad + `"]}`
+		badErr := f.answerCard(t, "th-e11-bad-"+bad, teamProposeToolName, teamDecisionQuestionID, decisionApproveEdited, badEdits)
+		assertInvalidArgument(t, badErr)
+		if strings.Contains(badErr.Error(), "not URLs") {
+			t.Fatalf("error for %q still mentions 'not URLs': %v", bad, badErr)
+		}
+		if !strings.Contains(badErr.Error(), "key") {
+			t.Fatalf("error for %q should describe invalid key format: %v", bad, badErr)
+		}
+	}
+
+	// Approve with edits naming F-1 (and swapping task work item to F-1 / F-2) must succeed.
+	edits := `{"version":1,"work_items":["F-1"],"task_work_items":[{"task_id":"` + teamTestTaskA + `","work_item":"F-2"}]}`
+	if answerErr := f.answerCard(t, "th-e11-local-f1", teamProposeToolName, teamDecisionQuestionID, decisionApproveEdited, edits); answerErr != nil {
+		t.Fatalf("approve with edits containing F-1: %v", answerErr)
+	}
+	assertTeamLink(t, f, "F-1", teamID, workitems.LinkSourceTeamProposal)
+	assertTeamLink(t, f, "F-2", teamID, workitems.LinkSourceTeamTask)
+}

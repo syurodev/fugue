@@ -162,10 +162,53 @@ export function effectiveTeamWorkItems(view: TeamViewVM, draft: ProposalDraft): 
   return draft.workItems ?? view.workItems.map((w) => w.key);
 }
 
+export function teamWorkItemsEdited(view: TeamViewVM, draft: ProposalDraft): boolean {
+  const orig = view.workItems.map((w) => w.key);
+  return draft.workItems !== null && !sameStringList(draft.workItems, orig);
+}
+
+export interface TeamWorkItemEntry {
+  readonly key: string;
+  readonly removed: boolean;
+}
+
+/**
+ * Team work items for display on the card: original items stay in place with
+ * `removed: true` so the user can undo their removal, while newly added items
+ * appear after them and disappear immediately if removed.
+ */
+export function teamWorkItemEntries(view: TeamViewVM, draft: ProposalDraft): readonly TeamWorkItemEntry[] {
+  const active = effectiveTeamWorkItems(view, draft);
+  const activeSet = new Set(active);
+  const origSet = new Set(view.workItems.map((w) => w.key));
+  const out: TeamWorkItemEntry[] = view.workItems.map((w) => ({
+    key: w.key,
+    removed: !activeSet.has(w.key),
+  }));
+  for (const key of active) {
+    if (!origSet.has(key)) out.push({ key, removed: false });
+  }
+  return out;
+}
+
 export function effectiveTaskWorkItem(view: TeamViewVM, draft: ProposalDraft, localId: string): string {
   if (localId in draft.taskWorkItems) return draft.taskWorkItems[localId] ?? "";
   const task = view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === localId);
   return task?.workItem?.key ?? "";
+}
+
+export function restoreTeamWorkItem(view: TeamViewVM, draft: ProposalDraft, key: string): ProposalDraft {
+  const normalized = key.trim().toUpperCase();
+  if (normalized === "") return draft;
+  const current = effectiveTeamWorkItems(view, draft);
+  if (current.includes(normalized)) return draft;
+  const orig = view.workItems.map((w) => w.key);
+  const origSet = new Set(orig);
+  const activeSet = new Set([...current, normalized]);
+  const restoredOrig = orig.filter((k) => activeSet.has(k));
+  const added = current.filter((k) => !origSet.has(k));
+  const next = origSet.has(normalized) ? [...restoredOrig, ...added] : [...current, normalized];
+  return { ...draft, workItems: sameStringList(next, orig) ? null : next };
 }
 
 export function addTeamWorkItem(view: TeamViewVM, draft: ProposalDraft, key: string): ProposalDraft {
@@ -173,8 +216,9 @@ export function addTeamWorkItem(view: TeamViewVM, draft: ProposalDraft, key: str
   if (normalized === "") return draft;
   const current = effectiveTeamWorkItems(view, draft);
   if (current.includes(normalized)) return draft;
-  const next = [...current, normalized];
   const orig = view.workItems.map((w) => w.key);
+  if (orig.includes(normalized)) return restoreTeamWorkItem(view, draft, normalized);
+  const next = [...current, normalized];
   return { ...draft, workItems: sameStringList(next, orig) ? null : next };
 }
 
@@ -202,8 +246,9 @@ export function setTaskWorkItem(view: TeamViewVM, draft: ProposalDraft, localId:
 export type WorkItemInputReference = { readonly kind: "key"; readonly key: string } | { readonly kind: "url"; readonly url: string; readonly key: string };
 
 const WORK_ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}$/;
+const LOCAL_WORK_ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9]{0,5}-[1-9][0-9]*$/;
 
-/** Reads `PROJ-123` (any case) or `https://<site>/browse/PROJ-123`; anything else is a plain search. */
+/** Reads `PROJ-123` (any case), a local key like `F-1`, or `https://<site>/browse/PROJ-123`; anything else is a plain search. */
 export function parseWorkItemInput(input: string): WorkItemInputReference | null {
   const text = input.trim();
   if (text === "") return null;
@@ -219,7 +264,7 @@ export function parseWorkItemInput(input: string): WorkItemInputReference | null
     return match?.[1] ? { kind: "url", url: text, key: match[1].toUpperCase() } : null;
   }
   const key = text.toUpperCase();
-  return WORK_ITEM_KEY_PATTERN.test(key) ? { kind: "key", key } : null;
+  return WORK_ITEM_KEY_PATTERN.test(key) || LOCAL_WORK_ITEM_KEY_PATTERN.test(key) ? { kind: "key", key } : null;
 }
 
 /** Resolves a work item chip from the proposal's own metadata or the workspace's known items. */

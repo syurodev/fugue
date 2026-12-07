@@ -27,11 +27,14 @@ import {
   removeAdded,
   removeTeamWorkItem,
   resolveWorkItemChip,
+  restoreTeamWorkItem,
   type SessionSummaryVM,
   setModel,
   setTaskWorkItem,
   type TaskNodeVM,
   type TeamViewVM,
+  teamWorkItemEntries,
+  teamWorkItemsEdited,
   toggleRemoved,
   useRoleCatalog,
   useTeamList,
@@ -216,7 +219,11 @@ function ProposalEditor(props: EditorProps) {
   const noteProblem = noteError(note);
   const teamWorkItemKeys = useMemo(() => effectiveTeamWorkItems(view, draft), [view, draft]);
   const teamWorkItemSet = useMemo(() => new Set(teamWorkItemKeys), [teamWorkItemKeys]);
-  const teamWorkItemChips = useMemo(() => teamWorkItemKeys.map((key) => resolveWorkItemChip(key, view, knownByKey)), [teamWorkItemKeys, view, knownByKey]);
+  const teamWorkItemsChanged = useMemo(() => teamWorkItemsEdited(view, draft), [view, draft]);
+  const teamWorkItemList = useMemo(
+    () => teamWorkItemEntries(view, draft).map((entry) => ({ ...entry, chip: resolveWorkItemChip(entry.key, view, knownByKey) })),
+    [view, draft, knownByKey],
+  );
 
   const onModel = useCallback((role: string, model: string) => setDraft((d) => setModel(d, role, model)), []);
   const onToggle = useCallback((id: string) => setDraft((d) => toggleRemoved(d, id)), []);
@@ -248,13 +255,26 @@ function ProposalEditor(props: EditorProps) {
 
   const headerExtra = (
     <div data-part="proposal-work-items" className="flex flex-wrap items-center gap-xs">
-      {teamWorkItemChips.map((chip) => (
-        <ProposalWorkItemChip key={chip.key} chip={chip} disabled={disabled} onRemove={() => setDraft((d) => removeTeamWorkItem(view, d, chip.key))} />
+      {teamWorkItemsChanged ? (
+        <Badge variant="status" status="info">
+          Edited
+        </Badge>
+      ) : null}
+      {teamWorkItemList.map(({ chip, removed }) => (
+        <ProposalWorkItemChip
+          key={chip.key}
+          chip={chip}
+          disabled={disabled}
+          removed={removed}
+          onRemove={removed ? undefined : () => setDraft((d) => removeTeamWorkItem(view, d, chip.key))}
+          onUndo={removed ? () => setDraft((d) => restoreTeamWorkItem(view, d, chip.key)) : undefined}
+        />
       ))}
       <ProposalWorkItemPicker
         workspaceId={view.summary.workspaceId}
         items={workItemsList}
         excludeKeys={teamWorkItemSet}
+        mode="add"
         label="Add work item"
         disabled={disabled}
         testId="team-add-work-item"

@@ -23,6 +23,7 @@ export {
 } from "./code-block";
 export { LONG_BLOCK_LINES } from "./codeBlockModel";
 export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
+export { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "./command";
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";
 export { GraphCanvas, type GraphCanvasProps, type GraphEdgeSpec, type GraphEdgeTone, type GraphFocus, type GraphNodeSpec } from "./GraphCanvas";

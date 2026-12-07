@@ -51,9 +51,9 @@ func (hp *HostProcess) wireTeamWorkItemLinks() {
 var errWorkItemSkipped = errors.New("work item not resolvable")
 
 // normalizeWorkItemRef accepts one TH-12 reference: a Jira browse URL on a
-// configured site (normalized to its key), a Jira key, or a local board key.
-// The local board shape is a subset of the Jira key shape, so one shape check
-// covers both; an unknown project is accepted here and warned on the card.
+// configured site (normalized to its key), a Jira key, or a local board key
+// (1–6 char prefix, e.g. "F-1"). An unknown project is accepted here and warned
+// on the card.
 func normalizeWorkItemRef(raw string, sites []string) (string, error) {
 	ref := strings.TrimSpace(raw)
 	if ref == "" {
@@ -65,7 +65,7 @@ func normalizeWorkItemRef(raw string, sites []string) (string, error) {
 		}
 		return key, nil
 	}
-	if err := workitems.ValidateJiraKey(ref); err != nil {
+	if err := workitems.ValidateItemKey(ref); err != nil {
 		return "", errcode.New(errcode.InvalidArgument, "a work item must be a Jira key (PROJ-123), a Jira browse URL, or a local item key")
 	}
 	return ref, nil
@@ -95,15 +95,15 @@ func normalizeWorkItemRefs(refs, sites []string) ([]string, error) {
 }
 
 // validateNormalizedWorkItemKeys re-checks the shape of keys that arrive
-// through an approved edit document: keys only, no URLs (the card normalizes
-// before it answers), typed invalid_argument otherwise.
+// through an approved edit document: valid Jira or local keys only, typed
+// invalid_argument otherwise.
 func validateNormalizedWorkItemKeys(keys []string) error {
 	for _, key := range keys {
 		if key == "" {
 			continue
 		}
-		if err := workitems.ValidateJiraKey(key); err != nil {
-			return errcode.New(errcode.InvalidArgument, "the edits name work items as keys, not URLs")
+		if err := workitems.ValidateItemKey(key); err != nil {
+			return errcode.New(errcode.InvalidArgument, "work item key in edits must be a valid Jira key or local item key")
 		}
 	}
 	return nil
