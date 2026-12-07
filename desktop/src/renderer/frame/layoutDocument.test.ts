@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeLayout, encodeLayout, LAYOUT_SCHEMA_VERSION } from "./layoutDocument";
+import { decodeLayout, decodeSidebarPrefs, encodeLayout, LAYOUT_SCHEMA_VERSION } from "./layoutDocument";
 import { createInitialSlotGrid, listSlots, slotGridReducer } from "./slotGridModel";
 import type { SlotGridState } from "./types";
 
@@ -112,5 +112,22 @@ describe("layout document", () => {
 
   it("keeps a layout well under the host's 64 KiB limit", () => {
     expect(new TextEncoder().encode(encodeLayout(grid())).byteLength).toBeLessThan(2048);
+  });
+});
+
+describe("the sidebar's remembered folds in the layout document (FUG-216)", () => {
+  it("round-trips the open folds and the opened sessions beside the grid", () => {
+    const text = encodeLayout(grid(), { foldOpen: ["ws1"], seen: ["s9"] });
+    expect(decodeSidebarPrefs(text)).toEqual({ foldOpen: ["ws1"], seen: ["s9"] });
+    expect(decodeLayout(text, known)).not.toBeNull();
+  });
+
+  it("reads a layout saved before the sidebar was remembered, and bad text, as nothing remembered", () => {
+    const old = JSON.stringify({ schema_version: 1, columns: [{ weight: 1, slots: [{ kind: "empty" }] }], active: 0, maximized: null });
+    for (const text of [old, "", null, "{", '{"sidebar":[]}']) expect(decodeSidebarPrefs(text)).toEqual({ foldOpen: [], seen: [] });
+  });
+
+  it("keeps only string ids", () => {
+    expect(decodeSidebarPrefs('{"sidebar":{"fold_open":["a",1,""],"seen":"x"}}')).toEqual({ foldOpen: ["a"], seen: [] });
   });
 });

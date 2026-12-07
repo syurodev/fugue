@@ -18,8 +18,9 @@ import {
 } from "./data";
 import { AppFrame } from "./frame/AppFrame";
 import type { FrameData } from "./frame/frameData";
-import { decodeLayout, encodeLayout } from "./frame/layoutDocument";
-import type { RailSection } from "./frame/types";
+import { decodeLayout, decodeSidebarPrefs, encodeLayout } from "./frame/layoutDocument";
+import type { SidebarPrefs } from "./frame/sessionListModel";
+import type { RailSection, SlotGridState } from "./frame/types";
 import { FailureBannerStack } from "./modules/failure";
 import type { HostConnectionState } from "./rpc/hostConnection";
 import { useThemePreference } from "./themePreference";
@@ -104,7 +105,13 @@ function RestoredFrame({
 }: HostFrameProps & { readonly frame: ReturnType<typeof useFrameData>; readonly layout: ReturnType<typeof useWindowLayout> }) {
   // Read once, when the frame first has both the layout and the session list; later changes are the user's.
   const [initialGrid] = useState(() => decodeLayout(layout.layout, frame.error ? null : new Set(frame.sessions.map((s) => s.id))) ?? undefined);
+  const [initialSidebar] = useState(() => decodeSidebarPrefs(layout.layout));
   const { save } = layout;
+  // One layout document holds the grid and the sidebar's folds, so each change writes both.
+  const latest = useRef<{ grid: SlotGridState | null; sidebar: SidebarPrefs }>({ grid: null, sidebar: initialSidebar });
+  const saveLatest = useCallback(() => {
+    if (latest.current.grid) save(encodeLayout(latest.current.grid, latest.current.sidebar));
+  }, [save]);
   const { tools, dialogs } = useWorkspaceDialogs();
   const [dismissedPinKeys, setDismissedPinKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [requestedSection, setRequestedSection] = useState<{ readonly section: Exclude<RailSection, "sessions">; readonly nonce: number } | undefined>(
@@ -185,7 +192,15 @@ function RestoredFrame({
       <AppFrame
         data={data}
         initialGrid={initialGrid}
-        onGridChange={(state) => save(encodeLayout(state))}
+        initialSidebar={initialSidebar}
+        onGridChange={(state) => {
+          latest.current.grid = state;
+          saveLatest();
+        }}
+        onSidebarChange={(prefs) => {
+          latest.current.sidebar = prefs;
+          saveLatest();
+        }}
         initialTheme={initialTheme}
         platformOverride={platformOverride}
         connectionLabel={connectionLabel}

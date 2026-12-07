@@ -10,6 +10,7 @@ import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
+import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleFold } from "./sessionListModel";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memoryOpenAction, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
@@ -26,6 +27,10 @@ export interface AppFrameProps {
   readonly initialGrid?: SlotGridState;
   /** Called with the grid after every change, and once with the starting grid. */
   readonly onGridChange?: (state: SlotGridState) => void;
+  /** The sidebar's remembered folds (a restored layout's). */
+  readonly initialSidebar?: SidebarPrefs;
+  /** Called with the sidebar's folds after every change. */
+  readonly onSidebarChange?: (prefs: SidebarPrefs) => void;
   readonly connectionLabel?: string;
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
   readonly statusBanner?: ReactNode;
@@ -122,6 +127,8 @@ export function AppFrame({
   data,
   initialGrid,
   onGridChange,
+  initialSidebar,
+  onSidebarChange,
   connectionLabel,
   connectionStatus,
   statusBanner,
@@ -156,6 +163,28 @@ export function AppFrame({
   useEffect(() => {
     gridChanged(gridState);
   }, [gridState]);
+  const [sidebarPrefs, setSidebarPrefs] = useState<SidebarPrefs>(initialSidebar ?? EMPTY_SIDEBAR_PREFS);
+  const sidebarChanged = useEffectEvent((prefs: SidebarPrefs) => {
+    if (prefs !== (initialSidebar ?? EMPTY_SIDEBAR_PREFS)) onSidebarChange?.(prefs);
+  });
+  useEffect(() => {
+    sidebarChanged(sidebarPrefs);
+  }, [sidebarPrefs]);
+  // The sessions a slot shows stay visible in the sidebar, and being open in a slot counts as opened once.
+  const slottedSessionIds = useMemo(
+    () => listSlots(gridState).flatMap((p) => (p.pane.kind === "session" && p.pane.sessionId !== undefined ? [p.pane.sessionId] : [])),
+    [gridState],
+  );
+  useEffect(() => {
+    const errored = new Set(sessions.filter((s) => s.closedByError).map((s) => s.id));
+    setSidebarPrefs((prefs) =>
+      markSeen(
+        prefs,
+        slottedSessionIds.filter((id) => errored.has(id)),
+      ),
+    );
+  }, [slottedSessionIds, sessions]);
+  const handleToggleFold = useCallback((workspaceId: string) => setSidebarPrefs((prefs) => toggleFold(prefs, workspaceId)), []);
   const viewState = useMemo(() => withSessionTitles(gridState, sessions, workspaces), [gridState, sessions, workspaces]);
   const pendingInboxCount = useMemo(() => sessions.reduce((sum, s) => sum + (s.pendingCount ?? 0), 0), [sessions]);
 
@@ -358,6 +387,10 @@ export function AppFrame({
                 workspaces={workspaces}
                 sessions={sessions}
                 activeSessionId={activePane?.sessionId}
+                pinnedSessionIds={slottedSessionIds}
+                foldOpenIds={sidebarPrefs.foldOpen}
+                seenSessionIds={sidebarPrefs.seen}
+                onToggleFold={handleToggleFold}
                 status={data.status}
                 workspaceTools={data.workspaceTools}
                 onSelectSession={handleSelectSession}

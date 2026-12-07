@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VendorSessionVM, WorkspaceVM } from "./composerTypes";
-import { deriveFrameSessions, deriveFrameWorkspaces, newSessionBlock, sessionStatus } from "./frameModel";
+import { closedByRealError, deriveFrameSessions, deriveFrameWorkspaces, newSessionBlock, sessionStatus } from "./frameModel";
 import type { PendingInteractionVM } from "./types";
 
 const request = (requestId: string, sessionId: string): PendingInteractionVM => ({ requestId, sessionId }) as PendingInteractionVM;
@@ -47,8 +47,9 @@ describe("session status from the host's own data", () => {
     expect(sessionStatus(session("s", { state: "waiting", waitingReason: "new_reason" }), 0).detail).toBe("new_reason");
   });
 
-  it("shows a closed or detached session as such instead of guessing it is fine", () => {
-    expect(sessionStatus(session("s", { state: "closed" }), 0)).toEqual({ status: "ready", detail: "closed" });
+  it("shows a closed session without a stacked detail, and a detached one as detached", () => {
+    expect(sessionStatus(session("s", { state: "closed" }), 0)).toEqual({ status: "ready" });
+    expect(sessionStatus(session("s", { state: "detached" }), 0)).toEqual({ status: "ready", detail: "detached" });
   });
 
   it("needs approval while a request of the session is pending, even when the host says running", () => {
@@ -107,5 +108,34 @@ describe("quick new session block (FUG-122)", () => {
   it("names the workspace and the fix when it has no root, or only missing ones", () => {
     expect(newSessionBlock(ws([]))).toBe("Fugue has no source folder. Add one in Workspace settings.");
     expect(newSessionBlock(ws([{ name: "main", missing: true }]))).toContain("no source folder");
+  });
+});
+
+describe("a close that is a real error", () => {
+  it.each(["vendor_exit", "actor_failure"])("counts %s", (closeReason) => {
+    expect(closedByRealError(session("s", { closeReason, resumable: true }))).toBe(true);
+  });
+
+  it.each(["host_stop", "user_request", ""])("treats %j with a resumable session as quiet", (closeReason) => {
+    expect(closedByRealError(session("s", { closeReason, resumable: true }))).toBe(false);
+  });
+
+  it("counts a session that cannot resume with a reason, and not one with no reason", () => {
+    expect(closedByRealError(session("s", { closeReason: "host_stop", resumable: false, resumeBlock: "no_handle" }))).toBe(true);
+    expect(closedByRealError(session("s", { closeReason: "user_request", resumable: false, resumeBlock: "" }))).toBe(false);
+  });
+
+  it("marks only closed sessions in the sidebar list", () => {
+    const [a, b, c] = deriveFrameSessions(
+      [
+        session("a", { state: "closed", closeReason: "vendor_exit", updatedAt: "2026-12-03T00:00:00Z" }),
+        session("b", { state: "closed", closeReason: "user_request", resumable: true, updatedAt: "2026-12-02T00:00:00Z" }),
+        session("c", { state: "ready", closeReason: "vendor_exit", updatedAt: "2026-12-01T00:00:00Z" }),
+      ],
+      [],
+    );
+    expect([a?.closed, a?.closedByError]).toEqual([true, true]);
+    expect([b?.closed, b?.closedByError]).toEqual([true, undefined]);
+    expect([c?.closed, c?.closedByError]).toEqual([undefined, undefined]);
   });
 });

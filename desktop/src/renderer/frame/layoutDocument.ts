@@ -8,6 +8,7 @@
 // draft session (§5.7): a draft slot is saved as an empty slot.
 
 import type { SlotKind, SlotPane } from "../slot";
+import { EMPTY_SIDEBAR_PREFS, type SidebarPrefs } from "./sessionListModel";
 import type { SlotGridState } from "./types";
 
 export const LAYOUT_SCHEMA_VERSION = 1;
@@ -34,6 +35,8 @@ export interface LayoutDocument {
   readonly active: number;
   /** Index of the slot filling the grid, or null. */
   readonly maximized: number | null;
+  /** The sidebar's remembered folds; absent in a layout saved before FUG-216. */
+  readonly sidebar?: { readonly fold_open: readonly string[]; readonly seen: readonly string[] };
 }
 
 /** The titles a restored slot starts with; a session slot takes its real title from the session list. */
@@ -60,7 +63,7 @@ function slotDoc(pane: SlotPane): SlotDoc {
 }
 
 /** The layout of a grid as JSON text. Drafts are left out. */
-export function encodeLayout(state: SlotGridState): string {
+export function encodeLayout(state: SlotGridState, sidebar: SidebarPrefs = EMPTY_SIDEBAR_PREFS): string {
   const flat = state.columns.flatMap((c) => c.slots);
   const indexOf = (id: string | null): number | null => {
     if (id === null) return null;
@@ -72,8 +75,23 @@ export function encodeLayout(state: SlotGridState): string {
     columns: state.columns.map((c) => ({ weight: c.widthWeight, slots: c.slots.map(slotDoc) })),
     active: indexOf(state.activeSlotId) ?? 0,
     maximized: indexOf(state.maximizedSlotId),
+    sidebar: { fold_open: sidebar.foldOpen, seen: sidebar.seen },
   };
   return JSON.stringify(doc);
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+
+/** The sidebar's remembered folds in a layout text; empty when the text has none or is not a layout. */
+export function decodeSidebarPrefs(text: string | null): SidebarPrefs {
+  if (text === null || text === "") return EMPTY_SIDEBAR_PREFS;
+  try {
+    const doc: unknown = JSON.parse(text);
+    if (!isRecord(doc) || !isRecord(doc.sidebar)) return EMPTY_SIDEBAR_PREFS;
+    return { foldOpen: strings(doc.sidebar.fold_open), seen: strings(doc.sidebar.seen) };
+  } catch {
+    return EMPTY_SIDEBAR_PREFS;
+  }
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

@@ -23,6 +23,10 @@ export interface FrameSessionVM {
   readonly status: FrameSessionStatus;
   readonly statusDetail?: string;
   readonly pendingCount?: number;
+  /** The host closed the session; its status line reads `closed · <age>`. */
+  readonly closed?: boolean;
+  /** The close was a real error (see `closedByRealError`). Only set on a closed session. */
+  readonly closedByError?: boolean;
   /** The host's `updated_at`, as it sent it. */
   readonly updatedAt: string;
 }
@@ -49,12 +53,22 @@ export function sessionStatus(session: VendorSessionVM, pending: number): { stat
       return { status: "needs_approval" };
     case "waiting":
       return { status: "waiting", detail: WAITING_DETAIL[session.waitingReason] ?? session.waitingReason ?? undefined };
-    case "detached":
     case "closed":
+      return { status: "ready" };
+    case "detached":
       return { status: "ready", detail: session.state };
     default:
       return { status: "ready" };
   }
+}
+
+/**
+ * A close the user should look at: the vendor or the actor failed, or the session cannot resume and the host says why.
+ * `host_stop`, `user_request` and an empty reason are quiet closes.
+ */
+export function closedByRealError(session: Pick<VendorSessionVM, "closeReason" | "resumable" | "resumeBlock">): boolean {
+  if (session.closeReason === "vendor_exit" || session.closeReason === "actor_failure") return true;
+  return !session.resumable && session.resumeBlock !== "";
 }
 
 const time = (iso: string): number => {
@@ -86,6 +100,7 @@ export function deriveFrameSessions(sessions: readonly VendorSessionVM[], pendin
         status,
         ...(detail ? { statusDetail: detail } : {}),
         ...(count > 0 ? { pendingCount: count } : {}),
+        ...(session.state === "closed" ? { closed: true, ...(closedByRealError(session) ? { closedByError: true } : {}) } : {}),
         updatedAt: session.updatedAt,
       };
     });

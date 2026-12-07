@@ -27,6 +27,14 @@ export function formatCountdown(deltaMs: number): string {
   return deltaMs >= 0 ? `in ${span}` : `${span} ago`;
 }
 
+/** The age of something in one unit, for a tight line: "now", "5m", "2h", "3d". A future instant reads "now". */
+export function formatAge(ageMs: number): string {
+  if (ageMs < MINUTE) return "now";
+  if (ageMs < HOUR) return `${Math.floor(ageMs / MINUTE)}m`;
+  if (ageMs < DAY) return `${Math.floor(ageMs / HOUR)}h`;
+  return `${Math.floor(ageMs / DAY)}d`;
+}
+
 /** Localized date and time for an ISO-8601 instant; any other value is returned unchanged. */
 export function formatTimestamp(value: string, options: TimestampFormat = {}): string {
   if (!ISO_INSTANT.test(value)) return value;
