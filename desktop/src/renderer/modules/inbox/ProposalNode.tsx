@@ -156,6 +156,7 @@ export const ProposalNode = memo(function ProposalNode({
                 <div data-part="proposal-node-effort" className="min-w-[8rem]">
                   <Select
                     label="Role effort"
+                    placeholder="Auto"
                     options={effortOptions}
                     value={effort}
                     disabled={disabled}

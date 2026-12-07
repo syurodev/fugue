@@ -26,6 +26,10 @@ type RoleEdit struct {
 	Model      string     `json:"model,omitempty"`
 	Effort     Effort     `json:"effort,omitempty"`
 	Permission Permission `json:"permission,omitempty"`
+	// ClearEffort sends the role back to the vendor default (no effort
+	// flag). It is its own field, never an Effort token, so no reserved
+	// word reaches a vendor argv; with a non-empty Effort it is refused.
+	ClearEffort bool `json:"clear_effort,omitempty"`
 }
 
 // TaskBudgetEdit replaces one task's §11 budget wholesale; every field of the
@@ -177,6 +181,9 @@ func ValidateRoleEdits(edits []RoleEdit, resolved map[string]Role) (map[string]P
 	var newRoles []ProposedRole
 	for i := range edits {
 		e := &edits[i]
+		if e.ClearEffort && e.Effort != "" {
+			return nil, nil, &ValidationError{Field: "edits.roles.clear_effort", Detail: "clear_effort cannot be combined with an effort", Reason: ErrInvalidCatalog}
+		}
 		if known, existing := resolved[e.Name]; existing {
 			override, err := editResolvedRole(e, &known)
 			if err != nil {
@@ -200,7 +207,7 @@ func editResolvedRole(e *RoleEdit, known *Role) (ProfileOverride, error) {
 	if e.Permission != "" && e.Permission != known.Permission {
 		return ProfileOverride{}, &ValidationError{Field: "edits.roles.permission", Detail: "role " + e.Name + " keeps its resolved permission", Reason: ErrPermissionImmutable}
 	}
-	vendor, model, effort := known.Vendor, known.Model, known.Effort
+	vendor, model := known.Vendor, known.Model
 	if e.Vendor != "" {
 		if !IsValidVendor(e.Vendor) {
 			return ProfileOverride{}, &ValidationError{Field: "edits.roles.vendor", Detail: string(e.Vendor), Reason: ErrInvalidCatalog}
@@ -213,13 +220,26 @@ func editResolvedRole(e *RoleEdit, known *Role) (ProfileOverride, error) {
 		}
 		model = e.Model
 	}
-	if e.Effort != "" {
-		if !IsValidEffort(e.Effort) {
-			return ProfileOverride{}, &ValidationError{Field: "edits.roles.effort", Detail: string(e.Effort), Reason: ErrInvalidCatalog}
-		}
-		effort = e.Effort
+	effort, err := editedEffort(e, known.Effort)
+	if err != nil {
+		return ProfileOverride{}, err
 	}
-	return ProfileOverride{Vendor: vendor, Model: model, Effort: effort}, nil
+	return ProfileOverride{Vendor: vendor, Model: model, Effort: effort, ClearEffort: e.ClearEffort}, nil
+}
+
+// editedEffort resolves the effort of a role edit: a clear wins over the
+// resolved role's effort (ValidateRoleEdits refused the combination).
+func editedEffort(e *RoleEdit, resolved Effort) (Effort, error) {
+	if e.ClearEffort {
+		return "", nil
+	}
+	if e.Effort == "" {
+		return resolved, nil
+	}
+	if !IsValidEffort(e.Effort) {
+		return "", &ValidationError{Field: "edits.roles.effort", Detail: string(e.Effort), Reason: ErrInvalidCatalog}
+	}
+	return e.Effort, nil
 }
 
 // editNewRole validates one edit that names a role the plan does not have:

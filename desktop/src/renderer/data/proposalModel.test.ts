@@ -449,14 +449,25 @@ describe("role effort (FUG-219)", () => {
     expect(unknown.effortNotes).toEqual({});
   });
 
-  it("resets the effort and says so when the new model lacks it, then asks for a choice because the host cannot clear one", () => {
+  it("resets the effort and says so when the new model lacks it, then sends the explicit clear", () => {
     const draft = setModel(initialDraft(withEffort), "api", "mini", ["low"]);
     expect(draft.efforts.api).toBe("");
     expect(draft.effortNotes.api).toContain("high is not available for mini");
     const edits = editsOf(withEffort, draft);
-    expect(edits.valid).toBe(false);
-    expect(edits.problem).toBe("Choose an effort for api.");
+    expect(edits.valid).toBe(true);
+    expect(edits.document).toEqual({ version: 1, roles: [{ name: "api", model: "mini", clear_effort: true }] });
     expect(setEffort(draft, "api", "low").effortNotes).toEqual({});
+  });
+
+  it("sends clear_effort alone, never an effort word, when Auto is chosen on a role that had an effort", () => {
+    const edits = editsOf(withEffort, setEffort(initialDraft(withEffort), "api", ""));
+    expect(edits.valid).toBe(true);
+    expect(edits.document).toEqual({ version: 1, roles: [{ name: "api", clear_effort: true }] });
+    expect(JSON.stringify(edits.document)).not.toMatch(/"effort"/);
+  });
+
+  it("sends nothing for Auto on a role that had no effort", () => {
+    expect(editsOf(withEffort, setEffort(initialDraft(withEffort), "ui", "")).document).toEqual({ version: 1 });
   });
 
   it("resets to the default for a model with no effort levels and marks the node edited", () => {

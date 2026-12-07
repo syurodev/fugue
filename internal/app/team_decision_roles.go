@@ -84,6 +84,9 @@ func decidedRoleOf(name string, role *teams.Role, override teams.ProfileOverride
 	if override.Effort != "" {
 		effort = override.Effort
 	}
+	if override.ClearEffort {
+		effort = ""
+	}
 	return decidedRole{
 		Name: name, Vendor: string(vendor), Model: model,
 		Effort: string(effort), Permission: string(role.Permission),
