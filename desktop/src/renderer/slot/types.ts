@@ -21,6 +21,11 @@ export interface SlotPane {
   readonly workspaceId?: string;
   /** On a draft pane only. */
   readonly draft?: DraftSeed;
+  /**
+   * On a draft pane only: differs for every draft the user opens. A draft opened over another draft keeps the
+   * slot's id and kind, so without it the old composer would stay mounted with its text and without focus.
+   */
+  readonly draftNonce?: number;
   /** On a work items pane: the item's id when the pane is a detail view, absent for the list. */
   readonly itemId?: string;
 }

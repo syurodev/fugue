@@ -3,6 +3,7 @@
 // lives beside HostFrame because modules may not import the frame's types.
 
 import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { useNewSessionBlock } from "./data";
 import type { WorkspaceTools } from "./frame/frameData";
 import type { WorkspaceItem } from "./frame/types";
 import { DeleteWorkspaceDialog } from "./modules/workspace/DeleteWorkspaceDialog";
@@ -24,6 +25,7 @@ export function useWorkspaceDialogs(): { readonly tools: WorkspaceTools; readonl
   const tools = useMemo<WorkspaceTools>(
     () => ({
       onNewWorkspace: () => setOpen({ kind: "new" }),
+      useNewSessionBlock,
       renderMenu: (workspace: WorkspaceItem) => (
         <WorkspaceMenu
           workspaceId={workspace.id}

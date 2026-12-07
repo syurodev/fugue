@@ -1,9 +1,11 @@
 // The wired app frame (HostFrame) over the in-page preview host: real workspaces, sessions and
 // layout persistence, with nothing of the Electron shell. Query: `app-host=1`, `theme`, `platform`,
-// `scenario=empty|sessions` for what the host holds, and `vault=locked|not_configured` for the vault it starts with. Tests drive the host through
+// `scenario=empty|rootless|sessions` for what the host holds, and `vault=locked|not_configured` for the vault it starts with. Tests drive the host through
 // `window.__fugueFrameHost`.
 
+import { create } from "@bufbuild/protobuf";
 import { useMemo } from "react";
+import { GetWorkspaceResponseSchema } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { HostDataProvider } from "../data";
 import { HostFrame } from "../HostFrame";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
@@ -19,6 +21,8 @@ export function HostFramePreview() {
   const params = new URLSearchParams(window.location.search);
   const theme = params.get("theme") === "dark" ? "dark" : "light";
   const empty = params.get("scenario") === "empty";
+  // base-doc has no source folder: its quick "New session" button is disabled.
+  const rootless = params.get("scenario") === "rootless";
   const vaultParam = params.get("vault");
   const vault = vaultParam === "locked" || vaultParam === "not_configured" ? vaultParam : undefined;
   const host = useMemo(() => {
@@ -27,10 +31,24 @@ export function HostFramePreview() {
       tagSessions: true,
       ...(vault ? { vault } : {}),
       ...(empty ? { sessions: [], noWorkspaces: true } : {}),
+      ...(rootless
+        ? {
+            workspace: {
+              getWorkspace: (req) =>
+                create(GetWorkspaceResponseSchema, {
+                  workspace: {
+                    id: req.id,
+                    name: req.id === "ws1" ? "fugue" : "base-doc",
+                    roots: req.id === "ws1" ? [{ name: "desktop", path: "/w/desktop", access: "rw" }] : [],
+                  },
+                }),
+            },
+          }
+        : {}),
     });
     window.__fugueFrameHost = created;
     return created;
-  }, [empty, vault]);
+  }, [empty, rootless, vault]);
   return (
     <HostDataProvider data={host.data}>
       <HostFrame connected connecting={false} initialTheme={theme} platformOverride="linux" />

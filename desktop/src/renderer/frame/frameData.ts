@@ -18,6 +18,11 @@ export interface WorkspaceTools {
   readonly onNewWorkspace: () => void;
   /** The "…" menu of one workspace section. */
   readonly renderMenu: (workspace: WorkspaceItem) => ReactNode;
+  /**
+   * A hook, called once per workspace row: why a session cannot start in this workspace, null when it can.
+   * It is the frame's only way to read a workspace's roots, which the sidebar's own data does not carry.
+   */
+  readonly useNewSessionBlock: (workspaceId: string) => string | null;
 }
 
 export interface FrameData {

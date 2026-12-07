@@ -4,7 +4,7 @@
 // The shapes match the frame's `WorkspaceItem` and `SessionItem` structurally;
 // data/ cannot import frame/, so they are declared here.
 
-import { VENDOR_LABELS, type VendorSessionVM, type WorkspaceSummaryVM } from "./composerTypes";
+import { VENDOR_LABELS, type VendorSessionVM, type WorkspaceSummaryVM, type WorkspaceVM } from "./composerTypes";
 import type { PendingInteractionVM } from "./types";
 
 export type FrameSessionStatus = "ready" | "running" | "needs_approval" | "waiting" | "failed";
@@ -93,4 +93,14 @@ export function deriveFrameSessions(sessions: readonly VendorSessionVM[], pendin
 
 export function deriveFrameWorkspaces(workspaces: readonly WorkspaceSummaryVM[]): readonly FrameWorkspaceVM[] {
   return workspaces.map((w) => ({ id: w.id, name: w.name }));
+}
+
+/**
+ * Why a draft cannot start in this workspace, for the sidebar's quick "New session" button; null when it can.
+ * Only the lack of any usable root counts: a draft opens fine otherwise, and which root it uses is picked in the composer.
+ * A workspace still loading (undefined) blocks nothing, so the button does not flicker while the read is in flight.
+ */
+export function newSessionBlock(workspace: WorkspaceVM | undefined): string | null {
+  if (!workspace || workspace.roots.some((r) => !r.missing)) return null;
+  return `${workspace.name} has no source folder. Add one in Workspace settings.`;
 }
