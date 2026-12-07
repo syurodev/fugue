@@ -265,8 +265,20 @@ func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
 	if strings.Contains(desktop, "--no-frozen-lockfile") || strings.Contains(desktop, "--no-sandbox") {
 		t.Error("desktop.yml weakens the lockfile or the sandbox")
 	}
+	// The e2e job runs the Playwright suite against the built renderer and
+	// keeps the report on failure; it never compares golden PNGs.
+	_, e2eJob, ok := strings.Cut(desktop, "  e2e:\n")
+	if !ok {
+		t.Fatal("desktop.yml has no e2e (ubuntu-latest) job")
+	}
+	for _, want := range []string{"name: e2e (ubuntu-latest)", "runs-on: " + osUbuntu, "needs.changes.outputs.desktop == 'true'", "working-directory: desktop", "bun install --frozen-lockfile", "bunx playwright install --with-deps chromium", "bun run build", "bunx playwright test", "if: failure()", "upload-artifact", "desktop/test-results"} {
+		if !strings.Contains(e2eJob, want) {
+			t.Errorf("the desktop e2e job lacks %q", want)
+		}
+	}
 	// The macOS job runs only the platform-dependent tests, no build.
 	_, macJob, ok := strings.Cut(desktop, "  desktop-macos:")
+	macJob, _, _ = strings.Cut(macJob, "\n  e2e:\n")
 	if !ok {
 		t.Fatal("desktop.yml has no desktop (macos-latest) job")
 	}
