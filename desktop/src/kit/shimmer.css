@@ -1,0 +1,65 @@
+/* The shadcn `shimmer` text utility, authored here so registry items that use the class work unchanged and
+   the `shadcn` package stays out of the dependencies. A soft highlight sweeps across the glyphs of live
+   text ("Thinking…", the running step, a running trace title). Same names as upstream: shimmer, shimmer-none,
+   shimmer-once, shimmer-duration-*, shimmer-color-*, and the --shimmer-* variables. */
+
+@keyframes tw-shimmer {
+  from {
+    background-position:
+      100% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      0 0,
+      0 0;
+  }
+}
+
+/* The glyphs are painted by the background (clip: text) and the text fill goes transparent, so the element keeps
+   its own `color`: the resting layer is currentColor and the highlight is derived from it. Plain text is
+   restored through --shimmer-text-fill and never through `color`. */
+@utility shimmer {
+  --shimmer-text-fill: transparent;
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent calc(50% - var(--shimmer-spread, 8%)),
+      var(--shimmer-color, color-mix(in oklch, currentColor 35%, var(--color-foreground))),
+      transparent calc(50% + var(--shimmer-spread, 8%))
+    ),
+    linear-gradient(var(--shimmer-base, currentColor), var(--shimmer-base, currentColor));
+  background-size:
+    250% 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: var(--shimmer-text-fill);
+  animation: tw-shimmer var(--shimmer-duration, 2s) linear var(--shimmer-iterations, infinite);
+
+  @media (prefers-reduced-motion: reduce) {
+    --shimmer-text-fill: currentColor;
+    background-image: none;
+    animation: none;
+  }
+}
+
+@utility shimmer-none {
+  --shimmer-text-fill: currentColor;
+  background-image: none;
+  animation: none;
+}
+
+@utility shimmer-once {
+  --shimmer-iterations: 1;
+}
+
+@utility shimmer-duration-* {
+  --shimmer-duration: calc(--value(integer) * 1ms);
+  --shimmer-duration: --value([time]);
+}
+
+@utility shimmer-color-* {
+  --shimmer-color: --value(--color-*, [color]);
+}

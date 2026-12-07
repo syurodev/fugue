@@ -132,8 +132,11 @@ for (const mode of ["light", "dark"] as const) {
     await page.waitForTimeout(450);
     const golden = path.join(SHOTS_DIR, `fug180-row-enter-${mode}.png`);
     await page.screenshot({ path: golden });
-    // The Latest button's running dot pulses on its own clock: mask it, compare the rest of the transcript.
-    const compare = (p: Page) => p.getByRole("log", { name: "Session transcript" }).screenshot({ mask: [p.locator('[data-part="virtual-list-latest-busy"]')] });
+    // The Latest button's running dot and the shimmer of a running title (FUG-206) move on their own clock: mask them, compare the rest of the transcript.
+    const compare = (p: Page) =>
+      p
+        .getByRole("log", { name: "Session transcript" })
+        .screenshot({ mask: [p.locator('[data-part="virtual-list-latest-busy"]'), p.locator('[data-status="running"] [data-slot="trace-title"]')] });
     const animated = await compare(page);
     expect(fs.statSync(golden).size).toBeGreaterThan(10_000);
 

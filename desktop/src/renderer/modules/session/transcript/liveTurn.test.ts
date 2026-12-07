@@ -5,7 +5,7 @@ import { buildRows } from "./turnModel";
 
 const user = item({ id: "u", kind: "user_message", sequence: 1 });
 const tool = item({ id: "tc", kind: "tool_call", sequence: 2, meta: { tool: "Read", status: "running" } });
-const reasoning = item({ id: "r", kind: "reasoning", sequence: 3 });
+const reasoning = item({ id: "r", kind: "reasoning", sequence: 3, view: { text: "Check the guard first." } });
 
 describe("live turn labels", () => {
   it("words each activity", () => {
