@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-197: Claude parity UI controls (live ModelChip, ContextUsagePill, McpStatusChip, subagent nesting & task controls) in light and dark themes.
 
@@ -98,7 +99,7 @@ for (const mode of ["light", "dark"] as const) {
     await expect(ctxPopover.getByText("deferred")).toBeVisible();
     await expect(ctxPopover.getByText("Auto-compact at 160k")).toBeVisible();
 
-    await page.waitForTimeout(350);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug197-claude-parity-${mode}.png`) });
     expect(errors).toEqual([]);
   });

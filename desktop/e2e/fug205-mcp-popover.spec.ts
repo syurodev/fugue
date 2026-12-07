@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-205: the composer MCP servers popover with 26 servers (1 connecting, 1 needs sign-in, 1 failed, 9 disabled), light and dark.
 
@@ -80,7 +81,7 @@ for (const mode of ["light", "dark"] as const) {
     await page.keyboard.press("ArrowUp");
     await expect(firstAttention).toBeFocused();
 
-    await page.waitForTimeout(300);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug205-attention-${mode}.png`) });
 
     // (a) default open popover.
@@ -89,13 +90,13 @@ for (const mode of ["light", "dark"] as const) {
         '[data-part="mcp-server-list"]',
       ).scrollTop = 0;
     });
-    await page.waitForTimeout(300);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug205-default-${mode}.png`) });
 
     // (b) filter in use: a filter that spans all sections, disabled expands while filtering.
     await popover.getByRole("searchbox", { name: "Filter MCP servers" }).fill("p");
     await expect(popover.getByRole("switch", { name: "Enable puppeteer" })).toBeVisible();
-    await page.waitForTimeout(300);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug205-filter-${mode}.png`) });
     await popover.getByRole("searchbox", { name: "Filter MCP servers" }).fill("");
 
@@ -106,7 +107,7 @@ for (const mode of ["light", "dark"] as const) {
     await callback.fill("https://localhost:3118/callback?code=preview-secret&state=abc");
     await page.getByRole("button", { name: "Reveal secret" }).click();
     await expect(callback).toHaveAttribute("type", "text");
-    await page.waitForTimeout(300);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug205-signin-${mode}.png`) });
 
     // Closing the dialog and the popover, then reopening, keeps the flow and the pasted callback.

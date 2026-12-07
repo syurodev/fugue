@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 let server: { url: string; close: () => Promise<void> };
 
@@ -79,7 +80,7 @@ async function assertNoHorizontalOverflow(page: Page, expectedSlotRange?: readon
 }
 
 async function shot(page: Page, name: string) {
-  await page.waitForTimeout(250);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(5_000);

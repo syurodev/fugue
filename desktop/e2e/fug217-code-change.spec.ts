@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-217: a turn that commits, pushes twice and opens a pull request shows one compact "Opened pull request" row
 // with an Open link, a bad address shows without a link, and no "Unsupported event" notice appears. Golden shots in light and dark.
@@ -57,7 +58,7 @@ for (const mode of ["light", "dark"] as const) {
     await expect(bad).toContainText("Opened pull request acme/widgets #43");
     await expect(bad.locator("a, button")).toHaveCount(0);
 
-    await page.waitForTimeout(450);
+    await settle(page);
     const file = path.join(SHOTS_DIR, `fug217-code-change-${mode}.png`);
     await page.screenshot({ path: file });
     expect(fs.statSync(file).size).toBeGreaterThan(10_000);

@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { expandWorkGroup } from "./expandWork";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-201: message hover actions, turn footer, inline approvals, ANSI output, wrap and fold of long blocks.
 
@@ -47,7 +48,7 @@ for (const mode of ["light", "dark"] as const) {
 
     // Shoot the ANSI block while it is mounted (the list unmounts rows that scroll away).
     await first.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(450);
+    await settle(page);
     const box = await first.boundingBox();
     if (!box) throw new Error("ANSI block has no box");
     const pad = 16;
@@ -103,7 +104,7 @@ for (const mode of ["light", "dark"] as const) {
     await long.hover();
     await long.getByRole("button", { name: "Do not wrap lines" }).click();
     await assistant.hover();
-    await page.waitForTimeout(450);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug201-ergonomics-${mode}.png`) });
     expect(errors).toEqual([]);
   });

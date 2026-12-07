@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-122: the quick "New session" button on a sidebar workspace row opens a draft locked to that workspace,
 // makes no RPC, and is disabled with the reason while the workspace has no source folder.
@@ -98,7 +99,7 @@ for (const mode of ["light", "dark"] as const) {
 
     await quick(page, "fugue").hover();
     await expect(tip(page)).toContainText("New session in fugue");
-    await page.waitForTimeout(250);
+    await settle(page);
     await shot(page, row, `fug122-row-tooltip-${mode}`);
 
     await open(page, mode, "&scenario=rootless");
@@ -106,7 +107,7 @@ for (const mode of ["light", "dark"] as const) {
     await disabledRow.hover();
     await quick(page, "base-doc").hover();
     await expect(tip(page)).toContainText("no source folder");
-    await page.waitForTimeout(250);
+    await settle(page);
     await shot(page, disabledRow, `fug122-row-disabled-tooltip-${mode}`, 440);
   });
 }

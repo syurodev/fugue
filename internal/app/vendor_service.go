@@ -429,8 +429,6 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 func (s *VendorService) runForView(ctx context.Context, commandID string, canonical []string, limit time.Duration,
 	fn func(context.Context) (VendorSessionView, error),
 ) (VendorSessionView, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	view, done, err := s.ops.run(ctx, commandID, canonical, limit, fn)
 	if err != nil {
 		return VendorSessionView{}, err

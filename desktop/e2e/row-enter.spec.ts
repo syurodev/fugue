@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-180: rows that arrive live enter one by one (fade and rise, 60 ms apart, at most 6 waiting). History
 // never animates. Goldens are taken after the animation ends and are identical to the reduced-motion render.
@@ -77,6 +78,7 @@ async function feed(page: Page, count: number): Promise<void> {
 
 test("history and the first page never animate", async ({ page }) => {
   await open(page, "transcript", "light");
+  // Stays: the test proves nothing animates, so it must wait out the longest enter before it looks.
   await page.waitForTimeout(600);
   expect(await started(page)).toEqual([]);
   expect(await page.locator("[data-enter]").count()).toBe(0);
@@ -103,7 +105,7 @@ test("rows that arrive together start 60 ms apart and at most 6 wait", async ({ 
   await open(page, "live-queued", "light");
   await feed(page, 10);
   await expect.poll(async () => (await started(page)).length, { timeout: 5000 }).toBeGreaterThanOrEqual(7);
-  await page.waitForTimeout(800);
+  await settle(page);
   const all = await started(page);
   // The first 7 rows get delays 0, 60, ..., 360; the rest show at once. Rows may arrive in several
   // batches, so the delays are only bounded and strictly ordered.
@@ -128,7 +130,7 @@ for (const mode of ["light", "dark"] as const) {
     await feed(page, 5);
     await expect.poll(async () => (await started(page)).length).toBeGreaterThanOrEqual(3);
     await expect.poll(() => page.locator("[data-enter]").count()).toBe(0);
-    await page.waitForTimeout(450);
+    await settle(page);
     const golden = path.join(SHOTS_DIR, `fug180-row-enter-${mode}.png`);
     await page.screenshot({ path: golden });
     // The Latest button's running dot and the shimmer of a running title (FUG-206) move on their own clock: mask them, compare the rest of the transcript.
@@ -148,7 +150,7 @@ for (const mode of ["light", "dark"] as const) {
       await expect(reduced.getByRole("log", { name: "Session transcript" })).toBeVisible();
       await feed(reduced, 5);
       expect(await reduced.locator("[data-enter]").count()).toBe(0);
-      await reduced.waitForTimeout(450);
+      await settle(reduced);
       await reduced.screenshot({ path: testInfo.outputPath(`fug180-row-enter-${mode}-reduced.png`) });
       const plain = await compare(reduced);
       expect(plain.equals(animated)).toBe(true);

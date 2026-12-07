@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-216: one workspace with 3 open and 25 closed sessions (one closed by vendor_exit). Open sessions are always
 // listed, closed ones fold under `Closed · N`, the fold pages in 10 at a time, a filter ignores the folds, and the
@@ -34,7 +35,7 @@ async function open(page: Page, mode: string): Promise<void> {
 
 /** The sidebar alone, with the motion of the fold finished. */
 async function shot(page: Page, name: string): Promise<void> {
-  await page.waitForTimeout(400);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `fug216-${name}.png`);
   await sidebar(page).screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(1_000);

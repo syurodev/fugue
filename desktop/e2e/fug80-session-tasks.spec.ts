@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { expandWorkGroup } from "./expandWork";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-80: the session header's task dropdown (C1) and the task card in the transcript (C2).
 // TH-E08 golden shots (light and dark, ui100 and ui125) and TH-E10 dropdown keyboard.
@@ -39,7 +40,7 @@ async function settled(page: Page) {
     const doc = (globalThis as unknown as { document: { querySelector: (s: string) => unknown } }).document;
     return doc.querySelector("[data-starting-style]") === null && doc.querySelector("[data-ending-style]") === null;
   });
-  await page.waitForTimeout(250);
+  await settle(page);
 }
 
 async function shot(page: Page, name: string) {

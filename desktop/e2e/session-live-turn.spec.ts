@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-167: hook rows and the live head of a running turn, with golden shots in light and dark.
 
@@ -37,7 +38,7 @@ async function open(page: Page, scenario: string, mode: string): Promise<void> {
 
 const shot = async (page: Page, name: string) => {
   // Rows open and close with a height transition and the list measures them as they change: shoot once it settles.
-  await page.waitForTimeout(450);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);
