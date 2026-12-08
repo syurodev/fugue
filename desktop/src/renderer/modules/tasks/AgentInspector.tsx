@@ -12,6 +12,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
+  WriteScopeChips,
 } from "../../../kit";
 import {
   canFollowUp,
@@ -191,7 +192,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript, onSelec
               </>
             ) : null}
           </div>
-          <Field name="Write scope" value={node.writeScope.length > 0 ? node.writeScope.join(", ") : "None"} />
+          {node.writeScope.length > 0 ? <WriteScopeChips paths={node.writeScope} stacked /> : <Field name="Write scope" value="None" />}
           <Field name="Depends on" value={node.dependsOn.length > 0 ? node.dependsOn.join(", ") : "None"} />
           {node.accountId ? <Field name="Account" value={node.accountId} /> : null}
           {node.failureCode ? <Field name="Failure" value={failureCodeText(node.failureCode)} /> : null}
