@@ -130,6 +130,11 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 		Store: vs, Sessions: vendorTaskSessions{svc: hp.rt.vendors}, Interactions: hp.rt.interactions,
 		TeamsConfig: teamsCfg, Vault: v, Clock: deps.Clock, IDs: deps.IDs, Wake: hp.rt.teamWake,
 		OnTeamResume: func(teamID string) { hp.dispatchTeamAsync(teamID) },
+		OnTeamSettled: func(ctx context.Context, teamID string) {
+			if hp.rt.teamTasks != nil {
+				hp.rt.teamTasks.maybeTriggerFinalReview(ctx, teamID)
+			}
+		},
 	})
 	if hp.rt.interactions != nil {
 		hp.rt.interactions.SetTeamDeadlineResolver(hp.rt.teamBudgets)

@@ -52,6 +52,7 @@ type teamDeadlineEventPayload struct {
 	DeadlineMs    int64  `json:"deadline_ms"`
 	ExtendSeconds int    `json:"extend_seconds,omitempty"`
 	DecidedBy     string `json:"decided_by,omitempty"`
+	Decision      string `json:"decision,omitempty"`
 }
 
 type teamTaskKey struct{ teamID, taskID string }
@@ -80,6 +81,9 @@ type teamBudgetsDeps struct {
 	IDs          ids.Generator
 	Wake         *teamWake
 	OnTeamResume func(teamID string)
+	// OnTeamSettled runs after a deadline decision cancelled the queued tasks,
+	// so a team left with none queued or running moves to its next step.
+	OnTeamSettled func(ctx context.Context, teamID string)
 }
 
 type teamBudgets struct {

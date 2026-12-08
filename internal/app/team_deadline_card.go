@@ -87,7 +87,7 @@ func (b *teamBudgets) ensureTeamDeadlineCard(_ context.Context, rec *vendorstore
 			Body: fmt.Sprintf("team: %s\ngeneration: %d\nrunning tasks: %d (kept running)\nqueued tasks paused: %d", rec.TeamID, gen, running, queued),
 			Questions: []interaction.Question{{
 				ID: teamDeadlineQuestionID, Header: "team deadline",
-				Question: "The team deadline has expired. New task dispatches are paused while running tasks continue. How should the team proceed?",
+				Question: "The team deadline has expired. New task dispatches are paused while running tasks continue. Cancel also cancels the queued tasks. How should the team proceed?",
 				Options: []interaction.Option{
 					{ID: teamDeadlineOptionExtend, Label: "Extend deadline", Description: "Extend the team deadline and resume queued task dispatches"},
 					{ID: teamDeadlineOptionCancel, Label: "Cancel queued tasks", Description: "Cancel remaining queued tasks while letting running tasks finish"},
@@ -112,16 +112,11 @@ func signedGeneration(u uint64) int64 {
 
 func (b *teamBudgets) validateTeamDeadlineAnswer(ctx context.Context, ticket *interaction.Ticket, decision *interaction.Decision) error {
 	option, text, err := decisionAnswerOf(teamDeadlineQuestionID, decision)
-	if err != nil || option == "" {
+	if err != nil {
 		return err
 	}
-	if option != teamDeadlineOptionExtend && option != teamDeadlineOptionCancel {
-		return errcode.New(errcode.InvalidArgument, "the team deadline decision option was not offered")
-	}
-	if option == teamDeadlineOptionExtend && strings.TrimSpace(text) != "" {
-		if sec, parseErr := strconv.Atoi(strings.TrimSpace(text)); parseErr != nil || sec <= 0 || sec > teams.MaxTeamBudgetDurationSeconds {
-			return errcode.New(errcode.InvalidArgument, "custom extension seconds must be a positive integer within the team budget ceiling")
-		}
+	if err = validateTeamDeadlineOption(option, text); err != nil {
+		return err
 	}
 	rec, _, err := b.deps.Store.TeamSnapshot(ctx, ticket.Binding.InvocationID)
 	if err != nil {
@@ -130,9 +125,22 @@ func (b *teamBudgets) validateTeamDeadlineAnswer(ctx context.Context, ticket *in
 	return b.verifyDeadlineGeneration(ctx, &rec, signedGeneration(ticket.Binding.CheckGeneration))
 }
 
+func validateTeamDeadlineOption(option, text string) error {
+	// An empty option is the card's Cancel button, which means cancel queued.
+	if option != "" && option != teamDeadlineOptionExtend && option != teamDeadlineOptionCancel {
+		return errcode.New(errcode.InvalidArgument, "the team deadline decision option was not offered")
+	}
+	if option == teamDeadlineOptionExtend && strings.TrimSpace(text) != "" {
+		if sec, parseErr := strconv.Atoi(strings.TrimSpace(text)); parseErr != nil || sec <= 0 || sec > teams.MaxTeamBudgetDurationSeconds {
+			return errcode.New(errcode.InvalidArgument, "custom extension seconds must be a positive integer within the team budget ceiling")
+		}
+	}
+	return nil
+}
+
 func (b *teamBudgets) applyTeamDeadlineAnswer(ctx context.Context, ticket *interaction.Ticket, decision *interaction.Decision) error {
 	option, text, err := decisionAnswerOf(teamDeadlineQuestionID, decision)
-	if err != nil || option == "" {
+	if err != nil {
 		return err
 	}
 	teamID, gen := ticket.Binding.InvocationID, signedGeneration(ticket.Binding.CheckGeneration)
@@ -189,7 +197,34 @@ func (b *teamBudgets) applyTeamDeadlineCancelQueued(ctx context.Context, teamID 
 			}
 		}
 	}
-	return nil
+	return b.endTeamDeadlineWait(ctx, teamID, gen)
+}
+
+// endTeamDeadlineWait clears waiting(team_deadline) the way Extend does, so
+// reconcile never raises the card again for this generation. It arms no timer:
+// the deadline stays fired and running tasks finish.
+func (b *teamBudgets) endTeamDeadlineWait(ctx context.Context, teamID string, gen int64) error {
+	err := b.appendTeamEventWithRetry(ctx, teamID, func(rec *vendorstore.TeamRecord, _ []vendorstore.TaskRecord) (*vendorstore.AppendTeamEventInput, error) {
+		if err := b.verifyDeadlineGeneration(ctx, rec, gen); err != nil {
+			return nil, err
+		}
+		evID, idErr := b.deps.IDs.NewID()
+		if idErr != nil {
+			return nil, errcode.Wrap(errcode.Internal, "generate team deadline decision event ID", idErr)
+		}
+		payload, pErr := json.Marshal(teamDeadlineEventPayload{Generation: gen, DecidedBy: decidedByUser, Decision: teamDeadlineOptionCancel})
+		if pErr != nil {
+			return nil, errcode.Wrap(errcode.Internal, "marshal team deadline decision payload", pErr)
+		}
+		return &vendorstore.AppendTeamEventInput{EventID: evID, EventType: vendorstore.EventTeamDeadlineExtended, ProtectedPayload: payload}, nil
+	})
+	if err == nil {
+		b.Notify()
+		if b.deps.OnTeamSettled != nil {
+			b.deps.OnTeamSettled(ctx, teamID)
+		}
+	}
+	return err
 }
 
 func (b *teamBudgets) cancelOneQueuedTask(ctx context.Context, teamID, targetID string, gen int64) error {
