@@ -4,7 +4,7 @@ import { cn, InputGroupButton } from "../../../../kit";
 export interface ChipButtonProps extends Omit<ComponentProps<typeof InputGroupButton>, "children" | "size" | "variant"> {
   readonly icon?: ReactNode;
   readonly prefix?: string;
-  readonly label: string;
+  readonly label: ReactNode;
   readonly suffix?: string;
   readonly trailing?: ReactNode;
   /** The warning tone of an auto-approving mode. */

@@ -116,6 +116,9 @@ export interface PreviewHost {
   readonly sessions: () => readonly VendorSession[];
   /** A session appears: ListSessions lists it and `vendor-sessions` reports it. */
   addSession(session: MessageInitShape<typeof VendorSessionSchema>): void;
+  /** The context window the next GetContextUsage answers, as a share of 200k; and how many reads the host has answered. */
+  setContextPercent(percent: number): void;
+  readonly contextReads: () => number;
   /** A session's state changes (`running`, `awaiting_approval`, ...). */
   setSessionState(sessionId: string, state: string): void;
   /** A session is gone: ListSessions stops listing it and the topic answers with a fresh snapshot. */
@@ -159,6 +162,8 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
   const channels = new Map<string, Set<Channel>>();
   let starts = 0;
   let commandCalls = 0;
+  let contextPercentNow = 42;
+  let contextUsageReads = 0;
   const sessions: VendorSession[] = scenario.sessions.map((s) => create(VendorSessionSchema, s as never));
   let sessionSeq = 1;
   const publish = (topic: string, message: SubscribeResponse) => {
@@ -385,12 +390,13 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
             return create(SetSessionModelResponseSchema, {});
           },
           getContextUsage: (req) => {
+            contextUsageReads++;
             const sess = sessions.find((s) => s.sessionId === req.sessionId);
             return create(GetContextUsageResponseSchema, {
               model: sess?.model || "claude-sonnet-4-6",
-              usedTokens: 84000n,
+              usedTokens: BigInt(contextPercentNow * 2000),
               windowTokens: 200000n,
-              percentage: 42,
+              percentage: contextPercentNow,
               categories: [
                 { name: "System prompt", tokens: 12000n, deferred: false },
                 { name: "Messages", tokens: 48000n, deferred: false },
@@ -503,6 +509,10 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
       sessions.push(session);
       publish("vendor-sessions", sessionEvent("vendor_session.created", session));
     },
+    setContextPercent(percent) {
+      contextPercentNow = percent;
+    },
+    contextReads: () => contextUsageReads,
     setSessionState(sessionId, state) {
       const session = sessions.find((s) => s.sessionId === sessionId);
       if (!session) return;

@@ -1,3 +1,4 @@
+export { AnimatedNumber, type AnimatedNumberProps } from "./AnimatedNumber";
 export { ApprovalCard, type ApprovalCardProps, ApprovalFullInput, type ApprovalRisk } from "./ApprovalCard";
 export { type ApprovalDetailRow, ApprovalDetailView, parseApprovalDetail } from "./ApprovalDetail";
 export { AppShell, type AppShellProps } from "./AppShell";

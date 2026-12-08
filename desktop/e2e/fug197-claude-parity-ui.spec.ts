@@ -88,16 +88,17 @@ for (const mode of ["light", "dark"] as const) {
 
     // 4. Context window usage pill & popover with segmented Progress bar & categories.
     const ctxPill = page.locator('[data-part="context-usage-pill"]');
-    await expect(ctxPill).toContainText("42%");
+    // The numbers roll (FUG-226), so their digit stacks are not one readable string: read the pill label and title.
+    await expect(ctxPill).toHaveAttribute("aria-label", "Context usage 42%");
     await ctxPill.click();
     const ctxPopover = page.locator('[data-part="context-usage-popover"]');
     await expect(ctxPopover).toBeVisible();
     await expect(ctxPopover.getByText("Context window")).toBeVisible();
-    await expect(ctxPopover.getByText("84k / 200k tokens")).toBeVisible();
+    await expect(ctxPill).toHaveAttribute("title", "Context window: 84,000 / 200,000 tokens (42%)");
     await expect(ctxPopover.getByText("System prompt")).toBeVisible();
     await expect(ctxPopover.getByText("MCP tools")).toBeVisible();
     await expect(ctxPopover.getByText("deferred")).toBeVisible();
-    await expect(ctxPopover.getByText("Auto-compact at 160k")).toBeVisible();
+    await expect(ctxPopover.getByText("Auto-compact at")).toBeVisible();
 
     await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug197-claude-parity-${mode}.png`) });
