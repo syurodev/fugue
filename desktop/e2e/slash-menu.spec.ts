@@ -88,8 +88,8 @@ for (const mode of ["light", "dark"] as const) {
     await page.keyboard.press("Tab");
     await expect(input).toHaveValue("/swarm ");
 
-    // Text that is not a bare command at the start opens nothing.
-    await input.fill("explain /com");
+    // A / inside a word opens nothing (FUG-240 opens the menu for a / after whitespace).
+    await input.fill("explain src/com");
     await expect(menu).toHaveCount(0);
 
     // The list is read for the session and kept: opening and closing the menu asks the host again for nothing.

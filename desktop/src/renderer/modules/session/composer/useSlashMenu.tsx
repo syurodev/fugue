@@ -2,12 +2,16 @@ import { type KeyboardEvent, type ReactNode, useCallback, useId, useState } from
 import type { PromptComposerProps } from "../../../../kit";
 import type { SessionCommandsVM } from "../../../data";
 import { CommandMenu } from "./CommandMenu";
-import { buildMenu, firstEnabled, flatItems, menuKeyAction, moveActive, type NavKey, pickedText, slashQuery } from "./commandMenuModel";
+import { buildMenu, firstEnabled, flatItems, menuKeyAction, moveActive, type NavKey, pickedEdit, type SlashToken } from "./commandMenuModel";
 
 const NO_MENU = { note: "", groups: [], show: false };
 
 export interface SlashMenuInput {
   readonly text: string;
+  /** The slash word at the caret (`slashToken(text, caret)`); undefined opens no menu. */
+  readonly token: SlashToken | undefined;
+  /** Moves the caret after a pick (`usePromptCaret().place`). */
+  readonly placeCaret: (at: number) => void;
   readonly setText: (text: string) => void;
   /** The command list for this pane; undefined shows no menu. */
   readonly commands: SessionCommandsVM | undefined;
@@ -27,30 +31,34 @@ export interface SlashMenu {
 }
 
 /**
- * The slash menu of a composer: it opens while the prompt is a bare `/name`, takes the arrows, Home, End,
- * Enter, Tab and Escape while open, and only ever fills the prompt. It takes no key and stays closed while an
- * IME composes. A menu closed with Escape stays closed until the text changes.
+ * The slash menu of a composer: it opens for the `/word` at the caret (at the start of the prompt or after
+ * whitespace), takes the arrows, Home, End, Enter, Tab and Escape while open, and only ever fills the prompt:
+ * a pick replaces that word and keeps the rest. It takes no key and stays closed while an IME composes. A menu
+ * closed with Escape stays closed until the text or the caret word changes.
  */
-export function useSlashMenu({ text, setText, commands, draft, disabled = false }: SlashMenuInput): SlashMenu {
+export function useSlashMenu({ text, token, placeCaret, setText, commands, draft, disabled = false }: SlashMenuInput): SlashMenu {
   const id = useId();
   const [composing, setComposing] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<string | undefined>();
+  const wordKey = token ? `${token.start}:${text}` : undefined;
   const [activeKey, setActiveKey] = useState<string | undefined>();
 
-  // Escape holds only for the text it closed; any other text forgets it (React's adjust-state-while-rendering pattern).
-  if (dismissedAt !== undefined && dismissedAt !== text) setDismissedAt(undefined);
+  // Escape holds only for the word and text it closed; any other text, or a caret in another word, forgets it (React's adjust-state-while-rendering pattern).
+  if (dismissedAt !== undefined && dismissedAt !== wordKey) setDismissedAt(undefined);
 
-  const query = slashQuery(text);
-  const { note, groups, show } = query === undefined || disabled ? NO_MENU : buildMenu(commands, query, { draft });
+  const { note, groups, show } = token === undefined || disabled ? NO_MENU : buildMenu(commands, token.query, { draft, midPrompt: !token.atStart });
   const items = flatItems(groups);
-  const open = !composing && show && dismissedAt !== text;
+  const open = !composing && show && dismissedAt !== wordKey;
   const found = items.findIndex((item) => item.key === activeKey && !item.disabled);
   const active = found >= 0 ? found : firstEnabled(items);
   const optionId = useCallback((key: string) => `${id}-${key}`, [id]);
 
   const pick = (index: number) => {
     const item = items[index];
-    if (item && !item.disabled) setText(pickedText(item));
+    if (!item || item.disabled || !token) return;
+    const edit = pickedEdit(text, token, item);
+    setText(edit.text);
+    placeCaret(edit.caret);
   };
 
   const onTextKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -71,7 +79,7 @@ export function useSlashMenu({ text, setText, commands, draft, disabled = false 
       pick(active);
     } else if (action === "close") {
       event.preventDefault();
-      setDismissedAt(text);
+      setDismissedAt(wordKey);
     }
   };
 

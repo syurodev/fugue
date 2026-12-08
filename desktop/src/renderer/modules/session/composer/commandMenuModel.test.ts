@@ -8,9 +8,9 @@ import {
   moveActive,
   NOTE_FROM_LAST_SESSION,
   NOTE_NO_LIST,
-  pickedText,
+  pickedEdit,
   rankNames,
-  slashQuery,
+  slashToken,
 } from "./commandMenuModel";
 
 const LIST: SessionCommandsVM = {
@@ -22,17 +22,51 @@ const LIST: SessionCommandsVM = {
   ],
 };
 
-describe("slashQuery", () => {
-  it("opens only for a prompt that is a bare command name", () => {
-    expect(slashQuery("/")).toBe("");
-    expect(slashQuery("/com")).toBe("com");
-    expect(slashQuery("hello /com")).toBeUndefined();
-    expect(slashQuery(" /com")).toBeUndefined();
-    expect(slashQuery("")).toBeUndefined();
+/** The token for a caret written as `|` inside the text. */
+const at = (marked: string) => {
+  const caret = marked.indexOf("|");
+  return slashToken(marked.replace("|", ""), caret);
+};
+
+describe("slashToken", () => {
+  it("opens at the start of the prompt, with the text up to the caret as the query", () => {
+    expect(at("/|")).toEqual({ start: 0, end: 1, query: "", atStart: true });
+    expect(at("/com|")).toEqual({ start: 0, end: 4, query: "com", atStart: true });
   });
-  it("closes once the command has an argument or a trailing space", () => {
-    expect(slashQuery("/compact ")).toBeUndefined();
-    expect(slashQuery("/review src\nmore")).toBeUndefined();
+  it("opens after a space, a tab or a newline, and is not at the start", () => {
+    expect(at("hello /com|")).toEqual({ start: 6, end: 10, query: "com", atStart: false });
+    expect(at("hello\t/c|")).toMatchObject({ start: 6, query: "c", atStart: false });
+    expect(at("line one\n/|")).toEqual({ start: 9, end: 10, query: "", atStart: false });
+    expect(at(" /c|")).toMatchObject({ start: 1, atStart: false });
+  });
+  it("opens after another command", () => {
+    expect(at("/code-review /|")).toEqual({ start: 13, end: 14, query: "", atStart: false });
+    expect(at("/a /b|")).toEqual({ start: 3, end: 5, query: "b", atStart: false });
+  });
+  it("closes once the caret is past a trailing space, and for an empty prompt", () => {
+    expect(at("/compact |")).toBeUndefined();
+    expect(at("|")).toBeUndefined();
+    expect(at("hello |")).toBeUndefined();
+  });
+  it("opens nothing for a / inside a word: a path, a URL, a fraction", () => {
+    expect(at("see src/|")).toBeUndefined();
+    expect(at("src/fo|o")).toBeUndefined();
+    expect(at("open https://|")).toBeUndefined();
+    expect(at("take 1/|2")).toBeUndefined();
+    expect(at("a/b /|")).toMatchObject({ start: 4 });
+  });
+  it("opens nothing for an absolute path, whose query would hold a second /", () => {
+    expect(at("cat /usr/bi|n")).toBeUndefined();
+  });
+  it("reads the word around a caret in its middle: the query stops at the caret and the word runs on", () => {
+    expect(at("/com|pact more")).toEqual({ start: 0, end: 8, query: "com", atStart: true });
+    expect(at("a /re|view b")).toEqual({ start: 2, end: 9, query: "re", atStart: false });
+  });
+  it("needs the caret past the slash, and a collapsed caret inside the text", () => {
+    expect(at("|/com")).toBeUndefined();
+    expect(slashToken("/com", undefined)).toBeUndefined();
+    expect(slashToken("/com", 9)).toBeUndefined();
+    expect(slashToken("/com", -1)).toBeUndefined();
   });
 });
 
@@ -68,6 +102,18 @@ describe("buildMenu", () => {
       ["fugue:account", false, ""],
     ]);
   });
+  it("disables a host command that is not at the start of the prompt, with the reason", () => {
+    const fugue = buildMenu(LIST, "fugue:", { draft: false, midPrompt: true }).groups.find((g) => g.id === "fugue");
+    expect(fugue?.items.map((i) => [i.name, i.disabled, i.reason])).toEqual([
+      ["fugue:team", true, "Only at the start of the prompt"],
+      ["fugue:account", true, "Only at the start of the prompt"],
+    ]);
+    expect(buildMenu(LIST, "com", { draft: false, midPrompt: true }).groups[0]?.items.every((i) => !i.disabled)).toBe(true);
+  });
+  it("keeps the draft reason in a draft pane mid-prompt", () => {
+    const fugue = buildMenu(LIST, "fugue:", { draft: true, midPrompt: true }).groups.find((g) => g.id === "fugue");
+    expect(fugue?.items.every((i) => i.reason === "Needs a running session")).toBe(true);
+  });
   it("disables every fugue command in a draft pane", () => {
     const fugue = buildMenu(LIST, "fugue:", { draft: true }).groups.find((g) => g.id === "fugue");
     expect(fugue?.items.every((i) => i.disabled && i.reason === "Needs a running session")).toBe(true);
@@ -95,9 +141,29 @@ describe("buildMenu", () => {
   });
 });
 
-describe("pickedText", () => {
-  it("makes the command the whole prompt, with a space for arguments", () => {
-    expect(pickedText({ name: "compact" })).toBe("/compact ");
+describe("pickedEdit", () => {
+  const pick = (marked: string, name: string) => {
+    const token = at(marked);
+    if (!token) throw new Error("no token");
+    return pickedEdit(marked.replace("|", ""), token, { name });
+  };
+  it("makes a lone command the whole prompt, with a space for arguments and the caret after it", () => {
+    expect(pick("/co|", "compact")).toEqual({ text: "/compact ", caret: 9 });
+  });
+  it("replaces only the caret word and keeps the text before and after", () => {
+    expect(pick("explain /co| the diff", "compact")).toEqual({ text: "explain /compact the diff", caret: 17 });
+    expect(pick("first line\n/re|\nlast line", "review")).toEqual({ text: "first line\n/review \nlast line", caret: 19 });
+  });
+  it("replaces the whole word when the caret is in its middle", () => {
+    expect(pick("/co|mpact rest", "init")).toEqual({ text: "/init rest", caret: 6 });
+  });
+  it("keeps an earlier command and puts the pick after it", () => {
+    expect(pick("/code-review /|", "swarm")).toEqual({ text: "/code-review /swarm ", caret: 20 });
+  });
+  it("does not double a space that already follows the word", () => {
+    const edit = pick("a /c| b", "compact");
+    expect(edit).toEqual({ text: "a /compact b", caret: 11 });
+    expect(edit.text.charAt(edit.caret - 1)).toBe(" ");
   });
 });
 
