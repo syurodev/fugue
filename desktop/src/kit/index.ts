@@ -148,3 +148,4 @@ export {
   type VirtualListLayout,
   type VirtualListProps,
 } from "./VirtualList";
+export { WriteScopeChips } from "./WriteScopeChips";

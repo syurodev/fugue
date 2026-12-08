@@ -15,6 +15,8 @@ export interface BadgeProps {
   icon?: ReactNode;
   code?: boolean;
   busy?: boolean;
+  /** Native tooltip, for a chip whose text is shortened. */
+  title?: string;
   className?: string;
 }
 
@@ -45,7 +47,7 @@ function envToneClass(env?: string): string {
 /**
  * Non-interactive pill tag/badge (§6.4) using mode-matched >=4.5:1 soft tones.
  */
-export function Badge({ children, variant = "neutral", status = "info", hue = "blue", env, icon, code = false, busy = false, className }: BadgeProps) {
+export function Badge({ children, variant = "neutral", status = "info", hue = "blue", env, icon, code = false, busy = false, title, className }: BadgeProps) {
   let toneClass = "bg-fill-soft text-fg";
   if (variant === "status") toneClass = STATUS_CLASSES[status];
   else if (variant === "hue") toneClass = HUE_CLASSES[hue];
@@ -53,6 +55,7 @@ export function Badge({ children, variant = "neutral", status = "info", hue = "b
 
   return (
     <span
+      title={title}
       className={cn(
         "inline-flex items-center gap-xs rounded-full select-none whitespace-nowrap",
         code ? "px-md py-xxs font-mono text-code-small" : "px-md py-xxs text-small",
@@ -61,7 +64,7 @@ export function Badge({ children, variant = "neutral", status = "info", hue = "b
       )}
     >
       {busy ? <Spinner size="xs" /> : icon ? <span className="inline-flex shrink-0 items-center">{icon}</span> : null}
-      <span>{children}</span>
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }

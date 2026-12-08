@@ -50,7 +50,16 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "proposal-workitems" | "proposal-repos" | "proposal-effort" | "proposal-model-effort" | "board" | "followup" | "controls";
+type TeamScene =
+  | "proposal"
+  | "proposal-workitems"
+  | "proposal-repos"
+  | "proposal-scope"
+  | "proposal-effort"
+  | "proposal-model-effort"
+  | "board"
+  | "followup"
+  | "controls";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -80,6 +89,7 @@ const sceneParam = (): TeamScene => {
     scene === "controls" ||
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
+    scene === "proposal-scope" ||
     scene === "proposal-effort" ||
     scene === "proposal-model-effort"
   )
@@ -159,6 +169,30 @@ function proposedReposView() {
         workItem: t.catalogRole === "backend" ? create(TeamWorkItemSchema, { key: "FSAP-211", kind: WorkItemKind.JIRA, unresolvable: true }) : t.workItem,
       }),
     ),
+  });
+}
+
+const SCOPE_PACKAGES = ["gateway", "policy", "routing", "upstream", "plugins"];
+const SCOPE_FILES = [
+  "ApiPolicyLookupService",
+  "GatewayRouteSyncCoordinator",
+  "UpstreamAuthCredentialResolver",
+  "PluginSettingsOverrideRepository",
+  "ExposurePublishingJobScheduler",
+];
+
+/** 25 Java-style paths of 90+ characters, so the write scope overflows an unguarded card (FUG-227). */
+const LONG_SCOPE = Array.from(
+  { length: 25 },
+  (_, i) => `core/src/main/java/com/finx/fsapconfig/core/${SCOPE_PACKAGES[i % 5]}/${SCOPE_FILES[Math.floor(i / 5)]}${i % 5 === 0 ? "" : i % 5}.java`,
+);
+
+/** A proposal whose backend task writes to 25 long paths (FUG-227). */
+function proposedScopeView() {
+  const base = proposedView();
+  return create(TeamViewSchema, {
+    ...base,
+    tasks: base.tasks.map((t) => create(TaskNodeSchema, { ...t, writeScope: t.catalogRole === "backend" ? LONG_SCOPE : t.writeScope })),
   });
 }
 
@@ -601,7 +635,12 @@ const PREVIEW_WORK_ITEMS = [
 
 function previewFrameData(scene: TeamScene): FrameData {
   const pane =
-    scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort" || scene === "proposal-model-effort"
+    scene === "proposal" ||
+    scene === "proposal-workitems" ||
+    scene === "proposal-repos" ||
+    scene === "proposal-scope" ||
+    scene === "proposal-effort" ||
+    scene === "proposal-model-effort"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
       : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
   return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
@@ -613,23 +652,30 @@ export function TeamPreview() {
 
   const { hostData, manager } = useMemo(() => {
     const isProposal =
-      scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort" || scene === "proposal-model-effort";
+      scene === "proposal" ||
+      scene === "proposal-workitems" ||
+      scene === "proposal-repos" ||
+      scene === "proposal-scope" ||
+      scene === "proposal-effort" ||
+      scene === "proposal-model-effort";
     const view =
       scene === "proposal"
         ? proposedView()
         : scene === "proposal-workitems"
           ? proposedWorkItemsView()
-          : scene === "proposal-repos"
-            ? proposedReposView()
-            : scene === "proposal-effort"
-              ? proposedEffortView()
-              : scene === "proposal-model-effort"
-                ? proposedModelEffortView()
-                : scene === "followup"
-                  ? followUpView()
-                  : scene === "controls"
-                    ? controlsView()
-                    : boardView();
+          : scene === "proposal-scope"
+            ? proposedScopeView()
+            : scene === "proposal-repos"
+              ? proposedReposView()
+              : scene === "proposal-effort"
+                ? proposedEffortView()
+                : scene === "proposal-model-effort"
+                  ? proposedModelEffortView()
+                  : scene === "followup"
+                    ? followUpView()
+                    : scene === "controls"
+                      ? controlsView()
+                      : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
