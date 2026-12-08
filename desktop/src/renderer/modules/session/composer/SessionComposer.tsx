@@ -23,7 +23,9 @@ import {
 } from "../../../data";
 import { isStopped, lockedComposerText } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
-import { useDraftText } from "../viewStore";
+import { backgroundAgents } from "../transcript/subagentModel";
+import { useDraftText, useViewStore } from "../viewStore";
+import { BackgroundAgentsIndicator } from "./BackgroundAgentsIndicator";
 import { ContextUsagePill } from "./ContextUsagePill";
 import { slashQuery } from "./commandMenuModel";
 import { permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
@@ -51,6 +53,10 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const [text, setText] = useDraftText(sessionId);
   const [history, setHistory] = useState(NO_HISTORY);
   const prompts = useMemo(() => transcript.items.filter((i) => i.kind === "user_message").map((i) => i.view.text), [transcript.items]);
+
+  const agents = useMemo(() => backgroundAgents(transcript.items), [transcript.items]);
+  const requestJump = useViewStore((s) => s.requestJump);
+  const agentCount = Math.max(agents.length, session?.backgroundAgents ?? 0);
 
   const state = session?.state ?? transcript.sessionState;
   const closed = isStopped(state);
@@ -93,6 +99,15 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       disabled={closed}
       error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
+      statusSlot={
+        <BackgroundAgentsIndicator
+          count={agentCount}
+          onShow={() => {
+            const first = agents[0];
+            if (first) requestJump(sessionId, first.id);
+          }}
+        />
+      }
       menuSlot={slash.menuSlot}
       textAria={slash.textAria}
       onComposingChange={slash.onComposingChange}

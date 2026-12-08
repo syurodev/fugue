@@ -51,6 +51,8 @@ func (n *Normalizer) normalizeSessionSystem(line []byte, env *envelope) Observat
 	switch env.Subtype {
 	case "api_retry":
 		return n.normalizeAPIRetry(line, env)
+	case "task_started", "task_progress", "task_notification":
+		return n.normalizeTaskFrame(line, env)
 	case "commands_changed":
 		return n.normalizeCommandsChanged(line, env)
 	case systemSubtypeTitleSet:
@@ -187,7 +189,7 @@ func (n *Normalizer) normalizeResult(line []byte, env *envelope) Observation {
 	// A hook that never answered before the turn ended still ran: it becomes an
 	// "unknown" item ahead of the usage item. The turn's live activity ends too.
 	records := append(n.abandonedHooks(), item)
-	n.activity = vendor.Activity{}
+	n.resetActivity()
 	n.finalizeTurnResult(currentTurn)
 	return Observation{Records: records, TurnEnd: end}
 }

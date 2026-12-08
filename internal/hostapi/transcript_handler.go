@@ -128,7 +128,7 @@ func protoTranscriptMetadata(metadata *app.TranscriptMetadata) *transcriptv1.Tra
 		ContentTruncated: metadata.ContentTruncated, RawTruncated: metadata.RawTruncated,
 		OriginalContentBytes: metadata.OriginalContentBytes, OriginalRawBytes: metadata.OriginalRawBytes,
 		FilesAdded: metadata.FilesAdded, FilesModified: metadata.FilesModified, FilesDeleted: metadata.FilesDeleted,
-		FilesRenamed: metadata.FilesRenamed, Overlapped: metadata.Overlapped,
+		FilesRenamed: metadata.FilesRenamed, Overlapped: metadata.Overlapped, Background: metadata.Background,
 	}
 }
 

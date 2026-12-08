@@ -99,6 +99,10 @@ describe("FUG-197 mappers", () => {
     expect(vm.subagentEvents).toBe(7);
   });
 
+  it("maps the count of background agents on VendorSession", () => {
+    expect(vendorSessionFromProto(create(VendorSessionSchema, { sessionId: "s1", backgroundAgents: 2 })).backgroundAgents).toBe(2);
+  });
+
   it("maps context usage and categories", () => {
     const vm = contextUsageFromProto(
       create(GetContextUsageResponseSchema, {

@@ -23,6 +23,8 @@ export interface PromptComposerProps {
   error?: string;
   /** A neutral note above the input (an effort reset by a model change); cleared by the owner. */
   notice?: string;
+  /** A live status above the input (subagents running in the background); unlike a note it is a control the owner keeps up to date. */
+  statusSlot?: ReactNode;
   streaming?: boolean;
   /** The first send is starting a session: the send button shows a spinner. */
   sending?: boolean;
@@ -66,6 +68,7 @@ export function PromptComposer({
   placeholder = "Ask Fugue to inspect, edit, or run a task...",
   error,
   notice,
+  statusSlot,
   streaming = false,
   sending = false,
   autoFocus = false,
@@ -104,6 +107,7 @@ export function PromptComposer({
       {menuSlot}
       {error ? <Banner kind="danger" message={error} /> : null}
       {notice && !error ? <Banner kind="info" message={notice} /> : null}
+      {statusSlot}
 
       {/* The recipe fades a group that holds any disabled control; an empty prompt only disables Send, which must not fade the card. */}
       <InputGroup

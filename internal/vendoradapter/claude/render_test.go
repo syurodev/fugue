@@ -13,6 +13,7 @@ import (
 // Golden map keys, kept as constants for the goconst gate.
 const (
 	keyStatus    = "status"
+	keySteps     = "steps"
 	keyText      = "text"
 	keyTimestamp = "resets_at"
 )
@@ -59,9 +60,12 @@ func renderControlMetadata(m transcript.Metadata) map[string]any {
 	case transcript.ApprovalMetadata:
 		return map[string]any{"request": v.RequestType, "decision": v.Decision, "decider": v.Decider, "receipt": v.Receipt}
 	case transcript.PlanMetadata:
-		return map[string]any{"steps": v.Steps, "current": v.Current}
+		return map[string]any{keySteps: v.Steps, "current": v.Current}
 	case transcript.SubagentMetadata:
-		return map[string]any{keyStatus: v.Status}
+		return map[string]any{
+			keyStatus: v.Status, "task": v.TaskID, "background": v.Background,
+			keySteps: v.Steps, "last_tool": v.ToolName, "duration_ms": v.Duration.Milliseconds(),
+		}
 	case transcript.CommandMetadata:
 		return map[string]any{"source": v.Source}
 	case transcript.TeamProposalMetadata:
@@ -104,7 +108,7 @@ func renderControlContent(c transcript.Content) map[string]any {
 	case transcript.ApprovalContent:
 		return map[string]any{"request": v.Request}
 	case transcript.PlanContent:
-		return map[string]any{"steps": anySlice(v.Steps)}
+		return map[string]any{keySteps: anySlice(v.Steps)}
 	case transcript.SubagentContent:
 		return map[string]any{"name": v.Name, "description": v.Description, "result": v.Result}
 	case transcript.CommandContent:

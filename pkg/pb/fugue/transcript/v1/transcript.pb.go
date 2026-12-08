@@ -364,7 +364,10 @@ type TranscriptMetadata struct {
 	Overlapped           bool                   `protobuf:"varint,40,opt,name=overlapped,proto3" json:"overlapped,omitempty"`
 	// worker_id is the full vendor worker UUID of a tool call raised by a vendor
 	// worker (agy swarm). Display metadata only, empty for coordinator calls.
-	WorkerId      string `protobuf:"bytes,41,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	WorkerId string `protobuf:"bytes,41,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	// background marks a subagent item that runs detached from the lead's turn
+	// (FUG-238); its status stays running until the vendor reports the end.
+	Background    bool `protobuf:"varint,42,opt,name=background,proto3" json:"background,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -684,6 +687,13 @@ func (x *TranscriptMetadata) GetWorkerId() string {
 		return x.WorkerId
 	}
 	return ""
+}
+
+func (x *TranscriptMetadata) GetBackground() bool {
+	if x != nil {
+		return x.Background
+	}
+	return false
 }
 
 type TranscriptFileSummary struct {
@@ -1708,7 +1718,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\"S\n" +
 	"\x16TranscriptItemResponse\x129\n" +
-	"\x04item\x18\x01 \x01(\v2%.fugue.transcript.v1.TranscriptDetailR\x04item\"\xa4\n" +
+	"\x04item\x18\x01 \x01(\v2%.fugue.transcript.v1.TranscriptDetailR\x04item\"\xc4\n" +
 	"\n" +
 	"\x12TranscriptMetadata\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12\x14\n" +
@@ -1760,7 +1770,10 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\n" +
 	"overlapped\x18( \x01(\bR\n" +
 	"overlapped\x12\x1b\n" +
-	"\tworker_id\x18) \x01(\tR\bworkerIdB\f\n" +
+	"\tworker_id\x18) \x01(\tR\bworkerId\x12\x1e\n" +
+	"\n" +
+	"background\x18* \x01(\bR\n" +
+	"backgroundB\f\n" +
 	"\n" +
 	"_exit_code\"_\n" +
 	"\x15TranscriptFileSummary\x12\x16\n" +

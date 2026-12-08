@@ -83,6 +83,8 @@ export interface TranscriptMetaVM {
   readonly filesDeleted: number;
   readonly filesRenamed: number;
   readonly overlapped: boolean;
+  /** A subagent item that runs detached from the lead's turn (FUG-238); its status stays `running` until the vendor reports the end. */
+  readonly background: boolean;
 }
 
 /** One transcript item at its newest known revision. `sequence` never changes for an item. */

@@ -7,7 +7,7 @@
 import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
 import { isHookNotice } from "./hookModel";
-import { formatDuration, inspectRow, type RowVerb, summaryLabel } from "./rowSpec";
+import { commandTitle, formatDuration, inspectRow, isRunning, type RowVerb, summaryLabel } from "./rowSpec";
 import { isEmptyTurnDiff } from "./turnDiffModel";
 
 const WORK_KINDS: ReadonlySet<string> = new Set(["tool_call", "file_change", "subagent", "command"]);
@@ -145,11 +145,6 @@ export function groupEntries(items: readonly TranscriptItemVM[]): GroupEntry[] {
   return out;
 }
 
-export function isRunning(item: TranscriptItemVM): boolean {
-  const s = item.metadata.status;
-  return item.streaming !== undefined || s === "running" || s === "pending" || s === "waiting";
-}
-
 export function groupRunning(items: readonly TranscriptItemVM[]): boolean {
   return items.some(isRunning);
 }
@@ -170,7 +165,7 @@ export function currentStep(items: readonly TranscriptItemVM[]): string {
   if (live.kind === "reasoning") return "Thinking…";
   const spec = inspectRow(live);
   const object = spec.path || spec.query || spec.command || spec.url || spec.dir || spec.toolName || displayView(live).title;
-  return object ? `${spec.label} ${object.split("\n")[0]}` : spec.label;
+  return object ? `${spec.label} ${commandTitle(object)}` : spec.label;
 }
 
 /** The turn of the last user message: reopening a session starts the view there. */

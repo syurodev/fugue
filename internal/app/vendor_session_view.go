@@ -51,6 +51,9 @@ type VendorSessionView struct {
 	// for a running Task tool call. Both live in memory only.
 	SubagentParentItemID string `json:"subagent_parent_item_id,omitempty"`
 	SubagentEvents       int    `json:"subagent_events,omitempty"`
+	// BackgroundAgents counts the subagents running detached from the turn;
+	// the session is not idle while it is above zero. Memory only.
+	BackgroundAgents int `json:"background_agents,omitempty"`
 	// TeamID, LeadSessionID and RoleName place a team session in the sidebar's
 	// tree (FUG-230): the lead session id is the same on the lead and on every
 	// member, and all three are empty for a lone session. Branch and
@@ -70,4 +73,5 @@ func (v *VendorSessionView) setTeamLink(link vendorstore.TeamLink) {
 func (v *VendorSessionView) setActivity(a vendor.Activity) {
 	v.Activity, v.ActivityThinkingTokens = a.Name, a.ThinkingTokens
 	v.SubagentParentItemID, v.SubagentEvents = a.SubagentParentItemID, a.SubagentEvents
+	v.BackgroundAgents = a.BackgroundAgents
 }

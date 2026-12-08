@@ -63,7 +63,10 @@ func storeMetadata(m transcript.Metadata) vendorstore.ItemMetadata {
 func storeMetadataRest(m transcript.Metadata) vendorstore.ItemMetadata {
 	switch v := m.(type) {
 	case transcript.SubagentMetadata:
-		return vendorstore.ItemMetadata{Status: v.Status}
+		return vendorstore.ItemMetadata{
+			Status: v.Status, TaskID: v.TaskID, Tool: v.ToolName, StepCount: int64(v.Steps),
+			DurationMillis: v.Duration.Milliseconds(), Background: v.Background,
+		}
 	case transcript.CommandMetadata:
 		return vendorstore.ItemMetadata{Source: v.Source}
 	case transcript.TeamProposalMetadata:

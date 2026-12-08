@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AnchorRequest, VirtualList } from "../../../../kit";
 import { type UseTranscriptResult, usePendingInteractions } from "../../../data";
+import { useViewStore } from "../viewStore";
 import { placeLiveTurn, thinkingTokensLabel } from "./liveTurn";
 import { RowEnterContext } from "./RowEnter";
 import { createRowEnterController } from "./rowEnterModel";
@@ -10,6 +11,8 @@ import { turnFooters } from "./turnMetaModel";
 import { buildRows, lastTurnAnchorKey } from "./turnModel";
 
 const ESTIMATED_ROW_PX = 72;
+/** Anchor nonces of a jump request start here, apart from the counter of the new-message anchors. */
+const JUMP_NONCE_BASE = 1_000_000;
 
 export interface TranscriptViewProps {
   readonly sessionId: string;
@@ -62,7 +65,8 @@ export function TranscriptView({
 
   const lastItem = items[items.length - 1];
   const streaming = lastItem?.streaming !== undefined;
-  const running = streaming || lastItem?.metadata.status === "running" || transcript.sessionState === "running";
+  // A subagent detached from the turn keeps its own "running" status after the turn ended; it is not the turn.
+  const running = streaming || (lastItem?.metadata.status === "running" && !lastItem.metadata.background) || transcript.sessionState === "running";
   const live = useMemo(() => {
     const stored = buildRows(items, turnFooters(items, running));
     return { stored, placement: placeLiveTurn(stored, running, activity, thinkingTokens) };
@@ -102,6 +106,18 @@ export function TranscriptView({
       setAnchor((prev) => ({ key: last.id, nonce: (prev?.nonce ?? 0) + 1 }));
     }
   }, [items, transcript.isLoading]);
+
+  // A control outside the list (the background agents indicator) asks for an item: its row is the anchor.
+  const jump = useViewStore((s) => s.jumps[sessionId]);
+  const handledJump = useRef(0);
+  useEffect(() => {
+    // Only a new request moves the list; a later change of the rows must not pull it back.
+    if (!jump || handledJump.current === jump.nonce) return;
+    const target = live.stored.find((row) => row.type === "work" && row.items.some((i) => i.id === jump.itemId));
+    if (!target) return;
+    handledJump.current = jump.nonce;
+    setAnchor({ key: target.key, nonce: JUMP_NONCE_BASE + jump.nonce });
+  }, [jump, live.stored]);
 
   const tokensRowKey = live.placement.tokensRowKey;
   const tokensLabel = thinkingTokensLabel(thinkingTokens);

@@ -1,0 +1,144 @@
+// Two session scenes for the subagent and running-command rows. `?session-preview=subagents-<state>` (FUG-238) is a
+// Claude session whose lead started subagents: `foreground` (one runs inside the turn), `background` (one runs
+// after the turn ended), `parallel` (two run at once, each with its own tally) and `finished` (a finished, a failed
+// and a stopped one). `?session-preview=running-command` (FUG-237) is a running, multi-line, backgroundable command.
+
+import { TranscriptKind as K, type TranscriptEntry } from "../../gen/fugue/transcript/v1/transcript_pb";
+import { entry, type PreviewScenario } from "./previewHost";
+import { transcriptScenario } from "./scenarios";
+
+export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished"] as const;
+export type SubagentState = (typeof SUBAGENT_STATES)[number];
+
+const T0 = Date.parse("2026-12-08T09:00:00Z");
+const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+
+type Fields = Pick<Parameters<typeof entry>[0], "metadata" | "view">;
+
+function builder() {
+  const list: TranscriptEntry[] = [];
+  let seq = 0;
+  const add = (id: string, turnId: string, kind: K, fields: Fields = {}) => {
+    seq += 1;
+    list.push(entry({ itemId: id, turnId, kind, sequence: BigInt(seq), revision: 1n, createdAt: at(seq * 10), updatedAt: at(seq * 10 + 5), ...fields }));
+  };
+  return { list, add };
+}
+
+interface AgentInit {
+  readonly id: string;
+  readonly description: string;
+  readonly status: string;
+  readonly background: boolean;
+  readonly steps: number;
+  readonly millis: number;
+  readonly tool?: string;
+  readonly result?: string;
+}
+
+const agent = (a: AgentInit): Fields => ({
+  metadata: {
+    status: a.status,
+    background: a.background,
+    stepCount: BigInt(a.steps),
+    durationMillis: BigInt(a.millis),
+    tool: a.tool ?? "",
+    taskId: a.status === "running" ? `task-${a.id}` : "",
+  },
+  view: { title: "general-purpose", input: a.description, text: a.result ?? "" },
+});
+
+const SCAN: AgentInit = {
+  id: "scan",
+  description: "Scan the adapter for callers of the old tool name",
+  status: "running",
+  background: true,
+  steps: 12,
+  millis: 182000,
+  tool: "Bash",
+};
+const DOCS: AgentInit = {
+  id: "docs",
+  description: "Check the spec pages that mention subagents",
+  status: "running",
+  background: true,
+  steps: 4,
+  millis: 41000,
+  tool: "Grep",
+};
+const INLINE: AgentInit = {
+  id: "inline",
+  description: "Review the guard change for gaps",
+  status: "running",
+  background: false,
+  steps: 3,
+  millis: 12000,
+  tool: "Read",
+};
+
+/** The subagent scenes; the session is idle after the turn except in `foreground`. */
+export function subagentScenario(state: SubagentState): PreviewScenario {
+  const base = transcriptScenario(false);
+  const { list, add } = builder();
+  add("u1", "t1", K.USER_MESSAGE, { view: { text: "Audit the adapter for the old tool name and check the spec pages." } });
+  add("r1", "t1", K.TOOL_CALL, {
+    metadata: { tool: "Read", status: "succeeded", durationMillis: 40n },
+    view: { input: '{"file_path":"internal/vendoradapter/claude/toolitems.go"}', text: "package claude" },
+  });
+  switch (state) {
+    case "foreground":
+      add(INLINE.id, "t1", K.SUBAGENT, agent(INLINE));
+      break;
+    case "background":
+      add(SCAN.id, "t1", K.SUBAGENT, agent(SCAN));
+      add("a1", "t1", K.ASSISTANT_MESSAGE, {
+        metadata: { model: "claude-sonnet-4-6" },
+        view: { text: "I started the audit in the background and will report when it ends." },
+      });
+      break;
+    case "parallel":
+      add(SCAN.id, "t1", K.SUBAGENT, agent(SCAN));
+      add(DOCS.id, "t1", K.SUBAGENT, agent(DOCS));
+      add("a1", "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: "Two agents are working in the background." } });
+      break;
+    case "finished":
+      add(
+        "done",
+        "t1",
+        K.SUBAGENT,
+        agent({ ...SCAN, id: "done", status: "succeeded", steps: 7, millis: 93000, result: "Found two callers of the old name, both in the adapter tests." }),
+      );
+      add("lost", "t1", K.SUBAGENT, agent({ ...DOCS, id: "lost", status: "failed", steps: 2, millis: 8000, result: "The spec repository could not be read." }));
+      add(
+        "halt",
+        "t1",
+        K.SUBAGENT,
+        agent({ ...DOCS, id: "halt", status: "cancelled", steps: 1, millis: 3000, result: "Check the spec pages that mention subagents" }),
+      );
+      add("a1", "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: "One agent finished, one failed and one was stopped." } });
+      break;
+  }
+  return {
+    ...base,
+    entries: list,
+    openItemIds: [],
+    pending: [],
+    sessionState: state === "foreground" ? "running" : "ready",
+    sessions: [{ ...base.sessions[0], state: state === "foreground" ? "running" : "ready" }, ...base.sessions.slice(1)] as never,
+  };
+}
+
+const LONG_COMMAND =
+  "git checkout ed945d9f^ -- \\\n  core/src/main/java/com/example/billing/invoice/InvoiceCalculator.java \\\n  core/src/main/java/com/example/billing/invoice/InvoiceRepository.java \\\n  core/src/test/java/com/example/billing/invoice/InvoiceCalculatorTest.java";
+
+/** FUG-237: a running command spanning several lines, with Background and Stop on its own line. */
+export function runningCommandScenario(): PreviewScenario {
+  const base = transcriptScenario(false);
+  const { list, add } = builder();
+  add("u1", "t1", K.USER_MESSAGE, { view: { text: "Restore the billing files from before the refactor." } });
+  add("c1", "t1", K.TOOL_CALL, {
+    metadata: { tool: "Bash", status: "running", taskId: "task-c1" },
+    view: { input: JSON.stringify({ command: LONG_COMMAND }), text: "" },
+  });
+  return { ...base, entries: list, openItemIds: [], pending: [] };
+}

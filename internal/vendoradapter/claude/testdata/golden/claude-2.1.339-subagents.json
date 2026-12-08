@@ -1,0 +1,340 @@
+{
+ "session": "session-1",
+ "vendor": "claude",
+ "summary": {
+  "partials": 0,
+  "nested": 4,
+  "notices": 0
+ },
+ "steps": [
+  {
+   "line": 1,
+   "op": "record",
+   "item": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "pending",
+     "steps": 0,
+     "task": ""
+    },
+    "raw": "uuid-0002",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 2,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0,
+    "BackgroundAgents": 1
+   }
+  },
+  {
+   "line": 2,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "pending",
+     "steps": 0,
+     "task": ""
+    },
+    "raw": "uuid-0002",
+    "revision": 0,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 1,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 4,
+   "op": "record",
+   "item": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "pending",
+     "steps": 0,
+     "task": ""
+    },
+    "raw": "uuid-0005",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 5,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "pending",
+     "steps": 0,
+     "task": ""
+    },
+    "raw": "uuid-0005",
+    "revision": 0,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 1,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 7,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 1,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 1052,
+     "last_tool": "Bash",
+     "status": "running",
+     "steps": 1,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 2,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 8,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 1,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 1178,
+     "last_tool": "Bash",
+     "status": "running",
+     "steps": 1,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 2,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 13,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 1178,
+     "last_tool": "Bash",
+     "status": "running",
+     "steps": 1,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 2,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": "I ran `echo hi` and it printed `hi`. I stopped there as requested."
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 4333,
+     "last_tool": "Bash",
+     "status": "succeeded",
+     "steps": 1,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 3,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 16,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 16,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 1052,
+     "last_tool": "Bash",
+     "status": "running",
+     "steps": 1,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 2,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": "The command `echo hi` ran and printed `hi`. I stopped there as requested."
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 4899,
+     "last_tool": "Bash",
+     "status": "succeeded",
+     "steps": 1,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 3,
+    "turn": "turn-1"
+   }
+  }
+ ]
+}

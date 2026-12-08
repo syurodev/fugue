@@ -47,6 +47,7 @@ type vendorSessionActivity struct {
 	ThinkingTokens       int64  `json:"activity_thinking_tokens,omitempty"`
 	SubagentParentItemID string `json:"subagent_parent_item_id,omitempty"`
 	SubagentEvents       int    `json:"subagent_events,omitempty"`
+	BackgroundAgents     int    `json:"background_agents,omitempty"`
 }
 
 type vendorSessionsSnapshot struct {
@@ -185,6 +186,7 @@ func (t *vendorSessionsTopic) publishActivity(sessionID string, activity vendor.
 		ThinkingTokens:       activity.ThinkingTokens,
 		SubagentParentItemID: activity.SubagentParentItemID,
 		SubagentEvents:       activity.SubagentEvents,
+		BackgroundAgents:     activity.BackgroundAgents,
 	})
 	if err != nil {
 		return

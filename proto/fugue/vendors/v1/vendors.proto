@@ -156,6 +156,10 @@ message VendorSession {
   // unknown.
   string branch = 25;
   string worktree_path = 26;
+  // background_agents counts the subagents this session still runs detached
+  // from its turn (FUG-238); the session is working while it is above zero.
+  // Transient like activity.
+  int32 background_agents = 27;
 }
 
 message ProbeVendorsRequest {

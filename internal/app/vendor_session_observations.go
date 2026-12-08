@@ -350,9 +350,10 @@ func (a *vendorSessionActor) append(ctx context.Context, event *vendorstore.Even
 		// Every turn end passes here, so the closing snapshot and the
 		// turn_diff item are written once, before the turn is marked ended.
 		a.recordTurnDiff(ctx, event.TurnID)
-		// The turn is over, however it ended: nothing of it stays live.
-		a.activity = vendor.Activity{}
-		a.manager.activity.Set(a.info.ID, vendor.Activity{})
+		// The turn is over, however it ended: nothing of it stays live except
+		// the subagents detached from it (FUG-238), which outlive their turn.
+		a.activity = vendor.Activity{BackgroundAgents: a.activity.BackgroundAgents}
+		a.manager.activity.Set(a.info.ID, a.activity)
 	}
 	next, err := a.manager.deps.Store.Append(ctx, a.info.ID, a.sequence, event)
 	if err != nil {

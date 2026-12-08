@@ -116,6 +116,8 @@ export interface VendorSessionVM {
   readonly subagentParentItemId: string;
   /** Live nested-work event count for the running subagent; 0 when none. Never stored. */
   readonly subagentEvents: number;
+  /** How many subagents the session still runs detached from its turn; the session is working while it is above 0. Never stored. */
+  readonly backgroundAgents: number;
   /** The team the session belongs to, the lead's session (the lead's own id on the lead) and its role name; empty for a lone session. */
   readonly teamId: string;
   readonly leadSessionId: string;

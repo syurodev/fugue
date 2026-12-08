@@ -126,6 +126,10 @@ type Normalizer struct {
 	// produced (FUG-188); the tally rides the observation and clears with the
 	// turn, it is never stored.
 	subagentEvents map[string]int
+	// subagentRuns holds the run state of every subagent the stream started,
+	// by tool_use id (FUG-238); it outlives the turn so a background
+	// subagent's later frames still find their item.
+	subagentRuns map[string]*subagentRun
 	// inboundSuggestions holds the vendor's own permission suggestions of a
 	// relayed can_use_tool until its answer scopes them to the session
 	// (FUG-188); bounded and cleared on close.

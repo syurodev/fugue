@@ -56,9 +56,9 @@ func (n *Normalizer) normalizeCommandLifecycle(line []byte, env *envelope) Obser
 			n.setActivityName("")
 		}
 	case lifecycleCompleted, lifecycleCancelled, lifecycleDiscarded:
-		n.activity = vendor.Activity{}
+		n.resetActivity()
 	case lifecycleRefused:
-		n.activity = vendor.Activity{}
+		n.resetActivity()
 		return Observation{Records: []transcript.Item{{
 			ID:        "notice-" + n.rawRef(env),
 			SessionID: n.session,
@@ -149,6 +149,7 @@ func (n *Normalizer) Finish() Observation {
 	defer n.mu.Unlock()
 	obs := Observation{Records: n.abandonedHooks()}
 	n.pendingHooks = nil
+	obs.Updates = n.abandonedSubagents()
 	n.activity = vendor.Activity{}
 	n.reportActivity(&obs)
 	return obs

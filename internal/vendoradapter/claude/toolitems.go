@@ -28,7 +28,6 @@ const (
 	toolWrite     = "Write"
 	toolMultiEdit = "MultiEdit"
 	toolTodoWrite = "TodoWrite"
-	toolTask      = "Task"
 )
 
 func (n *Normalizer) normalizeAssistant(line []byte, env *envelope) Observation {
@@ -101,7 +100,7 @@ func (n *Normalizer) recordToolUse(block *wireBlock, env *envelope) ([]transcrip
 	switch block.Name {
 	case toolTodoWrite:
 		return n.recordPlan(block, env)
-	case toolTask:
+	case toolTask, toolAgent:
 		return []transcript.Item{n.subagentItem(block, env)}, nil
 	default:
 		return []transcript.Item{n.toolCallItem(block, env)}, nil
@@ -122,17 +121,19 @@ func (n *Normalizer) toolCallItem(block *wireBlock, env *envelope) transcript.It
 	return item
 }
 
-// subagentItem records a Task tool call as a subagent item (§4); nested
-// events under it are counted on the observation until F9.5b/F9.9 enrich it.
+// subagentItem records a Task or Agent tool call as a subagent item (§4);
+// nested events under it are counted on the observation and its task frames
+// revise it (subagent_tasks.go).
 func (n *Normalizer) subagentItem(block *wireBlock, env *envelope) transcript.Item {
 	var input struct {
-		SubagentType string `json:"subagent_type"`
-		Description  string `json:"description"`
+		SubagentType    string `json:"subagent_type"`
+		Description     string `json:"description"`
+		RunInBackground bool   `json:"run_in_background"`
 	}
 	// A Task input the decoder cannot read still records the subagent with
 	// the fields it has; the raw event keeps the rest (TR-05).
 	if err := json.Unmarshal(block.Input, &input); err != nil {
-		input.SubagentType, input.Description = "", ""
+		input.SubagentType, input.Description, input.RunInBackground = "", "", false
 	}
 	item := transcript.Item{
 		ID:        block.ID,
@@ -140,10 +141,11 @@ func (n *Normalizer) subagentItem(block *wireBlock, env *envelope) transcript.It
 		TurnID:    n.currentTurnID(),
 		Kind:      transcript.Subagent,
 		RawRef:    n.rawRef(env),
-		Metadata:  transcript.SubagentMetadata{Status: toolPending},
+		Metadata:  transcript.SubagentMetadata{Status: toolPending, Background: input.RunInBackground},
 		Content:   transcript.SubagentContent{Name: input.SubagentType, Description: input.Description},
 	}
 	n.items[block.ID] = &item
+	n.registerSubagent(block.ID, input.RunInBackground)
 	return item
 }
 
@@ -284,7 +286,10 @@ func (n *Normalizer) applyToolResult(result wireToolResult, env *envelope) ([]tr
 	// The kind decides the update shape; plan items update from TodoWrite
 	// inputs, not from tool results.
 	if item.Kind == transcript.Subagent {
-		return nil, []Update{n.subagentUpdate(item, result.IsError, output)}
+		if update, ok := n.subagentResult(item, result.IsError, output); ok {
+			return nil, []Update{update}
+		}
+		return nil, nil
 	}
 	if item.Kind == transcript.ToolCall {
 		updates := []Update{n.toolCallUpdate(item, result.IsError, output)}
@@ -293,23 +298,21 @@ func (n *Normalizer) applyToolResult(result wireToolResult, env *envelope) ([]tr
 	return nil, nil
 }
 
-func (n *Normalizer) subagentUpdate(item *transcript.Item, isError bool, output string) Update {
-	before := *item
-	next := bumpRevision(item)
-	status := toolSucceeded
+// subagentResult settles a subagent from its tool result. A subagent that
+// already ended through its task_notification keeps that outcome (the result
+// only wraps the same report), and the result of a background launch is a
+// receipt, not an outcome: both leave the item alone unless the call failed.
+func (n *Normalizer) subagentResult(item *transcript.Item, isError bool, output string) (Update, bool) {
+	_, run, meta, open := n.openSubagent(item.ID)
+	if !open || (run.background && !isError) {
+		return Update{}, false
+	}
+	meta.Status = toolSucceeded
 	if isError {
-		status = toolFailed
+		meta.Status = toolFailed
 	}
-	if meta, ok := next.Metadata.(transcript.SubagentMetadata); ok {
-		meta.Status = status
-		next.Metadata = meta
-	}
-	if content, ok := next.Content.(transcript.SubagentContent); ok {
-		content.Result = output
-		next.Content = content
-	}
-	*item = next
-	return Update{Before: before, After: next}
+	run.done = true
+	return n.reviseSubagent(item, &meta, &output), true
 }
 
 func (n *Normalizer) toolCallUpdate(item *transcript.Item, isError bool, output string) Update {

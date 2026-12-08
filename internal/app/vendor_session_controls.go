@@ -58,6 +58,7 @@ func (a *vendorSessionActor) observeActivity(obs *vendor.Observation) {
 	if obs.Activity != nil {
 		a.activity.Name = obs.Activity.Name
 		a.activity.ThinkingTokens = obs.Activity.ThinkingTokens
+		a.activity.BackgroundAgents = obs.Activity.BackgroundAgents
 	}
 	if obs.Subagent != nil {
 		a.activity.SubagentParentItemID = obs.Subagent.ParentItemID
