@@ -111,7 +111,7 @@ func signedGeneration(u uint64) int64 {
 }
 
 func (b *teamBudgets) validateTeamDeadlineAnswer(ctx context.Context, ticket *interaction.Ticket, decision *interaction.Decision) error {
-	option, text, err := decisionAnswerOf(teamDeadlineQuestionID, decision)
+	option, text, err := teamDeadlineChoiceOf(decision)
 	if err != nil {
 		return err
 	}
@@ -125,8 +125,19 @@ func (b *teamBudgets) validateTeamDeadlineAnswer(ctx context.Context, ticket *in
 	return b.verifyDeadlineGeneration(ctx, &rec, signedGeneration(ticket.Binding.CheckGeneration))
 }
 
+// teamDeadlineChoiceOf reads the chosen option. Only a cancelled outcome may
+// carry no option (the card's Cancel button); an answered decision without
+// one is refused so it cannot cancel the queued tasks by accident.
+func teamDeadlineChoiceOf(decision *interaction.Decision) (option, text string, err error) {
+	option, text, err = decisionAnswerOf(teamDeadlineQuestionID, decision)
+	if err == nil && option == "" && decision.Outcome != interaction.OutcomeCancelled {
+		return "", "", errcode.New(errcode.InvalidArgument, "the team deadline decision option was not offered")
+	}
+	return option, text, err
+}
+
 func validateTeamDeadlineOption(option, text string) error {
-	// An empty option is the card's Cancel button, which means cancel queued.
+	// An empty option reaches here only as the card's Cancel button.
 	if option != "" && option != teamDeadlineOptionExtend && option != teamDeadlineOptionCancel {
 		return errcode.New(errcode.InvalidArgument, "the team deadline decision option was not offered")
 	}
@@ -139,7 +150,7 @@ func validateTeamDeadlineOption(option, text string) error {
 }
 
 func (b *teamBudgets) applyTeamDeadlineAnswer(ctx context.Context, ticket *interaction.Ticket, decision *interaction.Decision) error {
-	option, text, err := decisionAnswerOf(teamDeadlineQuestionID, decision)
+	option, text, err := teamDeadlineChoiceOf(decision)
 	if err != nil {
 		return err
 	}
