@@ -9,6 +9,7 @@ import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPan
 import { agyWorkerScenario } from "./agyWorkerScenario";
 import { foldScenario } from "./foldScenario";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
+import { quotaBetweenScenario } from "./quotaScenario";
 import {
   claudeParityScenario,
   codeChangeScenario,
@@ -66,31 +67,33 @@ export function SessionPreview() {
                         ? stressScenario()
                         : scenario === "agy-worker"
                           ? agyWorkerScenario()
-                          : scenario === "fold" || scenario === "fold-running"
-                            ? foldScenario(scenario === "fold-running")
-                            : scenario === "relayed-approval"
-                              ? relayedApprovalScenario()
-                              : scenario === "rich-markdown"
-                                ? richMarkdownScenario()
-                                : scenario === "markdown"
-                                  ? markdownScenario()
-                                  : scenario === "local-images"
-                                    ? localImagesScenario()
-                                    : scenario === "unsupported-notice"
-                                      ? unsupportedNoticeScenario()
-                                      : scenario === "compacted"
-                                        ? compactedScenario()
-                                        : scenario === "hooks"
-                                          ? hooksScenario()
-                                          : scenario === "code-change"
-                                            ? codeChangeScenario()
-                                            : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                              ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                              : scenario === "live-queued"
-                                                ? liveTurnScenario("queued", 0)
-                                                : scenario === "live-requesting"
-                                                  ? liveTurnScenario("requesting", 1284)
-                                                  : transcriptScenario(),
+                          : scenario === "quota-between"
+                            ? quotaBetweenScenario()
+                            : scenario === "fold" || scenario === "fold-running"
+                              ? foldScenario(scenario === "fold-running")
+                              : scenario === "relayed-approval"
+                                ? relayedApprovalScenario()
+                                : scenario === "rich-markdown"
+                                  ? richMarkdownScenario()
+                                  : scenario === "markdown"
+                                    ? markdownScenario()
+                                    : scenario === "local-images"
+                                      ? localImagesScenario()
+                                      : scenario === "unsupported-notice"
+                                        ? unsupportedNoticeScenario()
+                                        : scenario === "compacted"
+                                          ? compactedScenario()
+                                          : scenario === "hooks"
+                                            ? hooksScenario()
+                                            : scenario === "code-change"
+                                              ? codeChangeScenario()
+                                              : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                : scenario === "live-queued"
+                                                  ? liveTurnScenario("queued", 0)
+                                                  : scenario === "live-requesting"
+                                                    ? liveTurnScenario("requesting", 1284)
+                                                    : transcriptScenario(),
       ),
     [scenario],
   );

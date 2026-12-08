@@ -94,3 +94,28 @@ describe("reasoning inside the rows of a turn (FUG-206)", () => {
     expect(placeLiveTurn(rows, true, "", 120).tokensRowKey).toBe(rows[0]?.key);
   });
 });
+
+describe("items that draw nothing do not split a group (FUG-224)", () => {
+  const invisible = (kind: "quota" | "usage" | "turn_diff", filesModified = 0) =>
+    item({ id: `i${next()}`, kind, sequence: n, turnId: "t1", meta: { filesModified } });
+  const groups = (items: Parameters<typeof buildRows>[0]) => buildRows(items).filter((r) => r.type === "work");
+
+  it("keeps tool, quota, quota, tool in one group", () => {
+    n = 0;
+    const rows = buildRows([bash(), invisible("quota"), invisible("quota"), bash(), message()]);
+    expect(rows.map((r) => r.type)).toEqual(["work", "assistant"]);
+    expect(rows[0]).toMatchObject({ items: { length: 2 } });
+  });
+
+  it("keeps tool, usage, tool and tool, empty turn_diff, tool in one group each", () => {
+    n = 0;
+    expect(groups([bash(), invisible("usage"), bash()])).toHaveLength(1);
+    expect(groups([bash(), invisible("turn_diff"), bash()])).toHaveLength(1);
+  });
+
+  it("still splits a group at a turn_diff that has file edits", () => {
+    n = 0;
+    const rows = buildRows([bash(), invisible("turn_diff", 2), bash()]);
+    expect(rows.map((r) => r.type)).toEqual(["work", "other", "work"]);
+  });
+});

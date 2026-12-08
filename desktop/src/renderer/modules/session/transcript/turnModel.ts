@@ -23,6 +23,15 @@ export function isEmptyReasoning(item: TranscriptItemVM): boolean {
   );
 }
 
+/**
+ * Items that draw nothing: token usage, the quota windows of a rate-limit frame (Claude sends them in
+ * the middle of a turn) and the turn_diff the host records for a turn that changed no files.
+ * Like an empty thought they break nothing, so they must not close a "Worked" group.
+ */
+function isInvisibleItem(item: TranscriptItemVM): boolean {
+  return item.kind === "usage" || item.kind === "quota" || (item.kind === "turn_diff" && isEmptyTurnDiff(item));
+}
+
 /** Four or more neighbours of one kind fold into one line (v0.11). */
 export const SUMMARY_MIN_RUN = 4;
 
@@ -49,7 +58,7 @@ export function buildRows(items: readonly TranscriptItemVM[], footers?: Readonly
     run = [];
   };
   for (const item of items) {
-    if (isEmptyReasoning(item)) continue;
+    if (isEmptyReasoning(item) || isInvisibleItem(item)) continue;
     // An approval or question that waits for the user is a work row too (a warning row in the group).
     const work = WORK_KINDS.has(item.kind) || isHookNotice(item);
     // Only a thought inside a run of work folds in; one that starts a segment stands alone.
@@ -76,12 +85,7 @@ export function buildRows(items: readonly TranscriptItemVM[], footers?: Readonly
       case "approval":
         run.push(item);
         break;
-      case "usage":
-      case "quota":
-        break;
       case "turn_diff":
-        // The host records one item per turn, also for a turn that changed no files; that one shows nothing.
-        if (isEmptyTurnDiff(item)) break;
         rows.push({ type: "other", key: item.id, item });
         break;
       default:

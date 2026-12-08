@@ -81,6 +81,19 @@ describe("topic events", () => {
     expect(state.lastSequence).toBe(11);
   });
 
+  it("stamps a live item with its arrival time and keeps its start across updates (FUG-224)", () => {
+    let state = snapshot(10);
+    state = applyItemEvent(state, 11, item(11), "2026-12-08T02:34:12.038Z");
+    state = applyItemEvent(state, 12, item(11, 2), "2026-12-08T02:34:12.956Z");
+    expect(state.items[0]).toMatchObject({ createdAt: "2026-12-08T02:34:12.038Z", updatedAt: "2026-12-08T02:34:12.956Z" });
+  });
+
+  it("keeps the host's times when the event carries them", () => {
+    const stored = { ...item(11), createdAt: "2026-12-08T02:00:00Z", updatedAt: "2026-12-08T02:00:01Z" };
+    const state = applyItemEvent(snapshot(10), 11, stored, "2026-12-08T03:00:00Z");
+    expect(state.items[0]).toMatchObject({ createdAt: "2026-12-08T02:00:00Z", updatedAt: "2026-12-08T02:00:01Z" });
+  });
+
   it("applies an item revision update without moving the item", () => {
     let state = snapshot(10, [item(3), item(8)]);
     state = applyItemEvent(state, 11, item(3, 2));

@@ -230,10 +230,22 @@ export function dropState(state: TranscriptSessionState, generation = state.gene
 
 const isStale = (state: TranscriptSessionState, sequence: number): boolean => sequence > 0 && sequence <= state.lastSequence;
 
-export function applyItemEvent(state: TranscriptSessionState, sequence: number, item: TranscriptItemVM): TranscriptSessionState {
+/**
+ * The live item event carries no timestamps (only the stored entry does), so the group duration
+ * ("Worked for 4s") would have nothing to measure. The arrival time stands in: the first event of
+ * an item sets its start, every later one moves its end, as the host does when it stores the item.
+ */
+export function applyItemEvent(
+  state: TranscriptSessionState,
+  sequence: number,
+  item: TranscriptItemVM,
+  now: string = new Date().toISOString(),
+): TranscriptSessionState {
   if (isStale(state, sequence)) return state;
-  const isNew = !state.items.some((held) => held.id === item.id);
-  const items = mergeItems(state.items, [{ ...item, contentLocked: state.contentLocked }]);
+  const held = state.items.find((candidate) => candidate.id === item.id);
+  const isNew = held === undefined;
+  const stamped = { ...item, createdAt: item.createdAt || held?.createdAt || now, updatedAt: item.updatedAt || now };
+  const items = mergeItems(state.items, [{ ...stamped, contentLocked: state.contentLocked }]);
   const provisionalRevisions = pruneProvisionalRevisions(state.provisionalRevisions, items);
   const liveIds = isNew && items !== state.items ? withLiveId(state.liveIds, item.id) : state.liveIds;
   return { ...state, items, provisionalRevisions, liveIds, lastSequence: Math.max(state.lastSequence, sequence) };
