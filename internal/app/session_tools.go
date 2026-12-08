@@ -13,6 +13,7 @@ import (
 	"github.com/syurodev/fugue/internal/interaction"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 	"github.com/syurodev/fugue/internal/workspacememory"
 )
@@ -38,6 +39,11 @@ type FugueTool struct {
 	// offers the tool to every session that passes the role check.
 	Available  func(ctx context.Context, info vendorstore.Session) bool
 	Descriptor interaction.Descriptor
+	// PreApproved lets the vendor run the tool without asking the user
+	// (FUG-232). It is opt-in and false by default, so a new tool asks. Only
+	// coordination tools that cannot change code, data or the outside world
+	// set it; preApprovedTools in team_task_tools_test.go lists them all.
+	PreApproved bool
 	// Plan derives the policy facts of one call from its arguments. It is
 	// pure and runs before any effect.
 	Plan func(args json.RawMessage) (FugueToolPlan, error)
@@ -158,6 +164,28 @@ func newSessionToolService(tokens *sessionTokens, tools []*FugueTool, sessions s
 		tokens: tokens, tools: byName, sessions: sessions, interactions: interactions,
 		tags: tags, ids: gen, recorder: recorder, tombstones: newApproveTombstones(),
 	}
+}
+
+// PreApprovedNames returns the exact names of the tools that opted in to run
+// without asking, sorted. The host hands them to every vendor session.
+func (s *SessionToolService) PreApprovedNames() []string {
+	var names []string
+	for name, tool := range s.tools {
+		if tool.PreApproved {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// bridgeWithPreApproved adds the tools that opted in to run without asking to
+// the bridge every vendor session is started with.
+func bridgeWithPreApproved(bridge vendor.Bridge, tools *SessionToolService) vendor.Bridge {
+	if tools != nil {
+		bridge.PreApproved = tools.PreApprovedNames()
+	}
+	return bridge
 }
 
 // Attach verifies a presented token. The error never says why it failed.

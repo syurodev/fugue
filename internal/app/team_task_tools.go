@@ -34,20 +34,28 @@ func teamTaskTools(svc *teamTaskService) []*FugueTool {
 		taskStartTool(svc),
 		taskSendTool(svc),
 		taskCancelTool(svc),
-		taskStatusTool(svc),
-		taskResultTool(svc),
-		taskDoneTool(svc),
-		taskAskTool(svc),
+		preApproved(taskStatusTool(svc)),
+		preApproved(taskResultTool(svc)),
+		preApproved(taskDoneTool(svc)),
+		preApproved(taskAskTool(svc)),
 		taskAnswerTool(svc),
 		taskRetryTool(svc),
 		taskFollowUpTool(svc),
 		taskAcceptTool(svc),
 		taskRejectTool(svc),
 		taskRecoverTool(svc),
-		teamNoteTool(svc),
-		teamBriefTool(svc),
-		teamReadTool(svc),
+		preApproved(teamNoteTool(svc)),
+		preApproved(teamBriefTool(svc)),
+		preApproved(teamReadTool(svc)),
 	}
+}
+
+// preApproved opts a tool in to run without asking (FUG-232). Only
+// coordination tools that cannot change code, data or the outside world use
+// it; every other tool asks.
+func preApproved(tool *FugueTool) *FugueTool {
+	tool.PreApproved = true
+	return tool
 }
 
 func roleAvailable(svc *teamTaskService, allowed ...vendorstore.TeamRole) func(context.Context, vendorstore.Session) bool {

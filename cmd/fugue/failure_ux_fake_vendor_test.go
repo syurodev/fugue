@@ -58,6 +58,7 @@ type failureUXPlan struct {
 	resets                          int64
 	outOfScope                      bool
 	ask                             bool
+	askCancel                       bool
 }
 
 // parseFailureUXPlan reads the ;key=value parameters that follow the marker in one stream-json prompt line.
@@ -86,7 +87,7 @@ func parseFailureUXPlan(line, marker string) failureUXPlan {
 		case "scope":
 			plan.outOfScope = true
 		case "ask":
-			plan.ask = true
+			plan.ask, plan.askCancel = true, value == failureUXAskCancelValue
 		}
 	}
 	return plan
@@ -129,6 +130,9 @@ func (p failureUXPlan) proposalArgs() ([]byte, error) {
 	}
 	if p.ask {
 		goal += " " + failureUXAskMarker
+	}
+	if p.askCancel {
+		goal += " " + failureUXAskCancelMarker
 	}
 	tasks := make([]failureUXTask, 0, 1+p.members)
 	tasks = append(tasks, failureUXTask{

@@ -167,9 +167,13 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The bridge tools are Fugue's own and the host enforces their scope
-	// itself, so they never ask, in any mode.
-	return append(argv, "--allowedTools", BridgeAllowRule, "--mcp-config", config), nil
+	allowed, err := bridgeAllowArgs(spec.Bridge.PreApproved)
+	if err != nil {
+		return nil, err
+	}
+	// Only the tools that opted in never ask; every other bridge tool asks
+	// like any vendor tool. --mcp-config stays last.
+	return append(append(argv, allowed...), "--mcp-config", config), nil
 }
 
 // SessionEnv is the environment of a session process: the §8 allowlist of

@@ -18,13 +18,18 @@ const (
 	failureUXAskDeny         = "deny"
 	failureUXAskBash         = "Bash"
 	failureUXAskDone         = "mcp__fugue__fugue_task_done"
-	// failureUXAskPromptFlag and failureUXAskAllowRule are the argv the real
-	// CLI needs (FUG-232, measured on 2.1.339): the fake sends can_use_tool
-	// only with the first and never asks for a tool the second names.
-	failureUXAskPromptFlag = "--permission-prompt-tool"
-	failureUXAskAllowRule  = "mcp__fugue__*"
-	failureUXAskSuggestion = `[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch:*"}],"behavior":"allow","destination":"localSettings"}]`
-	failureUXAskAnswered   = "ask answered: "
+	// failureUXAskCancel is a bridge tool that did not opt in to run without
+	// asking, so the CLI asks for it.
+	failureUXAskCancel = "mcp__fugue__fugue_task_cancel"
+	// failureUXAskPromptFlag and failureUXAskAllowFlag are the argv the real
+	// CLI reads (FUG-232, measured on 2.1.339): it sends can_use_tool only
+	// with the first and never asks for a tool the second lists by exact name.
+	failureUXAskPromptFlag   = "--permission-prompt-tool"
+	failureUXAskAllowFlag    = "--allowedTools"
+	failureUXAskCancelMarker = "FAILUX_ASK_CANCEL"
+	failureUXAskCancelValue  = "cancel"
+	failureUXAskSuggestion   = `[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch:*"}],"behavior":"allow","destination":"localSettings"}]`
+	failureUXAskAnswered     = "ask answered: "
 )
 
 // askScript plays the permission asks of a member in default mode the way the
@@ -33,6 +38,8 @@ const (
 // the CLI never asks the host and denies on its own.
 type askScript struct {
 	started bool
+	// cancelToo adds a second ask, for a bridge tool that is not pre-approved.
+	cancelToo bool
 	// waiting is the tool a can_use_tool request is outstanding for.
 	waiting string
 }
@@ -47,6 +54,7 @@ func (a *askScript) play(args []string, line string) bool {
 		return true
 	case !a.started && strings.Contains(line, failureUXAskMarker):
 		a.started = true
+		a.cancelToo = strings.Contains(line, failureUXAskCancelMarker)
 		a.request(args, failureUXAskBash, "touch probe.txt")
 		return true
 	}
@@ -54,6 +62,10 @@ func (a *askScript) play(args []string, line string) bool {
 }
 
 func (a *askScript) request(args []string, tool, command string) {
+	if allowsTool(args, tool) {
+		a.answered(args, tool, "allow")
+		return
+	}
 	if !hasFlagValue(args, failureUXAskPromptFlag, "stdio") {
 		a.answered(args, tool, "denied_without_host")
 		return
@@ -77,7 +89,11 @@ func (a *askScript) answered(args []string, tool, behavior string) {
 			`"session_id":"` + failureUXSessionLine + `","result":"done"}`)
 		return
 	}
-	if !hasFlagValue(args, "--allowedTools", failureUXAskAllowRule) {
+	if tool == failureUXAskBash && a.cancelToo {
+		a.request(args, failureUXAskCancel, "")
+		return
+	}
+	if !allowsTool(args, failureUXAskDone) {
 		a.request(args, failureUXAskDone, "")
 		return
 	}
@@ -87,6 +103,24 @@ func (a *askScript) answered(args []string, tool, behavior string) {
 	emitFailureUXText("fugue_task_done: " + callBridgeTool(args, "fugue_task_done", `{"summary":"finished","status":"succeeded"}`))
 	emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","num_turns":1,` +
 		`"session_id":"` + failureUXSessionLine + `","result":"done"}`)
+}
+
+// allowsTool reports whether the argv lists tool by exact name after
+// --allowedTools; the flag takes every value up to the next flag.
+func allowsTool(args []string, tool string) bool {
+	at := slices.Index(args, failureUXAskAllowFlag)
+	if at < 0 {
+		return false
+	}
+	for _, arg := range args[at+1:] {
+		if strings.HasPrefix(arg, "--") {
+			return false
+		}
+		if arg == tool {
+			return true
+		}
+	}
+	return false
 }
 
 func hasFlagValue(args []string, flag, value string) bool {
@@ -124,16 +158,22 @@ func TestFailureUXAskModeMemberRelaysItsToolPromptOverARealHost(t *testing.T) {
 	} {
 		t.Run(tc.option, func(t *testing.T) {
 			t.Parallel()
-			runAskModeMember(t, tc.option, tc.wantBehavior)
+			runAskModeMember(t, tc.option, tc.wantBehavior, "FAILUX_PROPOSE;members=1;ask=1;")
 		})
 	}
+	// A bridge tool that did not opt in asks like any vendor tool, while
+	// fugue_task_done, which did, still never does.
+	t.Run("unlisted bridge tool asks", func(t *testing.T) {
+		t.Parallel()
+		runAskModeMember(t, failureUXAskAllow, failureUXAskAllow, "FAILUX_PROPOSE;members=1;ask=cancel;")
+	})
 }
 
-func runAskModeMember(t *testing.T, option, wantBehavior string) {
+func runAskModeMember(t *testing.T, option, wantBehavior, prompt string) {
 	t.Helper()
 	h := startE2EHostWith(t, &e2eHostOptions{bridge: true})
 	ctx := failureUXCtx(t)
-	_, _ = startFailureUXLead(t, ctx, h.client, failureUXRepo(t), "FAILUX_PROPOSE;members=1;ask=1;")
+	_, _ = startFailureUXLead(t, ctx, h.client, failureUXRepo(t), prompt)
 	teamID := approveFailureUXProposal(t, ctx, h.client)
 	var member client.TaskNode
 	testutil.Spin(t, "member running", func() bool {
@@ -156,14 +196,12 @@ func runAskModeMember(t *testing.T, option, wantBehavior string) {
 	if want := []string{failureUXAskAllow, failureUXAskAllowSession, failureUXAskDeny}; !slices.Equal(offered, want) {
 		t.Fatalf("offered options = %v, want %v", offered, want)
 	}
-	if _, err := h.client.AnswerInteraction(ctx, &client.AnswerInteractionInput{
-		CommandID: "failux-ask-answer", RequestID: card.RequestID, Incarnation: card.Incarnation,
-		Outcome: client.InteractionOutcomeAnswered, OptionID: option,
-	}); err != nil {
-		t.Fatalf("answer the card with %s: %v", option, err)
-	}
+	answerAskCard(t, ctx, h.client, &card, option)
 
 	awaitFailureUXText(t, ctx, h.client, member.SessionID, failureUXAssistant, failureUXAskAnswered+failureUXAskBash+"="+wantBehavior)
+	if strings.Contains(prompt, "ask=cancel") {
+		answerUnlistedBridgeToolCard(t, ctx, h.client, member.SessionID)
+	}
 	done := awaitFailureUXText(t, ctx, h.client, member.SessionID, failureUXAssistant, "fugue_task_done: ")
 	if strings.Contains(done, "error") || strings.Contains(done, failureUXAskAnswered) {
 		t.Fatalf("task report = %q, want it recorded", done)
@@ -171,6 +209,17 @@ func runAskModeMember(t *testing.T, option, wantBehavior string) {
 	pending, err := h.client.ListPendingInteractions(ctx)
 	if err != nil || len(pending.Requests) != 0 {
 		t.Fatalf("pending after the report = (%+v, %v), want none: fugue_task_done never asks", pending.Requests, err)
+	}
+}
+
+// answerAskCard picks one option of a relayed vendor permission card.
+func answerAskCard(t *testing.T, ctx context.Context, c *client.Client, card *client.PendingInteraction, option string) {
+	t.Helper()
+	if _, err := c.AnswerInteraction(ctx, &client.AnswerInteractionInput{
+		CommandID: "failux-ask-answer-" + card.RequestID, RequestID: card.RequestID, Incarnation: card.Incarnation,
+		Outcome: client.InteractionOutcomeAnswered, OptionID: option,
+	}); err != nil {
+		t.Fatalf("answer the card with %s: %v", option, err)
 	}
 }
 
@@ -192,4 +241,16 @@ func awaitSessionCard(t *testing.T, ctx context.Context, c *client.Client, sessi
 		return false
 	})
 	return found
+}
+
+// answerUnlistedBridgeToolCard denies the card of the bridge tool that did not
+// opt in to run without asking, and checks the denial reached the vendor.
+func answerUnlistedBridgeToolCard(t *testing.T, ctx context.Context, c *client.Client, sessionID string) {
+	t.Helper()
+	card := awaitSessionCard(t, ctx, c, sessionID)
+	if card.Summary != failureUXAskCancel {
+		t.Fatalf("second card = %+v, want the not pre-approved %s", card, failureUXAskCancel)
+	}
+	answerAskCard(t, ctx, c, &card, failureUXAskDeny)
+	awaitFailureUXText(t, ctx, c, sessionID, failureUXAssistant, failureUXAskAnswered+failureUXAskCancel+"="+failureUXAskDeny)
 }

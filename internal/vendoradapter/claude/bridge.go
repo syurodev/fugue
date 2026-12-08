@@ -1,7 +1,7 @@
 package claude
 
 // The Fugue bridge as the Claude CLI sees it (VR-04): the inline MCP
-// configuration, the rule that pre-allows its tools, and the stdio prompt
+// configuration, the exact-name allow list of its opted-in tools, and the stdio prompt
 // value that routes every other permission ask to the host (FUG-232).
 
 import (
@@ -14,9 +14,35 @@ import (
 
 const permissionPromptStdio = "stdio"
 
-// BridgeAllowRule is the permission rule that pre-allows every tool of the
-// Fugue bridge.
-const BridgeAllowRule = "mcp__" + BridgeServerName + "__*"
+// maxBridgeToolNameLength bounds one pre-approved tool name.
+const maxBridgeToolNameLength = 64
+
+func isBridgeToolNameChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+// bridgeAllowArgs renders the pre-approved bridge tools as one --allowedTools
+// flag with an exact mcp__fugue__<name> value per tool, never a pattern: a
+// future bridge tool asks until its own definition opts in. No names, no flag.
+func bridgeAllowArgs(names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	args := make([]string, 0, 1+len(names))
+	args = append(args, "--allowedTools")
+	for _, name := range names {
+		if name == "" || len(name) > maxBridgeToolNameLength {
+			return nil, errcode.New(errcode.InvalidArgument, "claude: invalid pre-approved bridge tool name")
+		}
+		for i := range len(name) {
+			if !isBridgeToolNameChar(name[i]) {
+				return nil, errcode.New(errcode.InvalidArgument, "claude: invalid pre-approved bridge tool name")
+			}
+		}
+		args = append(args, "mcp__"+BridgeServerName+"__"+name)
+	}
+	return args, nil
+}
 
 // BridgeServerName is the MCP server name Claude sees; its tools are named
 // mcp__fugue__<tool>.
