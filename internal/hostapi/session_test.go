@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -402,19 +403,48 @@ func (v *vendorHost) assertTokenOnlyInTheEnvironment(t *testing.T, sessionID, ro
 	}
 }
 
+// fugueBuild builds the fugue binary once per test binary into a directory
+// TestMain removes; each of the tests that start the bridge used to link its
+// own copy, which under the race detector and a busy runner took longer than
+// the test (FUG-236).
+var fugueBuild = sync.OnceValues(func() (string, error) {
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		return "", fmt.Errorf("find the go tool: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "fugue-hostapi-bin-")
+	if err != nil {
+		return "", fmt.Errorf("create the binary directory: %w", err)
+	}
+	var out bytes.Buffer
+	cmd := &exec.Cmd{Path: goTool, Args: []string{"go", "build", "-o", filepath.Join(dir, "fugue"), "github.com/syurodev/fugue/cmd/fugue"}, Stdout: &out, Stderr: &out}
+	if runErr := cmd.Run(); runErr != nil {
+		return dir, fmt.Errorf("build fugue: %w\n%s", runErr, out.String())
+	}
+	return dir, nil
+})
+
+// buildFugue returns the shared fugue binary; a failed build fails the test.
 func buildFugue(t *testing.T) string {
 	t.Helper()
-	goTool, err := exec.LookPath("go")
+	dir, err := fugueBuild()
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(t.TempDir(), "fugue")
-	var out bytes.Buffer
-	cmd := &exec.Cmd{Path: goTool, Args: []string{"go", "build", "-o", binary, "github.com/syurodev/fugue/cmd/fugue"}, Stdout: &out, Stderr: &out}
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("build fugue: %v\n%s", err, out.String())
+	return filepath.Join(dir, "fugue")
+}
+
+// removeFugueBuild deletes the shared binary directory after the last test.
+func removeFugueBuild() {
+	dir, buildErr := fugueBuild()
+	if dir == "" {
+		// Nothing was made; the test that asked for the build reported buildErr.
+		_ = buildErr
+		return
 	}
-	return binary
+	if err := os.RemoveAll(dir); err != nil {
+		return
+	}
 }
 
 type mcpReply struct {
