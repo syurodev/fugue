@@ -50,7 +50,16 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type TeamScene = "proposal" | "proposal-workitems" | "proposal-repos" | "proposal-effort" | "proposal-model-effort" | "board" | "followup" | "controls";
+type TeamScene =
+  | "proposal"
+  | "proposal-workitems"
+  | "proposal-repos"
+  | "proposal-base"
+  | "proposal-effort"
+  | "proposal-model-effort"
+  | "board"
+  | "followup"
+  | "controls";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -80,6 +89,7 @@ const sceneParam = (): TeamScene => {
     scene === "controls" ||
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
+    scene === "proposal-base" ||
     scene === "proposal-effort" ||
     scene === "proposal-model-effort"
   )
@@ -159,6 +169,17 @@ function proposedReposView() {
         workItem: t.catalogRole === "backend" ? create(TeamWorkItemSchema, { key: "FSAP-211", kind: WorkItemKind.JIRA, unresolvable: true }) : t.workItem,
       }),
     ),
+  });
+}
+
+/** A proposal that names its base branch and carries the lead's context files (FUG-229); the owner can pick another branch. */
+function proposedBaseView() {
+  return create(TeamViewSchema, {
+    ...proposedView(),
+    base: "feat/FSAP-6267-keep-kong-v1",
+    contextFiles: ["docs/superpowers/plans/2026-12-07-gateway-sync-version-kong-v1.md", "docs/notes/kong-v1-routes.md"],
+    baseBranches: ["main", "feat/FSAP-6267-keep-kong-v1", "release/2026-12"],
+    leadBranch: "main",
   });
 }
 
@@ -601,7 +622,12 @@ const PREVIEW_WORK_ITEMS = [
 
 function previewFrameData(scene: TeamScene): FrameData {
   const pane =
-    scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort" || scene === "proposal-model-effort"
+    scene === "proposal" ||
+    scene === "proposal-workitems" ||
+    scene === "proposal-repos" ||
+    scene === "proposal-base" ||
+    scene === "proposal-effort" ||
+    scene === "proposal-model-effort"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
       : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
   return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
@@ -613,7 +639,12 @@ export function TeamPreview() {
 
   const { hostData, manager } = useMemo(() => {
     const isProposal =
-      scene === "proposal" || scene === "proposal-workitems" || scene === "proposal-repos" || scene === "proposal-effort" || scene === "proposal-model-effort";
+      scene === "proposal" ||
+      scene === "proposal-workitems" ||
+      scene === "proposal-repos" ||
+      scene === "proposal-base" ||
+      scene === "proposal-effort" ||
+      scene === "proposal-model-effort";
     const view =
       scene === "proposal"
         ? proposedView()
@@ -621,15 +652,17 @@ export function TeamPreview() {
           ? proposedWorkItemsView()
           : scene === "proposal-repos"
             ? proposedReposView()
-            : scene === "proposal-effort"
-              ? proposedEffortView()
-              : scene === "proposal-model-effort"
-                ? proposedModelEffortView()
-                : scene === "followup"
-                  ? followUpView()
-                  : scene === "controls"
-                    ? controlsView()
-                    : boardView();
+            : scene === "proposal-base"
+              ? proposedBaseView()
+              : scene === "proposal-effort"
+                ? proposedEffortView()
+                : scene === "proposal-model-effort"
+                  ? proposedModelEffortView()
+                  : scene === "followup"
+                    ? followUpView()
+                    : scene === "controls"
+                      ? controlsView()
+                      : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {

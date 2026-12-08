@@ -37,9 +37,13 @@ const (
 	// The worktree failures that have a known cause carry their own stable
 	// code, so the lead and the team UI can say why without git's text or any
 	// path (FUG-218, failureReason).
-	failRootNotRepo  = "worktree_root_not_repo"
-	failRepoInvalid  = "worktree_repo_invalid"
-	failGitMissing   = "worktree_git_missing"
+	failRootNotRepo = "worktree_root_not_repo"
+	failRepoInvalid = "worktree_repo_invalid"
+	failGitMissing  = "worktree_git_missing"
+	// failBaseMissing: the team's base branch is gone; failContext: its
+	// context files could not be copied into the task worktree (FUG-229).
+	failBaseMissing  = "worktree_base_missing"
+	failContext      = "worktree_context"
 	failSessionStart = "session_start"
 	failIntro        = "intro"
 	// failDisk ends a task whose worktree creation or session start hit
@@ -462,6 +466,10 @@ func failureReason(code string) string {
 		return "worktree: the task repo is not a git repository inside the workspace root"
 	case failGitMissing:
 		return "worktree: git is not installed"
+	case failBaseMissing:
+		return "worktree: the team base branch does not exist any more"
+	case failContext:
+		return "worktree: the team context files could not be copied into the task worktree"
 	default:
 		return ""
 	}

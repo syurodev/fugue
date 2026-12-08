@@ -17,42 +17,6 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
-// taskLaunch is everything a child task needs to start, read before any
-// effect so that a task that cannot start fails while still queued.
-type taskLaunch struct {
-	spec       teams.ProtectedTaskContent
-	brief      string
-	deps       []depSummary
-	nonce      string
-	retry      retryIntro
-	req        taskSessionRequest
-	repoDir    string
-	repoID     string
-	parentRef  string
-	headCommit string
-}
-
-// retryIntro carries the §5.4 retry facts the intro states (§6.7, F11.10a):
-// the attempt number, the chain root and the previous attempt's failure code.
-// The history itself is never copied into the intro; the agent reads it from
-// its channel thread with fugue_team_read.
-type retryIntro struct {
-	attempt         int
-	root            string
-	prevCode        string
-	fromAccount     string
-	toAccount       string
-	progressSummary string
-	worktreeDiff    string
-}
-
-type quotaReassignPayload struct {
-	FromAccount     string `json:"from_account,omitempty"`
-	ToAccount       string `json:"to_account,omitempty"`
-	ProgressSummary string `json:"progress_summary,omitempty"`
-	WorktreeDiff    string `json:"worktree_diff,omitempty"`
-}
-
 // startChild starts the vendor session of one child task in its own worktree
 // (Q-119). Reading and slot reservation come before TaskAssigned so capacity
 // lost between Admit and reservation leaves the task queued rather than failed.
@@ -96,6 +60,11 @@ func (d *teamDispatcher) startLaunchedChild(ctx context.Context, rec *vendorstor
 		return true, d.failTaskInState(ctx, rec.TeamID, task.TaskID, vendorstore.TaskStateStarting, launch.req.SessionID, failWorktree)
 	}
 	launch.req.Cwd = cwd
+	if stageErr := d.stageContext(ctx, launch, cwd); stageErr != nil {
+		slog.WarnContext(ctx, "staging the context files failed", "team_id", rec.TeamID, "task_id", task.TaskID, "error_code", string(errcode.CodeOf(stageErr)))
+		d.removeWorktree(ctx, launch, task.TaskID)
+		return true, d.failTaskInState(ctx, rec.TeamID, task.TaskID, vendorstore.TaskStateStarting, launch.req.SessionID, failContext)
+	}
 	if err := d.deps.Sessions.StartTaskSession(ctx, &launch.req); err != nil {
 		slog.WarnContext(ctx, "starting the task session failed", "team_id", rec.TeamID, "task_id", task.TaskID, "error_code", string(errcode.CodeOf(err)))
 		d.removeWorktree(ctx, launch, task.TaskID)
@@ -156,7 +125,7 @@ func (d *teamDispatcher) candidateAccountsForLaunch(ctx context.Context, launch 
 }
 
 func (d *teamDispatcher) sendTaskIntro(ctx context.Context, teamID string, task *vendorstore.TaskRecord, launch *taskLaunch) (bool, error) {
-	intro := taskIntro(task, &launch.spec, launch.brief, launch.deps, launch.nonce, &launch.retry)
+	intro := taskIntro(task, &launch.spec, launch.brief, launch.deps, launch.nonce, &launch.retry) + contextIntro(launch.contextCopied)
 	opCtx := context.WithoutCancel(ctx)
 	taskID, sessionID := task.TaskID, launch.req.SessionID
 	err := d.deps.Sessions.SendAsync(ctx, sessionID, vendor.Input{Text: intro, Origin: vendor.OriginFugue}, func(sendErr error) {
@@ -307,9 +276,9 @@ func (d *teamDispatcher) resolveRepo(ctx context.Context, launch *taskLaunch, le
 	if code != "" {
 		return code
 	}
-	head, err := d.deps.Git.WorktreeHead(ctx, dir)
-	if err != nil || head == "" {
-		return worktreeFailure(ctx, err)
+	head, code := d.startHead(ctx, launch, task, dir)
+	if code != "" {
+		return code
 	}
 	launch.repoDir, launch.headCommit = dir, head
 	launch.repoID = repoIDFor(dir)

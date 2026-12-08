@@ -143,7 +143,7 @@ func (q *teamMergeQueue) EnqueueFinalTeamMerge(ctx context.Context, teamID strin
 		if len(refs) > 1 && !q.hasTeamBranch(ctx, refs[i].dir, teamBranch) {
 			continue
 		}
-		targetBranch, brErr := q.svc.git.CurrentBranch(ctx, refs[i].dir)
+		targetBranch, brErr := teamTargetBranch(ctx, q.svc.git, q.svc.store, teamID, refs[i].name, refs[i].dir)
 		if brErr != nil {
 			return boundaryError("resolve workspace target branch", brErr)
 		}

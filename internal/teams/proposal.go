@@ -84,6 +84,12 @@ type ProposalInput struct {
 	Tasks     []ProposedTask `json:"tasks"`
 	Budget    *TeamBudget    `json:"budget,omitempty"`
 	WorkItems []string       `json:"work_items,omitempty"`
+	// Base names the local branch the team branch starts from and the final
+	// merge targets; empty means the lead's own branch (FUG-229).
+	Base string `json:"base,omitempty"`
+	// ContextFiles are paths in the base worktree copied into every task
+	// worktree under .fugue/context/ (FUG-229).
+	ContextFiles []string `json:"context_files,omitempty"`
 }
 
 // Warning is one §5.3 finding shown on the proposal card. Codes are stable

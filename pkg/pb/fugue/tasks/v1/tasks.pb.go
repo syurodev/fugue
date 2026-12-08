@@ -1400,7 +1400,17 @@ type TeamView struct {
 	// work_items are the items the proposal named for the team as a whole
 	// (TH-12); empty for active teams, whose items are links in the work item
 	// store instead.
-	WorkItems     []*TeamWorkItem `protobuf:"bytes,12,rep,name=work_items,json=workItems,proto3" json:"work_items,omitempty"`
+	WorkItems []*TeamWorkItem `protobuf:"bytes,12,rep,name=work_items,json=workItems,proto3" json:"work_items,omitempty"`
+	// base is the local branch the team branch starts from and the final merge
+	// targets; empty means the lead's own branch (FUG-229). context_files are
+	// the paths copied into every task worktree under .fugue/context/.
+	Base         string   `protobuf:"bytes,13,opt,name=base,proto3" json:"base,omitempty"`
+	ContextFiles []string `protobuf:"bytes,14,rep,name=context_files,json=contextFiles,proto3" json:"context_files,omitempty"`
+	// base_branches lists the repository's local branches a proposed team may
+	// use as its base, and lead_branch is the branch of the lead's workspace
+	// root; both are empty unless the team is still proposed.
+	BaseBranches  []string `protobuf:"bytes,15,rep,name=base_branches,json=baseBranches,proto3" json:"base_branches,omitempty"`
+	LeadBranch    string   `protobuf:"bytes,16,opt,name=lead_branch,json=leadBranch,proto3" json:"lead_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1517,6 +1527,34 @@ func (x *TeamView) GetWorkItems() []*TeamWorkItem {
 		return x.WorkItems
 	}
 	return nil
+}
+
+func (x *TeamView) GetBase() string {
+	if x != nil {
+		return x.Base
+	}
+	return ""
+}
+
+func (x *TeamView) GetContextFiles() []string {
+	if x != nil {
+		return x.ContextFiles
+	}
+	return nil
+}
+
+func (x *TeamView) GetBaseBranches() []string {
+	if x != nil {
+		return x.BaseBranches
+	}
+	return nil
+}
+
+func (x *TeamView) GetLeadBranch() string {
+	if x != nil {
+		return x.LeadBranch
+	}
+	return ""
 }
 
 type ListTeamsRequest struct {
@@ -2378,7 +2416,7 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\x129\n" +
 	"\twork_item\x18\x1c \x01(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\bworkItem\x12\x12\n" +
 	"\x04repo\x18\x1d \x01(\tR\x04repo\x12\x16\n" +
-	"\x06effort\x18\x1e \x01(\tR\x06effort\"\xb1\x04\n" +
+	"\x06effort\x18\x1e \x01(\tR\x06effort\"\xb0\x05\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +
@@ -2394,7 +2432,12 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\vtotal_usage\x18\v \x01(\v2\x1c.fugue.tasks.v1.UsageMetricsR\n" +
 	"totalUsage\x12;\n" +
 	"\n" +
-	"work_items\x18\f \x03(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\tworkItems\"T\n" +
+	"work_items\x18\f \x03(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\tworkItems\x12\x12\n" +
+	"\x04base\x18\r \x01(\tR\x04base\x12#\n" +
+	"\rcontext_files\x18\x0e \x03(\tR\fcontextFiles\x12#\n" +
+	"\rbase_branches\x18\x0f \x03(\tR\fbaseBranches\x12\x1f\n" +
+	"\vlead_branch\x18\x10 \x01(\tR\n" +
+	"leadBranch\"T\n" +
 	"\x10ListTeamsRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
 	"\n" +

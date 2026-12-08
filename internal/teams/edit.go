@@ -70,6 +70,10 @@ type EditSet struct {
 	Accounts      []AccountEdit      `json:"accounts,omitempty"`
 	WorkItems     []string           `json:"work_items,omitempty"`
 	TaskWorkItems []TaskWorkItemEdit `json:"task_work_items,omitempty"`
+	// Base replaces the proposal's base branch (FUG-229); nil keeps it and a
+	// pointer to the empty string returns to the lead's own branch. The host
+	// validates the name against the repository's local branches.
+	Base *string `json:"base,omitempty"`
 }
 
 // DecodeEditSet decodes the edit document strictly: unknown fields, wrong
@@ -144,6 +148,9 @@ func ApplyEdits(edit *EditSet, input *ProposalInput, catalog []Role, accounts Ac
 	}
 	applyTaskRemovals(edit.RemoveTasks, edited)
 	edited.Tasks = append(edited.Tasks, cloneTasks(edit.AddTasks)...)
+	if edit.Base != nil {
+		edited.Base = *edit.Base
+	}
 	if err := applyWorkItemEdits(edit, edited); err != nil {
 		return nil, err
 	}
@@ -330,7 +337,10 @@ func applyProfileOverrides(profiles map[string]ProfileOverride, edited *Proposal
 }
 
 func cloneProposalInput(in *ProposalInput) *ProposalInput {
-	out := &ProposalInput{Title: in.Title, Brief: in.Brief, Roles: cloneRoles(in.Roles), Tasks: cloneTasks(in.Tasks)}
+	out := &ProposalInput{
+		Title: in.Title, Brief: in.Brief, Roles: cloneRoles(in.Roles), Tasks: cloneTasks(in.Tasks),
+		Base: in.Base, ContextFiles: append([]string(nil), in.ContextFiles...),
+	}
 	if in.Budget != nil {
 		b := *in.Budget
 		out.Budget = &b

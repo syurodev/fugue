@@ -145,6 +145,14 @@ export interface TeamViewVM {
   readonly totalUsage: UsageVM | null;
   /** The items the proposal named for the team as a whole (TH-12); empty for active teams. */
   readonly workItems: readonly WorkItemChipVM[];
+  /** The team's base branch (FUG-229); "" is the lead's own branch. */
+  readonly base: string;
+  /** Paths copied into every task worktree under .fugue/context/. */
+  readonly contextFiles: readonly string[];
+  /** The local branches a proposed team may use as its base; empty once the team is decided. */
+  readonly baseBranches: readonly string[];
+  /** The branch of the lead's workspace root, the default base; "" when unknown. */
+  readonly leadBranch: string;
 }
 
 export interface ChannelLineVM {

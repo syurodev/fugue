@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -373,4 +374,48 @@ func wrapperGit(t *testing.T, script string) string {
 	path := filepath.Join(t.TempDir(), "wrappergit")
 	writeScript(t, path, script)
 	return path
+}
+
+// TestLocalBranchesAndBranchWorktree pins the base-branch queries of FUG-229:
+// Fugue's own branches are never offered, and a branch checked out in another
+// worktree reports that worktree.
+func TestLocalBranchesAndBranchWorktree(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	m, root, _ := testManager(t)
+	repoDir := initRepo(t)
+	fixtureGit(t, repoDir, "branch", "feat/a")
+	other := filepath.Join(t.TempDir(), "other")
+	fixtureGit(t, repoDir, "worktree", "add", "-b", "feat/b", other)
+	if err := m.CreateTeamBranch(ctx, repoDir, "team1", testMainBranch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CreateTaskWorktree(ctx, root, repoDir, testRepoID, "t1", "fugue/team/team1"); err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := m.LocalBranches(ctx, repoDir)
+	if err != nil {
+		t.Fatalf("LocalBranches: %v", err)
+	}
+	want := []string{testMainBranch, "feat/a", "feat/b"}
+	slices.Sort(names)
+	if slices.Sort(want); !slices.Equal(names, want) {
+		t.Fatalf("LocalBranches = %v, want %v and nothing under fugue/", names, want)
+	}
+	assertBranchWorktree(ctx, t, m, repoDir, "feat/b", true)
+	assertBranchWorktree(ctx, t, m, repoDir, "feat/a", false)
+	if _, err := m.BranchWorktree(ctx, repoDir, "--upload-pack=x"); errcode.CodeOf(err) != errcode.InvalidArgument {
+		t.Fatalf("BranchWorktree with an option-like name err = %v, want invalid_argument", err)
+	}
+}
+
+const testMainBranch = "main"
+
+func assertBranchWorktree(ctx context.Context, t *testing.T, m *Manager, repoDir, branch string, wantDir bool) {
+	t.Helper()
+	got, err := m.BranchWorktree(ctx, repoDir, branch)
+	if err != nil || (got != "") != wantDir {
+		t.Fatalf("BranchWorktree(%s) = %q, %v, want a worktree: %v", branch, got, err, wantDir)
+	}
 }

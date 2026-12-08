@@ -331,7 +331,7 @@ func (s *TeamProposalService) ProposeWithWarnings(ctx context.Context, sessionID
 	}
 	input := &teams.ProposalInput{
 		Title: args.Title, Brief: args.Brief, Roles: args.Roles, Tasks: args.Tasks, Budget: args.Budget,
-		WorkItems: args.WorkItems,
+		WorkItems: args.WorkItems, Base: args.Base, ContextFiles: args.ContextFiles,
 	}
 	warnings, prepErr := s.prepareProposal(ctx, &snap, input, &eff)
 	if prepErr != nil {
@@ -355,6 +355,9 @@ func (s *TeamProposalService) prepareProposal(ctx context.Context, snap *vendors
 	teams.InheritRepos(input.Tasks)
 	if repoErr := s.checkTaskRepos(ctx, snap, input.Tasks); repoErr != nil {
 		return nil, repoErr
+	}
+	if baseErr := s.checkTeamBase(ctx, snap, input); baseErr != nil {
+		return nil, baseErr
 	}
 	return append(warnings, s.proposalWorkItemWarnings(ctx, snap.WorkspaceID, eff, input)...), nil
 }
@@ -486,10 +489,12 @@ func durableTaskID(teamID, taskID string) string {
 // ProposeArgs is the fugue_team_propose input after decoding. WorkItems
 // holds the normalized TH-12 keys after Propose normalizes them.
 type ProposeArgs struct {
-	Title     string               `json:"title"`
-	Brief     string               `json:"brief"`
-	Roles     []teams.ProposedRole `json:"roles,omitempty"`
-	Tasks     []teams.ProposedTask `json:"tasks"`
-	Budget    *teams.TeamBudget    `json:"budget,omitempty"`
-	WorkItems []string             `json:"work_items,omitempty"`
+	Title        string               `json:"title"`
+	Brief        string               `json:"brief"`
+	Roles        []teams.ProposedRole `json:"roles,omitempty"`
+	Tasks        []teams.ProposedTask `json:"tasks"`
+	Budget       *teams.TeamBudget    `json:"budget,omitempty"`
+	WorkItems    []string             `json:"work_items,omitempty"`
+	Base         string               `json:"base,omitempty"`
+	ContextFiles []string             `json:"context_files,omitempty"`
 }

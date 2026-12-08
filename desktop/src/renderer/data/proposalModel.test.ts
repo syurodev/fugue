@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   addTask,
   addTeamWorkItem,
+  baseEdited,
   budgetOf,
   editsOf,
+  effectiveBase,
   effectiveTaskWorkItem,
   effectiveTeamWorkItems,
   initialDraft,
@@ -20,6 +22,7 @@ import {
   restoreTeamWorkItem,
   roleProfileLine,
   scopesOverlap,
+  setBase,
   setEffort,
   setModel,
   setTaskWorkItem,
@@ -93,6 +96,10 @@ const VIEW: TeamViewVM = {
   diffTruncated: false,
   totalUsage: null,
   workItems: [],
+  base: "",
+  contextFiles: [],
+  baseBranches: [],
+  leadBranch: "",
 };
 
 const REQUEST: PendingInteractionVM = {
@@ -509,5 +516,24 @@ describe("role effort (FUG-219)", () => {
     expect(draft.effortNotes.api).toContain("medium is not available for a");
     draft = setEffort(draft, "api", "medium");
     expect(setModel(draft, "api", "b", levels("b")).efforts.api).toBe("medium");
+  });
+});
+
+describe("the team base branch (FUG-229)", () => {
+  const baseView: TeamViewVM = { ...VIEW, base: "feat/kong-v1", baseBranches: ["main", "feat/kong-v1"], leadBranch: "main" };
+
+  it("keeps the proposal's base and sends nothing until the owner picks another", () => {
+    const draft = initialDraft(baseView);
+    expect(effectiveBase(baseView, draft)).toBe("feat/kong-v1");
+    expect(baseEdited(baseView, draft)).toBe(false);
+    expect(editsOf(baseView, draft)).toMatchObject({ changed: false, document: { version: 1 } });
+    expect(editsOf(baseView, setBase(draft, "feat/kong-v1")).changed).toBe(false);
+  });
+
+  it("sends the chosen base in the edit document, and the empty base to return to the lead's branch", () => {
+    const edits = editsOf(baseView, setBase(initialDraft(baseView), "main"));
+    expect(edits.changed).toBe(true);
+    expect(edits.document).toEqual({ version: 1, base: "main" });
+    expect(editsOf(baseView, setBase(initialDraft(baseView), "")).document).toEqual({ version: 1, base: "" });
   });
 });

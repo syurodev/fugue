@@ -20,6 +20,12 @@ const teamProposeInputSchema = `{
   "properties": {
     "title": {"type": "string", "maxLength": 512},
     "brief": {"type": "string", "maxLength": 16384},
+    "base": {"type": "string", "maxLength": 200, "description": "The local branch of the workspace repository the team branch begins at and the final merge targets. Defaults to the branch of this session. It may be checked out in another worktree. Must exist; the user can change it on the card."},
+    "context_files": {
+      "type": "array", "maxItems": 16,
+      "items": {"type": "string", "minLength": 1, "maxLength": 256},
+      "description": "Files of the base branch's worktree, tracked or untracked, that members need but cannot read in the repository: clean relative paths, regular files of at most 256 KiB (1 MiB together). The host places copies in .fugue/context/ of every task worktree; they are never committed."
+    },
     "work_items": {
       "type": "array", "maxItems": 16,
       "items": {"type": "string", "minLength": 1, "maxLength": 128},
