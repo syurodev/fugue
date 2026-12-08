@@ -147,14 +147,19 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 			return nil, errcode.New(errcode.InvalidArgument, "claude: invalid argument")
 		}
 	}
-	// The denylist above covers every profile-derived argument. The MCP
-	// config below is Fugue's own and is appended after it: a profile can
-	// never set it. No --strict-mcp-config by default (VR-04): the session
-	// keeps the user's and the project's MCP servers next to the Fugue
-	// bridge; strict belongs only to the future isolation profile of
-	// vendor-runtime §7. Permission asks travel the vendor's own
-	// can_use_tool control request (FUG-188): no --permission-prompt-tool,
-	// which the vendor forbids combining with the control surface anyway.
+	// The denylist above covers every profile-derived argument. The flags
+	// below are Fugue's own and are appended after it: a profile can never
+	// set them. No --strict-mcp-config by default (VR-04): the session keeps
+	// the user's and the project's MCP servers next to the Fugue bridge;
+	// strict belongs only to the future isolation profile of
+	// vendor-runtime §7.
+	//
+	// --permission-prompt-tool stdio is what makes the CLI send can_use_tool
+	// to the host at all (FUG-232, measured on 2.1.339): without it a print
+	// session denies on its own, and the initialize handshake alone does not
+	// change that. "stdio" is the SDK's own value for a host canUseTool
+	// handler; only an MCP tool name there is incompatible with it.
+	argv = append(argv, "--permission-prompt-tool", permissionPromptStdio)
 	if spec.Bridge.Binary == "" {
 		return argv, nil
 	}
@@ -162,39 +167,9 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(argv, "--mcp-config", config), nil
-}
-
-// BridgeServerName is the MCP server name Claude sees; its tools are named
-// mcp__fugue__<tool>.
-const BridgeServerName = "fugue"
-
-type mcpServer struct {
-	Type    string            `json:"type"`
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
-	Env     map[string]string `json:"env"`
-}
-
-// bridgeConfig renders the inline MCP configuration that makes Claude spawn
-// `fugue mcp-bridge`. It names only the binary and the socket: the session
-// token travels as an expanded environment entry, never in argv.
-func bridgeConfig(bridge vendor.Bridge) (string, error) {
-	if !filepath.IsAbs(bridge.Binary) || !filepath.IsAbs(bridge.Socket) {
-		return "", errcode.New(errcode.InvalidArgument, "claude: the mcp bridge needs absolute binary and socket paths")
-	}
-	raw, err := json.Marshal(map[string]map[string]mcpServer{"mcpServers": {BridgeServerName: {
-		Type: "stdio", Command: bridge.Binary, Args: []string{"mcp-bridge", "--socket", bridge.Socket},
-		// Claude Code expands the placeholder from its own environment, where
-		// the host put the token. The config carries only the placeholder, so
-		// the token is in neither argv nor any file, and the bridge does not
-		// depend on the CLI passing its whole environment on.
-		Env: map[string]string{vendor.SessionTokenEnv: "${" + vendor.SessionTokenEnv + "}"},
-	}}})
-	if err != nil {
-		return "", errcode.Wrap(errcode.Internal, "claude: encode the mcp bridge configuration", err)
-	}
-	return string(raw), nil
+	// The bridge tools are Fugue's own and the host enforces their scope
+	// itself, so they never ask, in any mode.
+	return append(argv, "--allowedTools", BridgeAllowRule, "--mcp-config", config), nil
 }
 
 // SessionEnv is the environment of a session process: the §8 allowlist of
