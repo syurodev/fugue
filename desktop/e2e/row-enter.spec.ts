@@ -45,8 +45,13 @@ interface Browser {
   };
 }
 
+// Live items show their arrival time (FUG-224). The reduced-motion comparison renders the same feed in a second
+// page a moment later, so both pages read one fixed wall clock; timers and animations still run on real time.
+const FIXED_NOW = new Date("2026-12-08T03:14:00Z");
+
 async function open(page: Page, scenario: string, mode: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.clock.setFixedTime(FIXED_NOW);
   await page.addInitScript(() => {
     const g = globalThis as unknown as Browser;
     g.__started = [];
@@ -142,6 +147,7 @@ for (const mode of ["light", "dark"] as const) {
     expect(fs.statSync(golden).size).toBeGreaterThan(10_000);
 
     const reduced = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+    await reduced.clock.setFixedTime(FIXED_NOW);
     await reduced.addInitScript(() => {
       (globalThis as unknown as Browser).__started = [];
     });
