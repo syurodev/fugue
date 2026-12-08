@@ -42,7 +42,7 @@ func (s *teamTaskService) ObserveApproval(ctx context.Context, ev interaction.Li
 	if !ok {
 		return
 	}
-	tool := ticket.Binding.ToolName
+	tool := approvalReferenceTool(ticket)
 	requestID := ev.RequestID
 	if requestID == "" {
 		requestID = ticket.RequestID
@@ -66,17 +66,43 @@ func (s *teamTaskService) ObserveApproval(ctx context.Context, ev interaction.Li
 		eventType = vendorstore.EventTaskApprovalResolved
 	}
 	in := &vendorstore.AppendTeamEventInput{EventID: evID, TaskID: taskID, EventType: eventType, ProtectedPayload: payload}
-	if err := s.appendWithRetry(ctx, teamID, in); err != nil {
+	switch err := s.appendWithRetry(ctx, teamID, in); {
+	case err == nil, errors.Is(err, errTeamNotStarted):
+		// A team that has not started has no thread to reference yet.
+	default:
 		slog.WarnContext(ctx, "recording the approval reference line failed", "team_id", teamID, "task_id", taskID, "error_code", string(errcode.CodeOf(err)))
 	}
 }
 
+// relayedApprovalTool is the reference label of a relayed vendor request. The
+// vendor's tool name is vendor text and the relayed binding leaves ToolName
+// empty on purpose: the team card dispatch reads it, so a vendor tool named
+// like a Fugue card must never land there. The summary (a tool name for
+// Claude, "method: input" for others) stays in the inbox with the rest of
+// the request (interaction §7, VR-05).
+const relayedApprovalTool = "vendor"
+
+// approvalReferenceTool is the tool of one reference line: Fugue's own tool
+// name for a native request, a fixed label for a relayed vendor request.
+func approvalReferenceTool(ticket *interaction.Ticket) string {
+	if ticket.Relayed {
+		return relayedApprovalTool
+	}
+	return ticket.Binding.ToolName
+}
+
 // appendWithRetry appends one event, re-reading the team sequence when a
-// concurrent append won the race, so two lines raised together both land.
+// concurrent append won the race, so two lines raised together both land. A
+// team whose sequence cannot be read is never appended to: the store rejects
+// the placeholder sequence as invalid_argument, which hides the real cause.
 func (s *teamTaskService) appendWithRetry(ctx context.Context, teamID string, in *vendorstore.AppendTeamEventInput) error {
 	var err error
 	for range toolLineAttempts {
-		if _, err = s.store.AppendTeamEvent(ctx, teamID, s.teamSeq(ctx, teamID), in); err == nil {
+		seq, seqErr := s.teamSeq(ctx, teamID)
+		if seqErr != nil {
+			return fmt.Errorf("read the team sequence: %w", seqErr)
+		}
+		if _, err = s.store.AppendTeamEvent(ctx, teamID, seq, in); err == nil {
 			return nil
 		}
 		if !errors.Is(err, vendorstore.ErrSequenceConflict) {
@@ -104,12 +130,21 @@ func (s *teamTaskService) teamTaskOfTicket(ctx context.Context, ticket *interact
 	return task.TeamID, task.TaskID, true
 }
 
-// teamSeq reads the team's last sequence for one append; a vanished team
-// records nothing.
-func (s *teamTaskService) teamSeq(ctx context.Context, teamID string) int64 {
-	rec, _, err := s.store.TeamSnapshot(ctx, teamID)
-	if err != nil || rec.State == vendorstore.TeamStateProposed {
-		return 0
+// errTeamNotStarted marks a team still waiting for its first approval: it has
+// no event log to append to.
+var errTeamNotStarted = errcode.New(errcode.FailedPrecondition, "the team has not started")
+
+// teamSeq reads the team's last sequence for one append. A vanished team, a
+// store failure and a team that has not started each return their own error.
+func (s *teamTaskService) teamSeq(ctx context.Context, teamID string) (int64, error) {
+	seq, state, found, err := s.store.TeamTailSeq(ctx, teamID)
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("read the team tail: %w", err)
+	case !found:
+		return 0, fmt.Errorf("%w: %s", vendorstore.ErrTeamNotFound, teamID)
+	case state == vendorstore.TeamStateProposed:
+		return 0, errTeamNotStarted
 	}
-	return rec.LastSeq
+	return seq, nil
 }
