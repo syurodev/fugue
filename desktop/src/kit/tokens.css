@@ -655,10 +655,14 @@
    * standard property is set, so the two must never be mixed. Never set `scrollbar-width` or
    * `scrollbar-color` on app elements, except `none` where hiding the bar is deliberate.
    *
-   * Layout: a stable gutter of `--scrollbar-size` is reserved wherever a container overflows, so
-   * the thumb fading in never shifts content. Linux shows classic scrollbars, which this styles
-   * directly. On macOS a custom `::-webkit-scrollbar` replaces the system overlay bar with the
-   * same gutter, so the look and layout match on both platforms whatever the "Show scroll bars"
+   * Layout: the thumb takes `--scrollbar-size` of width, and a classic scrollbar exists only while a
+   * container overflows. A scroller whose content can cross its height while it streams or re-measures
+   * (the transcript VirtualList) therefore sets `scrollbar-gutter: stable`, which keeps the 10 px reserved
+   * whether or not the bar shows, so the text never re-wraps or moves sideways (FUG-225). It is a different
+   * property from `scrollbar-width`, so it does not switch the `::-webkit-scrollbar*` look off; any other
+   * scroller whose size must not change as content arrives does the same. Linux shows classic scrollbars,
+   * which this styles directly. On macOS a custom `::-webkit-scrollbar` replaces the system overlay bar
+   * with the same gutter, so the look and layout match on both platforms whatever the "Show scroll bars"
    * system setting says.
    *
    * Fade without JS: at rest the thumb is a very faint token colour (no listeners, nothing to
