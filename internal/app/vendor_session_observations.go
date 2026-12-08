@@ -139,7 +139,7 @@ func (a *vendorSessionActor) persistObservedUpdates(ctx context.Context, updates
 			update.After.RawOriginalSize = 0
 		}
 		if err := a.manager.deps.Transcripts.UpdateItem(ctx, a.info.ID, a.sequence, &update.Before, &update.After, nil); err != nil {
-			return fmt.Errorf("%w: %w", ErrVendorActorFailed, safeActorError(err))
+			return actorWriteFailure(opUpdateItem, string(update.After.Kind), err)
 		}
 		a.sequence++
 	}
@@ -212,7 +212,7 @@ func (a *vendorSessionActor) persistVendorTurnEnd(ctx context.Context, turnID, o
 	a.cancelTurnInteractions(turnID)
 	a.manager.notifyWake(a.info.ID)
 	if outcome == vendorstore.OutcomeCompleted {
-		a.manager.notifyTurnCompleted(a.info.ID)
+		a.manager.notifyVendorTurnCompleted(a.info.ID)
 	} else if outcome == vendorstore.OutcomeFailed && (failure == string(vendor.FailureQuota) || failure == string(vendor.FailureAuth)) {
 		a.manager.notifyTurnFailed(a.info.ID, failure)
 	}
@@ -272,7 +272,7 @@ func (a *vendorSessionActor) recordItem(ctx context.Context, item *transcript.It
 		item.RawOriginalSize = 0
 	}
 	if err := a.manager.deps.Transcripts.RecordItem(ctx, a.info.ID, a.sequence, item, nil); err != nil {
-		return fmt.Errorf("%w: %w", ErrVendorActorFailed, safeActorError(err))
+		return actorWriteFailure(opRecordItem, string(item.Kind), err)
 	}
 	a.sequence++
 	return nil
@@ -287,7 +287,7 @@ func (a *vendorSessionActor) updateItem(ctx context.Context, prev, next *transcr
 		next.RawOriginalSize = 0
 	}
 	if err := a.manager.deps.Transcripts.UpdateItem(ctx, a.info.ID, a.sequence, prev, next, nil); err != nil {
-		return fmt.Errorf("%w: %w", ErrVendorActorFailed, safeActorError(err))
+		return actorWriteFailure(opUpdateItem, string(next.Kind), err)
 	}
 	a.sequence++
 	return nil
@@ -321,13 +321,13 @@ func (a *vendorSessionActor) append(ctx context.Context, event *vendorstore.Even
 	}
 	next, err := a.manager.deps.Store.Append(ctx, a.info.ID, a.sequence, event)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrVendorActorFailed, safeActorError(err))
+		return actorWriteFailure(opAppend, event.Type, err)
 	}
 	if next != a.sequence+1 {
-		return fmt.Errorf("%w: non-contiguous append result", ErrVendorActorFailed)
+		return actorWriteFailure(opAppend, event.Type, errcode.New(errcode.Internal, "non-contiguous append result"))
 	}
 	if err := a.manager.deps.Transcripts.PublishCommittedEvent(context.WithoutCancel(ctx), a.info.ID, next); err != nil {
-		return fmt.Errorf("%w: publish committed transcript event: %w", ErrVendorActorFailed, err)
+		return actorWriteFailure(opPublishEvent, event.Type, err)
 	}
 	a.sequence = next
 	return nil
@@ -354,6 +354,13 @@ func (m *VendorSessions) SetTurnCompletedHook(hook func(sessionID string)) {
 
 func (m *VendorSessions) notifyTurnCompleted(sessionID string) {
 	m.resolveTurnWaiter(sessionID, nil)
+	m.notifyVendorTurnCompleted(sessionID)
+}
+
+// notifyVendorTurnCompleted runs the completed-turn hook for a turn the vendor
+// opened itself. It does not release a send waiter: the waiter belongs to a
+// turn Fugue sent, and an unsolicited turn ending first must not end its wait.
+func (m *VendorSessions) notifyVendorTurnCompleted(sessionID string) {
 	if m.turnCompletedHook != nil {
 		m.turnCompletedHook(sessionID)
 	}

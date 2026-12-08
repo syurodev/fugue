@@ -100,6 +100,21 @@ func validateVendorProfileFor(vendorName string, profile VendorProfile) error {
 	}
 }
 
+// stoppedSessionError tells a send to a session with no live actor whether the
+// session is gone or only stopped. A stopped session (detached or closed, as an
+// actor failure leaves it) is resumable state, so the caller gets the typed
+// session-state error that says to resume, not the not-found one.
+func (s *VendorService) stoppedSessionError(ctx context.Context, sessionID string, err error) error {
+	if !errors.Is(err, vendorstore.ErrSessionNotFound) {
+		return err
+	}
+	info, snapErr := s.store.Snapshot(ctx, sessionID)
+	if snapErr != nil || !isStoppedState(info.State) {
+		return err
+	}
+	return errcode.New(errcode.VendorSessionState, "the vendor session is stopped; resume it to continue")
+}
+
 // profileError keeps the typed invalid-mode code and folds every other profile
 // rejection into the generic one; the value is never echoed.
 func profileError(err error) error {

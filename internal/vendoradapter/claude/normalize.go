@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendor"
 )
@@ -75,12 +76,16 @@ type streamBlock struct {
 // turn id it minted before sending the user line; events attach to the active
 // turn and the result event closes it.
 type Normalizer struct {
-	mu           sync.Mutex
-	logger       *slog.Logger
-	session      string
-	turn         string
-	prevTurn     string
-	vendorTurn   string
+	mu         sync.Mutex
+	logger     *slog.Logger
+	session    string
+	turn       string
+	prevTurn   string
+	vendorTurn string
+	// sent is set by the first BeginTurn: until the host has sent something,
+	// output without a turn is startup output (hooks wait for the first turn),
+	// not a turn the vendor opened by itself.
+	sent         bool
 	sendTurns    map[string]string
 	steerTurns   map[string]string
 	turnFinished map[string]bool
@@ -208,6 +213,7 @@ func (n *Normalizer) BeginTurn(turnID string) {
 	defer n.mu.Unlock()
 	n.prevTurn = n.turn
 	n.turn = turnID
+	n.sent = true
 	if n.turnFinished != nil {
 		delete(n.turnFinished, turnID)
 	}
@@ -220,6 +226,17 @@ func (n *Normalizer) RollbackTurn() {
 	n.turn = n.prevTurn
 	n.prevTurn = ""
 	n.vendorTurn = ""
+}
+
+// openUnsolicitedTurn gives assistant output the vendor produces with no turn
+// open (for example after a background task finished) a vendor-origin turn of
+// its own, named after the frame's uuid. The result frame closes it like any
+// turn. A frame without a uuid keeps the old behavior: nothing opens.
+func (n *Normalizer) openUnsolicitedTurn(env *envelope) {
+	if !n.sent || n.currentTurnID() != "" || !ids.IsUUID(env.UUID) {
+		return
+	}
+	n.vendorTurn = "vendor-" + env.UUID
 }
 
 func (n *Normalizer) currentTurnID() string {
