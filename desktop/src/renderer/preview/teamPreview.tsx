@@ -55,6 +55,7 @@ type TeamScene =
   | "proposal-workitems"
   | "proposal-repos"
   | "proposal-base"
+  | "proposal-scope"
   | "proposal-effort"
   | "proposal-model-effort"
   | "board"
@@ -90,6 +91,7 @@ const sceneParam = (): TeamScene => {
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
     scene === "proposal-base" ||
+    scene === "proposal-scope" ||
     scene === "proposal-effort" ||
     scene === "proposal-model-effort"
   )
@@ -180,6 +182,30 @@ function proposedBaseView() {
     contextFiles: ["docs/superpowers/plans/2026-12-07-gateway-sync-version-kong-v1.md", "docs/notes/kong-v1-routes.md"],
     baseBranches: ["main", "feat/FSAP-6267-keep-kong-v1", "release/2026-12"],
     leadBranch: "main",
+  });
+}
+
+const SCOPE_PACKAGES = ["gateway", "policy", "routing", "upstream", "plugins"];
+const SCOPE_FILES = [
+  "ApiPolicyLookupService",
+  "GatewayRouteSyncCoordinator",
+  "UpstreamAuthCredentialResolver",
+  "PluginSettingsOverrideRepository",
+  "ExposurePublishingJobScheduler",
+];
+
+/** 25 Java-style paths of 90+ characters, so the write scope overflows an unguarded card (FUG-227). */
+const LONG_SCOPE = Array.from(
+  { length: 25 },
+  (_, i) => `core/src/main/java/com/finx/fsapconfig/core/${SCOPE_PACKAGES[i % 5]}/${SCOPE_FILES[Math.floor(i / 5)]}${i % 5 === 0 ? "" : i % 5}.java`,
+);
+
+/** A proposal whose backend task writes to 25 long paths (FUG-227). */
+function proposedScopeView() {
+  const base = proposedView();
+  return create(TeamViewSchema, {
+    ...base,
+    tasks: base.tasks.map((t) => create(TaskNodeSchema, { ...t, writeScope: t.catalogRole === "backend" ? LONG_SCOPE : t.writeScope })),
   });
 }
 
@@ -626,6 +652,7 @@ function previewFrameData(scene: TeamScene): FrameData {
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
     scene === "proposal-base" ||
+    scene === "proposal-scope" ||
     scene === "proposal-effort" ||
     scene === "proposal-model-effort"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
@@ -643,6 +670,7 @@ export function TeamPreview() {
       scene === "proposal-workitems" ||
       scene === "proposal-repos" ||
       scene === "proposal-base" ||
+      scene === "proposal-scope" ||
       scene === "proposal-effort" ||
       scene === "proposal-model-effort";
     const view =
@@ -650,19 +678,21 @@ export function TeamPreview() {
         ? proposedView()
         : scene === "proposal-workitems"
           ? proposedWorkItemsView()
-          : scene === "proposal-repos"
-            ? proposedReposView()
-            : scene === "proposal-base"
-              ? proposedBaseView()
-              : scene === "proposal-effort"
-                ? proposedEffortView()
-                : scene === "proposal-model-effort"
-                  ? proposedModelEffortView()
-                  : scene === "followup"
-                    ? followUpView()
-                    : scene === "controls"
-                      ? controlsView()
-                      : boardView();
+          : scene === "proposal-scope"
+            ? proposedScopeView()
+            : scene === "proposal-repos"
+              ? proposedReposView()
+              : scene === "proposal-base"
+                ? proposedBaseView()
+                : scene === "proposal-effort"
+                  ? proposedEffortView()
+                  : scene === "proposal-model-effort"
+                    ? proposedModelEffortView()
+                    : scene === "followup"
+                      ? followUpView()
+                      : scene === "controls"
+                        ? controlsView()
+                        : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {

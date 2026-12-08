@@ -1,6 +1,6 @@
 import { Undo2, X } from "lucide-react";
 import { memo } from "react";
-import { Badge, IconButton, Select, type SelectOption } from "../../../kit";
+import { Badge, IconButton, Select, type SelectOption, WriteScopeChips } from "../../../kit";
 import { type ProposalWarning, roleProfileLine, type TaskNodeVM, type WorkItemChipVM, type WorkItemSummaryVM } from "../../data";
 import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
 import { ProposalWorkItemPicker } from "./ProposalWorkItemPicker";
@@ -110,16 +110,7 @@ export const ProposalNode = memo(function ProposalNode({
               <Badge code>{node.repo}</Badge>
             </div>
           ) : null}
-          {node.writeScope.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-xs">
-              <span className="text-caption text-fg-muted">Write scope</span>
-              {node.writeScope.map((s) => (
-                <Badge key={s} code>
-                  {s}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
+          {node.writeScope.length > 0 ? <WriteScopeChips paths={node.writeScope} /> : null}
           {node.dependsOn.length > 0 ? (
             <span className="text-caption text-fg-muted">{`Depends on: ${node.dependsOn.map((d) => d.split(".").pop()).join(", ")}`}</span>
           ) : null}
