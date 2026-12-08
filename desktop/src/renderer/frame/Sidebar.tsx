@@ -18,7 +18,9 @@ import {
   Tooltip,
 } from "../../kit";
 import type { FrameDataStatus, WorkspaceTools } from "./frameData";
+import { SessionTree } from "./SessionTree";
 import { buildSessionList, CLOSED_PAGE_SIZE, sessionStatusLine } from "./sessionListModel";
+import { buildSidebarTree } from "./sidebarTree";
 import type { SessionItem, SessionStatus, WorkspaceItem } from "./types";
 import { WorkspaceMemoryBadge } from "./WorkspaceMemoryBadge";
 import { WorkspaceNewSessionButton } from "./WorkspaceNewSessionButton";
@@ -34,6 +36,9 @@ export interface SidebarProps {
   /** Sessions closed by an error that were opened once, so they may fold away. */
   readonly seenSessionIds?: readonly string[];
   readonly onToggleFold?: (workspaceId: string) => void;
+  /** Branch and lead groups the user collapsed (FUG-230). */
+  readonly collapsedIds?: readonly string[];
+  readonly onToggleGroup?: (groupKey: string) => void;
   readonly status?: FrameDataStatus;
   readonly workspaceTools?: WorkspaceTools;
   /** `newSlot` is set when the user held Ctrl or Cmd: open the session beside the others. */
@@ -71,6 +76,8 @@ export function Sidebar({
   foldOpenIds = NO_IDS,
   seenSessionIds = NO_IDS,
   onToggleFold,
+  collapsedIds = NO_IDS,
+  onToggleGroup,
   status,
   workspaceTools,
   onSelectSession,
@@ -83,6 +90,7 @@ export function Sidebar({
   const now = useNow();
   const pinned = useMemo(() => new Set(activeSessionId ? [...pinnedSessionIds, activeSessionId] : pinnedSessionIds), [pinnedSessionIds, activeSessionId]);
   const seen = useMemo(() => new Set(seenSessionIds), [seenSessionIds]);
+  const collapsed = useMemo(() => new Set(collapsedIds), [collapsedIds]);
   const [closedWorkspaces, setClosedWorkspaces] = useState<Record<string, boolean>>({});
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -92,16 +100,21 @@ export function Sidebar({
       .map((ws) => {
         const wsMatches =
           normalizedQuery.length > 0 && (ws.name.toLowerCase().includes(normalizedQuery) || (ws.branch ?? "").toLowerCase().includes(normalizedQuery));
-        const wsSessions = sessions.filter((s) => {
-          if (s.workspaceId !== ws.id) return false;
+        const inWorkspace = sessions.filter((s) => s.workspaceId === ws.id);
+        const matched = inWorkspace.filter((s) => {
           if (!normalizedQuery || wsMatches) return true;
           return (
             s.title.toLowerCase().includes(normalizedQuery) ||
+            (s.roleName ?? "").toLowerCase().includes(normalizedQuery) ||
+            (s.branch ?? "").toLowerCase().includes(normalizedQuery) ||
             s.vendor.toLowerCase().includes(normalizedQuery) ||
             s.model.toLowerCase().includes(normalizedQuery) ||
             s.status.toLowerCase().includes(normalizedQuery)
           );
         });
+        // A member that matches keeps its lead in the list, so it stays under it instead of standing alone.
+        const leadIds = new Set(matched.map((s) => s.leadSessionId));
+        const wsSessions = normalizedQuery && !wsMatches ? inWorkspace.filter((s) => matched.includes(s) || leadIds.has(s.id)) : matched;
         return { workspace: ws, sessions: wsSessions, matchesQuery: !normalizedQuery || wsMatches || wsSessions.length > 0 };
       })
       .filter((entry) => entry.matchesQuery);
@@ -228,6 +241,9 @@ export function Sidebar({
                   <div className="px-2.5 py-1 text-caption text-fg-subtle">No sessions yet</div>
                 ) : (
                   <WorkspaceSessions
+                    workspaceName={workspace.name}
+                    collapsed={collapsed}
+                    onToggleGroup={(key) => onToggleGroup?.(key)}
                     sessions={wsSessions}
                     filtering={normalizedQuery.length > 0}
                     pinned={pinned}
@@ -251,6 +267,9 @@ export function Sidebar({
 }
 
 interface WorkspaceSessionsProps {
+  readonly workspaceName: string;
+  readonly collapsed: ReadonlySet<string>;
+  readonly onToggleGroup: (groupKey: string) => void;
   readonly sessions: readonly SessionItem[];
   readonly filtering: boolean;
   readonly pinned: ReadonlySet<string>;
@@ -266,6 +285,9 @@ interface WorkspaceSessionsProps {
 
 /** Open sessions, then one `Closed · N` disclosure that pages in. All the choices are in `buildSessionList`. */
 function WorkspaceSessions({
+  workspaceName,
+  collapsed,
+  onToggleGroup,
   sessions,
   filtering,
   pinned,
@@ -282,9 +304,21 @@ function WorkspaceSessions({
   const row = (session: SessionItem) => (
     <SessionRow key={session.id} session={session} selected={session.id === activeSessionId} now={now} onSelectSession={onSelectSession} />
   );
+  const nodes = useMemo(() => buildSidebarTree(list.open), [list.open]);
   return (
     <>
-      {list.open.map(row)}
+      {nodes.length > 0 ? (
+        <SessionTree
+          label={`${workspaceName} sessions`}
+          nodes={nodes}
+          collapsed={collapsed}
+          forceOpen={filtering}
+          activeSessionId={activeSessionId}
+          now={now}
+          onToggleGroup={onToggleGroup}
+          onSelectSession={onSelectSession}
+        />
+      ) : null}
       {list.hasFold ? (
         <Collapsible open={expanded} onOpenChange={onToggleFold} className="flex min-w-0 flex-col gap-0.5">
           <CollapsibleTrigger

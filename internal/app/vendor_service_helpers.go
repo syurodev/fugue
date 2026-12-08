@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -114,8 +115,23 @@ func vendorSessionView(info *vendorstore.Session) VendorSessionView {
 		ID: info.ID, Vendor: info.Vendor, State: info.State, WaitingReason: info.WaitingReason,
 		CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, WorkspaceID: info.WorkspaceID,
 		Model: info.Model, Effort: info.Effort, PermissionMode: info.PermissionMode, RootName: info.WorkspaceRoot,
-		CloseReason: info.CloseReason,
+		CloseReason: info.CloseReason, Branch: info.Branch, WorktreePath: info.WorktreePath,
 	}
+}
+
+// checkoutOf reads the branch and linked worktree of a new session's working
+// directory with one git call. The answer is stored with the session, so the
+// session list never runs git; any failure leaves both empty.
+func (s *VendorService) checkoutOf(ctx context.Context, cwd string) (branch, worktree string) {
+	if s.git == nil {
+		return "", ""
+	}
+	co, err := s.git.CheckoutOf(ctx, cwd)
+	if err != nil {
+		slog.DebugContext(ctx, "reading the session checkout failed", "error_code", string(errcode.CodeOf(err)))
+		return "", ""
+	}
+	return co.Branch, co.Worktree
 }
 
 func (s *VendorService) enrichSessionView(ctx context.Context, info *vendorstore.Session) VendorSessionView {

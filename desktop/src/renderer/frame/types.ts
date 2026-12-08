@@ -16,6 +16,14 @@ export interface SessionItem {
   readonly closed?: boolean;
   readonly closedByError?: boolean;
   readonly updatedAt: string;
+  /** Where the session sits in the sidebar's tree (FUG-230). All absent for a lone session of older data. */
+  readonly teamId?: string;
+  /** The lead's session id; the lead itself carries its own id, so a member is a session whose lead is another one. */
+  readonly leadSessionId?: string;
+  readonly roleName?: string;
+  readonly branch?: string;
+  /** The worktree folder (a path) when the session runs in a linked worktree. */
+  readonly worktree?: string;
 }
 
 export interface WorkspaceItem {

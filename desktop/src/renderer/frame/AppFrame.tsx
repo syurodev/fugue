@@ -10,7 +10,7 @@ import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
-import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleFold } from "./sessionListModel";
+import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleCollapsed, toggleFold } from "./sessionListModel";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memoryOpenAction, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
@@ -185,6 +185,7 @@ export function AppFrame({
     );
   }, [slottedSessionIds, sessions]);
   const handleToggleFold = useCallback((workspaceId: string) => setSidebarPrefs((prefs) => toggleFold(prefs, workspaceId)), []);
+  const handleToggleGroup = useCallback((groupKey: string) => setSidebarPrefs((prefs) => toggleCollapsed(prefs, groupKey)), []);
   const viewState = useMemo(() => withSessionTitles(gridState, sessions, workspaces), [gridState, sessions, workspaces]);
   const pendingInboxCount = useMemo(() => sessions.reduce((sum, s) => sum + (s.pendingCount ?? 0), 0), [sessions]);
 
@@ -389,6 +390,8 @@ export function AppFrame({
                 activeSessionId={activePane?.sessionId}
                 pinnedSessionIds={slottedSessionIds}
                 foldOpenIds={sidebarPrefs.foldOpen}
+                collapsedIds={sidebarPrefs.collapsed}
+                onToggleGroup={handleToggleGroup}
                 seenSessionIds={sidebarPrefs.seen}
                 onToggleFold={handleToggleFold}
                 status={data.status}

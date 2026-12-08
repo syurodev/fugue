@@ -670,7 +670,20 @@ type VendorSession struct {
 	// title is the one-line plain-text title the vendor gave the session, kept by
 	// the host across restarts; empty until the vendor reports one. Clients show
 	// it as text, never as markdown, and fall back to the vendor and root name.
-	Title         string `protobuf:"bytes,21,opt,name=title,proto3" json:"title,omitempty"`
+	Title string `protobuf:"bytes,21,opt,name=title,proto3" json:"title,omitempty"`
+	// team_id, lead_session_id and role_name place a team session in the
+	// sidebar's tree (FUG-230). lead_session_id is the lead's session on the lead
+	// itself and on every member; all three are empty for a lone session and for
+	// data stored before. role_name is the task's catalog role, never its brief.
+	TeamId        string `protobuf:"bytes,22,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	LeadSessionId string `protobuf:"bytes,23,opt,name=lead_session_id,json=leadSessionId,proto3" json:"lead_session_id,omitempty"`
+	RoleName      string `protobuf:"bytes,24,opt,name=role_name,json=roleName,proto3" json:"role_name,omitempty"`
+	// branch is the branch the session was started on (a task session: its task
+	// branch) and worktree_path the worktree folder when it runs in a linked
+	// worktree. Both are read once at start, never per list, and are empty when
+	// unknown.
+	Branch        string `protobuf:"bytes,25,opt,name=branch,proto3" json:"branch,omitempty"`
+	WorktreePath  string `protobuf:"bytes,26,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -848,6 +861,41 @@ func (x *VendorSession) GetSubagentEvents() int32 {
 func (x *VendorSession) GetTitle() string {
 	if x != nil {
 		return x.Title
+	}
+	return ""
+}
+
+func (x *VendorSession) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *VendorSession) GetLeadSessionId() string {
+	if x != nil {
+		return x.LeadSessionId
+	}
+	return ""
+}
+
+func (x *VendorSession) GetRoleName() string {
+	if x != nil {
+		return x.RoleName
+	}
+	return ""
+}
+
+func (x *VendorSession) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *VendorSession) GetWorktreePath() string {
+	if x != nil {
+		return x.WorktreePath
 	}
 	return ""
 }
@@ -3526,7 +3574,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
 	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\x12'\n" +
-	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\x98\x06\n" +
+	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xb3\a\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -3552,7 +3600,12 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x18activity_thinking_tokens\x18\x12 \x01(\x03R\x16activityThinkingTokens\x125\n" +
 	"\x17subagent_parent_item_id\x18\x13 \x01(\tR\x14subagentParentItemId\x12'\n" +
 	"\x0fsubagent_events\x18\x14 \x01(\x05R\x0esubagentEvents\x12\x14\n" +
-	"\x05title\x18\x15 \x01(\tR\x05title\"I\n" +
+	"\x05title\x18\x15 \x01(\tR\x05title\x12\x17\n" +
+	"\ateam_id\x18\x16 \x01(\tR\x06teamId\x12&\n" +
+	"\x0flead_session_id\x18\x17 \x01(\tR\rleadSessionId\x12\x1b\n" +
+	"\trole_name\x18\x18 \x01(\tR\broleName\x12\x16\n" +
+	"\x06branch\x18\x19 \x01(\tR\x06branch\x12#\n" +
+	"\rworktree_path\x18\x1a \x01(\tR\fworktreePath\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

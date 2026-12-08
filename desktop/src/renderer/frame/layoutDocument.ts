@@ -36,7 +36,7 @@ export interface LayoutDocument {
   /** Index of the slot filling the grid, or null. */
   readonly maximized: number | null;
   /** The sidebar's remembered folds; absent in a layout saved before FUG-216. */
-  readonly sidebar?: { readonly fold_open: readonly string[]; readonly seen: readonly string[] };
+  readonly sidebar?: { readonly fold_open: readonly string[]; readonly seen: readonly string[]; readonly collapsed?: readonly string[] };
 }
 
 /** The titles a restored slot starts with; a session slot takes its real title from the session list. */
@@ -75,7 +75,7 @@ export function encodeLayout(state: SlotGridState, sidebar: SidebarPrefs = EMPTY
     columns: state.columns.map((c) => ({ weight: c.widthWeight, slots: c.slots.map(slotDoc) })),
     active: indexOf(state.activeSlotId) ?? 0,
     maximized: indexOf(state.maximizedSlotId),
-    sidebar: { fold_open: sidebar.foldOpen, seen: sidebar.seen },
+    sidebar: { fold_open: sidebar.foldOpen, seen: sidebar.seen, collapsed: sidebar.collapsed },
   };
   return JSON.stringify(doc);
 }
@@ -88,7 +88,7 @@ export function decodeSidebarPrefs(text: string | null): SidebarPrefs {
   try {
     const doc: unknown = JSON.parse(text);
     if (!isRecord(doc) || !isRecord(doc.sidebar)) return EMPTY_SIDEBAR_PREFS;
-    return { foldOpen: strings(doc.sidebar.fold_open), seen: strings(doc.sidebar.seen) };
+    return { foldOpen: strings(doc.sidebar.fold_open), seen: strings(doc.sidebar.seen), collapsed: strings(doc.sidebar.collapsed) };
   } catch {
     return EMPTY_SIDEBAR_PREFS;
   }

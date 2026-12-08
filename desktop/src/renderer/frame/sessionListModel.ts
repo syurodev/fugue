@@ -10,15 +10,25 @@ export const CLOSED_PAGE_SIZE = 10;
 /** The most session ids kept as "opened once"; the oldest are dropped first. */
 const MAX_SEEN = 200;
 
+/** The most collapsed groups kept; the oldest are dropped first. */
+const MAX_COLLAPSED = 200;
+
 /** What the sidebar remembers between runs; saved with the window layout. */
 export interface SidebarPrefs {
   /** Workspaces whose Closed fold is open. */
   readonly foldOpen: readonly string[];
   /** Sessions closed by a real error that were opened once, so they may fold away. */
   readonly seen: readonly string[];
+  /** Branch and lead groups the user collapsed (FUG-230); a group is open unless its id is here. */
+  readonly collapsed: readonly string[];
 }
 
-export const EMPTY_SIDEBAR_PREFS: SidebarPrefs = { foldOpen: [], seen: [] };
+export const EMPTY_SIDEBAR_PREFS: SidebarPrefs = { foldOpen: [], seen: [], collapsed: [] };
+
+export function toggleCollapsed(prefs: SidebarPrefs, groupId: string): SidebarPrefs {
+  const has = prefs.collapsed.includes(groupId);
+  return { ...prefs, collapsed: has ? prefs.collapsed.filter((id) => id !== groupId) : [...prefs.collapsed, groupId].slice(-MAX_COLLAPSED) };
+}
 
 export function toggleFold(prefs: SidebarPrefs, workspaceId: string): SidebarPrefs {
   const open = prefs.foldOpen.includes(workspaceId);
@@ -40,7 +50,8 @@ export const STATUS_LABEL: Readonly<Record<SessionStatus, string>> = {
   failed: "failed",
 };
 
-const ageOf = (session: SessionItem, nowMs: number): string => {
+/** How long ago the session was last active, in one unit (`5m`, `2h`); empty when its time is unusable. */
+export const ageOf = (session: SessionItem, nowMs: number): string => {
   const ms = Date.parse(session.updatedAt);
   return Number.isNaN(ms) ? "" : formatAge(nowMs - ms);
 };
@@ -87,9 +98,11 @@ export function buildSessionList(input: SessionListInput): SessionList {
   if (input.filtering) return { open: input.sessions, closed: [], closedCount: 0, remaining: 0, hasFold: false };
   const open: SessionItem[] = [];
   const folded: SessionItem[] = [];
+  // A closed lead stays in the tree while one of its members is open, so the member keeps its place under it.
+  const leadsInUse = new Set(input.sessions.filter((s) => !s.closed && s.leadSessionId && s.leadSessionId !== s.id).map((s) => s.leadSessionId));
   for (const s of input.sessions) {
     const needsLook = s.closedByError === true && !input.seenIds.has(s.id);
-    (!s.closed || needsLook || input.pinnedIds.has(s.id) ? open : folded).push(s);
+    (!s.closed || needsLook || input.pinnedIds.has(s.id) || leadsInUse.has(s.id) ? open : folded).push(s);
   }
   const shown = input.expanded ? folded.slice(0, Math.max(1, input.pages) * CLOSED_PAGE_SIZE) : [];
   return { open, closed: shown, closedCount: folded.length, remaining: input.expanded ? folded.length - shown.length : 0, hasFold: folded.length > 0 };

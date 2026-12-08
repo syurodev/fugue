@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/syurodev/fugue/internal/gitops"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -218,6 +219,10 @@ func (s *VendorService) startTaskSession(ctx context.Context, req *taskSessionRe
 		ID: req.SessionID, Vendor: req.Vendor, AccountID: accountID, Role: string(req.Role),
 		TeamID: req.TeamID, TaskID: req.TaskID, ApprovalMode: req.ApprovalMode,
 		WorkspaceID: req.WorkspaceID, WorkspaceRoot: req.RootName,
+		WorktreePath: req.Cwd,
+	}
+	if branch, err := gitops.TaskBranchName(gitTaskID(req.TaskID)); err == nil {
+		info.Branch = branch
 	}
 	start := func() error { return s.sessions.Start(ctx, info, spec) }
 	if req.SlotReserved {
