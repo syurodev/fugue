@@ -83,6 +83,7 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `vitest` | 5.1.1 | MIT | Unit and integration tests | owner, D-35 | FUG-136 |
 | `@playwright/test` | 1.65.1 | Apache-2.0 | Electron end-to-end tests and light/dark goldens | owner, D-35 | FUG-141 |
 | `@biomejs/biome` | 2.6.8 | MIT OR Apache-2.0 | Lint and format, including the restricted-import rules of H-60 §11 | owner, D-35 | FUG-136 |
+| `@number-flow/react` | 0.6.2 | MIT | Rolling digits for the context window pill and popover under `desktop/src/kit` only (`AnimatedNumber`); honors `prefers-reduced-motion`; depends on `number-flow` and `esm-env`, no install scripts | owner (requested 2026-12-08) | FUG-226 |
 
 ## Pinned outside `go.mod`
 

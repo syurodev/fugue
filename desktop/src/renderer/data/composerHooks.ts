@@ -2,7 +2,7 @@
 // vendor sessions, and the draft session's send.
 
 import { skipToken, type UseMutationResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DraftSender } from "./composerActions";
 import type {
   BackgroundTaskResultVM,
@@ -20,6 +20,7 @@ import type {
   WorkspaceSummaryVM,
   WorkspaceVM,
 } from "./composerTypes";
+import { type ContextSignals, contextRefreshReason, createRefreshCoalescer } from "./contextRefresh";
 import { newSessionBlock } from "./frameModel";
 import { useHostData } from "./HostDataProvider";
 import { queryKeys } from "./queryKeys";
@@ -207,6 +208,27 @@ export function useContextUsage(sessionId: string, enabled: boolean): Read<Conte
     staleTime: 10_000,
   });
   return { data: q.data, isLoading: enabled && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/**
+ * Reads the context usage again when a turn of the session ends, after a compaction and after a model switch.
+ * Events only: no timer and no read per streamed token. Bursts share one request in flight. The popover's own
+ * Refresh stays the manual path.
+ */
+export function useContextUsageAutoRefresh(sessionId: string, enabled: boolean, signals: ContextSignals): void {
+  const queryClient = useQueryClient();
+  const previous = useRef<ContextSignals | undefined>(undefined);
+  const request = useMemo(
+    () => createRefreshCoalescer(() => queryClient.refetchQueries({ queryKey: queryKeys.contextUsage(sessionId), type: "active" }, { cancelRefetch: false })),
+    [queryClient, sessionId],
+  );
+  const { state, model, compactions } = signals;
+  useEffect(() => {
+    const next = { state, model, compactions };
+    const reason = enabled ? contextRefreshReason(previous.current, next) : undefined;
+    previous.current = next;
+    if (reason) request();
+  }, [enabled, state, model, compactions, request]);
 }
 
 export function useSessionMcpStatus(sessionId: string, enabled: boolean): Read<readonly McpServerStatusVM[]> {

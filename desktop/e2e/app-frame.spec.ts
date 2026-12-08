@@ -181,7 +181,8 @@ test.describe("App Frame under strict Electron CSP (FUG-142)", () => {
 
     await page.getByRole("button", { name: /^Restore / }).click();
     await expect(second).toBeVisible();
-    await expect(page.locator("[inert]")).toHaveCount(0);
+    // Scoped to the slots: rolling numbers (NumberFlow) mark their hidden digits inert inside an open shadow root, which a bare CSS locator pierces.
+    await expect(page.locator('[data-part="slot-host"][inert]')).toHaveCount(0);
 
     await second.getByRole("button", { name: /^Arrange / }).focus();
     await expect(second).toHaveAttribute("data-slot-active", "true");

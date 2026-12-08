@@ -4,6 +4,7 @@ import {
   NO_CAPABILITY_VM,
   useAuthenticateSessionMcp,
   useContextUsage,
+  useContextUsageAutoRefresh,
   useInterruptSession,
   useReconnectSessionMcp,
   useSendPrompt,
@@ -21,6 +22,7 @@ import {
   useWorkspaces,
 } from "../../../data";
 import { isStopped, lockedComposerText } from "../stoppedSession";
+import { isCompactedNotice } from "../transcript/compactedModel";
 import { useDraftText } from "../viewStore";
 import { ContextUsagePill } from "./ContextUsagePill";
 import { slashQuery } from "./commandMenuModel";
@@ -59,6 +61,8 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const vendorModels = useVendorModels(vendor, "", canSwitchModel && modelMenuOpen);
   const modelInputs: VendorMenuInput[] = canSwitchModel ? [{ vendor, probe, models: vendorModels.data, loading: vendorModels.isLoading }] : [];
   const contextUsage = useContextUsage(sessionId, capability.contextUsage);
+  const compactions = useMemo(() => transcript.items.filter(isCompactedNotice).length, [transcript.items]);
+  useContextUsageAutoRefresh(sessionId, capability.contextUsage, { state, model: session?.model ?? "", compactions });
   const mcpStatus = useSessionMcpStatus(sessionId, capability.liveMcpControl);
   const reconnectMcp = useReconnectSessionMcp(sessionId);
   const toggleMcp = useToggleSessionMcp(sessionId);

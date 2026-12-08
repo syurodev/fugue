@@ -51,6 +51,7 @@ export {
   useBackgroundSessionTask,
   useCancelSessionQueued,
   useContextUsage,
+  useContextUsageAutoRefresh,
   useDraftSend,
   useInterruptSession,
   useNewSessionBlock,

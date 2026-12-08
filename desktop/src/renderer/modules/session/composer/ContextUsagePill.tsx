@@ -1,6 +1,6 @@
 import { Gauge, RotateCw } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, cn, Popover, Progress, Spinner } from "../../../../kit";
+import { AnimatedNumber, Badge, Button, cn, Popover, Progress, Spinner } from "../../../../kit";
 import type { ContextUsageVM } from "../../../data";
 import { ChipButton } from "./ChipButton";
 
@@ -9,6 +9,19 @@ export function formatTokenCount(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
   if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
   return String(Math.round(tokens));
+}
+
+/** The digits and unit of `formatTokenCount`, split so the digits can roll: 84000 -> 84 and `k`. */
+export function tokenParts(tokens: number): { readonly value: number; readonly suffix: string } {
+  if (!Number.isFinite(tokens) || tokens <= 0) return { value: 0, suffix: "" };
+  if (tokens >= 1_000_000) return { value: Number((tokens / 1_000_000).toFixed(1)), suffix: "M" };
+  if (tokens >= 1_000) return { value: Number((tokens / 1_000).toFixed(1)), suffix: "k" };
+  return { value: Math.round(tokens), suffix: "" };
+}
+
+function TokenCount({ tokens }: { readonly tokens: number }) {
+  const { value, suffix } = tokenParts(tokens);
+  return <AnimatedNumber value={value} suffix={suffix} maximumFractionDigits={1} />;
 }
 
 export function contextPercent(usage: ContextUsageVM | undefined): number {
@@ -36,7 +49,8 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
   const fraction = windowTokens > 0 ? used / windowTokens : pct / 100;
   const autoCompactFraction = usage?.autoCompactEnabled && windowTokens > 0 && usage.autoCompactAt > 0 ? usage.autoCompactAt / windowTokens : 0;
 
-  const pillLabel = isLoading && !usage ? "…" : `${pct}%`;
+  const pillText = isLoading && !usage ? "…" : `${pct}%`;
+  const pillLabel = isLoading && !usage ? pillText : <AnimatedNumber value={pct} suffix="%" />;
   const pillTitle = usage
     ? `Context window: ${used.toLocaleString("en-US")} / ${windowTokens.toLocaleString("en-US")} tokens (${pct}%)`
     : "Context window usage";
@@ -57,7 +71,7 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
           icon={<Gauge className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
           label={pillLabel}
           warning={pct >= 70}
-          aria-label={`Context usage ${pillLabel}`}
+          aria-label={`Context usage ${pillText}`}
           title={pillTitle}
           className={cn(pct >= 85 && "text-status-danger")}
         />
@@ -80,9 +94,11 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
           <Progress value={fraction} secondary={autoCompactFraction} label="Context window usage" />
           <div className="flex items-center justify-between text-small text-fg-muted kit-tabular">
             <span>
-              {formatTokenCount(used)} / {formatTokenCount(windowTokens)} tokens
+              <TokenCount tokens={used} /> / <TokenCount tokens={windowTokens} /> tokens
             </span>
-            <span className="font-medium text-fg">{pct}%</span>
+            <span className="font-medium text-fg">
+              <AnimatedNumber value={pct} suffix="%" />
+            </span>
           </div>
         </div>
 
@@ -97,7 +113,9 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
                       <span className="truncate text-fg">{cat.name}</span>
                       {cat.deferred ? <Badge variant="neutral">deferred</Badge> : null}
                     </div>
-                    <span className="shrink-0 font-mono text-code-small text-fg-muted kit-tabular">{formatTokenCount(cat.tokens)}</span>
+                    <span className="shrink-0 font-mono text-code-small text-fg-muted kit-tabular">
+                      <TokenCount tokens={cat.tokens} />
+                    </span>
                   </div>
                   <Progress size="sm" tone="info" value={catFraction} label={`${cat.name} tokens`} />
                 </div>
@@ -107,7 +125,9 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
         ) : null}
 
         {usage?.autoCompactEnabled && usage.autoCompactAt > 0 ? (
-          <div className="border-t border-border-subtle pt-xs text-caption text-fg-subtle">Auto-compact at {formatTokenCount(usage.autoCompactAt)} tokens</div>
+          <div className="border-t border-border-subtle pt-xs text-caption text-fg-subtle">
+            Auto-compact at <TokenCount tokens={usage.autoCompactAt} /> tokens
+          </div>
         ) : null}
       </div>
     </Popover>

@@ -30,6 +30,7 @@
     "@biomejs/biome": "2.6.8",
     "@connectrpc/connect": "2.3.0",
     "@connectrpc/connect-node": "2.3.0",
+    "@number-flow/react": "0.6.2",
     "@playwright/test": "1.65.1",
     "@shadcn/react": "0.3.1",
     "@tailwindcss/vite": "4.3.5",
