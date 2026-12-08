@@ -46,9 +46,9 @@ func TestFailureUXTeamDeadlineBudgetWaitsForADecisionOverARealHost(t *testing.T)
 	t.Parallel()
 	for _, tc := range []struct{ option, wantFifth, wantWaiting string }{
 		{option: "extend", wantFifth: failureUXTaskQueued, wantWaiting: ""},
-		// Ending the queued work leaves the team paused on its deadline: running
-		// tasks finish, nothing new starts.
-		{option: "cancel_queued", wantFifth: "cancelled", wantWaiting: "team_deadline"},
+		// Ending the queued work ends the deadline wait for good (FUG-228): the
+		// card is never raised again for this deadline, and running tasks finish.
+		{option: "cancel_queued", wantFifth: "cancelled", wantWaiting: ""},
 	} {
 		t.Run(tc.option, func(t *testing.T) {
 			t.Parallel()
