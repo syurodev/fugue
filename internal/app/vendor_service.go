@@ -369,7 +369,7 @@ func (s *VendorService) deliverInput(ctx context.Context, principal, kind string
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
-		return VendorSessionView{}, publicVendorError(deliver(opCtx, cmd.SessionID, input))
+		return VendorSessionView{}, publicVendorError(s.stoppedSessionError(opCtx, cmd.SessionID, deliver(opCtx, cmd.SessionID, input)))
 	})
 	return err
 }

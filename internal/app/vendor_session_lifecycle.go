@@ -182,13 +182,21 @@ func (a *vendorSessionActor) persistExit(ctx context.Context, reason vendor.Clos
 }
 
 func (a *vendorSessionActor) fail(ctx context.Context, cause error) error {
-	a.logError(ctx, "vendor session actor stopped after a persistence failure", cause)
-	proof, closeErr := a.session.Close(context.WithoutCancel(ctx), vendor.CloseHostStop)
+	a.logActorFailure(ctx, "vendor session actor stopped after a persistence failure", cause)
+	writeCtx := context.WithoutCancel(ctx)
+	proof, closeErr := a.session.Close(writeCtx, vendor.CloseHostStop)
 	a.recordStopResult(proof, closeErr)
 	if closeErr != nil {
 		a.logError(ctx, "vendor process cleanup after actor failure failed", closeErr)
 	}
+	a.recordFailureState(writeCtx, proof, closeErr)
 	a.finished = true
+	// A failed actor is a process that stopped with nobody asking for it: a bound
+	// team task goes to recovery (unknown) as for a vendor exit, not to a
+	// running state nobody will ever end.
+	if a.requestedCloseReason() == "" {
+		a.manager.notifySessionDied(a.info.ID)
+	}
 	return ErrVendorActorFailed
 }
 

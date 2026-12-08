@@ -36,6 +36,7 @@ func (n *Normalizer) normalizeAssistant(line []byte, env *envelope) Observation 
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, noticeLabel(env))
 	}
+	n.openUnsolicitedTurn(env)
 	var obs Observation
 	for i := range w.Message.Content {
 		records, updates := n.recordBlock(w.Message, &w.Message.Content[i], env)

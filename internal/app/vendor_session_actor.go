@@ -351,10 +351,10 @@ func (a *vendorSessionActor) activeTurnID() string {
 
 func (a *vendorSessionActor) createSession(ctx context.Context) error {
 	if err := a.manager.deps.Store.CreateSession(context.WithoutCancel(ctx), &a.info); err != nil {
-		return fmt.Errorf("%w: %w", ErrVendorActorFailed, safeActorError(err))
+		return actorWriteFailure(opCreateSession, "", err)
 	}
 	if err := a.manager.deps.Transcripts.RegisterSession(a.info.ID); err != nil {
-		return fmt.Errorf("%w: %w", ErrVendorActorFailed, safeActorError(err))
+		return actorWriteFailure(opRegisterSession, "", err)
 	}
 	a.attached = true
 	a.startWarmUp()
