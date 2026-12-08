@@ -103,6 +103,67 @@ func TestBackgroundLaunchReceiptIsNotTheResult(t *testing.T) {
 	}
 }
 
+// The CLI can run an Agent call in the background without the input asking for
+// it, and nothing orders the receipt before or after task_started. The receipt
+// is recognised by its own tool_use_result: the item keeps running as a
+// background subagent, nothing of the receipt is copied, and the notification
+// settles it.
+func TestLaunchReceiptBeforeTaskStartedKeepsTheSubagentRunning(t *testing.T) {
+	t.Parallel()
+	lines := readFixture(t, "claude-2.1.339-subagents.jsonl")
+	n := NewNormalizer("session-1")
+	n.BeginTurn("turn-1")
+	call := strings.Replace(string(lines[lineBGToolUse]), `,"run_in_background":true`, "", 1)
+	if call == string(lines[lineBGToolUse]) {
+		t.Fatal("the fixture input no longer carries run_in_background")
+	}
+	if meta := subagentMeta(t, ptr(oneRecord(t, feedRef(t, n, call)))); meta.Background {
+		t.Fatalf("metadata = %+v, want the input alone not to mark it background", meta)
+	}
+	assertReceiptKeepsItRunning(t, feedRef(t, n, string(lines[lineBGReceipt])))
+
+	started := oneUpdate(t, ptr(feed(t, n, string(lines[lineBGStarted]))))
+	if meta := subagentMeta(t, &started); meta.TaskID != fixtureBGTask || meta.Status != subagentRunning || !meta.Background {
+		t.Fatalf("after task_started = %+v", meta)
+	}
+	done := oneUpdate(t, ptr(feed(t, n, string(lines[lineBGNotification]))))
+	if meta := subagentMeta(t, &done); meta.Status != toolSucceeded || !meta.Background {
+		t.Fatalf("after the notification = %+v", meta)
+	}
+	if got := contentOf[transcript.SubagentContent](t, done.Content).Result; strings.Contains(got, fixtureBGTask) || strings.Contains(got, "/scratch") {
+		t.Fatalf("result = %q, want the report and none of the receipt", got)
+	}
+}
+
+func assertReceiptKeepsItRunning(t *testing.T, receipt *Observation) {
+	t.Helper()
+	launched := oneUpdate(t, receipt)
+	if meta := subagentMeta(t, &launched); meta.Status != subagentRunning || !meta.Background {
+		t.Fatalf("after the receipt = %+v, want running in background", meta)
+	}
+	if got := contentOf[transcript.SubagentContent](t, launched.Content).Result; got != "" {
+		t.Fatalf("result = %q, want the receipt text left out", got)
+	}
+	if receipt.Activity == nil || receipt.Activity.BackgroundAgents != 1 {
+		t.Fatalf("receipt activity = %+v, want one background agent", receipt.Activity)
+	}
+}
+
+// A tool_use_result that is a plain string (a failed call) is not a receipt and
+// must not break the frame.
+func TestToolResultWithAStringToolUseResultStillFailsTheSubagent(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feedLine(t, n, toolUseLine("t1", "Agent", `{"description":"d"}`))
+	failed := oneUpdate(t, feedRef(t, n, `{"type":"user","uuid":"u-r","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"boom","is_error":true}]},"tool_use_result":"Error: boom"}`))
+	if meta := subagentMeta(t, &failed); meta.Status != toolFailed {
+		t.Fatalf("status = %s, want failed", meta.Status)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
 func TestForegroundSubagentRunsThenFinishesFromItsNotification(t *testing.T) {
 	t.Parallel()
 	_, obs := replaySubagents(t, "claude-2.1.339-subagents.jsonl")

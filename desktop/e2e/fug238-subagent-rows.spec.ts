@@ -56,7 +56,7 @@ for (const mode of ["light", "dark"] as const) {
     await open(page, "background", mode);
 
     const row = page.locator('[data-part="tool-row"][data-verb="subagent"]');
-    await expect(row.locator('[data-part="row-result"]')).toHaveText("Running in background · 12 steps · 3m 2s · Bash");
+    await expect(row.locator('[data-part="row-result"]')).toHaveText("In background · 12 steps · 3m 2s · Bash");
     await expect(row.getByRole("button", { name: "Stop task" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Send task to background" })).toHaveCount(0);
     const indicator = page.locator('[data-part="background-agents"]');
@@ -72,8 +72,8 @@ for (const mode of ["light", "dark"] as const) {
 
     const results = page.locator('[data-part="tool-row"][data-verb="subagent"] [data-part="row-result"]');
     await expect(results).toHaveCount(2);
-    await expect(results.nth(0)).toHaveText("Running in background · 12 steps · 3m 2s · Bash");
-    await expect(results.nth(1)).toHaveText("Running in background · 4 steps · 41s · Grep");
+    await expect(results.nth(0)).toHaveText("In background · 12 steps · 3m 2s · Bash");
+    await expect(results.nth(1)).toHaveText("In background · 4 steps · 41s · Grep");
     const indicator = page.locator('[data-part="background-agents"]');
     await expect(indicator).toContainText("2 agents running in background");
     // The indicator scrolls to the first agent; the click must not throw or move the composer.

@@ -26,7 +26,7 @@ export function subagentPhase(item: TranscriptItemVM): SubagentPhase | null {
 }
 
 const HEADLINES: Readonly<Record<Exclude<SubagentPhase, "running">, string>> = {
-  background: "Running in background",
+  background: "In background",
   finished: "Finished",
   failed: "Failed",
   stopped: "Stopped",
@@ -34,7 +34,7 @@ const HEADLINES: Readonly<Record<Exclude<SubagentPhase, "running">, string>> = {
 };
 
 /**
- * The right-hand text of a subagent row: "Running in background · 12 steps · 3m 2s · Bash". A foreground run
+ * The right-hand text of a subagent row: "In background · 12 steps · 3m 2s · Bash". A foreground run
  * that has not ended returns null: it keeps the plain "running…" and the step badge.
  */
 export function subagentStatusLine(item: TranscriptItemVM): { readonly text: string; readonly danger: boolean } | null {

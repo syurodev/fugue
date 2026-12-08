@@ -101,10 +101,28 @@ type wireUser struct {
 	IsReplay bool   `json:"isReplay,omitempty"`
 	// IsSynthetic marks a message the CLI wrote itself, the compaction summary.
 	IsSynthetic bool `json:"isSynthetic,omitempty"`
-	Message     struct {
+	// ToolUseResult is the CLI's structured answer beside the tool_result
+	// block. It is a string for some failures, so it stays raw until a reader
+	// asks for the shape it knows (launchReceipt).
+	ToolUseResult json.RawMessage `json:"tool_use_result,omitempty"`
+	Message       struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
+}
+
+// launchReceipt reports whether the frame's tool_use_result says the tool only
+// launched a background agent: the answer is a receipt, never an outcome. A
+// result of any other shape is not one.
+func launchReceipt(raw json.RawMessage) bool {
+	var shape struct {
+		IsAsync bool   `json:"isAsync"`
+		Status  string `json:"status"`
+	}
+	if json.Unmarshal(raw, &shape) != nil {
+		return false
+	}
+	return shape.IsAsync || shape.Status == "async_launched"
 }
 
 type wireToolResult struct {

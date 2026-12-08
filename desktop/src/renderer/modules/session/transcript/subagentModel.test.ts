@@ -25,12 +25,12 @@ describe("subagentPhase", () => {
 describe("subagentStatusLine", () => {
   it("shows a background run with its tally, its time and its last tool", () => {
     const line = subagentStatusLine(agent({ status: "running", background: true, stepCount: 12, durationMillis: 182000, tool: "Bash" }));
-    expect(line).toEqual({ text: "Running in background · 12 steps · 3m 2s · Bash", danger: false });
+    expect(line).toEqual({ text: "In background · 12 steps · 3m 2s · Bash", danger: false });
   });
 
   it("says one step in the singular and leaves out what is not known yet", () => {
-    expect(subagentStatusLine(agent({ status: "running", background: true, stepCount: 1 }))?.text).toBe("Running in background · 1 step");
-    expect(subagentStatusLine(agent({ status: "pending", background: true }))?.text).toBe("Running in background");
+    expect(subagentStatusLine(agent({ status: "running", background: true, stepCount: 1 }))?.text).toBe("In background · 1 step");
+    expect(subagentStatusLine(agent({ status: "pending", background: true }))?.text).toBe("In background");
   });
 
   it("ends as Finished, Failed or Stopped without the last tool", () => {

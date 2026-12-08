@@ -212,8 +212,9 @@ func (n *Normalizer) normalizeUser(line []byte, env *envelope) Observation {
 		return n.unsupported(env, noticeLabel(env))
 	}
 	var obs Observation
+	receipt := launchReceipt(w.ToolUseResult)
 	for _, result := range blocks {
-		records, updates := n.applyToolResult(result, env)
+		records, updates := n.applyToolResult(result, receipt, env)
 		obs.Records = append(obs.Records, records...)
 		obs.Updates = append(obs.Updates, updates...)
 	}
@@ -276,7 +277,7 @@ func (n *Normalizer) absorbedSendNotice(env *envelope, sendTurn string) Observat
 // status and output, subagents take result and status. A successful file-edit
 // tool also records its file_change item, with the diff computed from the tool
 // input (§4). A tool result no pending item waits for becomes a notice.
-func (n *Normalizer) applyToolResult(result wireToolResult, env *envelope) ([]transcript.Item, []Update) {
+func (n *Normalizer) applyToolResult(result wireToolResult, receipt bool, env *envelope) ([]transcript.Item, []Update) {
 	item := n.items[result.ToolUseID]
 	if item == nil {
 		obs := n.unsupported(env, "user/tool_result")
@@ -286,7 +287,7 @@ func (n *Normalizer) applyToolResult(result wireToolResult, env *envelope) ([]tr
 	// The kind decides the update shape; plan items update from TodoWrite
 	// inputs, not from tool results.
 	if item.Kind == transcript.Subagent {
-		if update, ok := n.subagentResult(item, result.IsError, output); ok {
+		if update, ok := n.subagentResult(item, result.IsError, receipt, output); ok {
 			return nil, []Update{update}
 		}
 		return nil, nil
@@ -300,11 +301,26 @@ func (n *Normalizer) applyToolResult(result wireToolResult, env *envelope) ([]tr
 
 // subagentResult settles a subagent from its tool result. A subagent that
 // already ended through its task_notification keeps that outcome (the result
-// only wraps the same report), and the result of a background launch is a
-// receipt, not an outcome: both leave the item alone unless the call failed.
-func (n *Normalizer) subagentResult(item *transcript.Item, isError bool, output string) (Update, bool) {
+// only wraps the same report). A launch receipt (the frame's tool_use_result
+// says so, whatever order the task frames come in and whether or not the input
+// asked for it) marks the run as background and keeps it running; the receipt
+// text carries the agent id and an output path and is never copied. A failed
+// call still fails the item.
+func (n *Normalizer) subagentResult(item *transcript.Item, isError, receipt bool, output string) (Update, bool) {
 	_, run, meta, open := n.openSubagent(item.ID)
-	if !open || (run.background && !isError) {
+	if !open {
+		return Update{}, false
+	}
+	if receipt && !isError {
+		run.background = true
+		n.activity.BackgroundAgents = n.backgroundAgents()
+		if meta.Background && meta.Status == subagentRunning {
+			return Update{}, false
+		}
+		meta.Background, meta.Status = true, subagentRunning
+		return n.reviseSubagent(item, &meta, nil), true
+	}
+	if run.background && !isError {
 		return Update{}, false
 	}
 	meta.Status = toolSucceeded
