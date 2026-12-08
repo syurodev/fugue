@@ -58,6 +58,7 @@ type TeamScene =
   | "proposal-scope"
   | "proposal-effort"
   | "proposal-model-effort"
+  | "proposal-modes"
   | "board"
   | "followup"
   | "controls";
@@ -93,7 +94,8 @@ const sceneParam = (): TeamScene => {
     scene === "proposal-base" ||
     scene === "proposal-scope" ||
     scene === "proposal-effort" ||
-    scene === "proposal-model-effort"
+    scene === "proposal-model-effort" ||
+    scene === "proposal-modes"
   )
     return scene;
   return "proposal";
@@ -239,6 +241,19 @@ function proposedModelEffortView() {
   return create(TeamViewSchema, {
     ...base,
     tasks: base.tasks.map((t) => create(TaskNodeSchema, { ...t, ...(per[t.catalogRole] ?? {}) })),
+  });
+}
+
+const PERMISSIONS: Readonly<Record<string, string>> = { backend: "write", frontend: "write", reviewer: "read" };
+
+/** A proposal whose lead runs in Auto (FUG-233): the two writers inherit it, the reviewer stays read-only. */
+function proposedModesView() {
+  const base = proposedView();
+  return create(TeamViewSchema, {
+    ...base,
+    leadApprovalMode: "auto",
+    leadPermissionMode: "auto",
+    tasks: base.tasks.map((t) => create(TaskNodeSchema, { ...t, permission: PERMISSIONS[t.catalogRole] ?? "" })),
   });
 }
 
@@ -654,7 +669,8 @@ function previewFrameData(scene: TeamScene): FrameData {
     scene === "proposal-base" ||
     scene === "proposal-scope" ||
     scene === "proposal-effort" ||
-    scene === "proposal-model-effort"
+    scene === "proposal-model-effort" ||
+    scene === "proposal-modes"
       ? { kind: "inbox" as const, title: "Approvals Inbox", subtitle: "1 pending request" }
       : { kind: "tasks" as const, title: "Team board", subtitle: "Gate E1 team board" };
   return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
@@ -672,7 +688,8 @@ export function TeamPreview() {
       scene === "proposal-base" ||
       scene === "proposal-scope" ||
       scene === "proposal-effort" ||
-      scene === "proposal-model-effort";
+      scene === "proposal-model-effort" ||
+      scene === "proposal-modes";
     const view =
       scene === "proposal"
         ? proposedView()
@@ -688,11 +705,13 @@ export function TeamPreview() {
                   ? proposedEffortView()
                   : scene === "proposal-model-effort"
                     ? proposedModelEffortView()
-                    : scene === "followup"
-                      ? followUpView()
-                      : scene === "controls"
-                        ? controlsView()
-                        : boardView();
+                    : scene === "proposal-modes"
+                      ? proposedModesView()
+                      : scene === "followup"
+                        ? followUpView()
+                        : scene === "controls"
+                          ? controlsView()
+                          : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
@@ -812,7 +831,12 @@ export function TeamPreview() {
         probeVendors: () =>
           create(ProbeVendorsResponseSchema, {
             probes: [
-              { vendor: Vendor.CLAUDE, outcome: "ok", login: "logged_in", capability: { effort: true } },
+              {
+                vendor: Vendor.CLAUDE,
+                outcome: "ok",
+                login: "logged_in",
+                capability: { effort: true, permissionModeOptions: [{ id: "default" }, { id: "acceptEdits" }, { id: "plan" }, { id: "auto" }] },
+              },
               { vendor: Vendor.AGY, outcome: "ok", login: "logged_in", capability: { effort: false } },
             ],
           }),

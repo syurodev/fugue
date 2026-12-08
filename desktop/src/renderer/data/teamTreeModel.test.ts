@@ -33,6 +33,7 @@ const node = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   workItem: null,
   repo: "",
   effort: "",
+  permission: "",
   ...extra,
 });
 
@@ -64,6 +65,8 @@ const view = (tasks: readonly TaskNodeVM[]): TeamViewVM => ({
   contextFiles: [],
   baseBranches: [],
   leadBranch: "",
+  leadApprovalMode: "",
+  leadPermissionMode: "",
 });
 
 const TASKS = [

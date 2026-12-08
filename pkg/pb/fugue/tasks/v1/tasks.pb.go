@@ -1137,7 +1137,10 @@ type TaskNode struct {
 	// effort is the reasoning effort the task runs or ran with: the session's,
 	// else the task profile's, else the proposal or decided role's, else empty
 	// for the vendor default.
-	Effort        string `protobuf:"bytes,30,opt,name=effort,proto3" json:"effort,omitempty"`
+	Effort string `protobuf:"bytes,30,opt,name=effort,proto3" json:"effort,omitempty"`
+	// permission is the role's permission, "read" or "write", read from the
+	// proposal or the decision; empty when the role is unknown (FUG-233).
+	Permission    string `protobuf:"bytes,31,opt,name=permission,proto3" json:"permission,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1382,6 +1385,13 @@ func (x *TaskNode) GetEffort() string {
 	return ""
 }
 
+func (x *TaskNode) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
 // TeamView is the full read model of one team (§5.3). When vault_locked is
 // true, sealed content (title, brief, goal, write_scope, diff_text) is omitted.
 type TeamView struct {
@@ -1409,10 +1419,15 @@ type TeamView struct {
 	// base_branches lists the repository's local branches a proposed team may
 	// use as its base, and lead_branch is the branch of the lead's workspace
 	// root; both are empty unless the team is still proposed.
-	BaseBranches  []string `protobuf:"bytes,15,rep,name=base_branches,json=baseBranches,proto3" json:"base_branches,omitempty"`
-	LeadBranch    string   `protobuf:"bytes,16,opt,name=lead_branch,json=leadBranch,proto3" json:"lead_branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BaseBranches []string `protobuf:"bytes,15,rep,name=base_branches,json=baseBranches,proto3" json:"base_branches,omitempty"`
+	LeadBranch   string   `protobuf:"bytes,16,opt,name=lead_branch,json=leadBranch,proto3" json:"lead_branch,omitempty"`
+	// lead_approval_mode and lead_permission_mode are the lead session's modes
+	// now; a member started now inherits them (FUG-233). Both are empty unless
+	// the team is still proposed, and when the lead's mode is unknown.
+	LeadApprovalMode   string `protobuf:"bytes,17,opt,name=lead_approval_mode,json=leadApprovalMode,proto3" json:"lead_approval_mode,omitempty"`
+	LeadPermissionMode string `protobuf:"bytes,18,opt,name=lead_permission_mode,json=leadPermissionMode,proto3" json:"lead_permission_mode,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *TeamView) Reset() {
@@ -1553,6 +1568,20 @@ func (x *TeamView) GetBaseBranches() []string {
 func (x *TeamView) GetLeadBranch() string {
 	if x != nil {
 		return x.LeadBranch
+	}
+	return ""
+}
+
+func (x *TeamView) GetLeadApprovalMode() string {
+	if x != nil {
+		return x.LeadApprovalMode
+	}
+	return ""
+}
+
+func (x *TeamView) GetLeadPermissionMode() string {
+	if x != nil {
+		return x.LeadPermissionMode
 	}
 	return ""
 }
@@ -2376,7 +2405,7 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x0fstatus_category\x18\x03 \x01(\x0e2*.fugue.workitems.v1.WorkItemStatusCategoryR\x0estatusCategory\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12'\n" +
 	"\x0funknown_project\x18\x05 \x01(\bR\x0eunknownProject\x12\"\n" +
-	"\funresolvable\x18\x06 \x01(\bR\funresolvable\"\xaf\b\n" +
+	"\funresolvable\x18\x06 \x01(\bR\funresolvable\"\xcf\b\n" +
 	"\bTaskNode\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
 	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\x19\n" +
@@ -2416,7 +2445,10 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x10follow_up_reason\x18\x1b \x01(\tR\x0efollowUpReason\x129\n" +
 	"\twork_item\x18\x1c \x01(\v2\x1c.fugue.tasks.v1.TeamWorkItemR\bworkItem\x12\x12\n" +
 	"\x04repo\x18\x1d \x01(\tR\x04repo\x12\x16\n" +
-	"\x06effort\x18\x1e \x01(\tR\x06effort\"\xb0\x05\n" +
+	"\x06effort\x18\x1e \x01(\tR\x06effort\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x1f \x01(\tR\n" +
+	"permission\"\x90\x06\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +
@@ -2437,7 +2469,9 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\rcontext_files\x18\x0e \x03(\tR\fcontextFiles\x12#\n" +
 	"\rbase_branches\x18\x0f \x03(\tR\fbaseBranches\x12\x1f\n" +
 	"\vlead_branch\x18\x10 \x01(\tR\n" +
-	"leadBranch\"T\n" +
+	"leadBranch\x12,\n" +
+	"\x12lead_approval_mode\x18\x11 \x01(\tR\x10leadApprovalMode\x120\n" +
+	"\x14lead_permission_mode\x18\x12 \x01(\tR\x12leadPermissionMode\"T\n" +
 	"\x10ListTeamsRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
 	"\n" +

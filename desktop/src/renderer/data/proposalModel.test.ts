@@ -64,6 +64,7 @@ const node = (local: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   workItem: null,
   repo: "",
   effort: "",
+  permission: "",
   ...extra,
 });
 
@@ -100,6 +101,8 @@ const VIEW: TeamViewVM = {
   contextFiles: [],
   baseBranches: [],
   leadBranch: "",
+  leadApprovalMode: "",
+  leadPermissionMode: "",
 };
 
 const REQUEST: PendingInteractionVM = {

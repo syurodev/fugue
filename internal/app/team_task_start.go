@@ -175,10 +175,11 @@ func (d *teamDispatcher) prepareLaunch(ctx context.Context, rec *vendorstore.Tea
 		}
 		launch.nonce = nonce
 	}
+	mode := memberModeFor(&lead, role.Permission)
 	launch.req = taskSessionRequest{
 		SessionID: sessionID, Vendor: role.Vendor, Model: role.Model, Effort: role.Effort,
 		WorkspaceID: lead.WorkspaceID, RootName: lead.WorkspaceRoot, TeamID: rec.TeamID, TaskID: task.TaskID,
-		Role: task.HierarchyRole, ApprovalMode: approvalModeFor(role.Permission),
+		Role: task.HierarchyRole, ApprovalMode: mode.Approval, PermissionMode: mode.Native,
 	}
 	return launch, "", nil
 }
@@ -248,15 +249,6 @@ func overlayProfile(role *decidedRole, p *teams.ProfileOverride) {
 func repoIDFor(repoDir string) string {
 	sum := sha256.Sum256([]byte(repoDir))
 	return "r" + hex.EncodeToString(sum[:8])
-}
-
-// approvalModeFor maps a role's permission to the Fugue approval mode of its
-// session (Q-120): read roles plan, write roles ask; never allow-always.
-func approvalModeFor(permission string) string {
-	if permission == string(teams.PermissionWrite) {
-		return vendorstore.ApprovalAsk
-	}
-	return vendorstore.ApprovalPlan
 }
 
 // resolveRepo derives the repository of the task from the lead session's

@@ -88,6 +88,9 @@ type TaskNodeView struct {
 	// Repo is the repository the task works in, relative to the workspace
 	// root (Q-119); empty for the root itself and while the vault is locked.
 	Repo string
+	// Permission is the role's permission, "read" or "write" (FUG-233); empty
+	// when the role is unknown or the team is no longer proposed.
+	Permission string
 }
 
 // TeamWorkItemView is the chip data of one work item a proposal named
@@ -129,6 +132,10 @@ type TeamView struct {
 	// team is proposed.
 	BaseBranches []string
 	LeadBranch   string
+	// LeadApprovalMode and LeadPermissionMode are the lead session's modes now,
+	// which a member started now inherits (FUG-233); proposed teams only.
+	LeadApprovalMode   string
+	LeadPermissionMode string
 }
 
 // SetTeamServices wires the team task recovery and interaction services for
@@ -197,6 +204,7 @@ func (s *TasksService) GetTeam(ctx context.Context, teamID, diffTaskID string) (
 	roleProfiles := s.populateTeamViewContent(ctx, &view, &rec, tasks, lastSeqs)
 	if rec.State == vendorstore.TeamStateProposed && !view.VaultLocked {
 		s.populateBaseChoices(ctx, &view, &rec)
+		s.populateMemberModes(ctx, &view, &rec)
 	}
 	if diffTaskID != "" {
 		if err := validateDiffTarget(tasks, diffTaskID); err != nil {
@@ -246,6 +254,7 @@ func clearSealedTeamView(view *TeamView) {
 	view.WorkItems = nil
 	view.Base, view.ContextFiles = "", nil
 	view.BaseBranches, view.LeadBranch = nil, ""
+	view.LeadApprovalMode, view.LeadPermissionMode = "", ""
 	for i := range view.Tasks {
 		view.Tasks[i].Goal = ""
 		view.Tasks[i].WriteScope = nil

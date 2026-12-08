@@ -20,9 +20,13 @@ type taskSessionRequest struct {
 	// Role is the task's hierarchy role; the session token is minted with it
 	// (Q-117), so the session principal is the task and nothing wider.
 	Role vendorstore.TeamRole
-	// ApprovalMode is the Fugue approval mode of the role's permission
-	// (Q-120): plan for read, ask for write, never allow-always.
+	// ApprovalMode is the Fugue approval mode: plan for a read role, else the
+	// lead's mode at task start, ask when that is unknown (orchestration §5.3);
+	// never allow-always.
 	ApprovalMode string
+	// PermissionMode is the lead's native permission mode, passed on only when
+	// the member's vendor allows it; empty keeps the vendor's default.
+	PermissionMode string
 	// SlotReserved reports that the dispatcher already reserved a scheduler slot
 	// for SessionID before recording TaskAssigned.
 	SlotReserved bool
@@ -119,6 +123,10 @@ func (s *VendorService) resumeTaskSession(ctx context.Context, sessionID, cwd st
 	spec := &vendor.StartSpec{
 		SessionID: sessionID, Cwd: cwd, HostEnv: s.hostEnv, Model: model, Effort: effort, Bridge: s.bridge,
 	}
+	if info.TeamID != "" && info.TaskID != "" {
+		// A resumed member keeps the mode it inherited at task start.
+		spec.PermissionMode = s.sessions.restorableMode(info.Vendor, info.PermissionMode)
+	}
 	// A conversation lives in the home of the account that held it, so the
 	// resume must open that home too (orchestration §8).
 	s.applyAccountHome(&info, spec)
@@ -191,7 +199,8 @@ func (s *VendorService) taskResumeProfile(ctx context.Context, teamID, taskID st
 // call, not part of the Host API: only the dispatcher reaches it, after it
 // recorded the assignment, so no client can start a team session.
 func (s *VendorService) startTaskSession(ctx context.Context, req *taskSessionRequest) error {
-	if _, err := s.adapterFor(req.Vendor); err != nil {
+	adapter, err := s.adapterFor(req.Vendor)
+	if err != nil {
 		return err
 	}
 	if err := validateVendorProfileFor(req.Vendor, VendorProfile{Model: req.Model, Effort: req.Effort}); err != nil {
@@ -214,6 +223,7 @@ func (s *VendorService) startTaskSession(ctx context.Context, req *taskSessionRe
 	}
 	spec := &vendor.StartSpec{
 		SessionID: req.SessionID, Cwd: req.Cwd, Home: home, HostEnv: s.hostEnv, Model: req.Model, Effort: req.Effort, Bridge: s.bridge,
+		PermissionMode: usableNativeMode(modeCapabilityOf(adapter).Modes, req.PermissionMode),
 	}
 	info := &vendorstore.Session{
 		ID: req.SessionID, Vendor: req.Vendor, AccountID: accountID, Role: string(req.Role),

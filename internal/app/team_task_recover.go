@@ -378,11 +378,12 @@ func (s *teamTaskService) prepareRespawnRequest(ctx context.Context, rec *vendor
 	if err != nil {
 		return nil, nil, boundaryError("reserve recovery session slot", err)
 	}
+	mode := memberModeFor(&lead, role.Permission)
 	return &taskSessionRequest{
 		SessionID: newSessionID, Vendor: role.Vendor, Model: role.Model, Effort: role.Effort,
 		Cwd: wt, WorkspaceID: lead.WorkspaceID, RootName: lead.WorkspaceRoot,
 		TeamID: rec.TeamID, TaskID: target.TaskID, Role: target.HierarchyRole,
-		ApprovalMode: approvalModeFor(role.Permission), SlotReserved: true,
+		ApprovalMode: mode.Approval, PermissionMode: mode.Native, SlotReserved: true,
 	}, release, nil
 }
 
