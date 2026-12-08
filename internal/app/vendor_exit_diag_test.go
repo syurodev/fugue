@@ -130,6 +130,11 @@ func TestVendorExitKeepsRedactedStderrTailAndRecordsVendorExit(t *testing.T) {
 
 	assertExitRecorded(t, manager, f.store, info.ID)
 	assertExitNotice(t, exitNoticeText(t, f.store, info.ID))
+	// The stop is logged by the session's own goroutine, after the store shows
+	// the session closed: wait for that line before reading the log.
+	testutil.Spin(t, "vendor exit stop logged", func() bool {
+		return strings.Contains(logBuf.String(), `"reason":"vendor_exit"`)
+	})
 	assertExitLogs(t, logBuf.String())
 }
 
