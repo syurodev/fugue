@@ -234,7 +234,7 @@ export function VirtualList<T>({
         onKeyDown={endAnchorSettle}
         onTouchStart={endAnchorSettle}
         className={cn(
-          "kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain",
+          "kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",
           endPadding > 0 && "scroll-fade-b scroll-fade-b-10",
           // The Latest pill floats above the footer: the fade ends above it so lines never show under it.
           endPadding > 0 &&
