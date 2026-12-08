@@ -589,7 +589,19 @@ func runReplaySteerFixture() {
 
 	steerUUID := scanSteerUUID(scanner)
 	emitRemainingFixture(lines, 22, steerUUID)
+	awaitStdinClose(scanner)
 	os.Exit(0)
+}
+
+// awaitStdinClose keeps a replay fixture alive, like a live CLI, until the
+// session closes stdin. Exiting right after the replay closed the session when
+// the reader saw EOF, and the tests that assert the session is ready after the
+// replay raced that close; they lost whenever the process exited first, which
+// the race detector's slowdown hid.
+func awaitStdinClose(scanner *bufio.Scanner) {
+	for scanner.Scan() {
+		// Only the close matters.
+	}
 }
 
 func runReplayLateSteerAbsorbedFixture() {
@@ -615,13 +627,7 @@ func runReplayLateSteerAbsorbedFixture() {
 
 	sendUUID := scanSteerUUID(scanner)
 	emitLateSteerAbsorbed(lines, steerUUID, sendUUID)
-	// Stay up until the session closes stdin, like a live CLI. Exiting at once
-	// closed the session when the reader saw EOF, and the test that asserts the
-	// session is ready after the absorbed turn raced that close (it lost
-	// whenever the process exited first, which the race detector's slowdown
-	// hid).
-	for scanner.Scan() {
-	}
+	awaitStdinClose(scanner)
 	os.Exit(0)
 }
 
