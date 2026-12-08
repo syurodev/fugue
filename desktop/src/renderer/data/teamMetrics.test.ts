@@ -33,6 +33,7 @@ const task = (id: string, parent: string, over: Partial<TaskNodeVM> = {}): TaskN
   workItem: null,
   repo: "",
   effort: "",
+  permission: "",
   ...over,
 });
 const usage = (costMinor: number, currency = "USD") => ({ inputTokens: 1000, outputTokens: 100, cachedTokens: 0, costMinor, currency });

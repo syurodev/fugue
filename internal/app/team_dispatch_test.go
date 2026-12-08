@@ -238,7 +238,14 @@ func newDispatchFixture(t *testing.T, withGit bool) *dispatchFixture {
 // TOML in the host's global config, for tests that need global-tier keys.
 func newDispatchFixtureWithHomeConfig(t *testing.T, withGit bool, homeTOML string, noDispatch bool) *dispatchFixture {
 	t.Helper()
-	f := newTeamFixtureWithHomeConfig(t, "", homeTOML, noDispatch, "")
+	return newDispatchFixtureWithConfig(t, withGit, "", homeTOML, noDispatch)
+}
+
+// newDispatchFixtureWithConfig is the dispatch fixture with workspace TOML
+// (extraTOML, before the roots) and home TOML.
+func newDispatchFixtureWithConfig(t *testing.T, withGit bool, extraTOML, homeTOML string, noDispatch bool) *dispatchFixture {
+	t.Helper()
+	f := newTeamFixtureWithHomeConfig(t, extraTOML, homeTOML, noDispatch, "")
 	if withGit {
 		initRepo(t, f.root)
 	}

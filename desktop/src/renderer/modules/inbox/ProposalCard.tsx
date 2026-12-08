@@ -17,6 +17,8 @@ import {
   flattenTree,
   initialDraft,
   localTaskId,
+  memberMode,
+  memberModeLine,
   nodeEdited,
   noteError,
   offers,
@@ -227,6 +229,28 @@ function ProposalEditor(props: EditorProps) {
     },
     [effortIdsByVendor, modelLists],
   );
+  const modesByVendor = useMemo(() => {
+    const map = new Map<string, readonly string[]>();
+    for (const p of probes.data ?? [])
+      if (p.outcome === "ok")
+        map.set(
+          p.vendor,
+          p.capability.permissionModeOptions.map((o) => o.id),
+        );
+    return map;
+  }, [probes.data]);
+  // The mode a member will run in, worded for its card; a role of unknown permission says nothing.
+  const modeLineFor = (node: TaskNodeVM): string =>
+    node.permission === ""
+      ? ""
+      : memberModeLine(
+          memberMode({
+            permission: node.permission,
+            leadApproval: view.leadApprovalMode,
+            leadPermission: view.leadPermissionMode,
+            vendorModes: modesByVendor.get(node.vendor) ?? [],
+          }),
+        );
   const catalogRoles = useMemo(() => (catalog ? new Set(catalog.map((r) => r.name)) : null), [catalog]);
 
   const locked = view.vaultLocked;
@@ -358,6 +382,7 @@ function ProposalEditor(props: EditorProps) {
                 (o) => o.value,
               )}
               effortNote={draft.effortNotes[row.node.catalogRole] ?? ""}
+              modeLine={modeLineFor(row.node)}
               warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
               workItemChip={taskKey ? resolveWorkItemChip(taskKey, view, knownByKey) : null}
               workspaceId={view.summary.workspaceId}

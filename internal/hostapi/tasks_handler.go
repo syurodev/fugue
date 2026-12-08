@@ -276,6 +276,7 @@ func protoTeamView(v *app.TeamView) *tasksv1.TeamView {
 		ContextFiles:     v.ContextFiles,
 		BaseBranches:     v.BaseBranches,
 		LeadBranch:       v.LeadBranch,
+		LeadApprovalMode: v.LeadApprovalMode, LeadPermissionMode: v.LeadPermissionMode,
 	}
 	for i := range v.WorkItems {
 		out.WorkItems = append(out.WorkItems, protoTeamWorkItem(&v.WorkItems[i]))
@@ -346,6 +347,7 @@ func protoTaskNode(n *app.TaskNodeView) *tasksv1.TaskNode {
 		Vendor:         n.Vendor,
 		Model:          n.Model,
 		Effort:         n.Effort,
+		Permission:     n.Permission,
 		AccountId:      n.AccountID,
 		State:          n.State,
 		FailureCode:    n.FailureCode,

@@ -33,6 +33,7 @@ const task = (id: string, parent: string, state = "running"): TaskNodeVM => ({
   workItem: null,
   repo: "",
   effort: "",
+  permission: "",
 });
 
 const TASKS = [task("lead", ""), task("a", "lead"), task("b", "lead", "failed"), task("b1", "b"), task("c", "lead", "asking")];

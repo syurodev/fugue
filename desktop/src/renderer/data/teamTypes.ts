@@ -106,6 +106,8 @@ export interface TaskNodeVM {
   readonly model: string;
   /** The effort the task runs or ran with; empty is the vendor default. */
   readonly effort: string;
+  /** The role's permission, "read" or "write" (FUG-233); empty when unknown or once the team is decided. */
+  readonly permission: string;
   readonly accountId: string;
   readonly state: string;
   readonly failureCode: string;
@@ -153,6 +155,9 @@ export interface TeamViewVM {
   readonly baseBranches: readonly string[];
   /** The branch of the lead's workspace root, the default base; "" when unknown. */
   readonly leadBranch: string;
+  /** The lead session's approval and native permission modes now, which a member started now inherits (FUG-233); "" when unknown or the team is decided. */
+  readonly leadApprovalMode: string;
+  readonly leadPermissionMode: string;
 }
 
 export interface ChannelLineVM {
