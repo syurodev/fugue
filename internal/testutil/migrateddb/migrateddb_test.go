@@ -82,3 +82,21 @@ func TestWriteFailsTheTestWhenTheDirectoryIsMissing(t *testing.T) {
 		t.Fatal("writing into a missing directory did not fail")
 	}
 }
+
+func TestSeedDataDirKeepsAnExistingDatabase(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := storage.DBPath(dir)
+	if err := os.WriteFile(path, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SeedDataDir(t, dir)
+	if got, err := fs.ReadFile(os.DirFS(dir), storage.DBFileName); err != nil || string(got) != "existing" {
+		t.Fatalf("the existing database was replaced: %q, %v", got, err)
+	}
+	fresh := t.TempDir()
+	SeedDataDir(t, fresh)
+	if _, err := os.Stat(storage.DBPath(fresh)); err != nil {
+		t.Fatalf("an empty directory got no database: %v", err)
+	}
+}

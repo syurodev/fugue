@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 )
 
 // shortDir creates a directory whose path is short enough to bind a unix
@@ -25,6 +26,11 @@ func shortDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { removeAllQuietly(dir) })
+	// A host started in this directory finds the schema migrated: applying the
+	// migrations costs seconds under -race, and nearly every test of the
+	// package starts a host. Seeding the vault (cheapvault.SeedDataDir) keeps
+	// this file and adds the keyring.
+	migrateddb.SeedDataDir(t, dir)
 	return dir
 }
 

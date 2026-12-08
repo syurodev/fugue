@@ -76,3 +76,14 @@ func Write(t tb, path string) string {
 	}
 	return path
 }
+
+// SeedDataDir puts a migrated database at the data-directory path of dir
+// unless dir already holds one, so a host started there finds nothing to
+// migrate.
+func SeedDataDir(t tb, dir string) {
+	t.Helper()
+	path := storage.DBPath(dir)
+	if _, err := os.Stat(path); err != nil {
+		Write(t, path)
+	}
+}
