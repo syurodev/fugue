@@ -60,6 +60,10 @@ const view = (tasks: readonly TaskNodeVM[]): TeamViewVM => ({
   diffTruncated: false,
   totalUsage: null,
   workItems: [],
+  base: "",
+  contextFiles: [],
+  baseBranches: [],
+  leadBranch: "",
 });
 
 const TASKS = [

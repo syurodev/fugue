@@ -64,6 +64,10 @@ type teamDecisionPayload struct {
 	DecidedBy string            `json:"decided_by"`
 	Roles     []decidedRole     `json:"roles,omitempty"`
 	Budget    *teams.TeamBudget `json:"budget,omitempty"`
+	// Base and ContextFiles are the decided team base branch and context
+	// files (FUG-229); absent in teams decided before they existed.
+	Base         string   `json:"base,omitempty"`
+	ContextFiles []string `json:"context_files,omitempty"`
 }
 
 // decidedRole is one role profile as decided on the card.
@@ -268,6 +272,7 @@ func (s *TeamProposalService) approvePlan(ctx context.Context, rec *vendorstore.
 	}
 	payload, err := json.Marshal(teamDecisionPayload{
 		Decision: payloadDecision, DecidedBy: decidedBy, Roles: decidedRolesOf(plan, eff), Budget: plan.Budget,
+		Base: plan.Base, ContextFiles: plan.ContextFiles,
 	})
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "marshal the decision payload", err)
@@ -346,6 +351,9 @@ func (s *TeamProposalService) applyEditSet(ctx context.Context, sessionID, edits
 		return nil, err
 	}
 	if err := s.checkEditedRepos(ctx, sessionID, edited); err != nil {
+		return nil, err
+	}
+	if err := s.checkEditedBase(ctx, sessionID, edited); err != nil {
 		return nil, err
 	}
 	return edited, nil

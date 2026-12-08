@@ -121,6 +121,14 @@ type TeamView struct {
 	// WorkItems are the items the proposal named for the team as a whole
 	// (TH-12); empty for active teams, whose items are links instead.
 	WorkItems []TeamWorkItemView
+	// Base and ContextFiles are the team's base branch and context files
+	// (FUG-229): the proposal's while it is proposed, the decided ones after.
+	Base         string
+	ContextFiles []string
+	// BaseBranches and LeadBranch fill the card's base selector while the
+	// team is proposed.
+	BaseBranches []string
+	LeadBranch   string
 }
 
 // SetTeamServices wires the team task recovery and interaction services for
@@ -187,6 +195,9 @@ func (s *TasksService) GetTeam(ctx context.Context, teamID, diffTaskID string) (
 		Tasks:            make([]TaskNodeView, 0, len(tasks)),
 	}
 	roleProfiles := s.populateTeamViewContent(ctx, &view, &rec, tasks, lastSeqs)
+	if rec.State == vendorstore.TeamStateProposed && !view.VaultLocked {
+		s.populateBaseChoices(ctx, &view, &rec)
+	}
 	if diffTaskID != "" {
 		if err := validateDiffTarget(tasks, diffTaskID); err != nil {
 			return TeamView{}, err
@@ -233,6 +244,8 @@ func clearSealedTeamView(view *TeamView) {
 	view.DiffText = ""
 	view.DiffTruncated = false
 	view.WorkItems = nil
+	view.Base, view.ContextFiles = "", nil
+	view.BaseBranches, view.LeadBranch = nil, ""
 	for i := range view.Tasks {
 		view.Tasks[i].Goal = ""
 		view.Tasks[i].WriteScope = nil
@@ -264,6 +277,10 @@ func (s *TasksService) loadProposalContent(ctx context.Context, view *TeamView, 
 			MaxAgents:          clampUint32(prop.Budget.MaxAgents),
 			MaxDurationSeconds: prop.Budget.MaxDurationSeconds,
 		}
+	}
+	view.Base, view.ContextFiles = prop.Base, slices.Clone(prop.ContextFiles)
+	if plan, decided, planErr := readTeamBasePlan(ctx, s.store, teamID); planErr == nil && decided {
+		view.Base, view.ContextFiles = plan.Base, slices.Clone(plan.ContextFiles)
 	}
 	if len(prop.WorkItems) > 0 {
 		view.WorkItems = s.teamWorkItemChips(ctx, view.Summary.WorkspaceID, prop.WorkItems)
@@ -411,10 +428,10 @@ func validateDiffTarget(tasks []vendorstore.TaskRecord, diffTaskID string) error
 
 func (s *TasksService) resolveDiffRefs(
 	ctx context.Context, rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord,
-	repoDir, diffTaskID string,
+	repoName, repoDir, diffTaskID string,
 ) (string, string, bool) {
 	if diffTaskID == teamDiffTargetAll {
-		targetBranch, err := s.git.CurrentBranch(ctx, repoDir)
+		targetBranch, err := teamTargetBranch(ctx, s.git, s.store, rec.TeamID, repoName, repoDir)
 		teamBranch, tbErr := gitops.TeamBranchName(rec.TeamID)
 		if err != nil || tbErr != nil || targetBranch == "" {
 			return "", "", false

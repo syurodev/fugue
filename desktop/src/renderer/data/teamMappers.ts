@@ -113,6 +113,10 @@ export function viewFromProto(v: TeamView): TeamViewVM {
     diffTruncated: v.diffTruncated,
     totalUsage: usageFromProto(v.totalUsage),
     workItems: v.workItems.map(workItemChipFromProto).filter((w): w is WorkItemChipVM => w !== null),
+    base: v.base,
+    contextFiles: [...v.contextFiles],
+    baseBranches: [...v.baseBranches],
+    leadBranch: v.leadBranch,
   };
 }
 

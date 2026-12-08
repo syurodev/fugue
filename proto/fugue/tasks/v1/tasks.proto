@@ -215,6 +215,16 @@ message TeamView {
   // (TH-12); empty for active teams, whose items are links in the work item
   // store instead.
   repeated TeamWorkItem work_items = 12;
+  // base is the local branch the team branch starts from and the final merge
+  // targets; empty means the lead's own branch (FUG-229). context_files are
+  // the paths copied into every task worktree under .fugue/context/.
+  string base = 13;
+  repeated string context_files = 14;
+  // base_branches lists the repository's local branches a proposed team may
+  // use as its base, and lead_branch is the branch of the lead's workspace
+  // root; both are empty unless the team is still proposed.
+  repeated string base_branches = 15;
+  string lead_branch = 16;
 }
 
 message ListTeamsRequest {

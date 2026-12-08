@@ -81,7 +81,7 @@ func (s *teamTaskService) finalReviewRepos(ctx context.Context, rec *vendorstore
 	}
 	var out []finalReviewRepo
 	for _, ref := range teamRepos(ctx, s.store, s.workspaces, rec, tasks) {
-		target, brErr := s.git.CurrentBranch(ctx, ref.dir)
+		target, brErr := teamTargetBranch(ctx, s.git, s.store, rec.TeamID, ref.name, ref.dir)
 		if brErr != nil || target == "" {
 			continue
 		}
@@ -108,7 +108,7 @@ func (s *teamTaskService) allReposMerged(ctx context.Context, rec *vendorstore.T
 			}
 			continue
 		}
-		target, brErr := s.git.CurrentBranch(ctx, ref.dir)
+		target, brErr := teamTargetBranch(ctx, s.git, s.store, rec.TeamID, ref.name, ref.dir)
 		if brErr != nil || target == "" {
 			return false
 		}
@@ -168,7 +168,7 @@ func (s *TasksService) repoDiffSection(
 	ctx context.Context, rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord,
 	ref *teamRepoRef, diffTaskID string, labelled bool,
 ) (text string, truncated, ok bool) {
-	baseRef, headRef, found := s.resolveDiffRefs(ctx, rec, tasks, ref.dir, diffTaskID)
+	baseRef, headRef, found := s.resolveDiffRefs(ctx, rec, tasks, ref.name, ref.dir, diffTaskID)
 	if !found {
 		return "", false, false
 	}

@@ -51,6 +51,8 @@ export interface ProposalDraft {
   readonly workItems: readonly string[] | null;
   /** Plan-local task id → the normalized key the user set for that task, "" clears it; only tasks the user changed appear. */
   readonly taskWorkItems: Readonly<Record<string, string>>;
+  /** The base branch chosen on the card; null leaves the proposal's base, "" is the lead's own branch (FUG-229). */
+  readonly base: string | null;
 }
 
 /** `vendor / model · effort`; the model and the effort are left out while empty. */
@@ -89,7 +91,21 @@ export function initialDraft(view: TeamViewVM): ProposalDraft {
     nextAdded: 0,
     workItems: null,
     taskWorkItems: {},
+    base: null,
   };
+}
+
+/** The base the team will start from: the owner's choice, else the proposal's; "" is the lead's own branch. */
+export function effectiveBase(view: TeamViewVM, draft: ProposalDraft): string {
+  return draft.base ?? view.base;
+}
+
+export function baseEdited(view: TeamViewVM, draft: ProposalDraft): boolean {
+  return draft.base !== null && draft.base !== view.base;
+}
+
+export function setBase(draft: ProposalDraft, base: string): ProposalDraft {
+  return { ...draft, base };
 }
 
 /**
@@ -178,6 +194,8 @@ export interface EditDocument {
   readonly team_budget?: { readonly max_agents?: number; readonly max_duration_seconds?: number };
   readonly work_items?: readonly string[];
   readonly task_work_items?: readonly { readonly task_id: string; readonly work_item?: string }[];
+  /** The base branch; "" returns to the lead's own branch. Omitted leaves the proposal's. */
+  readonly base?: string;
 }
 
 export interface ProposalEdits {
@@ -338,6 +356,7 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
   const base = view.budget ?? { maxAgents: 0, maxDurationSeconds: 0 };
   const budgetChanged = budget.maxAgents !== base.maxAgents || budget.maxDurationSeconds !== base.maxDurationSeconds;
   const removed = [...draft.removed].sort();
+  const baseChanged = baseEdited(view, draft);
   const origWorkItems = view.workItems.map((w) => w.key);
   const workItemsChanged = draft.workItems !== null && !sameStringList(draft.workItems, origWorkItems);
   const taskWorkItems: { task_id: string; work_item?: string }[] = [];
@@ -376,8 +395,10 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
       : {}),
     ...(workItemsChanged && draft.workItems !== null ? { work_items: [...draft.workItems] } : {}),
     ...(taskWorkItems.length > 0 ? { task_work_items: taskWorkItems } : {}),
+    ...(baseChanged && draft.base !== null ? { base: draft.base } : {}),
   };
-  const changed = roles.length + removed.length + draft.added.length + taskWorkItems.length > 0 || (budgetChanged && budgetValid) || workItemsChanged;
+  const changed =
+    roles.length + removed.length + draft.added.length + taskWorkItems.length > 0 || (budgetChanged && budgetValid) || workItemsChanged || baseChanged;
   if (changed && byteLength(JSON.stringify(document)) > EDIT_DOCUMENT_MAX_BYTES) problem ||= "The edits are too large to send.";
   return { document, changed, valid: problem === "", problem };
 }

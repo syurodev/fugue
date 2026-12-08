@@ -318,7 +318,7 @@ func (s *teamTaskService) ensureWorktreeForRecovery(ctx context.Context, rec *ve
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return "", errcode.Wrap(errcode.Unavailable, "inspect task worktree", statErr)
 	}
-	root, head, err := s.recoveryRepoRoot(ctx, rec.SessionID, target)
+	root, head, plan, err := s.recoveryStart(ctx, rec, target)
 	if err != nil {
 		return "", err
 	}
@@ -332,6 +332,9 @@ func (s *teamTaskService) ensureWorktreeForRecovery(ctx context.Context, rec *ve
 	created, err := s.git.CreateTaskWorktree(ctx, s.dataDir, root, repoIDFor(root), gitTaskID(target.TaskID), parent)
 	if err != nil {
 		return "", boundaryError("create recovery worktree", err)
+	}
+	if stageErr := s.stageRecovered(ctx, root, plan, target.TaskID, created); stageErr != nil {
+		return "", stageErr
 	}
 	return created, nil
 }

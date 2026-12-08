@@ -214,6 +214,16 @@ func (m *Manager) fastForwardUnderLock(ctx context.Context, repoDir, targetBranc
 	return sourceSHA, nil
 }
 
+// BranchWorktree returns the directory of the worktree that has branch checked
+// out, in the repository behind repoDir, or an empty string when no worktree
+// does. The branch may be checked out in a linked worktree elsewhere on disk.
+func (m *Manager) BranchWorktree(ctx context.Context, repoDir, branch string) (string, error) {
+	if err := ValidateRefName(branch); err != nil {
+		return "", err
+	}
+	return m.worktreeForBranch(ctx, repoDir, branch)
+}
+
 func (m *Manager) worktreeForBranch(ctx context.Context, repoDir, branch string) (string, error) {
 	out, err := m.run(ctx, repoDir, "worktree", "list", "--porcelain")
 	if err != nil {

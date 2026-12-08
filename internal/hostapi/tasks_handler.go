@@ -272,6 +272,10 @@ func protoTeamView(v *app.TeamView) *tasksv1.TeamView {
 		DiffText:         v.DiffText,
 		DiffTruncated:    v.DiffTruncated,
 		TotalUsage:       protoUsage(&v.TotalUsage),
+		Base:             v.Base,
+		ContextFiles:     v.ContextFiles,
+		BaseBranches:     v.BaseBranches,
+		LeadBranch:       v.LeadBranch,
 	}
 	for i := range v.WorkItems {
 		out.WorkItems = append(out.WorkItems, protoTeamWorkItem(&v.WorkItems[i]))

@@ -222,7 +222,7 @@ func (q *teamMergeQueue) resolveFinalMergePaths(
 	if idx < 0 {
 		return nil, nil, nil, "", "", false
 	}
-	targetBranch, err = q.svc.git.CurrentBranch(ctx, refs[idx].dir)
+	targetBranch, err = teamTargetBranch(ctx, q.svc.git, q.svc.store, teamID, refs[idx].name, refs[idx].dir)
 	if err != nil || targetBranch == "" {
 		return nil, nil, nil, "", "", false
 	}

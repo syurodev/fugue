@@ -5,9 +5,11 @@ import {
   type AnswerInteractionInput,
   addTask,
   addTeamWorkItem,
+  baseEdited,
   buildTree,
   EFFORT_LEVELS,
   editsOf,
+  effectiveBase,
   effectiveTaskWorkItem,
   effectiveTeamWorkItems,
   effortIdsForModel,
@@ -32,6 +34,7 @@ import {
   resolveWorkItemChip,
   restoreTeamWorkItem,
   type SessionSummaryVM,
+  setBase,
   setEffort,
   setModel,
   setTaskWorkItem,
@@ -51,6 +54,7 @@ import {
 } from "../../data";
 import { AddAgent } from "./AddAgent";
 import type { CardFailureState } from "./inboxHelpers";
+import { ProposalBase } from "./ProposalBase";
 import { ProposalNode } from "./ProposalNode";
 import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
 import { ProposalWorkItemPicker } from "./ProposalWorkItemPicker";
@@ -323,6 +327,15 @@ function ProposalEditor(props: EditorProps) {
     >
       {locked ? <Banner kind="warning" message="The vault is locked, so the proposal cannot be reviewed. Unlock the vault to continue." /> : null}
       {view.brief ? <p className="m-0 whitespace-pre-wrap text-body text-fg">{view.brief}</p> : null}
+      <ProposalBase
+        base={effectiveBase(view, draft)}
+        edited={baseEdited(view, draft)}
+        leadBranch={view.leadBranch}
+        branches={view.baseBranches}
+        contextFiles={view.contextFiles}
+        disabled={disabled}
+        onBase={(next) => setDraft((d) => setBase(d, next))}
+      />
       <ul aria-label="Proposed agents" data-part="proposal-tree" className="m-0 flex list-none flex-col gap-sm p-0">
         {rows.map((row) => {
           const localId = localTaskId(view.summary.teamId, row.node.taskId);

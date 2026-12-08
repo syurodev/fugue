@@ -253,3 +253,39 @@ func (m *Manager) ReuseTaskWorktree(ctx context.Context, root, repoDir, repoID, 
 	}
 	return wtPath, nil
 }
+
+// maxLocalBranches bounds LocalBranches so a repository with thousands of
+// branches cannot flood a card or an error text.
+const maxLocalBranches = 200
+
+// reservedBranchPrefix marks the branches Fugue creates for teams and tasks;
+// they are never offered as a team base.
+const reservedBranchPrefix = "fugue/"
+
+// IsReservedBranch reports whether name is inside the namespace Fugue creates
+// its own team and task branches in.
+func IsReservedBranch(name string) bool {
+	return strings.HasPrefix(name, reservedBranchPrefix)
+}
+
+// LocalBranches lists the local branches of the repository behind repoDir that
+// can serve as a team base: names that pass ValidateRefName and sit outside
+// the namespace Fugue creates its own team and task branches in, sorted by git
+// and capped at maxLocalBranches.
+func (m *Manager) LocalBranches(ctx context.Context, repoDir string) ([]string, error) {
+	out, err := m.run(ctx, repoDir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name := range strings.SplitSeq(out, "\n") {
+		name = strings.TrimSpace(name)
+		if name == "" || IsReservedBranch(name) || ValidateRefName(name) != nil {
+			continue
+		}
+		if names = append(names, name); len(names) >= maxLocalBranches {
+			break
+		}
+	}
+	return names, nil
+}
