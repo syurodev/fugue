@@ -6,9 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/crypto"
+	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -97,5 +101,61 @@ func TestReadKeyringReportsAMissingOrMalformedFixture(t *testing.T) {
 		if _, err := readKeyring(path); err == nil {
 			t.Errorf("%s fixture: no error", name)
 		}
+	}
+}
+
+func keyringExists(t *testing.T, dir string) bool {
+	t.Helper()
+	db, err := storage.Open(t.Context(), storage.DBPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	exists, err := vault.NewSQLKeyringStore(db).Exists(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exists
+}
+
+// An empty directory gets the migrated, seeded template, and a directory that
+// already holds a database keeps it and gets the keyring saved into it.
+func TestSeedDataDirSeedsAnEmptyAndAnExistingDirectory(t *testing.T) {
+	t.Parallel()
+	empty := t.TempDir()
+	SeedDataDir(t, empty)
+	if !keyringExists(t, empty) {
+		t.Fatal("an empty directory holds no keyring after seeding")
+	}
+
+	existing := t.TempDir()
+	clk := clock.NewFake(time.Unix(0, 0))
+	store, err := storage.OpenStore(t.Context(), config.Config{DataDir: existing}, clk, ids.NewSequence("existing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	SeedDataDir(t, existing)
+	if !keyringExists(t, existing) {
+		t.Fatal("a directory with a database holds no keyring after seeding")
+	}
+}
+
+func TestSeedDataDirReportsAStoreItCannotOpen(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(storage.DBPath(dir), []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := newRecorder(t)
+	SeedDataDir(rec, dir)
+	if len(rec.failed) == 0 {
+		t.Fatal("seeding a directory with a corrupt database did not fail")
 	}
 }

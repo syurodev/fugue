@@ -42,20 +42,22 @@ func migrateScratch(ctx context.Context) (raw []byte, err error) {
 		return nil, fmt.Errorf("create the template directory: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	path := filepath.Join(dir, "template.db")
 	// The template does not depend on the caller's context: the first caller
 	// builds it for all, and a cancelled first test must not poison the rest.
-	db, err := storage.Open(context.WithoutCancel(ctx), path)
+	return migrateInto(context.WithoutCancel(ctx), dir)
+}
+
+// migrateInto migrates a database file in dir and returns its bytes.
+func migrateInto(ctx context.Context, dir string) ([]byte, error) {
+	db, err := storage.Open(ctx, filepath.Join(dir, "template.db"))
 	if err != nil {
 		return nil, fmt.Errorf("open the template database: %w", err)
 	}
-	if migErr := storage.Migrate(context.WithoutCancel(ctx), db, clock.NewFake(time.Unix(0, 0))); migErr != nil {
-		return nil, fmt.Errorf("migrate the template database: %w", errors.Join(migErr, db.Close()))
+	migErr := storage.Migrate(ctx, db, clock.NewFake(time.Unix(0, 0)))
+	if err = errors.Join(migErr, db.Close()); err != nil {
+		return nil, fmt.Errorf("migrate the template database: %w", err)
 	}
-	if err = db.Close(); err != nil {
-		return nil, fmt.Errorf("close the template database: %w", err)
-	}
-	raw, err = fs.ReadFile(os.DirFS(dir), "template.db")
+	raw, err := fs.ReadFile(os.DirFS(dir), "template.db")
 	if err != nil {
 		return nil, fmt.Errorf("read the template database: %w", err)
 	}

@@ -100,3 +100,14 @@ func TestSeedDataDirKeepsAnExistingDatabase(t *testing.T) {
 		t.Fatalf("an empty directory got no database: %v", err)
 	}
 }
+
+func TestMigrateIntoReportsADirectoryItCannotUse(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrateInto(t.Context(), file); err == nil {
+		t.Fatal("a directory that is a file did not fail")
+	}
+}
