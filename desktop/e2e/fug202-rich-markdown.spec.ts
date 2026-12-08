@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-202: nested markdown and Mermaid with Preview | Raw, GFM alerts, task lists and KaTeX, in both themes.
 
@@ -28,7 +29,7 @@ async function open(page: Page, mode: string): Promise<void> {
 }
 
 const shot = async (page: Page, name: string) => {
-  await page.waitForTimeout(450);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);

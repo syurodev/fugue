@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // DA-E12, DA-E15, DA-E16 (FUG-143): the transcript under the strict CSP, with golden shots.
 
@@ -60,7 +61,7 @@ async function openMarkdown(page: Page, mode: string, zoom: number): Promise<voi
 const viewport = (page: Page) => page.locator('[data-part="virtual-list-viewport"]');
 const shot = async (page: Page, name: string) => {
   // Rows open and close with a height transition and the list measures them as they change: shoot once it settles.
-  await page.waitForTimeout(450);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);
@@ -207,18 +208,18 @@ test("FUG-165: deltas for an unstored item stream progressively, follow the bott
   await expect(streamingRow).toContainText("First chunk arrived.");
 
   // Delta 2 (spaced): intermediate markdown state updates progressively.
-  await page.waitForTimeout(80);
+  await settle(page);
   await pushDelta(f1);
   await expect(streamingRow.locator("strong")).toHaveText("bold");
 
   // Deltas 3-5 (spaced): third intermediate state + bottom following as the row grows.
-  await page.waitForTimeout(80);
+  await settle(page);
   await pushDelta(f2);
   await expect(streamingRow).toContainText("Third chunk adds more detail.");
 
-  await page.waitForTimeout(80);
+  await settle(page);
   await pushDelta(f3);
-  await page.waitForTimeout(80);
+  await settle(page);
   await pushDelta(f4);
   await expect(streamingRow).toContainText("Fifth chunk finishes streaming.");
   await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(40);
@@ -407,7 +408,7 @@ for (const mode of ["light", "dark"] as const) {
     await viewport(page).evaluate((el) => {
       el.scrollTop -= 180;
     });
-    await page.waitForTimeout(100);
+    await expect.poll(async () => (await edges(page)).fade).toBe("40px");
     const mid = await edges(page);
     expect(mid.fade).toBe("40px");
     const mask = await viewport(page).evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).maskImage ?? "");

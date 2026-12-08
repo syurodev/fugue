@@ -66,6 +66,11 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 	if err != nil {
 		return VendorSessionView{}, nil, false, err
 	}
+	// The wait is bounded by the injected clock, not by a wall-clock context
+	// timeout, so a test drives the budget with a fake clock and a loaded
+	// runner cannot expire it (FUG-209).
+	wait := o.clock.NewTimer(limit)
+	defer wait.Stop()
 	select {
 	case <-op.done:
 		o.mu.Lock()
@@ -73,7 +78,26 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 		return op.view, op.extra, true, op.err
 	case <-ctx.Done():
 		return VendorSessionView{}, nil, false, nil
+	case <-wait.C():
+		return VendorSessionView{}, nil, false, nil
 	}
+}
+
+// boundedBy returns a context that ends when base ends or when limit has
+// passed on the injected clock.
+func (o *vendorOps) boundedBy(base context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(base)
+	timer := o.clock.NewTimer(limit)
+	o.spawn("app.vendor-deadline", func(context.Context) error {
+		defer timer.Stop()
+		select {
+		case <-timer.C():
+			cancel()
+		case <-ctx.Done():
+		}
+		return nil
+	})
+	return ctx, cancel
 }
 
 func (o *vendorOps) attach(commandID string, digest [sha256.Size]byte, limit time.Duration,
@@ -95,7 +119,7 @@ func (o *vendorOps) attach(commandID string, digest [sha256.Size]byte, limit tim
 	o.ops[commandID] = op
 	o.order = append(o.order, commandID)
 	o.spawn("app.vendor-command", func(base context.Context) error {
-		opCtx, cancel := context.WithTimeout(base, limit)
+		opCtx, cancel := o.boundedBy(base, limit)
 		defer cancel()
 		view, extra, opErr := fn(opCtx)
 		o.mu.Lock()

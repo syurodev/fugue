@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { expandWorkGroup } from "./expandWork";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-203: structured MCP tool result renderers (DataTable, JsonTree, McpError) in light and dark themes.
 
@@ -65,7 +66,7 @@ for (const mode of ["light", "dark"] as const) {
     await alert.getByRole("button", { name: "Show structured details" }).click();
     await expect(alert.getByText("analytics_prod")).toBeVisible();
 
-    await page.waitForTimeout(450);
+    await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug203-mcp-renderers-${mode}.png`) });
     expect(errors).toEqual([]);
   });

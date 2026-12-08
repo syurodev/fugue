@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-156 (host-api §5.4 v0.26, renderer §10.1, shell ES-04): local images in the transcript come from the
 // host as bytes and are drawn from a blob: URL under the strict CSP; a path the host refuses shows alt text.
@@ -51,7 +52,7 @@ for (const mode of ["light", "dark"] as const) {
     await page.evaluate(async () => {
       await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
     });
-    await page.waitForTimeout(450);
+    await settle(page);
     const file = path.join(SHOTS_DIR, `fug156-local-images-${mode}.png`);
     await page.screenshot({ path: file });
     expect(fs.statSync(file).size).toBeGreaterThan(10_000);

@@ -299,6 +299,7 @@ test.describe("App shell motion & drag-to-reorder (FUG-151)", () => {
     // Hold drag over slot-1 bottom edge (row-after) longer than the 500ms layout debounce — must NOT write while dragging.
     await dragHeaderTo(page, slot2Header, slot1Box.x + slot1Box.width / 2, slot1Box.y + slot1Box.height - 14, false);
     await expect(page.getByTestId("slot-drop-indicator")).toHaveAttribute("data-drop-kind", "row-after");
+    // Stays: it measures the 500 ms layout debounce, so real time must pass while the drag is held.
     await page.waitForTimeout(650);
     expect(await getSavedLayout()).toBe(beforeDrag);
 

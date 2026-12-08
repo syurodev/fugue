@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-204: one global slim scrollbar. The guard asserts that a container created at runtime, with no class,
 // gets the global style; the goldens show transcript, Approvals Inbox and sidebar scrolled and hovered.
@@ -81,7 +82,7 @@ async function shoot(page: Page, scroller: Locator, name: string, mode: string, 
   // The pointer sits over the scroll area (faint thumb); for the bar shot it sits on the thumb (wider, stronger).
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 40);
-  await page.waitForTimeout(150);
+  await settle(page);
   if (barHover) {
     const thumbY = await scroller.evaluate((el) => {
       const ratio = el.clientHeight / el.scrollHeight;
@@ -89,7 +90,7 @@ async function shoot(page: Page, scroller: Locator, name: string, mode: string, 
     });
     await page.mouse.move(box.x + box.width - 5, thumbY);
   }
-  await page.waitForTimeout(450);
+  await settle(page);
   await page.screenshot({ path: path.join(SHOTS_DIR, `fug204-${name}-${barHover ? "bar" : "hover"}-${mode}.png`) });
 }
 

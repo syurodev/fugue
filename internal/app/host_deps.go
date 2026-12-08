@@ -29,6 +29,11 @@ type HostDeps struct {
 	// filesystem for the §12 disk pause (F11.9). Nil uses the platform port.
 	DiskSpace DiskSpaceChecker
 	Transport HostTransport
+	// VendorDeadlineClock times the host maxima of vendor commands (the
+	// unary, spawn and close limits). Nil uses Clock. A test that drives the
+	// real handler under -race passes a clock it never advances, so CPU
+	// starvation cannot expire a budget (FUG-209).
+	VendorDeadlineClock clock.Clock
 	// VendorBinary overrides the Claude binary (absolute path); empty
 	// resolves claude on PATH at probe time.
 	VendorBinary string
@@ -79,4 +84,12 @@ type HostDeps struct {
 	// TestMemorySecretKinds, when set by tests, supplements the memory secret
 	// scanner so tests can simulate a legacy entry written before a rule existed.
 	TestMemorySecretKinds func(text string) []string
+}
+
+// vendorDeadlineClock is the clock that bounds vendor commands.
+func (d *HostDeps) vendorDeadlineClock() clock.Clock {
+	if d.VendorDeadlineClock != nil {
+		return d.VendorDeadlineClock
+	}
+	return d.Clock
 }

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // DA-E26 (FUG-171): Follow up on a done task, against the preview host in src/renderer/preview/teamPreview.tsx.
 
@@ -30,7 +31,7 @@ async function shot(page: Page, name: string) {
     const doc = (globalThis as unknown as { document: { querySelector: (s: string) => unknown } }).document;
     return doc.querySelector("[data-starting-style]") === null && doc.querySelector("[data-ending-style]") === null;
   });
-  await page.waitForTimeout(250);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);

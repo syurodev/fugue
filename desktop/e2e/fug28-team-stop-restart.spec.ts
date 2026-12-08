@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-28: Agent Detail shows Stop on an active agent (behind a two-step
 // confirm) and Restart on a stopped or failed one; sending either RPC updates
@@ -34,7 +35,7 @@ async function settled(page: Page) {
     const doc = (globalThis as unknown as { document: { querySelector: (s: string) => { hasAttribute: (n: string) => boolean } | null } }).document;
     return doc.querySelector("[data-starting-style]") === null && doc.querySelector("[data-ending-style]") === null;
   });
-  await page.waitForTimeout(250);
+  await settle(page);
 }
 
 async function shot(page: Page, name: string) {

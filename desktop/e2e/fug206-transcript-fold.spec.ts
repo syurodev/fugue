@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-206: reasoning folds into the "Worked for…" group of its segment, and live transcript text shimmers.
 
@@ -64,7 +65,7 @@ for (const mode of ["light", "dark"] as const) {
     await expect(groups.nth(0).locator('[data-part="reasoning"]')).toContainText("Thought for 4s");
     await expect(groups.nth(1).getByRole("button", { name: /Ran 4 commands/ })).toBeVisible();
     // The groups open on a height transition and the list re-measures after it.
-    await page.waitForTimeout(600);
+    await settle(page);
     await shot(page, `folded-open-${mode}`);
     expect(errors).toEqual([]);
   });

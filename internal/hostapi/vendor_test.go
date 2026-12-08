@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/config"
+	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/testutil"
@@ -75,6 +77,10 @@ func startVendorHostWith(t *testing.T, unlock bool, configure func(deps *app.Hos
 		DataDir: dir, WorkspaceEnv: config.MapEnv{config.EnvFugueHome: fugueHome},
 		Config: app.HostConfig{HostVersion: testHostE2EVersion, APIVersions: []string{"v1"}},
 		Clock:  clk, IDs: ids.NewUUIDv7(clk, ids.NewDeterministic("host")), Transport: srv, VendorBinary: exe,
+		// The vendor budgets are wall-clock limits that a -race run on a busy
+		// runner can exceed with no fault in the code; this clock never advances,
+		// so no vendor command expires and each test waits on its real condition.
+		VendorDeadlineClock: clock.NewFake(time.Unix(0, 0)),
 	}
 	if configure != nil {
 		configure(deps, sock.Path)

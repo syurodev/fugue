@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 const SCALES = [
   { label: "100", width: 1280, height: 900, deviceScaleFactor: 1 },
@@ -14,7 +15,7 @@ async function settled(page: Page) {
     const doc = (globalThis as unknown as { document: { querySelector: (s: string) => { hasAttribute: (n: string) => boolean } | null } }).document;
     return doc.querySelector("[data-starting-style]") === null && doc.querySelector("[data-ending-style]") === null;
   });
-  await page.waitForTimeout(250);
+  await settle(page);
 }
 
 async function shot(page: Page, name: string) {

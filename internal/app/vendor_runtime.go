@@ -198,7 +198,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 	wireTeamServices(ctx, hp, vs, sessions, v, tokens, deps)
 	hp.rt.vendors = &VendorService{
 		sessions: sessions, store: vs, adapter: adapter, adapters: adapters, vault: v, workspaces: hp.rt.workspaces.domain,
-		ids: deps.IDs, hostEnv: deps.VendorHostEnv, ops: newVendorOps(deps.Clock, hp.rt.goTask),
+		ids: deps.IDs, hostEnv: deps.VendorHostEnv, ops: newVendorOps(deps.vendorDeadlineClock(), hp.rt.goTask),
 		tokens: tokens, bridge: deps.Bridge, accounts: accounts,
 		models: newVendorModelsCache(deps.Clock, hp.rt.goTask),
 	}

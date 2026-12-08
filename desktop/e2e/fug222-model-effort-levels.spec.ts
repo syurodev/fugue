@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-222: the composer's model chip and the team proposal card offer the effort
 // levels the vendor's model listing gives the selected model. The Claude listing
@@ -94,7 +95,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("option")).toHaveText(["Auto", "med", "high"]);
     await expect(page.getByRole("listbox")).toHaveCSS("opacity", "1");
-    await page.waitForTimeout(300);
+    await settle(page);
     await shot(page, `fug222-proposal-effort-levels-${theme}`);
     await page.keyboard.press("Escape");
 
@@ -105,7 +106,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("option", { name: "claude-opus-4-7" }).click();
     await expect(node("frontend").locator('[data-part="proposal-node-effort-note"]')).toContainText("medium is not available for claude-opus-4-7");
     await expect(node("frontend").locator('[data-part="proposal-node-profile"]')).toHaveText("claude / claude-opus-4-7");
-    await page.waitForTimeout(500);
+    await settle(page);
     await shot(page, `fug222-proposal-effort-reset-${theme}`);
 
     expect(errors).toEqual([]);

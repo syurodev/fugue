@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
 
 // FUG-210 (WM-E08): the workspace Memory slot over the stateful preview host in
 // src/renderer/preview/memoryPreview.tsx, under the strict CSP. The native file
@@ -71,7 +72,7 @@ async function open(page: Page, theme: "light" | "dark", seed = "") {
 
 async function shot(page: Page, name: string) {
   // Let the row and button color transitions (140 ms) settle, so the golden shows the end state.
-  await page.waitForTimeout(400);
+  await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
   expect(fs.statSync(file).size).toBeGreaterThan(10_000);

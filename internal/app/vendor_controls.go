@@ -83,8 +83,6 @@ func runCapableVoid(s *VendorService, ctx context.Context, principal, sessionID,
 	if err := s.checkSessionCapability(ctx, principal, sessionID, supported); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	_, done, err := s.ops.run(ctx, commandID, canonical, limit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
@@ -107,8 +105,6 @@ func runCapableExtra[T any](s *VendorService, ctx context.Context, principal, se
 	if err := s.checkSessionCapability(ctx, principal, sessionID, supported); err != nil {
 		return zero, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	_, extra, done, err := s.ops.runExtra(ctx, commandID, canonical, limit, func(opCtx context.Context) (VendorSessionView, any, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, nil, err
