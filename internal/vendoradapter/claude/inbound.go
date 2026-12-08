@@ -9,8 +9,8 @@ package claude
 // (the vendor's own suggestions scoped to it, never persisted to settings
 // files), deny with the user's note verbatim, or a typed error when the
 // host never obtained a decision. This is the approval surface (owner
-// decision 2026-12-06); no --permission-prompt-tool relay exists alongside
-// it, because the vendor forbids combining the two.
+// decision 2026-12-06). The CLI only sends can_use_tool when the argv carries
+// --permission-prompt-tool stdio (FUG-232); no MCP approve tool exists.
 
 import (
 	"bytes"

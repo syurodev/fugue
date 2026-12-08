@@ -67,11 +67,13 @@ func TestVendorEnvCarriesOnlyTheSessionToken(t *testing.T) {
 	}
 }
 
+const testPreApprovedDone = "fugue_task_done"
+
 func TestSessionArgvCarriesTheFugueBridgeAndNoToken(t *testing.T) {
 	t.Parallel()
 	spec := &vendor.StartSpec{
 		Model: testModelSonnet, SessionToken: redact.NewSecret(testSessionValue),
-		Bridge: vendor.Bridge{Binary: testFugueBinary, Socket: testFugueSocket},
+		Bridge: vendor.Bridge{Binary: testFugueBinary, Socket: testFugueSocket, PreApproved: []string{testPreApprovedDone, "fugue_team_read"}},
 	}
 	argv, err := BuildArgv(defaultTestClaudeBinary, spec)
 	if err != nil {
@@ -81,15 +83,19 @@ func TestSessionArgvCarriesTheFugueBridgeAndNoToken(t *testing.T) {
 		t.Fatal("the session token is in argv")
 	}
 	tail := argv[len(argv)-2:]
-	if tail[0] != "--mcp-config" {
+	if tail[0] != listingMCPFlag {
 		t.Fatalf("argv tail = %q, want --mcp-config <json>", tail)
 	}
+	assertFlagValue(t, argv, "--permission-prompt-tool", "stdio")
+	// One exact name per pre-approved tool, then --mcp-config last.
+	allowAt := slices.Index(argv, "--allowedTools")
+	if want := []string{"--allowedTools", "mcp__fugue__fugue_task_done", "mcp__fugue__fugue_team_read", listingMCPFlag}; allowAt < 0 || !slices.Equal(argv[allowAt:allowAt+4], want) {
+		t.Fatalf("argv = %q, want %q", argv, want)
+	}
 	// VR-04 (FUG-119): the default keeps the user's and the project's MCP
-	// servers, so strict must not appear anywhere in the argv. Permission
-	// asks travel the vendor's own can_use_tool control request (FUG-188):
-	// no --permission-prompt-tool anywhere.
-	if slices.Contains(argv, "--strict-mcp-config") || slices.Contains(argv, "--permission-prompt-tool") {
-		t.Fatalf("argv = %q, want no --strict-mcp-config and no permission prompt tool", argv)
+	// servers, so strict must not appear anywhere in the argv.
+	if slices.Contains(argv, "--strict-mcp-config") {
+		t.Fatalf("argv = %q, want no --strict-mcp-config", argv)
 	}
 	var got map[string]map[string]mcpServer
 	if err := json.Unmarshal([]byte(tail[1]), &got); err != nil {
@@ -102,19 +108,77 @@ func TestSessionArgvCarriesTheFugueBridgeAndNoToken(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mcp config (-want +got):\n%s", diff)
 	}
-	// Fugue's own flags are the only MCP flags: everything before them is
-	// free of the denylist.
-	for _, arg := range argv[1 : len(argv)-2] {
+	// Fugue's own flags come after every profile argument; the profile part
+	// is free of the denylist.
+	profile, profileErr := BuildArgv(defaultTestClaudeBinary, &vendor.StartSpec{Model: testModelSonnet})
+	if profileErr != nil {
+		t.Fatal(profileErr)
+	}
+	for _, arg := range profile[1 : len(profile)-2] {
 		if IsDenylistedFlag(arg) {
 			t.Errorf("denylisted flag %q among the profile arguments", arg)
 		}
 	}
 }
 
+// TestNoArgvEverCarriesAWildcardAllowRule pins the opt-in rule of FUG-232:
+// no pre-approved list, valid or not, can put a pattern after --allowedTools.
+func TestNoArgvEverCarriesAWildcardAllowRule(t *testing.T) {
+	t.Parallel()
+	bridge := vendor.Bridge{Binary: testFugueBinary, Socket: testFugueSocket}
+	for _, names := range [][]string{nil, {testPreApprovedDone}, {testPreApprovedDone, "fugue_task_ask", "fugue_team_read"}} {
+		bridge.PreApproved = names
+		argv, err := BuildArgv(defaultTestClaudeBinary, &vendor.StartSpec{Model: testModelSonnet, Bridge: bridge})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, arg := range argv {
+			if strings.Contains(arg, "*") && argv[i-1] != listingMCPFlag {
+				t.Errorf("argv %q carries a wildcard at %q", argv, arg)
+			}
+		}
+		if len(names) == 0 && slices.Contains(argv, "--allowedTools") {
+			t.Errorf("argv %q has an allow rule without a pre-approved tool", argv)
+		}
+	}
+	for _, bad := range []string{"*", "fugue_*", "", "fugue task", "fugue-task", listingMCPFlag, "a,b", strings.Repeat("a", 65)} {
+		bridge.PreApproved = []string{testPreApprovedDone, bad}
+		if _, err := BuildArgv(defaultTestClaudeBinary, &vendor.StartSpec{Bridge: bridge}); errcode.CodeOf(err) != errcode.InvalidArgument {
+			t.Errorf("pre-approved name %q = %v, want invalid_argument", bad, err)
+		}
+	}
+}
+
+// TestSessionArgvAsksTheHostWithoutABridge pins the FUG-232 handshake: the
+// CLI sends can_use_tool only with --permission-prompt-tool stdio, bridge or
+// not, and the allow rule exists only when the bridge does.
+func TestSessionArgvAsksTheHostWithoutABridge(t *testing.T) {
+	t.Parallel()
+	argv, err := BuildArgv(defaultTestClaudeBinary, &vendor.StartSpec{PermissionMode: modeDefault})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFlagValue(t, argv, "--permission-prompt-tool", "stdio")
+	if slices.Contains(argv, "--allowedTools") || slices.Contains(argv, "--permission-mode") {
+		t.Fatalf("argv = %q, want no allow rule without a bridge and no --permission-mode", argv)
+	}
+}
+
+func assertFlagValue(t *testing.T, argv []string, flag, want string) {
+	t.Helper()
+	i := slices.Index(argv, flag)
+	if i < 0 || i+1 >= len(argv) || argv[i+1] != want {
+		t.Fatalf("argv = %q, want %s %s", argv, flag, want)
+	}
+	if slices.Index(argv[i+1:], flag) >= 0 {
+		t.Fatalf("argv = %q, %s appears twice", argv, flag)
+	}
+}
+
 func TestProfileStillCannotSetTheMCPFlags(t *testing.T) {
 	t.Parallel()
 	bridge := vendor.Bridge{Binary: testFugueBinary, Socket: testFugueSocket}
-	for _, denied := range []string{"--mcp-config", "--mcp-config={}", "--permission-prompt-tool", "--permission-prompt-tool=mcp__x__y"} {
+	for _, denied := range []string{listingMCPFlag, "--mcp-config={}", "--permission-prompt-tool", "--permission-prompt-tool=mcp__x__y", "--allowedTools", "--allowed-tools"} {
 		for _, spec := range []vendor.StartSpec{{Model: denied, Bridge: bridge}, {Effort: denied, Bridge: bridge}, {ResumeSessionID: denied, Bridge: bridge}} {
 			if _, err := BuildArgv(defaultTestClaudeBinary, &spec); errcode.CodeOf(err) != errcode.InvalidArgument {
 				t.Errorf("profile value %q = %v, want invalid_argument", denied, err)

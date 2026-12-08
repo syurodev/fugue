@@ -26,7 +26,7 @@ type argvCase struct {
 }
 
 func argvCases(base []string) []argvCase {
-	return []argvCase{
+	cases := []argvCase{
 		{name: "baseline", spec: vendor.StartSpec{}, want: base},
 		{name: "with model", spec: vendor.StartSpec{Model: testModelSonnet}, want: append(slices.Clone(base), "--model", testModelSonnet)},
 		{name: "with effort", spec: vendor.StartSpec{Effort: "high"}, want: append(slices.Clone(base), "--effort", "high")},
@@ -37,6 +37,11 @@ func argvCases(base []string) []argvCase {
 			want: append(slices.Clone(base), "--model", "claude-opus-4", "--effort", "low", "--resume", "018e3a24-7ef5-7000-8000-000000000002"),
 		},
 	}
+	// Fugue's own prompt flag closes every argv (FUG-232).
+	for i := range cases {
+		cases[i].want = append(cases[i].want, "--permission-prompt-tool", "stdio")
+	}
+	return cases
 }
 
 func TestSessionArgvExactMatchForStartSpecCombinations(t *testing.T) {
@@ -113,7 +118,12 @@ func checkStandardSpecsDenylist(t *testing.T, binary string) {
 		if err != nil {
 			t.Fatalf("BuildArgv: %v", err)
 		}
-		for _, arg := range argv {
+		// Fugue's own closing flag pair is exempt, and only that exact pair.
+		tail := []string{"--permission-prompt-tool", "stdio"}
+		if !slices.Equal(argv[len(argv)-2:], tail) {
+			t.Fatalf("argv = %v, want it to end with %v", argv, tail)
+		}
+		for _, arg := range argv[:len(argv)-2] {
 			if IsDenylistedFlag(arg) {
 				t.Fatalf("denylisted flag %q found in generated argv: %v", arg, argv)
 			}

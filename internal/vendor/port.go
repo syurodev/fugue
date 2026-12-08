@@ -141,6 +141,10 @@ const SessionTokenEnv = "FUGUE_SESSION_TOKEN"
 type Bridge struct {
 	Binary string
 	Socket string
+	// PreApproved names, one exact tool name each, the bridge tools the
+	// vendor may run without asking (FUG-232). The host builds it from the
+	// tools that opted in; a name is never a pattern.
+	PreApproved []string
 }
 
 // InputOrigin identifies who initiated a prompt sent to a vendor session.

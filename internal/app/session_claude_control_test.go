@@ -357,8 +357,8 @@ func assertNoApproveToolOrPromptFlag(t *testing.T, f *approveFixture) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(argv, "\x00")
-	if strings.Contains(joined, "--permission-prompt-tool") || strings.Contains(joined, "mcp__fugue__approve") {
-		t.Fatalf("argv = %q, want no permission prompt tool (the control channel asks instead)", argv)
+	if strings.Contains(joined, "mcp__fugue__approve") {
+		t.Fatalf("argv = %q, want no MCP permission prompt tool (the control channel asks instead)", argv)
 	}
 	listed, listErr := f.tools.List(t.Context(), f.binding)
 	if listErr != nil {

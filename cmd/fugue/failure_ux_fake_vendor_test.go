@@ -32,6 +32,9 @@ const (
 	// failureUXScopeMarker is in the goal of a member that writes outside its
 	// write scope and reports done.
 	failureUXScopeMarker = "FAILUX_OUT_OF_SCOPE"
+	// failureUXAskMarker is in the goal of a member whose Bash call needs
+	// approval; see failure_ux_ask_test.go.
+	failureUXAskMarker = "FAILUX_ASK_TOOL"
 	// failureUXQuotaMarker makes the turn fail partway: the CLI reports a
 	// rejected five_hour window (resets=<unix seconds>) and then a 429 result.
 	failureUXQuotaMarker = "FAILUX_QUOTA_MIDTURN"
@@ -54,6 +57,8 @@ type failureUXPlan struct {
 	quota                           string
 	resets                          int64
 	outOfScope                      bool
+	ask                             bool
+	askCancel                       bool
 }
 
 // parseFailureUXPlan reads the ;key=value parameters that follow the marker in one stream-json prompt line.
@@ -81,6 +86,8 @@ func parseFailureUXPlan(line, marker string) failureUXPlan {
 			plan.resets = int64(n)
 		case "scope":
 			plan.outOfScope = true
+		case "ask":
+			plan.ask, plan.askCancel = true, value == failureUXAskCancelValue
 		}
 	}
 	return plan
@@ -121,6 +128,12 @@ func (p failureUXPlan) proposalArgs() ([]byte, error) {
 	if p.outOfScope {
 		goal = failureUXScopeMarker
 	}
+	if p.ask {
+		goal += " " + failureUXAskMarker
+	}
+	if p.askCancel {
+		goal += " " + failureUXAskCancelMarker
+	}
 	tasks := make([]failureUXTask, 0, 1+p.members)
 	tasks = append(tasks, failureUXTask{
 		ID: "t1", TeamRole: "lead", Role: crashLeadRole, Goal: "Coordinate", Deliverable: "report", WriteScope: []string{},
@@ -152,6 +165,7 @@ type failureUXFake struct {
 	// member is set once the prompt names the out-of-scope goal; from then on
 	// every prompt (the intro, a bounce, a nudge) gets another done report.
 	member bool
+	ask    askScript
 }
 
 // playLine reacts to one prompt line and reports whether it handled it.
@@ -161,6 +175,9 @@ func (f *failureUXFake) playLine(line string) bool {
 	}
 	if !f.active {
 		return false
+	}
+	if f.ask.play(f.args, line) {
+		return true
 	}
 	if strings.Contains(line, failureUXScopeMarker) {
 		f.member = true
