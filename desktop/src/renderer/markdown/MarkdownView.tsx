@@ -8,7 +8,9 @@ import { ALERT_CLASS_PREFIX, ALERT_KINDS, type AlertKind, alertKindOf, remarkAle
 import { CodeFence, MarkdownDepth, type MarkdownTrust, MarkdownTrustContext } from "./CodeFence";
 import { FileBadge, parseFileRef } from "./FileBadge";
 import { remarkInlineMath } from "./inlineMath";
+import { LinkBadge } from "./LinkBadge";
 import { LocalImage, type LocalImageScope, LocalImageScopeContext } from "./LocalImage";
+import { classifyLink, isBareLink } from "./linkBadge";
 import { classifyImageSrc, isAllowedLink, isPublicImageUrl, isSafeHttpsUrl } from "./urlPolicy";
 
 // A local image path (relative, absolute, ~/ or file:) must reach MessageImage exactly as written. The sanitize and
@@ -226,6 +228,8 @@ function Subscript({ children, className }: ComponentProps<"sub">) {
 function Link(props: ComponentProps<"a">) {
   const href = props.href;
   if (!isAllowedLink(href)) return <span className="text-fg-muted">{props.children}</span>;
+  const badge = isBareLink(props.children, href) ? classifyLink(href) : undefined;
+  if (badge) return <LinkBadge href={href} badge={badge} />;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" title={href} className="text-action underline underline-offset-2">
       {props.children}
@@ -237,6 +241,8 @@ function Link(props: ComponentProps<"a">) {
 function SafeLink(props: ComponentProps<"a">) {
   const href = props.href;
   if (typeof href !== "string" || !isSafeHttpsUrl(href)) return <span className="text-fg-muted">{props.children}</span>;
+  const badge = isBareLink(props.children, href) ? classifyLink(href) : undefined;
+  if (badge) return <LinkBadge href={href} badge={badge} />;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" title={href} className="text-action underline underline-offset-2">
       {props.children}
