@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 const (
@@ -347,7 +347,7 @@ func TestWorkspacePermissiveModeChmoddedWithOwnerAudit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	f := newTestFixture(t, WithLogger(logger))
 

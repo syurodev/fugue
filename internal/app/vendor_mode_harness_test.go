@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
@@ -152,13 +152,13 @@ type modeHarness struct {
 	claude *modeAdapter
 	codex  *modeAdapter
 	agy    *modeAdapter
-	logs   *bytes.Buffer
+	logs   *testutil.SyncBuffer
 }
 
 func newModeHarness(t *testing.T) *modeHarness {
 	t.Helper()
 	f := newEmptySessionsFixture(t)
-	h := &modeHarness{f: f, logs: &bytes.Buffer{}}
+	h := &modeHarness{f: f, logs: &testutil.SyncBuffer{}}
 	h.claude = newModeAdapter(f.clock, []string{tModeDefault, tModeAcceptEdits, tModePlan, tModeAuto, "dontAsk"}, vendor.ModeSwitchImmediate, tModeDefault)
 	h.codex = newModeAdapter(f.clock, []string{tCodexReadOnly, tCodexWorkspace}, vendor.ModeSwitchNextTurn, tCodexWorkspace)
 	h.agy = newModeAdapter(f.clock, []string{tModeDefault, tAgyAccept, tModePlan, tModeAuto}, vendor.ModeSwitchImmediate, tModeDefault)

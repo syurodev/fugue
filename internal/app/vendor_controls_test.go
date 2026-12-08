@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
@@ -160,10 +159,10 @@ func (a *controlsAdapter) Start(_ context.Context, spec *vendor.StartSpec) (vend
 	return s, nil
 }
 
-func newControlsHarness(t *testing.T) (*VendorService, *controlsAdapter, *bytes.Buffer) {
+func newControlsHarness(t *testing.T) (*VendorService, *controlsAdapter, *testutil.SyncBuffer) {
 	t.Helper()
 	f := newEmptySessionsFixture(t)
-	logs := &bytes.Buffer{}
+	logs := &testutil.SyncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	claudeAd := &controlsAdapter{
 		clk:  f.clock,

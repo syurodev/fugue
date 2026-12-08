@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/teams"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
@@ -359,7 +359,7 @@ func priorityProposalArgs(prefix string) *ProposeArgs {
 func TestHeavySlotHoldLimitClosesLeaseAndGrantsWaiter(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC))
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	sem, spawn := newTestHoldSemaphore(t, clk, &logBuf, 60)
 
 	rel1, done1, err := sem.Acquire(t.Context())
@@ -403,7 +403,7 @@ func TestHeavySlotHoldLimitClosesLeaseAndGrantsWaiter(t *testing.T) {
 	}
 }
 
-func newTestHoldSemaphore(t *testing.T, clk clock.Clock, logBuf *bytes.Buffer, maxHoldSec int) (*heavySemaphore, func(string, func(context.Context) error) *supervise.Task) {
+func newTestHoldSemaphore(t *testing.T, clk clock.Clock, logBuf *testutil.SyncBuffer, maxHoldSec int) (*heavySemaphore, func(string, func(context.Context) error) *supervise.Task) {
 	t.Helper()
 	var tasks []*supervise.Task
 	var tasksMu sync.Mutex

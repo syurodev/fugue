@@ -23,6 +23,7 @@ import (
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 )
 
@@ -58,7 +59,7 @@ func TestBridgeTokenNeverInArgvFilesOrLogs(t *testing.T) {
 	for _, tc := range []struct{ name string }{{name: "codex"}, {name: "agy"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			logs := &lockedBuffer{}
+			logs := &testutil.SyncBuffer{}
 			previous := slog.Default()
 			slog.SetDefault(slog.New(redact.NewJSONHandler(logs, slog.LevelDebug)))
 			t.Cleanup(func() { slog.SetDefault(previous) })

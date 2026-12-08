@@ -11,9 +11,9 @@ import (
 
 	"go.uber.org/goleak"
 
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 )
 
 func TestMain(m *testing.M) {
@@ -26,19 +26,7 @@ func testNow() time.Time { return time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC) 
 // newStoreFixture opens a migrated database for one store test.
 func newStoreFixture(t *testing.T) *Store {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open storage: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("close the store database: %v", closeErr)
-		}
-	})
-	if migErr := storage.Migrate(t.Context(), db, clock.NewFake(testNow())); migErr != nil {
-		t.Fatalf("migrate storage: %v", migErr)
-	}
-	return NewStore(db)
+	return NewStore(openMigratedDB(t))
 }
 
 // testUUID is a deterministic valid window UUID, unique for n < 256.
@@ -378,4 +366,21 @@ func assertDocumentSizeLimits(t *testing.T) {
 	if err := ValidatePreferences([]byte(`{"schema_version":1,"pad":"` + strings.Repeat("x", MaxLayoutBytes-MaxPreferencesBytes) + `"}`)); !errors.Is(err, ErrPreferencesTooLarge) {
 		t.Fatal("a layout-sized preferences document was accepted")
 	}
+}
+
+// openMigratedDB opens a fresh database that already holds the migrated schema
+// (a copy of the per-binary template, see internal/testutil/migrateddb) and
+// closes it when the test ends.
+func openMigratedDB(t testing.TB) *sql.DB {
+	t.Helper()
+	db, err := storage.Open(t.Context(), migrateddb.Write(t, filepath.Join(t.TempDir(), "test.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	return db
 }

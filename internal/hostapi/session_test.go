@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -32,6 +31,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/host/v1/hostv1connect"
 	sessiontoolsv1 "github.com/syurodev/fugue/pkg/pb/fugue/sessiontools/v1"
@@ -300,28 +300,6 @@ func TestTestOnlyToolIsRefusedByTheNormalHost(t *testing.T) {
 	assertConnectCode(t, err, connect.CodeNotFound, errcode.NotFound)
 }
 
-// lockedBuffer collects the host's log from every goroutine.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	n, err := b.buf.Write(p)
-	if err != nil {
-		return n, fmt.Errorf("buffer the log: %w", err)
-	}
-	return n, nil
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 func filesContaining(t *testing.T, needle string, dirs ...string) []string {
 	t.Helper()
 	var hits []string
@@ -349,7 +327,7 @@ func filesContaining(t *testing.T, needle string, dirs ...string) []string {
 
 func TestSessionTokenIsRevokedOnCloseAndNeverLeaks(t *testing.T) {
 	t.Parallel()
-	logs := &lockedBuffer{}
+	logs := &testutil.SyncBuffer{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(redact.NewJSONHandler(logs, slog.LevelDebug)))
 	t.Cleanup(func() { slog.SetDefault(previous) })

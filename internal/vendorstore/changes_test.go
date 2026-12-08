@@ -2,14 +2,12 @@ package vendorstore
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
-	"github.com/syurodev/fugue/internal/storage"
 )
 
 // Every creation, projected state change and recovery detach lands in the
@@ -186,14 +184,7 @@ const (
 func testStoreWithJournalRetention(t *testing.T, retention int) *Store {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC))
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "retention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { requireNoError(t, db.Close()) })
-	if err = storage.Migrate(t.Context(), db, clk); err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedDB(t)
 	s, err := New(t.Context(), db, nil, clk, nil, WithChangeJournalRetention(retention))
 	if err != nil {
 		t.Fatal(err)

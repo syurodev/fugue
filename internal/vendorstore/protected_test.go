@@ -15,6 +15,7 @@ import (
 	"github.com/syurodev/fugue/internal/sealing"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -63,16 +64,12 @@ func TestProtectedEventsAndVaultLock(t *testing.T) {
 func protectedStore(tb testing.TB) (*Store, *vault.Service, string) {
 	tb.Helper()
 	clk := clock.NewFake(time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC))
-	path := filepath.Join(tb.TempDir(), "test.db")
+	path := migrateddb.Write(tb, filepath.Join(tb.TempDir(), "test.db"))
 	db, err := storage.Open(tb.Context(), path)
 	if err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { requireNoError(tb, db.Close()) })
-	err = storage.Migrate(tb.Context(), db, clk)
-	if err != nil {
-		tb.Fatal(err)
-	}
 	v := cheapvault.Unlocked(tb)
 	s, err := New(tb.Context(), db, v, clk, nil)
 	if err != nil {

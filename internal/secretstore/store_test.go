@@ -2,6 +2,7 @@ package secretstore
 
 import (
 	"bytes"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -31,20 +33,8 @@ type secretFixture struct {
 
 func newSecretFixture(t *testing.T) *secretFixture {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open storage: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("close db: %v", closeErr)
-		}
-	})
-
+	db := openMigratedDB(t)
 	clk := clock.NewFake(testNow())
-	if migErr := storage.Migrate(t.Context(), db, clk); migErr != nil {
-		t.Fatalf("migrate storage: %v", migErr)
-	}
 	v := cheapvault.Unlocked(t)
 	return &secretFixture{
 		store: New(db, v, clk, ids.NewUUIDv7(clk, ids.CryptoRandom{})),
@@ -248,4 +238,21 @@ func assertScopeAndInputErrors(t *testing.T, f *secretFixture) {
 	if _, err := f.store.OpenSecretValue(ctx, ""); errcode.CodeOf(err) != errcode.InvalidArgument {
 		t.Fatalf("OpenSecretValue empty id code = %v", errcode.CodeOf(err))
 	}
+}
+
+// openMigratedDB opens a fresh database that already holds the migrated schema
+// (a copy of the per-binary template, see internal/testutil/migrateddb) and
+// closes it when the test ends.
+func openMigratedDB(t testing.TB) *sql.DB {
+	t.Helper()
+	db, err := storage.Open(t.Context(), migrateddb.Write(t, filepath.Join(t.TempDir(), "test.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	return db
 }

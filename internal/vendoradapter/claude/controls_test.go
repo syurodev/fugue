@@ -7,7 +7,6 @@ package claude
 // refused or unshaped id never reaches stdin.
 
 import (
-	"bytes"
 	"errors"
 	"log/slog"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
@@ -130,7 +130,7 @@ func errOf(_ any, err error) error { return err }
 func TestControlSecretsNeverReachTheLog(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	var buf bytes.Buffer
+	var buf testutil.SyncBuffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cwd := t.TempDir()
 	adapter := NewAdapter(nil, WithBinary(fakeClaudeExe(t)))

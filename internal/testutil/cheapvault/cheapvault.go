@@ -3,14 +3,15 @@ package cheapvault
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
-	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/crypto"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
@@ -39,14 +40,18 @@ const RecoveryKey = "recovery-secret"
 // vector so there is exactly one copy of it.
 func Keyring(t tb) *crypto.Keyring {
 	t.Helper()
-	// A failed Caller yields an empty path, which readKeyring then reports.
-	_, here, _, _ := runtime.Caller(0)
-	ring, err := readKeyring(filepath.Join(filepath.Dir(here), "..", "..", "vault", "testdata", "keyring-cheap.json"))
+	ring, err := readKeyring(keyringPath())
 	if err != nil {
 		t.Fatal(err)
 		return nil
 	}
 	return ring
+}
+
+func keyringPath() string {
+	// A failed Caller yields an empty path, which readKeyring then reports.
+	_, here, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(here), "..", "..", "vault", "testdata", "keyring-cheap.json")
 }
 
 func readKeyring(path string) (*crypto.Keyring, error) {
@@ -100,18 +105,60 @@ func DataDir(t tb) string {
 	return dir
 }
 
-// SeedDataDir saves the keyring into the store of an existing data directory
-// and closes the store, so a host can take the directory lock afterwards.
+// seeded is the migrated database holding the keyring, built once per test
+// binary: applying the migrations costs seconds under the race detector, and a
+// host test used to pay it for every data directory it seeded. The bytes stay
+// in memory, so no file outlives the binary.
+var seeded struct {
+	once sync.Once
+	raw  []byte
+	err  error
+}
+
+func buildSeeded(ctx context.Context) ([]byte, error) {
+	seeded.once.Do(func() { seeded.raw, seeded.err = migrateWithKeyring(context.WithoutCancel(ctx)) })
+	return seeded.raw, seeded.err
+}
+
+func migrateWithKeyring(ctx context.Context) (raw []byte, err error) {
+	dir, err := os.MkdirTemp("", "fugue-cheapvault-")
+	if err != nil {
+		return nil, fmt.Errorf("create the seed directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	path := storage.DBPath(dir)
+	db, err := storage.Open(ctx, path)
+	if err != nil {
+		return nil, fmt.Errorf("open the seed database: %w", err)
+	}
+	ring, err := readKeyring(keyringPath())
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if migErr := storage.Migrate(ctx, db, clock.NewFake(time.Unix(0, 0))); migErr != nil {
+		return nil, fmt.Errorf("migrate the seed database: %w", errors.Join(migErr, db.Close()))
+	}
+	if saveErr := vault.NewSQLKeyringStore(db).Save(ctx, ring); saveErr != nil {
+		return nil, fmt.Errorf("save the keyring: %w", errors.Join(saveErr, db.Close()))
+	}
+	if err = db.Close(); err != nil {
+		return nil, fmt.Errorf("close the seed database: %w", err)
+	}
+	return fs.ReadFile(os.DirFS(dir), storage.DBFileName)
+}
+
+// SeedDataDir puts a migrated database holding the keyring into an existing
+// data directory, so a host can take the directory lock afterwards. The host
+// still opens the file through storage.OpenStore, which finds nothing to
+// migrate.
 func SeedDataDir(t tb, dir string) {
 	t.Helper()
-	clk := clock.NewFake(time.Unix(0, 0))
-	store, err := storage.OpenStore(t.Context(), config.Config{DataDir: dir}, clk, ids.NewSequence("cheap-vault"))
+	raw, err := buildSeeded(t.Context())
 	if err != nil {
 		t.Fatal(err)
 		return
 	}
-	Save(t, vault.NewSQLKeyringStore(store.DB()))
-	if err = store.Close(); err != nil {
-		t.Fatal(err)
+	if err = os.WriteFile(storage.DBPath(dir), raw, 0o600); err != nil {
+		t.Fatal(fmt.Errorf("write the seeded database: %w", err))
 	}
 }

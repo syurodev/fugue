@@ -6,27 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/syurodev/fugue/internal/platform/clock"
-	"github.com/syurodev/fugue/internal/storage"
 )
 
 func TestFTS5ContentRowIDNonPK(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	clk := clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
-	db, err := storage.Open(ctx, storage.DBPath(t.TempDir()))
-	if err != nil {
-		t.Fatalf("storage.Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if cerr := db.Close(); cerr != nil {
-			t.Errorf("db.Close: %v", cerr)
-		}
-	})
-	if migErr := storage.Migrate(ctx, db, clk); migErr != nil {
-		t.Fatalf("storage.Migrate: %v", migErr)
-	}
+	db := openMigratedDB(t)
 
 	probeExternalContentNonPK(t, ctx, db)
 

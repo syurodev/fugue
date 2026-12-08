@@ -5,7 +5,6 @@ package app
 // command_id dedupe, pre-stdin input validation, and secretlog hygiene.
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -256,7 +255,7 @@ func TestHAE13SubmitLoginCodeInvalidInputRefusedBeforeWrite(t *testing.T) {
 
 func TestHAE13SubmitLoginCodeAbsentFromLogsErrorsAndEvents(t *testing.T) {
 	t.Parallel()
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	testInput := strings.Join([]string{"super-private-oauth-input", "state-999"}, "#")

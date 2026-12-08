@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/interaction"
@@ -21,27 +19,6 @@ import (
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
-
-type syncLogBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncLogBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	n, err := b.buf.Write(p)
-	if err != nil {
-		return n, fmt.Errorf("write log buffer: %w", err)
-	}
-	return n, nil
-}
-
-func (b *syncLogBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
 
 func writeFakeClaudeCLI(t *testing.T, dir string) string {
 	t.Helper()
@@ -93,7 +70,7 @@ func TestVendorRuntimeLogsMetadataOnlyAndNoPromptMarker(t *testing.T) {
 	t.Parallel()
 	const promptMarker = "MARKER_SECRET_PROMPT_XYZ"
 
-	var logBuf syncLogBuffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(redact.NewJSONHandler(&logBuf, slog.LevelDebug))
 	f := newTranscriptFixture(t, nil)
 	f.service.deps.Logger = logger

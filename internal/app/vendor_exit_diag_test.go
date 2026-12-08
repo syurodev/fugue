@@ -78,7 +78,7 @@ exit 1
 // without restarting the host.
 func TestVendorExitKeepsRedactedStderrTailAndRecordsVendorExit(t *testing.T) {
 	t.Parallel()
-	var logBuf syncLogBuffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(redact.NewJSONHandler(&logBuf, slog.LevelDebug))
 	known := func(context.Context) ([]secrets.KnownValue, error) {
 		return []secrets.KnownValue{{Value: redact.NewSecret(exitDiagVaultSecret), Kind: secrets.KindCredential}}, nil

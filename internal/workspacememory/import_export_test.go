@@ -1,7 +1,6 @@
 package workspacememory
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 const (
@@ -566,7 +566,7 @@ func TestMemoryFileRoundTripTrickyBodies(t *testing.T) {
 func TestExportRefusesPlantedSecret(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(redact.NewTextHandler(&logBuf, slog.LevelDebug))
 	env := newTestEnv(t, Config{Logger: logger})
 

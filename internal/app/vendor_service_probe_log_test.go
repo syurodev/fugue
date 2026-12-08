@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -9,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
@@ -32,7 +32,7 @@ func (s *stubProbeAdapter) Probe(context.Context, vendor.AccountHome) (vendor.Pr
 // probes as ok, the INFO line carries the version, and nothing warns about it.
 func TestVendorProbeLogsOneInfoAndNoVersionWarning(t *testing.T) {
 	t.Parallel()
-	var buf bytes.Buffer
+	var buf testutil.SyncBuffer
 	logger := slog.New(redact.NewJSONHandler(&buf, slog.LevelDebug))
 	ad := &stubProbeAdapter{
 		probes: []vendor.Probe{{

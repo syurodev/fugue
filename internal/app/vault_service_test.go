@@ -17,6 +17,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
@@ -230,7 +231,7 @@ func TestVaultLockClearsKeyAndTriggersVaultLocked(t *testing.T) {
 
 func TestVaultSecretAbsentFromLogsErrorsTopicsAndFormatting(t *testing.T) {
 	t.Parallel()
-	logs := &vaultLogBuffer{}
+	logs := &testutil.SyncBuffer{}
 	oldLogger := slog.Default()
 	slog.SetDefault(slog.New(redact.NewJSONHandler(logs, slog.LevelDebug)))
 	t.Cleanup(func() { slog.SetDefault(oldLogger) })
@@ -270,7 +271,7 @@ func mustSeededSetupResult(t *testing.T, svc *VaultService) VaultSetupResult {
 	return VaultSetupResult{Status: st, RecoveryKey: []byte(cheapvault.RecoveryKey)}
 }
 
-func assertSetupResultRedacted(t *testing.T, res VaultSetupResult, recPlain string, logs *vaultLogBuffer) {
+func assertSetupResultRedacted(t *testing.T, res VaultSetupResult, recPlain string, logs *testutil.SyncBuffer) {
 	t.Helper()
 	formatted := fmt.Sprintf("%v|%#v|%+v|%s", res, res, res, res)
 	slog.Info("vault setup test", "res", res)
@@ -369,26 +370,4 @@ func assertConcurrentUnlockOutcomes(t *testing.T, errs <-chan error, kdfCalls, a
 	if invalidCount != kdfCalls || invalidCount+rateCount != attempts {
 		t.Fatalf("results invalid=%d rateLimited=%d kdfCalls=%d", invalidCount, rateCount, kdfCalls)
 	}
-}
-
-// vaultLogBuffer is a goroutine-safe log sink.
-type vaultLogBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *vaultLogBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	n, err := b.buf.Write(p)
-	if err != nil {
-		return n, fmt.Errorf("buffer the log: %w", err)
-	}
-	return n, nil
-}
-
-func (b *vaultLogBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }

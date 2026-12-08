@@ -5,7 +5,6 @@ package claude
 // VR-E08 rules (unknown events, nested streams) and the partial-delta data.
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/transcript"
 )
 
@@ -589,7 +589,7 @@ func TestNormalizerMapsStayBoundedOverManyTurns(t *testing.T) {
 }
 
 type logCapture struct {
-	buf bytes.Buffer
+	buf testutil.SyncBuffer
 }
 
 func newLogCapture() (*logCapture, *slog.Logger) {
