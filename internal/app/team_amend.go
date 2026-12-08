@@ -167,7 +167,8 @@ const teamAmendInputSchema = `{
 // apply at once, and anything beyond them creates the card, which is the ask.
 func teamAmendTool(svc *TeamProposalService) *FugueTool {
 	return &FugueTool{
-		Name: teamAmendToolName,
+		Name:        teamAmendToolName,
+		PreApproved: true,
 		Description: "Amend a team you lead while it runs: change a role's vendor, model or " +
 			"effort, or a task's budget, and the change applies at once. Adding a role or more " +
 			"agents than the approved plan goes to the user as a small approval card, and the " +

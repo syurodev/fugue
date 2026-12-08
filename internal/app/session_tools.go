@@ -41,8 +41,9 @@ type FugueTool struct {
 	Descriptor interaction.Descriptor
 	// PreApproved lets the vendor run the tool without asking the user
 	// (FUG-232). It is opt-in and false by default, so a new tool asks. Only
-	// coordination tools that cannot change code, data or the outside world
-	// set it; preApprovedTools in team_task_tools_test.go lists them all.
+	// coordination tools whose effects stay inside Fugue's team workflow set
+	// it (the owner's cards still guard proposals, final review and the
+	// deadline); the golden list in preapproved_tools_test.go names them all.
 	PreApproved bool
 	// Plan derives the policy facts of one call from its arguments. It is
 	// pure and runs before any effect.

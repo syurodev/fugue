@@ -92,7 +92,8 @@ const teamProposeInputSchema = `{
 // the ask, and nothing starts before the user decides (OR-02, OR-13).
 func teamProposeTool(svc *TeamProposalService) *FugueTool {
 	return &FugueTool{
-		Name: teamProposeToolName,
+		Name:        teamProposeToolName,
+		PreApproved: true,
 		Description: "Propose a multi-agent team for the current work: roles, the model per " +
 			"role, the task tree with dependencies. Propose when the work has at least two parts " +
 			"that can run in parallel, would take about 30 minutes or more solo, or fits another " +

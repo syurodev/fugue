@@ -31,19 +31,19 @@ const (
 
 func teamTaskTools(svc *teamTaskService) []*FugueTool {
 	return []*FugueTool{
-		taskStartTool(svc),
-		taskSendTool(svc),
-		taskCancelTool(svc),
+		preApproved(taskStartTool(svc)),
+		preApproved(taskSendTool(svc)),
+		preApproved(taskCancelTool(svc)),
 		preApproved(taskStatusTool(svc)),
 		preApproved(taskResultTool(svc)),
 		preApproved(taskDoneTool(svc)),
 		preApproved(taskAskTool(svc)),
-		taskAnswerTool(svc),
-		taskRetryTool(svc),
-		taskFollowUpTool(svc),
-		taskAcceptTool(svc),
-		taskRejectTool(svc),
-		taskRecoverTool(svc),
+		preApproved(taskAnswerTool(svc)),
+		preApproved(taskRetryTool(svc)),
+		preApproved(taskFollowUpTool(svc)),
+		preApproved(taskAcceptTool(svc)),
+		preApproved(taskRejectTool(svc)),
+		preApproved(taskRecoverTool(svc)),
 		preApproved(teamNoteTool(svc)),
 		preApproved(teamBriefTool(svc)),
 		preApproved(teamReadTool(svc)),
@@ -51,8 +51,9 @@ func teamTaskTools(svc *teamTaskService) []*FugueTool {
 }
 
 // preApproved opts a tool in to run without asking (FUG-232). Only
-// coordination tools that cannot change code, data or the outside world use
-// it; every other tool asks.
+// coordination tools whose effects stay inside Fugue's team workflow use it
+// (the owner's cards still guard proposals, final review and the deadline);
+// every other tool asks.
 func preApproved(tool *FugueTool) *FugueTool {
 	tool.PreApproved = true
 	return tool

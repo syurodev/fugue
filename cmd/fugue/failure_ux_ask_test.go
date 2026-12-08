@@ -20,7 +20,7 @@ const (
 	failureUXAskDone         = "mcp__fugue__fugue_task_done"
 	// failureUXAskCancel is a bridge tool that did not opt in to run without
 	// asking, so the CLI asks for it.
-	failureUXAskCancel = "mcp__fugue__fugue_task_cancel"
+	failureUXAskCancel = "mcp__fugue__fugue_memory_write"
 	// failureUXAskPromptFlag and failureUXAskAllowFlag are the argv the real
 	// CLI reads (FUG-232, measured on 2.1.339): it sends can_use_tool only
 	// with the first and never asks for a tool the second lists by exact name.

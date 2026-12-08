@@ -11,17 +11,27 @@ import (
 
 // TestPreApprovedBridgeToolsAreAReviewedList is the golden list of FUG-232:
 // the tools that may run without asking. Adding a tool here is a reviewed
-// change; a new bridge tool asks by default. Only coordination tools that
-// cannot change code, data or the outside world belong in it.
+// change; a new bridge tool asks by default. Memory tools never belong in it.
 func TestPreApprovedBridgeToolsAreAReviewedList(t *testing.T) {
 	t.Parallel()
 	want := []string{
+		"fugue_task_accept",
+		"fugue_task_answer",
 		"fugue_task_ask",
+		"fugue_task_cancel",
 		"fugue_task_done",
+		"fugue_task_followup",
+		"fugue_task_recover",
+		"fugue_task_reject",
 		"fugue_task_result",
+		"fugue_task_retry",
+		"fugue_task_send",
+		"fugue_task_start",
 		"fugue_task_status",
+		"fugue_team_amend",
 		"fugue_team_brief",
 		"fugue_team_note",
+		"fugue_team_propose",
 		"fugue_team_read",
 	}
 	tools := teamTaskTools(nil)
