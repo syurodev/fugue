@@ -277,8 +277,8 @@ func runActorAbsorbedSendEndsFugueTurn(t *testing.T, v *vault.Service) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(turns) != 1 || turns[0].ID != testVendorTurnID {
-		t.Fatalf("open turns = %v, want only vendor-origin turn", turns)
+	if len(turns) != 0 {
+		t.Fatalf("open turns = %v, want none: the one result frame ends the vendor turn too", turns)
 	}
 	assertAbsorbedTurnItems(t, f)
 	mustCloseActorSessions(t, manager)

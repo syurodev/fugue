@@ -113,3 +113,20 @@ func (a *vendorSessionActor) endOpenTurnsUnknown(ctx context.Context) error {
 	a.turnID = ""
 	return nil
 }
+
+// isUnknownItemUpdate tells an update the store refuses because the item it
+// names was never stored (the vendor sent a result for output the host did not
+// record) from a store failure. Only the first is survivable.
+func isUnknownItemUpdate(err error) bool {
+	code := errcode.CodeOf(err)
+	return code == errcode.NotFound || code == errcode.InvalidArgument
+}
+
+func (a *vendorSessionActor) logSkippedUpdate(ctx context.Context, kind string, err error) {
+	a.manager.deps.Logger.WarnContext(ctx, "vendor item update skipped: the item was never stored",
+		"session_id", a.info.ID,
+		"operation", opUpdateItem,
+		"kind", kind,
+		"error_code", string(errcode.CodeOf(err)),
+	)
+}

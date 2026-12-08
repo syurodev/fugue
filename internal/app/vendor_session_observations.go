@@ -139,7 +139,11 @@ func (a *vendorSessionActor) persistObservedUpdates(ctx context.Context, updates
 			update.After.RawOriginalSize = 0
 		}
 		if err := a.manager.deps.Transcripts.UpdateItem(ctx, a.info.ID, a.sequence, &update.Before, &update.After, nil); err != nil {
-			return actorWriteFailure(opUpdateItem, string(update.After.Kind), err)
+			if !isUnknownItemUpdate(err) {
+				return actorWriteFailure(opUpdateItem, string(update.After.Kind), err)
+			}
+			a.logSkippedUpdate(ctx, string(update.After.Kind), err)
+			continue
 		}
 		a.sequence++
 	}
@@ -242,11 +246,42 @@ func (a *vendorSessionActor) persistFugueTurnEnd(ctx context.Context, observedTu
 	a.turnID = ""
 	a.logTurnEnd(ctx, turnID, outcome)
 	a.cancelTurnInteractions(turnID)
+	if err := a.endAbsorbedVendorTurns(ctx, outcome, failure); err != nil {
+		return err
+	}
+	a.notifyFugueTurnEnd(outcome, failure)
+	return nil
+}
+
+func (a *vendorSessionActor) notifyFugueTurnEnd(outcome, failure string) {
 	a.manager.notifyWake(a.info.ID)
 	if outcome == vendorstore.OutcomeCompleted {
 		a.manager.notifyTurnCompleted(a.info.ID)
 	} else if outcome == vendorstore.OutcomeFailed && (failure == string(vendor.FailureQuota) || failure == string(vendor.FailureAuth)) {
 		a.manager.notifyTurnFailed(a.info.ID, failure)
+	}
+}
+
+// endAbsorbedVendorTurns closes the vendor-origin turns still open when a Fugue
+// turn ends. A send the vendor absorbed into its own turn shares one result
+// frame with it, so that frame ends both; the vendor turn would otherwise stay
+// open in the store for good. The turn-completed hook already ran once for the
+// Fugue turn, so these closes fire no hook.
+func (a *vendorSessionActor) endAbsorbedVendorTurns(ctx context.Context, outcome, failure string) error {
+	var open []string
+	for id := range a.turns {
+		if strings.HasPrefix(id, "vendor-") {
+			open = append(open, id)
+		}
+	}
+	slices.Sort(open)
+	for _, id := range open {
+		if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorTurnEnded, TurnID: id, Outcome: outcome, FailureCode: failure}); err != nil {
+			return err
+		}
+		delete(a.turns, id)
+		a.logTurnEnd(ctx, id, outcome)
+		a.cancelTurnInteractions(id)
 	}
 	return nil
 }

@@ -191,6 +191,12 @@ func (a *vendorSessionActor) fail(ctx context.Context, cause error) error {
 	}
 	a.recordFailureState(writeCtx, proof, closeErr)
 	a.finished = true
+	// A failed actor is a process that stopped with nobody asking for it: a bound
+	// team task goes to recovery (unknown) as for a vendor exit, not to a
+	// running state nobody will ever end.
+	if a.requestedCloseReason() == "" {
+		a.manager.notifySessionDied(a.info.ID)
+	}
 	return ErrVendorActorFailed
 }
 

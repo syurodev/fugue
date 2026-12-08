@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -109,7 +113,7 @@ func TestUnsolicitedVendorOutputAfterFinishedTurnKeepsActorAlive(t *testing.T) {
 // failedActorFixture runs a session whose result-frame turn end cannot be
 // stored, so the actor fails. The store refuses that one append only; the
 // writes that record the failure go through.
-func newFailedActorFixture(t *testing.T, withHandle bool) (*transcriptFixture, *VendorSessions, *vaultLogBuffer) {
+func newFailedActorFixture(t *testing.T, withHandle bool) (*transcriptFixture, *VendorSessions, *vaultLogBuffer, <-chan string) {
 	t.Helper()
 	f := newTranscriptFixture(t, nil)
 	logger, logs := scanLogger()
@@ -118,6 +122,8 @@ func newFailedActorFixture(t *testing.T, withHandle bool) (*transcriptFixture, *
 		Store: &failAppendVendorStore{Store: f.store, eventType: vendorstore.VendorTurnEnded}, Transcripts: f.service,
 		Adapter: actorTestAdapter{session: session}, Vault: f.vault, Clock: f.clock, IDs: ids.NewSequence("actor-item-"), Logger: logger,
 	})
+	died := make(chan string, 1)
+	manager.SetSessionDiedHook(func(id string) { died <- id })
 	mustStartActorSession(t, manager)
 	if withHandle {
 		session.observations <- claude.Observation{Init: &vendor.Init{SessionID: testResumeHandleUUID}}
@@ -132,7 +138,7 @@ func newFailedActorFixture(t *testing.T, withHandle bool) (*transcriptFixture, *
 		snap, err := f.store.Snapshot(t.Context(), testActorSessionID)
 		return err == nil && snap.State != vendorstore.StateRunning && manager.actor(testActorSessionID) == nil
 	})
-	return f, manager, logs
+	return f, manager, logs, died
 }
 
 func assertTurnEndedUnknown(t *testing.T, f *transcriptFixture) {
@@ -153,7 +159,7 @@ func assertTurnEndedUnknown(t *testing.T, f *transcriptFixture) {
 // stored as detached, so the UI shows it stopped and a resume can follow.
 func TestActorFailureDetachesAResumableSession(t *testing.T) {
 	t.Parallel()
-	f, manager, _ := newFailedActorFixture(t, true)
+	f, manager, _, _ := newFailedActorFixture(t, true)
 	snap, err := f.store.Snapshot(t.Context(), testActorSessionID)
 	if err != nil || snap.State != vendorstore.StateDetached || !manager.Resumable(t.Context(), &snap) {
 		t.Fatalf("session = %+v, %v; want detached and resumable", snap, err)
@@ -177,7 +183,7 @@ func TestActorFailureDetachesAResumableSession(t *testing.T) {
 // actor_failure reason instead of staying ready.
 func TestActorFailureClosesASessionWithoutResumeHandle(t *testing.T) {
 	t.Parallel()
-	f, _, _ := newFailedActorFixture(t, false)
+	f, _, _, _ := newFailedActorFixture(t, false)
 	snap, err := f.store.Snapshot(t.Context(), testActorSessionID)
 	if err != nil || snap.State != vendorstore.StateClosed || snap.CloseReason != string(vendor.CloseActorFailure) {
 		t.Fatalf("session = %+v, %v; want closed with reason actor_failure", snap, err)
@@ -189,7 +195,7 @@ func TestActorFailureClosesASessionWithoutResumeHandle(t *testing.T) {
 // carries nothing the vendor wrote.
 func TestActorFailureLogNamesOperationKindAndCode(t *testing.T) {
 	t.Parallel()
-	_, _, logs := newFailedActorFixture(t, false)
+	_, _, logs, _ := newFailedActorFixture(t, false)
 	var line string
 	for _, l := range strings.Split(logs.String(), "\n") {
 		if strings.Contains(l, "stopped after a persistence failure") {
@@ -204,4 +210,129 @@ func TestActorFailureLogNamesOperationKindAndCode(t *testing.T) {
 	if strings.Contains(logs.String(), promptCanary) {
 		t.Fatal("the logs carry the prompt")
 	}
+}
+
+// A failed actor reports the session as died, so a bound team task goes to
+// recovery instead of staying running.
+func TestActorFailureReportsTheSessionDied(t *testing.T) {
+	t.Parallel()
+	_, _, _, died := newFailedActorFixture(t, true)
+	select {
+	case id := <-died:
+		if id != testActorSessionID {
+			t.Fatalf("session-died hook got %q, want %q", id, testActorSessionID)
+		}
+	default:
+		t.Fatal("the session-died hook did not run after the actor failure")
+	}
+}
+
+const (
+	absorbedSendUUID  = "send-uuid-1"
+	frameReplayOfSend = `{"type":"user","uuid":"` + absorbedSendUUID + `","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"x"}]}}`
+	frameLaterText    = `{"type":"assistant","uuid":"66666666-6666-4666-8666-666666666666","message":{"id":"msg-bg-3","model":"m","role":"assistant","content":[{"type":"text","text":"later"}]}}`
+)
+
+// sendDuringVendorTurn opens a vendor turn, then sends from Fugue while it is
+// open, and returns the channel that carries the send waiter's result.
+func (u *unsolicitedFixture) sendDuringVendorTurn(t *testing.T) <-chan error {
+	t.Helper()
+	u.completeFugueTurn(t)
+	u.feed(t, frameBgText)
+	awaitActor(t, func() bool {
+		_, err := u.f.store.StoredItemMeta(t.Context(), testActorSessionID, "msg-bg-2-text-1")
+		return err == nil
+	})
+	u.session.turnID = "fugue-turn-2"
+	u.norm.BeginTurn("fugue-turn-2")
+	u.norm.RegisterSend("fugue-turn-2", absorbedSendUUID)
+	waited := make(chan error, 1)
+	supervise.Go(t.Context(), "await-send-during-vendor-turn", func(ctx context.Context) error {
+		waited <- u.manager.AwaitTurnSend(ctx, testActorSessionID, vendor.Input{Text: "second"})
+		return nil
+	})
+	awaitActor(t, func() bool {
+		snap, err := u.f.store.Snapshot(t.Context(), testActorSessionID)
+		return err == nil && snap.State == vendorstore.StateRunning
+	})
+	return waited
+}
+
+func awaitWaiter(t *testing.T, waited <-chan error) {
+	t.Helper()
+	if err := testutil.Await(t, waited); err != nil {
+		t.Fatalf("send waiter = %v, want released without error", err)
+	}
+}
+
+// A send the vendor absorbs into its own turn shares the turn's one result
+// frame: that frame releases the waiter and closes both turns.
+func TestAbsorbedSendReleasesItsWaiterAndLeavesNoOpenTurn(t *testing.T) {
+	t.Parallel()
+	u := newUnsolicitedFixture(t)
+	waited := u.sendDuringVendorTurn(t)
+	u.feed(t, frameReplayOfSend, `{"type":"result","subtype":"success","is_error":false,"uuid":"r-3","usage":{}}`)
+	awaitWaiter(t, waited)
+	u.awaitIdle(t)
+	mustCloseActorSessions(t, u.manager)
+}
+
+// When the vendor finishes its own turn first and runs the queued send after,
+// the vendor turn's end does not release the waiter: the send's own result does.
+func TestQueuedSendWaiterWaitsForItsOwnTurn(t *testing.T) {
+	t.Parallel()
+	u := newUnsolicitedFixture(t)
+	waited := u.sendDuringVendorTurn(t)
+	u.feed(t, `{"type":"result","subtype":"success","is_error":false,"uuid":"r-3","usage":{}}`)
+	awaitActor(t, func() bool {
+		events, err := u.f.store.EventsSince(t.Context(), testActorSessionID, 0, 200)
+		for i := 0; err == nil && i < len(events); i++ {
+			if events[i].Type == vendorstore.VendorTurnEnded && strings.HasPrefix(events[i].Metadata.TurnID, "vendor-") {
+				return true
+			}
+		}
+		return false
+	})
+	select {
+	case err := <-waited:
+		t.Fatalf("the vendor turn's end released the waiter: %v", err)
+	default:
+	}
+	u.feed(t, frameReplayOfSend, frameLaterText, `{"type":"result","subtype":"success","is_error":false,"uuid":"r-4","usage":{}}`)
+	awaitWaiter(t, waited)
+	u.awaitIdle(t)
+	mustCloseActorSessions(t, u.manager)
+}
+
+// An update for an item that was never stored is skipped with a log line; the
+// session stays live and the next item is stored.
+func TestUpdateOfAnUnstoredItemIsSkippedAndTheSessionLives(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	logger, logs := scanLogger()
+	session := newActorTestSession()
+	manager := mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{
+		Store: f.store, Transcripts: f.service, Adapter: actorTestAdapter{session: session}, Vault: f.vault,
+		Clock: f.clock, IDs: ids.NewSequence("actor-item-"), Logger: logger,
+	})
+	mustStartActorSession(t, manager)
+	mustSendActorInput(t, manager, "go")
+	ghost := transcript.Item{
+		ID: "ghost", SessionID: testActorSessionID, TurnID: testFugueTurnID, Kind: transcript.AssistantMessage,
+		Metadata: transcript.AssistantMessageMetadata{ModelID: "m"}, Content: transcript.AssistantMessageContent{Text: "a"},
+	}
+	next := ghost
+	next.Revision++
+	real := ghost
+	real.ID = "real"
+	session.observations <- claude.Observation{Updates: []claude.Update{{Before: ghost, After: next}}}
+	session.observations <- claude.Observation{Records: []transcript.Item{real}}
+	awaitActor(t, func() bool {
+		_, err := f.store.StoredItemMeta(t.Context(), testActorSessionID, "real")
+		return err == nil
+	})
+	if manager.actor(testActorSessionID) == nil || !strings.Contains(logs.String(), "item update skipped") {
+		t.Fatalf("actor alive = %v, logs %q; want a live session and a skip log", manager.actor(testActorSessionID) != nil, logs.String())
+	}
+	mustCloseActorSessions(t, manager)
 }
