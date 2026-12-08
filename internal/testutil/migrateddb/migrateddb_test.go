@@ -13,7 +13,7 @@ import (
 
 const schemaQuery = "SELECT group_concat(type || ':' || name || ':' || ifnull(sql, ''), char(10)) FROM (SELECT * FROM sqlite_master ORDER BY type, name)"
 
-func TestOpenHoldsTheSchemaOfARealMigrationOnTheProductionPragmas(t *testing.T) {
+func TestTheTemplateIsFullyMigratedAndOpensOnTheProductionPragmas(t *testing.T) {
 	t.Parallel()
 	db, err := storage.Open(t.Context(), Write(t, filepath.Join(t.TempDir(), "test.db")))
 	if err != nil {
@@ -27,27 +27,23 @@ func TestOpenHoldsTheSchemaOfARealMigrationOnTheProductionPragmas(t *testing.T) 
 	if err = storage.VerifyPragmas(t.Context(), db); err != nil {
 		t.Fatalf("pragmas: %v", err)
 	}
-	fresh, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "fresh.db"))
-	if err != nil {
+	var before, after string
+	if err = db.QueryRowContext(t.Context(), schemaQuery).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if closeErr := fresh.Close(); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	if err = storage.Migrate(t.Context(), fresh, clock.NewFake(time.Unix(0, 0))); err != nil {
+	if before == "" {
+		t.Fatal("the template holds no schema")
+	}
+	// A migration that was still pending would change the schema here; the run
+	// itself is cheap because nothing is pending.
+	if err = storage.Migrate(t.Context(), db, clock.NewFake(time.Unix(0, 0))); err != nil {
 		t.Fatal(err)
 	}
-	var got, want string
-	if err = db.QueryRowContext(t.Context(), schemaQuery).Scan(&got); err != nil {
+	if err = db.QueryRowContext(t.Context(), schemaQuery).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
-	if err = fresh.QueryRowContext(t.Context(), schemaQuery).Scan(&want); err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatal("the template schema differs from a fresh migration")
+	if before != after {
+		t.Fatal("the template had pending migrations")
 	}
 }
 

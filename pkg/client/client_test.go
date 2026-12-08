@@ -24,7 +24,17 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	goleak.VerifyTestMain(m)
+	goleak.VerifyTestMain(cleaningMain{m})
+}
+
+// cleaningMain removes the shared fugue binary after the last test, before
+// goleak looks for leaks.
+type cleaningMain struct{ *testing.M }
+
+func (c cleaningMain) Run() int {
+	code := c.M.Run()
+	removeFugueBuild()
+	return code
 }
 
 const (

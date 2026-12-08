@@ -256,6 +256,8 @@ linters:
       # no other place to share one read-only result between its tests.
       - path: '^internal/(testutil/(migrateddb/migrateddb|cheapvault/cheapvault)|crypto/keyring_test)\.go$'
         linters: [gochecknoglobals]
+      - path: '^pkg/client/read_test\.go$'
+        linters: [gochecknoglobals]
 
 formatters:
   enable:
