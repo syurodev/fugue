@@ -89,6 +89,14 @@ func (hp *HostProcess) dispatchTeamAsync(teamID string) {
 	})
 }
 
+// settleTeam hands a team whose deadline decision left nothing queued or
+// running to its next step, the final review.
+func (hp *HostProcess) settleTeam(ctx context.Context, teamID string) {
+	if hp.rt.teamTasks != nil {
+		hp.rt.teamTasks.maybeTriggerFinalReview(ctx, teamID)
+	}
+}
+
 // dispatchAllAsync dispatches every active team, as the vault unlock does.
 func (hp *HostProcess) dispatchAllAsync() {
 	hp.rt.goTask("team-dispatch-all", func(ctx context.Context) error {
@@ -129,12 +137,7 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 	hp.rt.teamBudgets = newTeamBudgets(&teamBudgetsDeps{
 		Store: vs, Sessions: vendorTaskSessions{svc: hp.rt.vendors}, Interactions: hp.rt.interactions,
 		TeamsConfig: teamsCfg, Vault: v, Clock: deps.Clock, IDs: deps.IDs, Wake: hp.rt.teamWake,
-		OnTeamResume: func(teamID string) { hp.dispatchTeamAsync(teamID) },
-		OnTeamSettled: func(ctx context.Context, teamID string) {
-			if hp.rt.teamTasks != nil {
-				hp.rt.teamTasks.maybeTriggerFinalReview(ctx, teamID)
-			}
-		},
+		OnTeamResume: hp.dispatchTeamAsync, OnTeamSettled: hp.settleTeam,
 	})
 	if hp.rt.interactions != nil {
 		hp.rt.interactions.SetTeamDeadlineResolver(hp.rt.teamBudgets)
