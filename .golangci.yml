@@ -251,6 +251,11 @@ linters:
       - path: '^internal/arch/repo_test\.go$'
         linters: [gochecknoglobals]
         text: 'rootCache'
+      # Per-binary templates built once behind a sync.Once (FUG-236): a schema
+      # migration costs seconds under the race detector, and a test binary has
+      # no other place to share one read-only result between its tests.
+      - path: '^internal/(testutil/(migrateddb/migrateddb|cheapvault/cheapvault)|crypto/keyring_test)\.go$'
+        linters: [gochecknoglobals]
 
 formatters:
   enable:

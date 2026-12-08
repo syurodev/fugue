@@ -9,6 +9,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+const jsonFlag = "-json"
+
 // Every test above the budget is reported slowest first, with subtests and
 // repeated runs named; a package result and a fast test are not.
 func TestSlowtestsReportsEveryTestAboveTheBudget(t *testing.T) {
@@ -24,7 +26,7 @@ not json
 	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := execute(t, slowtestsCommand, "-json", path, "-max", "10s")
+	out, err := execute(t, slowtestsCommand, jsonFlag, path, "-max", "10s")
 	if !errors.Is(err, ErrSlowTests) {
 		t.Fatalf("err = %v, want ErrSlowTests", err)
 	}
@@ -32,15 +34,31 @@ not json
 	if diff := cmp.Diff(want, out); diff != "" {
 		t.Errorf("report (-want +got):\n%s", diff)
 	}
-	if out, err := execute(t, slowtestsCommand, "-json", path, "-max", "5m"); err != nil || out != "no test ran longer than 5m0s\n" {
-		t.Errorf("within budget: out %q, err %v", out, err)
+	if within, withinErr := execute(t, slowtestsCommand, jsonFlag, path, "-max", "5m"); withinErr != nil || within != "no test ran longer than 5m0s\n" {
+		t.Errorf("within budget: out %q, err %v", within, withinErr)
 	}
-	for _, args := range [][]string{{slowtestsCommand}, {slowtestsCommand, "-json", path}, {slowtestsCommand, "-json", path, "-max", "0s"}} {
+	e2e := `{"Action":"pass","Package":"x/cmd/fugue","Test":"TestE2E","Elapsed":14}
+{"Action":"pass","Package":"x/cmd/fugue","Test":"TestE2ESlow","Elapsed":16}
+{"Action":"pass","Package":"x/internal/app","Test":"TestUnit","Elapsed":2}
+`
+	e2ePath := filepath.Join(t.TempDir(), "e2e.json")
+	if err = os.WriteFile(e2ePath, []byte(e2e), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = execute(t, slowtestsCommand, jsonFlag, e2ePath, "-max", "1s", "-e2e-pkg", "cmd/fugue", "-e2e-max", "15s")
+	if !errors.Is(err, ErrSlowTests) {
+		t.Fatalf("e2e budget: err = %v, want ErrSlowTests", err)
+	}
+	wantE2E := "SLOW x/cmd/fugue.TestE2ESlow: 16s (budget 15s)\nSLOW x/internal/app.TestUnit: 2s (budget 1s)\n"
+	if diff := cmp.Diff(wantE2E, out); diff != "" {
+		t.Errorf("e2e report (-want +got):\n%s", diff)
+	}
+	for _, args := range [][]string{{slowtestsCommand, jsonFlag, path, "-max", "1s", "-e2e-pkg", "cmd/fugue"}, {slowtestsCommand}, {slowtestsCommand, jsonFlag, path}, {slowtestsCommand, jsonFlag, path, "-max", "0s"}} {
 		if _, err := execute(t, args...); !errors.Is(err, ErrUsage) {
 			t.Errorf("%v: err = %v, want ErrUsage", args, err)
 		}
 	}
-	if _, err := execute(t, slowtestsCommand, "-json", filepath.Join(t.TempDir(), "missing.json"), "-max", "1s"); err == nil {
+	if _, missingErr := execute(t, slowtestsCommand, jsonFlag, filepath.Join(t.TempDir(), "missing.json"), "-max", "1s"); missingErr == nil {
 		t.Error("a missing log must fail")
 	}
 }

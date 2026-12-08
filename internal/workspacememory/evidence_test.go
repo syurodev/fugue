@@ -694,15 +694,15 @@ func mustGetByID(t *testing.T, ctx context.Context, env *testEnv, entryID string
 // openMigratedDB opens a fresh database that already holds the migrated schema
 // (a copy of the per-binary template, see internal/testutil/migrateddb) and
 // closes it when the test ends.
-func openMigratedDB(t testing.TB) *sql.DB {
-	t.Helper()
-	db, err := storage.Open(t.Context(), migrateddb.Write(t, filepath.Join(t.TempDir(), "test.db")))
+func openMigratedDB(tb testing.TB) *sql.DB {
+	tb.Helper()
+	db, err := storage.Open(tb.Context(), migrateddb.Write(tb, filepath.Join(tb.TempDir(), "test.db")))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		if closeErr := db.Close(); closeErr != nil {
-			t.Error(closeErr)
+			tb.Error(closeErr)
 		}
 	})
 	return db

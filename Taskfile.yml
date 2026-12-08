@@ -149,7 +149,8 @@ tasks:
     desc: Build everything the CI builds, to fill the Go build cache
     cmds:
       - go build ./...
-      - go test -race -shuffle=on -count=1 -covermode=atomic -coverprofile=/dev/null -run '^$' ./...
+      - go test -race -shuffle=on -count=1 -run '^$' ./...
+      - go test -shuffle=on -count=1 -covermode=atomic -coverprofile=/dev/null -run '^$' ./...
       - go vet ./...
       - for: [gofumpt, deadcode, govulncheck, go-licenses, gremlins, buf, protoc-gen-go, protoc-gen-connect-go, actionlint, task]
         cmd: go tool -n {{.ITEM}}
@@ -175,16 +176,18 @@ tasks:
       - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go vet -vettool={{.ROOT_DIR}}/bin/fuguevet ./..."
 
   test:
-    desc: All tests with the race detector, shuffled, uncached (extra go test flags after `--`, for example -json)
+    desc: All tests with the race detector, shuffled, uncached, no cover profile (extra go test flags after `--`, for example -json)
+    # Coverage is a separate task without -race: the atomic counters and the
+    # race detector together made this the slowest job of the PR (FUG-236).
     cmds:
-      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -race -shuffle=on -count=1 -timeout 20m -covermode=atomic -coverprofile=cover.out {{.CLI_ARGS}} ./...'
+      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -race -shuffle=on -count=1 -timeout 20m {{.CLI_ARGS}} ./...'
 
   test-pkg:
-    desc: Targeted tests with the flags of `task test` (no cover profile)
+    desc: Targeted tests with the flags of `task test` (extra go test flags after `--`)
     # PKG, RUN and COUNT arrive as CLI variables; a declared default would
     # block them, so the fallbacks live in the template instead.
     cmds:
-      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -race -shuffle=on -count={{if .COUNT}}{{.COUNT}}{{else}}1{{end}}{{if .RUN}} -run {{.RUN | shellQuote}}{{end}} {{if .PKG}}{{.PKG}}{{else}}./...{{end}}'
+      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -race -shuffle=on -count={{if .COUNT}}{{.COUNT}}{{else}}1{{end}}{{if .RUN}} -run {{.RUN | shellQuote}}{{end}} {{.CLI_ARGS}} {{if .PKG}}{{.PKG}}{{else}}./...{{end}}'
 
   probes:
     desc: Verify mutation patches with their declared tests
@@ -192,8 +195,12 @@ tasks:
       - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go run ./cmd/fuguegate probes {{.CLI_ARGS}}"
 
   coverage:
-    desc: Per-package coverage floor and baseline
+    desc: Cover profile (shuffled, without the race detector) and the per-package coverage floor and baseline
+    # PKG limits the profile to those packages (CI leaves out the self-tests of
+    # quality/ and cmd/fuguegate when their inputs did not change); a package
+    # absent from the profile is not checked.
     cmds:
+      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -shuffle=on -count=1 -timeout 20m -covermode=atomic -coverprofile=cover.out {{if .PKG}}{{.PKG}}{{else}}./...{{end}}'
       - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go run ./cmd/fuguegate coverage -profile cover.out -baseline quality/coverage.json'
 
   deadcode:

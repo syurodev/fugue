@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/crypto"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
@@ -144,21 +145,40 @@ func migrateWithKeyring(ctx context.Context) (raw []byte, err error) {
 	if err = db.Close(); err != nil {
 		return nil, fmt.Errorf("close the seed database: %w", err)
 	}
-	return fs.ReadFile(os.DirFS(dir), storage.DBFileName)
+	raw, err = fs.ReadFile(os.DirFS(dir), storage.DBFileName)
+	if err != nil {
+		return nil, fmt.Errorf("read the seed database: %w", err)
+	}
+	return raw, nil
 }
 
-// SeedDataDir puts a migrated database holding the keyring into an existing
-// data directory, so a host can take the directory lock afterwards. The host
-// still opens the file through storage.OpenStore, which finds nothing to
-// migrate.
+// SeedDataDir saves the keyring into the store of an existing data directory
+// and closes the store, so a host can take the directory lock afterwards. An
+// empty directory gets the migrated, seeded template instead of a migration
+// run; a directory that already holds a database (a test that seeded sessions
+// first) keeps it and gets the keyring saved into it.
 func SeedDataDir(t tb, dir string) {
 	t.Helper()
-	raw, err := buildSeeded(t.Context())
+	path := storage.DBPath(dir)
+	if _, statErr := os.Stat(path); statErr != nil {
+		raw, err := buildSeeded(t.Context())
+		if err != nil {
+			t.Fatal(err)
+			return
+		}
+		if err = os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(fmt.Errorf("write the seeded database: %w", err))
+		}
+		return
+	}
+	clk := clock.NewFake(time.Unix(0, 0))
+	store, err := storage.OpenStore(t.Context(), config.Config{DataDir: dir}, clk, ids.NewSequence("cheap-vault"))
 	if err != nil {
 		t.Fatal(err)
 		return
 	}
-	if err = os.WriteFile(storage.DBPath(dir), raw, 0o600); err != nil {
-		t.Fatal(fmt.Errorf("write the seeded database: %w", err))
+	Save(t, vault.NewSQLKeyringStore(store.DB()))
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

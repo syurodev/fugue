@@ -1,14 +1,13 @@
 package vendor
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
 	"testing"
 
-	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/transcript"
 )
 
 func TestSanitizeLabel(t *testing.T) {

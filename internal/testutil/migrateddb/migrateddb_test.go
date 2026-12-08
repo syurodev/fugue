@@ -1,6 +1,7 @@
 package migrateddb
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,7 +61,7 @@ func TestEachCallerGetsItsOwnFile(t *testing.T) {
 	if err := os.WriteFile(first, []byte("changed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(second); err != nil || string(got) == "changed" {
+	if got, err := fs.ReadFile(os.DirFS(filepath.Dir(second)), filepath.Base(second)); err != nil || string(got) == "changed" {
 		t.Fatalf("the second file followed the first: %q, %v", got, err)
 	}
 }
