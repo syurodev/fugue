@@ -1,5 +1,5 @@
 import { Paperclip, Plus, X } from "lucide-react";
-import type { KeyboardEvent, ReactNode, TextareaHTMLAttributes } from "react";
+import type { KeyboardEvent, ReactNode, Ref, TextareaHTMLAttributes } from "react";
 import { Banner } from "./Banner";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
@@ -38,6 +38,10 @@ export interface PromptComposerProps {
   >;
   /** An IME composition started (`true`) or ended (`false`) in the textarea. */
   onComposingChange?: (composing: boolean) => void;
+  /** The caret index after an edit, key, click or selection change; undefined while a range is selected. */
+  onCaretChange?: (caret: number | undefined) => void;
+  /** The textarea, for an owner that moves the caret. */
+  textareaRef?: Ref<HTMLTextAreaElement>;
   disabled?: boolean;
   sendDisabled?: boolean;
   className?: string;
@@ -73,6 +77,8 @@ export function PromptComposer({
   menuSlot,
   textAria,
   onComposingChange,
+  onCaretChange,
+  textareaRef,
   disabled = false,
   sendDisabled = false,
   className,
@@ -92,6 +98,8 @@ export function PromptComposer({
       submit();
     }
   };
+
+  const reportCaret = (el: HTMLTextAreaElement) => onCaretChange?.(el.selectionStart === el.selectionEnd ? el.selectionStart : undefined);
 
   return (
     <form
@@ -139,8 +147,15 @@ export function PromptComposer({
           disabled={disabled}
           autoFocus={autoFocus}
           rows={1}
-          onChange={(event) => onValueChange(event.target.value)}
+          ref={textareaRef}
+          onChange={(event) => {
+            onValueChange(event.target.value);
+            reportCaret(event.target);
+          }}
           onKeyDown={handleKeyDown}
+          onKeyUp={(event) => reportCaret(event.currentTarget)}
+          onClick={(event) => reportCaret(event.currentTarget)}
+          onSelect={(event) => reportCaret(event.currentTarget)}
           onCompositionStart={() => onComposingChange?.(true)}
           onCompositionEnd={() => onComposingChange?.(false)}
           {...textAria}

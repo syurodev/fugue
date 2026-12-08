@@ -16,6 +16,7 @@ import {
   type VendorId,
 } from "../../../data";
 import type { DraftSeed } from "../../../slot";
+import { slashToken } from "./commandMenuModel";
 import {
   type DraftChoice,
   defaultChoice,
@@ -31,6 +32,7 @@ import {
 import { failureText } from "./failureText";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
+import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
 
 export interface DraftComposerProps {
@@ -82,7 +84,9 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
 
   // Draft panes make no ListCommands call: they use the last list a session of the same vendor, workspace and root read.
   const seen = useSeenCommands(choice.vendor, workspaceId, choice.rootName);
-  const slash = useSlashMenu({ text, setText, commands: seen, draft: true });
+  const promptCaret = usePromptCaret();
+  const token = slashToken(text, promptCaret.caret);
+  const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands: seen, draft: true });
 
   const patch = (change: Partial<DraftChoice>) => setOverrides((prev) => ({ ...prev, ...change }));
 
@@ -116,6 +120,8 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       textAria={slash.textAria}
       onTextKeyDown={slash.onTextKeyDown}
       onComposingChange={slash.onComposingChange}
+      onCaretChange={promptCaret.onCaretChange}
+      textareaRef={promptCaret.textareaRef}
       chipsSlot={
         <>
           <ModelChip

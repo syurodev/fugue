@@ -25,12 +25,13 @@ import { isStopped, lockedComposerText } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
 import { useDraftText } from "../viewStore";
 import { ContextUsagePill } from "./ContextUsagePill";
-import { slashQuery } from "./commandMenuModel";
+import { slashToken } from "./commandMenuModel";
 import { permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
 import { McpStatusChip } from "./McpStatusChip";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
+import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
 
 const STREAMING_STATES: ReadonlySet<string> = new Set(["running", "awaiting_approval"]);
@@ -69,13 +70,15 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const authenticateMcp = useAuthenticateSessionMcp(sessionId);
   const submitMcpCallback = useSubmitSessionMcpOAuthCallback(sessionId);
   const mode = permissionChip(capability, session?.permissionMode ?? "", session?.pendingPermissionMode ?? "", true);
-  // A stopped session has no actor to ask; the host is asked only once the prompt is a bare command (the first `/`).
+  // A stopped session has no actor to ask; the host is asked only once the caret is in a slash word (the first `/`).
+  const promptCaret = usePromptCaret();
+  const token = slashToken(text, promptCaret.caret);
   const commands = useSessionCommands(
     closed ? "" : sessionId,
     { vendor: session?.vendor, workspaceId: session?.workspaceId ?? "", rootName: session?.rootName ?? "" },
-    slashQuery(text) !== undefined,
+    token !== undefined,
   );
-  const slash = useSlashMenu({ text, setText, commands, draft: false, disabled: closed });
+  const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands, draft: false, disabled: closed });
   const error = send.error?.message ?? setMode.error?.message ?? setModel.error?.message ?? interrupt.error?.message;
 
   const submit = (value: string) => {
@@ -96,6 +99,8 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       menuSlot={slash.menuSlot}
       textAria={slash.textAria}
       onComposingChange={slash.onComposingChange}
+      onCaretChange={promptCaret.onCaretChange}
+      textareaRef={promptCaret.textareaRef}
       onTextKeyDown={(event) => {
         slash.onTextKeyDown(event);
         if (event.defaultPrevented) return;
