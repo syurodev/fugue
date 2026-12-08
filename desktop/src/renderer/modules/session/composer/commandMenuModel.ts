@@ -27,19 +27,54 @@ export type NavKey = "ArrowDown" | "ArrowUp" | "Home" | "End";
 
 export const GROUP_LABELS: Readonly<Record<CommandGroupId, string>> = { vendor: "Commands", fugue: "Fugue" };
 
-/**
- * The text after the leading `/` while the prompt is only a command name, otherwise undefined. The command is
- * the whole prompt, so any whitespace (a picked command ends with a space) closes the menu.
- */
-export function slashQuery(text: string): string | undefined {
-  if (!text.startsWith("/")) return undefined;
-  const rest = text.slice(1);
-  return /\s/u.test(rest) ? undefined : rest;
+/** The `/word` under the caret: where it sits in the prompt and what has been typed of it. */
+export interface SlashToken {
+  /** Index of the `/`. */
+  readonly start: number;
+  /** Index just past the word (the next whitespace, or the end of the prompt). */
+  readonly end: number;
+  /** The text between the `/` and the caret. */
+  readonly query: string;
+  /** The `/` is the first character of the prompt, the only place a host command can run. */
+  readonly atStart: boolean;
 }
 
-/** The prompt a picked command leaves behind: the command is the whole prompt, ready for its arguments. */
-export function pickedText(item: Pick<CommandItem, "name">): string {
-  return `/${item.name} `;
+const WHITESPACE = /\s/u;
+
+/**
+ * The slash word at the caret, or undefined. The word is the run of non-space characters around the caret; it
+ * counts when its first character is `/` at the start of the prompt or right after whitespace, and the caret
+ * is past that `/`. A `/` inside a word (a path, a URL, a fraction) never counts, and neither does a word
+ * with a second `/` before the caret: command names have none. A caret of undefined (a range is selected) counts nothing.
+ */
+export function slashToken(text: string, caret: number | undefined): SlashToken | undefined {
+  if (caret === undefined || !Number.isInteger(caret) || caret < 1 || caret > text.length) return undefined;
+  let start = caret;
+  while (start > 0 && !WHITESPACE.test(text.charAt(start - 1))) start--;
+  if (text.charAt(start) !== "/" || caret === start) return undefined;
+  let end = caret;
+  while (end < text.length && !WHITESPACE.test(text.charAt(end))) end++;
+  const query = text.slice(start + 1, caret);
+  if (query.includes("/")) return undefined;
+  return { start, end, query, atStart: start === 0 };
+}
+
+/** The prompt and caret a picked command leaves behind. */
+export interface PickedEdit {
+  readonly text: string;
+  readonly caret: number;
+}
+
+/**
+ * Replaces only the caret word with `/<name> `, keeping the rest of the prompt as typed, and puts the caret
+ * after that space. A space that already follows the word is reused, so picking never doubles it.
+ */
+export function pickedEdit(text: string, token: Pick<SlashToken, "start" | "end">, item: Pick<CommandItem, "name">): PickedEdit {
+  const before = text.slice(0, token.start);
+  const after = text.slice(token.end);
+  const command = `/${item.name}`;
+  const reuse = after.startsWith(" ");
+  return { text: `${before}${command}${reuse ? "" : " "}${after}`, caret: before.length + command.length + 1 };
 }
 
 /** Names that start with the query first, then names that contain it; vendor order inside each tier. */
@@ -58,11 +93,14 @@ export function rankNames<T>(items: readonly T[], nameOf: (item: T) => string, q
 export interface MenuOptions {
   /** A draft pane has no session, so the host's own commands cannot run there. */
   readonly draft: boolean;
+  /** The slash word is not at the start of the prompt, where the host's own commands cannot run. Default false. */
+  readonly midPrompt?: boolean;
 }
 
 // The host's owner field is a spec item ID, which means nothing to a user, so it never reaches the screen.
 const REASON_DRAFT = "Needs a running session";
 const REASON_NOT_READY = "Not available yet";
+const REASON_MID_PROMPT = "Only at the start of the prompt";
 
 /** The first line of a draft menu that shows a remembered list. */
 export const NOTE_FROM_LAST_SESSION = "from last session";
@@ -87,7 +125,7 @@ export function buildMenu(commands: SessionCommandsVM | undefined, query: string
   return { note: options.draft ? NOTE_FROM_LAST_SESSION : "", groups, show: groups.length > 0 };
 }
 
-function buildGroups(commands: SessionCommandsVM, query: string, { draft }: MenuOptions): CommandMenuGroup[] {
+function buildGroups(commands: SessionCommandsVM, query: string, { draft, midPrompt = false }: MenuOptions): CommandMenuGroup[] {
   const vendor: CommandItem[] = rankNames(commands.vendor, (name) => name, query).map((name) => ({
     key: `vendor:${name}`,
     group: "vendor",
@@ -96,8 +134,9 @@ function buildGroups(commands: SessionCommandsVM, query: string, { draft }: Menu
     reason: "",
   }));
   const fugue: CommandItem[] = rankNames(commands.fugue, (c) => c.name, query).map((c) => {
-    const disabled = draft || !c.available;
-    return { key: `fugue:${c.name}`, group: "fugue", name: c.name, disabled, reason: disabled ? (draft ? REASON_DRAFT : REASON_NOT_READY) : "" };
+    const disabled = draft || midPrompt || !c.available;
+    const reason = draft ? REASON_DRAFT : midPrompt ? REASON_MID_PROMPT : REASON_NOT_READY;
+    return { key: `fugue:${c.name}`, group: "fugue", name: c.name, disabled, reason: disabled ? reason : "" };
   });
   const groups: CommandMenuGroup[] = [
     { id: "vendor", label: GROUP_LABELS.vendor, items: vendor },

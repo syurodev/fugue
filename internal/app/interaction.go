@@ -85,6 +85,10 @@ type InteractionService struct {
 	// teamApprovalHook records the F11.10b approval reference lines; set once
 	// at startup and called for every lifecycle event.
 	teamApprovalHook func(interaction.LifecycleEvent)
+	// approvalMu is a leaf lock like waitMu; approvalTickets holds the
+	// requested tickets of unresolved requests for the hook above.
+	approvalMu      sync.Mutex
+	approvalTickets map[string]*interaction.Ticket
 	// taskQuestions consumes the answers of user question cards opened by
 	// fugue_task_ask or fugue_task_answer(forward_to=user) (F11.3d).
 	taskQuestions taskQuestionResolver
@@ -141,7 +145,7 @@ func (s *InteractionService) SetSecretSupport(sec *SecretService, tr *Transcript
 
 func (s *InteractionService) handleLifecycle(ev interaction.LifecycleEvent) {
 	if s.teamApprovalHook != nil {
-		s.teamApprovalHook(ev)
+		s.teamApprovalHook(s.withApprovalTicket(ev))
 	}
 	if s.hub != nil {
 		switch ev.Kind {
