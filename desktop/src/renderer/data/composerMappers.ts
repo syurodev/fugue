@@ -105,6 +105,11 @@ export function vendorSessionFromProto(s: VendorSession): VendorSessionVM {
     activityThinkingTokens: Number(s.activityThinkingTokens),
     subagentParentItemId: s.subagentParentItemId,
     subagentEvents: s.subagentEvents,
+    teamId: s.teamId,
+    leadSessionId: s.leadSessionId,
+    roleName: s.roleName,
+    branch: s.branch,
+    worktreePath: s.worktreePath,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };

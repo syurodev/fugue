@@ -1,6 +1,6 @@
 // The wired app frame (HostFrame) over the in-page preview host: real workspaces, sessions and
 // layout persistence, with nothing of the Electron shell. Query: `app-host=1`, `theme`, `platform`,
-// `scenario=empty|rootless|fold|titles|sessions` for what the host holds, and `vault=locked|not_configured` for the vault it starts with. Tests drive the host through
+// `scenario=empty|rootless|fold|tree|titles|sessions` for what the host holds, and `vault=locked|not_configured` for the vault it starts with. Tests drive the host through
 // `window.__fugueFrameHost`.
 
 import { create } from "@bufbuild/protobuf";
@@ -11,6 +11,7 @@ import { HostFrame } from "../HostFrame";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
 import { TITLED_SESSIONS, transcriptScenario } from "./scenarios";
 import { foldSessions } from "./sidebarFoldScenario";
+import { treeSessions } from "./sidebarTreeScenario";
 
 declare global {
   interface Window {
@@ -28,6 +29,8 @@ export function HostFramePreview() {
   const rootless = params.get("scenario") === "rootless";
   // One workspace with 3 open and 25 closed sessions, one closed by an error (FUG-216).
   const fold = params.get("scenario") === "fold";
+  // One workspace with a team of a lead and three members, a lone session and a second branch (FUG-230).
+  const tree = params.get("scenario") === "tree";
   const vaultParam = params.get("vault");
   const vault = vaultParam === "locked" || vaultParam === "not_configured" ? vaultParam : undefined;
   const host = useMemo(() => {
@@ -36,6 +39,7 @@ export function HostFramePreview() {
       tagSessions: true,
       ...(vault ? { vault } : {}),
       ...(fold ? { sessions: foldSessions() } : {}),
+      ...(tree ? { sessions: treeSessions() } : {}),
       ...(empty ? { sessions: [], noWorkspaces: true } : {}),
       ...(titled ? { sessions: TITLED_SESSIONS as never } : {}),
       ...(rootless
@@ -55,7 +59,7 @@ export function HostFramePreview() {
     });
     window.__fugueFrameHost = created;
     return created;
-  }, [empty, titled, rootless, fold, vault]);
+  }, [empty, titled, rootless, fold, tree, vault]);
   return (
     <HostDataProvider data={host.data}>
       <HostFrame connected connecting={false} initialTheme={theme} platformOverride="linux" />

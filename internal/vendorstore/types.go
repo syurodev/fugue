@@ -38,6 +38,11 @@ type Session struct {
 	// (INV-09: a title comes from the user's prompt, so it is never a plain
 	// column); empty until the vendor reports one. Read it with SessionTitle.
 	TitlePayloadID string
+	// Branch and WorktreePath are what the session works on, read once at
+	// start (FUG-230): the checked-out branch, and the worktree folder when
+	// the session runs in a linked worktree. Empty when unknown.
+	Branch       string
+	WorktreePath string
 }
 
 // TurnState is the read-only turn grouping exposed by an atomic transcript overview.

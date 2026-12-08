@@ -116,6 +116,13 @@ export interface VendorSessionVM {
   readonly subagentParentItemId: string;
   /** Live nested-work event count for the running subagent; 0 when none. Never stored. */
   readonly subagentEvents: number;
+  /** The team the session belongs to, the lead's session (the lead's own id on the lead) and its role name; empty for a lone session. */
+  readonly teamId: string;
+  readonly leadSessionId: string;
+  readonly roleName: string;
+  /** The branch the session was started on and, in a linked worktree, that folder; empty when unknown. */
+  readonly branch: string;
+  readonly worktreePath: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

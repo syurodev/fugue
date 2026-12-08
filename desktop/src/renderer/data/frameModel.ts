@@ -29,6 +29,13 @@ export interface FrameSessionVM {
   readonly closedByError?: boolean;
   /** The host's `updated_at`, as it sent it. */
   readonly updatedAt: string;
+  /** Where the session sits in the tree: its team, the lead's session id and its role name. Absent for a lone session. */
+  readonly teamId?: string;
+  readonly leadSessionId?: string;
+  readonly roleName?: string;
+  /** The branch it works on, and the worktree folder when that is a linked worktree. Absent when the host does not know. */
+  readonly branch?: string;
+  readonly worktree?: string;
 }
 
 const WAITING_DETAIL: Readonly<Record<string, string>> = {
@@ -103,6 +110,11 @@ export function deriveFrameSessions(sessions: readonly VendorSessionVM[], pendin
         ...(count > 0 ? { pendingCount: count } : {}),
         ...(session.state === "closed" ? { closed: true, ...(closedByRealError(session) ? { closedByError: true } : {}) } : {}),
         updatedAt: session.updatedAt,
+        ...(session.teamId ? { teamId: session.teamId } : {}),
+        ...(session.leadSessionId ? { leadSessionId: session.leadSessionId } : {}),
+        ...(session.roleName ? { roleName: session.roleName } : {}),
+        ...(session.branch ? { branch: session.branch } : {}),
+        ...(session.worktreePath ? { worktree: session.worktreePath } : {}),
       };
     });
 }

@@ -200,7 +200,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 		sessions: sessions, store: vs, adapter: adapter, adapters: adapters, vault: v, workspaces: hp.rt.workspaces.domain,
 		ids: deps.IDs, hostEnv: deps.VendorHostEnv, ops: newVendorOps(deps.vendorDeadlineClock(), hp.rt.goTask),
 		tokens: tokens, bridge: deps.Bridge, accounts: accounts,
-		models: newVendorModelsCache(deps.Clock, hp.rt.goTask),
+		models: newVendorModelsCache(deps.Clock, hp.rt.goTask), git: locateTeamGit(ctx, deps),
 	}
 	hp.wireTeamDispatch(ctx, base, vs, sessions, accounts, v, deps)
 	hp.rt.accountsService, err = newAccountsService(accounts, hp.rt.vendors, hp.rt.hub, accountsServiceDeps{

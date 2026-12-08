@@ -117,17 +117,17 @@ describe("layout document", () => {
 
 describe("the sidebar's remembered folds in the layout document (FUG-216)", () => {
   it("round-trips the open folds and the opened sessions beside the grid", () => {
-    const text = encodeLayout(grid(), { foldOpen: ["ws1"], seen: ["s9"] });
-    expect(decodeSidebarPrefs(text)).toEqual({ foldOpen: ["ws1"], seen: ["s9"] });
+    const text = encodeLayout(grid(), { foldOpen: ["ws1"], seen: ["s9"], collapsed: ["ws1/b:main"] });
+    expect(decodeSidebarPrefs(text)).toEqual({ foldOpen: ["ws1"], seen: ["s9"], collapsed: ["ws1/b:main"] });
     expect(decodeLayout(text, known)).not.toBeNull();
   });
 
   it("reads a layout saved before the sidebar was remembered, and bad text, as nothing remembered", () => {
     const old = JSON.stringify({ schema_version: 1, columns: [{ weight: 1, slots: [{ kind: "empty" }] }], active: 0, maximized: null });
-    for (const text of [old, "", null, "{", '{"sidebar":[]}']) expect(decodeSidebarPrefs(text)).toEqual({ foldOpen: [], seen: [] });
+    for (const text of [old, "", null, "{", '{"sidebar":[]}']) expect(decodeSidebarPrefs(text)).toEqual({ foldOpen: [], seen: [], collapsed: [] });
   });
 
   it("keeps only string ids", () => {
-    expect(decodeSidebarPrefs('{"sidebar":{"fold_open":["a",1,""],"seen":"x"}}')).toEqual({ foldOpen: ["a"], seen: [] });
+    expect(decodeSidebarPrefs('{"sidebar":{"fold_open":["a",1,""],"seen":"x"}}')).toEqual({ foldOpen: ["a"], seen: [], collapsed: [] });
   });
 });

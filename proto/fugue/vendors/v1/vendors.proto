@@ -143,6 +143,19 @@ message VendorSession {
   // the host across restarts; empty until the vendor reports one. Clients show
   // it as text, never as markdown, and fall back to the vendor and root name.
   string title = 21;
+  // team_id, lead_session_id and role_name place a team session in the
+  // sidebar's tree (FUG-230). lead_session_id is the lead's session on the lead
+  // itself and on every member; all three are empty for a lone session and for
+  // data stored before. role_name is the task's catalog role, never its brief.
+  string team_id = 22;
+  string lead_session_id = 23;
+  string role_name = 24;
+  // branch is the branch the session was started on (a task session: its task
+  // branch) and worktree_path the worktree folder when it runs in a linked
+  // worktree. Both are read once at start, never per list, and are empty when
+  // unknown.
+  string branch = 25;
+  string worktree_path = 26;
 }
 
 message ProbeVendorsRequest {
