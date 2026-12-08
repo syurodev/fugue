@@ -488,14 +488,26 @@ func assertRecoveredTaskStatesAndSessions(t *testing.T, f *activeTeamFixture, s 
 			t.Fatalf("task %s state = %s, want %s", w.id, tk.State, w.state)
 		}
 	}
-	if tk, _ := findTask(finalTasks, s.tRespawn); tk.State != vendorstore.TaskStateRunning || tk.SessionID == s.sRespawn || tk.SessionID == "" {
+	tk, _ := findTask(finalTasks, s.tRespawn)
+	if tk.State != vendorstore.TaskStateRunning || tk.SessionID == s.sRespawn || tk.SessionID == "" {
 		t.Fatalf("resume(respawn) task = %+v, want running with new session_id", tk)
 	}
 	if _, statErr := os.Stat(filepath.Join(s.wtRespawn, "resume.txt")); statErr != nil {
 		t.Fatalf("respawn must preserve existing worktree file: %v", statErr)
 	}
+	assertRespawnedMemberMode(t, f, tk.SessionID)
 	if snap, snapErr := f.hp.vendorStore.Snapshot(ctx, s.sDetached); snapErr != nil || (snap.State != vendorstore.StateReady && snap.State != vendorstore.StateRunning) {
 		t.Fatalf("resumed detached session %s state = %+v, err=%v", s.sDetached, snap, snapErr)
+	}
+}
+
+// assertRespawnedMemberMode checks the respawned member's mode: its role
+// reads, so it plans under the auto lead (FUG-233), not the ask its closed
+// session had.
+func assertRespawnedMemberMode(t *testing.T, f *activeTeamFixture, sessionID string) {
+	t.Helper()
+	if respawned, err := f.hp.vendorStore.Snapshot(t.Context(), sessionID); err != nil || respawned.ApprovalMode != vendorstore.ApprovalPlan {
+		t.Fatalf("respawned session approval = %q, %v, want plan for a read role", respawned.ApprovalMode, err)
 	}
 }
 

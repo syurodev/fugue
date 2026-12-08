@@ -65,6 +65,7 @@ export function taskFromProto(n: TaskNode): TaskNodeVM {
     vendor: n.vendor,
     model: n.model,
     effort: n.effort,
+    permission: n.permission,
     accountId: n.accountId,
     state: n.state,
     failureCode: n.failureCode,
@@ -117,6 +118,8 @@ export function viewFromProto(v: TeamView): TeamViewVM {
     contextFiles: [...v.contextFiles],
     baseBranches: [...v.baseBranches],
     leadBranch: v.leadBranch,
+    leadApprovalMode: v.leadApprovalMode,
+    leadPermissionMode: v.leadPermissionMode,
   };
 }
 

@@ -46,6 +46,7 @@ const task = (taskId: string, extra: Partial<TaskNodeVM> = {}): TaskNodeVM => ({
   workItem: null,
   repo: "",
   effort: "",
+  permission: "",
   ...extra,
 });
 

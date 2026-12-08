@@ -156,6 +156,7 @@ export {
   mcpStateOf,
   summarizeMcp,
 } from "./mcpStatus";
+export * from "./memberMode";
 export type { MemoryActions, MemorySearchFilter } from "./memoryActions";
 export { type MemoryRead, useMemoryCall, useMemoryEntries, useMemoryHistory, useMemorySearch, useUnverifiedMemoryCount } from "./memoryHooks";
 export * from "./memoryModel";

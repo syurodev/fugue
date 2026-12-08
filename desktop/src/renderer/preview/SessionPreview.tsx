@@ -18,6 +18,7 @@ import {
   draftScenario,
   ergonomicsScenario,
   hooksScenario,
+  linkBadgesScenario,
   liveTurnScenario,
   localImagesScenario,
   markdownScenario,
@@ -77,31 +78,33 @@ export function SessionPreview() {
                               ? foldScenario(scenario === "fold-running")
                               : scenario === "relayed-approval"
                                 ? relayedApprovalScenario()
-                                : scenario === "rich-markdown"
-                                  ? richMarkdownScenario()
-                                  : scenario === "markdown"
-                                    ? markdownScenario()
-                                    : scenario === "local-images"
-                                      ? localImagesScenario()
-                                      : scenario === "unsupported-notice"
-                                        ? unsupportedNoticeScenario()
-                                        : scenario === "compacted"
-                                          ? compactedScenario()
-                                          : scenario === "hooks"
-                                            ? hooksScenario()
-                                            : scenario === "code-change"
-                                              ? codeChangeScenario()
-                                              : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                                ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                                : scenario === "live-queued"
-                                                  ? liveTurnScenario("queued", 0)
-                                                  : scenario === "live-requesting"
-                                                    ? liveTurnScenario("requesting", 1284)
-                                                    : scenario === "running-command"
-                                                      ? runningCommandScenario()
-                                                      : isSubagentScene(scenario)
-                                                        ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
-                                                        : transcriptScenario(),
+                                : scenario === "link-badges"
+                                  ? linkBadgesScenario()
+                                  : scenario === "rich-markdown"
+                                    ? richMarkdownScenario()
+                                    : scenario === "markdown"
+                                      ? markdownScenario()
+                                      : scenario === "local-images"
+                                        ? localImagesScenario()
+                                        : scenario === "unsupported-notice"
+                                          ? unsupportedNoticeScenario()
+                                          : scenario === "compacted"
+                                            ? compactedScenario()
+                                            : scenario === "hooks"
+                                              ? hooksScenario()
+                                              : scenario === "code-change"
+                                                ? codeChangeScenario()
+                                                : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                  ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                  : scenario === "live-queued"
+                                                    ? liveTurnScenario("queued", 0)
+                                                    : scenario === "live-requesting"
+                                                      ? liveTurnScenario("requesting", 1284)
+                                                      : scenario === "running-command"
+                                                        ? runningCommandScenario()
+                                                        : isSubagentScene(scenario)
+                                                          ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                          : transcriptScenario(),
       ),
     [scenario],
   );

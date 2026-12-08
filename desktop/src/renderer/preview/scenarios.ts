@@ -375,6 +375,29 @@ export function richMarkdownScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+const LINK_BADGES_MARKDOWN = [
+  "The fix landed in https://github.com/GalaxyFinX/non-prod-application-workload/pull/11702 and closes https://github.com/syurodev/fugue/issues/12, from commit https://github.com/syurodev/fugue/commit/abc1234def5678 in https://github.com/syurodev/fugue.",
+  "",
+  "Tracked as https://linear.app/fugue/issue/FUG-239/show-bare-links-as-badges and https://acme.atlassian.net/browse/KEY-12; the setup guide is at https://docs.example.com/guides/install/setup, and the unabridged reference lives at https://reference.example.org/a-very-long-final-path-segment-that-keeps-going-and-going-forever.",
+  "",
+  "A labelled link keeps its text: read [the PR description](https://github.com/o/r/pull/7) first. A link in code stays code: `curl https://github.com/o/r/pull/7`.",
+  "",
+  "```sh",
+  "curl -s https://github.com/o/r/pull/7",
+  "```",
+  "",
+  "- Review https://github.com/o/r/pull/7 before https://github.com/o/r/pull/8 and after https://github.com/o/r/issues/9, which wrap around this narrow list item so the badges sit between words.",
+].join("\n");
+
+/** FUG-239: bare links as badges (pull request, issue, commit, repository, Linear, Jira, other) beside wrapped text, labelled links and code. */
+export function linkBadgesScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Where did that land?" } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: LINK_BADGES_MARKDOWN } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const ESC = "\u001b";
 const GO_TEST_OUTPUT = [
   `${ESC}[1m=== RUN${ESC}[0m   TestGuard`,

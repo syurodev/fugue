@@ -22,6 +22,8 @@ export interface NodeProps {
   readonly effortOptions: readonly SelectOption[];
   /** Why the effort was reset by a model change; empty shows nothing. */
   readonly effortNote: string;
+  /** The mode the member will run in, worded for the card; empty shows nothing (FUG-233). */
+  readonly modeLine: string;
   readonly warnings: readonly ProposalWarning[];
   readonly workItemChip: WorkItemChipVM | null;
   readonly workspaceId: string;
@@ -53,6 +55,7 @@ export const ProposalNode = memo(function ProposalNode({
   effort,
   effortOptions,
   effortNote,
+  modeLine,
   warnings,
   workItemChip,
   workspaceId,
@@ -160,6 +163,11 @@ export const ProposalNode = memo(function ProposalNode({
                 {roleProfileLine(node.vendor, model, effort)}
               </span>
             </div>
+          )}
+          {isLead || modeLine === "" ? null : (
+            <span data-part="proposal-node-mode" className="text-caption text-fg-muted">
+              {modeLine}
+            </span>
           )}
           {effortNote !== "" ? (
             <span data-part="proposal-node-effort-note" className="text-caption text-fg-muted">

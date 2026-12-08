@@ -195,6 +195,9 @@ message TaskNode {
   // else the task profile's, else the proposal or decided role's, else empty
   // for the vendor default.
   string effort = 30;
+  // permission is the role's permission, "read" or "write", read from the
+  // proposal or the decision; empty when the role is unknown (FUG-233).
+  string permission = 31;
 }
 
 // TeamView is the full read model of one team (§5.3). When vault_locked is
@@ -225,6 +228,11 @@ message TeamView {
   // root; both are empty unless the team is still proposed.
   repeated string base_branches = 15;
   string lead_branch = 16;
+  // lead_approval_mode and lead_permission_mode are the lead session's modes
+  // now; a member started now inherits them (FUG-233). Both are empty unless
+  // the team is still proposed, and when the lead's mode is unknown.
+  string lead_approval_mode = 17;
+  string lead_permission_mode = 18;
 }
 
 message ListTeamsRequest {
