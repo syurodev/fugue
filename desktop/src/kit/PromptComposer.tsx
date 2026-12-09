@@ -1,8 +1,10 @@
-import { Paperclip, Plus, X } from "lucide-react";
+import { Code, Link2, ListOrdered, Plus, X } from "lucide-react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type TextareaHTMLAttributes, useRef, useState } from "react";
 import { Banner } from "./Banner";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
+import { applyInlineFormat, continueListOnNewline, type InlineFormatKind } from "./promptEditorModel";
 
 export interface ComposerAttachment {
   id: string;
@@ -113,9 +115,52 @@ export function PromptComposer({
   className,
 }: PromptComposerProps) {
   const canSend = !disabled && !sendDisabled && !sending && (value.trim().length > 0 || attachments.length > 0);
+  const showSubmitWhileStreaming = streaming && canSubmitWhileStreaming && canSend;
+  const showStop = streaming && !showSubmitWhileStreaming;
   const [dragging, setDragging] = useState(false);
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const dragDepthRef = useRef(0);
+
+  const setMergedTextareaRef = (el: HTMLTextAreaElement | null) => {
+    localTextareaRef.current = el;
+    if (typeof textareaRef === "function") {
+      textareaRef(el);
+    } else if (textareaRef && "current" in textareaRef) {
+      (textareaRef as { current: HTMLTextAreaElement | null }).current = el;
+    }
+  };
+
+  const syncSelection = (el: HTMLTextAreaElement) => {
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    onCaretChange?.(start === end ? start : undefined);
+    setSelection(start !== null && end !== null && end > start ? { start, end } : null);
+  };
+
+  const restoreRange = (start: number, end: number) => {
+    const apply = () => {
+      const el = localTextareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start, end);
+      onCaretChange?.(start === end ? start : undefined);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(apply);
+    } else {
+      apply();
+    }
+  };
+
+  const applyFormat = (kind: InlineFormatKind) => {
+    if (!selection || disabled) return;
+    const next = applyInlineFormat(value, selection.start, selection.end, kind);
+    onValueChange(next.value);
+    setSelection(next.selectionEnd > next.selectionStart ? { start: next.selectionStart, end: next.selectionEnd } : null);
+    restoreRange(next.selectionStart, next.selectionEnd);
+  };
 
   const submit = () => {
     if ((streaming && !canSubmitWhileStreaming) || !canSend) return;
@@ -125,13 +170,25 @@ export function PromptComposer({
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     onTextKeyDown?.(event);
     if (event.defaultPrevented) return;
+    if (event.key === "Escape" && selection !== null) {
+      setSelection(null);
+    }
+    if (event.key === "Enter" && event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      const el = event.currentTarget;
+      const continued = continueListOnNewline(value, el.selectionStart, el.selectionEnd);
+      if (continued) {
+        event.preventDefault();
+        onValueChange(continued.value);
+        setSelection(null);
+        restoreRange(continued.selectionStart, continued.selectionEnd);
+        return;
+      }
+    }
     if (isSubmitKey(event)) {
       event.preventDefault();
       submit();
     }
   };
-
-  const reportCaret = (el: HTMLTextAreaElement) => onCaretChange?.(el.selectionStart === el.selectionEnd ? el.selectionStart : undefined);
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!onFilesAdded || disabled) return;
@@ -216,12 +273,71 @@ export function PromptComposer({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`relative rounded-xl border-border-subtle bg-surface-base has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${dragging ? "border-focus-border ring-1 ring-focus-border" : ""} ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
+        className={`relative rounded-2xl border-border-subtle bg-surface-base shadow-xs has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${dragging ? "border-focus-border ring-1 ring-focus-border" : ""} ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
       >
+        {!disabled && selection !== null && selection.end > selection.start ? (
+          <div
+            data-part="composer-format-bubble"
+            role="toolbar"
+            aria-label="Format selection"
+            className="absolute -top-9 left-lg z-20 inline-flex items-center gap-0.5 rounded-full border border-border-subtle bg-surface-raised px-1.5 py-0.5 shadow-md"
+          >
+            <button
+              type="button"
+              aria-label="Format as link"
+              title="Link"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyFormat("link")}
+              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
+            >
+              <Link2 className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
+            </button>
+            <button
+              type="button"
+              aria-label="Bold"
+              title="Bold"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyFormat("bold")}
+              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-small font-bold text-icon-muted hover:bg-hover-wash hover:text-fg"
+            >
+              B
+            </button>
+            <button
+              type="button"
+              aria-label="Italic"
+              title="Italic"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyFormat("italic")}
+              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full font-serif text-small italic text-icon-muted hover:bg-hover-wash hover:text-fg"
+            >
+              I
+            </button>
+            <button
+              type="button"
+              aria-label="Code"
+              title="Code"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyFormat("code")}
+              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
+            >
+              <Code className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
+            </button>
+            <button
+              type="button"
+              aria-label="Numbered list"
+              title="Numbered list"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyFormat("list")}
+              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
+            >
+              <ListOrdered className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
+            </button>
+          </div>
+        ) : null}
         {dragging ? (
           <div
             data-part="composer-drop-overlay"
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-surface-base/90 text-small font-medium text-fg"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-surface-base/90 text-small font-medium text-fg"
           >
             Drop files to attach
           </div>
@@ -231,14 +347,14 @@ export function PromptComposer({
             {attachments.map((item) => (
               <span
                 key={item.id}
-                className="inline-flex min-h-[var(--control-xs)] items-center gap-xs rounded-full border border-border-subtle bg-fill-soft px-md text-small font-normal text-fg"
+                className="inline-flex min-h-[var(--control-xs)] items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-raised/80 px-2.5 text-small font-normal text-fg"
               >
                 {item.previewUrl ? (
                   <img src={item.previewUrl} alt={item.label} className="size-5 rounded-sm object-cover" />
                 ) : (
-                  <Paperclip className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />
+                  <FileTypeIcon name={item.label} size="sm" />
                 )}
-                <span className="max-w-[200px] truncate">{item.label}</span>
+                <span className="max-w-[200px] truncate font-medium">{item.label}</span>
                 {item.sizeLabel ? <span className="text-micro text-fg-muted">{item.sizeLabel}</span> : null}
                 {onRemoveAttachment ? (
                   <button
@@ -261,76 +377,52 @@ export function PromptComposer({
           disabled={disabled}
           autoFocus={autoFocus}
           rows={1}
-          ref={textareaRef}
+          ref={setMergedTextareaRef}
           onChange={(event) => {
             onValueChange(event.target.value);
-            reportCaret(event.target);
+            syncSelection(event.target);
           }}
           onKeyDown={handleKeyDown}
-          onKeyUp={(event) => reportCaret(event.currentTarget)}
-          onClick={(event) => reportCaret(event.currentTarget)}
-          onSelect={(event) => reportCaret(event.currentTarget)}
+          onKeyUp={(event) => syncSelection(event.currentTarget)}
+          onClick={(event) => syncSelection(event.currentTarget)}
+          onSelect={(event) => syncSelection(event.currentTarget)}
+          onBlur={() => setSelection(null)}
           onPaste={handlePaste}
           onCompositionStart={() => onComposingChange?.(true)}
           onCompositionEnd={() => onComposingChange?.(false)}
           {...textAria}
-          className="max-h-[calc(8*1.45em+var(--space-lg))] min-h-[calc(2*1.45em)] overflow-y-auto focus-visible:outline-none px-lg pt-lg pb-0 font-sans text-body text-fg placeholder:text-placeholder md:text-body"
+          className="max-h-[240px] min-h-[calc(1.45em+var(--space-md))] overflow-y-auto focus-visible:outline-none px-lg pt-md pb-0 font-sans text-body text-fg placeholder:text-placeholder md:text-body"
         />
 
-        <InputGroupAddon align="block-end" className="gap-xs px-lg pt-xs pb-lg">
+        <InputGroupAddon align="block-end" className="gap-xs px-md pt-xs pb-md">
           {onAttach || onFilesAdded ? (
-            <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={triggerAttach}>
-              <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
-            </InputGroupButton>
+            <>
+              <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={triggerAttach}>
+                <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
+              </InputGroupButton>
+              <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border-subtle" />
+            </>
           ) : null}
           <div data-part="composer-chip-row" className="flex min-w-0 flex-1 flex-wrap items-center gap-xs">
             {chipsSlot}
           </div>
           {trailingSlot}
-          {streaming && canSubmitWhileStreaming ? (
-            <div className="ml-auto flex items-center gap-xs">
-              <InputGroupButton
-                type="button"
-                variant="secondary"
-                size="icon-sm"
-                className="rounded-full!"
-                aria-label="Stop response"
-                title="Stop"
-                onClick={onStop}
-              >
-                <MorphingIcon icon={MORPH_ICONS.stop} className="size-[var(--icon-xs)] fill-current" />
-              </InputGroupButton>
-              <InputGroupButton
-                type="submit"
-                variant="primary"
-                size="icon-sm"
-                className="rounded-full!"
-                aria-label={streamingSubmitLabel ?? "Send prompt"}
-                title={streamingSubmitLabel ?? "Send (Enter)"}
-                busy={sending}
-                disabled={!canSend}
-              >
-                <MorphingIcon icon={MORPH_ICONS.send} className="size-[var(--icon-sm)]" />
-              </InputGroupButton>
-            </div>
-          ) : (
-            <InputGroupButton
-              type={streaming ? "button" : "submit"}
-              variant="primary"
-              size="icon-sm"
-              className="ml-auto rounded-full!"
-              aria-label={streaming ? "Stop response" : "Send prompt"}
-              title={streaming ? "Stop" : "Send (Enter)"}
-              busy={!streaming && sending}
-              disabled={streaming ? false : !canSend}
-              onClick={streaming ? onStop : undefined}
-            >
-              <MorphingIcon
-                icon={streaming ? MORPH_ICONS.stop : MORPH_ICONS.send}
-                className={streaming ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
-              />
-            </InputGroupButton>
-          )}
+          <InputGroupButton
+            type={showStop ? "button" : "submit"}
+            variant="primary"
+            size="icon-sm"
+            className="ml-auto rounded-full!"
+            aria-label={showStop ? "Stop response" : streaming ? (streamingSubmitLabel ?? "Send prompt") : "Send prompt"}
+            title={showStop ? "Stop" : streaming ? (streamingSubmitLabel ?? "Send (Enter)") : "Send (Enter)"}
+            busy={!showStop && sending}
+            disabled={showStop ? false : !canSend}
+            onClick={showStop ? onStop : undefined}
+          >
+            <MorphingIcon
+              icon={showStop ? MORPH_ICONS.stop : MORPH_ICONS.send}
+              className={showStop ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
+            />
+          </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
     </form>

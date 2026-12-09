@@ -180,6 +180,22 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
     setQueueError(undefined);
   };
 
+  const handleSendQueuedNow = (item: QueuedPrompt) => {
+    setQueueError(undefined);
+    steer.mutate(
+      { text: item.text, attachments: toPromptAttachments(item.attachments) },
+      {
+        onSuccess: () => {
+          const latest = useViewStore.getState().queuedPrompts[sessionId] ?? [];
+          setQueued(removeQueuedPrompt(latest, item.id));
+          revokeAttachmentPreviews(item.attachments);
+          if (failedQueueId === item.id) setFailedQueueId(undefined);
+          setQueueError(undefined);
+        },
+      },
+    );
+  };
+
   return (
     <PromptComposer
       value={text}
@@ -206,7 +222,13 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
               if (first) requestJump(sessionId, first.id);
             }}
           />
-          <QueuedPromptsBar items={queued} onEdit={handleEditQueued} onRemove={handleRemoveQueued} />
+          <QueuedPromptsBar
+            items={queued}
+            onSendNow={capability.steer && !closed ? handleSendQueuedNow : undefined}
+            sendNowDisabled={steer.isPending}
+            onEdit={handleEditQueued}
+            onRemove={handleRemoveQueued}
+          />
         </>
       }
       menuSlot={slash.menuSlot}

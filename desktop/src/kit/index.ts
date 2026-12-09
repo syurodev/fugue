@@ -27,6 +27,8 @@ export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsib
 export { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "./command";
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";
+export { FileTypeIcon, type FileTypeIconProps, type FileTypeIconSize, resolveFileIcon, resolveFileIconName } from "./FileTypeIcon";
+export type { FileIconColor, FileIconGlyph } from "./fileIconData";
 export { GraphCanvas, type GraphCanvasProps, type GraphEdgeSpec, type GraphEdgeTone, type GraphFocus, type GraphNodeSpec } from "./GraphCanvas";
 export { IconButton, type IconButtonProps, type IconButtonVariant } from "./IconButton";
 export { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, InputGroupTextarea } from "./input-group";

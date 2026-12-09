@@ -1,5 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { extractClipboardFiles, hasDraggedFiles, isSubmitKey } from "./PromptComposer";
+import { extractClipboardFiles, hasDraggedFiles, isSubmitKey, PromptComposer } from "./PromptComposer";
 
 const key = (over: Partial<{ key: string; shiftKey: boolean; keyCode: number; isComposing: boolean }> = {}) => ({
   key: "Enter",
@@ -40,5 +42,38 @@ describe("prompt composer drag and paste helpers", () => {
     expect(hasDraggedFiles({ types: ["text/plain", "Files"] })).toBe(true);
     expect(hasDraggedFiles({ types: ["text/plain"] })).toBe(false);
     expect(hasDraggedFiles(null)).toBe(false);
+  });
+});
+
+describe("prompt composer Apple HIG morphing action & Symbols file icons", () => {
+  it("renders a single Stop button when streaming with empty draft, morphing to Send/Steer when text is typed", () => {
+    const base = {
+      onValueChange: () => undefined,
+      onSubmit: () => undefined,
+      streaming: true,
+      canSubmitWhileStreaming: true,
+      streamingSubmitLabel: "Steer response (Enter)",
+    };
+
+    const emptyHtml = renderToStaticMarkup(createElement(PromptComposer, { ...base, value: "" }));
+    expect(emptyHtml).toContain('aria-label="Stop response"');
+    expect(emptyHtml).not.toContain('aria-label="Steer response (Enter)"');
+
+    const typedHtml = renderToStaticMarkup(createElement(PromptComposer, { ...base, value: "check tests" }));
+    expect(typedHtml).toContain('aria-label="Steer response (Enter)"');
+    expect(typedHtml).not.toContain('aria-label="Stop response"');
+  });
+
+  it("renders vscode-symbols FileTypeIcon for non-image attachments", () => {
+    const html = renderToStaticMarkup(
+      createElement(PromptComposer, {
+        value: "",
+        onValueChange: () => undefined,
+        onSubmit: () => undefined,
+        attachments: [{ id: "1", label: "attachmentModel.ts", sizeLabel: "24 B" }],
+      }),
+    );
+    expect(html).toContain('data-part="composer-attachments"');
+    expect(html).toContain("text-[var(--palette-blue)]");
   });
 });
