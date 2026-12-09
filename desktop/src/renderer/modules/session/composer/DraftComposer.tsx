@@ -36,6 +36,7 @@ import { mentionToken } from "./mentionMenuModel";
 import { useComposerAttachments } from "./useComposerAttachments";
 import { useMentionMenu } from "./useMentionMenu";
 import { usePromptCaret } from "./usePromptCaret";
+import { usePromptLibrary } from "./usePromptLibrary";
 import { useSlashMenu } from "./useSlashMenu";
 
 export interface DraftComposerProps {
@@ -99,6 +100,15 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
     workspaceId,
     rootName: choice.rootName,
   });
+  const library = usePromptLibrary({
+    prompts: [],
+    currentText: text,
+    onPick: (picked) => {
+      setText(picked);
+      promptCaret.place(picked.length);
+    },
+    onCloseFocus: () => promptCaret.place(text.length),
+  });
   const att = useComposerAttachments({ capability });
 
   const patch = (change: Partial<DraftChoice>) => setOverrides((prev) => ({ ...prev, ...change }));
@@ -141,9 +151,11 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       error={guard.hint ?? att.error ?? (failure ? failureText(failure) : undefined)}
       notice={effortNote}
       placeholder="Message Fugue, / for commands"
-      menuSlot={slash.menuSlot ?? mention.menuSlot}
-      textAria={slash.open ? slash.textAria : mention.textAria}
+      menuSlot={library.open ? library.panel : (slash.menuSlot ?? mention.menuSlot)}
+      textAria={library.open ? {} : slash.open ? slash.textAria : mention.textAria}
       onTextKeyDown={(event) => {
+        library.onTextKeyDown(event);
+        if (event.defaultPrevented) return;
         slash.onTextKeyDown(event);
         if (event.defaultPrevented) return;
         mention.onTextKeyDown(event);
