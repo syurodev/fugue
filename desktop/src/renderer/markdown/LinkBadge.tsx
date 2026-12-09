@@ -1,6 +1,6 @@
 import { BookMarked, CircleDot, GitCommit, GitPullRequest, Link as LinkIcon, type LucideIcon, Ticket } from "lucide-react";
 import { cn } from "../../kit";
-import type { LinkBadgeKind, LinkBadge as LinkBadgeModel } from "./linkBadge";
+import type { LinkBadgeKind, LinkBadge as LinkBadgeModel } from "./linkBadgeModel";
 
 const ICONS: Record<LinkBadgeKind, LucideIcon> = {
   "pull-request": GitPullRequest,

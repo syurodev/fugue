@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyLink, isBareLink } from "./linkBadge";
+import { classifyLink, isBareLink } from "./linkBadgeModel";
 
 describe("classifyLink", () => {
   it.each([
