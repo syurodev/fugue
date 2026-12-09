@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -66,4 +67,29 @@ func TestBackgroundSubagentEndingAfterItsTurnUpdatesTheStoredItem(t *testing.T) 
 		t.Fatalf("final content = %s, want the summary and not the launch receipt", final.Content)
 	}
 	mustCloseActorSessions(t, u.manager)
+}
+
+func TestAutoDetachBlockedWhileBackgroundAgentsRun(t *testing.T) {
+	t.Parallel()
+	u := newUnsolicitedFixture(t)
+	defer mustCloseActorSessions(t, u.manager)
+
+	actor := &vendorSessionActor{
+		manager: u.manager,
+		info: vendorstore.Session{
+			ID:           testActorSessionID,
+			Vendor:       VendorClaude,
+			Role:         string(vendorstore.RoleMember),
+			ResumeHandle: "223e4567-e89b-12d3-a456-426614174000",
+		},
+		state:    vendor.State{Kind: vendor.StateReady},
+		activity: vendor.Activity{BackgroundAgents: 1},
+	}
+	if actor.autoDetachEligible(t.Context()) {
+		t.Fatal("autoDetachEligible = true while BackgroundAgents=1, want false")
+	}
+	actor.activity.BackgroundAgents = 0
+	if !actor.autoDetachEligible(t.Context()) {
+		t.Fatal("autoDetachEligible = false after BackgroundAgents=0, want true")
+	}
 }

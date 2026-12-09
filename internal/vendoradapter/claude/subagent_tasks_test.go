@@ -326,3 +326,65 @@ func TestSubagentFixturesCarryNoLocalPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorToolResultClearsBackgroundAgentsCount(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feedLine(t, n, toolUseLine("t1", "Agent", `{"description":"d","run_in_background":true}`))
+	started := feed(t, n, `{"type":"system","subtype":"task_started","task_id":"task-1","tool_use_id":"t1","is_backgrounded":true}`)
+	if started.Activity == nil || started.Activity.BackgroundAgents != 1 {
+		t.Fatalf("started activity = %+v, want BackgroundAgents=1", started.Activity)
+	}
+	errObs := feed(t, n, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"boom"}]}}`)
+	done := oneUpdate(t, &errObs)
+	if meta := subagentMeta(t, &done); meta.Status != toolFailed {
+		t.Fatalf("status = %s, want failed", meta.Status)
+	}
+	if errObs.Activity == nil || errObs.Activity.BackgroundAgents != 0 {
+		t.Fatalf("error activity = %+v, want BackgroundAgents=0", errObs.Activity)
+	}
+}
+
+func TestProgressRevisionsUpdateElapsedDurationWhenStepsAndToolUnchanged(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feedLine(t, n, toolUseLine("t2", "Agent", `{"description":"d","run_in_background":true}`))
+	feedLine(t, n, `{"type":"system","subtype":"task_started","task_id":"task-1","tool_use_id":"t2","is_backgrounded":true}`)
+	first := feed(t, n, progressLine("t2", 2, 1000))
+	if len(first.Updates) != 1 {
+		t.Fatalf("first updates = %d, want 1", len(first.Updates))
+	}
+	same := feed(t, n, progressLine("t2", 2, 1000))
+	if len(same.Updates) != 0 {
+		t.Fatalf("identical progress updates = %d, want 0", len(same.Updates))
+	}
+	later := feed(t, n, progressLine("t2", 2, 11000))
+	upd := oneUpdate(t, &later)
+	if meta := subagentMeta(t, &upd); meta.Duration.Seconds() != 11 {
+		t.Fatalf("duration = %v, want 11s", meta.Duration)
+	}
+}
+
+func TestFlushOnExitForwardsUpdateOnlyObservation(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feedLine(t, n, toolUseLine("t1", "Agent", `{"description":"d","run_in_background":true}`))
+	s := &Session{
+		normalizer:  n,
+		obsCh:       make(chan Observation, 1),
+		closeNotify: make(chan struct{}),
+	}
+	s.flushOnExit()
+	select {
+	case obs := <-s.obsCh:
+		upd := oneUpdate(t, &obs)
+		if meta := subagentMeta(t, &upd); meta.Status != subagentUnknown {
+			t.Fatalf("status = %s, want unknown", meta.Status)
+		}
+	default:
+		t.Fatal("flushOnExit dropped update-only observation")
+	}
+}

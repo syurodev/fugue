@@ -145,7 +145,7 @@ func (n *Normalizer) progressSubagent(item *transcript.Item, run *subagentRun, m
 	if run.marked && elapsed-run.mark < subagentProgressInterval {
 		return Update{}, false
 	}
-	if meta.Status == subagentRunning && meta.Steps == w.Usage.ToolUses && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
+	if meta.Status == subagentRunning && meta.Steps == w.Usage.ToolUses && meta.Duration == elapsed && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
 		return Update{}, false
 	}
 	run.mark, run.marked = elapsed, true

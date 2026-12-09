@@ -328,6 +328,7 @@ func (n *Normalizer) subagentResult(item *transcript.Item, isError, receipt bool
 		meta.Status = toolFailed
 	}
 	run.done = true
+	n.activity.BackgroundAgents = n.backgroundAgents()
 	return n.reviseSubagent(item, &meta, &output), true
 }
 

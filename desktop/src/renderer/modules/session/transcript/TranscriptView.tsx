@@ -109,15 +109,17 @@ export function TranscriptView({
 
   // A control outside the list (the background agents indicator) asks for an item: its row is the anchor.
   const jump = useViewStore((s) => s.jumps[sessionId]);
-  const handledJump = useRef(0);
+  const consumeJump = useViewStore((s) => s.consumeJump);
+  const setOpen = useViewStore((s) => s.setOpen);
   useEffect(() => {
-    // Only a new request moves the list; a later change of the rows must not pull it back.
-    if (!jump || handledJump.current === jump.nonce) return;
+    // Only a new request moves the list; consuming it after opening its group prevents re-jumping on remount.
+    if (!jump) return;
     const target = live.stored.find((row) => row.type === "work" && row.items.some((i) => i.id === jump.itemId));
     if (!target) return;
-    handledJump.current = jump.nonce;
+    setOpen(target.key, true);
+    consumeJump(sessionId, jump.nonce);
     setAnchor({ key: target.key, nonce: JUMP_NONCE_BASE + jump.nonce });
-  }, [jump, live.stored]);
+  }, [jump, live.stored, sessionId, consumeJump, setOpen]);
 
   const tokensRowKey = live.placement.tokensRowKey;
   const tokensLabel = thinkingTokensLabel(thinkingTokens);
