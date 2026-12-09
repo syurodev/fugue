@@ -51,12 +51,14 @@ for (const theme of ["light", "dark"] as const) {
     await chip.click();
     const menu = page.locator('[data-part="model-menu"]');
     await expect(menu).toBeVisible();
-    const effort = menu.getByRole("group", { name: "Effort" });
+    await menu.locator('[data-part="effort-submenu-trigger"]').click();
+    const effort = page.locator('[data-part="effort-submenu"]');
+    await expect(effort).toBeVisible();
     // The selected model (sonnet) offers high and medium, so those and Auto are the buttons.
     await expect(effort.getByRole("button")).toHaveText(["Auto", "med", "high"]);
     await effort.getByRole("button", { name: "med" }).click();
     await expect(effort.getByRole("button", { name: "med" })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('[role="dialog"]')).toHaveCSS("opacity", "1");
+    await expect(effort).toHaveCSS("opacity", "1");
     await shot(page, `fug222-composer-effort-levels-${theme}`);
 
     // Opus offers `high` only: picking it resets the medium effort to Auto and says so.
@@ -67,8 +69,9 @@ for (const theme of ["light", "dark"] as const) {
     await expect(menu).toHaveCount(0);
     await shot(page, `fug222-composer-effort-reset-${theme}`);
 
-    // Reopened, the menu offers Auto and high only, with Auto selected.
+    // Reopened, the submenu offers Auto and high only, with Auto selected.
     await chip.click();
+    await menu.locator('[data-part="effort-submenu-trigger"]').click();
     await expect(effort.getByRole("button")).toHaveText(["Auto", "high"]);
     await expect(effort.getByRole("button", { name: "Auto" })).toHaveAttribute("aria-pressed", "true");
 
