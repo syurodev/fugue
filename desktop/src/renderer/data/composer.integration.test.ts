@@ -13,6 +13,8 @@ import {
   SendResponseSchema,
   type StartSessionRequest,
   StartSessionResponseSchema,
+  type SteerRequest,
+  SteerResponseSchema,
   Vendor,
 } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { GetWorkspaceResponseSchema, ListWorkspacesResponseSchema } from "../../gen/fugue/workspace/v1/workspace_pb";
@@ -25,10 +27,12 @@ const INPUT: DraftStartInput = { vendor: "codex", workspaceId: "ws1", rootName: 
 function vendorHost(options: { failSendOnce?: boolean; failStart?: string } = {}) {
   const starts: StartSessionRequest[] = [];
   const sends: SendRequest[] = [];
+  const steers: SteerRequest[] = [];
   let sendFailures = options.failSendOnce ? 1 : 0;
   return {
     starts,
     sends,
+    steers,
     impl: {
       async startSession(req: StartSessionRequest) {
         starts.push(req);
@@ -40,6 +44,10 @@ function vendorHost(options: { failSendOnce?: boolean; failStart?: string } = {}
         sends.push(req);
         if (sendFailures-- > 0) throw hostError("vault locked", Code.FailedPrecondition, "vendor.vault_locked");
         return create(SendResponseSchema, {});
+      },
+      async steer(req: SteerRequest) {
+        steers.push(req);
+        return create(SteerResponseSchema, {});
       },
       probeVendors: () =>
         create(ProbeVendorsResponseSchema, {
@@ -162,5 +170,16 @@ describe("composer reads", () => {
     expect(host.sends[0]?.attachments).toMatchObject([{ name: "note.txt", mediaType: "text/plain" }]);
     expect(Array.from(host.sends[0]?.attachments[0]?.data ?? [])).toEqual([1, 2, 3]);
     expect(host.sends[1]?.attachments).toMatchObject([{ name: "note.txt", mediaType: "text/plain" }]);
+  });
+
+  it("forwards prompt text and attachments in steer", async () => {
+    const host = vendorHost();
+    const layer = await startDataLayer({ vendor: host.impl });
+    const bytes = new Uint8Array([4, 5]);
+    await layer.data.composer.steer("sess-1", "redirect now", [{ name: "diff.txt", mediaType: "text/plain", data: bytes }]);
+
+    expect(host.steers).toHaveLength(1);
+    expect(host.steers[0]).toMatchObject({ sessionId: "sess-1", text: "redirect now" });
+    expect(Array.from(host.steers[0]?.attachments[0]?.data ?? [])).toEqual([4, 5]);
   });
 });

@@ -81,6 +81,7 @@ describe("allowlist", () => {
       `/fugue.vendors.v1.VendorService/ListVendorModels unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/StartSession unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/Send unary ${VENDOR_INPUT_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/Steer unary ${VENDOR_INPUT_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/Interrupt unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/SetSessionMode unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ListCommands unary ${VENDOR_REQUEST_MAX_BYTES}`,

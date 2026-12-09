@@ -62,6 +62,7 @@ export {
   useSessionMcpStatus,
   useSetSessionMode,
   useSetSessionModel,
+  useSteerSession,
   useStopSessionTask,
   useSubmitSessionMcpOAuthCallback,
   useToggleSessionMcp,

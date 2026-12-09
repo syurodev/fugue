@@ -114,6 +114,7 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VendorService.method.listVendorModels, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.startSession, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.send, "unary", VENDOR_INPUT_MAX_BYTES),
+  rule(VendorService.method.steer, "unary", VENDOR_INPUT_MAX_BYTES),
   rule(VendorService.method.interrupt, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.setSessionMode, "unary", VENDOR_REQUEST_MAX_BYTES),
   // The composer's slash command menu (FUG-159).

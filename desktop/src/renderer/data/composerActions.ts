@@ -44,6 +44,8 @@ export interface ComposerActions {
   getWorkspace(id: string): Promise<WorkspaceVM | undefined>;
   /** Sends a prompt into a running session with its own command id. */
   send(sessionId: string, text: string, attachments?: readonly PromptAttachmentInput[]): Promise<void>;
+  /** Steers a currently running turn with new input and attachments. */
+  steer(sessionId: string, text: string, attachments?: readonly PromptAttachmentInput[]): Promise<void>;
   interrupt(sessionId: string): Promise<void>;
   setSessionMode(sessionId: string, mode: string): Promise<void>;
   setSessionModel(sessionId: string, model: string): Promise<void>;
@@ -92,6 +94,14 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
       attachments: attachments.map((a) => ({ name: a.name, mediaType: a.mediaType, data: a.data })),
     });
   };
+  const steer = async (sessionId: string, text: string, attachments: readonly PromptAttachmentInput[] = []): Promise<void> => {
+    await vendors.steer({
+      commandId: crypto.randomUUID(),
+      sessionId,
+      text,
+      attachments: attachments.map((a) => ({ name: a.name, mediaType: a.mediaType, data: a.data })),
+    });
+  };
   return {
     async probeVendors() {
       const res = await vendors.probeVendors({ vendors: [] });
@@ -114,6 +124,7 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
       return res.workspace ? workspaceFromProto(res.workspace) : undefined;
     },
     send,
+    steer,
     async interrupt(sessionId) {
       await vendors.interrupt({ commandId: crypto.randomUUID(), sessionId });
     },
