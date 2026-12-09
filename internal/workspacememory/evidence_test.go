@@ -1,13 +1,13 @@
 package workspacememory
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +20,8 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 )
 
 const (
@@ -127,20 +129,8 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T, cfg Config) *testEnv {
 	t.Helper()
-	ctx := t.Context()
 	clk := clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
-	db, err := storage.Open(ctx, storage.DBPath(t.TempDir()))
-	if err != nil {
-		t.Fatalf("storage.Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if cerr := db.Close(); cerr != nil {
-			t.Errorf("db.Close: %v", cerr)
-		}
-	})
-	if migErr := storage.Migrate(ctx, db, clk); migErr != nil {
-		t.Fatalf("storage.Migrate: %v", migErr)
-	}
+	db := openMigratedDB(t)
 	gen := ids.NewSequence("mem")
 	scanner := &fakeSecretScanner{
 		tokens: map[string]string{
@@ -411,7 +401,7 @@ func TestWME05WriteChecksAndNoSecretLeak(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(redact.NewTextHandler(&logBuf, slog.LevelDebug))
 	env := newTestEnv(t, Config{
 		MaxWritesPerSessionHour:     3,
@@ -424,7 +414,7 @@ func TestWME05WriteChecksAndNoSecretLeak(t *testing.T) {
 	assertRateAndCapacityLimits(t, ctx, env)
 }
 
-func assertSecretRejection(t *testing.T, ctx context.Context, env *testEnv, logBuf *bytes.Buffer) {
+func assertSecretRejection(t *testing.T, ctx context.Context, env *testEnv, logBuf *testutil.SyncBuffer) {
 	t.Helper()
 	fakeGH := "gh" + "p_" + strings.Repeat("a1", 18)
 	fakeAWS := "AK" + "IA" + strings.Repeat("A1", 8)
@@ -699,4 +689,21 @@ func mustGetByID(t *testing.T, ctx context.Context, env *testEnv, entryID string
 		t.Fatalf("GetByID %s: %v", entryID, err)
 	}
 	return got
+}
+
+// openMigratedDB opens a fresh database that already holds the migrated schema
+// (a copy of the per-binary template, see internal/testutil/migrateddb) and
+// closes it when the test ends.
+func openMigratedDB(tb testing.TB) *sql.DB {
+	tb.Helper()
+	db, err := storage.Open(tb.Context(), migrateddb.Write(tb, filepath.Join(tb.TempDir(), "test.db")))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			tb.Error(closeErr)
+		}
+	})
+	return db
 }

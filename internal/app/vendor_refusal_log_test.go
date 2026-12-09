@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 // refusalLogCanary doubles as the leak probe: a prompt text and a profile
@@ -23,7 +23,7 @@ const refusalLogCanary = "refusal-log-secret-prompt"
 func TestVendorRefusalLogsCarryErrorCodeWithoutPrompt(t *testing.T) {
 	t.Parallel()
 	f := newVendorServiceFixture(t)
-	var buf bytes.Buffer
+	var buf testutil.SyncBuffer
 	f.svc.logger = slog.New(redact.NewJSONHandler(&buf, slog.LevelDebug))
 
 	_, startErr := f.svc.Start(t.Context(), testAppPrincipal, &StartVendorSession{

@@ -14,7 +14,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
-	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 )
 
@@ -23,14 +22,7 @@ import (
 func timedStore(tb testing.TB) (*Store, *clock.Fake) {
 	tb.Helper()
 	clk := clock.NewFake(time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC))
-	db, err := storage.Open(tb.Context(), tb.TempDir()+"/test.db")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	tb.Cleanup(func() { requireNoError(tb, db.Close()) })
-	if migErr := storage.Migrate(tb.Context(), db, clk); migErr != nil {
-		tb.Fatal(migErr)
-	}
+	db := openMigratedDB(tb)
 	s, err := New(tb.Context(), db, cheapvault.Unlocked(tb), clk, nil)
 	if err != nil {
 		tb.Fatal(err)

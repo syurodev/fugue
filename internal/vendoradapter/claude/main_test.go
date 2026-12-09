@@ -234,12 +234,24 @@ func handleEarlyExitEnvs() bool {
 	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeFrameTooLargeConfigDir) {
 		large := bytes.Repeat([]byte("X"), 8*1024*1024+1024)
 		large = append(large, '\n')
+		// The reader gives up at the frame limit and closes its end while the
+		// last bytes are still being written; a fake that died of that broken
+		// pipe would be gone before the stop order ran.
+		signal.Ignore(unix.SIGPIPE)
 		if _, err := os.Stdout.Write(large); err != nil {
-			os.Exit(1)
+			// The reader's close is expected; nothing to report.
+			_ = err
 		}
+		// Stay alive until the stop order's protocol interrupt arrives. The
+		// initialize request is already waiting on stdin, so exiting on the first
+		// line made the process exit before the stop order ran whenever the
+		// write finished first (always, without the race detector's slowdown),
+		// and the tests that expect its escalation steps failed.
 		scanner := bufio.NewScanner(os.Stdin)
-		if scanner.Scan() {
-			os.Exit(0)
+		for scanner.Scan() {
+			if strings.Contains(scanner.Text(), `"interrupt"`) {
+				os.Exit(0)
+			}
 		}
 		return true
 	}
@@ -577,7 +589,19 @@ func runReplaySteerFixture() {
 
 	steerUUID := scanSteerUUID(scanner)
 	emitRemainingFixture(lines, 22, steerUUID)
+	awaitStdinClose(scanner)
 	os.Exit(0)
+}
+
+// awaitStdinClose keeps a replay fixture alive, like a live CLI, until the
+// session closes stdin. Exiting right after the replay closed the session when
+// the reader saw EOF, and the tests that assert the session is ready after the
+// replay raced that close; they lost whenever the process exited first, which
+// the race detector's slowdown hid.
+func awaitStdinClose(scanner *bufio.Scanner) {
+	for scanner.Scan() {
+		// Only the close matters.
+	}
 }
 
 func runReplayLateSteerAbsorbedFixture() {
@@ -603,6 +627,7 @@ func runReplayLateSteerAbsorbedFixture() {
 
 	sendUUID := scanSteerUUID(scanner)
 	emitLateSteerAbsorbed(lines, steerUUID, sendUUID)
+	awaitStdinClose(scanner)
 	os.Exit(0)
 }
 

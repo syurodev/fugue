@@ -1,12 +1,12 @@
 package vendor
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/transcript"
 )
 
@@ -30,7 +30,7 @@ func TestSanitizeLabel(t *testing.T) {
 
 func TestLogUnsupportedEventCarriesFullSanitizedLabel(t *testing.T) {
 	t.Parallel()
-	var buf bytes.Buffer
+	var buf testutil.SyncBuffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	LogUnsupportedEvent(context.Background(), logger, "s1", "claude", "system/permission_check_status\nsecret value")
 	out := buf.String()

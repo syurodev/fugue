@@ -3,7 +3,9 @@ package crypto
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/json"
 	"io"
+	"sync"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -11,10 +13,32 @@ import (
 
 const cheapRecoveryKey = "recovery-secret"
 
-// cheapKeyring builds a keyring like NewKeyring does but at the lowest accepted
-// KDF cost, so tests that only need a working keyring stay fast: the suite runs
-// under the race detector and once per mutant.
+var cheapTemplate struct {
+	once sync.Once
+	raw  []byte
+}
+
+// cheapKeyring returns a fresh copy of a keyring built like NewKeyring does but
+// at the lowest accepted KDF cost. The two derivations (about a second each
+// under the race detector) run once per test binary, not once per test; each
+// caller gets its own copy because ChangePassword and tamper tests mutate it.
 func cheapKeyring(t *testing.T) *Keyring {
+	t.Helper()
+	cheapTemplate.once.Do(func() {
+		raw, err := json.Marshal(buildCheapKeyring(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cheapTemplate.raw = raw
+	})
+	var keyring Keyring
+	if err := json.Unmarshal(cheapTemplate.raw, &keyring); err != nil {
+		t.Fatal(err)
+	}
+	return &keyring
+}
+
+func buildCheapKeyring(t *testing.T) *Keyring {
 	t.Helper()
 	random := newStream()
 	dek := make([]byte, dekLength)

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 const rootMutationFileContent = "keep"
@@ -476,7 +478,7 @@ func TestRootMutationGathersScatteredRootTables(t *testing.T) {
 
 func TestRootMutationFallsBackWhenRootsCannotBeLocated(t *testing.T) {
 	t.Parallel()
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	f := newTestFixture(t, WithLogger(logger))
 	ctx := context.Background()
@@ -510,7 +512,7 @@ func quoteTOMLString(s string) string {
 
 func TestRootRewriteNeverChangesKeysOutsideRoots(t *testing.T) {
 	t.Parallel()
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	f := newTestFixture(t, WithLogger(logger))
 	ctx := context.Background()

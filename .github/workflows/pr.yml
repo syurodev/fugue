@@ -26,6 +26,7 @@ jobs:
       platform: ${{ steps.scope.outputs.platform }}
       test_pkgs: ${{ steps.scope.outputs.test_pkgs }}
       test_run: ${{ steps.scope.outputs.test_run }}
+      selftests: ${{ steps.selftests.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +39,30 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      # The self-tests of quality/ and cmd/fuguegate (proto breaking, linter
+      # fixtures, formatters, the fuzz gate) take minutes and read the gate
+      # definitions plus checked desktop/hook config files, so a PR runs them
+      # when one of those inputs changes.
+      # The decision is this explicit path match and never a skipped test: a
+      # diff that cannot be read runs them, and main (main.yml), the release
+      # tag (build.yml) and the nightly run them on every run.
+      - id: selftests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$|desktop/bunfig\.toml$|desktop/package\.json$|\.githooks/commit-msg$)'
+          if ! files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::self-tests of quality/ and cmd/fuguegate run: the diff could not be read"
+          elif printf '%s\n' "$files" | grep -Eq "$inputs"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::self-tests of quality/ and cmd/fuguegate run: a gate input changed"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::self-tests of quality/ and cmd/fuguegate not run: no gate input changed (they run on main, the release tag and nightly)"
+          fi
 
       # The macOS gates are gated at the job level, not by a step, so a change
       # that needs no macOS run never requests a runner at all. GitHub cancels
@@ -112,50 +137,98 @@ jobs:
   # reports under its literal name; a skipped check counts as success for the
   # required status checks, so every required check still reports.
   # When on: Linux tests run for every code change; macOS tests run when the
-  # change is platform-specific (fuguegate changes). The macOS entry is a
-  # separate job gated by `if`, not a matrix entry decided by a step, so it
-  # requests no runner when it has nothing to do (see the notice step of the
+  # change is platform-specific (fuguegate changes). The macOS entries are
+  # separate jobs gated by `if`, not matrix entries decided by a step, so they
+  # request no runner when they have nothing to do (see the notice step of the
   # changes job for why).
-  test:
-    name: test (ubuntu-latest)
+  #
+  # The suite runs as parallel shards (quality/test-group.sh): the rest of the
+  # packages in two halves, cmd/fugue (the real-host e2e tests) alone, and
+  # internal/app in three by test name. Every test function of every package
+  # is in exactly one shard. `test` and `test-macos` keep the names of the
+  # required status checks and report the result of their shards.
+  test-shard:
+    name: test-shard (ubuntu-latest, ${{ matrix.group }})
     needs: changes
-    if: vars.PR_TESTS == 'on'
+    if: vars.PR_TESTS == 'on' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [rest-1, rest-2, e2e, app-1, app-2, app-3]
     steps:
-      - id: decide
-        env:
-          CODE: ${{ needs.changes.outputs.code }}
-        run: |
-          if [ "$CODE" = "true" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::tests skipped on ubuntu-latest: no code change that needs them (fuguegate changes)"
-          fi
-      - if: steps.decide.outputs.run == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: steps.decide.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
       # -json gives every test's elapsed time to the slowtests step; jq prints the
       # plain log, so the run reads as it did before. pipefail keeps a failing
       # test failing the step.
-      - if: steps.decide.outputs.run == 'true'
-        shell: bash
-        run: go tool task test -- -json | tee test.json | jq -j 'select(.Action == "output") | .Output'
-      # Report only: the per-test budget of quality-gates section 6 is not a
-      # required failure yet, so the step never fails the job.
+      - shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+          SELFTESTS: ${{ needs.changes.outputs.selftests }}
+        run: quality/test-group.sh | tee test.json | jq -j 'select(.Action == "output") | .Output'
+      # Report only: the per-test budgets of quality-gates section 6 (unit 1 s,
+      # real-host e2e 15 s) are not a required failure yet, so the step never
+      # fails the job.
       - name: Report tests above the time budget
-        if: ${{ !cancelled() && steps.decide.outputs.run == 'true' }}
-        run: go run ./cmd/fuguegate slowtests -json test.json -max 30s || echo "::warning::tests above the 30s per-test budget (report only, quality-gates section 6)"
-      - name: Keep the coverage profile for the coverage job
-        if: steps.decide.outputs.run == 'true'
+        if: ${{ !cancelled() }}
+        run: go run ./cmd/fuguegate slowtests -json test.json -max 1s -e2e-pkg cmd/fugue -e2e-max 15s || echo "::warning::tests above the time budget (report only, quality-gates section 6)"
+      - name: Keep the test log
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cover-profile
-          path: cover.out
-          retention-days: 1
+          name: test-json-ubuntu-latest-${{ matrix.group }}
+          path: test.json
+          retention-days: 3
+
+  test:
+    name: test (ubuntu-latest)
+    needs: [changes, test-shard]
+    if: ${{ !cancelled() && vars.PR_TESTS == 'on' }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CODE: ${{ needs.changes.outputs.code }}
+          SHARDS: ${{ needs.test-shard.result }}
+        run: |
+          if [ "$CODE" != "true" ]; then
+            echo "::notice::tests skipped on ubuntu-latest: no code change that needs them (fuguegate changes)"
+          elif [ "$SHARDS" != "success" ]; then
+            echo "::error::the test shards on ubuntu-latest did not all pass: $SHARDS"
+            exit 1
+          fi
+
+  test-shard-macos:
+    name: test-shard (macos-latest, ${{ matrix.group }})
+    needs: changes
+    if: vars.PR_TESTS == 'on' && needs.changes.outputs.code == 'true' && needs.changes.outputs.platform == 'true'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [rest-1, rest-2, e2e, app-1, app-2, app-3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+          SELFTESTS: ${{ needs.changes.outputs.selftests }}
+        run: quality/test-group.sh | tee test.json | jq -j 'select(.Action == "output") | .Output'
+      - name: Report tests above the time budget
+        if: ${{ !cancelled() }}
+        run: go run ./cmd/fuguegate slowtests -json test.json -max 1s -e2e-pkg cmd/fugue -e2e-max 15s || echo "::warning::tests above the time budget (report only, quality-gates section 6)"
+      - name: Keep the test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-json-macos-latest-${{ matrix.group }}
+          path: test.json
+          retention-days: 3
 
   # The macOS tests as their own job: skipped by `if` before a runner is ever
   # requested, and reporting under this literal name when skipped so the
@@ -163,19 +236,17 @@ jobs:
   # counts as success for branch protection and rulesets).
   test-macos:
     name: test (macos-latest)
-    needs: changes
-    if: vars.PR_TESTS == 'on' && needs.changes.outputs.code == 'true' && needs.changes.outputs.platform == 'true'
-    runs-on: macos-latest
+    needs: [changes, test-shard-macos]
+    if: ${{ !cancelled() && vars.PR_TESTS == 'on' && needs.changes.outputs.code == 'true' && needs.changes.outputs.platform == 'true' }}
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - shell: bash
-        run: go tool task test -- -json | tee test.json | jq -j 'select(.Action == "output") | .Output'
-      - name: Report tests above the time budget
-        if: ${{ !cancelled() }}
-        run: go run ./cmd/fuguegate slowtests -json test.json -max 30s || echo "::warning::tests above the 30s per-test budget (report only, quality-gates section 6)"
+      - env:
+          SHARDS: ${{ needs.test-shard-macos.result }}
+        run: |
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::the test shards on macos-latest did not all pass: $SHARDS"
+            exit 1
+          fi
 
   # A PR that changes test files reruns the test functions those files declare
   # ten times with the race detector and a fresh shuffle each time, so a test
@@ -240,8 +311,12 @@ jobs:
             go tool task test-pkg PKG="$PACKAGES" RUN="$TESTS" COUNT=1
           done
 
+  # The coverage profile is its own run without the race detector (task
+  # coverage), so it runs beside the test shards. It leaves out the self-tests
+  # of quality/ and cmd/fuguegate when their inputs did not change; a package
+  # absent from the profile is not checked.
   coverage:
-    needs: [changes, test]
+    needs: changes
     if: vars.PR_TESTS == 'on'
     runs-on: ubuntu-latest
     steps:
@@ -254,11 +329,14 @@ jobs:
         with:
           go-version-file: go.mod
       - if: needs.changes.outputs.code == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: cover-profile
-      - if: needs.changes.outputs.code == 'true'
-        run: go tool task coverage
+        env:
+          SELFTESTS: ${{ needs.changes.outputs.selftests }}
+        run: |
+          if [ "$SELFTESTS" = "true" ]; then
+            go tool task coverage
+          else
+            go tool task coverage PKG="$(go list ./... | grep -Ev "^$(go list -m)/(quality|cmd/fuguegate)$" | paste -sd' ' -)"
+          fi
 
   deadcode:
     runs-on: ubuntu-latest

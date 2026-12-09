@@ -13,7 +13,17 @@ func TestMain(m *testing.M) {
 	if playFakeVendor(os.Args) {
 		os.Exit(0)
 	}
-	goleak.VerifyTestMain(m)
+	goleak.VerifyTestMain(cleaningMain{m})
+}
+
+// cleaningMain removes the shared fugue binary after the last test, before
+// goleak looks for leaks.
+type cleaningMain struct{ *testing.M }
+
+func (c cleaningMain) Run() int {
+	code := c.M.Run()
+	removeFugueBuild()
+	return code
 }
 
 // closeQuietly closes c during test teardown, where nothing can act on the

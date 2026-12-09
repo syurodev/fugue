@@ -2,6 +2,7 @@ package workitems
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -48,19 +50,8 @@ type workitemsFixture struct {
 
 func newWorkitemsFixture(t *testing.T) *workitemsFixture {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "workitems.db"))
-	if err != nil {
-		t.Fatalf("open storage: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("close db: %v", closeErr)
-		}
-	})
+	db := openMigratedDB(t)
 	clk := clock.NewFake(time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
-	if migErr := storage.Migrate(t.Context(), db, clk); migErr != nil {
-		t.Fatalf("migrate storage: %v", migErr)
-	}
 	v := cheapvault.Unlocked(t)
 	roots := &fakeRootChecker{
 		roots: map[string]map[string]bool{
@@ -505,4 +496,21 @@ func assertSnapshotPrecedenceAndKnownProjects(t *testing.T, f *workitemsFixture)
 	if err != nil || !kp.Has("CFG") || !kp.Has("OPS") {
 		t.Fatalf("KnownProjects missing expected prefixes: err=%v", err)
 	}
+}
+
+// openMigratedDB opens a fresh database that already holds the migrated schema
+// (a copy of the per-binary template, see internal/testutil/migrateddb) and
+// closes it when the test ends.
+func openMigratedDB(tb testing.TB) *sql.DB {
+	tb.Helper()
+	db, err := storage.Open(tb.Context(), migrateddb.Write(tb, filepath.Join(tb.TempDir(), "test.db")))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			tb.Error(closeErr)
+		}
+	})
+	return db
 }

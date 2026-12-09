@@ -113,7 +113,7 @@ func TestUnsolicitedVendorOutputAfterFinishedTurnKeepsActorAlive(t *testing.T) {
 // failedActorFixture runs a session whose result-frame turn end cannot be
 // stored, so the actor fails. The store refuses that one append only; the
 // writes that record the failure go through.
-func newFailedActorFixture(t *testing.T, withHandle bool) (*transcriptFixture, *VendorSessions, *vaultLogBuffer, <-chan string) {
+func newFailedActorFixture(t *testing.T, withHandle bool) (*transcriptFixture, *VendorSessions, *testutil.SyncBuffer, <-chan string) {
 	t.Helper()
 	f := newTranscriptFixture(t, nil)
 	logger, logs := scanLogger()

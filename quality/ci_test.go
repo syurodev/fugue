@@ -13,6 +13,7 @@ import (
 
 const (
 	workflowsDir = ".github/workflows"
+	mainWorkflow = "main.yml"
 	osUbuntu     = "ubuntu-latest"
 	osMacOS      = "macos-latest"
 	changesCmd   = "fuguegate changes"
@@ -96,7 +97,7 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
 	meta := readWorkflow(t, "pr-meta.yml")
-	main := readWorkflow(t, "main.yml")
+	main := readWorkflow(t, mainWorkflow)
 	if !strings.Contains(pr, "types: [opened, synchronize, reopened]\n") {
 		t.Error("pr.yml must run only on opened, synchronize and reopened")
 	}
@@ -105,7 +106,7 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 			t.Errorf("pr-meta.yml does not react to %q", want)
 		}
 	}
-	for _, want := range []string{changesCmd, "needs: changes", "needs: [changes, test]"} {
+	for _, want := range []string{changesCmd, "needs: changes", "needs: [changes, test-shard]"} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("pr.yml lacks %q", want)
 		}
@@ -126,7 +127,7 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 	for _, job := range []string{"\n  test:\n", "\n  test-macos:\n", "\n  stress:\n", "\n  stress-macos:\n", "\n  coverage:\n"} {
 		_, body, ok := strings.Cut(pr, job)
 		body, _, _ = strings.Cut(body, "\n\n  ")
-		if !ok || !strings.Contains(body, "if: vars.PR_TESTS == 'on'") {
+		if !ok || !strings.Contains(body, "vars.PR_TESTS == 'on'") {
 			t.Errorf("pr.yml job %q is not paused behind vars.PR_TESTS", strings.TrimSpace(job))
 		}
 	}
@@ -167,33 +168,82 @@ func TestCacheWorkflowWarmsTheDefaultBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"  warm:", "-race -shuffle=on -count=1 -covermode=atomic", "golangci-lint"} {
+	for _, want := range []string{"  warm:", "go test -race -shuffle=on -count=1 -run '^$' ./...", "-shuffle=on -count=1 -covermode=atomic", "golangci-lint"} {
 		if !strings.Contains(string(task), want) {
 			t.Errorf("Taskfile.yml `warm` lacks %q: it must build what the CI builds", want)
 		}
 	}
 }
 
-// The coverage job reuses the profile the ubuntu test job already produced instead
-// of running the whole suite a second time.
-func TestCoverageJobReusesTheTestProfile(t *testing.T) {
+// The coverage profile is its own run without the race detector, beside the
+// race test shards: atomic counters under -race made the test job the slowest
+// of the PR (FUG-236). The race test run writes no profile.
+func TestCoverageJobTakesItsOwnProfileWithoutRace(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
-	for _, want := range []string{"upload-artifact", "download-artifact", "needs: [changes, test]", "name: cover-profile"} {
+	_, coverage, _ := strings.Cut(pr, "\n  coverage:\n")
+	coverage, _, _ = strings.Cut(coverage, "\n  deadcode:\n")
+	if !strings.Contains(coverage, "task coverage") || strings.Contains(coverage, "task test") || strings.Contains(coverage, "download-artifact") {
+		t.Error("the coverage job must run `task coverage` alone: its own profile, no test run, no artifact")
+	}
+	task, err := os.ReadFile("../Taskfile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, testTask, _ := strings.Cut(string(task), "\n  test:\n")
+	testTask, _, _ = strings.Cut(testTask, "\n  test-pkg:\n")
+	if strings.Contains(testTask, "coverprofile") || !strings.Contains(testTask, "-race") {
+		t.Error("`task test` must run with -race and without a cover profile")
+	}
+	_, coverTask, _ := strings.Cut(string(task), "\n  coverage:\n")
+	coverTask, _, _ = strings.Cut(coverTask, "\n  deadcode:\n")
+	if strings.Contains(coverTask, "-race") || !strings.Contains(coverTask, "-coverprofile=cover.out") {
+		t.Error("`task coverage` must write cover.out without the race detector")
+	}
+}
+
+// The self-tests of quality/ and cmd/fuguegate run on a PR only when a gate
+// input changed, decided by an explicit path match in the changes job: never
+// by a skipped test. Main, the release tag and the nightly run every test.
+func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
+	t.Parallel()
+	pr := readWorkflow(t, "pr.yml")
+	for _, want := range []string{
+		"id: selftests",
+		"selftests: ${{ steps.selftests.outputs.run }}",
+		"SELFTESTS: ${{ needs.changes.outputs.selftests }}",
+		"quality/|tools/|cmd/fuguegate/|proto/",
+		`desktop/bunfig\.toml$`,
+		`desktop/package\.json$`,
+		`\.githooks/commit-msg$`,
+	} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("pr.yml lacks %q", want)
 		}
 	}
-	_, coverage, _ := strings.Cut(pr, "\n  coverage:\n")
-	coverage, _, _ = strings.Cut(coverage, "\n  deadcode:\n")
-	if strings.Contains(coverage, "task test") {
-		t.Error("the coverage job runs the test suite again")
+	script, err := os.ReadFile("test-group.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `(cmd/fugue|internal/app|quality|cmd/fuguegate)`) {
+		t.Error("test-group.sh does not leave quality and cmd/fuguegate out when SELFTESTS is not true")
+	}
+	if strings.Contains(string(script), "Skip") {
+		t.Error("test-group.sh must not skip tests; t.Skip is banned")
+	}
+	for _, name := range []string{mainWorkflow, "build.yml"} {
+		if !strings.Contains(readWorkflow(t, name), "go tool task test") {
+			t.Errorf("%s does not run the whole suite", name)
+		}
+	}
+	if !strings.Contains(readWorkflow(t, "nightly.yml"), "go tool task nightly-test") {
+		t.Error("nightly.yml does not run the whole suite")
 	}
 }
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", "main.yml", "nightly.yml", "cache.yml", "desktop.yml", "build.yml", "release.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", "cache.yml", "desktop.yml", "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -24,7 +25,7 @@ const mailboxFailedMsg = "delivering the team mailbox failed"
 // locked pass skipped, runs on the first pass after the unlock (Q-122).
 func TestLockedStartLogsNoWarnAndRecoversAfterUnlock(t *testing.T) {
 	t.Parallel()
-	var logs syncLogBuffer
+	var logs testutil.SyncBuffer
 	logger := slog.New(redact.NewJSONHandler(&logs, slog.LevelDebug))
 
 	f := newWakeFixture(t)
@@ -71,7 +72,7 @@ func TestLockedStartLogsNoWarnAndRecoversAfterUnlock(t *testing.T) {
 // demoted: any other delivery failure still warns.
 func TestLogWakeKeepsRealFailuresAtWarn(t *testing.T) {
 	t.Parallel()
-	var logs syncLogBuffer
+	var logs testutil.SyncBuffer
 	logger := slog.New(redact.NewJSONHandler(&logs, slog.LevelDebug))
 
 	w := &teamWake{deps: teamWakeDeps{Logger: logger}}

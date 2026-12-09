@@ -14,6 +14,7 @@ import (
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/host/v1/hostv1connect"
@@ -83,7 +84,7 @@ func TestVaultHostAPISecretAbsentFromLogsErrorsAndProtoFormatting(t *testing.T) 
 	// drained before the buffer is read.
 	assertVaultProtoDebugRedact(t)
 
-	logs := &lockedBuffer{}
+	logs := &testutil.SyncBuffer{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(redact.NewJSONHandler(logs, slog.LevelDebug)))
 	t.Cleanup(func() { slog.SetDefault(previous) })

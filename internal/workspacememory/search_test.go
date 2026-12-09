@@ -6,29 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/storage"
 )
 
 func TestFTS5AndTrigramSupport(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	clk := clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
-	db, err := storage.Open(ctx, storage.DBPath(t.TempDir()))
-	if err != nil {
-		t.Fatalf("storage.Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if cerr := db.Close(); cerr != nil {
-			t.Errorf("db.Close: %v", cerr)
-		}
-	})
-	if migErr := storage.Migrate(ctx, db, clk); migErr != nil {
-		t.Fatalf("storage.Migrate: %v", migErr)
-	}
+	db := openMigratedDB(t)
 
-	_, err = db.ExecContext(ctx, `INSERT INTO workspace_memory_entries (
+	_, err := db.ExecContext(ctx, `INSERT INTO workspace_memory_entries (
 		id, workspace_id, fts_rowid, kind, label, summary, body, keywords_json, anchors_json,
 		author, verified, validity, invalid_reason, superseded_by, provenance_json, revision, updated_at
 	) VALUES (

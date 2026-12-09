@@ -16,6 +16,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/snapshot"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/transcript"
 )
 
@@ -60,7 +61,7 @@ func (h *turnDiffHarness) noticeText(entry *TranscriptEntry) string {
 // requireAbsentEverywhere checks the places a value could leak: every byte of
 // the sqlite database (main file, journal and shared memory), the captured
 // logs, and the items as a client receives them.
-func (h *turnDiffHarness) requireAbsentEverywhere(logs *vaultLogBuffer, values ...string) {
+func (h *turnDiffHarness) requireAbsentEverywhere(logs *testutil.SyncBuffer, values ...string) {
 	h.t.Helper()
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		if containsAny(readTestFileOrEmpty(h.t, h.f.dbPath+suffix), values) {
@@ -117,8 +118,8 @@ func readTestFileOrEmpty(t *testing.T, path string) []byte {
 	return raw
 }
 
-func scanLogger() (*slog.Logger, *vaultLogBuffer) {
-	logs := &vaultLogBuffer{}
+func scanLogger() (*slog.Logger, *testutil.SyncBuffer) {
+	logs := &testutil.SyncBuffer{}
 	return slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})), logs
 }
 

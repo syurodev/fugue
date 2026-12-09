@@ -94,8 +94,8 @@ full commit SHA; `TestActionsArePinnedToCommits` keeps it so.
 by a pull request is visible only to that pull request, and a key is written only once, so
 without help every new PR starts cold. The `cache` workflow builds everything the CI builds on
 `main` (after each merge and daily, since GitHub drops a cache unused for seven days), and every
-PR restores it. The `coverage` job reuses the profile the ubuntu `test` job produced instead of
-running the suite again. A PR that changes `go.sum` starts cold once.
+PR restores it. The `coverage` job takes its own profile without the race detector (`task coverage`)
+and runs beside the test shards. A PR that changes `go.sum` starts cold once.
 
 ## 6. Check that it blocks
 

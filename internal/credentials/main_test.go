@@ -13,6 +13,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -35,6 +36,7 @@ func newFixture(t *testing.T) *fixture {
 	ctx := t.Context()
 	clk := clock.NewFake(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
 	dbPath := filepath.Join(t.TempDir(), storage.DBFileName)
+	migrateddb.Write(t, dbPath)
 	db, err := storage.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -44,9 +46,6 @@ func newFixture(t *testing.T) *fixture {
 			t.Errorf("close the database: %v", closeErr)
 		}
 	})
-	if err = storage.Migrate(ctx, db, clk); err != nil {
-		t.Fatal(err)
-	}
 	store := vault.NewSQLKeyringStore(db)
 	cheapvault.Save(t, store)
 	v, err := vault.NewService(ctx, store, ids.NewSequence("inc-"))

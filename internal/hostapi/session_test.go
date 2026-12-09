@@ -32,6 +32,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/host/v1/hostv1connect"
 	sessiontoolsv1 "github.com/syurodev/fugue/pkg/pb/fugue/sessiontools/v1"
@@ -300,28 +301,6 @@ func TestTestOnlyToolIsRefusedByTheNormalHost(t *testing.T) {
 	assertConnectCode(t, err, connect.CodeNotFound, errcode.NotFound)
 }
 
-// lockedBuffer collects the host's log from every goroutine.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	n, err := b.buf.Write(p)
-	if err != nil {
-		return n, fmt.Errorf("buffer the log: %w", err)
-	}
-	return n, nil
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 func filesContaining(t *testing.T, needle string, dirs ...string) []string {
 	t.Helper()
 	var hits []string
@@ -349,7 +328,7 @@ func filesContaining(t *testing.T, needle string, dirs ...string) []string {
 
 func TestSessionTokenIsRevokedOnCloseAndNeverLeaks(t *testing.T) {
 	t.Parallel()
-	logs := &lockedBuffer{}
+	logs := &testutil.SyncBuffer{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(redact.NewJSONHandler(logs, slog.LevelDebug)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
@@ -424,19 +403,48 @@ func (v *vendorHost) assertTokenOnlyInTheEnvironment(t *testing.T, sessionID, ro
 	}
 }
 
+// fugueBuild builds the fugue binary once per test binary into a directory
+// TestMain removes; each of the tests that start the bridge used to link its
+// own copy, which under the race detector and a busy runner took longer than
+// the test (FUG-236).
+var fugueBuild = sync.OnceValues(func() (string, error) {
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		return "", fmt.Errorf("find the go tool: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "fugue-hostapi-bin-")
+	if err != nil {
+		return "", fmt.Errorf("create the binary directory: %w", err)
+	}
+	var out bytes.Buffer
+	cmd := &exec.Cmd{Path: goTool, Args: []string{"go", "build", "-o", filepath.Join(dir, "fugue"), "github.com/syurodev/fugue/cmd/fugue"}, Stdout: &out, Stderr: &out}
+	if runErr := cmd.Run(); runErr != nil {
+		return dir, fmt.Errorf("build fugue: %w\n%s", runErr, out.String())
+	}
+	return dir, nil
+})
+
+// buildFugue returns the shared fugue binary; a failed build fails the test.
 func buildFugue(t *testing.T) string {
 	t.Helper()
-	goTool, err := exec.LookPath("go")
+	dir, err := fugueBuild()
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(t.TempDir(), "fugue")
-	var out bytes.Buffer
-	cmd := &exec.Cmd{Path: goTool, Args: []string{"go", "build", "-o", binary, "github.com/syurodev/fugue/cmd/fugue"}, Stdout: &out, Stderr: &out}
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("build fugue: %v\n%s", err, out.String())
+	return filepath.Join(dir, "fugue")
+}
+
+// removeFugueBuild deletes the shared binary directory after the last test.
+func removeFugueBuild() {
+	dir, buildErr := fugueBuild()
+	if dir == "" {
+		// Nothing was made; the test that asked for the build reported buildErr.
+		_ = buildErr
+		return
 	}
-	return binary
+	if err := os.RemoveAll(dir); err != nil {
+		return
+	}
 }
 
 type mcpReply struct {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 )
 
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
@@ -57,15 +58,7 @@ func TestRecoveryDetachesSessionsAndMarksOpenTurnsUnknown(t *testing.T) {
 func testStore(t *testing.T) (*Store, *sql.DB) {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC))
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { requireNoError(t, db.Close()) })
-	err = storage.Migrate(t.Context(), db, clk)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openMigratedDB(t)
 	s, err := New(t.Context(), db, nil, clk, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -87,3 +80,20 @@ const (
 )
 
 const testResumeHandle = "resume"
+
+// openMigratedDB opens a fresh database that already holds the migrated schema
+// (a copy of the per-binary template, see internal/testutil/migrateddb) and
+// closes it when the test ends.
+func openMigratedDB(tb testing.TB) *sql.DB {
+	tb.Helper()
+	db, err := storage.Open(tb.Context(), migrateddb.Write(tb, filepath.Join(tb.TempDir(), "test.db")))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() {
+		if closeErr := db.Close(); closeErr != nil {
+			tb.Error(closeErr)
+		}
+	})
+	return db
+}

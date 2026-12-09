@@ -99,6 +99,7 @@ Every rule below is machine-enforced; the full list and thresholds are in
 | What to do next, status, open questions | [Fugue team in Linear](https://linear.app/fugue) (`FUG-*`) |
 | Release verification evidence | `docs/verification.md` |
 | Every quality rule, threshold and how it is enforced | `docs/quality-gates.md` |
+| Writing tests: concurrency, fakes, budgets, KDF cost, shared logs (read before writing or changing a test) | `docs/testing.md` |
 | Package layout and layering | `docs/adr/0001-package-layout.md` (after F0.2) |
 | Third-party modules | `docs/dependencies.md` |
 | Porting rules and provenance | `docs/ports.md` |

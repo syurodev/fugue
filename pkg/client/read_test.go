@@ -2,10 +2,13 @@ package client_test
 
 import (
 	"bufio"
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -17,18 +20,47 @@ import (
 // answers; the tests block on it instead of polling a clock.
 const servingLine = "fugue host serving at "
 
-// buildFugue builds the fugue binary into t.TempDir(); a failed build is
-// fatal for the calling test.
-func buildFugue(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	cmd := exec.CommandContext(t.Context(), "go", "install", "./cmd/fugue")
+// fugueBuild builds the fugue binary once per test binary, into a directory
+// TestMain removes: every real-host test used to link its own copy, which under
+// the race detector and a busy runner took longer than the test itself
+// (FUG-236).
+var fugueBuild = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "fugue-client-bin-")
+	if err != nil {
+		return "", fmt.Errorf("create the binary directory: %w", err)
+	}
+	cmd := exec.CommandContext(context.Background(), "go", "install", "./cmd/fugue")
 	cmd.Dir = filepath.Join("..", "..")
 	cmd.Env = append(os.Environ(), "GOBIN="+dir)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build fugue: %v: %s", err, out)
+	if out, runErr := cmd.CombinedOutput(); runErr != nil {
+		return dir, fmt.Errorf("build fugue: %w: %s", runErr, out)
+	}
+	return dir, nil
+})
+
+// buildFugue returns the shared fugue binary; a failed build is fatal for the
+// calling test.
+func buildFugue(t *testing.T) string {
+	t.Helper()
+	dir, err := fugueBuild()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return filepath.Join(dir, "fugue")
+}
+
+// removeFugueBuild deletes the shared binary directory after the last test.
+func removeFugueBuild() {
+	dir, buildErr := fugueBuild()
+	if dir == "" {
+		// Nothing was built, or the directory could not be made; the test that
+		// asked for the build reported buildErr.
+		_ = buildErr
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return
+	}
 }
 
 // startRealHost runs `fugue serve` on a fresh data directory with short

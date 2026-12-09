@@ -11,6 +11,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 const (
@@ -21,7 +22,7 @@ const (
 func TestExportRefusesPlantedSecretInEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	var logBuf bytes.Buffer
+	var logBuf testutil.SyncBuffer
 	logger := slog.New(redact.NewTextHandler(&logBuf, slog.LevelDebug))
 	env := newTestEnv(t, Config{Logger: logger})
 

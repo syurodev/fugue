@@ -2,31 +2,31 @@ package vault
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/crypto"
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/testutil/migrateddb"
 )
 
-func openMigratedDB(t *testing.T, dbPath string, clk clock.Clock) *sql.DB {
+// openMigratedDB opens the database at dbPath, which holds the migrated schema:
+// a path with no file yet gets the migrated template, a reopened one keeps its
+// own file.
+func openMigratedDB(t *testing.T, dbPath string) *sql.DB {
 	t.Helper()
+	if _, statErr := os.Stat(dbPath); statErr != nil {
+		migrateddb.Write(t, dbPath)
+	}
 	db, err := storage.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
-	}
-	if migErr := storage.Migrate(t.Context(), db, clk); migErr != nil {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("Close after Migrate failure: %v", closeErr)
-		}
-		t.Fatalf("Migrate: %v", migErr)
 	}
 	return db
 }
@@ -35,9 +35,7 @@ func TestSQLKeyringStorePersistsAcrossReopen(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	dbPath := filepath.Join(t.TempDir(), storage.DBFileName)
-	clk := clock.NewFake(time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC))
-
-	db := openMigratedDB(t, dbPath, clk)
+	db := openMigratedDB(t, dbPath)
 	store := NewSQLKeyringStore(db)
 	exists, err := store.Exists(ctx)
 	if err != nil || exists {
@@ -59,7 +57,7 @@ func TestSQLKeyringStorePersistsAcrossReopen(t *testing.T) {
 	}
 
 	// Reopen fugue.db and verify the persisted keyring unlocks a fresh Service.
-	db2 := openMigratedDB(t, dbPath, clk)
+	db2 := openMigratedDB(t, dbPath)
 	t.Cleanup(func() {
 		if closeErr := db2.Close(); closeErr != nil {
 			t.Errorf("Close second handle: %v", closeErr)
@@ -112,9 +110,7 @@ func TestSQLKeyringStoreErrorsOnCorruptAndClosedDatabase(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	dbPath := filepath.Join(t.TempDir(), storage.DBFileName)
-	clk := clock.NewFake(time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC))
-
-	db := openMigratedDB(t, dbPath, clk)
+	db := openMigratedDB(t, dbPath)
 	if _, execErr := db.ExecContext(ctx, "INSERT INTO vault_meta (id, data) VALUES ('keyring', 'not-json')"); execErr != nil {
 		t.Fatalf("insert corrupt keyring: %v", execErr)
 	}

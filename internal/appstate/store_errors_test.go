@@ -7,26 +7,17 @@ package appstate
 // own.
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/storage"
 )
 
 // newCorruptibleFixture opens a migrated database and hands the handle back,
 // so a test can close it or corrupt a row and watch the typed failure.
 func newCorruptibleFixture(t *testing.T) (*Store, func()) {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open storage: %v", err)
-	}
-	if migErr := storage.Migrate(t.Context(), db, clock.NewFake(testNow())); migErr != nil {
-		t.Fatalf("migrate storage: %v", migErr)
-	}
+	db := openMigratedDB(t)
 	return NewStore(db), func() {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Errorf("close the store database: %v", closeErr)
