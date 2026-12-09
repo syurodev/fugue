@@ -18,6 +18,7 @@ import type {
   VendorModelsVM,
   VendorProbeVM,
   VendorSessionVM,
+  WorkspaceDirEntryVM,
   WorkspaceSummaryVM,
   WorkspaceVM,
 } from "./composerTypes";
@@ -60,6 +61,19 @@ export function useWorkspace(id: string): Read<WorkspaceVM | undefined> {
   const data = useHostData();
   const q = useQuery({ queryKey: queryKeys.workspace(id), queryFn: () => data.composer.getWorkspace(id), enabled: id !== "", staleTime: 30_000 });
   return { data: q.data, isLoading: id !== "" && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/** Lists entries in one directory of a workspace root; disabled unless `enabled` and both ids are non-empty. */
+export function useWorkspaceDir(workspaceId: string, rootName: string, path: string, enabled: boolean): Read<readonly WorkspaceDirEntryVM[]> {
+  const data = useHostData();
+  const active = enabled && workspaceId !== "" && rootName !== "";
+  const q = useQuery({
+    queryKey: queryKeys.workspaceDir(workspaceId, rootName, path),
+    queryFn: () => data.composer.listWorkspaceDir(workspaceId, rootName, path),
+    enabled: active,
+    staleTime: 15_000,
+  });
+  return { data: q.data, isLoading: active && q.isPending, error: q.error, refetch: () => void q.refetch() };
 }
 
 /**

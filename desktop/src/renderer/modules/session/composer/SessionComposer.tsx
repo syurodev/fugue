@@ -34,10 +34,12 @@ import { permissionChip, permissionOptions, recentModels, type VendorMenuInput }
 import { McpStatusChip } from "./McpStatusChip";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
+import { mentionToken } from "./mentionMenuModel";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
 import { QueuedPromptsBar } from "./QueuedPromptsBar";
 import { canEnqueue, enqueuePrompt, type QueuedPrompt, removeQueuedPrompt, streamingSubmitMode } from "./steerQueueModel";
 import { useComposerAttachments } from "./useComposerAttachments";
+import { useMentionMenu } from "./useMentionMenu";
 import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
 
@@ -91,6 +93,16 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
     token !== undefined,
   );
   const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands, draft: false, disabled: closed });
+  const mToken = mentionToken(text, promptCaret.caret);
+  const mention = useMentionMenu({
+    text,
+    token: mToken,
+    placeCaret: promptCaret.place,
+    setText,
+    workspaceId: session?.workspaceId ?? "",
+    rootName: session?.rootName ?? "",
+    disabled: closed,
+  });
   const att = useComposerAttachments({ storageKey: sessionId, capability });
   const [queued, setQueued] = useQueuedPrompts(sessionId);
   const [queueError, setQueueError] = useState<string | undefined>();
@@ -231,13 +243,18 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
           />
         </>
       }
-      menuSlot={slash.menuSlot}
-      textAria={slash.textAria}
-      onComposingChange={slash.onComposingChange}
+      menuSlot={slash.menuSlot ?? mention.menuSlot}
+      textAria={slash.open ? slash.textAria : mention.textAria}
+      onComposingChange={(composing) => {
+        slash.onComposingChange(composing);
+        mention.onComposingChange(composing);
+      }}
       onCaretChange={promptCaret.onCaretChange}
       textareaRef={promptCaret.textareaRef}
       onTextKeyDown={(event) => {
         slash.onTextKeyDown(event);
+        if (event.defaultPrevented) return;
+        mention.onTextKeyDown(event);
         if (event.defaultPrevented) return;
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
         const step = stepHistory(prompts, history, event.key, event.currentTarget.value, event.nativeEvent.isComposing);
