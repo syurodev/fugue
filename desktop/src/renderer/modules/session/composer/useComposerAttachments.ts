@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerAttachment } from "../../../../kit";
 import type { PromptAttachmentInput } from "../../../data";
 import { useDraftAttachments } from "../viewStore";
@@ -10,6 +10,8 @@ import {
   readFilesAsAttachments,
   revokeAttachmentPreviews,
   toPromptAttachments,
+  validateAttachmentAddition,
+  validateAttachmentsForCapability,
 } from "./attachmentModel";
 
 export interface UseComposerAttachmentsInput {
@@ -26,12 +28,11 @@ export interface ComposerAttachmentsController {
   readonly addFiles: (files: readonly File[]) => Promise<void>;
   readonly removeAttachment: (id: string) => void;
   readonly clearAttachments: () => void;
-  readonly clearError: () => void;
   readonly toPayload: () => readonly PromptAttachmentInput[];
 }
 
 export function useComposerAttachments({ storageKey, capability }: UseComposerAttachmentsInput): ComposerAttachmentsController {
-  const [stored, setStored] = useDraftAttachments(storageKey ?? "");
+  const [stored, setStored] = useDraftAttachments(storageKey);
   const [local, setLocal] = useState<readonly DraftAttachment[]>([]);
   const attachments = storageKey !== undefined ? stored : local;
   const setAttachments = storageKey !== undefined ? setStored : setLocal;
@@ -40,13 +41,33 @@ export function useComposerAttachments({ storageKey, capability }: UseComposerAt
   attachmentsRef.current = attachments;
   const [error, setError] = useState<string | undefined>();
 
+  // Local (non-persisted) drafts own their preview object URLs for this component's lifetime.
+  useEffect(() => {
+    if (storageKey !== undefined) return;
+    return () => revokeAttachmentPreviews(attachmentsRef.current);
+  }, [storageKey]);
+
   const addFiles = useCallback(
     async (files: readonly File[]) => {
       if (files.length === 0) return;
       const result = await readFilesAsAttachments(files, attachmentsRef.current, capability);
-      setError(result.error ?? undefined);
-      if (result.added.length > 0) {
-        setAttachments([...attachmentsRef.current, ...result.added]);
+      let nextError = result.error;
+      const accepted: DraftAttachment[] = [];
+      const rejected: DraftAttachment[] = [];
+      // Re-validate against latest attachmentsRef.current in case concurrent addFiles calls raced.
+      for (const item of result.added) {
+        const err = validateAttachmentAddition([...attachmentsRef.current, ...accepted], item, capability);
+        if (err !== null) {
+          if (nextError === null) nextError = err;
+          rejected.push(item);
+        } else {
+          accepted.push(item);
+        }
+      }
+      if (rejected.length > 0) revokeAttachmentPreviews(rejected);
+      setError(nextError ?? undefined);
+      if (accepted.length > 0) {
+        setAttachments([...attachmentsRef.current, ...accepted]);
       }
     },
     [capability, setAttachments],
@@ -79,18 +100,18 @@ export function useComposerAttachments({ storageKey, capability }: UseComposerAt
     [attachments],
   );
 
+  const capabilityError = useMemo(() => validateAttachmentsForCapability(attachments, capability) ?? undefined, [attachments, capability]);
   const accept = useMemo(() => acceptAttribute(capability), [capability]);
   const toPayload = useCallback(() => toPromptAttachments(attachmentsRef.current), []);
 
   return {
     attachments,
     chipItems,
-    error,
+    error: error ?? capabilityError,
     accept,
     addFiles,
     removeAttachment,
     clearAttachments,
-    clearError: () => setError(undefined),
     toPayload,
   };
 }

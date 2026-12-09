@@ -58,6 +58,21 @@ export function isSubmitKey(event: { key: string; shiftKey: boolean; keyCode: nu
   return event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229;
 }
 
+export function extractClipboardFiles(data: Pick<DataTransfer, "items"> | null | undefined): File[] {
+  if (!data?.items) return [];
+  const files: File[] = [];
+  for (const item of Array.from(data.items)) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (file) files.push(file);
+  }
+  return files;
+}
+
+export function hasDraggedFiles(data: Pick<DataTransfer, "types"> | null | undefined): boolean {
+  return Array.from(data?.types ?? []).includes("Files");
+}
+
 /**
  * The Prompt Input recipe on the shadcn input group: a form holding an input group, whose textarea grows to a
  * limit and then scrolls. The block-start addon is the attachments row, the block-end addon holds the attach
@@ -115,14 +130,7 @@ export function PromptComposer({
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!onFilesAdded || disabled) return;
-    const items = event.clipboardData?.items;
-    if (!items) return;
-    const files: File[] = [];
-    for (const item of Array.from(items)) {
-      if (item.kind !== "file") continue;
-      const file = item.getAsFile();
-      if (file) files.push(file);
-    }
+    const files = extractClipboardFiles(event.clipboardData);
     if (files.length === 0) return;
     if (event.clipboardData.getData("text/plain") === "") {
       event.preventDefault();
@@ -130,17 +138,15 @@ export function PromptComposer({
     onFilesAdded(files);
   };
 
-  const hasDraggedFiles = (event: DragEvent<HTMLFieldSetElement>): boolean => Array.from(event.dataTransfer?.types ?? []).includes("Files");
-
   const handleDragEnter = (event: DragEvent<HTMLFieldSetElement>) => {
-    if (!onFilesAdded || disabled || !hasDraggedFiles(event)) return;
+    if (!onFilesAdded || disabled || !hasDraggedFiles(event.dataTransfer)) return;
     event.preventDefault();
     dragDepthRef.current += 1;
     setDragging(true);
   };
 
   const handleDragOver = (event: DragEvent<HTMLFieldSetElement>) => {
-    if (!onFilesAdded || disabled || !hasDraggedFiles(event)) return;
+    if (!onFilesAdded || disabled || !hasDraggedFiles(event.dataTransfer)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   };

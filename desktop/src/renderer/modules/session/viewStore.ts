@@ -3,6 +3,7 @@
 // written to the live store. A choice the user made always wins over the
 // automatic one (a running group opens by itself, a finished one closes).
 
+import { useCallback } from "react";
 import { create } from "zustand";
 import type { DraftAttachment } from "./composer/attachmentModel";
 
@@ -54,17 +55,24 @@ export const useViewStore = create<ViewState>()((set) => ({
 const EMPTY_ATTACHMENTS: readonly DraftAttachment[] = [];
 
 /** The unsent attachments of one session's composer, kept while the slot shows something else and comes back. */
-export function useDraftAttachments(key: string): [readonly DraftAttachment[], (attachments: readonly DraftAttachment[]) => void] {
-  const attachments = useViewStore((s) => s.draftAttachments[key] ?? EMPTY_ATTACHMENTS);
+export function useDraftAttachments(key?: string): [readonly DraftAttachment[], (attachments: readonly DraftAttachment[]) => void] {
+  const attachments = useViewStore((s) => (key !== undefined ? (s.draftAttachments[key] ?? EMPTY_ATTACHMENTS) : EMPTY_ATTACHMENTS));
   const setDraftAttachments = useViewStore((s) => s.setDraftAttachments);
-  return [attachments, (next) => setDraftAttachments(key, next)];
+  const update = useCallback(
+    (next: readonly DraftAttachment[]) => {
+      if (key !== undefined) setDraftAttachments(key, next);
+    },
+    [key, setDraftAttachments],
+  );
+  return [attachments, update];
 }
 
 /** The unsent text of one session's composer, kept while the slot shows something else and comes back. */
 export function useDraftText(key: string): [string, (text: string) => void] {
   const text = useViewStore((s) => s.drafts[key] ?? "");
   const setDraft = useViewStore((s) => s.setDraft);
-  return [text, (next) => setDraft(key, next)];
+  const update = useCallback((next: string) => setDraft(key, next), [key, setDraft]);
+  return [text, update];
 }
 
 /** The user's choice for a row, or `automatic` while there is none, and the setter. */

@@ -4,12 +4,15 @@ import {
   classifyAttachment,
   formatAttachmentSize,
   MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENT_NAME_LEN,
   MAX_ATTACHMENT_TOTAL_BYTES,
   MAX_ATTACHMENTS,
   MAX_INLINE_TEXT_BYTES,
   normalizeMediaType,
   readFilesAsAttachments,
+  sanitizeAttachmentName,
   validateAttachmentAddition,
+  validateAttachmentsForCapability,
 } from "./attachmentModel";
 
 describe("attachmentModel", () => {
@@ -68,5 +71,30 @@ describe("attachmentModel", () => {
     expect(res.added[0]?.name).toBe("hello.ts");
     expect(res.added[0]?.mediaType).toBe("text/plain");
     expect(res.error).toContain("empty");
+  });
+
+  it("sanitizes filenames against path traversal, control chars, bidi overrides, and length", () => {
+    expect(sanitizeAttachmentName("../../etc/passwd")).toBe("passwd");
+    expect(sanitizeAttachmentName("C:\\temp\\evil\u202egnp.exe")).toBe("evilgnp.exe");
+    expect(sanitizeAttachmentName("a\x00b\x1fc")).toBe("abc");
+    expect(sanitizeAttachmentName("\u202e\n")).toBe("attachment");
+    expect(sanitizeAttachmentName("x".repeat(150))).toHaveLength(MAX_ATTACHMENT_NAME_LEN);
+  });
+
+  it("rejects invalid UTF-8 and NUL-byte files disguised as text", async () => {
+    const nulFile = new File([new Uint8Array([0x61, 0x00, 0x62])], "fake.txt", { type: "text/plain" });
+    const badUtf8 = new File([new Uint8Array([0xff, 0xfe, 0xfd])], "bad.ts", { type: "" });
+    const res = await readFilesAsAttachments([nulFile, badUtf8], [], { imageInput: true, fileInput: true });
+    expect(res.added).toHaveLength(0);
+    expect(res.error).toContain("not valid UTF-8 text");
+  });
+
+  it("flags existing attachments incompatible with a newly chosen vendor capability", () => {
+    const existing = [
+      { name: "note.txt", mediaType: "text/plain" },
+      { name: "shot.png", mediaType: "image/png" },
+    ];
+    expect(validateAttachmentsForCapability(existing, { imageInput: true, fileInput: false })).toBeNull();
+    expect(validateAttachmentsForCapability(existing, { imageInput: false, fileInput: true })).toContain("shot.png");
   });
 });

@@ -5,6 +5,7 @@ export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_ATTACHMENT_TOTAL_BYTES = 25 * 1024 * 1024;
 export const MAX_INLINE_TEXT_BYTES = 512 * 1024;
+export const MAX_ATTACHMENT_NAME_LEN = 100;
 
 export interface AttachmentCapability {
   readonly imageInput: boolean;
@@ -76,6 +77,36 @@ function extensionOf(name: string): string {
   return name.slice(dot + 1).toLowerCase();
 }
 
+const BIDI_CONTROLS: ReadonlySet<number> = new Set([0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]);
+
+/** Strips path prefixes, ASCII control characters, and Unicode bidi overrides, bounded to 100 code points. */
+export function sanitizeAttachmentName(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() ?? "";
+  const safe = Array.from(base)
+    .filter((ch) => {
+      const cp = ch.codePointAt(0);
+      if (cp === undefined) return false;
+      if (cp < 0x20 || cp === 0x7f) return false;
+      return !BIDI_CONTROLS.has(cp);
+    })
+    .slice(0, MAX_ATTACHMENT_NAME_LEN)
+    .join("")
+    .trim();
+  return safe || "attachment";
+}
+
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+
+export function isValidUtf8Text(bytes: Uint8Array): boolean {
+  if (bytes.includes(0)) return false;
+  try {
+    UTF8_DECODER.decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeMediaType(fileName: string, rawType: string): string {
   const mt = rawType.split(";")[0]?.trim().toLowerCase() ?? "";
   if (IMAGE_TYPES.has(mt) || mt === "application/pdf" || mt.startsWith("text/")) return mt;
@@ -143,6 +174,22 @@ export function validateAttachmentAddition(
   return null;
 }
 
+export function validateAttachmentsForCapability(
+  attachments: readonly Pick<DraftAttachment, "name" | "mediaType">[],
+  capability: AttachmentCapability,
+): string | null {
+  for (const item of attachments) {
+    const kind = classifyAttachment(item.mediaType);
+    if (kind === "image" && !capability.imageInput) {
+      return `This vendor does not support image attachment "${item.name}".`;
+    }
+    if (kind === "pdf" && !capability.fileInput) {
+      return `This vendor does not support PDF attachment "${item.name}".`;
+    }
+  }
+  return null;
+}
+
 export async function readFilesAsAttachments(
   files: readonly File[],
   existing: readonly DraftAttachment[],
@@ -151,17 +198,22 @@ export async function readFilesAsAttachments(
   const added: DraftAttachment[] = [];
   let firstError: string | null = null;
   for (const file of files) {
-    const mediaType = normalizeMediaType(file.name, file.type);
-    const err = validateAttachmentAddition([...existing, ...added], { name: file.name, mediaType, size: file.size }, capability);
+    const safeName = sanitizeAttachmentName(file.name);
+    const mediaType = normalizeMediaType(safeName, file.type);
+    const err = validateAttachmentAddition([...existing, ...added], { name: safeName, mediaType, size: file.size }, capability);
     if (err !== null) {
       if (firstError === null) firstError = err;
       continue;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (classifyAttachment(mediaType) === "text" && !isValidUtf8Text(bytes)) {
+      if (firstError === null) firstError = `"${safeName}" is not valid UTF-8 text.`;
+      continue;
+    }
     const previewUrl = classifyAttachment(mediaType) === "image" && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : undefined;
     added.push({
       id: crypto.randomUUID(),
-      name: file.name || "attachment",
+      name: safeName,
       mediaType,
       size: bytes.byteLength,
       data: bytes,
