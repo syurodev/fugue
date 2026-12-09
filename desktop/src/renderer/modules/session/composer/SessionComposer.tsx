@@ -41,6 +41,7 @@ import { canEnqueue, enqueuePrompt, type QueuedPrompt, removeQueuedPrompt, strea
 import { useComposerAttachments } from "./useComposerAttachments";
 import { useMentionMenu } from "./useMentionMenu";
 import { usePromptCaret } from "./usePromptCaret";
+import { usePromptLibrary } from "./usePromptLibrary";
 import { useSlashMenu } from "./useSlashMenu";
 
 const STREAMING_STATES: ReadonlySet<string> = new Set(["running", "awaiting_approval"]);
@@ -102,6 +103,16 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
     workspaceId: session?.workspaceId ?? "",
     rootName: session?.rootName ?? "",
     disabled: closed,
+  });
+  const library = usePromptLibrary({
+    prompts,
+    currentText: text,
+    disabled: closed,
+    onPick: (picked) => {
+      setText(picked);
+      promptCaret.place(picked.length);
+    },
+    onCloseFocus: () => promptCaret.place(text.length),
   });
   const att = useComposerAttachments({ storageKey: sessionId, capability });
   const [queued, setQueued] = useQueuedPrompts(sessionId);
@@ -244,8 +255,8 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
           />
         </>
       }
-      menuSlot={slash.menuSlot ?? mention.menuSlot}
-      textAria={slash.open ? slash.textAria : mention.textAria}
+      menuSlot={library.open ? library.panel : (slash.menuSlot ?? mention.menuSlot)}
+      textAria={library.open ? {} : slash.open ? slash.textAria : mention.textAria}
       onComposingChange={(composing) => {
         slash.onComposingChange(composing);
         mention.onComposingChange(composing);
@@ -253,6 +264,8 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       onCaretChange={promptCaret.onCaretChange}
       textareaRef={promptCaret.textareaRef}
       onTextKeyDown={(event) => {
+        library.onTextKeyDown(event);
+        if (event.defaultPrevented) return;
         slash.onTextKeyDown(event);
         if (event.defaultPrevented) return;
         mention.onTextKeyDown(event);
