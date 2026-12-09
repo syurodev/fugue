@@ -62,3 +62,16 @@ not json
 		t.Error("a missing log must fail")
 	}
 }
+
+func TestSlowtestsReportsBothBudgetsWhenWithinLimit(t *testing.T) {
+	t.Parallel()
+	e2eOK := `{"Action":"pass","Package":"x/cmd/fugue","Test":"TestE2E","Elapsed":14}
+`
+	e2eOKPath := filepath.Join(t.TempDir(), "e2e-ok.json")
+	if err := os.WriteFile(e2eOKPath, []byte(e2eOK), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if okOut, okErr := execute(t, slowtestsCommand, jsonFlag, e2eOKPath, "-max", "1s", "-e2e-pkg", "cmd/fugue", "-e2e-max", "15s"); okErr != nil || okOut != "no test ran longer than 1s (15s for cmd/fugue)\n" {
+		t.Errorf("two-budget within limit: out %q, err %v", okOut, okErr)
+	}
+}

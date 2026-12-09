@@ -208,7 +208,15 @@ func TestCoverageJobTakesItsOwnProfileWithoutRace(t *testing.T) {
 func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
-	for _, want := range []string{"id: selftests", "selftests: ${{ steps.selftests.outputs.run }}", "SELFTESTS: ${{ needs.changes.outputs.selftests }}", "quality/|tools/|cmd/fuguegate/|proto/"} {
+	for _, want := range []string{
+		"id: selftests",
+		"selftests: ${{ steps.selftests.outputs.run }}",
+		"SELFTESTS: ${{ needs.changes.outputs.selftests }}",
+		"quality/|tools/|cmd/fuguegate/|proto/",
+		`desktop/bunfig\.toml$`,
+		`desktop/package\.json$`,
+		`\.githooks/commit-msg$`,
+	} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("pr.yml lacks %q", want)
 		}

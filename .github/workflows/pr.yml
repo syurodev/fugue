@@ -41,8 +41,9 @@ jobs:
         run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       # The self-tests of quality/ and cmd/fuguegate (proto breaking, linter
-      # fixtures, formatters, the fuzz gate) take minutes and read only the
-      # gate definitions, so a PR runs them when one of those inputs changes.
+      # fixtures, formatters, the fuzz gate) take minutes and read the gate
+      # definitions plus checked desktop/hook config files, so a PR runs them
+      # when one of those inputs changes.
       # The decision is this explicit path match and never a skipped test: a
       # diff that cannot be read runs them, and main (main.yml), the release
       # tag (build.yml) and the nightly run them on every run.
@@ -51,7 +52,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$)'
+          inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$|desktop/bunfig\.toml$|desktop/package\.json$|\.githooks/commit-msg$)'
           if ! files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "::notice::self-tests of quality/ and cmd/fuguegate run: the diff could not be read"

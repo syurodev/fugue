@@ -73,6 +73,9 @@ func runSlowTests(args []string, stdout io.Writer) error {
 	if len(slow) > 0 {
 		return fmt.Errorf("%w: %d", ErrSlowTests, len(slow))
 	}
+	if *e2ePkg != "" {
+		return say(stdout, "no test ran longer than %s (%s for %s)", *budget, *e2eBudget, *e2ePkg)
+	}
 	return say(stdout, "no test ran longer than %s", *budget)
 }
 
