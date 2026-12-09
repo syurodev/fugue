@@ -18,6 +18,7 @@ import { FileBadge } from "../../../../markdown";
 import { useOpenState } from "../../viewStore";
 import { inspectRow, type RowSpec, type RowVerb, resultText } from "../rowSpec";
 import { useSessionContext } from "../SessionContext";
+import { subagentPhase, subagentStatusLine } from "../subagentModel";
 import { firstReasonLine } from "./outputModel";
 import { hasDetails, ToolDetails } from "./ToolDetails";
 
@@ -90,23 +91,50 @@ function reasonOf(item: TranscriptItemVM): string {
   return firstReasonLine(displayView(item).text);
 }
 
+/** Background and Stop of a running task: beside the title, whether the row is open or closed. */
+function TaskControls({ item, canBackground }: { readonly item: TranscriptItemVM; readonly canBackground: boolean }) {
+  const { sessionId } = useSessionContext();
+  const stopTask = useStopSessionTask(sessionId);
+  const backgroundTask = useBackgroundSessionTask(sessionId);
+  return (
+    <div className="flex shrink-0 items-center gap-xs" data-part="task-controls">
+      {canBackground ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={backgroundTask.isPending}
+          onClick={() => backgroundTask.mutate(item.id)}
+          aria-label="Send task to background"
+        >
+          Background
+        </Button>
+      ) : null}
+      {item.metadata.taskId !== "" ? (
+        <Button size="xs" variant="ghost" disabled={stopTask.isPending} onClick={() => stopTask.mutate(item.metadata.taskId)} aria-label="Stop task">
+          Stop
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** One tool row (v0.10), composed from the Trace recipe: icon, verb and object, the short result, and a chevron when it opens. */
 export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptItemVM; readonly nestedItems?: readonly TranscriptItemVM[] }) {
   const spec = inspectRow(item);
-  const result = resultText(item);
+  const status = subagentStatusLine(item);
+  const result = status ?? resultText(item);
   const failed = item.metadata.status === "failed";
-  const running = result.text === "running…";
+  const running = resultText(item).text === "running…";
   const expandable = hasDetails(item, spec);
   const [open, setOpen] = useOpenState(`tool:${item.id}`, failed);
   const [nestedOpen, setNestedOpen] = useOpenState(`subagent:${item.id}`, running);
-  const { sessionId, openInbox, subagentActivity, backgroundTaskControl } = useSessionContext();
-  const stopTask = useStopSessionTask(sessionId);
-  const backgroundTask = useBackgroundSessionTask(sessionId);
+  const { openInbox, subagentActivity, backgroundTaskControl } = useSessionContext();
   const Icon = ICONS[spec.verb];
   const worker = workerLabel(item.metadata.workerId);
   const reason = failed ? reasonOf(item) : "";
   const liveSubagentCount = spec.verb === "subagent" && subagentActivity?.parentItemId === item.id ? subagentActivity.events : 0;
-  const tallyCount = Math.max(nestedItems.length, liveSubagentCount);
+  // The tally of a subagent that has not ended comes from its own item, so parallel subagents each keep theirs.
+  const tallyCount = Math.max(nestedItems.length, liveSubagentCount, spec.verb === "subagent" ? item.metadata.stepCount : 0);
   const canControlTask = Boolean(backgroundTaskControl) && running && !spec.action;
 
   const line = (
@@ -120,15 +148,31 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
       </TraceTitle>
       <DiffStat added={spec.added} removed={spec.removed} />
       {worker ? <Chip readOnly label={worker.label} title={worker.title} /> : null}
-      {tallyCount > 0 ? (
+      {tallyCount > 0 && status === null ? (
         <Badge variant="neutral" data-part="subagent-tally">
           {tallyCount} {tallyCount === 1 ? "step" : "steps"}
         </Badge>
       ) : null}
       {result.text && !spec.warning ? (
-        <TraceDescription className={cn("text-small", result.danger && "text-status-danger")}>{result.text}</TraceDescription>
+        <TraceDescription className={cn("text-small", result.danger && "text-status-danger")} data-part="row-result">
+          {result.text}
+        </TraceDescription>
       ) : null}
     </TraceLine>
+  );
+
+  // The controls share the title line and sit outside the trigger, so they never toggle the row and an open
+  // card below them keeps the whole row width.
+  const header = (
+    <div className="flex min-h-[var(--row-height)] min-w-0 items-center justify-between gap-sm" data-part="tool-row-header">
+      {expandable ? <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger> : line}
+      {spec.action ? (
+        <Button size="xs" variant="ghost" onClick={openInbox}>
+          {spec.action}
+        </Button>
+      ) : null}
+      {canControlTask ? <TaskControls item={item} canBackground={subagentPhase(item) !== "background"} /> : null}
+    </div>
   );
 
   return (
@@ -138,42 +182,17 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
       data-state={failed ? "failed" : spec.warning ? "waiting" : "ok"}
       className={cn("flex min-w-0 flex-col rounded-md", failed && "bg-danger-soft px-sm py-xs", spec.warning && "bg-tone-warning-bg px-sm py-xs")}
     >
-      <div className="flex min-h-[var(--row-height)] min-w-0 items-center justify-between gap-sm">
-        {expandable ? (
-          <TraceCollapsible open={open} onOpenChange={setOpen} className="min-w-0">
-            <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-            <TraceCollapsibleContent>
-              {reason ? <p className="m-0 mb-xs text-small text-status-danger">{reason}</p> : null}
-              <ToolDetails item={item} spec={spec} />
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
-        ) : (
-          line
-        )}
-        {spec.action ? (
-          <Button size="xs" variant="ghost" onClick={openInbox}>
-            {spec.action}
-          </Button>
-        ) : null}
-        {canControlTask ? (
-          <div className="flex shrink-0 items-center gap-xs" data-part="task-controls">
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={backgroundTask.isPending}
-              onClick={() => backgroundTask.mutate(item.id)}
-              aria-label="Send task to background"
-            >
-              Background
-            </Button>
-            {item.metadata.taskId !== "" ? (
-              <Button size="xs" variant="ghost" disabled={stopTask.isPending} onClick={() => stopTask.mutate(item.metadata.taskId)} aria-label="Stop task">
-                Stop
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      {expandable ? (
+        <TraceCollapsible open={open} onOpenChange={setOpen} className="min-w-0">
+          {header}
+          <TraceCollapsibleContent>
+            {reason ? <p className="m-0 mb-xs text-small text-status-danger">{reason}</p> : null}
+            <ToolDetails item={item} spec={spec} />
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      ) : (
+        header
+      )}
       {nestedItems.length > 0 ? (
         <TraceCollapsible open={nestedOpen} onOpenChange={setNestedOpen} data-part="subagent-nested" className="ml-sm border-l border-border-subtle pl-md">
           <TraceCollapsibleTrigger>

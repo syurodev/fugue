@@ -87,6 +87,9 @@ message TranscriptMetadata {
   // worker_id is the full vendor worker UUID of a tool call raised by a vendor
   // worker (agy swarm). Display metadata only, empty for coordinator calls.
   string worker_id = 41;
+  // background marks a subagent item that runs detached from the lead's turn
+  // (FUG-238); its status stays running until the vendor reports the end.
+  bool background = 42;
 }
 message TranscriptFileSummary {
   string header = 1;

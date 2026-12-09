@@ -32,6 +32,7 @@ import {
   unsupportedNoticeScenario,
   vendorExitScenario,
 } from "./scenarios";
+import { runningCommandScenario, SUBAGENT_STATES, type SubagentState, subagentScenario } from "./subagentScenario";
 import { taskLinksScenario } from "./taskLinksScenario";
 
 declare global {
@@ -41,6 +42,9 @@ declare global {
 }
 
 const noop = () => undefined;
+
+const SUBAGENT_PREFIX = "subagents-";
+const isSubagentScene = (scenario: string): boolean => SUBAGENT_STATES.some((state) => scenario === `${SUBAGENT_PREFIX}${state}`);
 
 export function SessionPreview() {
   const params = new URLSearchParams(window.location.search);
@@ -96,7 +100,11 @@ export function SessionPreview() {
                                                     ? liveTurnScenario("queued", 0)
                                                     : scenario === "live-requesting"
                                                       ? liveTurnScenario("requesting", 1284)
-                                                      : transcriptScenario(),
+                                                      : scenario === "running-command"
+                                                        ? runningCommandScenario()
+                                                        : isSubagentScene(scenario)
+                                                          ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                          : transcriptScenario(),
       ),
     [scenario],
   );

@@ -11,6 +11,7 @@ export function patchSessionActivity(
   thinkingTokens: number,
   subagentParentItemId = "",
   subagentEvents = 0,
+  backgroundAgents = 0,
 ): readonly VendorSessionVM[] | undefined {
   const index = list?.findIndex((s) => s.sessionId === sessionId) ?? -1;
   const held = list?.[index];
@@ -20,9 +21,12 @@ export function patchSessionActivity(
     (held.activity === activity &&
       held.activityThinkingTokens === thinkingTokens &&
       held.subagentParentItemId === subagentParentItemId &&
-      held.subagentEvents === subagentEvents)
+      held.subagentEvents === subagentEvents &&
+      held.backgroundAgents === backgroundAgents)
   ) {
     return list;
   }
-  return list.map((s, i) => (i === index ? { ...s, activity, activityThinkingTokens: thinkingTokens, subagentParentItemId, subagentEvents } : s));
+  return list.map((s, i) =>
+    i === index ? { ...s, activity, activityThinkingTokens: thinkingTokens, subagentParentItemId, subagentEvents, backgroundAgents } : s,
+  );
 }

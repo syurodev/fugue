@@ -1,0 +1,140 @@
+{
+ "session": "session-1",
+ "vendor": "claude",
+ "summary": {
+  "partials": 0,
+  "nested": 0,
+  "notices": 0
+ },
+ "steps": [
+  {
+   "line": 1,
+   "op": "record",
+   "item": {
+    "content": {
+     "description": "slow echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture05",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "pending",
+     "steps": 0,
+     "task": ""
+    },
+    "raw": "uuid-0022",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 2,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0,
+    "BackgroundAgents": 1
+   }
+  },
+  {
+   "line": 2,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "slow echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture05",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "pending",
+     "steps": 0,
+     "task": ""
+    },
+    "raw": "uuid-0022",
+    "revision": 0,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "slow echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture05",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture03"
+    },
+    "raw": "uuid-0022",
+    "revision": 1,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 5,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 5,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "slow echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture05",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture03"
+    },
+    "raw": "uuid-0022",
+    "revision": 1,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "slow echo",
+     "name": "general-purpose",
+     "result": "slow echo"
+    },
+    "id": "toolu_fixture05",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "status": "cancelled",
+     "steps": 0,
+     "task": "agentfixture03"
+    },
+    "raw": "uuid-0022",
+    "revision": 2,
+    "turn": "turn-1"
+   }
+  }
+ ]
+}

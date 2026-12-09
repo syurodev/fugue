@@ -128,6 +128,7 @@ type ItemMetadata struct {
 	ExitCode             *int    `json:"exit_code,omitempty"`
 	DurationMillis       int64   `json:"duration_millis,omitempty"`
 	WorkerID             string  `json:"worker_id,omitempty"`
+	Background           bool    `json:"background,omitempty"`
 	ChangeKind           string  `json:"change_kind,omitempty"`
 	LinesAdded           int64   `json:"lines_added,omitempty"`
 	LinesRemoved         int64   `json:"lines_removed,omitempty"`

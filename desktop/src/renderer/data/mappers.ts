@@ -91,6 +91,7 @@ function metaFromProto(m: TranscriptMetadata | undefined): TranscriptMetaVM {
     filesDeleted: num(m?.filesDeleted ?? 0n),
     filesRenamed: num(m?.filesRenamed ?? 0n),
     overlapped: m?.overlapped ?? false,
+    background: m?.background ?? false,
   };
 }
 

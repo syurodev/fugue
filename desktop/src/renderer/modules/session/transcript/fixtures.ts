@@ -45,6 +45,7 @@ const META: TranscriptMetaVM = {
   filesDeleted: 0,
   filesRenamed: 0,
   overlapped: false,
+  background: false,
 };
 
 const VIEW: TranscriptViewVM = { text: "", truncated: false, cutAt: 0, omittedBytes: 0, title: "", input: "", steps: [], files: [] };

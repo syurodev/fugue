@@ -8,14 +8,32 @@ import { create } from "zustand";
 interface ViewState {
   readonly open: Readonly<Record<string, boolean>>;
   readonly drafts: Readonly<Record<string, string>>;
+  /** The row of an item a control outside the transcript asked to scroll to, per session; `nonce` makes a repeat request count. */
+  readonly jumps: Readonly<Record<string, { readonly itemId: string; readonly nonce: number }>>;
+  readonly jumpSeq: number;
   setOpen(key: string, open: boolean): void;
+  requestJump(sessionId: string, itemId: string): void;
+  consumeJump(sessionId: string, nonce: number): void;
   setDraft(key: string, text: string): void;
 }
 
 export const useViewStore = create<ViewState>()((set) => ({
   open: {},
   drafts: {},
+  jumps: {},
+  jumpSeq: 0,
   setOpen: (key, open) => set((s) => ({ open: { ...s.open, [key]: open } })),
+  requestJump: (sessionId, itemId) =>
+    set((s) => {
+      const nonce = s.jumpSeq + 1;
+      return { jumpSeq: nonce, jumps: { ...s.jumps, [sessionId]: { itemId, nonce } } };
+    }),
+  consumeJump: (sessionId, nonce) =>
+    set((s) => {
+      if (s.jumps[sessionId]?.nonce !== nonce) return s;
+      const { [sessionId]: _gone, ...rest } = s.jumps;
+      return { jumps: rest };
+    }),
   setDraft: (key, text) =>
     set((s) => {
       // An empty draft is no draft: nothing is kept for it.

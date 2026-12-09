@@ -1,0 +1,199 @@
+package claude
+
+// Subagent runs (FUG-238, vendor-runtime §5.1.1). The CLI names its subagent
+// tool Agent (Task in older builds). A background subagent answers its tool
+// call at once with a launch receipt, so the tool result says nothing about
+// the run: its life is reported by system/task_started, task_progress and
+// task_notification frames, matched to the subagent item by tool_use_id.
+// Progress becomes throttled revisions of the item, never one per frame, and
+// the vendor's own text (the launch receipt, the prompt) never reaches it.
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendor"
+)
+
+const (
+	toolTask  = "Task"
+	toolAgent = "Agent"
+
+	// subagentProgressInterval is the least run time, by the vendor's own
+	// duration counter, between two progress revisions of one subagent. The
+	// counter keeps the normalizer free of a clock.
+	subagentProgressInterval = 5 * time.Second
+
+	subagentRunning   = "running"
+	subagentCancelled = "cancelled"
+	subagentUnknown   = "unknown"
+
+	taskStatusCompleted = "completed"
+	taskStatusStopped   = "stopped"
+)
+
+type wireTaskFrame struct {
+	TaskID         string `json:"task_id"`
+	ToolUseID      string `json:"tool_use_id"`
+	IsBackgrounded bool   `json:"is_backgrounded"`
+	Status         string `json:"status"`
+	Summary        string `json:"summary"`
+	LastToolName   string `json:"last_tool_name"`
+	Usage          struct {
+		ToolUses   int   `json:"tool_uses"`
+		DurationMS int64 `json:"duration_ms"`
+	} `json:"usage"`
+}
+
+// subagentRun is what the normalizer keeps of one subagent besides its item.
+type subagentRun struct {
+	background bool
+	done       bool
+	// mark is the vendor duration at the last progress revision; marked is
+	// false until the first one, which is never throttled.
+	mark   time.Duration
+	marked bool
+}
+
+// registerSubagent starts tracking the subagent a tool call launched.
+func (n *Normalizer) registerSubagent(id string, background bool) {
+	if n.subagentRuns == nil {
+		n.subagentRuns = map[string]*subagentRun{}
+	}
+	n.subagentRuns[id] = &subagentRun{background: background}
+}
+
+// backgroundAgents counts the subagents still running detached.
+func (n *Normalizer) backgroundAgents() int {
+	count := 0
+	for _, run := range n.subagentRuns {
+		if run.background && !run.done {
+			count++
+		}
+	}
+	return count
+}
+
+// resetActivity ends the turn's live state; the subagents detached from the
+// turn outlive it and keep their count.
+func (n *Normalizer) resetActivity() {
+	n.activity = vendor.Activity{BackgroundAgents: n.backgroundAgents()}
+}
+
+func subagentStatusDone(status string) bool {
+	switch status {
+	case toolSucceeded, toolFailed, subagentCancelled, subagentUnknown:
+		return true
+	}
+	return false
+}
+
+// openSubagent finds the running subagent a task frame names: its item, its
+// run and its metadata. A frame whose tool_use_id names no subagent (a
+// background shell, a run of an earlier process) or one that already ended
+// changes nothing.
+func (n *Normalizer) openSubagent(toolUseID string) (*transcript.Item, *subagentRun, transcript.SubagentMetadata, bool) {
+	item, run := n.items[toolUseID], n.subagentRuns[toolUseID]
+	if item == nil || run == nil || item.Kind != transcript.Subagent {
+		return nil, nil, transcript.SubagentMetadata{}, false
+	}
+	meta, ok := item.Metadata.(transcript.SubagentMetadata)
+	if !ok || subagentStatusDone(meta.Status) {
+		return nil, nil, transcript.SubagentMetadata{}, false
+	}
+	return item, run, meta, true
+}
+
+// normalizeTaskFrame maps task_started, task_progress and task_notification.
+func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation {
+	var w wireTaskFrame
+	if json.Unmarshal(line, &w) != nil {
+		return n.unsupported(env, "system/"+env.Subtype)
+	}
+	item, run, meta, ok := n.openSubagent(w.ToolUseID)
+	if !ok {
+		return Observation{}
+	}
+	var update Update
+	switch env.Subtype {
+	case "task_started":
+		run.background = run.background || w.IsBackgrounded
+		meta.Status, meta.TaskID, meta.Background = subagentRunning, w.TaskID, run.background
+		update = n.reviseSubagent(item, &meta, nil)
+	case "task_progress":
+		if update, ok = n.progressSubagent(item, run, &meta, &w); !ok {
+			return Observation{}
+		}
+	default:
+		run.done = true
+		meta.Status = taskStatusOf(w.Status)
+		meta.Steps, meta.Duration = w.Usage.ToolUses, durationOf(w.Usage.DurationMS)
+		update = n.reviseSubagent(item, &meta, &w.Summary)
+	}
+	// The live count rides the observation like any other activity change.
+	n.activity.BackgroundAgents = n.backgroundAgents()
+	return Observation{Updates: []Update{update}}
+}
+
+// progressSubagent revises the item with the latest tally unless the last
+// revision is too recent or nothing it shows changed.
+func (n *Normalizer) progressSubagent(item *transcript.Item, run *subagentRun, meta *transcript.SubagentMetadata, w *wireTaskFrame) (Update, bool) {
+	elapsed := durationOf(w.Usage.DurationMS)
+	if run.marked && elapsed-run.mark < subagentProgressInterval {
+		return Update{}, false
+	}
+	if meta.Status == subagentRunning && meta.Steps == w.Usage.ToolUses && meta.Duration == elapsed && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
+		return Update{}, false
+	}
+	run.mark, run.marked = elapsed, true
+	meta.Status, meta.Steps, meta.Duration = subagentRunning, w.Usage.ToolUses, elapsed
+	if w.LastToolName != "" {
+		meta.ToolName = w.LastToolName
+	}
+	return n.reviseSubagent(item, meta, nil), true
+}
+
+// reviseSubagent stores the next revision of a subagent item; result, when
+// given, replaces the final summary.
+func (n *Normalizer) reviseSubagent(item *transcript.Item, meta *transcript.SubagentMetadata, result *string) Update {
+	before := *item
+	next := bumpRevision(item)
+	next.Metadata = *meta
+	if content, ok := next.Content.(transcript.SubagentContent); ok && result != nil {
+		content.Result = *result
+		next.Content = content
+	}
+	*item = next
+	return Update{Before: before, After: next}
+}
+
+func taskStatusOf(status string) string {
+	switch status {
+	case taskStatusCompleted:
+		return toolSucceeded
+	case taskStatusStopped:
+		return subagentCancelled
+	}
+	return toolFailed
+}
+
+func durationOf(millis int64) time.Duration { return time.Duration(millis) * time.Millisecond }
+
+// abandonedSubagents settles the background subagents still running when the
+// process stream ends: they died with the process, so their end is unknown.
+func (n *Normalizer) abandonedSubagents() []Update {
+	var updates []Update
+	for _, id := range slices.Sorted(maps.Keys(n.subagentRuns)) {
+		item, run, meta, ok := n.openSubagent(id)
+		if !ok || !run.background {
+			continue
+		}
+		run.done = true
+		meta.Status = subagentUnknown
+		updates = append(updates, n.reviseSubagent(item, &meta, nil))
+	}
+	return updates
+}

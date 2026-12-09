@@ -233,9 +233,9 @@ export function createHostData({
     interactionsResynced: refreshPending,
     accountsResynced: refreshAccounts,
     vendorSessionsChanged: refreshSessions,
-    vendorSessionActivity: (sessionId: string, activity: string, thinkingTokens: number, subagentParentItemId = "", subagentEvents = 0) =>
+    vendorSessionActivity: (sessionId: string, activity: string, thinkingTokens: number, subagentParentItemId = "", subagentEvents = 0, backgroundAgents = 0) =>
       queryClient.setQueryData<readonly VendorSessionVM[]>(queryKeys.vendorSessions, (old) =>
-        patchSessionActivity(old, sessionId, activity, thinkingTokens, subagentParentItemId, subagentEvents),
+        patchSessionActivity(old, sessionId, activity, thinkingTokens, subagentParentItemId, subagentEvents, backgroundAgents),
       ),
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,

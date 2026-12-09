@@ -61,6 +61,7 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   activityThinkingTokens: 0,
   subagentParentItemId: "",
   subagentEvents: 0,
+  backgroundAgents: 0,
   teamId: "",
   leadSessionId: "",
   roleName: "",

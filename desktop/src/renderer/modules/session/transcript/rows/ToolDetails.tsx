@@ -45,6 +45,9 @@ function Body({ item, spec, text }: { readonly item: TranscriptItemVM; readonly 
       return text ? <EntryList text={text} withLines /> : null;
     case "listed":
       return text ? <EntryList text={text} withLines={false} /> : null;
+    case "subagent":
+      // The subagent's final report; its description is already the row's object.
+      return text ? <OutputBlock code={text} label="result" language="text" /> : null;
     case "fetched":
       return (
         <div className="flex flex-col gap-sm">
@@ -89,7 +92,9 @@ export function ToolDetails({ item, spec }: { readonly item: TranscriptItemVM; r
 
 /** True when the row has something to open. */
 export function hasDetails(item: TranscriptItemVM, spec: RowSpec): boolean {
-  if (spec.warning || spec.verb === "deleted" || spec.verb === "plan" || spec.verb === "subagent") return false;
+  if (spec.warning || spec.verb === "deleted" || spec.verb === "plan") return false;
   const view = displayView(item);
+  // A subagent opens only to its report; the description it was given is the row itself.
+  if (spec.verb === "subagent") return view.text !== "";
   return view.text !== "" || view.input !== "" || spec.command !== "";
 }

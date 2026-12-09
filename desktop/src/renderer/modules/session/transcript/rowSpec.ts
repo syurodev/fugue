@@ -121,7 +121,38 @@ const LABELS: Readonly<Record<RowVerb, string>> = {
   called: "Called",
 };
 
-const withVerb = (verb: RowVerb, extra: Partial<RowSpec>): RowSpec => ({ ...BASE, verb, label: LABELS[verb], ...extra });
+/** The label of a verb that has a running form: "Running" until the command ends, then "Ran". The others read the same either way. */
+const RUNNING_LABELS: Readonly<Partial<Record<RowVerb, string>>> = {
+  read: "Reading",
+  searched: "Searching",
+  listed: "Listing",
+  ran: "Running",
+  fetched: "Fetching",
+  web: "Searching the web",
+  subagent: "Running subagent",
+};
+
+const withVerb = (verb: RowVerb, extra: Partial<RowSpec>, running = false): RowSpec => ({
+  ...BASE,
+  verb,
+  label: (running ? RUNNING_LABELS[verb] : undefined) ?? LABELS[verb],
+  ...extra,
+});
+
+/** Still working: streaming, running, pending or waiting. The row label, the group header and the controls all read this one test. */
+export function isRunning(item: TranscriptItemVM): boolean {
+  const s = item.metadata.status;
+  return item.streaming !== undefined || s === "running" || s === "pending" || s === "waiting";
+}
+
+/**
+ * A command as a row title: lines joined by a `\` continuation read as one, and only the first of the
+ * remaining lines is kept, with its whitespace collapsed. The full command stays in the shell card.
+ */
+export function commandTitle(command: string): string {
+  const joined = command.replace(/\\\r?\n\s*/g, " ");
+  return (joined.split(/\r?\n/)[0] ?? "").replace(/\s+/g, " ").trim();
+}
 
 /** A tool call that waits for the user: the host marks it with a request kind or a waiting status. */
 export function isWaiting(item: TranscriptItemVM): boolean {
@@ -130,6 +161,8 @@ export function isWaiting(item: TranscriptItemVM): boolean {
 
 export function inspectRow(item: TranscriptItemVM): RowSpec {
   if (isHookNotice(item)) return withVerb("hook", { query: summarizeHook(item).name });
+  const running = isRunning(item);
+  const row = (verb: RowVerb, extra: Partial<RowSpec>): RowSpec => withVerb(verb, extra, running);
   const view = displayView(item);
   const f = parseToolInput(view.input);
   if (isWaiting(item)) {
@@ -149,50 +182,51 @@ export function inspectRow(item: TranscriptItemVM): RowSpec {
       const path = first(view.files[0]?.header ?? "", f.filePath, view.title);
       const change = item.metadata.changeKind.toLowerCase();
       const m = item.metadata;
-      if (["add", "create", "created"].includes(change)) return withVerb("created", { path, added: m.linesAdded });
-      if (["delete", "deleted", "remove"].includes(change)) return withVerb("deleted", { path, removed: m.linesRemoved });
-      return withVerb("edited", { path, added: m.linesAdded, removed: m.linesRemoved });
+      if (["add", "create", "created"].includes(change)) return row("created", { path, added: m.linesAdded });
+      if (["delete", "deleted", "remove"].includes(change)) return row("deleted", { path, removed: m.linesRemoved });
+      return row("edited", { path, added: m.linesAdded, removed: m.linesRemoved });
     }
     case "subagent":
-      return withVerb("subagent", { query: first(view.title, f.description, "subagent") });
+      // The host sends the subagent's description as the plain input and its type as the title (FUG-238).
+      return row("subagent", { query: first(f.description, view.input.trim().startsWith("{") ? "" : view.input, view.title, "subagent") });
     case "plan":
-      return withVerb("plan", { query: view.title });
+      return row("plan", { query: view.title });
     case "command":
-      return terminal(item, f.command, view.title);
+      return terminal(item, f.command, view.title, running);
   }
   switch (classifyTool(item.metadata.tool)) {
     case "read": {
       const lines = f.startLine > 0 ? (f.endLine > f.startLine ? `${f.startLine}-${f.endLine}` : String(f.startLine)) : "";
-      return withVerb("read", { path: first(f.filePath, view.title), lines });
+      return row("read", { path: first(f.filePath, view.title), lines });
     }
     case "created":
-      return withVerb("created", { path: f.filePath, added: item.metadata.linesAdded });
+      return row("created", { path: f.filePath, added: item.metadata.linesAdded });
     case "deleted":
-      return withVerb("deleted", { path: f.filePath, removed: item.metadata.linesRemoved });
+      return row("deleted", { path: f.filePath, removed: item.metadata.linesRemoved });
     case "edited":
-      return withVerb("edited", { path: f.filePath, added: item.metadata.linesAdded, removed: item.metadata.linesRemoved });
+      return row("edited", { path: f.filePath, added: item.metadata.linesAdded, removed: item.metadata.linesRemoved });
     case "listed":
-      return withVerb("listed", { dir: first(f.filePath, f.directory, ".") });
+      return row("listed", { dir: first(f.filePath, f.directory, ".") });
     case "web":
-      return withVerb("web", { query: f.pattern });
+      return row("web", { query: f.pattern });
     case "searched":
-      return withVerb("searched", { query: f.pattern, dir: first(f.directory, f.filePath) });
+      return row("searched", { query: f.pattern, dir: first(f.directory, f.filePath) });
     case "ran":
-      return terminal(item, f.command, "");
+      return terminal(item, f.command, "", running);
     case "fetched":
-      return withVerb("fetched", { url: f.url });
+      return row("fetched", { url: f.url });
     case "subagent":
-      return withVerb("subagent", { query: first(f.description, view.title, "subagent") });
+      return row("subagent", { query: first(f.description, view.title, "subagent") });
     case "plan":
-      return withVerb("plan", { query: first(f.description, view.title, "plan") });
+      return row("plan", { query: first(f.description, view.title, "plan") });
     default:
-      return withVerb("called", { toolName: first(item.metadata.tool, view.title, "tool") });
+      return row("called", { toolName: first(item.metadata.tool, view.title, "tool") });
   }
 }
 
-function terminal(item: TranscriptItemVM, command: string, fallback: string): RowSpec {
+function terminal(item: TranscriptItemVM, command: string, fallback: string, running: boolean): RowSpec {
   const cmd = first(command, fallback, displayView(item).title, item.metadata.tool);
-  return withVerb("ran", { command: cmd, query: cmd.split("\n")[0] ?? "" });
+  return withVerb("ran", { command: cmd, query: commandTitle(cmd) }, running);
 }
 
 /** Rows of these verbs fold into "Edited 5 files ›" when four or more follow one another. */

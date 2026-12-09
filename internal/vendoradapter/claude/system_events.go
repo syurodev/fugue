@@ -11,7 +11,6 @@ import (
 	"fmt"
 
 	"github.com/syurodev/fugue/internal/transcript"
-	"github.com/syurodev/fugue/internal/vendor"
 )
 
 const (
@@ -39,10 +38,10 @@ type wireCommandsChanged struct {
 // through a recorded row, so a second item would only duplicate it.
 func isSilentSystemFrame(subtype string) bool {
 	switch subtype {
-	case "task_started", "task_notification", "task_updated", "task_progress", "background_tasks_changed":
-		// Background work already shows through the tool row that started it;
-		// updates, progress ticks and roster changes add nothing the row does
-		// not carry.
+	case "task_updated", "background_tasks_changed":
+		// The subagent item already carries a task's end (task_notification
+		// maps it) and the roster of running tasks follows from its start and
+		// end frames, so a status patch and a roster change add nothing.
 		return true
 	case "hook_progress":
 		// A hook's progress tick carries nothing the started/answered pair does
@@ -149,7 +148,7 @@ func (n *Normalizer) normalizeCommandsChanged(line []byte, env *envelope) Observ
 // quiet notice marks the boundary. The turn state machine is untouched — the
 // result event still closes the turn the actor opened.
 func (n *Normalizer) normalizeConversationReset(env *envelope) Observation {
-	n.activity = vendor.Activity{}
+	n.resetActivity()
 	item := transcript.Item{
 		ID:        "notice-" + n.rawRef(env),
 		SessionID: n.session,

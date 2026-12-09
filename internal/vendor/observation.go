@@ -148,6 +148,9 @@ type Activity struct {
 	ThinkingTokens       int64
 	SubagentParentItemID string `json:",omitempty"`
 	SubagentEvents       int    `json:",omitempty"`
+	// BackgroundAgents counts the subagents still running detached from the
+	// turn (FUG-238); unlike the rest it survives the turn's end.
+	BackgroundAgents int `json:",omitempty"`
 }
 
 // Observation is everything one vendor event normalized into.

@@ -71,7 +71,14 @@ export interface RouterHooks {
   /** The `vendor-sessions` topic spoke (snapshot, created, state changed or resync): the session list is stale. */
   vendorSessionsChanged(): void;
   /** One session's live activity changed: patch it in the cached list; never read the list again. */
-  vendorSessionActivity(sessionId: string, activity: string, thinkingTokens: number, subagentParentItemId?: string, subagentEvents?: number): void;
+  vendorSessionActivity(
+    sessionId: string,
+    activity: string,
+    thinkingTokens: number,
+    subagentParentItemId?: string,
+    subagentEvents?: number,
+    backgroundAgents?: number,
+  ): void;
   /** The `workspaces` topic spoke: the workspace list and the workspaces read so far are stale. */
   workspacesChanged(): void;
   /** The `vault` topic spoke (snapshot or change): the vault status is stale. */
@@ -118,8 +125,8 @@ function routeVendorSessions(update: TopicUpdate, hooks: RouterHooks): void {
   }
   const live = activityFromJson(update.payload);
   if (!live) return;
-  if (live.subagentParentItemId !== "" || live.subagentEvents !== 0) {
-    hooks.vendorSessionActivity(live.sessionId, live.activity, live.thinkingTokens, live.subagentParentItemId, live.subagentEvents);
+  if (live.subagentParentItemId !== "" || live.subagentEvents !== 0 || live.backgroundAgents !== 0) {
+    hooks.vendorSessionActivity(live.sessionId, live.activity, live.thinkingTokens, live.subagentParentItemId, live.subagentEvents, live.backgroundAgents);
   } else {
     hooks.vendorSessionActivity(live.sessionId, live.activity, live.thinkingTokens);
   }
@@ -131,6 +138,7 @@ function activityFromJson(bytes: Uint8Array): {
   thinkingTokens: number;
   subagentParentItemId: string;
   subagentEvents: number;
+  backgroundAgents: number;
 } | null {
   try {
     const wire = parseJson<{
@@ -139,6 +147,7 @@ function activityFromJson(bytes: Uint8Array): {
       activity_thinking_tokens?: unknown;
       subagent_parent_item_id?: unknown;
       subagent_events?: unknown;
+      background_agents?: unknown;
     }>(bytes);
     if (typeof wire.session_id !== "string" || wire.session_id === "") return null;
     const tokens = typeof wire.activity_thinking_tokens === "number" ? wire.activity_thinking_tokens : 0;
@@ -150,6 +159,7 @@ function activityFromJson(bytes: Uint8Array): {
       thinkingTokens: tokens,
       subagentParentItemId,
       subagentEvents,
+      backgroundAgents: typeof wire.background_agents === "number" ? wire.background_agents : 0,
     };
   } catch {
     return null;

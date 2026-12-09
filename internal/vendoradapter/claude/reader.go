@@ -129,7 +129,7 @@ func (s *Session) closeTurnOnEnd(obs *Observation) {
 // stores the items on the turn that was running (vendor-runtime §5.1.1).
 func (s *Session) flushOnExit() {
 	obs := s.normalizer.Finish()
-	if len(obs.Records) == 0 && obs.Activity == nil {
+	if len(obs.Records) == 0 && len(obs.Updates) == 0 && obs.Activity == nil {
 		return
 	}
 	select {

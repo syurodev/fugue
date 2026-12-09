@@ -61,7 +61,7 @@ describe("rows of a transcript", () => {
     expect(workedLabel(done)).toBe("Worked for 19s");
     const live = [tool(1, "Read", '{"file_path":"a.go"}'), tool(2, "Bash", '{"command":"go test ./..."}', { status: "running" })];
     expect(groupRunning(live)).toBe(true);
-    expect(currentStep(live)).toBe("Ran go test ./...");
+    expect(currentStep(live)).toBe("Running go test ./...");
   });
 
   it("finds the last turn's user message to start a reopened session there", () => {

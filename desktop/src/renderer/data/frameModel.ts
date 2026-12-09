@@ -65,7 +65,8 @@ export function sessionStatus(session: VendorSessionVM, pending: number): { stat
     case "detached":
       return { status: "ready", detail: session.state };
     default:
-      return { status: "ready" };
+      // A session between turns is still working while subagents run detached from it (FUG-238).
+      return session.backgroundAgents > 0 ? { status: "running", detail: `${session.backgroundAgents} in background` } : { status: "ready" };
   }
 }
 

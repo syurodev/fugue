@@ -265,9 +265,15 @@ func runActorAbsorbedSendEndsFugueTurn(t *testing.T, v *vault.Service) {
 		Content:  transcript.NoticeContent{Text: "absorbed"},
 	}
 	session.observations <- claude.Observation{Records: []transcript.Item{vendorRecord, absorbed}, TurnEnd: &claude.TurnEnd{TurnID: testFugueTurnID, Outcome: claude.OutcomeCompleted}}
+	// The Fugue turn end records the ready state first and closes the absorbed
+	// vendor turn right after it, so wait for both rather than for ready alone.
 	awaitActor(t, func() bool {
 		snap, snapErr := f.store.Snapshot(t.Context(), testActorSessionID)
-		return snapErr == nil && snap.State == vendorstore.StateReady
+		if snapErr != nil || snap.State != vendorstore.StateReady {
+			return false
+		}
+		_, open, _, overviewErr := f.store.Overview(t.Context(), testActorSessionID)
+		return overviewErr == nil && len(open) == 0
 	})
 	snap, err := f.store.Snapshot(t.Context(), testActorSessionID)
 	if err != nil || snap.State != vendorstore.StateReady {

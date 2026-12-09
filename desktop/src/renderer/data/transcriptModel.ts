@@ -112,6 +112,7 @@ const EMPTY_META: TranscriptMetaVM = {
   filesDeleted: 0,
   filesRenamed: 0,
   overlapped: false,
+  background: false,
 };
 
 const EMPTY_VIEW: TranscriptViewVM = {

@@ -24,6 +24,7 @@ const session = (id: string, over: Partial<VendorSessionVM> = {}): VendorSession
   activityThinkingTokens: 0,
   subagentParentItemId: "",
   subagentEvents: 0,
+  backgroundAgents: 0,
   teamId: "",
   leadSessionId: "",
   roleName: "",
@@ -56,6 +57,12 @@ describe("session status from the host's own data", () => {
   it("shows a closed session without a stacked detail, and a detached one as detached", () => {
     expect(sessionStatus(session("s", { state: "closed" }), 0)).toEqual({ status: "ready" });
     expect(sessionStatus(session("s", { state: "detached" }), 0)).toEqual({ status: "ready", detail: "detached" });
+  });
+
+  it("keeps a session between turns running while it has subagents in the background", () => {
+    expect(sessionStatus(session("s", { state: "ready", backgroundAgents: 2 }), 0)).toEqual({ status: "running", detail: "2 in background" });
+    expect(sessionStatus(session("s", { state: "ready", backgroundAgents: 0 }), 0)).toEqual({ status: "ready" });
+    expect(sessionStatus(session("s", { state: "waiting", backgroundAgents: 1 }), 0).status).toBe("waiting");
   });
 
   it("needs approval while a request of the session is pending, even when the host says running", () => {

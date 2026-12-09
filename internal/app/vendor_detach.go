@@ -121,7 +121,7 @@ func (a *vendorSessionActor) autoDetachEligible(ctx context.Context) bool {
 	if a.finished || a.detaching || a.requestedCloseReason() != "" {
 		return false
 	}
-	if a.state.Kind != vendor.StateReady || a.turnID != "" || len(a.turns) > 0 {
+	if a.state.Kind != vendor.StateReady || a.turnID != "" || len(a.turns) > 0 || a.activity.BackgroundAgents > 0 {
 		return false
 	}
 	if a.info.Role != string(vendorstore.RoleTeamManager) && a.info.Role != string(vendorstore.RoleMember) {

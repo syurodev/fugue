@@ -5,7 +5,16 @@ import { queryKeys } from "./queryKeys";
 import { patchSessionActivity } from "./sessionActivity";
 
 const session = (sessionId: string, over: Partial<VendorSessionVM> = {}): VendorSessionVM =>
-  ({ sessionId, state: "running", activity: "", activityThinkingTokens: 0, subagentParentItemId: "", subagentEvents: 0, ...over }) as VendorSessionVM;
+  ({
+    sessionId,
+    state: "running",
+    activity: "",
+    activityThinkingTokens: 0,
+    subagentParentItemId: "",
+    subagentEvents: 0,
+    backgroundAgents: 0,
+    ...over,
+  }) as VendorSessionVM;
 
 describe("patchSessionActivity", () => {
   it("sets the activity of the named session only", () => {
@@ -38,6 +47,13 @@ describe("patchSessionActivity", () => {
       activityThinkingTokens: 500,
     });
     expect(client.getQueryState(queryKeys.vendorSessions)?.isInvalidated).toBe(false);
+  });
+
+  it("patches the count of background agents and leaves the list alone when it is the same", () => {
+    const list = [session("a")];
+    const next = patchSessionActivity(list, "a", "", 0, "", 0, 2);
+    expect(next?.[0]).toMatchObject({ backgroundAgents: 2 });
+    expect(patchSessionActivity(next, "a", "", 0, "", 0, 2)).toBe(next);
   });
 
   it("patches subagentParentItemId and subagentEvents", () => {

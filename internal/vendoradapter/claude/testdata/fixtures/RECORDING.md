@@ -174,3 +174,26 @@ real `claude auth status --json` (2.1.325, recorded 2026-11-16). The logged-out 
 recorded with `CLAUDE_CONFIG_DIR` pointing at an empty temporary directory, which exits 1. In
 the logged-in document the `email`, `orgId` and `orgName` keys are removed and the home paths
 are replaced with placeholders; the probe reads only `loggedIn` and never stores the rest.
+
+## Subagents (FUG-238)
+
+`claude-2.1.339-subagents.jsonl` and `claude-2.1.339-subagent-stop.jsonl` are frames of the
+real `claude` 2.1.339, recorded 2026-12-08 in a scratch directory with `--strict-mcp-config`
+and an empty MCP config. Each is the relevant subset of the run's stdout, in order.
+
+```sh
+claude -p --input-format stream-json --output-format stream-json --verbose \
+       --strict-mcp-config --mcp-config empty.json --model haiku \
+       --allowedTools "Agent" "Bash(echo:*)" < input.jsonl
+```
+
+The first run asks for one background and one foreground subagent that each run `echo hi`;
+the second starts one background subagent and stops it with `TaskStop`. The files keep the
+`Agent` tool calls, the `system/task_started`, `task_progress`, `task_updated` and
+`task_notification` frames, the launch receipt and the foreground tool result, two nested
+frames per subagent and the empty `background_tasks_changed` roster. The `failed` outcome
+was not recorded: its test rewrites the status of the stopped run.
+
+Scrubbing: tool-use ids, task ids, run ids and UUIDs become stable placeholders
+(`toolu_fixtureNN`, `agentfixtureNN`, `runfixtureNN`, `uuid-NNNN`), and the output file paths
+under the scratch directory become `/scratch/output/...`. Everything else stays as recorded.
