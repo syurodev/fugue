@@ -10,7 +10,7 @@ import { FileBadge, parseFileRef } from "./FileBadge";
 import { remarkInlineMath } from "./inlineMath";
 import { LinkBadge } from "./LinkBadge";
 import { LocalImage, type LocalImageScope, LocalImageScopeContext } from "./LocalImage";
-import { classifyLink, isBareLink } from "./linkBadge";
+import { classifyLink, isBareLink } from "./linkBadgeModel";
 import { classifyImageSrc, isAllowedLink, isPublicImageUrl, isSafeHttpsUrl } from "./urlPolicy";
 
 // A local image path (relative, absolute, ~/ or file:) must reach MessageImage exactly as written. The sanitize and
