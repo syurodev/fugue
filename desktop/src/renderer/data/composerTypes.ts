@@ -199,6 +199,12 @@ export interface VendorModelsVM {
   readonly refreshing: boolean;
 }
 
+export interface WorkspaceDirEntryVM {
+  readonly name: string;
+  readonly kind: string;
+  readonly size: number;
+}
+
 export interface WorkspaceRootVM {
   readonly name: string;
   readonly missing: boolean;

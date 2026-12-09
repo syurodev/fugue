@@ -31,6 +31,7 @@ import {
   type VendorModelsVM,
   type VendorProbeVM,
   type VendorSessionVM,
+  type WorkspaceDirEntryVM,
   type WorkspaceSummaryVM,
   type WorkspaceVM,
 } from "./composerTypes";
@@ -42,6 +43,7 @@ export interface ComposerActions {
   listCommands(sessionId: string): Promise<SessionCommandsVM>;
   listWorkspaces(): Promise<readonly WorkspaceSummaryVM[]>;
   getWorkspace(id: string): Promise<WorkspaceVM | undefined>;
+  listWorkspaceDir(workspaceId: string, rootName: string, path: string): Promise<readonly WorkspaceDirEntryVM[]>;
   /** Sends a prompt into a running session with its own command id. */
   send(sessionId: string, text: string, attachments?: readonly PromptAttachmentInput[]): Promise<void>;
   /** Steers a currently running turn with new input and attachments. */
@@ -122,6 +124,10 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
     async getWorkspace(id) {
       const res = await workspaces.getWorkspace({ id });
       return res.workspace ? workspaceFromProto(res.workspace) : undefined;
+    },
+    async listWorkspaceDir(workspaceId, rootName, path) {
+      const res = await workspaces.listWorkspaceDir({ workspaceId, rootName, path });
+      return res.entries.map((entry) => ({ name: entry.name, kind: entry.kind, size: Number(entry.size) }));
     },
     send,
     steer,

@@ -32,7 +32,9 @@ import {
 import { failureText } from "./failureText";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
+import { mentionToken } from "./mentionMenuModel";
 import { useComposerAttachments } from "./useComposerAttachments";
+import { useMentionMenu } from "./useMentionMenu";
 import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
 
@@ -88,6 +90,15 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   const promptCaret = usePromptCaret();
   const token = slashToken(text, promptCaret.caret);
   const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands: seen, draft: true });
+  const mToken = mentionToken(text, promptCaret.caret);
+  const mention = useMentionMenu({
+    text,
+    token: mToken,
+    placeCaret: promptCaret.place,
+    setText,
+    workspaceId,
+    rootName: choice.rootName,
+  });
   const att = useComposerAttachments({ capability });
 
   const patch = (change: Partial<DraftChoice>) => setOverrides((prev) => ({ ...prev, ...change }));
@@ -129,10 +140,17 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       error={guard.hint ?? att.error ?? (failure ? failureText(failure) : undefined)}
       notice={effortNote}
       placeholder="Message Fugue, / for commands"
-      menuSlot={slash.menuSlot}
-      textAria={slash.textAria}
-      onTextKeyDown={slash.onTextKeyDown}
-      onComposingChange={slash.onComposingChange}
+      menuSlot={slash.menuSlot ?? mention.menuSlot}
+      textAria={slash.open ? slash.textAria : mention.textAria}
+      onTextKeyDown={(event) => {
+        slash.onTextKeyDown(event);
+        if (event.defaultPrevented) return;
+        mention.onTextKeyDown(event);
+      }}
+      onComposingChange={(composing) => {
+        slash.onComposingChange(composing);
+        mention.onComposingChange(composing);
+      }}
       onCaretChange={promptCaret.onCaretChange}
       textareaRef={promptCaret.textareaRef}
       chipsSlot={

@@ -70,6 +70,7 @@ export {
   useVendorProbes,
   useVendorSessions,
   useWorkspace,
+  useWorkspaceDir,
   useWorkspaces,
 } from "./composerHooks";
 export * from "./composerTypes";
