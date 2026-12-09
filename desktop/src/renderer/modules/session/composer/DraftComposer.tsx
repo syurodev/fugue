@@ -135,6 +135,7 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       sendDisabled={workspaceId === "" || guard.blocked}
       attachments={att.chipItems}
       onFilesAdded={att.addFiles}
+      canAttachTextFiles={capability.fileInput}
       onRemoveAttachment={att.removeAttachment}
       accept={att.accept}
       error={guard.hint ?? att.error ?? (failure ? failureText(failure) : undefined)}

@@ -4,7 +4,7 @@ import { Banner } from "./Banner";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
-import { applyInlineFormat, continueListOnNewline, type InlineFormatKind } from "./promptEditorModel";
+import { applyInlineFormat, continueListOnNewline, createLongPasteFile, type InlineFormatKind, shouldConvertLongPasteToFile } from "./promptEditorModel";
 
 export interface ComposerAttachment {
   id: string;
@@ -20,6 +20,7 @@ export interface PromptComposerProps {
   onStop?: () => void;
   onAttach?: () => void;
   onFilesAdded?: (files: readonly File[]) => void;
+  canAttachTextFiles?: boolean;
   accept?: string;
   onRemoveAttachment?: (id: string) => void;
   attachments?: readonly ComposerAttachment[];
@@ -58,6 +59,19 @@ export interface PromptComposerProps {
   className?: string;
 }
 
+/** Esc stops streaming when no IME is composing and no selection bubble is being dismissed. */
+export function shouldEscStopStreaming(input: {
+  readonly key: string;
+  readonly isComposing: boolean;
+  readonly keyCode: number;
+  readonly hasSelection: boolean;
+  readonly streaming: boolean;
+}): boolean {
+  if (input.key !== "Escape" || input.isComposing || input.keyCode === 229) return false;
+  if (input.hasSelection) return false;
+  return input.streaming;
+}
+
 /** Enter sends, Shift+Enter adds a line, and nothing is sent while an IME composes (isComposing, or keyCode 229 on Telex and IBus). */
 export function isSubmitKey(event: { key: string; shiftKey: boolean; keyCode: number; nativeEvent: { isComposing: boolean } }): boolean {
   return event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229;
@@ -90,6 +104,7 @@ export function PromptComposer({
   onStop,
   onAttach,
   onFilesAdded,
+  canAttachTextFiles = false,
   accept,
   onRemoveAttachment,
   attachments = [],
@@ -170,8 +185,20 @@ export function PromptComposer({
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     onTextKeyDown?.(event);
     if (event.defaultPrevented) return;
-    if (event.key === "Escape" && selection !== null) {
-      setSelection(null);
+    if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      if (selection !== null) {
+        event.preventDefault();
+        setSelection(null);
+        return;
+      }
+      if (
+        shouldEscStopStreaming({ key: event.key, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode, hasSelection: false, streaming }) &&
+        onStop
+      ) {
+        event.preventDefault();
+        onStop();
+        return;
+      }
     }
     if (event.key === "Enter" && event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       const el = event.currentTarget;
@@ -193,11 +220,24 @@ export function PromptComposer({
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!onFilesAdded || disabled) return;
     const files = extractClipboardFiles(event.clipboardData);
-    if (files.length === 0) return;
-    if (event.clipboardData.getData("text/plain") === "") {
-      event.preventDefault();
+    if (files.length > 0) {
+      if (event.clipboardData.getData("text/plain") === "") {
+        event.preventDefault();
+      }
+      onFilesAdded(files);
+      return;
     }
-    onFilesAdded(files);
+    if (!canAttachTextFiles) return;
+    const plainText = event.clipboardData?.getData("text/plain") ?? "";
+    if (shouldConvertLongPasteToFile(plainText)) {
+      event.preventDefault();
+      onFilesAdded([
+        createLongPasteFile(
+          plainText,
+          attachments.map((a) => a.label),
+        ),
+      ]);
+    }
   };
 
   const handleDragEnter = (event: DragEvent<HTMLFieldSetElement>) => {

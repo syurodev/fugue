@@ -216,6 +216,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       onStop={() => interrupt.mutate()}
       attachments={att.chipItems}
       onFilesAdded={att.addFiles}
+      canAttachTextFiles={capability.fileInput}
       onRemoveAttachment={att.removeAttachment}
       accept={att.accept}
       streaming={streaming}
