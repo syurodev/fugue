@@ -45,7 +45,7 @@ export {
   sanitizeQuotaGate,
 } from "./accountsModel";
 export type { SavedWindowVM } from "./appStateActions";
-export type { DraftSendState } from "./composerHooks";
+export type { DraftSendState, SendPromptInput } from "./composerHooks";
 export {
   useAuthenticateSessionMcp,
   useBackgroundSessionTask,

@@ -33,6 +33,7 @@ import { McpStatusChip } from "./McpStatusChip";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
+import { useComposerAttachments } from "./useComposerAttachments";
 import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
 
@@ -85,10 +86,19 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
     token !== undefined,
   );
   const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands, draft: false, disabled: closed });
-  const error = send.error?.message ?? setMode.error?.message ?? setModel.error?.message ?? interrupt.error?.message;
+  const att = useComposerAttachments({ storageKey: sessionId, capability });
+  const error = att.error ?? send.error?.message ?? setMode.error?.message ?? setModel.error?.message ?? interrupt.error?.message;
 
   const submit = (value: string) => {
-    send.mutate(value, { onSuccess: () => setText("") });
+    send.mutate(
+      { text: value, attachments: att.toPayload() },
+      {
+        onSuccess: () => {
+          setText("");
+          att.clearAttachments();
+        },
+      },
+    );
   };
 
   return (
@@ -97,6 +107,10 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       onValueChange={setText}
       onSubmit={submit}
       onStop={() => interrupt.mutate()}
+      attachments={att.chipItems}
+      onFilesAdded={att.addFiles}
+      onRemoveAttachment={att.removeAttachment}
+      accept={att.accept}
       streaming={STREAMING_STATES.has(state)}
       sending={send.isPending}
       disabled={closed}

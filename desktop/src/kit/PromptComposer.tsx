@@ -1,5 +1,5 @@
 import { Paperclip, Plus, X } from "lucide-react";
-import type { KeyboardEvent, ReactNode, Ref, TextareaHTMLAttributes } from "react";
+import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type TextareaHTMLAttributes, useRef, useState } from "react";
 import { Banner } from "./Banner";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "./input-group";
 import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
@@ -7,6 +7,8 @@ import { MORPH_ICONS, MorphingIcon } from "./MorphingIcon";
 export interface ComposerAttachment {
   id: string;
   label: string;
+  sizeLabel?: string;
+  previewUrl?: string;
 }
 
 export interface PromptComposerProps {
@@ -15,6 +17,8 @@ export interface PromptComposerProps {
   onSubmit: (value: string) => void;
   onStop?: () => void;
   onAttach?: () => void;
+  onFilesAdded?: (files: readonly File[]) => void;
+  accept?: string;
   onRemoveAttachment?: (id: string) => void;
   attachments?: readonly ComposerAttachment[];
   chipsSlot?: ReactNode;
@@ -54,6 +58,21 @@ export function isSubmitKey(event: { key: string; shiftKey: boolean; keyCode: nu
   return event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229;
 }
 
+export function extractClipboardFiles(data: Pick<DataTransfer, "items"> | null | undefined): File[] {
+  if (!data?.items) return [];
+  const files: File[] = [];
+  for (const item of Array.from(data.items)) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (file) files.push(file);
+  }
+  return files;
+}
+
+export function hasDraggedFiles(data: Pick<DataTransfer, "types"> | null | undefined): boolean {
+  return Array.from(data?.types ?? []).includes("Files");
+}
+
 /**
  * The Prompt Input recipe on the shadcn input group: a form holding an input group, whose textarea grows to a
  * limit and then scrolls. The block-start addon is the attachments row, the block-end addon holds the attach
@@ -65,6 +84,8 @@ export function PromptComposer({
   onSubmit,
   onStop,
   onAttach,
+  onFilesAdded,
+  accept,
   onRemoveAttachment,
   attachments = [],
   chipsSlot,
@@ -86,7 +107,10 @@ export function PromptComposer({
   sendDisabled = false,
   className,
 }: PromptComposerProps) {
-  const canSend = !disabled && !sendDisabled && !sending && value.trim().length > 0;
+  const canSend = !disabled && !sendDisabled && !sending && (value.trim().length > 0 || attachments.length > 0);
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
 
   const submit = () => {
     if (streaming || !canSend) return;
@@ -104,6 +128,54 @@ export function PromptComposer({
 
   const reportCaret = (el: HTMLTextAreaElement) => onCaretChange?.(el.selectionStart === el.selectionEnd ? el.selectionStart : undefined);
 
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!onFilesAdded || disabled) return;
+    const files = extractClipboardFiles(event.clipboardData);
+    if (files.length === 0) return;
+    if (event.clipboardData.getData("text/plain") === "") {
+      event.preventDefault();
+    }
+    onFilesAdded(files);
+  };
+
+  const handleDragEnter = (event: DragEvent<HTMLFieldSetElement>) => {
+    if (!onFilesAdded || disabled || !hasDraggedFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setDragging(true);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLFieldSetElement>) => {
+    if (!onFilesAdded || disabled || !hasDraggedFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLFieldSetElement>) => {
+    if (!onFilesAdded || disabled || dragDepthRef.current <= 0) return;
+    event.preventDefault();
+    dragDepthRef.current -= 1;
+    if (dragDepthRef.current === 0) setDragging(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLFieldSetElement>) => {
+    if (!onFilesAdded || disabled) return;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    dragDepthRef.current = 0;
+    setDragging(false);
+    if (files.length === 0) return;
+    event.preventDefault();
+    onFilesAdded(files);
+  };
+
+  const triggerAttach = () => {
+    if (onAttach) {
+      onAttach();
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
   return (
     <form
       className={`relative flex w-full flex-col gap-sm ${className ?? ""}`.trim()}
@@ -116,20 +188,53 @@ export function PromptComposer({
       {error ? <Banner kind="danger" message={error} /> : null}
       {notice && !error ? <Banner kind="info" message={notice} /> : null}
       {statusSlot}
+      {onFilesAdded ? (
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={accept}
+          disabled={disabled}
+          className="sr-only"
+          aria-label="Choose attachment files"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            if (files.length > 0) onFilesAdded(files);
+            event.target.value = "";
+          }}
+        />
+      ) : null}
 
       {/* The recipe fades a group that holds any disabled control; an empty prompt only disables Send, which must not fade the card. */}
       <InputGroup
-        className={`rounded-xl border-border-subtle bg-surface-base has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`relative rounded-xl border-border-subtle bg-surface-base has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${dragging ? "border-focus-border ring-1 ring-focus-border" : ""} ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
       >
+        {dragging ? (
+          <div
+            data-part="composer-drop-overlay"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-surface-base/90 text-small font-medium text-fg"
+          >
+            Drop files to attach
+          </div>
+        ) : null}
         {attachments.length > 0 ? (
-          <InputGroupAddon align="block-start" data-part="composer-attachments" className="flex-wrap gap-xs">
+          <InputGroupAddon align="block-start" data-part="composer-attachments" className="flex-wrap gap-xs px-lg pt-md pb-0">
             {attachments.map((item) => (
               <span
                 key={item.id}
                 className="inline-flex min-h-[var(--control-xs)] items-center gap-xs rounded-full border border-border-subtle bg-fill-soft px-md text-small font-normal text-fg"
               >
-                <Paperclip className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />
+                {item.previewUrl ? (
+                  <img src={item.previewUrl} alt={item.label} className="size-5 rounded-sm object-cover" />
+                ) : (
+                  <Paperclip className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />
+                )}
                 <span className="max-w-[200px] truncate">{item.label}</span>
+                {item.sizeLabel ? <span className="text-micro text-fg-muted">{item.sizeLabel}</span> : null}
                 {onRemoveAttachment ? (
                   <button
                     type="button"
@@ -160,6 +265,7 @@ export function PromptComposer({
           onKeyUp={(event) => reportCaret(event.currentTarget)}
           onClick={(event) => reportCaret(event.currentTarget)}
           onSelect={(event) => reportCaret(event.currentTarget)}
+          onPaste={handlePaste}
           onCompositionStart={() => onComposingChange?.(true)}
           onCompositionEnd={() => onComposingChange?.(false)}
           {...textAria}
@@ -167,8 +273,8 @@ export function PromptComposer({
         />
 
         <InputGroupAddon align="block-end" className="gap-xs px-lg pt-xs pb-lg">
-          {onAttach ? (
-            <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={onAttach}>
+          {onAttach || onFilesAdded ? (
+            <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={triggerAttach}>
               <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
             </InputGroupButton>
           ) : null}

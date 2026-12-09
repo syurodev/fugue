@@ -25,6 +25,7 @@ import {
   type DraftStartInput,
   type McpAuthResultVM,
   type McpServerStatusVM,
+  type PromptAttachmentInput,
   type SessionCommandsVM,
   type VendorId,
   type VendorModelsVM,
@@ -42,7 +43,7 @@ export interface ComposerActions {
   listWorkspaces(): Promise<readonly WorkspaceSummaryVM[]>;
   getWorkspace(id: string): Promise<WorkspaceVM | undefined>;
   /** Sends a prompt into a running session with its own command id. */
-  send(sessionId: string, text: string): Promise<void>;
+  send(sessionId: string, text: string, attachments?: readonly PromptAttachmentInput[]): Promise<void>;
   interrupt(sessionId: string): Promise<void>;
   setSessionMode(sessionId: string, mode: string): Promise<void>;
   setSessionModel(sessionId: string, model: string): Promise<void>;
@@ -83,8 +84,13 @@ export function sendFailure(error: unknown, sessionId: string | undefined): Draf
 }
 
 export function createComposerActions({ vendors, workspaces }: Deps): ComposerActions {
-  const send = async (sessionId: string, text: string): Promise<void> => {
-    await vendors.send({ commandId: crypto.randomUUID(), sessionId, text, attachments: [] });
+  const send = async (sessionId: string, text: string, attachments: readonly PromptAttachmentInput[] = []): Promise<void> => {
+    await vendors.send({
+      commandId: crypto.randomUUID(),
+      sessionId,
+      text,
+      attachments: attachments.map((a) => ({ name: a.name, mediaType: a.mediaType, data: a.data })),
+    });
   };
   return {
     async probeVendors() {
@@ -173,7 +179,7 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
               if (!started) throw new DraftSendError("failed", "The host did not return a session id", undefined);
             }
             try {
-              await send(started, input.text);
+              await send(started, input.text, input.attachments);
             } catch (error) {
               throw sendFailure(error, started);
             }

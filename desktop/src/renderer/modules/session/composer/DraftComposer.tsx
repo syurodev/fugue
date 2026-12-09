@@ -32,6 +32,7 @@ import {
 import { failureText } from "./failureText";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
+import { useComposerAttachments } from "./useComposerAttachments";
 import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
 
@@ -87,6 +88,7 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
   const promptCaret = usePromptCaret();
   const token = slashToken(text, promptCaret.caret);
   const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands: seen, draft: true });
+  const att = useComposerAttachments({ capability });
 
   const patch = (change: Partial<DraftChoice>) => setOverrides((prev) => ({ ...prev, ...change }));
 
@@ -100,8 +102,15 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
         effort: choice.effort,
         permissionMode: choice.permissionMode,
         text: value,
+        attachments: att.toPayload(),
       })
-      .then(onStarted, () => undefined);
+      .then(
+        (sessionId) => {
+          att.clearAttachments();
+          onStarted(sessionId);
+        },
+        () => undefined,
+      );
   };
 
   const failure: DraftSendError | null = send.error;
@@ -113,7 +122,11 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       autoFocus
       sending={send.isSending}
       sendDisabled={workspaceId === "" || guard.blocked}
-      error={guard.hint ?? (failure ? failureText(failure) : undefined)}
+      attachments={att.chipItems}
+      onFilesAdded={att.addFiles}
+      onRemoveAttachment={att.removeAttachment}
+      accept={att.accept}
+      error={guard.hint ?? att.error ?? (failure ? failureText(failure) : undefined)}
       notice={effortNote}
       placeholder="Message Fugue, / for commands"
       menuSlot={slash.menuSlot}

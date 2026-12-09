@@ -12,6 +12,7 @@ import type {
   DraftStartInput,
   McpAuthResultVM,
   McpServerStatusVM,
+  PromptAttachmentInput,
   SessionCommandsVM,
   VendorId,
   VendorModelsVM,
@@ -170,10 +171,15 @@ export function useDraftSend(): DraftSendState {
   return { send, isSending, error, reset: () => setError(null) };
 }
 
+export type SendPromptInput = string | { readonly text: string; readonly attachments?: readonly PromptAttachmentInput[] };
+
 /** Sends a prompt into a running session. */
-export function useSendPrompt(sessionId: string): UseMutationResult<void, Error, string> {
+export function useSendPrompt(sessionId: string): UseMutationResult<void, Error, SendPromptInput> {
   const data = useHostData();
-  return useMutation({ mutationFn: (text: string) => data.composer.send(sessionId, text) });
+  return useMutation({
+    mutationFn: (input: SendPromptInput) =>
+      typeof input === "string" ? data.composer.send(sessionId, input) : data.composer.send(sessionId, input.text, input.attachments),
+  });
 }
 
 export function useInterruptSession(sessionId: string): UseMutationResult<void, Error, void> {
