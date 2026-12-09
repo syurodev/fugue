@@ -70,6 +70,7 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `tailwindcss` | 4.3.5 | MIT | Styling from kit tokens (ES-07, H-60 §10) | owner, D-35 | FUG-141 |
 | `@tailwindcss/vite` | 4.3.5 | MIT | Tailwind v4 integration for the renderer build | owner, D-35 | FUG-141 |
 | `lucide-react` | 1.79.0 | ISC | Icons (ES-06) | owner, D-35 | FUG-141 |
+| `vscode-symbols` (Symbols) | bundled path data | MIT | File and folder type icons (`desktop/src/kit/fileIconData.ts`, `LICENSE-symbols.txt`) | owner | FUG-249 |
 | `shiki` | 4.6.0 | MIT | Syntax tokens in a Web Worker only, never on the main thread (DA-03, H-60 ER-13) | owner, D-35 | FUG-143 |
 | `streamdown` | 2.8.0 | Apache-2.0 | Block-wise markdown of the transcript; raw HTML off, link and image prefix allowlist (H-60 ER-13) | owner, D-35 | FUG-143 |
 | `katex` | 0.19.1 | MIT | Math rendering of `$...$` and `$$...$$` in transcript markdown, markup generated from TeX with `trust` off (FUG-202) | owner approval pending | FUG-202 |

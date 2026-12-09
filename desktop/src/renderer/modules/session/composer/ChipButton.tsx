@@ -21,7 +21,7 @@ export function ChipButton({ icon, prefix, label, suffix, trailing, warning = fa
       size="xs"
       variant="ghost"
       className={cn(
-        "max-w-full min-h-[var(--control-xs)]! rounded-full! border-border-subtle! bg-fill-soft! px-md! text-small hover:bg-fill-soft-hover!",
+        "max-w-full min-h-[var(--control-xs)]! rounded-lg! border-transparent! bg-transparent! px-sm! text-small hover:bg-hover-wash! active:bg-pressed-wash!",
         className,
       )}
       {...props}
