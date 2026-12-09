@@ -64,19 +64,25 @@ for (const mode of ["light", "dark"] as const) {
       await page.locator('[data-part="composer-chip-row"] button').first().click();
       const menu = page.locator('[data-part="model-menu"]');
       await expect(menu).toBeVisible();
+      const tabs = menu.locator('[data-part="model-vendor-tabs"]');
+      await expect(tabs.getByRole("tab")).toHaveCount(3);
+      await tabs.getByRole("tab", { name: "Antigravity" }).click();
       await expect(menu.getByRole("group", { name: "Antigravity" })).toContainText("Not installed");
+      await tabs.getByRole("tab", { name: "Codex" }).click();
       await expect(menu.getByRole("group", { name: "Codex" })).toContainText("gpt-5.2-codex");
       // Search filters across vendors without regard to case.
       await menu.getByPlaceholder("Search models").fill("GPT");
       await expect(menu.getByRole("button", { name: "gpt-5.2", exact: true })).toBeVisible();
       await expect(menu.getByRole("button", { name: "claude-opus-4-7" })).toHaveCount(0);
       await menu.getByPlaceholder("Search models").fill("");
+      await tabs.getByRole("tab", { name: "Claude" }).click();
       await expect(menu.getByRole("button", { name: /claude-sonnet-4-6/ }).last()).toHaveAttribute("aria-pressed", "true");
       await settled(page.locator('[role="dialog"]'));
       // One Default row per vendor: Claude's own "Default (recommended)" entry is not listed again.
       await expect(menu.getByRole("button", { name: /Default \(recommended\)/ })).toHaveCount(0);
       await shot(page, `da-e24-model-menu-${mode}-${zoom}`);
       // Picking a model of another vendor sets vendor and model on the chip.
+      await tabs.getByRole("tab", { name: "Codex" }).click();
       await menu.getByRole("button", { name: "gpt-5.2-codex", exact: true }).click();
       await expect(page.locator('[data-part="composer-chip-row"] button').first()).toContainText("gpt-5.2-codex");
       expect(errors).toEqual([]);
