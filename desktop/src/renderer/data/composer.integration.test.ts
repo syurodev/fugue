@@ -148,4 +148,19 @@ describe("composer reads", () => {
     expect(await layer.data.composer.listWorkspaces()).toEqual([{ id: "ws1", name: "Fugue" }]);
     expect(await layer.data.composer.getWorkspace("ws1")).toEqual({ id: "ws1", name: "Fugue", roots: [{ name: "main", missing: false }] });
   });
+
+  it("forwards prompt attachments in both send and draftSender", async () => {
+    const host = vendorHost();
+    const layer = await startDataLayer({ vendor: host.impl });
+    const bytes = new Uint8Array([1, 2, 3]);
+    const attachments = [{ name: "note.txt", mediaType: "text/plain", data: bytes }];
+
+    await layer.data.composer.send("sess-1", "hi", attachments);
+    await layer.data.composer.draftSender().send({ ...INPUT, attachments });
+
+    expect(host.sends).toHaveLength(2);
+    expect(host.sends[0]?.attachments).toMatchObject([{ name: "note.txt", mediaType: "text/plain" }]);
+    expect(Array.from(host.sends[0]?.attachments[0]?.data ?? [])).toEqual([1, 2, 3]);
+    expect(host.sends[1]?.attachments).toMatchObject([{ name: "note.txt", mediaType: "text/plain" }]);
+  });
 });

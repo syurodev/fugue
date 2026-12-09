@@ -215,6 +215,13 @@ export interface WorkspaceVM {
   readonly roots: readonly WorkspaceRootVM[];
 }
 
+/** One file attached to a prompt. */
+export interface PromptAttachmentInput {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly data: Uint8Array;
+}
+
 /** What a draft session starts with. Empty `model` is the vendor's default. */
 export interface DraftStartInput {
   readonly vendor: VendorId;
@@ -224,6 +231,7 @@ export interface DraftStartInput {
   readonly effort: string;
   readonly permissionMode: string;
   readonly text: string;
+  readonly attachments?: readonly PromptAttachmentInput[];
 }
 
 /** Why a start or a send failed: the host's public code (for example `vendor.capacity`) and its message. */

@@ -4,10 +4,12 @@
 // automatic one (a running group opens by itself, a finished one closes).
 
 import { create } from "zustand";
+import type { DraftAttachment } from "./composer/attachmentModel";
 
 interface ViewState {
   readonly open: Readonly<Record<string, boolean>>;
   readonly drafts: Readonly<Record<string, string>>;
+  readonly draftAttachments: Readonly<Record<string, readonly DraftAttachment[]>>;
   /** The row of an item a control outside the transcript asked to scroll to, per session; `nonce` makes a repeat request count. */
   readonly jumps: Readonly<Record<string, { readonly itemId: string; readonly nonce: number }>>;
   readonly jumpSeq: number;
@@ -15,11 +17,13 @@ interface ViewState {
   requestJump(sessionId: string, itemId: string): void;
   consumeJump(sessionId: string, nonce: number): void;
   setDraft(key: string, text: string): void;
+  setDraftAttachments(key: string, attachments: readonly DraftAttachment[]): void;
 }
 
 export const useViewStore = create<ViewState>()((set) => ({
   open: {},
   drafts: {},
+  draftAttachments: {},
   jumps: {},
   jumpSeq: 0,
   setOpen: (key, open) => set((s) => ({ open: { ...s.open, [key]: open } })),
@@ -40,7 +44,21 @@ export const useViewStore = create<ViewState>()((set) => ({
       const { [key]: _gone, ...rest } = s.drafts;
       return { drafts: text === "" ? rest : { ...rest, [key]: text } };
     }),
+  setDraftAttachments: (key, attachments) =>
+    set((s) => {
+      const { [key]: _gone, ...rest } = s.draftAttachments;
+      return { draftAttachments: attachments.length === 0 ? rest : { ...rest, [key]: attachments } };
+    }),
 }));
+
+const EMPTY_ATTACHMENTS: readonly DraftAttachment[] = [];
+
+/** The unsent attachments of one session's composer, kept while the slot shows something else and comes back. */
+export function useDraftAttachments(key: string): [readonly DraftAttachment[], (attachments: readonly DraftAttachment[]) => void] {
+  const attachments = useViewStore((s) => s.draftAttachments[key] ?? EMPTY_ATTACHMENTS);
+  const setDraftAttachments = useViewStore((s) => s.setDraftAttachments);
+  return [attachments, (next) => setDraftAttachments(key, next)];
+}
 
 /** The unsent text of one session's composer, kept while the slot shows something else and comes back. */
 export function useDraftText(key: string): [string, (text: string) => void] {
