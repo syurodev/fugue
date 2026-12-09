@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
@@ -5,9 +8,11 @@ import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
+import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
+import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
 import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 import {
   ALLOWED_RULES,
@@ -25,6 +30,7 @@ import {
   VAULT_REQUEST_MAX_BYTES,
   VENDOR_INPUT_MAX_BYTES,
   VENDOR_REQUEST_MAX_BYTES,
+  WORKITEM_REQUEST_MAX_BYTES,
   WORKSPACE_REQUEST_MAX_BYTES,
 } from "./allowlist";
 
@@ -114,6 +120,7 @@ describe("allowlist", () => {
       `/fugue.workspace.v1.WorkspaceService/UpdateRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/DeleteWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ReadLocalImage unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/DeleteWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
@@ -140,6 +147,18 @@ describe("allowlist", () => {
       `/fugue.memory.v1.MemoryService/ExportMemory unary ${MEMORY_REQUEST_MAX_BYTES}`,
       `/fugue.memory.v1.MemoryService/PreviewImport unary ${MEMORY_IMPORT_REQUEST_MAX_BYTES}`,
       `/fugue.memory.v1.MemoryService/ApplyImport unary ${MEMORY_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/ListWorkItems unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/GetWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/CreateLocalWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/LinkWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/DismissLink unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/SetWorkItemRoots unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/UpdateSteps unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/UpdateNote unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/SetLocalStatus unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/ArchiveWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/RestoreWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.workitems.v1.WorkItemService/RefreshWorkItems unary ${WORKITEM_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -207,10 +226,32 @@ describe("allowlist", () => {
     expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
   });
 
-  it("keeps the workspace file reads off the allowlist", () => {
-    for (const name of ["ReadWorkspaceFile", "ListWorkspaceDir"]) {
-      expect(checkRequest(`/fugue.workspace.v1.WorkspaceService/${name}`, "unary", 0)).toBe("not_allowlisted");
-    }
+  it("keeps ReadWorkspaceFile off the allowlist and allows ListWorkspaceDir at the workspace cap (FUG-246)", () => {
+    expect(checkRequest("/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile", "unary", 0)).toBe("not_allowlisted");
+    const listDir = "/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir";
+    expect(checkRequest(listDir, "unary", WORKSPACE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(listDir, "unary", WORKSPACE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(listDir, "stream", 0)).toBe("kind_mismatch");
+  });
+
+  it.each([
+    "ListWorkItems",
+    "GetWorkItem",
+    "CreateLocalWorkItem",
+    "LinkWorkItem",
+    "DismissLink",
+    "SetWorkItemRoots",
+    "UpdateSteps",
+    "UpdateNote",
+    "SetLocalStatus",
+    "ArchiveWorkItem",
+    "RestoreWorkItem",
+    "RefreshWorkItems",
+  ])("allows WorkItemService %s at the host's read cap (FUG-212)", (name) => {
+    const path = `/fugue.workitems.v1.WorkItemService/${name}`;
+    expect(checkRequest(path, "unary", WORKITEM_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(path, "unary", WORKITEM_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
   });
 
   it("allows ReadLocalImage at the workspace read cap and nothing wider (FUG-156)", () => {
@@ -264,6 +305,7 @@ describe("allowlist", () => {
       SecretService,
       VaultService,
       VendorService,
+      WorkItemService,
       WorkspaceService,
     ]) {
       for (const method of service.methods) {
@@ -277,5 +319,59 @@ describe("allowlist", () => {
   it("finds the method of an allowed path only", () => {
     expect(methodOf(`${HOST}/HostStatus`)?.name).toBe("HostStatus");
     expect(methodOf(`${HOST}/Hello`)).toBeUndefined();
+  });
+
+  it("includes every Connect RPC method referenced from renderer/data/ (FUG-212 guard)", () => {
+    const servicesByName = new Map(
+      [
+        AccountService,
+        AppStateService,
+        HostService,
+        InteractionService,
+        MemoryService,
+        SecretService,
+        TaskService,
+        TranscriptService,
+        VaultService,
+        VendorService,
+        WorkItemService,
+        WorkspaceService,
+      ].map((svc) => [svc.typeName.split(".").pop() ?? svc.typeName, svc]),
+    );
+
+    const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../renderer/data");
+    const files = fs
+      .readdirSync(dataDir)
+      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+      .map((name) => path.join(dataDir, name));
+
+    const missing: string[] = [];
+    for (const file of files) {
+      const src = fs.readFileSync(file, "utf8");
+      const clientVars = new Map<string, string>();
+      for (const m of src.matchAll(/\b(\w+)\s*:\s*Client<typeof\s+(\w+)>/g)) {
+        if (m[1] && m[2]) clientVars.set(m[1], m[2]);
+      }
+      for (const m of src.matchAll(/\bconst\s+(\w+)\s*=\s*createClient\(\s*(\w+)\s*,/g)) {
+        if (m[1] && m[2]) clientVars.set(m[1], m[2]);
+      }
+
+      for (const [varName, svcName] of clientVars) {
+        const svc = servicesByName.get(svcName);
+        if (!svc) continue;
+        const callRe = new RegExp(`\\b${varName}\\.([a-zA-Z0-9_]+)\\s*\\(`, "g");
+        for (const call of src.matchAll(callRe)) {
+          const methodKey = call[1];
+          if (!methodKey) continue;
+          const desc = (svc.method as Record<string, (typeof ALLOWED_RULES)[number]["method"] | undefined>)[methodKey];
+          if (!desc) continue;
+          if (!ALLOWED_RULES.some((r) => r.method === desc)) {
+            missing.push(`${path.basename(file)}: ${procedureOf(desc)}`);
+          }
+        }
+      }
+    }
+
+    expect(missing).toEqual([]);
   });
 });
