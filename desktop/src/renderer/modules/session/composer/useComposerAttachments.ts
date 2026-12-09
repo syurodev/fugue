@@ -28,6 +28,10 @@ export interface ComposerAttachmentsController {
   readonly addFiles: (files: readonly File[]) => Promise<void>;
   readonly removeAttachment: (id: string) => void;
   readonly clearAttachments: () => void;
+  /** Clears attachments from draft state without revoking preview URLs (transfers ownership to a queue item). */
+  readonly detachAttachments: () => readonly DraftAttachment[];
+  /** Replaces current draft attachments (revoking any previous previews) without revoking `next`. */
+  readonly replaceAttachments: (next: readonly DraftAttachment[]) => void;
   readonly toPayload: () => readonly PromptAttachmentInput[];
 }
 
@@ -89,6 +93,22 @@ export function useComposerAttachments({ storageKey, capability }: UseComposerAt
     setError(undefined);
   }, [setAttachments]);
 
+  const detachAttachments = useCallback(() => {
+    const current = attachmentsRef.current;
+    setAttachments([]);
+    setError(undefined);
+    return current;
+  }, [setAttachments]);
+
+  const replaceAttachments = useCallback(
+    (next: readonly DraftAttachment[]) => {
+      revokeAttachmentPreviews(attachmentsRef.current);
+      setAttachments(next);
+      setError(undefined);
+    },
+    [setAttachments],
+  );
+
   const chipItems = useMemo<readonly ComposerAttachment[]>(
     () =>
       attachments.map((a) => ({
@@ -112,6 +132,8 @@ export function useComposerAttachments({ storageKey, capability }: UseComposerAt
     addFiles,
     removeAttachment,
     clearAttachments,
+    detachAttachments,
+    replaceAttachments,
     toPayload,
   };
 }

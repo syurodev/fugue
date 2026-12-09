@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PromptComposer } from "../../../../kit";
 import {
   NO_CAPABILITY_VM,
@@ -12,6 +12,7 @@ import {
   useSessionMcpStatus,
   useSetSessionMode,
   useSetSessionModel,
+  useSteerSession,
   useSubmitSessionMcpOAuthCallback,
   useToggleSessionMcp,
   useTranscript,
@@ -24,7 +25,8 @@ import {
 import { isStopped, lockedComposerText } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
 import { backgroundAgents } from "../transcript/subagentModel";
-import { useDraftText, useViewStore } from "../viewStore";
+import { useDraftText, useQueuedPrompts, useViewStore } from "../viewStore";
+import { revokeAttachmentPreviews, toPromptAttachments } from "./attachmentModel";
 import { BackgroundAgentsIndicator } from "./BackgroundAgentsIndicator";
 import { ContextUsagePill } from "./ContextUsagePill";
 import { slashToken } from "./commandMenuModel";
@@ -33,6 +35,8 @@ import { McpStatusChip } from "./McpStatusChip";
 import { PermissionChip, WorkspaceChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
+import { QueuedPromptsBar } from "./QueuedPromptsBar";
+import { canEnqueue, enqueuePrompt, type QueuedPrompt, removeQueuedPrompt, streamingSubmitMode } from "./steerQueueModel";
 import { useComposerAttachments } from "./useComposerAttachments";
 import { usePromptCaret } from "./usePromptCaret";
 import { useSlashMenu } from "./useSlashMenu";
@@ -48,6 +52,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const session = sessions.data?.find((s) => s.sessionId === sessionId);
   const workspace = useWorkspace(session?.workspaceId ?? "");
   const send = useSendPrompt(sessionId);
+  const steer = useSteerSession(sessionId);
   const interrupt = useInterruptSession(sessionId);
   const setMode = useSetSessionMode(sessionId);
   const setModel = useSetSessionModel(sessionId);
@@ -87,9 +92,67 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   );
   const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands, draft: false, disabled: closed });
   const att = useComposerAttachments({ storageKey: sessionId, capability });
-  const error = att.error ?? send.error?.message ?? setMode.error?.message ?? setModel.error?.message ?? interrupt.error?.message;
+  const [queued, setQueued] = useQueuedPrompts(sessionId);
+  const [queueError, setQueueError] = useState<string | undefined>();
+  const [failedQueueId, setFailedQueueId] = useState<string | undefined>();
+  const dispatchingRef = useRef(false);
+
+  const streaming = STREAMING_STATES.has(state);
+  const submitMode = streamingSubmitMode(streaming, capability.steer);
+  const error =
+    att.error ?? queueError ?? steer.error?.message ?? send.error?.message ?? setMode.error?.message ?? setModel.error?.message ?? interrupt.error?.message;
+
+  // Dispatch the oldest queued prompt once the session returns to ready.
+  useEffect(() => {
+    if (state !== "ready" || closed || send.isPending || dispatchingRef.current) return;
+    const head = queued[0];
+    if (!head || head.id === failedQueueId) return;
+    dispatchingRef.current = true;
+    send.mutate(
+      { text: head.text, attachments: toPromptAttachments(head.attachments) },
+      {
+        onSuccess: () => {
+          const latest = useViewStore.getState().queuedPrompts[sessionId] ?? [];
+          setQueued(removeQueuedPrompt(latest, head.id));
+          revokeAttachmentPreviews(head.attachments);
+          setFailedQueueId(undefined);
+          setQueueError(undefined);
+        },
+        onError: () => {
+          setFailedQueueId(head.id);
+        },
+        onSettled: () => {
+          dispatchingRef.current = false;
+        },
+      },
+    );
+  }, [state, closed, send, queued, failedQueueId, sessionId, setQueued]);
 
   const submit = (value: string) => {
+    setQueueError(undefined);
+    if (submitMode === "steer") {
+      steer.mutate(
+        { text: value, attachments: att.toPayload() },
+        {
+          onSuccess: () => {
+            setText("");
+            att.clearAttachments();
+          },
+        },
+      );
+      return;
+    }
+    if (submitMode === "queue") {
+      const limitErr = canEnqueue(queued);
+      if (limitErr) {
+        setQueueError(limitErr);
+        return;
+      }
+      const attachments = att.detachAttachments();
+      setQueued(enqueuePrompt(queued, { id: crypto.randomUUID(), text: value, attachments }));
+      setText("");
+      return;
+    }
     send.mutate(
       { text: value, attachments: att.toPayload() },
       {
@@ -99,6 +162,22 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
         },
       },
     );
+  };
+
+  const handleEditQueued = (item: QueuedPrompt) => {
+    setQueued(removeQueuedPrompt(queued, item.id));
+    if (failedQueueId === item.id) setFailedQueueId(undefined);
+    setQueueError(undefined);
+    setText(item.text);
+    att.replaceAttachments(item.attachments);
+  };
+
+  const handleRemoveQueued = (id: string) => {
+    const target = queued.find((q) => q.id === id);
+    if (target) revokeAttachmentPreviews(target.attachments);
+    setQueued(removeQueuedPrompt(queued, id));
+    if (failedQueueId === id) setFailedQueueId(undefined);
+    setQueueError(undefined);
   };
 
   return (
@@ -111,19 +190,24 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       onFilesAdded={att.addFiles}
       onRemoveAttachment={att.removeAttachment}
       accept={att.accept}
-      streaming={STREAMING_STATES.has(state)}
-      sending={send.isPending}
+      streaming={streaming}
+      canSubmitWhileStreaming={!closed}
+      streamingSubmitLabel={submitMode === "steer" ? "Steer response (Enter)" : "Queue message (Enter)"}
+      sending={send.isPending || steer.isPending}
       disabled={closed}
       error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
       statusSlot={
-        <BackgroundAgentsIndicator
-          count={agentCount}
-          onShow={() => {
-            const first = agents[0];
-            if (first) requestJump(sessionId, first.id);
-          }}
-        />
+        <>
+          <BackgroundAgentsIndicator
+            count={agentCount}
+            onShow={() => {
+              const first = agents[0];
+              if (first) requestJump(sessionId, first.id);
+            }}
+          />
+          <QueuedPromptsBar items={queued} onEdit={handleEditQueued} onRemove={handleRemoveQueued} />
+        </>
       }
       menuSlot={slash.menuSlot}
       textAria={slash.textAria}

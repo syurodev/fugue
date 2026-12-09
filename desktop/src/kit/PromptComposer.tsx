@@ -30,6 +30,9 @@ export interface PromptComposerProps {
   /** A live status above the input (subagents running in the background); unlike a note it is a control the owner keeps up to date. */
   statusSlot?: ReactNode;
   streaming?: boolean;
+  /** Allows submitting follow-up input (steer or queue) while `streaming` is true, showing Stop beside Send. */
+  canSubmitWhileStreaming?: boolean;
+  streamingSubmitLabel?: string;
   /** The first send is starting a session: the send button shows a spinner. */
   sending?: boolean;
   autoFocus?: boolean;
@@ -95,6 +98,8 @@ export function PromptComposer({
   notice,
   statusSlot,
   streaming = false,
+  canSubmitWhileStreaming = false,
+  streamingSubmitLabel,
   sending = false,
   autoFocus = false,
   onTextKeyDown,
@@ -113,7 +118,7 @@ export function PromptComposer({
   const dragDepthRef = useRef(0);
 
   const submit = () => {
-    if (streaming || !canSend) return;
+    if ((streaming && !canSubmitWhileStreaming) || !canSend) return;
     onSubmit(value);
   };
 
@@ -282,22 +287,50 @@ export function PromptComposer({
             {chipsSlot}
           </div>
           {trailingSlot}
-          <InputGroupButton
-            type={streaming ? "button" : "submit"}
-            variant="primary"
-            size="icon-sm"
-            className="ml-auto rounded-full!"
-            aria-label={streaming ? "Stop response" : "Send prompt"}
-            title={streaming ? "Stop" : "Send (Enter)"}
-            busy={!streaming && sending}
-            disabled={streaming ? false : !canSend}
-            onClick={streaming ? onStop : undefined}
-          >
-            <MorphingIcon
-              icon={streaming ? MORPH_ICONS.stop : MORPH_ICONS.send}
-              className={streaming ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
-            />
-          </InputGroupButton>
+          {streaming && canSubmitWhileStreaming ? (
+            <div className="ml-auto flex items-center gap-xs">
+              <InputGroupButton
+                type="button"
+                variant="secondary"
+                size="icon-sm"
+                className="rounded-full!"
+                aria-label="Stop response"
+                title="Stop"
+                onClick={onStop}
+              >
+                <MorphingIcon icon={MORPH_ICONS.stop} className="size-[var(--icon-xs)] fill-current" />
+              </InputGroupButton>
+              <InputGroupButton
+                type="submit"
+                variant="primary"
+                size="icon-sm"
+                className="rounded-full!"
+                aria-label={streamingSubmitLabel ?? "Send prompt"}
+                title={streamingSubmitLabel ?? "Send (Enter)"}
+                busy={sending}
+                disabled={!canSend}
+              >
+                <MorphingIcon icon={MORPH_ICONS.send} className="size-[var(--icon-sm)]" />
+              </InputGroupButton>
+            </div>
+          ) : (
+            <InputGroupButton
+              type={streaming ? "button" : "submit"}
+              variant="primary"
+              size="icon-sm"
+              className="ml-auto rounded-full!"
+              aria-label={streaming ? "Stop response" : "Send prompt"}
+              title={streaming ? "Stop" : "Send (Enter)"}
+              busy={!streaming && sending}
+              disabled={streaming ? false : !canSend}
+              onClick={streaming ? onStop : undefined}
+            >
+              <MorphingIcon
+                icon={streaming ? MORPH_ICONS.stop : MORPH_ICONS.send}
+                className={streaming ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
+              />
+            </InputGroupButton>
+          )}
         </InputGroupAddon>
       </InputGroup>
     </form>

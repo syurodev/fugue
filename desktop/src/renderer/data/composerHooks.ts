@@ -182,6 +182,15 @@ export function useSendPrompt(sessionId: string): UseMutationResult<void, Error,
   });
 }
 
+/** Steers a running turn with follow-up input. */
+export function useSteerSession(sessionId: string): UseMutationResult<void, Error, SendPromptInput> {
+  const data = useHostData();
+  return useMutation({
+    mutationFn: (input: SendPromptInput) =>
+      typeof input === "string" ? data.composer.steer(sessionId, input) : data.composer.steer(sessionId, input.text, input.attachments),
+  });
+}
+
 export function useInterruptSession(sessionId: string): UseMutationResult<void, Error, void> {
   const data = useHostData();
   return useMutation({ mutationFn: () => data.composer.interrupt(sessionId) });
