@@ -103,6 +103,27 @@ function toggleNumberedList(value: string, start: number, end: number): TextEdit
   return { value: nextValue, selectionStart: start, selectionEnd: start + replacement.length };
 }
 
+export const LONG_PASTE_MIN_CHARS = 2000;
+export const LONG_PASTE_MIN_LINES = 25;
+
+/** Returns true when pasted plain text is long enough to be attached as a `.txt` chip instead of flooding the composer. */
+export function shouldConvertLongPasteToFile(text: string): boolean {
+  if (text.length >= LONG_PASTE_MIN_CHARS) return true;
+  return text.split("\n").length >= LONG_PASTE_MIN_LINES;
+}
+
+/** Creates a uniquely named plain-text `File` for a long pasted snippet. */
+export function createLongPasteFile(text: string, existingNames: readonly string[] = []): File {
+  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
+  let name = "pasted-snippet.txt";
+  let index = 2;
+  while (taken.has(name)) {
+    name = `pasted-snippet-${index}.txt`;
+    index += 1;
+  }
+  return new File([text], name, { type: "text/plain" });
+}
+
 /** Applies inline markdown formatting or numbered-list conversion to the current selection. */
 export function applyInlineFormat(value: string, start: number, end: number, kind: InlineFormatKind): TextEditResult {
   const [s, e] = start <= end ? [start, end] : [end, start];

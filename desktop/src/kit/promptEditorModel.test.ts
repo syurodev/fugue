@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyInlineFormat, continueListOnNewline } from "./promptEditorModel";
+import { applyInlineFormat, continueListOnNewline, createLongPasteFile, shouldConvertLongPasteToFile } from "./promptEditorModel";
 
 describe("continueListOnNewline", () => {
   it("increments numbered list items and preserves indentation", () => {
@@ -78,5 +78,22 @@ describe("applyInlineFormat", () => {
     expect(numbered.value).toBe("1. alpha\n2. beta");
     const stripped = applyInlineFormat(numbered.value, numbered.selectionStart, numbered.selectionEnd, "list");
     expect(stripped.value).toBe("alpha\nbeta");
+  });
+});
+
+describe("long paste conversion", () => {
+  it("detects long pastes by character or line threshold", () => {
+    expect(shouldConvertLongPasteToFile("short text")).toBe(false);
+    expect(shouldConvertLongPasteToFile("a".repeat(2000))).toBe(true);
+    expect(shouldConvertLongPasteToFile(Array.from({ length: 25 }, (_, i) => `line ${i}`).join("\n"))).toBe(true);
+  });
+
+  it("picks unique pasted-snippet filenames", () => {
+    const first = createLongPasteFile("hello", []);
+    expect(first.name).toBe("pasted-snippet.txt");
+    expect(first.type).toBe("text/plain");
+
+    const second = createLongPasteFile("hello", ["pasted-snippet.txt", "pasted-snippet-2.txt"]);
+    expect(second.name).toBe("pasted-snippet-3.txt");
   });
 });

@@ -6,6 +6,7 @@
 import { useCallback } from "react";
 import { create } from "zustand";
 import type { DraftAttachment } from "./composer/attachmentModel";
+import { loadPersistedDrafts, savePersistedDrafts } from "./composer/draftStorage";
 import type { QueuedPrompt } from "./composer/steerQueueModel";
 
 interface ViewState {
@@ -26,7 +27,7 @@ interface ViewState {
 
 export const useViewStore = create<ViewState>()((set) => ({
   open: {},
-  drafts: {},
+  drafts: loadPersistedDrafts(),
   draftAttachments: {},
   queuedPrompts: {},
   jumps: {},
@@ -47,7 +48,9 @@ export const useViewStore = create<ViewState>()((set) => ({
     set((s) => {
       // An empty draft is no draft: nothing is kept for it.
       const { [key]: _gone, ...rest } = s.drafts;
-      return { drafts: text === "" ? rest : { ...rest, [key]: text } };
+      const drafts = text === "" ? rest : { ...rest, [key]: text };
+      savePersistedDrafts(drafts);
+      return { drafts };
     }),
   setDraftAttachments: (key, attachments) =>
     set((s) => {

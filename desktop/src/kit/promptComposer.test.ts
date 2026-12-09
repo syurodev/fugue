@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { extractClipboardFiles, hasDraggedFiles, isSubmitKey, PromptComposer } from "./PromptComposer";
+import { extractClipboardFiles, hasDraggedFiles, isSubmitKey, PromptComposer, shouldEscStopStreaming } from "./PromptComposer";
 
 const key = (over: Partial<{ key: string; shiftKey: boolean; keyCode: number; isComposing: boolean }> = {}) => ({
   key: "Enter",
@@ -75,5 +75,13 @@ describe("prompt composer Apple HIG morphing action & Symbols file icons", () =>
     );
     expect(html).toContain('data-part="composer-attachments"');
     expect(html).toContain("text-[var(--palette-blue)]");
+  });
+
+  it("stops streaming on Escape unless IME is composing or selection bubble is open", () => {
+    expect(shouldEscStopStreaming({ key: "Escape", isComposing: false, keyCode: 27, hasSelection: false, streaming: true })).toBe(true);
+    expect(shouldEscStopStreaming({ key: "Escape", isComposing: false, keyCode: 27, hasSelection: true, streaming: true })).toBe(false);
+    expect(shouldEscStopStreaming({ key: "Escape", isComposing: true, keyCode: 27, hasSelection: false, streaming: true })).toBe(false);
+    expect(shouldEscStopStreaming({ key: "Escape", isComposing: false, keyCode: 229, hasSelection: false, streaming: true })).toBe(false);
+    expect(shouldEscStopStreaming({ key: "Escape", isComposing: false, keyCode: 27, hasSelection: false, streaming: false })).toBe(false);
   });
 });
