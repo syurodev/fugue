@@ -16,6 +16,7 @@ import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
+import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
 import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 import type { CallKind } from "./protocol";
 
@@ -80,6 +81,9 @@ export const MEMORY_REQUEST_MAX_BYTES = 256 * 1024;
 
 /** app.MemoryExportImportWireMaxBytes: PreviewImport carries a whole export file (32 MiB) plus framing. */
 export const MEMORY_IMPORT_REQUEST_MAX_BYTES = 32 * 1024 * 1024 + 64 * 1024;
+
+/** internal/hostapi/server.go: WorkItemService handler uses connect.WithReadMaxBytes(app.MemoryRequestMaxBytes). */
+export const WORKITEM_REQUEST_MAX_BYTES = MEMORY_REQUEST_MAX_BYTES;
 
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
@@ -151,8 +155,9 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(WorkspaceService.method.removeRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.updateRoot, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.deleteWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
-  // Local images in the transcript (FUG-156): app-only on the host; the request is three short strings, inside the workspace cap.
+  // Local images in the transcript (FUG-156) and @ mentions dir listing (FUG-246).
   rule(WorkspaceService.method.readLocalImage, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.listWorkspaceDir, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
   rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.putWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),
@@ -189,6 +194,19 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(MemoryService.method.exportMemory, "unary", MEMORY_REQUEST_MAX_BYTES),
   rule(MemoryService.method.previewImport, "unary", MEMORY_IMPORT_REQUEST_MAX_BYTES),
   rule(MemoryService.method.applyImport, "unary", MEMORY_REQUEST_MAX_BYTES),
+  // Work items (FUG-212): every method used by workitemsActions.ts, matching the host's WorkItemService read cap.
+  rule(WorkItemService.method.listWorkItems, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.getWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.createLocalWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.linkWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.dismissLink, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.setWorkItemRoots, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.updateSteps, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.updateNote, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.setLocalStatus, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.archiveWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.restoreWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  rule(WorkItemService.method.refreshWorkItems, "unary", WORKITEM_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));
