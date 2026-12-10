@@ -123,14 +123,16 @@ func TestReapLeftoverVendorProcessesProvesClosedUnproved(t *testing.T) {
 	f := newEmptySessionsFixture(t)
 	sessID := "closed-unknown-startup"
 	if err := f.store.CreateSession(ctx, &vendorstore.Session{
-		ID:           sessID,
-		Vendor:       VendorClaude,
-		AccountID:    vendorDefaultAccount,
-		Role:         string(vendorstore.RoleLead),
-		State:        vendorstore.StateClosed,
-		StopProof:    vendorstore.StopUnknown,
-		CloseReason:  string(vendor.CloseHostStop),
-		ResumeHandle: pdResumeHandle,
+		ID:                sessID,
+		Vendor:            VendorClaude,
+		AccountID:         vendorDefaultAccount,
+		Role:              string(vendorstore.RoleLead),
+		State:             vendorstore.StateClosed,
+		StopProof:         vendorstore.StopUnknown,
+		CloseReason:       string(vendor.CloseHostStop),
+		ResumeHandle:      pdResumeHandle,
+		ProcessPID:        999999,
+		ProcessStartToken: "1796877318.451407",
 	}); err != nil {
 		t.Fatal(err)
 	}
