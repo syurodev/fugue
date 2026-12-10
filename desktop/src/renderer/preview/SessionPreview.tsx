@@ -1,10 +1,11 @@
 // The session slot in a bare page, fed by the in-page preview host. Query: `session-preview=<scenario>`,
 // and `theme=light|dark`. A zoom level is a smaller viewport at the same pixel density, as the app's zoom factor does.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { applyThemeMode, type SlotChrome, type ThemeMode, TooltipProvider } from "../../kit";
 import { HostDataProvider } from "../data";
 import { SessionSlot } from "../modules/session/SessionSlot";
+import { SubagentsSlot } from "../modules/session/SubagentsSlot";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
 import { agyWorkerScenario } from "./agyWorkerScenario";
 import { foldScenario } from "./foldScenario";
@@ -114,24 +115,36 @@ export function SessionPreview() {
     window.__fuguePreview = { host, opened };
   }, [theme, host, opened]);
 
+  const slotMode = params.get("slot") === "subagents" ? "subagents" : "session";
+  const [subagentsPane, setSubagentsPane] = useState<SlotPane>(() => ({
+    id: "p-subagents",
+    kind: "subagents",
+    title: "Subagents",
+    subtitle: "fugue · Fix the guard test",
+    sessionId: SESSION_ID,
+  }));
+
   const actions = useMemo<SlotActions>(
     () => ({
-      openInThisSlot: (pane) => void opened.push({ in: "this", pane }),
+      openInThisSlot: (pane) => {
+        opened.push({ in: "this", pane });
+        if (slotMode === "subagents" && pane.kind === "subagents") setSubagentsPane({ ...pane, id: "p-subagents" });
+      },
       openInNewSlot: (pane) => void opened.push({ in: "new", pane }),
       close: noop,
       canClose: false,
       openLatestSession: null,
       newSession: noop,
     }),
-    [opened],
+    [opened, slotMode],
   );
   const chrome: SlotChrome = {
-    ariaLabel: "Session preview",
+    ariaLabel: slotMode === "subagents" ? "Subagents preview" : "Session preview",
     testId: "slot-preview",
     active: true,
     onActivate: noop,
     icon: null,
-    title: scenario === "draft" || scenario === "draft-model-effort" ? "New session" : "fugue · Fix the guard test",
+    title: slotMode === "subagents" ? "Subagents" : scenario === "draft" || scenario === "draft-model-effort" ? "New session" : "fugue · Fix the guard test",
     actions: null,
   };
   const pane: SlotPane = {
@@ -146,9 +159,7 @@ export function SessionPreview() {
       <HostDataProvider data={host.data}>
         <SlotActionsProvider actions={actions}>
           <SlotChromeProvider chrome={chrome}>
-            <div className="h-screen bg-app-bg p-1">
-              <SessionSlot pane={pane} />
-            </div>
+            <div className="h-screen bg-app-bg p-1">{slotMode === "subagents" ? <SubagentsSlot pane={subagentsPane} /> : <SessionSlot pane={pane} />}</div>
           </SlotChromeProvider>
         </SlotActionsProvider>
       </HostDataProvider>

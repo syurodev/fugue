@@ -20,12 +20,12 @@ import {
   useVendorProbes,
   useVendorSessions,
 } from "../../../data";
+import { useSlotActions } from "../../../slot";
 import { isStopped, lockedComposerText } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
-import { backgroundAgents } from "../transcript/subagentModel";
+import { extractSubagentRuns, summarizeSubagents } from "../transcript/subagentSlotModel";
 import { useDraftText, useQueuedPrompts, useViewStore } from "../viewStore";
 import { revokeAttachmentPreviews, toPromptAttachments } from "./attachmentModel";
-import { BackgroundAgentsIndicator } from "./BackgroundAgentsIndicator";
 import { ContextUsagePill } from "./ContextUsagePill";
 import { slashToken } from "./commandMenuModel";
 import { permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
@@ -35,6 +35,7 @@ import { ModelChip } from "./ModelChip";
 import { mentionToken } from "./mentionMenuModel";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
 import { QueuedPromptsBar } from "./QueuedPromptsBar";
+import { SubagentsHeaderButton } from "./SubagentsHeaderButton";
 import { canEnqueue, enqueuePrompt, type QueuedPrompt, removeQueuedPrompt, streamingSubmitMode } from "./steerQueueModel";
 import { useComposerAttachments } from "./useComposerAttachments";
 import { useMentionMenu } from "./useMentionMenu";
@@ -60,9 +61,9 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const [history, setHistory] = useState(NO_HISTORY);
   const prompts = useMemo(() => transcript.items.filter((i) => i.kind === "user_message").map((i) => i.view.text), [transcript.items]);
 
-  const agents = useMemo(() => backgroundAgents(transcript.items), [transcript.items]);
-  const requestJump = useViewStore((s) => s.requestJump);
-  const agentCount = Math.max(agents.length, session?.backgroundAgents ?? 0);
+  const slotActions = useSlotActions();
+  const subagentRuns = useMemo(() => extractSubagentRuns(transcript.items), [transcript.items]);
+  const subagentSummary = useMemo(() => summarizeSubagents(subagentRuns, session?.backgroundAgents ?? 0), [subagentRuns, session?.backgroundAgents]);
 
   const state = session?.state ?? transcript.sessionState;
   const closed = isStopped(state);
@@ -234,22 +235,13 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
       statusSlot={
-        <>
-          <BackgroundAgentsIndicator
-            count={agentCount}
-            onShow={() => {
-              const first = agents[0];
-              if (first) requestJump(sessionId, first.id);
-            }}
-          />
-          <QueuedPromptsBar
-            items={queued}
-            onSendNow={capability.steer && !closed ? handleSendQueuedNow : undefined}
-            sendNowDisabled={steer.isPending}
-            onEdit={handleEditQueued}
-            onRemove={handleRemoveQueued}
-          />
-        </>
+        <QueuedPromptsBar
+          items={queued}
+          onSendNow={capability.steer && !closed ? handleSendQueuedNow : undefined}
+          sendNowDisabled={steer.isPending}
+          onEdit={handleEditQueued}
+          onRemove={handleRemoveQueued}
+        />
       }
       menuSlot={library.open ? library.panel : (slash.menuSlot ?? mention.menuSlot)}
       textAria={library.open ? {} : slash.open ? slash.textAria : mention.textAria}
@@ -274,30 +266,47 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
         setText(step.text);
       }}
       headerSlot={
-        capability.liveMcpControl ? (
-          <div className="ml-auto flex items-center gap-xs">
-            <McpStatusChip
-              sessionId={sessionId}
-              servers={mcpStatus.data ?? []}
-              isLoading={mcpStatus.isLoading}
-              disabled={closed}
-              error={mcpStatus.error ?? reconnectMcp.error ?? toggleMcp.error}
-              busyServer={
-                reconnectMcp.isPending
-                  ? reconnectMcp.variables
-                  : toggleMcp.isPending
-                    ? toggleMcp.variables?.name
-                    : authenticateMcp.isPending
-                      ? authenticateMcp.variables
-                      : undefined
-              }
-              onRefresh={mcpStatus.refetch}
-              onToggle={(name, enabled) => toggleMcp.mutate({ name, enabled })}
-              onReconnect={(name) => reconnectMcp.mutate(name)}
-              onAuthenticate={(name) => authenticateMcp.mutateAsync(name)}
-              onSubmitOAuthCallback={(name, callbackUrl) => submitMcpCallback.mutateAsync({ name, callbackUrl })}
-            />
-          </div>
+        subagentSummary.total > 0 || capability.liveMcpControl ? (
+          <>
+            {subagentSummary.total > 0 ? (
+              <SubagentsHeaderButton
+                summary={subagentSummary}
+                onOpen={() =>
+                  slotActions.openInNewSlot({
+                    kind: "subagents",
+                    title: "Subagents",
+                    subtitle: session?.title || undefined,
+                    sessionId,
+                  })
+                }
+              />
+            ) : null}
+            {capability.liveMcpControl ? (
+              <div className="ml-auto flex shrink-0 items-center gap-xs">
+                <McpStatusChip
+                  sessionId={sessionId}
+                  servers={mcpStatus.data ?? []}
+                  isLoading={mcpStatus.isLoading}
+                  disabled={closed}
+                  error={mcpStatus.error ?? reconnectMcp.error ?? toggleMcp.error}
+                  busyServer={
+                    reconnectMcp.isPending
+                      ? reconnectMcp.variables
+                      : toggleMcp.isPending
+                        ? toggleMcp.variables?.name
+                        : authenticateMcp.isPending
+                          ? authenticateMcp.variables
+                          : undefined
+                  }
+                  onRefresh={mcpStatus.refetch}
+                  onToggle={(name, enabled) => toggleMcp.mutate({ name, enabled })}
+                  onReconnect={(name) => reconnectMcp.mutate(name)}
+                  onAuthenticate={(name) => authenticateMcp.mutateAsync(name)}
+                  onSubmitOAuthCallback={(name, callbackUrl) => submitMcpCallback.mutateAsync({ name, callbackUrl })}
+                />
+              </div>
+            ) : null}
+          </>
         ) : undefined
       }
       chipsSlot={

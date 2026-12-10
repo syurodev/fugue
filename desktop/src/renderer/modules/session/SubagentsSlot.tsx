@@ -1,0 +1,175 @@
+import { AlertCircle, ArrowLeft, Bot, CheckCircle2, ChevronRight, MinusCircle } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { Badge, Button, cn, EmptyState, SlotContainer, Spinner, Trace } from "../../../kit";
+import { useTranscript, useVendorProbes, useVendorSessions } from "../../data";
+import { MarkdownView } from "../../markdown";
+import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { WorkRow } from "./transcript/rows/WorkRow";
+import { SessionContext } from "./transcript/SessionContext";
+import type { SubagentPhase } from "./transcript/subagentModel";
+import { extractSubagentRuns, type SubagentRun } from "./transcript/subagentSlotModel";
+
+function PhaseIcon({ phase }: { readonly phase: SubagentPhase }) {
+  if (phase === "running" || phase === "background") {
+    return <Spinner size="xs" label={phase === "background" ? "Running in background" : "Running"} />;
+  }
+  if (phase === "finished") {
+    return <CheckCircle2 className="size-[var(--icon-sm)] shrink-0 text-status-success" strokeWidth={1.75} aria-hidden />;
+  }
+  if (phase === "failed") {
+    return <AlertCircle className="size-[var(--icon-sm)] shrink-0 text-status-danger" strokeWidth={1.75} aria-hidden />;
+  }
+  return <MinusCircle className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.75} aria-hidden />;
+}
+
+function phaseBadgeProps(phase: SubagentPhase): { readonly variant: "neutral" | "status"; readonly status?: "info" | "success" | "danger" } {
+  if (phase === "failed") return { variant: "status", status: "danger" };
+  if (phase === "running" || phase === "background") return { variant: "status", status: "info" };
+  if (phase === "finished") return { variant: "status", status: "success" };
+  return { variant: "neutral" };
+}
+
+function phaseLabel(phase: SubagentPhase): string {
+  switch (phase) {
+    case "running":
+      return "Running";
+    case "background":
+      return "In background";
+    case "finished":
+      return "Finished";
+    case "failed":
+      return "Failed";
+    case "stopped":
+      return "Stopped";
+    case "ended":
+      return "Ended";
+  }
+}
+
+/** Master-detail slot listing all subagent runs of a session and drilling into each subagent's transcript. */
+export function SubagentsSlot({ pane }: SlotProps) {
+  const chrome = useSlotChrome();
+  const actions = useSlotActions();
+  const sessionId = pane.sessionId ?? "";
+  const transcript = useTranscript(sessionId);
+  const { data: sessions = [] } = useVendorSessions();
+  const { data: probes = [] } = useVendorProbes();
+  const session = sessions.find((s) => s.sessionId === sessionId);
+  const capability = probes.find((p) => p.vendor === session?.vendor)?.capability;
+
+  const runs = useMemo(() => extractSubagentRuns(transcript.items), [transcript.items]);
+  const selectedRun = useMemo(() => (pane.itemId ? runs.find((r) => r.id === pane.itemId) : undefined), [pane.itemId, runs]);
+
+  const openInbox = useCallback(() => actions.openInNewSlot({ kind: "inbox", title: "Approvals Inbox" }), [actions]);
+  const sessionContext = useMemo(
+    () => ({
+      sessionId,
+      vendor: session?.vendor ?? "",
+      workspaceId: session?.workspaceId ?? "",
+      rootName: session?.rootName ?? "",
+      openInbox,
+      liveTokens: null,
+      subagentActivity: null,
+      backgroundTaskControl: Boolean(capability?.backgroundTaskControl),
+    }),
+    [sessionId, session?.vendor, session?.workspaceId, session?.rootName, openInbox, capability?.backgroundTaskControl],
+  );
+
+  const openRun = (run: SubagentRun) => actions.openInThisSlot({ ...pane, itemId: run.id });
+  const backToList = () => actions.openInThisSlot({ ...pane, itemId: undefined });
+
+  const empty = sessionId === "" || (!transcript.isLoading && runs.length === 0);
+
+  return (
+    <SlotContainer
+      chrome={chrome}
+      layout="centered"
+      loading={sessionId !== "" && transcript.isLoading && runs.length === 0}
+      empty={empty}
+      emptyProps={{
+        icon: <Bot className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
+        title: "No subagents yet",
+        description: "Subagents spawned by this session will appear here with their progress and transcript.",
+      }}
+    >
+      {selectedRun ? (
+        <div data-part="subagent-transcript" className="flex flex-col gap-md">
+          <div className="flex flex-wrap items-center justify-between gap-sm border-b border-border-subtle pb-sm">
+            <div className="flex min-w-0 items-center gap-xs">
+              <Button
+                size="xs"
+                variant="ghost"
+                data-part="subagent-back-button"
+                icon={<ArrowLeft className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />}
+                onClick={backToList}
+              >
+                Subagents
+              </Button>
+              <span aria-hidden className="text-fg-subtle">
+                /
+              </span>
+              <h3 className="m-0 truncate text-label text-fg">{selectedRun.title}</h3>
+            </div>
+            <Badge {...phaseBadgeProps(selectedRun.phase)}>{phaseLabel(selectedRun.phase)}</Badge>
+          </div>
+
+          {selectedRun.prompt ? (
+            <div className="rounded-xl border border-border-subtle bg-surface-raised/60 px-md py-sm">
+              <div className="mb-xxs text-caption font-medium text-fg-muted">Prompt</div>
+              <p className="m-0 whitespace-pre-wrap text-body text-fg">{selectedRun.prompt}</p>
+            </div>
+          ) : null}
+
+          <SessionContext value={sessionContext}>
+            {selectedRun.children.length > 0 ? (
+              <Trace data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+                <div className="flex flex-col gap-xs">
+                  {selectedRun.children.map((child) => (
+                    <WorkRow key={child.id} item={child} />
+                  ))}
+                </div>
+              </Trace>
+            ) : null}
+
+            {selectedRun.output ? (
+              <div data-part="subagent-output" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+                <MarkdownView text={selectedRun.output} trust="trusted" />
+              </div>
+            ) : null}
+
+            {selectedRun.children.length === 0 && !selectedRun.output ? (
+              <EmptyState
+                icon={<Bot className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
+                title={selectedRun.phase === "running" || selectedRun.phase === "background" ? "Subagent is running" : "No transcript steps recorded"}
+                description={
+                  selectedRun.phase === "running" || selectedRun.phase === "background"
+                    ? "Nested tool calls and output will appear here as the vendor reports them."
+                    : "This vendor did not report nested steps or text output for this subagent."
+                }
+              />
+            ) : null}
+          </SessionContext>
+        </div>
+      ) : (
+        <div data-part="subagent-list" className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface-base">
+          {runs.map((run) => (
+            <button
+              key={run.id}
+              type="button"
+              data-part="subagent-list-row"
+              onClick={() => openRun(run)}
+              className="kit-focus-ring flex min-h-[48px] w-full cursor-pointer items-center gap-md px-lg py-md text-left transition-colors hover:bg-hover-wash"
+            >
+              <PhaseIcon phase={run.phase} />
+              <div className="flex min-w-0 flex-1 flex-col gap-xxs">
+                <span className="truncate text-label text-fg">{run.title}</span>
+                <span className={cn("truncate text-small", run.danger ? "text-status-danger" : "text-fg-muted")}>{run.statusLine}</span>
+              </div>
+              <ChevronRight className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
+            </button>
+          ))}
+        </div>
+      )}
+    </SlotContainer>
+  );
+}
