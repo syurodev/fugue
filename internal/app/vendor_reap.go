@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -12,17 +13,7 @@ import (
 func reapLeftoverVendorProcesses(ctx context.Context, vs *vendorstore.Store, identities []vendorstore.ProcessIdentity, deps *HostDeps) {
 	for i := range identities {
 		id := &identities[i]
-		treeGone := id.PID <= 0
-		if id.PID > 0 {
-			identity := process.Identity{PID: int(id.PID), StartToken: id.StartToken, ScopeUnit: id.ScopeUnit}
-			proof, err := process.Reap(ctx, identity, &process.ReapOptions{Clock: deps.Clock})
-			if err != nil {
-				slog.Warn("reaping a leftover vendor process failed",
-					"error_code", string(errcode.CodeOf(err)))
-			} else if process.TreeConfirmedGone(proof) {
-				treeGone = true
-			}
-		}
+		treeGone := reapOneLeftoverProcess(ctx, id, deps)
 		if id.ClosedUnproved && treeGone && vs != nil {
 			if err := vs.ProveClosedStop(ctx, id.SessionID); err != nil {
 				slog.Warn("reconciling closed unproved vendor session failed",
@@ -31,4 +22,23 @@ func reapLeftoverVendorProcesses(ctx context.Context, vs *vendorstore.Store, ide
 			}
 		}
 	}
+}
+
+func reapOneLeftoverProcess(ctx context.Context, id *vendorstore.ProcessIdentity, deps *HostDeps) bool {
+	if id.PID <= 0 {
+		return true
+	}
+	identity := process.Identity{PID: int(id.PID), StartToken: id.StartToken, ScopeUnit: id.ScopeUnit}
+	proof, err := process.Reap(ctx, identity, &process.ReapOptions{Clock: deps.Clock})
+	if err == nil {
+		return process.TreeConfirmedGone(proof)
+	}
+	// On uncontained platforms (macOS), ErrIdentityMismatch means the recorded
+	// PID+StartToken no longer exists or was reused, so the old process is gone.
+	if errors.Is(err, process.ErrIdentityMismatch) && id.ScopeUnit == "" && id.StartToken != "" {
+		return true
+	}
+	slog.Warn("reaping a leftover vendor process failed",
+		"error_code", string(errcode.CodeOf(err)))
+	return false
 }
