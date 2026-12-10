@@ -118,6 +118,7 @@ export interface PreviewHost {
   addSession(session: MessageInitShape<typeof VendorSessionSchema>): void;
   /** The context window the next GetContextUsage answers, as a share of 200k; and how many reads the host has answered. */
   setContextPercent(percent: number): void;
+  setContextCategories(cats: readonly { readonly name: string; readonly tokens: number; readonly deferred?: boolean }[]): void;
   readonly contextReads: () => number;
   /** A session's state changes (`running`, `awaiting_approval`, ...). */
   setSessionState(sessionId: string, state: string): void;
@@ -163,6 +164,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
   let starts = 0;
   let commandCalls = 0;
   let contextPercentNow = 42;
+  let contextCategoriesOverride: readonly { readonly name: string; readonly tokens: number; readonly deferred?: boolean }[] | undefined;
   let contextUsageReads = 0;
   const sessions: VendorSession[] = scenario.sessions.map((s) => create(VendorSessionSchema, s as never));
   let sessionSeq = 1;
@@ -397,12 +399,14 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
               usedTokens: BigInt(contextPercentNow * 2000),
               windowTokens: 200000n,
               percentage: contextPercentNow,
-              categories: [
-                { name: "System prompt", tokens: 12000n, deferred: false },
-                { name: "Messages", tokens: 48000n, deferred: false },
-                { name: "Tools", tokens: 16000n, deferred: false },
-                { name: "MCP tools", tokens: 8000n, deferred: true },
-              ],
+              categories: (
+                contextCategoriesOverride ?? [
+                  { name: "System prompt", tokens: 12000, deferred: false },
+                  { name: "Messages", tokens: 48000, deferred: false },
+                  { name: "Tools", tokens: 16000, deferred: false },
+                  { name: "MCP tools", tokens: 8000, deferred: true },
+                ]
+              ).map((c) => ({ name: c.name, tokens: BigInt(c.tokens), deferred: Boolean(c.deferred) })),
               autoCompactEnabled: true,
               autoCompactAt: 160000n,
             });
@@ -511,6 +515,9 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
     },
     setContextPercent(percent) {
       contextPercentNow = percent;
+    },
+    setContextCategories(cats) {
+      contextCategoriesOverride = cats;
     },
     contextReads: () => contextUsageReads,
     setSessionState(sessionId, state) {

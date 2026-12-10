@@ -103,15 +103,22 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
         </div>
 
         {usage && usage.categories.length > 0 ? (
-          <div className="flex max-h-[200px] flex-col gap-xs overflow-y-auto border-t border-border-subtle pt-sm">
+          <div
+            data-part="context-usage-categories"
+            className="flex max-h-[200px] min-w-0 flex-col gap-xs overflow-y-auto pr-xs [scrollbar-gutter:stable] border-t border-border-subtle pt-sm"
+          >
             {usage.categories.map((cat) => {
               const catFraction = windowTokens > 0 ? cat.tokens / windowTokens : 0;
               return (
-                <div key={cat.name} className="flex flex-col gap-xxs">
-                  <div className="flex items-center justify-between gap-sm text-small">
+                <div key={cat.name} className="flex min-w-0 flex-col gap-xxs">
+                  <div className="flex min-w-0 items-center justify-between gap-sm text-small">
                     <div className="flex min-w-0 items-center gap-xs">
                       <span className="truncate text-fg">{cat.name}</span>
-                      {cat.deferred ? <Badge variant="neutral">deferred</Badge> : null}
+                      {cat.deferred ? (
+                        <Badge variant="neutral" className="shrink-0">
+                          deferred
+                        </Badge>
+                      ) : null}
                     </div>
                     <span className="shrink-0 font-mono text-code-small text-fg-muted kit-tabular">
                       <TokenCount tokens={cat.tokens} />
