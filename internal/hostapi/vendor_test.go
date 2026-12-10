@@ -437,12 +437,21 @@ func closeAndList(t *testing.T, v *vendorHost, stream *connect.ServerStreamForCl
 		t.Fatalf("close = %v, %v", closed, err)
 	}
 	awaitVendorState(t, stream, sessionID, "closed")
-	_, err = v.vendors.ResumeSession(t.Context(), connect.NewRequest(&vendorsv1.ResumeSessionRequest{CommandId: "resume-1", SessionId: sessionID, WorkspaceId: wsID}))
-	assertConnectCode(t, err, connect.CodeFailedPrecondition, errcode.VendorSessionState)
 	listed, err := v.vendors.ListSessions(t.Context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
-	if err != nil || len(listed.Msg.Sessions) != 1 || listed.Msg.Sessions[0].State != "closed" || listed.Msg.Sequence <= createdSeq {
+	if err != nil || len(listed.Msg.Sessions) != 1 || listed.Msg.Sessions[0].State != "closed" || !listed.Msg.Sessions[0].Resumable || listed.Msg.Sessions[0].ResumeBlock != "" || listed.Msg.Sequence <= createdSeq {
 		t.Fatalf("list = %+v, %v", listed, err)
 	}
+	if _, err = v.vendors.ResumeSession(t.Context(), connect.NewRequest(&vendorsv1.ResumeSessionRequest{CommandId: "resume-1", SessionId: sessionID, WorkspaceId: wsID})); err != nil {
+		t.Fatalf("resume closed session = %v", err)
+	}
+	awaitVendorState(t, stream, sessionID, "ready")
+	_, err = v.vendors.ResumeSession(t.Context(), connect.NewRequest(&vendorsv1.ResumeSessionRequest{CommandId: "resume-2", SessionId: sessionID, WorkspaceId: wsID}))
+	assertConnectCode(t, err, connect.CodeFailedPrecondition, errcode.VendorSessionState)
+	closed2, err := v.vendors.CloseSession(t.Context(), connect.NewRequest(&vendorsv1.CloseSessionRequest{CommandId: "close-2", SessionId: sessionID}))
+	if err != nil || closed2.Msg.Status != vendorsv1.OperationStatus_OPERATION_STATUS_DONE {
+		t.Fatalf("close-2 = %v, %v", closed2, err)
+	}
+	awaitVendorState(t, stream, sessionID, "closed")
 }
 
 // runTurns drives send, steer, interrupt, dedup and the /fugue: rule through
