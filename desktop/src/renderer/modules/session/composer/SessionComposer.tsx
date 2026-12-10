@@ -19,8 +19,6 @@ import {
   useVendorModels,
   useVendorProbes,
   useVendorSessions,
-  useWorkspace,
-  useWorkspaces,
 } from "../../../data";
 import { isStopped, lockedComposerText } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
@@ -32,7 +30,7 @@ import { ContextUsagePill } from "./ContextUsagePill";
 import { slashToken } from "./commandMenuModel";
 import { permissionChip, permissionOptions, recentModels, type VendorMenuInput } from "./draftModel";
 import { McpStatusChip } from "./McpStatusChip";
-import { PermissionChip, WorkspaceChip } from "./MenuChips";
+import { PermissionChip } from "./MenuChips";
 import { ModelChip } from "./ModelChip";
 import { mentionToken } from "./mentionMenuModel";
 import { NO_HISTORY, stepHistory } from "./promptHistory";
@@ -51,9 +49,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const transcript = useTranscript(sessionId);
   const sessions = useVendorSessions();
   const probes = useVendorProbes();
-  const workspaces = useWorkspaces();
   const session = sessions.data?.find((s) => s.sessionId === sessionId);
-  const workspace = useWorkspace(session?.workspaceId ?? "");
   const send = useSendPrompt(sessionId);
   const steer = useSteerSession(sessionId);
   const interrupt = useInterruptSession(sessionId);
@@ -277,6 +273,33 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
         setHistory(step.state);
         setText(step.text);
       }}
+      headerSlot={
+        capability.liveMcpControl ? (
+          <div className="ml-auto flex items-center gap-xs">
+            <McpStatusChip
+              sessionId={sessionId}
+              servers={mcpStatus.data ?? []}
+              isLoading={mcpStatus.isLoading}
+              disabled={closed}
+              error={mcpStatus.error ?? reconnectMcp.error ?? toggleMcp.error}
+              busyServer={
+                reconnectMcp.isPending
+                  ? reconnectMcp.variables
+                  : toggleMcp.isPending
+                    ? toggleMcp.variables?.name
+                    : authenticateMcp.isPending
+                      ? authenticateMcp.variables
+                      : undefined
+              }
+              onRefresh={mcpStatus.refetch}
+              onToggle={(name, enabled) => toggleMcp.mutate({ name, enabled })}
+              onReconnect={(name) => reconnectMcp.mutate(name)}
+              onAuthenticate={(name) => authenticateMcp.mutateAsync(name)}
+              onSubmitOAuthCallback={(name, callbackUrl) => submitMcpCallback.mutateAsync({ name, callbackUrl })}
+            />
+          </div>
+        ) : undefined
+      }
       chipsSlot={
         <>
           <ModelChip
@@ -302,38 +325,6 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
             options={permissionOptions(capability, session?.availablePermissionModes ?? [])}
             selected={session?.permissionMode ?? ""}
             onSelect={(next) => setMode.mutate(next)}
-          />
-          {capability.liveMcpControl ? (
-            <McpStatusChip
-              sessionId={sessionId}
-              servers={mcpStatus.data ?? []}
-              isLoading={mcpStatus.isLoading}
-              disabled={closed}
-              error={mcpStatus.error ?? reconnectMcp.error ?? toggleMcp.error}
-              busyServer={
-                reconnectMcp.isPending
-                  ? reconnectMcp.variables
-                  : toggleMcp.isPending
-                    ? toggleMcp.variables?.name
-                    : authenticateMcp.isPending
-                      ? authenticateMcp.variables
-                      : undefined
-              }
-              onRefresh={mcpStatus.refetch}
-              onToggle={(name, enabled) => toggleMcp.mutate({ name, enabled })}
-              onReconnect={(name) => reconnectMcp.mutate(name)}
-              onAuthenticate={(name) => authenticateMcp.mutateAsync(name)}
-              onSubmitOAuthCallback={(name, callbackUrl) => submitMcpCallback.mutateAsync({ name, callbackUrl })}
-            />
-          ) : null}
-          <WorkspaceChip
-            readOnly
-            workspaces={workspaces.data ?? []}
-            workspace={workspace.data}
-            rootName={session?.rootName ?? ""}
-            workspaceLocked
-            onWorkspace={() => undefined}
-            onRoot={() => undefined}
           />
         </>
       }

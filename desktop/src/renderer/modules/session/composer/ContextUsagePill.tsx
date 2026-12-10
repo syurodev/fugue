@@ -1,8 +1,11 @@
-import { Gauge, RotateCw } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { useState } from "react";
 import { AnimatedNumber, Badge, Button, cn, Popover, Progress, Spinner } from "../../../../kit";
 import type { ContextUsageVM } from "../../../data";
-import { ChipButton } from "./ChipButton";
+
+const RING_RADIUS = 7;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const MIN_VISIBLE_FRACTION = 0.05;
 
 export function formatTokenCount(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return "0";
@@ -50,10 +53,13 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
   const autoCompactFraction = usage?.autoCompactEnabled && windowTokens > 0 && usage.autoCompactAt > 0 ? usage.autoCompactAt / windowTokens : 0;
 
   const pillText = isLoading && !usage ? "…" : `${pct}%`;
-  const pillLabel = isLoading && !usage ? pillText : <AnimatedNumber value={pct} suffix="%" />;
   const pillTitle = usage
     ? `Context window: ${used.toLocaleString("en-US")} / ${windowTokens.toLocaleString("en-US")} tokens (${pct}%)`
     : "Context window usage";
+  const clampedFraction = Math.max(0, Math.min(1, fraction));
+  const arcFraction = pct > 0 ? Math.max(MIN_VISIBLE_FRACTION, clampedFraction) : 0;
+  const strokeDashoffset = RING_CIRCUMFERENCE * (1 - arcFraction);
+  const ringToneClass = pct >= 85 ? "text-status-danger" : pct >= 70 ? "text-status-warning" : "text-action";
 
   return (
     <Popover
@@ -66,15 +72,35 @@ export function ContextUsagePill({ usage, isLoading, error, onRefresh }: Context
       align="end"
       className="w-[320px] p-md"
       trigger={
-        <ChipButton
+        <button
+          type="button"
           data-part="context-usage-pill"
-          icon={<Gauge className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
-          label={pillLabel}
-          warning={pct >= 70}
           aria-label={`Context usage ${pillText}`}
           title={pillTitle}
-          className={cn(pct >= 85 && "text-status-danger")}
-        />
+          className={cn(
+            "kit-focus-ring kit-pressable inline-flex size-[var(--control-sm)] shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-hover-wash",
+            isLoading && !usage && "animate-pulse motion-reduce:animate-none",
+          )}
+        >
+          <svg viewBox="0 0 20 20" className="size-[18px]" aria-hidden>
+            <circle cx="10" cy="10" r={RING_RADIUS} fill="none" strokeWidth={2.5} className="stroke-border-subtle" />
+            {arcFraction > 0 ? (
+              <circle
+                cx="10"
+                cy="10"
+                r={RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={strokeDashoffset}
+                transform="rotate(-90 10 10)"
+                className={cn("transition-[stroke-dashoffset] duration-200 motion-reduce:transition-none", ringToneClass)}
+              />
+            ) : null}
+          </svg>
+        </button>
       }
     >
       <div data-part="context-usage-popover" className="flex flex-col gap-md">

@@ -89,7 +89,8 @@ describe("ContextUsagePill component", () => {
     );
 
     const trigger = document.querySelector<HTMLButtonElement>('[data-part="context-usage-pill"]');
-    expect(trigger?.textContent).toContain("42%");
+    expect(trigger?.getAttribute("aria-label")).toBe("Context usage 42%");
+    expect(trigger?.querySelector("svg circle")).not.toBeNull();
     act(() => {
       trigger?.click();
     });
