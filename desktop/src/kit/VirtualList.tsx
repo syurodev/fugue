@@ -1,7 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
 import { type AriaRole, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "./Button";
 import { cn } from "./cn";
 import { useSlotFooterHeight } from "./SlotContainer";
 
@@ -235,12 +234,9 @@ export function VirtualList<T>({
         onTouchStart={endAnchorSettle}
         className={cn(
           "kit-focus-ring min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]",
-          endPadding > 0 && "scroll-fade-b scroll-fade-b-10",
-          // The Latest pill floats above the footer: the fade ends above it so lines never show under it.
-          endPadding > 0 &&
-            (showLatest
-              ? "[--scroll-fade-b-offset:calc(var(--slot-footer-h,0px)+var(--spacing-xl)+var(--control-sm))]"
-              : "[--scroll-fade-b-offset:var(--slot-footer-h)]"),
+          endPadding > 0 && "scroll-fade-b scroll-fade-b-4",
+          // Feather the bottom edge right at the floating footer so transcript lines run behind it cleanly.
+          endPadding > 0 && "[--scroll-fade-b-offset:var(--slot-footer-h,0px)]",
           viewportClassName,
         )}
       >
@@ -271,25 +267,25 @@ export function VirtualList<T>({
       {showLatest ? (
         <div
           data-part="virtual-list-latest"
-          className="pointer-events-none absolute right-4 bottom-[calc(var(--slot-footer-h,0px)+var(--spacing-xl))] z-sticky flex justify-end"
+          className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--slot-footer-h,0px)+var(--space-sm))] z-sticky flex justify-center"
         >
-          <Button
-            size="sm"
-            variant="secondary"
+          <button
+            type="button"
             onClick={scrollToBottom}
-            className="pointer-events-auto border border-border-subtle bg-surface-raised shadow-float"
-            icon={<ArrowDown className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+            aria-label={latestLabel ? `Scroll to ${latestLabel}` : "Scroll to Latest"}
+            title={latestLabel ? `Scroll to ${latestLabel}` : "Scroll to Latest"}
+            className="kit-focus-ring kit-pressable pointer-events-auto relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border-subtle bg-surface-raised/90 text-icon shadow-float backdrop-blur-md transition-colors hover:bg-surface-raised hover:text-fg"
           >
-            {latestLabel}
+            <ArrowDown className="size-[var(--icon-sm)]" strokeWidth={1.75} aria-hidden />
             {latestBusy ? (
               <span
                 data-part="virtual-list-latest-busy"
                 role="img"
                 aria-label="running"
-                className="ml-xs inline-block size-[6px] shrink-0 animate-pulse rounded-full bg-action"
+                className="absolute -top-0.5 -right-0.5 inline-block size-2.5 shrink-0 animate-pulse rounded-full border-2 border-surface-raised bg-action motion-reduce:animate-none"
               />
             ) : null}
-          </Button>
+          </button>
         </div>
       ) : null}
     </div>
