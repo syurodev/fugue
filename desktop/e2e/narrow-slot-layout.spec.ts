@@ -107,8 +107,10 @@ for (const theme of ["light", "dark"] as const) {
     if (boxes.banner && boxes.footer && boxes.slot) {
       expect(boxes.banner.bottom).toBeLessThanOrEqual(boxes.footer.top + 1);
       expect(boxes.footer.bottom).toBeLessThanOrEqual(boxes.slot.bottom + 1);
+      const firstChip = boxes.chips[0];
       for (const chip of boxes.chips) {
         expect(chip.right).toBeLessThanOrEqual(boxes.slot.right + 1);
+        if (firstChip) expect(Math.abs(chip.top - firstChip.top)).toBeLessThan(4);
       }
     }
 

@@ -26,6 +26,8 @@ export interface PromptComposerProps {
   attachments?: readonly ComposerAttachment[];
   chipsSlot?: ReactNode;
   trailingSlot?: ReactNode;
+  /** Optional header strip nested above the composer card inside an outer tray. */
+  headerSlot?: ReactNode;
   placeholder?: string;
   error?: string;
   /** A neutral note above the input (an effort reset by a model change); cleared by the owner. */
@@ -110,6 +112,7 @@ export function PromptComposer({
   attachments = [],
   chipsSlot,
   trailingSlot,
+  headerSlot,
   placeholder = "Ask Fugue to inspect, edit, or run a task...",
   error,
   notice,
@@ -308,163 +311,177 @@ export function PromptComposer({
       ) : null}
 
       {/* The recipe fades a group that holds any disabled control; an empty prompt only disables Send, which must not fade the card. */}
-      <InputGroup
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`relative rounded-2xl border-border-subtle bg-surface-base shadow-xs has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${dragging ? "border-focus-border ring-1 ring-focus-border" : ""} ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
-      >
-        {!disabled && selection !== null && selection.end > selection.start ? (
-          <div
-            data-part="composer-format-bubble"
-            role="toolbar"
-            aria-label="Format selection"
-            className="absolute -top-9 left-lg z-20 inline-flex items-center gap-0.5 rounded-full border border-border-subtle bg-surface-raised px-1.5 py-0.5 shadow-md"
+      {(() => {
+        const hasHeader = Boolean(headerSlot);
+        const inputGroup = (
+          <InputGroup
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`relative ${hasHeader ? "rounded-[calc(var(--radius-2xl)-2px)] shadow-none" : "rounded-2xl shadow-xs"} border-border-subtle bg-surface-base has-disabled:bg-surface-base has-disabled:opacity-100 dark:has-disabled:bg-surface-base has-[[data-slot=input-group-control]:focus-visible]:border-focus-border has-[[data-slot=input-group-control]:focus-visible]:ring-1 ${dragging ? "border-focus-border ring-1 ring-focus-border" : ""} ${disabled ? "opacity-[var(--opacity-disabled)]" : ""}`.trim()}
           >
-            <button
-              type="button"
-              aria-label="Format as link"
-              title="Link"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => applyFormat("link")}
-              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
-            >
-              <Link2 className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
-            </button>
-            <button
-              type="button"
-              aria-label="Bold"
-              title="Bold"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => applyFormat("bold")}
-              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-small font-bold text-icon-muted hover:bg-hover-wash hover:text-fg"
-            >
-              B
-            </button>
-            <button
-              type="button"
-              aria-label="Italic"
-              title="Italic"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => applyFormat("italic")}
-              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full font-serif text-small italic text-icon-muted hover:bg-hover-wash hover:text-fg"
-            >
-              I
-            </button>
-            <button
-              type="button"
-              aria-label="Code"
-              title="Code"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => applyFormat("code")}
-              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
-            >
-              <Code className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
-            </button>
-            <button
-              type="button"
-              aria-label="Numbered list"
-              title="Numbered list"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => applyFormat("list")}
-              className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
-            >
-              <ListOrdered className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
-            </button>
-          </div>
-        ) : null}
-        {dragging ? (
-          <div
-            data-part="composer-drop-overlay"
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-surface-base/90 text-small font-medium text-fg"
-          >
-            Drop files to attach
-          </div>
-        ) : null}
-        {attachments.length > 0 ? (
-          <InputGroupAddon align="block-start" data-part="composer-attachments" className="flex-wrap gap-xs px-lg pt-md pb-0">
-            {attachments.map((item) => (
-              <span
-                key={item.id}
-                className="inline-flex min-h-[var(--control-xs)] items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-raised/80 px-2.5 text-small font-normal text-fg"
+            {!disabled && selection !== null && selection.end > selection.start ? (
+              <div
+                data-part="composer-format-bubble"
+                role="toolbar"
+                aria-label="Format selection"
+                className="absolute -top-9 left-lg z-20 inline-flex items-center gap-0.5 rounded-full border border-border-subtle bg-surface-raised px-1.5 py-0.5 shadow-md"
               >
-                {item.previewUrl ? (
-                  <img src={item.previewUrl} alt={item.label} className="size-5 rounded-sm object-cover" />
-                ) : (
-                  <FileTypeIcon name={item.label} size="sm" />
-                )}
-                <span className="max-w-[200px] truncate font-medium">{item.label}</span>
-                {item.sizeLabel ? <span className="text-micro text-fg-muted">{item.sizeLabel}</span> : null}
-                {onRemoveAttachment ? (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${item.label}`}
-                    onClick={() => onRemoveAttachment(item.id)}
-                    className="kit-focus-ring inline-flex cursor-pointer items-center rounded-full text-icon-muted hover:text-fg"
+                <button
+                  type="button"
+                  aria-label="Format as link"
+                  title="Link"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyFormat("link")}
+                  className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
+                >
+                  <Link2 className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Bold"
+                  title="Bold"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyFormat("bold")}
+                  className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-small font-bold text-icon-muted hover:bg-hover-wash hover:text-fg"
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  aria-label="Italic"
+                  title="Italic"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyFormat("italic")}
+                  className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full font-serif text-small italic text-icon-muted hover:bg-hover-wash hover:text-fg"
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  aria-label="Code"
+                  title="Code"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyFormat("code")}
+                  className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
+                >
+                  <Code className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Numbered list"
+                  title="Numbered list"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyFormat("list")}
+                  className="kit-focus-ring inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-icon-muted hover:bg-hover-wash hover:text-fg"
+                >
+                  <ListOrdered className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />
+                </button>
+              </div>
+            ) : null}
+            {dragging ? (
+              <div
+                data-part="composer-drop-overlay"
+                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-surface-base/90 text-small font-medium text-fg"
+              >
+                Drop files to attach
+              </div>
+            ) : null}
+            {attachments.length > 0 ? (
+              <InputGroupAddon align="block-start" data-part="composer-attachments" className="flex-wrap gap-xs px-lg pt-md pb-0">
+                {attachments.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex min-h-[var(--control-xs)] items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-raised/80 px-2.5 text-small font-normal text-fg"
                   >
-                    <X className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />
-                  </button>
-                ) : null}
-              </span>
-            ))}
-          </InputGroupAddon>
-        ) : null}
+                    {item.previewUrl ? (
+                      <img src={item.previewUrl} alt={item.label} className="size-5 rounded-sm object-cover" />
+                    ) : (
+                      <FileTypeIcon name={item.label} size="sm" />
+                    )}
+                    <span className="max-w-[200px] truncate font-medium">{item.label}</span>
+                    {item.sizeLabel ? <span className="text-micro text-fg-muted">{item.sizeLabel}</span> : null}
+                    {onRemoveAttachment ? (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${item.label}`}
+                        onClick={() => onRemoveAttachment(item.id)}
+                        className="kit-focus-ring inline-flex cursor-pointer items-center rounded-full text-icon-muted hover:text-fg"
+                      >
+                        <X className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />
+                      </button>
+                    ) : null}
+                  </span>
+                ))}
+              </InputGroupAddon>
+            ) : null}
 
-        <InputGroupTextarea
-          value={value}
-          placeholder={placeholder}
-          disabled={disabled}
-          autoFocus={autoFocus}
-          rows={1}
-          ref={setMergedTextareaRef}
-          onChange={(event) => {
-            onValueChange(event.target.value);
-            syncSelection(event.target);
-          }}
-          onKeyDown={handleKeyDown}
-          onKeyUp={(event) => syncSelection(event.currentTarget)}
-          onClick={(event) => syncSelection(event.currentTarget)}
-          onSelect={(event) => syncSelection(event.currentTarget)}
-          onBlur={() => setSelection(null)}
-          onPaste={handlePaste}
-          onCompositionStart={() => onComposingChange?.(true)}
-          onCompositionEnd={() => onComposingChange?.(false)}
-          {...textAria}
-          className="max-h-[240px] min-h-[calc(1.45em+var(--space-md))] overflow-y-auto focus-visible:outline-none px-lg pt-md pb-0 font-sans text-body text-fg placeholder:text-placeholder md:text-body"
-        />
-
-        <InputGroupAddon align="block-end" className="gap-xs px-md pt-xs pb-md">
-          {onAttach || onFilesAdded ? (
-            <>
-              <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={triggerAttach}>
-                <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
-              </InputGroupButton>
-              <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border-subtle" />
-            </>
-          ) : null}
-          <div data-part="composer-chip-row" className="flex min-w-0 flex-1 flex-wrap items-center gap-xs">
-            {chipsSlot}
-          </div>
-          {trailingSlot}
-          <InputGroupButton
-            type={showStop ? "button" : "submit"}
-            variant="primary"
-            size="icon-sm"
-            className="ml-auto rounded-full!"
-            aria-label={showStop ? "Stop response" : streaming ? (streamingSubmitLabel ?? "Send prompt") : "Send prompt"}
-            title={showStop ? "Stop" : streaming ? (streamingSubmitLabel ?? "Send (Enter)") : "Send (Enter)"}
-            busy={!showStop && sending}
-            disabled={showStop ? false : !canSend}
-            onClick={showStop ? onStop : undefined}
-          >
-            <MorphingIcon
-              icon={showStop ? MORPH_ICONS.stop : MORPH_ICONS.send}
-              className={showStop ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
+            <InputGroupTextarea
+              value={value}
+              placeholder={placeholder}
+              disabled={disabled}
+              autoFocus={autoFocus}
+              rows={1}
+              ref={setMergedTextareaRef}
+              onChange={(event) => {
+                onValueChange(event.target.value);
+                syncSelection(event.target);
+              }}
+              onKeyDown={handleKeyDown}
+              onKeyUp={(event) => syncSelection(event.currentTarget)}
+              onClick={(event) => syncSelection(event.currentTarget)}
+              onSelect={(event) => syncSelection(event.currentTarget)}
+              onBlur={() => setSelection(null)}
+              onPaste={handlePaste}
+              onCompositionStart={() => onComposingChange?.(true)}
+              onCompositionEnd={() => onComposingChange?.(false)}
+              {...textAria}
+              className="max-h-[240px] min-h-[calc(1.45em+var(--space-md))] overflow-y-auto focus-visible:outline-none px-lg pt-md pb-0 font-sans text-body text-fg placeholder:text-placeholder md:text-body"
             />
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
+
+            <InputGroupAddon align="block-end" className="gap-xs px-md pt-xs pb-md">
+              {onAttach || onFilesAdded ? (
+                <>
+                  <InputGroupButton size="icon-xs" aria-label="Attach file" title="Attach file" disabled={disabled} onClick={triggerAttach}>
+                    <Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />
+                  </InputGroupButton>
+                  <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border-subtle" />
+                </>
+              ) : null}
+              <div data-part="composer-chip-row" className="flex min-w-0 flex-1 flex-nowrap items-center gap-xs overflow-hidden">
+                {chipsSlot}
+              </div>
+              {trailingSlot}
+              <InputGroupButton
+                type={showStop ? "button" : "submit"}
+                variant="primary"
+                size="icon-sm"
+                className="ml-auto rounded-full!"
+                aria-label={showStop ? "Stop response" : streaming ? (streamingSubmitLabel ?? "Send prompt") : "Send prompt"}
+                title={showStop ? "Stop" : streaming ? (streamingSubmitLabel ?? "Send (Enter)") : "Send (Enter)"}
+                busy={!showStop && sending}
+                disabled={showStop ? false : !canSend}
+                onClick={showStop ? onStop : undefined}
+              >
+                <MorphingIcon
+                  icon={showStop ? MORPH_ICONS.stop : MORPH_ICONS.send}
+                  className={showStop ? "size-[var(--icon-xs)] fill-current" : "size-[var(--icon-sm)]"}
+                />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+        );
+        if (!hasHeader) return inputGroup;
+        return (
+          <div data-part="composer-tray" className="rounded-2xl border border-border-subtle bg-surface-raised/60 p-[2px] shadow-xs">
+            <div data-part="composer-header" className="flex min-h-[30px] items-center justify-between gap-sm px-md py-xs text-small text-fg-muted">
+              {headerSlot}
+            </div>
+            {inputGroup}
+          </div>
+        );
+      })()}
     </form>
   );
 }
