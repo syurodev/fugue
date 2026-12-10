@@ -134,7 +134,7 @@ export function Progress({ value, secondary = 0, tone = "default", size = "md", 
       data-tone={resolvedTone}
       data-value={v.toFixed(4)}
       data-secondary={sec > v ? sec.toFixed(4) : "0"}
-      className={cn("flex w-full min-w-0 items-center gap-[2px] overflow-hidden select-none", heightClass, className)}
+      className={cn("flex w-full min-w-0 [contain:inline-size] items-center gap-[2px] overflow-hidden select-none", heightClass, className)}
     >
       {items.map((item) => (
         <span

@@ -21,6 +21,7 @@ test.afterAll(async () => {
 type Host = {
   sessions(): { sessionId: string }[];
   setContextPercent(percent: number): void;
+  setContextCategories(cats: readonly { name: string; tokens: number; deferred?: boolean }[]): void;
   setSessionState(id: string, state: string): void;
   contextReads(): number;
 };
@@ -99,3 +100,38 @@ test("FUG-226: with reduced motion the number swaps", async ({ page }) => {
   await settle(page);
   expect(errors).toEqual([]);
 });
+
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-241 ${mode}: category list scrolls vertically without horizontal overflow`, async ({ page }) => {
+    const errors = await open(page, mode);
+    await page.evaluate(() => {
+      (globalThis as unknown as { __fuguePreview: { host: Host } }).__fuguePreview.host.setContextCategories([
+        { name: "System prompt", tokens: 12_000, deferred: false },
+        { name: "System tools", tokens: 18_000, deferred: false },
+        { name: "Very long custom MCP server tool schema definitions category", tokens: 24_000, deferred: true },
+        { name: "Messages", tokens: 48_000, deferred: false },
+        { name: "Workspace memory", tokens: 9_500, deferred: false },
+        { name: "Files & attachments", tokens: 14_200, deferred: false },
+        { name: "Subagent transcripts", tokens: 6_400, deferred: true },
+        { name: "Reserved output", tokens: 16_000, deferred: false },
+      ]);
+    });
+
+    await page.locator('[data-part="context-usage-pill"]').click();
+    const list = page.locator('[data-part="context-usage-categories"]');
+    await expect(list).toBeVisible();
+    await expect(page.locator('[data-part="context-usage-popover"]')).toHaveCSS("opacity", "1");
+
+    const metrics = await list.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+
+    await shot(page, `fug241-context-popover-${mode}`);
+    expect(errors).toEqual([]);
+  });
+}
