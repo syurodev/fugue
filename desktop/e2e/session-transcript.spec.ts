@@ -408,26 +408,32 @@ for (const mode of ["light", "dark"] as const) {
     await viewport(page).evaluate((el) => {
       el.scrollTop -= 180;
     });
-    await expect.poll(async () => (await edges(page)).fade).toBe("40px");
+    await expect.poll(async () => (await edges(page)).fade).toBe("16px");
     const mid = await edges(page);
-    expect(mid.fade).toBe("40px");
+    expect(mid.fade).toBe("16px");
     const mask = await viewport(page).evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).maskImage ?? "");
-    // The fade is a gradient that ends at the top of the Latest pill, which floats above the composer
-    // (FUG-199), so no line shows beside or under the pill.
+    // The fade is a subtle feather that ends right at the top of the floating composer, so transcript lines run behind it.
     expect(mask).toContain("linear-gradient");
     const transparentFrom = Number(/rgba\(0, 0, 0, 0\) calc\(100% - ([\d.]+)px\)/.exec(mask)?.[1]);
-    const pillTop = await page.locator('[data-part="virtual-list-latest"]').evaluate((el) => el.getBoundingClientRect().top);
-    expect(Math.abs(transparentFrom - (mid.viewBottom - pillTop))).toBeLessThan(1);
+    expect(Math.abs(transparentFrom - (mid.viewBottom - mid.footerTop))).toBeLessThan(2);
     const cardBox = await card.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
     expect(cardBox.bottom).toBeGreaterThan(mid.footerTop - 60);
     await shot(page, `fug157-transcript-scrolled-${mode}`);
-    // Latest shows, and sits above the composer.
-    const latest = page.getByRole("button", { name: /Latest/ });
+    // Latest shows as a centered icon-only button above the composer.
+    const latest = page.getByRole("button", { name: /Latest/i });
     await expect(latest).toBeVisible();
-    expect(await latest.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(mid.footerTop);
+    await expect(latest).toHaveText("");
+    const [latestBox, viewBox] = await Promise.all([
+      latest.evaluate((el) => el.getBoundingClientRect()),
+      viewport(page).evaluate((el) => el.getBoundingClientRect()),
+    ]);
+    const latestCenter = latestBox.left + latestBox.width / 2;
+    const viewCenter = viewBox.left + viewBox.width / 2;
+    expect(Math.abs(latestCenter - viewCenter)).toBeLessThan(4);
+    expect(latestBox.bottom).toBeLessThanOrEqual(mid.footerTop);
     await latest.click();
     await expect.poll(async () => (await edges(page)).fromEnd).toBeLessThan(2);
     expect(errors).toEqual([]);
