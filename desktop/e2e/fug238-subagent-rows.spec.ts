@@ -45,12 +45,14 @@ for (const mode of ["light", "dark"] as const) {
     await expect(row.getByText("3 steps", { exact: true })).toBeVisible();
     await expect(row.getByRole("button", { name: "Send task to background" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Stop task" })).toBeVisible();
-    await expect(page.locator('[data-part="background-agents"]')).toHaveCount(0);
+    const headerBtn = page.locator('[data-part="composer-subagents-button"]');
+    await expect(headerBtn).toContainText("Subagent");
+    await expect(headerBtn).toContainText("Review the guard change for gaps");
     await shot(page, "subagent-foreground", mode);
     expect(errors).toEqual([]);
   });
 
-  test(`FUG-238 ${mode}: a background subagent shows its state, its tally and the composer indicator`, async ({ page }) => {
+  test(`FUG-238 ${mode}: a background subagent shows its state, its tally and the composer header button`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     await open(page, "background", mode);
@@ -59,13 +61,14 @@ for (const mode of ["light", "dark"] as const) {
     await expect(row.locator('[data-part="row-result"]')).toHaveText("In background · 12 steps · 3m 2s · Bash");
     await expect(row.getByRole("button", { name: "Stop task" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Send task to background" })).toHaveCount(0);
-    const indicator = page.locator('[data-part="background-agents"]');
-    await expect(indicator).toContainText("1 agent running in background");
+    const headerBtn = page.locator('[data-part="composer-subagents-button"]');
+    await expect(headerBtn).toContainText("Subagent");
+    await expect(headerBtn).toContainText("Scan the adapter for callers of the old tool name");
     await shot(page, "subagent-background", mode);
     expect(errors).toEqual([]);
   });
 
-  test(`FUG-238 ${mode}: two subagents in parallel keep their own tally`, async ({ page }) => {
+  test(`FUG-238 ${mode}: two subagents in parallel keep their own tally and open the subagents slot`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     await open(page, "parallel", mode);
@@ -74,10 +77,14 @@ for (const mode of ["light", "dark"] as const) {
     await expect(results).toHaveCount(2);
     await expect(results.nth(0)).toHaveText("In background · 12 steps · 3m 2s · Bash");
     await expect(results.nth(1)).toHaveText("In background · 4 steps · 41s · Grep");
-    const indicator = page.locator('[data-part="background-agents"]');
-    await expect(indicator).toContainText("2 agents running in background");
-    // The indicator scrolls to the first agent; the click must not throw or move the composer.
-    await indicator.getByRole("button").click();
+    const headerBtn = page.locator('[data-part="composer-subagents-button"]');
+    await expect(headerBtn).toContainText("Subagents");
+    await expect(headerBtn).toContainText("+1");
+    await headerBtn.click();
+    const opened = await page.evaluate(
+      () => (globalThis as unknown as { __fuguePreview?: { opened: { in: string; pane: { kind: string } }[] } }).__fuguePreview?.opened ?? [],
+    );
+    expect(opened.some((o) => o.in === "new" && o.pane.kind === "subagents")).toBe(true);
     await shot(page, "subagent-parallel", mode);
     expect(errors).toEqual([]);
   });
@@ -87,7 +94,9 @@ for (const mode of ["light", "dark"] as const) {
     page.on("pageerror", (err) => errors.push(err.message));
     await open(page, "finished", mode);
 
-    await expect(page.locator('[data-part="background-agents"]')).toHaveCount(0);
+    const headerBtn = page.locator('[data-part="composer-subagents-button"]');
+    await expect(headerBtn).toContainText("Subagents");
+    await expect(headerBtn).toContainText("3");
     const group = page.locator('[data-part="work-group"]');
     await group.getByRole("button", { name: /Worked for/ }).press("Enter");
     const results = page.locator('[data-part="tool-row"][data-verb="subagent"] [data-part="row-result"]');
@@ -101,6 +110,30 @@ for (const mode of ["light", "dark"] as const) {
     await first.getByRole("button").first().press("Enter");
     await expect(first).toContainText("Found two callers of the old name");
     await shot(page, "subagent-finished", mode);
+    expect(errors).toEqual([]);
+  });
+
+  test(`FUG-238 ${mode}: subagents slot lists all runs and drills into a subagent transcript`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.setViewportSize({ width: 640, height: 640 });
+    await page.goto(`${server.url}/?session-preview=subagents-finished&slot=subagents&theme=${mode}`, { waitUntil: "networkidle" });
+    await page.evaluate(async () => {
+      await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+    });
+
+    const rows = page.locator('[data-part="subagent-list-row"]');
+    await expect(rows).toHaveCount(3);
+    await shot(page, "subagents-slot-list", mode);
+
+    await rows.filter({ hasText: "Finished" }).click();
+    const detail = page.locator('[data-part="subagent-transcript"]');
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText("Found two callers of the old name");
+    await shot(page, "subagents-slot-detail", mode);
+
+    await page.locator('[data-part="subagent-back-button"]').click();
+    await expect(rows).toHaveCount(3);
     expect(errors).toEqual([]);
   });
 }
