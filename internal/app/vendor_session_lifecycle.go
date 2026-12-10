@@ -45,6 +45,7 @@ func (a *vendorSessionActor) persistClose(ctx context.Context, reason vendor.Clo
 	if err := a.awaitSessionEndWork(ctx); err != nil {
 		return err
 	}
+	proof = recordedStopProof(proof, closeErr)
 	status := string(proof.Status)
 	if status != string(process.StopProofProved) || closeErr != nil {
 		status = string(process.StopProofUnknown)
@@ -123,24 +124,23 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 	return nil
 }
 
-// recordedExitProof upgrades the stop proof recorded for a natural vendor exit
-// (FUG-195). The process died and was reaped before Close ran, so Stop starts
-// on a dead tree and verifies the group and the tracker empty; without a
-// verified cgroup scope that outcome still carries StopProofUnknown, because a
-// proved status is reserved for an empty cgroup. A tree-confirmed proof
-// (process.TreeConfirmedGone) shows the process and its process group are
-// gone, so the session may resume without restarting the host. Every other
-// outcome — a surviving group, a failed kill, an abnormal escalation, a Close
-// error — and every stop somebody requested keeps its unknown proof and fails
-// closed.
-func recordedExitProof(reason vendor.CloseReason, proof process.StopProof, closeErr error) process.StopProof {
-	if reason != vendor.CloseVendorExit || closeErr != nil {
+// recordedStopProof upgrades a tree-confirmed stop proof (process.TreeConfirmedGone)
+// to StopProofProved when Close succeeded without error. Surviving groups, failed
+// kills, held pipes, canceled escalations, empty proofs and close errors stay
+// unknown and fail closed.
+func recordedStopProof(proof process.StopProof, closeErr error) process.StopProof {
+	if closeErr != nil {
 		return proof
 	}
 	if process.TreeConfirmedGone(proof) {
 		proof.Status = process.StopProofProved
 	}
 	return proof
+}
+
+// recordedExitProof upgrades the stop proof recorded for a session exit.
+func recordedExitProof(_ vendor.CloseReason, proof process.StopProof, closeErr error) process.StopProof {
+	return recordedStopProof(proof, closeErr)
 }
 
 // exitState transitions the session to closed and ends an open turn as

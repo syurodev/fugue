@@ -202,6 +202,7 @@ func (a *vendorSessionActor) startDetach() error {
 }
 
 func (a *vendorSessionActor) persistDetach(ctx context.Context, proof process.StopProof, closeErr error) error {
+	proof = recordedStopProof(proof, closeErr)
 	if proof.Status != process.StopProofProved || closeErr != nil {
 		a.attached = false
 		return a.persistClose(ctx, vendor.CloseHostStop, proof, closeErr)

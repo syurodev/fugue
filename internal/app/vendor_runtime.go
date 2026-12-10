@@ -54,7 +54,7 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	if recErr != nil {
 		return errors.Join(errcode.Wrap(errcode.Internal, "recover vendor sessions", recErr), vs.Close())
 	}
-	reapLeftoverVendorProcesses(ctx, identities, deps)
+	reapLeftoverVendorProcesses(ctx, vs, identities, deps)
 	wiObs, prRefresher, err := initWorkItemsSubsystem(base, hp, store, vs, v, deps)
 	if err != nil {
 		return errors.Join(err, vs.Close())
@@ -418,16 +418,6 @@ func buildAgyAdapter(deps *HostDeps, systemdProbe *process.SystemdProbe, xdgDir,
 // anything, so a recycled PID is never killed. A leftover that cannot be
 // reaped is logged and left for the session's close or resume paths; startup
 // never fails for it.
-func reapLeftoverVendorProcesses(ctx context.Context, identities []vendorstore.ProcessIdentity, deps *HostDeps) {
-	for _, id := range identities {
-		identity := process.Identity{PID: int(id.PID), StartToken: id.StartToken, ScopeUnit: id.ScopeUnit}
-		if _, err := process.Reap(ctx, identity, &process.ReapOptions{Clock: deps.Clock}); err != nil {
-			slog.Warn("reaping a leftover vendor process failed",
-				"error_code", string(errcode.CodeOf(err)))
-		}
-	}
-}
-
 // rawXDGRuntimeDir reads XDG_RUNTIME_DIR straight out of the injected host
 // environment snapshot, without config's absolute-path fallbacks.
 func rawXDGRuntimeDir(env []string) string {

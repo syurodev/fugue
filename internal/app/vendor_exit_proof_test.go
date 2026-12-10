@@ -38,8 +38,8 @@ func TestRecordedExitProofUpgradesOnlyTreeConfirmedVendorExits(t *testing.T) {
 		{name: "canceled escalation stays unknown", reason: vendor.CloseVendorExit, proof: process.StopProof{Status: process.StopProofUnknown, Reason: process.ReasonContextCanceled}, want: process.StopProofUnknown},
 		{name: "empty proof is not upgraded", reason: vendor.CloseVendorExit, proof: process.StopProof{}, want: process.StopProofStatus("")},
 		{name: "close error stays unknown", reason: vendor.CloseVendorExit, proof: process.StopProof{Status: process.StopProofUnknown, Reason: process.ReasonGroupEmpty}, closeErr: errInjectedAppendFailure, want: process.StopProofUnknown},
-		{name: "requested stop keeps unknown", reason: vendor.CloseHostStop, proof: process.StopProof{Status: process.StopProofUnknown, Reason: process.ReasonGroupEmpty}, want: process.StopProofUnknown},
-		{name: "user close keeps unknown", reason: vendor.CloseUserRequest, proof: process.StopProof{Status: process.StopProofUnknown, Reason: process.ReasonGroupEmpty}, want: process.StopProofUnknown},
+		{name: "requested host stop with confirmed tree upgrades to proved", reason: vendor.CloseHostStop, proof: process.StopProof{Status: process.StopProofUnknown, Reason: process.ReasonGroupEmpty}, want: process.StopProofProved},
+		{name: "user close with confirmed tree upgrades to proved", reason: vendor.CloseUserRequest, proof: process.StopProof{Status: process.StopProofUnknown, Reason: process.ReasonGroupEmpty}, want: process.StopProofProved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -111,6 +111,46 @@ func TestVendorExitWithConfirmedTreeRecordsProvedAndResumes(t *testing.T) {
 	if snap.CloseReason != string(vendor.CloseVendorExit) {
 		t.Fatalf("close reason = %q, want vendor_exit", snap.CloseReason)
 	}
+	if code := m.ResumeBlock(ctx, &snap); code != "" {
+		t.Fatalf("resume block = %q, want none", code)
+	}
+	mustCloseActorSessions(t, m)
+}
+
+func TestReapLeftoverVendorProcessesProvesClosedUnproved(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newEmptySessionsFixture(t)
+	sessID := "closed-unknown-startup"
+	if err := f.store.CreateSession(ctx, &vendorstore.Session{
+		ID:           sessID,
+		Vendor:       VendorClaude,
+		AccountID:    vendorDefaultAccount,
+		Role:         string(vendorstore.RoleLead),
+		State:        vendorstore.StateClosed,
+		StopProof:    vendorstore.StopUnknown,
+		CloseReason:  string(vendor.CloseHostStop),
+		ResumeHandle: pdResumeHandle,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := f.store.Recover(ctx)
+	if err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	reapLeftoverVendorProcesses(ctx, f.store, identities, &HostDeps{Clock: f.clock})
+
+	snap, err := f.store.Snapshot(ctx, sessID)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if snap.StopProof != vendorstore.StopProved {
+		t.Fatalf("stop_proof = %q, want %q", snap.StopProof, vendorstore.StopProved)
+	}
+	m := mustNewVendorSessions(t, ctx, &VendorSessionDeps{
+		Store: f.store, Transcripts: f.service, Adapter: &edgeAdapter{},
+		Vault: f.vault, Clock: f.clock, IDs: ids.NewSequence("reconcile-"),
+	})
 	if code := m.ResumeBlock(ctx, &snap); code != "" {
 		t.Fatalf("resume block = %q, want none", code)
 	}
