@@ -288,4 +288,40 @@ describe("memoryOpenAction (FUG-210)", () => {
         .map((p) => p.pane.workspaceId),
     ).toEqual(["ws-2"]);
   });
+
+  describe("open_in_slot for a pane that shares its session with an open session slot", () => {
+    const SUBAGENTS: NewPaneInput = { kind: "subagents", title: "Subagents", sessionId: "sess-a", workspaceId: "ws-1" };
+    const grid = () => createInitialSlotGrid("2-up", [SESSION_A, SUBAGENTS]);
+
+    it("sets the itemId on the subagents slot in place", () => {
+      const before = grid();
+      const target = listSlots(before).find((p) => p.pane.kind === "subagents")?.pane.id ?? "";
+      const sessionBefore = listSlots(before).find((p) => p.pane.kind === "session")?.pane;
+      const next = slotGridReducer(before, { type: "open_in_slot", pane: { ...SUBAGENTS, itemId: "run-1" }, targetSlotId: target });
+      const slots = listSlots(next);
+      const sub = slots.find((p) => p.pane.id === target)?.pane;
+      expect(sub?.kind).toBe("subagents");
+      expect(sub?.itemId).toBe("run-1");
+      expect(slots.find((p) => p.pane.kind === "session")?.pane).toEqual(sessionBefore);
+      expect(next.activeSlotId).toBe(target);
+    });
+
+    it("clears the itemId on the back action", () => {
+      const before = grid();
+      const target = listSlots(before).find((p) => p.pane.kind === "subagents")?.pane.id ?? "";
+      const open = slotGridReducer(before, { type: "open_in_slot", pane: { ...SUBAGENTS, itemId: "run-1" }, targetSlotId: target });
+      const back = slotGridReducer(open, { type: "open_in_slot", pane: { ...SUBAGENTS, itemId: undefined }, targetSlotId: target });
+      const sub = listSlots(back).find((p) => p.pane.id === target)?.pane;
+      expect(sub?.kind).toBe("subagents");
+      expect(sub?.itemId).toBeUndefined();
+    });
+
+    it("still only focuses the slot of an already-open session", () => {
+      const before = grid();
+      const target = listSlots(before).find((p) => p.pane.kind === "subagents")?.pane.id ?? "";
+      const next = slotGridReducer(before, { type: "open_in_slot", pane: SESSION_A, targetSlotId: target });
+      expect(next.activeSlotId).toBe(listSlots(before).find((p) => p.pane.kind === "session")?.pane.id);
+      expect(next.columns).toEqual(before.columns);
+    });
+  });
 });
