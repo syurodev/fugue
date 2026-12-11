@@ -209,24 +209,34 @@ func (s *VendorService) resumeSession(ctx context.Context, principal string, cmd
 		if err != nil {
 			return VendorSessionView{}, err
 		}
-		if s.sessions.actor(cmd.SessionID) != nil {
-			return VendorSessionView{}, errcode.New(errcode.VendorSessionState, "vendor session operation failed")
+		if err := s.resumeStopped(opCtx, &info, cmd.Profile); err != nil {
+			return VendorSessionView{}, err
 		}
-		if refusal := s.sessions.resumeRefusal(opCtx, &info); refusal != nil {
-			return VendorSessionView{}, refusal
-		}
-		spec, _, err := s.spawnSpec(opCtx, info.WorkspaceID, info.WorkspaceRoot, cmd.Profile)
-		if err != nil {
-			return VendorSessionView{}, resumeCwdError(err)
-		}
-		spec.SessionID = cmd.SessionID
-		s.applyAccountHome(&info, spec)
-		if err := s.spawn(spec, &info, func() error { return s.sessions.Resume(opCtx, cmd.SessionID, spec) }); err != nil {
-			return VendorSessionView{}, publicVendorError(err)
-		}
-		s.notifySessionResumed(opCtx, cmd.SessionID)
 		return s.view(opCtx, cmd.SessionID)
 	})
+}
+
+// resumeStopped checks every resume condition of a stopped session and starts
+// a new process on its stored handle. Resume and a Send on a stopped session
+// both end here, so the two refuse and spawn the same way (vendor-runtime §10.1).
+func (s *VendorService) resumeStopped(ctx context.Context, info *vendorstore.Session, profile VendorProfile) error {
+	if s.sessions.actor(info.ID) != nil {
+		return errcode.New(errcode.VendorSessionState, "vendor session operation failed")
+	}
+	if refusal := s.sessions.resumeRefusal(ctx, info); refusal != nil {
+		return refusal
+	}
+	spec, _, err := s.spawnSpec(ctx, info.WorkspaceID, info.WorkspaceRoot, profile)
+	if err != nil {
+		return resumeCwdError(err)
+	}
+	spec.SessionID = info.ID
+	s.applyAccountHome(info, spec)
+	if err := s.spawn(spec, info, func() error { return s.sessions.Resume(ctx, info.ID, spec) }); err != nil {
+		return publicVendorError(err)
+	}
+	s.notifySessionResumed(ctx, info.ID)
+	return nil
 }
 
 // spawn mints a pending session token (host-api §7) for the session record
@@ -316,9 +326,18 @@ func (s *VendorService) deliverInput(ctx context.Context, principal, kind string
 		Origin:      vendor.OriginUser,
 		Attachments: vendor.NativeAttachments(cmd.Attachments),
 	}
-	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, VendorUnaryLimit, func(opCtx context.Context) (VendorSessionView, error) {
+	limit := VendorUnaryLimit
+	if kind == vendorOpSend && s.stoppedSession(ctx, cmd.SessionID) != nil {
+		limit += VendorSpawnLimit
+	}
+	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, limit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
+		}
+		if kind == vendorOpSend {
+			if err := s.resumeForSend(opCtx, cmd.SessionID); err != nil {
+				return VendorSessionView{}, err
+			}
 		}
 		return VendorSessionView{}, publicVendorError(s.stoppedSessionError(opCtx, cmd.SessionID, deliver(opCtx, cmd.SessionID, input)))
 	})

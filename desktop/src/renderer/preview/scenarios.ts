@@ -621,6 +621,46 @@ export function vendorExitScenario(locked: boolean): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: [closed, SESSIONS[1]] as never };
 }
 
+export type StoppedKind = "quiet" | "resuming" | "failed" | "exit" | "unknown";
+
+const SEND_REFUSED = new ConnectError("preview host refusal", Code.ResourceExhausted, undefined, [
+  { desc: ErrorDetailSchema, value: { code: "vendor.capacity" } },
+]);
+
+/**
+ * A stopped session whose Send resumes it (FUG-214). `quiet`: the host stopped it, no banner, the composer takes a message.
+ * `resuming`: the Send is in flight (never answers). `failed`: the resume was refused, the text stays. `exit`: the vendor
+ * exited with code 1. `unknown`: the stop came mid-turn.
+ */
+export function stoppedScenario(kind: StoppedKind): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Run the failing test and fix it." } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, {
+    metadata: { model: "claude-sonnet-4-6" },
+    view: { text: "The guard test passes now; I changed `internal/git/git.go`." },
+  });
+  if (kind === "exit") {
+    add(list, "t1", K.NOTICE, {
+      metadata: { level: "error", code: "vendor_exit" },
+      view: { text: "The vendor process exited by itself with exit code 1.", exitCode: 1 },
+    });
+  }
+  const closeReason = kind === "exit" ? "vendor_exit" : "host_stop";
+  const stopped = { ...SESSIONS[0], state: "closed", closeReason, resumable: true, resumeBlock: "", lastTurnUnknown: kind === "unknown" };
+  const vendor =
+    kind === "resuming"
+      ? { send: () => new Promise<never>(() => undefined) }
+      : kind === "failed"
+        ? {
+            send: () => {
+              throw SEND_REFUSED;
+            },
+          }
+        : undefined;
+  return { entries: list, openItemIds: [], pending: [], sessions: [stopped, SESSIONS[1]] as never, sessionState: "closed", vendor };
+}
+
 /**
  * A turn that commits, pushes twice and opens a pull request (FUG-217). The host de-duplicates the repeated push
  * frames, so the transcript holds one "Opened pull request" row; a second row carries an address that is not https

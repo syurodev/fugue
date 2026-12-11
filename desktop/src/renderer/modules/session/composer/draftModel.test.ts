@@ -57,6 +57,7 @@ const session = (over: Partial<VendorSessionVM>): VendorSessionVM => ({
   closeReason: "",
   resumable: false,
   resumeBlock: "",
+  lastTurnUnknown: false,
   activity: "",
   activityThinkingTokens: 0,
   subagentParentItemId: "",

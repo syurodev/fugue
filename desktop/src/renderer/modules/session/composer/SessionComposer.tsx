@@ -21,7 +21,7 @@ import {
   useVendorSessions,
 } from "../../../data";
 import { useSlotActions } from "../../../slot";
-import { isStopped, lockedComposerText } from "../stoppedSession";
+import { isStopped, lockedComposerText, QUIET_STOP_HINT, RESUMING_HINT, sendResumes } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
 import { extractSubagentRuns, summarizeSubagents } from "../transcript/subagentSlotModel";
 import { useDraftText, useQueuedPrompts, useViewStore } from "../viewStore";
@@ -66,11 +66,14 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const subagentSummary = useMemo(() => summarizeSubagents(subagentRuns, session?.backgroundAgents ?? 0), [subagentRuns, session?.backgroundAgents]);
 
   const state = session?.state ?? transcript.sessionState;
-  const closed = isStopped(state);
+  const stopped = isStopped(state);
+  // Send resumes a resumable stopped session, so only a blocked one locks the composer (FUG-214).
+  const closed = stopped && !(session !== undefined && sendResumes(session));
+  const quietHint = stopped && !closed ? (send.isPending ? RESUMING_HINT : QUIET_STOP_HINT) : undefined;
   const vendor = session?.vendor ?? "claude";
   const probe = probes.data?.find((p) => p.vendor === vendor);
   const capability = probe?.capability ?? NO_CAPABILITY_VM;
-  const canSwitchModel = capability.liveModelSwitch && !closed;
+  const canSwitchModel = capability.liveModelSwitch && !stopped;
   const vendorModels = useVendorModels(vendor, "", canSwitchModel && modelMenuOpen);
   const modelInputs: VendorMenuInput[] = canSwitchModel ? [{ vendor, probe, models: vendorModels.data, loading: vendorModels.isLoading }] : [];
   const contextUsage = useContextUsage(sessionId, capability.contextUsage);
@@ -86,11 +89,11 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
   const promptCaret = usePromptCaret();
   const token = slashToken(text, promptCaret.caret);
   const commands = useSessionCommands(
-    closed ? "" : sessionId,
+    stopped ? "" : sessionId,
     { vendor: session?.vendor, workspaceId: session?.workspaceId ?? "", rootName: session?.rootName ?? "" },
     token !== undefined,
   );
-  const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands, draft: false, disabled: closed });
+  const slash = useSlashMenu({ text, token, placeCaret: promptCaret.place, setText, commands, draft: false, disabled: stopped });
   const mToken = mentionToken(text, promptCaret.caret);
   const mention = useMentionMenu({
     text,
@@ -232,16 +235,23 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       streamingSubmitLabel={submitMode === "steer" ? "Steer response (Enter)" : "Queue message (Enter)"}
       sending={send.isPending || steer.isPending}
       disabled={closed}
-      error={closed ? lockedComposerText(session?.resumable ?? false, session?.resumeBlock ?? "") : error}
+      error={closed ? lockedComposerText(session?.resumeBlock ?? "") : error}
       placeholder="Message Fugue, / for commands"
       statusSlot={
-        <QueuedPromptsBar
-          items={queued}
-          onSendNow={capability.steer && !closed ? handleSendQueuedNow : undefined}
-          sendNowDisabled={steer.isPending}
-          onEdit={handleEditQueued}
-          onRemove={handleRemoveQueued}
-        />
+        <>
+          {quietHint ? (
+            <p data-testid="stopped-composer-hint" className="px-md text-micro text-fg-muted">
+              {quietHint}
+            </p>
+          ) : null}
+          <QueuedPromptsBar
+            items={queued}
+            onSendNow={capability.steer && !closed ? handleSendQueuedNow : undefined}
+            sendNowDisabled={steer.isPending}
+            onEdit={handleEditQueued}
+            onRemove={handleRemoveQueued}
+          />
+        </>
       }
       menuSlot={library.open ? library.panel : (slash.menuSlot ?? mention.menuSlot)}
       textAria={library.open ? {} : slash.open ? slash.textAria : mention.textAria}
@@ -287,7 +297,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
                   sessionId={sessionId}
                   servers={mcpStatus.data ?? []}
                   isLoading={mcpStatus.isLoading}
-                  disabled={closed}
+                  disabled={stopped}
                   error={mcpStatus.error ?? reconnectMcp.error ?? toggleMcp.error}
                   busyServer={
                     reconnectMcp.isPending

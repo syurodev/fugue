@@ -101,6 +101,7 @@ export function vendorSessionFromProto(s: VendorSession): VendorSessionVM {
     closeReason: s.closeReason,
     resumable: s.resumable,
     resumeBlock: s.resumeBlock,
+    lastTurnUnknown: s.lastTurnUnknown,
     activity: s.activity,
     activityThinkingTokens: Number(s.activityThinkingTokens),
     subagentParentItemId: s.subagentParentItemId,
