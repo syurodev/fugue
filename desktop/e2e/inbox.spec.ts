@@ -246,4 +246,41 @@ test.describe("Approvals Inbox (FUG-144)", () => {
       expect(errors).toEqual([]);
     });
   }
+
+  // FUG-263: mod+shift+a / mod+shift+x answer the selected request with the same payload as its buttons.
+  test("FUG-263: the approve and deny shortcuts answer only the selected request, a relayed one with its allow option", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/?inbox-preview=1&scene=native-and-relayed&theme=light&preset=1-up`, { waitUntil: "networkidle" });
+    await waitForFonts(page);
+    const recorded = () => page.evaluate(() => (globalThis as unknown as { __inboxPreviewRecorded?: unknown[] }).__inboxPreviewRecorded);
+    const rows = page.getByTestId("inbox-list").locator('[data-part="inbox-row"]');
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).click({ position: { x: 8, y: 8 } });
+    await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(rows.nth(0)).not.toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("Control+Shift+A");
+    await expect(rows).toHaveCount(1);
+    expect(await recorded()).toEqual([{ requestId: "req-claude-relay-1", outcome: "answered", optionId: "allow", text: "" }]);
+    // The native request is now selected: approve answers it with allowed_once.
+    await page.keyboard.press("Control+Shift+A");
+    await expect(rows).toHaveCount(0);
+    expect(await recorded()).toEqual([
+      { requestId: "req-claude-relay-1", outcome: "answered", optionId: "allow", text: "" },
+      { requestId: "req-appr-1", outcome: "allowed_once", optionId: "", text: "" },
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  test("FUG-263: the deny shortcut denies the selected relayed request", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/?inbox-preview=1&scene=relayed-claude&theme=light&preset=1-up`, { waitUntil: "networkidle" });
+    await waitForFonts(page);
+    await expect(page.getByRole("button", { name: "Deny" })).toBeVisible();
+    await page.keyboard.press("Control+Shift+X");
+    await expect(page.getByRole("listitem")).toHaveCount(0);
+    const recorded = await page.evaluate(() => (globalThis as unknown as { __inboxPreviewRecorded?: unknown[] }).__inboxPreviewRecorded);
+    expect(recorded).toEqual([{ requestId: "req-claude-relay-1", outcome: "denied", optionId: "", text: "" }]);
+  });
 });
