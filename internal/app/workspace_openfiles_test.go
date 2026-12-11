@@ -3,11 +3,15 @@ package app
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
@@ -23,11 +27,11 @@ type watchHarness struct {
 	events chan *workspace.FileChange
 }
 
-func newWatchHarness(t *testing.T) *watchHarness {
+func newWatchHarness(t *testing.T, opts ...workspace.OpenFilesOption) *watchHarness {
 	t.Helper()
 	f := newEditHostFixture(t)
 	h := &watchHarness{t: t, f: f, events: make(chan *workspace.FileChange, 64)}
-	h.ow = workspace.NewOpenFiles(f.rt.workspaces.domain, func(c *workspace.FileChange) { h.events <- c })
+	h.ow = workspace.NewOpenFiles(f.rt.workspaces.domain, func(c *workspace.FileChange) { h.events <- c }, opts...)
 	ctx, cancel := context.WithCancel(t.Context())
 	task := supervise.Go(ctx, "test.open-files", h.ow.Run)
 	t.Cleanup(func() {
@@ -52,12 +56,25 @@ func (h *watchHarness) set(window string, paths ...string) {
 	}
 }
 
-func (h *watchHarness) tick() {
+// next moves the fake clock until the watcher reports a change. File system
+// events reach the watcher asynchronously, so the test cannot know when the
+// coalescing timer is armed; stepping the clock in coalescing-window steps
+// until a change arrives needs no such knowledge, and the fallback poll that
+// a longer wait reaches reports the same changes.
+func (h *watchHarness) next() *workspace.FileChange {
 	h.t.Helper()
-	h.f.tick(h.t)
+	var got *workspace.FileChange
+	testutil.Spin(h.t, "a reported change", func() bool {
+		h.f.clk.Advance(workspace.FileWatchInterval)
+		select {
+		case got = <-h.events:
+			return true
+		default:
+			return false
+		}
+	})
+	return got
 }
-
-func (h *watchHarness) next() *workspace.FileChange { return testutil.Await(h.t, h.events) }
 
 // TestOpenFilesReportsChangesOfWatchedFilesOnly is FE-E03: an external edit of
 // an open file is reported with its new version, a file in no window's set is
@@ -73,7 +90,6 @@ func TestOpenFilesReportsChangesOfWatchedFilesOnly(t *testing.T) {
 
 	f.put(t, "a.txt", "a1 "+editSecret)
 	f.put(t, "c.txt", "c1")
-	h.tick()
 	got := h.next()
 	if got.Ref != h.ref("a.txt") || got.Deleted || got.Stamp.Version != hexSHA("a1 "+editSecret) {
 		t.Fatalf("first change = %+v, want a.txt at its new version", got)
@@ -82,7 +98,6 @@ func TestOpenFilesReportsChangesOfWatchedFilesOnly(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.root, "b.txt")); err != nil {
 		t.Fatal(err)
 	}
-	h.tick()
 	// c.txt changed before the first tick and is in no set: the next event is
 	// b.txt's deletion, so nothing for c.txt was queued in between.
 	if got = h.next(); got.Ref != h.ref("b.txt") || !got.Deleted {
@@ -90,7 +105,6 @@ func TestOpenFilesReportsChangesOfWatchedFilesOnly(t *testing.T) {
 	}
 
 	f.put(t, "b.txt", "b2")
-	h.tick()
 	if got = h.next(); got.Ref != h.ref("b.txt") || got.Deleted || got.Stamp.Version != hexSHA("b2") {
 		t.Fatalf("re-creation = %+v", got)
 	}
@@ -109,7 +123,6 @@ func TestOpenFilesCoalescesAndReportsOwnWrites(t *testing.T) {
 	for _, body := range []string{"v1", "v2", "v3"} {
 		f.put(t, "a.txt", body)
 	}
-	h.tick()
 	if got := h.next(); got.Stamp.Version != hexSHA("v3") {
 		t.Fatalf("coalesced change = %+v, want the last version", got)
 	}
@@ -120,7 +133,6 @@ func TestOpenFilesCoalescesAndReportsOwnWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.ow.Notify(h.ref("a.txt"))
-	h.tick()
 	if got := h.next(); got.Stamp.Version != stamp.Version || got.Stamp.Size != stamp.Size {
 		t.Fatalf("own write event = %+v, want the version of the save %+v", got, stamp)
 	}
@@ -129,7 +141,6 @@ func TestOpenFilesCoalescesAndReportsOwnWrites(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(f.root, "a.txt"), later, later); err != nil {
 		t.Fatal(err)
 	}
-	h.tick()
 	if got := h.next(); got.Stamp.Version != stamp.Version || got.Stamp.MtimeNS != later.UnixNano() {
 		t.Fatalf("touch event = %+v, want the same version at the new mtime", got)
 	}
@@ -148,7 +159,6 @@ func TestOpenFilesWatchesTheUnionAndDropsAClosedConnection(t *testing.T) {
 	h.set("w2", "a.txt", "b.txt")
 	h.set("w1", "b.txt") // a.txt stays watched through w2
 	f.put(t, "a.txt", "a1")
-	h.tick()
 	if got := h.next(); got.Ref != h.ref("a.txt") {
 		t.Fatalf("union change = %+v, want a.txt", got)
 	}
@@ -175,7 +185,6 @@ func TestOpenFilesWatchesTheUnionAndDropsAClosedConnection(t *testing.T) {
 	f.put(t, "a.txt", "a2")
 	f.put(t, "b.txt", "b1")
 	f.put(t, "z.txt", "z1")
-	h.tick()
 	if got := h.next(); got.Ref != h.ref("z.txt") {
 		t.Fatalf("after the drop the first change is %+v, want only z.txt", got)
 	}
@@ -210,5 +219,119 @@ func TestWriteFileUnderOneLockLetsOneConcurrentSaveWin(t *testing.T) {
 	won, lost := counts[""], counts[workspace.ErrFileChanged]
 	if won != 1 || lost != writers-1 {
 		t.Fatalf("saves: %d won, %d file_changed, want 1 and %d (codes %v)", won, lost, writers-1, codes)
+	}
+}
+
+// silentWatcher is a DirWatcher that never reports an event and records which
+// directories are watched.
+type silentWatcher struct {
+	mu   sync.Mutex
+	dirs map[string]bool
+	ev   chan fsnotify.Event
+	errs chan error
+}
+
+func newSilentWatcher() *silentWatcher {
+	return &silentWatcher{dirs: map[string]bool{}, ev: make(chan fsnotify.Event), errs: make(chan error)}
+}
+
+func (w *silentWatcher) Add(dir string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dirs[dir] = true
+	return nil
+}
+
+func (w *silentWatcher) Remove(dir string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.dirs, dir)
+	return nil
+}
+
+func (w *silentWatcher) Events() <-chan fsnotify.Event { return w.ev }
+func (w *silentWatcher) Errors() <-chan error          { return w.errs }
+func (w *silentWatcher) Close() error                  { return nil }
+
+func (w *silentWatcher) watching() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make([]string, 0, len(w.dirs))
+	for d := range w.dirs {
+		out = append(out, d)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestOpenFilesWatchesParentDirectoriesOnce pins that the watch set is the
+// deduplicated parents of the union and follows it as sets change.
+func TestOpenFilesWatchesParentDirectoriesOnce(t *testing.T) {
+	t.Parallel()
+	sw := newSilentWatcher()
+	h := newWatchHarness(t, workspace.WithDirWatcher(func() (workspace.DirWatcher, error) { return sw, nil }))
+	f := h.f
+	if err := os.MkdirAll(filepath.Join(f.root, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.put(t, "a.txt", "a")
+	f.put(t, "b.txt", "b")
+	f.put(t, "nested/c.txt", "c")
+	root, err := filepath.EvalSymlinks(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.set("w1", "a.txt", "b.txt", "nested/c.txt")
+	testutil.Spin(t, "both directories watched", func() bool { return slices.Equal(sw.watching(), []string{root, filepath.Join(root, "nested")}) })
+	h.set("w1", "a.txt")
+	testutil.Spin(t, "the nested directory released", func() bool { return slices.Equal(sw.watching(), []string{root}) })
+}
+
+// TestOpenFilesSafetyPollCatchesAMissedEvent is the fallback: with a watcher
+// that reports nothing, the 2 s poll still finds an edit and a deletion.
+func TestOpenFilesSafetyPollCatchesAMissedEvent(t *testing.T) {
+	t.Parallel()
+	sw := newSilentWatcher()
+	h := newWatchHarness(t, workspace.WithDirWatcher(func() (workspace.DirWatcher, error) { return sw, nil }))
+	f := h.f
+	f.put(t, "a.txt", "a0")
+	h.set("w1", "a.txt")
+	f.put(t, "a.txt", "a1")
+	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	f.clk.Advance(workspace.SafetyPollInterval)
+	if got := h.next(); got.Ref != h.ref("a.txt") || got.Stamp.Version != hexSHA("a1") {
+		t.Fatalf("poll change = %+v, want a.txt at its new version", got)
+	}
+	if err := os.Remove(filepath.Join(f.root, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	f.clk.Advance(workspace.SafetyPollInterval)
+	if got := h.next(); !got.Deleted {
+		t.Fatalf("poll change = %+v, want a deletion", got)
+	}
+}
+
+// TestOpenFilesReportsAnotherProcessWriteOnTheRealFileSystem is FE-E03 end to
+// end: real inotify or kqueue events and the real clock. The 100 ms coalescing
+// window is the only delay, far inside the one second of the design; the test
+// bounds the wait only by the hang guard, since tests do not time themselves.
+func TestOpenFilesReportsAnotherProcessWriteOnTheRealFileSystem(t *testing.T) {
+	t.Parallel()
+	h := newWatchHarness(t, workspace.WithClock(testutil.OSClock()))
+	f := h.f
+	f.put(t, "a.txt", "before")
+	h.set("w1", "a.txt")
+	path := filepath.Join(f.root, "a.txt")
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", `printf %s changed > "$1"`, "sh", path) // #nosec G204 -- fixed script, a path the test built.
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("writer process: %v: %s", err, out)
+	}
+	if got := h.next(); got.Ref != h.ref("a.txt") || got.Stamp.Version != hexSHA("changed") {
+		t.Fatalf("change = %+v, want a.txt at the version the other process wrote", got)
 	}
 }

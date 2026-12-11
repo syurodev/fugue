@@ -19,6 +19,7 @@ exists on `main` (`V-05`).
 | `I-E` | `interaction §11` | 11 |
 | `HA-E` | `host-api §10` | 9 |
 | `CL-E` | `cli §9` | 12 |
+| `FE-E` | `file-editor §8` | 14 |
 
 ## Not in stage A
 
@@ -140,7 +141,20 @@ exists on `main` (`V-05`).
 | `CL-E03` | `cli §9` | `release` | `pr` | `TestGracefulStopRunsTheF92StopOrderForEverySession`, `TestGracefulDrainCancelsPendingToolApproval`, `TestStartHostDrainsThroughStoreCloseLast`, `TestPausedAccountReopensAtResetsAtAndDispatchesQueuedTasks`, `desktop/src/main/closeGuard.test.ts` (`CloseGuard (DA-07, DA-E08)`), `TestTeamBudgetWaitSurvivesAHostRestart`. Stage A host part only (orderly shutdown, app close prompt per `DA-E08`, quota and budget waits across a restart); the last-TUI prompt is stage C | `Done` |
 | `CL-E04` | `cli §9` | `release` | `pr` | `desktop/src/renderer/rpc/hostConnection.test.ts` (freezes on `incompatible` host refusal), `TestDialVersionMismatchIsTyped`. Stage A, covered by `HA-E05`; older-host restart advice: Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149) | `In progress` |
 | `CL-E09` | `cli §9` | `release` | `pr` | `TestServeExitCodeForSignals`, `TestSecondServeOnTheSameDataDirectoryFailsTyped`, `TestRunUntilStoppedCloseErrorExitsFailure`, `TestServeUsageRejectsUnknownSubcommand`. Stage A part only (`fugue serve` exit codes, `cli §5.2`); the other commands and `--json` are stage C | `Done` |
-
+| `FE-E01` | `file-editor §8` | `release` | `pr` | `TestWriteFileRefusesPathsOutsideWritableRoots`, `TestReadFileReadOnlyReasons`, `TestWriteWorkspaceFileRefusalsUseThePublicCodes`, `TestReadLocalFileRefusesWithTypedCodes` | `Done` |
+| `FE-E02` | `file-editor §8` | `release` | `pr` | `TestWriteFilePreservesModeEndingsBOMAndFinalNewline`, `TestMixedLineEndingsRoundTripLosslessly`, `TestWriteFileRefusesAStaleBaseVersion`, `TestWriteFileUnderOneLockLetsOneConcurrentSaveWin`, `TestReplaceAtomicallyLeavesTheOldFileAndNoTemporaryWhenItFails`, `TestWriteWorkspaceFileIsAppOnlyConditionalAndIdempotent`, `TestFileChangedCarriesTheCurrentVersionInTheErrorDetail`, `TestOnlyTheEditorCallsMayUseTheLargerRequestCap` | `Done` |
+| `FE-E03` | `file-editor §8` | `release` | `pr` | `TestOpenFilesReportsChangesOfWatchedFilesOnly`, `TestOpenFilesReportsAnotherProcessWriteOnTheRealFileSystem`, `TestOpenFilesWatchesParentDirectoriesOnce`, `TestOpenFilesWatchesTheUnionAndDropsAClosedConnection`, `TestOpenFilesSafetyPollCatchesAMissedEvent`, `TestSetOpenFilesAndTheTopicAreAppOnly`, `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent` | `Done` |
+| `FE-E04` | `file-editor §8` | `release` | `pr` | Editor banner and Overwrite flow, Playwright with a fake host, light and dark goldens (renderer issue) | `Not started` |
+| `FE-E05` | `file-editor §8` | `release` | `pr` | Go to definition against a fake language server (language server issue) | `Not started` |
+| `FE-E06` | `file-editor §8` | `release` | `pr` | Language server lifecycle: consent, idle stop, four-server cap, bounded restart (language server issue) | `Not started` |
+| `FE-E07` | `file-editor §8` | `release` | `live` | Vietnamese typing through IBus and macOS input methods in the editor (live check) | `Not started` |
+| `FE-E08` | `file-editor §8` | `release` | `pr` | `TestWriteFileKeepsContentOutOfLogsAndErrors`, `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent` | `Done` |
+| `FE-E09` | `file-editor §8` | `release` | `pr` | Tabs and CodeMirror mounting in the File slot, Playwright (renderer issue) | `Not started` |
+| `FE-E10` | `file-editor §8` | `release` | `pr` | Viewing files outside the root read-only (renderer issue; host side `ReadLocalFile` is covered by HA-E09 and FUG-261) | `Not started` |
+| `FE-E11` | `file-editor §8` | `release` | `pr` | Per-turn diff against the turn snapshot (renderer issue) | `Not started` |
+| `FE-E12` | `file-editor §8` | `release` | `pr` | Host half: `TestOpenFilesCoalescesAndReportsOwnWrites` (one event per window, the host's own save reported with the returned version, a touch changes the stamp not the version); renderer half is the editor issue | `In progress` |
+| `FE-E13` | `file-editor §8` | `release` | `pr` | Silent reload and the Updated by agent chip (renderer issue) | `Not started` |
+| `FE-E14` | `file-editor §8` | `release` | `pr` | Opening with the default application (FUG-261 main-process checks) | `Not started` |
 
 ## F11.7b team UI evidence
 
@@ -321,24 +335,3 @@ exists on `main` (`V-05`).
   `TestTranscriptDeltaTopicPayloadsMatchRPCViewMapping`; renderer vitest `transcriptModel.test.ts` (`provisional reasoning from
   the delta kind (FUG-177)`), `transcript.integration.test.ts`; Playwright `session-transcript.spec.ts` (`FUG-177`, goldens
   `reasoning-streaming-light-100`, `reasoning-streaming-dark-100`).
-
-## FUG-264 Lite editor host side evidence
-
-The `FE-E` prefix of the file editor page (`file-editor §8`) is not in the seeded registry above, so these rows are recorded here
-until the prefix is seeded.
-
-- `FE-E01` (`file-editor §8`, write half): `TestWriteFileRefusesPathsOutsideWritableRoots` (`..`, absolute, symlink out, symlink into
-  a read-only root or `.git`, `.git`, read-only root, missing file, directory, over-limit content; no file changes),
-  `TestReadFileReadOnlyReasons`, `TestWriteWorkspaceFileRefusalsUseThePublicCodes`.
-- `FE-E02`: `TestWriteFilePreservesModeEndingsBOMAndFinalNewline`, `TestWriteFileRefusesAStaleBaseVersion` (a touch with the same hash
-  still saves), `TestWriteFileUnderOneLockLetsOneConcurrentSaveWin`, `TestReplaceAtomicallyLeavesTheOldFileAndNoTemporaryWhenItFails`,
-  `TestWriteWorkspaceFileIsAppOnlyConditionalAndIdempotent` (same `command_id` returns the first result and writes nothing again),
-  `TestFileChangedCarriesTheCurrentVersionInTheErrorDetail`.
-- `FE-E03` (host side, injected clock): `TestOpenFilesReportsChangesOfWatchedFilesOnly`,
-  `TestOpenFilesWatchesTheUnionAndDropsAClosedConnection`, `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent` (app-only topic, no
-  content in the event, a closed connection's set dropped).
-- `FE-E08` (host side): `TestWriteFileKeepsContentOutOfLogsAndErrors` (debug level, every refusal kind),
-  `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent`.
-- `FE-E12` (host side): `TestOpenFilesCoalescesAndReportsOwnWrites` (one event per interval, the host's own save is reported with the
-  returned version, a touch changes the stamp but not the version). The renderer half stays with the editor issue.
-- Allowlist: `desktop/src/shared/allowlist.test.ts` (`ReadWorkspaceFile`, `WriteWorkspaceFile`, `SetOpenFiles`).

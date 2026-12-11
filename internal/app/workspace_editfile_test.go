@@ -14,6 +14,7 @@ import (
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/workspace"
 )
 
@@ -201,24 +202,23 @@ type fileChangedPayload struct {
 
 func (f *editHostFixture) nextChange(t *testing.T, sub *Subscription) (fileChangedPayload, string) {
 	t.Helper()
-	event, ok := sub.Next(t.Context())
-	if !ok || event.Type != EventWorkspaceFileChanged {
-		t.Fatalf("event = %+v, ok %v, want file_changed", event, ok)
+	// File system events reach the watcher asynchronously, so step the fake
+	// clock in coalescing-window steps until a change is published.
+	var event Event
+	testutil.Spin(t, "a published change", func() bool {
+		f.clk.Advance(workspace.FileWatchInterval)
+		var ok bool
+		event, ok = sub.popEvent()
+		return ok
+	})
+	if event.Type != EventWorkspaceFileChanged {
+		t.Fatalf("event = %+v, want file_changed", event)
 	}
 	var p fileChangedPayload
 	if err := json.Unmarshal(event.Payload, &p); err != nil {
 		t.Fatal(err)
 	}
 	return p, string(event.Payload)
-}
-
-// tick fires the watcher's timer once (nothing else on this host arms one).
-func (f *editHostFixture) tick(t *testing.T) {
-	t.Helper()
-	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
-		t.Fatal(err)
-	}
-	f.clk.Advance(workspace.FileWatchInterval)
 }
 
 func (f *editHostFixture) openFile(path string) []OpenFileRef {
@@ -264,7 +264,6 @@ func TestWorkspaceFilesTopicReportsOpenFilesWithoutContent(t *testing.T) {
 
 	f.put(t, editNotes, editSecret+"\n")
 	f.put(t, editOther, "changed but not open\n")
-	f.tick(t)
 	got, raw := f.nextChange(t, sub)
 	if got.Path != editNotes || got.WorkspaceID != f.ws.ID || got.RootName != teamTestRootName || got.Version != hexSHA(editSecret+"\n") || got.Deleted {
 		t.Fatalf("change = %+v", got)
@@ -287,7 +286,6 @@ func assertOwnSaveIsReported(t *testing.T, f *editHostFixture, sub *Subscription
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tick(t)
 	if own, _ := f.nextChange(t, sub); own.Path != editNotes || own.Version != stamp.Version {
 		t.Fatalf("own save event = %+v, want version %s", own, stamp.Version)
 	}
@@ -301,7 +299,6 @@ func assertDisconnectDropsTheSet(t *testing.T, f *editHostFixture, sub *Subscrip
 	f.rt.LeaseReleased(t.Context(), "conn-1")
 	f.put(t, editNotes, "after the disconnect\n")
 	f.put(t, editOther, "other again\n")
-	f.tick(t)
 	if next, _ := f.nextChange(t, sub); next.Path != editOther {
 		t.Fatalf("after the disconnect the change is %+v, want other.txt only", next)
 	}
