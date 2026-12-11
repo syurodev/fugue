@@ -139,6 +139,9 @@ func (n *Normalizer) normalizePermissionDenied(line []byte, env *envelope) Obser
 		return n.unsupported(env, "system/permission_denied")
 	}
 	item := n.items[w.ToolUseID]
+	if item == nil && n.lateFrame(w.ToolUseID, "system/permission_denied") {
+		return Observation{}
+	}
 	// Only a pending tool call can be denied; a denial naming anything else
 	// (a plan id, a subagent id, an id never seen) is data about an event the
 	// normalizer did not map, and becomes a notice.
@@ -189,6 +192,7 @@ func (n *Normalizer) normalizeResult(line []byte, env *envelope) Observation {
 	// A hook that never answered before the turn ended still ran: it becomes an
 	// "unknown" item ahead of the usage item. The turn's live activity ends too.
 	records := append(n.abandonedHooks(), item)
+	n.releaseTurn()
 	n.resetActivity()
 	n.finalizeTurnResult(currentTurn)
 	return Observation{Records: records, TurnEnd: end}

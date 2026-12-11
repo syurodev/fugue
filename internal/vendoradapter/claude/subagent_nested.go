@@ -111,6 +111,7 @@ func (n *Normalizer) nestedToolUseItem(block *wireBlock, parent *transcript.Item
 		Content:   transcript.ToolCallContent{Title: block.Name, Input: string(block.Input)},
 	}
 	n.items[block.ID] = &item
+	n.adoptChild(parent.ID, block.ID)
 	if block.Name == toolTask || block.Name == toolAgent {
 		if n.parentSubagent == nil {
 			n.parentSubagent = map[string]string{}
@@ -146,6 +147,7 @@ func (n *Normalizer) normalizeNestedUser(line []byte, parent *transcript.Item) (
 			}
 			records = append(records, *fc)
 		}
+		n.releaseToolCall(result.ToolUseID)
 	}
 	return records, updates
 }

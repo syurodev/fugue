@@ -174,6 +174,10 @@ func (n *Normalizer) recordPlan(block *wireBlock, env *envelope) ([]transcript.I
 	meta := transcript.PlanMetadata{Steps: len(steps), Current: current}
 	content := transcript.PlanContent{Steps: steps}
 	planID := n.currentTurnID() + "-plan"
+	if n.planID != planID {
+		delete(n.items, n.planID)
+		n.planID = planID
+	}
 	if item, ok := n.items[planID]; ok {
 		next := bumpRevision(item)
 		next.Metadata = meta
@@ -279,6 +283,9 @@ func (n *Normalizer) absorbedSendNotice(env *envelope, sendTurn string) Observat
 // input (§4). A tool result no pending item waits for becomes a notice.
 func (n *Normalizer) applyToolResult(result wireToolResult, receipt bool, env *envelope) ([]transcript.Item, []Update) {
 	item := n.items[result.ToolUseID]
+	if item == nil && n.lateFrame(result.ToolUseID, "user/tool_result") {
+		return nil, nil
+	}
 	if item == nil {
 		obs := n.unsupported(env, "user/tool_result")
 		return obs.Records, obs.Updates
@@ -294,7 +301,9 @@ func (n *Normalizer) applyToolResult(result wireToolResult, receipt bool, env *e
 	}
 	if item.Kind == transcript.ToolCall {
 		updates := []Update{n.toolCallUpdate(item, result.IsError, output)}
-		return n.fileChangeOnSuccess(item, result.IsError), updates
+		records := n.fileChangeOnSuccess(item, result.IsError)
+		n.releaseToolCall(result.ToolUseID)
+		return records, updates
 	}
 	return nil, nil
 }
@@ -328,8 +337,10 @@ func (n *Normalizer) subagentResult(item *transcript.Item, isError, receipt bool
 		meta.Status = toolFailed
 	}
 	run.done = true
+	update := n.reviseSubagent(item, &meta, &output)
+	n.releaseSubagent(item.ID)
 	n.activity.BackgroundAgents = n.backgroundAgents()
-	return n.reviseSubagent(item, &meta, &output), true
+	return update, true
 }
 
 func (n *Normalizer) toolCallUpdate(item *transcript.Item, isError bool, output string) Update {
