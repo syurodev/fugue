@@ -14,7 +14,7 @@ export const LOCAL_FILE_PATH_MAX_CHARS = 4096;
  * Extensions opened with the default app: documents, images, media and data or plain text files whose default
  * handler is a viewer or an editor. It is an allowlist because a denylist of runnable types can never be complete,
  * and the path may name a file an agent just created. Anything else, an extensionless file included, is revealed.
- * Web pages (.html, .htm, .svg is an image and stays) are revealed, not opened.
+ * Web pages and formats a browser renders with script or stylesheets (.html, .htm, .svg, .xml) are revealed, not opened.
  */
 const OPENABLE_EXTENSIONS: ReadonlySet<string> = new Set([
   ".pdf",

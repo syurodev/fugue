@@ -87,7 +87,18 @@ describe("local file actions (FUG-261)", () => {
   });
 
   it("reveals instead of opening a type that is not on the allowlist, one without an extension and a web page", async () => {
-    for (const name of ["/a/x.hta", "/a/link.url", "/a/run.sh", "/a/Tool.EXE", "/a/page.html", "/a/Makefile", "/a/x.pyw", "/a/x.desktop"]) {
+    for (const name of [
+      "/a/x.hta",
+      "/a/link.url",
+      "/a/run.sh",
+      "/a/Tool.EXE",
+      "/a/page.html",
+      "/a/logo.svg",
+      "/a/data.xml",
+      "/a/Makefile",
+      "/a/x.pyw",
+      "/a/x.desktop",
+    ]) {
       const d = deps();
       expect(await createLocalFileActionHandlers(d).open(event, name)).toBe("revealed");
       expect(d.openPath).not.toHaveBeenCalled();
