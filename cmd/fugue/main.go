@@ -32,7 +32,7 @@ func runMain(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if !valid {
 		return usageError(out)
 	}
-	cfg, err := config.FromProcess()
+	cfg, err := config.FromProcessFor(version)
 	if err != nil {
 		if serr := say(errOut, "fugue: %v", err); serr != nil {
 			slog.Error("write the startup error", "err", serr)

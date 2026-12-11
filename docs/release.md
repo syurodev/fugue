@@ -73,6 +73,37 @@ check runs again.
 6. Attach `release-evidence.md` (both operating systems) to the release tag. The `stable` gate
    (`activation §6`) is a later owner decision and is not part of this gate.
 
+## Cut a beta
+
+A beta is a Linux `.deb` pre-release for trying a build and tracing problems. It sorts before the
+RC (`v<version>-rc.<n>`) and the stable release and does not run `release-check`.
+
+1. Merge to `main` and wait for the `main` workflow to be green on the commit you will tag.
+2. Tag the commit with an annotated tag `v<major>.<minor>.<patch>-beta.<n>` and push it:
+
+   ```
+   git tag -a v0.0.1-beta.1 -m "beta 1" && git push origin v0.0.1-beta.1
+   ```
+
+3. The `beta` workflow checks the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$`, the tagged
+   commit is an ancestor of `origin/main`, and the `main` workflow run for that commit finished
+   with success (it fails while that run is still going: push the tag again after it ends, or
+   re-run the failed workflow). It then builds the host with the tag version and the `.deb`, and
+   publishes a GitHub pre-release named after the tag. It does not rerun the test suite.
+4. The release (Releases page, marked Pre-release) holds `fugue-desktop_<version>_amd64.deb` and
+   `SHA256SUMS`; the notes list the changes since the previous `v*-beta.*` tag. An existing
+   release is never overwritten: a bad beta is replaced by the next number.
+
+The tag version reaches the host (`fugue` reports it) and the app (`app.getVersion()`) without a
+commit that changes `package.json`. In the Debian package the version is `0.0.1~beta.1` (the `~`
+makes it sort before `0.0.1`), so the stable `.deb` upgrades a beta.
+
+**Debug logs.** A beta host logs at `debug` by default; a stable or `dev` host logs at `info`.
+Set `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) to choose another level; the
+desktop passes it on to the host. The debug lines carry identifiers, sizes and error codes, and the
+log handler masks secret-looking attributes. Host logs are in `<dataDir>/logs/host-<n>.log`
+(private files, 0600); the desktop keeps the latest 5.
+
 ## Running the check on its own
 
 ```
