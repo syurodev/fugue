@@ -10,6 +10,7 @@ import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
+import { isQuickOpenKey } from "./quickOpenKey";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
 import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleCollapsed, toggleFold } from "./sessionListModel";
@@ -350,7 +351,7 @@ export function AppFrame({
       const overlayOpen = isOverlayOpen();
 
       // Quick open owns Ctrl/Cmd+P; the browser's print dialog never opens in its place.
-      if (mod && lower === "p" && !event.shiftKey && !event.altKey) {
+      if (isQuickOpenKey(event, platform)) {
         event.preventDefault();
         if (!overlayOpen) setQuickOpenOpen(true);
         return;
@@ -383,7 +384,7 @@ export function AppFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar]);
+  }, [dispatch, gridState.activeSlotId, handleNewWindow, platform, shortcuts, toggleSidebar]);
 
   const activePane = useMemo(() => findSlotPosition(viewState, viewState.activeSlotId)?.pane, [viewState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");

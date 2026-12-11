@@ -54,8 +54,8 @@ export function QuickOpen({ open, onOpenChange, selection, onOpenFile, modLabel 
 
   // The first result is highlighted whenever the answer changes: the list is controlled, so cmdk would otherwise keep a
   // highlight on a value that is no longer in it.
-  const first = files[0];
-  useEffect(() => setActive(first ? itemValue(0, first) : ""), [first, files]);
+  const firstValue = files[0] ? itemValue(0, files[0]) : "";
+  useEffect(() => setActive(firstValue), [firstValue]);
 
   // A palette opens empty each time.
   useEffect(() => {
