@@ -71,7 +71,7 @@ func (m MapEnv) Lookup(key string) (string, bool) {
 
 // FromProcess loads the configuration from the process environment and the
 // operating system's user configuration directory.
-func FromProcess() (Config, error) { return Load(ProcessEnv{}, os.UserConfigDir) }
+func FromProcess() (Config, error) { return FromProcessFor("") }
 
 // FromProcessFor is FromProcess for a host built with the given version: a beta
 // build logs at debug unless EnvLogLevel is set (see LoadFor).
