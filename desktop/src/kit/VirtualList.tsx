@@ -11,6 +11,18 @@ export const REACH_START_THRESHOLD_PX = 480;
 /** Context kept above a message the list scrolls to the top (ui DA-E15: 64 dp of the item before). */
 export const ANCHOR_CONTEXT_PX = 64;
 const ANCHOR_SETTLE_MS = 600;
+/** The deadline that ends an anchor settle at once: no `now` is before it. */
+export const ANCHOR_SETTLE_ENDED = 0;
+
+/** When an anchor request first seen at `now` stops being re-applied. */
+export function anchorSettleDeadline(now: number): number {
+  return now + ANCHOR_SETTLE_MS;
+}
+
+/** True while a size change should re-apply the anchor request: inside the window and not ended. */
+export function anchorStillSettling(settleUntil: number, now: number): boolean {
+  return now <= settleUntil;
+}
 /** Space kept between the last row and a floating footer (`--space-xl`). */
 export const FOOTER_CLEARANCE_PX = 16;
 
@@ -149,6 +161,8 @@ export function VirtualList<T>({
   });
 
   const scrollToBottom = useCallback(() => {
+    // The user asked for the end: an anchor request still settling must not pull the view back up.
+    anchorUntilRef.current = ANCHOR_SETTLE_ENDED;
     setIsPinned(true);
     if (items.length === 0) return;
     virtualizer.scrollToIndex(items.length - 1, { align: "end" });
@@ -183,10 +197,10 @@ export function VirtualList<T>({
     if (!anchorRequest) return;
     if (handledAnchorRef.current !== anchorRequest.nonce) {
       handledAnchorRef.current = anchorRequest.nonce;
-      anchorUntilRef.current = performance.now() + ANCHOR_SETTLE_MS;
+      anchorUntilRef.current = anchorSettleDeadline(performance.now());
       setIsPinned(false);
     }
-    if (performance.now() > anchorUntilRef.current) return;
+    if (!anchorStillSettling(anchorUntilRef.current, performance.now())) return;
     const index = items.findIndex((_, i) => keyAt(i) === anchorRequest.key);
     if (index < 0) return;
     const [offset] = virtualizer.getOffsetForIndex(index, "start") ?? [undefined];
@@ -200,7 +214,7 @@ export function VirtualList<T>({
   }, [onReachStart, items.length]);
 
   const endAnchorSettle = useCallback(() => {
-    anchorUntilRef.current = 0;
+    anchorUntilRef.current = ANCHOR_SETTLE_ENDED;
   }, []);
 
   const handleScroll = useCallback(() => {
