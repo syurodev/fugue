@@ -25,7 +25,7 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh cha
 			return
 		}
 		frameType := vendor.JSONFrameType(line)
-		vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdout", frameType, len(line))
+		logFrame(ctx, s, "stdout", frameType, line)
 
 		obs, normErr := s.normalizer.Normalize(line)
 		if normErr != nil {
@@ -93,7 +93,11 @@ func (s *Session) handleObservation(obs *Observation, initReported *bool, initCh
 	// the handshake; answers to other requests (interrupt) and late arrivals
 	// after the handshake are dropped here by the non-blocking send.
 	if obs.ControlResponse != nil {
+		s.ackEcho(obs.ControlResponse.RequestID)
 		s.routeControlResponse(obs)
+	}
+	if obs.CancelledRequestID != "" {
+		s.withdrawControl(obs.CancelledRequestID)
 	}
 	if obs.ControlResponse != nil && obs.ControlResponse.RequestID == s.initRequestID {
 		s.setMode(obs.PermissionMode)

@@ -3,6 +3,7 @@ package hostapi
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
 
 	"connectrpc.com/connect"
@@ -96,7 +97,7 @@ func protoPendingRequest(v *app.PendingInteractionView) *interactionv1.PendingRe
 }
 
 func (h *interactionHandler) Answer(ctx context.Context, req *connect.Request[interactionv1.AnswerRequest]) (*connect.Response[interactionv1.AnswerResponse], error) {
-	principal, err := h.authAnswer(ctx, req)
+	principal, client, err := h.authAnswer(ctx, req)
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
@@ -124,6 +125,7 @@ func (h *interactionHandler) Answer(ctx context.Context, req *connect.Request[in
 		OptionID:    optionID,
 		Text:        extractText(req.Msg),
 		Answers:     buildDomainAnswers(req.Msg.Answers),
+		Client:      client,
 	})
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
@@ -135,22 +137,22 @@ func (h *interactionHandler) Answer(ctx context.Context, req *connect.Request[in
 	}), nil
 }
 
-func (h *interactionHandler) authAnswer(ctx context.Context, req *connect.Request[interactionv1.AnswerRequest]) (string, error) {
+func (h *interactionHandler) authAnswer(ctx context.Context, req *connect.Request[interactionv1.AnswerRequest]) (string, string, error) {
 	st, serr := connectionState(ctx)
 	if serr != nil {
-		return "", serr
+		return "", "", serr
 	}
 	if err := requireHelloed(ctx); err != nil {
-		return "", err
+		return "", "", err
 	}
 	principal := string(st.principal())
 	if !app.IsLocalPrincipal(principal) {
-		return "", errcode.New(errcode.PermissionDenied, "only local principals may answer interaction requests")
+		return "", "", errcode.New(errcode.PermissionDenied, "only local principals may answer interaction requests")
 	}
 	if req.Msg == nil {
-		return "", errcode.New(errcode.InvalidArgument, "interaction answer request is required")
+		return "", "", errcode.New(errcode.InvalidArgument, "interaction answer request is required")
 	}
-	return principal, nil
+	return principal, fmt.Sprintf("%s/%s/pid-%d", principal, st.id, st.peerPID), nil
 }
 
 func extractText(msg *interactionv1.AnswerRequest) string {

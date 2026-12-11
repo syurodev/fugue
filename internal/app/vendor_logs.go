@@ -120,11 +120,12 @@ func (s *SessionToolService) logApprovalRelayed(ctx context.Context, sessionID, 
 	)
 }
 
-func (s *SessionToolService) logApprovalAnswered(ctx context.Context, sessionID, requestID, toolName, decision string) {
+func (s *SessionToolService) logApprovalAnswered(ctx context.Context, sessionID, requestID, toolName, decision, answeredBy string) {
 	s.log().InfoContext(ctx, "approval answered",
 		"session_id", sessionID,
 		"request_id", requestID,
 		"tool_name", toolName,
 		"decision", decision,
+		"answered_by", answeredBy,
 	)
 }

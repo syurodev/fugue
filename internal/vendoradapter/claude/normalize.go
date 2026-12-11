@@ -312,6 +312,8 @@ func (n *Normalizer) dispatch(line []byte, env *envelope) Observation {
 		return n.normalizeControlResponse(line, env)
 	case "control_request":
 		return n.normalizeInboundControl(line, env)
+	case controlCancelFrame:
+		return n.normalizeControlCancel(line, env)
 	default:
 		return n.unsupported(env, env.Type)
 	}

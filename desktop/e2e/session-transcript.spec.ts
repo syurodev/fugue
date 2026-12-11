@@ -501,3 +501,21 @@ for (const mode of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+// FUG-260: Claude did not take an answer, and Claude withdrew a pending request. The first row offers Stop.
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-260 ${mode}: an unacknowledged answer offers Stop and a withdrawn request is a plain notice`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/?session-preview=request-notices&theme=${mode}`, { waitUntil: "networkidle" });
+    await expect(page.getByRole("log", { name: "Session transcript" })).toBeVisible();
+    await expect(page.getByText("Claude has not acknowledged your answer to its request.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop", exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Claude cancelled its pending request")).toBeVisible();
+    await page.evaluate(async () => {
+      await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+    });
+    await shot(page, `fug260-request-notices-${mode}`);
+    expect(errors).toEqual([]);
+  });
+}

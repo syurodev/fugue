@@ -25,6 +25,19 @@ func LogProtocolFrame(ctx context.Context, logger *slog.Logger, sessionID, direc
 	)
 }
 
+// LogControlFrame emits a metadata-only DEBUG log for one control frame of a
+// vendor that correlates requests and answers by id: the frame type and its
+// request id, never content. The id comes from vendor output, so it is
+// sanitized like a label.
+func LogControlFrame(ctx context.Context, logger *slog.Logger, sessionID, direction, frameType, requestID string) {
+	effectiveLogger(logger).DebugContext(ctx, "vendor control frame",
+		"session_id", sessionID,
+		"direction", direction,
+		"type", frameType,
+		"request_id", SanitizeLabel(requestID),
+	)
+}
+
 // maxUnsupportedLabel caps the label so a hostile vendor cannot flood the log.
 const maxUnsupportedLabel = 64
 

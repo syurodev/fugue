@@ -538,6 +538,22 @@ export function unsupportedNoticeScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+export function requestNoticesScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Run the build and list the output." } });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "warning", code: "answer_unacknowledged" },
+    view: { text: "Claude has not acknowledged your answer to its request. If the session does not continue, stop it." },
+  });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "request_cancelled" },
+    view: { text: "Claude cancelled its pending request, so any approval card for it is closed" },
+  });
+  add(list, "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "Stopped." } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const hook = (name: string, event: string, outcome: string, exitCode: number, text: string, level = "info") => ({
   metadata: { level, code: "hook" },
   view: { text, hook: { name, event, outcome, exitCode, answered: outcome !== "unknown" } },

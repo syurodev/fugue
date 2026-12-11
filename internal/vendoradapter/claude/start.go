@@ -342,7 +342,7 @@ func (s *Session) writeInitializeRequest(ctx context.Context) error {
 	if err := s.proc.WriteLine(raw); err != nil {
 		return errcode.Wrap(errcode.Internal, "write initialize control request", err)
 	}
-	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", controlRequestFrame, len(raw))
+	logFrame(ctx, s, "stdin", controlRequestFrame, raw)
 	return nil
 }
 
@@ -416,7 +416,7 @@ func makeProtocolInterrupt(sess *Session) func(context.Context) error {
 			}
 			return errcode.Wrap(errcode.Internal, "write stop interrupt", writeErr)
 		}
-		vendor.LogProtocolFrame(ctx, sess.logger, sess.sessionID, "stdin", controlRequestFrame, len(raw))
+		logFrame(ctx, sess, "stdin", controlRequestFrame, raw)
 		return nil
 	}
 }

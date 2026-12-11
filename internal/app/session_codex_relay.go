@@ -17,6 +17,7 @@ var errRelayUnavailable = errors.New(approveUnavailableMessage)
 type serverRequestRelayer interface {
 	RelayServerRequest(ctx context.Context, sessionID string, req *vendor.ServerRequest, session vendor.Session)
 	CancelTurn(sessionID, turnID string)
+	CancelServerRequest(sessionID, requestID string)
 }
 
 type codexRelayChoice struct {
@@ -24,6 +25,8 @@ type codexRelayChoice struct {
 	selectedOption string
 	decisionLabel  string
 	note           string
+	// answeredBy names the client that answered, for the log only.
+	answeredBy string
 }
 
 // CancelTurn closes pending interaction tickets for (sessionID, turnID) when
@@ -81,7 +84,7 @@ func (s *SessionToolService) executeCodexRelay(
 		resolveCodexRelayError(ctx, session, req.RequestID)
 		return
 	}
-	s.logApprovalAnswered(ctx, binding.SessionID, req.RequestID, req.Method, codexRelayDecision(&choice))
+	s.logApprovalAnswered(ctx, binding.SessionID, req.RequestID, req.Method, codexRelayDecision(&choice), choice.answeredBy)
 	if !choice.decision.Cancelled {
 		if recErr := s.recordCodexApprovalDecided(ctx, binding, turnID, opID, req, &choice); recErr != nil || !s.canApproveNow(binding) {
 			resolveCodexRelayError(ctx, session, req.RequestID)
@@ -325,6 +328,7 @@ func (s *SessionToolService) awaitAndTakeCodexRelayed(
 		return s.fallbackCodexRelayedTombstone(err, binding, opID, digest, req.Kind)
 	}
 	choice, ok := translateServerRelayedOutcome(delivered, req)
+	choice.answeredBy = delivered.AnsweredBy
 	for i := range delivered.Answers {
 		clear(delivered.Answers[i].SecretValue)
 	}
