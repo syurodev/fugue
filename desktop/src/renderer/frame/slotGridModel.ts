@@ -280,7 +280,8 @@ function makeMain(state: SlotGridState, slotId: string): SlotGridState {
 
 function openInSlot(state: SlotGridState, pane: NewPaneInput, targetSlotId?: string): SlotGridState {
   const positions = listSlots(state);
-  if (pane.sessionId) {
+  // Only a session pane is deduped by its session. A companion pane (Subagents) carries the lead's sessionId too, and must update in place.
+  if (pane.kind === "session" && pane.sessionId) {
     const existingSession = positions.find((p) => p.pane.kind === "session" && p.pane.sessionId === pane.sessionId);
     if (existingSession) {
       return {
