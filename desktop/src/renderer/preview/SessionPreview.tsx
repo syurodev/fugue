@@ -31,6 +31,8 @@ import {
   requestNoticesScenario,
   richMarkdownScenario,
   SESSION_ID,
+  type StoppedKind,
+  stoppedScenario,
   stressScenario,
   transcriptScenario,
   unsupportedNoticeScenario,
@@ -58,61 +60,63 @@ export function SessionPreview() {
   const host = useMemo(
     () =>
       createPreviewHost(
-        scenario === "draft"
-          ? draftScenario()
-          : scenario === "draft-model-effort"
-            ? draftModelEffortScenario()
-            : scenario === "file-refs"
-              ? fileRefsScenario()
-              : scenario === "ergonomics"
-                ? ergonomicsScenario()
-                : scenario === "mcp-renderers"
-                  ? mcpRenderersScenario()
-                  : scenario === "tasks" || scenario === "tasks-none"
-                    ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
-                    : scenario === "claude-parity"
-                      ? claudeParityScenario()
-                      : scenario === "mcp-popover"
-                        ? mcpPopoverScenario()
-                        : scenario === "stress"
-                          ? stressScenario()
-                          : scenario === "agy-worker"
-                            ? agyWorkerScenario()
-                            : scenario === "quota-between"
-                              ? quotaBetweenScenario()
-                              : scenario === "fold" || scenario === "fold-running"
-                                ? foldScenario(scenario === "fold-running")
-                                : scenario === "relayed-approval"
-                                  ? relayedApprovalScenario()
-                                  : scenario === "link-badges"
-                                    ? linkBadgesScenario()
-                                    : scenario === "rich-markdown"
-                                      ? richMarkdownScenario()
-                                      : scenario === "markdown"
-                                        ? markdownScenario()
-                                        : scenario === "local-images"
-                                          ? localImagesScenario()
-                                          : scenario === "request-notices"
-                                            ? requestNoticesScenario()
-                                            : scenario === "unsupported-notice"
-                                              ? unsupportedNoticeScenario()
-                                              : scenario === "compacted"
-                                                ? compactedScenario()
-                                                : scenario === "hooks"
-                                                  ? hooksScenario()
-                                                  : scenario === "code-change"
-                                                    ? codeChangeScenario()
-                                                    : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                                      ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                                      : scenario === "live-queued"
-                                                        ? liveTurnScenario("queued", 0)
-                                                        : scenario === "live-requesting"
-                                                          ? liveTurnScenario("requesting", 1284)
-                                                          : scenario === "running-command"
-                                                            ? runningCommandScenario()
-                                                            : isSubagentScene(scenario)
-                                                              ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
-                                                              : transcriptScenario(),
+        scenario.startsWith("stopped-")
+          ? stoppedScenario(scenario.slice("stopped-".length) as StoppedKind)
+          : scenario === "draft"
+            ? draftScenario()
+            : scenario === "draft-model-effort"
+              ? draftModelEffortScenario()
+              : scenario === "file-refs"
+                ? fileRefsScenario()
+                : scenario === "ergonomics"
+                  ? ergonomicsScenario()
+                  : scenario === "mcp-renderers"
+                    ? mcpRenderersScenario()
+                    : scenario === "tasks" || scenario === "tasks-none"
+                      ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
+                      : scenario === "claude-parity"
+                        ? claudeParityScenario()
+                        : scenario === "mcp-popover"
+                          ? mcpPopoverScenario()
+                          : scenario === "stress"
+                            ? stressScenario()
+                            : scenario === "agy-worker"
+                              ? agyWorkerScenario()
+                              : scenario === "quota-between"
+                                ? quotaBetweenScenario()
+                                : scenario === "fold" || scenario === "fold-running"
+                                  ? foldScenario(scenario === "fold-running")
+                                  : scenario === "relayed-approval"
+                                    ? relayedApprovalScenario()
+                                    : scenario === "link-badges"
+                                      ? linkBadgesScenario()
+                                      : scenario === "rich-markdown"
+                                        ? richMarkdownScenario()
+                                        : scenario === "markdown"
+                                          ? markdownScenario()
+                                          : scenario === "local-images"
+                                            ? localImagesScenario()
+                                            : scenario === "request-notices"
+                                              ? requestNoticesScenario()
+                                              : scenario === "unsupported-notice"
+                                                ? unsupportedNoticeScenario()
+                                                : scenario === "compacted"
+                                                  ? compactedScenario()
+                                                  : scenario === "hooks"
+                                                    ? hooksScenario()
+                                                    : scenario === "code-change"
+                                                      ? codeChangeScenario()
+                                                      : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                        ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                        : scenario === "live-queued"
+                                                          ? liveTurnScenario("queued", 0)
+                                                          : scenario === "live-requesting"
+                                                            ? liveTurnScenario("requesting", 1284)
+                                                            : scenario === "running-command"
+                                                              ? runningCommandScenario()
+                                                              : isSubagentScene(scenario)
+                                                                ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                                : transcriptScenario(),
       ),
     [scenario],
   );

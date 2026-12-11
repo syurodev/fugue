@@ -160,6 +160,11 @@ message VendorSession {
   // from its turn (FUG-238); the session is working while it is above zero.
   // Transient like activity.
   int32 background_agents = 27;
+  // last_turn_unknown is set only on a stopped session whose newest turn ended
+  // with the outcome unknown: the process stopped mid-turn, so that turn may not
+  // have finished. Clients use it only to decide whether to warn about a stop
+  // (vendor-runtime §10.1); the turn stays unknown and never runs again.
+  bool last_turn_unknown = 28;
 }
 
 message ProbeVendorsRequest {

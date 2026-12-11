@@ -4,7 +4,12 @@ import { useFailureActions, type VendorSessionVM } from "../../data";
 import { stoppedSessionNotice } from "./stoppedSession";
 
 export interface StoppedSessionBannerProps {
-  readonly session: Pick<VendorSessionVM, "sessionId" | "state" | "closeReason" | "resumable" | "resumeBlock">;
+  readonly session: Pick<VendorSessionVM, "sessionId" | "state" | "closeReason" | "resumable" | "resumeBlock"> &
+    Partial<Pick<VendorSessionVM, "lastTurnUnknown">>;
+  /** The code of the transcript's `vendor_exit` notice, when it is loaded and readable. */
+  readonly exitCode?: number;
+  /** The vendor's display name. */
+  readonly vendorLabel?: string;
   /** Opens a new session in the same workspace, root, vendor and model. */
   readonly onNewSession: () => void;
   readonly disabled?: boolean;
@@ -15,11 +20,12 @@ export interface StoppedSessionBannerProps {
 /**
  * The card of a session whose process has stopped, `detached` or `closed` (desktop-app §6,
  * vendor-runtime §10.1): why it stopped, Resume when the host says it can, New session, and Close for a detached one.
- * Nothing resumes by itself; only the button does.
+ * It shows only when the stop was a real error or needs attention (`stopNeedsBanner`); a quiet stop has no card, and Send resumes it.
+ * Nothing resumes by itself: only Resume or a Send does.
  */
-export function StoppedSessionBanner({ session, onNewSession, disabled = false, onResumed, onClosed }: StoppedSessionBannerProps) {
+export function StoppedSessionBanner({ session, exitCode, vendorLabel, onNewSession, disabled = false, onResumed, onClosed }: StoppedSessionBannerProps) {
   const { busy, error, resumeSession, closeSession } = useFailureActions();
-  const notice = stoppedSessionNotice(session);
+  const notice = stoppedSessionNotice({ ...session, exitCode, vendorLabel });
 
   const handleResume = async () => {
     const ok = await resumeSession(session.sessionId);

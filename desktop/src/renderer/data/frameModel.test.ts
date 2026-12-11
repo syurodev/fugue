@@ -20,6 +20,7 @@ const session = (id: string, over: Partial<VendorSessionVM> = {}): VendorSession
   closeReason: "",
   resumable: false,
   resumeBlock: "",
+  lastTurnUnknown: false,
   activity: "",
   activityThinkingTokens: 0,
   subagentParentItemId: "",
