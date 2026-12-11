@@ -2,7 +2,7 @@
 # docs/release.md). Changes need the gate-change-approved label. A pushed tag
 # v<major>.<minor>.<patch>-beta.<n> builds the Linux .deb and publishes a GitHub
 # pre-release. It does not rerun the test suite: main CI must already be green on
-# the tagged commit. RCs still go through release-check (release.yml).
+# the tagged commit. RCs still go through the release gate (release.yml).
 name: beta
 
 on:
