@@ -56,6 +56,8 @@ type subagentRun struct {
 	// false until the first one, which is never throttled.
 	mark   time.Duration
 	marked bool
+	// children are the nested tool calls the run owns, by tool_use id.
+	children map[string]struct{}
 }
 
 // registerSubagent starts tracking the subagent a tool call launched.
@@ -133,6 +135,9 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 		meta.Steps, meta.Duration = w.Usage.ToolUses, durationOf(w.Usage.DurationMS)
 		update = n.reviseSubagent(item, &meta, &w.Summary)
 	}
+	if run.done {
+		n.releaseSubagent(w.ToolUseID)
+	}
 	// The live count rides the observation like any other activity change.
 	n.activity.BackgroundAgents = n.backgroundAgents()
 	return Observation{Updates: []Update{update}}
@@ -194,6 +199,7 @@ func (n *Normalizer) abandonedSubagents() []Update {
 		run.done = true
 		meta.Status = subagentUnknown
 		updates = append(updates, n.reviseSubagent(item, &meta, nil))
+		n.releaseSubagent(id)
 	}
 	return updates
 }
