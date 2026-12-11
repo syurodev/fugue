@@ -91,6 +91,11 @@ type Normalizer struct {
 	turnFinished map[string]bool
 	items        map[string]*transcript.Item
 	msgCounts    map[string]int
+	msgOrder     []string
+	// released remembers recently released item ids (release.go).
+	released releasedIDs
+	// planID is the id of the one plan item still tracked.
+	planID string
 	// streams and streamOrdinals hold live text accumulation for the message
 	// being streamed; they are dropped at block stop, message stop and turn end.
 	streams            map[string]*streamBlock
