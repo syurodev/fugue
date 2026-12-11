@@ -105,8 +105,11 @@ func (s *Session) prepareEcho(id string) chan struct{} {
 // within answerEchoTimeout the CLI did not take the answer: it is logged at
 // WARN and shown in the transcript with the Stop the notice offers.
 func (s *Session) watchEcho(ctx context.Context, id string, acked <-chan struct{}) {
+	// The timer is armed before this returns, not inside the goroutine: the
+	// deadline starts when the answer is written, and a clock advanced right
+	// after the write must not run ahead of the arming and lose the timeout.
+	timer := s.clock.NewTimer(answerEchoTimeout)
 	supervise.Go(context.WithoutCancel(ctx), "claude.answer-echo", func(taskCtx context.Context) error {
-		timer := s.clock.NewTimer(answerEchoTimeout)
 		defer timer.Stop()
 		select {
 		case <-acked:
