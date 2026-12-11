@@ -19,6 +19,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
@@ -314,9 +315,10 @@ func TestResolveOnClosedSessionFailsClosed(t *testing.T) {
 	}
 }
 
-// TestNestedFramesAttributeToTheSubagent pins the attribution groundwork:
-// nested events ride the observation with the Task item they belong to and
-// never enter the item stream.
+// TestNestedFramesAttributeToTheSubagent pins nested subagent attribution:
+// nested frames under a known Subagent item ride the observation with the
+// parent Task item and emit child records tagged with its ID, while unknown
+// parents stay counted only.
 func TestNestedFramesAttributeToTheSubagent(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")
@@ -326,17 +328,25 @@ func TestNestedFramesAttributeToTheSubagent(t *testing.T) {
 	if obs.Nested != 1 || obs.Subagent == nil || obs.Subagent.ParentItemID != "task-1" || obs.Subagent.Events != 1 {
 		t.Fatalf("first nested event = (nested %d, subagent %+v)", obs.Nested, obs.Subagent)
 	}
-	if len(obs.Records) != 0 {
-		t.Fatalf("nested events became %d records, want none", len(obs.Records))
+	if len(obs.Records) != 1 || obs.Records[0].Kind != transcript.AssistantMessage {
+		t.Fatalf("nested events became %d records, want 1 assistant_message", len(obs.Records))
+	}
+	if meta := metaOf[transcript.AssistantMessageMetadata](t, obs.Records[0].Metadata); meta.TaskID != "task-1" {
+		t.Fatalf("child task_id = %q, want task-1", meta.TaskID)
 	}
 	obs = feed(t, n, `{"type":"tool_progress","parent_tool_use_id":"task-1"}`)
-	if obs.Subagent == nil || obs.Subagent.Events != 2 {
-		t.Fatalf("second nested event tally = %+v, want 2", obs.Subagent)
+	if obs.Subagent == nil || obs.Subagent.Events != 2 || len(obs.Records) != 0 {
+		t.Fatalf("second nested event = (subagent %+v, records %d), want events=2, records=0", obs.Subagent, len(obs.Records))
 	}
-	// A nested frame under an id the normalizer never saw stays counted only.
-	obs = feed(t, n, `{"type":"tool_progress","parent_tool_use_id":"task-unknown"}`)
-	if obs.Nested != 3 || obs.Subagent != nil {
-		t.Fatalf("unknown parent = (nested %d, subagent %+v)", obs.Nested, obs.Subagent)
+}
+
+func TestNestedFrameUnknownParentStaysCountedOnly(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	obs := feed(t, n, `{"type":"assistant","parent_tool_use_id":"task-unknown","session_id":"s","message":{"id":"m-2","content":[{"type":"text","text":"orphan"}]}}`)
+	if obs.Nested != 1 || obs.Subagent != nil || len(obs.Records) != 0 {
+		t.Fatalf("unknown parent = (nested %d, subagent %+v, records %d)", obs.Nested, obs.Subagent, len(obs.Records))
 	}
 }
 

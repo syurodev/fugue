@@ -8,6 +8,7 @@ import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
 import { isHookNotice } from "./hookModel";
 import { commandTitle, formatDuration, inspectRow, isRunning, type RowVerb, summaryLabel } from "./rowSpec";
+import { subagentPhase } from "./subagentModel";
 import { isEmptyTurnDiff } from "./turnDiffModel";
 
 const WORK_KINDS: ReadonlySet<string> = new Set(["tool_call", "file_change", "subagent", "command"]);
@@ -44,10 +45,30 @@ export type TranscriptRow =
   /** A pending approval of this session: rendered by the approval card, not part of the stored transcript. */
   | { readonly type: "pending"; readonly key: string; readonly requestId: string };
 
+function buildSubagentParentMap(items: readonly TranscriptItemVM[]): Map<string, string> {
+  const parentByKey = new Map<string, string>();
+  for (const item of items) {
+    if (subagentPhase(item) === null && inspectRow(item).verb !== "subagent") continue;
+    parentByKey.set(item.id, item.id);
+    if (item.metadata.taskId !== "" && !parentByKey.has(item.metadata.taskId)) {
+      parentByKey.set(item.metadata.taskId, item.id);
+    }
+  }
+  return parentByKey;
+}
+
+function subagentParentId(item: TranscriptItemVM, parentByKey: ReadonlyMap<string, string>): string | undefined {
+  if (item.metadata.taskId === "") return undefined;
+  const parentId = parentByKey.get(item.metadata.taskId);
+  return parentId && parentId !== item.id ? parentId : undefined;
+}
+
 /** `footers` maps an assistant message id to its completed-turn footer (turnMetaModel). */
 export function buildRows(items: readonly TranscriptItemVM[], footers?: ReadonlyMap<string, string>): TranscriptRow[] {
+  const parentByKey = buildSubagentParentMap(items);
   const rows: TranscriptRow[] = [];
   let run: TranscriptItemVM[] = [];
+  let runIds = new Set<string>();
   const flush = () => {
     // A thought that ends the run has no work after it: it leaves the group and stands as its own row.
     let end = run.length;
@@ -56,16 +77,30 @@ export function buildRows(items: readonly TranscriptItemVM[], footers?: Readonly
     if (head && end > 0) rows.push({ type: "work", key: `work:${head.id}`, items: run.slice(0, end) });
     for (const thought of run.slice(end)) rows.push({ type: "reasoning", key: thought.id, item: thought });
     run = [];
+    runIds = new Set();
+  };
+  const pushRun = (item: TranscriptItemVM) => {
+    run.push(item);
+    runIds.add(item.id);
   };
   for (const item of items) {
     if (isEmptyReasoning(item) || isInvisibleItem(item)) continue;
+    // A subagent's own messages and thoughts belong to SubagentsSlot even when its parent
+    // row is outside the loaded page and so cannot be resolved here.
+    if ((item.kind === "assistant_message" || item.kind === "reasoning") && item.metadata.taskId !== "") continue;
+    const parentId = subagentParentId(item, parentByKey);
+    if (parentId !== undefined) {
+      // Subagent child messages/thoughts/non-work belong exclusively to SubagentsSlot;
+      // child work items only ride the lead's current work group when their parent subagent is in it.
+      if (!WORK_KINDS.has(item.kind) || !runIds.has(parentId)) continue;
+    }
     // An approval or question that waits for the user is a work row too (a warning row in the group).
     const work = WORK_KINDS.has(item.kind) || isHookNotice(item);
     // Only a thought inside a run of work folds in; one that starts a segment stands alone.
     const folded = item.kind === "reasoning" && run[0] !== undefined && run[0].turnId === item.turnId;
     if (work || folded) {
       if (run[0] && run[0].turnId !== item.turnId) flush();
-      run.push(item);
+      pushRun(item);
       continue;
     }
     flush();
@@ -83,7 +118,7 @@ export function buildRows(items: readonly TranscriptItemVM[], footers?: Readonly
         rows.push({ type: "reasoning", key: item.id, item });
         break;
       case "approval":
-        run.push(item);
+        pushRun(item);
         break;
       case "turn_diff":
         rows.push({ type: "other", key: item.id, item });
@@ -102,17 +137,12 @@ export type GroupEntry =
   | { readonly type: "summary"; readonly key: string; readonly verb: RowVerb; readonly label: string; readonly items: readonly TranscriptItemVM[] };
 
 export function groupEntries(items: readonly TranscriptItemVM[]): GroupEntry[] {
-  const parentByTask = new Map<string, string>();
-  for (const item of items) {
-    if (item.metadata.taskId !== "" && inspectRow(item).verb === "subagent" && !parentByTask.has(item.metadata.taskId)) {
-      parentByTask.set(item.metadata.taskId, item.id);
-    }
-  }
+  const parentByTask = buildSubagentParentMap(items);
   const childrenByParent = new Map<string, TranscriptItemVM[]>();
   const topItems: TranscriptItemVM[] = [];
   for (const item of items) {
-    const parentId = item.metadata.taskId !== "" ? parentByTask.get(item.metadata.taskId) : undefined;
-    if (parentId && parentId !== item.id) {
+    const parentId = subagentParentId(item, parentByTask);
+    if (parentId) {
       const list = childrenByParent.get(parentId);
       if (list) list.push(item);
       else childrenByParent.set(parentId, [item]);

@@ -1,6 +1,7 @@
 import { displayView, type TranscriptItemVM } from "../../../data";
 import { inspectRow } from "./rowSpec";
 import { type SubagentPhase, subagentPhase, subagentStatusLine } from "./subagentModel";
+import { isEmptyReasoning } from "./turnModel";
 
 export interface SubagentRun {
   readonly id: string;
@@ -36,18 +37,19 @@ function runningStatusLine(stepCount: number): string {
 }
 
 /**
- * Extracts subagent runs from transcript items, attaching nested child work items matched by `taskId`
- * and sorting active (`running` / `background`) runs first, then newest first.
+ * Extracts subagent runs from transcript items, attaching nested child items matched by `taskId`
+ * or parent subagent `id`, and sorting active (`running` / `background`) runs first, then newest first.
  */
 export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonly SubagentRun[] {
   const parents: TranscriptItemVM[] = [];
-  const parentIdByTask = new Map<string, string>();
+  const parentIdByKey = new Map<string, string>();
 
   for (const item of items) {
     if (subagentPhase(item) === null) continue;
     parents.push(item);
-    if (item.metadata.taskId !== "" && !parentIdByTask.has(item.metadata.taskId)) {
-      parentIdByTask.set(item.metadata.taskId, item.id);
+    parentIdByKey.set(item.id, item.id);
+    if (item.metadata.taskId !== "" && !parentIdByKey.has(item.metadata.taskId)) {
+      parentIdByKey.set(item.metadata.taskId, item.id);
     }
   }
 
@@ -55,8 +57,8 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
 
   const childrenByParent = new Map<string, TranscriptItemVM[]>();
   for (const item of items) {
-    if (item.metadata.taskId === "") continue;
-    const parentId = parentIdByTask.get(item.metadata.taskId);
+    if (item.metadata.taskId === "" || isEmptyReasoning(item)) continue;
+    const parentId = parentIdByKey.get(item.metadata.taskId);
     if (!parentId || parentId === item.id) continue;
     const list = childrenByParent.get(parentId);
     if (list) list.push(item);
@@ -68,7 +70,8 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
     const view = displayView(item);
     const spec = inspectRow(item);
     const children = childrenByParent.get(item.id) ?? [];
-    const stepCount = Math.max(item.metadata.stepCount, children.length);
+    const workSteps = children.filter((c) => c.kind !== "assistant_message" && c.kind !== "reasoning").length;
+    const stepCount = Math.max(item.metadata.stepCount, workSteps);
     const status = subagentStatusLine(item);
 
     return {

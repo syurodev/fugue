@@ -113,6 +113,50 @@ describe("subagentSlotModel", () => {
     expect(runs[1]?.children.map((c) => c.id)).toEqual(["child-1"]);
   });
 
+  it("matches children by parent id, skips empty reasoning, and counts only work steps", () => {
+    const items: TranscriptItemVM[] = [
+      makeItem({
+        id: "toolu-parent-1",
+        kind: "subagent",
+        sequence: 1,
+        metadata: { status: "running", taskId: "", stepCount: 0 } as TranscriptItemVM["metadata"],
+        view: { title: "Foreground worker" } as TranscriptItemVM["view"],
+      }),
+      makeItem({
+        id: "empty-thought",
+        kind: "reasoning",
+        sequence: 2,
+        metadata: { taskId: "toolu-parent-1" } as TranscriptItemVM["metadata"],
+      }),
+      makeItem({
+        id: "child-thought",
+        kind: "reasoning",
+        sequence: 3,
+        metadata: { taskId: "toolu-parent-1", reasoningState: "plain" } as TranscriptItemVM["metadata"],
+        view: { text: "Checking adapter files" } as TranscriptItemVM["view"],
+      }),
+      makeItem({
+        id: "child-tool",
+        kind: "tool_call",
+        sequence: 4,
+        metadata: { tool: "Grep", status: "succeeded", taskId: "toolu-parent-1" } as TranscriptItemVM["metadata"],
+        view: { title: "Grep" } as TranscriptItemVM["view"],
+      }),
+      makeItem({
+        id: "child-msg",
+        kind: "assistant_message",
+        sequence: 5,
+        metadata: { taskId: "toolu-parent-1" } as TranscriptItemVM["metadata"],
+        view: { text: "Found two matches." } as TranscriptItemVM["view"],
+      }),
+    ];
+
+    const runs = extractSubagentRuns(items);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.children.map((c) => c.id)).toEqual(["child-thought", "child-tool", "child-msg"]);
+    expect(runs[0]?.stepCount).toBe(1);
+  });
+
   it("summarizes active, finished, and fallback background counts", () => {
     const finished = extractSubagentRuns([
       makeItem({

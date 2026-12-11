@@ -35,22 +35,37 @@ func renderMetadata(m transcript.Metadata) map[string]any {
 	case transcript.UserMessageMetadata:
 		return map[string]any{"origin": v.Origin}
 	case transcript.AssistantMessageMetadata:
-		return map[string]any{"model": v.ModelID}
+		out := map[string]any{"model": v.ModelID}
+		if v.TaskID != "" {
+			out["task"] = v.TaskID
+		}
+		return out
 	case transcript.ReasoningMetadata:
-		return map[string]any{keyStatus: v.Status}
+		out := map[string]any{keyStatus: v.Status}
+		if v.TaskID != "" {
+			out["task"] = v.TaskID
+		}
+		return out
 	case transcript.ToolCallMetadata:
-		return renderToolMeta(v)
+		return renderToolMeta(&v)
 	case transcript.FileChangeMetadata:
-		return map[string]any{"change": v.Change, "added": v.Added, "removed": v.Removed}
+		out := map[string]any{"change": v.Change, "added": v.Added, "removed": v.Removed}
+		if v.TaskID != "" {
+			out["task"] = v.TaskID
+		}
+		return out
 	default:
 		return renderControlMetadata(m)
 	}
 }
 
-func renderToolMeta(v transcript.ToolCallMetadata) map[string]any {
+func renderToolMeta(v *transcript.ToolCallMetadata) map[string]any {
 	out := map[string]any{"tool": v.ToolName, keyStatus: v.Status, "duration_ms": v.Duration.Milliseconds()}
 	if v.ExitCode != nil {
 		out["exit_code"] = *v.ExitCode
+	}
+	if v.TaskID != "" {
+		out["task"] = v.TaskID
 	}
 	return out
 }

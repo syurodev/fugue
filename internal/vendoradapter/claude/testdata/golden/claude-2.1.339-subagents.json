@@ -153,6 +153,28 @@
    }
   },
   {
+   "line": 6,
+   "op": "record",
+   "item": {
+    "content": {
+     "input": "{\"command\":\"echo hi\",\"description\":\"Print hi via echo\"}",
+     "output": "",
+     "title": "Bash"
+    },
+    "id": "toolu_fixture03",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "status": "pending",
+     "task": "toolu_fixture01",
+     "tool": "Bash"
+    },
+    "raw": "uuid-0007",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
    "line": 7,
    "op": "update",
    "before": {
@@ -237,6 +259,108 @@
     },
     "raw": "uuid-0005",
     "revision": 2,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 9,
+   "op": "record",
+   "item": {
+    "content": {
+     "input": "{\"command\":\"echo hi\",\"description\":\"Print hi to stdout\"}",
+     "output": "",
+     "title": "Bash"
+    },
+    "id": "toolu_fixture04",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "status": "pending",
+     "task": "toolu_fixture02",
+     "tool": "Bash"
+    },
+    "raw": "uuid-0010",
+    "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 10,
+   "op": "update",
+   "before": {
+    "content": {
+     "input": "{\"command\":\"echo hi\",\"description\":\"Print hi to stdout\"}",
+     "output": "",
+     "title": "Bash"
+    },
+    "id": "toolu_fixture04",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "status": "pending",
+     "task": "toolu_fixture02",
+     "tool": "Bash"
+    },
+    "raw": "uuid-0010",
+    "revision": 0,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "input": "{\"command\":\"echo hi\",\"description\":\"Print hi to stdout\"}",
+     "output": "hi",
+     "title": "Bash"
+    },
+    "id": "toolu_fixture04",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "status": "succeeded",
+     "task": "toolu_fixture02",
+     "tool": "Bash"
+    },
+    "raw": "uuid-0010",
+    "revision": 1,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 11,
+   "op": "update",
+   "before": {
+    "content": {
+     "input": "{\"command\":\"echo hi\",\"description\":\"Print hi via echo\"}",
+     "output": "",
+     "title": "Bash"
+    },
+    "id": "toolu_fixture03",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "status": "pending",
+     "task": "toolu_fixture01",
+     "tool": "Bash"
+    },
+    "raw": "uuid-0007",
+    "revision": 0,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "input": "{\"command\":\"echo hi\",\"description\":\"Print hi via echo\"}",
+     "output": "hi",
+     "title": "Bash"
+    },
+    "id": "toolu_fixture03",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "status": "succeeded",
+     "task": "toolu_fixture01",
+     "tool": "Bash"
+    },
+    "raw": "uuid-0007",
+    "revision": 1,
     "turn": "turn-1"
    }
   },

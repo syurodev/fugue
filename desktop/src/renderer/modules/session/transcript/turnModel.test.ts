@@ -119,3 +119,74 @@ describe("items that draw nothing do not split a group (FUG-224)", () => {
     expect(rows.map((r) => r.type)).toEqual(["work", "other", "work"]);
   });
 });
+
+describe("subagent child items never leak into lead buildRows (FUG-254)", () => {
+  it("filters child assistant_message, reasoning, and late background tool calls from lead rows", () => {
+    n = 0;
+    const parent = item({
+      id: "toolu-sa-1",
+      kind: "subagent",
+      sequence: next(),
+      turnId: "t1",
+      meta: { status: "running", background: true, taskId: "agent-1" },
+    });
+    const childThought = item({
+      id: "sa-thought-1",
+      kind: "reasoning",
+      sequence: next(),
+      turnId: "t1",
+      meta: { taskId: "toolu-sa-1", reasoningState: "plain" },
+      view: { text: "Planning search" },
+    });
+    const childMsg = item({
+      id: "sa-msg-1",
+      kind: "assistant_message",
+      sequence: next(),
+      turnId: "t1",
+      meta: { taskId: "toolu-sa-1" },
+      view: { text: "Scanning src/" },
+    });
+    const sameTurnTool = item({
+      id: "sa-tool-1",
+      kind: "tool_call",
+      sequence: next(),
+      turnId: "t1",
+      meta: { tool: "Grep", status: "succeeded", taskId: "toolu-sa-1" },
+    });
+    const leadReply = message();
+    const lateBgTool = item({
+      id: "sa-tool-2",
+      kind: "tool_call",
+      sequence: next(),
+      turnId: "t1",
+      meta: { tool: "Bash", status: "succeeded", taskId: "toolu-sa-1" },
+    });
+
+    const rows = buildRows([parent, childThought, childMsg, sameTurnTool, leadReply, lateBgTool]);
+    expect(rows.map((r) => r.type)).toEqual(["work", "assistant"]);
+    const entries = rows[0]?.type === "work" ? groupEntries(rows[0].items) : [];
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ type: "item", key: "toolu-sa-1", children: [sameTurnTool] });
+  });
+
+  it("keeps child messages and thoughts out of lead rows when the parent subagent is not loaded", () => {
+    n = 0;
+    const childMsg = item({
+      id: "orphan-msg",
+      kind: "assistant_message",
+      sequence: next(),
+      turnId: "t1",
+      meta: { taskId: "toolu-missing" },
+      view: { text: "child text" },
+    });
+    const childThought = item({
+      id: "orphan-thought",
+      kind: "reasoning",
+      sequence: next(),
+      turnId: "t1",
+      meta: { taskId: "toolu-missing", reasoningState: "plain" },
+      view: { text: "child thought" },
+    });
+    expect(buildRows([childMsg, childThought, message()]).map((r) => r.type)).toEqual(["assistant"]);
+  });
+});

@@ -74,8 +74,12 @@ type vendorSessionActor struct {
 	// memory only, the store keeps the title sealed.
 	title, pendingTitle string
 	turns               map[string]bool
-	turnStartedAt       map[string]time.Time
-	turnItemCount       map[string]int
+	// closedVendorTurns remembers vendor-origin turns that ended normally so a
+	// late item (a background subagent's output) is stored under the closed
+	// turn row instead of reopening it, which the store rejects as a duplicate.
+	closedVendorTurns map[string]bool
+	turnStartedAt     map[string]time.Time
+	turnItemCount     map[string]int
 	// cwd is the session's working directory and snaps the opening snapshot of
 	// each open turn (git-guard §3.1); a zero TurnSnapshot marks a failed one.
 	cwd   string
@@ -117,7 +121,7 @@ func newVendorSessionActor(manager *VendorSessions, info *vendorstore.Session, s
 	return &vendorSessionActor{
 		manager: manager, info: *info, session: session, obs: obs,
 		commands: make(chan actorRequest), state: state,
-		sequence: sequence, turns: make(map[string]bool),
+		sequence: sequence, turns: make(map[string]bool), closedVendorTurns: make(map[string]bool),
 		turnStartedAt: make(map[string]time.Time), turnItemCount: make(map[string]int),
 		snaps: make(map[string]TurnSnapshot), vaultSub: vaultSub, done: make(chan struct{}),
 		interruptResults: make(chan vaultInterruptResult, 1), closeResults: make(chan actorCloseResult, 1),

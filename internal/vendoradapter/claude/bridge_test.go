@@ -49,15 +49,16 @@ func dirtyHostEnv() []string {
 func TestVendorEnvCarriesOnlyTheSessionToken(t *testing.T) {
 	t.Parallel()
 	base := entries("HOME", envHome, "LANG", envLang, "LOGNAME", envUser, "PATH", envPath, "TERM", "dumb", "USER", envUser)
+	sessionBase := append([]string{forwardSubagentTextEnv}, base...)
 
 	without := SessionEnv(&vendor.StartSpec{HostEnv: dirtyHostEnv()})
-	if diff := cmp.Diff(base, without); diff != "" {
+	if diff := cmp.Diff(sessionBase, without); diff != "" {
 		t.Errorf("env without a session token (-want +got):\n%s", diff)
 	}
 
-	// The only variable the session adds is its own token; a variable of the
-	// same name in the host environment never passes the allowlist.
-	want := append([]string{vendor.SessionTokenEnv + "=" + testSessionValue}, base...)
+	// Only CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1 and the session token are added;
+	// a token of the same name in the host environment never passes the allowlist.
+	want := append([]string{forwardSubagentTextEnv, vendor.SessionTokenEnv + "=" + testSessionValue}, base...)
 	with := SessionEnv(&vendor.StartSpec{HostEnv: dirtyHostEnv(), SessionToken: redact.NewSecret(testSessionValue)})
 	if diff := cmp.Diff(want, with); diff != "" {
 		t.Errorf("env with a session token (-want +got):\n%s", diff)

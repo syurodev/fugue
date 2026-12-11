@@ -33,7 +33,7 @@ func renderMetadata(m transcript.Metadata) map[string]any {
 	case transcript.ReasoningMetadata:
 		return map[string]any{keyStatus: v.Status}
 	case transcript.ToolCallMetadata:
-		return renderToolMeta(v)
+		return renderToolMeta(&v)
 	case transcript.FileChangeMetadata:
 		return map[string]any{"change": v.Change, "added": v.Added, "removed": v.Removed}
 	default:
@@ -41,7 +41,7 @@ func renderMetadata(m transcript.Metadata) map[string]any {
 	}
 }
 
-func renderToolMeta(v transcript.ToolCallMetadata) map[string]any {
+func renderToolMeta(v *transcript.ToolCallMetadata) map[string]any {
 	out := map[string]any{"tool": v.ToolName, keyStatus: v.Status, "duration_ms": v.Duration.Milliseconds()}
 	if v.ExitCode != nil {
 		out["exit_code"] = *v.ExitCode

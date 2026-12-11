@@ -44,13 +44,13 @@ func storeMetadata(m transcript.Metadata) vendorstore.ItemMetadata {
 	case transcript.UserMessageMetadata:
 		return vendorstore.ItemMetadata{Origin: v.Origin}
 	case transcript.AssistantMessageMetadata:
-		return vendorstore.ItemMetadata{Model: v.ModelID}
+		return vendorstore.ItemMetadata{Model: v.ModelID, TaskID: v.TaskID}
 	case transcript.ReasoningMetadata:
-		return vendorstore.ItemMetadata{ReasoningState: v.Status}
+		return vendorstore.ItemMetadata{ReasoningState: v.Status, TaskID: v.TaskID}
 	case transcript.ToolCallMetadata:
-		return vendorstore.ItemMetadata{Tool: v.ToolName, Status: v.Status, ExitCode: v.ExitCode, DurationMillis: v.Duration.Milliseconds(), WorkerID: v.WorkerID}
+		return vendorstore.ItemMetadata{Tool: v.ToolName, Status: v.Status, ExitCode: v.ExitCode, DurationMillis: v.Duration.Milliseconds(), WorkerID: v.WorkerID, TaskID: v.TaskID}
 	case transcript.FileChangeMetadata:
-		return vendorstore.ItemMetadata{ChangeKind: v.Change, LinesAdded: int64(v.Added), LinesRemoved: int64(v.Removed)}
+		return vendorstore.ItemMetadata{ChangeKind: v.Change, LinesAdded: int64(v.Added), LinesRemoved: int64(v.Removed), TaskID: v.TaskID}
 	case transcript.ApprovalMetadata:
 		return vendorstore.ItemMetadata{RequestKind: v.RequestType, Decision: v.Decision, Decider: v.Decider, Receipt: v.Receipt}
 	case transcript.PlanMetadata:
