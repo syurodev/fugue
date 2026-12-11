@@ -228,11 +228,14 @@ export default function CodeEditorImpl({
     (): CodeEditorHandle => ({
       text: () => view.current?.state.doc.toString() ?? "",
       isModified: () => (view.current ? !view.current.state.doc.eq(baseline.current) : false),
-      markSaved() {
-        if (!view.current) return;
-        baseline.current = view.current.state.doc;
-        tracker.current.modified = false;
-        handlers.current.onModifiedChange?.(false);
+      markSaved(saved) {
+        const v = view.current;
+        if (!v) return false;
+        baseline.current = v.state.toText(saved);
+        const modified = !v.state.doc.eq(baseline.current);
+        tracker.current.modified = modified;
+        handlers.current.onModifiedChange?.(modified);
+        return modified;
       },
       replaceText(next, asSaved) {
         const v = view.current;

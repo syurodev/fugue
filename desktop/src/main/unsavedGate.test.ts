@@ -7,7 +7,25 @@ describe("UnsavedGate", () => {
     expect(gate.onClose(1)).toBe("pass");
     gate.setCount(1, 2);
     expect(gate.onClose(1)).toBe("request");
-    expect(gate.onClose(1)).toBe("pending");
+  });
+
+  it("asks again on a second close while a request is outstanding, so a lost dialog cannot block the window", () => {
+    const gate = new UnsavedGate();
+    gate.setCount(1, 2);
+    expect(gate.onClose(1)).toBe("request");
+    expect(gate.onClose(1)).toBe("request");
+    expect(gate.resolve(1, true)).toBe(true);
+    expect(gate.onClose(1)).toBe("pass");
+  });
+
+  it("forgets the count and the question when the renderer can no longer answer", () => {
+    const gate = new UnsavedGate();
+    gate.setCount(1, 4);
+    gate.onClose(1);
+    gate.reset(1);
+    expect(gate.count(1)).toBe(0);
+    expect(gate.resolve(1, true)).toBe(false);
+    expect(gate.onClose(1)).toBe("pass");
   });
 
   it("consumes a confirmation exactly once", () => {

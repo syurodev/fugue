@@ -173,6 +173,8 @@ export function AppFrame({
   useEffect(() => {
     const bridge = window.fugue;
     const report = () => bridge?.setUnsavedCount?.(unsavedTotal());
+    // A page that has just loaded holds no buffers: say so, so a count left by the page before it (a reload) cannot block the close.
+    report();
     const stopCount = subscribeUnsaved(report);
     const stopAsk = bridge?.onCloseRequested?.(() => {
       const all = allUnsaved();

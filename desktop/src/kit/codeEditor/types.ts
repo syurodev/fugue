@@ -14,8 +14,8 @@ export interface CodeEditorHandle {
   text(): string;
   /** True when the buffer differs from the text last marked saved. */
   isModified(): boolean;
-  /** The buffer is now the saved text. */
-  markSaved(): void;
+  /** `text` was written to disk: it becomes the saved text. Returns true when the buffer still differs from it (something was typed meanwhile). */
+  markSaved(text: string): boolean;
   /**
    * Replaces the buffer with `text` as the smallest change (one span), so the caret and the scroll position stay where they
    * were. It is not an edit of the user: it is not undoable and does not count as typing. `asSaved` also makes it the saved text.

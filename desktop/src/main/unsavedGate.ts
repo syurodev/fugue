@@ -8,9 +8,7 @@ export type UnsavedCloseVerdict =
   /** Continue into the normal close flow. */
   | "pass"
   /** Prevent the close and ask the renderer. */
-  | "request"
-  /** Prevent the close; a request is already outstanding. */
-  | "pending";
+  | "request";
 
 export class UnsavedGate {
   private readonly counts = new Map<number, number>();
@@ -31,11 +29,13 @@ export class UnsavedGate {
     return this.counts.get(windowId) ?? 0;
   }
 
-  /** Called from the window `close` event. */
+  /**
+   * Called from the window `close` event (and so also by a quit, which closes every window). A second close while a request is
+   * outstanding asks again instead of staying silent: if the renderer lost its dialog, the window must not become impossible to close.
+   */
   onClose(windowId: number): UnsavedCloseVerdict {
     if (this.confirmed.delete(windowId)) return "pass";
     if (this.count(windowId) === 0) return "pass";
-    if (this.pending.has(windowId)) return "pending";
     this.pending.add(windowId);
     return "request";
   }
@@ -55,6 +55,12 @@ export class UnsavedGate {
   /** Lets the next close skip the gate once (also used by CloseGuard's own re-close). */
   confirm(windowId: number): void {
     this.confirmed.add(windowId);
+  }
+
+  /** The renderer can no longer answer (it crashed, hung or reloaded): what it reported and any question to it are void. */
+  reset(windowId: number): void {
+    this.counts.delete(windowId);
+    this.pending.delete(windowId);
   }
 
   clearWindow(windowId: number): void {

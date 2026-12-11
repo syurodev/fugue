@@ -40,6 +40,8 @@ describe("windowBrowserOptions (DA-10)", () => {
 interface FakeWindow extends ManagedWindow {
   emit(event: "maximize" | "unmaximize" | "closed"): void;
   emitClose(): { prevented: boolean };
+  /** A webContents event: a crash, a hang, a navigation. */
+  emitContents(event: string, ...args: unknown[]): void;
   readonly sentMessages: Array<{ channel: string; args: unknown[] }>;
 }
 
@@ -48,6 +50,7 @@ function createFakeWindow(id: number, bounds = { x: 100, y: 60, width: 1280, hei
   let maximized = false;
   const sentMessages: Array<{ channel: string; args: unknown[] }> = [];
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const contentsListeners = new Map<string, Array<(...args: unknown[]) => void>>();
   const mainFrame = { url: "app://app/" };
 
   const webContents: WebContentsLike = {
@@ -55,6 +58,11 @@ function createFakeWindow(id: number, bounds = { x: 100, y: 60, width: 1280, hei
     isDestroyed: () => destroyed,
     send: (channel: string, ...args: unknown[]) => {
       sentMessages.push({ channel, args });
+    },
+    on: (event: string, listener: (...args: never[]) => void) => {
+      const existing = contentsListeners.get(event) ?? [];
+      existing.push(listener as (...args: unknown[]) => void);
+      contentsListeners.set(event, existing);
     },
   };
 
@@ -96,6 +104,9 @@ function createFakeWindow(id: number, bounds = { x: 100, y: 60, width: 1280, hei
     on: (event: string, listener: (...args: never[]) => void) => addListener(event, listener),
     emit: (event) => emit(event),
     emitClose,
+    emitContents: (event, ...args) => {
+      for (const fn of contentsListeners.get(event) ?? []) fn(...args);
+    },
   };
 
   function emitClose() {
@@ -178,7 +189,7 @@ describe("WindowManager", () => {
     const evilFrame = { url: "https://evil.example/" };
     expect(
       await toggle?.({
-        sender: { mainFrame: evilFrame, isDestroyed: () => false, send: () => undefined },
+        sender: { mainFrame: evilFrame, isDestroyed: () => false, send: () => undefined, on: () => undefined },
         senderFrame: evilFrame,
       }),
     ).toBe(false);
@@ -251,14 +262,47 @@ describe("WindowManager unsaved-changes gate (FE-07)", () => {
     expect(requests()).toHaveLength(0);
   });
 
-  it("prevents a close with unsaved buffers and notifies once", () => {
+  it("prevents a close with unsaved buffers and asks the renderer", () => {
     const { manager, fake, setCount, requests } = setup();
     setCount(2);
-    expect(fake.emitClose().prevented).toBe(true);
     expect(fake.emitClose().prevented).toBe(true);
     expect(requests()).toHaveLength(1);
     expect(requests()[0]?.args).toEqual([]);
     expect(manager.windowCount()).toBe(1);
+  });
+
+  it("asks again on a second close or quit while a request is outstanding, and the answer still closes the window", async () => {
+    const { manager, fake, setCount, resolve, requests } = setup();
+    setCount(2);
+    fake.emitClose();
+    expect(fake.emitClose().prevented).toBe(true);
+    expect(requests()).toHaveLength(2);
+    resolve(true);
+    await vi.waitFor(() => expect(manager.windowCount()).toBe(0));
+  });
+
+  it.each([
+    ["the renderer process is gone", "render-process-gone", []],
+    ["the renderer is unresponsive", "unresponsive", []],
+    ["the page reloads or navigates", "did-start-navigation", [{ isMainFrame: true, isSameDocument: false }]],
+  ])("forgets the count and the question when %s, so the window can close", async (_, event, args) => {
+    const { fake, setCount, requests, resolve, expectClosesThroughGuard } = setup();
+    setCount(3);
+    fake.emitClose();
+    expect(requests()).toHaveLength(1);
+    fake.emitContents(event, ...args);
+    resolve(true);
+    await expectClosesThroughGuard();
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("keeps the count across a subframe navigation and a same-document navigation", () => {
+    const { fake, setCount, requests } = setup();
+    setCount(3);
+    fake.emitContents("did-start-navigation", { isMainFrame: false, isSameDocument: false });
+    fake.emitContents("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+    expect(fake.emitClose().prevented).toBe(true);
+    expect(requests()).toHaveLength(1);
   });
 
   it("resolveClose(true) lets the next close through exactly once", async () => {

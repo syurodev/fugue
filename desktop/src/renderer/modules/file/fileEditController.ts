@@ -13,7 +13,8 @@ import { WorkspaceFileError } from "../../data";
 /** The part of the editor the controller drives. */
 export interface BufferHandle {
   text(): string;
-  markSaved(): void;
+  /** `text` is what was written. Returns true when the buffer still differs from it (typed during the save). */
+  markSaved(text: string): boolean;
   replaceText(text: string, asSaved: boolean): void;
   applyText(text: string): void;
   snapshot(): CodeEditorSnapshot;
@@ -222,14 +223,17 @@ export class FileTabController {
       this.baseVersion = saved.version;
       this.diskVersion = saved.version;
       this.diskText = content;
-      if (this.handle) this.handle.markSaved();
+      // What was written is `content`, not whatever the buffer holds now: keys typed while the save was in flight stay unsaved.
+      let modified = false;
+      if (this.handle) modified = this.handle.markSaved(content);
+      else if (this.keptText !== undefined && this.keptText !== content) modified = true;
       else {
         // Saved from the background: the editor state it kept no longer matches what is saved, so it starts again from the text.
         this.text = content;
         this.kept = undefined;
         this.keptText = undefined;
       }
-      this.commit({ saving: false, modified: false, disk: "synced", keptMine: false, compare: false });
+      this.commit({ saving: false, modified, disk: "synced", keptMine: false, compare: false });
       this.drain();
       return "saved";
     } catch (error) {

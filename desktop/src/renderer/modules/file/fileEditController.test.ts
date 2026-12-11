@@ -33,7 +33,10 @@ class FakeBuffer implements BufferHandle {
   constructor(public value: string) {}
   calls: string[] = [];
   text = () => this.value;
-  markSaved = () => void this.calls.push("markSaved");
+  markSaved = (text: string) => {
+    this.calls.push("markSaved");
+    return this.value !== text;
+  };
   replaceText = (text: string, asSaved: boolean) => {
     this.calls.push(`replace:${asSaved}`);
     this.value = text;
@@ -121,6 +124,26 @@ describe("saving", () => {
     buffer.value = "three";
     await controller.save();
     expect(disk.written[1]?.base).toBe("v2");
+  });
+
+  it("keeps what was typed while the save was in flight unsaved", async () => {
+    const buffer = new FakeBuffer("one");
+    // The write is pending; the user types more before it answers.
+    let answer: (v: { version: string; size: number; mtimeNs: number }) => void = () => undefined;
+    const controller = new FileTabController({
+      read: async () => file("one", "v1"),
+      write: () => new Promise((resolve) => (answer = resolve)),
+      refreshView: () => undefined,
+    });
+    await controller.startEdit();
+    controller.attach(buffer);
+    controller.modifiedChanged(true);
+    const saving = controller.save();
+    buffer.value = "one two three";
+    answer({ version: "v2", size: 13, mtimeNs: 3 });
+    await expect(saving).resolves.toBe("saved");
+    expect(controller.dirty).toBe(true);
+    expect(controller.getSnapshot()).toMatchObject({ modified: true, saving: false, disk: "synced" });
   });
 
   it("ignores the event of its own save, wherever it arrives", async () => {

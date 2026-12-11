@@ -11,6 +11,8 @@ export interface WebContentsLike {
   readonly mainFrame: FrameLike;
   isDestroyed(): boolean;
   send(channel: string, ...args: unknown[]): void;
+  on(event: "render-process-gone" | "unresponsive", listener: () => void): unknown;
+  on(event: "did-start-navigation", listener: (details: { readonly isMainFrame: boolean; readonly isSameDocument: boolean }) => void): unknown;
 }
 
 export interface ManagedWindow {
@@ -97,11 +99,20 @@ export class WindowManager {
     win.on("maximize", () => notifyMaximized(true));
     win.on("unmaximize", () => notifyMaximized(false));
 
+    // A renderer that crashed, hung or reloaded cannot answer the unsaved-changes question, and the count it reported belongs to a
+    // page that is gone: forget both, or the window could never be closed.
+    const forgetUnsaved = () => this.unsavedGate.reset(id);
+    win.webContents.on("render-process-gone", forgetUnsaved);
+    win.webContents.on("unresponsive", forgetUnsaved);
+    win.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) forgetUnsaved();
+    });
+
     win.on("close", (event) => {
       const verdict = this.unsavedGate.onClose(id);
       if (verdict !== "pass") {
         event.preventDefault();
-        if (verdict === "request" && !win.webContents.isDestroyed()) {
+        if (!win.webContents.isDestroyed()) {
           win.webContents.send(WINDOW_CONTROL_CHANNELS.closeRequested);
         }
         return;
