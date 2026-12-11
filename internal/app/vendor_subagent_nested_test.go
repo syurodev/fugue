@@ -60,6 +60,10 @@ func TestNestedSubagentFrameAfterVendorTurnEndedDoesNotRestartTurn(t *testing.T)
 	u := newUnsolicitedFixture(t)
 	u.completeFugueTurn(t)
 	u.feed(t, frameBgSystem, frameAgentUse, frameResultOK)
+	// The session is already ready with no open turn after the fugue turn, so
+	// awaitIdle alone can return before the actor sees these frames: wait for
+	// the vendor turn to have started, then for it to have ended.
+	awaitActor(t, func() bool { return u.vendorTurnStarts(t) == 1 })
 	u.awaitIdle(t)
 	started := u.vendorTurnStarts(t)
 	if started != 1 {
