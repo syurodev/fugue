@@ -78,8 +78,8 @@ func TestLongSessionKeepsTrackedMapsBounded(t *testing.T) {
 		maxItems = max(maxItems, items)
 		feedLine(t, n, unsolicitedResult)
 		items, runs, links, events, texts := n.trackedCounts()
-		if items > 1 || runs != 0 || links != 0 || events != 0 || texts != 0 {
-			t.Fatalf("turn %d: items=%d runs=%d links=%d events=%d texts=%d, want only the plan left", turn, items, runs, links, events, texts)
+		if items > 1 || runs != 0 || links != 0 || events != 0 || texts > maxMsgCounts {
+			t.Fatalf("turn %d: items=%d runs=%d links=%d events=%d texts=%d, want only the plan left and capped text counters", turn, items, runs, links, events, texts)
 		}
 	}
 	if maxItems > toolsPerTurn+20 {
@@ -234,4 +234,34 @@ func BenchmarkLongSessionTrackedState(b *testing.B) {
 	}
 	items, _, _, _, _ := n.trackedCounts()
 	b.ReportMetric(float64(items), "tracked_items")
+}
+
+// A vendor that reuses a message id in a later turn must not mint the same
+// text item id twice: the store rejects a duplicate id (FUG-255 regression).
+func TestReusedMessageIDAcrossTurnsKeepsTextItemIDsUnique(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	text := assistantLine(`{"type":"text","text":"hi"}`)
+	seen := map[string]bool{}
+	for turn := range 3 {
+		n.BeginTurn("turn-" + strconv.Itoa(turn))
+		item := oneRecord(t, feedRef(t, n, text))
+		if seen[item.ID] {
+			t.Fatalf("turn %d reused text item id %q", turn, item.ID)
+		}
+		seen[item.ID] = true
+		feedLine(t, n, unsolicitedResult)
+	}
+}
+
+func TestTextCountersAreCapped(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t")
+	for i := range maxMsgCounts + 50 {
+		n.countText("m" + strconv.Itoa(i))
+	}
+	if _, _, _, _, texts := n.trackedCounts(); texts != maxMsgCounts || len(n.msgOrder) != maxMsgCounts {
+		t.Fatalf("texts = %d, order = %d, want %d", texts, len(n.msgOrder), maxMsgCounts)
+	}
 }

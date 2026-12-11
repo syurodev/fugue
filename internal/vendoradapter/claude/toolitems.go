@@ -77,9 +77,9 @@ func (n *Normalizer) textItem(msg wireMessage, block *wireBlock, kind transcript
 	metadata transcript.Metadata, content transcript.Content,
 ) transcript.Item {
 	key := msg.ID + ":" + block.Type
-	n.msgCounts[key]++
+	ordinal := n.countText(key)
 	return transcript.Item{
-		ID:        textItemID(msg.ID, block.Type, n.msgCounts[key]),
+		ID:        textItemID(msg.ID, block.Type, ordinal),
 		SessionID: n.session,
 		TurnID:    n.currentTurnID(),
 		Kind:      kind,

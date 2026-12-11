@@ -22,6 +22,22 @@ import (
 	"github.com/syurodev/fugue/internal/transcript"
 )
 
+// maxMsgCounts caps the text ordinal counters, oldest message first.
+const maxMsgCounts = 2048
+
+// countText returns the next ordinal of key and bounds the counters.
+func (n *Normalizer) countText(key string) int {
+	if _, ok := n.msgCounts[key]; !ok {
+		n.msgOrder = append(n.msgOrder, key)
+		if len(n.msgOrder) > maxMsgCounts {
+			delete(n.msgCounts, n.msgOrder[0])
+			n.msgOrder = append(n.msgOrder[:0], n.msgOrder[1:]...)
+		}
+	}
+	n.msgCounts[key]++
+	return n.msgCounts[key]
+}
+
 // maxReleasedIDs bounds the tombstone ring; it is a safety net, not the
 // mechanism that keeps the item maps small.
 const maxReleasedIDs = 512
@@ -105,7 +121,9 @@ func (n *Normalizer) adoptChild(parentID, childID string) {
 
 // releaseTurn runs at turn end: it drops the turn's unanswered tool calls and
 // every subagent that is not a running background run. Plan items stay (the
-// next plan replaces them).
+// next plan replaces them). msgCounts is not cleared here: a vendor may reuse
+// a message id in a later turn, and a reset would mint the same text item id
+// twice, which the store rejects. It is capped instead (countText).
 func (n *Normalizer) releaseTurn() {
 	for id, item := range n.items {
 		if n.endsWithTurn(id, item) {
@@ -116,7 +134,6 @@ func (n *Normalizer) releaseTurn() {
 			}
 		}
 	}
-	clear(n.msgCounts)
 }
 
 // endsWithTurn reports whether the turn end releases the item.
