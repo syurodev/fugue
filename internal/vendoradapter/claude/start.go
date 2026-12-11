@@ -176,14 +176,18 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 	return append(append(argv, allowed...), "--mcp-config", config), nil
 }
 
+const forwardSubagentTextEnv = "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1"
+
 // SessionEnv is the environment of a session process: the §8 allowlist of
-// ProbeEnv plus, when the host minted one, the session token as the single
-// added variable (VR-E09).
+// ProbeEnv plus CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1 (so Claude Code streams
+// subagent text blocks live) and, when the host minted one, the session token
+// (VR-E09).
 func SessionEnv(spec *vendor.StartSpec) []string {
-	if spec.SessionToken.IsZero() {
-		return ProbeEnv(spec.HostEnv, spec.Home)
+	extras := []string{forwardSubagentTextEnv}
+	if !spec.SessionToken.IsZero() {
+		extras = append(extras, vendor.SessionTokenEnv+"="+spec.SessionToken.Reveal())
 	}
-	return filteredEnv(spec.HostEnv, spec.Home, []string{vendor.SessionTokenEnv + "=" + spec.SessionToken.Reveal()})
+	return filteredEnv(spec.HostEnv, spec.Home, extras)
 }
 
 func (a *Adapter) resolveStartBinary(ctx context.Context, home vendor.AccountHome) (string, error) {

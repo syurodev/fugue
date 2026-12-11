@@ -352,14 +352,17 @@ func TestTaskToolUseBecomesSubagent(t *testing.T) {
 	}
 }
 
-func TestNestedEventsAreCountedNotItemized(t *testing.T) {
+func TestNestedEventsAreCountedAndItemizedForKnownSubagent(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")
 	n.BeginTurn("t1")
 	feedLine(t, n, toolUseLine("t1", "Task", `{"subagent_type":"general-purpose","description":"d"}`))
 	obs := feed(t, n, `{"type":"assistant","uuid":"u-n","parent_tool_use_id":"t1","session_id":"s","message":{"id":"m-2","content":[{"type":"text","text":"inner"}]}}`)
-	if obs.Nested != 1 || len(obs.Records) != 0 {
-		t.Fatalf("nested = %d, records = %d, want counted and not itemized", obs.Nested, len(obs.Records))
+	if obs.Nested != 1 || len(obs.Records) != 1 {
+		t.Fatalf("nested = %d, records = %d, want 1 and 1", obs.Nested, len(obs.Records))
+	}
+	if meta := metaOf[transcript.AssistantMessageMetadata](t, obs.Records[0].Metadata); meta.TaskID != "t1" {
+		t.Fatalf("nested record task_id = %q, want t1", meta.TaskID)
 	}
 }
 

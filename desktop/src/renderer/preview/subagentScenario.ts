@@ -108,6 +108,18 @@ export function subagentScenario(state: SubagentState): PreviewScenario {
         K.SUBAGENT,
         agent({ ...SCAN, id: "done", status: "succeeded", steps: 7, millis: 93000, result: "Found two callers of the old name, both in the adapter tests." }),
       );
+      add("done-think", "t1", K.REASONING, {
+        metadata: { taskId: "done", reasoningState: "plain" },
+        view: { text: "Searching claude adapter for legacy Task tool references." },
+      });
+      add("done-grep", "t1", K.TOOL_CALL, {
+        metadata: { tool: "Grep", status: "succeeded", taskId: "done", durationMillis: 120n },
+        view: { input: '{"pattern":"toolTask","path":"internal/vendoradapter/claude"}', text: "2 matches found" },
+      });
+      add("done-msg", "t1", K.ASSISTANT_MESSAGE, {
+        metadata: { model: "claude-haiku-5-5", taskId: "done" },
+        view: { text: "Checked `internal/vendoradapter/claude` — only `inbound_test.go` and `normalize_test.go` still reference `Task`." },
+      });
       add("lost", "t1", K.SUBAGENT, agent({ ...DOCS, id: "lost", status: "failed", steps: 2, millis: 8000, result: "The spec repository could not be read." }));
       add(
         "halt",

@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowLeft, Bot, CheckCircle2, ChevronRight, MinusCircle } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { Badge, Button, cn, EmptyState, SlotContainer, Spinner, Trace } from "../../../kit";
-import { useTranscript, useVendorProbes, useVendorSessions } from "../../data";
+import { displayView, type TranscriptItemVM, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { WorkRow } from "./transcript/rows/WorkRow";
@@ -44,6 +44,35 @@ function phaseLabel(phase: SubagentPhase): string {
     case "ended":
       return "Ended";
   }
+}
+
+type SubagentTranscriptSegment =
+  | { readonly type: "message"; readonly key: string; readonly text: string }
+  | { readonly type: "trace"; readonly key: string; readonly items: readonly TranscriptItemVM[] };
+
+function buildSubagentSegments(children: readonly TranscriptItemVM[]): readonly SubagentTranscriptSegment[] {
+  const segments: SubagentTranscriptSegment[] = [];
+  let traceRun: TranscriptItemVM[] = [];
+
+  const flushTrace = () => {
+    const first = traceRun[0];
+    if (!first) return;
+    segments.push({ type: "trace", key: `trace:${first.id}`, items: traceRun });
+    traceRun = [];
+  };
+
+  for (const child of children) {
+    if (child.kind === "assistant_message") {
+      const text = displayView(child).text.trim();
+      if (!text) continue;
+      flushTrace();
+      segments.push({ type: "message", key: child.id, text });
+      continue;
+    }
+    traceRun.push(child);
+  }
+  flushTrace();
+  return segments;
 }
 
 /** Master-detail slot listing all subagent runs of a session and drilling into each subagent's transcript. */
@@ -121,33 +150,49 @@ export function SubagentsSlot({ pane }: SlotProps) {
           ) : null}
 
           <SessionContext value={sessionContext}>
-            {selectedRun.children.length > 0 ? (
-              <Trace data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
-                <div className="flex flex-col gap-xs">
-                  {selectedRun.children.map((child) => (
-                    <WorkRow key={child.id} item={child} />
-                  ))}
-                </div>
-              </Trace>
-            ) : null}
+            {(() => {
+              const segments = buildSubagentSegments(selectedRun.children);
+              const lastMsg = [...segments].reverse().find((s) => s.type === "message");
+              const showOutput = selectedRun.output.trim() !== "" && (!lastMsg || lastMsg.text !== selectedRun.output.trim());
+              return (
+                <>
+                  {segments.map((seg) =>
+                    seg.type === "trace" ? (
+                      <Trace key={seg.key} data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+                        <div className="flex flex-col gap-xs">
+                          {seg.items.map((child) => (
+                            <WorkRow key={child.id} item={child} />
+                          ))}
+                        </div>
+                      </Trace>
+                    ) : (
+                      <div key={seg.key} data-part="subagent-message" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+                        <MarkdownView text={seg.text} trust="trusted" />
+                      </div>
+                    ),
+                  )}
 
-            {selectedRun.output ? (
-              <div data-part="subagent-output" className="rounded-xl border border-border-subtle bg-surface-base p-md">
-                <MarkdownView text={selectedRun.output} trust="trusted" />
-              </div>
-            ) : null}
+                  {showOutput ? (
+                    <div data-part="subagent-output" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+                      {segments.length > 0 ? <div className="mb-xs text-caption font-medium text-fg-muted">Final report</div> : null}
+                      <MarkdownView text={selectedRun.output} trust="trusted" />
+                    </div>
+                  ) : null}
 
-            {selectedRun.children.length === 0 && !selectedRun.output ? (
-              <EmptyState
-                icon={<Bot className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
-                title={selectedRun.phase === "running" || selectedRun.phase === "background" ? "Subagent is running" : "No transcript steps recorded"}
-                description={
-                  selectedRun.phase === "running" || selectedRun.phase === "background"
-                    ? "Nested tool calls and output will appear here as the vendor reports them."
-                    : "This vendor did not report nested steps or text output for this subagent."
-                }
-              />
-            ) : null}
+                  {segments.length === 0 && !showOutput ? (
+                    <EmptyState
+                      icon={<Bot className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
+                      title={selectedRun.phase === "running" || selectedRun.phase === "background" ? "Subagent is running" : "No transcript steps recorded"}
+                      description={
+                        selectedRun.phase === "running" || selectedRun.phase === "background"
+                          ? "Nested tool calls and output will appear here as the vendor reports them."
+                          : "This vendor did not report nested steps or text output for this subagent."
+                      }
+                    />
+                  ) : null}
+                </>
+              );
+            })()}
           </SessionContext>
         </div>
       ) : (

@@ -123,7 +123,7 @@ func (n *Normalizer) setActivityName(name string) {
 // answers: queued is cleared by started, never by output.
 func (n *Normalizer) clearActivityOnOutput(env *envelope) {
 	switch env.Type {
-	case "assistant", roleUser, "stream_event":
+	case roleAssistant, roleUser, "stream_event":
 		if n.activity.Name != activityQueued {
 			n.activity.Name = ""
 		}

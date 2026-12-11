@@ -129,6 +129,11 @@ for (const mode of ["light", "dark"] as const) {
     await rows.filter({ hasText: "Finished" }).click();
     const detail = page.locator('[data-part="subagent-transcript"]');
     await expect(detail).toBeVisible();
+    const steps = detail.locator('[data-part="subagent-steps"]');
+    await expect(steps).toBeVisible();
+    await steps.getByRole("button", { name: "Thought" }).click();
+    await expect(detail).toContainText("Searching claude adapter for legacy Task tool references.");
+    await expect(detail.locator('[data-part="subagent-message"]')).toContainText("only inbound_test.go and normalize_test.go");
     await expect(detail).toContainText("Found two callers of the old name");
     await shot(page, "subagents-slot-detail", mode);
 

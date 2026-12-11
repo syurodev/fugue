@@ -40,11 +40,20 @@ type (
 
 type (
 	// AssistantMessageMetadata contains the AssistantMessage metadata described in transcript §3.
-	AssistantMessageMetadata struct{ ModelID string }
+	AssistantMessageMetadata struct {
+		ModelID string
+		// TaskID links a subagent's child message to its parent subagent item.
+		// omitempty keeps lead-only replays byte-identical to existing goldens.
+		TaskID string `json:",omitempty"`
+	}
 	// AssistantMessageContent contains the AssistantMessage protected content described in transcript §3.
 	AssistantMessageContent struct{ Text string }
 	// ReasoningMetadata contains the Reasoning metadata described in transcript §3.
-	ReasoningMetadata struct{ Status string }
+	ReasoningMetadata struct {
+		Status string
+		// TaskID links a subagent's child reasoning to its parent subagent item.
+		TaskID string `json:",omitempty"`
+	}
 	// ReasoningContent contains the Reasoning protected content described in transcript §3.
 	ReasoningContent struct{ Text string }
 	// ToolCallMetadata contains the ToolCall metadata described in transcript §3.
@@ -55,6 +64,8 @@ type (
 		// WorkerID is the vendor worker UUID that raised the call, for display.
 		// omitempty keeps coordinator-only replays byte-identical to existing goldens.
 		WorkerID string `json:",omitempty"`
+		// TaskID links a subagent's child tool call to its parent subagent item.
+		TaskID string `json:",omitempty"`
 	}
 )
 
@@ -65,6 +76,8 @@ type (
 	FileChangeMetadata struct {
 		Change         string
 		Added, Removed int
+		// TaskID links a subagent's child file change to its parent subagent item.
+		TaskID string `json:",omitempty"`
 	}
 )
 
@@ -236,7 +249,7 @@ func valid(value string, choices ...string) bool {
 
 // Validate rejects unknown kinds and invalid metadata.
 func (i *Item) Validate() error {
-	if i.Metadata == nil || i.Metadata.transcriptMetadata() != i.Kind || (i.Content != nil && i.Content.transcriptContent() != i.Kind) || !i.Metadata.valid() || !i.validCommon() {
+	if i.Metadata == nil || i.Metadata.transcriptMetadata() != i.Kind || (i.Content != nil && i.Content.transcriptContent() != i.Kind) || !validMetadata(i.Metadata) || !i.validCommon() {
 		return errcode.New(errcode.InvalidArgument, "invalid transcript kind or metadata")
 	}
 	return nil
@@ -258,7 +271,6 @@ func ValidateUpdate(old, next *Item) error {
 type (
 	Metadata interface {
 		transcriptMetadata() Kind
-		valid() bool
 	}
 	// Content restricts protected content to transcript content types.
 	Content interface{ transcriptContent() Kind }
@@ -309,46 +321,40 @@ func (TurnDiffContent) transcriptContent() Kind   { return TurnDiff }
 func (NoticeMetadata) transcriptMetadata() Kind { return Notice }
 func (NoticeContent) transcriptContent() Kind   { return Notice }
 
-func (m UserMessageMetadata) valid() bool { return valid(m.Origin, "user", "lead", "fugue") }
-
-func (AssistantMessageMetadata) valid() bool { return true }
-
-func (m ReasoningMetadata) valid() bool { return valid(m.Status, "plain", "summary", "redacted") }
-
-func (m ToolCallMetadata) valid() bool {
-	return valid(m.Status, "pending", "running", "succeeded", "failed", "denied", "unknown")
+func validMetadata(m Metadata) bool {
+	switch v := m.(type) {
+	case UserMessageMetadata:
+		return valid(v.Origin, "user", "lead", "fugue")
+	case AssistantMessageMetadata, PlanMetadata, UsageMetadata, QuotaMetadata:
+		return true
+	case ReasoningMetadata:
+		return valid(v.Status, "plain", "summary", "redacted")
+	case ToolCallMetadata:
+		return valid(v.Status, "pending", "running", "succeeded", "failed", "denied", "unknown")
+	case FileChangeMetadata:
+		return valid(v.Change, "add", "modify", "delete", "rename")
+	case ApprovalMetadata:
+		return v.Decider == "" || valid(v.Decider, "user", "policy", "lead")
+	default:
+		return validMetadataRest(m)
+	}
 }
 
-func (m FileChangeMetadata) valid() bool { return valid(m.Change, "add", "modify", "delete", "rename") }
-
-func (m ApprovalMetadata) valid() bool {
-	return m.Decider == "" || valid(m.Decider, "user", "policy", "lead")
-}
-
-func (PlanMetadata) valid() bool { return true }
-
-func (m SubagentMetadata) valid() bool {
-	return valid(m.Status, "pending", "running", "succeeded", "failed", "cancelled", "unknown")
-}
-
-func (m CommandMetadata) valid() bool { return valid(m.Source, "vendor", "fugue") }
-
-func (m TeamProposalMetadata) valid() bool {
-	return valid(m.Decision, "pending", "approved", "approved_edited", "solo", "rejected")
-}
-
-func (m TaskLinkMetadata) valid() bool {
-	return valid(m.Status, "queued", "starting", "running", "asking", "checking", "review", "integrating", "done", "failed", "stopped", "cancelled", "unknown")
-}
-
-func (UsageMetadata) valid() bool { return true }
-
-func (QuotaMetadata) valid() bool { return true }
-
-func (m NoticeMetadata) valid() bool {
-	return valid(m.Level, "info", "warning", "error") && m.Findings >= 0 && m.Files >= 0
-}
-
-func (m TurnDiffMetadata) valid() bool {
-	return valid(m.Status, TurnDiffComplete, TurnDiffPartial, TurnDiffUnavailable, TurnDiffExpired)
+func validMetadataRest(m Metadata) bool {
+	switch v := m.(type) {
+	case SubagentMetadata:
+		return valid(v.Status, "pending", "running", "succeeded", "failed", "cancelled", "unknown")
+	case CommandMetadata:
+		return valid(v.Source, "vendor", "fugue")
+	case TeamProposalMetadata:
+		return valid(v.Decision, "pending", "approved", "approved_edited", "solo", "rejected")
+	case TaskLinkMetadata:
+		return valid(v.Status, "queued", "starting", "running", "asking", "checking", "review", "integrating", "done", "failed", "stopped", "cancelled", "unknown")
+	case NoticeMetadata:
+		return valid(v.Level, "info", "warning", "error") && v.Findings >= 0 && v.Files >= 0
+	case TurnDiffMetadata:
+		return valid(v.Status, TurnDiffComplete, TurnDiffPartial, TurnDiffUnavailable, TurnDiffExpired)
+	default:
+		return false
+	}
 }

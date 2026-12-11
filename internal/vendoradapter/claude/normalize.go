@@ -130,6 +130,9 @@ type Normalizer struct {
 	// by tool_use id (FUG-238); it outlives the turn so a background
 	// subagent's later frames still find their item.
 	subagentRuns map[string]*subagentRun
+	// parentSubagent maps nested subagent tool_use ids back to their owning
+	// top-level subagent item id so recursive subagents attach cleanly.
+	parentSubagent map[string]string
 	// inboundSuggestions holds the vendor's own permission suggestions of a
 	// relayed can_use_tool until its answer scopes them to the session
 	// (FUG-188); bounded and cleared on close.
@@ -275,22 +278,7 @@ func (n *Normalizer) Normalize(line []byte) (Observation, error) {
 			fmt.Sprintf("claude stream line %d is not JSON", n.line), err)
 	}
 	if env.ParentToolUseID != "" {
-		n.nested++
-		obs := Observation{Nested: n.nested}
-		// Nested work is attributed to the Task subagent item it belongs to so
-		// the host can show live subagent progress; the transcript model still
-		// keeps nested events out of the item stream (vendor-runtime §5.1.1).
-		if item := n.items[env.ParentToolUseID]; item != nil && item.Kind == transcript.Subagent {
-			if n.subagentEvents == nil {
-				n.subagentEvents = map[string]int{}
-			}
-			n.subagentEvents[item.ID]++
-			obs.Subagent = &vendor.SubagentObservation{
-				ParentItemID: item.ID,
-				Events:       n.subagentEvents[item.ID],
-			}
-		}
-		return obs, nil
+		return n.normalizeNested(line, &env), nil
 	}
 	return n.normalizeTop(line, &env), nil
 }
@@ -310,7 +298,7 @@ func (n *Normalizer) dispatch(line []byte, env *envelope) Observation {
 	switch env.Type {
 	case "system":
 		return n.normalizeSystem(line, env)
-	case "assistant":
+	case roleAssistant:
 		return n.normalizeAssistant(line, env)
 	case roleUser:
 		return n.normalizeUser(line, env)
