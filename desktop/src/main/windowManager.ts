@@ -2,6 +2,7 @@ import type { ActiveWorkCount } from "../hostlink/activity";
 import { WINDOW_CONTROL_CHANNELS } from "../shared/windowControls";
 import type { CloseGuard, ClosePromptText } from "./closeGuard";
 import { type FrameLike, isTrustedSender, type PortBroker } from "./portBroker";
+import { UnsavedGate } from "./unsavedGate";
 import type { WindowConfigOptions } from "./windowConfig";
 
 const CASCADE_OFFSET_PX = 28;
@@ -35,6 +36,10 @@ export interface IpcMainHandleLike {
   handle(channel: string, listener: (event: IpcInvokeEventLike) => unknown): void;
 }
 
+export interface IpcMainOnLike {
+  on(channel: string, listener: (event: IpcInvokeEventLike, ...args: unknown[]) => void): void;
+}
+
 export interface WindowManagerDeps {
   createWindow(options?: WindowConfigOptions): ManagedWindow;
   fromWebContents(contents: WebContentsLike): ManagedWindow | null;
@@ -47,6 +52,7 @@ export interface WindowManagerDeps {
 
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindow>();
+  private readonly unsavedGate = new UnsavedGate();
 
   constructor(private readonly deps: WindowManagerDeps) {}
 
@@ -92,12 +98,23 @@ export class WindowManager {
     win.on("unmaximize", () => notifyMaximized(false));
 
     win.on("close", (event) => {
+      const verdict = this.unsavedGate.onClose(id);
+      if (verdict !== "pass") {
+        event.preventDefault();
+        if (verdict === "request" && !win.webContents.isDestroyed()) {
+          win.webContents.send(WINDOW_CONTROL_CHANNELS.closeRequested);
+        }
+        return;
+      }
       void this.deps.closeGuard.handleWindowClose({
         windowId: id,
         windowCount: this.windows.size,
         preventDefault: () => event.preventDefault(),
         closeWindow: () => {
-          if (!win.isDestroyed()) win.close();
+          if (win.isDestroyed()) return;
+          // CloseGuard only gets here after the unsaved gate passed; its re-close must not be gated again.
+          this.unsavedGate.confirm(id);
+          win.close();
         },
         queryActiveWork: () => this.deps.queryActiveWork(),
         confirmDialog: (prompt) => this.deps.confirmClose(win, prompt),
@@ -106,6 +123,7 @@ export class WindowManager {
 
     win.on("closed", () => {
       this.windows.delete(id);
+      this.unsavedGate.clearWindow(id);
       this.deps.closeGuard.clearWindow(id);
       this.deps.broker.release(id);
       if (this.windows.size === 0) {
@@ -120,7 +138,19 @@ export class WindowManager {
    * Registers the strictly allowlisted window control IPC handlers. Every
    * handler validates the sender frame and window before touching BrowserWindow.
    */
-  wireIpc(ipc: IpcMainHandleLike): void {
+  wireIpc(ipc: IpcMainHandleLike & IpcMainOnLike): void {
+    ipc.on(WINDOW_CONTROL_CHANNELS.setUnsavedCount, (event, count) => {
+      const win = this.resolveTrustedWindow(event);
+      if (!win) return;
+      this.unsavedGate.setCount(win.id, count);
+    });
+
+    ipc.on(WINDOW_CONTROL_CHANNELS.resolveClose, (event, proceed) => {
+      const win = this.resolveTrustedWindow(event);
+      if (!win) return;
+      if (this.unsavedGate.resolve(win.id, proceed === true)) win.close();
+    });
+
     ipc.handle(WINDOW_CONTROL_CHANNELS.minimize, (event) => {
       const win = this.resolveTrustedWindow(event);
       if (!win) return;

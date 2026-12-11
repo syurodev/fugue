@@ -150,7 +150,7 @@ export {
   markFileMissing,
 } from "./localFile";
 export { actionNote, copyText, type LocalFileActionResult, type LocalFileShell, localFileShell } from "./localFileActions";
-export { isReferenceMissing, type LocalFileRead, useFileMissing, useLocalFile } from "./localFileHooks";
+export { isReferenceMissing, type LocalFileRead, useFileMissing, useLocalFile, useRefreshLocalFile, useWorkspaceFiles } from "./localFileHooks";
 export {
   LocalImageError,
   type LocalImageRefusal,
@@ -321,6 +321,17 @@ export type {
   ConfigPatchValue,
   WorkspaceActions,
 } from "./workspaceActions";
+export {
+  type EditableFile,
+  type FileChange,
+  type FileWatchEvent,
+  type LineEnding,
+  type OpenFileRef,
+  type SavedFile,
+  type WorkspaceFileEditor,
+  WorkspaceFileError,
+  type WorkspaceFileFailure,
+} from "./workspaceFiles";
 export { type DetailRead, useEffectiveConfig, usePreferences, useWorkspaceDetail } from "./workspaceHooks";
 export { classifyWorkspaceError } from "./workspaceMappers";
 export {

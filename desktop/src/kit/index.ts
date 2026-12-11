@@ -10,6 +10,17 @@ export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "./bubble";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { CodeBlock, type CodeBlockProps, type SyntaxRole, type SyntaxToken, TokenSpans } from "./CodeBlock";
+export {
+  CodeCompare,
+  type CodeCompareHandle,
+  type CodeCompareProps,
+  CodeEditor,
+  type CodeEditorHandle,
+  type CodeEditorProps,
+  type CodeEditorSnapshot,
+  minimalChange,
+  parseGoTo,
+} from "./CodeEditor";
 export { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
 export { type ClassValue, cn } from "./cn";
 export {
@@ -123,6 +134,7 @@ export { Skeleton } from "./skeleton";
 export { Input, type InputProps, TextField, type TextFieldProps, type TextFieldVariant } from "./TextField";
 export { Tooltip, type TooltipProps, TooltipProvider, type TooltipProviderProps } from "./Tooltip";
 export { Textarea } from "./textarea";
+export { Toggle } from "./toggle";
 export {
   applyThemeMode,
   type ControlSize,

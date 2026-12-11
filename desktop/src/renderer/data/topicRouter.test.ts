@@ -16,6 +16,7 @@ function setup() {
     secretsChanged: vi.fn(),
     workitemsChanged: vi.fn(),
     teamChannel: vi.fn(),
+    workspaceFileEvent: vi.fn(),
     decodeFailed: vi.fn(),
   };
   return { store, hooks, route: (update: TopicUpdate) => routeTopicUpdate(update, store, hooks) };

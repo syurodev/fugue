@@ -131,3 +131,59 @@ describe("the sidebar's remembered folds in the layout document (FUG-216)", () =
     expect(decodeSidebarPrefs('{"sidebar":{"fold_open":["a",1,""],"seen":"x"}}')).toEqual({ foldOpen: ["a"], seen: [], collapsed: [] });
   });
 });
+
+describe("File slots in the layout (FUG-265, FE-07)", () => {
+  const filePane = {
+    kind: "file" as const,
+    title: "File",
+    sessionId: "s1",
+    workspaceId: "ws1",
+    files: [
+      { path: "internal/git/guard.go", line: 41, lineEnd: 45, caret: 812, scrollTop: 340, diff: "@@ -1 +1 @@\n-secret body" },
+      { path: "~/notes/todo.md" },
+    ],
+    activeFile: "~/notes/todo.md",
+  };
+
+  it("saves the tabs with their caret and scroll, and never the text or a diff", () => {
+    const text = encodeLayout(createInitialSlotGrid("1-up", [filePane]));
+    expect(JSON.parse(text).columns[0].slots[0]).toEqual({
+      kind: "file",
+      session_id: "s1",
+      workspace_id: "ws1",
+      files: [{ path: "internal/git/guard.go", line: 41, line_end: 45, caret: 812, scroll: 340 }, { path: "~/notes/todo.md" }],
+      active_file: "~/notes/todo.md",
+    });
+    expect(text).not.toContain("secret body");
+  });
+
+  it("restores the slot with its tabs, caret and scroll", () => {
+    const back = decodeLayout(encodeLayout(createInitialSlotGrid("1-up", [filePane])), known);
+    const pane = listSlots(back as SlotGridState)[0]?.pane;
+    expect(pane).toMatchObject({
+      kind: "file",
+      sessionId: "s1",
+      workspaceId: "ws1",
+      activeFile: "~/notes/todo.md",
+      files: [{ path: "internal/git/guard.go", line: 41, lineEnd: 45, caret: 812, scrollTop: 340 }, { path: "~/notes/todo.md" }],
+    });
+  });
+
+  it("saves a File slot with no session or no tab as an empty one, and drops one whose session is gone", () => {
+    expect(JSON.parse(encodeLayout(createInitialSlotGrid("1-up", [{ ...filePane, sessionId: undefined }]))).columns[0].slots).toEqual([{ kind: "empty" }]);
+    expect(JSON.parse(encodeLayout(createInitialSlotGrid("1-up", [{ ...filePane, files: [] }]))).columns[0].slots).toEqual([{ kind: "empty" }]);
+    const back = decodeLayout(encodeLayout(createInitialSlotGrid("1-up", [filePane])), new Set(["s2"]));
+    expect(listSlots(back as SlotGridState)[0]?.pane.kind).toBe("empty");
+  });
+
+  it("ignores tabs that are not a path and numbers that are not positive", () => {
+    const doc = {
+      schema_version: LAYOUT_SCHEMA_VERSION,
+      columns: [{ weight: 1, slots: [{ kind: "file", session_id: "s1", files: [{ path: "" }, { nope: 1 }, { path: "a.go", caret: -4, scroll: "x" }] }] }],
+      active: 0,
+      maximized: null,
+    };
+    const pane = listSlots(decodeLayout(JSON.stringify(doc), known) as SlotGridState)[0]?.pane;
+    expect(pane?.files).toEqual([{ path: "a.go" }]);
+  });
+});

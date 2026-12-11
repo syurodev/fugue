@@ -6,13 +6,13 @@ import type { FolderPickerBridge } from "../../shared/folderPicker";
 import type { LocalFilesBridge } from "../../shared/localFiles";
 import type { MemoryFilesBridge } from "../../shared/memoryFiles";
 import type { MenuCommandsBridge } from "../../shared/menuCommands";
-import type { WindowControlsBridge } from "../../shared/windowControls";
+import type { UnsavedGateBridge, WindowControlsBridge } from "../../shared/windowControls";
 import { WorkerLink } from "./link";
 import { createWorkerTransport } from "./transport";
 import RpcWorker from "./worker?worker";
 
 /** What the preload script exposes on `window`. */
-export interface FugueBridge extends Partial<FolderPickerBridge>, Partial<MemoryFilesBridge>, Partial<LocalFilesBridge> {
+export interface FugueBridge extends Partial<FolderPickerBridge>, Partial<MemoryFilesBridge>, Partial<LocalFilesBridge>, Partial<UnsavedGateBridge> {
   /** Asks the main process for a new hostlink port; it arrives as a window message. */
   requestPort(): void;
   readonly windowControls?: WindowControlsBridge;

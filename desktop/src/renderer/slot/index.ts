@@ -13,3 +13,4 @@ export {
   useSlotShortcut,
 } from "./shortcuts";
 export type { DraftSeed, FileTab, NewPaneInput, SlotIconProps, SlotKind, SlotModule, SlotPane, SlotProps } from "./types";
+export { allUnsaved, notifyUnsaved, registerUnsaved, slotHasUnsaved, subscribeUnsaved, type UnsavedSource, unsavedOfSlot, unsavedTotal } from "./unsaved";

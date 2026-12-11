@@ -132,8 +132,8 @@ export interface PreviewHost {
   readonly lastSequence: number;
   /** The vault is locked from outside the app (the host, another window): `getStatus` answers `locked` and the `vault` topic speaks. */
   lockVault(): void;
-  /** Pushes an event on a topic that carries no payload the app reads, such as `workspaces`. */
-  emit(topic: string, type: string): void;
+  /** Pushes an event on a topic; `payload` is sent as JSON when the app reads one (`workspace_files`), empty for a bare signal such as `workspaces`. */
+  emit(topic: string, type: string, payload?: unknown): void;
 }
 
 /** The item kinds a preview scenario streams or records. */
@@ -538,8 +538,9 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
     lockVault() {
       moveVault("locked");
     },
-    emit(topic, type) {
-      publish(topic, create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type, payload: new Uint8Array() } } }));
+    emit(topic, type, payload) {
+      const bytes = payload === undefined ? new Uint8Array() : new TextEncoder().encode(JSON.stringify(payload));
+      publish(topic, create(SubscribeResponseSchema, { kind: { case: "event", value: { sequence: BigInt(++sessionSeq), type, payload: bytes } } }));
     },
     streamInto(session, itemId, text, baseRevision = 1, kind) {
       const delta = toBinary(

@@ -1,33 +1,171 @@
 import { FileText, X } from "lucide-react";
-import { useMemo } from "react";
-import { cn, FileTypeIcon, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, SlotContainer } from "../../../kit";
-import { useVendorSessions } from "../../data";
-import { closeFileTab, type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Button, cn, Dialog, FileTypeIcon, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, SlotContainer } from "../../../kit";
+import { useRefreshLocalFile, useVendorSessions, useWorkspaceFiles } from "../../data";
+import { closeFileTab, type FileTab, notifyUnsaved, registerUnsaved, type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { FileViewer } from "./FileViewer";
+import { FileTabController } from "./fileEditController";
 
 const baseName = (path: string): string => path.replace(/\/+$/, "").split("/").pop() || path;
 
+/** How long the caret and scroll of the editor must rest before they go into the layout. */
+const VIEW_STATE_DELAY_MS = 700;
+
+interface TabEntry {
+  readonly controller: FileTabController;
+  /** The path inside the root the host edits and watches; empty until the viewer has read the file. */
+  editPath: string;
+}
+
 /**
- * The File companion slot (FUG-261): the files a session's transcript pointed at, one tab each, beside the session.
- * The tabs live on the pane, so opening a file that is already open only focuses its tab. Read-only for now; the
- * viewer is built so a lite editor can take its place.
+ * The File companion slot (FUG-261, FUG-265): the files a session's transcript pointed at, one tab each, beside the
+ * session. The tabs live on the pane, so opening a file that is already open only focuses its tab. Each tab can be turned
+ * into the lite editor; the slot keeps the editing state of every tab (a tab with unsaved changes is never dropped),
+ * tells the host which files are open, and hears when they change on disk.
  */
 export function FileSlot({ pane }: SlotProps) {
   const chrome = useSlotChrome();
   const actions = useSlotActions();
   const { data: sessions = [] } = useVendorSessions();
+  const wf = useWorkspaceFiles();
+  const refreshLocalFile = useRefreshLocalFile();
   const session = sessions.find((s) => s.sessionId === pane.sessionId);
   const workspaceId = session?.workspaceId ?? pane.workspaceId ?? "";
   const rootName = session?.rootName ?? "";
   const files = useMemo(() => pane.files ?? [], [pane.files]);
   const active = files.find((f) => f.path === pane.activeFile) ?? files.at(-1);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const [editPaths, setEditPaths] = useState<Readonly<Record<string, string>>>({});
+  const [closing, setClosing] = useState<string | null>(null);
 
-  const select = (path: string) => actions.openInThisSlot({ ...pane, activeFile: path });
-  const close = (path: string) => {
+  const latest = useRef({ pane, files, workspaceId, rootName, wf, refreshLocalFile, actions });
+  latest.current = { pane, files, workspaceId, rootName, wf, refreshLocalFile, actions };
+  const entries = useRef(new Map<string, TabEntry>());
+
+  const entryFor = (tab: FileTab): TabEntry => {
+    const known = entries.current.get(tab.path);
+    if (known) return known;
+    const entry: TabEntry = {
+      editPath: "",
+      controller: new FileTabController(
+        {
+          read: () => {
+            const { wf: host, workspaceId: ws, rootName: root } = latest.current;
+            if (!host) return Promise.reject(new Error("no host"));
+            return host.editor.read(ws, root, entry.editPath);
+          },
+          write: (baseVersion, content) => {
+            const { wf: host, workspaceId: ws, rootName: root } = latest.current;
+            if (!host) return Promise.reject(new Error("no host"));
+            return host.editor.write({ workspaceId: ws, rootName: root, path: entry.editPath, baseVersion, content });
+          },
+          refreshView: () => latest.current.refreshLocalFile(latest.current.workspaceId, latest.current.rootName, tab.path),
+        },
+        { caret: tab.caret ?? 0, scrollTop: tab.scrollTop ?? 0 },
+      ),
+    };
+    entry.controller.subscribe(() => {
+      bump();
+      notifyUnsaved();
+    });
+    entries.current.set(tab.path, entry);
+    return entry;
+  };
+  for (const f of files) entryFor(f);
+
+  // The files this window has open, for the host's watcher.
+  useEffect(() => {
+    if (!wf || workspaceId === "") return;
+    const refs = files.flatMap((f) => {
+      const editPath = editPaths[f.path] ?? "";
+      return editPath === "" ? [] : [{ workspaceId, rootName, path: editPath }];
+    });
+    wf.openFiles.set(pane.id, refs);
+    return () => wf.openFiles.remove(pane.id);
+  }, [wf, workspaceId, rootName, files, pane.id, editPaths]);
+
+  // Changes of those files on disk go to the tab that holds the file.
+  useEffect(
+    () =>
+      wf?.watch.subscribe((event) => {
+        for (const entry of entries.current.values()) {
+          if (event.kind === "resync") entry.controller.recheck();
+          else if (
+            entry.editPath !== "" &&
+            event.change.workspaceId === workspaceId &&
+            event.change.rootName === rootName &&
+            event.change.path === entry.editPath
+          ) {
+            entry.controller.onDiskChange(event.change);
+          }
+        }
+      }),
+    [wf, workspaceId, rootName],
+  );
+
+  // Tabs that were closed leave nothing behind.
+  useEffect(() => {
+    const open = new Set(files.map((f) => f.path));
+    for (const path of [...entries.current.keys()]) if (!open.has(path)) entries.current.delete(path);
+  }, [files]);
+
+  // Unsaved buffers, for the frame's close questions.
+  useEffect(
+    () =>
+      registerUnsaved(pane.id, {
+        names: () => [...entries.current.entries()].filter(([, e]) => e.controller.dirty).map(([path]) => baseName(path)),
+        has: (path) => entries.current.get(path)?.controller.dirty ?? false,
+        saveAll: async () => {
+          const results = await Promise.all([...entries.current.values()].filter((e) => e.controller.dirty).map((e) => e.controller.save()));
+          return results.every((r) => r === "saved");
+        },
+      }),
+    [pane.id],
+  );
+
+  // Caret and scroll of the editors go into the layout (never the text): after they rest, and when the tab changes.
+  const withViewState = useCallback((): { readonly files: readonly FileTab[]; readonly changed: boolean } => {
+    let changed = false;
+    const next = latest.current.files.map((f) => {
+      const entry = entries.current.get(f.path);
+      if (entry?.controller.getSnapshot().phase !== "edit") return f;
+      const view = entry.controller.viewState();
+      if (view.caret === (f.caret ?? 0) && Math.abs(view.scrollTop - (f.scrollTop ?? 0)) < 1) return f;
+      changed = true;
+      return { ...f, caret: view.caret, scrollTop: Math.round(view.scrollTop) };
+    });
+    return { files: next, changed };
+  }, []);
+  const persist = useCallback(() => {
+    const { files: next, changed } = withViewState();
+    if (changed) latest.current.actions.openInThisSlot({ ...latest.current.pane, files: next });
+  }, [withViewState]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onViewChange = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      persist();
+    }, VIEW_STATE_DELAY_MS);
+  }, [persist]);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const select = (path: string) => actions.openInThisSlot({ ...pane, files: withViewState().files, activeFile: path });
+  const remove = (path: string) => {
     const next = closeFileTab(files, active?.path, path);
     if (next.files.length === 0 && actions.canClose) actions.close();
     else actions.openInThisSlot({ ...pane, files: next.files, activeFile: next.active });
   };
+  const requestClose = (path: string) => {
+    if (entries.current.get(path)?.controller.dirty) setClosing(path);
+    else remove(path);
+  };
+  const closingEntry = closing === null ? undefined : entries.current.get(closing);
 
   return (
     <SlotContainer
@@ -50,27 +188,89 @@ export function FileSlot({ pane }: SlotProps) {
               data-part="file-tabs"
               className="h-9 w-full justify-start gap-0 overflow-x-auto rounded-none border-b border-border-subtle p-0"
             >
-              {files.map((f) => (
-                <div key={f.path} data-part="file-tab" className="group/file-tab relative flex shrink-0 items-center">
-                  <ShadcnTabsTrigger value={f.path} title={f.path} className={cn("h-9 flex-none gap-xs rounded-none ps-md pe-7 text-small")}>
-                    <FileTypeIcon name={f.path} size="xs" />
-                    <span className="max-w-[14rem] truncate">{baseName(f.path)}</span>
-                  </ShadcnTabsTrigger>
-                  <button
-                    type="button"
-                    aria-label={`Close ${baseName(f.path)}`}
-                    onClick={() => close(f.path)}
-                    className="kit-focus-ring absolute end-1 z-sticky flex size-5 cursor-pointer items-center justify-center rounded-sm text-icon-muted hover:bg-hover-wash hover:text-fg"
-                  >
-                    <X className="size-3" strokeWidth={1.75} aria-hidden />
-                  </button>
-                </div>
-              ))}
+              {files.map((f) => {
+                const dirty = entries.current.get(f.path)?.controller.dirty ?? false;
+                return (
+                  <div key={f.path} data-part="file-tab" data-modified={dirty || undefined} className="group/file-tab relative flex shrink-0 items-center">
+                    <ShadcnTabsTrigger value={f.path} title={f.path} className={cn("h-9 flex-none gap-xs rounded-none ps-md pe-7 text-small")}>
+                      <FileTypeIcon name={f.path} size="xs" />
+                      <span className="max-w-[14rem] truncate">{baseName(f.path)}</span>
+                      {dirty ? (
+                        <span data-part="modified-dot" role="img" aria-label="Unsaved changes" className="size-1.5 shrink-0 rounded-full bg-status-warning" />
+                      ) : null}
+                    </ShadcnTabsTrigger>
+                    <button
+                      type="button"
+                      aria-label={`Close ${baseName(f.path)}`}
+                      onClick={() => requestClose(f.path)}
+                      className="kit-focus-ring absolute end-1 z-sticky flex size-5 cursor-pointer items-center justify-center rounded-sm text-icon-muted hover:bg-hover-wash hover:text-fg"
+                    >
+                      <X className="size-3" strokeWidth={1.75} aria-hidden />
+                    </button>
+                  </div>
+                );
+              })}
             </ShadcnTabsList>
           </ShadcnTabs>
-          <FileViewer key={active.path} workspaceId={workspaceId} rootName={rootName} tab={active} />
+          <FileViewer
+            key={active.path}
+            workspaceId={workspaceId}
+            rootName={rootName}
+            tab={active}
+            editing={{
+              controller: entryFor(active).controller,
+              available: wf !== undefined,
+              onResolved: (editPath) => {
+                const entry = entries.current.get(active.path);
+                if (entry && entry.editPath !== editPath) {
+                  entry.editPath = editPath;
+                  setEditPaths((known) => ({ ...known, [active.path]: editPath }));
+                }
+              },
+              onViewChange,
+            }}
+          />
         </>
       ) : null}
+      <Dialog
+        open={closing !== null}
+        onOpenChange={(open) => {
+          if (!open) setClosing(null);
+        }}
+        variant="confirm"
+        title={`Save changes to ${closing === null ? "" : baseName(closing)}?`}
+        description="Your changes are only in this window. They are lost if you close the tab without saving."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setClosing(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const path = closing;
+                setClosing(null);
+                if (path !== null) remove(path);
+              }}
+            >
+              Discard
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const path = closing;
+                void (closingEntry?.controller.save() ?? Promise.resolve("idle")).then((outcome) => {
+                  if (outcome !== "saved") return;
+                  setClosing(null);
+                  if (path !== null) remove(path);
+                });
+              }}
+            >
+              Save
+            </Button>
+          </>
+        }
+      />
     </SlotContainer>
   );
 }

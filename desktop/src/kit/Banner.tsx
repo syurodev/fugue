@@ -12,6 +12,8 @@ export interface BannerProps {
   message: ReactNode;
   actionLabel?: string;
   onAction?: () => void;
+  /** More than one action: the controls are drawn after the message, before the dismiss button. */
+  actions?: ReactNode;
   dismissible?: boolean;
   onDismiss?: () => void;
   visible?: boolean;
@@ -33,7 +35,18 @@ function kindIcon(kind: BannerKind) {
 /**
  * In-flow status banner (§6.24): radius.lg, soft status tone, optional action and dismiss controls.
  */
-export function Banner({ kind = "info", title, message, actionLabel, onAction, dismissible = false, onDismiss, visible = true, className }: BannerProps) {
+export function Banner({
+  kind = "info",
+  title,
+  message,
+  actionLabel,
+  onAction,
+  actions,
+  dismissible = false,
+  onDismiss,
+  visible = true,
+  className,
+}: BannerProps) {
   if (!visible) return null;
 
   return (
@@ -49,13 +62,14 @@ export function Banner({ kind = "info", title, message, actionLabel, onAction, d
         </div>
       </div>
 
-      {actionLabel || dismissible ? (
+      {actionLabel || actions || dismissible ? (
         <div className="flex shrink-0 flex-wrap items-center gap-xs">
           {actionLabel ? (
             <Button size="sm" variant="secondary" onClick={onAction}>
               {actionLabel}
             </Button>
           ) : null}
+          {actions}
           {dismissible ? (
             <IconButton
               size="xs"

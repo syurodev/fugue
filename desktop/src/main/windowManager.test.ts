@@ -4,7 +4,7 @@ import { WINDOW_CONTROL_CHANNELS } from "../shared/windowControls";
 import { CloseGuard } from "./closeGuard";
 import { PortBroker } from "./portBroker";
 import { windowBrowserOptions } from "./windowConfig";
-import { type IpcInvokeEventLike, type IpcMainHandleLike, type ManagedWindow, type WebContentsLike, WindowManager } from "./windowManager";
+import { type IpcInvokeEventLike, type IpcMainHandleLike, type IpcMainOnLike, type ManagedWindow, type WebContentsLike, WindowManager } from "./windowManager";
 
 describe("windowBrowserOptions (DA-10)", () => {
   it("uses hiddenInset with trafficLightPosition on macOS", () => {
@@ -131,9 +131,13 @@ function createHarness() {
   });
 
   const handlers = new Map<string, (event: IpcInvokeEventLike) => unknown>();
-  const ipc: IpcMainHandleLike = {
+  const sendHandlers = new Map<string, (event: IpcInvokeEventLike, ...args: unknown[]) => void>();
+  const ipc: IpcMainHandleLike & IpcMainOnLike = {
     handle: (channel, listener) => {
       handlers.set(channel, listener);
+    },
+    on: (channel, listener) => {
+      sendHandlers.set(channel, listener);
     },
   };
 
@@ -154,7 +158,7 @@ function createHarness() {
 
   manager.wireIpc(ipc);
 
-  return { manager, handlers, createdWindows, createdOptions, detachedIds, onAllClosed };
+  return { manager, handlers, sendHandlers, createdWindows, createdOptions, detachedIds, onAllClosed };
 }
 
 describe("WindowManager", () => {
@@ -221,5 +225,92 @@ describe("WindowManager", () => {
     });
     expect(detachedIds).toEqual([2, 1]);
     expect(onAllClosed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("WindowManager unsaved-changes gate (FE-07)", () => {
+  function setup() {
+    const harness = createHarness();
+    const win = harness.manager.openWindow();
+    const fake = harness.createdWindows[0] as FakeWindow;
+    const event: IpcInvokeEventLike = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    const setCount = (count: unknown, ev: IpcInvokeEventLike = event) => harness.sendHandlers.get(WINDOW_CONTROL_CHANNELS.setUnsavedCount)?.(ev, count);
+    const resolve = (proceed: boolean) => harness.sendHandlers.get(WINDOW_CONTROL_CHANNELS.resolveClose)?.(event, proceed);
+    const requests = () => fake.sentMessages.filter((m) => m.channel === WINDOW_CONTROL_CHANNELS.closeRequested);
+    // With count 0 the close reaches the existing CloseGuard, which closes an idle last window asynchronously.
+    const expectClosesThroughGuard = async () => {
+      fake.emitClose();
+      await vi.waitFor(() => expect(harness.manager.windowCount()).toBe(0));
+    };
+    return { ...harness, win, fake, setCount, resolve, requests, expectClosesThroughGuard };
+  }
+
+  it("passes a close through to CloseGuard when the count is 0", async () => {
+    const { requests, expectClosesThroughGuard } = setup();
+    await expectClosesThroughGuard();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("prevents a close with unsaved buffers and notifies once", () => {
+    const { manager, fake, setCount, requests } = setup();
+    setCount(2);
+    expect(fake.emitClose().prevented).toBe(true);
+    expect(fake.emitClose().prevented).toBe(true);
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]?.args).toEqual([]);
+    expect(manager.windowCount()).toBe(1);
+  });
+
+  it("resolveClose(true) lets the next close through exactly once", async () => {
+    const { manager, fake, setCount, resolve, requests } = setup();
+    setCount(1);
+    fake.emitClose();
+    resolve(true);
+    await vi.waitFor(() => expect(manager.windowCount()).toBe(0));
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("resolveClose(false) keeps the window and allows a later request", () => {
+    const { manager, fake, setCount, resolve, requests } = setup();
+    setCount(1);
+    fake.emitClose();
+    resolve(false);
+    expect(manager.windowCount()).toBe(1);
+    expect(fake.emitClose().prevented).toBe(true);
+    expect(requests()).toHaveLength(2);
+  });
+
+  it("ignores resolveClose(true) with no outstanding request", () => {
+    const { manager, fake, setCount, resolve, requests } = setup();
+    setCount(1);
+    resolve(true);
+    expect(manager.windowCount()).toBe(1);
+    fake.emitClose();
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("ignores invalid counts", async () => {
+    const { setCount, requests, expectClosesThroughGuard } = setup();
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 10_001, "3", null, undefined, {}]) setCount(bad);
+    await expectClosesThroughGuard();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("ignores counts from untrusted senders", async () => {
+    const { win, setCount, requests, expectClosesThroughGuard } = setup();
+    setCount(3, { sender: win.webContents, senderFrame: { url: "app://app/" } });
+    setCount(3, {});
+    await expectClosesThroughGuard();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("accepts the maximum count and lets a later 0 clear it", async () => {
+    const { fake, setCount, requests, expectClosesThroughGuard } = setup();
+    setCount(10_000);
+    fake.emitClose();
+    expect(requests()).toHaveLength(1);
+    setCount(0);
+    await expectClosesThroughGuard();
+    expect(requests()).toHaveLength(1);
   });
 });

@@ -37,3 +37,18 @@ export function scrollTarget(line: number | undefined, total: number): number | 
 export function inReference(number: number, line: number | undefined, lineEnd: number | undefined): boolean {
   return line !== undefined && number >= line && number <= (lineEnd ?? line);
 }
+
+const READ_ONLY_REASONS: Readonly<Record<string, readonly [short: string, long: string]>> = {
+  outside_root: ["read-only · outside workspace", "This file is outside the workspace's folders, so it can be read but not edited."],
+  root_read_only: ["read-only · read-only folder", "This folder is registered read-only."],
+  protected_path: ["read-only · protected", "This path is protected and cannot be written."],
+  too_large: ["read-only · over 1 MiB", "Files over 1 MiB can be read but not edited."],
+  not_text: ["read-only · not UTF-8", "Only UTF-8 text can be edited."],
+};
+
+/** The label and the explanation shown beside a file that can be read but not edited. */
+export function readOnlyLabel(reason: string, long: boolean): string {
+  const entry = READ_ONLY_REASONS[reason];
+  if (!entry) return long ? "This file cannot be edited." : "read-only";
+  return long ? entry[1] : entry[0];
+}
