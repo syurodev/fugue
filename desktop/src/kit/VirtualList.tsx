@@ -149,6 +149,8 @@ export function VirtualList<T>({
   });
 
   const scrollToBottom = useCallback(() => {
+    // The user asked for the end: an anchor request still settling must not pull the view back up.
+    anchorUntilRef.current = 0;
     setIsPinned(true);
     if (items.length === 0) return;
     virtualizer.scrollToIndex(items.length - 1, { align: "end" });
