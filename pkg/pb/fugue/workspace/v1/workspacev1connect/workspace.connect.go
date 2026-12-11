@@ -90,6 +90,9 @@ const (
 	// WorkspaceServiceSetOpenFilesProcedure is the fully-qualified name of the WorkspaceService's
 	// SetOpenFiles RPC.
 	WorkspaceServiceSetOpenFilesProcedure = "/fugue.workspace.v1.WorkspaceService/SetOpenFiles"
+	// WorkspaceServiceFindWorkspaceFilesProcedure is the fully-qualified name of the WorkspaceService's
+	// FindWorkspaceFiles RPC.
+	WorkspaceServiceFindWorkspaceFilesProcedure = "/fugue.workspace.v1.WorkspaceService/FindWorkspaceFiles"
 )
 
 // WorkspaceServiceClient is a client for the fugue.workspace.v1.WorkspaceService service.
@@ -113,6 +116,7 @@ type WorkspaceServiceClient interface {
 	ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error)
 	WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error)
 	SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error)
+	FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error)
 }
 
 // NewWorkspaceServiceClient constructs a client for the fugue.workspace.v1.WorkspaceService
@@ -240,6 +244,12 @@ func NewWorkspaceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(workspaceServiceMethods.ByName("SetOpenFiles")),
 			connect.WithClientOptions(opts...),
 		),
+		findWorkspaceFiles: connect.NewClient[v1.FindWorkspaceFilesRequest, v1.FindWorkspaceFilesResponse](
+			httpClient,
+			baseURL+WorkspaceServiceFindWorkspaceFilesProcedure,
+			connect.WithSchema(workspaceServiceMethods.ByName("FindWorkspaceFiles")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -264,6 +274,7 @@ type workspaceServiceClient struct {
 	readLocalFile          *connect.Client[v1.ReadLocalFileRequest, v1.ReadLocalFileResponse]
 	writeWorkspaceFile     *connect.Client[v1.WriteWorkspaceFileRequest, v1.WriteWorkspaceFileResponse]
 	setOpenFiles           *connect.Client[v1.SetOpenFilesRequest, v1.SetOpenFilesResponse]
+	findWorkspaceFiles     *connect.Client[v1.FindWorkspaceFilesRequest, v1.FindWorkspaceFilesResponse]
 }
 
 // CreateWorkspace calls fugue.workspace.v1.WorkspaceService.CreateWorkspace.
@@ -361,6 +372,11 @@ func (c *workspaceServiceClient) SetOpenFiles(ctx context.Context, req *connect.
 	return c.setOpenFiles.CallUnary(ctx, req)
 }
 
+// FindWorkspaceFiles calls fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles.
+func (c *workspaceServiceClient) FindWorkspaceFiles(ctx context.Context, req *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error) {
+	return c.findWorkspaceFiles.CallUnary(ctx, req)
+}
+
 // WorkspaceServiceHandler is an implementation of the fugue.workspace.v1.WorkspaceService service.
 type WorkspaceServiceHandler interface {
 	CreateWorkspace(context.Context, *connect.Request[v1.CreateWorkspaceRequest]) (*connect.Response[v1.CreateWorkspaceResponse], error)
@@ -382,6 +398,7 @@ type WorkspaceServiceHandler interface {
 	ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error)
 	WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error)
 	SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error)
+	FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error)
 }
 
 // NewWorkspaceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -505,6 +522,12 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 		connect.WithSchema(workspaceServiceMethods.ByName("SetOpenFiles")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workspaceServiceFindWorkspaceFilesHandler := connect.NewUnaryHandler(
+		WorkspaceServiceFindWorkspaceFilesProcedure,
+		svc.FindWorkspaceFiles,
+		connect.WithSchema(workspaceServiceMethods.ByName("FindWorkspaceFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.workspace.v1.WorkspaceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorkspaceServiceCreateWorkspaceProcedure:
@@ -545,6 +568,8 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 			workspaceServiceWriteWorkspaceFileHandler.ServeHTTP(w, r)
 		case WorkspaceServiceSetOpenFilesProcedure:
 			workspaceServiceSetOpenFilesHandler.ServeHTTP(w, r)
+		case WorkspaceServiceFindWorkspaceFilesProcedure:
+			workspaceServiceFindWorkspaceFilesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -628,4 +653,8 @@ func (UnimplementedWorkspaceServiceHandler) WriteWorkspaceFile(context.Context, 
 
 func (UnimplementedWorkspaceServiceHandler) SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.SetOpenFiles is not implemented"))
+}
+
+func (UnimplementedWorkspaceServiceHandler) FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles is not implemented"))
 }

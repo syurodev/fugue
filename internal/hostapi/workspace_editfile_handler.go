@@ -55,3 +55,24 @@ func (h *workspaceHandler) SetOpenFiles(ctx context.Context, req *connect.Reques
 	}
 	return connect.NewResponse(&workspacev1.SetOpenFilesResponse{Watched: int32(watched)}), nil // #nosec G115 -- watched is at most workspace.OpenFilesMax (256).
 }
+
+// FindWorkspaceFiles ranks the files of a workspace's roots for Quick open
+// (file editor §5.1).
+func (h *workspaceHandler) FindWorkspaceFiles(ctx context.Context, req *connect.Request[workspacev1.FindWorkspaceFilesRequest]) (*connect.Response[workspacev1.FindWorkspaceFilesResponse], error) {
+	svc, principal, err := h.fileAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Msg == nil {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "request is required"))
+	}
+	found, err := svc.FindWorkspaceFiles(ctx, principal, req.Msg.WorkspaceId, req.Msg.Query, int(req.Msg.Limit))
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	out := &workspacev1.FindWorkspaceFilesResponse{Files: make([]*workspacev1.FoundFile, 0, len(found.Files)), Truncated: found.Truncated}
+	for _, f := range found.Files {
+		out.Files = append(out.Files, &workspacev1.FoundFile{RootName: f.RootName, Path: f.Path})
+	}
+	return connect.NewResponse(out), nil
+}

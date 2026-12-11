@@ -52,6 +52,9 @@ type DirEntry struct {
 	Name string
 	Kind string // "file" or "dir"
 	Size int64
+	// Ignored is set for an entry that matches a .gitignore of the root or the
+	// workspace's files.exclude, or that lies in such a directory (ignore.go).
+	Ignored bool
 }
 
 // ReadFile reads a UTF-8 text file inside one of the workspace's registered
@@ -221,6 +224,7 @@ func (s *Service) ListDir(ctx context.Context, workspaceID, rootName, path strin
 		}
 		out = append(out, entry)
 	}
+	s.markIgnored(ctx, workspaceID, rootName, target, out)
 	return out, nil
 }
 

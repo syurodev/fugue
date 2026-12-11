@@ -116,7 +116,7 @@ func (h *workspaceHandler) ListWorkspaceDir(ctx context.Context, req *connect.Re
 	}
 	out := &workspacev1.ListWorkspaceDirResponse{Entries: make([]*workspacev1.DirEntry, 0, len(entries))}
 	for _, e := range entries {
-		out.Entries = append(out.Entries, &workspacev1.DirEntry{Name: e.Name, Kind: e.Kind, Size: e.Size})
+		out.Entries = append(out.Entries, &workspacev1.DirEntry{Name: e.Name, Kind: e.Kind, Size: e.Size, Ignored: e.Ignored})
 	}
 	return connect.NewResponse(out), nil
 }

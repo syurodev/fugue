@@ -93,3 +93,8 @@ func (rt *HostRuntime) WriteWorkspaceFile(ctx context.Context, cmd *WriteWorkspa
 func (rt *HostRuntime) SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error) {
 	return rt.workspaces.SetOpenFiles(ctx, principal, connID, windowID, files)
 }
+
+// FindWorkspaceFiles serves the FindWorkspaceFiles Host API RPC (FUG-267).
+func (rt *HostRuntime) FindWorkspaceFiles(ctx context.Context, principal, id, query string, limit int) (*WorkspaceFindView, error) {
+	return rt.workspaces.FindFiles(ctx, principal, id, query, limit)
+}
