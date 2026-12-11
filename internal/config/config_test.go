@@ -208,3 +208,38 @@ func TestTeamTaskCommittedCrashPointIsNamedAndScoped(t *testing.T) {
 		t.Fatalf("exit code = %d, want %d", exitedCode, config.CrashExitCode)
 	}
 }
+
+const betaVersion = "0.0.1-beta.1"
+
+func TestLoadForDefaultLogLevelFollowsTheVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, version, env string
+		want               slog.Level
+	}{
+		{"beta defaults to debug", betaVersion, "", slog.LevelDebug},
+		{"v-prefixed beta defaults to debug", "v1.2.3-beta.10", "", slog.LevelDebug},
+		{"beta with build metadata", "1.2.3-beta.1+abc", "", slog.LevelDebug},
+		{"stable defaults to info", "0.0.1", "", slog.LevelInfo},
+		{"dev defaults to info", "dev", "", slog.LevelInfo},
+		{"empty version defaults to info", "", "", slog.LevelInfo},
+		{"rc defaults to info", "0.0.1-rc.1", "", slog.LevelInfo},
+		{"beta lookalike is not beta", "0.0.1-betamax.1", "", slog.LevelInfo},
+		{"user value wins on beta", betaVersion, "warn", slog.LevelWarn},
+		{"user info wins on beta", betaVersion, "info", slog.LevelInfo},
+		{"user debug wins on stable", "0.0.1", "debug", slog.LevelDebug},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := config.MapEnv{}
+			if tc.env != "" {
+				env[config.EnvLogLevel] = tc.env
+			}
+			got, err := config.LoadFor(tc.version, env, userDir(t.TempDir()))
+			if err != nil || got.LogLevel != tc.want {
+				t.Fatalf("LoadFor(%q, %q) = %v, %v; want %v", tc.version, tc.env, got.LogLevel, err, tc.want)
+			}
+		})
+	}
+}

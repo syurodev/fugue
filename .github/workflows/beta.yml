@@ -1,0 +1,153 @@
+# Gate definition: docs/quality-gates.md section 9 (the beta pre-release,
+# docs/release.md). Changes need the gate-change-approved label. A pushed tag
+# v<major>.<minor>.<patch>-beta.<n> builds the Linux .deb and publishes a GitHub
+# pre-release. It does not rerun the test suite: main CI must already be green on
+# the tagged commit. RCs still go through the release gate (release.yml).
+name: beta
+
+on:
+  push:
+    tags: ['v*-beta.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The glob in `on.push.tags` is loose (v1-beta.x matches it), so the strict
+      # form is checked here, before anything is built.
+      - name: tag format
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo "::error::tag '$TAG' is not v<major>.<minor>.<patch>-beta.<n>"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The tagged commit must already be in main's history, so a tag on a
+      # side branch or a fork-only commit cannot publish a release.
+      - name: tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::$SHA is not an ancestor of origin/main"
+            exit 1
+          fi
+      # "main CI" is the `main` workflow (main.yml), which runs on every push to
+      # main. Ask for its runs of exactly this commit (head_sha) triggered by a
+      # push to main; the newest one must be completed with conclusion success.
+      # A run that is still queued or running, a failed run, or no run at all
+      # fails the job: re-run the tag push once main CI is green.
+      - name: main CI is green on the tagged commit
+        run: |
+          conclusion=$(gh api "repos/$REPO/actions/workflows/main.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=1" \
+            --jq '.workflow_runs[0] | if . == null then "none" else "\(.status)/\(.conclusion)" end')
+          echo "main workflow run for $SHA: $conclusion"
+          if [ "$conclusion" != "completed/success" ]; then
+            echo "::error::the main workflow is not green on $SHA ($conclusion)"
+            exit 1
+          fi
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The host carries the version of the tag; a beta host logs at debug by
+      # default (internal/config.IsBetaVersion). The desktop packages this binary
+      # (electron-builder.yml, extraResources).
+      - name: host binary
+        run: |
+          VERSION="${TAG#v}"
+          go build -trimpath -ldflags "-X main.version=$VERSION" -o bin/fugue ./cmd/fugue
+      - name: desktop install
+        working-directory: desktop
+        run: bun install --frozen-lockfile
+      # The tag sets the app version through extraMetadata; package.json is not
+      # changed. electron-builder writes the SemVer prerelease as a Debian one:
+      # 0.0.1-beta.1 becomes 0.0.1~beta.1, which sorts before 0.0.1.
+      - name: desktop .deb
+        working-directory: desktop
+        run: |
+          VERSION="${TAG#v}"
+          bun run build
+          bunx electron-builder --linux deb "-c.extraMetadata.version=$VERSION"
+      - name: checksums
+        working-directory: desktop/dist
+        run: |
+          deb=$(ls ./*.deb)
+          test "$(echo "$deb" | wc -l)" -eq 1
+          sha256sum "${deb#./}" > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beta-${{ github.ref_name }}
+          path: |
+            desktop/dist/*.deb
+            desktop/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: beta-${{ github.ref_name }}
+          path: assets
+      # Never overwrite a release: a published beta is final, cut the next number.
+      - name: release must not exist
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::a release for $TAG already exists"
+            exit 1
+          fi
+      # The notes list the changes since the previous beta tag (the one just
+      # before this tag in version order), or since the start when there is none.
+      - name: publish pre-release
+        run: |
+          prev=$(printf '%s\n%s\n' "$TAG" "$(git tag --list 'v*-beta.*')" \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$' | sort -uV \
+            | grep -B1 -x "$TAG" | head -n1)
+          args=()
+          if [ -n "$prev" ] && [ "$prev" != "$TAG" ]; then
+            args+=(--notes-start-tag "$prev")
+          fi
+          gh release create "$TAG" --prerelease --verify-tag --generate-notes "${args[@]}" \
+            --title "$TAG" assets/*.deb assets/SHA256SUMS

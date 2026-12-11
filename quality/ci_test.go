@@ -144,6 +144,30 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 	}
 }
 
+// A beta tag builds the .deb and publishes a pre-release without rerunning the
+// suite: it refuses a malformed tag, a commit outside main and a red main
+// workflow, and only the release job may write.
+func TestBetaWorkflowGuardsTheTagAndPublishesAPreRelease(t *testing.T) {
+	t.Parallel()
+	beta := readWorkflow(t, "beta.yml")
+	for _, want := range []string{
+		"tags: ['v*-beta.*']", `^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$`,
+		"git merge-base --is-ancestor", "workflows/main.yml/runs?head_sha=", "completed/success",
+		"-X main.version=", "-c.extraMetadata.version=", "sha256sum",
+		"--prerelease --verify-tag --generate-notes", "--notes-start-tag",
+	} {
+		if !strings.Contains(beta, want) {
+			t.Errorf("beta.yml lacks %q", want)
+		}
+	}
+	if strings.Contains(beta, "go tool task test") || strings.Contains(beta, "pull_request") {
+		t.Error("beta.yml must not rerun the suite or run on pull requests")
+	}
+	if got := strings.Count(beta, "contents: write"); got != 1 {
+		t.Errorf("beta.yml grants contents: write %d times, want once (the release job)", got)
+	}
+}
+
 func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
 	t.Parallel()
 	nightly := readWorkflow(t, "nightly.yml")
@@ -243,7 +267,7 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", "cache.yml", "desktop.yml", "build.yml", "release.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", "cache.yml", "desktop.yml", "build.yml", "release.yml", "beta.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}

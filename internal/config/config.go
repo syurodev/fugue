@@ -71,15 +71,32 @@ func (m MapEnv) Lookup(key string) (string, bool) {
 
 // FromProcess loads the configuration from the process environment and the
 // operating system's user configuration directory.
-func FromProcess() (Config, error) { return Load(ProcessEnv{}, os.UserConfigDir) }
+func FromProcess() (Config, error) { return FromProcessFor("") }
+
+// FromProcessFor is FromProcess for a host built with the given version: a beta
+// build logs at debug unless EnvLogLevel is set (see LoadFor).
+func FromProcessFor(version string) (Config, error) {
+	return LoadFor(version, ProcessEnv{}, os.UserConfigDir)
+}
 
 // Load builds a Config. The data directory defaults to <user config dir>/Fugue.
 func Load(env Env, userConfigDir func() (string, error)) (Config, error) {
+	return LoadFor("", env, userConfigDir)
+}
+
+// LoadFor is Load for a host built with the given version. When the version is
+// a beta prerelease (IsBetaVersion) the default log level is debug instead of
+// info; a value in EnvLogLevel always wins.
+func LoadFor(version string, env Env, userConfigDir func() (string, error)) (Config, error) {
 	dir, err := dataDir(env, userConfigDir)
 	if err != nil {
 		return Config{}, err
 	}
-	level, err := logLevel(env)
+	def := slog.LevelInfo
+	if IsBetaVersion(version) {
+		def = slog.LevelDebug
+	}
+	level, err := logLevel(env, def)
 	if err != nil {
 		return Config{}, err
 	}
@@ -138,10 +155,28 @@ func dataDir(env Env, userConfigDir func() (string, error)) (string, error) {
 	return filepath.Join(base, dataDirName), nil
 }
 
-func logLevel(env Env) (slog.Level, error) {
+// IsBetaVersion reports whether version is a SemVer prerelease with a "beta"
+// identifier, such as 0.0.1-beta.1 or v0.0.1-beta.2. Stable versions, "dev" and
+// other prereleases (rc) are not beta.
+func IsBetaVersion(version string) bool {
+	v := strings.TrimPrefix(version, "v")
+	v, _, _ = strings.Cut(v, "+")
+	core, pre, ok := strings.Cut(v, "-")
+	if !ok || strings.Count(core, ".") != 2 {
+		return false
+	}
+	for _, id := range strings.Split(pre, ".") {
+		if id == "beta" {
+			return true
+		}
+	}
+	return false
+}
+
+func logLevel(env Env, def slog.Level) (slog.Level, error) {
 	v, ok := env.Lookup(EnvLogLevel)
 	if !ok || v == "" {
-		return slog.LevelInfo, nil
+		return def, nil
 	}
 	switch strings.ToLower(v) {
 	case "debug":
