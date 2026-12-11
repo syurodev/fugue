@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { PendingInteractionVM, TranscriptItemVM } from "../../../data";
 import { isCodeChangeNotice } from "./codeChangeModel";
-import { isCompactedNotice } from "./compactedModel";
+import { compactionPhase } from "./compactedModel";
 import { RowEnter } from "./RowEnter";
 import { CodeChangeRow } from "./rows/CodeChangeRow";
 import { CompactedRow } from "./rows/CompactedRow";
@@ -62,7 +62,7 @@ function RowBody({ row }: { readonly row: RenderRow }) {
       return null;
     case "other":
       if (row.item.kind === "plan") return <PlanRow item={row.item} />;
-      if (isCompactedNotice(row.item)) return <CompactedRow item={row.item} />;
+      if (compactionPhase(row.item) !== undefined) return <CompactedRow item={row.item} />;
       if (isVendorExitNotice(row.item)) return <VendorExitRow item={row.item} />;
       if (isCodeChangeNotice(row.item)) return <CodeChangeRow item={row.item} />;
       if (isTurnDiffItem(row.item)) return <TurnDiffRow item={row.item} />;

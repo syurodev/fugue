@@ -124,6 +124,7 @@ func (n *Normalizer) setActivityName(name string) {
 func (n *Normalizer) clearActivityOnOutput(env *envelope) {
 	switch env.Type {
 	case roleAssistant, roleUser, "stream_event":
+		n.status = nil
 		if n.activity.Name != activityQueued {
 			n.activity.Name = ""
 		}
@@ -149,7 +150,7 @@ func (n *Normalizer) Finish() Observation {
 	defer n.mu.Unlock()
 	obs := Observation{Records: n.abandonedHooks()}
 	n.pendingHooks = nil
-	obs.Updates = n.abandonedSubagents()
+	obs.Updates = append(n.abandonedCompaction(), n.abandonedSubagents()...)
 	n.activity = vendor.Activity{}
 	n.reportActivity(&obs)
 	return obs
