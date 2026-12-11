@@ -182,6 +182,10 @@ type Ticket struct {
 	Text      string
 	Answers   []Answer
 	ReceiptID string
+	// AnsweredBy names the client connection that answered the request (kind,
+	// connection and peer process, no content). It exists so the log can tell
+	// which client decided; empty for an expiry, a cancel or an invalidation.
+	AnsweredBy string
 }
 
 // Decision is a user's answer to a pending interaction request. Text carries
@@ -194,6 +198,8 @@ type Decision struct {
 	OptionID    string
 	Text        string
 	Answers     []Answer
+	// AnsweredBy is copied to the ticket when the decision resolves it.
+	AnsweredBy string
 }
 
 // Receipt is a one-use capability issued when a request is approved or when a

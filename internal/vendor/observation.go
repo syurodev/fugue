@@ -165,6 +165,10 @@ type Observation struct {
 	// ControlResponse answers a control request the adapter sent; the session
 	// routes it to the waiter that matches the request id.
 	ControlResponse *ControlResponse
+	// CancelledRequestID is the id of a server request the vendor withdrew
+	// itself (Claude control_cancel_request): the host closes the pending
+	// interaction for it and never answers it.
+	CancelledRequestID string
 	// PermissionMode is a permission mode the vendor reported as in effect: the
 	// current mode of a Claude initialize answer, the new mode of its switch
 	// answer, or a Codex turn that accepted a staged override.

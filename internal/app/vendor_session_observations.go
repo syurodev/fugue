@@ -52,6 +52,9 @@ func (a *vendorSessionActor) handleObservation(ctx context.Context, observation 
 	if err := a.handleServerRequest(ctx, observation.ServerRequest); err != nil {
 		return err
 	}
+	if observation.CancelledRequestID != "" && a.manager.deps.Relay != nil {
+		a.manager.deps.Relay.CancelServerRequest(a.info.ID, observation.CancelledRequestID)
+	}
 	if err := a.persistTurnEnd(ctx, observation.TurnEnd); err != nil {
 		return err
 	}

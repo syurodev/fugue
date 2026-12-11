@@ -400,6 +400,7 @@ func (o *Owner) Answer(decision *Decision) (*Ticket, error) {
 		o.mu.Unlock()
 		return nil, err
 	}
+	ticket.AnsweredBy = decision.AnsweredBy
 	cp := cloneTicket(ticket)
 	ev := o.newAuditEvent("answered", ticket)
 	o.emitLifecycleLocked(LifecycleEvent{

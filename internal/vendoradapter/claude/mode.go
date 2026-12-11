@@ -210,7 +210,7 @@ func (s *Session) writeControl(ctx context.Context, raw []byte, frameType string
 		}
 		return errcode.Wrap(errcode.Internal, "write control request", err)
 	}
-	vendor.LogProtocolFrame(ctx, s.logger, s.sessionID, "stdin", frameType, len(raw))
+	logFrame(ctx, s, "stdin", frameType, raw)
 	return nil
 }
 

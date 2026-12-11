@@ -181,6 +181,7 @@ func (s *InteractionService) executeAnswer(ctx context.Context, cmd *AnswerInter
 		OptionID:    cmd.OptionID,
 		Text:        cmd.Text,
 		Answers:     domainAnswers,
+		AnsweredBy:  cmd.Client,
 	}
 
 	// A team card or task question card validates before it resolves: an
@@ -404,6 +405,12 @@ func (s *InteractionService) CancelPending() {
 // CancelTurn closes all pending interaction requests belonging to (sessionID, turnID).
 func (s *InteractionService) CancelTurn(sessionID, turnID string) {
 	s.owner.CancelTurn(sessionID, turnID)
+}
+
+// CancelVendorRequest closes the pending relayed request of one vendor
+// request id when the vendor withdrew it.
+func (s *InteractionService) CancelVendorRequest(sessionID, vendorRequestID string) {
+	s.owner.CancelVendorRequest(sessionID, vendorRequestID)
 }
 
 // TakeRelayed delivers a resolved relayed request once.

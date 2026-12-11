@@ -247,7 +247,18 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 	if err != nil {
 		return err
 	}
-	return s.writeControl(ctx, raw, controlResponseFrame)
+	// The CLI echoes an accepted answer but not an error answer (recorded
+	// against CLI 2.1.345), so only a success answer is waited on.
+	if d.Error != nil || d.Cancelled {
+		return s.writeControl(ctx, raw, controlResponseFrame)
+	}
+	acked := s.prepareEcho(req.ID)
+	if err := s.writeControl(ctx, raw, controlResponseFrame); err != nil {
+		s.dropEcho(req.ID)
+		return err
+	}
+	s.watchEcho(ctx, req.ID, acked)
+	return nil
 }
 
 // encodeControlAnswer builds the control_response frame: a success carries
