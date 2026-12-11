@@ -10,13 +10,16 @@ import (
 // The byte-level shape of an editable file (file editor §4.1, FE-15). The
 // editor works on a buffer with LF line endings, without a BOM and without the
 // final newline; the host keeps the three facts a save must give back and
-// restores them byte for byte. Mixed line endings are saved in the majority
-// style, the one lossy corner of the format.
+// restores them byte for byte. A file with mixed line endings is the exception:
+// there is no single ending to restore, so its buffer keeps every CR and LF as
+// read, including the final one, and a save writes the buffer as given.
 
 // Line endings a file can use.
 const (
 	LineEndingLF   = "lf"
 	LineEndingCRLF = "crlf"
+	// LineEndingMixed marks a file with both CRLF and bare LF line endings.
+	LineEndingMixed = "mixed"
 )
 
 const utf8BOM = "\xef\xbb\xbf"
@@ -51,7 +54,12 @@ func decodeEditable(raw []byte) (string, FileFormat) {
 		raw = raw[len(utf8BOM):]
 	}
 	crlf := bytes.Count(raw, []byte("\r\n"))
-	if crlf > bytes.Count(raw, []byte("\n"))-crlf {
+	bare := bytes.Count(raw, []byte("\n")) - crlf
+	if crlf > 0 && bare > 0 {
+		f.LineEnding = LineEndingMixed
+		return string(raw), f
+	}
+	if crlf > 0 {
 		f.LineEnding = LineEndingCRLF
 	}
 	text := string(raw)
@@ -68,6 +76,12 @@ func decodeEditable(raw []byte) (string, FileFormat) {
 // encodeEditable is decodeEditable's inverse: the buffer back into the file's
 // own line ending, BOM and final newline, adding and trimming nothing else.
 func encodeEditable(content string, f FileFormat) []byte {
+	if f.LineEnding == LineEndingMixed {
+		if f.BOM {
+			content = utf8BOM + content
+		}
+		return []byte(content)
+	}
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	if f.FinalNewline {
 		content += "\n"

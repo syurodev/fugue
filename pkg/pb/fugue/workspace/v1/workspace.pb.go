@@ -1947,8 +1947,10 @@ type ReadWorkspaceFileResponse struct {
 	Truncated  bool                   `protobuf:"varint,4,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// The editor fields (FUG-264, file editor §5.1). version is the SHA-256 (lowercase hex) of the
 	// bytes on disk, empty when the file is too large to hash; mtime_ns and size are the rest of the
-	// stamp. line_ending is "lf" or "crlf"; the content is always LF and without the BOM. The final
-	// newline is not part of the content: final_newline says whether the file had one.
+	// stamp. line_ending is "lf", "crlf" or "mixed". For lf and crlf the content is LF and without the
+	// BOM, and the final newline is not part of it: final_newline says whether the file had one. For
+	// "mixed" (both CRLF and bare LF lines) the content keeps every CR and LF as read, including the
+	// final one (final_newline is false), and a save writes the buffer's line endings as given.
 	// read_only_reason is "root_read_only", "protected_path" or "too_large" when read_only is set.
 	Version        string `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
 	LineEnding     string `protobuf:"bytes,6,opt,name=line_ending,json=lineEnding,proto3" json:"line_ending,omitempty"`

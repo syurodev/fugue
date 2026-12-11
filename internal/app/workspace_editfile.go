@@ -15,8 +15,8 @@ import (
 // and may.
 
 // WorkspaceRequestMaxBytes is the read cap of the WorkspaceService: one saved
-// buffer (1 MiB) plus framing. Requests that carry a whole configuration are
-// held to the smaller WorkspaceConfigMaxBytes by their own handlers.
+// buffer (1 MiB) plus framing. Only WriteWorkspaceFile and SetOpenFiles may use
+// it; the Host API server holds every other method to WorkspaceConfigMaxBytes.
 const WorkspaceRequestMaxBytes = workspace.FileReadMaxBytes + 64*1024
 
 // WorkspaceFileView is the app boundary shape of one confined file read

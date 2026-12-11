@@ -325,3 +325,30 @@ func TestReplaceAtomicallyLeavesTheOldFileAndNoTemporaryWhenItFails(t *testing.T
 		t.Fatalf("directory after a failed replace = %v, want only the target", entries)
 	}
 }
+
+// TestMixedLineEndingsRoundTripLosslessly pins that a file with both CRLF and
+// bare LF lines is never rewritten in one style: an unchanged buffer saves the
+// same bytes and an edit changes only the edited line.
+func TestMixedLineEndingsRoundTripLosslessly(t *testing.T) {
+	t.Parallel()
+	e := newEditFixture(t)
+	raw := "\xef\xbb\xbfone\r\ntwo\nthree\r\nfour\r\n"
+	path := e.put(t, e.root, "mixed.txt", []byte(raw), 0o640)
+	got := e.read(t, "mixed.txt")
+	if got.Format.LineEnding != LineEndingMixed || !got.Format.BOM || got.Content != "one\r\ntwo\nthree\r\nfour\r\n" {
+		t.Fatalf("read = %+v, want mixed with the bytes as read", got)
+	}
+	if _, err := e.write(t, "mixed.txt", got.Stamp.Version, got.Content); err != nil {
+		t.Fatal(err)
+	}
+	if disk := readTestFile(t, path); string(disk) != raw {
+		t.Fatalf("an unchanged buffer saved %q, want the original bytes", disk)
+	}
+	edited := strings.Replace(got.Content, "three", "THREE", 1)
+	if _, err := e.write(t, "mixed.txt", sha([]byte(raw)), edited); err != nil {
+		t.Fatal(err)
+	}
+	if disk, want := readTestFile(t, path), "\xef\xbb\xbfone\r\ntwo\nTHREE\r\nfour\r\n"; string(disk) != want {
+		t.Fatalf("after one edit disk = %q, want %q", disk, want)
+	}
+}
