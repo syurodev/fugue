@@ -49,7 +49,8 @@ func lookupAllowedPatchKey(dottedKey string) (patchValueKind, bool) {
 		return patchKindInt, true
 	case "policy.shell_ask", "policy.shell_ask_add", "policy.shell_allow", "policy.shell_allow_add",
 		"env.keep", "env.keep_add", "env.override_allow", "env.override_allow_add",
-		"redact.allow_keys", "redact.allow_keys_add", "redact.allow_paths", "redact.allow_paths_add":
+		"redact.allow_keys", "redact.allow_keys_add", "redact.allow_paths", "redact.allow_paths_add",
+		"files.exclude", "files.exclude_add":
 		return patchKindStringSlice, true
 	case "policy.env_tags":
 		return patchKindEnvTags, true

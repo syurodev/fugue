@@ -56,6 +56,12 @@ type RedactConfig struct {
 	AllowPaths []string `toml:"allow_paths,omitempty"`
 }
 
+// FilesConfig holds the workspace's file-list settings: Exclude is the merged
+// files.exclude list of gitignore-style patterns (workspace §5.2).
+type FilesConfig struct {
+	Exclude []string `toml:"exclude,omitempty"`
+}
+
 // RoleConfig defines a team role entry in the role catalog (orchestration §5.2, F11.1).
 type RoleConfig struct {
 	Name           string   `toml:"name"`
@@ -157,6 +163,7 @@ type EffectiveConfig struct {
 	Policy     PolicyConfig
 	Env        Env
 	Redact     RedactConfig
+	Files      FilesConfig
 	Roles      []RoleConfig
 	Profiles   map[string]ProfileConfig
 	Session    SessionConfig
@@ -182,7 +189,7 @@ func DefaultConfig(fugueHome, workspaceID string) EffectiveConfig {
 	return EffectiveConfig{
 		Roots: []Root{}, Env: Env{Keep: []string{}, OverrideAllow: []string{}},
 		Policy: PolicyConfig{ApprovalMode: "auto", SandboxProfile: "workspace-write", ShellAsk: []string{}, ShellAllow: []string{}, EnvTags: []EnvTagRule{}},
-		Redact: RedactConfig{AllowKeys: []string{}, AllowPaths: []string{}}, Roles: []RoleConfig{}, Profiles: map[string]ProfileConfig{},
+		Redact: RedactConfig{AllowKeys: []string{}, AllowPaths: []string{}}, Files: FilesConfig{Exclude: []string{}}, Roles: []RoleConfig{}, Profiles: map[string]ProfileConfig{},
 		Session: SessionConfig{ScratchDir: scratchDir, Teams: true}, Provenance: prov,
 		Teams: TeamsConfig{
 			IdleDetachSeconds: 300, TaskDeadlineSeconds: 3600, TaskMaxTurns: 50,
@@ -199,7 +206,7 @@ func DefaultConfig(fugueHome, workspaceID string) EffectiveConfig {
 func defaultProvenanceKeys() []string {
 	return []string{
 		keyPolicyApprovalMode, "policy.sandbox_profile", "policy.shell_ask", "policy.shell_allow", "policy.env_tags",
-		"env.keep", "env.override_allow", "redact.allow_keys", "redact.allow_paths", "roles", "profiles",
+		"env.keep", "env.override_allow", "redact.allow_keys", "redact.allow_paths", "files.exclude", "roles", "profiles",
 		"session.scratch_dir", "session.teams", "session.teams_auto_approve",
 		"teams.idle_detach_seconds", "teams.task_deadline_seconds", "teams.task_max_turns",
 		"teams.silence_timeout_seconds", "teams.team_deadline_seconds", "teams.team_max_agents",
@@ -257,6 +264,9 @@ func mergeConfigs(base *EffectiveConfig, t2 *tier2RawConfig, t3 *tier3RawConfig,
 			out.Roots, out.Provenance["roots"] = slices.Clone(*t3.Roots), TierWorkspace
 		}
 		applyCommonTier(&out, TierWorkspace, t3.Policy, t3.Env, t3.Redact, t3.Roles, t3.Profiles, t3.Session, t3.Teams, t3.Tasks, homeDir)
+		if t3.Files != nil {
+			mergeStringList(&out.Files.Exclude, out.Provenance, "files.exclude", TierWorkspace, t3.Files.Exclude, t3.Files.ExcludeAdd)
+		}
 	}
 	if t4 != nil {
 		setNonEmpty(&out.Session.Model, out.Provenance, "session.model", TierSession, t4.Model)

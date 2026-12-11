@@ -47,6 +47,9 @@ export {
 export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState, SendPromptInput } from "./composerHooks";
 export {
+  type DirRead,
+  type DirRef,
+  FILE_SEARCH_LIMIT,
   useAuthenticateSessionMcp,
   useBackgroundSessionTask,
   useCancelSessionQueued,
@@ -56,6 +59,7 @@ export {
   useInterruptSession,
   useNewSessionBlock,
   useReconnectSessionMcp,
+  useRefreshWorkspaceReads,
   useSeenCommands,
   useSendPrompt,
   useSessionCommands,
@@ -71,6 +75,8 @@ export {
   useVendorSessions,
   useWorkspace,
   useWorkspaceDir,
+  useWorkspaceDirs,
+  useWorkspaceFileSearch,
   useWorkspaces,
 } from "./composerHooks";
 export * from "./composerTypes";
@@ -332,7 +338,7 @@ export {
   WorkspaceFileError,
   type WorkspaceFileFailure,
 } from "./workspaceFiles";
-export { type DetailRead, useEffectiveConfig, usePreferences, useWorkspaceDetail } from "./workspaceHooks";
+export { type DetailRead, useEffectiveConfig, usePreferences, useWorkspaceDetail, useWorkspaceRoots, type WorkspaceRootsRead } from "./workspaceHooks";
 export { classifyWorkspaceError } from "./workspaceMappers";
 export {
   type ConfigErrorVM,

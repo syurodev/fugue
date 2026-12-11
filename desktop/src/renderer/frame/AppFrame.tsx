@@ -1,20 +1,23 @@
 import "./frame.css";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
 import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
+import { formatShortcut } from "../../shared/formatShortcut";
 import type { MenuCommand } from "../../shared/menuCommands";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
-import { SLOT_MODULES } from "../modules/registry";
+import type { FilesSelection, OpenFileRequest } from "../modules/registry";
+import { FILES_RAIL, SLOT_MODULES } from "../modules/registry";
 import { allUnsaved, createSlotShortcutRegistry, type NewPaneInput, subscribeUnsaved, unsavedOfSlot, unsavedTotal } from "../slot";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
+import { isQuickOpenKey } from "./quickOpenKey";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
 import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleCollapsed, toggleFold } from "./sessionListModel";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memoryOpenAction, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
-import type { RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
+import type { CompanionSection, RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
 import { type UnsavedAsk, UnsavedDialog } from "./UnsavedDialog";
 import { useWindowActive } from "./useWindowActive";
 
@@ -37,7 +40,7 @@ export interface AppFrameProps {
   readonly statusBanner?: ReactNode;
   readonly windowControlsOverride?: WindowControlsBridge;
   /** Programmatic request to open a companion section (e.g. from window failure banners). */
-  readonly requestedSection?: { readonly section: Exclude<RailSection, "sessions">; readonly nonce: number };
+  readonly requestedSection?: { readonly section: CompanionSection; readonly nonce: number };
 }
 
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -60,7 +63,7 @@ function pendingRequestsLabel(count: number): string {
   return count === 1 ? "1 pending request" : `${count} pending requests`;
 }
 
-function companionPaneForSection(section: Exclude<RailSection, "sessions">, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
+function companionPaneForSection(section: CompanionSection, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
   switch (section) {
     case "workitems":
       return { kind: "workitems", title: "Tasks" };
@@ -252,11 +255,11 @@ export function AppFrame({
 
   const handleSelectSection = useCallback(
     (section: RailSection) => {
-      if (section === "sessions") {
-        if (activeSection === "sessions") {
+      if (section === "sessions" || section === "files") {
+        if (activeSection === section) {
           setSidebarCollapsed((collapsed) => !collapsed);
         } else {
-          setActiveSection("sessions");
+          setActiveSection(section);
           setSidebarCollapsed(false);
         }
         return;
@@ -268,7 +271,7 @@ export function AppFrame({
     [activeSection, dispatch, pendingInboxCount, gridState, workspaces],
   );
 
-  const openRequestedSection = useEffectEvent((section: Exclude<RailSection, "sessions">) => {
+  const openRequestedSection = useEffectEvent((section: CompanionSection) => {
     handleSelectSection(section);
   });
 
@@ -302,6 +305,38 @@ export function AppFrame({
     },
     [dispatch, gridState],
   );
+
+  const activePaneNow = useMemo(() => findSlotPosition(gridState, gridState.activeSlotId)?.pane, [gridState]);
+  /**
+   * Where files open (FUG-267): the File slot of the session in the active slot (a session slot or its File slot),
+   * else of the first session open in a slot. The workspace is that session's, else the active slot's, else the first.
+   */
+  const filesSelection = useMemo<FilesSelection>(() => {
+    const sessionId = activePaneNow?.sessionId ?? slottedSessionIds[0];
+    const workspaceId = sessions.find((s) => s.id === sessionId)?.workspaceId ?? activePaneNow?.workspaceId ?? workspaces[0]?.id;
+    return { ...(sessionId ? { sessionId } : {}), ...(workspaceId ? { workspaceId } : {}) };
+  }, [activePaneNow, slottedSessionIds, sessions, workspaces]);
+
+  /** Opens a file as a tab of the session's File slot; beside the current slot when `side`, else beside the session. */
+  const handleOpenFile = useCallback(
+    (request: OpenFileRequest) => {
+      const origin = request.side ? undefined : listSlots(gridState).find((p) => p.pane.kind === "session" && p.pane.sessionId === request.sessionId);
+      dispatch({
+        type: "open_beside",
+        slotId: origin?.pane.id ?? gridState.activeSlotId,
+        pane: {
+          kind: "file",
+          title: "File",
+          sessionId: request.sessionId,
+          workspaceId: request.workspaceId,
+          files: [{ path: request.path }],
+          activeFile: request.path,
+        },
+      });
+    },
+    [dispatch, gridState],
+  );
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false);
 
   const draftCount = useRef(0);
 
@@ -349,6 +384,13 @@ export function AppFrame({
       const lower = event.key.toLowerCase();
       const overlayOpen = isOverlayOpen();
 
+      // Quick open owns Ctrl/Cmd+P; the browser's print dialog never opens in its place.
+      if (isQuickOpenKey(event, platform)) {
+        event.preventDefault();
+        if (!overlayOpen) setQuickOpenOpen(true);
+        return;
+      }
+
       // Global keys win over slot shortcuts. While an overlay is open none of them run.
       if (mod && !overlayOpen) {
         if (lower === "b" && !event.shiftKey && !event.altKey) {
@@ -376,7 +418,7 @@ export function AppFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch, gridState.activeSlotId, handleNewWindow, shortcuts, toggleSidebar]);
+  }, [dispatch, gridState.activeSlotId, handleNewWindow, platform, shortcuts, toggleSidebar]);
 
   const activePane = useMemo(() => findSlotPosition(viewState, viewState.activeSlotId)?.pane, [viewState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");
@@ -417,6 +459,14 @@ export function AppFrame({
           sidebar={
             activeSection === "workitems" && SLOT_MODULES.workitems.Sidebar ? (
               <SLOT_MODULES.workitems.Sidebar />
+            ) : activeSection === "files" ? (
+              <FILES_RAIL.Sidebar
+                workspaces={workspaces}
+                selection={filesSelection}
+                onOpenFile={handleOpenFile}
+                onQuickOpen={() => setQuickOpenOpen(true)}
+                quickOpenShortcut={formatShortcut(platform, { mod: true, key: "P" })}
+              />
             ) : (
               <Sidebar
                 workspaces={workspaces}
@@ -447,6 +497,16 @@ export function AppFrame({
           />
         </AppShell>
         <UnsavedDialog ask={unsavedAsk} onDone={() => setUnsavedAsk(null)} />
+        {/* Mounted while open, so a frame with no host behind it (a preview) never reads one. */}
+        {quickOpenOpen ? (
+          <FILES_RAIL.QuickOpen
+            open
+            onOpenChange={setQuickOpenOpen}
+            selection={filesSelection}
+            onOpenFile={handleOpenFile}
+            modLabel={platform === "darwin" ? "⌘" : "Ctrl"}
+          />
+        ) : null}
       </TooltipProvider>
     </PlatformContext>
   );

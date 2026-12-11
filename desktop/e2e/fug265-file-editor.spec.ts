@@ -261,3 +261,25 @@ test("FUG-265: unsaved changes ask before a tab closes; files outside the worksp
   await expect(page.locator(".cm-editor")).toHaveCount(0);
   expect(problems).toEqual([]);
 });
+
+test("FUG-265: Ctrl+P typed in the focused editor is not consumed, so the frame's Quick open key still gets it on Linux", async ({ page }) => {
+  const problems: string[] = [];
+  const { slot } = await openGuard(page, "light", problems);
+  await slot.getByRole("button", { name: "Edit" }).click();
+  await expect(editor(slot)).toContainText("func guard(path string) error");
+  await page.evaluate(() => {
+    type Win = {
+      __keys: { key: string; ctrl: boolean; prevented: boolean }[];
+      addEventListener(t: string, l: (e: { key: string; ctrlKey: boolean; defaultPrevented: boolean }) => void): void;
+    };
+    const w = globalThis as unknown as Win;
+    w.__keys = [];
+    // The frame listens on window, after the editor had its turn: a key the editor handled arrives here already prevented.
+    w.addEventListener("keydown", (e) => w.__keys.push({ key: e.key, ctrl: e.ctrlKey, prevented: e.defaultPrevented }));
+  });
+  await editor(slot).click();
+  await page.keyboard.press("Control+p");
+  const seen = await page.evaluate(() => (globalThis as unknown as { __keys: { key: string; ctrl: boolean; prevented: boolean }[] }).__keys);
+  expect(seen.filter((k) => k.ctrl && k.key.toLowerCase() === "p")).toEqual([{ key: "p", ctrl: true, prevented: false }]);
+  expect(problems).toEqual([]);
+});

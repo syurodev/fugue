@@ -21,6 +21,7 @@ export {
   minimalChange,
   parseGoTo,
 } from "./CodeEditor";
+export { CommandDialog, type CommandDialogProps } from "./CommandDialog";
 export { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
 export { type ClassValue, cn } from "./cn";
 export {

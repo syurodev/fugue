@@ -194,6 +194,9 @@ message DirEntry {
   string name = 1;
   string kind = 2;
   int64 size = 3;
+  // True when the entry matches a .gitignore of the root or the workspace's files.exclude, or lies
+  // in such a directory (FUG-267). The app dims it and hides it by default.
+  bool ignored = 4;
 }
 message ListWorkspaceDirResponse {
   repeated DirEntry entries = 1;
@@ -272,6 +275,28 @@ message SetOpenFilesResponse {
   int32 watched = 1;
 }
 
+// FindWorkspaceFiles ranks the files of every root of one workspace against `query` for Quick open
+// (FUG-267). App-only. `limit` 0 means 50 and the host never returns more than 200; a negative
+// `limit` or a `query` over 256 bytes is invalid_argument. The match is a case-insensitive fuzzy
+// subsequence on the root-relative path with a file-name bonus; an empty query lists the shallowest
+// paths. Files matching a .gitignore or files.exclude are skipped. No file content is read.
+message FindWorkspaceFilesRequest {
+  string workspace_id = 1;
+  string query = 2;
+  int32 limit = 3;
+}
+message FoundFile {
+  string root_name = 1;
+  // Root-relative, slash-separated.
+  string path = 2;
+}
+message FindWorkspaceFilesResponse {
+  repeated FoundFile files = 1;
+  // True when some root has more files than the host indexes (50,000 per root); files past the cap
+  // cannot be found.
+  bool truncated = 2;
+}
+
 service WorkspaceService {
   rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
   rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
@@ -292,4 +317,5 @@ service WorkspaceService {
   rpc ReadLocalFile(ReadLocalFileRequest) returns (ReadLocalFileResponse);
   rpc WriteWorkspaceFile(WriteWorkspaceFileRequest) returns (WriteWorkspaceFileResponse);
   rpc SetOpenFiles(SetOpenFilesRequest) returns (SetOpenFilesResponse);
+  rpc FindWorkspaceFiles(FindWorkspaceFilesRequest) returns (FindWorkspaceFilesResponse);
 }
