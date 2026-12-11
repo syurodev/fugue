@@ -40,11 +40,12 @@ type workspaceFiles struct {
 	hub       *EventHub
 	openFiles *workspace.OpenFiles
 	writes    *writeDedup
+	goTask    func(name string, fn func(context.Context) error) *supervise.Task
 }
 
 func newWorkspaceFiles(domain *workspace.Service, hub *EventHub) (*workspaceFiles, error) {
 	f := &workspaceFiles{hub: hub, writes: newWriteDedup()}
-	f.openFiles = workspace.NewOpenFiles(domain, f.publish)
+	f.openFiles = workspace.NewOpenFiles(domain, f.publish, workspace.WithStarter(f.startRun))
 	snapshot := func(context.Context) ([]byte, error) { return []byte("{}"), nil }
 	if err := hub.RegisterEphemeral(TopicWorkspaceFiles, snapshot, defaultEphemeralBufferCap); err != nil {
 		return nil, err
@@ -71,10 +72,19 @@ func (f *workspaceFiles) publish(c *workspace.FileChange) {
 	}
 }
 
-// StartFileWatch runs the open-file watcher under the host's supervisor; it
-// stops with the host context.
+// startRun runs the watcher loop as a supervised task. The loop starts when the
+// first file is opened and ends when the last is closed, so an idle host has no
+// watcher task; it also stops with the host context.
+func (f *workspaceFiles) startRun(run func(context.Context) error) {
+	if f.goTask != nil {
+		f.goTask("workspace.open-files", run)
+	}
+}
+
+// StartFileWatch gives the open-file watcher the host's supervisor. It starts
+// nothing by itself.
 func (s *WorkspaceService) StartFileWatch(goTask func(name string, fn func(context.Context) error) *supervise.Task) {
-	goTask("workspace.open-files", s.files.openFiles.Run)
+	s.files.goTask = goTask
 }
 
 // SetOpenFiles serves the SetOpenFiles Host API RPC: it replaces the set of

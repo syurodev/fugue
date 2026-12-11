@@ -25,18 +25,28 @@ type watchHarness struct {
 	f      *editHostFixture
 	ow     *workspace.OpenFiles
 	events chan *workspace.FileChange
+	mu     sync.Mutex
+	tasks  []*supervise.Task
 }
 
 func newWatchHarness(t *testing.T, opts ...workspace.OpenFilesOption) *watchHarness {
 	t.Helper()
 	f := newEditHostFixture(t)
 	h := &watchHarness{t: t, f: f, events: make(chan *workspace.FileChange, 64)}
-	h.ow = workspace.NewOpenFiles(f.rt.workspaces.domain, func(c *workspace.FileChange) { h.events <- c }, opts...)
 	ctx, cancel := context.WithCancel(t.Context())
-	task := supervise.Go(ctx, "test.open-files", h.ow.Run)
+	start := workspace.WithStarter(func(run func(context.Context) error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.tasks = append(h.tasks, supervise.Go(ctx, "test.open-files", run))
+	})
+	h.ow = workspace.NewOpenFiles(f.rt.workspaces.domain, func(c *workspace.FileChange) { h.events <- c }, append([]workspace.OpenFilesOption{start}, opts...)...)
 	t.Cleanup(func() {
 		cancel()
-		testutil.Await(t, task.Done())
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, task := range h.tasks {
+			testutil.Await(t, task.Done())
+		}
 	})
 	return h
 }
@@ -333,5 +343,40 @@ func TestOpenFilesReportsAnotherProcessWriteOnTheRealFileSystem(t *testing.T) {
 	}
 	if got := h.next(); got.Ref != h.ref("a.txt") || got.Stamp.Version != hexSHA("changed") {
 		t.Fatalf("change = %+v, want a.txt at the version the other process wrote", got)
+	}
+}
+
+// TestOpenFilesLoopRunsOnlyWhileFilesAreOpen pins the lifecycle: no task until
+// a file is open, one task for any number of sets, it ends when the last file is
+// closed, and the next open starts a fresh one that still reports changes.
+func TestOpenFilesLoopRunsOnlyWhileFilesAreOpen(t *testing.T) {
+	t.Parallel()
+	h := newWatchHarness(t)
+	f := h.f
+	f.put(t, "a.txt", "a0")
+	started := func() []*supervise.Task {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return append([]*supervise.Task(nil), h.tasks...)
+	}
+	if n := len(started()); n != 0 {
+		t.Fatalf("%d tasks before any file is open", n)
+	}
+	h.set("w1", "a.txt")
+	h.set("w2", "a.txt")
+	if n := len(started()); n != 1 {
+		t.Fatalf("%d tasks after two sets, want one", n)
+	}
+	h.set("w1")
+	h.set("w2")
+	testutil.Await(t, started()[0].Done())
+
+	h.set("w1", "a.txt")
+	if n := len(started()); n != 2 {
+		t.Fatalf("%d tasks after reopening, want a fresh one", n)
+	}
+	f.put(t, "a.txt", "a1")
+	if got := h.next(); got.Stamp.Version != hexSHA("a1") {
+		t.Fatalf("change after reopening = %+v", got)
 	}
 }

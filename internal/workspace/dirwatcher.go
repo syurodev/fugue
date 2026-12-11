@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/fsnotify/fsnotify"
@@ -40,4 +41,10 @@ func WithClock(clk clock.Clock) OpenFilesOption { return func(o *OpenFiles) { o.
 // WithDirWatcher replaces the fsnotify watcher (tests).
 func WithDirWatcher(factory func() (DirWatcher, error)) OpenFilesOption {
 	return func(o *OpenFiles) { o.newWatcher = factory }
+}
+
+// WithStarter sets how the loop is started: the first non-empty set calls it
+// with Run, and Run returns when nothing is open.
+func WithStarter(start func(run func(context.Context) error)) OpenFilesOption {
+	return func(o *OpenFiles) { o.start = start }
 }

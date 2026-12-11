@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
-
 	"github.com/syurodev/fugue/internal/platform/clock"
 )
 
@@ -81,18 +79,25 @@ type OpenFiles struct {
 
 	// dirMu guards fsw and dirs: Set syncs the directory watches itself, so a
 	// file is watched before Set returns and an edit right after it is seen.
-	dirMu sync.Mutex
-	fsw   DirWatcher
-	dirs  map[string]bool
+	dirMu     sync.Mutex
+	fsw       DirWatcher
+	dirs      map[string]bool
+	noWatcher bool
+
+	// start runs the loop; the first non-empty set calls it and the loop ends
+	// by itself when nothing is open, so an idle host has no watcher task.
+	start func(run func(context.Context) error)
 
 	mu      sync.Mutex
+	running bool
 	sets    map[windowKey][]OpenFileRef
 	watched map[OpenFileRef]*watchedFile
 }
 
 // NewOpenFiles returns a watcher that reports changes to emit, which must not
-// block. Run drives it; time comes from the service's clock unless WithClock
-// says otherwise.
+// block. The loop (Run) is started through WithStarter by the first non-empty
+// set and ends when nothing is open; time comes from the service's clock unless
+// WithClock says otherwise.
 func NewOpenFiles(svc *Service, emit func(*FileChange), opts ...OpenFilesOption) *OpenFiles {
 	o := &OpenFiles{
 		svc: svc, clk: svc.clock, emit: emit, newWatcher: NewFSDirWatcher, wake: make(chan struct{}, 1),
@@ -100,13 +105,6 @@ func NewOpenFiles(svc *Service, emit func(*FileChange), opts ...OpenFilesOption)
 	}
 	for _, opt := range opts {
 		opt(o)
-	}
-	// Created here, not in Run, so every Set finds the watcher in place and a
-	// file is watched before Set returns. Run closes it.
-	if fsw, err := o.newWatcher(); err != nil {
-		slog.Warn("file system watcher unavailable, polling open files", "err", err.Error())
-	} else {
-		o.fsw = fsw
 	}
 	return o
 }
@@ -150,8 +148,16 @@ func (o *OpenFiles) Set(ctx context.Context, owner, window string, refs []OpenFi
 		delete(o.sets, key)
 	}
 	o.adopt(next, fresh)
+	launch := !o.running && len(o.watched) > 0
+	if launch {
+		o.running = true
+	}
 	o.mu.Unlock()
+	o.attach()
 	o.syncDirs()
+	if launch && o.start != nil {
+		o.start(o.Run)
+	}
 	o.nudge()
 	return len(ordered), nil
 }
@@ -167,6 +173,24 @@ func (o *OpenFiles) Drop(owner string) {
 	o.adopt(o.unionWith(windowKey{}, nil), nil)
 	o.mu.Unlock()
 	o.syncDirs()
+	o.nudge()
+}
+
+// attach creates the file system watcher if there is none. Where the platform
+// refuses one the safety poll alone finds the changes.
+func (o *OpenFiles) attach() {
+	o.dirMu.Lock()
+	defer o.dirMu.Unlock()
+	if o.fsw != nil || o.noWatcher {
+		return
+	}
+	fsw, err := o.newWatcher()
+	if err != nil {
+		o.noWatcher = true
+		slog.Warn("file system watcher unavailable, polling open files", "err", err.Error())
+		return
+	}
+	o.fsw = fsw
 }
 
 // Notify makes the next tick report a file this host just wrote, if any window
@@ -219,158 +243,6 @@ func (o *OpenFiles) nudge() {
 	select {
 	case o.wake <- struct{}{}:
 	default:
-	}
-}
-
-// loop is the state Run keeps between wake-ups.
-type loop struct {
-	debounce  clock.Timer
-	debounceC <-chan time.Time
-	safety    clock.Timer
-	safetyC   <-chan time.Time
-	events    <-chan fsnotify.Event
-	errs      <-chan error
-}
-
-// Run watches until ctx ends, then closes the file system watcher and stops
-// its timers. Without a watcher (the platform refused one) the safety poll
-// alone finds the changes.
-func (o *OpenFiles) Run(ctx context.Context) error {
-	l := &loop{}
-	o.dirMu.Lock()
-	fsw := o.fsw
-	o.dirMu.Unlock()
-	if fsw != nil {
-		l.events, l.errs = fsw.Events(), fsw.Errors()
-		defer o.release(fsw)
-		o.syncDirs()
-	}
-	defer l.stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-o.wake:
-			o.arm(l)
-		case ev, ok := <-l.events:
-			if !ok {
-				l.events, l.errs = nil, nil
-				continue
-			}
-			if o.markDirty(filepath.Clean(ev.Name)) {
-				o.arm(l)
-			}
-		case watchErr := <-l.errs:
-			if watchErr == nil {
-				l.errs = nil
-				continue
-			}
-			// Events may have been lost: let the poll look at everything now.
-			o.poll(false)
-		case <-l.debounceC:
-			l.debounceC = nil
-			o.poll(true)
-		case <-l.safetyC:
-			l.safetyC = nil
-			o.syncDirs()
-			o.poll(false)
-			o.arm(l)
-		}
-	}
-}
-
-// release detaches and closes the file system watcher.
-func (o *OpenFiles) release(fsw DirWatcher) {
-	o.dirMu.Lock()
-	o.fsw, o.dirs = nil, map[string]bool{}
-	o.dirMu.Unlock()
-	closeWatcher(fsw)
-}
-
-func closeWatcher(w DirWatcher) {
-	if err := w.Close(); err != nil {
-		return
-	}
-}
-
-func (l *loop) stop() {
-	if l.debounce != nil {
-		l.debounce.Stop()
-	}
-	if l.safety != nil {
-		l.safety.Stop()
-	}
-}
-
-// arm starts the timers the current state calls for: the coalescing timer when
-// some file is dirty, the safety poll while any file is open.
-func (o *OpenFiles) arm(l *loop) {
-	empty, dirty := o.state()
-	if dirty && l.debounceC == nil {
-		l.debounce = o.clk.NewTimer(FileWatchInterval)
-		l.debounceC = l.debounce.C()
-	}
-	if !empty && l.safetyC == nil {
-		l.safety = o.clk.NewTimer(SafetyPollInterval)
-		l.safetyC = l.safety.C()
-	}
-}
-
-func (o *OpenFiles) state() (empty, dirty bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	for _, w := range o.watched {
-		if w.dirty {
-			return false, true
-		}
-	}
-	return len(o.watched) == 0, false
-}
-
-// markDirty flags the open files at path and reports whether there were any.
-func (o *OpenFiles) markDirty(path string) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	hit := false
-	for _, w := range o.watched {
-		if w.path == path {
-			w.dirty, hit = true, true
-		}
-	}
-	return hit
-}
-
-// syncDirs makes the watched directories exactly the parents of the open files,
-// one watch per directory however many files it holds.
-func (o *OpenFiles) syncDirs() {
-	want := map[string]bool{}
-	o.mu.Lock()
-	for _, w := range o.watched {
-		want[filepath.Dir(w.path)] = true
-	}
-	o.mu.Unlock()
-	o.dirMu.Lock()
-	defer o.dirMu.Unlock()
-	if o.fsw == nil {
-		return
-	}
-	for dir := range o.dirs {
-		if !want[dir] {
-			if err := o.fsw.Remove(dir); err != nil {
-				slog.Debug("remove a directory watch failed")
-			}
-			delete(o.dirs, dir)
-		}
-	}
-	for dir := range want {
-		if o.dirs[dir] {
-			continue
-		}
-		// A directory that is not there yet stays unwatched; the safety poll
-		// retries it and still sees the file appear.
-		if err := o.fsw.Add(dir); err == nil {
-			o.dirs[dir] = true
-		}
 	}
 }
 
