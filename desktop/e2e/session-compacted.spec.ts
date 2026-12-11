@@ -50,7 +50,7 @@ for (const mode of ["light", "dark"] as const) {
     const rows = page.locator('[data-part="compacted-row"]');
     await expect(rows).toHaveCount(2);
     const first = rows.nth(0);
-    await expect(first).toContainText("Context compacted (27459 tokens before)");
+    await expect(first).toContainText("Context compacted (27.5k tokens before)");
     const trigger = first.getByRole("button");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(first).not.toContainText("Primary Request and Intent");

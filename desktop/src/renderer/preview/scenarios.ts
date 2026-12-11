@@ -596,6 +596,20 @@ export function compactedScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+/** One compaction in each state (FUG-242): running with its elapsed time, finished with a formatted count and summary, and one that never finished. */
+export function compactionStatesScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Keep going on the parser fix." } });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "compacted" },
+    view: { text: `Context compacted (467266 tokens before)\n\n${COMPACT_SUMMARY}` },
+  });
+  add(list, "t1", K.NOTICE, { metadata: { level: "warning", code: "compact_failed" }, view: { text: "Compaction did not finish" } });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "status" }, view: { text: "compacting" }, createdAt: at(100), updatedAt: at(130) });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const EXIT_TAIL = [
   "TypeError: Cannot read properties of undefined (reading 'schema')",
   "    at resolveDeferredTool (cli.js:4812:21)",

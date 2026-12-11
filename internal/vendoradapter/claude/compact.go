@@ -19,6 +19,11 @@ import (
 const (
 	noticeCodeCompacted = "compacted"
 	compactedText       = "Context compacted"
+	// statusCompacting is the system/status value the CLI repeats while it
+	// compacts; the notice ends as compacted or compact_failed.
+	statusCompacting        = "compacting"
+	noticeCodeCompactFailed = "compact_failed"
+	compactFailedText       = "Compaction did not finish"
 	// interruptMarker is the text the CLI writes into the replayed user
 	// message after an interrupt; the turn already ends as interrupted.
 	interruptMarker = "[Request interrupted by user]"
@@ -63,9 +68,35 @@ func (n *Normalizer) normalizeCompactBoundary(line []byte, env *envelope) Observ
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, "system/compact_boundary")
 	}
-	item := compactedItem(n.session, n.currentTurnID(), n.rawRef(env), compactedHeadline(w.Metadata.PreTokens))
+	headline := compactedHeadline(w.Metadata.PreTokens)
+	// The running "compacting" notice becomes the compacted row: same id and
+	// turn, one row for one compaction (FUG-242).
+	if s := n.status; s != nil && s.status == statusCompacting {
+		before := s.item
+		next := bumpRevision(&s.item)
+		next.Metadata = transcript.NoticeMetadata{Level: noticeLevelInfo, Code: noticeCodeCompacted}
+		next.Content = transcript.NoticeContent{Text: headline}
+		n.status = nil
+		n.compacted = &compactedNotice{item: next}
+		return Observation{Updates: []Update{{Before: before, After: next}}}
+	}
+	item := compactedItem(n.session, n.currentTurnID(), n.rawRef(env), headline)
 	n.compacted = &compactedNotice{item: item}
 	return Observation{Records: []transcript.Item{item}}
+}
+
+// abandonedCompaction ends a compacting notice the stream never finished: the
+// row reads "Compaction did not finish" instead of running forever.
+func (n *Normalizer) abandonedCompaction() []Update {
+	s := n.status
+	n.status = nil
+	if s == nil || s.status != statusCompacting {
+		return nil
+	}
+	next := bumpRevision(&s.item)
+	next.Metadata = transcript.NoticeMetadata{Level: noticeLevelWarn, Code: noticeCodeCompactFailed}
+	next.Content = transcript.NoticeContent{Text: compactFailedText}
+	return []Update{{Before: s.item, After: next}}
 }
 
 // userText returns the text of a user message whose content is a bare string

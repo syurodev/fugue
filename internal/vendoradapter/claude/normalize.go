@@ -59,6 +59,14 @@ const (
 	OutcomeFailed    = string(vendor.OutcomeFailed)
 )
 
+// statusNotice is the open system/status notice: the repeats of the same
+// status revise it, and a compact_boundary turns a compacting one into the
+// compacted row (FUG-242).
+type statusNotice struct {
+	item   transcript.Item
+	status string
+}
+
 type unsupportedNotice struct {
 	item  *transcript.Item
 	count int
@@ -120,6 +128,9 @@ type Normalizer struct {
 	// compacted is the latest compacted notice; the summary that follows the
 	// boundary extends it.
 	compacted *compactedNotice
+	// status is the open status notice; output, a blank status or a new
+	// status ends it.
+	status *statusNotice
 	// retry is the session's single api_retry notice: repeats bump its counter
 	// instead of adding rows (the unsupported-notice dedupe, TR-06 v0.4).
 	retry *unsupportedNotice

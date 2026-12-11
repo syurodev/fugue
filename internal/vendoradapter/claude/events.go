@@ -69,13 +69,23 @@ func (n *Normalizer) normalizeStatus(line []byte, env *envelope) Observation {
 	}
 	// A blank or "requesting" status is the live "calling the API" state, not
 	// a transcript item; any other value is a notice and the activity while it
-	// lasts (vendor-runtime §5.1.1).
+	// lasts (vendor-runtime §5.1.1). The CLI repeats a long status as a
+	// heartbeat (every 30 s while it compacts): a repeat of the open status
+	// revises its notice, it never adds a row.
 	if w.Status == "" || w.Status == activityRequesting {
+		n.status = nil
 		n.setActivityName(activityRequesting)
 		return Observation{}
 	}
 	n.setActivityName(w.Status)
-	return Observation{Records: []transcript.Item{{
+	if s := n.status; s != nil && s.status == w.Status {
+		// Across a turn boundary too: the notice keeps its first turn, so a
+		// compaction that outlives its turn never leaves an orphan running row.
+		before := s.item
+		s.item = bumpRevision(&s.item)
+		return Observation{Updates: []Update{{Before: before, After: s.item}}}
+	}
+	item := transcript.Item{
 		ID:        "notice-" + n.rawRef(env),
 		SessionID: n.session,
 		TurnID:    n.currentTurnID(),
@@ -83,7 +93,9 @@ func (n *Normalizer) normalizeStatus(line []byte, env *envelope) Observation {
 		RawRef:    n.rawRef(env),
 		Metadata:  transcript.NoticeMetadata{Level: noticeLevelInfo, Code: systemSubtypeStatus},
 		Content:   transcript.NoticeContent{Text: w.Status},
-	}}}
+	}
+	n.status = &statusNotice{item: item, status: w.Status}
+	return Observation{Records: []transcript.Item{item}}
 }
 
 func (n *Normalizer) normalizeInit(line []byte, env *envelope) Observation {
