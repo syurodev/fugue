@@ -158,3 +158,22 @@ func TestReplayingTheCompactionFramesYieldsTheSameSingleItem(t *testing.T) {
 		}
 	}
 }
+
+// TestCompactionSpanningATurnBoundaryIsStillOneRow: the turn's result frame
+// (which releases tool-call state) and a new turn between the status frames
+// and compact_boundary leave the one status notice open and revised in place.
+func TestCompactionSpanningATurnBoundaryIsStillOneRow(t *testing.T) {
+	t.Parallel()
+	n := normalizerInTurn()
+	first := oneRecord(t, feedRef(t, n, statusCompactingLine))
+	feedLine(t, n, unsolicitedResult)
+	n.BeginTurn("t2")
+	heartbeat := `{"type":"system","subtype":"status","status":"compacting","uuid":"s5","session_id":"s"}`
+	if up := onlyUpdate(t, feedRef(t, n, heartbeat)); up.After.ID != first.ID {
+		t.Fatalf("heartbeat after the turn end revised %s, want %s", up.After.ID, first.ID)
+	}
+	done := onlyUpdate(t, feedRef(t, n, compactBoundaryLine))
+	if meta, _ := hookOf(t, &done.After); done.After.ID != first.ID || meta.Code != noticeCodeCompacted {
+		t.Fatalf("boundary = %+v %+v", done.After, meta)
+	}
+}

@@ -78,7 +78,9 @@ func (n *Normalizer) normalizeStatus(line []byte, env *envelope) Observation {
 		return Observation{}
 	}
 	n.setActivityName(w.Status)
-	if s := n.status; s != nil && s.status == w.Status && s.item.TurnID == n.currentTurnID() {
+	if s := n.status; s != nil && s.status == w.Status {
+		// Across a turn boundary too: the notice keeps its first turn, so a
+		// compaction that outlives its turn never leaves an orphan running row.
 		before := s.item
 		s.item = bumpRevision(&s.item)
 		return Observation{Updates: []Update{{Before: before, After: s.item}}}
