@@ -1,8 +1,8 @@
 // Open with the default app and reveal in the file manager (FUG-261). The path comes from the renderer, so it is
 // untrusted data: it must be an absolute path to an existing, readable regular file or directory, it is resolved
 // through symlinks before anything acts on it, and a sender that is not the trusted app frame gets a refusal.
-// Opening hands a file to the operating system, which may run it, so a program, script or app bundle is revealed
-// in the file manager instead of opened. Neither the path nor an error text is logged or returned.
+// Opening hands a file to the operating system, which may run it, so only known document, media and text types open;
+// everything else is revealed in the file manager instead. Neither the path nor an error text is logged or returned.
 import path from "node:path";
 import type { LocalFileActionResult } from "../shared/localFiles";
 import type { IpcInvokeEventLike } from "./windowManager";
@@ -10,45 +10,56 @@ import type { IpcInvokeEventLike } from "./windowManager";
 /** The most a path may be; longer is refused before the disk is touched. */
 export const LOCAL_FILE_PATH_MAX_CHARS = 4096;
 
-/** Extensions the operating system may execute or install when opened. */
-const RUNNABLE_EXTENSIONS: ReadonlySet<string> = new Set([
-  ".sh",
-  ".bash",
-  ".zsh",
-  ".fish",
-  ".command",
-  ".desktop",
-  ".run",
-  ".appimage",
-  ".bin",
-  ".exe",
-  ".bat",
-  ".cmd",
-  ".com",
-  ".msi",
-  ".msp",
-  ".scr",
-  ".lnk",
-  ".ps1",
-  ".psm1",
-  ".vbs",
-  ".vbe",
-  ".wsf",
-  ".wsh",
-  ".reg",
-  ".dll",
-  ".jar",
-  ".app",
-  ".pkg",
-  ".dmg",
-  ".workflow",
-  ".action",
-  ".scpt",
-  ".terminal",
+/**
+ * Extensions opened with the default app: documents, images, media and data or plain text files whose default
+ * handler is a viewer or an editor. It is an allowlist because a denylist of runnable types can never be complete,
+ * and the path may name a file an agent just created. Anything else, an extensionless file included, is revealed.
+ * Web pages (.html, .htm, .svg is an image and stays) are revealed, not opened.
+ */
+const OPENABLE_EXTENSIONS: ReadonlySet<string> = new Set([
+  ".pdf",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".svg",
+  ".bmp",
+  ".ico",
+  ".txt",
+  ".md",
+  ".csv",
+  ".tsv",
+  ".log",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".docx",
+  ".xlsx",
+  ".pptx",
+  ".odt",
+  ".ods",
+  ".odp",
+  ".mp3",
+  ".mp4",
+  ".mov",
+  ".wav",
+  ".go",
+  ".ts",
+  ".tsx",
+  ".rs",
+  ".java",
+  ".kt",
+  ".c",
+  ".h",
+  ".cpp",
+  ".hpp",
+  ".css",
+  ".sql",
+  ".proto",
 ]);
-
-/** Extensions the Windows script host runs when opened; elsewhere they are source files an editor opens. */
-const WINDOWS_SCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([".js", ".jse"]);
 
 const EXECUTE_BITS = 0o111;
 
@@ -72,12 +83,14 @@ export interface LocalFileActionDeps {
   readonly platform: NodeJS.Platform;
 }
 
-/** True when handing this path to the operating system could run it. */
+/**
+ * True when handing this path to the operating system could run it: anything not on the allowlist (a folder named
+ * like an app bundle included), and any file with an execute bit, whatever its name.
+ */
 export function isRunnable(target: string, stat: LocalFileStat, platform: NodeJS.Platform): boolean {
-  const ext = path.extname(target).toLowerCase();
-  if (RUNNABLE_EXTENSIONS.has(ext) || (platform === "win32" && WINDOWS_SCRIPT_EXTENSIONS.has(ext))) return true;
-  // A file with an execute bit; a folder always has it and is not a program.
-  return platform !== "win32" && stat.isFile() && (stat.mode & EXECUTE_BITS) !== 0;
+  if (stat.isDirectory()) return /\.(app|bundle|workflow|action)$/i.test(target);
+  if (!OPENABLE_EXTENSIONS.has(path.extname(target).toLowerCase())) return true;
+  return platform !== "win32" && (stat.mode & EXECUTE_BITS) !== 0;
 }
 
 async function validated(deps: LocalFileActionDeps, raw: unknown): Promise<{ target: string; stat: LocalFileStat } | null> {

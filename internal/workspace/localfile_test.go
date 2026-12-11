@@ -8,8 +8,12 @@ import (
 )
 
 const (
-	localFileNotes = "notes.md"
-	localFileNote  = "# Notes\none\ntwo\nthree\n"
+	localFileNotes  = "notes.md"
+	localFileNote   = "# Notes\none\ntwo\nthree\n"
+	localFileSecret = "secret.txt"
+	localFileAbsent = "nope.go"
+	localFileClimb  = "../outside/" + localFileSecret
+	localFileSkill  = "~/.claude/skills/x/SKILL.md"
 )
 
 // writeLocal writes a file with parents and returns its path.
@@ -40,35 +44,37 @@ func TestReadLocalFileServesRelativeAbsoluteAndHomePaths(t *testing.T) {
 	f.svc.homeDir = home
 	writeLocal(t, f.root, localFileNotes, localFileNote)
 	skill := writeLocal(t, home, filepath.Join(".claude", "skills", "x", "SKILL.md"), "skill\n")
+
+	assertLocalRelativeRead(t, f)
+	assertLocalAbsoluteRead(t, f)
+	for _, path := range []string{skill, localFileSkill} {
+		got, code := f.readLocal(t, path, 0, 0)
+		if code != "" || got.Content != "skill" || got.RootRelativePath != "" {
+			t.Fatalf("%s = (%+v, %q), want it served outside every root", path, got, code)
+		}
+	}
+}
+
+func assertLocalRelativeRead(t *testing.T, f *fileReadFixture) {
+	t.Helper()
 	resolvedRoot, err := filepath.EvalSymlinks(f.root)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	rel, code := f.readLocal(t, localFileNotes, 0, 0)
 	if code != "" || rel.Kind != LocalFileText || rel.TotalLines != 4 || rel.Language != langMarkdown || rel.SizeBytes != int64(len(localFileNote)) {
 		t.Fatalf("relative read = (%+v, %q)", rel, code)
 	}
-	if rel.ResolvedPath != filepath.Join(resolvedRoot, localFileNotes) {
-		t.Fatalf("resolved path = %q", rel.ResolvedPath)
+	if rel.ResolvedPath != filepath.Join(resolvedRoot, localFileNotes) || rel.RootRelativePath != localFileNotes {
+		t.Fatalf("resolved = %q, relative = %q", rel.ResolvedPath, rel.RootRelativePath)
 	}
+}
 
-	if rel.RootRelativePath != localFileNotes {
-		t.Fatalf("root relative path = %q", rel.RootRelativePath)
-	}
-
+func assertLocalAbsoluteRead(t *testing.T, f *fileReadFixture) {
+	t.Helper()
 	abs, code := f.readLocal(t, filepath.Join(f.root, localFileNotes), 2, 3)
 	if code != "" || abs.Content != "one\ntwo" || !abs.Truncated || abs.TotalLines != 4 {
 		t.Fatalf("absolute ranged read = (%+v, %q)", abs, code)
-	}
-
-	outside, code := f.readLocal(t, skill, 0, 0)
-	if code != "" || outside.Content != "skill" || outside.RootRelativePath != "" {
-		t.Fatalf("a path outside the workspace = (%+v, %q), want it served", outside, code)
-	}
-	tilde, code := f.readLocal(t, "~/.claude/skills/x/SKILL.md", 0, 0)
-	if code != "" || tilde.Content != "skill" {
-		t.Fatalf("home path = (%+v, %q)", tilde, code)
 	}
 }
 
@@ -77,22 +83,23 @@ func TestReadLocalFileServesRelativeAbsoluteAndHomePaths(t *testing.T) {
 func TestReadLocalFileReportsKindsWithoutContent(t *testing.T) {
 	t.Parallel()
 	f := newFileReadFixture(t)
-
-	bin, code := f.readLocal(t, "bin.dat", 0, 0)
-	if code != "" || bin.Kind != LocalFileBinary || bin.Content != "" || bin.ResolvedPath == "" {
-		t.Fatalf("binary = (%+v, %q)", bin, code)
-	}
 	writeLocal(t, f.root, "latin1.txt", "caf\xe9\n")
-	if got, code := f.readLocal(t, "latin1.txt", 0, 0); code != "" || got.Kind != LocalFileBinary {
-		t.Fatalf("invalid UTF-8 = (%+v, %q), want binary", got, code)
+	cases := []struct {
+		name string
+		path string
+		kind string
+		size int64
+	}{
+		{"binary", "bin.dat", LocalFileBinary, 3},
+		{"invalid UTF-8", "latin1.txt", LocalFileBinary, 5},
+		{"over the cap", "big.txt", LocalFileTooLarge, FileReadMaxBytes + 1},
+		{"folder", fileTestNested, LocalFileDirectory, 0},
 	}
-	big, code := f.readLocal(t, "big.txt", 0, 0)
-	if code != "" || big.Kind != LocalFileTooLarge || big.Content != "" || big.SizeBytes != FileReadMaxBytes+1 {
-		t.Fatalf("big = (%+v, %q)", big, code)
-	}
-	dir, code := f.readLocal(t, fileTestNested, 0, 0)
-	if code != "" || dir.Kind != LocalFileDirectory || dir.ResolvedPath == "" {
-		t.Fatalf("directory = (%+v, %q)", dir, code)
+	for _, tc := range cases {
+		got, code := f.readLocal(t, tc.path, 0, 0)
+		if code != "" || got.Kind != tc.kind || got.Content != "" || got.ResolvedPath == "" || got.SizeBytes != tc.size {
+			t.Errorf("%s = (%+v, %q)", tc.name, got, code)
+		}
 	}
 }
 
@@ -133,10 +140,10 @@ func TestReadLocalFileRefusesWithTypedCodes(t *testing.T) {
 	}{
 		"empty":            {"", ErrPathOutsideRoot},
 		"NUL":              {"notes\x00.md", ErrPathOutsideRoot},
-		"relative escape":  {"../outside/secret.txt", ErrPathOutsideRoot},
-		"absolute parent":  {f.root + "/../outside/secret.txt", ErrPathOutsideRoot},
-		"missing relative": {"nope.go", ErrFileNotFound},
-		"missing absolute": {filepath.Join(f.outside, "nope.go"), ErrFileNotFound},
+		"relative escape":  {localFileClimb, ErrPathOutsideRoot},
+		"absolute parent":  {f.root + "/" + localFileClimb, ErrPathOutsideRoot},
+		"missing relative": {localFileAbsent, ErrFileNotFound},
+		"missing absolute": {filepath.Join(f.outside, localFileAbsent), ErrFileNotFound},
 		"fugue data dir":   {own, ErrPathDenied},
 		"fugue home":       {home, ErrPathDenied},
 		"fugue data root":  {f.svc.paths.DataDir, ErrPathDenied},
@@ -146,11 +153,11 @@ func TestReadLocalFileRefusesWithTypedCodes(t *testing.T) {
 			t.Errorf("%s: code = %q, want %q", name, code, tc.want)
 		}
 	}
-	if _, err := f.svc.ReadLocalFile(t.Context(), "no-such-workspace", testMainRoot, filepath.Join(f.outside, "secret.txt"), 0, 0); err == nil {
+	if _, err := f.svc.ReadLocalFile(t.Context(), "no-such-workspace", testMainRoot, filepath.Join(f.outside, localFileSecret), 0, 0); err == nil {
 		t.Fatal("an unknown workspace read a file")
 	}
-	_, err := f.svc.ReadLocalFile(t.Context(), f.wsID, testMainRoot, filepath.Join(f.outside, "nope.go"), 0, 0)
-	if err == nil || strings.Contains(err.Error(), "nope.go") {
+	_, err := f.svc.ReadLocalFile(t.Context(), f.wsID, testMainRoot, filepath.Join(f.outside, localFileAbsent), 0, 0)
+	if err == nil || strings.Contains(err.Error(), localFileAbsent) {
 		t.Fatalf("the refusal must not carry the path: %v", err)
 	}
 }

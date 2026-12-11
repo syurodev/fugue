@@ -60,7 +60,7 @@ export function FileSlot({ pane }: SlotProps) {
                     type="button"
                     aria-label={`Close ${baseName(f.path)}`}
                     onClick={() => close(f.path)}
-                    className="kit-focus-ring absolute end-1 z-10 flex size-5 cursor-pointer items-center justify-center rounded-sm text-icon-muted hover:bg-hover-wash hover:text-fg"
+                    className="kit-focus-ring absolute end-1 z-sticky flex size-5 cursor-pointer items-center justify-center rounded-sm text-icon-muted hover:bg-hover-wash hover:text-fg"
                   >
                     <X className="size-3" strokeWidth={1.75} aria-hidden />
                   </button>

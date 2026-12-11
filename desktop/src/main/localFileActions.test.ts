@@ -78,18 +78,34 @@ describe("local file actions (FUG-261)", () => {
     }
   });
 
-  it("reveals instead of opening a script, a program or an executable file", async () => {
-    for (const [name, stat] of [
-      ["/a/run.sh", file()],
-      ["/a/Tool.EXE", file()],
-      ["/a/Game.app", dir],
-      ["/a/tool", file(0o755)],
-    ] as const) {
-      const d = deps({ stat: async () => stat });
+  it("opens a known document or media type", async () => {
+    for (const name of ["/a/report.PDF", "/a/shot.png", "/a/notes.md", "/a/data.json", "/a/main.go"]) {
+      const d = deps();
+      expect(await createLocalFileActionHandlers(d).open(event, name)).toBe("opened");
+      expect(d.openPath).toHaveBeenCalledWith(name);
+    }
+  });
+
+  it("reveals instead of opening a type that is not on the allowlist, one without an extension and a web page", async () => {
+    for (const name of ["/a/x.hta", "/a/link.url", "/a/run.sh", "/a/Tool.EXE", "/a/page.html", "/a/Makefile", "/a/x.pyw", "/a/x.desktop"]) {
+      const d = deps();
       expect(await createLocalFileActionHandlers(d).open(event, name)).toBe("revealed");
       expect(d.openPath).not.toHaveBeenCalled();
       expect(d.showItemInFolder).toHaveBeenCalledWith(name);
     }
+  });
+
+  it("reveals an executable file even with an allowed extension", async () => {
+    const d = deps({ stat: async () => file(0o755) });
+    expect(await createLocalFileActionHandlers(d).open(event, "/a/notes.txt")).toBe("revealed");
+    expect(d.openPath).not.toHaveBeenCalled();
+  });
+
+  it("opens a folder in the file manager but reveals an app bundle", async () => {
+    const d = deps({ stat: async () => dir });
+    expect(await createLocalFileActionHandlers(d).open(event, "/a/docs")).toBe("opened");
+    const bundle = deps({ stat: async () => dir });
+    expect(await createLocalFileActionHandlers(bundle).open(event, "/a/Game.app")).toBe("revealed");
   });
 
   it("answers refused when the system cannot open the file", async () => {
@@ -97,11 +113,9 @@ describe("local file actions (FUG-261)", () => {
     expect(await createLocalFileActionHandlers(d).open(event, "/a/b.txt")).toBe("refused");
   });
 
-  it("does not treat the execute bit of a folder or on Windows as a program", () => {
+  it("ignores the execute bit of a folder and on Windows, where the extension decides", () => {
     expect(isRunnable("/a/dir", dir, "linux")).toBe(false);
     expect(isRunnable("C:\\a\\b.txt", file(0o755), "win32")).toBe(false);
     expect(isRunnable("C:\\a\\b.bat", file(), "win32")).toBe(true);
-    expect(isRunnable("/a/main.js", file(), "linux")).toBe(false);
-    expect(isRunnable("C:\\a\\main.js", file(), "win32")).toBe(true);
   });
 });
