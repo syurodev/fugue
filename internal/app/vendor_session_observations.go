@@ -21,15 +21,8 @@ func (a *vendorSessionActor) handleObservation(ctx context.Context, observation 
 	a.observeAccount(observation)
 	a.observeActivity(observation)
 	a.manager.notifyObservation(a.info.ID)
-	if observation.Init != nil {
-		commands := slices.Clone(observation.Init.SlashCommands)
-		if !slices.Equal(commands, a.slashCommands) {
-			a.slashCommands = commands
-			state, reason := stateToStore(a.state)
-			if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorSessionStateChanged, State: state, WaitingReason: reason}); err != nil {
-				return err
-			}
-		}
+	if err := a.syncSlashCommands(ctx, observation.Init); err != nil {
+		return err
 	}
 	if err := a.persistInit(ctx, observation.Init); err != nil {
 		return err
@@ -52,14 +45,34 @@ func (a *vendorSessionActor) handleObservation(ctx context.Context, observation 
 	if err := a.handleServerRequest(ctx, observation.ServerRequest); err != nil {
 		return err
 	}
-	if observation.CancelledRequestID != "" && a.manager.deps.Relay != nil {
-		a.manager.deps.Relay.CancelServerRequest(a.info.ID, observation.CancelledRequestID)
-	}
+	a.cancelWithdrawnRequest(observation.CancelledRequestID)
 	if err := a.persistTurnEnd(ctx, observation.TurnEnd); err != nil {
 		return err
 	}
 	a.resetIdleTimer(ctx)
 	return nil
+}
+
+// syncSlashCommands records a changed slash command list the vendor reported.
+func (a *vendorSessionActor) syncSlashCommands(ctx context.Context, init *vendor.Init) error {
+	if init == nil {
+		return nil
+	}
+	commands := slices.Clone(init.SlashCommands)
+	if slices.Equal(commands, a.slashCommands) {
+		return nil
+	}
+	a.slashCommands = commands
+	state, reason := stateToStore(a.state)
+	return a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorSessionStateChanged, State: state, WaitingReason: reason})
+}
+
+// cancelWithdrawnRequest closes the pending interaction of a request the
+// vendor withdrew itself (FUG-260).
+func (a *vendorSessionActor) cancelWithdrawnRequest(requestID string) {
+	if requestID != "" && a.manager.deps.Relay != nil {
+		a.manager.deps.Relay.CancelServerRequest(a.info.ID, requestID)
+	}
 }
 
 func (a *vendorSessionActor) persistInit(ctx context.Context, init *vendor.Init) error {

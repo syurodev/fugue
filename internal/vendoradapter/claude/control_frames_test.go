@@ -152,11 +152,11 @@ func TestControlCancelClosesTheRequestAndLogsEveryControlFrame(t *testing.T) {
 func TestControlFrameIDReadsEveryFrameShape(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ raw, want string }{
-		"request": {`{"type":"control_request","request_id":"a","request":{"subtype":"x"}}`, "a"},
-		"cancel":  {`{"type":"control_cancel_request","request_id":"b"}`, "b"},
-		"answer":  {`{"type":"control_response","response":{"subtype":"success","request_id":"c","response":{"request_id":"inner"}}}`, "c"},
-		"none":    {`{"type":"control_response"}`, ""},
-		"garbage": {`not json`, ""},
+		"control request": {`{"type":"control_request","request_id":"a","request":{"subtype":"x"}}`, "a"},
+		"cancel":          {`{"type":"control_cancel_request","request_id":"b"}`, "b"},
+		"answer":          {`{"type":"control_response","response":{"subtype":"success","request_id":"c","response":{"request_id":"inner"}}}`, "c"},
+		"none":            {`{"type":"control_response"}`, ""},
+		"garbage":         {`not json`, ""},
 	} {
 		if got := controlFrameID([]byte(tc.raw)); got != tc.want {
 			t.Errorf("%s: controlFrameID = %q, want %q", name, got, tc.want)

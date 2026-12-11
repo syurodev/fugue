@@ -4,6 +4,8 @@ import (
 	"testing"
 )
 
+const testClientRef = "app/conn-7/pid-4242"
+
 // FUG-260: a vendor that withdraws a pending request closes only that
 // request, and the ticket remembers which client answered.
 
@@ -38,16 +40,16 @@ func TestAnswerRecordsWhichClientAnswered(t *testing.T) {
 	ticket := mustEnsure(t, owner, relayedSpec(t, "turn-1", "req-1"))
 	answered := mustAnswer(t, owner, &Decision{
 		Incarnation: owner.Incarnation(), RequestID: ticket.RequestID, Outcome: OutcomeAnswered,
-		OptionID: vendorOptionAllow, AnsweredBy: "app/conn-7/pid-4242",
+		OptionID: vendorOptionAllow, AnsweredBy: testClientRef,
 	})
-	if answered.AnsweredBy != "app/conn-7/pid-4242" {
+	if answered.AnsweredBy != testClientRef {
 		t.Fatalf("AnsweredBy = %q", answered.AnsweredBy)
 	}
 	delivered, err := owner.TakeRelayed(ticket.OperationID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if delivered.AnsweredBy != "app/conn-7/pid-4242" {
+	if delivered.AnsweredBy != testClientRef {
 		t.Fatalf("delivered AnsweredBy = %q, want it carried to the relay", delivered.AnsweredBy)
 	}
 }
