@@ -34,7 +34,7 @@ func (n *Normalizer) normalizeNested(line []byte, env *envelope) Observation {
 
 	switch env.Type {
 	case roleAssistant:
-		obs.Records = n.normalizeNestedAssistant(line, parent)
+		obs.Records = n.normalizeNestedAssistant(line, env, parent)
 	case roleUser:
 		obs.Records, obs.Updates = n.normalizeNestedUser(line, parent)
 	}
@@ -61,21 +61,22 @@ func (n *Normalizer) resolveParentSubagent(id string) *transcript.Item {
 	return nil
 }
 
-func (n *Normalizer) normalizeNestedAssistant(line []byte, parent *transcript.Item) []transcript.Item {
+func (n *Normalizer) normalizeNestedAssistant(line []byte, env *envelope, parent *transcript.Item) []transcript.Item {
 	var w wireAssistant
 	if json.Unmarshal(line, &w) != nil {
 		return nil
 	}
+	rawRef := n.rawRef(env)
 	records := make([]transcript.Item, 0, len(w.Message.Content))
 	for i := range w.Message.Content {
-		if item, ok := n.nestedAssistantBlock(w.Message, &w.Message.Content[i], parent); ok {
+		if item, ok := n.nestedAssistantBlock(w.Message, &w.Message.Content[i], parent, rawRef); ok {
 			records = append(records, item)
 		}
 	}
 	return records
 }
 
-func (n *Normalizer) nestedAssistantBlock(msg wireMessage, block *wireBlock, parent *transcript.Item) (transcript.Item, bool) {
+func (n *Normalizer) nestedAssistantBlock(msg wireMessage, block *wireBlock, parent *transcript.Item, rawRef string) (transcript.Item, bool) {
 	switch block.Type {
 	case contentTypeText:
 		item := n.textItem(msg, block, transcript.AssistantMessage,
@@ -90,13 +91,13 @@ func (n *Normalizer) nestedAssistantBlock(msg wireMessage, block *wireBlock, par
 		item.TurnID = parent.TurnID
 		return item, true
 	case "tool_use":
-		return n.nestedToolUseItem(block, parent)
+		return n.nestedToolUseItem(block, parent, rawRef)
 	default:
 		return transcript.Item{}, false
 	}
 }
 
-func (n *Normalizer) nestedToolUseItem(block *wireBlock, parent *transcript.Item) (transcript.Item, bool) {
+func (n *Normalizer) nestedToolUseItem(block *wireBlock, parent *transcript.Item, rawRef string) (transcript.Item, bool) {
 	if block.ID == "" {
 		return transcript.Item{}, false
 	}
@@ -105,7 +106,7 @@ func (n *Normalizer) nestedToolUseItem(block *wireBlock, parent *transcript.Item
 		SessionID: n.session,
 		TurnID:    parent.TurnID,
 		Kind:      transcript.ToolCall,
-		RawRef:    parent.RawRef,
+		RawRef:    rawRef,
 		Metadata:  transcript.ToolCallMetadata{ToolName: block.Name, Status: toolPending, TaskID: parent.ID},
 		Content:   transcript.ToolCallContent{Title: block.Name, Input: string(block.Input)},
 	}

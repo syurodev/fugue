@@ -16,21 +16,22 @@ const (
 	metadataDecider        = "Decider"
 	metadataSource         = "Source"
 	metadataLevel          = "Level"
+	metadataTaskID         = "TaskID"
 )
 
 func validateItemMetadata(item *Item) error {
 	fields := map[string][]string{
 		KindUserMessage:      {metadataOrigin},
-		KindAssistantMessage: {"Model"},
-		KindReasoning:        {metadataReasoningState},
-		KindToolCall:         {"Tool", metadataStatus, "ExitCode", "DurationMillis", "WorkerID"},
-		KindFileChange:       {metadataChangeKind, "LinesAdded", "LinesRemoved"},
+		KindAssistantMessage: {"Model", metadataTaskID},
+		KindReasoning:        {metadataReasoningState, metadataTaskID},
+		KindToolCall:         {"Tool", metadataStatus, "ExitCode", "DurationMillis", "WorkerID", metadataTaskID},
+		KindFileChange:       {metadataChangeKind, "LinesAdded", "LinesRemoved", metadataTaskID},
 		KindApproval:         {"RequestKind", "Decision", metadataDecider, "Receipt"},
 		KindPlan:             {"StepCount", "CurrentStep"},
-		KindSubagent:         {metadataStatus, "TaskID", "Tool", "StepCount", "DurationMillis", "Background"},
+		KindSubagent:         {metadataStatus, metadataTaskID, "Tool", "StepCount", "DurationMillis", "Background"},
 		KindCommand:          {metadataSource},
 		KindTeamProposal:     {"ProposalID", "AgentCount", "Decision"},
-		KindTaskLink:         {"TaskID", "Agent", metadataStatus},
+		KindTaskLink:         {metadataTaskID, "Agent", metadataStatus},
 		KindUsage:            {"InputTokens", "OutputTokens", "CacheTokens", "Cost"},
 		KindQuota:            {"Account", "Window", "Used", "ResetAt"},
 		KindNotice:           {metadataLevel, "Code", "FindingCount", "FindingFiles", "ScanIncomplete"},

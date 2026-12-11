@@ -94,7 +94,7 @@ func (a *vendorSessionActor) persistObservedItems(ctx context.Context, items []t
 }
 
 func (a *vendorSessionActor) ensureVendorTurnStarted(ctx context.Context, turnID string) error {
-	if !strings.HasPrefix(turnID, "vendor-") || a.turns[turnID] {
+	if !strings.HasPrefix(turnID, "vendor-") || a.turns[turnID] || a.closedVendorTurns[turnID] {
 		return nil
 	}
 	if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorTurnStarted, TurnID: turnID, TurnOrigin: vendorstore.TurnOriginVendor}); err != nil {
@@ -212,6 +212,7 @@ func (a *vendorSessionActor) persistVendorTurnEnd(ctx context.Context, turnID, o
 		return err
 	}
 	delete(a.turns, turnID)
+	a.closedVendorTurns[turnID] = true
 	a.logTurnEnd(ctx, turnID, outcome)
 	a.cancelTurnInteractions(turnID)
 	a.manager.notifyWake(a.info.ID)
@@ -280,6 +281,7 @@ func (a *vendorSessionActor) endAbsorbedVendorTurns(ctx context.Context, outcome
 			return err
 		}
 		delete(a.turns, id)
+		a.closedVendorTurns[id] = true
 		a.logTurnEnd(ctx, id, outcome)
 		a.cancelTurnInteractions(id)
 	}

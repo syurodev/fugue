@@ -64,3 +64,14 @@ func TestNestedSubagentRecursiveAndLeadIsolation(t *testing.T) {
 		t.Fatalf("quiet nested frame leaked records=%d updates=%d vendorTurn=%q", len(quiet.Records), len(quiet.Updates), n.vendorTurn)
 	}
 }
+
+func TestNestedToolUseRawRefIsItsOwnFrame(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("turn-1")
+	feedLine(t, n, toolUseLine(testSubagentID, toolAgent, `{"description":"x"}`))
+	obs := feed(t, n, `{"type":"assistant","uuid":"frame-uuid-1","parent_tool_use_id":"sa-1","session_id":"s","message":{"id":"m-2","content":[{"type":"tool_use","id":"child-bash","name":"Bash","input":{"command":"true"}}]}}`)
+	if len(obs.Records) != 1 || obs.Records[0].RawRef != "frame-uuid-1" {
+		t.Fatalf("records = %+v, want one tool_call with RawRef frame-uuid-1", obs.Records)
+	}
+}

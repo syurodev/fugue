@@ -168,4 +168,25 @@ describe("subagent child items never leak into lead buildRows (FUG-254)", () => 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ type: "item", key: "toolu-sa-1", children: [sameTurnTool] });
   });
+
+  it("keeps child messages and thoughts out of lead rows when the parent subagent is not loaded", () => {
+    n = 0;
+    const childMsg = item({
+      id: "orphan-msg",
+      kind: "assistant_message",
+      sequence: next(),
+      turnId: "t1",
+      meta: { taskId: "toolu-missing" },
+      view: { text: "child text" },
+    });
+    const childThought = item({
+      id: "orphan-thought",
+      kind: "reasoning",
+      sequence: next(),
+      turnId: "t1",
+      meta: { taskId: "toolu-missing", reasoningState: "plain" },
+      view: { text: "child thought" },
+    });
+    expect(buildRows([childMsg, childThought, message()]).map((r) => r.type)).toEqual(["assistant"]);
+  });
 });

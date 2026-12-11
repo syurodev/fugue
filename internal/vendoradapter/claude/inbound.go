@@ -194,11 +194,12 @@ func (n *Normalizer) rememberInboundSuggestions(id, suggestions string) {
 }
 
 // clearInboundSuggestions releases any unanswered can_use_tool suggestions
-// when the session closes.
+// and the nested-subagent ownership links when the session closes.
 func (n *Normalizer) clearInboundSuggestions() {
 	n.mu.Lock()
 	n.inboundSuggestions = nil
 	n.inboundSuggestionOrder = nil
+	n.parentSubagent = nil
 	n.mu.Unlock()
 }
 

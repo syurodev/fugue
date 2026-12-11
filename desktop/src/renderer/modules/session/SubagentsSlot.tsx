@@ -4,8 +4,9 @@ import { Badge, Button, cn, EmptyState, SlotContainer, Spinner, Trace } from "..
 import { displayView, type TranscriptItemVM, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { AssistantRow } from "./transcript/rows/MessageRows";
 import { WorkRow } from "./transcript/rows/WorkRow";
-import { SessionContext } from "./transcript/SessionContext";
+import { SessionContext, useOptionalSessionContext } from "./transcript/SessionContext";
 import type { SubagentPhase } from "./transcript/subagentModel";
 import { extractSubagentRuns, type SubagentRun } from "./transcript/subagentSlotModel";
 
@@ -47,7 +48,7 @@ function phaseLabel(phase: SubagentPhase): string {
 }
 
 type SubagentTranscriptSegment =
-  | { readonly type: "message"; readonly key: string; readonly text: string }
+  | { readonly type: "message"; readonly key: string; readonly item: TranscriptItemVM }
   | { readonly type: "trace"; readonly key: string; readonly items: readonly TranscriptItemVM[] };
 
 function buildSubagentSegments(children: readonly TranscriptItemVM[]): readonly SubagentTranscriptSegment[] {
@@ -63,16 +64,65 @@ function buildSubagentSegments(children: readonly TranscriptItemVM[]): readonly 
 
   for (const child of children) {
     if (child.kind === "assistant_message") {
-      const text = displayView(child).text.trim();
-      if (!text) continue;
+      // trim() only decides emptiness: the stored text keeps its leading indentation (code blocks).
+      if (!displayView(child).text.trim()) continue;
       flushTrace();
-      segments.push({ type: "message", key: child.id, text });
+      segments.push({ type: "message", key: child.id, item: child });
       continue;
     }
     traceRun.push(child);
   }
   flushTrace();
   return segments;
+}
+
+/** The selected run's transcript: child messages, grouped steps, and the final report when it adds something. */
+function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
+  const session = useOptionalSessionContext();
+  const scope = session ? { workspaceId: session.workspaceId, rootName: session.rootName } : undefined;
+  const segments = useMemo(() => buildSubagentSegments(run.children), [run.children]);
+  const lastMsg = [...segments].reverse().find((s) => s.type === "message");
+  const lastText = lastMsg?.type === "message" ? displayView(lastMsg.item).text.trim() : undefined;
+  const showOutput = run.output.trim() !== "" && (lastText === undefined || lastText !== run.output.trim());
+  const active = run.phase === "running" || run.phase === "background";
+  return (
+    <>
+      {segments.map((seg) =>
+        seg.type === "trace" ? (
+          <Trace key={seg.key} data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+            <div className="flex flex-col gap-xs">
+              {seg.items.map((child) => (
+                <WorkRow key={child.id} item={child} />
+              ))}
+            </div>
+          </Trace>
+        ) : (
+          <div key={seg.key} data-part="subagent-message" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+            <AssistantRow item={seg.item} />
+          </div>
+        ),
+      )}
+
+      {showOutput ? (
+        <div data-part="subagent-output" className="rounded-xl border border-border-subtle bg-surface-base p-md">
+          {segments.length > 0 ? <div className="mb-xs text-caption font-medium text-fg-muted">Final report</div> : null}
+          <MarkdownView text={run.output} trust="trusted" localImageScope={scope} />
+        </div>
+      ) : null}
+
+      {segments.length === 0 && !showOutput ? (
+        <EmptyState
+          icon={<Bot className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
+          title={active ? "Subagent is running" : "No transcript steps recorded"}
+          description={
+            active
+              ? "Nested tool calls and output will appear here as the vendor reports them."
+              : "This vendor did not report nested steps or text output for this subagent."
+          }
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** Master-detail slot listing all subagent runs of a session and drilling into each subagent's transcript. */
@@ -150,49 +200,7 @@ export function SubagentsSlot({ pane }: SlotProps) {
           ) : null}
 
           <SessionContext value={sessionContext}>
-            {(() => {
-              const segments = buildSubagentSegments(selectedRun.children);
-              const lastMsg = [...segments].reverse().find((s) => s.type === "message");
-              const showOutput = selectedRun.output.trim() !== "" && (!lastMsg || lastMsg.text !== selectedRun.output.trim());
-              return (
-                <>
-                  {segments.map((seg) =>
-                    seg.type === "trace" ? (
-                      <Trace key={seg.key} data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
-                        <div className="flex flex-col gap-xs">
-                          {seg.items.map((child) => (
-                            <WorkRow key={child.id} item={child} />
-                          ))}
-                        </div>
-                      </Trace>
-                    ) : (
-                      <div key={seg.key} data-part="subagent-message" className="rounded-xl border border-border-subtle bg-surface-base p-md">
-                        <MarkdownView text={seg.text} trust="trusted" />
-                      </div>
-                    ),
-                  )}
-
-                  {showOutput ? (
-                    <div data-part="subagent-output" className="rounded-xl border border-border-subtle bg-surface-base p-md">
-                      {segments.length > 0 ? <div className="mb-xs text-caption font-medium text-fg-muted">Final report</div> : null}
-                      <MarkdownView text={selectedRun.output} trust="trusted" />
-                    </div>
-                  ) : null}
-
-                  {segments.length === 0 && !showOutput ? (
-                    <EmptyState
-                      icon={<Bot className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
-                      title={selectedRun.phase === "running" || selectedRun.phase === "background" ? "Subagent is running" : "No transcript steps recorded"}
-                      description={
-                        selectedRun.phase === "running" || selectedRun.phase === "background"
-                          ? "Nested tool calls and output will appear here as the vendor reports them."
-                          : "This vendor did not report nested steps or text output for this subagent."
-                      }
-                    />
-                  ) : null}
-                </>
-              );
-            })()}
+            <SubagentTranscript run={selectedRun} />
           </SessionContext>
         </div>
       ) : (
