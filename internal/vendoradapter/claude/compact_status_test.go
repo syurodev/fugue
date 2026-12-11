@@ -28,7 +28,7 @@ func TestRepeatedCompactingStatusIsOneNoticeThatBecomesCompacted(t *testing.T) {
 	t.Parallel()
 	n := normalizerInTurn()
 	first := oneRecord(t, feedRef(t, n, statusCompactingLine))
-	if meta, content := hookOf(t, &first); meta.Code != "status" || content.Text != "compacting" {
+	if meta, content := hookOf(t, &first); meta.Code != noticeCodeStatus || content.Text != "compacting" {
 		t.Fatalf("first = %+v %+v", meta, content)
 	}
 	for range 2 {
@@ -39,7 +39,7 @@ func TestRepeatedCompactingStatusIsOneNoticeThatBecomesCompacted(t *testing.T) {
 	}
 	done := onlyUpdate(t, feedRef(t, n, compactBoundaryLine))
 	meta, content := hookOf(t, &done.After)
-	if done.After.ID != first.ID || done.After.TurnID != first.TurnID || meta.Code != "compacted" || content.Text != "Context compacted (27459 tokens before)" {
+	if done.After.ID != first.ID || done.After.TurnID != first.TurnID || meta.Code != noticeCodeCompacted || content.Text != "Context compacted (27459 tokens before)" {
 		t.Fatalf("done = %+v %+v %+v", done.After, meta, content)
 	}
 	if done.After.Revision != 3 {
@@ -85,7 +85,9 @@ func TestOutputEndsTheStatusSoALaterSameStatusIsANewNotice(t *testing.T) {
 	n := normalizerInTurn()
 	first := oneRecord(t, feedRef(t, n, statusCompactingLine))
 	feedLine(t, n, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]},"uuid":"a1","session_id":"s"}`)
-	if second := oneRecord(t, feedRef(t, n, statusCompactingLine)); second.ID == first.ID {
+	// A real frame carries its own uuid, so the new notice gets a new id.
+	again := `{"type":"system","subtype":"status","status":"compacting","uuid":"s4","session_id":"s"}`
+	if second := oneRecord(t, feedRef(t, n, again)); second.ID == first.ID {
 		t.Fatal("a status after output must start a new notice")
 	}
 }
@@ -97,7 +99,7 @@ func TestStreamEndingMidCompactionMarksTheRowNotFinished(t *testing.T) {
 	obs := n.Finish()
 	up := onlyUpdate(t, &obs)
 	meta, content := hookOf(t, &up.After)
-	if up.After.ID != first.ID || meta.Code != "compact_failed" || meta.Level != "warning" || content.Text != "Compaction did not finish" {
+	if up.After.ID != first.ID || meta.Code != noticeCodeCompactFailed || meta.Level != "warning" || content.Text != "Compaction did not finish" {
 		t.Fatalf("abandoned = %+v %+v %+v", up.After, meta, content)
 	}
 	if again := n.Finish(); len(again.Updates) != 0 {
@@ -117,5 +119,42 @@ func TestStreamEndingAfterCompactionOrOtherStatusLeavesRowsAlone(t *testing.T) {
 	feedLine(t, n, statusOtherLine)
 	if obs := n.Finish(); len(obs.Updates) != 0 {
 		t.Fatalf("other status updates = %+v", obs.Updates)
+	}
+}
+
+// TestReplayingTheCompactionFramesYieldsTheSameSingleItem: a transcript replay
+// feeds the recorded frames to a fresh normalizer and must land on the same
+// one compaction item, with the same id and final code.
+func TestReplayingTheCompactionFramesYieldsTheSameSingleItem(t *testing.T) {
+	t.Parallel()
+	frames := []string{statusCompactingLine, statusCompactingLine, statusCompactingLine, compactBoundaryLine, summaryLine}
+	run := func() (ids map[string]struct{}, code string) {
+		n := normalizerInTurn()
+		ids = map[string]struct{}{}
+		for _, f := range frames {
+			obs := feedRef(t, n, f)
+			for i := range obs.Records {
+				ids[obs.Records[i].ID] = struct{}{}
+			}
+			for i := range obs.Updates {
+				ids[obs.Updates[i].After.ID] = struct{}{}
+				meta, _ := hookOf(t, &obs.Updates[i].After)
+				code = meta.Code
+			}
+		}
+		return ids, code
+	}
+	firstIDs, firstCode := run()
+	secondIDs, secondCode := run()
+	if len(firstIDs) != 1 || firstCode != noticeCodeCompacted {
+		t.Fatalf("first replay = %v %q, want one item ending compacted", firstIDs, firstCode)
+	}
+	if secondCode != firstCode || len(secondIDs) != 1 {
+		t.Fatalf("second replay = %v %q, differs from the first", secondIDs, secondCode)
+	}
+	for id := range firstIDs {
+		if _, ok := secondIDs[id]; !ok {
+			t.Fatalf("replay ids differ: %v vs %v", firstIDs, secondIDs)
+		}
 	}
 }
