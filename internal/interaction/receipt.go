@@ -265,6 +265,38 @@ func (o *Owner) CancelTurn(sessionID, turnID string) []*Ticket {
 	return closed
 }
 
+// CancelVendorRequest closes the pending relayed ticket of one vendor request
+// as OutcomeCancelled when the vendor withdrew the request itself (Claude's
+// control_cancel_request). Unlike CancelTurn the ticket is not marked as a
+// user turn cancel, and a ticket that is already resolved is left alone. It
+// returns the closed ticket, or nil when nothing was pending.
+func (o *Owner) CancelVendorRequest(sessionID, vendorRequestID string) *Ticket {
+	if sessionID == "" || vendorRequestID == "" {
+		return nil
+	}
+	o.mu.Lock()
+	now := o.clock.Now().UTC()
+	var (
+		closed *Ticket
+		ev     AuditEvent
+	)
+	for _, ticket := range o.byRequest {
+		if !ticket.Relayed || ticket.Resolved || ticket.Binding.SessionID != sessionID || ticket.Binding.VendorRequestID != vendorRequestID {
+			continue
+		}
+		o.markResolvedLocked(ticket, now, OutcomeCancelled)
+		o.emitLifecycleLocked(LifecycleEvent{Kind: EventResolved, RequestID: ticket.RequestID, Outcome: OutcomeCancelled})
+		ev = o.newAuditEvent("cancelled", ticket)
+		closed = cloneTicket(ticket)
+		break
+	}
+	o.mu.Unlock()
+	if closed != nil {
+		o.emitAudit(&ev)
+	}
+	return closed
+}
+
 func (o *Owner) cancelTurnTicketLocked(ticket *Ticket, now time.Time) AuditEvent {
 	if !ticket.Relayed {
 		delete(o.byOperation, ticket.OperationID)

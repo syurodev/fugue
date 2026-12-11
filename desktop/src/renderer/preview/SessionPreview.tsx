@@ -26,6 +26,7 @@ import {
   mcpPopoverScenario,
   mcpRenderersScenario,
   relayedApprovalScenario,
+  requestNoticesScenario,
   richMarkdownScenario,
   SESSION_ID,
   stressScenario,
@@ -87,25 +88,27 @@ export function SessionPreview() {
                                       ? markdownScenario()
                                       : scenario === "local-images"
                                         ? localImagesScenario()
-                                        : scenario === "unsupported-notice"
-                                          ? unsupportedNoticeScenario()
-                                          : scenario === "compacted"
-                                            ? compactedScenario()
-                                            : scenario === "hooks"
-                                              ? hooksScenario()
-                                              : scenario === "code-change"
-                                                ? codeChangeScenario()
-                                                : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                                  ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                                  : scenario === "live-queued"
-                                                    ? liveTurnScenario("queued", 0)
-                                                    : scenario === "live-requesting"
-                                                      ? liveTurnScenario("requesting", 1284)
-                                                      : scenario === "running-command"
-                                                        ? runningCommandScenario()
-                                                        : isSubagentScene(scenario)
-                                                          ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
-                                                          : transcriptScenario(),
+                                        : scenario === "request-notices"
+                                          ? requestNoticesScenario()
+                                          : scenario === "unsupported-notice"
+                                            ? unsupportedNoticeScenario()
+                                            : scenario === "compacted"
+                                              ? compactedScenario()
+                                              : scenario === "hooks"
+                                                ? hooksScenario()
+                                                : scenario === "code-change"
+                                                  ? codeChangeScenario()
+                                                  : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                    ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                    : scenario === "live-queued"
+                                                      ? liveTurnScenario("queued", 0)
+                                                      : scenario === "live-requesting"
+                                                        ? liveTurnScenario("requesting", 1284)
+                                                        : scenario === "running-command"
+                                                          ? runningCommandScenario()
+                                                          : isSubagentScene(scenario)
+                                                            ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                            : transcriptScenario(),
       ),
     [scenario],
   );

@@ -20,6 +20,11 @@ const (
 	// fakeControlDialogConfigDir sends a request_user_dialog instead.
 	fakeControlTurnConfigDir   = "/session/control-turn"
 	fakeControlDialogConfigDir = "/session/control-dialog"
+	// fakeControlEchoConfigDir echoes the host's answer back like the real
+	// CLI does for an accepted one; fakeControlCancelConfigDir withdraws the
+	// pending request with control_cancel_request when it is interrupted.
+	fakeControlEchoConfigDir   = "/session/control-echo"
+	fakeControlCancelConfigDir = "/session/control-cancel"
 	// fakeControlStdinFile is written in the fake's working directory.
 	fakeControlStdinFile  = ".claude-control-stdin.jsonl"
 	fakeControlVendorText = "vendor-control-secret"
@@ -43,11 +48,19 @@ func runVariantSession() bool {
 		return true
 	}
 	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeControlTurnConfigDir) {
-		runControlTurnSession(false)
+		runControlTurnSession(controlTurnPlan{})
 		return true
 	}
 	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeControlDialogConfigDir) {
-		runControlTurnSession(true)
+		runControlTurnSession(controlTurnPlan{dialog: true})
+		return true
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeControlEchoConfigDir) {
+		runControlTurnSession(controlTurnPlan{echo: true})
+		return true
+	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeControlCancelConfigDir) {
+		runControlTurnSession(controlTurnPlan{cancelOnInterrupt: true})
 		return true
 	}
 	if variant, ok := fakeModeVariant(); ok {
@@ -199,11 +212,18 @@ func answerFakeTaskControl(variant, id, line string) bool {
 	return true
 }
 
+// controlTurnPlan picks what the turn fake does besides asking: a dialog
+// instead of a permission, an echo of the host's answer, or a withdrawal of
+// the pending request on interrupt.
+type controlTurnPlan struct {
+	dialog, echo, cancelOnInterrupt bool
+}
+
 // runControlTurnSession plays a CLI whose turns stay running until the host
 // interrupts them: a cancel_queued interrupt is answered with a receipt and
 // then the turn ends, and the first user message is followed by one inbound
 // control_request (a permission ask, or a dialog in the dialog variant).
-func runControlTurnSession(dialog bool) {
+func runControlTurnSession(plan controlTurnPlan) {
 	scanner := bufio.NewScanner(os.Stdin)
 	asked := false
 	for scanner.Scan() {
@@ -215,13 +235,20 @@ func runControlTurnSession(dialog bool) {
 			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"commands":[]}}}`+"\n", id))
 		case strings.Contains(line, `"type":"user"`) && !asked:
 			asked = true
-			writeFakeInboundControl(dialog)
+			writeFakeInboundControl(plan.dialog)
 		case strings.Contains(line, `"subtype":"`+controlInterrupt+`"`):
 			id := controlRequestID(line)
+			if plan.cancelOnInterrupt {
+				writeOut(`{"type":"control_cancel_request","request_id":"req-cli-1"}` + "\n")
+			}
 			writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"cancelled":["uuid-queued-1"],"still_queued":[]}}}`+"\n", id))
 			writeOut(`{"type":"result","subtype":"success","is_error":false,"result":"interrupted","session_id":"uuid-fake"}` + "\n")
 		case strings.Contains(line, `"type":"control_response"`):
-			// The host's answer to an inbound request: recorded, never replied.
+			// The host's answer to an inbound request: recorded, and echoed
+			// back only where the real CLI would (an accepted answer).
+			if plan.echo {
+				writeOut(line + "\n")
+			}
 		}
 	}
 	os.Exit(0)

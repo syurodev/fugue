@@ -49,6 +49,10 @@ type AnswerInteractionCommand struct {
 	OptionID    string
 	Text        string
 	Answers     []InteractionAnswer
+	// Client names the connection that sent the answer (kind, connection id
+	// and peer process); it is logged with the approval so a decision always
+	// shows which client made it.
+	Client string
 }
 
 // AnswerInteractionResult carries the outcome of an answered request.

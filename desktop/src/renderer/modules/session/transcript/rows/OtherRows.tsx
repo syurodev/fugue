@@ -1,7 +1,8 @@
 import { Check, Circle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge, Banner, cn, Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "../../../../../kit";
-import { displayView, type TranscriptItemVM } from "../../../../data";
+import { displayView, type TranscriptItemVM, useInterruptSession } from "../../../../data";
+import { useOptionalSessionContext } from "../SessionContext";
 
 type StepState = "done" | "running" | "pending";
 
@@ -81,8 +82,18 @@ function formatNoticeMessage(item: TranscriptItemVM): ReactNode {
   );
 }
 
+/** The host's notice that Claude did not take an answer (FUG-260): the turn may be stuck, so Stop sits right in the row. */
+const ANSWER_UNACKNOWLEDGED = "answer_unacknowledged";
+
+function StuckAnswerNotice({ item, sessionId }: { readonly item: TranscriptItemVM; readonly sessionId: string }) {
+  const interrupt = useInterruptSession(sessionId);
+  return <Banner kind="warning" message={displayView(item).text} actionLabel="Stop" onAction={() => interrupt.mutate()} />;
+}
+
 /** A notice from the host: its level sets the tone, its text is the message. */
 export function NoticeRow({ item }: { readonly item: TranscriptItemVM }) {
+  const session = useOptionalSessionContext();
+  if (item.metadata.code === ANSWER_UNACKNOWLEDGED && session) return <StuckAnswerNotice item={item} sessionId={session.sessionId} />;
   const level = item.metadata.level;
   const kind = level === "error" ? "danger" : level === "warning" ? "warning" : "info";
   return <Banner kind={kind} message={formatNoticeMessage(item)} />;

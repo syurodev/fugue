@@ -73,6 +73,9 @@ type Session struct {
 	mode             string
 	controlWaiters   map[string]chan controlAnswer
 	answeredControls map[string]bool
+	// echoWaits holds, per answered inbound request id, the channel closed
+	// when the CLI echoes the answer or withdraws the request (FUG-260).
+	echoWaits map[string]chan struct{}
 
 	// obsMu orders emitObservation against closing obsCh; titles is the
 	// session-title state (FUG-215).
@@ -408,6 +411,9 @@ func (s *Session) Interrupt(ctx context.Context, turn vendor.TurnRef) error {
 
 	writeErr := s.proc.WriteLine(raw)
 	<-s.writeSem
+	if writeErr == nil {
+		logFrame(ctx, s, "stdin", controlRequestFrame, raw)
+	}
 
 	if writeErr != nil {
 		slog.ErrorContext(ctx, "claude interrupt: write control message failed, closing session", "session_id", s.sessionID, "error", writeErr)

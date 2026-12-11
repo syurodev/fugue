@@ -77,3 +77,12 @@ func translateClaudeRelayedOutcome(ticket *interaction.Ticket, kind vendor.Serve
 		return codexRelayChoice{}, false
 	}
 }
+
+// CancelServerRequest closes the pending interaction of one vendor request the
+// vendor withdrew itself (Claude control_cancel_request), so no card is left
+// that nothing is waiting for.
+func (s *SessionToolService) CancelServerRequest(sessionID, requestID string) {
+	if s.interactions != nil {
+		s.interactions.CancelVendorRequest(sessionID, requestID)
+	}
+}
