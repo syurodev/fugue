@@ -2,6 +2,7 @@ import type { SlotKind, SlotModule } from "../slot";
 import { accountsModule } from "./accounts";
 import { emptyModule } from "./empty";
 import { fileModule } from "./file";
+import { FilesSidebar, QuickOpen } from "./files";
 import { inboxModule } from "./inbox";
 import { memoryModule } from "./memory";
 import { sessionModule, subagentsModule } from "./session";
@@ -24,3 +25,7 @@ export const SLOT_MODULES: Readonly<Record<SlotKind, SlotModule>> = {
   file: fileModule,
   empty: emptyModule,
 };
+
+/** The Files rail (FUG-267): a sidebar and the Quick open palette. It has no slot kind: files open in the File slot. */
+export const FILES_RAIL = { Sidebar: FilesSidebar, QuickOpen } as const;
+export type { FilesSelection, OpenFileRequest } from "./files";

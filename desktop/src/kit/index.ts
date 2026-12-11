@@ -10,6 +10,7 @@ export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "./bubble";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { CodeBlock, type CodeBlockProps, type SyntaxRole, type SyntaxToken, TokenSpans } from "./CodeBlock";
+export { CommandDialog, type CommandDialogProps } from "./CommandDialog";
 export { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
 export { type ClassValue, cn } from "./cn";
 export {

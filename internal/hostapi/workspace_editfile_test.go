@@ -76,3 +76,33 @@ func TestOnlyTheEditorCallsMayUseTheLargerRequestCap(t *testing.T) {
 		t.Fatalf("a 1 MiB WriteWorkspaceFile was refused by the cap: %v", err)
 	}
 }
+
+// TestFindWorkspaceFilesIsAppOnlyOverTheWire pins the wire half of FUG-267:
+// the app client kind gets an answer (an empty list for a workspace with no
+// root file), every other client kind is refused.
+func TestFindWorkspaceFilesIsAppOnlyOverTheWire(t *testing.T) {
+	t.Parallel()
+	srv, _ := hostWithWorkspaceServer(t)
+	host, workspaces := workspaceSocketClients(t, srv.cfg.Socket.Path)
+	if _, err := host.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	created, err := workspaces.CreateWorkspace(t.Context(), connect.NewRequest(&workspacev1.CreateWorkspaceRequest{Name: "find-workspace"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := workspaces.FindWorkspaceFiles(t.Context(), connect.NewRequest(&workspacev1.FindWorkspaceFilesRequest{WorkspaceId: created.Msg.Workspace.Id, Query: "a", Limit: 5}))
+	if err != nil || len(res.Msg.Files) != 0 || res.Msg.Truncated {
+		t.Fatalf("app find = (%+v, %v)", res, err)
+	}
+	if _, err = workspaces.FindWorkspaceFiles(t.Context(), connect.NewRequest(&workspacev1.FindWorkspaceFilesRequest{WorkspaceId: created.Msg.Workspace.Id, Limit: -1})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("negative limit error = %v, want invalid_argument", err)
+	}
+	cliHost, cliWorkspaces := workspaceSocketClients(t, srv.cfg.Socket.Path)
+	if _, err = cliHost.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_CLI, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cliWorkspaces.FindWorkspaceFiles(t.Context(), connect.NewRequest(&workspacev1.FindWorkspaceFilesRequest{WorkspaceId: created.Msg.Workspace.Id, Query: "a"})); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("cli find error = %v, want permission_denied", err)
+	}
+}

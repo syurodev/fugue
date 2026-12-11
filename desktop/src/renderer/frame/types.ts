@@ -1,6 +1,9 @@
 import type { SlotPane } from "../slot";
 
-export type RailSection = "sessions" | "workitems" | "inbox" | "tasks" | "accounts" | "vault" | "settings";
+export type RailSection = "sessions" | "files" | "workitems" | "inbox" | "tasks" | "accounts" | "vault" | "settings";
+
+/** The sections that open a companion slot: every rail item except the two that switch the sidebar. */
+export type CompanionSection = Exclude<RailSection, "sessions" | "files">;
 
 export type SessionStatus = "ready" | "running" | "needs_approval" | "waiting" | "failed";
 

@@ -79,6 +79,8 @@ type WorkspaceDirEntryView struct {
 	Name string
 	Kind string
 	Size int64
+	// Ignored marks an entry matched by .gitignore or files.exclude (FUG-267).
+	Ignored bool
 }
 
 // WorkspaceBackend is implemented by HostRuntime and accessed by the Host API
@@ -103,6 +105,7 @@ type WorkspaceBackend interface {
 	ReadLocalFile(context.Context, string, string, string, string, int64, int64) (*WorkspaceLocalFileView, error)
 	WriteWorkspaceFile(context.Context, *WriteWorkspaceFileCommand) (*WorkspaceFileStamp, error)
 	SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error)
+	FindWorkspaceFiles(ctx context.Context, principal, id, query string, limit int) (*WorkspaceFindView, error)
 }
 
 // WorkspaceService composes workspace domain operations with the ephemeral topic.
@@ -328,7 +331,7 @@ func (s *WorkspaceService) ListDir(ctx context.Context, principal, id, rootName,
 	}
 	out := make([]WorkspaceDirEntryView, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, WorkspaceDirEntryView{Name: e.Name, Kind: e.Kind, Size: e.Size})
+		out = append(out, WorkspaceDirEntryView{Name: e.Name, Kind: e.Kind, Size: e.Size, Ignored: e.Ignored})
 	}
 	return out, nil
 }

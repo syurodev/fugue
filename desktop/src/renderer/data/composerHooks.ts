@@ -1,7 +1,7 @@
 // Hooks for the composer and the session list: vendors, models, workspaces,
 // vendor sessions, and the draft session's send.
 
-import { skipToken, type UseMutationResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, type UseMutationResult, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DraftSender } from "./composerActions";
 import type {
@@ -10,6 +10,7 @@ import type {
   ContextUsageVM,
   DraftSendError,
   DraftStartInput,
+  FileSearchVM,
   McpAuthResultVM,
   McpServerStatusVM,
   PromptAttachmentInput,
@@ -75,6 +76,60 @@ export function useWorkspaceDir(workspaceId: string, rootName: string, path: str
   });
   return { data: q.data, isLoading: active && q.isPending, error: q.error, refetch: () => void q.refetch() };
 }
+
+/** One directory to list in the Files tree. */
+export interface DirRef {
+  readonly workspaceId: string;
+  readonly rootName: string;
+  readonly path: string;
+}
+
+/** What a tree needs of one directory: its entries once read, and whether the read is still running or failed. */
+export interface DirRead {
+  readonly entries: readonly WorkspaceDirEntryVM[] | undefined;
+  readonly isLoading: boolean;
+  readonly failed: boolean;
+}
+
+/** Lists several directories at once (the expanded ones of the Files tree), in the order asked; each is one cached read. */
+export function useWorkspaceDirs(dirs: readonly DirRef[]): readonly DirRead[] {
+  const data = useHostData();
+  return useQueries({
+    queries: dirs.map((dir) => ({
+      queryKey: queryKeys.workspaceDir(dir.workspaceId, dir.rootName, dir.path),
+      queryFn: () => data.composer.listWorkspaceDir(dir.workspaceId, dir.rootName, dir.path),
+      staleTime: 15_000,
+      retry: false,
+    })),
+    combine: (results) => results.map((q) => ({ entries: q.data, isLoading: q.isPending, failed: q.isError })),
+  });
+}
+
+/** Marks every workspace read stale and reads the visible ones again: the Files tree's Refresh. */
+export function useRefreshWorkspaceReads(): () => void {
+  const client = useQueryClient();
+  return useCallback(() => {
+    void client.invalidateQueries({ queryKey: queryKeys.workspacesAll });
+  }, [client]);
+}
+
+/** Quick open: the ranked files of a workspace for `query`. Keeps the last answer on screen while the next one loads. */
+export function useWorkspaceFileSearch(workspaceId: string, query: string, enabled: boolean): Read<FileSearchVM | undefined> {
+  const data = useHostData();
+  const active = enabled && workspaceId !== "";
+  const q = useQuery({
+    queryKey: queryKeys.workspaceFiles(workspaceId, query),
+    queryFn: () => data.composer.findWorkspaceFiles(workspaceId, query, FILE_SEARCH_LIMIT),
+    enabled: active,
+    staleTime: 2_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  return { data: q.data, isLoading: active && q.isPending, error: q.error, refetch: () => void q.refetch() };
+}
+
+/** The host answers at most this many results (the RPC's own cap). */
+export const FILE_SEARCH_LIMIT = 200;
 
 /**
  * Why a draft cannot start in the workspace of a sidebar row (no source folder), null when it can.

@@ -171,6 +171,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(WorkspaceService.method.readWorkspaceFile, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.writeWorkspaceFile, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.setOpenFiles, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
+  // Files rail and Quick open (FUG-267): a workspace id, a query of at most 256 bytes and a limit. App-only on the host.
+  rule(WorkspaceService.method.findWorkspaceFiles, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
   rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.putWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),

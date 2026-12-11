@@ -39,6 +39,7 @@ type workspaceFileEvent struct {
 type workspaceFiles struct {
 	hub       *EventHub
 	openFiles *workspace.OpenFiles
+	index     *workspace.FileIndex
 	writes    *writeDedup
 	goTask    func(name string, fn func(context.Context) error) *supervise.Task
 }
@@ -46,6 +47,7 @@ type workspaceFiles struct {
 func newWorkspaceFiles(domain *workspace.Service, hub *EventHub) (*workspaceFiles, error) {
 	f := &workspaceFiles{hub: hub, writes: newWriteDedup()}
 	f.openFiles = workspace.NewOpenFiles(domain, f.publish, workspace.WithStarter(f.startRun))
+	f.index = workspace.NewFileIndex(domain, workspace.WithIndexStarter(f.startIndexRun))
 	snapshot := func(context.Context) ([]byte, error) { return []byte("{}"), nil }
 	if err := hub.RegisterEphemeral(TopicWorkspaceFiles, snapshot, defaultEphemeralBufferCap); err != nil {
 		return nil, err
@@ -78,6 +80,15 @@ func (f *workspaceFiles) publish(c *workspace.FileChange) {
 func (f *workspaceFiles) startRun(run func(context.Context) error) {
 	if f.goTask != nil {
 		f.goTask("workspace.open-files", run)
+	}
+}
+
+// startIndexRun runs the Quick open index loop as a supervised task. It starts
+// with the first FindWorkspaceFiles and ends after ten idle minutes, so an idle
+// host has no index task.
+func (f *workspaceFiles) startIndexRun(run func(context.Context) error) {
+	if f.goTask != nil {
+		f.goTask("workspace.file-index", run)
 	}
 }
 

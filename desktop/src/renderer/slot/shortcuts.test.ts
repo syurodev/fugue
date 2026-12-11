@@ -70,6 +70,7 @@ describe("reserved global keys", () => {
       expect(isReservedGlobalKey(keys.toUpperCase())).toBe(true);
       expect(() => registry.register("a", { keys, handler: () => undefined, options: {} })).toThrow(/reserved/);
     }
+    expect(RESERVED_GLOBAL_KEYS).toContain("mod+p");
     expect(() => registry.register("a", { keys: "mod+k", handler: () => undefined, options: {} })).not.toThrow();
   });
 });

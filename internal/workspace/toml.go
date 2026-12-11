@@ -104,6 +104,7 @@ type tier3RawConfig struct {
 	Policy   *rawPolicy               `toml:"policy,omitempty"`
 	Env      *rawEnv                  `toml:"env,omitempty"`
 	Redact   *rawRedact               `toml:"redact,omitempty"`
+	Files    *rawFiles                `toml:"files,omitempty"`
 	Roles    *[]RoleConfig            `toml:"roles,omitempty"`
 	Profiles map[string]ProfileConfig `toml:"profiles,omitempty"`
 	Session  *rawSession              `toml:"session,omitempty"`
@@ -254,7 +255,10 @@ func validateTier3(file string, cfg *tier3RawConfig, homeDir string) error {
 			return err
 		}
 	}
-	return validateCommon(file, cfg.Policy, cfg.Env, cfg.Redact, cfg.Roles, cfg.Profiles, cfg.Session, cfg.Teams, cfg.Tasks, homeDir)
+	return firstErr(
+		validateCommon(file, cfg.Policy, cfg.Env, cfg.Redact, cfg.Roles, cfg.Profiles, cfg.Session, cfg.Teams, cfg.Tasks, homeDir),
+		validateFiles(file, cfg.Files),
+	)
 }
 
 func validateCommon(

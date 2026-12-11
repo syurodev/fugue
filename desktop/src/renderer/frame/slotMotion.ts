@@ -55,4 +55,6 @@ export function runSlotGridTransition(update: () => void, doc: Document | undefi
   // `finished` fulfills on skip and rejects when the update callback or the transition fails; the
   // commit already happened, so the rejection is only noise on the console.
   transition.finished.then(done, done);
+  // `ready` rejects the same way when a later transition skips this one before it starts animating.
+  transition.ready.catch(() => undefined);
 }

@@ -203,6 +203,20 @@ export interface WorkspaceDirEntryVM {
   readonly name: string;
   readonly kind: string;
   readonly size: number;
+  /** Matches a .gitignore of the root or the workspace's files.exclude, or lies in such a directory (FUG-267). */
+  readonly ignored: boolean;
+}
+
+/** One ranked Quick open result: a file of one root of the workspace; `path` is root-relative with slashes. */
+export interface FoundFileVM {
+  readonly rootName: string;
+  readonly path: string;
+}
+
+export interface FileSearchVM {
+  readonly files: readonly FoundFileVM[];
+  /** Some root has more files than the host indexes, so a file past its cap cannot be found. */
+  readonly truncated: boolean;
 }
 
 export interface WorkspaceRootVM {

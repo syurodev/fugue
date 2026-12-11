@@ -78,6 +78,8 @@ export interface VirtualListProps<T> {
   gapClassName?: string;
   className?: string;
   viewportClassName?: string;
+  /** Replaces the inner padding of the default layouts (a sidebar list has none of a slot's gutters). */
+  innerClassName?: string;
   ariaLabel?: string;
   role?: AriaRole;
   /** Set while the last item still streams (`aria-busy` on the viewport). */
@@ -106,6 +108,7 @@ export function VirtualList<T>({
   gapClassName = "pb-3",
   className,
   viewportClassName,
+  innerClassName,
   ariaLabel,
   role,
   busy,
@@ -242,7 +245,7 @@ export function VirtualList<T>({
       >
         <div
           data-part="virtual-list-inner"
-          className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-4" : "w-full px-4", endPadding > 0 ? "pt-4" : "py-4")}
+          className={cn(layout === "centered" ? "mx-auto w-full max-w-[760px] px-4" : "w-full px-4", endPadding > 0 ? "pt-4" : "py-4", innerClassName)}
         >
           <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
             {virtualItems.map((virtualRow) => {
