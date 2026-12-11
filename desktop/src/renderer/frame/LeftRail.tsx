@@ -1,4 +1,4 @@
-import { CircleUser, Inbox, KeyRound, ListTodo, MessageSquare, Settings, Users } from "lucide-react";
+import { CircleUser, FolderTree, Inbox, KeyRound, ListTodo, MessageSquare, Settings, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconButton, Tooltip } from "../../kit";
 import { useShortcutLabel } from "./platformShortcut";
@@ -26,6 +26,11 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, o
       id: "sessions",
       label: sidebarCollapsed ? "Workspaces & Sessions (show sidebar)" : "Workspaces & Sessions (toggle sidebar)",
       icon: <MessageSquare className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
+    },
+    {
+      id: "files",
+      label: sidebarCollapsed ? "Files (show sidebar)" : "Files (toggle sidebar)",
+      icon: <FolderTree className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
     },
     {
       id: "workitems",
@@ -63,7 +68,7 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, o
     >
       <div className="flex flex-col items-center gap-xs">
         {topItems.map((item) => {
-          const isToggled = item.id === "sessions" ? activeSection === "sessions" && !sidebarCollapsed : activeSection === item.id;
+          const isToggled = item.id === "sessions" || item.id === "files" ? activeSection === item.id && !sidebarCollapsed : activeSection === item.id;
           return (
             <div key={item.id} className="relative">
               <Tooltip content={item.label} side="right">

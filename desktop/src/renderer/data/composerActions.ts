@@ -23,6 +23,7 @@ import {
   type ContextUsageVM,
   DraftSendError,
   type DraftStartInput,
+  type FileSearchVM,
   type McpAuthResultVM,
   type McpServerStatusVM,
   type PromptAttachmentInput,
@@ -44,6 +45,8 @@ export interface ComposerActions {
   listWorkspaces(): Promise<readonly WorkspaceSummaryVM[]>;
   getWorkspace(id: string): Promise<WorkspaceVM | undefined>;
   listWorkspaceDir(workspaceId: string, rootName: string, path: string): Promise<readonly WorkspaceDirEntryVM[]>;
+  /** Quick open: ranked file paths across the roots of a workspace (FUG-267). */
+  findWorkspaceFiles(workspaceId: string, query: string, limit: number): Promise<FileSearchVM>;
   /** Sends a prompt into a running session with its own command id. */
   send(sessionId: string, text: string, attachments?: readonly PromptAttachmentInput[]): Promise<void>;
   /** Steers a currently running turn with new input and attachments. */
@@ -127,7 +130,11 @@ export function createComposerActions({ vendors, workspaces }: Deps): ComposerAc
     },
     async listWorkspaceDir(workspaceId, rootName, path) {
       const res = await workspaces.listWorkspaceDir({ workspaceId, rootName, path });
-      return res.entries.map((entry) => ({ name: entry.name, kind: entry.kind, size: Number(entry.size) }));
+      return res.entries.map((entry) => ({ name: entry.name, kind: entry.kind, size: Number(entry.size), ignored: entry.ignored }));
+    },
+    async findWorkspaceFiles(workspaceId, query, limit) {
+      const res = await workspaces.findWorkspaceFiles({ workspaceId, query, limit });
+      return { files: res.files.map((f) => ({ rootName: f.rootName, path: f.path })), truncated: res.truncated };
     },
     send,
     steer,

@@ -34,10 +34,10 @@ describe("fuzzyMatchScore and rankMentionEntries", () => {
 
   it("ranks directories before files when needle is empty and filters unsafe names", () => {
     const entries = [
-      { name: "README.md", kind: "file", size: 120 },
-      { name: "src", kind: "dir", size: 0 },
-      { name: "..", kind: "dir", size: 0 },
-      { name: "package.json", kind: "file", size: 500 },
+      { name: "README.md", kind: "file", size: 120, ignored: false },
+      { name: "src", kind: "dir", size: 0, ignored: false },
+      { name: "..", kind: "dir", size: 0, ignored: false },
+      { name: "package.json", kind: "file", size: 500, ignored: false },
     ];
     const ranked = rankMentionEntries(entries, "desktop", "");
     expect(ranked.map((r) => ({ path: r.path, isDir: r.isDir }))).toEqual([

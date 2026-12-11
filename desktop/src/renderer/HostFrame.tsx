@@ -20,7 +20,7 @@ import { AppFrame } from "./frame/AppFrame";
 import type { FrameData } from "./frame/frameData";
 import { decodeLayout, decodeSidebarPrefs, encodeLayout } from "./frame/layoutDocument";
 import type { SidebarPrefs } from "./frame/sessionListModel";
-import type { RailSection, SlotGridState } from "./frame/types";
+import type { CompanionSection, SlotGridState } from "./frame/types";
 import { FailureBannerStack } from "./modules/failure";
 import type { HostConnectionState } from "./rpc/hostConnection";
 import { useThemePreference } from "./themePreference";
@@ -114,9 +114,7 @@ function RestoredFrame({
   }, [save]);
   const { tools, dialogs } = useWorkspaceDialogs();
   const [dismissedPinKeys, setDismissedPinKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [requestedSection, setRequestedSection] = useState<{ readonly section: Exclude<RailSection, "sessions">; readonly nonce: number } | undefined>(
-    undefined,
-  );
+  const [requestedSection, setRequestedSection] = useState<{ readonly section: CompanionSection; readonly nonce: number } | undefined>(undefined);
 
   const probesQuery = useVendorProbes();
   const vault = useVaultState();

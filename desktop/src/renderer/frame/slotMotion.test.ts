@@ -50,7 +50,7 @@ describe("runSlotGridTransition", () => {
     const updateCbs: (() => void)[] = [];
     const start = vi.fn((cb: () => void) => {
       updateCbs.push(cb);
-      return { finished: Promise.resolve() };
+      return { finished: Promise.resolve(), ready: Promise.resolve() };
     });
     const doc = { startViewTransition: start } as unknown as Document;
 
@@ -92,6 +92,7 @@ describe("runSlotGridTransition", () => {
     const finishers: ((value: unknown) => void)[] = [];
     const transition = {
       skipTransition,
+      ready: Promise.resolve(),
       finished: new Promise<unknown>((resolve) => {
         finishers.push(resolve);
       }),
@@ -110,5 +111,17 @@ describe("runSlotGridTransition", () => {
     finishers[0]?.(undefined);
     await Promise.resolve();
     expect(listeners.has("pointerdown")).toBe(false);
+  });
+
+  it("handles the rejection of `ready` when a later transition skips this one", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const transition = { skipTransition: vi.fn(), ready: Promise.reject(new Error("skipped")), finished: Promise.resolve() };
+    const doc = { startViewTransition: () => transition } as unknown as Document;
+    runSlotGridTransition(() => undefined, doc);
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", onUnhandled);
+    expect(unhandled).toEqual([]);
   });
 });

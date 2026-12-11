@@ -3,11 +3,11 @@
 // chains against `useHostData().workspaces` and own their pending state, so a
 // refetch caused by a topic event never resets a chain in flight.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useHostData } from "./HostDataProvider";
 import type { PreferencesVM } from "./preferencesModel";
 import { queryKeys } from "./queryKeys";
-import type { EffectiveConfigVM, WorkspaceDetailVM } from "./workspaceTypes";
+import type { EffectiveConfigVM, RootDetailVM, WorkspaceDetailVM } from "./workspaceTypes";
 
 export interface DetailRead<T> {
   readonly data: T | undefined;
@@ -45,4 +45,29 @@ export function usePreferences(enabled = true): DetailRead<PreferencesVM> {
   const data = useHostData();
   const q = useQuery({ queryKey: queryKeys.preferences, queryFn: () => data.preferences.get(), enabled, staleTime: 5000, refetchOnMount: "always" });
   return { data: q.data, isLoading: q.isPending, error: q.error, refetch: () => q.refetch() };
+}
+
+/** The roots of several workspaces, each from the cached detail read (FUG-267: the Files tree shows every open workspace). */
+export type WorkspaceRootsRead =
+  | { readonly status: "loading" }
+  | { readonly status: "failed" }
+  | { readonly status: "ready"; readonly roots: readonly RootDetailVM[] };
+
+export function useWorkspaceRoots(ids: readonly string[]): Readonly<Record<string, WorkspaceRootsRead>> {
+  const data = useHostData();
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: queryKeys.workspaceDetail(id),
+      queryFn: () => data.workspaces.getDetail(id),
+      staleTime: 30_000,
+      retry: false,
+    })),
+    combine: (results) =>
+      Object.fromEntries(
+        results.map((q, i): [string, WorkspaceRootsRead] => [
+          ids[i] ?? "",
+          q.data ? { status: "ready", roots: q.data.roots } : q.isError ? { status: "failed" } : { status: "loading" },
+        ]),
+      ),
+  });
 }
