@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "./fixtures";
-import { isEmptyTurnDiff, isTurnDiffItem, summarizeTurnDiff, turnDiffChangedFiles } from "./turnDiffModel";
+import { isEmptyTurnDiff, isTurnDiffItem, parseFileChange, summarizeTurnDiff, turnDiffChangedFiles } from "./turnDiffModel";
 
 const turnDiff = (meta: Parameters<typeof item>[0]["meta"], view: Parameters<typeof item>[0]["view"] = {}) =>
   item({ id: "td1", kind: "turn_diff", sequence: 1, meta, view });
@@ -43,5 +43,18 @@ describe("turn diff row model (FUG-196)", () => {
     expect(partial.label).toBe("Turn diff · 4 files");
     expect(partial.partial).toBe(true);
     expect(partial.overlapped).toBe(true);
+  });
+});
+
+describe("parseFileChange", () => {
+  it("reads the kind and the path of a sealed file line", () => {
+    expect(parseFileChange("added internal/git/guard.go")).toEqual({ kind: "added", path: "internal/git/guard.go" });
+    expect(parseFileChange("deleted a b.txt")).toEqual({ kind: "deleted", path: "a b.txt" });
+    expect(parseFileChange("renamed old.go -> pkg/new.go")).toEqual({ kind: "renamed", path: "pkg/new.go" });
+  });
+
+  it("has no path for a line in another shape", () => {
+    expect(parseFileChange("changed x.go")).toBeUndefined();
+    expect(parseFileChange("modified ")).toBeUndefined();
   });
 });

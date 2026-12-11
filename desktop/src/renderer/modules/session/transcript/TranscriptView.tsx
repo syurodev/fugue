@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type AnchorRequest, VirtualList } from "../../../../kit";
 import { type UseTranscriptResult, usePendingInteractions } from "../../../data";
 import { useViewStore } from "../viewStore";
+import { FileRefsProvider } from "./FileRefsProvider";
 import { placeLiveTurn, thinkingTokensLabel } from "./liveTurn";
 import { RowEnterContext } from "./RowEnter";
 import { createRowEnterController } from "./rowEnterModel";
@@ -143,23 +144,25 @@ export function TranscriptView({
 
   return (
     <SessionContext value={context}>
-      <RowEnterContext value={enter}>
-        <VirtualList
-          ariaLabel="Session transcript"
-          role="log"
-          busy={streaming}
-          items={rows}
-          getItemKey={(row) => row.key}
-          estimateSize={() => ESTIMATED_ROW_PX}
-          layout="centered"
-          followBottom
-          gapClassName="pb-xl"
-          latestBusy={running}
-          anchorRequest={anchor}
-          onReachStart={hasOlder ? loadOlder : undefined}
-          renderItem={(row) => <TranscriptRowView row={row} />}
-        />
-      </RowEnterContext>
+      <FileRefsProvider sessionId={sessionId} workspaceId={context.workspaceId} rootName={context.rootName}>
+        <RowEnterContext value={enter}>
+          <VirtualList
+            ariaLabel="Session transcript"
+            role="log"
+            busy={streaming}
+            items={rows}
+            getItemKey={(row) => row.key}
+            estimateSize={() => ESTIMATED_ROW_PX}
+            layout="centered"
+            followBottom
+            gapClassName="pb-xl"
+            latestBusy={running}
+            anchorRequest={anchor}
+            onReachStart={hasOlder ? loadOlder : undefined}
+            renderItem={(row) => <TranscriptRowView row={row} />}
+          />
+        </RowEnterContext>
+      </FileRefsProvider>
     </SessionContext>
   );
 }

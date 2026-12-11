@@ -81,6 +81,9 @@ const (
 	// WorkspaceServiceReadLocalImageProcedure is the fully-qualified name of the WorkspaceService's
 	// ReadLocalImage RPC.
 	WorkspaceServiceReadLocalImageProcedure = "/fugue.workspace.v1.WorkspaceService/ReadLocalImage"
+	// WorkspaceServiceReadLocalFileProcedure is the fully-qualified name of the WorkspaceService's
+	// ReadLocalFile RPC.
+	WorkspaceServiceReadLocalFileProcedure = "/fugue.workspace.v1.WorkspaceService/ReadLocalFile"
 )
 
 // WorkspaceServiceClient is a client for the fugue.workspace.v1.WorkspaceService service.
@@ -101,6 +104,7 @@ type WorkspaceServiceClient interface {
 	ReadWorkspaceFile(context.Context, *connect.Request[v1.ReadWorkspaceFileRequest]) (*connect.Response[v1.ReadWorkspaceFileResponse], error)
 	ListWorkspaceDir(context.Context, *connect.Request[v1.ListWorkspaceDirRequest]) (*connect.Response[v1.ListWorkspaceDirResponse], error)
 	ReadLocalImage(context.Context, *connect.Request[v1.ReadLocalImageRequest]) (*connect.Response[v1.ReadLocalImageResponse], error)
+	ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error)
 }
 
 // NewWorkspaceServiceClient constructs a client for the fugue.workspace.v1.WorkspaceService
@@ -210,6 +214,12 @@ func NewWorkspaceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(workspaceServiceMethods.ByName("ReadLocalImage")),
 			connect.WithClientOptions(opts...),
 		),
+		readLocalFile: connect.NewClient[v1.ReadLocalFileRequest, v1.ReadLocalFileResponse](
+			httpClient,
+			baseURL+WorkspaceServiceReadLocalFileProcedure,
+			connect.WithSchema(workspaceServiceMethods.ByName("ReadLocalFile")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -231,6 +241,7 @@ type workspaceServiceClient struct {
 	readWorkspaceFile      *connect.Client[v1.ReadWorkspaceFileRequest, v1.ReadWorkspaceFileResponse]
 	listWorkspaceDir       *connect.Client[v1.ListWorkspaceDirRequest, v1.ListWorkspaceDirResponse]
 	readLocalImage         *connect.Client[v1.ReadLocalImageRequest, v1.ReadLocalImageResponse]
+	readLocalFile          *connect.Client[v1.ReadLocalFileRequest, v1.ReadLocalFileResponse]
 }
 
 // CreateWorkspace calls fugue.workspace.v1.WorkspaceService.CreateWorkspace.
@@ -313,6 +324,11 @@ func (c *workspaceServiceClient) ReadLocalImage(ctx context.Context, req *connec
 	return c.readLocalImage.CallUnary(ctx, req)
 }
 
+// ReadLocalFile calls fugue.workspace.v1.WorkspaceService.ReadLocalFile.
+func (c *workspaceServiceClient) ReadLocalFile(ctx context.Context, req *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error) {
+	return c.readLocalFile.CallUnary(ctx, req)
+}
+
 // WorkspaceServiceHandler is an implementation of the fugue.workspace.v1.WorkspaceService service.
 type WorkspaceServiceHandler interface {
 	CreateWorkspace(context.Context, *connect.Request[v1.CreateWorkspaceRequest]) (*connect.Response[v1.CreateWorkspaceResponse], error)
@@ -331,6 +347,7 @@ type WorkspaceServiceHandler interface {
 	ReadWorkspaceFile(context.Context, *connect.Request[v1.ReadWorkspaceFileRequest]) (*connect.Response[v1.ReadWorkspaceFileResponse], error)
 	ListWorkspaceDir(context.Context, *connect.Request[v1.ListWorkspaceDirRequest]) (*connect.Response[v1.ListWorkspaceDirResponse], error)
 	ReadLocalImage(context.Context, *connect.Request[v1.ReadLocalImageRequest]) (*connect.Response[v1.ReadLocalImageResponse], error)
+	ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error)
 }
 
 // NewWorkspaceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -436,6 +453,12 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 		connect.WithSchema(workspaceServiceMethods.ByName("ReadLocalImage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workspaceServiceReadLocalFileHandler := connect.NewUnaryHandler(
+		WorkspaceServiceReadLocalFileProcedure,
+		svc.ReadLocalFile,
+		connect.WithSchema(workspaceServiceMethods.ByName("ReadLocalFile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.workspace.v1.WorkspaceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorkspaceServiceCreateWorkspaceProcedure:
@@ -470,6 +493,8 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 			workspaceServiceListWorkspaceDirHandler.ServeHTTP(w, r)
 		case WorkspaceServiceReadLocalImageProcedure:
 			workspaceServiceReadLocalImageHandler.ServeHTTP(w, r)
+		case WorkspaceServiceReadLocalFileProcedure:
+			workspaceServiceReadLocalFileHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -541,4 +566,8 @@ func (UnimplementedWorkspaceServiceHandler) ListWorkspaceDir(context.Context, *c
 
 func (UnimplementedWorkspaceServiceHandler) ReadLocalImage(context.Context, *connect.Request[v1.ReadLocalImageRequest]) (*connect.Response[v1.ReadLocalImageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.ReadLocalImage is not implemented"))
+}
+
+func (UnimplementedWorkspaceServiceHandler) ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.ReadLocalFile is not implemented"))
 }

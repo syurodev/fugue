@@ -46,3 +46,20 @@ export function summarizeTurnDiff(item: TranscriptItemVM): TurnDiffSummary {
     overlapped: item.metadata.overlapped,
   };
 }
+
+export type FileChangeKind = "added" | "modified" | "deleted" | "renamed";
+
+const CHANGE_HEADER = /^(added|modified|deleted|renamed)\s+(.+)$/;
+
+/**
+ * A sealed file line ("modified internal/a.go", "renamed old.go -> new.go") as the kind and the path it names, so
+ * the row can draw the path as a file reference. A line in another shape has no path and stays text.
+ */
+export function parseFileChange(header: string): { readonly kind: FileChangeKind; readonly path: string } | undefined {
+  const m = CHANGE_HEADER.exec(header.trim());
+  const kind = m?.[1] as FileChangeKind | undefined;
+  const rest = m?.[2];
+  if (!kind || !rest) return undefined;
+  const path = kind === "renamed" ? (rest.split(/\s+->\s+/).pop() ?? rest) : rest;
+  return path.trim() === "" ? undefined : { kind, path: path.trim() };
+}

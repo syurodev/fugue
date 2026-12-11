@@ -82,6 +82,24 @@ func (h *workspaceHandler) ReadLocalImage(ctx context.Context, req *connect.Requ
 	}), nil
 }
 
+func (h *workspaceHandler) ReadLocalFile(ctx context.Context, req *connect.Request[workspacev1.ReadLocalFileRequest]) (*connect.Response[workspacev1.ReadLocalFileResponse], error) {
+	svc, principal, err := h.fileAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Msg == nil {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "request is required"))
+	}
+	read, err := svc.ReadLocalFile(ctx, principal, req.Msg.WorkspaceId, req.Msg.RootName, req.Msg.Path, req.Msg.StartLine, req.Msg.EndLine)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&workspacev1.ReadLocalFileResponse{
+		Kind: read.Kind, Content: read.Content, TotalLines: read.TotalLines, Language: read.Language,
+		Truncated: read.Truncated, SizeBytes: read.SizeBytes, ResolvedPath: read.ResolvedPath, RootRelativePath: read.RootRelativePath,
+	}), nil
+}
+
 func (h *workspaceHandler) ListWorkspaceDir(ctx context.Context, req *connect.Request[workspacev1.ListWorkspaceDirRequest]) (*connect.Response[workspacev1.ListWorkspaceDirResponse], error) {
 	svc, principal, err := h.fileAuth(ctx)
 	if err != nil {

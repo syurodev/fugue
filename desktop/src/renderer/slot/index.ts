@@ -1,5 +1,6 @@
 export { type SlotActions, SlotActionsProvider, useSlotActions } from "./actions";
 export { SlotChromeProvider, useSlotChrome } from "./chrome";
+export { closeFileTab, MAX_FILE_TABS, mergeFileTabs } from "./fileTabs";
 export {
   createSlotShortcutRegistry,
   type DispatchContext,
@@ -11,4 +12,4 @@ export {
   SlotShortcutScope,
   useSlotShortcut,
 } from "./shortcuts";
-export type { DraftSeed, NewPaneInput, SlotIconProps, SlotKind, SlotModule, SlotPane, SlotProps } from "./types";
+export type { DraftSeed, FileTab, NewPaneInput, SlotIconProps, SlotKind, SlotModule, SlotPane, SlotProps } from "./types";

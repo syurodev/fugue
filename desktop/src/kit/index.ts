@@ -9,7 +9,7 @@ export { Banner, type BannerKind, type BannerProps } from "./Banner";
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "./bubble";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
-export { CodeBlock, type CodeBlockProps, type SyntaxRole, type SyntaxToken } from "./CodeBlock";
+export { CodeBlock, type CodeBlockProps, type SyntaxRole, type SyntaxToken, TokenSpans } from "./CodeBlock";
 export { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
 export { type ClassValue, cn } from "./cn";
 export {
@@ -25,11 +25,14 @@ export {
 export { LONG_BLOCK_LINES } from "./codeBlockModel";
 export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
 export { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "./command";
+export { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from "./context-menu";
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";
+export { parseUnifiedDiff } from "./diffParse";
 export { FileTypeIcon, type FileTypeIconProps, type FileTypeIconSize, resolveFileIcon, resolveFileIconName } from "./FileTypeIcon";
 export type { FileIconColor, FileIconGlyph } from "./fileIconData";
 export { GraphCanvas, type GraphCanvasProps, type GraphEdgeSpec, type GraphEdgeTone, type GraphFocus, type GraphNodeSpec } from "./GraphCanvas";
+export { HoverCard, HoverCardContent, HoverCardTrigger } from "./hover-card";
 export { IconButton, type IconButtonProps, type IconButtonVariant } from "./IconButton";
 export { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, InputGroupTextarea } from "./input-group";
 export { Kbd, type KbdProps } from "./Kbd";
@@ -67,6 +70,7 @@ export {
   resolveProgressTone,
 } from "./Progress";
 export { type ComposerAttachment, PromptComposer, type PromptComposerProps } from "./PromptComposer";
+export { foldPaths, PATH_MAX_CHARS, type ShortPath, shortenPath } from "./pathDisplay";
 export {
   Questionnaire,
   QuestionnaireActions,

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { parseUnifiedDiff } from "./diffModel";
+import { parseUnifiedDiff } from "../../../../kit";
 import { item } from "./fixtures";
 import { classifyTool, inspectRow, resultText, summaryLabel } from "./rowSpec";
 import { NoticeRow } from "./rows/OtherRows";

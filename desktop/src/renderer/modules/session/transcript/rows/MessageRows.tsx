@@ -12,7 +12,7 @@ import {
   TraceTitle,
 } from "../../../../../kit";
 import { displayView, type TranscriptItemVM } from "../../../../data";
-import { MarkdownView } from "../../../../markdown";
+import { MarkdownView, MentionedText } from "../../../../markdown";
 import { useOpenState } from "../../viewStore";
 import { formatDuration } from "../rowSpec";
 import { useLiveTokens, useOptionalSessionContext } from "../SessionContext";
@@ -30,7 +30,9 @@ export function UserRow({ item }: { readonly item: TranscriptItemVM }) {
       <MessageContent>
         {label ? <MessageHeader className="justify-end">{label}</MessageHeader> : null}
         <Bubble variant="secondary" align="end">
-          <BubbleContent className="whitespace-pre-wrap text-prose text-fg">{text}</BubbleContent>
+          <BubbleContent className="whitespace-pre-wrap text-prose text-fg">
+            <MentionedText text={text} />
+          </BubbleContent>
         </Bubble>
         <MessageActions text={text} createdAt={item.createdAt} align="end" />
       </MessageContent>

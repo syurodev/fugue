@@ -6,6 +6,12 @@ export interface SlotActions {
   openInThisSlot(pane: NewPaneInput): void;
   /** Split this slot and open the pane in the new one. */
   openInNewSlot(pane: NewPaneInput): void;
+  /**
+   * Open a companion of this slot beside it. A File pane joins the File slot already open for its session
+   * (its files merge into that slot's tabs and it takes focus); any other pane opens in a new slot. Absent where the host of
+   * the slot has no grid (a preview); callers fall back to `openInNewSlot`.
+   */
+  openBeside?(pane: NewPaneInput): void;
   /** Close this slot (clears it when it is the last one). */
   close(): void;
   /** True when closing removes the slot instead of clearing it. */

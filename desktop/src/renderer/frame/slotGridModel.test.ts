@@ -131,6 +131,42 @@ describe("slotGridModel", () => {
     expect(state.activeSlotId).toBe("slot-1");
   });
 
+  it("opens the File slot beside the session once, and adds later files as tabs of that slot (FUG-261)", () => {
+    const file = (path: string, sessionId = "sess-a"): NewPaneInput => ({ kind: "file", title: "File", sessionId, files: [{ path }], activeFile: path });
+    let state = createInitialSlotGrid("1-up", [SESSION_A]);
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: file("a.go") });
+    expect(listSlots(state).map((p) => p.pane.kind)).toEqual(["session", "file"]);
+    expect(state.activeSlotId).toBe("slot-2");
+
+    // A second file, and the same file again, land in the one File slot.
+    state = slotGridReducer(state, { type: "focus_slot", slotId: "slot-1" });
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: file("b.go") });
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: file("a.go") });
+    const slots = listSlots(state);
+    expect(slots).toHaveLength(2);
+    const pane = slots[1]?.pane;
+    expect(pane?.files?.map((f) => f.path)).toEqual(["a.go", "b.go"]);
+    expect(pane?.activeFile).toBe("a.go");
+    expect(state.activeSlotId).toBe("slot-2");
+
+    // Another session gets its own File slot.
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: file("c.go", "sess-b") });
+    expect(listSlots(state).filter((p) => p.pane.kind === "file")).toHaveLength(2);
+  });
+
+  it("opens a File pane in a spare slot, never over a session, when the grid is full (FUG-261)", () => {
+    let state = createInitialSlotGrid("1-up", [SESSION_A]);
+    for (let i = 0; i < 6; i++)
+      state = slotGridReducer(state, { type: "split_slot", slotId: "slot-1", direction: "right", pane: { ...SESSION_A, sessionId: `s${i}` } });
+    const before = listSlots(state).map((p) => p.pane.sessionId);
+    const full = slotGridReducer(state, {
+      type: "open_beside",
+      slotId: "slot-1",
+      pane: { kind: "file", title: "File", sessionId: "zzz", files: [{ path: "a.go" }] },
+    });
+    expect(listSlots(full).map((p) => p.pane.sessionId)).toEqual(before);
+  });
+
   it("enforces drag and drop rules, main-slot protections, non-main swaps, and grid bounds", () => {
     const one = createInitialSlotGrid("1-up", [SESSION_A]);
     expect(canDragSlot(one, "slot-1")).toBe(false);

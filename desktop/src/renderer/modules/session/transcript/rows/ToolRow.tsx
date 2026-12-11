@@ -42,12 +42,14 @@ const ICONS: Readonly<Record<RowVerb, typeof Wrench>> = {
 };
 
 /** The object of a row: a file badge, a command, a search string. Objects use `Fg`, verbs `FgMuted`. */
-function RowObject({ spec }: { readonly spec: RowSpec }): ReactNode {
+function RowObject({ spec, diff }: { readonly spec: RowSpec; readonly diff: string }): ReactNode {
   switch (spec.verb) {
     case "read":
+      return spec.path ? <FileBadge path={spec.path} lines={spec.lines} /> : null;
     case "edited":
     case "created":
-      return spec.path ? <FileBadge path={spec.path} lines={spec.lines} /> : null;
+      // The tool's output is the diff when the vendor sent one; the File slot offers it as a Diff view of the file.
+      return spec.path ? <FileBadge path={spec.path} lines={spec.lines} diff={diff || undefined} /> : null;
     case "deleted":
       return spec.path ? <FileBadge path={spec.path} struck /> : null;
     case "searched":
@@ -144,7 +146,7 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
       </TraceIcon>
       <TraceTitle className="flex items-center gap-sm">
         <span className="shrink-0 text-body">{spec.label}</span>
-        <RowObject spec={spec} />
+        <RowObject spec={spec} diff={spec.verb === "edited" || spec.verb === "created" ? displayView(item).text : ""} />
       </TraceTitle>
       <DiffStat added={spec.added} removed={spec.removed} />
       {worker ? <Chip readOnly label={worker.label} title={worker.title} /> : null}

@@ -4,6 +4,7 @@ import { Badge, Button, cn, EmptyState, SlotContainer, Spinner, Trace } from "..
 import { displayView, type TranscriptItemVM, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { FileRefsProvider } from "./transcript/FileRefsProvider";
 import { AssistantRow } from "./transcript/rows/MessageRows";
 import { WorkRow } from "./transcript/rows/WorkRow";
 import { SessionContext, useOptionalSessionContext } from "./transcript/SessionContext";
@@ -200,7 +201,9 @@ export function SubagentsSlot({ pane }: SlotProps) {
           ) : null}
 
           <SessionContext value={sessionContext}>
-            <SubagentTranscript run={selectedRun} />
+            <FileRefsProvider sessionId={sessionId} workspaceId={sessionContext.workspaceId} rootName={sessionContext.rootName}>
+              <SubagentTranscript run={selectedRun} />
+            </FileRefsProvider>
           </SessionContext>
         </div>
       ) : (

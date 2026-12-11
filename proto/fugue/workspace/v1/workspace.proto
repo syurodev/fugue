@@ -196,6 +196,29 @@ message ReadLocalImageResponse {
   int32 height = 4;
 }
 
+// ReadLocalFile reads one file the transcript names (FUG-261). `path` is relative to the named
+// root, `~/...`, or absolute; absolute and `~` paths may lie outside the workspace. `kind` is
+// "text", "binary", "too_large" or "directory"; content is set for "text" only. resolved_path is
+// the canonical absolute path, which the app's shell actions (open, reveal, copy) use.
+message ReadLocalFileRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  int64 start_line = 4;
+  int64 end_line = 5;
+}
+message ReadLocalFileResponse {
+  string kind = 1;
+  string content = 2;
+  int64 total_lines = 3;
+  string language = 4;
+  bool truncated = 5;
+  int64 size_bytes = 6;
+  string resolved_path = 7;
+  // resolved_path relative to the workspace root that holds it; empty outside every root.
+  string root_relative_path = 8;
+}
+
 service WorkspaceService {
   rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
   rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
@@ -213,4 +236,5 @@ service WorkspaceService {
   rpc ReadWorkspaceFile(ReadWorkspaceFileRequest) returns (ReadWorkspaceFileResponse);
   rpc ListWorkspaceDir(ListWorkspaceDirRequest) returns (ListWorkspaceDirResponse);
   rpc ReadLocalImage(ReadLocalImageRequest) returns (ReadLocalImageResponse);
+  rpc ReadLocalFile(ReadLocalFileRequest) returns (ReadLocalFileResponse);
 }

@@ -157,6 +157,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(WorkspaceService.method.deleteWorkspace, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // Local images in the transcript (FUG-156) and @ mentions dir listing (FUG-246).
   rule(WorkspaceService.method.readLocalImage, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  // File references in the transcript (FUG-261): one read-only call, app-only on the host.
+  rule(WorkspaceService.method.readLocalFile, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.listWorkspaceDir, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
   rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
