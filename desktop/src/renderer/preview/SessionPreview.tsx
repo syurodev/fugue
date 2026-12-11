@@ -4,10 +4,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { applyThemeMode, type SlotChrome, type ThemeMode, TooltipProvider } from "../../kit";
 import { HostDataProvider } from "../data";
+import { FileSlot } from "../modules/file/FileSlot";
 import { SessionSlot } from "../modules/session/SessionSlot";
 import { SubagentsSlot } from "../modules/session/SubagentsSlot";
-import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
+import { mergeFileTabs, type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
 import { agyWorkerScenario } from "./agyWorkerScenario";
+import { fileRefsScenario } from "./fileRefsScenario";
 import { foldScenario } from "./foldScenario";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
 import { quotaBetweenScenario } from "./quotaScenario";
@@ -60,55 +62,57 @@ export function SessionPreview() {
           ? draftScenario()
           : scenario === "draft-model-effort"
             ? draftModelEffortScenario()
-            : scenario === "ergonomics"
-              ? ergonomicsScenario()
-              : scenario === "mcp-renderers"
-                ? mcpRenderersScenario()
-                : scenario === "tasks" || scenario === "tasks-none"
-                  ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
-                  : scenario === "claude-parity"
-                    ? claudeParityScenario()
-                    : scenario === "mcp-popover"
-                      ? mcpPopoverScenario()
-                      : scenario === "stress"
-                        ? stressScenario()
-                        : scenario === "agy-worker"
-                          ? agyWorkerScenario()
-                          : scenario === "quota-between"
-                            ? quotaBetweenScenario()
-                            : scenario === "fold" || scenario === "fold-running"
-                              ? foldScenario(scenario === "fold-running")
-                              : scenario === "relayed-approval"
-                                ? relayedApprovalScenario()
-                                : scenario === "link-badges"
-                                  ? linkBadgesScenario()
-                                  : scenario === "rich-markdown"
-                                    ? richMarkdownScenario()
-                                    : scenario === "markdown"
-                                      ? markdownScenario()
-                                      : scenario === "local-images"
-                                        ? localImagesScenario()
-                                        : scenario === "request-notices"
-                                          ? requestNoticesScenario()
-                                          : scenario === "unsupported-notice"
-                                            ? unsupportedNoticeScenario()
-                                            : scenario === "compacted"
-                                              ? compactedScenario()
-                                              : scenario === "hooks"
-                                                ? hooksScenario()
-                                                : scenario === "code-change"
-                                                  ? codeChangeScenario()
-                                                  : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                                    ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                                    : scenario === "live-queued"
-                                                      ? liveTurnScenario("queued", 0)
-                                                      : scenario === "live-requesting"
-                                                        ? liveTurnScenario("requesting", 1284)
-                                                        : scenario === "running-command"
-                                                          ? runningCommandScenario()
-                                                          : isSubagentScene(scenario)
-                                                            ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
-                                                            : transcriptScenario(),
+            : scenario === "file-refs"
+              ? fileRefsScenario()
+              : scenario === "ergonomics"
+                ? ergonomicsScenario()
+                : scenario === "mcp-renderers"
+                  ? mcpRenderersScenario()
+                  : scenario === "tasks" || scenario === "tasks-none"
+                    ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
+                    : scenario === "claude-parity"
+                      ? claudeParityScenario()
+                      : scenario === "mcp-popover"
+                        ? mcpPopoverScenario()
+                        : scenario === "stress"
+                          ? stressScenario()
+                          : scenario === "agy-worker"
+                            ? agyWorkerScenario()
+                            : scenario === "quota-between"
+                              ? quotaBetweenScenario()
+                              : scenario === "fold" || scenario === "fold-running"
+                                ? foldScenario(scenario === "fold-running")
+                                : scenario === "relayed-approval"
+                                  ? relayedApprovalScenario()
+                                  : scenario === "link-badges"
+                                    ? linkBadgesScenario()
+                                    : scenario === "rich-markdown"
+                                      ? richMarkdownScenario()
+                                      : scenario === "markdown"
+                                        ? markdownScenario()
+                                        : scenario === "local-images"
+                                          ? localImagesScenario()
+                                          : scenario === "request-notices"
+                                            ? requestNoticesScenario()
+                                            : scenario === "unsupported-notice"
+                                              ? unsupportedNoticeScenario()
+                                              : scenario === "compacted"
+                                                ? compactedScenario()
+                                                : scenario === "hooks"
+                                                  ? hooksScenario()
+                                                  : scenario === "code-change"
+                                                    ? codeChangeScenario()
+                                                    : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                      ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                      : scenario === "live-queued"
+                                                        ? liveTurnScenario("queued", 0)
+                                                        : scenario === "live-requesting"
+                                                          ? liveTurnScenario("requesting", 1284)
+                                                          : scenario === "running-command"
+                                                            ? runningCommandScenario()
+                                                            : isSubagentScene(scenario)
+                                                              ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                              : transcriptScenario(),
       ),
     [scenario],
   );
@@ -127,6 +131,20 @@ export function SessionPreview() {
     sessionId: SESSION_ID,
   }));
 
+  // The File slot a session opens beside itself (FUG-261): the preview keeps its pane the way the grid does.
+  const [filePane, setFilePane] = useState<SlotPane | null>(null);
+  const fileActions = useMemo<SlotActions>(
+    () => ({
+      openInThisSlot: (pane) => setFilePane({ ...pane, id: "p-file" }),
+      openInNewSlot: noop,
+      close: () => setFilePane(null),
+      canClose: true,
+      openLatestSession: null,
+      newSession: noop,
+    }),
+    [],
+  );
+
   const actions = useMemo<SlotActions>(
     () => ({
       openInThisSlot: (pane) => {
@@ -134,6 +152,14 @@ export function SessionPreview() {
         if (slotMode === "subagents" && pane.kind === "subagents") setSubagentsPane({ ...pane, id: "p-subagents" });
       },
       openInNewSlot: (pane) => void opened.push({ in: "new", pane }),
+      openBeside: (pane) => {
+        opened.push({ in: "beside", pane });
+        if (pane.kind !== "file") return;
+        setFilePane((prev) => {
+          const merged = mergeFileTabs(prev?.files ?? [], pane.files ?? []);
+          return { ...pane, id: "p-file", files: merged.files, activeFile: merged.active };
+        });
+      },
       close: noop,
       canClose: false,
       openLatestSession: null,
@@ -157,14 +183,27 @@ export function SessionPreview() {
     sessionId: scenario === "draft" || scenario === "draft-model-effort" ? undefined : SESSION_ID,
   };
 
+  const fileChrome: SlotChrome = { ...chrome, ariaLabel: "File preview", testId: "slot-file", title: "File", active: false };
+
   return (
     <TooltipProvider>
       <HostDataProvider data={host.data}>
-        <SlotActionsProvider actions={actions}>
-          <SlotChromeProvider chrome={chrome}>
-            <div className="h-screen bg-app-bg p-1">{slotMode === "subagents" ? <SubagentsSlot pane={subagentsPane} /> : <SessionSlot pane={pane} />}</div>
-          </SlotChromeProvider>
-        </SlotActionsProvider>
+        <div className="flex h-screen gap-1 bg-app-bg p-1">
+          <SlotActionsProvider actions={actions}>
+            <SlotChromeProvider chrome={chrome}>
+              <div className="h-full min-w-0 flex-1">{slotMode === "subagents" ? <SubagentsSlot pane={subagentsPane} /> : <SessionSlot pane={pane} />}</div>
+            </SlotChromeProvider>
+          </SlotActionsProvider>
+          {filePane ? (
+            <SlotActionsProvider actions={fileActions}>
+              <SlotChromeProvider chrome={fileChrome}>
+                <div className="h-full min-w-0 flex-1">
+                  <FileSlot pane={filePane} />
+                </div>
+              </SlotChromeProvider>
+            </SlotActionsProvider>
+          ) : null}
+        </div>
       </HostDataProvider>
     </TooltipProvider>
   );

@@ -24,6 +24,7 @@ import type { VendorSessionVM } from "./composerTypes";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLiveStore, type LiveStore } from "./liveStore";
+import { createLocalFileReader } from "./localFile";
 import { createLocalImageReader } from "./localImage";
 import { createMemoryActions, type MemoryActions } from "./memoryActions";
 import { withMemoryInvalidation } from "./memoryCache";
@@ -99,6 +100,8 @@ export interface HostData {
   readonly workspaces: WorkspaceActions;
   /** Reads one local image the transcript names, through the host (FUG-156). Rejects with a `LocalImageError`. */
   readonly localImages: ReturnType<typeof createLocalImageReader>;
+  /** Reads one local file or folder a file reference names, through the host (FUG-261). Rejects with a `LocalFileError`. */
+  readonly localFiles: ReturnType<typeof createLocalFileReader>;
   /** The app preferences document (fugue.appstate.v1). */
   readonly preferences: PreferencesActions;
   /** Failure UX recovery actions: detached session Resume/Close and unknown task recovery (FUG-149). */
@@ -264,6 +267,7 @@ export function createHostData({
     windowLayout,
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),
+    localFiles: createLocalFileReader(createClient(WorkspaceService, transport)),
     preferences,
     failure,
     teams,

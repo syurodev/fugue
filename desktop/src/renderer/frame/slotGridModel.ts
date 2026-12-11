@@ -1,4 +1,4 @@
-import type { NewPaneInput, SlotPane } from "../slot";
+import { mergeFileTabs, type NewPaneInput, type SlotPane } from "../slot";
 import { canDragSlot, canDropSlot, computeSlotDropTarget, dropSlot, type SlotDropKind, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { cloneColumns, findSlotPosition, listSlots, MAX_GRID_COLUMNS, MAX_ROWS_PER_COLUMN, makeEmptyPane, normalizeColumns } from "./slotGridHelpers";
 import type { SlotColumn, SlotDirection, SlotGridState, SlotPreset } from "./types";
@@ -27,7 +27,8 @@ export type SlotGridAction =
   | { readonly type: "make_main"; readonly slotId: string }
   | { readonly type: "drop_slot"; readonly sourceSlotId: string; readonly target: SlotDropTarget }
   | { readonly type: "open_in_slot"; readonly pane: NewPaneInput; readonly targetSlotId?: string }
-  | { readonly type: "open_companion"; readonly pane: NewPaneInput };
+  | { readonly type: "open_companion"; readonly pane: NewPaneInput }
+  | { readonly type: "open_beside"; readonly slotId: string; readonly pane: NewPaneInput };
 
 export function createInitialSlotGrid(preset: Exclude<SlotPreset, "custom"> = "2-up", initialPanes: readonly NewPaneInput[] = []): SlotGridState {
   let seq = 1;
@@ -337,6 +338,37 @@ function openCompanion(state: SlotGridState, pane: NewPaneInput): SlotGridState 
 }
 
 /**
+ * Opens a companion beside the slot that asked. A File pane joins the File slot already open for its session: its
+ * files merge into that slot's tabs and it takes focus. Everything else, and the first File pane of a session, opens
+ * in a new slot to the right; when the grid is full it takes an empty slot, else the slot of another companion.
+ */
+function openBeside(state: SlotGridState, originId: string, pane: NewPaneInput): SlotGridState {
+  const positions = listSlots(state);
+  if (pane.kind === "file" && pane.sessionId) {
+    const existing = positions.find((p) => p.pane.kind === "file" && p.pane.sessionId === pane.sessionId);
+    if (existing) {
+      const merged = mergeFileTabs(existing.pane.files ?? [], pane.files ?? []);
+      const cols = cloneColumns(state.columns);
+      const col = cols[existing.colIndex];
+      if (!col) return state;
+      const slots = [...col.slots];
+      slots[existing.rowIndex] = { ...existing.pane, files: merged.files, activeFile: merged.active };
+      cols[existing.colIndex] = { ...col, slots };
+      return {
+        ...state,
+        columns: cols,
+        activeSlotId: existing.pane.id,
+        maximizedSlotId: state.maximizedSlotId && state.maximizedSlotId !== existing.pane.id ? null : state.maximizedSlotId,
+      };
+    }
+  }
+  const split = splitSlot(state, originId, "right", pane);
+  if (split !== state) return split;
+  const spare = positions.find((p) => p.pane.kind === "empty") ?? positions.find((p) => p.pane.kind !== "session" && p.pane.id !== originId);
+  return spare ? openInSlot(state, pane, spare.pane.id) : state;
+}
+
+/**
  * What opening a workspace's Memory slot does: focus it when it is open, reuse the Memory slot of another workspace,
  * else open one beside the main slot. `open_companion` alone would only focus a Memory slot of the wrong workspace.
  */
@@ -389,5 +421,7 @@ export function slotGridReducer(state: SlotGridState, action: SlotGridAction): S
       return openInSlot(state, action.pane, action.targetSlotId);
     case "open_companion":
       return openCompanion(state, action.pane);
+    case "open_beside":
+      return openBeside(state, action.slotId, action.pane);
   }
 }

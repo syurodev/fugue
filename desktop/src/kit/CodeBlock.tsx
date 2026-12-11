@@ -68,6 +68,11 @@ function keyedTokens(line: readonly SyntaxToken[]): ReactNode[] {
   });
 }
 
+/** One line's tokens as coloured spans, for a view that lays out its own lines (the hover card and the File slot). */
+export function TokenSpans({ tokens }: { readonly tokens: readonly SyntaxToken[] }) {
+  return <>{keyedTokens(tokens)}</>;
+}
+
 /** Lines with a key made of the offset where each starts: lines never reorder, so the offset identifies them. */
 function keyedLines(lines: readonly string[]): { key: number; text: string; index: number }[] {
   let offset = 0;

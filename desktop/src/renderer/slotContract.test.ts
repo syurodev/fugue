@@ -42,7 +42,7 @@ function render(kind: SlotKind): string {
 
 describe("slot module contract", () => {
   it("registers one module per slot kind, keyed by its own kind", () => {
-    expect(KINDS.sort()).toEqual(["accounts", "empty", "inbox", "memory", "session", "settings", "subagents", "tasks", "vault", "workitems"]);
+    expect(KINDS.sort()).toEqual(["accounts", "empty", "file", "inbox", "memory", "session", "settings", "subagents", "tasks", "vault", "workitems"]);
     for (const kind of KINDS) {
       expect(SLOT_MODULES[kind].kind).toBe(kind);
       expect(SLOT_MODULES[kind].label.length).toBeGreaterThan(0);

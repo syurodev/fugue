@@ -1,7 +1,6 @@
-import { DiffBlock } from "../../../../../kit";
+import { DiffBlock, parseUnifiedDiff } from "../../../../../kit";
 import { displayView, type TranscriptItemVM } from "../../../../data";
 import { FileBadge } from "../../../../markdown";
-import { parseUnifiedDiff } from "../diffModel";
 import { defaultToolResultRegistry, parseMcpToolName, type ToolResultContext } from "../renderers";
 import type { RowSpec } from "../rowSpec";
 import { OutputBlock, useFullText } from "./OutputBlock";

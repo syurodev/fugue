@@ -1,6 +1,7 @@
 import type { SlotKind, SlotModule } from "../slot";
 import { accountsModule } from "./accounts";
 import { emptyModule } from "./empty";
+import { fileModule } from "./file";
 import { inboxModule } from "./inbox";
 import { memoryModule } from "./memory";
 import { sessionModule, subagentsModule } from "./session";
@@ -20,5 +21,6 @@ export const SLOT_MODULES: Readonly<Record<SlotKind, SlotModule>> = {
   settings: settingsModule,
   memory: memoryModule,
   subagents: subagentsModule,
+  file: fileModule,
   empty: emptyModule,
 };

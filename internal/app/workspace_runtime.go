@@ -74,6 +74,11 @@ func (rt *HostRuntime) ListWorkspaceDir(ctx context.Context, principal, id, root
 	return rt.workspaces.ListDir(ctx, principal, id, rootName, path)
 }
 
+// ReadLocalFile serves the ReadLocalFile Host API RPC (FUG-261).
+func (rt *HostRuntime) ReadLocalFile(ctx context.Context, principal, id, rootName, path string, startLine, endLine int64) (*WorkspaceLocalFileView, error) {
+	return rt.workspaces.ReadLocalFile(ctx, principal, id, rootName, path, startLine, endLine)
+}
+
 // ReadLocalImage serves the ReadLocalImage Host API RPC (FUG-156).
 func (rt *HostRuntime) ReadLocalImage(ctx context.Context, principal, id, rootName, path string) (*WorkspaceImageView, error) {
 	return rt.workspaces.ReadLocalImage(ctx, principal, id, rootName, path)

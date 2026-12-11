@@ -1,4 +1,4 @@
-import type { DiffLine } from "../../../../kit";
+import type { DiffLine } from "./DiffBlock";
 
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 

@@ -3,6 +3,7 @@
 // UI code builds its clients on.
 import type { Transport } from "@connectrpc/connect";
 import type { FolderPickerBridge } from "../../shared/folderPicker";
+import type { LocalFilesBridge } from "../../shared/localFiles";
 import type { MemoryFilesBridge } from "../../shared/memoryFiles";
 import type { MenuCommandsBridge } from "../../shared/menuCommands";
 import type { WindowControlsBridge } from "../../shared/windowControls";
@@ -11,7 +12,7 @@ import { createWorkerTransport } from "./transport";
 import RpcWorker from "./worker?worker";
 
 /** What the preload script exposes on `window`. */
-export interface FugueBridge extends Partial<FolderPickerBridge>, Partial<MemoryFilesBridge> {
+export interface FugueBridge extends Partial<FolderPickerBridge>, Partial<MemoryFilesBridge>, Partial<LocalFilesBridge> {
   /** Asks the main process for a new hostlink port; it arrives as a window message. */
   requestPort(): void;
   readonly windowControls?: WindowControlsBridge;

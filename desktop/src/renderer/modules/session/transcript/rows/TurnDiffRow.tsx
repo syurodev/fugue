@@ -1,8 +1,9 @@
 import { FileDiff } from "lucide-react";
 import { Badge, Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "../../../../../kit";
 import type { TranscriptItemVM } from "../../../../data";
+import { FileBadge } from "../../../../markdown";
 import { useOpenState } from "../../viewStore";
-import { summarizeTurnDiff } from "../turnDiffModel";
+import { parseFileChange, summarizeTurnDiff } from "../turnDiffModel";
 import { DiffStat } from "./ToolRow";
 
 /**
@@ -38,12 +39,22 @@ export function TurnDiffRow({ item }: { readonly item: TranscriptItemVM }) {
             <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
             <TraceCollapsibleContent>
               <div className="flex min-w-0 flex-col gap-xxs py-xs">
-                {diff.files.map((file) => (
-                  <div key={file.header} data-part="turn-diff-file" className="flex min-w-0 items-center justify-between gap-sm">
-                    <span className="truncate font-mono text-code-small text-fg">{file.header}</span>
-                    <DiffStat added={file.added} removed={file.removed} />
-                  </div>
-                ))}
+                {diff.files.map((file) => {
+                  const change = parseFileChange(file.header);
+                  return (
+                    <div key={file.header} data-part="turn-diff-file" className="flex min-w-0 items-center justify-between gap-sm">
+                      {change ? (
+                        <span className="flex min-w-0 items-center gap-xs">
+                          <span className="shrink-0 text-small text-fg-muted">{change.kind}</span>
+                          <FileBadge path={change.path} struck={change.kind === "deleted"} />
+                        </span>
+                      ) : (
+                        <span className="truncate font-mono text-code-small text-fg">{file.header}</span>
+                      )}
+                      <DiffStat added={file.added} removed={file.removed} />
+                    </div>
+                  );
+                })}
                 {diff.partial ? <span className="text-caption text-fg-subtle">The list is shorter than the count: the snapshot left files out.</span> : null}
               </div>
             </TraceCollapsibleContent>

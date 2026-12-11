@@ -110,6 +110,7 @@ type WorkspaceBackend interface {
 	ReadWorkspaceFile(context.Context, string, string, string, string, int64, int64) (*WorkspaceFileView, error)
 	ListWorkspaceDir(context.Context, string, string, string, string) ([]WorkspaceDirEntryView, error)
 	ReadLocalImage(context.Context, string, string, string, string) (*WorkspaceImageView, error)
+	ReadLocalFile(context.Context, string, string, string, string, int64, int64) (*WorkspaceLocalFileView, error)
 }
 
 // WorkspaceService composes workspace domain operations with the ephemeral topic.

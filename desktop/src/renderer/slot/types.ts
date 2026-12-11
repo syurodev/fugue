@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "settings" | "memory" | "subagents" | "empty";
+export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "settings" | "memory" | "subagents" | "file" | "empty";
 
 /** What a draft session starts with when it is opened from another session: its vendor, model, effort and root. Never persisted. */
 export interface DraftSeed {
@@ -10,6 +10,16 @@ export interface DraftSeed {
   readonly rootName: string;
   /** The first message, as when a work item opens a session with its key prefilled. */
   readonly prompt?: string;
+}
+
+/** One open file of a File slot. The path as the transcript wrote it is its identity: opening it again focuses its tab. */
+export interface FileTab {
+  readonly path: string;
+  /** The line to scroll to, and the end of the range when the reference names one. */
+  readonly line?: number;
+  readonly lineEnd?: number;
+  /** The unified diff of the tool call that edited the file: a Diff view is offered beside the file when present. */
+  readonly diff?: string;
 }
 
 export interface SlotPane {
@@ -28,6 +38,9 @@ export interface SlotPane {
   readonly draftNonce?: number;
   /** On a work items pane: the item's id when the pane is a detail view, absent for the list. */
   readonly itemId?: string;
+  /** On a File pane: the open files, in tab order, and the path of the active one. */
+  readonly files?: readonly FileTab[];
+  readonly activeFile?: string;
 }
 
 /** What a module asks the frame to put in a slot. The frame assigns the id. */

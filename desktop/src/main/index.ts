@@ -1,11 +1,14 @@
 // Electron main process: windows, the app:// protocol, the host lifecycle
 // (DA-07) and the hostlink utility process. It only hands out MessagePorts;
 // host data never passes through it.
-import { readFile, stat, writeFile } from "node:fs/promises";
+
+import { constants as fsConstants } from "node:fs";
+import { access, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
 import { FOLDER_PICKER_CHANNEL } from "../shared/folderPicker";
+import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL } from "../shared/localFiles";
 import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL } from "../shared/menuCommands";
 import { buildMenuTemplate } from "./appMenu";
@@ -17,6 +20,7 @@ import { hardenContents, hardenSession } from "./hardening";
 import { HostBridge } from "./hostBridge";
 import { resolveHostBinaryPath } from "./hostExecutable";
 import { createDefaultHostLifecycle } from "./hostLifecycle";
+import { createLocalFileActionHandlers } from "./localFileActions";
 import { createMemoryFilesHandlers } from "./memoryFiles";
 import { type HostlinkHandle, PortBroker } from "./portBroker";
 import { createMainWindow } from "./window";
@@ -160,6 +164,17 @@ function wireIpc(): void {
     fileSize: async (filePath) => (await stat(filePath)).size,
     readFile: async (filePath) => new Uint8Array(await readFile(filePath)),
   });
+  const localFiles = createLocalFileActionHandlers({
+    trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
+    realpath: (target) => realpath(target),
+    stat: (target) => stat(target),
+    canRead: (target) => access(target, fsConstants.R_OK),
+    openPath: (target) => shell.openPath(target),
+    showItemInFolder: (target) => shell.showItemInFolder(target),
+    platform: process.platform,
+  });
+  ipcMain.handle(LOCAL_FILE_OPEN_CHANNEL, (event, target: unknown) => localFiles.open(event, target));
+  ipcMain.handle(LOCAL_FILE_REVEAL_CHANNEL, (event, target: unknown) => localFiles.reveal(event, target));
   ipcMain.handle(MEMORY_SAVE_FILE_CHANNEL, (event, content: unknown, suggestedName: unknown) => memoryFiles.save(event, content, suggestedName));
   ipcMain.handle(MEMORY_OPEN_FILE_CHANNEL, (event) => memoryFiles.open(event));
 }

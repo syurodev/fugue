@@ -3,6 +3,7 @@
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
+import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL, type LocalFileActionResult, type LocalFilesBridge } from "../shared/localFiles";
 import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL, type MemoryFilesBridge } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL, type MenuCommandsBridge, parseMenuCommand } from "../shared/menuCommands";
 import { normalizeWindowPlatform, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
@@ -49,6 +50,13 @@ const memoryFiles: MemoryFilesBridge = {
   },
 };
 
+const asActionResult = (value: unknown): LocalFileActionResult => (value === "opened" || value === "revealed" ? value : "refused");
+
+const localFiles: LocalFilesBridge = {
+  openLocalFile: async (path) => asActionResult(await ipcRenderer.invoke(LOCAL_FILE_OPEN_CHANNEL, path)),
+  revealLocalFile: async (path) => asActionResult(await ipcRenderer.invoke(LOCAL_FILE_REVEAL_CHANNEL, path)),
+};
+
 const menuCommands: MenuCommandsBridge = {
   onCommand: (listener) => {
     const handler = (_event: IpcRendererEvent, payload: unknown) => {
@@ -66,6 +74,7 @@ contextBridge.exposeInMainWorld("fugue", {
   menuCommands,
   ...folderPicker,
   ...memoryFiles,
+  ...localFiles,
 });
 
 contextBridge.exposeInMainWorld("windowControls", windowControls);

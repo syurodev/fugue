@@ -120,6 +120,7 @@ describe("allowlist", () => {
       `/fugue.workspace.v1.WorkspaceService/UpdateRoot unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/DeleteWorkspace unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ReadLocalImage unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ReadLocalFile unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,

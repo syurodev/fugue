@@ -91,6 +91,20 @@ export {
   type WindowFailureBanner,
   type WindowFailureInput,
 } from "./failureModel";
+export { copiedPath, FILE_ACTION_LABELS, type FileAction, type FileActionContext, fileActions } from "./fileRefActions";
+export {
+  type FileRefParts,
+  type FileRefTarget,
+  fileRefKey,
+  formatFileSize,
+  type MentionSegment,
+  mentionSegments,
+  parseFileRef,
+  parseLineSpec,
+  SNIPPET_LINES,
+  snippetRange,
+} from "./fileRefs";
+export { FileRefsContext, type FileRefsValue, useFileRefs } from "./fileRefsContext";
 export { formatAge, formatCountdown, formatTimestamp, type TimestampFormat } from "./formatTimestamp";
 export { type FrameData as HostFrameData, useFrameData, useWindowLayout, type WindowLayoutState } from "./frameHooks";
 export {
@@ -126,6 +140,17 @@ export {
   useInvalidateInboxSecrets,
   type VaultStatusVM,
 } from "./inboxResources";
+export {
+  forgetFileMissing,
+  LocalFileError,
+  type LocalFileFailure,
+  type LocalFileKind,
+  type LocalFileRange,
+  type LocalFileVM,
+  markFileMissing,
+} from "./localFile";
+export { actionNote, copyText, type LocalFileActionResult, type LocalFileShell, localFileShell } from "./localFileActions";
+export { isReferenceMissing, type LocalFileRead, useFileMissing, useLocalFile } from "./localFileHooks";
 export {
   LocalImageError,
   type LocalImageRefusal,
