@@ -9,7 +9,7 @@ import type {
   PendingInteractionVM,
   SessionSummaryVM,
 } from "../../data";
-import { isHighRiskConfirm } from "../../data";
+import { isHighRiskConfirm, resolveCardConfirmAnswers } from "../../data";
 
 export { isHighRiskConfirm };
 
@@ -183,6 +183,24 @@ export function resolveQuestionCancelAction(item: PendingInteractionVM): { reado
     return { label: "Deny", outcome: "denied" };
   }
   return { label: "Cancel", outcome: "cancelled" };
+}
+
+/**
+ * The answer a keyboard shortcut sends for one request, or null when it sends nothing. Approve uses
+ * the same answer as the card's Allow button (a relayed vendor request answers with its allow
+ * option, a native one with allowed_once), never a hard-coded outcome (FUG-263).
+ */
+export function shortcutAnswerFor(item: PendingInteractionVM, action: "approve" | "deny"): AnswerInteractionInput | null {
+  if (isTeamProposalRequest(item)) return null;
+  const target = { requestId: item.requestId, incarnation: item.incarnation };
+  if (action === "approve") {
+    if (item.kind !== "confirm") return null;
+    const { allow } = resolveCardConfirmAnswers(item);
+    if (!allow) return null;
+    return { ...target, outcome: allow.outcome, ...(allow.optionId ? { optionId: allow.optionId } : {}) };
+  }
+  if (item.kind === "question") return { ...target, outcome: resolveQuestionCancelAction(item).outcome };
+  return { ...target, outcome: "denied" };
 }
 
 export interface InboxSlotNotice {

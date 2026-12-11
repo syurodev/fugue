@@ -23,7 +23,17 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type InboxScene = "empty" | "approvals" | "questions" | "secret" | "failed" | "resource-error" | "relayed-claude" | "relayed-agy-worker" | "all";
+type InboxScene =
+  | "empty"
+  | "approvals"
+  | "questions"
+  | "secret"
+  | "failed"
+  | "resource-error"
+  | "relayed-claude"
+  | "relayed-agy-worker"
+  | "native-and-relayed"
+  | "all";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -41,6 +51,7 @@ function parseSceneParam(): InboxScene {
     param === "resource-error" ||
     param === "relayed-claude" ||
     param === "relayed-agy-worker" ||
+    param === "native-and-relayed" ||
     param === "all"
   ) {
     return param;
@@ -215,6 +226,24 @@ function buildSceneRequests(scene: InboxScene): PendingRequest[] {
     case "relayed-claude":
       // As the host relays a Claude permission request: no tool name or risk, allow and deny as options (FUG-178).
       return [
+        create(PendingRequestSchema, {
+          requestId: "req-claude-relay-1",
+          incarnation: "inc-preview",
+          sessionId: "sess-claude-frame",
+          kind: "confirm",
+          summary: 'Bash: {"command":"git push origin main"}',
+          detail: '{"command":"git push origin main"}',
+          offeredOutcomes: ["answered", "denied"],
+          options: [
+            { id: "allow", label: "Allow" },
+            { id: "deny", label: "Deny" },
+          ],
+        }),
+      ];
+    case "native-and-relayed":
+      // A native confirm first, a relayed Claude one second: the shortcut must answer only the selected one (FUG-263).
+      return [
+        reqApproval,
         create(PendingRequestSchema, {
           requestId: "req-claude-relay-1",
           incarnation: "inc-preview",

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { type SlotChrome, TooltipProvider } from "../../../kit";
 import { createHostData, type HostDataOptions, HostDataProvider, type PendingInteractionVM, resolveCardConfirmAnswers, type SecretMetaVM } from "../../data";
 import { type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../../slot";
+import { createSlotShortcutRegistry } from "../../slot/shortcuts";
 import { InboxCard } from "./InboxCard";
 import { InboxList } from "./InboxList";
 import { InboxProposalRow } from "./InboxProposalRow";
@@ -22,6 +23,7 @@ import {
   resolveQuestionCancelAction,
   riskStatusOf,
   sessionPaneInputFor,
+  shortcutAnswerFor,
 } from "./inboxHelpers";
 
 const NOOP_MANAGER = {
@@ -430,5 +432,81 @@ describe("relayed vendor approval card (FUG-182)", () => {
     expect(html).toContain("Pattern");
     expect(html).toContain("TODO");
     expect(html).not.toContain("Show full");
+  });
+});
+
+describe("Inbox approve and deny shortcuts (FUG-263)", () => {
+  const base: PendingInteractionVM = {
+    requestId: "r1",
+    incarnation: "i1",
+    sessionId: "s1",
+    tool: "",
+    kind: "confirm",
+    risk: "",
+    envTag: "",
+    summary: "Bash: {}",
+    detail: "",
+    body: "",
+    offeredOutcomes: [],
+    options: [],
+    grantScopeLabel: "",
+    questions: [],
+  };
+  const relayed: PendingInteractionVM = {
+    ...base,
+    requestId: "relay-1",
+    offeredOutcomes: ["answered", "denied"],
+    options: [
+      { id: "allow", label: "Allow", description: "" },
+      { id: "deny", label: "Deny", description: "" },
+    ],
+  };
+  const native: PendingInteractionVM = { ...base, requestId: "native-1", offeredOutcomes: ["allowed_once", "allowed_session", "denied"] };
+
+  it("approves a relayed vendor request with its allow option, like the card", () => {
+    expect(shortcutAnswerFor(relayed, "approve")).toEqual({ requestId: "relay-1", incarnation: "i1", outcome: "answered", optionId: "allow" });
+  });
+
+  it("approves a native confirm with allowed_once", () => {
+    expect(shortcutAnswerFor(native, "approve")).toEqual({ requestId: "native-1", incarnation: "i1", outcome: "allowed_once" });
+  });
+
+  it("denies both kinds with denied", () => {
+    expect(shortcutAnswerFor(relayed, "deny")).toEqual({ requestId: "relay-1", incarnation: "i1", outcome: "denied" });
+    expect(shortcutAnswerFor(native, "deny")).toEqual({ requestId: "native-1", incarnation: "i1", outcome: "denied" });
+  });
+
+  it("never approves a request that offers no allow answer, a question or a team proposal", () => {
+    expect(shortcutAnswerFor({ ...base, offeredOutcomes: ["denied"] }, "approve")).toBeNull();
+    expect(shortcutAnswerFor({ ...relayed, options: [{ id: "deny", label: "Deny", description: "" }] }, "approve")).toBeNull();
+    expect(shortcutAnswerFor({ ...base, kind: "question", offeredOutcomes: ["answered", "cancelled"] }, "approve")).toBeNull();
+    expect(shortcutAnswerFor({ ...base, tool: "fugue_team_propose", kind: "question" }, "approve")).toBeNull();
+  });
+
+  it("answers only the selected item, does nothing without one, and ignores a text input", () => {
+    const sent: unknown[] = [];
+    const registry = createSlotShortcutRegistry();
+    let selected: PendingInteractionVM | undefined = relayed;
+    registry.register("inbox", {
+      keys: "mod+shift+a",
+      options: {},
+      handler: () => {
+        const input = selected ? shortcutAnswerFor(selected, "approve") : null;
+        if (input) sent.push(input);
+      },
+    });
+    const press = (target: unknown) =>
+      registry.dispatch({ key: "A", ctrlKey: true, shiftKey: true, metaKey: false, altKey: false, isComposing: false, target } as unknown as KeyboardEvent, {
+        activeSlotId: "inbox",
+        overlayOpen: false,
+      });
+    press({ tagName: "INPUT" });
+    press({ tagName: "TEXTAREA" });
+    expect(sent).toEqual([]);
+    press({ tagName: "DIV" });
+    expect(sent).toEqual([{ requestId: "relay-1", incarnation: "i1", outcome: "answered", optionId: "allow" }]);
+    selected = undefined;
+    press({ tagName: "DIV" });
+    expect(sent).toHaveLength(1);
   });
 });
