@@ -119,6 +119,7 @@ type eventTopic struct {
 	durable  DurableTopic
 	snapshot func(ctx context.Context) ([]byte, error)
 	ringCap  int
+	appOnly  bool // only the app client kind may subscribe
 	ring     []Event
 	lastSeq  EventSeq
 	subs     []*Subscription
@@ -191,8 +192,8 @@ func (h *EventHub) authorize(principal, topic string) bool {
 	if h.authoriz != nil {
 		return h.authoriz(principal, topic)
 	}
-	_, ok := h.topics[topic]
-	return ok && IsLocalPrincipal(principal)
+	t, ok := h.topics[topic]
+	return ok && IsLocalPrincipal(principal) && (!t.appOnly || IsAppPrincipal(principal))
 }
 
 // Publish delivers one event to every live subscriber of the topic and never

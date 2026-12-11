@@ -83,3 +83,13 @@ func (rt *HostRuntime) ReadLocalFile(ctx context.Context, principal, id, rootNam
 func (rt *HostRuntime) ReadLocalImage(ctx context.Context, principal, id, rootName, path string) (*WorkspaceImageView, error) {
 	return rt.workspaces.ReadLocalImage(ctx, principal, id, rootName, path)
 }
+
+// WriteWorkspaceFile serves the WriteWorkspaceFile Host API RPC (FUG-264).
+func (rt *HostRuntime) WriteWorkspaceFile(ctx context.Context, cmd *WriteWorkspaceFileCommand) (*WorkspaceFileStamp, error) {
+	return rt.workspaces.WriteFile(ctx, cmd)
+}
+
+// SetOpenFiles serves the SetOpenFiles Host API RPC (FUG-264).
+func (rt *HostRuntime) SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error) {
+	return rt.workspaces.SetOpenFiles(ctx, principal, connID, windowID, files)
+}

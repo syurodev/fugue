@@ -343,6 +343,9 @@ func (rt *HostRuntime) LeaseAcquired(_ context.Context, connID string, kind Clie
 // LeaseReleased drops the lease. A lease released while draining never re-arms
 // the grace, and the last lease of an idle host arms it exactly once.
 func (rt *HostRuntime) LeaseReleased(_ context.Context, connID string) {
+	if rt.workspaces != nil {
+		rt.workspaces.dropOpenFiles(connID)
+	}
 	rt.mu.Lock()
 	delete(rt.leases, connID)
 	if rt.draining || rt.cfg.IdleGrace <= 0 || len(rt.leases) > 0 || rt.graceTimer != nil {

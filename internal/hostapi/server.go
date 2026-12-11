@@ -222,7 +222,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 	))
 	handler.Handle(workspacev1connect.NewWorkspaceServiceHandler(
 		&workspaceHandler{backend: backend},
-		connect.WithReadMaxBytes(app.WorkspaceConfigMaxBytes),
+		connect.WithReadMaxBytes(app.WorkspaceRequestMaxBytes),
 	))
 	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
 	handler.Handle(accountsv1connect.NewAccountServiceHandler(

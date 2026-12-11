@@ -59,6 +59,13 @@ export const VENDOR_INPUT_MAX_BYTES = 25 * (1 << 20) + (1 << 20);
 /** app.WorkspaceConfigMaxBytes: the host's read cap for every WorkspaceService request. */
 export const WORKSPACE_REQUEST_MAX_BYTES = 256 * 1024;
 
+/**
+ * app.WorkspaceRequestMaxBytes: the WorkspaceService read cap on the host, one saved buffer (1 MiB)
+ * plus framing. The editor's WriteWorkspaceFile and SetOpenFiles use it; every other workspace
+ * call stays at WORKSPACE_REQUEST_MAX_BYTES here, as the host's handlers hold them to.
+ */
+export const WORKSPACE_FILE_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
+
 /** internal/app/tasks_service.go: TasksRequestMaxBytes. Keep in sync with the host read limit. */
 export const TASKS_REQUEST_MAX_BYTES = 16 * 1024;
 
@@ -160,6 +167,10 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // File references in the transcript (FUG-261): one read-only call, app-only on the host.
   rule(WorkspaceService.method.readLocalFile, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.listWorkspaceDir, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  // The lite editor (FUG-264): the extended read, the conditional save and the open-file set. All app-only on the host.
+  rule(WorkspaceService.method.readWorkspaceFile, "unary", WORKSPACE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.writeWorkspaceFile, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
+  rule(WorkspaceService.method.setOpenFiles, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
   rule(AppStateService.method.listWindows, "unary", APPSTATE_REQUEST_MAX_BYTES),
   rule(AppStateService.method.putWindow, "unary", APPSTATE_REQUEST_MAX_BYTES),

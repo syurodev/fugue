@@ -75,6 +75,7 @@ func StartHost(ctx context.Context, deps *HostDeps) (*HostProcess, error) {
 		hp.tasksMu.Unlock()
 		return task
 	}
+	hp.rt.workspaces.StartFileWatch(hp.rt.goTask)
 	hp.rt.drain = hp.runDrain
 	if err := initVendor(ctx, base, hp, store, deps); err != nil {
 		cancel()

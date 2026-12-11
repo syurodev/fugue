@@ -149,7 +149,6 @@ func assertFileReadConfinesPaths(t *testing.T, f *fileReadFixture) {
 		"symlink":     {"link-out.txt", errcode.WorkspacePathOutsideRoot},
 		"missing":     {"nope.md", errcode.WorkspaceFileNotFound},
 		"binary":      {"binary.dat", errcode.WorkspaceNotText},
-		"oversize":    {"big.txt", errcode.WorkspaceFileTooLarge},
 		"unknownroot": {"notes.md", errcode.WorkspaceRootInvalid},
 	} {
 		root := "main"

@@ -321,3 +321,24 @@ exists on `main` (`V-05`).
   `TestTranscriptDeltaTopicPayloadsMatchRPCViewMapping`; renderer vitest `transcriptModel.test.ts` (`provisional reasoning from
   the delta kind (FUG-177)`), `transcript.integration.test.ts`; Playwright `session-transcript.spec.ts` (`FUG-177`, goldens
   `reasoning-streaming-light-100`, `reasoning-streaming-dark-100`).
+
+## FUG-264 Lite editor host side evidence
+
+The `FE-E` prefix of the file editor page (`file-editor §8`) is not in the seeded registry above, so these rows are recorded here
+until the prefix is seeded.
+
+- `FE-E01` (`file-editor §8`, write half): `TestWriteFileRefusesPathsOutsideWritableRoots` (`..`, absolute, symlink out, symlink into
+  a read-only root or `.git`, `.git`, read-only root, missing file, directory, over-limit content; no file changes),
+  `TestReadFileReadOnlyReasons`, `TestWriteWorkspaceFileRefusalsUseThePublicCodes`.
+- `FE-E02`: `TestWriteFilePreservesModeEndingsBOMAndFinalNewline`, `TestWriteFileRefusesAStaleBaseVersion` (a touch with the same hash
+  still saves), `TestWriteFileUnderOneLockLetsOneConcurrentSaveWin`, `TestReplaceAtomicallyLeavesTheOldFileAndNoTemporaryWhenItFails`,
+  `TestWriteWorkspaceFileIsAppOnlyConditionalAndIdempotent` (same `command_id` returns the first result and writes nothing again),
+  `TestFileChangedCarriesTheCurrentVersionInTheErrorDetail`.
+- `FE-E03` (host side, injected clock): `TestOpenFilesReportsChangesOfWatchedFilesOnly`,
+  `TestOpenFilesWatchesTheUnionAndDropsAClosedConnection`, `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent` (app-only topic, no
+  content in the event, a closed connection's set dropped).
+- `FE-E08` (host side): `TestWriteFileKeepsContentOutOfLogsAndErrors` (debug level, every refusal kind),
+  `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent`.
+- `FE-E12` (host side): `TestOpenFilesCoalescesAndReportsOwnWrites` (one event per interval, the host's own save is reported with the
+  returned version, a touch changes the stamp but not the version). The renderer half stays with the editor issue.
+- Allowlist: `desktop/src/shared/allowlist.test.ts` (`ReadWorkspaceFile`, `WriteWorkspaceFile`, `SetOpenFiles`).

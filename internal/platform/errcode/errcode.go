@@ -44,6 +44,8 @@ const (
 	WorkspaceFileNotFound       Code = "workspace.file_not_found"
 	WorkspaceFileTooLarge       Code = "workspace.file_too_large"
 	WorkspaceNotText            Code = "workspace.not_text"
+	WorkspaceFileChanged        Code = "workspace.file_changed"
+	WorkspaceFileReadOnly       Code = "workspace.file_read_only"
 	ImagePathNotAllowed         Code = "image.path_not_allowed"
 	ImageNotFound               Code = "image.not_found"
 	ImageTooLarge               Code = "image.too_large"
@@ -155,6 +157,8 @@ func workspaceAndVendorRegistry() []Entry {
 		{WorkspaceFileNotFound, true, "the requested file does not exist inside the workspace root"},
 		{WorkspaceFileTooLarge, true, "the requested file exceeds the 1 MiB read limit"},
 		{WorkspaceNotText, true, "the requested file is not UTF-8 text"},
+		{WorkspaceFileChanged, true, "the file changed on disk since the version the save was based on; nothing was written"},
+		{WorkspaceFileReadOnly, true, "the file is in a read-only root or a protected path and cannot be written"},
 		{ImagePathNotAllowed, true, "the image path is outside the workspace roots and the user's temp files"},
 		{ImageNotFound, true, "the image file does not exist"},
 		{ImageTooLarge, true, "the image file or its dimensions exceed the limit"},
