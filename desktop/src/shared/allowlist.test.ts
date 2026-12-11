@@ -31,6 +31,7 @@ import {
   VENDOR_INPUT_MAX_BYTES,
   VENDOR_REQUEST_MAX_BYTES,
   WORKITEM_REQUEST_MAX_BYTES,
+  WORKSPACE_FILE_REQUEST_MAX_BYTES,
   WORKSPACE_REQUEST_MAX_BYTES,
 } from "./allowlist";
 
@@ -122,6 +123,9 @@ describe("allowlist", () => {
       `/fugue.workspace.v1.WorkspaceService/ReadLocalImage unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ReadLocalFile unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile unary ${WORKSPACE_FILE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/SetOpenFiles unary ${WORKSPACE_FILE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/DeleteWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
@@ -227,8 +231,20 @@ describe("allowlist", () => {
     expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
   });
 
-  it("keeps ReadWorkspaceFile off the allowlist and allows ListWorkspaceDir at the workspace cap (FUG-246)", () => {
-    expect(checkRequest("/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile", "unary", 0)).toBe("not_allowlisted");
+  it("allows the editor's file calls at the host's caps (FUG-264)", () => {
+    expect(WORKSPACE_FILE_REQUEST_MAX_BYTES).toBe(1114112);
+    const read = "/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile";
+    expect(checkRequest(read, "unary", WORKSPACE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(read, "unary", WORKSPACE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    for (const name of ["WriteWorkspaceFile", "SetOpenFiles"]) {
+      const path = `/fugue.workspace.v1.WorkspaceService/${name}`;
+      expect(checkRequest(path, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES)).toBeNull();
+      expect(checkRequest(path, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+      expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
+    }
+  });
+
+  it("allows ListWorkspaceDir at the workspace cap (FUG-246)", () => {
     const listDir = "/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir";
     expect(checkRequest(listDir, "unary", WORKSPACE_REQUEST_MAX_BYTES)).toBeNull();
     expect(checkRequest(listDir, "unary", WORKSPACE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");

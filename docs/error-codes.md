@@ -40,6 +40,8 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `workspace.file_not_found` | The requested file does not exist inside the workspace root. |
 | `workspace.file_too_large` | The requested file exceeds the 1 MiB read limit. |
 | `workspace.not_text` | The requested file is not UTF-8 text. |
+| `workspace.file_changed` | The file changed on disk since the version the save was based on; nothing was written. The error detail carries the current version. |
+| `workspace.file_read_only` | The file is in a read-only root or a protected path (`.git`, credential directories, Fugue's own directories) and cannot be written. |
 | `image.path_not_allowed` | The image path is outside the workspace roots and the user's temp files, or the temp file is not owned by the host user. |
 | `image.not_found` | The image file does not exist. |
 | `image.too_large` | The image file exceeds 10 MiB or its dimensions exceed the limit. |

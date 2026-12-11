@@ -24,4 +24,7 @@ message ErrorDetail {
   int64 running_sessions = 5;
   int64 session_limit = 6;
   string session_limit_scope = 7;
+  // current_version is present when code is workspace.file_changed: the SHA-256 (lowercase hex) of
+  // the bytes on disk now, or empty when the file is gone (file editor §5.1).
+  string current_version = 8;
 }

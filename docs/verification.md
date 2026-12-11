@@ -19,6 +19,7 @@ exists on `main` (`V-05`).
 | `I-E` | `interaction §11` | 11 |
 | `HA-E` | `host-api §10` | 9 |
 | `CL-E` | `cli §9` | 12 |
+| `FE-E` | `file-editor §8` | 14 |
 
 ## Not in stage A
 
@@ -140,7 +141,20 @@ exists on `main` (`V-05`).
 | `CL-E03` | `cli §9` | `release` | `pr` | `TestGracefulStopRunsTheF92StopOrderForEverySession`, `TestGracefulDrainCancelsPendingToolApproval`, `TestStartHostDrainsThroughStoreCloseLast`, `TestPausedAccountReopensAtResetsAtAndDispatchesQueuedTasks`, `desktop/src/main/closeGuard.test.ts` (`CloseGuard (DA-07, DA-E08)`), `TestTeamBudgetWaitSurvivesAHostRestart`. Stage A host part only (orderly shutdown, app close prompt per `DA-E08`, quota and budget waits across a restart); the last-TUI prompt is stage C | `Done` |
 | `CL-E04` | `cli §9` | `release` | `pr` | `desktop/src/renderer/rpc/hostConnection.test.ts` (freezes on `incompatible` host refusal), `TestDialVersionMismatchIsTyped`. Stage A, covered by `HA-E05`; older-host restart advice: Gio evidence removed 2026-12-02; Electron evidence pending (FUG-145..149) | `In progress` |
 | `CL-E09` | `cli §9` | `release` | `pr` | `TestServeExitCodeForSignals`, `TestSecondServeOnTheSameDataDirectoryFailsTyped`, `TestRunUntilStoppedCloseErrorExitsFailure`, `TestServeUsageRejectsUnknownSubcommand`. Stage A part only (`fugue serve` exit codes, `cli §5.2`); the other commands and `--json` are stage C | `Done` |
-
+| `FE-E01` | `file-editor §8` | `release` | `pr` | `TestWriteFileRefusesPathsOutsideWritableRoots`, `TestReadFileReadOnlyReasons`, `TestWriteWorkspaceFileRefusalsUseThePublicCodes`, `TestReadLocalFileRefusesWithTypedCodes` | `Done` |
+| `FE-E02` | `file-editor §8` | `release` | `pr` | `TestWriteFilePreservesModeEndingsBOMAndFinalNewline`, `TestMixedLineEndingsRoundTripLosslessly`, `TestWriteFileRefusesAStaleBaseVersion`, `TestWriteFileUnderOneLockLetsOneConcurrentSaveWin`, `TestReplaceAtomicallyLeavesTheOldFileAndNoTemporaryWhenItFails`, `TestWriteWorkspaceFileIsAppOnlyConditionalAndIdempotent`, `TestFileChangedCarriesTheCurrentVersionInTheErrorDetail`, `TestOnlyTheEditorCallsMayUseTheLargerRequestCap` | `Done` |
+| `FE-E03` | `file-editor §8` | `release` | `pr` | `TestOpenFilesReportsChangesOfWatchedFilesOnly`, `TestOpenFilesReportsAnotherProcessWriteOnTheRealFileSystem`, `TestOpenFilesWatchesParentDirectoriesOnce`, `TestOpenFilesWatchesTheUnionAndDropsAClosedConnection`, `TestOpenFilesSafetyPollCatchesAMissedEvent`, `TestSetOpenFilesAndTheTopicAreAppOnly`, `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent` | `Done` |
+| `FE-E04` | `file-editor §8` | `release` | `pr` | Editor banner and Overwrite flow, Playwright with a fake host, light and dark goldens (renderer issue) | `Not started` |
+| `FE-E05` | `file-editor §8` | `release` | `pr` | Go to definition against a fake language server (language server issue) | `Not started` |
+| `FE-E06` | `file-editor §8` | `release` | `pr` | Language server lifecycle: consent, idle stop, four-server cap, bounded restart (language server issue) | `Not started` |
+| `FE-E07` | `file-editor §8` | `release` | `live` | Vietnamese typing through IBus and macOS input methods in the editor (live check) | `Not started` |
+| `FE-E08` | `file-editor §8` | `release` | `pr` | `TestWriteFileKeepsContentOutOfLogsAndErrors`, `TestWorkspaceFilesTopicReportsOpenFilesWithoutContent` | `Done` |
+| `FE-E09` | `file-editor §8` | `release` | `pr` | Tabs and CodeMirror mounting in the File slot, Playwright (renderer issue) | `Not started` |
+| `FE-E10` | `file-editor §8` | `release` | `pr` | Viewing files outside the root read-only (renderer issue; host side `ReadLocalFile` is covered by HA-E09 and FUG-261) | `Not started` |
+| `FE-E11` | `file-editor §8` | `release` | `pr` | Per-turn diff against the turn snapshot (renderer issue) | `Not started` |
+| `FE-E12` | `file-editor §8` | `release` | `pr` | Host half: `TestOpenFilesCoalescesAndReportsOwnWrites` (one event per window, the host's own save reported with the returned version, a touch changes the stamp not the version); renderer half is the editor issue | `In progress` |
+| `FE-E13` | `file-editor §8` | `release` | `pr` | Silent reload and the Updated by agent chip (renderer issue) | `Not started` |
+| `FE-E14` | `file-editor §8` | `release` | `pr` | Opening with the default application (FUG-261 main-process checks) | `Not started` |
 
 ## F11.7b team UI evidence
 

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/host/v1/error_detail.proto.
  */
 export const file_fugue_host_v1_error_detail: GenFile = /*@__PURE__*/
-  fileDesc("CiBmdWd1ZS9ob3N0L3YxL2Vycm9yX2RldGFpbC5wcm90bxINZnVndWUuaG9zdC52MSLAAQoLRXJyb3JEZXRhaWwSDAoEY29kZRgBIAEoCRIeChZzdXBwb3J0ZWRfYXBpX3ZlcnNpb25zGAIgAygJEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAyABKAMSGAoQY3VycmVudF9yZXZpc2lvbhgEIAEoBBIYChBydW5uaW5nX3Nlc3Npb25zGAUgASgDEhUKDXNlc3Npb25fbGltaXQYBiABKAMSGwoTc2Vzc2lvbl9saW1pdF9zY29wZRgHIAEoCUKyAQoRY29tLmZ1Z3VlLmhvc3QudjFCEEVycm9yRGV0YWlsUHJvdG9QAVo1Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvaG9zdC92MTtob3N0djGiAgNGSFiqAg1GdWd1ZS5Ib3N0LlYxygINRnVndWVcSG9zdFxWMeICGUZ1Z3VlXEhvc3RcVjFcR1BCTWV0YWRhdGHqAg9GdWd1ZTo6SG9zdDo6VjFiBnByb3RvMw");
+  fileDesc("CiBmdWd1ZS9ob3N0L3YxL2Vycm9yX2RldGFpbC5wcm90bxINZnVndWUuaG9zdC52MSLZAQoLRXJyb3JEZXRhaWwSDAoEY29kZRgBIAEoCRIeChZzdXBwb3J0ZWRfYXBpX3ZlcnNpb25zGAIgAygJEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAyABKAMSGAoQY3VycmVudF9yZXZpc2lvbhgEIAEoBBIYChBydW5uaW5nX3Nlc3Npb25zGAUgASgDEhUKDXNlc3Npb25fbGltaXQYBiABKAMSGwoTc2Vzc2lvbl9saW1pdF9zY29wZRgHIAEoCRIXCg9jdXJyZW50X3ZlcnNpb24YCCABKAlCsgEKEWNvbS5mdWd1ZS5ob3N0LnYxQhBFcnJvckRldGFpbFByb3RvUAFaNWdpdGh1Yi5jb20vc3l1cm9kZXYvZnVndWUvcGtnL3BiL2Z1Z3VlL2hvc3QvdjE7aG9zdHYxogIDRkhYqgINRnVndWUuSG9zdC5WMcoCDUZ1Z3VlXEhvc3RcVjHiAhlGdWd1ZVxIb3N0XFYxXEdQQk1ldGFkYXRh6gIPRnVndWU6Okhvc3Q6OlYxYgZwcm90bzM");
 
 /**
  * ErrorDetail is attached to every Connect error (docs: host-api §4). code is
@@ -69,6 +69,14 @@ export type ErrorDetail = Message<"fugue.host.v1.ErrorDetail"> & {
    * @generated from field: string session_limit_scope = 7;
    */
   sessionLimitScope: string;
+
+  /**
+   * current_version is present when code is workspace.file_changed: the SHA-256 (lowercase hex) of
+   * the bytes on disk now, or empty when the file is gone (file editor §5.1).
+   *
+   * @generated from field: string current_version = 8;
+   */
+  currentVersion: string;
 };
 
 /**

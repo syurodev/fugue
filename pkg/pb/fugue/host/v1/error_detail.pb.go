@@ -44,8 +44,11 @@ type ErrorDetail struct {
 	RunningSessions   int64  `protobuf:"varint,5,opt,name=running_sessions,json=runningSessions,proto3" json:"running_sessions,omitempty"`
 	SessionLimit      int64  `protobuf:"varint,6,opt,name=session_limit,json=sessionLimit,proto3" json:"session_limit,omitempty"`
 	SessionLimitScope string `protobuf:"bytes,7,opt,name=session_limit_scope,json=sessionLimitScope,proto3" json:"session_limit_scope,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// current_version is present when code is workspace.file_changed: the SHA-256 (lowercase hex) of
+	// the bytes on disk now, or empty when the file is gone (file editor §5.1).
+	CurrentVersion string `protobuf:"bytes,8,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ErrorDetail) Reset() {
@@ -127,11 +130,18 @@ func (x *ErrorDetail) GetSessionLimitScope() string {
 	return ""
 }
 
+func (x *ErrorDetail) GetCurrentVersion() string {
+	if x != nil {
+		return x.CurrentVersion
+	}
+	return ""
+}
+
 var File_fugue_host_v1_error_detail_proto protoreflect.FileDescriptor
 
 const file_fugue_host_v1_error_detail_proto_rawDesc = "" +
 	"\n" +
-	" fugue/host/v1/error_detail.proto\x12\rfugue.host.v1\"\xb2\x02\n" +
+	" fugue/host/v1/error_detail.proto\x12\rfugue.host.v1\"\xdb\x02\n" +
 	"\vErrorDetail\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x124\n" +
 	"\x16supported_api_versions\x18\x02 \x03(\tR\x14supportedApiVersions\x12.\n" +
@@ -139,7 +149,8 @@ const file_fugue_host_v1_error_detail_proto_rawDesc = "" +
 	"\x10current_revision\x18\x04 \x01(\x04R\x0fcurrentRevision\x12)\n" +
 	"\x10running_sessions\x18\x05 \x01(\x03R\x0frunningSessions\x12#\n" +
 	"\rsession_limit\x18\x06 \x01(\x03R\fsessionLimit\x12.\n" +
-	"\x13session_limit_scope\x18\a \x01(\tR\x11sessionLimitScopeB\xb2\x01\n" +
+	"\x13session_limit_scope\x18\a \x01(\tR\x11sessionLimitScope\x12'\n" +
+	"\x0fcurrent_version\x18\b \x01(\tR\x0ecurrentVersionB\xb2\x01\n" +
 	"\x11com.fugue.host.v1B\x10ErrorDetailProtoP\x01Z5github.com/syurodev/fugue/pkg/pb/fugue/host/v1;hostv1\xa2\x02\x03FHX\xaa\x02\rFugue.Host.V1\xca\x02\rFugue\\Host\\V1\xe2\x02\x19Fugue\\Host\\V1\\GPBMetadata\xea\x02\x0fFugue::Host::V1b\x06proto3"
 
 var (

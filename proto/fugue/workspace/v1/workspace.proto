@@ -169,6 +169,21 @@ message ReadWorkspaceFileResponse {
   int64 total_lines = 2;
   string language = 3;
   bool truncated = 4;
+  // The editor fields (FUG-264, file editor §5.1). version is the SHA-256 (lowercase hex) of the
+  // bytes on disk, empty when the file is too large to hash; mtime_ns and size are the rest of the
+  // stamp. line_ending is "lf", "crlf" or "mixed". For lf and crlf the content is LF and without the
+  // BOM, and the final newline is not part of it: final_newline says whether the file had one. For
+  // "mixed" (both CRLF and bare LF lines) the content keeps every CR and LF as read, including the
+  // final one (final_newline is false), and a save writes the buffer's line endings as given.
+  // read_only_reason is "root_read_only", "protected_path" or "too_large" when read_only is set.
+  string version = 5;
+  string line_ending = 6;
+  bool bom = 7;
+  bool final_newline = 8;
+  bool read_only = 9;
+  string read_only_reason = 10;
+  int64 size = 11;
+  int64 mtime_ns = 12;
 }
 message ListWorkspaceDirRequest {
   string workspace_id = 1;
@@ -219,6 +234,44 @@ message ReadLocalFileResponse {
   string root_relative_path = 8;
 }
 
+// WriteWorkspaceFile saves the editor's whole buffer (FUG-264, file editor §5.1). The host writes
+// only if the bytes on disk still hash to base_version; otherwise it writes nothing and answers
+// workspace.file_changed with the current version in the error detail. The same command_id
+// returns the first result.
+message WriteWorkspaceFileRequest {
+  string command_id = 1;
+  string workspace_id = 2;
+  string root_name = 3;
+  string path = 4;
+  string base_version = 5;
+  // UTF-8, at most 1 MiB, LF line endings and no BOM; the host restores the file's own.
+  string content = 6;
+}
+message WriteWorkspaceFileResponse {
+  string version = 1;
+  int64 size = 2;
+  int64 mtime_ns = 3;
+}
+
+// OpenFile names one file an editor window has open.
+message OpenFile {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+}
+
+// SetOpenFiles replaces the set of files one window has open (FUG-264, file editor §5.2). The host
+// watches the union of every window's set (at most 256 files) and publishes file_changed events
+// on the workspace_files topic. A window's set is dropped when its connection closes.
+message SetOpenFilesRequest {
+  string window_id = 1;
+  repeated OpenFile files = 2;
+}
+message SetOpenFilesResponse {
+  // How many of the files are watched; a path outside every root of its workspace is not.
+  int32 watched = 1;
+}
+
 service WorkspaceService {
   rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
   rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
@@ -237,4 +290,6 @@ service WorkspaceService {
   rpc ListWorkspaceDir(ListWorkspaceDirRequest) returns (ListWorkspaceDirResponse);
   rpc ReadLocalImage(ReadLocalImageRequest) returns (ReadLocalImageResponse);
   rpc ReadLocalFile(ReadLocalFileRequest) returns (ReadLocalFileResponse);
+  rpc WriteWorkspaceFile(WriteWorkspaceFileRequest) returns (WriteWorkspaceFileResponse);
+  rpc SetOpenFiles(SetOpenFilesRequest) returns (SetOpenFilesResponse);
 }

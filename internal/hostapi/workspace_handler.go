@@ -62,6 +62,8 @@ func (h *workspaceHandler) ReadWorkspaceFile(ctx context.Context, req *connect.R
 	}
 	return connect.NewResponse(&workspacev1.ReadWorkspaceFileResponse{
 		Content: read.Content, TotalLines: read.TotalLines, Language: read.Language, Truncated: read.Truncated,
+		Version: read.Version, LineEnding: read.LineEnding, Bom: read.BOM, FinalNewline: read.FinalNewline,
+		ReadOnly: read.ReadOnly, ReadOnlyReason: read.ReadOnlyReason, Size: read.Size, MtimeNs: read.MtimeNS,
 	}), nil
 }
 

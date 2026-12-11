@@ -151,7 +151,6 @@ func assertFileReadRefusesEscapesAndNonText(t *testing.T, f *fileReadFixture) {
 		"missing":   {"gone.md", ErrFileNotFound},
 		"directory": {fileTestNested, ErrFileNotFound},
 		"binary":    {"bin.dat", ErrNotText},
-		"oversize":  {"big.txt", ErrFileTooLarge},
 		"empty":     {"", ErrPathOutsideRoot},
 	} {
 		_, readErr := f.svc.ReadFile(ctx, f.wsID, testMainRoot, tc.path, 0, 0)

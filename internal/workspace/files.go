@@ -32,13 +32,19 @@ const (
 	binarySniffBytes = 8 * 1024
 )
 
-// FileRead is one confined ReadWorkspaceFile result. Content is UTF-8 text;
+// FileRead is one confined ReadWorkspaceFile result. Content is UTF-8 text with
+// LF line endings, no BOM and no final newline (Format restores them on save);
 // callers must keep it out of logs, errors and audit metadata.
 type FileRead struct {
 	Content    string
 	TotalLines int64
 	Language   string
 	Truncated  bool
+	// Stamp.Version is empty for a file above the read limit.
+	Stamp  FileStamp
+	Format FileFormat
+	// ReadOnlyReason is why the editor may not save the file, "" when it may.
+	ReadOnlyReason string
 }
 
 // DirEntry is one listed directory entry (host-api §5.4).
@@ -52,44 +58,57 @@ type DirEntry struct {
 // roots. The path is root-relative; absolute paths, ".." escapes and
 // symlinks resolving outside the root are refused with ErrPathOutsideRoot.
 // startLine and endLine are a 1-based inclusive range; zero on either bound
-// means "from the first line" / "to the last line".
+// means "from the first line" / "to the last line". A file above the 1 MiB
+// limit answers its first 1 MiB, truncated and read-only (file editor §5.1).
 func (s *Service) ReadFile(ctx context.Context, workspaceID, rootName, path string, startLine, endLine int64) (*FileRead, error) {
-	target, err := s.confinedPath(ctx, workspaceID, rootName, path)
+	target, err := s.resolveFile(ctx, workspaceID, rootName, path)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(target)
+	f, info, err := openRegular(target.Path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, NewError(ErrFileNotFound, "the file does not exist in the workspace root")
-		}
-		return nil, WrapError(ErrFileNotFound, "stat the file", err)
+		return nil, err
 	}
-	if info.IsDir() {
-		return nil, NewError(ErrFileNotFound, "the path is a directory, not a file")
+	defer closeReadOnly(f)
+	raw, readErr := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
+	if readErr != nil {
+		return nil, NewError(ErrFileNotFound, "the file could not be read")
 	}
-	if info.Size() > FileReadMaxBytes {
-		return nil, NewError(ErrFileTooLarge, "the file exceeds the 1 MiB read limit")
-	}
-	raw, err := os.ReadFile(target) // #nosec G304 -- target just passed resolveInsideRoot's confinement to a registered root.
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, NewError(ErrFileNotFound, "the file does not exist in the workspace root")
-		}
-		return nil, WrapError(ErrFileNotFound, "read the file", err)
-	}
-	if int64(len(raw)) > FileReadMaxBytes {
-		// The file grew between the stat and the read; the limit still holds.
-		return nil, NewError(ErrFileTooLarge, "the file exceeds the 1 MiB read limit")
+	tooLarge := len(raw) > FileReadMaxBytes
+	if tooLarge {
+		raw = validUTF8Prefix(raw[:FileReadMaxBytes])
 	}
 	if hasNULInHead(raw, binarySniffBytes) || !utf8.Valid(raw) {
 		return nil, NewError(ErrNotText, "the file is not UTF-8 text")
 	}
-	content := strings.TrimSuffix(string(raw), "\n")
-	total := totalLines(content)
-	out := &FileRead{Content: content, TotalLines: total, Language: LanguageHint(path)}
-	out.Truncated = applyLineRange(&out.Content, total, startLine, endLine)
+	content, format := decodeEditable(raw)
+	out := &FileRead{
+		Content: content, TotalLines: totalLines(content), Language: LanguageHint(path), Format: format,
+		Stamp: FileStamp{Size: info.Size(), MtimeNS: info.ModTime().UnixNano()}, ReadOnlyReason: target.readOnlyReason(),
+	}
+	if tooLarge {
+		out.Truncated, out.Format.FinalNewline = true, false
+		if out.ReadOnlyReason == "" {
+			out.ReadOnlyReason = ReadOnlyTooLarge
+		}
+	} else {
+		out.Stamp.Version = contentVersion(raw)
+	}
+	if applyLineRange(&out.Content, out.TotalLines, startLine, endLine) {
+		out.Truncated = true
+	}
 	return out, nil
+}
+
+// validUTF8Prefix drops a trailing, cut-off rune so a prefix of valid UTF-8
+// text stays valid.
+func validUTF8Prefix(raw []byte) []byte {
+	for cut := 0; cut < utf8.UTFMax && cut < len(raw); cut++ {
+		if utf8.Valid(raw[:len(raw)-cut]) {
+			return raw[:len(raw)-cut]
+		}
+	}
+	return raw
 }
 
 // HashFile computes the lowercase hex SHA-256 digest of a file inside one of

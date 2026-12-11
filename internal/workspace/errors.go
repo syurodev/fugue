@@ -26,6 +26,11 @@ const (
 	ErrFileNotFound         Code = "workspace.file_not_found"
 	ErrFileTooLarge         Code = "workspace.file_too_large"
 	ErrNotText              Code = "workspace.not_text"
+	// ErrFileChanged is the conditional write's refusal: the bytes on disk no
+	// longer hash to the caller's base version (file editor §5.1).
+	ErrFileChanged Code = "workspace.file_changed"
+	// ErrFileReadOnly refuses a write into a read-only root or a protected path.
+	ErrFileReadOnly Code = "workspace.file_read_only"
 	// ErrImage* are the ReadLocalImage refusals (host-api v0.26 §5.4).
 	ErrImagePathNotAllowed Code = "image.path_not_allowed"
 	ErrImageNotFound       Code = "image.not_found"
@@ -40,6 +45,9 @@ type Error struct {
 	File, Key    string
 	Line, Column int
 	Cause        error
+	// Version is the current content version an ErrFileChanged carries; empty
+	// when the file is gone.
+	Version string
 }
 
 func (e *Error) Error() string {

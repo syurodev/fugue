@@ -74,16 +74,6 @@ type EffectiveWorkspaceConfig struct {
 	Provenance map[string]int64
 }
 
-// WorkspaceFileView is the app boundary shape of one confined file read
-// (host-api v0.18 §5.4). Content is the file's text; it never reaches logs,
-// errors or audit metadata.
-type WorkspaceFileView struct {
-	Content    string
-	TotalLines int64
-	Language   string
-	Truncated  bool
-}
-
 // WorkspaceDirEntryView is the app boundary shape of one directory entry.
 type WorkspaceDirEntryView struct {
 	Name string
@@ -111,6 +101,8 @@ type WorkspaceBackend interface {
 	ListWorkspaceDir(context.Context, string, string, string, string) ([]WorkspaceDirEntryView, error)
 	ReadLocalImage(context.Context, string, string, string, string) (*WorkspaceImageView, error)
 	ReadLocalFile(context.Context, string, string, string, string, int64, int64) (*WorkspaceLocalFileView, error)
+	WriteWorkspaceFile(context.Context, *WriteWorkspaceFileCommand) (*WorkspaceFileStamp, error)
+	SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error)
 }
 
 // WorkspaceService composes workspace domain operations with the ephemeral topic.
@@ -118,6 +110,7 @@ type WorkspaceService struct {
 	domain     *workspace.Service
 	hub        *EventHub
 	patchDedup *workspacePatchDedup
+	files      *workspaceFiles
 }
 
 // NewWorkspaceService binds the domain service to the app event hub.
@@ -129,6 +122,11 @@ func NewWorkspaceService(domain *workspace.Service, hub *EventHub) (*WorkspaceSe
 	if err := hub.RegisterEphemeral(TopicWorkspaces, s.snapshot, defaultEphemeralBufferCap); err != nil {
 		return nil, err
 	}
+	files, err := newWorkspaceFiles(domain, hub)
+	if err != nil {
+		return nil, err
+	}
+	s.files = files
 	return s, nil
 }
 
@@ -318,23 +316,6 @@ func (s *WorkspaceService) Delete(ctx context.Context, principal, id, expectedHa
 	return publicWorkspaceError(err)
 }
 
-// ReadFile serves the ReadWorkspaceFile Host API RPC (host-api v0.18 §5.4):
-// only the app's client kind may read, the host confines the path, and the
-// content is returned per call with no host-side cache.
-func (s *WorkspaceService) ReadFile(ctx context.Context, principal, id, rootName, path string, startLine, endLine int64) (*WorkspaceFileView, error) {
-	if err := authorizeWorkspaceFileRead(principal); err != nil {
-		return nil, err
-	}
-	if startLine < 0 || endLine < 0 {
-		return nil, errcode.New(errcode.InvalidArgument, "line bounds must not be negative")
-	}
-	read, err := s.domain.ReadFile(ctx, id, rootName, path, startLine, endLine)
-	if err != nil {
-		return nil, publicWorkspaceError(err)
-	}
-	return &WorkspaceFileView{Content: read.Content, TotalLines: read.TotalLines, Language: read.Language, Truncated: read.Truncated}, nil
-}
-
 // ListDir serves the ListWorkspaceDir Host API RPC (host-api v0.18 §5.4):
 // the same app-only gate and path confinement as ReadFile.
 func (s *WorkspaceService) ListDir(ctx context.Context, principal, id, rootName, path string) ([]WorkspaceDirEntryView, error) {
@@ -436,6 +417,9 @@ func publicWorkspaceError(err error) error {
 			message += " (line " + strconv.Itoa(domainErr.Line) + ", column " + strconv.Itoa(domainErr.Column) + ")"
 		}
 	}
+	if domainErr.Code == workspace.ErrFileChanged {
+		return &FileChangedError{cause: errcode.New(code, message), version: domainErr.Version}
+	}
 	return errcode.New(code, message)
 }
 
@@ -461,6 +445,7 @@ func workspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 		return errcode.WorkspaceOwnershipInvalid, "workspace ownership or permissions are invalid"
 	case workspace.ErrIDInvalid, workspace.ErrConfirmationRequired, workspace.ErrDeleteFailed,
 		workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText,
+		workspace.ErrWriteFailed, workspace.ErrFileChanged, workspace.ErrFileReadOnly, workspace.ErrTooManyOpenFiles,
 		workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported, workspace.Code(errcode.WorkitemsConfigInvalid):
 		return additionalWorkspaceErrorCode(code)
 	default:
@@ -478,19 +463,14 @@ func additionalWorkspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 		return errcode.WorkspaceConfigUnconfirmed, "workspace deletion requires matching confirmation"
 	case workspace.ErrDeleteFailed:
 		return errcode.WorkspaceOwnershipInvalid, "workspace state could not be safely removed"
-	case workspace.ErrPathOutsideRoot:
-		return errcode.WorkspacePathOutsideRoot, "the path is outside the workspace root"
-	case workspace.ErrFileNotFound:
-		return errcode.WorkspaceFileNotFound, "the file was not found in the workspace root"
-	case workspace.ErrFileTooLarge:
-		return errcode.WorkspaceFileTooLarge, "the file exceeds the 1 MiB read limit"
-	case workspace.ErrNotText:
-		return errcode.WorkspaceNotText, "the file is not UTF-8 text"
+	case workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText,
+		workspace.ErrFileChanged, workspace.ErrFileReadOnly, workspace.ErrTooManyOpenFiles:
+		return fileErrorCode(code)
 	case workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported:
 		return imageErrorCode(code)
 	case workspace.ErrNotFound, workspace.ErrAlreadyExists, workspace.ErrConfigInvalid,
 		workspace.ErrConfigChanged, workspace.ErrConfigUnconfirmed, workspace.ErrRootInvalid,
-		workspace.ErrRootMissing, workspace.ErrPathDenied, workspace.ErrOwnershipInvalid:
+		workspace.ErrRootMissing, workspace.ErrPathDenied, workspace.ErrOwnershipInvalid, workspace.ErrWriteFailed:
 		return errcode.Internal, workspaceOperationFailedMessage
 	default:
 		return errcode.Internal, workspaceOperationFailedMessage

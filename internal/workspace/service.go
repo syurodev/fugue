@@ -79,13 +79,14 @@ type Service struct {
 	grantInvalidator  GrantInvalidator
 	beforeStoreUpdate func(ctx context.Context, id string) error
 	rewriteRootsFn    func([]byte, []Root) ([]byte, bool)
+	writeLocks        *pathLocks
 }
 
 // NewService returns a new workspace Service.
 func NewService(paths Paths, db *sql.DB, clk clock.Clock, gen ids.Generator, opts ...ServiceOption) *Service {
 	s := &Service{
 		paths: paths, store: NewStore(db), clock: clk, ids: gen,
-		statUID: fileSysUID, logger: slog.Default(), hostUID: os.Getuid,
+		statUID: fileSysUID, logger: slog.Default(), hostUID: os.Getuid, writeLocks: newPathLocks(),
 	}
 	for _, opt := range opts {
 		opt(s)
