@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -15,6 +17,8 @@ import (
 
 // Delete from workspace A must neither name nor mutate-unasked a user that
 // lives in workspace B; it only counts it, and still wants confirm.
+const keptAlias = "kept"
+
 func TestSSHDeleteHidesUsersOfOtherWorkspaces(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -170,9 +174,9 @@ func TestSSHE04IncludeNeverGlobsOutsideSSHDir(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tree.write(t, "config", "Include "+filepath.Join(outside, "*")+"\nInclude ../*\nHost kept\n")
+	tree.write(t, "config", "Include "+filepath.Join(outside, "*")+"\nInclude ../*\nHost "+keptAlias+"\n")
 	res := tree.importAll(t)
-	if !reflect.DeepEqual(aliasesOf(res), []string{"kept"}) {
+	if !reflect.DeepEqual(aliasesOf(res), []string{keptAlias}) {
 		t.Fatalf("aliases = %v; patterns outside ~/.ssh must not be expanded", aliasesOf(res))
 	}
 	if len(res.Issues) != 2 || res.Issues[0].Reason != ReasonIncludeOutside || res.Issues[1].Reason != ReasonIncludeOutside {
@@ -267,13 +271,129 @@ func TestSSHE04IncludeThroughOutwardSymlinkIsReported(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "x"), filepath.Join(tree.dir, "file")); err != nil {
 		t.Fatal(err)
 	}
-	tree.write(t, "config", "Include dir/*\nInclude file\nInclude missing/*\nHost kept\n")
+	tree.write(t, "config", "Include dir/*\nInclude file\nInclude missing/*\nHost "+keptAlias+"\n")
 	res := tree.importAll(t)
-	if !reflect.DeepEqual(aliasesOf(res), []string{"kept"}) {
+	if !reflect.DeepEqual(aliasesOf(res), []string{keptAlias}) {
 		t.Fatalf("aliases = %v", aliasesOf(res))
 	}
 	want := []ImportIssue{{Line: 1, Reason: ReasonIncludeNoMatch}, {Line: 2, Reason: ReasonIncludeNoMatch}}
 	if !reflect.DeepEqual(res.Issues, want) {
 		t.Fatalf("issues = %+v, want %+v (a plain missing include stays silent)", res.Issues, want)
+	}
+}
+
+// ~/.ssh may itself be a link to a mounted or encrypted directory outside
+// home; a plain config in it imports, and its relative Includes still work.
+func TestSSHE04SSHDirLinkedOutsideHomeStillImports(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := filepath.Join(t.TempDir(), "keys")
+	if setupErr := os.MkdirAll(keys, 0o700); setupErr != nil {
+		t.Fatal(setupErr)
+	}
+	if setupErr := os.WriteFile(filepath.Join(keys, "config"), []byte("Include extra\nHost main\n"), 0o600); setupErr != nil {
+		t.Fatal(setupErr)
+	}
+	if setupErr := os.WriteFile(filepath.Join(keys, "extra"), []byte("Host extra\n"), 0o600); setupErr != nil {
+		t.Fatal(setupErr)
+	}
+	if setupErr := os.Symlink(keys, filepath.Join(realHome, ".ssh")); setupErr != nil {
+		t.Fatal(setupErr)
+	}
+	res, err := ImportConfig(t.Context(), nil, realHome, testUser)
+	if err != nil || !reflect.DeepEqual(aliasesOf(res), []string{"extra", "main"}) {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+}
+
+func TestSSHE04MainConfigOutsideHomeNamesItsReason(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	outside := filepath.Join(t.TempDir(), "dotfile")
+	if err := os.WriteFile(outside, []byte("Host leaked\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(tree.dir, "config")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ImportConfig(t.Context(), testLogger(), tree.home, testUser)
+	wantCode(t, err, errcode.SSHImportInvalid)
+	if !strings.Contains(err.Error(), ReasonMainOutsideHome) {
+		t.Fatalf("error = %v, want reason %s", err, ReasonMainOutsideHome)
+	}
+}
+
+// Symlink loops inside ~/.ssh cannot make a glob run away; the work is capped
+// and the cap is reported.
+func TestSSHE04IncludeGlobOverSymlinkLoopsIsBounded(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	for _, n := range []string{"a", "b"} {
+		if err := os.Symlink(".", filepath.Join(tree.dir, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eight := strings.Repeat("*/", 7) + "*"
+	nine := strings.Repeat("*/", 8) + "*"
+	tree.write(t, "config", "Include "+eight+"\nInclude "+nine+"\nHost "+keptAlias+"\n")
+	res := tree.importAll(t) // returns, instead of running away, because the glob is capped
+	if !reflect.DeepEqual(aliasesOf(res), []string{keptAlias}) {
+		t.Fatalf("aliases = %v", aliasesOf(res))
+	}
+	want := []ImportIssue{{Line: 1, Reason: ReasonIncludeMatchLimit}, {Line: 2, Reason: ReasonIncludePatternDepth}}
+	if !reflect.DeepEqual(res.Issues, want) {
+		t.Fatalf("issues = %+v, want %+v", res.Issues, want)
+	}
+}
+
+func TestSSHE04IncludeMatchCountIsCapped(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	for i := range MaxIncludeMatches + 1 {
+		tree.write(t, "conf.d/f"+strconv.Itoa(i), "Host h"+strconv.Itoa(i)+"\n")
+	}
+	tree.write(t, "config", "Include conf.d/*\nHost "+keptAlias+"\n")
+	res := tree.importAll(t)
+	if !reflect.DeepEqual(aliasesOf(res), []string{keptAlias}) || len(res.Issues) != 1 || res.Issues[0].Reason != ReasonIncludeMatchLimit {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+// Include loops must not use up the 8-file budget.
+func TestSSHE04IncludeLoopsDoNotSpendTheFileBudget(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	var cfg strings.Builder
+	for range 10 {
+		cfg.WriteString("Include config\n")
+	}
+	for i := range MaxIncludeFiles - 1 {
+		cfg.WriteString("Include f" + strconv.Itoa(i) + "\n")
+		tree.write(t, "f"+strconv.Itoa(i), "Host h"+strconv.Itoa(i)+"\n")
+	}
+	tree.write(t, "config", cfg.String())
+	if got := len(tree.importAll(t).Candidates); got != MaxIncludeFiles-1 {
+		t.Fatalf("%d candidates, want %d: loops ate the budget", got, MaxIncludeFiles-1)
+	}
+}
+
+func TestSSHE04IncludeOpenFailureThroughLinkIsReportedAsOutside(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	outside := filepath.Join(t.TempDir(), "x")
+	if err := os.WriteFile(outside, []byte("Host leaked\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(tree.dir, "file")); err != nil {
+		t.Fatal(err)
+	}
+	tree.write(t, "config", "Include fil*\nHost "+keptAlias+"\n")
+	res := tree.importAll(t)
+	if len(res.Issues) != 1 || res.Issues[0].Reason != ReasonIncludeOutside {
+		t.Fatalf("issues = %+v, want include_outside_ssh_dir", res.Issues)
 	}
 }

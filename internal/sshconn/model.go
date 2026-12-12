@@ -80,7 +80,7 @@ type Config struct {
 	UpdatedAt       time.Time
 }
 
-// Listing is the result of List. While the vault is locked only Summary fields
+// Listing is the result of List. While the vault is locked only ID, Name and Scope
 // of each Config are filled and DetailsWithheld is true.
 type Listing struct {
 	Configs         []Config

@@ -3,6 +3,7 @@ package sshconn
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -17,29 +18,44 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
+// Include glob limits. A pattern is expanded by listing directories, and
+// symlinks inside ~/.ssh can loop, so the work is bounded.
+const (
+	// MaxIncludePatternParts is the most path components in one Include pattern.
+	MaxIncludePatternParts = 8
+	// MaxIncludeMatches is the most files all Include patterns of one import may match.
+	MaxIncludeMatches = 64
+	// maxGlobOps is the most directory operations one pattern may cause.
+	maxGlobOps = 2048
+)
+
 // importer reads <home>/.ssh/config and the files it includes through an
 // os.Root on ~/.ssh: every open is confined to that directory by the kernel
 // interface, so a symlink swapped in after a check cannot lead out of it.
 type importer struct {
-	p     parser
-	log   *slog.Logger
-	root  *os.Root
-	dirs  []string // the ~/.ssh spellings an absolute pattern may use
-	files int
-	stack []os.FileInfo
+	p       parser
+	log     *slog.Logger
+	root    *os.Root
+	dirs    []string // the ~/.ssh spellings an absolute pattern may use
+	files   int
+	matches int
+	stack   []os.FileInfo
 }
 
 // ImportConfig reads home/.ssh/config only. Include lines are followed for
 // files that stay inside home/.ssh (symlinks included), at most 8 files and
 // depth 3. A missing file is an empty result. A main file that is too large
 // or has an over-long line is refused with the line number and a reason code
-// in the error message.
+// in the error message. A nil log uses slog.Default.
 func ImportConfig(ctx context.Context, log *slog.Logger, home, localUser string) (ImportResult, error) {
 	if home == "" {
 		return ImportResult{}, errcode.New(errcode.Unavailable, "the home directory is unknown")
 	}
 	if err := ctx.Err(); err != nil {
 		return ImportResult{}, errcode.Wrap(errcode.Canceled, "import ssh config", err)
+	}
+	if log == nil {
+		log = slog.Default()
 	}
 	sshDir := filepath.Join(home, ".ssh")
 	root, err := os.OpenRoot(sshDir)
@@ -55,7 +71,7 @@ func ImportConfig(ctx context.Context, log *slog.Logger, home, localUser string)
 		im.dirs = append(im.dirs, resolved)
 	}
 	im.p = parser{env: parseEnv{home: home, user: localUser}}
-	im.p.include = im.followInclude
+	im.p.include = func(file, line, depth int, patterns []string) { im.followInclude(ctx, file, line, depth, patterns) }
 	data, info, reason := im.readMain(home, sshDir)
 	if reason == reasonMissing {
 		return ImportResult{}, nil
@@ -68,17 +84,29 @@ func ImportConfig(ctx context.Context, log *slog.Logger, home, localUser string)
 		last := im.p.issues[len(im.p.issues)-1]
 		return ImportResult{}, errcode.New(errcode.SSHImportInvalid, "line "+strconv.Itoa(last.Line)+": "+last.Reason)
 	}
+	if err := ctx.Err(); err != nil {
+		return ImportResult{}, errcode.Wrap(errcode.Canceled, "import ssh config", err)
+	}
 	return ImportResult{Candidates: im.p.cands, Issues: im.p.issues}, nil
 }
 
 // reasonMissing is internal: there is no ~/.ssh/config, which is not an error.
 const reasonMissing = "missing"
 
-// readMain reads ~/.ssh/config itself. It may be a symlink into a dotfiles
-// repository (stow and similar tools do that), so it is resolved and opened
-// outside the root; the target must be a regular file under the user's home.
-// Include files never get this freedom.
+// readMain reads ~/.ssh/config itself. When the file stays inside the
+// resolved ~/.ssh (also when ~/.ssh is itself a link to a mounted or encrypted
+// directory) it is opened through the root. Only when that fails because the
+// config links out, as a dotfiles manager does, is it resolved and opened
+// through a root on the user's home: the target must be a regular file under
+// home. Include files never get this freedom.
 func (im *importer) readMain(home, sshDir string) ([]byte, os.FileInfo, string) {
+	f, err := im.root.OpenFile("config", os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err == nil {
+		return im.readOpened(f)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, reasonMissing
+	}
 	target, err := filepath.EvalSymlinks(filepath.Join(sshDir, "config"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, reasonMissing
@@ -90,48 +118,58 @@ func (im *importer) readMain(home, sshDir string) ([]byte, os.FileInfo, string) 
 	if err != nil {
 		return nil, nil, ReasonUnreadable
 	}
-	if rel, relErr := filepath.Rel(realHome, target); relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return nil, nil, ReasonIncludeOutside
+	rel, err := filepath.Rel(realHome, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, nil, ReasonMainOutsideHome
 	}
-	f, err := os.OpenFile(filepath.Clean(target), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	hr, err := os.OpenRoot(realHome)
 	if err != nil {
 		return nil, nil, ReasonUnreadable
 	}
-	return im.readOpened(f)
-}
-
-// readFile reads an included regular file of at most MaxConfigFileBytes from
-// inside the root. It opens with O_NONBLOCK so a FIFO cannot block the host.
-func (im *importer) readFile(rel string) ([]byte, os.FileInfo, string) {
-	f, err := im.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		if strings.Contains(err.Error(), "escapes from parent") {
-			return nil, nil, ReasonIncludeOutside
+	defer func() {
+		if closeErr := hr.Close(); closeErr != nil {
+			im.log.Warn("close home directory failed")
 		}
+	}()
+	hf, err := hr.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
 		return nil, nil, ReasonUnreadable
 	}
-	return im.readOpened(f)
+	return im.readOpened(hf)
 }
 
 // readOpened closes f and refuses anything that is not a regular file or is
 // over the size cap.
 func (im *importer) readOpened(f *os.File) ([]byte, os.FileInfo, string) {
 	defer im.closeFile(f)
+	st, reason := regularInfo(f)
+	if reason != "" {
+		return nil, nil, reason
+	}
+	data, reason := readCapped(f, st)
+	return data, st, reason
+}
+
+func regularInfo(f *os.File) (os.FileInfo, string) {
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		return nil, nil, ReasonNotRegular
+		return nil, ReasonNotRegular
 	}
 	if st.Size() > MaxConfigFileBytes {
-		return nil, nil, ReasonFileTooLarge
+		return nil, ReasonFileTooLarge
 	}
+	return st, ""
+}
+
+func readCapped(f *os.File, _ os.FileInfo) ([]byte, string) {
 	data, err := io.ReadAll(io.LimitReader(f, MaxConfigFileBytes+1))
 	if err != nil {
-		return nil, nil, ReasonUnreadable
+		return nil, ReasonUnreadable
 	}
 	if len(data) > MaxConfigFileBytes {
-		return nil, nil, ReasonFileTooLarge
+		return nil, ReasonFileTooLarge
 	}
-	return data, st, ""
+	return data, ""
 }
 
 // relativePattern turns an Include pattern into a slash path relative to
@@ -157,28 +195,98 @@ func (im *importer) relativePattern(pat string) (string, bool) {
 	return rel, fs.ValidPath(rel)
 }
 
+// budgetFS counts the directory operations a glob causes and stops it
+// (fs.Glob swallows errors, so the caller reads exceeded) after maxGlobOps or
+// when the context ends.
+type budgetFS struct {
+	stopped  func() bool // reports a finished context
+	inner    fs.FS
+	ops      int
+	exceeded bool
+}
+
+var errGlobBudget = errors.New("glob budget exceeded")
+
+// count charges one operation and reports whether the glob must stop.
+func (b *budgetFS) count() error {
+	b.ops++
+	if b.ops > maxGlobOps || b.stopped() {
+		b.exceeded = true
+		return errGlobBudget
+	}
+	return nil
+}
+
+// Open is required by fs.FS. fs.Glob goes through Stat and ReadDir below,
+// which never open a file's content: a FIFO in ~/.ssh must not block a glob.
+func (b *budgetFS) Open(name string) (fs.File, error) {
+	if err := b.count(); err != nil {
+		return nil, err
+	}
+	f, err := b.inner.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open in ssh directory: %w", err)
+	}
+	return f, nil
+}
+
+func (b *budgetFS) Stat(name string) (fs.FileInfo, error) {
+	if err := b.count(); err != nil {
+		return nil, err
+	}
+	st, err := fs.Stat(b.inner, name)
+	if err != nil {
+		return nil, fmt.Errorf("stat in ssh directory: %w", err)
+	}
+	return st, nil
+}
+
+func (b *budgetFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	if err := b.count(); err != nil {
+		return nil, err
+	}
+	entries, err := fs.ReadDir(b.inner, name)
+	if err != nil {
+		return nil, fmt.Errorf("read ssh directory: %w", err)
+	}
+	return entries, nil
+}
+
 // followInclude resolves each Include pattern inside ~/.ssh and reads the
 // files it matches.
-func (im *importer) followInclude(file, line, depth int, patterns []string) {
+func (im *importer) followInclude(ctx context.Context, file, line, depth int, patterns []string) {
 	report := func(reason string) { im.report(file, line, reason) }
 	for _, pat := range patterns {
+		if ctx.Err() != nil {
+			return
+		}
 		rel, ok := im.relativePattern(pat)
 		if !ok {
 			report(ReasonIncludeOutside)
 			continue
 		}
-		matches, err := fs.Glob(im.root.FS(), rel)
-		if err != nil {
+		if strings.Count(rel, "/")+1 > MaxIncludePatternParts {
+			report(ReasonIncludePatternDepth)
+			continue
+		}
+		bfs := &budgetFS{stopped: func() bool { return ctx.Err() != nil }, inner: im.root.FS()}
+		matches, err := fs.Glob(bfs, rel)
+		switch {
+		case bfs.exceeded:
+			report(ReasonIncludeMatchLimit)
+		case err != nil:
 			report(ReasonUnreadable)
-			continue
-		}
-		if len(matches) == 0 && im.linksOut(rel) {
+		case len(matches) == 0 && im.linksOut(rel):
 			report(ReasonIncludeNoMatch)
-			continue
-		}
-		sort.Strings(matches)
-		for _, m := range matches {
-			im.includeOne(file, line, depth, m)
+		case im.matches+len(matches) > MaxIncludeMatches:
+			im.matches = MaxIncludeMatches
+			report(ReasonIncludeMatchLimit)
+		default:
+			im.matches += len(matches)
+			sort.Strings(matches)
+			for _, m := range matches {
+				im.includeOne(ctx, file, line, depth, m)
+			}
 		}
 	}
 }
@@ -190,33 +298,59 @@ func (im *importer) report(file, line int, reason string) {
 	im.p.file = saved
 }
 
-func (im *importer) includeOne(file, line, depth int, rel string) {
+// includeOne opens one matched file and parses it. The loop check comes before
+// the file budget is charged, so a loop does not use up the budget.
+func (im *importer) includeOne(ctx context.Context, file, line, depth int, rel string) {
+	if ctx.Err() != nil {
+		return
+	}
 	if depth+1 > MaxIncludeDepth {
 		im.report(file, line, ReasonIncludeDepth)
 		return
+	}
+	f, err := im.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		im.reportOpenFailure(file, line, rel)
+		return
+	}
+	defer im.closeFile(f)
+	st, reason := regularInfo(f)
+	if reason != "" {
+		im.report(file, line, reason)
+		return
+	}
+	for _, seen := range im.stack {
+		if os.SameFile(seen, st) {
+			im.report(file, line, ReasonIncludeLoop)
+			return
+		}
 	}
 	if im.files >= MaxIncludeFiles {
 		im.report(file, line, ReasonIncludeFileLimit)
 		return
 	}
 	im.files++
-	data, info, reason := im.readFile(rel)
+	data, reason := readCapped(f, st)
 	if reason != "" {
 		im.report(file, line, reason)
 		return
 	}
-	for _, seen := range im.stack {
-		if os.SameFile(seen, info) {
-			im.report(file, line, ReasonIncludeLoop)
-			return
-		}
-	}
-	im.stack = append(im.stack, info)
+	im.stack = append(im.stack, st)
 	saved := im.p.file
 	im.p.file = im.files - 1
 	im.p.parseFile(data, depth+1)
 	im.p.file = saved
 	im.stack = im.stack[:len(im.stack)-1]
+}
+
+// reportOpenFailure says why a listed file could not be opened: a link that
+// leaves ~/.ssh, or anything else.
+func (im *importer) reportOpenFailure(file, line int, rel string) {
+	if im.linksOut(rel) {
+		im.report(file, line, ReasonIncludeOutside)
+		return
+	}
+	im.report(file, line, ReasonUnreadable)
 }
 
 // The close helpers log only the fact: an error text would carry a path.
