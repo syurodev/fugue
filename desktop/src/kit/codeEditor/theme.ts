@@ -29,7 +29,6 @@ export const editorTheme = EditorView.theme({
   // @codemirror/merge
   ".cm-changedLine, .cm-insertedLine": { backgroundColor: "var(--tone-green-bg)" },
   ".cm-deletedLine, .cm-deletedChunk": { backgroundColor: "var(--tone-red-bg)" },
-  ".cm-deletedChunk .cm-chunkButtons": { color: "var(--fg)" },
   ".cm-changedText": { backgroundColor: "var(--tone-green-bg)", textDecoration: "underline", textDecorationColor: "var(--palette-green)" },
   ".cm-deletedChunk .cm-deletedText": { backgroundColor: "var(--tone-red-bg)", textDecoration: "line-through", textDecorationColor: "var(--palette-red)" },
   ".cm-changeGutter": { width: "var(--space-xs)" },
@@ -37,6 +36,24 @@ export const editorTheme = EditorView.theme({
   ".cm-deletedLineGutter": { backgroundColor: "var(--palette-red)" },
   ".cm-collapsedLines": { color: "var(--fg-muted)", background: "var(--fill-soft)", cursor: "pointer", fontFamily: "var(--font-sans)" },
   ".cm-merge-revert button": { color: "var(--fg)", cursor: "pointer", border: "none", background: "transparent" },
+  // The hunk decisions of File | Diff (FUG-266): Accept and Reject beside a hunk, in the unified view (above the deleted text)
+  // and the side-by-side view (in the column between the two texts).
+  // `@codemirror/merge` paints its own buttons in fixed colours; these outrank that with the theme's tokens.
+  ".cm-deletedChunk .cm-chunkButtons button.cm-hunk-button": {
+    fontFamily: "var(--font-sans)",
+    fontSize: "var(--text-caption)",
+    lineHeight: "var(--text-caption--line-height)",
+    color: "var(--fg)",
+    background: "var(--surface-base)",
+    border: "1px solid var(--line-rest)",
+    borderRadius: "var(--radius-sm)",
+    padding: "0 var(--space-sm)",
+    cursor: "pointer",
+  },
+  ".cm-deletedChunk .cm-chunkButtons button.cm-hunk-button:hover": { background: "var(--hover-wash)" },
+  ".cm-deletedChunk .cm-chunkButtons button.cm-hunk-accept": { color: "var(--tone-success-fg)" },
+  ".cm-deletedChunk .cm-chunkButtons button.cm-hunk-reject": { color: "var(--tone-danger-fg)" },
+  ".cm-deletedChunk .cm-chunkButtons": { display: "flex", gap: "var(--space-xs)", padding: "var(--space-xs)", color: "var(--fg)" },
 });
 
 export const highlightStyle = HighlightStyle.define([

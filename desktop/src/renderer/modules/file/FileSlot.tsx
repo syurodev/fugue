@@ -1,7 +1,7 @@
 import { FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button, cn, Dialog, FileTypeIcon, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, SlotContainer } from "../../../kit";
-import { useRefreshLocalFile, useVendorSessions, useWorkspaceFiles } from "../../data";
+import { NO_TURN_BASELINE, useRefreshLocalFile, useVendorSessions, useWorkspaceFiles } from "../../data";
 import { closeFileTab, type FileTab, notifyUnsaved, registerUnsaved, type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { FileViewer } from "./FileViewer";
 import { FileTabController } from "./fileEditController";
@@ -60,6 +60,12 @@ export function FileSlot({ pane }: SlotProps) {
             return host.editor.write({ workspaceId: ws, rootName: root, path: entry.editPath, baseVersion, content });
           },
           refreshView: () => latest.current.refreshLocalFile(latest.current.workspaceId, latest.current.rootName, tab.path),
+          // The copy the host kept of the file from the start of the agent turn that last changed it (the diff's baseline).
+          readBaseline: () => {
+            const { wf: host, workspaceId: ws, rootName: root, pane: current } = latest.current;
+            if (!host || !current.sessionId || entry.editPath === "") return Promise.resolve(NO_TURN_BASELINE);
+            return host.editor.readTurnBaseline(current.sessionId, ws, root, entry.editPath);
+          },
         },
         { caret: tab.caret ?? 0, scrollTop: tab.scrollTop ?? 0 },
       ),
@@ -84,6 +90,13 @@ export function FileSlot({ pane }: SlotProps) {
     return () => wf.openFiles.remove(pane.id);
   }, [wf, workspaceId, rootName, files, pane.id, editPaths]);
 
+  // The host takes its copy of a file when a turn ends, so the baselines are asked again whenever the session's turn state moves.
+  const turnState = `${session?.state ?? ""}:${session?.activity === "" ? "idle" : "busy"}`;
+  useEffect(() => {
+    void turnState;
+    for (const entry of entries.current.values()) void entry.controller.refreshBaseline();
+  }, [turnState]);
+
   // Changes of those files on disk go to the tab that holds the file.
   useEffect(
     () =>
@@ -97,6 +110,7 @@ export function FileSlot({ pane }: SlotProps) {
             event.change.path === entry.editPath
           ) {
             entry.controller.onDiskChange(event.change);
+            void entry.controller.refreshBaseline();
           }
         }
       }),
@@ -223,6 +237,7 @@ export function FileSlot({ pane }: SlotProps) {
                 if (entry && entry.editPath !== editPath) {
                   entry.editPath = editPath;
                   setEditPaths((known) => ({ ...known, [active.path]: editPath }));
+                  void entry.controller.refreshBaseline();
                 }
               },
               onViewChange,

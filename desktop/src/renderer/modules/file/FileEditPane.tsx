@@ -5,7 +5,15 @@ import { Copy, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Banner, Button, CodeCompare, type CodeCompareHandle, CodeEditor, type CodeEditorHandle } from "../../../kit";
 import { copyText } from "../../data";
+import { DiffBar, type DiffLayout, editorDiff, type UsableBase } from "./FileDiffPane";
 import type { FileTabController } from "./fileEditController";
+
+/** File | Diff on the buffer's own editor: the baseline, the layout, and how the layout is changed. */
+export interface EditorDiff {
+  readonly base: UsableBase;
+  readonly layout: DiffLayout;
+  readonly onLayout: (layout: DiffLayout) => void;
+}
 
 export function FileEditPane({
   controller,
@@ -13,17 +21,21 @@ export function FileEditPane({
   onSave,
   onOverwrite,
   onViewChange,
+  diff,
 }: {
   readonly controller: FileTabController;
   readonly fileName: string;
   readonly onSave: () => void;
   readonly onOverwrite: () => void;
   readonly onViewChange: () => void;
+  /** Set while the File | Diff switch is on Diff. */
+  readonly diff?: EditorDiff | undefined;
 }) {
   const snap = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const buffer = useRef<CodeEditorHandle | null>(null);
   const compare = useRef<CodeCompareHandle | null>(null);
   const [copied, setCopied] = useState(false);
+  const [hunks, setHunks] = useState(0);
   const mine = useMemo(() => (snap.compare ? (buffer.current?.text() ?? "") : ""), [snap.compare]);
   const preserve = snap.lineEnding === "mixed";
   // One function for the life of the tab: a new one on every render would detach and attach the editor each time.
@@ -117,7 +129,22 @@ export function FileEditPane({
         </div>
       ) : null}
       {snap.compare ? <CodeCompare ref={compare} original={snap.diskText} modified={mine} fileName={fileName} preserveCarriageReturns={preserve} /> : null}
-      <div className={snap.compare ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+      {diff && !snap.compare ? (
+        <DiffBar
+          base={diff.base}
+          hunks={hunks}
+          layout={diff.layout}
+          onLayout={diff.onLayout}
+          reviewable
+          onAcceptAll={() => buffer.current?.acceptAll()}
+          onRejectAll={() => buffer.current?.rejectAll()}
+        />
+      ) : null}
+      <div
+        className={snap.compare ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}
+        data-part={diff ? "file-diff" : undefined}
+        data-mode={diff ? "review" : undefined}
+      >
         <CodeEditor
           ref={attach}
           aria-label={`Editing ${fileName}`}
@@ -131,6 +158,8 @@ export function FileEditPane({
           onUserEdit={() => controller.userEdited()}
           onSave={onSave}
           onViewChange={onViewChange}
+          diff={diff ? editorDiff(diff.base, diff.layout, true) : undefined}
+          onHunksChange={setHunks}
         />
       </div>
     </div>

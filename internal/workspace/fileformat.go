@@ -94,3 +94,11 @@ func encodeEditable(content string, f FileFormat) []byte {
 	}
 	return []byte(content)
 }
+
+// EditableText is the text of raw as the editor's buffer holds it: no BOM, LF
+// line endings (a file with mixed endings keeps them), no final newline. The
+// File | Diff baseline goes through it so it is comparable with the buffer.
+func EditableText(raw []byte) string {
+	text, _ := decodeEditable(raw)
+	return text
+}

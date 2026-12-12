@@ -115,6 +115,7 @@ type VendorSessions struct {
 	waiterMu          sync.Mutex
 	turnWaiters       map[string]chan error
 	overlaps          *turnOverlaps
+	baselines         *turnBaselines
 	snapshotWg        sync.WaitGroup
 }
 
@@ -148,6 +149,7 @@ func NewVendorSessions(ctx context.Context, deps *VendorSessionDeps) (*VendorSes
 		reservations:   make(map[string]slotAccountKey),
 		turnWaiters:    make(map[string]chan error),
 		overlaps:       newTurnOverlaps(),
+		baselines:      newTurnBaselines(),
 		pacer:          newVendorPacer(copyDeps.Clock, spawn, copyDeps.HostConfig, copyDeps.PromptPacingJitter),
 		activity:       newActivityBoard(copyDeps.Clock, spawn),
 	}, nil

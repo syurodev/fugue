@@ -193,3 +193,14 @@ func closeReadOnly(f *os.File) {
 		return
 	}
 }
+
+// ResolvePath is the canonical absolute path of a file inside a named root,
+// confined the way a read is. The File | Diff baseline uses it to match a tab's
+// file against the paths of a turn snapshot.
+func (s *Service) ResolvePath(ctx context.Context, workspaceID, rootName, path string) (string, error) {
+	target, err := s.resolveFile(ctx, workspaceID, rootName, path)
+	if err != nil {
+		return "", err
+	}
+	return target.Path, nil
+}

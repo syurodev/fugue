@@ -93,6 +93,9 @@ const (
 	// WorkspaceServiceFindWorkspaceFilesProcedure is the fully-qualified name of the WorkspaceService's
 	// FindWorkspaceFiles RPC.
 	WorkspaceServiceFindWorkspaceFilesProcedure = "/fugue.workspace.v1.WorkspaceService/FindWorkspaceFiles"
+	// WorkspaceServiceReadTurnBaselineProcedure is the fully-qualified name of the WorkspaceService's
+	// ReadTurnBaseline RPC.
+	WorkspaceServiceReadTurnBaselineProcedure = "/fugue.workspace.v1.WorkspaceService/ReadTurnBaseline"
 )
 
 // WorkspaceServiceClient is a client for the fugue.workspace.v1.WorkspaceService service.
@@ -117,6 +120,7 @@ type WorkspaceServiceClient interface {
 	WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error)
 	SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error)
 	FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error)
+	ReadTurnBaseline(context.Context, *connect.Request[v1.ReadTurnBaselineRequest]) (*connect.Response[v1.ReadTurnBaselineResponse], error)
 }
 
 // NewWorkspaceServiceClient constructs a client for the fugue.workspace.v1.WorkspaceService
@@ -250,6 +254,12 @@ func NewWorkspaceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(workspaceServiceMethods.ByName("FindWorkspaceFiles")),
 			connect.WithClientOptions(opts...),
 		),
+		readTurnBaseline: connect.NewClient[v1.ReadTurnBaselineRequest, v1.ReadTurnBaselineResponse](
+			httpClient,
+			baseURL+WorkspaceServiceReadTurnBaselineProcedure,
+			connect.WithSchema(workspaceServiceMethods.ByName("ReadTurnBaseline")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -275,6 +285,7 @@ type workspaceServiceClient struct {
 	writeWorkspaceFile     *connect.Client[v1.WriteWorkspaceFileRequest, v1.WriteWorkspaceFileResponse]
 	setOpenFiles           *connect.Client[v1.SetOpenFilesRequest, v1.SetOpenFilesResponse]
 	findWorkspaceFiles     *connect.Client[v1.FindWorkspaceFilesRequest, v1.FindWorkspaceFilesResponse]
+	readTurnBaseline       *connect.Client[v1.ReadTurnBaselineRequest, v1.ReadTurnBaselineResponse]
 }
 
 // CreateWorkspace calls fugue.workspace.v1.WorkspaceService.CreateWorkspace.
@@ -377,6 +388,11 @@ func (c *workspaceServiceClient) FindWorkspaceFiles(ctx context.Context, req *co
 	return c.findWorkspaceFiles.CallUnary(ctx, req)
 }
 
+// ReadTurnBaseline calls fugue.workspace.v1.WorkspaceService.ReadTurnBaseline.
+func (c *workspaceServiceClient) ReadTurnBaseline(ctx context.Context, req *connect.Request[v1.ReadTurnBaselineRequest]) (*connect.Response[v1.ReadTurnBaselineResponse], error) {
+	return c.readTurnBaseline.CallUnary(ctx, req)
+}
+
 // WorkspaceServiceHandler is an implementation of the fugue.workspace.v1.WorkspaceService service.
 type WorkspaceServiceHandler interface {
 	CreateWorkspace(context.Context, *connect.Request[v1.CreateWorkspaceRequest]) (*connect.Response[v1.CreateWorkspaceResponse], error)
@@ -399,6 +415,7 @@ type WorkspaceServiceHandler interface {
 	WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error)
 	SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error)
 	FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error)
+	ReadTurnBaseline(context.Context, *connect.Request[v1.ReadTurnBaselineRequest]) (*connect.Response[v1.ReadTurnBaselineResponse], error)
 }
 
 // NewWorkspaceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -528,6 +545,12 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 		connect.WithSchema(workspaceServiceMethods.ByName("FindWorkspaceFiles")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workspaceServiceReadTurnBaselineHandler := connect.NewUnaryHandler(
+		WorkspaceServiceReadTurnBaselineProcedure,
+		svc.ReadTurnBaseline,
+		connect.WithSchema(workspaceServiceMethods.ByName("ReadTurnBaseline")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.workspace.v1.WorkspaceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorkspaceServiceCreateWorkspaceProcedure:
@@ -570,6 +593,8 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 			workspaceServiceSetOpenFilesHandler.ServeHTTP(w, r)
 		case WorkspaceServiceFindWorkspaceFilesProcedure:
 			workspaceServiceFindWorkspaceFilesHandler.ServeHTTP(w, r)
+		case WorkspaceServiceReadTurnBaselineProcedure:
+			workspaceServiceReadTurnBaselineHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -657,4 +682,8 @@ func (UnimplementedWorkspaceServiceHandler) SetOpenFiles(context.Context, *conne
 
 func (UnimplementedWorkspaceServiceHandler) FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.FindWorkspaceFiles is not implemented"))
+}
+
+func (UnimplementedWorkspaceServiceHandler) ReadTurnBaseline(context.Context, *connect.Request[v1.ReadTurnBaselineRequest]) (*connect.Response[v1.ReadTurnBaselineResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.ReadTurnBaseline is not implemented"))
 }

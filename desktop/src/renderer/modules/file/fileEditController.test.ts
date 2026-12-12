@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CodeEditorSnapshot } from "../../../kit";
-import { type EditableFile, type FileChange, WorkspaceFileError } from "../../data";
+import { type EditableFile, type FileChange, type TurnBaseline, WorkspaceFileError } from "../../data";
 import { type BufferHandle, type ControllerDeps, FileTabController } from "./fileEditController";
 
 const file = (content: string, version: string, extra: Partial<EditableFile> = {}): EditableFile => ({
@@ -58,7 +58,7 @@ interface Disk {
   refreshed: number;
 }
 
-function setup(initial: EditableFile) {
+function setup(initial: EditableFile, baseline?: () => Promise<TurnBaseline>) {
   const disk: Disk = { current: initial, written: [], nextVersion: "v2", refreshed: 0 };
   const deps: ControllerDeps = {
     read: async () => {
@@ -72,6 +72,7 @@ function setup(initial: EditableFile) {
       return { version: disk.nextVersion, size: content.length, mtimeNs: 3 };
     },
     refreshView: () => void disk.refreshed++,
+    ...(baseline ? { readBaseline: baseline } : {}),
   };
   const controller = new FileTabController(deps);
   return { controller, disk };
@@ -348,7 +349,7 @@ describe("view-only tabs and lost events", () => {
     const { controller, disk } = setup(file("a", "v1"));
     controller.onDiskChange(change("v2"));
     expect(disk.refreshed).toBe(1);
-    controller.markViewUpdated();
+    controller.markViewUpdated("a");
     expect(controller.getSnapshot().updatedByAgent).toBe(true);
   });
 
@@ -358,5 +359,70 @@ describe("view-only tabs and lost events", () => {
     controller.recheck();
     await flush();
     expect(buffer.value).toBe("changed meanwhile");
+  });
+});
+
+describe("the diff baseline (FE-14)", () => {
+  const turn = (content: string, turnId = "t1", existed = true): TurnBaseline => ({ status: "available", turnId, content, existed });
+
+  it("has no baseline until the host or a change gives one", () => {
+    const { controller } = setup(file("a", "v1"));
+    expect(controller.getSnapshot().diffBase).toEqual({ kind: "none" });
+  });
+
+  it("takes the host's start-of-turn copy, and starts the diff over when a later turn replaces it", async () => {
+    let answer: TurnBaseline = turn("before", "t1");
+    const { controller } = setup(file("a", "v1"), async () => answer);
+    await controller.refreshBaseline();
+    expect(controller.getSnapshot().diffBase).toMatchObject({ kind: "turn", text: "before", turnId: "t1", existed: true });
+    const first = controller.getSnapshot().diffBase;
+    await controller.refreshBaseline();
+    expect(controller.getSnapshot().diffBase).toEqual(first);
+    answer = turn("after", "t2");
+    await controller.refreshBaseline();
+    const next = controller.getSnapshot().diffBase;
+    expect(next).toMatchObject({ kind: "turn", text: "after", turnId: "t2" });
+    expect(next.kind === "turn" && first.kind === "turn" && next.revision !== first.revision).toBe(true);
+  });
+
+  it("falls back to the last version a clean editing tab showed before it followed the agent, and the turn copy wins once the host has one", async () => {
+    let answer: TurnBaseline = { status: "none", turnId: "" };
+    const { controller, disk } = setup(file("one", "v1"), async () => answer);
+    await controller.startEdit();
+    controller.attach(new FakeBuffer("one"));
+    disk.current = file("one\ntwo", "v2");
+    controller.onDiskChange(change("v2"));
+    await flush();
+    expect(controller.getSnapshot().diffBase).toMatchObject({ kind: "seen", text: "one" });
+    answer = turn("start", "t3");
+    await controller.refreshBaseline();
+    expect(controller.getSnapshot().diffBase).toMatchObject({ kind: "turn", text: "start" });
+  });
+
+  it("falls back to what a view-only tab showed before the agent's change", () => {
+    const { controller } = setup(file("a", "v1"));
+    controller.markViewUpdated("old text");
+    expect(controller.getSnapshot()).toMatchObject({ updatedByAgent: true, diffBase: { kind: "seen", text: "old text" } });
+  });
+
+  it("says too_large when the host kept no copy, and treats a failing read as none", async () => {
+    const big = setup(file("a", "v1"), async () => ({ status: "too_large", turnId: "t1" }));
+    await big.controller.refreshBaseline();
+    expect(big.controller.getSnapshot().diffBase).toEqual({ kind: "too_large" });
+    const failing = setup(file("a", "v1"), async () => Promise.reject(new Error("down")));
+    await failing.controller.refreshBaseline();
+    expect(failing.controller.getSnapshot().diffBase).toEqual({ kind: "none" });
+  });
+
+  it("ignores an answer that arrives after a newer question", async () => {
+    const answers: ((b: TurnBaseline) => void)[] = [];
+    const { controller } = setup(file("a", "v1"), () => new Promise<TurnBaseline>((resolve) => answers.push(resolve)));
+    const stale = controller.refreshBaseline();
+    const fresh = controller.refreshBaseline();
+    answers[1]?.(turn("fresh", "t2"));
+    await fresh;
+    answers[0]?.(turn("stale", "t1"));
+    await stale;
+    expect(controller.getSnapshot().diffBase).toMatchObject({ text: "fresh" });
   });
 });

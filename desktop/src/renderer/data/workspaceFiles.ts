@@ -82,8 +82,21 @@ export interface OpenFileRef {
   readonly path: string;
 }
 
+/**
+ * What the host kept of a file from the start of the agent turn that last changed it (file editor §4.4, FE-14): the baseline of
+ * File | Diff. `none` is "no turn of this session changed it, or the host no longer holds it"; `too_large` is "it was over the
+ * host's limit, so no baseline is kept".
+ */
+export type TurnBaseline =
+  | { readonly status: "none" | "too_large"; readonly turnId: string }
+  | { readonly status: "available"; readonly turnId: string; readonly content: string; readonly existed: boolean };
+
+export const NO_TURN_BASELINE: TurnBaseline = { status: "none", turnId: "" };
+
 export interface WorkspaceFileEditor {
   read(workspaceId: string, rootName: string, path: string): Promise<EditableFile>;
+  /** The file's baseline for the diff. A failure of any kind is "none": the diff then falls back to the last version the tab saw. */
+  readTurnBaseline(sessionId: string, workspaceId: string, rootName: string, path: string): Promise<TurnBaseline>;
   write(request: WriteRequest): Promise<SavedFile>;
   setOpenFiles(windowId: string, files: readonly OpenFileRef[]): Promise<void>;
 }
@@ -116,6 +129,15 @@ export function createWorkspaceFileEditor(client: WorkspaceClient, newCommandId:
         return { version: res.version, size: Number(res.size), mtimeNs: Number(res.mtimeNs) };
       } catch (error) {
         throw failureOf(error);
+      }
+    },
+    async readTurnBaseline(sessionId, workspaceId, rootName, path) {
+      try {
+        const res = await client.readTurnBaseline({ sessionId, workspaceId, rootName, path });
+        if (res.status === "available") return { status: "available", turnId: res.turnId, content: res.content, existed: res.fileExisted };
+        return { status: res.status === "too_large" ? "too_large" : "none", turnId: res.turnId };
+      } catch {
+        return NO_TURN_BASELINE;
       }
     },
     async setOpenFiles(windowId, files) {

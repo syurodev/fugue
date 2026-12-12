@@ -7,8 +7,8 @@
 // came from, and after "Keep mine" it is an explicit Overwrite of the version the user has been shown.
 
 import type { CodeEditorSnapshot } from "../../../kit";
-import type { EditableFile, FileChange, LineEnding, SavedFile, WorkspaceFileFailure } from "../../data";
-import { WorkspaceFileError } from "../../data";
+import type { EditableFile, FileChange, LineEnding, SavedFile, TurnBaseline, WorkspaceFileFailure } from "../../data";
+import { NO_TURN_BASELINE, WorkspaceFileError } from "../../data";
 
 /** The part of the editor the controller drives. */
 export interface BufferHandle {
@@ -27,7 +27,21 @@ export interface ControllerDeps {
   write(baseVersion: string, content: string): Promise<SavedFile>;
   /** A view-only tab learned its file changed: read it again. */
   refreshView(): void;
+  /** The host's copy of the file from the start of the agent turn that last changed it (FUG-266). Absent: the host keeps none. */
+  readBaseline?(): Promise<TurnBaseline>;
 }
+
+/**
+ * What File | Diff compares the buffer with (file editor §4.4, FE-14). `turn` is the file as it was when the agent turn that
+ * last changed it started, from the host's turn-start snapshot. Without one, `seen` is the last version this tab showed before
+ * the change it learned of. `too_large` means the host kept no copy because the file was over its limit; `none` means there is
+ * nothing to compare with. `revision` changes when the baseline is replaced, so the editor starts its diff again from it.
+ */
+export type DiffBase =
+  | { readonly kind: "none" }
+  | { readonly kind: "too_large" }
+  | { readonly kind: "turn"; readonly text: string; readonly turnId: string; readonly existed: boolean; readonly revision: string }
+  | { readonly kind: "seen"; readonly text: string; readonly revision: string };
 
 export type EditPhase = "view" | "loading" | "edit";
 export type DiskState = "synced" | "changed" | "deleted";
@@ -53,6 +67,8 @@ export interface EditSnapshot {
   readonly start: { readonly text: string; readonly snapshot: CodeEditorSnapshot | undefined; readonly caret: number; readonly scrollTop: number };
   /** The disk's version while the tab is in conflict with it: the text Compare shows. */
   readonly diskText: string;
+  /** What File | Diff compares the buffer with. */
+  readonly diffBase: DiffBase;
 }
 
 export class FileTabController {
@@ -70,6 +86,12 @@ export class FileTabController {
   private handle: BufferHandle | null = null;
   private pending: FileChange[] = [];
   private readGeneration = 0;
+  /** The host's baseline and how many times it was replaced; the last version the tab saw before a change, and the same count. */
+  private hostBaseline: TurnBaseline = NO_TURN_BASELINE;
+  private hostRevision = 0;
+  private baselineGeneration = 0;
+  private seen: string | undefined;
+  private seenRevision = 0;
   private current: EditSnapshot;
   private readonly listeners = new Set<() => void>();
   private state = {
@@ -108,7 +130,42 @@ export class FileTabController {
       lineEnding: this.lineEnding,
       start: { text: this.text, snapshot: this.kept, caret: this.caret, scrollTop: this.scrollTop },
       diskText: this.diskText,
+      diffBase: this.diffBase(),
     };
+  }
+
+  private diffBase(): DiffBase {
+    const host = this.hostBaseline;
+    if (host.status === "available") {
+      return { kind: "turn", text: host.content, turnId: host.turnId, existed: host.existed, revision: `turn:${host.turnId}:${this.hostRevision}` };
+    }
+    if (host.status === "too_large") return { kind: "too_large" };
+    if (this.seen !== undefined) return { kind: "seen", text: this.seen, revision: `seen:${this.seenRevision}` };
+    return { kind: "none" };
+  }
+
+  /** Reads the host's baseline for this file again (the tab opened, the agent changed the file, a turn ended). */
+  async refreshBaseline(): Promise<void> {
+    if (!this.deps.readBaseline) return;
+    const generation = ++this.baselineGeneration;
+    let next = NO_TURN_BASELINE;
+    try {
+      next = await this.deps.readBaseline();
+    } catch {
+      // No baseline: the diff falls back to the last version the tab saw.
+    }
+    if (generation !== this.baselineGeneration || sameBaseline(this.hostBaseline, next)) return;
+    this.hostBaseline = next;
+    this.hostRevision++;
+    this.commit();
+  }
+
+  /** The tab showed `text`, in the buffer's form, and now learns the file changed: it is the fallback baseline. */
+  noteSeen(text: string): void {
+    if (this.seen === text) return;
+    this.seen = text;
+    this.seenRevision++;
+    this.commit();
   }
 
   private commit(patch: Partial<typeof this.state> = {}): void {
@@ -191,9 +248,13 @@ export class FileTabController {
     if (this.state.updatedByAgent) this.commit({ updatedByAgent: false });
   }
 
-  /** A view-only tab shows what the agent changed: the chip, once the new text is in. */
-  markViewUpdated(): void {
-    if (this.state.phase === "view" && !this.state.updatedByAgent) this.commit({ updatedByAgent: true });
+  /** A view-only tab shows what the agent changed: the chip, once the new text is in. `previous` is what it showed before, in the buffer's form. */
+  markViewUpdated(previous: string): void {
+    if (this.state.phase !== "view") return;
+    this.seen = previous;
+    this.seenRevision++;
+    if (!this.state.updatedByAgent) this.commit({ updatedByAgent: true });
+    else this.commit();
   }
 
   // --- saving ---------------------------------------------------------------------------------------------
@@ -313,7 +374,12 @@ export class FileTabController {
     }
     this.lineEnding = file.lineEnding;
     if (!this.state.modified) {
-      // Clean: follow the disk, silently, with the smallest change so the caret and scroll stay.
+      // Clean: follow the disk, silently, with the smallest change so the caret and scroll stay. What the tab showed until now
+      // is the last version it saw: the fallback baseline of the diff.
+      if (this.diskText !== file.content) {
+        this.seen = this.diskText;
+        this.seenRevision++;
+      }
       this.baseVersion = file.version;
       this.lastSaveVersion = "";
       this.diskVersion = file.version;
@@ -366,4 +432,9 @@ export class FileTabController {
     this.handle?.applyText(merged);
     this.commit({ compare: false, keptMine: true });
   }
+}
+
+function sameBaseline(a: TurnBaseline, b: TurnBaseline): boolean {
+  if (a.status !== b.status || a.turnId !== b.turnId) return false;
+  return a.status !== "available" || (b.status === "available" && a.content === b.content && a.existed === b.existed);
 }
