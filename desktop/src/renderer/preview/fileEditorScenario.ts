@@ -163,6 +163,8 @@ export function fileEditorScenario(): PreviewScenario {
   const original = base.workspace?.readLocalFile;
   return {
     ...base,
+    // The turn is over, so File | Diff shows its plain baseline; a test starts a turn with `host.setSessionState` (FUG-272).
+    sessions: base.sessions.map((s) => ({ ...s, state: "ready" })),
     workspace: {
       ...base.workspace,
       readLocalFile: (req, ctx) => {

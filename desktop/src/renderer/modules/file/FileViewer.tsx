@@ -206,6 +206,7 @@ export function FileViewer({
   editing,
   navigation,
   tabs,
+  turnRunning,
 }: {
   readonly workspaceId: string;
   readonly rootName: string;
@@ -214,6 +215,8 @@ export function FileViewer({
   readonly navigation: FileNavigation;
   /** The slot's tab strip: it shares one row with this file's path, size and controls, and is not remounted when another tab is chosen. */
   readonly tabs: ReactNode;
+  /** The session's agent turn is still running (FUG-272): the diff says its baseline is from the turn before. */
+  readonly turnRunning: boolean;
 }) {
   const { controller } = editing;
   const read = useLocalFile(workspaceId, rootName, tab.path, undefined, true);
@@ -300,7 +303,7 @@ export function FileViewer({
       onOverwrite={overwrite}
       onViewChange={editing.onViewChange}
       onGoToDefinition={definition.request}
-      diff={view === "diff" && isUsable(base) ? { base, layout, onLayout: setLayout } : undefined}
+      diff={view === "diff" && isUsable(base) ? { base, layout, onLayout: setLayout, turnRunning } : undefined}
     />
   );
   let content: ReactNode;
@@ -309,7 +312,7 @@ export function FileViewer({
   } else if (view === "diff" && gate.kind === "none") {
     content = <PlainDiff key={tab.path} filePath={shown} lines={diffLines} />;
   } else if (view === "diff" && isUsable(base) && edit.phase !== "edit" && !canReview && file?.kind === "text") {
-    content = <ReadOnlyDiff key={tab.path} text={bufferForm(file.content)} base={base} fileName={name} />;
+    content = <ReadOnlyDiff key={tab.path} text={bufferForm(file.content)} base={base} fileName={name} turnRunning={turnRunning} />;
   } else if (view === "diff" && isUsable(base) && edit.phase !== "edit") {
     content = (
       <div key={tab.path} className="flex flex-1 items-center justify-center p-6">
