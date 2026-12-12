@@ -123,10 +123,10 @@ func TestSanitizeQuotaText(t *testing.T) {
 		max  int
 		want string
 	}{
-		"plain":              {geminiGroup, 40, geminiGroup},
+		"one line":           {geminiGroup, 40, geminiGroup},
 		"collapses space":    {"  Claude \t and\n GPT  ", 40, "Claude and GPT"},
 		"drops controls":     {"a\x00b\x1bc", 40, "abc"},
-		"drops bidi and zwj": {"a\u202eb\u200dc\u2066d", 40, "abcd"},
+		"drops bidi and zwj": {"w\u202ex\u200dy\u2066z", 40, "wxyz"},
 		"drops invalid utf8": {"a\xffb", 40, "ab"},
 		"keeps non latin":    {"Mô hình Gemini", 40, "Mô hình Gemini"},
 		"cuts at the cap":    {"abcdefghij", 4, "abcd"},

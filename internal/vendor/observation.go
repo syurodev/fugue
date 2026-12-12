@@ -68,16 +68,18 @@ type Window struct {
 	// Group and Label are the vendor's display text for a vendor that groups
 	// its windows (agy: a model group, and the window inside it). Untrusted:
 	// the registry sanitizes and caps both, and neither is ever a key.
-	Group string
-	Label string
+	Group string `json:",omitempty"`
+	Label string `json:",omitempty"`
 }
 
 // RateLimit carries the rate-limit window data for the quota owner. Complete
 // marks a full reading of the account's quota: windows it does not list are
 // gone, unlike the one-window-at-a-time observations of a running session.
+// Complete, Group and Label are omitted from JSON when empty, so the replay
+// goldens of the vendors that never set them keep their recorded shape.
 type RateLimit struct {
 	Windows  []Window
-	Complete bool
+	Complete bool `json:",omitempty"`
 }
 
 // ServerRequestKind distinguishes a relayed vendor confirmation from a relayed question.
