@@ -61,6 +61,7 @@ type TasksService struct {
 	ids               ids.Generator
 	workspaces        *workspace.Service
 	git               *gitops.Manager
+	repoCache         repoChoiceCache
 	dataDir           string
 	teamTasks         *teamTaskService
 	interactions      *InteractionService

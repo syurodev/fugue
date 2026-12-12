@@ -2,10 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/teams"
@@ -237,5 +240,119 @@ func TestRepoPickNeedsGit(t *testing.T) {
 	err := f.answerCard(t, "no-git", teamProposeToolName, teamDecisionQuestionID, decisionApproveEdited, edit)
 	if errcode.CodeOf(err) != errcode.FailedPrecondition {
 		t.Fatalf("answer = %v, want failed_precondition", err)
+	}
+}
+
+// addRepos makes n more repositories under the fixture's root, named
+// repo-000, repo-001 and so on; they sort before repo-a and repo-b.
+func (f *multiRepoFixture) addRepos(t *testing.T, n int) []string {
+	t.Helper()
+	names := make([]string, 0, n)
+	for i := range n {
+		name := fmt.Sprintf("repo-%03d", i)
+		initRepo(t, filepath.Join(f.root, name))
+		names = append(names, name)
+	}
+	return names
+}
+
+// TestRepositoryBeyondTheLeadListCapIsListedAndPickable pins the card's own
+// bound: with more repositories than the lead's error lists, the card still
+// offers them all, and a pick of the last one approves and starts there. The
+// lead's error keeps its 50-name cap.
+func TestRepositoryBeyondTheLeadListCapIsListedAndPickable(t *testing.T) {
+	t.Parallel()
+	f := newMultiRepoFixture(t)
+	added := f.addRepos(t, maxRepoListNames+5)
+	last := added[len(added)-1]
+	teamID := f.proposeMultiRepo(t)
+	view, err := f.rt.tasksService.GetTeam(t.Context(), teamID, "")
+	if err != nil {
+		t.Fatalf("GetTeam: %v", err)
+	}
+	if want := len(added) + 2; len(view.Repos) != want || !slices.Contains(view.Repos, last) {
+		t.Fatalf("card lists %d names (has %s: %v), want %d including it", len(view.Repos), last, slices.Contains(view.Repos, last), want)
+	}
+	if lead := listRepos(t.Context(), f.disp.deps.Git, f.root); len(lead) != maxRepoListNames || slices.Contains(lead, last) {
+		t.Fatalf("lead list = %d names, want the %d-name cap without %s", len(lead), maxRepoListNames, last)
+	}
+	edit := editJSON(t, &teams.EditSet{AddTasks: []teams.ProposedTask{addedAgent(last)}})
+	if answerErr := f.answerCard(t, "beyond-cap", teamProposeToolName, teamDecisionQuestionID, decisionApproveEdited, edit); answerErr != nil {
+		t.Fatalf("approve with the last repository: %v", answerErr)
+	}
+	if dispatchErr := f.disp.Dispatch(t.Context(), teamID); dispatchErr != nil {
+		t.Fatalf("Dispatch: %v", dispatchErr)
+	}
+	canon, err := filepath.EvalSymlinks(filepath.Join(f.root, last))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := teamID + "." + pickedAgentID
+	req, ok := f.sessions.startFor(id)
+	if want := filepath.Join(f.dataDir, "worktrees", repoIDFor(canon), id); !ok || req.Cwd != want {
+		t.Fatalf("added agent cwd = %q (started %v), want %q", req.Cwd, ok, want)
+	}
+}
+
+// TestRepoChoicesAreCachedForAShortTime: repeated reads of a proposed team
+// reuse one scan, and the scan is repeated once the injected clock passes the
+// TTL.
+func TestRepoChoicesAreCachedForAShortTime(t *testing.T) {
+	t.Parallel()
+	f := newMultiRepoFixture(t)
+	teamID := f.proposeMultiRepo(t)
+	read := func() []string {
+		view, err := f.rt.tasksService.GetTeam(t.Context(), teamID, "")
+		if err != nil {
+			t.Fatalf("GetTeam: %v", err)
+		}
+		return view.Repos
+	}
+	if first := read(); !slices.Equal(first, []string{repoAName, repoBName}) {
+		t.Fatalf("first read = %v", first)
+	}
+	f.addRepos(t, 1)
+	if again := read(); len(again) != 2 {
+		t.Fatalf("read inside the TTL = %v, want the cached two names", again)
+	}
+	f.clk.Advance(repoChoiceTTL + time.Second)
+	if fresh := read(); len(fresh) != 3 || fresh[0] != "repo-000" {
+		t.Fatalf("read after the TTL = %v, want the new repository too", fresh)
+	}
+}
+
+// TestApproveValidatesRepoPicksFresh: a repository created after the card's
+// list was cached is accepted on approve, and one removed after it is refused,
+// because approve reads the file system and never the cache.
+func TestApproveValidatesRepoPicksFresh(t *testing.T) {
+	t.Parallel()
+	f := newMultiRepoFixture(t)
+	doomed := f.addRepos(t, 1)[0]
+	teamID := f.proposeMultiRepo(t)
+	if view, err := f.rt.tasksService.GetTeam(t.Context(), teamID, ""); err != nil || !slices.Contains(view.Repos, doomed) {
+		t.Fatalf("first read = %v (%v), want it to list %s", view.Repos, err, doomed)
+	}
+	fresh := "repo-new"
+	initRepo(t, filepath.Join(f.root, fresh))
+	if err := os.RemoveAll(filepath.Join(f.root, doomed, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	gone := editJSON(t, &teams.EditSet{AddTasks: []teams.ProposedTask{addedAgent(doomed)}})
+	if err := f.answerCard(t, "removed-repo", teamProposeToolName, teamDecisionQuestionID, decisionApproveEdited, gone); errcode.CodeOf(err) != errcode.InvalidArgument {
+		t.Fatalf("pick of a repository removed after the cache = %v, want invalid_argument", err)
+	}
+	created := editJSON(t, &teams.EditSet{AddTasks: []teams.ProposedTask{addedAgent(fresh)}})
+	if err := f.answerCard(t, "new-repo", teamProposeToolName, teamDecisionQuestionID, decisionApproveEdited, created); err != nil {
+		t.Fatalf("pick of a repository created after the cache: %v", err)
+	}
+}
+
+// TestScanReposHonoursItsLimit: the limit bounds the names a listing returns.
+func TestScanReposHonoursItsLimit(t *testing.T) {
+	t.Parallel()
+	f := newMultiRepoFixture(t)
+	f.addRepos(t, 3)
+	if got := scanRepos(t.Context(), f.disp.deps.Git, f.root, 2); len(got) != 2 {
+		t.Fatalf("scanRepos with limit 2 = %v", got)
 	}
 }

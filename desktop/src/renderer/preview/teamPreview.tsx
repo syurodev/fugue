@@ -178,7 +178,15 @@ function proposedReposView() {
   });
 }
 
-const PICKER_REPOS = ["fsap-audit-service", "fsap-console-web", "fsap-gateway-config-service", "fsap-policy-service", "fsap-upstream-auth"];
+/** 54 repositories, as in a real folder of services: more than the lead's error list names, so the picker has to search. */
+const PICKER_REPOS = [
+  "fsap-audit-service",
+  "fsap-console-web",
+  "fsap-gateway-config-service",
+  "fsap-policy-service",
+  "fsap-upstream-auth",
+  ...Array.from({ length: 49 }, (_, i) => `fsap-service-${String(i + 1).padStart(2, "0")}`),
+];
 
 /** A proposal under a folder of repositories where the frontend task names none yet (FUG-220): the card offers a picker and blocks approval until it is chosen. */
 function proposedRepoPickerView() {

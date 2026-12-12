@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button, Select, TextField } from "../../../kit";
+import { ProposalRepoPicker } from "./ProposalRepoPicker";
 
 /** The inline form that adds one agent to the proposal. */
 export function AddAgent({
@@ -48,14 +49,7 @@ export function AddAgent({
       />
       {repos !== null ? (
         <div data-part="proposal-add-repo" className="flex flex-col gap-xs">
-          <Select
-            label="Repository for new task"
-            placeholder="Choose a repository"
-            options={repos.map((r) => ({ value: r, label: r }))}
-            value={repo === "" ? null : repo}
-            disabled={disabled || repos.length === 0}
-            onValueChange={(v) => setRepo(v ?? "")}
-          />
+          <ProposalRepoPicker label="Repository for new task" repos={repos} value={repo} disabled={disabled} onSelect={setRepo} />
           <span className="text-caption text-fg-muted">
             {repos.length === 0
               ? "The workspace folder is not a repository and no repositories were found under it."

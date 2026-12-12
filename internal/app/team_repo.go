@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,6 +25,10 @@ import (
 const (
 	// maxRepoListNames bounds the repository names an error lists.
 	maxRepoListNames = 50
+	// maxRepoChoiceNames bounds the repository names the proposal card offers.
+	// It is a bound, not a design limit: a root of a few hundred repositories
+	// is fully pickable, and one git call per name is the cost of a cache miss.
+	maxRepoChoiceNames = 500
 	// maxRepoScanEntries bounds the directory entries the listing inspects.
 	maxRepoScanEntries = 1000
 	// maxRepoNameRunes bounds one listed name; longer names are skipped, not cut,
@@ -166,31 +169,65 @@ func noRepoMessage(missing []int, names []string) string {
 	return msg + ". Repositories directly under the root (names only): " + strings.Join(names, ", ")
 }
 
-// listRepos names the repositories one level under root: top levels only, at
-// most maxRepoListNames, names that pass safeRepoName. A .git entry is the
-// cheap pre-filter; git confirms each candidate.
+// listRepos names the repositories one level under root for the lead's error:
+// at most maxRepoListNames (FUG-218).
 func listRepos(ctx context.Context, git *gitops.Manager, root string) []string {
+	return scanRepos(ctx, git, root, maxRepoListNames)
+}
+
+// scanRepos names the repositories one level under root: top levels only, at
+// most limit names that pass safeRepoName. A .git entry is the cheap
+// pre-filter; git confirms each candidate.
+func scanRepos(ctx context.Context, git *gitops.Manager, root string, limit int) []string {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for i := range entries {
-		if i >= maxRepoScanEntries || len(names) >= maxRepoListNames || ctx.Err() != nil {
+		if i >= maxRepoScanEntries || len(names) >= limit || ctx.Err() != nil {
 			break
 		}
-		name := entries[i].Name()
-		if !safeRepoName(name) {
-			continue
-		}
-		if _, statErr := os.Lstat(filepath.Join(root, name, ".git")); statErr != nil {
-			continue
-		}
-		if _, usable, checkErr := usableRepoDir(ctx, git, root, name); checkErr == nil && usable {
+		if name := entries[i].Name(); isRepoEntry(ctx, git, root, name) {
 			names = append(names, name)
 		}
 	}
 	return names
+}
+
+// discoverRepo maps name back to a repository the host finds directly under
+// root. The name is only compared with the host's own directory listing and
+// the matching entry is what gets joined, so a client string that is not an
+// entry name ("..", "a/b", an absolute path, empty) never reaches a path. It
+// is not capped by the card's list: any repository under root can be picked.
+func discoverRepo(ctx context.Context, git *gitops.Manager, root, name string) (string, bool) {
+	if !safeRepoName(name) {
+		return "", false
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", false
+	}
+	for i := range entries {
+		if entries[i].Name() == name {
+			return name, isRepoEntry(ctx, git, root, entries[i].Name())
+		}
+	}
+	return "", false
+}
+
+// isRepoEntry reports whether the directory entry name of root is a safe
+// name and a work tree's own top level. name must come from a directory
+// listing, never from a client.
+func isRepoEntry(ctx context.Context, git *gitops.Manager, root, name string) bool {
+	if !safeRepoName(name) {
+		return false
+	}
+	if _, statErr := os.Lstat(filepath.Join(root, name, ".git")); statErr != nil {
+		return false
+	}
+	_, usable, checkErr := usableRepoDir(ctx, git, root, name)
+	return checkErr == nil && usable
 }
 
 // safeRepoName admits short names made of letters, digits and a few
@@ -210,9 +247,10 @@ func safeRepoName(name string) bool {
 
 // populateRepoChoices fills the card's repository picker for a proposed team:
 // when the lead session's root is not a repository, every agent must name one,
-// and these are the names the host found under it (FUG-220). A failure leaves
-// the picker off; the card then behaves as before and the host still refuses
-// an unusable plan on approve.
+// and these are the names the host found under it (FUG-220). The scan runs one
+// git call per name, so reads share a short-lived cache; approve validates
+// fresh. A failure leaves the picker off; the card then behaves as before and
+// the host still refuses an unusable plan on approve.
 func (s *TasksService) populateRepoChoices(ctx context.Context, view *TeamView, rec *vendorstore.TeamRecord) {
 	if s.git == nil || s.workspaces == nil {
 		return
@@ -225,11 +263,15 @@ func (s *TasksService) populateRepoChoices(ctx context.Context, view *TeamView, 
 	if err != nil {
 		return
 	}
-	if _, isTree, topErr := s.git.WorkTreeTop(ctx, root); topErr != nil || isTree {
-		return
+	required, names, ok := s.repoCache.get(s.clk, root, func() (bool, []string, bool) {
+		if _, isTree, topErr := s.git.WorkTreeTop(ctx, root); topErr != nil || isTree {
+			return false, nil, topErr == nil
+		}
+		return true, scanRepos(ctx, s.git, root, maxRepoChoiceNames), true
+	})
+	if ok && required {
+		view.RepoRequired, view.Repos = true, names
 	}
-	view.RepoRequired = true
-	view.Repos = listRepos(ctx, s.git, root)
 }
 
 // checkRepoPicks maps every repository name an edit document sets back to a
@@ -260,9 +302,8 @@ func (s *TeamProposalService) checkRepoPicks(ctx context.Context, sessionID stri
 	if err != nil {
 		return boundaryError("resolve the workspace root", err)
 	}
-	found := listRepos(ctx, s.git, root)
 	for _, pick := range picks {
-		if !slices.Contains(found, pick) {
+		if _, found := discoverRepo(ctx, s.git, root, pick); !found {
 			return errcode.New(errcode.InvalidArgument, codeRepoNotFound+": an edit names a repository the host did not find under the workspace root")
 		}
 	}

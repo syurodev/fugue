@@ -1,7 +1,8 @@
 import { Undo2, X } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo } from "react";
 import { Badge, IconButton, Select, type SelectOption, WriteScopeChips } from "../../../kit";
 import { type ProposalWarning, roleProfileLine, type TaskNodeVM, type WorkItemChipVM, type WorkItemSummaryVM } from "../../data";
+import { ProposalRepoPicker } from "./ProposalRepoPicker";
 import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
 import { ProposalWorkItemPicker } from "./ProposalWorkItemPicker";
 
@@ -74,7 +75,6 @@ export const ProposalNode = memo(function ProposalNode({
   onWorkItem,
   onRepo,
 }: NodeProps) {
-  const repoOptions = useMemo<readonly SelectOption[]>(() => (repoChoices ?? []).map((name) => ({ value: name, label: name })), [repoChoices]);
   const isLead = node.hierarchyRole === "lead";
   const role = isLead ? "Lead" : node.catalogRole || node.hierarchyRole;
   return (
@@ -118,16 +118,7 @@ export const ProposalNode = memo(function ProposalNode({
           {node.goal ? <p className="m-0 whitespace-pre-wrap text-small text-fg">{node.goal}</p> : null}
           {repoChoices !== null && !isLead ? (
             <div data-part="proposal-node-repo-picker" className="flex flex-wrap items-end gap-md">
-              <div className="min-w-[14rem]">
-                <Select
-                  label="Repository"
-                  placeholder="Choose a repository"
-                  options={repoOptions}
-                  value={repo === "" ? null : repo}
-                  disabled={disabled || repoOptions.length === 0}
-                  onValueChange={(next) => next !== null && onRepo(localId, next)}
-                />
-              </div>
+              <ProposalRepoPicker label="Repository" repos={repoChoices} value={repo} disabled={disabled} onSelect={(next) => onRepo(localId, next)} />
               {repo === "" ? (
                 <span data-part="proposal-node-repo-hint" className="text-caption text-tone-warning-fg">
                   Choose a repository before approving.

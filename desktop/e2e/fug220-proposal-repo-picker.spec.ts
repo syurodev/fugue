@@ -6,7 +6,7 @@ import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 // FUG-220: under a workspace folder that is not a repository, "Add agent" and
 // every task offer a repository picker, and the card blocks approval with a
 // hint until each agent has one. Golden shots in both themes: the blocked card
-// and the card ready to approve.
+// the open searchable list, and the card ready to approve.
 
 let server: { url: string; close: () => Promise<void> };
 
@@ -65,6 +65,14 @@ for (const theme of ["light", "dark"] as const) {
     await expect(approve).toBeDisabled();
 
     await node("frontend").getByRole("combobox", { name: "Repository" }).click();
+    await expect(page.getByRole("option")).toHaveCount(54);
+    await page.getByPlaceholder("Search 54 repositories").fill("console");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    // The popup fades in; the golden is taken once it is opaque.
+    await expect(page.locator('[data-slot="command"]').locator('xpath=ancestor::*[contains(@class,"shadow-float")][1]')).toHaveCSS("opacity", "1");
+    const search = path.join(SHOTS_DIR, `fug220-proposal-repo-picker-search-${theme}.png`);
+    await page.screenshot({ path: search });
+    expect(fs.statSync(search).size).toBeGreaterThan(10_000);
     await page.getByRole("option", { name: "fsap-console-web", exact: true }).click();
     await expect(node("frontend").locator('[data-part="proposal-node-repo-hint"]')).toHaveCount(0);
     await expect(page.locator('[data-part="proposal-repo-block"]')).toHaveCount(0);
