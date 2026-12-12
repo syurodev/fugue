@@ -53,8 +53,6 @@ const (
 	MaxConfigs = 512
 	// MaxScopeIDBytes is the longest workspace id.
 	MaxScopeIDBytes = 128
-	// MaxTrustedHostKeys is the most fingerprints kept per configuration.
-	MaxTrustedHostKeys = 64
 )
 
 // Scope is Global, or a Workspace with its id.
@@ -80,13 +78,6 @@ type Config struct {
 	HasSecret       bool
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
-}
-
-// Summary is what List returns while the vault is locked: id, name and scope.
-type Summary struct {
-	ID    string
-	Name  string
-	Scope Scope
 }
 
 // Listing is the result of List. While the vault is locked only Summary fields
@@ -115,9 +106,11 @@ type SaveInput struct {
 	ClearSecret bool
 }
 
-// DeleteResult is the outcome of Delete. Users is filled when the
-// configuration is in use and Deleted is false because it was not confirmed.
+// DeleteResult is the outcome of Delete. Users lists the users the caller may
+// see; HiddenUsers counts those in other workspaces, which are neither named
+// nor described. Deleted is false when users exist and confirm was not set.
 type DeleteResult struct {
-	Deleted bool
-	Users   []User
+	Deleted     bool
+	Users       []User
+	HiddenUsers int
 }

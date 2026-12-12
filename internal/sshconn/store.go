@@ -5,7 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -25,6 +26,7 @@ type body struct {
 	Port            int      `json:"port"`
 	User            string   `json:"user"`
 	Auth            Auth     `json:"auth"`
+	ProxyJumpID     string   `json:"proxy_jump_id,omitempty"`
 	KeyPath         string   `json:"key_path,omitempty"`
 	SecretRef       string   `json:"secret_ref,omitempty"`
 	SaveMode        SaveMode `json:"save_mode"`
@@ -54,9 +56,17 @@ type queryer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+// binding authenticates identity and scope. Each part is length-prefixed so
+// two different (scope, name) pairs can never produce the same string, even
+// when a part contains ":".
 func binding(id, scopeKind, scopeID, name, keyID string) vault.RecordBinding {
+	var b strings.Builder
+	b.WriteString(recordTypeSSHConfig)
+	for _, part := range []string{scopeKind, scopeID, name} {
+		b.WriteString(":" + strconv.Itoa(len(part)) + ":" + part)
+	}
 	return vault.RecordBinding{
-		RecordType: recordTypeSSHConfig + ":" + scopeKind + ":" + scopeID + ":" + name,
+		RecordType: b.String(),
 		RecordID:   id,
 		KeyID:      keyID,
 	}
@@ -108,6 +118,11 @@ func (s *Service) open(r *row) (Config, body, error) {
 	if err := json.Unmarshal(plain, &b); err != nil {
 		return Config{}, body{}, errcode.Wrap(errcode.Internal, "decode ssh configuration", err)
 	}
+	// The jump is both a column (for queries) and sealed; they must agree, so
+	// a database edit cannot repoint a configuration at another jump.
+	if b.ProxyJumpID != r.proxyJumpID {
+		return Config{}, body{}, errcode.New(errcode.Internal, "ssh configuration failed its integrity check")
+	}
 	c := Config{
 		ID: r.id, Name: r.name, Host: b.Host, Port: b.Port, User: b.User, Auth: b.Auth,
 		KeyPath: b.KeyPath, SaveMode: b.SaveMode, ProxyJumpID: r.proxyJumpID,
@@ -119,6 +134,7 @@ func (s *Service) open(r *row) (Config, body, error) {
 }
 
 func (s *Service) seal(c *Config, b *body) ([]byte, error) {
+	b.ProxyJumpID = c.ProxyJumpID
 	plain, err := json.Marshal(b)
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "encode ssh configuration", err)
@@ -181,20 +197,21 @@ func countInScope(ctx context.Context, q queryer, scope Scope) (int, error) {
 	return n, nil
 }
 
-// jumpReferrers lists the configurations that name id as their jump.
-func jumpReferrers(ctx context.Context, q queryer, id string) ([]User, error) {
-	rows, err := q.QueryContext(ctx, `SELECT config_id, name FROM ssh_configs WHERE proxy_jump_id = ? ORDER BY name, config_id`, id)
+// jumpReferrers returns the rows that name id as their jump, all scopes: the
+// caller splits them into visible and hidden.
+func (s *Service) jumpReferrers(ctx context.Context, q queryer, id string) ([]row, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+rowColumns+` FROM ssh_configs WHERE proxy_jump_id = ? ORDER BY name, config_id`, id)
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "list ssh jump users", err)
 	}
-	defer closeRows(ctx, rows)
-	var out []User
+	defer s.closeRows(ctx, rows)
+	var out []row
 	for rows.Next() {
-		u := User{Kind: UserKindSSHConfig}
-		if err := rows.Scan(&u.ID, &u.Name); err != nil {
-			return nil, errcode.Wrap(errcode.Internal, "scan ssh jump user", err)
+		r, scanErr := scanRow(rows)
+		if scanErr != nil {
+			return nil, scanErr
 		}
-		out = append(out, u)
+		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "iterate ssh jump users", err)
@@ -229,14 +246,14 @@ func checkJump(ctx context.Context, q queryer, id string, scope Scope, jumpID st
 	return nil
 }
 
-func closeRows(ctx context.Context, rows *sql.Rows) {
+func (s *Service) closeRows(ctx context.Context, rows *sql.Rows) {
 	if err := rows.Close(); err != nil && ctx.Err() == nil {
-		slog.Warn("close sshconn rows", "err", err)
+		s.log.WarnContext(ctx, "close sshconn rows failed")
 	}
 }
 
-func rollback(ctx context.Context, tx *sql.Tx) {
+func (s *Service) rollback(ctx context.Context, tx *sql.Tx) {
 	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) && ctx.Err() == nil {
-		slog.Warn("rollback sshconn tx", "err", err)
+		s.log.WarnContext(ctx, "rollback sshconn tx failed")
 	}
 }

@@ -3,6 +3,7 @@ package sshconn
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -28,11 +29,13 @@ const (
 
 // fakeSecrets is an in-memory SecretPort.
 type fakeSecrets struct {
-	mu      sync.Mutex
-	byName  map[string][]byte
-	idOf    map[string]string
-	nameOf  map[string]string
-	putErr  error
+	mu     sync.Mutex
+	byName map[string][]byte
+	idOf   map[string]string
+	nameOf map[string]string
+	putErr error
+	// onPut runs inside PutSecret, between a save's checks and its commit.
+	onPut   func()
 	delErr  error
 	counter int
 	// db, when set, makes every call open a transaction on the host database
@@ -46,6 +49,9 @@ func newFakeSecrets() *fakeSecrets {
 
 func (f *fakeSecrets) PutSecret(ctx context.Context, scope Scope, name string, value []byte) (string, error) {
 	f.touchDB(ctx)
+	if f.onPut != nil {
+		f.onPut()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.putErr != nil {
@@ -91,9 +97,24 @@ func (f *fakeSecrets) count() int {
 	return len(f.byName)
 }
 
-type fakeUsage struct{ users map[string][]User }
+// fakeUsage is a UsageSource that, like the Database module will, queries the
+// host database: it hangs the test if Delete calls it inside a transaction.
+type fakeUsage struct {
+	db     *sql.DB
+	users  map[string][]User
+	hidden int
+}
 
-func (f fakeUsage) ConfigUsers(_ context.Context, id string) ([]User, error) { return f.users[id], nil }
+func (f fakeUsage) ConfigUsers(ctx context.Context, id, _ string) ([]User, int, error) {
+	tx, err := f.db.BeginTx(ctx, nil)
+	if err == nil {
+		err = tx.Rollback()
+	}
+	if err != nil {
+		panic("fake usage source could not use the database: " + err.Error())
+	}
+	return f.users[id], f.hidden, nil
+}
 
 type fixture struct {
 	t       *testing.T
@@ -199,4 +220,31 @@ func (f *fixture) saveWithSecret(c *Config) Config {
 		f.t.Fatalf("Save(%q) with a secret: %v", c.Name, err)
 	}
 	return out
+}
+
+func testLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// hookClock runs a function the first time Now is called after it is armed,
+// which is between a save's start and its apply step.
+type hookClock struct {
+	clock.Clock
+	mu   sync.Mutex
+	hook func()
+}
+
+func (h *hookClock) Now() time.Time {
+	h.mu.Lock()
+	hook := h.hook
+	h.hook = nil
+	h.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return h.Clock.Now()
+}
+
+func (h *hookClock) arm(hook func()) {
+	h.mu.Lock()
+	h.hook = hook
+	h.mu.Unlock()
 }

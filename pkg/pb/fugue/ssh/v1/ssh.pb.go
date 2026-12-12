@@ -771,9 +771,13 @@ func (x *SshConfigUser) GetName() string {
 }
 
 type DeleteResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Deleted       bool                   `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	Users         []*SshConfigUser       `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Deleted bool                   `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	// users are the users the caller may see.
+	Users []*SshConfigUser `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
+	// hidden_users counts users in other workspaces; they are never named but
+	// still require confirm.
+	HiddenUsers   uint32 `protobuf:"varint,3,opt,name=hidden_users,json=hiddenUsers,proto3" json:"hidden_users,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -820,6 +824,13 @@ func (x *DeleteResponse) GetUsers() []*SshConfigUser {
 		return x.Users
 	}
 	return nil
+}
+
+func (x *DeleteResponse) GetHiddenUsers() uint32 {
+	if x != nil {
+		return x.HiddenUsers
+	}
+	return 0
 }
 
 type DuplicateRequest struct {
@@ -1204,10 +1215,10 @@ const file_fugue_ssh_v1_ssh_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\">\n" +
 	"\vGetResponse\x12/\n" +
-	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"y\n" +
+	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"~\n" +
 	"\vSaveRequest\x12/\n" +
-	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\x12\x16\n" +
-	"\x06secret\x18\x02 \x01(\fR\x06secret\x12!\n" +
+	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\x12\x1b\n" +
+	"\x06secret\x18\x02 \x01(\fB\x03\x80\x01\x01R\x06secret\x12!\n" +
 	"\fclear_secret\x18\x03 \x01(\bR\vclearSecret\"?\n" +
 	"\fSaveResponse\x12/\n" +
 	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"\\\n" +
@@ -1218,10 +1229,11 @@ const file_fugue_ssh_v1_ssh_proto_rawDesc = "" +
 	"\rSshConfigUser\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"]\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\x80\x01\n" +
 	"\x0eDeleteResponse\x12\x18\n" +
 	"\adeleted\x18\x01 \x01(\bR\adeleted\x121\n" +
-	"\x05users\x18\x02 \x03(\v2\x1b.fugue.ssh.v1.SshConfigUserR\x05users\"Y\n" +
+	"\x05users\x18\x02 \x03(\v2\x1b.fugue.ssh.v1.SshConfigUserR\x05users\x12!\n" +
+	"\fhidden_users\x18\x03 \x01(\rR\vhiddenUsers\"Y\n" +
 	"\x10DuplicateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x12\n" +

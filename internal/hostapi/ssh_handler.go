@@ -112,7 +112,7 @@ func (h *sshHandler) Delete(ctx context.Context, req *connect.Request[sshv1.Dele
 	for _, u := range res.Users {
 		users = append(users, &sshv1.SshConfigUser{Kind: u.Kind, Id: u.ID, Name: u.Name})
 	}
-	return connect.NewResponse(&sshv1.DeleteResponse{Deleted: res.Deleted, Users: users}), nil
+	return connect.NewResponse(&sshv1.DeleteResponse{Deleted: res.Deleted, Users: users, HiddenUsers: safeUint32(res.HiddenUsers)}), nil
 }
 
 func (h *sshHandler) Duplicate(ctx context.Context, req *connect.Request[sshv1.DuplicateRequest]) (*connect.Response[sshv1.DuplicateResponse], error) {

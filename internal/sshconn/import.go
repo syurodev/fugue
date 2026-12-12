@@ -11,53 +11,58 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
-// importer reads <home>/.ssh/config and the files it includes.
+// importer reads <home>/.ssh/config and the files it includes through an
+// os.Root on ~/.ssh: every open is confined to that directory by the kernel
+// interface, so a symlink swapped in after a check cannot lead out of it.
 type importer struct {
-	p      parser
-	sshDir string // symlink-resolved
-	files  int
-	stack  map[string]bool
+	p     parser
+	log   *slog.Logger
+	root  *os.Root
+	dirs  []string // the ~/.ssh spellings an absolute pattern may use
+	files int
+	stack []os.FileInfo
 }
 
 // ImportConfig reads home/.ssh/config only. Include lines are followed for
-// files that resolve, after symlinks, to a regular file under home/.ssh, at
-// most 8 files and depth 3. A missing file is an empty result. A main file
-// that is too large or has an over-long line is refused with the line number
-// and a reason code in the error message.
-func ImportConfig(ctx context.Context, home, localUser string) (ImportResult, error) {
+// files that stay inside home/.ssh (symlinks included), at most 8 files and
+// depth 3. A missing file is an empty result. A main file that is too large
+// or has an over-long line is refused with the line number and a reason code
+// in the error message.
+func ImportConfig(ctx context.Context, log *slog.Logger, home, localUser string) (ImportResult, error) {
 	if home == "" {
 		return ImportResult{}, errcode.New(errcode.Unavailable, "the home directory is unknown")
 	}
 	if err := ctx.Err(); err != nil {
 		return ImportResult{}, errcode.Wrap(errcode.Canceled, "import ssh config", err)
 	}
-	sshDir, err := filepath.EvalSymlinks(filepath.Join(home, ".ssh"))
+	sshDir := filepath.Join(home, ".ssh")
+	root, err := os.OpenRoot(sshDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ImportResult{}, nil
 	}
 	if err != nil {
 		return ImportResult{}, errcode.New(errcode.SSHImportInvalid, "line 0: "+ReasonUnreadable)
 	}
-	im := &importer{sshDir: sshDir, stack: map[string]bool{}}
+	im := &importer{root: root, dirs: []string{sshDir}, log: log}
+	defer im.closeRoot()
+	if resolved, evalErr := filepath.EvalSymlinks(sshDir); evalErr == nil && resolved != sshDir {
+		im.dirs = append(im.dirs, resolved)
+	}
 	im.p = parser{env: parseEnv{home: home, user: localUser}}
 	im.p.include = im.followInclude
-	main := filepath.Join(sshDir, "config")
-	data, reason := im.readFile(main)
-	switch reason {
-	case "":
-	case ReasonUnreadable:
-		if _, statErr := os.Lstat(main); errors.Is(statErr, fs.ErrNotExist) {
+	data, info, reason := im.readFile("config")
+	if reason != "" {
+		if _, statErr := root.Lstat("config"); reason == ReasonUnreadable && errors.Is(statErr, fs.ErrNotExist) {
 			return ImportResult{}, nil
 		}
 		return ImportResult{}, errcode.New(errcode.SSHImportInvalid, "line 0: "+reason)
-	default:
-		return ImportResult{}, errcode.New(errcode.SSHImportInvalid, "line 0: "+reason)
 	}
-	im.files, im.stack[main] = 1, true
+	im.files, im.stack = 1, []os.FileInfo{info}
 	if !im.p.parseFile(data, 0) {
 		last := im.p.issues[len(im.p.issues)-1]
 		return ImportResult{}, errcode.New(errcode.SSHImportInvalid, "line "+strconv.Itoa(last.Line)+": "+last.Reason)
@@ -65,48 +70,71 @@ func ImportConfig(ctx context.Context, home, localUser string) (ImportResult, er
 	return ImportResult{Candidates: im.p.cands, Issues: im.p.issues}, nil
 }
 
-// readFile reads a regular file of at most MaxConfigFileBytes.
-func (im *importer) readFile(path string) ([]byte, string) {
-	f, err := os.Open(filepath.Clean(path))
+// readFile reads a regular file of at most MaxConfigFileBytes. It opens with
+// O_NONBLOCK so a FIFO cannot block the host, then refuses anything that is
+// not a regular file.
+func (im *importer) readFile(rel string) ([]byte, os.FileInfo, string) {
+	f, err := im.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, ReasonUnreadable
+		if strings.Contains(err.Error(), "escapes from parent") {
+			return nil, nil, ReasonIncludeOutside
+		}
+		return nil, nil, ReasonUnreadable
 	}
-	defer closeFile(f)
+	defer im.closeFile(f)
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		return nil, ReasonNotRegular
+		return nil, nil, ReasonNotRegular
 	}
 	if st.Size() > MaxConfigFileBytes {
-		return nil, ReasonFileTooLarge
+		return nil, nil, ReasonFileTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxConfigFileBytes+1))
 	if err != nil {
-		return nil, ReasonUnreadable
+		return nil, nil, ReasonUnreadable
 	}
 	if len(data) > MaxConfigFileBytes {
-		return nil, ReasonFileTooLarge
+		return nil, nil, ReasonFileTooLarge
 	}
-	return data, ""
+	return data, st, ""
 }
 
-func within(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
-
-// followInclude resolves each Include pattern and reads the files that stay
-// under ~/.ssh after symlink resolution.
-func (im *importer) followInclude(file, line, depth int, patterns []string) {
-	for _, pat := range patterns {
-		if strings.HasPrefix(pat, "~/") {
-			pat = filepath.Join(im.p.env.home, pat[2:])
-		} else if !filepath.IsAbs(pat) {
-			pat = filepath.Join(im.sshDir, pat)
+// relativePattern turns an Include pattern into a slash path relative to
+// ~/.ssh. It reports false, and the caller never globs, when the pattern
+// points outside ~/.ssh.
+func (im *importer) relativePattern(pat string) (string, bool) {
+	if strings.HasPrefix(pat, "~/") {
+		pat = filepath.Join(im.p.env.home, pat[2:])
+	}
+	if filepath.IsAbs(pat) {
+		found := false
+		for _, dir := range im.dirs {
+			if rel, err := filepath.Rel(dir, pat); err == nil && !strings.HasPrefix(rel, "..") {
+				pat, found = rel, true
+				break
+			}
 		}
-		matches, err := filepath.Glob(pat)
+		if !found {
+			return "", false
+		}
+	}
+	rel := filepath.ToSlash(filepath.Clean(pat))
+	return rel, fs.ValidPath(rel)
+}
+
+// followInclude resolves each Include pattern inside ~/.ssh and reads the
+// files it matches.
+func (im *importer) followInclude(file, line, depth int, patterns []string) {
+	report := func(reason string) { im.report(file, line, reason) }
+	for _, pat := range patterns {
+		rel, ok := im.relativePattern(pat)
+		if !ok {
+			report(ReasonIncludeOutside)
+			continue
+		}
+		matches, err := fs.Glob(im.root.FS(), rel)
 		if err != nil {
-			im.p.file = file
-			im.p.issue(line, ReasonUnreadable)
+			report(ReasonUnreadable)
 			continue
 		}
 		sort.Strings(matches)
@@ -116,47 +144,51 @@ func (im *importer) followInclude(file, line, depth int, patterns []string) {
 	}
 }
 
-func (im *importer) includeOne(file, line, depth int, path string) {
-	report := func(reason string) {
-		saved := im.p.file
-		im.p.file = file
-		im.p.issue(line, reason)
-		im.p.file = saved
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || !within(im.sshDir, real) {
-		report(ReasonIncludeOutside)
-		return
-	}
+func (im *importer) report(file, line int, reason string) {
+	saved := im.p.file
+	im.p.file = file
+	im.p.issue(line, reason)
+	im.p.file = saved
+}
+
+func (im *importer) includeOne(file, line, depth int, rel string) {
 	if depth+1 > MaxIncludeDepth {
-		report(ReasonIncludeDepth)
-		return
-	}
-	if im.stack[real] {
-		report(ReasonIncludeLoop)
+		im.report(file, line, ReasonIncludeDepth)
 		return
 	}
 	if im.files >= MaxIncludeFiles {
-		report(ReasonIncludeFileLimit)
+		im.report(file, line, ReasonIncludeFileLimit)
 		return
 	}
 	im.files++
-	data, reason := im.readFile(real)
+	data, info, reason := im.readFile(rel)
 	if reason != "" {
-		report(reason)
+		im.report(file, line, reason)
 		return
 	}
-	im.stack[real] = true
+	for _, seen := range im.stack {
+		if os.SameFile(seen, info) {
+			im.report(file, line, ReasonIncludeLoop)
+			return
+		}
+	}
+	im.stack = append(im.stack, info)
 	saved := im.p.file
 	im.p.file = im.files - 1
 	im.p.parseFile(data, depth+1)
 	im.p.file = saved
-	delete(im.stack, real)
+	im.stack = im.stack[:len(im.stack)-1]
 }
 
-func closeFile(f *os.File) {
-	// Only the fact: the error text would carry a path.
+// The close helpers log only the fact: an error text would carry a path.
+func (im *importer) closeFile(f *os.File) {
 	if err := f.Close(); err != nil {
-		slog.Warn("close ssh config file failed")
+		im.log.Warn("close ssh config file failed")
+	}
+}
+
+func (im *importer) closeRoot() {
+	if err := im.root.Close(); err != nil {
+		im.log.Warn("close ssh directory failed")
 	}
 }

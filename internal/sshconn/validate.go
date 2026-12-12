@@ -92,10 +92,8 @@ func ValidateKeyPath(p string) error {
 	if p == "" || len(p) > MaxKeyPathBytes || !utf8.ValidString(p) {
 		return invalid("key path must be valid UTF-8 of at most 4096 bytes")
 	}
-	for _, r := range p {
-		if unicode.IsControl(r) {
-			return invalid("key path must not contain control characters")
-		}
+	if hasControlOrFormat(p) {
+		return invalid("key path must not contain control or format characters")
 	}
 	if !strings.HasPrefix(p, "~/") && !filepath.IsAbs(p) {
 		return invalid("key path must be absolute or start with ~/")
@@ -114,10 +112,8 @@ func ValidateScope(s Scope) error {
 		if s.WorkspaceID == "" || len(s.WorkspaceID) > MaxScopeIDBytes || !utf8.ValidString(s.WorkspaceID) {
 			return invalid("a workspace configuration needs a workspace id of at most 128 bytes")
 		}
-		for _, r := range s.WorkspaceID {
-			if unicode.IsControl(r) {
-				return invalid("workspace id must not contain control characters")
-			}
+		if hasControlOrFormat(s.WorkspaceID) {
+			return invalid("workspace id must not contain control or format characters")
 		}
 	default:
 		return invalid("scope must be global or workspace")
@@ -166,4 +162,15 @@ func validateIdentity(c *Config) error {
 		return err
 	}
 	return ValidateUser(c.User)
+}
+
+// hasControlOrFormat reports a control character or a format character such
+// as a bidi override.
+func hasControlOrFormat(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return true
+		}
+	}
+	return false
 }

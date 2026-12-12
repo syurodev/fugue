@@ -208,7 +208,7 @@ func (s sshTree) write(t *testing.T, rel, text string) {
 
 func (s sshTree) importAll(t *testing.T) ImportResult {
 	t.Helper()
-	res, err := ImportConfig(t.Context(), s.home, testUser)
+	res, err := ImportConfig(t.Context(), testLogger(), s.home, testUser)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,10 +251,14 @@ func TestSSHE04IncludeFollowsOnlyFilesUnderSSHDir(t *testing.T) {
 	}
 	tree.write(t, "conf.d/a.conf", "Host from-glob\n")
 	tree.write(t, "extra", "Host from-relative\n")
+	// A file that exists next to ~/.ssh: "../sibling" must still be refused.
+	if err := os.WriteFile(filepath.Join(tree.home, "sibling"), []byte("Host sibling\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(filepath.Join(outside, "leak"), filepath.Join(tree.dir, "sneaky")); err != nil {
 		t.Fatal(err)
 	}
-	tree.write(t, "config", "Include extra conf.d/*.conf\nInclude "+filepath.Join(outside, "leak")+"\nInclude sneaky\nInclude ../../../../etc/hostname\nHost main\n")
+	tree.write(t, "config", "Include extra conf.d/*.conf\nInclude "+filepath.Join(outside, "leak")+"\nInclude sneaky\nInclude ../sibling\nHost main\n")
 	res := tree.importAll(t)
 	got := aliasesOf(res)
 	if !reflect.DeepEqual(got, []string{"from-relative", "from-glob", "main"}) {
@@ -330,7 +334,7 @@ func TestSSHE04RefusalsNeverEchoFileContent(t *testing.T) {
 	} {
 		tree := newSSHTree(t)
 		tree.write(t, "config", tc.text)
-		_, err := ImportConfig(t.Context(), tree.home, testUser)
+		_, err := ImportConfig(t.Context(), testLogger(), tree.home, testUser)
 		wantCode(t, err, errcode.SSHImportInvalid)
 		if err.Error() == "" || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), sentinel) || strings.Contains(err.Error(), tree.home) {
 			t.Fatalf("%s: error = %q, want only %q", tc.name, err, tc.want)
@@ -341,14 +345,14 @@ func TestSSHE04RefusalsNeverEchoFileContent(t *testing.T) {
 func TestSSHE04MissingFilesImportNothing(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	if res, err := ImportConfig(t.Context(), home, testUser); err != nil || len(res.Candidates) != 0 {
+	if res, err := ImportConfig(t.Context(), testLogger(), home, testUser); err != nil || len(res.Candidates) != 0 {
 		t.Fatalf("no ~/.ssh: %+v, %v", res, err)
 	}
 	tree := newSSHTree(t)
-	if res, err := ImportConfig(t.Context(), tree.home, testUser); err != nil || len(res.Candidates) != 0 {
+	if res, err := ImportConfig(t.Context(), testLogger(), tree.home, testUser); err != nil || len(res.Candidates) != 0 {
 		t.Fatalf("no config: %+v, %v", res, err)
 	}
-	_, err := ImportConfig(t.Context(), "", testUser)
+	_, err := ImportConfig(t.Context(), testLogger(), "", testUser)
 	wantCode(t, err, errcode.Unavailable)
 }
 

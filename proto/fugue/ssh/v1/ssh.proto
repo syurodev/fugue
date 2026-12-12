@@ -80,7 +80,7 @@ message SaveRequest {
   SshConfig config = 1;
   // secret is the optional key passphrase or SSH password. Write-only: it is
   // handled by save_mode and never returned.
-  bytes secret = 2;
+  bytes secret = 2 [debug_redact = true];
   // clear_secret removes a stored secret without changing save_mode.
   bool clear_secret = 3;
 }
@@ -107,7 +107,11 @@ message SshConfigUser {
 
 message DeleteResponse {
   bool deleted = 1;
+  // users are the users the caller may see.
   repeated SshConfigUser users = 2;
+  // hidden_users counts users in other workspaces; they are never named but
+  // still require confirm.
+  uint32 hidden_users = 3;
 }
 
 message DuplicateRequest {

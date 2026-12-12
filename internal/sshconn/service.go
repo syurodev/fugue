@@ -24,8 +24,16 @@ type SecretPort interface {
 
 // UsageSource lists what uses a configuration besides other configurations,
 // for example Database connections. It may be nil.
+//
+// ConfigUsers is called under the service's mutex and before any transaction
+// is open, so an implementation may query the same *sql.DB. It must never be
+// called, or call back into the service, from inside a transaction: the host
+// database serves one at a time and the call would deadlock.
+//
+// workspaceID is the caller's workspace. The source returns the users the
+// caller may see and the number of others, which are never named.
 type UsageSource interface {
-	ConfigUsers(ctx context.Context, configID string) ([]User, error)
+	ConfigUsers(ctx context.Context, configID, workspaceID string) (visible []User, hidden int, err error)
 }
 
 // Options are the dependencies of a Service.
@@ -116,15 +124,17 @@ func (s *Service) dropMemory(id string) {
 	delete(s.memory, id)
 }
 
-// setMemory keeps a copy of value for id. If the vault locked meanwhile the
-// copy is dropped again, so no secret outlives a lock.
-func (s *Service) setMemory(id string, value []byte) {
+// setMemory keeps a copy of value for id. If the vault changed state since snap
+// was taken the copy is dropped again, so no secret outlives a lock.
+func (s *Service) setMemory(id string, value []byte, snap vault.Snapshot) {
 	s.memMu.Lock()
 	clear(s.memory[id])
 	s.memory[id] = append([]byte(nil), value...)
 	s.memMu.Unlock()
-	if s.vault.Snapshot().State != vault.StateUnlocked {
-		s.clearMemory()
+	// A lock and unlock since the save began changes the snapshot too, and
+	// that must drop the secret: the lock guard ran before it was stored.
+	if s.vault.Snapshot() != snap {
+		s.dropMemory(id)
 	}
 }
 
@@ -143,11 +153,14 @@ func (s *Service) hasSecret(c *Config, b *body) bool {
 	return false
 }
 
-func (s *Service) requireUnlocked() error {
-	if s.vault.Snapshot().State != vault.StateUnlocked {
-		return errcode.New(errcode.FailedPrecondition, "vault is locked")
+// requireUnlocked fails closed while the vault is locked and returns the
+// snapshot it saw, for checks that the vault stayed as it was.
+func (s *Service) requireUnlocked() (vault.Snapshot, error) {
+	snap := s.vault.Snapshot()
+	if snap.State != vault.StateUnlocked {
+		return snap, errcode.New(errcode.FailedPrecondition, "vault is locked")
 	}
-	return nil
+	return snap, nil
 }
 
 // List returns the global configurations and, when workspaceID is set, that
@@ -160,7 +173,7 @@ func (s *Service) List(ctx context.Context, workspaceID string) (Listing, error)
 	if err != nil {
 		return Listing{}, errcode.Wrap(errcode.Internal, "list ssh configurations", err)
 	}
-	defer closeRows(ctx, rows)
+	defer s.closeRows(ctx, rows)
 	locked := s.vault.Snapshot().State != vault.StateUnlocked
 	out := Listing{Configs: []Config{}, DetailsWithheld: locked}
 	for rows.Next() {
@@ -187,7 +200,7 @@ func (s *Service) List(ctx context.Context, workspaceID string) (Listing, error)
 // Get returns one configuration. A workspace configuration of another
 // workspace is reported as not found.
 func (s *Service) Get(ctx context.Context, id, workspaceID string) (Config, error) {
-	if err := s.requireUnlocked(); err != nil {
+	if _, err := s.requireUnlocked(); err != nil {
 		return Config{}, err
 	}
 	r, err := loadVisible(ctx, s.db, id, workspaceID)
@@ -243,7 +256,8 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Config, error) {
 	if err := normalize(&c); err != nil {
 		return Config{}, err
 	}
-	if err := s.requireUnlocked(); err != nil {
+	snap, err := s.requireUnlocked()
+	if err != nil {
 		return Config{}, err
 	}
 	s.mu.Lock()
@@ -269,10 +283,10 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Config, error) {
 		SaveMode: c.SaveMode, TrustedHostKeys: prev.TrustedHostKeys,
 	}
 	if commitErr := s.commitSave(ctx, isNew, &c, &b); commitErr != nil {
-		s.discardStored(ctx, isNew, &plan)
+		s.discardStored(ctx, &plan, prev.SecretRef)
 		return Config{}, commitErr
 	}
-	s.applyPlan(ctx, c.ID, &plan)
+	s.applyPlan(ctx, c.ID, &plan, snap)
 	c.TrustedHostKeys = prev.TrustedHostKeys
 	c.HasSecret = s.hasSecret(&c, &b)
 	return c, nil
@@ -285,7 +299,7 @@ func (s *Service) prepareSave(ctx context.Context, c *Config, isNew bool, in *Sa
 	if err != nil {
 		return body{}, secretPlan{}, errcode.Wrap(errcode.Internal, "begin save ssh configuration", err)
 	}
-	defer rollback(ctx, tx)
+	defer s.rollback(ctx, tx)
 	var prev body
 	if isNew {
 		err = s.prepareNew(ctx, tx, c)
@@ -312,7 +326,7 @@ func (s *Service) commitSave(ctx context.Context, isNew bool, c *Config, b *body
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "begin write ssh configuration", err)
 	}
-	defer rollback(ctx, tx)
+	defer s.rollback(ctx, tx)
 	if err := s.write(ctx, tx, isNew, c, b); err != nil {
 		return err
 	}
@@ -365,20 +379,21 @@ func (s *Service) prepareUpdate(ctx context.Context, tx *sql.Tx, c *Config) (bod
 	return prev, nil
 }
 
-// discardStored removes a secret written for a save that did not commit. An
-// update only rewrote the secret of its own name, which stays referenced.
-func (s *Service) discardStored(ctx context.Context, isNew bool, plan *secretPlan) {
-	if isNew && len(plan.put) > 0 && plan.ref != "" {
+// discardStored removes a secret record written for a save that did not
+// commit. A record the configuration already referenced (same name, rewritten
+// in place) stays.
+func (s *Service) discardStored(ctx context.Context, plan *secretPlan, prevRef string) {
+	if len(plan.put) > 0 && plan.ref != "" && plan.ref != prevRef {
 		s.deleteSecret(ctx, plan.ref)
 	}
 }
 
-func (s *Service) applyPlan(ctx context.Context, id string, plan *secretPlan) {
+func (s *Service) applyPlan(ctx context.Context, id string, plan *secretPlan, snap vault.Snapshot) {
 	if plan.dropMemory {
 		s.dropMemory(id)
 	}
 	if len(plan.memory) > 0 {
-		s.setMemory(id, plan.memory)
+		s.setMemory(id, plan.memory, snap)
 	}
 	if plan.deleteRef != "" {
 		s.deleteSecret(ctx, plan.deleteRef)
@@ -391,68 +406,8 @@ func (s *Service) deleteSecret(ctx context.Context, secretID string) {
 	}
 }
 
-// collectUsers lists what uses a configuration: the configurations that name
-// it as their jump, then whatever the usage source reports.
-func (s *Service) collectUsers(ctx context.Context, q queryer, id string) ([]User, error) {
-	users, err := jumpReferrers(ctx, q, id)
-	if err != nil || s.usage == nil {
-		return users, err
-	}
-	more, usageErr := s.usage.ConfigUsers(ctx, id)
-	if usageErr != nil {
-		return nil, errcode.Wrap(errcode.CodeOf(usageErr), "list ssh configuration users", usageErr)
-	}
-	return append(users, more...), nil
-}
-
-// Delete removes a configuration. When it has users and confirm is false it
-// is kept and the users are returned. A confirmed delete clears the jump of
-// the configurations that named it.
-func (s *Service) Delete(ctx context.Context, id, workspaceID string, confirm bool) (DeleteResult, error) {
-	if err := s.requireUnlocked(); err != nil {
-		return DeleteResult{}, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return DeleteResult{}, errcode.Wrap(errcode.Internal, "begin delete ssh configuration", err)
-	}
-	defer rollback(ctx, tx)
-	r, err := loadVisible(ctx, tx, id, workspaceID)
-	if err != nil {
-		return DeleteResult{}, err
-	}
-	_, b, err := s.open(&r)
-	if err != nil {
-		return DeleteResult{}, err
-	}
-	users, err := s.collectUsers(ctx, tx, id)
-	if err != nil {
-		return DeleteResult{}, err
-	}
-	if len(users) > 0 && !confirm {
-		return DeleteResult{Deleted: false, Users: users}, nil
-	}
-	now := s.clk.Now().UnixMilli()
-	if _, err := tx.ExecContext(ctx, `UPDATE ssh_configs SET proxy_jump_id = '', updated_at = ? WHERE proxy_jump_id = ?`, now, id); err != nil {
-		return DeleteResult{}, errcode.Wrap(errcode.Internal, "clear ssh jump references", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM ssh_configs WHERE config_id = ?`, id); err != nil {
-		return DeleteResult{}, errcode.Wrap(errcode.Internal, "delete ssh configuration", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return DeleteResult{}, errcode.Wrap(errcode.Internal, "commit delete ssh configuration", err)
-	}
-	s.dropMemory(id)
-	if b.SecretRef != "" {
-		s.deleteSecret(ctx, b.SecretRef)
-	}
-	return DeleteResult{Deleted: true, Users: users}, nil
-}
-
 // ImportCandidates reads ~/.ssh/config, read-only, and lists its hosts as
 // candidates (ssh.mdx §6). It saves nothing and never runs anything.
 func (s *Service) ImportCandidates(ctx context.Context) (ImportResult, error) {
-	return ImportConfig(ctx, s.home, s.user)
+	return ImportConfig(ctx, s.log, s.home, s.user)
 }

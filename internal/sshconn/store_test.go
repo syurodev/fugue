@@ -134,12 +134,11 @@ func TestSSHNameIsUniqueWithinScope(t *testing.T) {
 func TestSSHE03DeleteInUseReturnsUsersAndNeedsConfirm(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.opts.Usage = fakeUsage{users: map[string][]User{}}
 	jump := f.save(newKey("jump"))
 	inner := keyConfig("inner")
 	inner.ProxyJumpID = jump.ID
 	innerSaved := f.save(&inner)
-	f.opts.Usage = fakeUsage{users: map[string][]User{jump.ID: {{Kind: "database_connection", ID: "db-1", Name: "prod-db"}}}}
+	f.opts.Usage = fakeUsage{db: f.db, users: map[string][]User{jump.ID: {{Kind: "database_connection", ID: "db-1", Name: "prod-db"}}}}
 	f.svc = f.build()
 
 	res, err := f.svc.Delete(t.Context(), jump.ID, "", false)

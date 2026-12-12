@@ -12,7 +12,7 @@ import (
 // no trusted host keys: neither follows a copy. An empty name derives a free
 // "<name> (copy)".
 func (s *Service) Duplicate(ctx context.Context, id, workspaceID, name string) (Config, error) {
-	if err := s.requireUnlocked(); err != nil {
+	if _, err := s.requireUnlocked(); err != nil {
 		return Config{}, err
 	}
 	if name != "" {
@@ -26,7 +26,7 @@ func (s *Service) Duplicate(ctx context.Context, id, workspaceID, name string) (
 	if err != nil {
 		return Config{}, errcode.Wrap(errcode.Internal, "begin duplicate ssh configuration", err)
 	}
-	defer rollback(ctx, tx)
+	defer s.rollback(ctx, tx)
 	r, err := loadVisible(ctx, tx, id, workspaceID)
 	if err != nil {
 		return Config{}, err

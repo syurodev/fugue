@@ -40,6 +40,8 @@ func TestSSHE02SaveRefusesInvalidValues(t *testing.T) {
 		{"key path relative", func(c *Config) { c.KeyPath = "id_rsa" }},
 		{"key path empty for key auth", func(c *Config) { c.KeyPath = "" }},
 		{"key path NUL", func(c *Config) { c.KeyPath = "/a\x00b" }},
+		{"key path bidi", func(c *Config) { c.KeyPath = "/a" + string(rune(0x202e)) + "b" }},
+		{"workspace id bidi", func(c *Config) { c.Scope = Scope{Kind: ScopeWorkspace, WorkspaceID: "w" + string(rune(0x202e))} }},
 		{"auth unknown", func(c *Config) { c.Auth = "TELEPATHY" }},
 		{"save mode unknown", func(c *Config) { c.SaveMode = "SOMETIMES" }},
 		{"scope unknown", func(c *Config) { c.Scope = Scope{Kind: "planet"} }},
