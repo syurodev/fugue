@@ -178,6 +178,174 @@ func (SshScopeKind) EnumDescriptor() ([]byte, []int) {
 	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{2}
 }
 
+// SshStep is one stage of a connection attempt, in the order Test reports them
+// (ssh.mdx §8). SSH_STEP_JUMP is the channel through the bastion to the target.
+type SshStep int32
+
+const (
+	SshStep_SSH_STEP_UNSPECIFIED SshStep = 0
+	SshStep_SSH_STEP_DNS         SshStep = 1
+	SshStep_SSH_STEP_TCP         SshStep = 2
+	SshStep_SSH_STEP_HANDSHAKE   SshStep = 3
+	SshStep_SSH_STEP_HOST_KEY    SshStep = 4
+	SshStep_SSH_STEP_AUTH        SshStep = 5
+	SshStep_SSH_STEP_JUMP        SshStep = 6
+	SshStep_SSH_STEP_CHANNEL     SshStep = 7
+)
+
+// Enum value maps for SshStep.
+var (
+	SshStep_name = map[int32]string{
+		0: "SSH_STEP_UNSPECIFIED",
+		1: "SSH_STEP_DNS",
+		2: "SSH_STEP_TCP",
+		3: "SSH_STEP_HANDSHAKE",
+		4: "SSH_STEP_HOST_KEY",
+		5: "SSH_STEP_AUTH",
+		6: "SSH_STEP_JUMP",
+		7: "SSH_STEP_CHANNEL",
+	}
+	SshStep_value = map[string]int32{
+		"SSH_STEP_UNSPECIFIED": 0,
+		"SSH_STEP_DNS":         1,
+		"SSH_STEP_TCP":         2,
+		"SSH_STEP_HANDSHAKE":   3,
+		"SSH_STEP_HOST_KEY":    4,
+		"SSH_STEP_AUTH":        5,
+		"SSH_STEP_JUMP":        6,
+		"SSH_STEP_CHANNEL":     7,
+	}
+)
+
+func (x SshStep) Enum() *SshStep {
+	p := new(SshStep)
+	*p = x
+	return p
+}
+
+func (x SshStep) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SshStep) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_ssh_v1_ssh_proto_enumTypes[3].Descriptor()
+}
+
+func (SshStep) Type() protoreflect.EnumType {
+	return &file_fugue_ssh_v1_ssh_proto_enumTypes[3]
+}
+
+func (x SshStep) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SshStep.Descriptor instead.
+func (SshStep) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{3}
+}
+
+// SshHop says which server of a ProxyJump chain a step ran against.
+type SshHop int32
+
+const (
+	SshHop_SSH_HOP_UNSPECIFIED SshHop = 0
+	SshHop_SSH_HOP_TARGET      SshHop = 1
+	SshHop_SSH_HOP_JUMP        SshHop = 2
+)
+
+// Enum value maps for SshHop.
+var (
+	SshHop_name = map[int32]string{
+		0: "SSH_HOP_UNSPECIFIED",
+		1: "SSH_HOP_TARGET",
+		2: "SSH_HOP_JUMP",
+	}
+	SshHop_value = map[string]int32{
+		"SSH_HOP_UNSPECIFIED": 0,
+		"SSH_HOP_TARGET":      1,
+		"SSH_HOP_JUMP":        2,
+	}
+)
+
+func (x SshHop) Enum() *SshHop {
+	p := new(SshHop)
+	*p = x
+	return p
+}
+
+func (x SshHop) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SshHop) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_ssh_v1_ssh_proto_enumTypes[4].Descriptor()
+}
+
+func (SshHop) Type() protoreflect.EnumType {
+	return &file_fugue_ssh_v1_ssh_proto_enumTypes[4]
+}
+
+func (x SshHop) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SshHop.Descriptor instead.
+func (SshHop) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{4}
+}
+
+type SshStepStatus int32
+
+const (
+	SshStepStatus_SSH_STEP_STATUS_UNSPECIFIED SshStepStatus = 0
+	SshStepStatus_SSH_STEP_STATUS_RUNNING     SshStepStatus = 1
+	SshStepStatus_SSH_STEP_STATUS_OK          SshStepStatus = 2
+	SshStepStatus_SSH_STEP_STATUS_FAILED      SshStepStatus = 3
+)
+
+// Enum value maps for SshStepStatus.
+var (
+	SshStepStatus_name = map[int32]string{
+		0: "SSH_STEP_STATUS_UNSPECIFIED",
+		1: "SSH_STEP_STATUS_RUNNING",
+		2: "SSH_STEP_STATUS_OK",
+		3: "SSH_STEP_STATUS_FAILED",
+	}
+	SshStepStatus_value = map[string]int32{
+		"SSH_STEP_STATUS_UNSPECIFIED": 0,
+		"SSH_STEP_STATUS_RUNNING":     1,
+		"SSH_STEP_STATUS_OK":          2,
+		"SSH_STEP_STATUS_FAILED":      3,
+	}
+)
+
+func (x SshStepStatus) Enum() *SshStepStatus {
+	p := new(SshStepStatus)
+	*p = x
+	return p
+}
+
+func (x SshStepStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SshStepStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_ssh_v1_ssh_proto_enumTypes[5].Descriptor()
+}
+
+func (SshStepStatus) Type() protoreflect.EnumType {
+	return &file_fugue_ssh_v1_ssh_proto_enumTypes[5]
+}
+
+func (x SshStepStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SshStepStatus.Descriptor instead.
+func (SshStepStatus) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{5}
+}
+
 // SshConfig is one reusable SSH configuration (ssh.mdx §3). It never carries a
 // passphrase, a password or key file content: has_secret is the only thing a
 // response says about a secret. While the vault is locked List returns only
@@ -1179,6 +1347,502 @@ func (x *ImportCandidatesResponse) GetIssues() []*SshImportIssue {
 	return nil
 }
 
+type TestRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestRequest) Reset() {
+	*x = TestRequest{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestRequest) ProtoMessage() {}
+
+func (x *TestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestRequest.ProtoReflect.Descriptor instead.
+func (*TestRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *TestRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TestRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+// SshTestStep is the progress of one step. It carries a code and, for the host
+// key step, SHA256 fingerprints; never a host name, a path or text the server
+// sent.
+type SshTestStep struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Step   SshStep                `protobuf:"varint,1,opt,name=step,proto3,enum=fugue.ssh.v1.SshStep" json:"step,omitempty"`
+	Hop    SshHop                 `protobuf:"varint,2,opt,name=hop,proto3,enum=fugue.ssh.v1.SshHop" json:"hop,omitempty"`
+	Status SshStepStatus          `protobuf:"varint,3,opt,name=status,proto3,enum=fugue.ssh.v1.SshStepStatus" json:"status,omitempty"`
+	// error_code is the stable code of a failed step, for example
+	// ssh.host_key_unknown, ssh.host_key_changed or ssh.passphrase_required.
+	ErrorCode string `protobuf:"bytes,4,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	// fingerprint is the SHA256 fingerprint the server presented
+	// (host_key_unknown, host_key_changed, host_key_revoked).
+	Fingerprint string `protobuf:"bytes,5,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// known_fingerprints are the fingerprints on file for the host
+	// (host_key_changed).
+	KnownFingerprints []string `protobuf:"bytes,6,rep,name=known_fingerprints,json=knownFingerprints,proto3" json:"known_fingerprints,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SshTestStep) Reset() {
+	*x = SshTestStep{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SshTestStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SshTestStep) ProtoMessage() {}
+
+func (x *SshTestStep) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SshTestStep.ProtoReflect.Descriptor instead.
+func (*SshTestStep) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SshTestStep) GetStep() SshStep {
+	if x != nil {
+		return x.Step
+	}
+	return SshStep_SSH_STEP_UNSPECIFIED
+}
+
+func (x *SshTestStep) GetHop() SshHop {
+	if x != nil {
+		return x.Hop
+	}
+	return SshHop_SSH_HOP_UNSPECIFIED
+}
+
+func (x *SshTestStep) GetStatus() SshStepStatus {
+	if x != nil {
+		return x.Status
+	}
+	return SshStepStatus_SSH_STEP_STATUS_UNSPECIFIED
+}
+
+func (x *SshTestStep) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+func (x *SshTestStep) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+func (x *SshTestStep) GetKnownFingerprints() []string {
+	if x != nil {
+		return x.KnownFingerprints
+	}
+	return nil
+}
+
+// SshTestResult closes the stream of Test.
+type SshTestResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Ok    bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	// failed is the step that failed; unset when ok.
+	Failed *SshTestStep `protobuf:"bytes,2,opt,name=failed,proto3" json:"failed,omitempty"`
+	// warnings are codes such as key_file_mode_wider_than_0600 and
+	// host_key_algorithm_sha1_only.
+	Warnings      []string `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SshTestResult) Reset() {
+	*x = SshTestResult{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SshTestResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SshTestResult) ProtoMessage() {}
+
+func (x *SshTestResult) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SshTestResult.ProtoReflect.Descriptor instead.
+func (*SshTestResult) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SshTestResult) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *SshTestResult) GetFailed() *SshTestStep {
+	if x != nil {
+		return x.Failed
+	}
+	return nil
+}
+
+func (x *SshTestResult) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type TestResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*TestResponse_Step
+	//	*TestResponse_Result
+	Event         isTestResponse_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestResponse) Reset() {
+	*x = TestResponse{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestResponse) ProtoMessage() {}
+
+func (x *TestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestResponse.ProtoReflect.Descriptor instead.
+func (*TestResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *TestResponse) GetEvent() isTestResponse_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *TestResponse) GetStep() *SshTestStep {
+	if x != nil {
+		if x, ok := x.Event.(*TestResponse_Step); ok {
+			return x.Step
+		}
+	}
+	return nil
+}
+
+func (x *TestResponse) GetResult() *SshTestResult {
+	if x != nil {
+		if x, ok := x.Event.(*TestResponse_Result); ok {
+			return x.Result
+		}
+	}
+	return nil
+}
+
+type isTestResponse_Event interface {
+	isTestResponse_Event()
+}
+
+type TestResponse_Step struct {
+	Step *SshTestStep `protobuf:"bytes,1,opt,name=step,proto3,oneof"`
+}
+
+type TestResponse_Result struct {
+	Result *SshTestResult `protobuf:"bytes,2,opt,name=result,proto3,oneof"`
+}
+
+func (*TestResponse_Step) isTestResponse_Event() {}
+
+func (*TestResponse_Result) isTestResponse_Event() {}
+
+type TrustHostKeyRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// fingerprint is a SHA256 host key fingerprint such as SHA256:abc... It is
+	// stored in the configuration; known_hosts is never written (SSH-05).
+	Fingerprint   string `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrustHostKeyRequest) Reset() {
+	*x = TrustHostKeyRequest{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrustHostKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrustHostKeyRequest) ProtoMessage() {}
+
+func (x *TrustHostKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrustHostKeyRequest.ProtoReflect.Descriptor instead.
+func (*TrustHostKeyRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *TrustHostKeyRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TrustHostKeyRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *TrustHostKeyRequest) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+type TrustHostKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Config        *SshConfig             `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrustHostKeyResponse) Reset() {
+	*x = TrustHostKeyResponse{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrustHostKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrustHostKeyResponse) ProtoMessage() {}
+
+func (x *TrustHostKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrustHostKeyResponse.ProtoReflect.Descriptor instead.
+func (*TrustHostKeyResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *TrustHostKeyResponse) GetConfig() *SshConfig {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
+type ProvideSecretRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// secret is the passphrase or password of a save_mode NEVER configuration
+	// for the next connection attempt. Write-only; the host keeps it in memory
+	// for two minutes at most.
+	Secret        []byte `protobuf:"bytes,3,opt,name=secret,proto3" json:"secret,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvideSecretRequest) Reset() {
+	*x = ProvideSecretRequest{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvideSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvideSecretRequest) ProtoMessage() {}
+
+func (x *ProvideSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvideSecretRequest.ProtoReflect.Descriptor instead.
+func (*ProvideSecretRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ProvideSecretRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProvideSecretRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ProvideSecretRequest) GetSecret() []byte {
+	if x != nil {
+		return x.Secret
+	}
+	return nil
+}
+
+type ProvideSecretResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvideSecretResponse) Reset() {
+	*x = ProvideSecretResponse{}
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvideSecretResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvideSecretResponse) ProtoMessage() {}
+
+func (x *ProvideSecretResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_ssh_v1_ssh_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvideSecretResponse.ProtoReflect.Descriptor instead.
+func (*ProvideSecretResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_ssh_v1_ssh_proto_rawDescGZIP(), []int{23}
+}
+
 var File_fugue_ssh_v1_ssh_proto protoreflect.FileDescriptor
 
 const file_fugue_ssh_v1_ssh_proto_rawDesc = "" +
@@ -1257,7 +1921,37 @@ const file_fugue_ssh_v1_ssh_proto_rawDesc = "" +
 	"\n" +
 	"candidates\x18\x01 \x03(\v2 .fugue.ssh.v1.SshImportCandidateR\n" +
 	"candidates\x124\n" +
-	"\x06issues\x18\x02 \x03(\v2\x1c.fugue.ssh.v1.SshImportIssueR\x06issues*e\n" +
+	"\x06issues\x18\x02 \x03(\v2\x1c.fugue.ssh.v1.SshImportIssueR\x06issues\"@\n" +
+	"\vTestRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"\x85\x02\n" +
+	"\vSshTestStep\x12)\n" +
+	"\x04step\x18\x01 \x01(\x0e2\x15.fugue.ssh.v1.SshStepR\x04step\x12&\n" +
+	"\x03hop\x18\x02 \x01(\x0e2\x14.fugue.ssh.v1.SshHopR\x03hop\x123\n" +
+	"\x06status\x18\x03 \x01(\x0e2\x1b.fugue.ssh.v1.SshStepStatusR\x06status\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x04 \x01(\tR\terrorCode\x12 \n" +
+	"\vfingerprint\x18\x05 \x01(\tR\vfingerprint\x12-\n" +
+	"\x12known_fingerprints\x18\x06 \x03(\tR\x11knownFingerprints\"n\n" +
+	"\rSshTestResult\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x121\n" +
+	"\x06failed\x18\x02 \x01(\v2\x19.fugue.ssh.v1.SshTestStepR\x06failed\x12\x1a\n" +
+	"\bwarnings\x18\x03 \x03(\tR\bwarnings\"\x7f\n" +
+	"\fTestResponse\x12/\n" +
+	"\x04step\x18\x01 \x01(\v2\x19.fugue.ssh.v1.SshTestStepH\x00R\x04step\x125\n" +
+	"\x06result\x18\x02 \x01(\v2\x1b.fugue.ssh.v1.SshTestResultH\x00R\x06resultB\a\n" +
+	"\x05event\"j\n" +
+	"\x13TrustHostKeyRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\"G\n" +
+	"\x14TrustHostKeyResponse\x12/\n" +
+	"\x06config\x18\x01 \x01(\v2\x17.fugue.ssh.v1.SshConfigR\x06config\"f\n" +
+	"\x14ProvideSecretRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1b\n" +
+	"\x06secret\x18\x03 \x01(\fB\x03\x80\x01\x01R\x06secret\"\x17\n" +
+	"\x15ProvideSecretResponse*e\n" +
 	"\aSshAuth\x12\x18\n" +
 	"\x14SSH_AUTH_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SSH_AUTH_KEY_FILE\x10\x01\x12\x12\n" +
@@ -1271,14 +1965,35 @@ const file_fugue_ssh_v1_ssh_proto_rawDesc = "" +
 	"\fSshScopeKind\x12\x1e\n" +
 	"\x1aSSH_SCOPE_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SSH_SCOPE_KIND_GLOBAL\x10\x01\x12\x1c\n" +
-	"\x18SSH_SCOPE_KIND_WORKSPACE\x10\x022\xc2\x03\n" +
+	"\x18SSH_SCOPE_KIND_WORKSPACE\x10\x02*\xb2\x01\n" +
+	"\aSshStep\x12\x18\n" +
+	"\x14SSH_STEP_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fSSH_STEP_DNS\x10\x01\x12\x10\n" +
+	"\fSSH_STEP_TCP\x10\x02\x12\x16\n" +
+	"\x12SSH_STEP_HANDSHAKE\x10\x03\x12\x15\n" +
+	"\x11SSH_STEP_HOST_KEY\x10\x04\x12\x11\n" +
+	"\rSSH_STEP_AUTH\x10\x05\x12\x11\n" +
+	"\rSSH_STEP_JUMP\x10\x06\x12\x14\n" +
+	"\x10SSH_STEP_CHANNEL\x10\a*G\n" +
+	"\x06SshHop\x12\x17\n" +
+	"\x13SSH_HOP_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0eSSH_HOP_TARGET\x10\x01\x12\x10\n" +
+	"\fSSH_HOP_JUMP\x10\x02*\x81\x01\n" +
+	"\rSshStepStatus\x12\x1f\n" +
+	"\x1bSSH_STEP_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17SSH_STEP_STATUS_RUNNING\x10\x01\x12\x16\n" +
+	"\x12SSH_STEP_STATUS_OK\x10\x02\x12\x1a\n" +
+	"\x16SSH_STEP_STATUS_FAILED\x10\x032\xb4\x05\n" +
 	"\x10SshConfigService\x12=\n" +
 	"\x04List\x12\x19.fugue.ssh.v1.ListRequest\x1a\x1a.fugue.ssh.v1.ListResponse\x12:\n" +
 	"\x03Get\x12\x18.fugue.ssh.v1.GetRequest\x1a\x19.fugue.ssh.v1.GetResponse\x12=\n" +
 	"\x04Save\x12\x19.fugue.ssh.v1.SaveRequest\x1a\x1a.fugue.ssh.v1.SaveResponse\x12C\n" +
 	"\x06Delete\x12\x1b.fugue.ssh.v1.DeleteRequest\x1a\x1c.fugue.ssh.v1.DeleteResponse\x12L\n" +
 	"\tDuplicate\x12\x1e.fugue.ssh.v1.DuplicateRequest\x1a\x1f.fugue.ssh.v1.DuplicateResponse\x12a\n" +
-	"\x10ImportCandidates\x12%.fugue.ssh.v1.ImportCandidatesRequest\x1a&.fugue.ssh.v1.ImportCandidatesResponseB\xa3\x01\n" +
+	"\x10ImportCandidates\x12%.fugue.ssh.v1.ImportCandidatesRequest\x1a&.fugue.ssh.v1.ImportCandidatesResponse\x12?\n" +
+	"\x04Test\x12\x19.fugue.ssh.v1.TestRequest\x1a\x1a.fugue.ssh.v1.TestResponse0\x01\x12U\n" +
+	"\fTrustHostKey\x12!.fugue.ssh.v1.TrustHostKeyRequest\x1a\".fugue.ssh.v1.TrustHostKeyResponse\x12X\n" +
+	"\rProvideSecret\x12\".fugue.ssh.v1.ProvideSecretRequest\x1a#.fugue.ssh.v1.ProvideSecretResponseB\xa3\x01\n" +
 	"\x10com.fugue.ssh.v1B\bSshProtoP\x01Z3github.com/syurodev/fugue/pkg/pb/fugue/ssh/v1;sshv1\xa2\x02\x03FSX\xaa\x02\fFugue.Ssh.V1\xca\x02\fFugue\\Ssh\\V1\xe2\x02\x18Fugue\\Ssh\\V1\\GPBMetadata\xea\x02\x0eFugue::Ssh::V1b\x06proto3"
 
 var (
@@ -1293,61 +2008,85 @@ func file_fugue_ssh_v1_ssh_proto_rawDescGZIP() []byte {
 	return file_fugue_ssh_v1_ssh_proto_rawDescData
 }
 
-var file_fugue_ssh_v1_ssh_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_fugue_ssh_v1_ssh_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_fugue_ssh_v1_ssh_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_fugue_ssh_v1_ssh_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_fugue_ssh_v1_ssh_proto_goTypes = []any{
 	(SshAuth)(0),                     // 0: fugue.ssh.v1.SshAuth
 	(SshSaveMode)(0),                 // 1: fugue.ssh.v1.SshSaveMode
 	(SshScopeKind)(0),                // 2: fugue.ssh.v1.SshScopeKind
-	(*SshConfig)(nil),                // 3: fugue.ssh.v1.SshConfig
-	(*ListRequest)(nil),              // 4: fugue.ssh.v1.ListRequest
-	(*ListResponse)(nil),             // 5: fugue.ssh.v1.ListResponse
-	(*GetRequest)(nil),               // 6: fugue.ssh.v1.GetRequest
-	(*GetResponse)(nil),              // 7: fugue.ssh.v1.GetResponse
-	(*SaveRequest)(nil),              // 8: fugue.ssh.v1.SaveRequest
-	(*SaveResponse)(nil),             // 9: fugue.ssh.v1.SaveResponse
-	(*DeleteRequest)(nil),            // 10: fugue.ssh.v1.DeleteRequest
-	(*SshConfigUser)(nil),            // 11: fugue.ssh.v1.SshConfigUser
-	(*DeleteResponse)(nil),           // 12: fugue.ssh.v1.DeleteResponse
-	(*DuplicateRequest)(nil),         // 13: fugue.ssh.v1.DuplicateRequest
-	(*DuplicateResponse)(nil),        // 14: fugue.ssh.v1.DuplicateResponse
-	(*SshImportCandidate)(nil),       // 15: fugue.ssh.v1.SshImportCandidate
-	(*SshImportIssue)(nil),           // 16: fugue.ssh.v1.SshImportIssue
-	(*ImportCandidatesRequest)(nil),  // 17: fugue.ssh.v1.ImportCandidatesRequest
-	(*ImportCandidatesResponse)(nil), // 18: fugue.ssh.v1.ImportCandidatesResponse
-	(*timestamppb.Timestamp)(nil),    // 19: google.protobuf.Timestamp
+	(SshStep)(0),                     // 3: fugue.ssh.v1.SshStep
+	(SshHop)(0),                      // 4: fugue.ssh.v1.SshHop
+	(SshStepStatus)(0),               // 5: fugue.ssh.v1.SshStepStatus
+	(*SshConfig)(nil),                // 6: fugue.ssh.v1.SshConfig
+	(*ListRequest)(nil),              // 7: fugue.ssh.v1.ListRequest
+	(*ListResponse)(nil),             // 8: fugue.ssh.v1.ListResponse
+	(*GetRequest)(nil),               // 9: fugue.ssh.v1.GetRequest
+	(*GetResponse)(nil),              // 10: fugue.ssh.v1.GetResponse
+	(*SaveRequest)(nil),              // 11: fugue.ssh.v1.SaveRequest
+	(*SaveResponse)(nil),             // 12: fugue.ssh.v1.SaveResponse
+	(*DeleteRequest)(nil),            // 13: fugue.ssh.v1.DeleteRequest
+	(*SshConfigUser)(nil),            // 14: fugue.ssh.v1.SshConfigUser
+	(*DeleteResponse)(nil),           // 15: fugue.ssh.v1.DeleteResponse
+	(*DuplicateRequest)(nil),         // 16: fugue.ssh.v1.DuplicateRequest
+	(*DuplicateResponse)(nil),        // 17: fugue.ssh.v1.DuplicateResponse
+	(*SshImportCandidate)(nil),       // 18: fugue.ssh.v1.SshImportCandidate
+	(*SshImportIssue)(nil),           // 19: fugue.ssh.v1.SshImportIssue
+	(*ImportCandidatesRequest)(nil),  // 20: fugue.ssh.v1.ImportCandidatesRequest
+	(*ImportCandidatesResponse)(nil), // 21: fugue.ssh.v1.ImportCandidatesResponse
+	(*TestRequest)(nil),              // 22: fugue.ssh.v1.TestRequest
+	(*SshTestStep)(nil),              // 23: fugue.ssh.v1.SshTestStep
+	(*SshTestResult)(nil),            // 24: fugue.ssh.v1.SshTestResult
+	(*TestResponse)(nil),             // 25: fugue.ssh.v1.TestResponse
+	(*TrustHostKeyRequest)(nil),      // 26: fugue.ssh.v1.TrustHostKeyRequest
+	(*TrustHostKeyResponse)(nil),     // 27: fugue.ssh.v1.TrustHostKeyResponse
+	(*ProvideSecretRequest)(nil),     // 28: fugue.ssh.v1.ProvideSecretRequest
+	(*ProvideSecretResponse)(nil),    // 29: fugue.ssh.v1.ProvideSecretResponse
+	(*timestamppb.Timestamp)(nil),    // 30: google.protobuf.Timestamp
 }
 var file_fugue_ssh_v1_ssh_proto_depIdxs = []int32{
 	0,  // 0: fugue.ssh.v1.SshConfig.auth:type_name -> fugue.ssh.v1.SshAuth
 	1,  // 1: fugue.ssh.v1.SshConfig.save_mode:type_name -> fugue.ssh.v1.SshSaveMode
 	2,  // 2: fugue.ssh.v1.SshConfig.scope_kind:type_name -> fugue.ssh.v1.SshScopeKind
-	19, // 3: fugue.ssh.v1.SshConfig.created_at:type_name -> google.protobuf.Timestamp
-	19, // 4: fugue.ssh.v1.SshConfig.updated_at:type_name -> google.protobuf.Timestamp
-	3,  // 5: fugue.ssh.v1.ListResponse.configs:type_name -> fugue.ssh.v1.SshConfig
-	3,  // 6: fugue.ssh.v1.GetResponse.config:type_name -> fugue.ssh.v1.SshConfig
-	3,  // 7: fugue.ssh.v1.SaveRequest.config:type_name -> fugue.ssh.v1.SshConfig
-	3,  // 8: fugue.ssh.v1.SaveResponse.config:type_name -> fugue.ssh.v1.SshConfig
-	11, // 9: fugue.ssh.v1.DeleteResponse.users:type_name -> fugue.ssh.v1.SshConfigUser
-	3,  // 10: fugue.ssh.v1.DuplicateResponse.config:type_name -> fugue.ssh.v1.SshConfig
-	15, // 11: fugue.ssh.v1.ImportCandidatesResponse.candidates:type_name -> fugue.ssh.v1.SshImportCandidate
-	16, // 12: fugue.ssh.v1.ImportCandidatesResponse.issues:type_name -> fugue.ssh.v1.SshImportIssue
-	4,  // 13: fugue.ssh.v1.SshConfigService.List:input_type -> fugue.ssh.v1.ListRequest
-	6,  // 14: fugue.ssh.v1.SshConfigService.Get:input_type -> fugue.ssh.v1.GetRequest
-	8,  // 15: fugue.ssh.v1.SshConfigService.Save:input_type -> fugue.ssh.v1.SaveRequest
-	10, // 16: fugue.ssh.v1.SshConfigService.Delete:input_type -> fugue.ssh.v1.DeleteRequest
-	13, // 17: fugue.ssh.v1.SshConfigService.Duplicate:input_type -> fugue.ssh.v1.DuplicateRequest
-	17, // 18: fugue.ssh.v1.SshConfigService.ImportCandidates:input_type -> fugue.ssh.v1.ImportCandidatesRequest
-	5,  // 19: fugue.ssh.v1.SshConfigService.List:output_type -> fugue.ssh.v1.ListResponse
-	7,  // 20: fugue.ssh.v1.SshConfigService.Get:output_type -> fugue.ssh.v1.GetResponse
-	9,  // 21: fugue.ssh.v1.SshConfigService.Save:output_type -> fugue.ssh.v1.SaveResponse
-	12, // 22: fugue.ssh.v1.SshConfigService.Delete:output_type -> fugue.ssh.v1.DeleteResponse
-	14, // 23: fugue.ssh.v1.SshConfigService.Duplicate:output_type -> fugue.ssh.v1.DuplicateResponse
-	18, // 24: fugue.ssh.v1.SshConfigService.ImportCandidates:output_type -> fugue.ssh.v1.ImportCandidatesResponse
-	19, // [19:25] is the sub-list for method output_type
-	13, // [13:19] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	30, // 3: fugue.ssh.v1.SshConfig.created_at:type_name -> google.protobuf.Timestamp
+	30, // 4: fugue.ssh.v1.SshConfig.updated_at:type_name -> google.protobuf.Timestamp
+	6,  // 5: fugue.ssh.v1.ListResponse.configs:type_name -> fugue.ssh.v1.SshConfig
+	6,  // 6: fugue.ssh.v1.GetResponse.config:type_name -> fugue.ssh.v1.SshConfig
+	6,  // 7: fugue.ssh.v1.SaveRequest.config:type_name -> fugue.ssh.v1.SshConfig
+	6,  // 8: fugue.ssh.v1.SaveResponse.config:type_name -> fugue.ssh.v1.SshConfig
+	14, // 9: fugue.ssh.v1.DeleteResponse.users:type_name -> fugue.ssh.v1.SshConfigUser
+	6,  // 10: fugue.ssh.v1.DuplicateResponse.config:type_name -> fugue.ssh.v1.SshConfig
+	18, // 11: fugue.ssh.v1.ImportCandidatesResponse.candidates:type_name -> fugue.ssh.v1.SshImportCandidate
+	19, // 12: fugue.ssh.v1.ImportCandidatesResponse.issues:type_name -> fugue.ssh.v1.SshImportIssue
+	3,  // 13: fugue.ssh.v1.SshTestStep.step:type_name -> fugue.ssh.v1.SshStep
+	4,  // 14: fugue.ssh.v1.SshTestStep.hop:type_name -> fugue.ssh.v1.SshHop
+	5,  // 15: fugue.ssh.v1.SshTestStep.status:type_name -> fugue.ssh.v1.SshStepStatus
+	23, // 16: fugue.ssh.v1.SshTestResult.failed:type_name -> fugue.ssh.v1.SshTestStep
+	23, // 17: fugue.ssh.v1.TestResponse.step:type_name -> fugue.ssh.v1.SshTestStep
+	24, // 18: fugue.ssh.v1.TestResponse.result:type_name -> fugue.ssh.v1.SshTestResult
+	6,  // 19: fugue.ssh.v1.TrustHostKeyResponse.config:type_name -> fugue.ssh.v1.SshConfig
+	7,  // 20: fugue.ssh.v1.SshConfigService.List:input_type -> fugue.ssh.v1.ListRequest
+	9,  // 21: fugue.ssh.v1.SshConfigService.Get:input_type -> fugue.ssh.v1.GetRequest
+	11, // 22: fugue.ssh.v1.SshConfigService.Save:input_type -> fugue.ssh.v1.SaveRequest
+	13, // 23: fugue.ssh.v1.SshConfigService.Delete:input_type -> fugue.ssh.v1.DeleteRequest
+	16, // 24: fugue.ssh.v1.SshConfigService.Duplicate:input_type -> fugue.ssh.v1.DuplicateRequest
+	20, // 25: fugue.ssh.v1.SshConfigService.ImportCandidates:input_type -> fugue.ssh.v1.ImportCandidatesRequest
+	22, // 26: fugue.ssh.v1.SshConfigService.Test:input_type -> fugue.ssh.v1.TestRequest
+	26, // 27: fugue.ssh.v1.SshConfigService.TrustHostKey:input_type -> fugue.ssh.v1.TrustHostKeyRequest
+	28, // 28: fugue.ssh.v1.SshConfigService.ProvideSecret:input_type -> fugue.ssh.v1.ProvideSecretRequest
+	8,  // 29: fugue.ssh.v1.SshConfigService.List:output_type -> fugue.ssh.v1.ListResponse
+	10, // 30: fugue.ssh.v1.SshConfigService.Get:output_type -> fugue.ssh.v1.GetResponse
+	12, // 31: fugue.ssh.v1.SshConfigService.Save:output_type -> fugue.ssh.v1.SaveResponse
+	15, // 32: fugue.ssh.v1.SshConfigService.Delete:output_type -> fugue.ssh.v1.DeleteResponse
+	17, // 33: fugue.ssh.v1.SshConfigService.Duplicate:output_type -> fugue.ssh.v1.DuplicateResponse
+	21, // 34: fugue.ssh.v1.SshConfigService.ImportCandidates:output_type -> fugue.ssh.v1.ImportCandidatesResponse
+	25, // 35: fugue.ssh.v1.SshConfigService.Test:output_type -> fugue.ssh.v1.TestResponse
+	27, // 36: fugue.ssh.v1.SshConfigService.TrustHostKey:output_type -> fugue.ssh.v1.TrustHostKeyResponse
+	29, // 37: fugue.ssh.v1.SshConfigService.ProvideSecret:output_type -> fugue.ssh.v1.ProvideSecretResponse
+	29, // [29:38] is the sub-list for method output_type
+	20, // [20:29] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_fugue_ssh_v1_ssh_proto_init() }
@@ -1355,13 +2094,17 @@ func file_fugue_ssh_v1_ssh_proto_init() {
 	if File_fugue_ssh_v1_ssh_proto != nil {
 		return
 	}
+	file_fugue_ssh_v1_ssh_proto_msgTypes[19].OneofWrappers = []any{
+		(*TestResponse_Step)(nil),
+		(*TestResponse_Result)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_ssh_v1_ssh_proto_rawDesc), len(file_fugue_ssh_v1_ssh_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   16,
+			NumEnums:      6,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -47,6 +47,14 @@ const (
 	// SshConfigServiceImportCandidatesProcedure is the fully-qualified name of the SshConfigService's
 	// ImportCandidates RPC.
 	SshConfigServiceImportCandidatesProcedure = "/fugue.ssh.v1.SshConfigService/ImportCandidates"
+	// SshConfigServiceTestProcedure is the fully-qualified name of the SshConfigService's Test RPC.
+	SshConfigServiceTestProcedure = "/fugue.ssh.v1.SshConfigService/Test"
+	// SshConfigServiceTrustHostKeyProcedure is the fully-qualified name of the SshConfigService's
+	// TrustHostKey RPC.
+	SshConfigServiceTrustHostKeyProcedure = "/fugue.ssh.v1.SshConfigService/TrustHostKey"
+	// SshConfigServiceProvideSecretProcedure is the fully-qualified name of the SshConfigService's
+	// ProvideSecret RPC.
+	SshConfigServiceProvideSecretProcedure = "/fugue.ssh.v1.SshConfigService/ProvideSecret"
 )
 
 // SshConfigServiceClient is a client for the fugue.ssh.v1.SshConfigService service.
@@ -57,6 +65,11 @@ type SshConfigServiceClient interface {
 	Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error)
 	Duplicate(context.Context, *connect.Request[v1.DuplicateRequest]) (*connect.Response[v1.DuplicateResponse], error)
 	ImportCandidates(context.Context, *connect.Request[v1.ImportCandidatesRequest]) (*connect.Response[v1.ImportCandidatesResponse], error)
+	// Test streams one SshTestStep per step change and ends with an
+	// SshTestResult. A failed step is a result, not an error.
+	Test(context.Context, *connect.Request[v1.TestRequest]) (*connect.ServerStreamForClient[v1.TestResponse], error)
+	TrustHostKey(context.Context, *connect.Request[v1.TrustHostKeyRequest]) (*connect.Response[v1.TrustHostKeyResponse], error)
+	ProvideSecret(context.Context, *connect.Request[v1.ProvideSecretRequest]) (*connect.Response[v1.ProvideSecretResponse], error)
 }
 
 // NewSshConfigServiceClient constructs a client for the fugue.ssh.v1.SshConfigService service. By
@@ -106,6 +119,24 @@ func NewSshConfigServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(sshConfigServiceMethods.ByName("ImportCandidates")),
 			connect.WithClientOptions(opts...),
 		),
+		test: connect.NewClient[v1.TestRequest, v1.TestResponse](
+			httpClient,
+			baseURL+SshConfigServiceTestProcedure,
+			connect.WithSchema(sshConfigServiceMethods.ByName("Test")),
+			connect.WithClientOptions(opts...),
+		),
+		trustHostKey: connect.NewClient[v1.TrustHostKeyRequest, v1.TrustHostKeyResponse](
+			httpClient,
+			baseURL+SshConfigServiceTrustHostKeyProcedure,
+			connect.WithSchema(sshConfigServiceMethods.ByName("TrustHostKey")),
+			connect.WithClientOptions(opts...),
+		),
+		provideSecret: connect.NewClient[v1.ProvideSecretRequest, v1.ProvideSecretResponse](
+			httpClient,
+			baseURL+SshConfigServiceProvideSecretProcedure,
+			connect.WithSchema(sshConfigServiceMethods.ByName("ProvideSecret")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -117,6 +148,9 @@ type sshConfigServiceClient struct {
 	delete           *connect.Client[v1.DeleteRequest, v1.DeleteResponse]
 	duplicate        *connect.Client[v1.DuplicateRequest, v1.DuplicateResponse]
 	importCandidates *connect.Client[v1.ImportCandidatesRequest, v1.ImportCandidatesResponse]
+	test             *connect.Client[v1.TestRequest, v1.TestResponse]
+	trustHostKey     *connect.Client[v1.TrustHostKeyRequest, v1.TrustHostKeyResponse]
+	provideSecret    *connect.Client[v1.ProvideSecretRequest, v1.ProvideSecretResponse]
 }
 
 // List calls fugue.ssh.v1.SshConfigService.List.
@@ -149,6 +183,21 @@ func (c *sshConfigServiceClient) ImportCandidates(ctx context.Context, req *conn
 	return c.importCandidates.CallUnary(ctx, req)
 }
 
+// Test calls fugue.ssh.v1.SshConfigService.Test.
+func (c *sshConfigServiceClient) Test(ctx context.Context, req *connect.Request[v1.TestRequest]) (*connect.ServerStreamForClient[v1.TestResponse], error) {
+	return c.test.CallServerStream(ctx, req)
+}
+
+// TrustHostKey calls fugue.ssh.v1.SshConfigService.TrustHostKey.
+func (c *sshConfigServiceClient) TrustHostKey(ctx context.Context, req *connect.Request[v1.TrustHostKeyRequest]) (*connect.Response[v1.TrustHostKeyResponse], error) {
+	return c.trustHostKey.CallUnary(ctx, req)
+}
+
+// ProvideSecret calls fugue.ssh.v1.SshConfigService.ProvideSecret.
+func (c *sshConfigServiceClient) ProvideSecret(ctx context.Context, req *connect.Request[v1.ProvideSecretRequest]) (*connect.Response[v1.ProvideSecretResponse], error) {
+	return c.provideSecret.CallUnary(ctx, req)
+}
+
 // SshConfigServiceHandler is an implementation of the fugue.ssh.v1.SshConfigService service.
 type SshConfigServiceHandler interface {
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
@@ -157,6 +206,11 @@ type SshConfigServiceHandler interface {
 	Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error)
 	Duplicate(context.Context, *connect.Request[v1.DuplicateRequest]) (*connect.Response[v1.DuplicateResponse], error)
 	ImportCandidates(context.Context, *connect.Request[v1.ImportCandidatesRequest]) (*connect.Response[v1.ImportCandidatesResponse], error)
+	// Test streams one SshTestStep per step change and ends with an
+	// SshTestResult. A failed step is a result, not an error.
+	Test(context.Context, *connect.Request[v1.TestRequest], *connect.ServerStream[v1.TestResponse]) error
+	TrustHostKey(context.Context, *connect.Request[v1.TrustHostKeyRequest]) (*connect.Response[v1.TrustHostKeyResponse], error)
+	ProvideSecret(context.Context, *connect.Request[v1.ProvideSecretRequest]) (*connect.Response[v1.ProvideSecretResponse], error)
 }
 
 // NewSshConfigServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -202,6 +256,24 @@ func NewSshConfigServiceHandler(svc SshConfigServiceHandler, opts ...connect.Han
 		connect.WithSchema(sshConfigServiceMethods.ByName("ImportCandidates")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sshConfigServiceTestHandler := connect.NewServerStreamHandler(
+		SshConfigServiceTestProcedure,
+		svc.Test,
+		connect.WithSchema(sshConfigServiceMethods.ByName("Test")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sshConfigServiceTrustHostKeyHandler := connect.NewUnaryHandler(
+		SshConfigServiceTrustHostKeyProcedure,
+		svc.TrustHostKey,
+		connect.WithSchema(sshConfigServiceMethods.ByName("TrustHostKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sshConfigServiceProvideSecretHandler := connect.NewUnaryHandler(
+		SshConfigServiceProvideSecretProcedure,
+		svc.ProvideSecret,
+		connect.WithSchema(sshConfigServiceMethods.ByName("ProvideSecret")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.ssh.v1.SshConfigService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SshConfigServiceListProcedure:
@@ -216,6 +288,12 @@ func NewSshConfigServiceHandler(svc SshConfigServiceHandler, opts ...connect.Han
 			sshConfigServiceDuplicateHandler.ServeHTTP(w, r)
 		case SshConfigServiceImportCandidatesProcedure:
 			sshConfigServiceImportCandidatesHandler.ServeHTTP(w, r)
+		case SshConfigServiceTestProcedure:
+			sshConfigServiceTestHandler.ServeHTTP(w, r)
+		case SshConfigServiceTrustHostKeyProcedure:
+			sshConfigServiceTrustHostKeyHandler.ServeHTTP(w, r)
+		case SshConfigServiceProvideSecretProcedure:
+			sshConfigServiceProvideSecretHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -247,4 +325,16 @@ func (UnimplementedSshConfigServiceHandler) Duplicate(context.Context, *connect.
 
 func (UnimplementedSshConfigServiceHandler) ImportCandidates(context.Context, *connect.Request[v1.ImportCandidatesRequest]) (*connect.Response[v1.ImportCandidatesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.ssh.v1.SshConfigService.ImportCandidates is not implemented"))
+}
+
+func (UnimplementedSshConfigServiceHandler) Test(context.Context, *connect.Request[v1.TestRequest], *connect.ServerStream[v1.TestResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("fugue.ssh.v1.SshConfigService.Test is not implemented"))
+}
+
+func (UnimplementedSshConfigServiceHandler) TrustHostKey(context.Context, *connect.Request[v1.TrustHostKeyRequest]) (*connect.Response[v1.TrustHostKeyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.ssh.v1.SshConfigService.TrustHostKey is not implemented"))
+}
+
+func (UnimplementedSshConfigServiceHandler) ProvideSecret(context.Context, *connect.Request[v1.ProvideSecretRequest]) (*connect.Response[v1.ProvideSecretResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.ssh.v1.SshConfigService.ProvideSecret is not implemented"))
 }

@@ -93,6 +93,9 @@ func TestSSHConfigServiceRequiresAppPrincipal(t *testing.T) {
 	_, checks["Delete"] = svc.Delete(ctx, cli, "x", "", true)
 	_, checks["Duplicate"] = svc.Duplicate(ctx, cli, "x", "", "")
 	_, checks["ImportCandidates"] = svc.ImportCandidates(ctx, cli)
+	_, checks["Test"] = svc.Test(ctx, cli, "x", "", nil)
+	_, checks["TrustHostKey"] = svc.TrustHostKey(ctx, cli, "x", "", "SHA256:"+strings.Repeat("A", 43))
+	checks["ProvideSecret"] = svc.ProvideSecret(ctx, cli, "x", "", redact.NewSecret("s"))
 	for name, callErr := range checks {
 		if errcode.CodeOf(callErr) != errcode.PermissionDenied {
 			t.Errorf("%s: code = %q, want permission_denied (%v)", name, errcode.CodeOf(callErr), callErr)

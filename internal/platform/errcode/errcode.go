@@ -109,6 +109,16 @@ const (
 	SSHNameTaken                Code = "ssh.name_taken"
 	SSHInvalidConfig            Code = "ssh.invalid_config"
 	SSHImportInvalid            Code = "ssh.import_invalid"
+	SSHHostKeyUnknown           Code = "ssh.host_key_unknown"
+	SSHHostKeyChanged           Code = "ssh.host_key_changed"
+	SSHHostKeyRevoked           Code = "ssh.host_key_revoked"
+	SSHKeyFileNotFound          Code = "ssh.key_file_not_found"
+	SSHKeyFileInvalid           Code = "ssh.key_file_invalid"
+	SSHKeyUnlockRequired        Code = "ssh.passphrase_required"
+	SSHPasswordRequired         Code = "ssh.password_required"
+	SSHAuthFailed               Code = "ssh.auth_failed"
+	SSHConnectFailed            Code = "ssh.connect_failed"
+	SSHForwardLimit             Code = "ssh.forward_limit"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -231,6 +241,16 @@ func serviceRegistry() []Entry {
 		{SSHNameTaken, true, "another SSH configuration in the same scope already uses this name"},
 		{SSHInvalidConfig, true, "an SSH configuration value or its ProxyJump is invalid"},
 		{SSHImportInvalid, true, "the ~/.ssh/config file cannot be imported; the message gives a line number and a reason code"},
+		{SSHHostKeyUnknown, true, "the SSH server's host key is in neither known_hosts nor the configuration's trusted keys; the message gives its SHA256 fingerprint"},
+		{SSHHostKeyChanged, true, "the SSH server's host key differs from the one on file; the message gives the old and the new SHA256 fingerprints"},
+		{SSHHostKeyRevoked, true, "the SSH server's host key is revoked in known_hosts and cannot be trusted"},
+		{SSHKeyFileNotFound, true, "the private key file does not exist; the message gives only its file name"},
+		{SSHKeyFileInvalid, true, "the private key file is not a regular file, is too large or cannot be read or parsed"},
+		{SSHKeyUnlockRequired, true, "the private key is protected by a passphrase and none is stored or provided"},
+		{SSHPasswordRequired, true, "the configuration uses a password and none is stored or provided"},
+		{SSHAuthFailed, true, "the SSH server refused the authentication"},
+		{SSHConnectFailed, true, "the SSH connection failed before authentication; the failing step is named in the typed result"},
+		{SSHForwardLimit, true, "the configuration already has the maximum number of open forwards (64)"},
 		{LangConsentRequired, true, "the workspace has not allowed language servers to run"},
 		{LangNoServer, true, "no language server is installed for the file's language"},
 		{LangTimeout, true, "the language server did not answer within 5 seconds"},

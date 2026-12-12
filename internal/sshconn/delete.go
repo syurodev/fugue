@@ -63,6 +63,9 @@ func (s *Service) deleteInTx(ctx context.Context, id, workspaceID string, confir
 		return DeleteResult{}, errcode.Wrap(errcode.Internal, "commit delete ssh configuration", err)
 	}
 	s.dropMemory(id)
+	// A client made from the deleted configuration, or through it as a jump,
+	// must not outlive it.
+	s.tunnels.stopUsing(id)
 	if b.SecretRef != "" {
 		s.deleteSecret(ctx, b.SecretRef)
 	}

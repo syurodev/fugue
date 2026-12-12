@@ -189,21 +189,15 @@ func newSSHTree(t *testing.T) sshTree {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(real, ".ssh")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdirAllT(t, dir)
 	return sshTree{home: real, dir: dir}
 }
 
 func (s sshTree) write(t *testing.T, rel, text string) {
 	t.Helper()
 	p := filepath.Join(s.dir, rel)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mkdirAllT(t, filepath.Dir(p))
+	writeFileT(t, p, []byte(text))
 }
 
 func (s sshTree) importAll(t *testing.T) ImportResult {
@@ -246,15 +240,11 @@ func TestSSHE04IncludeFollowsOnlyFilesUnderSSHDir(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "leak"), []byte("Host leaked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, filepath.Join(outside, "leak"), []byte("Host leaked\n"))
 	tree.write(t, "conf.d/a.conf", "Host from-glob\n")
 	tree.write(t, "extra", "Host from-relative\n")
 	// A file that exists next to ~/.ssh: "../sibling" must still be refused.
-	if err := os.WriteFile(filepath.Join(tree.home, "sibling"), []byte("Host sibling\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, filepath.Join(tree.home, "sibling"), []byte("Host sibling\n"))
 	if err := os.Symlink(filepath.Join(outside, "leak"), filepath.Join(tree.dir, "sneaky")); err != nil {
 		t.Fatal(err)
 	}

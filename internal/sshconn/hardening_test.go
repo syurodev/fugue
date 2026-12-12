@@ -170,9 +170,7 @@ func TestSSHE04IncludeNeverGlobsOutsideSSHDir(t *testing.T) {
 	tree := newSSHTree(t)
 	outside := t.TempDir()
 	for _, n := range []string{"a", "b"} {
-		if err := os.WriteFile(filepath.Join(outside, n), []byte("Host leaked-"+n+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFileT(t, filepath.Join(outside, n), []byte("Host leaked-"+n+"\n"))
 	}
 	tree.write(t, "config", "Include "+filepath.Join(outside, "*")+"\nInclude ../*\nHost "+keptAlias+"\n")
 	res := tree.importAll(t)
@@ -190,9 +188,7 @@ func TestSSHE04IncludeSymlinksCannotLeaveSSHDir(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "x"), []byte("Host leaked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, filepath.Join(outside, "x"), []byte("Host leaked\n"))
 	tree.write(t, "good", "Host good\n")
 	if err := os.Symlink(outside, filepath.Join(tree.dir, "dir")); err != nil {
 		t.Fatal(err)
@@ -215,13 +211,9 @@ func TestSSHE04SymlinkedMainConfigMustStayUnderHome(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
 	dotfiles := filepath.Join(tree.home, "dotfiles")
-	if err := os.MkdirAll(dotfiles, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdirAllT(t, dotfiles)
 	inside := filepath.Join(dotfiles, "ssh_config")
-	if err := os.WriteFile(inside, []byte("Host from-dotfiles\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, inside, []byte("Host from-dotfiles\n"))
 	if err := os.Symlink(inside, filepath.Join(tree.dir, "config")); err != nil {
 		t.Fatal(err)
 	}
@@ -230,9 +222,7 @@ func TestSSHE04SymlinkedMainConfigMustStayUnderHome(t *testing.T) {
 	}
 
 	outsideFile := filepath.Join(t.TempDir(), "dotfile")
-	if err := os.WriteFile(outsideFile, []byte("Host leaked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, outsideFile, []byte("Host leaked\n"))
 	if err := os.Remove(filepath.Join(tree.dir, "config")); err != nil {
 		t.Fatal(err)
 	}
@@ -262,9 +252,7 @@ func TestSSHE04IncludeThroughOutwardSymlinkIsReported(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "x"), []byte("Host leaked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, filepath.Join(outside, "x"), []byte("Host leaked\n"))
 	if err := os.Symlink(outside, filepath.Join(tree.dir, "dir")); err != nil {
 		t.Fatal(err)
 	}
@@ -314,9 +302,7 @@ func TestSSHE04MainConfigOutsideHomeNamesItsReason(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
 	outside := filepath.Join(t.TempDir(), "dotfile")
-	if err := os.WriteFile(outside, []byte("Host leaked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, outside, []byte("Host leaked\n"))
 	if err := os.Symlink(outside, filepath.Join(tree.dir, "config")); err != nil {
 		t.Fatal(err)
 	}
@@ -381,9 +367,7 @@ func TestSSHE04IncludeOpenFailureThroughLinkIsReportedAsOutside(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
 	outside := filepath.Join(t.TempDir(), "x")
-	if err := os.WriteFile(outside, []byte("Host leaked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileT(t, outside, []byte("Host leaked\n"))
 	if err := os.Symlink(outside, filepath.Join(tree.dir, "file")); err != nil {
 		t.Fatal(err)
 	}

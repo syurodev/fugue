@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/ssh/v1/ssh.proto.
  */
 export const file_fugue_ssh_v1_ssh: GenFile = /*@__PURE__*/
-  fileDesc("ChZmdWd1ZS9zc2gvdjEvc3NoLnByb3RvEgxmdWd1ZS5zc2gudjEioAMKCVNzaENvbmZpZxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDAoEcG9ydBgEIAEoDRIMCgR1c2VyGAUgASgJEiMKBGF1dGgYBiABKA4yFS5mdWd1ZS5zc2gudjEuU3NoQXV0aBIQCghrZXlfcGF0aBgHIAEoCRIsCglzYXZlX21vZGUYCCABKA4yGS5mdWd1ZS5zc2gudjEuU3NoU2F2ZU1vZGUSFQoNcHJveHlfanVtcF9pZBgJIAEoCRIZChF0cnVzdGVkX2hvc3Rfa2V5cxgKIAMoCRIuCgpzY29wZV9raW5kGAsgASgOMhouZnVndWUuc3NoLnYxLlNzaFNjb3BlS2luZBIUCgx3b3Jrc3BhY2VfaWQYDCABKAkSEgoKaGFzX3NlY3JldBgNIAEoCBIuCgpjcmVhdGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIjCgtMaXN0UmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkiUgoMTGlzdFJlc3BvbnNlEigKB2NvbmZpZ3MYASADKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnEhgKEGRldGFpbHNfd2l0aGhlbGQYAiABKAgiLgoKR2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiNgoLR2V0UmVzcG9uc2USJwoGY29uZmlnGAEgASgLMhcuZnVndWUuc3NoLnYxLlNzaENvbmZpZyJhCgtTYXZlUmVxdWVzdBInCgZjb25maWcYASABKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnEhMKBnNlY3JldBgCIAEoDEIDgAEBEhQKDGNsZWFyX3NlY3JldBgDIAEoCCI3CgxTYXZlUmVzcG9uc2USJwoGY29uZmlnGAEgASgLMhcuZnVndWUuc3NoLnYxLlNzaENvbmZpZyJCCg1EZWxldGVSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIPCgdjb25maXJtGAMgASgIIjcKDVNzaENvbmZpZ1VzZXISDAoEa2luZBgBIAEoCRIKCgJpZBgCIAEoCRIMCgRuYW1lGAMgASgJImMKDkRlbGV0ZVJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAgSKgoFdXNlcnMYAiADKAsyGy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnVXNlchIUCgxoaWRkZW5fdXNlcnMYAyABKA0iQgoQRHVwbGljYXRlUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDAoEbmFtZRgDIAEoCSI8ChFEdXBsaWNhdGVSZXNwb25zZRInCgZjb25maWcYASABKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnInMKElNzaEltcG9ydENhbmRpZGF0ZRINCgVhbGlhcxgBIAEoCRIMCgRob3N0GAIgASgJEgwKBHBvcnQYAyABKA0SDAoEdXNlchgEIAEoCRIQCghrZXlfcGF0aBgFIAEoCRISCgpwcm94eV9qdW1wGAYgASgJIjwKDlNzaEltcG9ydElzc3VlEgwKBGZpbGUYASABKA0SDAoEbGluZRgCIAEoDRIOCgZyZWFzb24YAyABKAkiGQoXSW1wb3J0Q2FuZGlkYXRlc1JlcXVlc3QifgoYSW1wb3J0Q2FuZGlkYXRlc1Jlc3BvbnNlEjQKCmNhbmRpZGF0ZXMYASADKAsyIC5mdWd1ZS5zc2gudjEuU3NoSW1wb3J0Q2FuZGlkYXRlEiwKBmlzc3VlcxgCIAMoCzIcLmZ1Z3VlLnNzaC52MS5Tc2hJbXBvcnRJc3N1ZSplCgdTc2hBdXRoEhgKFFNTSF9BVVRIX1VOU1BFQ0lGSUVEEAASFQoRU1NIX0FVVEhfS0VZX0ZJTEUQARISCg5TU0hfQVVUSF9BR0VOVBACEhUKEVNTSF9BVVRIX1BBU1NXT1JEEAMqgQEKC1NzaFNhdmVNb2RlEh0KGVNTSF9TQVZFX01PREVfVU5TUEVDSUZJRUQQABIZChVTU0hfU0FWRV9NT0RFX0ZPUkVWRVIQARIfChtTU0hfU0FWRV9NT0RFX1VOVElMX1JFU1RBUlQQAhIXChNTU0hfU0FWRV9NT0RFX05FVkVSEAMqZwoMU3NoU2NvcGVLaW5kEh4KGlNTSF9TQ09QRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVU1NIX1NDT1BFX0tJTkRfR0xPQkFMEAESHAoYU1NIX1NDT1BFX0tJTkRfV09SS1NQQUNFEAIywgMKEFNzaENvbmZpZ1NlcnZpY2USPQoETGlzdBIZLmZ1Z3VlLnNzaC52MS5MaXN0UmVxdWVzdBoaLmZ1Z3VlLnNzaC52MS5MaXN0UmVzcG9uc2USOgoDR2V0EhguZnVndWUuc3NoLnYxLkdldFJlcXVlc3QaGS5mdWd1ZS5zc2gudjEuR2V0UmVzcG9uc2USPQoEU2F2ZRIZLmZ1Z3VlLnNzaC52MS5TYXZlUmVxdWVzdBoaLmZ1Z3VlLnNzaC52MS5TYXZlUmVzcG9uc2USQwoGRGVsZXRlEhsuZnVndWUuc3NoLnYxLkRlbGV0ZVJlcXVlc3QaHC5mdWd1ZS5zc2gudjEuRGVsZXRlUmVzcG9uc2USTAoJRHVwbGljYXRlEh4uZnVndWUuc3NoLnYxLkR1cGxpY2F0ZVJlcXVlc3QaHy5mdWd1ZS5zc2gudjEuRHVwbGljYXRlUmVzcG9uc2USYQoQSW1wb3J0Q2FuZGlkYXRlcxIlLmZ1Z3VlLnNzaC52MS5JbXBvcnRDYW5kaWRhdGVzUmVxdWVzdBomLmZ1Z3VlLnNzaC52MS5JbXBvcnRDYW5kaWRhdGVzUmVzcG9uc2VCowEKEGNvbS5mdWd1ZS5zc2gudjFCCFNzaFByb3RvUAFaM2dpdGh1Yi5jb20vc3l1cm9kZXYvZnVndWUvcGtnL3BiL2Z1Z3VlL3NzaC92MTtzc2h2MaICA0ZTWKoCDEZ1Z3VlLlNzaC5WMcoCDEZ1Z3VlXFNzaFxWMeICGEZ1Z3VlXFNzaFxWMVxHUEJNZXRhZGF0YeoCDkZ1Z3VlOjpTc2g6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChZmdWd1ZS9zc2gvdjEvc3NoLnByb3RvEgxmdWd1ZS5zc2gudjEioAMKCVNzaENvbmZpZxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDAoEcG9ydBgEIAEoDRIMCgR1c2VyGAUgASgJEiMKBGF1dGgYBiABKA4yFS5mdWd1ZS5zc2gudjEuU3NoQXV0aBIQCghrZXlfcGF0aBgHIAEoCRIsCglzYXZlX21vZGUYCCABKA4yGS5mdWd1ZS5zc2gudjEuU3NoU2F2ZU1vZGUSFQoNcHJveHlfanVtcF9pZBgJIAEoCRIZChF0cnVzdGVkX2hvc3Rfa2V5cxgKIAMoCRIuCgpzY29wZV9raW5kGAsgASgOMhouZnVndWUuc3NoLnYxLlNzaFNjb3BlS2luZBIUCgx3b3Jrc3BhY2VfaWQYDCABKAkSEgoKaGFzX3NlY3JldBgNIAEoCBIuCgpjcmVhdGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIjCgtMaXN0UmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkiUgoMTGlzdFJlc3BvbnNlEigKB2NvbmZpZ3MYASADKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnEhgKEGRldGFpbHNfd2l0aGhlbGQYAiABKAgiLgoKR2V0UmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiNgoLR2V0UmVzcG9uc2USJwoGY29uZmlnGAEgASgLMhcuZnVndWUuc3NoLnYxLlNzaENvbmZpZyJhCgtTYXZlUmVxdWVzdBInCgZjb25maWcYASABKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnEhMKBnNlY3JldBgCIAEoDEIDgAEBEhQKDGNsZWFyX3NlY3JldBgDIAEoCCI3CgxTYXZlUmVzcG9uc2USJwoGY29uZmlnGAEgASgLMhcuZnVndWUuc3NoLnYxLlNzaENvbmZpZyJCCg1EZWxldGVSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIPCgdjb25maXJtGAMgASgIIjcKDVNzaENvbmZpZ1VzZXISDAoEa2luZBgBIAEoCRIKCgJpZBgCIAEoCRIMCgRuYW1lGAMgASgJImMKDkRlbGV0ZVJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAgSKgoFdXNlcnMYAiADKAsyGy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnVXNlchIUCgxoaWRkZW5fdXNlcnMYAyABKA0iQgoQRHVwbGljYXRlUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDAoEbmFtZRgDIAEoCSI8ChFEdXBsaWNhdGVSZXNwb25zZRInCgZjb25maWcYASABKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnInMKElNzaEltcG9ydENhbmRpZGF0ZRINCgVhbGlhcxgBIAEoCRIMCgRob3N0GAIgASgJEgwKBHBvcnQYAyABKA0SDAoEdXNlchgEIAEoCRIQCghrZXlfcGF0aBgFIAEoCRISCgpwcm94eV9qdW1wGAYgASgJIjwKDlNzaEltcG9ydElzc3VlEgwKBGZpbGUYASABKA0SDAoEbGluZRgCIAEoDRIOCgZyZWFzb24YAyABKAkiGQoXSW1wb3J0Q2FuZGlkYXRlc1JlcXVlc3QifgoYSW1wb3J0Q2FuZGlkYXRlc1Jlc3BvbnNlEjQKCmNhbmRpZGF0ZXMYASADKAsyIC5mdWd1ZS5zc2gudjEuU3NoSW1wb3J0Q2FuZGlkYXRlEiwKBmlzc3VlcxgCIAMoCzIcLmZ1Z3VlLnNzaC52MS5Tc2hJbXBvcnRJc3N1ZSIvCgtUZXN0UmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkixwEKC1NzaFRlc3RTdGVwEiMKBHN0ZXAYASABKA4yFS5mdWd1ZS5zc2gudjEuU3NoU3RlcBIhCgNob3AYAiABKA4yFC5mdWd1ZS5zc2gudjEuU3NoSG9wEisKBnN0YXR1cxgDIAEoDjIbLmZ1Z3VlLnNzaC52MS5Tc2hTdGVwU3RhdHVzEhIKCmVycm9yX2NvZGUYBCABKAkSEwoLZmluZ2VycHJpbnQYBSABKAkSGgoSa25vd25fZmluZ2VycHJpbnRzGAYgAygJIlgKDVNzaFRlc3RSZXN1bHQSCgoCb2sYASABKAgSKQoGZmFpbGVkGAIgASgLMhkuZnVndWUuc3NoLnYxLlNzaFRlc3RTdGVwEhAKCHdhcm5pbmdzGAMgAygJInEKDFRlc3RSZXNwb25zZRIpCgRzdGVwGAEgASgLMhkuZnVndWUuc3NoLnYxLlNzaFRlc3RTdGVwSAASLQoGcmVzdWx0GAIgASgLMhsuZnVndWUuc3NoLnYxLlNzaFRlc3RSZXN1bHRIAEIHCgVldmVudCJMChNUcnVzdEhvc3RLZXlSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRITCgtmaW5nZXJwcmludBgDIAEoCSI/ChRUcnVzdEhvc3RLZXlSZXNwb25zZRInCgZjb25maWcYASABKAsyFy5mdWd1ZS5zc2gudjEuU3NoQ29uZmlnIk0KFFByb3ZpZGVTZWNyZXRSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRITCgZzZWNyZXQYAyABKAxCA4ABASIXChVQcm92aWRlU2VjcmV0UmVzcG9uc2UqZQoHU3NoQXV0aBIYChRTU0hfQVVUSF9VTlNQRUNJRklFRBAAEhUKEVNTSF9BVVRIX0tFWV9GSUxFEAESEgoOU1NIX0FVVEhfQUdFTlQQAhIVChFTU0hfQVVUSF9QQVNTV09SRBADKoEBCgtTc2hTYXZlTW9kZRIdChlTU0hfU0FWRV9NT0RFX1VOU1BFQ0lGSUVEEAASGQoVU1NIX1NBVkVfTU9ERV9GT1JFVkVSEAESHwobU1NIX1NBVkVfTU9ERV9VTlRJTF9SRVNUQVJUEAISFwoTU1NIX1NBVkVfTU9ERV9ORVZFUhADKmcKDFNzaFNjb3BlS2luZBIeChpTU0hfU0NPUEVfS0lORF9VTlNQRUNJRklFRBAAEhkKFVNTSF9TQ09QRV9LSU5EX0dMT0JBTBABEhwKGFNTSF9TQ09QRV9LSU5EX1dPUktTUEFDRRACKrIBCgdTc2hTdGVwEhgKFFNTSF9TVEVQX1VOU1BFQ0lGSUVEEAASEAoMU1NIX1NURVBfRE5TEAESEAoMU1NIX1NURVBfVENQEAISFgoSU1NIX1NURVBfSEFORFNIQUtFEAMSFQoRU1NIX1NURVBfSE9TVF9LRVkQBBIRCg1TU0hfU1RFUF9BVVRIEAUSEQoNU1NIX1NURVBfSlVNUBAGEhQKEFNTSF9TVEVQX0NIQU5ORUwQBypHCgZTc2hIb3ASFwoTU1NIX0hPUF9VTlNQRUNJRklFRBAAEhIKDlNTSF9IT1BfVEFSR0VUEAESEAoMU1NIX0hPUF9KVU1QEAIqgQEKDVNzaFN0ZXBTdGF0dXMSHwobU1NIX1NURVBfU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXU1NIX1NURVBfU1RBVFVTX1JVTk5JTkcQARIWChJTU0hfU1RFUF9TVEFUVVNfT0sQAhIaChZTU0hfU1RFUF9TVEFUVVNfRkFJTEVEEAMytAUKEFNzaENvbmZpZ1NlcnZpY2USPQoETGlzdBIZLmZ1Z3VlLnNzaC52MS5MaXN0UmVxdWVzdBoaLmZ1Z3VlLnNzaC52MS5MaXN0UmVzcG9uc2USOgoDR2V0EhguZnVndWUuc3NoLnYxLkdldFJlcXVlc3QaGS5mdWd1ZS5zc2gudjEuR2V0UmVzcG9uc2USPQoEU2F2ZRIZLmZ1Z3VlLnNzaC52MS5TYXZlUmVxdWVzdBoaLmZ1Z3VlLnNzaC52MS5TYXZlUmVzcG9uc2USQwoGRGVsZXRlEhsuZnVndWUuc3NoLnYxLkRlbGV0ZVJlcXVlc3QaHC5mdWd1ZS5zc2gudjEuRGVsZXRlUmVzcG9uc2USTAoJRHVwbGljYXRlEh4uZnVndWUuc3NoLnYxLkR1cGxpY2F0ZVJlcXVlc3QaHy5mdWd1ZS5zc2gudjEuRHVwbGljYXRlUmVzcG9uc2USYQoQSW1wb3J0Q2FuZGlkYXRlcxIlLmZ1Z3VlLnNzaC52MS5JbXBvcnRDYW5kaWRhdGVzUmVxdWVzdBomLmZ1Z3VlLnNzaC52MS5JbXBvcnRDYW5kaWRhdGVzUmVzcG9uc2USPwoEVGVzdBIZLmZ1Z3VlLnNzaC52MS5UZXN0UmVxdWVzdBoaLmZ1Z3VlLnNzaC52MS5UZXN0UmVzcG9uc2UwARJVCgxUcnVzdEhvc3RLZXkSIS5mdWd1ZS5zc2gudjEuVHJ1c3RIb3N0S2V5UmVxdWVzdBoiLmZ1Z3VlLnNzaC52MS5UcnVzdEhvc3RLZXlSZXNwb25zZRJYCg1Qcm92aWRlU2VjcmV0EiIuZnVndWUuc3NoLnYxLlByb3ZpZGVTZWNyZXRSZXF1ZXN0GiMuZnVndWUuc3NoLnYxLlByb3ZpZGVTZWNyZXRSZXNwb25zZUKjAQoQY29tLmZ1Z3VlLnNzaC52MUIIU3NoUHJvdG9QAVozZ2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvc3NoL3YxO3NzaHYxogIDRlNYqgIMRnVndWUuU3NoLlYxygIMRnVndWVcU3NoXFYx4gIYRnVndWVcU3NoXFYxXEdQQk1ldGFkYXRh6gIORnVndWU6OlNzaDo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * SshConfig is one reusable SSH configuration (ssh.mdx §3). It never carries a
@@ -503,6 +503,237 @@ export const ImportCandidatesResponseSchema: GenMessage<ImportCandidatesResponse
   messageDesc(file_fugue_ssh_v1_ssh, 15);
 
 /**
+ * @generated from message fugue.ssh.v1.TestRequest
+ */
+export type TestRequest = Message<"fugue.ssh.v1.TestRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+};
+
+/**
+ * Describes the message fugue.ssh.v1.TestRequest.
+ * Use `create(TestRequestSchema)` to create a new message.
+ */
+export const TestRequestSchema: GenMessage<TestRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 16);
+
+/**
+ * SshTestStep is the progress of one step. It carries a code and, for the host
+ * key step, SHA256 fingerprints; never a host name, a path or text the server
+ * sent.
+ *
+ * @generated from message fugue.ssh.v1.SshTestStep
+ */
+export type SshTestStep = Message<"fugue.ssh.v1.SshTestStep"> & {
+  /**
+   * @generated from field: fugue.ssh.v1.SshStep step = 1;
+   */
+  step: SshStep;
+
+  /**
+   * @generated from field: fugue.ssh.v1.SshHop hop = 2;
+   */
+  hop: SshHop;
+
+  /**
+   * @generated from field: fugue.ssh.v1.SshStepStatus status = 3;
+   */
+  status: SshStepStatus;
+
+  /**
+   * error_code is the stable code of a failed step, for example
+   * ssh.host_key_unknown, ssh.host_key_changed or ssh.passphrase_required.
+   *
+   * @generated from field: string error_code = 4;
+   */
+  errorCode: string;
+
+  /**
+   * fingerprint is the SHA256 fingerprint the server presented
+   * (host_key_unknown, host_key_changed, host_key_revoked).
+   *
+   * @generated from field: string fingerprint = 5;
+   */
+  fingerprint: string;
+
+  /**
+   * known_fingerprints are the fingerprints on file for the host
+   * (host_key_changed).
+   *
+   * @generated from field: repeated string known_fingerprints = 6;
+   */
+  knownFingerprints: string[];
+};
+
+/**
+ * Describes the message fugue.ssh.v1.SshTestStep.
+ * Use `create(SshTestStepSchema)` to create a new message.
+ */
+export const SshTestStepSchema: GenMessage<SshTestStep> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 17);
+
+/**
+ * SshTestResult closes the stream of Test.
+ *
+ * @generated from message fugue.ssh.v1.SshTestResult
+ */
+export type SshTestResult = Message<"fugue.ssh.v1.SshTestResult"> & {
+  /**
+   * @generated from field: bool ok = 1;
+   */
+  ok: boolean;
+
+  /**
+   * failed is the step that failed; unset when ok.
+   *
+   * @generated from field: fugue.ssh.v1.SshTestStep failed = 2;
+   */
+  failed?: SshTestStep | undefined;
+
+  /**
+   * warnings are codes such as key_file_mode_wider_than_0600 and
+   * host_key_algorithm_sha1_only.
+   *
+   * @generated from field: repeated string warnings = 3;
+   */
+  warnings: string[];
+};
+
+/**
+ * Describes the message fugue.ssh.v1.SshTestResult.
+ * Use `create(SshTestResultSchema)` to create a new message.
+ */
+export const SshTestResultSchema: GenMessage<SshTestResult> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 18);
+
+/**
+ * @generated from message fugue.ssh.v1.TestResponse
+ */
+export type TestResponse = Message<"fugue.ssh.v1.TestResponse"> & {
+  /**
+   * @generated from oneof fugue.ssh.v1.TestResponse.event
+   */
+  event: {
+    /**
+     * @generated from field: fugue.ssh.v1.SshTestStep step = 1;
+     */
+    value: SshTestStep;
+    case: "step";
+  } | {
+    /**
+     * @generated from field: fugue.ssh.v1.SshTestResult result = 2;
+     */
+    value: SshTestResult;
+    case: "result";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message fugue.ssh.v1.TestResponse.
+ * Use `create(TestResponseSchema)` to create a new message.
+ */
+export const TestResponseSchema: GenMessage<TestResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 19);
+
+/**
+ * @generated from message fugue.ssh.v1.TrustHostKeyRequest
+ */
+export type TrustHostKeyRequest = Message<"fugue.ssh.v1.TrustHostKeyRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * fingerprint is a SHA256 host key fingerprint such as SHA256:abc... It is
+   * stored in the configuration; known_hosts is never written (SSH-05).
+   *
+   * @generated from field: string fingerprint = 3;
+   */
+  fingerprint: string;
+};
+
+/**
+ * Describes the message fugue.ssh.v1.TrustHostKeyRequest.
+ * Use `create(TrustHostKeyRequestSchema)` to create a new message.
+ */
+export const TrustHostKeyRequestSchema: GenMessage<TrustHostKeyRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 20);
+
+/**
+ * @generated from message fugue.ssh.v1.TrustHostKeyResponse
+ */
+export type TrustHostKeyResponse = Message<"fugue.ssh.v1.TrustHostKeyResponse"> & {
+  /**
+   * @generated from field: fugue.ssh.v1.SshConfig config = 1;
+   */
+  config?: SshConfig | undefined;
+};
+
+/**
+ * Describes the message fugue.ssh.v1.TrustHostKeyResponse.
+ * Use `create(TrustHostKeyResponseSchema)` to create a new message.
+ */
+export const TrustHostKeyResponseSchema: GenMessage<TrustHostKeyResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 21);
+
+/**
+ * @generated from message fugue.ssh.v1.ProvideSecretRequest
+ */
+export type ProvideSecretRequest = Message<"fugue.ssh.v1.ProvideSecretRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * secret is the passphrase or password of a save_mode NEVER configuration
+   * for the next connection attempt. Write-only; the host keeps it in memory
+   * for two minutes at most.
+   *
+   * @generated from field: bytes secret = 3;
+   */
+  secret: Uint8Array;
+};
+
+/**
+ * Describes the message fugue.ssh.v1.ProvideSecretRequest.
+ * Use `create(ProvideSecretRequestSchema)` to create a new message.
+ */
+export const ProvideSecretRequestSchema: GenMessage<ProvideSecretRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 22);
+
+/**
+ * @generated from message fugue.ssh.v1.ProvideSecretResponse
+ */
+export type ProvideSecretResponse = Message<"fugue.ssh.v1.ProvideSecretResponse"> & {
+};
+
+/**
+ * Describes the message fugue.ssh.v1.ProvideSecretResponse.
+ * Use `create(ProvideSecretResponseSchema)` to create a new message.
+ */
+export const ProvideSecretResponseSchema: GenMessage<ProvideSecretResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_ssh_v1_ssh, 23);
+
+/**
  * SshAuth is how a configuration authenticates to the SSH server (SSH-02).
  *
  * @generated from enum fugue.ssh.v1.SshAuth
@@ -597,9 +828,121 @@ export const SshScopeKindSchema: GenEnum<SshScopeKind> = /*@__PURE__*/
   enumDesc(file_fugue_ssh_v1_ssh, 2);
 
 /**
+ * SshStep is one stage of a connection attempt, in the order Test reports them
+ * (ssh.mdx §8). SSH_STEP_JUMP is the channel through the bastion to the target.
+ *
+ * @generated from enum fugue.ssh.v1.SshStep
+ */
+export enum SshStep {
+  /**
+   * @generated from enum value: SSH_STEP_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SSH_STEP_DNS = 1;
+   */
+  DNS = 1,
+
+  /**
+   * @generated from enum value: SSH_STEP_TCP = 2;
+   */
+  TCP = 2,
+
+  /**
+   * @generated from enum value: SSH_STEP_HANDSHAKE = 3;
+   */
+  HANDSHAKE = 3,
+
+  /**
+   * @generated from enum value: SSH_STEP_HOST_KEY = 4;
+   */
+  HOST_KEY = 4,
+
+  /**
+   * @generated from enum value: SSH_STEP_AUTH = 5;
+   */
+  AUTH = 5,
+
+  /**
+   * @generated from enum value: SSH_STEP_JUMP = 6;
+   */
+  JUMP = 6,
+
+  /**
+   * @generated from enum value: SSH_STEP_CHANNEL = 7;
+   */
+  CHANNEL = 7,
+}
+
+/**
+ * Describes the enum fugue.ssh.v1.SshStep.
+ */
+export const SshStepSchema: GenEnum<SshStep> = /*@__PURE__*/
+  enumDesc(file_fugue_ssh_v1_ssh, 3);
+
+/**
+ * SshHop says which server of a ProxyJump chain a step ran against.
+ *
+ * @generated from enum fugue.ssh.v1.SshHop
+ */
+export enum SshHop {
+  /**
+   * @generated from enum value: SSH_HOP_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SSH_HOP_TARGET = 1;
+   */
+  TARGET = 1,
+
+  /**
+   * @generated from enum value: SSH_HOP_JUMP = 2;
+   */
+  JUMP = 2,
+}
+
+/**
+ * Describes the enum fugue.ssh.v1.SshHop.
+ */
+export const SshHopSchema: GenEnum<SshHop> = /*@__PURE__*/
+  enumDesc(file_fugue_ssh_v1_ssh, 4);
+
+/**
+ * @generated from enum fugue.ssh.v1.SshStepStatus
+ */
+export enum SshStepStatus {
+  /**
+   * @generated from enum value: SSH_STEP_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SSH_STEP_STATUS_RUNNING = 1;
+   */
+  RUNNING = 1,
+
+  /**
+   * @generated from enum value: SSH_STEP_STATUS_OK = 2;
+   */
+  OK = 2,
+
+  /**
+   * @generated from enum value: SSH_STEP_STATUS_FAILED = 3;
+   */
+  FAILED = 3,
+}
+
+/**
+ * Describes the enum fugue.ssh.v1.SshStepStatus.
+ */
+export const SshStepStatusSchema: GenEnum<SshStepStatus> = /*@__PURE__*/
+  enumDesc(file_fugue_ssh_v1_ssh, 5);
+
+/**
  * SshConfigService manages reusable SSH configurations (ssh.mdx §8). Only the
- * local principal with client kind app may call it. Test, TrustHostKey and
- * ProvideSecret arrive with the tunnel manager.
+ * local principal with client kind app may call it.
  *
  * @generated from service fugue.ssh.v1.SshConfigService
  */
@@ -651,6 +994,33 @@ export const SshConfigService: GenService<{
     methodKind: "unary";
     input: typeof ImportCandidatesRequestSchema;
     output: typeof ImportCandidatesResponseSchema;
+  },
+  /**
+   * Test streams one SshTestStep per step change and ends with an
+   * SshTestResult. A failed step is a result, not an error.
+   *
+   * @generated from rpc fugue.ssh.v1.SshConfigService.Test
+   */
+  test: {
+    methodKind: "server_streaming";
+    input: typeof TestRequestSchema;
+    output: typeof TestResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.ssh.v1.SshConfigService.TrustHostKey
+   */
+  trustHostKey: {
+    methodKind: "unary";
+    input: typeof TrustHostKeyRequestSchema;
+    output: typeof TrustHostKeyResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.ssh.v1.SshConfigService.ProvideSecret
+   */
+  provideSecret: {
+    methodKind: "unary";
+    input: typeof ProvideSecretRequestSchema;
+    output: typeof ProvideSecretResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_fugue_ssh_v1_ssh, 0);

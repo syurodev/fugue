@@ -6,6 +6,8 @@ import (
 
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/secretstore"
 	"github.com/syurodev/fugue/internal/sshconn"
 	"github.com/syurodev/fugue/internal/storage"
@@ -25,6 +27,10 @@ type (
 	SSHDeleteResult = sshconn.DeleteResult
 	// SSHImportResult is the result of reading ~/.ssh/config.
 	SSHImportResult = sshconn.ImportResult
+	// SSHTestResult is the outcome of an SSH connection test.
+	SSHTestResult = sshconn.TestResult
+	// SSHStepEvent is the progress of one step of a connection test.
+	SSHStepEvent = sshconn.StepEvent
 	// SSHScope is Global, or a Workspace with its id.
 	SSHScope = sshconn.Scope
 	// SSHAuth is the authentication kind of a configuration.
@@ -48,7 +54,9 @@ type SSHConfigService struct {
 
 // newSSHConfigService composes the sshconn service over the host database, the
 // vault and the secret store.
-func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *SecretService, deps *HostDeps) (*SSHConfigService, error) {
+func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *SecretService, deps *HostDeps,
+	goTask func(name string, fn func(context.Context) error) *supervise.Task,
+) (*SSHConfigService, error) {
 	env := deps.WorkspaceEnv
 	if env == nil {
 		env = config.ProcessEnv{}
@@ -58,9 +66,13 @@ func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *Secret
 		home = ""
 	}
 	localUser, _ := env.Lookup("USER")
+	agentSocket := func() string {
+		sock, _ := env.Lookup("SSH_AUTH_SOCK")
+		return sock
+	}
 	svc, err := sshconn.New(&sshconn.Options{
 		DB: store.DB(), Vault: v, Secrets: sshSecretPort{svc: secrets}, Clock: deps.Clock, IDs: deps.IDs,
-		Home: home, LocalUser: localUser,
+		Home: home, LocalUser: localUser, Go: goTask, AgentSocket: agentSocket,
 	})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "create "+sshServiceDisplayName, err)
@@ -133,6 +145,42 @@ func (s *SSHConfigService) ImportCandidates(ctx context.Context, principal strin
 	return out, sshErr("import ssh candidates", err)
 }
 
+// Test connects to a configuration, reports each step to emit and returns the
+// result. A failed step is in the result, not an error.
+func (s *SSHConfigService) Test(ctx context.Context, principal, id, workspaceID string, emit func(SSHStepEvent)) (SSHTestResult, error) {
+	if err := requireSSHAppPrincipal(principal); err != nil {
+		return SSHTestResult{}, err
+	}
+	out, err := s.svc.Test(ctx, id, workspaceID, emit)
+	return out, sshErr("test ssh configuration", err)
+}
+
+// TrustHostKey records a host key fingerprint as trusted for a configuration.
+func (s *SSHConfigService) TrustHostKey(ctx context.Context, principal, id, workspaceID, fingerprint string) (SSHConfig, error) {
+	if err := requireSSHAppPrincipal(principal); err != nil {
+		return SSHConfig{}, err
+	}
+	out, err := s.svc.TrustHostKey(ctx, id, workspaceID, fingerprint)
+	return out, sshErr("trust ssh host key", err)
+}
+
+// ProvideSecret hands the secret of a save_mode NEVER configuration to its
+// next connection attempt.
+func (s *SSHConfigService) ProvideSecret(ctx context.Context, principal, id, workspaceID string, secret redact.Secret) error {
+	if err := requireSSHAppPrincipal(principal); err != nil {
+		return err
+	}
+	return sshErr("provide ssh secret", s.svc.ProvideSecret(ctx, id, workspaceID, secret))
+}
+
+// Forward opens a loopback port that forwards to remoteHost:remotePort through
+// the SSH client of a configuration. It is the host-internal entry other
+// modules (Database) use, so it takes no principal: callers are host code.
+func (s *SSHConfigService) Forward(ctx context.Context, configID, workspaceID, remoteHost string, remotePort int) (string, func(), error) {
+	addr, release, err := s.svc.Forward(ctx, configID, workspaceID, remoteHost, remotePort)
+	return addr, release, sshErr("forward ssh port", err)
+}
+
 // SSHConfigService returns the SSH configuration service the Host API serves.
 func (rt *HostRuntime) SSHConfigService() (*SSHConfigService, error) {
 	if rt.sshService == nil {
@@ -153,6 +201,14 @@ func (p sshSecretPort) PutSecret(ctx context.Context, scope sshconn.Scope, name 
 	// The redactor must learn the value; the secrets topic must not hear of it.
 	p.svc.notifyMutated(ctx)
 	return meta.SecretID, nil
+}
+
+func (p sshSecretPort) ReadSecret(ctx context.Context, secretID string) ([]byte, error) {
+	v, err := p.svc.store.OpenOwnedSecretValue(ctx, secretstore.OwnerSSH, secretID)
+	if err != nil {
+		return nil, sshErr("read ssh secret", err)
+	}
+	return v, nil
 }
 
 func (p sshSecretPort) DeleteSecret(ctx context.Context, secretID string) error {
