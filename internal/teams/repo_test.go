@@ -93,3 +93,48 @@ func TestSpecWithoutRepoStillDecodes(t *testing.T) {
 		t.Fatalf("sealed repo = %q, want svc", got)
 	}
 }
+
+// TestTaskRepoEditsDecodeAndApply pins the card's repository edit: the repo of
+// a kept task is replaced, the input plan stays untouched, and a missing task,
+// an empty name or a badly shaped name is refused without echoing the value.
+func TestTaskRepoEditsDecodeAndApply(t *testing.T) {
+	t.Parallel()
+	in := validProposalInput()
+	target := in.Tasks[1].ID
+	edit, err := DecodeEditSet([]byte(`{"version":1,"task_repos":[{"task_id":"` + target + `","repo":"svc"}]}`))
+	if err != nil {
+		t.Fatalf("DecodeEditSet: %v", err)
+	}
+	edited, err := ApplyEdits(edit, in, testCatalog(), nil)
+	if err != nil {
+		t.Fatalf("ApplyEdits: %v", err)
+	}
+	if got := findTask(edited, target).Repo; got != repoTestSvc {
+		t.Fatalf("edited repo = %q, want svc", got)
+	}
+	if in.Tasks[1].Repo != "" {
+		t.Fatalf("input repo = %q, want the plan unchanged", in.Tasks[1].Repo)
+	}
+	missing := &EditSet{Version: EditSetVersion, TaskRepos: []TaskRepoEdit{{TaskID: "ghost", Repo: repoTestSvc}}}
+	if _, missingErr := ApplyEdits(missing, in, testCatalog(), nil); !errors.Is(missingErr, ErrMissingDependency) {
+		t.Fatalf("edit of an unknown task = %v, want ErrMissingDependency", missingErr)
+	}
+	for _, body := range []string{
+		`{"version":1,"task_repos":[{"task_id":"","repo":"svc"}]}`,
+		`{"version":1,"task_repos":[{"task_id":"a","repo":""}]}`,
+		`{"version":1,"task_repos":[{"task_id":"a","repo":"../x"}]}`,
+		`{"version":1,"task_repos":[{"task_id":"a","repo":"/etc"}]}`,
+	} {
+		if _, badErr := DecodeEditSet([]byte(body)); !errors.Is(badErr, ErrInvalidSpec) {
+			t.Errorf("DecodeEditSet(%s) = %v, want ErrInvalidSpec", body, badErr)
+		}
+	}
+	tooMany := &EditSet{Version: EditSetVersion, TaskRepos: make([]TaskRepoEdit, MaxProposalTasks+1)}
+	raw, err := json.Marshal(tooMany)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, manyErr := DecodeEditSet(raw); !errors.Is(manyErr, ErrInvalidSpec) {
+		t.Fatalf("too many repo edits = %v, want ErrInvalidSpec", manyErr)
+	}
+}

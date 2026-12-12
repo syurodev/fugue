@@ -117,6 +117,8 @@ export function viewFromProto(v: TeamView): TeamViewVM {
     base: v.base,
     contextFiles: [...v.contextFiles],
     baseBranches: [...v.baseBranches],
+    repoRequired: v.repoRequired,
+    repos: [...v.repos],
     leadBranch: v.leadBranch,
     leadApprovalMode: v.leadApprovalMode,
     leadPermissionMode: v.leadPermissionMode,

@@ -6,6 +6,7 @@ import {
   budgetOf,
   editsOf,
   effectiveBase,
+  effectiveTaskRepo,
   effectiveTaskWorkItem,
   effectiveTeamWorkItems,
   initialDraft,
@@ -18,6 +19,8 @@ import {
   proposedAgentCount,
   removeAdded,
   removeTeamWorkItem,
+  repoBlockMessage,
+  repoChoices,
   resolveWorkItemChip,
   restoreTeamWorkItem,
   roleProfileLine,
@@ -25,7 +28,9 @@ import {
   setBase,
   setEffort,
   setModel,
+  setTaskRepo,
   setTaskWorkItem,
+  tasksMissingRepo,
   teamWorkItemEntries,
   teamWorkItemsEdited,
   toggleRemoved,
@@ -103,6 +108,8 @@ const VIEW: TeamViewVM = {
   leadBranch: "",
   leadApprovalMode: "",
   leadPermissionMode: "",
+  repoRequired: false,
+  repos: [],
 };
 
 const REQUEST: PendingInteractionVM = {
@@ -538,5 +545,78 @@ describe("the team base branch (FUG-229)", () => {
     expect(edits.changed).toBe(true);
     expect(edits.document).toEqual({ version: 1, base: "main" });
     expect(editsOf(baseView, setBase(initialDraft(baseView), "")).document).toEqual({ version: 1, base: "" });
+  });
+});
+
+describe("the repository picker under a multi-repository root (FUG-220)", () => {
+  const multi: TeamViewVM = {
+    ...VIEW,
+    repoRequired: true,
+    repos: ["svc-a", "svc-b"],
+    tasks: [node("lead"), node("api", { repo: "svc-a" }), node("ui"), node("tests", { catalogRole: "api", repo: "svc-a" })],
+  };
+
+  it("needs no repository, offers no picker and sends nothing for a root that is itself a repository", () => {
+    const draft = addTask(initialDraft(VIEW), VIEW, "docs", "Write docs", "svc-a");
+    expect(draft.added[0]?.repo).toBe("");
+    expect(tasksMissingRepo(VIEW, draft)).toEqual([]);
+    expect(repoBlockMessage(VIEW, draft)).toBe("");
+    expect(JSON.stringify(editsOf(VIEW, draft).document)).not.toContain(`"repo"`);
+    expect(setTaskRepo(VIEW, initialDraft(VIEW), "ui", "svc-a")).toEqual(initialDraft(VIEW));
+  });
+
+  it("blocks approval until every agent has a repository, and says how many are missing", () => {
+    const draft = initialDraft(multi);
+    expect(tasksMissingRepo(multi, draft)).toEqual(["ui"]);
+    expect(repoBlockMessage(multi, draft)).toBe("Choose a repository for 1 agent before approving: the workspace folder is not a repository.");
+    const unpicked: TeamViewVM = { ...multi, tasks: [node("lead"), node("api"), node("ui")] };
+    expect(repoBlockMessage(unpicked, initialDraft(unpicked))).toContain("2 agents");
+    expect(repoBlockMessage(multi, setTaskRepo(multi, draft, "ui", "svc-b"))).toBe("");
+  });
+
+  it("ignores the lead and a removed task when it looks for a missing repository", () => {
+    expect(tasksMissingRepo(multi, toggleRemoved(initialDraft(multi), "ui"))).toEqual([]);
+    expect(effectiveTaskRepo(multi, initialDraft(multi), "lead")).toBe("");
+  });
+
+  it("says no repository was found when the host listed none", () => {
+    const empty: TeamViewVM = { ...multi, repos: [] };
+    expect(repoBlockMessage(empty, initialDraft(empty))).toContain("found no repositories");
+  });
+
+  it("changes a task's repository only to a name the host listed, and sends it as a task_repos edit", () => {
+    let draft = setTaskRepo(multi, initialDraft(multi), "api", "svc-b");
+    expect(effectiveTaskRepo(multi, draft, "api")).toBe("svc-b");
+    expect(nodeEdited(multi, draft, multi.tasks[1] as TaskNodeVM)).toBe(true);
+    expect(editsOf(multi, draft).document.task_repos).toEqual([{ task_id: "api", repo: "svc-b" }]);
+    expect(editsOf(multi, draft).changed).toBe(true);
+    draft = setTaskRepo(multi, draft, "api", "svc-a");
+    expect(draft.taskRepos).toEqual({});
+    expect(editsOf(multi, draft).changed).toBe(false);
+    for (const hostile of ["", "..", "../svc-a", "a/b", "/etc", "svc-c"]) {
+      expect(setTaskRepo(multi, initialDraft(multi), "ui", hostile).taskRepos).toEqual({});
+    }
+  });
+
+  it("does not send the repository edit of a removed task", () => {
+    const draft = toggleRemoved(setTaskRepo(multi, initialDraft(multi), "ui", "svc-b"), "ui");
+    expect(editsOf(multi, draft).document.task_repos).toBeUndefined();
+  });
+
+  it("adds an agent only with a listed repository and sends it in add_tasks", () => {
+    const start = initialDraft(multi);
+    expect(addTask(start, multi, "docs", "Write docs").added).toHaveLength(0);
+    expect(addTask(start, multi, "docs", "Write docs", "svc-c").added).toHaveLength(0);
+    expect(addTask(start, multi, "docs", "Write docs", "..").added).toHaveLength(0);
+    const draft = addTask(start, multi, "docs", "Write docs", "svc-b");
+    expect(draft.added[0]?.repo).toBe("svc-b");
+    expect(editsOf(multi, draft).document.add_tasks?.[0]?.repo).toBe("svc-b");
+    expect(tasksMissingRepo(multi, draft)).toEqual(["ui"]);
+  });
+
+  it("keeps a repository the proposal named outside the host's list selectable", () => {
+    expect(repoChoices(multi, "group/svc")).toEqual(["group/svc", "svc-a", "svc-b"]);
+    expect(repoChoices(multi, "svc-a")).toEqual(["svc-a", "svc-b"]);
+    expect(repoChoices(multi, "")).toEqual(["svc-a", "svc-b"]);
   });
 });

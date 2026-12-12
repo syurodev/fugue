@@ -1,5 +1,5 @@
 import { Undo2, X } from "lucide-react";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { Badge, IconButton, Select, type SelectOption, WriteScopeChips } from "../../../kit";
 import { type ProposalWarning, roleProfileLine, type TaskNodeVM, type WorkItemChipVM, type WorkItemSummaryVM } from "../../data";
 import { ProposalWorkItemChip } from "./ProposalWorkItemChip";
@@ -26,6 +26,10 @@ export interface NodeProps {
   readonly modeLine: string;
   readonly warnings: readonly ProposalWarning[];
   readonly workItemChip: WorkItemChipVM | null;
+  /** The repository the task will work in (the user's pick, else the proposal's); "" is the root. */
+  readonly repo: string;
+  /** The repositories the host listed under a root that is not a repository; null shows the repository as text only (FUG-220). */
+  readonly repoChoices: readonly string[] | null;
   readonly workspaceId: string;
   readonly workItems: readonly WorkItemSummaryVM[];
   readonly disabled: boolean;
@@ -33,6 +37,7 @@ export interface NodeProps {
   readonly onEffort: (role: string, effort: string) => void;
   readonly onToggle: (localId: string) => void;
   readonly onWorkItem: (localId: string, key: string) => void;
+  readonly onRepo: (localId: string, repo: string) => void;
 }
 
 const WARNING_LABELS: Readonly<Record<ProposalWarning["kind"], string>> = {
@@ -58,6 +63,8 @@ export const ProposalNode = memo(function ProposalNode({
   modeLine,
   warnings,
   workItemChip,
+  repo,
+  repoChoices,
   workspaceId,
   workItems,
   disabled,
@@ -65,7 +72,9 @@ export const ProposalNode = memo(function ProposalNode({
   onEffort,
   onToggle,
   onWorkItem,
+  onRepo,
 }: NodeProps) {
+  const repoOptions = useMemo<readonly SelectOption[]>(() => (repoChoices ?? []).map((name) => ({ value: name, label: name })), [repoChoices]);
   const isLead = node.hierarchyRole === "lead";
   const role = isLead ? "Lead" : node.catalogRole || node.hierarchyRole;
   return (
@@ -107,10 +116,28 @@ export const ProposalNode = memo(function ProposalNode({
       ) : (
         <>
           {node.goal ? <p className="m-0 whitespace-pre-wrap text-small text-fg">{node.goal}</p> : null}
-          {node.repo !== "" ? (
+          {repoChoices !== null && !isLead ? (
+            <div data-part="proposal-node-repo-picker" className="flex flex-wrap items-end gap-md">
+              <div className="min-w-[14rem]">
+                <Select
+                  label="Repository"
+                  placeholder="Choose a repository"
+                  options={repoOptions}
+                  value={repo === "" ? null : repo}
+                  disabled={disabled || repoOptions.length === 0}
+                  onValueChange={(next) => next !== null && onRepo(localId, next)}
+                />
+              </div>
+              {repo === "" ? (
+                <span data-part="proposal-node-repo-hint" className="text-caption text-tone-warning-fg">
+                  Choose a repository before approving.
+                </span>
+              ) : null}
+            </div>
+          ) : repo !== "" ? (
             <div data-part="proposal-node-repo" className="flex flex-wrap items-center gap-xs">
               <span className="text-caption text-fg-muted">Repository</span>
-              <Badge code>{node.repo}</Badge>
+              <Badge code>{repo}</Badge>
             </div>
           ) : null}
           {node.writeScope.length > 0 ? <WriteScopeChips paths={node.writeScope} /> : null}

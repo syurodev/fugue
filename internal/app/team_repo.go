@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -32,6 +33,9 @@ const (
 	maxRepoNameRunes = 64
 	// maxMissingRepoTasks bounds the task numbers an error lists.
 	maxMissingRepoTasks = 10
+	// codeRepoNotFound leads the refusal of a repository pick the host cannot
+	// map to a repository it found, so the card and the lead can tell why.
+	codeRepoNotFound = "repo_not_found"
 )
 
 // inRoot resolves repo under the canonical root with symlinks followed and
@@ -202,6 +206,67 @@ func safeRepoName(name string) bool {
 		}
 	}
 	return true
+}
+
+// populateRepoChoices fills the card's repository picker for a proposed team:
+// when the lead session's root is not a repository, every agent must name one,
+// and these are the names the host found under it (FUG-220). A failure leaves
+// the picker off; the card then behaves as before and the host still refuses
+// an unusable plan on approve.
+func (s *TasksService) populateRepoChoices(ctx context.Context, view *TeamView, rec *vendorstore.TeamRecord) {
+	if s.git == nil || s.workspaces == nil {
+		return
+	}
+	lead, err := s.store.Snapshot(ctx, rec.SessionID)
+	if err != nil {
+		return
+	}
+	root, err := s.workspaces.SelectSessionCwd(ctx, lead.WorkspaceID, lead.WorkspaceRoot)
+	if err != nil {
+		return
+	}
+	if _, isTree, topErr := s.git.WorkTreeTop(ctx, root); topErr != nil || isTree {
+		return
+	}
+	view.RepoRequired = true
+	view.Repos = listRepos(ctx, s.git, root)
+}
+
+// checkRepoPicks maps every repository name an edit document sets back to a
+// repository the host itself found under the root. The name is untrusted: it
+// is only compared with the discovered names and never joined into a path, so
+// "..", "a/b", an absolute path or an empty name cannot match.
+func (s *TeamProposalService) checkRepoPicks(ctx context.Context, sessionID string, edit *teams.EditSet) error {
+	picks := make([]string, 0, len(edit.TaskRepos)+len(edit.AddTasks))
+	for i := range edit.TaskRepos {
+		picks = append(picks, edit.TaskRepos[i].Repo)
+	}
+	for i := range edit.AddTasks {
+		if edit.AddTasks[i].Repo != "" {
+			picks = append(picks, edit.AddTasks[i].Repo)
+		}
+	}
+	if len(picks) == 0 {
+		return nil
+	}
+	if s.git == nil {
+		return errcode.New(errcode.FailedPrecondition, codeRepoNotFound+": git is not available on this host")
+	}
+	snap, err := s.store.Snapshot(ctx, sessionID)
+	if err != nil {
+		return boundaryError("read the proposing session", err)
+	}
+	root, err := s.workspaces.SelectSessionCwd(ctx, snap.WorkspaceID, snap.WorkspaceRoot)
+	if err != nil {
+		return boundaryError("resolve the workspace root", err)
+	}
+	found := listRepos(ctx, s.git, root)
+	for _, pick := range picks {
+		if !slices.Contains(found, pick) {
+			return errcode.New(errcode.InvalidArgument, codeRepoNotFound+": an edit names a repository the host did not find under the workspace root")
+		}
+	}
+	return nil
 }
 
 // prepareAmendRepos applies the repo rules to the tasks an amend adds: the

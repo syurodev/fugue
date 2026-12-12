@@ -331,6 +331,9 @@ func (s *TeamProposalService) applyEditSet(ctx context.Context, sessionID, edits
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)
 	}
+	if pickErr := s.checkRepoPicks(ctx, sessionID, edit); pickErr != nil {
+		return nil, pickErr
+	}
 	edited, err := teams.ApplyEdits(edit, input, catalogRoles(eff), s.accountResolver())
 	if err != nil {
 		return nil, errcode.Wrap(errcode.InvalidArgument, "the edits do not apply", err)

@@ -67,6 +67,8 @@ const view = (tasks: readonly TaskNodeVM[]): TeamViewVM => ({
   leadBranch: "",
   leadApprovalMode: "",
   leadPermissionMode: "",
+  repoRequired: false,
+  repos: [],
 });
 
 const TASKS = [

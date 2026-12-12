@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"slices"
 
 	"github.com/syurodev/fugue/internal/gitops"
@@ -136,6 +135,12 @@ type TeamView struct {
 	// which a member started now inherits (FUG-233); proposed teams only.
 	LeadApprovalMode   string
 	LeadPermissionMode string
+	// RepoRequired and Repos fill the card's repository picker while the team
+	// is proposed: the lead's root is not a repository, and these are the
+	// sanitised names of the repositories the host found directly under it
+	// (FUG-220).
+	RepoRequired bool
+	Repos        []string
 }
 
 // SetTeamServices wires the team task recovery and interaction services for
@@ -205,6 +210,7 @@ func (s *TasksService) GetTeam(ctx context.Context, teamID, diffTaskID string) (
 	if rec.State == vendorstore.TeamStateProposed && !view.VaultLocked {
 		s.populateBaseChoices(ctx, &view, &rec)
 		s.populateMemberModes(ctx, &view, &rec)
+		s.populateRepoChoices(ctx, &view, &rec)
 	}
 	if diffTaskID != "" {
 		if err := validateDiffTarget(tasks, diffTaskID); err != nil {
@@ -255,6 +261,7 @@ func clearSealedTeamView(view *TeamView) {
 	view.Base, view.ContextFiles = "", nil
 	view.BaseBranches, view.LeadBranch = nil, ""
 	view.LeadApprovalMode, view.LeadPermissionMode = "", ""
+	view.RepoRequired, view.Repos = false, nil
 	for i := range view.Tasks {
 		view.Tasks[i].Goal = ""
 		view.Tasks[i].WriteScope = nil
@@ -454,46 +461,4 @@ func (s *TasksService) resolveDiffRefs(
 		return "", "", false
 	}
 	return baseRef, headRef, true
-}
-
-func summarizeTeam(rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord) TeamSummaryView {
-	var running, asking, failed int
-	for i := range tasks {
-		switch tasks[i].State {
-		case vendorstore.TaskStateStarting, vendorstore.TaskStateRunning,
-			vendorstore.TaskStateChecking, vendorstore.TaskStateReview, vendorstore.TaskStateIntegrating:
-			running++
-		case vendorstore.TaskStateAsking:
-			asking++
-		case vendorstore.TaskStateFailed:
-			failed++
-		case vendorstore.TaskStateQueued, vendorstore.TaskStateDone,
-			vendorstore.TaskStateStopped, vendorstore.TaskStateCancelled, vendorstore.TaskStateUnknown:
-		}
-	}
-	return TeamSummaryView{
-		TeamID:        rec.TeamID,
-		WorkspaceID:   rec.WorkspaceID,
-		SessionID:     rec.SessionID,
-		State:         string(rec.State),
-		WaitingReason: rec.WaitingReason,
-		TaskCount:     clampUint32(rec.TaskCount),
-		RunningCount:  clampUint32(running),
-		AskingCount:   clampUint32(asking),
-		FailedCount:   clampUint32(failed),
-		LastSeq:       rec.LastSeq,
-		CreatedAt:     rec.CreatedAt,
-		UpdatedAt:     rec.UpdatedAt,
-		EndedAt:       rec.EndedAt,
-	}
-}
-
-func clampUint32(n int) uint32 {
-	if n <= 0 {
-		return 0
-	}
-	if n > math.MaxUint32 {
-		return math.MaxUint32
-	}
-	return uint32(n)
 }

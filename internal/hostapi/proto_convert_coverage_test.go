@@ -141,3 +141,16 @@ func TestWorkItemsProtoEnumMappers(t *testing.T) {
 		_ = workItemCombinedCIToProto(ci)
 	}
 }
+
+// TestProtoTeamViewCarriesTheRepositoryChoices pins the picker data of the
+// proposal card (FUG-220): the requirement flag and the names reach the wire.
+func TestProtoTeamViewCarriesTheRepositoryChoices(t *testing.T) {
+	t.Parallel()
+	got := protoTeamView(&app.TeamView{RepoRequired: true, Repos: []string{"svc-a", "svc-b"}})
+	if !got.GetRepoRequired() || len(got.GetRepos()) != 2 || got.GetRepos()[1] != "svc-b" {
+		t.Fatalf("repo choices = %v (required %v), want svc-a, svc-b", got.GetRepos(), got.GetRepoRequired())
+	}
+	if none := protoTeamView(&app.TeamView{}); none.GetRepoRequired() || len(none.GetRepos()) != 0 {
+		t.Fatalf("empty view carries choices: %+v", none)
+	}
+}

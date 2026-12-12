@@ -10,6 +10,7 @@ import {
   EFFORT_LEVELS,
   editsOf,
   effectiveBase,
+  effectiveTaskRepo,
   effectiveTaskWorkItem,
   effectiveTeamWorkItems,
   effortIdsForModel,
@@ -33,12 +34,15 @@ import {
   type RoleOption,
   removeAdded,
   removeTeamWorkItem,
+  repoBlockMessage,
+  repoChoices,
   resolveWorkItemChip,
   restoreTeamWorkItem,
   type SessionSummaryVM,
   setBase,
   setEffort,
   setModel,
+  setTaskRepo,
   setTaskWorkItem,
   type TaskNodeVM,
   type TeamViewVM,
@@ -285,9 +289,12 @@ function ProposalEditor(props: EditorProps) {
   const onEffort = useCallback((role: string, effort: string) => setDraft((d) => setEffort(d, role, effort)), []);
   const onToggle = useCallback((id: string) => setDraft((d) => toggleRemoved(d, id)), []);
   const onWorkItem = useCallback((id: string, key: string) => setDraft((d) => setTaskWorkItem(view, d, id, key)), [view]);
+  const onRepo = useCallback((id: string, repo: string) => setDraft((d) => setTaskRepo(view, d, id, repo)), [view]);
+  // Under a root that is not a repository every agent needs a repository; the card says so instead of leaving the host to refuse (FUG-220).
+  const repoBlock = useMemo(() => repoBlockMessage(view, draft), [view, draft]);
 
   const decide = (choice: ProposalChoice) => {
-    if (busy || submitted.current || locked || !edits.valid) return;
+    if (busy || submitted.current || locked || !edits.valid || repoBlock !== "") return;
     const input = proposalAnswer(item, choice, note, choice === "approve_edited" ? edits : null);
     if (!input) return;
     submitted.current = true;
@@ -304,7 +311,13 @@ function ProposalEditor(props: EditorProps) {
       <Button size="sm" variant="secondary" disabled={disabled || !offers(item, "solo") || Boolean(noteProblem)} onClick={() => decide("solo")}>
         Work alone
       </Button>
-      <Button size="sm" variant="primary" busy={busy} disabled={locked || !offers(item, approveChoice) || !edits.valid} onClick={() => decide(approveChoice)}>
+      <Button
+        size="sm"
+        variant="primary"
+        busy={busy}
+        disabled={locked || !offers(item, approveChoice) || !edits.valid || repoBlock !== ""}
+        onClick={() => decide(approveChoice)}
+      >
         {edits.changed ? "Approve with edits" : "Approve"}
       </Button>
     </div>
@@ -385,6 +398,8 @@ function ProposalEditor(props: EditorProps) {
               modeLine={modeLineFor(row.node)}
               warnings={warningsFor(row.node.taskId, warningsByTask.get(row.node.taskId) ?? EMPTY_WARNINGS, (w) => `${w.kind}:${w.message}`)}
               workItemChip={taskKey ? resolveWorkItemChip(taskKey, view, knownByKey) : null}
+              repo={effectiveTaskRepo(view, draft, localId)}
+              repoChoices={view.repoRequired ? repoChoices(view, row.node.repo) : null}
               workspaceId={view.summary.workspaceId}
               workItems={workItemsList}
               disabled={disabled}
@@ -392,6 +407,7 @@ function ProposalEditor(props: EditorProps) {
               onEffort={onEffort}
               onToggle={onToggle}
               onWorkItem={onWorkItem}
+              onRepo={onRepo}
             />
           );
         })}
@@ -404,6 +420,7 @@ function ProposalEditor(props: EditorProps) {
                 Edited
               </Badge>
               <span className="min-w-0 flex-1 truncate text-small text-fg">{`${a.role} · ${a.goal}`}</span>
+              {a.repo !== "" ? <Badge code>{a.repo}</Badge> : null}
               <Button
                 size="xs"
                 variant="ghost"
@@ -417,7 +434,17 @@ function ProposalEditor(props: EditorProps) {
           ))}
         </ul>
       ) : null}
-      <AddAgent roles={roleNames(view, catalog)} disabled={disabled} onAdd={(role, goal) => setDraft((d) => addTask(d, view, role, goal))} />
+      <AddAgent
+        roles={roleNames(view, catalog)}
+        repos={view.repoRequired ? view.repos : null}
+        disabled={disabled}
+        onAdd={(role, goal, repo) => setDraft((d) => addTask(d, view, role, goal, repo))}
+      />
+      {repoBlock !== "" ? (
+        <div data-part="proposal-repo-block">
+          <Banner kind="warning" message={repoBlock} />
+        </div>
+      ) : null}
       <fieldset className="m-0 flex min-w-0 flex-col gap-sm rounded-md border border-border p-md" data-part="proposal-budget">
         <legend className="px-xs text-label text-fg">Team budget</legend>
         <div className="grid grid-cols-2 gap-md">
