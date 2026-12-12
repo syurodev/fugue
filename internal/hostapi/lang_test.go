@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,12 +26,8 @@ import (
 
 // hostWithLangServer is a host over a socket whose server table holds the fake
 // language server.
-func hostWithLangServer(t *testing.T, result string) *Server {
+func hostWithLangServer(t *testing.T, spec app.LangServerSpec) *Server {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := shortDir(t)
 	clk := clock.NewFake(time.Unix(0, 0))
 	sock, err := ListenSocket(t.Context(), SocketOptions{DataDir: dir})
@@ -43,8 +40,9 @@ func hostWithLangServer(t *testing.T, result string) *Server {
 		WorkspaceEnv: config.MapEnv{config.EnvFugueHome: filepath.Join(t.TempDir(), "Fugue")},
 		Config:       app.HostConfig{HostVersion: testHostE2EVersion, APIVersions: []string{"v1"}},
 		Clock:        clk, IDs: ids.NewUUIDv7(clk, ids.NewDeterministic("host")), Transport: srv,
+		VendorHostEnv:        os.Environ(),
 		TestLangProcessClock: testutil.OSClock(),
-		TestLanguageServers:  []app.LangServerSpec{{Language: "go", Command: exe, Args: fakelsp.Args(fakelsp.Normal, result), Files: map[string]string{".go": "go"}}},
+		TestLanguageServers:  []app.LangServerSpec{spec},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -81,8 +79,18 @@ type langWire struct {
 
 func newLangWire(t *testing.T) *langWire {
 	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := filepath.Join(t.TempDir(), "result.json")
-	srv := hostWithLangServer(t, result)
+	return newLangWireFor(t, app.LangServerSpec{Language: "go", Command: exe, Args: fakelsp.Args(fakelsp.Normal, result), Files: map[string]string{".go": "go"}}, result)
+}
+
+// newLangWireFor is newLangWire over a host whose only language server is spec.
+func newLangWireFor(t *testing.T, spec app.LangServerSpec, result string) *langWire {
+	t.Helper()
+	srv := hostWithLangServer(t, spec)
 	host, httpClient := newTestClient(t, srv.cfg.Socket.Path)
 	workspaces := workspacev1connect.NewWorkspaceServiceClient(httpClient, "http://fugue")
 	if _, err := host.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
@@ -188,5 +196,49 @@ func TestLangServiceRefusesEveryOtherClientKind(t *testing.T) {
 		if connectCodeOf(err) != connect.CodePermissionDenied {
 			t.Errorf("%s by a cli client: %v, want permission_denied", name, err)
 		}
+	}
+}
+
+// publicCodeOf is the host's public error code a client reads from the error detail.
+func publicCodeOf(err error) string {
+	var cerr *connect.Error
+	if !errors.As(err, &cerr) {
+		return ""
+	}
+	for _, d := range cerr.Details() {
+		msg, valueErr := d.Value()
+		if valueErr != nil {
+			continue
+		}
+		if detail, ok := msg.(*hostv1.ErrorDetail); ok {
+			return detail.GetCode()
+		}
+	}
+	return ""
+}
+
+// TestLangServerMissingFromPathAnswersNoServerOverTheWire pins what the File tab
+// reads when the server command is not installed (FUG-268 follow-up): the public
+// code lang.no_server, which the app turns into "install <server>", before and
+// after the consent, and an unknown workspace stays a typed error of its own.
+func TestLangServerMissingFromPathAnswersNoServerOverTheWire(t *testing.T) {
+	t.Parallel()
+	spec := app.LangServerSpec{Language: "typescript", Command: "fugue-test-no-such-language-server", Args: []string{"--stdio"}, Files: map[string]string{".go": "typescript"}}
+	w := newLangWireFor(t, spec, filepath.Join(t.TempDir(), "result.json"))
+	for _, step := range []string{"before the consent", "after the consent"} {
+		_, err := w.definition(t, w.langs)
+		if got := publicCodeOf(err); got != "lang.no_server" {
+			t.Fatalf("definition %s: %v has public code %q, want lang.no_server", step, err, got)
+		}
+		if step == "before the consent" {
+			w.allow(t)
+		}
+	}
+	listed, err := w.langs.ListLanguageServers(t.Context(), connect.NewRequest(&langv1.ListLanguageServersRequest{WorkspaceId: w.wsID}))
+	if err != nil || len(listed.Msg.Servers) != 1 || listed.Msg.Servers[0].Installed || listed.Msg.Servers[0].Server != spec.Command {
+		t.Fatalf("list = (%v, %v), want the server listed as not installed", listed, err)
+	}
+	if _, err := w.langs.ListLanguageServers(t.Context(), connect.NewRequest(&langv1.ListLanguageServersRequest{WorkspaceId: "no-such-workspace"})); publicCodeOf(err) != "workspace.not_found" {
+		t.Fatalf("list of an unknown workspace: %v", err)
 	}
 }

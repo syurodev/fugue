@@ -10,6 +10,7 @@ import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { LangService } from "../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
@@ -91,6 +92,12 @@ export const MEMORY_IMPORT_REQUEST_MAX_BYTES = 32 * 1024 * 1024 + 64 * 1024;
 
 /** internal/hostapi/server.go: WorkItemService handler uses connect.WithReadMaxBytes(app.MemoryRequestMaxBytes). */
 export const WORKITEM_REQUEST_MAX_BYTES = MEMORY_REQUEST_MAX_BYTES;
+
+/**
+ * app.LangRequestMaxBytes: the LangService read cap on the host, one synced buffer (1 MiB) plus framing.
+ * Keep the two equal.
+ */
+export const LANG_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
 
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
@@ -222,6 +229,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(WorkItemService.method.archiveWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
   rule(WorkItemService.method.restoreWorkItem, "unary", WORKITEM_REQUEST_MAX_BYTES),
   rule(WorkItemService.method.refreshWorkItems, "unary", WORKITEM_REQUEST_MAX_BYTES),
+  // Go to definition (FUG-268): language servers installed on the machine. App-only on the host. Without these rules
+  // the hostlink refuses every call with a bare permission_denied and the File tab can only say "not available".
+  rule(LangService.method.listLanguageServers, "unary", LANG_REQUEST_MAX_BYTES),
+  rule(LangService.method.setLanguageConsent, "unary", LANG_REQUEST_MAX_BYTES),
+  rule(LangService.method.syncDocument, "unary", LANG_REQUEST_MAX_BYTES),
+  rule(LangService.method.goToDefinition, "unary", LANG_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));
