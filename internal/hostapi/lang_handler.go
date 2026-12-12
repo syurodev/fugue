@@ -2,7 +2,9 @@ package hostapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"slices"
 
 	"connectrpc.com/connect"
 
@@ -38,6 +40,15 @@ func (h *langHandler) auth(ctx context.Context) (app.LangBackend, string, error)
 	return nil, "", toConnectError(ctx, h.backend, err)
 }
 
+// fail answers a failed call. The codes the File tab turns into its own wording stay quiet; any other failure is
+// logged with its code and the RPC (never a path or text), so a generic "not available" in the UI can be traced.
+func (h *langHandler) fail(ctx context.Context, rpc string, err error) error {
+	if code := errcode.CodeOf(err); !slices.Contains([]errcode.Code{errcode.LangConsentRequired, errcode.LangNoServer, errcode.LangTimeout, errcode.LangServerFailed}, code) {
+		slog.WarnContext(ctx, "language service call failed", "rpc", rpc, "error_code", string(code))
+	}
+	return toConnectError(ctx, h.backend, err)
+}
+
 func (h *langHandler) ListLanguageServers(ctx context.Context, req *connect.Request[langv1.ListLanguageServersRequest]) (*connect.Response[langv1.ListLanguageServersResponse], error) {
 	svc, principal, err := h.auth(ctx)
 	if err != nil {
@@ -45,7 +56,7 @@ func (h *langHandler) ListLanguageServers(ctx context.Context, req *connect.Requ
 	}
 	servers, err := svc.ListLanguageServers(ctx, principal, req.Msg.GetWorkspaceId())
 	if err != nil {
-		return nil, toConnectError(ctx, h.backend, err)
+		return nil, h.fail(ctx, "ListLanguageServers", err)
 	}
 	out := &langv1.ListLanguageServersResponse{Servers: make([]*langv1.LanguageServer, 0, len(servers))}
 	for _, s := range servers {
@@ -63,7 +74,7 @@ func (h *langHandler) SetLanguageConsent(ctx context.Context, req *connect.Reque
 		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "command_id is required"))
 	}
 	if err := svc.SetLanguageConsent(ctx, principal, req.Msg.GetWorkspaceId(), req.Msg.GetAllowed()); err != nil {
-		return nil, toConnectError(ctx, h.backend, err)
+		return nil, h.fail(ctx, "SetLanguageConsent", err)
 	}
 	return connect.NewResponse(&langv1.SetLanguageConsentResponse{}), nil
 }
@@ -77,7 +88,7 @@ func (h *langHandler) SyncDocument(ctx context.Context, req *connect.Request[lan
 	m := req.Msg
 	ref := app.LangDocRef{WorkspaceID: m.GetWorkspaceId(), RootName: m.GetRootName(), Path: m.GetPath()}
 	if err := svc.SyncDocument(ctx, principal, ref, m.GetVersion(), m.GetContent(), m.GetClosed()); err != nil {
-		return nil, toConnectError(ctx, h.backend, err)
+		return nil, h.fail(ctx, "SyncDocument", err)
 	}
 	return connect.NewResponse(&langv1.SyncDocumentResponse{}), nil
 }
@@ -91,7 +102,7 @@ func (h *langHandler) GoToDefinition(ctx context.Context, req *connect.Request[l
 	ref := app.LangDocRef{WorkspaceID: m.GetWorkspaceId(), RootName: m.GetRootName(), Path: m.GetPath()}
 	locs, err := svc.GoToDefinition(ctx, principal, ref, int(m.GetLine()), int(m.GetCharacter()))
 	if err != nil {
-		return nil, toConnectError(ctx, h.backend, err)
+		return nil, h.fail(ctx, "GoToDefinition", err)
 	}
 	out := &langv1.GoToDefinitionResponse{Locations: make([]*langv1.DefinitionLocation, 0, len(locs))}
 	for _, l := range locs {

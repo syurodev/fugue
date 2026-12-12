@@ -6,6 +6,7 @@ import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
+import { LangService } from "../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
@@ -19,6 +20,7 @@ import {
   APPSTATE_REQUEST_MAX_BYTES,
   checkRequest,
   INTERACTION_REQUEST_MAX_BYTES,
+  LANG_REQUEST_MAX_BYTES,
   LOGIN_CODE_MAX_BYTES,
   MEMORY_IMPORT_REQUEST_MAX_BYTES,
   MEMORY_REQUEST_MAX_BYTES,
@@ -165,6 +167,10 @@ describe("allowlist", () => {
       `/fugue.workitems.v1.WorkItemService/ArchiveWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
       `/fugue.workitems.v1.WorkItemService/RestoreWorkItem unary ${WORKITEM_REQUEST_MAX_BYTES}`,
       `/fugue.workitems.v1.WorkItemService/RefreshWorkItems unary ${WORKITEM_REQUEST_MAX_BYTES}`,
+      `/fugue.lang.v1.LangService/ListLanguageServers unary ${LANG_REQUEST_MAX_BYTES}`,
+      `/fugue.lang.v1.LangService/SetLanguageConsent unary ${LANG_REQUEST_MAX_BYTES}`,
+      `/fugue.lang.v1.LangService/SyncDocument unary ${LANG_REQUEST_MAX_BYTES}`,
+      `/fugue.lang.v1.LangService/GoToDefinition unary ${LANG_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -279,6 +285,17 @@ describe("allowlist", () => {
     expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
   });
 
+  it.each(["ListLanguageServers", "SetLanguageConsent", "SyncDocument", "GoToDefinition"])(
+    "allows LangService %s at the host's read cap: a 1 MiB buffer fits, one byte over the cap does not (FUG-268)",
+    (name) => {
+      const path = `/fugue.lang.v1.LangService/${name}`;
+      expect(LANG_REQUEST_MAX_BYTES).toBe(1024 * 1024 + 64 * 1024);
+      expect(checkRequest(path, "unary", 1024 * 1024 + 1024)).toBeNull();
+      expect(checkRequest(path, "unary", LANG_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+      expect(checkRequest(path, "stream", 0)).toBe("kind_mismatch");
+    },
+  );
+
   it("allows ReadLocalImage at the workspace read cap and nothing wider (FUG-156)", () => {
     const path = "/fugue.workspace.v1.WorkspaceService/ReadLocalImage";
     expect(checkRequest(path, "unary", 1024)).toBeNull();
@@ -353,6 +370,7 @@ describe("allowlist", () => {
         AppStateService,
         HostService,
         InteractionService,
+        LangService,
         MemoryService,
         SecretService,
         TaskService,
@@ -383,7 +401,11 @@ describe("allowlist", () => {
 
       for (const [varName, svcName] of clientVars) {
         const svc = servicesByName.get(svcName);
-        if (!svc) continue;
+        if (!svc) {
+          // A service the renderer calls but this list does not know would pass unchecked, as LangService did (FUG-268).
+          missing.push(`${path.basename(file)}: ${svcName} is not in the service list of this test`);
+          continue;
+        }
         const callRe = new RegExp(`\\b${varName}\\.([a-zA-Z0-9_]+)\\s*\\(`, "g");
         for (const call of src.matchAll(callRe)) {
           const methodKey = call[1];
