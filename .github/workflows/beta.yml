@@ -235,7 +235,18 @@ jobs:
           done
           got=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).host_version' "$data/host.json" || true)
           hostpid=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pid' "$data/host.json" || true)
+          # A quit can be held by the window close guard (it asks the host about
+          # running work), so the app gets 10 s to leave after SIGTERM and is
+          # then killed: the smoke checks the host start, not the quit.
           kill "$pid" 2>/dev/null || true
+          for _ in $(seq 1 20); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.5
+          done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "::warning::the app did not quit within 10 s of SIGTERM; killing it"
+            kill -KILL "$pid" 2>/dev/null || true
+          fi
           [ -n "$hostpid" ] && kill "$hostpid" 2>/dev/null || true
           wait "$pid" 2>/dev/null || true
           if [ "$got" != "$VERSION" ]; then
