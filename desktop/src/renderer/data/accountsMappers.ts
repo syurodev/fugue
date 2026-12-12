@@ -56,6 +56,7 @@ export function accountFromProto(a: Account): AccountVM {
     checkedAt: a.checkedAt,
     checkFailed: a.checkFailed,
     checkOutcome: a.checkOutcome,
+    extraAccountsIgnored: a.extraAccountsIgnored,
   };
 }
 
@@ -82,6 +83,7 @@ export interface WireJsonAccount {
   readonly checked_at?: string;
   readonly check_failed?: boolean;
   readonly check_outcome?: string;
+  readonly extra_accounts_ignored?: string;
 }
 
 export interface WireJsonQuotaSnapshot {
@@ -120,6 +122,7 @@ export function accountFromJson(raw: WireJsonAccount): AccountVM {
     checkedAt: raw.checked_at ?? "",
     checkFailed: raw.check_failed ?? false,
     checkOutcome: raw.check_outcome ?? "",
+    extraAccountsIgnored: raw.extra_accounts_ignored ?? "",
   };
 }
 

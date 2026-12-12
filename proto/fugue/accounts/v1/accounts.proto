@@ -58,6 +58,11 @@ message Account {
   // "failed" or "timed_out"; empty before any check. A client words a failed
   // check from it, for example "did not answer within 10s" for "timed_out".
   string check_outcome = 12;
+  // extra_accounts_ignored is "single_account_vendor" when extra accounts were
+  // configured for this vendor and the host ignored them because the vendor
+  // allows one account only (agy keeps one machine-wide sign-in); empty
+  // otherwise.
+  string extra_accounts_ignored = 13;
 }
 
 message ListAccountsRequest {}

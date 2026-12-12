@@ -80,6 +80,9 @@ type AccountView struct {
 	// CheckOutcome is how the latest check ended: ok, not_installed, failed or
 	// timed_out; empty before any check.
 	CheckOutcome string `json:"check_outcome,omitempty"`
+	// ExtraAccountsIgnored is a reason code, set when extra accounts configured
+	// for this vendor were ignored because it allows one account only.
+	ExtraAccountsIgnored string `json:"extra_accounts_ignored,omitempty"`
 }
 
 type quotaSnapshot struct {
@@ -361,7 +364,8 @@ func accountViews(accounts []vendor.Account) []AccountView {
 func accountView(a *vendor.Account) AccountView {
 	view := AccountView{
 		Vendor: a.Vendor, State: string(a.State), Login: string(a.Login), QuotaKnown: a.QuotaKnown,
-		QuotaGate: vendor.QuotaGateThreshold, CLI: string(a.CLI), CheckFailed: a.CheckFailed, CheckOutcome: string(a.CheckOutcome), Windows: make([]QuotaWindowView, 0, len(a.Windows)),
+		QuotaGate: vendor.QuotaGateThreshold, CLI: string(a.CLI), CheckFailed: a.CheckFailed, CheckOutcome: string(a.CheckOutcome),
+		ExtraAccountsIgnored: a.ExtraAccountsIgnored, Windows: make([]QuotaWindowView, 0, len(a.Windows)),
 	}
 	if a.State == vendor.AccountPaused {
 		view.PausedUntil = a.PausedUntil.UTC().Format(time.RFC3339)

@@ -90,6 +90,10 @@ type Account struct {
 	// CheckOutcome is how the latest check ended, so a client can say why a
 	// failed check failed.
 	CheckOutcome CheckOutcome
+	// ExtraAccountsIgnored is ExtraAccountsUnsupported when extra accounts
+	// were configured for a vendor that allows one account only; empty
+	// otherwise.
+	ExtraAccountsIgnored string
 }
 
 // AccountVendor declares one vendor the registry tracks.
@@ -116,6 +120,7 @@ type accountRecord struct {
 	checkedAt     time.Time
 	checkFailed   bool
 	checkOutcome  CheckOutcome
+	extraIgnored  string
 }
 
 // Accounts holds vendor accounts in memory (F9.10a default account; F11.8
@@ -173,6 +178,9 @@ func (a *Accounts) RegisterAccount(vendorName, accountID string, home AccountHom
 	v, ok := a.vendors[vendorName]
 	if !ok {
 		return errcode.New(errcode.InvalidArgument, "unknown vendor for account registration")
+	}
+	if !SupportsExtraAccounts(vendorName) {
+		return errcode.New(errcode.FailedPrecondition, "vendor supports a single account only")
 	}
 	key := accountKey{vendor: vendorName, id: accountID}
 	if _, exists := a.records[key]; exists {
@@ -236,6 +244,13 @@ func (a *Accounts) ObserveAccountLogin(vendor, accountID string, login LoginStat
 		}
 		r.checkedAt, r.checkFailed, r.checkOutcome = now, false, CheckOutcomeOK
 	})
+}
+
+// NoteExtraAccountsIgnored records that extra accounts configured for vendor
+// were ignored because the vendor allows one account only, so a client can say
+// why. It touches the default account only.
+func (a *Accounts) NoteExtraAccountsIgnored(vendor string) {
+	a.observe(vendor, DefaultAccountID, func(r *accountRecord) { r.extraIgnored = ExtraAccountsUnsupported })
 }
 
 // ObserveCLIMissing records that a check did not find the vendor's CLI. The
@@ -490,7 +505,8 @@ func (r *accountRecord) view(now time.Time) Account {
 		Vendor: r.vendor.Name, ID: r.id, State: AccountOK, Login: r.login,
 		QuotaKnown: r.vendor.DirectQuota, UpdatedAt: r.updatedAt,
 		CLI: r.cli, CheckedAt: r.checkedAt, CheckFailed: r.checkFailed, CheckOutcome: r.checkOutcome,
-		Windows: make([]Window, 0, len(r.windows)),
+		ExtraAccountsIgnored: r.extraIgnored,
+		Windows:              make([]Window, 0, len(r.windows)),
 	}
 	for _, w := range r.windows {
 		out.Windows = append(out.Windows, w)
@@ -528,6 +544,7 @@ func exhausted(w *Window) bool {
 func sameAccount(x, y *Account) bool {
 	return x.State == y.State && x.Login == y.Login && x.PausedUntil.Equal(y.PausedUntil) &&
 		x.CLI == y.CLI && x.CheckedAt.Equal(y.CheckedAt) && x.CheckFailed == y.CheckFailed && x.CheckOutcome == y.CheckOutcome &&
+		x.ExtraAccountsIgnored == y.ExtraAccountsIgnored &&
 		sameWindows(x.Windows, y.Windows)
 }
 

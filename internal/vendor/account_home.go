@@ -18,6 +18,19 @@ const (
 	vendorAgy       = "agy"
 )
 
+// ExtraAccountsUnsupported is the reason code a client shows when the host
+// ignored extra accounts configured for a vendor that keeps one sign-in per
+// machine (agy keeps its Google sign-in in the OS keyring, not in the account
+// home, so a second account would show the same login twice).
+const ExtraAccountsUnsupported = "single_account_vendor"
+
+// SupportsExtraAccounts reports whether vendorName can have opt-in extra
+// accounts (F11.8). Fugue follows whatever the vendor CLI is signed into on the
+// machine, and only claude and codex keep their sign-in inside the account home.
+func SupportsExtraAccounts(vendorName string) bool {
+	return vendorName == vendorClaude || vendorName == vendorCodex
+}
+
 // MultiAccountTermsWarning returns the vendor terms-of-service warning shown
 // when the user opts into multiple accounts per vendor (orchestration §8).
 func MultiAccountTermsWarning() string {
@@ -61,6 +74,9 @@ func PrepareExtraHome(dataDir, vendorName, accountID, primaryHomeDir string) (Ac
 	if !isKnownVendorName(vendorName) {
 		return AccountHome{}, errcode.New(errcode.InvalidArgument, "unknown vendor for extra account home")
 	}
+	if !SupportsExtraAccounts(vendorName) {
+		return AccountHome{}, errcode.New(errcode.FailedPrecondition, "vendor supports a single account only")
+	}
 	if err := ValidateAccountID(accountID); err != nil {
 		return AccountHome{}, err
 	}
@@ -93,8 +109,6 @@ func DefaultPrimaryHomeDir(userHomeDir, vendorName string) string {
 		return filepath.Join(cleanHome, ".claude")
 	case vendorCodex:
 		return filepath.Join(cleanHome, ".codex")
-	case vendorAgy:
-		return cleanHome
 	default:
 		return ""
 	}
@@ -130,12 +144,6 @@ func sharedVendorItems(vendorName string) []string {
 		return []string{"settings.json", "settings.local.json", "plugins", "skills", "commands", "CLAUDE.md"}
 	case vendorCodex:
 		return []string{"config.toml", "instructions.md", "skills", "rules"}
-	case vendorAgy:
-		return []string{
-			filepath.Join(".gemini", "settings.json"),
-			filepath.Join(".gemini", "GEMINI.md"),
-			filepath.Join(".gemini", "antigravity", "skills"),
-		}
 	default:
 		return nil
 	}

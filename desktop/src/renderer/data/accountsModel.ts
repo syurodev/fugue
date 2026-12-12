@@ -12,6 +12,8 @@ export const ACCOUNT_CLI_UNKNOWN = "unknown";
 export const ACCOUNT_CLI_INSTALLED = "installed";
 export const ACCOUNT_CLI_NOT_INSTALLED = "not_installed";
 
+/** Reason code: extra accounts configured for a vendor that allows one account only were ignored. */
+export const EXTRA_ACCOUNTS_UNSUPPORTED = "single_account_vendor";
 export const CHECK_OUTCOME_OK = "ok";
 export const CHECK_OUTCOME_NOT_INSTALLED = "not_installed";
 export const CHECK_OUTCOME_FAILED = "failed";
@@ -71,6 +73,8 @@ export interface AccountVM {
   readonly checkFailed: boolean;
   /** "ok", "not_installed", "failed", "timed_out", or empty before any check. */
   readonly checkOutcome: string;
+  /** "single_account_vendor" when extra accounts configured for this vendor were ignored, else empty. */
+  readonly extraAccountsIgnored: string;
 }
 
 /** One login progress snapshot or event from the `login` topic. */
