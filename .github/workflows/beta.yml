@@ -100,7 +100,10 @@ jobs:
           bunx electron-builder --linux deb "-c.extraMetadata.version=$VERSION"
       - name: one .deb
         working-directory: desktop/dist
-        run: test "$(ls ./*.deb | wc -l)" -eq 1
+        run: |
+          shopt -s nullglob
+          debs=(./*.deb)
+          test "${#debs[@]}" -eq 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: beta-linux-${{ github.ref_name }}
@@ -159,8 +162,10 @@ jobs:
         working-directory: desktop/dist
         run: |
           VERSION="${TAG#v}"
-          test "$(ls -d mac*/Fugue.app | wc -l)" -eq 1
-          app=$(ls -d mac*/Fugue.app)
+          shopt -s nullglob
+          apps=(mac*/Fugue.app)
+          test "${#apps[@]}" -eq 1
+          app=${apps[0]}
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --verify --strict --verbose=2 "$app/Contents/Resources/fugue"
           for target in "$app" "$app/Contents/Resources/fugue"; do
@@ -178,8 +183,10 @@ jobs:
             echo "::error::the app reports $got, want $VERSION"
             exit 1
           fi
-          test "$(ls ./*.dmg | wc -l)" -eq 1
-          test "$(ls ./*.zip | wc -l)" -eq 1
+          dmgs=(./*.dmg)
+          zips=(./*.zip)
+          test "${#dmgs[@]}" -eq 1
+          test "${#zips[@]}" -eq 1
           hdiutil verify ./*.dmg
       # The host has no --version flag. The packaged host is run the way the app
       # runs it (`fugue serve`) in a private temporary data directory, and the
@@ -188,7 +195,8 @@ jobs:
         working-directory: desktop/dist
         run: |
           VERSION="${TAG#v}"
-          host="$PWD/$(ls -d mac*/Fugue.app)/Contents/Resources/fugue"
+          apps=(mac*/Fugue.app)
+          host="$PWD/${apps[0]}/Contents/Resources/fugue"
           data=$(mktemp -d "$RUNNER_TEMP/fugue-smoke-host.XXXXXX")
           SYNX_FUGUE_DATA_DIR="$data" "$host" serve >"$RUNNER_TEMP/smoke-host.log" 2>&1 &
           pid=$!
@@ -214,7 +222,8 @@ jobs:
         working-directory: desktop/dist
         run: |
           VERSION="${TAG#v}"
-          exe="$PWD/$(ls -d mac*/Fugue.app)/Contents/MacOS/Fugue"
+          apps=(mac*/Fugue.app)
+          exe="$PWD/${apps[0]}/Contents/MacOS/Fugue"
           data=$(mktemp -d "$RUNNER_TEMP/fugue-smoke-app.XXXXXX")
           user=$(mktemp -d "$RUNNER_TEMP/fugue-smoke-user.XXXXXX")
           ELECTRON_ENABLE_LOGGING=1 SYNX_FUGUE_DATA_DIR="$data" "$exe" --user-data-dir="$user" >"$RUNNER_TEMP/smoke-app.log" 2>&1 &
@@ -275,10 +284,13 @@ jobs:
       - name: checksums
         working-directory: assets
         run: |
+          shopt -s nullglob
           for ext in deb dmg zip; do
-            test "$(ls ./*."$ext" | wc -l)" -eq 1
+            files=(./*."$ext")
+            test "${#files[@]}" -eq 1
           done
-          test "$(ls | wc -l)" -eq 3
+          all=(./*)
+          test "${#all[@]}" -eq 3
           sha256sum -- *.deb *.dmg *.zip > SHA256SUMS
           cat SHA256SUMS
       # The notes start with how to open the unnotarized macOS app, then list the
