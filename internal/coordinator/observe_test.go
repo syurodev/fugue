@@ -10,6 +10,7 @@ import (
 	"github.com/syurodev/fugue/internal/kernel"
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 func makeModelResponseObservation(
@@ -466,6 +467,46 @@ func TestObservationRejectionsAndEdgeCases(t *testing.T) {
 	_, err = sess.SubmitObservation(ctx, &obsEmptyRun)
 	if !errors.Is(err, ErrSessionStopped) {
 		t.Errorf("expected ErrSessionStopped on stopped session, got %v", err)
+	}
+}
+
+// A context canceled before the call must never be posted to the actor. A
+// receiver is always ready on the mailbox here, so a random select between the
+// send and ctx.Done would post about half of these calls.
+func TestSubmitCanceledContextNeverReachesActor(t *testing.T) {
+	t.Parallel()
+
+	const calls = 100
+	sess := &Session{
+		mailbox: make(chan submission),
+		stopped: make(chan struct{}),
+	}
+	posted := 0
+	receiver := supervise.Go(t.Context(), "test.mailbox-receiver", func(_ context.Context) error {
+		for sub := range sess.mailbox {
+			posted++
+			sub.replyCh <- submitReply{reply: Reply{}, err: nil}
+		}
+		return nil
+	})
+
+	cancCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	obs := makeModelResponseObservation("s1", "r1", "m1", "a1", "cmd-canceled", 1, 1, 5)
+	for i := range calls {
+		if _, err := sess.SubmitObservation(cancCtx, &obs); !errors.Is(err, context.Canceled) {
+			t.Fatalf("observation %d: expected context.Canceled, got %v", i, err)
+		}
+		if _, err := sess.Submit(cancCtx, &Request{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("request %d: expected context.Canceled, got %v", i, err)
+		}
+	}
+
+	close(sess.mailbox)
+	<-receiver.Done()
+	if posted != 0 {
+		t.Errorf("%d of %d calls with a canceled context reached the mailbox", posted, 2*calls)
 	}
 }
 

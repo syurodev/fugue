@@ -193,6 +193,14 @@ func (s *Session) enqueue(ctx context.Context, sub *submission) (Reply, error) {
 	default:
 	}
 
+	// A context canceled before the call must never reach the actor. Without
+	// this check the send select below picks at random between a free mailbox
+	// and a done context, so the same call would sometimes be processed and
+	// sometimes rejected as canceled.
+	if err := ctx.Err(); err != nil {
+		return Reply{}, fmt.Errorf("submit send: %w", err)
+	}
+
 	select {
 	case s.mailbox <- *sub:
 	case <-ctx.Done():
