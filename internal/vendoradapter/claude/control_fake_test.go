@@ -118,8 +118,6 @@ func answerFakeControl(variant, id, line string) {
 		answerFakeContextUsage(variant, id)
 	case strings.Contains(line, `"subtype":"`+controlGenerateTitle+`"`):
 		answerFakeGenerateTitle(variant, id, line)
-	case strings.Contains(line, `"subtype":"`+controlRenameSession+`"`):
-		answerFakeRenameSession(variant, id, line)
 	}
 }
 
@@ -137,27 +135,6 @@ func answerFakeSetModel(variant, id, line string) {
 		return
 	}
 	writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"model":%q}}}`+"\n", id, req.Request.Model))
-}
-
-// answerFakeRenameSession plays the CLI's rename_session: the success answer
-// carries no payload and the accepted name comes back as a session_title_changed
-// frame ahead of it, as recorded from claude 2.1.346; the refuse variant
-// answers with the vendor's own error text.
-func answerFakeRenameSession(variant, id, line string) {
-	var req struct {
-		Request struct {
-			Title string `json:"title"`
-		} `json:"request"`
-	}
-	if json.Unmarshal([]byte(line), &req) != nil {
-		os.Exit(1)
-	}
-	if variant == fakeControlRefuseConfigDir {
-		writeFakeControlError(id)
-		return
-	}
-	writeOut(fmt.Sprintf(`{"type":"system","subtype":"session_title_changed","title":%q,"uuid":"title-uuid","session_id":"session-test-control"}`+"\n", req.Request.Title))
-	writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q}}`+"\n", id))
 }
 
 // fakeControlUsage is the fixed breakdown the ok-variant fake reports: two

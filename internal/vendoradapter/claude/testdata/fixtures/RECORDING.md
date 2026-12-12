@@ -215,3 +215,21 @@ why the host cuts the text. The file keeps four built-ins verbatim (`compact`, `
 `system/init` line is hand-written at version 2.1.346 and lists one name (`no-description`)
 that the answer does not describe. The `models` list and every account, plugin and pid field
 are replaced by the minimal placeholder shape.
+
+## Control requests measured for later features (FUG-189)
+
+No fixture file: these answers were read on the real `claude` 2.1.346 (2026-12-12, `-p
+--input-format stream-json --output-format stream-json --verbose --replay-user-messages`,
+isolated `CLAUDE_CONFIG_DIR`, one `initialize` request, no user message, no model call) and
+no adapter method uses them yet.
+
+- `rename_session` with `{"title":"<name>","source":"host"}` answers a `control_response`
+  `success` with no `response` payload. Just before it the CLI sends
+  `{"type":"system","subtype":"session_title_changed","title":"<name>","uuid":...,"session_id":...,"written_at":...}`,
+  which the normalizer already turns into `Observation.Title`. `source` is `remote` or `host`
+  (the SDK's `SDKControlRenameSessionRequest`); `session_id` is optional and makes the CLI
+  refuse the rename if it has moved to another session. An empty title answers
+  `{"subtype":"error","error":"title must be non-empty"}`.
+- `get_settings` answers `{"effective":{},"sources":[],"served_settings_state":"ineligible","applied":{"model":...,"effort":...,...}}`.
+- `apply_flag_settings` takes `{"settings":{...}}` (SDK type only, not exercised): it merges
+  into the flag settings layer, not the user's settings files.
