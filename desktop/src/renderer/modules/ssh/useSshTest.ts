@@ -49,7 +49,11 @@ export interface SshTestControls {
   dismiss(): void;
 }
 
-export function useSshTest(config: SshConfigVM | undefined, workspaceId: string): SshTestControls {
+/**
+ * `saveNonce` counts the successful saves of the form: replacing only the secret changes nothing the settings key can see
+ * (`hasSecret` stays true), yet the old result no longer describes what is saved.
+ */
+export function useSshTest(config: SshConfigVM | undefined, workspaceId: string, saveNonce = 0): SshTestControls {
   const { ssh } = useHostData();
   const [state, setState] = useState<SshTestState>(IDLE);
   const abort = useRef<AbortController | null>(null);
@@ -69,6 +73,7 @@ export function useSshTest(config: SshConfigVM | undefined, workspaceId: string)
         config.saveMode,
         config.proxyJumpId,
         config.hasSecret,
+        saveNonce,
       ])
     : "";
 

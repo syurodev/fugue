@@ -60,16 +60,16 @@ function fakeActions(results: SshTestResultVM[]) {
 let root: Root;
 let controls: SshTestControls;
 
-function Probe({ config: c }: { readonly config: SshConfigVM | undefined }) {
-  controls = useSshTest(c, "ws-1");
+function Probe({ config: c, nonce = 0 }: { readonly config: SshConfigVM | undefined; readonly nonce?: number }) {
+  controls = useSshTest(c, "ws-1", nonce);
   return null;
 }
 
 function mount(actions: SshActions, c: SshConfigVM | undefined) {
   const data = { ssh: actions, queryClient: new QueryClient(), start: () => () => undefined } as unknown as HostData;
-  const render = (next: SshConfigVM | undefined) =>
+  const render = (next: SshConfigVM | undefined, nonce = 0) =>
     act(async () => {
-      root.render(createElement(HostDataProvider, { data }, createElement(Probe, { config: next })));
+      root.render(createElement(HostDataProvider, { data }, createElement(Probe, { config: next, nonce })));
     });
   return { render, first: () => render(c) };
 }
@@ -172,6 +172,20 @@ describe("useSshTest (FUG-287)", () => {
     await flush();
     await view.render(config({ trustedHostKeys: ["SHA256:new"], updatedAtMs: 2 }));
     expect(controls.state.phase).toBe("done");
+  });
+
+  it("starts over after a save that only replaced the secret: nothing the settings show changed, but the result is stale", async () => {
+    const { actions } = fakeActions([]);
+    const view = mount(actions, config({ hasSecret: true }));
+    await view.first();
+    await act(async () => controls.run());
+    await flush();
+    expect(controls.state.phase).toBe("done");
+    // The same configuration as the list reads it back, hasSecret true before and after.
+    await view.render(config({ hasSecret: true, updatedAtMs: 9 }), 0);
+    expect(controls.state.phase).toBe("done");
+    await view.render(config({ hasSecret: true, updatedAtMs: 9 }), 1);
+    expect(controls.state.phase).toBe("idle");
   });
 
   it("does not test again once it is gone: a trust that settles late starts nothing", async () => {

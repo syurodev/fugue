@@ -304,13 +304,22 @@ describe("secrets on a jump chain", () => {
     const requests = secretRequests(need("jump"), target, [target, jump]);
     expect(requests?.map((r) => [r.configId, r.required])).toEqual([
       ["jump-1", true],
-      ["cfg-1", false],
+      ["cfg-1", true],
     ]);
     // Reported on the target: the target's first, the jump's second and optional.
     expect(secretRequests(need("target"), target, [target, jump])?.map((r) => [r.configId, r.required])).toEqual([
       ["cfg-1", true],
-      ["jump-1", false],
+      ["jump-1", true],
     ]);
+  });
+
+  it("makes the other hop's secret optional only for a key, whose passphrase may be empty", () => {
+    const keyTarget = { ...target, auth: "key_file" as const };
+    expect(secretRequests(need("jump"), keyTarget, [keyTarget, jump])?.map((r) => [r.configId, r.required])).toEqual([
+      ["jump-1", true],
+      ["cfg-1", false],
+    ]);
+    expect(secretRequests(need("jump"), target, [target, jump])?.map((r) => r.required)).toEqual([true, true]);
   });
 
   it("asks only for the failing hop when the other one stores its secret or uses ssh-agent", () => {

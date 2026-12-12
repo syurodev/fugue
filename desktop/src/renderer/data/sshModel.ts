@@ -408,7 +408,8 @@ export function secretRequests(outcome: TestOutcome, config: SshConfigVM, config
         configId: e.c.id,
         hop: e.hop,
         kind,
-        required: e.hop === outcome.hop,
+        // The reported hop is missing its secret. The other one is too, unless its key may have no passphrase: a password cannot be empty.
+        required: e.hop === outcome.hop || e.c.auth === "password",
         label: e.hop === "jump" ? `Jump host ${noun}` : noun === "password" ? "Password" : "Key passphrase",
       };
     });

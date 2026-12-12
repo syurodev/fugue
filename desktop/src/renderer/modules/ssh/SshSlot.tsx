@@ -71,7 +71,8 @@ function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld,
   const [deleting, setDeleting] = useState(false);
   const save = useSshCall((actions, input: Parameters<typeof actions.save>[0]) => actions.save(input));
   const duplicate = useSshCall((actions, config: SshConfigVM) => actions.duplicate(config.id, workspaceId));
-  const controls = useSshTest(saved, workspaceId);
+  const [saveNonce, setSaveNonce] = useState(0);
+  const controls = useSshTest(saved, workspaceId, saveNonce);
   const formId = useId();
 
   const errors: SshDraftErrors = {
@@ -112,6 +113,7 @@ function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld,
       });
       // The secret field is empty again, whatever was typed: the host never sends one back.
       setDraft(draftFromConfig(result));
+      setSaveNonce((n) => n + 1);
       setShowErrors(false);
       onSaved(result);
     } catch (error) {
