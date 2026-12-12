@@ -17,13 +17,14 @@ import (
 )
 
 type rawPolicy struct {
-	ApprovalMode   *string       `toml:"approval_mode,omitempty"`
-	SandboxProfile *string       `toml:"sandbox_profile,omitempty"`
-	ShellAsk       *[]string     `toml:"shell_ask,omitempty"`
-	ShellAskAdd    *[]string     `toml:"shell_ask_add,omitempty"`
-	ShellAllow     *[]string     `toml:"shell_allow,omitempty"`
-	ShellAllowAdd  *[]string     `toml:"shell_allow_add,omitempty"`
-	EnvTags        *[]EnvTagRule `toml:"env_tags,omitempty"`
+	ApprovalMode    *string       `toml:"approval_mode,omitempty"`
+	SandboxProfile  *string       `toml:"sandbox_profile,omitempty"`
+	ShellAsk        *[]string     `toml:"shell_ask,omitempty"`
+	ShellAskAdd     *[]string     `toml:"shell_ask_add,omitempty"`
+	ShellAllow      *[]string     `toml:"shell_allow,omitempty"`
+	ShellAllowAdd   *[]string     `toml:"shell_allow_add,omitempty"`
+	EnvTags         *[]EnvTagRule `toml:"env_tags,omitempty"`
+	LanguageServers *string       `toml:"language_servers,omitempty"`
 }
 
 type rawEnv struct {
@@ -300,6 +301,7 @@ func validatePolicy(file string, pol *rawPolicy) error {
 		validateAddPair(file, "policy.shell_ask", pol.ShellAsk, pol.ShellAskAdd, false),
 		validateAddPair(file, "policy.shell_allow", pol.ShellAllow, pol.ShellAllowAdd, false),
 		validateEnvTags(file, pol.EnvTags),
+		errIf(pol.LanguageServers != nil && !slices.Contains([]string{LanguageServersAsk, LanguageServersAllow, LanguageServersDeny}, *pol.LanguageServers), file, keyPolicyLanguageServers, "language_servers must be ask, allow, or deny"),
 	)
 }
 

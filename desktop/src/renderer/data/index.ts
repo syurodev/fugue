@@ -147,6 +147,16 @@ export {
   type VaultStatusVM,
 } from "./inboxResources";
 export {
+  type Consent,
+  type DefinitionLocation,
+  LangError,
+  type LangFailure,
+  type LanguageServerVM,
+  languageName,
+  serverForFile,
+} from "./lang";
+export { useLanguageServers } from "./langHooks";
+export {
   forgetFileMissing,
   LocalFileError,
   type LocalFileFailure,
@@ -156,7 +166,7 @@ export {
   markFileMissing,
 } from "./localFile";
 export { actionNote, copyText, type LocalFileActionResult, type LocalFileShell, localFileShell } from "./localFileActions";
-export { isReferenceMissing, type LocalFileRead, useFileMissing, useLocalFile, useRefreshLocalFile, useWorkspaceFiles } from "./localFileHooks";
+export { isReferenceMissing, type LocalFileRead, useFileMissing, useLang, useLocalFile, useRefreshLocalFile, useWorkspaceFiles } from "./localFileHooks";
 export {
   LocalImageError,
   type LocalImageRefusal,

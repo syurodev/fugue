@@ -18,6 +18,7 @@ export interface BufferHandle {
   replaceText(text: string, asSaved: boolean): void;
   applyText(text: string): void;
   snapshot(): CodeEditorSnapshot;
+  goTo(line: number, column?: number): void;
 }
 
 export interface ControllerDeps {
@@ -224,6 +225,16 @@ export class FileTabController {
     this.text = "";
     this.keptText = this.state.modified ? handle.text() : undefined;
     this.commit();
+  }
+
+  /** The buffer as it is now, for the language server; undefined while the editor is not mounted. */
+  bufferText(): string | undefined {
+    return this.handle?.text();
+  }
+
+  /** Moves the editor's caret to a 1-based line and column (a definition was opened in this tab). */
+  goTo(line: number, column: number): void {
+    this.handle?.goTo(line, column);
   }
 
   /** The caret and scroll of the tab right now, for the layout. */

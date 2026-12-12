@@ -164,7 +164,7 @@ func TestProcessWriteLine(t *testing.T) {
 
 	ctx := t.Context()
 	proc, err := Spawn(ctx, &Options{
-		Argv:           []string{fakeVendorExe(t), fakeVendorFlag, "echo-stdin"},
+		Argv:           []string{fakeVendorExe(t), fakeVendorFlag, fakeVendorModeEchoStdin},
 		SystemdRunPath: nonexistentSystemdRun,
 		Probe:          NewSystemdProbe(),
 	})
@@ -175,6 +175,45 @@ func TestProcessWriteLine(t *testing.T) {
 
 	testWriteLineEchoAndLimit(t, proc)
 	testWriteLineClosedAndStopped(ctx, t, proc)
+}
+
+func TestProcessWriteRaw(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	proc, err := Spawn(ctx, &Options{
+		Argv:           []string{fakeVendorExe(t), fakeVendorFlag, fakeVendorModeEchoStdin},
+		SystemdRunPath: nonexistentSystemdRun,
+		Probe:          NewSystemdProbe(),
+	})
+	if err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	waitReady(t, proc.Stdout())
+
+	// Raw bytes may carry what a line may not: here a header, a blank line
+	// and a body whose own bytes the echo returns line by line.
+	if err := proc.WriteRaw([]byte("Content-Length: 3\r\n\r\nabc\n")); err != nil {
+		t.Fatalf("WriteRaw: %v", err)
+	}
+	for _, want := range []string{"Content-Length: 3", "", "abc"} {
+		line, rerr := proc.Stdout().ReadLine()
+		if rerr != nil || string(line) != want {
+			t.Fatalf("echo: want %q, got %q, %v", want, line, rerr)
+		}
+	}
+	if err := proc.WriteRaw(bytes.Repeat([]byte("a"), MaxFrameSize+1)); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("oversized: want ErrFrameTooLarge, got %v", err)
+	}
+	if err := proc.CloseStdin(); err != nil {
+		t.Fatalf("CloseStdin: %v", err)
+	}
+	if err := proc.WriteRaw([]byte("late")); !errors.Is(err, ErrStdinClosed) {
+		t.Fatalf("closed stdin: want ErrStdinClosed, got %v", err)
+	}
+	if _, err := proc.Stop(ctx); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 }
 
 func testWriteLineEchoAndLimit(t *testing.T, proc *Process) {

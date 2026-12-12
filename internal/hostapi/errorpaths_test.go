@@ -131,3 +131,20 @@ func TestConnectCodeWorkitems(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectCodeLang(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		code errcode.Code
+		want connect.Code
+	}{
+		{errcode.LangConsentRequired, connect.CodeFailedPrecondition},
+		{errcode.LangNoServer, connect.CodeNotFound},
+		{errcode.LangTimeout, connect.CodeDeadlineExceeded},
+		{errcode.LangServerFailed, connect.CodeUnavailable},
+	} {
+		if got := connectCode(tc.code); got != tc.want {
+			t.Fatalf("connectCode(%s) = %v, want %v", tc.code, got, tc.want)
+		}
+	}
+}

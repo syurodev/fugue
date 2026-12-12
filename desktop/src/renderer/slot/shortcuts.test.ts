@@ -16,6 +16,21 @@ describe("matchesKeys", () => {
   });
 });
 
+describe("matchesKeys with ctrl and alt", () => {
+  it("takes ctrl as the Control key alone, not Cmd", () => {
+    expect(matchesKeys(key({ key: "-", ctrlKey: true }), "ctrl+-")).toBe(true);
+    expect(matchesKeys(key({ key: "-", metaKey: true }), "ctrl+-")).toBe(false);
+    expect(matchesKeys(key({ key: "_", ctrlKey: true, shiftKey: true }), "ctrl+shift+_")).toBe(true);
+    expect(matchesKeys(key({ key: "-", ctrlKey: true, shiftKey: true }), "ctrl+-")).toBe(false);
+  });
+
+  it("matches the arrow keys with alt", () => {
+    expect(matchesKeys(key({ key: "ArrowLeft", altKey: true }), "alt+arrowleft")).toBe(true);
+    expect(matchesKeys(key({ key: "ArrowLeft" }), "alt+arrowleft")).toBe(false);
+    expect(matchesKeys(key({ key: "ArrowRight", altKey: true, ctrlKey: true }), "alt+arrowright")).toBe(false);
+  });
+});
+
 describe("slot shortcut registry", () => {
   const setup = () => {
     const registry = createSlotShortcutRegistry();

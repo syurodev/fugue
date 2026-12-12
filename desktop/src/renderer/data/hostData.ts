@@ -8,6 +8,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { AccountService } from "../../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { LangService } from "../../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
@@ -23,6 +24,7 @@ import { type ComposerActions, createComposerActions } from "./composerActions";
 import type { VendorSessionVM } from "./composerTypes";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
+import { createLangActions, type LangActions } from "./lang";
 import { createLiveStore, type LiveStore } from "./liveStore";
 import { createLocalFileReader } from "./localFile";
 import { createLocalImageReader } from "./localImage";
@@ -113,6 +115,8 @@ export interface HostData {
   /** Reads one local file or folder a file reference names, through the host (FUG-261). Rejects with a `LocalFileError`. */
   readonly localFiles: ReturnType<typeof createLocalFileReader>;
   /** The lite editor's host side (FUG-264): the extended read, the conditional save, the open-file set and the change events. */
+  /** Go to definition through the language servers installed on the machine (FUG-268). */
+  readonly lang: LangActions;
   readonly workspaceFiles: { readonly editor: WorkspaceFileEditor; readonly watch: FileWatch; readonly openFiles: OpenFilesRegistry };
   /** The app preferences document (fugue.appstate.v1). */
   readonly preferences: PreferencesActions;
@@ -287,6 +291,7 @@ export function createHostData({
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),
     localFiles: createLocalFileReader(createClient(WorkspaceService, transport)),
+    lang: createLangActions(createClient(LangService, transport)),
     workspaceFiles: { editor: fileEditor, watch: fileWatch, openFiles },
     preferences,
     failure,

@@ -10,6 +10,7 @@ import { type SubscribeResponse, SubscribeResponseSchema } from "../../gen/fugue
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
 import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
 import { InteractionService, ListPendingResponseSchema, type PendingRequest } from "../../gen/fugue/interaction/v1/interaction_pb";
+import { LangService, ListLanguageServersResponseSchema } from "../../gen/fugue/lang/v1/lang_pb";
 import { ListEntriesResponseSchema, MemoryService } from "../../gen/fugue/memory/v1/memory_pb";
 import {
   TranscriptDeltaSchema,
@@ -75,6 +76,8 @@ export interface PreviewScenario {
   readonly noWorkspaces?: boolean;
   /** Handlers that replace the default workspace answers (the workspace preview keeps its own state). */
   readonly workspace?: Partial<ServiceImpl<typeof WorkspaceService>>;
+  /** The language server service (fugue.lang.v1); the default knows no server, so no page shows a language server setting. */
+  readonly lang?: Partial<ServiceImpl<typeof LangService>>;
   /** Handlers added to the app state service, for example the preferences. */
   readonly appstate?: Partial<ServiceImpl<typeof AppStateService>>;
   /** Handlers that replace the default vendor answers (a scenario that lists models with their effort levels). */
@@ -468,6 +471,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         scenario.workitems,
       ),
     );
+    service(LangService, merged({ listLanguageServers: () => create(ListLanguageServersResponseSchema, { servers: [] }) }, scenario.lang));
     service(MemoryService, merged({ listEntries: () => create(ListEntriesResponseSchema, { entries: [] }) }, scenario.memory));
     service(
       WorkspaceService,

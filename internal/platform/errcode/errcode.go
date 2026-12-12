@@ -101,6 +101,10 @@ const (
 	WorkitemsInvalidKey         Code = "workitems.invalid_key"
 	WorkitemsRootNotInWorkspace Code = "workitems.root_not_in_workspace"
 	WorkitemsConfigInvalid      Code = "workitems.config_invalid"
+	LangConsentRequired         Code = "lang.consent_required"
+	LangNoServer                Code = "lang.no_server"
+	LangTimeout                 Code = "lang.timeout"
+	LangServerFailed            Code = "lang.server_failed"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -219,6 +223,10 @@ func serviceRegistry() []Entry {
 		{WorkitemsInvalidKey, true, "the work item key or prefix is malformed"},
 		{WorkitemsRootNotInWorkspace, true, "the requested root does not belong to the work item's workspace"},
 		{WorkitemsConfigInvalid, true, "the workitems configuration is invalid"},
+		{LangConsentRequired, true, "the workspace has not allowed language servers to run"},
+		{LangNoServer, true, "no language server is installed for the file's language"},
+		{LangTimeout, true, "the language server did not answer within 5 seconds"},
+		{LangServerFailed, true, "the language server failed and its restart budget is used up"},
 	}
 }
 

@@ -77,6 +77,32 @@ func (lr *LineReader) ReadLine() ([]byte, error) {
 	}
 }
 
+// ReadN returns the next n bytes of the stream, buffered bytes first, for a
+// payload whose length an earlier line announced (an LSP Content-Length body).
+// n above the frame limit fails with ErrFrameTooLarge before anything is
+// allocated or read; a stream that ends first fails with io.ErrUnexpectedEOF.
+func (lr *LineReader) ReadN(n int) ([]byte, error) {
+	if n < 0 || n > lr.maxFrameSize {
+		return nil, ErrFrameTooLarge
+	}
+	out := make([]byte, 0, min(n, defaultReadChunkSize))
+	for len(out) < n {
+		if lr.bufRead < lr.bufEnd {
+			take := min(n-len(out), lr.bufEnd-lr.bufRead)
+			out = append(out, lr.buf[lr.bufRead:lr.bufRead+take]...)
+			lr.bufRead += take
+			continue
+		}
+		if lr.eof {
+			return nil, io.ErrUnexpectedEOF
+		}
+		if err := lr.readMore(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (lr *LineReader) recordFrame(frame []byte) {
 	lr.frames.Add(1)
 	if lr.onFrame != nil {
