@@ -28,6 +28,7 @@ const (
 	ReasonIncludeLoop      = "include_loop"
 	ReasonIncludeDepth     = "include_too_deep"
 	ReasonIncludeFileLimit = "include_file_limit"
+	ReasonIncludeNoMatch   = "include_not_found_or_outside"
 	ReasonInvalidHost      = "invalid_host"
 	ReasonInvalidUser      = "invalid_user"
 	ReasonInvalidPort      = "invalid_port"

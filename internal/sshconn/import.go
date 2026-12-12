@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -55,11 +56,11 @@ func ImportConfig(ctx context.Context, log *slog.Logger, home, localUser string)
 	}
 	im.p = parser{env: parseEnv{home: home, user: localUser}}
 	im.p.include = im.followInclude
-	data, info, reason := im.readFile("config")
+	data, info, reason := im.readMain(home, sshDir)
+	if reason == reasonMissing {
+		return ImportResult{}, nil
+	}
 	if reason != "" {
-		if _, statErr := root.Lstat("config"); reason == ReasonUnreadable && errors.Is(statErr, fs.ErrNotExist) {
-			return ImportResult{}, nil
-		}
 		return ImportResult{}, errcode.New(errcode.SSHImportInvalid, "line 0: "+reason)
 	}
 	im.files, im.stack = 1, []os.FileInfo{info}
@@ -70,9 +71,37 @@ func ImportConfig(ctx context.Context, log *slog.Logger, home, localUser string)
 	return ImportResult{Candidates: im.p.cands, Issues: im.p.issues}, nil
 }
 
-// readFile reads a regular file of at most MaxConfigFileBytes. It opens with
-// O_NONBLOCK so a FIFO cannot block the host, then refuses anything that is
-// not a regular file.
+// reasonMissing is internal: there is no ~/.ssh/config, which is not an error.
+const reasonMissing = "missing"
+
+// readMain reads ~/.ssh/config itself. It may be a symlink into a dotfiles
+// repository (stow and similar tools do that), so it is resolved and opened
+// outside the root; the target must be a regular file under the user's home.
+// Include files never get this freedom.
+func (im *importer) readMain(home, sshDir string) ([]byte, os.FileInfo, string) {
+	target, err := filepath.EvalSymlinks(filepath.Join(sshDir, "config"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, reasonMissing
+	}
+	if err != nil {
+		return nil, nil, ReasonUnreadable
+	}
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return nil, nil, ReasonUnreadable
+	}
+	if rel, relErr := filepath.Rel(realHome, target); relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, nil, ReasonIncludeOutside
+	}
+	f, err := os.OpenFile(filepath.Clean(target), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, ReasonUnreadable
+	}
+	return im.readOpened(f)
+}
+
+// readFile reads an included regular file of at most MaxConfigFileBytes from
+// inside the root. It opens with O_NONBLOCK so a FIFO cannot block the host.
 func (im *importer) readFile(rel string) ([]byte, os.FileInfo, string) {
 	f, err := im.root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -81,6 +110,12 @@ func (im *importer) readFile(rel string) ([]byte, os.FileInfo, string) {
 		}
 		return nil, nil, ReasonUnreadable
 	}
+	return im.readOpened(f)
+}
+
+// readOpened closes f and refuses anything that is not a regular file or is
+// over the size cap.
+func (im *importer) readOpened(f *os.File) ([]byte, os.FileInfo, string) {
 	defer im.closeFile(f)
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
@@ -137,6 +172,10 @@ func (im *importer) followInclude(file, line, depth int, patterns []string) {
 			report(ReasonUnreadable)
 			continue
 		}
+		if len(matches) == 0 && im.linksOut(rel) {
+			report(ReasonIncludeNoMatch)
+			continue
+		}
 		sort.Strings(matches)
 		for _, m := range matches {
 			im.includeOne(file, line, depth, m)
@@ -191,4 +230,27 @@ func (im *importer) closeRoot() {
 	if err := im.root.Close(); err != nil {
 		im.log.Warn("close ssh directory failed")
 	}
+}
+
+// linksOut reports that a pattern's literal leading path goes through a
+// symlink that cannot be followed because it leaves ~/.ssh, which is why the
+// pattern matched nothing.
+func (im *importer) linksOut(rel string) bool {
+	prefix := ""
+	for _, part := range strings.Split(rel, "/") {
+		if strings.ContainsAny(part, "*?[\\") {
+			return false
+		}
+		prefix = path.Join(prefix, part)
+		lst, err := im.root.Lstat(prefix)
+		if err != nil {
+			return false
+		}
+		if lst.Mode()&fs.ModeSymlink != 0 {
+			if _, statErr := im.root.Stat(prefix); statErr != nil {
+				return true
+			}
+		}
+	}
+	return false
 }

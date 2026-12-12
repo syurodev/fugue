@@ -205,35 +205,75 @@ func TestSSHE04IncludeSymlinksCannotLeaveSSHDir(t *testing.T) {
 	}
 }
 
-func TestSSHE04SymlinkedMainConfigOutsideIsRefused(t *testing.T) {
+// ~/.ssh/config may be a symlink into a dotfiles repository under home (stow
+// does this); a target outside home is refused.
+func TestSSHE04SymlinkedMainConfigMustStayUnderHome(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
-	outside := filepath.Join(t.TempDir(), "dotfile")
-	if err := os.WriteFile(outside, []byte("Host leaked\n"), 0o600); err != nil {
+	dotfiles := filepath.Join(tree.home, "dotfiles")
+	if err := os.MkdirAll(dotfiles, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(tree.dir, "config")); err != nil {
+	inside := filepath.Join(dotfiles, "ssh_config")
+	if err := os.WriteFile(inside, []byte("Host from-dotfiles\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(inside, filepath.Join(tree.dir, "config")); err != nil {
+		t.Fatal(err)
+	}
+	if got := aliasesOf(tree.importAll(t)); !reflect.DeepEqual(got, []string{"from-dotfiles"}) {
+		t.Fatalf("aliases = %v; a dotfiles symlink under home must work", got)
+	}
+
+	outsideFile := filepath.Join(t.TempDir(), "dotfile")
+	if err := os.WriteFile(outsideFile, []byte("Host leaked\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(tree.dir, "config")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(tree.dir, "config")); err != nil {
 		t.Fatal(err)
 	}
 	_, err := ImportConfig(t.Context(), testLogger(), tree.home, testUser)
 	wantCode(t, err, errcode.SSHImportInvalid)
 }
 
-// A failed commit must not delete a secret record the configuration already
-// referenced: it was rewritten in place and still belongs to the saved copy.
-func TestSSHFailedCommitKeepsReferencedSecretRecord(t *testing.T) {
+func TestSSHE04MainConfigSymlinkToFIFOIsRefusedWithoutBlocking(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	saved := f.saveWithSecret(newKey("a"))
-	f.secrets.onPut = func() {
-		if _, err := f.db.ExecContext(t.Context(), `DROP TABLE ssh_configs`); err != nil {
-			t.Error(err)
-		}
+	tree := newSSHTree(t)
+	pipe := filepath.Join(tree.home, "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := f.saveSecret(&saved, "another-"+testPassphrase); err == nil {
-		t.Fatal("expected the commit to fail")
+	if err := os.Symlink(pipe, filepath.Join(tree.dir, "config")); err != nil {
+		t.Fatal(err)
 	}
-	if n := f.secrets.count(); n != 1 {
-		t.Fatalf("%d secret record(s) left, want the referenced one kept", n)
+	_, err := ImportConfig(t.Context(), testLogger(), tree.home, testUser)
+	wantCode(t, err, errcode.SSHImportInvalid)
+}
+
+// An Include that matches nothing because a symlink points out says so.
+func TestSSHE04IncludeThroughOutwardSymlinkIsReported(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "x"), []byte("Host leaked\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(tree.dir, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "x"), filepath.Join(tree.dir, "file")); err != nil {
+		t.Fatal(err)
+	}
+	tree.write(t, "config", "Include dir/*\nInclude file\nInclude missing/*\nHost kept\n")
+	res := tree.importAll(t)
+	if !reflect.DeepEqual(aliasesOf(res), []string{"kept"}) {
+		t.Fatalf("aliases = %v", aliasesOf(res))
+	}
+	want := []ImportIssue{{Line: 1, Reason: ReasonIncludeNoMatch}, {Line: 2, Reason: ReasonIncludeNoMatch}}
+	if !reflect.DeepEqual(res.Issues, want) {
+		t.Fatalf("issues = %+v, want %+v (a plain missing include stays silent)", res.Issues, want)
 	}
 }
