@@ -1,0 +1,250 @@
+package database
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"sync"
+	"testing"
+
+	"github.com/syurodev/fugue/internal/platform/supervise"
+)
+
+// The MySQL client capability flags a stub server offers.
+const (
+	capLongPassword = 1 << 0
+	capLongFlag     = 1 << 2
+	capConnectDB    = 1 << 3
+	capLocalFiles   = 1 << 7
+	capProtocol41   = 1 << 9
+	capSSL          = 1 << 11
+	capTransactions = 1 << 13
+	capSecureConn   = 1 << 15
+	capPluginAuth   = 1 << 19
+)
+
+// mysqlStub is a hostile or merely odd MySQL server for the driver tests. It
+// speaks just enough of the protocol to get a client through the handshake and
+// then misbehaves as configured. It records every byte the client sends.
+type mysqlStub struct {
+	t  *testing.T
+	ln net.Listener
+	// plugin is the authentication plugin the greeting names.
+	plugin string
+	// switchTo, when set, makes the server answer the client's response with an
+	// authentication switch request for that plugin.
+	switchTo string
+	// tlsConfig, when set, offers SSL and upgrades the connection.
+	tlsConfig *tls.Config
+	// localInfile, when set, answers the first query with a LOCAL INFILE
+	// request for that path.
+	localInfile string
+	// reject, when set, answers the client's response with an error packet of
+	// that text.
+	reject string
+
+	mu       sync.Mutex
+	received bytes.Buffer
+	fileData bool
+	acked    chan struct{}
+}
+
+func startMySQLStub(t *testing.T, s *mysqlStub) *mysqlStub {
+	t.Helper()
+	s.t = t
+	s.ln = loopbackListener(t)
+	s.acked = make(chan struct{}, 4)
+	if s.plugin == "" {
+		s.plugin = "mysql_native_password"
+	}
+	supervise.Go(t.Context(), "test.mysql-stub", func(ctx context.Context) error {
+		for {
+			conn, err := s.ln.Accept()
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("accept: %w", err)
+			}
+			supervise.Go(ctx, "test.mysql-stub-conn", func(ctx context.Context) error {
+				defer closeQuietly(conn)
+				s.serve(ctx, conn)
+				return nil
+			})
+		}
+	})
+	return s
+}
+
+func (s *mysqlStub) addr() string { return s.ln.Addr().String() }
+
+func (s *mysqlStub) clientSent() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.received.Bytes())
+}
+
+func (s *mysqlStub) sentFileData() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fileData
+}
+
+func readPacket(r io.Reader) (seq byte, payload []byte, err error) {
+	var head [4]byte
+	if _, err = io.ReadFull(r, head[:]); err != nil {
+		return 0, nil, fmt.Errorf("read packet header: %w", err)
+	}
+	n := int(head[0]) | int(head[1])<<8 | int(head[2])<<16
+	payload = make([]byte, n)
+	if _, err = io.ReadFull(r, payload); err != nil {
+		return 0, nil, fmt.Errorf("read packet payload: %w", err)
+	}
+	return head[3], payload, nil
+}
+
+// writePacket sends one packet and reports whether it was written.
+func writePacket(w io.Writer, seq byte, payload []byte) bool {
+	n := binary.LittleEndian.AppendUint32(nil, uint32(len(payload)&0xffffff))
+	_, err := w.Write(append(append(n[:3], seq), payload...))
+	return err == nil
+}
+
+func (s *mysqlStub) greeting() []byte {
+	caps := uint32(capLongPassword | capLongFlag | capConnectDB | capLocalFiles | capProtocol41 | capTransactions | capSecureConn | capPluginAuth)
+	if s.tlsConfig != nil {
+		caps |= capSSL
+	}
+	salt := []byte("abcdefghijklmnopqrst")
+	var b bytes.Buffer
+	b.WriteByte(10)
+	b.WriteString("8.0.99-stub\x00")
+	b.Write([]byte{1, 0, 0, 0})
+	b.Write(salt[:8])
+	b.WriteByte(0)
+	b.Write(binary.LittleEndian.AppendUint32(nil, caps)[:2])
+	b.WriteByte(45)
+	b.Write([]byte{2, 0})
+	b.Write(binary.LittleEndian.AppendUint32(nil, caps)[2:])
+	b.WriteByte(21)
+	b.Write(make([]byte, 10))
+	b.Write(salt[8:])
+	b.WriteByte(0)
+	b.WriteString(s.plugin + "\x00")
+	return b.Bytes()
+}
+
+// okPacket is a bare OK: no affected rows, no insert id, no warnings.
+func okPacket() []byte { return []byte{0, 0, 0, 2, 0, 0, 0} }
+
+// serve runs one client connection. Everything read from the client is
+// recorded, before any TLS, as the wire shows it.
+func (s *mysqlStub) serve(ctx context.Context, conn net.Conn) {
+	rec := io.TeeReader(conn, &lockedWriter{s})
+	if !writePacket(conn, 0, s.greeting()) {
+		return
+	}
+	seq, payload, err := readPacket(rec)
+	if err != nil {
+		return
+	}
+	var rw io.ReadWriter = struct {
+		io.Reader
+		io.Writer
+	}{rec, conn}
+	if s.tlsConfig != nil && len(payload) == 32 {
+		tc := tls.Server(conn, s.tlsConfig)
+		if tc.HandshakeContext(ctx) != nil {
+			return
+		}
+		rw = tc
+		if seq, _, err = readPacket(tc); err != nil {
+			return
+		}
+	}
+	s.afterResponse(rw, seq)
+}
+
+func (s *mysqlStub) afterResponse(rw io.ReadWriter, seq byte) {
+	if s.reject != "" {
+		msg := append([]byte{0xff, 0x15, 0x04, '#'}, []byte("28000"+s.reject)...)
+		writePacket(rw, seq+1, msg)
+		return
+	}
+	if s.switchTo != "" {
+		sw := append([]byte{0xfe}, []byte(s.switchTo+"\x00abcdefghijklmnopqrst\x00")...)
+		if !writePacket(rw, seq+1, sw) {
+			return
+		}
+		var err error
+		if seq, _, err = readPacket(rw); err != nil {
+			return
+		}
+	}
+	if !writePacket(rw, seq+1, okPacket()) {
+		return
+	}
+	s.commands(rw)
+}
+
+// commands answers what a client sends after it is in.
+func (s *mysqlStub) commands(rw io.ReadWriter) {
+	for {
+		_, payload, err := readPacket(rw)
+		if err != nil || len(payload) == 0 {
+			return
+		}
+		switch payload[0] {
+		case 0x01: // COM_QUIT
+			return
+		case 0x03: // COM_QUERY
+			if s.localInfile == "" {
+				writePacket(rw, 1, okPacket())
+				continue
+			}
+			if !writePacket(rw, 1, append([]byte{0xfb}, s.localInfile...)) {
+				return
+			}
+			s.collectFile(rw)
+			return
+		default: // COM_PING and the rest
+			writePacket(rw, 1, okPacket())
+		}
+	}
+}
+
+// collectFile reads what a client answers a LOCAL INFILE request with: a
+// refusing client sends one empty packet; a compliant one sends the file.
+func (s *mysqlStub) collectFile(rw io.ReadWriter) {
+	for {
+		seq, payload, err := readPacket(rw)
+		if err != nil {
+			return
+		}
+		if len(payload) == 0 {
+			s.acked <- struct{}{}
+			writePacket(rw, seq+1, okPacket())
+			return
+		}
+		s.mu.Lock()
+		s.fileData = true
+		s.mu.Unlock()
+	}
+}
+
+type lockedWriter struct{ s *mysqlStub }
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.s.mu.Lock()
+	defer w.s.mu.Unlock()
+	n, err := w.s.received.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("record: %w", err)
+	}
+	return n, nil
+}

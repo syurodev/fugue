@@ -25,6 +25,8 @@ checks it against `go.mod`.
 | `github.com/santhosh-tekuri/jsonschema/v6` | Apache-2.0 | JSON Schema validation of task `output` against `output_schema` in `internal/teams` (OR-E03, Q-128) | owner, Q-128 | F11.3c |
 | `go.yaml.in/yaml/v3` | MIT | YAML frontmatter and entry metadata encoding/decoding with KnownFields(true) for `internal/workspacememory` (`fugue-memory/1`, WM-06; dual MIT/Apache-2.0) | user (FUG-112) | FUG-112 |
 | `github.com/fsnotify/fsnotify` | BSD-3-Clause | Directory watches for the open files of the editor (`internal/workspace` open-file watcher, FE-05); the kernel notifies instead of the host polling | owner (gate-change-approved, 2026-12-11) | FUG-264 |
+| `github.com/jackc/pgx/v5` | MIT | PostgreSQL driver and `pgxpool` for `internal/database` (DB-02); the configuration is built as a struct, never as a DSN that holds the password; v5.13.0 is past CVE-2024-27304 (fixed in 5.5.4) | owner (gate-change-approved, 2026-12-13) | FUG-288 |
+| `github.com/go-sql-driver/mysql` | MPL-2.0 (approved: FUG-288, owner 2026-12-13) | MySQL and MariaDB driver for `internal/database` (DB-02); built from a `mysql.Config` struct with LOCAL INFILE, cleartext and old-password authentication refused | owner (gate-change-approved, 2026-12-13) | FUG-288 |
 
 ## Dev tools (`tool` directives, not linked into the binary)
 

@@ -244,7 +244,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 		&secretsHandler{backend: backend},
 		connect.WithReadMaxBytes(secretsRequestMaxBytes),
 	))
-	handler.Handle(sshServiceRoute(backend))
+	registerModuleServices(handler, backend)
 	handler.Handle(tasksv1connect.NewTaskServiceHandler(
 		&tasksHandler{backend: backend},
 		connect.WithReadMaxBytes(app.TasksRequestMaxBytes),

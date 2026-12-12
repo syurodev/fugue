@@ -1,0 +1,275 @@
+syntax = "proto3";
+
+package fugue.database.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// DbEngine is the database engine of a connection (database.mdx §4). MariaDB
+// uses DB_ENGINE_MYSQL.
+enum DbEngine {
+  DB_ENGINE_UNSPECIFIED = 0;
+  DB_ENGINE_POSTGRES = 1;
+  DB_ENGINE_MYSQL = 2;
+}
+
+// DbAuth is how a connection authenticates.
+enum DbAuth {
+  DB_AUTH_UNSPECIFIED = 0;
+  DB_AUTH_USER_PASSWORD = 1;
+  DB_AUTH_NONE = 2;
+}
+
+// DbSaveMode decides where a password is kept (DB-09, SSH-03).
+enum DbSaveMode {
+  DB_SAVE_MODE_UNSPECIFIED = 0;
+  DB_SAVE_MODE_FOREVER = 1;
+  DB_SAVE_MODE_UNTIL_RESTART = 2;
+  DB_SAVE_MODE_NEVER = 3;
+}
+
+// DbSslMode is the SSL mode of a connection. UNSPECIFIED on save means the
+// default: require for a host that is not loopback, disable for one that is.
+enum DbSslMode {
+  DB_SSL_MODE_UNSPECIFIED = 0;
+  DB_SSL_MODE_DISABLE = 1;
+  DB_SSL_MODE_REQUIRE = 2;
+  DB_SSL_MODE_VERIFY_CA = 3;
+  DB_SSL_MODE_VERIFY_FULL = 4;
+}
+
+// DbScopeKind selects whether a connection is global or workspace-scoped.
+enum DbScopeKind {
+  DB_SCOPE_KIND_UNSPECIFIED = 0;
+  DB_SCOPE_KIND_GLOBAL = 1;
+  DB_SCOPE_KIND_WORKSPACE = 2;
+}
+
+// DbSsl holds the SSL settings. The files are paths as typed; the host reads
+// them fresh at each connect and never returns their content.
+message DbSsl {
+  DbSslMode mode = 1;
+  string ca_path = 2;
+  string cert_path = 3;
+  string key_path = 4;
+}
+
+// DbConnection is one stored connection (database.mdx §4). It never carries a
+// password, a key password or a DSN: has_password and has_key_password are the
+// only things a response says about a secret. While the vault is locked
+// ListConnections returns only id, name, scope_kind and workspace_id.
+message DbConnection {
+  string id = 1;
+  string name = 2;
+  DbEngine engine = 3;
+  string host = 4;
+  uint32 port = 5;
+  string database = 6;
+  string user = 7;
+  DbAuth auth = 8;
+  DbSaveMode save_mode = 9;
+  // ssh_config_id optionally names an SSH configuration to tunnel through. A
+  // global connection may name only a global SSH configuration.
+  string ssh_config_id = 10;
+  DbSsl ssl = 11;
+  // env_label is required: dev, uat, stg, prod or a custom label. The host
+  // lower-cases it.
+  string env_label = 12;
+  string color = 13;
+  string comment = 14;
+  repeated string schema_filter = 15;
+  repeated string sensitive_columns = 16;
+  // warn_before_prod_writes defaults to true when unset.
+  optional bool warn_before_prod_writes = 17;
+  DbScopeKind scope_kind = 18;
+  string workspace_id = 19;
+  bool has_password = 20;
+  bool has_key_password = 21;
+  // prod_like is derived by the host and ignored on save: true for every
+  // label other than dev, uat and stg.
+  bool prod_like = 22;
+  google.protobuf.Timestamp created_at = 23;
+  google.protobuf.Timestamp updated_at = 24;
+}
+
+message ListConnectionsRequest {
+  // workspace_id selects the workspace whose connections are listed next to
+  // the global ones. Empty lists global connections only.
+  string workspace_id = 1;
+}
+
+message ListConnectionsResponse {
+  repeated DbConnection connections = 1;
+  // details_withheld is true while the vault is locked: only id, name and
+  // scope are filled.
+  bool details_withheld = 2;
+}
+
+message GetConnectionRequest {
+  string id = 1;
+  // workspace_id is the caller's workspace; a workspace connection of another
+  // workspace is reported as not found.
+  string workspace_id = 2;
+}
+
+message GetConnectionResponse {
+  DbConnection connection = 1;
+}
+
+message SaveConnectionRequest {
+  // connection.id empty creates a connection; otherwise it updates one. Scope
+  // cannot change after creation. created_at, updated_at, has_password,
+  // has_key_password and prod_like are ignored: the host owns them.
+  DbConnection connection = 1;
+  // password is the optional database password. Write-only: it is handled by
+  // save_mode and never returned.
+  bytes password = 2 [debug_redact = true];
+  bool clear_password = 3;
+  // key_password is the optional password of the client key file.
+  bytes key_password = 4 [debug_redact = true];
+  bool clear_key_password = 5;
+  // pending_id is the handle ParseConnectionUrl returned for a URL that held
+  // a password; the host takes that password from memory. Ignored when
+  // password is set.
+  string pending_id = 6;
+}
+
+message SaveConnectionResponse {
+  DbConnection connection = 1;
+}
+
+message DeleteConnectionRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message DeleteConnectionResponse {}
+
+message DuplicateConnectionRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // name is optional; empty derives a free "<name> (copy)" name.
+  string name = 3;
+}
+
+message DuplicateConnectionResponse {
+  // connection is the copy. It never has a password or a key password.
+  DbConnection connection = 1;
+}
+
+message ParseConnectionURLRequest {
+  // url is at most 8 KiB. It may hold a password; the host never returns it.
+  string url = 1 [debug_redact = true];
+}
+
+message ParseConnectionURLResponse {
+  // connection holds the fields read from the URL, without the password and
+  // without an id, name, label or scope.
+  DbConnection connection = 1;
+  bool password_present = 2;
+  // pending_id names the password held in host memory for five minutes; pass
+  // it to SaveConnection or TestConnection. Empty when there was no password.
+  string pending_id = 3;
+}
+
+message TestConnectionRequest {
+  // connection is the connection to test as the form shows it; it need not be
+  // saved. With connection.id set, a password or key password left out falls
+  // back to the stored one.
+  DbConnection connection = 1;
+  string workspace_id = 2;
+  bytes password = 3 [debug_redact = true];
+  bytes key_password = 4 [debug_redact = true];
+  string pending_id = 5;
+}
+
+// DbStep is one stage of a connection test, in the order TestConnection
+// reports them.
+enum DbStep {
+  DB_STEP_UNSPECIFIED = 0;
+  DB_STEP_TUNNEL = 1;
+  DB_STEP_TCP = 2;
+  DB_STEP_SSL = 3;
+  DB_STEP_AUTH = 4;
+  DB_STEP_DATABASE = 5;
+  DB_STEP_QUERY = 6;
+}
+
+enum DbStepStatus {
+  DB_STEP_STATUS_UNSPECIFIED = 0;
+  DB_STEP_STATUS_OK = 1;
+  DB_STEP_STATUS_FAILED = 2;
+}
+
+// DbTestStep is the outcome of one step. It carries a stable code, never a
+// host name, a user or a password.
+message DbTestStep {
+  DbStep step = 1;
+  DbStepStatus status = 2;
+  // error_code is the stable code of a failed step: database.auth_failed,
+  // database.db_not_found, database.tls_failed, database.timeout,
+  // database.tunnel_failed or database.unreachable.
+  string error_code = 3;
+  // tunnel_error_code is the code the SSH service gave when the tunnel step
+  // failed, for example ssh.host_key_unknown; the client sends the user to the
+  // fix.
+  string tunnel_error_code = 4;
+}
+
+// DbTestResult closes the stream of TestConnection.
+message DbTestResult {
+  bool ok = 1;
+  // failed is the step that failed; unset when ok.
+  DbTestStep failed = 2;
+  // server_version is the version the server reported, cleaned of control
+  // characters and cut at 256 bytes.
+  string server_version = 3;
+  // server_message is the error text of the server after the user and the
+  // password were removed, control characters dropped and the text cut at
+  // 2 KiB. It is untrusted text.
+  string server_message = 4;
+}
+
+message TestConnectionResponse {
+  oneof event {
+    DbTestStep step = 1;
+    DbTestResult result = 2;
+  }
+}
+
+message ListDatabasesRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message ListDatabasesResponse {
+  repeated string databases = 1;
+}
+
+message ProvidePasswordRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // password is the password of a save_mode NEVER connection for its next
+  // connection attempt. Write-only; the host keeps it in memory for two
+  // minutes at most.
+  bytes password = 3 [debug_redact = true];
+  // key_password is the same for the client key password.
+  bytes key_password = 4 [debug_redact = true];
+}
+
+message ProvidePasswordResponse {}
+
+// DatabaseService manages database connections and tests them (database.mdx
+// §5). Only the local principal with client kind app may call it.
+service DatabaseService {
+  rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse);
+  rpc GetConnection(GetConnectionRequest) returns (GetConnectionResponse);
+  rpc SaveConnection(SaveConnectionRequest) returns (SaveConnectionResponse);
+  rpc DeleteConnection(DeleteConnectionRequest) returns (DeleteConnectionResponse);
+  rpc DuplicateConnection(DuplicateConnectionRequest) returns (DuplicateConnectionResponse);
+  rpc ParseConnectionURL(ParseConnectionURLRequest) returns (ParseConnectionURLResponse);
+  // TestConnection streams one DbTestStep per step and ends with a
+  // DbTestResult. A failed step is a result, not an error.
+  rpc TestConnection(TestConnectionRequest) returns (stream TestConnectionResponse);
+  rpc ListDatabases(ListDatabasesRequest) returns (ListDatabasesResponse);
+  rpc ProvidePassword(ProvidePasswordRequest) returns (ProvidePasswordResponse);
+}

@@ -23,6 +23,10 @@ type vendorShutdown struct {
 func (hp *HostProcess) wireVendorShutdown(base context.Context, sd vendorShutdown) {
 	hp.stopVendor = func() error {
 		sd.vaultSvc.Close()
+		// The database service goes first: its pools forward through the tunnels.
+		if hp.rt.databaseService != nil {
+			hp.rt.databaseService.Close()
+		}
 		if hp.rt.sshService != nil {
 			hp.rt.sshService.Close()
 		}

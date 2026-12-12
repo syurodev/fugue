@@ -39,31 +39,33 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.VendorInvalidProfile, errcode.VendorUnknownCommand, errcode.VendorCommandUnavailable, errcode.VendorCommandConflict, errcode.VendorWorkspaceMismatch, errcode.VendorInvalidMode,
 		errcode.AppStateInvalidDocument, errcode.SecretsInvalidName,
 		errcode.MemoryContainsSecret, errcode.MemoryLanguage, errcode.MemoryImportInvalid,
-		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid, errcode.SSHInvalidConfig, errcode.SSHImportInvalid, errcode.SSHKeyFileInvalid:
+		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid, errcode.SSHInvalidConfig, errcode.SSHImportInvalid, errcode.SSHKeyFileInvalid,
+		errcode.DatabaseInvalidConnection, errcode.DatabaseInvalidURL, errcode.DatabaseFileInvalid, errcode.DatabaseDBNotFound:
 		return connect.CodeInvalidArgument
 	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,
-		errcode.WorkitemsNotFound, errcode.LangNoServer, errcode.SSHNotFound, errcode.SSHKeyFileNotFound:
+		errcode.WorkitemsNotFound, errcode.LangNoServer, errcode.SSHNotFound, errcode.SSHKeyFileNotFound, errcode.DatabaseNotFound:
 		return connect.CodeNotFound
-	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken, errcode.SSHNameTaken:
+	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken, errcode.SSHNameTaken, errcode.DatabaseNameTaken:
 		return connect.CodeAlreadyExists
 	case errcode.FailedPrecondition, errcode.UnsupportedVersion, errcode.InteractionAlreadyAnswered, errcode.InteractionStaleIncarnation, errcode.WorkspaceConfigChanged, errcode.WorkspaceFileChanged, errcode.WorkspaceConfigUnconfirmed,
 		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown, errcode.TasksTaskNotDone, errcode.TasksTaskNotRunning, errcode.TasksTaskNotRestartable, errcode.TasksRevisionConflict,
 		errcode.MemoryRevisionConflict, errcode.MemoryImportStale,
 		errcode.WorkitemsRevisionConflict, errcode.WorkitemsRootNotInWorkspace, errcode.LangConsentRequired,
-		errcode.SSHHostKeyUnknown, errcode.SSHHostKeyChanged, errcode.SSHHostKeyRevoked, errcode.SSHKeyUnlockRequired, errcode.SSHPasswordRequired:
+		errcode.SSHHostKeyUnknown, errcode.SSHHostKeyChanged, errcode.SSHHostKeyRevoked, errcode.SSHKeyUnlockRequired, errcode.SSHPasswordRequired, errcode.DatabasePasswordRequired:
 		return connect.CodeFailedPrecondition
 	case errcode.FrameTooLarge, errcode.InteractionTextTooLarge, errcode.WorkspaceConfigTooLarge, errcode.WorkspaceFileTooLarge, errcode.ImageTooLarge, errcode.VendorCapacity, errcode.VaultRateLimited,
 		errcode.AppStateTooLarge, errcode.AppStateTooManyWindows, errcode.TasksSendRateLimited, errcode.TasksPostTooLarge, errcode.SecretsValueTooLarge, errcode.SecretsLimitExceeded,
 		errcode.MemoryTooLarge, errcode.MemoryRateLimited, errcode.MemoryLimitReached, errcode.SSHForwardLimit:
 		return connect.CodeResourceExhausted
-	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed:
+	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed:
 		return connect.CodePermissionDenied
-	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed:
+	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed,
+		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable:
 		return connect.CodeUnavailable
 	case errcode.Canceled:
 		return connect.CodeCanceled
-	case errcode.DeadlineExceeded, errcode.LangTimeout:
+	case errcode.DeadlineExceeded, errcode.LangTimeout, errcode.DatabaseTimeout:
 		return connect.CodeDeadlineExceeded
 	case errcode.Internal:
 		return connect.CodeInternal

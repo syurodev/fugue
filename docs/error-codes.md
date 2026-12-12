@@ -111,6 +111,18 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `ssh.auth_failed` | The SSH server refused the authentication. |
 | `ssh.connect_failed` | The SSH connection failed before authentication; the failing step is named in the typed result. |
 | `ssh.forward_limit` | The configuration already has the maximum number of open forwards (64). |
+| `database.not_found` | The database connection does not exist in the caller's scope. |
+| `database.name_taken` | Another database connection in the same scope already uses this name. |
+| `database.invalid_connection` | A database connection value is invalid, for example a missing environment label or an SSH configuration of another scope. |
+| `database.invalid_url` | The connection URL is not valid; the message never repeats the URL. |
+| `database.file_invalid` | A certificate or key file is missing, is not a regular file of at most 1 MiB or cannot be read. |
+| `database.password_required` | The connection uses a password and none is stored or provided. |
+| `database.auth_failed` | The database server refused the user or the authentication method. |
+| `database.db_not_found` | The database server has no database of that name. |
+| `database.tls_failed` | The TLS handshake with the database server failed or its certificate was refused. |
+| `database.timeout` | The database server did not answer in time. |
+| `database.tunnel_failed` | The SSH tunnel to the database could not be opened. |
+| `database.unreachable` | The database server could not be reached. |
 | `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |
 | `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
 | `lang.timeout` | The language server did not answer within 5 seconds. |

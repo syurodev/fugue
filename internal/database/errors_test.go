@@ -1,0 +1,123 @@
+package database
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+)
+
+// Server error text is untrusted: the password and the user go, control and
+// bidi characters go, and the text is cut at 2 KiB.
+func TestScrubRemovesSecretsControlCharactersAndCapsTheText(t *testing.T) {
+	t.Parallel()
+	hidden := []byte("zq9-canary")
+	cases := map[string]string{
+		"authentication failed for user \"app_user\" with zq9-canary": "authentication failed for user \"\" with ",
+		"role app_user does not exist":                                "role  does not exist",
+		"split zq9-\x00canary by a control char":                      "split  by a control char",
+		"split app_\u202euser by bidi":                                "split  by bidi",
+		"line one\nline two\r\x1b[31mred":                             "line oneline two[31mred",
+		"zq9-canaryzq9-canary":                                        "",
+	}
+	for in, want := range cases {
+		if got := scrub(in, testUser, hidden); got != want {
+			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := strings.Repeat("é", MaxServerMessageBytes)
+	got := scrub(long, "", nil)
+	if len(got) > MaxServerMessageBytes || !strings.HasPrefix(long, got) {
+		t.Errorf("the cut text is %d bytes", len(got))
+	}
+	if got := scrub(strings.Repeat("a", MaxServerMessageBytes+10), "", nil); len(got) != MaxServerMessageBytes {
+		t.Errorf("cut at %d bytes", len(got))
+	}
+	if got := scrub("bad \xff utf8", "", nil); strings.Contains(got, "\xff") {
+		t.Errorf("invalid UTF-8 survived: %q", got)
+	}
+	if got := cleanVersion(strings.Repeat("v", 400)); len(got) != maxVersionBytes {
+		t.Errorf("version cut at %d", len(got))
+	}
+	if got := cleanVersion("8.0.40\x00-log"); got != "8.0.40-log" {
+		t.Errorf("version = %q", got)
+	}
+	if got := cleanName("sh\u202eop\n"); got != testShop {
+		t.Errorf("name = %q", got)
+	}
+}
+
+func TestConnectErrorCarriesOnlyTheFixedTextAndScrubbedServerMessage(t *testing.T) {
+	t.Parallel()
+	spec := &Spec{User: testUser, Password: []byte(testPassword)}
+	ce := newConnectError(errcode.DatabaseAuthFailed, "FATAL: password "+testPassword+" wrong for "+testUser, spec)
+	if errcode.CodeOf(ce) != errcode.DatabaseAuthFailed {
+		t.Fatalf("code = %q", errcode.CodeOf(ce))
+	}
+	if strings.Contains(ce.Error(), testUser) || strings.Contains(ce.Error(), "FATAL") {
+		t.Errorf("the error holds the server's text: %v", ce)
+	}
+	if strings.Contains(ce.ServerMessage, testPassword) || strings.Contains(ce.ServerMessage, testUser) {
+		t.Errorf("the server message leaks: %q", ce.ServerMessage)
+	}
+	// An unknown code falls back to unreachable.
+	if got := errcode.CodeOf(newConnectError("database.mystery", "", spec)); got != errcode.DatabaseUnreachable {
+		t.Errorf("unknown code mapped to %q", got)
+	}
+}
+
+var (
+	errBadChain         = errors.New("bad")
+	errServerRefusedTLS = errors.New("server refused TLS connection")
+	errServerNoTLS      = errors.New("TLS requested but server does not support TLS")
+	errSyntax           = errors.New("syntax error")
+)
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+func TestClassifyTransport(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		err  error
+		want errcode.Code
+		ok   bool
+	}{
+		{"tunnel", errcode.New(errcode.DatabaseTunnelFailed, "x"), errcode.DatabaseTunnelFailed, true},
+		{"coded unreachable", errcode.New(errcode.DatabaseUnreachable, "x"), errcode.DatabaseUnreachable, true},
+		{"deadline", context.DeadlineExceeded, errcode.DatabaseTimeout, true},
+		{"wrapped deadline", fmt.Errorf("connect: %w", context.DeadlineExceeded), errcode.DatabaseTimeout, true},
+		{"net timeout", &net.OpError{Err: timeoutErr{}}, errcode.DatabaseTimeout, true},
+		{"canceled", context.Canceled, errcode.Canceled, true},
+		{"unknown authority", x509.UnknownAuthorityError{}, errcode.DatabaseTLSFailed, true},
+		{"hostname", x509.HostnameError{Host: "x"}, errcode.DatabaseTLSFailed, true},
+		{"verification", &tls.CertificateVerificationError{Err: errBadChain}, errcode.DatabaseTLSFailed, true},
+		{"alert", tls.AlertError(42), errcode.DatabaseTLSFailed, true},
+		{"server refused tls", errServerRefusedTLS, errcode.DatabaseTLSFailed, true},
+		{"mysql no tls", errServerNoTLS, errcode.DatabaseTLSFailed, true},
+		{"refused", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, errcode.DatabaseUnreachable, true},
+		{"dns", &net.DNSError{Err: "no such host"}, errcode.DatabaseUnreachable, true},
+		{"eof", io.EOF, errcode.DatabaseUnreachable, true},
+		{"unexpected eof", fmt.Errorf("read: %w", io.ErrUnexpectedEOF), errcode.DatabaseUnreachable, true},
+		{"closed", net.ErrClosed, errcode.DatabaseUnreachable, true},
+		{"other", errSyntax, "", false},
+	}
+	for _, tc := range cases {
+		got, ok := classifyTransport(tc.err)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("%s: classify = %q, %v; want %q, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}

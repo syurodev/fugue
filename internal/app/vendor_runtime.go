@@ -142,11 +142,19 @@ func initTranscriptsAndSecrets(
 	if hp.rt.interactions != nil {
 		hp.rt.interactions.SetSecretSupport(secSvc, transcripts)
 	}
-	sshSvc, err := newSSHConfigService(store, v, secSvc, deps, hp.rt.goTask)
+	usage := &sshUsageRelay{}
+	sshSvc, err := newSSHConfigService(store, v, secSvc, deps, hp.rt.goTask, usage)
 	if err != nil {
 		return nil, errors.Join(err, transcripts.Close())
 	}
 	hp.rt.sshService = sshSvc
+	dbSvc, err := newDatabaseService(store, v, secSvc, sshSvc, deps, hp.rt.goTask)
+	if err != nil {
+		sshSvc.Close()
+		return nil, errors.Join(err, transcripts.Close())
+	}
+	hp.rt.databaseService = dbSvc
+	usage.set(dbSvc)
 	return transcripts, nil
 }
 

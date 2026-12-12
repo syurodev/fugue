@@ -1,0 +1,126 @@
+package database
+
+import (
+	"context"
+	"errors"
+	"net"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+)
+
+// pgMaxConns bounds the pool of one connection.
+const pgMaxConns = 4
+
+// postgresDriver opens PostgreSQL pools on pgx v5 (DB-02).
+type postgresDriver struct{}
+
+// Open opens the pool and proves it by connecting once.
+func (postgresDriver) Open(ctx context.Context, spec *Spec) (Handle, error) {
+	cfg, err := pgConfig(spec)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, classifyPg(err, spec)
+	}
+	h := &pgHandle{pool: pool, spec: spec}
+	if _, err := h.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return h, nil
+}
+
+// pgConfig builds the pgx configuration as a struct (database.mdx §3): no DSN that
+// holds the password is ever formatted, because pgx parse errors can echo their
+// input. The only string given to the parser is a constant without a secret;
+// every field that matters is then set directly, so neither the environment
+// (PG* variables) nor a password file can leak into the connection.
+func pgConfig(spec *Spec) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig("host=localhost")
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "build postgres configuration", err)
+	}
+	cc := cfg.ConnConfig
+	cc.Host, cc.Port = "localhost", 5432
+	cc.User, cc.Password, cc.Database = spec.User, string(spec.Password), spec.Database
+	cc.TLSConfig = spec.TLS
+	// ParseConfig's default tries TLS and then plaintext; a fallback would
+	// downgrade a connection the user asked to encrypt.
+	cc.Fallbacks = nil
+	cc.ValidateConnect, cc.AfterConnect = nil, nil
+	cc.RuntimeParams = map[string]string{"application_name": "fugue"}
+	cc.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return spec.Dial(ctx) }
+	cc.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
+	// A server that asks for the password in cleartext, or for anything but a
+	// SCRAM or MD5 exchange, is refused: it could be an impostor.
+	cc.RequireAuth = "scram-sha-256,md5"
+	if spec.Password == nil {
+		cc.RequireAuth = "none"
+	}
+	cfg.MaxConns = pgMaxConns
+	cfg.MinConns = 0
+	return cfg, nil
+}
+
+type pgHandle struct {
+	pool *pgxpool.Pool
+	spec *Spec
+}
+
+func (h *pgHandle) Ping(ctx context.Context) (Info, error) {
+	return ping(ctx, h.spec, func(ctx context.Context, query string, dest any) error {
+		if err := h.pool.QueryRow(ctx, query).Scan(dest); err != nil {
+			return errcode.Wrap(errcode.Unavailable, "query postgres", err)
+		}
+		return nil
+	}, "SHOW server_version", classifyPg)
+}
+
+func (h *pgHandle) ListDatabases(ctx context.Context) ([]string, error) {
+	rows, err := h.pool.Query(ctx, "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname")
+	if err != nil {
+		return nil, classifyPg(err, h.spec)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, classifyPg(err, h.spec)
+		}
+		out = append(out, cleanName(name))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, classifyPg(err, h.spec)
+	}
+	return out, nil
+}
+
+func (h *pgHandle) Close() { h.pool.Close() }
+
+// classifyPg maps a pgx failure to a coded error. The text of the error itself
+// is never used: pgx formats the user and host into it. Only the message the
+// server sent in an error response is kept, and only after scrubbing.
+func classifyPg(err error, spec *Spec) *ConnectError {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch {
+		case pgErr.Code == "3D000":
+			return newConnectError(errcode.DatabaseDBNotFound, pgErr.Message, spec)
+		case len(pgErr.Code) >= 2 && pgErr.Code[:2] == "28":
+			return newConnectError(errcode.DatabaseAuthFailed, pgErr.Message, spec)
+		}
+		return newConnectError(errcode.DatabaseUnreachable, pgErr.Message, spec)
+	}
+	if code, ok := classifyTransport(err); ok {
+		return newConnectError(code, "", spec)
+	}
+	// require_auth refusals and malformed replies: the server's behavior, not
+	// a credential problem Fugue can fix.
+	return newConnectError(errcode.DatabaseAuthFailed, "", spec)
+}

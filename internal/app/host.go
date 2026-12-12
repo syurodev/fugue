@@ -125,9 +125,7 @@ type StreamEnder interface {
 	EndStreams()
 }
 
-// HostRuntime tracks versions, leases and the drain state of a running host.
-// Its long-lived context is never stored: StartHost installs the spawn port
-// with the base context captured in the closure.
+// HostRuntime tracks versions, leases and the drain state of a running host. Its long-lived context is never stored: StartHost installs the spawn port with the base context captured in the closure.
 type HostRuntime struct {
 	cfg              HostConfig
 	started          time.Time
@@ -150,6 +148,7 @@ type HostRuntime struct {
 	vaultService     *VaultService
 	secretService    *SecretService
 	sshService       *SSHConfigService
+	databaseService  *DatabaseService
 	transcripts      *Transcripts
 	sessionTools     *SessionToolService
 	teamProposals    *TeamProposalService
