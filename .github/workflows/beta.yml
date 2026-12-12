@@ -1,8 +1,9 @@
 # Gate definition: docs/quality-gates.md section 9 (the beta pre-release,
 # docs/release.md). Changes need the gate-change-approved label. A pushed tag
-# v<major>.<minor>.<patch>-beta.<n> builds the Linux .deb and publishes a GitHub
-# pre-release. It does not rerun the test suite: main CI must already be green on
-# the tagged commit. RCs still go through the release gate (release.yml).
+# v<major>.<minor>.<patch>-beta.<n> builds the Linux .deb and the macOS (Apple
+# silicon) .dmg and .zip in parallel and publishes one GitHub pre-release with a
+# single SHA256SUMS. It does not rerun the test suite: main CI must already be
+# green on the tagged commit. RCs still go through the release gate (release.yml).
 name: beta
 
 on:
@@ -97,24 +98,163 @@ jobs:
           VERSION="${TAG#v}"
           bun run build
           bunx electron-builder --linux deb "-c.extraMetadata.version=$VERSION"
-      - name: checksums
+      - name: one .deb
         working-directory: desktop/dist
         run: |
-          deb=$(ls ./*.deb)
-          test "$(echo "$deb" | wc -l)" -eq 1
-          sha256sum "${deb#./}" > SHA256SUMS
-          cat SHA256SUMS
+          shopt -s nullglob
+          debs=(./*.deb)
+          test "${#debs[@]}" -eq 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beta-${{ github.ref_name }}
+          name: beta-linux-${{ github.ref_name }}
+          path: desktop/dist/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  # The macOS app is ad-hoc signed (electron-builder.yml, mac.identity "-"): there
+  # is no Developer ID, so it is not notarized and macOS asks the user to allow
+  # it the first time it is opened (the release notes and docs/release.md say
+  # how). The runner is acquired slowly at times, hence the longer timeout.
+  build-macos:
+    needs: verify
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: runner is Apple silicon
+        run: |
+          if [ "$(uname -m)" != arm64 ]; then
+            echo "::error::macos-latest is $(uname -m), the beta app is arm64"
+            exit 1
+          fi
+      # Same version flag as the Linux host; the target is named so the binary is
+      # darwin/arm64 whatever the runner image becomes.
+      - name: host binary
+        run: |
+          VERSION="${TAG#v}"
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.version=$VERSION" -o bin/fugue ./cmd/fugue
+      - name: desktop install
+        working-directory: desktop
+        run: bun install --frozen-lockfile
+      # electron-builder flips the Electron Fuses, then signs the app ad hoc with
+      # mac.identity "-": the Mach-O files under Contents, among them
+      # Contents/Resources/fugue, and then the bundle. The tag sets the version
+      # through extraMetadata, as for the .deb. --publish never keeps it from
+      # publishing on a tag.
+      - name: desktop .dmg and .zip
+        working-directory: desktop
+        run: |
+          VERSION="${TAG#v}"
+          bun run build
+          bunx electron-builder --mac dmg zip --arm64 --publish never "-c.extraMetadata.version=$VERSION"
+      - name: app is ad-hoc signed and verifies
+        working-directory: desktop/dist
+        run: |
+          VERSION="${TAG#v}"
+          shopt -s nullglob
+          apps=(mac*/Fugue.app)
+          test "${#apps[@]}" -eq 1
+          app=${apps[0]}
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --verify --strict --verbose=2 "$app/Contents/Resources/fugue"
+          for target in "$app" "$app/Contents/Resources/fugue"; do
+            info=$(codesign --display --verbose=2 "$target" 2>&1)
+            echo "$info"
+            grep -q 'Signature=adhoc' <<<"$info"
+          done
+          archs=$(lipo -archs "$app/Contents/Resources/fugue")
+          if [ "$archs" != arm64 ]; then
+            echo "::error::the packaged host is '$archs', want arm64"
+            exit 1
+          fi
+          got=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+          if [ "$got" != "$VERSION" ]; then
+            echo "::error::the app reports $got, want $VERSION"
+            exit 1
+          fi
+          dmgs=(./*.dmg)
+          zips=(./*.zip)
+          test "${#dmgs[@]}" -eq 1
+          test "${#zips[@]}" -eq 1
+          hdiutil verify ./*.dmg
+      # The host has no --version flag. The packaged host is run the way the app
+      # runs it (`fugue serve`) in a private temporary data directory, and the
+      # host_version in its host.json must be the tag version.
+      - name: packaged host reports the tag version
+        working-directory: desktop/dist
+        run: |
+          VERSION="${TAG#v}"
+          apps=(mac*/Fugue.app)
+          host="$PWD/${apps[0]}/Contents/Resources/fugue"
+          data=$(mktemp -d "$RUNNER_TEMP/fugue-smoke-host.XXXXXX")
+          SYNX_FUGUE_DATA_DIR="$data" "$host" serve >"$RUNNER_TEMP/smoke-host.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 60); do
+            [ -s "$data/host.json" ] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.5
+          done
+          got=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).host_version' "$data/host.json" || true)
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$got" != "$VERSION" ]; then
+            echo "::error::the packaged host reports '$got', want $VERSION"
+            cat "$RUNNER_TEMP/smoke-host.log"
+            exit 1
+          fi
+          echo "packaged host $VERSION"
+      # A short start of the packaged app: it must find the bundled host in
+      # Contents/Resources, accept it (ES-05 trust checks) and start it, which
+      # shows as a host.json with the tag version in the data directory. No
+      # window is inspected; that is left to a person on a Mac.
+      - name: packaged app starts the bundled host
+        working-directory: desktop/dist
+        run: |
+          VERSION="${TAG#v}"
+          apps=(mac*/Fugue.app)
+          exe="$PWD/${apps[0]}/Contents/MacOS/Fugue"
+          data=$(mktemp -d "$RUNNER_TEMP/fugue-smoke-app.XXXXXX")
+          user=$(mktemp -d "$RUNNER_TEMP/fugue-smoke-user.XXXXXX")
+          ELECTRON_ENABLE_LOGGING=1 SYNX_FUGUE_DATA_DIR="$data" "$exe" --user-data-dir="$user" >"$RUNNER_TEMP/smoke-app.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 120); do
+            [ -s "$data/host.json" ] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.5
+          done
+          got=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).host_version' "$data/host.json" || true)
+          hostpid=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pid' "$data/host.json" || true)
+          kill "$pid" 2>/dev/null || true
+          [ -n "$hostpid" ] && kill "$hostpid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$got" != "$VERSION" ]; then
+            echo "::error::the app did not start a host reporting $VERSION (got '$got')"
+            cat "$RUNNER_TEMP/smoke-app.log"
+            exit 1
+          fi
+          echo "packaged app started host $VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beta-macos-${{ github.ref_name }}
           path: |
-            desktop/dist/*.deb
-            desktop/dist/SHA256SUMS
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
           if-no-files-found: error
           retention-days: 7
 
   release:
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -129,7 +269,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: beta-${{ github.ref_name }}
+          pattern: beta-*-${{ github.ref_name }}
+          merge-multiple: true
           path: assets
       # Never overwrite a release: a published beta is final, cut the next number.
       - name: release must not exist
@@ -138,8 +279,23 @@ jobs:
             echo "::error::a release for $TAG already exists"
             exit 1
           fi
-      # The notes list the changes since the previous beta tag (the one just
-      # before this tag in version order), or since the start when there is none.
+      # One SHA256SUMS over every file the release carries, written here from the
+      # files of both builds. Each of the three kinds must be there exactly once.
+      - name: checksums
+        working-directory: assets
+        run: |
+          shopt -s nullglob
+          for ext in deb dmg zip; do
+            files=(./*."$ext")
+            test "${#files[@]}" -eq 1
+          done
+          all=(./*)
+          test "${#all[@]}" -eq 3
+          sha256sum -- *.deb *.dmg *.zip > SHA256SUMS
+          cat SHA256SUMS
+      # The notes start with how to open the unnotarized macOS app, then list the
+      # changes since the previous beta tag (the one just before this tag in
+      # version order), or since the start when there is none.
       - name: publish pre-release
         run: |
           prev=$(printf '%s\n%s\n' "$TAG" "$(git tag --list 'v*-beta.*')" \
@@ -149,5 +305,17 @@ jobs:
           if [ -n "$prev" ] && [ "$prev" != "$TAG" ]; then
             args+=(--notes-start-tag "$prev")
           fi
+          # gh prepends --notes to the generated notes when both are given.
+          notes=$(cat <<'EOF'
+          Beta build for trying Fugue and tracing problems. Files: the Linux `.deb` (amd64), the macOS `.dmg` and `-mac.zip` (Apple silicon, arm64), and `SHA256SUMS` for all three.
+
+          **First open of the unnotarized macOS beta.** The macOS app is signed ad hoc and is not notarized by Apple, so macOS blocks it the first time. Move `Fugue.app` to `/Applications`, then do one of these once:
+
+          - Right-click (Control-click) `Fugue.app`, choose **Open**, and confirm **Open**. On macOS 15 and later that dialog no longer offers Open for an unnotarized app: choose System Settings, Privacy & Security, **Open Anyway** instead.
+          - Or remove the quarantine flag in a terminal: `xattr -dr com.apple.quarantine /Applications/Fugue.app`
+
+          EOF
+          )
           gh release create "$TAG" --prerelease --verify-tag --generate-notes "${args[@]}" \
-            --title "$TAG" assets/*.deb assets/SHA256SUMS
+            --notes "$notes" \
+            --title "$TAG" assets/*.deb assets/*.dmg assets/*.zip assets/SHA256SUMS

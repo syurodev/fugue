@@ -75,8 +75,9 @@ check runs again.
 
 ## Cut a beta
 
-A beta is a Linux `.deb` pre-release for trying a build and tracing problems. It sorts before the
-RC (`v<version>-rc.<n>`) and the stable release and does not run `release-check`.
+A beta is a pre-release for trying a build and tracing problems: a Linux `.deb` and a macOS
+(Apple silicon) `.dmg` and `.zip`. It sorts before the RC (`v<version>-rc.<n>`) and the stable
+release and does not run `release-check`.
 
 1. Merge to `main` and wait for the `main` workflow to be green on the commit you will tag.
 2. Tag the commit with an annotated tag `v<major>.<minor>.<patch>-beta.<n>` and push it:
@@ -88,15 +89,37 @@ RC (`v<version>-rc.<n>`) and the stable release and does not run `release-check`
 3. The `beta` workflow checks the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$`, the tagged
    commit is an ancestor of `origin/main`, and the `main` workflow run for that commit finished
    with success (it fails while that run is still going: push the tag again after it ends, or
-   re-run the failed workflow). It then builds the host with the tag version and the `.deb`, and
-   publishes a GitHub pre-release named after the tag. It does not rerun the test suite.
-4. The release (Releases page, marked Pre-release) holds `fugue-desktop_<version>_amd64.deb` and
-   `SHA256SUMS`; the notes list the changes since the previous `v*-beta.*` tag. An existing
-   release is never overwritten: a bad beta is replaced by the next number.
+   re-run the failed workflow). It then builds the host with the tag version and the Linux `.deb`
+   (ubuntu) and, in parallel, the darwin/arm64 host and the macOS app (`macos-latest`, Apple
+   silicon), and publishes one GitHub pre-release named after the tag once both builds pass. It
+   does not rerun the test suite.
+4. The release (Releases page, marked Pre-release) holds `fugue-desktop_<version>_amd64.deb`,
+   `Fugue-<version>-arm64.dmg`, `Fugue-<version>-arm64-mac.zip` and one `SHA256SUMS` over those
+   three files; the notes start with how to open the macOS app (below) and then list the changes
+   since the previous `v*-beta.*` tag. An existing release is never overwritten: a bad beta is
+   replaced by the next number.
 
 The tag version reaches the host (`fugue` reports it) and the app (`app.getVersion()`) without a
 commit that changes `package.json`. In the Debian package the version is `0.0.1~beta.1` (the `~`
 makes it sort before `0.0.1`), so the stable `.deb` upgrades a beta.
+
+**The macOS beta is not notarized.** There is no Apple Developer ID yet. The app is signed ad hoc
+(`mac.identity: "-"` in `desktop/electron-builder.yml`; Apple silicon will not run unsigned code and
+flipping the Electron Fuses voids Electron's own signature), which covers the host
+`Contents/Resources/fugue` too. The workflow checks `codesign --verify --deep --strict` on the
+built `Fugue.app`, runs the packaged host and starts the packaged app for a few seconds. macOS
+still blocks an app it cannot trace to a developer the first time it is opened. To open it once:
+move `Fugue.app` to `/Applications`, then Control-click it, choose **Open** and confirm. On macOS 15
+and later that dialog has no Open button for an unnotarized app: use System Settings, Privacy &
+Security, **Open Anyway**. Either way works instead from a terminal:
+
+```
+xattr -dr com.apple.quarantine /Applications/Fugue.app
+```
+
+Developer ID signing and notarization are a later change: it sets the identity and hardened
+runtime in the `mac` section and adds the secrets; the workflow shape stays. Intel and universal
+builds are not published.
 
 **Debug logs.** A beta host logs at `debug` by default; a stable or `dev` host logs at `info`.
 Set `SYNX_FUGUE_LOG_LEVEL` (`debug`, `info`, `warn` or `error`) to choose another level; the

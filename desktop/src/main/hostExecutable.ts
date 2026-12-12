@@ -11,6 +11,11 @@ const S_IFDIR = 0o040000;
 const S_IFREG = 0o100000;
 const S_IFLNK = 0o120000;
 const MODE_STICKY = 0o1000;
+// On macOS /Applications is root:admin 0775 and no sticky bit. Members of
+// admin can become root with sudo, so a root-owned directory of that group is
+// as trusted as a root-owned one. Only ancestors get this: the directory of
+// the host binary and the binary itself must still be private.
+const DARWIN_ADMIN_GID = 80;
 
 export interface ExecutableStat {
   readonly uid: number;
@@ -143,7 +148,9 @@ async function validateAncestors(dir: string, env: ExecutableTrustEnv, trustedGi
     if ((st.mode & S_IFMT) !== S_IFDIR || (st.uid !== env.uid && st.uid !== 0)) {
       throw new UnsafeExecutableError(`unsafe host executable ancestor: ${parent}`);
     }
-    if (writableByOthers(st.mode, st.gid, trustedGid) && (st.mode & MODE_STICKY) === 0) {
+    const rootAdminGroup = env.platform === "darwin" && st.uid === 0 && st.gid === DARWIN_ADMIN_GID;
+    const groupTrusted = rootAdminGroup ? st.gid : trustedGid;
+    if (writableByOthers(st.mode, st.gid, groupTrusted) && (st.mode & MODE_STICKY) === 0) {
       throw new UnsafeExecutableError(`writable host executable ancestor without sticky bit: ${parent}`);
     }
     const next = path.dirname(parent);

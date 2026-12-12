@@ -144,9 +144,10 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 	}
 }
 
-// A beta tag builds the .deb and publishes a pre-release without rerunning the
-// suite: it refuses a malformed tag, a commit outside main and a red main
-// workflow, and only the release job may write.
+// A beta tag builds the Linux .deb and the macOS (Apple silicon) .dmg and .zip
+// and publishes one pre-release without rerunning the suite: it refuses a
+// malformed tag, a commit outside main and a red main workflow, only the release
+// job may write, and the release needs both builds.
 func TestBetaWorkflowGuardsTheTagAndPublishesAPreRelease(t *testing.T) {
 	t.Parallel()
 	beta := readWorkflow(t, "beta.yml")
@@ -166,6 +167,75 @@ func TestBetaWorkflowGuardsTheTagAndPublishesAPreRelease(t *testing.T) {
 	if got := strings.Count(beta, "contents: write"); got != 1 {
 		t.Errorf("beta.yml grants contents: write %d times, want once (the release job)", got)
 	}
+}
+
+// The macOS job builds the host for darwin/arm64 with the tag version, packages
+// the .dmg and .zip for arm64, proves the ad-hoc signature verifies (the host in
+// Contents/Resources included) and runs the packaged host and app; the release
+// job needs both builds, writes one SHA256SUMS over the three package kinds, never
+// overwrites a release and tells the reader how to open an unnotarized app.
+func TestBetaWorkflowBuildsAndPublishesTheMacApp(t *testing.T) {
+	t.Parallel()
+	beta := readWorkflow(t, "beta.yml")
+	macJob := workflowJob(t, beta, "  build-macos:")
+	for _, want := range []string{
+		"needs: verify", "runs-on: " + osMacOS, "timeout-minutes: 45",
+		"GOOS=darwin GOARCH=arm64 go build", "-X main.version=$VERSION", "-o bin/fugue",
+		"--mac dmg zip --arm64", "-c.extraMetadata.version=$VERSION", "--publish never",
+		"codesign --verify --deep --strict --verbose=2", "Contents/Resources/fugue", "Signature=adhoc",
+		`host_version`, "Contents/MacOS/Fugue", "SYNX_FUGUE_DATA_DIR=",
+		"name: beta-macos-${{ github.ref_name }}", "desktop/dist/*.dmg", "desktop/dist/*.zip",
+	} {
+		if !strings.Contains(macJob, want) {
+			t.Errorf("the build-macos job lacks %q", want)
+		}
+	}
+	if strings.Contains(macJob, "contents: write") {
+		t.Error("the build-macos job must not be able to write")
+	}
+	linuxJob := workflowJob(t, beta, "  build:")
+	for _, want := range []string{"needs: verify", "runs-on: " + osUbuntu, "--linux deb", "name: beta-linux-${{ github.ref_name }}"} {
+		if !strings.Contains(linuxJob, want) {
+			t.Errorf("the Linux build job lacks %q", want)
+		}
+	}
+	release := workflowJob(t, beta, "  release:")
+	for _, want := range []string{
+		"needs: [build, build-macos]", "pattern: beta-*-${{ github.ref_name }}", "merge-multiple: true",
+		"sha256sum -- *.deb *.dmg *.zip > SHA256SUMS", "gh release view",
+		"--notes", "xattr -dr com.apple.quarantine /Applications/Fugue.app", "Open Anyway",
+		"assets/*.deb assets/*.dmg assets/*.zip assets/SHA256SUMS",
+	} {
+		if !strings.Contains(release, want) {
+			t.Errorf("the release job lacks %q", want)
+		}
+	}
+	builder, err := os.ReadFile(filepath.Join("..", "desktop", "electron-builder.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"target: dmg", "target: zip", "arch: [arm64]", "category: public.app-category.developer-tools",
+		`identity: "-"`, "from: ../bin/fugue",
+	} {
+		if !strings.Contains(string(builder), want) {
+			t.Errorf("electron-builder.yml lacks %q", want)
+		}
+	}
+}
+
+// workflowJob returns the text of one top-level job: from its header line to the
+// next job header (a line with two spaces of indent and a name) or the file end.
+func workflowJob(t *testing.T, workflow, header string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(workflow, "\n"+header+"\n")
+	if !found {
+		t.Fatalf("no job %q in the workflow", strings.TrimSpace(header))
+	}
+	if i := regexp.MustCompile(`(?m)^  [a-z][a-z-]*:\n`).FindStringIndex(rest); i != nil {
+		return rest[:i[0]]
+	}
+	return rest
 }
 
 func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
