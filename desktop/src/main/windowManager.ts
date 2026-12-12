@@ -2,6 +2,7 @@ import type { ActiveWorkCount } from "../hostlink/activity";
 import { WINDOW_CONTROL_CHANNELS } from "../shared/windowControls";
 import type { CloseGuard, ClosePromptText } from "./closeGuard";
 import { type FrameLike, isTrustedSender, type PortBroker } from "./portBroker";
+import type { QuitSequence } from "./quitSequence";
 import { UnsavedGate } from "./unsavedGate";
 import type { WindowConfigOptions } from "./windowConfig";
 
@@ -46,6 +47,8 @@ export interface WindowManagerDeps {
   createWindow(options?: WindowConfigOptions): ManagedWindow;
   fromWebContents(contents: WebContentsLike): ManagedWindow | null;
   closeGuard: CloseGuard;
+  /** Shared with the app events: a cancelled guard voids the quit in progress. */
+  quit: QuitSequence;
   broker: PortBroker;
   queryActiveWork(): Promise<ActiveWorkCount>;
   confirmClose(win: ManagedWindow, prompt: ClosePromptText): Promise<boolean>;
@@ -101,7 +104,10 @@ export class WindowManager {
 
     // A renderer that crashed, hung or reloaded cannot answer the unsaved-changes question, and the count it reported belongs to a
     // page that is gone: forget both, or the window could never be closed.
-    const forgetUnsaved = () => this.unsavedGate.reset(id);
+    const forgetUnsaved = () => {
+      this.unsavedGate.reset(id);
+      this.deps.quit.cancel();
+    };
     win.webContents.on("render-process-gone", forgetUnsaved);
     win.webContents.on("unresponsive", forgetUnsaved);
     win.webContents.on("did-start-navigation", (details) => {
@@ -129,6 +135,7 @@ export class WindowManager {
         },
         queryActiveWork: () => this.deps.queryActiveWork(),
         confirmDialog: (prompt) => this.deps.confirmClose(win, prompt),
+        onCancelled: () => this.deps.quit.cancel(),
       });
     });
 
@@ -160,6 +167,7 @@ export class WindowManager {
       const win = this.resolveTrustedWindow(event);
       if (!win) return;
       if (this.unsavedGate.resolve(win.id, proceed === true)) win.close();
+      else if (proceed !== true) this.deps.quit.cancel();
     });
 
     ipc.handle(WINDOW_CONTROL_CHANNELS.minimize, (event) => {

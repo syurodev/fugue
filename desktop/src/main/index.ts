@@ -24,6 +24,7 @@ import { createLocalFileActionHandlers } from "./localFileActions";
 import { createHostPathResolver } from "./loginShellPath";
 import { createMemoryFilesHandlers } from "./memoryFiles";
 import { type HostlinkHandle, PortBroker } from "./portBroker";
+import { QuitSequence } from "./quitSequence";
 import { createMainWindow } from "./window";
 import { WindowManager } from "./windowManager";
 
@@ -53,6 +54,7 @@ let backgroundEnabledPending = false;
 
 const hostBridge = new HostBridge(lifecycle, () => hostlink);
 const closeGuard = new CloseGuard();
+const quitSequence = new QuitSequence();
 
 function ensureHostlink(): HostlinkHandle {
   if (hostlink) return hostlink;
@@ -82,6 +84,7 @@ const windowManager = new WindowManager({
   createWindow: (options) => createMainWindow(outDir, options),
   fromWebContents: (contents) => BrowserWindow.fromWebContents(contents as Electron.WebContents),
   closeGuard,
+  quit: quitSequence,
   broker,
   queryActiveWork: () => hostBridge.queryActiveWork(),
   confirmClose: async (win, prompt) => {
@@ -246,11 +249,22 @@ void app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (backgroundController.isActive()) return;
-  if (process.platform !== "darwin") app.quit();
+  if (quitSequence.onAllWindowsClosed(process.platform, backgroundController.isActive()) === "quit") app.quit();
 });
 
-app.on("before-quit", () => {
-  void backgroundController.stop();
+// A quit that a window guard (unsaved buffers, running work) prevented is cancelled by Electron even when the guard then closes the window
+// itself, and on macOS closing the last window does not quit. `quitSequence` remembers that a quit was asked for, so the closure of the
+// last window above finishes it. A second Cmd+Q while a dialog is open only repeats this call.
+app.on("before-quit", () => quitSequence.begin());
+
+// Cleanup waits for `will-quit`, which only fires once every window has closed: `before-quit` also fires for a quit that a guard then
+// cancels, and stopping the background controller there would end background mode although the app keeps running.
+let cleanedUp = false;
+app.on("will-quit", (event) => {
+  if (cleanedUp) return;
+  cleanedUp = true;
   hostBridge.clearPending();
+  // Give the lease release a moment, then quit again for real; the second pass skips this block.
+  event.preventDefault();
+  void Promise.race([backgroundController.stop().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 2_000))]).finally(() => app.quit());
 });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { WINDOW_CONTROL_CHANNELS } from "../shared/windowControls";
 import { CloseGuard } from "./closeGuard";
 import { PortBroker } from "./portBroker";
+import { QuitSequence } from "./quitSequence";
 import { windowBrowserOptions } from "./windowConfig";
 import { type IpcInvokeEventLike, type IpcMainHandleLike, type IpcMainOnLike, type ManagedWindow, type WebContentsLike, WindowManager } from "./windowManager";
 
@@ -40,6 +41,8 @@ describe("windowBrowserOptions (DA-10)", () => {
 interface FakeWindow extends ManagedWindow {
   emit(event: "maximize" | "unmaximize" | "closed"): void;
   emitClose(): { prevented: boolean };
+  /** `close()` that reports whether the window really went (nothing prevented it), as Electron's quit needs. */
+  closeAndReport(): boolean;
   /** A webContents event: a crash, a hang, a navigation. */
   emitContents(event: string, ...args: unknown[]): void;
   readonly sentMessages: Array<{ channel: string; args: unknown[] }>;
@@ -94,12 +97,9 @@ function createFakeWindow(id: number, bounds = { x: 100, y: 60, width: 1280, hei
       emit("unmaximize");
     },
     close: () => {
-      const { prevented } = emitClose();
-      if (!prevented) {
-        destroyed = true;
-        emit("closed");
-      }
+      closeAndReport();
     },
+    closeAndReport,
     getBounds: () => bounds,
     on: (event: string, listener: (...args: never[]) => void) => addListener(event, listener),
     emit: (event) => emit(event),
@@ -108,6 +108,15 @@ function createFakeWindow(id: number, bounds = { x: 100, y: 60, width: 1280, hei
       for (const fn of contentsListeners.get(event) ?? []) fn(...args);
     },
   };
+
+  function closeAndReport(): boolean {
+    const { prevented } = emitClose();
+    if (!prevented) {
+      destroyed = true;
+      emit("closed");
+    }
+    return !prevented;
+  }
 
   function emitClose() {
     let prevented = false;
@@ -120,7 +129,13 @@ function createFakeWindow(id: number, bounds = { x: 100, y: 60, width: 1280, hei
   }
 }
 
-function createHarness() {
+interface HarnessOptions {
+  queryActiveWork?: () => Promise<{ activeSessions: number; activeTeams: number }>;
+  confirmClose?: () => Promise<boolean>;
+}
+
+function createHarness(options: HarnessOptions = {}) {
+  const quit = new QuitSequence();
   let nextId = 1;
   const createdWindows: FakeWindow[] = [];
   const createdOptions: Array<unknown> = [];
@@ -161,15 +176,16 @@ function createHarness() {
     },
     fromWebContents: (contents) => createdWindows.find((w) => w.webContents === contents) ?? null,
     closeGuard: new CloseGuard(),
+    quit,
     broker,
-    queryActiveWork: async () => ({ activeSessions: 0, activeTeams: 0 }),
-    confirmClose: async () => true,
+    queryActiveWork: options.queryActiveWork ?? (async () => ({ activeSessions: 0, activeTeams: 0 })),
+    confirmClose: options.confirmClose ?? (async () => true),
     onAllWindowsClosed: onAllClosed,
   });
 
   manager.wireIpc(ipc);
 
-  return { manager, handlers, sendHandlers, createdWindows, createdOptions, detachedIds, onAllClosed };
+  return { manager, handlers, sendHandlers, createdWindows, createdOptions, detachedIds, onAllClosed, quit };
 }
 
 describe("WindowManager", () => {
@@ -356,5 +372,187 @@ describe("WindowManager unsaved-changes gate (FE-07)", () => {
     setCount(0);
     await expectClosesThroughGuard();
     expect(requests()).toHaveLength(1);
+  });
+});
+
+/**
+ * Electron's quit, as observed on a real build: `app.quit()` emits `before-quit` and asks every window to close; a prevented `close`
+ * cancels the quit for good (a later close of that window emits `window-all-closed` instead). Wired like index.ts.
+ */
+function createFakeApp(harness: ReturnType<typeof createHarness>, platform: NodeJS.Platform, backgroundActive = false) {
+  const state = { exited: false, quitCalls: 0, beforeQuit: 0, electronQuitting: false };
+  const app = {
+    state,
+    quit: () => {
+      state.quitCalls++;
+      if (state.exited || state.electronQuitting) return;
+      state.beforeQuit++;
+      harness.quit.begin();
+      if (harness.createdWindows.every((w) => w.isDestroyed())) {
+        state.exited = true;
+        return;
+      }
+      state.electronQuitting = true;
+      for (const win of harness.createdWindows.filter((w) => !w.isDestroyed())) {
+        if (!win.closeAndReport()) state.electronQuitting = false;
+      }
+    },
+    /** What the window "closed" listener plus Electron do once a window is gone. */
+    afterClose: () => {
+      if (harness.createdWindows.some((w) => !w.isDestroyed())) return;
+      if (state.electronQuitting) {
+        state.exited = true;
+        return;
+      }
+      if (harness.quit.onAllWindowsClosed(platform, backgroundActive) === "quit") app.quit();
+    },
+  };
+  return app;
+}
+
+describe("WindowManager quit sequence", () => {
+  const work = { activeSessions: 2, activeTeams: 0 };
+  const idle = { activeSessions: 0, activeTeams: 0 };
+
+  function setupQuit(platform: NodeJS.Platform, options: HarnessOptions = {}, backgroundActive = false) {
+    const harness = createHarness(options);
+    const win = harness.manager.openWindow();
+    const fake = harness.createdWindows[0] as FakeWindow;
+    const app = createFakeApp(harness, platform, backgroundActive);
+    // Electron calls window-all-closed after the last "closed".
+    harness.onAllClosed.mockImplementation(() => app.afterClose());
+    const event: IpcInvokeEventLike = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    const setCount = (count: number) => harness.sendHandlers.get(WINDOW_CONTROL_CHANNELS.setUnsavedCount)?.(event, count);
+    const resolve = (proceed: boolean) => harness.sendHandlers.get(WINDOW_CONTROL_CHANNELS.resolveClose)?.(event, proceed);
+    return { ...harness, fake, app, setCount, resolve };
+  }
+
+  it.each(["darwin", "linux"] as const)("quits the whole app on %s when nothing is running and nothing is unsaved", async (platform) => {
+    const { app, manager } = setupQuit(platform, { queryActiveWork: async () => idle });
+    app.quit();
+    await vi.waitFor(() => expect(app.state.exited).toBe(true));
+    expect(manager.windowCount()).toBe(0);
+  });
+
+  it("asks about running work on quit, and Close anyway quits the whole app", async () => {
+    let release: (v: boolean) => void = () => undefined;
+    const confirmClose = vi.fn(() => new Promise<boolean>((resolve) => (release = resolve)));
+    const { app, manager, quit } = setupQuit("darwin", { queryActiveWork: async () => work, confirmClose });
+    app.quit();
+    await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(1));
+    expect(app.state.exited).toBe(false);
+    expect(manager.windowCount()).toBe(1);
+    expect(quit.isQuitting()).toBe(true);
+    release(true);
+    await vi.waitFor(() => expect(app.state.exited).toBe(true));
+  });
+
+  it("keeps everything open on Cancel and lets a later red-button close keep the app on macOS", async () => {
+    let answer = false;
+    const confirmClose = vi.fn(async () => answer);
+    const { app, fake, manager, quit } = setupQuit("darwin", { queryActiveWork: async () => work, confirmClose });
+    app.quit();
+    await vi.waitFor(() => expect(quit.isQuitting()).toBe(true));
+    await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(quit.isQuitting()).toBe(false));
+    expect(manager.windowCount()).toBe(1);
+    expect(app.state.exited).toBe(false);
+
+    // Red button, with no work left to ask about: the window goes, the app stays in the Dock.
+    answer = true;
+    fake.close();
+    await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(manager.windowCount()).toBe(0));
+    expect(app.state.exited).toBe(false);
+    expect(quit.isQuitting()).toBe(false);
+  });
+
+  it("does not stack dialogs or lose the quit when a second quit arrives while the dialog is open", async () => {
+    let release: (v: boolean) => void = () => undefined;
+    const confirmClose = vi.fn(() => new Promise<boolean>((resolve) => (release = resolve)));
+    const { app, quit } = setupQuit("darwin", { queryActiveWork: async () => work, confirmClose });
+    app.quit();
+    await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(1));
+    // Electron reset its own quit when the close was prevented, so the second Cmd+Q runs the whole sequence again.
+    app.quit();
+    app.quit();
+    expect(app.state.beforeQuit).toBe(3);
+    expect(confirmClose).toHaveBeenCalledTimes(1);
+    expect(quit.isQuitting()).toBe(true);
+    release(true);
+    await vi.waitFor(() => expect(app.state.exited).toBe(true));
+  });
+
+  it("asks the unsaved gate first on quit: Discard continues the quit", async () => {
+    const { app, fake, setCount, resolve } = setupQuit("darwin", { queryActiveWork: async () => idle });
+    setCount(2);
+    app.quit();
+    const asked = () => fake.sentMessages.filter((m) => m.channel === WINDOW_CONTROL_CHANNELS.closeRequested);
+    expect(asked()).toHaveLength(1);
+    expect(app.state.exited).toBe(false);
+    resolve(true);
+    await vi.waitFor(() => expect(app.state.exited).toBe(true));
+  });
+
+  it("asks the unsaved gate first on quit: Cancel cancels the quit and a later close is an ordinary one", async () => {
+    const { app, fake, manager, setCount, resolve, quit } = setupQuit("darwin", { queryActiveWork: async () => idle });
+    setCount(2);
+    app.quit();
+    expect(quit.isQuitting()).toBe(true);
+    resolve(false);
+    expect(quit.isQuitting()).toBe(false);
+    expect(manager.windowCount()).toBe(1);
+    expect(app.state.exited).toBe(false);
+
+    setCount(0);
+    fake.close();
+    await vi.waitFor(() => expect(manager.windowCount()).toBe(0));
+    expect(app.state.exited).toBe(false);
+  });
+
+  it("asks about unsaved buffers and then about running work on one quit", async () => {
+    const confirmClose = vi.fn(async () => true);
+    const { app, setCount, resolve } = setupQuit("darwin", { queryActiveWork: async () => work, confirmClose });
+    setCount(1);
+    app.quit();
+    expect(confirmClose).not.toHaveBeenCalled();
+    resolve(true);
+    await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(app.state.exited).toBe(true));
+  });
+
+  it("forgets the quit when the renderer that was asked goes away", async () => {
+    const { app, fake, setCount, quit } = setupQuit("darwin", { queryActiveWork: async () => idle });
+    setCount(2);
+    app.quit();
+    expect(quit.isQuitting()).toBe(true);
+    fake.emitContents("render-process-gone");
+    expect(quit.isQuitting()).toBe(false);
+  });
+
+  it("keeps the app in the Dock on a red-button close of the last window on macOS", async () => {
+    const { app, fake, manager, quit } = setupQuit("darwin", { queryActiveWork: async () => idle });
+    fake.close();
+    await vi.waitFor(() => expect(manager.windowCount()).toBe(0));
+    expect(quit.isQuitting()).toBe(false);
+    expect(app.state.quitCalls).toBe(0);
+    expect(app.state.exited).toBe(false);
+  });
+
+  it("still quits on a red-button close of the last window on Linux, as before", async () => {
+    const { app, fake } = setupQuit("linux", { queryActiveWork: async () => idle });
+    fake.close();
+    await vi.waitFor(() => expect(app.state.exited).toBe(true));
+  });
+
+  it("keeps a Linux app running in background mode after a red-button close, but an explicit quit still quits", async () => {
+    const first = setupQuit("linux", { queryActiveWork: async () => idle }, true);
+    first.fake.close();
+    await vi.waitFor(() => expect(first.manager.windowCount()).toBe(0));
+    expect(first.app.state.exited).toBe(false);
+
+    const second = setupQuit("linux", { queryActiveWork: async () => idle }, true);
+    second.app.quit();
+    await vi.waitFor(() => expect(second.app.state.exited).toBe(true));
   });
 });
