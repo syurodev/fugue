@@ -117,6 +117,7 @@ type VendorSessions struct {
 	overlaps          *turnOverlaps
 	baselines         *turnBaselines
 	snapshotWg        sync.WaitGroup
+	tasks             taskSet
 }
 
 type pendingOwner struct {
@@ -136,12 +137,8 @@ func NewVendorSessions(ctx context.Context, deps *VendorSessionDeps) (*VendorSes
 	if copyDeps.Logger == nil {
 		copyDeps.Logger = slog.Default()
 	}
-	spawn := func(name string, fn func(context.Context) error) *supervise.Task {
-		return supervise.Go(ctx, name, fn)
-	}
-	return &VendorSessions{
+	m := &VendorSessions{
 		deps:           copyDeps,
-		spawn:          spawn,
 		actors:         make(map[string]*vendorSessionActor),
 		pendingOwners:  make(map[*pendingOwner]struct{}),
 		retainedOwners: make(map[*retainedOwner]struct{}),
@@ -150,9 +147,26 @@ func NewVendorSessions(ctx context.Context, deps *VendorSessionDeps) (*VendorSes
 		turnWaiters:    make(map[string]chan error),
 		overlaps:       newTurnOverlaps(),
 		baselines:      newTurnBaselines(),
-		pacer:          newVendorPacer(copyDeps.Clock, spawn, copyDeps.HostConfig, copyDeps.PromptPacingJitter),
-		activity:       newActivityBoard(copyDeps.Clock, spawn),
-	}, nil
+	}
+	// Every task the manager starts is counted, so WaitTasks can join the ones
+	// no actor owns: paced sends, session stops, activity timers.
+	m.spawn = func(name string, fn func(context.Context) error) *supervise.Task {
+		m.tasks.start()
+		return supervise.Go(ctx, name, func(taskCtx context.Context) error {
+			defer m.tasks.done()
+			return fn(taskCtx)
+		})
+	}
+	m.pacer = newVendorPacer(copyDeps.Clock, m.spawn, copyDeps.HostConfig, copyDeps.PromptPacingJitter)
+	m.activity = newActivityBoard(copyDeps.Clock, m.spawn)
+	return m, nil
+}
+
+// WaitTasks blocks until every task the manager started has returned. A task
+// that watches the host's lifetime context only ends once that context is
+// cancelled, so the host calls this after cancelling it.
+func (m *VendorSessions) WaitTasks(ctx context.Context) error {
+	return m.tasks.wait(ctx)
 }
 
 // SetRelay binds the server-request relay after SessionToolService is constructed.

@@ -114,10 +114,11 @@ func (w *teamWake) Notify() {
 	}
 }
 
-// Start runs the pump on the host's lifetime. A failed pass is logged by its
-// code only and retried by the next trigger.
-func (w *teamWake) Start(base context.Context) *supervise.Task {
-	return supervise.Go(base, "team-wake", w.loop)
+// Start runs the pump through spawn, the host's task owner, so the host's close
+// waits for a pass in flight. A failed pass is logged by its code only and
+// retried by the next trigger.
+func (w *teamWake) Start(spawn func(string, func(context.Context) error) *supervise.Task) *supervise.Task {
+	return spawn("team-wake", w.loop)
 }
 
 func (w *teamWake) loop(ctx context.Context) error {

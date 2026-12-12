@@ -474,7 +474,7 @@ func (rt *HostRuntime) beginDrainLocked(force bool, reason string) func() {
 	return func() {
 		slog.Info("host drain started", "reason", reason)
 		rt.publishHostDraining(reason)
-		rt.goTask("app.host-drain", func(ctx context.Context) error {
+		rt.goTask(drainTaskName, func(ctx context.Context) error {
 			defer rt.closeDrained()
 			return rt.drain(ctx, force, reason)
 		})

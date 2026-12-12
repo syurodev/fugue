@@ -40,6 +40,9 @@ type targetMergeQueue struct {
 // after a result commit of its own changes.
 type teamMergeQueue struct {
 	svc *teamTaskService
+	// spawn is the host's task owner: the loop and every per-target worker run
+	// through it, so the host's close waits for a merge in flight.
+	spawn func(string, func(context.Context) error) *supervise.Task
 
 	mu      sync.Mutex
 	targets map[mergeTargetKey]*targetMergeQueue
@@ -58,9 +61,11 @@ func newTeamMergeQueue(svc *teamTaskService) *teamMergeQueue {
 	}
 }
 
-// Start runs the per-target merge queue coordinator until ctx is cancelled.
-func (q *teamMergeQueue) Start(ctx context.Context) {
-	supervise.Go(ctx, "team-merge-queue", func(runCtx context.Context) error {
+// Start runs the per-target merge queue coordinator through spawn until the
+// host's lifetime context is cancelled.
+func (q *teamMergeQueue) Start(spawn func(string, func(context.Context) error) *supervise.Task) {
+	q.spawn = spawn
+	spawn("team-merge-queue", func(runCtx context.Context) error {
 		q.runLoop(runCtx)
 		return nil
 	})
@@ -215,12 +220,12 @@ func (q *teamMergeQueue) runLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-q.wakeCh:
-			q.dispatchReadyTargets(ctx)
+			q.dispatchReadyTargets()
 		}
 	}
 }
 
-func (q *teamMergeQueue) dispatchReadyTargets(ctx context.Context) {
+func (q *teamMergeQueue) dispatchReadyTargets() {
 	q.mu.Lock()
 	var toStart []mergeTargetKey
 	for key, tq := range q.targets {
@@ -232,7 +237,7 @@ func (q *teamMergeQueue) dispatchReadyTargets(ctx context.Context) {
 	q.mu.Unlock()
 	for _, key := range toStart {
 		k := key
-		supervise.Go(ctx, "merge-target:"+k.targetBranch, func(wCtx context.Context) error {
+		q.spawn("merge-target:"+k.targetBranch, func(wCtx context.Context) error {
 			q.runTarget(wCtx, k)
 			return nil
 		})

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -592,7 +593,7 @@ func TestStaleGraceFireDoesNotDrain(t *testing.T) {
 
 // TestGraceRearmDoesNotGrowTasks pins the bounded task set: many lease cycles
 // re-arm the grace without spawning a new supervised task each time, so the
-// host process holds only the one long-lived grace loop.
+// host process holds only the long-lived loops it started with.
 func TestGraceRearmDoesNotGrowTasks(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(time.Unix(0, 0))
@@ -608,6 +609,20 @@ func TestGraceRearmDoesNotGrowTasks(t *testing.T) {
 			t.Errorf("close the host: %v", err)
 		}
 	})
+	taskNames := func() []string {
+		hp.tasksMu.Lock()
+		defer hp.tasksMu.Unlock()
+		names := make([]string, 0, len(hp.tasks))
+		for _, task := range hp.tasks {
+			names = append(names, task.Name())
+		}
+		slices.Sort(names)
+		return names
+	}
+	before := taskNames()
+	if !slices.Contains(before, "app.host-grace") {
+		t.Fatalf("the host started %v, want the grace loop among them", before)
+	}
 	rt := hp.Runtime()
 	for i := range 50 {
 		id := strconv.Itoa(i)
@@ -616,18 +631,8 @@ func TestGraceRearmDoesNotGrowTasks(t *testing.T) {
 		}
 		rt.LeaseReleased(t.Context(), id)
 	}
-	hp.tasksMu.Lock()
-	tasks := append([]*supervise.Task(nil), hp.tasks...)
-	hp.tasksMu.Unlock()
-	if len(tasks) != 1 {
-		names := make([]string, 0, len(tasks))
-		for _, task := range tasks {
-			names = append(names, task.Name())
-		}
-		t.Fatalf("supervised tasks after 50 lease cycles = %d (%v), want only the grace loop", len(tasks), names)
-	}
-	if name := tasks[0].Name(); name != "app.host-grace" {
-		t.Fatalf("the surviving task is %q, want app.host-grace", name)
+	if diff := cmp.Diff(before, taskNames()); diff != "" {
+		t.Fatalf("supervised tasks changed over 50 lease cycles (-start +after):\n%s", diff)
 	}
 }
 

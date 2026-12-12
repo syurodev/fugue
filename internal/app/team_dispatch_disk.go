@@ -96,12 +96,12 @@ func (d *teamDispatcher) setDiskPaused(paused bool) {
 	}
 }
 
-// Start runs the disk re-check loop on the host's lifetime. While the pause
-// holds, the loop re-checks the injected port every diskRecheckInterval and
-// resumes dispatching when space is free again; the fake clock drives the
-// timer, so tests never sleep.
-func (d *teamDispatcher) Start(base context.Context) {
-	supervise.Go(base, "team-dispatch-disk-watch", d.diskLoop)
+// Start runs the disk re-check loop through spawn, the host's task owner. While
+// the pause holds, the loop re-checks the injected port every
+// diskRecheckInterval and resumes dispatching when space is free again; the
+// fake clock drives the timer, so tests never sleep.
+func (d *teamDispatcher) Start(spawn func(string, func(context.Context) error) *supervise.Task) {
+	spawn("team-dispatch-disk-watch", d.diskLoop)
 }
 
 func (d *teamDispatcher) diskLoop(ctx context.Context) error {
