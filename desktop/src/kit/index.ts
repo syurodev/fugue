@@ -19,6 +19,7 @@ export {
   type CodeEditorHandle,
   type CodeEditorProps,
   type CodeEditorSnapshot,
+  type DefinitionAt,
   minimalChange,
   parseGoTo,
 } from "./CodeEditor";

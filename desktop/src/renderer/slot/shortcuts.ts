@@ -29,12 +29,14 @@ export interface SlotShortcutRegistry {
   dispatch(event: KeyboardEvent, context: DispatchContext): boolean;
 }
 
-/** "mod+shift+k": mod is Ctrl or Cmd; modifiers not named must be up. */
+/** "mod+shift+k": mod is Ctrl or Cmd, "ctrl" is the Control key alone (Cmd must be up); modifiers not named must be up. */
 export function matchesKeys(event: KeyboardEvent, keys: string): boolean {
   const parts = keys.toLowerCase().split("+");
   const key = parts[parts.length - 1];
   const mods = new Set(parts.slice(0, -1));
-  if (mods.has("mod") !== (event.metaKey || event.ctrlKey)) return false;
+  if (mods.has("ctrl")) {
+    if (!event.ctrlKey || event.metaKey) return false;
+  } else if (mods.has("mod") !== (event.metaKey || event.ctrlKey)) return false;
   if (mods.has("shift") !== event.shiftKey) return false;
   if (mods.has("alt") !== event.altKey) return false;
   return event.key.toLowerCase() === key;

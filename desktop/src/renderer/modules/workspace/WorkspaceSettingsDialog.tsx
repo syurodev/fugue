@@ -6,8 +6,8 @@
 
 import { FolderPen } from "lucide-react";
 import { useRef, useState } from "react";
-import { Banner, Dialog, TextField } from "../../../kit";
-import { checkWorkspaceName, classifyWorkspaceError, useHostData, useWorkspaceDetail, type WorkspaceDetailVM } from "../../data";
+import { Banner, Dialog, Switch, TextField } from "../../../kit";
+import { checkWorkspaceName, classifyWorkspaceError, useHostData, useLang, useLanguageServers, useWorkspaceDetail, type WorkspaceDetailVM } from "../../data";
 import { applyStepToRows, failedRowKey, planSave, runChain } from "./changeChain";
 import { rowProblems, rowsDirty, rowsFromRoots } from "./folderRows";
 import { SourceFoldersList } from "./SourceFoldersList";
@@ -50,9 +50,15 @@ function SettingsForm({ initial, onOpenChange, pickFolder, onReload }: FormProps
   const [banner, setBanner] = useState<{ readonly message: string; readonly stale: boolean } | null>(null);
   const baseline = useRef(initial);
   const inFlight = useRef(false);
+  // Language servers (FUG-268): shown once the host reports a known server; saved after the chain, on the host's own hash.
+  const lang = useLang();
+  const servers = useLanguageServers(initial.id, true) ?? [];
+  const consentNow = servers.some((s) => s.consent === "allow");
+  const [allowServers, setAllowServers] = useState<boolean | undefined>();
+  const serversDirty = allowServers !== undefined && allowServers !== consentNow;
 
   const nameProblem = checkWorkspaceName(name);
-  const dirty = name.trim() !== baseline.current.name || rowsDirty(folders.rows);
+  const dirty = name.trim() !== baseline.current.name || rowsDirty(folders.rows) || serversDirty;
   const problems = showErrors ? rowProblems(folders.rows) : [];
 
   const save = async () => {
@@ -68,6 +74,7 @@ function SettingsForm({ initial, onOpenChange, pickFolder, onReload }: FormProps
       const outcome = await runChain(data.workspaces, baseline.current, steps, (step) => folders.update((rows) => applyStepToRows(rows, step)));
       if (outcome.baseline) baseline.current = outcome.baseline;
       if (!outcome.failed) {
+        if (serversDirty && lang) await lang.setConsent(initial.id, allowServers);
         onOpenChange(false);
         return;
       }
@@ -119,6 +126,19 @@ function SettingsForm({ initial, onOpenChange, pickFolder, onReload }: FormProps
           }}
         />
         <SourceFoldersList rows={folders.rows} problems={problems} disabled={busy} pickFolder={pickFolder} {...folders.handlers} />
+        {servers.length > 0 ? (
+          <div data-part="language-servers" className="flex flex-col gap-xs">
+            <Switch label="Allow language servers to run" checked={allowServers ?? consentNow} disabled={busy} onCheckedChange={setAllowServers} />
+            <p className="m-0 text-caption text-fg-muted">
+              Go to definition runs the language servers installed on this machine (
+              {servers
+                .filter((s) => s.installed)
+                .map((s) => s.server)
+                .join(", ") || "none installed"}
+              ). A language server can run code from the project.
+            </p>
+          </div>
+        ) : null}
       </div>
     </Dialog>
   );

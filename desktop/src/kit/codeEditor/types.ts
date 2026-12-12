@@ -46,6 +46,12 @@ export interface CodeDiffProps {
   readonly timeoutMs: number;
 }
 
+/** A position in the buffer for go to definition: a zero-based line and a character counted in UTF-16 code units. */
+export interface DefinitionAt {
+  readonly line: number;
+  readonly character: number;
+}
+
 export interface CodeEditorProps {
   /** The text to start from; ignored when `snapshot` is given. */
   readonly text: string;
@@ -64,6 +70,8 @@ export interface CodeEditorProps {
   readonly onSave?: () => void;
   /** The caret or the scroll position moved. Fires often: the owner coalesces. */
   readonly onViewChange?: () => void;
+  /** F12 at the caret, or Ctrl or Cmd with a click, asks for the definition of the name there (file editor §6). */
+  readonly onGoToDefinition?: (at: DefinitionAt) => void;
   /** Shows the text against a baseline (unified, or side by side in a pair of editors). Absent: a plain editor. */
   readonly diff?: CodeDiffProps | undefined;
   /** How many hunks the diff has now; called when it changes and when the diff turns on or off. */

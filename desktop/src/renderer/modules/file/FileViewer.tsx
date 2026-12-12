@@ -2,7 +2,7 @@
 // file's text is drawn read-only, with the worker's highlighter; Edit swaps it for the CodeMirror editor of FileEditPane
 // in the same tab, under the same toolbar and the same host read.
 
-import { Copy, ExternalLink, FileQuestion, FolderOpen, Link2, Pencil, Save, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, ExternalLink, FileQuestion, FolderOpen, Link2, Pencil, Save, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Badge,
@@ -14,6 +14,7 @@ import {
   CodeBlockLine,
   CodeBlockShell,
   CodeBlockTitle,
+  type DefinitionAt,
   EmptyState,
   IconButton,
   Menu,
@@ -26,14 +27,18 @@ import {
   Spinner,
   TokenSpans,
 } from "../../../kit";
-import { FILE_ACTION_LABELS, formatFileSize, type LocalFileVM, useLocalFile } from "../../data";
+import { type DefinitionLocation, FILE_ACTION_LABELS, formatFileSize, type LocalFileVM, useLocalFile } from "../../data";
 import { grammarFor, useFileActions, useHighlight } from "../../markdown";
-import type { FileTab } from "../../slot";
+import { type FileTab, useSlotShortcut } from "../../slot";
+import { DefinitionNotice } from "./DefinitionNotice";
+import type { Place } from "./definitionHistory";
 import { type DiffLayout, isUsable, PlainDiff, ReadOnlyDiff } from "./FileDiffPane";
 import { FileEditPane } from "./FileEditPane";
 import { bufferForm, diffGate } from "./fileDiffModel";
 import type { FileTabController } from "./fileEditController";
 import { inReference, lineWindow, moveWindow, readOnlyLabel, scrollTarget } from "./fileViewModel";
+import { useDefinition } from "./useDefinition";
+import { positionAtPoint, positionOfSelection } from "./viewerPosition";
 
 interface FileDocumentProps {
   readonly content: string;
@@ -41,10 +46,12 @@ interface FileDocumentProps {
   readonly totalLines: number;
   readonly line?: number;
   readonly lineEnd?: number;
+  /** Ctrl or Cmd with a click on a name asks for its definition. */
+  readonly onGoToDefinition?: (at: DefinitionAt) => void;
 }
 
 /** The text of a file with line numbers, highlighted by the worker, scrolled to the referenced line. Read-only. */
-function FileDocument({ content, language, totalLines, line, lineEnd }: FileDocumentProps) {
+function FileDocument({ content, language, totalLines, line, lineEnd, onGoToDefinition }: FileDocumentProps) {
   const lines = useMemo(() => content.split("\n"), [content]);
   const target = scrollTarget(line, lines.length);
   const [window, setWindow] = useState(() => lineWindow(lines.length, target));
@@ -52,6 +59,21 @@ function FileDocument({ content, language, totalLines, line, lineEnd }: FileDocu
   const tokens = useHighlight(text, language, grammarFor(language) !== undefined);
   const root = useRef<HTMLDivElement>(null);
   const jumped = useRef<string>("");
+
+  // Ctrl or Cmd with a click on a name asks for its definition. A listener, not a prop: the text is read-only, not a control.
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !onGoToDefinition) return;
+    const onClick = (event: MouseEvent) => {
+      if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return;
+      const at = positionAtPoint(event.clientX, event.clientY);
+      if (!at) return;
+      event.preventDefault();
+      onGoToDefinition(at);
+    };
+    el.addEventListener("click", onClick);
+    return () => el.removeEventListener("click", onClick);
+  }, [onGoToDefinition]);
 
   useEffect(() => {
     const key = `${content.length}:${line ?? 0}`;
@@ -117,11 +139,13 @@ function Body({
   failure,
   loading,
   tab,
+  onGoToDefinition,
 }: {
   readonly file: LocalFileVM | undefined;
   readonly failure: string | undefined;
   readonly loading: boolean;
   readonly tab: FileTab;
+  readonly onGoToDefinition?: (at: DefinitionAt) => void;
 }) {
   if (loading) {
     return (
@@ -138,7 +162,16 @@ function Body({
     return <Notice title="Binary file" description={`${formatFileSize(file.sizeBytes)}. There is no preview for this kind of file.`} />;
   if (file.kind === "too_large")
     return <Notice title="File too large to show" description={`${formatFileSize(file.sizeBytes)} is over the 1 MiB preview limit.`} />;
-  return <FileDocument content={file.content} language={file.language} totalLines={file.totalLines} line={tab.line} lineEnd={tab.lineEnd} />;
+  return (
+    <FileDocument
+      content={file.content}
+      language={file.language}
+      totalLines={file.totalLines}
+      line={tab.line}
+      lineEnd={tab.lineEnd}
+      onGoToDefinition={onGoToDefinition}
+    />
+  );
 }
 
 /** What a tab of the slot hands its viewer: the controller of the tab's editing state and the ways to report back. */
@@ -151,6 +184,18 @@ export interface FileEditing {
   readonly onViewChange: () => void;
 }
 
+/** What the slot hands a tab for go to definition and for Back and Forward (FUG-268). */
+export interface FileNavigation {
+  /** The user jumped from `from` to `to`; Back returns to `from`. */
+  jump(from: Place, to: Place): void;
+  readonly canBack: boolean;
+  readonly canForward: boolean;
+  back(): void;
+  forward(): void;
+}
+
+const isMac = (): boolean => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
+
 const baseName = (path: string): string => path.replace(/\/+$/, "").split("/").pop() || path;
 
 /** One open file: a toolbar (path, size, File | Diff, Edit and Save, actions) over the file, its diff or its editor. */
@@ -159,12 +204,14 @@ export function FileViewer({
   rootName,
   tab,
   editing,
+  navigation,
   tabs,
 }: {
   readonly workspaceId: string;
   readonly rootName: string;
   readonly tab: FileTab;
   readonly editing: FileEditing;
+  readonly navigation: FileNavigation;
   /** The slot's tab strip: it shares one row with this file's path, size and controls, and is not remounted when another tab is chosen. */
   readonly tabs: ReactNode;
 }) {
@@ -215,6 +262,31 @@ export function FileViewer({
   const name = baseName(shown);
   const gate = diffGate(base, edit.phase === "edit" ? edit.diskText.length : file?.kind === "text" ? file.content.length : 0);
   const canReview = editing.available && insideRoot && edit.readOnlyReason === "" && edit.loadFailure === "";
+  const viewer = useRef<HTMLDivElement>(null);
+  const definition = useDefinition({
+    workspaceId,
+    rootName,
+    path: insideRoot ? editPath : "",
+    fileName: name,
+    controller,
+    onOpen: (location, from) => navigation.jump(placeOf(tab, from), targetOf(location, tab, rootName, editPath)),
+  });
+  // In the editor CodeMirror owns F12; here the position is the one the user clicked.
+  useSlotShortcut(
+    "f12",
+    (event) => {
+      if (edit.phase === "edit" || !viewer.current) return;
+      event.preventDefault();
+      const at = positionOfSelection(viewer.current);
+      if (at) definition.request(at);
+    },
+    { inTextInput: true },
+  );
+  // A definition opened in this tab moves the editor's caret; the viewer scrolls to the line by itself.
+  const { controller: tabController } = editing;
+  useEffect(() => {
+    if (tab.jump !== undefined && tab.line !== undefined) tabController.goTo(tab.line, tab.column ?? 1);
+  }, [tab.jump, tab.line, tab.column, tabController]);
   const needsEditor = view === "diff" && gate.kind === "ok" && canReview && edit.phase === "view";
   useEffect(() => {
     if (needsEditor) void controller.startEdit();
@@ -227,6 +299,7 @@ export function FileViewer({
       onSave={save}
       onOverwrite={overwrite}
       onViewChange={editing.onViewChange}
+      onGoToDefinition={definition.request}
       diff={view === "diff" && isUsable(base) ? { base, layout, onLayout: setLayout } : undefined}
     />
   );
@@ -248,13 +321,13 @@ export function FileViewer({
   } else {
     content = (
       <ScrollArea key={tab.path} orientation="both" className="min-h-0 min-w-0 flex-1">
-        <Body file={file} failure={read.failure} loading={read.isLoading} tab={tab} />
+        <Body file={file} failure={read.failure} loading={read.isLoading} tab={tab} onGoToDefinition={insideRoot ? definition.request : undefined} />
       </ScrollArea>
     );
   }
 
   return (
-    <div data-part="file-viewer" data-path={tab.path} data-phase={edit.phase} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={viewer} data-part="file-viewer" data-path={tab.path} data-phase={edit.phase} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div data-part="file-tab-row" className="@container flex h-9 min-w-0 shrink-0 items-center border-b border-border-subtle">
         {tabs}
         <div className="flex min-w-0 flex-1 items-center justify-end gap-sm ps-md pe-sm">
@@ -333,6 +406,28 @@ export function FileViewer({
                 </ShadcnTabsList>
               </ShadcnTabs>
             ) : null}
+            {navigation.canBack || navigation.canForward ? (
+              <span data-part="definition-history" className="inline-flex items-center">
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  label="Back"
+                  title={isMac() ? "Back (Ctrl+-)" : "Back (Alt+Left)"}
+                  disabled={!navigation.canBack}
+                  icon={<ArrowLeft className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                  onClick={navigation.back}
+                />
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  label="Forward"
+                  title={isMac() ? "Forward (Ctrl+Shift+-)" : "Forward (Alt+Right)"}
+                  disabled={!navigation.canForward}
+                  icon={<ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                  onClick={navigation.forward}
+                />
+              </span>
+            ) : null}
             {has("open-default") ? (
               <IconButton
                 size="xs"
@@ -375,6 +470,7 @@ export function FileViewer({
           {api.note}
         </p>
       ) : null}
+      <DefinitionNotice definition={definition} />
       {edit.loadFailure !== "" && edit.loadFailure !== "outside_root" ? (
         <p
           role="status"
@@ -389,4 +485,20 @@ export function FileViewer({
       {content}
     </div>
   );
+}
+
+/** Where the user is, in the places Back remembers: a tab and the 1-based line and column of the position they asked from. */
+function placeOf(tab: FileTab, at: DefinitionAt): Place {
+  return { path: tab.path, line: at.line + 1, column: at.character + 1 };
+}
+
+/**
+ * The tab a definition opens in. The same file stays in this tab, under the path it was opened with; another file in this root
+ * is named by its root-relative path; a file outside the root, or in another root, by its absolute path (read-only).
+ */
+function targetOf(location: DefinitionLocation, tab: FileTab, rootName: string, openPath: string): Place {
+  const spot = { line: location.line + 1, column: location.character + 1 };
+  if (location.insideRoot && location.rootName === rootName && location.path === openPath) return { path: tab.path, ...spot };
+  if (location.insideRoot && location.rootName === rootName) return { path: location.path, ...spot };
+  return { path: location.absolutePath, ...spot };
 }

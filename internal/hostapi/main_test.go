@@ -6,9 +6,15 @@ import (
 	"testing"
 
 	"go.uber.org/goleak"
+
+	"github.com/syurodev/fugue/internal/testutil/fakelsp"
 )
 
 func TestMain(m *testing.M) {
+	// The language server tests run this test binary as the language server.
+	if fakelsp.MaybeRun(os.Args) {
+		os.Exit(0)
+	}
 	// The vendor tests run this test binary as the Claude CLI.
 	if playFakeVendor(os.Args) {
 		os.Exit(0)

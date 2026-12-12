@@ -18,6 +18,7 @@ import (
 const (
 	fakeVendorFlag              = "-fugue-test-fake-vendor"
 	fakeVendorModeIgnoreSigterm = "ignore-sigterm"
+	fakeVendorModeEchoStdin     = "echo-stdin"
 	nonexistentSystemdRun       = "/nonexistent/systemd-run"
 )
 
@@ -46,7 +47,7 @@ func runFakeVendor(mode string) {
 		"burst-and-exit":            runBurstAndExit,
 		"group-child-worker":        runGroupChildWorker,
 		"group-child-survivor":      runGroupChildSurvivor,
-		"echo-stdin":                runEchoStdin,
+		fakeVendorModeEchoStdin:     runEchoStdin,
 		fakeVendorModeNormal:        runNormal,
 	}
 	for name, fn := range unixModes() {

@@ -18,6 +18,10 @@ export interface FileTab {
   /** The line to scroll to, and the end of the range when the reference names one. */
   readonly line?: number;
   readonly lineEnd?: number;
+  /** The 1-based column of a definition that was opened here (FUG-268); not kept in the layout. */
+  readonly column?: number;
+  /** Counts the definitions opened in this tab, so opening the same place again still moves the editor's caret; not kept in the layout. */
+  readonly jump?: number;
   /** The unified diff of the tool call that edited the file: a Diff view is offered beside the file when present. */
   readonly diff?: string;
   /** The caret (a character offset) and the scroll position the editor had in this tab: restored with the layout, never the text itself (FE-07). */

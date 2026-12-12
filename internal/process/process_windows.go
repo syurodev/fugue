@@ -72,6 +72,11 @@ func (p *Process) WriteLine(line []byte) error {
 	return ErrUnsupportedPlatform
 }
 
+// WriteRaw returns ErrUnsupportedPlatform on unsupported platforms.
+func (p *Process) WriteRaw(b []byte) error {
+	return ErrUnsupportedPlatform
+}
+
 // Wait returns ErrUnsupportedPlatform on unsupported platforms.
 func (p *Process) Wait() error {
 	return ErrUnsupportedPlatform

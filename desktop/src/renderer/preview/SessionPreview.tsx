@@ -4,14 +4,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { applyThemeMode, type SlotChrome, type ThemeMode, TooltipProvider } from "../../kit";
 import { HostDataProvider } from "../data";
+import { useSlotKeyDispatch } from "../frame/useSlotKeyDispatch";
 import { FileSlot } from "../modules/file/FileSlot";
 import { SessionSlot } from "../modules/session/SessionSlot";
 import { SubagentsSlot } from "../modules/session/SubagentsSlot";
-import { mergeFileTabs, type SlotActions, SlotActionsProvider, SlotChromeProvider, type SlotPane } from "../slot";
+import {
+  createSlotShortcutRegistry,
+  mergeFileTabs,
+  type SlotActions,
+  SlotActionsProvider,
+  SlotChromeProvider,
+  type SlotPane,
+  SlotShortcutScope,
+} from "../slot";
 import { agyWorkerScenario } from "./agyWorkerScenario";
 import { attachFileDisk, fileEditorScenario } from "./fileEditorScenario";
 import { fileRefsScenario } from "./fileRefsScenario";
 import { foldScenario } from "./foldScenario";
+import { attachLang, langScenario } from "./langScenario";
 import { createPreviewHost, type PreviewHost } from "./previewHost";
 import { quotaBetweenScenario } from "./quotaScenario";
 import {
@@ -72,57 +82,59 @@ export function SessionPreview() {
                 ? fileRefsScenario()
                 : scenario === "file-editor"
                   ? fileEditorScenario()
-                  : scenario === "ergonomics"
-                    ? ergonomicsScenario()
-                    : scenario === "mcp-renderers"
-                      ? mcpRenderersScenario()
-                      : scenario === "tasks" || scenario === "tasks-none"
-                        ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
-                        : scenario === "claude-parity"
-                          ? claudeParityScenario()
-                          : scenario === "mcp-popover"
-                            ? mcpPopoverScenario()
-                            : scenario === "stress"
-                              ? stressScenario()
-                              : scenario === "agy-worker"
-                                ? agyWorkerScenario()
-                                : scenario === "quota-between"
-                                  ? quotaBetweenScenario()
-                                  : scenario === "fold" || scenario === "fold-running"
-                                    ? foldScenario(scenario === "fold-running")
-                                    : scenario === "relayed-approval"
-                                      ? relayedApprovalScenario()
-                                      : scenario === "link-badges"
-                                        ? linkBadgesScenario()
-                                        : scenario === "rich-markdown"
-                                          ? richMarkdownScenario()
-                                          : scenario === "markdown"
-                                            ? markdownScenario()
-                                            : scenario === "local-images"
-                                              ? localImagesScenario()
-                                              : scenario === "request-notices"
-                                                ? requestNoticesScenario()
-                                                : scenario === "unsupported-notice"
-                                                  ? unsupportedNoticeScenario()
-                                                  : scenario === "compacted"
-                                                    ? compactedScenario()
-                                                    : scenario === "compaction-states"
-                                                      ? compactionStatesScenario()
-                                                      : scenario === "hooks"
-                                                        ? hooksScenario()
-                                                        : scenario === "code-change"
-                                                          ? codeChangeScenario()
-                                                          : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                                            ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                                            : scenario === "live-queued"
-                                                              ? liveTurnScenario("queued", 0)
-                                                              : scenario === "live-requesting"
-                                                                ? liveTurnScenario("requesting", 1284)
-                                                                : scenario === "running-command"
-                                                                  ? runningCommandScenario()
-                                                                  : isSubagentScene(scenario)
-                                                                    ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
-                                                                    : transcriptScenario(),
+                  : scenario === "go-to-definition"
+                    ? langScenario()
+                    : scenario === "ergonomics"
+                      ? ergonomicsScenario()
+                      : scenario === "mcp-renderers"
+                        ? mcpRenderersScenario()
+                        : scenario === "tasks" || scenario === "tasks-none"
+                          ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
+                          : scenario === "claude-parity"
+                            ? claudeParityScenario()
+                            : scenario === "mcp-popover"
+                              ? mcpPopoverScenario()
+                              : scenario === "stress"
+                                ? stressScenario()
+                                : scenario === "agy-worker"
+                                  ? agyWorkerScenario()
+                                  : scenario === "quota-between"
+                                    ? quotaBetweenScenario()
+                                    : scenario === "fold" || scenario === "fold-running"
+                                      ? foldScenario(scenario === "fold-running")
+                                      : scenario === "relayed-approval"
+                                        ? relayedApprovalScenario()
+                                        : scenario === "link-badges"
+                                          ? linkBadgesScenario()
+                                          : scenario === "rich-markdown"
+                                            ? richMarkdownScenario()
+                                            : scenario === "markdown"
+                                              ? markdownScenario()
+                                              : scenario === "local-images"
+                                                ? localImagesScenario()
+                                                : scenario === "request-notices"
+                                                  ? requestNoticesScenario()
+                                                  : scenario === "unsupported-notice"
+                                                    ? unsupportedNoticeScenario()
+                                                    : scenario === "compacted"
+                                                      ? compactedScenario()
+                                                      : scenario === "compaction-states"
+                                                        ? compactionStatesScenario()
+                                                        : scenario === "hooks"
+                                                          ? hooksScenario()
+                                                          : scenario === "code-change"
+                                                            ? codeChangeScenario()
+                                                            : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                              ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                              : scenario === "live-queued"
+                                                                ? liveTurnScenario("queued", 0)
+                                                                : scenario === "live-requesting"
+                                                                  ? liveTurnScenario("requesting", 1284)
+                                                                  : scenario === "running-command"
+                                                                    ? runningCommandScenario()
+                                                                    : isSubagentScene(scenario)
+                                                                      ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                                      : transcriptScenario(),
       ),
     [scenario],
   );
@@ -130,7 +142,8 @@ export function SessionPreview() {
   useEffect(() => {
     applyThemeMode(theme);
     window.__fuguePreview = { host, opened };
-    if (scenario === "file-editor") attachFileDisk(host);
+    if (scenario === "file-editor" || scenario === "go-to-definition") attachFileDisk(host);
+    if (scenario === "go-to-definition") attachLang(host);
   }, [theme, host, opened, scenario]);
 
   const slotMode = params.get("slot") === "subagents" ? "subagents" : "session";
@@ -194,6 +207,11 @@ export function SessionPreview() {
     sessionId: scenario === "draft" || scenario === "draft-model-effort" ? undefined : SESSION_ID,
   };
 
+  // The frame's one keydown listener, for the File slot alone: slot shortcuts (F12, Back and Forward) work in this page as in the app.
+  const shortcuts = useMemo(() => createSlotShortcutRegistry(), []);
+  const fileScope = useMemo(() => ({ registry: shortcuts, slotId: "p-file" }), [shortcuts]);
+  useSlotKeyDispatch(shortcuts, "p-file");
+
   const fileChrome: SlotChrome = { ...chrome, ariaLabel: "File preview", testId: "slot-file", title: "File", active: false };
 
   return (
@@ -208,9 +226,11 @@ export function SessionPreview() {
           {filePane ? (
             <SlotActionsProvider actions={fileActions}>
               <SlotChromeProvider chrome={fileChrome}>
-                <div className="h-full min-w-0 flex-1">
-                  <FileSlot pane={filePane} />
-                </div>
+                <SlotShortcutScope.Provider value={fileScope}>
+                  <div className="h-full min-w-0 flex-1">
+                    <FileSlot pane={filePane} />
+                  </div>
+                </SlotShortcutScope.Provider>
               </SlotChromeProvider>
             </SlotActionsProvider>
           ) : null}

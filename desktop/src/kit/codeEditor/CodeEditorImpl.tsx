@@ -12,7 +12,7 @@ import { acceptAllSplit, acceptAllUnified, diffKey, hunkCount, rejectAllSplit, r
 import { loadLanguage } from "./languages";
 import { minimalChange } from "./textDiff";
 import { editorTheme, highlightStyle } from "./theme";
-import type { CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot } from "./types";
+import type { CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot, DefinitionAt } from "./types";
 
 // One compartment each for what changes while an editor lives: the language (loaded on demand), read-only, and the
 // handlers of the current owner (a snapshot restored into a new view must not call the previous owner's closures).
@@ -25,6 +25,12 @@ const diffSlot = new Compartment();
 const revertColumn = new CSSStyleSheet();
 revertColumn.replaceSync(".cm-merge-revert { width: 4rem; }");
 
+/** Where a definition is asked: a zero-based line and a character counted in UTF-16 code units, as the language server counts. */
+function definitionAt(state: EditorState, pos: number): DefinitionAt {
+  const line = state.doc.lineAt(pos);
+  return { line: line.number - 1, character: pos - line.from };
+}
+
 const clamp = (n: number, max: number): number => Math.min(Math.max(Number.isFinite(n) ? n : 0, 0), max);
 
 interface Handlers {
@@ -32,6 +38,7 @@ interface Handlers {
   onUserEdit: (() => void) | undefined;
   onSave: (() => void) | undefined;
   onViewChange: (() => void) | undefined;
+  onGoToDefinition: ((at: DefinitionAt) => void) | undefined;
   /** The diff's hunk count may have changed: tell the owner if it did. */
   reportHunks(): void;
   /** The bars above the editor need to draw again. */
@@ -100,6 +107,16 @@ function ownKeymap(handlers: () => Handlers): Extension {
       },
     },
     { key: "F3", run: findNext, shift: findPrevious },
+    {
+      key: "F12",
+      preventDefault: true,
+      run: (view) => {
+        const handler = handlers().onGoToDefinition;
+        if (!handler) return false;
+        handler(definitionAt(view.state, view.state.selection.main.head));
+        return true;
+      },
+    },
     { key: "Escape", run: () => handlers().closeBars() },
     ...closeBracketsKeymap,
     ...defaultKeymap,
@@ -111,7 +128,19 @@ function dynamicExtensions(handlers: () => Handlers, baselineRef: { current: Tex
   return [
     ownKeymap(handlers),
     ...(label ? [EditorView.contentAttributes.of({ "aria-label": label })] : []),
-    EditorView.domEventHandlers({ scroll: () => void handlers().onViewChange?.() }),
+    EditorView.domEventHandlers({
+      scroll: () => void handlers().onViewChange?.(),
+      // Ctrl or Cmd with the primary button on a name: go to its definition (file editor §6).
+      mousedown: (event, view) => {
+        const handler = handlers().onGoToDefinition;
+        if (!handler || event.button !== 0 || !(event.ctrlKey || event.metaKey)) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos === null) return false;
+        event.preventDefault();
+        handler(definitionAt(view.state, pos));
+        return true;
+      },
+    }),
     EditorView.updateListener.of((update) => {
       if (update.selectionSet) handlers().onViewChange?.();
       if (update.docChanged || update.transactions.some((tr) => tr.effects.length > 0)) handlers().reportHunks();
@@ -166,6 +195,7 @@ export default function CodeEditorImpl({
   onUserEdit,
   onSave,
   onViewChange,
+  onGoToDefinition,
   diff,
   onHunksChange,
   ref,
@@ -214,10 +244,11 @@ export default function CodeEditorImpl({
     onUserEdit,
     onSave,
     onViewChange,
+    onGoToDefinition,
     onHunksChange,
     ...ui.current,
   });
-  handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, onHunksChange, ...ui.current };
+  handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, onGoToDefinition, onHunksChange, ...ui.current };
   const start = useRef({ text, snapshot, caret, scrollTop, preserveCarriageReturns, readOnly, ariaLabel });
   const name = useRef(fileName);
   const latestDiff = useRef(diff);

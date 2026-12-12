@@ -97,6 +97,10 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `workitems.invalid_key` | The work item key or prefix is malformed. |
 | `workitems.root_not_in_workspace` | The requested root does not belong to the work item's workspace. |
 | `workitems.config_invalid` | The workitems configuration is invalid. |
+| `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |
+| `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
+| `lang.timeout` | The language server did not answer within 5 seconds. |
+| `lang.server_failed` | The language server failed and its restart budget (3 starts in 5 minutes) is used up. |
 
 ## Hidden on purpose
 
