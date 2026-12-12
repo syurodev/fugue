@@ -41,14 +41,21 @@ const (
 	codeRepoNotFound = "repo_not_found"
 )
 
-// inRoot resolves repo under the canonical root with symlinks followed and
-// reports whether the result is a strict descendant of the root.
+// inRoot resolves repo under root with symlinks followed and reports whether
+// the result is a strict descendant of the root. The root is resolved too, so a
+// root that sits behind a symlink (macOS keeps temp and home folders under
+// /var, a link) compares canonical to canonical instead of looking like an
+// escape.
 func inRoot(root, repo string) (string, bool) {
-	resolved, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(repo)))
+	canonRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return "", false
 	}
-	rel, err := filepath.Rel(root, resolved)
+	resolved, err := filepath.EvalSymlinks(filepath.Join(canonRoot, filepath.FromSlash(repo)))
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(canonRoot, resolved)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", false
 	}

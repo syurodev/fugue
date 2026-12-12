@@ -18,6 +18,7 @@ const (
 	pickedAgentID = "added-1"
 	unknownTaskID = "no-such-task"
 	escapeLink    = "escape"
+	outsideDir    = "outside"
 )
 
 // addedAgent is the task the card's "Add agent" form sends: a member under the
@@ -355,4 +356,55 @@ func TestScanReposHonoursItsLimit(t *testing.T) {
 	if got := scanRepos(t.Context(), f.disp.deps.Git, f.root, 2); len(got) != 2 {
 		t.Fatalf("scanRepos with limit 2 = %v", got)
 	}
+}
+
+// TestRepoDiscoveryWorksForARootBehindASymlink: a root reached through a
+// symlinked parent (as /var is on macOS, and as a user's home may be) lists its
+// repositories and validates a pick, while a repository symlinked in from
+// outside the root is still refused. Roots are canonical in the host, but the
+// helpers must not depend on that.
+func TestRepoDiscoveryWorksForARootBehindASymlink(t *testing.T) {
+	t.Parallel()
+	git := newMultiRepoFixture(t).disp.deps.Git
+	root := symlinkedRepoRoot(t)
+
+	if got := scanRepos(t.Context(), git, root, maxRepoChoiceNames); !slices.Equal(got, []string{"svc-a"}) {
+		t.Fatalf("scanRepos through a symlinked parent = %v, want [svc-a]", got)
+	}
+	if name, ok := discoverRepo(t.Context(), git, root, "svc-a"); !ok || name != "svc-a" {
+		t.Fatalf("discoverRepo svc-a = %q, %v, want it found", name, ok)
+	}
+	for _, name := range []string{escapeLink, "..", "../real", outsideDir} {
+		if _, ok := discoverRepo(t.Context(), git, root, name); ok {
+			t.Errorf("discoverRepo(%q) found a repository outside the root", name)
+		}
+	}
+	if _, usable, err := usableRepoDir(t.Context(), git, root, "svc-a"); err != nil || !usable {
+		t.Fatalf("usableRepoDir svc-a = %v, %v, want usable", usable, err)
+	}
+	if _, usable, err := usableRepoDir(t.Context(), git, root, escapeLink); err != nil || usable {
+		t.Fatalf("usableRepoDir of a repository symlinked from outside the root = %v, %v, want refused", usable, err)
+	}
+}
+
+// symlinkedRepoRoot builds a root holding the repository svc-a and a symlink
+// to a repository outside it, and returns the root's path through a symlinked
+// parent directory.
+func symlinkedRepoRoot(t *testing.T) string {
+	t.Helper()
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "real", "root")
+	if err := os.MkdirAll(realRoot, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	initRepo(t, filepath.Join(realRoot, "svc-a"))
+	outside := filepath.Join(base, outsideDir)
+	initRepo(t, outside)
+	if err := os.Symlink(outside, filepath.Join(realRoot, escapeLink)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "real"), filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(base, "link", "root")
 }
