@@ -332,11 +332,7 @@ func TestSSHE04MainConfigOutsideHomeNamesItsReason(t *testing.T) {
 func TestSSHE04IncludeGlobOverSymlinkLoopsIsBounded(t *testing.T) {
 	t.Parallel()
 	tree := newSSHTree(t)
-	for _, n := range []string{"a", "b"} {
-		if err := os.Symlink(".", filepath.Join(tree.dir, n)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	linkLoops(t, tree)
 	eight := strings.Repeat("*/", 7) + "*"
 	nine := strings.Repeat("*/", 8) + "*"
 	tree.write(t, "config", "Include "+eight+"\nInclude "+nine+"\nHost "+keptAlias+"\n")
@@ -395,5 +391,45 @@ func TestSSHE04IncludeOpenFailureThroughLinkIsReportedAsOutside(t *testing.T) {
 	res := tree.importAll(t)
 	if len(res.Issues) != 1 || res.Issues[0].Reason != ReasonIncludeOutside {
 		t.Fatalf("issues = %+v, want include_outside_ssh_dir", res.Issues)
+	}
+}
+
+// One budget covers every glob of an import: many cheap non-matching patterns
+// add up until the rest are skipped and reported.
+func TestSSHE04IncludeGlobBudgetIsSharedAcrossPatterns(t *testing.T) {
+	t.Parallel()
+	tree := newSSHTree(t)
+	linkLoops(t, tree)
+	const lines = 400
+	var cfg strings.Builder
+	for range lines {
+		cfg.WriteString("Include */*/*/*/*/x\n")
+	}
+	cfg.WriteString("Host " + keptAlias + "\n")
+	tree.write(t, "config", cfg.String())
+	res := tree.importAll(t)
+	if !reflect.DeepEqual(aliasesOf(res), []string{keptAlias}) {
+		t.Fatalf("aliases = %v", aliasesOf(res))
+	}
+	if len(res.Issues) == 0 || len(res.Issues) >= lines {
+		t.Fatalf("%d issues; want the early patterns to run and later ones to be skipped", len(res.Issues))
+	}
+	if res.Issues[0].Line == 1 {
+		t.Fatal("the budget was spent by the first pattern; it should be shared across many")
+	}
+	for _, is := range res.Issues {
+		if is.Reason != ReasonIncludeMatchLimit {
+			t.Fatalf("issue %+v, want only include_match_limit", is)
+		}
+	}
+}
+
+// linkLoops adds the symlinks a -> . and b -> . to ~/.ssh.
+func linkLoops(t *testing.T, tree sshTree) {
+	t.Helper()
+	for _, n := range []string{"a", "b"} {
+		if err := os.Symlink(".", filepath.Join(tree.dir, n)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

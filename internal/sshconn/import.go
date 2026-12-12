@@ -25,8 +25,9 @@ const (
 	MaxIncludePatternParts = 8
 	// MaxIncludeMatches is the most files all Include patterns of one import may match.
 	MaxIncludeMatches = 64
-	// maxGlobOps is the most directory operations one pattern may cause.
-	maxGlobOps = 2048
+	// maxGlobOps is the most directory operations all Include globs of one
+	// import may cause together.
+	maxGlobOps = 16384
 )
 
 // importer reads <home>/.ssh/config and the files it includes through an
@@ -39,6 +40,7 @@ type importer struct {
 	dirs    []string // the ~/.ssh spellings an absolute pattern may use
 	files   int
 	matches int
+	globOps int
 	stack   []os.FileInfo
 }
 
@@ -146,7 +148,7 @@ func (im *importer) readOpened(f *os.File) ([]byte, os.FileInfo, string) {
 	if reason != "" {
 		return nil, nil, reason
 	}
-	data, reason := readCapped(f, st)
+	data, reason := readCapped(f)
 	return data, st, reason
 }
 
@@ -161,7 +163,7 @@ func regularInfo(f *os.File) (os.FileInfo, string) {
 	return st, ""
 }
 
-func readCapped(f *os.File, _ os.FileInfo) ([]byte, string) {
+func readCapped(f *os.File) ([]byte, string) {
 	data, err := io.ReadAll(io.LimitReader(f, MaxConfigFileBytes+1))
 	if err != nil {
 		return nil, ReasonUnreadable
@@ -196,12 +198,13 @@ func (im *importer) relativePattern(pat string) (string, bool) {
 }
 
 // budgetFS counts the directory operations a glob causes and stops it
-// (fs.Glob swallows errors, so the caller reads exceeded) after maxGlobOps or
+// (fs.Glob swallows errors, so the caller reads exceeded) once the importer-wide
+// maxGlobOps is spent or
 // when the context ends.
 type budgetFS struct {
 	stopped  func() bool // reports a finished context
 	inner    fs.FS
-	ops      int
+	ops      *int // the importer's budget, shared by every glob
 	exceeded bool
 }
 
@@ -209,8 +212,8 @@ var errGlobBudget = errors.New("glob budget exceeded")
 
 // count charges one operation and reports whether the glob must stop.
 func (b *budgetFS) count() error {
-	b.ops++
-	if b.ops > maxGlobOps || b.stopped() {
+	*b.ops++
+	if *b.ops > maxGlobOps || b.stopped() {
 		b.exceeded = true
 		return errGlobBudget
 	}
@@ -260,6 +263,11 @@ func (im *importer) followInclude(ctx context.Context, file, line, depth int, pa
 		if ctx.Err() != nil {
 			return
 		}
+		if im.globOps > maxGlobOps {
+			// The budget is spent: skip the rest and say so.
+			report(ReasonIncludeMatchLimit)
+			return
+		}
 		rel, ok := im.relativePattern(pat)
 		if !ok {
 			report(ReasonIncludeOutside)
@@ -269,7 +277,7 @@ func (im *importer) followInclude(ctx context.Context, file, line, depth int, pa
 			report(ReasonIncludePatternDepth)
 			continue
 		}
-		bfs := &budgetFS{stopped: func() bool { return ctx.Err() != nil }, inner: im.root.FS()}
+		bfs := &budgetFS{stopped: func() bool { return ctx.Err() != nil }, inner: im.root.FS(), ops: &im.globOps}
 		matches, err := fs.Glob(bfs, rel)
 		switch {
 		case bfs.exceeded:
@@ -330,7 +338,7 @@ func (im *importer) includeOne(ctx context.Context, file, line, depth int, rel s
 		return
 	}
 	im.files++
-	data, reason := readCapped(f, st)
+	data, reason := readCapped(f)
 	if reason != "" {
 		im.report(file, line, reason)
 		return
