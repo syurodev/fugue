@@ -255,11 +255,12 @@ export function FileViewer({
 
   return (
     <div data-part="file-viewer" data-path={tab.path} data-phase={edit.phase} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div data-part="file-tab-row" className="flex h-9 min-w-0 shrink-0 items-center border-b border-border-subtle">
+      <div data-part="file-tab-row" className="@container flex h-9 min-w-0 shrink-0 items-center border-b border-border-subtle">
         {tabs}
         <div className="flex min-w-0 flex-1 items-center justify-end gap-sm ps-md pe-sm">
           {file ? (
-            <span className="flex min-w-0 items-baseline gap-sm text-fg-muted">
+            // In a narrow slot the path and size give way to the tabs and the actions, whole rather than clipped.
+            <span className="hidden min-w-0 items-baseline gap-sm text-fg-muted @[28rem]:flex">
               {/* Cut from the start, so the file name at the end stays in view. */}
               <span
                 data-part="file-path"
