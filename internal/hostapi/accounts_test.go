@@ -107,8 +107,8 @@ func assertListedAccounts(t *testing.T, accounts []*accountsv1.Account) {
 	if len(accounts) != 3 || claude == nil || claude.Login != "logged_in" || claude.State != "ok" || !claude.QuotaKnown || claude.QuotaGate != app.QuotaGateThreshold {
 		t.Fatalf("accounts = %v, want claude logged in, ok, and quota_gate=%v", accounts, app.QuotaGateThreshold)
 	}
-	if agy := byVendor[vendorsv1.Vendor_VENDOR_AGY]; agy == nil || agy.QuotaKnown || len(agy.Windows) != 0 {
-		t.Fatalf("agy account = %v, want quota unknown", agy)
+	if agy := byVendor[vendorsv1.Vendor_VENDOR_AGY]; agy == nil || !agy.QuotaKnown || len(agy.Windows) != 0 {
+		t.Fatalf("agy account = %v, want a quota signal with no reading yet", agy)
 	}
 }
 

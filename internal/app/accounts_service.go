@@ -57,6 +57,10 @@ type QuotaWindowView struct {
 	Utilization float64 `json:"utilization"`
 	ResetsAt    string  `json:"resets_at,omitempty"`
 	Status      string  `json:"status,omitempty"`
+	// Group and Label are the vendor's sanitized display text for a vendor
+	// that groups its windows (agy); empty otherwise.
+	Group string `json:"group,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 // AccountView is the safe shape of one account.
@@ -369,7 +373,7 @@ func accountView(a *vendor.Account) AccountView {
 		view.CheckedAt = a.CheckedAt.UTC().Format(time.RFC3339)
 	}
 	for _, w := range a.Windows {
-		wv := QuotaWindowView{Name: w.Name, Utilization: w.Utilization, Status: w.Status}
+		wv := QuotaWindowView{Name: w.Name, Utilization: w.Utilization, Status: w.Status, Group: w.Group, Label: w.Label}
 		if !w.ResetsAt.IsZero() {
 			wv.ResetsAt = w.ResetsAt.UTC().Format(time.RFC3339)
 		}

@@ -166,7 +166,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 	}
 	adapter, adapters := buildVendorAdapters(deps)
 	accounts := vendor.NewAccounts(deps.Clock, []vendor.AccountVendor{
-		{Name: VendorClaude, DirectQuota: true}, {Name: VendorCodex, DirectQuota: true}, {Name: VendorAGY},
+		{Name: VendorClaude, DirectQuota: true}, {Name: VendorCodex, DirectQuota: true}, {Name: VendorAGY, DirectQuota: true},
 	})
 	tokens := newSessionTokens(deps.Random)
 	endSession := newSessionEndedHook(hp, tokens)
@@ -188,7 +188,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 		sessions: sessions, store: vs, adapter: adapter, adapters: adapters, vault: v, workspaces: hp.rt.workspaces.domain,
 		ids: deps.IDs, hostEnv: deps.VendorHostEnv, ops: newVendorOps(deps.vendorDeadlineClock(), hp.rt.goTask),
 		tokens: tokens, bridge: bridgeWithPreApproved(deps.Bridge, hp.rt.sessionTools), accounts: accounts,
-		models: newVendorModelsCache(deps.Clock, hp.rt.goTask), git: locateTeamGit(ctx, deps),
+		models: newVendorModelsCache(deps.Clock, hp.rt.goTask), git: locateTeamGit(ctx, deps), goTask: hp.rt.goTask,
 	}
 	hp.wireTeamDispatch(ctx, base, vs, sessions, accounts, v, deps)
 	hp.rt.accountsService, err = newAccountsService(accounts, hp.rt.vendors, hp.rt.hub, accountsServiceDeps{

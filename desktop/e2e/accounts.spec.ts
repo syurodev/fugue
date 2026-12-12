@@ -76,7 +76,7 @@ test.describe("Accounts & Quota (FUG-145: DA-E14, DA-E18, DA-E23)", () => {
           await expect(page.getByText("Couldn't check")).toBeVisible();
           await expect(page.getByText("The codex CLI did not answer within 10s. Last known: signed in (5m ago).")).toBeVisible();
           await expect(page.getByText("Needs sign-in")).toBeVisible();
-          await expect(page.getByText("No usage yet — appears after the first session")).toBeVisible();
+          await expect(page.getByText("No quota reported for this account.")).toBeVisible();
           const chipsPath = path.join(SHOTS_DIR, `accounts-chips-${theme}-${scale.label}.png`);
           await page.screenshot({ path: chipsPath, fullPage: false });
           expect(fs.statSync(chipsPath).size).toBeGreaterThan(10_000);
@@ -94,6 +94,7 @@ test.describe("Accounts & Quota (FUG-145: DA-E14, DA-E18, DA-E23)", () => {
           await page.goto(`${server.url}/?accounts-preview=1&scene=login-code&theme=${theme}`, { waitUntil: "networkidle" });
           await waitForFonts(page);
           await expect(page.getByText("Finish in the browser window Claude opened; if the page shows a code, paste it here.")).toBeVisible();
+          await expect(page.getByText("No usage yet — appears after the first session")).toBeVisible();
           const linkBtn = page.getByRole("button", { name: "Open sign-in page (shows a code to paste here)" });
           await expect(linkBtn).toHaveCount(1);
           await expect(linkBtn).toHaveAttribute("data-hostname", "claude.ai");
@@ -177,5 +178,71 @@ test.describe("Accounts & Quota (FUG-145: DA-E14, DA-E18, DA-E23)", () => {
     await expect(page.getByText("Claude did not accept the login.")).toHaveCount(0);
 
     expect(errors).toEqual([]);
+  });
+});
+
+test.describe("Accounts & Quota: agy quota (FUG-128)", () => {
+  let server: { url: string; close: () => Promise<void> };
+
+  test.beforeAll(async () => {
+    if (!fs.existsSync(path.join(RENDERER_DIR, "index.html"))) {
+      throw new Error("out/renderer/index.html missing — run electron-vite build first");
+    }
+    fs.mkdirSync(SHOTS_DIR, { recursive: true });
+    server = await startRendererServer();
+  });
+
+  test.afterAll(async () => {
+    await server?.close();
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`agy card with quota (${theme}): two groups, each with its 7d and 5h limit`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+      });
+      try {
+        await page.goto(`${server.url}/?accounts-preview=1&scene=agy-quota&theme=${theme}`, { waitUntil: "networkidle" });
+        await waitForFonts(page);
+        const card = page.locator('[data-part="account-card"][data-vendor="agy"]');
+        await expect(card.getByText("Signed in")).toBeVisible();
+        await expect(card.locator('[data-part="quota-group-title"]')).toHaveText(["Gemini Models", "Claude and GPT models"]);
+        // Each group has the 5h and 7d limits, in the vendor's order, with the vendor's own percentages.
+        await expect(card.locator('[data-group="Gemini Models"] [data-part="quota-window-label"]')).toHaveText(["7d", "5h"]);
+        await expect(card.locator('[data-group="Claude and GPT models"] [data-part="quota-window-label"]')).toHaveText(["7d", "5h"]);
+        await expect(card.locator('[data-window="g1_b2"] [data-part="quota-window-value"]')).toHaveText("72%");
+        await expect(card.locator('[data-window="g2_b2"] [data-part="quota-window-value"]')).toHaveText("90%");
+        // The same quota rows and the same host gate as the other vendors' cards.
+        await expect(card.locator('[data-window="g1_b2"] [data-part="progress"]')).toHaveAttribute("data-secondary", "0.8500");
+        await expect(page.locator('[data-part="account-card"][data-vendor="codex"] [data-window="five_hour"] [data-part="progress"]')).toHaveAttribute(
+          "data-secondary",
+          "0.8500",
+        );
+        await expect(page.locator("body")).not.toContainText("Quota usage isn't reported");
+        const shotPath = path.join(SHOTS_DIR, `accounts-agy-quota-${theme}-100.png`);
+        await page.screenshot({ path: shotPath, fullPage: false });
+        expect(fs.statSync(shotPath).size).toBeGreaterThan(10_000);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test("agy card with an account that has no quota says so instead of drawing empty bars", async ({ page }) => {
+    await page.goto(`${server.url}/?accounts-preview=1&scene=agy-no-quota&theme=light`, { waitUntil: "networkidle" });
+    await expect(page.getByText("No quota reported for this account.")).toBeVisible();
+    await expect(page.locator('[data-part="quota-window-row"]')).toHaveCount(0);
+  });
+
+  test("agy quota rows show their reset time and the team gate in the tooltip only", async ({ page }) => {
+    await page.goto(`${server.url}/?accounts-preview=1&scene=agy-quota&theme=light`, { waitUntil: "networkidle" });
+    await expect(page.locator("body")).not.toContainText("Teams stop at 85%");
+    await page.locator('[data-window="g1_b2"]').hover();
+    await expect(page.getByText(/Resets \d{2}:\d{2} \(in .+\) · Teams stop at 85%/)).toBeVisible();
   });
 });

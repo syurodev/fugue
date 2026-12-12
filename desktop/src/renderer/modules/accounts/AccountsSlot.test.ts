@@ -27,6 +27,7 @@ import {
   QUOTA_STATUS_ALLOWED,
   QUOTA_STATUS_ALLOWED_WARNING,
   QUOTA_STATUS_REJECTED,
+  type QuotaWindowVM,
 } from "../../data";
 import { SlotChromeProvider, type SlotPane } from "../../slot";
 import { AccountCard } from "./AccountCard";
@@ -44,10 +45,13 @@ import {
   formatAge,
   formatWindowRightText,
   formatWindowTooltip,
+  groupWindows,
   LOGIN_FALLBACK_URL_LABEL,
   loginCodeGuidance,
   loginCodeSentLabel,
   loginStatePresentation,
+  QUOTA_ROW_FALLBACK_LABEL,
+  quotaRowLabel,
   SIGN_IN_AGAIN_LABEL,
   shortWindowLabel,
   vendorDisplayName,
@@ -260,6 +264,25 @@ describe("accounts helpers (DA-E14, DA-E18, DA-E23)", () => {
     expect(emptyQuotaMessage(makeAccount({ quotaKnown: true, windows: [] }))).toBe("No usage yet — appears after the first session");
     expect(emptyQuotaMessage(makeAccount({ vendor: "agy", quotaKnown: false, windows: [] }))).toBe("Quota usage isn't reported by Antigravity.");
     expect(emptyQuotaMessage(makeAccount({ vendor: "claude", quotaKnown: false, windows: [] }))).toBe("Quota usage isn't reported by Claude.");
+    // agy has a quota signal, but not for every login: an empty list is no quota reported, never "no usage yet".
+    expect(emptyQuotaMessage(makeAccount({ vendor: "agy", quotaKnown: true, windows: [] }))).toBe("No quota reported for this account.");
+  });
+
+  it("groups windows in the order the host sent them and labels a grouped row from the vendor's own text (FUG-128)", () => {
+    const win = (name: string, group: string, label: string): QuotaWindowVM => ({ name, utilization: 0.5, resetsAt: "", status: "", group, label });
+    expect(groupWindows([win("five_hour", "", ""), win("seven_day", "", "")]).map((g) => [g.title, g.windows.length])).toEqual([["", 2]]);
+    expect(
+      groupWindows([win("g1_b1", "Gemini Models", "7d"), win("g2_b1", "Claude and GPT models", "7d"), win("g1_b2", "Gemini Models", "5h")]).map((g) => [
+        g.title,
+        g.windows.map((w) => w.name),
+      ]),
+    ).toEqual([
+      ["Gemini Models", ["g1_b1", "g1_b2"]],
+      ["Claude and GPT models", ["g2_b1"]],
+    ]);
+    expect(quotaRowLabel(win("g1_b2", "Gemini Models", "5h"))).toBe("5h");
+    expect(quotaRowLabel(win("g1_b3", "Gemini Models", ""))).toBe(QUOTA_ROW_FALLBACK_LABEL);
+    expect(quotaRowLabel(win("five_hour", "", ""))).toBe("5h");
   });
 
   it("surfaces already_exists errorMessage while login stays in started state", () => {
@@ -279,8 +302,8 @@ describe("accounts component markup & security (DA-E14, DA-E18, DA-E23)", () => 
             vendor: "claude",
             quotaGate: 0.72,
             windows: [
-              { name: "five_hour", utilization: 0.42, resetsAt: "2026-12-02T12:25:00Z", status: QUOTA_STATUS_ALLOWED },
-              { name: "seven_day", utilization: 1.0, resetsAt: "2026-12-05T10:10:00Z", status: QUOTA_STATUS_REJECTED },
+              { name: "five_hour", utilization: 0.42, resetsAt: "2026-12-02T12:25:00Z", status: QUOTA_STATUS_ALLOWED, group: "", label: "" },
+              { name: "seven_day", utilization: 1.0, resetsAt: "2026-12-05T10:10:00Z", status: QUOTA_STATUS_REJECTED, group: "", label: "" },
             ],
           }),
           login: undefined,
@@ -310,6 +333,84 @@ describe("accounts component markup & security (DA-E14, DA-E18, DA-E23)", () => 
     // Reset time and team gate notice belong in the tooltip only, never inline in the card.
     expect(html).not.toContain("Teams stop at");
     expect(html).not.toContain("Resets ");
+  });
+
+  it("renders agy's two groups, each with its 5h and 7d row, with the same quota rows as the other vendors (FUG-128)", () => {
+    const win = (name: string, group: string, label: string, utilization: number, status = QUOTA_STATUS_ALLOWED): QuotaWindowVM => ({
+      name,
+      utilization,
+      resetsAt: "2026-12-02T12:25:00Z",
+      status,
+      group,
+      label,
+    });
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountCard, {
+          account: makeAccount({
+            vendor: "agy",
+            windows: [
+              win("g1_b1", "Gemini Models", "7d", 0.38),
+              win("g1_b2", "Gemini Models", "5h", 0.72),
+              win("g2_b1", "Claude and GPT models", "7d", 0.1),
+              win("g2_b2", "Claude and GPT models", "5h", 1, QUOTA_STATUS_REJECTED),
+            ],
+          }),
+          login: undefined,
+          nowMs: NOW_MS,
+          checking: false,
+          checkingVendor: false,
+          hasListError: false,
+          onRetry: () => undefined,
+          onStartLogin: () => undefined,
+          onCancelLogin: () => undefined,
+          onSubmitCode: async () => true,
+          onDismissLogin: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+    expect(html).toContain(">Antigravity<");
+    expect(html).toContain('data-group="Gemini Models"');
+    expect(html).toContain('data-group="Claude and GPT models"');
+    expect(html.match(/data-part="quota-window-row"/g)).toHaveLength(4);
+    expect(html.match(/>5h</g)).toHaveLength(2);
+    expect(html.match(/>7d</g)).toHaveLength(2);
+    expect(html).toContain(">72%<");
+    expect(html).toContain(">Limit<");
+    expect(html).toContain('aria-label="Antigravity Gemini Models 5h quota"');
+    expect(html).not.toContain(">g1_b1<");
+  });
+
+  it("escapes a hostile group or label and never renders it as markup (FUG-128)", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountCard, {
+          account: makeAccount({
+            vendor: "agy",
+            windows: [{ name: "g1_b1", utilization: 0.2, resetsAt: "", status: "", group: "<img src=x onerror=alert(1)>", label: "<b>5h</b>" }],
+          }),
+          login: undefined,
+          nowMs: NOW_MS,
+          checking: false,
+          checkingVendor: false,
+          hasListError: false,
+          onRetry: () => undefined,
+          onStartLogin: () => undefined,
+          onCancelLogin: () => undefined,
+          onSubmitCode: async () => true,
+          onDismissLogin: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("<b>5h</b>");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 
   it("renders login block immediately for Claude with masked secret input, labelled fallback buttons with hostnames, XSS escaping, and Code sent / Sign in again states", () => {

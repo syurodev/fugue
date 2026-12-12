@@ -5,7 +5,9 @@ package agy
 // (handshake, session, prompt, tool calls and the nested
 // `session/request_permission` outcome) was measured on agy 1.5.9 and 1.5.10
 // (vendor-runtime §5.3, §11); that stays as test evidence, not as a runtime
-// check.
+// check. The status commands were measured later: `agy models` for the login
+// state on 1.5.18, `-p /usage --output-format json` for the quota on 1.5.18
+// (2026-11-30; usage.go) and the model listing on 1.5.14.
 
 import "github.com/syurodev/fugue/internal/vendor"
 

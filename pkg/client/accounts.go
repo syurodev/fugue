@@ -59,6 +59,10 @@ type QuotaWindow struct {
 	Utilization float64 `json:"utilization"`
 	ResetsAt    string  `json:"resets_at,omitempty"`
 	Status      string  `json:"status,omitempty"`
+	// Group and Label are the vendor's display text for a vendor that groups
+	// its windows (agy); empty otherwise.
+	Group string `json:"group,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 // Account is the Host API view of one vendor's default account.
@@ -245,6 +249,8 @@ func accountFromProto(a *accountsv1.Account) Account {
 			Utilization: w.GetUtilization(),
 			ResetsAt:    w.GetResetsAt(),
 			Status:      w.GetStatus(),
+			Group:       w.GetGroup(),
+			Label:       w.GetLabel(),
 		})
 	}
 	return Account{
