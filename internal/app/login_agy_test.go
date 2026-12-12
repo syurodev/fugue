@@ -42,7 +42,7 @@ type agyMode int
 
 const (
 	agyWaits   agyMode = iota // waits for one line on stdin
-	agyCancels                // ends at once like a CLI whose user cancelled
+	agyCancels                // waits for one line, then ends cancelled with exit 1
 	agyHelper                 // waits, with a helper process in its group
 )
 
@@ -68,8 +68,12 @@ func agyScript(t *testing.T, dir, linkLine string, mode agyMode) string {
   printf '%s\n' 'login cancelled: no authorization code was entered'; exit 1
 `
 	if mode == agyCancels {
-		// The pause keeps the process alive until the runner has read its identity.
-		ending = "\n  /bin/sleep 0.3\n  printf '%s\\n' 'login cancelled: no authorization code was entered'; exit 1\n"
+		// Waits for the pasted line like the real CLI, then ends cancelled whatever it was:
+		// nothing here depends on how fast the process starts or exits.
+		ending = `
+  IFS= read -r code
+  printf '%s\\n' 'login cancelled: no authorization code was entered'; exit 1
+`
 	}
 	return writeLoginFakeCLI(t, `
 case "$1" in
@@ -145,14 +149,45 @@ func (r *agyLoginRig) start(t *testing.T) string {
 // paste prompt, its last line, and returns the whole prompt.
 func (r *agyLoginRig) awaitPrompt(t *testing.T) string {
 	t.Helper()
-	for range 16 {
+	for range loginEventBound {
 		p := nextLoginProgress(t, r.sub)
 		if strings.Contains(p.Prompt, agyPastePrompt) {
 			return p.Prompt
 		}
 	}
-	t.Fatal("no login event reached agy's paste prompt within 16 events")
+	t.Fatal("no login event reached agy's paste prompt within the event bound")
 	return ""
+}
+
+// loginEventBound bounds how many login events a test reads while it waits for
+// one: every printed line is an event of its own, so the bound allows for
+// agy's whole prompt with room to spare.
+const loginEventBound = 64
+
+// awaitSucceeded reads login events until the success outcome arrives and
+// refuses a failure: the account check said signed in.
+func (r *agyLoginRig) awaitSucceeded(t *testing.T) {
+	t.Helper()
+	for range loginEventBound {
+		switch p := nextLoginProgress(t, r.sub); p.State {
+		case LoginSucceeded:
+			return
+		case LoginFailed:
+			t.Fatal("the login ended failed although the account check said signed in")
+		}
+	}
+	t.Fatal("no succeeded event arrived within the event bound")
+}
+
+// awaitOutcome reads login events until the outcome arrives.
+func (r *agyLoginRig) awaitOutcome(t *testing.T, outcome string) {
+	t.Helper()
+	for range loginEventBound {
+		if p := nextLoginProgress(t, r.sub); p.State == outcome {
+			return
+		}
+	}
+	t.Fatalf("no %s event arrived within the event bound", outcome)
 }
 
 func (r *agyLoginRig) helperPid(t *testing.T) int {
@@ -208,7 +243,7 @@ func TestAgyLoginRelaysTheLinkTakesTheCodeAndChecksTheAccountAgain(t *testing.T)
 	if err := r.svc.SubmitLoginCode(t.Context(), string(KindApp), "cmd-agy-1", loginID, redact.NewSecret(agyFakeCode)); err != nil {
 		t.Fatalf("SubmitLoginCode: %v", err)
 	}
-	drainUntilSucceeded(t, r.sub)
+	r.awaitSucceeded(t)
 	// The re-check after the process ended read the sign-in from the CLI itself,
 	// and the quota read it starts brought the quota along.
 	account, ok := r.accounts.Account(VendorAGY)
@@ -232,7 +267,7 @@ func TestAgyLoginCancelStopsTheProcessTree(t *testing.T) {
 	if err := r.svc.CancelLogin(t.Context(), string(KindApp), VendorAGY); err != nil {
 		t.Fatal(err)
 	}
-	drainUntilOutcome(t, r.sub, LoginCancelled)
+	r.awaitOutcome(t, LoginCancelled)
 	testutil.Poll(t, "the login's helper process to be gone after cancel", func() bool { return pidGone(pid) })
 	if account, _ := r.accounts.Account(VendorAGY); account.Login == vendor.LoginActive {
 		t.Fatalf("account = %+v: a cancelled login must not read signed in", account)
@@ -251,7 +286,7 @@ func TestAgyLoginTimeoutStopsTheProcessTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.loginClk.Advance(LoginTimeout)
-	drainUntilOutcome(t, r.sub, LoginTimedOut)
+	r.awaitOutcome(t, LoginTimedOut)
 	testutil.Poll(t, "the login's helper process to be gone after the timeout", func() bool { return pidGone(pid) })
 	awaitLoginSlotCleared(t, r.svc, VendorAGY)
 	r.noSecretInLogs(t)
@@ -260,8 +295,12 @@ func TestAgyLoginTimeoutStopsTheProcessTree(t *testing.T) {
 func TestAgyLoginCancelledByTheCLIEndsFailedAndStaysSignedOut(t *testing.T) {
 	t.Parallel()
 	r := newAgyLoginRig(t, agyFakeLink, agyCancels)
-	r.start(t)
-	drainUntilOutcome(t, r.sub, LoginFailed)
+	loginID := r.start(t)
+	r.awaitPrompt(t)
+	if err := r.svc.SubmitLoginCode(t.Context(), string(KindApp), "cmd-agy-cancel", loginID, redact.NewSecret("any-code")); err != nil {
+		t.Fatalf("SubmitLoginCode: %v", err)
+	}
+	r.awaitOutcome(t, LoginFailed)
 	// Exit 1 is no sign-in: the login fails without reading the account as signed in.
 	account, _ := r.accounts.Account(VendorAGY)
 	if account.Login == vendor.LoginActive {
@@ -279,7 +318,7 @@ func TestAgyLoginRejectedCodeFailsAndNeverReachesLogsOrTheRelay(t *testing.T) {
 	if err := r.svc.SubmitLoginCode(t.Context(), string(KindApp), "cmd-agy-bad", loginID, redact.NewSecret(wrong)); err != nil {
 		t.Fatalf("SubmitLoginCode: %v", err)
 	}
-	for range 16 {
+	for range loginEventBound {
 		p := nextLoginProgress(t, r.sub)
 		if strings.Contains(p.Prompt, wrong) {
 			t.Fatal("the relayed prompt carries the rejected code")
@@ -299,7 +338,6 @@ func TestAgyLoginNeverRelaysALinkThatIsNotAnAllowlistedGoogleLink(t *testing.T) 
 	for name, link := range map[string]string{
 		"another host":  "https://evil.example/o/oauth2/auth?state=x",
 		"plain http":    "http://accounts.google.com/o/oauth2/auth?state=x",
-		"not a link":    "javascript:alert(1)",
 		"with userinfo": "https://accounts.google.com@evil.example/auth",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -307,7 +345,7 @@ func TestAgyLoginNeverRelaysALinkThatIsNotAnAllowlistedGoogleLink(t *testing.T) 
 			r := newAgyLoginRig(t, link, agyWaits)
 			r.start(t)
 			prompt := r.awaitPrompt(t)
-			if strings.Contains(prompt, "://") || strings.Contains(prompt, "javascript:") {
+			if strings.Contains(prompt, "://") {
 				t.Fatalf("prompt = %q: a link that failed the check reached the app", prompt)
 			}
 			if !strings.Contains(prompt, agyRejectedText) {

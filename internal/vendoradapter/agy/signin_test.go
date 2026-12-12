@@ -206,7 +206,6 @@ func TestAgyLoginWithholdsALinkThatFailsTheCheck(t *testing.T) {
 		"another host":         "https://evil.example/o/oauth2/auth?state=x",
 		"look-alike host":      "https://accounts.google.com.evil.example/o/oauth2/auth",
 		"userinfo in the link": "https://accounts.google.com@evil.example/o/oauth2/auth",
-		"not a link":           "javascript:alert(1)",
 		"a link with a space":  "https://accounts.google.com/o/oauth2/auth?state=a b",
 		"another port":         "https://accounts.google.com:8443/o/oauth2/auth",
 		"an oversized link":    "https://accounts.google.com/" + strings.Repeat("a", loginLinkMaxBytes),
@@ -256,7 +255,7 @@ func TestAgyLoginWithholdsAnyOtherLineThatCarriesALink(t *testing.T) {
 	}
 }
 
-func TestLinkCheckOffersOnlyTheFirstLinkAfterThePrompt(t *testing.T) {
+func TestLinkCheckOffersOnlyTheFirstValidLinkAfterThePrompt(t *testing.T) {
 	t.Parallel()
 	var c linkCheck
 	steps := []struct {
@@ -267,6 +266,10 @@ func TestLinkCheckOffersOnlyTheFirstLinkAfterThePrompt(t *testing.T) {
 		{"https://accounts.google.com/before", "", false},
 		{"  " + loginLinkPrompt + "  ", "  " + loginLinkPrompt + "  ", true},
 		{"", "", true},
+		{"a warning on stderr", "a warning on stderr", true},
+		{"javascript:alert(1)", "javascript:alert(1)", true},
+		{"see https://evil.example/help", loginLinkRejected, true},
+		{"https://evil.example/second", "", false},
 		{"  " + fakeLoginLink, "  " + fakeLoginLink, true},
 		{"https://accounts.google.com/second", "", false},
 		{fakeLoginPasteLine, fakeLoginPasteLine, true},

@@ -11,9 +11,9 @@ package agy
 // machine-wide agy login, not one isolated per Fugue account (FUG-130).
 //
 // What agy prints is untrusted data. The one thing the host narrows is the
-// link: only the line right after agy's own "Open this link" prompt, and only
-// when it is an https link to an allowlisted Google sign-in host, reaches the
-// app. Every other line that carries a URL is withheld, so the app never offers
+// link: after agy's own "Open this link" prompt, the first URL-bearing line that
+// is a single https link to an allowlisted Google sign-in host reaches the app.
+// Every other line that carries a URL is withheld, so the app never offers
 // arbitrary text as a link.
 
 import (
@@ -137,14 +137,15 @@ func (r *linkFilteredRun) relay(src <-chan string) {
 
 // linkCheck is the structure check over agy's printed lines.
 type linkCheck struct {
-	stage linkStage
+	stage    linkStage
+	rejected bool // the app was already told about a link that failed the check
 }
 
 type linkStage int
 
 const (
 	awaitPrompt linkStage = iota // before agy's "Open this link" prompt
-	awaitLink                    // the prompt was seen; the next non-empty line is the link
+	awaitLink                    // the prompt was seen; the first valid link is offered
 	linkDone                     // the link was handled; no further link is offered
 )
 
@@ -158,14 +159,22 @@ func (c *linkCheck) next(line string) (string, bool) {
 			return line, true
 		}
 	case awaitLink:
-		if trimmed == "" {
+		// agy's stdout and stderr reach the host as separate streams, so another
+		// line can land between the prompt and the link: a line without a URL
+		// passes as the text it is, and a URL that fails the check is withheld
+		// (the app is told once) without ending the wait for the real link.
+		if !strings.Contains(line, urlMarker) {
 			return line, true
 		}
-		c.stage = linkDone
-		if !isSignInLink(trimmed) {
-			return loginLinkRejected, true
+		if isSignInLink(trimmed) {
+			c.stage = linkDone
+			return line, true
 		}
-		return line, true
+		if c.rejected {
+			return "", false
+		}
+		c.rejected = true
+		return loginLinkRejected, true
 	case linkDone:
 	}
 	return line, !strings.Contains(line, urlMarker)
