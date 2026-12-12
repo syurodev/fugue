@@ -95,6 +95,7 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `@codemirror/merge` | 6.13.0 | MIT | Side-by-side Compare for a file that changed on disk under unsaved edits (FE-05, file editor §4.3) | owner (approved 2026-12-12) | FUG-265 |
 | `@codemirror/autocomplete` | 6.20.4 | MIT | `closeBrackets` and its key bindings for the File slot editor; no completion popup is used | owner (approved 2026-12-12) | FUG-265 |
 | `@lezer/highlight` | 1.2.5 | MIT | Highlight tags mapped to the theme's `--syntax-*` tokens for the editor | owner (approved 2026-12-12) | FUG-265 |
+| `happy-dom` | 21.0.4 | MIT | DOM environment for the vitest component tests (`*.test.tsx`, selected per file with `// @vitest-environment happy-dom`; the default stays node) | owner (approved 2026-12-12) | FUG-207 |
 
 ## Pinned outside `go.mod`
 

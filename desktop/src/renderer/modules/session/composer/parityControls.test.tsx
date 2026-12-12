@@ -1,10 +1,13 @@
-// @vitest-environment jsdom
+// @vitest-environment happy-dom
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContextUsagePill, contextPercent, formatTokenCount } from "./ContextUsagePill";
 import { McpStatusChip } from "./McpStatusChip";
 import { ModelChip } from "./ModelChip";
+
+// React only batches `act` updates when the environment says it supports them.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mounted: Array<{ root: Root; host: HTMLElement }> = [];
 
@@ -17,6 +20,13 @@ function mount(el: ReactElement): HTMLElement {
   });
   mounted.push({ root, host });
   return host;
+}
+
+// The rolling-number element carries its layout rules in a <style> child; textContent would include that CSS.
+function visibleText(el: HTMLElement): string {
+  const copy = el.cloneNode(true) as HTMLElement;
+  for (const style of copy.querySelectorAll("style")) style.remove();
+  return copy.textContent ?? "";
 }
 
 afterEach(() => {
@@ -99,7 +109,7 @@ describe("ContextUsagePill component", () => {
     expect(document.body.textContent).toContain("System prompt");
     expect(document.body.textContent).toContain("deferred");
     expect(document.querySelector('[role="progressbar"][aria-label="Context window usage"]')).not.toBeNull();
-    expect(document.body.textContent).toContain("Auto-compact at 160k tokens");
+    expect(visibleText(document.body)).toContain("Auto-compact at 160k tokens");
   });
 });
 
