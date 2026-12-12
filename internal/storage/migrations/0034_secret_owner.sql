@@ -16,5 +16,5 @@ UPDATE secret_records SET owner = 'sshconn' WHERE EXISTS (
 -- Clients that resume from a journal cursor already know these records as user
 -- secrets. A tombstone per record makes them drop the row; the history stays.
 INSERT INTO secret_events (kind, secret_id, scope_kind, scope_id, name, recorded_at)
-SELECT 'secret_deleted', secret_id, scope_kind, scope_id, name, CAST(strftime('%s', 'now') AS INTEGER) * 1000
+SELECT 'secret_deleted', secret_id, scope_kind, scope_id, name, COALESCE((SELECT MAX(recorded_at) FROM secret_events), 0)
 FROM secret_records WHERE owner = 'sshconn';
