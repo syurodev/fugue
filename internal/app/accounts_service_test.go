@@ -128,7 +128,7 @@ func assertSnapshotLogin(t *testing.T, state []byte, login string) {
 
 func assertNeedsLoginEvent(t *testing.T, sub *Subscription) {
 	t.Helper()
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, "quota.account_changed event")
 	if !ok || ev.Type != EventQuotaAccountChanged || ev.Key != testVendorName {
 		t.Fatalf("event = %+v (%v), want quota.account_changed for the vendor", ev, ok)
 	}
@@ -289,7 +289,7 @@ func drainQuotaEventsUntil(t *testing.T, sub *Subscription, stop string) map[str
 	t.Helper()
 	last := map[string]AccountView{}
 	for {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, "quota.account_changed event")
 		if !ok {
 			t.Fatal("subscription ended before the sentinel event")
 		}

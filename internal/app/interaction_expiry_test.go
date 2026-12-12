@@ -51,7 +51,7 @@ func ensureExpiringTicket(t *testing.T, svc *InteractionService, expiresAt time.
 
 func assertResolvedExpired(t *testing.T, svc *InteractionService, sub *Subscription, reqID string) {
 	t.Helper()
-	resEv, ok := sub.Next(t.Context())
+	resEv, ok := nextWithin(t, sub, EventInteractionResolved)
 	if !ok || resEv.Type != EventInteractionResolved {
 		t.Fatalf("expected resolved event, got ok=%v ev=%+v", ok, resEv)
 	}
@@ -104,7 +104,7 @@ func TestInteractionAutomaticExpiryTimer(t *testing.T) {
 	defer sub.Close()
 
 	ticket := ensureExpiringTicket(t, svc, clk.Now().Add(5*time.Minute))
-	reqEv, ok := sub.Next(t.Context())
+	reqEv, ok := nextWithin(t, sub, EventInteractionRequested)
 	if !ok || reqEv.Type != EventInteractionRequested {
 		t.Fatalf("expected requested event, got ok=%v ev=%+v", ok, reqEv)
 	}
@@ -135,7 +135,7 @@ func TestInteractionExpiryLoopHandlesOverdueTicketAtStart(t *testing.T) {
 	defer sub.Close()
 
 	ticket := ensureExpiringTicket(t, svc, clk.Now().Add(time.Minute))
-	if _, ok := sub.Next(t.Context()); !ok {
+	if _, ok := nextWithin(t, sub, EventInteractionRequested); !ok {
 		t.Fatal("requested event was not published")
 	}
 	clk.Advance(2 * time.Minute)

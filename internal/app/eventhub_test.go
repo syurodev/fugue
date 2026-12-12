@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -54,7 +55,7 @@ func collect(t *testing.T, ctx context.Context, sub *Subscription) []Event {
 	t.Helper()
 	var got []Event
 	for {
-		ev, ok := sub.Next(ctx)
+		ev, ok := nextWithinCtx(t, ctx, sub, "the stream to end")
 		if !ok {
 			return got
 		}
@@ -95,7 +96,7 @@ func collectN(t *testing.T, ctx context.Context, sub *Subscription, n int) []Eve
 	t.Helper()
 	got := make([]Event, 0, n)
 	for i := range n {
-		ev, ok := sub.Next(ctx)
+		ev, ok := nextWithinCtx(t, ctx, sub, fmt.Sprintf("event %d of %d", i+1, n))
 		if !ok {
 			t.Fatalf("the stream ended after %d of %d events", i, n)
 		}
@@ -221,7 +222,7 @@ func TestNoGapBetweenSnapshotAndStreamUnderConcurrentPublish(t *testing.T) {
 	})
 	got := make([]Event, 0, secondHalf)
 	for i := range secondHalf {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, "hub event")
 		if !ok {
 			t.Fatalf("the stream ended after %d of %d events", i, secondHalf)
 		}
@@ -264,7 +265,7 @@ func TestPublishNeverBlocksOnASlowSubscriber(t *testing.T) {
 	}
 	// A delta overflow never ends the stream: the reader still gets what the
 	// queue kept, and no resync is asked for.
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, "hub event")
 	if !ok || ev.Seq != 1 || sub.ResyncRequired() {
 		t.Fatalf("the slow reader got (seq=%d, ok=%v, resync=%v), want seq 1, ok, no resync", ev.Seq, ok, sub.ResyncRequired())
 	}
@@ -299,7 +300,7 @@ func TestSlowSubscriberCoalescesDeltasOfTheSameKey(t *testing.T) {
 	if got := hub.Coalesced(); got == 0 {
 		t.Fatal("no delta was coalesced")
 	}
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, "hub event")
 	if !ok || ev.Type != "delta" || ev.Seq != n {
 		t.Fatalf("the reader got (seq=%d, ok=%v), want the newest delta at seq %d", ev.Seq, ok, n)
 	}
@@ -318,7 +319,7 @@ func TestControlOverflowEndsWithResync(t *testing.T) {
 	publishN(t, hub, subscriberQueueCap)
 	publishN(t, hub, 1)
 	for {
-		if _, ok := sub.Next(t.Context()); !ok {
+		if _, ok := nextWithin(t, sub, "hub event"); !ok {
 			break
 		}
 	}

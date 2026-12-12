@@ -103,7 +103,7 @@ func (x *channelHostAPIFixture) assertPostDedupAndLiveEvent(t *testing.T) {
 	x.postSeq = first.ChannelSeq
 	wantSeq := mustChannelEventSeq(t, first.ChannelSeq)
 	for {
-		ev, ok := x.sub.Next(ctx)
+		ev, ok := nextWithin(t, x.sub, "the team channel post event")
 		if !ok {
 			t.Fatal("the topic stream ended before the post event")
 		}
@@ -210,7 +210,7 @@ func (x *channelHostAPIFixture) assertCursorCatchUp(t *testing.T) {
 	if _, _, hasSnap := sub.Snapshot(); hasSnap {
 		t.Fatal("cursor catch-up unexpectedly sent a snapshot")
 	}
-	ev, ok := sub.Next(ctx)
+	ev, ok := nextWithin(t, sub, "the team channel catch-up event")
 	if !ok || ev.Type != channelEventName || ev.Seq != mustChannelEventSeq(t, x.postSeq) {
 		t.Fatalf("catch-up event = (%+v, %v), want %s at #%d", ev, ok, channelEventName, x.postSeq)
 	}

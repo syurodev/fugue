@@ -535,7 +535,7 @@ func TestInteractionDedupMismatchedRequestOrOutcomeReturnsInvalidArgument(t *tes
 
 func nextSubEvent(t *testing.T, sub *Subscription) Event {
 	t.Helper()
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, "interaction event")
 	if !ok {
 		t.Fatal("expected subscription event")
 	}

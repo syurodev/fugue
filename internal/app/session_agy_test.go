@@ -322,7 +322,7 @@ func TestAgyShellCommandGoesThroughRequestPermissionAndRunsWhenAllowed(t *testin
 	}
 
 	f.answerOption(t, "agy-shell-allow", prompt.RequestID, approveOptionAllow)
-	_, _ = interSub.Next(t.Context())
+	_, _ = nextWithin(t, interSub, "interaction.resolved event")
 
 	resp := f.awaitRPCResponse(t, "perm-shell-1")
 	if resp.Error != nil || string(resp.Result) != agyAllowDecisionBody {
@@ -392,7 +392,7 @@ func assertAgyPermissionAnsweredOnce(
 ) {
 	t.Helper()
 	f.answerOption(t, "agy-ans-101", prompt.RequestID, agyOptionAllowAlways)
-	resolvedEv, ok := sub.Next(t.Context())
+	resolvedEv, ok := nextWithin(t, sub, "interaction.resolved event")
 	if !ok || resolvedEv.Type != EventInteractionResolved || strings.Contains(string(resolvedEv.Payload), cmdTail) {
 		t.Fatalf("resolved event = (%+v, %v)", resolvedEv, ok)
 	}
@@ -576,7 +576,7 @@ func answerFirstAgyPair(t *testing.T, f *agyRelayFixture, sub *Subscription) {
 	f.answerOption(t, "agy-retry-ans-301", pAllow.RequestID, approveOptionAllow)
 	f.answerOption(t, "agy-retry-ans-302", pReject.RequestID, approveOptionDeny)
 	for range 2 {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, "interaction.resolved event")
 		if !ok || ev.Type != EventInteractionResolved {
 			t.Fatalf("expected resolved event, got (%+v, %v)", ev, ok)
 		}

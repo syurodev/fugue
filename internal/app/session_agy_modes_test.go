@@ -97,7 +97,7 @@ func assertOneAgyModePromptAnsweredByUser(
 		}
 	}
 	f.answerOption(t, "agy-mode-ans-"+id, prompt.RequestID, agyOptionAllowAlways)
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	resp := f.awaitRPCResponse(t, id)
 	if resp.Error != nil || string(resp.Result) != `{"outcome":{"outcome":"selected","optionId":"allow_always"}}` {
 		t.Fatalf("mode %s answer failed: %+v", mode, resp)

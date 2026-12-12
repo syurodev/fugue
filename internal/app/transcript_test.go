@@ -176,7 +176,7 @@ func subscribe(t *testing.T, hub *EventHub, topic string) *Subscription {
 
 func nextEvent(t *testing.T, sub *Subscription) Event {
 	t.Helper()
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, "transcript topic event")
 	if !ok {
 		t.Fatal("the subscription ended before the expected event")
 	}
@@ -447,7 +447,7 @@ func runPurgedSessionTopicsAreUnregisteredAndDenied(t *testing.T, v *vault.Servi
 // received nothing.
 func assertPurgedSubscriber(t *testing.T, sub *Subscription) {
 	t.Helper()
-	if _, ok := sub.Next(t.Context()); ok {
+	if _, ok := nextWithin(t, sub, "transcript topic event"); ok {
 		t.Fatalf("%s: a purged session's subscriber still receives events", sub.topic)
 	}
 	if !sub.ResyncRequired() {

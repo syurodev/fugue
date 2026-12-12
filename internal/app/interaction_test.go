@@ -161,7 +161,7 @@ func TestInteractionTopicSnapshot(t *testing.T) {
 	t.Cleanup(sub.Close)
 
 	ticket := mustEnsure(t, svc, testSpec("op-1", "delete file foo"))
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, EventInteractionRequested)
 	if !ok {
 		t.Fatal("expected requested event")
 	}
@@ -186,7 +186,7 @@ func TestInteractionTopicResolve(t *testing.T) {
 	t.Cleanup(sub.Close)
 
 	ticket := mustEnsure(t, svc, testSpec("op-resolve", "resolve test"))
-	evReq, ok := sub.Next(t.Context())
+	evReq, ok := nextWithin(t, sub, EventInteractionRequested)
 	if !ok {
 		t.Fatal("expected requested event")
 	}
@@ -208,7 +208,7 @@ func TestInteractionTopicResolve(t *testing.T) {
 		t.Fatalf("outcome = %s, want allowed_once", res.Outcome)
 	}
 
-	evRes, ok := sub.Next(t.Context())
+	evRes, ok := nextWithin(t, sub, EventInteractionResolved)
 	if !ok {
 		t.Fatal("expected resolved event")
 	}

@@ -214,7 +214,7 @@ func TestVaultLockClearsKeyAndTriggersVaultLocked(t *testing.T) {
 	adapterSession.observations <- claude.Observation{TurnEnd: &claude.TurnEnd{TurnID: testFugueTurnID, Outcome: claude.OutcomeCompleted}}
 
 	// Vault topic publishes the lock transition and active session enters waiting(vault_locked).
-	ev, ok := sub.Next(t.Context())
+	ev, ok := nextWithin(t, sub, "vault topic event")
 	if !ok {
 		t.Fatal("vault topic closed before delivering lock event")
 	}
@@ -304,7 +304,7 @@ func exerciseVaultUnlockAndCollectTopic(t *testing.T, svc *VaultService, sub *Su
 	}
 	topicOut.Write(snapState)
 	for range 2 {
-		if ev, evOK := sub.Next(t.Context()); evOK {
+		if ev, evOK := nextWithin(t, sub, "vault topic event"); evOK {
 			topicOut.Write(ev.Payload)
 		}
 	}

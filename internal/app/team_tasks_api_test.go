@@ -364,7 +364,7 @@ func readChannelEvent(t *testing.T, sub *Subscription, seq int64) channelLineWir
 	t.Helper()
 	wantSeq := mustChannelEventSeq(t, seq)
 	for {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, "team channel event")
 		if !ok {
 			t.Fatal("the topic stream ended before the expected event")
 		}
