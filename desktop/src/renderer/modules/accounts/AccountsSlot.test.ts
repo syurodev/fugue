@@ -49,14 +49,70 @@ import {
   LOGIN_FALLBACK_URL_LABEL,
   loginCodeGuidance,
   loginCodeSentLabel,
+  loginLinkLabel,
+  loginScopeNote,
   loginStatePresentation,
   QUOTA_ROW_FALLBACK_LABEL,
   quotaRowLabel,
   SIGN_IN_AGAIN_LABEL,
   shortWindowLabel,
+  terminalLoginCommand,
+  vendorAcceptsCode,
   vendorDisplayName,
   windowProgressTone,
 } from "./accountsHelpers";
+
+describe("agy sign-in block (FUG-129)", () => {
+  const AGY_PROMPT =
+    "Open this link in a browser to log in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?state=x\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:";
+
+  function renderAgyLogin(prompt: string, extra: Partial<LoginEntryVM> = {}): string {
+    return renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(AccountLoginBlock, {
+          vendor: "agy",
+          login: makeLogin({ prompt, ...extra }),
+          onSubmitCode: async () => true,
+          onDismiss: () => undefined,
+          onOpenUrl: () => undefined,
+        }),
+      ),
+    );
+  }
+
+  it("takes a pasted code like Claude and names Antigravity and the machine-wide sign-in", () => {
+    expect(vendorAcceptsCode("agy")).toBe(true);
+    expect(vendorAcceptsCode("codex")).toBe(false);
+    expect(loginScopeNote("claude")).toBe("");
+    expect(loginScopeNote("agy")).toContain("the whole computer, not one Fugue account");
+    expect(terminalLoginCommand("agy")).toBe("agy acp --login");
+    expect(loginLinkLabel("agy")).toBe("Open Google sign-in page");
+    expect(loginLinkLabel("claude")).toBe(LOGIN_FALLBACK_URL_LABEL);
+  });
+
+  it("shows the masked code field, the scope note and one Google link button, and no Claude wording", () => {
+    const html = renderAgyLogin(AGY_PROMPT, { codeSent: true });
+    expect(html).toContain('type="password"');
+    expect(html).toContain(loginCodeGuidance("agy"));
+    expect(html).toContain(loginScopeNote("agy"));
+    expect(html).toContain("Open Google sign-in page");
+    expect(html).toContain('data-hostname="accounts.google.com"');
+    expect(html).toContain("Code sent, waiting for Antigravity");
+    expect(html).not.toContain("Claude");
+  });
+
+  it("offers no link button when the host withheld the link", () => {
+    const html = renderAgyLogin("Fugue did not recognize the sign-in link agy printed. Cancel and try again.");
+    expect(html).not.toContain("Open Google sign-in page");
+  });
+
+  it("words a failed agy login with the product name", () => {
+    const failed = loginStatePresentation("agy", makeLogin({ state: LOGIN_STATE_FAILED }));
+    expect(failed.summary).toBe("Antigravity did not accept the login.");
+  });
+});
 
 describe("vendor display names (FUG-199)", () => {
   it("maps host vendor ids to product names and leaves an unknown id as sent", () => {

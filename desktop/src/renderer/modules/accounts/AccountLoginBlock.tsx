@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Separator, TextField, Tooltip } from "../../../kit";
 import { isLoginActive, LOGIN_STATE_NEEDS_TERMINAL, type LoginEntryVM } from "../../data";
 import {
-  LOGIN_FALLBACK_URL_LABEL,
   loginCodeGuidance,
   loginCodeSentLabel,
+  loginLinkLabel,
+  loginScopeNote,
   loginStatePresentation,
   terminalLoginCommand,
   vendorAcceptsCode,
@@ -33,6 +34,7 @@ export function AccountLoginBlock({ vendor, login, onSubmitCode, onDismiss, onOp
   const active = isLoginActive(login);
   const acceptsCode = vendorAcceptsCode(vendor);
   const presentation = loginStatePresentation(vendor, login);
+  const scopeNote = loginScopeNote(vendor);
   const urls = extractLoginUrls(login.prompt);
 
   // Secret code lives only in local component state; cleared immediately on
@@ -85,6 +87,11 @@ export function AccountLoginBlock({ vendor, login, onSubmitCode, onDismiss, onOp
       {active && acceptsCode ? (
         <div data-part="login-code-controls" className="flex flex-col gap-xs pt-xxs">
           <p className="text-small text-fg">{loginCodeGuidance(vendor)}</p>
+          {scopeNote ? (
+            <p data-part="login-scope-note" className="text-small text-fg-muted">
+              {scopeNote}
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-start gap-sm">
             <div className="min-w-[min(160px,100%)] flex-1">
               <TextField
@@ -129,7 +136,7 @@ export function AccountLoginBlock({ vendor, login, onSubmitCode, onDismiss, onOp
       {urls.length > 0 ? (
         <div data-part="login-https-links" className="flex flex-wrap items-center gap-xs">
           {urls.map((item) => {
-            const baseLabel = acceptsCode ? LOGIN_FALLBACK_URL_LABEL : "Open sign-in page";
+            const baseLabel = loginLinkLabel(vendor);
             const buttonLabel = urls.length > 1 ? `${baseLabel} · ${item.hostname}` : baseLabel;
             return (
               <Tooltip key={item.url} content={`Opens ${item.hostname} in browser`}>

@@ -24,7 +24,6 @@ import (
 	"github.com/syurodev/fugue/internal/process"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendor"
-	"github.com/syurodev/fugue/internal/vendoradapter/agy"
 )
 
 // loginEventWait bounds one subscription read: a login outcome is a control
@@ -436,24 +435,27 @@ func TestSessionPrincipalCannotStartALogin(t *testing.T) {
 	}
 }
 
-func TestAgyStartLoginIsUnsupported(t *testing.T) {
+func TestAStartLoginForAVendorWithoutALoginCommandIsUnsupported(t *testing.T) {
 	t.Parallel()
 	f := newHubOnlyFixture(t)
-	ad := newFakeLoginAdapter(t, f.clock, lingerCLI(t), false)
-	svc, _, _ := newLoginService(t, f, map[string]vendor.Adapter{VendorClaude: ad, VendorAGY: &agy.Adapter{}})
-	_, err := svc.StartLogin(t.Context(), string(KindApp), VendorAGY)
+	svc, _, _ := newLoginService(t, f, map[string]vendor.Adapter{VendorClaude: noLoginAdapter{}})
+	_, err := svc.StartLogin(t.Context(), string(KindApp), VendorClaude)
 	if errcode.CodeOf(err) != errcode.FailedPrecondition {
-		t.Fatalf("StartLogin for agy error = %v, want failed precondition", err)
+		t.Fatalf("StartLogin error = %v, want failed precondition", err)
 	}
 	var coded *errcode.Error
 	if !errors.As(err, &coded) {
-		t.Fatalf("StartLogin for agy error = %v, want a coded error", err)
+		t.Fatalf("StartLogin error = %v, want a coded error", err)
 	}
-	// Q-112: the error tells the user where the login actually happens.
-	if msg := coded.Message(); !strings.Contains(msg, "no login command") || !strings.Contains(msg, VendorAGY) {
-		t.Fatalf("StartLogin for agy message = %q, want the sign-in-from-the-app guidance", msg)
+	// The error tells the user where the login actually happens.
+	if msg := coded.Message(); !strings.Contains(msg, "no login command") || !strings.Contains(msg, VendorClaude) {
+		t.Fatalf("StartLogin message = %q, want the sign-in-from-the-app guidance", msg)
 	}
 }
+
+// noLoginAdapter is an adapter whose CLI has no login command: it does not
+// implement vendor.LoginStarter.
+type noLoginAdapter struct{ vendor.Adapter }
 
 func TestClaudeLoginWithoutCallbackEndsNeedsTerminal(t *testing.T) {
 	t.Parallel()

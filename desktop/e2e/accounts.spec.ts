@@ -246,3 +246,65 @@ test.describe("Accounts & Quota: agy quota (FUG-128)", () => {
     await expect(page.getByText(/Resets \d{2}:\d{2} \(in .+\) · Teams stop at 85%/)).toBeVisible();
   });
 });
+
+test.describe("Accounts & Quota: agy sign-in (FUG-129)", () => {
+  let server: { url: string; close: () => Promise<void> };
+
+  test.beforeAll(async () => {
+    if (!fs.existsSync(path.join(RENDERER_DIR, "index.html"))) {
+      throw new Error("out/renderer/index.html missing — run electron-vite build first");
+    }
+    fs.mkdirSync(SHOTS_DIR, { recursive: true });
+    server = await startRendererServer();
+  });
+
+  test.afterAll(async () => {
+    await server?.close();
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`agy sign-in (${theme}): Google link button, masked code field, machine-wide note`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+      });
+      try {
+        await page.goto(`${server.url}/?accounts-preview=1&scene=agy-login&theme=${theme}`, { waitUntil: "networkidle" });
+        await waitForFonts(page);
+        const card = page.locator('[data-part="account-card"][data-vendor="agy"]');
+        await expect(card.getByText("Needs sign-in")).toBeVisible();
+        await expect(card.getByText("Login running")).toBeVisible();
+        await expect(card.getByText(/^Open the Google sign-in link, sign in, then paste the code/)).toBeVisible();
+        // The scope note says the sign-in is the computer's, never one per Fugue account.
+        await expect(card.locator('[data-part="login-scope-note"]')).toContainText("the whole computer, not one Fugue account");
+        const link = card.getByRole("button", { name: "Open Google sign-in page" });
+        await expect(link).toHaveCount(1);
+        await expect(link).toHaveAttribute("data-hostname", "accounts.google.com");
+        await expect(card.getByLabel("Login code")).toHaveAttribute("type", "password");
+        await expect(card.getByRole("button", { name: "Cancel" })).toBeVisible();
+        const shotPath = path.join(SHOTS_DIR, `accounts-agy-login-${theme}-100.png`);
+        await page.screenshot({ path: shotPath, fullPage: false });
+        expect(fs.statSync(shotPath).size).toBeGreaterThan(10_000);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  test("agy sign-in relays the pasted code once with a command id and clears the field", async ({ page }) => {
+    await page.goto(`${server.url}/?accounts-preview=1&scene=agy-login&theme=light`, { waitUntil: "networkidle" });
+    const card = page.locator('[data-part="account-card"][data-vendor="agy"]');
+    const codeInput = card.getByLabel("Login code");
+    const secretCode = "agy-e2e-code-4/0Secret";
+    await codeInput.fill(secretCode);
+    await card.getByRole("button", { name: "Submit" }).click();
+    await expect(card.getByText("Code sent, waiting for Antigravity")).toBeVisible();
+    await expect(codeInput).toHaveValue("");
+    await expect(page.locator("body")).not.toContainText(secretCode);
+    expect((await readTelemetry(page)).submitCalls).toEqual([{ commandId: "cmd-preview-1", loginId: "login-agy-1" }]);
+  });
+});

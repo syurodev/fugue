@@ -22,6 +22,9 @@ import (
 // fails typed (vendor.ErrHandshakeTimeout).
 const DefaultHandshakeTimeout = 30 * time.Second
 
+// acpSubcommand is the CLI subcommand of both the ACP session and its login.
+const acpSubcommand = "acp"
+
 const maxModelLength = 128
 
 func isModelChar(i int, c byte) bool {
@@ -100,7 +103,7 @@ func IsDenylistedFlag(arg string) bool {
 // subcommand or an allowed vendor-runtime §7 profile flag, rejecting unknown or
 // denylisted flags.
 func ValidateArgv(argv []string) error {
-	if len(argv) < 2 || argv[0] == "" || argv[1] != "acp" {
+	if len(argv) < 2 || argv[0] == "" || argv[1] != acpSubcommand {
 		return errcode.New(errcode.InvalidArgument, "agy: argv must invoke acp subcommand")
 	}
 	for _, arg := range argv[2:] {
@@ -140,7 +143,7 @@ func BuildArgv(binary string, spec *vendor.StartSpec) ([]string, error) {
 	if err := validateProfile(spec); err != nil {
 		return nil, err
 	}
-	argv := []string{binary, "acp"}
+	argv := []string{binary, acpSubcommand}
 	if err := ValidateArgv(argv); err != nil {
 		return nil, err
 	}

@@ -281,8 +281,9 @@ export function emptyQuotaMessage(account: AccountVM): string {
   return "No usage yet — appears after the first session";
 }
 
+// Vendors whose CLI login takes a pasted code on stdin (the host's AcceptsCode): claude and agy.
 export function vendorAcceptsCode(vendor: string): boolean {
-  return vendor === "claude";
+  return vendor === "claude" || vendor === "agy";
 }
 
 // Product names for the vendor ids the host reports; an id not listed here shows as sent.
@@ -293,7 +294,25 @@ export function vendorDisplayName(vendor: string): string {
 }
 
 export function loginCodeGuidance(vendor: string): string {
+  if (vendor === "agy") {
+    return "Open the Google sign-in link, sign in, then paste the code, or the full address of the page you land on, here.";
+  }
   return `Finish in the browser window ${vendorDisplayName(vendor)} opened; if the page shows a code, paste it here.`;
+}
+
+/**
+ * Antigravity keeps its sign-in in the operating system's keyring, so a sign-in here is the whole computer's
+ * Antigravity sign-in, not one kept apart per Fugue account (FUG-130). Empty for the other vendors.
+ */
+export function loginScopeNote(vendor: string): string {
+  if (vendor === "agy") return "Antigravity keeps its sign-in in your system keyring: this signs in the whole computer, not one Fugue account.";
+  return "";
+}
+
+/** Label of the explicit-click sign-in link button. */
+export function loginLinkLabel(vendor: string): string {
+  if (vendor === "agy") return "Open Google sign-in page";
+  return vendorAcceptsCode(vendor) ? LOGIN_FALLBACK_URL_LABEL : "Open sign-in page";
 }
 
 export function loginCodeSentLabel(vendor: string): string {
@@ -373,7 +392,7 @@ export function loginStatePresentation(vendor: string, login: LoginEntryVM): Log
         badgeText: "Failed",
         badgeVariant: "status",
         badgeStatus: "danger",
-        summary: login.errorMessage || (vendorAcceptsCode(vendor) ? "Claude did not accept the login." : "CLI login failed."),
+        summary: login.errorMessage || (vendorAcceptsCode(vendor) ? `${vendorDisplayName(vendor)} did not accept the login.` : "CLI login failed."),
       };
     default:
       return {
@@ -387,10 +406,12 @@ export function loginStatePresentation(vendor: string, login: LoginEntryVM): Log
 function runningLoginHint(vendor: string): string {
   if (vendor === "codex") return "Codex device flow (--device-auth, 15m timeout). One login per vendor.";
   if (vendor === "claude") return "Claude browser login (15m timeout). One login per vendor.";
+  if (vendor === "agy") return "Antigravity Google sign-in (15m timeout). One login per vendor.";
   return "CLI login in progress (15m timeout). One login per vendor.";
 }
 
 export function terminalLoginCommand(vendor: string): string {
   if (vendor === "claude") return "claude auth login";
+  if (vendor === "agy") return "agy acp --login";
   return `${vendor} login`;
 }

@@ -24,7 +24,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale" | "agy-quota" | "agy-no-quota";
+type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale" | "agy-quota" | "agy-no-quota" | "agy-login";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -41,7 +41,8 @@ function parseSceneParam(): AccountsScene {
     param === "login-failed" ||
     param === "stale" ||
     param === "agy-quota" ||
-    param === "agy-no-quota"
+    param === "agy-no-quota" ||
+    param === "agy-login"
   ) {
     return param;
   }
@@ -339,6 +340,42 @@ function buildSceneData(
           }),
         ],
         logins: [],
+      };
+
+    case "agy-login":
+      // What the host relays while `agy acp --login` waits: agy's own lines, with the one
+      // allowlisted Google link. A signed-in Codex card sits beside it for comparison.
+      return {
+        accounts: [
+          create(AccountSchema, {
+            vendor: Vendor.AGY,
+            state: "needs_login",
+            login: "logged_out",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            windows: [],
+          }),
+          create(AccountSchema, {
+            vendor: Vendor.CODEX,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [create(QuotaWindowSchema, { name: "five_hour", utilization: 0.25, resetsAt: resets2h15m, status: "allowed" })],
+          }),
+        ],
+        logins: [
+          {
+            vendor: "agy",
+            login_id: "login-agy-1",
+            state: "waiting",
+            prompt:
+              "Open this link in a browser to log in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=preview&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=preview\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:",
+          },
+        ],
       };
 
     case "stale":
