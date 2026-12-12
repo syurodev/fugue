@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 const (
@@ -86,7 +87,7 @@ func TestCompactBoundaryThenSummaryExtendsTheSameNotice(t *testing.T) {
 	n := normalizerInTurn()
 	item := oneRecord(t, feedRef(t, n, compactBoundaryLine))
 	meta, content := hookOf(t, &item)
-	if meta.Code != "compacted" || meta.Level != "info" || content.Text != "Context compacted (27459 tokens before)" {
+	if meta.Code != "compacted" || meta.Level != noticeLevelInfo || content.Text != "Context compacted (27459 tokens before)" {
 		t.Fatalf("boundary notice = %+v %+v", meta, content)
 	}
 	obs := feed(t, n, summaryLine)
@@ -140,6 +141,88 @@ func TestTaskEventsProduceNothing(t *testing.T) {
 		obs := feed(t, n, `{"type":"system","subtype":"`+sub+`","task_id":"x","uuid":"u"}`)
 		if len(obs.Records) != 0 || len(obs.Updates) != 0 {
 			t.Fatalf("%s produced %+v", sub, obs)
+		}
+	}
+}
+
+// compactEchoLine is the frame the CLI 2.1.336 recorded after /compact
+// (claude-2.1.336-session1-compact, line 33): a replayed user message whose
+// content is one bare string wrapped in the stdout tag.
+const compactEchoLine = `{"type":"user","message":{"role":"user","content":"<local-command-stdout>Compacted</local-command-stdout>"},"session_id":"s","parent_tool_use_id":null,"uuid":"u-echo","isReplay":true,"local_command_run":{"command":"compact","args":""}}`
+
+func TestCompactLocalStdoutEchoFoldsIntoTheCompactedNotice(t *testing.T) {
+	t.Parallel()
+	n := normalizerInTurn()
+	feedLine(t, n, compactBoundaryLine)
+	feedLine(t, n, summaryLine)
+	// Replayed and plain forms are both silent: the compacted notice says it.
+	for _, line := range []string{
+		compactEchoLine,
+		strings.Replace(compactEchoLine, `"isReplay":true,`, "", 1),
+	} {
+		obs := feed(t, n, line)
+		if len(obs.Records) != 0 || len(obs.Updates) != 0 {
+			t.Fatalf("the compact echo produced %+v, want nothing", obs)
+		}
+	}
+}
+
+func TestLocalCommandStdoutEchoBecomesAQuietNotice(t *testing.T) {
+	t.Parallel()
+	for name, line := range map[string]string{
+		"replayed": `{"type":"user","message":{"role":"user","content":"<local-command-stdout>Total cost: $0.01</local-command-stdout>"},"uuid":"u-c","isReplay":true}`,
+		"plain":    `{"type":"user","message":{"role":"user","content":"<local-command-stdout>Total cost: $0.01</local-command-stdout>"},"uuid":"u-c"}`,
+	} {
+		obs := feed(t, normalizerInTurn(), line)
+		item := oneRecord(t, &obs)
+		meta, content := hookOf(t, &item)
+		if item.Kind != transcript.Notice || meta.Code != noticeCodeLocalCommandOutput || meta.Level != noticeLevelInfo || content.Text != "Total cost: $0.01" {
+			t.Errorf("%s: item = %+v %+v", name, meta, content)
+		}
+		if label, ok := vendor.UnsupportedNoticeLabel(obs.Records); ok {
+			t.Errorf("%s: became notice(%s)", name, label)
+		}
+	}
+	// Output with nothing to show adds no row.
+	empty := `{"type":"user","message":{"role":"user","content":"<local-command-stdout></local-command-stdout>"},"uuid":"u-e"}`
+	if obs := feed(t, normalizerInTurn(), empty); len(obs.Records) != 0 {
+		t.Fatalf("empty output produced %+v", obs)
+	}
+}
+
+// TestLocalCommandStdoutIsMatchedByStructureOnly keeps user text safe: a
+// content array (how Fugue sends the user's own text) or a string that is not
+// wholly the tagged output is never taken for a command's output.
+func TestLocalCommandStdoutIsMatchedByStructureOnly(t *testing.T) {
+	t.Parallel()
+	for name, line := range map[string]string{
+		"text block":  `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<local-command-stdout>x</local-command-stdout>"}]},"uuid":"a"}`,
+		"prefix text": `{"type":"user","message":{"role":"user","content":"hello <local-command-stdout>x</local-command-stdout>"},"uuid":"b"}`,
+		"no close":    `{"type":"user","message":{"role":"user","content":"<local-command-stdout>x"},"uuid":"c"}`,
+		"trailing":    `{"type":"user","message":{"role":"user","content":"<local-command-stdout>x</local-command-stdout> more"},"uuid":"d"}`,
+	} {
+		obs := feed(t, normalizerInTurn(), line)
+		for i := range obs.Records {
+			item := &obs.Records[i]
+			if item.Kind == transcript.Notice && metaOf[transcript.NoticeMetadata](t, item.Metadata).Code == noticeCodeLocalCommandOutput {
+				t.Errorf("%s: taken for a local command output", name)
+			}
+		}
+	}
+}
+
+// TestCompactFixtureHasNoUnsupportedRecord replays the recorded /compact
+// session and checks no step, the echo included, is an unsupported notice.
+func TestCompactFixtureHasNoUnsupportedRecord(t *testing.T) {
+	t.Parallel()
+	got := replay(t, "claude-2.1.336-session1-compact.jsonl")
+	for i := range got.Steps {
+		step := &got.Steps[i]
+		if isUnsupportedNoticeMap(step.Item) || isUnsupportedNoticeMap(step.After) {
+			t.Fatalf("line %d is an unsupported notice: %+v", step.Line, step)
+		}
+		if step.Line == 33 {
+			t.Fatalf("the echo at line 33 produced a step: %+v", step)
 		}
 	}
 }
