@@ -153,6 +153,10 @@ export interface TeamViewVM {
   readonly contextFiles: readonly string[];
   /** The local branches a proposed team may use as its base; empty once the team is decided. */
   readonly baseBranches: readonly string[];
+  /** The workspace root is not a repository, so every agent must name one (Q-119, FUG-220); only while the team is proposed. */
+  readonly repoRequired: boolean;
+  /** The repositories the host found under that root, by name only (FUG-220); empty unless `repoRequired`. */
+  readonly repos: readonly string[];
   /** The branch of the lead's workspace root, the default base; "" when unknown. */
   readonly leadBranch: string;
   /** The lead session's approval and native permission modes now, which a member started now inherits (FUG-233); "" when unknown or the team is decided. */

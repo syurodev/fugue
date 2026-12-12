@@ -233,6 +233,12 @@ message TeamView {
   // the team is still proposed, and when the lead's mode is unknown.
   string lead_approval_mode = 17;
   string lead_permission_mode = 18;
+  // repo_required is true while the team is still proposed and the lead's
+  // workspace root is not a git repository itself, so every agent must name
+  // a repository under it (Q-119, FUG-220). repos lists those repositories
+  // by name only, never a path; it is empty when repo_required is false.
+  bool repo_required = 19;
+  repeated string repos = 20;
 }
 
 message ListTeamsRequest {

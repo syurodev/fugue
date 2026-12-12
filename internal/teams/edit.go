@@ -55,6 +55,14 @@ type TaskWorkItemEdit struct {
 	WorkItem string `json:"work_item,omitempty"`
 }
 
+// TaskRepoEdit sets one task's repository (FUG-220): the name the owner picked
+// on the card for a multi-repository root. Repo is required; the host maps it
+// back to a repository it found under the root before the plan is accepted.
+type TaskRepoEdit struct {
+	TaskID string `json:"task_id"`
+	Repo   string `json:"repo"`
+}
+
 // EditSet is the typed approve-with-edits document (§5.3). Everything in it
 // is untrusted data: it is decoded strictly, re-validated against the role
 // catalog and the F11.1 rules, and never logged, never audited (OR-13).
@@ -70,6 +78,8 @@ type EditSet struct {
 	Accounts      []AccountEdit      `json:"accounts,omitempty"`
 	WorkItems     []string           `json:"work_items,omitempty"`
 	TaskWorkItems []TaskWorkItemEdit `json:"task_work_items,omitempty"`
+	// TaskRepos sets the repository of existing or added tasks (FUG-220).
+	TaskRepos []TaskRepoEdit `json:"task_repos,omitempty"`
 	// Base replaces the proposal's base branch (FUG-229); nil keeps it and a
 	// pointer to the empty string returns to the lead's own branch. The host
 	// validates the name against the repository's local branches.
@@ -119,6 +129,20 @@ func validateEditBounds(edit *EditSet) error {
 			return &ValidationError{Field: "edits.task_work_items.task_id", Detail: detailTaskIDRequired, Reason: ErrInvalidSpec}
 		}
 	}
+	if len(edit.TaskRepos) > MaxProposalTasks {
+		return &ValidationError{Field: "edits.task_repos", Detail: "an edit carries at most 64 task repository changes", Reason: ErrInvalidSpec}
+	}
+	for i := range edit.TaskRepos {
+		if edit.TaskRepos[i].TaskID == "" {
+			return &ValidationError{Field: "edits.task_repos.task_id", Detail: detailTaskIDRequired, Reason: ErrInvalidSpec}
+		}
+		if edit.TaskRepos[i].Repo == "" {
+			return &ValidationError{Field: "edits.task_repos.repo", Detail: "a repository edit names a repository", Reason: ErrInvalidSpec}
+		}
+		if err := ValidateRepoPath(edit.TaskRepos[i].Repo); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -152,6 +176,9 @@ func ApplyEdits(edit *EditSet, input *ProposalInput, catalog []Role, accounts Ac
 		edited.Base = *edit.Base
 	}
 	if err := applyWorkItemEdits(edit, edited); err != nil {
+		return nil, err
+	}
+	if err := applyRepoEdits(edit.TaskRepos, edited); err != nil {
 		return nil, err
 	}
 	applyProfileOverrides(profiles, edited)
@@ -297,6 +324,20 @@ func applyWorkItemEdits(edit *EditSet, edited *ProposalInput) error {
 			return &ValidationError{Field: "edits.task_work_items.task_id", Detail: "task " + e.TaskID + " is not in the plan", Reason: ErrMissingDependency}
 		}
 		target.WorkItem = e.WorkItem
+	}
+	return nil
+}
+
+// applyRepoEdits sets the repository of each named task; a task the edited plan
+// does not have is refused. The host checks the names against the repositories
+// it found before the plan is accepted.
+func applyRepoEdits(edits []TaskRepoEdit, edited *ProposalInput) error {
+	for i := range edits {
+		target := findTask(edited, edits[i].TaskID)
+		if target == nil {
+			return &ValidationError{Field: "edits.task_repos.task_id", Detail: "task " + edits[i].TaskID + " is not in the plan", Reason: ErrMissingDependency}
+		}
+		target.Repo = edits[i].Repo
 	}
 	return nil
 }

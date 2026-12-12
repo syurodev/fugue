@@ -1426,8 +1426,14 @@ type TeamView struct {
 	// the team is still proposed, and when the lead's mode is unknown.
 	LeadApprovalMode   string `protobuf:"bytes,17,opt,name=lead_approval_mode,json=leadApprovalMode,proto3" json:"lead_approval_mode,omitempty"`
 	LeadPermissionMode string `protobuf:"bytes,18,opt,name=lead_permission_mode,json=leadPermissionMode,proto3" json:"lead_permission_mode,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// repo_required is true while the team is still proposed and the lead's
+	// workspace root is not a git repository itself, so every agent must name
+	// a repository under it (Q-119, FUG-220). repos lists those repositories
+	// by name only, never a path; it is empty when repo_required is false.
+	RepoRequired  bool     `protobuf:"varint,19,opt,name=repo_required,json=repoRequired,proto3" json:"repo_required,omitempty"`
+	Repos         []string `protobuf:"bytes,20,rep,name=repos,proto3" json:"repos,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TeamView) Reset() {
@@ -1584,6 +1590,20 @@ func (x *TeamView) GetLeadPermissionMode() string {
 		return x.LeadPermissionMode
 	}
 	return ""
+}
+
+func (x *TeamView) GetRepoRequired() bool {
+	if x != nil {
+		return x.RepoRequired
+	}
+	return false
+}
+
+func (x *TeamView) GetRepos() []string {
+	if x != nil {
+		return x.Repos
+	}
+	return nil
 }
 
 type ListTeamsRequest struct {
@@ -2448,7 +2468,7 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x06effort\x18\x1e \x01(\tR\x06effort\x12\x1e\n" +
 	"\n" +
 	"permission\x18\x1f \x01(\tR\n" +
-	"permission\"\x90\x06\n" +
+	"permission\"\xcb\x06\n" +
 	"\bTeamView\x125\n" +
 	"\asummary\x18\x01 \x01(\v2\x1b.fugue.tasks.v1.TeamSummaryR\asummary\x12!\n" +
 	"\fvault_locked\x18\x02 \x01(\bR\vvaultLocked\x12\x14\n" +
@@ -2471,7 +2491,9 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\vlead_branch\x18\x10 \x01(\tR\n" +
 	"leadBranch\x12,\n" +
 	"\x12lead_approval_mode\x18\x11 \x01(\tR\x10leadApprovalMode\x120\n" +
-	"\x14lead_permission_mode\x18\x12 \x01(\tR\x12leadPermissionMode\"T\n" +
+	"\x14lead_permission_mode\x18\x12 \x01(\tR\x12leadPermissionMode\x12#\n" +
+	"\rrepo_required\x18\x13 \x01(\bR\frepoRequired\x12\x14\n" +
+	"\x05repos\x18\x14 \x03(\tR\x05repos\"T\n" +
 	"\x10ListTeamsRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
 	"\n" +

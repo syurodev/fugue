@@ -277,6 +277,7 @@ func protoTeamView(v *app.TeamView) *tasksv1.TeamView {
 		BaseBranches:     v.BaseBranches,
 		LeadBranch:       v.LeadBranch,
 		LeadApprovalMode: v.LeadApprovalMode, LeadPermissionMode: v.LeadPermissionMode,
+		RepoRequired: v.RepoRequired, Repos: v.Repos,
 	}
 	for i := range v.WorkItems {
 		out.WorkItems = append(out.WorkItems, protoTeamWorkItem(&v.WorkItems[i]))

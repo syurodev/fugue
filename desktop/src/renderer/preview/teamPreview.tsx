@@ -54,6 +54,7 @@ type TeamScene =
   | "proposal"
   | "proposal-workitems"
   | "proposal-repos"
+  | "proposal-repo-picker"
   | "proposal-base"
   | "proposal-scope"
   | "proposal-effort"
@@ -91,6 +92,7 @@ const sceneParam = (): TeamScene => {
     scene === "controls" ||
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
+    scene === "proposal-repo-picker" ||
     scene === "proposal-base" ||
     scene === "proposal-scope" ||
     scene === "proposal-effort" ||
@@ -172,6 +174,29 @@ function proposedReposView() {
         repo: REPOS[t.catalogRole] ?? "",
         workItem: t.catalogRole === "backend" ? create(TeamWorkItemSchema, { key: "FSAP-211", kind: WorkItemKind.JIRA, unresolvable: true }) : t.workItem,
       }),
+    ),
+  });
+}
+
+/** 54 repositories, as in a real folder of services: more than the lead's error list names, so the picker has to search. */
+const PICKER_REPOS = [
+  "fsap-audit-service",
+  "fsap-console-web",
+  "fsap-gateway-config-service",
+  "fsap-policy-service",
+  "fsap-upstream-auth",
+  ...Array.from({ length: 49 }, (_, i) => `fsap-service-${String(i + 1).padStart(2, "0")}`),
+];
+
+/** A proposal under a folder of repositories where the frontend task names none yet (FUG-220): the card offers a picker and blocks approval until it is chosen. */
+function proposedRepoPickerView() {
+  const base = proposedView();
+  return create(TeamViewSchema, {
+    ...base,
+    repoRequired: true,
+    repos: PICKER_REPOS,
+    tasks: base.tasks.map((t) =>
+      create(TaskNodeSchema, { ...t, repo: t.catalogRole === "backend" || t.catalogRole === "reviewer" ? "fsap-audit-service" : "" }),
     ),
   });
 }
@@ -562,6 +587,12 @@ const PROPOSAL_REQUEST = create(PendingRequestSchema, {
   offeredOutcomes: ["answered", "cancelled"],
 });
 
+const DECISION_QUESTION = {
+  question_id: "decision",
+  prompt: "Decide on this team",
+  options: ["approve", "approve_edited", "solo", "reject"].map((id) => ({ id, label: id })),
+};
+
 function proposedWorkItemsView() {
   const base = proposedView();
   return create(TeamViewSchema, {
@@ -666,6 +697,7 @@ function previewFrameData(scene: TeamScene): FrameData {
     scene === "proposal" ||
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
+    scene === "proposal-repo-picker" ||
     scene === "proposal-base" ||
     scene === "proposal-scope" ||
     scene === "proposal-effort" ||
@@ -685,6 +717,7 @@ export function TeamPreview() {
       scene === "proposal" ||
       scene === "proposal-workitems" ||
       scene === "proposal-repos" ||
+      scene === "proposal-repo-picker" ||
       scene === "proposal-base" ||
       scene === "proposal-scope" ||
       scene === "proposal-effort" ||
@@ -699,19 +732,21 @@ export function TeamPreview() {
             ? proposedScopeView()
             : scene === "proposal-repos"
               ? proposedReposView()
-              : scene === "proposal-base"
-                ? proposedBaseView()
-                : scene === "proposal-effort"
-                  ? proposedEffortView()
-                  : scene === "proposal-model-effort"
-                    ? proposedModelEffortView()
-                    : scene === "proposal-modes"
-                      ? proposedModesView()
-                      : scene === "followup"
-                        ? followUpView()
-                        : scene === "controls"
-                          ? controlsView()
-                          : boardView();
+              : scene === "proposal-repo-picker"
+                ? proposedRepoPickerView()
+                : scene === "proposal-base"
+                  ? proposedBaseView()
+                  : scene === "proposal-effort"
+                    ? proposedEffortView()
+                    : scene === "proposal-model-effort"
+                      ? proposedModelEffortView()
+                      : scene === "proposal-modes"
+                        ? proposedModesView()
+                        : scene === "followup"
+                          ? followUpView()
+                          : scene === "controls"
+                            ? controlsView()
+                            : boardView();
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
@@ -749,6 +784,8 @@ export function TeamPreview() {
                         summary: r.summary,
                         body: r.body,
                         offered_outcomes: r.offeredOutcomes,
+                        // Only this scene offers the decisions, so the other scenes keep their disabled buttons and goldens.
+                        ...(scene === "proposal-repo-picker" ? { questions: [DECISION_QUESTION] } : {}),
                       })),
                     ),
                   )

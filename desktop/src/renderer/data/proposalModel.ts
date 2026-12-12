@@ -31,6 +31,8 @@ export interface AddedTask {
   readonly goal: string;
   readonly writeScope: readonly string[];
   readonly deliverable: string;
+  /** The repository picked for the task under a multi-repository root (FUG-220); "" otherwise. */
+  readonly repo: string;
 }
 
 export interface ProposalDraft {
@@ -53,6 +55,8 @@ export interface ProposalDraft {
   readonly taskWorkItems: Readonly<Record<string, string>>;
   /** The base branch chosen on the card; null leaves the proposal's base, "" is the lead's own branch (FUG-229). */
   readonly base: string | null;
+  /** Plan-local task id → the repository the user picked for that task; only tasks the user changed appear (FUG-220). */
+  readonly taskRepos: Readonly<Record<string, string>>;
 }
 
 /** `vendor / model · effort`; the model and the effort are left out while empty. */
@@ -92,6 +96,7 @@ export function initialDraft(view: TeamViewVM): ProposalDraft {
     workItems: null,
     taskWorkItems: {},
     base: null,
+    taskRepos: {},
   };
 }
 
@@ -138,11 +143,62 @@ export function leadLocalId(view: TeamViewVM): string {
   return lead ? localTaskId(view.summary.teamId, lead.taskId) : "";
 }
 
-/** Adds a task of `role` under the lead; its plan-local id never collides with a proposed one. */
-export function addTask(draft: ProposalDraft, view: TeamViewVM, role: string, goal: string): ProposalDraft {
+/** The repository a kept task will work in: the user's pick, else the proposal's. */
+export function effectiveTaskRepo(view: TeamViewVM, draft: ProposalDraft, localId: string): string {
+  if (localId in draft.taskRepos) return draft.taskRepos[localId] ?? "";
+  return view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === localId)?.repo ?? "";
+}
+
+/** Picks the repository of a kept task. Only a name the host listed (or the proposal's own) is accepted; picking the proposal's value clears the edit. */
+export function setTaskRepo(view: TeamViewVM, draft: ProposalDraft, localId: string, repo: string): ProposalDraft {
+  const task = view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === localId);
+  if (!task || task.hierarchyRole === "lead") return draft;
+  if (repo === task.repo) {
+    if (!(localId in draft.taskRepos)) return draft;
+    const { [localId]: _cleared, ...rest } = draft.taskRepos;
+    return { ...draft, taskRepos: rest };
+  }
+  if (!view.repoRequired || !view.repos.includes(repo)) return draft;
+  return { ...draft, taskRepos: { ...draft.taskRepos, [localId]: repo } };
+}
+
+/** The names a repository picker offers: the host's list, plus the task's current repository when the proposal named one outside it. */
+export function repoChoices(view: TeamViewVM, current: string): readonly string[] {
+  return current !== "" && !view.repos.includes(current) ? [current, ...view.repos] : view.repos;
+}
+
+/** Plan-local ids of the agents that would start without a repository under a root that needs one. */
+export function tasksMissingRepo(view: TeamViewVM, draft: ProposalDraft): readonly string[] {
+  if (!view.repoRequired) return [];
+  const missing: string[] = [];
+  for (const t of view.tasks) {
+    const id = localTaskId(view.summary.teamId, t.taskId);
+    if (t.hierarchyRole === "lead" || draft.removed.includes(id)) continue;
+    if (effectiveTaskRepo(view, draft, id) === "") missing.push(id);
+  }
+  for (const a of draft.added) if (a.repo === "") missing.push(a.id);
+  return missing;
+}
+
+/** Why the card cannot be approved for want of a repository; "" when nothing is missing (FUG-220). */
+export function repoBlockMessage(view: TeamViewVM, draft: ProposalDraft): string {
+  const missing = tasksMissingRepo(view, draft).length;
+  if (missing === 0) return "";
+  if (view.repos.length === 0)
+    return "The workspace folder is not a repository and the host found no repositories directly under it, so these agents cannot start.";
+  return `Choose a repository for ${missing === 1 ? "1 agent" : `${missing} agents`} before approving: the workspace folder is not a repository.`;
+}
+
+/**
+ * Adds a task of `role` under the lead; its plan-local id never collides with a
+ * proposed one. Under a root that is not a repository the task needs a
+ * repository the host listed, and nothing is added without one.
+ */
+export function addTask(draft: ProposalDraft, view: TeamViewVM, role: string, goal: string, repo = ""): ProposalDraft {
   const parent = leadLocalId(view);
   const trimmed = goal.trim();
   if (parent === "" || role === "" || trimmed === "") return draft;
+  if (view.repoRequired && !view.repos.includes(repo)) return draft;
   const taken = new Set(view.tasks.map((t) => localTaskId(view.summary.teamId, t.taskId)));
   let n = draft.nextAdded;
   let id = "";
@@ -150,7 +206,16 @@ export function addTask(draft: ProposalDraft, view: TeamViewVM, role: string, go
     n += 1;
     id = `added-${n}`;
   } while (taken.has(id));
-  const task: AddedTask = { id, parentTaskId: parent, teamRole: "member", role, goal: trimmed, writeScope: [], deliverable: "report" };
+  const task: AddedTask = {
+    id,
+    parentTaskId: parent,
+    teamRole: "member",
+    role,
+    goal: trimmed,
+    writeScope: [],
+    deliverable: "report",
+    repo: view.repoRequired ? repo : "",
+  };
   return { ...draft, added: [...draft.added, task], nextAdded: n };
 }
 
@@ -190,7 +255,10 @@ export interface EditDocument {
     readonly goal: string;
     readonly write_scope: readonly string[];
     readonly deliverable: string;
+    /** Set only under a root that is not a repository; the host maps it back to a repository it found. */
+    readonly repo?: string;
   }[];
+  readonly task_repos?: readonly { readonly task_id: string; readonly repo: string }[];
   readonly team_budget?: { readonly max_agents?: number; readonly max_duration_seconds?: number };
   readonly work_items?: readonly string[];
   readonly task_work_items?: readonly { readonly task_id: string; readonly work_item?: string }[];
@@ -368,6 +436,13 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
     if (nextKey === origKey) continue;
     taskWorkItems.push(nextKey !== "" ? { task_id: taskId, work_item: nextKey } : { task_id: taskId });
   }
+  const taskRepos: { task_id: string; repo: string }[] = [];
+  for (const taskId of Object.keys(draft.taskRepos).sort()) {
+    const repo = draft.taskRepos[taskId] ?? "";
+    if (removed.includes(taskId) || repo === "") continue;
+    const origRepo = view.tasks.find((t) => localTaskId(view.summary.teamId, t.taskId) === taskId)?.repo ?? "";
+    if (repo !== origRepo) taskRepos.push({ task_id: taskId, repo });
+  }
   const document: EditDocument = {
     version: 1,
     ...(roles.length > 0 ? { roles } : {}),
@@ -382,6 +457,7 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
             goal: a.goal,
             write_scope: [...a.writeScope],
             deliverable: a.deliverable,
+            ...(a.repo !== "" ? { repo: a.repo } : {}),
           })),
         }
       : {}),
@@ -395,10 +471,14 @@ export function editsOf(view: TeamViewVM, draft: ProposalDraft): ProposalEdits {
       : {}),
     ...(workItemsChanged && draft.workItems !== null ? { work_items: [...draft.workItems] } : {}),
     ...(taskWorkItems.length > 0 ? { task_work_items: taskWorkItems } : {}),
+    ...(taskRepos.length > 0 ? { task_repos: taskRepos } : {}),
     ...(baseChanged && draft.base !== null ? { base: draft.base } : {}),
   };
   const changed =
-    roles.length + removed.length + draft.added.length + taskWorkItems.length > 0 || (budgetChanged && budgetValid) || workItemsChanged || baseChanged;
+    roles.length + removed.length + draft.added.length + taskWorkItems.length + taskRepos.length > 0 ||
+    (budgetChanged && budgetValid) ||
+    workItemsChanged ||
+    baseChanged;
   if (changed && byteLength(JSON.stringify(document)) > EDIT_DOCUMENT_MAX_BYTES) problem ||= "The edits are too large to send.";
   return { document, changed, valid: problem === "", problem };
 }
@@ -535,9 +615,11 @@ export function nodeEdited(view: TeamViewVM, draft: ProposalDraft, node: TaskNod
   const model = (draft.models[node.catalogRole] ?? "").trim();
   const effort = (draft.efforts[node.catalogRole] ?? "").trim();
   const taskWorkItemChanged = localId in draft.taskWorkItems && (draft.taskWorkItems[localId] ?? "") !== (node.workItem?.key ?? "");
+  const taskRepoChanged = localId in draft.taskRepos && (draft.taskRepos[localId] ?? "") !== node.repo;
   return (
     removed ||
     taskWorkItemChanged ||
+    taskRepoChanged ||
     (node.catalogRole !== "" && (model !== (original[node.catalogRole] ?? "") || effort !== (originalEfforts(view.tasks)[node.catalogRole] ?? "")))
   );
 }
