@@ -158,6 +158,10 @@ type Normalizer struct {
 	// (FUG-188); bounded and cleared on close.
 	inboundSuggestions     map[string]string
 	inboundSuggestionOrder []string
+	// authFailed is set while the vendor's sign-in is reported failing: a
+	// repeated failure adds no second notice or account signal, and an
+	// auth_status without an error clears it (FUG-189).
+	authFailed bool
 	// planExhausted is set when the last rate_limit_event rejected a window:
 	// a following HTTP 429 is then the plan running out, not a passing limit.
 	planExhausted bool
@@ -352,6 +356,14 @@ func (n *Normalizer) quietTopLevelFrame(line []byte, env *envelope) (Observation
 		return Observation{}, true
 	case "conversation_reset":
 		return n.normalizeConversationReset(env), true
+	case "tool_use_summary", "prompt_suggestion":
+		// FUG-189. Both are text a model wrote about the turn: a one-line recap
+		// of a tool batch the rows already show, and a guess at the next prompt
+		// (only sent when the host opts in, which Fugue never does). Neither is
+		// text the owner approved showing, and no surface renders either.
+		return Observation{}, true
+	case "auth_status":
+		return n.normalizeAuthStatus(line, env), true
 	}
 	return Observation{}, false
 }

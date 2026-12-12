@@ -181,6 +181,10 @@ type Observation struct {
 	// event, set only when it changed. It is never stored (vendor-runtime
 	// §5.1.1); the zero value clears it.
 	Activity *Activity
+	// AuthFailed is set when the vendor reported its own sign-in failing (a
+	// structured signal, never a guess from text): the host marks the account
+	// as needing login, and the next successful check clears it.
+	AuthFailed bool
 	// Nested counts events with a parent_tool_use_id (subagent streams).
 	Nested int
 	// Subagent is the live nested-work tally under one Task tool call
@@ -188,6 +192,18 @@ type Observation struct {
 	// have arrived so far. Transient like Activity; the transcript model keeps
 	// nested events out of the item stream.
 	Subagent *SubagentObservation
+}
+
+// AccountFailure is the classified failure the observation tells the account
+// about: a reported sign-in failure, else the failure of a turn it ends.
+func (o *Observation) AccountFailure() FailureClass {
+	switch {
+	case o.AuthFailed:
+		return FailureAuth
+	case o.TurnEnd != nil:
+		return o.TurnEnd.Failure
+	}
+	return FailureNone
 }
 
 // SubagentObservation is the live progress of one running subagent: the
