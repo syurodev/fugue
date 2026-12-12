@@ -22,6 +22,10 @@ import (
 	"github.com/syurodev/fugue/internal/workspace"
 )
 
+// drainTaskName names the supervised task that runs the drain; the host's close
+// must not wait for it from inside it.
+const drainTaskName = "app.host-drain"
+
 // HostProcess is a running host: the store that owns the data directory, the
 // runtime the transport serves, and the supervised drain.
 type HostProcess struct {
@@ -40,9 +44,16 @@ type HostProcess struct {
 	// vendorAdapter is the composed vendor adapter; composition-root state the
 	// lifecycle tests inspect. nil for hosts without a vendor runtime.
 	vendorAdapter *claude.Adapter
-	// closeVendor stops every vendor session and then closes the vendor
-	// read model; it runs before the store closes and is idempotent.
-	closeVendor func() error
+	// stopVendor stops every vendor session, the budget loop and the work-item
+	// loops; it runs while the host's lifetime context is still live and is
+	// idempotent.
+	stopVendor func() error
+	// waitVendorTasks waits for the tasks the vendor sessions started that no
+	// actor owns; it runs after the lifetime context is cancelled.
+	waitVendorTasks func() error
+	// closeVendorStores closes the transcript read model and the vendor store.
+	// It runs only once every writer has stopped, and is idempotent.
+	closeVendorStores func() error
 }
 
 // StartHost opens the store — the data-directory lock is the liveness
@@ -71,7 +82,7 @@ func StartHost(ctx context.Context, deps *HostDeps) (*HostProcess, error) {
 	hp.rt.goTask = func(name string, fn func(context.Context) error) *supervise.Task {
 		task := supervise.Go(base, name, fn)
 		hp.tasksMu.Lock()
-		hp.tasks = append(hp.tasks, task)
+		hp.tasks = append(slices.DeleteFunc(hp.tasks, finishedWithoutError), task)
 		hp.tasksMu.Unlock()
 		return task
 	}
@@ -209,8 +220,21 @@ func initAppState(hp *HostProcess, store *storage.Store, deps *HostDeps) error {
 	return nil
 }
 
-// runDrain is the injected drain: the transport step, then the store and lock
-// last, bounded by the configured deadline through the injected clock.
+// finishedWithoutError reports a task that has returned cleanly; the host drops
+// it from its list so a long-lived host does not keep every task it ever
+// started. A task that failed stays, so Close still reports its error.
+func finishedWithoutError(task *supervise.Task) bool {
+	select {
+	case <-task.Done():
+		return task.Wait() == nil
+	default:
+		return false
+	}
+}
+
+// runDrain is the injected drain: the transport step, then the writers, then
+// the store and lock last, bounded by the configured deadline through the
+// injected clock.
 func (hp *HostProcess) runDrain(ctx context.Context, force bool, reason string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -231,7 +255,9 @@ func (hp *HostProcess) runDrain(ctx context.Context, force bool, reason string) 
 	}
 	derr := hp.deps.Transport.Drain(ctx, force)
 	hp.rt.langs.Close()
-	verr := hp.closeVendor()
+	// The drain runs inside a supervised task, so it cannot wait for itself;
+	// Close waits for it later.
+	verr := errors.Join(hp.stopWriters(true), hp.closeVendorStores())
 	serr := hp.store.Close()
 	hp.storeClosed.Store(true)
 	if derr == nil && verr == nil && serr == nil {
@@ -248,13 +274,12 @@ func (hp *HostProcess) Stop(reason string) { hp.rt.Stop(reason) }
 // idempotent. A drain still in progress is waited for.
 func (hp *HostProcess) Close() error {
 	hp.closeOnce.Do(func() {
-		hp.closeErr = hp.closeVendor()
 		hp.rt.langs.Close()
-		hp.cancel()
-		hp.closeErr = errors.Join(hp.closeErr, hp.waitTasks())
+		hp.closeErr = hp.stopWriters(false)
 		if hp.rt.interactions != nil {
 			hp.closeErr = errors.Join(hp.closeErr, hp.rt.interactions.Close())
 		}
+		hp.closeErr = errors.Join(hp.closeErr, hp.closeVendorStores())
 		if !hp.storeClosed.Load() {
 			if err := hp.store.Close(); err != nil {
 				hp.closeErr = errors.Join(hp.closeErr, err)
@@ -265,22 +290,56 @@ func (hp *HostProcess) Close() error {
 	return hp.closeErr
 }
 
+// stopWriters stops everything that writes under the data directory, in the
+// order that keeps each writer's dependencies open until it has finished:
+//
+//  1. the vendor sessions stop and leave their stop proofs, with the lifetime
+//     context still live (F9.2), and nothing new starts once they are closed;
+//  2. the lifetime context is cancelled and every supervised task is joined,
+//     including the team loops and the tasks the vendor sessions started;
+//  3. only then may the caller close the vendor stores and the host store.
+//
+// A writer that outlives the store close touches fugue.db (and its journal)
+// after the data-directory lock is released, which a host started on the same
+// directory, or a test cleanup, observes as a directory that is still being
+// written. fromDrain is true inside the drain task, which must not wait for
+// itself.
+func (hp *HostProcess) stopWriters(fromDrain bool) error {
+	err := hp.stopVendor()
+	hp.cancel()
+	waitErr := hp.waitTasks(fromDrain)
+	if fromDrain {
+		// A failed task stays listed, so Close reports it; the drain's own
+		// result keeps to the transport and the stores.
+		waitErr = nil
+	}
+	return errors.Join(err, waitErr, hp.waitVendorTasks())
+}
+
 // waitTasks waits for every supervised task, re-checking for tasks spawned
-// while waiting (a grace goroutine may start the drain as Close cancels).
-func (hp *HostProcess) waitTasks() error {
+// while waiting (a grace goroutine may start the drain as Close cancels). It
+// leaves the list intact, so a Close that runs beside a drain still joins what
+// the drain joined. The drain task is skipped when the caller is that task.
+func (hp *HostProcess) waitTasks(skipDrain bool) error {
 	var waitErr error
+	seen := make(map[*supervise.Task]bool)
 	for {
 		hp.tasksMu.Lock()
-		tasks := hp.tasks
-		hp.tasks = nil
+		tasks := slices.Clone(hp.tasks)
 		hp.tasksMu.Unlock()
-		if len(tasks) == 0 {
-			return waitErr
-		}
+		progressed := false
 		for _, task := range tasks {
+			if seen[task] || (skipDrain && task.Name() == drainTaskName) {
+				continue
+			}
+			seen[task] = true
+			progressed = true
 			if err := task.Wait(); err != nil {
 				waitErr = errors.Join(waitErr, err)
 			}
+		}
+		if !progressed {
+			return waitErr
 		}
 	}
 }

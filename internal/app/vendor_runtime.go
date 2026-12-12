@@ -73,22 +73,10 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	unregisterVaultGuard := registerVendorVaultGuard(hp, v)
 	hp.rt.transcripts = transcripts
 	hp.vendorStore = vs
-	hp.closeVendor = func() error {
-		vaultSvc.Close()
-		if unregisterVaultGuard != nil {
-			unregisterVaultGuard()
-		}
-		var budgetErr error
-		if hp.rt.teamBudgets != nil {
-			budgetErr = hp.rt.teamBudgets.Stop()
-		}
-		// Stops run on the host's lifetime context without its cancellation,
-		// so a host close never skips the F9.2 stop order.
-		err := errors.Join(budgetErr, sessions.CloseAll(context.WithoutCancel(base)), prRefresher.Stop(), wiObs.Stop(), transcripts.Close(), vs.Close())
-		hp.rt.sessionTools.tokens.revokeAll()
-		hp.rt.sessionTools.endAllSessions()
-		return err
-	}
+	hp.wireVendorShutdown(base, vendorShutdown{
+		vaultSvc: vaultSvc, unregisterVaultGuard: unregisterVaultGuard, sessions: sessions,
+		prRefresher: prRefresher, wiObs: wiObs, transcripts: transcripts, vs: vs,
+	})
 	return nil
 }
 

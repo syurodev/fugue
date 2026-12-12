@@ -133,7 +133,7 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 		Clock: deps.Clock, IDs: deps.IDs, Vault: v, Hub: hp.rt.hub, DataDir: deps.DataDir,
 		RecoverLead: recoverLead,
 	})
-	hp.rt.teamWake.Start(base)
+	hp.rt.teamWake.Start(hp.rt.goTask)
 	hp.rt.teamBudgets = newTeamBudgets(&teamBudgetsDeps{
 		Store: vs, Sessions: vendorTaskSessions{svc: hp.rt.vendors}, Interactions: hp.rt.interactions,
 		TeamsConfig: teamsCfg, Vault: v, Clock: deps.Clock, IDs: deps.IDs, Wake: hp.rt.teamWake,
@@ -161,11 +161,11 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 		Disk:       resolveDiskSpace(deps.DiskSpace),
 		CrashPoint: deps.Config.CrashPoint,
 	})
-	hp.rt.teamDispatch.Start(base)
+	hp.rt.teamDispatch.Start(hp.rt.goTask)
 	if hp.rt.teamTasks != nil {
 		hp.rt.teamTasks.SetAccounts(accounts, hostCfg)
 		hp.rt.teamTasks.feed.SetSpawner(func(fn func(context.Context) error) { hp.rt.goTask("team.tool-feed", fn) })
-		hp.wireTeamTaskHooks(base, sessions, deps)
+		hp.wireTeamTaskHooks(sessions, deps)
 	}
 	hp.rt.teamProposals.SetClock(deps.Clock)
 	hp.rt.teamProposals.SetOnTimerArmed(func() { hp.rt.teamBudgets.Notify() })
@@ -176,7 +176,7 @@ func (hp *HostProcess) wireTeamDispatch(ctx, base context.Context, vs *vendorsto
 	hp.rt.teamProposals.SetOnMailbox(func() { hp.rt.teamWake.Notify() })
 }
 
-func (hp *HostProcess) wireTeamTaskHooks(base context.Context, sessions *VendorSessions, deps *HostDeps) {
+func (hp *HostProcess) wireTeamTaskHooks(sessions *VendorSessions, deps *HostDeps) {
 	hp.rt.teamTasks.SetRuntime(hp.rt.teamDispatch, hp.rt.teamWake)
 	hp.rt.teamTasks.SetSessions(vendorTaskSessions{svc: hp.rt.vendors})
 	hp.rt.teamTasks.SetTeamsConfig(globalOrWorkspaceTeamsConfigReader(hp.rt.workspaces))
@@ -184,7 +184,7 @@ func (hp *HostProcess) wireTeamTaskHooks(base context.Context, sessions *VendorS
 	hp.rt.teamTasks.SetClock(deps.Clock)
 	mq := newTeamMergeQueue(hp.rt.teamTasks)
 	hp.rt.teamTasks.SetIntegration(hp.rt.workspaces.domain, mq)
-	mq.Start(base)
+	mq.Start(hp.rt.goTask)
 	hp.rt.vendors.SetOnSessionResumed(func(resCtx context.Context, sessionID string) error {
 		return hp.rt.teamTasks.OnSessionResumed(resCtx, sessionID)
 	})

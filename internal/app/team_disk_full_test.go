@@ -7,12 +7,14 @@ package app
 // digest before the pause holds the rest.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/syurodev/fugue/internal/gitops"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
@@ -27,7 +29,9 @@ import (
 func TestDiskFullFailsTaskAndPausesWorktreeCreation(t *testing.T) {
 	t.Parallel()
 	f := newDispatchFixture(t, true)
-	f.disp.Start(t.Context())
+	f.disp.Start(func(name string, fn func(context.Context) error) *supervise.Task {
+		return supervise.Go(t.Context(), name, fn)
+	})
 
 	teamID := assertDiskPauseHoldsChildren(t, f)
 	assertDiskRecheckResumes(t, f, teamID)
