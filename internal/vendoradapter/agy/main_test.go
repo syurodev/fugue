@@ -50,16 +50,28 @@ func writeOut(s string) {
 	}
 }
 
+// runFakeSubcommand runs the fake agy the arguments ask for and reports whether
+// they asked for one; the test binary is the fake binary.
+func runFakeSubcommand() (code int, ran bool) {
+	if len(os.Args) > 2 && os.Args[1] == acpArg && os.Args[2] == loginArg {
+		return runFakeAgyLogin(), true
+	}
+	if len(os.Args) > 1 && os.Args[1] == usageFlag {
+		return runFakeAgyUsage(), true
+	}
+	if len(os.Args) > 1 && os.Args[1] == modelsArg {
+		return runFakeAgyModels(), true
+	}
+	return 0, false
+}
+
 func TestMain(m *testing.M) {
+	if code, ran := runFakeSubcommand(); ran {
+		os.Exit(code)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		runFakeAgyVersion()
 		os.Exit(0)
-	}
-	if len(os.Args) > 1 && os.Args[1] == modelsArg {
-		os.Exit(runFakeAgyModels())
-	}
-	if len(os.Args) > 1 && os.Args[1] == usageFlag {
-		os.Exit(runFakeAgyUsage())
 	}
 	if len(os.Args) > 1 && os.Args[1] == acpArg {
 		runFakeAgyACP()

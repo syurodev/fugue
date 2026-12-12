@@ -84,9 +84,9 @@ type loginCodeResult struct {
 // StartLogin runs the vendor CLI's own login command for the local principal
 // (F9.10b, VR-03). At most one login per vendor runs at a time; a second
 // StartLogin for the same vendor is a typed AlreadyExists. A vendor CLI with
-// no login command (agy, Q-112) answers a typed FailedPrecondition that
-// points the user at the CLI itself. The RPC returns at once; the progress
-// streams on the `login` topic and the login outlives the RPC.
+// no login command answers a typed FailedPrecondition that points the user at
+// the CLI itself. The RPC returns at once; the progress streams on the `login`
+// topic and the login outlives the RPC.
 func (s *AccountsService) StartLogin(ctx context.Context, principal, vendorName string) (LoginView, error) {
 	if !IsLocalPrincipal(principal) {
 		return LoginView{}, errcode.New(errcode.PermissionDenied, "only local principals may use accounts")

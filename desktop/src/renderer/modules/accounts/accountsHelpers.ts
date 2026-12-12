@@ -274,7 +274,10 @@ export function formatWindowTooltip(resetsAt: string, quotaGate: number, nowMs: 
   return resetPart;
 }
 
+/** The muted note of an account with no quota windows; "" when there is nothing honest to say (the card shows no quota line). */
 export function emptyQuotaMessage(account: AccountVM): string {
+  // A signed-out Antigravity account has no quota to report yet: it appears with the next check after sign-in.
+  if (account.vendor === "agy" && account.quotaKnown && normalizeAccountState(account.state) === ACCOUNT_STATE_NEEDS_LOGIN) return "";
   if (!account.quotaKnown) return `Quota usage isn't reported by ${vendorDisplayName(account.vendor)}.`;
   // Antigravity states its quota when the host checks the account, and not for an API-key login:
   // an empty list is not "no usage yet", it is an account with no quota to show.
@@ -289,8 +292,9 @@ export function extraAccountsNote(account: AccountVM): string {
   return `${name} keeps one sign-in for this machine, so Fugue uses the account ${name} is signed in to and ignores extra accounts in your config.`;
 }
 
+// Vendors whose CLI login takes a pasted code on stdin (the host's AcceptsCode): claude and agy.
 export function vendorAcceptsCode(vendor: string): boolean {
-  return vendor === "claude";
+  return vendor === "claude" || vendor === "agy";
 }
 
 // Product names for the vendor ids the host reports; an id not listed here shows as sent.
@@ -301,7 +305,25 @@ export function vendorDisplayName(vendor: string): string {
 }
 
 export function loginCodeGuidance(vendor: string): string {
+  if (vendor === "agy") {
+    return "Open the Google sign-in link, sign in, then paste the code, or the full address of the page you land on, here.";
+  }
   return `Finish in the browser window ${vendorDisplayName(vendor)} opened; if the page shows a code, paste it here.`;
+}
+
+/**
+ * Antigravity keeps its sign-in in the operating system's keyring, so a sign-in here is the whole computer's
+ * Antigravity sign-in, not one kept apart per Fugue account (FUG-130). Empty for the other vendors.
+ */
+export function loginScopeNote(vendor: string): string {
+  if (vendor === "agy") return "Antigravity keeps its sign-in in your system keyring: this signs in the whole computer, not one Fugue account.";
+  return "";
+}
+
+/** Label of the explicit-click sign-in link button. */
+export function loginLinkLabel(vendor: string): string {
+  if (vendor === "agy") return "Open Google sign-in page";
+  return vendorAcceptsCode(vendor) ? LOGIN_FALLBACK_URL_LABEL : "Open sign-in page";
 }
 
 export function loginCodeSentLabel(vendor: string): string {
@@ -381,7 +403,7 @@ export function loginStatePresentation(vendor: string, login: LoginEntryVM): Log
         badgeText: "Failed",
         badgeVariant: "status",
         badgeStatus: "danger",
-        summary: login.errorMessage || (vendorAcceptsCode(vendor) ? "Claude did not accept the login." : "CLI login failed."),
+        summary: login.errorMessage || (vendorAcceptsCode(vendor) ? `${vendorDisplayName(vendor)} did not accept the login.` : "CLI login failed."),
       };
     default:
       return {
@@ -395,10 +417,12 @@ export function loginStatePresentation(vendor: string, login: LoginEntryVM): Log
 function runningLoginHint(vendor: string): string {
   if (vendor === "codex") return "Codex device flow (--device-auth, 15m timeout). One login per vendor.";
   if (vendor === "claude") return "Claude browser login (15m timeout). One login per vendor.";
+  if (vendor === "agy") return "Antigravity Google sign-in (15m timeout). One login per vendor.";
   return "CLI login in progress (15m timeout). One login per vendor.";
 }
 
 export function terminalLoginCommand(vendor: string): string {
   if (vendor === "claude") return "claude auth login";
+  if (vendor === "agy") return "agy acp --login";
   return `${vendor} login`;
 }
