@@ -277,24 +277,30 @@ func (im *importer) followInclude(ctx context.Context, file, line, depth int, pa
 			report(ReasonIncludePatternDepth)
 			continue
 		}
-		bfs := &budgetFS{stopped: func() bool { return ctx.Err() != nil }, inner: im.root.FS(), ops: &im.globOps}
-		matches, err := fs.Glob(bfs, rel)
-		switch {
-		case bfs.exceeded:
-			report(ReasonIncludeMatchLimit)
-		case err != nil:
-			report(ReasonUnreadable)
-		case len(matches) == 0 && im.linksOut(rel):
-			report(ReasonIncludeNoMatch)
-		case im.matches+len(matches) > MaxIncludeMatches:
-			im.matches = MaxIncludeMatches
-			report(ReasonIncludeMatchLimit)
-		default:
-			im.matches += len(matches)
-			sort.Strings(matches)
-			for _, m := range matches {
-				im.includeOne(ctx, file, line, depth, m)
-			}
+		im.globPattern(ctx, file, line, depth, rel)
+	}
+}
+
+// globPattern expands one in-bounds pattern under the shared budget and reads
+// what it matches.
+func (im *importer) globPattern(ctx context.Context, file, line, depth int, rel string) {
+	bfs := &budgetFS{stopped: func() bool { return ctx.Err() != nil }, inner: im.root.FS(), ops: &im.globOps}
+	matches, err := fs.Glob(bfs, rel)
+	switch {
+	case bfs.exceeded:
+		im.report(file, line, ReasonIncludeMatchLimit)
+	case err != nil:
+		im.report(file, line, ReasonUnreadable)
+	case len(matches) == 0 && im.linksOut(rel):
+		im.report(file, line, ReasonIncludeNoMatch)
+	case im.matches+len(matches) > MaxIncludeMatches:
+		im.matches = MaxIncludeMatches
+		im.report(file, line, ReasonIncludeMatchLimit)
+	default:
+		im.matches += len(matches)
+		sort.Strings(matches)
+		for _, m := range matches {
+			im.includeOne(ctx, file, line, depth, m)
 		}
 	}
 }
