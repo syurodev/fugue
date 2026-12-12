@@ -105,6 +105,10 @@ const (
 	LangNoServer                Code = "lang.no_server"
 	LangTimeout                 Code = "lang.timeout"
 	LangServerFailed            Code = "lang.server_failed"
+	SSHNotFound                 Code = "ssh.not_found"
+	SSHNameTaken                Code = "ssh.name_taken"
+	SSHInvalidConfig            Code = "ssh.invalid_config"
+	SSHImportInvalid            Code = "ssh.import_invalid"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -223,6 +227,10 @@ func serviceRegistry() []Entry {
 		{WorkitemsInvalidKey, true, "the work item key or prefix is malformed"},
 		{WorkitemsRootNotInWorkspace, true, "the requested root does not belong to the work item's workspace"},
 		{WorkitemsConfigInvalid, true, "the workitems configuration is invalid"},
+		{SSHNotFound, true, "the SSH configuration does not exist in the caller's scope"},
+		{SSHNameTaken, true, "another SSH configuration in the same scope already uses this name"},
+		{SSHInvalidConfig, true, "an SSH configuration value or its ProxyJump is invalid"},
+		{SSHImportInvalid, true, "the ~/.ssh/config file cannot be imported; the message gives a line number and a reason code"},
 		{LangConsentRequired, true, "the workspace has not allowed language servers to run"},
 		{LangNoServer, true, "no language server is installed for the file's language"},
 		{LangTimeout, true, "the language server did not answer within 5 seconds"},

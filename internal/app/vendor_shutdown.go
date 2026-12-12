@@ -23,6 +23,9 @@ type vendorShutdown struct {
 func (hp *HostProcess) wireVendorShutdown(base context.Context, sd vendorShutdown) {
 	hp.stopVendor = func() error {
 		sd.vaultSvc.Close()
+		if hp.rt.sshService != nil {
+			hp.rt.sshService.Close()
+		}
 		if sd.unregisterVaultGuard != nil {
 			sd.unregisterVaultGuard()
 		}

@@ -97,6 +97,10 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `workitems.invalid_key` | The work item key or prefix is malformed. |
 | `workitems.root_not_in_workspace` | The requested root does not belong to the work item's workspace. |
 | `workitems.config_invalid` | The workitems configuration is invalid. |
+| `ssh.not_found` | The SSH configuration does not exist in the caller's scope. |
+| `ssh.name_taken` | Another SSH configuration in the same scope already uses this name. |
+| `ssh.invalid_config` | An SSH configuration value or its ProxyJump is invalid. |
+| `ssh.import_invalid` | The `~/.ssh/config` file cannot be imported; the message gives a line number and a reason code. |
 | `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |
 | `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
 | `lang.timeout` | The language server did not answer within 5 seconds. |

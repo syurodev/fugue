@@ -1,0 +1,165 @@
+syntax = "proto3";
+
+package fugue.ssh.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// SshAuth is how a configuration authenticates to the SSH server (SSH-02).
+enum SshAuth {
+  SSH_AUTH_UNSPECIFIED = 0;
+  SSH_AUTH_KEY_FILE = 1;
+  SSH_AUTH_AGENT = 2;
+  SSH_AUTH_PASSWORD = 3;
+}
+
+// SshSaveMode decides where a passphrase or password is kept (SSH-03).
+enum SshSaveMode {
+  SSH_SAVE_MODE_UNSPECIFIED = 0;
+  SSH_SAVE_MODE_FOREVER = 1;
+  SSH_SAVE_MODE_UNTIL_RESTART = 2;
+  SSH_SAVE_MODE_NEVER = 3;
+}
+
+// SshScopeKind selects whether a configuration is global or workspace-scoped.
+enum SshScopeKind {
+  SSH_SCOPE_KIND_UNSPECIFIED = 0;
+  SSH_SCOPE_KIND_GLOBAL = 1;
+  SSH_SCOPE_KIND_WORKSPACE = 2;
+}
+
+// SshConfig is one reusable SSH configuration (ssh.mdx §3). It never carries a
+// passphrase, a password or key file content: has_secret is the only thing a
+// response says about a secret. While the vault is locked List returns only
+// id, name, scope_kind and workspace_id.
+message SshConfig {
+  string id = 1;
+  string name = 2;
+  string host = 3;
+  uint32 port = 4;
+  string user = 5;
+  SshAuth auth = 6;
+  string key_path = 7;
+  SshSaveMode save_mode = 8;
+  string proxy_jump_id = 9;
+  repeated string trusted_host_keys = 10;
+  SshScopeKind scope_kind = 11;
+  string workspace_id = 12;
+  bool has_secret = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+}
+
+message ListRequest {
+  // workspace_id selects the workspace whose configurations are listed next
+  // to the global ones. Empty lists global configurations only.
+  string workspace_id = 1;
+}
+
+message ListResponse {
+  repeated SshConfig configs = 1;
+  // details_withheld is true while the vault is locked: only id, name and
+  // scope are filled.
+  bool details_withheld = 2;
+}
+
+message GetRequest {
+  string id = 1;
+  // workspace_id is the caller's workspace; a workspace configuration of a
+  // different workspace is reported as not found.
+  string workspace_id = 2;
+}
+
+message GetResponse {
+  SshConfig config = 1;
+}
+
+message SaveRequest {
+  // config.id empty creates a configuration; otherwise it updates one.
+  // Scope cannot change after creation. created_at, updated_at, has_secret and
+  // trusted_host_keys are ignored: the host owns them.
+  SshConfig config = 1;
+  // secret is the optional key passphrase or SSH password. Write-only: it is
+  // handled by save_mode and never returned.
+  bytes secret = 2;
+  // clear_secret removes a stored secret without changing save_mode.
+  bool clear_secret = 3;
+}
+
+message SaveResponse {
+  SshConfig config = 1;
+}
+
+message DeleteRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // confirm deletes even when the configuration has users. Without it a
+  // configuration with users is kept and the users are returned.
+  bool confirm = 3;
+}
+
+// SshConfigUser is a thing that uses a configuration, for example another
+// configuration that names it as its jump.
+message SshConfigUser {
+  string kind = 1;
+  string id = 2;
+  string name = 3;
+}
+
+message DeleteResponse {
+  bool deleted = 1;
+  repeated SshConfigUser users = 2;
+}
+
+message DuplicateRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // name is optional; empty derives a free "<name> (copy)" name.
+  string name = 3;
+}
+
+message DuplicateResponse {
+  // config is the copy. It never has a secret (has_secret is false) and
+  // carries no trusted host keys.
+  SshConfig config = 1;
+}
+
+// SshImportCandidate is one host read from ~/.ssh/config. Nothing is saved
+// until the user saves a candidate through Save.
+message SshImportCandidate {
+  string alias = 1;
+  string host = 2;
+  uint32 port = 3;
+  string user = 4;
+  string key_path = 5;
+  // proxy_jump is the first hop of ProxyJump as written; the client matches
+  // it against other candidates.
+  string proxy_jump = 6;
+}
+
+// SshImportIssue says that part of the file was skipped. It carries a line
+// number and a reason code, never file content.
+message SshImportIssue {
+  // file is 0 for ~/.ssh/config and 1 and up for included files.
+  uint32 file = 1;
+  uint32 line = 2;
+  string reason = 3;
+}
+
+message ImportCandidatesRequest {}
+
+message ImportCandidatesResponse {
+  repeated SshImportCandidate candidates = 1;
+  repeated SshImportIssue issues = 2;
+}
+
+// SshConfigService manages reusable SSH configurations (ssh.mdx §8). Only the
+// local principal with client kind app may call it. Test, TrustHostKey and
+// ProvideSecret arrive with the tunnel manager.
+service SshConfigService {
+  rpc List(ListRequest) returns (ListResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc Save(SaveRequest) returns (SaveResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  rpc Duplicate(DuplicateRequest) returns (DuplicateResponse);
+  rpc ImportCandidates(ImportCandidatesRequest) returns (ImportCandidatesResponse);
+}
