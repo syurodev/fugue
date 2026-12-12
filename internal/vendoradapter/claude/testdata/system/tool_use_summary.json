@@ -1,0 +1,1 @@
+{"type":"tool_use_summary","summary":"Read /work/repo/secret.txt and ran the tests","preceding_tool_use_ids":["toolu_01","toolu_02"],"uuid":"summary-1","session_id":"s"}

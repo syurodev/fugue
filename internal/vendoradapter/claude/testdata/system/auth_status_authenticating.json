@@ -1,0 +1,1 @@
+{"type":"auth_status","isAuthenticating":true,"output":["Open https://example.com/oauth?code=abc-secret to sign in"],"uuid":"auth-1","session_id":"s"}

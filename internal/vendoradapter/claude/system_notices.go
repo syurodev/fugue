@@ -55,7 +55,7 @@ func (n *Normalizer) mappedSystem(line []byte, env *envelope) (Observation, bool
 		return n.normalizeRefusalFallback(line, env), true
 	case "model_refusal_no_fallback":
 		return n.systemNotice(env, noticeLevelWarn, noticeCodeRefusalNoFallback,
-			"Claude declined the request and no fallback model was available"), true
+			"Claude declined the request and no fallback model was available. Rephrase the request or switch to another model."), true
 	case "plugin_install":
 		return n.normalizePluginInstall(line, env), true
 	case "session_writes_lost":

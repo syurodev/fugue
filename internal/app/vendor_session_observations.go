@@ -195,18 +195,16 @@ func storedFailureCode(outcome vendor.Outcome, class vendor.FailureClass) string
 	return failure
 }
 
-// observeAccount feeds the session's quota windows and classified failure to
-// the vendor's account (orchestration §8). It runs before anything is stored,
-// so a storage failure never loses a quota signal.
+// observeAccount feeds the session's quota, failure and sign-in signals to the
+// vendor's account (orchestration §8). It runs before anything is stored, so a
+// storage failure never loses one.
 func (a *vendorSessionActor) observeAccount(observation *vendor.Observation) {
 	accounts := a.manager.deps.Accounts
 	if accounts == nil {
 		return
 	}
 	accounts.ObserveAccountQuota(a.info.Vendor, a.info.AccountID, observation.Quota)
-	if observation.TurnEnd != nil {
-		accounts.ObserveAccountFailure(a.info.Vendor, a.info.AccountID, observation.TurnEnd.Failure)
-	}
+	accounts.ObserveAccountFailure(a.info.Vendor, a.info.AccountID, observation.AccountFailure())
 }
 
 func turnOutcome(observed string) (vendor.Outcome, vendor.Fact, string) {

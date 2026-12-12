@@ -52,6 +52,29 @@ func runActorFeedsQuotaAndFailedAuthToTheVendorAccount(t *testing.T, v *vault.Se
 	mustCloseActorSessions(t, manager)
 }
 
+// TestActorFeedsAVendorReportedLoginFailureToTheAccount is the FUG-189 evidence:
+// an auth_status frame the vendor sent with an error reaches the observation as
+// AuthFailed, and the actor marks the account as needing login without a
+// failed turn.
+func TestActorFeedsAVendorReportedLoginFailureToTheAccount(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	accounts := claudeOnlyAccounts(f)
+	session := newActorTestSession()
+	manager := mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{
+		Store: f.store, Transcripts: f.service, Adapter: actorTestAdapter{session: session}, Vault: f.vault,
+		Clock: f.clock, IDs: ids.NewSequence("actor-auth-"), Accounts: accounts,
+	})
+	mustStartActorSession(t, manager)
+	accounts.ObserveLogin(testVendorName, vendor.LoginActive)
+	if got := accounts.Snapshot()[0].State; got == vendor.AccountNeedsLogin {
+		t.Fatalf("account state before the frame = %q", got)
+	}
+	session.observations <- claude.Observation{AuthFailed: true}
+	awaitActor(t, func() bool { return accounts.Snapshot()[0].State == vendor.AccountNeedsLogin })
+	mustCloseActorSessions(t, manager)
+}
+
 func TestStoredFailureCodeKeepsOnlyAccountRelevantClasses(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

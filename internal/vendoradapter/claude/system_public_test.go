@@ -49,7 +49,7 @@ func TestPublicSystemFramesBecomeAFixedNotice(t *testing.T) {
 		{"mirror_error", noticeCodeMirrorError, noticeLevelWarn, "Claude could not mirror the session transcript to its store"},
 		{"model_refusal_fallback", noticeCodeRefusalFallback, noticeLevelWarn, "model-a declined the request; retried on model-b"},
 		{"model_refusal_fallback_local", noticeCodeRefusalFallback, noticeLevelWarn, "Claude declined the request and retried on a fallback model (this response only)"},
-		{"model_refusal_no_fallback", noticeCodeRefusalNoFallback, noticeLevelWarn, "Claude declined the request and no fallback model was available"},
+		{"model_refusal_no_fallback", noticeCodeRefusalNoFallback, noticeLevelWarn, "Claude declined the request and no fallback model was available. Rephrase the request or switch to another model."},
 		{"plugin_install_failed", noticeCodePluginInstall, noticeLevelWarn, "A Claude plugin failed to install"},
 		{"session_writes_lost", noticeCodeWritesLost, noticeLevelWarn, "Claude could not save the session transcript and its settings: the disk is full"},
 	}
