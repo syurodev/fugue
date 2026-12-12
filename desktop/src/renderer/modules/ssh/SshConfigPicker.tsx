@@ -6,7 +6,7 @@
 import { Check, Copy, Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { IconButton, Select, Tooltip } from "../../../kit";
-import { endpointOf, sshFailureText, useSshConfigs } from "../../data";
+import { endpointOf, sshFailureText, useSshConfigs, visibleText } from "../../data";
 import { useOptionalSlotActions } from "../../slot";
 
 export interface SshConfigPickerProps {
@@ -63,11 +63,12 @@ export function SshConfigPicker({ value, onChange, workspaceId, label = "SSH con
           <Select
             label={label}
             block
+            alignItemWithTrigger={false}
             value={value === "" ? NONE : value}
             onValueChange={(next) => onChange(next === NONE || next === null ? "" : next)}
             options={[
               { value: NONE, label: "None" },
-              ...configs.map((c) => ({ value: c.id, label: withheld ? c.name : `${c.name} · ${endpointOf(c)}` })),
+              ...configs.map((c) => ({ value: c.id, label: visibleText(c.name), detail: withheld ? undefined : visibleText(endpointOf(c)) })),
               ...(stale ? [{ value, label: "Unavailable configuration" }] : []),
             ]}
             placeholder={list.isLoading ? "Loading…" : "None"}

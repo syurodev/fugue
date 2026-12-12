@@ -3,8 +3,8 @@
 // files. A passphrase or password is write-only and cleared after a save.
 
 import { ChevronLeft, Copy, FileInput, Plus, Server, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { Banner, Button, cn, IconButton, ScrollArea, SlotContainer, Tooltip } from "../../../kit";
+import { useEffect, useId, useState } from "react";
+import { Banner, Button, cn, Dialog, IconButton, ScrollArea, SlotContainer, Tooltip } from "../../../kit";
 import {
   classifySshError,
   draftFromCandidate,
@@ -59,9 +59,11 @@ interface EditorProps {
   readonly onDuplicated: (config: SshConfigVM) => void;
   readonly onDeleted: () => void;
   readonly onBack: () => void;
+  /** Whether the form holds changes the user has not saved: the slot asks before it leaves them behind. */
+  readonly onUnsavedChange: (unsaved: boolean) => void;
 }
 
-function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld, onSaved, onDuplicated, onDeleted, onBack }: EditorProps) {
+function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld, onSaved, onDuplicated, onDeleted, onBack, onUnsavedChange }: EditorProps) {
   const [draft, setDraft] = useState<SshDraft>(seed);
   const [showErrors, setShowErrors] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -70,12 +72,19 @@ function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld,
   const save = useSshCall((actions, input: Parameters<typeof actions.save>[0]) => actions.save(input));
   const duplicate = useSshCall((actions, config: SshConfigVM) => actions.duplicate(config.id, workspaceId));
   const controls = useSshTest(saved, workspaceId);
+  const formId = useId();
 
   const errors: SshDraftErrors = {
     ...validateSshDraft(draft),
     ...(nameTaken !== null && nameTaken === draft.name ? { name: "Another configuration in this scope already uses that name." } : {}),
   };
   const dirty = isDirty(draft, saved);
+  // A new form counts as changed once it differs from what it started with (an import fills it before the user touches it).
+  const unsaved = saved ? dirty : JSON.stringify(draft) !== JSON.stringify(seed);
+  useEffect(() => {
+    onUnsavedChange(unsaved);
+    return () => onUnsavedChange(false);
+  }, [unsaved, onUnsavedChange]);
   const busy = save.isPending || duplicate.isPending;
 
   const submit = async () => {
@@ -161,7 +170,7 @@ function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld,
               <span aria-hidden className="mx-xs h-[var(--control-xs)] w-px bg-border-subtle" />
             </>
           ) : null}
-          <Button size="sm" variant="primary" busy={save.isPending} disabled={withheld || (saved !== undefined && !dirty)} onClick={() => void submit()}>
+          <Button size="sm" variant="primary" type="submit" form={formId} busy={save.isPending} disabled={withheld || (saved !== undefined && !dirty)}>
             Save
           </Button>
         </div>
@@ -180,8 +189,9 @@ function SshEditor({ seed, saved, configs, workspaceId, workspaceName, withheld,
             workspaceName={workspaceName}
             pickKeyFile={pickKeyFileBridge()}
             onSubmit={() => void submit()}
+            formId={formId}
           />
-          <SshTestPanel config={saved} dirty={dirty} disabled={withheld || busy} controls={controls} />
+          <SshTestPanel config={saved} configs={configs} dirty={dirty} disabled={withheld || busy} controls={controls} />
         </div>
       </ScrollArea>
       {deleting && saved ? (
@@ -212,17 +222,22 @@ function SshView({ pane }: SlotProps) {
   // Narrow slots: true while the editor is the pane showing.
   const [editorOpen, setEditorOpen] = useState(false);
   const [nonce, setNonce] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
+  // What the user asked for while the form held unsaved changes; it runs once they agree to leave them.
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const leaving = (action: () => void) => (unsaved ? setPending(() => action) : action());
 
   const selectedConfig = selection?.kind === "config" ? configs.find((c) => c.id === selection.id) : undefined;
   // With nothing chosen the first configuration is open, so the screen is never a list beside a blank pane.
   const current: SshConfigVM | undefined = selection?.kind === "new" ? undefined : (selectedConfig ?? configs[0]);
   const creating = selection?.kind === "new";
 
-  const startNew = (seed?: SshDraft) => {
-    setNonce((n) => n + 1);
-    setSelection({ kind: "new", seed: seed ?? emptySshDraft(workspaceId), nonce: nonce + 1 });
-    setEditorOpen(true);
-  };
+  const startNew = (seed?: SshDraft) =>
+    leaving(() => {
+      setNonce((n) => n + 1);
+      setSelection({ kind: "new", seed: seed ?? emptySshDraft(workspaceId), nonce: nonce + 1 });
+      setEditorOpen(true);
+    });
   const open = (config: SshConfigVM) => {
     setSelection({ kind: "config", id: config.id });
     setEditorOpen(true);
@@ -250,7 +265,8 @@ function SshView({ pane }: SlotProps) {
   );
 
   const seed: SshDraft | null = creating && selection?.kind === "new" ? selection.seed : current ? draftFromConfig(current) : null;
-  const editorKey = creating && selection?.kind === "new" ? `new-${selection.nonce}` : (current?.id ?? "none");
+  // Locked, the host sends names only and the form is blank: the editor starts over when the vault unlocks, so it shows the real details.
+  const editorKey = `${creating && selection?.kind === "new" ? `new-${selection.nonce}` : (current?.id ?? "none")}:${withheld ? "locked" : "open"}`;
 
   return (
     <>
@@ -258,6 +274,8 @@ function SshView({ pane }: SlotProps) {
         chrome={chrome}
         headerExtras={headerExtras}
         layout="flush"
+        // The panes scroll themselves (the list, and the form under its Save bar); the slot body must not scroll them away together.
+        scroll="virtual"
         loading={list.isLoading}
         error={list.error ? sshFailureText(list.error) : null}
         onRetry={list.refetch}
@@ -290,10 +308,12 @@ function SshView({ pane }: SlotProps) {
             detailsWithheld={withheld}
             selectedId={current?.id}
             creating={creating}
-            onSelect={(id) => {
-              setSelection({ kind: "config", id });
-              setEditorOpen(true);
-            }}
+            onSelect={(id) =>
+              leaving(() => {
+                setSelection({ kind: "config", id });
+                setEditorOpen(true);
+              })
+            }
             onNew={() => startNew()}
             className={cn("w-full border-border-subtle @[640px]:w-[260px] @[640px]:shrink-0 @[640px]:border-e", editorOpen ? "hidden @[640px]:flex" : "flex")}
           />
@@ -314,6 +334,7 @@ function SshView({ pane }: SlotProps) {
                   setEditorOpen(false);
                 }}
                 onBack={() => setEditorOpen(false)}
+                onUnsavedChange={setUnsaved}
               />
             ) : (
               <p className="m-0 flex flex-1 items-center justify-center p-xl text-small text-fg-muted">Select a configuration, or create one.</p>
@@ -322,6 +343,26 @@ function SshView({ pane }: SlotProps) {
         </div>
       </SlotContainer>
       {importing ? <SshImportDialog onPick={imported} onClose={() => setImporting(false)} /> : null}
+      {pending ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPending(null);
+          }}
+          variant="confirm"
+          title="Discard your changes?"
+          description="This configuration has changes that are not saved. Leaving it throws them away."
+          primaryLabel="Discard changes"
+          cancelLabel="Keep editing"
+          onPrimary={() => {
+            const go = pending;
+            setPending(null);
+            setUnsaved(false);
+            go();
+          }}
+          onCancel={() => setPending(null)}
+        />
+      ) : null}
     </>
   );
 }

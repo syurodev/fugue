@@ -30,6 +30,19 @@ describe("visibleText (FUG-287)", () => {
     expect(shown.length).toBeLessThan(VISIBLE_TEXT_MAX + 20);
   });
 
+  it("makes the soft hyphen, tag characters and other format characters visible", () => {
+    expect(visibleText(`a${cp(0x00ad)}b`)).toBe("a<U+00AD>b");
+    expect(visibleText(`a${cp(0xe0041)}b`)).toBe("a<U+E0041>b");
+    expect(visibleText(`a${cp(0x2062)}b`)).toBe("a<U+2062>b");
+  });
+
+  it("cuts by code point: a surrogate pair is never split", () => {
+    const emoji = cp(0x1f510);
+    const shown = visibleText(emoji.repeat(5), 3);
+    expect(shown).toBe(`${emoji.repeat(3)}\u2026`);
+    expect(hasHiddenCharacters(shown)).toBe(false);
+  });
+
   it("reports whether a value carried a hidden character, repeatedly", () => {
     expect(hasHiddenCharacters("plain")).toBe(false);
     expect(hasHiddenCharacters(`a${cp(0x202e)}b`)).toBe(true);

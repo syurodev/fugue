@@ -2,20 +2,27 @@ import { describe, expect, it } from "vitest";
 import {
   applyStep,
   canTrust,
+  diffRuns,
   draftFromCandidate,
   draftFromConfig,
   emptySshDraft,
   endpointOf,
+  expectedSteps,
   hasErrors,
+  hostError,
   isDirty,
   jumpChoices,
+  keyPathError,
   matchProxyJump,
-  needsProvidedSecret,
+  nameError,
   outcomeOf,
   parsePort,
   secretFieldOf,
+  secretNotice,
+  secretRequests,
   secretToSend,
   settleSteps,
+  trustTargetId,
   validateSshDraft,
   withAuth,
   withSaveMode,
@@ -259,11 +266,12 @@ describe("what a finished test asks (ssh.mdx §5)", () => {
 
   it("prompts for a secret only for save mode Never: the host consumes it on each attempt, so it is asked again", () => {
     const o = outcomeOf(failed({ step: "auth", errorCode: "ssh.passphrase_required" }));
-    expect(needsProvidedSecret(o, "never")).toBe(true);
-    expect(needsProvidedSecret(o, "forever")).toBe(false);
-    expect(needsProvidedSecret(o, "until_restart")).toBe(false);
+    const never = config({ saveMode: "never" });
+    expect(secretRequests(o, never, [never])).toEqual([expect.objectContaining({ configId: "cfg-1", hop: "target", required: true })]);
+    expect(secretRequests(o, config({ saveMode: "forever" }), [])).toBeNull();
+    expect(secretRequests(o, config({ saveMode: "until_restart" }), [])).toBeNull();
     // The same outcome after a second attempt asks again: nothing is remembered between attempts.
-    expect(needsProvidedSecret(outcomeOf(failed({ step: "auth", errorCode: "ssh.passphrase_required" })), "never")).toBe(true);
+    expect(secretRequests(outcomeOf(failed({ step: "auth", errorCode: "ssh.passphrase_required" })), never, [never])).not.toBeNull();
   });
 
   it("keeps any other failure as a step and a code", () => {
@@ -273,5 +281,158 @@ describe("what a finished test asks (ssh.mdx §5)", () => {
       hop: "target",
       code: "ssh.connect_failed",
     });
+  });
+});
+
+describe("secrets on a jump chain", () => {
+  const jump = config({ id: "jump-1", name: "Bastion", auth: "password", saveMode: "never" });
+  const target = config({ id: "cfg-1", auth: "password", saveMode: "never", proxyJumpId: "jump-1" });
+  const need = (hop: "jump" | "target") => outcomeOf(failed({ step: "auth", hop, errorCode: "ssh.password_required" }));
+
+  it("asks for the failing hop's secret by that hop's configuration, and labels it", () => {
+    const [first] = secretRequests(need("jump"), target, [target, jump]) ?? [];
+    expect(first).toMatchObject({ configId: "jump-1", hop: "jump", required: true, label: "Jump host password" });
+  });
+
+  it("labels a jump host's key passphrase", () => {
+    const keyJump = config({ id: "jump-1", auth: "key_file", saveMode: "never" });
+    const o = outcomeOf(failed({ step: "auth", hop: "jump", errorCode: "ssh.passphrase_required" }));
+    expect(secretRequests(o, target, [target, keyJump])?.[0]?.label).toBe("Jump host passphrase");
+  });
+
+  it("collects both secrets when both configurations ask each time, so the first is not consumed for nothing", () => {
+    const requests = secretRequests(need("jump"), target, [target, jump]);
+    expect(requests?.map((r) => [r.configId, r.required])).toEqual([
+      ["jump-1", true],
+      ["cfg-1", false],
+    ]);
+    // Reported on the target: the target's first, the jump's second and optional.
+    expect(secretRequests(need("target"), target, [target, jump])?.map((r) => [r.configId, r.required])).toEqual([
+      ["cfg-1", true],
+      ["jump-1", false],
+    ]);
+  });
+
+  it("asks only for the failing hop when the other one stores its secret or uses ssh-agent", () => {
+    expect(secretRequests(need("jump"), target, [target, { ...jump, saveMode: "forever" }])).toBeNull();
+    expect(secretRequests(need("jump"), target, [target, { ...jump, saveMode: "never" }])?.length).toBe(2);
+    const agentTarget = { ...target, auth: "agent" as const };
+    expect(secretRequests(need("jump"), agentTarget, [agentTarget, jump])?.map((r) => r.configId)).toEqual(["jump-1"]);
+  });
+
+  it("decides by the failing hop's save mode, not the tested configuration's", () => {
+    const storedJump = { ...jump, saveMode: "forever" as const };
+    expect(secretRequests(need("jump"), target, [target, storedJump])).toBeNull();
+    const storedTarget = { ...target, saveMode: "forever" as const };
+    expect(secretRequests(need("jump"), storedTarget, [storedTarget, jump])?.map((r) => r.configId)).toEqual(["jump-1"]);
+  });
+
+  it("trusts a jump host's key for the jump configuration", () => {
+    expect(trustTargetId(target, "jump")).toBe("jump-1");
+    expect(trustTargetId(target, "target")).toBe("cfg-1");
+    expect(trustTargetId(config(), "jump")).toBe("cfg-1");
+  });
+
+  it("builds the checklist from the jump: the jump hop's steps first, and no lookup for the target behind it", () => {
+    expect(expectedSteps(false).map((e) => `${e.hop}:${e.step}`)).toEqual([
+      "target:dns",
+      "target:tcp",
+      "target:handshake",
+      "target:host_key",
+      "target:auth",
+      "target:channel",
+    ]);
+    expect(expectedSteps(true).map((e) => `${e.hop}:${e.step}`)).toEqual([
+      "jump:dns",
+      "jump:tcp",
+      "jump:handshake",
+      "jump:host_key",
+      "jump:auth",
+      "target:jump",
+      "target:handshake",
+      "target:host_key",
+      "target:auth",
+      "target:channel",
+    ]);
+  });
+});
+
+describe("a stored secret never moves to another kind or mode by itself", () => {
+  const saved = config({ auth: "key_file", saveMode: "forever", hasSecret: true });
+
+  it("marks the stored secret for removal when the authentication switches between a key and a password", () => {
+    const toPassword = withAuth(draftFromConfig(saved), "password");
+    expect(toPassword).toMatchObject({ clearSecret: true, clearReason: "auth", secret: "" });
+    expect(secretNotice(toPassword)).toBe("The stored secret is removed when you save.");
+    const passwordSaved = config({ auth: "password", hasSecret: true });
+    expect(withAuth(draftFromConfig(passwordSaved), "key_file")).toMatchObject({ clearSecret: true, clearReason: "auth" });
+  });
+
+  it("leaves a configuration without a stored secret alone", () => {
+    expect(withAuth(draftFromConfig(config({ hasSecret: false })), "password").clearSecret).toBe(false);
+  });
+
+  it("lifts the removal when the user switches back to the saved authentication", () => {
+    const there = withAuth(draftFromConfig(saved), "password");
+    expect(withAuth(there, "key_file")).toMatchObject({ clearSecret: false, clearReason: "" });
+  });
+
+  it("marks it for removal when the save mode changes, and says to type it again", () => {
+    const next = withSaveMode(draftFromConfig(saved), "until_restart");
+    expect(next).toMatchObject({ clearSecret: true, clearReason: "mode" });
+    expect(secretNotice(next)).toBe("Type the secret again, or it is removed when you save.");
+    // Never keeps nothing: there is nothing to type again.
+    expect(secretNotice(withSaveMode(draftFromConfig(saved), "never"))).toBe("The stored secret is removed when you save.");
+    expect(withSaveMode(next, "forever")).toMatchObject({ clearSecret: false, clearReason: "" });
+  });
+
+  it("has no notice once the user typed a new secret", () => {
+    expect(secretNotice({ ...withSaveMode(draftFromConfig(saved), "until_restart"), clearSecret: false, clearReason: "", secret: "x" })).toBeNull();
+  });
+});
+
+describe("validation as the host does it (validate.go)", () => {
+  it("refuses a name with a format or non-printable character, and an odd space", () => {
+    expect(nameError("a\u200bb")).toBeDefined();
+    expect(nameError("a\u202eb")).toBeDefined();
+    expect(nameError("a\u00a0b")).toBeDefined();
+    expect(nameError("a\ue000b")).toBeDefined();
+    expect(nameError("Prod bastion")).toBeUndefined();
+  });
+
+  it("refuses a key path with a format character", () => {
+    expect(keyPathError("~/.ssh/id\u202e", false)).toBeDefined();
+    expect(keyPathError("~/.ssh/id_ed25519", false)).toBeUndefined();
+  });
+
+  it("allows a colon in a host only for an IPv6 address", () => {
+    expect(hostError("::1")).toBeUndefined();
+    expect(hostError("2001:db8::1")).toBeUndefined();
+    expect(hostError("host:22")).toBeDefined();
+    expect(hostError("1.2.3.4:22")).toBeDefined();
+    expect(hostError("a:b")).toBeDefined();
+  });
+
+  it("accepts a Windows drive path only on Windows", () => {
+    expect(keyPathError("C:\\Users\\me\\id_rsa", false)).toBeDefined();
+    expect(keyPathError("C:\\Users\\me\\id_rsa", true)).toBeUndefined();
+    expect(keyPathError("C:/Users/me/id_rsa", false)).toBeDefined();
+  });
+});
+
+describe("fingerprint differences", () => {
+  it("marks the characters that differ at the same position", () => {
+    expect(diffRuns("SHA256:abcd", "SHA256:abXd")).toEqual([
+      { at: 0, text: "SHA256:ab", differs: false },
+      { at: 9, text: "c", differs: true },
+      { at: 10, text: "d", differs: false },
+    ]);
+  });
+
+  it("marks everything beyond the shorter one and joins back to the same text", () => {
+    const runs = diffRuns("abcdef", "abc");
+    expect(runs.map((r) => r.text).join("")).toBe("abcdef");
+    expect(runs[runs.length - 1]).toEqual({ at: 3, text: "def", differs: true });
+    expect(diffRuns("same", "same")).toEqual([{ at: 0, text: "same", differs: false }]);
   });
 });

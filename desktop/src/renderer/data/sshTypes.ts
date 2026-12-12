@@ -93,7 +93,17 @@ export interface SshTestResultVM {
   readonly warnings: readonly string[];
 }
 
-export type SshFailureKind = "not_found" | "name_taken" | "invalid_config" | "vault_locked" | "unavailable" | "busy" | "failed";
+export type SshFailureKind =
+  | "not_found"
+  | "name_taken"
+  | "invalid_config"
+  | "import_invalid"
+  | "vault_locked"
+  | "unavailable"
+  | "canceled"
+  | "timeout"
+  | "busy"
+  | "failed";
 
 /** A failed SSH call. It carries a kind and the host's public code, never the host's free text. */
 export class SshFailure extends Error {
@@ -111,19 +121,34 @@ const PUBLIC_CODES: Readonly<Record<string, SshFailureKind>> = {
   "ssh.not_found": "not_found",
   "ssh.name_taken": "name_taken",
   "ssh.invalid_config": "invalid_config",
-  "vault.locked": "vault_locked",
+  "ssh.import_invalid": "import_invalid",
   "host.unavailable": "unavailable",
 };
 
+/**
+ * The host answers a locked vault with FailedPrecondition and no SSH-specific public code, so the Connect code is
+ * what tells it apart. The public codes above win when the host does set one.
+ */
 export function classifySshError(error: unknown): SshFailure {
   if (error instanceof SshFailure) return error;
   const failure = ConnectError.from(error);
   const code = publicCodeOf(failure);
   const kind = code === undefined ? undefined : PUBLIC_CODES[code];
   if (kind) return new SshFailure(kind, code);
-  if (failure.code === Code.NotFound) return new SshFailure("not_found", code);
-  if (failure.code === Code.Unavailable || failure.code === Code.DeadlineExceeded) return new SshFailure("unavailable", code);
-  return new SshFailure("failed", code);
+  switch (failure.code) {
+    case Code.NotFound:
+      return new SshFailure("not_found", code);
+    case Code.FailedPrecondition:
+      return new SshFailure("vault_locked", code);
+    case Code.Canceled:
+      return new SshFailure("canceled", code);
+    case Code.DeadlineExceeded:
+      return new SshFailure("timeout", code);
+    case Code.Unavailable:
+      return new SshFailure("unavailable", code);
+    default:
+      return new SshFailure("failed", code);
+  }
 }
 
 /** The text a view shows for a failure; the host's own message is never used. */
@@ -134,11 +159,17 @@ export function sshFailureText(failure: SshFailure): string {
     case "name_taken":
       return "Another configuration in this scope already uses that name.";
     case "invalid_config":
-      return "The host refused the configuration. Check the highlighted fields.";
+      return "The host did not accept these settings. Check the host, port, user, key file and jump host.";
+    case "import_invalid":
+      return "Fugue could not read ~/.ssh/config.";
     case "vault_locked":
       return "The vault is locked. Unlock it to manage SSH configurations.";
     case "unavailable":
       return "The host is unreachable.";
+    case "canceled":
+      return "The request was canceled.";
+    case "timeout":
+      return "The host did not answer in time.";
     case "busy":
       return "Another request is still running.";
     case "failed":

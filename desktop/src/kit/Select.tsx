@@ -9,6 +9,8 @@ export interface SelectOption {
   value: string;
   label: string;
   icon?: ReactNode;
+  /** A secondary line under the label in the list (not in the trigger), cut with an ellipsis. */
+  detail?: string;
   disabled?: boolean;
 }
 
@@ -23,6 +25,8 @@ export interface SelectProps {
   error?: string;
   disabled?: boolean;
   block?: boolean;
+  /** Open the list over the trigger, with the chosen item on it (the default), or below it. */
+  alignItemWithTrigger?: boolean;
   required?: boolean;
   name?: string;
   className?: string;
@@ -42,6 +46,7 @@ export function Select({
   error,
   disabled = false,
   block = false,
+  alignItemWithTrigger = true,
   required = false,
   name,
   className,
@@ -85,7 +90,7 @@ export function Select({
           </BaseSelect.Trigger>
 
           <BaseSelect.Portal>
-            <BaseSelect.Positioner sideOffset={6} align="start" className="z-popup outline-none">
+            <BaseSelect.Positioner sideOffset={6} align="start" alignItemWithTrigger={alignItemWithTrigger} className="z-popup outline-none">
               <BaseSelect.Popup
                 className={cn(
                   "min-w-[max(var(--anchor-width),var(--menu-min-w))] rounded-md border border-border-subtle bg-surface-raised p-xs shadow-float outline-none",
@@ -106,7 +111,14 @@ export function Select({
                     >
                       <span className="flex min-w-0 items-center gap-md">
                         {opt.icon ? <span className="inline-flex shrink-0 items-center text-icon-muted">{opt.icon}</span> : null}
-                        <BaseSelect.ItemText className="truncate">{opt.label}</BaseSelect.ItemText>
+                        {opt.detail ? (
+                          <span className="flex min-w-0 flex-col py-xs">
+                            <BaseSelect.ItemText className="truncate">{opt.label}</BaseSelect.ItemText>
+                            <span className="truncate text-small text-fg-muted">{opt.detail}</span>
+                          </span>
+                        ) : (
+                          <BaseSelect.ItemText className="truncate">{opt.label}</BaseSelect.ItemText>
+                        )}
                       </span>
                       <BaseSelect.ItemIndicator className="inline-flex shrink-0 items-center text-fg">
                         <Check className="size-[var(--icon-sm)]" strokeWidth={1.75} aria-hidden />

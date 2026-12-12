@@ -1,13 +1,15 @@
 // Which cached reads an SSH write makes stale. The host data layer wraps the SSH actions with this, so every list
 // re-reads after a write in whichever view made it: the screen and every picker. A refused write does too, since
-// the host may hold something newer than the cache.
+// the host may hold something newer than the cache. The write resolves only after the lists are fresh,
+// so a view that selects the result never sees a list that lacks it.
 
 import type { QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "./queryKeys";
 import type { SshActions } from "./sshActions";
 
-export function invalidateSsh(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.sshAll });
+/** Marks every SSH read stale and resolves once the reads that are on screen have been fetched again. */
+export function invalidateSsh(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: queryKeys.sshAll });
 }
 
 export function withSshInvalidation(actions: SshActions, queryClient: QueryClient): SshActions {
@@ -15,7 +17,8 @@ export function withSshInvalidation(actions: SshActions, queryClient: QueryClien
     try {
       return await call;
     } finally {
-      invalidateSsh(queryClient);
+      // Waited for: the view selects the saved or the next configuration as soon as this resolves, and it must find it in the list it holds.
+      await invalidateSsh(queryClient);
     }
   };
   return {

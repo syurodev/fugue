@@ -3,9 +3,12 @@
 // character is replaced by a visible `<U+XXXX>` marker, so a value cannot reorder what the user reads or hide
 // part of it.
 
-/** C0 and C1 controls, DEL, the bidi embeddings, overrides and isolates and marks, zero-width characters, the BOM and line or paragraph separators. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: finding control characters is the purpose of this pattern
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu;
+/**
+ * Every control (Cc) and format (Cf) character: C0, C1, DEL, the soft hyphen, the Arabic letter mark, zero-width
+ * characters, the bidi embeddings, overrides, isolates and marks, the BOM and the invisible operators; plus the line and
+ * paragraph separators, which are neither.
+ */
+const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 
 /** The longest fingerprint or code shown in one piece; a longer value is cut and marked. */
 export const VISIBLE_TEXT_MAX = 200;
@@ -14,7 +17,9 @@ const marker = (char: string): string => `<U+${(char.codePointAt(0) ?? 0).toStri
 
 /** `text` with every control and bidi character made visible, cut at `max` characters. */
 export function visibleText(text: string, max: number = VISIBLE_TEXT_MAX): string {
-  const cut = text.length > max ? `${text.slice(0, max)}…` : text;
+  // Cut by code point, so a surrogate pair is never split into two broken halves.
+  const points = Array.from(text);
+  const cut = points.length > max ? `${points.slice(0, max).join("")}\u2026` : text;
   return cut.replace(HIDDEN, marker);
 }
 

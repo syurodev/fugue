@@ -32,6 +32,7 @@ type Recorded = {
   tests: number;
 };
 const recorded = (page: Page) => page.evaluate(() => (globalThis as unknown as { __sshPreviewRecorded: Recorded }).__sshPreviewRecorded);
+const unlock = (page: Page) => page.evaluate(() => (globalThis as unknown as { __sshPreview: { unlock(): void } }).__sshPreview.unlock());
 const hold = (page: Page, on: boolean) => page.evaluate((v) => ((globalThis as unknown as { __sshPreview: { hold: boolean } }).__sshPreview.hold = v), on);
 const release = (page: Page) => page.evaluate(() => (globalThis as unknown as { __sshPreview: { release(): void } }).__sshPreview.release());
 
@@ -43,7 +44,7 @@ function watchConsole(page: Page): string[] {
   return lines;
 }
 
-async function open(page: Page, scene: "empty" | "list" | "picker", theme: "light" | "dark") {
+async function open(page: Page, scene: "empty" | "list" | "picker" | "locked", theme: "light" | "dark") {
   await page.goto(`${server.url}/?ssh-preview=1&scene=${scene}&theme=${theme}`, { waitUntil: "networkidle" });
   await page.evaluate(async () => {
     await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
@@ -93,12 +94,14 @@ for (const theme of ["light", "dark"] as const) {
       expect((await recorded(page)).saves).toHaveLength(0);
 
       // A new key-file configuration, as the user would fill it.
-      await page.getByRole("button", { name: "New", exact: true }).click();
+      await page.getByRole("button", { name: "New configuration" }).click();
       await form(page).getByLabel("Name", { exact: true }).fill("Staging web");
       await form(page).getByLabel("Host", { exact: true }).fill("staging.example.internal");
       await form(page).getByLabel("User", { exact: true }).fill("deploy");
       await page.getByRole("button", { name: "Choose file…" }).click();
-      await expect(form(page).getByLabel("Private key file path", { exact: true })).toHaveText(KEY_PATH);
+      // A read-only field: the path is chosen in the OS dialog and the renderer never reads the file.
+      await expect(form(page).getByLabel("Private key file", { exact: true })).toHaveValue(KEY_PATH);
+      await expect(form(page).getByLabel("Private key file", { exact: true })).toHaveAttribute("readonly", "");
       // The passphrase is write-only and masked.
       const secret = form(page).getByLabel("Passphrase (optional)", { exact: true });
       await expect(secret).toHaveAttribute("type", "password");
@@ -204,6 +207,7 @@ for (const theme of ["light", "dark"] as const) {
       const dialog = page.getByRole("dialog", { name: "Delete Staging bastion" });
       await dialog.getByRole("button", { name: "Delete configuration" }).click();
       await expect(dialog.getByText("Reporting replica")).toBeVisible();
+      await expect(dialog.getByRole("heading", { name: "Used by" })).toBeVisible();
       await expect(dialog.locator('[data-part="ssh-delete-hidden"]')).toHaveText("2 more in other workspaces");
       await shot(page, name("delete-users"));
       await dialog.getByRole("button", { name: "Delete anyway" }).click();
@@ -219,6 +223,65 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByRole("button", { name: "Manage SSH configurations" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Copy user@host:port" })).toBeEnabled();
       await shot(page, name("picker-open"));
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`golden screenshots (${theme}): jump host trust and secrets go by hop, locked vault`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    const logs = watchConsole(page);
+    try {
+      await open(page, "list", theme);
+      await select(page, "Internal database host");
+
+      // The checklist is built from the jump: the jump host's steps first, then the target behind it.
+      await hold(page, true);
+      await runTest(page);
+      await expect(page.locator('[data-part="ssh-step"][data-hop="jump"][data-step="auth"][data-status="pending"]')).toBeVisible();
+      await expect(page.locator('[data-part="ssh-step"][data-hop="target"][data-step="jump"][data-status="pending"]')).toBeVisible();
+      await expect(page.locator('[data-part="ssh-step"][data-hop="target"][data-step="dns"]')).toHaveCount(0);
+      await hold(page, false);
+      await release(page);
+
+      // The jump host's key is new: it is trusted for the jump configuration.
+      const unknown = page.locator('[data-outcome="host_key_unknown"]');
+      await expect(unknown).toContainText("(jump host)");
+      await expect(page.locator('[data-part="ssh-step"][data-hop="jump"][data-step="host_key"][data-status="failed"]')).toBeVisible();
+      await unknown.getByRole("button", { name: "Trust", exact: true }).click();
+      expect((await recorded(page)).trusts).toEqual([{ id: "cfg-jump", fingerprint: "SHA256:jUmPjUmPjUmPjUmPjUmPjUmPjUmPjUmPjUmPjUmP000" }]);
+
+      // Then the jump host wants its password, and so does the host behind it: both are asked for at once.
+      const prompt = page.locator('[data-part="ssh-secret-prompt"]');
+      await expect(prompt).toBeVisible();
+      await expect(prompt.getByLabel("Jump host password")).toBeVisible();
+      await expect(prompt.getByLabel("Password", { exact: true })).toBeVisible();
+      await shot(page, name("jump-secrets"));
+      await prompt.getByLabel("Jump host password").fill("jump-pw-1");
+      await prompt.getByLabel("Password", { exact: true }).fill("target-pw-1");
+      await prompt.getByRole("button", { name: "Connect" }).click();
+      await expect(page.getByText("The connection works. Every step passed.")).toBeVisible();
+      expect((await recorded(page)).provides).toEqual([
+        { id: "cfg-jump", secretLength: "jump-pw-1".length },
+        { id: "cfg-inner", secretLength: "target-pw-1".length },
+      ]);
+      expect(logs.join("\n")).not.toContain("jump-pw-1");
+      expect(logs.join("\n")).not.toContain("target-pw-1");
+
+      // A locked vault: names only, the form is read-only and blank; unlocking shows the real details.
+      await open(page, "locked", theme);
+      await expect(page.getByText("The vault is locked, so only names are shown")).toBeVisible();
+      await expect(page.locator('[data-part="ssh-row"]')).toHaveCount(8);
+      await expect(page.locator('[data-part="ssh-row"]').first()).not.toContainText("@");
+      await select(page, "Staging bastion");
+      await expect(form(page).getByLabel("Host", { exact: true })).toHaveValue("");
+      await expect(form(page).getByLabel("Host", { exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+      await shot(page, name("locked"));
+      await unlock(page);
+      await expect(form(page).getByLabel("Host", { exact: true })).toHaveValue("bastion.example.internal");
+      await expect(form(page).getByLabel("Host", { exact: true })).toBeEnabled();
     } finally {
       await context.close();
     }
@@ -283,7 +346,7 @@ test("invalid fields are refused before the host is asked, and a taken name is r
   const page = await context.newPage();
   try {
     await open(page, "list", "light");
-    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("button", { name: "New configuration" }).click();
     await form(page).getByLabel("Name", { exact: true }).fill("Staging bastion");
     await form(page).getByLabel("Host", { exact: true }).fill("-oProxyCommand=x");
     await form(page).getByLabel("User", { exact: true }).fill("deploy");
@@ -294,6 +357,77 @@ test("invalid fields are refused before the host is asked, and a taken name is r
     await form(page).getByLabel("Host", { exact: true }).fill("ok.example.internal");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Another configuration in this scope already uses that name.")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("switching the authentication removes the stored secret instead of reusing it", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  try {
+    await open(page, "list", "light");
+    await select(page, "Staging bastion");
+    // Key file with a stored passphrase: a password must not inherit it.
+    await page.getByRole("tab", { name: "Password" }).click();
+    await expect(page.locator('[data-part="ssh-secret-notice"]')).toHaveText("The stored secret is removed when you save.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator('[data-part="ssh-secret-notice"]')).toHaveCount(0);
+    const save = (await recorded(page)).saves[0];
+    expect(save).toMatchObject({ auth: "PASSWORD", clearSecret: true, secretLength: 0 });
+    // And back: the stored secret is gone, so there is nothing to inherit the other way.
+    await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("placeholder", /Enter the password/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("changing the save mode of a stored secret says to type it again", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  try {
+    await open(page, "list", "light");
+    await select(page, "Staging bastion");
+    await form(page).getByRole("combobox", { name: "Remember the passphrase" }).click();
+    await page.getByRole("option", { name: "Until restart" }).click();
+    await expect(page.locator('[data-part="ssh-secret-notice"]')).toHaveText("Type the secret again, or it is removed when you save.");
+    // Going back to the saved mode lifts it.
+    await form(page).getByRole("combobox", { name: "Remember the passphrase" }).click();
+    await page.getByRole("option", { name: "Forever" }).click();
+    await expect(page.locator('[data-part="ssh-secret-notice"]')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("leaving a form with unsaved changes asks first, and Enter saves", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  try {
+    await open(page, "list", "light");
+    await select(page, "Staging bastion");
+    await form(page).getByLabel("User", { exact: true }).fill("someone-else");
+    await select(page, "Legacy gateway");
+    const dialog = page.getByRole("dialog", { name: "Discard your changes?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(form(page).getByLabel("User", { exact: true })).toHaveValue("someone-else");
+    // Enter in a field saves, through the Save button that names this form.
+    await form(page).getByLabel("User", { exact: true }).press("Enter");
+    await expect.poll(async () => (await recorded(page)).saves.length).toBe(1);
+    // Saved, so leaving asks nothing.
+    await select(page, "Legacy gateway");
+    await expect(form(page).getByLabel("Host", { exact: true })).toHaveValue("changed.example.internal");
+    // An untouched new form asks nothing either.
+    await page.getByRole("button", { name: "New configuration" }).click();
+    await select(page, "Legacy gateway");
+    await expect(dialog).toHaveCount(0);
+    // But a changed one does, and Discard goes on.
+    await select(page, "Staging bastion");
+    await form(page).getByLabel("Name", { exact: true }).fill("Edited");
+    await select(page, "Legacy gateway");
+    await page.getByRole("dialog", { name: "Discard your changes?" }).getByRole("button", { name: "Discard changes" }).click();
+    await expect(form(page).getByLabel("Name", { exact: true })).toHaveValue("Legacy gateway");
   } finally {
     await context.close();
   }

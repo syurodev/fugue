@@ -35,7 +35,15 @@ export interface SshDraft {
   readonly hasSecret: boolean;
   /** Remove the stored secret on the next save. */
   readonly clearSecret: boolean;
+  /** The authentication and save mode the saved configuration has: going back to them lifts a removal this form marked. */
+  readonly originAuth: SshAuthVM;
+  readonly originSaveMode: SshSaveModeVM;
+  /** Why the secret is marked for removal when the user did not ask for it: the notice the form shows. */
+  readonly clearReason: ClearReason;
 }
+
+/** A change that would otherwise carry the stored secret over to something it was not given for. */
+export type ClearReason = "" | "auth" | "mode";
 
 export function emptySshDraft(workspaceId: string): SshDraft {
   return {
@@ -53,6 +61,9 @@ export function emptySshDraft(workspaceId: string): SshDraft {
     secret: "",
     hasSecret: false,
     clearSecret: false,
+    clearReason: "",
+    originAuth: "key_file",
+    originSaveMode: "forever",
   };
 }
 
@@ -73,6 +84,9 @@ export function draftFromConfig(c: SshConfigVM): SshDraft {
     secret: "",
     hasSecret: c.hasSecret,
     clearSecret: false,
+    clearReason: "",
+    originAuth: c.auth,
+    originSaveMode: c.saveMode,
   };
 }
 
@@ -103,10 +117,28 @@ export function draftFromCandidate(candidate: SshImportCandidateVM, configs: rea
   };
 }
 
-/** Switching the authentication drops what the new kind has no use for: the key path, and any typed secret. The stored secret stays until the user clears it. */
+/** Back at the saved authentication and save mode the stored secret still fits, so a removal the form marked is lifted. */
+function settled(draft: SshDraft): SshDraft {
+  if (draft.clearReason === "" || draft.auth !== draft.originAuth || draft.saveMode !== draft.originSaveMode) return draft;
+  return { ...draft, clearSecret: false, clearReason: "" };
+}
+
+/**
+ * Switching the authentication drops what the new kind has no use for: the key path and any typed secret. A stored
+ * secret was given for the old kind, so it is marked for removal: left alone, a key's passphrase would become the SSH
+ * password (and the other way round). The user can type a new one, which replaces it.
+ */
 export function withAuth(draft: SshDraft, auth: SshAuthVM): SshDraft {
   if (auth === draft.auth) return draft;
-  return { ...draft, auth, keyPath: auth === "key_file" ? draft.keyPath : "", secret: "", clearSecret: false };
+  const stale = draft.hasSecret;
+  return settled({
+    ...draft,
+    auth,
+    keyPath: auth === "key_file" ? draft.keyPath : "",
+    secret: "",
+    clearSecret: stale ? true : draft.clearSecret,
+    clearReason: stale ? "auth" : draft.clearReason,
+  });
 }
 
 /** Where a passphrase or password may go for this draft. */
@@ -125,10 +157,27 @@ export function secretFieldOf(draft: Pick<SshDraft, "auth" | "saveMode">): Secre
 /** The label of the secret field: a key's passphrase or an account's password. */
 export const secretLabel = (auth: SshAuthVM): string => (auth === "password" ? "Password" : "Passphrase (optional)");
 
-/** Switching the save mode to Never drops a typed secret: it would never be stored. */
+/**
+ * A different save mode keeps the secret somewhere else, and the host never gives a stored one back, so a stored secret
+ * cannot move by itself: it is marked for removal until the user types it again. Never keeps nothing, and drops a typed one.
+ */
 export function withSaveMode(draft: SshDraft, saveMode: SshSaveModeVM): SshDraft {
   if (saveMode === draft.saveMode) return draft;
-  return { ...draft, saveMode, secret: saveMode === "never" ? "" : draft.secret };
+  const stale = draft.hasSecret;
+  return settled({
+    ...draft,
+    saveMode,
+    secret: saveMode === "never" ? "" : draft.secret,
+    clearSecret: stale ? true : draft.clearSecret,
+    clearReason: stale && draft.clearReason !== "auth" ? "mode" : draft.clearReason,
+  });
+}
+
+/** What the form says about a secret that will be removed on save, or null when there is nothing to say. */
+export function secretNotice(draft: Pick<SshDraft, "clearSecret" | "clearReason" | "secret" | "saveMode" | "auth">): string | null {
+  if (!draft.clearSecret || draft.clearReason === "") return null;
+  if (draft.clearReason === "mode" && secretFieldOf(draft) === "write") return "Type the secret again, or it is removed when you save.";
+  return "The stored secret is removed when you save.";
 }
 
 export interface SshDraftErrors {
@@ -142,16 +191,28 @@ export interface SshDraftErrors {
 
 const runeCount = (text: string): number => Array.from(text).length;
 const byteCount = (text: string): number => new TextEncoder().encode(text).byteLength;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the point is to find them
-const HAS_CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
+/** Control (Cc) and format (Cf) characters, which the host refuses in a key path (hasControlOrFormat). */
+const HAS_CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
 const HOST_CHARS = /^[A-Za-z0-9._:-]+$/;
+/** What Go's unicode.IsPrint accepts: letters, marks, numbers, punctuation, symbols, and the ASCII space. */
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$/u;
 
 export function nameError(name: string): string | undefined {
   if (name === "") return "Enter a name.";
   if (runeCount(name) > SSH_NAME_MAX_RUNES) return `Use at most ${SSH_NAME_MAX_RUNES} characters.`;
-  if (HAS_CONTROL.test(name)) return "Use printable characters only.";
+  if (!Array.from(name).every((c) => PRINTABLE.test(c))) return "Use printable characters only.";
   if (name !== name.trim()) return "Remove the space at the start or end.";
   return undefined;
+}
+
+/** True when the text is an IPv6 address: the host allows a colon in a name for that and nothing else. */
+function isIPv6(text: string): boolean {
+  try {
+    // The URL parser accepts a bracketed host only when it is a well-formed IPv6 address.
+    return new URL(`http://[${text}]/`).hostname !== "";
+  } catch {
+    return false;
+  }
 }
 
 export function hostError(host: string): string | undefined {
@@ -159,6 +220,7 @@ export function hostError(host: string): string | undefined {
   if (byteCount(host) > SSH_HOST_MAX_BYTES) return `Use at most ${SSH_HOST_MAX_BYTES} characters.`;
   if (host.startsWith("-")) return "A host cannot start with a dash.";
   if (!HOST_CHARS.test(host)) return "Use letters, digits and . - _ : only.";
+  if (host.includes(":") && !isIPv6(host)) return "A colon is only for an IPv6 address. Put the port in the Port field.";
   return undefined;
 }
 
@@ -166,7 +228,7 @@ export function userError(user: string): string | undefined {
   if (user === "") return "Enter a user name.";
   if (byteCount(user) > SSH_USER_MAX_BYTES) return `Use at most ${SSH_USER_MAX_BYTES} bytes.`;
   if (user.startsWith("-")) return "A user cannot start with a dash.";
-  if (/\s/u.test(user) || HAS_CONTROL.test(user)) return "A user cannot contain spaces or control characters.";
+  if (/\s/u.test(user) || !Array.from(user).every((c) => PRINTABLE.test(c))) return "A user cannot contain spaces or control characters.";
   return undefined;
 }
 
@@ -177,11 +239,15 @@ export function parsePort(text: string): number | null {
   return n >= 1 && n <= 65535 ? n : null;
 }
 
-export function keyPathError(path: string): string | undefined {
+/** The host runs on this machine, so a Windows drive path only counts on Windows. */
+const onWindows = (): boolean => typeof navigator !== "undefined" && /^Win/i.test(navigator.platform);
+
+export function keyPathError(path: string, windows: boolean = onWindows()): string | undefined {
   if (path === "") return "Choose a private key file.";
   if (byteCount(path) > SSH_KEY_PATH_MAX_BYTES) return "The path is too long.";
-  if (HAS_CONTROL.test(path)) return "The path contains control characters.";
-  if (!(path.startsWith("~/") || path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path))) return "Use an absolute path, or one that starts with ~/.";
+  if (HAS_CONTROL_OR_FORMAT.test(path)) return "The path contains control or format characters.";
+  const absolute = path.startsWith("~/") || path.startsWith("/") || (windows && /^[A-Za-z]:[\\/]/.test(path));
+  if (!absolute) return "Use an absolute path, or one that starts with ~/.";
   return undefined;
 }
 
@@ -289,14 +355,68 @@ export function canTrust(outcome: TestOutcome): boolean {
   return (outcome.kind === "host_key_unknown" || outcome.kind === "host_key_changed") && outcome.fingerprint !== "";
 }
 
-/**
- * Whether the screen should ask for the passphrase or password before the next attempt. A save mode Never secret is
- * consumed by the first attempt that uses it, even one that fails before authentication (for example on an unknown
- * host key), so it is asked again for every attempt that reports it missing; no earlier answer is remembered.
- */
-export function needsProvidedSecret(outcome: TestOutcome, saveMode: SshSaveModeVM): boolean {
-  return outcome.kind === "secret_required" && saveMode === "never";
+/** One secret the screen asks for before the next attempt. */
+export interface SecretRequest {
+  /** The configuration the host takes the secret for: it consumes it by the id of the hop's configuration. */
+  readonly configId: string;
+  readonly hop: SshStepVM["hop"];
+  readonly kind: "passphrase" | "password";
+  /** The one the host reported missing must be filled in; the other hop's may be empty (a key without a passphrase). */
+  readonly required: boolean;
+  /** "Jump host passphrase", "Password": what the field is called. */
+  readonly label: string;
 }
+
+const secretKindOf = (c: Pick<SshConfigVM, "auth">): "passphrase" | "password" => (c.auth === "password" ? "password" : "passphrase");
+const takesAskedSecret = (c: Pick<SshConfigVM, "auth" | "saveMode">): boolean => c.auth !== "agent" && c.saveMode === "never";
+
+/** The configuration of the hop a step ran against: the jump configuration for the jump hop, else the tested one. */
+export function hopConfig(config: SshConfigVM, hop: SshStepVM["hop"], configs: readonly SshConfigVM[]): SshConfigVM | undefined {
+  return hop === "jump" ? configs.find((c) => c.id === config.proxyJumpId) : config;
+}
+
+/** The configuration a host key is trusted for: the jump hop's key belongs to the jump configuration. */
+export function trustTargetId(config: SshConfigVM, hop: SshStepVM["hop"]): string {
+  return hop === "jump" && config.proxyJumpId !== "" ? config.proxyJumpId : config.id;
+}
+
+/**
+ * The secrets to ask for before the next attempt, or null when the screen cannot ask for them. A save mode Never secret
+ * is consumed by the first attempt that uses it, even one that fails before authentication (for example on an unknown
+ * host key), so it is asked again for every attempt that reports it missing; no earlier answer is remembered.
+ *
+ * The host takes it by the id of the failing hop's configuration, so that hop's save mode decides, not the target's. When
+ * the other configuration of a jump chain also asks each time, both are collected at once: asking for one would only
+ * fail on the other, and the first would be consumed by then.
+ */
+export function secretRequests(outcome: TestOutcome, config: SshConfigVM, configs: readonly SshConfigVM[]): readonly SecretRequest[] | null {
+  if (outcome.kind !== "secret_required") return null;
+  const failing = hopConfig(config, outcome.hop, configs);
+  if (failing?.saveMode !== "never") return null;
+  const jump = config.proxyJumpId === "" ? undefined : configs.find((c) => c.id === config.proxyJumpId);
+  const chain: readonly { readonly c: SshConfigVM; readonly hop: SshStepVM["hop"] }[] = [
+    { c: config, hop: "target" },
+    ...(jump ? [{ c: jump, hop: "jump" as const }] : []),
+  ];
+  const ordered = [...chain.filter((e) => e.hop === outcome.hop), ...chain.filter((e) => e.hop !== outcome.hop)];
+  return ordered
+    .filter((e) => e.hop === outcome.hop || takesAskedSecret(e.c))
+    .map((e) => {
+      const kind = e.hop === outcome.hop ? outcome.secret : secretKindOf(e.c);
+      const noun = kind === "password" ? "password" : "passphrase";
+      return {
+        configId: e.c.id,
+        hop: e.hop,
+        kind,
+        required: e.hop === outcome.hop,
+        label: e.hop === "jump" ? `Jump host ${noun}` : noun === "password" ? "Password" : "Key passphrase",
+      };
+    });
+}
+
+/** Whether the screen should ask for the passphrase or password before the next attempt. */
+export const needsProvidedSecret = (outcome: TestOutcome, config: SshConfigVM, configs: readonly SshConfigVM[]): boolean =>
+  secretRequests(outcome, config, configs) !== null;
 
 export const FAILURE_TEXT: Readonly<Record<string, string>> = {
   "ssh.host_key_unknown": "The server's host key is not known yet.",
@@ -310,13 +430,19 @@ export const FAILURE_TEXT: Readonly<Record<string, string>> = {
   "ssh.connect_failed": "Could not connect.",
   "ssh.forward_limit": "Too many forwards are open on this configuration.",
   "ssh.not_found": "This configuration no longer exists.",
+  "ssh.import_invalid": "Fugue could not read ~/.ssh/config.",
+  canceled: "The test was canceled.",
+  deadline_exceeded: "The step timed out.",
   "vault.locked": "The vault is locked.",
 };
 
-/** The reason for a failed step, from its stable code only. An unknown code is shown as text, with hidden characters made visible by the caller. */
+/** The reason for a failed step, from its stable code only. */
 export function failureText(code: string): string {
   return FAILURE_TEXT[code] ?? "The step failed.";
 }
+
+/** Whether the code has a sentence of its own: only a code that does not is worth showing raw. */
+export const isKnownFailureCode = (code: string): boolean => code in FAILURE_TEXT;
 
 export const WARNING_TEXT: Readonly<Record<string, string>> = {
   key_file_mode_wider_than_0600: "The key file can be read by other users. Restrict it with chmod 600.",
@@ -338,5 +464,47 @@ export const STEP_LABEL: Readonly<Record<SshStepName, string>> = {
   channel: "Open a session channel",
 };
 
-/** The checklist's labels, for steps that have not started yet: shown dimmed while a test runs. */
-export const EXPECTED_STEPS: readonly SshStepName[] = ["dns", "tcp", "handshake", "host_key", "auth", "channel"];
+/** One row of the checklist that has not started yet. */
+export interface ExpectedStep {
+  readonly step: SshStepName;
+  readonly hop: SshStepVM["hop"];
+}
+
+/**
+ * The steps a test goes through, in order (internal/sshconn/connect.go). Without a jump the target has the six of one
+ * hop. With one the jump host goes first, and the target is reached through a channel on it, so the target has no name
+ * lookup or connection step of its own.
+ */
+export function expectedSteps(hasJump: boolean): readonly ExpectedStep[] {
+  if (!hasJump) return (["dns", "tcp", "handshake", "host_key", "auth", "channel"] as const).map((step) => ({ step, hop: "target" }));
+  return [
+    ...(["dns", "tcp", "handshake", "host_key", "auth"] as const).map((step): ExpectedStep => ({ step, hop: "jump" })),
+    ...(["jump", "handshake", "host_key", "auth", "channel"] as const).map((step): ExpectedStep => ({ step, hop: "target" })),
+  ];
+}
+
+/** A run of a fingerprint, and whether it differs from the fingerprint it is compared with. */
+export interface DiffRun {
+  /** Where the run starts, in code points: its identity. */
+  readonly at: number;
+  readonly text: string;
+  readonly differs: boolean;
+}
+
+/**
+ * `value` in runs, marking the characters that differ from `other` at the same position (and any beyond its length). Two
+ * SHA256 fingerprints have the same length, so a position by position comparison is what the eye does. Run it on text
+ * that is already safe to show: it splits by code point and never changes a character.
+ */
+export function diffRuns(value: string, other: string): readonly DiffRun[] {
+  const a = Array.from(value);
+  const b = Array.from(other);
+  const runs: { at: number; text: string; differs: boolean }[] = [];
+  a.forEach((ch, i) => {
+    const differs = ch !== b[i];
+    const last = runs[runs.length - 1];
+    if (last && last.differs === differs) last.text += ch;
+    else runs.push({ at: i, text: ch, differs });
+  });
+  return runs;
+}

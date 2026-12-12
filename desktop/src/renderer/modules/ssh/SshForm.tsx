@@ -15,6 +15,7 @@ import {
   type SshSaveModeVM,
   secretFieldOf,
   secretLabel,
+  secretNotice,
   withAuth,
   withSaveMode,
 } from "../../data";
@@ -33,6 +34,8 @@ export interface SshFormProps {
   /** The key file chooser of the preload bridge; absent in a browser preview, where the path is typed. */
   readonly pickKeyFile: (() => Promise<string | null>) | undefined;
   readonly onSubmit: () => void;
+  /** The id of this form: the Save button in the slot header names it, so Enter in a field saves. */
+  readonly formId: string;
 }
 
 const NO_JUMP = "none";
@@ -45,7 +48,7 @@ const SECRET_HELPER: Readonly<Record<SshSaveModeVM, string>> = {
   never: "Never kept. Fugue asks each time you connect.",
 };
 
-export function SshForm({ draft, onDraft, existing, configs, errors, showErrors, disabled, workspaceName, pickKeyFile, onSubmit }: SshFormProps) {
+export function SshForm({ draft, onDraft, existing, configs, errors, showErrors, disabled, workspaceName, pickKeyFile, onSubmit, formId }: SshFormProps) {
   const err = (key: keyof SshDraftErrors) => (showErrors ? errors[key] : undefined);
   const set = (patch: Partial<SshDraft>) => onDraft({ ...draft, ...patch });
   const secretField = secretFieldOf(draft);
@@ -59,6 +62,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
 
   return (
     <form
+      id={formId}
       data-part="ssh-form"
       className="flex flex-col gap-lg"
       autoComplete="off"
@@ -93,7 +97,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
       <div className="flex flex-col gap-xs">
         <span className="text-label text-fg">Authentication</span>
         <ShadcnTabs className="gap-0" value={draft.auth} onValueChange={(next) => onDraft(withAuth(draft, next as SshAuthVM))}>
-          <ShadcnTabsList>
+          <ShadcnTabsList aria-label="Authentication">
             {AUTHS.map((auth) => (
               <ShadcnTabsTrigger key={auth} value={auth} disabled={disabled}>
                 {AUTH_LABEL[auth]}
@@ -105,42 +109,42 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
 
       {draft.auth === "key_file" ? (
         <div data-part="ssh-key-file" className="flex flex-col gap-xs">
-          {pickKeyFile ? (
-            <>
-              <span className="text-label text-fg">Private key file</span>
-              <div className="flex items-center gap-sm">
-                <output
-                  aria-label="Private key file path"
-                  className={`flex h-[var(--control-md)] min-w-0 flex-1 items-center truncate rounded-md bg-fill-soft px-lg text-body ${draft.keyPath === "" ? "text-placeholder" : "font-mono text-code-small text-fg"}`}
-                >
-                  {draft.keyPath === "" ? "No file chosen" : draft.keyPath}
-                </output>
-                <Button
-                  variant="bordered"
+          <div className="flex items-end gap-sm">
+            <div className="min-w-0 flex-1">
+              {pickKeyFile ? (
+                // Read-only: the path is chosen in the operating system's dialog, and the renderer never reads the file.
+                <TextField
+                  label="Private key file"
+                  readOnly
+                  value={draft.keyPath}
+                  error={err("keyPath")}
+                  helper="Fugue stores the path only, never the file's content."
                   disabled={disabled}
-                  icon={<FolderOpen className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-                  onClick={() => void choose()}
-                >
-                  Choose file…
-                </Button>
-              </div>
-              {err("keyPath") ? (
-                <span className="text-small text-status-danger">{err("keyPath")}</span>
+                  placeholder="No file chosen"
+                />
               ) : (
-                <span className="text-small text-fg-muted">Fugue stores the path only, never the file's content.</span>
+                <TextField
+                  label="Private key file"
+                  value={draft.keyPath}
+                  onValueChange={(keyPath) => set({ keyPath })}
+                  error={err("keyPath")}
+                  helper="Fugue stores the path only, never the file's content."
+                  disabled={disabled}
+                  placeholder="~/.ssh/id_ed25519"
+                />
               )}
-            </>
-          ) : (
-            <TextField
-              label="Private key file"
-              value={draft.keyPath}
-              onValueChange={(keyPath) => set({ keyPath })}
-              error={err("keyPath")}
-              helper="Fugue stores the path only, never the file's content."
-              disabled={disabled}
-              placeholder="~/.ssh/id_ed25519"
-            />
-          )}
+            </div>
+            {pickKeyFile ? (
+              <Button
+                variant="bordered"
+                disabled={disabled}
+                icon={<FolderOpen className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+                onClick={() => void choose()}
+              >
+                Choose file…
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -151,7 +155,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
             variant="secret"
             noReveal
             value={draft.secret}
-            onValueChange={(secret) => set({ secret, clearSecret: false })}
+            onValueChange={(secret) => set({ secret, clearSecret: false, clearReason: "" })}
             placeholder={
               draft.hasSecret && !draft.clearSecret
                 ? "A secret is stored. Type to replace it."
@@ -169,19 +173,25 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
                 variant="ghost"
                 aria-pressed={draft.clearSecret}
                 disabled={disabled}
-                onClick={() => set({ clearSecret: !draft.clearSecret, secret: "" })}
+                onClick={() => set({ clearSecret: !draft.clearSecret, clearReason: "", secret: "" })}
               >
                 {draft.clearSecret ? "Keep the stored secret" : "Remove the stored secret"}
               </Button>
-              {draft.clearSecret ? <span className="text-small text-fg-muted">It is removed when you save.</span> : null}
+              {draft.clearSecret && draft.clearReason === "" ? <span className="text-small text-fg-muted">It is removed when you save.</span> : null}
             </div>
           ) : null}
         </div>
       ) : null}
 
+      {secretNotice(draft) ? (
+        <p data-part="ssh-secret-notice" role="status" className="m-0 text-small text-status-warning">
+          {secretNotice(draft)}
+        </p>
+      ) : null}
+
       {secretField !== "none" ? (
         <Select
-          label="Save passphrase or password"
+          label={draft.auth === "password" ? "Remember the password" : "Remember the passphrase"}
           block
           value={draft.saveMode}
           onValueChange={(next) => next && onDraft(withSaveMode(draft, next as SshSaveModeVM))}
@@ -215,7 +225,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
           </p>
         ) : (
           <ShadcnTabs className="gap-0" value={draft.scope} onValueChange={(next) => set({ scope: next === "workspace" ? "workspace" : "global" })}>
-            <ShadcnTabsList>
+            <ShadcnTabsList aria-label="Scope">
               <ShadcnTabsTrigger value="global" disabled={disabled}>
                 Global
               </ShadcnTabsTrigger>

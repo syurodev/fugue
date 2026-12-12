@@ -48,7 +48,7 @@ import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { SshConfigPicker } from "../modules/ssh";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type SshScene = "empty" | "list" | "picker";
+type SshScene = "empty" | "list" | "picker" | "locked";
 
 const NOW = Date.UTC(2026, 11, 13, 9, 30);
 
@@ -58,6 +58,8 @@ export const FP_CHANGED_NEW = "SHA256:zZ9yY8xX7wW6vV5uU4tT3sS2rR1qQ0pP9oO8nN7mM6
 export const FP_REVOKED = "SHA256:rEvOkEd0000000000000000000000000000000000AA";
 const FP_NEVER_A = "SHA256:neverAneverAneverAneverAneverAneverAneverA00";
 const FP_NEVER_B = "SHA256:neverBneverBneverBneverBneverBneverBneverB00";
+export const FP_JUMP = "SHA256:jUmPjUmPjUmPjUmPjUmPjUmPjUmPjUmPjUmPjUmP000";
+const FP_INNER = "SHA256:iNnErInNeRiNnErInNeRiNnErInNeRiNnErInNeR000";
 const FP_KNOWN = "SHA256:knownKnownKnownKnownKnownKnownKnownKnown0000";
 
 export const HOSTS = {
@@ -66,6 +68,8 @@ export const HOSTS = {
   changed: "changed.example.internal",
   revoked: "revoked.example.internal",
   never: "never.example.internal",
+  jump: "jumpbox.example.internal",
+  inner: "inner.example.internal",
 } as const;
 
 export interface SshPreviewRecord {
@@ -80,11 +84,13 @@ export interface SshPreviewRecord {
 export interface SshPreviewControl {
   hold: boolean;
   release: () => void;
+  /** Unlocks the vault of the `locked` scene and has the lists read again. */
+  unlock: () => void;
 }
 
 function sceneParam(): SshScene {
   const param = new URLSearchParams(window.location.search).get("scene");
-  return param === "empty" || param === "picker" ? param : "list";
+  return param === "empty" || param === "picker" || param === "locked" ? param : "list";
 }
 
 function themeParam(): ThemeMode {
@@ -123,12 +129,22 @@ function seed(): SshConfig[] {
       saveMode: SshSaveMode.NEVER,
       trustedHostKeys: [FP_NEVER_A],
     }),
+    // Reached through a bastion that asks for its password every time, as does the host behind it.
+    cfg({ id: "cfg-jump", name: "Vendor bastion", host: HOSTS.jump, user: "jump", auth: SshAuth.PASSWORD, keyPath: "", saveMode: SshSaveMode.NEVER }),
+    cfg({
+      id: "cfg-inner",
+      name: "Internal database host",
+      host: HOSTS.inner,
+      user: "dbadmin",
+      auth: SshAuth.PASSWORD,
+      keyPath: "",
+      saveMode: SshSaveMode.NEVER,
+      proxyJumpId: "cfg-jump",
+      trustedHostKeys: [FP_INNER],
+    }),
     cfg({ id: "cfg-ws", name: "Fugue CI runner", host: "ci.example.internal", user: "runner", scopeKind: SshScopeKind.WORKSPACE, workspaceId: "ws-fugue" }),
   ];
 }
-
-const step = (s: SshStep, status: SshStepStatus) =>
-  create(TestResponseSchema, { event: { case: "step", value: create(SshTestStepSchema, { step: s, hop: SshHop.TARGET, status }) } });
 
 export function SshPreview() {
   const theme = themeParam();
@@ -137,7 +153,10 @@ export function SshPreview() {
   const { hostData, manager } = useMemo(() => {
     let configs = scene === "empty" ? [] : seed();
     let sequence = 100;
-    let provided: number | null = null;
+    // Secrets provided for the next attempt, by the id of the configuration they are for.
+    const provided = new Map<string, number>();
+    let locked = scene === "locked";
+    let refresh = () => {};
     let neverPresents = FP_NEVER_A;
     const record: SshPreviewRecord = { saves: [], provides: [], trusts: [], deletes: [], duplicates: [], tests: 0 };
     let gate: (() => void) | null = null;
@@ -146,6 +165,10 @@ export function SshPreview() {
       release: () => {
         gate?.();
         gate = null;
+      },
+      unlock: () => {
+        locked = false;
+        refresh();
       },
     };
     const w = window as unknown as { __sshPreviewRecorded?: SshPreviewRecord; __sshPreview?: SshPreviewControl };
@@ -170,8 +193,19 @@ export function SshPreview() {
         },
       });
       service(SshConfigService, {
-        list: (req) => create(ListResponseSchema, { configs: configs.filter((c) => c.scopeKind === SshScopeKind.GLOBAL || c.workspaceId === req.workspaceId) }),
+        list: (req) => {
+          const visible = configs.filter((c) => c.scopeKind === SshScopeKind.GLOBAL || c.workspaceId === req.workspaceId);
+          // A locked vault withholds everything but id, name and scope.
+          return create(ListResponseSchema, {
+            configs: locked
+              ? visible.map((c) => create(SshConfigSchema, { id: c.id, name: c.name, scopeKind: c.scopeKind, workspaceId: c.workspaceId }))
+              : visible,
+            detailsWithheld: locked,
+          });
+        },
         save: (req) => {
+          // The host answers a locked vault with FailedPrecondition and no SSH code of its own.
+          if (locked) throw new ConnectError("vault is locked", Code.FailedPrecondition);
           const input = req.config;
           if (!input) throw hostError(Code.InvalidArgument, "ssh.invalid_config");
           record.saves.push({
@@ -255,61 +289,100 @@ export function SshPreview() {
           }),
         async *test(req, ctx) {
           record.tests += 1;
-          const cfg = find(req.id);
-          if (!cfg) throw hostError(Code.NotFound, "ssh.not_found");
-          const consumed = provided;
-          provided = null;
-          yield step(SshStep.DNS, SshStepStatus.RUNNING);
-          yield step(SshStep.DNS, SshStepStatus.OK);
-          yield step(SshStep.TCP, SshStepStatus.RUNNING);
+          const target = find(req.id);
+          if (!target) throw hostError(Code.NotFound, "ssh.not_found");
+          // The host takes a provided secret by the id of the hop's configuration, as that hop starts, before its host key is checked.
+          const taken = new Map<string, number | null>();
+          const take = (id: string) => {
+            taken.set(id, provided.get(id) ?? null);
+            provided.delete(id);
+          };
+          const failStep = (s: SshStep, hop: SshHop, code: string, extra: { fingerprint?: string; knownFingerprints?: string[] } = {}) => {
+            const failed = create(SshTestStepSchema, { step: s, hop, status: SshStepStatus.FAILED, errorCode: code, ...extra });
+            return [
+              create(TestResponseSchema, { event: { case: "step", value: failed } }),
+              create(TestResponseSchema, { event: { case: "result", value: create(SshTestResultSchema, { ok: false, failed }) } }),
+            ];
+          };
+          const stepAt = (s: SshStep, hop: SshHop, status: SshStepStatus) =>
+            create(TestResponseSchema, { event: { case: "step", value: create(SshTestStepSchema, { step: s, hop, status }) } });
+          const presentedBy = (c: SshConfig): string =>
+            c.host === HOSTS.unknown
+              ? FP_UNKNOWN
+              : c.host === HOSTS.changed
+                ? FP_CHANGED_NEW
+                : c.host === HOSTS.revoked
+                  ? FP_REVOKED
+                  : c.host === HOSTS.never
+                    ? neverPresents
+                    : c.host === HOSTS.jump
+                      ? FP_JUMP
+                      : c.host === HOSTS.inner
+                        ? FP_INNER
+                        : FP_KNOWN;
+
+          // One hop after its network steps: the handshake, the host key, and authentication.
+          const hopSteps = function* (c: SshConfig, hop: SshHop): Generator<ReturnType<typeof stepAt>, ReturnType<typeof failStep> | null> {
+            take(c.id);
+            yield stepAt(SshStep.HANDSHAKE, hop, SshStepStatus.OK);
+            yield stepAt(SshStep.HOST_KEY, hop, SshStepStatus.RUNNING);
+            const presented = presentedBy(c);
+            if (c.host === HOSTS.revoked) return failStep(SshStep.HOST_KEY, hop, "ssh.host_key_revoked", { fingerprint: presented });
+            if (!c.trustedHostKeys.includes(presented)) {
+              return c.trustedHostKeys.length > 0
+                ? failStep(SshStep.HOST_KEY, hop, "ssh.host_key_changed", { fingerprint: presented, knownFingerprints: [...c.trustedHostKeys] })
+                : failStep(SshStep.HOST_KEY, hop, "ssh.host_key_unknown", { fingerprint: presented });
+            }
+            yield stepAt(SshStep.HOST_KEY, hop, SshStepStatus.OK);
+            yield stepAt(SshStep.AUTH, hop, SshStepStatus.RUNNING);
+            if (c.saveMode === SshSaveMode.NEVER && taken.get(c.id) === null) {
+              return failStep(SshStep.AUTH, hop, c.auth === SshAuth.PASSWORD ? "ssh.password_required" : "ssh.passphrase_required");
+            }
+            yield stepAt(SshStep.AUTH, hop, SshStepStatus.OK);
+            return null;
+          };
+
+          const jump = target.proxyJumpId === "" ? undefined : find(target.proxyJumpId);
+          const hops: { c: SshConfig; hop: SshHop; direct: boolean }[] = jump
+            ? [
+                { c: jump, hop: SshHop.JUMP, direct: true },
+                { c: target, hop: SshHop.TARGET, direct: false },
+              ]
+            : [{ c: target, hop: SshHop.TARGET, direct: true }];
+
+          yield stepAt(SshStep.DNS, hops[0]?.hop ?? SshHop.TARGET, SshStepStatus.RUNNING);
+          yield stepAt(SshStep.DNS, hops[0]?.hop ?? SshHop.TARGET, SshStepStatus.OK);
+          yield stepAt(SshStep.TCP, hops[0]?.hop ?? SshHop.TARGET, SshStepStatus.RUNNING);
           if (control.hold) {
             await new Promise<void>((resolve) => {
               gate = resolve;
               ctx.signal.addEventListener("abort", () => resolve(), { once: true });
             });
           }
-          yield step(SshStep.TCP, SshStepStatus.OK);
-          yield step(SshStep.HANDSHAKE, SshStepStatus.OK);
-          yield step(SshStep.HOST_KEY, SshStepStatus.RUNNING);
-
-          const presented =
-            cfg.host === HOSTS.unknown
-              ? FP_UNKNOWN
-              : cfg.host === HOSTS.changed
-                ? FP_CHANGED_NEW
-                : cfg.host === HOSTS.revoked
-                  ? FP_REVOKED
-                  : cfg.host === HOSTS.never
-                    ? neverPresents
-                    : FP_KNOWN;
-          const fail = function* (code: string, s: SshStep, extra: { fingerprint?: string; knownFingerprints?: string[] } = {}) {
-            const failed = create(SshTestStepSchema, { step: s, hop: SshHop.TARGET, status: SshStepStatus.FAILED, errorCode: code, ...extra });
-            yield create(TestResponseSchema, { event: { case: "step", value: failed } });
-            yield create(TestResponseSchema, { event: { case: "result", value: create(SshTestResultSchema, { ok: false, failed }) } });
-          };
-          if (cfg.host === HOSTS.revoked) {
-            yield* fail("ssh.host_key_revoked", SshStep.HOST_KEY, { fingerprint: presented });
-            return;
+          yield stepAt(SshStep.TCP, hops[0]?.hop ?? SshHop.TARGET, SshStepStatus.OK);
+          for (const h of hops) {
+            if (!h.direct) {
+              yield stepAt(SshStep.JUMP, SshHop.TARGET, SshStepStatus.RUNNING);
+              yield stepAt(SshStep.JUMP, SshHop.TARGET, SshStepStatus.OK);
+            }
+            // The first hop's name lookup and connection were sent above, with the hold in the middle.
+            const run = hopSteps(h.c, h.hop);
+            let next = run.next();
+            while (!next.done) {
+              yield next.value;
+              next = run.next();
+            }
+            if (next.value) {
+              yield* next.value;
+              return;
+            }
           }
-          if (!cfg.trustedHostKeys.includes(presented)) {
-            if (cfg.trustedHostKeys.length > 0)
-              yield* fail("ssh.host_key_changed", SshStep.HOST_KEY, { fingerprint: presented, knownFingerprints: [...cfg.trustedHostKeys] });
-            else yield* fail("ssh.host_key_unknown", SshStep.HOST_KEY, { fingerprint: presented });
-            return;
-          }
-          yield step(SshStep.HOST_KEY, SshStepStatus.OK);
-          yield step(SshStep.AUTH, SshStepStatus.RUNNING);
-          if (cfg.saveMode === SshSaveMode.NEVER && consumed === null) {
-            yield* fail("ssh.password_required", SshStep.AUTH);
-            return;
-          }
-          yield step(SshStep.AUTH, SshStepStatus.OK);
-          yield step(SshStep.CHANNEL, SshStepStatus.RUNNING);
-          yield step(SshStep.CHANNEL, SshStepStatus.OK);
+          yield stepAt(SshStep.CHANNEL, SshHop.TARGET, SshStepStatus.RUNNING);
+          yield stepAt(SshStep.CHANNEL, SshHop.TARGET, SshStepStatus.OK);
           yield create(TestResponseSchema, {
             event: {
               case: "result",
-              value: create(SshTestResultSchema, { ok: true, warnings: cfg.id === "cfg-bastion" ? ["key_file_mode_wider_than_0600"] : [] }),
+              value: create(SshTestResultSchema, { ok: true, warnings: target.id === "cfg-bastion" ? ["key_file_mode_wider_than_0600"] : [] }),
             },
           });
         },
@@ -323,7 +396,7 @@ export function SshPreview() {
         },
         provideSecret: (req) => {
           record.provides.push({ id: req.id, secretLength: req.secret.byteLength });
-          provided = req.secret.byteLength;
+          provided.set(req.id, req.secret.byteLength);
           // The vendor host rotates its key as the user answers the first prompt, so the attempt that consumes the secret fails before authentication.
           if (find(req.id)?.host === HOSTS.never && record.provides.length === 1) neverPresents = FP_NEVER_B;
           return create(ProvideSecretResponseSchema, {});
@@ -336,7 +409,9 @@ export function SshPreview() {
     });
 
     const mgr = new HostConnectionManager({ transport });
-    return { hostData: createHostData({ transport, manager: mgr }), manager: mgr };
+    const data = createHostData({ transport, manager: mgr });
+    refresh = () => void data.queryClient.invalidateQueries({ queryKey: ["ssh"] });
+    return { hostData: data, manager: mgr };
   }, [scene]);
 
   useEffect(() => {

@@ -84,16 +84,16 @@ export function SshList({ configs, detailsWithheld, selectedId, creating, onSele
   const workspace = configs.filter((c) => c.scope === "workspace").sort(byName);
   return (
     <div data-part="ssh-list" className={cn("min-h-0 flex-col", className)}>
-      <div className="flex items-center justify-between gap-sm px-lg pt-md pb-xs">
-        <span className="text-label text-fg">Configurations</span>
+      <div className="px-md pt-md pb-xs">
         <Button
-          size="xs"
+          size="sm"
           variant="bordered"
+          block
           aria-pressed={creating}
           icon={<Plus className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
           onClick={onNew}
         >
-          New
+          New configuration
         </Button>
       </div>
       <ScrollArea className="min-h-0 flex-1" viewportClassName="px-sm pb-md">

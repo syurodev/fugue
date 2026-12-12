@@ -250,7 +250,7 @@ export function createHostData({
   // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.
   const refreshVault = () => {
     invalidateVaultStatus(queryClient);
-    invalidateSsh(queryClient);
+    void invalidateSsh(queryClient);
   };
   const refreshSecrets = () => invalidateSecrets(queryClient);
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });

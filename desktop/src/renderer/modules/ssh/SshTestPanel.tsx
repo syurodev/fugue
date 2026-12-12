@@ -12,16 +12,21 @@ import { useEffect, useRef, useState } from "react";
 import { Banner, Button, cn, PanelCard, Spinner, TextField } from "../../../kit";
 import {
   canTrust,
-  EXPECTED_STEPS,
+  type DiffRun,
+  diffRuns,
+  expectedSteps,
   failureText,
   hopLabel,
-  needsProvidedSecret,
+  isKnownFailureCode,
+  type SecretRequest,
   type SshConfigVM,
   type SshStepVM,
   STEP_LABEL,
+  secretRequests,
   sshFailureText,
   stepKey,
   type TestOutcome,
+  visibleText,
   warningText,
 } from "../../data";
 import { ServerText } from "./ServerText";
@@ -38,18 +43,14 @@ function StepIcon({ status }: { readonly status: SshStepVM["status"] | "pending"
 
 const STATUS_WORD: Readonly<Record<SshStepVM["status"] | "pending", string>> = { pending: "Waiting", running: "Running", ok: "Passed", failed: "Failed" };
 
-function Checklist({ steps, running }: { readonly steps: readonly SshStepVM[]; readonly running: boolean }) {
+function Checklist({ steps, running, hasJump }: { readonly steps: readonly SshStepVM[]; readonly running: boolean; readonly hasJump: boolean }) {
   const seen = new Set(steps.map(stepKey));
-  // While the test runs the checklist already lists the steps still to come, dimmed, so its length does not jump.
+  // While the test runs the checklist already lists the steps still to come, dimmed, so its length does not jump. They
+  // follow the configuration: with a jump host the jump hop's steps come first and the target has no lookup of its own.
   const upcoming: SshStepVM[] = running
-    ? EXPECTED_STEPS.filter((step) => !seen.has(`target:${step}`)).map((step) => ({
-        step,
-        hop: "target",
-        status: "running",
-        errorCode: "",
-        fingerprint: "",
-        knownFingerprints: [],
-      }))
+    ? expectedSteps(hasJump)
+        .filter((e) => !seen.has(stepKey(e)))
+        .map((e) => ({ ...e, status: "running", errorCode: "", fingerprint: "", knownFingerprints: [] }))
     : [];
   const rows: { readonly row: SshStepVM; readonly status: SshStepVM["status"] | "pending" }[] = [
     ...steps.map((row) => ({ row, status: row.status })),
@@ -62,67 +63,87 @@ function Checklist({ steps, running }: { readonly steps: readonly SshStepVM[]; r
           <span className="flex h-[var(--control-xs)] items-center">
             <StepIcon status={status} />
           </span>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className={cn("text-body", status === "pending" ? "text-fg-subtle" : "text-fg")}>
-              {STEP_LABEL[row.step]}
-              {row.hop === "jump" ? <span className="text-fg-muted"> · {hopLabel(row.hop)}</span> : null}
-              <span className="sr-only"> {STATUS_WORD[status]}</span>
-            </span>
-            {status === "failed" && row.errorCode !== "" ? (
-              <span className="text-small text-status-danger">
-                {failureText(row.errorCode)} <ServerText text={row.errorCode} mono className="text-fg-muted" />
-              </span>
-            ) : null}
-          </div>
+          <span className={cn("min-w-0 flex-1 text-body", status === "pending" ? "text-fg-subtle" : "text-fg")}>
+            {STEP_LABEL[row.step]}
+            {hasJump && row.step !== "jump" ? <span className="text-fg-muted"> · {hopLabel(row.hop)}</span> : null}
+            <span className="sr-only"> {STATUS_WORD[status]}</span>
+          </span>
         </li>
       ))}
     </ol>
   );
 }
 
-function Fingerprint({ label, value }: { readonly label: string; readonly value: string }) {
+/** The fingerprint's runs, marked where they differ from the one it is compared with. Sanitised first, so a hidden character is a visible marker in both. */
+function Runs({ runs }: { readonly runs: readonly DiffRun[] }) {
+  return (
+    <>
+      {runs.map((run) => (
+        <span
+          key={run.at}
+          data-differs={run.differs ? "true" : undefined}
+          className={run.differs ? "rounded-xs bg-danger-soft-hover font-semibold text-fg" : undefined}
+        >
+          {run.text}
+        </span>
+      ))}
+    </>
+  );
+}
+
+function Fingerprint({ label, value, against }: { readonly label: string; readonly value: string; readonly against?: string }) {
+  const shown = value === "" ? "Not reported" : value;
   return (
     <div data-part="ssh-fingerprint" className="flex flex-col gap-xxs">
       <span className="text-caption font-medium text-fg-subtle">{label}</span>
-      <ServerText text={value === "" ? "Not reported" : value} mono />
+      {against === undefined || value === "" ? (
+        <ServerText text={shown} mono className="text-code" />
+      ) : (
+        <span className="min-w-0 break-all font-mono text-code" data-part="server-text">
+          <Runs runs={diffRuns(visibleText(value), visibleText(against))} />
+        </span>
+      )}
     </div>
   );
 }
 
 function SecretPrompt({
-  kind,
+  requests,
   busy,
   onProvide,
   onCancel,
 }: {
-  readonly kind: "passphrase" | "password";
+  readonly requests: readonly SecretRequest[];
   readonly busy: boolean;
-  readonly onProvide: (secret: string) => void;
+  readonly onProvide: (secrets: readonly { readonly configId: string; readonly secret: string }[]) => void;
   readonly onCancel: () => void;
 }) {
-  const [value, setValue] = useState("");
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const ready = requests.every((r) => !r.required || (values[r.configId] ?? "") !== "");
   const submit = () => {
-    if (value === "" || busy) return;
-    const sent = value;
-    // Cleared as it is sent: the prompt is asked again by the next attempt, and nothing is kept.
-    setValue("");
+    if (!ready || busy) return;
+    const sent = requests.map((r) => ({ configId: r.configId, secret: values[r.configId] ?? "" }));
+    // Cleared as they are sent: the prompt is asked again by the next attempt, and nothing is kept.
+    setValues({});
     onProvide(sent);
   };
-  const label = kind === "password" ? "Password" : "Key passphrase";
   return (
     <div data-part="ssh-secret-prompt" className="flex flex-col gap-md rounded-lg bg-surface-raised p-md">
-      <TextField
-        label={label}
-        variant="secret"
-        noReveal
-        value={value}
-        onValueChange={setValue}
-        onSubmit={submit}
-        helper="Used for this attempt only. Fugue does not keep it."
-        disabled={busy}
-      />
+      {requests.map((r) => (
+        <TextField
+          key={r.configId}
+          label={r.label}
+          variant="secret"
+          noReveal
+          value={values[r.configId] ?? ""}
+          onValueChange={(next) => setValues((held) => ({ ...held, [r.configId]: next }))}
+          onSubmit={submit}
+          helper={r.required ? "Used for this attempt only. Fugue does not keep it." : "Needed for this attempt too. Leave empty if there is none."}
+          disabled={busy}
+        />
+      ))}
       <div className="flex items-center gap-sm">
-        <Button variant="primary" size="sm" busy={busy} disabled={value === ""} onClick={submit}>
+        <Button variant="primary" size="sm" busy={busy} disabled={!ready} onClick={submit}>
           Connect
         </Button>
         <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
@@ -133,25 +154,54 @@ function SecretPrompt({
   );
 }
 
-/** Brings what the user must answer into view: the card sits below a long form and would otherwise wait off-screen. */
+/**
+ * Brings what the user must answer into view: the card sits below a long form and would otherwise wait off-screen. Only the
+ * nearest scrolling ancestor moves (the form's own), never the whole slot: `scrollIntoView` would scroll every ancestor and
+ * push the list beside the form out of view.
+ */
 function useRevealed() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
+    const el = ref.current;
+    let scroller = el?.parentElement ?? null;
+    while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+    if (!el || !scroller) return;
+    const over = el.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+    if (over > 0) scroller.scrollTop += over + 16;
   }, []);
   return ref;
 }
 
-function OutcomeCard({ outcome, config, controls }: { readonly outcome: TestOutcome; readonly config: SshConfigVM; readonly controls: SshTestControls }) {
+function OutcomeCard({
+  outcome,
+  config,
+  configs,
+  controls,
+}: {
+  readonly outcome: TestOutcome;
+  readonly config: SshConfigVM;
+  readonly configs: readonly SshConfigVM[];
+  readonly controls: SshTestControls;
+}) {
   const reveal = useRevealed();
   return (
     <div ref={reveal} data-part="ssh-outcome-anchor">
-      <OutcomeBody outcome={outcome} config={config} controls={controls} />
+      <OutcomeBody outcome={outcome} config={config} configs={configs} controls={controls} />
     </div>
   );
 }
 
-function OutcomeBody({ outcome, config, controls }: { readonly outcome: TestOutcome; readonly config: SshConfigVM; readonly controls: SshTestControls }) {
+function OutcomeBody({
+  outcome,
+  config,
+  configs,
+  controls,
+}: {
+  readonly outcome: TestOutcome;
+  readonly config: SshConfigVM;
+  readonly configs: readonly SshConfigVM[];
+  readonly controls: SshTestControls;
+}) {
   const { busy } = controls.state;
   switch (outcome.kind) {
     case "passed":
@@ -210,10 +260,15 @@ function OutcomeBody({ outcome, config, controls }: { readonly outcome: TestOutc
               <Fingerprint label="Old fingerprint" value="" />
             ) : (
               outcome.known.map((fp, i) => (
-                <Fingerprint key={fp} label={outcome.known.length > 1 ? `Old fingerprint ${i + 1}` : "Old fingerprint"} value={fp} />
+                <Fingerprint
+                  key={fp}
+                  label={outcome.known.length > 1 ? `Old fingerprint ${i + 1}` : "Old fingerprint"}
+                  value={fp}
+                  against={outcome.fingerprint}
+                />
               ))
             )}
-            <Fingerprint label="New fingerprint" value={outcome.fingerprint} />
+            <Fingerprint label="New fingerprint" value={outcome.fingerprint} against={outcome.known[0] ?? ""} />
           </div>
           <div className="flex items-center gap-sm">
             <Button variant="danger" size="sm" busy={busy} disabled={!canTrust(outcome)} onClick={controls.trust}>
@@ -245,19 +300,33 @@ function OutcomeBody({ outcome, config, controls }: { readonly outcome: TestOutc
           <Fingerprint label="Revoked fingerprint" value={outcome.fingerprint} />
         </div>
       );
-    case "secret_required":
-      return needsProvidedSecret(outcome, config.saveMode) ? (
-        <SecretPrompt kind={outcome.secret} busy={busy} onProvide={controls.provide} onCancel={controls.dismiss} />
-      ) : (
-        <Banner kind="warning" message={`This configuration needs a ${outcome.secret}. Enter it in the form and save, then test again.`} />
+    case "secret_required": {
+      const requests = secretRequests(outcome, config, configs);
+      if (requests) return <SecretPrompt requests={requests} busy={busy} onProvide={controls.provide} onCancel={controls.dismiss} />;
+      return (
+        <Banner
+          kind="warning"
+          message={
+            outcome.hop === "jump"
+              ? `The jump host configuration needs a ${outcome.secret}. Open it, enter the ${outcome.secret} and save, then test again.`
+              : `This configuration needs a ${outcome.secret}. Enter it in the form and save, then test again.`
+          }
+        />
       );
+    }
     case "failed":
       return (
         <Banner
           kind="danger"
           message={
             <span>
-              {failureText(outcome.code)} <ServerText text={outcome.code} mono />
+              {failureText(outcome.code)}
+              {isKnownFailureCode(outcome.code) ? null : (
+                <>
+                  {" "}
+                  <ServerText text={outcome.code} mono />
+                </>
+              )}
             </span>
           }
         />
@@ -267,13 +336,15 @@ function OutcomeBody({ outcome, config, controls }: { readonly outcome: TestOutc
 
 export interface SshTestPanelProps {
   readonly config: SshConfigVM | undefined;
+  /** Every configuration the user can see: the jump host's is looked up here. */
+  readonly configs: readonly SshConfigVM[];
   /** The form has changes that are not saved: the test runs against the saved configuration. */
   readonly dirty: boolean;
   readonly disabled: boolean;
   readonly controls: SshTestControls;
 }
 
-export function SshTestPanel({ config, dirty, disabled, controls }: SshTestPanelProps) {
+export function SshTestPanel({ config, configs, dirty, disabled, controls }: SshTestPanelProps) {
   const { state } = controls;
   const running = state.phase === "running";
   const hint = !config ? "Save the configuration to test it." : dirty ? "Save your changes first: the test uses the saved configuration." : null;
@@ -289,13 +360,13 @@ export function SshTestPanel({ config, dirty, disabled, controls }: SshTestPanel
     >
       <div data-part="ssh-test" data-phase={state.phase} className="flex flex-col gap-md">
         {hint ? <p className="m-0 text-small text-fg-muted">{hint}</p> : null}
-        {state.steps.length > 0 || running ? <Checklist steps={state.steps} running={running} /> : null}
+        {state.steps.length > 0 || running ? <Checklist steps={state.steps} running={running} hasJump={Boolean(config?.proxyJumpId)} /> : null}
         {state.failure ? (
           <p role="alert" className="m-0 text-small text-status-danger">
             {sshFailureText(state.failure)}
           </p>
         ) : null}
-        {state.outcome && config ? <OutcomeCard outcome={state.outcome} config={config} controls={controls} /> : null}
+        {state.outcome && config ? <OutcomeCard outcome={state.outcome} config={config} configs={configs} controls={controls} /> : null}
       </div>
     </PanelCard>
   );
