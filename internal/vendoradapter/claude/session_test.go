@@ -624,17 +624,24 @@ func TestSessionInterruptContextCanceledDoesNotCloseSession(t *testing.T) {
 		t.Fatalf("Send failed: %v", err)
 	}
 
-	// Create a context that is canceled immediately
+	// Hold the write semaphore so Interrupt cannot take the write slot and
+	// the canceled context is the only ready case. Without this, Interrupt
+	// writes at once, the fake CLI finishes the turn, and the done channel
+	// and the canceled context race in the final select: nil is a correct
+	// outcome there, so only the gated ordering is asserted.
+	claudeSess := asClaudeSession(t, sess)
+	claudeSess.writeSem <- struct{}{}
+
 	cancelCtx, cancel := context.WithCancel(ctx)
 	cancel()
 
 	intErr := sess.Interrupt(cancelCtx, turn)
+	<-claudeSess.writeSem
 	if !errors.Is(intErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", intErr)
 	}
 
 	// Session is NOT closed: verify state is not stateClosed
-	claudeSess := asClaudeSession(t, sess)
 	claudeSess.mu.Lock()
 	state := claudeSess.state
 	claudeSess.mu.Unlock()
@@ -642,7 +649,11 @@ func TestSessionInterruptContextCanceledDoesNotCloseSession(t *testing.T) {
 		t.Fatal("session must not be closed when interrupt ctx is canceled")
 	}
 
-	// After result arrives from the fake CLI for the interrupt, session becomes ready
+	// The canceled call wrote nothing, so the turn is still running; a live
+	// Interrupt ends it and the session becomes ready.
+	if intErr2 := sess.Interrupt(ctx, turn); intErr2 != nil {
+		t.Fatalf("follow-up Interrupt failed: %v", intErr2)
+	}
 	_, sawTurnEnd := drainUntilTurnEnd(claudeSess.Observations())
 	if !sawTurnEnd {
 		t.Fatal("expected TurnEnd from interrupted turn")

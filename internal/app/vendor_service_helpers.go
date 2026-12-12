@@ -154,12 +154,23 @@ func (s *VendorService) enrichSessionView(ctx context.Context, info *vendorstore
 	view.Title = s.store.SessionTitle(ctx, info)
 	view.Resumable = s.sessions.Resumable(ctx, info)
 	view.ResumeBlock = s.sessions.ResumeBlock(ctx, info)
+	view.LastTurnUnknown = s.lastTurnUnknown(ctx, info)
 	view.AvailablePermissionModes = s.sessions.availablePermissionModes(view.ID)
 	view.setActivity(s.sessions.Activity(view.ID))
 	if model, ok := s.sessions.liveModel(view.ID); ok {
 		view.Model = model
 	}
 	return view
+}
+
+// lastTurnUnknown reports whether a stopped session left its newest turn
+// unknown. A running session, or a read that fails, reports false.
+func (s *VendorService) lastTurnUnknown(ctx context.Context, info *vendorstore.Session) bool {
+	if !isStoppedState(info.State) {
+		return false
+	}
+	outcome, err := s.store.LastTurnOutcome(ctx, info.ID)
+	return err == nil && outcome == vendorstore.OutcomeUnknown
 }
 
 // publicVendorError maps actor, store and adapter failures onto typed public

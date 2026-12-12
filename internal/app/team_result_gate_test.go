@@ -249,7 +249,9 @@ func TestWriteScopeBouncesOnceThenFails(t *testing.T) {
 	if rec := g.taskRecord(t); rec.State != vendorstore.TaskStateRunning || rec.ScopeBounces != 1 {
 		t.Fatalf("after 1st bounce: state=%s bounces=%d, want running/1", rec.State, rec.ScopeBounces)
 	}
-	rows, err := g.hp.vendorStore.PendingMailboxRows(t.Context(), g.teamID, g.taskID)
+	// The row commits with the bounce event, but the host's wake may already
+	// have claimed or delivered it, so assert on every state, not only pending.
+	rows, err := g.hp.vendorStore.MailboxRows(t.Context(), g.teamID, g.taskID)
 	if err != nil || len(rows) != 1 || rows[0].Kind != vendorstore.MailboxKindSend {
 		t.Fatalf("mailbox rows after 1st bounce = (%+v, %v), want 1 send row", rows, err)
 	}

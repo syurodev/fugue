@@ -233,7 +233,7 @@ func TestPermissionDeniedMarksToolCallDeniedAndKeepsIt(t *testing.T) {
 	if after.Revision != 2 {
 		t.Fatalf("revision = %d, want 2", after.Revision)
 	}
-	if contentOf[transcript.ToolCallContent](t, n.items["t1"].Content).Output == "" {
+	if contentOf[transcript.ToolCallContent](t, after.Content).Output == "" {
 		t.Fatal("the denial message output was dropped")
 	}
 }

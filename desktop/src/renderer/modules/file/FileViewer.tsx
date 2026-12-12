@@ -3,7 +3,7 @@
 // in the same tab, under the same toolbar and the same host read.
 
 import { Copy, ExternalLink, FileQuestion, FolderOpen, Link2, Pencil, Save, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Badge,
   Button,
@@ -16,7 +16,6 @@ import {
   CodeBlockTitle,
   DiffBlock,
   EmptyState,
-  FileTypeIcon,
   IconButton,
   Menu,
   MenuItem,
@@ -26,7 +25,6 @@ import {
   ShadcnTabsList,
   ShadcnTabsTrigger,
   Spinner,
-  shortenPath,
   TokenSpans,
 } from "../../../kit";
 import { FILE_ACTION_LABELS, formatFileSize, type LocalFileVM, useLocalFile } from "../../data";
@@ -160,11 +158,14 @@ export function FileViewer({
   rootName,
   tab,
   editing,
+  tabs,
 }: {
   readonly workspaceId: string;
   readonly rootName: string;
   readonly tab: FileTab;
   readonly editing: FileEditing;
+  /** The slot's tab strip: it shares one row with this file's path, size and controls, and is not remounted when another tab is chosen. */
+  readonly tabs: ReactNode;
 }) {
   const { controller } = editing;
   const read = useLocalFile(workspaceId, rootName, tab.path, undefined, true);
@@ -172,10 +173,11 @@ export function FileViewer({
   const edit = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const diffLines = useMemo(() => (tab.diff ? parseUnifiedDiff(tab.diff) : []), [tab.diff]);
   const hasDiff = diffLines.length > 0 && edit.phase !== "edit";
-  const [view, setView] = useState<"file" | "diff">("file");
+  const [chosen, setChosen] = useState<{ readonly path: string; readonly view: "file" | "diff" }>({ path: tab.path, view: "file" });
+  const view = chosen.path === tab.path ? chosen.view : "file";
+  const setView = (next: "file" | "diff") => setChosen({ path: tab.path, view: next });
   const api = useFileActions(file, tab);
   const shown = file?.rootRelativePath || tab.path;
-  const short = shortenPath(shown, 60);
   const has = (action: (typeof api.actions)[number]) => api.actions.includes(action);
   const insideRoot = file?.kind === "text" && file.rootRelativePath !== "";
 
@@ -187,11 +189,12 @@ export function FileViewer({
 
   // A file the agent changed while this tab only shows it: the viewer's read ran again, and the new text gets the chip.
   const shownContent = file?.kind === "text" ? file.content : undefined;
-  const lastContent = useRef<string | undefined>(undefined);
+  const lastContent = useRef<{ readonly path: string; readonly content: string | undefined }>({ path: tab.path, content: undefined });
   useEffect(() => {
-    if (lastContent.current !== undefined && shownContent !== undefined && shownContent !== lastContent.current) controller.markViewUpdated();
-    lastContent.current = shownContent;
-  }, [shownContent, controller]);
+    const last = lastContent.current;
+    if (last.path === tab.path && last.content !== undefined && shownContent !== undefined && shownContent !== last.content) controller.markViewUpdated();
+    lastContent.current = { path: tab.path, content: shownContent };
+  }, [shownContent, controller, tab.path]);
   // The chip lasts while the tab is on screen.
   useEffect(() => () => controller.dismissChip(), [controller]);
 
@@ -203,108 +206,118 @@ export function FileViewer({
 
   return (
     <div data-part="file-viewer" data-path={tab.path} data-phase={edit.phase} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-w-0 shrink-0 items-center gap-sm border-b border-border-subtle px-lg py-xs">
-        <FileTypeIcon name={shown} folder={file?.kind === "directory"} size="sm" />
-        <span className="min-w-0 truncate font-mono text-code-small text-fg" title={file?.resolvedPath || tab.path}>
-          {short.head}
-          {short.tail}
-        </span>
-        {file ? <span className="kit-tabular shrink-0 text-caption text-fg-muted">{formatFileSize(file.sizeBytes)}</span> : null}
-        {edit.updatedByAgent ? (
-          <span data-part="updated-chip" className="inline-flex shrink-0 items-center gap-xxs">
-            <Badge variant="status" status="info">
-              Updated by agent
-            </Badge>
-            <IconButton
-              size="xs"
-              variant="ghost"
-              label="Dismiss"
-              icon={<X className="size-3" strokeWidth={1.75} aria-hidden />}
-              onClick={() => controller.dismissChip()}
-            />
-          </span>
-        ) : null}
-        <div className="ms-auto flex shrink-0 items-center gap-xs">
-          {readOnlyWhy !== "" ? (
-            <Badge variant="neutral" title={readOnlyLabel(readOnlyWhy, true)}>
-              {readOnlyLabel(readOnlyWhy, false)}
-            </Badge>
+      <div data-part="file-tab-row" className="flex h-9 min-w-0 shrink-0 items-center border-b border-border-subtle">
+        {tabs}
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-sm ps-md pe-sm">
+          {file ? (
+            <span className="flex min-w-0 items-baseline gap-sm text-fg-muted">
+              {/* Cut from the start, so the file name at the end stays in view. */}
+              <span
+                data-part="file-path"
+                className="min-w-0 truncate text-left font-mono text-code-small [direction:rtl]"
+                title={file.resolvedPath || tab.path}
+              >
+                <bdi>{shown}</bdi>
+              </span>
+              <span className="kit-tabular shrink-0 text-caption">{formatFileSize(file.sizeBytes)}</span>
+            </span>
           ) : null}
-          {edit.phase === "edit" ? (
-            overwriting ? (
-              <Button size="xs" variant="danger" busy={edit.saving} icon={<Save className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={overwrite}>
-                Overwrite
-              </Button>
-            ) : (
+          {edit.updatedByAgent ? (
+            <span data-part="updated-chip" className="inline-flex shrink-0 items-center gap-xxs">
+              <Badge variant="status" status="info">
+                Updated by agent
+              </Badge>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label="Dismiss"
+                icon={<X className="size-3" strokeWidth={1.75} aria-hidden />}
+                onClick={() => controller.dismissChip()}
+              />
+            </span>
+          ) : null}
+          <div className="flex shrink-0 items-center gap-xs">
+            {readOnlyWhy !== "" ? (
+              <Badge variant="neutral" title={readOnlyLabel(readOnlyWhy, true)}>
+                {readOnlyLabel(readOnlyWhy, false)}
+              </Badge>
+            ) : null}
+            {edit.phase === "edit" ? (
+              overwriting ? (
+                <Button size="xs" variant="danger" busy={edit.saving} icon={<Save className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={overwrite}>
+                  Overwrite
+                </Button>
+              ) : (
+                <Button
+                  size="xs"
+                  variant="primary"
+                  busy={edit.saving}
+                  disabled={!edit.modified || edit.disk !== "synced"}
+                  title="Save (Ctrl+S or Cmd+S)"
+                  icon={<Save className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                  onClick={save}
+                >
+                  Save
+                </Button>
+              )
+            ) : editable ? (
               <Button
                 size="xs"
-                variant="primary"
-                busy={edit.saving}
-                disabled={!edit.modified || edit.disk !== "synced"}
-                title="Save (Ctrl+S or Cmd+S)"
-                icon={<Save className="size-3.5" strokeWidth={1.5} aria-hidden />}
-                onClick={save}
+                variant="secondary"
+                busy={edit.phase === "loading"}
+                icon={<Pencil className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                onClick={() => void controller.startEdit()}
               >
-                Save
+                Edit
               </Button>
-            )
-          ) : editable ? (
-            <Button
-              size="xs"
-              variant="secondary"
-              busy={edit.phase === "loading"}
-              icon={<Pencil className="size-3.5" strokeWidth={1.5} aria-hidden />}
-              onClick={() => void controller.startEdit()}
-            >
-              Edit
-            </Button>
-          ) : null}
-          {hasDiff && file?.kind === "text" ? (
-            <ShadcnTabs value={view} onValueChange={(v) => setView(v === "diff" ? "diff" : "file")} className="gap-0">
-              <ShadcnTabsList aria-label="View" className="h-7">
-                <ShadcnTabsTrigger value="file" className="px-md text-caption">
-                  File
-                </ShadcnTabsTrigger>
-                <ShadcnTabsTrigger value="diff" className="px-md text-caption">
-                  Diff
-                </ShadcnTabsTrigger>
-              </ShadcnTabsList>
-            </ShadcnTabs>
-          ) : null}
-          {has("open-default") ? (
-            <IconButton
-              size="xs"
-              variant="ghost"
-              label={FILE_ACTION_LABELS["open-default"]}
-              icon={<ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />}
-              onClick={() => api.run("open-default")}
-            />
-          ) : null}
-          {has("reveal") ? (
-            <IconButton
-              size="xs"
-              variant="ghost"
-              label={FILE_ACTION_LABELS.reveal}
-              icon={<FolderOpen className="size-3.5" strokeWidth={1.5} aria-hidden />}
-              onClick={() => api.run("reveal")}
-            />
-          ) : null}
-          {has("copy-path") ? (
-            <Menu
-              side="bottom"
-              align="end"
-              trigger={<IconButton size="xs" variant="ghost" label="Copy path" icon={<Copy className="size-3.5" strokeWidth={1.5} aria-hidden />} />}
-            >
-              <MenuItem icon={<Link2 className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={() => api.run("copy-path")}>
-                {FILE_ACTION_LABELS["copy-path"]}
-              </MenuItem>
-              {has("copy-relative-path") ? (
-                <MenuItem icon={<Link2 className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={() => api.run("copy-relative-path")}>
-                  {FILE_ACTION_LABELS["copy-relative-path"]}
+            ) : null}
+            {hasDiff && file?.kind === "text" ? (
+              <ShadcnTabs value={view} onValueChange={(v) => setView(v === "diff" ? "diff" : "file")} className="gap-0">
+                <ShadcnTabsList aria-label="View" className="h-7">
+                  <ShadcnTabsTrigger value="file" className="px-md text-caption">
+                    File
+                  </ShadcnTabsTrigger>
+                  <ShadcnTabsTrigger value="diff" className="px-md text-caption">
+                    Diff
+                  </ShadcnTabsTrigger>
+                </ShadcnTabsList>
+              </ShadcnTabs>
+            ) : null}
+            {has("open-default") ? (
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label={FILE_ACTION_LABELS["open-default"]}
+                icon={<ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                onClick={() => api.run("open-default")}
+              />
+            ) : null}
+            {has("reveal") ? (
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label={FILE_ACTION_LABELS.reveal}
+                icon={<FolderOpen className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                onClick={() => api.run("reveal")}
+              />
+            ) : null}
+            {has("copy-path") ? (
+              <Menu
+                side="bottom"
+                align="end"
+                trigger={<IconButton size="xs" variant="ghost" label="Copy path" icon={<Copy className="size-3.5" strokeWidth={1.5} aria-hidden />} />}
+              >
+                <MenuItem icon={<Link2 className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={() => api.run("copy-path")}>
+                  {FILE_ACTION_LABELS["copy-path"]}
                 </MenuItem>
-              ) : null}
-            </Menu>
-          ) : null}
+                {has("copy-relative-path") ? (
+                  <MenuItem icon={<Link2 className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={() => api.run("copy-relative-path")}>
+                    {FILE_ACTION_LABELS["copy-relative-path"]}
+                  </MenuItem>
+                ) : null}
+              </Menu>
+            ) : null}
+          </div>
         </div>
       </div>
       {api.note ? (
@@ -324,9 +337,16 @@ export function FileViewer({
         </p>
       ) : null}
       {edit.phase === "edit" ? (
-        <FileEditPane controller={controller} fileName={baseName(shown)} onSave={save} onOverwrite={overwrite} onViewChange={editing.onViewChange} />
+        <FileEditPane
+          key={tab.path}
+          controller={controller}
+          fileName={baseName(shown)}
+          onSave={save}
+          onOverwrite={overwrite}
+          onViewChange={editing.onViewChange}
+        />
       ) : (
-        <ScrollArea orientation="both" className="min-h-0 min-w-0 flex-1">
+        <ScrollArea key={tab.path} orientation="both" className="min-h-0 min-w-0 flex-1">
           {view === "diff" && hasDiff ? (
             <div data-part="file-diff" className="p-md">
               <DiffBlock filePath={shown} lines={diffLines} />

@@ -150,6 +150,25 @@ func (s *Store) SessionTurns(ctx context.Context, session string) ([]TurnState, 
 	return result, nil
 }
 
+// LastTurnOutcome returns the outcome of the session's newest turn: empty while
+// that turn is open, and empty when the session has no turn. Clients read it to
+// tell a stop that left a turn unknown from a quiet one (vendor-runtime §10.1).
+func (s *Store) LastTurnOutcome(ctx context.Context, session string) (string, error) {
+	s.prepare.Lock()
+	defer s.prepare.Unlock()
+	var outcome string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT outcome FROM vendor_turns WHERE session_id=? ORDER BY created_at DESC,turn_id DESC LIMIT 1`,
+		session).Scan(&outcome)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return outcome, nil
+}
+
 // openTurnIDs returns the session's unended turn IDs, oldest first, inside the
 // caller's transaction.
 func openTurnIDs(ctx context.Context, tx *sql.Tx, session string) ([]TurnState, error) {

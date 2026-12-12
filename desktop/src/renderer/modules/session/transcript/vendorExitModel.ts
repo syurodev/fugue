@@ -33,13 +33,26 @@ export function splitExitText(text: string): { readonly lead: string; readonly t
   return { lead: text.slice(0, at), tail: text.slice(at + 2).trim() };
 }
 
+function exitCodeOf(item: TranscriptItemVM): number | undefined {
+  const view = displayView(item);
+  const legacy = LEGACY_CODE_RE.exec(splitExitText(view.text).lead);
+  return view.exitCode ?? (legacy ? Number(legacy[1]) : undefined);
+}
+
+/** The code of the newest `vendor_exit` notice among the items (oldest first); undefined when there is none or its content is locked. */
+export function lastVendorExitCode(items: readonly TranscriptItemVM[]): number | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item && isVendorExitNotice(item)) return item.contentLocked ? undefined : exitCodeOf(item);
+  }
+  return undefined;
+}
+
 export function summarizeVendorExit(item: TranscriptItemVM, vendor: string): VendorExitSummary {
   const locked = item.contentLocked;
   const name = vendorName(vendor);
   if (locked) return { title: `${name} exited`, tail: "", locked };
-  const view = displayView(item);
-  const { lead, tail } = splitExitText(view.text);
-  const legacy = LEGACY_CODE_RE.exec(lead);
-  const code = view.exitCode ?? (legacy ? Number(legacy[1]) : undefined);
+  const { tail } = splitExitText(displayView(item).text);
+  const code = exitCodeOf(item);
   return { title: code === undefined ? `${name} exited` : `${name} exited (code ${code})`, tail, locked };
 }

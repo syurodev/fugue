@@ -688,8 +688,13 @@ type VendorSession struct {
 	// from its turn (FUG-238); the session is working while it is above zero.
 	// Transient like activity.
 	BackgroundAgents int32 `protobuf:"varint,27,opt,name=background_agents,json=backgroundAgents,proto3" json:"background_agents,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// last_turn_unknown is set only on a stopped session whose newest turn ended
+	// with the outcome unknown: the process stopped mid-turn, so that turn may not
+	// have finished. Clients use it only to decide whether to warn about a stop
+	// (vendor-runtime §10.1); the turn stays unknown and never runs again.
+	LastTurnUnknown bool `protobuf:"varint,28,opt,name=last_turn_unknown,json=lastTurnUnknown,proto3" json:"last_turn_unknown,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *VendorSession) Reset() {
@@ -909,6 +914,13 @@ func (x *VendorSession) GetBackgroundAgents() int32 {
 		return x.BackgroundAgents
 	}
 	return 0
+}
+
+func (x *VendorSession) GetLastTurnUnknown() bool {
+	if x != nil {
+		return x.LastTurnUnknown
+	}
+	return false
 }
 
 type ProbeVendorsRequest struct {
@@ -3585,7 +3597,7 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12*\n" +
 	"\x11resume_session_id\x18\x03 \x01(\tR\x0fresumeSessionId\x12'\n" +
-	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\xe0\a\n" +
+	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\"\x8c\b\n" +
 	"\rVendorSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -3617,7 +3629,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\trole_name\x18\x18 \x01(\tR\broleName\x12\x16\n" +
 	"\x06branch\x18\x19 \x01(\tR\x06branch\x12#\n" +
 	"\rworktree_path\x18\x1a \x01(\tR\fworktreePath\x12+\n" +
-	"\x11background_agents\x18\x1b \x01(\x05R\x10backgroundAgents\"I\n" +
+	"\x11background_agents\x18\x1b \x01(\x05R\x10backgroundAgents\x12*\n" +
+	"\x11last_turn_unknown\x18\x1c \x01(\bR\x0flastTurnUnknown\"I\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
 	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +

@@ -167,6 +167,35 @@ export function FileSlot({ pane }: SlotProps) {
   };
   const closingEntry = closing === null ? undefined : entries.current.get(closing);
 
+  const tabsNode = active ? (
+    <ShadcnTabs value={active.path} onValueChange={(v) => typeof v === "string" && select(v)} className="max-w-[65%] min-w-0 flex-none gap-0">
+      <ShadcnTabsList variant="line" aria-label="Open files" data-part="file-tabs" className="h-9 w-full justify-start gap-0 overflow-x-auto rounded-none p-0">
+        {files.map((f) => {
+          const dirty = entries.current.get(f.path)?.controller.dirty ?? false;
+          return (
+            <div key={f.path} data-part="file-tab" data-modified={dirty || undefined} className="group/file-tab relative flex shrink-0 items-center">
+              <ShadcnTabsTrigger value={f.path} title={f.path} className={cn("h-9 flex-none gap-xs rounded-none ps-md pe-7 text-small")}>
+                <FileTypeIcon name={f.path} size="xs" />
+                <span className="max-w-[14rem] truncate">{baseName(f.path)}</span>
+                {dirty ? (
+                  <span data-part="modified-dot" role="img" aria-label="Unsaved changes" className="size-1.5 shrink-0 rounded-full bg-status-warning" />
+                ) : null}
+              </ShadcnTabsTrigger>
+              <button
+                type="button"
+                aria-label={`Close ${baseName(f.path)}`}
+                onClick={() => requestClose(f.path)}
+                className="kit-focus-ring absolute end-1 z-sticky flex size-5 cursor-pointer items-center justify-center rounded-sm text-icon-muted hover:bg-hover-wash hover:text-fg"
+              >
+                <X className="size-3" strokeWidth={1.75} aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+      </ShadcnTabsList>
+    </ShadcnTabs>
+  ) : null;
+
   return (
     <SlotContainer
       chrome={chrome}
@@ -181,39 +210,8 @@ export function FileSlot({ pane }: SlotProps) {
     >
       {active ? (
         <>
-          <ShadcnTabs value={active.path} onValueChange={(v) => typeof v === "string" && select(v)} className="shrink-0 gap-0">
-            <ShadcnTabsList
-              variant="line"
-              aria-label="Open files"
-              data-part="file-tabs"
-              className="h-9 w-full justify-start gap-0 overflow-x-auto rounded-none border-b border-border-subtle p-0"
-            >
-              {files.map((f) => {
-                const dirty = entries.current.get(f.path)?.controller.dirty ?? false;
-                return (
-                  <div key={f.path} data-part="file-tab" data-modified={dirty || undefined} className="group/file-tab relative flex shrink-0 items-center">
-                    <ShadcnTabsTrigger value={f.path} title={f.path} className={cn("h-9 flex-none gap-xs rounded-none ps-md pe-7 text-small")}>
-                      <FileTypeIcon name={f.path} size="xs" />
-                      <span className="max-w-[14rem] truncate">{baseName(f.path)}</span>
-                      {dirty ? (
-                        <span data-part="modified-dot" role="img" aria-label="Unsaved changes" className="size-1.5 shrink-0 rounded-full bg-status-warning" />
-                      ) : null}
-                    </ShadcnTabsTrigger>
-                    <button
-                      type="button"
-                      aria-label={`Close ${baseName(f.path)}`}
-                      onClick={() => requestClose(f.path)}
-                      className="kit-focus-ring absolute end-1 z-sticky flex size-5 cursor-pointer items-center justify-center rounded-sm text-icon-muted hover:bg-hover-wash hover:text-fg"
-                    >
-                      <X className="size-3" strokeWidth={1.75} aria-hidden />
-                    </button>
-                  </div>
-                );
-              })}
-            </ShadcnTabsList>
-          </ShadcnTabs>
           <FileViewer
-            key={active.path}
+            tabs={tabsNode}
             workspaceId={workspaceId}
             rootName={rootName}
             tab={active}

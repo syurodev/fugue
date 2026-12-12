@@ -6,7 +6,6 @@ import {
   type AnswerInteractionInput,
   type InboxResourceError,
   type PendingInteractionVM,
-  resolveConfirmActions,
   toInboxResourceError,
   useAnswerInteraction,
   useInboxSecrets,
@@ -24,9 +23,8 @@ import {
   formatResourceErrorMessage,
   type InboxSlotNotice,
   interactionPinKey,
-  isTeamProposalRequest,
-  resolveQuestionCancelAction,
   sessionPaneInputFor,
+  shortcutAnswerFor,
 } from "./inboxHelpers";
 
 const INBOX_EMPTY_PROPS = {
@@ -132,25 +130,16 @@ export function InboxSlot(_props: SlotProps) {
   useSlotShortcut("j", () => moveSelection(1));
   useSlotShortcut("k", () => moveSelection(-1));
 
-  useSlotShortcut("mod+shift+a", (event) => {
-    if (!activeItem || busyKey === activeKey || isTeamProposalRequest(activeItem)) return;
-    if (activeItem.kind !== "confirm") return;
-    const { offerAllowOnce } = resolveConfirmActions(activeItem);
-    if (!offerAllowOnce) return;
+  const answerFromShortcut = (event: KeyboardEvent, action: "approve" | "deny") => {
+    if (!activeItem || busyKey === activeKey) return;
+    const input = shortcutAnswerFor(activeItem, action);
+    if (!input) return;
     event.preventDefault();
-    handleSubmit(activeItem, { requestId: activeItem.requestId, incarnation: activeItem.incarnation, outcome: "allowed_once" }, false);
-  });
+    handleSubmit(activeItem, input, false);
+  };
 
-  useSlotShortcut("mod+shift+x", (event) => {
-    if (!activeItem || busyKey === activeKey || isTeamProposalRequest(activeItem)) return;
-    event.preventDefault();
-    if (activeItem.kind === "question") {
-      const cancel = resolveQuestionCancelAction(activeItem);
-      handleSubmit(activeItem, { requestId: activeItem.requestId, incarnation: activeItem.incarnation, outcome: cancel.outcome }, false);
-      return;
-    }
-    handleSubmit(activeItem, { requestId: activeItem.requestId, incarnation: activeItem.incarnation, outcome: "denied" }, false);
-  });
+  useSlotShortcut("mod+shift+a", (event) => answerFromShortcut(event, "approve"));
+  useSlotShortcut("mod+shift+x", (event) => answerFromShortcut(event, "deny"));
 
   const resourceFailure = pickResourceFailure(secretsQuery, vaultQuery, sessionsQuery);
   const pendingErrorMessage = error ? formatResourceErrorMessage(toInboxResourceError(error), "Pending approvals") : null;

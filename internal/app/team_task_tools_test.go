@@ -159,12 +159,11 @@ func TestTaskStartReturnsImmediatelyAndTheDelegatorIsWokenOnce(t *testing.T) {
 	if err != nil || doneRes.IsError {
 		t.Fatalf("fugue_task_done = (%+v, %v), want success", doneRes, err)
 	}
-	pending, err = f.hp.vendorStore.PendingMailbox(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pending) != 1 || pending[0].RecipientTaskID != f.managerTaskID {
-		t.Fatalf("pending after done = %+v, want 1 row for %s", pending, f.managerTaskID)
+	// The row commits with the done event; the host's wake may already have
+	// claimed or delivered it, so assert on every state, not only pending.
+	rows, err := f.hp.vendorStore.MailboxRows(ctx, f.teamID, f.managerTaskID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("mailbox rows for %s after done = (%+v, %v), want 1", f.managerTaskID, rows, err)
 	}
 }
 
@@ -333,12 +332,11 @@ func TestEndedTurnWithoutReportIsNudgedOnceThenFailsNoReport(t *testing.T) {
 	if mem.State != vendorstore.TaskStateFailed || mem.FailureCode != "no_report" {
 		t.Fatalf("member = (%s, %s), want (failed, no_report)", mem.State, mem.FailureCode)
 	}
-	pending, err := f.hp.vendorStore.PendingMailbox(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pending) != 1 || pending[0].RecipientTaskID != f.managerTaskID {
-		t.Fatalf("pending = %+v, want 1 wake for %s", pending, f.managerTaskID)
+	// The row commits with the failure event, but the host's wake may already
+	// have claimed or delivered it, so assert on every state, not only pending.
+	rows, err := f.hp.vendorStore.MailboxRows(ctx, f.teamID, f.managerTaskID)
+	if err != nil || len(rows) != 1 || rows[0].Kind != vendorstore.MailboxKindDigest {
+		t.Fatalf("mailbox rows for %s = (%+v, %v), want 1 digest row", f.managerTaskID, rows, err)
 	}
 }
 

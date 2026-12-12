@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCompactedNotice, summarizeCompacted } from "./compactedModel";
+import { compactedTitle, compactingElapsed, compactionPhase, isCompactedNotice, summarizeCompacted } from "./compactedModel";
 import { item } from "./fixtures";
 import { activityLabel } from "./liveTurn";
 
@@ -26,5 +26,36 @@ describe("compacted notices", () => {
 
   it("reads the checking_permission activity as a status line", () => {
     expect(activityLabel("checking_permission")).toBe("Checking permission…");
+  });
+
+  it("tells running, done and failed compactions apart", () => {
+    expect(compactionPhase(notice("status", "compacting"))).toBe("running");
+    expect(compactionPhase(notice("status", "waiting"))).toBeUndefined();
+    expect(compactionPhase(notice("compacted", "Context compacted"))).toBe("done");
+    expect(compactionPhase(notice("compact_failed", "Compaction did not finish"))).toBe("failed");
+    expect(compactionPhase(item({ id: "t", kind: "tool_call", sequence: 1, meta: { code: "status" }, view: { text: "compacting" } }))).toBeUndefined();
+  });
+
+  it("words the token count like the rest of the app and keeps old and bare headlines", () => {
+    expect(compactedTitle("Context compacted (467266 tokens before)")).toBe("Context compacted (467.3k tokens before)");
+    expect(compactedTitle("Context compacted (950 tokens before)")).toBe("Context compacted (950 tokens before)");
+    expect(compactedTitle("Context compacted")).toBe("Context compacted");
+    expect(summarizeCompacted(notice("compacted", "Context compacted (467266 tokens before)\n\nbody")).title).toBe("Context compacted (467.3k tokens before)");
+  });
+
+  it("measures the running time from the first status frame, growing with the clock", () => {
+    const running = item({
+      id: "n",
+      kind: "notice",
+      sequence: 1,
+      meta: { code: "status" },
+      view: { text: "compacting" },
+      createdAt: "2026-12-01T10:00:00Z",
+      updatedAt: "2026-12-01T10:00:30Z",
+    });
+    expect(compactingElapsed(running, Date.parse("2026-12-01T10:01:05Z"))).toBe("1m 5s");
+    // A clock behind the last revision (a reload) never shows less than the host's own span.
+    expect(compactingElapsed(running, Date.parse("2026-12-01T10:00:00Z"))).toBe("30s");
+    expect(compactingElapsed(item({ id: "n", kind: "notice", sequence: 1 }), Date.now())).toBe("");
   });
 });

@@ -59,6 +59,14 @@ const (
 	OutcomeFailed    = string(vendor.OutcomeFailed)
 )
 
+// statusNotice is the open system/status notice: the repeats of the same
+// status revise it, and a compact_boundary turns a compacting one into the
+// compacted row (FUG-242).
+type statusNotice struct {
+	item   transcript.Item
+	status string
+}
+
 type unsupportedNotice struct {
 	item  *transcript.Item
 	count int
@@ -91,6 +99,11 @@ type Normalizer struct {
 	turnFinished map[string]bool
 	items        map[string]*transcript.Item
 	msgCounts    map[string]int
+	msgOrder     []string
+	// released remembers recently released item ids (release.go).
+	released releasedIDs
+	// planID is the id of the one plan item still tracked.
+	planID string
 	// streams and streamOrdinals hold live text accumulation for the message
 	// being streamed; they are dropped at block stop, message stop and turn end.
 	streams            map[string]*streamBlock
@@ -115,6 +128,9 @@ type Normalizer struct {
 	// compacted is the latest compacted notice; the summary that follows the
 	// boundary extends it.
 	compacted *compactedNotice
+	// status is the open status notice; output, a blank status or a new
+	// status ends it.
+	status *statusNotice
 	// retry is the session's single api_retry notice: repeats bump its counter
 	// instead of adding rows (the unsupported-notice dedupe, TR-06 v0.4).
 	retry *unsupportedNotice

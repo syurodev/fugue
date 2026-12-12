@@ -5,10 +5,12 @@ import { classifyHostError, NO_CAPABILITY_VM, useTranscript, useVendorProbes, us
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { DraftComposer } from "./composer/DraftComposer";
 import { SessionComposer } from "./composer/SessionComposer";
+import { ResumeSessionButton } from "./ResumeSessionButton";
 import { StoppedSessionBanner } from "./StoppedSessionBanner";
-import { isStopped } from "./stoppedSession";
+import { isStopped, stopNeedsBanner } from "./stoppedSession";
 import { SessionTaskButton } from "./tasks/SessionTaskButton";
 import { TranscriptView } from "./transcript/TranscriptView";
+import { lastVendorExitCode, vendorName } from "./transcript/vendorExitModel";
 
 /** A pane without a session id is a draft: an empty transcript and a composer that starts the session on the first send. */
 export function SessionSlot({ pane }: SlotProps) {
@@ -65,10 +67,14 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
     });
   };
 
+  const exitCode = lastVendorExitCode(transcript.items);
+  const showStopped = stopped && stopNeedsBanner({ ...session, exitCode });
   const banner =
-    stopped || transcript.contentLocked ? (
+    showStopped || transcript.contentLocked ? (
       <div className="flex flex-col gap-xs">
-        {stopped ? <StoppedSessionBanner session={session} onNewSession={newSessionLike} /> : null}
+        {showStopped ? (
+          <StoppedSessionBanner session={session} exitCode={exitCode} vendorLabel={vendorName(session.vendor ?? "")} onNewSession={newSessionLike} />
+        ) : null}
         {transcript.contentLocked ? (
           <Banner kind="warning" message="The vault is locked, so message content is hidden. Unlock it to read this session." />
         ) : null}
@@ -78,7 +84,12 @@ function LiveSession({ sessionId, openInbox }: { readonly sessionId: string; rea
   return (
     <SlotContainer
       chrome={chrome}
-      headerExtras={<SessionTaskButton sessionId={sessionId} workspaceId={session?.workspaceId ?? ""} />}
+      headerExtras={
+        <>
+          {stopped && session.resumable ? <ResumeSessionButton sessionId={sessionId} /> : null}
+          <SessionTaskButton sessionId={sessionId} workspaceId={session?.workspaceId ?? ""} />
+        </>
+      }
       layout="centered"
       scroll="virtual"
       loading={transcript.isLoading}

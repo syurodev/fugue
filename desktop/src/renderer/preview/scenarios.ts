@@ -596,6 +596,20 @@ export function compactedScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+/** One compaction in each state (FUG-242): running with its elapsed time, finished with a formatted count and summary, and one that never finished. */
+export function compactionStatesScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Keep going on the parser fix." } });
+  add(list, "t1", K.NOTICE, {
+    metadata: { level: "info", code: "compacted" },
+    view: { text: `Context compacted (467266 tokens before)\n\n${COMPACT_SUMMARY}` },
+  });
+  add(list, "t1", K.NOTICE, { metadata: { level: "warning", code: "compact_failed" }, view: { text: "Compaction did not finish" } });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "status" }, view: { text: "compacting" }, createdAt: at(100), updatedAt: at(130) });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const EXIT_TAIL = [
   "TypeError: Cannot read properties of undefined (reading 'schema')",
   "    at resolveDeferredTool (cli.js:4812:21)",
@@ -619,6 +633,46 @@ export function vendorExitScenario(locked: boolean): PreviewScenario {
   });
   const closed = { ...SESSIONS[0], state: "closed", closeReason: "vendor_exit", resumable: false, resumeBlock: "no_handle" };
   return { entries: list, openItemIds: [], pending: [], sessions: [closed, SESSIONS[1]] as never };
+}
+
+export type StoppedKind = "quiet" | "resuming" | "failed" | "exit" | "unknown";
+
+const SEND_REFUSED = new ConnectError("preview host refusal", Code.ResourceExhausted, undefined, [
+  { desc: ErrorDetailSchema, value: { code: "vendor.capacity" } },
+]);
+
+/**
+ * A stopped session whose Send resumes it (FUG-214). `quiet`: the host stopped it, no banner, the composer takes a message.
+ * `resuming`: the Send is in flight (never answers). `failed`: the resume was refused, the text stays. `exit`: the vendor
+ * exited with code 1. `unknown`: the stop came mid-turn.
+ */
+export function stoppedScenario(kind: StoppedKind): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "Run the failing test and fix it." } });
+  add(list, "t1", K.ASSISTANT_MESSAGE, {
+    metadata: { model: "claude-sonnet-4-6" },
+    view: { text: "The guard test passes now; I changed `internal/git/git.go`." },
+  });
+  if (kind === "exit") {
+    add(list, "t1", K.NOTICE, {
+      metadata: { level: "error", code: "vendor_exit" },
+      view: { text: "The vendor process exited by itself with exit code 1.", exitCode: 1 },
+    });
+  }
+  const closeReason = kind === "exit" ? "vendor_exit" : "host_stop";
+  const stopped = { ...SESSIONS[0], state: "closed", closeReason, resumable: true, resumeBlock: "", lastTurnUnknown: kind === "unknown" };
+  const vendor =
+    kind === "resuming"
+      ? { send: () => new Promise<never>(() => undefined) }
+      : kind === "failed"
+        ? {
+            send: () => {
+              throw SEND_REFUSED;
+            },
+          }
+        : undefined;
+  return { entries: list, openItemIds: [], pending: [], sessions: [stopped, SESSIONS[1]] as never, sessionState: "closed", vendor };
 }
 
 /**

@@ -192,3 +192,35 @@ func testStoreWithJournalRetention(t *testing.T, retention int) *Store {
 	t.Cleanup(func() { requireNoError(t, s.Close()) })
 	return s
 }
+
+// LastTurnOutcome reads the newest turn only: empty without a turn or while the
+// turn is open, then the outcome the turn ended with.
+func TestLastTurnOutcomeReadsTheNewestTurn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, _ := testStore(t)
+	if err := store.CreateSession(ctx, &Session{ID: "t2", Vendor: journalTestVendor, AccountID: journalTestAccount, Role: journalTestRole, State: StateStarting}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.LastTurnOutcome(ctx, "t2"); err != nil || got != "" {
+		t.Fatalf("no turn: outcome = %q, %v; want empty", got, err)
+	}
+	if _, err := store.Append(ctx, "t2", 1, &Event{Type: VendorTurnStarted, TurnID: journalEndedTurn, TurnOrigin: TurnOriginFugue}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(ctx, "t2", 2, &Event{Type: VendorTurnEnded, TurnID: journalEndedTurn, Outcome: OutcomeCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.LastTurnOutcome(ctx, "t2"); err != nil || got != OutcomeCompleted {
+		t.Fatalf("ended turn: outcome = %q, %v; want completed", got, err)
+	}
+	if _, err := store.Append(ctx, "t2", 3, &Event{Type: VendorTurnStarted, TurnID: "z-turn-2", TurnOrigin: TurnOriginFugue}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.LastTurnOutcome(ctx, "t2"); err != nil || got != OutcomeUnknown {
+		t.Fatalf("after recovery: outcome = %q, %v; want unknown", got, err)
+	}
+}

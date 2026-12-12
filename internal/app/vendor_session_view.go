@@ -54,6 +54,9 @@ type VendorSessionView struct {
 	// BackgroundAgents counts the subagents running detached from the turn;
 	// the session is not idle while it is above zero. Memory only.
 	BackgroundAgents int `json:"background_agents,omitempty"`
+	// LastTurnUnknown is set on a stopped session whose newest turn ended
+	// unknown: the stop came mid-turn, so that turn may not have finished.
+	LastTurnUnknown bool `json:"last_turn_unknown,omitempty"`
 	// TeamID, LeadSessionID and RoleName place a team session in the sidebar's
 	// tree (FUG-230): the lead session id is the same on the lead and on every
 	// member, and all three are empty for a lone session. Branch and

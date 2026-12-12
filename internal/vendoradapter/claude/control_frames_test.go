@@ -6,6 +6,7 @@ package claude
 
 import (
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -52,8 +53,10 @@ func startFrameSession(t *testing.T, configDir string) *frameSession {
 func (fs *frameSession) awaitObservation(t *testing.T, match func(*Observation) bool) Observation {
 	t.Helper()
 	for {
-		obs, ok := <-fs.sess.Observations()
-		if !ok {
+		// Await fails the test instead of blocking forever; a closed channel
+		// yields the zero Observation.
+		obs := testutil.Await(t, fs.sess.Observations())
+		if reflect.DeepEqual(obs, Observation{}) {
 			t.Fatal("the session ended before the expected observation")
 		}
 		if match(&obs) {
@@ -81,13 +84,12 @@ func (fs *frameSession) waitingForEcho(id string) bool {
 func TestUnacknowledgedAnswerWarnsAndShowsANotice(t *testing.T) {
 	t.Parallel()
 	fs := startFrameSession(t, fakeControlTurnConfigDir)
-	armed := fs.clk.Pending()
 	if err := fs.sess.Resolve(t.Context(), vendor.ApprovalRef{ID: fs.req.RequestID}, vendor.Decision{Allow: true}); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	// The fake never echoes: the wait is armed on the fake clock, and its
-	// expiry is the only thing that can produce the notice.
-	testutil.Spin(t, "the echo wait to arm its timer", func() bool { return fs.clk.Pending() > armed })
+	// The fake never echoes: the wait's timer is armed on the fake clock
+	// before Resolve returns, and its expiry is the only thing that can
+	// produce the notice.
 	fs.clk.Advance(answerEchoTimeout)
 	obs := fs.awaitObservation(t, func(o *Observation) bool { return noticeWithCode(o, noticeCodeAnswerUnacknowledged) })
 	if got := obs.Records[0].TurnID; got == "" {

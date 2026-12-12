@@ -105,11 +105,26 @@ func assertMailboxReleaseAndDeliver(t *testing.T, s *Store, teamID, batchID stri
 	if deliverErr := s.MarkMailboxBatchDelivered(ctx, batchID); deliverErr != nil {
 		t.Fatalf("MarkMailboxBatchDelivered: %v", deliverErr)
 	}
+	assertMailboxRowsAfterDeliver(t, s, teamID)
 	if empty, pendErr := s.PendingMailbox(ctx); pendErr != nil || len(empty) != 0 {
 		t.Fatalf("PendingMailbox after deliver = %+v, %v", empty, pendErr)
 	}
 	if empty, delErr := s.DeliveringMailboxBatches(ctx); delErr != nil || len(empty) != 0 {
 		t.Fatalf("DeliveringMailboxBatches after deliver = %+v, %v", empty, delErr)
+	}
+}
+
+// assertMailboxRowsAfterDeliver checks that MailboxRows keeps showing the
+// delivered rows that PendingMailboxRows no longer does.
+func assertMailboxRowsAfterDeliver(t *testing.T, s *Store, teamID string) {
+	t.Helper()
+	ctx := t.Context()
+	if pend, err := s.PendingMailboxRows(ctx, teamID, decideTestLeadTask); err != nil || len(pend) != 0 {
+		t.Fatalf("PendingMailboxRows after deliver = %+v, %v, want none", pend, err)
+	}
+	all, err := s.MailboxRows(ctx, teamID, decideTestLeadTask)
+	if err != nil || len(all) != 2 || all[0].State != MailboxDelivered || all[1].State != MailboxDelivered {
+		t.Fatalf("MailboxRows after deliver = %+v, %v, want 2 delivered rows", all, err)
 	}
 }
 
