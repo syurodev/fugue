@@ -67,7 +67,7 @@ const account = (extra: Partial<AccountVM> = {}): AccountVM => ({
   ...extra,
 });
 
-const window = (utilization: number, status = "allowed") => ({ name: "5h", utilization, resetsAt: "", status });
+const window = (utilization: number, status = "allowed") => ({ name: "5h", group: "", label: "", utilization, resetsAt: "", status });
 
 const team = (tasks: readonly TaskNodeVM[], budget: TeamViewVM["budget"], state = "active"): Pick<TeamViewVM, "budget" | "tasks" | "summary"> => ({
   budget,
