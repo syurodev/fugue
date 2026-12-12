@@ -6,7 +6,7 @@ import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folder
 import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL, type LocalFileActionResult, type LocalFilesBridge } from "../shared/localFiles";
 import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL, type MemoryFilesBridge } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL, type MenuCommandsBridge, parseMenuCommand } from "../shared/menuCommands";
-import { normalizeWindowPlatform, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
+import { normalizeWindowPlatform, type UnsavedGateBridge, WINDOW_CONTROL_CHANNELS, type WindowControlsBridge } from "../shared/windowControls";
 
 const APP_ORIGIN = "app://app";
 
@@ -68,10 +68,21 @@ const menuCommands: MenuCommandsBridge = {
   },
 };
 
+const unsavedGate: UnsavedGateBridge = {
+  setUnsavedCount: (count) => ipcRenderer.send(WINDOW_CONTROL_CHANNELS.setUnsavedCount, count),
+  onCloseRequested: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(WINDOW_CONTROL_CHANNELS.closeRequested, handler);
+    return () => ipcRenderer.removeListener(WINDOW_CONTROL_CHANNELS.closeRequested, handler);
+  },
+  resolveClose: (proceed) => ipcRenderer.send(WINDOW_CONTROL_CHANNELS.resolveClose, proceed === true),
+};
+
 contextBridge.exposeInMainWorld("fugue", {
   requestPort: (): void => ipcRenderer.send("fugue:request-port"),
   windowControls,
   menuCommands,
+  ...unsavedGate,
   ...folderPicker,
   ...memoryFiles,
   ...localFiles,

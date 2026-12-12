@@ -6,7 +6,7 @@ import type { MenuCommand } from "../../shared/menuCommands";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
 import type { FilesSelection, OpenFileRequest } from "../modules/registry";
 import { FILES_RAIL, SLOT_MODULES } from "../modules/registry";
-import { createSlotShortcutRegistry, type NewPaneInput } from "../slot";
+import { allUnsaved, createSlotShortcutRegistry, type NewPaneInput, subscribeUnsaved, unsavedOfSlot, unsavedTotal } from "../slot";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
@@ -18,6 +18,7 @@ import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memor
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
 import type { CompanionSection, RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
+import { type UnsavedAsk, UnsavedDialog } from "./UnsavedDialog";
 import { useWindowActive } from "./useWindowActive";
 
 export interface AppFrameProps {
@@ -153,7 +154,7 @@ export function AppFrame({
     { initialPreset, initialPanes, initialGrid },
     (arg) => arg.initialGrid ?? createInitialSlotGrid(arg.initialPreset, arg.initialPanes),
   );
-  const dispatch = useCallback((action: SlotGridAction) => {
+  const applyAction = useCallback((action: SlotGridAction) => {
     // focus_slot changes no layout. drop_slot starts its own transition in useSlotDrag so the
     // drag-transform cleanup lands inside the same update callback as the commit.
     if (action.type === "focus_slot" || action.type === "drop_slot") {
@@ -161,6 +162,39 @@ export function AppFrame({
       return;
     }
     runSlotGridTransition(() => rawDispatch(action));
+  }, []);
+  // Closing a slot that holds unsaved editor buffers asks first (FE-07); the window's own close asks the same question below.
+  const [unsavedAsk, setUnsavedAsk] = useState<UnsavedAsk | null>(null);
+  const dispatch = useCallback(
+    (action: SlotGridAction) => {
+      const source = action.type === "close_slot" ? unsavedOfSlot(action.slotId) : undefined;
+      if (source) setUnsavedAsk({ title: "Close this slot?", names: source.names(), saveAll: source.saveAll, proceed: () => applyAction(action) });
+      else applyAction(action);
+    },
+    [applyAction],
+  );
+  useEffect(() => {
+    const bridge = window.fugue;
+    const report = () => bridge?.setUnsavedCount?.(unsavedTotal());
+    // A page that has just loaded holds no buffers: say so, so a count left by the page before it (a reload) cannot block the close.
+    report();
+    const stopCount = subscribeUnsaved(report);
+    const stopAsk = bridge?.onCloseRequested?.(() => {
+      const all = allUnsaved();
+      if (all.names.length === 0) bridge.resolveClose?.(true);
+      else
+        setUnsavedAsk({
+          title: "Close the window?",
+          names: all.names,
+          saveAll: all.saveAll,
+          proceed: () => bridge.resolveClose?.(true),
+          cancel: () => bridge.resolveClose?.(false),
+        });
+    });
+    return () => {
+      stopCount();
+      stopAsk?.();
+    };
   }, []);
   const gridChanged = useEffectEvent((state: SlotGridState) => onGridChange?.(state));
   useEffect(() => {
@@ -462,6 +496,7 @@ export function AppFrame({
             onNewSession={() => handleNewSession()}
           />
         </AppShell>
+        <UnsavedDialog ask={unsavedAsk} onDone={() => setUnsavedAsk(null)} />
         {/* Mounted while open, so a frame with no host behind it (a preview) never reads one. */}
         {quickOpenOpen ? (
           <FILES_RAIL.QuickOpen

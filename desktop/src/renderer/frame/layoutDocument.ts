@@ -7,7 +7,7 @@
 // gives null, and the caller starts from its default. Writing never saves a
 // draft session (§5.7): a draft slot is saved as an empty slot.
 
-import type { SlotKind, SlotPane } from "../slot";
+import { type FileTab, MAX_FILE_TABS, type SlotKind, type SlotPane } from "../slot";
 import { EMPTY_SIDEBAR_PREFS, type SidebarPrefs } from "./sessionListModel";
 import type { SlotGridState } from "./types";
 
@@ -15,12 +15,23 @@ export const LAYOUT_SCHEMA_VERSION = 1;
 
 const MAX_COLUMNS = 3;
 const MAX_ROWS = 2;
-const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "workitems", "accounts", "vault", "settings", "empty"]);
+const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "workitems", "accounts", "vault", "settings", "file", "empty"]);
+
+/** One tab of a File slot: where the file is and where the editor's caret and scroll were. Never the file's text (FE-07). */
+interface FileDoc {
+  readonly path: string;
+  readonly line?: number;
+  readonly line_end?: number;
+  readonly caret?: number;
+  readonly scroll?: number;
+}
 
 interface SlotDoc {
   readonly kind: SlotKind;
   readonly session_id?: string;
   readonly workspace_id?: string;
+  readonly files?: readonly FileDoc[];
+  readonly active_file?: string;
 }
 
 interface ColumnDoc {
@@ -57,11 +68,35 @@ export const SLOT_KIND_TITLES: Readonly<Record<SlotKind, string>> = {
 const EMPTY_SUBTITLE = "Select a session or view";
 
 function slotDoc(pane: SlotPane): SlotDoc {
-  // Memory, Subagents and File slots belong to a workspace or session, which the layout document does not carry, so they come back as empty slots.
-  if (pane.kind === "memory" || pane.kind === "subagents" || pane.kind === "file") return { kind: "empty" };
+  // Memory and Subagents slots belong to a workspace or session, which the layout document does not carry, so they come back as empty slots.
+  if (pane.kind === "memory" || pane.kind === "subagents") return { kind: "empty" };
+  if (pane.kind === "file") return fileSlotDoc(pane);
   if (pane.kind === "session" && pane.sessionId === undefined) return { kind: "empty" };
   if (pane.kind === "session") return { kind: "session", session_id: pane.sessionId, ...(pane.workspaceId ? { workspace_id: pane.workspaceId } : {}) };
   return { kind: pane.kind };
+}
+
+/**
+ * A File slot is saved with its session, its tabs (the paths as the transcript wrote them) and each tab's caret and scroll. A diff
+ * is not saved: it is the transcript's, and the tab opens as a plain file again. A File slot with no session or no tab is empty.
+ */
+function fileSlotDoc(pane: SlotPane): SlotDoc {
+  const tabs = (pane.files ?? []).slice(0, MAX_FILE_TABS);
+  if (pane.sessionId === undefined || tabs.length === 0) return { kind: "empty" };
+  const files: FileDoc[] = tabs.map((t) => ({
+    path: t.path,
+    ...(t.line ? { line: t.line } : {}),
+    ...(t.lineEnd ? { line_end: t.lineEnd } : {}),
+    ...(t.caret ? { caret: t.caret } : {}),
+    ...(t.scrollTop ? { scroll: t.scrollTop } : {}),
+  }));
+  return {
+    kind: "file",
+    session_id: pane.sessionId,
+    ...(pane.workspaceId ? { workspace_id: pane.workspaceId } : {}),
+    files,
+    ...(pane.activeFile ? { active_file: pane.activeFile } : {}),
+  };
 }
 
 /** The layout of a grid as JSON text. Drafts are left out. */
@@ -101,11 +136,37 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 function readSlot(raw: unknown, sessionIds: ReadonlySet<string> | null): SlotDoc | null {
   if (!isRecord(raw) || typeof raw.kind !== "string" || !KINDS.has(raw.kind)) return null;
   const kind = raw.kind as SlotKind;
-  if (kind !== "session") return { kind };
+  if (kind !== "session" && kind !== "file") return { kind };
   const id = raw.session_id;
   // A session that is gone is dropped; the slot stays as an empty one. With no session list to check against, the id is kept.
   if (typeof id !== "string" || id === "" || (sessionIds !== null && !sessionIds.has(id))) return { kind: "empty" };
-  return { kind, session_id: id, ...(typeof raw.workspace_id === "string" && raw.workspace_id !== "" ? { workspace_id: raw.workspace_id } : {}) };
+  const workspace = typeof raw.workspace_id === "string" && raw.workspace_id !== "" ? { workspace_id: raw.workspace_id } : {};
+  if (kind === "session") return { kind, session_id: id, ...workspace };
+  const files = readFiles(raw.files);
+  if (files.length === 0) return { kind: "empty" };
+  return { kind, session_id: id, ...workspace, files, ...(typeof raw.active_file === "string" ? { active_file: raw.active_file } : {}) };
+}
+
+const count = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
+
+function readFiles(raw: unknown): FileDoc[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FileDoc[] = [];
+  for (const entry of raw.slice(0, MAX_FILE_TABS)) {
+    if (!isRecord(entry) || typeof entry.path !== "string" || entry.path === "" || entry.path.length > 4096) continue;
+    const line = count(entry.line);
+    const lineEnd = count(entry.line_end);
+    const caret = count(entry.caret);
+    const scroll = count(entry.scroll);
+    out.push({
+      path: entry.path,
+      ...(line ? { line } : {}),
+      ...(lineEnd ? { line_end: lineEnd } : {}),
+      ...(caret ? { caret } : {}),
+      ...(scroll ? { scroll } : {}),
+    });
+  }
+  return out;
 }
 
 /**
@@ -143,9 +204,27 @@ export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string
               sessionId: slot.session_id,
               ...(slot.workspace_id ? { workspaceId: slot.workspace_id } : {}),
             }
-          : slot.kind === "empty"
-            ? { id, kind: "empty", title: SLOT_KIND_TITLES.empty, subtitle: EMPTY_SUBTITLE }
-            : { id, kind: slot.kind, title: SLOT_KIND_TITLES[slot.kind] },
+          : slot.kind === "file" && slot.session_id !== undefined && slot.files !== undefined
+            ? {
+                id,
+                kind: "file",
+                title: SLOT_KIND_TITLES.file,
+                sessionId: slot.session_id,
+                ...(slot.workspace_id ? { workspaceId: slot.workspace_id } : {}),
+                files: slot.files.map(
+                  (f): FileTab => ({
+                    path: f.path,
+                    ...(f.line ? { line: f.line } : {}),
+                    ...(f.line_end ? { lineEnd: f.line_end } : {}),
+                    ...(f.caret ? { caret: f.caret } : {}),
+                    ...(f.scroll ? { scrollTop: f.scroll } : {}),
+                  }),
+                ),
+                activeFile: slot.files.find((f) => f.path === slot.active_file)?.path ?? slot.files.at(-1)?.path,
+              }
+            : slot.kind === "empty"
+              ? { id, kind: "empty", title: SLOT_KIND_TITLES.empty, subtitle: EMPTY_SUBTITLE }
+              : { id, kind: slot.kind, title: SLOT_KIND_TITLES[slot.kind] },
       );
     }
     columns.push({ id: `col-${colIndex}`, widthWeight: weight, slots });

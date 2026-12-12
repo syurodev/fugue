@@ -20,6 +20,9 @@ export interface FileTab {
   readonly lineEnd?: number;
   /** The unified diff of the tool call that edited the file: a Diff view is offered beside the file when present. */
   readonly diff?: string;
+  /** The caret (a character offset) and the scroll position the editor had in this tab: restored with the layout, never the text itself (FE-07). */
+  readonly caret?: number;
+  readonly scrollTop?: number;
 }
 
 export interface SlotPane {

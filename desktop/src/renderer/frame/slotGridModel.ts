@@ -1,4 +1,4 @@
-import { mergeFileTabs, type NewPaneInput, type SlotPane } from "../slot";
+import { mergeFileTabs, type NewPaneInput, type SlotPane, slotHasUnsaved } from "../slot";
 import { canDragSlot, canDropSlot, computeSlotDropTarget, dropSlot, type SlotDropKind, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { cloneColumns, findSlotPosition, listSlots, MAX_GRID_COLUMNS, MAX_ROWS_PER_COLUMN, makeEmptyPane, normalizeColumns } from "./slotGridHelpers";
 import type { SlotColumn, SlotDirection, SlotGridState, SlotPreset } from "./types";
@@ -347,7 +347,7 @@ function openBeside(state: SlotGridState, originId: string, pane: NewPaneInput):
   if (pane.kind === "file" && pane.sessionId) {
     const existing = positions.find((p) => p.pane.kind === "file" && p.pane.sessionId === pane.sessionId);
     if (existing) {
-      const merged = mergeFileTabs(existing.pane.files ?? [], pane.files ?? []);
+      const merged = mergeFileTabs(existing.pane.files ?? [], pane.files ?? [], (path) => slotHasUnsaved(existing.pane.id, path));
       const cols = cloneColumns(state.columns);
       const col = cols[existing.colIndex];
       if (!col) return state;

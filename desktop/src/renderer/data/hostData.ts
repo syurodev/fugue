@@ -44,6 +44,7 @@ import {
   TOPIC_VAULT,
   TOPIC_VENDOR_SESSIONS,
   TOPIC_WORKITEMS,
+  TOPIC_WORKSPACE_FILES,
   TOPIC_WORKSPACES,
   teamTopic,
   transcriptDeltaTopic,
@@ -56,6 +57,15 @@ import { createWindowLayoutStore, type WindowLayoutStore, type WindowLocks } fro
 import { createWorkItemsActions, type WorkItemsActions } from "./workitemsActions";
 import { createWorkspaceActions, type WorkspaceActions } from "./workspaceActions";
 import { invalidatePreferences, invalidateWorkspaces, withWorkspaceInvalidation } from "./workspaceCache";
+import {
+  createFileWatch,
+  createOpenFilesRegistry,
+  createWorkspaceFileEditor,
+  type FileWatch,
+  type FileWatchEvent,
+  type OpenFilesRegistry,
+  type WorkspaceFileEditor,
+} from "./workspaceFiles";
 
 export interface HostDataOptions {
   readonly transport: Transport;
@@ -102,6 +112,8 @@ export interface HostData {
   readonly localImages: ReturnType<typeof createLocalImageReader>;
   /** Reads one local file or folder a file reference names, through the host (FUG-261). Rejects with a `LocalFileError`. */
   readonly localFiles: ReturnType<typeof createLocalFileReader>;
+  /** The lite editor's host side (FUG-264): the extended read, the conditional save, the open-file set and the change events. */
+  readonly workspaceFiles: { readonly editor: WorkspaceFileEditor; readonly watch: FileWatch; readonly openFiles: OpenFilesRegistry };
   /** The app preferences document (fugue.appstate.v1). */
   readonly preferences: PreferencesActions;
   /** Failure UX recovery actions: detached session Resume/Close and unknown task recovery (FUG-149). */
@@ -231,6 +243,12 @@ export function createHostData({
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
   const refreshMemory = () => void queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll });
 
+  const fileEditor = createWorkspaceFileEditor(createClient(WorkspaceService, transport));
+  const fileWatch = createFileWatch();
+  // One id for this page: the host keys the open-file list by window and drops it when the connection closes.
+  const windowId = crypto.randomUUID();
+  const openFiles = createOpenFilesRegistry((files) => fileEditor.setOpenFiles(windowId, files));
+
   const hooks = {
     transcriptSnapshotApplied: (session: string) => void transcripts.loadNewest(session),
     interactionsResynced: refreshPending,
@@ -252,6 +270,7 @@ export function createHostData({
       void queryClient.invalidateQueries({ queryKey: queryKeys.team(team) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.teams });
     },
+    workspaceFileEvent: (event: FileWatchEvent) => fileWatch.emit(event),
     decodeFailed: (topic: string, error: unknown) => onDecodeError?.(topic, error),
   };
 
@@ -268,6 +287,7 @@ export function createHostData({
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),
     localFiles: createLocalFileReader(createClient(WorkspaceService, transport)),
+    workspaceFiles: { editor: fileEditor, watch: fileWatch, openFiles },
     preferences,
     failure,
     teams,
@@ -283,8 +303,16 @@ export function createHostData({
       manager.addTopic(TOPIC_VAULT);
       manager.addTopic(TOPIC_SECRETS);
       manager.addTopic(TOPIC_WORKITEMS);
+      manager.addTopic(TOPIC_WORKSPACE_FILES);
       const stopUpdates = manager.onTopicUpdate((update) => routeTopicUpdate(update, store, hooks));
+      let connectedBefore = false;
       const stopState = manager.onStateChange((state) => {
+        if (state.state === "connected") {
+          // The host forgets a window's open files with its connection, and changes during the gap were not seen.
+          openFiles.resend();
+          if (connectedBefore) fileWatch.emit({ kind: "resync" });
+          connectedBefore = true;
+        }
         if (state.state !== "connected" || state.incarnationId === store.getState().incarnationId) return;
         // A different host process: everything held belongs to the old one. The
         // topics resubscribe from fresh snapshots and the pages are read again.
@@ -317,6 +345,7 @@ export function createHostData({
         manager.removeTopic(TOPIC_VAULT);
         manager.removeTopic(TOPIC_SECRETS);
         manager.removeTopic(TOPIC_WORKITEMS);
+        manager.removeTopic(TOPIC_WORKSPACE_FILES);
       };
     },
 

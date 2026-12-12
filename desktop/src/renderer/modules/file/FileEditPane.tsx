@@ -1,0 +1,138 @@
+// The editing half of a File tab (FUG-265): the CodeMirror editor, or the side-by-side Compare, under the banners that
+// say what happened on disk. The editor mounts only here, so a tab that is only read never loads CodeMirror (FE-13).
+
+import { Copy, X } from "lucide-react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Banner, Button, CodeCompare, type CodeCompareHandle, CodeEditor, type CodeEditorHandle } from "../../../kit";
+import { copyText } from "../../data";
+import type { FileTabController } from "./fileEditController";
+
+export function FileEditPane({
+  controller,
+  fileName,
+  onSave,
+  onOverwrite,
+  onViewChange,
+}: {
+  readonly controller: FileTabController;
+  readonly fileName: string;
+  readonly onSave: () => void;
+  readonly onOverwrite: () => void;
+  readonly onViewChange: () => void;
+}) {
+  const snap = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const buffer = useRef<CodeEditorHandle | null>(null);
+  const compare = useRef<CodeCompareHandle | null>(null);
+  const [copied, setCopied] = useState(false);
+  const mine = useMemo(() => (snap.compare ? (buffer.current?.text() ?? "") : ""), [snap.compare]);
+  const preserve = snap.lineEnding === "mixed";
+  // One function for the life of the tab: a new one on every render would detach and attach the editor each time.
+  const attach = useCallback(
+    (handle: CodeEditorHandle | null) => {
+      if (!handle) return;
+      buffer.current = handle;
+      controller.attach(handle);
+      return () => {
+        controller.detach();
+        buffer.current = null;
+      };
+    },
+    [controller],
+  );
+
+  return (
+    <div data-part="file-editor" data-disk={snap.disk} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {snap.disk === "changed" ? (
+        <Banner
+          kind="warning"
+          title="Changed on disk"
+          message={
+            snap.keptMine
+              ? "You kept your version. Saving will replace what is on disk."
+              : "This file was changed outside the editor. Your edits are still here."
+          }
+          className="shrink-0 rounded-none"
+          actions={
+            <>
+              <Button size="sm" variant="secondary" onClick={() => controller.reload()}>
+                Reload
+              </Button>
+              <Button size="sm" variant="secondary" disabled={snap.compare} onClick={() => controller.openCompare()}>
+                Compare
+              </Button>
+              {snap.keptMine ? (
+                <Button size="sm" variant="danger" busy={snap.saving} onClick={onOverwrite}>
+                  Overwrite
+                </Button>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={() => controller.keepMine()}>
+                  Keep mine
+                </Button>
+              )}
+            </>
+          }
+        />
+      ) : null}
+      {snap.disk === "deleted" ? (
+        <Banner
+          kind="danger"
+          title="Deleted on disk"
+          message="The file no longer exists. Your text is still here, but it cannot be saved."
+          className="shrink-0 rounded-none"
+          actions={
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Copy className="size-3.5" strokeWidth={1.5} aria-hidden />}
+              onClick={() => void copyText(buffer.current?.text() ?? "").then(setCopied)}
+            >
+              {copied ? "Copied" : "Copy text"}
+            </Button>
+          }
+        />
+      ) : null}
+      {snap.saveError ? (
+        <p
+          role="status"
+          data-part="save-error"
+          className="m-0 shrink-0 border-b border-border-subtle bg-tone-danger-bg px-lg py-xs text-caption text-tone-danger-fg"
+        >
+          {snap.saveError === "too_large"
+            ? "Not saved: the text is over the 1 MiB limit."
+            : snap.saveError === "read_only"
+              ? "Not saved: the host does not allow writing this file."
+              : "Not saved: the host did not answer. Try again."}
+        </p>
+      ) : null}
+      {snap.compare ? (
+        <div data-part="compare-header" className="flex shrink-0 items-center gap-md border-b border-border-subtle px-lg py-xs">
+          <span className="min-w-0 flex-1 truncate text-caption text-fg-muted">On disk. Copy hunks across with the arrows.</span>
+          <span className="min-w-0 flex-1 truncate text-caption text-fg-muted">Your changes</span>
+          <Button size="xs" variant="primary" onClick={() => controller.applyCompare(compare.current?.mergedText() ?? mine)}>
+            Use this result
+          </Button>
+          <Button size="xs" variant="ghost" icon={<X className="size-3.5" strokeWidth={1.5} aria-hidden />} onClick={() => controller.closeCompare()}>
+            Back
+          </Button>
+        </div>
+      ) : null}
+      {snap.compare ? <CodeCompare ref={compare} original={snap.diskText} modified={mine} fileName={fileName} preserveCarriageReturns={preserve} /> : null}
+      <div className={snap.compare ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+        <CodeEditor
+          ref={attach}
+          aria-label={`Editing ${fileName}`}
+          text={snap.start.text}
+          snapshot={snap.start.snapshot}
+          caret={snap.start.caret}
+          scrollTop={snap.start.scrollTop}
+          fileName={fileName}
+          preserveCarriageReturns={preserve}
+          onModifiedChange={(modified) => controller.modifiedChanged(modified)}
+          onUserEdit={() => controller.userEdited()}
+          onSave={onSave}
+          onViewChange={onViewChange}
+        />
+      </div>
+    </div>
+  );
+}

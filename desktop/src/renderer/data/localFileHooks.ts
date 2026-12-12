@@ -1,7 +1,7 @@
 // The React side of the local file read (FUG-261): one file read as a cached query, and the missing-file cache a
 // badge turns to plain text from.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { fileRefKey } from "./fileRefs";
 import { useOptionalHostData } from "./HostDataProvider";
@@ -52,4 +52,15 @@ export function useFileMissing(workspaceId: string, rootName: string, path: stri
 /** The one-time read an idle badge makes while drawing: no subscription, no call. */
 export function isReferenceMissing(workspaceId: string, rootName: string, path: string): boolean {
   return isFileMissing(fileRefKey(workspaceId, rootName, path));
+}
+
+/** Reads one file's preview again: the host said it changed on disk. Matches the query of `useLocalFile` for that tab. */
+export function useRefreshLocalFile(): (workspaceId: string, rootName: string, path: string) => void {
+  const client = useQueryClient();
+  return (workspaceId, rootName, path) => void client.invalidateQueries({ queryKey: ["local-file", workspaceId, rootName, path] });
+}
+
+/** The host side of the editor, or undefined in a page with no host (the editor is then not offered). */
+export function useWorkspaceFiles() {
+  return useOptionalHostData()?.workspaceFiles;
 }

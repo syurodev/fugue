@@ -25,6 +25,7 @@ import type { LiveStore } from "./liveStore";
 import { deltaFromProto, itemFromProto, pendingFromJson, snapshotFromProto, stateFromProto, type WireJsonPending } from "./mappers";
 import { lineFromWire, linesFromSnapshot } from "./teamMappers";
 import type { ChannelLineVM } from "./teamTypes";
+import { type FileWatchEvent, parseFileChange } from "./workspaceFiles";
 
 export const TOPIC_INTERACTION = "interaction";
 export const TOPIC_QUOTA = "quota";
@@ -37,6 +38,7 @@ export const TOPIC_WORKITEMS = "workitems";
 export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 export const TOPIC_TEAM = "team:";
+export const TOPIC_WORKSPACE_FILES = "workspace_files";
 
 /** Not journaled: the live activity of one running turn (host `vendor_session.activity`). */
 export const EVENT_VENDOR_SESSION_ACTIVITY = "vendor_session.activity";
@@ -89,6 +91,8 @@ export interface RouterHooks {
   workitemsChanged(): void;
   /** The `team:<id>` topic spoke: the channel lines changed, and the team read model is stale. */
   teamChannel(team: string, change: TeamChannelChange): void;
+  /** The `workspace_files` topic spoke: a file an editor has open changed on disk, or events were lost. */
+  workspaceFileEvent(event: FileWatchEvent): void;
   /** An update could not be decoded; it was skipped. */
   decodeFailed(topic: string, error: unknown): void;
 }
@@ -109,12 +113,24 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     else if (update.topic === TOPIC_SECRETS) hooks.secretsChanged();
     // The workitems payload is metadata only (task-hub §9): the reads carry the content.
     else if (update.topic === TOPIC_WORKITEMS) hooks.workitemsChanged();
+    else if (update.topic === TOPIC_WORKSPACE_FILES) routeWorkspaceFiles(update, hooks);
     else if (update.topic.startsWith(TOPIC_TEAM)) routeTeam(update, hooks, update.topic.slice(TOPIC_TEAM.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT_DELTA)) routeDelta(update, store, update.topic.slice(TOPIC_TRANSCRIPT_DELTA.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {
     hooks.decodeFailed(update.topic, error);
   }
+}
+
+/** A change of an open file goes to the editors that hold it; a lost stream makes them check every file they hold. */
+function routeWorkspaceFiles(update: TopicUpdate, hooks: RouterHooks): void {
+  if (update.kind === "resync") {
+    hooks.workspaceFileEvent({ kind: "resync" });
+    return;
+  }
+  if (update.kind !== "event" || update.type !== "file_changed") return;
+  const change = parseFileChange(update.payload);
+  if (change) hooks.workspaceFileEvent({ kind: "changed", change });
 }
 
 /** A live activity event patches one session; every other word of the topic (snapshot, durable event, resync) reads the list again. */

@@ -86,6 +86,15 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `@playwright/test` | 1.65.1 | Apache-2.0 | Electron end-to-end tests and light/dark goldens | owner, D-35 | FUG-141 |
 | `@biomejs/biome` | 2.6.8 | MIT OR Apache-2.0 | Lint and format, including the restricted-import rules of H-60 §11 | owner, D-35 | FUG-136 |
 | `@number-flow/react` | 0.6.2 | MIT | Rolling digits for the context window pill and popover under `desktop/src/kit` only (`AnimatedNumber`); honors `prefers-reduced-motion`; depends on `number-flow` and `esm-env`, no install scripts | owner (requested 2026-12-08) | FUG-226 |
+| `@codemirror/state` | 6.7.6 | MIT | Editor state, transactions and the document model of the File slot editor (`desktop/src/kit/codeEditor` only) | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/view` | 6.44.2 | MIT | The editor view of the File slot lite editor; mounted only when a tab enters Edit, in a lazy chunk (`desktop/src/kit/codeEditor` only) | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/commands` | 6.11.2 | MIT | Default key bindings and undo history of the File slot editor (no vim or other keymap packs, FE-16) | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/language` | 6.13.1 | MIT | Syntax highlighting host and language pack matching by file name; colours come from theme syntax tokens only | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/language-data` | 6.5.2 | MIT | The language list; each pack is a dynamic import, loaded by file extension on demand | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/search` | 6.7.3 | MIT | Find and replace query engine and match marking; the find bar itself is built from kit controls | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/merge` | 6.13.0 | MIT | Side-by-side Compare for a file that changed on disk under unsaved edits (FE-05, file editor §4.3) | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/autocomplete` | 6.20.4 | MIT | `closeBrackets` and its key bindings for the File slot editor; no completion popup is used | owner (approved 2026-12-12) | FUG-265 |
+| `@lezer/highlight` | 1.2.5 | MIT | Highlight tags mapped to the theme's `--syntax-*` tokens for the editor | owner (approved 2026-12-12) | FUG-265 |
 
 ## Pinned outside `go.mod`
 

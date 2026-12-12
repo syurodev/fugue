@@ -14,6 +14,8 @@ export const MAX_FILE_TABS = 20;
 export function mergeFileTabs(
   current: readonly FileTab[],
   incoming: readonly FileTab[],
+  /** A path whose tab holds unsaved changes: it is never the one dropped to make room. */
+  keep: (path: string) => boolean = () => false,
 ): { readonly files: readonly FileTab[]; readonly active: string | undefined } {
   let files = [...current];
   for (const tab of incoming) {
@@ -23,11 +25,12 @@ export function mergeFileTabs(
       continue;
     }
     const old = files[at];
-    files[at] = { ...tab, diff: tab.diff ?? old?.diff };
+    files[at] = { ...tab, diff: tab.diff ?? old?.diff, caret: tab.caret ?? old?.caret, scrollTop: tab.scrollTop ?? old?.scrollTop };
   }
   const active = incoming.at(-1)?.path ?? files.at(-1)?.path;
   while (files.length > MAX_FILE_TABS) {
-    const drop = files.findIndex((f) => f.path !== active);
+    const drop = files.findIndex((f) => f.path !== active && !keep(f.path));
+    if (drop < 0) break;
     files = files.filter((_, i) => i !== drop);
   }
   return { files, active };
