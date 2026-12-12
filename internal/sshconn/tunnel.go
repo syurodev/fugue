@@ -3,6 +3,7 @@ package sshconn
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,7 +26,7 @@ var errHubClosed = errcode.New(errcode.Unavailable, "the ssh tunnel is closing")
 // last one is released the client closes after IdleTimeout, and a vault lock
 // closes it at once (SSH-10). The caller must call release exactly when done;
 // calling it twice is harmless.
-func (s *Service) Forward(ctx context.Context, configID, remoteHost string, remotePort int) (localAddr string, release func(), err error) {
+func (s *Service) Forward(ctx context.Context, configID, workspaceID, remoteHost string, remotePort int) (localAddr string, release func(), err error) {
 	if err := ValidateHost(remoteHost); err != nil {
 		return "", nil, err
 	}
@@ -33,6 +34,11 @@ func (s *Service) Forward(ctx context.Context, configID, remoteHost string, remo
 		return "", nil, err
 	}
 	if _, err := s.requireUnlocked(); err != nil {
+		return "", nil, err
+	}
+	// The caller's workspace decides which configurations it may use; a
+	// workspace configuration of another workspace is not found.
+	if _, err := loadVisible(ctx, s.db, configID, workspaceID); err != nil {
 		return "", nil, err
 	}
 	for range 3 {
@@ -96,6 +102,19 @@ func (m *manager) stopAll() {
 	}
 }
 
+// stopUsing stops every actor whose client is made from configuration id: its
+// own, and those of configurations that reach their server through it. Like
+// stopAll it only cancels.
+func (m *manager) stopUsing(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, h := range m.hubs {
+		if h.uses(id) {
+			h.task.Stop()
+		}
+	}
+}
+
 // wait blocks until every actor has finished, after closing the manager to new
 // forwards.
 func (m *manager) wait() {
@@ -154,8 +173,11 @@ type hub struct {
 	deadCh  chan uint64
 	kaCh    chan kaResult
 
-	mu     sync.Mutex // guards client
+	mu     sync.Mutex // guards client and chainIDs
 	client *ssh.Client
+	// chainIDs are the configurations the live client was made through (its
+	// jump), recorded when it connects.
+	chainIDs []string
 
 	channels atomic.Int32
 	wg       sync.WaitGroup // child tasks; Added by the actor only
@@ -169,6 +191,10 @@ type hubState struct {
 	chain      *chain
 	gen        uint64
 	connecting bool
+	// reconnected is set when the actor reconnects after a drop, so a server
+	// that accepts and drops every time is not chased forever. A new acquire,
+	// or a client that survives a keepalive interval, clears it.
+	reconnected bool
 	// cancelConnect ends the connection being made.
 	cancelConnect context.CancelFunc
 	started       bool
@@ -178,6 +204,14 @@ type hubState struct {
 	kaC           <-chan time.Time
 	outstand      bool
 	misses        int
+}
+
+// uses reports whether the hub's configuration, or a jump of its current
+// chain, is id.
+func (h *hub) uses(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.id == id || slices.Contains(h.chainIDs, id)
 }
 
 func (h *hub) currentClient() *ssh.Client {
@@ -272,6 +306,7 @@ func (h *hub) onClientEnded(ctx context.Context, st *hubState, gen uint64) {
 }
 
 func (h *hub) onAcquire(ctx context.Context, st *hubState, req *acquireReq) {
+	st.reconnected = false
 	if len(st.fwds)+len(st.pending) >= MaxForwards {
 		h.reply(req, acquireRes{err: errcode.New(errcode.SSHForwardLimit, "the configuration already has the maximum number of open forwards")})
 		return
@@ -359,6 +394,7 @@ func (h *hub) onConnected(ctx context.Context, st *hubState, res connResult) {
 	st.gen++
 	h.mu.Lock()
 	h.client = res.ch.client
+	h.chainIDs = res.ch.ids
 	h.mu.Unlock()
 	h.watchClient(st.gen, res.ch.client)
 	st.misses, st.outstand = 0, false
@@ -391,6 +427,11 @@ func (h *hub) onDead(ctx context.Context, st *hubState) {
 	if len(st.fwds) == 0 {
 		return
 	}
+	if st.reconnected {
+		h.m.s.log.WarnContext(ctx, "ssh client dropped again; not reconnecting until a new forward")
+		return
+	}
+	st.reconnected = true
 	h.m.s.log.WarnContext(ctx, "ssh client dropped; reconnecting once")
 	h.startConnect(ctx, st)
 }

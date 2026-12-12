@@ -201,7 +201,7 @@ func TestSSHTunnelUsesTheSecretStore(t *testing.T) {
 	if err != nil || !res.OK {
 		t.Fatalf("Test = %+v, %v", res, err)
 	}
-	addr, release, err := svc.Forward(ctx, saved.ID, "127.0.0.1", srv.port)
+	addr, release, err := svc.Forward(ctx, saved.ID, "", "127.0.0.1", srv.port)
 	if err != nil {
 		t.Fatal(err)
 	}

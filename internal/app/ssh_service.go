@@ -176,8 +176,8 @@ func (s *SSHConfigService) ProvideSecret(ctx context.Context, principal, id, wor
 // Forward opens a loopback port that forwards to remoteHost:remotePort through
 // the SSH client of a configuration. It is the host-internal entry other
 // modules (Database) use, so it takes no principal: callers are host code.
-func (s *SSHConfigService) Forward(ctx context.Context, configID, remoteHost string, remotePort int) (string, func(), error) {
-	addr, release, err := s.svc.Forward(ctx, configID, remoteHost, remotePort)
+func (s *SSHConfigService) Forward(ctx context.Context, configID, workspaceID, remoteHost string, remotePort int) (string, func(), error) {
+	addr, release, err := s.svc.Forward(ctx, configID, workspaceID, remoteHost, remotePort)
 	return addr, release, sshErr("forward ssh port", err)
 }
 

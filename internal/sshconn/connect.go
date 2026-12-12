@@ -49,6 +49,9 @@ type StepEvent struct {
 type chain struct {
 	client  *ssh.Client
 	closers []io.Closer
+	// ids are the configurations the client depends on besides its own: the
+	// jump.
+	ids []string
 }
 
 func (c *chain) close() {
@@ -62,26 +65,34 @@ func (c *chain) close() {
 // it has one.
 type attempt struct {
 	s *Service
-	// emit receives the progress; nil discards it.
+	// emit receives the progress, one event at a time; nil discards it.
 	emit func(StepEvent)
 	// kept holds the NEVER secrets of this attempt's client by configuration
 	// id, so one automatic reconnect does not ask again. The owner zeroes it.
 	kept map[string][]byte
 
+	emitMu   sync.Mutex
 	mu       sync.Mutex
 	warnings []string
 }
 
-func (a *attempt) step(step Step, hop Hop, st StepStatus) {
-	if a.emit != nil {
-		a.emit(StepEvent{Step: step, Hop: hop, Status: st})
+// send reports one event. Steps come from the caller's goroutine and from the
+// library's key exchange goroutine, so reports are serialized.
+func (a *attempt) send(ev *StepEvent) {
+	if a.emit == nil {
+		return
 	}
+	a.emitMu.Lock()
+	defer a.emitMu.Unlock()
+	a.emit(*ev)
+}
+
+func (a *attempt) step(step Step, hop Hop, st StepStatus) {
+	a.send(&StepEvent{Step: step, Hop: hop, Status: st})
 }
 
 func (a *attempt) fail(e *ConnectError) *ConnectError {
-	if a.emit != nil {
-		a.emit(StepEvent{Step: e.Step, Hop: e.Hop, Status: StepFailed, Code: errcode.CodeOf(e), Fingerprint: e.Fingerprint, Known: e.Known})
-	}
+	a.send(&StepEvent{Step: e.Step, Hop: e.Hop, Status: StepFailed, Code: errcode.CodeOf(e), Fingerprint: e.Fingerprint, Known: e.Known})
 	return e
 }
 
@@ -145,7 +156,7 @@ func (a *attempt) connect(ctx context.Context, id string) (*chain, error) {
 		closeQuietly(jump)
 		return nil, err
 	}
-	return &chain{client: client, closers: []io.Closer{jump}}, nil
+	return &chain{client: client, closers: []io.Closer{jump}, ids: []string{jc.ID}}, nil
 }
 
 // dialVia opens the target through the bastion's direct-tcpip channel.
@@ -154,7 +165,7 @@ func (a *attempt) dialVia(jump *ssh.Client, target string) func(context.Context)
 		a.step(StepJump, HopTarget, StepRunning)
 		conn, timedOut, err := a.s.dialChannel(ctx, jump, target, nil)
 		if err != nil {
-			return nil, a.fail(failure(StepJump, HopTarget, errcode.SSHConnectFailed, ctx, timedOut))
+			return nil, a.fail(failure(ctx, StepJump, HopTarget, errcode.SSHConnectFailed, timedOut))
 		}
 		a.step(StepJump, HopTarget, StepOK)
 		return conn, nil
@@ -164,7 +175,7 @@ func (a *attempt) dialVia(jump *ssh.Client, target string) func(context.Context)
 // failure builds the error of a step that failed for a reason the server or
 // network chose: a deadline, a cancellation or a plain failure. The text is
 // fixed, never the cause's.
-func failure(step Step, hop Hop, code errcode.Code, ctx context.Context, timedOut bool) *ConnectError {
+func failure(ctx context.Context, step Step, hop Hop, code errcode.Code, timedOut bool) *ConnectError {
 	switch {
 	case timedOut:
 		return connectErr(step, hop, errcode.DeadlineExceeded, "the step timed out")
@@ -195,7 +206,7 @@ func (a *attempt) dialTCPIn(ctx context.Context, ph *phase, c *Config, hop Hop) 
 	if _, perr := netip.ParseAddr(c.Host); perr != nil {
 		resolved, err := a.s.net.LookupHost(ctx, c.Host)
 		if err != nil || len(resolved) == 0 {
-			return nil, a.fail(failure(StepDNS, hop, errcode.SSHConnectFailed, ctx, ph.fired.Load()))
+			return nil, a.fail(failure(ctx, StepDNS, hop, errcode.SSHConnectFailed, ph.fired.Load()))
 		}
 		addrs = resolved
 	}
@@ -214,7 +225,7 @@ func (a *attempt) dialTCPIn(ctx context.Context, ph *phase, c *Config, hop Hop) 
 			break
 		}
 	}
-	return nil, a.fail(failure(StepTCP, hop, errcode.SSHConnectFailed, ctx, ph.fired.Load()))
+	return nil, a.fail(failure(ctx, StepTCP, hop, errcode.SSHConnectFailed, ph.fired.Load()))
 }
 
 // hop runs the handshake and authentication against one server over the
@@ -266,7 +277,7 @@ func (a *attempt) handshake(ctx context.Context, c *Config, addr string, method 
 		closers = append(closers, agentConn)
 	}
 	_, ph := a.s.startPhase(ctx, closers...)
-	ck.err, ck.reached = nil, false
+	ck.reset()
 	ck.step = func(step Step, st StepStatus) {
 		if step == StepHostKey && st == StepRunning {
 			a.step(StepHandshake, hop, StepOK)
@@ -292,13 +303,14 @@ func (a *attempt) handshake(ctx context.Context, c *Config, addr string, method 
 // classify names the step a failed handshake failed at and gives it a coded,
 // fixed-text error. The server's own words never travel in it.
 func classify(ctx context.Context, err error, ck *hostKeyChecker, timedOut bool, hop Hop) *ConnectError {
+	verdict, reached := ck.result()
 	switch {
-	case ck.err != nil:
-		return ck.err
-	case ck.reached:
-		return failure(StepAuth, hop, errcode.SSHAuthFailed, ctx, timedOut)
+	case verdict != nil:
+		return verdict
+	case reached:
+		return failure(ctx, StepAuth, hop, errcode.SSHAuthFailed, timedOut)
 	default:
-		e := failure(StepHandshake, hop, errcode.SSHConnectFailed, ctx, timedOut)
+		e := failure(ctx, StepHandshake, hop, errcode.SSHConnectFailed, timedOut)
 		e.noHostKeyAlgorithm = strings.Contains(err.Error(), "no common algorithm for host key")
 		return e
 	}
@@ -377,7 +389,7 @@ func (a *attempt) agentMethod(ctx context.Context, hop Hop) (ssh.AuthMethod, net
 	conn, err := a.s.net.DialContext(pctx, "unix", sock)
 	timedOut := ph.end()
 	if err != nil {
-		return nil, nil, failure(StepAuth, hop, errcode.SSHAuthFailed, ctx, timedOut)
+		return nil, nil, failure(ctx, StepAuth, hop, errcode.SSHAuthFailed, timedOut)
 	}
 	return ssh.PublicKeysCallback(agent.NewClient(conn).Signers), conn, nil
 }

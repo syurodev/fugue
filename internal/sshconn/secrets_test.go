@@ -18,9 +18,9 @@ func (e *env) neverConfig() Config {
 	return e.save(&cfg)
 }
 
-func (e *env) provide(secret string) {
+func (e *env) provide() {
 	e.t.Helper()
-	if err := e.svc.ProvideSecret(e.t.Context(), e.cfg.ID, "", redact.NewSecret(secret)); err != nil {
+	if err := e.svc.ProvideSecret(e.t.Context(), e.cfg.ID, "", redact.NewSecret(keyPassphrase)); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -34,7 +34,7 @@ func TestProvideSecretAnswersTheNextAttempt(t *testing.T) {
 	_, _, err := e.forward(e.cfg.ID)
 	wantCode(t, err, errcode.SSHKeyUnlockRequired)
 
-	e.provide(keyPassphrase)
+	e.provide()
 	addr, release := e.mustForward(e.cfg.ID)
 	defer release()
 	// The secret was taken: another attempt asks again.
@@ -49,7 +49,7 @@ func TestProvideSecretExpires(t *testing.T) {
 	t.Parallel()
 	e := newEnvWith(t, keyPassphrase)
 	e.cfg = e.neverConfig()
-	e.provide(keyPassphrase)
+	e.provide()
 	e.clk.Advance(providedTTL + time.Second)
 	wantFailure(t, e.testResult(), StepAuth, errcode.SSHKeyUnlockRequired)
 }
@@ -58,7 +58,7 @@ func TestProvideSecretIsDroppedOnLock(t *testing.T) {
 	t.Parallel()
 	e := newEnvWith(t, keyPassphrase)
 	e.cfg = e.neverConfig()
-	e.provide(keyPassphrase)
+	e.provide()
 	e.vault.Lock()
 	if err := e.vault.Unlock(t.Context(), redact.NewSecret(cheapvault.MasterPassword)); err != nil {
 		t.Fatal(err)

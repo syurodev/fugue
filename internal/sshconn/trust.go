@@ -1,9 +1,12 @@
 package sshconn
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"time"
+
+	"github.com/syurodev/fugue/internal/platform/supervise"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
@@ -16,6 +19,8 @@ const providedTTL = 2 * time.Minute
 type providedSecret struct {
 	value []byte
 	at    time.Time
+	// expiry clears the entry when its time is up; it is stopped with the entry.
+	expiry *supervise.Task
 }
 
 func (s *Service) clearProvided() {
@@ -23,6 +28,7 @@ func (s *Service) clearProvided() {
 	defer s.memMu.Unlock()
 	for id, p := range s.provided {
 		clear(p.value)
+		p.expiry.Stop()
 		delete(s.provided, id)
 	}
 }
@@ -106,8 +112,13 @@ func (s *Service) ProvideSecret(ctx context.Context, id, workspaceID string, sec
 		return invalid("only a configuration with save_mode NEVER takes a provided secret")
 	}
 	s.memMu.Lock()
-	clear(s.provided[id].value)
-	s.provided[id] = providedSecret{value: append([]byte(nil), value...), at: s.clk.Now()}
+	old := s.provided[id]
+	clear(old.value)
+	if old.expiry != nil {
+		old.expiry.Stop()
+	}
+	at := s.clk.Now()
+	s.provided[id] = providedSecret{value: append([]byte(nil), value...), at: at, expiry: s.expireProvided(id, at)}
 	s.memMu.Unlock()
 	// A lock since the check must not leave the secret behind.
 	if s.vault.Snapshot() != snap {
@@ -115,6 +126,28 @@ func (s *Service) ProvideSecret(ctx context.Context, id, workspaceID string, sec
 		return errcode.New(errcode.FailedPrecondition, "vault is locked")
 	}
 	return nil
+}
+
+// expireProvided starts the task that drops the secret provided at time at
+// once providedTTL has passed on the clock, unless it was replaced or taken.
+// The caller holds memMu, so the timer exists before anything can advance it.
+func (s *Service) expireProvided(id string, at time.Time) *supervise.Task {
+	timer := s.clk.NewTimer(providedTTL)
+	return s.goTask("sshconn.provided-expiry", func(ctx context.Context) error {
+		defer timer.Stop()
+		select {
+		case <-timer.C():
+		case <-ctx.Done():
+			return nil
+		}
+		s.memMu.Lock()
+		defer s.memMu.Unlock()
+		if p, ok := s.provided[id]; ok && p.at.Equal(at) {
+			clear(p.value)
+			delete(s.provided, id)
+		}
+		return nil
+	})
 }
 
 // takeProvided removes and returns the provided secret of id, or nil when none
@@ -127,6 +160,7 @@ func (s *Service) takeProvided(id string) []byte {
 		return nil
 	}
 	delete(s.provided, id)
+	p.expiry.Stop()
 	if s.clk.Now().Sub(p.at) > providedTTL {
 		clear(p.value)
 		return nil
@@ -160,7 +194,8 @@ func (s *Service) resolveSecret(ctx context.Context, c *Config, b *body, kept ma
 		if v := s.takeProvided(c.ID); v != nil {
 			// Kept for the life of this attempt's client, so the one automatic
 			// reconnect does not ask again; the owner zeroes it.
-			kept[c.ID] = append(kept[c.ID][:0], v...)
+			clear(kept[c.ID])
+			kept[c.ID] = bytes.Clone(v)
 			return v, nil
 		}
 		if v, ok := kept[c.ID]; ok {

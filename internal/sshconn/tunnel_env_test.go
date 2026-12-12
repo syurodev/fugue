@@ -114,7 +114,7 @@ func (e *env) trust(id string, srv *fakeSSH) {
 
 // forward opens a forward to the echo server through configuration id.
 func (e *env) forward(id string) (string, func(), error) {
-	return e.svc.Forward(e.t.Context(), id, loopback, e.echo.port)
+	return e.svc.Forward(e.t.Context(), id, "", loopback, e.echo.port)
 }
 
 func (e *env) mustForward(id string) (string, func()) {

@@ -46,6 +46,8 @@ func TestSSHE14StepsInOrder(t *testing.T) {
 	cfg := e.cfg
 	cfg.Host = "bastion.example.internal"
 	e.cfg = e.save(&cfg)
+	// A new host forgets the keys trusted for the old one.
+	e.trust(e.cfg.ID, e.srv)
 	var events []StepEvent
 	res, err := e.svc.Test(t.Context(), e.cfg.ID, "", collect(&events))
 	if err != nil || !res.OK {

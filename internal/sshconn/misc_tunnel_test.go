@@ -65,7 +65,7 @@ func TestForwardCanceledWhileConnecting(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	startTask(t, func() {
-		_, _, err := e.svc.Forward(ctx, e.cfg.ID, loopback, e.echo.port)
+		_, _, err := e.svc.Forward(ctx, e.cfg.ID, "", loopback, e.echo.port)
 		done <- err
 	})
 	testutil.Poll(t, "the server accepted the connection", func() bool { return e.srv.accepted.Load() == 1 })

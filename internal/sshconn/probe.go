@@ -3,6 +3,7 @@ package sshconn
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -34,11 +35,19 @@ func (s *Service) Test(ctx context.Context, id, workspaceID string, emit func(St
 			clear(v)
 		}
 	}()
-	var failed *StepEvent
+	// A vault lock ends the test at once; the connect below watches ctx.
+	ctx, stop := s.cancelOnLock(ctx)
+	defer stop()
+	var (
+		failedMu sync.Mutex
+		failed   *StepEvent
+	)
 	att := &attempt{s: s, kept: kept}
 	att.emit = func(e StepEvent) {
 		if e.Status == StepFailed {
+			failedMu.Lock()
 			failed = &e
+			failedMu.Unlock()
 		}
 		if emit != nil {
 			emit(e)
@@ -56,7 +65,9 @@ func (s *Service) Test(ctx context.Context, id, workspaceID string, emit func(St
 	}
 	var ce *ConnectError
 	if errors.As(err, &ce) {
+		failedMu.Lock()
 		res.Failed = failed
+		failedMu.Unlock()
 		return res, nil
 	}
 	return TestResult{}, err
@@ -69,7 +80,7 @@ func (a *attempt) openChannel(ctx context.Context, ch *chain) error {
 	sess, err := ch.client.NewSession()
 	timedOut := ph.end()
 	if err != nil {
-		return a.fail(failure(StepChannel, HopTarget, errcode.SSHConnectFailed, ctx, timedOut))
+		return a.fail(failure(ctx, StepChannel, HopTarget, errcode.SSHConnectFailed, timedOut))
 	}
 	closeQuietly(sess)
 	a.step(StepChannel, HopTarget, StepOK)

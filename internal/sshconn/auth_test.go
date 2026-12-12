@@ -135,7 +135,7 @@ func TestAgentWithoutSocket(t *testing.T) {
 	cfg := e.cfg
 	cfg.Auth, cfg.KeyPath = AuthAgent, ""
 	cfg = e.save(&cfg)
-	_, _, err := e.svc.Forward(t.Context(), cfg.ID, loopback, e.echo.port)
+	_, _, err := e.svc.Forward(t.Context(), cfg.ID, "", loopback, e.echo.port)
 	wantCode(t, err, errcode.SSHAuthFailed)
 }
 

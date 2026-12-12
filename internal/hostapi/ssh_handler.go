@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -150,15 +151,20 @@ func (h *sshHandler) ImportCandidates(ctx context.Context, _ *connect.Request[ss
 }
 
 // Test streams the steps of a connection test and ends with its result. The
-// stream's send runs on the handler goroutine only: the host calls emit
-// synchronously from the test.
+// host calls emit from the test's goroutine and from the SSH library's key
+// exchange goroutine, so sends and the first send error are guarded.
 func (h *sshHandler) Test(ctx context.Context, req *connect.Request[sshv1.TestRequest], stream *connect.ServerStream[sshv1.TestResponse]) error {
 	principal, svc, authErr := h.service(ctx)
 	if authErr != nil {
 		return authErr
 	}
-	var sendErr error
+	var (
+		mu      sync.Mutex
+		sendErr error
+	)
 	res, err := svc.Test(ctx, principal, req.Msg.GetId(), req.Msg.GetWorkspaceId(), func(ev app.SSHStepEvent) {
+		mu.Lock()
+		defer mu.Unlock()
 		if sendErr == nil {
 			sendErr = stream.Send(&sshv1.TestResponse{Event: &sshv1.TestResponse_Step{Step: protoSSHStep(&ev)}})
 		}
@@ -170,6 +176,8 @@ func (h *sshHandler) Test(ctx context.Context, req *connect.Request[sshv1.TestRe
 	if res.Failed != nil {
 		out.Failed = protoSSHStep(res.Failed)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if sendErr == nil {
 		sendErr = stream.Send(&sshv1.TestResponse{Event: &sshv1.TestResponse_Result{Result: out}})
 	}

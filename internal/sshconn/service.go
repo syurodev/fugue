@@ -93,6 +93,10 @@ type Service struct {
 	// configurations, until the next connection attempt takes them. Guarded by
 	// memMu.
 	provided map[string]providedSecret
+	// tests are the cancel functions of the Tests running now, by sequence
+	// number; a lock calls them all. Guarded by memMu.
+	tests   map[uint64]context.CancelFunc
+	testSeq uint64
 
 	unregisterGuard func()
 }
@@ -114,7 +118,7 @@ func New(opts *Options) (*Service, error) {
 	s := &Service{
 		log: logger,
 		db:  opts.DB, vault: opts.Vault, secrets: opts.Secrets, usage: opts.Usage, clk: clk, ids: opts.IDs,
-		home: opts.Home, user: opts.LocalUser, memory: make(map[string][]byte), provided: make(map[string]providedSecret),
+		home: opts.Home, user: opts.LocalUser, memory: make(map[string][]byte), provided: make(map[string]providedSecret), tests: make(map[uint64]context.CancelFunc),
 		goTask: opts.Go, net: opts.Net, agent: opts.AgentSocket,
 	}
 	if s.net == nil {
@@ -125,6 +129,7 @@ func New(opts *Options) (*Service, error) {
 		if snap.State != vault.StateUnlocked {
 			s.clearMemory()
 			s.clearProvided()
+			s.cancelTests()
 			// Every client closes at once on a lock (SSH-10). The guard only
 			// cancels: it must not block or do I/O.
 			s.tunnels.stopAll()
@@ -137,6 +142,7 @@ func New(opts *Options) (*Service, error) {
 // UNTIL_RESTART and provided secrets.
 func (s *Service) Close() {
 	s.unregisterGuard()
+	s.cancelTests()
 	s.tunnels.stopAll()
 	s.tunnels.wait()
 	s.clearMemory()
@@ -313,16 +319,18 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Config, error) {
 		}
 		plan.ref = ref
 	}
+	trusted := keepTrusted(&prev, &c)
 	b := body{
 		Host: c.Host, Port: c.Port, User: c.User, Auth: c.Auth, KeyPath: c.KeyPath, SecretRef: plan.ref,
-		SaveMode: c.SaveMode, TrustedHostKeys: prev.TrustedHostKeys,
+		SaveMode: c.SaveMode, TrustedHostKeys: trusted,
 	}
 	if commitErr := s.commitSave(ctx, isNew, &c, &b); commitErr != nil {
 		s.discardStored(ctx, &plan, prev.SecretRef)
 		return Config{}, commitErr
 	}
 	s.applyPlan(ctx, c.ID, &plan, snap)
-	c.TrustedHostKeys = prev.TrustedHostKeys
+	s.stopStaleClient(c.ID, isNew, &prev, &b, in)
+	c.TrustedHostKeys = trusted
 	c.HasSecret = s.hasSecret(&c, &b)
 	return c, nil
 }

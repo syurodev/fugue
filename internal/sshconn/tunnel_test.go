@@ -226,10 +226,10 @@ func TestForwardRejectsBadTargets(t *testing.T) {
 		host string
 		port int
 	}{{"-oProxyCommand=x", 5432}, {"db host", 5432}, {"db.internal", 0}, {"db.internal", 70000}} {
-		_, _, err := e.svc.Forward(t.Context(), e.cfg.ID, tc.host, tc.port)
+		_, _, err := e.svc.Forward(t.Context(), e.cfg.ID, "", tc.host, tc.port)
 		wantCode(t, err, errcode.SSHInvalidConfig)
 	}
-	_, _, err := e.svc.Forward(t.Context(), "no-such-config", "db.internal", 5432)
+	_, _, err := e.svc.Forward(t.Context(), "no-such-config", "", "db.internal", 5432)
 	wantCode(t, err, errcode.SSHNotFound)
 	testutil.Poll(t, "the actor of a failed forward ends", func() bool { return e.svc.tunnels.hubCount() == 0 })
 }

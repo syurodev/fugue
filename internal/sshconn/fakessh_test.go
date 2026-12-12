@@ -52,6 +52,7 @@ type fakeSSH struct {
 	refuseSession atomic.Bool
 	hangHandshake atomic.Bool // accept TCP and say nothing
 	refuseAll     atomic.Bool // close at once
+	dropAfterAuth atomic.Bool // finish the handshake, then close
 	wg            sync.WaitGroup
 }
 
@@ -215,6 +216,9 @@ func (s *fakeSSH) serve(ctx context.Context, raw net.Conn) {
 		closeQuietly(sc)
 		s.ended.Add(1)
 	}()
+	if s.dropAfterAuth.Load() {
+		return
+	}
 	var inner sync.WaitGroup
 	inner.Add(1)
 	supervise.Go(ctx, "fakessh.reqs", func(context.Context) error {

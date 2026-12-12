@@ -3,10 +3,14 @@ package sshconn
 import (
 	"crypto/ed25519"
 	"errors"
+	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -43,7 +47,10 @@ type hostKeyChecker struct {
 	trusted []string
 	step    func(Step, StepStatus) // reports a step transition; may be nil
 	hop     Hop
-	err     *ConnectError // the verdict when the key was refused
+	// mu guards err and reached: the callback runs on the library's key
+	// exchange goroutine, the reader is the caller of the handshake.
+	mu  sync.Mutex
+	err *ConnectError // the verdict when the key was refused
 	// reached is true once the server presented its key, so a later failure is
 	// an authentication failure.
 	reached bool
@@ -58,22 +65,39 @@ func newHostKeyChecker(home string, trusted []string, hop Hop) (*hostKeyChecker,
 		return c, nil
 	}
 	path := filepath.Join(home, ".ssh", "known_hosts")
-	// knownhosts.New opens the path itself, so the file is vetted first the
-	// same way a key file is: never a FIFO, never large.
-	data, _, err := readConfined(path, maxKnownHostsBytes)
-	clear(data)
+	f, _, err := openConfined(path, maxKnownHostsBytes)
 	switch {
 	case errcode.CodeOf(err) == errcode.SSHKeyFileNotFound:
 		return c, nil
 	case err != nil:
 		return nil, connectErr(StepHostKey, hop, errcode.SSHConnectFailed, "known_hosts cannot be read")
 	}
-	known, err := knownhosts.New(path)
+	defer closeQuietly(f)
+	known, err := parseKnownHosts(f, path)
 	if err != nil {
 		return nil, connectErr(StepHostKey, hop, errcode.SSHConnectFailed, "known_hosts cannot be parsed")
 	}
 	c.known = known
 	return c, nil
+}
+
+// parseKnownHosts parses the vetted open file. knownhosts.New takes a path and
+// opens it itself, so where /dev/fd exists it is given the descriptor's own
+// entry, which cannot be swapped for a FIFO after the check; elsewhere it gets
+// the path, which was vetted a moment ago.
+func parseKnownHosts(f *os.File, path string) (ssh.HostKeyCallback, error) {
+	target := path
+	if _, err := os.Stat("/dev/fd"); err == nil {
+		if _, serr := f.Seek(0, io.SeekStart); serr != nil {
+			return nil, errcode.Wrap(errcode.Internal, "seek known_hosts", serr)
+		}
+		target = "/dev/fd/" + strconv.Itoa(int(f.Fd()))
+	}
+	cb, err := knownhosts.New(target)
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "parse known_hosts", err)
+	}
+	return cb, nil
 }
 
 // probeKey is a fixed key no real server has. Presenting it to known_hosts
@@ -101,7 +125,10 @@ func (c *hostKeyChecker) algorithms(addr string, allowSHA1 bool) []string {
 	}
 	out := make([]string, 0, len(algs)+1)
 	for _, a := range algs {
-		if a != ssh.KeyAlgoRSA {
+		// Certificate host keys are not offered: known_hosts is matched on the
+		// plain key, and a certificate must not be a way around a revoked or
+		// changed one.
+		if a != ssh.KeyAlgoRSA && !strings.HasSuffix(a, "-cert-v01@openssh.com") {
 			out = append(out, a)
 		}
 	}
@@ -151,12 +178,16 @@ func (fakeAddr) String() string  { return "0.0.0.0:0" }
 // c.err as a typed error: x/crypto wraps what a callback returns, and the
 // caller needs the code and the fingerprints back.
 func (c *hostKeyChecker) callback(addr string, remote net.Addr, key ssh.PublicKey) error {
+	c.mu.Lock()
 	c.reached = true
+	c.mu.Unlock()
 	if c.step != nil {
 		c.step(StepHostKey, StepRunning)
 	}
 	if err := c.verify(addr, remote, key); err != nil {
+		c.mu.Lock()
 		c.err = err
+		c.mu.Unlock()
 		return err
 	}
 	if c.step != nil {
@@ -166,7 +197,25 @@ func (c *hostKeyChecker) callback(addr string, remote net.Addr, key ssh.PublicKe
 	return nil
 }
 
+// result returns the verdict of the last handshake and whether the server got
+// as far as presenting its key.
+func (c *hostKeyChecker) result() (*ConnectError, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err, c.reached
+}
+
+func (c *hostKeyChecker) reset() {
+	c.mu.Lock()
+	c.err, c.reached = nil, false
+	c.mu.Unlock()
+}
+
 func (c *hostKeyChecker) verify(addr string, remote net.Addr, key ssh.PublicKey) *ConnectError {
+	// The key that identifies the host is the one under a certificate.
+	if cert, ok := key.(*ssh.Certificate); ok {
+		key = cert.Key
+	}
 	fp := ssh.FingerprintSHA256(key)
 	var khErr error
 	if c.known != nil {
@@ -186,14 +235,22 @@ func (c *hostKeyChecker) verify(addr string, remote net.Addr, key ssh.PublicKey)
 		return nil
 	}
 	var kerr *knownhosts.KeyError
-	if errors.As(khErr, &kerr) && len(kerr.Want) > 0 {
-		e := connectErr(StepHostKey, c.hop, errcode.SSHHostKeyChanged, "the server's host key changed: now "+fp)
-		e.Fingerprint = fp
+	// A host with a key on file (known_hosts, or trusted in Fugue, which never
+	// writes known_hosts) that now shows another key is a change, not a new
+	// host.
+	known := slices.Clone(c.trusted)
+	if errors.As(khErr, &kerr) {
 		for _, k := range kerr.Want {
-			e.Known = append(e.Known, ssh.FingerprintSHA256(k.Key))
+			known = append(known, ssh.FingerprintSHA256(k.Key))
 		}
+	}
+	slices.Sort(known)
+	known = slices.Compact(known)
+	if len(known) > 0 {
+		e := connectErr(StepHostKey, c.hop, errcode.SSHHostKeyChanged, "the server's host key changed")
+		e.Fingerprint, e.Known = fp, known
 		e.err = errcode.New(errcode.SSHHostKeyChanged,
-			"the server's host key changed: was "+strings.Join(e.Known, ", ")+", now "+fp)
+			"the server's host key changed: was "+strings.Join(known, ", ")+", now "+fp)
 		return e
 	}
 	e := connectErr(StepHostKey, c.hop, errcode.SSHHostKeyUnknown, "the server's host key is unknown: "+fp)

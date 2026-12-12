@@ -47,6 +47,8 @@ func (h *hub) onKeepaliveResult(ctx context.Context, st *hubState, r kaResult) {
 		return
 	}
 	st.outstand, st.misses = false, 0
+	// The client lived through an interval: a later drop gets its reconnect.
+	st.reconnected = false
 }
 
 func (h *hub) armKeepalive(st *hubState) {
