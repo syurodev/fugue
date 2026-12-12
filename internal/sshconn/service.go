@@ -9,6 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -20,6 +21,9 @@ type SecretPort interface {
 	PutSecret(ctx context.Context, scope Scope, name string, value []byte) (string, error)
 	// DeleteSecret removes the secret with that id.
 	DeleteSecret(ctx context.Context, secretID string) error
+	// ReadSecret returns the value of the secret with that id. The caller
+	// zeroes it. It is called only with no transaction open.
+	ReadSecret(ctx context.Context, secretID string) ([]byte, error)
 }
 
 // UsageSource lists what uses a configuration besides other configurations,
@@ -51,6 +55,16 @@ type Options struct {
 	// the importer reads <Home>/.ssh/config and expands %d and %u with them.
 	Home      string
 	LocalUser string
+	// Go starts a supervised goroutine on the host's lifetime (the host's
+	// goTask); the tunnel manager starts nothing any other way. Required.
+	Go func(name string, fn func(context.Context) error) *supervise.Task
+	// Net resolves and dials; nil uses the operating system's. Tests use it to
+	// fail a step on demand.
+	Net Network
+	// AgentSocket returns the ssh-agent socket path (SSH_AUTH_SOCK), or empty;
+	// nil means no agent. It is a function so the host reads its environment
+	// where it may.
+	AgentSocket func() string
 }
 
 // Service is the single write path for SSH configurations.
@@ -64,6 +78,10 @@ type Service struct {
 	home    string
 	user    string
 	log     *slog.Logger
+	goTask  func(name string, fn func(context.Context) error) *supervise.Task
+	net     Network
+	agent   func() string
+	tunnels *manager
 
 	// mu serializes mutations; it is never held while the lock guard runs.
 	mu sync.Mutex
@@ -71,6 +89,10 @@ type Service struct {
 	// only for map operations and never while calling the vault.
 	memMu  sync.Mutex
 	memory map[string][]byte
+	// provided holds the secrets ProvideSecret supplied for NEVER
+	// configurations, until the next connection attempt takes them. Guarded by
+	// memMu.
+	provided map[string]providedSecret
 
 	unregisterGuard func()
 }
@@ -78,7 +100,7 @@ type Service struct {
 // New builds the service and registers the vault lock guard that drops the
 // UNTIL_RESTART secrets (SSH-03).
 func New(opts *Options) (*Service, error) {
-	if opts == nil || opts.DB == nil || opts.Vault == nil || opts.Secrets == nil || opts.IDs == nil {
+	if opts == nil || opts.DB == nil || opts.Vault == nil || opts.Secrets == nil || opts.IDs == nil || opts.Go == nil {
 		return nil, errcode.New(errcode.InvalidArgument, "ssh configuration service dependencies are required")
 	}
 	clk := opts.Clock
@@ -92,20 +114,33 @@ func New(opts *Options) (*Service, error) {
 	s := &Service{
 		log: logger,
 		db:  opts.DB, vault: opts.Vault, secrets: opts.Secrets, usage: opts.Usage, clk: clk, ids: opts.IDs,
-		home: opts.Home, user: opts.LocalUser, memory: make(map[string][]byte),
+		home: opts.Home, user: opts.LocalUser, memory: make(map[string][]byte), provided: make(map[string]providedSecret),
+		goTask: opts.Go, net: opts.Net, agent: opts.AgentSocket,
 	}
+	if s.net == nil {
+		s.net = osNetwork{}
+	}
+	s.tunnels = newManager(s)
 	s.unregisterGuard = opts.Vault.RegisterLockGuard(func(snap vault.Snapshot) {
 		if snap.State != vault.StateUnlocked {
 			s.clearMemory()
+			s.clearProvided()
+			// Every client closes at once on a lock (SSH-10). The guard only
+			// cancels: it must not block or do I/O.
+			s.tunnels.stopAll()
 		}
 	})
 	return s, nil
 }
 
-// Close drops the UNTIL_RESTART secrets and removes the lock guard.
+// Close removes the lock guard, closes every tunnel and drops the
+// UNTIL_RESTART and provided secrets.
 func (s *Service) Close() {
 	s.unregisterGuard()
+	s.tunnels.stopAll()
+	s.tunnels.wait()
 	s.clearMemory()
+	s.clearProvided()
 }
 
 func (s *Service) clearMemory() {

@@ -15,6 +15,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/testutil/migrateddb"
@@ -81,6 +82,17 @@ func (f *fakeSecrets) touchDB(ctx context.Context) {
 	}
 }
 
+func (f *fakeSecrets) ReadSecret(ctx context.Context, id string) ([]byte, error) {
+	f.touchDB(ctx)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v, ok := f.byName[id]
+	if !ok {
+		return nil, errcode.New(errcode.StoreRecordNotFound, "secret not found")
+	}
+	return append([]byte(nil), v...), nil
+}
+
 func (f *fakeSecrets) DeleteSecret(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -139,7 +151,12 @@ func newFixture(t *testing.T) *fixture {
 	})
 	f := &fixture{t: t, db: db, vault: cheapvault.Unlocked(t), secrets: newFakeSecrets(), clk: clock.NewFake(time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))}
 	f.secrets.db = db
-	f.opts = Options{DB: db, Vault: f.vault, Secrets: f.secrets, Clock: f.clk, IDs: ids.NewSequence("cfg-"), Home: t.TempDir(), LocalUser: "alice"}
+	f.opts = Options{
+		DB: db, Vault: f.vault, Secrets: f.secrets, Clock: f.clk, IDs: ids.NewSequence("cfg-"), Home: t.TempDir(), LocalUser: "alice",
+		Go: func(name string, fn func(context.Context) error) *supervise.Task {
+			return supervise.Go(t.Context(), name, fn)
+		},
+	}
 	f.svc = f.build()
 	return f
 }

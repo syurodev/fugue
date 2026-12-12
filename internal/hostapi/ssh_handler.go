@@ -149,6 +149,80 @@ func (h *sshHandler) ImportCandidates(ctx context.Context, _ *connect.Request[ss
 	return connect.NewResponse(out), nil
 }
 
+// Test streams the steps of a connection test and ends with its result. The
+// stream's send runs on the handler goroutine only: the host calls emit
+// synchronously from the test.
+func (h *sshHandler) Test(ctx context.Context, req *connect.Request[sshv1.TestRequest], stream *connect.ServerStream[sshv1.TestResponse]) error {
+	principal, svc, authErr := h.service(ctx)
+	if authErr != nil {
+		return authErr
+	}
+	var sendErr error
+	res, err := svc.Test(ctx, principal, req.Msg.GetId(), req.Msg.GetWorkspaceId(), func(ev app.SSHStepEvent) {
+		if sendErr == nil {
+			sendErr = stream.Send(&sshv1.TestResponse{Event: &sshv1.TestResponse_Step{Step: protoSSHStep(&ev)}})
+		}
+	})
+	if err != nil {
+		return toConnectError(ctx, h.backend, err)
+	}
+	out := &sshv1.SshTestResult{Ok: res.OK, Warnings: res.Warnings}
+	if res.Failed != nil {
+		out.Failed = protoSSHStep(res.Failed)
+	}
+	if sendErr == nil {
+		sendErr = stream.Send(&sshv1.TestResponse{Event: &sshv1.TestResponse_Result{Result: out}})
+	}
+	if sendErr != nil {
+		return toConnectError(ctx, h.backend, errcode.Wrap(errcode.Unavailable, "stream ssh test result", sendErr))
+	}
+	return nil
+}
+
+func protoSSHStep(e *app.SSHStepEvent) *sshv1.SshTestStep {
+	return &sshv1.SshTestStep{
+		Step:              sshv1.SshStep(sshv1.SshStep_value["SSH_STEP_"+string(e.Step)]),
+		Hop:               sshv1.SshHop(sshv1.SshHop_value["SSH_HOP_"+strings.ToUpper(string(e.Hop))]),
+		Status:            sshv1.SshStepStatus(sshv1.SshStepStatus_value["SSH_STEP_STATUS_"+strings.ToUpper(string(e.Status))]),
+		ErrorCode:         string(e.Code),
+		Fingerprint:       e.Fingerprint,
+		KnownFingerprints: append([]string(nil), e.Known...),
+	}
+}
+
+func (h *sshHandler) TrustHostKey(ctx context.Context, req *connect.Request[sshv1.TrustHostKeyRequest]) (*connect.Response[sshv1.TrustHostKeyResponse], error) {
+	principal, svc, authErr := h.service(ctx)
+	if authErr != nil {
+		return nil, authErr
+	}
+	m := req.Msg
+	cfg, err := svc.TrustHostKey(ctx, principal, m.GetId(), m.GetWorkspaceId(), m.GetFingerprint())
+	return connectConfig(ctx, h, &cfg, err, func(c *sshv1.SshConfig) *sshv1.TrustHostKeyResponse {
+		return &sshv1.TrustHostKeyResponse{Config: c}
+	})
+}
+
+// connectConfig maps a configuration result to a response, or its error to a
+// Connect error.
+func connectConfig[R any](ctx context.Context, h *sshHandler, cfg *app.SSHConfig, err error, wrap func(*sshv1.SshConfig) *R) (*connect.Response[R], error) {
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(wrap(protoSSHConfig(cfg, false))), nil
+}
+
+func (h *sshHandler) ProvideSecret(ctx context.Context, req *connect.Request[sshv1.ProvideSecretRequest]) (*connect.Response[sshv1.ProvideSecretResponse], error) {
+	defer clear(req.Msg.GetSecret())
+	principal, svc, authErr := h.service(ctx)
+	if authErr != nil {
+		return nil, authErr
+	}
+	if err := svc.ProvideSecret(ctx, principal, req.Msg.GetId(), req.Msg.GetWorkspaceId(), redact.NewSecret(string(req.Msg.GetSecret()))); err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&sshv1.ProvideSecretResponse{}), nil
+}
+
 // protoSSHConfig maps a configuration to proto. With summaryOnly it fills only
 // id, name and scope, which is all a locked vault may show.
 func protoSSHConfig(c *app.SSHConfig, summaryOnly bool) *sshv1.SshConfig {

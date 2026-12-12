@@ -156,9 +156,98 @@ message ImportCandidatesResponse {
   repeated SshImportIssue issues = 2;
 }
 
+// SshStep is one stage of a connection attempt, in the order Test reports them
+// (ssh.mdx §8). SSH_STEP_JUMP is the channel through the bastion to the target.
+enum SshStep {
+  SSH_STEP_UNSPECIFIED = 0;
+  SSH_STEP_DNS = 1;
+  SSH_STEP_TCP = 2;
+  SSH_STEP_HANDSHAKE = 3;
+  SSH_STEP_HOST_KEY = 4;
+  SSH_STEP_AUTH = 5;
+  SSH_STEP_JUMP = 6;
+  SSH_STEP_CHANNEL = 7;
+}
+
+// SshHop says which server of a ProxyJump chain a step ran against.
+enum SshHop {
+  SSH_HOP_UNSPECIFIED = 0;
+  SSH_HOP_TARGET = 1;
+  SSH_HOP_JUMP = 2;
+}
+
+enum SshStepStatus {
+  SSH_STEP_STATUS_UNSPECIFIED = 0;
+  SSH_STEP_STATUS_RUNNING = 1;
+  SSH_STEP_STATUS_OK = 2;
+  SSH_STEP_STATUS_FAILED = 3;
+}
+
+message TestRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+// SshTestStep is the progress of one step. It carries a code and, for the host
+// key step, SHA256 fingerprints; never a host name, a path or text the server
+// sent.
+message SshTestStep {
+  SshStep step = 1;
+  SshHop hop = 2;
+  SshStepStatus status = 3;
+  // error_code is the stable code of a failed step, for example
+  // ssh.host_key_unknown, ssh.host_key_changed or ssh.passphrase_required.
+  string error_code = 4;
+  // fingerprint is the SHA256 fingerprint the server presented
+  // (host_key_unknown, host_key_changed, host_key_revoked).
+  string fingerprint = 5;
+  // known_fingerprints are the fingerprints on file for the host
+  // (host_key_changed).
+  repeated string known_fingerprints = 6;
+}
+
+// SshTestResult closes the stream of Test.
+message SshTestResult {
+  bool ok = 1;
+  // failed is the step that failed; unset when ok.
+  SshTestStep failed = 2;
+  // warnings are codes such as key_file_mode_wider_than_0600 and
+  // host_key_algorithm_sha1_only.
+  repeated string warnings = 3;
+}
+
+message TestResponse {
+  oneof event {
+    SshTestStep step = 1;
+    SshTestResult result = 2;
+  }
+}
+
+message TrustHostKeyRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // fingerprint is a SHA256 host key fingerprint such as SHA256:abc... It is
+  // stored in the configuration; known_hosts is never written (SSH-05).
+  string fingerprint = 3;
+}
+
+message TrustHostKeyResponse {
+  SshConfig config = 1;
+}
+
+message ProvideSecretRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // secret is the passphrase or password of a save_mode NEVER configuration
+  // for the next connection attempt. Write-only; the host keeps it in memory
+  // for two minutes at most.
+  bytes secret = 3 [debug_redact = true];
+}
+
+message ProvideSecretResponse {}
+
 // SshConfigService manages reusable SSH configurations (ssh.mdx §8). Only the
-// local principal with client kind app may call it. Test, TrustHostKey and
-// ProvideSecret arrive with the tunnel manager.
+// local principal with client kind app may call it.
 service SshConfigService {
   rpc List(ListRequest) returns (ListResponse);
   rpc Get(GetRequest) returns (GetResponse);
@@ -166,4 +255,9 @@ service SshConfigService {
   rpc Delete(DeleteRequest) returns (DeleteResponse);
   rpc Duplicate(DuplicateRequest) returns (DuplicateResponse);
   rpc ImportCandidates(ImportCandidatesRequest) returns (ImportCandidatesResponse);
+  // Test streams one SshTestStep per step change and ends with an
+  // SshTestResult. A failed step is a result, not an error.
+  rpc Test(TestRequest) returns (stream TestResponse);
+  rpc TrustHostKey(TrustHostKeyRequest) returns (TrustHostKeyResponse);
+  rpc ProvideSecret(ProvideSecretRequest) returns (ProvideSecretResponse);
 }

@@ -73,6 +73,18 @@ func assertAllSSHRPCsDenied(t *testing.T, c sshv1connect.SshConfigServiceClient)
 	assertDenied(t, "Duplicate", err)
 	_, err = c.ImportCandidates(ctx, connect.NewRequest(&sshv1.ImportCandidatesRequest{}))
 	assertDenied(t, "ImportCandidates", err)
+	_, err = c.TrustHostKey(ctx, connect.NewRequest(&sshv1.TrustHostKeyRequest{Id: "x"}))
+	assertDenied(t, "TrustHostKey", err)
+	_, err = c.ProvideSecret(ctx, connect.NewRequest(&sshv1.ProvideSecretRequest{Id: "x", Secret: []byte("s")}))
+	assertDenied(t, "ProvideSecret", err)
+	stream, err := c.Test(ctx, connect.NewRequest(&sshv1.TestRequest{Id: "x"}))
+	if err == nil {
+		for stream.Receive() {
+		}
+		err = stream.Err()
+		closeQuietly(stream)
+	}
+	assertDenied(t, "Test", err)
 }
 
 func assertDenied(t *testing.T, rpc string, err error) {
@@ -185,4 +197,87 @@ func assertSSHListAndDuplicate(t *testing.T, c sshv1connect.SshConfigServiceClie
 		t.Fatalf("Duplicate = %+v, %v; has_secret must be false", dup, err)
 	}
 	assertNoSecretOnTheWire(t, append(seen, list.Msg, dup.Msg)...)
+}
+
+// drainTest reads a Test stream to its end and returns the steps seen, the
+// final result; the caller reads the stream's error.
+func drainTest(stream *connect.ServerStreamForClient[sshv1.TestResponse]) (int, *sshv1.SshTestResult) {
+	var steps int
+	var result *sshv1.SshTestResult
+	for stream.Receive() {
+		if stream.Msg().GetStep() != nil {
+			steps++
+		}
+		if r := stream.Msg().GetResult(); r != nil {
+			result = r
+		}
+	}
+	return steps, result
+}
+
+// SSH-E14 over the wire: Test streams steps and ends with a result that names
+// the failing step by code.
+func TestSSHHostAPITestStreamsSteps(t *testing.T) {
+	t.Parallel()
+	c, id := sshWireConfig(t)
+	stream, err := c.Test(t.Context(), connect.NewRequest(&sshv1.TestRequest{Id: id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, result := drainTest(stream)
+	if err = stream.Err(); err != nil {
+		t.Fatal(err)
+	}
+	failed := result.GetFailed()
+	if result == nil || result.GetOk() || failed.GetStep() != sshv1.SshStep_SSH_STEP_AUTH ||
+		failed.GetErrorCode() != string(errcode.SSHKeyFileNotFound) || steps == 0 {
+		t.Fatalf("result = %+v after %d steps", result, steps)
+	}
+	// A server stream reports an error on the first receive.
+	missing, err := c.Test(t.Context(), connect.NewRequest(&sshv1.TestRequest{Id: "missing"}))
+	if err == nil {
+		drainTest(missing)
+		err = missing.Err()
+	}
+	assertConnectCode(t, err, connect.CodeNotFound, errcode.SSHNotFound)
+}
+
+// sshWireConfig starts a host with a set-up vault and saves a configuration
+// whose key file does not exist.
+func sshWireConfig(t *testing.T) (sshv1connect.SshConfigServiceClient, string) {
+	t.Helper()
+	v := startVendorHost(t, false)
+	host, hc := newTestClient(t, v.sockPath)
+	if _, err := host.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
+		t.Fatalf("Hello app: %v", err)
+	}
+	c := sshv1connect.NewSshConfigServiceClient(hc, testBaseURL)
+	vc := vaultv1connect.NewVaultServiceClient(hc, testBaseURL)
+	if _, err := vc.Setup(t.Context(), connect.NewRequest(&vaultv1.SetupRequest{Passphrase: []byte(testHostVaultPass)})); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	cfg := sshTestConfig("wire")
+	cfg.KeyPath = "/nonexistent-dir-for-test/id_missing"
+	saved, err := c.Save(t.Context(), connect.NewRequest(&sshv1.SaveRequest{Config: cfg}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, saved.Msg.GetConfig().GetId()
+}
+
+// TrustHostKey and ProvideSecret keep their typed error codes over the wire.
+func TestSSHHostAPITrustAndProvideSecret(t *testing.T) {
+	t.Parallel()
+	c, id := sshWireConfig(t)
+	ctx := t.Context()
+	_, err := c.TrustHostKey(ctx, connect.NewRequest(&sshv1.TrustHostKeyRequest{Id: id, Fingerprint: "SHA256:short"}))
+	assertConnectCode(t, err, connect.CodeInvalidArgument, errcode.SSHInvalidConfig)
+	_, err = c.ProvideSecret(ctx, connect.NewRequest(&sshv1.ProvideSecretRequest{Id: id, Secret: []byte("s")}))
+	assertConnectCode(t, err, connect.CodeInvalidArgument, errcode.SSHInvalidConfig)
+	trusted, err := c.TrustHostKey(ctx, connect.NewRequest(&sshv1.TrustHostKeyRequest{
+		Id: id, Fingerprint: "SHA256:" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v",
+	}))
+	if err != nil || len(trusted.Msg.GetConfig().GetTrustedHostKeys()) != 1 {
+		t.Fatalf("TrustHostKey = %+v, %v", trusted, err)
+	}
 }
