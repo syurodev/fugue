@@ -10,7 +10,10 @@ import (
 	"testing"
 )
 
-const fakeVendorModeNormal = "normal"
+const (
+	fakeVendorModeNormal = "normal"
+	fakeVendorModeBurst  = "burst-and-exit"
+)
 
 func TestProcessSpawnDistinguishesFailures(t *testing.T) {
 	t.Parallel()
@@ -122,7 +125,7 @@ func TestFinalLinesSurviveImmediateExit(t *testing.T) {
 
 	for iter := range 20 {
 		proc, err := Spawn(ctx, &Options{
-			Argv:           []string{exe, fakeVendorFlag, "burst-and-exit"},
+			Argv:           []string{exe, fakeVendorFlag, fakeVendorModeBurst},
 			SystemdRunPath: nonexistentSystemdRun,
 			Probe:          probe,
 		})
@@ -269,5 +272,42 @@ func testWriteLineClosedAndStopped(ctx context.Context, t *testing.T, proc *Proc
 	}
 	if err := proc.WriteLine([]byte("after stop")); !errors.Is(err, ErrStdinClosed) {
 		t.Fatalf("expected ErrStdinClosed after Stop, got %v", err)
+	}
+}
+
+// StdoutFrameLimit (FUG-128) lets a one-shot command with a small output
+// contract fail a long line early; a zero or larger value keeps the default.
+func TestStdoutFrameLimitLowersTheFrameCapBelowTheDefaultOnly(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	exe := fakeVendorExe(t)
+	for name, tc := range map[string]struct {
+		limit   int
+		wantErr error
+	}{
+		"below the default":   {limit: 4, wantErr: ErrFrameTooLarge},
+		"zero keeps default":  {limit: 0},
+		"above the default":   {limit: MaxFrameSize * 2},
+		"exactly the default": {limit: MaxFrameSize},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			proc, err := Spawn(ctx, &Options{
+				Argv:             []string{exe, fakeVendorFlag, fakeVendorModeBurst},
+				SystemdRunPath:   nonexistentSystemdRun,
+				Probe:            NewSystemdProbe(),
+				StdoutFrameLimit: tc.limit,
+			})
+			if err != nil {
+				t.Fatalf("Spawn: %v", err)
+			}
+			_, readErr := proc.Stdout().ReadLine()
+			if !errors.Is(readErr, tc.wantErr) {
+				t.Fatalf("first ReadLine error = %v, want %v", readErr, tc.wantErr)
+			}
+			if _, err := proc.Stop(ctx); err != nil {
+				t.Fatalf("Stop: %v", err)
+			}
+		})
 	}
 }

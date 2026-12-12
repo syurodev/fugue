@@ -1,7 +1,9 @@
 package agy
 
-// F9.10a: agy has no quota signal here (vendor-runtime §5.3), so no recorded event
-// becomes a quota observation and its account says "unknown", not "unlimited".
+// F9.10a: agy's session events carry no quota (vendor-runtime §5.3), so no
+// recorded event becomes a quota observation. Its quota comes from ReadQuota
+// after a login check (FUG-128), so an account that never ran one shows no
+// windows, not "unlimited".
 
 import (
 	"path/filepath"
@@ -17,7 +19,7 @@ func TestAgyFixturesNeverProduceAQuotaObservation(t *testing.T) {
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no agy fixtures found: %v", err)
 	}
-	accounts := vendor.NewAccounts(clock.NewFake(testEpoch()), []vendor.AccountVendor{{Name: "agy"}})
+	accounts := vendor.NewAccounts(clock.NewFake(testEpoch()), []vendor.AccountVendor{{Name: "agy", DirectQuota: true}})
 	accounts.ObserveLogin("agy", vendor.LoginActive)
 	for _, fixture := range fixtures {
 		n := NewNormalizer("session-1")
@@ -34,7 +36,7 @@ func TestAgyFixturesNeverProduceAQuotaObservation(t *testing.T) {
 		}
 	}
 	got := accounts.Snapshot()[0]
-	if got.QuotaKnown || len(got.Windows) != 0 || got.State != vendor.AccountOK {
-		t.Fatalf("agy account = %+v, want quota unknown with no windows", got)
+	if len(got.Windows) != 0 || got.State != vendor.AccountOK {
+		t.Fatalf("agy account = %+v, want no windows from session events", got)
 	}
 }

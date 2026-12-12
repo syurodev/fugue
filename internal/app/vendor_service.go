@@ -9,6 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/gitops"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -111,6 +112,11 @@ type VendorService struct {
 	// flightMu guards flights, the vendor checks in flight (vendor_check.go).
 	flightMu sync.Mutex
 	flights  map[string]*checkFlight
+	// quotaReads marks the vendors whose quota read is running (also under
+	// flightMu). goTask spawns the read on the host's lifetime context; nil
+	// disables quota reads.
+	quotaReads map[string]bool
+	goTask     func(name string, fn func(context.Context) error) *supervise.Task
 }
 
 func (s *VendorService) adapterFor(name string) (vendor.Adapter, error) {

@@ -89,10 +89,10 @@ func TestProbeReportsTheTestedVersionAndCapability(t *testing.T) {
 
 func assertProbeCapabilities(t *testing.T, cap *vendor.Capability) {
 	t.Helper()
-	if !cap.Interrupt || !cap.Resume || !cap.PartialDeltas || !cap.ModelList || !cap.PerRequestApproval || !cap.VendorSlashCommands || !cap.Effort {
+	if !cap.Interrupt || !cap.Resume || !cap.PartialDeltas || !cap.ModelList || !cap.PerRequestApproval || !cap.VendorSlashCommands || !cap.Effort || !cap.DirectQuota {
 		t.Fatalf("capability missing expected flags: %+v", *cap)
 	}
-	if cap.Steer || cap.DirectQuota {
+	if cap.Steer {
 		t.Fatalf("capability must not declare unsupported flags: %+v", *cap)
 	}
 }

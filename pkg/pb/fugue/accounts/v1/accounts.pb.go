@@ -31,7 +31,13 @@ type QuotaWindow struct {
 	Utilization float64                `protobuf:"fixed64,2,opt,name=utilization,proto3" json:"utilization,omitempty"`
 	ResetsAt    string                 `protobuf:"bytes,3,opt,name=resets_at,json=resetsAt,proto3" json:"resets_at,omitempty"`
 	// status is "allowed", "allowed_warning", "rejected" or empty when unknown.
-	Status        string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	Status string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	// group and label are the vendor's display text for a vendor that groups its
+	// windows (agy: a model group such as "Gemini Models", and the window inside
+	// it such as "5h"). Plain text, sanitized and capped by the host; empty for a
+	// vendor that does not group. name stays the stable key.
+	Group         string `protobuf:"bytes,5,opt,name=group,proto3" json:"group,omitempty"`
+	Label         string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -90,6 +96,20 @@ func (x *QuotaWindow) GetResetsAt() string {
 func (x *QuotaWindow) GetStatus() string {
 	if x != nil {
 		return x.Status
+	}
+	return ""
+}
+
+func (x *QuotaWindow) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *QuotaWindow) GetLabel() string {
+	if x != nil {
+		return x.Label
 	}
 	return ""
 }
@@ -757,12 +777,14 @@ var File_fugue_accounts_v1_accounts_proto protoreflect.FileDescriptor
 
 const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"\n" +
-	" fugue/accounts/v1/accounts.proto\x12\x11fugue.accounts.v1\x1a\x1efugue/vendors/v1/vendors.proto\"x\n" +
+	" fugue/accounts/v1/accounts.proto\x12\x11fugue.accounts.v1\x1a\x1efugue/vendors/v1/vendors.proto\"\xa4\x01\n" +
 	"\vQuotaWindow\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vutilization\x18\x02 \x01(\x01R\vutilization\x12\x1b\n" +
 	"\tresets_at\x18\x03 \x01(\tR\bresetsAt\x12\x16\n" +
-	"\x06status\x18\x04 \x01(\tR\x06status\"\x9c\x03\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\x12\x14\n" +
+	"\x05group\x18\x05 \x01(\tR\x05group\x12\x14\n" +
+	"\x05label\x18\x06 \x01(\tR\x05label\"\x9c\x03\n" +
 	"\aAccount\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12!\n" +

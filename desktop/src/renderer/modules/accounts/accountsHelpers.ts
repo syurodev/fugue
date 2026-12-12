@@ -25,6 +25,7 @@ import {
   normalizeAccountState,
   QUOTA_STATUS_ALLOWED_WARNING,
   QUOTA_STATUS_REJECTED,
+  type QuotaWindowVM,
 } from "../../data";
 
 export const CHIP_NOT_INSTALLED = "Not installed";
@@ -216,6 +217,31 @@ export function shortWindowLabel(name: string): string {
   return formatShortDuration(ms);
 }
 
+export const QUOTA_ROW_FALLBACK_LABEL = "Limit";
+
+/** The row label of a window: the vendor's own short label inside a group, else the label derived from the window name. */
+export function quotaRowLabel(win: QuotaWindowVM): string {
+  if (win.group === "") return shortWindowLabel(win.name);
+  return win.label || QUOTA_ROW_FALLBACK_LABEL;
+}
+
+export interface QuotaWindowGroup {
+  /** The vendor's group title; "" for windows of a vendor that does not group. */
+  readonly title: string;
+  readonly windows: readonly QuotaWindowVM[];
+}
+
+/** Splits windows into their groups in the order the host sent them; one untitled group when none is grouped. */
+export function groupWindows(windows: readonly QuotaWindowVM[]): readonly QuotaWindowGroup[] {
+  const groups: Array<{ title: string; windows: QuotaWindowVM[] }> = [];
+  for (const win of windows) {
+    const existing = groups.find((g) => g.title === win.group);
+    if (existing) existing.windows.push(win);
+    else groups.push({ title: win.group, windows: [win] });
+  }
+  return groups;
+}
+
 export function windowProgressTone(status: string): ProgressTone {
   if (status === QUOTA_STATUS_REJECTED) return "danger";
   if (status === QUOTA_STATUS_ALLOWED_WARNING) return "warning";
@@ -249,6 +275,9 @@ export function formatWindowTooltip(resetsAt: string, quotaGate: number, nowMs: 
 
 export function emptyQuotaMessage(account: AccountVM): string {
   if (!account.quotaKnown) return `Quota usage isn't reported by ${vendorDisplayName(account.vendor)}.`;
+  // Antigravity states its quota when the host checks the account, and not for an API-key login:
+  // an empty list is not "no usage yet", it is an account with no quota to show.
+  if (account.vendor === "agy") return "No quota reported for this account.";
   return "No usage yet — appears after the first session";
 }
 

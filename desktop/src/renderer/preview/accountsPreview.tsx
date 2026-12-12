@@ -24,7 +24,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale";
+type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale" | "agy-quota" | "agy-no-quota";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -33,7 +33,16 @@ function parseThemeParam(): ThemeMode {
 
 function parseSceneParam(): AccountsScene {
   const param = new URLSearchParams(window.location.search).get("scene");
-  if (param === "overview" || param === "chips" || param === "checking" || param === "login-code" || param === "login-failed" || param === "stale") {
+  if (
+    param === "overview" ||
+    param === "chips" ||
+    param === "checking" ||
+    param === "login-code" ||
+    param === "login-failed" ||
+    param === "stale" ||
+    param === "agy-quota" ||
+    param === "agy-no-quota"
+  ) {
     return param;
   }
   return "overview";
@@ -63,6 +72,8 @@ function accountToWireJson(a: Account) {
       utilization: w.utilization,
       resets_at: w.resetsAt,
       status: w.status,
+      group: w.group,
+      label: w.label,
     })),
     updated_at: a.updatedAt,
     cli: a.cli,
@@ -263,6 +274,71 @@ function buildSceneData(
             prompt: "Couldn't log in: That code wasn't accepted.",
           },
         ],
+      };
+
+    case "agy-quota":
+      // agy's two quota groups, each with its weekly and 5-hour bucket, beside a
+      // Codex card so the rows can be compared: same components, same gate.
+      return {
+        accounts: [
+          create(AccountSchema, {
+            vendor: Vendor.AGY,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [
+              create(QuotaWindowSchema, { name: "g1_b1", group: "Gemini Models", label: "7d", utilization: 0.38, resetsAt: resets3d4h, status: "allowed" }),
+              create(QuotaWindowSchema, { name: "g1_b2", group: "Gemini Models", label: "5h", utilization: 0.72, resetsAt: resets2h15m, status: "allowed" }),
+              create(QuotaWindowSchema, {
+                name: "g2_b1",
+                group: "Claude and GPT models",
+                label: "7d",
+                utilization: 0.1,
+                resetsAt: resets3d4h,
+                status: "allowed",
+              }),
+              create(QuotaWindowSchema, {
+                name: "g2_b2",
+                group: "Claude and GPT models",
+                label: "5h",
+                utilization: 0.9,
+                resetsAt: resets2h15m,
+                status: "allowed_warning",
+              }),
+            ],
+          }),
+          create(AccountSchema, {
+            vendor: Vendor.CODEX,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [create(QuotaWindowSchema, { name: "five_hour", utilization: 0.25, resetsAt: resets2h15m, status: "allowed" })],
+          }),
+        ],
+        logins: [],
+      };
+
+    case "agy-no-quota":
+      return {
+        accounts: [
+          create(AccountSchema, {
+            vendor: Vendor.AGY,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [],
+          }),
+        ],
+        logins: [],
       };
 
     case "stale":
