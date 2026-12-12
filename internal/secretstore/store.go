@@ -133,13 +133,13 @@ func listSecretsTx(ctx context.Context, tx *sql.Tx, scopeKind, scopeID string) (
 	if scopeKind != "" {
 		rows, err = tx.QueryContext(ctx,
 			`SELECT secret_id, scope_kind, scope_id, name, description, created_at, updated_at
-			 FROM secret_records WHERE scope_kind = ? AND scope_id = ?
+			 FROM secret_records WHERE owner = '' AND scope_kind = ? AND scope_id = ?
 			 ORDER BY scope_kind, scope_id, name`,
 			scopeKind, scopeID)
 	} else {
 		rows, err = tx.QueryContext(ctx,
 			`SELECT secret_id, scope_kind, scope_id, name, description, created_at, updated_at
-			 FROM secret_records
+			 FROM secret_records WHERE owner = ''
 			 ORDER BY scope_kind, scope_id, name`)
 	}
 	if err != nil {
@@ -163,9 +163,28 @@ func listSecretsTx(ctx context.Context, tx *sql.Tx, scopeKind, scopeID string) (
 	return out, nil
 }
 
-// PutSecret creates or updates a secret, sealing its value via vault.SealRecord.
-// Fails closed when the vault is locked.
+// PutSecret creates or updates a user secret, sealing its value via
+// vault.SealRecord. Names reserved for host services are refused. Fails closed
+// when the vault is locked.
 func (s *Store) PutSecret(ctx context.Context, scopeKind, scopeID, name, description string, value []byte) (Meta, int64, error) {
+	if err := ValidatePublicName(name); err != nil {
+		return Meta{}, 0, err
+	}
+	return s.put(ctx, OwnerNone, scopeKind, scopeID, name, description, value)
+}
+
+// PutOwnedSecret creates or replaces a record owned by owner, under a name in
+// the owner's reserved space. The record is not journaled, so the secrets topic
+// never carries it.
+func (s *Store) PutOwnedSecret(ctx context.Context, owner Owner, scopeKind, scopeID, name, description string, value []byte) (Meta, error) {
+	if err := ValidateOwnedName(owner, name); err != nil {
+		return Meta{}, err
+	}
+	meta, _, err := s.put(ctx, owner, scopeKind, scopeID, name, description, value)
+	return meta, err
+}
+
+func (s *Store) put(ctx context.Context, owner Owner, scopeKind, scopeID, name, description string, value []byte) (Meta, int64, error) {
 	if err := validatePutSecret(scopeKind, scopeID, name, description, value); err != nil {
 		return Meta{}, 0, err
 	}
@@ -179,7 +198,7 @@ func (s *Store) PutSecret(ctx context.Context, scopeKind, scopeID, name, descrip
 	}
 	defer rollback(ctx, tx)
 
-	secretID, createdMS, isNew, err := s.prepareSecretIdentity(ctx, tx, scopeKind, scopeID, name, now.UnixMilli())
+	secretID, createdMS, isNew, err := s.prepareSecretIdentity(ctx, tx, owner, scopeKind, scopeID, name, now.UnixMilli())
 	if err != nil {
 		return Meta{}, 0, err
 	}
@@ -187,12 +206,15 @@ func (s *Store) PutSecret(ctx context.Context, scopeKind, scopeID, name, descrip
 	if sealErr != nil {
 		return Meta{}, 0, errcode.Wrap(errcode.CodeOf(sealErr), "seal secret record", sealErr)
 	}
-	if err := upsertSecretRow(ctx, tx, isNew, secretID, scopeKind, scopeID, name, description, sealed, createdMS, now.UnixMilli()); err != nil {
+	if err := upsertSecretRow(ctx, tx, owner, isNew, secretID, scopeKind, scopeID, name, description, sealed, createdMS, now.UnixMilli()); err != nil {
 		return Meta{}, 0, err
 	}
-	seq, seqErr := appendChange(ctx, tx, changeSecretPut, secretID, scopeKind, scopeID, name, now)
-	if seqErr != nil {
-		return Meta{}, 0, seqErr
+	var seq int64
+	if owner == OwnerNone {
+		var seqErr error
+		if seq, seqErr = appendChange(ctx, tx, changeSecretPut, secretID, scopeKind, scopeID, name, now); seqErr != nil {
+			return Meta{}, 0, seqErr
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Meta{}, 0, writeFailed("commit put secret", err)
@@ -224,13 +246,17 @@ func validatePutSecret(scopeKind, scopeID, name, description string, value []byt
 	return nil
 }
 
-func (s *Store) prepareSecretIdentity(ctx context.Context, tx *sql.Tx, scopeKind, scopeID, name string, nowMS int64) (string, int64, bool, error) {
-	var secretID string
+func (s *Store) prepareSecretIdentity(ctx context.Context, tx *sql.Tx, owner Owner, scopeKind, scopeID, name string, nowMS int64) (string, int64, bool, error) {
+	var secretID, rowOwner string
 	var createdMS int64
 	err := tx.QueryRowContext(ctx,
-		`SELECT secret_id, created_at FROM secret_records WHERE scope_kind = ? AND scope_id = ? AND name = ?`,
-		scopeKind, scopeID, name).Scan(&secretID, &createdMS)
+		`SELECT secret_id, created_at, owner FROM secret_records WHERE scope_kind = ? AND scope_id = ? AND name = ?`,
+		scopeKind, scopeID, name).Scan(&secretID, &createdMS, &rowOwner)
 	if err == nil {
+		// Defense in depth: a record never changes hands, whatever the name.
+		if Owner(rowOwner) != owner {
+			return "", 0, false, errcode.New(errcode.SecretsInvalidName, "secret name is reserved")
+		}
 		return secretID, createdMS, false, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -238,8 +264,8 @@ func (s *Store) prepareSecretIdentity(ctx context.Context, tx *sql.Tx, scopeKind
 	}
 	var count int
 	if cntErr := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM secret_records WHERE scope_kind = ? AND scope_id = ?`,
-		scopeKind, scopeID).Scan(&count); cntErr != nil {
+		`SELECT COUNT(*) FROM secret_records WHERE owner = ? AND scope_kind = ? AND scope_id = ?`,
+		string(owner), scopeKind, scopeID).Scan(&count); cntErr != nil {
 		return "", 0, false, readFailed("count secrets in scope", cntErr)
 	}
 	if count >= MaxSecretsPerScope {
@@ -255,13 +281,13 @@ func (s *Store) prepareSecretIdentity(ctx context.Context, tx *sql.Tx, scopeKind
 	return newID, nowMS, true, nil
 }
 
-func upsertSecretRow(ctx context.Context, tx *sql.Tx, isNew bool, secretID, scopeKind, scopeID, name, description string, sealed []byte, createdMS, nowMS int64) error {
+func upsertSecretRow(ctx context.Context, tx *sql.Tx, owner Owner, isNew bool, secretID, scopeKind, scopeID, name, description string, sealed []byte, createdMS, nowMS int64) error {
 	var err error
 	if isNew {
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO secret_records (secret_id, scope_kind, scope_id, name, description, key_id, sealed_value, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			secretID, scopeKind, scopeID, name, description, recordKeyID, sealed, createdMS, nowMS)
+			`INSERT INTO secret_records (secret_id, scope_kind, scope_id, name, description, key_id, sealed_value, created_at, updated_at, owner)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			secretID, scopeKind, scopeID, name, description, recordKeyID, sealed, createdMS, nowMS, string(owner))
 	} else {
 		_, err = tx.ExecContext(ctx,
 			`UPDATE secret_records SET description = ?, key_id = ?, sealed_value = ?, updated_at = ? WHERE secret_id = ?`,
@@ -273,9 +299,24 @@ func upsertSecretRow(ctx context.Context, tx *sql.Tx, isNew bool, secretID, scop
 	return nil
 }
 
-// DeleteSecret removes a secret record and records a metadata-only deletion event.
-// Fails closed when the vault is locked.
+// DeleteSecret removes a user secret and records a metadata-only deletion event.
+// A record owned by a host service is reported as not found. Fails closed when
+// the vault is locked.
 func (s *Store) DeleteSecret(ctx context.Context, secretID string) (Meta, int64, error) {
+	return s.remove(ctx, OwnerNone, secretID)
+}
+
+// DeleteOwnedSecret removes a record owned by owner. It is not journaled; a
+// record of another owner, or a user secret, is reported as not found.
+func (s *Store) DeleteOwnedSecret(ctx context.Context, owner Owner, secretID string) error {
+	if _, known := reservedPrefixes()[owner]; !known {
+		return errcode.New(errcode.InvalidArgument, "unknown secret owner")
+	}
+	_, _, err := s.remove(ctx, owner, secretID)
+	return err
+}
+
+func (s *Store) remove(ctx context.Context, owner Owner, secretID string) (Meta, int64, error) {
 	if secretID == "" {
 		return Meta{}, 0, errcode.New(errcode.InvalidArgument, "secret_id is required")
 	}
@@ -294,8 +335,8 @@ func (s *Store) DeleteSecret(ctx context.Context, secretID string) (Meta, int64,
 	var createdMS, updatedMS int64
 	err = tx.QueryRowContext(ctx,
 		`SELECT secret_id, scope_kind, scope_id, name, description, created_at, updated_at
-		 FROM secret_records WHERE secret_id = ?`,
-		secretID).Scan(&m.SecretID, &m.ScopeKind, &m.ScopeID, &m.Name, &m.Description, &createdMS, &updatedMS)
+		 FROM secret_records WHERE secret_id = ? AND owner = ?`,
+		secretID, string(owner)).Scan(&m.SecretID, &m.ScopeKind, &m.ScopeID, &m.Name, &m.Description, &createdMS, &updatedMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Meta{}, 0, errcode.New(errcode.StoreRecordNotFound, "secret not found")
 	}
@@ -308,9 +349,12 @@ func (s *Store) DeleteSecret(ctx context.Context, secretID string) (Meta, int64,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM secret_records WHERE secret_id = ?`, secretID); err != nil {
 		return Meta{}, 0, writeFailed("delete secret record", err)
 	}
-	seq, seqErr := appendChange(ctx, tx, changeSecretDeleted, m.SecretID, m.ScopeKind, m.ScopeID, m.Name, now)
-	if seqErr != nil {
-		return Meta{}, 0, seqErr
+	var seq int64
+	if owner == OwnerNone {
+		var seqErr error
+		if seq, seqErr = appendChange(ctx, tx, changeSecretDeleted, m.SecretID, m.ScopeKind, m.ScopeID, m.Name, now); seqErr != nil {
+			return Meta{}, 0, seqErr
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Meta{}, 0, writeFailed("commit delete secret", err)
@@ -318,9 +362,24 @@ func (s *Store) DeleteSecret(ctx context.Context, secretID string) (Meta, int64,
 	return m, seq, nil
 }
 
-// OpenSecretValue unseals and returns the plaintext bytes of secretID.
-// Intended for host-internal use only; callers must clear the returned slice.
+// OpenSecretValue unseals and returns the plaintext bytes of a user secret.
+// A record owned by a host service is reported as not found, so an agent answer
+// can never carry one. Callers must clear the returned slice.
 func (s *Store) OpenSecretValue(ctx context.Context, secretID string) ([]byte, error) {
+	return s.open(ctx, OwnerNone, secretID)
+}
+
+// OpenOwnedSecretValue unseals a record owned by owner. A record of another
+// owner, or a user secret, is reported as not found. Callers must clear the
+// returned slice.
+func (s *Store) OpenOwnedSecretValue(ctx context.Context, owner Owner, secretID string) ([]byte, error) {
+	if _, known := reservedPrefixes()[owner]; !known {
+		return nil, errcode.New(errcode.InvalidArgument, "unknown secret owner")
+	}
+	return s.open(ctx, owner, secretID)
+}
+
+func (s *Store) open(ctx context.Context, owner Owner, secretID string) ([]byte, error) {
 	if secretID == "" {
 		return nil, errcode.New(errcode.InvalidArgument, "secret_id is required")
 	}
@@ -330,8 +389,8 @@ func (s *Store) OpenSecretValue(ctx context.Context, secretID string) ([]byte, e
 	var scopeKind, scopeID, name, keyID string
 	var sealed []byte
 	err := s.db.QueryRowContext(ctx,
-		`SELECT scope_kind, scope_id, name, key_id, sealed_value FROM secret_records WHERE secret_id = ?`,
-		secretID).Scan(&scopeKind, &scopeID, &name, &keyID, &sealed)
+		`SELECT scope_kind, scope_id, name, key_id, sealed_value FROM secret_records WHERE secret_id = ? AND owner = ?`,
+		secretID, string(owner)).Scan(&scopeKind, &scopeID, &name, &keyID, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errcode.New(errcode.StoreRecordNotFound, "secret not found")
 	}

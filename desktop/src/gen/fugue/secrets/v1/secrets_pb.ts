@@ -124,6 +124,9 @@ export type PutSecretRequest = Message<"fugue.secrets.v1.PutSecretRequest"> & {
   scopeId: string;
 
   /**
+   * Names starting with "ssh." or "database." (in any case) are reserved for
+   * host services and refused with secrets_invalid_name.
+   *
    * @generated from field: string name = 4;
    */
   name: string;

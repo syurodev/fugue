@@ -6,6 +6,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/secretstore"
 	"github.com/syurodev/fugue/internal/sshconn"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/vault"
@@ -145,22 +146,20 @@ func (rt *HostRuntime) SSHConfigService() (*SSHConfigService, error) {
 type sshSecretPort struct{ svc *SecretService }
 
 func (p sshSecretPort) PutSecret(ctx context.Context, scope sshconn.Scope, name string, value []byte) (string, error) {
-	meta, seq, err := p.svc.store.PutSecret(ctx, string(scope.Kind), scope.WorkspaceID, name, sshRecordNote, value)
+	meta, err := p.svc.store.PutOwnedSecret(ctx, secretstore.OwnerSSH, string(scope.Kind), scope.WorkspaceID, name, sshRecordNote, value)
 	if err != nil {
 		return "", sshErr("store ssh secret", err)
 	}
+	// The redactor must learn the value; the secrets topic must not hear of it.
 	p.svc.notifyMutated(ctx)
-	p.svc.publishSecretEvent(seq, EventSecretPut, &meta)
 	return meta.SecretID, nil
 }
 
 func (p sshSecretPort) DeleteSecret(ctx context.Context, secretID string) error {
-	meta, seq, err := p.svc.store.DeleteSecret(ctx, secretID)
-	if err != nil {
+	if err := p.svc.store.DeleteOwnedSecret(ctx, secretstore.OwnerSSH, secretID); err != nil {
 		return sshErr("delete ssh secret", err)
 	}
 	p.svc.notifyMutated(ctx)
-	p.svc.publishSecretEvent(seq, EventSecretDeleted, &meta)
 	return nil
 }
 

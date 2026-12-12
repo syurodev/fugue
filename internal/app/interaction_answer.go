@@ -291,7 +291,7 @@ func (s *InteractionService) validateSaveSecretTarget(a *InteractionAnswer) erro
 	if err := secretstore.ValidateScope(scopeKind, a.SaveScopeID); err != nil {
 		return errcode.Wrap(errcode.CodeOf(err), "validate save secret scope", err)
 	}
-	if err := secretstore.ValidateName(a.SaveSecretName); err != nil {
+	if err := secretstore.ValidatePublicName(a.SaveSecretName); err != nil {
 		return errcode.Wrap(errcode.CodeOf(err), "validate save secret name", err)
 	}
 	if s.secretService == nil {
