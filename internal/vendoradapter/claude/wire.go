@@ -58,6 +58,20 @@ type wireControlPayload struct {
 	IsAutoCompactEnabled  bool                  `json:"isAutoCompactEnabled"`
 	AutoCompactThreshold  int64                 `json:"autoCompactThreshold"`
 	Categories            []wireContextCategory `json:"categories"`
+	// Commands is the initialize answer's slash command list. Claude 2.1.346
+	// sends objects; the redacted 2.1.331 fixture and older builds send plain
+	// names, so it stays raw until commandDescriptions picks the shape it can read.
+	Commands json.RawMessage `json:"commands"`
+}
+
+// wireCommandEntry is one object of the initialize answer's commands list
+// (claude 2.1.346): only the name and the description are read. A skill's
+// description is its whole trigger text (up to about 1.4 KB measured), so the
+// short menuDescription, where the CLI gives one, is the text meant for a menu.
+type wireCommandEntry struct {
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	MenuDescription string `json:"menuDescription"`
 }
 
 // wireContextCategory is one row of a get_context_usage breakdown.

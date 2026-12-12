@@ -61,6 +61,10 @@ func playFakeVendor(args []string) bool {
 			return true
 		}
 		fakePreInitHook()
+		// The initialize answer comes before system/init and describes the
+		// commands; the first description is hostile (newline, bidi override).
+		fakeOut(`{"type":"control_response","response":{"subtype":"success","request_id":"req-init-fake","response":{"commands":[` +
+			`{"name":"clear","description":"Start over\nwith empty context\u202e"},{"name":"compact","description":"Free up context"}]}}}` + "\n")
 		fakeOut(`{"type":"system","subtype":"init","session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","tools":["Read"],"claude_code_version":"` +
 			fakeVendorVersion + `","model":"fake-model","permissionMode":"default","slash_commands":["clear","terminal","compact"],"terminal_slash_commands":["terminal"]}` + "\n")
 		scanner := bufio.NewScanner(os.Stdin)

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -298,23 +299,15 @@ func TestAgySlashListHidesTerminalCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{
-		"goal",
-		"schedule",
-		"browser",
-		"plan",
-		"grill-me",
-		"teamwork",
-		"learn",
-		"boost",
-		"agy-customizations",
-		"antigravity-guide",
-		"run-workflow",
-		"swarm",
+	got := n.SlashCommands()
+	wantNames := []string{
+		"goal", "schedule", "browser", "plan", "grill-me", "teamwork", "learn", "boost",
+		"agy-customizations", "antigravity-guide", "run-workflow", "swarm",
 	}
-	if diff := cmp.Diff(want, n.SlashCommands()); diff != "" {
-		t.Fatalf("SlashCommands() after real fixture available_commands_update (-want +got):\n%s", diff)
+	if diff := cmp.Diff(wantNames, slashNames(got)); diff != "" {
+		t.Fatalf("SlashCommands() names after real fixture available_commands_update (-want +got):\n%s", diff)
 	}
+	assertFixtureSlashDescriptions(t, got)
 	if IsTerminalSlashCommand("goal") || !IsTerminalSlashCommand("compact") || !IsTerminalSlashCommand("/clear") {
 		t.Fatal("unexpected terminal slash command classification")
 	}
@@ -323,7 +316,7 @@ func TestAgySlashListHidesTerminalCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantUpdated := []string{"plan", "custom-skill"}
+	wantUpdated := []vendor.SlashCommand{{Name: "plan"}, {Name: "custom-skill"}}
 	if obs.Init == nil || !cmp.Equal(obs.Init.SlashCommands, wantUpdated) || !cmp.Equal(n.SlashCommands(), wantUpdated) {
 		t.Fatalf("updated SlashCommands = %v (init=%+v), want %v", n.SlashCommands(), obs.Init, wantUpdated)
 	}
@@ -355,15 +348,73 @@ func assertUntrustedSlashNamesAreDropped(t *testing.T) {
 		{Name: "ok"},
 		{Name: strings.Repeat("b", 64)},
 	}
-	if diff := cmp.Diff([]string{"ok", strings.Repeat("b", 64)}, hideTerminalCommands(bad)); diff != "" {
+	if diff := cmp.Diff([]string{"ok", strings.Repeat("b", 64)}, slashNames(hideTerminalCommands(bad))); diff != "" {
 		t.Fatalf("hideTerminalCommands(untrusted) (-want +got):\n%s", diff)
 	}
 	many := make([]AvailableCommand, 0, maxSlashCommands+10)
 	for i := range maxSlashCommands + 10 {
 		many = append(many, AvailableCommand{Name: fmt.Sprintf("cmd-%d", i)})
 	}
-	if got := hideTerminalCommands(many); len(got) != 128 || got[127] != "cmd-127" {
-		t.Fatalf("hideTerminalCommands(%d) kept %d (last %q), want the first 128", len(many), len(got), got[len(got)-1])
+	if got := hideTerminalCommands(many); len(got) != 128 || got[127].Name != "cmd-127" {
+		t.Fatalf("hideTerminalCommands(%d) kept %d (last %q), want the first 128", len(many), len(got), got[len(got)-1].Name)
+	}
+}
+
+func slashNames(cmds []vendor.SlashCommand) []string {
+	names := make([]string, 0, len(cmds))
+	for _, c := range cmds {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
+// assertFixtureSlashDescriptions checks the descriptions the recorded
+// available_commands_update carries (agy 1.5.9): a short one passes through
+// verbatim, the leading "(Preview & Quota Heavy)" stays, and the long skill
+// descriptions are cut to the cap with an ellipsis.
+func assertFixtureSlashDescriptions(t *testing.T, cmds []vendor.SlashCommand) {
+	t.Helper()
+	byName := make(map[string]string, len(cmds))
+	for _, c := range cmds {
+		byName[c.Name] = c.Description
+	}
+	if got, want := byName["goal"], "Run until the specified goal is completely finished."; got != want {
+		t.Errorf("goal description = %q, want %q", got, want)
+	}
+	if got := byName["swarm"]; !strings.HasPrefix(got, "(Preview & Quota Heavy) Run a swarm: several agents") {
+		t.Errorf("swarm description = %q, want the recorded text", got)
+	}
+	for _, name := range []string{"agy-customizations", "antigravity-guide", "run-workflow", "swarm"} {
+		got := byName[name]
+		if n := utf8.RuneCountInString(got); n > vendor.MaxDescriptionRunes || !strings.HasSuffix(got, "…") {
+			t.Errorf("%s description has %d runes (suffix %q), want a cut to at most %d ending in an ellipsis", name, n, got[max(0, len(got)-3):], vendor.MaxDescriptionRunes)
+		}
+	}
+	for _, c := range cmds {
+		if c.Description == "" {
+			t.Errorf("%s has no description, every recorded command carries one", c.Name)
+		}
+	}
+}
+
+func TestAgySlashDescriptionsAreSanitised(t *testing.T) {
+	t.Parallel()
+	got := hideTerminalCommands([]AvailableCommand{
+		{Name: "a", Description: "two\nlines\tand\u2028more"},
+		{Name: "b", Description: "bell\x07 rtl\u202eevil\u2069 zw\u200bj"},
+		{Name: "c", Description: "\x00\n "},
+		{Name: "d", Description: strings.Repeat("x", 500)},
+		{Name: "e", Description: "bad\xffutf8"},
+	})
+	want := []vendor.SlashCommand{
+		{Name: "a", Description: "two lines and more"},
+		{Name: "b", Description: "bell rtlevil zwj"},
+		{Name: "c"},
+		{Name: "d", Description: strings.Repeat("x", vendor.MaxDescriptionRunes-1) + "…"},
+		{Name: "e", Description: "badutf8"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("hideTerminalCommands descriptions (-want +got):\n%s", diff)
 	}
 }
 

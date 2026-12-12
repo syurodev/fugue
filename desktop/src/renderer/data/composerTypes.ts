@@ -172,13 +172,20 @@ export interface FugueCommandVM {
   readonly available: boolean;
 }
 
+/** A command of the vendor's own list: `name` has no leading slash; `description` is empty when the vendor gave none. */
+export interface VendorCommandVM {
+  readonly name: string;
+  readonly description: string;
+}
+
 /**
- * One session's slash commands. Names are the vendor's own text, never trusted, without a leading slash.
+ * One session's slash commands. Names and descriptions are the vendor's own text, never trusted (the host has
+ * cut the description to one short line), shown as plain text only. Names have no leading slash.
  * `revision` is the host's `commands_revision`: the same revision means the same list.
  */
 export interface SessionCommandsVM {
   readonly revision: number;
-  readonly vendor: readonly string[];
+  readonly vendor: readonly VendorCommandVM[];
   readonly fugue: readonly FugueCommandVM[];
 }
 

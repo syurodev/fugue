@@ -45,14 +45,16 @@ func SlashCommands() []SlashCommand {
 	}
 }
 
-// SlashCommandNames returns the slash command names published on session init.
-func SlashCommandNames() []string {
+// SlashCommandList returns the commands published on session init: the name
+// and Fugue's own description of each. The descriptions are written here, not
+// vendor text, so they skip vendor.SanitizeDescription.
+func SlashCommandList() []vendor.SlashCommand {
 	cmds := SlashCommands()
-	names := make([]string, 0, len(cmds))
+	list := make([]vendor.SlashCommand, 0, len(cmds))
 	for _, cmd := range cmds {
-		names = append(names, cmd.Name)
+		list = append(list, vendor.SlashCommand{Name: cmd.Name, Description: cmd.Description})
 	}
-	return names
+	return list
 }
 
 // ParseSlashCommand checks whether text is a `/fugue:` command (which must

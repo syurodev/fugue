@@ -19,7 +19,7 @@ type Init struct {
 	SessionID      string
 	Model          string
 	PermissionMode string
-	SlashCommands  []string
+	SlashCommands  []SlashCommand
 }
 
 // Partial is the live state of one assistant text or reasoning item, exposed as data so the

@@ -108,7 +108,7 @@ func (n *Normalizer) normalizeInit(line []byte, env *envelope) Observation {
 		SessionID:      w.SessionID,
 		Model:          w.Model,
 		PermissionMode: w.PermissionMode,
-		SlashCommands:  hideTerminalCommands(w.SlashCommands, w.TerminalSlashCommands),
+		SlashCommands:  n.describeCommands(w.SlashCommands, w.TerminalSlashCommands),
 	}
 	n.init = init
 	return Observation{Init: init, PermissionMode: normalizeMode(w.PermissionMode)}
@@ -134,6 +134,7 @@ func (n *Normalizer) normalizeControlResponse(line []byte, env *envelope) Observ
 	if mode == "" {
 		mode = payload.CurrentPermissionMode
 	}
+	n.rememberCommandDescriptions(payload.Commands)
 	obs := Observation{ControlResponse: &ControlResponse{
 		RequestID: w.Response.RequestID,
 		Subtype:   w.Response.Subtype,
@@ -377,25 +378,6 @@ func (n *Normalizer) dropStreamMessage(msgID string) {
 			delete(n.streams, key)
 		}
 	}
-}
-
-// hideTerminalCommands removes the terminal-only commands from the vendor's
-// own list, preserving the vendor's order (vendor-runtime §9).
-func hideTerminalCommands(commands, terminal []string) []string {
-	if len(terminal) == 0 {
-		return commands
-	}
-	hidden := make(map[string]bool, len(terminal))
-	for _, name := range terminal {
-		hidden[name] = true
-	}
-	out := make([]string, 0, len(commands))
-	for _, name := range commands {
-		if !hidden[name] {
-			out = append(out, name)
-		}
-	}
-	return out
 }
 
 // bumpRevision clones the item with the next revision for an update.

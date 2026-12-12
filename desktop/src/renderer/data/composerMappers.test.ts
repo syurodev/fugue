@@ -59,13 +59,16 @@ describe("commandsFromProto", () => {
     const res = create(ListCommandsResponseSchema, {
       commandsRevision: 9n,
       groups: [
-        { name: "vendor", vendorCommands: [{ name: "compact" }, { name: "/swarm" }] },
+        { name: "vendor", vendorCommands: [{ name: "compact", description: "Free up context" }, { name: "/swarm" }] },
         { name: "fugue", fugueCommands: [{ name: "/fugue:team", available: false, owner: "F11.2" }] },
       ],
     });
     expect(commandsFromProto(res)).toEqual({
       revision: 9,
-      vendor: ["compact", "swarm"],
+      vendor: [
+        { name: "compact", description: "Free up context" },
+        { name: "swarm", description: "" },
+      ],
       fugue: [{ name: "fugue:team", available: false }],
     });
   });

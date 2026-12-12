@@ -14,13 +14,21 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
+// Codex publishes name plus the description Fugue wrote (FUG-173).
+func TestCodexSlashListCarriesFugueDescriptions(t *testing.T) {
+	t.Parallel()
+	want := []vendor.SlashCommand{
+		{Name: SlashCompact, Description: "Summarize earlier turns to free up the context window"},
+		{Name: SlashReview, Description: "Review changes — uncommitted, `base <branch>`, `commit <sha>`, or instructions"},
+	}
+	if diff := cmp.Diff(want, SlashCommandList()); diff != "" {
+		t.Fatalf("slash command list mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestCodexSlashTableRunsTheMeasuredRPCs(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-
-	if diff := cmp.Diff([]string{SlashCompact, SlashReview}, SlashCommandNames()); diff != "" {
-		t.Fatalf("slash command names mismatch (-want +got):\n%s", diff)
-	}
 
 	rpcLog := filepath.Join(t.TempDir(), "rpcs.jsonl")
 	adapter := NewAdapter(nil, WithBinary(fakeCodexBinary(t)))
@@ -127,5 +135,17 @@ func closeTestSession(t *testing.T, sess vendor.Session) {
 	t.Helper()
 	if _, err := sess.Close(t.Context(), vendor.CloseUserRequest); err != nil {
 		t.Errorf("Close session: %v", err)
+	}
+}
+
+// Fugue writes the Codex descriptions itself, so none may need the cleaning
+// that vendor text gets: a changed table row that would be altered by the
+// sanitiser (a newline, a control character, an overlong sentence) fails here.
+func TestCodexSlashDescriptionsAreCleanAndPresent(t *testing.T) {
+	t.Parallel()
+	for _, cmd := range SlashCommandList() {
+		if cmd.Description == "" || vendor.SanitizeDescription(cmd.Description) != cmd.Description {
+			t.Errorf("%s description %q is empty or not clean one-line text", cmd.Name, cmd.Description)
+		}
 	}
 }

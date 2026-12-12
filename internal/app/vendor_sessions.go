@@ -436,7 +436,7 @@ func (m *VendorSessions) List(ctx context.Context) ([]vendorstore.Session, error
 }
 
 // SlashCommands returns the live actor's latest vendor command list.
-func (m *VendorSessions) SlashCommands(ctx context.Context, sessionID string) ([]string, error) {
+func (m *VendorSessions) SlashCommands(ctx context.Context, sessionID string) ([]vendor.SlashCommand, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("check slash command context: %w", err)
 	}
@@ -446,7 +446,7 @@ func (m *VendorSessions) SlashCommands(ctx context.Context, sessionID string) ([
 	if actor == nil {
 		return nil, errcode.New(errcode.VendorSessionNotFound, "the vendor session does not exist or is not live")
 	}
-	provider, ok := actor.session.(interface{ SlashCommands() []string })
+	provider, ok := actor.session.(interface{ SlashCommands() []vendor.SlashCommand })
 	if !ok {
 		return nil, errcode.New(errcode.VendorUnsupported, "the vendor does not publish slash commands")
 	}

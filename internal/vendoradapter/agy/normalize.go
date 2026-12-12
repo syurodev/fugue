@@ -55,7 +55,7 @@ type Normalizer struct {
 	version       string
 	model         string
 	mode          string
-	slashCommands []string
+	slashCommands []vendor.SlashCommand
 	capabilities  HandshakeCapabilities
 	line          int
 	items         map[string]*transcript.Item

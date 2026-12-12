@@ -149,6 +149,20 @@ const PREVIEW_KINDS: Readonly<Record<PreviewItemKind, TranscriptKind>> = {
 
 const INCARNATION = "preview-1";
 
+// The slash menu's vendor list as the host sends it: one description is short, one runs to the host's cap (so the
+// row truncates it), and one command has none.
+const PREVIEW_VENDOR_COMMANDS = [
+  { name: "compact", description: "Free up context by summarizing the conversation so far" },
+  { name: "review", description: "Review the current diff or a PR for bugs" },
+  {
+    name: "swarm",
+    description:
+      "(Preview & Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces that can be done at the sa…",
+  },
+  { name: "init", description: "" },
+  { name: "recompile", description: "Rebuild the project and report what changed" },
+];
+
 /** The passphrase and recovery key the preview vault accepts. */
 export const PREVIEW_VAULT_PASSPHRASE = "preview passphrase 1";
 export const PREVIEW_VAULT_RECOVERY_KEY = "PREVIEW-RECOVERY-KEY-0000-1111-2222";
@@ -335,7 +349,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
             return create(ListCommandsResponseSchema, {
               commandsRevision: 7n,
               groups: [
-                { name: "vendor", vendorCommands: ["compact", "review", "swarm", "init", "recompile"].map((name) => ({ name })) },
+                { name: "vendor", vendorCommands: PREVIEW_VENDOR_COMMANDS },
                 {
                   name: "fugue",
                   fugueCommands: [

@@ -67,15 +67,15 @@ func TestCommandsChangedRefreshesTheCommandList(t *testing.T) {
 	t.Parallel()
 	n := NewNormalizer("s")
 	feedLine(t, n, `{"type":"system","subtype":"init","session_id":"uuid-fake","claude_code_version":"2.1.331","model":"claude-sonnet-5-5","permissionMode":"default","slash_commands":["clear","compact"],"terminal_slash_commands":["exit"]}`)
-	if diff := cmp.Diff([]string{commandClear, commandCompact}, n.SlashCommands()); diff != "" {
+	if diff := cmp.Diff(plainCommands(commandClear, commandCompact), n.SlashCommands()); diff != "" {
 		t.Fatalf("init commands (-want +got):\n%s", diff)
 	}
 	feedLine(t, n, `{"type":"system","subtype":"commands_changed","slash_commands":["compact","clear","review","exit"],"terminal_slash_commands":["exit"]}`)
-	if diff := cmp.Diff([]string{commandCompact, commandClear, commandReview}, n.SlashCommands()); diff != "" {
+	if diff := cmp.Diff(plainCommands(commandCompact, commandClear, commandReview), n.SlashCommands()); diff != "" {
 		t.Fatalf("commands_changed commands (-want +got):\n%s", diff)
 	}
 	feedLine(t, n, `{"type":"system","subtype":"commands_changed"}`)
-	if diff := cmp.Diff([]string{commandCompact, commandClear, commandReview}, n.SlashCommands()); diff != "" {
+	if diff := cmp.Diff(plainCommands(commandCompact, commandClear, commandReview), n.SlashCommands()); diff != "" {
 		t.Fatalf("a frame without a list must not change the list (-want +got):\n%s", diff)
 	}
 }

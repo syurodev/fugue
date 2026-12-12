@@ -113,9 +113,18 @@
     "Model": "claude-opus-5-5",
     "PermissionMode": "default",
     "SlashCommands": [
-     "clear",
-     "compact",
-     "context"
+     {
+      "Name": "clear",
+      "Description": ""
+     },
+     {
+      "Name": "compact",
+      "Description": ""
+     },
+     {
+      "Name": "context",
+      "Description": ""
+     }
     ]
    }
   },
@@ -351,9 +360,18 @@
     "Model": "claude-opus-5-5",
     "PermissionMode": "default",
     "SlashCommands": [
-     "clear",
-     "compact",
-     "context"
+     {
+      "Name": "clear",
+      "Description": ""
+     },
+     {
+      "Name": "compact",
+      "Description": ""
+     },
+     {
+      "Name": "context",
+      "Description": ""
+     }
     ]
    }
   },

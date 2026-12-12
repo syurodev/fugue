@@ -68,7 +68,7 @@ type vendorSessionActor struct {
 	state         vendor.State
 	sequence      int64
 	turnID        string
-	slashCommands []string
+	slashCommands []vendor.SlashCommand
 	// title is the title last written for the session and pendingTitle one the
 	// vendor reported that waits for an unlocked vault; both are plaintext in
 	// memory only, the store keeps the title sealed.

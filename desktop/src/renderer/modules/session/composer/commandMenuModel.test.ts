@@ -15,7 +15,13 @@ import {
 
 const LIST: SessionCommandsVM = {
   revision: 3,
-  vendor: ["compact", "review", "swarm", "recompile", "init"],
+  vendor: [
+    { name: "compact", description: "Free up context" },
+    { name: "review", description: "" },
+    { name: "swarm", description: "(Preview & Quota Heavy) Run a swarm" },
+    { name: "recompile", description: "" },
+    { name: "init", description: "" },
+  ],
   fugue: [
     { name: "fugue:team", available: false },
     { name: "fugue:account", available: true },
@@ -72,15 +78,15 @@ describe("slashToken", () => {
 
 describe("rankNames", () => {
   it("lists names that start with the text first, then names that contain it, keeping vendor order in each tier", () => {
-    expect(rankNames(LIST.vendor, (n) => n, "com")).toEqual(["compact", "recompile"]);
+    expect(rankNames(LIST.vendor, (c) => c.name, "com").map((c) => c.name)).toEqual(["compact", "recompile"]);
     expect(rankNames(["xa", "ab", "ya", "aa"], (n) => n, "a")).toEqual(["ab", "aa", "xa", "ya"]);
   });
   it("matches without regard to case", () => {
     expect(rankNames(["Compact"], (n) => n, "COM")).toEqual(["Compact"]);
   });
   it("lists everything for an empty query and nothing when no name matches", () => {
-    expect(rankNames(LIST.vendor, (n) => n, "")).toEqual(LIST.vendor);
-    expect(rankNames(LIST.vendor, (n) => n, "zzz")).toEqual([]);
+    expect(rankNames(LIST.vendor, (c) => c.name, "")).toEqual(LIST.vendor);
+    expect(rankNames(LIST.vendor, (c) => c.name, "zzz")).toEqual([]);
   });
 });
 
@@ -88,7 +94,7 @@ describe("buildMenu", () => {
   it("puts the vendor group first and the fugue group second", () => {
     const { groups } = buildMenu(LIST, "", { draft: false });
     expect(groups.map((g) => g.id)).toEqual(["vendor", "fugue"]);
-    expect(groups[0]?.items.map((i) => i.name)).toEqual(LIST.vendor);
+    expect(groups[0]?.items.map((i) => i.name)).toEqual(LIST.vendor.map((c) => c.name));
   });
   it("filters both groups and drops an empty group", () => {
     const { groups } = buildMenu(LIST, "fugue:t", { draft: false });
@@ -135,9 +141,32 @@ describe("buildMenu", () => {
   it("closes a draft's menu when its remembered list has no match", () => {
     expect(buildMenu(LIST, "zzz", { draft: true }).show).toBe(false);
   });
-  it("keeps names as plain strings", () => {
-    const hostile: SessionCommandsVM = { revision: 1, vendor: ["<img src=x onerror=1>", "**bold**"], fugue: [] };
-    expect(flatItems(buildMenu(hostile, "", { draft: false }).groups).map((i) => i.name)).toEqual(["<img src=x onerror=1>", "**bold**"]);
+  it("carries each vendor description to its row, and the fugue group has none", () => {
+    const { groups } = buildMenu(LIST, "", { draft: false });
+    expect(groups[0]?.items.map((i) => [i.name, i.description])).toEqual([
+      ["compact", "Free up context"],
+      ["review", ""],
+      ["swarm", "(Preview & Quota Heavy) Run a swarm"],
+      ["recompile", ""],
+      ["init", ""],
+    ]);
+    expect(groups[1]?.items.every((i) => i.description === "")).toBe(true);
+  });
+  it("ranks by name only: a word in a description never matches", () => {
+    expect(buildMenu(LIST, "preview", { draft: false }).show).toBe(false);
+  });
+  it("keeps names and descriptions as plain strings", () => {
+    const hostile: SessionCommandsVM = {
+      revision: 1,
+      vendor: [
+        { name: "<img src=x onerror=1>", description: "**bold** <b>x</b>" },
+        { name: "**bold**", description: "" },
+      ],
+      fugue: [],
+    };
+    const items = flatItems(buildMenu(hostile, "", { draft: false }).groups);
+    expect(items.map((i) => i.name)).toEqual(["<img src=x onerror=1>", "**bold**"]);
+    expect(items[0]?.description).toBe("**bold** <b>x</b>");
   });
 });
 

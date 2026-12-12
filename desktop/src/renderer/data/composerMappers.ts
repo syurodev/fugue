@@ -150,7 +150,7 @@ const bare = (name: string): string => (name.startsWith("/") ? name.slice(1) : n
 export function commandsFromProto(r: ListCommandsResponse): SessionCommandsVM {
   return {
     revision: Number(r.commandsRevision),
-    vendor: r.groups.flatMap((g) => g.vendorCommands.map((c) => bare(c.name))),
+    vendor: r.groups.flatMap((g) => g.vendorCommands.map((c) => ({ name: bare(c.name), description: c.description }))),
     fugue: r.groups.flatMap((g) => g.fugueCommands.map((c) => ({ name: bare(c.name), available: c.available }))),
   };
 }
