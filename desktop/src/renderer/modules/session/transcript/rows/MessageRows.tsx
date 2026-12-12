@@ -13,6 +13,7 @@ import {
 } from "../../../../../kit";
 import { displayView, type TranscriptItemVM } from "../../../../data";
 import { MarkdownView, MentionedText } from "../../../../markdown";
+import { QuotaHeavyChip } from "../../QuotaHeavyChip";
 import { useOpenState } from "../../viewStore";
 import { formatDuration } from "../rowSpec";
 import { useLiveTokens, useOptionalSessionContext } from "../SessionContext";
@@ -25,6 +26,7 @@ const ORIGIN_LABEL: Readonly<Record<string, string>> = { lead: "From lead", fugu
 export function UserRow({ item }: { readonly item: TranscriptItemVM }) {
   const label = ORIGIN_LABEL[item.metadata.origin || item.turnOrigin];
   const text = displayView(item).text;
+  const vendor = useOptionalSessionContext()?.vendor;
   return (
     <Message align="end" data-part="user-message">
       <MessageContent>
@@ -34,6 +36,7 @@ export function UserRow({ item }: { readonly item: TranscriptItemVM }) {
             <MentionedText text={text} />
           </BubbleContent>
         </Bubble>
+        <QuotaHeavyChip vendor={vendor} text={text} className="self-end" />
         <MessageActions text={text} createdAt={item.createdAt} align="end" />
       </MessageContent>
     </Message>

@@ -21,6 +21,7 @@ import {
   useVendorSessions,
 } from "../../../data";
 import { useSlotActions } from "../../../slot";
+import { QuotaHeavyChip } from "../QuotaHeavyChip";
 import { isStopped, lockedComposerText, QUIET_STOP_HINT, RESUMING_HINT, sendResumes } from "../stoppedSession";
 import { isCompactedNotice } from "../transcript/compactedModel";
 import { extractSubagentRuns, summarizeSubagents } from "../transcript/subagentSlotModel";
@@ -239,6 +240,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
       placeholder="Message Fugue, / for commands"
       statusSlot={
         <>
+          <QuotaHeavyChip vendor={vendor} text={text} className="mx-md" />
           {quietHint ? (
             <p data-testid="stopped-composer-hint" className="px-md text-micro text-fg-muted">
               {quietHint}

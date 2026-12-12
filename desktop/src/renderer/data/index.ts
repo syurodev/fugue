@@ -225,6 +225,7 @@ export {
   type MemoryValidityVM,
   memoryFailureText,
 } from "./memoryTypes";
+export { multiAgentCommand } from "./multiAgentCommand";
 export {
   DEFAULT_PREFERENCES,
   normalizeThemeMode,
