@@ -57,7 +57,7 @@ func assertPutSecretAndRedaction(t *testing.T, hp *HostProcess, svc *SecretServi
 	if !bytes.Equal(val, make([]byte, len(val))) {
 		t.Fatalf("PutSecret did not clear value buffer: %q", val)
 	}
-	ev, ok := sub.Next(ctx)
+	ev, ok := nextWithin(t, sub, EventSecretPut)
 	if !ok || ev.Type != EventSecretPut || strings.Contains(string(ev.Payload), canary) {
 		t.Fatalf("unexpected secret_put event: ev=%+v ok=%v", ev, ok)
 	}
@@ -86,7 +86,7 @@ func assertDeleteSecretAndEvent(t *testing.T, svc *SecretService, sub *Subscript
 	if delErr != nil || !deleted {
 		t.Fatalf("DeleteSecret = (%v, %v)", deleted, delErr)
 	}
-	ev2, ok := sub.Next(ctx)
+	ev2, ok := nextWithin(t, sub, EventSecretDeleted)
 	if !ok || ev2.Type != EventSecretDeleted || strings.Contains(string(ev2.Payload), canary) {
 		t.Fatalf("unexpected secret_deleted event: ev=%+v ok=%v", ev2, ok)
 	}

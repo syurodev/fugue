@@ -576,7 +576,7 @@ func (f *vendorServiceFixture) assertProdAsksAndDenies(t *testing.T, tools *Sess
 func awaitRequested(t *testing.T, sub *Subscription) PendingInteractionView {
 	t.Helper()
 	for {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, EventInteractionRequested)
 		if !ok {
 			t.Fatal("the interaction stream ended before a request")
 		}

@@ -267,7 +267,7 @@ func assertCommandApprovalRelay(
 	prompt := awaitRequested(t, sub)
 	assertRelayedCommandPrompt(t, &prompt, wantDetail)
 	f.answerOption(t, "cmd-ans-101", prompt.RequestID, codex.DecisionAcceptForSession)
-	resolvedEv, ok := sub.Next(t.Context())
+	resolvedEv, ok := nextWithin(t, sub, "interaction.resolved event")
 	if !ok || resolvedEv.Type != EventInteractionResolved ||
 		strings.Contains(string(resolvedEv.Payload), secretTail) || strings.Contains(string(resolvedEv.Payload), padPrefix) {
 		t.Fatalf("resolved event = (%+v, %v)", resolvedEv, ok)
@@ -323,7 +323,7 @@ func (f *codexRelayFixture) steerAndAnswerRelayedConfirm(
 		t.Fatalf("options for %s (-want +got):\n%s", id, diff)
 	}
 	f.answerOption(t, "cmd-ans-"+id, prompt.RequestID, chooseOption)
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	resp := f.awaitRPCResponse(t, id)
 	if resp.Error != nil || string(resp.Result) != wantResult {
 		t.Fatalf("RPC %s response = %+v, want %s", id, resp, wantResult)
@@ -373,7 +373,7 @@ func TestCodexRetriedRequestIsNotAskedTwice(t *testing.T) {
 
 	prompt := awaitRequested(t, sub)
 	f.answerOption(t, "cmd-retry-301", prompt.RequestID, codex.DecisionDecline)
-	resolvedEv, ok := sub.Next(t.Context())
+	resolvedEv, ok := nextWithin(t, sub, "interaction.resolved event")
 	if !ok || resolvedEv.Type != EventInteractionResolved {
 		t.Fatalf("expected resolved event, got (%+v, %v)", resolvedEv, ok)
 	}

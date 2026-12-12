@@ -45,7 +45,7 @@ func seedNativePendingConfirm(t *testing.T, inter *InteractionService, sub *Subs
 func awaitCancelledResolvedEvent(t *testing.T, sub *Subscription, requestID string) {
 	t.Helper()
 	for {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, EventInteractionResolved+" for "+requestID)
 		if !ok {
 			t.Fatalf("subscription ended waiting for cancelled resolved event %s", requestID)
 		}
@@ -176,7 +176,7 @@ func testCodexTurnEndCancelsPendingRelayed(t *testing.T) {
 func awaitResolvedEvent(t *testing.T, sub *Subscription, requestID string) {
 	t.Helper()
 	for {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, EventInteractionResolved+" for "+requestID)
 		if !ok {
 			t.Fatalf("subscription ended waiting for resolved event %s", requestID)
 		}

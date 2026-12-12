@@ -45,6 +45,20 @@ func (s *Session) runReader(ctx context.Context, initCh chan<- *Init, ctrlCh cha
 		select {
 		case s.obsCh <- obs:
 		case <-s.closeNotify:
+			s.drainStdout()
+			return
+		}
+	}
+}
+
+// drainStdout reads and discards stdout until the stream ends. A reader that
+// leaves on closure with output unread never observes the end of the stream,
+// so Stop's pipe settle would wait for an EOF no one reads: forever on a fake
+// clock, a full settle timeout and a pipe_held_open proof on the real one.
+// Stop kills the process, so the stream ends and the drain returns.
+func (s *Session) drainStdout() {
+	for {
+		if _, err := s.proc.Stdout().ReadLine(); err != nil {
 			return
 		}
 	}

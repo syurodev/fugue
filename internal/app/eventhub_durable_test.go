@@ -175,7 +175,7 @@ func TestDurableSlowClientGetsResyncAndThePublisherNeverBlocks(t *testing.T) {
 	}
 	got := 0
 	for {
-		ev, ok := sub.Next(t.Context())
+		ev, ok := nextWithin(t, sub, "hub event")
 		if !ok {
 			break
 		}
@@ -225,7 +225,7 @@ func TestDurableOutOfOrderPublishResyncsSubscribers(t *testing.T) {
 	// The live subscriber drains what it has, then ends with resync_required
 	// so it catches up through Since instead of missing the gap forever.
 	for {
-		if _, ok := sub.Next(t.Context()); !ok {
+		if _, ok := nextWithin(t, sub, "hub event"); !ok {
 			break
 		}
 	}

@@ -54,7 +54,7 @@ func TestCodexUserInputRequestBecomesARelayedQuestion(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	resp := f.awaitRPCResponse(t, "401")
 	if resp.Error != nil || string(resp.Result) != `{"answers":{"env":{"answers":["canary"]}}}` {
 		t.Fatalf("RPC 401 response = %+v, want canary answer", resp)
@@ -156,7 +156,7 @@ func resolveRelayedQuestionCase(
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	resp := f.awaitRPCResponse(t, id)
 	if resp.Error != nil || string(resp.Result) != wantResult {
 		t.Fatalf("id %s response = %+v, want %s", id, resp, wantResult)
@@ -317,7 +317,7 @@ func assertDirectSecretQuestionRelayAndNoReplay(t *testing.T, canary string) {
 	}); err != nil {
 		t.Fatalf("Answer secret question: %v", err)
 	}
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	if !bytes.Equal(ansVal, make([]byte, len(ansVal))) {
 		t.Fatalf("Answer did not clear SecretValue buffer")
 	}
@@ -362,7 +362,7 @@ func assertSecretIDQuestionRelay(t *testing.T, canary string) {
 	}); ansErr != nil {
 		t.Fatalf("Answer secret question by SecretID: %v", ansErr)
 	}
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	resp := f.awaitRPCResponse(t, "602")
 	if resp.Error != nil || !strings.Contains(string(resp.Result), canary) {
 		t.Fatalf("RPC 602 response = %+v, want relayed canary", resp)
@@ -424,7 +424,7 @@ func TestCodexCommandApprovalRelaysExecpolicyAmendment(t *testing.T) {
 		t.Fatalf("detail missing proposedExecpolicyAmendment: %s", prompt.Detail)
 	}
 	f.answerOption(t, "cmd-amend-602", prompt.RequestID, codex.DecisionAcceptWithExecpolicyAmendment)
-	_, _ = sub.Next(t.Context())
+	_, _ = nextWithin(t, sub, "interaction.resolved event")
 	resp := f.awaitRPCResponse(t, "602")
 	if resp.Error != nil || string(resp.Result) != `{"decision":{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["git","status"]}}}` {
 		t.Fatalf("RPC 602 response = %+v, want execpolicy amendment decision object", resp)

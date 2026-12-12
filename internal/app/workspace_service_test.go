@@ -240,7 +240,7 @@ func rejectWorkspacePolicy(t *testing.T, rt *HostRuntime, stream *Subscription, 
 
 func assertAppWorkspaceEvent(t *testing.T, sub *Subscription, seq uint64, eventType string) {
 	t.Helper()
-	event, ok := sub.Next(t.Context())
+	event, ok := nextWithin(t, sub, "workspace event")
 	if !ok || event.Seq != seq || event.Type != eventType {
 		t.Fatalf("workspace event = %+v, ok %v; want %d %s", event, ok, seq, eventType)
 	}

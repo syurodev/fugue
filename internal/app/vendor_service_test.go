@@ -110,7 +110,7 @@ func (f *vendorServiceFixture) start(t *testing.T, commandID string) VendorSessi
 func awaitSessionState(t *testing.T, sub *Subscription, sessionID, state string) EventSeq {
 	t.Helper()
 	for {
-		event, ok := sub.Next(t.Context())
+		event, ok := nextWithin(t, sub, "vendor session state "+state)
 		if !ok {
 			t.Fatalf("vendor-sessions stream ended before %s", state)
 		}

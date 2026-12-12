@@ -686,7 +686,7 @@ func assertStaleCursorResync(t *testing.T, vs *vendorstore.Store, sessionID stri
 		t.Fatal(err)
 	}
 	topic.notify(ctx)
-	if _, ok := live.Next(ctx); ok {
+	if _, ok := nextWithinCtx(t, ctx, live, "the live stream to end"); ok {
 		t.Fatal("the live stream kept delivering over the gap")
 	}
 	if !live.ResyncRequired() {

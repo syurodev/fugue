@@ -287,6 +287,9 @@ func startContinuousOutput() {
 				writeOut(`{"type":"result","subtype":"success","is_error":false,"result":"interrupted","session_id":"uuid-fake"}` + "\n")
 			}
 		}
+		// Like the real CLI, leave when the host closes stdin, so a test
+		// that closes the session does not wait on an escalation timer.
+		os.Exit(0)
 		return nil
 	})
 	for i := 0; ; i++ {

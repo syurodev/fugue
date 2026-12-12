@@ -15,6 +15,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendorstore"
 	"github.com/syurodev/fugue/internal/workspacememory"
 )
@@ -472,11 +473,16 @@ func awaitMemoryPromptOrFail(t *testing.T, sub *Subscription, writeCh <-chan mem
 			return nil
 		}
 	})
+	guard, stop := context.WithTimeout(ctx, testutil.HangTimeout)
+	defer stop()
 	select {
 	case p := <-promptCh:
 		return p
 	case out := <-writeCh:
 		t.Fatalf("ask write completed without prompting: (%+v, %v)", out.res, out.err)
+		return PendingInteractionView{}
+	case <-guard.Done():
+		t.Fatalf("hang: no %s within %v", EventInteractionRequested, testutil.HangTimeout)
 		return PendingInteractionView{}
 	}
 }

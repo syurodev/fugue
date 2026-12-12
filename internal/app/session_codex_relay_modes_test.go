@@ -68,7 +68,7 @@ func assertCodexRelayInEveryApprovalMode(t *testing.T, f *codexRelayFixture, sub
 			}
 		}
 		f.answerOption(t, "cmd-mode-"+id, prompt.RequestID, codex.DecisionAccept)
-		_, _ = sub.Next(t.Context())
+		_, _ = nextWithin(t, sub, "interaction.resolved event")
 		resp := f.awaitRPCResponse(t, id)
 		if resp.Error != nil || string(resp.Result) != `{"decision":"accept"}` {
 			t.Fatalf("mode %s answer failed: %+v", mode, resp)
