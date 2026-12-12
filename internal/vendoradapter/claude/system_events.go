@@ -49,7 +49,8 @@ func isSilentSystemFrame(subtype string) bool {
 		return true
 	case "local_command_output":
 		// A local slash command's output already reaches the transcript through
-		// the echoed user message (FUG-181); the system frame duplicates it.
+		// the echoed user message (localCommandEcho, FUG-181); the system frame
+		// duplicates it.
 		return true
 	case "files_persisted":
 		// Persistence bookkeeping: the file changes already show as tool rows.

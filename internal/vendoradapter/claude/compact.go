@@ -27,6 +27,11 @@ const (
 	// interruptMarker is the text the CLI writes into the replayed user
 	// message after an interrupt; the turn already ends as interrupted.
 	interruptMarker = "[Request interrupted by user]"
+	// localStdoutOpen and localStdoutClose wrap the output of a local slash
+	// command in the echoed user message.
+	localStdoutOpen              = "<local-command-stdout>"
+	localStdoutClose             = "</local-command-stdout>"
+	noticeCodeLocalCommandOutput = "local_command_output"
 	// maxSummaryBytes bounds the summary kept in memory; the host cuts the
 	// stored and shown text further.
 	maxSummaryBytes = 64 * 1024
@@ -177,4 +182,39 @@ func clipSummary(s string) string {
 		cut--
 	}
 	return s[:cut]
+}
+
+// localCommandOutput matches the echo of a local slash command's output by
+// structure: the message content is one bare string that opens with the stdout
+// tag and ends with its closing tag. A content array, which is how Fugue sends
+// the user's own text, never matches, so user text is never taken for it.
+func localCommandOutput(raw json.RawMessage) (string, bool) {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return "", false
+	}
+	body, ok := strings.CutPrefix(strings.TrimSpace(text), localStdoutOpen)
+	if !ok {
+		return "", false
+	}
+	body, ok = strings.CutSuffix(body, localStdoutClose)
+	if !ok {
+		return "", false
+	}
+	return body, true
+}
+
+// localCommandEcho maps the echoed output of a local slash command to a quiet
+// notice carrying the sanitized output. When the turn already has a compacted
+// notice the echo only repeats it ("Compacted"), so it folds into that notice
+// and adds no row. Output with nothing left to show is silent.
+func (n *Normalizer) localCommandEcho(env *envelope, body string) Observation {
+	if c := n.compacted; c != nil && c.item.TurnID == n.currentTurnID() {
+		return Observation{}
+	}
+	text := sanitizeVendorText(body)
+	if text == "" {
+		return Observation{}
+	}
+	return n.systemNotice(env, noticeLevelInfo, noticeCodeLocalCommandOutput, text)
 }

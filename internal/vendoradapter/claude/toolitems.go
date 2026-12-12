@@ -205,6 +205,9 @@ func (n *Normalizer) normalizeUser(line []byte, env *envelope) Observation {
 	if isInterruptEcho(w.Message.Content) {
 		return Observation{}
 	}
+	if out, ok := localCommandOutput(w.Message.Content); ok {
+		return n.localCommandEcho(env, out)
+	}
 	if w.IsSynthetic {
 		return n.compactSummary(env, &w)
 	}
