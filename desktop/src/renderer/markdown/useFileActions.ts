@@ -16,9 +16,11 @@ export interface FileActionsApi {
 export function useFileActions(file: LocalFileVM | undefined, target: FileRefTarget): FileActionsApi {
   const refs = useFileRefs();
   const shell = useMemo(() => localFileShell(), []);
-  const [note, setNote] = useState("");
-  const open = refs?.open;
   const path = target.path;
+  // The note belongs to the reference it was made for: a viewer that moves to another path shows none.
+  const [noted, setNoted] = useState<{ readonly path: string; readonly note: string }>({ path, note: "" });
+  const note = noted.path === path ? noted.note : "";
+  const open = refs?.open;
   const line = target.line;
   const lineEnd = target.lineEnd;
   const diff = target.diff;
@@ -26,6 +28,7 @@ export function useFileActions(file: LocalFileVM | undefined, target: FileRefTar
   const run = useCallback(
     (action: FileAction) => {
       if (!file) return;
+      const setNote = (text: string) => setNoted({ path, note: text });
       setNote("");
       if (action === "open-in-slot") open?.({ path, line, lineEnd, diff });
       else if (action === "open-default") void shell?.open(file.resolvedPath).then((r) => setNote(actionNote(r, "open")));
