@@ -3,7 +3,6 @@ package sshconn
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -206,14 +205,6 @@ type hubState struct {
 	misses        int
 }
 
-// uses reports whether the hub's configuration, or a jump of its current
-// chain, is id.
-func (h *hub) uses(id string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.id == id || slices.Contains(h.chainIDs, id)
-}
-
 func (h *hub) currentClient() *ssh.Client {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -306,6 +297,11 @@ func (h *hub) onClientEnded(ctx context.Context, st *hubState, gen uint64) {
 }
 
 func (h *hub) onAcquire(ctx context.Context, st *hubState, req *acquireReq) {
+	if ctx.Err() != nil {
+		// The actor is being stopped; Forward retries on a fresh one.
+		h.reply(req, acquireRes{err: errHubClosed})
+		return
+	}
 	st.reconnected = false
 	if len(st.fwds)+len(st.pending) >= MaxForwards {
 		h.reply(req, acquireRes{err: errcode.New(errcode.SSHForwardLimit, "the configuration already has the maximum number of open forwards")})
@@ -365,7 +361,7 @@ func (h *hub) startConnect(ctx context.Context, st *hubState) {
 	h.wg.Add(1)
 	h.m.s.goTask("sshconn.connect", func(context.Context) error {
 		defer h.wg.Done()
-		att := &attempt{s: h.m.s, kept: h.kept}
+		att := &attempt{s: h.m.s, kept: h.kept, noteJump: h.noteJump}
 		ch, err := att.connect(cctx, h.id)
 		cancel()
 		select {

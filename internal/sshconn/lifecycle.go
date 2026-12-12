@@ -1,6 +1,9 @@
 package sshconn
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // cancelOnLock returns a context that a vault lock cancels, and the function
 // that releases it.
@@ -55,4 +58,20 @@ func (s *Service) stopStaleClient(id string, isNew bool, prev, next *body, in *S
 func connectionChanged(old, next *body) bool {
 	return old.Host != next.Host || old.Port != next.Port || old.User != next.User || old.Auth != next.Auth ||
 		old.KeyPath != next.KeyPath || old.SaveMode != next.SaveMode || old.ProxyJumpID != next.ProxyJumpID
+}
+
+// noteJump records the jump of the configuration being connected as soon as it
+// is known, so an edit of it during the connect stops this actor too.
+func (h *hub) noteJump(id string) {
+	h.mu.Lock()
+	h.chainIDs = []string{id}
+	h.mu.Unlock()
+}
+
+// uses reports whether the hub's configuration, or a jump of its current
+// chain, is id.
+func (h *hub) uses(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.id == id || slices.Contains(h.chainIDs, id)
 }

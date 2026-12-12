@@ -1,7 +1,9 @@
 package sshconn
 
 import (
+	"context"
 	"crypto/rand"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -131,7 +133,7 @@ func TestEditingTheTargetClosesItsClient(t *testing.T) {
 		t.Fatalf("a rename closed the client: %v", err)
 	}
 	edited := e.cfg
-	edited.User = "someone-else"
+	edited.User = otherUser
 	e.save(&edited)
 	e.listenerClosed(addr)
 }
@@ -143,7 +145,7 @@ func TestEditingTheJumpClosesTheTargetClient(t *testing.T) {
 	addr, release := e.mustForward(target.ID)
 	defer release()
 	jump := e.cfg
-	jump.User = "someone-else"
+	jump.User = otherUser
 	e.save(&jump)
 	e.listenerClosed(addr)
 }
@@ -248,3 +250,49 @@ func TestSSHE13DropLoopReconnectsOnce(t *testing.T) {
 		t.Fatalf("server connections = %d, want 3 after a new forward", got)
 	}
 }
+
+// An actor that is being stopped answers a new request with errHubClosed so
+// Forward starts over on a fresh one.
+func TestAcquireOnAStoppingHubRetries(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	h := &hub{m: e.svc.tunnels, id: e.cfg.ID}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := &acquireReq{host: loopback, port: 1, reply: make(chan acquireRes, 1)}
+	h.onAcquire(ctx, &hubState{}, req)
+	if got := (<-req.reply).err; !errors.Is(got, errHubClosed) {
+		t.Fatalf("reply = %v, want errHubClosed", got)
+	}
+}
+
+// Editing the jump while the target is still connecting stops that connect.
+func TestEditingTheJumpDuringTheFirstConnectStopsIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	target := e.jumpEnv()
+	e.srv.hangHandshake.Store(true)
+	done := make(chan error, 1)
+	startTask(t, func() {
+		_, rel, err := e.svc.Forward(t.Context(), target.ID, "", loopback, e.echo.port)
+		if err == nil {
+			rel()
+		}
+		done <- err
+	})
+	testutil.Poll(t, "the bastion saw the connect", func() bool { return e.srv.accepted.Load() == 1 })
+	jump := e.cfg
+	jump.User = otherUser
+	e.save(&jump)
+	// The stopped connect is abandoned and Forward retries on a fresh actor;
+	// with the bastion answering again that retry succeeds.
+	e.srv.hangHandshake.Store(false)
+	if err := testutil.Await(t, done); err != nil {
+		t.Fatalf("the retry after the jump edit failed: %v", err)
+	}
+	if got := e.srv.accepted.Load(); got < 2 {
+		t.Fatalf("bastion connections = %d, want a second after the edit", got)
+	}
+}
+
+const otherUser = "someone-else"

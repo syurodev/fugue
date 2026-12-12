@@ -71,6 +71,8 @@ type attempt struct {
 	// id, so one automatic reconnect does not ask again. The owner zeroes it.
 	kept map[string][]byte
 
+	// noteJump, when set, is told the jump id before any dialing.
+	noteJump func(id string)
 	emitMu   sync.Mutex
 	mu       sync.Mutex
 	warnings []string
@@ -138,6 +140,9 @@ func (a *attempt) connect(ctx context.Context, id string) (*chain, error) {
 			return nil, hopErr
 		}
 		return &chain{client: client}, nil
+	}
+	if a.noteJump != nil {
+		a.noteJump(c.ProxyJumpID)
 	}
 	jc, jb, err := a.s.loadConn(ctx, c.ProxyJumpID)
 	if err != nil {
