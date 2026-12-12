@@ -156,8 +156,9 @@ func assertSSHSaveAndReads(t *testing.T, c sshv1connect.SshConfigServiceClient, 
 	}
 	assertSSHListAndDuplicate(t, c, id, saved.Msg, got.Msg)
 	stored, err := sc.ListSecrets(ctx, connect.NewRequest(&secretsv1.ListSecretsRequest{}))
-	if err != nil || len(stored.Msg.GetSecrets()) != 1 || stored.Msg.GetSecrets()[0].GetName() != "ssh."+id {
-		t.Fatalf("secret store = %+v, %v", stored, err)
+	// FUG-298: the Forever secret is an internal record, absent from the Secrets screen.
+	if err != nil || len(stored.Msg.GetSecrets()) != 0 {
+		t.Fatalf("ListSecrets shows an SSH record: %+v, %v", stored, err)
 	}
 	return id
 }
