@@ -59,6 +59,8 @@ export interface HostLifecycleDeps {
   probeHost(dataDir: string): Promise<void>;
   spawnHost: SpawnHostFn;
   env?: Readonly<Record<string, string | undefined>>;
+  /** The PATH the host should run with (cached by the caller); only awaited right before a spawn. */
+  resolvePath?: () => Promise<string | undefined>;
   clock?: HostLifecycleClock;
   startupDeadlineMs?: number;
 }
@@ -102,13 +104,22 @@ export class HostLifecycle {
     await this.deps.validateExecutable(hostBinary);
 
     const logHandle = await this.deps.openHostLog(this.deps.dataDir);
+    let hostEnv: Readonly<Record<string, string | undefined>>;
+    try {
+      const baseEnv = this.deps.env ?? process.env;
+      const resolvedPath = this.deps.resolvePath ? await this.deps.resolvePath() : undefined;
+      hostEnv = resolvedPath === undefined ? baseEnv : { ...baseEnv, PATH: resolvedPath };
+    } catch (err) {
+      await logHandle.close();
+      throw err;
+    }
     let child: ChildProcess;
     let spawnError: Error | null = null;
     let exitCode: number | null = null;
     try {
       child = this.deps.spawnHost(hostBinary, ["serve", "--app-idle-grace"], {
         cwd: this.deps.dataDir,
-        env: hostEnvironment(this.deps.env ?? process.env, this.deps.dataDir),
+        env: hostEnvironment(hostEnv, this.deps.dataDir),
         detached: true,
         shell: false,
         stdio: ["ignore", logHandle.fd, logHandle.fd],
@@ -168,6 +179,7 @@ export function createDefaultHostLifecycle(options: {
   resourcesPath: string;
   appPath: string;
   resolveBinaryPath: (loc: { isPackaged: boolean; resourcesPath: string; appPath: string }) => string;
+  resolvePath?: () => Promise<string | undefined>;
 }): HostLifecycle {
   return new HostLifecycle({
     dataDir: options.dataDir,
@@ -176,5 +188,6 @@ export function createDefaultHostLifecycle(options: {
     openHostLog,
     probeHost: (dir) => probeHost(dir),
     spawnHost: (cmd, args, opts) => spawn(cmd, [...args], opts),
+    resolvePath: options.resolvePath,
   });
 }
