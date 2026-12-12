@@ -72,6 +72,12 @@ type HostDeps struct {
 	GHBinary string
 	// GHTimeout overrides the per-invocation gh CLI timeout (default 10s).
 	GHTimeout time.Duration
+	// TestLanguageServers replaces the table of known language servers and
+	// TestLangProcessClock gives their processes real timers under a fake
+	// Clock. The fugue binary never sets either, so a normal host runs only the
+	// fixed table (file editor §5.3).
+	TestLanguageServers  []LangServerSpec
+	TestLangProcessClock clock.Clock
 	// TestFugueTools registers Fugue MCP tools for tests only. The fugue
 	// binary never sets it, so a normal host serves none of them.
 	TestFugueTools []*FugueTool

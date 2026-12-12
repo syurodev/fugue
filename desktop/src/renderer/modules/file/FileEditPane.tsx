@@ -3,7 +3,7 @@
 
 import { Copy, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Banner, Button, CodeCompare, type CodeCompareHandle, CodeEditor, type CodeEditorHandle } from "../../../kit";
+import { Banner, Button, CodeCompare, type CodeCompareHandle, CodeEditor, type CodeEditorHandle, type DefinitionAt } from "../../../kit";
 import { copyText } from "../../data";
 import { DiffBar, type DiffLayout, editorDiff, type UsableBase } from "./FileDiffPane";
 import type { FileTabController } from "./fileEditController";
@@ -21,6 +21,7 @@ export function FileEditPane({
   onSave,
   onOverwrite,
   onViewChange,
+  onGoToDefinition,
   diff,
 }: {
   readonly controller: FileTabController;
@@ -28,6 +29,8 @@ export function FileEditPane({
   readonly onSave: () => void;
   readonly onOverwrite: () => void;
   readonly onViewChange: () => void;
+  /** F12 or Ctrl or Cmd with a click on a name in the buffer. */
+  readonly onGoToDefinition?: (at: DefinitionAt) => void;
   /** Set while the File | Diff switch is on Diff. */
   readonly diff?: EditorDiff | undefined;
 }) {
@@ -158,6 +161,7 @@ export function FileEditPane({
           onUserEdit={() => controller.userEdited()}
           onSave={onSave}
           onViewChange={onViewChange}
+          onGoToDefinition={onGoToDefinition}
           diff={diff ? editorDiff(diff.base, diff.layout, true) : undefined}
           onHunksChange={setHunks}
         />

@@ -225,6 +225,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 		connect.WithReadMaxBytes(app.WorkspaceRequestMaxBytes),
 		connect.WithInterceptors(workspaceRequestLimit()),
 	))
+	handler.Handle(newLangHandler(backend))
 	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
 	handler.Handle(accountsv1connect.NewAccountServiceHandler(
 		&accountsHandler{backend: backend},

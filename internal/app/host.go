@@ -136,6 +136,7 @@ type HostRuntime struct {
 	hub              *EventHub
 	interactions     *InteractionService
 	workspaces       *WorkspaceService
+	langs            *LangService
 	appStates        *StateService
 	memory           *workspacememory.Store
 	memoryService    *MemoryService
@@ -181,6 +182,8 @@ type HostRuntime struct {
 }
 
 var _ Backend = (*HostRuntime)(nil)
+
+var _ LangBackend = (*HostRuntime)(nil)
 
 func newHostRuntime(cfg HostConfig, inc storage.HostIncarnation, clk clock.Clock) *HostRuntime {
 	return &HostRuntime{

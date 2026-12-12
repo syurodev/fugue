@@ -46,6 +46,9 @@ class FakeBuffer implements BufferHandle {
     this.value = text;
   };
   snapshot = (): CodeEditorSnapshot => ({ state: this.value, baseline: this.value, caret: 4, scrollTop: 30 });
+  goTo = (line: number, column?: number) => {
+    this.calls.push(`goTo:${line}:${column ?? 0}`);
+  };
 }
 
 interface Disk {
@@ -424,5 +427,19 @@ describe("the diff baseline (FE-14)", () => {
     answers[0]?.(turn("stale", "t1"));
     await stale;
     expect(controller.getSnapshot().diffBase).toMatchObject({ text: "fresh" });
+  });
+});
+
+describe("go to definition (FUG-268)", () => {
+  it("hands the buffer text and the caret move to the mounted editor, and nothing when none is mounted", async () => {
+    const { controller, buffer } = await editing("alpha\nbeta");
+    buffer.value = "alpha\nbeta // typed";
+    expect(controller.bufferText()).toBe("alpha\nbeta // typed");
+    controller.goTo(2, 3);
+    expect(buffer.calls).toContain("goTo:2:3");
+    controller.detach();
+    expect(controller.bufferText()).toBeUndefined();
+    controller.goTo(1, 1);
+    expect(buffer.calls.filter((c) => c.startsWith("goTo"))).toHaveLength(1);
   });
 });

@@ -4,7 +4,15 @@ import { Spinner } from "./Spinner";
 
 export { parseGoTo } from "./codeEditor/gotoLine";
 export { minimalChange } from "./codeEditor/textDiff";
-export type { CodeCompareHandle, CodeCompareProps, CodeDiffProps, CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot } from "./codeEditor/types";
+export type {
+  CodeCompareHandle,
+  CodeCompareProps,
+  CodeDiffProps,
+  CodeEditorHandle,
+  CodeEditorProps,
+  CodeEditorSnapshot,
+  DefinitionAt,
+} from "./codeEditor/types";
 
 // CodeMirror is a chunk of its own: it loads the first time one of these mounts (a tab entering Edit, a Compare), never with the
 // transcript. This file holds no static import of it, and `codeEditorBundle.test.ts` keeps it that way.

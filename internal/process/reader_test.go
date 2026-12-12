@@ -64,3 +64,51 @@ func TestLineReaderFailsOnFrameTooLarge(t *testing.T) {
 		}
 	})
 }
+
+func TestLineReaderReadNFollowsALine(t *testing.T) {
+	t.Parallel()
+
+	lr := NewLineReader(bytes.NewReader([]byte("Content-Length: 5\r\n\r\nhelloNEXT\n")), MaxFrameSize)
+	if line, err := lr.ReadLine(); err != nil || string(line) != "Content-Length: 5" {
+		t.Fatalf("header: %q, %v", line, err)
+	}
+	if line, err := lr.ReadLine(); err != nil || len(line) != 0 {
+		t.Fatalf("blank: %q, %v", line, err)
+	}
+	body, err := lr.ReadN(5)
+	if err != nil || string(body) != "hello" {
+		t.Fatalf("body: %q, %v", body, err)
+	}
+	if line, err := lr.ReadLine(); err != nil || string(line) != "NEXT" {
+		t.Fatalf("after body: %q, %v", line, err)
+	}
+}
+
+func TestLineReaderReadNLimits(t *testing.T) {
+	t.Parallel()
+
+	lr := NewLineReader(bytes.NewReader([]byte("abc")), 4)
+	if _, err := lr.ReadN(5); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("over the limit: want ErrFrameTooLarge, got %v", err)
+	}
+	if _, err := lr.ReadN(-1); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("negative: want ErrFrameTooLarge, got %v", err)
+	}
+	if _, err := lr.ReadN(4); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("short stream: want io.ErrUnexpectedEOF, got %v", err)
+	}
+	if _, err := lr.ReadN(1); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("after EOF: want io.ErrUnexpectedEOF, got %v", err)
+	}
+}
+
+func TestLineReaderReadNAcrossChunks(t *testing.T) {
+	t.Parallel()
+
+	payload := bytes.Repeat([]byte("x"), defaultReadChunkSize*2+7)
+	lr := NewLineReader(bytes.NewReader(payload), MaxFrameSize)
+	got, err := lr.ReadN(len(payload))
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("multi-chunk read: len %d, %v", len(got), err)
+	}
+}

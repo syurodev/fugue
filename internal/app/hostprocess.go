@@ -76,6 +76,12 @@ func StartHost(ctx context.Context, deps *HostDeps) (*HostProcess, error) {
 		return task
 	}
 	hp.rt.workspaces.StartFileWatch(hp.rt.goTask)
+	langs, langErr := newLangService(deps, hp.rt.workspaces.domain, hp.rt.goTask)
+	if langErr != nil {
+		cancel()
+		return nil, errors.Join(langErr, store.Close())
+	}
+	hp.rt.langs = langs
 	hp.rt.drain = hp.runDrain
 	if err := initVendor(ctx, base, hp, store, deps); err != nil {
 		cancel()
@@ -224,6 +230,7 @@ func (hp *HostProcess) runDrain(ctx context.Context, force bool, reason string) 
 		hp.rt.interactions.CancelPending()
 	}
 	derr := hp.deps.Transport.Drain(ctx, force)
+	hp.rt.langs.Close()
 	verr := hp.closeVendor()
 	serr := hp.store.Close()
 	hp.storeClosed.Store(true)
@@ -242,6 +249,7 @@ func (hp *HostProcess) Stop(reason string) { hp.rt.Stop(reason) }
 func (hp *HostProcess) Close() error {
 	hp.closeOnce.Do(func() {
 		hp.closeErr = hp.closeVendor()
+		hp.rt.langs.Close()
 		hp.cancel()
 		hp.closeErr = errors.Join(hp.closeErr, hp.waitTasks())
 		if hp.rt.interactions != nil {

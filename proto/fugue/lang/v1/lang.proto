@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package fugue.lang.v1;
+
+// LangService is go to definition through the language servers already
+// installed on the machine (file editor §5.3, FE-08 to FE-10). Only a local
+// principal with client kind app may call it. The host never installs a
+// server, runs one only after the workspace has allowed it, and treats every
+// location a server returns as untrusted.
+service LangService {
+  // ListLanguageServers reports every known language with its server command,
+  // whether the command is installed, its state in the workspace and the
+  // workspace's consent.
+  rpc ListLanguageServers(ListLanguageServersRequest) returns (ListLanguageServersResponse);
+
+  // SetLanguageConsent records whether language servers may run for the
+  // workspace. Refusing stops the workspace's running servers.
+  rpc SetLanguageConsent(SetLanguageConsentRequest) returns (SetLanguageConsentResponse);
+
+  // SyncDocument sends the text of an unsaved buffer to the server of its
+  // language (didOpen, then didChange with the whole text), or closes it.
+  // The text is never logged.
+  rpc SyncDocument(SyncDocumentRequest) returns (SyncDocumentResponse);
+
+  // GoToDefinition returns the definitions at a position. It fails with
+  // lang.consent_required until the workspace allows servers, lang.no_server
+  // when none is installed for the file's language, and lang.timeout after 5 s.
+  rpc GoToDefinition(GoToDefinitionRequest) returns (GoToDefinitionResponse);
+}
+
+message LanguageServer {
+  // language is the server's language group: go, typescript (also
+  // JavaScript), python, rust or c.
+  string language = 1;
+  // server is the command name to look up in PATH.
+  string server = 2;
+  bool installed = 3;
+  // state is stopped, starting, ready or failed.
+  string state = 4;
+  // consent is the workspace's choice: ask, allow or deny.
+  string consent = 5;
+}
+
+message ListLanguageServersRequest {
+  string workspace_id = 1;
+}
+message ListLanguageServersResponse {
+  repeated LanguageServer servers = 1;
+}
+
+message SetLanguageConsentRequest {
+  string command_id = 1;
+  string workspace_id = 2;
+  bool allowed = 3;
+}
+message SetLanguageConsentResponse {}
+
+message SyncDocumentRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  // version grows with every change of the buffer; a stale one is ignored.
+  int64 version = 4;
+  // content is the whole buffer text, at most 1 MiB.
+  string content = 5;
+  // closed is didClose: the buffer is gone and content is ignored.
+  bool closed = 6;
+}
+message SyncDocumentResponse {}
+
+message GoToDefinitionRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  // line and character are zero-based; character counts UTF-16 code units.
+  int32 line = 4;
+  int32 character = 5;
+}
+
+message DefinitionLocation {
+  // inside_root is true for a file in a registered root: root_name and path
+  // name it. Otherwise absolute_path names a regular text file outside every
+  // root, to open read-only.
+  bool inside_root = 1;
+  string root_name = 2;
+  string path = 3;
+  string absolute_path = 4;
+  int32 line = 5;
+  int32 character = 6;
+}
+message GoToDefinitionResponse {
+  repeated DefinitionLocation locations = 1;
+}

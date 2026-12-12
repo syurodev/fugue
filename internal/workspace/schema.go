@@ -23,6 +23,8 @@ const (
 	TierSession   Tier = 4
 
 	keyPolicyApprovalMode = "policy.approval_mode"
+	// keyPolicyLanguageServers is the consent to run language servers (FE-10).
+	keyPolicyLanguageServers = "policy.language_servers"
 )
 
 // EnvTagRule maps a target glob pattern to an environment tag (interaction §3.4).
@@ -38,6 +40,10 @@ type PolicyConfig struct {
 	ShellAsk       []string     `toml:"shell_ask,omitempty"`
 	ShellAllow     []string     `toml:"shell_allow,omitempty"`
 	EnvTags        []EnvTagRule `toml:"env_tags,omitempty"`
+	// LanguageServers is the workspace's consent to run the language servers
+	// installed on the machine (file editor FE-10): "ask" until the user
+	// decides, then "allow" or "deny".
+	LanguageServers string `toml:"language_servers,omitempty"`
 }
 
 // Env is validated and versioned since F5.6b but has no consumer in stage A
@@ -188,7 +194,7 @@ func DefaultConfig(fugueHome, workspaceID string) EffectiveConfig {
 	}
 	return EffectiveConfig{
 		Roots: []Root{}, Env: Env{Keep: []string{}, OverrideAllow: []string{}},
-		Policy: PolicyConfig{ApprovalMode: "auto", SandboxProfile: "workspace-write", ShellAsk: []string{}, ShellAllow: []string{}, EnvTags: []EnvTagRule{}},
+		Policy: PolicyConfig{ApprovalMode: "auto", SandboxProfile: "workspace-write", LanguageServers: LanguageServersAsk, ShellAsk: []string{}, ShellAllow: []string{}, EnvTags: []EnvTagRule{}},
 		Redact: RedactConfig{AllowKeys: []string{}, AllowPaths: []string{}}, Files: FilesConfig{Exclude: []string{}}, Roles: []RoleConfig{}, Profiles: map[string]ProfileConfig{},
 		Session: SessionConfig{ScratchDir: scratchDir, Teams: true}, Provenance: prov,
 		Teams: TeamsConfig{
@@ -205,7 +211,7 @@ func DefaultConfig(fugueHome, workspaceID string) EffectiveConfig {
 
 func defaultProvenanceKeys() []string {
 	return []string{
-		keyPolicyApprovalMode, "policy.sandbox_profile", "policy.shell_ask", "policy.shell_allow", "policy.env_tags",
+		keyPolicyApprovalMode, "policy.sandbox_profile", "policy.shell_ask", "policy.shell_allow", "policy.env_tags", keyPolicyLanguageServers,
 		"env.keep", "env.override_allow", "redact.allow_keys", "redact.allow_paths", "files.exclude", "roles", "profiles",
 		"session.scratch_dir", "session.teams", "session.teams_auto_approve",
 		"teams.idle_detach_seconds", "teams.task_deadline_seconds", "teams.task_max_turns",
@@ -283,6 +289,7 @@ func applyCommonTier(
 	if pol != nil {
 		setScalar(&dst.Policy.ApprovalMode, dst.Provenance, keyPolicyApprovalMode, tier, pol.ApprovalMode)
 		setScalar(&dst.Policy.SandboxProfile, dst.Provenance, "policy.sandbox_profile", tier, pol.SandboxProfile)
+		setScalar(&dst.Policy.LanguageServers, dst.Provenance, keyPolicyLanguageServers, tier, pol.LanguageServers)
 		mergeStringList(&dst.Policy.ShellAsk, dst.Provenance, "policy.shell_ask", tier, pol.ShellAsk, pol.ShellAskAdd)
 		mergeStringList(&dst.Policy.ShellAllow, dst.Provenance, "policy.shell_allow", tier, pol.ShellAllow, pol.ShellAllowAdd)
 		if pol.EnvTags != nil {
@@ -427,6 +434,7 @@ func diffPolicy(accepted, candidate *EffectiveConfig) []PolicyDiffEntry {
 	add("policy.shell_ask", fmtStrs(accepted.Policy.ShellAsk), fmtStrs(candidate.Policy.ShellAsk))
 	add("policy.shell_allow", fmtStrs(accepted.Policy.ShellAllow), fmtStrs(candidate.Policy.ShellAllow))
 	add("policy.env_tags", fmt.Sprint(accepted.Policy.EnvTags), fmt.Sprint(candidate.Policy.EnvTags))
+	add(keyPolicyLanguageServers, accepted.Policy.LanguageServers, candidate.Policy.LanguageServers)
 	add("env.keep", fmtStrs(accepted.Env.Keep), fmtStrs(candidate.Env.Keep))
 	add("env.override_allow", fmtStrs(accepted.Env.OverrideAllow), fmtStrs(candidate.Env.OverrideAllow))
 	add("redact.allow_keys", fmtStrs(accepted.Redact.AllowKeys), fmtStrs(candidate.Redact.AllowKeys))

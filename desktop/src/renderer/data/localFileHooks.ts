@@ -64,3 +64,8 @@ export function useRefreshLocalFile(): (workspaceId: string, rootName: string, p
 export function useWorkspaceFiles() {
   return useOptionalHostData()?.workspaceFiles;
 }
+
+/** The language server side of the host (FUG-268), or undefined in a page with no host. */
+export function useLang() {
+  return useOptionalHostData()?.lang;
+}

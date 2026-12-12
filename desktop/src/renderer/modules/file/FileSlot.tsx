@@ -2,8 +2,19 @@ import { FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button, cn, Dialog, FileTypeIcon, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, SlotContainer } from "../../../kit";
 import { NO_TURN_BASELINE, useRefreshLocalFile, useVendorSessions, useWorkspaceFiles } from "../../data";
-import { closeFileTab, type FileTab, notifyUnsaved, registerUnsaved, type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
-import { FileViewer } from "./FileViewer";
+import {
+  closeFileTab,
+  type FileTab,
+  mergeFileTabs,
+  notifyUnsaved,
+  registerUnsaved,
+  type SlotProps,
+  useSlotActions,
+  useSlotChrome,
+  useSlotShortcut,
+} from "../../slot";
+import { EMPTY_NAVIGATION, forget, goBack, goForward, type Navigation, type Place, visit } from "./definitionHistory";
+import { type FileNavigation, FileViewer } from "./FileViewer";
 import { FileTabController } from "./fileEditController";
 
 const baseName = (path: string): string => path.replace(/\/+$/, "").split("/").pop() || path;
@@ -169,6 +180,57 @@ export function FileSlot({ pane }: SlotProps) {
     [],
   );
 
+  // Go to definition: where the user jumped from, for Back and Forward (file editor §6).
+  const history = useRef<Navigation>(EMPTY_NAVIGATION);
+  const openPlace = (place: Place) => {
+    const merged = mergeFileTabs(
+      withViewState().files,
+      [{ path: place.path, line: place.line, column: place.column, jump: (latest.current.files.find((f) => f.path === place.path)?.jump ?? 0) + 1 }],
+      (path) => entries.current.get(path)?.controller.dirty ?? false,
+    );
+    history.current = forget(history.current, new Set(merged.files.map((f) => f.path)));
+    actions.openInThisSlot({ ...pane, files: merged.files, activeFile: merged.active });
+  };
+  const here = (): Place => ({ path: active?.path ?? "", line: active?.line ?? 1, column: active?.column ?? 1 });
+  const navigation: FileNavigation = {
+    jump: (from, to) => {
+      history.current = visit(history.current, from);
+      openPlace(to);
+    },
+    canBack: history.current.back.length > 0,
+    canForward: history.current.forward.length > 0,
+    back: () => {
+      const step = goBack(history.current, here());
+      if (!step) return;
+      history.current = step.history;
+      openPlace(step.to);
+    },
+    forward: () => {
+      const step = goForward(history.current, here());
+      if (!step) return;
+      history.current = step.history;
+      openPlace(step.to);
+    },
+  };
+  // Alt+Left and Alt+Right (Linux, Windows); on macOS Alt is word movement, so Ctrl+- and Ctrl+Shift+- (file editor §6).
+  const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
+  useSlotShortcut(
+    mac ? "ctrl+-" : "alt+arrowleft",
+    (event) => {
+      event.preventDefault();
+      navigation.back();
+    },
+    { inTextInput: true },
+  );
+  useSlotShortcut(
+    mac ? "ctrl+shift+_" : "alt+arrowright",
+    (event) => {
+      event.preventDefault();
+      navigation.forward();
+    },
+    { inTextInput: true },
+  );
+
   const select = (path: string) => actions.openInThisSlot({ ...pane, files: withViewState().files, activeFile: path });
   const remove = (path: string) => {
     const next = closeFileTab(files, active?.path, path);
@@ -229,6 +291,7 @@ export function FileSlot({ pane }: SlotProps) {
             workspaceId={workspaceId}
             rootName={rootName}
             tab={active}
+            navigation={navigation}
             editing={{
               controller: entryFor(active).controller,
               available: wf !== undefined,
