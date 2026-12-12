@@ -69,20 +69,28 @@ func (s *TasksService) PostChannelMessage(ctx context.Context, cmd *PostChannelC
 		// pattern): the replay must not attach to the original operation.
 		return PostChannelResult{}, errcode.New(errcode.InvalidArgument, "command_id was already used for a different command")
 	}
-	rec, tasks, err := s.postTeamGate(ctx, cmd.TeamID)
-	if err != nil {
-		return PostChannelResult{}, err
-	}
-	target, err := s.routeUserPost(tasks, cmd.ThreadTaskID, cmd.ToTaskID)
-	if err != nil {
-		return PostChannelResult{}, err
-	}
-	info, err := s.postSessionGate(ctx, target)
-	if err != nil {
-		return PostChannelResult{}, err
-	}
-	result, err := s.appendUserPost(ctx, cmd.CommandID, fingerprint, &rec, tasks, target, trimmed)
-	if err != nil {
+	var (
+		result PostChannelResult
+		target *vendorstore.TaskRecord
+		info   vendorstore.Session
+	)
+	// A concurrent team append moves the sequence the post is recorded at; the
+	// user's message is read against the fresh team again, never dropped.
+	if err = retryOnSequenceConflict(ctx, func() error {
+		rec, tasks, gateErr := s.postTeamGate(ctx, cmd.TeamID)
+		if gateErr != nil {
+			return gateErr
+		}
+		var stepErr error
+		if target, stepErr = s.routeUserPost(tasks, cmd.ThreadTaskID, cmd.ToTaskID); stepErr != nil {
+			return stepErr
+		}
+		if info, stepErr = s.postSessionGate(ctx, target); stepErr != nil {
+			return stepErr
+		}
+		result, stepErr = s.appendUserPost(ctx, cmd.CommandID, fingerprint, &rec, tasks, target, trimmed)
+		return stepErr
+	}); err != nil {
 		return PostChannelResult{}, err
 	}
 	// §6.2: the delegator's mention rides the next digest (informational);

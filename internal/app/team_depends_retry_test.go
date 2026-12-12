@@ -365,13 +365,13 @@ func TestStartChildClosesSessionAndRecordsFailureOnExhaustedStartRetries(t *test
 		},
 	})
 
-	// Every appendTaskStartedAttempt hits ErrSequenceConflict (3 attempts); startChild must close
+	// Every appendTaskStartedAttempt hits ErrSequenceConflict (maxSequenceConflicts attempts); startChild must close
 	// the spawned session, remove its worktree, and fail the starting task (never leaving it stuck starting).
 	if err := disp.StartTask(ctx, f.teamID, f.siblingTaskID); err != nil {
 		t.Fatalf("StartTask err = %v, want nil (recovery records task failure)", err)
 	}
-	if startAttempts != maxAppendRetries {
-		t.Fatalf("startAttempts = %d, want %d", startAttempts, maxAppendRetries)
+	if startAttempts != maxSequenceConflicts {
+		t.Fatalf("startAttempts = %d, want %d", startAttempts, maxSequenceConflicts)
 	}
 	startedReq, ok := fakeSess.startFor(f.siblingTaskID)
 	if !ok {

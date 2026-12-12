@@ -9,7 +9,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -48,53 +47,42 @@ func (s *teamTaskService) markTaskUnknownOnExit(ctx context.Context, task *vendo
 	if task.State != vendorstore.TaskStateRunning && task.State != vendorstore.TaskStateAsking {
 		return nil
 	}
-	for attempt := range maxAppendRetries {
-		done, retry, seq, err := s.tryAppendExitUnknown(ctx, task.TeamID, task.TaskID)
-		if err != nil {
-			return err
-		}
-		if !retry {
-			if done && seq > 0 {
-				s.notifyDelegatorOnExit(ctx, task.TeamID, task.TaskID, seq)
-			}
-			return nil
-		}
-		if attempt+1 == maxAppendRetries {
-			return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
-		}
+	var seq int64
+	if err := retryOnSequenceConflict(ctx, func() (appErr error) {
+		seq, appErr = s.tryAppendExitUnknown(ctx, task.TeamID, task.TaskID)
+		return appErr
+	}); err != nil {
+		return err
 	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+	if seq > 0 {
+		s.notifyDelegatorOnExit(ctx, task.TeamID, task.TaskID, seq)
+	}
+	return nil
 }
 
 // tryAppendExitUnknown appends TaskMarkedUnknown while the task is still
 // running or asking; a concurrent turn end, report or cancel owns the outcome
 // instead, so the exit never overwrites it.
-func (s *teamTaskService) tryAppendExitUnknown(ctx context.Context, teamID, taskID string) (done, retry bool, seq int64, err error) {
+func (s *teamTaskService) tryAppendExitUnknown(ctx context.Context, teamID, taskID string) (int64, error) {
 	rec, tasks, snapErr := s.store.TeamSnapshot(ctx, teamID)
 	if snapErr != nil {
-		return false, false, 0, boundaryError("read the exited task team", snapErr)
+		return 0, boundaryError("read the exited task team", snapErr)
 	}
 	if rec.State != vendorstore.TeamStateActive {
-		return true, false, 0, nil
+		return 0, nil
 	}
 	cur, ok := findTask(tasks, taskID)
 	if !ok || (cur.State != vendorstore.TaskStateRunning && cur.State != vendorstore.TaskStateAsking) {
-		return true, false, 0, nil
+		return 0, nil
 	}
 	evID, idErr := s.ids.NewID()
 	if idErr != nil {
-		return false, false, 0, errcode.Wrap(errcode.Internal, "generate exit unknown event ID", idErr)
+		return 0, errcode.Wrap(errcode.Internal, "generate exit unknown event ID", idErr)
 	}
 	seq, appErr := s.store.AppendTeamEvent(ctx, teamID, rec.LastSeq, &vendorstore.AppendTeamEventInput{
 		EventID: evID, TaskID: taskID, EventType: vendorstore.EventTaskMarkedUnknown,
 	})
-	if appErr != nil {
-		if errors.Is(appErr, vendorstore.ErrSequenceConflict) {
-			return false, true, 0, nil
-		}
-		return false, false, 0, boundaryError("record the exit unknown event", appErr)
-	}
-	return true, false, seq, nil
+	return seq, boundaryError("record the exit unknown event", appErr)
 }
 
 // notifyDelegatorOnExit sends the unknown notice to the task's direct

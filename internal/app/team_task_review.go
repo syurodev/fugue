@@ -222,35 +222,36 @@ func (s *teamTaskService) Retry(ctx context.Context, sessionID, taskID, role, mo
 }
 
 func (s *teamTaskService) retryWithConflictLoop(ctx context.Context, sessionID, taskID, role, model string) (vendorstore.TaskRetryResult, string, string, error) {
-	for attempt := range maxAppendRetries {
+	var res vendorstore.TaskRetryResult
+	var teamID, oldSessionID string
+	err := retryOnSequenceConflict(ctx, func() error {
 		c, target, maxAgents, err := s.validateRetryTarget(ctx, sessionID, taskID, role, model)
 		if err != nil {
-			return vendorstore.TaskRetryResult{}, "", "", err
+			return err
 		}
 		supID, err := s.ids.NewID()
 		if err != nil {
-			return vendorstore.TaskRetryResult{}, "", "", errcode.Wrap(errcode.Internal, "generate superseded event ID", err)
+			return errcode.Wrap(errcode.Internal, "generate superseded event ID", err)
 		}
 		creID, err := s.ids.NewID()
 		if err != nil {
-			return vendorstore.TaskRetryResult{}, "", "", errcode.Wrap(errcode.Internal, "generate retry created event ID", err)
+			return errcode.Wrap(errcode.Internal, "generate retry created event ID", err)
 		}
-		res, retryErr := s.store.RetryTask(ctx, c.team.TeamID, target.TaskID, &vendorstore.TaskRetryInput{
+		var retryErr error
+		res, retryErr = s.store.RetryTask(ctx, c.team.TeamID, target.TaskID, &vendorstore.TaskRetryInput{
 			ExpectedSeq: c.team.LastSeq, SupersededEventID: supID, CreatedEventID: creID,
 			MaxTeamAgents: maxAgents,
 		})
-		if retryErr == nil {
-			return res, c.team.TeamID, target.SessionID, nil
-		}
 		if errors.Is(retryErr, vendorstore.ErrTeamAgentCapReached) {
-			return vendorstore.TaskRetryResult{}, "", "", errcode.New(errcode.FailedPrecondition, "team agent cap reached; only the delegator may raise capacity via fugue_team_amend")
+			return errcode.New(errcode.FailedPrecondition, "team agent cap reached; only the delegator may raise capacity via fugue_team_amend")
 		}
-		if errors.Is(retryErr, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-			continue
-		}
-		return vendorstore.TaskRetryResult{}, "", "", boundaryError("retry task", retryErr)
+		teamID, oldSessionID = c.team.TeamID, target.SessionID
+		return boundaryError("retry task", retryErr)
+	})
+	if err != nil {
+		return vendorstore.TaskRetryResult{}, "", "", err
 	}
-	return vendorstore.TaskRetryResult{}, "", "", errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+	return res, teamID, oldSessionID, nil
 }
 
 func (s *teamTaskService) validateRetryTarget(ctx context.Context, sessionID, taskID, role, model string) (*callerTeamContext, *vendorstore.TaskRecord, int, error) {

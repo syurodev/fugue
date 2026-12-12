@@ -388,18 +388,13 @@ func (d *teamDispatcher) failTaskInState(
 	expectedState vendorstore.TaskState,
 	expectedSessionID, code string,
 ) error {
-	for attempt := range maxAppendRetries {
-		err := d.failTaskAttempt(ctx, teamID, taskID, expectedState, expectedSessionID, code)
-		if err == nil {
-			d.notifyMailbox()
-			return nil
-		}
-		if errors.Is(err, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-			continue
-		}
-		return err
+	err := retryOnSequenceConflict(ctx, func() error {
+		return d.failTaskAttempt(ctx, teamID, taskID, expectedState, expectedSessionID, code)
+	})
+	if err == nil {
+		d.notifyMailbox()
 	}
-	return errcode.New(errcode.FailedPrecondition, "task failure sequence conflict")
+	return err
 }
 
 func (d *teamDispatcher) failTaskAttempt(

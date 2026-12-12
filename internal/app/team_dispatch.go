@@ -318,19 +318,9 @@ func (d *teamDispatcher) linkTaskSessionItem(ctx context.Context, rec *vendorsto
 // is still in TaskStateStarting with the expected sessionID, retrying only
 // this append on ErrSequenceConflict without repeating worktree or spawn.
 func (d *teamDispatcher) appendTaskStartedWithRetry(ctx context.Context, teamID, taskID, sessionID string) error {
-	for attempt := range maxAppendRetries {
-		err := d.appendTaskStartedAttempt(ctx, teamID, taskID, sessionID)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, vendorstore.ErrSequenceConflict) {
-			return err
-		}
-		if attempt+1 == maxAppendRetries {
-			return errcode.New(errcode.FailedPrecondition, "task start sequence conflict")
-		}
-	}
-	return errcode.New(errcode.FailedPrecondition, "task start sequence conflict")
+	return retryOnSequenceConflict(ctx, func() error {
+		return d.appendTaskStartedAttempt(ctx, teamID, taskID, sessionID)
+	})
 }
 
 func (d *teamDispatcher) appendTaskStartedAttempt(ctx context.Context, teamID, taskID, sessionID string) error {
@@ -408,17 +398,7 @@ func (d *teamDispatcher) StartTask(ctx context.Context, teamID, taskID string) e
 	if d.deps.Vault.Snapshot().State != vault.StateUnlocked {
 		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
 	}
-	for attempt := range maxAppendRetries {
-		err := d.startTaskAttempt(ctx, teamID, taskID)
-		if err == nil {
-			return nil
-		}
-		if errors.Is(err, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-			continue
-		}
-		return err
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+	return retryOnSequenceConflict(ctx, func() error { return d.startTaskAttempt(ctx, teamID, taskID) })
 }
 
 func (d *teamDispatcher) startTaskAttempt(ctx context.Context, teamID, taskID string) error {

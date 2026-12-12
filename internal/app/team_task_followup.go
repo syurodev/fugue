@@ -144,17 +144,14 @@ func (s *teamTaskService) followUp(ctx context.Context, req *followUpRequest) (F
 	if err := validateFollowUpScope(req); err != nil {
 		return FollowUpOutcome{}, err
 	}
-	for attempt := range maxAppendRetries {
-		out, followErr := s.followUpOnce(ctx, req)
-		if followErr == nil {
-			return out, nil
-		}
-		if errors.Is(followErr, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-			continue
-		}
+	var out FollowUpOutcome
+	if followErr := retryOnSequenceConflict(ctx, func() (onceErr error) {
+		out, onceErr = s.followUpOnce(ctx, req)
+		return onceErr
+	}); followErr != nil {
 		return FollowUpOutcome{}, followUpError(followErr)
 	}
-	return FollowUpOutcome{}, errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+	return out, nil
 }
 
 func validateFollowUpScope(req *followUpRequest) error {
