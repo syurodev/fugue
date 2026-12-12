@@ -16,6 +16,7 @@ import {
   type VendorId,
 } from "../../../data";
 import type { DraftSeed } from "../../../slot";
+import { QuotaHeavyChip } from "../QuotaHeavyChip";
 import { slashToken } from "./commandMenuModel";
 import {
   type DraftChoice,
@@ -151,6 +152,7 @@ export function DraftComposer({ lockedWorkspaceId, seed, onStarted }: DraftCompo
       error={guard.hint ?? att.error ?? (failure ? failureText(failure) : undefined)}
       notice={effortNote}
       placeholder="Message Fugue, / for commands"
+      statusSlot={<QuotaHeavyChip vendor={choice.vendor} text={text} className="mx-md" />}
       menuSlot={library.open ? library.panel : (slash.menuSlot ?? mention.menuSlot)}
       textAria={library.open ? {} : slash.open ? slash.textAria : mention.textAria}
       onTextKeyDown={(event) => {
