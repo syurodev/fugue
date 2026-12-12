@@ -6,6 +6,7 @@
 
 import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
+import { compactionPhase } from "./compactedModel";
 import { isHookNotice } from "./hookModel";
 import { commandTitle, formatDuration, inspectRow, isRunning, type RowVerb, summaryLabel } from "./rowSpec";
 import { subagentPhase } from "./subagentModel";
@@ -66,10 +67,21 @@ function subagentParentId(item: TranscriptItemVM, parentByKey: ReadonlyMap<strin
 /** `footers` maps an assistant message id to its completed-turn footer (turnMetaModel). */
 export function buildRows(items: readonly TranscriptItemVM[], footers?: ReadonlyMap<string, string>): TranscriptRow[] {
   const parentByKey = buildSubagentParentMap(items);
+  // The turns that compact the context: the CLI fires its SessionStart:compact hooks inside them, and those hooks alone are not work.
+  const compactionTurns = new Set(items.filter((item) => compactionPhase(item) !== undefined).map((item) => item.turnId));
   const rows: TranscriptRow[] = [];
   let run: TranscriptItemVM[] = [];
   let runIds = new Set<string>();
   const flush = () => {
+    // A compaction turn's hook runs are not work: without a tool or approval beside them they stand as quiet rows
+    // next to the compaction instead of a "Worked for 53ms" group (FUG-270).
+    const head0 = run[0];
+    if (head0 && compactionTurns.has(head0.turnId) && run.every(isHookNotice)) {
+      for (const hook of run) rows.push({ type: "other", key: hook.id, item: hook });
+      run = [];
+      runIds = new Set();
+      return;
+    }
     // A thought that ends the run has no work after it: it leaves the group and stands as its own row.
     let end = run.length;
     while (end > 0 && run[end - 1]?.kind === "reasoning") end--;

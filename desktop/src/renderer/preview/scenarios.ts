@@ -610,6 +610,34 @@ export function compactionStatesScenario(): PreviewScenario {
   return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
 }
 
+/**
+ * Two compaction turns (FUG-270): the CLI fires its SessionStart:compact hooks inside the turn. Turn one only compacts, so it shows
+ * the compaction row and the quiet hook rows and no "Worked for" group; turn two also runs a tool, so its group stays.
+ */
+export function compactionTurnsScenario(): PreviewScenario {
+  seq = 0;
+  const list: TranscriptEntry[] = [];
+  const compactionHooks = (turnId: string) => {
+    for (let i = 0; i < 3; i += 1) {
+      const startedAt = T0 + (seq + 1) * 1000;
+      add(list, turnId, K.NOTICE, {
+        ...hook("SessionStart:compact", "SessionStart", "success", 0, "{}\n"),
+        createdAt: new Date(startedAt).toISOString(),
+        updatedAt: new Date(startedAt + 53).toISOString(),
+      });
+    }
+  };
+  add(list, "t1", K.USER_MESSAGE, { view: { text: "/compact" } });
+  add(list, "t1", K.NOTICE, { metadata: { level: "info", code: "compacted" }, view: { text: "Context compacted (27459 tokens before)" } });
+  compactionHooks("t1");
+  add(list, "t2", K.USER_MESSAGE, { view: { text: "Run the parser tests, compacting first if needed." } });
+  add(list, "t2", K.NOTICE, { metadata: { level: "info", code: "compacted" }, view: { text: "Context compacted (31872 tokens before)" } });
+  compactionHooks("t2");
+  add(list, "t2", K.TOOL_CALL, TOOL("Bash", { command: "go test ./internal/parser" }, "ok  \tinternal/parser\t0.412s"));
+  add(list, "t2", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-opus-5-5" }, view: { text: "The parser tests pass." } });
+  return { entries: list, openItemIds: [], pending: [], sessions: SESSIONS as never };
+}
+
 const EXIT_TAIL = [
   "TypeError: Cannot read properties of undefined (reading 'schema')",
   "    at resolveDeferredTool (cli.js:4812:21)",
