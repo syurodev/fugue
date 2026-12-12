@@ -29,6 +29,7 @@ export function DiffBar({
   layout,
   onLayout,
   reviewable,
+  turnRunning,
   onAcceptAll,
   onRejectAll,
 }: {
@@ -37,14 +38,24 @@ export function DiffBar({
   readonly layout: DiffLayout;
   readonly onLayout: (layout: DiffLayout) => void;
   readonly reviewable: boolean;
+  /** The session's turn is still running, so the baseline is the one of the turn before (FUG-272). */
+  readonly turnRunning: boolean;
   readonly onAcceptAll: () => void;
   readonly onRejectAll: () => void;
 }) {
-  const label = baselineLabel(base);
+  const label = baselineLabel(base, turnRunning);
   return (
-    <div data-part="diff-bar" data-source={base.kind} className="flex shrink-0 flex-wrap items-center gap-md border-b border-border-subtle px-lg py-xs">
-      <span data-part="baseline-label" title={label.long} className="min-w-0 flex-1 truncate text-caption text-fg-muted">
-        {label.short}
+    <div
+      data-part="diff-bar"
+      data-source={base.kind}
+      data-turn-running={turnRunning || undefined}
+      className="flex shrink-0 flex-wrap items-center gap-md border-b border-border-subtle px-lg py-xs"
+    >
+      <span data-part="baseline-label" title={label.long} className="flex min-w-0 flex-1 items-center gap-xs text-caption text-fg-muted">
+        {turnRunning ? (
+          <span data-part="running-dot" aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-info motion-reduce:animate-none" />
+        ) : null}
+        <span className="min-w-0 truncate">{label.short}</span>
       </span>
       <span data-part="hunk-count" className="kit-tabular shrink-0 text-caption text-fg-muted">
         {hunks === 0 ? "No changes" : `${hunks} ${hunks === 1 ? "change" : "changes"}`}
@@ -88,12 +99,31 @@ export function DiffBar({
 }
 
 /** The diff of a file that cannot be edited (outside the workspace, a read-only folder): the same view, no decisions. */
-export function ReadOnlyDiff({ text, base, fileName }: { readonly text: string; readonly base: UsableBase; readonly fileName: string }) {
+export function ReadOnlyDiff({
+  text,
+  base,
+  fileName,
+  turnRunning,
+}: {
+  readonly text: string;
+  readonly base: UsableBase;
+  readonly fileName: string;
+  readonly turnRunning: boolean;
+}) {
   const [layout, setLayout] = useState<DiffLayout>("unified");
   const [hunks, setHunks] = useState(0);
   return (
     <div data-part="file-diff" data-mode="read-only" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DiffBar base={base} hunks={hunks} layout={layout} onLayout={setLayout} reviewable={false} onAcceptAll={() => undefined} onRejectAll={() => undefined} />
+      <DiffBar
+        base={base}
+        hunks={hunks}
+        layout={layout}
+        onLayout={setLayout}
+        reviewable={false}
+        turnRunning={turnRunning}
+        onAcceptAll={() => undefined}
+        onRejectAll={() => undefined}
+      />
       <CodeEditor aria-label={`Diff of ${fileName}`} text={text} fileName={fileName} readOnly diff={editorDiff(base, layout, false)} onHunksChange={setHunks} />
     </div>
   );

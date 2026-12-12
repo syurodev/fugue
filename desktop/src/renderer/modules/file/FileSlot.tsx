@@ -15,6 +15,7 @@ import {
 } from "../../slot";
 import { EMPTY_NAVIGATION, forget, goBack, goForward, type Navigation, type Place, visit } from "./definitionHistory";
 import { type FileNavigation, FileViewer } from "./FileViewer";
+import { turnInProgress } from "./fileDiffModel";
 import { FileTabController } from "./fileEditController";
 
 const baseName = (path: string): string => path.replace(/\/+$/, "").split("/").pop() || path;
@@ -102,11 +103,26 @@ export function FileSlot({ pane }: SlotProps) {
   }, [wf, workspaceId, rootName, files, pane.id, editPaths]);
 
   // The host takes its copy of a file when a turn ends, so the baselines are asked again whenever the session's turn state moves.
+  // The diff says its baseline is from the turn before while the turn runs (FUG-272), and keeps saying so until the new
+  // baselines have been read, so the bar does not claim a baseline it does not hold yet.
+  const running = turnInProgress(session?.state);
   const turnState = `${session?.state ?? ""}:${session?.activity === "" ? "idle" : "busy"}`;
+  const [settling, setSettling] = useState(false);
+  const wasRunning = useRef(running);
   useEffect(() => {
     void turnState;
-    for (const entry of entries.current.values()) void entry.controller.refreshBaseline();
-  }, [turnState]);
+    let live = true;
+    const ended = wasRunning.current && !running;
+    wasRunning.current = running;
+    if (ended) setSettling(true);
+    void Promise.all([...entries.current.values()].map((entry) => entry.controller.refreshBaseline())).then(() => {
+      if (live && !running) setSettling(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [turnState, running]);
+  const turnRunning = running || settling;
 
   // Changes of those files on disk go to the tab that holds the file.
   useEffect(
@@ -338,6 +354,7 @@ export function FileSlot({ pane }: SlotProps) {
             rootName={rootName}
             tab={active}
             navigation={navigation}
+            turnRunning={turnRunning}
             editing={{
               controller: entryFor(active).controller,
               available: wf !== undefined,

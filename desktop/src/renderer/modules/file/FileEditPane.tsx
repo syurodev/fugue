@@ -13,6 +13,8 @@ export interface EditorDiff {
   readonly base: UsableBase;
   readonly layout: DiffLayout;
   readonly onLayout: (layout: DiffLayout) => void;
+  /** The session's turn is still running: the bar says the baseline is the previous turn's. */
+  readonly turnRunning: boolean;
 }
 
 export function FileEditPane({
@@ -139,6 +141,7 @@ export function FileEditPane({
           layout={diff.layout}
           onLayout={diff.onLayout}
           reviewable
+          turnRunning={diff.turnRunning}
           onAcceptAll={() => buffer.current?.acceptAll()}
           onRejectAll={() => buffer.current?.rejectAll()}
         />
