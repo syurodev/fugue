@@ -131,26 +131,12 @@ export function summarizeTree(tasks: readonly TaskNodeVM[]): TreeSummary {
   };
 }
 
-/** Everything a card draws; a card is drawn again only when this changes. */
+/**
+ * Everything a card or tab draws of a task. It is the whole mapped node, so a field added to the node later is covered without anyone
+ * remembering to list it; the mapper builds every node with the same key order, which keeps equal nodes equal.
+ */
 export function revisionKey(n: TaskNodeVM): string {
-  return [
-    n.taskId,
-    n.state,
-    n.failureCode,
-    n.goal,
-    n.vendor,
-    n.model,
-    n.catalogRole,
-    n.hierarchyRole,
-    n.attempt,
-    n.lastChannelSeq,
-    n.elapsedMs,
-    n.sessionId,
-    n.parentTaskId,
-    n.followUpOf,
-    n.followUpMode,
-    n.followUpReason,
-  ].join("\u0000");
+  return JSON.stringify(n);
 }
 
 /**

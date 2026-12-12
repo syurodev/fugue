@@ -65,6 +65,20 @@ func (t *Transcripts) SetToolCallObserver(observe ToolCallObserver) {
 // item, for the team events feed (FUG-164). It must not block.
 type ToolCallObserver func(ctx context.Context, session, tool string)
 
+// SetUsageObserver wires the team usage signal: it is told about every
+// committed usage item, new or updated; nil clears it.
+func (t *Transcripts) SetUsageObserver(observe UsageObserver) {
+	if observe == nil {
+		t.usageObserver.Store(nil)
+		return
+	}
+	t.usageObserver.Store(&observe)
+}
+
+// UsageObserver receives the session of every committed usage item (FUG-29).
+// It must not block.
+type UsageObserver func(session string)
+
 // sessionTopics is one registered session: its delta coalescer and the latest
 // redacted view published per open item, which the delta topic's snapshot
 // serves from memory alone (transcript §6).
@@ -85,6 +99,7 @@ type Transcripts struct {
 	coalescer          func(session string) *transcript.DeltaCoalescer
 	beforeSessionEntry func()
 	toolObserver       atomic.Pointer[ToolCallObserver]
+	usageObserver      atomic.Pointer[UsageObserver]
 
 	mu              sync.Mutex
 	sessions        map[string]*sessionTopics

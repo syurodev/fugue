@@ -131,7 +131,7 @@ func (t *Transcripts) storeItem(ctx context.Context, session string, expectedSeq
 
 // notifyItemCommitted tells the best-effort observers about a committed item:
 // the work-item observer, the team feed's tool-call observer (new tool calls
-// only) and the log.
+// only), the team usage signal (every usage item) and the log.
 func (t *Transcripts) notifyItemCommitted(ctx context.Context, session, eventType string, item *transcript.Item, toolName string, contentBytes int) {
 	if t.deps.WorkItemObserver != nil {
 		t.deps.WorkItemObserver.ObserveTranscriptItem(session, item)
@@ -139,6 +139,11 @@ func (t *Transcripts) notifyItemCommitted(ctx context.Context, session, eventTyp
 	if eventType == vendorstore.TranscriptItemRecorded && item.Kind == transcript.ToolCall {
 		if observe := t.toolObserver.Load(); observe != nil {
 			(*observe)(ctx, session, toolName)
+		}
+	}
+	if item.Kind == transcript.Usage {
+		if observe := t.usageObserver.Load(); observe != nil {
+			(*observe)(session)
 		}
 	}
 	t.logItemCommitted(ctx, session, string(item.Kind), toolName, contentBytes)

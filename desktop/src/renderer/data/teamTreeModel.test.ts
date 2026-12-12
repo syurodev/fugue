@@ -172,6 +172,63 @@ describe("revision reuse (DA-E07: 12 agents, unchanged cards stay)", () => {
     }
     expect(reuseView(undefined, view(twelve)).tasks).toHaveLength(12);
   });
+
+  it("keeps no stale node: a refetch that changes any field of a task yields a new node object", () => {
+    // Typed as the whole node, so a field added to TaskNodeVM fails to compile here until the sample (and so this test) covers it.
+    const sample: TaskNodeVM = {
+      ...node("x"),
+      followUpOf: "f",
+      followUpMode: "resumed",
+      followUpReason: "r",
+      effort: "high",
+      permission: "read",
+      accountId: "default",
+      failureCode: "code",
+      sessionId: "s",
+      goal: "g",
+      writeScope: ["a"],
+      dependsOn: ["d"],
+      lastChannelSeq: 1,
+      elapsedMs: 2,
+      name: "n",
+      usage: { inputTokens: 1, outputTokens: 2, cachedTokens: 3, costMinor: 4, currency: "USD" },
+      tools: [{ name: "Read", kind: "builtin", calls: 1 }],
+      startedAtMs: 5,
+      endedAtMs: 6,
+      toolSpans: [{ name: "Read", kind: "builtin", startedAtMs: 7, durationMs: 8, status: "succeeded" }],
+      toolCallCount: 9,
+      workItem: { key: "P-1", kind: "jira", statusCategory: "", title: "t", unknownProject: false, unresolvable: false },
+      repo: "r",
+    };
+    const changed = (value: unknown): unknown => {
+      if (typeof value === "string") return `${value}!`;
+      if (typeof value === "number") return value + 1;
+      if (Array.isArray(value)) return [...value, value.length > 0 && typeof value[0] === "object" ? { ...value[0] } : "extra"];
+      if (value && typeof value === "object") return { ...value, __changed: true };
+      return { __changed: true };
+    };
+    const keys = Object.keys(sample) as (keyof TaskNodeVM)[];
+    expect(keys.length).toBeGreaterThan(30);
+    for (const key of keys) {
+      const prev = view([sample]);
+      const next = reuseView(prev, view([{ ...sample, [key]: changed(sample[key]) }]));
+      expect(next.tasks[0], `a change of "${key}" kept the old node`).not.toBe(prev.tasks[0]);
+      expect(reuseView(prev, view([{ ...sample }])).tasks[0], `an unchanged "${key}" lost the node`).toBe(prev.tasks[0]);
+    }
+  });
+
+  it("redraws only the card whose usage changed (FUG-29)", () => {
+    const usage = (inputTokens: number, costMinor: number) => ({ inputTokens, outputTokens: 0, cachedTokens: 0, costMinor, currency: "USD" });
+    const before = twelve.map((t, i) => (i === 5 ? { ...t, usage: usage(100, 3) } : t));
+    const prev = view(before);
+    const after = before.map((t, i) => (i === 5 ? { ...t, usage: usage(250, 7) } : { ...t }));
+    const next = reuseView(prev, view(after));
+    expect(next.tasks[5]).not.toBe(prev.tasks[5]);
+    expect(next.tasks[5]?.usage?.inputTokens).toBe(250);
+    expect(next.tasks.filter((t, i) => t === prev.tasks[i])).toHaveLength(11);
+    const base = node("z");
+    expect(revisionKey({ ...base, usage: null })).not.toBe(revisionKey({ ...base, usage: usage(0, 0) }));
+  });
 });
 
 describe("member rows", () => {
