@@ -9,6 +9,7 @@ import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { LangService } from "../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
+import { SshConfigService } from "../gen/fugue/ssh/v1/ssh_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
@@ -27,6 +28,7 @@ import {
   methodOf,
   procedureOf,
   SECRET_REQUEST_MAX_BYTES,
+  SSH_REQUEST_MAX_BYTES,
   SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES,
   TASKS_REQUEST_MAX_BYTES,
   VAULT_REQUEST_MAX_BYTES,
@@ -171,6 +173,15 @@ describe("allowlist", () => {
       `/fugue.lang.v1.LangService/SetLanguageConsent unary ${LANG_REQUEST_MAX_BYTES}`,
       `/fugue.lang.v1.LangService/SyncDocument unary ${LANG_REQUEST_MAX_BYTES}`,
       `/fugue.lang.v1.LangService/GoToDefinition unary ${LANG_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/List unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/Get unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/Save unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/Delete unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/Duplicate unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/ImportCandidates unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/Test stream ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/TrustHostKey unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.ssh.v1.SshConfigService/ProvideSecret unary ${SSH_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -371,6 +382,7 @@ describe("allowlist", () => {
         HostService,
         InteractionService,
         LangService,
+        SshConfigService,
         MemoryService,
         SecretService,
         TaskService,
@@ -420,5 +432,17 @@ describe("allowlist", () => {
     }
 
     expect(missing).toEqual([]);
+  });
+});
+
+describe("SSH configurations (FUG-287)", () => {
+  it("allows Test only as a stream and every other method only as unary, at the host's 64 KiB cap", () => {
+    const base = "/fugue.ssh.v1.SshConfigService";
+    expect(SSH_REQUEST_MAX_BYTES).toBe(64 * 1024);
+    expect(checkRequest(`${base}/Test`, "stream", SSH_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${base}/Test`, "unary", 10)).toBe("kind_mismatch");
+    expect(checkRequest(`${base}/Save`, "unary", SSH_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${base}/Save`, "unary", SSH_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(`${base}/ProvideSecret`, "stream", 10)).toBe("kind_mismatch");
   });
 });

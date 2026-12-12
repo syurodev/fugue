@@ -13,6 +13,7 @@ import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { LangService } from "../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
+import { SshConfigService } from "../gen/fugue/ssh/v1/ssh_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
@@ -98,6 +99,12 @@ export const WORKITEM_REQUEST_MAX_BYTES = MEMORY_REQUEST_MAX_BYTES;
  * Keep the two equal.
  */
 export const LANG_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
+
+/** internal/hostapi/ssh_handler.go: sshRequestMaxBytes. A configuration is small and a secret is at most 4 KiB. Keep the two equal. */
+export const SSH_REQUEST_MAX_BYTES = 64 * 1024;
+
+/** The key file chooser IPC (FUG-287) answers with a path only; the main process refuses one longer than the host's key path limit (4096 bytes). */
+export const KEY_FILE_PATH_MAX_BYTES = 4096;
 
 export const ALLOWED_RULES: readonly Rule[] = [
   // HostStatusRequest has no fields.
@@ -235,6 +242,17 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(LangService.method.setLanguageConsent, "unary", LANG_REQUEST_MAX_BYTES),
   rule(LangService.method.syncDocument, "unary", LANG_REQUEST_MAX_BYTES),
   rule(LangService.method.goToDefinition, "unary", LANG_REQUEST_MAX_BYTES),
+  // SSH configurations (FUG-287): every method of SshConfigService, app-only on the host. Test is the one server-streaming call.
+  // Without these rules the hostlink refuses every call with a bare permission_denied.
+  rule(SshConfigService.method.list, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.get, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.save, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.delete, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.duplicate, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.importCandidates, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.test, "stream", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.trustHostKey, "unary", SSH_REQUEST_MAX_BYTES),
+  rule(SshConfigService.method.provideSecret, "unary", SSH_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

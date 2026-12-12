@@ -75,6 +75,8 @@ function companionPaneForSection(section: CompanionSection, pendingCount: number
       return { kind: "accounts", title: "Accounts & Quota" };
     case "vault":
       return { kind: "vault", title: "Vault & Secrets", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
+    case "ssh":
+      return { kind: "ssh", title: "SSH configurations", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
     case "settings":
       return { kind: "settings", title: "Settings", subtitle: "Desktop preferences" };
   }

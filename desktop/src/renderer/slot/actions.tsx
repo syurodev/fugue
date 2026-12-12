@@ -28,6 +28,11 @@ export function SlotActionsProvider({ actions, children }: { readonly actions: S
   return <SlotActionsContext.Provider value={actions}>{children}</SlotActionsContext.Provider>;
 }
 
+/** The actions of the slot this component sits in, or null outside a slot (a shared component used in a dialog or a preview). */
+export function useOptionalSlotActions(): SlotActions | null {
+  return useContext(SlotActionsContext);
+}
+
 export function useSlotActions(): SlotActions {
   const actions = useContext(SlotActionsContext);
   if (!actions) throw new Error("useSlotActions must be used inside a slot rendered by the frame");

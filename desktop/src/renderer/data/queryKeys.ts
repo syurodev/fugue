@@ -19,6 +19,10 @@ export const queryKeys = {
   vendorModels: (vendor: string, account: string) => ["vendors", "models", vendor, account] as const,
   contextUsage: (session: string) => ["vendors", "context-usage", session] as const,
   sessionMcpStatus: (session: string) => ["vendors", "mcp-status", session] as const,
+  /** Every SSH configuration read (FUG-287); the vault state and every SSH write mark it stale. */
+  sshAll: ["ssh"] as const,
+  sshConfigs: (workspaceId: string) => ["ssh", "list", workspaceId] as const,
+  sshImport: ["ssh", "import"] as const,
   vaultStatus: ["vault", "status"] as const,
   secrets: ["secrets", "list"] as const,
   // The inbox reads the same two things in its own view-model shape, so it keeps its own entries.
