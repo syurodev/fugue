@@ -171,6 +171,8 @@ func TestARestartBudgetThenFailed(t *testing.T) {
 	if infos := e.list(); infos[0].State != StateFailed {
 		t.Fatalf("list = %+v, want state failed", infos)
 	}
+	// The failed server is gone from the table before the window is judged.
+	testutil.Poll(t, "the failed server leaves the table", func() bool { return e.tableSize() == 0 })
 	e.clk.Advance(RestartWindow)
 	if infos := e.list(); infos[0].State != StateStopped {
 		t.Fatalf("state after the window = %s, want stopped", infos[0].State)

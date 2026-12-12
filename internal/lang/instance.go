@@ -178,6 +178,8 @@ func (m *Manager) run(ctx context.Context, inst *instance) error {
 		m.log.WarnContext(ctx, "language server did not start", "server_id", inst.id, "language", inst.spec.Language, "error_kind", errKind(err))
 		m.recordDeath(inst)
 		inst.startErr = err
+		// Failed before anyone can see it ready, so List never reports a server that did not start as starting.
+		m.setState(inst, StateFailed)
 		close(inst.ready)
 		m.stop(ctx, inst, proc, reader)
 		return nil

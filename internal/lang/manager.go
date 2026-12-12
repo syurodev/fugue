@@ -174,7 +174,8 @@ func (m *Manager) stateOf(workspaceID, language string) State {
 	state := StateStopped
 	now := m.clk.Now()
 	for key, inst := range m.servers {
-		if key.workspaceID == workspaceID && key.language == language {
+		// A server on its way out is not running any more, whatever it was.
+		if key.workspaceID == workspaceID && key.language == language && !inst.stopping {
 			state = better(state, inst.state)
 		}
 	}
