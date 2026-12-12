@@ -117,6 +117,19 @@ func (p *teamUsagePulse) process(ctx context.Context) {
 			p.touch(ctx, team)
 		}
 	}
+	p.prune()
+}
+
+// prune forgets the publish time of a team once its interval has passed and no
+// trailing publish waits: a missing entry throttles exactly like an old one, so
+// a long-lived host keeps only the teams that reported recently.
+func (p *teamUsagePulse) prune() {
+	now := p.clock.Now()
+	for team, last := range p.last {
+		if _, waiting := p.dirty[team]; !waiting && now.Sub(last) >= p.interval {
+			delete(p.last, team)
+		}
+	}
 }
 
 // teamOf resolves the team of a session, caching both answers.
@@ -155,6 +168,7 @@ func (p *teamUsagePulse) flushDue(ctx context.Context) {
 			p.publish(ctx, team, now)
 		}
 	}
+	p.prune()
 }
 
 // nextWait is how long until the earliest trailing publish is due.

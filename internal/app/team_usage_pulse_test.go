@@ -88,6 +88,35 @@ func TestUsagePulseThrottlesPerTeamAndKeepsTheLastReport(t *testing.T) {
 		t.Fatal("a trailing publish is still due after it was published")
 	}
 	assertNoMoreEvents(t, sub)
+
+	// The publish time is kept while it throttles and dropped once the interval
+	// has passed with nothing waiting, so the map holds only recent teams.
+	if len(p.last) != 1 {
+		t.Fatalf("last = %v, want the team just published", p.last)
+	}
+	p.prune()
+	if len(p.last) != 1 {
+		t.Fatalf("last after an immediate prune = %v, want it kept inside the interval", p.last)
+	}
+	f.clk.Advance(usagePulseInterval)
+	p.process(ctx)
+	if len(p.last) != 0 {
+		t.Fatalf("last after the interval = %v, want it pruned", p.last)
+	}
+}
+
+// TestUsagePulseKeepsTheTimeOfATeamWithAWaitingPublish checks prune never drops
+// a team whose trailing publish is still due.
+func TestUsagePulseKeepsTheTimeOfATeamWithAWaitingPublish(t *testing.T) {
+	t.Parallel()
+	f := newActiveTeamFixture(t, nil)
+	p := newTeamUsagePulse(f.hp.vendorStore, f.rt.hub, f.clk)
+	p.last[f.teamID] = f.clk.Now().Add(-2 * usagePulseInterval)
+	p.dirty[f.teamID] = struct{}{}
+	p.prune()
+	if _, ok := p.last[f.teamID]; !ok {
+		t.Fatal("prune dropped the time of a team with a waiting publish")
+	}
 }
 
 // TestUsagePulseWorkerPublishesLeadingThenTrailing runs the real worker on the
