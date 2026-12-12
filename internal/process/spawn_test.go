@@ -10,7 +10,10 @@ import (
 	"testing"
 )
 
-const fakeVendorModeNormal = "normal"
+const (
+	fakeVendorModeNormal = "normal"
+	fakeVendorModeBurst  = "burst-and-exit"
+)
 
 func TestProcessSpawnDistinguishesFailures(t *testing.T) {
 	t.Parallel()
@@ -122,7 +125,7 @@ func TestFinalLinesSurviveImmediateExit(t *testing.T) {
 
 	for iter := range 20 {
 		proc, err := Spawn(ctx, &Options{
-			Argv:           []string{exe, fakeVendorFlag, "burst-and-exit"},
+			Argv:           []string{exe, fakeVendorFlag, fakeVendorModeBurst},
 			SystemdRunPath: nonexistentSystemdRun,
 			Probe:          probe,
 		})
@@ -290,7 +293,7 @@ func TestStdoutFrameLimitLowersTheFrameCapBelowTheDefaultOnly(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			proc, err := Spawn(ctx, &Options{
-				Argv:             []string{exe, fakeVendorFlag, "burst-and-exit"},
+				Argv:             []string{exe, fakeVendorFlag, fakeVendorModeBurst},
 				SystemdRunPath:   nonexistentSystemdRun,
 				Probe:            NewSystemdProbe(),
 				StdoutFrameLimit: tc.limit,

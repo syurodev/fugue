@@ -112,7 +112,7 @@ func (s *VendorService) checkVendor(ctx context.Context, name string) vendorChec
 		s.observeLogin(name, probe.Login)
 		s.logProbeResult(ctx, name, &probe)
 		res.Outcome, res.Probe = CheckOK, probe
-		s.readQuota(ctx, name, ad, probe.Login)
+		s.startQuotaRead(name, ad, probe.Login)
 	case code == errcode.NotFound:
 		if s.accounts != nil {
 			s.accounts.ObserveCLIMissing(name)
@@ -130,17 +130,48 @@ func (s *VendorService) checkVendor(ctx context.Context, name string) vendorChec
 	return res
 }
 
-// readQuota records the account's quota for a vendor whose CLI states it by a
-// command of its own (vendor.QuotaReader). It runs only right after this check
-// saw the login signed in, because that command starts a sign-in flow when the
-// CLI is signed out, and it shares the check's limit and context. Whatever it
-// finds, the check's own outcome stands: an unknown quota or a failed read
-// keeps what the account knew and is never a failed check.
-func (s *VendorService) readQuota(ctx context.Context, name string, ad vendor.Adapter, login vendor.LoginState) {
+// startQuotaRead starts the quota read of a vendor whose CLI states it by a
+// command of its own (vendor.QuotaReader), off the check's critical path: the
+// command takes seconds, and a check backs the pane, Refresh and the draft
+// chat probe. It starts only right after this check saw the login signed in,
+// because that command starts a sign-in flow when the CLI is signed out. The
+// read is a task of the host's lifetime (host close stops its process tree and
+// joins it) bounded by VendorCheckLimit, at most one per vendor: a check that
+// finds one running starts no second. Whatever the read finds, the check's own
+// outcome stands, and a known quota reaches the pane through the account's
+// change event on the quota topic.
+func (s *VendorService) startQuotaRead(name string, ad vendor.Adapter, login vendor.LoginState) {
 	reader, ok := ad.(vendor.QuotaReader)
-	if !ok || login != vendor.LoginActive || s.accounts == nil {
+	if !ok || login != vendor.LoginActive || s.accounts == nil || s.goTask == nil {
 		return
 	}
+	s.flightMu.Lock()
+	if s.quotaReads[name] {
+		s.flightMu.Unlock()
+		return
+	}
+	if s.quotaReads == nil {
+		s.quotaReads = make(map[string]bool)
+	}
+	s.quotaReads[name] = true
+	s.flightMu.Unlock()
+	s.goTask("vendor-quota:"+name, func(taskCtx context.Context) error {
+		defer func() {
+			s.flightMu.Lock()
+			delete(s.quotaReads, name)
+			s.flightMu.Unlock()
+		}()
+		readCtx, cancel := context.WithTimeout(taskCtx, VendorCheckLimit)
+		defer cancel()
+		s.readQuota(readCtx, name, reader)
+		return nil
+	})
+}
+
+// readQuota runs one quota command and records a known reading on the
+// vendor's default account. An unknown reading or a failed read keeps what the
+// account knew.
+func (s *VendorService) readQuota(ctx context.Context, name string, reader vendor.QuotaReader) {
 	reading, err := reader.ReadQuota(ctx, vendor.AccountHome{})
 	if err != nil {
 		s.log().InfoContext(ctx, "vendor quota read failed", "vendor", name, "code", errcode.CodeOf(err))
