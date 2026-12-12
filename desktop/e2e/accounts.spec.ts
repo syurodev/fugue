@@ -76,7 +76,7 @@ test.describe("Accounts & Quota (FUG-145: DA-E14, DA-E18, DA-E23)", () => {
           await expect(page.getByText("Couldn't check")).toBeVisible();
           await expect(page.getByText("The codex CLI did not answer within 10s. Last known: signed in (5m ago).")).toBeVisible();
           await expect(page.getByText("Needs sign-in")).toBeVisible();
-          await expect(page.getByText("No quota reported for this account.")).toBeVisible();
+          await expect(page.getByText("No quota reported for this account.")).toHaveCount(0);
           const chipsPath = path.join(SHOTS_DIR, `accounts-chips-${theme}-${scale.label}.png`);
           await page.screenshot({ path: chipsPath, fullPage: false });
           expect(fs.statSync(chipsPath).size).toBeGreaterThan(10_000);

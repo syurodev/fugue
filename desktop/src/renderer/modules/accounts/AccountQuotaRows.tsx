@@ -18,17 +18,19 @@ export interface AccountQuotaRowsProps {
 
 /**
  * Quota rows for one account card (DA-E14, DA-E23):
- * - When `windows` is empty or `quotaKnown` is false: a muted text note (never grey bars).
+ * - When `windows` is empty or `quotaKnown` is false: a muted text note (never grey bars), or nothing for a signed-out agy account.
  * - Otherwise: one row per window (under a title per group when the vendor groups its windows) with short label, two-tier segmented Progress bar
  *   (`Secondary` = host-supplied `quotaGate`), right-aligned percentage or "Limit", and
  *   reset time + team gate notice strictly in the row tooltip.
  */
 export function AccountQuotaRows({ account, nowMs }: AccountQuotaRowsProps) {
   if (!account.quotaKnown || account.windows.length === 0) {
+    const note = emptyQuotaMessage(account);
+    if (note === "") return null;
     return (
       <div data-part="account-quota-note" className="flex items-center gap-sm text-small text-fg-muted">
         <HelpCircle className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
-        <span className="min-w-0 flex-1">{emptyQuotaMessage(account)}</span>
+        <span className="min-w-0 flex-1">{note}</span>
       </div>
     );
   }

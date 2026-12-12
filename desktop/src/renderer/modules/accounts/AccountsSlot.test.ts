@@ -32,6 +32,7 @@ import {
 import { SlotChromeProvider, type SlotPane } from "../../slot";
 import { AccountCard } from "./AccountCard";
 import { AccountLoginBlock } from "./AccountLoginBlock";
+import { AccountQuotaRows } from "./AccountQuotaRows";
 import { AccountsSlot } from "./AccountsSlot";
 import {
   accountLoginChip,
@@ -322,6 +323,12 @@ describe("accounts helpers (DA-E14, DA-E18, DA-E23)", () => {
     expect(emptyQuotaMessage(makeAccount({ vendor: "claude", quotaKnown: false, windows: [] }))).toBe("Quota usage isn't reported by Claude.");
     // agy has a quota signal, but not for every login: an empty list is no quota reported, never "no usage yet".
     expect(emptyQuotaMessage(makeAccount({ vendor: "agy", quotaKnown: true, windows: [] }))).toBe("No quota reported for this account.");
+    // A signed-out agy account has no quota line at all, rather than "No quota reported".
+    const signedOutAgy = makeAccount({ vendor: "agy", quotaKnown: true, windows: [], state: ACCOUNT_STATE_NEEDS_LOGIN, login: ACCOUNT_LOGIN_LOGGED_OUT });
+    expect(emptyQuotaMessage(signedOutAgy)).toBe("");
+    const html = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(AccountQuotaRows, { account: signedOutAgy, nowMs: NOW_MS })));
+    expect(html).not.toContain("No quota reported");
+    expect(html).not.toContain("account-quota-note");
   });
 
   it("groups windows in the order the host sent them and labels a grouped row from the vendor's own text (FUG-128)", () => {

@@ -273,7 +273,10 @@ export function formatWindowTooltip(resetsAt: string, quotaGate: number, nowMs: 
   return resetPart;
 }
 
+/** The muted note of an account with no quota windows; "" when there is nothing honest to say (the card shows no quota line). */
 export function emptyQuotaMessage(account: AccountVM): string {
+  // A signed-out Antigravity account has no quota to report yet: it appears with the next check after sign-in.
+  if (account.vendor === "agy" && account.quotaKnown && normalizeAccountState(account.state) === ACCOUNT_STATE_NEEDS_LOGIN) return "";
   if (!account.quotaKnown) return `Quota usage isn't reported by ${vendorDisplayName(account.vendor)}.`;
   // Antigravity states its quota when the host checks the account, and not for an API-key login:
   // an empty list is not "no usage yet", it is an account with no quota to show.
