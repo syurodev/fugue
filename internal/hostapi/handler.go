@@ -39,13 +39,13 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.VendorInvalidProfile, errcode.VendorUnknownCommand, errcode.VendorCommandUnavailable, errcode.VendorCommandConflict, errcode.VendorWorkspaceMismatch, errcode.VendorInvalidMode,
 		errcode.AppStateInvalidDocument, errcode.SecretsInvalidName,
 		errcode.MemoryContainsSecret, errcode.MemoryLanguage, errcode.MemoryImportInvalid,
-		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid:
+		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid, errcode.SSHInvalidConfig, errcode.SSHImportInvalid:
 		return connect.CodeInvalidArgument
 	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,
-		errcode.WorkitemsNotFound, errcode.LangNoServer:
+		errcode.WorkitemsNotFound, errcode.LangNoServer, errcode.SSHNotFound:
 		return connect.CodeNotFound
-	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken:
+	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken, errcode.SSHNameTaken:
 		return connect.CodeAlreadyExists
 	case errcode.FailedPrecondition, errcode.UnsupportedVersion, errcode.InteractionAlreadyAnswered, errcode.InteractionStaleIncarnation, errcode.WorkspaceConfigChanged, errcode.WorkspaceFileChanged, errcode.WorkspaceConfigUnconfirmed,
 		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown, errcode.TasksTaskNotDone, errcode.TasksTaskNotRunning, errcode.TasksTaskNotRestartable, errcode.TasksRevisionConflict,

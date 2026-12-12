@@ -149,6 +149,7 @@ type HostRuntime struct {
 	accountsService  *AccountsService
 	vaultService     *VaultService
 	secretService    *SecretService
+	sshService       *SSHConfigService
 	transcripts      *Transcripts
 	sessionTools     *SessionToolService
 	teamProposals    *TeamProposalService
