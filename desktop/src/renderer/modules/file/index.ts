@@ -6,6 +6,7 @@ import { FileSlot } from "./FileSlot";
 export const fileModule: SlotModule = {
   kind: "file",
   label: "File",
+  titleNamesKind: true,
   icon: FileText,
   Slot: FileSlot,
 };

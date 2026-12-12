@@ -243,16 +243,62 @@ export function FileSlot({ pane }: SlotProps) {
   };
   const closingEntry = closing === null ? undefined : entries.current.get(closing);
 
+  // The tab strip scrolls without a bar (like the Team board's tabs): the wheel moves it sideways, and the active tab is kept in view.
+  const strip = useRef<HTMLDivElement>(null);
+  const hasTabs = active !== undefined;
+  useEffect(() => {
+    void hasTabs;
+    const el = strip.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      // A trackpad already sends deltaX; a wheel sends deltaY only, which a strip with nothing to scroll vertically turns sideways.
+      if (event.deltaX !== 0 || event.deltaY === 0 || el.scrollWidth <= el.clientWidth) return;
+      el.scrollLeft += event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+      event.preventDefault();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [hasTabs]);
+  const activePath = active?.path;
+  const tabCount = files.length;
+  useEffect(() => {
+    void activePath;
+    void tabCount;
+    const el = strip.current;
+    const tab = el?.querySelector<HTMLElement>('[data-part="file-tab"][data-selected]');
+    if (!el || !tab) return;
+    const box = el.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    if (at.left < box.left) el.scrollLeft -= box.left - at.left;
+    else if (at.right > box.right) el.scrollLeft += at.right - box.right;
+  }, [activePath, tabCount]);
+
   const tabsNode = active ? (
     <ShadcnTabs value={active.path} onValueChange={(v) => typeof v === "string" && select(v)} className="max-w-[65%] min-w-0 flex-none gap-0">
-      <ShadcnTabsList variant="line" aria-label="Open files" data-part="file-tabs" className="h-9 w-full justify-start gap-0 overflow-x-auto rounded-none p-0">
+      <ShadcnTabsList
+        ref={strip}
+        variant="line"
+        aria-label="Open files"
+        data-part="file-tabs"
+        className="h-9 w-full justify-start gap-0 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-none p-0 group-data-[orientation=horizontal]/tabs:h-9 [scrollbar-width:none]"
+      >
         {files.map((f) => {
           const dirty = entries.current.get(f.path)?.controller.dirty ?? false;
           return (
-            <div key={f.path} data-part="file-tab" data-modified={dirty || undefined} className="group/file-tab relative flex shrink-0 items-center">
-              <ShadcnTabsTrigger value={f.path} title={f.path} className={cn("h-9 flex-none gap-xs rounded-none ps-md pe-7 text-small")}>
+            <div
+              key={f.path}
+              data-part="file-tab"
+              data-modified={dirty || undefined}
+              data-selected={f.path === active.path || undefined}
+              className="group/file-tab relative flex max-w-full shrink-0 items-center"
+            >
+              <ShadcnTabsTrigger
+                value={f.path}
+                title={f.path}
+                className={cn("h-9 min-w-0 flex-initial gap-xs rounded-none ps-md pe-7 text-small group-data-[orientation=horizontal]/tabs:after:bottom-0")}
+              >
                 <FileTypeIcon name={f.path} size="xs" />
-                <span className="max-w-[14rem] truncate">{baseName(f.path)}</span>
+                <span className="max-w-[14rem] min-w-0 truncate">{baseName(f.path)}</span>
                 {dirty ? (
                   <span data-part="modified-dot" role="img" aria-label="Unsaved changes" className="size-1.5 shrink-0 rounded-full bg-status-warning" />
                 ) : null}
