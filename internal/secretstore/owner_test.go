@@ -3,6 +3,7 @@ package secretstore
 import (
 	"bytes"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -165,16 +166,17 @@ func TestOwnedRecordsDoNotCountTowardTheUserQuota(t *testing.T) {
 	}
 }
 
-// FUG-298: records written by the previous release as ordinary ssh.<id>
-// secrets become owned, with their journal entries dropped; others stay.
-func TestMigrationBackfillsExistingSSHRecords(t *testing.T) {
+// FUG-298: only records an SSH configuration of the same scope references
+// become owned, each gets a tombstone event, and user rows stay untouched.
+func TestMigrationBackfillsOnlyReferencedSSHRecords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := openLegacyDB(t)
-	for _, row := range []struct{ id, name string }{{"a", "ssh.cfg-1"}, {"b", "SSH.cfg-2"}, {"c", "OPENAI_KEY"}, {"d", "sshkey"}} {
-		mustExec(t, db, `INSERT INTO secret_records (secret_id, scope_kind, scope_id, name, key_id, sealed_value, created_at, updated_at) VALUES (?, 'global', '', ?, 'v1', x'00', 0, 0)`, row.id, row.name)
-		mustExec(t, db, `INSERT INTO secret_events (kind, secret_id, scope_kind, scope_id, name, recorded_at) VALUES ('secret_put', ?, 'global', '', ?, 0)`, row.id, row.name)
+	seed, readErr := os.ReadFile(filepath.Join("testdata", "legacy_ssh_seed.sql"))
+	if readErr != nil {
+		t.Fatal(readErr)
 	}
+	mustExec(t, db, string(seed))
 	all, migErr := storage.Migrations()
 	if migErr != nil {
 		t.Fatal(migErr)
@@ -183,15 +185,57 @@ func TestMigrationBackfillsExistingSSHRecords(t *testing.T) {
 	if err := storage.RunMigrations(ctx, db, clk, all); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]string{"a": "sshconn", "b": "sshconn", "c": "", "d": ""} {
+	for id, want := range map[string]string{"a": "sshconn", "b": "", "c": "", "d": "", "e": ""} {
 		var owner string
 		if err := db.QueryRowContext(ctx, `SELECT owner FROM secret_records WHERE secret_id = ?`, id).Scan(&owner); err != nil || owner != want {
 			t.Fatalf("owner of %s = %q, %v; want %q", id, owner, err, want)
 		}
 	}
-	var events int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM secret_events`).Scan(&events); err != nil || events != 2 {
-		t.Fatalf("events left = %d, %v; want the 2 user ones", events, err)
+	assertEventCounts(t, db)
+}
+
+func assertEventCounts(t *testing.T, db *sql.DB) {
+	t.Helper()
+	count := func(query string) int {
+		var n int
+		if err := db.QueryRowContext(t.Context(), query).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if puts := count(`SELECT COUNT(*) FROM secret_events WHERE kind = 'secret_put'`); puts != 5 {
+		t.Fatalf("put events = %d; want all 5 kept", puts)
+	}
+	if n := count(`SELECT COUNT(*) FROM secret_events WHERE kind = 'secret_deleted' AND secret_id = 'a'`); n != 1 {
+		t.Fatalf("tombstones for the owned record = %d; want 1", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM secret_events WHERE kind = 'secret_deleted'`); n != 1 {
+		t.Fatalf("tombstones = %d; want only the owned one", n)
+	}
+}
+
+func TestListOwnedSecretsReturnsOnlyThatOwnersRowsInOrder(t *testing.T) {
+	t.Parallel()
+	f := newSecretFixture(t)
+	putOwned(t, f, OwnerSSH, "ssh.b")
+	putOwned(t, f, OwnerSSH, "ssh.a")
+	putOwned(t, f, OwnerDatabase, "database.x")
+	if _, _, err := f.store.PutSecret(t.Context(), ScopeGlobal, "", "USER", "", []byte("12345678")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.store.ListOwnedSecrets(t.Context(), OwnerSSH)
+	if err != nil || len(got) != 2 || got[0].Name != "ssh.a" || got[1].Name != "ssh.b" {
+		t.Fatalf("ListOwnedSecrets = %+v, %v", got, err)
+	}
+	if _, err := f.store.ListOwnedSecrets(t.Context(), OwnerNone); errcode.CodeOf(err) != errcode.InvalidArgument {
+		t.Fatalf("unknown owner code = %v", errcode.CodeOf(err))
+	}
+}
+
+func TestValidateOwnedNameRejectsAnInvalidName(t *testing.T) {
+	t.Parallel()
+	if err := ValidateOwnedName(OwnerSSH, "ssh.bad name"); errcode.CodeOf(err) != errcode.SecretsInvalidName {
+		t.Fatalf("code = %v", errcode.CodeOf(err))
 	}
 }
 

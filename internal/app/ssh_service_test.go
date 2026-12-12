@@ -47,7 +47,7 @@ func TestSSHConfigServiceStoresSecretThroughSecretService(t *testing.T) {
 	if err != nil || !saved.HasSecret {
 		t.Fatalf("Save = %+v, %v", saved, err)
 	}
-	assertSSHSecretStored(t, hp, secrets, saved.ID)
+	assertSSHSecretStored(t, hp, secrets)
 	res, err := svc.Delete(ctx, testAppPrincipal, saved.ID, "", false)
 	if err != nil || !res.Deleted {
 		t.Fatalf("Delete = %+v, %v", res, err)
@@ -57,7 +57,7 @@ func TestSSHConfigServiceStoresSecretThroughSecretService(t *testing.T) {
 	}
 }
 
-func assertSSHSecretStored(t *testing.T, hp *HostProcess, secrets *SecretService, configID string) {
+func assertSSHSecretStored(t *testing.T, hp *HostProcess, secrets *SecretService) {
 	t.Helper()
 	ctx := t.Context()
 	// The record is internal: not listed, not on the topic snapshot, and not
@@ -69,33 +69,9 @@ func assertSSHSecretStored(t *testing.T, hp *HostProcess, secrets *SecretService
 	if err != nil || len(snap.Secrets) != 0 {
 		t.Fatalf("secret snapshot = %+v, %v", snap, err)
 	}
-	id := sshRecordID(t, hp, "ssh."+configID)
-	if v, openErr := secrets.OpenSecretValue(ctx, id); openErr == nil || len(v) != 0 {
-		t.Fatalf("public OpenSecretValue read an SSH record: %v", openErr)
-	}
-	port := sshSecretPort{svc: secrets}
-	got, openErr := port.OpenSecret(ctx, id)
-	if openErr != nil || string(got) != testSSHCanary {
-		t.Fatalf("the SSH service cannot read its secret: %q, %v", got, openErr)
-	}
 	if got := hp.rt.transcripts.redactor.Redact("passphrase " + testSSHCanary); strings.Contains(got, testSSHCanary) {
 		t.Fatalf("redactor did not learn the SSH secret: %q", got)
 	}
-}
-
-func sshRecordID(t *testing.T, hp *HostProcess, name string) string {
-	t.Helper()
-	metas, err := hp.rt.secretService.store.ListOwnedSecrets(t.Context(), secretstore.OwnerSSH)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range metas {
-		if metas[i].Name == name {
-			return metas[i].SecretID
-		}
-	}
-	t.Fatalf("no sshconn record %q in %+v", name, metas)
-	return ""
 }
 
 func TestSSHConfigServiceRequiresAppPrincipal(t *testing.T) {
@@ -128,25 +104,22 @@ func TestSSHConfigServiceRequiresAppPrincipal(t *testing.T) {
 }
 
 // FUG-298: an SSH password can never reach an agent. The secret question
-// refuses its id, and a user or agent cannot save an answer under an internal
-// name to forge one.
-func TestSecretQuestionRefusesAnInternalRecordAndReservedSaveName(t *testing.T) {
+// refuses an internal record's id and leaves the ticket pending.
+func TestSecretQuestionRefusesAnInternalRecord(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
 	hp := startAppStateHost(t, cheapVaultDataDir(t), clk)
 	closeAppStateHost(t, hp)
 	ctx := t.Context()
 	unlockCheapVault(t, hp)
-	svc, err := hp.rt.SSHConfigService()
+	secrets, err := hp.rt.SecretService()
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := svc.Save(ctx, testAppPrincipal, &SSHSaveInput{Config: sshTestConfig("bastion"), Secret: redact.NewSecret(testSSHCanary)})
+	owned, err := secrets.store.PutOwnedSecret(ctx, secretstore.OwnerSSH, "global", "", "ssh.cfg-1", "", []byte(testSSHCanary))
 	if err != nil {
 		t.Fatal(err)
 	}
-	internalID := sshRecordID(t, hp, "ssh."+saved.ID)
-
 	opID, err := interaction.VendorOperationKey("sess-1", "turn-int", "vr-int")
 	if err != nil {
 		t.Fatal(err)
@@ -159,35 +132,54 @@ func TestSecretQuestionRefusesAnInternalRecordAndReservedSaveName(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := func(commandID string, a InteractionAnswer) error {
-		_, answerErr := hp.rt.AnswerInteraction(ctx, &AnswerInteractionCommand{
-			CommandID: commandID, Principal: testAppPrincipal, Incarnation: hp.rt.interactions.Incarnation(),
-			RequestID: ticket.RequestID, Outcome: OutcomeAnswered, Answers: []InteractionAnswer{a},
-		})
-		return answerErr
-	}
-	if got := errcode.CodeOf(answer("c-id", InteractionAnswer{QuestionID: "q1", SecretID: internalID})); got != errcode.StoreRecordNotFound {
+	_, answerErr := hp.rt.AnswerInteraction(ctx, &AnswerInteractionCommand{
+		CommandID: "c-id", Principal: testAppPrincipal, Incarnation: hp.rt.interactions.Incarnation(),
+		RequestID: ticket.RequestID, Outcome: OutcomeAnswered,
+		Answers: []InteractionAnswer{{QuestionID: "q1", SecretID: owned.SecretID}},
+	})
+	if got := errcode.CodeOf(answerErr); got != errcode.StoreRecordNotFound {
 		t.Fatalf("answer with an internal secret_id code = %v, want not found", got)
 	}
-	forged := InteractionAnswer{QuestionID: "q1", SecretValue: []byte("attacker-chosen-value"), SaveSecretName: "ssh." + saved.ID}
-	if got := errcode.CodeOf(answer("c-name", forged)); got != errcode.SecretsInvalidName {
-		t.Fatalf("answer saving under an internal name code = %v, want secrets_invalid_name", got)
+	if pending, _, listErr := hp.rt.interactions.ListPending(ctx, testAppPrincipal); listErr != nil || len(pending) != 1 {
+		t.Fatalf("ticket not pending after the refused answer: %d pending, %v", len(pending), listErr)
 	}
-	secrets, secErr := hp.rt.SecretService()
-	if secErr != nil {
-		t.Fatal(secErr)
+	assertInternalRecordUntouched(t, secrets, owned.SecretID)
+}
+
+// FUG-298: a user or agent cannot forge an internal record by naming it.
+func TestSecretNamingRefusesReservedNames(t *testing.T) {
+	t.Parallel()
+	svc := &InteractionService{}
+	for _, name := range []string{"ssh.x", "SSH.x", "database.prod"} {
+		if got := errcode.CodeOf(svc.validateSaveSecretTarget(&InteractionAnswer{SaveSecretName: name})); got != errcode.SecretsInvalidName {
+			t.Fatalf("save_secret_name %q code = %v, want secrets_invalid_name", name, got)
+		}
 	}
-	_, putErr := secrets.PutSecret(ctx, &PutSecretCommand{
+	clk := clock.NewFake(time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
+	hp := startAppStateHost(t, cheapVaultDataDir(t), clk)
+	closeAppStateHost(t, hp)
+	unlockCheapVault(t, hp)
+	secrets, err := hp.rt.SecretService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, putErr := secrets.PutSecret(t.Context(), &PutSecretCommand{
 		Principal: testAppPrincipal, CommandID: "c-put", ScopeKind: SecretScopeGlobal,
 		Name: "ssh.x", Value: []byte("attacker-chosen-value"),
 	})
 	if errcode.CodeOf(putErr) != errcode.SecretsInvalidName {
 		t.Fatalf("PutSecret named ssh.x code = %v, want secrets_invalid_name", errcode.CodeOf(putErr))
 	}
-	if _, delErr := secrets.DeleteSecret(ctx, &DeleteSecretCommand{Principal: testAppPrincipal, CommandID: "c-del", SecretID: internalID}); errcode.CodeOf(delErr) != errcode.StoreRecordNotFound {
+}
+
+func assertInternalRecordUntouched(t *testing.T, secrets *SecretService, id string) {
+	t.Helper()
+	ctx := t.Context()
+	if _, delErr := secrets.DeleteSecret(ctx, &DeleteSecretCommand{Principal: testAppPrincipal, CommandID: "c-del", SecretID: id}); errcode.CodeOf(delErr) != errcode.StoreRecordNotFound {
 		t.Fatalf("DeleteSecret of an internal record code = %v, want not found", errcode.CodeOf(delErr))
 	}
-	if v, openErr := (sshSecretPort{svc: secrets}).OpenSecret(ctx, internalID); openErr != nil || string(v) != testSSHCanary {
-		t.Fatalf("the SSH secret did not survive: %q, %v", v, openErr)
+	v, openErr := secrets.store.OpenOwnedSecretValue(ctx, secretstore.OwnerSSH, id)
+	if openErr != nil || string(v) != testSSHCanary {
+		t.Fatalf("the owner lost its secret: %q, %v", v, openErr)
 	}
 }

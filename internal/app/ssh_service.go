@@ -163,13 +163,6 @@ func (p sshSecretPort) DeleteSecret(ctx context.Context, secretID string) error 
 	return nil
 }
 
-// OpenSecret returns the stored passphrase or password. Only this port, owned
-// by the SSH service, can read an SSH record; callers must clear the result.
-func (p sshSecretPort) OpenSecret(ctx context.Context, secretID string) ([]byte, error) {
-	val, err := p.svc.store.OpenOwnedSecretValue(ctx, secretstore.OwnerSSH, secretID)
-	return val, sshErr("open ssh secret", err)
-}
-
 // sshErr keeps the code of err and names the operation.
 func sshErr(op string, err error) error {
 	if err == nil {

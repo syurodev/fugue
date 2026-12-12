@@ -175,7 +175,7 @@ func (s *Store) PutSecret(ctx context.Context, scopeKind, scopeID, name, descrip
 
 // PutOwnedSecret creates or replaces a record owned by owner, under a name in
 // the owner's reserved space. The record is not journaled, so the secrets topic
-// never carries it; the returned sequence is always 0.
+// never carries it.
 func (s *Store) PutOwnedSecret(ctx context.Context, owner Owner, scopeKind, scopeID, name, description string, value []byte) (Meta, error) {
 	if err := ValidateOwnedName(owner, name); err != nil {
 		return Meta{}, err

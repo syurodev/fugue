@@ -264,13 +264,15 @@ func (x *ListSecretsResponse) GetSecrets() []*SecretMeta {
 }
 
 type PutSecretRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	ScopeKind     SecretScopeKind        `protobuf:"varint,2,opt,name=scope_kind,json=scopeKind,proto3,enum=fugue.secrets.v1.SecretScopeKind" json:"scope_kind,omitempty"`
-	ScopeId       string                 `protobuf:"bytes,3,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
-	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	Description   string                 `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
-	Value         []byte                 `protobuf:"bytes,6,opt,name=value,proto3" json:"value,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	CommandId string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	ScopeKind SecretScopeKind        `protobuf:"varint,2,opt,name=scope_kind,json=scopeKind,proto3,enum=fugue.secrets.v1.SecretScopeKind" json:"scope_kind,omitempty"`
+	ScopeId   string                 `protobuf:"bytes,3,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	// Names starting with "ssh." or "database." (in any case) are reserved for
+	// host services and refused with secrets_invalid_name.
+	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
+	Value         []byte `protobuf:"bytes,6,opt,name=value,proto3" json:"value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
