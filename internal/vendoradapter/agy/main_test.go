@@ -58,11 +58,14 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == modelsArg {
 		os.Exit(runFakeAgyModels())
 	}
+	if len(os.Args) > 1 && os.Args[1] == usageFlag {
+		os.Exit(runFakeAgyUsage())
+	}
 	if len(os.Args) > 1 && os.Args[1] == acpArg {
 		runFakeAgyACP()
 		os.Exit(0)
 	}
-	if len(os.Args) > 1 && os.Args[1] == "setsid-child" {
+	if len(os.Args) > 1 && os.Args[1] == setsidChildArg {
 		hangForever()
 		os.Exit(0)
 	}
@@ -235,7 +238,7 @@ func spawnSetsidChild(pidFile string) {
 	if err != nil {
 		os.Exit(1)
 	}
-	proc, err := os.StartProcess(exe, []string{exe, "setsid-child"}, &os.ProcAttr{
+	proc, err := os.StartProcess(exe, []string{exe, setsidChildArg}, &os.ProcAttr{
 		Files: []*os.File{os.Stdin, os.Stdout, os.Stderr},
 		Sys:   &syscall.SysProcAttr{Setsid: true},
 	})

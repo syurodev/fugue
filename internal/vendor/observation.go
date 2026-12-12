@@ -60,15 +60,24 @@ type TurnEnd struct {
 
 // Window is one quota window of a rate-limit observation.
 type Window struct {
+	// Name is the stable key of the window within its account.
 	Name        string
 	Utilization float64
 	ResetsAt    time.Time
 	Status      string
+	// Group and Label are the vendor's display text for a vendor that groups
+	// its windows (agy: a model group, and the window inside it). Untrusted:
+	// the registry sanitizes and caps both, and neither is ever a key.
+	Group string
+	Label string
 }
 
-// RateLimit carries the rate-limit window data for the quota owner.
+// RateLimit carries the rate-limit window data for the quota owner. Complete
+// marks a full reading of the account's quota: windows it does not list are
+// gone, unlike the one-window-at-a-time observations of a running session.
 type RateLimit struct {
-	Windows []Window
+	Windows  []Window
+	Complete bool
 }
 
 // ServerRequestKind distinguishes a relayed vendor confirmation from a relayed question.

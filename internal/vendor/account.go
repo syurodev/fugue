@@ -69,8 +69,8 @@ const (
 )
 
 // Account is one vendor account as the host reports it. Windows is empty and
-// QuotaKnown false for a vendor with no quota signal (agy): the scheduler
-// treats that as "unknown", never as "unlimited".
+// QuotaKnown false for a vendor with no quota signal: the scheduler treats
+// that as "unknown", never as "unlimited".
 type Account struct {
 	Vendor      string
 	ID          string
@@ -270,6 +270,9 @@ func (a *Accounts) ObserveAccountQuota(vendor, accountID string, limit *RateLimi
 	}
 	now := a.clk.Now()
 	a.observe(vendor, accountID, func(r *accountRecord) {
+		if limit.Complete {
+			clear(r.windows)
+		}
 		for i := range min(len(limit.Windows), maxQuotaWindows) {
 			w, ok := sanitizeWindow(&limit.Windows[i], now)
 			if !ok {
@@ -525,16 +528,24 @@ func exhausted(w *Window) bool {
 func sameAccount(x, y *Account) bool {
 	return x.State == y.State && x.Login == y.Login && x.PausedUntil.Equal(y.PausedUntil) &&
 		x.CLI == y.CLI && x.CheckedAt.Equal(y.CheckedAt) && x.CheckFailed == y.CheckFailed && x.CheckOutcome == y.CheckOutcome &&
-		slices.EqualFunc(x.Windows, y.Windows, func(p, q Window) bool {
-			return p.Name == q.Name && p.Utilization == q.Utilization && p.ResetsAt.Equal(q.ResetsAt) && p.Status == q.Status
-		})
+		sameWindows(x.Windows, y.Windows)
+}
+
+func sameWindows(x, y []Window) bool {
+	return slices.EqualFunc(x, y, func(p, q Window) bool {
+		return p.Name == q.Name && p.Utilization == q.Utilization && p.ResetsAt.Equal(q.ResetsAt) && p.Status == q.Status &&
+			p.Group == q.Group && p.Label == q.Label
+	})
 }
 
 func sanitizeWindow(w *Window, now time.Time) (Window, bool) {
 	if !validWindowName(w.Name) || math.IsNaN(w.Utilization) || math.IsInf(w.Utilization, 0) || w.Utilization < 0 {
 		return Window{}, false
 	}
-	out := Window{Name: w.Name, Utilization: min(w.Utilization, 1)}
+	out := Window{
+		Name: w.Name, Utilization: min(w.Utilization, 1),
+		Group: SanitizeQuotaText(w.Group, MaxQuotaGroupRunes), Label: SanitizeQuotaText(w.Label, MaxQuotaLabelRunes),
+	}
 	if w.ResetsAt.After(now) && w.ResetsAt.Before(now.Add(maxResetHorizon)) {
 		out.ResetsAt = w.ResetsAt.UTC()
 	}

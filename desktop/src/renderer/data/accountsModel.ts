@@ -45,6 +45,10 @@ export interface QuotaWindowVM {
   readonly resetsAt: string;
   /** "allowed", "allowed_warning", "rejected" or empty when unknown. */
   readonly status: string;
+  /** The vendor's group for this window (agy: "Gemini Models"); "" for a vendor that does not group. Plain text. */
+  readonly group: string;
+  /** The vendor's short name for the window inside its group (agy: "5h", "7d"); "" when the name says it. Plain text. */
+  readonly label: string;
 }
 
 /** One vendor's default account as last observed by the host (F9.10a). */
@@ -216,6 +220,8 @@ function normalizeAccount(acc: AccountVM): AccountVM {
       utilization: Number.isFinite(w.utilization) ? w.utilization : 0,
       resetsAt: w.resetsAt,
       status: w.status,
+      group: w.group,
+      label: w.label,
     })),
   };
 }

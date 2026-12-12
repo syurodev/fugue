@@ -73,6 +73,10 @@ type Options struct {
 	Logger *slog.Logger
 	// FrameTap receives raw stdin/stdout/stderr bytes when non-nil.
 	FrameTap FrameTap
+	// StdoutFrameLimit lowers the largest stdout line frame below MaxFrameSize
+	// for a one-shot command whose output is small by contract; zero or a value
+	// above MaxFrameSize keeps MaxFrameSize.
+	StdoutFrameLimit int
 }
 
 // Stream identifies a standard I/O stream of a spawned process.

@@ -198,7 +198,11 @@ func newProcess(
 ) *Process {
 	ring := NewRingBuffer(DefaultStderrRingCapacity)
 	out := newOutputPipe("stdout", stdout)
-	lineReader := NewLineReader(out, MaxFrameSize)
+	frameLimit := MaxFrameSize
+	if opts.StdoutFrameLimit > 0 && opts.StdoutFrameLimit < MaxFrameSize {
+		frameLimit = opts.StdoutFrameLimit
+	}
+	lineReader := NewLineReader(out, frameLimit)
 	if opts.FrameTap != nil {
 		tap := opts.FrameTap
 		lineReader.SetOnFrame(func(frame []byte) {

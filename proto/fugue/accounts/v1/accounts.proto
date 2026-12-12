@@ -13,6 +13,12 @@ message QuotaWindow {
   string resets_at = 3;
   // status is "allowed", "allowed_warning", "rejected" or empty when unknown.
   string status = 4;
+  // group and label are the vendor's display text for a vendor that groups its
+  // windows (agy: a model group such as "Gemini Models", and the window inside
+  // it such as "5h"). Plain text, sanitized and capped by the host; empty for a
+  // vendor that does not group. name stays the stable key.
+  string group = 5;
+  string label = 6;
 }
 
 // Account is a vendor's default account (F9.10a: one account per vendor).

@@ -112,6 +112,7 @@ func (s *VendorService) checkVendor(ctx context.Context, name string) vendorChec
 		s.observeLogin(name, probe.Login)
 		s.logProbeResult(ctx, name, &probe)
 		res.Outcome, res.Probe = CheckOK, probe
+		s.readQuota(ctx, name, ad, probe.Login)
 	case code == errcode.NotFound:
 		if s.accounts != nil {
 			s.accounts.ObserveCLIMissing(name)
@@ -127,4 +128,26 @@ func (s *VendorService) checkVendor(ctx context.Context, name string) vendorChec
 		s.log().WarnContext(ctx, "vendor check failed", "vendor", name, "code", code)
 	}
 	return res
+}
+
+// readQuota records the account's quota for a vendor whose CLI states it by a
+// command of its own (vendor.QuotaReader). It runs only right after this check
+// saw the login signed in, because that command starts a sign-in flow when the
+// CLI is signed out, and it shares the check's limit and context. Whatever it
+// finds, the check's own outcome stands: an unknown quota or a failed read
+// keeps what the account knew and is never a failed check.
+func (s *VendorService) readQuota(ctx context.Context, name string, ad vendor.Adapter, login vendor.LoginState) {
+	reader, ok := ad.(vendor.QuotaReader)
+	if !ok || login != vendor.LoginActive || s.accounts == nil {
+		return
+	}
+	reading, err := reader.ReadQuota(ctx, vendor.AccountHome{})
+	if err != nil {
+		s.log().InfoContext(ctx, "vendor quota read failed", "vendor", name, "code", errcode.CodeOf(err))
+		return
+	}
+	if reading.Known {
+		s.accounts.ObserveQuota(name, &reading.Limit)
+	}
+	s.log().InfoContext(ctx, "vendor quota read", "vendor", name, "known", reading.Known, "windows", len(reading.Limit.Windows))
 }

@@ -225,8 +225,11 @@ func seedAccountsFixtures() (want []client.Account, protoAccs []*accountsv1.Acco
 			},
 		},
 		{
-			Vendor: client.VendorAGY, State: client.AccountStateNeedsLogin,
-			Login: client.AccountLoginUnknown, QuotaKnown: false, Windows: []client.QuotaWindow{},
+			Vendor: client.VendorAGY, State: client.AccountStateOK,
+			Login: client.AccountLoginLoggedIn, QuotaKnown: true, UpdatedAt: testAccUpdatedTime,
+			Windows: []client.QuotaWindow{
+				{Name: "g1_b1", Utilization: 0.38, ResetsAt: testAccResetTime, Status: client.QuotaStatusAllowed, Group: "Gemini Models", Label: "7d"},
+			},
 		},
 	}
 	protoAccs = []*accountsv1.Account{
@@ -246,7 +249,10 @@ func seedAccountsFixtures() (want []client.Account, protoAccs []*accountsv1.Acco
 			},
 		},
 		{
-			Vendor: vendorsv1.Vendor_VENDOR_AGY, State: want[2].State, Login: want[2].Login, QuotaKnown: false,
+			Vendor: vendorsv1.Vendor_VENDOR_AGY, State: want[2].State, Login: want[2].Login, QuotaKnown: true, UpdatedAt: testAccUpdatedTime,
+			Windows: []*accountsv1.QuotaWindow{
+				{Name: "g1_b1", Utilization: 0.38, ResetsAt: testAccResetTime, Status: client.QuotaStatusAllowed, Group: "Gemini Models", Label: "7d"},
+			},
 		},
 	}
 	return want, protoAccs

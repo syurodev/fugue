@@ -37,6 +37,8 @@ function windowFromProto(w: QuotaWindow): QuotaWindowVM {
     utilization: Number.isFinite(w.utilization) ? w.utilization : 0,
     resetsAt: w.resetsAt,
     status: w.status,
+    group: w.group,
+    label: w.label,
   };
 }
 
@@ -63,6 +65,8 @@ export interface WireJsonQuotaWindow {
   readonly utilization?: number;
   readonly resets_at?: string;
   readonly status?: string;
+  readonly group?: string;
+  readonly label?: string;
 }
 
 export interface WireJsonAccount {
@@ -108,6 +112,8 @@ export function accountFromJson(raw: WireJsonAccount): AccountVM {
       utilization: typeof w.utilization === "number" && Number.isFinite(w.utilization) ? w.utilization : 0,
       resetsAt: w.resets_at ?? "",
       status: w.status ?? "",
+      group: w.group ?? "",
+      label: w.label ?? "",
     })),
     updatedAt: raw.updated_at ?? "",
     cli: raw.cli ?? "",

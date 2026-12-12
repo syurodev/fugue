@@ -166,7 +166,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 	}
 	adapter, adapters := buildVendorAdapters(deps)
 	accounts := vendor.NewAccounts(deps.Clock, []vendor.AccountVendor{
-		{Name: VendorClaude, DirectQuota: true}, {Name: VendorCodex, DirectQuota: true}, {Name: VendorAGY},
+		{Name: VendorClaude, DirectQuota: true}, {Name: VendorCodex, DirectQuota: true}, {Name: VendorAGY, DirectQuota: true},
 	})
 	tokens := newSessionTokens(deps.Random)
 	endSession := newSessionEndedHook(hp, tokens)
