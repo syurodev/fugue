@@ -21,6 +21,7 @@ import { HostBridge } from "./hostBridge";
 import { resolveHostBinaryPath } from "./hostExecutable";
 import { createDefaultHostLifecycle } from "./hostLifecycle";
 import { createLocalFileActionHandlers } from "./localFileActions";
+import { createHostPathResolver } from "./loginShellPath";
 import { createMemoryFilesHandlers } from "./memoryFiles";
 import { type HostlinkHandle, PortBroker } from "./portBroker";
 import { createMainWindow } from "./window";
@@ -33,12 +34,18 @@ const outDir = path.join(__dirname, "..");
 const rendererDir = path.join(outDir, "renderer");
 const dataDir = resolveDataDir();
 
+// macOS only: the login-shell PATH, resolved once. Started now so it runs while
+// the app boots; the host spawn awaits it (at most 3 s), window creation does not.
+const resolveHostPath = createHostPathResolver();
+void resolveHostPath();
+
 const lifecycle = createDefaultHostLifecycle({
   dataDir,
   isPackaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
   appPath: app.getAppPath(),
   resolveBinaryPath: resolveHostBinaryPath,
+  resolvePath: resolveHostPath,
 });
 
 let hostlink: Electron.UtilityProcess | null = null;

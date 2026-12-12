@@ -352,6 +352,31 @@ describe("HostLifecycle autostart and readiness wait (DA-07, DA-E08)", () => {
     });
   });
 
+  it("passes the resolved PATH to the host and keeps the allowlist", async () => {
+    let probes = 0;
+    let spawnEnv: unknown;
+    const { clock } = fakeClock();
+    const life = new HostLifecycle({
+      dataDir: "/tmp/data",
+      resolveHostBinary: () => "/app/fugue",
+      validateExecutable: async () => undefined,
+      openHostLog: async () => ({ fd: 10, logPath: "/tmp/data/logs/host-1.log", close: async () => undefined }),
+      probeHost: async () => {
+        probes++;
+        if (probes <= 1) throw new HostNotRunningError("starting");
+      },
+      spawnHost: (_cmd, _args, opts) => {
+        spawnEnv = opts.env;
+        return new FakeChild() as never;
+      },
+      env: { PATH: "/usr/bin:/bin", SECRET: "nope" },
+      resolvePath: async () => "/opt/homebrew/bin:/usr/bin:/bin",
+      clock,
+    });
+    await life.ensureHost();
+    expect(spawnEnv).toEqual({ PATH: "/opt/homebrew/bin:/usr/bin:/bin", SYNX_FUGUE_DATA_DIR: "/tmp/data" });
+  });
+
   it("deduplicates concurrent ensureHost calls onto one launch", async () => {
     let spawns = 0;
     let probes = 0;
