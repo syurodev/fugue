@@ -1,4 +1,4 @@
-# Linux .deb only. No signing and no auto-update yet (desktop-shell §1).
+# Linux .deb and macOS (Apple silicon) .dmg and .zip. No notarization and no auto-update yet (desktop-shell §1).
 appId: dev.fugue.desktop
 productName: Fugue
 directories:
@@ -20,6 +20,25 @@ deb:
   # with the sandbox left on (desktop-shell section 6, ES-E05).
   afterInstall: build/linux/postinst.sh
   depends: []
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  category: public.app-category.developer-tools
+  # Ad-hoc signing: there is no Developer ID yet. "-" makes electron-builder run
+  # `codesign --sign -` on every Mach-O file under Contents (the Resources/fugue
+  # host among them) and on the bundle, after the Electron Fuses are flipped. Apple
+  # silicon refuses to run unsigned code, and flipping a fuse invalidates the
+  # signature Electron ships with. A later Developer ID and notarization change
+  # sets this value (or CSC_NAME) and adds the secrets; nothing else here moves.
+  identity: "-"
+  # Hardened runtime is for notarization. With an ad-hoc signature it enforces
+  # library validation and the bundled Electron frameworks fail to load, so it is
+  # off until a Developer ID signs the app (with notarization it must be on).
+  hardenedRuntime: false
+  notarize: false
 # Electron Fuses, flipped at packaging time (ES-04). Cookie encryption and the
 # asar integrity check are on; the Node entry points an attacker could use to
 # run code in the app's name are off.

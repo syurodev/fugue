@@ -160,6 +160,29 @@ describe("validateExecutable (ES-05)", () => {
     await expect(validateExecutable("/shared/app/fugue", fakeTrust(stickyAncestor))).resolves.toBeUndefined();
   });
 
+  it("accepts the packaged app in /Applications (root:admin 0775) on macOS only, and not an admin-writable app directory", async () => {
+    const S = { staffGid: 20, adminGid: 80 };
+    const installed = {
+      "/": { uid: 0, gid: 0, mode: S_DIR | 0o755 },
+      "/Applications": { uid: 0, gid: S.adminGid, mode: S_DIR | 0o775 },
+      "/Applications/Fugue.app": { uid: UID, gid: S.adminGid, mode: S_DIR | 0o755 },
+      "/Applications/Fugue.app/Contents": { uid: UID, gid: S.adminGid, mode: S_DIR | 0o755 },
+      "/Applications/Fugue.app/Contents/Resources": { uid: UID, gid: S.adminGid, mode: S_DIR | 0o755 },
+      "/Applications/Fugue.app/Contents/Resources/fugue": { uid: UID, gid: S.adminGid, mode: S_REG | 0o755 },
+    };
+    const host = "/Applications/Fugue.app/Contents/Resources/fugue";
+    // macOS: the user's own group is staff, so no group is trusted (-1).
+    await expect(validateExecutable(host, fakeTrust(installed, { platform: "darwin", trustedGid: -1 }))).resolves.toBeUndefined();
+    // The same tree is refused on Linux: the exception is macOS and root:admin only.
+    await expect(validateExecutable(host, fakeTrust(installed, { platform: "linux", trustedGid: -1 }))).rejects.toBeInstanceOf(UnsafeExecutableError);
+    // A user-owned admin-group ancestor stays refused.
+    const userOwned = { ...installed, "/Applications": { uid: UID, gid: S.adminGid, mode: S_DIR | 0o775 } };
+    await expect(validateExecutable(host, fakeTrust(userOwned, { platform: "darwin", trustedGid: -1 }))).rejects.toBeInstanceOf(UnsafeExecutableError);
+    // The host's own directory is never excused, even root:admin.
+    const adminDir = { ...installed, "/Applications/Fugue.app/Contents/Resources": { uid: 0, gid: S.adminGid, mode: S_DIR | 0o775 } };
+    await expect(validateExecutable(host, fakeTrust(adminDir, { platform: "darwin", trustedGid: -1 }))).rejects.toBeInstanceOf(WritableExecutableError);
+  });
+
   it("fails closed on unsupported platforms", async () => {
     await expect(validateExecutable("/app/fugue", fakeTrust(baseTree, { platform: "win32" }))).rejects.toBeInstanceOf(UnsafeExecutableError);
   });
