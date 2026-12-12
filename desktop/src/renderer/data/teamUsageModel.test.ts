@@ -64,6 +64,7 @@ const account = (extra: Partial<AccountVM> = {}): AccountVM => ({
   checkedAt: "",
   checkFailed: false,
   checkOutcome: "ok",
+  extraAccountsIgnored: "",
   ...extra,
 });
 

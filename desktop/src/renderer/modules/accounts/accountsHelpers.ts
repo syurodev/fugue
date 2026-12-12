@@ -12,6 +12,7 @@ import {
   ACCOUNT_STATE_PAUSED,
   type AccountVM,
   CHECK_OUTCOME_TIMED_OUT,
+  EXTRA_ACCOUNTS_UNSUPPORTED,
   isLoginActive,
   LOGIN_STATE_CANCELLED,
   LOGIN_STATE_FAILED,
@@ -279,6 +280,13 @@ export function emptyQuotaMessage(account: AccountVM): string {
   // an empty list is not "no usage yet", it is an account with no quota to show.
   if (account.vendor === "agy") return "No quota reported for this account.";
   return "No usage yet — appears after the first session";
+}
+
+/** Why extra accounts configured for this vendor are not used, or empty when none were ignored. */
+export function extraAccountsNote(account: AccountVM): string {
+  if (account.extraAccountsIgnored !== EXTRA_ACCOUNTS_UNSUPPORTED) return "";
+  const name = vendorDisplayName(account.vendor);
+  return `${name} keeps one sign-in for this machine, so Fugue uses the account ${name} is signed in to and ignores extra accounts in your config.`;
 }
 
 export function vendorAcceptsCode(vendor: string): boolean {

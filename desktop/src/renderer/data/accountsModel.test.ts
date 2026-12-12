@@ -50,6 +50,7 @@ function makeAccount(overrides: Partial<AccountVM> = {}): AccountVM {
     checkedAt: "2026-12-02T10:00:00Z",
     checkFailed: false,
     checkOutcome: "ok",
+    extraAccountsIgnored: "",
     ...overrides,
   };
 }

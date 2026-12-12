@@ -24,7 +24,7 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale" | "agy-quota" | "agy-no-quota";
+type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale" | "agy-quota" | "agy-no-quota" | "agy-single-account";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -41,7 +41,8 @@ function parseSceneParam(): AccountsScene {
     param === "login-failed" ||
     param === "stale" ||
     param === "agy-quota" ||
-    param === "agy-no-quota"
+    param === "agy-no-quota" ||
+    param === "agy-single-account"
   ) {
     return param;
   }
@@ -80,6 +81,7 @@ function accountToWireJson(a: Account) {
     checked_at: a.checkedAt,
     check_failed: a.checkFailed,
     check_outcome: a.checkOutcome,
+    extra_accounts_ignored: a.extraAccountsIgnored,
   };
 }
 
@@ -336,6 +338,35 @@ function buildSceneData(
             quotaKnown: true,
             quotaGate: 0.85,
             windows: [],
+          }),
+        ],
+        logins: [],
+      };
+
+    case "agy-single-account":
+      // Extra agy accounts are configured and ignored, beside a Claude card that is not affected.
+      return {
+        accounts: [
+          create(AccountSchema, {
+            vendor: Vendor.CLAUDE,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [create(QuotaWindowSchema, { name: "five_hour", utilization: 0.42, resetsAt: resets2h15m, status: "allowed" })],
+          }),
+          create(AccountSchema, {
+            vendor: Vendor.AGY,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [],
+            extraAccountsIgnored: "single_account_vendor",
           }),
         ],
         logins: [],
