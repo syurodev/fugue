@@ -140,7 +140,7 @@ func (n *Normalizer) normalizeCommandsChanged(line []byte, env *envelope) Observ
 	if n.init == nil {
 		n.init = &Init{}
 	}
-	n.init.SlashCommands = hideTerminalCommands(list, w.TerminalSlashCommands)
+	n.init.SlashCommands = n.describeCommands(list, w.TerminalSlashCommands)
 	return Observation{}
 }
 

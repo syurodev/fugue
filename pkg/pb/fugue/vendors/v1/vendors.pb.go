@@ -1961,9 +1961,14 @@ func (x *ListCommandsRequest) GetSessionId() string {
 	return ""
 }
 
+// VendorCommand is one slash command of the vendor's own list. description is
+// untrusted vendor text (or a sentence Fugue wrote for Codex): one line, at
+// most 200 runes, empty when the vendor gives none. Clients render it as plain
+// text only.
 type VendorCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2001,6 +2006,13 @@ func (*VendorCommand) Descriptor() ([]byte, []int) {
 func (x *VendorCommand) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *VendorCommand) GetDescription() string {
+	if x != nil {
+		return x.Description
 	}
 	return ""
 }
@@ -3704,9 +3716,10 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\bsequence\x18\x02 \x01(\x04R\bsequence\"4\n" +
 	"\x13ListCommandsRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"#\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"E\n" +
 	"\rVendorCommand\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"V\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"V\n" +
 	"\fFugueCommand\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tavailable\x18\x02 \x01(\bR\tavailable\x12\x14\n" +

@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 const (
@@ -48,9 +50,10 @@ func IsTerminalSlashCommand(name string) bool {
 // hideTerminalCommands filters terminal-only, `fugue:` (case-insensitive),
 // empty, oversized and whitespace, control, or format-character names from the
 // vendor's untrusted `available_commands_update` list, keeping vendor order and
-// at most maxSlashCommands names.
-func hideTerminalCommands(commands []AvailableCommand) []string {
-	out := make([]string, 0, min(len(commands), maxSlashCommands))
+// at most maxSlashCommands names. Each description is untrusted vendor text
+// and is cleaned by vendor.SanitizeDescription; the first entry of a name wins.
+func hideTerminalCommands(commands []AvailableCommand) []vendor.SlashCommand {
+	out := make([]vendor.SlashCommand, 0, min(len(commands), maxSlashCommands))
 	seen := make(map[string]bool, len(commands))
 	for _, cmd := range commands {
 		bare := strings.TrimPrefix(strings.TrimSpace(cmd.Name), "/")
@@ -62,7 +65,7 @@ func hideTerminalCommands(commands []AvailableCommand) []string {
 			continue
 		}
 		seen[bare] = true
-		out = append(out, bare)
+		out = append(out, vendor.SlashCommand{Name: bare, Description: vendor.SanitizeDescription(cmd.Description)})
 	}
 	return out
 }
@@ -93,13 +96,13 @@ func (n *Normalizer) normalizeAvailableCommands(wire *UpdateWire) Observation {
 
 // SlashCommands returns a copy of the latest non-terminal slash commands seen
 // on the session's `available_commands_update` notifications, in vendor order.
-func (n *Normalizer) SlashCommands() []string {
+func (n *Normalizer) SlashCommands() []vendor.SlashCommand {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return slices.Clone(n.slashCommands)
 }
 
 // SlashCommands returns the normalizer's latest vendor-order command list.
-func (s *Session) SlashCommands() []string {
+func (s *Session) SlashCommands() []vendor.SlashCommand {
 	return s.normalizer.SlashCommands()
 }

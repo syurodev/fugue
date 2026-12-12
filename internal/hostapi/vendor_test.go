@@ -239,6 +239,13 @@ func assertListedVendorCommands(t *testing.T, group *vendorsv1.CommandGroup) {
 	if group.Name != "vendor" || len(group.VendorCommands) != 2 || group.VendorCommands[0].Name != "clear" || group.VendorCommands[1].Name != "compact" {
 		t.Fatalf("vendor group = %+v; terminal commands should be hidden in vendor order", group)
 	}
+	// The description is mapped onto the view, already cleaned to one line.
+	if got := group.VendorCommands[0].Description; got != "Start over with empty context" {
+		t.Fatalf("clear description = %q, want the cleaned vendor text", got)
+	}
+	if got := group.VendorCommands[1].Description; got != "Free up context" {
+		t.Fatalf("compact description = %q", got)
+	}
 }
 
 func assertListedFugueCommands(t *testing.T, group *vendorsv1.CommandGroup) {

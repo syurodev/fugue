@@ -12,6 +12,8 @@ export interface CommandItem {
   readonly group: CommandGroupId;
   /** The name without its slash. */
   readonly name: string;
+  /** The vendor's one-line text about the command, plain text; empty for none (the `fugue:` group has none). */
+  readonly description: string;
   readonly disabled: boolean;
   /** Why a disabled row cannot be picked; empty for an enabled row. */
   readonly reason: string;
@@ -126,17 +128,18 @@ export function buildMenu(commands: SessionCommandsVM | undefined, query: string
 }
 
 function buildGroups(commands: SessionCommandsVM, query: string, { draft, midPrompt = false }: MenuOptions): CommandMenuGroup[] {
-  const vendor: CommandItem[] = rankNames(commands.vendor, (name) => name, query).map((name) => ({
-    key: `vendor:${name}`,
+  const vendor: CommandItem[] = rankNames(commands.vendor, (c) => c.name, query).map((c) => ({
+    key: `vendor:${c.name}`,
     group: "vendor",
-    name,
+    name: c.name,
+    description: c.description,
     disabled: false,
     reason: "",
   }));
   const fugue: CommandItem[] = rankNames(commands.fugue, (c) => c.name, query).map((c) => {
     const disabled = draft || midPrompt || !c.available;
     const reason = draft ? REASON_DRAFT : midPrompt ? REASON_MID_PROMPT : REASON_NOT_READY;
-    return { key: `fugue:${c.name}`, group: "fugue", name: c.name, disabled, reason: disabled ? reason : "" };
+    return { key: `fugue:${c.name}`, group: "fugue", name: c.name, description: "", disabled, reason: disabled ? reason : "" };
   });
   const groups: CommandMenuGroup[] = [
     { id: "vendor", label: GROUP_LABELS.vendor, items: vendor },

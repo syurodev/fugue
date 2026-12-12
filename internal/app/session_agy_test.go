@@ -706,18 +706,28 @@ func TestAgySlashListHidesTerminalCommands(t *testing.T) {
 		"swarm",
 	}
 	var got []string
+	var swarm string
 	var rev uint64
 	awaitActor(t, func() bool {
 		groups, r, err := f.svc.Commands(t.Context(), testAppPrincipal, f.session.ID)
 		if err != nil || len(groups) == 0 || len(groups[0].VendorCommands) == 0 {
 			return false
 		}
-		got = groups[0].VendorCommands
+		got = got[:0]
+		for _, c := range groups[0].VendorCommands {
+			got = append(got, c.Name)
+			if c.Name == "swarm" {
+				swarm = c.Description
+			}
+		}
 		rev = r
 		return true
 	})
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("Commands() (-want +got):\n%s", diff)
+	}
+	if swarm != "(Preview & Quota Heavy) Run a swarm: many agents" {
+		t.Fatalf("swarm description = %q, want the vendor text through Commands()", swarm)
 	}
 	if slices.Contains(got, "compact") {
 		t.Fatalf("terminal-only command 'compact' must be hidden from Commands(): %v", got)

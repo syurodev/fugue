@@ -197,3 +197,21 @@ was not recorded: its test rewrites the status of the stopped run.
 Scrubbing: tool-use ids, task ids, run ids and UUIDs become stable placeholders
 (`toolu_fixtureNN`, `agentfixtureNN`, `runfixtureNN`, `uuid-NNNN`), and the output file paths
 under the scratch directory become `/scratch/output/...`. Everything else stays as recorded.
+
+## Slash command descriptions (FUG-173)
+
+`commands-2.1.346-initialize.jsonl` holds two frames in the order the CLI sends them: the
+`control_response` to the adapter's initialize request, then `system/init`. It is not a
+replay fixture (no turn), so its name does not start with `claude-`.
+
+The `commands` list in the answer is measured on the real `claude` 2.1.346 (2026-12-12,
+`-p --input-format stream-json --output-format stream-json --verbose --setting-sources project
+--strict-mcp-config`, one initialize request, no user message): objects with `name`,
+`description`, `argumentHint` and, on built-ins, `menuDescription`, `builtin`, `aliases`. The
+real answer lists 57 commands and the longest `description` runs to 1436 characters, which is
+why the host cuts the text. The file keeps four built-ins verbatim (`compact`, `clear`,
+`code-review`, `doctor`), and two hand-written entries marked by their names: `example-plugin:review`
+(a long description and no `menuDescription`) and `color` (listed as terminal-only). The
+`system/init` line is hand-written at version 2.1.346 and lists one name (`no-description`)
+that the answer does not describe. The `models` list and every account, plugin and pid field
+are replaced by the minimal placeholder shape.

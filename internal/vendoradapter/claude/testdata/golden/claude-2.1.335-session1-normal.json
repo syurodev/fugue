@@ -129,11 +129,26 @@
     "Model": "claude-opus-5-5",
     "PermissionMode": "default",
     "SlashCommands": [
-     "example-plugin:review",
-     "example-skill",
-     "clear",
-     "compact",
-     "context"
+     {
+      "Name": "example-plugin:review",
+      "Description": ""
+     },
+     {
+      "Name": "example-skill",
+      "Description": ""
+     },
+     {
+      "Name": "clear",
+      "Description": ""
+     },
+     {
+      "Name": "compact",
+      "Description": ""
+     },
+     {
+      "Name": "context",
+      "Description": ""
+     }
     ]
    }
   },

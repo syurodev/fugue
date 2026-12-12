@@ -131,7 +131,7 @@ func (s *Session) Observations() <-chan Observation {
 }
 
 // SlashCommands returns the normalizer's latest vendor-order command list.
-func (s *Session) SlashCommands() []string { return s.normalizer.SlashCommands() }
+func (s *Session) SlashCommands() []vendor.SlashCommand { return s.normalizer.SlashCommands() }
 
 // PID returns the operating system process ID of the supervised CLI.
 func (s *Session) PID() int {

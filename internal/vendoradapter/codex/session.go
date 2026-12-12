@@ -78,8 +78,8 @@ func (s *Session) Observations() <-chan Observation {
 }
 
 // SlashCommands returns the session's supported slash commands.
-func (s *Session) SlashCommands() []string {
-	return SlashCommandNames()
+func (s *Session) SlashCommands() []vendor.SlashCommand {
+	return SlashCommandList()
 }
 
 // PID returns the OS process ID of the supervised CLI.

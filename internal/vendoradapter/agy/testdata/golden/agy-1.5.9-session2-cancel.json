@@ -45,18 +45,54 @@
     "Model": "gemini-4-argon-medium",
     "PermissionMode": "default",
     "SlashCommands": [
-     "goal",
-     "schedule",
-     "browser",
-     "plan",
-     "grill-me",
-     "teamwork",
-     "learn",
-     "boost",
-     "agy-customizations",
-     "antigravity-guide",
-     "run-workflow",
-     "swarm"
+     {
+      "Name": "goal",
+      "Description": "Run until the specified goal is completely finished."
+     },
+     {
+      "Name": "schedule",
+      "Description": "Run an instruction on a recurring schedule or as a one-time timer."
+     },
+     {
+      "Name": "browser",
+      "Description": "Invoke a browser agent for web tasks."
+     },
+     {
+      "Name": "plan",
+      "Description": "Plan carefully before executing a task."
+     },
+     {
+      "Name": "grill-me",
+      "Description": "Interview me to align on a plan."
+     },
+     {
+      "Name": "teamwork",
+      "Description": "Invoke a team of agents to autonomously tackle large projects."
+     },
+     {
+      "Name": "learn",
+      "Description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+     },
+     {
+      "Name": "boost",
+      "Description": "Invoke the Boost multi-agent orchestrator for complex tasks."
+     },
+     {
+      "Name": "agy-customizations",
+      "Description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills,…"
+     },
+     {
+      "Name": "antigravity-guide",
+      "Description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindin…"
+     },
+     {
+      "Name": "run-workflow",
+      "Description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits in…"
+     },
+     {
+      "Name": "swarm",
+      "Description": "(Preview \u0026 Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces t…"
+     }
     ]
    }
   },
@@ -69,18 +105,54 @@
     "Model": "gemini-4-argon-medium",
     "PermissionMode": "default",
     "SlashCommands": [
-     "goal",
-     "schedule",
-     "browser",
-     "plan",
-     "grill-me",
-     "teamwork",
-     "learn",
-     "boost",
-     "agy-customizations",
-     "antigravity-guide",
-     "run-workflow",
-     "swarm"
+     {
+      "Name": "goal",
+      "Description": "Run until the specified goal is completely finished."
+     },
+     {
+      "Name": "schedule",
+      "Description": "Run an instruction on a recurring schedule or as a one-time timer."
+     },
+     {
+      "Name": "browser",
+      "Description": "Invoke a browser agent for web tasks."
+     },
+     {
+      "Name": "plan",
+      "Description": "Plan carefully before executing a task."
+     },
+     {
+      "Name": "grill-me",
+      "Description": "Interview me to align on a plan."
+     },
+     {
+      "Name": "teamwork",
+      "Description": "Invoke a team of agents to autonomously tackle large projects."
+     },
+     {
+      "Name": "learn",
+      "Description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+     },
+     {
+      "Name": "boost",
+      "Description": "Invoke the Boost multi-agent orchestrator for complex tasks."
+     },
+     {
+      "Name": "agy-customizations",
+      "Description": "Comprehensive guide and reference for the Antigravity Customization System. Use to explain how customizations work, their loading priority, discovery mechanisms, and to guide the creation of skills,…"
+     },
+     {
+      "Name": "antigravity-guide",
+      "Description": "Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity (AGY), including the Antigravity CLI (agy), Antigravity 2.0, Antigravity IDE, Python SDK, slash commands, keybindin…"
+     },
+     {
+      "Name": "run-workflow",
+      "Description": "How to write and run a dynamic workflow script with the `run_workflow` tool: a Python script that orchestrates many agents with `agent`, `parallel`, `pipeline`, and `phase`. Use when a task splits in…"
+     },
+     {
+      "Name": "swarm",
+      "Description": "(Preview \u0026 Quota Heavy) Run a swarm: several agents working in parallel on one task, each in its own conversation, collaborating through a shared message board. Use when the work splits into pieces t…"
+     }
     ]
    }
   },

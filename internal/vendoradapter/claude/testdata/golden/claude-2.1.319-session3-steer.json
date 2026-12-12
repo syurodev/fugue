@@ -120,10 +120,22 @@
     "Model": "claude-sonnet-5-5",
     "PermissionMode": "default",
     "SlashCommands": [
-     "example-plugin:review",
-     "example-skill",
-     "clear",
-     "compact"
+     {
+      "Name": "example-plugin:review",
+      "Description": ""
+     },
+     {
+      "Name": "example-skill",
+      "Description": ""
+     },
+     {
+      "Name": "clear",
+      "Description": ""
+     },
+     {
+      "Name": "compact",
+      "Description": ""
+     }
     ]
    }
   },

@@ -178,7 +178,11 @@ for (const mode of ["light", "dark"] as const) {
         ["vendors", "commands-seen", "claude", "ws1", "desktop"],
         {
           revision: 7,
-          vendor: ["compact", "review", "swarm"],
+          vendor: [
+            { name: "compact", description: "Free up context" },
+            { name: "review", description: "" },
+            { name: "swarm", description: "" },
+          ],
           fugue: [{ name: "fugue:account", available: true }],
         },
       ),

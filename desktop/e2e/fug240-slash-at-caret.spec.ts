@@ -148,7 +148,11 @@ for (const mode of ["light", "dark"] as const) {
         globalThis as unknown as { __fuguePreview: { host: { data: { queryClient: { setQueryData(key: readonly unknown[], data: unknown): void } } } } }
       ).__fuguePreview.host.data.queryClient.setQueryData(["vendors", "commands-seen", "claude", "ws1", "desktop"], {
         revision: 7,
-        vendor: ["compact", "review", "swarm"],
+        vendor: [
+          { name: "compact", description: "Free up context" },
+          { name: "review", description: "" },
+          { name: "swarm", description: "" },
+        ],
         fugue: [{ name: "fugue:account", available: true }],
       }),
     );

@@ -227,8 +227,8 @@ func (h *vendorHandler) ListCommands(ctx context.Context, req *connect.Request[v
 	response := &vendorsv1.ListCommandsResponse{CommandsRevision: revision}
 	for i := range groups {
 		group := &vendorsv1.CommandGroup{Name: groups[i].Name}
-		for _, name := range groups[i].VendorCommands {
-			group.VendorCommands = append(group.VendorCommands, &vendorsv1.VendorCommand{Name: name})
+		for _, command := range groups[i].VendorCommands {
+			group.VendorCommands = append(group.VendorCommands, &vendorsv1.VendorCommand{Name: command.Name, Description: command.Description})
 		}
 		for _, command := range groups[i].FugueCommands {
 			group.FugueCommands = append(group.FugueCommands, &vendorsv1.FugueCommand{

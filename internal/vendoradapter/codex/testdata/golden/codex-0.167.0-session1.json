@@ -84,8 +84,14 @@
     "Model": "gpt-6-luna",
     "PermissionMode": "on-request",
     "SlashCommands": [
-     "/compact",
-     "/review"
+     {
+      "Name": "/compact",
+      "Description": "Summarize earlier turns to free up the context window"
+     },
+     {
+      "Name": "/review",
+      "Description": "Review changes — uncommitted, `base \u003cbranch\u003e`, `commit \u003csha\u003e`, or instructions"
+     }
     ]
    }
   },

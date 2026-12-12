@@ -276,8 +276,13 @@ message ListSessionsResponse {
 message ListCommandsRequest {
   string session_id = 1;
 }
+// VendorCommand is one slash command of the vendor's own list. description is
+// untrusted vendor text (or a sentence Fugue wrote for Codex): one line, at
+// most 200 runes, empty when the vendor gives none. Clients render it as plain
+// text only.
 message VendorCommand {
   string name = 1;
+  string description = 2;
 }
 message FugueCommand {
   string name = 1;

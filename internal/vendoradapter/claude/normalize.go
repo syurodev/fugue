@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -138,6 +139,9 @@ type Normalizer struct {
 	// the session routes it to the waiter of its request id (FUG-187); the
 	// entries live for the moment between decode and route.
 	controlData map[string]controlPayload
+	// commandDescriptions maps a command name to its cleaned description, from
+	// the initialize answer; it can arrive before or after system/init.
+	commandDescriptions map[string]string
 	// subagentEvents counts the nested events each live Task subagent has
 	// produced (FUG-188); the tally rides the observation and clears with the
 	// turn, it is never stored.
@@ -271,13 +275,13 @@ func (n *Normalizer) currentTurnID() string {
 
 // SlashCommands returns the latest vendor slash command list, terminal-only
 // commands hidden, vendor order kept (vendor-runtime §9).
-func (n *Normalizer) SlashCommands() []string {
+func (n *Normalizer) SlashCommands() []vendor.SlashCommand {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.init == nil {
 		return nil
 	}
-	return n.init.SlashCommands
+	return slices.Clone(n.init.SlashCommands)
 }
 
 // Normalize maps one stream-json line. A line that is not JSON at all is a

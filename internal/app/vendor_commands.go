@@ -6,12 +6,13 @@ import (
 	"unicode"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 // VendorCommandGroup is one command menu group, kept separate from transcript metadata.
 type VendorCommandGroup struct {
 	Name           string
-	VendorCommands []string
+	VendorCommands []vendor.SlashCommand
 	FugueCommands  []FugueCommand
 }
 
