@@ -7,7 +7,8 @@ import { buildTree, stateBadge, type TreeNode } from "./teamTreeModel";
 import type { TaskNodeVM } from "./teamTypes";
 
 export const GRAPH_NODE_WIDTH = 208;
-export const GRAPH_NODE_HEIGHT = 60;
+/** The height of an agent card: the name row, the role row and the usage row. */
+export const GRAPH_NODE_HEIGHT = 76;
 const GAP_X = 28;
 const GAP_Y = 40;
 

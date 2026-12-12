@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { createRouterTransport } from "@connectrpc/connect";
 import { useEffect, useMemo } from "react";
+import { AccountSchema, AccountService, ListAccountsResponseSchema, QuotaWindowSchema } from "../../gen/fugue/accounts/v1/accounts_pb";
 import { SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
 import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
@@ -62,7 +63,8 @@ type TeamScene =
   | "proposal-modes"
   | "board"
   | "followup"
-  | "controls";
+  | "controls"
+  | "usage";
 
 const TEAM = "team-fugue";
 const SESSION = "sess-claude-frame";
@@ -83,6 +85,13 @@ const call = (name: string, startedAgo: number, durationMs: number, status = "su
   create(ToolSpanSchema, { name, kind: "builtin", startedAt: ago(startedAgo), durationMs: BigInt(durationMs), status });
 const tools = (...entries: readonly (readonly [string, number])[]) => entries.map(([name, calls]) => create(ToolUsageSchema, { name, kind: "builtin", calls }));
 
+declare global {
+  interface Window {
+    /** The usage scene's fake host: `bump()` adds usage to one agent and sends the `usage.updated` signal, as the host does. */
+    __teamPreviewUsage?: { readonly bump: () => void };
+  }
+}
+
 const params = () => new URLSearchParams(window.location.search);
 const sceneParam = (): TeamScene => {
   const scene = params().get("scene");
@@ -90,6 +99,7 @@ const sceneParam = (): TeamScene => {
     scene === "board" ||
     scene === "followup" ||
     scene === "controls" ||
+    scene === "usage" ||
     scene === "proposal-workitems" ||
     scene === "proposal-repos" ||
     scene === "proposal-repo-picker" ||
@@ -381,6 +391,57 @@ function boardView() {
     totalUsage: usage(189100, 24500, 53700, 111),
   });
 }
+
+/**
+ * FUG-29: the board with a team budget it is nearing (4 of 5 agents, 12 of 15 minutes), per-agent usage, a claude account near the quota gate
+ * and a codex account past it. The codex agent is the one that shows the over-the-limit tint on its card.
+ */
+function usageView() {
+  const view = boardView();
+  view.budget = create(TeamBudgetSchema, { maxAgents: 5, maxDurationSeconds: 900n });
+  const tests = view.tasks.find((t) => t.taskId === `${TEAM}.tests`);
+  if (tests) tests.vendor = "codex";
+  return view;
+}
+
+const PREVIEW_ACCOUNTS = [
+  create(AccountSchema, {
+    vendor: Vendor.CLAUDE,
+    state: "ok",
+    login: "logged_in",
+    cli: "installed",
+    quotaKnown: true,
+    quotaGate: 0.85,
+    windows: [create(QuotaWindowSchema, { name: "five_hour", utilization: 0.72, status: "allowed_warning" })],
+  }),
+  create(AccountSchema, {
+    vendor: Vendor.CODEX,
+    state: "ok",
+    login: "logged_in",
+    cli: "installed",
+    quotaKnown: true,
+    quotaGate: 0.85,
+    windows: [create(QuotaWindowSchema, { name: "five_hour", utilization: 0.91, status: "allowed_warning" })],
+  }),
+];
+
+const VENDOR_WIRE: Readonly<Record<number, string>> = { [Vendor.CLAUDE]: "claude", [Vendor.CODEX]: "codex" };
+
+/** The `quota` topic's snapshot, which is where the board reads the account quota (the team read model carries none). */
+const quotaSnapshot = (scene: TeamScene) =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      accounts: (scene === "usage" ? PREVIEW_ACCOUNTS : []).map((a) => ({
+        vendor: VENDOR_WIRE[a.vendor] ?? "",
+        state: a.state,
+        login: a.login,
+        quota_known: a.quotaKnown,
+        quota_gate: a.quotaGate,
+        windows: a.windows.map((w) => ({ name: w.name, utilization: w.utilization, resets_at: w.resetsAt, status: w.status })),
+        cli: a.cli,
+      })),
+    }),
+  );
 
 /** Done work with two follow-ups under it: one resumed the same agent, one started a new agent. */
 function followUpView() {
@@ -744,9 +805,20 @@ export function TeamPreview() {
                         ? proposedModesView()
                         : scene === "followup"
                           ? followUpView()
-                          : scene === "controls"
-                            ? controlsView()
-                            : boardView();
+                          : scene === "usage"
+                            ? usageView()
+                            : scene === "controls"
+                              ? controlsView()
+                              : boardView();
+    const usageWaiters: Array<() => void> = [];
+    window.__teamPreviewUsage = {
+      bump: () => {
+        const target = view.tasks.find((t) => t.taskId === `${TEAM}.backend`);
+        if (target?.usage)
+          target.usage = usage(Number(target.usage.inputTokens) + 9000, Number(target.usage.outputTokens) + 1200, 18400, Number(target.usage.costMinor) + 11);
+        for (const wake of usageWaiters.splice(0)) wake();
+      },
+    };
     const lines = isProposal ? [] : boardLines();
     const requests = isProposal ? [PROPOSAL_REQUEST] : [];
     const transport = createRouterTransport(({ service }) => {
@@ -770,31 +842,42 @@ export function TeamPreview() {
                     })),
                   }),
                 )
-              : req.topic === "interaction"
-                ? new TextEncoder().encode(
-                    JSON.stringify(
-                      requests.map((r) => ({
-                        request_id: r.requestId,
-                        incarnation: r.incarnation,
-                        session_id: r.sessionId,
-                        tool: r.tool,
-                        kind: r.kind,
-                        risk: r.risk,
-                        env_tag: r.envTag,
-                        summary: r.summary,
-                        body: r.body,
-                        offered_outcomes: r.offeredOutcomes,
-                        // Only this scene offers the decisions, so the other scenes keep their disabled buttons and goldens.
-                        ...(scene === "proposal-repo-picker" ? { questions: [DECISION_QUESTION] } : {}),
-                      })),
-                    ),
-                  )
-                : new Uint8Array();
+              : req.topic === "quota"
+                ? quotaSnapshot(scene)
+                : req.topic === "interaction"
+                  ? new TextEncoder().encode(
+                      JSON.stringify(
+                        requests.map((r) => ({
+                          request_id: r.requestId,
+                          incarnation: r.incarnation,
+                          session_id: r.sessionId,
+                          tool: r.tool,
+                          kind: r.kind,
+                          risk: r.risk,
+                          env_tag: r.envTag,
+                          summary: r.summary,
+                          body: r.body,
+                          offered_outcomes: r.offeredOutcomes,
+                          // Only this scene offers the decisions, so the other scenes keep their disabled buttons and goldens.
+                          ...(scene === "proposal-repo-picker" ? { questions: [DECISION_QUESTION] } : {}),
+                        })),
+                      ),
+                    )
+                  : new Uint8Array();
           yield create(SubscribeResponseSchema, { kind: { case: "snapshot", value: { sequence: 1n, incarnationId: "inc-preview", state } } });
-          await new Promise<void>((resolve) => {
-            if (ctx.signal.aborted) resolve();
-            else ctx.signal.addEventListener("abort", () => resolve(), { once: true });
-          });
+          let sequence = 2n;
+          while (!ctx.signal.aborted) {
+            await new Promise<void>((resolve) => {
+              if (req.topic === `team:${TEAM}`) usageWaiters.push(resolve);
+              if (ctx.signal.aborted) resolve();
+              else ctx.signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+            if (ctx.signal.aborted) break;
+            yield create(SubscribeResponseSchema, {
+              kind: { case: "event", value: { sequence, type: "usage.updated", payload: new TextEncoder().encode("{}") } },
+            });
+            sequence += 1n;
+          }
         },
       });
       service(TaskService, {
@@ -837,6 +920,7 @@ export function TeamPreview() {
           return create(RestartTaskResponseSchema, { task: fresh });
         },
       });
+      service(AccountService, { listAccounts: () => create(ListAccountsResponseSchema, { accounts: scene === "usage" ? PREVIEW_ACCOUNTS : [] }) });
       service(InteractionService, {
         listPending: () =>
           create(ListPendingResponseSchema, {

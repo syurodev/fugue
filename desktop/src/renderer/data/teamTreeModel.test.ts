@@ -172,6 +172,19 @@ describe("revision reuse (DA-E07: 12 agents, unchanged cards stay)", () => {
     }
     expect(reuseView(undefined, view(twelve)).tasks).toHaveLength(12);
   });
+
+  it("redraws only the card whose usage changed (FUG-29)", () => {
+    const usage = (inputTokens: number, costMinor: number) => ({ inputTokens, outputTokens: 0, cachedTokens: 0, costMinor, currency: "USD" });
+    const before = twelve.map((t, i) => (i === 5 ? { ...t, usage: usage(100, 3) } : t));
+    const prev = view(before);
+    const after = before.map((t, i) => (i === 5 ? { ...t, usage: usage(250, 7) } : { ...t }));
+    const next = reuseView(prev, view(after));
+    expect(next.tasks[5]).not.toBe(prev.tasks[5]);
+    expect(next.tasks[5]?.usage?.inputTokens).toBe(250);
+    expect(next.tasks.filter((t, i) => t === prev.tasks[i])).toHaveLength(11);
+    const base = node("z");
+    expect(revisionKey({ ...base, usage: null })).not.toBe(revisionKey({ ...base, usage: usage(0, 0) }));
+  });
 });
 
 describe("member rows", () => {

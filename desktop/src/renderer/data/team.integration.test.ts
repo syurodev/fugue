@@ -27,6 +27,7 @@ import {
 import { hostError } from "../../testing/fakeHost";
 import { until } from "../../testing/harness";
 import { editsOf, initialDraft, proposalAnswer, setModel, toggleRemoved } from "./proposalModel";
+import { queryKeys } from "./queryKeys";
 import { channelOf } from "./teamStore";
 import { TeamFailure, type TeamViewVM } from "./teamTypes";
 import { jsonBytes } from "./testing/dataFixtures";
@@ -212,6 +213,25 @@ describe("team channel over the fake host (DA-E13)", () => {
     await until(() => channelOf(layer.data.teams.store.getState(), "t1").lines.length === 1);
     await layer.data.teams.reloadChannel("t1");
     expect(channelOf(layer.data.teams.store.getState(), "t1").lines[0]?.content).toBe("now open");
+  });
+});
+
+describe("team usage signal over the fake host (FUG-29)", () => {
+  it("marks the team read stale on a usage signal, leaves the team list alone, and keeps the channel as it was", async () => {
+    const layer = await startDataLayer({}, (request) => (request.topic === teamTopic("t1") ? [topicSnapshot([wireLine(1)])] : []));
+    await layer.connected();
+    const client = layer.data.queryClient;
+    const release = layer.data.teams.watch("t1");
+    await until(() => channelOf(layer.data.teams.store.getState(), "t1").lines.length === 1);
+    await client.fetchQuery({ queryKey: queryKeys.team("t1"), queryFn: () => ({}) });
+    await client.fetchQuery({ queryKey: queryKeys.teams, queryFn: () => [] });
+    expect(client.getQueryState(queryKeys.team("t1"))?.isInvalidated).toBe(false);
+
+    layer.feeds.push(teamTopic("t1"), eventMessage(1, "usage.updated", jsonBytes({})));
+    await until(() => client.getQueryState(queryKeys.team("t1"))?.isInvalidated === true);
+    expect(client.getQueryState(queryKeys.teams)?.isInvalidated).toBe(false);
+    expect(channelOf(layer.data.teams.store.getState(), "t1").lines).toHaveLength(1);
+    release();
   });
 });
 

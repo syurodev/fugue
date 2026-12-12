@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TopicUpdate } from "../rpc/hostConnection";
 import { createLiveStore } from "./liveStore";
 import { deltaEvent, deltaSnapshot, itemEvent, jsonBytes, pendingObject, transcriptSnapshot } from "./testing/dataFixtures";
-import { routeTopicUpdate, transcriptDeltaTopic, transcriptTopic } from "./topicRouter";
+import { routeTopicUpdate, teamTopic, transcriptDeltaTopic, transcriptTopic } from "./topicRouter";
 
 function setup() {
   const store = createLiveStore();
@@ -194,5 +194,16 @@ describe("routeTopicUpdate", () => {
     route({ kind: "resync", topic: "vendor-sessions" });
     expect(hooks.vendorSessionsChanged).toHaveBeenCalledTimes(4);
     expect(hooks.vendorSessionActivity).not.toHaveBeenCalled();
+  });
+});
+
+describe("routeTopicUpdate for a team topic (FUG-29)", () => {
+  it("turns the host's usage signal into one usage change and ignores other event types", () => {
+    const { hooks, route } = setup();
+    route(event(teamTopic("t1"), 4, "usage.updated", jsonBytes({})));
+    route(event(teamTopic("t1"), 5, "something.else", jsonBytes({})));
+    expect(hooks.teamChannel).toHaveBeenCalledTimes(1);
+    expect(hooks.teamChannel).toHaveBeenCalledWith("t1", { kind: "usage" });
+    expect(hooks.decodeFailed).not.toHaveBeenCalled();
   });
 });

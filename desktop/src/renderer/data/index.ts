@@ -275,6 +275,7 @@ export {
 export * from "./teamMetrics";
 export * from "./teamTreeModel";
 export * from "./teamTypes";
+export * from "./teamUsageModel";
 export { checkWorkspaceName, patchConfigName } from "./tomlName";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";

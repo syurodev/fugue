@@ -138,6 +138,7 @@ func initTranscriptsAndSecrets(
 	}
 	secSvc.SetOnMutate(transcripts.RefreshRedactor)
 	transcripts.SetToolCallObserver(hp.toolCallObserver())
+	transcripts.SetUsageObserver(hp.usageObserver())
 	if hp.rt.interactions != nil {
 		hp.rt.interactions.SetSecretSupport(secSvc, transcripts)
 	}
@@ -306,6 +307,8 @@ func wireTeamServices(
 	topics.RegisterStoredTeams(ctx)
 	vs.SetTeamAppendedObserver(topics.Observe)
 	hp.rt.teamChannels = topics
+	hp.rt.teamUsage = newTeamUsagePulse(vs, hp.rt.hub, deps.Clock)
+	hp.rt.goTask("team.usage-pulse", hp.rt.teamUsage.run)
 	hp.rt.teamProposals.SetTeamChannels(topics)
 	hp.rt.tasksService = NewTasksService(vs, vendorTaskSessions{svc: &VendorService{sessions: sessions, store: vs}}, v, deps.Clock, deps.IDs)
 	hp.rt.tasksService.SetWorktreePruner(hp.rt.workspaces.domain, teamGit, deps.DataDir)

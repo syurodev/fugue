@@ -150,6 +150,11 @@ export function revisionKey(n: TaskNodeVM): string {
     n.followUpOf,
     n.followUpMode,
     n.followUpReason,
+    n.usage?.inputTokens,
+    n.usage?.outputTokens,
+    n.usage?.cachedTokens,
+    n.usage?.costMinor,
+    n.usage?.currency,
   ].join("\u0000");
 }
 

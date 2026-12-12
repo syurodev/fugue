@@ -144,6 +144,7 @@ type HostRuntime struct {
 	workitemsService *WorkitemsService
 	tasksService     *TasksService
 	teamChannels     *teamChannelTopics
+	teamUsage        *teamUsagePulse
 	vendors          *VendorService
 	accountsService  *AccountsService
 	vaultService     *VaultService
