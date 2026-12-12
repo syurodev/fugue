@@ -190,3 +190,50 @@ describe("subagent child items never leak into lead buildRows (FUG-254)", () => 
     expect(buildRows([childMsg, childThought, message()]).map((r) => r.type)).toEqual(["assistant"]);
   });
 });
+
+describe("compaction turns (FUG-270)", () => {
+  const notice = (code: string, turnId: string, text = "") =>
+    item({ id: `n${next()}`, kind: "notice", sequence: n, turnId, meta: { code, level: "info" }, view: { text } });
+  const hook = (turnId: string) =>
+    item({
+      id: `h${next()}`,
+      kind: "notice",
+      sequence: n,
+      turnId,
+      meta: { code: "hook", level: "info" },
+      view: { text: "{}\n", hook: { name: "SessionStart:compact", event: "SessionStart", outcome: "success", exitCode: 0, answered: true } },
+    });
+  const user = (turnId: string) => item({ id: `u${next()}`, kind: "user_message", sequence: n, turnId });
+
+  it("shows no Worked group for a turn that only compacts, and keeps its hooks as rows", () => {
+    n = 0;
+    const turn = [user("t2"), notice("compacted", "t2", "Context compacted (27459 tokens before)"), hook("t2"), hook("t2"), hook("t2")];
+    const rows = buildRows(turn);
+    expect(rows.map((r) => r.type)).toEqual(["user", "other", "other", "other", "other"]);
+  });
+
+  it("treats a still-running compaction (status notice) as a compaction turn too", () => {
+    n = 0;
+    const rows = buildRows([user("t2"), notice("status", "t2", "compacting"), hook("t2")]);
+    expect(rows.map((r) => r.type)).toEqual(["user", "other", "other"]);
+  });
+
+  it("keeps the Worked group of a compaction turn that also runs a tool", () => {
+    n = 0;
+    const rows = buildRows([user("t2"), notice("compacted", "t2"), hook("t2"), hook("t2"), bash("t2"), message()]);
+    expect(rows.map((r) => r.type)).toEqual(["user", "other", "work", "assistant"]);
+    expect(rows[2]).toMatchObject({ items: { length: 3 } });
+  });
+
+  it("still groups the startup hooks of a turn that does not compact", () => {
+    n = 0;
+    const rows = buildRows([user("t1"), hook("t1"), hook("t1"), message()]);
+    expect(rows.map((r) => r.type)).toEqual(["user", "work", "assistant"]);
+  });
+
+  it("does not let one turn's compaction ungroup the hooks of another", () => {
+    n = 0;
+    const rows = buildRows([user("t1"), notice("compacted", "t1"), user("t2"), hook("t2"), message()]);
+    expect(rows.map((r) => r.type)).toEqual(["user", "other", "user", "work", "assistant"]);
+  });
+});
