@@ -106,6 +106,7 @@ type WorkspaceBackend interface {
 	WriteWorkspaceFile(context.Context, *WriteWorkspaceFileCommand) (*WorkspaceFileStamp, error)
 	SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error)
 	FindWorkspaceFiles(ctx context.Context, principal, id, query string, limit int) (*WorkspaceFindView, error)
+	ReadTurnBaseline(ctx context.Context, principal, sessionID, workspaceID, rootName, path string) (*TurnBaselineView, error)
 }
 
 // WorkspaceService composes workspace domain operations with the ephemeral topic.

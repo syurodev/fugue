@@ -202,6 +202,7 @@ func (a *vendorSessionActor) recordTurnDiff(ctx context.Context, turnID string) 
 		} else {
 			metadata, content = turnDiffItemData(&changes)
 			scan = a.scanTurnAdditions(ctx, start, &changes)
+			a.captureTurnBaselines(ctx, turnID, start, &changes)
 		}
 	}
 	// The turn stays open for the other sessions until its end snapshot is done;
@@ -335,6 +336,7 @@ func (a *vendorSessionActor) releaseSessionSnapshots(ctx context.Context) {
 		return
 	}
 	a.manager.overlaps.endSession(a.info.ID)
+	a.manager.baselines.drop(a.info.ID)
 	_, err := capped(context.WithoutCancel(ctx), a.manager, "turn-snapshot-release-session-"+a.info.ID, func(taskCtx context.Context) (struct{}, error) {
 		return struct{}{}, port.ReleaseSession(taskCtx, a.info.ID, a.cwd)
 	})

@@ -275,6 +275,29 @@ message SetOpenFilesResponse {
   int32 watched = 1;
 }
 
+// ReadTurnBaseline reads the baseline of the File | Diff view (FUG-266, file editor §4.4): one
+// file as it was when the agent turn that last changed it started. The host keeps it from the
+// turn-start snapshot it takes for turn diffs, for the files that turn changed and for as long
+// as the session runs; it takes no snapshot of its own. App-only. `path` is relative to the named
+// root. `status` is "available" (`content` is the baseline in the editor's buffer form: LF line
+// endings, no BOM, no final newline; `file_existed` is false when the turn created the file and
+// the baseline is empty), "too_large" (the file was over 1 MiB at the start of the turn, so
+// no baseline is kept) or "none" (no turn of this session changed it, or the host no longer
+// holds it: the app falls back to the last version it saw). `turn_id` names the turn whose
+// start the baseline is.
+message ReadTurnBaselineRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  string root_name = 3;
+  string path = 4;
+}
+message ReadTurnBaselineResponse {
+  string status = 1;
+  string turn_id = 2;
+  string content = 3;
+  bool file_existed = 4;
+}
+
 // FindWorkspaceFiles ranks the files of every root of one workspace against `query` for Quick open
 // (FUG-267). App-only. `limit` 0 means 50 and the host never returns more than 200; a negative
 // `limit` or a `query` over 256 bytes is invalid_argument. The match is a case-insensitive fuzzy
@@ -318,4 +341,5 @@ service WorkspaceService {
   rpc WriteWorkspaceFile(WriteWorkspaceFileRequest) returns (WriteWorkspaceFileResponse);
   rpc SetOpenFiles(SetOpenFilesRequest) returns (SetOpenFilesResponse);
   rpc FindWorkspaceFiles(FindWorkspaceFilesRequest) returns (FindWorkspaceFilesResponse);
+  rpc ReadTurnBaseline(ReadTurnBaselineRequest) returns (ReadTurnBaselineResponse);
 }

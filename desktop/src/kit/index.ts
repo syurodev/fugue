@@ -14,6 +14,7 @@ export {
   CodeCompare,
   type CodeCompareHandle,
   type CodeCompareProps,
+  type CodeDiffProps,
   CodeEditor,
   type CodeEditorHandle,
   type CodeEditorProps,

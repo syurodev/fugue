@@ -27,6 +27,23 @@ export interface CodeEditorHandle {
   focus(): void;
   /** Moves the caret to a 1-based line and optional column and scrolls it into view. */
   goTo(line: number, column?: number): void;
+  /** Keeps every hunk of the diff: the baseline becomes the buffer. The buffer's text does not change. */
+  acceptAll(): void;
+  /** Puts the baseline's text back in every hunk of the diff, as one edit the user can undo. */
+  rejectAll(): void;
+}
+
+/** What the editor shows its text against: the diff of File | Diff (file editor §4.4). */
+export interface CodeDiffProps {
+  /** The text the buffer is compared with, in the buffer's form (LF line endings, no final newline). */
+  readonly baseline: string;
+  readonly layout: "unified" | "split";
+  /** Each hunk gets Accept and Reject, and Accept all and Reject all work. Off for a file that cannot be edited. */
+  readonly reviewable: boolean;
+  /** Changes when `baseline` is replaced by another one; the editor then starts the diff again from it. */
+  readonly revision: string;
+  /** Milliseconds the diff may take; past it a coarser diff is shown. */
+  readonly timeoutMs: number;
 }
 
 export interface CodeEditorProps {
@@ -47,6 +64,10 @@ export interface CodeEditorProps {
   readonly onSave?: () => void;
   /** The caret or the scroll position moved. Fires often: the owner coalesces. */
   readonly onViewChange?: () => void;
+  /** Shows the text against a baseline (unified, or side by side in a pair of editors). Absent: a plain editor. */
+  readonly diff?: CodeDiffProps | undefined;
+  /** How many hunks the diff has now; called when it changes and when the diff turns on or off. */
+  readonly onHunksChange?: (count: number) => void;
   readonly ref?: React.Ref<CodeEditorHandle>;
   readonly className?: string;
   readonly "aria-label"?: string;

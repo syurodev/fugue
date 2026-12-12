@@ -14,7 +14,6 @@ import {
   CodeBlockLine,
   CodeBlockShell,
   CodeBlockTitle,
-  DiffBlock,
   EmptyState,
   IconButton,
   Menu,
@@ -30,7 +29,9 @@ import {
 import { FILE_ACTION_LABELS, formatFileSize, type LocalFileVM, useLocalFile } from "../../data";
 import { grammarFor, useFileActions, useHighlight } from "../../markdown";
 import type { FileTab } from "../../slot";
+import { type DiffLayout, isUsable, PlainDiff, ReadOnlyDiff } from "./FileDiffPane";
 import { FileEditPane } from "./FileEditPane";
+import { bufferForm, diffGate } from "./fileDiffModel";
 import type { FileTabController } from "./fileEditController";
 import { inReference, lineWindow, moveWindow, readOnlyLabel, scrollTarget } from "./fileViewModel";
 
@@ -172,10 +173,14 @@ export function FileViewer({
   const file = read.data;
   const edit = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const diffLines = useMemo(() => (tab.diff ? parseUnifiedDiff(tab.diff) : []), [tab.diff]);
-  const hasDiff = diffLines.length > 0 && edit.phase !== "edit";
+  // File | Diff is offered when there is something to compare with: the host's start-of-turn copy, the last version this tab
+  // saw, or the diff of the agent's edit this tab was opened from.
+  const base = edit.diffBase;
+  const hasDiff = base.kind !== "none" || diffLines.length > 0;
   const [chosen, setChosen] = useState<{ readonly path: string; readonly view: "file" | "diff" }>({ path: tab.path, view: "file" });
-  const view = chosen.path === tab.path ? chosen.view : "file";
+  const view = chosen.path === tab.path && hasDiff ? chosen.view : "file";
   const setView = (next: "file" | "diff") => setChosen({ path: tab.path, view: next });
+  const [layout, setLayout] = useState<DiffLayout>("unified");
   const api = useFileActions(file, tab);
   const shown = file?.rootRelativePath || tab.path;
   const has = (action: (typeof api.actions)[number]) => api.actions.includes(action);
@@ -192,7 +197,8 @@ export function FileViewer({
   const lastContent = useRef<{ readonly path: string; readonly content: string | undefined }>({ path: tab.path, content: undefined });
   useEffect(() => {
     const last = lastContent.current;
-    if (last.path === tab.path && last.content !== undefined && shownContent !== undefined && shownContent !== last.content) controller.markViewUpdated();
+    if (last.path === tab.path && last.content !== undefined && shownContent !== undefined && shownContent !== last.content)
+      controller.markViewUpdated(bufferForm(last.content));
     lastContent.current = { path: tab.path, content: shownContent };
   }, [shownContent, controller, tab.path]);
   // The chip lasts while the tab is on screen.
@@ -203,6 +209,49 @@ export function FileViewer({
   const save = () => void controller.save();
   const overwrite = () => void controller.overwrite();
   const overwriting = edit.disk === "changed" && edit.keptMine;
+
+  // File | Diff. The diff is drawn by the buffer's own editor, so Diff on a file that can be edited turns the tab to the editor
+  // first; a file that cannot be edited gets the same diff read-only; a change over the cap gets the plain diff.
+  const name = baseName(shown);
+  const gate = diffGate(base, edit.phase === "edit" ? edit.diskText.length : file?.kind === "text" ? file.content.length : 0);
+  const canReview = editing.available && insideRoot && edit.readOnlyReason === "" && edit.loadFailure === "";
+  const needsEditor = view === "diff" && gate.kind === "ok" && canReview && edit.phase === "view";
+  useEffect(() => {
+    if (needsEditor) void controller.startEdit();
+  }, [needsEditor, controller]);
+  const editPane = (
+    <FileEditPane
+      key={tab.path}
+      controller={controller}
+      fileName={name}
+      onSave={save}
+      onOverwrite={overwrite}
+      onViewChange={editing.onViewChange}
+      diff={view === "diff" && isUsable(base) ? { base, layout, onLayout: setLayout } : undefined}
+    />
+  );
+  let content: ReactNode;
+  if (view === "diff" && gate.kind === "too_large") {
+    content = <PlainDiff key={tab.path} why={gate.reason} filePath={shown} lines={diffLines} />;
+  } else if (view === "diff" && gate.kind === "none") {
+    content = <PlainDiff key={tab.path} filePath={shown} lines={diffLines} />;
+  } else if (view === "diff" && isUsable(base) && edit.phase !== "edit" && !canReview && file?.kind === "text") {
+    content = <ReadOnlyDiff key={tab.path} text={bufferForm(file.content)} base={base} fileName={name} />;
+  } else if (view === "diff" && isUsable(base) && edit.phase !== "edit") {
+    content = (
+      <div key={tab.path} className="flex flex-1 items-center justify-center p-6">
+        <Spinner size="md" label="Opening the diff" />
+      </div>
+    );
+  } else if (edit.phase === "edit") {
+    content = editPane;
+  } else {
+    content = (
+      <ScrollArea key={tab.path} orientation="both" className="min-h-0 min-w-0 flex-1">
+        <Body file={file} failure={read.failure} loading={read.isLoading} tab={tab} />
+      </ScrollArea>
+    );
+  }
 
   return (
     <div data-part="file-viewer" data-path={tab.path} data-phase={edit.phase} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -336,26 +385,7 @@ export function FileViewer({
             : "Could not open the file for editing. Try again in a moment."}
         </p>
       ) : null}
-      {edit.phase === "edit" ? (
-        <FileEditPane
-          key={tab.path}
-          controller={controller}
-          fileName={baseName(shown)}
-          onSave={save}
-          onOverwrite={overwrite}
-          onViewChange={editing.onViewChange}
-        />
-      ) : (
-        <ScrollArea key={tab.path} orientation="both" className="min-h-0 min-w-0 flex-1">
-          {view === "diff" && hasDiff ? (
-            <div data-part="file-diff" className="p-md">
-              <DiffBlock filePath={shown} lines={diffLines} />
-            </div>
-          ) : (
-            <Body file={file} failure={read.failure} loading={read.isLoading} tab={tab} />
-          )}
-        </ScrollArea>
-      )}
+      {content}
     </div>
   );
 }

@@ -1,12 +1,14 @@
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { MergeView } from "@codemirror/merge";
 import { closeSearchPanel, findNext, findPrevious, highlightSelectionMatches, openSearchPanel, search, searchPanelOpen } from "@codemirror/search";
-import { Compartment, EditorState, type Extension, Text, Transaction } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, StateEffect, Text, Transaction } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { cn } from "../cn";
 import { FindBar, GoToBar, goToLine } from "./bars";
+import { acceptAllSplit, acceptAllUnified, diffKey, hunkCount, rejectAllSplit, rejectAllUnified, splitControls, undoableAccept, unifiedDiff } from "./diffView";
 import { loadLanguage } from "./languages";
 import { minimalChange } from "./textDiff";
 import { editorTheme, highlightStyle } from "./theme";
@@ -17,6 +19,11 @@ import type { CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot } from "./ty
 const languageSlot = new Compartment();
 const readOnlySlot = new Compartment();
 const handlerSlot = new Compartment();
+const diffSlot = new Compartment();
+
+/** The width of the column of hunk controls between the two sides; it is outside both editors, so their theme does not reach it. */
+const revertColumn = new CSSStyleSheet();
+revertColumn.replaceSync(".cm-merge-revert { width: 4rem; }");
 
 const clamp = (n: number, max: number): number => Math.min(Math.max(Number.isFinite(n) ? n : 0, 0), max);
 
@@ -25,6 +32,8 @@ interface Handlers {
   onUserEdit: (() => void) | undefined;
   onSave: (() => void) | undefined;
   onViewChange: (() => void) | undefined;
+  /** The diff's hunk count may have changed: tell the owner if it did. */
+  reportHunks(): void;
   /** The bars above the editor need to draw again. */
   refresh(): void;
   openFind(replace: boolean): void;
@@ -53,6 +62,8 @@ function baseExtensions(preserveCr: boolean): Extension[] {
     languageSlot.of([]),
     readOnlySlot.of([]),
     handlerSlot.of([]),
+    undoableAccept,
+    diffSlot.of([]),
   ];
 }
 
@@ -103,6 +114,7 @@ function dynamicExtensions(handlers: () => Handlers, baselineRef: { current: Tex
     EditorView.domEventHandlers({ scroll: () => void handlers().onViewChange?.() }),
     EditorView.updateListener.of((update) => {
       if (update.selectionSet) handlers().onViewChange?.();
+      if (update.docChanged || update.transactions.some((tr) => tr.effects.length > 0)) handlers().reportHunks();
       const searching = searchPanelOpen(update.state);
       if (searching !== searchPanelOpen(update.startState) || (searching && (update.docChanged || update.selectionSet))) handlers().refresh();
       if (!update.docChanged) return;
@@ -118,6 +130,29 @@ function dynamicExtensions(handlers: () => Handlers, baselineRef: { current: Tex
   ];
 }
 
+interface Carried {
+  readonly text: string;
+  readonly caret: number;
+  readonly scrollTop: number;
+}
+
+/** The editor that holds the buffer: one `EditorView`, or the right-hand view of a side-by-side `MergeView`. */
+interface Mounted {
+  readonly view: EditorView;
+  readonly merge: MergeView | null;
+  destroy(): void;
+}
+
+/** The common extensions of the read-only left side of a side-by-side diff. */
+const baselineSideExtensions = (preserveCr: boolean): Extension[] => [
+  lineNumbers(),
+  syntaxHighlighting(highlightStyle),
+  editorTheme,
+  ...(preserveCr ? [EditorState.lineSeparator.of("\n")] : []),
+  EditorState.readOnly.of(true),
+  EditorView.editable.of(false),
+];
+
 /** The CodeMirror 6 editor (FE-01). A chunk of its own: nothing outside `kit/codeEditor` imports it statically. */
 export default function CodeEditorImpl({
   text,
@@ -131,16 +166,19 @@ export default function CodeEditorImpl({
   onUserEdit,
   onSave,
   onViewChange,
+  diff,
+  onHunksChange,
   ref,
   className,
   "aria-label": ariaLabel,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const merge = useRef<MergeView | null>(null);
   const baseline = useRef<Text>(Text.empty);
   const [bars, setBars] = useState({ find: false, replace: false, goto: false, focus: 0 });
   const [, refresh] = useState(0);
-  const tracker = useRef({ modified: false });
+  const tracker = useRef({ modified: false, hunks: 0 });
   const ui = useRef({
     refresh: () => {
       const open = view.current ? searchPanelOpen(view.current.state) : false;
@@ -161,20 +199,61 @@ export default function CodeEditorImpl({
       setBars((b) => ({ ...b, find: false, goto: false }));
       return open;
     },
+    reportHunks: () => {
+      const v = view.current;
+      const count = merge.current ? merge.current.chunks.length : v ? hunkCount(v.state) : 0;
+      if (count === tracker.current.hunks) return;
+      tracker.current.hunks = count;
+      handlers.current.onHunksChange?.(count);
+    },
   });
   const bars_ = useRef(bars);
   bars_.current = bars;
-  const handlers = useRef<Handlers>({ onModifiedChange, onUserEdit, onSave, onViewChange, ...ui.current });
-  handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, ...ui.current };
+  const handlers = useRef<Handlers & { onHunksChange: ((count: number) => void) | undefined }>({
+    onModifiedChange,
+    onUserEdit,
+    onSave,
+    onViewChange,
+    onHunksChange,
+    ...ui.current,
+  });
+  handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, onHunksChange, ...ui.current };
   const start = useRef({ text, snapshot, caret, scrollTop, preserveCarriageReturns, readOnly, ariaLabel });
   const name = useRef(fileName);
+  const latestDiff = useRef(diff);
+  latestDiff.current = diff;
+  const latestReadOnly = useRef(readOnly);
+  latestReadOnly.current = readOnly;
+  // Side by side is a pair of editors, so entering or leaving it (or a new baseline in it) builds the view again from the
+  // buffer's text; the undo history does not carry over. Unified and the plain editor are one view that is only reconfigured.
+  const structure = diff?.layout === "split" ? `split:${diff.revision}` : "single";
+  const carry = useRef<Carried | null>(null);
 
+  // `structure` is the only reason to build again: the view is made from the refs of the moment it changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above.
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
     const first = start.current;
+    const carried = carry.current;
+    carry.current = null;
+    const split = latestDiff.current?.layout === "split" ? latestDiff.current : undefined;
+    // The editor lives in a shadow root: CodeMirror adopts its stylesheets there instead of writing a <style> element,
+    // which the page's CSP (style-src 'self') refuses. A rebuild reuses the root.
+    const shadow = parent.shadowRoot ?? parent.attachShadow({ mode: "open" });
+    shadow.replaceChildren();
+    const mount = document.createElement("div");
+    mount.style.height = "100%";
+    shadow.append(mount);
+
     let state: EditorState;
-    if (first.snapshot) {
+    if (carried) {
+      state = EditorState.create({
+        doc: carried.text,
+        selection: { anchor: clamp(carried.caret, carried.text.length) },
+        extensions: baseExtensions(first.preserveCarriageReturns),
+      });
+    } else if (first.snapshot?.state) {
       state = first.snapshot.state as EditorState;
       baseline.current = first.snapshot.baseline as Text;
     } else {
@@ -185,24 +264,48 @@ export default function CodeEditorImpl({
       });
       baseline.current = state.doc;
     }
-    // The editor lives in a shadow root: CodeMirror adopts its stylesheets there instead of writing a <style> element,
-    // which the page's CSP (style-src 'self') refuses.
-    const shadow = parent.attachShadow({ mode: "open" });
-    const mount = document.createElement("div");
-    mount.style.height = "100%";
-    shadow.append(mount);
-    const editor = new EditorView({ state, parent: mount, root: shadow });
+    let mounted: Mounted;
+    if (split) {
+      // The column of hunk controls sits between the two editors, outside their theme: it gets its width from the root.
+      if (split.reviewable && !shadow.adoptedStyleSheets.includes(revertColumn)) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, revertColumn];
+      const pair = new MergeView({
+        a: { doc: split.baseline, extensions: baselineSideExtensions(first.preserveCarriageReturns) },
+        b: { doc: state.doc.toString(), selection: state.selection, extensions: baseExtensions(first.preserveCarriageReturns) },
+        parent: mount,
+        root: shadow,
+        orientation: "a-b",
+        ...(split.reviewable
+          ? {
+              revertControls: "a-to-b" as const,
+              renderRevertControl: splitControls(
+                () => merge.current,
+                () => handlers.current.reportHunks(),
+              ),
+            }
+          : {}),
+        highlightChanges: true,
+        gutter: true,
+        collapseUnchanged: { margin: 3, minSize: 6 },
+        diffConfig: { scanLimit: 500, timeout: split.timeoutMs },
+      });
+      merge.current = pair;
+      mounted = { view: pair.b, merge: pair, destroy: () => pair.destroy() };
+    } else {
+      const editor = new EditorView({ state, parent: mount, root: shadow });
+      mounted = { view: editor, merge: null, destroy: () => editor.destroy() };
+    }
+    const editor = mounted.view;
     view.current = editor;
-    tracker.current.modified = !state.doc.eq(baseline.current);
+    tracker.current.modified = !editor.state.doc.eq(baseline.current);
     // A search left open in a restored state still shows its bar.
     if (searchPanelOpen(editor.state)) setBars((b) => ({ ...b, find: true }));
     editor.dispatch({
       effects: [
         handlerSlot.reconfigure(dynamicExtensions(() => handlers.current, baseline, tracker.current, first.ariaLabel)),
-        readOnlySlot.reconfigure([EditorState.readOnly.of(first.readOnly), EditorView.editable.of(!first.readOnly)]),
+        readOnlySlot.reconfigure([EditorState.readOnly.of(latestReadOnly.current), EditorView.editable.of(!latestReadOnly.current)]),
       ],
     });
-    const top = first.snapshot?.scrollTop ?? first.scrollTop;
+    const top = carried?.scrollTop ?? first.snapshot?.scrollTop ?? first.scrollTop;
     if (top > 0) {
       requestAnimationFrame(() => {
         editor.scrollDOM.scrollTop = top;
@@ -210,14 +313,32 @@ export default function CodeEditorImpl({
     }
     let alive = true;
     void loadLanguage(name.current).then((support) => {
-      if (alive && support) editor.dispatch({ effects: languageSlot.reconfigure(support) });
+      if (!alive || !support) return;
+      editor.dispatch({ effects: languageSlot.reconfigure(support) });
+      mounted.merge?.a.dispatch({ effects: StateEffect.appendConfig.of(support) });
     });
+    handlers.current.reportHunks();
     return () => {
       alive = false;
-      editor.destroy();
+      carry.current = { text: editor.state.doc.toString(), caret: editor.state.selection.main.head, scrollTop: editor.scrollDOM.scrollTop };
+      mounted.destroy();
       view.current = null;
+      merge.current = null;
     };
-  }, []);
+  }, [structure]);
+
+  // The unified diff is an extension of the one view: it comes and goes with the prop, and starts again from a new baseline.
+  const wanted = diff && diff.layout === "unified" ? diff.revision : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `structure` rebuilds the view, which then needs this check again.
+  useEffect(() => {
+    const v = view.current;
+    if (!v || merge.current) return;
+    if (v.state.facet(diffKey) !== wanted) {
+      const current = latestDiff.current;
+      v.dispatch({ effects: diffSlot.reconfigure(current && current.layout === "unified" ? unifiedDiff(current, v.state) : []) });
+    }
+    handlers.current.reportHunks();
+  }, [wanted, structure]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: readOnlySlot.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]) });
@@ -258,11 +379,25 @@ export default function CodeEditorImpl({
       snapshot(): CodeEditorSnapshot {
         const v = view.current;
         if (!v) return { state: undefined, baseline: baseline.current, caret: 0, scrollTop: 0 };
-        return { state: v.state, baseline: baseline.current, caret: v.state.selection.main.head, scrollTop: v.scrollDOM.scrollTop };
+        // The right-hand editor of a side-by-side diff carries the merge view's machinery: keep the buffer in a plain state.
+        const state = merge.current
+          ? EditorState.create({ doc: v.state.doc, selection: v.state.selection, extensions: baseExtensions(start.current.preserveCarriageReturns) })
+          : v.state;
+        return { state, baseline: baseline.current, caret: v.state.selection.main.head, scrollTop: v.scrollDOM.scrollTop };
       },
       focus: () => view.current?.focus(),
       goTo: (line, column) => {
         if (view.current) goToLine(view.current, line, column);
+      },
+      acceptAll() {
+        if (merge.current) acceptAllSplit(merge.current);
+        else if (view.current) acceptAllUnified(view.current);
+        handlers.current.reportHunks();
+      },
+      rejectAll() {
+        if (merge.current) rejectAllSplit(merge.current);
+        else if (view.current) rejectAllUnified(view.current);
+        handlers.current.reportHunks();
       },
     }),
     [],

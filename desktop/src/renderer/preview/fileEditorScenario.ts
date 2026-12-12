@@ -6,7 +6,12 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
-import { ReadWorkspaceFileResponseSchema, SetOpenFilesResponseSchema, WriteWorkspaceFileResponseSchema } from "../../gen/fugue/workspace/v1/workspace_pb";
+import {
+  ReadTurnBaselineResponseSchema,
+  ReadWorkspaceFileResponseSchema,
+  SetOpenFilesResponseSchema,
+  WriteWorkspaceFileResponseSchema,
+} from "../../gen/fugue/workspace/v1/workspace_pb";
 import { fileRefsScenario } from "./fileRefsScenario";
 import type { PreviewHost, PreviewScenario } from "./previewHost";
 
@@ -25,6 +30,9 @@ interface DiskFile {
   readOnlyReason: string;
 }
 
+/** What the host holds of a file from the start of the agent turn that last changed it (FUG-266). */
+export type PreviewBaseline = { readonly content: string; readonly turnId?: string; readonly existed?: boolean } | "too_large";
+
 export interface FileDisk {
   /** The agent writes the file: new content, new version, and the host's event. */
   agentWrites(path: string, content: string): void;
@@ -40,6 +48,10 @@ export interface FileDisk {
   openFiles(): readonly string[];
   /** The ReadWorkspaceFile calls the host answered. */
   readonly reads: () => number;
+  /** The host keeps (or, with null, drops) the start-of-turn copy of a file: what ReadTurnBaseline answers. */
+  setBaseline(path: string, baseline: PreviewBaseline | null): void;
+  /** The ReadTurnBaseline calls the host answered: the session and the path asked about. */
+  readonly baselineAsks: { readonly sessionId: string; readonly path: string }[];
 }
 
 declare global {
@@ -103,6 +115,8 @@ export function fileEditorScenario(): PreviewScenario {
   // A file in a root registered read-only: it opens for reading, and Edit is refused with the reason.
   disk.set("docs/notes.md", file("# Notes\n\nThe guard rejects `..` segments before any read.", "markdown", { readOnlyReason: "root_read_only" }));
   const writes: { path: string; base: string; content: string }[] = [];
+  const baselines = new Map<string, PreviewBaseline>();
+  const baselineAsks: { sessionId: string; path: string }[] = [];
 
   const change = (path: string, entry: DiskFile | undefined) =>
     emit?.("workspace_files", "file_changed", {
@@ -135,6 +149,11 @@ export function fileEditorScenario(): PreviewScenario {
     writes,
     openFiles: () => opened,
     reads: () => reads,
+    setBaseline(path, baseline) {
+      if (baseline === null) baselines.delete(path);
+      else baselines.set(path, baseline);
+    },
+    baselineAsks,
   };
   bindDisk = (host) => {
     emit = host.emit.bind(host);
@@ -190,6 +209,18 @@ export function fileEditorScenario(): PreviewScenario {
         // The host publishes its own write too, before the answer is read: the editor must not treat it as news.
         change(req.path, entry);
         return create(WriteWorkspaceFileResponseSchema, { version: entry.version, size: BigInt(entry.content.length), mtimeNs: BigInt(entry.mtimeNs) });
+      },
+      readTurnBaseline: (req) => {
+        baselineAsks.push({ sessionId: req.sessionId, path: req.path });
+        const held = baselines.get(req.path);
+        if (held === undefined) return create(ReadTurnBaselineResponseSchema, { status: "none" });
+        if (held === "too_large") return create(ReadTurnBaselineResponseSchema, { status: "too_large", turnId: "turn-1", fileExisted: true });
+        return create(ReadTurnBaselineResponseSchema, {
+          status: "available",
+          turnId: held.turnId ?? "turn-1",
+          content: held.content,
+          fileExisted: held.existed ?? true,
+        });
       },
       setOpenFiles: (req) => {
         opened = req.files.map((f) => f.path);

@@ -76,3 +76,24 @@ func (h *workspaceHandler) FindWorkspaceFiles(ctx context.Context, req *connect.
 	}
 	return connect.NewResponse(out), nil
 }
+
+// ReadTurnBaseline answers the File | Diff baseline of one file: what it held
+// when the agent turn that last changed it started (file editor §4.4). The
+// content is passed on and never logged.
+func (h *workspaceHandler) ReadTurnBaseline(ctx context.Context, req *connect.Request[workspacev1.ReadTurnBaselineRequest]) (*connect.Response[workspacev1.ReadTurnBaselineResponse], error) {
+	svc, principal, err := h.fileAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Msg == nil {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "request is required"))
+	}
+	m := req.Msg
+	view, err := svc.ReadTurnBaseline(ctx, principal, m.SessionId, m.WorkspaceId, m.RootName, m.Path)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&workspacev1.ReadTurnBaselineResponse{
+		Status: view.Status, TurnId: view.TurnID, Content: view.Content, FileExisted: view.FileExisted,
+	}), nil
+}
