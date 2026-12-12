@@ -4,10 +4,12 @@
 
 import { constants as fsConstants } from "node:fs";
 import { access, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
 import { FOLDER_PICKER_CHANNEL } from "../shared/folderPicker";
+import { KEY_FILE_PICKER_CHANNEL } from "../shared/keyFilePicker";
 import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL } from "../shared/localFiles";
 import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL } from "../shared/menuCommands";
@@ -20,6 +22,7 @@ import { hardenContents, hardenSession } from "./hardening";
 import { HostBridge } from "./hostBridge";
 import { resolveHostBinaryPath } from "./hostExecutable";
 import { createDefaultHostLifecycle } from "./hostLifecycle";
+import { createKeyFilePickerHandler } from "./keyFilePicker";
 import { createLocalFileActionHandlers } from "./localFileActions";
 import { createHostPathResolver } from "./loginShellPath";
 import { createMemoryFilesHandlers } from "./memoryFiles";
@@ -151,6 +154,19 @@ function wireIpc(): void {
         const win = BrowserWindow.fromId(windowId);
         if (!win || win.isDestroyed()) return [];
         const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+        return result.canceled ? [] : result.filePaths;
+      },
+    }),
+  );
+  ipcMain.handle(
+    KEY_FILE_PICKER_CHANNEL,
+    createKeyFilePickerHandler({
+      trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
+      // One file, starting in ~/.ssh with hidden files shown; the renderer cannot change the options and gets the path only.
+      chooseFile: async (windowId) => {
+        const win = BrowserWindow.fromId(windowId);
+        if (!win || win.isDestroyed()) return [];
+        const result = await dialog.showOpenDialog(win, { defaultPath: path.join(homedir(), ".ssh"), properties: ["openFile", "showHiddenFiles"] });
         return result.canceled ? [] : result.filePaths;
       },
     }),

@@ -15,7 +15,7 @@ export const LAYOUT_SCHEMA_VERSION = 1;
 
 const MAX_COLUMNS = 3;
 const MAX_ROWS = 2;
-const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "workitems", "accounts", "vault", "settings", "file", "empty"]);
+const KINDS: ReadonlySet<string> = new Set<SlotKind>(["session", "inbox", "tasks", "workitems", "accounts", "vault", "ssh", "settings", "file", "empty"]);
 
 /** One tab of a File slot: where the file is and where the editor's caret and scroll were. Never the file's text (FE-07). */
 interface FileDoc {
@@ -58,6 +58,7 @@ export const SLOT_KIND_TITLES: Readonly<Record<SlotKind, string>> = {
   workitems: "Tasks",
   accounts: "Accounts & Quota",
   vault: "Vault & Secrets",
+  ssh: "SSH configurations",
   settings: "Settings",
   memory: "Memory",
   subagents: "Subagents",

@@ -7,6 +7,7 @@ import { inboxModule } from "./inbox";
 import { memoryModule } from "./memory";
 import { sessionModule, subagentsModule } from "./session";
 import { settingsModule } from "./settings";
+import { sshModule } from "./ssh";
 import { tasksModule } from "./tasks";
 import { vaultModule } from "./vault";
 import { workitemsModule } from "./workitems";
@@ -19,6 +20,7 @@ export const SLOT_MODULES: Readonly<Record<SlotKind, SlotModule>> = {
   workitems: workitemsModule,
   accounts: accountsModule,
   vault: vaultModule,
+  ssh: sshModule,
   settings: settingsModule,
   memory: memoryModule,
   subagents: subagentsModule,

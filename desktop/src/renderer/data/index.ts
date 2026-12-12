@@ -243,6 +243,30 @@ export * from "./proposalModel";
 export type { CursorStorage, ReadPositions } from "./readCursors";
 export { type RelayedCardPreview, type RelayedPreview, relayedCardPreview, relayedInputPreview } from "./relayedPreview";
 export { BLOCKED_HTTPS_URL_ERROR, isSafeHttpsUrl, openSafeHttpsUrl } from "./safeUrls";
+export type { SaveSshInput, SshActions } from "./sshActions";
+export { useSshCall, useSshConfigs, useSshImport } from "./sshHooks";
+export * from "./sshModel";
+export { hasHiddenCharacters, visibleText } from "./sshText";
+export {
+  classifySshError,
+  type SshAuthVM,
+  type SshConfigUserVM,
+  type SshConfigVM,
+  type SshDeleteVM,
+  SshFailure,
+  type SshHopVM,
+  type SshImportCandidateVM,
+  type SshImportIssueVM,
+  type SshImportVM,
+  type SshListVM,
+  type SshSaveModeVM,
+  type SshScopeVM,
+  type SshStepName,
+  type SshStepStatusVM,
+  type SshStepVM,
+  type SshTestResultVM,
+  sshFailureText,
+} from "./sshTypes";
 export * from "./teamChannelModel";
 export * from "./teamControlsModel";
 export * from "./teamFollowUpModel";

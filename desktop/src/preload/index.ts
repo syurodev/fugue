@@ -3,6 +3,7 @@
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
+import { KEY_FILE_PICKER_CHANNEL, type KeyFilePickerBridge } from "../shared/keyFilePicker";
 import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL, type LocalFileActionResult, type LocalFilesBridge } from "../shared/localFiles";
 import { MEMORY_OPEN_FILE_CHANNEL, MEMORY_SAVE_FILE_CHANNEL, type MemoryFilesBridge } from "../shared/memoryFiles";
 import { MENU_COMMAND_CHANNEL, type MenuCommandsBridge, parseMenuCommand } from "../shared/menuCommands";
@@ -33,6 +34,13 @@ const windowControls: WindowControlsBridge = {
 const folderPicker: FolderPickerBridge = {
   pickFolder: async () => {
     const picked: unknown = await ipcRenderer.invoke(FOLDER_PICKER_CHANNEL);
+    return typeof picked === "string" && picked !== "" ? picked : null;
+  },
+};
+
+const keyFilePicker: KeyFilePickerBridge = {
+  pickKeyFile: async () => {
+    const picked: unknown = await ipcRenderer.invoke(KEY_FILE_PICKER_CHANNEL);
     return typeof picked === "string" && picked !== "" ? picked : null;
   },
 };
@@ -84,6 +92,7 @@ contextBridge.exposeInMainWorld("fugue", {
   menuCommands,
   ...unsavedGate,
   ...folderPicker,
+  ...keyFilePicker,
   ...memoryFiles,
   ...localFiles,
 });

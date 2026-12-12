@@ -11,6 +11,7 @@ import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_p
 import { LangService } from "../../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
+import { SshConfigService } from "../../gen/fugue/ssh/v1/ssh_pb";
 import { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
 import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
@@ -34,6 +35,8 @@ import { createPreferencesActions, type PreferencesActions } from "./preferences
 import { queryKeys } from "./queryKeys";
 import { type CursorStorage, createReadCursors, type ReadCursors } from "./readCursors";
 import { patchSessionActivity } from "./sessionActivity";
+import { createSshActions, type SshActions } from "./sshActions";
+import { invalidateSsh, withSshInvalidation } from "./sshCache";
 import { CHANNEL_PAGE_LIMIT, createTeamActions, type TeamActions } from "./teamActions";
 import { channelOf, createTeamStore, type TeamStore } from "./teamStore";
 import {
@@ -106,6 +109,8 @@ export interface HostData {
   readonly composer: ComposerActions;
   /** The vault and the secret store (fugue.vault.v1, fugue.secrets.v1). */
   readonly vault: VaultActions;
+  /** SSH configurations (fugue.ssh.v1): every write marks the lists stale. */
+  readonly ssh: SshActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
   /** Workspace dialogs and settings: every successful write marks the workspace reads stale. */
@@ -242,7 +247,11 @@ export function createHostData({
   };
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
-  const refreshVault = () => invalidateVaultStatus(queryClient);
+  // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.
+  const refreshVault = () => {
+    invalidateVaultStatus(queryClient);
+    invalidateSsh(queryClient);
+  };
   const refreshSecrets = () => invalidateSecrets(queryClient);
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
   const refreshMemory = () => void queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll });
@@ -287,6 +296,7 @@ export function createHostData({
     transport,
     composer,
     vault,
+    ssh: withSshInvalidation(createSshActions(createClient(SshConfigService, transport)), queryClient),
     windowLayout,
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),

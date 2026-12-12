@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "settings" | "memory" | "subagents" | "file" | "empty";
+export type SlotKind = "session" | "inbox" | "tasks" | "workitems" | "accounts" | "vault" | "ssh" | "settings" | "memory" | "subagents" | "file" | "empty";
 
 /** What a draft session starts with when it is opened from another session: its vendor, model, effort and root. Never persisted. */
 export interface DraftSeed {
