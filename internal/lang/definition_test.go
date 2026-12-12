@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/fakelsp"
 )
@@ -199,10 +201,11 @@ func TestDefinitionTimesOutAfterFiveSeconds(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, withMode(fakelsp.Hang))
 	done := make(chan error, 1)
-	go func() {
-		_, err := e.definition(testWorkspace)
+	supervise.Go(t.Context(), "test.definition", func(ctx context.Context) error {
+		_, err := e.definitionCtx(ctx, testWorkspace)
 		done <- err
-	}()
+		return nil
+	})
 	testutil.Poll(t, "the server is ready", func() bool { return e.m.stateOf(testWorkspace, "go") == StateReady })
 	e.waitTimers(2) // the request deadline and the idle timer
 	e.clk.Advance(RequestTimeout)

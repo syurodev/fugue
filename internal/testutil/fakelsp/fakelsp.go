@@ -61,7 +61,8 @@ func ExitedPath(resultFile string) string { return resultFile + ".exited" }
 func MaybeRun(args []string) bool {
 	for i, a := range args {
 		if a == Flag && i+2 < len(args) {
-			run(args[i+1], args[i+2])
+			// syscall.Exit, not os.Exit: no race detector exit hook sleeping for a second per server.
+			syscall.Exit(serve(args[i+1], args[i+2], os.Stdin, os.Stdout, os.Stderr))
 			return true
 		}
 	}
@@ -72,6 +73,10 @@ type server struct {
 	mode string
 	file string
 	in   *bufio.Reader
+	out  io.Writer
+	err  io.Writer
+	// code is the exit code once the server must end; -1 while it runs.
+	code int
 }
 
 type msg struct {
@@ -81,19 +86,24 @@ type msg struct {
 	Result json.RawMessage `json:"result,omitempty"`
 }
 
-func run(mode, file string) {
+// serve plays the server until its input ends or it decides to exit, and returns the exit code.
+func serve(mode, file string, in io.Reader, out, errOut io.Writer) int {
 	if mode == CrashOnStart {
-		syscall.Exit(7)
+		return 7
 	}
-	s := &server{mode: mode, file: file, in: bufio.NewReader(os.Stdin)}
-	for {
+	s := &server{mode: mode, file: file, in: bufio.NewReader(in), out: out, err: errOut, code: -1}
+	for s.code < 0 {
 		m, err := s.read()
 		if err != nil {
-			syscall.Exit(0)
+			return 0
 		}
 		s.handle(m)
 	}
+	return s.code
 }
+
+// stop ends the server with code once the current message is handled.
+func (s *server) stop(code int) { s.code = code }
 
 func (s *server) handle(m *msg) {
 	switch m.Method {
@@ -101,13 +111,13 @@ func (s *server) handle(m *msg) {
 		s.reply(m.ID, `{"capabilities":{"definitionProvider":true}}`)
 	case "initialized":
 		if s.mode == DieAfterInit {
-			syscall.Exit(9)
+			s.stop(9)
 		}
 	case "shutdown":
 		s.reply(m.ID, `null`)
 	case "exit":
 		s.write(s.file+".exited", "")
-		syscall.Exit(0)
+		s.stop(0)
 	case "textDocument/definition":
 		s.definition(m)
 	case "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose":
@@ -136,10 +146,10 @@ func (s *server) record(m *msg) {
 	if len(p.ContentChanges) > 0 {
 		text = p.ContentChanges[0].Text
 	}
-	if _, err := fmt.Fprintf(os.Stderr, "document text: %s\n", text); err != nil {
-		syscall.Exit(1)
+	if _, err := fmt.Fprintf(s.err, "document text: %s\n", text); err != nil {
+		s.stop(1)
 	}
-	s.send(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":` + quote("document text: "+text) + `}}`)
+	s.send(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":` + s.quote("document text: "+text) + `}}`)
 }
 
 func (s *server) definition(m *msg) {
@@ -158,7 +168,7 @@ func (s *server) definition(m *msg) {
 		s.send(`{"jsonrpc":"2.0","id":` + string(m.ID) + `,"error":{"code":-32603,"message":"cannot define: secret-source-text"}}`)
 		return
 	}
-	result, err := os.ReadFile(s.file)
+	result, err := os.ReadFile(filepath.Clean(s.file))
 	if err != nil {
 		result = []byte("null")
 	}
@@ -177,7 +187,8 @@ func (s *server) askHost() {
 func (s *server) recordReply() {
 	raw, err := s.readRaw()
 	if err != nil {
-		syscall.Exit(0)
+		s.stop(0)
+		return
 	}
 	s.append(ReplyPath(s.file), string(raw)+"\n")
 }
@@ -190,10 +201,10 @@ func (s *server) send(body string) {
 	s.raw("Content-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n" + body)
 }
 
-// raw writes to stdout; a server that cannot write has nothing left to do.
+// raw writes to the output; a server that cannot write has nothing left to do.
 func (s *server) raw(text string) {
-	if _, err := io.WriteString(os.Stdout, text); err != nil {
-		syscall.Exit(1)
+	if _, err := io.WriteString(s.out, text); err != nil {
+		s.stop(1)
 	}
 }
 
@@ -241,26 +252,27 @@ func (s *server) readRaw() ([]byte, error) {
 func (s *server) append(path, line string) {
 	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		syscall.Exit(1)
+		s.stop(1)
+		return
 	}
 	if _, err := f.WriteString(line); err != nil {
-		syscall.Exit(1)
+		s.stop(1)
 	}
 	if err := f.Close(); err != nil {
-		syscall.Exit(1)
+		s.stop(1)
 	}
 }
 
 func (s *server) write(path, content string) {
 	if err := os.WriteFile(filepath.Clean(path), []byte(content), 0o600); err != nil {
-		syscall.Exit(1)
+		s.stop(1)
 	}
 }
 
-func quote(s string) string {
-	b, err := json.Marshal(s)
+func (s *server) quote(text string) string {
+	b, err := json.Marshal(text)
 	if err != nil {
-		syscall.Exit(1)
+		s.stop(1)
 	}
 	return string(b)
 }

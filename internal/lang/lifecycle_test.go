@@ -1,15 +1,16 @@
 package lang
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/fakelsp"
 )
@@ -124,17 +125,18 @@ func TestAtMostFourServersRun(t *testing.T) {
 func TestParallelRequestsShareOneServer(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	var wg sync.WaitGroup
+	tasks := make([]*supervise.Task, 0, 8)
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, err := e.definition(testWorkspace); err != nil {
-				t.Error(err)
-			}
-		}()
+		tasks = append(tasks, supervise.Go(t.Context(), "test.definition", func(ctx context.Context) error {
+			_, err := e.definitionCtx(ctx, testWorkspace)
+			return err
+		}))
 	}
-	wg.Wait()
+	for _, task := range tasks {
+		if err := task.Wait(); err != nil {
+			t.Error(err)
+		}
+	}
 	if got := e.running(); len(got) != 1 {
 		t.Fatalf("running = %v, want one server", got)
 	}
@@ -150,10 +152,11 @@ func TestARestartBudgetThenFailed(t *testing.T) {
 	wantCode(t, err, errcode.LangServerFailed)
 	for i, backoff := range []time.Duration{RestartBackoff, 2 * RestartBackoff, 4 * RestartBackoff} {
 		done := make(chan error, 1)
-		go func() {
-			_, derr := e.definition(testWorkspace)
+		supervise.Go(t.Context(), "test.definition", func(ctx context.Context) error {
+			_, derr := e.definitionCtx(ctx, testWorkspace)
 			done <- derr
-		}()
+			return nil
+		})
 		e.waitTimers(2) // the request deadline and the backoff
 		e.clk.Advance(backoff)
 		wantCode(t, testutil.Await(t, done), errcode.LangServerFailed)

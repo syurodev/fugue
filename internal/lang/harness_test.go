@@ -149,7 +149,11 @@ func (e *env) ref(workspaceID string) DocRef {
 }
 
 func (e *env) definition(workspaceID string) ([]Location, error) {
-	return e.m.Definition(e.t.Context(), e.ref(workspaceID), 0, 0)
+	return e.definitionCtx(e.t.Context(), workspaceID)
+}
+
+func (e *env) definitionCtx(ctx context.Context, workspaceID string) ([]Location, error) {
+	return e.m.Definition(ctx, e.ref(workspaceID), 0, 0)
 }
 
 // running lists the workspaces that have a server in the table.
