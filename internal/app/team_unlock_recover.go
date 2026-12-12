@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -22,47 +21,34 @@ func (s *teamTaskService) OnSessionResumed(ctx context.Context, sessionID string
 	if !found || task.HierarchyRole != vendorstore.RoleLead || task.State != vendorstore.TaskStateUnknown {
 		return nil
 	}
-	for attempt := range maxAppendRetries {
-		done, retry, appErr := s.tryAppendLeadRecoveryStart(ctx, task.TeamID, task.TaskID, sessionID)
-		if appErr != nil {
-			return appErr
-		}
-		if done || !retry {
-			return nil
-		}
-		if attempt+1 == maxAppendRetries {
-			return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
-		}
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+	return retryOnSequenceConflict(ctx, func() error {
+		return s.tryAppendLeadRecoveryStart(ctx, task.TeamID, task.TaskID, sessionID)
+	})
 }
 
-func (s *teamTaskService) tryAppendLeadRecoveryStart(ctx context.Context, teamID, taskID, sessionID string) (done, retry bool, err error) {
+func (s *teamTaskService) tryAppendLeadRecoveryStart(ctx context.Context, teamID, taskID, sessionID string) error {
 	rec, tasks, snapErr := s.store.TeamSnapshot(ctx, teamID)
 	if snapErr != nil {
-		return false, false, boundaryError("read lead team", snapErr)
+		return boundaryError("read lead team", snapErr)
 	}
 	cur, ok := findTask(tasks, taskID)
 	if rec.State != vendorstore.TeamStateActive || !ok || cur.State != vendorstore.TaskStateUnknown {
-		return true, false, nil
+		return nil
 	}
 	evRecID, idErr := s.ids.NewID()
 	if idErr != nil {
-		return false, false, errcode.Wrap(errcode.Internal, "generate lead recovery event ID", idErr)
+		return errcode.Wrap(errcode.Internal, "generate lead recovery event ID", idErr)
 	}
 	evStartID, idErr := s.ids.NewID()
 	if idErr != nil {
-		return false, false, errcode.Wrap(errcode.Internal, "generate lead start event ID", idErr)
+		return errcode.Wrap(errcode.Internal, "generate lead start event ID", idErr)
 	}
 	evs := []*vendorstore.AppendTeamEventInput{
 		{EventID: evRecID, TaskID: cur.TaskID, EventType: vendorstore.EventTaskRecoveryDecided, Outcome: recoveryDecisionResume},
 		{EventID: evStartID, TaskID: cur.TaskID, EventType: vendorstore.EventTaskStarted},
 	}
 	if _, appErr := s.store.AppendTeamEvents(ctx, teamID, rec.LastSeq, evs); appErr != nil {
-		if errors.Is(appErr, vendorstore.ErrSequenceConflict) {
-			return false, true, nil
-		}
-		return false, false, boundaryError("recover resumed lead task", appErr)
+		return boundaryError("recover resumed lead task", appErr)
 	}
 	if s.budgets != nil {
 		s.budgets.trackTaskWatch(teamID, cur, vendorstore.TaskStateRunning, sessionID, rec.LastSeq+2, s.now().UnixMilli())
@@ -71,7 +57,7 @@ func (s *teamTaskService) tryAppendLeadRecoveryStart(ctx context.Context, teamID
 	if s.wake != nil {
 		s.wake.Notify()
 	}
-	return true, false, nil
+	return nil
 }
 
 // RecoverOnUnlock runs once the vault unlocks after host startup: it rebuilds

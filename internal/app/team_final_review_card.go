@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -265,7 +264,7 @@ func (s *teamTaskService) appendTeamEventWithRetry(
 	teamID string,
 	build func(*vendorstore.TeamRecord, []vendorstore.TaskRecord) (*vendorstore.AppendTeamEventInput, error),
 ) error {
-	for attempt := range maxAppendRetries {
+	return retryOnSequenceConflict(ctx, func() error {
 		rec, tasks, err := s.store.TeamSnapshot(ctx, teamID)
 		if err != nil {
 			return boundaryError("read team for event append", err)
@@ -274,13 +273,7 @@ func (s *teamTaskService) appendTeamEventWithRetry(
 		if err != nil {
 			return err
 		}
-		if _, appErr := s.store.AppendTeamEvents(ctx, teamID, rec.LastSeq, []*vendorstore.AppendTeamEventInput{ev}); appErr != nil {
-			if errors.Is(appErr, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-				continue
-			}
-			return boundaryError("append team event", appErr)
-		}
-		return nil
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+		_, appErr := s.store.AppendTeamEvents(ctx, teamID, rec.LastSeq, []*vendorstore.AppendTeamEventInput{ev})
+		return boundaryError("append team event", appErr)
+	})
 }

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -103,7 +102,7 @@ func (s *teamTaskService) completeFinalReview(ctx context.Context, teamID, targe
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "encode final review completion", err)
 	}
-	for attempt := range maxAppendRetries {
+	return retryOnSequenceConflict(ctx, func() error {
 		rec, tasks, snapErr := s.store.TeamSnapshot(ctx, teamID)
 		if snapErr != nil {
 			return boundaryError("read team for final review completion", snapErr)
@@ -115,15 +114,9 @@ func (s *teamTaskService) completeFinalReview(ctx context.Context, teamID, targe
 		if evErr != nil {
 			return evErr
 		}
-		if _, appErr := s.store.AppendTeamEvents(ctx, teamID, rec.LastSeq, evs); appErr != nil {
-			if errors.Is(appErr, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-				continue
-			}
-			return boundaryError("complete final review", appErr)
-		}
-		return nil
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+		_, appErr := s.store.AppendTeamEvents(ctx, teamID, rec.LastSeq, evs)
+		return boundaryError("complete final review", appErr)
+	})
 }
 
 func (s *teamTaskService) buildFinalCompleteEvents(tasks []vendorstore.TaskRecord, payload []byte) ([]*vendorstore.AppendTeamEventInput, error) {

@@ -26,7 +26,6 @@ const (
 	maxTeamBriefBytes            = 16 << 10
 	maxTaskSendBytes             = 4 << 10
 	maxEscapedDigestMessageBytes = 6 << 10
-	maxAppendRetries             = 3
 	defaultResultLimit           = 16 << 10
 	maxResultLimit               = 64 << 10
 

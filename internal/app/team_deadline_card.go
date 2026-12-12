@@ -269,7 +269,7 @@ func (b *teamBudgets) verifyDeadlineGeneration(ctx context.Context, rec *vendors
 }
 
 func (b *teamBudgets) appendTeamEventWithRetry(ctx context.Context, teamID string, build func(*vendorstore.TeamRecord, []vendorstore.TaskRecord) (*vendorstore.AppendTeamEventInput, error)) error {
-	for attempt := range maxAppendRetries {
+	return retryOnSequenceConflict(ctx, func() error {
 		rec, tasks, err := b.deps.Store.TeamSnapshot(ctx, teamID)
 		if err != nil {
 			return boundaryError("read the team", err)
@@ -285,14 +285,8 @@ func (b *teamBudgets) appendTeamEventWithRetry(ctx context.Context, teamID strin
 			return err
 		}
 		_, appErr := b.deps.Store.AppendTeamEvent(ctx, teamID, rec.LastSeq, ev)
-		if appErr == nil {
-			return nil
-		}
-		if !errors.Is(appErr, vendorstore.ErrSequenceConflict) || attempt+1 >= maxAppendRetries {
-			return boundaryError("append team budget event", appErr)
-		}
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+		return boundaryError("append team budget event", appErr)
+	})
 }
 
 func workspaceMaxTeamAgents(eff *workspace.EffectiveConfig) int {

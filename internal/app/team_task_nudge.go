@@ -55,25 +55,20 @@ func (s *teamTaskService) appendTeamSeqWithRetry(
 	sessionID string,
 	build func(ctx context.Context, c *callerTeamContext) (*vendorstore.AppendTeamEventInput, error),
 ) (int64, error) {
-	for attempt := range maxAppendRetries {
+	var seq int64
+	err := retryOnSequenceConflict(ctx, func() error {
 		c, err := s.resolveCaller(ctx, sessionID)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		ev, err := build(ctx, c)
 		if err != nil {
-			return 0, err
+			return err
 		}
-		seq, err := s.store.AppendTeamEvent(ctx, c.team.TeamID, c.team.LastSeq, ev)
-		if err == nil {
-			return seq, nil
-		}
-		if errors.Is(err, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-			continue
-		}
-		return 0, boundaryError("record team event", err)
-	}
-	return 0, errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+		seq, err = s.store.AppendTeamEvent(ctx, c.team.TeamID, c.team.LastSeq, ev)
+		return boundaryError("record team event", err)
+	})
+	return seq, err
 }
 
 func (s *teamTaskService) appendTaskEventWithRetry(
@@ -81,7 +76,7 @@ func (s *teamTaskService) appendTaskEventWithRetry(
 	teamID string,
 	build func(rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord) (*vendorstore.AppendTeamEventInput, error),
 ) error {
-	for attempt := range maxAppendRetries {
+	return retryOnSequenceConflict(ctx, func() error {
 		rec, tasks, err := s.store.TeamSnapshot(ctx, teamID)
 		if err != nil {
 			return boundaryError("read the team", err)
@@ -93,15 +88,9 @@ func (s *teamTaskService) appendTaskEventWithRetry(
 		if err != nil {
 			return err
 		}
-		if _, err = s.store.AppendTeamEvent(ctx, teamID, rec.LastSeq, ev); err == nil {
-			return nil
-		}
-		if errors.Is(err, vendorstore.ErrSequenceConflict) && attempt+1 < maxAppendRetries {
-			continue
-		}
+		_, err = s.store.AppendTeamEvent(ctx, teamID, rec.LastSeq, ev)
 		return boundaryError("record team event", err)
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+	})
 }
 
 // OnTurnCompleted enforces the Q-131 no-report rule when a task session
@@ -247,16 +236,20 @@ func (s *teamTaskService) buildQuotaReassignPayload(ctx context.Context, task *v
 	return payload, mErr == nil
 }
 
+// errQuotaReassignSkipped ends a quota reassign that no longer applies (the
+// team is gone or inactive, or an ID could not be made) without a retry.
+var errQuotaReassignSkipped = errors.New("skip quota reassign")
+
 func (s *teamTaskService) commitQuotaReassignRetry(ctx context.Context, task *vendorstore.TaskRecord, fromAccount, toAccount string, payload []byte) bool {
-	for attempt := range maxAppendRetries {
+	err := retryOnSequenceConflict(ctx, func() error {
 		rec, _, snapErr := s.store.TeamSnapshot(ctx, task.TeamID)
 		if snapErr != nil || rec.State != vendorstore.TeamStateActive {
-			return false
+			return errQuotaReassignSkipped
 		}
 		supID, id1 := s.ids.NewID()
 		crtID, id2 := s.ids.NewID()
 		if id1 != nil || id2 != nil {
-			return false
+			return errQuotaReassignSkipped
 		}
 		_, retryErr := s.store.RetryTask(ctx, task.TeamID, task.TaskID, &vendorstore.TaskRetryInput{
 			ExpectedSeq:       rec.LastSeq,
@@ -265,16 +258,14 @@ func (s *teamTaskService) commitQuotaReassignRetry(ctx context.Context, task *ve
 			SupersededPayload: payload,
 			QuotaReassign:     true,
 		})
-		if retryErr == nil {
-			slog.InfoContext(ctx, "reassigned quota-exhausted task to alternate account",
-				"team_id", task.TeamID, "task_id", task.TaskID, "from_account", fromAccount, "to_account", toAccount)
-			return true
-		}
-		if !errors.Is(retryErr, vendorstore.ErrSequenceConflict) || attempt+1 == maxAppendRetries {
-			return false
-		}
+		return boundaryError("reassign the quota-exhausted task", retryErr)
+	})
+	if err != nil {
+		return false
 	}
-	return false
+	slog.InfoContext(ctx, "reassigned quota-exhausted task to alternate account",
+		"team_id", task.TeamID, "task_id", task.TaskID, "from_account", fromAccount, "to_account", toAccount)
+	return true
 }
 
 func (s *teamTaskService) accountPicker() *accountPicker {

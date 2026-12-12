@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -261,7 +260,7 @@ func taskQuestionAnswerText(decision *interaction.Decision) (string, error) {
 }
 
 func (s *teamTaskService) resolveQuestionChain(ctx context.Context, teamID, topTaskID, answerText, answeredBy string) error {
-	for attempt := range maxAppendRetries {
+	return retryOnSequenceConflict(ctx, func() error {
 		evs, spawnedSessions, expectedSeq, err := s.buildQuestionResolutionEvents(ctx, teamID, topTaskID, answerText, answeredBy)
 		if err != nil {
 			return err
@@ -276,11 +275,8 @@ func (s *teamTaskService) resolveQuestionChain(ctx context.Context, teamID, topT
 			return nil
 		}
 		s.closeCancelledSessions(ctx, spawnedSessions)
-		if !errors.Is(appendErr, vendorstore.ErrSequenceConflict) || attempt+1 == maxAppendRetries {
-			return boundaryError("record task answer", appendErr)
-		}
-	}
-	return errcode.New(errcode.FailedPrecondition, "team event sequence conflict")
+		return boundaryError("record task answer", appendErr)
+	})
 }
 
 func (s *teamTaskService) buildQuestionResolutionEvents(ctx context.Context, teamID, topTaskID, answerText, answeredBy string) ([]*vendorstore.AppendTeamEventInput, []string, int64, error) {
