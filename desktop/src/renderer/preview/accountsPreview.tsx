@@ -24,7 +24,17 @@ import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { HostConnectionManager } from "../rpc/hostConnection";
 
-type AccountsScene = "overview" | "chips" | "checking" | "login-code" | "login-failed" | "stale" | "agy-quota" | "agy-no-quota" | "agy-login";
+type AccountsScene =
+  | "overview"
+  | "chips"
+  | "checking"
+  | "login-code"
+  | "login-failed"
+  | "stale"
+  | "agy-quota"
+  | "agy-no-quota"
+  | "agy-login"
+  | "agy-single-account";
 
 function parseThemeParam(): ThemeMode {
   const param = new URLSearchParams(window.location.search).get("theme");
@@ -42,7 +52,8 @@ function parseSceneParam(): AccountsScene {
     param === "stale" ||
     param === "agy-quota" ||
     param === "agy-no-quota" ||
-    param === "agy-login"
+    param === "agy-login" ||
+    param === "agy-single-account"
   ) {
     return param;
   }
@@ -81,6 +92,7 @@ function accountToWireJson(a: Account) {
     checked_at: a.checkedAt,
     check_failed: a.checkFailed,
     check_outcome: a.checkOutcome,
+    extra_accounts_ignored: a.extraAccountsIgnored,
   };
 }
 
@@ -376,6 +388,35 @@ function buildSceneData(
               "Open this link in a browser to log in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=preview&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=preview\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:",
           },
         ],
+      };
+
+    case "agy-single-account":
+      // Extra agy accounts are configured and ignored, beside a Claude card that is not affected.
+      return {
+        accounts: [
+          create(AccountSchema, {
+            vendor: Vendor.CLAUDE,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [create(QuotaWindowSchema, { name: "five_hour", utilization: 0.42, resetsAt: resets2h15m, status: "allowed" })],
+          }),
+          create(AccountSchema, {
+            vendor: Vendor.AGY,
+            state: "ok",
+            login: "logged_in",
+            cli: "installed",
+            checkedAt: freshCheck,
+            quotaKnown: true,
+            quotaGate: 0.85,
+            windows: [],
+            extraAccountsIgnored: "single_account_vendor",
+          }),
+        ],
+        logins: [],
       };
 
     case "stale":

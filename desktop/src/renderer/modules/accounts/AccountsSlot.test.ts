@@ -18,6 +18,7 @@ import {
   CHECK_OUTCOME_FAILED,
   CHECK_OUTCOME_TIMED_OUT,
   createHostData,
+  EXTRA_ACCOUNTS_UNSUPPORTED,
   type HostDataOptions,
   HostDataProvider,
   LOGIN_STATE_FAILED,
@@ -43,6 +44,7 @@ import {
   CHIP_SIGNED_IN,
   checkedLabel,
   emptyQuotaMessage,
+  extraAccountsNote,
   formatAge,
   formatWindowRightText,
   formatWindowTooltip,
@@ -166,6 +168,7 @@ function makeAccount(overrides: Partial<AccountVM> = {}): AccountVM {
     checkedAt: "2026-12-02T10:08:00Z",
     checkFailed: false,
     checkOutcome: "ok",
+    extraAccountsIgnored: "",
     ...overrides,
   };
 }
@@ -445,6 +448,39 @@ describe("accounts component markup & security (DA-E14, DA-E18, DA-E23)", () => 
     expect(html).toContain(">Limit<");
     expect(html).toContain('aria-label="Antigravity Gemini Models 5h quota"');
     expect(html).not.toContain(">g1_b1<");
+  });
+
+  it("says why extra accounts configured for agy are ignored, and only then (FUG-130)", () => {
+    const render = (account: AccountVM) =>
+      renderToStaticMarkup(
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(AccountCard, {
+            account,
+            login: undefined,
+            nowMs: NOW_MS,
+            checking: false,
+            checkingVendor: false,
+            hasListError: false,
+            onRetry: () => undefined,
+            onStartLogin: () => undefined,
+            onCancelLogin: () => undefined,
+            onSubmitCode: async () => true,
+            onDismissLogin: () => undefined,
+            onOpenUrl: () => undefined,
+          }),
+        ),
+      );
+    const note =
+      "Antigravity keeps one sign-in for this machine, so Fugue uses the account Antigravity is signed in to and ignores extra accounts in your config.";
+    expect(extraAccountsNote(makeAccount({ vendor: "agy", extraAccountsIgnored: EXTRA_ACCOUNTS_UNSUPPORTED }))).toBe(note);
+    expect(extraAccountsNote(makeAccount({ vendor: "agy" }))).toBe("");
+    expect(extraAccountsNote(makeAccount({ vendor: "agy", extraAccountsIgnored: "something_else" }))).toBe("");
+    const ignored = render(makeAccount({ vendor: "agy", extraAccountsIgnored: EXTRA_ACCOUNTS_UNSUPPORTED }));
+    expect(ignored).toContain('data-part="account-extra-accounts-note"');
+    expect(ignored).toContain(note);
+    expect(render(makeAccount({ vendor: "claude" }))).not.toContain("account-extra-accounts-note");
   });
 
   it("escapes a hostile group or label and never renders it as markup (FUG-128)", () => {

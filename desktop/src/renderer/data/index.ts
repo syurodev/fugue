@@ -23,6 +23,7 @@ export {
   CHECK_OUTCOME_NOT_INSTALLED,
   CHECK_OUTCOME_OK,
   CHECK_OUTCOME_TIMED_OUT,
+  EXTRA_ACCOUNTS_UNSUPPORTED,
   isLoginActive,
   isRunningLoginState,
   LOGIN_STATE_CANCELLED,
@@ -275,6 +276,7 @@ export {
 export * from "./teamMetrics";
 export * from "./teamTreeModel";
 export * from "./teamTypes";
+export * from "./teamUsageModel";
 export { checkWorkspaceName, patchConfigName } from "./tomlName";
 export { PAGE_LIMIT } from "./transcriptLoader";
 export * from "./types";

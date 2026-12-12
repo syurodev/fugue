@@ -233,6 +233,33 @@ test.describe("Accounts & Quota: agy quota (FUG-128)", () => {
     });
   }
 
+  for (const theme of ["light", "dark"] as const) {
+    test(`agy card says why extra accounts are ignored (${theme}), and other vendors do not (FUG-130)`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+      });
+      try {
+        await page.goto(`${server.url}/?accounts-preview=1&scene=agy-single-account&theme=${theme}`, { waitUntil: "networkidle" });
+        await waitForFonts(page);
+        const note = page.locator('[data-part="account-card"][data-vendor="agy"] [data-part="account-extra-accounts-note"]');
+        await expect(note).toHaveText(
+          "Antigravity keeps one sign-in for this machine, so Fugue uses the account Antigravity is signed in to and ignores extra accounts in your config.",
+        );
+        await expect(page.locator('[data-part="account-card"][data-vendor="claude"] [data-part="account-extra-accounts-note"]')).toHaveCount(0);
+        const shotPath = path.join(SHOTS_DIR, `accounts-agy-single-account-${theme}-100.png`);
+        await page.screenshot({ path: shotPath, fullPage: false });
+        expect(fs.statSync(shotPath).size).toBeGreaterThan(10_000);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
   test("agy card with an account that has no quota says so instead of drawing empty bars", async ({ page }) => {
     await page.goto(`${server.url}/?accounts-preview=1&scene=agy-no-quota&theme=light`, { waitUntil: "networkidle" });
     await expect(page.getByText("No quota reported for this account.")).toBeVisible();

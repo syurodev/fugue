@@ -50,6 +50,7 @@ const EVENT_TRANSCRIPT_ITEM = "transcript.item";
 const EVENT_TRANSCRIPT_STATE = "transcript.state";
 const EVENT_TRANSCRIPT_DELTA = "transcript.delta";
 const EVENT_CHANNEL_APPENDED = "channel.appended";
+const EVENT_USAGE_UPDATED = "usage.updated";
 
 export const transcriptTopic = (session: string): string => `${TOPIC_TRANSCRIPT}${session}`;
 export const teamTopic = (team: string): string => `${TOPIC_TEAM}${team}`;
@@ -59,6 +60,8 @@ export const transcriptDeltaTopic = (session: string): string => `${TOPIC_TRANSC
 export type TeamChannelChange =
   | { readonly kind: "snapshot"; readonly lines: readonly ChannelLineVM[] }
   | { readonly kind: "appended"; readonly line: ChannelLineVM }
+  /** A task of the team reported usage (FUG-29); the host throttles this signal, and the counters come from the team read model. */
+  | { readonly kind: "usage" }
   /** The stream restarts and answers with a fresh snapshot. */
   | { readonly kind: "resync" };
 
@@ -289,6 +292,10 @@ function routeTeam(update: TopicUpdate, hooks: RouterHooks, team: string): void 
       hooks.teamChannel(team, { kind: "snapshot", lines: update.state.byteLength === 0 ? [] : linesFromSnapshot(parseJson<unknown>(update.state)) });
       return;
     case "event": {
+      if (update.type === EVENT_USAGE_UPDATED) {
+        hooks.teamChannel(team, { kind: "usage" });
+        return;
+      }
       if (update.type !== EVENT_CHANNEL_APPENDED) return;
       const line = lineFromWire(parseJson<unknown>(update.payload));
       if (line) hooks.teamChannel(team, { kind: "appended", line });

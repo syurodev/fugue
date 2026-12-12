@@ -270,9 +270,9 @@ export function createHostData({
       const live = teamStore.getState();
       if (change.kind === "snapshot") live.snapshot(team, change.lines);
       else if (change.kind === "appended") live.appended(team, change.line);
-      // Any word from the topic means the read model moved; read it again.
+      // Any word from the topic means the read model moved; read it again. A usage signal moves nothing else, so the team list stays.
       void queryClient.invalidateQueries({ queryKey: queryKeys.team(team) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.teams });
+      if (change.kind !== "usage") void queryClient.invalidateQueries({ queryKey: queryKeys.teams });
     },
     workspaceFileEvent: (event: FileWatchEvent) => fileWatch.emit(event),
     decodeFailed: (topic: string, error: unknown) => onDecodeError?.(topic, error),

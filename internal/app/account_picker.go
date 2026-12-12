@@ -310,7 +310,9 @@ func hasAccountID(list []vendor.Account, id string) bool {
 }
 
 // syncConfiguredAccounts registers extra vendor accounts from HostConfig when
-// multi-account opt-in is enabled and terms are accepted.
+// multi-account opt-in is enabled and terms are accepted. A vendor that allows
+// one account only (agy) never gets one: its configured extras are skipped and
+// the default account says why.
 func syncConfiguredAccounts(ctx context.Context, accounts *vendor.Accounts, dataDir string, hostCfg HostConfigReader) error {
 	if accounts == nil || hostCfg == nil {
 		return nil
@@ -329,6 +331,13 @@ func syncConfiguredAccounts(ctx context.Context, accounts *vendor.Accounts, data
 		userHome = ""
 	}
 	for vendorName, ids := range cfg.ExtraAccounts {
+		if len(ids) > 0 && !vendor.SupportsExtraAccounts(vendorName) {
+			// One line per vendor, with the vendor and a reason code only: the
+			// configured account IDs stay out of the log.
+			slog.WarnContext(ctx, "ignored extra vendor accounts", "vendor", vendorName, "reason_code", vendor.ExtraAccountsUnsupported)
+			accounts.NoteExtraAccountsIgnored(vendorName)
+			continue
+		}
 		if regErr := registerVendorExtraAccounts(accounts, dataDir, userHome, vendorName, ids); regErr != nil {
 			return regErr
 		}

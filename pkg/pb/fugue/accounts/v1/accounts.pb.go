@@ -151,9 +151,14 @@ type Account struct {
 	// check_outcome is how the latest check ended: "ok", "not_installed",
 	// "failed" or "timed_out"; empty before any check. A client words a failed
 	// check from it, for example "did not answer within 10s" for "timed_out".
-	CheckOutcome  string `protobuf:"bytes,12,opt,name=check_outcome,json=checkOutcome,proto3" json:"check_outcome,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CheckOutcome string `protobuf:"bytes,12,opt,name=check_outcome,json=checkOutcome,proto3" json:"check_outcome,omitempty"`
+	// extra_accounts_ignored is "single_account_vendor" when extra accounts were
+	// configured for this vendor and the host ignored them because the vendor
+	// allows one account only (agy keeps one machine-wide sign-in); empty
+	// otherwise.
+	ExtraAccountsIgnored string `protobuf:"bytes,13,opt,name=extra_accounts_ignored,json=extraAccountsIgnored,proto3" json:"extra_accounts_ignored,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Account) Reset() {
@@ -266,6 +271,13 @@ func (x *Account) GetCheckFailed() bool {
 func (x *Account) GetCheckOutcome() string {
 	if x != nil {
 		return x.CheckOutcome
+	}
+	return ""
+}
+
+func (x *Account) GetExtraAccountsIgnored() string {
+	if x != nil {
+		return x.ExtraAccountsIgnored
 	}
 	return ""
 }
@@ -784,7 +796,7 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"\tresets_at\x18\x03 \x01(\tR\bresetsAt\x12\x16\n" +
 	"\x06status\x18\x04 \x01(\tR\x06status\x12\x14\n" +
 	"\x05group\x18\x05 \x01(\tR\x05group\x12\x14\n" +
-	"\x05label\x18\x06 \x01(\tR\x05label\"\x9c\x03\n" +
+	"\x05label\x18\x06 \x01(\tR\x05label\"\xd2\x03\n" +
 	"\aAccount\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12!\n" +
@@ -802,7 +814,8 @@ const file_fugue_accounts_v1_accounts_proto_rawDesc = "" +
 	"checked_at\x18\n" +
 	" \x01(\tR\tcheckedAt\x12!\n" +
 	"\fcheck_failed\x18\v \x01(\bR\vcheckFailed\x12#\n" +
-	"\rcheck_outcome\x18\f \x01(\tR\fcheckOutcome\"\x15\n" +
+	"\rcheck_outcome\x18\f \x01(\tR\fcheckOutcome\x124\n" +
+	"\x16extra_accounts_ignored\x18\r \x01(\tR\x14extraAccountsIgnored\"\x15\n" +
 	"\x13ListAccountsRequest\"N\n" +
 	"\x14ListAccountsResponse\x126\n" +
 	"\baccounts\x18\x01 \x03(\v2\x1a.fugue.accounts.v1.AccountR\baccounts\"J\n" +

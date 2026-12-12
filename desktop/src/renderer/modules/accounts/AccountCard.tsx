@@ -3,7 +3,7 @@ import { Badge, Button, PanelCard } from "../../../kit";
 import { type AccountVM, isLoginActive, type LoginEntryVM } from "../../data";
 import { AccountLoginBlock } from "./AccountLoginBlock";
 import { AccountQuotaRows } from "./AccountQuotaRows";
-import { accountLoginChip, checkedLabel, shouldShowLoginSection, signInButtonLabel, vendorDisplayName } from "./accountsHelpers";
+import { accountLoginChip, checkedLabel, extraAccountsNote, shouldShowLoginSection, signInButtonLabel, vendorDisplayName } from "./accountsHelpers";
 
 export interface AccountCardProps {
   readonly account: AccountVM;
@@ -43,6 +43,7 @@ export function AccountCard({
 }: AccountCardProps) {
   const chip = accountLoginChip(account, nowMs, checking, hasListError);
   const checked = checkedLabel(account, nowMs);
+  const extraNote = extraAccountsNote(account);
   const loginActive = isLoginActive(login);
   const showLogin = shouldShowLoginSection(login);
 
@@ -95,6 +96,12 @@ export function AccountCard({
         ) : (
           <AccountQuotaRows account={account} nowMs={nowMs} />
         )}
+
+        {extraNote ? (
+          <p data-part="account-extra-accounts-note" className="text-small text-fg-muted">
+            {extraNote}
+          </p>
+        ) : null}
 
         {showLogin && login ? (
           <AccountLoginBlock vendor={account.vendor} login={login} onSubmitCode={onSubmitCode} onDismiss={onDismissLogin} onOpenUrl={onOpenUrl} />

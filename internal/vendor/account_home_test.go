@@ -121,14 +121,11 @@ func TestDefaultPrimaryHomeDirAndSymlinkHardening(t *testing.T) {
 	if got := DefaultPrimaryHomeDir("/home/u", "codex"); got != filepath.Join("/home/u", ".codex") {
 		t.Fatalf("codex primary home = %q", got)
 	}
-	if got := DefaultPrimaryHomeDir("/home/u", "agy"); got != "/home/u" {
-		t.Fatalf("agy primary home = %q", got)
-	}
 	if got := DefaultPrimaryHomeDir("", "claude"); got != "" {
 		t.Fatalf("empty home = %q, want empty", got)
 	}
 	assertSymlinkedPrimarySkipped(t)
-	assertSymlinkedIntermediateAndSrcSkipped(t)
+	assertSymlinkedSrcSkipped(t)
 }
 
 func assertSymlinkedPrimarySkipped(t *testing.T) {
@@ -151,25 +148,13 @@ func assertSymlinkedPrimarySkipped(t *testing.T) {
 	}
 }
 
-func assertSymlinkedIntermediateAndSrcSkipped(t *testing.T) {
+func assertSymlinkedSrcSkipped(t *testing.T) {
 	t.Helper()
 	dataDir := t.TempDir()
 	outside := t.TempDir()
 	if wErr := os.WriteFile(filepath.Join(outside, "settings.json"), []byte("{}"), 0o600); wErr != nil {
 		t.Fatal(wErr)
 	}
-	agyPrimary := t.TempDir()
-	if symErr := os.Symlink(outside, filepath.Join(agyPrimary, ".gemini")); symErr != nil {
-		t.Fatal(symErr)
-	}
-	home2, err := PrepareExtraHome(dataDir, "agy", "sym-inter", agyPrimary)
-	if err != nil {
-		t.Fatalf("PrepareExtraHome(sym-inter): %v", err)
-	}
-	if _, statErr := os.Lstat(filepath.Join(home2.ConfigDir, ".gemini", "settings.json")); !os.IsNotExist(statErr) {
-		t.Fatalf("symlinked intermediate .gemini must not be linked, err=%v", statErr)
-	}
-
 	claudePrimary := t.TempDir()
 	if symErr := os.Symlink(filepath.Join(outside, "settings.json"), filepath.Join(claudePrimary, "settings.json")); symErr != nil {
 		t.Fatal(symErr)
@@ -180,5 +165,32 @@ func assertSymlinkedIntermediateAndSrcSkipped(t *testing.T) {
 	}
 	if _, statErr := os.Lstat(filepath.Join(home3.ConfigDir, "settings.json")); !os.IsNotExist(statErr) {
 		t.Fatalf("symlinked source file must not be linked, err=%v", statErr)
+	}
+}
+
+func TestAgyAllowsOneAccountOnly(t *testing.T) {
+	t.Parallel()
+	if SupportsExtraAccounts("agy") || !SupportsExtraAccounts("claude") || !SupportsExtraAccounts("codex") {
+		t.Fatal("only claude and codex may have extra accounts")
+	}
+	dataDir := t.TempDir()
+	_, err := PrepareExtraHome(dataDir, "agy", "second", "")
+	if got := errcode.CodeOf(err); got != errcode.FailedPrecondition {
+		t.Fatalf("PrepareExtraHome(agy) code = %q, want %q", got, errcode.FailedPrecondition)
+	}
+	if _, statErr := os.Lstat(filepath.Join(dataDir, "vendor-homes")); !os.IsNotExist(statErr) {
+		t.Fatalf("PrepareExtraHome(agy) must create no directory, err=%v", statErr)
+	}
+	a := NewAccounts(clock.NewFake(time.Unix(1_700_000_000, 0)), []AccountVendor{{Name: "agy"}})
+	a.SetMultiAccountEnabled(true)
+	if got := errcode.CodeOf(a.RegisterAccount("agy", "second", AccountHome{})); got != errcode.FailedPrecondition {
+		t.Fatalf("RegisterAccount(agy) code = %q, want %q", got, errcode.FailedPrecondition)
+	}
+	if got := a.VendorAccounts("agy"); len(got) != 1 || got[0].ID != DefaultAccountID {
+		t.Fatalf("agy accounts = %+v, want only the default", got)
+	}
+	a.NoteExtraAccountsIgnored("agy")
+	if got := accountOf(t, a, "agy"); got.ExtraAccountsIgnored != ExtraAccountsUnsupported {
+		t.Fatalf("ExtraAccountsIgnored = %q, want %q", got.ExtraAccountsIgnored, ExtraAccountsUnsupported)
 	}
 }
