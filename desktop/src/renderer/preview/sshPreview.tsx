@@ -428,7 +428,7 @@ export function SshPreview() {
     });
 
     const mgr = new HostConnectionManager({ transport });
-    const data = createHostData({ transport, manager: mgr });
+    const data = createHostData({ transport, manager: mgr, agentUiClaim: async () => true });
     refresh = () => void data.queryClient.invalidateQueries({ queryKey: ["ssh"] });
     return { hostData: data, manager: mgr };
   }, [scene]);

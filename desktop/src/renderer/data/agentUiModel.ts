@@ -90,7 +90,7 @@ function parseDraft(value: unknown): Readonly<Record<string, string>> | null {
   return out;
 }
 
-export type AcceptResult = "delivered" | "malformed" | "expired" | "unknown_screen" | "duplicate";
+export type AcceptResult = "delivered" | "malformed" | "expired" | "unknown_screen" | "duplicate" | "not_claimed";
 
 export interface AgentReceiverOptions {
   /** The clock. Injected, so a test never waits. */
@@ -98,20 +98,25 @@ export interface AgentReceiverOptions {
   readonly screens: readonly AgentScreenDef[];
   /** Called with a request that passed every check. */
   readonly deliver: (request: AgentRequest, def: AgentScreenDef) => void;
+  /**
+   * Asks the main process whether this window handles the request: only the most recently focused window does, and only
+   * one window takes a request id (UIA-17). Fails closed: a window that cannot ask handles nothing.
+   */
+  readonly claim: (requestId: string) => Promise<boolean>;
   /** How many request ids are remembered to refuse a repeat. */
   readonly rememberIds?: number;
 }
 
 export interface AgentReceiver {
-  accept(workspaceId: string, payload: Uint8Array): AcceptResult;
+  accept(workspaceId: string, payload: Uint8Array): Promise<AcceptResult>;
 }
 
 /** Filters what the topic delivers. A refusal is silent: the agent is told `delivered` by the host and gets no ack (agent-ui §6). */
-export function createAgentReceiver({ now, screens, deliver, rememberIds = 256 }: AgentReceiverOptions): AgentReceiver {
+export function createAgentReceiver({ now, screens, deliver, claim, rememberIds = 256 }: AgentReceiverOptions): AgentReceiver {
   const byScreen = new Map(screens.map((def) => [def.screen, def]));
   const seen = new Set<string>();
   return {
-    accept(workspaceId, payload) {
+    async accept(workspaceId, payload) {
       const request = parseAgentRequest(payload, workspaceId);
       if (!request) return "malformed";
       if (request.expiresAtMs <= now()) return "expired";
@@ -123,6 +128,9 @@ export function createAgentReceiver({ now, screens, deliver, rememberIds = 256 }
         const oldest = seen.values().next().value;
         if (oldest !== undefined) seen.delete(oldest);
       }
+      // The claim is a round trip, so the request may have run out by the time it is granted.
+      if (!(await claim(request.requestId).catch(() => false))) return "not_claimed";
+      if (request.expiresAtMs <= now()) return "expired";
       deliver(request, def);
       return "delivered";
     },

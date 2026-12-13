@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentChanges, applyDraft, clearsStoredSecret, stillAgentFilled } from "../../agentui";
 import { draftFromConfig, emptySshDraft, type SshConfigVM } from "../../data";
-import { sshPrefillAdapter } from "./sshPrefill";
+import { SSH_FIELDS, sshPrefillAdapter } from "./sshPrefill";
 
 const config = (patch: Partial<SshConfigVM> = {}): SshConfigVM => ({
   id: "cfg-1",
@@ -115,5 +115,41 @@ describe("SSH prefill adapter (FUG-303)", () => {
     expect(form.name).not.toMatch(/[\u202E\u200B]/);
     expect([...filled].sort()).toEqual(["host", "name"]);
     expect([...hidden]).toEqual(["name"]);
+  });
+
+  it("leaves the secret empty whatever secret-like keys the draft carries, and marks none of them filled", () => {
+    const draft = { password: "hunter2", passphrase: "correct horse", secret: "s3cret", token: "t0ken", key_material: "-----BEGIN" };
+    for (const form of [emptySshDraft("ws-1"), draftFromConfig(config())]) {
+      const { form: after, filled } = applyDraft(sshPrefillAdapter, form, draft, ctx);
+      expect(after.secret).toBe("");
+      expect(filled.size).toBe(0);
+      expect(JSON.stringify(after)).not.toMatch(/hunter2|correct horse|s3cret|t0ken|BEGIN/);
+    }
+  });
+
+  it("registers no field whose name is one of the host's secret words (agent-ui §3.2)", () => {
+    const secretWords = new Set(["passphrase", "password", "token", "secret"]);
+    for (const field of SSH_FIELDS) {
+      expect(
+        field.name.split("_").some((word) => secretWords.has(word)),
+        field.name,
+      ).toBe(false);
+      expect(field.name, field.name).not.toContain("key_material");
+    }
+  });
+
+  it("compares the jump host by id, so a different configuration with the same name is a change", () => {
+    const twin = config({ id: "cfg-twin", name: "Jump box", host: "other.example.internal", hasSecret: false });
+    const both = { configs: [twin, jump] };
+    const saved = { ...draftFromConfig(config()), proxyJumpId: "cfg-jump" };
+    // The draft names "Jump box": the first match is the twin, which is a different item with the same name.
+    const { form, filled } = applyDraft(sshPrefillAdapter, saved, { proxy_jump: "Jump box" }, both);
+    expect(form.proxyJumpId).toBe("cfg-twin");
+    const changes = agentChanges(sshPrefillAdapter, filled, saved, form, both);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ name: "proxy_jump", before: "Jump box", after: "Jump box", endpoint: true });
+    expect(clearsStoredSecret(changes, true, false)).toBe(true);
+    // Editing it back to the same item removes the marker, by id too.
+    expect(stillAgentFilled(sshPrefillAdapter, filled, form, saved, both).size).toBe(0);
   });
 });

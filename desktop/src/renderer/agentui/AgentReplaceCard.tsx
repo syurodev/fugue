@@ -2,6 +2,7 @@
 // dialog would take the keyboard from whatever the user is typing in. The question is Fugue's own text; the session
 // label is the host's, shown as visible text.
 
+import type { ReactNode } from "react";
 import { Banner, Button } from "../../kit";
 import { visibleText } from "../data";
 import { SESSION_LABEL_MAX } from "./AgentBanner";
@@ -14,11 +15,13 @@ export interface AgentReplaceCardProps {
   /** The user keeps what is there; the draft is dropped and the session is muted for ten minutes. */
   readonly onKeep: () => void;
   readonly busy?: boolean;
+  /** What the draft would change, shown before the user agrees (UIA-15). */
+  readonly preview?: ReactNode;
 }
 
-export function AgentReplaceCard({ sessionLabel, reason, onReplace, onKeep, busy = false }: AgentReplaceCardProps) {
+export function AgentReplaceCard({ sessionLabel, reason, onReplace, onKeep, busy = false, preview }: AgentReplaceCardProps) {
   return (
-    <div data-part="agent-replace">
+    <div data-part="agent-replace" className="flex flex-col gap-sm">
       <Banner
         kind="warning"
         title="Replace with the agent's draft?"
@@ -37,12 +40,13 @@ export function AgentReplaceCard({ sessionLabel, reason, onReplace, onKeep, busy
             <Button size="xs" variant="ghost" busy={busy} onClick={onKeep}>
               Keep mine
             </Button>
-            <Button size="xs" variant="secondary" onClick={onReplace}>
+            <Button size="xs" variant="danger" onClick={onReplace}>
               Replace
             </Button>
           </>
         }
       />
+      {preview}
     </div>
   );
 }

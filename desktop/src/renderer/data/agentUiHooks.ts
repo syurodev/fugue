@@ -20,7 +20,7 @@ export function useAgentUiLatest(): AgentUiEntry | null {
 
 /** What the views do with a request: mark it dealt with, dismiss its banner, mute its session, remember an opened item. */
 export function useAgentUiControls() {
-  const { store, calls } = useHostData().agentUi;
+  const { store, calls, now } = useHostData().agentUi;
   return useMemo(
     () => ({
       handled: (screen: string, requestId: string) => store.getState().handled(screen, requestId),
@@ -28,8 +28,11 @@ export function useAgentUiControls() {
       rememberOpened: (screen: string, itemId: string, sessionId: string) => store.getState().rememberOpened(screen, itemId, sessionId),
       openedBy: (screen: string, itemId: string): string | undefined => store.getState().openedItems[`${screen}\u0000${itemId}`],
       mute: (sessionId: string, screen: string) => calls.mute(sessionId, screen),
+      /** The newest request for the screen, read now: a slot decides on this, never on a copy a render held. */
+      current: (screen: string) => store.getState().entries[screen],
+      now,
     }),
-    [store, calls],
+    [store, calls, now],
   );
 }
 

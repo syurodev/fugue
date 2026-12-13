@@ -85,6 +85,8 @@ export interface HostDataOptions {
   readonly newLoginCodeCommandId?: () => string;
   /** Where the team threads' read positions are kept; the window's `localStorage` when unset. */
   readonly readCursorStorage?: CursorStorage;
+  /** Whether this window handles an agent request. The preload bridge when unset; previews and tests pass their own. */
+  readonly agentUiClaim?: (requestId: string) => Promise<boolean>;
   /** Called with an update that could not be decoded; the update is skipped. */
   readonly onDecodeError?: (topic: string, error: unknown) => void;
 }
@@ -166,6 +168,7 @@ export function createHostData({
   windowLocks,
   newLoginCodeCommandId,
   readCursorStorage,
+  agentUiClaim,
   onDecodeError,
 }: HostDataOptions): HostData {
   // A list a draft pane may need long after the session pane that read it is closed.
@@ -250,7 +253,7 @@ export function createHostData({
       if (epoch === epochOf(teamId)) teamStore.getState().paged(teamId, page, CHANNEL_PAGE_LIMIT);
     },
   };
-  const agentUi = createAgentUiData(manager, createClient(UiActionsService, transport));
+  const agentUi = createAgentUiData(manager, createClient(UiActionsService, transport), agentUiClaim);
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.

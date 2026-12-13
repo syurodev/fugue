@@ -31,7 +31,7 @@ type Recorded = {
 };
 /** The e2e tsconfig has no DOM lib: the few page shapes this spec touches. */
 type Dom = {
-  createElement(tag: string): { id: string; setAttribute(name: string, value: string): void; focus(): void };
+  createElement(tag: string): { id: string; style: { cssText: string }; setAttribute(name: string, value: string): void; focus(): void };
   body: { append(node: unknown): void };
   activeElement: { id: string } | null;
 };
@@ -73,6 +73,7 @@ async function open(page: Page, theme: "light" | "dark") {
 }
 
 async function shot(page: Page, name: string) {
+  await page.evaluate(() => (globalThis as unknown as { scrollTo(x: number, y: number): void }).scrollTo(0, 0));
   await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
@@ -111,6 +112,8 @@ for (const theme of ["light", "dark"] as const) {
         const doc = (globalThis as unknown as { document: Dom }).document;
         const input = doc.createElement("input");
         input.id = "typing";
+        // Out of sight and out of the layout: it must neither show in the shots nor scroll the page when it takes the focus.
+        input.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
         input.setAttribute("aria-label", "typing");
         doc.body.append(input);
         input.focus();
@@ -122,7 +125,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(banner(page)).toContainText("An agent session opened this screen");
       await expect(banner(page).locator('[data-part="agent-session-label"]')).toHaveText("Claude #2");
       await expect(banner(page).getByRole("button", { name: "Dismiss" })).toBeVisible();
-      await expect(banner(page).getByRole("button", { name: "Stop this session from opening screens" })).toBeVisible();
+      await expect(banner(page).getByRole("button", { name: "Mute this session here for 10 minutes" })).toBeVisible();
 
       await expect(field(page, "Name")).toHaveValue("Replica via bastion");
       await expect(field(page, "Host")).toHaveValue("replica.example.internal");
@@ -158,7 +161,7 @@ for (const theme of ["light", "dark"] as const) {
     test("stopping the session calls MuteUISession and nothing else", async ({ page }) => {
       await open(page, theme);
       await deliver(page, { ...PREFILL, session_id: "session-7" }, () => expect(banner(page)).toBeVisible({ timeout: 500 }));
-      await banner(page).getByRole("button", { name: "Stop this session from opening screens" }).click();
+      await banner(page).getByRole("button", { name: "Mute this session here for 10 minutes" }).click();
       await expect(banner(page)).toHaveCount(0);
       expect((await recorded(page)).mutes).toEqual([{ sessionId: "session-7", screen: "ssh.config" }]);
       await expectNoWrites(page);
@@ -194,6 +197,30 @@ for (const theme of ["light", "dark"] as const) {
       await expect(field(page, "Name")).toHaveValue("Replica via bastion");
       await expect(markers(page)).toHaveCount(6);
       await expectNoWrites(page);
+    });
+
+    test("a saved item the agent did not open asks first, and the question already shows what would change; a long host wraps in full", async ({ page }) => {
+      await open(page, theme);
+      await deliver(page, { kind: "open", screen: "ssh.config" }, () => expect(page.locator('[data-testid="ssh-slot"]')).toBeVisible({ timeout: 500 }));
+      await page.locator('[data-part="ssh-row"]', { hasText: "Staging bastion" }).click();
+      await expect(field(page, "Name")).toHaveValue("Staging bastion");
+
+      const longHost = `${"deep-".repeat(20)}replica.example.internal`;
+      await agent(page, { kind: "prefill", screen: "ssh.config", request_id: "req-prev-1", draft: { host: longHost } });
+      const ask = page.locator('[data-part="agent-replace"]');
+      await expect(ask.getByText("Replace with the agent's draft?")).toBeVisible();
+      // The form is untouched, and the table is already there, before the user agrees.
+      await expect(field(page, "Host")).toHaveValue("bastion.example.internal");
+      const row = ask.locator('[data-part="agent-diff-row"][data-field="host"]');
+      await expect(row.locator('[data-part="agent-diff-new"]')).toHaveText(longHost);
+      await expect(ask.locator("th[scope=col]")).toHaveText(["Field", "Was", "Now", "Flag"]);
+      await expect(row.locator("th[scope=row]")).toHaveText("Host");
+      // Wrapped in full: the cell is not wider than its box, so the end of the host is not clipped.
+      expect(
+        await row.locator('[data-part="agent-diff-new"]').evaluate((el: { scrollWidth: number; clientWidth: number }) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await expectNoWrites(page);
+      await shot(page, `agent-ssh-replace-preview-${theme}`);
     });
 
     test("a draft with bidi and invisible characters shows them as visible codes", async ({ page }) => {

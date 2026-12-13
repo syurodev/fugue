@@ -3,7 +3,7 @@
 // files. A passphrase or password is write-only and cleared after a save.
 
 import { ChevronLeft, Copy, FileInput, Plus, Server, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Banner, Button, cn, Dialog, IconButton, ScrollArea, SlotContainer, Tooltip } from "../../../kit";
 import { AgentBanner, AgentDiff, AgentReplaceCard, AgentSecretNote, agentChanges, applyDraft, clearsStoredSecret, stillAgentFilled } from "../../agentui";
 import {
@@ -32,7 +32,7 @@ import { SshForm } from "./SshForm";
 import { SshImportDialog } from "./SshImportDialog";
 import { SshList } from "./SshList";
 import { SshTestPanel } from "./SshTestPanel";
-import { type SshPrefillContext, sshPrefillAdapter } from "./sshPrefill";
+import { previewSshDraft, type SshPrefillContext, sshPrefillAdapter } from "./sshPrefill";
 import { type SshAgentApplication, useSshAgentRequests } from "./useSshAgentRequests";
 import { useSshTest } from "./useSshTest";
 
@@ -66,6 +66,8 @@ interface EditorProps {
   readonly onUnsavedChange: (unsaved: boolean) => void;
   /** A draft an agent sent for this form, applied once as it mounts (FUG-303). The user still reviews and saves. */
   readonly agent?: SshAgentApplication | undefined;
+  /** The question "Replace with the agent's draft?" for this form, shown above it, inside the scrolling area. */
+  readonly agentAsk?: ReactNode;
 }
 
 function SshEditor({
@@ -81,6 +83,7 @@ function SshEditor({
   onBack,
   onUnsavedChange,
   agent,
+  agentAsk,
 }: EditorProps) {
   const context = useMemo<SshPrefillContext>(() => ({ configs }), [configs]);
   const [initial] = useState(() => (agent ? applyDraft(sshPrefillAdapter, seed, agent.request.draft, context) : null));
@@ -210,6 +213,7 @@ function SshEditor({
       <ScrollArea className="min-h-0 flex-1" viewportClassName="px-lg py-lg">
         <div className="mx-auto flex w-full max-w-[560px] flex-col gap-lg">
           {saveError ? <Banner kind="danger" message={saveError} dismissible onDismiss={() => setSaveError(null)} /> : null}
+          {agentAsk}
           {saved ? <AgentDiff changes={changes} clearsSecret={agentClearsSecret} secretName={draft.auth === "password" ? "password" : "passphrase"} /> : null}
           <SshForm
             draft={draft}
@@ -327,6 +331,23 @@ function SshView({ pane }: SlotProps) {
     </div>
   );
 
+  // Before the user agrees to replace a saved item's form, show what the draft would change in it (UIA-15).
+  const asked = agent.ask?.currentId === undefined ? undefined : configs.find((c) => c.id === agent.ask?.currentId);
+  const preview = agent.ask && asked ? previewSshDraft(asked, agent.ask.request.draft, configs) : undefined;
+  const askPreview = preview ? (
+    <AgentDiff changes={preview.changes} clearsSecret={preview.clearsSecret} secretName={asked?.auth === "password" ? "password" : "passphrase"} />
+  ) : undefined;
+
+  const askCard = agent.ask ? (
+    <AgentReplaceCard
+      sessionLabel={agent.ask.request.sessionLabel}
+      reason={agent.ask.reason}
+      onReplace={agent.replace}
+      onKeep={agent.keep}
+      preview={askPreview}
+    />
+  ) : undefined;
+
   const seed: SshDraft | null = creating && selection?.kind === "new" ? selection.seed : current ? draftFromConfig(current) : null;
   // Locked, the host sends names only and the form is blank: the editor starts over when the vault unlocks, so it shows the real details.
   const editorKey = `${baseKey}:${withheld ? "locked" : "open"}:${agent.application?.request.requestId ?? ""}`;
@@ -360,15 +381,12 @@ function SshView({ pane }: SlotProps) {
           ),
         }}
         banner={
-          withheld || agent.entry?.bannerOpen || agent.ask ? (
+          withheld || agent.entry?.bannerOpen ? (
             <div className="flex flex-col gap-sm">
               {withheld ? (
                 <Banner kind="warning" message="The vault is locked, so only names are shown. Unlock it to see the details and to make changes." />
               ) : null}
               <AgentBanner entry={agent.entry} />
-              {agent.ask ? (
-                <AgentReplaceCard sessionLabel={agent.ask.request.sessionLabel} reason={agent.ask.reason} onReplace={agent.replace} onKeep={agent.keep} />
-              ) : null}
             </div>
           ) : undefined
         }
@@ -407,6 +425,7 @@ function SshView({ pane }: SlotProps) {
                 onBack={() => setEditorOpen(false)}
                 onUnsavedChange={setUnsaved}
                 agent={agent.application ?? undefined}
+                agentAsk={askCard}
               />
             ) : (
               <p className="m-0 flex flex-1 items-center justify-center p-xl text-small text-fg-muted">Select a configuration, or create one.</p>

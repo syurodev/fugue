@@ -106,25 +106,50 @@ describe("agent ui over the real data path (UIA-E10, UIA-E12)", () => {
 });
 
 describe("no path from an agent request to a write (UIA-10, UIA-T08)", () => {
-  const dir = path.dirname(fileURLToPath(import.meta.url));
-  const files = [
-    ...fs
-      .readdirSync(dir)
-      .filter((f) => /^agentUi(?!.*\.test).*\.ts$/.test(f))
-      .map((f) => path.join(dir, f)),
-    ...fs
-      .readdirSync(path.join(dir, "..", "agentui"))
-      .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
-      .map((f) => path.join(dir, "..", "agentui", f)),
+  const rendererDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const dir = (...parts: string[]) => path.join(rendererDir, ...parts);
+  const agentDir = fs
+    .readdirSync(dir("agentui"))
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
+    .map((f) => dir("agentui", f));
+  const dataFiles = fs
+    .readdirSync(dir("data"))
+    .filter((f) => /^agentUi(?!.*\.test).*\.ts$/.test(f))
+    .map((f) => dir("data", f));
+  // The module and frame files that act on a request: none of them may reach a write.
+  const handlers = [
+    dir("modules", "ssh", "useSshAgentRequests.ts"),
+    dir("modules", "ssh", "sshPrefill.ts"),
+    dir("modules", "vault", "useVaultAgentEntry.ts"),
+    dir("frame", "useAgentOpen.tsx"),
   ];
+  const files = [...agentDir, ...dataFiles, ...handlers];
+
+  /** The module specifiers a file imports, and what it imports from them. */
+  const importsOf = (source: string): { from: string; names: string }[] =>
+    [...source.matchAll(/import\s+(?:type\s+)?([^;]*?)\s+from\s+["']([^"']+)["']/g)].map((m) => ({ names: m[1] ?? "", from: m[2] ?? "" }));
 
   it("the agent files never name a save, test, trust, delete or secret call (the mute call is the only host call)", () => {
-    expect(files.length).toBeGreaterThan(8);
+    expect(files.length).toBeGreaterThan(12);
     for (const file of files) {
       const source = fs.readFileSync(file, "utf8");
       expect(source, file).not.toMatch(
         /\.(save|duplicate)\(|trustHostKey|provideSecret|putSecret|deleteSecret|testConnection|useSshCall|useSshTest|SshConfigService|SecretService|VaultService/,
       );
+    }
+  });
+
+  it("none of them imports a write hook, an Actions module, or the generated ssh, secrets or vault clients", () => {
+    for (const file of files) {
+      for (const { from, names } of importsOf(fs.readFileSync(file, "utf8"))) {
+        expect(`${file}: ${names}`, `${file} imports ${from}`).not.toMatch(
+          /\buseSshCall\b|\buseSshTest\b|\buseVaultLock\b|\buseSecretWrites?\b|\bcreate(?!AgentUiActions\b)\w*Actions\b/,
+        );
+        // The mute call is the one Actions module an agent file may use, and only the data layer's own file does.
+        if (/Actions$/.test(from) && !file.endsWith("agentUiData.ts")) expect(`${file} imports ${from}`).toBe("not an Actions module");
+        expect(from, file).not.toMatch(/gen\/fugue\/(ssh|secrets|vault)\b/);
+        expect(from, file).not.toMatch(/\/(ssh|vault|secrets|workspace)(Actions|Hooks)$/);
+      }
     }
   });
 });

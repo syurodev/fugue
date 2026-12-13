@@ -46,7 +46,7 @@ export function AgentBanner({ entry }: { readonly entry: AgentUiEntry | undefine
         actions={
           <>
             <Button size="xs" variant="ghost" busy={muting} onClick={() => void mute()}>
-              Stop this session from opening screens
+              Mute this session here for 10 minutes
             </Button>
             <Button size="xs" variant="secondary" onClick={() => controls.dismissBanner(screen, requestId)}>
               Dismiss

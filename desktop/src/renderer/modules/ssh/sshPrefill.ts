@@ -3,8 +3,19 @@
 // user types them (UIA-05). Endpoint fields (host, port, user, auth, key path, jump host) are the ones that decide
 // where a stored secret would be sent.
 
-import type { PrefillAdapter, PrefillField } from "../../agentui";
-import { AUTH_LABEL, jumpChoices, parsePort, type SshAuthVM, type SshConfigVM, type SshDraft, type SshSaveModeVM, withAuth, withSaveMode } from "../../data";
+import { type AgentChange, agentChanges, applyDraft, clearsStoredSecret, type PrefillAdapter, type PrefillField } from "../../agentui";
+import {
+  AUTH_LABEL,
+  draftFromConfig,
+  jumpChoices,
+  parsePort,
+  type SshAuthVM,
+  type SshConfigVM,
+  type SshDraft,
+  type SshSaveModeVM,
+  withAuth,
+  withSaveMode,
+} from "../../data";
 
 /** What the adapter needs besides the form: the saved configurations a jump host is named from. */
 export interface SshPrefillContext {
@@ -68,6 +79,8 @@ export const SSH_FIELDS: readonly Field[] = [
     name: "proxy_jump",
     label: "ProxyJump",
     endpoint: true,
+    // Two configurations can share a name: the jump host is the same only when it is the same item.
+    identity: (form) => form.proxyJumpId,
     read: (form, ctx) => (form.proxyJumpId === "" ? "None" : (ctx.configs.find((c) => c.id === form.proxyJumpId)?.name ?? "Unavailable configuration")),
     // The host sends the jump configuration's name; only a saved one that may be a jump (one level, SSH-06) fits.
     write: (form, value, ctx) => {
@@ -85,3 +98,16 @@ export const SSH_FIELDS: readonly Field[] = [
 ];
 
 export const sshPrefillAdapter: PrefillAdapter<SshDraft, SshPrefillContext> = { screen: "ssh.config", fields: SSH_FIELDS };
+
+/** What a draft would change in a saved configuration, for the question asked before it is applied (UIA-15). Nothing is applied. */
+export function previewSshDraft(
+  saved: SshConfigVM,
+  draft: Readonly<Record<string, string>>,
+  configs: readonly SshConfigVM[],
+): { readonly changes: readonly AgentChange[]; readonly clearsSecret: boolean } {
+  const context = { configs };
+  const base = draftFromConfig(saved);
+  const { form, filled } = applyDraft(sshPrefillAdapter, base, draft, context);
+  const changes = agentChanges(sshPrefillAdapter, filled, base, form, context);
+  return { changes, clearsSecret: clearsStoredSecret(changes, saved.hasSecret, false) };
+}

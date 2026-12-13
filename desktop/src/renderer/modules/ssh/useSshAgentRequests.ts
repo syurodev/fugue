@@ -19,6 +19,9 @@ export interface SshAgentAsk {
   readonly request: AgentRequest;
   readonly reason: "dirty" | "existing";
   readonly target: PrefillTarget;
+  /** The form the question was asked about: the answer only applies to that form. */
+  readonly baseKey: string;
+  readonly currentId: string | undefined;
 }
 
 export interface SshAgentParams {
@@ -60,14 +63,25 @@ export function useSshAgentRequests(p: SshAgentParams): SshAgentState {
   const { baseKey } = p;
   useEffect(() => {
     setApplied((a) => (a && a.target !== baseKey ? null : a));
+    // The user went to another form: the question was about the one they left.
+    setAsk((a) => (a && a.baseKey !== baseKey ? null : a));
   }, [baseKey]);
 
   const apply = (request: AgentRequest, target: PrefillTarget) => {
     setApplied({ request, target: target === "existing" ? p.baseKey : p.freshNew() });
   };
 
-  const process = useEffectEvent((request: AgentRequest) => {
+  const process = useEffectEvent((seen: AgentRequest) => {
+    // Decide on the store as it is now: a second slot of the same screen, or an earlier pass, may have taken it already.
+    const live = controls.current(seen.screen);
+    if (!live || live.handled || live.request.requestId !== seen.requestId) return;
+    const request = live.request;
     controls.handled(request.screen, request.requestId);
+    // A request that ran out while no slot could show it is dropped, never applied late (agent-ui §6).
+    if (request.expiresAtMs <= controls.now()) {
+      controls.dismissBanner(request.screen, request.requestId);
+      return;
+    }
     if (request.kind === "open") {
       // An open never replaces a form the user is working in.
       const item = request.itemId === "" ? undefined : p.configs.find((c) => c.id === request.itemId);
@@ -79,7 +93,7 @@ export function useSshAgentRequests(p: SshAgentParams): SshAgentState {
     }
     const openedBySession = p.currentId !== undefined && controls.openedBy(request.screen, p.currentId) === request.sessionId;
     if (decidePrefill({ target: p.target, dirty: p.unsaved, openedBySession }) === "apply") apply(request, p.target);
-    else setAsk({ request, reason: p.unsaved ? "dirty" : "existing", target: p.target });
+    else setAsk({ request, reason: p.unsaved ? "dirty" : "existing", target: p.target, baseKey: p.baseKey, currentId: p.currentId });
   });
   useEffect(() => {
     if (entry && !entry.handled && p.ready) process(entry.request);
@@ -90,7 +104,8 @@ export function useSshAgentRequests(p: SshAgentParams): SshAgentState {
     ask,
     application,
     replace: () => {
-      if (!ask) return;
+      // Only for the form the question was about; if the user moved on, a stale button must change nothing.
+      if (!ask || ask.baseKey !== p.baseKey) return;
       setAsk(null);
       apply(ask.request, ask.target);
     },

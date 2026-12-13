@@ -10,6 +10,7 @@ import { type SshAgentParams, type SshAgentState, useSshAgentRequests } from "./
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const NOW = Date.UTC(2026, 11, 13, 9, 30);
 const def = AGENT_SCREENS[0];
 if (!def) throw new Error("no screens");
 
@@ -39,7 +40,7 @@ const request = (patch: Partial<AgentRequest> = {}): AgentRequest => ({
   sessionId: "s-1",
   sessionLabel: "Claude #1",
   requestId: "req-1",
-  expiresAtMs: 1,
+  expiresAtMs: NOW + 30_000,
   ...patch,
 });
 
@@ -65,6 +66,7 @@ describe("SSH agent requests", () => {
   let host: HTMLElement;
   let store: ReturnType<typeof createAgentUiStore>;
   let mutes: { sessionId: string; screen: string }[];
+  let clock = NOW;
   const out: { current: SshAgentState | undefined } = { current: undefined };
   const state = (): SshAgentState => {
     if (!out.current) throw new Error("the probe has not rendered");
@@ -80,6 +82,7 @@ describe("SSH agent requests", () => {
         calls: { mute: async (sessionId: string, screen: string) => void mutes.push({ sessionId, screen }) },
         watch: () => () => undefined,
         accept: () => undefined,
+        now: () => clock,
       },
     } as unknown as HostData;
     act(() => root.render(createElement(HostDataProvider, { data }, createElement(Probe, { params: { ...base, ...params }, out }))));
@@ -89,6 +92,7 @@ describe("SSH agent requests", () => {
   beforeEach(() => {
     store = createAgentUiStore();
     mutes = [];
+    clock = NOW;
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -172,5 +176,54 @@ describe("SSH agent requests", () => {
     mount({ ready: true, workspaceId: "ws-2" });
     expect(state().entry).toBeUndefined();
     expect(store.getState().entries["ssh.config"]?.handled).toBe(false);
+  });
+
+  it("ties the question to its form: ask on one saved item, move to another, and Replace changes nothing", () => {
+    mount({ target: "existing", currentId: "cfg-1", baseKey: "cfg-1" });
+    receive();
+    const stale = state().replace;
+    expect(state().ask).toMatchObject({ baseKey: "cfg-1", currentId: "cfg-1" });
+    // The user moves to a dirty form of another item. The question is gone, and a stale Replace does nothing.
+    mount({ target: "existing", currentId: "cfg-2", baseKey: "cfg-2", unsaved: true });
+    expect(state().ask).toBeNull();
+    act(() => stale());
+    expect(state().application).toBeNull();
+    expect(state().ask).toBeNull();
+  });
+
+  it("drops a request that expired before the slot could handle it: no question, no fill, banner closed", () => {
+    clock = NOW + 31_000;
+    mount({ freshNew: () => "new-1" });
+    receive();
+    expect(state().ask).toBeNull();
+    expect(state().application).toBeNull();
+    expect(store.getState().entries["ssh.config"]).toMatchObject({ handled: true, bannerOpen: false });
+  });
+
+  it("does not fill when the user dismissed the chip and opened the screen by hand later", () => {
+    receive();
+    // The chip's Dismiss marks the request handled before any slot exists.
+    act(() => store.getState().handled("ssh.config", "req-1"));
+    mount({ freshNew: () => "new-1" });
+    expect(state().application).toBeNull();
+    expect(state().ask).toBeNull();
+  });
+
+  it("does not fill on a late Open after the request ran out", () => {
+    receive();
+    clock = NOW + 30_001;
+    mount({ freshNew: () => "new-1" });
+    expect(state().application).toBeNull();
+  });
+
+  it("lets only one of two slots for the same screen apply a request", () => {
+    const fresh = vi.fn(() => "new-1");
+    receive();
+    mount({ freshNew: fresh });
+    const other = vi.fn(() => "new-9");
+    // A second slot reads the store as it is now: the request is already handled.
+    mount({ freshNew: other });
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
   });
 });

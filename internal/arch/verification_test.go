@@ -64,6 +64,7 @@ func seededPrefixCounts() map[string]int {
 		"CL-E":  12,
 		"FE-E":  14,
 		"SSH-E": 17,
+		"UIA-E": 17,
 	}
 }
 

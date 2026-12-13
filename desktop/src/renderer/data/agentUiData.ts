@@ -11,18 +11,34 @@ import { uiTopic } from "./topicRouter";
 export interface AgentUiData {
   readonly store: AgentUiStore;
   readonly calls: AgentUiCalls;
+  /** The clock requests are judged by: injected, so a test never waits. */
+  readonly now: () => number;
   /** Listens to `ui:<workspace_id>` while at least one view holds the watch. The last release stops listening. */
   watch(workspaceId: string): () => void;
   /** The router's hook: filters and delivers one request. Nothing is logged. */
   accept(workspaceId: string, payload: Uint8Array): void;
 }
 
-export function createAgentUiData(manager: HostConnectionManager, client: Client<typeof UiActionsService>, now: () => number = Date.now): AgentUiData {
+/** The main process's answer, through the preload bridge. With no bridge (a browser, a test) nothing is claimed: fail closed. */
+export function bridgeClaim(): (requestId: string) => Promise<boolean> {
+  return (requestId) => {
+    const bridge = typeof window === "undefined" ? undefined : window.fugue?.agentUi;
+    return bridge ? bridge.claim(requestId) : Promise.resolve(false);
+  };
+}
+
+export function createAgentUiData(
+  manager: HostConnectionManager,
+  client: Client<typeof UiActionsService>,
+  claim: (requestId: string) => Promise<boolean> = bridgeClaim(),
+  now: () => number = Date.now,
+): AgentUiData {
   const store = createAgentUiStore();
-  const receiver = createAgentReceiver({ now, screens: AGENT_SCREENS, deliver: (request, def) => store.getState().received(request, def) });
+  const receiver = createAgentReceiver({ now, claim, screens: AGENT_SCREENS, deliver: (request, def) => store.getState().received(request, def) });
   const held = new Map<string, number>();
   return {
     store,
+    now,
     calls: createAgentUiActions(client),
     accept: (workspaceId, payload) => void receiver.accept(workspaceId, payload),
     watch(workspaceId) {

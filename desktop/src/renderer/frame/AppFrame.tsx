@@ -45,6 +45,8 @@ export interface AppFrameProps {
   readonly requestedSection?: { readonly section: CompanionSection; readonly nonce: number };
   /** A screen an agent asked to open (FUG-303): it opens beside the active slot and never takes the focus. */
   readonly requestedAgentScreen?: AgentOpenRequest;
+  /** The user dismissed the chip for that request: it must not be applied later. */
+  readonly onAgentScreenDismissed?: (screen: string, requestId: string) => void;
 }
 
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -104,6 +106,7 @@ export function AppFrame({
   windowControlsOverride,
   requestedSection,
   requestedAgentScreen,
+  onAgentScreenDismissed,
 }: AppFrameProps) {
   const bridge = windowControlsOverride ?? (typeof window !== "undefined" ? (window.fugue?.windowControls ?? window.windowControls) : undefined);
   const platform = resolvePlatform(platformOverride, bridge);
@@ -386,7 +389,7 @@ export function AppFrame({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [dispatch, gridState.activeSlotId, handleNewWindow, platform, shortcuts, toggleSidebar]);
 
-  const agentChip = useAgentOpen(requestedAgentScreen, gridState, dispatch);
+  const agentChip = useAgentOpen(requestedAgentScreen, gridState, dispatch, onAgentScreenDismissed);
   const activePane = useMemo(() => findSlotPosition(viewState, viewState.activeSlotId)?.pane, [viewState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");
   const activePreset = detectPreset(gridState);

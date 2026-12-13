@@ -104,10 +104,10 @@ export const LANG_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
 /** internal/hostapi/ssh_handler.go: sshRequestMaxBytes. A configuration is small and a secret is at most 4 KiB. Keep the two equal. */
 export const SSH_REQUEST_MAX_BYTES = 64 * 1024;
 
-/** The key file chooser IPC (FUG-287) answers with a path only; the main process refuses one longer than the host's key path limit (4096 bytes). */
 /** internal/hostapi/uiactions_handler.go: uiactionsRequestMaxBytes. Two short strings; keep the two equal. */
 export const UIACTIONS_REQUEST_MAX_BYTES = 4 * 1024;
 
+/** The key file chooser IPC (FUG-287) answers with a path only; the main process refuses one longer than the host's key path limit (4096 bytes). */
 export const KEY_FILE_PATH_MAX_BYTES = 4096;
 
 export const ALLOWED_RULES: readonly Rule[] = [
