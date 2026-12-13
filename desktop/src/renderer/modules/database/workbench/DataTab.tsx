@@ -7,12 +7,13 @@ import { useMemo, useState } from "react";
 import { Banner, Button, CodeLine, type CodeLineSuggestion, ServerText, Spinner, Tooltip } from "../../../../kit";
 import { type DbConnectionVM, type DbFailure, dbFailureText, type TableDescriptionVM } from "../../../data";
 import { useEngines } from "../engines";
+import { openExport } from "../export";
 import { CellViewer, type OpenCell } from "../grid/CellViewer";
 import { cellAt, unpackRow } from "../grid/packedRow";
 import { ROW_CAP } from "../grid/pageStore";
 import { ResultGrid } from "../grid/ResultGrid";
 import { databaseViewStore } from "../viewStore";
-import { fkJump, fkLinksByColumn } from "./browseModel";
+import { exportSql, fkJump, fkLinksByColumn, sortIndexOf } from "./browseModel";
 import type { TableTab } from "./tabs";
 import type { TableData } from "./useTableData";
 
@@ -66,6 +67,24 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
     });
   };
 
+  // The export reads the whole table again on this tab's session, under the filter that ran and in the sort that is shown.
+  const openExportSheet = () => {
+    if (!conn) return;
+    const sortName = data.sort ? description?.columns[sortIndexOf(description, data.grid.columns[data.sort.col]) ?? -1]?.name.name : undefined;
+    openExport({
+      workspaceId: tab.workspaceId,
+      name: tab.tableDisplay,
+      engine: conn.engine,
+      source: {
+        kind: "session",
+        sessionId: data.sessionId,
+        sql: exportSql(conn.engine, tab, data.applied, sortName && data.sort ? { column: sortName, desc: data.sort.desc } : null),
+      },
+      schema: tab.schema,
+      table: tab.table,
+    });
+  };
+
   const filterFailure: DbFailure | null = data.failure?.kind === "invalid_filter" ? data.failure : null;
   const otherFailure = data.failure && !filterFailure ? data.failure : null;
   const running = data.loading || data.phase === "opening";
@@ -104,13 +123,15 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
           Apply
         </Button>
         <RowCount description={description} data={data} note={spec.workbench.rowEstimateNote} />
-        <Tooltip content="Coming soon" side="bottom">
-          <span className="inline-flex">
-            <Button size="sm" variant="bordered" disabled icon={<Download className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}>
-              Export…
-            </Button>
-          </span>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant="bordered"
+          disabled={data.phase !== "ready" || data.sessionId === ""}
+          icon={<Download className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+          onClick={openExportSheet}
+        >
+          Export…
+        </Button>
       </div>
       {filterFailure ? <Banner kind="danger" message={dbFailureText(filterFailure)} className="m-sm" /> : null}
       {otherFailure ? <Banner kind="danger" message={dbFailureText(otherFailure)} actionLabel="Retry" onAction={data.reload} className="m-sm" /> : null}
@@ -132,6 +153,7 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
               if (cell && column) setViewing({ row, col, cell, column });
             }}
             onNearEnd={data.loadMore}
+            onExport={openExportSheet}
             dialect={spec.workbench.sql}
             noBackslashEscapes={data.noBackslashEscapes}
             sqlTable={sqlTable}

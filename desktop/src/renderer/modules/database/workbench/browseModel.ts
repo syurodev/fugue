@@ -2,7 +2,8 @@
 // tested without a screen. The host takes the table and the column from its own catalog: the sort travels as an index into the
 // described columns and a jump as the key's name with the key's values. No SQL identifier is ever built on this side.
 
-import type { BrowseRequest, CellVM, FkJumpRequest, ResultColumnVM, TableDescriptionVM, TableForeignKeyVM } from "../../../data";
+import type { BrowseRequest, CellVM, DbEngineVM, FkJumpRequest, ResultColumnVM, TableDescriptionVM, TableForeignKeyVM } from "../../../data";
+import { quoteIdent, tableSelectSql } from "../export/exportModel";
 
 export interface SortState {
   /** Index of the result column. */
@@ -87,4 +88,21 @@ export function fkJump(
     table: link.fk.refTable.name,
     request: { sourceSchema: source.schema, sourceTable: source.table, foreignKey: link.fk.name, values: values as readonly CellVM[] },
   };
+}
+
+/**
+ * The one read statement an export runs again on the table tab's session: the whole table under the filter that is applied, in the sort
+ * that is shown. The names are the catalog's exact names, quoted for the engine; the filter is the user's own condition, as typed.
+ */
+export function exportSql(
+  engine: DbEngineVM,
+  table: { readonly schema: string; readonly table: string },
+  filter: string,
+  sort: { readonly column: string; readonly desc: boolean } | null,
+): string {
+  let sql = tableSelectSql(engine, table.schema, table.table);
+  // The newline ends a line comment the filter may end with, so it cannot swallow the closing parenthesis.
+  if (filter.trim() !== "") sql += ` WHERE (${filter.trim()}\n)`;
+  if (sort) sql += ` ORDER BY ${quoteIdent(engine, sort.column)}${sort.desc ? " DESC" : ""}`;
+  return sql;
 }

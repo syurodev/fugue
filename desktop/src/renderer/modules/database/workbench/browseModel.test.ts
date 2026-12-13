@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CellVM, ResultColumnVM, TableDescriptionVM, TableForeignKeyVM } from "../../../data";
-import { browseRequest, fkJump, fkLinksByColumn, nextSort, sortIndexOf } from "./browseModel";
+import { browseRequest, exportSql, fkJump, fkLinksByColumn, nextSort, sortIndexOf } from "./browseModel";
 import { closeConnectionTabs, closeTab, MAX_TABS, noTabs, openTab, type TableTab } from "./tabs";
 
 const id = (name: string) => ({ name, display: name });
@@ -189,5 +189,18 @@ describe("table tabs", () => {
     const s = openTab(noTabs, tab("a"), 1);
     expect(closeConnectionTabs(s, "c1")).toEqual(noTabs);
     expect(closeConnectionTabs(s, "other")).toBe(s);
+  });
+});
+
+describe("export statement", () => {
+  const t = { schema: "public", table: 'or"ders' };
+  it("is the whole table, under the applied filter, in the shown sort, with exact quoted names", () => {
+    expect(exportSql("postgres", t, "", null)).toBe('SELECT * FROM "public"."or""ders"');
+    expect(exportSql("postgres", t, " total > 1 -- note ", { column: 'tot"al', desc: true })).toBe(
+      'SELECT * FROM "public"."or""ders" WHERE (total > 1 -- note\n) ORDER BY "tot""al" DESC',
+    );
+    expect(exportSql("mysql", { schema: "shop", table: "o`" }, "a = 1", { column: "c`", desc: false })).toBe(
+      "SELECT * FROM `shop`.`o``` WHERE (a = 1\n) ORDER BY `c```",
+    );
   });
 });

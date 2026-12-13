@@ -20,6 +20,8 @@ export type CountState =
 
 export interface TableData {
   readonly phase: "opening" | "ready" | "failed";
+  /** The tab's session, for what reads through it (the export); "" until it is open. */
+  readonly sessionId: string;
   readonly grid: GridData;
   /** The condition that ran: what the filter bar shows after a run. */
   readonly applied: string;
@@ -50,6 +52,7 @@ interface Run {
 export function useTableData(tab: TableTab, description: TableDescriptionVM | undefined): TableData {
   const { databaseQuery: api } = useHostData();
   const [phase, setPhase] = useState<TableData["phase"]>("opening");
+  const [sessionId, setSessionId] = useState("");
   const [grid, setGrid] = useState<GridData>(emptyGrid);
   const [applied, setApplied] = useState("");
   const [noBackslash, setNoBackslash] = useState(false);
@@ -132,6 +135,7 @@ export function useTableData(tab: TableTab, description: TableDescriptionVM | un
           return;
         }
         session.current = id;
+        setSessionId(id);
         setPhase("ready");
         void browse({ filter: "", sort: null, fk: latest.current.fk !== null });
       },
@@ -231,6 +235,7 @@ export function useTableData(tab: TableTab, description: TableDescriptionVM | un
 
   return {
     phase,
+    sessionId,
     grid,
     applied,
     noBackslashEscapes: noBackslash,

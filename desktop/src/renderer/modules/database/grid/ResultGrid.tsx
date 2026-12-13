@@ -34,6 +34,8 @@ export interface ResultGridProps {
   /** The cell viewer for a cell: reads a cut value whole, lays JSON out. */
   readonly onOpenCell?: ((row: number, col: number) => void) | undefined;
   /** The last row on screen, so the owner can load the next page. */
+  /** Opens the export of the whole result; absent: the entry is off. */
+  readonly onExport?: (() => void) | undefined;
   readonly onNearEnd?: ((lastVisibleRow: number) => void) | undefined;
   readonly dialect: DbSqlDialect;
   /** The session's string literals do not escape a backslash. */
@@ -329,7 +331,7 @@ export function ResultGrid(props: ResultGridProps) {
           <ContextMenuItem disabled={!one} onClick={() => one && props.onOpenCell?.(one.row, one.col)}>
             Open in viewer
           </ContextMenuItem>
-          <ContextMenuItem disabled title="Coming soon">
+          <ContextMenuItem disabled={!props.onExport} onClick={() => props.onExport?.()}>
             Export…
           </ContextMenuItem>
         </ContextMenuContent>

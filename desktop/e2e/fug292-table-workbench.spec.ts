@@ -232,8 +232,12 @@ test("filter, sort, count, cancel and the single-statement refusal", async ({ br
     await expect.poll(async () => (await recorded(page)).canceledCounts).toBe(1);
     await expect(page.getByRole("button", { name: "Count rows" })).toBeVisible();
 
-    // The export is not in this change: its entry is off, with a reason.
-    await expect(page.getByRole("button", { name: "Export…" })).toBeDisabled();
+    // The export sheet opens from the grid, for the table under the filter that ran.
+    await typeFilter("total > 1000");
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-part="loaded-count"]')).toHaveText("40 rows loaded");
+    await page.getByRole("button", { name: "Export…" }).click();
+    await expect(page.locator('[data-part="export-sheet"]').getByRole("heading", { name: "Export orders" })).toBeVisible();
   } finally {
     await context.close();
   }
