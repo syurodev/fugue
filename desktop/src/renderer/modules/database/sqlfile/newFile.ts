@@ -58,7 +58,7 @@ export function locateFolder(roots: readonly RootRef[], picked: string): { reado
 
 export type CreateOutcome =
   | { readonly kind: "created"; readonly path: string }
-  | { readonly kind: "failed"; readonly reason: "no_root" | "outside" | "read_only" | "too_many" | "failed" };
+  | { readonly kind: "failed"; readonly reason: "no_root" | "outside" | "invalid" | "read_only" | "too_many" | "failed" };
 
 /** The part of the host's editor that creates a file. A file that exists makes `create` reject with reason `exists`. */
 export type CreateFile = (path: string) => Promise<void>;
@@ -71,7 +71,7 @@ export async function createQueryFile(
   create: CreateFile,
   where: { readonly folder: string; readonly stem: string },
   isTaken: (error: unknown) => boolean,
-  reasonOf: (error: unknown) => "outside" | "read_only" | "failed",
+  reasonOf: (error: unknown) => "outside" | "invalid" | "read_only" | "failed",
 ): Promise<CreateOutcome> {
   for (let n = 1; n <= MAX_NEW_FILE_TRIES; n++) {
     const path = queryPath(where.folder, where.stem, n);
@@ -92,6 +92,8 @@ export function newFileFailureText(reason: Extract<CreateOutcome, { kind: "faile
       return "This workspace has no folder that can be written to, so there is nowhere to make the file.";
     case "outside":
       return "Choose a folder inside one of the workspace's folders.";
+    case "invalid":
+      return "A query file cannot be made there. Hidden folders and node_modules are not allowed.";
     case "read_only":
       return "That folder cannot be written to.";
     case "too_many":

@@ -99,6 +99,20 @@ describe("pinned tabs across runs", () => {
   });
 });
 
+describe("the statement of each result", () => {
+  it("is the statement that made it, not the whole selection, so Export reads exactly that one", async () => {
+    const { runner } = setup(() => ok(result({ index: 0, start: 0, end: 8 }), result({ index: 1, start: 10, end: 18 })));
+    await runner.run(item("SELECT 1; SELECT 2", 40));
+    expect(runner.getSnapshot().tabs.tabs.map((t) => t.sql)).toEqual(["SELECT 1", "SELECT 2"]);
+  });
+
+  it("is empty when the host's offsets do not say where it is, so Export is off", async () => {
+    const { runner } = setup(() => ok(result({ start: 5, end: 5 }), result({ index: 1, start: 0, end: 999 })));
+    await runner.run(item("SELECT 1"));
+    expect(runner.getSnapshot().tabs.tabs.map((t) => t.sql)).toEqual(["", ""]);
+  });
+});
+
 describe("an error and the jump to it", () => {
   it("shows the server's error as a tab and asks the editor to jump to the reported position, inside the statement", async () => {
     const { runner } = setup(() => ok(failed("syntax error", 9, { start: 0, end: 20 })), { docText: () => "-- c\nSELECT * FROM missing_table" });

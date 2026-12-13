@@ -31,7 +31,7 @@ export interface SavedFile {
   readonly mtimeNs: number;
 }
 
-export type WorkspaceFileFailure = "exists" | "not_found" | "outside_root" | "not_text" | "read_only" | "too_large" | "changed" | "failed";
+export type WorkspaceFileFailure = "invalid" | "exists" | "not_found" | "outside_root" | "not_text" | "read_only" | "too_large" | "changed" | "failed";
 
 export class WorkspaceFileError extends Error {
   constructor(
@@ -46,6 +46,7 @@ export class WorkspaceFileError extends Error {
 
 const FAILURES: Readonly<Record<string, WorkspaceFileFailure>> = {
   "workspace.file_exists": "exists",
+  "workspace.create_invalid": "invalid",
   "workspace.file_not_found": "not_found",
   "workspace.path_outside_root": "outside_root",
   "workspace.path_denied": "outside_root",
@@ -76,7 +77,10 @@ export interface WriteRequest {
   readonly content: string;
 }
 
-/** A new file: its place in a writable root and its first text. The host never replaces a file that exists. */
+/**
+ * A new query file: its place in a writable root. The host creates only an empty `.sql` file with a plain name outside hidden folders and
+ * node_modules, and never replaces a file that exists, so `content` is "" (the host refuses any text).
+ */
 export interface CreateRequest {
   readonly workspaceId: string;
   readonly rootName: string;

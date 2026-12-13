@@ -140,7 +140,13 @@ export class SqlFileRunner {
   /** The file's connection, schema and readers, as they are now. Another connection ends the session; the next run opens a new one. */
   setContext(next: RunnerContext): void {
     const switched = next.connectionId !== this.context.connectionId || next.workspaceId !== this.context.workspaceId;
+    const moved = switched || next.schema !== this.context.schema;
     this.context = next;
+    // A warning names the connection it was raised for: after a change of connection or schema the acknowledgment must not go anywhere.
+    if (moved && (this.parked !== null || this.snap.ask !== null)) {
+      this.parked = null;
+      this.set({ ask: null });
+    }
     if (switched && this.snap.sessionId !== "") void this.endSession();
   }
 
@@ -290,11 +296,14 @@ export class SqlFileRunner {
     const refused = outcome.results.find(isWarningResult) ?? null;
     const absolute = (r: RunResultVM): RunResultVM => ({ ...r, start: item.start + r.start, end: item.start + r.end });
     const shown = outcome.results.filter((r) => r !== refused).map(absolute);
+    // Each tab holds the statement that made it, not the whole selection, so Export reads exactly that statement ("" when the host's offsets do not say).
+    const statementOf = (r: RunResultVM): string =>
+      r.end > r.start && r.end - item.start <= item.text.length ? item.text.slice(r.start - item.start, r.end - item.start) : "";
     const fresh = tabsOfRun(
       this.runNumber,
       outcome.queryId,
       shown,
-      () => item.text,
+      statementOf,
       () => this.ports.newId(),
       (r, lastResult) => last && lastResult && r.hasMore && !r.error,
     );

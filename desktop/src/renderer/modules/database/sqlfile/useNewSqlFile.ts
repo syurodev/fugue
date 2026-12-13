@@ -8,8 +8,9 @@ import { databaseViewStore } from "../viewStore";
 import { createQueryFile, DEFAULT_QUERY_FOLDER, fileStem, locateFolder, newFileFailureText, type RootRef } from "./newFile";
 
 const isTaken = (error: unknown): boolean => error instanceof WorkspaceFileError && error.reason === "exists";
-const reasonOf = (error: unknown): "outside" | "read_only" | "failed" => {
+const reasonOf = (error: unknown): "outside" | "invalid" | "read_only" | "failed" => {
   if (!(error instanceof WorkspaceFileError)) return "failed";
+  if (error.reason === "invalid") return "invalid";
   if (error.reason === "outside_root") return "outside";
   return error.reason === "read_only" ? "read_only" : "failed";
 };

@@ -3,7 +3,7 @@
 
 import { Download } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, ServerText, Spinner } from "../../../../kit";
+import { Badge, Button, ServerText, Spinner, Tooltip } from "../../../../kit";
 import type { FullCellVM } from "../../../data";
 import type { DbEngineSpec } from "../engines";
 import { CellViewer, type OpenCell } from "../grid/CellViewer";
@@ -132,15 +132,19 @@ export function ResultTabView({ tab, spec, loadingMore, onLoadMore, onExport, on
         ) : null}
         {columns.length > 0 && !tab.pageable && result.hasMore ? <span data-part="cursor-note">{CURSOR_NOTE}</span> : null}
         {columns.length > 0 && result.kind === "read" ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            className="ms-auto"
-            icon={<Download className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
-            onClick={() => onExport(tab)}
-          >
-            Export…
-          </Button>
+          <Tooltip content={tab.sql === "" ? "The statement of this result is not known, so it cannot be exported." : "Export this result"} side="top">
+            <span className="ms-auto inline-flex" data-part="export-wrap" data-blocked={tab.sql === "" ? "true" : undefined}>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={tab.sql === ""}
+                icon={<Download className="size-[var(--icon-xs)]" strokeWidth={1.5} aria-hidden />}
+                onClick={() => onExport(tab)}
+              >
+                Export…
+              </Button>
+            </span>
+          </Tooltip>
         ) : null}
       </div>
       <CellViewer open={viewing} load={(row, col) => loadCell(tab, row, col)} onClose={() => setViewing(null)} />

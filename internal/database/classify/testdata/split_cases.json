@@ -857,6 +857,54 @@
     "SELECT 4",
     "SELECT 5"
    ]
+  },
+  {
+   "name": "postgres: a $ after a word character starts no dollar quote (x$tag$)",
+   "dialect": "postgres",
+   "sql": "SELECT x$tag$ a; b$tag$; SELECT 2",
+   "statements": [
+    "SELECT x$tag$ a",
+    "b$tag$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a $$ after a word character starts no dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT a$$ x; y$$; SELECT 2",
+   "statements": [
+    "SELECT a$$ x",
+    "y$$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: the same tag after a space is a dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT $tag$ a; b $tag$; SELECT 2",
+   "statements": [
+    "SELECT $tag$ a; b $tag$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a $ after a quote is a dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT 'a'$t$ x; y $t$; SELECT 2",
+   "statements": [
+    "SELECT 'a'$t$ x; y $t$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: $ after a word character is plain",
+   "dialect": "mysql",
+   "sql": "SELECT x$tag$ a; b$tag$; SELECT 2",
+   "statements": [
+    "SELECT x$tag$ a",
+    "b$tag$",
+    "SELECT 2"
+   ]
   }
  ]
 }

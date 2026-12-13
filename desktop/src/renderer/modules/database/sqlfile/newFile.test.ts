@@ -72,6 +72,19 @@ describe("making the file", () => {
     expect(calls).toBe(1);
   });
 
+  it("tells the user a folder the host refuses (hidden or node_modules) cannot hold a query file", async () => {
+    const out = await createQueryFile(
+      async () => {
+        throw "invalid";
+      },
+      { folder: ".github", stem: "x" },
+      taken,
+      () => "invalid",
+    );
+    expect(out).toEqual({ kind: "failed", reason: "invalid" });
+    expect(newFileFailureText("invalid")).toMatch(/Hidden folders and node_modules/);
+  });
+
   it("gives up on a folder where every number is taken", async () => {
     const out = await createQueryFile(
       async () => {

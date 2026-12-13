@@ -307,7 +307,7 @@ func assertDisconnectDropsTheSet(t *testing.T, f *editHostFixture, sub *Subscrip
 // wantCreateRefusal creates a file as principal and checks the typed refusal.
 func (f *editHostFixture) wantCreateRefusal(t *testing.T, principal, path string, want errcode.Code) {
 	t.Helper()
-	cmd := &CreateWorkspaceFileCommand{Principal: principal, WorkspaceID: f.ws.ID, RootName: teamTestRootName, Path: path, Content: "REPLACED"}
+	cmd := &CreateWorkspaceFileCommand{Principal: principal, WorkspaceID: f.ws.ID, RootName: teamTestRootName, Path: path, Content: ""}
 	if _, err := f.rt.CreateWorkspaceFile(t.Context(), cmd); errcode.CodeOf(err) != want {
 		t.Fatalf("%s create %q error = %v, want %s", principal, path, err, want)
 	}
@@ -327,19 +327,20 @@ func TestCreateWorkspaceFileIsAppOnlyAndNeverReplaces(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.root, "queries")); !os.IsNotExist(err) {
 		t.Fatalf("a refused create made a folder: %v", err)
 	}
-	cmd := &CreateWorkspaceFileCommand{Principal: string(KindApp), WorkspaceID: f.ws.ID, RootName: teamTestRootName, Path: made, Content: "SELECT 1;\n"}
+	cmd := &CreateWorkspaceFileCommand{Principal: string(KindApp), WorkspaceID: f.ws.ID, RootName: teamTestRootName, Path: made, Content: ""}
 	stamp, err := f.rt.CreateWorkspaceFile(t.Context(), cmd)
-	if err != nil || stamp.Version != hexSHA("SELECT 1;\n") || stamp.Size != 10 {
+	if err != nil || stamp.Version != hexSHA("") || stamp.Size != 0 {
 		t.Fatalf("create = (%+v, %v)", stamp, err)
 	}
 	read, err := f.rt.ReadWorkspaceFile(t.Context(), string(KindApp), f.ws.ID, teamTestRootName, made, 0, 0)
-	if err != nil || read.Version != stamp.Version || read.Content != "SELECT 1;" {
+	if err != nil || read.Version != stamp.Version || read.Content != "" {
 		t.Fatalf("read after create = (%+v, %v)", read, err)
 	}
 	f.wantCreateRefusal(t, string(KindApp), made, errcode.WorkspaceFileExists)
 	f.wantCreateRefusal(t, string(KindApp), editEscape, errcode.WorkspacePathOutsideRoot)
+	f.wantCreateRefusal(t, string(KindApp), ".claude/settings.local.json", errcode.WorkspaceCreateInvalid)
 	again, err := f.rt.ReadWorkspaceFile(t.Context(), string(KindApp), f.ws.ID, teamTestRootName, made, 0, 0)
-	if err != nil || again.Content != "SELECT 1;" {
+	if err != nil || again.Content != "" {
 		t.Fatalf("file after the refused create = (%+v, %v)", again, err)
 	}
 }

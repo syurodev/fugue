@@ -122,7 +122,7 @@ func TestCreateWorkspaceFileOverTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := &workspacev1.CreateWorkspaceFileRequest{WorkspaceId: created.Msg.Workspace.Id, Path: "queries/a.sql", Content: "SELECT 1;"}
+	req := &workspacev1.CreateWorkspaceFileRequest{WorkspaceId: created.Msg.Workspace.Id, Path: "queries/a.sql"}
 	if _, err = workspaces.CreateWorkspaceFile(t.Context(), connect.NewRequest(req)); err == nil || connect.CodeOf(err) == connect.CodeInternal {
 		t.Fatalf("app create in a workspace with no root = %v, want a typed refusal", err)
 	}

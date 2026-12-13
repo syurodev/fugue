@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DbFailure, type RunRequest } from "../../../data";
-import { cell, item, NONE, ok, result, type Script, setup } from "./runnerFake";
+import { cell, context, item, NONE, ok, result, type Script, setup } from "./runnerFake";
 
 describe("the prod warning", () => {
   const guard: Script = (request) => {
@@ -106,6 +106,53 @@ describe("the prod warning", () => {
     await runner.acknowledge();
     expect(sent.at(-1)).toMatchObject({ sql: "UPDATE t SET a = 1", acknowledged: true });
     expect(runner.getSnapshot().tabs.tabs).toHaveLength(2);
+  });
+});
+
+describe("the acknowledgment stays with the statement and the connection the dialog named", () => {
+  const guard: Script = (request) => {
+    if (!request.acknowledged && /^(UPDATE|DELETE)/.test(request.sql)) throw new DbFailure("warning_required", "database.warning_required", ["write"]);
+    return ok(result({ kind: "write", columns: [], rows: [], rowsAffected: 1 }));
+  };
+
+  it("Run All asks again for the next statement: the acknowledgment is reset inside the batch", async () => {
+    const { fake, runner } = setup(guard);
+    await runner.runAll([item("UPDATE t SET a = 1"), item("UPDATE t SET b = 2", 20)]);
+    expect(runner.getSnapshot().ask?.sql).toBe("UPDATE t SET a = 1");
+    await runner.acknowledge();
+    expect(fake.runs.map((r) => [r.sql, r.acknowledged])).toEqual([
+      ["UPDATE t SET a = 1", false],
+      ["UPDATE t SET a = 1", true],
+      ["UPDATE t SET b = 2", false],
+    ]);
+    expect(runner.getSnapshot().ask?.sql).toBe("UPDATE t SET b = 2");
+  });
+
+  it("a switch of connection drops the warning: the acknowledgment never travels to a connection the dialog did not name", async () => {
+    const { fake, runner } = setup(guard);
+    await runner.run(item("UPDATE t SET a = 1"));
+    expect(runner.getSnapshot().ask?.connection).toBe("Orders (RDS)");
+    runner.setContext(context({ connectionId: "db-other", connection: "Other", label: "prod" }));
+    expect(runner.getSnapshot().ask).toBeNull();
+    await runner.acknowledge();
+    expect(fake.runs).toHaveLength(1);
+    expect(fake.runs.every((r) => !r.acknowledged)).toBe(true);
+  });
+
+  it("a switch of schema drops the warning too", async () => {
+    const { fake, runner } = setup(guard);
+    await runner.run(item("UPDATE t SET a = 1"));
+    runner.setContext(context({ schema: "audit" }));
+    expect(runner.getSnapshot().ask).toBeNull();
+    await runner.acknowledge();
+    expect(fake.runs).toHaveLength(1);
+  });
+
+  it("the same context again keeps the warning", async () => {
+    const { runner } = setup(guard);
+    await runner.run(item("UPDATE t SET a = 1"));
+    runner.setContext(context());
+    expect(runner.getSnapshot().ask).not.toBeNull();
   });
 });
 

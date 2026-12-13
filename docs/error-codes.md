@@ -41,6 +41,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `workspace.file_too_large` | The requested file exceeds the 1 MiB read limit. |
 | `workspace.not_text` | The requested file is not UTF-8 text. |
 | `workspace.file_changed` | The file changed on disk since the version the save was based on; nothing was written. The error detail carries the current version. |
+| `workspace.create_invalid` | Creating a file was refused: a new query file must be empty, have a plain name that ends in `.sql`, and lie outside hidden folders and `node_modules`, also after symlinks are resolved. |
 | `workspace.file_exists` | Creating a file found something at the path (a file, a folder or a symlink); nothing was written. |
 | `workspace.file_read_only` | The file is in a read-only root or a protected path (`.git`, credential directories, Fugue's own directories) and cannot be written. |
 | `image.path_not_allowed` | The image path is outside the workspace roots and the user's temp files, or the temp file is not owned by the host user. |

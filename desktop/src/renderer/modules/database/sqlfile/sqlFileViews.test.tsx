@@ -217,6 +217,13 @@ describe("the results panel", () => {
     expect(html).toContain('data-variant="default"');
   });
 
+  it("turns Export off for a result whose statement is not known, and leaves it on for one that is", () => {
+    const known = tab("1");
+    const unknown = { ...tab("2"), sql: "" };
+    expect(panel([known], "1")).not.toContain('data-blocked="true"');
+    expect(panel([unknown], "2")).toContain('data-part="export-wrap" data-blocked="true"');
+  });
+
   it("says what to do when nothing has run", () => {
     expect(panel([], null)).toContain("Run a statement to see its result here.");
   });

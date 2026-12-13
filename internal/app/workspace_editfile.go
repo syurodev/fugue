@@ -197,6 +197,7 @@ func fileErrorCode(code workspace.Code) (errcode.Code, string) {
 		workspace.ErrFileChanged:      {errcode.WorkspaceFileChanged, "the file changed on disk since it was read"},
 		workspace.ErrFileReadOnly:     {errcode.WorkspaceFileReadOnly, "the file is read-only"},
 		workspace.ErrFileExists:       {errcode.WorkspaceFileExists, "something already exists at the path"},
+		workspace.ErrCreateInvalid:    {errcode.WorkspaceCreateInvalid, "the file name, place or content is not allowed for a new query file"},
 		workspace.ErrTooManyOpenFiles: {errcode.InvalidArgument, "too many files are open (at most 256)"},
 	}
 	if p, ok := known[code]; ok {

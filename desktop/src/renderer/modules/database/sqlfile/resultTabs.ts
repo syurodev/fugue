@@ -14,7 +14,7 @@ export interface ResultTab {
   readonly run: number;
   /** The run's query id: FetchPage and FetchCell name it. */
   readonly queryId: string;
-  /** The text the statement was sent as, for Export and for the tooltip. */
+  /** The exact statement that made this result (not the whole selection), for Export and the tooltip; "" when the host did not say where it is. */
   readonly sql: string;
   readonly result: RunResultVM;
   /** The rows the tab holds: its first page, and the pages read since. */
