@@ -353,6 +353,10 @@ message ListSchemasRequest {
   string workspace_id = 2;
   // database is the connection's own database, or empty for it. MySQL ignores it.
   string database = 3;
+  // ignore_filter lists every schema the server has, without the connection's
+  // schema_filter, so the form can offer a schema the filter hides. The result
+  // is not cached.
+  bool ignore_filter = 4;
 }
 
 message ListSchemasResponse {

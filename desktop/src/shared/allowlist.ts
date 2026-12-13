@@ -8,6 +8,7 @@
 import type { DescMethod } from "@bufbuild/protobuf";
 import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
+import { DatabaseService } from "../gen/fugue/database/v1/database_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { LangService } from "../gen/fugue/lang/v1/lang_pb";
@@ -106,6 +107,12 @@ export const SSH_REQUEST_MAX_BYTES = 64 * 1024;
 
 /** internal/hostapi/uiactions_handler.go: uiactionsRequestMaxBytes. Two short strings; keep the two equal. */
 export const UIACTIONS_REQUEST_MAX_BYTES = 4 * 1024;
+
+/**
+ * internal/hostapi/database_handler.go: databaseRequestMaxBytes. The largest request is a connection with 256 column patterns of 512
+ * bytes, a 4 KiB path or three and two 4 KiB secrets. Keep the two equal.
+ */
+export const DATABASE_REQUEST_MAX_BYTES = 256 * 1024;
 
 /** The key file chooser IPC (FUG-287) answers with a path only; the main process refuses one longer than the host's key path limit (4096 bytes). */
 export const KEY_FILE_PATH_MAX_BYTES = 4096;
@@ -259,6 +266,20 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(SshConfigService.method.provideSecret, "unary", SSH_REQUEST_MAX_BYTES),
   // Agent drives the app (FUG-303): the one call is the mute after the user declines a draft. It opens, fills and saves nothing.
   rule(UiActionsService.method.muteUISession, "unary", UIACTIONS_REQUEST_MAX_BYTES),
+  // Database connections and their catalog (FUG-291): the connection and catalog RPCs of DatabaseService, app-only on the host.
+  // TestConnection is the one server-streaming call. The query, session, history and export RPCs are not listed: they belong
+  // to the query editor (FUG-292) and stay refused until it adds them.
+  rule(DatabaseService.method.listConnections, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.saveConnection, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.deleteConnection, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.duplicateConnection, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.parseConnectionURL, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.testConnection, "stream", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.listDatabases, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.providePassword, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.listSchemas, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.listObjects, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.refreshSchema, "unary", DATABASE_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

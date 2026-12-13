@@ -40,8 +40,9 @@ const folderPicker: FolderPickerBridge = {
 };
 
 const keyFilePicker: KeyFilePickerBridge = {
-  pickKeyFile: async () => {
-    const picked: unknown = await ipcRenderer.invoke(KEY_FILE_PICKER_CHANNEL);
+  pickKeyFile: async (start) => {
+    // Only a kind from the fixed set crosses; main ignores anything else.
+    const picked: unknown = await ipcRenderer.invoke(KEY_FILE_PICKER_CHANNEL, start === "home" ? "home" : "ssh");
     return typeof picked === "string" && picked !== "" ? picked : null;
   },
 };

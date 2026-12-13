@@ -11,7 +11,8 @@ export type PreviewKind =
   | "team-preview"
   | "workitems-preview"
   | "memory-preview"
-  | "ssh-preview";
+  | "ssh-preview"
+  | "database-preview";
 
 const PREVIEW_PARAMS: readonly PreviewKind[] = [
   "showcase",
@@ -27,6 +28,7 @@ const PREVIEW_PARAMS: readonly PreviewKind[] = [
   "workitems-preview",
   "memory-preview",
   "ssh-preview",
+  "database-preview",
 ];
 
 /**

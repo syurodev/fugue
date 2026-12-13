@@ -4,7 +4,7 @@
 
 import { ChevronLeft, Copy, FileInput, Plus, Server, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
-import { Banner, Button, cn, Dialog, IconButton, ScrollArea, SlotContainer, Tooltip } from "../../../kit";
+import { Banner, Button, cn, Dialog, IconButton, ScrollArea, ServerText, SlotContainer, Tooltip } from "../../../kit";
 import { AgentBanner, AgentDiff, AgentReplaceCard, AgentSecretNote, agentChanges, applyDraft, clearsStoredSecret, stillAgentFilled } from "../../agentui";
 import {
   classifySshError,
@@ -26,7 +26,7 @@ import {
   validateSshDraft,
 } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
-import { ServerText } from "./ServerText";
+
 import { SshDeleteDialog } from "./SshDeleteDialog";
 import { SshForm } from "./SshForm";
 import { SshImportDialog } from "./SshImportDialog";
@@ -43,7 +43,7 @@ const ICON = "size-[var(--icon-sm)]";
 /** The key file chooser the preload offers; undefined in a browser preview, where the path is typed. */
 function pickKeyFileBridge(): (() => Promise<string | null>) | undefined {
   const bridge = typeof window === "undefined" ? undefined : window.fugue;
-  return bridge?.pickKeyFile ? () => bridge.pickKeyFile?.() ?? Promise.resolve(null) : undefined;
+  return bridge?.pickKeyFile ? () => bridge.pickKeyFile?.("ssh") ?? Promise.resolve(null) : undefined;
 }
 
 /** One screen per workspace: opening another workspace's configurations in the same slot starts clean. */

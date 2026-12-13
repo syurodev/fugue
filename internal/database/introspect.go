@@ -144,6 +144,25 @@ func (s *Service) ListSchemas(ctx context.Context, id, workspaceID, database str
 		})
 }
 
+// ListSchemasUnfiltered lists every schema the server has, ignoring the
+// connection's schema filter, so the connection form can offer a schema the
+// filter hides. The result is not cached: the cache holds only the filtered
+// list, which is what the tree and completion show.
+func (s *Service) ListSchemasUnfiltered(ctx context.Context, id, workspaceID, database string) (*SchemaList, error) {
+	cc, err := s.catalogFor(ctx, id, workspaceID, database)
+	if err != nil {
+		return nil, err
+	}
+	defer cc.lease.Release()
+	raw, err := cc.cat.ReadSchemas(ctx)
+	if err != nil {
+		return nil, catalogErr(err, "list schemas")
+	}
+	open := cc.conn
+	open.SchemaFilter = nil
+	return cleanSchemas(raw, &open, cc.db), nil
+}
+
 // ListObjects lists the tables, views, materialized views, sequences and
 // functions of a schema; names only.
 func (s *Service) ListObjects(ctx context.Context, id, workspaceID, database, schema string) (*ObjectList, error) {

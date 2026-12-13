@@ -79,6 +79,8 @@ function companionPaneForSection(section: CompanionSection, pendingCount: number
       return { kind: "vault", title: "Vault & Secrets", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
     case "ssh":
       return { kind: "ssh", title: "SSH configurations", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
+    case "database":
+      return { kind: "database", title: "Database", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
     case "settings":
       return { kind: "settings", title: "Settings", subtitle: "Desktop preferences" };
   }
@@ -438,6 +440,8 @@ export function AppFrame({
           sidebar={
             activeSection === "workitems" && SLOT_MODULES.workitems.Sidebar ? (
               <SLOT_MODULES.workitems.Sidebar />
+            ) : activeSection === "database" && SLOT_MODULES.database.Sidebar ? (
+              <SLOT_MODULES.database.Sidebar />
             ) : activeSection === "files" ? (
               <FILES_RAIL.Sidebar
                 workspaces={workspaces}

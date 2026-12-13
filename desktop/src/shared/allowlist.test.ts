@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
+import { DatabaseService } from "../gen/fugue/database/v1/database_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { LangService } from "../gen/fugue/lang/v1/lang_pb";
@@ -21,6 +22,7 @@ import {
   ALLOWED_RULES,
   APPSTATE_REQUEST_MAX_BYTES,
   checkRequest,
+  DATABASE_REQUEST_MAX_BYTES,
   INTERACTION_REQUEST_MAX_BYTES,
   LANG_REQUEST_MAX_BYTES,
   LOGIN_CODE_MAX_BYTES,
@@ -185,6 +187,17 @@ describe("allowlist", () => {
       `/fugue.ssh.v1.SshConfigService/TrustHostKey unary ${SSH_REQUEST_MAX_BYTES}`,
       `/fugue.ssh.v1.SshConfigService/ProvideSecret unary ${SSH_REQUEST_MAX_BYTES}`,
       `/fugue.uiactions.v1.UiActionsService/MuteUISession unary ${UIACTIONS_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ListConnections unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/SaveConnection unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/DeleteConnection unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/DuplicateConnection unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ParseConnectionURL unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/TestConnection stream ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ListDatabases unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ProvidePassword unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ListSchemas unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ListObjects unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/RefreshSchema unary ${DATABASE_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -382,6 +395,7 @@ describe("allowlist", () => {
       [
         AccountService,
         AppStateService,
+        DatabaseService,
         HostService,
         InteractionService,
         LangService,
@@ -448,5 +462,41 @@ describe("SSH configurations (FUG-287)", () => {
     expect(checkRequest(`${base}/Save`, "unary", SSH_REQUEST_MAX_BYTES)).toBeNull();
     expect(checkRequest(`${base}/Save`, "unary", SSH_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
     expect(checkRequest(`${base}/ProvideSecret`, "stream", 10)).toBe("kind_mismatch");
+  });
+});
+
+describe("Database connections and catalog (FUG-291)", () => {
+  const base = "/fugue.database.v1.DatabaseService";
+  it("allows TestConnection only as a stream, every other listed method only as unary, at the host's 256 KiB cap", () => {
+    expect(DATABASE_REQUEST_MAX_BYTES).toBe(256 * 1024);
+    expect(checkRequest(`${base}/TestConnection`, "stream", DATABASE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${base}/TestConnection`, "unary", 10)).toBe("kind_mismatch");
+    expect(checkRequest(`${base}/SaveConnection`, "unary", DATABASE_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${base}/SaveConnection`, "unary", DATABASE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(`${base}/ListObjects`, "unary", 1024)).toBeNull();
+  });
+
+  it("keeps every DatabaseService method the screen does not call shut, among them the 12 query RPCs of FUG-292", () => {
+    // By path, not by name: other services have a CloseSession and a Commit of their own.
+    const listed = new Set(ALLOWED_RULES.map((r) => procedureOf(r.method)));
+    const shut = DatabaseService.methods.filter((m) => !listed.has(procedureOf(m))).map((m) => m.name);
+    // The query RPCs exist in the service now, so each refusal is the allowlist's own and not a method that is missing.
+    const query = [
+      "OpenSession",
+      "CloseSession",
+      "RunQuery",
+      "FetchPage",
+      "FetchCell",
+      "CancelQuery",
+      "TransactionState",
+      "Commit",
+      "Rollback",
+      "ListHistory",
+      "ClearHistory",
+      "ExportResult",
+    ];
+    for (const name of query) expect(shut).toContain(name);
+    expect(shut).toEqual(expect.arrayContaining(["GetConnection", "TableDdl", "DescribeTable", "CompletionSnapshot"]));
+    for (const name of shut) expect(checkRequest(`${base}/${name}`, "unary", 0)).toBe("not_allowlisted");
   });
 });

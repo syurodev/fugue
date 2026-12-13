@@ -10,7 +10,18 @@ describe("key file picker IPC (FUG-287)", () => {
     const chooseFile = vi.fn(async () => ["/home/u/.ssh/id_ed25519"]);
     const handler = createKeyFilePickerHandler({ trustedWindow: () => ({ id: 7 }), chooseFile });
     expect(await handler(event)).toBe("/home/u/.ssh/id_ed25519");
-    expect(chooseFile).toHaveBeenCalledWith(7);
+    expect(chooseFile).toHaveBeenCalledWith(7, "ssh");
+  });
+
+  it("starts where a fixed kind says, and treats a path or anything else from the renderer as the SSH default", async () => {
+    const chooseFile = vi.fn(async (_window: number, _start: string) => ["/home/u/ca.pem"]);
+    const handler = createKeyFilePickerHandler({ trustedWindow: () => ({ id: 3 }), chooseFile });
+    await handler(event, "home");
+    await handler(event, "ssh");
+    await handler(event, "/etc");
+    await handler(event, { path: "/etc" });
+    await handler(event);
+    expect(chooseFile.mock.calls.map((c) => c[1])).toEqual(["home", "ssh", "ssh", "ssh", "ssh"]);
   });
 
   it("returns null when the user cancels or the path is empty", async () => {

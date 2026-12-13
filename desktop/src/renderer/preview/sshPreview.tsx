@@ -442,6 +442,12 @@ export function SshPreview() {
 
   useEffect(() => applyThemeMode(theme), [theme]);
 
+  // The file dialog of the real app, so the Choose file button shows: a fixed key path. A spec may install its own first.
+  useEffect(() => {
+    const g = globalThis as unknown as { fugue?: { pickKeyFile?: (start?: string) => Promise<string | null> } };
+    if (!g.fugue?.pickKeyFile) g.fugue = { ...g.fugue, pickKeyFile: async () => "/home/dev/.ssh/id_ed25519" };
+  }, []);
+
   const frameData = useMemo<FrameData>(() => {
     const pane = { kind: "ssh" as const, title: "SSH configurations", workspaceId: "ws-fugue" };
     // The agent scene starts with nothing but an empty slot: the screen is opened by a request, beside it.

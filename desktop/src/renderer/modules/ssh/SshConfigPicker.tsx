@@ -17,6 +17,8 @@ export interface SshConfigPickerProps {
   readonly workspaceId: string;
   readonly label?: string;
   readonly disabled?: boolean;
+  /** Offer only global configurations (a global connection cannot depend on a workspace's). A chosen one that is not global still shows, so it is not dropped silently. */
+  readonly onlyGlobal?: boolean;
   /** Opens the management screen; by default the picker opens it in a slot beside the one it sits in. */
   readonly onManage?: () => void;
 }
@@ -24,18 +26,27 @@ export interface SshConfigPickerProps {
 const NONE = "none";
 const COPIED_MS = 1500;
 
-export function SshConfigPicker({ value, onChange, workspaceId, label = "SSH configuration", disabled = false, onManage }: SshConfigPickerProps) {
+export function SshConfigPicker({
+  value,
+  onChange,
+  workspaceId,
+  label = "SSH configuration",
+  disabled = false,
+  onlyGlobal = false,
+  onManage,
+}: SshConfigPickerProps) {
   const list = useSshConfigs(workspaceId);
   const slot = useOptionalSlotActions();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const configs = list.data?.configs ?? [];
+  const all = list.data?.configs ?? [];
+  const configs = onlyGlobal ? all.filter((c) => c.scope === "global") : all;
   const withheld = list.data?.detailsWithheld ?? false;
-  const chosen = configs.find((c) => c.id === value);
+  const chosen = all.find((c) => c.id === value);
   // A saved choice that the list no longer holds (deleted, or in another workspace) stays visible so it is not dropped silently.
-  const stale = value !== "" && list.data !== undefined && !chosen;
+  const stale = value !== "" && list.data !== undefined && (!chosen || (onlyGlobal && chosen.scope !== "global"));
 
   const manage = () => {
     if (onManage) return onManage();

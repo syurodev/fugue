@@ -162,11 +162,14 @@ function wireIpc(): void {
     KEY_FILE_PICKER_CHANNEL,
     createKeyFilePickerHandler({
       trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
-      // One file, starting in ~/.ssh with hidden files shown; the renderer cannot change the options and gets the path only.
-      chooseFile: async (windowId) => {
+      // One file with hidden files shown, starting in ~/.ssh or in the home directory by a fixed kind; the renderer names no path and gets the path only.
+      chooseFile: async (windowId, start) => {
         const win = BrowserWindow.fromId(windowId);
         if (!win || win.isDestroyed()) return [];
-        const result = await dialog.showOpenDialog(win, { defaultPath: path.join(homedir(), ".ssh"), properties: ["openFile", "showHiddenFiles"] });
+        const result = await dialog.showOpenDialog(win, {
+          defaultPath: start === "home" ? homedir() : path.join(homedir(), ".ssh"),
+          properties: ["openFile", "showHiddenFiles"],
+        });
         return result.canceled ? [] : result.filePaths;
       },
     }),

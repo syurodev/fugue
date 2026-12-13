@@ -23,6 +23,9 @@ func introspectionCalls(t *testing.T, c databasev1connect.DatabaseServiceClient,
 	ctx := t.Context()
 	_, err := c.ListSchemas(ctx, connect.NewRequest(&databasev1.ListSchemasRequest{Id: id}))
 	check("ListSchemas", err)
+	// The unfiltered list has the same gates: the principal, the vault and the connection.
+	_, err = c.ListSchemas(ctx, connect.NewRequest(&databasev1.ListSchemasRequest{Id: id, IgnoreFilter: true}))
+	check("ListSchemas(ignore_filter)", err)
 	_, err = c.ListObjects(ctx, connect.NewRequest(&databasev1.ListObjectsRequest{Id: id, Schema: "s"}))
 	check("ListObjects", err)
 	_, err = c.DescribeTable(ctx, connect.NewRequest(&databasev1.DescribeTableRequest{Id: id, Schema: "s", Table: "t"}))

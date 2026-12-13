@@ -2533,7 +2533,11 @@ type ListSchemasRequest struct {
 	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
 	// database is the connection's own database, or empty for it. MySQL ignores it.
-	Database      string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	Database string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	// ignore_filter lists every schema the server has, without the connection's
+	// schema_filter, so the form can offer a schema the filter hides. The result
+	// is not cached.
+	IgnoreFilter  bool `protobuf:"varint,4,opt,name=ignore_filter,json=ignoreFilter,proto3" json:"ignore_filter,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2587,6 +2591,13 @@ func (x *ListSchemasRequest) GetDatabase() string {
 		return x.Database
 	}
 	return ""
+}
+
+func (x *ListSchemasRequest) GetIgnoreFilter() bool {
+	if x != nil {
+		return x.IgnoreFilter
+	}
+	return false
 }
 
 type ListSchemasResponse struct {
@@ -3685,11 +3696,12 @@ const file_fugue_database_v1_database_proto_rawDesc = "" +
 	"refColumns\x12\x1b\n" +
 	"\ton_update\x18\t \x01(\tR\bonUpdate\x12\x1b\n" +
 	"\ton_delete\x18\n" +
-	" \x01(\tR\bonDelete\"c\n" +
+	" \x01(\tR\bonDelete\"\x88\x01\n" +
 	"\x12ListSchemasRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
-	"\bdatabase\x18\x03 \x01(\tR\bdatabase\"\x8d\x01\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12#\n" +
+	"\rignore_filter\x18\x04 \x01(\bR\fignoreFilter\"\x8d\x01\n" +
 	"\x13ListSchemasResponse\x125\n" +
 	"\aschemas\x18\x01 \x03(\v2\x1b.fugue.database.v1.DbSchemaR\aschemas\x12?\n" +
 	"\bwarnings\x18\x02 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\"{\n" +

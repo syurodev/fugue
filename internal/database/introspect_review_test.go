@@ -13,6 +13,9 @@ import (
 	"github.com/syurodev/fugue/internal/testutil"
 )
 
+// keptSchema is the one schema these tests let the connection's filter show.
+const keptSchema = "keep"
+
 // Concurrent completion snapshots share the cached schema list: appending their
 // own warnings must not write into its backing array (-race finds it).
 func TestCompletionSnapshotDoesNotShareTheCachedWarnings(t *testing.T) {
@@ -206,13 +209,13 @@ func TestCatalogSaveAndDeleteDropWhatWasRead(t *testing.T) {
 func TestCatalogSchemasOverTheCapWarnWhateverTheFilterLeaves(t *testing.T) {
 	t.Parallel()
 	f, cat := newCatalogFixture(t)
-	id := f.saveCatalogConn(func(c *Connection) { c.SchemaFilter = []string{"keep"} })
+	id := f.saveCatalogConn(func(c *Connection) { c.SchemaFilter = []string{keptSchema} })
 	cat.schemas = func() *SchemaList {
 		out := &SchemaList{}
 		for i := range MaxSchemas + 1 {
 			out.Schemas = append(out.Schemas, SchemaInfo{Name: Ident{Name: fmt.Sprintf("s%d", i)}, Accessible: true})
 		}
-		out.Schemas[3].Name.Name = "keep"
+		out.Schemas[3].Name.Name = keptSchema
 		return out
 	}
 	list, err := f.svc.ListSchemas(t.Context(), id, "", "")
@@ -382,5 +385,37 @@ func TestCatalogCacheEvictionHasASafetyExit(t *testing.T) {
 	c.store(catalogKey{conn: "c"}, 1, 0, c.epoch("c"), 5, func(e *catalogEntry) bool { e.objects = &ObjectList{}; return true })
 	if c.bytes != 0 || len(c.entries) != 0 {
 		t.Fatalf("%d bytes in %d entries", c.bytes, len(c.entries))
+	}
+}
+
+// The connection form lists every schema, filtered or not, so a schema the
+// filter hides can be shown again. The tree's cached list keeps the filter.
+func TestListSchemasUnfilteredIgnoresTheFilterAndLeavesTheCacheAlone(t *testing.T) {
+	t.Parallel()
+	f, cat := newCatalogFixture(t)
+	id := f.saveCatalogConn(func(c *Connection) { c.SchemaFilter = []string{keptSchema} })
+	cat.schemas = func() *SchemaList {
+		out := &SchemaList{}
+		for _, n := range []string{keptSchema, "hidden"} {
+			out.Schemas = append(out.Schemas, SchemaInfo{Name: Ident{Name: n}, Accessible: true})
+		}
+		return out
+	}
+	ctx := t.Context()
+	all, err := f.svc.ListSchemasUnfiltered(ctx, id, "", "")
+	if err != nil || len(all.Schemas) != 2 {
+		t.Fatalf("unfiltered = %+v, %v", all, err)
+	}
+	filtered, err := f.svc.ListSchemas(ctx, id, "", "")
+	if err != nil || len(filtered.Schemas) != 1 || filtered.Schemas[0].Name.Name != keptSchema {
+		t.Fatalf("filtered = %+v, %v (the unfiltered read leaked into the cache or ignored the filter)", filtered, err)
+	}
+	// The unfiltered read is not cached: a second call reads the server again.
+	before := cat.count("schemas")
+	if _, err := f.svc.ListSchemasUnfiltered(ctx, id, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if cat.count("schemas") != before+1 {
+		t.Fatalf("the unfiltered list was served from the cache")
 	}
 }

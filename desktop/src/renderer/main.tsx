@@ -16,6 +16,7 @@ const VaultPreview = lazy(() => import("./preview/vaultPreview").then((mod) => (
 const AccountsPreview = lazy(() => import("./preview/accountsPreview").then((mod) => ({ default: mod.AccountsPreview })));
 const FailurePreview = lazy(() => import("./preview/failurePreview").then((mod) => ({ default: mod.FailurePreview })));
 const MemoryPreview = lazy(() => import("./preview/memoryPreview").then((mod) => ({ default: mod.MemoryPreview })));
+const DatabasePreview = lazy(() => import("./preview/databasePreview").then((mod) => ({ default: mod.DatabasePreview })));
 const SshPreview = lazy(() => import("./preview/sshPreview").then((mod) => ({ default: mod.SshPreview })));
 const WorkitemsPreview = lazy(() => import("./preview/workitemsPreview").then((mod) => ({ default: mod.WorkitemsPreview })));
 
@@ -69,6 +70,10 @@ createRoot(root).render(
     ) : preview === "workitems-preview" ? (
       <Suspense fallback={null}>
         <WorkitemsPreview />
+      </Suspense>
+    ) : preview === "database-preview" ? (
+      <Suspense fallback={null}>
+        <DatabasePreview />
       </Suspense>
     ) : preview === "ssh-preview" ? (
       <Suspense fallback={null}>

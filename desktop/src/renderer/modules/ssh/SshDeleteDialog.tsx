@@ -3,9 +3,8 @@
 // workspaces. Only then does the dialog offer to delete anyway. The count of hidden users is shown, never names.
 
 import { useState } from "react";
-import { Button, Dialog, DialogClose } from "../../../kit";
+import { Button, Dialog, DialogClose, ServerText } from "../../../kit";
 import { classifySshError, type SshConfigUserVM, type SshConfigVM, type SshDeleteVM, sshFailureText, useSshCall, visibleText } from "../../data";
-import { ServerText } from "./ServerText";
 
 export interface SshDeleteDialogProps {
   readonly config: SshConfigVM;

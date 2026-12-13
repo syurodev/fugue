@@ -85,6 +85,9 @@ export {
 } from "./composerHooks";
 export * from "./composerTypes";
 export { isHighRiskConfirm, RELAYED_ALLOW_OPTION_ID, resolveCardConfirmAnswers, resolveConfirmActions } from "./confirmActions";
+export type { DbActions, SaveDbInput } from "./databaseActions";
+export { useDbCall, useDbConnections, useDbDatabases, useDbSchemaChoices, useRetryCatalog } from "./databaseHooks";
+export * from "./databaseTypes";
 export { createFailureActions, type FailureActions, type RecoverTaskInput } from "./failureActions";
 export { type UseFailureActionState, type UseUnknownTasksResult, useFailureActions, useUnknownTasks } from "./failureHooks";
 export {
@@ -243,6 +246,7 @@ export {
   uiScaleLabel,
 } from "./preferencesModel";
 export * from "./proposalModel";
+export { queryKeys } from "./queryKeys";
 export type { CursorStorage, ReadPositions } from "./readCursors";
 export { type RelayedCardPreview, type RelayedPreview, relayedCardPreview, relayedInputPreview } from "./relayedPreview";
 export { BLOCKED_HTTPS_URL_ERROR, isSafeHttpsUrl, openSafeHttpsUrl } from "./safeUrls";
