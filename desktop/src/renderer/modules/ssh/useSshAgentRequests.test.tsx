@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+import { QueryClient } from "@tanstack/react-query";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AGENT_SCREENS, type AgentRequest, createAgentUiStore, type HostData, HostDataProvider, type SshConfigVM } from "../../data";
+import { type SshAgentParams, type SshAgentState, useSshAgentRequests } from "./useSshAgentRequests";
+
+// The dirty-form question and the open rules, with the real request store and a fake mute call (UIA-E09, UIA-E16).
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const def = AGENT_SCREENS[0];
+if (!def) throw new Error("no screens");
+
+const config = (id: string): SshConfigVM => ({
+  id,
+  name: id,
+  host: "h.example.internal",
+  port: 22,
+  user: "u",
+  auth: "key_file",
+  keyPath: "/k",
+  saveMode: "forever",
+  proxyJumpId: "",
+  trustedHostKeys: [],
+  scope: "global",
+  workspaceId: "",
+  hasSecret: true,
+  updatedAtMs: 1,
+});
+
+const request = (patch: Partial<AgentRequest> = {}): AgentRequest => ({
+  kind: "prefill",
+  workspaceId: "ws-1",
+  screen: "ssh.config",
+  itemId: "",
+  draft: { host: "agent.example.internal" },
+  sessionId: "s-1",
+  sessionLabel: "Claude #1",
+  requestId: "req-1",
+  expiresAtMs: 1,
+  ...patch,
+});
+
+const base: SshAgentParams = {
+  workspaceId: "ws-1",
+  ready: true,
+  configs: [config("cfg-1")],
+  target: "new",
+  currentId: undefined,
+  unsaved: false,
+  baseKey: "new-1",
+  openItem: () => undefined,
+  freshNew: () => "new-2",
+};
+
+function Probe({ params, out }: { readonly params: SshAgentParams; readonly out: { current: SshAgentState | undefined } }) {
+  out.current = useSshAgentRequests(params);
+  return null;
+}
+
+describe("SSH agent requests", () => {
+  let root: Root;
+  let host: HTMLElement;
+  let store: ReturnType<typeof createAgentUiStore>;
+  let mutes: { sessionId: string; screen: string }[];
+  const out: { current: SshAgentState | undefined } = { current: undefined };
+  const state = (): SshAgentState => {
+    if (!out.current) throw new Error("the probe has not rendered");
+    return out.current;
+  };
+
+  const mount = (params: Partial<SshAgentParams>) => {
+    const data = {
+      queryClient: new QueryClient(),
+      start: () => () => undefined,
+      agentUi: {
+        store,
+        calls: { mute: async (sessionId: string, screen: string) => void mutes.push({ sessionId, screen }) },
+        watch: () => () => undefined,
+        accept: () => undefined,
+      },
+    } as unknown as HostData;
+    act(() => root.render(createElement(HostDataProvider, { data }, createElement(Probe, { params: { ...base, ...params }, out }))));
+  };
+  const receive = (patch?: Partial<AgentRequest>) => act(() => store.getState().received(request(patch), def));
+
+  beforeEach(() => {
+    store = createAgentUiStore();
+    mutes = [];
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("applies a draft to a clean new form without asking, and marks the request handled", () => {
+    mount({});
+    receive();
+    expect(state().ask).toBeNull();
+    expect(state().application).toBeNull(); // the editor of the fresh form is `new-2`, not yet shown
+    expect(store.getState().entries["ssh.config"]?.handled).toBe(true);
+  });
+
+  it("applies to the editor it opens: the application is for that editor's key", () => {
+    mount({ freshNew: () => "new-1" });
+    receive();
+    expect(state().application?.target).toBe("new-1");
+    expect(state().application?.request.requestId).toBe("req-1");
+  });
+
+  it("asks 'Replace with the agent's draft?' when the form has unsaved changes, and applies nothing until the user agrees", () => {
+    mount({ unsaved: true, freshNew: () => "new-1" });
+    receive();
+    expect(state().ask).toMatchObject({ reason: "dirty", request: { requestId: "req-1" } });
+    expect(state().application).toBeNull();
+    act(() => state().replace());
+    expect(state().ask).toBeNull();
+    expect(state().application?.request.requestId).toBe("req-1");
+    expect(mutes).toEqual([]);
+  });
+
+  it("drops the draft and mutes the session for the screen when the user keeps their form", async () => {
+    mount({ unsaved: true });
+    receive();
+    await act(async () => state().keep());
+    expect(state().ask).toBeNull();
+    expect(state().application).toBeNull();
+    expect(mutes).toEqual([{ sessionId: "s-1", screen: "ssh.config" }]);
+  });
+
+  it("asks about a saved item that this session did not open, even when it is clean", () => {
+    mount({ target: "existing", currentId: "cfg-1", baseKey: "cfg-1" });
+    receive();
+    expect(state().ask).toMatchObject({ reason: "existing" });
+    expect(state().application).toBeNull();
+  });
+
+  it("applies to a saved item this session opened itself with an open request", () => {
+    const openItem = vi.fn();
+    mount({ openItem });
+    receive({ kind: "open", itemId: "cfg-1", draft: {}, requestId: "open-1" });
+    expect(openItem).toHaveBeenCalledWith("cfg-1");
+    mount({ target: "existing", currentId: "cfg-1", baseKey: "cfg-1", openItem });
+    receive({ requestId: "req-2" });
+    expect(state().ask).toBeNull();
+    expect(state().application).toMatchObject({ target: "cfg-1", request: { requestId: "req-2" } });
+  });
+
+  it("still asks when another session sends the draft for an item the first session opened", () => {
+    store.getState().rememberOpened("ssh.config", "cfg-1", "s-1");
+    mount({ target: "existing", currentId: "cfg-1", baseKey: "cfg-1" });
+    receive({ sessionId: "s-2" });
+    expect(state().ask).not.toBeNull();
+  });
+
+  it("does not leave a form with unsaved changes to open an item", () => {
+    const openItem = vi.fn();
+    mount({ unsaved: true, openItem });
+    receive({ kind: "open", itemId: "cfg-1", draft: {} });
+    expect(openItem).not.toHaveBeenCalled();
+  });
+
+  it("ignores a request for another workspace's screen and waits until the list is read", () => {
+    mount({ ready: false });
+    receive();
+    expect(store.getState().entries["ssh.config"]?.handled).toBe(false);
+    mount({ ready: true, workspaceId: "ws-2" });
+    expect(state().entry).toBeUndefined();
+    expect(store.getState().entries["ssh.config"]?.handled).toBe(false);
+  });
+});

@@ -20,6 +20,8 @@ export interface SelectProps {
   defaultValue?: string | null;
   onValueChange?: (value: string | null) => void;
   label?: string;
+  /** Shown after the label, such as a marker that the value came from somewhere else. */
+  labelAdornment?: ReactNode;
   placeholder?: string;
   helper?: string;
   error?: string;
@@ -41,6 +43,7 @@ export function Select({
   defaultValue,
   onValueChange,
   label,
+  labelAdornment,
   placeholder = "Select an option",
   helper,
   error,
@@ -70,6 +73,7 @@ export function Select({
             <BaseSelect.Label className="text-label text-fg select-none">
               {label}
               {required ? <span className="ml-xxs text-status-danger">*</span> : null}
+              {labelAdornment}
             </BaseSelect.Label>
           ) : null}
 

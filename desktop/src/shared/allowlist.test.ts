@@ -12,6 +12,7 @@ import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { SshConfigService } from "../gen/fugue/ssh/v1/ssh_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import { UiActionsService } from "../gen/fugue/uiactions/v1/uiactions_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
 import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
@@ -31,6 +32,7 @@ import {
   SSH_REQUEST_MAX_BYTES,
   SUBMIT_LOGIN_CODE_REQUEST_MAX_BYTES,
   TASKS_REQUEST_MAX_BYTES,
+  UIACTIONS_REQUEST_MAX_BYTES,
   VAULT_REQUEST_MAX_BYTES,
   VENDOR_INPUT_MAX_BYTES,
   VENDOR_REQUEST_MAX_BYTES,
@@ -182,6 +184,7 @@ describe("allowlist", () => {
       `/fugue.ssh.v1.SshConfigService/Test stream ${SSH_REQUEST_MAX_BYTES}`,
       `/fugue.ssh.v1.SshConfigService/TrustHostKey unary ${SSH_REQUEST_MAX_BYTES}`,
       `/fugue.ssh.v1.SshConfigService/ProvideSecret unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.uiactions.v1.UiActionsService/MuteUISession unary ${UIACTIONS_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -383,6 +386,7 @@ describe("allowlist", () => {
         InteractionService,
         LangService,
         SshConfigService,
+        UiActionsService,
         MemoryService,
         SecretService,
         TaskService,

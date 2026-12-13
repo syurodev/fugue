@@ -3,7 +3,9 @@
 // The key file is chosen in the operating system's dialog and only its path is shown; the renderer never reads it.
 
 import { FolderOpen } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button, Select, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, TextField } from "../../../kit";
+import { AgentMarker } from "../../agentui";
 import {
   AUTH_LABEL,
   jumpChoices,
@@ -36,6 +38,12 @@ export interface SshFormProps {
   readonly onSubmit: () => void;
   /** The id of this form: the Save button in the slot header names it, so Enter in a field saves. */
   readonly formId: string;
+  /** The adapter's names of the fields an agent filled and the user has not edited: each shows a marker (FUG-303). */
+  readonly agentFilled?: ReadonlySet<string>;
+  /** Of those, the fields whose value held hidden characters, which are shown as `<U+XXXX>`. */
+  readonly agentHidden?: ReadonlySet<string>;
+  /** An agent opened this form: the password field says it waits for the user, and says where the secret goes. */
+  readonly agentSecretNote?: ReactNode;
 }
 
 const NO_JUMP = "none";
@@ -48,7 +56,25 @@ const SECRET_HELPER: Readonly<Record<SshSaveModeVM, string>> = {
   never: "Never kept. Fugue asks each time you connect.",
 };
 
-export function SshForm({ draft, onDraft, existing, configs, errors, showErrors, disabled, workspaceName, pickKeyFile, onSubmit, formId }: SshFormProps) {
+export function SshForm({
+  draft,
+  onDraft,
+  existing,
+  configs,
+  errors,
+  showErrors,
+  disabled,
+  workspaceName,
+  pickKeyFile,
+  onSubmit,
+  formId,
+  agentFilled,
+  agentHidden,
+  agentSecretNote,
+}: SshFormProps) {
+  // The Port column is narrow: its marker is the icon alone, named for screen readers.
+  const mark = (field: string) =>
+    agentFilled?.has(field) ? <AgentMarker field={field} hidden={agentHidden?.has(field) === true} compact={field === "port"} /> : undefined;
   const err = (key: keyof SshDraftErrors) => (showErrors ? errors[key] : undefined);
   const set = (patch: Partial<SshDraft>) => onDraft({ ...draft, ...patch });
   const secretField = secretFieldOf(draft);
@@ -73,6 +99,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
     >
       <TextField
         label="Name"
+        labelAdornment={mark("name")}
         value={draft.name}
         onValueChange={(name) => set({ name })}
         error={err("name")}
@@ -83,19 +110,39 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
       <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-md">
         <TextField
           label="Host"
+          labelAdornment={mark("host")}
           value={draft.host}
           onValueChange={(host) => set({ host })}
           error={err("host")}
           disabled={disabled}
           placeholder="bastion.example.internal"
         />
-        <TextField label="Port" variant="number" value={draft.port} onValueChange={(port) => set({ port })} error={err("port")} disabled={disabled} />
+        <TextField
+          label="Port"
+          labelAdornment={mark("port")}
+          variant="number"
+          value={draft.port}
+          onValueChange={(port) => set({ port })}
+          error={err("port")}
+          disabled={disabled}
+        />
       </div>
 
-      <TextField label="User" value={draft.user} onValueChange={(user) => set({ user })} error={err("user")} disabled={disabled} placeholder="deploy" />
+      <TextField
+        label="User"
+        labelAdornment={mark("user")}
+        value={draft.user}
+        onValueChange={(user) => set({ user })}
+        error={err("user")}
+        disabled={disabled}
+        placeholder="deploy"
+      />
 
       <div className="flex flex-col gap-xs">
-        <span className="text-label text-fg">Authentication</span>
+        <span className="text-label text-fg">
+          Authentication
+          {mark("auth")}
+        </span>
         <ShadcnTabs className="gap-0" value={draft.auth} onValueChange={(next) => onDraft(withAuth(draft, next as SshAuthVM))}>
           <ShadcnTabsList aria-label="Authentication">
             {AUTHS.map((auth) => (
@@ -115,6 +162,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
                 // Read-only: the path is chosen in the operating system's dialog, and the renderer never reads the file.
                 <TextField
                   label="Private key file"
+                  labelAdornment={mark("key_path")}
                   readOnly
                   value={draft.keyPath}
                   error={err("keyPath")}
@@ -125,6 +173,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
               ) : (
                 <TextField
                   label="Private key file"
+                  labelAdornment={mark("key_path")}
                   value={draft.keyPath}
                   onValueChange={(keyPath) => set({ keyPath })}
                   error={err("keyPath")}
@@ -160,12 +209,15 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
               draft.hasSecret && !draft.clearSecret
                 ? "A secret is stored. Type to replace it."
                 : draft.auth === "password"
-                  ? "Enter the password"
+                  ? agentSecretNote
+                    ? "Type the password"
+                    : "Enter the password"
                   : "Leave empty if the key has none"
             }
             helper={SECRET_HELPER[draft.saveMode]}
             disabled={disabled}
           />
+          {agentSecretNote}
           {existing && draft.hasSecret ? (
             <div className="flex items-center gap-sm">
               <Button
@@ -192,6 +244,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
       {secretField !== "none" ? (
         <Select
           label={draft.auth === "password" ? "Remember the password" : "Remember the passphrase"}
+          labelAdornment={mark("save_mode")}
           block
           value={draft.saveMode}
           onValueChange={(next) => next && onDraft(withSaveMode(draft, next as SshSaveModeVM))}
@@ -203,6 +256,7 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
 
       <Select
         label="ProxyJump"
+        labelAdornment={mark("proxy_jump")}
         block
         value={draft.proxyJumpId === "" ? NO_JUMP : draft.proxyJumpId}
         onValueChange={(next) => set({ proxyJumpId: next === NO_JUMP || next === null ? "" : next })}
@@ -216,7 +270,10 @@ export function SshForm({ draft, onDraft, existing, configs, errors, showErrors,
       />
 
       <div className="flex flex-col gap-xs">
-        <span className="text-label text-fg">Scope</span>
+        <span className="text-label text-fg">
+          Scope
+          {mark("scope")}
+        </span>
         {existing ? (
           // A saved configuration's scope cannot change: plain text reads better than a disabled control with faded labels.
           <p data-part="ssh-scope-fixed" className="m-0 text-body text-fg">

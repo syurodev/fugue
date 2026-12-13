@@ -40,6 +40,10 @@ export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 export const TOPIC_TEAM = "team:";
 export const TOPIC_WORKSPACE_FILES = "workspace_files";
+/** `ui:<workspace_id>`: what an agent asks this window to open or fill (agent-ui §6). It keeps no buffer, so a window only sees what arrives while it listens. */
+export const TOPIC_UI = "ui:";
+const EVENT_UI_REQUEST = "ui.request";
+export const uiTopic = (workspaceId: string): string => `${TOPIC_UI}${workspaceId}`;
 
 /** Not journaled: the live activity of one running turn (host `vendor_session.activity`). */
 export const EVENT_VENDOR_SESSION_ACTIVITY = "vendor_session.activity";
@@ -99,6 +103,8 @@ export interface RouterHooks {
   teamChannel(team: string, change: TeamChannelChange): void;
   /** The `workspace_files` topic spoke: a file an editor has open changed on disk, or events were lost. */
   workspaceFileEvent(event: FileWatchEvent): void;
+  /** A `ui:<workspace_id>` request arrived: the receiver filters it, and the payload is untrusted. */
+  agentUiRequest?(workspaceId: string, payload: Uint8Array): void;
   /** An update could not be decoded; it was skipped. */
   decodeFailed(topic: string, error: unknown): void;
 }
@@ -122,12 +128,18 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     // The workitems payload is metadata only (task-hub §9): the reads carry the content.
     else if (update.topic === TOPIC_WORKITEMS) hooks.workitemsChanged();
     else if (update.topic === TOPIC_WORKSPACE_FILES) routeWorkspaceFiles(update, hooks);
+    else if (update.topic.startsWith(TOPIC_UI)) routeUi(update, hooks, update.topic.slice(TOPIC_UI.length));
     else if (update.topic.startsWith(TOPIC_TEAM)) routeTeam(update, hooks, update.topic.slice(TOPIC_TEAM.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT_DELTA)) routeDelta(update, store, update.topic.slice(TOPIC_TRANSCRIPT_DELTA.length));
     else if (update.topic.startsWith(TOPIC_TRANSCRIPT)) routeTranscript(update, store, hooks, update.topic.slice(TOPIC_TRANSCRIPT.length));
   } catch (error) {
     hooks.decodeFailed(update.topic, error);
   }
+}
+
+/** The ui topic has no snapshot content and no catch-up: only a live request does anything. */
+function routeUi(update: TopicUpdate, hooks: RouterHooks, workspaceId: string): void {
+  if (update.kind === "event" && update.type === EVENT_UI_REQUEST) hooks.agentUiRequest?.(workspaceId, update.payload);
 }
 
 /** A change of an open file goes to the editors that hold it; a lost stream makes them check every file they hold. */
