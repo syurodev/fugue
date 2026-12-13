@@ -92,15 +92,21 @@ func desktopAuditViolations(r repo) ([]string, error) {
 }
 
 func auditJobViolations(workflow string) []string {
+	var out []string
+	// The weekly run is what makes allowlist expiry and new advisories bite.
+	for _, want := range []string{"schedule:", "- cron:", "workflow_dispatch:"} {
+		if !strings.Contains(workflow, want) {
+			out = append(out, fmt.Sprintf("desktop.yml has no weekly audit trigger: lacks %q", want))
+		}
+	}
 	_, job, ok := strings.Cut(workflow, "\n  audit:\n")
 	if !ok {
-		return []string{"desktop.yml has no audit job"}
+		return append(out, "desktop.yml has no audit job")
 	}
 	if i := strings.Index(job, "\n  # "); i >= 0 {
 		job = job[:i]
 	}
-	var out []string
-	for _, want := range []string{"needs.changes.outputs.desktop == 'true'", "bun-version: 1.4.5", "run: bun scripts/audit.ts", "working-directory: desktop"} {
+	for _, want := range []string{"needs.changes.outputs.desktop == 'true'", "github.event_name != 'pull_request'", "bun-version: 1.4.5", "run: bun scripts/audit.ts", "working-directory: desktop"} {
 		if !strings.Contains(job, want) {
 			out = append(out, fmt.Sprintf("the desktop.yml audit job lacks %q", want))
 		}

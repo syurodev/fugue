@@ -7,12 +7,18 @@ name: desktop
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # Weekly dependency audit (SSH-E17): a new advisory or an expired allowlist
+  # entry is found without a dependency change. Only the audit job runs on
+  # these two events; every other job waits for the pull request scope.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event.pull_request.number }}
+  group: desktop-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +26,7 @@ jobs:
   # desktop/ or proto/ (the generated TypeScript lives in desktop/src/gen). A
   # diff it cannot read runs the job.
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
@@ -78,7 +85,10 @@ jobs:
   audit:
     name: audit (ubuntu-latest)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    # The schedule and a manual run audit unconditionally; the pull request
+    # path keeps the desktop scope gate. !cancelled() lets the job run when
+    # the skipped changes job is its only need.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -92,6 +102,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::dependency audit runs: $GITHUB_EVENT_NAME"
+            exit 0
+          fi
           inputs='^desktop/(package\.json|bun\.lock|bunfig\.toml|audit-allowlist\.json|scripts/)'
           if ! files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
