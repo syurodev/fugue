@@ -37,7 +37,7 @@ type TxState struct {
 
 // RowSet is the result of one statement, read row by row.
 type RowSet interface {
-	Columns() []Column
+	Columns() []ResultColumn
 	// Next advances to the next row and reports whether there is one.
 	Next() bool
 	// Scan returns the current row.

@@ -25,7 +25,7 @@ const (
 // rowWriter writes one format. A cell was read whole, so a writer never has to
 // cut one.
 type rowWriter interface {
-	header(cols []Column) error
+	header(cols []ResultColumn) error
 	row(vals []Value) error
 	footer() error
 }
@@ -45,6 +45,9 @@ func newRowWriter(f ExportFormat, w io.Writer, engine Engine, table []string) (r
 	}
 	return nil, false
 }
+
+// sqlNull is NULL in SQL and in Markdown.
+const sqlNull = "NULL"
 
 // formulaStart lists the first characters that make a spreadsheet read a cell
 // as a formula.
@@ -122,7 +125,7 @@ func cellText(v *Value) string {
 
 type csvWriter struct{ w *csv.Writer }
 
-func (c *csvWriter) header(cols []Column) error {
+func (c *csvWriter) header(cols []ResultColumn) error {
 	rec := make([]string, len(cols))
 	for i := range cols {
 		rec[i] = neutralize(KindText, cols[i].Name)
@@ -153,7 +156,7 @@ func (t *tsvWriter) line(cells []string) error {
 	return ioErr(err)
 }
 
-func (t *tsvWriter) header(cols []Column) error {
+func (t *tsvWriter) header(cols []ResultColumn) error {
 	cells := make([]string, len(cols))
 	for i := range cols {
 		cells[i] = t.esc.Replace(neutralize(KindText, cols[i].Name))
@@ -179,7 +182,7 @@ type jsonWriter struct {
 	count int
 }
 
-func (j *jsonWriter) header(cols []Column) error {
+func (j *jsonWriter) header(cols []ResultColumn) error {
 	used := map[string]bool{}
 	for i := range cols {
 		used[cols[i].Name] = true
@@ -260,7 +263,7 @@ func (m *mdWriter) line(cells []string) error {
 	return ioErr(err)
 }
 
-func (m *mdWriter) header(cols []Column) error {
+func (m *mdWriter) header(cols []ResultColumn) error {
 	names, rule := make([]string, len(cols)), make([]string, len(cols))
 	for i := range cols {
 		names[i], rule[i] = m.esc.Replace(cols[i].Name), "---"
@@ -275,7 +278,7 @@ func (m *mdWriter) row(vals []Value) error {
 	cells := make([]string, len(vals))
 	for i := range vals {
 		if vals[i].Kind == KindNull {
-			cells[i] = "NULL"
+			cells[i] = sqlNull
 			continue
 		}
 		cells[i] = m.esc.Replace(cellText(&vals[i]))
@@ -306,7 +309,7 @@ func (s *sqlWriter) quote(parts ...string) string {
 	return strings.Join(out, ".")
 }
 
-func (s *sqlWriter) header(cols []Column) error {
+func (s *sqlWriter) header(cols []ResultColumn) error {
 	names := make([]string, len(cols))
 	for i := range cols {
 		names[i] = s.quote(cols[i].Name)
@@ -335,7 +338,7 @@ func (s *sqlWriter) footer() error { return nil }
 
 func (s *sqlWriter) literal(v *Value) string {
 	if v.Kind == KindNull {
-		return "NULL"
+		return sqlNull
 	}
 	if v.Kind == KindBool {
 		return s.boolLiteral(v.Bool)

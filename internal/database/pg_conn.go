@@ -113,8 +113,8 @@ func (c *pgLink) Discard(ctx context.Context) {
 // columns describes the result columns, resolving each column's source table
 // and nullability through the catalog of the pool (never the session, which may
 // be in an aborted transaction).
-func (c *pgLink) columns(ctx context.Context, fds []pgconn.FieldDescription) []Column {
-	cols := make([]Column, len(fds))
+func (c *pgLink) columns(ctx context.Context, fds []pgconn.FieldDescription) []ResultColumn {
+	cols := make([]ResultColumn, len(fds))
 	var oids []uint32
 	for i := range fds {
 		cols[i].Name = cleanName(fds[i].Name)
@@ -141,7 +141,7 @@ type pgSource struct {
 	notNull               bool
 }
 
-func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescription, cols []Column, oids []uint32) {
+func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescription, cols []ResultColumn, oids []uint32) {
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pgCatalogBudget)
 	defer cancel()
 	rows, err := c.pool.Query(qctx, `SELECT a.attrelid, a.attnum, n.nspname, c.relname, a.attname, a.attnotnull
@@ -178,14 +178,14 @@ func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescripti
 type pgRows struct {
 	c    *pgLink
 	rows pgx.Rows
-	cols []Column
+	cols []ResultColumn
 	done bool
 }
 
-func (r *pgRows) Columns() []Column   { return r.cols }
-func (r *pgRows) Next() bool          { return !r.done && r.rows.Next() }
-func (r *pgRows) NextResultSet() bool { return false }
-func (r *pgRows) Err() error          { return queryErrorOrNil(r.rows.Err(), r.c.spec) }
+func (r *pgRows) Columns() []ResultColumn { return r.cols }
+func (r *pgRows) Next() bool              { return !r.done && r.rows.Next() }
+func (r *pgRows) NextResultSet() bool     { return false }
+func (r *pgRows) Err() error              { return queryErrorOrNil(r.rows.Err(), r.c.spec) }
 func (r *pgRows) Scan(m ScanMode) ([]Value, error) {
 	raw := r.rows.RawValues()
 	fds := r.rows.FieldDescriptions()

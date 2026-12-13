@@ -45,7 +45,7 @@ type Result struct {
 	// StartOffset and EndOffset locate the statement in the SQL of the request.
 	StartOffset, EndOffset int
 	Warnings               []classify.Warning
-	Columns                []Column
+	Columns                []ResultColumn
 	Rows                   [][]Value
 	// HasMore says rows remain to FetchPage. Cut says rows remain that no cursor
 	// serves: the statement was not the last of its run.
@@ -190,7 +190,7 @@ func (r *runner) statement(ctx, runCtx context.Context, st *classify.Statement, 
 	}
 }
 
-func (r *runner) newResult(st *classify.Statement, cols []Column) Result {
+func (r *runner) newResult(st *classify.Statement, cols []ResultColumn) Result {
 	res := Result{Index: r.index, Kind: st.Kind, StartOffset: st.Start, EndOffset: st.End, Warnings: st.Warnings, Columns: cols}
 	r.index++
 	return res
@@ -212,6 +212,9 @@ func (r *runner) readSet(ctx, runCtx context.Context, rs RowSet, st *classify.St
 	case res.HasMore && last:
 		r.keep(rs, p, res.Index)
 	case res.HasMore:
+		// Nothing serves the rest, so the row read ahead is never handed out: its
+		// reservation in the retained-cell budget goes back.
+		p.discard(r.sess.cells.budget)
 		res.Cut, res.HasMore = true, false
 	}
 	again = res.Err == nil && !res.Cut && !r.kept && rs.NextResultSet()
@@ -240,8 +243,10 @@ func (r *runner) finish(ctx context.Context, st *classify.Statement, res *Result
 
 // onDDLFinished is told that a statement classified as DDL finished on a
 // connection, whatever its outcome. It is the hook the schema cache
-// invalidation hangs on (Options.OnDDLFinished).
+// invalidation hangs on: the schema cache of the connection is dropped, and
+// Options.OnDDLFinished, when set, is told too.
 func (s *Service) onDDLFinished(connID string) {
+	s.InvalidateCatalog(connID)
 	if s.onDDL != nil {
 		s.onDDL(connID)
 	}

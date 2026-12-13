@@ -362,9 +362,9 @@ func (x *DbValue) GetTruncated() bool {
 	return false
 }
 
-// DbColumn describes one result column. The source fields are empty when the
+// DbResultColumn describes one result column. The source fields are empty when the
 // driver does not know them.
-type DbColumn struct {
+type DbResultColumn struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Name     string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	TypeName string                 `protobuf:"bytes,2,opt,name=type_name,json=typeName,proto3" json:"type_name,omitempty"`
@@ -377,20 +377,20 @@ type DbColumn struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *DbColumn) Reset() {
-	*x = DbColumn{}
+func (x *DbResultColumn) Reset() {
+	*x = DbResultColumn{}
 	mi := &file_fugue_database_v1_query_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DbColumn) String() string {
+func (x *DbResultColumn) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DbColumn) ProtoMessage() {}
+func (*DbResultColumn) ProtoMessage() {}
 
-func (x *DbColumn) ProtoReflect() protoreflect.Message {
+func (x *DbResultColumn) ProtoReflect() protoreflect.Message {
 	mi := &file_fugue_database_v1_query_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -402,47 +402,47 @@ func (x *DbColumn) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DbColumn.ProtoReflect.Descriptor instead.
-func (*DbColumn) Descriptor() ([]byte, []int) {
+// Deprecated: Use DbResultColumn.ProtoReflect.Descriptor instead.
+func (*DbResultColumn) Descriptor() ([]byte, []int) {
 	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *DbColumn) GetName() string {
+func (x *DbResultColumn) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-func (x *DbColumn) GetTypeName() string {
+func (x *DbResultColumn) GetTypeName() string {
 	if x != nil {
 		return x.TypeName
 	}
 	return ""
 }
 
-func (x *DbColumn) GetNullable() bool {
+func (x *DbResultColumn) GetNullable() bool {
 	if x != nil && x.Nullable != nil {
 		return *x.Nullable
 	}
 	return false
 }
 
-func (x *DbColumn) GetSourceSchema() string {
+func (x *DbResultColumn) GetSourceSchema() string {
 	if x != nil {
 		return x.SourceSchema
 	}
 	return ""
 }
 
-func (x *DbColumn) GetSourceTable() string {
+func (x *DbResultColumn) GetSourceTable() string {
 	if x != nil {
 		return x.SourceTable
 	}
 	return ""
 }
 
-func (x *DbColumn) GetSourceColumn() string {
+func (x *DbResultColumn) GetSourceColumn() string {
 	if x != nil {
 		return x.SourceColumn
 	}
@@ -576,9 +576,9 @@ type DbResult struct {
 	StartOffset uint32 `protobuf:"varint,3,opt,name=start_offset,json=startOffset,proto3" json:"start_offset,omitempty"`
 	EndOffset   uint32 `protobuf:"varint,4,opt,name=end_offset,json=endOffset,proto3" json:"end_offset,omitempty"`
 	// warnings: no_where for an UPDATE or DELETE without WHERE.
-	Warnings []string    `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	Columns  []*DbColumn `protobuf:"bytes,6,rep,name=columns,proto3" json:"columns,omitempty"`
-	Rows     []*DbRow    `protobuf:"bytes,7,rep,name=rows,proto3" json:"rows,omitempty"`
+	Warnings []string          `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Columns  []*DbResultColumn `protobuf:"bytes,6,rep,name=columns,proto3" json:"columns,omitempty"`
+	Rows     []*DbRow          `protobuf:"bytes,7,rep,name=rows,proto3" json:"rows,omitempty"`
 	// has_more: FetchPage reads more rows of this result. cut: more rows exist
 	// that nothing serves, because the statement was not the last of its run.
 	HasMore         bool     `protobuf:"varint,8,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
@@ -658,7 +658,7 @@ func (x *DbResult) GetWarnings() []string {
 	return nil
 }
 
-func (x *DbResult) GetColumns() []*DbColumn {
+func (x *DbResult) GetColumns() []*DbResultColumn {
 	if x != nil {
 		return x.Columns
 	}
@@ -2261,8 +2261,8 @@ const file_fugue_database_v1_query_proto_rawDesc = "" +
 	"\tint_value\x18\x03 \x01(\x03R\bintValue\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x16\n" +
 	"\x06length\x18\x05 \x01(\x03R\x06length\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xd6\x01\n" +
-	"\bDbColumn\x12\x12\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xdc\x01\n" +
+	"\x0eDbResultColumn\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\ttype_name\x18\x02 \x01(\tR\btypeName\x12\x1f\n" +
 	"\bnullable\x18\x03 \x01(\bH\x00R\bnullable\x88\x01\x01\x12#\n" +
@@ -2277,15 +2277,15 @@ const file_fugue_database_v1_query_proto_rawDesc = "" +
 	"error_code\x18\x01 \x01(\tR\terrorCode\x12\x1b\n" +
 	"\tsql_state\x18\x02 \x01(\tR\bsqlState\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x1a\n" +
-	"\bposition\x18\x04 \x01(\rR\bposition\"\x8f\x04\n" +
+	"\bposition\x18\x04 \x01(\rR\bposition\"\x95\x04\n" +
 	"\bDbResult\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x126\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\".fugue.database.v1.DbStatementKindR\x04kind\x12!\n" +
 	"\fstart_offset\x18\x03 \x01(\rR\vstartOffset\x12\x1d\n" +
 	"\n" +
 	"end_offset\x18\x04 \x01(\rR\tendOffset\x12\x1a\n" +
-	"\bwarnings\x18\x05 \x03(\tR\bwarnings\x125\n" +
-	"\acolumns\x18\x06 \x03(\v2\x1b.fugue.database.v1.DbColumnR\acolumns\x12,\n" +
+	"\bwarnings\x18\x05 \x03(\tR\bwarnings\x12;\n" +
+	"\acolumns\x18\x06 \x03(\v2!.fugue.database.v1.DbResultColumnR\acolumns\x12,\n" +
 	"\x04rows\x18\a \x03(\v2\x18.fugue.database.v1.DbRowR\x04rows\x12\x19\n" +
 	"\bhas_more\x18\b \x01(\bR\ahasMore\x12\x10\n" +
 	"\x03cut\x18\t \x01(\bR\x03cut\x12#\n" +
@@ -2462,7 +2462,7 @@ var file_fugue_database_v1_query_proto_goTypes = []any{
 	(DbHistorySource)(0),             // 2: fugue.database.v1.DbHistorySource
 	(DbExportFormat)(0),              // 3: fugue.database.v1.DbExportFormat
 	(*DbValue)(nil),                  // 4: fugue.database.v1.DbValue
-	(*DbColumn)(nil),                 // 5: fugue.database.v1.DbColumn
+	(*DbResultColumn)(nil),           // 5: fugue.database.v1.DbResultColumn
 	(*DbRow)(nil),                    // 6: fugue.database.v1.DbRow
 	(*DbStatementError)(nil),         // 7: fugue.database.v1.DbStatementError
 	(*DbResult)(nil),                 // 8: fugue.database.v1.DbResult
@@ -2498,7 +2498,7 @@ var file_fugue_database_v1_query_proto_depIdxs = []int32{
 	0,  // 0: fugue.database.v1.DbValue.kind:type_name -> fugue.database.v1.DbValueKind
 	4,  // 1: fugue.database.v1.DbRow.cells:type_name -> fugue.database.v1.DbValue
 	1,  // 2: fugue.database.v1.DbResult.kind:type_name -> fugue.database.v1.DbStatementKind
-	5,  // 3: fugue.database.v1.DbResult.columns:type_name -> fugue.database.v1.DbColumn
+	5,  // 3: fugue.database.v1.DbResult.columns:type_name -> fugue.database.v1.DbResultColumn
 	6,  // 4: fugue.database.v1.DbResult.rows:type_name -> fugue.database.v1.DbRow
 	7,  // 5: fugue.database.v1.DbResult.error:type_name -> fugue.database.v1.DbStatementError
 	8,  // 6: fugue.database.v1.RunQueryResponse.results:type_name -> fugue.database.v1.DbResult

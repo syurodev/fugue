@@ -7,14 +7,30 @@ import (
 
 const ph = "'«redacted»'"
 
+type redactCase struct {
+	name string
+	sql  string
+	d    Dialect
+	want string
+}
+
 func TestRedactTable(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name string
-		sql  string
-		d    Dialect
-		want string
-	}{
+	for _, set := range [][]redactCase{redactKeywordCases(), redactFormCases()} {
+		for _, tc := range set {
+			got, changed := Redact(tc.sql, tc.d, func(s string) bool { return strings.Contains(s, "AKIAABCDEFGHIJKLMNOP") })
+			if got != tc.want || changed != (got != tc.sql) {
+				t.Errorf("%s:\n got %q (changed %v)\nwant %q", tc.name, got, changed, tc.want)
+			}
+			if strings.Contains(got, "hunter2") {
+				t.Errorf("%s: the secret survived: %q", tc.name, got)
+			}
+		}
+	}
+}
+
+func redactKeywordCases() []redactCase {
+	return []redactCase{
 		{"pg password", "CREATE ROLE u PASSWORD 'hunter2'", Postgres, "CREATE ROLE u PASSWORD " + ph},
 		{"pg encrypted password", "CREATE ROLE u WITH ENCRYPTED PASSWORD 'hunter2' LOGIN", Postgres, "CREATE ROLE u WITH ENCRYPTED PASSWORD " + ph + " LOGIN"},
 		{"pg unencrypted password", "ALTER ROLE u UNENCRYPTED PASSWORD 'hunter2'", Postgres, "ALTER ROLE u UNENCRYPTED PASSWORD " + ph},
@@ -41,20 +57,30 @@ func TestRedactTable(t *testing.T) {
 		{"a password keyword in a string is not a keyword", "SELECT 'PASSWORD', 'x'", Postgres, "SELECT 'PASSWORD', 'x'"},
 		{"two statements, one secret", "SELECT 1; CREATE ROLE u PASSWORD 'p'", Postgres, "SELECT 1; CREATE ROLE u PASSWORD " + ph},
 		{"nothing to hide", "SELECT * FROM t WHERE a = 'x'", Postgres, "SELECT * FROM t WHERE a = 'x'"},
+	}
+}
+
+// redactFormCases are the spellings of a literal and the places a secret hides.
+func redactFormCases() []redactCase {
+	return []redactCase{
+		{"E prefix", "CREATE ROLE u PASSWORD E'hunter2'", Postgres, "CREATE ROLE u PASSWORD " + ph},
+		{"N prefix", "CREATE USER u IDENTIFIED BY N'hunter2'", MySQL, "CREATE USER u IDENTIFIED BY " + ph},
+		{"charset introducer", "CREATE USER u IDENTIFIED BY _utf8mb4'hunter2'", MySQL, "CREATE USER u IDENTIFIED BY " + ph},
+		{"hex and bit prefixes", "SET PASSWORD = X'68756e74657232'", MySQL, "SET PASSWORD = " + ph},
+		{"U& prefix", "CREATE ROLE u PASSWORD U&'hunter2'", Postgres, "CREATE ROLE u PASSWORD " + ph},
+		{"adjacent literals concatenate", "CREATE USER u IDENTIFIED BY 'hun' 'ter2'", MySQL, "CREATE USER u IDENTIFIED BY " + ph + " " + ph},
+		{"quoted option name", `CREATE SERVER s OPTIONS ("password" 'hunter2', "SSLPassword" 'x')`, Postgres, `CREATE SERVER s OPTIONS ("password" ` + ph + `, "SSLPassword" ` + ph + `)`},
+		{"backtick password name", "SELECT `password` 'hunter2'", MySQL, "SELECT `password` " + ph},
+		{"password assignment with spaces", "SELECT 'host=h password = hunter2'", Postgres, "SELECT " + ph},
+		{"url credentials", "SELECT 'postgres://app:hunter2@db/x'", Postgres, "SELECT " + ph},
+		{"url without credentials", "SELECT 'https://example.com/x'", Postgres, "SELECT 'https://example.com/x'"},
+		{"mariadb identified via using", "CREATE USER u IDENTIFIED VIA mysql_native_password USING 'hunter2'", MySQL, "CREATE USER u IDENTIFIED VIA mysql_native_password USING " + ph},
+		{"mariadb using password function", "CREATE USER u IDENTIFIED VIA mysql_native_password USING PASSWORD('hunter2')", MySQL, "CREATE USER u IDENTIFIED VIA mysql_native_password USING PASSWORD(" + ph + ")"},
 		{"unterminated statement with a password is withheld", "CREATE ROLE u PASSWORD 'abc", Postgres, redactedStatement},
 		{"unterminated lower case", "alter user u identified by 'abc", MySQL, redactedStatement},
 		{"executable comment with a password", "/*!50000 CREATE USER u IDENTIFIED BY 'x' */", MySQL, redactedStatement},
 		{"ambiguous quoting with a password", `SELECT 'a\' , ' PASSWORD 'x' --'`, Postgres, redactedStatement},
 		{"unterminated without a keyword is kept", sqlUnclosed, Postgres, sqlUnclosed},
-	}
-	for _, tc := range cases {
-		got, changed := Redact(tc.sql, tc.d, func(s string) bool { return strings.Contains(s, "AKIAABCDEFGHIJKLMNOP") })
-		if got != tc.want || changed != (got != tc.sql) {
-			t.Errorf("%s:\n got %q (changed %v)\nwant %q", tc.name, got, changed, tc.want)
-		}
-		if strings.Contains(got, "hunter2") {
-			t.Errorf("%s: the secret survived: %q", tc.name, got)
-		}
 	}
 }
 

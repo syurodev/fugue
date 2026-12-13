@@ -2,8 +2,11 @@ package database
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/syurodev/fugue/internal/database/classify"
 	"github.com/syurodev/fugue/internal/testutil"
@@ -145,7 +148,54 @@ func TestPostgresRefusesAnOversizedServerMessage(t *testing.T) {
 	// A DataRow whose body is declared as 300 MiB.
 	header := []byte{'D', 0x12, 0xC0, 0x00, 0x04}
 	fe := cfg.ConnConfig.BuildFrontend(bytes.NewReader(header), io.Discard)
-	if _, err := fe.Receive(); err == nil {
-		t.Fatal("a 300 MiB message was accepted")
+	_, err = fe.Receive()
+	var tooLong *pgproto3.ExceededMaxBodyLenErr
+	if !errors.As(err, &tooLong) {
+		t.Fatalf("a 300 MiB message gave %v, want the body length limit", err)
 	}
+	// The control: a message inside the limit gets as far as reading its body.
+	inside := []byte{'D', 0x06, 0x40, 0x00, 0x04} // 100 MiB
+	_, err = cfg.ConnConfig.BuildFrontend(bytes.NewReader(inside), io.Discard).Receive()
+	if errors.As(err, &tooLong) || err == nil {
+		t.Fatalf("a 100 MiB message gave %v, want a short read", err)
+	}
+}
+
+// A DDL statement run through RunQuery drops the connection's cached catalog, so
+// the next DescribeTable sees the change (database.mdx §8).
+func TestLiveDDLInvalidatesTheCatalog(t *testing.T) {
+	t.Parallel()
+	for _, srv := range liveServers(t) {
+		t.Run(string(srv.engine), func(t *testing.T) {
+			t.Parallel()
+			l := newLive(t, srv)
+			sess := l.session()
+			table := l.liveTable(sess, "it_ddl")
+			schema := itDatabase
+			if l.pg() {
+				schema = schemaPublic
+			}
+			if got := l.columnNames(schema, table); len(got) != 1 {
+				t.Fatalf("columns before = %v", got)
+			}
+			l.run(sess, "ALTER TABLE "+table+" ADD COLUMN extra int")
+			if got := l.columnNames(schema, table); len(got) != 2 || got[1] != "extra" {
+				t.Fatalf("columns after the ALTER = %v: the cache was not invalidated", got)
+			}
+		})
+	}
+}
+
+// columnNames describes a table through the catalog (cached) and lists its columns.
+func (l *live) columnNames(schema, table string) []string {
+	l.t.Helper()
+	d, err := l.f.svc.DescribeTable(l.t.Context(), l.conn.ID, testWS, "", schema, table)
+	if err != nil {
+		l.t.Fatalf("DescribeTable: %v", err)
+	}
+	out := make([]string, len(d.Columns))
+	for i := range d.Columns {
+		out[i] = d.Columns[i].Name.Name
+	}
+	return out
 }

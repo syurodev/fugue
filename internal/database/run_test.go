@@ -34,7 +34,7 @@ func TestDBE06PagingContinuesFromTheFirstPage(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectN, &fakeScript{cols: []Column{{Name: "n"}}, rows: intRows(1203)})
+	f.scripted(sqlSelectN, &fakeScript{cols: []ResultColumn{{Name: "n"}}, rows: intRows(1203)})
 	out, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelectN, PageRows: 500})
 	if err != nil || len(out.Results) != 1 {
 		t.Fatalf("RunQuery = %+v, %v", out, err)
@@ -63,7 +63,7 @@ func TestPageSizeIsClamped(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectN, &fakeScript{cols: []Column{{Name: "n"}}, rows: intRows(MaxPageRows + 100)})
+	f.scripted(sqlSelectN, &fakeScript{cols: []ResultColumn{{Name: "n"}}, rows: intRows(MaxPageRows + 100)})
 	for _, tc := range []struct{ ask, want int }{{0, DefaultPageRows}, {-5, DefaultPageRows}, {1 << 30, MaxPageRows}, {7, 7}} {
 		out, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelectN, PageRows: tc.ask})
 		if err != nil || len(out.Results[0].Rows) != tc.want {
@@ -82,7 +82,7 @@ func TestPageEndsAtTheByteLimit(t *testing.T) {
 	for i := range rows {
 		rows[i] = []Value{{Kind: KindText, Text: big}}
 	}
-	f.scripted("SELECT big", &fakeScript{cols: []Column{{Name: "t"}}, rows: rows})
+	f.scripted("SELECT big", &fakeScript{cols: []ResultColumn{{Name: "t"}}, rows: rows})
 	out := f.run(sess.ID, "SELECT big")
 	res := out.Results[0]
 	if len(res.Rows) >= 500 || len(res.Rows) < MaxPageBytes/(MaxCellBytes+16) || !res.HasMore {
@@ -112,7 +112,7 @@ func TestMultipleStatementsReturnOneResultEach(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted("SELECT 2", &fakeScript{cols: []Column{{Name: "b"}}, rows: intRows(3)})
+	f.scripted("SELECT 2", &fakeScript{cols: []ResultColumn{{Name: "b"}}, rows: intRows(3)})
 	f.scripted("boom", &fakeScript{err: newQueryError(errcode.DatabaseQueryFailed, "42601", "syntax error near x", 7, &Spec{})})
 	out := f.run(sess.ID, "SELECT 1; SELECT 2; boom; SELECT 4")
 	if len(out.Results) != 3 {
@@ -136,8 +136,8 @@ func TestEarlierResultsAreCutNotSilentlyShort(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelect1, &fakeScript{cols: []Column{{Name: "a"}}, rows: intRows(30)})
-	f.scripted("SELECT 2", &fakeScript{cols: []Column{{Name: "b"}}, rows: intRows(30)})
+	f.scripted(sqlSelect1, &fakeScript{cols: []ResultColumn{{Name: "a"}}, rows: intRows(30)})
+	f.scripted("SELECT 2", &fakeScript{cols: []ResultColumn{{Name: "b"}}, rows: intRows(30)})
 	out, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlTwo, PageRows: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -157,8 +157,8 @@ func TestMultiResultStatement(t *testing.T) {
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
 	f.scripted("CALL p()", &fakeScript{
-		cols: []Column{{Name: "a"}}, rows: intRows(2),
-		sets: []fakeScript{{cols: []Column{{Name: "b"}}, rows: intRows(1), done: Done{RowsAffected: 5, HasRowsAffected: true, Notices: []string{"n"}}}},
+		cols: []ResultColumn{{Name: "a"}}, rows: intRows(2),
+		sets: []fakeScript{{cols: []ResultColumn{{Name: "b"}}, rows: intRows(1), done: Done{RowsAffected: 5, HasRowsAffected: true, Notices: []string{"n"}}}},
 	})
 	out := f.run(sess.ID, "CALL p()")
 	if len(out.Results) != 2 || out.Results[0].Columns[0].Name != "a" || out.Results[1].Columns[0].Name != "b" || len(out.Results[1].Rows) != 1 {
@@ -259,7 +259,7 @@ func TestRunQueryRejectsBadSQL(t *testing.T) {
 	for name, sql := range map[string]string{
 		"too large":      strings.Repeat("a", MaxSQLBytes+1),
 		"too many":       strings.Repeat("SELECT 1;", MaxStatements+1),
-		"empty":          "",
+		"blank":          "",
 		"only a comment": "-- nothing",
 	} {
 		_, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sql})
@@ -353,7 +353,7 @@ func TestDBE06CursorExpiresOnTheFakeClock(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectN, &fakeScript{cols: []Column{{Name: "n"}}, rows: intRows(50)})
+	f.scripted(sqlSelectN, &fakeScript{cols: []ResultColumn{{Name: "n"}}, rows: intRows(50)})
 	out, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelectN, PageRows: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +385,7 @@ func TestNewRunReplacesTheCursor(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectN, &fakeScript{cols: []Column{{Name: "n"}}, rows: intRows(50)})
+	f.scripted(sqlSelectN, &fakeScript{cols: []ResultColumn{{Name: "n"}}, rows: intRows(50)})
 	first, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelectN, PageRows: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -406,7 +406,7 @@ func TestFetchCellReturnsTheWholeValue(t *testing.T) {
 	if !cut.Truncated || len(cut.Text) > MaxCellBytes || cut.Len != int64(len(whole)) {
 		t.Fatalf("cut value = %d bytes, truncated %v, len %d", len(cut.Text), cut.Truncated, cut.Len)
 	}
-	f.scripted(sqlSelectT, &fakeScript{cols: []Column{{Name: "t"}}, rows: [][]Value{{{Kind: KindInt, Int: 1}}, {cut}}})
+	f.scripted(sqlSelectT, &fakeScript{cols: []ResultColumn{{Name: "t"}}, rows: [][]Value{{{Kind: KindInt, Int: 1}}, {cut}}})
 	out := f.run(sess.ID, sqlSelectT)
 	if out.Results[0].Rows[1][0].full != nil {
 		t.Fatal("the retained copy travels with the page")
@@ -451,7 +451,7 @@ func TestNoSQLInLogs(t *testing.T) {
 	c := f.sessionConn("a")
 	sess := f.openSession(c.ID)
 	leakSQL := "SELECT 'top-secret-literal-7731' AS leak"
-	f.scripted(leakSQL, &fakeScript{cols: []Column{{Name: "leak"}}, rows: [][]Value{{{Kind: KindText, Text: "top-secret-literal-7731"}}}})
+	f.scripted(leakSQL, &fakeScript{cols: []ResultColumn{{Name: "leak"}}, rows: [][]Value{{{Kind: KindText, Text: "top-secret-literal-7731"}}}})
 	f.driver.conn(0).script("fail top-secret-literal-7731", &fakeScript{err: newQueryError(errcode.DatabaseQueryFailed, "XX000", "top-secret-literal-7731", 0, &Spec{})})
 	f.run(sess.ID, leakSQL)
 	if out := f.run(sess.ID, "fail top-secret-literal-7731"); out.Results[0].Err == nil {

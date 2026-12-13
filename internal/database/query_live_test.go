@@ -623,7 +623,7 @@ func TestLivePostgresColumnSources(t *testing.T) {
 			l.run(sess, "CREATE TABLE "+src+" (id int NOT NULL, note text)")
 			t.Cleanup(func() { l.run(sess, "DROP TABLE IF EXISTS "+src) })
 			cols := l.run(sess, "SELECT id, note, 1 AS lit FROM "+src).Results[0].Columns
-			if cols[0].SourceTable != "it_src" || cols[0].SourceColumn != "id" || cols[0].SourceSchema != "public" ||
+			if cols[0].SourceTable != "it_src" || cols[0].SourceColumn != "id" || cols[0].SourceSchema != schemaPublic ||
 				cols[0].Nullable == nil || *cols[0].Nullable || cols[1].Nullable == nil || !*cols[1].Nullable || cols[2].SourceTable != "" {
 				t.Fatalf("columns = %+v", cols)
 			}

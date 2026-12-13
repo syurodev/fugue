@@ -199,7 +199,7 @@ type myRows struct {
 	c      *myLink
 	rows   *sql.Rows
 	query  string
-	cols   []Column
+	cols   []ResultColumn
 	failed bool
 	done   bool
 }
@@ -209,9 +209,9 @@ func (r *myRows) loadColumns() error {
 	if err != nil {
 		return myQueryError(err, r.c.spec)
 	}
-	r.cols = make([]Column, len(types))
+	r.cols = make([]ResultColumn, len(types))
 	for i, t := range types {
-		r.cols[i] = Column{Name: cleanName(t.Name()), TypeName: cleanName(strings.ToLower(t.DatabaseTypeName()))}
+		r.cols[i] = ResultColumn{Name: cleanName(t.Name()), TypeName: cleanName(strings.ToLower(t.DatabaseTypeName()))}
 		if nullable, ok := t.Nullable(); ok {
 			r.cols[i].Nullable = &nullable
 		}
@@ -219,7 +219,7 @@ func (r *myRows) loadColumns() error {
 	return nil
 }
 
-func (r *myRows) Columns() []Column { return r.cols }
+func (r *myRows) Columns() []ResultColumn { return r.cols }
 
 func (r *myRows) Next() bool { return !r.done && len(r.cols) > 0 && r.rows.Next() }
 

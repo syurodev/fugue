@@ -395,6 +395,67 @@ func (DbStepStatus) EnumDescriptor() ([]byte, []int) {
 	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{6}
 }
 
+type DbObjectKind int32
+
+const (
+	DbObjectKind_DB_OBJECT_KIND_UNSPECIFIED       DbObjectKind = 0
+	DbObjectKind_DB_OBJECT_KIND_TABLE             DbObjectKind = 1
+	DbObjectKind_DB_OBJECT_KIND_VIEW              DbObjectKind = 2
+	DbObjectKind_DB_OBJECT_KIND_MATERIALIZED_VIEW DbObjectKind = 3
+	DbObjectKind_DB_OBJECT_KIND_SEQUENCE          DbObjectKind = 4
+	DbObjectKind_DB_OBJECT_KIND_FUNCTION          DbObjectKind = 5
+	DbObjectKind_DB_OBJECT_KIND_PROCEDURE         DbObjectKind = 6
+)
+
+// Enum value maps for DbObjectKind.
+var (
+	DbObjectKind_name = map[int32]string{
+		0: "DB_OBJECT_KIND_UNSPECIFIED",
+		1: "DB_OBJECT_KIND_TABLE",
+		2: "DB_OBJECT_KIND_VIEW",
+		3: "DB_OBJECT_KIND_MATERIALIZED_VIEW",
+		4: "DB_OBJECT_KIND_SEQUENCE",
+		5: "DB_OBJECT_KIND_FUNCTION",
+		6: "DB_OBJECT_KIND_PROCEDURE",
+	}
+	DbObjectKind_value = map[string]int32{
+		"DB_OBJECT_KIND_UNSPECIFIED":       0,
+		"DB_OBJECT_KIND_TABLE":             1,
+		"DB_OBJECT_KIND_VIEW":              2,
+		"DB_OBJECT_KIND_MATERIALIZED_VIEW": 3,
+		"DB_OBJECT_KIND_SEQUENCE":          4,
+		"DB_OBJECT_KIND_FUNCTION":          5,
+		"DB_OBJECT_KIND_PROCEDURE":         6,
+	}
+)
+
+func (x DbObjectKind) Enum() *DbObjectKind {
+	p := new(DbObjectKind)
+	*p = x
+	return p
+}
+
+func (x DbObjectKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DbObjectKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_database_v1_database_proto_enumTypes[7].Descriptor()
+}
+
+func (DbObjectKind) Type() protoreflect.EnumType {
+	return &file_fugue_database_v1_database_proto_enumTypes[7]
+}
+
+func (x DbObjectKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DbObjectKind.Descriptor instead.
+func (DbObjectKind) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{7}
+}
+
 // DbSsl holds the SSL settings. The files are paths as typed; the host reads
 // them fresh at each connect and never returns their content.
 type DbSsl struct {
@@ -1858,6 +1919,1594 @@ func (*ProvidePasswordResponse) Descriptor() ([]byte, []int) {
 	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{21}
 }
 
+// DbIdent is a name the server sent (database.mdx §8). name is exact and is the
+// key to send back to describe the object; it can hold quotes, ';', bidi
+// characters and newlines. display is for showing: control, bidi and other
+// format characters are replaced by visible \u{XXXX} escapes. Both are plain
+// text and never markup.
+type DbIdent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Display       string                 `protobuf:"bytes,2,opt,name=display,proto3" json:"display,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbIdent) Reset() {
+	*x = DbIdent{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbIdent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbIdent) ProtoMessage() {}
+
+func (x *DbIdent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbIdent.ProtoReflect.Descriptor instead.
+func (*DbIdent) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *DbIdent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DbIdent) GetDisplay() string {
+	if x != nil {
+		return x.Display
+	}
+	return ""
+}
+
+// DbCatalogWarning says what a partial result lacks. Its fields are Fugue's own
+// codes and names the server listed; it never carries server text.
+type DbCatalogWarning struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code is permission_denied, not_visible, truncated, skipped_name or
+	// ddl_unsupported. schema and object are display forms (hidden characters
+	// escaped), not exact names.
+	Code          string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Schema        string `protobuf:"bytes,2,opt,name=schema,proto3" json:"schema,omitempty"`
+	Object        string `protobuf:"bytes,3,opt,name=object,proto3" json:"object,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbCatalogWarning) Reset() {
+	*x = DbCatalogWarning{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbCatalogWarning) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbCatalogWarning) ProtoMessage() {}
+
+func (x *DbCatalogWarning) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbCatalogWarning.ProtoReflect.Descriptor instead.
+func (*DbCatalogWarning) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *DbCatalogWarning) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *DbCatalogWarning) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *DbCatalogWarning) GetObject() string {
+	if x != nil {
+		return x.Object
+	}
+	return ""
+}
+
+type DbSchema struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Name    *DbIdent               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Comment string                 `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// accessible is false when the role may not use the schema.
+	Accessible    bool `protobuf:"varint,3,opt,name=accessible,proto3" json:"accessible,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbSchema) Reset() {
+	*x = DbSchema{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbSchema) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbSchema) ProtoMessage() {}
+
+func (x *DbSchema) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbSchema.ProtoReflect.Descriptor instead.
+func (*DbSchema) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *DbSchema) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DbSchema) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *DbSchema) GetAccessible() bool {
+	if x != nil {
+		return x.Accessible
+	}
+	return false
+}
+
+type DbObject struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *DbIdent               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind          DbObjectKind           `protobuf:"varint,2,opt,name=kind,proto3,enum=fugue.database.v1.DbObjectKind" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbObject) Reset() {
+	*x = DbObject{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbObject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbObject) ProtoMessage() {}
+
+func (x *DbObject) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbObject.ProtoReflect.Descriptor instead.
+func (*DbObject) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *DbObject) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DbObject) GetKind() DbObjectKind {
+	if x != nil {
+		return x.Kind
+	}
+	return DbObjectKind_DB_OBJECT_KIND_UNSPECIFIED
+}
+
+type DbColumn struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Name              *DbIdent               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Ordinal           uint32                 `protobuf:"varint,2,opt,name=ordinal,proto3" json:"ordinal,omitempty"`
+	Type              string                 `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
+	Nullable          bool                   `protobuf:"varint,4,opt,name=nullable,proto3" json:"nullable,omitempty"`
+	DefaultExpression string                 `protobuf:"bytes,5,opt,name=default_expression,json=defaultExpression,proto3" json:"default_expression,omitempty"`
+	HasDefault        bool                   `protobuf:"varint,6,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
+	// generated is empty, stored, identity_always or identity_default.
+	Generated string `protobuf:"bytes,7,opt,name=generated,proto3" json:"generated,omitempty"`
+	Comment   string `protobuf:"bytes,8,opt,name=comment,proto3" json:"comment,omitempty"`
+	// sensitive is true when the connection marks the column sensitive.
+	Sensitive     bool `protobuf:"varint,9,opt,name=sensitive,proto3" json:"sensitive,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbColumn) Reset() {
+	*x = DbColumn{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbColumn) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbColumn) ProtoMessage() {}
+
+func (x *DbColumn) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbColumn.ProtoReflect.Descriptor instead.
+func (*DbColumn) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *DbColumn) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DbColumn) GetOrdinal() uint32 {
+	if x != nil {
+		return x.Ordinal
+	}
+	return 0
+}
+
+func (x *DbColumn) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *DbColumn) GetNullable() bool {
+	if x != nil {
+		return x.Nullable
+	}
+	return false
+}
+
+func (x *DbColumn) GetDefaultExpression() string {
+	if x != nil {
+		return x.DefaultExpression
+	}
+	return ""
+}
+
+func (x *DbColumn) GetHasDefault() bool {
+	if x != nil {
+		return x.HasDefault
+	}
+	return false
+}
+
+func (x *DbColumn) GetGenerated() string {
+	if x != nil {
+		return x.Generated
+	}
+	return ""
+}
+
+func (x *DbColumn) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *DbColumn) GetSensitive() bool {
+	if x != nil {
+		return x.Sensitive
+	}
+	return false
+}
+
+type DbKey struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Columns       []*DbIdent             `protobuf:"bytes,2,rep,name=columns,proto3" json:"columns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbKey) Reset() {
+	*x = DbKey{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbKey) ProtoMessage() {}
+
+func (x *DbKey) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbKey.ProtoReflect.Descriptor instead.
+func (*DbKey) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *DbKey) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DbKey) GetColumns() []*DbIdent {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+type DbIndex struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Method     string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	Unique     bool                   `protobuf:"varint,3,opt,name=unique,proto3" json:"unique,omitempty"`
+	Primary    bool                   `protobuf:"varint,4,opt,name=primary,proto3" json:"primary,omitempty"`
+	Constraint bool                   `protobuf:"varint,5,opt,name=constraint,proto3" json:"constraint,omitempty"`
+	// columns are the key columns; an expression is its text.
+	Columns       []string `protobuf:"bytes,6,rep,name=columns,proto3" json:"columns,omitempty"`
+	Definition    string   `protobuf:"bytes,7,opt,name=definition,proto3" json:"definition,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbIndex) Reset() {
+	*x = DbIndex{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbIndex) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbIndex) ProtoMessage() {}
+
+func (x *DbIndex) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbIndex.ProtoReflect.Descriptor instead.
+func (*DbIndex) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *DbIndex) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DbIndex) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *DbIndex) GetUnique() bool {
+	if x != nil {
+		return x.Unique
+	}
+	return false
+}
+
+func (x *DbIndex) GetPrimary() bool {
+	if x != nil {
+		return x.Primary
+	}
+	return false
+}
+
+func (x *DbIndex) GetConstraint() bool {
+	if x != nil {
+		return x.Constraint
+	}
+	return false
+}
+
+func (x *DbIndex) GetColumns() []string {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *DbIndex) GetDefinition() string {
+	if x != nil {
+		return x.Definition
+	}
+	return ""
+}
+
+type DbForeignKey struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// outgoing is true when the described table holds the key. Then schema and
+	// table are the described table and ref_* the table it points to; for an
+	// incoming key they are the holder and ref_* the described table.
+	Outgoing      bool       `protobuf:"varint,2,opt,name=outgoing,proto3" json:"outgoing,omitempty"`
+	Schema        *DbIdent   `protobuf:"bytes,3,opt,name=schema,proto3" json:"schema,omitempty"`
+	Table         *DbIdent   `protobuf:"bytes,4,opt,name=table,proto3" json:"table,omitempty"`
+	Columns       []*DbIdent `protobuf:"bytes,5,rep,name=columns,proto3" json:"columns,omitempty"`
+	RefSchema     *DbIdent   `protobuf:"bytes,6,opt,name=ref_schema,json=refSchema,proto3" json:"ref_schema,omitempty"`
+	RefTable      *DbIdent   `protobuf:"bytes,7,opt,name=ref_table,json=refTable,proto3" json:"ref_table,omitempty"`
+	RefColumns    []*DbIdent `protobuf:"bytes,8,rep,name=ref_columns,json=refColumns,proto3" json:"ref_columns,omitempty"`
+	OnUpdate      string     `protobuf:"bytes,9,opt,name=on_update,json=onUpdate,proto3" json:"on_update,omitempty"`
+	OnDelete      string     `protobuf:"bytes,10,opt,name=on_delete,json=onDelete,proto3" json:"on_delete,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbForeignKey) Reset() {
+	*x = DbForeignKey{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbForeignKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbForeignKey) ProtoMessage() {}
+
+func (x *DbForeignKey) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbForeignKey.ProtoReflect.Descriptor instead.
+func (*DbForeignKey) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *DbForeignKey) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DbForeignKey) GetOutgoing() bool {
+	if x != nil {
+		return x.Outgoing
+	}
+	return false
+}
+
+func (x *DbForeignKey) GetSchema() *DbIdent {
+	if x != nil {
+		return x.Schema
+	}
+	return nil
+}
+
+func (x *DbForeignKey) GetTable() *DbIdent {
+	if x != nil {
+		return x.Table
+	}
+	return nil
+}
+
+func (x *DbForeignKey) GetColumns() []*DbIdent {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *DbForeignKey) GetRefSchema() *DbIdent {
+	if x != nil {
+		return x.RefSchema
+	}
+	return nil
+}
+
+func (x *DbForeignKey) GetRefTable() *DbIdent {
+	if x != nil {
+		return x.RefTable
+	}
+	return nil
+}
+
+func (x *DbForeignKey) GetRefColumns() []*DbIdent {
+	if x != nil {
+		return x.RefColumns
+	}
+	return nil
+}
+
+func (x *DbForeignKey) GetOnUpdate() string {
+	if x != nil {
+		return x.OnUpdate
+	}
+	return ""
+}
+
+func (x *DbForeignKey) GetOnDelete() string {
+	if x != nil {
+		return x.OnDelete
+	}
+	return ""
+}
+
+type ListSchemasRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// database is the connection's own database, or empty for it. MySQL ignores it.
+	Database      string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSchemasRequest) Reset() {
+	*x = ListSchemasRequest{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSchemasRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSchemasRequest) ProtoMessage() {}
+
+func (x *ListSchemasRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSchemasRequest.ProtoReflect.Descriptor instead.
+func (*ListSchemasRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ListSchemasRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ListSchemasRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ListSchemasRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+type ListSchemasResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Schemas       []*DbSchema            `protobuf:"bytes,1,rep,name=schemas,proto3" json:"schemas,omitempty"`
+	Warnings      []*DbCatalogWarning    `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSchemasResponse) Reset() {
+	*x = ListSchemasResponse{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSchemasResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSchemasResponse) ProtoMessage() {}
+
+func (x *ListSchemasResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSchemasResponse.ProtoReflect.Descriptor instead.
+func (*ListSchemasResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ListSchemasResponse) GetSchemas() []*DbSchema {
+	if x != nil {
+		return x.Schemas
+	}
+	return nil
+}
+
+func (x *ListSchemasResponse) GetWarnings() []*DbCatalogWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type ListObjectsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Database      string                 `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	Schema        string                 `protobuf:"bytes,4,opt,name=schema,proto3" json:"schema,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListObjectsRequest) Reset() {
+	*x = ListObjectsRequest{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListObjectsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListObjectsRequest) ProtoMessage() {}
+
+func (x *ListObjectsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListObjectsRequest.ProtoReflect.Descriptor instead.
+func (*ListObjectsRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ListObjectsRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ListObjectsRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ListObjectsRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *ListObjectsRequest) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+type ListObjectsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Objects       []*DbObject            `protobuf:"bytes,1,rep,name=objects,proto3" json:"objects,omitempty"`
+	Warnings      []*DbCatalogWarning    `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListObjectsResponse) Reset() {
+	*x = ListObjectsResponse{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListObjectsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListObjectsResponse) ProtoMessage() {}
+
+func (x *ListObjectsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListObjectsResponse.ProtoReflect.Descriptor instead.
+func (*ListObjectsResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ListObjectsResponse) GetObjects() []*DbObject {
+	if x != nil {
+		return x.Objects
+	}
+	return nil
+}
+
+func (x *ListObjectsResponse) GetWarnings() []*DbCatalogWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type DescribeTableRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Database      string                 `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	Schema        string                 `protobuf:"bytes,4,opt,name=schema,proto3" json:"schema,omitempty"`
+	Table         string                 `protobuf:"bytes,5,opt,name=table,proto3" json:"table,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DescribeTableRequest) Reset() {
+	*x = DescribeTableRequest{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeTableRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeTableRequest) ProtoMessage() {}
+
+func (x *DescribeTableRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeTableRequest.ProtoReflect.Descriptor instead.
+func (*DescribeTableRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *DescribeTableRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DescribeTableRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *DescribeTableRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *DescribeTableRequest) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *DescribeTableRequest) GetTable() string {
+	if x != nil {
+		return x.Table
+	}
+	return ""
+}
+
+type DescribeTableResponse struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Schema       *DbIdent               `protobuf:"bytes,1,opt,name=schema,proto3" json:"schema,omitempty"`
+	Name         *DbIdent               `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Kind         DbObjectKind           `protobuf:"varint,3,opt,name=kind,proto3,enum=fugue.database.v1.DbObjectKind" json:"kind,omitempty"`
+	Comment      string                 `protobuf:"bytes,4,opt,name=comment,proto3" json:"comment,omitempty"`
+	Columns      []*DbColumn            `protobuf:"bytes,5,rep,name=columns,proto3" json:"columns,omitempty"`
+	PrimaryKey   *DbKey                 `protobuf:"bytes,6,opt,name=primary_key,json=primaryKey,proto3" json:"primary_key,omitempty"`
+	UniqueKeys   []*DbKey               `protobuf:"bytes,7,rep,name=unique_keys,json=uniqueKeys,proto3" json:"unique_keys,omitempty"`
+	Indexes      []*DbIndex             `protobuf:"bytes,8,rep,name=indexes,proto3" json:"indexes,omitempty"`
+	ForeignKeys  []*DbForeignKey        `protobuf:"bytes,9,rep,name=foreign_keys,json=foreignKeys,proto3" json:"foreign_keys,omitempty"`
+	ReferencedBy []*DbForeignKey        `protobuf:"bytes,10,rep,name=referenced_by,json=referencedBy,proto3" json:"referenced_by,omitempty"`
+	// estimated_rows is the server's estimate, or -1 when it has none.
+	EstimatedRows int64               `protobuf:"varint,11,opt,name=estimated_rows,json=estimatedRows,proto3" json:"estimated_rows,omitempty"`
+	Warnings      []*DbCatalogWarning `protobuf:"bytes,12,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DescribeTableResponse) Reset() {
+	*x = DescribeTableResponse{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DescribeTableResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DescribeTableResponse) ProtoMessage() {}
+
+func (x *DescribeTableResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DescribeTableResponse.ProtoReflect.Descriptor instead.
+func (*DescribeTableResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *DescribeTableResponse) GetSchema() *DbIdent {
+	if x != nil {
+		return x.Schema
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetKind() DbObjectKind {
+	if x != nil {
+		return x.Kind
+	}
+	return DbObjectKind_DB_OBJECT_KIND_UNSPECIFIED
+}
+
+func (x *DescribeTableResponse) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *DescribeTableResponse) GetColumns() []*DbColumn {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetPrimaryKey() *DbKey {
+	if x != nil {
+		return x.PrimaryKey
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetUniqueKeys() []*DbKey {
+	if x != nil {
+		return x.UniqueKeys
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetIndexes() []*DbIndex {
+	if x != nil {
+		return x.Indexes
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetForeignKeys() []*DbForeignKey {
+	if x != nil {
+		return x.ForeignKeys
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetReferencedBy() []*DbForeignKey {
+	if x != nil {
+		return x.ReferencedBy
+	}
+	return nil
+}
+
+func (x *DescribeTableResponse) GetEstimatedRows() int64 {
+	if x != nil {
+		return x.EstimatedRows
+	}
+	return 0
+}
+
+func (x *DescribeTableResponse) GetWarnings() []*DbCatalogWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type TableDdlRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Database      string                 `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	Schema        string                 `protobuf:"bytes,4,opt,name=schema,proto3" json:"schema,omitempty"`
+	Table         string                 `protobuf:"bytes,5,opt,name=table,proto3" json:"table,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TableDdlRequest) Reset() {
+	*x = TableDdlRequest{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TableDdlRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TableDdlRequest) ProtoMessage() {}
+
+func (x *TableDdlRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TableDdlRequest.ProtoReflect.Descriptor instead.
+func (*TableDdlRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *TableDdlRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TableDdlRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *TableDdlRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *TableDdlRequest) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *TableDdlRequest) GetTable() string {
+	if x != nil {
+		return x.Table
+	}
+	return ""
+}
+
+type TableDdlResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Ddl   string                 `protobuf:"bytes,1,opt,name=ddl,proto3" json:"ddl,omitempty"`
+	// has_hidden_characters is true when ddl holds a control or bidi character
+	// because an identifier has one; show it visibly.
+	HasHiddenCharacters bool                `protobuf:"varint,2,opt,name=has_hidden_characters,json=hasHiddenCharacters,proto3" json:"has_hidden_characters,omitempty"`
+	Warnings            []*DbCatalogWarning `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *TableDdlResponse) Reset() {
+	*x = TableDdlResponse{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TableDdlResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TableDdlResponse) ProtoMessage() {}
+
+func (x *TableDdlResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TableDdlResponse.ProtoReflect.Descriptor instead.
+func (*TableDdlResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *TableDdlResponse) GetDdl() string {
+	if x != nil {
+		return x.Ddl
+	}
+	return ""
+}
+
+func (x *TableDdlResponse) GetHasHiddenCharacters() bool {
+	if x != nil {
+		return x.HasHiddenCharacters
+	}
+	return false
+}
+
+func (x *TableDdlResponse) GetWarnings() []*DbCatalogWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+type RefreshSchemaRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Database    string                 `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	// schema is empty to refresh the whole database.
+	Schema        string `protobuf:"bytes,4,opt,name=schema,proto3" json:"schema,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshSchemaRequest) Reset() {
+	*x = RefreshSchemaRequest{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshSchemaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshSchemaRequest) ProtoMessage() {}
+
+func (x *RefreshSchemaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshSchemaRequest.ProtoReflect.Descriptor instead.
+func (*RefreshSchemaRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *RefreshSchemaRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RefreshSchemaRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *RefreshSchemaRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *RefreshSchemaRequest) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+type RefreshSchemaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshSchemaResponse) Reset() {
+	*x = RefreshSchemaResponse{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshSchemaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshSchemaResponse) ProtoMessage() {}
+
+func (x *RefreshSchemaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshSchemaResponse.ProtoReflect.Descriptor instead.
+func (*RefreshSchemaResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{39}
+}
+
+type CompletionSnapshotRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Database    string                 `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
+	// schemas are the schemas to include; empty means every shown schema.
+	Schemas       []string `protobuf:"bytes,4,rep,name=schemas,proto3" json:"schemas,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompletionSnapshotRequest) Reset() {
+	*x = CompletionSnapshotRequest{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompletionSnapshotRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompletionSnapshotRequest) ProtoMessage() {}
+
+func (x *CompletionSnapshotRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompletionSnapshotRequest.ProtoReflect.Descriptor instead.
+func (*CompletionSnapshotRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *CompletionSnapshotRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CompletionSnapshotRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *CompletionSnapshotRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *CompletionSnapshotRequest) GetSchemas() []string {
+	if x != nil {
+		return x.Schemas
+	}
+	return nil
+}
+
+type DbCompletionColumn struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *DbIdent               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbCompletionColumn) Reset() {
+	*x = DbCompletionColumn{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbCompletionColumn) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbCompletionColumn) ProtoMessage() {}
+
+func (x *DbCompletionColumn) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbCompletionColumn.ProtoReflect.Descriptor instead.
+func (*DbCompletionColumn) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *DbCompletionColumn) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DbCompletionColumn) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+type DbCompletionTable struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *DbIdent               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind          DbObjectKind           `protobuf:"varint,2,opt,name=kind,proto3,enum=fugue.database.v1.DbObjectKind" json:"kind,omitempty"`
+	Columns       []*DbCompletionColumn  `protobuf:"bytes,3,rep,name=columns,proto3" json:"columns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbCompletionTable) Reset() {
+	*x = DbCompletionTable{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbCompletionTable) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbCompletionTable) ProtoMessage() {}
+
+func (x *DbCompletionTable) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbCompletionTable.ProtoReflect.Descriptor instead.
+func (*DbCompletionTable) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *DbCompletionTable) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DbCompletionTable) GetKind() DbObjectKind {
+	if x != nil {
+		return x.Kind
+	}
+	return DbObjectKind_DB_OBJECT_KIND_UNSPECIFIED
+}
+
+func (x *DbCompletionTable) GetColumns() []*DbCompletionColumn {
+	if x != nil {
+		return x.Columns
+	}
+	return nil
+}
+
+type DbCompletionSchema struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *DbIdent               `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Tables        []*DbCompletionTable   `protobuf:"bytes,2,rep,name=tables,proto3" json:"tables,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbCompletionSchema) Reset() {
+	*x = DbCompletionSchema{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbCompletionSchema) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbCompletionSchema) ProtoMessage() {}
+
+func (x *DbCompletionSchema) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbCompletionSchema.ProtoReflect.Descriptor instead.
+func (*DbCompletionSchema) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *DbCompletionSchema) GetName() *DbIdent {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *DbCompletionSchema) GetTables() []*DbCompletionTable {
+	if x != nil {
+		return x.Tables
+	}
+	return nil
+}
+
+type CompletionSnapshotResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Schemas []*DbCompletionSchema  `protobuf:"bytes,1,rep,name=schemas,proto3" json:"schemas,omitempty"`
+	// truncated is true when the 20,000 column or 2 MiB cap stopped the snapshot.
+	Truncated     bool                `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	Warnings      []*DbCatalogWarning `protobuf:"bytes,3,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompletionSnapshotResponse) Reset() {
+	*x = CompletionSnapshotResponse{}
+	mi := &file_fugue_database_v1_database_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompletionSnapshotResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompletionSnapshotResponse) ProtoMessage() {}
+
+func (x *CompletionSnapshotResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_database_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompletionSnapshotResponse.ProtoReflect.Descriptor instead.
+func (*CompletionSnapshotResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_database_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *CompletionSnapshotResponse) GetSchemas() []*DbCompletionSchema {
+	if x != nil {
+		return x.Schemas
+	}
+	return nil
+}
+
+func (x *CompletionSnapshotResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *CompletionSnapshotResponse) GetWarnings() []*DbCatalogWarning {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
 var File_fugue_database_v1_database_proto protoreflect.FileDescriptor
 
 const file_fugue_database_v1_database_proto_rawDesc = "" +
@@ -1980,7 +3629,135 @@ const file_fugue_database_v1_database_proto_rawDesc = "" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1f\n" +
 	"\bpassword\x18\x03 \x01(\fB\x03\x80\x01\x01R\bpassword\x12&\n" +
 	"\fkey_password\x18\x04 \x01(\fB\x03\x80\x01\x01R\vkeyPassword\"\x19\n" +
-	"\x17ProvidePasswordResponse*R\n" +
+	"\x17ProvidePasswordResponse\"7\n" +
+	"\aDbIdent\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\adisplay\x18\x02 \x01(\tR\adisplay\"V\n" +
+	"\x10DbCatalogWarning\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x16\n" +
+	"\x06schema\x18\x02 \x01(\tR\x06schema\x12\x16\n" +
+	"\x06object\x18\x03 \x01(\tR\x06object\"t\n" +
+	"\bDbSchema\x12.\n" +
+	"\x04name\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x12\x18\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\x12\x1e\n" +
+	"\n" +
+	"accessible\x18\x03 \x01(\bR\n" +
+	"accessible\"o\n" +
+	"\bDbObject\x12.\n" +
+	"\x04name\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x123\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1f.fugue.database.v1.DbObjectKindR\x04kind\"\xaa\x02\n" +
+	"\bDbColumn\x12.\n" +
+	"\x04name\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x12\x18\n" +
+	"\aordinal\x18\x02 \x01(\rR\aordinal\x12\x12\n" +
+	"\x04type\x18\x03 \x01(\tR\x04type\x12\x1a\n" +
+	"\bnullable\x18\x04 \x01(\bR\bnullable\x12-\n" +
+	"\x12default_expression\x18\x05 \x01(\tR\x11defaultExpression\x12\x1f\n" +
+	"\vhas_default\x18\x06 \x01(\bR\n" +
+	"hasDefault\x12\x1c\n" +
+	"\tgenerated\x18\a \x01(\tR\tgenerated\x12\x18\n" +
+	"\acomment\x18\b \x01(\tR\acomment\x12\x1c\n" +
+	"\tsensitive\x18\t \x01(\bR\tsensitive\"Q\n" +
+	"\x05DbKey\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
+	"\acolumns\x18\x02 \x03(\v2\x1a.fugue.database.v1.DbIdentR\acolumns\"\xc1\x01\n" +
+	"\aDbIndex\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06method\x18\x02 \x01(\tR\x06method\x12\x16\n" +
+	"\x06unique\x18\x03 \x01(\bR\x06unique\x12\x18\n" +
+	"\aprimary\x18\x04 \x01(\bR\aprimary\x12\x1e\n" +
+	"\n" +
+	"constraint\x18\x05 \x01(\bR\n" +
+	"constraint\x12\x18\n" +
+	"\acolumns\x18\x06 \x03(\tR\acolumns\x12\x1e\n" +
+	"\n" +
+	"definition\x18\a \x01(\tR\n" +
+	"definition\"\xc5\x03\n" +
+	"\fDbForeignKey\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\boutgoing\x18\x02 \x01(\bR\boutgoing\x122\n" +
+	"\x06schema\x18\x03 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x06schema\x120\n" +
+	"\x05table\x18\x04 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x05table\x124\n" +
+	"\acolumns\x18\x05 \x03(\v2\x1a.fugue.database.v1.DbIdentR\acolumns\x129\n" +
+	"\n" +
+	"ref_schema\x18\x06 \x01(\v2\x1a.fugue.database.v1.DbIdentR\trefSchema\x127\n" +
+	"\tref_table\x18\a \x01(\v2\x1a.fugue.database.v1.DbIdentR\brefTable\x12;\n" +
+	"\vref_columns\x18\b \x03(\v2\x1a.fugue.database.v1.DbIdentR\n" +
+	"refColumns\x12\x1b\n" +
+	"\ton_update\x18\t \x01(\tR\bonUpdate\x12\x1b\n" +
+	"\ton_delete\x18\n" +
+	" \x01(\tR\bonDelete\"c\n" +
+	"\x12ListSchemasRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\"\x8d\x01\n" +
+	"\x13ListSchemasResponse\x125\n" +
+	"\aschemas\x18\x01 \x03(\v2\x1b.fugue.database.v1.DbSchemaR\aschemas\x12?\n" +
+	"\bwarnings\x18\x02 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\"{\n" +
+	"\x12ListObjectsRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12\x16\n" +
+	"\x06schema\x18\x04 \x01(\tR\x06schema\"\x8d\x01\n" +
+	"\x13ListObjectsResponse\x125\n" +
+	"\aobjects\x18\x01 \x03(\v2\x1b.fugue.database.v1.DbObjectR\aobjects\x12?\n" +
+	"\bwarnings\x18\x02 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\"\x93\x01\n" +
+	"\x14DescribeTableRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12\x16\n" +
+	"\x06schema\x18\x04 \x01(\tR\x06schema\x12\x14\n" +
+	"\x05table\x18\x05 \x01(\tR\x05table\"\x9f\x05\n" +
+	"\x15DescribeTableResponse\x122\n" +
+	"\x06schema\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x06schema\x12.\n" +
+	"\x04name\x18\x02 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x123\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1f.fugue.database.v1.DbObjectKindR\x04kind\x12\x18\n" +
+	"\acomment\x18\x04 \x01(\tR\acomment\x125\n" +
+	"\acolumns\x18\x05 \x03(\v2\x1b.fugue.database.v1.DbColumnR\acolumns\x129\n" +
+	"\vprimary_key\x18\x06 \x01(\v2\x18.fugue.database.v1.DbKeyR\n" +
+	"primaryKey\x129\n" +
+	"\vunique_keys\x18\a \x03(\v2\x18.fugue.database.v1.DbKeyR\n" +
+	"uniqueKeys\x124\n" +
+	"\aindexes\x18\b \x03(\v2\x1a.fugue.database.v1.DbIndexR\aindexes\x12B\n" +
+	"\fforeign_keys\x18\t \x03(\v2\x1f.fugue.database.v1.DbForeignKeyR\vforeignKeys\x12D\n" +
+	"\rreferenced_by\x18\n" +
+	" \x03(\v2\x1f.fugue.database.v1.DbForeignKeyR\freferencedBy\x12%\n" +
+	"\x0eestimated_rows\x18\v \x01(\x03R\restimatedRows\x12?\n" +
+	"\bwarnings\x18\f \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\"\x8e\x01\n" +
+	"\x0fTableDdlRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12\x16\n" +
+	"\x06schema\x18\x04 \x01(\tR\x06schema\x12\x14\n" +
+	"\x05table\x18\x05 \x01(\tR\x05table\"\x99\x01\n" +
+	"\x10TableDdlResponse\x12\x10\n" +
+	"\x03ddl\x18\x01 \x01(\tR\x03ddl\x122\n" +
+	"\x15has_hidden_characters\x18\x02 \x01(\bR\x13hasHiddenCharacters\x12?\n" +
+	"\bwarnings\x18\x03 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\"}\n" +
+	"\x14RefreshSchemaRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12\x16\n" +
+	"\x06schema\x18\x04 \x01(\tR\x06schema\"\x17\n" +
+	"\x15RefreshSchemaResponse\"\x84\x01\n" +
+	"\x19CompletionSnapshotRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12\x18\n" +
+	"\aschemas\x18\x04 \x03(\tR\aschemas\"X\n" +
+	"\x12DbCompletionColumn\x12.\n" +
+	"\x04name\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\"\xb9\x01\n" +
+	"\x11DbCompletionTable\x12.\n" +
+	"\x04name\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x123\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1f.fugue.database.v1.DbObjectKindR\x04kind\x12?\n" +
+	"\acolumns\x18\x03 \x03(\v2%.fugue.database.v1.DbCompletionColumnR\acolumns\"\x82\x01\n" +
+	"\x12DbCompletionSchema\x12.\n" +
+	"\x04name\x18\x01 \x01(\v2\x1a.fugue.database.v1.DbIdentR\x04name\x12<\n" +
+	"\x06tables\x18\x02 \x03(\v2$.fugue.database.v1.DbCompletionTableR\x06tables\"\xbc\x01\n" +
+	"\x1aCompletionSnapshotResponse\x12?\n" +
+	"\aschemas\x18\x01 \x03(\v2%.fugue.database.v1.DbCompletionSchemaR\aschemas\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12?\n" +
+	"\bwarnings\x18\x03 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings*R\n" +
 	"\bDbEngine\x12\x19\n" +
 	"\x15DB_ENGINE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12DB_ENGINE_POSTGRES\x10\x01\x12\x13\n" +
@@ -2016,7 +3793,15 @@ const file_fugue_database_v1_database_proto_rawDesc = "" +
 	"\fDbStepStatus\x12\x1e\n" +
 	"\x1aDB_STEP_STATUS_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11DB_STEP_STATUS_OK\x10\x01\x12\x19\n" +
-	"\x15DB_STEP_STATUS_FAILED\x10\x022\xa6\x10\n" +
+	"\x15DB_STEP_STATUS_FAILED\x10\x02*\xdf\x01\n" +
+	"\fDbObjectKind\x12\x1e\n" +
+	"\x1aDB_OBJECT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14DB_OBJECT_KIND_TABLE\x10\x01\x12\x17\n" +
+	"\x13DB_OBJECT_KIND_VIEW\x10\x02\x12$\n" +
+	" DB_OBJECT_KIND_MATERIALIZED_VIEW\x10\x03\x12\x1b\n" +
+	"\x17DB_OBJECT_KIND_SEQUENCE\x10\x04\x12\x1b\n" +
+	"\x17DB_OBJECT_KIND_FUNCTION\x10\x05\x12\x1c\n" +
+	"\x18DB_OBJECT_KIND_PROCEDURE\x10\x062\xf2\x14\n" +
 	"\x0fDatabaseService\x12h\n" +
 	"\x0fListConnections\x12).fugue.database.v1.ListConnectionsRequest\x1a*.fugue.database.v1.ListConnectionsResponse\x12b\n" +
 	"\rGetConnection\x12'.fugue.database.v1.GetConnectionRequest\x1a(.fugue.database.v1.GetConnectionResponse\x12e\n" +
@@ -2027,6 +3812,12 @@ const file_fugue_database_v1_database_proto_rawDesc = "" +
 	"\x0eTestConnection\x12(.fugue.database.v1.TestConnectionRequest\x1a).fugue.database.v1.TestConnectionResponse0\x01\x12b\n" +
 	"\rListDatabases\x12'.fugue.database.v1.ListDatabasesRequest\x1a(.fugue.database.v1.ListDatabasesResponse\x12h\n" +
 	"\x0fProvidePassword\x12).fugue.database.v1.ProvidePasswordRequest\x1a*.fugue.database.v1.ProvidePasswordResponse\x12\\\n" +
+	"\vListSchemas\x12%.fugue.database.v1.ListSchemasRequest\x1a&.fugue.database.v1.ListSchemasResponse\x12\\\n" +
+	"\vListObjects\x12%.fugue.database.v1.ListObjectsRequest\x1a&.fugue.database.v1.ListObjectsResponse\x12b\n" +
+	"\rDescribeTable\x12'.fugue.database.v1.DescribeTableRequest\x1a(.fugue.database.v1.DescribeTableResponse\x12S\n" +
+	"\bTableDdl\x12\".fugue.database.v1.TableDdlRequest\x1a#.fugue.database.v1.TableDdlResponse\x12b\n" +
+	"\rRefreshSchema\x12'.fugue.database.v1.RefreshSchemaRequest\x1a(.fugue.database.v1.RefreshSchemaResponse\x12q\n" +
+	"\x12CompletionSnapshot\x12,.fugue.database.v1.CompletionSnapshotRequest\x1a-.fugue.database.v1.CompletionSnapshotResponse\x12\\\n" +
 	"\vOpenSession\x12%.fugue.database.v1.OpenSessionRequest\x1a&.fugue.database.v1.OpenSessionResponse\x12_\n" +
 	"\fCloseSession\x12&.fugue.database.v1.CloseSessionRequest\x1a'.fugue.database.v1.CloseSessionResponse\x12S\n" +
 	"\bRunQuery\x12\".fugue.database.v1.RunQueryRequest\x1a#.fugue.database.v1.RunQueryResponse\x12V\n" +
@@ -2053,8 +3844,8 @@ func file_fugue_database_v1_database_proto_rawDescGZIP() []byte {
 	return file_fugue_database_v1_database_proto_rawDescData
 }
 
-var file_fugue_database_v1_database_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_fugue_database_v1_database_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_fugue_database_v1_database_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_fugue_database_v1_database_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_fugue_database_v1_database_proto_goTypes = []any{
 	(DbEngine)(0),                       // 0: fugue.database.v1.DbEngine
 	(DbAuth)(0),                         // 1: fugue.database.v1.DbAuth
@@ -2063,122 +3854,192 @@ var file_fugue_database_v1_database_proto_goTypes = []any{
 	(DbScopeKind)(0),                    // 4: fugue.database.v1.DbScopeKind
 	(DbStep)(0),                         // 5: fugue.database.v1.DbStep
 	(DbStepStatus)(0),                   // 6: fugue.database.v1.DbStepStatus
-	(*DbSsl)(nil),                       // 7: fugue.database.v1.DbSsl
-	(*DbConnection)(nil),                // 8: fugue.database.v1.DbConnection
-	(*ListConnectionsRequest)(nil),      // 9: fugue.database.v1.ListConnectionsRequest
-	(*ListConnectionsResponse)(nil),     // 10: fugue.database.v1.ListConnectionsResponse
-	(*GetConnectionRequest)(nil),        // 11: fugue.database.v1.GetConnectionRequest
-	(*GetConnectionResponse)(nil),       // 12: fugue.database.v1.GetConnectionResponse
-	(*SaveConnectionRequest)(nil),       // 13: fugue.database.v1.SaveConnectionRequest
-	(*SaveConnectionResponse)(nil),      // 14: fugue.database.v1.SaveConnectionResponse
-	(*DeleteConnectionRequest)(nil),     // 15: fugue.database.v1.DeleteConnectionRequest
-	(*DeleteConnectionResponse)(nil),    // 16: fugue.database.v1.DeleteConnectionResponse
-	(*DuplicateConnectionRequest)(nil),  // 17: fugue.database.v1.DuplicateConnectionRequest
-	(*DuplicateConnectionResponse)(nil), // 18: fugue.database.v1.DuplicateConnectionResponse
-	(*ParseConnectionURLRequest)(nil),   // 19: fugue.database.v1.ParseConnectionURLRequest
-	(*ParseConnectionURLResponse)(nil),  // 20: fugue.database.v1.ParseConnectionURLResponse
-	(*TestConnectionRequest)(nil),       // 21: fugue.database.v1.TestConnectionRequest
-	(*DbTestStep)(nil),                  // 22: fugue.database.v1.DbTestStep
-	(*DbTestResult)(nil),                // 23: fugue.database.v1.DbTestResult
-	(*TestConnectionResponse)(nil),      // 24: fugue.database.v1.TestConnectionResponse
-	(*ListDatabasesRequest)(nil),        // 25: fugue.database.v1.ListDatabasesRequest
-	(*ListDatabasesResponse)(nil),       // 26: fugue.database.v1.ListDatabasesResponse
-	(*ProvidePasswordRequest)(nil),      // 27: fugue.database.v1.ProvidePasswordRequest
-	(*ProvidePasswordResponse)(nil),     // 28: fugue.database.v1.ProvidePasswordResponse
-	(*timestamppb.Timestamp)(nil),       // 29: google.protobuf.Timestamp
-	(*OpenSessionRequest)(nil),          // 30: fugue.database.v1.OpenSessionRequest
-	(*CloseSessionRequest)(nil),         // 31: fugue.database.v1.CloseSessionRequest
-	(*RunQueryRequest)(nil),             // 32: fugue.database.v1.RunQueryRequest
-	(*FetchPageRequest)(nil),            // 33: fugue.database.v1.FetchPageRequest
-	(*FetchCellRequest)(nil),            // 34: fugue.database.v1.FetchCellRequest
-	(*CancelQueryRequest)(nil),          // 35: fugue.database.v1.CancelQueryRequest
-	(*TransactionStateRequest)(nil),     // 36: fugue.database.v1.TransactionStateRequest
-	(*CommitRequest)(nil),               // 37: fugue.database.v1.CommitRequest
-	(*RollbackRequest)(nil),             // 38: fugue.database.v1.RollbackRequest
-	(*ListHistoryRequest)(nil),          // 39: fugue.database.v1.ListHistoryRequest
-	(*ClearHistoryRequest)(nil),         // 40: fugue.database.v1.ClearHistoryRequest
-	(*ExportResultRequest)(nil),         // 41: fugue.database.v1.ExportResultRequest
-	(*OpenSessionResponse)(nil),         // 42: fugue.database.v1.OpenSessionResponse
-	(*CloseSessionResponse)(nil),        // 43: fugue.database.v1.CloseSessionResponse
-	(*RunQueryResponse)(nil),            // 44: fugue.database.v1.RunQueryResponse
-	(*FetchPageResponse)(nil),           // 45: fugue.database.v1.FetchPageResponse
-	(*FetchCellResponse)(nil),           // 46: fugue.database.v1.FetchCellResponse
-	(*CancelQueryResponse)(nil),         // 47: fugue.database.v1.CancelQueryResponse
-	(*TransactionStateResponse)(nil),    // 48: fugue.database.v1.TransactionStateResponse
-	(*CommitResponse)(nil),              // 49: fugue.database.v1.CommitResponse
-	(*RollbackResponse)(nil),            // 50: fugue.database.v1.RollbackResponse
-	(*ListHistoryResponse)(nil),         // 51: fugue.database.v1.ListHistoryResponse
-	(*ClearHistoryResponse)(nil),        // 52: fugue.database.v1.ClearHistoryResponse
-	(*ExportResultResponse)(nil),        // 53: fugue.database.v1.ExportResultResponse
+	(DbObjectKind)(0),                   // 7: fugue.database.v1.DbObjectKind
+	(*DbSsl)(nil),                       // 8: fugue.database.v1.DbSsl
+	(*DbConnection)(nil),                // 9: fugue.database.v1.DbConnection
+	(*ListConnectionsRequest)(nil),      // 10: fugue.database.v1.ListConnectionsRequest
+	(*ListConnectionsResponse)(nil),     // 11: fugue.database.v1.ListConnectionsResponse
+	(*GetConnectionRequest)(nil),        // 12: fugue.database.v1.GetConnectionRequest
+	(*GetConnectionResponse)(nil),       // 13: fugue.database.v1.GetConnectionResponse
+	(*SaveConnectionRequest)(nil),       // 14: fugue.database.v1.SaveConnectionRequest
+	(*SaveConnectionResponse)(nil),      // 15: fugue.database.v1.SaveConnectionResponse
+	(*DeleteConnectionRequest)(nil),     // 16: fugue.database.v1.DeleteConnectionRequest
+	(*DeleteConnectionResponse)(nil),    // 17: fugue.database.v1.DeleteConnectionResponse
+	(*DuplicateConnectionRequest)(nil),  // 18: fugue.database.v1.DuplicateConnectionRequest
+	(*DuplicateConnectionResponse)(nil), // 19: fugue.database.v1.DuplicateConnectionResponse
+	(*ParseConnectionURLRequest)(nil),   // 20: fugue.database.v1.ParseConnectionURLRequest
+	(*ParseConnectionURLResponse)(nil),  // 21: fugue.database.v1.ParseConnectionURLResponse
+	(*TestConnectionRequest)(nil),       // 22: fugue.database.v1.TestConnectionRequest
+	(*DbTestStep)(nil),                  // 23: fugue.database.v1.DbTestStep
+	(*DbTestResult)(nil),                // 24: fugue.database.v1.DbTestResult
+	(*TestConnectionResponse)(nil),      // 25: fugue.database.v1.TestConnectionResponse
+	(*ListDatabasesRequest)(nil),        // 26: fugue.database.v1.ListDatabasesRequest
+	(*ListDatabasesResponse)(nil),       // 27: fugue.database.v1.ListDatabasesResponse
+	(*ProvidePasswordRequest)(nil),      // 28: fugue.database.v1.ProvidePasswordRequest
+	(*ProvidePasswordResponse)(nil),     // 29: fugue.database.v1.ProvidePasswordResponse
+	(*DbIdent)(nil),                     // 30: fugue.database.v1.DbIdent
+	(*DbCatalogWarning)(nil),            // 31: fugue.database.v1.DbCatalogWarning
+	(*DbSchema)(nil),                    // 32: fugue.database.v1.DbSchema
+	(*DbObject)(nil),                    // 33: fugue.database.v1.DbObject
+	(*DbColumn)(nil),                    // 34: fugue.database.v1.DbColumn
+	(*DbKey)(nil),                       // 35: fugue.database.v1.DbKey
+	(*DbIndex)(nil),                     // 36: fugue.database.v1.DbIndex
+	(*DbForeignKey)(nil),                // 37: fugue.database.v1.DbForeignKey
+	(*ListSchemasRequest)(nil),          // 38: fugue.database.v1.ListSchemasRequest
+	(*ListSchemasResponse)(nil),         // 39: fugue.database.v1.ListSchemasResponse
+	(*ListObjectsRequest)(nil),          // 40: fugue.database.v1.ListObjectsRequest
+	(*ListObjectsResponse)(nil),         // 41: fugue.database.v1.ListObjectsResponse
+	(*DescribeTableRequest)(nil),        // 42: fugue.database.v1.DescribeTableRequest
+	(*DescribeTableResponse)(nil),       // 43: fugue.database.v1.DescribeTableResponse
+	(*TableDdlRequest)(nil),             // 44: fugue.database.v1.TableDdlRequest
+	(*TableDdlResponse)(nil),            // 45: fugue.database.v1.TableDdlResponse
+	(*RefreshSchemaRequest)(nil),        // 46: fugue.database.v1.RefreshSchemaRequest
+	(*RefreshSchemaResponse)(nil),       // 47: fugue.database.v1.RefreshSchemaResponse
+	(*CompletionSnapshotRequest)(nil),   // 48: fugue.database.v1.CompletionSnapshotRequest
+	(*DbCompletionColumn)(nil),          // 49: fugue.database.v1.DbCompletionColumn
+	(*DbCompletionTable)(nil),           // 50: fugue.database.v1.DbCompletionTable
+	(*DbCompletionSchema)(nil),          // 51: fugue.database.v1.DbCompletionSchema
+	(*CompletionSnapshotResponse)(nil),  // 52: fugue.database.v1.CompletionSnapshotResponse
+	(*timestamppb.Timestamp)(nil),       // 53: google.protobuf.Timestamp
+	(*OpenSessionRequest)(nil),          // 54: fugue.database.v1.OpenSessionRequest
+	(*CloseSessionRequest)(nil),         // 55: fugue.database.v1.CloseSessionRequest
+	(*RunQueryRequest)(nil),             // 56: fugue.database.v1.RunQueryRequest
+	(*FetchPageRequest)(nil),            // 57: fugue.database.v1.FetchPageRequest
+	(*FetchCellRequest)(nil),            // 58: fugue.database.v1.FetchCellRequest
+	(*CancelQueryRequest)(nil),          // 59: fugue.database.v1.CancelQueryRequest
+	(*TransactionStateRequest)(nil),     // 60: fugue.database.v1.TransactionStateRequest
+	(*CommitRequest)(nil),               // 61: fugue.database.v1.CommitRequest
+	(*RollbackRequest)(nil),             // 62: fugue.database.v1.RollbackRequest
+	(*ListHistoryRequest)(nil),          // 63: fugue.database.v1.ListHistoryRequest
+	(*ClearHistoryRequest)(nil),         // 64: fugue.database.v1.ClearHistoryRequest
+	(*ExportResultRequest)(nil),         // 65: fugue.database.v1.ExportResultRequest
+	(*OpenSessionResponse)(nil),         // 66: fugue.database.v1.OpenSessionResponse
+	(*CloseSessionResponse)(nil),        // 67: fugue.database.v1.CloseSessionResponse
+	(*RunQueryResponse)(nil),            // 68: fugue.database.v1.RunQueryResponse
+	(*FetchPageResponse)(nil),           // 69: fugue.database.v1.FetchPageResponse
+	(*FetchCellResponse)(nil),           // 70: fugue.database.v1.FetchCellResponse
+	(*CancelQueryResponse)(nil),         // 71: fugue.database.v1.CancelQueryResponse
+	(*TransactionStateResponse)(nil),    // 72: fugue.database.v1.TransactionStateResponse
+	(*CommitResponse)(nil),              // 73: fugue.database.v1.CommitResponse
+	(*RollbackResponse)(nil),            // 74: fugue.database.v1.RollbackResponse
+	(*ListHistoryResponse)(nil),         // 75: fugue.database.v1.ListHistoryResponse
+	(*ClearHistoryResponse)(nil),        // 76: fugue.database.v1.ClearHistoryResponse
+	(*ExportResultResponse)(nil),        // 77: fugue.database.v1.ExportResultResponse
 }
 var file_fugue_database_v1_database_proto_depIdxs = []int32{
 	3,  // 0: fugue.database.v1.DbSsl.mode:type_name -> fugue.database.v1.DbSslMode
 	0,  // 1: fugue.database.v1.DbConnection.engine:type_name -> fugue.database.v1.DbEngine
 	1,  // 2: fugue.database.v1.DbConnection.auth:type_name -> fugue.database.v1.DbAuth
 	2,  // 3: fugue.database.v1.DbConnection.save_mode:type_name -> fugue.database.v1.DbSaveMode
-	7,  // 4: fugue.database.v1.DbConnection.ssl:type_name -> fugue.database.v1.DbSsl
+	8,  // 4: fugue.database.v1.DbConnection.ssl:type_name -> fugue.database.v1.DbSsl
 	4,  // 5: fugue.database.v1.DbConnection.scope_kind:type_name -> fugue.database.v1.DbScopeKind
-	29, // 6: fugue.database.v1.DbConnection.created_at:type_name -> google.protobuf.Timestamp
-	29, // 7: fugue.database.v1.DbConnection.updated_at:type_name -> google.protobuf.Timestamp
-	8,  // 8: fugue.database.v1.ListConnectionsResponse.connections:type_name -> fugue.database.v1.DbConnection
-	8,  // 9: fugue.database.v1.GetConnectionResponse.connection:type_name -> fugue.database.v1.DbConnection
-	8,  // 10: fugue.database.v1.SaveConnectionRequest.connection:type_name -> fugue.database.v1.DbConnection
-	8,  // 11: fugue.database.v1.SaveConnectionResponse.connection:type_name -> fugue.database.v1.DbConnection
-	8,  // 12: fugue.database.v1.DuplicateConnectionResponse.connection:type_name -> fugue.database.v1.DbConnection
-	8,  // 13: fugue.database.v1.ParseConnectionURLResponse.connection:type_name -> fugue.database.v1.DbConnection
-	8,  // 14: fugue.database.v1.TestConnectionRequest.connection:type_name -> fugue.database.v1.DbConnection
+	53, // 6: fugue.database.v1.DbConnection.created_at:type_name -> google.protobuf.Timestamp
+	53, // 7: fugue.database.v1.DbConnection.updated_at:type_name -> google.protobuf.Timestamp
+	9,  // 8: fugue.database.v1.ListConnectionsResponse.connections:type_name -> fugue.database.v1.DbConnection
+	9,  // 9: fugue.database.v1.GetConnectionResponse.connection:type_name -> fugue.database.v1.DbConnection
+	9,  // 10: fugue.database.v1.SaveConnectionRequest.connection:type_name -> fugue.database.v1.DbConnection
+	9,  // 11: fugue.database.v1.SaveConnectionResponse.connection:type_name -> fugue.database.v1.DbConnection
+	9,  // 12: fugue.database.v1.DuplicateConnectionResponse.connection:type_name -> fugue.database.v1.DbConnection
+	9,  // 13: fugue.database.v1.ParseConnectionURLResponse.connection:type_name -> fugue.database.v1.DbConnection
+	9,  // 14: fugue.database.v1.TestConnectionRequest.connection:type_name -> fugue.database.v1.DbConnection
 	5,  // 15: fugue.database.v1.DbTestStep.step:type_name -> fugue.database.v1.DbStep
 	6,  // 16: fugue.database.v1.DbTestStep.status:type_name -> fugue.database.v1.DbStepStatus
-	22, // 17: fugue.database.v1.DbTestResult.failed:type_name -> fugue.database.v1.DbTestStep
-	22, // 18: fugue.database.v1.TestConnectionResponse.step:type_name -> fugue.database.v1.DbTestStep
-	23, // 19: fugue.database.v1.TestConnectionResponse.result:type_name -> fugue.database.v1.DbTestResult
-	9,  // 20: fugue.database.v1.DatabaseService.ListConnections:input_type -> fugue.database.v1.ListConnectionsRequest
-	11, // 21: fugue.database.v1.DatabaseService.GetConnection:input_type -> fugue.database.v1.GetConnectionRequest
-	13, // 22: fugue.database.v1.DatabaseService.SaveConnection:input_type -> fugue.database.v1.SaveConnectionRequest
-	15, // 23: fugue.database.v1.DatabaseService.DeleteConnection:input_type -> fugue.database.v1.DeleteConnectionRequest
-	17, // 24: fugue.database.v1.DatabaseService.DuplicateConnection:input_type -> fugue.database.v1.DuplicateConnectionRequest
-	19, // 25: fugue.database.v1.DatabaseService.ParseConnectionURL:input_type -> fugue.database.v1.ParseConnectionURLRequest
-	21, // 26: fugue.database.v1.DatabaseService.TestConnection:input_type -> fugue.database.v1.TestConnectionRequest
-	25, // 27: fugue.database.v1.DatabaseService.ListDatabases:input_type -> fugue.database.v1.ListDatabasesRequest
-	27, // 28: fugue.database.v1.DatabaseService.ProvidePassword:input_type -> fugue.database.v1.ProvidePasswordRequest
-	30, // 29: fugue.database.v1.DatabaseService.OpenSession:input_type -> fugue.database.v1.OpenSessionRequest
-	31, // 30: fugue.database.v1.DatabaseService.CloseSession:input_type -> fugue.database.v1.CloseSessionRequest
-	32, // 31: fugue.database.v1.DatabaseService.RunQuery:input_type -> fugue.database.v1.RunQueryRequest
-	33, // 32: fugue.database.v1.DatabaseService.FetchPage:input_type -> fugue.database.v1.FetchPageRequest
-	34, // 33: fugue.database.v1.DatabaseService.FetchCell:input_type -> fugue.database.v1.FetchCellRequest
-	35, // 34: fugue.database.v1.DatabaseService.CancelQuery:input_type -> fugue.database.v1.CancelQueryRequest
-	36, // 35: fugue.database.v1.DatabaseService.TransactionState:input_type -> fugue.database.v1.TransactionStateRequest
-	37, // 36: fugue.database.v1.DatabaseService.Commit:input_type -> fugue.database.v1.CommitRequest
-	38, // 37: fugue.database.v1.DatabaseService.Rollback:input_type -> fugue.database.v1.RollbackRequest
-	39, // 38: fugue.database.v1.DatabaseService.ListHistory:input_type -> fugue.database.v1.ListHistoryRequest
-	40, // 39: fugue.database.v1.DatabaseService.ClearHistory:input_type -> fugue.database.v1.ClearHistoryRequest
-	41, // 40: fugue.database.v1.DatabaseService.ExportResult:input_type -> fugue.database.v1.ExportResultRequest
-	10, // 41: fugue.database.v1.DatabaseService.ListConnections:output_type -> fugue.database.v1.ListConnectionsResponse
-	12, // 42: fugue.database.v1.DatabaseService.GetConnection:output_type -> fugue.database.v1.GetConnectionResponse
-	14, // 43: fugue.database.v1.DatabaseService.SaveConnection:output_type -> fugue.database.v1.SaveConnectionResponse
-	16, // 44: fugue.database.v1.DatabaseService.DeleteConnection:output_type -> fugue.database.v1.DeleteConnectionResponse
-	18, // 45: fugue.database.v1.DatabaseService.DuplicateConnection:output_type -> fugue.database.v1.DuplicateConnectionResponse
-	20, // 46: fugue.database.v1.DatabaseService.ParseConnectionURL:output_type -> fugue.database.v1.ParseConnectionURLResponse
-	24, // 47: fugue.database.v1.DatabaseService.TestConnection:output_type -> fugue.database.v1.TestConnectionResponse
-	26, // 48: fugue.database.v1.DatabaseService.ListDatabases:output_type -> fugue.database.v1.ListDatabasesResponse
-	28, // 49: fugue.database.v1.DatabaseService.ProvidePassword:output_type -> fugue.database.v1.ProvidePasswordResponse
-	42, // 50: fugue.database.v1.DatabaseService.OpenSession:output_type -> fugue.database.v1.OpenSessionResponse
-	43, // 51: fugue.database.v1.DatabaseService.CloseSession:output_type -> fugue.database.v1.CloseSessionResponse
-	44, // 52: fugue.database.v1.DatabaseService.RunQuery:output_type -> fugue.database.v1.RunQueryResponse
-	45, // 53: fugue.database.v1.DatabaseService.FetchPage:output_type -> fugue.database.v1.FetchPageResponse
-	46, // 54: fugue.database.v1.DatabaseService.FetchCell:output_type -> fugue.database.v1.FetchCellResponse
-	47, // 55: fugue.database.v1.DatabaseService.CancelQuery:output_type -> fugue.database.v1.CancelQueryResponse
-	48, // 56: fugue.database.v1.DatabaseService.TransactionState:output_type -> fugue.database.v1.TransactionStateResponse
-	49, // 57: fugue.database.v1.DatabaseService.Commit:output_type -> fugue.database.v1.CommitResponse
-	50, // 58: fugue.database.v1.DatabaseService.Rollback:output_type -> fugue.database.v1.RollbackResponse
-	51, // 59: fugue.database.v1.DatabaseService.ListHistory:output_type -> fugue.database.v1.ListHistoryResponse
-	52, // 60: fugue.database.v1.DatabaseService.ClearHistory:output_type -> fugue.database.v1.ClearHistoryResponse
-	53, // 61: fugue.database.v1.DatabaseService.ExportResult:output_type -> fugue.database.v1.ExportResultResponse
-	41, // [41:62] is the sub-list for method output_type
-	20, // [20:41] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	23, // 17: fugue.database.v1.DbTestResult.failed:type_name -> fugue.database.v1.DbTestStep
+	23, // 18: fugue.database.v1.TestConnectionResponse.step:type_name -> fugue.database.v1.DbTestStep
+	24, // 19: fugue.database.v1.TestConnectionResponse.result:type_name -> fugue.database.v1.DbTestResult
+	30, // 20: fugue.database.v1.DbSchema.name:type_name -> fugue.database.v1.DbIdent
+	30, // 21: fugue.database.v1.DbObject.name:type_name -> fugue.database.v1.DbIdent
+	7,  // 22: fugue.database.v1.DbObject.kind:type_name -> fugue.database.v1.DbObjectKind
+	30, // 23: fugue.database.v1.DbColumn.name:type_name -> fugue.database.v1.DbIdent
+	30, // 24: fugue.database.v1.DbKey.columns:type_name -> fugue.database.v1.DbIdent
+	30, // 25: fugue.database.v1.DbForeignKey.schema:type_name -> fugue.database.v1.DbIdent
+	30, // 26: fugue.database.v1.DbForeignKey.table:type_name -> fugue.database.v1.DbIdent
+	30, // 27: fugue.database.v1.DbForeignKey.columns:type_name -> fugue.database.v1.DbIdent
+	30, // 28: fugue.database.v1.DbForeignKey.ref_schema:type_name -> fugue.database.v1.DbIdent
+	30, // 29: fugue.database.v1.DbForeignKey.ref_table:type_name -> fugue.database.v1.DbIdent
+	30, // 30: fugue.database.v1.DbForeignKey.ref_columns:type_name -> fugue.database.v1.DbIdent
+	32, // 31: fugue.database.v1.ListSchemasResponse.schemas:type_name -> fugue.database.v1.DbSchema
+	31, // 32: fugue.database.v1.ListSchemasResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	33, // 33: fugue.database.v1.ListObjectsResponse.objects:type_name -> fugue.database.v1.DbObject
+	31, // 34: fugue.database.v1.ListObjectsResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	30, // 35: fugue.database.v1.DescribeTableResponse.schema:type_name -> fugue.database.v1.DbIdent
+	30, // 36: fugue.database.v1.DescribeTableResponse.name:type_name -> fugue.database.v1.DbIdent
+	7,  // 37: fugue.database.v1.DescribeTableResponse.kind:type_name -> fugue.database.v1.DbObjectKind
+	34, // 38: fugue.database.v1.DescribeTableResponse.columns:type_name -> fugue.database.v1.DbColumn
+	35, // 39: fugue.database.v1.DescribeTableResponse.primary_key:type_name -> fugue.database.v1.DbKey
+	35, // 40: fugue.database.v1.DescribeTableResponse.unique_keys:type_name -> fugue.database.v1.DbKey
+	36, // 41: fugue.database.v1.DescribeTableResponse.indexes:type_name -> fugue.database.v1.DbIndex
+	37, // 42: fugue.database.v1.DescribeTableResponse.foreign_keys:type_name -> fugue.database.v1.DbForeignKey
+	37, // 43: fugue.database.v1.DescribeTableResponse.referenced_by:type_name -> fugue.database.v1.DbForeignKey
+	31, // 44: fugue.database.v1.DescribeTableResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	31, // 45: fugue.database.v1.TableDdlResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	30, // 46: fugue.database.v1.DbCompletionColumn.name:type_name -> fugue.database.v1.DbIdent
+	30, // 47: fugue.database.v1.DbCompletionTable.name:type_name -> fugue.database.v1.DbIdent
+	7,  // 48: fugue.database.v1.DbCompletionTable.kind:type_name -> fugue.database.v1.DbObjectKind
+	49, // 49: fugue.database.v1.DbCompletionTable.columns:type_name -> fugue.database.v1.DbCompletionColumn
+	30, // 50: fugue.database.v1.DbCompletionSchema.name:type_name -> fugue.database.v1.DbIdent
+	50, // 51: fugue.database.v1.DbCompletionSchema.tables:type_name -> fugue.database.v1.DbCompletionTable
+	51, // 52: fugue.database.v1.CompletionSnapshotResponse.schemas:type_name -> fugue.database.v1.DbCompletionSchema
+	31, // 53: fugue.database.v1.CompletionSnapshotResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	10, // 54: fugue.database.v1.DatabaseService.ListConnections:input_type -> fugue.database.v1.ListConnectionsRequest
+	12, // 55: fugue.database.v1.DatabaseService.GetConnection:input_type -> fugue.database.v1.GetConnectionRequest
+	14, // 56: fugue.database.v1.DatabaseService.SaveConnection:input_type -> fugue.database.v1.SaveConnectionRequest
+	16, // 57: fugue.database.v1.DatabaseService.DeleteConnection:input_type -> fugue.database.v1.DeleteConnectionRequest
+	18, // 58: fugue.database.v1.DatabaseService.DuplicateConnection:input_type -> fugue.database.v1.DuplicateConnectionRequest
+	20, // 59: fugue.database.v1.DatabaseService.ParseConnectionURL:input_type -> fugue.database.v1.ParseConnectionURLRequest
+	22, // 60: fugue.database.v1.DatabaseService.TestConnection:input_type -> fugue.database.v1.TestConnectionRequest
+	26, // 61: fugue.database.v1.DatabaseService.ListDatabases:input_type -> fugue.database.v1.ListDatabasesRequest
+	28, // 62: fugue.database.v1.DatabaseService.ProvidePassword:input_type -> fugue.database.v1.ProvidePasswordRequest
+	38, // 63: fugue.database.v1.DatabaseService.ListSchemas:input_type -> fugue.database.v1.ListSchemasRequest
+	40, // 64: fugue.database.v1.DatabaseService.ListObjects:input_type -> fugue.database.v1.ListObjectsRequest
+	42, // 65: fugue.database.v1.DatabaseService.DescribeTable:input_type -> fugue.database.v1.DescribeTableRequest
+	44, // 66: fugue.database.v1.DatabaseService.TableDdl:input_type -> fugue.database.v1.TableDdlRequest
+	46, // 67: fugue.database.v1.DatabaseService.RefreshSchema:input_type -> fugue.database.v1.RefreshSchemaRequest
+	48, // 68: fugue.database.v1.DatabaseService.CompletionSnapshot:input_type -> fugue.database.v1.CompletionSnapshotRequest
+	54, // 69: fugue.database.v1.DatabaseService.OpenSession:input_type -> fugue.database.v1.OpenSessionRequest
+	55, // 70: fugue.database.v1.DatabaseService.CloseSession:input_type -> fugue.database.v1.CloseSessionRequest
+	56, // 71: fugue.database.v1.DatabaseService.RunQuery:input_type -> fugue.database.v1.RunQueryRequest
+	57, // 72: fugue.database.v1.DatabaseService.FetchPage:input_type -> fugue.database.v1.FetchPageRequest
+	58, // 73: fugue.database.v1.DatabaseService.FetchCell:input_type -> fugue.database.v1.FetchCellRequest
+	59, // 74: fugue.database.v1.DatabaseService.CancelQuery:input_type -> fugue.database.v1.CancelQueryRequest
+	60, // 75: fugue.database.v1.DatabaseService.TransactionState:input_type -> fugue.database.v1.TransactionStateRequest
+	61, // 76: fugue.database.v1.DatabaseService.Commit:input_type -> fugue.database.v1.CommitRequest
+	62, // 77: fugue.database.v1.DatabaseService.Rollback:input_type -> fugue.database.v1.RollbackRequest
+	63, // 78: fugue.database.v1.DatabaseService.ListHistory:input_type -> fugue.database.v1.ListHistoryRequest
+	64, // 79: fugue.database.v1.DatabaseService.ClearHistory:input_type -> fugue.database.v1.ClearHistoryRequest
+	65, // 80: fugue.database.v1.DatabaseService.ExportResult:input_type -> fugue.database.v1.ExportResultRequest
+	11, // 81: fugue.database.v1.DatabaseService.ListConnections:output_type -> fugue.database.v1.ListConnectionsResponse
+	13, // 82: fugue.database.v1.DatabaseService.GetConnection:output_type -> fugue.database.v1.GetConnectionResponse
+	15, // 83: fugue.database.v1.DatabaseService.SaveConnection:output_type -> fugue.database.v1.SaveConnectionResponse
+	17, // 84: fugue.database.v1.DatabaseService.DeleteConnection:output_type -> fugue.database.v1.DeleteConnectionResponse
+	19, // 85: fugue.database.v1.DatabaseService.DuplicateConnection:output_type -> fugue.database.v1.DuplicateConnectionResponse
+	21, // 86: fugue.database.v1.DatabaseService.ParseConnectionURL:output_type -> fugue.database.v1.ParseConnectionURLResponse
+	25, // 87: fugue.database.v1.DatabaseService.TestConnection:output_type -> fugue.database.v1.TestConnectionResponse
+	27, // 88: fugue.database.v1.DatabaseService.ListDatabases:output_type -> fugue.database.v1.ListDatabasesResponse
+	29, // 89: fugue.database.v1.DatabaseService.ProvidePassword:output_type -> fugue.database.v1.ProvidePasswordResponse
+	39, // 90: fugue.database.v1.DatabaseService.ListSchemas:output_type -> fugue.database.v1.ListSchemasResponse
+	41, // 91: fugue.database.v1.DatabaseService.ListObjects:output_type -> fugue.database.v1.ListObjectsResponse
+	43, // 92: fugue.database.v1.DatabaseService.DescribeTable:output_type -> fugue.database.v1.DescribeTableResponse
+	45, // 93: fugue.database.v1.DatabaseService.TableDdl:output_type -> fugue.database.v1.TableDdlResponse
+	47, // 94: fugue.database.v1.DatabaseService.RefreshSchema:output_type -> fugue.database.v1.RefreshSchemaResponse
+	52, // 95: fugue.database.v1.DatabaseService.CompletionSnapshot:output_type -> fugue.database.v1.CompletionSnapshotResponse
+	66, // 96: fugue.database.v1.DatabaseService.OpenSession:output_type -> fugue.database.v1.OpenSessionResponse
+	67, // 97: fugue.database.v1.DatabaseService.CloseSession:output_type -> fugue.database.v1.CloseSessionResponse
+	68, // 98: fugue.database.v1.DatabaseService.RunQuery:output_type -> fugue.database.v1.RunQueryResponse
+	69, // 99: fugue.database.v1.DatabaseService.FetchPage:output_type -> fugue.database.v1.FetchPageResponse
+	70, // 100: fugue.database.v1.DatabaseService.FetchCell:output_type -> fugue.database.v1.FetchCellResponse
+	71, // 101: fugue.database.v1.DatabaseService.CancelQuery:output_type -> fugue.database.v1.CancelQueryResponse
+	72, // 102: fugue.database.v1.DatabaseService.TransactionState:output_type -> fugue.database.v1.TransactionStateResponse
+	73, // 103: fugue.database.v1.DatabaseService.Commit:output_type -> fugue.database.v1.CommitResponse
+	74, // 104: fugue.database.v1.DatabaseService.Rollback:output_type -> fugue.database.v1.RollbackResponse
+	75, // 105: fugue.database.v1.DatabaseService.ListHistory:output_type -> fugue.database.v1.ListHistoryResponse
+	76, // 106: fugue.database.v1.DatabaseService.ClearHistory:output_type -> fugue.database.v1.ClearHistoryResponse
+	77, // 107: fugue.database.v1.DatabaseService.ExportResult:output_type -> fugue.database.v1.ExportResultResponse
+	81, // [81:108] is the sub-list for method output_type
+	54, // [54:81] is the sub-list for method input_type
+	54, // [54:54] is the sub-list for extension type_name
+	54, // [54:54] is the sub-list for extension extendee
+	0,  // [0:54] is the sub-list for field type_name
 }
 
 func init() { file_fugue_database_v1_database_proto_init() }
@@ -2197,8 +4058,8 @@ func file_fugue_database_v1_database_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_database_v1_database_proto_rawDesc), len(file_fugue_database_v1_database_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   22,
+			NumEnums:      8,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

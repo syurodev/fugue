@@ -165,17 +165,10 @@ func TestDBE10RetentionPrunesByCount(t *testing.T) {
 	f := newFixture(t)
 	c := f.sessionConn("a")
 	sess := f.openSession(c.ID)
-	tx, err := f.db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := f.clk.Now().UnixMilli()
-	for i := range HistoryMaxEntries + 5 {
-		if _, err := tx.ExecContext(t.Context(), `INSERT INTO database_history VALUES (?, ?, ?, 'v1', x'00')`, "fill-"+time.Duration(i).String(), c.ID, now-1-int64(i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
+	// One statement fills the table: the rows are older than the next entry.
+	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO database_history
+		WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ?)
+		SELECT 'fill-' || n, ?, ? - n, 'v1', x'00' FROM c`, HistoryMaxEntries+5, c.ID, f.clk.Now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	f.run(sess.ID, "SELECT 'trigger'")

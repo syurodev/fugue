@@ -38,8 +38,8 @@ func protoValue(v *app.DBValue) *databasev1.DbValue {
 	return &databasev1.DbValue{Kind: protoValueKind(v.Kind), BoolValue: v.Bool, IntValue: v.Int, Text: v.Text, Length: v.Len, Truncated: v.Truncated}
 }
 
-func protoColumn(c *app.DBColumn) *databasev1.DbColumn {
-	return &databasev1.DbColumn{
+func protoColumn(c *app.DBResultColumn) *databasev1.DbResultColumn {
+	return &databasev1.DbResultColumn{
 		Name: c.Name, TypeName: c.TypeName, Nullable: c.Nullable,
 		SourceSchema: c.SourceSchema, SourceTable: c.SourceTable, SourceColumn: c.SourceColumn,
 	}

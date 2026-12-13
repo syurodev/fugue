@@ -43,9 +43,9 @@ message DbValue {
   bool truncated = 6;
 }
 
-// DbColumn describes one result column. The source fields are empty when the
+// DbResultColumn describes one result column. The source fields are empty when the
 // driver does not know them.
-message DbColumn {
+message DbResultColumn {
   string name = 1;
   string type_name = 2;
   // nullable is unset when the server does not say.
@@ -91,7 +91,7 @@ message DbResult {
   uint32 end_offset = 4;
   // warnings: no_where for an UPDATE or DELETE without WHERE.
   repeated string warnings = 5;
-  repeated DbColumn columns = 6;
+  repeated DbResultColumn columns = 6;
   repeated DbRow rows = 7;
   // has_more: FetchPage reads more rows of this result. cut: more rows exist
   // that nothing serves, because the statement was not the last of its run.

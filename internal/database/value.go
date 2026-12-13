@@ -157,10 +157,10 @@ func boolValue(raw []byte, m ScanMode) Value {
 	return textValue(KindOther, raw, m)
 }
 
-// Column describes one result column. The source fields are empty when the
+// ResultColumn describes one result column. The source fields are empty when the
 // driver does not know them. Names and types come from the server and are
 // cleaned of control characters.
-type Column struct {
+type ResultColumn struct {
 	Name     string
 	TypeName string
 	// Nullable is nil when the server does not say.

@@ -129,7 +129,7 @@ func TestFetchOfAReplacedCursorExpires(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectN, &fakeScript{cols: []Column{{Name: "n"}}, rows: intRows(50)})
+	f.scripted(sqlSelectN, &fakeScript{cols: []ResultColumn{{Name: "n"}}, rows: intRows(50)})
 	first, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelectN, PageRows: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestMarkdownEscapesLinksAndImages(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectT, &fakeScript{cols: []Column{{Name: "[c]"}}, rows: [][]Value{{{Kind: KindText, Text: "![x](http://e/x.png) `code` [l](u)"}}}})
+	f.scripted(sqlSelectT, &fakeScript{cols: []ResultColumn{{Name: "[c]"}}, rows: [][]Value{{{Kind: KindText, Text: "![x](http://e/x.png) `code` [l](u)"}}}})
 	path := t.TempDir() + "/o.md"
 	if _, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: FormatMarkdown, Path: path}); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestJSONKeysNeverCollideWithRealColumns(t *testing.T) {
 	t.Parallel()
 	var sb strings.Builder
 	w := &jsonWriter{w: &sb}
-	if err := w.header([]Column{{Name: "a"}, {Name: "a"}, {Name: "a_2"}, {Name: "a"}}); err != nil {
+	if err := w.header([]ResultColumn{{Name: "a"}, {Name: "a"}, {Name: "a_2"}, {Name: "a"}}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{`"a"`, `"a_3"`, `"a_2"`, `"a_4"`}
@@ -252,5 +252,31 @@ func TestCSVNumberExemptionIsStrict(t *testing.T) {
 	}
 	if neutralize(KindDecimal, "-1+2") != "'-1+2" || neutralize(KindDecimal, "-1.5") != "-1.5" || neutralize(KindFloat, "-NaN") != "'-NaN" {
 		t.Fatal("a numeric cell was neutralized wrongly")
+	}
+}
+
+// A statement that is not the last of its run is cut; the row read ahead of it was
+// never handed out, and its reservation must go back to the budget. Run after
+// run, nothing may accumulate.
+func TestCutResultReturnsItsRetainedBudget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	sess := f.openSession(f.sessionConn("a").ID)
+	cell := Value{Kind: KindText, Text: "x", Len: 100_000, Truncated: true, full: make([]byte, 100_000)}
+	rows := make([][]Value, 30)
+	for i := range rows {
+		rows[i] = []Value{cell}
+	}
+	f.scripted(sqlSelectN, &fakeScript{cols: []ResultColumn{{Name: "n"}}, rows: rows})
+	for range 20 {
+		if _, err := f.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelectN + "; " + sqlSelect1, PageRows: 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.svc.CloseSession(t.Context(), sess.ID, testWS); err != nil {
+		t.Fatal(err)
+	}
+	if used := f.svc.retain.inUse(); used != 0 {
+		t.Fatalf("%d bytes of the retained budget leaked", used)
 	}
 }

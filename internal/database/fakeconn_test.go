@@ -9,7 +9,7 @@ import (
 
 // fakeScript is what a statement does on a fakeConn.
 type fakeScript struct {
-	cols []Column
+	cols []ResultColumn
 	rows [][]Value
 	err  error
 	// sets are further result sets after the first.
@@ -51,7 +51,7 @@ func (c *fakeConn) Query(ctx context.Context, sql string) (RowSet, error) {
 	s, ok := c.scripts[sql]
 	c.mu.Unlock()
 	if !ok {
-		s = fakeScript{cols: []Column{{Name: "x", TypeName: "int4"}}, rows: [][]Value{{{Kind: KindInt, Int: 1}}}}
+		s = fakeScript{cols: []ResultColumn{{Name: "x", TypeName: "int4"}}, rows: [][]Value{{{Kind: KindInt, Int: 1}}}}
 	}
 	if s.hook != nil {
 		s.hook()
@@ -101,14 +101,22 @@ type fakeRows struct {
 	closed bool
 }
 
-func (r *fakeRows) Columns() []Column { return r.s.cols }
+func (r *fakeRows) Columns() []ResultColumn { return r.s.cols }
 func (r *fakeRows) Next() bool {
 	r.pos++
 	return r.pos < len(r.s.rows)
 }
 
-func (r *fakeRows) Scan(ScanMode) ([]Value, error) {
-	return append([]Value(nil), r.s.rows[r.pos]...), nil
+// Scan hands out the scripted row. A cell scripted with a retained copy asks the
+// mode's reservation for it first, as a real driver does.
+func (r *fakeRows) Scan(m ScanMode) ([]Value, error) {
+	row := append([]Value(nil), r.s.rows[r.pos]...)
+	for i := range row {
+		if row[i].full != nil && m.Reserve != nil && !m.Reserve(len(row[i].full)) {
+			row[i].full = nil
+		}
+	}
+	return row, nil
 }
 
 func (r *fakeRows) NextResultSet() bool {

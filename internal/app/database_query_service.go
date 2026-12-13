@@ -34,8 +34,8 @@ type (
 	DBValueKind = database.ValueKind
 	// DBValue is one typed cell.
 	DBValue = database.Value
-	// DBColumn describes a result column.
-	DBColumn = database.Column
+	// DBResultColumn describes a result column.
+	DBResultColumn = database.ResultColumn
 )
 
 // OpenSession opens a query session on a connection.

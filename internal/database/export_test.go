@@ -10,7 +10,7 @@ import (
 )
 
 func exportRows(vals ...[]Value) *fakeScript {
-	return &fakeScript{cols: []Column{{Name: "id"}, {Name: colNote}}, rows: vals}
+	return &fakeScript{cols: []ResultColumn{{Name: "id"}, {Name: colNote}}, rows: vals}
 }
 
 func (f *fixture) export(sessID string, in *ExportInput) (ExportOutput, error) {
@@ -34,7 +34,7 @@ func TestDBE09CSVFormulaInjection(t *testing.T) {
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
 	text := func(s string) Value { return Value{Kind: KindText, Text: s} }
-	f.scripted("SELECT evil", &fakeScript{cols: []Column{{Name: "=HYPERLINK(1)"}, {Name: colNote}}, rows: [][]Value{
+	f.scripted("SELECT evil", &fakeScript{cols: []ResultColumn{{Name: "=HYPERLINK(1)"}, {Name: colNote}}, rows: [][]Value{
 		{{Kind: KindInt, Int: -5}, text("=1+1")},
 		{{Kind: KindDecimal, Text: "-1.50"}, text("+cmd|' /C calc'!A0")},
 		{{Kind: KindFloat, Text: "-Infinity"}, text("@SUM(A1)")},
@@ -72,7 +72,7 @@ func TestExportFormats(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted(sqlSelectT, &fakeScript{cols: []Column{{Name: "id"}, {Name: "id"}, {Name: colNote}}, rows: [][]Value{
+	f.scripted(sqlSelectT, &fakeScript{cols: []ResultColumn{{Name: "id"}, {Name: "id"}, {Name: colNote}}, rows: [][]Value{
 		{{Kind: KindInt, Int: 1}, {Kind: KindBool, Bool: true}, {Kind: KindText, Text: "it's | a \"q\"\nline <b>&"}},
 		{{Kind: KindBigInt, Text: "9007199254740993"}, {}, {Kind: KindText, Text: `back\slash`}},
 		{{Kind: KindBinary, Text: "dead"}, {Kind: KindDecimal, Text: textNaN}, {Kind: KindJSON, Text: `{"a":1}`}},
@@ -92,7 +92,7 @@ func TestExportFormats(t *testing.T) {
 	}
 	for _, tc := range cases {
 		path := filepath.Join(dir, string(tc.format)+".out")
-		out, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: tc.format, Path: path, Schema: "public", Table: `t"x`})
+		out, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: tc.format, Path: path, Schema: schemaPublic, Table: `t"x`})
 		if err != nil || out.Rows != 3 || out.Bytes != int64(len(tc.want)) {
 			t.Fatalf("%s: %+v, %v", tc.format, out, err)
 		}
@@ -101,7 +101,7 @@ func TestExportFormats(t *testing.T) {
 		}
 	}
 	// An empty result is still a valid JSON file.
-	f.scripted("SELECT none", &fakeScript{cols: []Column{{Name: "a"}}})
+	f.scripted("SELECT none", &fakeScript{cols: []ResultColumn{{Name: "a"}}})
 	empty := filepath.Join(dir, "empty.json")
 	if _, err := f.export(sess.ID, &ExportInput{SQL: "SELECT none", Format: FormatJSON, Path: empty}); err != nil || readFile(t, empty) != "[]\n" {
 		t.Fatalf("empty json = %q, %v", readFile(t, empty), err)
@@ -113,7 +113,7 @@ func TestExportSQLEscapesMySQL(t *testing.T) {
 	w := &sqlWriter{engine: EngineMySQL, table: []string{"my`t"}}
 	var sb strings.Builder
 	w.w = &sb
-	if err := w.header([]Column{{Name: "a`b"}, {Name: "c"}, {Name: "d"}, {Name: "e"}}); err != nil {
+	if err := w.header([]ResultColumn{{Name: "a`b"}, {Name: "c"}, {Name: "d"}, {Name: "e"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.row([]Value{{Kind: KindText, Text: "x\\y'z\x00\x1a"}, {Kind: KindBool, Bool: true}, {Kind: KindBinary, Text: "ab"}, {Kind: KindFloat, Text: "1.5"}}); err != nil {
@@ -132,7 +132,7 @@ func confinementDir(t *testing.T) (dir, victim, inner string) {
 	t.Helper()
 	dir, outside := t.TempDir(), t.TempDir()
 	victim, inner = filepath.Join(outside, "victim.txt"), filepath.Join(dir, "inner.csv")
-	for path, content := range map[string]string{victim: "keep", inner: "inner"} {
+	for path, content := range map[string]string{victim: keepText, inner: "inner"} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func TestDBE25ExportPathConfinement(t *testing.T) {
 			t.Errorf("%s: %v, want export_path_invalid", name, err)
 		}
 	}
-	if got := readFile(t, victim); got != "keep" {
+	if got := readFile(t, victim); got != keepText {
 		t.Fatalf("the file behind a symlink was written: %q", got)
 	}
 	// A symlink that stays inside the directory is replaced, not followed.
