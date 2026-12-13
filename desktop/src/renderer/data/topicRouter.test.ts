@@ -14,6 +14,7 @@ function setup() {
     workspacesChanged: vi.fn(),
     vaultChanged: vi.fn(),
     secretsChanged: vi.fn(),
+    sshChanged: vi.fn(),
     workitemsChanged: vi.fn(),
     teamChannel: vi.fn(),
     workspaceFileEvent: vi.fn(),
@@ -101,6 +102,15 @@ describe("routeTopicUpdate", () => {
     route({ kind: "resync", topic: "secrets" });
     expect(hooks.vaultChanged).toHaveBeenCalledTimes(2);
     expect(hooks.secretsChanged).toHaveBeenCalledTimes(2);
+    expect(hooks.decodeFailed).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner the ssh topic spoke without decoding its payload", () => {
+    const { hooks, route } = setup();
+    route(snapshot("ssh", 1, new TextEncoder().encode("{}")));
+    route(event("ssh", 2, "config_saved", new Uint8Array([0xff])));
+    route({ kind: "resync", topic: "ssh" });
+    expect(hooks.sshChanged).toHaveBeenCalledTimes(3);
     expect(hooks.decodeFailed).not.toHaveBeenCalled();
   });
 

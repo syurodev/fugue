@@ -50,13 +50,21 @@ const (
 // SshConfigService Host API (ssh.mdx §8) with app-only principal enforcement.
 type SSHConfigService struct {
 	svc *sshconn.Service
+	hub *EventHub
 }
 
 // newSSHConfigService composes the sshconn service over the host database, the
 // vault and the secret store.
 func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *SecretService, deps *HostDeps,
 	goTask func(name string, fn func(context.Context) error) *supervise.Task, usage sshconn.UsageSource,
+	hub *EventHub,
 ) (*SSHConfigService, error) {
+	if hub == nil {
+		return nil, errcode.New(errcode.InvalidArgument, "the ssh configuration service needs the event hub")
+	}
+	if err := registerSSHTopic(hub); err != nil {
+		return nil, err
+	}
 	env := deps.WorkspaceEnv
 	if env == nil {
 		env = config.ProcessEnv{}
@@ -77,7 +85,7 @@ func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *Secret
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "create "+sshServiceDisplayName, err)
 	}
-	return &SSHConfigService{svc: svc}, nil
+	return &SSHConfigService{svc: svc, hub: hub}, nil
 }
 
 // Close drops the UNTIL_RESTART secrets and the vault lock guard.
@@ -114,6 +122,9 @@ func (s *SSHConfigService) Save(ctx context.Context, principal string, in *SSHSa
 		return SSHConfig{}, err
 	}
 	out, err := s.svc.Save(ctx, in)
+	if err == nil {
+		publishSSH(s.hub, EventSSHSaved, out.ID, out.Scope.WorkspaceID)
+	}
 	return out, sshErr("save ssh configuration", err)
 }
 
@@ -124,6 +135,9 @@ func (s *SSHConfigService) Delete(ctx context.Context, principal, id, workspaceI
 		return SSHDeleteResult{}, err
 	}
 	out, err := s.svc.Delete(ctx, id, workspaceID, confirm)
+	if err == nil && out.Deleted {
+		publishSSH(s.hub, EventSSHDeleted, id, workspaceID)
+	}
 	return out, sshErr("delete ssh configuration", err)
 }
 
@@ -133,6 +147,9 @@ func (s *SSHConfigService) Duplicate(ctx context.Context, principal, id, workspa
 		return SSHConfig{}, err
 	}
 	out, err := s.svc.Duplicate(ctx, id, workspaceID, name)
+	if err == nil {
+		publishSSH(s.hub, EventSSHDuplicated, out.ID, out.Scope.WorkspaceID)
+	}
 	return out, sshErr("duplicate ssh configuration", err)
 }
 
@@ -161,6 +178,9 @@ func (s *SSHConfigService) TrustHostKey(ctx context.Context, principal, id, work
 		return SSHConfig{}, err
 	}
 	out, err := s.svc.TrustHostKey(ctx, id, workspaceID, fingerprint)
+	if err == nil {
+		publishSSH(s.hub, EventSSHHostTrusted, id, workspaceID)
+	}
 	return out, sshErr("trust ssh host key", err)
 }
 

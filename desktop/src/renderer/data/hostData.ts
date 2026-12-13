@@ -46,6 +46,7 @@ import {
   TOPIC_LOGIN,
   TOPIC_QUOTA,
   TOPIC_SECRETS,
+  TOPIC_SSH,
   TOPIC_VAULT,
   TOPIC_VENDOR_SESSIONS,
   TOPIC_WORKITEMS,
@@ -253,6 +254,7 @@ export function createHostData({
     void invalidateSsh(queryClient);
   };
   const refreshSecrets = () => invalidateSecrets(queryClient);
+  const refreshSsh = () => void invalidateSsh(queryClient);
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
   const refreshMemory = () => void queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll });
 
@@ -274,6 +276,7 @@ export function createHostData({
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,
     secretsChanged: refreshSecrets,
+    sshChanged: refreshSsh,
     workitemsChanged: refreshWorkItems,
     teamChannel: (team: string, change: TeamChannelChange) => {
       const live = teamStore.getState();
@@ -317,6 +320,7 @@ export function createHostData({
       manager.addTopic(TOPIC_WORKSPACES);
       manager.addTopic(TOPIC_VAULT);
       manager.addTopic(TOPIC_SECRETS);
+      manager.addTopic(TOPIC_SSH);
       manager.addTopic(TOPIC_WORKITEMS);
       manager.addTopic(TOPIC_WORKSPACE_FILES);
       const stopUpdates = manager.onTopicUpdate((update) => routeTopicUpdate(update, store, hooks));
@@ -344,6 +348,7 @@ export function createHostData({
           refreshWorkspaces();
           refreshVault();
           refreshSecrets();
+          refreshSsh();
           refreshTeams();
           refreshWorkItems();
           refreshMemory();
@@ -359,6 +364,7 @@ export function createHostData({
         manager.removeTopic(TOPIC_WORKSPACES);
         manager.removeTopic(TOPIC_VAULT);
         manager.removeTopic(TOPIC_SECRETS);
+        manager.removeTopic(TOPIC_SSH);
         manager.removeTopic(TOPIC_WORKITEMS);
         manager.removeTopic(TOPIC_WORKSPACE_FILES);
       };

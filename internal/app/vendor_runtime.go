@@ -143,7 +143,7 @@ func initTranscriptsAndSecrets(
 		hp.rt.interactions.SetSecretSupport(secSvc, transcripts)
 	}
 	usage := &sshUsageRelay{}
-	sshSvc, err := newSSHConfigService(store, v, secSvc, deps, hp.rt.goTask, usage)
+	sshSvc, err := newSSHConfigService(store, v, secSvc, deps, hp.rt.goTask, usage, hp.rt.hub)
 	if err != nil {
 		return nil, errors.Join(err, transcripts.Close())
 	}
