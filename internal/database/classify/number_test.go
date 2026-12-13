@@ -13,7 +13,7 @@ import "testing"
 
 func gluedNumbers() []string {
 	return []string{
-		"1e1", "1E1", "1e+1", "1e-1", "1.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "0.5", "1.5E+10",
+		"1e1", "1E1", "1e+1", "1e-1", "2.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "0.5", "1.5E+10",
 	}
 }
 
@@ -53,8 +53,13 @@ func TestMySQLNumberCases(t *testing.T) {
 		{"hex digits end at a non-hex byte", "SELECT 0xGINTO @v", MySQL, Read},
 		{"bin digit 2", "SELECT 0b12INTO @v", MySQL, Read},
 		{"exponent without digits", "SELECT 1eINTO @v", MySQL, Read},
-		{"exponent sign without digits splits at the sign", "SELECT 1e+INTO @v", MySQL, Write},
-		{"real with exponent mark and no digits", "SELECT 1.5eINTO @v", MySQL, Read},
+		{"exponent sign without digits is flagged", "SELECT 1e+INTO @v", MySQL, Unknown},
+		{"real with exponent mark and no digits", "SELECT 1.5eINTO @v", MySQL, Unknown},
+		{"uppercase hex prefix is an identifier", "SELECT 0X1F INTO @v", MySQL, Write},
+		{"uppercase hex prefix glued", "SELECT 0X1FINTO @v", MySQL, Read},
+		{"uppercase bin prefix glued", "SELECT 0B1INTO @v", MySQL, Read},
+		{"octal prefix is an identifier", "SELECT 0o17INTO @v", MySQL, Read},
+		{"octal prefix spaced", "SELECT 0o17 INTO @v", MySQL, Write},
 		{"underscore glued", "SELECT 1_INTO @v", MySQL, Read},
 		{"dollar glued", "SELECT 1$INTO @v", MySQL, Read},
 		{"a table named like a number", "SELECT * FROM 2024_sales", MySQL, Read},
@@ -100,7 +105,43 @@ func TestPostgresGluedNumberIsUnknown(t *testing.T) {
 		{"for update glued", "SELECT a FROM t WHERE a = 1.0FOR UPDATE", Postgres, Unknown},
 		{"for share glued", "SELECT a FROM t WHERE a = 1FOR SHARE", Postgres, Unknown},
 		{"spaced integer", "SELECT 1 INTO TEMP t", Postgres, Write},
+		{"underscore after the prefix", "SELECT 0x_1, 0X1F, 0B1, 0O7 FROM t", Postgres, Read},
+		{"uppercase prefix glued", "SELECT 0X1FINTO TEMP t", Postgres, Unknown},
+		{"dot e dash dash", "SELECT 1.e-- 1 INTO TEMP t", Postgres, Unknown},
 		{"plain numbers", "SELECT 1, 1.5, .5, 1e10, 1.5e-3, 1., 0x1F, 0b101, 0o17, 1_000 FROM t", Postgres, Read},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Classify(tc.sql, tc.d); got != tc.want {
+				t.Fatalf("Classify(%q) = %s, want %s", tc.sql, got, tc.want)
+			}
+		})
+	}
+}
+
+// MY_LEX_REAL drops the number, the e, the sign and one more byte when a dot number
+// has an e or E without exponent digits, and reads that byte on its own: on MySQL
+// 8.4 SELECT 1.e-- 1 INTO @v is SELECT -1 INTO @v (MariaDB answers 1064). The
+// scanner would see a comment that hides the INTO, so every such form is unknown.
+func TestMySQLDroppedNumberTextIsUnknown(t *testing.T) {
+	t.Parallel()
+	cases := []kindCase{
+		{"dot e dash dash", "SELECT 1.e-- 1 INTO @v", MySQL, Unknown},
+		{"leading dot", "SELECT .5e-- 1 INTO @v", MySQL, Unknown},
+		{"upper E", "SELECT 1.5E-- 1 INTO @v", MySQL, Unknown},
+		{"tab after the dashes", "SELECT 1.e--\t1 INTO @v", MySQL, Unknown},
+		{"CR after the dashes", "SELECT .5E--\r1 INTO @v", MySQL, Unknown},
+		{"operand of a sum", "SELECT 1 + 1.e-- 1 INTO @v", MySQL, Unknown},
+		{"dash dash minus", "SELECT 1.5e-- -1 INTO @v", MySQL, Unknown},
+		{"in a subquery", "(SELECT 1.e-- 1 INTO @v)", MySQL, Unknown},
+		{"in a CTE", "WITH c AS (SELECT 1) SELECT 1.e-- 1 INTO @v", MySQL, Unknown},
+		{"with a lock", "SELECT 1.e-- 1 INTO @v FOR UPDATE", MySQL, Unknown},
+		{"bare dot e", "SELECT 1.e", MySQL, Unknown},
+		{"dot e plus", "SELECT 1.e+", MySQL, Unknown},
+		{"dot e minus", "SELECT .5e-", MySQL, Unknown},
+		{"integer e plus", "SELECT 1e+-- 1", MySQL, Unknown},
+		{"valid exponent is not flagged", "SELECT 1.e1, 1.5E-2, 1e1 FROM t", MySQL, Read},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

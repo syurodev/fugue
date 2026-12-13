@@ -65,7 +65,11 @@ func (s *scanner) radix() (digits int, ok bool) {
 		return 0, false
 	}
 	var isRadixDigit func(byte) bool
-	switch s.peek(1) | 0x20 {
+	prefix := s.peek(1)
+	if s.d == Postgres {
+		prefix |= 0x20 // PostgreSQL takes 0X1F and 0B1; MySQL reads those as identifiers
+	}
+	switch prefix {
 	case 'x':
 		isRadixDigit = isHexDigit
 	case 'b':
@@ -93,6 +97,7 @@ func (s *scanner) mysqlNumber() {
 		return
 	}
 	s.decimal()
+	s.mysqlDroppedText(s.src[start:s.pos])
 	// A plain integer with an identifier character after it, or an exponent mark
 	// without digits, is an identifier (a table may be named 2024_sales). A number
 	// with a dot or an exponent ends where it ends.
@@ -101,6 +106,27 @@ func (s *scanner) mysqlNumber() {
 		return
 	}
 	s.add(tokOther, "")
+}
+
+// mysqlDroppedText flags the one spot where the lexer throws text away. After a
+// dot number an e or E that no exponent follows (1.e, .5E, 1.e-, 1.e+) makes the
+// server drop the number, the mark, the sign and the next byte, and read that
+// byte as a character of its own: 1.e-- 1 INTO @v is SELECT -1 INTO @v on MySQL
+// 8.4 while the scanner would see a comment. An integer with an e and a sign
+// without digits (1e+) is an identifier, but is flagged for the same reason
+// (FUG-309).
+func (s *scanner) mysqlDroppedText(num string) {
+	c := s.peek(0)
+	if c != 'e' && c != 'E' {
+		return
+	}
+	dotted := false
+	for i := range len(num) {
+		dotted = dotted || num[i] == '.'
+	}
+	if sign := s.peek(1); dotted || sign == '+' || sign == '-' {
+		s.cur.bad = true
+	}
 }
 
 // isReal reports whether a number text has a dot or an exponent.

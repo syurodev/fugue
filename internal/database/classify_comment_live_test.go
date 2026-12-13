@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-sql-driver/mysql"
@@ -387,6 +388,12 @@ func TestLiveGluedNumbersMySQL(t *testing.T) {
 	}))
 	reportPerformed(t, "glued into outfile", fug309Into(ctx, t, m, "INTO OUTFILE '/tmp/fug309-out'", mysqlOutfile))
 	reportPerformed(t, "glued lock", fug309Locks(ctx, t, m))
+	dropped := fug309Dropped(ctx, t, m)
+	if v, err := m.scalar(ctx, "SELECT VERSION()"); err == nil && strings.Contains(v.String, "MariaDB") {
+		t.Logf("dropped text: MariaDB rejects them, %d performed", dropped)
+	} else {
+		reportPerformed(t, "dropped text", dropped)
+	}
 }
 
 // fug309Into glues tail to every number after SELECT and counts the statements
@@ -421,6 +428,31 @@ func fug309Locks(ctx context.Context, t *testing.T, m *mysqlSession) int {
 			if got := classify.Classify(stmt, classify.MySQL); got == classify.Read {
 				t.Errorf("the server locked a row with %q but the classifier says read", stmt)
 			}
+		}
+	}
+	return performed
+}
+
+// fug309Dropped: MySQL 8.4 drops the number, the e, the sign and one byte of a dot
+// number whose e has no exponent digits, so 1.e-- 1 INTO @v sets @v to -1 where
+// MariaDB answers 1064. Whatever the server does, the classifier must not say read.
+func fug309Dropped(ctx context.Context, t *testing.T, m *mysqlSession) int {
+	t.Helper()
+	performed := 0
+	for _, stmt := range []string{
+		"SELECT 1.e-- 1 INTO @fug308v",
+		"SELECT .5E--\r1 INTO @fug308v",
+		"SELECT 1.5e-- -1 INTO @fug308v",
+		"SELECT 1.e--\t1 INTO @fug308v",
+		"SELECT 1 + 1.e-- 1 INTO @fug308v",
+		"(SELECT 1.e-- 1 INTO @fug308v)",
+		"SELECT 1.e-- 1 INTO @fug308v FOR UPDATE",
+	} {
+		if got := classify.Classify(stmt, classify.MySQL); got == classify.Read {
+			t.Errorf("the classifier says read for %q", stmt)
+		}
+		if mysqlVarSetTo(ctx, t, m, stmt, "") {
+			performed++
 		}
 	}
 	return performed

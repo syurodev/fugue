@@ -2,6 +2,7 @@ package classify
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -220,7 +221,7 @@ func FuzzInjectedComment(f *testing.F) {
 // server ends as a number, which exposes the keyword (FUG-309). PostgreSQL also
 // gets the forms MySQL reads as one identifier, because older servers split them.
 func gluedForms(pg bool) []string {
-	forms := []string{"1e1", "1E1", "1e+1", "1e-1", "1.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "1.0", "0.5"}
+	forms := []string{"1e1", "1E1", "1e+1", "1e-1", "2.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "1.0", "0.5"}
 	if pg {
 		forms = append(forms, "1", "10", "1e", "1e+", "1.5e", "0x1", "0b1", "0xG", "0b12", "1_", "1x", "1.5x")
 	}
@@ -256,4 +257,47 @@ func FuzzGluedNumber(f *testing.F) {
 			}
 		}
 	})
+}
+
+// FuzzNumberTail puts any 1 to 3 bytes behind <base><e><sign> and a write behind
+// that. Where the server may drop or merge the text (a dot number with an e and no
+// exponent digits on MySQL; any glued e on PostgreSQL) the statement must never
+// read as read, whatever the bytes are.
+func FuzzNumberTail(f *testing.F) {
+	for _, b := range dashBytes() {
+		f.Add(uint8(0), uint8(1), uint8(2), b, byte(' '), byte('1'), uint8(0), uint8(0), false)
+		f.Add(uint8(1), uint8(0), uint8(2), b, byte('\n'), byte('1'), uint8(2), uint8(1), true)
+	}
+	bases := []string{"1.", ".5", "3.5", "0.", "2", "1"}
+	marks := []string{"e", "E"}
+	signs := []string{"", "+", "-"}
+	f.Fuzz(func(t *testing.T, base, mark, sign, b1, b2, b3, n, tail uint8, pg bool) {
+		d := MySQL
+		if pg {
+			d = Postgres
+		}
+		b := bases[int(base)%len(bases)]
+		sfx := marks[int(mark)%len(marks)] + signs[int(sign)%len(signs)] + string([]byte{b1, b2, b3}[:1+int(n)%3])
+		if validExponent(sfx[1:]) {
+			return // a real exponent: the number ends there and the tail stays visible
+		}
+		if !pg && !strings.Contains(b, ".") && signs[int(sign)%len(signs)] == "" {
+			return // 1e is an identifier on MySQL
+		}
+		tails := writeTails(d)
+		ht := tails[int(tail)%len(tails)]
+		for _, sql := range []string{ht[0] + " " + b + sfx + " " + ht[1], ht[0] + " + " + b + sfx + "\n" + ht[1]} {
+			if got := Classify(sql, d); got == Read {
+				t.Fatalf("Classify(%q, dialect %d) = read for a write", sql, d)
+			}
+		}
+	})
+}
+
+// validExponent reports whether s starts with [+-]digit, which completes an exponent.
+func validExponent(s string) bool {
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		s = s[1:]
+	}
+	return s != "" && s[0] >= '0' && s[0] <= '9'
 }
