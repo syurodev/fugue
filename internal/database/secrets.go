@@ -271,10 +271,12 @@ type pendingSecret struct {
 	at    time.Time
 	host  string
 	port  int
+	// sslMode is the mode the URL asked for; empty when it said nothing.
+	sslMode SSLMode
 }
 
 // keepPending stores the password of a parsed URL and returns its handle.
-func (s *Service) keepPending(value []byte, host string, port int) (string, error) {
+func (s *Service) keepPending(value []byte, host string, port int, sslMode SSLMode) (string, error) {
 	id, err := s.ids.NewID()
 	if err != nil {
 		return "", errcode.Wrap(errcode.Internal, "generate pending id", err)
@@ -299,15 +301,16 @@ func (s *Service) keepPending(value []byte, host string, port int) (string, erro
 		clear(s.pending[oldest].value)
 		delete(s.pending, oldest)
 	}
-	s.pending[id] = pendingSecret{value: bytes.Clone(value), at: now, host: host, port: port}
+	s.pending[id] = pendingSecret{value: bytes.Clone(value), at: now, host: host, port: port, sslMode: sslMode}
 	return id, nil
 }
 
 // peekPending returns a copy of the password held for id, or nil when it is
-// unknown or expired. A password parsed for another host or port than host:port
-// is refused, never released: it must not be sent to a different endpoint. The
+// unknown or expired. A password parsed for another endpoint than c (host,
+// port), for a weaker SSL mode than the URL asked for, or for a connection that
+// adds an SSH tunnel the URL did not name, is refused, never released. The
 // caller zeroes the copy.
-func (s *Service) peekPending(id, host string, port int) ([]byte, error) {
+func (s *Service) peekPending(id string, c *Connection) ([]byte, error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -322,8 +325,9 @@ func (s *Service) peekPending(id, host string, port int) ([]byte, error) {
 		delete(s.pending, id)
 		return nil, nil
 	}
-	if p.host != host || p.port != port {
-		return nil, invalid("the password of the parsed URL belongs to another host or port")
+	if p.host != c.Host || p.port != c.Port || c.SSHConfigID != "" ||
+		(p.sslMode != "" && sslRank(c.SSL.Mode) < sslRank(p.sslMode)) {
+		return nil, invalid("the password of the parsed URL belongs to another endpoint, a weaker SSL mode or a tunnel it did not name")
 	}
 	return bytes.Clone(p.value), nil
 }

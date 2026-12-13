@@ -75,7 +75,7 @@ func TestDBE01TestConnectionDirectHasNoTunnelStep(t *testing.T) {
 func TestTestConnectionAcceptsAnUnsavedForm(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	form := Connection{Engine: EngineMySQL, Host: testLoopbackIP, User: "root", Auth: AuthNone, SaveMode: SaveNever}
+	form := Connection{Engine: EngineMySQL, Host: testLoopbackIP, User: testRoot, Auth: AuthNone, SaveMode: SaveNever}
 	if res, _, err := f.runTest(&TestInput{Config: form}); err != nil || !res.OK {
 		t.Fatalf("an unsaved form = %+v, %v", res, err)
 	}

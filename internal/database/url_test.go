@@ -243,7 +243,9 @@ func checkParsedURL(t *testing.T, raw string) {
 
 // mustPending is the pending password for an endpoint, or nil.
 func mustPending(f *fixture, id, host string) []byte {
-	pw, err := f.svc.peekPending(id, host, 5432)
+	c := pgConn("a")
+	c.Host = host
+	pw, err := f.svc.peekPending(id, &c)
 	if err != nil {
 		return nil
 	}
@@ -287,17 +289,21 @@ func TestPendingPasswordIsBoundToItsEndpoint(t *testing.T) {
 func TestStoredPasswordIsNotSentToAnotherEndpoint(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	p := newPKI(t, testHost)
 	c := pgConn("a")
-	c.SSL.Mode = SSLVerifyCA
+	c.SSL = SSL{Mode: SSLVerifyCA, CAPath: p.caPath, CertPath: p.clientPath, KeyPath: p.clientKey}
 	saved := f.saveWithPassword(&c)
 	cases := map[string]func(*Connection){
-		"host":   func(c *Connection) { c.Host = testEvilHost },
-		"port":   func(c *Connection) { c.Port = 6000 },
-		"user":   func(c *Connection) { c.User = "root" },
-		"engine": func(c *Connection) { c.Engine = EngineMySQL },
-		"tunnel": func(c *Connection) { c.SSHConfigID = testSSHGlobal },
-		"weaker": func(c *Connection) { c.SSL.Mode = SSLRequire },
-		"off":    func(c *Connection) { c.SSL = SSL{Mode: SSLDisable} },
+		"host":                func(c *Connection) { c.Host = testEvilHost },
+		"port":                func(c *Connection) { c.Port = 6000 },
+		"user":                func(c *Connection) { c.User = testRoot },
+		"engine":              func(c *Connection) { c.Engine = EngineMySQL },
+		"tunnel":              func(c *Connection) { c.SSHConfigID = testSSHGlobal },
+		"weaker":              func(c *Connection) { c.SSL.Mode = SSLRequire },
+		"another CA":          func(c *Connection) { c.SSL.CAPath = "/tmp/attacker-ca.pem" },
+		"another certificate": func(c *Connection) { c.SSL.CertPath = "/tmp/other.pem" },
+		"no CA":               func(c *Connection) { c.SSL.CAPath = "" },
+		"off":                 func(c *Connection) { c.SSL = SSL{Mode: SSLDisable} },
 	}
 	for name, mut := range cases {
 		form := saved
@@ -317,5 +323,43 @@ func TestStoredPasswordIsNotSentToAnotherEndpoint(t *testing.T) {
 		if res, _, err := f.runTest(&TestInput{Config: form}); err != nil || !res.OK {
 			t.Errorf("%s: %+v, %v", name, res, err)
 		}
+	}
+}
+
+// A parsed password is released only for an SSL mode at least as strong as the
+// URL's and only when no tunnel is added that the URL did not name.
+func TestPendingPasswordIsBoundToItsSSLModeAndTunnel(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	parsed, err := f.svc.ParseURL("postgres://u:" + urlCanary + "@db.example.internal/x?sslmode=verify-full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := func(mut func(*Connection)) *Connection {
+		c := pgConn("a")
+		c.SSL.Mode = SSLVerifyFull
+		mut(&c)
+		return &c
+	}
+	for name, c := range map[string]*Connection{
+		"weaker":   form(func(c *Connection) { c.SSL.Mode = SSLVerifyCA }),
+		"disabled": form(func(c *Connection) { c.SSL = SSL{Mode: SSLDisable} }),
+		"a tunnel": form(func(c *Connection) { c.SSHConfigID = testSSHGlobal }),
+		"require":  form(func(c *Connection) { c.SSL.Mode = SSLRequire }),
+	} {
+		if pw, pendErr := f.svc.peekPending(parsed.PendingID, c); pw != nil || errcode.CodeOf(pendErr) != errcode.DatabaseInvalidConnection {
+			t.Errorf("%s: released %v, %v", name, pw != nil, pendErr)
+		}
+	}
+	if pw, pendErr := f.svc.peekPending(parsed.PendingID, form(func(*Connection) {})); pw == nil || pendErr != nil {
+		t.Fatalf("the URL's own endpoint and mode: %v", pendErr)
+	}
+	// A URL that said nothing about SSL puts no floor under it.
+	open, err := f.svc.ParseURL("postgres://u:x@db.example.internal/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw, pendErr := f.svc.peekPending(open.PendingID, form(func(c *Connection) { c.SSL.Mode = SSLRequire })); pw == nil || pendErr != nil {
+		t.Fatalf("a URL without sslmode: %v", pendErr)
 	}
 }

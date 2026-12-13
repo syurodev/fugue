@@ -47,33 +47,62 @@ func registerAuthGuards() {
 	mysql.RegisterAuthPlugin("sha256_password", func() mysql.AuthPlugin { return &guardedSha256{} })
 }
 
-type guardedCachingSha2 struct{ awaitingKey bool }
+// cachingSha2State is where a caching_sha2_password exchange stands.
+type cachingSha2State uint8
 
-func (*guardedCachingSha2) InitAuth(_ context.Context, authData []byte, auth *mysql.AuthContext) ([]byte, error) {
-	// The 20-byte nonce, with or without its trailing NUL.
+const (
+	cachingSha2Start cachingSha2State = iota
+	cachingSha2AwaitingKey
+	cachingSha2Done
+)
+
+type guardedCachingSha2 struct{ state cachingSha2State }
+
+// nonceOf returns the 20-byte nonce of an authentication challenge, which is 21
+// bytes (NUL included) after an authentication switch.
+func nonceOf(authData []byte) ([]byte, error) {
 	if len(authData) != cachingSha2NonceLen && (len(authData) != cachingSha2NonceLen+1 || authData[cachingSha2NonceLen] != 0) {
 		return nil, mysql.ErrMalformPkt
 	}
-	return scrambleSHA256(authData[:cachingSha2NonceLen], auth.Password()), nil
+	return authData[:cachingSha2NonceLen], nil
+}
+
+func (p *guardedCachingSha2) InitAuth(_ context.Context, authData []byte, auth *mysql.AuthContext) ([]byte, error) {
+	p.state = cachingSha2Start
+	nonce, err := nonceOf(authData)
+	if err != nil {
+		return nil, err
+	}
+	return scrambleSHA256(nonce, auth.Password()), nil
 }
 
 func (p *guardedCachingSha2) ContinuationAuth(_ context.Context, packet, authData []byte, auth *mysql.AuthContext) ([]byte, error) {
-	if p.awaitingKey {
-		p.awaitingKey = false
-		return encryptWithServerKey(packet, auth.Password(), authData)
+	nonce, err := nonceOf(authData)
+	if err != nil {
+		return nil, err
+	}
+	if p.state == cachingSha2AwaitingKey {
+		p.state = cachingSha2Done
+		return encryptWithServerKey(packet, auth.Password(), nonce)
+	}
+	if p.state != cachingSha2Start {
+		// Anything after the exchange is over, a repeated 0x04 included.
+		return nil, mysql.ErrMalformPkt
 	}
 	if len(packet) != 1 {
 		return nil, mysql.ErrMalformPkt
 	}
 	switch packet[0] {
 	case cachingSha2FastAuth:
+		p.state = cachingSha2Done
 		return nil, nil
 	case cachingSha2FullAuthNeeded:
 		if auth.TLS() {
+			p.state = cachingSha2Done
 			return append([]byte(auth.Password()), 0), nil
 		}
 		if auth.UnixSocket() { // direct loopback, see above
-			p.awaitingKey = true
+			p.state = cachingSha2AwaitingKey
 			return []byte{cachingSha2RequestKey}, nil
 		}
 		return nil, errAuthNeedsTLS
@@ -103,7 +132,11 @@ func (p *guardedSha256) ContinuationAuth(_ context.Context, packet, authData []b
 		return nil, mysql.ErrMalformPkt
 	}
 	p.awaitingKey = false
-	return encryptWithServerKey(packet, auth.Password(), authData)
+	nonce, err := nonceOf(authData)
+	if err != nil {
+		return nil, err
+	}
+	return encryptWithServerKey(packet, auth.Password(), nonce)
 }
 
 // encryptWithServerKey parses the PEM public key the server sent and encrypts

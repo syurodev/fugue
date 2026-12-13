@@ -110,7 +110,7 @@ func (s *Service) testSecrets(ctx context.Context, in *TestInput, c *Connection)
 	if len(password) == 0 {
 		// A mismatch is not an error of the request: no password is released
 		// and the test reports that it needs one.
-		if pending, pendErr := s.peekPending(in.PendingID, c.Host, c.Port); pendErr == nil {
+		if pending, pendErr := s.peekPending(in.PendingID, c); pendErr == nil {
 			password = pending
 		}
 	}
@@ -139,11 +139,12 @@ func sslRank(m SSLMode) int {
 }
 
 // sameEndpoint reports whether a test of form c would send a stored password to
-// the endpoint it was stored for: the same engine, host, port, user, tunnel and
-// key file, and an SSL mode that verifies at least as much.
+// the endpoint it was stored for: the same engine, host, port, user, tunnel, CA and
+// client certificate files, and an SSL mode that verifies at least as much.
 func sameEndpoint(form, stored *Connection) bool {
 	return form.Engine == stored.Engine && form.Host == stored.Host && form.Port == stored.Port &&
 		form.User == stored.User && form.SSHConfigID == stored.SSHConfigID && form.SSL.KeyPath == stored.SSL.KeyPath &&
+		form.SSL.CAPath == stored.SSL.CAPath && form.SSL.CertPath == stored.SSL.CertPath &&
 		sslRank(form.SSL.Mode) >= sslRank(stored.SSL.Mode)
 }
 

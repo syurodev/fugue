@@ -352,7 +352,7 @@ func TestMySQLKeyFetchRuleFollowsTheConnection(t *testing.T) {
 		tunnel bool
 		want   bool
 	}{
-		{"direct localhost", "localhost", "", false, true},
+		{"direct localhost", testLocalhost, "", false, true},
 		{"direct 127.0.0.1", testLoopbackIP, "", false, true},
 		{"direct ::1", "::1", "", false, true},
 		{"direct remote", testHost, "", false, false},
@@ -374,4 +374,72 @@ func TestMySQLKeyFetchRuleFollowsTheConnection(t *testing.T) {
 			t.Errorf("%s: the driver is told unix = %v, want %v", tc.name, got, tc.want)
 		}
 	}
+}
+
+// After an authentication switch the challenge is 21 bytes (NUL included); the
+// nonce that encrypts the password is the first 20. A password of 20 characters
+// or more shows the difference: with the NUL in, the stub could not decrypt it.
+func TestMySQLAuthSwitchWithALongPasswordUsesTheTwentyByteNonce(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := "a-long-password-of-24-ch"
+	s := startMySQLStub(t, &mysqlStub{switchTo: stubCachingSha2, fullAuth: true, rsaKey: key})
+	spec := mysqlSpec(s.addr())
+	spec.Password, spec.DirectLoopback = []byte(long), true
+	if err := mysqlConnectOnly(t, spec); err != nil {
+		t.Fatalf("auth switch: %v", err)
+	}
+	if got := s.recoveredPassword(); string(got) != long {
+		t.Fatalf("the stub recovered %q, want the %d-character password", got, len(long))
+	}
+}
+
+// Once the password was sent, a second "full authentication needed" ends the
+// exchange instead of starting another round.
+func TestMySQLRepeatedFullAuthIsMalformed(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startMySQLStub(t, &mysqlStub{plugin: stubCachingSha2, fullAuth: true, rsaKey: key, repeatFull: true})
+	spec := mysqlSpec(s.addr())
+	spec.DirectLoopback = true
+	if err := mysqlConnectOnly(t, spec); err == nil {
+		t.Fatal("the exchange continued after the password was sent")
+	}
+	testutil.Await(t, s.acked) // the stub saw what the client did after the repeat
+	if got := s.afterFullAuth(); len(got) != 0 {
+		t.Fatalf("the client answered the repeated request with %v", got)
+	}
+}
+
+// A testLocalhost that is not on loopback does not get the key fetch: the dial
+// refuses it. A pipe has no IP at all.
+func TestDirectLoopbackDialRefusesANonLoopbackPeer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := pgConn("a")
+	c.Engine, c.Host = EngineMySQL, testLocalhost
+	spec, err := f.svc.spec(&c, &target{addr: "127.0.0.1:1"}, []byte("x"), nil, nil)
+	if err != nil || !spec.DirectLoopback {
+		t.Fatalf("spec = %+v, %v", spec, err)
+	}
+	_, err = spec.Dial(t.Context()) // fakeNet hands out a pipe: no loopback IP
+	wantCode(t, err, errcode.DatabaseUnreachable)
+	ln := loopbackListener(t)
+	f.net.err = nil
+	real := &Service{net: osNetwork{}}
+	spec2, err := real.spec(&c, &target{addr: ln.Addr().String()}, []byte("x"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := spec2.Dial(t.Context())
+	if err != nil {
+		t.Fatalf("a real loopback peer: %v", err)
+	}
+	closeQuietly(conn)
 }

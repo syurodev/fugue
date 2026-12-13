@@ -1,10 +1,14 @@
 package database
 
 import (
+	"crypto/tls"
+	"database/sql"
 	"net"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -257,9 +261,33 @@ func TestLiveMySQLWithoutSSLDirectLoopback(t *testing.T) {
 		f := liveFixture(t)
 		c := srv.conn()
 		c.SSL = SSL{Mode: SSLDisable}
+		// An empty caching_sha2 cache makes the server ask for the full exchange,
+		// so the RSA key fetch really runs.
+		flushAuthCache(t, srv)
 		res, _ := f.liveTest(&c)
 		if !res.OK {
 			t.Fatalf("direct loopback without SSL: %+v", res)
 		}
+	}
+}
+
+// flushAuthCache empties the server's caching_sha2_password cache with FLUSH
+// PRIVILEGES, as the root user over TLS (the throwaway root password of the CI
+// service container).
+func flushAuthCache(t *testing.T, srv liveServer) {
+	t.Helper()
+	cfg := mysql.NewConfig()
+	cfg.User, cfg.Passwd = testRoot, "fugue-ci-only-root-password"
+	cfg.Net, cfg.Addr = "tcp", net.JoinHostPort(srv.host, strconv.Itoa(srv.port))
+	cfg.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
+	cfg.TLS.InsecureSkipVerify = true
+	connector, err := mysql.NewConnector(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := sql.OpenDB(connector)
+	defer closeQuietly(db)
+	if _, err := db.ExecContext(t.Context(), "FLUSH PRIVILEGES"); err != nil {
+		t.Fatalf("flush the authentication cache: %v", err)
 	}
 }

@@ -98,6 +98,11 @@ func (s *Service) spec(c *Connection, t *target, password, keyPassword []byte, o
 	sp.Dial = func(ctx context.Context) (net.Conn, error) {
 		conn, dialErr := s.net.DialContext(ctx, "tcp", addr)
 		switch {
+		case dialErr == nil && sp.DirectLoopback && !isLoopbackConn(conn):
+			// "localhost" resolved somewhere else: the key fetch is allowed only
+			// on a loopback connection, whatever the name said.
+			closeQuietly(conn)
+			return nil, errcode.New(errcode.DatabaseUnreachable, "the host did not resolve to a loopback address")
 		case dialErr == nil:
 			return conn, nil
 		case tunneled:
@@ -194,4 +199,10 @@ func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string
 		return nil, nil, nil, errcode.Wrap(errcode.CodeOf(err), "open the database pool", err)
 	}
 	return h, spec, t.release, nil
+}
+
+// isLoopbackConn reports whether the far end of conn is a loopback IP.
+func isLoopbackConn(conn net.Conn) bool {
+	addr, ok := conn.RemoteAddr().(*net.TCPAddr)
+	return ok && addr.IP.IsLoopback()
 }

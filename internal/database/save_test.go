@@ -59,7 +59,7 @@ func TestSSLModeDefaultsByHost(t *testing.T) {
 	}{
 		{testHost, SSLRequire},
 		{"10.0.0.5", SSLRequire},
-		{"localhost", SSLDisable},
+		{testLocalhost, SSLDisable},
 		{"LOCALHOST", SSLDisable},
 		{testLoopbackIP, SSLDisable},
 		{"127.9.9.9", SSLDisable},

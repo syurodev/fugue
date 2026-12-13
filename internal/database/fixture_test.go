@@ -35,6 +35,8 @@ const (
 	testCertPath     = "/etc/c.pem"
 	testKeyPath      = "/etc/k.pem"
 	testNope         = "nope"
+	testRoot         = "root"
+	testLocalhost    = "localhost"
 	testLoopbackIP   = "127.0.0.1"
 	stubCachingSha2  = "caching_sha2_password"
 	testEvilHost     = "evil.example.internal"

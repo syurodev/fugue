@@ -52,6 +52,9 @@ type mysqlStub struct {
 	// fullAuth, when set, answers the client's response with "full
 	// authentication needed" (caching_sha2_password) and records what comes next.
 	fullAuth bool
+	// repeatFull makes the stub send "full authentication needed" a second time
+	// after it got the encrypted password.
+	repeatFull bool
 	// rsaKey, when set, is the key the stub hands out when the client asks for it.
 	rsaKey *rsa.PrivateKey
 	// decrypted is the password the stub recovered from the client's answer.
@@ -189,6 +192,16 @@ func (s *mysqlStub) afterResponse(rw io.ReadWriter, seq byte) {
 		writePacket(rw, seq+1, msg)
 		return
 	}
+	if s.switchTo != "" {
+		sw := append([]byte{0xfe}, []byte(s.switchTo+"\x00abcdefghijklmnopqrst\x00")...)
+		if !writePacket(rw, seq+1, sw) {
+			return
+		}
+		var err error
+		if seq, _, err = readPacket(rw); err != nil {
+			return
+		}
+	}
 	if s.fullAuth {
 		if !writePacket(rw, seq+1, []byte{0x01, 0x04}) {
 			return
@@ -206,16 +219,6 @@ func (s *mysqlStub) afterResponse(rw io.ReadWriter, seq byte) {
 		}
 		writePacket(rw, seq+3, okPacket())
 		return
-	}
-	if s.switchTo != "" {
-		sw := append([]byte{0xfe}, []byte(s.switchTo+"\x00abcdefghijklmnopqrst\x00")...)
-		if !writePacket(rw, seq+1, sw) {
-			return
-		}
-		var err error
-		if seq, _, err = readPacket(rw); err != nil {
-			return
-		}
 	}
 	if !writePacket(rw, seq+1, okPacket()) {
 		return
@@ -313,6 +316,18 @@ func (s *mysqlStub) answerKeyRequest(rw io.ReadWriter, seq byte) {
 	s.mu.Lock()
 	s.decrypted = bytes.TrimRight(plain, "\x00")
 	s.mu.Unlock()
+	if s.repeatFull {
+		writePacket(rw, seq+5, []byte{0x01, 0x04})
+		_, again, readErr := readPacket(rw)
+		if readErr != nil {
+			again = nil
+		}
+		s.mu.Lock()
+		s.next = again
+		s.mu.Unlock()
+		s.acked <- struct{}{}
+		return
+	}
 	writePacket(rw, seq+5, okPacket())
 }
 
