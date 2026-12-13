@@ -255,6 +255,12 @@ tasks:
     cmds:
       - bun run test
 
+  audit-desktop:
+    desc: Dependency audit of desktop/bun.lock (bun audit, high and critical) against desktop/audit-allowlist.json; needs no install
+    dir: desktop
+    cmds:
+      - bun scripts/audit.ts
+
   desktop:check:
     desc: Typecheck, Biome and Vitest of the desktop app
     dir: desktop

@@ -7,12 +7,18 @@ name: desktop
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # Weekly dependency audit (SSH-E17): a new advisory or an expired allowlist
+  # entry is found without a dependency change. Only the audit job runs on
+  # these two events; every other job waits for the pull request scope.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event.pull_request.number }}
+  group: desktop-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +26,7 @@ jobs:
   # desktop/ or proto/ (the generated TypeScript lives in desktop/src/gen). A
   # diff it cannot read runs the job.
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
@@ -67,6 +74,57 @@ jobs:
         run: bun run test
       - name: build
         run: bun run build
+
+  # Dependency audit of desktop/bun.lock (SSH-E17): `bun audit --json` under the
+  # pinned Bun, applied to desktop/audit-allowlist.json by scripts/audit.ts. A
+  # high or critical advisory without a reviewed, unexpired entry fails, and so
+  # does an expired or stale entry. It runs when a dependency input changes
+  # (package.json, bun.lock, bunfig.toml, the allowlist or the script); the
+  # decision is this explicit path match, and a diff that cannot be read runs
+  # it. The audit needs no install: it reads bun.lock.
+  audit:
+    name: audit (ubuntu-latest)
+    needs: changes
+    # The schedule and a manual run audit unconditionally; the pull request
+    # path keeps the desktop scope gate. !cancelled() lets the job run when
+    # the skipped changes job is its only need.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::dependency audit runs: $GITHUB_EVENT_NAME"
+            exit 0
+          fi
+          inputs='^desktop/(package\.json|bun\.lock|bunfig\.toml|audit-allowlist\.json|scripts/)'
+          if ! files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::dependency audit runs: the diff could not be read"
+          elif printf '%s\n' "$files" | grep -Eq "$inputs"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::dependency audit runs: a dependency input changed"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::dependency audit not run: no dependency input changed"
+          fi
+      - if: steps.scope.outputs.run == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: bun audit
+        if: steps.scope.outputs.run == 'true'
+        run: bun scripts/audit.ts
 
   # Only the tests that depend on the platform (socket trust, data directory,
   # the hostlink against a real unix socket: `*.platform.test.ts`), because the
