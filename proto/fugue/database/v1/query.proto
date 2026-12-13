@@ -284,16 +284,48 @@ message ExportResultRequest {
   // connection and streams to the file.
   string sql = 3;
   DbExportFormat format = 4;
-  // path is the file the save dialog of the main process chose: absolute and
-  // clean, in an existing directory. A directory, a device or a symlink
-  // pointing outside its directory is refused.
-  string path = 5;
+  // path is refused. The file comes from a grant of the main process
+  // (grant_token), never from a path a request names.
+  string path = 5 [deprecated = true];
   // overwrite confirms replacing a file that exists; without it the export is
   // refused with database.export_exists.
   bool overwrite = 6;
   // schema and table name the table of an SQL INSERT export.
   string schema = 7;
   string table = 8;
+  // grant_token is the one-time token RegisterExportGrant returned for the file
+  // the save dialog chose. The host resolves it to the path, so the request
+  // never carries one. It is spent by every call that passes the request
+  // checks, including one refused because the file exists, so a retry needs
+  // a new dialog. It opens only for the session and connection it was
+  // registered for.
+  string grant_token = 9;
+  // omit_header leaves the header row out of a CSV or TSV file; any other
+  // format refuses it.
+  bool omit_header = 10;
+}
+
+// RegisterExportGrantRequest records the file the save dialog chose. Only the
+// desktop's main process sends it, through the hostlink's own call; the
+// renderer's allowlist does not include it.
+message RegisterExportGrantRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  // path is the absolute, clean path from the save dialog.
+  string path = 3;
+  // overwrite_allowed says the main process saw a file at the path when the
+  // dialog returned, so the native dialog already asked the user about
+  // replacing it. ExportResult may replace a file only on a grant that has it.
+  bool overwrite_allowed = 4;
+}
+
+message RegisterExportGrantResponse {
+  // token is random and valid for one ExportResult on this connection.
+  string token = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  // exists says a regular file is already at the path, so the export needs
+  // overwrite.
+  bool exists = 3;
 }
 
 message ExportResultResponse {

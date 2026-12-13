@@ -2,10 +2,12 @@
 // autostart requests from hostlink and queries active work for CloseGuard.
 
 import type { ActiveWorkCount } from "../hostlink/activity";
+import type { GrantAnswer } from "./databaseExport";
 import type { HostLifecycle } from "./hostLifecycle";
 import type { HostlinkHandle } from "./portBroker";
 
 const QUERY_ACTIVE_WORK_TIMEOUT_MS = 1500;
+const EXPORT_GRANT_TIMEOUT_MS = 15_000;
 
 export interface HostlinkBridgeTarget extends HostlinkHandle {
   on?(event: "message", listener: (message: unknown) => void): void;
@@ -13,6 +15,7 @@ export interface HostlinkBridgeTarget extends HostlinkHandle {
 
 export class HostBridge {
   private nextRequestId = 1;
+  private readonly grantWaiters = new Map<number, { resolve(a: GrantAnswer): void; timer: ReturnType<typeof setTimeout> }>();
   private readonly activeWorkWaiters = new Map<number, { resolve(c: ActiveWorkCount): void; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(
@@ -41,6 +44,19 @@ export class HostBridge {
             const message = err instanceof Error ? err.message : String(err);
             child.postMessage({ t: "host-error", requestId, message });
           },
+        );
+        return;
+      }
+      case "export-grant": {
+        if (typeof msg.requestId !== "number") return;
+        const waiter = this.grantWaiters.get(msg.requestId);
+        if (!waiter) return;
+        this.grantWaiters.delete(msg.requestId);
+        clearTimeout(waiter.timer);
+        waiter.resolve(
+          msg.ok === true && typeof msg.token === "string" && typeof msg.expiresAtMs === "number"
+            ? { ok: true, token: msg.token, expiresAtMs: msg.expiresAtMs, exists: msg.exists === true }
+            : { ok: false, code: typeof msg.code === "string" ? msg.code : "unavailable" },
         );
         return;
       }
@@ -78,6 +94,30 @@ export class HostBridge {
     });
   }
 
+  /**
+   * Has the hostlink register the file the save dialog chose and returns the host's answer (FUG-306). The hostlink makes the call on its own
+   * connection, so the renderer never holds a way to send it.
+   */
+  registerExportGrant(request: { windowId: number; sessionId: string; workspaceId: string; path: string; overwriteAllowed: boolean }): Promise<GrantAnswer> {
+    const child = this.getHostlink();
+    if (!child) return Promise.resolve({ ok: false, code: "unavailable" });
+    const requestId = this.nextRequestId++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.grantWaiters.delete(requestId);
+        resolve({ ok: false, code: "unavailable" });
+      }, EXPORT_GRANT_TIMEOUT_MS);
+      this.grantWaiters.set(requestId, { resolve, timer });
+      try {
+        child.postMessage({ t: "register-export-grant", requestId, ...request });
+      } catch {
+        this.grantWaiters.delete(requestId);
+        clearTimeout(timer);
+        resolve({ ok: false, code: "unavailable" });
+      }
+    });
+  }
+
   setBackground(enabled: boolean): void {
     this.getHostlink()?.postMessage({ t: "set-background", enabled });
   }
@@ -87,6 +127,11 @@ export class HostBridge {
   }
 
   clearPending(): void {
+    for (const waiter of this.grantWaiters.values()) {
+      clearTimeout(waiter.timer);
+      waiter.resolve({ ok: false, code: "unavailable" });
+    }
+    this.grantWaiters.clear();
     for (const waiter of this.activeWorkWaiters.values()) {
       clearTimeout(waiter.timer);
       waiter.resolve({ activeSessions: 0, activeTeams: 0 });

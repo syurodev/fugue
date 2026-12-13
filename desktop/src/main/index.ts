@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, protocol, session, shell, utilityProcess } from "electron";
 import { resolveDataDir } from "../hostlink/socket";
+import { DB_EXPORT_CHOOSE_CHANNEL } from "../shared/databaseExport";
 import { FOLDER_PICKER_CHANNEL } from "../shared/folderPicker";
 import { KEY_FILE_PICKER_CHANNEL } from "../shared/keyFilePicker";
 import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL } from "../shared/localFiles";
@@ -17,6 +18,7 @@ import { buildMenuTemplate } from "./appMenu";
 import { APP_SCHEME, CONTENT_SECURITY_POLICY, mimeOf, resolveAppFile } from "./appProtocol";
 import { BackgroundController, isBackgroundEnabled, setBackgroundEnabled, tryAcquireBackgroundLock } from "./background";
 import { CloseGuard } from "./closeGuard";
+import { createDatabaseExportHandler } from "./databaseExport";
 import { createFolderPickerHandler } from "./folderPicker";
 import { hardenContents, hardenSession } from "./hardening";
 import { HostBridge } from "./hostBridge";
@@ -193,6 +195,30 @@ function wireIpc(): void {
     fileSize: async (filePath) => (await stat(filePath)).size,
     readFile: async (filePath) => new Uint8Array(await readFile(filePath)),
   });
+  // The save dialog of the database export (FUG-306): the dialog's path goes to the host's grant through the hostlink, never to the page.
+  ipcMain.handle(
+    DB_EXPORT_CHOOSE_CHANNEL,
+    createDatabaseExportHandler({
+      trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
+      chooseSavePath: async (windowId, defaultName, filter) => {
+        const win = BrowserWindow.fromId(windowId);
+        if (!win || win.isDestroyed()) return null;
+        // showOverwriteConfirmation makes the dialog itself ask before it returns an existing file, on Linux too.
+        const result = await dialog.showSaveDialog(win, {
+          defaultPath: defaultName,
+          filters: [{ name: filter.name, extensions: [filter.extension] }],
+          properties: ["showOverwriteConfirmation"],
+        });
+        return result.canceled || !result.filePath ? null : result.filePath;
+      },
+      fileExists: (target) =>
+        stat(target).then(
+          () => true,
+          () => false,
+        ),
+      registerGrant: (request) => hostBridge.registerExportGrant(request),
+    }),
+  );
   const localFiles = createLocalFileActionHandlers({
     trustedWindow: (event) => windowManager.resolveTrustedWindow(event),
     realpath: (target) => realpath(target),

@@ -142,6 +142,7 @@ const (
 	DatabaseExportExists        Code = "database.export_exists"
 	DatabaseExportInvalid       Code = "database.export_invalid"
 	DatabaseExportTooLarge      Code = "database.export_too_large"
+	DatabaseExportGrantInvalid  Code = "database.export_grant_invalid"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -246,6 +247,7 @@ func databaseRegistry() []Entry {
 		{DatabaseExportExists, true, "the export file exists and overwrite was not confirmed"},
 		{DatabaseExportInvalid, true, "an export needs exactly one read statement and, for SQL INSERT, a table name"},
 		{DatabaseExportTooLarge, true, "the export reached the 4 GiB file limit and was removed"},
+		{DatabaseExportGrantInvalid, true, "the export grant token is missing, unknown, already used, expired, or belongs to another session or connection"},
 	}
 }
 

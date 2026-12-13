@@ -104,6 +104,26 @@ func TestDatabaseServiceRequiresAppPrincipal(t *testing.T) {
 	}
 }
 
+// RegisterExportGrant is the one call that turns a path into a file the host
+// writes: the app-layer principal check alone must refuse every other client.
+func TestDatabaseServiceRefusesExportGrantsToNonAppPrincipals(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
+	hp := startAppStateHost(t, cheapVaultDataDir(t), clk)
+	closeAppStateHost(t, hp)
+	unlockCheapVault(t, hp)
+	svc, err := hp.rt.DatabaseService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []ClientKind{KindCLI, KindTUI, KindAppBackground} {
+		_, callErr := svc.RegisterExportGrant(t.Context(), string(kind), &DBExportGrantInput{SessionID: "s", WorkspaceID: "w", Owner: "conn-1", Path: "/tmp/fixture.csv"})
+		if errcode.CodeOf(callErr) != errcode.PermissionDenied {
+			t.Errorf("RegisterExportGrant as %s = %v, want permission_denied", kind, callErr)
+		}
+	}
+}
+
 // The SSH service asks the database service who tunnels through a
 // configuration, so deleting a used configuration is confirmed first.
 func TestDatabaseConnectionsAreUsersOfTheirSSHConfiguration(t *testing.T) {

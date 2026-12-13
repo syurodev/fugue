@@ -134,6 +134,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `database.export_exists` | The export file exists and overwrite was not confirmed. |
 | `database.export_invalid` | An export needs exactly one read statement and, for SQL INSERT, a table name. |
 | `database.export_too_large` | The export reached the 4 GiB file limit and was removed. |
+| `database.export_grant_invalid` | The export grant token is missing, unknown, already used, expired, or belongs to another session or connection. |
 | `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |
 | `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
 | `lang.timeout` | The language server did not answer within 5 seconds. |

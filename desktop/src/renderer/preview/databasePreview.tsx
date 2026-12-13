@@ -49,6 +49,7 @@ import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { connectionColorHex } from "../modules/database/model/databaseLabels";
 import { HostConnectionManager } from "../rpc/hostConnection";
 import { createUiFeed, type PreviewAgentRequest } from "./agentUiFeed";
+import { type ExportPreviewRecord, exportFakeHandlers, fakeDatabaseExportBridge } from "./databaseExportFake";
 
 const NOW = Date.UTC(2026, 12 - 1, 13, 9, 30);
 
@@ -78,6 +79,8 @@ export interface DatabasePreviewRecord {
   /** The start kinds the file dialog was opened with, and how often the host refused a held URL password. */
   readonly picks: string[];
   refusedPending: number;
+  /** The export (FUG-306): sessions the sheet opened and closed, and the requests the save dialog got. */
+  readonly exports: ExportPreviewRecord;
 }
 
 function hostError(code: Code, publicCode: string): ConnectError {
@@ -169,6 +172,7 @@ export function DatabasePreview() {
       catalogReads: [],
       picks: [],
       refusedPending: 0,
+      exports: { sessionsOpened: [], sessionsClosed: [], dialogs: [] },
     };
     // What the host holds for a pasted URL, by handle: it refuses the password for another host or port, a tunnel, or a weaker SSL mode.
     const pendings = new Map<string, { host: string; port: number; ssl: DbSslMode }>();
@@ -204,6 +208,7 @@ export function DatabasePreview() {
         },
       });
       service(DatabaseService, {
+        ...exportFakeHandlers(record.exports),
         listConnections: (req) =>
           create(ListConnectionsResponseSchema, {
             connections: connections.filter((c) => c.scopeKind === DbScopeKind.GLOBAL || c.workspaceId === req.workspaceId),
@@ -427,10 +432,11 @@ export function DatabasePreview() {
 
   // The file dialog of the real app: it answers with a fixed path and records where it was asked to start. A spec may install its own first.
   useEffect(() => {
-    const g = globalThis as unknown as { fugue?: { pickKeyFile?: (start?: string) => Promise<string | null> } };
+    const g = globalThis as unknown as { fugue?: { pickKeyFile?: (start?: string) => Promise<string | null>; databaseExport?: unknown } };
     if (g.fugue?.pickKeyFile) return;
     g.fugue = {
       ...g.fugue,
+      databaseExport: fakeDatabaseExportBridge((window as unknown as { __databasePreviewRecorded: DatabasePreviewRecord }).__databasePreviewRecorded.exports),
       pickKeyFile: async (start) => {
         (window as unknown as { __databasePreviewRecorded?: DatabasePreviewRecord }).__databasePreviewRecorded?.picks.push(start ?? "");
         return start === "home" ? "/home/dev/certs/server-ca.pem" : "/home/dev/.ssh/id_ed25519";

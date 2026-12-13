@@ -3,6 +3,7 @@
 // UI code builds its clients on.
 import type { Transport } from "@connectrpc/connect";
 import type { AgentUiBridge } from "../../shared/agentUi";
+import type { DatabaseExportBridge } from "../../shared/databaseExport";
 import type { FolderPickerBridge } from "../../shared/folderPicker";
 import type { KeyFilePickerBridge } from "../../shared/keyFilePicker";
 import type { LocalFilesBridge } from "../../shared/localFiles";
@@ -26,6 +27,8 @@ export interface FugueBridge
   readonly menuCommands?: MenuCommandsBridge;
   /** Which window handles an agent request (FUG-303). Absent in a browser preview. */
   readonly agentUi?: AgentUiBridge;
+  /** The save dialog of the database export and its one-time grant (FUG-306). Absent in a browser preview. */
+  readonly databaseExport?: DatabaseExportBridge;
 }
 
 declare global {

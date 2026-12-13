@@ -28,6 +28,7 @@ import { type ComposerActions, createComposerActions } from "./composerActions";
 import type { VendorSessionVM } from "./composerTypes";
 import { createDatabaseActions, type DbActions } from "./databaseActions";
 import { invalidateDatabase, withDatabaseInvalidation } from "./databaseCache";
+import { createDbExportActions, type DbExportActions } from "./databaseExportActions";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLangActions, type LangActions } from "./lang";
@@ -121,6 +122,8 @@ export interface HostData {
   readonly ssh: SshActions;
   /** Database connections and their catalog (fugue.database.v1): every write marks the reads stale. */
   readonly database: DbActions;
+  /** The database export (fugue.database.v1, FUG-306): the save dialog's grant, a session to read through, and ExportResult. */
+  readonly databaseExport: DbExportActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
   /** Workspace dialogs and settings: every successful write marks the workspace reads stale. */
@@ -319,6 +322,9 @@ export function createHostData({
     vault,
     ssh: withSshInvalidation(createSshActions(createClient(SshConfigService, transport)), queryClient),
     database: withDatabaseInvalidation(createDatabaseActions(createClient(DatabaseService, transport)), queryClient),
+    databaseExport: createDbExportActions(createClient(DatabaseService, transport), () =>
+      typeof window === "undefined" ? undefined : window.fugue?.databaseExport,
+    ),
     windowLayout,
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),

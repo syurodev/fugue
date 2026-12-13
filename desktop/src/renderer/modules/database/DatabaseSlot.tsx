@@ -11,6 +11,7 @@ import { type SlotProps, useSlotChrome } from "../../slot";
 import { DatabaseEditor } from "./DatabaseEditor";
 import { previewDbDraft } from "./dbPrefill";
 import { useEngines } from "./engines";
+import { ExportSheetHost } from "./export";
 import { type DbDraft, draftFromConnection, emptyDbDraft } from "./model/databaseModel";
 import type { SshPickerProps } from "./SshSslTab";
 import { type DatabaseSelection, databaseViewStore, useDatabaseView } from "./viewStore";
@@ -173,6 +174,7 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
           )}
         </div>
       </SlotContainer>
+      <ExportSheetHost />
       {asking ? (
         <Dialog
           open

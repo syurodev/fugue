@@ -1,5 +1,6 @@
 // The host data layer's public surface. Views import from here only.
 
+export { EXPORT_FORMAT_INFO, EXPORT_FORMATS, type ExportFormat } from "../../shared/databaseExport";
 export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl } from "../../shared/remoteImage";
 export type { AccountsActions } from "./accountsActions";
 export { type UseAccountsResult, useAccounts } from "./accountsHooks";
@@ -86,6 +87,8 @@ export {
 export * from "./composerTypes";
 export { isHighRiskConfirm, RELAYED_ALLOW_OPTION_ID, resolveCardConfirmAnswers, resolveConfirmActions } from "./confirmActions";
 export type { DbActions, SaveDbInput } from "./databaseActions";
+export type { DbExportActions, ExportDone, ExportFailureKind, ExportRun } from "./databaseExportActions";
+export { classifyExportCode, classifyExportError, ExportFailure } from "./databaseExportActions";
 export { useDbCall, useDbConnections, useDbDatabases, useDbSchemaChoices, useRetryCatalog } from "./databaseHooks";
 export * from "./databaseTypes";
 export { createFailureActions, type FailureActions, type RecoverTaskInput } from "./failureActions";

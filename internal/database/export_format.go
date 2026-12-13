@@ -30,12 +30,12 @@ type rowWriter interface {
 	footer() error
 }
 
-func newRowWriter(f ExportFormat, w io.Writer, engine Engine, table []string) (rowWriter, bool) {
+func newRowWriter(f ExportFormat, w io.Writer, engine Engine, table []string, omitHeader bool) (rowWriter, bool) {
 	switch f {
 	case FormatCSV:
-		return &csvWriter{w: csv.NewWriter(w)}, true
+		return &csvWriter{w: csv.NewWriter(w), omitHeader: omitHeader}, true
 	case FormatTSV:
-		return &tsvWriter{w: w, esc: strings.NewReplacer("\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r")}, true
+		return &tsvWriter{w: w, omitHeader: omitHeader, esc: strings.NewReplacer("\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r")}, true
 	case FormatJSON:
 		return &jsonWriter{w: w}, true
 	case FormatMarkdown:
@@ -123,9 +123,15 @@ func cellText(v *Value) string {
 	return v.Text
 }
 
-type csvWriter struct{ w *csv.Writer }
+type csvWriter struct {
+	w          *csv.Writer
+	omitHeader bool
+}
 
 func (c *csvWriter) header(cols []ResultColumn) error {
+	if c.omitHeader {
+		return nil
+	}
 	rec := make([]string, len(cols))
 	for i := range cols {
 		rec[i] = neutralize(KindText, cols[i].Name)
@@ -147,8 +153,9 @@ func (c *csvWriter) footer() error {
 }
 
 type tsvWriter struct {
-	w   io.Writer
-	esc *strings.Replacer
+	w          io.Writer
+	esc        *strings.Replacer
+	omitHeader bool
 }
 
 func (t *tsvWriter) line(cells []string) error {
@@ -157,6 +164,9 @@ func (t *tsvWriter) line(cells []string) error {
 }
 
 func (t *tsvWriter) header(cols []ResultColumn) error {
+	if t.omitHeader {
+		return nil
+	}
 	cells := make([]string, len(cols))
 	for i := range cols {
 		cells[i] = t.esc.Replace(neutralize(KindText, cols[i].Name))

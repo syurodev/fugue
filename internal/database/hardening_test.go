@@ -218,7 +218,7 @@ func TestMarkdownEscapesLinksAndImages(t *testing.T) {
 	sess := f.openSession(f.sessionConn("a").ID)
 	f.scripted(sqlSelectT, &fakeScript{cols: []ResultColumn{{Name: "[c]"}}, rows: [][]Value{{{Kind: KindText, Text: "![x](http://e/x.png) `code` [l](u)"}}}})
 	path := t.TempDir() + "/o.md"
-	if _, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: FormatMarkdown, Path: path}); err != nil {
+	if _, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelectT, Format: FormatMarkdown}); err != nil {
 		t.Fatal(err)
 	}
 	want := "| \\[c\\] |\n| --- |\n| \\!\\[x\\](http://e/x.png) \\`code\\` \\[l\\](u) |\n"

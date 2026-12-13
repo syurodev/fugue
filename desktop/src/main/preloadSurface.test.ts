@@ -19,3 +19,15 @@ describe("preload surface for agent requests (FUG-303)", () => {
     expect(source).not.toMatch(/exposeInMainWorld\([^)]*ipcRenderer/);
   });
 });
+
+describe("preload surface for the database export (FUG-306)", () => {
+  it("exposes `databaseExport` whose one call sends the fixed channel with the three fields of a request and checks the answer", () => {
+    expect(source).toMatch(
+      /const databaseExport: DatabaseExportBridge = \{\s*\/\/[^\n]*\n\s*chooseFile: async \(request: ExportChooseRequest\) =>\s*parseExportChooseResult\(/,
+    );
+    expect(source).toMatch(
+      /ipcRenderer\.invoke\(DB_EXPORT_CHOOSE_CHANNEL, \{ sessionId: request\.sessionId, workspaceId: request\.workspaceId, format: request\.format \}\)/,
+    );
+    expect(source).toMatch(/exposeInMainWorld\("fugue", \{[^}]*\bdatabaseExport,/s);
+  });
+});

@@ -2097,16 +2097,27 @@ type ExportResultRequest struct {
 	// connection and streams to the file.
 	Sql    string         `protobuf:"bytes,3,opt,name=sql,proto3" json:"sql,omitempty"`
 	Format DbExportFormat `protobuf:"varint,4,opt,name=format,proto3,enum=fugue.database.v1.DbExportFormat" json:"format,omitempty"`
-	// path is the file the save dialog of the main process chose: absolute and
-	// clean, in an existing directory. A directory, a device or a symlink
-	// pointing outside its directory is refused.
+	// path is refused. The file comes from a grant of the main process
+	// (grant_token), never from a path a request names.
+	//
+	// Deprecated: Marked as deprecated in fugue/database/v1/query.proto.
 	Path string `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
 	// overwrite confirms replacing a file that exists; without it the export is
 	// refused with database.export_exists.
 	Overwrite bool `protobuf:"varint,6,opt,name=overwrite,proto3" json:"overwrite,omitempty"`
 	// schema and table name the table of an SQL INSERT export.
-	Schema        string `protobuf:"bytes,7,opt,name=schema,proto3" json:"schema,omitempty"`
-	Table         string `protobuf:"bytes,8,opt,name=table,proto3" json:"table,omitempty"`
+	Schema string `protobuf:"bytes,7,opt,name=schema,proto3" json:"schema,omitempty"`
+	Table  string `protobuf:"bytes,8,opt,name=table,proto3" json:"table,omitempty"`
+	// grant_token is the one-time token RegisterExportGrant returned for the file
+	// the save dialog chose. The host resolves it to the path, so the request
+	// never carries one. It is spent by every call that passes the request
+	// checks, including one refused because the file exists, so a retry needs
+	// a new dialog. It opens only for the session and connection it was
+	// registered for.
+	GrantToken string `protobuf:"bytes,9,opt,name=grant_token,json=grantToken,proto3" json:"grant_token,omitempty"`
+	// omit_header leaves the header row out of a CSV or TSV file; any other
+	// format refuses it.
+	OmitHeader    bool `protobuf:"varint,10,opt,name=omit_header,json=omitHeader,proto3" json:"omit_header,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2169,6 +2180,7 @@ func (x *ExportResultRequest) GetFormat() DbExportFormat {
 	return DbExportFormat_DB_EXPORT_FORMAT_UNSPECIFIED
 }
 
+// Deprecated: Marked as deprecated in fugue/database/v1/query.proto.
 func (x *ExportResultRequest) GetPath() string {
 	if x != nil {
 		return x.Path
@@ -2197,6 +2209,158 @@ func (x *ExportResultRequest) GetTable() string {
 	return ""
 }
 
+func (x *ExportResultRequest) GetGrantToken() string {
+	if x != nil {
+		return x.GrantToken
+	}
+	return ""
+}
+
+func (x *ExportResultRequest) GetOmitHeader() bool {
+	if x != nil {
+		return x.OmitHeader
+	}
+	return false
+}
+
+// RegisterExportGrantRequest records the file the save dialog chose. Only the
+// desktop's main process sends it, through the hostlink's own call; the
+// renderer's allowlist does not include it.
+type RegisterExportGrantRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// path is the absolute, clean path from the save dialog.
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// overwrite_allowed says the main process saw a file at the path when the
+	// dialog returned, so the native dialog already asked the user about
+	// replacing it. ExportResult may replace a file only on a grant that has it.
+	OverwriteAllowed bool `protobuf:"varint,4,opt,name=overwrite_allowed,json=overwriteAllowed,proto3" json:"overwrite_allowed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RegisterExportGrantRequest) Reset() {
+	*x = RegisterExportGrantRequest{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterExportGrantRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterExportGrantRequest) ProtoMessage() {}
+
+func (x *RegisterExportGrantRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterExportGrantRequest.ProtoReflect.Descriptor instead.
+func (*RegisterExportGrantRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *RegisterExportGrantRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *RegisterExportGrantRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *RegisterExportGrantRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *RegisterExportGrantRequest) GetOverwriteAllowed() bool {
+	if x != nil {
+		return x.OverwriteAllowed
+	}
+	return false
+}
+
+type RegisterExportGrantResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// token is random and valid for one ExportResult on this connection.
+	Token     string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// exists says a regular file is already at the path, so the export needs
+	// overwrite.
+	Exists        bool `protobuf:"varint,3,opt,name=exists,proto3" json:"exists,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegisterExportGrantResponse) Reset() {
+	*x = RegisterExportGrantResponse{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterExportGrantResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterExportGrantResponse) ProtoMessage() {}
+
+func (x *RegisterExportGrantResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterExportGrantResponse.ProtoReflect.Descriptor instead.
+func (*RegisterExportGrantResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *RegisterExportGrantResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *RegisterExportGrantResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *RegisterExportGrantResponse) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
 type ExportResultResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Rows          int64                  `protobuf:"varint,1,opt,name=rows,proto3" json:"rows,omitempty"`
@@ -2207,7 +2371,7 @@ type ExportResultResponse struct {
 
 func (x *ExportResultResponse) Reset() {
 	*x = ExportResultResponse{}
-	mi := &file_fugue_database_v1_query_proto_msgTypes[30]
+	mi := &file_fugue_database_v1_query_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2219,7 +2383,7 @@ func (x *ExportResultResponse) String() string {
 func (*ExportResultResponse) ProtoMessage() {}
 
 func (x *ExportResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_database_v1_query_proto_msgTypes[30]
+	mi := &file_fugue_database_v1_query_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2232,7 +2396,7 @@ func (x *ExportResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportResultResponse.ProtoReflect.Descriptor instead.
 func (*ExportResultResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{30}
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ExportResultResponse) GetRows() int64 {
@@ -2392,17 +2556,33 @@ const file_fugue_database_v1_query_proto_rawDesc = "" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"0\n" +
 	"\x14ClearHistoryResponse\x12\x18\n" +
-	"\acleared\x18\x01 \x01(\x03R\acleared\"\x84\x02\n" +
+	"\acleared\x18\x01 \x01(\x03R\acleared\"\xca\x02\n" +
 	"\x13ExportResultRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x10\n" +
 	"\x03sql\x18\x03 \x01(\tR\x03sql\x129\n" +
-	"\x06format\x18\x04 \x01(\x0e2!.fugue.database.v1.DbExportFormatR\x06format\x12\x12\n" +
-	"\x04path\x18\x05 \x01(\tR\x04path\x12\x1c\n" +
+	"\x06format\x18\x04 \x01(\x0e2!.fugue.database.v1.DbExportFormatR\x06format\x12\x16\n" +
+	"\x04path\x18\x05 \x01(\tB\x02\x18\x01R\x04path\x12\x1c\n" +
 	"\toverwrite\x18\x06 \x01(\bR\toverwrite\x12\x16\n" +
 	"\x06schema\x18\a \x01(\tR\x06schema\x12\x14\n" +
-	"\x05table\x18\b \x01(\tR\x05table\"@\n" +
+	"\x05table\x18\b \x01(\tR\x05table\x12\x1f\n" +
+	"\vgrant_token\x18\t \x01(\tR\n" +
+	"grantToken\x12\x1f\n" +
+	"\vomit_header\x18\n" +
+	" \x01(\bR\n" +
+	"omitHeader\"\x9f\x01\n" +
+	"\x1aRegisterExportGrantRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12+\n" +
+	"\x11overwrite_allowed\x18\x04 \x01(\bR\x10overwriteAllowed\"\x86\x01\n" +
+	"\x1bRegisterExportGrantResponse\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x16\n" +
+	"\x06exists\x18\x03 \x01(\bR\x06exists\"@\n" +
 	"\x14ExportResultResponse\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\x03R\x04rows\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x03R\x05bytes*\xf2\x02\n" +
@@ -2455,44 +2635,46 @@ func file_fugue_database_v1_query_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_database_v1_query_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_fugue_database_v1_query_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_fugue_database_v1_query_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_fugue_database_v1_query_proto_goTypes = []any{
-	(DbValueKind)(0),                 // 0: fugue.database.v1.DbValueKind
-	(DbStatementKind)(0),             // 1: fugue.database.v1.DbStatementKind
-	(DbHistorySource)(0),             // 2: fugue.database.v1.DbHistorySource
-	(DbExportFormat)(0),              // 3: fugue.database.v1.DbExportFormat
-	(*DbValue)(nil),                  // 4: fugue.database.v1.DbValue
-	(*DbResultColumn)(nil),           // 5: fugue.database.v1.DbResultColumn
-	(*DbRow)(nil),                    // 6: fugue.database.v1.DbRow
-	(*DbStatementError)(nil),         // 7: fugue.database.v1.DbStatementError
-	(*DbResult)(nil),                 // 8: fugue.database.v1.DbResult
-	(*OpenSessionRequest)(nil),       // 9: fugue.database.v1.OpenSessionRequest
-	(*OpenSessionResponse)(nil),      // 10: fugue.database.v1.OpenSessionResponse
-	(*CloseSessionRequest)(nil),      // 11: fugue.database.v1.CloseSessionRequest
-	(*CloseSessionResponse)(nil),     // 12: fugue.database.v1.CloseSessionResponse
-	(*RunQueryRequest)(nil),          // 13: fugue.database.v1.RunQueryRequest
-	(*RunQueryResponse)(nil),         // 14: fugue.database.v1.RunQueryResponse
-	(*FetchPageRequest)(nil),         // 15: fugue.database.v1.FetchPageRequest
-	(*FetchPageResponse)(nil),        // 16: fugue.database.v1.FetchPageResponse
-	(*FetchCellRequest)(nil),         // 17: fugue.database.v1.FetchCellRequest
-	(*FetchCellResponse)(nil),        // 18: fugue.database.v1.FetchCellResponse
-	(*CancelQueryRequest)(nil),       // 19: fugue.database.v1.CancelQueryRequest
-	(*CancelQueryResponse)(nil),      // 20: fugue.database.v1.CancelQueryResponse
-	(*DbTransactionState)(nil),       // 21: fugue.database.v1.DbTransactionState
-	(*TransactionStateRequest)(nil),  // 22: fugue.database.v1.TransactionStateRequest
-	(*TransactionStateResponse)(nil), // 23: fugue.database.v1.TransactionStateResponse
-	(*CommitRequest)(nil),            // 24: fugue.database.v1.CommitRequest
-	(*CommitResponse)(nil),           // 25: fugue.database.v1.CommitResponse
-	(*RollbackRequest)(nil),          // 26: fugue.database.v1.RollbackRequest
-	(*RollbackResponse)(nil),         // 27: fugue.database.v1.RollbackResponse
-	(*DbHistoryEntry)(nil),           // 28: fugue.database.v1.DbHistoryEntry
-	(*ListHistoryRequest)(nil),       // 29: fugue.database.v1.ListHistoryRequest
-	(*ListHistoryResponse)(nil),      // 30: fugue.database.v1.ListHistoryResponse
-	(*ClearHistoryRequest)(nil),      // 31: fugue.database.v1.ClearHistoryRequest
-	(*ClearHistoryResponse)(nil),     // 32: fugue.database.v1.ClearHistoryResponse
-	(*ExportResultRequest)(nil),      // 33: fugue.database.v1.ExportResultRequest
-	(*ExportResultResponse)(nil),     // 34: fugue.database.v1.ExportResultResponse
-	(*timestamppb.Timestamp)(nil),    // 35: google.protobuf.Timestamp
+	(DbValueKind)(0),                    // 0: fugue.database.v1.DbValueKind
+	(DbStatementKind)(0),                // 1: fugue.database.v1.DbStatementKind
+	(DbHistorySource)(0),                // 2: fugue.database.v1.DbHistorySource
+	(DbExportFormat)(0),                 // 3: fugue.database.v1.DbExportFormat
+	(*DbValue)(nil),                     // 4: fugue.database.v1.DbValue
+	(*DbResultColumn)(nil),              // 5: fugue.database.v1.DbResultColumn
+	(*DbRow)(nil),                       // 6: fugue.database.v1.DbRow
+	(*DbStatementError)(nil),            // 7: fugue.database.v1.DbStatementError
+	(*DbResult)(nil),                    // 8: fugue.database.v1.DbResult
+	(*OpenSessionRequest)(nil),          // 9: fugue.database.v1.OpenSessionRequest
+	(*OpenSessionResponse)(nil),         // 10: fugue.database.v1.OpenSessionResponse
+	(*CloseSessionRequest)(nil),         // 11: fugue.database.v1.CloseSessionRequest
+	(*CloseSessionResponse)(nil),        // 12: fugue.database.v1.CloseSessionResponse
+	(*RunQueryRequest)(nil),             // 13: fugue.database.v1.RunQueryRequest
+	(*RunQueryResponse)(nil),            // 14: fugue.database.v1.RunQueryResponse
+	(*FetchPageRequest)(nil),            // 15: fugue.database.v1.FetchPageRequest
+	(*FetchPageResponse)(nil),           // 16: fugue.database.v1.FetchPageResponse
+	(*FetchCellRequest)(nil),            // 17: fugue.database.v1.FetchCellRequest
+	(*FetchCellResponse)(nil),           // 18: fugue.database.v1.FetchCellResponse
+	(*CancelQueryRequest)(nil),          // 19: fugue.database.v1.CancelQueryRequest
+	(*CancelQueryResponse)(nil),         // 20: fugue.database.v1.CancelQueryResponse
+	(*DbTransactionState)(nil),          // 21: fugue.database.v1.DbTransactionState
+	(*TransactionStateRequest)(nil),     // 22: fugue.database.v1.TransactionStateRequest
+	(*TransactionStateResponse)(nil),    // 23: fugue.database.v1.TransactionStateResponse
+	(*CommitRequest)(nil),               // 24: fugue.database.v1.CommitRequest
+	(*CommitResponse)(nil),              // 25: fugue.database.v1.CommitResponse
+	(*RollbackRequest)(nil),             // 26: fugue.database.v1.RollbackRequest
+	(*RollbackResponse)(nil),            // 27: fugue.database.v1.RollbackResponse
+	(*DbHistoryEntry)(nil),              // 28: fugue.database.v1.DbHistoryEntry
+	(*ListHistoryRequest)(nil),          // 29: fugue.database.v1.ListHistoryRequest
+	(*ListHistoryResponse)(nil),         // 30: fugue.database.v1.ListHistoryResponse
+	(*ClearHistoryRequest)(nil),         // 31: fugue.database.v1.ClearHistoryRequest
+	(*ClearHistoryResponse)(nil),        // 32: fugue.database.v1.ClearHistoryResponse
+	(*ExportResultRequest)(nil),         // 33: fugue.database.v1.ExportResultRequest
+	(*RegisterExportGrantRequest)(nil),  // 34: fugue.database.v1.RegisterExportGrantRequest
+	(*RegisterExportGrantResponse)(nil), // 35: fugue.database.v1.RegisterExportGrantResponse
+	(*ExportResultResponse)(nil),        // 36: fugue.database.v1.ExportResultResponse
+	(*timestamppb.Timestamp)(nil),       // 37: google.protobuf.Timestamp
 }
 var file_fugue_database_v1_query_proto_depIdxs = []int32{
 	0,  // 0: fugue.database.v1.DbValue.kind:type_name -> fugue.database.v1.DbValueKind
@@ -2507,15 +2689,16 @@ var file_fugue_database_v1_query_proto_depIdxs = []int32{
 	21, // 9: fugue.database.v1.TransactionStateResponse.state:type_name -> fugue.database.v1.DbTransactionState
 	21, // 10: fugue.database.v1.CommitResponse.state:type_name -> fugue.database.v1.DbTransactionState
 	21, // 11: fugue.database.v1.RollbackResponse.state:type_name -> fugue.database.v1.DbTransactionState
-	35, // 12: fugue.database.v1.DbHistoryEntry.started_at:type_name -> google.protobuf.Timestamp
+	37, // 12: fugue.database.v1.DbHistoryEntry.started_at:type_name -> google.protobuf.Timestamp
 	2,  // 13: fugue.database.v1.DbHistoryEntry.source:type_name -> fugue.database.v1.DbHistorySource
 	28, // 14: fugue.database.v1.ListHistoryResponse.entries:type_name -> fugue.database.v1.DbHistoryEntry
 	3,  // 15: fugue.database.v1.ExportResultRequest.format:type_name -> fugue.database.v1.DbExportFormat
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	37, // 16: fugue.database.v1.RegisterExportGrantResponse.expires_at:type_name -> google.protobuf.Timestamp
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_fugue_database_v1_query_proto_init() }
@@ -2530,7 +2713,7 @@ func file_fugue_database_v1_query_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_database_v1_query_proto_rawDesc), len(file_fugue_database_v1_query_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

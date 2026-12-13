@@ -13,8 +13,17 @@ func exportRows(vals ...[]Value) *fakeScript {
 	return &fakeScript{cols: []ResultColumn{{Name: "id"}, {Name: colNote}}, rows: vals}
 }
 
-func (f *fixture) export(sessID string, in *ExportInput) (ExportOutput, error) {
-	in.SessionID, in.WorkspaceID = sessID, testWS
+const testOwner = "conn-1"
+
+// exportTo registers a grant for path the way the main process does and spends
+// it in an export on the same connection.
+func (f *fixture) exportTo(sessID, path string, in *ExportInput) (ExportOutput, error) {
+	f.t.Helper()
+	g, err := f.svc.RegisterExportGrant(f.t.Context(), &ExportGrantInput{SessionID: sessID, WorkspaceID: testWS, Owner: testOwner, Path: path, OverwriteAllowed: in.Overwrite})
+	if err != nil {
+		return ExportOutput{}, err
+	}
+	in.SessionID, in.WorkspaceID, in.GrantToken, in.Owner = sessID, testWS, g.Token, testOwner
 	return f.svc.ExportResult(f.t.Context(), in)
 }
 
@@ -44,7 +53,7 @@ func TestDBE09CSVFormulaInjection(t *testing.T) {
 	}})
 	dir := t.TempDir()
 	csvPath := filepath.Join(dir, "out.csv")
-	out, err := f.export(sess.ID, &ExportInput{SQL: "SELECT evil", Format: FormatCSV, Path: csvPath})
+	out, err := f.exportTo(sess.ID, csvPath, &ExportInput{SQL: "SELECT evil", Format: FormatCSV})
 	if err != nil || out.Rows != 6 {
 		t.Fatalf("export = %+v, %v", out, err)
 	}
@@ -59,7 +68,7 @@ func TestDBE09CSVFormulaInjection(t *testing.T) {
 		t.Fatalf("csv:\n%q\nwant\n%q", got, want)
 	}
 	tsvPath := filepath.Join(dir, "out.tsv")
-	if _, err := f.export(sess.ID, &ExportInput{SQL: "SELECT evil", Format: FormatTSV, Path: tsvPath}); err != nil {
+	if _, err := f.exportTo(sess.ID, tsvPath, &ExportInput{SQL: "SELECT evil", Format: FormatTSV}); err != nil {
 		t.Fatal(err)
 	}
 	wantTSV := "'=HYPERLINK(1)\tnote\n-5\t'=1+1\n-1.50\t'+cmd|' /C calc'!A0\n'-Infinity\t'@SUM(A1)\n'-5\t'\\tx\n'\\rx\ta,\"b\"\\nc\n\tplain\n"
@@ -92,7 +101,7 @@ func TestExportFormats(t *testing.T) {
 	}
 	for _, tc := range cases {
 		path := filepath.Join(dir, string(tc.format)+".out")
-		out, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: tc.format, Path: path, Schema: schemaPublic, Table: `t"x`})
+		out, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelectT, Format: tc.format, Schema: schemaPublic, Table: `t"x`})
 		if err != nil || out.Rows != 3 || out.Bytes != int64(len(tc.want)) {
 			t.Fatalf("%s: %+v, %v", tc.format, out, err)
 		}
@@ -103,7 +112,7 @@ func TestExportFormats(t *testing.T) {
 	// An empty result is still a valid JSON file.
 	f.scripted("SELECT none", &fakeScript{cols: []ResultColumn{{Name: "a"}}})
 	empty := filepath.Join(dir, "empty.json")
-	if _, err := f.export(sess.ID, &ExportInput{SQL: "SELECT none", Format: FormatJSON, Path: empty}); err != nil || readFile(t, empty) != "[]\n" {
+	if _, err := f.exportTo(sess.ID, empty, &ExportInput{SQL: "SELECT none", Format: FormatJSON}); err != nil || readFile(t, empty) != "[]\n" {
 		t.Fatalf("empty json = %q, %v", readFile(t, empty), err)
 	}
 }
@@ -171,7 +180,7 @@ func TestDBE25ExportPathConfinement(t *testing.T) {
 		"a device":                 "/dev/null",
 	}
 	for name, path := range refused {
-		_, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Path: path, Overwrite: true})
+		_, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Overwrite: true})
 		if errcode.CodeOf(err) != errcode.DatabaseExportPathInvalid {
 			t.Errorf("%s: %v, want export_path_invalid", name, err)
 		}
@@ -180,7 +189,7 @@ func TestDBE25ExportPathConfinement(t *testing.T) {
 		t.Fatalf("the file behind a symlink was written: %q", got)
 	}
 	// A symlink that stays inside the directory is replaced, not followed.
-	if _, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Path: filepath.Join(dir, "inside.csv"), Overwrite: true}); err != nil {
+	if _, err := f.exportTo(sess.ID, filepath.Join(dir, "inside.csv"), &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Overwrite: true}); err != nil {
 		t.Fatalf("an inside symlink: %v", err)
 	}
 	if readFile(t, inner) != "inner" {
@@ -208,7 +217,7 @@ func TestExportDoesNotOverwriteWithoutConfirmation(t *testing.T) {
 	if err := os.WriteFile(path, []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Path: path})
+	_, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelectT, Format: FormatCSV})
 	wantCode(t, err, errcode.DatabaseExportExists)
 	if readFile(t, path) != "mine" {
 		t.Fatal("the file was replaced without confirmation")
@@ -216,7 +225,7 @@ func TestExportDoesNotOverwriteWithoutConfirmation(t *testing.T) {
 	if len(f.driver.conn(0).executed()) != 0 {
 		t.Fatal("the statement ran although the export was refused")
 	}
-	if _, overErr := f.export(sess.ID, &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Path: path, Overwrite: true}); overErr != nil {
+	if _, overErr := f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelectT, Format: FormatCSV, Overwrite: true}); overErr != nil {
 		t.Fatal(overErr)
 	}
 	if got := readFile(t, path); got != "id,note\n1,x\n" {
@@ -240,14 +249,14 @@ func TestExportRefusesWhatIsNotOneReadStatement(t *testing.T) {
 	sess := f.openSession(f.sessionConn("a").ID)
 	path := filepath.Join(t.TempDir(), "o.csv")
 	for _, sql := range []string{"DELETE FROM t", sqlTwo, "SELECT * INTO x FROM t", "", "CALL p()"} {
-		_, err := f.export(sess.ID, &ExportInput{SQL: sql, Format: FormatCSV, Path: path})
+		_, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sql, Format: FormatCSV})
 		wantCode(t, err, errcode.DatabaseExportInvalid)
 	}
-	_, err := f.export(sess.ID, &ExportInput{SQL: sqlSelect1, Format: FormatSQL, Path: path})
+	_, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelect1, Format: FormatSQL})
 	wantCode(t, err, errcode.DatabaseExportInvalid)
-	_, err = f.export(sess.ID, &ExportInput{SQL: sqlSelect1, Format: "xml", Path: path})
+	_, err = f.exportTo(sess.ID, path, &ExportInput{SQL: sqlSelect1, Format: "xml"})
 	wantCode(t, err, errcode.DatabaseExportInvalid)
-	_, err = f.export(sess.ID, &ExportInput{SQL: strings.Repeat("a", MaxSQLBytes+1), Format: FormatCSV, Path: path})
+	_, err = f.exportTo(sess.ID, path, &ExportInput{SQL: strings.Repeat("a", MaxSQLBytes+1), Format: FormatCSV})
 	wantCode(t, err, errcode.DatabaseSQLTooLarge)
 	if len(f.driver.conn(0).executed()) != 0 {
 		t.Fatalf("refused exports ran %v", f.driver.conn(0).executed())
@@ -265,11 +274,11 @@ func TestFailedExportLeavesNoFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "o.csv")
 	f.scripted("SELECT bad", &fakeScript{err: newQueryError(errcode.DatabaseQueryFailed, "42P01", "no table", 0, &Spec{})})
-	_, err := f.export(sess.ID, &ExportInput{SQL: "SELECT bad", Format: FormatCSV, Path: path})
+	_, err := f.exportTo(sess.ID, path, &ExportInput{SQL: "SELECT bad", Format: FormatCSV})
 	wantCode(t, err, errcode.DatabaseQueryFailed)
 	cut := Value{Kind: KindText, Text: "x", Truncated: true}
 	f.scripted("SELECT cut", exportRows([]Value{{Kind: KindInt, Int: 1}, cut}))
-	_, err = f.export(sess.ID, &ExportInput{SQL: "SELECT cut", Format: FormatCSV, Path: path})
+	_, err = f.exportTo(sess.ID, path, &ExportInput{SQL: "SELECT cut", Format: FormatCSV})
 	wantCode(t, err, errcode.DatabaseExportTooLarge)
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 0 {
@@ -288,7 +297,7 @@ func TestExportPassesFiftyThousandRows(t *testing.T) {
 	}
 	f.scripted("SELECT many", exportRows(rows...))
 	path := filepath.Join(t.TempDir(), "many.csv")
-	out, err := f.export(sess.ID, &ExportInput{SQL: "SELECT many", Format: FormatCSV, Path: path})
+	out, err := f.exportTo(sess.ID, path, &ExportInput{SQL: "SELECT many", Format: FormatCSV})
 	if err != nil || out.Rows != 60000 {
 		t.Fatalf("export = %+v, %v", out, err)
 	}

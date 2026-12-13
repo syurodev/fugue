@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/syurodev/fugue/internal/app"
+	"github.com/syurodev/fugue/internal/platform/errcode"
 	databasev1 "github.com/syurodev/fugue/pkg/pb/fugue/database/v1"
 )
 
@@ -124,14 +125,56 @@ func (h *databaseHandler) ClearHistory(ctx context.Context, req *connect.Request
 	}, wrapCleared)
 }
 
+// connectionOwner names the host connection of the call. An export grant is
+// bound to it: the hostlink's connection registers and spends the grant, so
+// another process that dials the socket cannot.
+func connectionOwner(ctx context.Context) (string, error) {
+	st, err := connectionState(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read the connection: %w", err)
+	}
+	return st.id, nil
+}
+
+func (h *databaseHandler) RegisterExportGrant(ctx context.Context, req *connect.Request[databasev1.RegisterExportGrantRequest]) (*connect.Response[databasev1.RegisterExportGrantResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBExportGrant, error) {
+		owner, err := connectionOwner(ctx)
+		if err != nil {
+			return app.DBExportGrant{}, err
+		}
+		return svc.RegisterExportGrant(ctx, principal, &app.DBExportGrantInput{
+			SessionID: req.Msg.GetSessionId(), WorkspaceID: req.Msg.GetWorkspaceId(), Path: req.Msg.GetPath(), Owner: owner, OverwriteAllowed: req.Msg.GetOverwriteAllowed(),
+		})
+	}, func(g app.DBExportGrant) *databasev1.RegisterExportGrantResponse {
+		return &databasev1.RegisterExportGrantResponse{Token: g.Token, ExpiresAt: timestamppb.New(g.Expires), Exists: g.Exists}
+	})
+}
+
 func (h *databaseHandler) ExportResult(ctx context.Context, req *connect.Request[databasev1.ExportResultRequest]) (*connect.Response[databasev1.ExportResultResponse], error) {
 	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBExportOutput, error) {
+		// The raw path field only survives for wire compatibility: a request that
+		// names a path is refused, whatever else it carries.
+		if rawPath(req.Msg) != "" {
+			return app.DBExportOutput{}, errcode.New(errcode.InvalidArgument, "an export names its file through a grant, not a path")
+		}
+		owner, err := connectionOwner(ctx)
+		if err != nil {
+			return app.DBExportOutput{}, err
+		}
 		return svc.ExportResult(ctx, principal, &app.DBExportInput{
 			SessionID: req.Msg.GetSessionId(), WorkspaceID: req.Msg.GetWorkspaceId(), SQL: req.Msg.GetSql(),
-			Format: exportFormat(req.Msg.GetFormat()), Path: req.Msg.GetPath(), Overwrite: req.Msg.GetOverwrite(),
+			Format: exportFormat(req.Msg.GetFormat()), GrantToken: req.Msg.GetGrantToken(), Owner: owner,
+			Overwrite: req.Msg.GetOverwrite(), OmitHeader: req.Msg.GetOmitHeader(),
 			Schema: req.Msg.GetSchema(), Table: req.Msg.GetTable(),
 		})
 	}, func(o app.DBExportOutput) *databasev1.ExportResultResponse {
 		return &databasev1.ExportResultResponse{Rows: o.Rows, Bytes: o.Bytes}
 	})
+}
+
+// rawPath reads the deprecated path field by reflection, so the one place that
+// refuses it does not call its generated getter.
+func rawPath(msg *databasev1.ExportResultRequest) string {
+	m := msg.ProtoReflect()
+	return m.Get(m.Descriptor().Fields().ByName("path")).String()
 }

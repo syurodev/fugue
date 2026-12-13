@@ -11,6 +11,7 @@ import { type Code, ConnectError, type ServiceImpl } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
+import { DatabaseService } from "../gen/fugue/database/v1/database_pb";
 import { ErrorDetailSchema } from "../gen/fugue/host/v1/error_detail_pb";
 import type { SubscribeRequest, SubscribeResponse } from "../gen/fugue/host/v1/event_pb";
 import type { ClientKind, HelloRequest, HelloResponse } from "../gen/fugue/host/v1/hello_pb";
@@ -66,6 +67,8 @@ export interface FakeHostOptions {
   memory?: Partial<ServiceImpl<typeof MemoryService>>;
   /** Registers SshConfigService with these handlers (unset methods are unimplemented). */
   ssh?: Partial<ServiceImpl<typeof SshConfigService>>;
+  /** Registers DatabaseService with these handlers (unset methods are unimplemented). */
+  database?: Partial<ServiceImpl<typeof DatabaseService>>;
   /** Registers UiActionsService with these handlers (unset methods are unimplemented). */
   uiactions?: Partial<ServiceImpl<typeof UiActionsService>>;
 }
@@ -146,6 +149,7 @@ export class FakeHost {
           if (options.teams !== undefined || options.tasks) {
             router.service(TaskService, { ...(options.teams !== undefined ? taskImpl : {}), ...options.tasks });
           }
+          if (options.database) router.service(DatabaseService, options.database);
           if (options.interaction) router.service(InteractionService, options.interaction);
           if (options.transcript) router.service(TranscriptService, options.transcript);
           if (options.secrets) router.service(SecretService, options.secrets);
