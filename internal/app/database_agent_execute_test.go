@@ -32,7 +32,7 @@ func TestFug296ExecuteAsksWithTheWholeStatementAndRunsOnceAllowed(t *testing.T) 
 	if !ok {
 		return
 	}
-	c := f.save(t, "stg-db", dbLabelStg, database.Scope{Kind: database.ScopeGlobal})
+	c := f.save(t, "stg-db", dbLabelDev, database.Scope{Kind: database.ScopeGlobal})
 	defer f.dropTables()
 	tbl := f.table(t, c.ID, "exec", "id int, note text", "1, 'old'", "2, 'old'")
 	update := "UPDATE " + tbl + " SET note = 'new' WHERE note = 'old' /* \u202e */"
@@ -56,7 +56,7 @@ func TestFug296ExecuteDeniedDoesNotRun(t *testing.T) {
 	if !ok {
 		return
 	}
-	c := f.save(t, "denied-db", dbLabelStg, database.Scope{Kind: database.ScopeGlobal})
+	c := f.save(t, "denied-db", dbLabelDev, database.Scope{Kind: database.ScopeGlobal})
 	defer f.dropTables()
 	tbl := f.table(t, c.ID, "denied", "id int", "1", "2")
 	deny := f.startExecute(t, jsonArgs(t, "connection", c.ID, "sql", "DELETE FROM "+tbl))
@@ -72,7 +72,7 @@ func TestFug296ExecuteDeniedDoesNotRun(t *testing.T) {
 // assertWriteCard checks what the user is shown for the write of the test above.
 func assertWriteCard(t *testing.T, view *PendingInteractionView, tbl string) {
 	t.Helper()
-	for _, want := range []string{"stg-db", "[stg, postgres]", "Kind: write", "estimated rows: about", "Session: claude #db-a", "UPDATE " + tbl, `\u{202E}`} {
+	for _, want := range []string{"stg-db", "[dev, postgres]", "Kind: write", "estimated rows: about", "Session: claude #db-a", "UPDATE " + tbl, `\u{202E}`} {
 		if !strings.Contains(view.Summary, want) {
 			t.Errorf("the card lacks %q:\n%s", want, view.Summary)
 		}
@@ -80,7 +80,7 @@ func assertWriteCard(t *testing.T, view *PendingInteractionView, tbl string) {
 	if strings.Contains(view.Summary, "\u202e") {
 		t.Error("a bidi control reached the card as it is")
 	}
-	if view.Kind != string(interaction.KindConfirm) || view.Risk != "write" || view.EnvTag != dbLabelStg || view.Tool != dbExecuteToolName {
+	if view.Kind != string(interaction.KindConfirm) || view.Risk != "write" || view.EnvTag != dbLabelDev || view.Tool != dbExecuteToolName {
 		t.Fatalf("card = %+v", view)
 	}
 	if slices.Contains(view.OfferedOutcomes, OutcomeAllowedSession) || !slices.Contains(view.OfferedOutcomes, OutcomeAllowedOnce) {

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -8,13 +9,20 @@ import (
 	"github.com/syurodev/fugue/internal/secrets"
 )
 
+// credentialHashes are the shapes of stored account credentials: MySQL's
+// *<40 hex> and IDENTIFIED BY PASSWORD '...', PostgreSQL's md5 and SCRAM verifiers.
+var credentialHashes = regexp.MustCompile(`(?i)\*[0-9a-f]{40}\b|\bmd5[0-9a-f]{32}\b|SCRAM-SHA-256\$[^\s'"]+|IDENTIFIED\s+(?:WITH\s+\w+\s+)?(?:BY|AS|VIA|USING)\s+(?:PASSWORD\s+)?'[^']*'`)
+
 // maskText hides the secrets in text that goes to an agent (layer 6): the
 // shapes the secret scanner knows (AWS keys, JWTs, tokens, key=value
-// assignments) and the values the host knows are secret.
+// assignments), stored credential hashes, and the values the host knows are
+// secret. It works on one text at a time: a value cut up or recoded by the SQL
+// (substr, reverse, base64) is no longer the shape it looks for.
 func (s *Service) maskText(text string) string {
 	if text == "" {
 		return text
 	}
+	text = credentialHashes.ReplaceAllString(text, "[secret:credential-hash]")
 	text = secrets.Mask(text, secrets.Find(text))
 	if s.agentMask != nil {
 		text = s.agentMask(text)
@@ -27,37 +35,65 @@ func redactedColumn(name string) string {
 	return "«redacted:" + displayName(name) + "»"
 }
 
-// sensitiveMask says which result columns hold a column the user marked
-// sensitive. A column the server traced to its table (PostgreSQL) is matched by
-// schema.table.column. MySQL traces nothing, and a computed value (lower(secret),
-// secret || ”, an alias) is not traced on either engine, so such a column is
-// masked when its own name matches a pattern's column, or when the statement
-// names a sensitive column anywhere: over-masking is the safe side.
+// sensitiveMask says which result columns must not show their values.
+//   - A column the server traced to its table (PostgreSQL) is masked when
+//     schema.table.column matches a pattern.
+//   - An untraced column (MySQL traces none; a computed value, a whole row, a cast
+//     or an alias is untraced on both) is masked when its own name matches a
+//     pattern's column, or the statement names a sensitive column anywhere.
+//   - When the statement names a table that has a sensitive column, untraced
+//     columns can still carry its rows (row_to_json(t), t::text, a column list on
+//     TABLE t): on MySQL all are masked, on PostgreSQL those that are not plainly
+//     numeric, boolean or temporal.
+//
+// Over-masking is the safe side. It hides values; it does not stop inference
+// (a WHERE or a row count on a sensitive column still answers yes or no).
 func sensitiveMask(c *Connection, cols []ResultColumn, sql string) []bool {
 	mask := make([]bool, len(cols))
 	targets := sensitiveColumnPatterns(c.SensitiveColumns)
 	if len(targets) == 0 {
 		return mask
 	}
-	mentioned := false
-	for _, name := range classify.Names(sql, kindDialect(c.Engine)) {
-		if matchesAny(targets, name) {
-			mentioned = true
-			break
-		}
-	}
+	touches, mentions := sensitiveReach(c.SensitiveColumns, classify.Names(sql, kindDialect(c.Engine)))
 	fold := c.Engine == EngineMySQL
 	for i := range cols {
 		col := &cols[i]
-		if col.SourceColumn != "" && columnSensitive(c.SensitiveColumns, fold, col.SourceSchema, col.SourceTable, col.SourceColumn) {
+		switch {
+		case col.SourceColumn != "":
+			mask[i] = columnSensitive(c.SensitiveColumns, fold, col.SourceSchema, col.SourceTable, col.SourceColumn)
+		case mentions || matchesAny(targets, col.Name):
 			mask[i] = true
-			continue
-		}
-		if col.SourceColumn == "" && (mentioned || matchesAny(targets, col.Name)) {
-			mask[i] = true
+		case touches:
+			mask[i] = c.Engine == EngineMySQL || !plainType(col.TypeName)
 		}
 	}
 	return mask
+}
+
+// sensitiveReach says whether the names of a statement include a table that has a
+// sensitive column (touches) or a sensitive column itself (mentions). A pattern
+// that names every table counts as touched by every statement.
+func sensitiveReach(patterns, names []string) (touches, mentions bool) {
+	for _, p := range patterns {
+		seg := strings.Split(p, ".")
+		if len(seg) != 3 {
+			continue
+		}
+		for _, name := range names {
+			touches = touches || segmentMatch(seg[1], name, true)
+			mentions = mentions || segmentMatch(seg[2], name, true)
+		}
+	}
+	return touches, mentions
+}
+
+// plainType says a PostgreSQL result type cannot carry a row or a text of one.
+func plainType(name string) bool {
+	switch name {
+	case "bool", "int2", "int4", "int8", "float4", "float8", "numeric", "oid", "date", "time", "timetz", "timestamp", "timestamptz", "interval":
+		return true
+	}
+	return false
 }
 
 // sensitiveColumnPatterns are the column segments of the three-part patterns.

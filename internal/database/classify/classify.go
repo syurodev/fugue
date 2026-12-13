@@ -35,6 +35,7 @@ const (
 	kwReplace = "REPLACE"
 	kwAlter   = "ALTER"
 	kwCopy    = "COPY"
+	kwShow    = "SHOW"
 )
 
 // Warning is a non-blocking remark about a statement.
@@ -139,7 +140,7 @@ func (s *Statement) Mutating() bool {
 
 func isReadVerb(v string) bool {
 	switch v {
-	case kwValues, kwTable, "SHOW", "DESCRIBE", "DESC":
+	case kwValues, kwTable, kwShow, "DESCRIBE", "DESC":
 		return true
 	}
 	return false
@@ -249,6 +250,8 @@ func kindOf(verb string, toks []token, d Dialect) Kind {
 		return withKind(toks)
 	case verb == "EXPLAIN":
 		return explainKind(toks, d)
+	case verb == "DESCRIBE" || verb == "DESC":
+		return describeKind(toks, d)
 	case isReadVerb(verb):
 		return Read
 	case isWriteVerb(verb):
@@ -316,6 +319,19 @@ func explainKind(toks []token, d Dialect) Kind {
 		return Read // EXPLAIN <table> describes it
 	}
 	return Unknown
+}
+
+// describeKind: MySQL's DESC and DESCRIBE are EXPLAIN. With a statement, ANALYZE or
+// FORMAT after them they plan or run it, so what follows decides, as it does for
+// EXPLAIN, and a plan is never a plain read. DESC <table> describes the table.
+func describeKind(toks []token, d Dialect) Kind {
+	if len(toks) > 1 && toks[1].kind == tokWord && (isExplainable(toks[1].text) || toks[1].text == "ANALYZE" || toks[1].text == "ANALYSE" || toks[1].text == "FORMAT") {
+		if k := explainKind(toks, d); k != Read {
+			return k
+		}
+		return Unknown
+	}
+	return explainKind(toks, d)
 }
 
 func skipGroup(toks []token, i int) int {

@@ -19,7 +19,7 @@ func TestFug296ReadRunsInAReadOnlyTransactionAndRollsBack(t *testing.T) {
 	if err != nil || res.Err != nil {
 		t.Fatalf("AgentQuery = %+v, %v", res, err)
 	}
-	want := []string{"BEGIN READ ONLY", "SET LOCAL statement_timeout = 30000", selectOne, "ROLLBACK"}
+	want := []string{sqlBeginRO, sqlSetLocal, pgRolePrivilegeSQL, selectOne, sqlRollback}
 	if diff := cmp.Diff([][]string{want}, a.seen()); diff != "" {
 		t.Fatalf("statements (-want +got):\n%s", diff)
 	}
@@ -56,7 +56,7 @@ func TestFug296EveryCallHasAFreshConnectionAndNoStateCarriesOver(t *testing.T) {
 		default:
 			t.Fatalf("agent connection %d stayed open", i)
 		}
-		if diff := cmp.Diff([]string{"BEGIN READ ONLY", "SET LOCAL statement_timeout = 30000", selectOne, "ROLLBACK"}, a.driver.conn(i).executed()); diff != "" {
+		if diff := cmp.Diff([]string{sqlBeginRO, sqlSetLocal, pgRolePrivilegeSQL, selectOne, sqlRollback}, a.driver.conn(i).executed()); diff != "" {
 			t.Fatalf("connection %d (-want +got):\n%s", i, diff)
 		}
 	}
@@ -246,7 +246,10 @@ func TestFug296RedactionOfUntracedSensitiveColumns(t *testing.T) {
 
 func TestFug296ErrorTextIsRedacted(t *testing.T) {
 	t.Parallel()
-	a := newSensitiveFixture(t)
+	a := newAgentFixture(t)
+	a.driver.script = func(f *fakeConn) {
+		f.script("SELECT err", &fakeScript{err: newQueryError(errcode.DatabaseQueryFailed, "22P02", "bad input near "+fakeAWSKey(), 0, &Spec{})})
+	}
 	res, err := a.query("SELECT err")
 	if err != nil || res.Err == nil || strings.Contains(res.Err.Message, fakeAWSKey()) || !strings.Contains(res.Err.Message, "[secret:aws-access-key]") {
 		t.Fatalf("error text = %+v, %v", res.Err, err)

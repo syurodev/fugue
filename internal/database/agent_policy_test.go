@@ -64,8 +64,8 @@ func TestFug296KindAllowlist(t *testing.T) {
 		{"with select", EnginePostgres, "WITH x AS (SELECT 1) SELECT * FROM x"},
 		{"table", EnginePostgres, "TABLE t"},
 		{"values", EnginePostgres, "VALUES (1), (2)"},
-		{"show", EnginePostgres, "SHOW search_path"},
-		{"mysql show", EngineMySQL, "SHOW TABLES"},
+		{"show", EnginePostgres, sqlShowPath},
+		{"mysql show", EngineMySQL, sqlShowTables},
 		{"mysql describe", EngineMySQL, "DESCRIBE t"},
 		{"mysql desc", EngineMySQL, "DESC t"},
 	}
@@ -78,7 +78,7 @@ func TestFug296KindAllowlist(t *testing.T) {
 		{"insert", EnginePostgres, sqlInsertT},
 		{caseUpdate, EngineMySQL, "UPDATE t SET a = 1"},
 		{"delete", EnginePostgres, sqlDeleteT},
-		{"ddl", EnginePostgres, "DROP TABLE t"},
+		{caseDDL, EnginePostgres, "DROP TABLE t"},
 		{"cte with delete", EnginePostgres, "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d"},
 		{"cte with insert nested", EnginePostgres, "WITH a AS (WITH b AS (INSERT INTO t VALUES (1) RETURNING 1) SELECT * FROM b) SELECT * FROM a"},
 		{"cte with update mysql", EngineMySQL, "WITH x AS (SELECT 1) UPDATE t SET a = 1"},
@@ -212,7 +212,7 @@ func TestFug296ExplainRefusals(t *testing.T) {
 		{"explain of an update", EngineMySQL, "UPDATE t SET a = 1"},
 		{"explain of explain", EnginePostgres, "EXPLAIN SELECT 1"},
 		{"parenthesized select", EnginePostgres, "(SELECT 1)"},
-		{"show", EngineMySQL, "SHOW TABLES"},
+		{"show", EngineMySQL, sqlShowTables},
 		{"two statements", EnginePostgres, "SELECT 1; DELETE FROM t"},
 		{"denied function", EnginePostgres, "SELECT pg_sleep(100)"},
 	} {
@@ -240,7 +240,7 @@ func TestFug296ExecuteKinds(t *testing.T) {
 	for _, c := range []policyCase{
 		{"insert", EnginePostgres, sqlInsertT},
 		{caseUpdate, EngineMySQL, "UPDATE t SET a = 1 WHERE id = 2"},
-		{"ddl", EnginePostgres, "CREATE INDEX t_idx ON t (id)"},
+		{caseDDL, EnginePostgres, "CREATE INDEX t_idx ON t (id)"},
 		{"truncate", EngineMySQL, "TRUNCATE t"},
 	} {
 		if _, err := checkWrite(c.sql, c.engine); err != nil {
@@ -248,7 +248,7 @@ func TestFug296ExecuteKinds(t *testing.T) {
 		}
 	}
 	for _, c := range []policyCase{
-		{caseSelect, EnginePostgres, "SELECT 1"},
+		{caseSelect, EnginePostgres, selectOne},
 		{"copy program", EnginePostgres, "COPY t FROM PROGRAM 'id'"},
 		{"load data", EngineMySQL, "LOAD DATA INFILE '/etc/passwd' INTO TABLE t"},
 		{"load extension", EnginePostgres, "LOAD '/tmp/x.so'"},

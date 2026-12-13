@@ -164,8 +164,8 @@ func TestFug296RateLimitIsPerSessionAcrossToolsOnTheInjectedClock(t *testing.T) 
 	if !res.IsError || ans.Code != string(errcode.DatabaseAgentRateLimited) || ans.Retry < 1 || ans.Retry > 60 {
 		t.Fatalf("the 31st call = %+v", res)
 	}
-	// Another session has its own window.
-	if res, _ := f.call(t, dbSessB, dbConnectionsToolName, `{}`); res.IsError {
+	// A session of another team has its own window.
+	if res, _ := f.call(t, dbSessOther, dbConnectionsToolName, `{}`); res.IsError {
 		t.Fatalf("a second session was limited: %s", res.Text)
 	}
 	f.clk.Advance(agentDBCallWindow)
@@ -216,5 +216,69 @@ func TestFug296LogsHoldNoSQLAndNoValues(t *testing.T) {
 		if strings.Contains(logs, leak) {
 			t.Fatalf("the log holds %q:\n%s", leak, logs)
 		}
+	}
+}
+
+// A team shares one budget: the calls of its member sessions are charged to the
+// lead's, so spawning sessions does not multiply the 30 calls a minute.
+func TestFug296TeamSessionsShareTheLeadsRateLimit(t *testing.T) {
+	t.Parallel()
+	f, ok := newDBToolFixture(t)
+	if !ok {
+		return
+	}
+	for range 15 {
+		f.call(t, dbSessA, dbConnectionsToolName, `{}`)
+		f.call(t, dbSessB, dbConnectionsToolName, `{}`)
+	}
+	for _, session := range []string{dbSessA, dbSessB} {
+		if res, ans := f.call(t, session, dbConnectionsToolName, `{}`); !res.IsError || ans.Code != string(errcode.DatabaseAgentRateLimited) {
+			t.Fatalf("%s after the team's 30 calls = %+v", session, res)
+		}
+	}
+	if res, _ := f.call(t, dbSessOther, dbConnectionsToolName, `{}`); res.IsError {
+		t.Fatalf("another team was limited: %s", res.Text)
+	}
+}
+
+// The role gate through the tools: the CI role of PostgreSQL is a superuser, so a
+// connection labelled stg or prod is refused on every read tool and no card is
+// raised.
+func TestFug296PowerfulRoleIsRefusedOnTheReadTools(t *testing.T) {
+	t.Parallel()
+	f, ok := newDBToolFixture(t)
+	if !ok {
+		return
+	}
+	for _, label := range []string{dbLabelStg, dbLabelProd} {
+		c := f.save(t, "gate-"+label, label, database.Scope{Kind: database.ScopeGlobal})
+		for _, tool := range []string{dbQueryToolName, dbExplainToolName, dbSchemaToolName} {
+			res, ans := f.call(t, dbSessA, tool, jsonArgs(t, "connection", c.ID, "sql", dbPlainQuery))
+			if !res.IsError || ans.Code != string(errcode.DatabaseAgentRefused) || !strings.Contains(ans.Message, "role") {
+				t.Fatalf("%s on %s = %+v", tool, label, res)
+			}
+		}
+	}
+}
+
+// A write with a powerful role is refused before any card; on dev a read runs and
+// says what is wrong with the role.
+func TestFug296PowerfulRoleIsRefusedForWritesAndNotedOnDev(t *testing.T) {
+	t.Parallel()
+	f, ok := newDBToolFixture(t)
+	if !ok {
+		return
+	}
+	stg := f.save(t, "gate-write", dbLabelStg, database.Scope{Kind: database.ScopeGlobal})
+	if res, ans := f.call(t, dbSessA, dbExecuteToolName, jsonArgs(t, "connection", stg.ID, "sql", "DELETE FROM nothing")); !res.IsError || !strings.Contains(ans.Message, "role") {
+		t.Fatalf("a write with a powerful role on stg = %+v", res)
+	}
+	if n := len(f.inter.currentPendingViews()); n != 0 {
+		t.Fatalf("%d cards for a refused write", n)
+	}
+	dev := f.save(t, "gate-dev", dbLabelDev, database.Scope{Kind: database.ScopeGlobal})
+	res, ans := f.call(t, dbSessA, dbQueryToolName, jsonArgs(t, "connection", dev.ID, "sql", dbPlainQuery))
+	if res.IsError || !strings.Contains(string(ans.Data), `"role_note"`) {
+		t.Fatalf("dev with a powerful role = %+v", res)
 	}
 }

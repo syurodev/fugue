@@ -97,6 +97,9 @@ func (s *Service) AgentExecute(ctx context.Context, in *AgentExecuteInput) (Agen
 	if conn.ProdLike() {
 		return AgentResult{}, refuse("writes are refused on a connection whose label is not dev, uat or stg")
 	}
+	if _, roleErr := s.preflightRole(ctx, conn, in.WorkspaceID); roleErr != nil {
+		return AgentResult{}, roleErr
+	}
 	estimate, err := s.estimateRows(ctx, conn, in.WorkspaceID, &st)
 	if err != nil {
 		return AgentResult{}, err
@@ -137,9 +140,15 @@ func (s *Service) runApproved(ctx context.Context, in *AgentExecuteInput, was *C
 }
 
 // estimateRows asks the server how many rows an INSERT, UPDATE, DELETE or REPLACE
-// would touch, with EXPLAIN and never ANALYZE (PostgreSQL: inside a READ ONLY transaction). It
+// would touch, with EXPLAIN and never ANALYZE inside a READ ONLY transaction, on PostgreSQL only. It
 // is a guess for the card: any failure is -1.
 func (s *Service) estimateRows(ctx context.Context, conn *Connection, workspaceID string, st *classify.Statement) (int64, error) {
+	// MySQL and MariaDB evaluate subqueries and stored or sequence functions while
+	// they optimise an EXPLAIN, and a READ ONLY transaction refuses EXPLAIN UPDATE
+	// there, so no estimate is made before the user has decided: it is unavailable.
+	if conn.Engine != EnginePostgres {
+		return -1, nil
+	}
 	switch st.Verb {
 	case "INSERT", "UPDATE", "DELETE", "REPLACE", "MERGE":
 	default:
@@ -150,14 +159,10 @@ func (s *Service) estimateRows(ctx context.Context, conn *Connection, workspaceI
 		return -1, err
 	}
 	defer release()
-	prefix := "EXPLAIN "
-	if conn.Engine == EnginePostgres {
-		prefix = "EXPLAIN (FORMAT JSON) "
-	}
-	// MySQL refuses EXPLAIN UPDATE inside a READ ONLY transaction, so there it runs
-	// outside one. The statement starts with its own verb, so the prefix can only
-	// ever be a plain EXPLAIN, which plans and never executes.
-	res, err := s.runAgentStatement(ctx, conn, c, prefix+st.Text, conn.Engine == EnginePostgres, s.agentLimits())
+	// Inside READ ONLY: planning may fold an immutable function, and a function that
+	// writes then fails instead of writing. The statement starts with its own verb,
+	// so the prefix can only be EXPLAIN with FORMAT JSON, which never executes it.
+	res, err := s.runAgentStatement(ctx, conn, c, "EXPLAIN (FORMAT JSON) "+st.Text, true, s.agentLimits())
 	if err != nil {
 		// A refusal that is about trust or a connection that would not open must
 		// stop the write too; any other failure only loses the estimate.

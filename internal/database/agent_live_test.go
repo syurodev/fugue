@@ -114,7 +114,7 @@ func TestFug296LiveReadOnlyLayerAloneRefusesWrites(t *testing.T) {
 				t.Fatalf("%.50q below the classifier: %+v, want the database to refuse it", sql, res)
 			}
 		}
-		if a.rows() != "1" || a.admin.one("SELECT note FROM "+a.table) != "first" {
+		if a.rows() != "1" || a.admin.one("SELECT note FROM "+a.table) != noteFirst {
 			t.Fatal("a write got through the READ ONLY transaction")
 		}
 	})
@@ -229,9 +229,8 @@ func TestFug296LiveRedaction(t *testing.T) {
 	t.Parallel()
 	eachLive(t, func(t *testing.T, srv liveServer) {
 		t.Helper()
-		a := newAgentLive(t, srv, "*.*.secret_col")
-		a.admin.exec("UPDATE " + a.table + " SET note = '" + fakeAWSKey() + "'")
-		res := a.query("SELECT note FROM " + a.table)
+		a := newAgentLive(t, srv, "*.fug290_*_orders.secret_col")
+		res := a.query("SELECT '" + fakeAWSKey() + "' AS k")
 		if got := a.cell(&res, 0); got != "[secret:aws-access-key]" {
 			t.Fatalf("aws key cell = %q", got)
 		}
@@ -247,8 +246,7 @@ func TestFug296LiveRedaction(t *testing.T) {
 		if got := a.cell(&res, 0); got != "«redacted:shout»" {
 			t.Fatalf("computed value leaked: %q", got)
 		}
-		a.admin.exec("UPDATE " + a.table + " SET note = '" + fakeJWT() + "'")
-		res = a.query("SELECT note FROM " + a.table)
+		res = a.query("SELECT '" + fakeJWT() + "' AS k")
 		if got := a.cell(&res, 0); got != "[secret:jwt]" {
 			t.Fatalf("jwt cell = %q", got)
 		}
@@ -272,7 +270,7 @@ func TestFug296LiveNoStateCarriesBetweenCalls(t *testing.T) {
 		if _, err := a.f.svc.AgentQuery(t.Context(), a.in("SET statement_timeout = 1")); errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
 			t.Fatalf("SET through the tool = %v", err)
 		}
-		set, probe := "SET search_path = pg_catalog", "SHOW search_path"
+		set, probe := "SET search_path = pg_catalog", sqlShowPath
 		if srv.engine == EngineMySQL {
 			set, probe = "SET @fug296_state = 5", "SELECT @fug296_state"
 		}
@@ -307,7 +305,7 @@ func TestFug296LiveExplain(t *testing.T) {
 				t.Fatalf("%.60q = %v, want a refusal", sql, err)
 			}
 		}
-		if a.rows() != "1" || a.admin.one("SELECT note FROM "+a.table) != "first" {
+		if a.rows() != "1" || a.admin.one("SELECT note FROM "+a.table) != noteFirst {
 			t.Fatal("an explain changed the row")
 		}
 		res, err := a.f.svc.AgentExplain(t.Context(), a.in("SELECT * FROM "+a.table+" WHERE id = 1"))
@@ -334,18 +332,24 @@ func TestFug296LiveExecuteRunsOnceApproved(t *testing.T) {
 		if a.admin.one("SELECT note FROM "+a.table) != "approved" {
 			t.Fatal("the approved write did not run")
 		}
-		if p.cards[0].Kind != "write" || p.cards[0].EstimatedRows < 0 {
+		// MySQL and MariaDB make no estimate (they would run functions to plan it).
+		if p.cards[0].Kind != kindWriteText || (srv.engine == EnginePostgres && p.cards[0].EstimatedRows < 0) || (srv.engine == EngineMySQL && p.cards[0].EstimatedRows != -1) {
 			t.Fatalf("card = %+v", p.cards[0])
 		}
-		for token := range p.issued {
-			if claimErr := p.Claim(token, p.cards[0].Digest); claimErr == nil {
-				t.Fatal("an approval was used twice")
-			}
-		}
+		p.claimAgain(t)
+	})
+}
+
+// A DDL statement runs after approval too.
+func TestFug296LiveExecuteRunsApprovedDDL(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		a := newAgentLive(t, srv)
 		ddl := "CREATE TABLE " + a.table + "_ddl (id int)"
 		a.cleanup("DROP TABLE IF EXISTS " + a.table + "_ddl")
-		if _, ddlErr := svc.AgentExecute(t.Context(), &AgentExecuteInput{AgentInput: *a.in(ddl), Approver: newFakeApprover()}); ddlErr != nil {
-			t.Fatal(ddlErr)
+		if _, err := a.f.svc.AgentExecute(t.Context(), &AgentExecuteInput{AgentInput: *a.in(ddl), Approver: newFakeApprover()}); err != nil {
+			t.Fatal(err)
 		}
 		a.admin.one("SELECT count(*) FROM " + a.table + "_ddl")
 	})
@@ -427,4 +431,14 @@ func (a *agentLive) schemaName() string {
 		return schemaPublic
 	}
 	return ""
+}
+
+// claimAgain spends every approval the fake issued once more: none may open.
+func (p *fakeApprover) claimAgain(t *testing.T) {
+	t.Helper()
+	for token := range p.issued {
+		if err := p.Claim(token, p.cards[0].Digest); err == nil {
+			t.Fatal("an approval was used twice")
+		}
+	}
 }

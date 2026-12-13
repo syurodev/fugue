@@ -11,41 +11,6 @@ import "strings"
 // It is deliberately blunt: a column that happens to carry such a name is
 // refused too (fail closed).
 
-// deniedPG and deniedMy report whether a name is denied on each engine: the
-// exact names, and the families that start with a prefix.
-func deniedPG(name string) bool {
-	switch name {
-	case "PG_READ_FILE", "PG_READ_BINARY_FILE", "PG_LS_DIR", "PG_STAT_FILE", "PG_LOGDIR_LS",
-		"LO_IMPORT", "LO_EXPORT", "LO_GET", "LOREAD", "LOWRITE",
-		kwCopy, "SET_CONFIG", "CURRENT_SETTING", "PG_NOTIFY", "PG_TERMINATE_BACKEND", "PG_CANCEL_BACKEND",
-		"PG_RELOAD_CONF", "PG_ROTATE_LOGFILE",
-		// Catalogs that hold credentials or the server's files.
-		"PG_AUTHID", "PG_SHADOW", "PG_USER_MAPPINGS", "PG_SUBSCRIPTION", "PG_FILE_SETTINGS", "PG_HBA_FILE_RULES", "PG_IDENT_FILE_MAPPINGS":
-		return true
-	}
-	return hasAnyPrefix(name, "DBLINK", "PG_SLEEP", "QUERY_TO_XML", "TABLE_TO_XML", "CURSOR_TO_XML", "SCHEMA_TO_XML", "DATABASE_TO_XML",
-		"PG_ADVISORY_", "PG_TRY_ADVISORY_", "LO_", "PG_LS_", "PG_READ_", "PG_REPLICATION_", "PG_LOGICAL_")
-}
-
-func deniedMy(name string) bool {
-	switch name {
-	case "LOAD_FILE", "OUTFILE", "DUMPFILE", "SLEEP", "BENCHMARK", "SYS_EXEC", "SYS_EVAL",
-		"GET_LOCK", "RELEASE_LOCK", "RELEASE_ALL_LOCKS",
-		"MASTER_POS_WAIT", "SOURCE_POS_WAIT", "WAIT_FOR_EXECUTED_GTID_SET", "WAIT_UNTIL_SQL_THREAD_AFTER_GTIDS":
-		return true
-	}
-	return hasAnyPrefix(name, "SYS_")
-}
-
-func hasAnyPrefix(name string, prefixes ...string) bool {
-	for _, p := range prefixes {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	return false
-}
-
 // kwLoad starts MySQL's LOAD DATA.
 const kwLoad = "LOAD"
 
@@ -56,22 +21,34 @@ const maxDeniedNameBytes = 64
 // never allows (empty when there is none). The text may hold several
 // statements; all are read.
 func Denied(sql string, d Dialect) string {
-	denied := deniedPG
-	if d == MySQL {
-		denied = deniedMy
-	}
 	for _, raw := range scan(sql, d) {
 		for i := range raw.toks {
 			name, ok := nameAt(raw.toks, i, sql)
 			if !ok {
 				continue
 			}
-			if denied(name) || (d == MySQL && isLoadData(raw.toks, i, name)) {
+			if deniedAt(raw.toks, i, name, sql, d) {
 				return reportable(name)
 			}
 		}
 	}
 	return ""
+}
+
+// deniedAt applies the denylist of the engine to the name at toks[i].
+func deniedAt(toks []token, i int, name, sql string, d Dialect) bool {
+	if d == MySQL {
+		return deniedMy(name) || isLoadData(toks, i, name) || isMySQLCredentialRef(toks, i, name, sql)
+	}
+	if deniedPG(name) || isShowSecretSetting(toks, i, name) {
+		return true
+	}
+	// Any function named pg_* is denied unless it is on the reviewed list: the
+	// admin functions read files, signal backends, create replication slots and
+	// reset statistics, and the core ones that run SQL text (ts_stat, ts_rewrite)
+	// would run a denied function inside their argument. A pg_* name that is not
+	// called (pg_class, pg_tables, pg_stat_activity) is a catalog and stays open.
+	return strings.HasPrefix(name, "PG_") && i+1 < len(toks) && toks[i+1].kind == tokOpen && !pgSafeFunc(name)
 }
 
 // isLoadData: LOAD DATA reads a server file into a table.

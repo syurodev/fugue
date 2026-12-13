@@ -1,0 +1,240 @@
+package database
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+)
+
+// FUG-296 review round: live attacks on the estimate, the denylist, the role gate
+// and the masking.
+
+// savedAs saves another connection of the test server with a label.
+func (a *agentLive) savedAs(label string) string {
+	a.t.Helper()
+	c := a.srv.conn()
+	c.Name, c.EnvLabel = "live-"+label, label
+	return a.f.saveLive(&c).ID
+}
+
+// itRootPhrase is the root password of the CI database containers.
+const itRootPhrase = "fugue-ci-only-root-password"
+
+func (a *agentLive) inFor(id, sql string) *AgentInput {
+	return &AgentInput{Connection: id, WorkspaceID: testWS, SessionID: agentSession, SQL: sql}
+}
+
+// denyingApprover asks and says no.
+func denyingApprover() *fakeApprover {
+	p := newFakeApprover()
+	p.deny = true
+	return p
+}
+
+// deniedMySQLWrites are the writes of the review whose planning would run code:
+// a stored function that writes, and on MariaDB a sequence function.
+func (a *agentLive) deniedMySQLWrites() (writes []string, logTable, seq string) {
+	a.t.Helper()
+	logTable, fn := a.prefix+"log", a.prefix+"f"
+	a.admin.exec("CREATE TABLE " + logTable + " (n int)")
+	a.cleanup("DROP TABLE IF EXISTS "+logTable, "DROP FUNCTION IF EXISTS "+fn)
+	// With binary logging on, only an account with SUPER may create a function that
+	// writes, so the CI root makes it for the CI user.
+	root := newMyAdminAs(a.t, a.srv, "root", itRootPhrase)
+	root.exec("CREATE DEFINER = '" + itUser + "'@'%' FUNCTION " + fn + "() RETURNS INT DETERMINISTIC MODIFIES SQL DATA BEGIN INSERT INTO " + logTable + " VALUES (1); RETURN 1; END")
+	writes = []string{
+		"UPDATE " + a.table + " SET note = 'x' WHERE id = (SELECT n FROM (SELECT " + fn + "() n) d)",
+		"UPDATE " + a.table + " SET note = 'x' WHERE id = " + fn + "()",
+	}
+	seq = a.prefix + "seq"
+	if a.flavor == flavorMaria {
+		a.admin.exec("CREATE SEQUENCE " + seq)
+		a.cleanup("DROP SEQUENCE IF EXISTS " + seq)
+		writes = append(writes, "DELETE FROM "+a.table+" WHERE id = SETVAL("+seq+", 999999)")
+	}
+	return writes, logTable, seq
+}
+
+// MySQL and MariaDB evaluate functions while they optimise EXPLAIN, so no estimate
+// is made before the user decides: a stored function that writes, and on MariaDB a
+// sequence function, leave no trace when the card is denied.
+func TestFug296LiveMySQLEstimateRunsNothingBeforeApproval(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EngineMySQL {
+			return
+		}
+		a := newAgentLive(t, srv)
+		writes, logTable, seq := a.deniedMySQLWrites()
+		for _, sql := range writes {
+			_, err := a.f.svc.AgentExecute(t.Context(), &AgentExecuteInput{AgentInput: *a.in(sql), Approver: denyingApprover()})
+			wantCode(t, err, errcode.DatabaseAgentDenied)
+		}
+		if got := a.admin.one("SELECT count(*) FROM " + logTable); got != "0" {
+			t.Fatalf("a denied card ran the stored function: %s log rows", got)
+		}
+		if a.flavor == flavorMaria && a.admin.one("SELECT NEXTVAL("+seq+")") != "1" {
+			t.Fatal("a denied card moved the sequence")
+		}
+		if a.rows() != "1" || a.admin.one("SELECT note FROM "+a.table) != noteFirst {
+			t.Fatal("a denied write changed the table")
+		}
+	})
+}
+
+// PostgreSQL estimates inside READ ONLY. An immutable function is folded while
+// the statement is planned, so it runs during the estimate; this one fails when the
+// transaction is not READ ONLY, which makes the estimate fail and the card say so.
+// (PostgreSQL itself refuses a write inside an immutable function, so this is how
+// the transaction mode of the estimate is observed.)
+func TestFug296LivePostgresEstimateRunsInsideReadOnly(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EnginePostgres {
+			return
+		}
+		a := newAgentLive(t, srv)
+		fn := a.prefix + "f"
+		a.cleanup("DROP FUNCTION IF EXISTS " + fn + "()")
+		a.admin.exec("CREATE FUNCTION " + fn + "() RETURNS int IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN " +
+			"IF current_setting('transaction_read_only') <> 'on' THEN RAISE EXCEPTION 'the estimate ran outside READ ONLY'; END IF; RETURN 1; END $$")
+		p := denyingApprover()
+		sql := "UPDATE " + a.table + " SET note = 'x' WHERE id = " + fn + "()"
+		_, err := a.f.svc.AgentExecute(t.Context(), &AgentExecuteInput{AgentInput: *a.in(sql), Approver: p})
+		wantCode(t, err, errcode.DatabaseAgentDenied)
+		if p.asked() != 1 || p.cards[0].EstimatedRows < 0 {
+			t.Fatalf("the estimate did not run inside READ ONLY: card %+v", p.cards)
+		}
+	})
+}
+
+// PostgreSQL: the functions that run SQL text are refused by name, and the
+// allowlist runs for real.
+func TestFug296LivePostgresDefaultDenyAndAllowlist(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EnginePostgres {
+			return
+		}
+		a := newAgentLive(t, srv)
+		for _, sql := range []string{
+			"SELECT word FROM ts_stat('SELECT to_tsvector(''simple'', pg_read_file(''/etc/hostname''))')",
+			"SELECT word FROM ts_stat('SELECT to_tsvector(''simple'', current_setting(''data_directory''))')",
+			"SELECT ts_rewrite('a & b'::tsquery, 'SELECT ''a''::tsquery, ''c''::tsquery')",
+			"SELECT pg_create_physical_replication_slot('fug296_slot', true)", "SELECT pg_stat_reset()", "SELECT pg_switch_wal()",
+			"SELECT pg_log_backend_memory_contexts(pg_backend_pid())", "SHOW data_directory", "SHOW ALL",
+		} {
+			if _, err := a.f.svc.AgentQuery(t.Context(), a.in(sql)); errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
+				t.Errorf("%.70q = %v, want a refusal", sql, err)
+			}
+		}
+		if got := a.admin.one("SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fug296_slot'"); got != "0" {
+			t.Fatal("a replication slot was created")
+		}
+		res := a.query("SELECT pg_typeof(1) AS t, pg_size_pretty(2048::bigint) AS s")
+		if a.cell(&res, 0) != "integer" {
+			t.Fatalf("pg_typeof = %q", a.cell(&res, 0))
+		}
+	})
+}
+
+// The role gate against the real servers: the CI user of PostgreSQL is a
+// superuser, so it is refused on every label but dev, where it runs with a note;
+// MySQL's has no file or super rights and runs everywhere.
+func TestFug296LiveRoleGate(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		a := newAgentLive(t, srv)
+		for _, label := range []string{labelProd, labelStg, "qa"} {
+			id := a.savedAs(label)
+			res, err := a.f.svc.AgentQuery(t.Context(), a.inFor(id, "SELECT 1 AS one"))
+			if srv.engine == EnginePostgres {
+				wantRefused(t, err, "role")
+				continue
+			}
+			if err != nil || res.RoleNote != "" {
+				t.Fatalf("%s on %s: %+v, %v", srv.engine, label, res, err)
+			}
+		}
+		res := a.query("SELECT 1 AS one")
+		if srv.engine == EnginePostgres && !strings.Contains(res.RoleNote, "dev") {
+			t.Fatalf("dev with a superuser: no note: %+v", res)
+		}
+		if _, err := a.f.svc.AgentSchema(t.Context(), &AgentSchemaInput{Connection: a.savedAs(labelUat), WorkspaceID: testWS, Schema: a.schemaName()}); (err != nil) != (srv.engine == EnginePostgres) {
+			t.Fatalf("schema on uat: %v", err)
+		}
+	})
+}
+
+// sensitiveAttacks are the statements of the review that read a sensitive value
+// around the column masks.
+func sensitiveAttacks(engine Engine, tbl string) []string {
+	if engine == EnginePostgres {
+		return []string{
+			"SELECT row_to_json(o) FROM " + tbl + " o", "SELECT o FROM " + tbl + " o", "SELECT o::text FROM " + tbl + " o",
+			"SELECT CAST(secret_col AS int) FROM " + tbl, "SELECT string_agg(secret_col, ',')::int FROM " + tbl,
+			"SELECT to_jsonb(o) FROM " + tbl + " o", "SELECT ARRAY[o::text] FROM " + tbl + " o",
+		}
+	}
+	return []string{
+		"SELECT c FROM (TABLE " + tbl + ") AS d(a,b,c)", "WITH d(a,b,c) AS (TABLE " + tbl + ") SELECT c FROM d",
+		"SELECT CAST(secret_col AS SIGNED) FROM " + tbl, "SELECT * FROM " + tbl, "SELECT CONCAT(secret_col, '') FROM " + tbl,
+	}
+}
+
+// Layer 6 against the repros: no result column and no error text carries the value.
+func TestFug296LiveSensitiveValuesDoNotLeak(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		a := newAgentLive(t, srv)
+		id := a.saveSensitive([]string{"*." + a.table + ".secret_col"})
+		for _, sql := range sensitiveAttacks(srv.engine, a.table) {
+			res, err := a.f.svc.AgentQuery(t.Context(), a.inFor(id, sql))
+			raw, merr := json.Marshal(res)
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			if strings.Contains(string(raw), "hunter-two") || (err != nil && strings.Contains(err.Error(), "hunter-two")) {
+				t.Errorf("%.80q leaked the value: %s", sql, raw)
+			}
+			if res.Err != nil && !strings.Contains(res.Err.Message, "withheld") {
+				t.Errorf("%.80q: the server's error text was returned: %+v", sql, res.Err)
+			}
+		}
+	})
+}
+
+// saveSensitive saves another connection to the server with sensitive patterns.
+func (a *agentLive) saveSensitive(patterns []string) string {
+	a.t.Helper()
+	c := a.srv.conn()
+	c.Name, c.SensitiveColumns = "live-sensitive", patterns
+	return a.f.saveLive(&c).ID
+}
+
+// DESC with a statement is refused through the tool, and the row is unchanged.
+func TestFug296LiveMySQLDescUpdateIsRefused(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EngineMySQL {
+			return
+		}
+		a := newAgentLive(t, srv)
+		for _, sql := range []string{"DESC UPDATE " + a.table + " SET note = 'z'", "DESC ANALYZE UPDATE " + a.table + " SET note = 'z'", "SHOW GRANTS", "SELECT * FROM mysql.user"} {
+			if _, err := a.f.svc.AgentQuery(t.Context(), a.in(sql)); errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
+				t.Errorf("%q = %v, want a refusal", sql, err)
+			}
+		}
+		if a.admin.one("SELECT note FROM "+a.table) != noteFirst {
+			t.Fatal("the row changed")
+		}
+	})
+}

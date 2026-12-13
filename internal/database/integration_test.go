@@ -149,7 +149,7 @@ func TestLiveSavedConnectionListsDatabases(t *testing.T) {
 			rt := f.useRealTunnel()
 			c := srv.conn()
 			c.SSHConfigID = rt.configID
-			saved := f.saveWithPasswordValue(&c, itPhrase)
+			saved := f.saveLive(&c)
 			names, err := f.svc.ListDatabases(t.Context(), saved.ID, "")
 			if err != nil {
 				t.Fatal(err)
@@ -168,9 +168,10 @@ func TestLiveSavedConnectionListsDatabases(t *testing.T) {
 	}
 }
 
-func (f *fixture) saveWithPasswordValue(c *Connection, pw string) Connection {
+// saveLive saves a connection with the password of the CI database containers.
+func (f *fixture) saveLive(c *Connection) Connection {
 	f.t.Helper()
-	out, err := f.svc.Save(f.t.Context(), &SaveInput{Config: *c, Secrets: Secrets{Password: redact.NewSecret(pw)}})
+	out, err := f.svc.Save(f.t.Context(), &SaveInput{Config: *c, Secrets: Secrets{Password: redact.NewSecret(itPhrase)}})
 	if err != nil {
 		f.t.Fatal(err)
 	}

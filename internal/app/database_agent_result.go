@@ -28,6 +28,7 @@ type dbResultData struct {
 	Truncated    bool           `json:"truncated"`
 	RowsAffected *int64         `json:"rows_affected,omitempty"`
 	Notices      []string       `json:"notices,omitempty"`
+	RoleNote     string         `json:"role_note,omitempty"`
 	Error        *dbErrorData   `json:"error,omitempty"`
 }
 
@@ -35,7 +36,7 @@ type dbResultData struct {
 // byte cap: the database service counted the rows, and this holds the envelope
 // to the same bound.
 func resultData(res *database.AgentResult) *dbResultData {
-	out := &dbResultData{Columns: []dbColumnData{}, Rows: res.Rows, Truncated: res.Truncated, Notices: res.Notices}
+	out := &dbResultData{Columns: []dbColumnData{}, Rows: res.Rows, Truncated: res.Truncated, Notices: res.Notices, RoleNote: res.RoleNote}
 	for i := range res.Columns {
 		out.Columns = append(out.Columns, dbColumnData{Name: res.Columns[i].Name, Type: res.Columns[i].Type})
 	}

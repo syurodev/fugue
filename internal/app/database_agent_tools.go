@@ -44,6 +44,10 @@ type agentDBDeps struct {
 	ids     ids.Generator
 	clock   clock.Clock
 	logger  *slog.Logger
+	// rootOf names the session whose budget a call is charged to: the lead of the
+	// team the session works in, so a team shares one 30 calls a minute. Nil, or an
+	// error, charges the session itself.
+	rootOf func(ctx context.Context, sessionID string) string
 }
 
 // agentDB serves the five tools. It holds no authority of its own: the session
@@ -60,15 +64,38 @@ type dbConnectionArgs struct {
 	Filter     string `json:"filter"`
 }
 
+// teamLinker is the store's view of which team a session works in.
+type teamLinker interface {
+	SessionTeamLinks(ctx context.Context, sessionID string) (map[string]vendorstore.TeamLink, error)
+}
+
+// limitKey is the session a call is charged to.
+func (a *agentDB) limitKey(ctx context.Context, sessionID string) string {
+	if a.rootOf == nil {
+		return sessionID
+	}
+	return a.rootOf(ctx, sessionID)
+}
+
 // databaseAgentToolSet is the five tools of this host, or none when the host has
 // no database service.
 func (hp *HostProcess) databaseAgentToolSet(records sessionRecords, deps *HostDeps) []*FugueTool {
 	if hp.rt.databaseService == nil {
 		return nil
 	}
-	return databaseAgentTools(&agentDBDeps{
+	d := &agentDBDeps{
 		svc: hp.rt.databaseService.svc, records: records, inter: hp.rt.interactions, ids: deps.IDs, clock: deps.Clock, logger: slog.Default(),
-	})
+	}
+	if linker, ok := records.(teamLinker); ok {
+		d.rootOf = func(ctx context.Context, sessionID string) string {
+			links, err := linker.SessionTeamLinks(ctx, sessionID)
+			if link, found := links[sessionID]; err == nil && found && link.LeadSessionID != "" {
+				return link.LeadSessionID
+			}
+			return sessionID
+		}
+	}
+	return databaseAgentTools(d)
 }
 
 // databaseAgentTools returns the five fugue_db_* tools. They are offered to a
@@ -88,7 +115,7 @@ func databaseAgentTools(d *agentDBDeps) []*FugueTool {
 			return FugueToolPlan{}, decodeStrictArgs(raw, &args)
 		}
 		// A call whose arguments are not valid still counts against the limit.
-		t.OnInvalidArgs = func(_ context.Context, sessionID string) { a.limiter.allow(sessionID) }
+		t.OnInvalidArgs = func(ctx context.Context, sessionID string) { a.limiter.allow(a.limitKey(ctx, sessionID)) }
 		return t
 	}
 	const conn = `"connection":{"type":"string","description":"a connection id or a unique name from fugue_db_connections"}`
@@ -126,7 +153,7 @@ func (a *agentDB) runner(name string, run func(ctx context.Context, ws, sessionI
 }
 
 func (a *agentDB) serve(ctx context.Context, sessionID string, raw json.RawMessage, run func(ctx context.Context, ws, sessionID string, args *dbConnectionArgs) (any, error)) (string, error) {
-	if retry, ok := a.limiter.allow(sessionID); !ok {
+	if retry, ok := a.limiter.allow(a.limitKey(ctx, sessionID)); !ok {
 		return "", dbErrorText(errcode.DatabaseAgentRateLimited, "more than 30 database calls in a minute; wait before the next one", retry)
 	}
 	var args dbConnectionArgs

@@ -34,7 +34,7 @@ func (a *agentFixture) scriptEstimate() {
 // connection that is not READ ONLY.
 func TestFug296ExecuteAlwaysAsksAndRunsAfterApproval(t *testing.T) {
 	t.Parallel()
-	for _, label := range []string{labelDev, "uat", labelStg} {
+	for _, label := range []string{labelDev, labelUat, labelStg} {
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()
 			a := newAgentFixture(t)
@@ -59,7 +59,7 @@ func TestFug296ExecuteAlwaysAsksAndRunsAfterApproval(t *testing.T) {
 			}
 			ran := a.seen()
 			last := ran[len(ran)-1]
-			if diff := cmp.Diff([]string{"SET statement_timeout = 30000", deleteOne}, last); diff != "" {
+			if diff := cmp.Diff([]string{"SET statement_timeout = 30000", pgRolePrivilegeSQL, deleteOne}, last); diff != "" {
 				t.Fatalf("the write connection (-want +got):\n%s", diff)
 			}
 		})
@@ -70,7 +70,7 @@ func TestFug296ExecuteAlwaysAsksAndRunsAfterApproval(t *testing.T) {
 // is shown and nothing reaches the server.
 func TestFug296ExecuteRefusesProdAndUnknownLabelsAtOnce(t *testing.T) {
 	t.Parallel()
-	for _, label := range []string{"prod", "qa", "production"} {
+	for _, label := range []string{labelProd, "qa", "production"} {
 		t.Run(label, func(t *testing.T) {
 			t.Parallel()
 			a := newAgentFixture(t)
@@ -90,7 +90,7 @@ func TestFug296ExecuteRefusesProdAndUnknownLabelsAtOnce(t *testing.T) {
 // the user decided voids it, to prod or to any other, and so does any edit.
 func TestFug296ExecuteRechecksTheLabelAfterApproval(t *testing.T) {
 	t.Parallel()
-	for _, to := range []string{"prod", "qa", "stg"} {
+	for _, to := range []string{labelProd, "qa", labelStg} {
 		t.Run(to, func(t *testing.T) {
 			t.Parallel()
 			a := newAgentFixture(t)
@@ -156,7 +156,7 @@ func TestFug296ExecuteRefusesWhatIsNotAWrite(t *testing.T) {
 	a := newAgentFixture(t)
 	p := newFakeApprover()
 	for _, sql := range []string{
-		"SELECT 1", "DELETE FROM t; DELETE FROM u", "SET ROLE x", "COPY t FROM PROGRAM 'id'", sqlDoBlock,
+		selectOne, "DELETE FROM t; DELETE FROM u", "SET ROLE x", "COPY t FROM PROGRAM 'id'", sqlDoBlock,
 		"INSERT INTO t SELECT pg_read_file('/etc/passwd')", "", sqlCall,
 	} {
 		_, err := a.execute(p, sql)

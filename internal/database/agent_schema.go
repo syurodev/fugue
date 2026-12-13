@@ -34,6 +34,8 @@ type AgentSchemaResult struct {
 	Truncated bool         `json:"truncated"`
 	// Omitted counts the matching tables that did not fit.
 	Omitted int `json:"omitted_tables,omitempty"`
+	// RoleNote warns that the role is more powerful than an agent needs (dev only).
+	RoleNote string `json:"role_note,omitempty"`
 }
 
 // AgentTable is one table or view.
@@ -92,11 +94,15 @@ func (s *Service) AgentSchema(ctx context.Context, in *AgentSchemaInput) (AgentS
 	if err != nil {
 		return AgentSchemaResult{}, err
 	}
+	note, err := s.preflightRole(ctx, conn, in.WorkspaceID)
+	if err != nil {
+		return AgentSchemaResult{}, err
+	}
 	refs, err := s.schemaRefs(ctx, conn, in)
 	if err != nil {
 		return AgentSchemaResult{}, err
 	}
-	out := AgentSchemaResult{Tables: []AgentTable{}}
+	out := AgentSchemaResult{Tables: []AgentTable{}, RoleNote: note}
 	used := 64
 	for i, ref := range refs {
 		d, descErr := s.DescribeTable(ctx, conn.ID, in.WorkspaceID, "", ref.schema, ref.name)

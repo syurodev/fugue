@@ -104,11 +104,11 @@ func (p *dbApprover) summary(card *database.AgentCard) (string, error) {
 	b.WriteString("Agent database write on ")
 	b.WriteString(card.ConnectionName)
 	b.WriteString(" [" + card.Label + ", " + string(card.Engine) + "]\n")
-	b.WriteString("Kind: " + string(card.Kind) + "; estimated rows: ")
+	b.WriteString("Kind: " + string(card.Kind) + "; ")
 	if card.EstimatedRows < 0 {
-		b.WriteString("unknown")
+		b.WriteString("estimate unavailable")
 	} else {
-		b.WriteString("about " + strconv.FormatInt(card.EstimatedRows, 10))
+		b.WriteString("estimated rows: about " + strconv.FormatInt(card.EstimatedRows, 10))
 	}
 	b.WriteString("\nSession: " + p.sessionLabel + "\nSQL:\n")
 	b.WriteString(card.VisibleSQL)

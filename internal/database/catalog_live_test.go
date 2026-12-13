@@ -94,8 +94,14 @@ func newPGAdmin(t *testing.T, srv liveServer) *liveAdmin {
 
 func newMyAdmin(t *testing.T, srv liveServer) *liveAdmin {
 	t.Helper()
+	return newMyAdminAs(t, srv, itUser, itPhrase)
+}
+
+// newMyAdminAs runs setup statements as another account of the MySQL family.
+func newMyAdminAs(t *testing.T, srv liveServer, user, phrase string) *liveAdmin {
+	t.Helper()
 	cfg := mysql.NewConfig()
-	cfg.User, cfg.Passwd, cfg.DBName = itUser, itPhrase, itDatabase
+	cfg.User, cfg.Passwd, cfg.DBName = user, phrase, itDatabase
 	cfg.Net, cfg.Addr = netTCP, fmt.Sprintf("%s:%d", srv.host, srv.port)
 	cfg.TLSConfig = "skip-verify"
 	connector, err := mysql.NewConnector(cfg)
@@ -189,7 +195,7 @@ func (l *catalogLive) saveWith(user string, filter, sensitive []string) string {
 	l.t.Helper()
 	c := l.srv.conn()
 	c.User, c.SchemaFilter, c.SensitiveColumns = user, filter, sensitive
-	return l.f.saveWithPasswordValue(&c, itPhrase).ID
+	return l.f.saveLive(&c).ID
 }
 
 // golden replaces the run's unique prefix, so the text is the same on every run.

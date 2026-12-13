@@ -109,6 +109,13 @@ func newDBToolFixture(t *testing.T) (*dbToolFixture, bool) {
 	for _, tool := range databaseAgentTools(&agentDBDeps{
 		svc: hp.rt.databaseService.svc, records: f.records, inter: f.inter, ids: f.gen,
 		clock: clk, logger: slog.New(redactJSON(f.logs)),
+		// dbSessB is a member of the team dbSessA leads: they share one budget.
+		rootOf: func(_ context.Context, id string) string {
+			if id == dbSessB {
+				return dbSessA
+			}
+			return id
+		},
 	}) {
 		f.svc.tools[tool.Name] = tool
 	}

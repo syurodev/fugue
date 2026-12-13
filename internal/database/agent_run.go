@@ -38,7 +38,10 @@ type AgentResult struct {
 	RowsAffected    int64
 	HasRowsAffected bool
 	Notices         []string
-	Err             *AgentError
+	// RoleNote warns that the connection's role is more powerful than an agent needs
+	// (allowed on dev only).
+	RoleNote string
+	Err      *AgentError
 }
 
 // maxAgentMessageBytes cuts the server's text of a failure.
@@ -172,8 +175,13 @@ func (s *Service) runAgentStatement(ctx context.Context, conn *Connection, c Con
 	if err := ensureTrusted(runCtx, c); err != nil {
 		return AgentResult{}, err
 	}
+	note, err := s.checkAgentRole(runCtx, conn, c)
+	if err != nil {
+		return AgentResult{}, err
+	}
 	started := s.clk.Now()
 	res := s.readStatement(runCtx, conn, c, text, lim)
+	res.RoleNote = note
 	var stErr *StatementError
 	if res.Err != nil {
 		stErr = &StatementError{Code: res.Err.Code}
@@ -199,11 +207,14 @@ func rollbackAgent(ctx context.Context, c Conn) {
 // readStatement runs the statement and reads at most the row and byte caps (layer
 // 5), hiding what must not reach the agent (layer 6).
 func (s *Service) readStatement(ctx context.Context, conn *Connection, c Conn, text string, lim agentLimits) AgentResult {
+	// A connection with sensitive columns withholds the server's own error text: it
+	// quotes the value it could not read (invalid input syntax ... "value").
+	hide := len(conn.SensitiveColumns) > 0
 	stmtCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	rs, err := c.Query(stmtCtx, text)
 	if err != nil {
-		return AgentResult{TotalRows: -1, Err: s.agentError(ctx, err)}
+		return AgentResult{TotalRows: -1, Err: s.agentError(ctx, err, hide)}
 	}
 	res := AgentResult{TotalRows: -1}
 	cols := rs.Columns()
@@ -213,10 +224,10 @@ func (s *Service) readStatement(ctx context.Context, conn *Connection, c Conn, t
 		res.Columns = append(res.Columns, AgentColumn{Name: s.maskText(cols[i].Name), Type: cols[i].TypeName})
 		used += jsonCost(cols[i].Name) + jsonCost(cols[i].TypeName)
 	}
-	stopped := s.readRows(ctx, rs, &res, &rowReader{cols: cols, masks: masks, used: used, lim: lim})
+	stopped := s.readRows(ctx, rs, &res, &rowReader{cols: cols, masks: masks, used: used, lim: lim}, hide)
 	if res.Err == nil {
 		if rerr := rs.Err(); rerr != nil {
-			res.Err = s.agentError(ctx, rerr)
+			res.Err = s.agentError(ctx, rerr, hide)
 		}
 	}
 	if stopped || res.Err != nil {
@@ -234,7 +245,9 @@ func (s *Service) readStatement(ctx context.Context, conn *Connection, c Conn, t
 	}
 	res.RowsAffected, res.HasRowsAffected = done.RowsAffected, done.HasRowsAffected
 	for _, n := range done.Notices {
-		res.Notices = append(res.Notices, s.maskText(n))
+		if !hide {
+			res.Notices = append(res.Notices, s.maskText(n))
+		}
 	}
 	return res
 }
@@ -248,7 +261,7 @@ type rowReader struct {
 }
 
 // readRows reads rows until the caps; stopped says it left rows unread.
-func (s *Service) readRows(ctx context.Context, rs RowSet, res *AgentResult, r *rowReader) (stopped bool) {
+func (s *Service) readRows(ctx context.Context, rs RowSet, res *AgentResult, r *rowReader, hide bool) (stopped bool) {
 	for rs.Next() {
 		if len(res.Rows) >= r.lim.rows {
 			res.Truncated = true
@@ -256,7 +269,7 @@ func (s *Service) readRows(ctx context.Context, rs RowSet, res *AgentResult, r *
 		}
 		vals, scanErr := rs.Scan(ScanMode{TextLimit: agentCellBytes})
 		if scanErr != nil {
-			res.Err = s.agentError(ctx, scanErr)
+			res.Err = s.agentError(ctx, scanErr, hide)
 			return false
 		}
 		row, cost, cut := s.agentRow(vals, r.masks, r.cols)
@@ -306,7 +319,7 @@ func jsonCost(text string) int {
 
 // agentError turns the failure of a statement into the error the agent reads:
 // its code, the SQLSTATE and the server's text after redaction.
-func (s *Service) agentError(ctx context.Context, err error) *AgentError {
+func (s *Service) agentError(ctx context.Context, err error, hide bool) *AgentError {
 	var qe *QueryError
 	if !errors.As(err, &qe) {
 		return &AgentError{Code: errcode.CodeOf(err)}
@@ -318,6 +331,9 @@ func (s *Service) agentError(ctx context.Context, err error) *AgentError {
 			Code: errcode.DatabaseTimeout, SQLState: qe.Detail.SQLState,
 			Message: fmt.Sprintf("the statement ran longer than the %d second limit", int(s.agentLimits().timeout/time.Second)),
 		}
+	}
+	if hide {
+		return &AgentError{Code: code, SQLState: qe.Detail.SQLState, Message: "the statement failed; the server's text is withheld because this connection has sensitive columns"}
 	}
 	return &AgentError{Code: code, SQLState: qe.Detail.SQLState, Message: s.maskText(cutBytes(qe.Detail.Message, maxAgentMessageBytes))}
 }
