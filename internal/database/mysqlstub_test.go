@@ -66,7 +66,11 @@ type mysqlStub struct {
 	// endless, when set, answers the first query with packets of the maximum
 	// size that never end, until the client closes the connection; sent counts
 	// the bytes written and endlessDone is closed when the stub gave up.
-	endless     bool
+	endless bool
+	// oneRow, when set, answers every query with a result set of one column and
+	// one row holding that text; a query that contains "ENDLESS" gets a row that
+	// never ends instead (mysqlstub_rows_test.go).
+	oneRow      string
 	sent        atomic.Int64
 	endlessDone chan struct{}
 
@@ -245,23 +249,31 @@ func (s *mysqlStub) commands(rw io.ReadWriter) {
 		case 0x01: // COM_QUIT
 			return
 		case 0x03: // COM_QUERY
-			if s.endless {
-				s.sendEndless(rw)
+			if !s.query(rw, payload[1:]) {
 				return
 			}
-			if s.localInfile == "" {
-				writePacket(rw, 1, okPacket())
-				continue
-			}
-			if !writePacket(rw, 1, append([]byte{0xfb}, s.localInfile...)) {
-				return
-			}
-			s.collectFile(rw)
-			return
 		default: // COM_PING and the rest
 			writePacket(rw, 1, okPacket())
 		}
 	}
+}
+
+// query answers a COM_QUERY and reports whether the client's connection goes on.
+func (s *mysqlStub) query(rw io.ReadWriter, query []byte) bool {
+	switch {
+	case s.endless:
+		s.sendEndless(rw)
+		return false
+	case s.oneRow != "":
+		return s.answerRow(rw, query)
+	case s.localInfile == "":
+		writePacket(rw, 1, okPacket())
+		return true
+	case !writePacket(rw, 1, append([]byte{0xfb}, s.localInfile...)):
+		return false
+	}
+	s.collectFile(rw)
+	return false
 }
 
 // sendEndless writes packets of the maximum size, one logical packet that never
@@ -269,7 +281,7 @@ func (s *mysqlStub) commands(rw io.ReadWriter) {
 func (s *mysqlStub) sendEndless(w io.Writer) {
 	defer close(s.endlessDone)
 	chunk := make([]byte, 1<<24-1)
-	for seq := byte(1); ; seq++ {
+	for seq := byte(1); s.sent.Load() < stubEndlessCeiling; seq++ {
 		if !writePacket(w, seq, chunk) {
 			return
 		}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"syscall"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -17,10 +18,15 @@ const (
 	// from a server whose connection is not encrypted.
 	mysqlMaxPacketBytes = 256 << 20
 	// mysqlMaxTLSResponseBytes bounds the bytes read for one command on an
-	// encrypted connection. Under TLS only the ciphertext is visible here, so
-	// packet boundaries cannot be followed and the bound is coarse: it caps a
-	// whole response, not a packet.
-	mysqlMaxTLSResponseBytes = 8 << 30
+	// encrypted connection of the shared pool (introspection, Ping,
+	// ListDatabases). Under TLS only the ciphertext is visible here, so packet
+	// boundaries cannot be followed and the bound is coarse: it caps a whole
+	// response, not a packet. Sessions count per row instead (perRow).
+	mysqlMaxTLSResponseBytes = 512 << 20
+	// mysqlTLSRowSlack is what a session connection under TLS may read beyond
+	// mysqlMaxPacketBytes for one row: the ciphertext carries record headers and
+	// the driver reads ahead into its buffer.
+	mysqlTLSRowSlack = 1 << 20
 )
 
 var errServerPacketTooLarge = errcode.New(errcode.DatabaseUnreachable, "the database server sent more data in one packet than allowed")
@@ -48,6 +54,43 @@ type limitedConn struct {
 func newLimitedConn(c net.Conn, encrypted bool) *limitedConn {
 	return &limitedConn{Conn: c, parse: !encrypted, packetLimit: mysqlMaxPacketBytes, responseLimit: mysqlMaxTLSResponseBytes}
 }
+
+// probeConn is limitedConn over a connection that has a socket. Only such a
+// wrapper has a SyscallConn: the driver's liveness probe (connCheck) skips a
+// conn without the method, but takes an error from it as a dead connection.
+type probeConn struct {
+	*limitedConn
+	sock syscall.Conn
+}
+
+// SyscallConn hands the driver the socket under the wrapper.
+func (c probeConn) SyscallConn() (syscall.RawConn, error) {
+	rc, err := c.sock.SyscallConn()
+	if err != nil {
+		return nil, fmt.Errorf("raw connection of the database socket: %w", err)
+	}
+	return rc, nil
+}
+
+// wrapLimited wraps a dialed connection. The *limitedConn is returned too, so a
+// session can reset its count per row.
+func wrapLimited(c net.Conn, encrypted bool) (net.Conn, *limitedConn) {
+	lc := newLimitedConn(c, encrypted)
+	if sock, ok := c.(syscall.Conn); ok {
+		return probeConn{limitedConn: lc, sock: sock}, lc
+	}
+	return lc, lc
+}
+
+// perRow bounds a session's connection under TLS: the count restarts at every
+// row (resetRow), so the bound is one row, as it is without TLS one packet.
+func (c *limitedConn) perRow() *limitedConn {
+	c.responseLimit = mysqlMaxPacketBytes + mysqlTLSRowSlack
+	return c
+}
+
+// resetRow starts the count of the next row.
+func (c *limitedConn) resetRow() { c.read = 0 }
 
 func (c *limitedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)

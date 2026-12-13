@@ -38,7 +38,7 @@ func mysqlSpec(addr string) *Spec {
 // The configuration spells out every guard even where it is the default.
 func TestMySQLConfigRefusesTheDangerousFeatures(t *testing.T) {
 	t.Parallel()
-	cfg := mysqlConfig(&Spec{User: "u", Password: []byte("p")})
+	cfg := mysqlConfig(&Spec{User: "u", Password: []byte("p")}, nil)
 	if cfg.AllowAllFiles || cfg.AllowCleartextPasswords || cfg.AllowOldPasswords || cfg.AllowFallbackToPlaintext ||
 		cfg.MultiStatements || cfg.InterpolateParams {
 		t.Fatalf("a guard is off: %+v", cfg)
@@ -83,7 +83,7 @@ func TestDBE02ControlLocalInfileWorksWhenTheGuardIsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := startMySQLStub(t, &mysqlStub{localInfile: secretFile})
-	cfg := mysqlConfig(mysqlSpec(stub.addr()))
+	cfg := mysqlConfig(mysqlSpec(stub.addr()), nil)
 	cfg.AllowAllFiles = true
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
@@ -138,7 +138,7 @@ func TestDBE02CleartextAuthenticationIsRefused(t *testing.T) {
 func TestDBE02ControlCleartextIsSentWhenTheGuardIsOff(t *testing.T) {
 	t.Parallel()
 	s := startMySQLStub(t, &mysqlStub{plugin: stubClearPlugin})
-	cfg := mysqlConfig(mysqlSpec(s.addr()))
+	cfg := mysqlConfig(mysqlSpec(s.addr()), nil)
 	cfg.AllowCleartextPasswords = true
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
@@ -189,7 +189,7 @@ func TestDBE02MySQLVerifyFullThroughTheTunnelChecksTheRealHost(t *testing.T) {
 		}
 		spec := mysqlSpec(stub.addr()) // dials the stub's 127.0.0.1 port
 		spec.TLS = tlsCfg
-		connector, err := mysql.NewConnector(mysqlConfig(spec))
+		connector, err := mysql.NewConnector(mysqlConfig(spec, nil))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,7 +275,7 @@ func TestMySQLFullAuthOverTLSSendsThePasswordInsideTheChannel(t *testing.T) {
 	}
 	spec := mysqlSpec(s.addr())
 	spec.TLS = tlsCfg
-	connector, err := mysql.NewConnector(mysqlConfig(spec))
+	connector, err := mysql.NewConnector(mysqlConfig(spec, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestScrambleSHA256MatchesTheDriversDefinition(t *testing.T) {
 // mysqlConnectOnly connects and returns at the end of the handshake.
 func mysqlConnectOnly(t *testing.T, spec *Spec) error {
 	t.Helper()
-	connector, err := mysql.NewConnector(mysqlConfig(spec))
+	connector, err := mysql.NewConnector(mysqlConfig(spec, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestMySQLKeyFetchRuleFollowsTheConnection(t *testing.T) {
 		if spec.DirectLoopback != tc.want {
 			t.Errorf("%s: DirectLoopback = %v, want %v", tc.name, spec.DirectLoopback, tc.want)
 		}
-		if got := mysqlConfig(spec).Net == "unix"; got != tc.want {
+		if got := mysqlConfig(spec, nil).Net == "unix"; got != tc.want {
 			t.Errorf("%s: the driver is told unix = %v, want %v", tc.name, got, tc.want)
 		}
 	}

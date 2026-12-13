@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -25,24 +26,45 @@ const (
 	myErrTimeLimit   = 3024
 )
 
-// OpenConn takes one connection out of the pool for a session. The pool's limit
-// leaves room beside the sessions for the side connection of a KILL.
+// OpenConn opens the connection of a session on a one-connection pool of its
+// own, so that the session holds the limiter of its connection (my_limit.go):
+// under TLS it resets the count at every row. The pool dies with the session
+// (Discard). The handle's pool serves the side connection of a KILL.
 func (h *myHandle) OpenConn(ctx context.Context) (Conn, error) {
-	c, err := h.db.Conn(ctx)
+	var lim atomic.Pointer[limitedConn]
+	connector, err := mysql.NewConnector(mysqlConfig(h.spec, func(lc *limitedConn) {
+		if h.spec.TLS != nil {
+			lc.perRow()
+		}
+		lim.Store(lc)
+	}))
 	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "build mysql configuration", err)
+	}
+	own := sql.OpenDB(connector)
+	own.SetMaxOpenConns(1)
+	own.SetMaxIdleConns(1)
+	c, err := own.Conn(ctx)
+	if err != nil {
+		closeQuietly(own)
 		return nil, classifyMy(err, h.spec)
 	}
-	var id uint64
-	if idErr := c.QueryRowContext(ctx, "SELECT CONNECTION_ID()").Scan(&id); idErr != nil {
-		discardSQLConn(c)
-		return nil, classifyMy(idErr, h.spec)
-	}
-	ident, mariadb, err := serverIdent(ctx, c)
-	if err != nil {
-		discardSQLConn(c)
+	link := &myLink{c: c, own: own, lim: &lim, db: h.db, spec: h.spec}
+	if err := link.identify(ctx); err != nil {
+		link.Discard(ctx)
 		return nil, classifyMy(err, h.spec)
 	}
-	return &myLink{c: c, db: h.db, spec: h.spec, id: id, ident: ident, mariadb: mariadb}, nil
+	return link, nil
+}
+
+// identify reads the thread id and the identity of the server the connection is on.
+func (c *myLink) identify(ctx context.Context) error {
+	if err := c.c.QueryRowContext(ctx, "SELECT CONNECTION_ID()").Scan(&c.id); err != nil {
+		return fmt.Errorf("read the connection id: %w", err)
+	}
+	var err error
+	c.ident, c.mariadb, err = serverIdent(ctx, c.c)
+	return err
 }
 
 // rowQuerier is a *sql.Conn or a *sql.DB.
@@ -82,7 +104,11 @@ func discardSQLConn(c *sql.Conn) {
 }
 
 type myLink struct {
-	c    *sql.Conn
+	c *sql.Conn
+	// own is the pool the connection came from: one connection, closed with the
+	// session. lim is the limiter of that connection.
+	own  *sql.DB
+	lim  *atomic.Pointer[limitedConn]
 	db   *sql.DB
 	spec *Spec
 	id   uint64
@@ -164,7 +190,10 @@ func (c *myLink) refreshTx(ctx context.Context) {
 	c.autocommit0, c.inTx = autocommit == 0, inTx == 1
 }
 
-func (c *myLink) Discard(context.Context) { discardSQLConn(c.c) }
+func (c *myLink) Discard(context.Context) {
+	discardSQLConn(c.c)
+	closeQuietly(c.own)
+}
 
 // observe updates the inferred transaction state after a statement succeeded.
 func (c *myLink) observe(query string) {
@@ -221,7 +250,34 @@ func (r *myRows) loadColumns() error {
 
 func (r *myRows) Columns() []ResultColumn { return r.cols }
 
-func (r *myRows) Next() bool { return !r.done && len(r.cols) > 0 && r.rows.Next() }
+func (r *myRows) Next() bool {
+	if r.done || len(r.cols) == 0 {
+		return false
+	}
+	return r.step()
+}
+
+// step reads the next row. The bound under TLS is one row (my_limit.go), so the
+// count restarts before each.
+func (r *myRows) step() bool {
+	if lc := r.c.lim.Load(); lc != nil {
+		lc.resetRow()
+	}
+	return r.rows.Next()
+}
+
+// drain reads what is left of the statement and keeps none of it. The driver
+// would do the same in rows.Close, but without going through step, so under TLS
+// the whole rest would count as one row and a long result would kill the
+// connection, and the transaction with it.
+func (r *myRows) drain() {
+	for r.step() {
+	}
+	for r.rows.NextResultSet() {
+		for r.step() {
+		}
+	}
+}
 
 func (r *myRows) NextResultSet() bool {
 	if r.done || !r.rows.NextResultSet() {
@@ -261,6 +317,12 @@ func (r *myRows) Scan(m ScanMode) ([]Value, error) {
 // because any later statement clears them. MariaDB then lists the warnings; MySQL
 // 8 has cleared them by then, so only their count is reported.
 func (r *myRows) Close(ctx context.Context) Done {
+	if !r.done && !r.failed && len(r.cols) > 0 {
+		r.drain()
+		if r.rows.Err() != nil {
+			r.failed = true
+		}
+	}
 	r.done = true
 	multi := len(r.cols) > 0
 	closeRows(r.rows)
