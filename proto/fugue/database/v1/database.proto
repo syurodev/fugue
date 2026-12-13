@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package fugue.database.v1;
 
+import "fugue/database/v1/query.proto";
 import "google/protobuf/timestamp.proto";
 
 // DbEngine is the database engine of a connection (database.mdx §4). MariaDB
@@ -452,8 +453,8 @@ message CompletionSnapshotResponse {
   repeated DbCatalogWarning warnings = 3;
 }
 
-// DatabaseService manages database connections and tests them (database.mdx
-// §5). Only the local principal with client kind app may call it.
+// DatabaseService manages database connections, tests them and runs queries
+// (database.mdx §5). Only the local principal with client kind app may call it.
 service DatabaseService {
   rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse);
   rpc GetConnection(GetConnectionRequest) returns (GetConnectionResponse);
@@ -476,4 +477,22 @@ service DatabaseService {
   rpc TableDdl(TableDdlRequest) returns (TableDdlResponse);
   rpc RefreshSchema(RefreshSchemaRequest) returns (RefreshSchemaResponse);
   rpc CompletionSnapshot(CompletionSnapshotRequest) returns (CompletionSnapshotResponse);
+
+  // Query sessions (database.mdx §6, DB-11): each .sql file or table tab opens
+  // its own session, which holds one dedicated database connection.
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+  // RunQuery runs the statements as typed and returns one result per statement
+  // (or result set) with its first page.
+  rpc RunQuery(RunQueryRequest) returns (RunQueryResponse);
+  rpc FetchPage(FetchPageRequest) returns (FetchPageResponse);
+  rpc FetchCell(FetchCellRequest) returns (FetchCellResponse);
+  // CancelQuery stops the statement the session runs now.
+  rpc CancelQuery(CancelQueryRequest) returns (CancelQueryResponse);
+  rpc TransactionState(TransactionStateRequest) returns (TransactionStateResponse);
+  rpc Commit(CommitRequest) returns (CommitResponse);
+  rpc Rollback(RollbackRequest) returns (RollbackResponse);
+  rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse);
+  rpc ClearHistory(ClearHistoryRequest) returns (ClearHistoryResponse);
+  rpc ExportResult(ExportResultRequest) returns (ExportResultResponse);
 }

@@ -86,6 +86,7 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Connection, error) {
 	// A pool of the old settings must not serve the new ones, nor what it read.
 	s.catalog.invalidate(c.ID, "", "", true)
 	s.pools.closeConn(c.ID)
+	s.closeConnSessions(c.ID)
 	c.HasPassword, c.HasKeyPassword = s.hasSecrets(&c, &b)
 	return c, nil
 }
@@ -251,6 +252,7 @@ func (s *Service) Delete(ctx context.Context, id, workspaceID string) error {
 	s.dropAllFor(id)
 	s.catalog.invalidate(id, "", "", true)
 	s.pools.closeConn(id)
+	s.closeConnSessions(id)
 	for _, ref := range []string{b.PasswordRef, b.KeyPasswordRef} {
 		if ref != "" {
 			s.deleteSecret(ctx, ref)

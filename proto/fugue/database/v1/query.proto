@@ -1,0 +1,302 @@
+syntax = "proto3";
+
+package fugue.database.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Query sessions, results, history and export of the Database module (database.mdx
+// §6, DB-11 to DB-16). Everything here comes from a database server and is
+// untrusted: a value, a column name or an error message may hold control
+// characters or markup, and the client shows it as text.
+
+// DbValueKind is the type of a cell (DB-14).
+enum DbValueKind {
+  DB_VALUE_KIND_UNSPECIFIED = 0;
+  DB_VALUE_KIND_NULL = 1;
+  DB_VALUE_KIND_BOOL = 2;
+  // INT carries int_value, an integer within 2^53.
+  DB_VALUE_KIND_INT = 3;
+  // BIG_INT carries an integer beyond 2^53 as text.
+  DB_VALUE_KIND_BIG_INT = 4;
+  DB_VALUE_KIND_DECIMAL = 5;
+  DB_VALUE_KIND_FLOAT = 6;
+  DB_VALUE_KIND_TEXT = 7;
+  // BINARY carries the hex of the first 64 bytes in text and the length.
+  DB_VALUE_KIND_BINARY = 8;
+  DB_VALUE_KIND_DATE = 9;
+  DB_VALUE_KIND_TIME = 10;
+  DB_VALUE_KIND_TIMESTAMP = 11;
+  DB_VALUE_KIND_JSON = 12;
+  DB_VALUE_KIND_OTHER = 13;
+}
+
+// DbValue is one typed cell. Decimal, float, date, time, timestamp, JSON and
+// other values are the server's own text.
+message DbValue {
+  DbValueKind kind = 1;
+  bool bool_value = 2;
+  int64 int_value = 3;
+  string text = 4;
+  // length is the length in bytes of a text or binary cell before any cut.
+  int64 length = 5;
+  // truncated says text is shorter than the cell: FetchCell reads it whole.
+  bool truncated = 6;
+}
+
+// DbResultColumn describes one result column. The source fields are empty when the
+// driver does not know them.
+message DbResultColumn {
+  string name = 1;
+  string type_name = 2;
+  // nullable is unset when the server does not say.
+  optional bool nullable = 3;
+  string source_schema = 4;
+  string source_table = 5;
+  string source_column = 6;
+}
+
+message DbRow {
+  repeated DbValue cells = 1;
+}
+
+// DbStatementKind is what the host's classifier made of a statement (DB-21).
+enum DbStatementKind {
+  DB_STATEMENT_KIND_UNSPECIFIED = 0;
+  DB_STATEMENT_KIND_READ = 1;
+  DB_STATEMENT_KIND_WRITE = 2;
+  DB_STATEMENT_KIND_DDL = 3;
+  // UNKNOWN is treated as a write.
+  DB_STATEMENT_KIND_UNKNOWN = 4;
+}
+
+// DbStatementError is a statement the server refused or could not finish. The
+// message is the server's, cleaned of the user, the password and control
+// characters and cut at 2 KiB; it is untrusted text.
+message DbStatementError {
+  // error_code is database.query_failed, canceled, database.timeout or
+  // database.unreachable.
+  string error_code = 1;
+  string sql_state = 2;
+  string message = 3;
+  // position is the 1-based character offset in the statement; 0 if unknown.
+  uint32 position = 4;
+}
+
+// DbResult is the outcome of one statement, or of one result set of it.
+message DbResult {
+  uint32 index = 1;
+  DbStatementKind kind = 2;
+  // start_offset and end_offset locate the statement in the request's SQL.
+  uint32 start_offset = 3;
+  uint32 end_offset = 4;
+  // warnings: no_where for an UPDATE or DELETE without WHERE.
+  repeated string warnings = 5;
+  repeated DbResultColumn columns = 6;
+  repeated DbRow rows = 7;
+  // has_more: FetchPage reads more rows of this result. cut: more rows exist
+  // that nothing serves, because the statement was not the last of its run.
+  bool has_more = 8;
+  bool cut = 9;
+  int64 rows_affected = 10;
+  bool has_rows_affected = 11;
+  int64 duration_ms = 12;
+  repeated string notices = 13;
+  // error is set when the statement failed; the run stops there.
+  DbStatementError error = 14;
+}
+
+message OpenSessionRequest {
+  string connection_id = 1;
+  string workspace_id = 2;
+}
+
+message OpenSessionResponse {
+  string session_id = 1;
+}
+
+message CloseSessionRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+}
+
+message CloseSessionResponse {}
+
+message RunQueryRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  // sql is at most 1 MiB and 1000 statements; the host splits it with its own
+  // tokenizer and runs the statements as typed.
+  string sql = 3;
+  // page_rows is the rows of the first page: 500 when 0, at most 5000.
+  uint32 page_rows = 4;
+  // acknowledged_warning says the user saw the prod warning. A write or DDL on
+  // a prod-labelled connection with the warning on is refused with
+  // database.warning_required without it. It is the user's own consent and must
+  // never be set or reused on the agent path (DB-05).
+  bool acknowledged_warning = 5;
+}
+
+message RunQueryResponse {
+  // query_id names the run: FetchPage continues the last result when it has
+  // more, and FetchCell reads cut cells of any result.
+  string query_id = 1;
+  repeated DbResult results = 2;
+}
+
+message FetchPageRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  string query_id = 3;
+  uint32 page_rows = 4;
+}
+
+message FetchPageResponse {
+  DbResult result = 1;
+}
+
+message FetchCellRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  string query_id = 3;
+  uint32 result_index = 4;
+  uint64 row = 5;
+  uint32 column = 6;
+}
+
+message FetchCellResponse {
+  DbValueKind kind = 1;
+  // data is the text or the bytes of the cell, at most 16 MiB.
+  bytes data = 2;
+  int64 length = 3;
+  bool truncated = 4;
+}
+
+message CancelQueryRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+}
+
+message CancelQueryResponse {
+  // canceled is false when the session was running nothing.
+  bool canceled = 1;
+}
+
+// DbTransactionState is the transaction state of a session. For MySQL it is
+// inferred from the statements the session ran.
+message DbTransactionState {
+  bool open = 1;
+  // failed: the transaction is aborted and accepts only a rollback.
+  bool failed = 2;
+  // running: a statement runs now, and the state is the one before it.
+  bool running = 3;
+}
+
+message TransactionStateRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+}
+
+message TransactionStateResponse {
+  DbTransactionState state = 1;
+}
+
+message CommitRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+}
+
+message CommitResponse {
+  DbTransactionState state = 1;
+}
+
+message RollbackRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+}
+
+message RollbackResponse {
+  DbTransactionState state = 1;
+}
+
+// DbHistorySource says who ran a statement.
+enum DbHistorySource {
+  DB_HISTORY_SOURCE_UNSPECIFIED = 0;
+  DB_HISTORY_SOURCE_USER = 1;
+  DB_HISTORY_SOURCE_AGENT = 2;
+}
+
+// DbHistoryEntry is one run of one statement. The SQL is returned in the clear
+// to the app; at rest it is sealed behind the vault.
+message DbHistoryEntry {
+  string id = 1;
+  string connection_id = 2;
+  string sql = 3;
+  // sql_truncated: sql is the first 32 KiB of the statement.
+  bool sql_truncated = 4;
+  google.protobuf.Timestamp started_at = 5;
+  int64 duration_ms = 6;
+  int64 rows = 7;
+  string error_code = 8;
+  DbHistorySource source = 9;
+  // redacted: secrets in the statement (passwords, credentials) were replaced by
+  // '«redacted»' before it was stored.
+  bool redacted = 10;
+}
+
+message ListHistoryRequest {
+  string connection_id = 1;
+  string workspace_id = 2;
+  // search keeps the entries whose SQL contains it, ignoring case.
+  string search = 3;
+  // limit is at most 500; 500 when 0.
+  uint32 limit = 4;
+}
+
+message ListHistoryResponse {
+  // entries are the newest first. A connection keeps 30 days and 10,000
+  // entries.
+  repeated DbHistoryEntry entries = 1;
+}
+
+message ClearHistoryRequest {
+  string connection_id = 1;
+  string workspace_id = 2;
+}
+
+message ClearHistoryResponse {
+  int64 cleared = 1;
+}
+
+// DbExportFormat is a file format of ExportResult.
+enum DbExportFormat {
+  DB_EXPORT_FORMAT_UNSPECIFIED = 0;
+  DB_EXPORT_FORMAT_CSV = 1;
+  DB_EXPORT_FORMAT_TSV = 2;
+  DB_EXPORT_FORMAT_JSON = 3;
+  DB_EXPORT_FORMAT_MARKDOWN = 4;
+  DB_EXPORT_FORMAT_SQL = 5;
+}
+
+message ExportResultRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  // sql is exactly one read statement; it runs again on the session's
+  // connection and streams to the file.
+  string sql = 3;
+  DbExportFormat format = 4;
+  // path is the file the save dialog of the main process chose: absolute and
+  // clean, in an existing directory. A directory, a device or a symlink
+  // pointing outside its directory is refused.
+  string path = 5;
+  // overwrite confirms replacing a file that exists; without it the export is
+  // refused with database.export_exists.
+  bool overwrite = 6;
+  // schema and table name the table of an SQL INSERT export.
+  string schema = 7;
+  string table = 8;
+}
+
+message ExportResultResponse {
+  int64 rows = 1;
+  int64 bytes = 2;
+}

@@ -221,3 +221,24 @@ func TestFakeBlockUntilPendingStopsWhenTheContextEnds(t *testing.T) {
 		t.Fatalf("BlockUntilPending after an abandoned wait = %v, want nil", err)
 	}
 }
+
+// BlockUntilDueWithin names a timer by when it fires: a far-off timer does not
+// satisfy it, a near one does, and a context that ends stops the wait.
+func TestFakeBlockUntilDueWithin(t *testing.T) {
+	t.Parallel()
+	f := clock.NewFake(time.Unix(0, 0))
+	f.NewTimer(24 * time.Hour)
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := f.BlockUntilDueWithin(ended, time.Second); err == nil {
+		t.Fatal("a timer a day away satisfied a one second wait")
+	}
+	f.NewTimer(500 * time.Millisecond)
+	if err := f.BlockUntilDueWithin(t.Context(), time.Second); err != nil {
+		t.Fatalf("a timer due within the limit was not seen: %v", err)
+	}
+	f.Advance(time.Second)
+	if err := f.BlockUntilDueWithin(ended, time.Second); err == nil {
+		t.Fatal("a fired timer still counted as due")
+	}
+}

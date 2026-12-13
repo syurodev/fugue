@@ -71,6 +71,33 @@ func (f *Fake) BlockUntilPending(ctx context.Context, n int) error {
 	}
 }
 
+// BlockUntilDueWithin returns once a timer is waiting that fires within d of the
+// fake time, or with the context's error when ctx ends first. Unlike a count of
+// pending timers it ignores timers that other parts of the system keep for far
+// ahead (a daily task), so it names the timer a test waits for by when it fires.
+func (f *Fake) BlockUntilDueWithin(ctx context.Context, d time.Duration) error {
+	for {
+		f.mu.Lock()
+		limit := f.now.Add(d)
+		for _, t := range f.timers {
+			if !t.deadline.After(limit) {
+				f.mu.Unlock()
+				return nil
+			}
+		}
+		if f.armed == nil {
+			f.armed = make(chan struct{})
+		}
+		wake := f.armed
+		f.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return fmt.Errorf("wait for a timer due within %v: %w", d, context.Cause(ctx))
+		}
+	}
+}
+
 // Advance moves the clock forward by d, firing due timers on the way. A timer
 // created by a goroutine that reacts to a firing is seen only on the next call.
 func (f *Fake) Advance(d time.Duration) {

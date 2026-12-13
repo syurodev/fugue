@@ -131,6 +131,17 @@ const (
 	DatabaseTimeout             Code = "database.timeout"
 	DatabaseTunnelFailed        Code = "database.tunnel_failed"
 	DatabaseUnreachable         Code = "database.unreachable"
+	DatabaseQueryFailed         Code = "database.query_failed"
+	DatabaseWarningRequired     Code = "database.warning_required"
+	DatabaseSessionNotFound     Code = "database.session_not_found"
+	DatabaseSessionBusy         Code = "database.session_busy"
+	DatabaseSessionLimit        Code = "database.session_limit"
+	DatabaseCursorExpired       Code = "database.cursor_expired"
+	DatabaseSQLTooLarge         Code = "database.sql_too_large"
+	DatabaseExportPathInvalid   Code = "database.export_path_invalid"
+	DatabaseExportExists        Code = "database.export_exists"
+	DatabaseExportInvalid       Code = "database.export_invalid"
+	DatabaseExportTooLarge      Code = "database.export_too_large"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -224,6 +235,17 @@ func databaseRegistry() []Entry {
 		{DatabaseTimeout, true, "the database server did not answer in time"},
 		{DatabaseTunnelFailed, true, "the SSH tunnel to the database could not be opened"},
 		{DatabaseUnreachable, true, "the database server could not be reached"},
+		{DatabaseQueryFailed, true, "a statement failed on the server; the server's cleaned text and SQLSTATE travel in the statement result, never in the error"},
+		{DatabaseWarningRequired, true, "a write or DDL on a prod-labelled connection needs acknowledged_warning = true while the connection's warning is on"},
+		{DatabaseSessionNotFound, true, "the query session does not exist, was closed or idled out, or belongs to another workspace"},
+		{DatabaseSessionBusy, true, "the session is running a statement; one runs at a time"},
+		{DatabaseSessionLimit, true, "the connection already has 16 open sessions"},
+		{DatabaseCursorExpired, true, "the result cursor or the cell is no longer available: it idled out for 5 minutes, a newer run replaced it, or the cell was not kept"},
+		{DatabaseSQLTooLarge, true, "the SQL is larger than 1 MiB or holds more than 1000 statements"},
+		{DatabaseExportPathInvalid, true, "the export path is not an absolute path to a regular file in a directory, or it resolves to a directory, a device or a symlink pointing outside its directory"},
+		{DatabaseExportExists, true, "the export file exists and overwrite was not confirmed"},
+		{DatabaseExportInvalid, true, "an export needs exactly one read statement and, for SQL INSERT, a table name"},
+		{DatabaseExportTooLarge, true, "the export reached the 4 GiB file limit and was removed"},
 	}
 }
 

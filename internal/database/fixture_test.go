@@ -208,6 +208,17 @@ type fakeDriver struct {
 	// openGate, when set, blocks Open until it is closed or the context ends.
 	openGate chan struct{}
 	opening  chan struct{}
+	// conns are the connections handed to sessions; script, when set, prepares
+	// each; connErr fails OpenConn.
+	conns   []*fakeConn
+	script  func(*fakeConn)
+	connErr error
+}
+
+func (d *fakeDriver) conn(i int) *fakeConn {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conns[i]
 }
 
 func (d *fakeDriver) Open(ctx context.Context, spec *Spec) (Handle, error) {
@@ -255,6 +266,20 @@ type fakeHandle struct {
 	d      *fakeDriver
 	closed chan struct{}
 	once   sync.Once
+}
+
+func (h *fakeHandle) OpenConn(context.Context) (Conn, error) {
+	h.d.mu.Lock()
+	defer h.d.mu.Unlock()
+	if h.d.connErr != nil {
+		return nil, h.d.connErr
+	}
+	c := newFakeConn()
+	h.d.conns = append(h.d.conns, c)
+	if h.d.script != nil {
+		h.d.script(c)
+	}
+	return c, nil
 }
 
 func (h *fakeHandle) Ping(context.Context) (Info, error) {

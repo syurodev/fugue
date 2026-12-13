@@ -41,6 +41,9 @@ type Handle interface {
 	Ping(ctx context.Context) (Info, error)
 	// ListDatabases lists the databases the user can connect to.
 	ListDatabases(ctx context.Context) ([]string, error)
+	// OpenConn opens a dedicated connection for a session, outside the pool's
+	// limits: the host bounds sessions itself (DB-11).
+	OpenConn(ctx context.Context) (Conn, error)
 	// Close closes the pool and every connection in it.
 	Close()
 }

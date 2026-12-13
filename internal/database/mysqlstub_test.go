@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/supervise"
@@ -62,6 +63,12 @@ type mysqlStub struct {
 	// reject, when set, answers the client's response with an error packet of
 	// that text.
 	reject string
+	// endless, when set, answers the first query with packets of the maximum
+	// size that never end, until the client closes the connection; sent counts
+	// the bytes written and endlessDone is closed when the stub gave up.
+	endless     bool
+	sent        atomic.Int64
+	endlessDone chan struct{}
 
 	mu       sync.Mutex
 	next     []byte
@@ -75,6 +82,7 @@ func startMySQLStub(t *testing.T, s *mysqlStub) *mysqlStub {
 	s.t = t
 	s.ln = loopbackListener(t)
 	s.acked = make(chan struct{}, 4)
+	s.endlessDone = make(chan struct{})
 	if s.plugin == "" {
 		s.plugin = "mysql_native_password"
 	}
@@ -237,6 +245,10 @@ func (s *mysqlStub) commands(rw io.ReadWriter) {
 		case 0x01: // COM_QUIT
 			return
 		case 0x03: // COM_QUERY
+			if s.endless {
+				s.sendEndless(rw)
+				return
+			}
 			if s.localInfile == "" {
 				writePacket(rw, 1, okPacket())
 				continue
@@ -249,6 +261,19 @@ func (s *mysqlStub) commands(rw io.ReadWriter) {
 		default: // COM_PING and the rest
 			writePacket(rw, 1, okPacket())
 		}
+	}
+}
+
+// sendEndless writes packets of the maximum size, one logical packet that never
+// ends, until a write fails.
+func (s *mysqlStub) sendEndless(w io.Writer) {
+	defer close(s.endlessDone)
+	chunk := make([]byte, 1<<24-1)
+	for seq := byte(1); ; seq++ {
+		if !writePacket(w, seq, chunk) {
+			return
+		}
+		s.sent.Add(int64(len(chunk)))
 	}
 }
 

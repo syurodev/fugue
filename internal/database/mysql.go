@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	myMaxOpen       = 4
+	myMaxOpen       = MaxSessionsPerConnection + 4
 	myMaxIdle       = 2
 	myMaxIdleTime   = 5 * time.Minute
 	myConnectBudget = 15 * time.Second
@@ -46,7 +46,13 @@ func mysqlConfig(spec *Spec) *mysql.Config {
 		// dial function below still opens the TCP connection.
 		cfg.Net = "unix"
 	}
-	cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return spec.Dial(ctx) }
+	cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		conn, err := spec.Dial(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return newLimitedConn(conn, spec.TLS != nil), nil
+	}
 	cfg.TLS = spec.TLS
 	cfg.Timeout = myConnectBudget
 	// The driver would log, to stderr, text the server chose (a plugin name).
@@ -57,6 +63,10 @@ func mysqlConfig(spec *Spec) *mysql.Config {
 	cfg.AllowFallbackToPlaintext = false
 	cfg.MultiStatements = false
 	cfg.InterpolateParams = false
+	// MaxAllowedPacket bounds what the driver writes only; reads are bounded by
+	// limitedConn (my_limit.go). 64 MiB is the driver's default, spelled out so
+	// a change of the default cannot raise it.
+	cfg.MaxAllowedPacket = 64 << 20
 	return cfg
 }
 

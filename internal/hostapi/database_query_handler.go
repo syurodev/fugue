@@ -1,0 +1,137 @@
+package hostapi
+
+import (
+	"context"
+	"fmt"
+	"math"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/syurodev/fugue/internal/app"
+	databasev1 "github.com/syurodev/fugue/pkg/pb/fugue/database/v1"
+)
+
+// checked is unary with the principal check first: the caller must be the app
+// before a request field is read or converted, so a refused caller learns
+// nothing about how its request parsed.
+func checked[Out, Res any](ctx context.Context, h *databaseHandler, call func(principal string, svc *app.DatabaseService) (Out, error), wrap func(Out) *Res) (*connect.Response[Res], error) {
+	return unary(ctx, h, func(principal string, svc *app.DatabaseService) (Out, error) {
+		if err := svc.CheckPrincipal(principal); err != nil {
+			var zero Out
+			return zero, fmt.Errorf("check the principal: %w", err)
+		}
+		return call(principal, svc)
+	}, wrap)
+}
+
+func (h *databaseHandler) OpenSession(ctx context.Context, req *connect.Request[databasev1.OpenSessionRequest]) (*connect.Response[databasev1.OpenSessionResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBSessionInfo, error) {
+		return svc.OpenSession(ctx, principal, req.Msg.GetConnectionId(), req.Msg.GetWorkspaceId())
+	}, func(s app.DBSessionInfo) *databasev1.OpenSessionResponse {
+		return &databasev1.OpenSessionResponse{SessionId: s.ID}
+	})
+}
+
+func (h *databaseHandler) CloseSession(ctx context.Context, req *connect.Request[databasev1.CloseSessionRequest]) (*connect.Response[databasev1.CloseSessionResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (struct{}, error) {
+		return struct{}{}, svc.CloseSession(ctx, principal, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId())
+	}, wrapClosed)
+}
+
+func (h *databaseHandler) RunQuery(ctx context.Context, req *connect.Request[databasev1.RunQueryRequest]) (*connect.Response[databasev1.RunQueryResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBRunOutput, error) {
+		return svc.RunQuery(ctx, principal, &app.DBRunInput{
+			SessionID: req.Msg.GetSessionId(), WorkspaceID: req.Msg.GetWorkspaceId(), SQL: req.Msg.GetSql(),
+			PageRows: pageRows(req.Msg.GetPageRows()), Acknowledged: req.Msg.GetAcknowledgedWarning(), Source: "user",
+		})
+	}, func(o app.DBRunOutput) *databasev1.RunQueryResponse {
+		results := make([]*databasev1.DbResult, len(o.Results))
+		for i := range o.Results {
+			results[i] = protoDBResult(&o.Results[i])
+		}
+		return &databasev1.RunQueryResponse{QueryId: o.QueryID, Results: results}
+	})
+}
+
+func (h *databaseHandler) FetchPage(ctx context.Context, req *connect.Request[databasev1.FetchPageRequest]) (*connect.Response[databasev1.FetchPageResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBResult, error) {
+		return svc.FetchPage(ctx, principal, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId(), req.Msg.GetQueryId(), pageRows(req.Msg.GetPageRows()))
+	}, func(r app.DBResult) *databasev1.FetchPageResponse {
+		return &databasev1.FetchPageResponse{Result: protoDBResult(&r)}
+	})
+}
+
+func (h *databaseHandler) FetchCell(ctx context.Context, req *connect.Request[databasev1.FetchCellRequest]) (*connect.Response[databasev1.FetchCellResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBCell, error) {
+		row := req.Msg.GetRow()
+		if row > math.MaxInt64 {
+			row = math.MaxInt64
+		}
+		return svc.FetchCell(ctx, principal, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId(), req.Msg.GetQueryId(),
+			int(min(req.Msg.GetResultIndex(), math.MaxInt32)), int64(row), int(min(req.Msg.GetColumn(), math.MaxInt32)))
+	}, func(c app.DBCell) *databasev1.FetchCellResponse {
+		return &databasev1.FetchCellResponse{Kind: protoValueKind(c.Kind), Data: c.Data, Length: c.Length, Truncated: c.Truncated}
+	})
+}
+
+func (h *databaseHandler) CancelQuery(ctx context.Context, req *connect.Request[databasev1.CancelQueryRequest]) (*connect.Response[databasev1.CancelQueryResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (bool, error) {
+		return svc.CancelQuery(ctx, principal, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId())
+	}, wrapCanceled)
+}
+
+// txOp is a transaction call of the service: TransactionState, Commit or Rollback.
+type txOp func(svc *app.DatabaseService, ctx context.Context, principal, sessionID, workspaceID string) (app.DBTxInfo, error)
+
+func txRPC[Res any](ctx context.Context, h *databaseHandler, op txOp, sessionID, workspaceID string, wrap func(*databasev1.DbTransactionState) *Res) (*connect.Response[Res], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBTxInfo, error) {
+		return op(svc, ctx, principal, sessionID, workspaceID)
+	}, func(t app.DBTxInfo) *Res { return wrap(protoTxState(&t)) })
+}
+
+func (h *databaseHandler) TransactionState(ctx context.Context, req *connect.Request[databasev1.TransactionStateRequest]) (*connect.Response[databasev1.TransactionStateResponse], error) {
+	return txRPC(ctx, h, (*app.DatabaseService).TransactionState, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId(), wrapTxState)
+}
+
+func (h *databaseHandler) Commit(ctx context.Context, req *connect.Request[databasev1.CommitRequest]) (*connect.Response[databasev1.CommitResponse], error) {
+	return txRPC(ctx, h, (*app.DatabaseService).Commit, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId(), wrapCommit)
+}
+
+func (h *databaseHandler) Rollback(ctx context.Context, req *connect.Request[databasev1.RollbackRequest]) (*connect.Response[databasev1.RollbackResponse], error) {
+	return txRPC(ctx, h, (*app.DatabaseService).Rollback, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId(), wrapRollback)
+}
+
+func (h *databaseHandler) ListHistory(ctx context.Context, req *connect.Request[databasev1.ListHistoryRequest]) (*connect.Response[databasev1.ListHistoryResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) ([]app.DBHistoryEntry, error) {
+		return svc.ListHistory(ctx, principal, req.Msg.GetConnectionId(), req.Msg.GetWorkspaceId(), req.Msg.GetSearch(), pageRows(req.Msg.GetLimit()))
+	}, func(entries []app.DBHistoryEntry) *databasev1.ListHistoryResponse {
+		out := make([]*databasev1.DbHistoryEntry, len(entries))
+		for i := range entries {
+			e := &entries[i]
+			out[i] = &databasev1.DbHistoryEntry{
+				Id: e.ID, ConnectionId: e.ConnectionID, Sql: e.SQL, SqlTruncated: e.SQLTruncated, Redacted: e.Redacted, StartedAt: timestamppb.New(e.StartedAt),
+				DurationMs: e.Duration.Milliseconds(), Rows: e.Rows, ErrorCode: e.ErrorCode, Source: protoHistorySource(e.Source),
+			}
+		}
+		return &databasev1.ListHistoryResponse{Entries: out}
+	})
+}
+
+func (h *databaseHandler) ClearHistory(ctx context.Context, req *connect.Request[databasev1.ClearHistoryRequest]) (*connect.Response[databasev1.ClearHistoryResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (int64, error) {
+		return svc.ClearHistory(ctx, principal, req.Msg.GetConnectionId(), req.Msg.GetWorkspaceId())
+	}, wrapCleared)
+}
+
+func (h *databaseHandler) ExportResult(ctx context.Context, req *connect.Request[databasev1.ExportResultRequest]) (*connect.Response[databasev1.ExportResultResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBExportOutput, error) {
+		return svc.ExportResult(ctx, principal, &app.DBExportInput{
+			SessionID: req.Msg.GetSessionId(), WorkspaceID: req.Msg.GetWorkspaceId(), SQL: req.Msg.GetSql(),
+			Format: exportFormat(req.Msg.GetFormat()), Path: req.Msg.GetPath(), Overwrite: req.Msg.GetOverwrite(),
+			Schema: req.Msg.GetSchema(), Table: req.Msg.GetTable(),
+		})
+	}, func(o app.DBExportOutput) *databasev1.ExportResultResponse {
+		return &databasev1.ExportResultResponse{Rows: o.Rows, Bytes: o.Bytes}
+	})
+}

@@ -285,7 +285,7 @@ func TestAbandonedAcquireReleasesItsLease(t *testing.T) {
 	}
 	close(f.driver.openGate)
 	// The drained lease is released, the idle timer arms and closes the pool.
-	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
+	if err := f.clk.BlockUntilPending(t.Context(), 1+retentionTimers); err != nil {
 		t.Fatal(err)
 	}
 	h := f.driver.handle(0)
@@ -468,7 +468,7 @@ func TestForwardRetriesBackOff(t *testing.T) {
 	c := tunneledConn()
 	saved := f.saveWithPassword(&c)
 	res := f.acquireAsync(t.Context(), saved.ID)
-	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
+	if err := f.clk.BlockUntilPending(t.Context(), 1+retentionTimers); err != nil {
 		t.Fatal(err)
 	}
 	if fw, _ := f.tunnels.stats(); fw != 1 {
@@ -479,7 +479,7 @@ func TestForwardRetriesBackOff(t *testing.T) {
 		t.Fatalf("%d forwards before the delay was over", fw)
 	}
 	f.clk.Advance(time.Nanosecond)
-	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
+	if err := f.clk.BlockUntilPending(t.Context(), 1+retentionTimers); err != nil {
 		t.Fatal(err)
 	}
 	f.clk.Advance(2*forwardBackoff - time.Nanosecond)
@@ -527,7 +527,7 @@ func TestForwardIsStoppedByTheContext(t *testing.T) {
 	c := tunneledConn()
 	saved := f.saveWithPassword(&c)
 	res := f.acquireAsync(t.Context(), saved.ID)
-	if err := f.clk.BlockUntilPending(t.Context(), 1); err != nil {
+	if err := f.clk.BlockUntilPending(t.Context(), 1+retentionTimers); err != nil {
 		t.Fatal(err)
 	}
 	f.vault.Lock() // cancels the open, which is sleeping between attempts

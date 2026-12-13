@@ -528,8 +528,10 @@ func TestLeaseGraceEndToEnd(t *testing.T) {
 	// through the fake clock and the drain removes the discovery files.
 	httpClient.CloseIdleConnections()
 	<-backend.released
-	if clk.Pending() != 1 {
-		t.Fatalf("grace timer not armed after the last lease dropped: %d pending", clk.Pending())
+	// Services keep timers for far ahead (the database history retention): the
+	// grace is the one due within it.
+	if err := clk.BlockUntilDueWithin(t.Context(), 10*time.Second); err != nil {
+		t.Fatalf("grace timer not armed after the last lease dropped: %v", err)
 	}
 	clk.Advance(10 * time.Second)
 	<-hp.DrainDone()

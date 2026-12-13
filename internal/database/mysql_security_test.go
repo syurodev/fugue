@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"net"
 	"os"
@@ -442,4 +443,55 @@ func TestDirectLoopbackDialRefusesANonLoopbackPeer(t *testing.T) {
 		t.Fatalf("a real loopback peer: %v", err)
 	}
 	closeQuietly(conn)
+}
+
+// A server that never ends a split packet must fail the connection once the
+// logical packet passes the limit, instead of growing the host's memory.
+func TestMySQLEndlessSplitPacketFailsTheConnection(t *testing.T) {
+	t.Parallel()
+	stub := startMySQLStub(t, &mysqlStub{endless: true})
+	h, err := mysqlDriver{}.Open(t.Context(), mysqlSpec(stub.addr()))
+	if err == nil {
+		h.Close()
+		t.Fatal("a statement answered with an endless packet succeeded")
+	}
+	testutil.Await(t, stub.endlessDone)
+	if sent := stub.sent.Load(); sent < mysqlMaxPacketBytes/2 || sent > 2*mysqlMaxPacketBytes {
+		t.Fatalf("the stub sent %d bytes before the connection failed, want about %d", sent, mysqlMaxPacketBytes)
+	}
+}
+
+// The limiter follows packet framing without TLS: many packets are fine, one
+// logical packet in pieces is not; with TLS it counts a command's response.
+func TestLimitedConnFramingAndResponses(t *testing.T) {
+	t.Parallel()
+	frame := func(n uint32, seq byte) []byte {
+		header := binary.LittleEndian.AppendUint32(nil, n&0xFFFFFF)
+		header[3] = seq
+		return append(header, make([]byte, n)...)
+	}
+	plain := &limitedConn{parse: true, packetLimit: 100}
+	for i := range 50 { // 50 separate packets of 10 bytes: 500 bytes, none above the limit
+		if !plain.account(frame(10, byte(i))) {
+			t.Fatal("separate small packets were refused")
+		}
+	}
+	// A header and a body in odd pieces still count.
+	whole := frame(60, 0)
+	if !plain.account(whole[:2]) || !plain.account(whole[2:7]) || !plain.account(whole[7:]) {
+		t.Fatal("a packet read in pieces was refused")
+	}
+	max := &limitedConn{parse: true, packetLimit: 100}
+	piece := frame(1<<24-1, 0)[:4] // a maximum-size packet continues the logical one
+	if max.account(piece) {
+		t.Fatal("a maximum-size packet above the limit was accepted")
+	}
+	tls := &limitedConn{responseLimit: 100}
+	if !tls.account(make([]byte, 60)) || tls.account(make([]byte, 60)) {
+		t.Fatal("the response limit did not apply")
+	}
+	tls.read = 0 // what a write does
+	if !tls.account(make([]byte, 60)) {
+		t.Fatal("a new command did not reset the count")
+	}
 }

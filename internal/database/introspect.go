@@ -257,8 +257,6 @@ func (s *Service) RefreshSchema(ctx context.Context, id, workspaceID, database, 
 // InvalidateCatalog drops everything cached for a connection. The query flow
 // calls it after any DDL statement finishes (database.mdx §8), and a DDL
 // statement may touch any schema through a foreign key.
-//
-// TODO(FUG-289): D1b calls InvalidateCatalog after DDL.
 func (s *Service) InvalidateCatalog(id string) {
 	s.catalog.invalidate(id, "", "", true)
 }
