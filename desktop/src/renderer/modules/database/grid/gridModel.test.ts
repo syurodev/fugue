@@ -195,17 +195,40 @@ describe("copy", () => {
   it("keeps a quote and a backslash in a string a value, in both dialects", () => {
     const one = { columns: [col("c")], rows: [[cell("text", `it's a\\b`)]], rect: { row0: 0, row1: 0, col0: 0, col1: 0 }, table: ["s", "t"] };
     expect(copy("sql", { ...one, dialect: pg }).text).toBe(`INSERT INTO "s"."t" ("c") VALUES (E'it''s a\\\\b');\n`);
-    expect(copy("sql", { ...one, dialect: my }).text).toBe("INSERT INTO `s`.`t` (`c`) VALUES ('it''s a\\\\b');\n");
+    expect(copy("sql", { ...one, dialect: my }).text).toBe(
+      `INSERT INTO \`s\`.\`t\` (\`c\`) VALUES (_utf8mb4 X'${Array.from(new TextEncoder().encode("it's a\\b"), (b) => b.toString(16).padStart(2, "0")).join("")}');\n`,
+    );
     const hostile = { ...one, table: [`a"b`, "t`c"], columns: [col(`x"y`)] };
     expect(copy("sql", { ...hostile, dialect: pg }).text).toContain(`"a""b"."t\`c" ("x""y")`);
     expect(copy("sql", { ...hostile, dialect: my }).text).toContain('`a"b`.`t``c` (`x"y`)');
   });
 
-  it("does not double a backslash for a MySQL session that has NO_BACKSLASH_ESCAPES", () => {
-    const one = { columns: [col("c")], rows: [[cell("text", "a\\b'c")]], rect: { row0: 0, row1: 0, col0: 0, col1: 0 }, table: ["t"], dialect: my };
-    expect(copy("sql", one).text).toBe("INSERT INTO `t` (`c`) VALUES ('a\\\\b''c');\n");
-    expect(copy("sql", { ...one, noBackslashEscapes: true }).text).toBe("INSERT INTO `t` (`c`) VALUES ('a\\b''c');\n");
-    expect(copy("sql", { ...one, dialect: pg, noBackslashEscapes: true }).text).toContain("E'a\\\\b''c'");
+  it("writes a string with a backslash or a NUL as hex, so it reads the same with and without NO_BACKSLASH_ESCAPES", () => {
+    const one = (text: string) => ({
+      columns: [col("c")],
+      rows: [[cell("text", text)]],
+      rect: { row0: 0, row1: 0, col0: 0, col1: 0 },
+      table: ["t"],
+      dialect: my,
+    });
+    const hex = (text: string) => Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, "0")).join("");
+    for (const text of ["x\\", "a\\b", "it\\'s", "nul\0here", "\\"]) {
+      const want = `INSERT INTO \`t\` (\`c\`) VALUES (_utf8mb4 X'${hex(text)}');\n`;
+      expect(copy("sql", one(text)).text).toBe(want);
+      expect(copy("sql", { ...one(text), noBackslashEscapes: true }).text).toBe(want);
+    }
+    // A pair of cells that would break out of the literals if a backslash were doubled or left alone.
+    const pair = copy("sql", {
+      ...one("x\\"),
+      columns: [col("a"), col("b")],
+      rows: [[cell("text", "x\\"), cell("text", ", 1); DROP TABLE t; -- ")]],
+      rect: { row0: 0, row1: 0, col0: 0, col1: 1 },
+    }).text;
+    expect(pair).toBe(`INSERT INTO \`t\` (\`a\`, \`b\`) VALUES (_utf8mb4 X'${hex("x\\")}', ', 1); DROP TABLE t; -- ');\n`);
+    // Plain strings stay plain, with quotes doubled, in both modes.
+    for (const flag of [false, true]) expect(copy("sql", { ...one("it's"), noBackslashEscapes: flag }).text).toBe("INSERT INTO `t` (`c`) VALUES ('it''s');\n");
+    // PostgreSQL keeps its own escape string.
+    expect(copy("sql", { ...one("a\\b"), dialect: pg }).text).toContain("E'a\\\\b'");
   });
 
   it("copies binary as a dialect literal, and counts cells the grid holds only in part", () => {
@@ -249,8 +272,16 @@ describe("packed rows", () => {
     expect(cellAt(a, 0)).toMatchObject({ kind: "null", text: "" });
     expect(cellAt(a, 1)).toMatchObject({ kind: "text", text: "" });
   });
+  it("keeps a lone surrogate from disturbing its neighbours", () => {
+    const row = packRows([[cell("text", "\uD800\u4e00"), cell("text", "after"), cell("text", "\uDC00"), cell("text", "end")]])[0];
+    if (!row) throw new Error("no row");
+    // The lone surrogate is written as U+FFFD, as the encoder does, and the cells around it are intact.
+    expect(unpackRow(row).map((c) => c.text)).toEqual(["\ufffd\u4e00", "after", "\ufffd", "end"]);
+    expect(utf8Length("\uD800\u4e00")).toBe(new TextEncoder().encode("\uD800\u4e00").length);
+  });
   it("counts UTF-8 bytes the way the encoder does", () => {
-    for (const s of ["", "abc", "h\u00e9llo", "\u20ac", "a\ud83d\ude00b"]) expect(utf8Length(s)).toBe(new TextEncoder().encode(s).length);
+    for (const s of ["", "abc", "h\u00e9llo", "\u20ac", "a\ud83d\ude00b", "\uD800", "\uDC00x", "\uD800\u4e00", "\ud83d"])
+      expect(utf8Length(s)).toBe(new TextEncoder().encode(s).length);
   });
   it("keeps a page as a few typed arrays, not an object or a string per cell", () => {
     const page = packRows(Array.from({ length: 1000 }, (_, r) => Array.from({ length: 30 }, (_, c) => cell("int", String(r * 30 + c)))));

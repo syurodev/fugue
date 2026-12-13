@@ -34,14 +34,14 @@ export interface PackedRow {
   readonly index: number;
 }
 
-/** The bytes of `s` in UTF-8, counted without making them. */
+/** The bytes of `s` in UTF-8, counted without making them. A lone surrogate is written as U+FFFD (three bytes), as the encoder does. */
 export function utf8Length(s: string): number {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c < 0x80) n += 1;
     else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) {
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
       n += 4;
       i++;
     } else n += 3;
@@ -73,7 +73,9 @@ export function packRows(rows: readonly (readonly CellVM[])[]): PackedRow[] {
   for (let r = 0; r < rows.length; r++) {
     for (let c = 0; c < cols; c++) {
       const cell = rows[r]?.[c];
-      if (cell && cell.kind !== "null" && cell.text !== "") encoder.encodeInto(cell.text, bytes.subarray(starts[r * cols + c] as number));
+      if (!cell || cell.kind === "null" || cell.text === "") continue;
+      // Bounded to this cell's own bytes: whatever the count above said, the encoder cannot write into the next cell.
+      encoder.encodeInto(cell.text, bytes.subarray(starts[r * cols + c] as number, starts[r * cols + c + 1] as number));
     }
   }
   const page: PackedPage = { cols, bytes, starts, flags, lengths };

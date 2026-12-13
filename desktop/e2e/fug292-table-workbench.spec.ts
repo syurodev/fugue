@@ -163,6 +163,7 @@ for (const theme of ["light", "dark"] as const) {
       await shot(page, name("fk-jump"));
       // A NULL key has no arrow.
       await page.locator('[data-part="table-tab"]', { hasText: "orders" }).first().click();
+      await expect(page.locator('[data-part="workbench"][data-table="customers"]')).toBeHidden();
       await grid(page).evaluate((el) => {
         el.scrollLeft = 0;
       });
