@@ -87,7 +87,16 @@ export type DbTreeRow =
       readonly count: number;
       readonly expanded: boolean;
     }
-  | { readonly kind: "object"; readonly key: string; readonly depth: number; readonly object: DbObjectVM; readonly warnings: readonly DbWarningVM[] }
+  | {
+      readonly kind: "object";
+      readonly key: string;
+      readonly depth: number;
+      readonly object: DbObjectVM;
+      /** Where the object lives, for what acts on it (the table export). */
+      readonly conn: DbConnectionVM;
+      readonly schema: string;
+      readonly warnings: readonly DbWarningVM[];
+    }
   | {
       readonly kind: "status";
       readonly key: string;
@@ -212,7 +221,7 @@ function objectRows(c: DbConnectionVM, db: string, schema: DbSchemaVM, depth: nu
     if (!open) continue;
     for (const o of inKind) {
       const own = warnings.filter((w) => w.object === o.name.display && w.schema === schema.name.display && w.code !== "truncated");
-      rows.push({ kind: "object", key: `o:${sKey}:${kind}:${o.name.name}`, depth: depth + 1, object: o, warnings: own });
+      rows.push({ kind: "object", key: `o:${sKey}:${kind}:${o.name.name}`, depth: depth + 1, object: o, conn: c, schema: schema.name.name, warnings: own });
     }
   }
   if (objects.length === 0) rows.push({ kind: "status", key: `${listKey}:empty`, depth, status: "empty", text: "No objects" });

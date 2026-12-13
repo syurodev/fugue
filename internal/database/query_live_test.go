@@ -592,7 +592,7 @@ func TestDBE09LiveExport(t *testing.T) {
 			sess := l.session()
 			sql := "SELECT g AS id, concat('=cmd', g) AS note FROM (" + l.series(2500) + ") s ORDER BY g"
 			path := filepath.Join(t.TempDir(), "out.csv")
-			out, err := l.f.svc.ExportResult(t.Context(), &ExportInput{SessionID: sess, WorkspaceID: testWS, SQL: sql, Format: FormatCSV, Path: path})
+			out, err := l.f.exportTo(sess, path, &ExportInput{SQL: sql, Format: FormatCSV})
 			if err != nil || out.Rows != 2500 {
 				t.Fatalf("export = %+v, %v", out, err)
 			}

@@ -24,6 +24,10 @@ type (
 	DBHistoryEntry = database.HistoryEntry
 	// DBExportInput is an export request.
 	DBExportInput = database.ExportInput
+	// DBExportGrantInput registers the file a save dialog chose.
+	DBExportGrantInput = database.ExportGrantInput
+	// DBExportGrant is a one-time token for that file.
+	DBExportGrant = database.ExportGrant
 	// DBExportOutput says what an export wrote.
 	DBExportOutput = database.ExportOutput
 	// DBExportFormat is a file format of an export.
@@ -135,6 +139,15 @@ func (s *DatabaseService) ClearHistory(ctx context.Context, principal, connectio
 	}
 	out, err := s.svc.ClearHistory(ctx, connectionID, workspaceID)
 	return out, dbErr("clear database history", err)
+}
+
+// RegisterExportGrant records the save dialog's path and returns its token.
+func (s *DatabaseService) RegisterExportGrant(ctx context.Context, principal string, in *DBExportGrantInput) (DBExportGrant, error) {
+	if err := requireDatabaseAppPrincipal(principal); err != nil {
+		return DBExportGrant{}, err
+	}
+	out, err := s.svc.RegisterExportGrant(ctx, in)
+	return out, dbErr("register database export grant", err)
 }
 
 // ExportResult streams the rows of a read statement to a file.

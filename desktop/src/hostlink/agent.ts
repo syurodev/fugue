@@ -5,6 +5,7 @@
 
 import type net from "node:net";
 import { ClientKind } from "../gen/fugue/host/v1/hello_pb";
+import { ExportGrantLedger, registerExportGrant } from "./exportGrants";
 import { HostLink } from "./link";
 import type { PortLike } from "./ports";
 import { dialHost, HostNotRunningError, UntrustedHostError } from "./socket";
@@ -39,6 +40,7 @@ export class HostlinkAgent {
   private nextRequestId = 1;
   private readonly ensureWaiters = new Map<number, EnsureWaiter>();
   private readonly dialRaw: () => Promise<net.Socket>;
+  private readonly exportGrants = new ExportGrantLedger();
 
   constructor(private readonly deps: HostlinkAgentDeps) {
     this.dialRaw = deps.dial ?? (() => dialHost());
@@ -47,6 +49,7 @@ export class HostlinkAgent {
       clientName: deps.clientName,
       clientVersion: deps.clientVersion,
       clientKind: ClientKind.APP,
+      requestGuard: (windowId, path, body) => this.exportGrants.guard(windowId, path, body),
     });
   }
 
@@ -85,7 +88,12 @@ export class HostlinkAgent {
       case "detach": {
         if (typeof msg.windowId === "number") {
           this.appLink.detach(msg.windowId);
+          this.exportGrants.dropWindow(msg.windowId);
         }
+        return;
+      }
+      case "register-export-grant": {
+        this.handleRegisterExportGrant(msg);
         return;
       }
       case "drop-app-lease": {
@@ -136,6 +144,19 @@ export class HostlinkAgent {
         return;
       }
     }
+  }
+
+  /** The main process chose a file in the save dialog: ask the host for its grant and answer main with the token (FUG-306). */
+  private handleRegisterExportGrant(msg: Record<string, unknown>): void {
+    const { requestId, windowId, sessionId, workspaceId, path } = msg;
+    if (typeof requestId !== "number") return;
+    if (typeof windowId !== "number" || typeof sessionId !== "string" || typeof workspaceId !== "string" || typeof path !== "string") {
+      this.deps.parent.postMessage({ t: "export-grant", requestId, ok: false, code: "invalid_argument" });
+      return;
+    }
+    void registerExportGrant(this.appLink, this.exportGrants, { windowId, sessionId, workspaceId, path }).then((outcome) => {
+      this.deps.parent.postMessage({ t: "export-grant", requestId, ...outcome });
+    });
   }
 
   setBackground(enabled: boolean): void {

@@ -110,6 +110,9 @@ const (
 	// DatabaseServiceClearHistoryProcedure is the fully-qualified name of the DatabaseService's
 	// ClearHistory RPC.
 	DatabaseServiceClearHistoryProcedure = "/fugue.database.v1.DatabaseService/ClearHistory"
+	// DatabaseServiceRegisterExportGrantProcedure is the fully-qualified name of the DatabaseService's
+	// RegisterExportGrant RPC.
+	DatabaseServiceRegisterExportGrantProcedure = "/fugue.database.v1.DatabaseService/RegisterExportGrant"
 	// DatabaseServiceExportResultProcedure is the fully-qualified name of the DatabaseService's
 	// ExportResult RPC.
 	DatabaseServiceExportResultProcedure = "/fugue.database.v1.DatabaseService/ExportResult"
@@ -153,6 +156,12 @@ type DatabaseServiceClient interface {
 	Rollback(context.Context, *connect.Request[v1.RollbackRequest]) (*connect.Response[v1.RollbackResponse], error)
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error)
+	// RegisterExportGrant turns the save dialog's path into a one-time token.
+	// The desktop's main process calls it through the hostlink; the renderer's
+	// allowlist does not list it, and the host binds the token to the
+	// connection that registered it.
+	RegisterExportGrant(context.Context, *connect.Request[v1.RegisterExportGrantRequest]) (*connect.Response[v1.RegisterExportGrantResponse], error)
+	// ExportResult streams a read statement to the file a grant names.
 	ExportResult(context.Context, *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error)
 }
 
@@ -323,6 +332,12 @@ func NewDatabaseServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(databaseServiceMethods.ByName("ClearHistory")),
 			connect.WithClientOptions(opts...),
 		),
+		registerExportGrant: connect.NewClient[v1.RegisterExportGrantRequest, v1.RegisterExportGrantResponse](
+			httpClient,
+			baseURL+DatabaseServiceRegisterExportGrantProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("RegisterExportGrant")),
+			connect.WithClientOptions(opts...),
+		),
 		exportResult: connect.NewClient[v1.ExportResultRequest, v1.ExportResultResponse](
 			httpClient,
 			baseURL+DatabaseServiceExportResultProcedure,
@@ -360,6 +375,7 @@ type databaseServiceClient struct {
 	rollback            *connect.Client[v1.RollbackRequest, v1.RollbackResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	clearHistory        *connect.Client[v1.ClearHistoryRequest, v1.ClearHistoryResponse]
+	registerExportGrant *connect.Client[v1.RegisterExportGrantRequest, v1.RegisterExportGrantResponse]
 	exportResult        *connect.Client[v1.ExportResultRequest, v1.ExportResultResponse]
 }
 
@@ -493,6 +509,11 @@ func (c *databaseServiceClient) ClearHistory(ctx context.Context, req *connect.R
 	return c.clearHistory.CallUnary(ctx, req)
 }
 
+// RegisterExportGrant calls fugue.database.v1.DatabaseService.RegisterExportGrant.
+func (c *databaseServiceClient) RegisterExportGrant(ctx context.Context, req *connect.Request[v1.RegisterExportGrantRequest]) (*connect.Response[v1.RegisterExportGrantResponse], error) {
+	return c.registerExportGrant.CallUnary(ctx, req)
+}
+
 // ExportResult calls fugue.database.v1.DatabaseService.ExportResult.
 func (c *databaseServiceClient) ExportResult(ctx context.Context, req *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error) {
 	return c.exportResult.CallUnary(ctx, req)
@@ -536,6 +557,12 @@ type DatabaseServiceHandler interface {
 	Rollback(context.Context, *connect.Request[v1.RollbackRequest]) (*connect.Response[v1.RollbackResponse], error)
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error)
+	// RegisterExportGrant turns the save dialog's path into a one-time token.
+	// The desktop's main process calls it through the hostlink; the renderer's
+	// allowlist does not list it, and the host binds the token to the
+	// connection that registered it.
+	RegisterExportGrant(context.Context, *connect.Request[v1.RegisterExportGrantRequest]) (*connect.Response[v1.RegisterExportGrantResponse], error)
+	// ExportResult streams a read statement to the file a grant names.
 	ExportResult(context.Context, *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error)
 }
 
@@ -702,6 +729,12 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 		connect.WithSchema(databaseServiceMethods.ByName("ClearHistory")),
 		connect.WithHandlerOptions(opts...),
 	)
+	databaseServiceRegisterExportGrantHandler := connect.NewUnaryHandler(
+		DatabaseServiceRegisterExportGrantProcedure,
+		svc.RegisterExportGrant,
+		connect.WithSchema(databaseServiceMethods.ByName("RegisterExportGrant")),
+		connect.WithHandlerOptions(opts...),
+	)
 	databaseServiceExportResultHandler := connect.NewUnaryHandler(
 		DatabaseServiceExportResultProcedure,
 		svc.ExportResult,
@@ -762,6 +795,8 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 			databaseServiceListHistoryHandler.ServeHTTP(w, r)
 		case DatabaseServiceClearHistoryProcedure:
 			databaseServiceClearHistoryHandler.ServeHTTP(w, r)
+		case DatabaseServiceRegisterExportGrantProcedure:
+			databaseServiceRegisterExportGrantHandler.ServeHTTP(w, r)
 		case DatabaseServiceExportResultProcedure:
 			databaseServiceExportResultHandler.ServeHTTP(w, r)
 		default:
@@ -875,6 +910,10 @@ func (UnimplementedDatabaseServiceHandler) ListHistory(context.Context, *connect
 
 func (UnimplementedDatabaseServiceHandler) ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ClearHistory is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) RegisterExportGrant(context.Context, *connect.Request[v1.RegisterExportGrantRequest]) (*connect.Response[v1.RegisterExportGrantResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.RegisterExportGrant is not implemented"))
 }
 
 func (UnimplementedDatabaseServiceHandler) ExportResult(context.Context, *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error) {

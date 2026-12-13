@@ -114,6 +114,12 @@ export const UIACTIONS_REQUEST_MAX_BYTES = 4 * 1024;
  */
 export const DATABASE_REQUEST_MAX_BYTES = 256 * 1024;
 
+/**
+ * internal/hostapi/database_handler.go: databaseRequestMaxBytes, the read cap of the whole DatabaseService: 1 MiB of SQL plus
+ * framing. The export's request (FUG-306) takes this cap. Keep the two equal.
+ */
+export const DATABASE_QUERY_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
+
 /** The key file chooser IPC (FUG-287) answers with a path only; the main process refuses one longer than the host's key path limit (4096 bytes). */
 export const KEY_FILE_PATH_MAX_BYTES = 4096;
 
@@ -280,6 +286,11 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(DatabaseService.method.listSchemas, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.listObjects, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.refreshSchema, "unary", DATABASE_REQUEST_MAX_BYTES),
+  // Export (FUG-306). A session is how an export reads, and ExportResult takes a grant token, never a path. RegisterExportGrant is
+  // not listed on purpose: only the main process, through the hostlink's own call, may register the file a save dialog chose.
+  rule(DatabaseService.method.openSession, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.closeSession, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.exportResult, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

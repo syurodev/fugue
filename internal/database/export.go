@@ -22,11 +22,16 @@ type ExportInput struct {
 	// connection, so a SET or a temp table of the session still applies.
 	SQL    string
 	Format ExportFormat
-	// Path is the file the save dialog of the main process chose.
-	// TODO(FUG-292): export path grant token from the save dialog.
-	Path string
+	// GrantToken is the one-time token of the file the save dialog chose. The
+	// input has no path: only a grant the main process registered names a file.
+	GrantToken string
+	// Owner is the host connection that sends the request, never a field of the
+	// wire request; the grant opens only for the connection that registered it.
+	Owner string
 	// Overwrite confirms replacing a file that exists.
 	Overwrite bool
+	// OmitHeader leaves the header row out of a CSV or TSV file.
+	OmitHeader bool
 	// Schema (may be empty) and Table name the table of an SQL INSERT export.
 	Schema, Table string
 }
@@ -37,8 +42,10 @@ type ExportOutput struct {
 	Bytes int64
 }
 
-// ExportResult streams the rows of a read statement to a file (database.mdx §6).
-// Nothing is limited to 50,000 rows. The file is written beside its destination
+// ExportResult streams the rows of a read statement to the file a grant names
+// (database.mdx §6). The grant is the only way to name a file: it comes from the
+// save dialog of the main process, which the renderer cannot reach, and is spent
+// here once. Nothing is limited to 50,000 rows. The file is written beside its destination
 // and moved into place at the end, so a failed or canceled export leaves no
 // partial file and never follows a symlink.
 func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutput, error) {
@@ -53,13 +60,20 @@ func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutp
 	if err != nil {
 		return ExportOutput{}, err
 	}
-	target, err := resolveExportPath(in.Path)
+	grant, err := s.grants.lookup(in.GrantToken, in.Owner, in.SessionID, in.WorkspaceID, s.clk.Now())
+	if err != nil {
+		return ExportOutput{}, err
+	}
+	target, err := resolveExportPath(grant.path)
 	if err != nil {
 		return ExportOutput{}, err
 	}
 	defer target.close()
 	if target.exists && !in.Overwrite {
 		return ExportOutput{}, errcode.New(errcode.DatabaseExportExists, "the export file exists")
+	}
+	if !s.grants.spend(in.GrantToken) {
+		return ExportOutput{}, errGrantInvalid()
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
@@ -80,8 +94,11 @@ func checkExport(in *ExportInput, c *Connection) (*classify.Statement, []string,
 	if len(stmts) != 1 || stmts[0].Kind != classify.Read {
 		return nil, nil, errcode.New(errcode.DatabaseExportInvalid, "an export needs exactly one read statement")
 	}
-	if _, ok := newRowWriter(in.Format, io.Discard, c.Engine, nil); !ok {
+	if _, ok := newRowWriter(in.Format, io.Discard, c.Engine, nil, false); !ok {
 		return nil, nil, errcode.New(errcode.DatabaseExportInvalid, "the export format is not supported")
+	}
+	if in.OmitHeader && in.Format != FormatCSV && in.Format != FormatTSV {
+		return nil, nil, errcode.New(errcode.DatabaseExportInvalid, "only a CSV or TSV export can leave out the header")
 	}
 	table := tableName(in)
 	if in.Format == FormatSQL && len(table) == 0 {
@@ -151,7 +168,7 @@ func place(target *exportTarget, tmp string, overwrite bool) error {
 func (s *Service) stream(ctx context.Context, sess *session, c *Connection, st *classify.Statement, in *ExportInput, file *os.File, table []string) (ExportOutput, error) {
 	limited := &limitWriter{w: file, left: MaxExportBytes}
 	buf := bufio.NewWriterSize(limited, 64*1024)
-	w, _ := newRowWriter(in.Format, buf, c.Engine, table)
+	w, _ := newRowWriter(in.Format, buf, c.Engine, table, in.OmitHeader)
 	rs, err := sess.conn.Query(ctx, st.Text)
 	if err != nil {
 		return ExportOutput{}, errcode.Wrap(errcode.CodeOf(err), "run the export statement", err)

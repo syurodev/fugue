@@ -9,6 +9,7 @@ import {
   Database as DatabaseIcon,
   Eye,
   FileCode,
+  FileDown,
   Folder,
   Layers,
   ListOrdered,
@@ -47,6 +48,8 @@ export interface DbRowActions {
   readonly duplicate: (conn: DbConnectionVM) => void;
   readonly remove: (conn: DbConnectionVM) => void;
   readonly copyName: (name: string) => void;
+  /** Opens the export sheet for a table or a view (FUG-306). */
+  readonly exportObject: (conn: DbConnectionVM, schema: string, table: string) => void;
   readonly retry: (key: string) => void;
   /** Asks for the password of a save mode "never" connection, then reads again. */
   readonly askPassword: (conn: DbConnectionVM) => void;
@@ -71,6 +74,9 @@ const KIND_ICON: Readonly<Record<DbObjectKindVM, typeof Table2>> = {
   function: SquareFunction,
   procedure: Cog,
 };
+
+/** The objects whose rows a SELECT reads: the export offers them. */
+const EXPORTABLE: ReadonlySet<DbObjectKindVM> = new Set(["table", "view", "materialized_view"]);
 
 function Chevron({ open, hidden = false, onToggle }: { readonly open: boolean; readonly hidden?: boolean; readonly onToggle?: () => void }) {
   if (hidden) return <span className="size-[var(--icon-xs)] shrink-0" aria-hidden />;
@@ -204,7 +210,17 @@ function ConnectionMenu({ conn, children, actions }: { readonly conn: DbConnecti
   );
 }
 
-function NodeMenu({ name, onRefresh, children }: { readonly name: string; readonly onRefresh?: () => void; readonly children: ReactNode }) {
+function NodeMenu({
+  name,
+  onRefresh,
+  onExport,
+  children,
+}: {
+  readonly name: string;
+  readonly onRefresh?: () => void;
+  readonly onExport?: () => void;
+  readonly children: ReactNode;
+}) {
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div className="min-w-0" />}>{children}</ContextMenuTrigger>
@@ -213,6 +229,12 @@ function NodeMenu({ name, onRefresh, children }: { readonly name: string; readon
           <ContextMenuItem onClick={onRefresh}>
             <RefreshCw strokeWidth={1.5} aria-hidden />
             Refresh
+          </ContextMenuItem>
+        ) : null}
+        {onExport ? (
+          <ContextMenuItem data-part="db-export-item" onClick={onExport}>
+            <FileDown strokeWidth={1.5} aria-hidden />
+            Export…
           </ContextMenuItem>
         ) : null}
         <ContextMenuItem data-name={name} onClick={() => navigator.clipboard?.writeText(name).catch(() => undefined)}>
@@ -322,7 +344,10 @@ export function DbTreeRowView({ row, focused, actions }: { readonly row: DbTreeR
     case "object": {
       const Icon = KIND_ICON[row.object.kind] ?? Sigma;
       return (
-        <NodeMenu name={row.object.name.name}>
+        <NodeMenu
+          name={row.object.name.name}
+          onExport={EXPORTABLE.has(row.object.kind) ? () => actions.exportObject(row.conn, row.schema, row.object.name.name) : undefined}
+        >
           <Item row={row} focused={focused} actions={actions} onActivate={() => undefined}>
             <Chevron open={false} hidden />
             <Icon className={ICON} strokeWidth={1.5} aria-hidden />

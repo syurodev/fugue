@@ -10,6 +10,7 @@ import { classifyDbError, type DbConnectionVM, dbFailureText, useDbCall, useDbCo
 import { DeleteConnectionDialog, ProvidePasswordDialog } from "./DbDialogs";
 import { type DbRowActions, DbTreeRowView } from "./DbTreeRowView";
 import { useEngines } from "./engines";
+import { openExport } from "./export";
 import { ariaPositions, buildRows, type DbTreeRow, groupConnections } from "./model/databaseTree";
 import { useCatalogLoads } from "./useCatalogLoads";
 import { useDbTreeNav } from "./useDbTreeNav";
@@ -78,6 +79,8 @@ export function DatabaseSidebar() {
           .catch((e: unknown) => setNotice(dbFailureText(classifyDbError(e))));
       },
       remove: setDeleting,
+      exportObject: (conn, schema, table) =>
+        openExport({ workspaceId, name: table, engine: conn.engine, source: { kind: "table", connectionId: conn.id }, schema, table }),
       copyName: (name) => void navigator.clipboard?.writeText(name).catch(() => undefined),
       retry: (key) => retryCatalog(key.split(":")[1] ?? ""),
       askPassword: setAsking,
@@ -86,7 +89,7 @@ export function DatabaseSidebar() {
       selectedId: selection?.kind === "connection" ? selection.id : undefined,
       positions,
     }),
-    [positions, edit, refresh, duplicate, retryCatalog, byId, nav.onKeyDown, selection],
+    [positions, edit, refresh, duplicate, retryCatalog, byId, nav.onKeyDown, selection, workspaceId],
   );
 
   return (

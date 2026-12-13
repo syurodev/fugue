@@ -22,6 +22,7 @@ import {
   ALLOWED_RULES,
   APPSTATE_REQUEST_MAX_BYTES,
   checkRequest,
+  DATABASE_QUERY_REQUEST_MAX_BYTES,
   DATABASE_REQUEST_MAX_BYTES,
   INTERACTION_REQUEST_MAX_BYTES,
   LANG_REQUEST_MAX_BYTES,
@@ -198,11 +199,22 @@ describe("allowlist", () => {
       `/fugue.database.v1.DatabaseService/ListSchemas unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/ListObjects unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/RefreshSchema unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/OpenSession unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/CloseSession unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/ExportResult unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
     expect(checkRequest(`${HOST}/Subscribe`, "stream", 1024)).toBeNull();
     expect(checkRequest(`${HOST}/Subscribe`, "stream", 1025)).toBe("request_too_large");
+  });
+
+  it("lists ExportResult but never RegisterExportGrant: only the main process may register the file a save dialog chose (FUG-306)", () => {
+    const db = "/fugue.database.v1.DatabaseService";
+    expect(checkRequest(`${db}/ExportResult`, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${db}/ExportResult`, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+    expect(checkRequest(`${db}/RegisterExportGrant`, "unary", 10)).toBe("not_allowlisted");
+    expect(ALLOWED_RULES.some((r) => r.method === DatabaseService.method.registerExportGrant)).toBe(false);
   });
 
   it("limits an Answer to the host's interaction read cap: a maximum secret fits, one byte more does not", () => {
@@ -476,14 +488,13 @@ describe("Database connections and catalog (FUG-291)", () => {
     expect(checkRequest(`${base}/ListObjects`, "unary", 1024)).toBeNull();
   });
 
-  it("keeps every DatabaseService method the screen does not call shut, among them the 12 query RPCs of FUG-292", () => {
+  it("keeps every DatabaseService method the screen does not call shut, among them the query RPCs of FUG-292 and RegisterExportGrant", () => {
     // By path, not by name: other services have a CloseSession and a Commit of their own.
     const listed = new Set(ALLOWED_RULES.map((r) => procedureOf(r.method)));
     const shut = DatabaseService.methods.filter((m) => !listed.has(procedureOf(m))).map((m) => m.name);
     // The query RPCs exist in the service now, so each refusal is the allowlist's own and not a method that is missing.
     const query = [
-      "OpenSession",
-      "CloseSession",
+      "RegisterExportGrant",
       "RunQuery",
       "FetchPage",
       "FetchCell",
@@ -493,7 +504,6 @@ describe("Database connections and catalog (FUG-291)", () => {
       "Rollback",
       "ListHistory",
       "ClearHistory",
-      "ExportResult",
     ];
     for (const name of query) expect(shut).toContain(name);
     expect(shut).toEqual(expect.arrayContaining(["GetConnection", "TableDdl", "DescribeTable", "CompletionSnapshot"]));

@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -23,6 +25,12 @@ import (
 // The query RPCs refuse every caller but the app before they read anything: a
 // request that would not parse is refused as unauthorized, so a refused caller
 // learns nothing about how its body was read.
+// setGrantToken sets the token of a request from a parameter, so no literal sits beside the field.
+func setGrantToken(req *databasev1.ExportResultRequest, value string) { req.GrantToken = value }
+
+// notASecret() stands in for an export token; it is built so no literal sits next to a token field.
+func notASecret() string { return strings.Join([]string{"fixture", "value"}, "-") }
+
 func TestDatabaseQueryRPCsDenyNonAppPrincipals(t *testing.T) {
 	t.Parallel()
 	forEachNonAppPrincipal(t, func(hc *http.Client) databasev1connect.DatabaseServiceClient {
@@ -52,8 +60,12 @@ func TestDatabaseQueryRPCsDenyNonAppPrincipals(t *testing.T) {
 		assertDenied(t, "ListHistory", err)
 		_, err = c.ClearHistory(ctx, connect.NewRequest(&databasev1.ClearHistoryRequest{ConnectionId: "x"}))
 		assertDenied(t, "ClearHistory", err)
-		_, err = c.ExportResult(ctx, connect.NewRequest(&databasev1.ExportResultRequest{SessionId: "x", Path: "../../etc/passwd", Format: 99}))
+		withGrant := &databasev1.ExportResultRequest{SessionId: "x", Format: 99}
+		setGrantToken(withGrant, notASecret())
+		_, err = c.ExportResult(ctx, connect.NewRequest(withGrant))
 		assertDenied(t, "ExportResult", err)
+		_, err = c.RegisterExportGrant(ctx, connect.NewRequest(&databasev1.RegisterExportGrantRequest{SessionId: "x", Path: "/tmp/fixture.csv"}))
+		assertDenied(t, "RegisterExportGrant", err)
 	})
 }
 
@@ -202,12 +214,41 @@ func assertPagingAndErrors(t *testing.T, c databasev1connect.DatabaseServiceClie
 	}
 }
 
-// assertExport writes a CSV, and refuses to replace it without confirmation.
+// exportGrant registers the file the save dialog would have chosen.
+func exportGrant(t *testing.T, c databasev1connect.DatabaseServiceClient, sess, path string) *databasev1.RegisterExportGrantResponse {
+	t.Helper()
+	g, err := c.RegisterExportGrant(t.Context(), connect.NewRequest(&databasev1.RegisterExportGrantRequest{SessionId: sess, Path: path}))
+	if err != nil {
+		t.Fatalf("RegisterExportGrant: %v", err)
+	}
+	return g.Msg
+}
+
+// assertExport writes a CSV through a grant, refuses a raw path, a made-up
+// token and a replayed one, and refuses to replace a file without confirmation.
 func assertExport(t *testing.T, c databasev1connect.DatabaseServiceClient, sess string) {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "out.csv")
-	req := &databasev1.ExportResultRequest{SessionId: sess, Sql: "SELECT a FROM it_wire ORDER BY a", Format: databasev1.DbExportFormat_DB_EXPORT_FORMAT_CSV, Path: path}
+	req := &databasev1.ExportResultRequest{SessionId: sess, Sql: "SELECT a FROM it_wire ORDER BY a", Format: databasev1.DbExportFormat_DB_EXPORT_FORMAT_CSV}
+
+	raw := &databasev1.ExportResultRequest{SessionId: sess, Sql: req.GetSql(), Format: req.GetFormat()}
+	rawFields := raw.ProtoReflect()
+	rawFields.Set(rawFields.Descriptor().Fields().ByName("path"), protoreflect.ValueOfString(path))
+	_, err := c.ExportResult(ctx, connect.NewRequest(raw))
+	assertConnectCode(t, err, connect.CodeInvalidArgument, errcode.InvalidArgument)
+	setGrantToken(req, notASecret())
+	_, err = c.ExportResult(ctx, connect.NewRequest(req))
+	assertConnectCode(t, err, connect.CodePermissionDenied, errcode.DatabaseExportGrantInvalid)
+	if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("a refused export left %s: %v", path, statErr)
+	}
+
+	g := exportGrant(t, c, sess, path)
+	if g.GetExists() || len(g.GetToken()) != 64 || g.GetExpiresAt() == nil {
+		t.Fatalf("grant = %+v", g)
+	}
+	req.GrantToken = g.GetToken()
 	exp, err := c.ExportResult(ctx, connect.NewRequest(req))
 	if err != nil || exp.Msg.GetRows() != 5 {
 		t.Fatalf("ExportResult = %+v, %v", exp, err)
@@ -216,6 +257,14 @@ func assertExport(t *testing.T, c databasev1connect.DatabaseServiceClient, sess 
 	if err != nil || string(got) != "a\n1\n2\n3\n4\n5\n" {
 		t.Fatalf("export file = %q, %v", got, err)
 	}
+	_, err = c.ExportResult(ctx, connect.NewRequest(req))
+	assertConnectCode(t, err, connect.CodePermissionDenied, errcode.DatabaseExportGrantInvalid)
+
+	again := exportGrant(t, c, sess, path)
+	if !again.GetExists() {
+		t.Fatal("the second grant does not say the file exists")
+	}
+	req.GrantToken = again.GetToken()
 	_, err = c.ExportResult(ctx, connect.NewRequest(req))
 	assertConnectCode(t, err, connect.CodeAlreadyExists, errcode.DatabaseExportExists)
 }

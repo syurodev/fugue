@@ -28,6 +28,7 @@ import {
 import { type ActiveWorkCount, queryActiveWork } from "./activity";
 import type { PortLike } from "./ports";
 import { type PumpClock, StreamPump } from "./pump";
+import { type UnaryAnswer, unaryRaw } from "./unary";
 
 const HELLO_PATH = "/fugue.host.v1.HostService/Hello";
 const HELLO_TIMEOUT_MS = 10_000;
@@ -56,6 +57,8 @@ export interface HostLinkOptions {
   clientKind?: ClientKind;
   onConnect?: () => void;
   onDisconnect?: () => void;
+  /** Looks at a window's open request after the allowlist; a reason string refuses it as permission_denied, null lets it through. */
+  requestGuard?(windowId: number, path: string, body: Uint8Array): string | null;
   clock?: PumpClock;
   flushIntervalMs?: number;
   flushBytes?: number;
@@ -148,6 +151,17 @@ export class HostLink {
     return queryActiveWork(this.session, timeoutMs);
   }
 
+  /** A unary call of the hostlink's own, on this connection; no window is involved and the allowlist does not apply. Null when it failed. */
+  async callUnary(path: string, body: Uint8Array, timeoutMs: number, maxBytes: number): Promise<UnaryAnswer | null> {
+    let session: http2.ClientHttp2Session;
+    try {
+      session = await this.ensure();
+    } catch {
+      return null;
+    }
+    return unaryRaw(session, path, body, timeoutMs, maxBytes);
+  }
+
   /** Drops the current host HTTP/2 lease without closing attached window ports. */
   dropConnection(): void {
     const session = this.session;
@@ -193,6 +207,8 @@ export class HostLink {
     if (win.calls.has(m.id)) return;
     const why = checkRequest(m.path, m.kind, m.body.length);
     if (why) return this.refuse(win, m.id, "permission_denied", why);
+    const guarded = this.o.requestGuard?.(win.id, m.path, m.body);
+    if (guarded) return this.refuse(win, m.id, "permission_denied", guarded);
     if (win.calls.size >= MAX_STREAMS_PER_WINDOW) return this.refuse(win, m.id, "resource_exhausted", "too_many_streams");
 
     const call: Call = { id: m.id, window: win, kind: m.kind, req: null, pump: null, scanner: null, status: 0, failure: null, cancelled: false };

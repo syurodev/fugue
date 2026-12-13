@@ -3,6 +3,7 @@
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { AGENT_UI_CLAIM_CHANNEL, type AgentUiBridge } from "../shared/agentUi";
+import { type DatabaseExportBridge, DB_EXPORT_CHOOSE_CHANNEL, type ExportChooseRequest, parseExportChooseResult } from "../shared/databaseExport";
 import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
 import { KEY_FILE_PICKER_CHANNEL, type KeyFilePickerBridge } from "../shared/keyFilePicker";
 import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL, type LocalFileActionResult, type LocalFilesBridge } from "../shared/localFiles";
@@ -45,6 +46,14 @@ const keyFilePicker: KeyFilePickerBridge = {
     const picked: unknown = await ipcRenderer.invoke(KEY_FILE_PICKER_CHANNEL, start === "home" ? "home" : "ssh");
     return typeof picked === "string" && picked !== "" ? picked : null;
   },
+};
+
+const databaseExport: DatabaseExportBridge = {
+  // Only the three fields of a request cross; the answer is checked on the way back, and the page never gets a path.
+  chooseFile: async (request: ExportChooseRequest) =>
+    parseExportChooseResult(
+      await ipcRenderer.invoke(DB_EXPORT_CHOOSE_CHANNEL, { sessionId: request.sessionId, workspaceId: request.workspaceId, format: request.format }),
+    ),
 };
 
 const agentUi: AgentUiBridge = {
@@ -97,6 +106,7 @@ contextBridge.exposeInMainWorld("fugue", {
   windowControls,
   menuCommands,
   agentUi,
+  databaseExport,
   ...unsavedGate,
   ...folderPicker,
   ...keyFilePicker,

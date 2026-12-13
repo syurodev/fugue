@@ -498,5 +498,11 @@ service DatabaseService {
   rpc Rollback(RollbackRequest) returns (RollbackResponse);
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse);
   rpc ClearHistory(ClearHistoryRequest) returns (ClearHistoryResponse);
+  // RegisterExportGrant turns the save dialog's path into a one-time token.
+  // The desktop's main process calls it through the hostlink; the renderer's
+  // allowlist does not list it, and the host binds the token to the
+  // connection that registered it.
+  rpc RegisterExportGrant(RegisterExportGrantRequest) returns (RegisterExportGrantResponse);
+  // ExportResult streams a read statement to the file a grant names.
   rpc ExportResult(ExportResultRequest) returns (ExportResultResponse);
 }

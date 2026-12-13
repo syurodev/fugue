@@ -6,6 +6,7 @@ import type http2 from "node:http2";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ListTeamsRequestSchema, ListTeamsResponseSchema } from "../gen/fugue/tasks/v1/tasks_pb";
 import { ListSessionsRequestSchema, ListSessionsResponseSchema } from "../gen/fugue/vendors/v1/vendors_pb";
+import { unaryRaw } from "./unary";
 
 const LIST_SESSIONS_PATH = "/fugue.vendors.v1.VendorService/ListSessions";
 const LIST_TEAMS_PATH = "/fugue.tasks.v1.TaskService/ListTeams";
@@ -36,54 +37,9 @@ export function countActiveTeams(teams: readonly { state: string; runningCount: 
   return count;
 }
 
-function unaryProto(session: http2.ClientHttp2Session, path: string, body: Uint8Array, timeoutMs: number): Promise<Uint8Array | null> {
-  if (session.closed || session.destroyed) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result: Uint8Array | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-    const req = session.request({
-      ":method": "POST",
-      ":path": path,
-      "content-type": "application/proto",
-      "connect-protocol-version": "1",
-      "connect-accept-encoding": "identity",
-      "accept-encoding": "identity",
-    });
-    const timer = setTimeout(() => {
-      if (!req.closed && !req.destroyed) req.close();
-      finish(null);
-    }, timeoutMs);
-    let status = 0;
-    let total = 0;
-    const chunks: Buffer[] = [];
-    req.on("response", (headers) => {
-      status = Number(headers[":status"] ?? 0);
-    });
-    req.on("data", (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > MAX_ACTIVITY_RESPONSE_BYTES) {
-        if (!req.closed && !req.destroyed) req.close();
-        finish(null);
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (status !== 200) {
-        finish(null);
-        return;
-      }
-      finish(Buffer.concat(chunks));
-    });
-    req.on("error", () => finish(null));
-    req.on("close", () => finish(null));
-    req.end(body);
-  });
+async function unaryProto(session: http2.ClientHttp2Session, path: string, body: Uint8Array, timeoutMs: number): Promise<Uint8Array | null> {
+  const answer = await unaryRaw(session, path, body, timeoutMs, MAX_ACTIVITY_RESPONSE_BYTES);
+  return answer?.status === 200 ? answer.body : null;
 }
 
 export async function queryActiveWork(session: http2.ClientHttp2Session | null, timeoutMs: number = DEFAULT_ACTIVITY_TIMEOUT_MS): Promise<ActiveWorkCount> {

@@ -85,6 +85,8 @@ type Options struct {
 	Net Network
 	// Drivers overrides the engines' drivers; nil uses PostgreSQL and MySQL.
 	Drivers map[Engine]Driver
+	// Random feeds the export grant tokens; nil uses the operating system's.
+	Random ids.Random
 }
 
 // Service is the single write path for database connections and the owner of
@@ -102,6 +104,9 @@ type Service struct {
 	net     Network
 	drivers map[Engine]Driver
 	pools   *pools
+	random  ids.Random
+	// grants are the save-dialog export grants not yet spent.
+	grants  *exportGrants
 	catalog *catalogCache
 	// sessions are the open query sessions (DB-11).
 	sessions *sessionManager
@@ -154,6 +159,8 @@ func New(opts *Options) (*Service, error) {
 	if s.drivers == nil {
 		s.drivers = map[Engine]Driver{EnginePostgres: postgresDriver{}, EngineMySQL: mysqlDriver{}}
 	}
+	s.random = newRandom(opts.Random)
+	s.grants = newExportGrants()
 	s.pools = newPools(s)
 	s.catalog = newCatalogCache()
 	s.startHistoryRetention()
@@ -162,6 +169,7 @@ func New(opts *Options) (*Service, error) {
 			s.clearSecrets()
 			s.cancelTests()
 			s.closeAllSessions()
+			s.grants.clear()
 			// The guard only signals: it must not block or do I/O.
 			s.pools.lock()
 			s.catalog.clear()
