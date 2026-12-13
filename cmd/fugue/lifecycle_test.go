@@ -25,7 +25,9 @@ const testIdleGrace = 100 * time.Millisecond
 // then advances the clock past it.
 func expireGrace(t *testing.T, ctx context.Context, clk *clock.Fake, result <-chan serveResult) {
 	t.Helper()
-	if err := clk.BlockUntilPending(ctx, 1); err != nil {
+	// The grace is the timer due within it; services keep timers for far ahead
+	// (the database history retention), which a count would take for the grace.
+	if err := clk.BlockUntilDueWithin(ctx, testIdleGrace); err != nil {
 		select {
 		case res := <-result:
 			t.Fatalf("serve ended before it armed the idle grace: exit %d, error: %v", res.code, res.err)
