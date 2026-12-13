@@ -9,6 +9,7 @@ const (
 	injectedScreen = "test.injected"
 	notesScreen    = "notes.main"
 	fNote          = "note"
+	moduleTest     = "test"
 )
 
 // blockingRedactor reports a secret when the whole text is one of its words.
@@ -28,7 +29,7 @@ func TestUIAE02PrefillRechecksTheNamesOfARegisteredScreen(t *testing.T) {
 	// secret-looking field passed no registration check.
 	f.svc.registry.mu.Lock()
 	f.svc.registry.screens[injectedScreen] = &Screen{
-		ID: injectedScreen, Title: "Injected", Module: "test",
+		ID: injectedScreen, Title: "Injected", Module: moduleTest,
 		Fields: []Field{{Name: "password", Type: TypeText, MaxBytes: 40}},
 	}
 	f.svc.registry.mu.Unlock()

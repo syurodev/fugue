@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/uiactions"
@@ -81,7 +82,11 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 	// Arguments that are not even JSON count against the limits like any
 	// other call; the answer stays the framework's invalid_argument.
 	charge := func(kind uiactions.Kind) func(context.Context, string) {
-		return func(ctx context.Context, sessionID string) { _ = svc.Malformed(ctx, sessionID, kind) }
+		return func(ctx context.Context, sessionID string) {
+			if err := svc.Malformed(ctx, sessionID, kind); err != nil {
+				slog.Debug("a ui tool call with invalid arguments was charged", "kind", string(kind))
+			}
+		}
 	}
 	tools[1].OnInvalidArgs, tools[2].OnInvalidArgs = charge(uiactions.KindOpen), charge(uiactions.KindPrefill)
 	return tools

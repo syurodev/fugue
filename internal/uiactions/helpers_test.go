@@ -128,7 +128,7 @@ func savedItem(id string) (ws string, snap Snapshot, ok bool) {
 
 func testScreen() Screen {
 	return Screen{
-		ID: screenForm, Title: "Test form", Module: "test", ItemKind: "test_item", NeedsVault: true,
+		ID: screenForm, Title: "Test form", Module: moduleTest, ItemKind: "test_item", NeedsVault: true,
 		Fields: []Field{
 			{Name: fName, Type: TypeText, MaxBytes: 40},
 			{Name: fHost, Type: TypeText, MaxBytes: 253, Host: true, Validate: func(v string) error {
