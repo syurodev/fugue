@@ -151,6 +151,9 @@ func TestARestartBudgetThenFailed(t *testing.T) {
 	_, err := e.definition(testWorkspace)
 	wantCode(t, err, errcode.LangServerFailed)
 	for i, backoff := range []time.Duration{RestartBackoff, 2 * RestartBackoff, 4 * RestartBackoff} {
+		// The previous attempt's dead server must be out of the table, or the
+		// request below is answered from it and arms no backoff timer.
+		e.waitServersGone()
 		done := make(chan error, 1)
 		supervise.Go(t.Context(), "test.definition", func(ctx context.Context) error {
 			_, derr := e.definitionCtx(ctx, testWorkspace)

@@ -176,6 +176,24 @@ func (e *env) tableSize() int {
 	return len(e.m.servers)
 }
 
+// waitServersGone returns once every server in the table has run to its end,
+// which includes leaving the table. A start that failed unblocks its request
+// when ready closes, before the instance is stopped and removed; a request
+// sent in that window is answered from the dead instance and never reaches
+// the restart gate.
+func (e *env) waitServersGone() {
+	e.t.Helper()
+	e.m.mu.Lock()
+	tasks := make([]*supervise.Task, 0, len(e.m.servers))
+	for _, inst := range e.m.servers {
+		tasks = append(tasks, inst.task)
+	}
+	e.m.mu.Unlock()
+	for _, task := range tasks {
+		testutil.Await(e.t, task.Done())
+	}
+}
+
 func (e *env) deathCount() int {
 	e.m.mu.Lock()
 	defer e.m.mu.Unlock()
