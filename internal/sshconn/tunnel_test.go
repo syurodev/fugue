@@ -9,7 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/testutil"
 )
 
-// SSH-E05: a tunnel carries traffic both ways, and the listener is loopback
+// SSH-E05: a tunnel carries traffic both ways, and the listener is sshfake.Loopback
 // only (SSH-E11).
 func TestSSHE05ForwardCarriesTrafficBothWays(t *testing.T) {
 	t.Parallel()
@@ -37,7 +37,7 @@ func TestSSHE05ForwardThroughOneJump(t *testing.T) {
 	if err := roundTrip(t, addr, "through bastion and target"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.srv.accepted.Load(); got != 1 {
+	if got := e.srv.Accepted.Load(); got != 1 {
 		t.Fatalf("bastion connections = %d, want 1", got)
 	}
 }
@@ -52,7 +52,7 @@ func TestForwardsShareOneClient(t *testing.T) {
 	if a1 == a2 {
 		t.Fatal("two forwards got the same local address")
 	}
-	if got := e.srv.accepted.Load(); got != 1 {
+	if got := e.srv.Accepted.Load(); got != 1 {
 		t.Fatalf("server connections = %d, want 1", got)
 	}
 	// Releasing one keeps the other working.
@@ -72,7 +72,7 @@ func TestSSHE12IdleClosesTheClient(t *testing.T) {
 	release()
 	testutil.Spin(t, "idle and keepalive timers armed", func() bool { return e.clk.Pending() >= 2 })
 	e.clk.Advance(IdleTimeout - time.Second)
-	if got := e.srv.ended.Load(); got != 0 {
+	if got := e.srv.Ended.Load(); got != 0 {
 		t.Fatalf("the client closed %d connection(s) before the idle time", got)
 	}
 	e.clk.Advance(time.Second)
@@ -93,7 +93,7 @@ func TestForwardBeforeIdleKeepsTheClient(t *testing.T) {
 	if err := roundTrip(t, addr, "still here"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.srv.accepted.Load(); got != 1 {
+	if got := e.srv.Accepted.Load(); got != 1 {
 		t.Fatalf("server connections = %d, want 1", got)
 	}
 }
@@ -128,10 +128,10 @@ func TestSSHE13DropReconnectsOnce(t *testing.T) {
 	if err := roundTrip(t, addr, "first"); err != nil {
 		t.Fatal(err)
 	}
-	e.srv.dropAll()
-	testutil.Poll(t, "one reconnect", func() bool { return e.srv.accepted.Load() == 2 })
+	e.srv.DropAll()
+	testutil.Poll(t, "one reconnect", func() bool { return e.srv.Accepted.Load() == 2 })
 	testutil.Poll(t, "the forward works again", func() bool { return roundTrip(t, addr, "again") == nil })
-	if got := e.srv.accepted.Load(); got != 2 {
+	if got := e.srv.Accepted.Load(); got != 2 {
 		t.Fatalf("server connections = %d, want 2 (one reconnect)", got)
 	}
 }
@@ -142,14 +142,14 @@ func TestSSHE13FailedReconnectIsNotRetried(t *testing.T) {
 	e := newEnv(t)
 	addr, release := e.mustForward(e.cfg.ID)
 	defer release()
-	e.srv.refuseAll.Store(true)
-	e.srv.dropAll()
-	testutil.Poll(t, "the reconnect attempt", func() bool { return e.srv.accepted.Load() == 2 })
+	e.srv.RefuseAll.Store(true)
+	e.srv.DropAll()
+	testutil.Poll(t, "the reconnect attempt", func() bool { return e.srv.Accepted.Load() == 2 })
 	e.clk.Advance(5 * time.Minute)
 	if err := roundTrip(t, addr, "no client"); err == nil {
 		t.Fatal("a connection through a dead client succeeded")
 	}
-	if got := e.srv.accepted.Load(); got != 2 {
+	if got := e.srv.Accepted.Load(); got != 2 {
 		t.Fatalf("server connections = %d, want 2", got)
 	}
 }
@@ -160,7 +160,7 @@ func TestSSHE13KeepaliveMissesEndTheClient(t *testing.T) {
 	e := newEnv(t)
 	_, release := e.mustForward(e.cfg.ID)
 	defer release()
-	e.srv.muteKeepalive.Store(true)
+	e.srv.MuteKeepalive.Store(true)
 	// The first tick sends a probe, the next three find it unanswered.
 	for range 4 {
 		testutil.Spin(t, "keepalive timer armed", func() bool { return e.clk.Pending() >= 1 })
@@ -195,7 +195,7 @@ func TestSSHE13ForwardLimit(t *testing.T) {
 func TestSSHE13HandshakeTimeout(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.srv.hangHandshake.Store(true)
+	e.srv.HangHandshake.Store(true)
 	var res TestResult
 	done := make(chan error, 1)
 	handshaking := make(chan struct{}, 8)

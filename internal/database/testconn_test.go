@@ -75,7 +75,7 @@ func TestDBE01TestConnectionDirectHasNoTunnelStep(t *testing.T) {
 func TestTestConnectionAcceptsAnUnsavedForm(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	form := Connection{Engine: EngineMySQL, Host: "127.0.0.1", User: "root", Auth: AuthNone, SaveMode: SaveNever}
+	form := Connection{Engine: EngineMySQL, Host: testLoopbackIP, User: "root", Auth: AuthNone, SaveMode: SaveNever}
 	if res, _, err := f.runTest(&TestInput{Config: form}); err != nil || !res.OK {
 		t.Fatalf("an unsaved form = %+v, %v", res, err)
 	}
@@ -221,10 +221,10 @@ func TestTestConnectionPendingPasswordSurvivesTheTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res, _, testErr := f.runTest(&TestInput{Config: pgConn("b"), PendingID: parsed.PendingID}); testErr != nil || !res.OK {
+	if res, _, testErr := f.runTest(&TestInput{Config: hostH(), PendingID: parsed.PendingID}); testErr != nil || !res.OK {
 		t.Fatalf("pending password: %+v, %v", res, testErr)
 	}
-	if f.svc.peekPending(parsed.PendingID) == nil {
+	if mustPending(f, parsed.PendingID, testShortHost) == nil {
 		t.Fatal("a test consumed the pending password; the Save that follows needs it")
 	}
 	awaitClosed(t, f.driver.handle(0))
@@ -311,4 +311,11 @@ func TestTestResultNeverHoldsThePassword(t *testing.T) {
 	if s := fmt.Sprintf("%+v %+v", res, events); strings.Contains(s, testPassword) {
 		t.Fatalf("the result holds the password: %s", s)
 	}
+}
+
+// hostH is a form for the host testShortHost of the URLs the tests parse.
+func hostH() Connection {
+	c := pgConn("b")
+	c.Host = testShortHost
+	return c
 }

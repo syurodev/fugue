@@ -1,14 +1,9 @@
 package database
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -16,7 +11,6 @@ import (
 	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
-	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 // The service containers of the PR workflow (DB-E01). Their addresses come from
@@ -67,83 +61,20 @@ func (s liveServer) conn() Connection {
 	c := pgConn("live")
 	c.Engine, c.Host, c.Port, c.Database, c.User = s.engine, s.host, s.port, itDatabase, itUser
 	c.SSL = SSL{Mode: SSLDisable}
+	if s.engine == EngineMySQL {
+		// MySQL 8's default exchange needs TLS (an unauthenticated key fetch is
+		// refused); its service container serves a self-signed certificate.
+		c.SSL.Mode = SSLRequire
+	}
 	return c
 }
 
-// proxyTunnels is a Tunnels whose Forward opens a loopback listener that copies
-// to the real server: the loopback end of an SSH tunnel, without the SSH.
-type proxyTunnels struct {
-	t      *testing.T
-	target string
-	mu     sync.Mutex
-	conns  []net.Conn
-	ports  []string
-}
-
-func (p *proxyTunnels) ConfigScope(context.Context, string, string) (Scope, error) {
-	return Scope{Kind: ScopeGlobal}, nil
-}
-
-func (p *proxyTunnels) Forward(ctx context.Context, _, _, _ string, _ int) (string, func(), error) {
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
-	if err != nil {
-		return "", nil, errcode.Wrap(errcode.Unavailable, "listen", err)
-	}
-	p.mu.Lock()
-	p.ports = append(p.ports, ln.Addr().String())
-	p.mu.Unlock()
-	task := supervise.Go(ctx, "test.proxy-accept", func(ctx context.Context) error { return p.acceptLoop(ctx, ln) })
-	return ln.Addr().String(), func() {
-		closeQuietly(ln)
-		p.mu.Lock()
-		for _, c := range p.conns {
-			closeQuietly(c)
-		}
-		p.mu.Unlock()
-		if waitErr := task.Wait(); waitErr != nil {
-			p.t.Error(waitErr)
-		}
-	}, nil
-}
-
-func (p *proxyTunnels) acceptLoop(ctx context.Context, ln net.Listener) error {
-	for {
-		local, err := ln.Accept()
-		if errors.Is(err, net.ErrClosed) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("accept: %w", err)
-		}
-		var d net.Dialer
-		remote, err := d.DialContext(ctx, "tcp", p.target)
-		if err != nil {
-			closeQuietly(local)
-			continue
-		}
-		p.mu.Lock()
-		p.conns = append(p.conns, local, remote)
-		p.mu.Unlock()
-		supervise.Go(ctx, "test.proxy-copy", func(context.Context) error { return copyThrough(remote, local) })
-		supervise.Go(ctx, "test.proxy-copy-back", func(context.Context) error { return copyThrough(local, remote) })
-	}
-}
-
-// copyThrough copies until either end closes; that is how a tunnel ends, and
-// the error of the closed end is reported to the task log only.
-func copyThrough(dst, src net.Conn) error {
-	if _, err := io.Copy(dst, src); err != nil {
-		return fmt.Errorf("copy through the proxy: %w", err)
-	}
-	return nil
-}
-
-// liveFixture is a fixture with the real drivers and the real network.
-func liveFixture(t *testing.T, tunnels Tunnels) *fixture {
+// liveFixture is a fixture with the real drivers and the real network; a test
+// that tunnels calls useRealTunnel.
+func liveFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
-	f.opts.Drivers, f.opts.Net, f.opts.Tunnels = nil, nil, tunnels
+	f.opts.Drivers, f.opts.Net = nil, nil
 	f.svc = f.build()
 	return f
 }
@@ -164,7 +95,7 @@ func TestDBE01LiveTestConnectionDirect(t *testing.T) {
 	for _, srv := range liveServers(t) {
 		t.Run(string(srv.engine), func(t *testing.T) {
 			t.Parallel()
-			f := liveFixture(t, nil)
+			f := liveFixture(t)
 			c := srv.conn()
 			res, events := f.liveTest(&c)
 			if !res.OK || res.ServerVersion == "" {
@@ -174,7 +105,8 @@ func TestDBE01LiveTestConnectionDirect(t *testing.T) {
 				t.Fatalf("steps (-want +got):\n%s", diff)
 			}
 			wantMajor := map[Engine]string{EnginePostgres: "17", EngineMySQL: "8"}[srv.engine]
-			if !strings.HasPrefix(res.ServerVersion, wantMajor) {
+			// The MySQL family also covers MariaDB, which reports its own version.
+			if !strings.HasPrefix(res.ServerVersion, wantMajor) && !strings.Contains(res.ServerVersion, "MariaDB") {
 				t.Fatalf("server version %q, want %s.x", res.ServerVersion, wantMajor)
 			}
 		})
@@ -187,10 +119,10 @@ func TestDBE01LiveTestConnectionThroughATunnel(t *testing.T) {
 	for _, srv := range liveServers(t) {
 		t.Run(string(srv.engine), func(t *testing.T) {
 			t.Parallel()
-			tun := &proxyTunnels{t: t, target: net.JoinHostPort(srv.host, strconv.Itoa(srv.port))}
-			f := liveFixture(t, tun)
+			f := liveFixture(t)
+			rt := f.useRealTunnel()
 			c := srv.conn()
-			c.SSHConfigID = "ssh-any"
+			c.SSHConfigID = rt.configID
 			res, events := f.liveTest(&c)
 			if !res.OK {
 				t.Fatalf("Test = %+v (events %+v)", res, events)
@@ -209,10 +141,10 @@ func TestLiveSavedConnectionListsDatabases(t *testing.T) {
 	for _, srv := range liveServers(t) {
 		t.Run(string(srv.engine), func(t *testing.T) {
 			t.Parallel()
-			tun := &proxyTunnels{t: t, target: net.JoinHostPort(srv.host, strconv.Itoa(srv.port))}
-			f := liveFixture(t, tun)
+			f := liveFixture(t)
+			rt := f.useRealTunnel()
 			c := srv.conn()
-			c.SSHConfigID = "ssh-any"
+			c.SSHConfigID = rt.configID
 			saved := f.saveWithPasswordValue(&c, itPhrase)
 			names, err := f.svc.ListDatabases(t.Context(), saved.ID, "")
 			if err != nil {
@@ -225,8 +157,8 @@ func TestLiveSavedConnectionListsDatabases(t *testing.T) {
 			if !found {
 				t.Fatalf("ListDatabases = %v, want %q among them", names, itDatabase)
 			}
-			if len(tun.ports) != 1 {
-				t.Fatalf("%d forwards for one pool", len(tun.ports))
+			if opens := rt.srv.ChannelOpens.Load(); opens < 1 {
+				t.Fatalf("%d SSH channels opened: the pool did not go through the tunnel", opens)
 			}
 		})
 	}
@@ -248,7 +180,7 @@ func TestLiveWrongPasswordIsAuthFailedAndScrubbed(t *testing.T) {
 	for _, srv := range liveServers(t) {
 		t.Run(string(srv.engine), func(t *testing.T) {
 			t.Parallel()
-			f := liveFixture(t, nil)
+			f := liveFixture(t)
 			c := srv.conn()
 			const wrong = "definitely-not-the-password-5521"
 			res, _, err := f.runTest(&TestInput{Config: c, Secrets: Secrets{Password: redact.NewSecret(wrong)}})
@@ -269,7 +201,7 @@ func TestLiveUnknownDatabase(t *testing.T) {
 	for _, srv := range liveServers(t) {
 		t.Run(string(srv.engine), func(t *testing.T) {
 			t.Parallel()
-			f := liveFixture(t, nil)
+			f := liveFixture(t)
 			c := srv.conn()
 			c.Database = "no_such_database_9"
 			res, _ := f.liveTest(&c)
@@ -299,7 +231,7 @@ func TestLiveMySQLTLSModes(t *testing.T) {
 		if srv.engine != EngineMySQL {
 			continue
 		}
-		f := liveFixture(t, nil)
+		f := liveFixture(t)
 		c := srv.conn()
 		c.SSL.Mode = SSLRequire
 		if res, _ := f.liveTest(&c); !res.OK {
@@ -309,6 +241,25 @@ func TestLiveMySQLTLSModes(t *testing.T) {
 		res, _ := f.liveTest(&c)
 		if res.OK || res.Failed.Step != StepSSL || res.Failed.Code != errcode.DatabaseTLSFailed {
 			t.Fatalf("verify-full against a self-signed certificate = %+v", res)
+		}
+	}
+}
+
+// A local MySQL 8 with SSL disabled still logs in when the connection is direct
+// to loopback (the key-fetch rule). The refusal elsewhere is covered with a stub
+// server: a live server's password cache can skip the full exchange.
+func TestLiveMySQLWithoutSSLDirectLoopback(t *testing.T) {
+	t.Parallel()
+	for _, srv := range liveServers(t) {
+		if srv.engine != EngineMySQL || !isLoopbackHost(srv.host) {
+			continue
+		}
+		f := liveFixture(t)
+		c := srv.conn()
+		c.SSL = SSL{Mode: SSLDisable}
+		res, _ := f.liveTest(&c)
+		if !res.OK {
+			t.Fatalf("direct loopback without SSL: %+v", res)
 		}
 	}
 }

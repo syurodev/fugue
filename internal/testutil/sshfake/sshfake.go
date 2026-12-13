@@ -1,4 +1,4 @@
-package sshconn
+package sshfake
 
 import (
 	"bytes"
@@ -12,30 +12,30 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"testing"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
-const loopback = "127.0.0.1"
+// Loopback is the address the servers listen on.
+const Loopback = "127.0.0.1"
 
 var (
 	errKeyRefused      = errors.New("key refused")
 	errPasswordRefused = errors.New("password refused")
 )
 
-// fakeSSH is an SSH server in x/crypto's server mode on loopback. It records
+// Server is an SSH server in x/crypto's server mode on Loopback. It records
 // what the client asked for so a test can assert on it.
-type fakeSSH struct {
-	t        *testing.T
+type Server struct {
+	t        TB
 	ln       net.Listener
-	hostKey  ssh.Signer
+	HostKey  ssh.Signer
 	cfg      *ssh.ServerConfig
-	port     int
-	accepted atomic.Int32
-	ended    atomic.Int32 // connections whose handshake ran and have ended
+	Port     int
+	Accepted atomic.Int32
+	Ended    atomic.Int32 // connections whose handshake ran and have ended
 
 	mu         sync.Mutex
 	conns      []net.Conn
@@ -43,20 +43,22 @@ type fakeSSH struct {
 	firstBytes []byte   // what the client sent first
 	authOK     func(user string, key ssh.PublicKey) bool
 	password   string
+	hosts      map[string]string
 
 	// Behaviour switches.
-	muteKeepalive atomic.Bool
-	refuseChannel atomic.Bool  // refuse direct-tcpip
-	stallChannel  atomic.Bool  // never answer direct-tcpip
-	channelOpens  atomic.Int32 // direct-tcpip requests received
-	refuseSession atomic.Bool
-	hangHandshake atomic.Bool // accept TCP and say nothing
-	refuseAll     atomic.Bool // close at once
-	dropAfterAuth atomic.Bool // finish the handshake, then close
+	MuteKeepalive atomic.Bool
+	RefuseChannel atomic.Bool  // refuse direct-tcpip
+	StallChannel  atomic.Bool  // never answer direct-tcpip
+	ChannelOpens  atomic.Int32 // direct-tcpip requests received
+	RefuseSession atomic.Bool
+	HangHandshake atomic.Bool // accept TCP and say nothing
+	RefuseAll     atomic.Bool // close at once
+	DropAfterAuth atomic.Bool // finish the handshake, then close
 	wg            sync.WaitGroup
 }
 
-func listenPort(t *testing.T, ln net.Listener) int {
+// ListenPort is the TCP port of a listener.
+func ListenPort(t TB, ln net.Listener) int {
 	t.Helper()
 	addr, ok := ln.Addr().(*net.TCPAddr)
 	if !ok {
@@ -65,7 +67,8 @@ func listenPort(t *testing.T, ln net.Listener) int {
 	return addr.Port
 }
 
-func newHostSigner(t *testing.T) ssh.Signer {
+// NewHostSigner makes a throwaway ed25519 host key.
+func NewHostSigner(t TB) ssh.Signer {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -78,10 +81,10 @@ func newHostSigner(t *testing.T) ssh.Signer {
 	return signer
 }
 
-// startFakeSSH starts a server that accepts the keys of authOK.
-func startFakeSSH(t *testing.T, hostKey ssh.Signer, authOK func(string, ssh.PublicKey) bool) *fakeSSH {
+// Start starts a server that accepts the keys of authOK.
+func Start(t TB, hostKey ssh.Signer, authOK func(string, ssh.PublicKey) bool) *Server {
 	t.Helper()
-	s := &fakeSSH{t: t, hostKey: hostKey, authOK: authOK}
+	s := &Server{t: t, HostKey: hostKey, authOK: authOK}
 	s.cfg = &ssh.ServerConfig{
 		PublicKeyCallback: func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 			s.mu.Lock()
@@ -104,12 +107,12 @@ func startFakeSSH(t *testing.T, hostKey ssh.Signer, authOK func(string, ssh.Publ
 	}
 	s.cfg.AddHostKey(hostKey)
 	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "tcp", loopback+":0")
+	ln, err := lc.Listen(t.Context(), "tcp", Loopback+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.ln = ln
-	s.port = listenPort(t, ln)
+	s.Port = ListenPort(t, ln)
 	s.wg.Add(1)
 	supervise.Go(t.Context(), "fakessh.accept", func(ctx context.Context) error {
 		defer s.wg.Done()
@@ -118,7 +121,7 @@ func startFakeSSH(t *testing.T, hostKey ssh.Signer, authOK func(string, ssh.Publ
 			if aerr != nil {
 				return nil
 			}
-			s.accepted.Add(1)
+			s.Accepted.Add(1)
 			s.track(c)
 			s.wg.Add(1)
 			supervise.Go(ctx, "fakessh.conn", func(ctx context.Context) error {
@@ -128,31 +131,32 @@ func startFakeSSH(t *testing.T, hostKey ssh.Signer, authOK func(string, ssh.Publ
 			})
 		}
 	})
-	t.Cleanup(s.stop)
+	t.Cleanup(s.Stop)
 	return s
 }
 
-// allow replaces the set of keys the server accepts.
-func (s *fakeSSH) allow(keys ...ssh.Signer) {
+// Allow replaces the set of keys the server accepts.
+func (s *Server) Allow(keys ...ssh.Signer) {
 	s.mu.Lock()
-	s.authOK = authorizing(keys...)
+	s.authOK = Authorizing(keys...)
 	s.mu.Unlock()
 }
 
-func (s *fakeSSH) setPassword(pw string) {
+// SetPassword sets the password the server accepts.
+func (s *Server) SetPassword(pw string) {
 	s.mu.Lock()
 	s.password = pw
 	s.mu.Unlock()
 }
 
-func (s *fakeSSH) track(c net.Conn) {
+func (s *Server) track(c net.Conn) {
 	s.mu.Lock()
 	s.conns = append(s.conns, c)
 	s.mu.Unlock()
 }
 
-// dropAll closes every client connection, as a server dying mid-stream does.
-func (s *fakeSSH) dropAll() {
+// DropAll closes every client connection, as a server dying mid-stream does.
+func (s *Server) DropAll() {
 	s.mu.Lock()
 	conns := append([]net.Conn(nil), s.conns...)
 	s.mu.Unlock()
@@ -161,19 +165,21 @@ func (s *fakeSSH) dropAll() {
 	}
 }
 
-func (s *fakeSSH) stop() {
+// Stop closes the listener and every connection.
+func (s *Server) Stop() {
 	closeQuietly(s.ln)
-	s.dropAll()
+	s.DropAll()
 	s.wg.Wait()
 }
 
-func (s *fakeSSH) record(what string) {
+func (s *Server) record(what string) {
 	s.mu.Lock()
 	s.requests = append(s.requests, what)
 	s.mu.Unlock()
 }
 
-func (s *fakeSSH) seen() []string {
+// Seen lists the global and channel requests the server received.
+func (s *Server) Seen() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.requests...)
@@ -182,7 +188,7 @@ func (s *fakeSSH) seen() []string {
 // captureConn tees the first bytes the client sends.
 type captureConn struct {
 	net.Conn
-	s *fakeSSH
+	s *Server
 }
 
 func (c captureConn) Read(p []byte) (int, error) {
@@ -198,12 +204,12 @@ func (c captureConn) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (s *fakeSSH) serve(ctx context.Context, raw net.Conn) {
-	if s.hangHandshake.Load() {
+func (s *Server) serve(ctx context.Context, raw net.Conn) {
+	if s.HangHandshake.Load() {
 		copyQuietly(io.Discard, raw)
 		return
 	}
-	if s.refuseAll.Load() {
+	if s.RefuseAll.Load() {
 		closeQuietly(raw)
 		return
 	}
@@ -214,9 +220,9 @@ func (s *fakeSSH) serve(ctx context.Context, raw net.Conn) {
 	}
 	defer func() {
 		closeQuietly(sc)
-		s.ended.Add(1)
+		s.Ended.Add(1)
 	}()
-	if s.dropAfterAuth.Load() {
+	if s.DropAfterAuth.Load() {
 		return
 	}
 	var inner sync.WaitGroup
@@ -225,7 +231,7 @@ func (s *fakeSSH) serve(ctx context.Context, raw net.Conn) {
 		defer inner.Done()
 		for r := range reqs {
 			s.record("global:" + r.Type)
-			muted := r.Type == "keepalive@openssh.com" && s.muteKeepalive.Load()
+			muted := r.Type == "keepalive@openssh.com" && s.MuteKeepalive.Load()
 			if r.WantReply && !muted {
 				reply(r, true)
 			}
@@ -255,12 +261,12 @@ func reject(nc ssh.NewChannel, reason ssh.RejectionReason) {
 	}
 }
 
-func (s *fakeSSH) channel(ctx context.Context, nc ssh.NewChannel) {
+func (s *Server) channel(ctx context.Context, nc ssh.NewChannel) {
 	switch nc.ChannelType() {
 	case "direct-tcpip":
 		s.directTCPIP(ctx, nc)
 	case "session":
-		if s.refuseSession.Load() {
+		if s.RefuseSession.Load() {
 			reject(nc, ssh.Prohibited)
 			return
 		}
@@ -280,9 +286,9 @@ func (s *fakeSSH) channel(ctx context.Context, nc ssh.NewChannel) {
 	}
 }
 
-func (s *fakeSSH) directTCPIP(ctx context.Context, nc ssh.NewChannel) {
-	s.channelOpens.Add(1)
-	if s.stallChannel.Load() {
+func (s *Server) directTCPIP(ctx context.Context, nc ssh.NewChannel) {
+	s.ChannelOpens.Add(1)
+	if s.StallChannel.Load() {
 		<-ctx.Done()
 		return
 	}
@@ -292,12 +298,12 @@ func (s *fakeSSH) directTCPIP(ctx context.Context, nc ssh.NewChannel) {
 		OrigHost string
 		OrigPort uint32
 	}
-	if err := ssh.Unmarshal(nc.ExtraData(), &p); err != nil || s.refuseChannel.Load() {
+	if err := ssh.Unmarshal(nc.ExtraData(), &p); err != nil || s.RefuseChannel.Load() {
 		reject(nc, ssh.Prohibited)
 		return
 	}
 	var d net.Dialer
-	target, err := d.DialContext(ctx, "tcp", net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port))))
+	target, err := d.DialContext(ctx, "tcp", net.JoinHostPort(s.resolve(p.Host), strconv.Itoa(int(p.Port))))
 	if err != nil {
 		reject(nc, ssh.ConnectionFailed)
 		return
@@ -325,28 +331,30 @@ func (s *fakeSSH) directTCPIP(ctx context.Context, nc ssh.NewChannel) {
 	cp.Wait()
 }
 
-func (s *fakeSSH) offeredStrictKEX() bool {
+// OfferedStrictKEX reports whether the client offered strict key exchange.
+func (s *Server) OfferedStrictKEX() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return bytes.Contains(s.firstBytes, []byte("kex-strict-c-v00@openssh.com"))
 }
 
-// echoServer is a TCP server that echoes what it reads: the "remote" a tunnel
+// Echo is a TCP server that echoes what it reads: the "remote" a tunnel
 // forwards to.
-type echoServer struct {
+type Echo struct {
 	ln   net.Listener
-	port int
+	Port int
 	wg   sync.WaitGroup
 }
 
-func startEcho(t *testing.T) *echoServer {
+// StartEcho starts a loopback server that echoes what it is sent.
+func StartEcho(t TB) *Echo {
 	t.Helper()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "tcp", loopback+":0")
+	ln, err := lc.Listen(t.Context(), "tcp", Loopback+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &echoServer{ln: ln, port: listenPort(t, ln)}
+	e := &Echo{ln: ln, Port: ListenPort(t, ln)}
 	var mu sync.Mutex
 	var conns []net.Conn
 	e.wg.Add(1)
@@ -363,7 +371,9 @@ func startEcho(t *testing.T) *echoServer {
 			e.wg.Add(1)
 			supervise.Go(ctx, "echo.conn", func(context.Context) error {
 				defer e.wg.Done()
-				copyQuietly(c, c)
+				if _, err := io.Copy(c, c); err != nil {
+					return nil
+				}
 				closeQuietly(c)
 				return nil
 			})
@@ -379,4 +389,58 @@ func startEcho(t *testing.T) *echoServer {
 		e.wg.Wait()
 	})
 	return e
+}
+
+// TB is the part of testing.TB the server uses.
+type TB interface {
+	Helper()
+	Fatal(args ...any)
+	Fatalf(format string, args ...any)
+	Context() context.Context
+	Cleanup(fn func())
+}
+
+func closeQuietly(c io.Closer) {
+	if err := c.Close(); err != nil {
+		return
+	}
+}
+
+// copyQuietly copies until either side ends; that is how a connection ends.
+func copyQuietly(dst io.Writer, src io.Reader) {
+	if _, err := io.Copy(dst, src); err != nil {
+		return
+	}
+}
+
+// Authorizing accepts exactly the public keys of keys.
+func Authorizing(keys ...ssh.Signer) func(string, ssh.PublicKey) bool {
+	return func(_ string, k ssh.PublicKey) bool {
+		for _, s := range keys {
+			if bytes.Equal(s.PublicKey().Marshal(), k.Marshal()) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// Alias makes the server dial address when a client asks for host: a test can
+// tunnel to a name such as db.example.internal that lives on loopback.
+func (s *Server) Alias(host, address string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hosts == nil {
+		s.hosts = map[string]string{}
+	}
+	s.hosts[host] = address
+}
+
+func (s *Server) resolve(host string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if address, ok := s.hosts[host]; ok {
+		return address
+	}
+	return host
 }

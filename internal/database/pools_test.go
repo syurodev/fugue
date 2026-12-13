@@ -539,3 +539,40 @@ func TestForwardIsStoppedByTheContext(t *testing.T) {
 		t.Fatalf("%d forwards after the cancel", fw)
 	}
 }
+
+// An open pool serves only the workspaces that can see its connection, and its
+// tunnel is asked for in the connection's own scope.
+func TestOpenPoolDoesNotServeAnotherWorkspace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := wsConn("w", testWS)
+	c.SSHConfigID = testSSHWorkspace
+	saved := f.saveWithPassword(&c)
+	lease, err := f.svc.Acquire(t.Context(), saved.ID, testWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Release()
+	_, err = f.svc.Acquire(t.Context(), saved.ID, "ws-2")
+	wantCode(t, err, errcode.DatabaseNotFound)
+	_, err = f.svc.ListDatabases(t.Context(), saved.ID, "ws-2")
+	wantCode(t, err, errcode.DatabaseNotFound)
+	if names, listErr := f.svc.ListDatabases(t.Context(), saved.ID, testWS); listErr != nil || len(names) == 0 {
+		t.Fatalf("the owner workspace: %v, %v", names, listErr)
+	}
+	if got := f.tunnels.workspaces; len(got) != 1 || got[0] != testWS {
+		t.Fatalf("Forward asked in workspaces %v, want the connection's own", got)
+	}
+	// A Global connection is asked for with an empty workspace, whoever opened it.
+	g := pgConn("g")
+	g.SSHConfigID = testSSHGlobal
+	gs := f.saveWithPassword(&g)
+	gl, err := f.svc.Acquire(t.Context(), gs.ID, "ws-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gl.Release()
+	if got := f.tunnels.workspaces; got[len(got)-1] != "" {
+		t.Fatalf("Forward asked in workspace %q for a Global connection", got[len(got)-1])
+	}
+}

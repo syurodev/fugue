@@ -61,7 +61,7 @@ func TestSSLModeDefaultsByHost(t *testing.T) {
 		{"10.0.0.5", SSLRequire},
 		{"localhost", SSLDisable},
 		{"LOCALHOST", SSLDisable},
-		{"127.0.0.1", SSLDisable},
+		{testLoopbackIP, SSLDisable},
 		{"127.9.9.9", SSLDisable},
 		{"::1", SSLDisable},
 		{"2001:db8::1", SSLRequire},
@@ -521,7 +521,7 @@ func TestDuplicateNeverCopiesThePasswords(t *testing.T) {
 	}
 	for name, same := range map[string]bool{
 		"label": cp.EnvLabel == labelProd, "color": cp.Color == "#ff0000", "ssl": cp.SSL == saved.SSL,
-		"columns": len(cp.SensitiveColumns) == 1, "host": cp.Host == saved.Host,
+		"columns": len(cp.SensitiveColumns) == 1, "endpoint": cp.Host == saved.Host,
 	} {
 		if !same {
 			t.Errorf("the copy lost its %s: %+v", name, cp)

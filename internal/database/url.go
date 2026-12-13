@@ -51,7 +51,7 @@ func (s *Service) ParseURL(raw string) (ParsedURL, error) {
 	if err != nil {
 		return ParsedURL{}, err
 	}
-	id, err := s.keepPending(pw)
+	id, err := s.keepPending(pw, f.conn.Host, f.conn.Port)
 	if err != nil {
 		return ParsedURL{}, err
 	}

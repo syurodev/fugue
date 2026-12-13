@@ -3,8 +3,13 @@ package database
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -44,11 +49,19 @@ type mysqlStub struct {
 	// localInfile, when set, answers the first query with a LOCAL INFILE
 	// request for that path.
 	localInfile string
+	// fullAuth, when set, answers the client's response with "full
+	// authentication needed" (caching_sha2_password) and records what comes next.
+	fullAuth bool
+	// rsaKey, when set, is the key the stub hands out when the client asks for it.
+	rsaKey *rsa.PrivateKey
+	// decrypted is the password the stub recovered from the client's answer.
+	decrypted []byte
 	// reject, when set, answers the client's response with an error packet of
 	// that text.
 	reject string
 
 	mu       sync.Mutex
+	next     []byte
 	received bytes.Buffer
 	fileData bool
 	acked    chan struct{}
@@ -176,6 +189,24 @@ func (s *mysqlStub) afterResponse(rw io.ReadWriter, seq byte) {
 		writePacket(rw, seq+1, msg)
 		return
 	}
+	if s.fullAuth {
+		if !writePacket(rw, seq+1, []byte{0x01, 0x04}) {
+			return
+		}
+		_, next, err := readPacket(rw)
+		s.mu.Lock()
+		s.next = next
+		s.mu.Unlock()
+		if err != nil {
+			return
+		}
+		if len(next) == 1 && next[0] == 0x02 && s.rsaKey != nil {
+			s.answerKeyRequest(rw, seq)
+			return
+		}
+		writePacket(rw, seq+3, okPacket())
+		return
+	}
 	if s.switchTo != "" {
 		sw := append([]byte{0xfe}, []byte(s.switchTo+"\x00abcdefghijklmnopqrst\x00")...)
 		if !writePacket(rw, seq+1, sw) {
@@ -247,4 +278,46 @@ func (w *lockedWriter) Write(p []byte) (int, error) {
 		return n, fmt.Errorf("record: %w", err)
 	}
 	return n, nil
+}
+
+// afterFullAuth is the packet the client sent after "full authentication needed".
+func (s *mysqlStub) afterFullAuth() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.next)
+}
+
+// answerKeyRequest sends the stub's RSA public key and decrypts what the client
+// answers with: (password NUL) XOR nonce under RSA-OAEP with SHA-1.
+func (s *mysqlStub) answerKeyRequest(rw io.ReadWriter, seq byte) {
+	der, err := x509.MarshalPKIXPublicKey(&s.rsaKey.PublicKey)
+	if err != nil {
+		return
+	}
+	pemKey := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	if !writePacket(rw, seq+3, append([]byte{0x01}, pemKey...)) {
+		return
+	}
+	_, enc, err := readPacket(rw)
+	if err != nil {
+		return
+	}
+	plain, err := rsa.DecryptOAEP(crypto.SHA1.New(), rand.Reader, s.rsaKey, enc, nil)
+	if err != nil {
+		return
+	}
+	nonce := []byte("abcdefghijklmnopqrst")
+	for i := range plain {
+		plain[i] ^= nonce[i%len(nonce)]
+	}
+	s.mu.Lock()
+	s.decrypted = bytes.TrimRight(plain, "\x00")
+	s.mu.Unlock()
+	writePacket(rw, seq+5, okPacket())
+}
+
+func (s *mysqlStub) recoveredPassword() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.decrypted)
 }

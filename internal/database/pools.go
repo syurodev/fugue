@@ -185,6 +185,14 @@ func (l *Lease) Release() {
 // Acquire returns a lease on the pool of a connection, opening the pool on
 // first use. A lease the caller no longer waits for is released.
 func (s *Service) Acquire(ctx context.Context, id, workspaceID string) (*Lease, error) {
+	// Every caller is checked, not only the one that opens the pool: an open
+	// pool must not serve a workspace that cannot see its connection.
+	if _, err := s.requireUnlocked(); err != nil {
+		return nil, err
+	}
+	if _, err := loadVisible(ctx, s.db, id, workspaceID); err != nil {
+		return nil, err
+	}
 	reply := make(chan acquireResult, 1)
 	if !s.pools.post(func(actorCtx context.Context, st *poolState) { s.pools.acquire(actorCtx, st, id, workspaceID, reply) }) {
 		return nil, errcode.New(errcode.Unavailable, "the database service is closed")

@@ -13,6 +13,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
 
 // A server whose key changed from one trusted in Fugue (which never writes
@@ -27,7 +28,7 @@ func TestSSHE06ChangedFromFugueTrustedKey(t *testing.T) {
 	_, _, err := e.forward(e.cfg.ID)
 	wantCode(t, err, errcode.SSHHostKeyChanged)
 	ce := connectErrOf(t, err)
-	if len(ce.Known) != 1 || ce.Known[0] != old || ce.Fingerprint != ssh.FingerprintSHA256(e.srv.hostKey.PublicKey()) {
+	if len(ce.Known) != 1 || ce.Known[0] != old || ce.Fingerprint != ssh.FingerprintSHA256(e.srv.HostKey.PublicKey()) {
 		t.Fatalf("changed error = %+v, want the trusted %s on file", ce, old)
 	}
 }
@@ -49,7 +50,7 @@ func certChecker(t *testing.T, lines ...string) *hostKeyChecker {
 func hostCert(t *testing.T, host ssh.PublicKey) *ssh.Certificate {
 	t.Helper()
 	cert := &ssh.Certificate{Key: host, CertType: ssh.HostCert, ValidBefore: ssh.CertTimeInfinity}
-	if err := cert.SignCert(rand.Reader, newHostSigner(t)); err != nil {
+	if err := cert.SignCert(rand.Reader, sshfake.NewHostSigner(t)); err != nil {
 		t.Fatal(err)
 	}
 	return cert
@@ -61,7 +62,7 @@ const certHost = "[127.0.0.1]:2222"
 // and a different key stays a change.
 func TestSSHE06CertificateHostKeyCannotBypassKnownHosts(t *testing.T) {
 	t.Parallel()
-	host := newHostSigner(t).PublicKey()
+	host := sshfake.NewHostSigner(t).PublicKey()
 	remote := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2222}
 	t.Run("revoked", func(t *testing.T) {
 		t.Parallel()
@@ -76,7 +77,7 @@ func TestSSHE06CertificateHostKeyCannotBypassKnownHosts(t *testing.T) {
 	})
 	t.Run("changed", func(t *testing.T) {
 		t.Parallel()
-		old := newHostSigner(t).PublicKey()
+		old := sshfake.NewHostSigner(t).PublicKey()
 		ck := certChecker(t, knownhosts.Line([]string{certHost}, old))
 		if err := ck.callback("127.0.0.1:2222", remote, hostCert(t, host)); err == nil {
 			t.Fatal("a certificate over another key was accepted")
@@ -103,12 +104,12 @@ func TestForwardNeedsAVisibleConfig(t *testing.T) {
 	cfg := e.cfg
 	cfg.ID, cfg.Name, cfg.Scope = "", "ws-config", Scope{Kind: ScopeWorkspace, WorkspaceID: "ws-1"}
 	ws := e.save(&cfg)
-	if _, err := e.svc.TrustHostKey(t.Context(), ws.ID, "ws-1", ssh.FingerprintSHA256(e.srv.hostKey.PublicKey())); err != nil {
+	if _, err := e.svc.TrustHostKey(t.Context(), ws.ID, "ws-1", ssh.FingerprintSHA256(e.srv.HostKey.PublicKey())); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := e.svc.Forward(t.Context(), ws.ID, "ws-2", loopback, e.echo.port)
+	_, _, err := e.svc.Forward(t.Context(), ws.ID, "ws-2", sshfake.Loopback, e.echo.Port)
 	wantCode(t, err, errcode.SSHNotFound)
-	_, release, err := e.svc.Forward(t.Context(), ws.ID, "ws-1", loopback, e.echo.port)
+	_, release, err := e.svc.Forward(t.Context(), ws.ID, "ws-1", sshfake.Loopback, e.echo.Port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func TestDeletingTheConfigClosesItsClient(t *testing.T) {
 func TestLockCancelsARunningTest(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.srv.hangHandshake.Store(true)
+	e.srv.HangHandshake.Store(true)
 	handshaking := make(chan struct{}, 8)
 	done := make(chan TestResult, 1)
 	startTask(t, func() {
@@ -233,20 +234,20 @@ func TestSSHE13DropLoopReconnectsOnce(t *testing.T) {
 	e := newEnv(t)
 	_, release := e.mustForward(e.cfg.ID)
 	defer release()
-	e.srv.dropAfterAuth.Store(true)
-	e.srv.dropAll()
-	testutil.Poll(t, "the one reconnect", func() bool { return e.srv.accepted.Load() == 2 })
+	e.srv.DropAfterAuth.Store(true)
+	e.srv.DropAll()
+	testutil.Poll(t, "the one reconnect", func() bool { return e.srv.Accepted.Load() == 2 })
 	testutil.Poll(t, "the actor gives up", func() bool { return strings.Contains(e.logs.String(), "not reconnecting") })
-	if got := e.srv.accepted.Load(); got != 2 {
+	if got := e.srv.Accepted.Load(); got != 2 {
 		t.Fatalf("server connections = %d, want 2", got)
 	}
-	e.srv.dropAfterAuth.Store(false)
+	e.srv.DropAfterAuth.Store(false)
 	_, rel2, err := e.forward(e.cfg.ID)
 	if err != nil {
 		t.Fatalf("a new forward after the loop: %v", err)
 	}
 	rel2()
-	if got := e.srv.accepted.Load(); got != 3 {
+	if got := e.srv.Accepted.Load(); got != 3 {
 		t.Fatalf("server connections = %d, want 3 after a new forward", got)
 	}
 }
@@ -259,7 +260,7 @@ func TestAcquireOnAStoppingHubRetries(t *testing.T) {
 	h := &hub{m: e.svc.tunnels, id: e.cfg.ID}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	req := &acquireReq{host: loopback, port: 1, reply: make(chan acquireRes, 1)}
+	req := &acquireReq{host: sshfake.Loopback, port: 1, reply: make(chan acquireRes, 1)}
 	h.onAcquire(ctx, &hubState{}, req)
 	if got := (<-req.reply).err; !errors.Is(got, errHubClosed) {
 		t.Fatalf("reply = %v, want errHubClosed", got)
@@ -271,26 +272,26 @@ func TestEditingTheJumpDuringTheFirstConnectStopsIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	target := e.jumpEnv()
-	e.srv.hangHandshake.Store(true)
+	e.srv.HangHandshake.Store(true)
 	done := make(chan error, 1)
 	startTask(t, func() {
-		_, rel, err := e.svc.Forward(t.Context(), target.ID, "", loopback, e.echo.port)
+		_, rel, err := e.svc.Forward(t.Context(), target.ID, "", sshfake.Loopback, e.echo.Port)
 		if err == nil {
 			rel()
 		}
 		done <- err
 	})
-	testutil.Poll(t, "the bastion saw the connect", func() bool { return e.srv.accepted.Load() == 1 })
+	testutil.Poll(t, "the bastion saw the connect", func() bool { return e.srv.Accepted.Load() == 1 })
 	jump := e.cfg
 	jump.User = otherUser
 	e.save(&jump)
 	// The stopped connect is abandoned and Forward retries on a fresh actor;
 	// with the bastion answering again that retry succeeds.
-	e.srv.hangHandshake.Store(false)
+	e.srv.HangHandshake.Store(false)
 	if err := testutil.Await(t, done); err != nil {
 		t.Fatalf("the retry after the jump edit failed: %v", err)
 	}
-	if got := e.srv.accepted.Load(); got < 2 {
+	if got := e.srv.Accepted.Load(); got < 2 {
 		t.Fatalf("bastion connections = %d, want a second after the edit", got)
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
 
 // SSH-15: a server whose only host key algorithm is ssh-rsa (SHA-1) is
@@ -35,9 +36,9 @@ func TestSSHE15Sha1OnlyHostKeyWarns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := startFakeSSH(t, sha1Only, authorizing(e.signer))
+	srv := sshfake.Start(t, sha1Only, sshfake.Authorizing(e.signer))
 	cfg := e.cfg
-	cfg.Port = srv.port
+	cfg.Port = srv.Port
 	cfg.Name = "legacy"
 	cfg.ID = ""
 	cfg = e.save(&cfg)
@@ -60,15 +61,15 @@ func TestSSHE15Sha1OnlyHostKeyWarns(t *testing.T) {
 func TestForwardCanceledWhileConnecting(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.srv.hangHandshake.Store(true)
+	e.srv.HangHandshake.Store(true)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
 	startTask(t, func() {
-		_, _, err := e.svc.Forward(ctx, e.cfg.ID, "", loopback, e.echo.port)
+		_, _, err := e.svc.Forward(ctx, e.cfg.ID, "", sshfake.Loopback, e.echo.Port)
 		done <- err
 	})
-	testutil.Poll(t, "the server accepted the connection", func() bool { return e.srv.accepted.Load() == 1 })
+	testutil.Poll(t, "the server accepted the connection", func() bool { return e.srv.Accepted.Load() == 1 })
 	cancel()
 	wantCode(t, testutil.Await(t, done), errcode.Canceled)
 	testutil.Poll(t, "the actor ends", func() bool { return e.svc.tunnels.hubCount() == 0 })
@@ -94,7 +95,7 @@ func TestSSHE11ListenerIsLoopback(t *testing.T) {
 	for range 3 {
 		addr, release := e.mustForward(e.cfg.ID)
 		host, _ := splitHostPort(t, addr)
-		if host != loopback {
+		if host != sshfake.Loopback {
 			t.Fatalf("listener host = %q, want 127.0.0.1", host)
 		}
 		release()
@@ -106,7 +107,7 @@ func TestSSHE11ListenerIsLoopback(t *testing.T) {
 func TestReleaseDoesNotWaitForAStalledChannel(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.srv.stallChannel.Store(true)
+	e.srv.StallChannel.Store(true)
 	addr, release := e.mustForward(e.cfg.ID)
 	var d net.Dialer
 	conn, err := d.DialContext(t.Context(), "tcp", addr)
@@ -114,7 +115,7 @@ func TestReleaseDoesNotWaitForAStalledChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeQuietly(conn)
-	testutil.Poll(t, "the channel open reached the server", func() bool { return e.srv.channelOpens.Load() == 1 })
+	testutil.Poll(t, "the channel open reached the server", func() bool { return e.srv.ChannelOpens.Load() == 1 })
 	done := make(chan struct{})
 	startTask(t, func() {
 		release()

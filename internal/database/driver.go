@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -24,6 +25,9 @@ type Spec struct {
 	// verification the mode asks for and, for verify-full, the real host as
 	// ServerName even when Dial goes through a tunnel.
 	TLS *tls.Config
+	// DirectLoopback says the connection is direct (no SSH tunnel) to a loopback
+	// host. Only then may MySQL fetch the server's RSA key without TLS.
+	DirectLoopback bool
 }
 
 // Info is what a server reports about itself.
@@ -67,4 +71,35 @@ func ping(ctx context.Context, spec *Spec, q queryRow, versionQuery string, clas
 		return Info{}, classify(err, spec)
 	}
 	return Info{Version: cleanVersion(version)}, nil
+}
+
+// Limits on what a server may list: it is untrusted and could send millions of
+// names or one huge one.
+const (
+	// MaxDatabaseNames is the most database names ListDatabases returns.
+	MaxDatabaseNames = 10000
+	// MaxDatabaseNameBytes is the longest database name returned; longer names
+	// are cut.
+	MaxDatabaseNameBytes = 256
+)
+
+// nameList collects the names of a listing under the limits above.
+type nameList struct{ names []string }
+
+// add cleans and keeps a name; false means the list is full and the caller stops
+// reading.
+func (l *nameList) add(name string) bool {
+	if len(l.names) >= MaxDatabaseNames {
+		return false
+	}
+	name = cleanName(name)
+	if len(name) > MaxDatabaseNameBytes {
+		cut := MaxDatabaseNameBytes
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
+	}
+	l.names = append(l.names, name)
+	return true
 }

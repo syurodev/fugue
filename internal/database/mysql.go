@@ -37,9 +37,15 @@ type mysqlDriver struct{}
 // no LOCAL INFILE (and no handler is ever registered), no cleartext or old
 // password authentication, one statement per call, server-side placeholders.
 func mysqlConfig(spec *Spec) *mysql.Config {
+	registerAuthGuards()
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd, cfg.DBName = spec.User, string(spec.Password), spec.Database
 	cfg.Net, cfg.Addr = "tcp", "localhost:3306"
+	if spec.DirectLoopback {
+		// Read by the auth guards as "nobody is on the path" (mysql_auth.go); the
+		// dial function below still opens the TCP connection.
+		cfg.Net = "unix"
+	}
 	cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return spec.Dial(ctx) }
 	cfg.TLS = spec.TLS
 	cfg.Timeout = myConnectBudget
@@ -91,18 +97,20 @@ func (h *myHandle) ListDatabases(ctx context.Context) ([]string, error) {
 		return nil, classifyMy(err, h.spec)
 	}
 	defer closeRows(rows)
-	var out []string
+	var out nameList
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			return nil, classifyMy(err, h.spec)
 		}
-		out = append(out, cleanName(name))
+		if !out.add(name) {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, classifyMy(err, h.spec)
 	}
-	return out, nil
+	return out.names, nil
 }
 
 func (h *myHandle) Close() { closeQuietly(h.db) }
@@ -121,6 +129,8 @@ func classifyMy(err error, spec *Spec) *ConnectError {
 		return newConnectError(errcode.DatabaseUnreachable, myErr.Message, spec)
 	}
 	switch {
+	case errors.Is(err, errAuthNeedsTLS):
+		return newConnectError(errcode.DatabaseAuthFailed, "this server's authentication needs SSL mode require or stronger", spec)
 	case errors.Is(err, mysql.ErrCleartextPassword), errors.Is(err, mysql.ErrNativePassword), errors.Is(err, mysql.ErrOldPassword):
 		// The server asked for a credential exchange Fugue refuses.
 		return newConnectError(errcode.DatabaseAuthFailed, "", spec)

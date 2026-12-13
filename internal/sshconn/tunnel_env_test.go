@@ -1,7 +1,6 @@
 package sshconn
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -20,14 +19,15 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
 
 // env is a configuration pointing at a fake SSH server whose host key is
 // trusted, with an echo server as the tunnel's far end.
 type env struct {
 	*fixture
-	srv     *fakeSSH
-	echo    *echoServer
+	srv     *sshfake.Server
+	echo    *sshfake.Echo
 	signer  ssh.Signer
 	keyPath string
 	cfg     Config
@@ -63,17 +63,6 @@ func writeKey(t *testing.T, dir, name, passphrase string) (string, ssh.Signer) {
 	return path, signer
 }
 
-func authorizing(keys ...ssh.Signer) func(string, ssh.PublicKey) bool {
-	return func(_ string, k ssh.PublicKey) bool {
-		for _, s := range keys {
-			if bytes.Equal(s.PublicKey().Marshal(), k.Marshal()) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
 // newEnv saves a key-file configuration for a fake server and trusts the
 // server's host key.
 func newEnv(t *testing.T) *env {
@@ -96,25 +85,25 @@ func newEnvUntrusted(t *testing.T, passphrase string) *env {
 	f.opts.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	f.svc = f.build()
 	keyPath, signer := writeKey(t, t.TempDir(), "id_ed25519", passphrase)
-	srv := startFakeSSH(t, newHostSigner(t), authorizing(signer))
-	e := &env{fixture: f, srv: srv, echo: startEcho(t), signer: signer, keyPath: keyPath, logs: logs}
+	srv := sshfake.Start(t, sshfake.NewHostSigner(t), sshfake.Authorizing(signer))
+	e := &env{fixture: f, srv: srv, echo: sshfake.StartEcho(t), signer: signer, keyPath: keyPath, logs: logs}
 	e.cfg = f.save(&Config{
-		Name: "bastion", Host: loopback, Port: srv.port, User: testSSHUser, Auth: AuthKeyFile,
+		Name: "bastion", Host: sshfake.Loopback, Port: srv.Port, User: testSSHUser, Auth: AuthKeyFile,
 		KeyPath: keyPath, SaveMode: SaveForever, Scope: Scope{Kind: ScopeGlobal},
 	})
 	return e
 }
 
-func (e *env) trust(id string, srv *fakeSSH) {
+func (e *env) trust(id string, srv *sshfake.Server) {
 	e.t.Helper()
-	if _, err := e.svc.TrustHostKey(e.t.Context(), id, "", ssh.FingerprintSHA256(srv.hostKey.PublicKey())); err != nil {
+	if _, err := e.svc.TrustHostKey(e.t.Context(), id, "", ssh.FingerprintSHA256(srv.HostKey.PublicKey())); err != nil {
 		e.t.Fatal(err)
 	}
 }
 
 // forward opens a forward to the echo server through configuration id.
 func (e *env) forward(id string) (string, func(), error) {
-	return e.svc.Forward(e.t.Context(), id, "", loopback, e.echo.port)
+	return e.svc.Forward(e.t.Context(), id, "", sshfake.Loopback, e.echo.Port)
 }
 
 func (e *env) mustForward(id string) (string, func()) {
@@ -163,7 +152,7 @@ func echoOnce(conn net.Conn, msg string) error {
 
 func (e *env) waitEnded() {
 	e.t.Helper()
-	testutil.Poll(e.t, "the server saw the client go", func() bool { return e.srv.ended.Load() >= 1 })
+	testutil.Poll(e.t, "the server saw the client go", func() bool { return e.srv.Ended.Load() >= 1 })
 }
 
 // startTask runs fn as a supervised task that ends with the test.

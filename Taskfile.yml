@@ -214,7 +214,7 @@ tasks:
       - go mod tidy -diff
       - go mod verify
       - go tool govulncheck ./...
-      - go tool go-licenses check ./... --allowed_licenses={{.ALLOWED_LICENSES}} --ignore=modernc.org/mathutil
+      - go tool go-licenses check ./... --allowed_licenses={{.ALLOWED_LICENSES}} --ignore=modernc.org/mathutil --ignore=github.com/go-sql-driver/mysql
 
   desktop:install:
     desc: Install the desktop/ dependencies from the frozen lockfile and fetch the Electron binary

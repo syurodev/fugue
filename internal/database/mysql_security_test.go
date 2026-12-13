@@ -3,6 +3,8 @@ package database
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"database/sql"
 	"errors"
 	"net"
@@ -233,4 +235,143 @@ func TestMySQLUnreachableAndClosedServers(t *testing.T) {
 	closeQuietly(ln)
 	_, err := mysqlDriver{}.Open(t.Context(), mysqlSpec(addr))
 	wantCode(t, err, errcode.DatabaseUnreachable)
+}
+
+// A server that wants "full authentication" of a caching_sha2_password user
+// over a connection without TLS is not given the chance to hand out an RSA key
+// to encrypt the password under: the client refuses (the key is
+// unauthenticated). The default driver asks for the key (0x02).
+func TestMySQLFullAuthWithoutTLSIsRefusedAndNeverRequestsAKey(t *testing.T) {
+	t.Parallel()
+	s := startMySQLStub(t, &mysqlStub{plugin: stubCachingSha2, fullAuth: true})
+	h, err := mysqlDriver{}.Open(t.Context(), mysqlSpec(s.addr()))
+	if err == nil {
+		h.Close()
+		t.Fatal("the connection succeeded without TLS")
+	}
+	wantCode(t, err, errcode.DatabaseAuthFailed)
+	var ce *ConnectError
+	if !errors.As(err, &ce) || !strings.Contains(ce.ServerMessage, "SSL mode") {
+		t.Fatalf("the refusal does not say what to change: %+v", err)
+	}
+	if got := s.afterFullAuth(); len(got) != 0 {
+		t.Fatalf("the client sent %v after full authentication was asked: it requested the server key", got)
+	}
+	if bytes.Contains(s.clientSent(), []byte(testPassword)) {
+		t.Fatal("the password reached the server")
+	}
+}
+
+// Over TLS the same exchange sends the password inside the channel and works.
+func TestMySQLFullAuthOverTLSSendsThePasswordInsideTheChannel(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	p := newPKI(t, testHost)
+	s := startMySQLStub(t, &mysqlStub{plugin: stubCachingSha2, fullAuth: true, tlsConfig: p.serverConfig(false)})
+	tlsCfg, err := f.svc.tlsConfig(sslConn(SSLRequire, nil), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mysqlSpec(s.addr())
+	spec.TLS = tlsCfg
+	connector, err := mysql.NewConnector(mysqlConfig(spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := connector.Connect(t.Context())
+	if err != nil {
+		t.Fatalf("connect over TLS: %v", err)
+	}
+	closeQuietly(conn)
+	if got := s.afterFullAuth(); string(got) != testPassword+"\x00" {
+		t.Fatalf("the stub got %q inside the channel", got)
+	}
+	if bytes.Contains(s.clientSent(), []byte(testPassword)) {
+		t.Fatal("the password crossed the wire in the clear")
+	}
+}
+
+func TestScrambleSHA256MatchesTheDriversDefinition(t *testing.T) {
+	t.Parallel()
+	if got := scrambleSHA256([]byte("abcdefghijklmnopqrst"), ""); len(got) != 0 {
+		t.Fatalf("empty password scrambled to %x", got)
+	}
+	a, b := scrambleSHA256([]byte("abcdefghijklmnopqrst"), "pw"), scrambleSHA256([]byte("abcdefghijklmnopqrsu"), "pw")
+	if len(a) != 32 || bytes.Equal(a, b) {
+		t.Fatalf("scramble = %x / %x", a, b)
+	}
+}
+
+// mysqlConnectOnly connects and returns at the end of the handshake.
+func mysqlConnectOnly(t *testing.T, spec *Spec) error {
+	t.Helper()
+	connector, err := mysql.NewConnector(mysqlConfig(spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := connector.Connect(t.Context())
+	if err != nil {
+		return classifyMy(err, spec)
+	}
+	closeQuietly(conn)
+	return nil
+}
+
+// The product rule: the unauthenticated RSA key fetch is allowed only for a
+// direct connection to a loopback host, so a local MySQL 8 with SSL disabled
+// works. The client then encrypts the password under the key the server gave.
+func TestMySQLDirectLoopbackMayFetchTheServerKey(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startMySQLStub(t, &mysqlStub{plugin: stubCachingSha2, fullAuth: true, rsaKey: key})
+	spec := mysqlSpec(s.addr())
+	spec.DirectLoopback = true
+	if err := mysqlConnectOnly(t, spec); err != nil {
+		t.Fatalf("direct loopback: %v", err)
+	}
+	if got := s.recoveredPassword(); string(got) != testPassword {
+		t.Fatalf("the stub recovered %q from the encrypted answer", got)
+	}
+	if bytes.Contains(s.clientSent(), []byte(testPassword)) {
+		t.Fatal("the password crossed the wire in the clear")
+	}
+}
+
+// The rule's three cases, as the service builds the spec: direct loopback is
+// allowed; a tunnel to a loopback host, and a direct non-loopback host, are not.
+func TestMySQLKeyFetchRuleFollowsTheConnection(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	cases := []struct {
+		name   string
+		host   string
+		ssh    string
+		tunnel bool
+		want   bool
+	}{
+		{"direct localhost", "localhost", "", false, true},
+		{"direct 127.0.0.1", testLoopbackIP, "", false, true},
+		{"direct ::1", "::1", "", false, true},
+		{"direct remote", testHost, "", false, false},
+		{"direct private", "10.0.0.5", "", false, false},
+		{"tunnel to loopback", testLoopbackIP, testSSHGlobal, true, false},
+		{"tunnel to remote", testHost, testSSHGlobal, true, false},
+	}
+	for _, tc := range cases {
+		c := pgConn("a")
+		c.Engine, c.Host, c.SSHConfigID = EngineMySQL, tc.host, tc.ssh
+		spec, err := f.svc.spec(&c, &target{addr: "127.0.0.1:1", tunneled: tc.tunnel}, []byte("x"), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.DirectLoopback != tc.want {
+			t.Errorf("%s: DirectLoopback = %v, want %v", tc.name, spec.DirectLoopback, tc.want)
+		}
+		if got := mysqlConfig(spec).Net == "unix"; got != tc.want {
+			t.Errorf("%s: the driver is told unix = %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }

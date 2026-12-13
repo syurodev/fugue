@@ -15,6 +15,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
 
 const keyPassphrase = "tangerine-staple-4471"
@@ -86,7 +87,7 @@ func TestSSHE10WrongKey(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	_, otherSigner := writeKey(t, t.TempDir(), "other", "")
-	e.srv.allow(otherSigner)
+	e.srv.Allow(otherSigner)
 	wantFailure(t, e.testResult(), StepAuth, errcode.SSHAuthFailed)
 }
 
@@ -102,7 +103,7 @@ func TestSSHE10AgentThroughFakeSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.allow(signer)
+	e.srv.Allow(signer)
 	ring := agent.NewKeyring()
 	if err = ring.Add(agent.AddedKey{PrivateKey: priv}); err != nil {
 		t.Fatal(err)
@@ -135,7 +136,7 @@ func TestAgentWithoutSocket(t *testing.T) {
 	cfg := e.cfg
 	cfg.Auth, cfg.KeyPath = AuthAgent, ""
 	cfg = e.save(&cfg)
-	_, _, err := e.svc.Forward(t.Context(), cfg.ID, "", loopback, e.echo.port)
+	_, _, err := e.svc.Forward(t.Context(), cfg.ID, "", sshfake.Loopback, e.echo.Port)
 	wantCode(t, err, errcode.SSHAuthFailed)
 }
 
@@ -185,7 +186,7 @@ func serveAgent(t *testing.T, a agent.Agent) string {
 func TestPasswordAuth(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.srv.setPassword("hunter2-correct")
+	e.srv.SetPassword("hunter2-correct")
 	cfg := e.cfg
 	cfg.Auth, cfg.KeyPath = AuthPassword, ""
 	cfg = e.save(&cfg)
@@ -290,7 +291,7 @@ func TestSSHE09NoAgentForwardingNoPty(t *testing.T) {
 	if err := roundTrip(t, addr, "x"); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range e.srv.seen() {
+	for _, r := range e.srv.Seen() {
 		if strings.Contains(r, "agent") || strings.Contains(r, "pty") || strings.Contains(r, "x11") || strings.Contains(r, "shell") || strings.Contains(r, "exec") {
 			t.Fatalf("the client sent %q", r)
 		}

@@ -81,6 +81,12 @@ func assertAllDatabaseRPCsDenied(t *testing.T, c databasev1connect.DatabaseServi
 	assertDenied(t, "GetConnection", err)
 	_, err = c.SaveConnection(ctx, connect.NewRequest(&databasev1.SaveConnectionRequest{Connection: &databasev1.DbConnection{}}))
 	assertDenied(t, "SaveConnection", err)
+	// A request that would not parse must still be refused as unauthorized: the
+	// caller learns nothing about how its body was read.
+	_, err = c.SaveConnection(ctx, connect.NewRequest(&databasev1.SaveConnectionRequest{}))
+	assertDenied(t, "SaveConnection without a connection", err)
+	_, err = c.SaveConnection(ctx, connect.NewRequest(&databasev1.SaveConnectionRequest{Connection: &databasev1.DbConnection{Port: 70000}}))
+	assertDenied(t, "SaveConnection with a bad port", err)
 	_, err = c.DeleteConnection(ctx, connect.NewRequest(&databasev1.DeleteConnectionRequest{Id: "x"}))
 	assertDenied(t, "DeleteConnection", err)
 	_, err = c.DuplicateConnection(ctx, connect.NewRequest(&databasev1.DuplicateConnectionRequest{Id: "x"}))
@@ -91,7 +97,7 @@ func assertAllDatabaseRPCsDenied(t *testing.T, c databasev1connect.DatabaseServi
 	assertDenied(t, "ListDatabases", err)
 	_, err = c.ProvidePassword(ctx, connect.NewRequest(&databasev1.ProvidePasswordRequest{Id: "x", Password: []byte("s")}))
 	assertDenied(t, "ProvidePassword", err)
-	stream, err := c.TestConnection(ctx, connect.NewRequest(&databasev1.TestConnectionRequest{Connection: &databasev1.DbConnection{}}))
+	stream, err := c.TestConnection(ctx, connect.NewRequest(&databasev1.TestConnectionRequest{Connection: &databasev1.DbConnection{Port: 70000}}))
 	if err == nil {
 		for stream.Receive() {
 		}

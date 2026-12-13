@@ -34,17 +34,17 @@ func TestDBE03ParseConnectionURLForms(t *testing.T) {
 			Connection{Engine: EnginePostgres, Host: testHost, Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLVerifyFull, CAPath: testCAPath, CertPath: testCertPath, KeyPath: testKeyPath}},
 			false,
 		},
-		{"sslmode disable", "postgres://a@h/x?sslmode=disable", Connection{Engine: EnginePostgres, Host: "h", Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLDisable}}, false},
-		{"sslmode prefer is require", "postgres://a@h/x?sslmode=prefer", Connection{Engine: EnginePostgres, Host: "h", Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLRequire}}, false},
-		{"sslmode verify-ca", "postgres://a@h/x?sslmode=verify-ca", Connection{Engine: EnginePostgres, Host: "h", Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLVerifyCA}}, false},
-		{"unknown sslmode is require", "postgres://a@h/x?sslmode=whatever", Connection{Engine: EnginePostgres, Host: "h", Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLRequire}}, false},
-		{"mysql ssl-mode", "mysql://a@h/x?ssl-mode=VERIFY_IDENTITY", Connection{Engine: EngineMySQL, Host: "h", Port: 3306, Database: "x", User: "a", SSL: SSL{Mode: SSLVerifyFull}}, false},
-		{"mysql useSSL false", "jdbc:mysql://h/x?useSSL=false", Connection{Engine: EngineMySQL, Host: "h", Port: 3306, Database: "x", SSL: SSL{Mode: SSLDisable}}, false},
-		{"mysql useSSL true", "jdbc:mysql://h/x?useSSL=true", Connection{Engine: EngineMySQL, Host: "h", Port: 3306, Database: "x", SSL: SSL{Mode: SSLRequire}}, false},
-		{"mysql sslMode", "jdbc:mysql://h/x?sslMode=DISABLED", Connection{Engine: EngineMySQL, Host: "h", Port: 3306, Database: "x", SSL: SSL{Mode: SSLDisable}}, false},
+		{"sslmode disable", "postgres://a@h/x?sslmode=disable", Connection{Engine: EnginePostgres, Host: testShortHost, Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLDisable}}, false},
+		{"sslmode prefer is require", "postgres://a@h/x?sslmode=prefer", Connection{Engine: EnginePostgres, Host: testShortHost, Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLRequire}}, false},
+		{"sslmode verify-ca", "postgres://a@h/x?sslmode=verify-ca", Connection{Engine: EnginePostgres, Host: testShortHost, Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLVerifyCA}}, false},
+		{"unknown sslmode is require", "postgres://a@h/x?sslmode=whatever", Connection{Engine: EnginePostgres, Host: testShortHost, Port: 5432, Database: "x", User: "a", SSL: SSL{Mode: SSLRequire}}, false},
+		{"mysql ssl-mode", "mysql://a@h/x?ssl-mode=VERIFY_IDENTITY", Connection{Engine: EngineMySQL, Host: testShortHost, Port: 3306, Database: "x", User: "a", SSL: SSL{Mode: SSLVerifyFull}}, false},
+		{"mysql useSSL false", "jdbc:mysql://h/x?useSSL=false", Connection{Engine: EngineMySQL, Host: testShortHost, Port: 3306, Database: "x", SSL: SSL{Mode: SSLDisable}}, false},
+		{"mysql useSSL true", "jdbc:mysql://h/x?useSSL=true", Connection{Engine: EngineMySQL, Host: testShortHost, Port: 3306, Database: "x", SSL: SSL{Mode: SSLRequire}}, false},
+		{"mysql sslMode", "jdbc:mysql://h/x?sslMode=DISABLED", Connection{Engine: EngineMySQL, Host: testShortHost, Port: 3306, Database: "x", SSL: SSL{Mode: SSLDisable}}, false},
 		{"ipv6 host", "postgres://a@[2001:db8::1]:5432/x", Connection{Engine: EnginePostgres, Host: "2001:db8::1", Port: 5432, Database: "x", User: "a"}, false},
-		{"escaped password", "postgres://a:p%40ss%2Fw@h/x", Connection{Engine: EnginePostgres, Host: "h", Port: 5432, Database: "x", User: "a"}, true},
-		{"no database", "postgres://a@h", Connection{Engine: EnginePostgres, Host: "h", Port: 5432, User: "a"}, false},
+		{"escaped password", "postgres://a:p%40ss%2Fw@h/x", Connection{Engine: EnginePostgres, Host: testShortHost, Port: 5432, Database: "x", User: "a"}, true},
+		{"no database", "postgres://a@h", Connection{Engine: EnginePostgres, Host: testShortHost, Port: 5432, User: "a"}, false},
 	}
 	f := newFixture(t)
 	for _, tc := range cases {
@@ -100,7 +100,7 @@ func TestDBE03ParseErrorsNeverEchoThePassword(t *testing.T) {
 			t.Errorf("the error keeps the parser's cause: %v", coded.Unwrap())
 		}
 	}
-	if f.svc.peekPending("anything") != nil {
+	if mustPending(f, "anything", testShortHost) != nil {
 		t.Error("a failed parse left a pending password")
 	}
 }
@@ -132,7 +132,7 @@ func TestParsedPasswordMovesIntoThePendingSave(t *testing.T) {
 	if err != nil || string(got) != urlCanary {
 		t.Fatalf("stored password = %q, %v", got, err)
 	}
-	if f.svc.peekPending(parsed.PendingID) != nil {
+	if mustPending(f, parsed.PendingID, testHost) != nil {
 		t.Error("the pending password survived its Save")
 	}
 	// An explicit password wins over the pending one.
@@ -159,7 +159,7 @@ func TestLockDropsPendingPasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.vault.Lock()
-	if f.svc.peekPending(p3.PendingID) != nil {
+	if mustPending(f, p3.PendingID, testHost) != nil {
 		t.Error("a pending password survived a vault lock")
 	}
 	_, err = f.svc.ParseURL("postgres://alice:" + urlCanary + "@db.example.internal/shop")
@@ -178,7 +178,7 @@ func TestPendingPasswordsExpireAndAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.clk.Advance(pendingTTL + 1)
-	if f.svc.peekPending(first.PendingID) != nil {
+	if mustPending(f, first.PendingID, testShortHost) != nil {
 		t.Error("an expired pending password was served")
 	}
 	ids := make([]string, 0, maxPending+2)
@@ -196,7 +196,7 @@ func TestPendingPasswordsExpireAndAreBounded(t *testing.T) {
 	if n != maxPending {
 		t.Errorf("%d pending passwords held, want at most %d", n, maxPending)
 	}
-	if f.svc.peekPending(ids[0]) != nil || f.svc.peekPending(ids[len(ids)-1]) == nil {
+	if mustPending(f, ids[0], testShortHost) != nil || mustPending(f, ids[len(ids)-1], testShortHost) == nil {
 		t.Error("eviction did not drop the oldest")
 	}
 }
@@ -238,5 +238,84 @@ func checkParsedURL(t *testing.T, raw string) {
 	}
 	if got.conn.Host == "" || got.conn.Port < 1 || got.conn.Port > 65535 {
 		t.Fatalf("an accepted URL gave host %q port %d", got.conn.Host, got.conn.Port)
+	}
+}
+
+// mustPending is the pending password for an endpoint, or nil.
+func mustPending(f *fixture, id, host string) []byte {
+	pw, err := f.svc.peekPending(id, host, 5432)
+	if err != nil {
+		return nil
+	}
+	return pw
+}
+
+// The pending password goes only to the host and port it was parsed for.
+func TestPendingPasswordIsBoundToItsEndpoint(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	parsed, err := f.svc.ParseURL("postgres://u:" + urlCanary + "@db.example.internal:5433/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mut := range map[string]func(*Connection){
+		"another host": func(c *Connection) { c.Host = testEvilHost },
+		"port":         func(c *Connection) { c.Port = 5432 },
+	} {
+		c := pgConn("a")
+		c.Port = 5433
+		mut(&c)
+		if _, err := f.svc.Save(t.Context(), &SaveInput{Config: c, PendingID: parsed.PendingID}); errcode.CodeOf(err) != errcode.DatabaseInvalidConnection {
+			t.Errorf("Save with another %s = %v", name, err)
+		}
+		res, _, err := f.runTest(&TestInput{Config: c, PendingID: parsed.PendingID})
+		if err != nil || res.OK || res.Failed.Code != errcode.DatabasePasswordRequired {
+			t.Errorf("Test with another %s = %+v, %v", name, res, err)
+		}
+	}
+	if f.driver.opened() != 0 || len(f.net.dialed) != 0 {
+		t.Fatal("a connection was attempted with a password parsed for another endpoint")
+	}
+	same := pgConn("a")
+	same.Port = 5433
+	if _, err := f.svc.Save(t.Context(), &SaveInput{Config: same, PendingID: parsed.PendingID}); err != nil {
+		t.Fatalf("the parsed endpoint: %v", err)
+	}
+}
+
+// A saved connection's password is not sent to another endpoint by a test.
+func TestStoredPasswordIsNotSentToAnotherEndpoint(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := pgConn("a")
+	c.SSL.Mode = SSLVerifyCA
+	saved := f.saveWithPassword(&c)
+	cases := map[string]func(*Connection){
+		"host":   func(c *Connection) { c.Host = testEvilHost },
+		"port":   func(c *Connection) { c.Port = 6000 },
+		"user":   func(c *Connection) { c.User = "root" },
+		"engine": func(c *Connection) { c.Engine = EngineMySQL },
+		"tunnel": func(c *Connection) { c.SSHConfigID = testSSHGlobal },
+		"weaker": func(c *Connection) { c.SSL.Mode = SSLRequire },
+		"off":    func(c *Connection) { c.SSL = SSL{Mode: SSLDisable} },
+	}
+	for name, mut := range cases {
+		form := saved
+		mut(&form)
+		res, _, err := f.runTest(&TestInput{Config: form})
+		if err != nil || res.OK || res.Failed.Code != errcode.DatabasePasswordRequired {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
+	}
+	if f.driver.opened() != 0 {
+		t.Fatal("the stored password was used for another endpoint")
+	}
+	// The same endpoint, or a stronger SSL mode, still works.
+	for name, mut := range map[string]func(*Connection){"same": func(*Connection) {}, "stronger": func(c *Connection) { c.SSL.Mode = SSLVerifyFull }} {
+		form := saved
+		mut(&form)
+		if res, _, err := f.runTest(&TestInput{Config: form}); err != nil || !res.OK {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
 	}
 }

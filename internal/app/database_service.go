@@ -87,6 +87,13 @@ func requireDatabaseAppPrincipal(principal string) error {
 	return nil
 }
 
+// CheckPrincipal refuses a caller that is not the app. The transport calls it
+// before it reads a request body, so a refused caller learns nothing about how
+// its request parsed.
+func (s *DatabaseService) CheckPrincipal(principal string) error {
+	return requireDatabaseAppPrincipal(principal)
+}
+
 // List returns the global connections and those of workspaceID.
 func (s *DatabaseService) List(ctx context.Context, principal, workspaceID string) (DBListing, error) {
 	if err := requireDatabaseAppPrincipal(principal); err != nil {

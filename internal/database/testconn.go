@@ -103,11 +103,16 @@ func prepareTest(in *TestInput) (Connection, error) {
 }
 
 // testSecrets picks the secrets of a test: what the request carries, then the
-// parsed URL's password, then the stored ones of a saved connection.
+// parsed URL's password (only for the host and port it was parsed for), then the
+// stored ones of a saved connection (only for the same endpoint).
 func (s *Service) testSecrets(ctx context.Context, in *TestInput, c *Connection) (password, keyPassword []byte, err error) {
 	password, keyPassword = []byte(in.Secrets.Password.Reveal()), []byte(in.Secrets.KeyPassword.Reveal())
 	if len(password) == 0 {
-		password = s.peekPending(in.PendingID)
+		// A mismatch is not an error of the request: no password is released
+		// and the test reports that it needs one.
+		if pending, pendErr := s.peekPending(in.PendingID, c.Host, c.Port); pendErr == nil {
+			password = pending
+		}
 	}
 	needPassword := len(password) == 0 && c.Auth == AuthUserPassword
 	needKey := len(keyPassword) == 0 && c.SSL.KeyPath != ""
@@ -122,8 +127,30 @@ func (s *Service) testSecrets(ctx context.Context, in *TestInput, c *Connection)
 	return password, keyPassword, nil
 }
 
+// sslRank orders the SSL modes by what they verify.
+func sslRank(m SSLMode) int {
+	ranks := [...]SSLMode{SSLDisable, SSLRequire, SSLVerifyCA, SSLVerifyFull}
+	for i, r := range ranks {
+		if r == m {
+			return i
+		}
+	}
+	return -1
+}
+
+// sameEndpoint reports whether a test of form c would send a stored password to
+// the endpoint it was stored for: the same engine, host, port, user, tunnel and
+// key file, and an SSL mode that verifies at least as much.
+func sameEndpoint(form, stored *Connection) bool {
+	return form.Engine == stored.Engine && form.Host == stored.Host && form.Port == stored.Port &&
+		form.User == stored.User && form.SSHConfigID == stored.SSHConfigID && form.SSL.KeyPath == stored.SSL.KeyPath &&
+		sslRank(form.SSL.Mode) >= sslRank(stored.SSL.Mode)
+}
+
 // storedFallback fills the missing secrets of a saved connection from where its
-// stored save mode keeps them.
+// stored save mode keeps them, unless the form points somewhere else than the
+// stored connection does: then nothing is filled and the test asks for a
+// password.
 func (s *Service) storedFallback(ctx context.Context, workspaceID string, c *Connection, password, keyPassword *[]byte, needPassword, needKey bool) error {
 	r, err := loadVisible(ctx, s.db, c.ID, workspaceID)
 	if err != nil {
@@ -132,6 +159,9 @@ func (s *Service) storedFallback(ctx context.Context, workspaceID string, c *Con
 	stored, b, err := s.open(&r)
 	if err != nil {
 		return err
+	}
+	if !sameEndpoint(c, &stored) {
+		return nil
 	}
 	if needPassword {
 		if *password, err = s.resolveSecret(ctx, &stored, &b, kindPassword); err != nil {

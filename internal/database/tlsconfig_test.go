@@ -295,3 +295,21 @@ type errReader struct{}
 var errDisk = errors.New("disk")
 
 func (errReader) Read([]byte) (int, error) { return 0, errDisk }
+
+// With a CA file, require verifies the chain like libpq does, but not the name.
+func TestRequireWithACAVerifiesTheChain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	p := newPKI(t, "something.else.internal")
+	cfg, err := f.svc.tlsConfig(sslConn(SSLRequire, p), nil)
+	if err != nil || cfg.VerifyConnection == nil {
+		t.Fatalf("require with a CA = %+v, %v", cfg, err)
+	}
+	if _, err := handshake(t, cfg, p.serverConfig(false)); err != nil {
+		t.Fatalf("a trusted chain with another name: %v", err)
+	}
+	stranger := newPKI(t, testHost)
+	if _, err := handshake(t, cfg, stranger.serverConfig(false)); err == nil {
+		t.Fatal("require with a CA accepted a chain of an unknown CA")
+	}
+}

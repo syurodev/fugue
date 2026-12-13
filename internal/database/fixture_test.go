@@ -35,6 +35,10 @@ const (
 	testCertPath     = "/etc/c.pem"
 	testKeyPath      = "/etc/k.pem"
 	testNope         = "nope"
+	testLoopbackIP   = "127.0.0.1"
+	stubCachingSha2  = "caching_sha2_password"
+	testEvilHost     = "evil.example.internal"
+	testShortHost    = "h"
 	testShop         = "shop"
 	stubClearPlugin  = "mysql_clear_password"
 	stubCleartext    = "cleartext"
@@ -121,14 +125,15 @@ func (f *fakeSecrets) count() int {
 
 // fakeTunnels is a Tunnels with configurable scopes and Forward results.
 type fakeTunnels struct {
-	mu       sync.Mutex
-	scopes   map[string]Scope
-	errs     []error // Forward fails with these, in order, before it succeeds
-	forwards int
-	released int
-	addr     string
-	hosts    []string
-	relCh    chan struct{}
+	mu         sync.Mutex
+	scopes     map[string]Scope
+	errs       []error // Forward fails with these, in order, before it succeeds
+	forwards   int
+	released   int
+	addr       string
+	hosts      []string
+	workspaces []string
+	relCh      chan struct{}
 }
 
 func (f *fakeTunnels) ConfigScope(_ context.Context, id, workspaceID string) (Scope, error) {
@@ -141,11 +146,12 @@ func (f *fakeTunnels) ConfigScope(_ context.Context, id, workspaceID string) (Sc
 	return sc, nil
 }
 
-func (f *fakeTunnels) Forward(_ context.Context, _, _, host string, _ int) (string, func(), error) {
+func (f *fakeTunnels) Forward(_ context.Context, _, workspaceID, host string, _ int) (string, func(), error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.forwards++
 	f.hosts = append(f.hosts, host)
+	f.workspaces = append(f.workspaces, workspaceID)
 	if len(f.errs) > 0 {
 		err := f.errs[0]
 		f.errs = f.errs[1:]

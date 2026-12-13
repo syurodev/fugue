@@ -90,7 +90,7 @@ func (s *Service) spec(c *Connection, t *target, password, keyPassword []byte, o
 	if err != nil {
 		return nil, err
 	}
-	sp := &Spec{User: c.User, Database: c.Database, TLS: tlsCfg}
+	sp := &Spec{User: c.User, Database: c.Database, TLS: tlsCfg, DirectLoopback: !t.tunneled && c.SSHConfigID == "" && isLoopbackHost(c.Host)}
 	if c.Auth == AuthUserPassword {
 		sp.Password = password
 	}
@@ -142,7 +142,8 @@ func (s *Service) openPool(ctx context.Context, id, workspaceID string, onTunnel
 		return nil, nil, nil, err
 	}
 	defer clear(keyPassword)
-	return s.connect(ctx, &c, workspaceID, password, keyPassword, onTunnelFail)
+	// The tunnel is asked for in the connection's own scope, never the caller's.
+	return s.connect(ctx, &c, r.scopeID, password, keyPassword, onTunnelFail)
 }
 
 // storedSecrets resolves both secrets of a stored connection. A connection with

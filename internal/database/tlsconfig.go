@@ -113,8 +113,12 @@ func (s *Service) tlsConfig(c *Connection, keyPassword []byte) (cfg *tls.Config,
 	}
 	switch c.SSL.Mode {
 	case SSLRequire:
-		// Encrypt only, as libpq's require: the certificate is not checked.
+		// As libpq's require: encryption without verification, unless a CA file
+		// is given, which makes it verify the chain (not the name).
 		cfg.InsecureSkipVerify = true
+		if roots != nil {
+			cfg.VerifyConnection = verifyChainOnly(roots)
+		}
 	case SSLVerifyCA:
 		// Check the chain but not the host name (libpq verify-ca): the standard
 		// verification is replaced by one without a DNS name.

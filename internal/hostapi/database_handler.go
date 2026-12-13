@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -95,11 +96,16 @@ func (h *databaseHandler) SaveConnection(ctx context.Context, req *connect.Reque
 	// The wire bytes are zeroed as soon as the handler is done with them.
 	defer clear(req.Msg.GetPassword())
 	defer clear(req.Msg.GetKeyPassword())
-	cfg, err := dbConnectionFromProto(req.Msg.GetConnection())
-	if err != nil {
-		return nil, toConnectError(ctx, h.backend, err)
-	}
 	return unary(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBConnection, error) {
+		// Only after the caller is known to be the app: a refused caller must
+		// learn nothing about how its request parsed.
+		if err := svc.CheckPrincipal(principal); err != nil {
+			return app.DBConnection{}, fmt.Errorf("check the principal: %w", err)
+		}
+		cfg, err := dbConnectionFromProto(req.Msg.GetConnection())
+		if err != nil {
+			return app.DBConnection{}, err
+		}
 		return svc.Save(ctx, principal, &app.DBSaveInput{
 			Config:           cfg,
 			Secrets:          dbSecretsFromProto(req.Msg.GetPassword(), req.Msg.GetKeyPassword()),
@@ -145,6 +151,9 @@ func (h *databaseHandler) TestConnection(ctx context.Context, req *connect.Reque
 	principal, svc, authErr := h.resolve(ctx)
 	if authErr != nil {
 		return authErr
+	}
+	if err := svc.CheckPrincipal(principal); err != nil {
+		return toConnectError(ctx, h.backend, err)
 	}
 	cfg, err := dbConnectionFromProto(req.Msg.GetConnection())
 	if err != nil {

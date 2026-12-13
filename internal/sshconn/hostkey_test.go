@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
 
 func (e *env) knownHostsPath() string { return filepath.Join(e.opts.Home, ".ssh", "known_hosts") }
@@ -22,7 +23,7 @@ func (e *env) writeKnownHosts(lines ...string) {
 	writeFileT(e.t, e.knownHostsPath(), []byte(strings.Join(lines, "\n")+"\n"))
 }
 
-func (e *env) hostPattern() string { return "[127.0.0.1]:" + strconv.Itoa(e.srv.port) }
+func (e *env) hostPattern() string { return "[127.0.0.1]:" + strconv.Itoa(e.srv.Port) }
 
 func connectErrOf(t *testing.T, err error) *ConnectError {
 	t.Helper()
@@ -41,7 +42,7 @@ func TestSSHE06UnknownHostKeyThenTrust(t *testing.T) {
 	_, _, err := e.forward(e.cfg.ID)
 	wantCode(t, err, errcode.SSHHostKeyUnknown)
 	ce := connectErrOf(t, err)
-	want := ssh.FingerprintSHA256(e.srv.hostKey.PublicKey())
+	want := ssh.FingerprintSHA256(e.srv.HostKey.PublicKey())
 	if ce.Fingerprint != want || !strings.Contains(err.Error(), want) || ce.Step != StepHostKey {
 		t.Fatalf("unknown host key error = %+v, want fingerprint %s at HOST_KEY", ce, want)
 	}
@@ -70,7 +71,7 @@ func TestSSHE06KnownHostsMatchPlainAndHashed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnvUntrusted(t, "")
-			e.writeKnownHosts(knownhosts.Line([]string{host(e)}, e.srv.hostKey.PublicKey()))
+			e.writeKnownHosts(knownhosts.Line([]string{host(e)}, e.srv.HostKey.PublicKey()))
 			before := readFileT(t, e.knownHostsPath())
 			_, release := e.mustForward(e.cfg.ID)
 			release()
@@ -88,13 +89,13 @@ func TestSSHE06KnownHostsMatchPlainAndHashed(t *testing.T) {
 func TestSSHE06ChangedHostKey(t *testing.T) {
 	t.Parallel()
 	e := newEnvUntrusted(t, "")
-	old := newHostSigner(t).PublicKey()
+	old := sshfake.NewHostSigner(t).PublicKey()
 	e.writeKnownHosts(knownhosts.Line([]string{e.hostPattern()}, old))
 	before := readFileT(t, e.knownHostsPath())
 	_, _, err := e.forward(e.cfg.ID)
 	wantCode(t, err, errcode.SSHHostKeyChanged)
 	ce := connectErrOf(t, err)
-	oldFP, newFP := ssh.FingerprintSHA256(old), ssh.FingerprintSHA256(e.srv.hostKey.PublicKey())
+	oldFP, newFP := ssh.FingerprintSHA256(old), ssh.FingerprintSHA256(e.srv.HostKey.PublicKey())
 	if ce.Fingerprint != newFP || len(ce.Known) != 1 || ce.Known[0] != oldFP {
 		t.Fatalf("changed error = %+v, want old %s new %s", ce, oldFP, newFP)
 	}
@@ -114,7 +115,7 @@ func TestSSHE06ChangedHostKey(t *testing.T) {
 func TestRevokedHostKeyCannotBeTrusted(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.writeKnownHosts("@revoked " + knownhosts.Line([]string{e.hostPattern()}, e.srv.hostKey.PublicKey()))
+	e.writeKnownHosts("@revoked " + knownhosts.Line([]string{e.hostPattern()}, e.srv.HostKey.PublicKey()))
 	_, _, err := e.forward(e.cfg.ID)
 	wantCode(t, err, errcode.SSHHostKeyRevoked)
 }

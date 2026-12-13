@@ -121,3 +121,27 @@ func TestClassifyTransport(t *testing.T) {
 		}
 	}
 }
+
+// A server may not flood ListDatabases: at most 10,000 names of at most 256
+// bytes, cleaned.
+func TestNameListIsCapped(t *testing.T) {
+	t.Parallel()
+	var l nameList
+	if !l.add(strings.Repeat("é", 300)) || len(l.names[0]) > MaxDatabaseNameBytes || !strings.HasPrefix(strings.Repeat("é", 300), l.names[0]) {
+		t.Fatalf("long name = %d bytes", len(l.names[0]))
+	}
+	l = nameList{}
+	for i := range MaxDatabaseNames {
+		if !l.add("db" + strings.Repeat("x", i%3)) {
+			t.Fatalf("refused name %d", i)
+		}
+	}
+	if l.add("one too many") || len(l.names) != MaxDatabaseNames {
+		t.Fatalf("%d names kept, the next was accepted", len(l.names))
+	}
+	var c nameList
+	c.add("sh\u202eop\n")
+	if c.names[0] != "shop" {
+		t.Fatalf("uncleaned name %q", c.names[0])
+	}
+}

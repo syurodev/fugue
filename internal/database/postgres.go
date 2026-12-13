@@ -35,13 +35,24 @@ func (postgresDriver) Open(ctx context.Context, spec *Spec) (Handle, error) {
 	return h, nil
 }
 
+// pgBaseDSN is the only text given to pgx's parser: constants without a secret.
+// pgx reads the PG* environment variables, the service file and .pgpass while it
+// parses, and a malformed value there fails the parse, so every key that can
+// come from the environment is pinned here (a connection string wins over the
+// environment). The fields that matter are then set directly on the struct.
+const pgBaseDSN = "host=localhost port=5432 dbname=postgres user=postgres sslmode=disable sslcertmode=disable " +
+	"sslnegotiation=postgres sslsni=0 target_session_attrs=any connect_timeout=15 " +
+	"min_protocol_version=3.0 max_protocol_version=3.0 channel_binding=prefer application_name=fugue"
+
 // pgConfig builds the pgx configuration as a struct (database.mdx §3): no DSN that
 // holds the password is ever formatted, because pgx parse errors can echo their
-// input. The only string given to the parser is a constant without a secret;
-// every field that matters is then set directly, so neither the environment
-// (PG* variables) nor a password file can leak into the connection.
+// input. Nothing from the process environment reaches the connection: the
+// connection string pins what the environment could set, and the host, user,
+// password, database, TLS, dial, timeout and protocol fields are overwritten
+// below. A PGSERVICE variable still makes the parser read that service file,
+// which is the one thing it cannot be told to skip.
 func pgConfig(spec *Spec) (*pgxpool.Config, error) {
-	cfg, err := pgxpool.ParseConfig("host=localhost")
+	cfg, err := pgxpool.ParseConfig(pgBaseDSN)
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "build postgres configuration", err)
 	}
@@ -53,6 +64,9 @@ func pgConfig(spec *Spec) (*pgxpool.Config, error) {
 	// downgrade a connection the user asked to encrypt.
 	cc.Fallbacks = nil
 	cc.ValidateConnect, cc.AfterConnect = nil, nil
+	cc.ConnectTimeout = 0 // the context bounds the attempt
+	cc.SSLNegotiation, cc.SSLCertMode, cc.ChannelBinding = "postgres", "allow", "prefer"
+	cc.MinProtocolVersion, cc.MaxProtocolVersion = "3.0", "3.0"
 	cc.RuntimeParams = map[string]string{"application_name": "fugue"}
 	cc.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return spec.Dial(ctx) }
 	cc.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
@@ -87,18 +101,20 @@ func (h *pgHandle) ListDatabases(ctx context.Context) ([]string, error) {
 		return nil, classifyPg(err, h.spec)
 	}
 	defer rows.Close()
-	var out []string
+	var out nameList
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			return nil, classifyPg(err, h.spec)
 		}
-		out = append(out, cleanName(name))
+		if !out.add(name) {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, classifyPg(err, h.spec)
 	}
-	return out, nil
+	return out.names, nil
 }
 
 func (h *pgHandle) Close() { h.pool.Close() }

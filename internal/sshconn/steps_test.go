@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
 
 var errNoSuchHost = errors.New("no such host")
 
-// hookNet resolves every name to loopback unless told to fail.
+// hookNet resolves every name to sshfake.Loopback unless told to fail.
 type hookNet struct {
 	lookupErr error
 }
@@ -21,7 +22,7 @@ func (h hookNet) LookupHost(context.Context, string) ([]string, error) {
 	if h.lookupErr != nil {
 		return nil, h.lookupErr
 	}
-	return []string{loopback}, nil
+	return []string{sshfake.Loopback}, nil
 }
 
 func (hookNet) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -86,13 +87,13 @@ func TestSSHE14NamesTheFailingStep(t *testing.T) {
 	t.Run("TCP", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)
-		e.srv.stop()
+		e.srv.Stop()
 		wantFailure(t, e.testResult(), StepTCP, errcode.SSHConnectFailed)
 	})
 	t.Run("handshake", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)
-		e.srv.refuseAll.Store(true)
+		e.srv.RefuseAll.Store(true)
 		wantFailure(t, e.testResult(), StepHandshake, errcode.SSHConnectFailed)
 	})
 	t.Run("host key", func(t *testing.T) {
@@ -108,13 +109,13 @@ func TestSSHE14NamesTheFailingStep(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)
 		_, other := writeKey(t, t.TempDir(), "k", "")
-		e.srv.allow(other)
+		e.srv.Allow(other)
 		wantFailure(t, e.testResult(), StepAuth, errcode.SSHAuthFailed)
 	})
 	t.Run("channel", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)
-		e.srv.refuseSession.Store(true)
+		e.srv.RefuseSession.Store(true)
 		wantFailure(t, e.testResult(), StepChannel, errcode.SSHConnectFailed)
 	})
 }
@@ -122,9 +123,9 @@ func TestSSHE14NamesTheFailingStep(t *testing.T) {
 // jumpEnv saves a target configuration behind e's bastion.
 func (e *env) jumpEnv() Config {
 	targetKey, targetSigner := writeKey(e.t, e.t.TempDir(), "target", "")
-	target := startFakeSSH(e.t, newHostSigner(e.t), authorizing(targetSigner))
+	target := sshfake.Start(e.t, sshfake.NewHostSigner(e.t), sshfake.Authorizing(targetSigner))
 	cfg := e.save(&Config{
-		Name: "target", Host: loopback, Port: target.port, User: testSSHUser, Auth: AuthKeyFile,
+		Name: "target", Host: sshfake.Loopback, Port: target.Port, User: testSSHUser, Auth: AuthKeyFile,
 		KeyPath: targetKey, SaveMode: SaveForever, Scope: Scope{Kind: ScopeGlobal}, ProxyJumpID: e.cfg.ID,
 	})
 	e.trust(cfg.ID, target)
@@ -159,7 +160,7 @@ func TestSSHE14JumpRefused(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	cfg := e.jumpEnv()
-	e.srv.refuseChannel.Store(true)
+	e.srv.RefuseChannel.Store(true)
 	res, err := e.svc.Test(t.Context(), cfg.ID, "", nil)
 	if err != nil {
 		t.Fatal(err)

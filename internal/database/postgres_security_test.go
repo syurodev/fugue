@@ -297,3 +297,33 @@ func TestPostgresUnreachableServer(t *testing.T) {
 }
 
 func asConnectErrorOf(err error, target **ConnectError) bool { return errors.As(err, target) }
+
+// pgx reads the PG* variables while it parses; a stray or malformed one must
+// neither fail the connection nor change it. Not parallel: it sets the process
+// environment.
+func TestPostgresIgnoresTheProcessEnvironment(t *testing.T) {
+	t.Setenv("PGSSLMODE", "definitely-not-a-mode")
+	t.Setenv("PGSERVICEFILE", "/nonexistent/pg_service.conf")
+	t.Setenv("PGCONNECT_TIMEOUT", "not-a-number")
+	t.Setenv("PGTARGETSESSIONATTRS", "primary-maybe")
+	t.Setenv("PGSSLNEGOTIATION", "bogus")
+	t.Setenv("PGSSLCERTMODE", "bogus")
+	t.Setenv("PGCHANNELBINDING", "bogus")
+	t.Setenv("PGMINPROTOCOLVERSION", "9.9")
+	t.Setenv("PGPASSWORD", "env-password-must-not-be-used")
+	t.Setenv("PGHOST", testEvilHost)
+	t.Setenv("PGPASSFILE", "/nonexistent/pgpass")
+	s := startPGStub(t, &pgStub{auth: "ok"})
+	spec := pgSpec(s.addr())
+	spec.Password = nil
+	if err := connectOnly(t, spec, nil); err != nil {
+		t.Fatalf("a malformed PG* environment broke the connection: %v", err)
+	}
+	cfg, err := pgConfig(pgSpec(s.addr()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConnConfig.Password != testPassword || cfg.ConnConfig.Host == testEvilHost || cfg.ConnConfig.TLSConfig != nil {
+		t.Fatalf("the environment leaked into the configuration: host %q tls %v", cfg.ConnConfig.Host, cfg.ConnConfig.TLSConfig)
+	}
+}

@@ -264,10 +264,17 @@ func (s *Service) resolveSecret(ctx context.Context, c *Connection, b *body, kin
 	return nil, nil
 }
 
-type pendingSecret = timedSecret
+// pendingSecret is the password of a parsed URL with the endpoint it was parsed
+// for: it is released only to a Save or Test of that same host and port.
+type pendingSecret struct {
+	value []byte
+	at    time.Time
+	host  string
+	port  int
+}
 
 // keepPending stores the password of a parsed URL and returns its handle.
-func (s *Service) keepPending(value []byte) (string, error) {
+func (s *Service) keepPending(value []byte, host string, port int) (string, error) {
 	id, err := s.ids.NewID()
 	if err != nil {
 		return "", errcode.Wrap(errcode.Internal, "generate pending id", err)
@@ -292,28 +299,33 @@ func (s *Service) keepPending(value []byte) (string, error) {
 		clear(s.pending[oldest].value)
 		delete(s.pending, oldest)
 	}
-	s.pending[id] = pendingSecret{value: bytes.Clone(value), at: now}
+	s.pending[id] = pendingSecret{value: bytes.Clone(value), at: now, host: host, port: port}
 	return id, nil
 }
 
 // peekPending returns a copy of the password held for id, or nil when it is
-// unknown or expired. The caller zeroes it.
-func (s *Service) peekPending(id string) []byte {
+// unknown or expired. A password parsed for another host or port than host:port
+// is refused, never released: it must not be sent to a different endpoint. The
+// caller zeroes the copy.
+func (s *Service) peekPending(id, host string, port int) ([]byte, error) {
 	if id == "" {
-		return nil
+		return nil, nil
 	}
 	s.memMu.Lock()
 	defer s.memMu.Unlock()
 	p, ok := s.pending[id]
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	if s.clk.Now().Sub(p.at) > pendingTTL {
 		clear(p.value)
 		delete(s.pending, id)
-		return nil
+		return nil, nil
 	}
-	return bytes.Clone(p.value)
+	if p.host != host || p.port != port {
+		return nil, invalid("the password of the parsed URL belongs to another host or port")
+	}
+	return bytes.Clone(p.value), nil
 }
 
 func (s *Service) dropPending(id string) {

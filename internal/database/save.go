@@ -53,7 +53,10 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Connection, error) {
 		return Connection{}, err
 	}
 	if len(password) == 0 && !in.ClearPassword {
-		if password = s.peekPending(in.PendingID); password != nil {
+		if password, err = s.peekPending(in.PendingID, c.Host, c.Port); err != nil {
+			return Connection{}, err
+		}
+		if password != nil {
 			defer s.dropPending(in.PendingID)
 			defer clear(password)
 		}
