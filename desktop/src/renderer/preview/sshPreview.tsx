@@ -39,16 +39,18 @@ import {
   TestResponseSchema,
   TrustHostKeyResponseSchema,
 } from "../../gen/fugue/ssh/v1/ssh_pb";
+import { MuteUISessionResponseSchema, UiActionsService } from "../../gen/fugue/uiactions/v1/uiactions_pb";
 import { ListWorkspacesResponseSchema, WorkspaceService, WorkspaceSummarySchema } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { applyThemeMode, PanelCard, type ThemeMode, TooltipProvider } from "../../kit";
+import { AgentAppFrame } from "../agentui/AgentAppFrame";
 import { createHostData, HostDataProvider } from "../data";
-import { AppFrame } from "../frame/AppFrame";
 import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { SshConfigPicker } from "../modules/ssh";
 import { HostConnectionManager } from "../rpc/hostConnection";
+import { createUiFeed, type PreviewAgentRequest } from "./agentUiFeed";
 
-type SshScene = "empty" | "list" | "picker" | "locked";
+type SshScene = "empty" | "list" | "picker" | "locked" | "agent";
 
 const NOW = Date.UTC(2026, 11, 13, 9, 30);
 
@@ -78,6 +80,9 @@ export interface SshPreviewRecord {
   readonly trusts: { id: string; fingerprint: string }[];
   readonly deletes: { id: string; confirm: boolean }[];
   readonly duplicates: string[];
+  /** Every call to the host's mute RPC (FUG-303): the one call an agent request can cause. */
+  readonly mutes: { sessionId: string; screen: string }[];
+  /** Every other write the screen could make; an agent request must leave all of them untouched. */
   tests: number;
 }
 
@@ -86,11 +91,13 @@ export interface SshPreviewControl {
   release: () => void;
   /** Unlocks the vault of the `locked` scene and has the lists read again. */
   unlock: () => void;
+  /** Delivers a request on the workspace's ui topic, as the host's event stream would (FUG-303). */
+  agent: (request: PreviewAgentRequest, workspaceId?: string) => void;
 }
 
 function sceneParam(): SshScene {
   const param = new URLSearchParams(window.location.search).get("scene");
-  return param === "empty" || param === "picker" || param === "locked" ? param : "list";
+  return param === "empty" || param === "picker" || param === "locked" || param === "agent" ? param : "list";
 }
 
 function themeParam(): ThemeMode {
@@ -158,7 +165,8 @@ export function SshPreview() {
     let locked = scene === "locked";
     let refresh = () => {};
     let neverPresents = FP_NEVER_A;
-    const record: SshPreviewRecord = { saves: [], provides: [], trusts: [], deletes: [], duplicates: [], tests: 0 };
+    const record: SshPreviewRecord = { saves: [], provides: [], trusts: [], deletes: [], duplicates: [], mutes: [], tests: 0 };
+    const uiFeed = createUiFeed();
     let gate: (() => void) | null = null;
     const control: SshPreviewControl = {
       hold: false,
@@ -170,6 +178,7 @@ export function SshPreview() {
         locked = false;
         refresh();
       },
+      agent: (request, workspaceId = "ws-fugue") => uiFeed.push(workspaceId, request),
     };
     const w = window as unknown as { __sshPreviewRecorded?: SshPreviewRecord; __sshPreview?: SshPreviewControl };
     w.__sshPreviewRecorded = record;
@@ -186,10 +195,20 @@ export function SshPreview() {
         hostStatus: () => create(HostStatusResponseSchema, { hostVersion: "preview-1", incarnationId: "inc-preview" }),
         async *subscribe(_req, ctx) {
           yield create(SubscribeResponseSchema, { kind: { case: "snapshot", value: { sequence: 1n, incarnationId: "inc-preview", state: new Uint8Array() } } });
+          if (_req.topic.startsWith("ui:")) {
+            yield* uiFeed.stream(_req.topic, ctx.signal);
+            return;
+          }
           await new Promise<void>((resolve) => {
             if (ctx.signal.aborted) resolve();
             else ctx.signal.addEventListener("abort", () => resolve(), { once: true });
           });
+        },
+      });
+      service(UiActionsService, {
+        muteUISession: (req) => {
+          record.mutes.push({ sessionId: req.sessionId, screen: req.screen });
+          return create(MuteUISessionResponseSchema, {});
         },
       });
       service(SshConfigService, {
@@ -409,7 +428,7 @@ export function SshPreview() {
     });
 
     const mgr = new HostConnectionManager({ transport });
-    const data = createHostData({ transport, manager: mgr });
+    const data = createHostData({ transport, manager: mgr, agentUiClaim: async () => true });
     refresh = () => void data.queryClient.invalidateQueries({ queryKey: ["ssh"] });
     return { hostData: data, manager: mgr };
   }, [scene]);
@@ -425,12 +444,14 @@ export function SshPreview() {
 
   const frameData = useMemo<FrameData>(() => {
     const pane = { kind: "ssh" as const, title: "SSH configurations", workspaceId: "ws-fugue" };
-    return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
-  }, []);
+    // The agent scene starts with nothing but an empty slot: the screen is opened by a request, beside it.
+    const start = scene === "agent" ? { kind: "empty" as const, title: "Empty slot" } : pane;
+    return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [start], fillPanes: [pane] };
+  }, [scene]);
 
   return (
     <HostDataProvider data={hostData}>
-      {scene === "picker" ? <PickerScene /> : <AppFrame initialTheme={theme} platformOverride="linux" initialPreset="1-up" data={frameData} />}
+      {scene === "picker" ? <PickerScene /> : <AgentAppFrame initialTheme={theme} platformOverride="linux" initialPreset="1-up" data={frameData} />}
     </HostDataProvider>
   );
 }

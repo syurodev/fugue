@@ -16,6 +16,7 @@ import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
 import { SshConfigService } from "../gen/fugue/ssh/v1/ssh_pb";
 import { TaskService } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import { UiActionsService } from "../gen/fugue/uiactions/v1/uiactions_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../gen/fugue/vendors/v1/vendors_pb";
 import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
@@ -102,6 +103,9 @@ export const LANG_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
 
 /** internal/hostapi/ssh_handler.go: sshRequestMaxBytes. A configuration is small and a secret is at most 4 KiB. Keep the two equal. */
 export const SSH_REQUEST_MAX_BYTES = 64 * 1024;
+
+/** internal/hostapi/uiactions_handler.go: uiactionsRequestMaxBytes. Two short strings; keep the two equal. */
+export const UIACTIONS_REQUEST_MAX_BYTES = 4 * 1024;
 
 /** The key file chooser IPC (FUG-287) answers with a path only; the main process refuses one longer than the host's key path limit (4096 bytes). */
 export const KEY_FILE_PATH_MAX_BYTES = 4096;
@@ -253,6 +257,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(SshConfigService.method.test, "stream", SSH_REQUEST_MAX_BYTES),
   rule(SshConfigService.method.trustHostKey, "unary", SSH_REQUEST_MAX_BYTES),
   rule(SshConfigService.method.provideSecret, "unary", SSH_REQUEST_MAX_BYTES),
+  // Agent drives the app (FUG-303): the one call is the mute after the user declines a draft. It opens, fills and saves nothing.
+  rule(UiActionsService.method.muteUISession, "unary", UIACTIONS_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

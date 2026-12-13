@@ -48,4 +48,21 @@ describe("visibleText (FUG-287)", () => {
     expect(hasHiddenCharacters(`a${cp(0x202e)}b`)).toBe(true);
     expect(hasHiddenCharacters(`a${cp(0x202e)}b`)).toBe(true);
   });
+
+  it("makes characters that draw as blank visible: space separators but the plain space, Hangul fillers, the braille blank", () => {
+    expect(visibleText("a b")).toBe("a b");
+    expect(visibleText(`a${cp(0x00a0)}b${cp(0x3000)}c${cp(0x2003)}d`)).toBe("a<U+00A0>b<U+3000>c<U+2003>d");
+    expect(visibleText(`a${cp(0x3164)}${cp(0x115f)}${cp(0x1160)}${cp(0xffa0)}b`)).toBe("a<U+3164><U+115F><U+1160><U+FFA0>b");
+    expect(visibleText(`a${cp(0x2800)}b`)).toBe("a<U+2800>b");
+    expect(hasHiddenCharacters(`x${cp(0x3000)}`)).toBe(true);
+  });
+
+  it("makes a run of more than two combining marks visible, and leaves one or two alone", () => {
+    const acute = cp(0x0301);
+    expect(visibleText(`e${acute}`)).toBe(`e${acute}`);
+    expect(visibleText(`e${acute}${acute}`)).toBe(`e${acute}${acute}`);
+    expect(visibleText(`e${acute}${acute}${cp(0x0302)}`)).toBe("e<U+0301><U+0301><U+0302>");
+    expect(hasHiddenCharacters(`e${acute}${acute}${acute}`)).toBe(true);
+    expect(hasHiddenCharacters(`e${acute}${acute}`)).toBe(false);
+  });
 });

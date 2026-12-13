@@ -146,7 +146,7 @@ afterEach(async () => {
 export async function startDataLayer(
   options: Omit<FakeHostOptions, "subscribe" | "hostStatus"> = {},
   initial?: TopicFeeds["initial"],
-  dataOptions?: Pick<HostDataOptions, "newLoginCodeCommandId" | "onDecodeError">,
+  dataOptions?: Pick<HostDataOptions, "newLoginCodeCommandId" | "onDecodeError" | "agentUiClaim">,
 ): Promise<DataLayer> {
   const feeds = new TopicFeeds();
   if (initial) feeds.initial = initial;
@@ -166,7 +166,7 @@ export async function startDataLayer(
   const transport = createWorkerTransport(workerLink);
 
   const manager = new HostConnectionManager({ transport, clock: instantClock });
-  const data = createHostData({ transport, manager, ...dataOptions });
+  const data = createHostData({ transport, manager, agentUiClaim: async () => true, ...dataOptions });
   const stopData = data.start();
   manager.start();
 

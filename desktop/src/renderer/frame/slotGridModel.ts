@@ -1,4 +1,4 @@
-import { mergeFileTabs, type NewPaneInput, type SlotPane, slotHasUnsaved } from "../slot";
+import { mergeFileTabs, type NewPaneInput, type SlotPane, slotHasUnsaved, unsavedOfSlot } from "../slot";
 import { canDragSlot, canDropSlot, computeSlotDropTarget, dropSlot, type SlotDropKind, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { cloneColumns, findSlotPosition, listSlots, MAX_GRID_COLUMNS, MAX_ROWS_PER_COLUMN, makeEmptyPane, normalizeColumns } from "./slotGridHelpers";
 import type { SlotColumn, SlotDirection, SlotGridState, SlotPreset } from "./types";
@@ -28,7 +28,8 @@ export type SlotGridAction =
   | { readonly type: "drop_slot"; readonly sourceSlotId: string; readonly target: SlotDropTarget }
   | { readonly type: "open_in_slot"; readonly pane: NewPaneInput; readonly targetSlotId?: string }
   | { readonly type: "open_companion"; readonly pane: NewPaneInput }
-  | { readonly type: "open_beside"; readonly slotId: string; readonly pane: NewPaneInput };
+  | { readonly type: "open_beside"; readonly slotId: string; readonly pane: NewPaneInput }
+  | { readonly type: "open_agent"; readonly pane: NewPaneInput; readonly restoreAndReuse?: boolean };
 
 export function createInitialSlotGrid(preset: Exclude<SlotPreset, "custom"> = "2-up", initialPanes: readonly NewPaneInput[] = []): SlotGridState {
   let seq = 1;
@@ -368,6 +369,45 @@ function openBeside(state: SlotGridState, originId: string, pane: NewPaneInput):
   return spare ? openInSlot(state, pane, spare.pane.id) : state;
 }
 
+/** How a screen an agent asked for fits the grid: already shown, opened beside, or there is no room that does not take something over. */
+export type AgentOpenOutcome = "shown" | "opened" | "blocked";
+
+/**
+ * Opens the slot of a screen an agent asked for, without moving the user: the active slot, its focus and the layout stay
+ * as they are (agent-ui §7). A slot of the same kind and workspace is reused as it is. Otherwise the screen splits to the
+ * right of the active slot, or takes an empty one. A maximized slot or a full grid is `blocked`: the frame offers the
+ * user an Open chip instead of replacing anything.
+ */
+export function openAgentScreen(state: SlotGridState, pane: NewPaneInput): { readonly state: SlotGridState; readonly outcome: AgentOpenOutcome } {
+  const positions = listSlots(state);
+  const existing = positions.find((p) => p.pane.kind === pane.kind && p.pane.workspaceId === pane.workspaceId);
+  // A maximized slot hides every other: the screen is only in view when it is that slot.
+  if (state.maximizedSlotId !== null && existing?.pane.id !== state.maximizedSlotId) return { state, outcome: "blocked" };
+  if (existing) return { state, outcome: "shown" };
+  const split = splitSlot(state, state.activeSlotId, "right", pane);
+  if (split !== state) return { state: { ...split, activeSlotId: state.activeSlotId }, outcome: "opened" };
+  const empty = positions.find((p) => p.pane.kind === "empty");
+  if (!empty) return { state, outcome: "blocked" };
+  return { state: { ...openInSlot(state, pane, empty.pane.id), activeSlotId: state.activeSlotId }, outcome: "opened" };
+}
+
+/** Kinds whose slot holds work the user may be in the middle of: a session, an editor, a form. */
+const KEEP_KINDS: ReadonlySet<string> = new Set(["session", "file", "ssh", "subagents"]);
+
+/**
+ * The user's own "Open" on the chip. It still never replaces the slot they are in or one with unsaved work: it restores a
+ * maximized slot first, then opens beside, then takes an empty slot or a view with nothing to lose. With no such slot the
+ * grid is left alone and the outcome stays `blocked`.
+ */
+export function openAgentScreenFromChip(state: SlotGridState, pane: NewPaneInput): { readonly state: SlotGridState; readonly outcome: AgentOpenOutcome } {
+  const restored = state.maximizedSlotId === null ? state : { ...state, maximizedSlotId: null };
+  const direct = openAgentScreen(restored, pane);
+  if (direct.outcome !== "blocked") return direct;
+  const spare = listSlots(restored).find((p) => p.pane.id !== restored.activeSlotId && !KEEP_KINDS.has(p.pane.kind) && unsavedOfSlot(p.pane.id) === undefined);
+  if (!spare) return { state, outcome: "blocked" };
+  return { state: { ...openInSlot(restored, pane, spare.pane.id), activeSlotId: restored.activeSlotId }, outcome: "opened" };
+}
+
 /**
  * What opening a workspace's Memory slot does: focus it when it is open, reuse the Memory slot of another workspace,
  * else open one beside the main slot. `open_companion` alone would only focus a Memory slot of the wrong workspace.
@@ -423,5 +463,7 @@ export function slotGridReducer(state: SlotGridState, action: SlotGridAction): S
       return openCompanion(state, action.pane);
     case "open_beside":
       return openBeside(state, action.slotId, action.pane);
+    case "open_agent":
+      return (action.restoreAndReuse ? openAgentScreenFromChip(state, action.pane) : openAgentScreen(state, action.pane)).state;
   }
 }

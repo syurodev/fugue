@@ -14,11 +14,13 @@ import { isQuickOpenKey } from "./quickOpenKey";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
 import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleCollapsed, toggleFold } from "./sessionListModel";
+import { pendingRequestsLabel, withSessionTitles } from "./sessionTitles";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memoryOpenAction, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
 import type { CompanionSection, RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
 import { type UnsavedAsk, UnsavedDialog } from "./UnsavedDialog";
+import { type AgentOpenRequest, useAgentOpen } from "./useAgentOpen";
 import { useWindowActive } from "./useWindowActive";
 
 export interface AppFrameProps {
@@ -41,6 +43,10 @@ export interface AppFrameProps {
   readonly windowControlsOverride?: WindowControlsBridge;
   /** Programmatic request to open a companion section (e.g. from window failure banners). */
   readonly requestedSection?: { readonly section: CompanionSection; readonly nonce: number };
+  /** A screen an agent asked to open (FUG-303): it opens beside the active slot and never takes the focus. */
+  readonly requestedAgentScreen?: AgentOpenRequest;
+  /** The user dismissed the chip for that request: it must not be applied later. */
+  readonly onAgentScreenDismissed?: (screen: string, requestId: string) => void;
 }
 
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -57,10 +63,6 @@ function resolvePlatform(override?: WindowPlatform, bridge?: WindowControlsBridg
     return "darwin";
   }
   return "linux";
-}
-
-function pendingRequestsLabel(count: number): string {
-  return count === 1 ? "1 pending request" : `${count} pending requests`;
 }
 
 function companionPaneForSection(section: CompanionSection, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
@@ -89,43 +91,6 @@ function resolveActiveWorkspaceId(gridState: SlotGridState, workspaces: readonly
   return slots.find((slot) => slot.pane.workspaceId)?.pane.workspaceId ?? workspaces[0]?.id;
 }
 
-/**
- * The grid as the slots show it: a session slot takes its title and subtitle
- * from the session list, so a restored slot, a draft that just started and a
- * session that changed all read the current record.
- */
-function withSessionTitles(state: SlotGridState, sessions: readonly SessionItem[], workspaces: readonly WorkspaceItem[]): SlotGridState {
-  const pendingLabel = pendingRequestsLabel(sessions.reduce((sum, s) => sum + (s.pendingCount ?? 0), 0));
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  const workspaceName = new Map(workspaces.map((w) => [w.id, w.name]));
-  let changed = false;
-  const columns = state.columns.map((col) => ({
-    ...col,
-    slots: col.slots.map((pane) => {
-      if (pane.kind === "inbox") {
-        // The subtitle saved with the pane is the count at open time; it follows the live count.
-        if (pane.subtitle === pendingLabel) return pane;
-        changed = true;
-        return { ...pane, subtitle: pendingLabel };
-      }
-      if (pane.kind !== "session") return pane;
-      if (pane.sessionId === undefined) {
-        const lockedName = pane.workspaceId ? workspaceName.get(pane.workspaceId) : undefined;
-        if (lockedName === undefined || pane.subtitle === lockedName) return pane;
-        changed = true;
-        return { ...pane, subtitle: lockedName };
-      }
-      const session = byId.get(pane.sessionId);
-      if (!session) return pane;
-      const subtitle = workspaceName.get(session.workspaceId) ?? session.vendor;
-      if (pane.title === session.title && pane.subtitle === subtitle && pane.workspaceId === session.workspaceId) return pane;
-      changed = true;
-      return { ...pane, title: session.title, subtitle, workspaceId: session.workspaceId };
-    }),
-  }));
-  return changed ? { ...state, columns } : state;
-}
-
 export function AppFrame({
   initialTheme = "light",
   platformOverride,
@@ -140,6 +105,8 @@ export function AppFrame({
   statusBanner,
   windowControlsOverride,
   requestedSection,
+  requestedAgentScreen,
+  onAgentScreenDismissed,
 }: AppFrameProps) {
   const bridge = windowControlsOverride ?? (typeof window !== "undefined" ? (window.fugue?.windowControls ?? window.windowControls) : undefined);
   const platform = resolvePlatform(platformOverride, bridge);
@@ -422,6 +389,7 @@ export function AppFrame({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [dispatch, gridState.activeSlotId, handleNewWindow, platform, shortcuts, toggleSidebar]);
 
+  const agentChip = useAgentOpen(requestedAgentScreen, gridState, dispatch, onAgentScreenDismissed);
   const activePane = useMemo(() => findSlotPosition(viewState, viewState.activeSlotId)?.pane, [viewState]);
   const contextTitle = activePane?.subtitle ? `${activePane.subtitle} / ${activePane.title}` : (activePane?.title ?? "Fugue");
   const activePreset = detectPreset(gridState);
@@ -448,7 +416,16 @@ export function AppFrame({
               onClose={() => void bridge?.close()}
             />
           }
-          banner={statusBanner}
+          banner={
+            agentChip ? (
+              <>
+                {statusBanner}
+                {agentChip}
+              </>
+            ) : (
+              statusBanner
+            )
+          }
           rail={
             <LeftRail
               activeSection={activeSection}

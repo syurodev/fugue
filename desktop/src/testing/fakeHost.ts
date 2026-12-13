@@ -21,8 +21,10 @@ import { type HostStatusResponse, HostStatusResponseSchema } from "../gen/fugue/
 import { InteractionService } from "../gen/fugue/interaction/v1/interaction_pb";
 import { MemoryService } from "../gen/fugue/memory/v1/memory_pb";
 import { SecretService } from "../gen/fugue/secrets/v1/secrets_pb";
+import { SshConfigService } from "../gen/fugue/ssh/v1/ssh_pb";
 import { ListTeamsResponseSchema, TaskService, type TeamSummary } from "../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../gen/fugue/transcript/v1/transcript_pb";
+import { UiActionsService } from "../gen/fugue/uiactions/v1/uiactions_pb";
 import { VaultService } from "../gen/fugue/vault/v1/vault_pb";
 import { ListSessionsResponseSchema, VendorService, type VendorSession } from "../gen/fugue/vendors/v1/vendors_pb";
 import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
@@ -62,6 +64,10 @@ export interface FakeHostOptions {
   workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
   /** Registers MemoryService with these handlers (unset methods are unimplemented). */
   memory?: Partial<ServiceImpl<typeof MemoryService>>;
+  /** Registers SshConfigService with these handlers (unset methods are unimplemented). */
+  ssh?: Partial<ServiceImpl<typeof SshConfigService>>;
+  /** Registers UiActionsService with these handlers (unset methods are unimplemented). */
+  uiactions?: Partial<ServiceImpl<typeof UiActionsService>>;
 }
 
 /**
@@ -146,6 +152,8 @@ export class FakeHost {
           if (options.vault) router.service(VaultService, options.vault);
           if (options.workitems) router.service(WorkItemService, options.workitems);
           if (options.memory) router.service(MemoryService, options.memory);
+          if (options.ssh) router.service(SshConfigService, options.ssh);
+          if (options.uiactions) router.service(UiActionsService, options.uiactions);
         },
       }),
     );

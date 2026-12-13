@@ -2,6 +2,7 @@
 // socket. The hostlink port is forwarded to the page as a window message, and
 // windowControls exposes strictly allowlisted window chrome actions.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import { AGENT_UI_CLAIM_CHANNEL, type AgentUiBridge } from "../shared/agentUi";
 import { FOLDER_PICKER_CHANNEL, type FolderPickerBridge } from "../shared/folderPicker";
 import { KEY_FILE_PICKER_CHANNEL, type KeyFilePickerBridge } from "../shared/keyFilePicker";
 import { LOCAL_FILE_OPEN_CHANNEL, LOCAL_FILE_REVEAL_CHANNEL, type LocalFileActionResult, type LocalFilesBridge } from "../shared/localFiles";
@@ -43,6 +44,10 @@ const keyFilePicker: KeyFilePickerBridge = {
     const picked: unknown = await ipcRenderer.invoke(KEY_FILE_PICKER_CHANNEL);
     return typeof picked === "string" && picked !== "" ? picked : null;
   },
+};
+
+const agentUi: AgentUiBridge = {
+  claim: async (requestId) => (await ipcRenderer.invoke(AGENT_UI_CLAIM_CHANNEL, requestId)) === true,
 };
 
 const memoryFiles: MemoryFilesBridge = {
@@ -90,6 +95,7 @@ contextBridge.exposeInMainWorld("fugue", {
   requestPort: (): void => ipcRenderer.send("fugue:request-port"),
   windowControls,
   menuCommands,
+  agentUi,
   ...unsavedGate,
   ...folderPicker,
   ...keyFilePicker,

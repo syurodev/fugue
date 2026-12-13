@@ -1,5 +1,6 @@
 import type { MessagePortMain } from "electron";
 import { describe, expect, it, vi } from "vitest";
+import { AGENT_UI_CLAIM_CHANNEL } from "../shared/agentUi";
 import { WINDOW_CONTROL_CHANNELS } from "../shared/windowControls";
 import { CloseGuard } from "./closeGuard";
 import { PortBroker } from "./portBroker";
@@ -39,7 +40,7 @@ describe("windowBrowserOptions (DA-10)", () => {
 });
 
 interface FakeWindow extends ManagedWindow {
-  emit(event: "maximize" | "unmaximize" | "closed"): void;
+  emit(event: "maximize" | "unmaximize" | "focus" | "closed"): void;
   emitClose(): { prevented: boolean };
   /** `close()` that reports whether the window really went (nothing prevented it), as Electron's quit needs. */
   closeAndReport(): boolean;
@@ -156,7 +157,7 @@ function createHarness(options: HarnessOptions = {}) {
     }),
   });
 
-  const handlers = new Map<string, (event: IpcInvokeEventLike) => unknown>();
+  const handlers = new Map<string, (event: IpcInvokeEventLike, ...args: unknown[]) => unknown>();
   const sendHandlers = new Map<string, (event: IpcInvokeEventLike, ...args: unknown[]) => void>();
   const ipc: IpcMainHandleLike & IpcMainOnLike = {
     handle: (channel, listener) => {
@@ -554,5 +555,44 @@ describe("WindowManager quit sequence", () => {
     const second = setupQuit("linux", { queryActiveWork: async () => idle }, true);
     second.app.quit();
     await vi.waitFor(() => expect(second.app.state.exited).toBe(true));
+  });
+});
+
+describe("WindowManager agent request claim (UIA-17, UIA-E12)", () => {
+  const eventOf = (win: ManagedWindow): IpcInvokeEventLike => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+
+  it("grants a request to the most recently focused window only, once", async () => {
+    const { manager, handlers, createdWindows } = createHarness();
+    const first = manager.openWindow();
+    const second = manager.openWindow();
+    const claim = handlers.get(AGENT_UI_CLAIM_CHANNEL);
+    expect(claim).toBeDefined();
+    // The second window is the newest: the first is refused, the second is granted, and a repeat is refused.
+    expect(await claim?.(eventOf(first), "r1")).toBe(false);
+    expect(await claim?.(eventOf(second), "r1")).toBe(true);
+    expect(await claim?.(eventOf(second), "r1")).toBe(false);
+    // Focus moves the grant to the first window.
+    createdWindows[0]?.emit("focus");
+    expect(await claim?.(eventOf(second), "r2")).toBe(false);
+    expect(await claim?.(eventOf(first), "r2")).toBe(true);
+  });
+
+  it("falls back to the next window when the focused one closes", async () => {
+    const { manager, handlers, createdWindows } = createHarness();
+    const first = manager.openWindow();
+    manager.openWindow();
+    createdWindows[1]?.closeAndReport();
+    expect(await handlers.get(AGENT_UI_CLAIM_CHANNEL)?.(eventOf(first), "r1")).toBe(true);
+  });
+
+  it("refuses an untrusted sender and an id that is not a string", async () => {
+    const { manager, handlers } = createHarness();
+    const win = manager.openWindow();
+    const claim = handlers.get(AGENT_UI_CLAIM_CHANNEL);
+    expect(await claim?.({}, "r1")).toBe(false);
+    expect(await claim?.({ sender: win.webContents, senderFrame: { url: "app://app/" } }, "r1")).toBe(false);
+    expect(await claim?.(eventOf(win), 7)).toBe(false);
+    expect(await claim?.(eventOf(win), "x".repeat(129))).toBe(false);
+    expect(await claim?.(eventOf(win), "ok")).toBe(true);
   });
 });

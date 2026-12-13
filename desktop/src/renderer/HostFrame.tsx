@@ -6,6 +6,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Spinner, type ThemeMode } from "../kit";
 import type { WindowPlatform } from "../shared/windowControls";
+import { AgentAppFrame } from "./agentui/AgentAppFrame";
 import {
   classifyHostError,
   deriveWindowFailureBanners,
@@ -16,7 +17,6 @@ import {
   useVendorSessions,
   useWindowLayout,
 } from "./data";
-import { AppFrame } from "./frame/AppFrame";
 import type { FrameData } from "./frame/frameData";
 import { decodeLayout, decodeSidebarPrefs, encodeLayout } from "./frame/layoutDocument";
 import type { SidebarPrefs } from "./frame/sessionListModel";
@@ -187,7 +187,7 @@ function RestoredFrame({
   );
   return (
     <>
-      <AppFrame
+      <AgentAppFrame
         data={data}
         initialGrid={initialGrid}
         initialSidebar={initialSidebar}

@@ -2,6 +2,7 @@
 // request for a hostlink port through the preload bridge, and the Transport
 // UI code builds its clients on.
 import type { Transport } from "@connectrpc/connect";
+import type { AgentUiBridge } from "../../shared/agentUi";
 import type { FolderPickerBridge } from "../../shared/folderPicker";
 import type { KeyFilePickerBridge } from "../../shared/keyFilePicker";
 import type { LocalFilesBridge } from "../../shared/localFiles";
@@ -23,6 +24,8 @@ export interface FugueBridge
   requestPort(): void;
   readonly windowControls?: WindowControlsBridge;
   readonly menuCommands?: MenuCommandsBridge;
+  /** Which window handles an agent request (FUG-303). Absent in a browser preview. */
+  readonly agentUi?: AgentUiBridge;
 }
 
 declare global {

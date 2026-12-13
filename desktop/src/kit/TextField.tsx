@@ -57,6 +57,8 @@ export function secretInputSecurityProps(variant: TextFieldVariant) {
 
 export interface TextFieldProps {
   label?: string;
+  /** Shown after the label, such as a marker that the value came from somewhere else. */
+  labelAdornment?: ReactNode;
   placeholder?: string;
   helper?: string;
   error?: string;
@@ -89,6 +91,7 @@ export interface TextFieldProps {
  */
 export function TextField({
   label,
+  labelAdornment,
   placeholder,
   helper,
   error,
@@ -159,6 +162,7 @@ export function TextField({
         <BaseField.Label className="text-label text-fg select-none">
           {label}
           {required ? <span className="ml-xxs text-status-danger">*</span> : null}
+          {labelAdornment}
         </BaseField.Label>
       ) : null}
 

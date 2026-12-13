@@ -45,6 +45,9 @@ export {
   type QuotaWindowVM,
   sanitizeQuotaGate,
 } from "./accountsModel";
+export { useAgentUiControls, useAgentUiEntry, useAgentUiLatest, useAgentUiWatch } from "./agentUiHooks";
+export { AGENT_SCREENS, type AgentRequest, type AgentScreenDef } from "./agentUiModel";
+export { type AgentUiEntry, createAgentUiStore } from "./agentUiStore";
 export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState, SendPromptInput } from "./composerHooks";
 export {

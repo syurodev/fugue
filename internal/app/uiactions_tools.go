@@ -34,8 +34,23 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 		// "" is a session the user opened; RoleSolo is a root task Fugue spawned itself, which the user did not open, so it gets no tools.
 		return err == nil && (role == "" || role == vendorstore.RoleLead)
 	}
+	// risk = read, so Decide runs them in every mode; the vendor must not
+	// prompt on each call.
+	approved := func(tool *FugueTool) *FugueTool {
+		tool.PreApproved = true
+		return tool
+	}
+	// Arguments that are not even JSON count against the limits like any
+	// other call; the answer stays the framework's invalid_argument.
+	charge := func(kind uiactions.Kind) func(context.Context, string) {
+		return func(ctx context.Context, sessionID string) {
+			if err := svc.Malformed(ctx, sessionID, kind); err != nil {
+				slog.Debug("a ui tool call with invalid arguments was charged", "kind", string(kind))
+			}
+		}
+	}
 	tools := []*FugueTool{
-		readTool(uiListScreensToolName,
+		approved(readTool(uiListScreensToolName,
 			"List the Fugue app screens you may open and the non-secret fields you may prefill on each."+uiToolGuidance,
 			`{"type":"object","additionalProperties":false}`, avail,
 			func(_ context.Context, _ string, raw json.RawMessage) (string, error) {
@@ -44,8 +59,8 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 					return "", err
 				}
 				return marshalUIResult(map[string]any{"screens": svc.ListScreens()})
-			}),
-		readTool(uiOpenToolName,
+			})),
+		chargedTool(approved(readTool(uiOpenToolName,
 			"Open a Fugue app screen for the user, on an existing item when item_id is given. The result says whether a window received it."+uiToolGuidance,
 			`{"type":"object","properties":{"screen":{"type":"string"},"item_id":{"type":"string"}},"required":["screen"],"additionalProperties":false}`, avail,
 			func(ctx context.Context, sessionID string, raw json.RawMessage) (string, error) {
@@ -58,8 +73,8 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 				}
 				res, err := svc.Open(ctx, sessionID, a.Screen, a.ItemID)
 				return uiToolResult(&res, err)
-			}),
-		readTool(uiPrefillToolName,
+			})), charge(uiactions.KindOpen)),
+		chargedTool(approved(readTool(uiPrefillToolName,
 			"Open a Fugue app screen and fill it with a draft of non-secret field values for the user to review. Fields not listed by fugue_ui_list_screens are refused, and so is the whole draft if one value is invalid."+uiToolGuidance,
 			`{"type":"object","properties":{"screen":{"type":"string"},"draft":{"type":"object","additionalProperties":{"type":["string","integer","boolean"]}}},"required":["screen","draft"],"additionalProperties":false}`, avail,
 			func(ctx context.Context, sessionID string, raw json.RawMessage) (string, error) {
@@ -72,24 +87,16 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 				}
 				res, err := svc.Prefill(ctx, sessionID, a.Screen, a.Draft)
 				return uiToolResult(&res, err)
-			}),
+			})), charge(uiactions.KindPrefill)),
 	}
-	// risk = read, so Decide runs them in every mode; the vendor must not
-	// prompt on each call.
-	for _, tool := range tools {
-		tool.PreApproved = true
-	}
-	// Arguments that are not even JSON count against the limits like any
-	// other call; the answer stays the framework's invalid_argument.
-	charge := func(kind uiactions.Kind) func(context.Context, string) {
-		return func(ctx context.Context, sessionID string) {
-			if err := svc.Malformed(ctx, sessionID, kind); err != nil {
-				slog.Debug("a ui tool call with invalid arguments was charged", "kind", string(kind))
-			}
-		}
-	}
-	tools[1].OnInvalidArgs, tools[2].OnInvalidArgs = charge(uiactions.KindOpen), charge(uiactions.KindPrefill)
 	return tools
+}
+
+// chargedTool sets what runs after a call whose arguments were not valid JSON
+// for the tool, so each tool carries its own charge.
+func chargedTool(tool *FugueTool, onInvalid func(context.Context, string)) *FugueTool {
+	tool.OnInvalidArgs = onInvalid
+	return tool
 }
 
 // decodeUIArgs decodes the arguments strictly and keeps numbers as written, so

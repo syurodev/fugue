@@ -1,5 +1,7 @@
 import type { ActiveWorkCount } from "../hostlink/activity";
+import { AGENT_UI_CLAIM_CHANNEL } from "../shared/agentUi";
 import { WINDOW_CONTROL_CHANNELS } from "../shared/windowControls";
+import { type AgentUiFocus, createAgentUiFocus } from "./agentUiFocus";
 import type { CloseGuard, ClosePromptText } from "./closeGuard";
 import { type FrameLike, isTrustedSender, type PortBroker } from "./portBroker";
 import type { QuitSequence } from "./quitSequence";
@@ -26,7 +28,7 @@ export interface ManagedWindow {
   unmaximize(): void;
   close(): void;
   getBounds(): { x: number; y: number; width: number; height: number };
-  on(event: "maximize" | "unmaximize" | "closed", listener: () => void): unknown;
+  on(event: "maximize" | "unmaximize" | "focus" | "closed", listener: () => void): unknown;
   on(event: "close", listener: (event: { preventDefault(): void }) => void): unknown;
 }
 
@@ -36,7 +38,7 @@ export interface IpcInvokeEventLike {
 }
 
 export interface IpcMainHandleLike {
-  handle(channel: string, listener: (event: IpcInvokeEventLike) => unknown): void;
+  handle(channel: string, listener: (event: IpcInvokeEventLike, ...args: unknown[]) => unknown): void;
 }
 
 export interface IpcMainOnLike {
@@ -53,13 +55,18 @@ export interface WindowManagerDeps {
   queryActiveWork(): Promise<ActiveWorkCount>;
   confirmClose(win: ManagedWindow, prompt: ClosePromptText): Promise<boolean>;
   onAllWindowsClosed?(): void;
+  /** The clock of the agent request claims; the system clock when unset. */
+  now?(): number;
 }
 
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindow>();
   private readonly unsavedGate = new UnsavedGate();
+  private readonly agentUi: AgentUiFocus;
 
-  constructor(private readonly deps: WindowManagerDeps) {}
+  constructor(private readonly deps: WindowManagerDeps) {
+    this.agentUi = createAgentUiFocus(deps.now ?? Date.now);
+  }
 
   windowCount(): number {
     return this.windows.size;
@@ -92,6 +99,8 @@ export class WindowManager {
     const win = this.deps.createWindow(options);
     const id = win.id;
     this.windows.set(id, win);
+    this.agentUi.opened(id);
+    win.on("focus", () => this.agentUi.focused(id));
 
     const notifyMaximized = (maximized: boolean) => {
       if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
@@ -141,6 +150,7 @@ export class WindowManager {
 
     win.on("closed", () => {
       this.windows.delete(id);
+      this.agentUi.closed(id);
       this.unsavedGate.clearWindow(id);
       this.deps.closeGuard.clearWindow(id);
       this.deps.broker.release(id);
@@ -197,6 +207,13 @@ export class WindowManager {
       const win = this.resolveTrustedWindow(event);
       if (!win) return false;
       return win.isMaximized();
+    });
+
+    // Which window handles an agent request (UIA-17): only the trusted app frame may ask, with a short string id.
+    ipc.handle(AGENT_UI_CLAIM_CHANNEL, (event, requestId) => {
+      const win = this.resolveTrustedWindow(event);
+      if (!win || typeof requestId !== "string") return false;
+      return this.agentUi.claim(win.id, requestId);
     });
 
     ipc.handle(WINDOW_CONTROL_CHANNELS.newWindow, (event) => {

@@ -14,12 +14,14 @@ import { SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { SshConfigService } from "../../gen/fugue/ssh/v1/ssh_pb";
 import { TaskService } from "../../gen/fugue/tasks/v1/tasks_pb";
 import { TranscriptService } from "../../gen/fugue/transcript/v1/transcript_pb";
+import { UiActionsService } from "../../gen/fugue/uiactions/v1/uiactions_pb";
 import { VaultService } from "../../gen/fugue/vault/v1/vault_pb";
 import { VendorService } from "../../gen/fugue/vendors/v1/vendors_pb";
 import { WorkItemService } from "../../gen/fugue/workitems/v1/workitems_pb";
 import { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import type { HostConnectionManager } from "../rpc/hostConnection";
 import { type AccountsActions, createAccountsActions } from "./accountsActions";
+import { type AgentUiData, createAgentUiData } from "./agentUiData";
 import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
 import type { VendorSessionVM } from "./composerTypes";
@@ -83,6 +85,8 @@ export interface HostDataOptions {
   readonly newLoginCodeCommandId?: () => string;
   /** Where the team threads' read positions are kept; the window's `localStorage` when unset. */
   readonly readCursorStorage?: CursorStorage;
+  /** Whether this window handles an agent request. The preload bridge when unset; previews and tests pass their own. */
+  readonly agentUiClaim?: (requestId: string) => Promise<boolean>;
   /** Called with an update that could not be decoded; the update is skipped. */
   readonly onDecodeError?: (topic: string, error: unknown) => void;
 }
@@ -134,6 +138,8 @@ export interface HostData {
   readonly workitems: WorkItemsActions;
   /** Workspace memory: entries, history and import/export (fugue.memory.v1). */
   readonly memory: MemoryActions;
+  /** The agent-driven screens: requests from the `ui` topic, and the mute call. */
+  readonly agentUi: AgentUiData;
   /** Starts feeding the store from the connection manager. Returns the stop function. */
   start(): () => void;
   /**
@@ -162,6 +168,7 @@ export function createHostData({
   windowLocks,
   newLoginCodeCommandId,
   readCursorStorage,
+  agentUiClaim,
   onDecodeError,
 }: HostDataOptions): HostData {
   // A list a draft pane may need long after the session pane that read it is closed.
@@ -246,6 +253,7 @@ export function createHostData({
       if (epoch === epochOf(teamId)) teamStore.getState().paged(teamId, page, CHANNEL_PAGE_LIMIT);
     },
   };
+  const agentUi = createAgentUiData(manager, createClient(UiActionsService, transport), agentUiClaim);
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.
@@ -287,6 +295,7 @@ export function createHostData({
       if (change.kind !== "usage") void queryClient.invalidateQueries({ queryKey: queryKeys.teams });
     },
     workspaceFileEvent: (event: FileWatchEvent) => fileWatch.emit(event),
+    agentUiRequest: agentUi.accept,
     decodeFailed: (topic: string, error: unknown) => onDecodeError?.(topic, error),
   };
 
@@ -309,6 +318,7 @@ export function createHostData({
     preferences,
     failure,
     teams,
+    agentUi,
     workitems: createWorkItemsActions(createClient(WorkItemService, transport)),
     memory: withMemoryInvalidation(createMemoryActions(createClient(MemoryService, transport)), queryClient),
 
@@ -338,6 +348,7 @@ export function createHostData({
         const first = store.getState().incarnationId === null;
         if (!first) manager.forgetCursors();
         store.getState().resetAll(state.incarnationId);
+        agentUi.store.getState().reset();
         hostEpoch += 1;
         teamStore.getState().resetAll();
         if (!first) {

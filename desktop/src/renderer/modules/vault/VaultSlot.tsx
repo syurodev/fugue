@@ -1,11 +1,13 @@
 import { KeyRound, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge, Banner, Button, PanelCard, SlotContainer } from "../../../kit";
+import { AgentBanner } from "../../agentui";
 import { asVaultFailure, useStoredSecrets, useVaultLock, useVaultState, useWorkspaces, type VaultFailure, type VaultPhase } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
 import { RecoveryKeyPanel } from "./RecoveryKeyPanel";
 import { replaceRecoveryKey } from "./recoveryKey";
 import { SecretStore } from "./SecretStore";
+import { useVaultAgentEntry } from "./useVaultAgentEntry";
 import { VaultSetupForm, VaultUnlockForm } from "./VaultGate";
 import { canMutateSecrets, resolveVaultWorkspaceId, vaultFailureMessage } from "./vaultHelpers";
 
@@ -79,6 +81,9 @@ export function VaultSlot({ pane }: SlotProps) {
   const workspaceId = resolveVaultWorkspaceId(pane.workspaceId, workspaces.data);
   const workspaceName = workspaces.data?.find((w) => w.id === workspaceId)?.name ?? "";
 
+  // The Secrets screen is open only (agent-ui §3.3): an agent opened it and it has no field to fill, so only the banner shows.
+  const agentEntry = useVaultAgentEntry(workspaceId);
+
   const doLock = async () => {
     setLockError(null);
     try {
@@ -91,6 +96,7 @@ export function VaultSlot({ pane }: SlotProps) {
   return (
     <SlotContainer chrome={chrome} layout="full">
       <div data-part="vault-slot" className="flex flex-col gap-lg">
+        <AgentBanner entry={agentEntry} />
         {recoveryKey ? (
           <RecoveryKeyPanel recoveryKey={recoveryKey} onDone={() => setRecoveryKey((held) => replaceRecoveryKey(held, null))} />
         ) : (
