@@ -35,6 +35,11 @@ func repairIdents(ids []Ident) {
 
 func cleanSchemas(raw *SchemaList, c *Connection, db string) *SchemaList {
 	out := &SchemaList{Warnings: cleanWarnings(raw.Warnings)}
+	// The drivers read one schema more than the cap, and the filter applies
+	// after that read: more raw rows than the cap means some may be missing.
+	if len(raw.Schemas) > MaxSchemas {
+		out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated})
+	}
 	for i := range raw.Schemas {
 		s := raw.Schemas[i]
 		if !fillIdent(&s.Name) {
@@ -49,7 +54,6 @@ func cleanSchemas(raw *SchemaList, c *Connection, db string) *SchemaList {
 			out.Warnings = append(out.Warnings, Warning{Code: WarnPermissionDenied, Schema: s.Name.Name})
 		}
 		if len(out.Schemas) >= MaxSchemas {
-			out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated})
 			break
 		}
 		out.Schemas = append(out.Schemas, s)
@@ -81,8 +85,8 @@ func cleanObjects(raw *ObjectList, schema string) *ObjectList {
 func cleanWarnings(in []Warning) []Warning {
 	out := make([]Warning, 0, len(in))
 	for _, w := range in {
-		w.Schema = strings.ToValidUTF8(cutBytes(w.Schema, MaxCatalogNameBytes), "\uFFFD")
-		w.Object = strings.ToValidUTF8(cutBytes(w.Object, MaxCatalogNameBytes), "\uFFFD")
+		// A warning points at a name the server sent: it carries the display form.
+		w.Schema, w.Object = displayName(w.Schema), displayName(w.Object)
 		out = append(out, w)
 	}
 	return out
@@ -91,7 +95,8 @@ func cleanWarnings(in []Warning) []Warning {
 func cleanTable(d *TableDescription, c *Connection) *TableDescription {
 	repairIdent(&d.Schema)
 	repairIdent(&d.Name)
-	d.Comment = catalogText(d.Comment, MaxCatalogCommentBytes)
+	cut := false
+	d.Comment = limitText(d.Comment, &cut)
 	d.Warnings = cleanWarnings(d.Warnings)
 	cols := d.Columns[:0]
 	for i := range d.Columns {
@@ -101,10 +106,10 @@ func cleanTable(d *TableDescription, c *Connection) *TableDescription {
 			d.Warnings = append(d.Warnings, Warning{Code: WarnSkippedName, Schema: d.Schema.Name, Object: d.Name.Name})
 			continue
 		}
-		col.Type = catalogText(col.Type, MaxCatalogCommentBytes)
-		col.Default = catalogText(col.Default, MaxCatalogCommentBytes)
-		col.Comment = catalogText(col.Comment, MaxCatalogCommentBytes)
-		col.Sensitive = columnSensitive(c.SensitiveColumns, d.Schema.Name, d.Name.Name, raw)
+		col.Type = limitText(col.Type, &cut)
+		col.Default = limitText(col.Default, &cut)
+		col.Comment = limitText(col.Comment, &cut)
+		col.Sensitive = columnSensitive(c.SensitiveColumns, c.Engine == EngineMySQL, d.Schema.Name, d.Name.Name, raw)
 		cols = append(cols, col)
 	}
 	d.Columns = cols
@@ -118,15 +123,19 @@ func cleanTable(d *TableDescription, c *Connection) *TableDescription {
 		ix := &d.Indexes[i]
 		ix.Name = catalogText(ix.Name, MaxCatalogNameBytes)
 		ix.Method = catalogText(ix.Method, MaxCatalogNameBytes)
-		ix.Definition = catalogText(ix.Definition, MaxCatalogCommentBytes)
+		ix.Definition = limitText(ix.Definition, &cut)
 		for j := range ix.Columns {
-			ix.Columns[j] = catalogText(ix.Columns[j], MaxCatalogCommentBytes)
+			ix.Columns[j] = limitText(ix.Columns[j], &cut)
 		}
 	}
 	for _, list := range [][]ForeignKey{d.ForeignKeys, d.ReferencedBy} {
 		for i := range list {
 			cleanFK(&list[i])
 		}
+	}
+	if cut {
+		// A default, comment or definition that hit its cap is cut: say so.
+		d.Warnings = append(d.Warnings, Warning{Code: WarnTruncated, Schema: displayName(d.Schema.Name), Object: displayName(d.Name.Name)})
 	}
 	return d
 }
@@ -147,15 +156,17 @@ func cleanFK(fk *ForeignKey) {
 	repairIdents(fk.RefColumns)
 }
 
-// cleanDDL cuts the text at the cap and flags hidden characters. The text keeps
+// cleanDDL drops a text over the cap (a cut text is never returned) and flags
+// hidden characters. The text keeps
 // identifiers exactly, hidden characters included: they are part of the name,
 // and the client shows them visibly.
 func cleanDDL(d *DDL, schema, table string) *DDL {
 	d.Warnings = cleanWarnings(d.Warnings)
 	d.Text = strings.ToValidUTF8(d.Text, "\uFFFD")
 	if len(d.Text) > MaxDDLBytes {
-		d.Text = cutBytes(d.Text, MaxDDLBytes)
-		d.Warnings = append(d.Warnings, Warning{Code: WarnTruncated, Schema: schema, Object: table})
+		// Never partial SQL: a cut could end inside a literal.
+		d.Text = ""
+		d.Warnings = append(d.Warnings, Warning{Code: WarnTruncated, Schema: displayName(schema), Object: displayName(table)})
 	}
 	d.HiddenCharacters = hasHidden(d.Text)
 	return d

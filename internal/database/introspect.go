@@ -18,14 +18,19 @@ type catalogCtx struct {
 	conn        Connection
 	workspaceID string
 	db          string
-	lease       *Lease
-	cat         Catalog
-	epoch       cacheEpoch
+	// rev is the revision of the connection settings this call read.
+	rev   int64
+	lease *Lease
+	cat   Catalog
+	epoch cacheEpoch
 }
 
 // catalogFor checks that the caller may see the connection and leases its pool.
 // Reads run on that pool, never on a user's session.
 func (s *Service) catalogFor(ctx context.Context, id, workspaceID, database string) (*catalogCtx, error) {
+	// The epoch is taken before the connection is read: a Save that commits
+	// between the two invalidates, and this call's results are then not stored.
+	epoch := s.catalog.epoch(id)
 	conn, err := s.Get(ctx, id, workspaceID)
 	if err != nil {
 		return nil, err
@@ -43,7 +48,7 @@ func (s *Service) catalogFor(ctx context.Context, id, workspaceID, database stri
 		lease.Release()
 		return nil, errcode.New(errcode.FailedPrecondition, "the database driver cannot read the catalog")
 	}
-	return &catalogCtx{conn: conn, workspaceID: workspaceID, db: db, lease: lease, cat: cat, epoch: s.catalog.epoch(id)}, nil
+	return &catalogCtx{conn: conn, workspaceID: workspaceID, db: db, rev: conn.UpdatedAt.UnixNano(), lease: lease, cat: cat, epoch: epoch}, nil
 }
 
 // catalogDatabase resolves the database of a request. A PostgreSQL pool is
@@ -82,6 +87,15 @@ func checkNames(names ...string) error {
 	return nil
 }
 
+// setOnce stores v in *p unless a value is already there, and says whether it did.
+func setOnce[T any](p **T, v *T) bool {
+	if *p != nil {
+		return false
+	}
+	*p = v
+	return true
+}
+
 // catalogErr wraps a failed read with its code; the driver's errors carry no
 // secret or host.
 func catalogErr(err error, op string) error {
@@ -90,10 +104,10 @@ func catalogErr(err error, op string) error {
 
 // cachedRead returns the cached value of a key, or loads it and caches it.
 func cachedRead[T comparable](ctx context.Context, s *Service, cc *catalogCtx, k catalogKey,
-	get func(*catalogEntry) T, set func(*catalogEntry, T), load func(context.Context) (T, error),
+	get func(*catalogEntry) T, set func(*catalogEntry, T) bool, size func(T) int, load func(context.Context) (T, error),
 ) (T, error) {
 	var zero, hit T
-	s.catalog.read(k, cc.lease.gen, func(e *catalogEntry) { hit = get(e) })
+	s.catalog.read(k, cc.lease.gen, cc.rev, func(e *catalogEntry) { hit = get(e) })
 	if hit != zero {
 		return hit, nil
 	}
@@ -103,7 +117,7 @@ func cachedRead[T comparable](ctx context.Context, s *Service, cc *catalogCtx, k
 	if err != nil {
 		return zero, err
 	}
-	s.catalog.store(k, cc.lease.gen, cc.epoch, func(e *catalogEntry) { set(e, v) })
+	s.catalog.store(k, cc.lease.gen, cc.rev, cc.epoch, size(v), func(e *catalogEntry) bool { return set(e, v) })
 	return v, nil
 }
 
@@ -117,7 +131,7 @@ func (s *Service) ListSchemas(ctx context.Context, id, workspaceID, database str
 	}
 	defer cc.lease.Release()
 	return cachedRead(ctx, s, cc, cc.key(""), func(e *catalogEntry) *SchemaList { return e.schemas },
-		func(e *catalogEntry, v *SchemaList) { e.schemas = v },
+		func(e *catalogEntry, v *SchemaList) bool { return setOnce(&e.schemas, v) }, schemaListSize,
 		func(ctx context.Context) (*SchemaList, error) {
 			raw, err := cc.cat.ReadSchemas(ctx)
 			if err != nil {
@@ -142,7 +156,7 @@ func (s *Service) ListObjects(ctx context.Context, id, workspaceID, database, sc
 		return nil, err
 	}
 	return cachedRead(ctx, s, cc, cc.key(schema), func(e *catalogEntry) *ObjectList { return e.objects },
-		func(e *catalogEntry, v *ObjectList) { e.objects = v },
+		func(e *catalogEntry, v *ObjectList) bool { return setOnce(&e.objects, v) }, objectListSize,
 		func(ctx context.Context) (*ObjectList, error) {
 			raw, err := cc.cat.ReadObjects(ctx, schema)
 			if err != nil {
@@ -168,7 +182,7 @@ func (s *Service) DescribeTable(ctx context.Context, id, workspaceID, database, 
 	}
 	k := cc.key(schema)
 	var hit *TableDescription
-	s.catalog.read(k, cc.lease.gen, func(e *catalogEntry) { hit = e.tables[table] })
+	s.catalog.read(k, cc.lease.gen, cc.rev, func(e *catalogEntry) { hit = e.tables[table] })
 	if hit != nil {
 		return hit, nil
 	}
@@ -179,11 +193,17 @@ func (s *Service) DescribeTable(ctx context.Context, id, workspaceID, database, 
 		return nil, catalogErr(err, "describe table")
 	}
 	d := cleanTable(raw, &cc.conn)
-	s.catalog.store(k, cc.lease.gen, cc.epoch, func(e *catalogEntry) {
+	size := tableSize(d)
+	s.catalog.store(k, cc.lease.gen, cc.rev, cc.epoch, size, func(e *catalogEntry) bool {
+		if _, ok := e.tables[table]; ok {
+			return false
+		}
 		if len(e.tables) >= maxCachedTables {
-			e.tables = make(map[string]*TableDescription)
+			e.resetTables()
 		}
 		e.tables[table] = d
+		e.tablesSize += size
+		return true
 	})
 	return d, nil
 }
@@ -234,6 +254,8 @@ func (s *Service) RefreshSchema(ctx context.Context, id, workspaceID, database, 
 // InvalidateCatalog drops everything cached for a connection. The query flow
 // calls it after any DDL statement finishes (database.mdx §8), and a DDL
 // statement may touch any schema through a foreign key.
+//
+// TODO(FUG-289): D1b calls InvalidateCatalog after DDL.
 func (s *Service) InvalidateCatalog(id string) {
 	s.catalog.invalidate(id, "", "", true)
 }

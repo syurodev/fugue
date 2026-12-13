@@ -126,7 +126,7 @@ func (l *catalogLive) assertPartialDescribe(id string) {
 }
 
 const (
-	hostileTable  = "we\"ird'; DROP TABLE t;--\n\u202eevil"
+	hostileTable  = "we\"i`rd'; DROP TABLE t;--\n\u202eevil"
 	hostileColumn = "c`ol\"\n\u202d;x"
 )
 

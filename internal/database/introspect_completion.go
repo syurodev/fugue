@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"slices"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -34,11 +35,15 @@ func (s *Service) CompletionSnapshot(ctx context.Context, id, workspaceID, datab
 	sizes := completionBudget{}
 	for _, schema := range chosen {
 		set, err := cachedRead(ctx, s, cc, cc.key(schema), func(e *catalogEntry) *columnSet { return e.columns },
-			func(e *catalogEntry, v *columnSet) { e.columns = v },
+			func(e *catalogEntry, v *columnSet) bool { return setOnce(&e.columns, v) }, columnSetSize,
 			func(ctx context.Context) (*columnSet, error) {
 				refs, w, err := cc.cat.ReadColumns(ctx, schema)
 				if err != nil {
 					return nil, catalogErr(err, "read completion columns")
+				}
+				// Cleaned before it is cached: the cache holds only capped text.
+				for i := range refs {
+					refs[i].Type = catalogText(refs[i].Type, MaxCatalogCommentBytes)
 				}
 				return &columnSet{refs: refs, warnings: cleanWarnings(w)}, nil
 			})
@@ -80,7 +85,8 @@ func (s *Service) completionSchemas(ctx context.Context, cc *catalogCtx, databas
 			out = append(out, list.Schemas[i].Name.Name)
 		}
 	}
-	return out, list.Warnings, nil
+	// The list is shared with the cache: its warnings are copied before the caller appends.
+	return out, slices.Clone(list.Warnings), nil
 }
 
 // completionBudget counts the columns and bytes a snapshot holds.

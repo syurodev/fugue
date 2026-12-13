@@ -9,42 +9,70 @@ import (
 
 // ReadDDL reconstructs the DDL of a table, view or materialized view. Fugue
 // builds the text itself; every identifier it writes is quoted (database.mdx §8).
+//
+// Partial SQL is never returned: a part cut at a cap could end inside a string
+// literal and let the next part run as SQL. If any part is cut, any section was
+// unreadable, or the object kind has clauses Fugue does not write (partitioned
+// and foreign tables), the result has no text and says why.
 func (h *pgHandle) ReadDDL(ctx context.Context, schema, table string) (*DDL, error) {
 	t, err := h.lookup(ctx, schema, table)
 	if err != nil {
 		return nil, err
 	}
-	if !t.usable {
+	switch {
+	case !t.usable:
 		return &DDL{Warnings: []Warning{{Code: WarnPermissionDenied, Schema: schema, Object: table}}}, nil
+	case t.relkind == "p" || t.relkind == "f":
+		return &DDL{Warnings: []Warning{{Code: WarnDDLUnsupported, Schema: schema, Object: table}}}, nil
 	}
-	d, readErr := h.ReadTable(ctx, schema, table)
-	if readErr != nil {
-		return nil, readErr
+	t.textCap, t.budget = MaxDDLBytes+1, &textBudget{left: MaxDDLBytes}
+	d, err := h.readTable(ctx, t, schema, table)
+	if err != nil {
+		return nil, err
 	}
 	out := &DDL{Warnings: d.Warnings}
-	var viewDef string
+	viewDef, checks, err := h.readDDLParts(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if t.budget.over {
+		out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: schema, Object: table})
+	}
+	if len(out.Warnings) == 0 {
+		out.Text = buildPGDDL(d, checks, viewDef)
+	}
+	return out, nil
+}
+
+// readDDLParts reads the view body and the check constraints, spending the
+// budget on them.
+func (h *pgHandle) readDDLParts(ctx context.Context, t *pgTarget) (viewDef string, checks []pgCheck, err error) {
 	if t.kind == KindView || t.kind == KindMaterializedView {
-		if _, viewErr := h.pgRows(ctx, pgViewDefSQL, []any{t.oid, MaxDDLBytes}, func(r pgx.Rows) error { return wrapScan(r.Scan(&viewDef)) }); viewErr != nil {
-			return nil, viewErr
+		_, err = h.pgRows(ctx, pgViewDefSQL, []any{t.oid, t.textCap}, func(r pgx.Rows) error {
+			if scanErr := r.Scan(&viewDef); scanErr != nil {
+				return wrapScan(scanErr)
+			}
+			if !t.budget.spend(len(viewDef)) {
+				return errStopRead
+			}
+			return nil
+		})
+		if err != nil {
+			return "", nil, err
 		}
 	}
-	var checks []pgCheck
-	denied, err := h.pgRows(ctx, pgChecksSQL, []any{t.oid, MaxTableIndexes + 1, MaxCatalogCommentBytes}, func(r pgx.Rows) error {
+	_, err = h.pgRows(ctx, pgChecksSQL, []any{t.oid, MaxTableIndexes + 1, t.textCap}, func(r pgx.Rows) error {
 		var c pgCheck
 		if scanErr := r.Scan(&c.name, &c.def); scanErr != nil {
 			return wrapScan(scanErr)
 		}
 		checks = append(checks, c)
+		if !t.budget.spend(len(c.name) + len(c.def)) {
+			return errStopRead
+		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if denied {
-		out.Warnings = append(out.Warnings, Warning{Code: WarnPermissionDenied, Schema: schema, Object: table})
-	}
-	out.Text = buildPGDDL(d, checks, viewDef)
-	return out, nil
+	return viewDef, checks, err
 }
 
 type pgCheck struct{ name, def string }

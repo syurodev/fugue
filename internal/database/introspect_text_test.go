@@ -127,7 +127,7 @@ func TestGlobMatchAndSchemaFilter(t *testing.T) {
 
 func TestColumnSensitivePatterns(t *testing.T) {
 	t.Parallel()
-	patterns := []string{"pub.users.password", "*.*.token", "billing.*"}
+	patterns := []string{"pub.users.password", "*.*.token", "billing.*.*", "two.segments"}
 	for _, c := range []struct {
 		schema, table, column string
 		want                  bool
@@ -136,9 +136,11 @@ func TestColumnSensitivePatterns(t *testing.T) {
 		{pubSchema, "users", "name", false},
 		{"x", "y", "token", true},
 		{"billing", "invoices", "amount", true},
+		{"two", "segments", "x", false},
+		{"a.b", "c", "token", true},
 		{pubSchema, "orders", "password", false},
 	} {
-		if got := columnSensitive(patterns, c.schema, c.table, c.column); got != c.want {
+		if got := columnSensitive(patterns, false, c.schema, c.table, c.column); got != c.want {
 			t.Errorf("columnSensitive(%v) = %t", c, got)
 		}
 	}

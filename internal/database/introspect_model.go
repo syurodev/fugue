@@ -29,6 +29,10 @@ const (
 	MaxCompletionBytes   = 2 << 20
 	// maxCatalogCacheEntries bounds the cache of catalog reads.
 	maxCatalogCacheEntries = 512
+	// maxCatalogCacheBytes is the estimated size the cache may hold; maxCachedItemBytes
+	// is the most one cached value may take, and a larger one is not cached.
+	maxCatalogCacheBytes = 64 << 20
+	maxCachedItemBytes   = 8 << 20
 	// maxCachedTables bounds the described tables kept per schema entry.
 	maxCachedTables = 1024
 )
@@ -46,7 +50,8 @@ type Ident struct {
 // Warning says what a partial result lacks. The text is Fugue's own: nothing a
 // server said is in it.
 type Warning struct {
-	// Code is permission_denied, not_visible, truncated or skipped_name.
+	// Code is permission_denied, not_visible, truncated, skipped_name or
+	// ddl_unsupported.
 	Code string
 	// Schema and Object say where; Object is empty for a whole schema.
 	Schema string
@@ -59,6 +64,9 @@ const (
 	WarnNotVisible       = "not_visible"
 	WarnTruncated        = "truncated"
 	WarnSkippedName      = "skipped_name"
+	// WarnDDLUnsupported means the DDL has clauses Fugue does not write, so no
+	// text is returned rather than SQL that would differ from the object.
+	WarnDDLUnsupported = "ddl_unsupported"
 )
 
 // SchemaInfo is one schema of the database.
@@ -246,4 +254,20 @@ type Catalog interface {
 	ReadDDL(ctx context.Context, schema, table string) (*DDL, error)
 	// ReadColumns lists the columns of every table and view of a schema.
 	ReadColumns(ctx context.Context, schema string) ([]ColumnRef, []Warning, error)
+}
+
+// textBudget is the bytes a DDL may still take; spend reports false, and keeps
+// over set, once one more part does not fit.
+type textBudget struct {
+	left int
+	over bool
+}
+
+func (b *textBudget) spend(n int) bool {
+	if n > b.left {
+		b.over = true
+		return false
+	}
+	b.left -= n
+	return true
 }

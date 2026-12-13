@@ -36,7 +36,7 @@ const (
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`
 
-	pgColumnsSQL = `SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull,
+	pgColumnsSQL = `SELECT a.attname::text, left(format_type(a.atttypid, a.atttypmod), $3::int), NOT a.attnotnull,
 		left(COALESCE(pg_get_expr(d.adbin, d.adrelid), ''), $3::int), d.adbin IS NOT NULL,
 		left(COALESCE(col_description(a.attrelid, a.attnum), ''), $4::int), a.attnum::int,
 		a.attidentity::text, a.attgenerated::text
@@ -62,7 +62,7 @@ const (
 
 	pgViewDefSQL = `SELECT left(pg_get_viewdef($1::bigint::oid, true), $2::int)`
 
-	pgColumnRefsSQL = `SELECT c.relname::text, c.relkind::text, a.attname::text, format_type(a.atttypid, a.atttypmod)
+	pgColumnRefsSQL = `SELECT c.relname::text, c.relkind::text, a.attname::text, left(format_type(a.atttypid, a.atttypmod), $3::int)
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid
 		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND a.attnum > 0 AND NOT a.attisdropped
 		ORDER BY c.relname, a.attnum LIMIT $2`
@@ -104,6 +104,9 @@ func (h *pgHandle) pgRows(ctx context.Context, query string, args []any, scan fu
 		}
 	}
 	if err == nil {
+		return false, nil
+	}
+	if errors.Is(err, errStopRead) {
 		return false, nil
 	}
 	var pgErr *pgconn.PgError
@@ -212,7 +215,7 @@ func (h *pgHandle) ReadColumns(ctx context.Context, schema string) ([]ColumnRef,
 	case !usable:
 		return nil, []Warning{{Code: WarnPermissionDenied, Schema: schema}}, nil
 	}
-	denied, err := h.pgRows(ctx, pgColumnRefsSQL, []any{schema, MaxCompletionColumns + 1}, func(r pgx.Rows) error {
+	denied, err := h.pgRows(ctx, pgColumnRefsSQL, []any{schema, MaxCompletionColumns + 1, MaxCatalogCommentBytes + 1}, func(r pgx.Rows) error {
 		var c ColumnRef
 		var kind string
 		if scanErr := r.Scan(&c.Table, &kind, &c.Column, &c.Type); scanErr != nil {
@@ -233,23 +236,32 @@ func (h *pgHandle) ReadColumns(ctx context.Context, schema string) ([]ColumnRef,
 
 // pgTarget is what a table lookup resolves.
 type pgTarget struct {
-	oid    int64
-	kind   ObjectKind
-	rows   int64
-	cmt    string
-	usable bool
+	oid     int64
+	kind    ObjectKind
+	relkind string
+	rows    int64
+	cmt     string
+	usable  bool
+	// textCap is the most characters read of a default, comment, type or
+	// definition. The query reads one more than the caller keeps, so a longer
+	// text is seen as cut. budget, when set, is the DDL's byte budget.
+	textCap int
+	budget  *textBudget
 }
+
+// errStopRead ends a catalog read early without failing it: the DDL budget ran
+// out and the result is already known to be unusable.
+var errStopRead = errors.New("stop reading rows")
 
 func (h *pgHandle) lookup(ctx context.Context, schema, table string) (*pgTarget, error) {
 	var t *pgTarget
-	_, err := h.pgRows(ctx, pgTableSQL, []any{schema, table, MaxCatalogCommentBytes}, func(r pgx.Rows) error {
-		var kind string
+	_, err := h.pgRows(ctx, pgTableSQL, []any{schema, table, MaxCatalogCommentBytes + 1}, func(r pgx.Rows) error {
 		var tuples float64
-		t = &pgTarget{}
-		if scanErr := r.Scan(&t.oid, &kind, &tuples, &t.cmt, &t.usable); scanErr != nil {
+		t = &pgTarget{textCap: MaxCatalogCommentBytes + 1}
+		if scanErr := r.Scan(&t.oid, &t.relkind, &tuples, &t.cmt, &t.usable); scanErr != nil {
 			return wrapScan(scanErr)
 		}
-		t.kind = pgRelKind(kind)
+		t.kind = pgRelKind(t.relkind)
 		t.rows = -1
 		if tuples >= 0 && tuples < math.MaxInt64 {
 			t.rows = int64(tuples)
@@ -293,6 +305,11 @@ func (h *pgHandle) ReadTable(ctx context.Context, schema, table string) (*TableD
 	if err != nil {
 		return nil, err
 	}
+	return h.readTable(ctx, t, schema, table)
+}
+
+// readTable describes an object that lookup already found.
+func (h *pgHandle) readTable(ctx context.Context, t *pgTarget, schema, table string) (*TableDescription, error) {
 	d := &TableDescription{
 		Schema: Ident{Name: schema}, Name: Ident{Name: table}, Kind: t.kind, Comment: t.cmt, EstimatedRows: t.rows,
 	}
@@ -314,7 +331,7 @@ func (h *pgHandle) ReadTable(ctx context.Context, schema, table string) (*TableD
 }
 
 func (h *pgHandle) readColumns(ctx context.Context, t *pgTarget, d *TableDescription) (bool, error) {
-	return h.pgRows(ctx, pgColumnsSQL, []any{t.oid, MaxTableColumns + 1, MaxCatalogCommentBytes, MaxCatalogCommentBytes}, func(r pgx.Rows) error {
+	return h.pgRows(ctx, pgColumnsSQL, []any{t.oid, MaxTableColumns + 1, t.textCap, t.textCap}, func(r pgx.Rows) error {
 		var c Column
 		var identity, generated string
 		if scanErr := r.Scan(&c.Name.Name, &c.Type, &c.Nullable, &c.Default, &c.HasDefault, &c.Comment, &c.Ordinal, &identity, &generated); scanErr != nil {
@@ -329,6 +346,9 @@ func (h *pgHandle) readColumns(ctx context.Context, t *pgTarget, d *TableDescrip
 			c.Generated = "identity_default"
 		}
 		d.Columns = append(d.Columns, c)
+		if t.budget != nil && !t.budget.spend(len(c.Name.Name)+len(c.Type)+len(c.Default)) {
+			return errStopRead
+		}
 		return nil
 	})
 }
@@ -351,12 +371,15 @@ func (h *pgHandle) readKeys(ctx context.Context, t *pgTarget, d *TableDescriptio
 }
 
 func (h *pgHandle) readIndexes(ctx context.Context, t *pgTarget, d *TableDescription) (bool, error) {
-	return h.pgRows(ctx, pgIndexesSQL, []any{t.oid, MaxKeyColumns, MaxTableIndexes + 1, MaxCatalogCommentBytes}, func(r pgx.Rows) error {
+	return h.pgRows(ctx, pgIndexesSQL, []any{t.oid, MaxKeyColumns, MaxTableIndexes + 1, t.textCap}, func(r pgx.Rows) error {
 		var ix Index
 		if scanErr := r.Scan(&ix.Name, &ix.Unique, &ix.Primary, &ix.Method, &ix.Definition, &ix.Columns, &ix.Constraint); scanErr != nil {
 			return wrapScan(scanErr)
 		}
 		d.Indexes = append(d.Indexes, ix)
+		if t.budget != nil && !t.budget.spend(len(ix.Definition)) {
+			return errStopRead
+		}
 		return nil
 	})
 }

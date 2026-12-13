@@ -14,25 +14,29 @@ import (
 // a control character, a bidi or other format character, a line or paragraph
 // separator, or the replacement character a bad byte becomes.
 func hidden(r rune) bool {
-	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ' || r == utf8.RuneError
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' || r == utf8.RuneError
 }
 
 // displayName turns a name into text that is safe to show: every hidden
-// character becomes a visible \u{XXXX} escape, then the result is cut at the
-// name limit.
+// character becomes a visible \u{XXXX} escape and a backslash is doubled, so
+// the escapes cannot be forged by a name that spells one. The result is cut at
+// the name limit on whole characters and whole escapes.
 func displayName(name string) string {
 	var b strings.Builder
 	for _, r := range name {
-		if hidden(r) {
-			fmt.Fprintf(&b, "\\u{%04X}", r)
-			continue
+		piece := string(r)
+		switch {
+		case r == '\\':
+			piece = `\\`
+		case hidden(r):
+			piece = fmt.Sprintf("\\u{%04X}", r)
 		}
-		b.WriteRune(r)
-		if b.Len() > MaxCatalogNameBytes {
+		if b.Len()+len(piece) > MaxCatalogNameBytes {
 			break
 		}
+		b.WriteString(piece)
 	}
-	return cutBytes(b.String(), MaxCatalogNameBytes)
+	return b.String()
 }
 
 // catalogIdent cleans a name a server sent. ok is false when the name cannot be
@@ -137,18 +141,26 @@ func schemaAllowed(filter []string, database, schema string) bool {
 }
 
 // columnSensitive reports whether one of the connection's sensitive column
-// patterns, written schema.table.column with '*' wildcards, matches.
-func columnSensitive(patterns []string, schema, table, column string) bool {
-	if len(patterns) == 0 {
-		return false
-	}
-	full := schema + "." + table + "." + column
+// patterns matches. A pattern is three dot-separated segments, schema.table.column,
+// and each segment is matched against its own name, with '*' for any run of
+// characters; a pattern of any other shape matches nothing. Segments are matched
+// separately so "a*.t.c" cannot match across a dot in a name. MySQL folds case
+// (its table and column names are case-insensitive); PostgreSQL does not.
+func columnSensitive(patterns []string, fold bool, schema, table, column string) bool {
 	for _, p := range patterns {
-		if globMatch(p, full) {
+		seg := strings.Split(p, ".")
+		if len(seg) == 3 && segmentMatch(seg[0], schema, fold) && segmentMatch(seg[1], table, fold) && segmentMatch(seg[2], column, fold) {
 			return true
 		}
 	}
 	return false
+}
+
+func segmentMatch(pattern, name string, fold bool) bool {
+	if fold {
+		pattern, name = strings.ToLower(pattern), strings.ToLower(name)
+	}
+	return globMatch(pattern, name)
 }
 
 // limitTable cuts a description to the caps and says so. The drivers read one
@@ -207,4 +219,13 @@ func rowFailure(err error, classify func(error) *ConnectError) error {
 		return errcode.Wrap(errcode.Internal, "read catalog rows", se)
 	}
 	return classify(err)
+}
+
+// limitText is catalogText at the comment cap that also reports, through cut, a
+// text longer than the cap.
+func limitText(s string, cut *bool) string {
+	if len(s) > MaxCatalogCommentBytes {
+		*cut = true
+	}
+	return catalogText(s, MaxCatalogCommentBytes)
 }

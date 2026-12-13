@@ -35,16 +35,16 @@ const (
 	myRoutinesSQL = `SELECT routine_name, routine_type FROM information_schema.routines WHERE routine_schema = ?
 		ORDER BY routine_name, specific_name LIMIT ?`
 
-	myTableSQL = `SELECT table_type, table_rows, table_comment FROM information_schema.tables
+	myTableSQL = `SELECT table_type, table_rows, LEFT(table_comment, ?) FROM information_schema.tables
 		WHERE table_schema = ? AND table_name = ?`
 
-	myColumnsSQL = `SELECT column_name, column_type, is_nullable, column_default, column_comment, ordinal_position, extra, generation_expression
+	myColumnsSQL = `SELECT column_name, LEFT(column_type, ?), is_nullable, LEFT(column_default, ?), LEFT(column_comment, ?), ordinal_position, extra, LEFT(generation_expression, ?)
 		FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position LIMIT ?`
 
 	myIndexesSQL = `SELECT index_name, non_unique, column_name, index_type FROM information_schema.statistics
 		WHERE table_schema = ? AND table_name = ? ORDER BY index_name, seq_in_index LIMIT ?`
 
-	myColumnRefsSQL = `SELECT c.table_name, t.table_type, c.column_name, c.column_type FROM information_schema.columns c
+	myColumnRefsSQL = `SELECT c.table_name, t.table_type, c.column_name, LEFT(c.column_type, ?) FROM information_schema.columns c
 		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
 		WHERE c.table_schema = ? ORDER BY c.table_name, c.ordinal_position LIMIT ?`
 )
@@ -179,7 +179,7 @@ func (h *myHandle) ReadColumns(ctx context.Context, schema string) ([]ColumnRef,
 	}
 	var out []ColumnRef
 	var warns []Warning
-	denied, err := h.myRows(ctx, myColumnRefsSQL, []any{schema, MaxCompletionColumns + 1}, func(r *sql.Rows) error {
+	denied, err := h.myRows(ctx, myColumnRefsSQL, []any{MaxCatalogCommentBytes + 1, schema, MaxCompletionColumns + 1}, func(r *sql.Rows) error {
 		var c ColumnRef
 		var typ string
 		if scanErr := r.Scan(&c.Table, &typ, &c.Column, &c.Type); scanErr != nil {
@@ -207,7 +207,7 @@ type myTarget struct {
 
 func (h *myHandle) lookup(ctx context.Context, schema, table string) (*myTarget, error) {
 	var t *myTarget
-	_, err := h.myRows(ctx, myTableSQL, []any{schema, table}, func(r *sql.Rows) error {
+	_, err := h.myRows(ctx, myTableSQL, []any{MaxCatalogCommentBytes + 1, schema, table}, func(r *sql.Rows) error {
 		var typ string
 		var rows sql.NullInt64
 		t = &myTarget{rows: -1}
@@ -240,7 +240,7 @@ func (h *myHandle) ReadTable(ctx context.Context, schema, table string) (*TableD
 	}
 	d := &TableDescription{
 		Schema: Ident{Name: schema}, Name: Ident{Name: table}, Kind: t.kind,
-		Comment: cutBytes(t.cmt, MaxCatalogCommentBytes), EstimatedRows: t.rows,
+		Comment: t.cmt, EstimatedRows: t.rows,
 	}
 	for _, step := range []func(context.Context, string, string, *TableDescription) (bool, error){h.readColumns, h.readIndexes, h.readOutgoing, h.readIncoming} {
 		denied, err := step(ctx, schema, table, d)
@@ -256,7 +256,9 @@ func (h *myHandle) ReadTable(ctx context.Context, schema, table string) (*TableD
 }
 
 func (h *myHandle) readColumns(ctx context.Context, schema, table string, d *TableDescription) (bool, error) {
-	return h.myRows(ctx, myColumnsSQL, []any{schema, table, MaxTableColumns + 1}, func(r *sql.Rows) error {
+	// One character more than is kept, so a longer text is seen as cut.
+	const cap1 = MaxCatalogCommentBytes + 1
+	return h.myRows(ctx, myColumnsSQL, []any{cap1, cap1, cap1, cap1, schema, table, MaxTableColumns + 1}, func(r *sql.Rows) error {
 		var c Column
 		var nullable string
 		var def, genExpr sql.NullString
@@ -265,13 +267,13 @@ func (h *myHandle) readColumns(ctx context.Context, schema, table string, d *Tab
 			return wrapScan(scanErr)
 		}
 		c.Nullable = nullable == "YES"
-		c.Default, c.HasDefault = cutBytes(def.String, MaxCatalogCommentBytes), def.Valid
+		c.Default, c.HasDefault = def.String, def.Valid
 		if c.Nullable && def.String == "NULL" {
 			// MariaDB spells a missing default of a nullable column as the bare word.
 			c.Default, c.HasDefault = "", false
 		}
 		if genExpr.Valid && genExpr.String != "" {
-			c.Generated, c.Default, c.HasDefault = generatedStored, cutBytes(genExpr.String, MaxCatalogCommentBytes), false
+			c.Generated, c.Default, c.HasDefault = generatedStored, genExpr.String, false
 		}
 		d.Columns = append(d.Columns, c)
 		return nil

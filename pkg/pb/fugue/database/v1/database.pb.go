@@ -1980,7 +1980,9 @@ func (x *DbIdent) GetDisplay() string {
 // codes and names the server listed; it never carries server text.
 type DbCatalogWarning struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// code is permission_denied, not_visible, truncated or skipped_name.
+	// code is permission_denied, not_visible, truncated, skipped_name or
+	// ddl_unsupported. schema and object are display forms (hidden characters
+	// escaped), not exact names.
 	Code          string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	Schema        string `protobuf:"bytes,2,opt,name=schema,proto3" json:"schema,omitempty"`
 	Object        string `protobuf:"bytes,3,opt,name=object,proto3" json:"object,omitempty"`

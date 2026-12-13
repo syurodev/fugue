@@ -17,6 +17,9 @@ import (
 // (DB-E11). Every object a test makes carries a name unique to the run, so the
 // tests that share a server never meet, and is dropped when the test ends.
 
+// netTCP is the network of every test connection.
+const netTCP = "tcp"
+
 // liveAdmin runs setup statements on the server as the CI user.
 type liveAdmin struct {
 	t    *testing.T
@@ -93,7 +96,7 @@ func newMyAdmin(t *testing.T, srv liveServer) *liveAdmin {
 	t.Helper()
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd, cfg.DBName = itUser, itPhrase, itDatabase
-	cfg.Net, cfg.Addr = "tcp", fmt.Sprintf("%s:%d", srv.host, srv.port)
+	cfg.Net, cfg.Addr = netTCP, fmt.Sprintf("%s:%d", srv.host, srv.port)
 	cfg.TLSConfig = "skip-verify"
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {

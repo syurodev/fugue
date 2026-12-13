@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -25,6 +26,8 @@ type fakeCatalog struct {
 	table   func(schema, table string) (*TableDescription, error)
 	ddl     func(schema, table string) *DDL
 	columns func(schema string) []ColumnRef
+	// colWarnings are returned with every column read.
+	colWarnings []Warning
 	// gate, when set, holds every ReadObjects after it signalled reading.
 	gate    chan struct{}
 	reading chan struct{}
@@ -120,7 +123,7 @@ func (h *catalogHandle) ReadDDL(_ context.Context, schema, table string) (*DDL, 
 
 func (h *catalogHandle) ReadColumns(_ context.Context, schema string) ([]ColumnRef, []Warning, error) {
 	h.cat.note("columns")
-	return h.cat.columns(schema), nil, nil
+	return h.cat.columns(schema), slices.Clone(h.cat.colWarnings), nil
 }
 
 // catalogFixture is a fixture whose drivers read the fake catalog.

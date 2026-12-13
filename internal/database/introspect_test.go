@@ -277,15 +277,15 @@ func TestCatalogCapsTableAndDDL(t *testing.T) {
 	}
 }
 
-// A DDL is cut at 256 KiB.
+// A DDL over 256 KiB is not returned cut: a cut could end inside a literal.
 func TestCatalogCapsDDL(t *testing.T) {
 	t.Parallel()
 	f, cat := newCatalogFixture(t)
 	id, ctx := f.saveCatalogConn(nil), t.Context()
 	cat.ddl = func(string, string) *DDL { return &DDL{Text: strings.Repeat("-", MaxDDLBytes+5)} }
 	ddl, err := f.svc.TableDdl(ctx, id, "", "", "a", "t")
-	if err != nil || len(ddl.Text) != MaxDDLBytes || !hasWarning(ddl.Warnings, WarnTruncated, "a") {
-		t.Fatalf("ddl = %d bytes, %v", len(ddl.Text), err)
+	if err != nil || ddl.Text != "" || !hasWarning(ddl.Warnings, WarnTruncated, "a") {
+		t.Fatalf("ddl = %d bytes, %v: an over-long DDL must return no text, never a cut one", len(ddl.Text), err)
 	}
 }
 
@@ -475,7 +475,7 @@ func TestCatalogCacheIsBounded(t *testing.T) {
 	t.Parallel()
 	c := newCatalogCache()
 	for i := range maxCatalogCacheEntries * 3 {
-		c.store(catalogKey{conn: "c", schema: strconv.Itoa(i)}, 1, c.epoch("c"), func(e *catalogEntry) { e.objects = &ObjectList{} })
+		c.store(catalogKey{conn: "c", schema: strconv.Itoa(i)}, 1, 0, c.epoch("c"), 1, func(e *catalogEntry) bool { e.objects = &ObjectList{}; return true })
 	}
 	if n := len(c.entries); n > maxCatalogCacheEntries {
 		t.Fatalf("%d entries", n)

@@ -271,7 +271,9 @@ message DbIdent {
 // DbCatalogWarning says what a partial result lacks. Its fields are Fugue's own
 // codes and names the server listed; it never carries server text.
 message DbCatalogWarning {
-  // code is permission_denied, not_visible, truncated or skipped_name.
+  // code is permission_denied, not_visible, truncated, skipped_name or
+  // ddl_unsupported. schema and object are display forms (hidden characters
+  // escaped), not exact names.
   string code = 1;
   string schema = 2;
   string object = 3;

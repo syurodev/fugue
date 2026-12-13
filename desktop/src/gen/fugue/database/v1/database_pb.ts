@@ -773,7 +773,9 @@ export const DbIdentSchema: GenMessage<DbIdent> = /*@__PURE__*/
  */
 export type DbCatalogWarning = Message<"fugue.database.v1.DbCatalogWarning"> & {
   /**
-   * code is permission_denied, not_visible, truncated or skipped_name.
+   * code is permission_denied, not_visible, truncated, skipped_name or
+   * ddl_unsupported. schema and object are display forms (hidden characters
+   * escaped), not exact names.
    *
    * @generated from field: string code = 1;
    */
