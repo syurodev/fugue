@@ -53,7 +53,7 @@ func (s *Service) CompletionSnapshot(ctx context.Context, id, workspaceID, datab
 		out.Warnings = append(out.Warnings, set.warnings...)
 		if !sizes.addSchema(out, schema, set.refs) {
 			out.Truncated = true
-			out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: schema})
+			out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: displayName(schema)})
 			break
 		}
 	}
@@ -68,7 +68,7 @@ func (s *Service) completionSchemas(ctx context.Context, cc *catalogCtx, databas
 		var out []string
 		for _, a := range asked {
 			if cc.requireSchema(a) != nil {
-				warns = append(warns, Warning{Code: WarnNotVisible, Schema: a})
+				warns = append(warns, Warning{Code: WarnNotVisible, Schema: displayName(a)})
 				continue
 			}
 			out = append(out, a)

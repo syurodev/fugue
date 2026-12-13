@@ -51,7 +51,7 @@ func cleanSchemas(raw *SchemaList, c *Connection, db string) *SchemaList {
 		}
 		s.Comment = catalogText(s.Comment, MaxCatalogCommentBytes)
 		if !s.Accessible {
-			out.Warnings = append(out.Warnings, Warning{Code: WarnPermissionDenied, Schema: s.Name.Name})
+			out.Warnings = append(out.Warnings, Warning{Code: WarnPermissionDenied, Schema: displayName(s.Name.Name)})
 		}
 		if len(out.Schemas) >= MaxSchemas {
 			break
@@ -67,11 +67,11 @@ func cleanObjects(raw *ObjectList, schema string) *ObjectList {
 	for i := range raw.Objects {
 		o := raw.Objects[i]
 		if !fillIdent(&o.Name) {
-			out.Warnings = append(out.Warnings, Warning{Code: WarnSkippedName, Schema: schema})
+			out.Warnings = append(out.Warnings, Warning{Code: WarnSkippedName, Schema: displayName(schema)})
 			continue
 		}
 		if len(out.Objects) >= MaxObjects {
-			out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: schema})
+			out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: displayName(schema)})
 			break
 		}
 		out.Objects = append(out.Objects, o)
@@ -103,7 +103,7 @@ func cleanTable(d *TableDescription, c *Connection) *TableDescription {
 		col := d.Columns[i]
 		raw := col.Name.Name
 		if !fillIdent(&col.Name) {
-			d.Warnings = append(d.Warnings, Warning{Code: WarnSkippedName, Schema: d.Schema.Name, Object: d.Name.Name})
+			d.Warnings = append(d.Warnings, Warning{Code: WarnSkippedName, Schema: displayName(d.Schema.Name), Object: displayName(d.Name.Name)})
 			continue
 		}
 		col.Type = limitText(col.Type, &cut)

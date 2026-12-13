@@ -159,3 +159,22 @@ func TestMySQLShowCreateQuotingHoldsOnAnANSIQuotesSession(t *testing.T) {
 		l.assertTableListed(id, itDatabase, decoy)
 	})
 }
+
+// More check constraints than the cap withhold the DDL text, with a warning.
+func TestDDLWithMoreChecksThanTheCapReturnsNoText(t *testing.T) {
+	t.Parallel()
+	livePG(t, func(l *catalogLive) {
+		schema := quotePG(l.schema("checks"))
+		l.cleanup("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+		l.admin.exec("CREATE SCHEMA " + schema)
+		cols := make([]string, 0, MaxTableIndexes+1)
+		for i := range MaxTableIndexes + 1 {
+			cols = append(cols, fmt.Sprintf("CONSTRAINT c%03d CHECK (id > %d)", i, i))
+		}
+		l.admin.exec("CREATE TABLE " + schema + ".many (id int, " + strings.Join(cols, ", ") + ")")
+		ddl, err := l.f.svc.TableDdl(t.Context(), l.save(itUser), "", "", l.schema("checks"), "many")
+		if err != nil || ddl.Text != "" || !hasWarning(ddl.Warnings, WarnTruncated, "") {
+			t.Fatalf("ddl = %d bytes, warnings %+v, %v", len(ddl.Text), ddl.Warnings, err)
+		}
+	})
+}

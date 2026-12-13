@@ -101,7 +101,18 @@ func (l *catalogLive) assertPartialPG(id string) {
 	l.assertPartialDescribe(id)
 }
 
+// assertDDLIgnoresLockedKeys checks that a key another schema holds on this
+// table is not part of its DDL: the warning about the locked schema must not
+// withhold the text.
+func (l *catalogLive) assertDDLIgnoresLockedKeys(id string) {
+	ddl, err := l.f.svc.TableDdl(l.t.Context(), id, "", "", l.schema("a"), "parent")
+	if err != nil || ddl.Text == "" || len(ddl.Warnings) != 0 {
+		l.t.Fatalf("TableDdl(a.parent) = %d bytes, warnings %+v, %v", len(ddl.Text), ddl.Warnings, err)
+	}
+}
+
 func (l *catalogLive) assertPartialDescribe(id string) {
+	l.assertDDLIgnoresLockedKeys(id)
 	t, ctx, locked := l.t, l.t.Context(), l.schema("locked")
 	d, err := l.f.svc.DescribeTable(ctx, id, "", "", l.schema("a"), "parent")
 	if err != nil {

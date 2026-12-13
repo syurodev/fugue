@@ -25,16 +25,19 @@ func (h *pgHandle) ReadDDL(ctx context.Context, schema, table string) (*DDL, err
 	case t.relkind == "p" || t.relkind == "f":
 		return &DDL{Warnings: []Warning{{Code: WarnDDLUnsupported, Schema: schema, Object: table}}}, nil
 	}
-	t.textCap, t.budget = MaxDDLBytes+1, &textBudget{left: MaxDDLBytes}
+	// The DDL has no use for the keys other tables hold on this one, so they are
+	// not read: a warning about them must not withhold it.
+	t.textCap, t.budget, t.skipIncoming = MaxDDLBytes+1, &textBudget{left: MaxDDLBytes}, true
 	d, err := h.readTable(ctx, t, schema, table)
 	if err != nil {
 		return nil, err
 	}
 	out := &DDL{Warnings: d.Warnings}
-	viewDef, checks, err := h.readDDLParts(ctx, t)
+	viewDef, checks, partWarnings, err := h.readDDLParts(ctx, t, schema, table)
 	if err != nil {
 		return nil, err
 	}
+	out.Warnings = append(out.Warnings, partWarnings...)
 	if t.budget.over {
 		out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: schema, Object: table})
 	}
@@ -45,23 +48,14 @@ func (h *pgHandle) ReadDDL(ctx context.Context, schema, table string) (*DDL, err
 }
 
 // readDDLParts reads the view body and the check constraints, spending the
-// budget on them.
-func (h *pgHandle) readDDLParts(ctx context.Context, t *pgTarget) (viewDef string, checks []pgCheck, err error) {
-	if t.kind == KindView || t.kind == KindMaterializedView {
-		_, err = h.pgRows(ctx, pgViewDefSQL, []any{t.oid, t.textCap}, func(r pgx.Rows) error {
-			if scanErr := r.Scan(&viewDef); scanErr != nil {
-				return wrapScan(scanErr)
-			}
-			if !t.budget.spend(len(viewDef)) {
-				return errStopRead
-			}
-			return nil
-		})
-		if err != nil {
-			return "", nil, err
-		}
+// budget on them. A part the role may not read, or one cut at a cap, is a
+// warning, and any warning withholds the text.
+func (h *pgHandle) readDDLParts(ctx context.Context, t *pgTarget, schema, table string) (viewDef string, checks []pgCheck, warns []Warning, err error) {
+	denied, viewDef, err := h.readViewDef(ctx, t)
+	if err != nil {
+		return "", nil, nil, err
 	}
-	_, err = h.pgRows(ctx, pgChecksSQL, []any{t.oid, MaxTableIndexes + 1, t.textCap}, func(r pgx.Rows) error {
+	checksDenied, err := h.pgRows(ctx, pgChecksSQL, []any{t.oid, MaxTableIndexes + 1, t.textCap}, func(r pgx.Rows) error {
 		var c pgCheck
 		if scanErr := r.Scan(&c.name, &c.def); scanErr != nil {
 			return wrapScan(scanErr)
@@ -72,7 +66,10 @@ func (h *pgHandle) readDDLParts(ctx context.Context, t *pgTarget) (viewDef strin
 		}
 		return nil
 	})
-	return viewDef, checks, err
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return viewDef, checks, partWarnings(denied || checksDenied, len(checks), schema, table), nil
 }
 
 type pgCheck struct{ name, def string }
@@ -148,4 +145,35 @@ func quoteList(names []Ident, quote func(string) string) string {
 		parts[i] = quote(n.Name)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// partWarnings says what the view and check reads lacked: a part the role may not
+// read, or more checks than the cap. Either withholds the DDL text.
+func partWarnings(denied bool, checks int, schema, table string) []Warning {
+	var warns []Warning
+	if denied {
+		warns = append(warns, Warning{Code: WarnPermissionDenied, Schema: schema, Object: table})
+	}
+	if checks > MaxTableIndexes {
+		warns = append(warns, Warning{Code: WarnTruncated, Schema: schema, Object: table})
+	}
+	return warns
+}
+
+// readViewDef reads the body of a view or materialized view; other kinds have
+// none.
+func (h *pgHandle) readViewDef(ctx context.Context, t *pgTarget) (denied bool, viewDef string, err error) {
+	if t.kind != KindView && t.kind != KindMaterializedView {
+		return false, "", nil
+	}
+	denied, err = h.pgRows(ctx, pgViewDefSQL, []any{t.oid, t.textCap}, func(r pgx.Rows) error {
+		if scanErr := r.Scan(&viewDef); scanErr != nil {
+			return wrapScan(scanErr)
+		}
+		if !t.budget.spend(len(viewDef)) {
+			return errStopRead
+		}
+		return nil
+	})
+	return denied, viewDef, err
 }

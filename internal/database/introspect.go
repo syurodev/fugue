@@ -35,6 +35,9 @@ func (s *Service) catalogFor(ctx context.Context, id, workspaceID, database stri
 	if err != nil {
 		return nil, err
 	}
+	if s.catalog.afterGet != nil {
+		s.catalog.afterGet()
+	}
 	db, err := catalogDatabase(&conn, database)
 	if err != nil {
 		return nil, err

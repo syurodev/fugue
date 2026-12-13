@@ -43,6 +43,9 @@ type catalogCache struct {
 	// epochs counts invalidations per connection. A read that started before an
 	// invalidation must not store its (stale) result after it.
 	epochs map[string]uint64
+	// afterGet, when set by a test, runs between the read of the connection and
+	// the lease on its pool.
+	afterGet func()
 	// global is bumped when every connection's counter is reset.
 	global uint64
 }
@@ -109,6 +112,11 @@ func (c *catalogCache) store(k catalogKey, gen uint64, rev int64, epoch cacheEpo
 	}
 	c.bytes += e.size - before
 	for c.bytes > c.maxBytes {
+		if len(c.entries) == 0 {
+			// A byte count that outlived its entries must not loop forever.
+			c.bytes = 0
+			break
+		}
 		if !c.evictOtherLocked(k) {
 			c.dropLocked(k)
 		}

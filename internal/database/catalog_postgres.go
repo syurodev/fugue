@@ -247,6 +247,8 @@ type pgTarget struct {
 	// text is seen as cut. budget, when set, is the DDL's byte budget.
 	textCap int
 	budget  *textBudget
+	// skipIncoming leaves out the foreign keys other tables hold on this one.
+	skipIncoming bool
 }
 
 // errStopRead ends a catalog read early without failing it: the DDL budget ran
@@ -317,7 +319,11 @@ func (h *pgHandle) readTable(ctx context.Context, t *pgTarget, schema, table str
 		d.Warnings = append(d.Warnings, Warning{Code: WarnPermissionDenied, Schema: schema, Object: table})
 		return d, nil
 	}
-	for _, step := range []func(context.Context, *pgTarget, *TableDescription) (bool, error){h.readColumns, h.readKeys, h.readIndexes, h.readOutgoing, h.readIncoming} {
+	steps := []func(context.Context, *pgTarget, *TableDescription) (bool, error){h.readColumns, h.readKeys, h.readIndexes, h.readOutgoing}
+	if !t.skipIncoming {
+		steps = append(steps, h.readIncoming)
+	}
+	for _, step := range steps {
 		denied, err := step(ctx, t, d)
 		if err != nil {
 			return nil, err

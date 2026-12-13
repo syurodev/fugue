@@ -289,6 +289,9 @@ func TestCatalogCapsDDL(t *testing.T) {
 	}
 }
 
+// badUTF8 is a name that is not valid UTF-8.
+const badUTF8 = "bad\xff"
+
 const evilName = "a\"b'c;d\ne\u202ef\u2066g\x01"
 
 // Names come back exactly, with a display form that shows hidden characters as
@@ -322,7 +325,7 @@ func TestCatalogHostileTextIsCleaned(t *testing.T) {
 			Columns: []Column{{Name: Ident{Name: evilName}, Type: "te\u200bxt", Comment: "c\u202ex"}},
 			ForeignKeys: []ForeignKey{{
 				Name: "fk\u202e", Schema: Ident{Name: "s"}, Table: Ident{Name: "t"}, RefSchema: Ident{Name: "r"},
-				RefTable: Ident{Name: "bad\xff"}, Columns: []Ident{{Name: evilName}}, RefColumns: []Ident{{Name: "id"}},
+				RefTable: Ident{Name: badUTF8}, Columns: []Ident{{Name: evilName}}, RefColumns: []Ident{{Name: "id"}},
 			}},
 		}, nil
 	}

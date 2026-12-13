@@ -300,3 +300,87 @@ func TestCatalogRequiresDeletedConnectionToVanish(t *testing.T) {
 	_, err := f.svc.ListSchemas(t.Context(), id, "", "")
 	wantCode(t, err, errcode.DatabaseNotFound)
 }
+
+// A Save between the read of the connection and the lease on its pool must not
+// leave the call's results in the cache: the epoch is taken before the read.
+func TestCatalogSaveBetweenGetAndAcquireStoresNothing(t *testing.T) {
+	t.Parallel()
+	f, _ := newCatalogFixture(t)
+	c := pgConn("cat")
+	saved := f.saveWithPassword(&c)
+	saved.SchemaFilter = []string{"b"}
+	f.svc.catalog.afterGet = func() {
+		f.svc.catalog.afterGet = nil
+		if _, err := f.svc.Save(t.Context(), &SaveInput{Config: saved}); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := f.svc.ListSchemas(t.Context(), saved.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.catalog.mu.Lock()
+	n := len(f.svc.catalog.entries)
+	f.svc.catalog.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d entries cached by a call that began before a save", n)
+	}
+}
+
+// Every warning the service adds names a schema or object by its display form.
+func TestServiceWarningsCarryDisplayNames(t *testing.T) {
+	t.Parallel()
+	f, cat := newCatalogFixture(t)
+	id, ctx := f.saveCatalogConn(nil), t.Context()
+	const evil = "e\u202ev"
+	const shown = `e\u{202E}v`
+	cat.schemas = func() *SchemaList {
+		return &SchemaList{Schemas: []SchemaInfo{{Name: Ident{Name: evil}}, {Name: Ident{Name: "a"}, Accessible: true}}}
+	}
+	list, err := f.svc.ListSchemas(ctx, id, "", "")
+	if err != nil || !hasWarning(list.Warnings, WarnPermissionDenied, shown) {
+		t.Fatalf("schema warnings %+v, %v", list.Warnings, err)
+	}
+	cat.objects = func(string) *ObjectList {
+		return &ObjectList{Objects: []Object{{Name: Ident{Name: badUTF8}}}}
+	}
+	objs, err := f.svc.ListObjects(ctx, id, "", "", evil)
+	if err != nil || !hasWarning(objs.Warnings, WarnSkippedName, shown) {
+		t.Fatalf("object warnings %+v, %v", objs.Warnings, err)
+	}
+	cat.table = func(string, string) (*TableDescription, error) {
+		return &TableDescription{Schema: Ident{Name: evil}, Name: Ident{Name: "t"}, Columns: []Column{{Name: Ident{Name: badUTF8}}}}, nil
+	}
+	d, err := f.svc.DescribeTable(ctx, id, "", "", evil, "t")
+	if err != nil || !hasWarning(d.Warnings, WarnSkippedName, shown) {
+		t.Fatalf("table warnings %+v, %v", d.Warnings, err)
+	}
+	filtered := f.saveCatalogConn(func(c *Connection) { c.Name, c.SchemaFilter = "filtered", []string{"a"} })
+	comp, err := f.svc.CompletionSnapshot(ctx, filtered, "", "", []string{evil})
+	if err != nil || !hasWarning(comp.Warnings, WarnNotVisible, shown) {
+		t.Fatalf("snapshot warnings %+v, %v", comp.Warnings, err)
+	}
+}
+
+func TestDDLPartWarnings(t *testing.T) {
+	t.Parallel()
+	if got := partWarnings(false, MaxTableIndexes, "s", "t"); len(got) != 0 {
+		t.Fatalf("warnings %+v for a readable part within the cap", got)
+	}
+	if got := partWarnings(true, 0, "s", "t"); !hasWarning(got, WarnPermissionDenied, "s") {
+		t.Fatalf("a denied view or check read gave %+v", got)
+	}
+	if got := partWarnings(false, MaxTableIndexes+1, "s", "t"); !hasWarning(got, WarnTruncated, "s") {
+		t.Fatalf("more checks than the cap gave %+v", got)
+	}
+}
+
+// A byte count that outlived its entries ends the eviction loop.
+func TestCatalogCacheEvictionHasASafetyExit(t *testing.T) {
+	t.Parallel()
+	c := newCatalogCache()
+	c.maxBytes, c.bytes = 10, 100
+	c.store(catalogKey{conn: "c"}, 1, 0, c.epoch("c"), 5, func(e *catalogEntry) bool { e.objects = &ObjectList{}; return true })
+	if c.bytes != 0 || len(c.entries) != 0 {
+		t.Fatalf("%d bytes in %d entries", c.bytes, len(c.entries))
+	}
+}
