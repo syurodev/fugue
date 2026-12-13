@@ -54,11 +54,11 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const [tab, setTab] = useState<"write" | "preview">("write");
   return (
     <ShadcnTabs value={tab} onValueChange={(next) => (next === "write" || next === "preview") && setTab(next)} className="gap-sm">
-      <ShadcnTabsList variant="line" className="h-7 gap-md p-0">
-        <ShadcnTabsTrigger value="write" className="flex-none px-0 text-small">
+      <ShadcnTabsList>
+        <ShadcnTabsTrigger value="write" className="flex-none px-3 text-small">
           Write
         </ShadcnTabsTrigger>
-        <ShadcnTabsTrigger value="preview" className="flex-none px-0 text-small">
+        <ShadcnTabsTrigger value="preview" className="flex-none px-3 text-small">
           Preview
         </ShadcnTabsTrigger>
       </ShadcnTabsList>

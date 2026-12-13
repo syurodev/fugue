@@ -414,7 +414,7 @@ export function KitShowcase() {
             <div className="grid grid-cols-1 gap-xl lg:grid-cols-2">
               <div className="flex flex-col gap-lg">
                 <ShadcnTabs value={docTab} onValueChange={(next) => typeof next === "string" && setDocTab(next)} className="gap-0">
-                  <ShadcnTabsList variant="line">
+                  <ShadcnTabsList>
                     <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
                     <ShadcnTabsTrigger value="tokens">
                       Tokens

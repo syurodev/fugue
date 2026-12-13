@@ -100,7 +100,8 @@ for (const mode of ["light", "dark"] as const) {
     expect(bar.gutter).toBe(0);
     await expect(strip(page)).toHaveCSS("overflow-y", "hidden");
     expect(bar.scrollHeight).toBeLessThanOrEqual(bar.clientHeight);
-    expect(bar.height).toBe(36);
+    // The strip is the default shadcn tabs list (32 px), centred in the 36 px row (FUG-312).
+    expect(bar.height).toBe(32);
 
     // The row is still 36 px and the editor area did not move or change size.
     const crowded = await geometry(page);
@@ -251,7 +252,7 @@ for (const mode of ["light", "dark"] as const) {
     await expect(strip(page)).toHaveCSS("overflow-y", "hidden");
     expect(m.gutterX).toBe(0);
     expect(m.gutterY).toBe(0);
-    expect(m.height).toBe(36);
+    expect(m.height).toBe(32);
     expect(m.scrollHeight).toBeLessThanOrEqual(m.clientHeight);
     // Nothing to scroll: the tab sits inside the strip, whole.
     expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth);

@@ -206,12 +206,14 @@ function DetailBody({
         onValueChange={(value) => typeof value === "string" && isDetailTab(value) && onTab(value)}
         className="flex min-h-0 flex-1 flex-col gap-0"
       >
-        <ShadcnTabsList variant="line" className="px-md">
-          <ShadcnTabsTrigger value="overview">{TAB_LABELS.overview}</ShadcnTabsTrigger>
-          <ShadcnTabsTrigger value="checklist">{TAB_LABELS.checklist}</ShadcnTabsTrigger>
-          <ShadcnTabsTrigger value="note">{TAB_LABELS.note}</ShadcnTabsTrigger>
-          <ShadcnTabsTrigger value="activity">{TAB_LABELS.activity}</ShadcnTabsTrigger>
-        </ShadcnTabsList>
+        <div className="shrink-0 px-sm">
+          <ShadcnTabsList>
+            <ShadcnTabsTrigger value="overview">{TAB_LABELS.overview}</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="checklist">{TAB_LABELS.checklist}</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="note">{TAB_LABELS.note}</ShadcnTabsTrigger>
+            <ShadcnTabsTrigger value="activity">{TAB_LABELS.activity}</ShadcnTabsTrigger>
+          </ShadcnTabsList>
+        </div>
         <ShadcnTabsContent value="overview" className="min-h-0 flex-1 overflow-hidden pt-lg">
           <OverviewTab item={item} running={running} />
         </ShadcnTabsContent>

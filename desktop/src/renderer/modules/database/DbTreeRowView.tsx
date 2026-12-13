@@ -68,7 +68,7 @@ const ROW_CLASS =
 const ICON = "size-[var(--icon-sm)] shrink-0 text-icon-muted";
 const indent = (depth: number) => ({ paddingInlineStart: `${depth * INDENT_PX + 6}px` });
 
-const KIND_ICON: Readonly<Record<DbObjectKindVM, typeof Table2>> = {
+export const KIND_ICON: Readonly<Record<DbObjectKindVM, typeof Table2>> = {
   table: Table2,
   view: Eye,
   materialized_view: Layers,

@@ -45,6 +45,7 @@ export { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 export { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from "./context-menu";
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";
+export { type DocumentTab, DocumentTabs, type DocumentTabsProps } from "./DocumentTabs";
 export { parseUnifiedDiff } from "./diffParse";
 export { FilePathField, type FilePathFieldProps } from "./FilePathField";
 export { FileTypeIcon, type FileTypeIconProps, type FileTypeIconSize, resolveFileIcon, resolveFileIconName } from "./FileTypeIcon";

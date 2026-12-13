@@ -18,6 +18,8 @@ export interface TableTab {
   readonly tableDisplay: string;
   /** Set on a tab opened by a foreign key: the first read asks the host to build the condition from the key. */
   readonly fkJump: FkJumpRequest | null;
+  /** What the tree shows the object as (table, view, materialized view); a table when the opener did not know. */
+  readonly kind?: "table" | "view" | "materialized_view";
 }
 
 export interface TabsState {
