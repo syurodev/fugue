@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:platform": "vitest run .platform.test.ts",
     "test:e2e": "electron-vite build && playwright test",
+    "audit": "bun scripts/audit.ts",
     "check": "bun run typecheck && bun run lint && bun run test"
   },
   "trustedDependencies": [
