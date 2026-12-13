@@ -36,7 +36,8 @@ type mysqlDriver struct{}
 // it is also the driver's default, so a change of the default cannot weaken it:
 // no LOCAL INFILE (and no handler is ever registered), no cleartext or old
 // password authentication, one statement per call, server-side placeholders.
-func mysqlConfig(spec *Spec) *mysql.Config {
+// tap, when set, is given the limiter of every connection the driver dials.
+func mysqlConfig(spec *Spec, tap func(*limitedConn)) *mysql.Config {
 	registerAuthGuards()
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd, cfg.DBName = spec.User, string(spec.Password), spec.Database
@@ -51,7 +52,11 @@ func mysqlConfig(spec *Spec) *mysql.Config {
 		if err != nil {
 			return nil, err
 		}
-		return newLimitedConn(conn, spec.TLS != nil), nil
+		wrapped, lc := wrapLimited(conn, spec.TLS != nil)
+		if tap != nil {
+			tap(lc)
+		}
+		return wrapped, nil
 	}
 	cfg.TLS = spec.TLS
 	cfg.Timeout = myConnectBudget
@@ -71,7 +76,7 @@ func mysqlConfig(spec *Spec) *mysql.Config {
 }
 
 func (mysqlDriver) Open(ctx context.Context, spec *Spec) (Handle, error) {
-	connector, err := mysql.NewConnector(mysqlConfig(spec))
+	connector, err := mysql.NewConnector(mysqlConfig(spec, nil))
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "build mysql configuration", err)
 	}

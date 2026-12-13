@@ -234,9 +234,10 @@ func (r *runner) finish(ctx context.Context, st *classify.Statement, res *Result
 		rows = res.RowsAffected
 	}
 	r.s.record(ctx, r.c, st.Text, started, res.Duration, rows, res.Err, r.source)
-	if st.Kind == classify.DDL {
+	if st.Kind == classify.DDL || st.Kind == classify.Unknown {
 		// A failed DDL can still change the catalog (MySQL), so success does not
-		// matter.
+		// matter. An unknown statement (DO, CALL, EXECUTE, or one whose quoting
+		// is ambiguous) may hold DDL the classifier cannot see.
 		r.s.onDDLFinished(r.c.ID)
 	}
 }

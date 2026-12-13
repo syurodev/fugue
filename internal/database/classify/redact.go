@@ -2,6 +2,7 @@ package classify
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -74,7 +75,7 @@ func secretSpans(sql string, toks []token, isSecret func(string) bool) [][2]int 
 			markAfterKeyword(toks, i, t.text, sql, hide)
 		case t.kind == tokOther:
 			// A quoted identifier is compared after unquoting: "password" 'x'.
-			if name, ok := unquoteIdent(sql[t.from:t.to]); ok {
+			if name, ok := quotedName(toks, i, sql); ok {
 				markAfterKeyword(toks, i, name, sql, hide)
 			}
 		}
@@ -96,6 +97,55 @@ func unquoteIdent(text string) (string, bool) {
 	}
 	q := string(text[0])
 	return strings.ToUpper(strings.ReplaceAll(text[1:len(text)-1], q+q, q)), true
+}
+
+// quotedName is the upper-cased name of the quoted identifier at toks[i]. A
+// PostgreSQL U&"..." identifier also has its \XXXX and \+XXXXXX escapes decoded.
+func quotedName(toks []token, i int, sql string) (string, bool) {
+	text := sql[toks[i].from:toks[i].to]
+	if i > 1 && toks[i-1].to == toks[i].from && sql[toks[i-1].from:toks[i-1].to] == "&" &&
+		toks[i-2].kind == tokWord && toks[i-2].text == "U" && toks[i-2].to == toks[i-1].from && len(text) >= 2 && text[0] == '"' {
+		text = unescapeUnicode(text)
+	}
+	return unquoteIdent(text)
+}
+
+// unescapeUnicode decodes the escapes of a U&"..." identifier: \\ is a backslash,
+// \XXXX and \+XXXXXX are code points. A malformed escape is left as it is.
+func unescapeUnicode(text string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' {
+			b.WriteByte(text[i])
+			continue
+		}
+		digits := 4
+		start := i + 1
+		if start < len(text) && text[start] == '+' {
+			digits, start = 6, start+1
+		}
+		if start < len(text) && text[start] == '\\' {
+			b.WriteByte('\\')
+			i = start
+			continue
+		}
+		if start+digits > len(text) {
+			b.WriteByte('\\')
+			continue
+		}
+		prefix := `\u`
+		if digits == 6 {
+			prefix = `\U00`
+		}
+		// Unquote checks the code point, so no conversion of a number is needed.
+		if r, err := strconv.Unquote(`"` + prefix + text[start:start+digits] + `"`); err == nil {
+			b.WriteString(r)
+			i = start + digits - 1
+			continue
+		}
+		b.WriteByte('\\')
+	}
+	return b.String()
 }
 
 // literalStart is where the span of the string at toks[i] begins: a prefix glued
@@ -155,12 +205,17 @@ func markAfterKeyword(toks []token, i int, w, sql string, hide map[int]bool) {
 }
 
 // markIdentified handles IDENTIFIED BY 'x', IDENTIFIED WITH plugin BY or AS 'x',
-// and MariaDB's IDENTIFIED VIA plugin USING 'x'.
+// and MariaDB's IDENTIFIED VIA plugin USING 'x'. MariaDB lists plugins with OR
+// (VIA a USING 'h1' OR b USING 'h2'), so every BY, AS and USING up to the next
+// comma is followed, OR included.
 func markIdentified(toks []token, i int, sql string, hide map[int]bool) {
-	for j := i + 1; j < len(toks) && j <= i+4; j++ {
-		if toks[j].kind == tokWord && (toks[j].text == "BY" || toks[j].text == "AS" || toks[j].text == "USING") {
-			markString(toks, j+1, sql, hide)
+	for j := i + 1; j < len(toks); j++ {
+		t := &toks[j]
+		if t.kind == tokOther && sql[t.from:t.to] == "," {
 			return
+		}
+		if t.kind == tokWord && (t.text == "BY" || t.text == "AS" || t.text == "USING") {
+			markString(toks, j+1, sql, hide)
 		}
 	}
 }
@@ -198,7 +253,8 @@ func markCall(toks []token, j int, sql string, hide map[int]bool) {
 func isEquals(t token, sql string) bool { return t.kind == tokOther && sql[t.from:t.to] == "=" }
 
 // markString hides the string at toks[j] (after its glued prefix) and every
-// string right after it: adjacent literals concatenate ('hun' 'ter2').
+// string right after it: adjacent literals concatenate ('hun' 'ter2'), and so do
+// literals joined by || ('hun' || 'ter2').
 func markString(toks []token, j int, sql string, hide map[int]bool) {
 	for {
 		k := stringAfterPrefix(toks, j, sql)
@@ -207,7 +263,33 @@ func markString(toks []token, j int, sql string, hide map[int]bool) {
 		}
 		hide[k] = true
 		j = k + 1
+		if isConcat(toks, j, sql) {
+			j += 2
+		}
 	}
+}
+
+// isConcat says toks[j] and toks[j+1] are the two bars of ||.
+func isConcat(toks []token, j int, sql string) bool {
+	return glued(toks, j, j+1) && toks[j].kind == tokOther && toks[j+1].kind == tokOther &&
+		sql[toks[j].from:toks[j].to] == "|" && sql[toks[j+1].from:toks[j+1].to] == "|"
+}
+
+// isLiteralToken says the token is a string or a hex literal.
+func isLiteralToken(t *token, sql string) bool { return t.kind == tokString || isHexLiteral(t, sql) }
+
+// isHexLiteral says the token is a 0x... literal, which MySQL reads as a string.
+func isHexLiteral(t *token, sql string) bool {
+	text := sql[t.from:t.to]
+	if t.kind != tokOther || len(text) < 3 || text[0] != '0' || (text[1] != 'x' && text[1] != 'X') {
+		return false
+	}
+	for i := 2; i < len(text); i++ {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", rune(text[i])) {
+			return false
+		}
+	}
+	return true
 }
 
 // stringAfterPrefix returns the index of the string literal that starts at toks[j]
@@ -216,7 +298,7 @@ func stringAfterPrefix(toks []token, j int, sql string) int {
 	if j >= len(toks) {
 		return -1
 	}
-	if toks[j].kind == tokString {
+	if isLiteralToken(&toks[j], sql) {
 		return j
 	}
 	if toks[j].kind != tokWord {
