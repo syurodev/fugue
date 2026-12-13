@@ -60,6 +60,9 @@ type manager struct {
 	mu     sync.Mutex
 	hubs   map[string]*hub
 	closed bool
+	// dying holds the actors that left hubs but are still shutting down (a
+	// connect attempt in flight can take a while to end): wait must outlast them.
+	dying []*hub
 }
 
 func newManager(s *Service) *manager { return &manager{s: s, hubs: make(map[string]*hub)} }
@@ -88,6 +91,15 @@ func (m *manager) remove(h *hub) {
 	defer m.mu.Unlock()
 	if m.hubs[h.id] == h {
 		delete(m.hubs, h.id)
+		live := m.dying[:0]
+		for _, d := range m.dying {
+			select {
+			case <-d.task.Done():
+			default:
+				live = append(live, d)
+			}
+		}
+		m.dying = append(live, h)
 	}
 }
 
@@ -119,10 +131,11 @@ func (m *manager) stopUsing(id string) {
 func (m *manager) wait() {
 	m.mu.Lock()
 	m.closed = true
-	hubs := make([]*hub, 0, len(m.hubs))
+	hubs := make([]*hub, 0, len(m.hubs)+len(m.dying))
 	for _, h := range m.hubs {
 		hubs = append(hubs, h)
 	}
+	hubs = append(hubs, m.dying...)
 	m.mu.Unlock()
 	for _, h := range hubs {
 		h.task.Stop()

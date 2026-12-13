@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/sshfake"
 )
@@ -122,4 +123,37 @@ func TestReleaseDoesNotWaitForAStalledChannel(t *testing.T) {
 		close(done)
 	})
 	testutil.Await(t, done)
+}
+
+// An actor that left the manager's map but is still shutting down (a connect
+// attempt in flight cannot be interrupted) is still waited for by Close: the
+// stress run caught one outliving its test.
+func TestManagerWaitOutlastsAnActorThatIsShuttingDown(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	m := newManager(f.svc)
+	release := make(chan struct{})
+	h := &hub{id: "x"}
+	h.task = supervise.Go(t.Context(), "test.slow-shutdown", func(context.Context) error {
+		<-release
+		return nil
+	})
+	m.mu.Lock()
+	m.hubs["x"] = h
+	m.mu.Unlock()
+	m.remove(h)
+	m.mu.Lock()
+	dying := len(m.dying)
+	m.mu.Unlock()
+	if dying != 1 {
+		t.Fatalf("%d actors tracked as shutting down, want 1", dying)
+	}
+	waited := make(chan struct{})
+	supervise.Go(t.Context(), "test.wait", func(context.Context) error {
+		m.wait()
+		close(waited)
+		return nil
+	})
+	close(release)
+	testutil.Await(t, waited)
 }

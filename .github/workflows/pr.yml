@@ -170,7 +170,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U fugue -d fugue_test"
           --health-interval 5s
-          --health-timeout 5s
           --health-retries 20
       mysql:
         image: mysql:8@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
@@ -184,7 +183,6 @@ jobs:
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pfugue-ci-only-root-password"
           --health-interval 5s
-          --health-timeout 5s
           --health-retries 30
     env:
       FUGUE_TEST_POSTGRES_ADDR: 127.0.0.1:5432
