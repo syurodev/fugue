@@ -101,6 +101,17 @@ func (c *pgLink) TxState() TxState {
 	return TxState{}
 }
 
+// Trusted reads what the server pushed at startup and after every SET (it needs
+// no round trip). client_encoding is pinned to UTF8 at startup (postgres.go), so
+// only a SET in the session can change it, and a role or database setting cannot.
+func (c *pgLink) Trusted() bool {
+	pc := c.conn.PgConn()
+	return pc.ParameterStatus("client_encoding") == "UTF8" && pc.ParameterStatus("standard_conforming_strings") == "on"
+}
+
+// Refresh does nothing: PostgreSQL pushes every change of these settings.
+func (c *pgLink) Refresh(context.Context) error { return nil }
+
 func (c *pgLink) Discard(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pgCloseTimeout)
 	defer cancel()

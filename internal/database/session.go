@@ -156,6 +156,27 @@ type session struct {
 	count *countRun
 	cells cellStore // has its own lock
 	tx    TxState
+	// stale: a statement ran that may have changed how the server reads SQL, and
+	// the view of the connection has not been refreshed since. Only the holder of
+	// the run slot touches it.
+	stale bool
+}
+
+// trusted says a classification of this session's statements may be believed:
+// the client character set is UTF-8 and the string rules are the ones the
+// classifier assumes (FUG-310). When it is false the caller must treat every
+// statement as unknown (classify.Statement.Distrust), so that it takes the
+// confirm path and never counts as a read. The agent tools (FUG-296) call it
+// before they believe a Kind, for every statement, with the run slot held (it
+// may read the session's state from the server, which needs no cursor open).
+func (sess *session) trusted(ctx context.Context) bool {
+	if sess.stale {
+		if err := sess.conn.Refresh(ctx); err != nil {
+			return false
+		}
+		sess.stale = false
+	}
+	return sess.conn.Trusted()
 }
 
 // begin takes the session's run slot: one statement, fetch or export at a time.

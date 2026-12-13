@@ -23,6 +23,14 @@ type Conn interface {
 	AbortsTxOnCancel() bool
 	// TxState reports the transaction state after the last statement.
 	TxState() TxState
+	// Trusted says the session reads SQL the way the classifier assumes (UTF-8;
+	// PostgreSQL also standard_conforming_strings on), so a classification may be
+	// believed. It is cheap and never does I/O; call it only while holding the
+	// session's run slot. Use session.trusted, which also refreshes a stale view.
+	Trusted() bool
+	// Refresh reads the session's state from the server again, for an engine whose
+	// state is not pushed (MySQL). No statement may be running on the connection.
+	Refresh(ctx context.Context) error
 	// Discard closes the connection and everything it holds, rolling back an
 	// open transaction. ctx only carries values: the close has its own deadline.
 	Discard(ctx context.Context)

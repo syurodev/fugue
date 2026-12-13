@@ -61,7 +61,12 @@ type Statement struct {
 // transaction of its own connection, so the user's prod warning does not apply:
 // BEGIN, END, SAVEPOINT, RELEASE, USE, START TRANSACTION, COMMIT and ROLLBACK
 // (not of a prepared transaction), PostgreSQL SET and RESET, and MySQL SET unless
-// it reaches beyond the session. MySQL RESET and START REPLICA are never exempt.
+// it reaches beyond the session or changes how the server reads the next
+// statement: SET NAMES, SET CHARACTER SET, SET CHARSET, character_set_client and
+// sql_mode (also as @@ variables, in a list, or as a quoted name), and MariaDB's
+// SET STATEMENT ... FOR, which runs a statement. Those are not exempt: the
+// caller must read the session's state again before it trusts a later
+// classification (FUG-310). MySQL RESET and START REPLICA are never exempt.
 func sessionScoped(verb string, toks []token, d Dialect) bool {
 	switch verb {
 	case "BEGIN", "END", "SAVEPOINT", "RELEASE", "USE":
@@ -73,9 +78,23 @@ func sessionScoped(verb string, toks []token, d Dialect) bool {
 	case "RESET":
 		return d == Postgres
 	case "SET":
-		return d == Postgres || !hasWord(toks, "GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD", "DEFAULT", "RESOURCE")
+		return d == Postgres || (!hasWord(toks, mysqlSetEscapes()...) && !hasQuotedName(toks))
 	}
 	return false
+}
+
+// mysqlSetEscapes are the words that take a MySQL SET beyond the plain session
+// settings.
+func mysqlSetEscapes() []string {
+	return []string{
+		"GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD", "DEFAULT", "RESOURCE",
+		"NAMES", "CHARACTER", "CHARSET", "CHARACTER_SET_CLIENT", "SQL_MODE", "STATEMENT",
+	}
+}
+
+// hasQuotedName: a back-quoted name hides which variable a SET assigns.
+func hasQuotedName(toks []token) bool {
+	return slices.ContainsFunc(toks, func(t token) bool { return t.kind == tokOther && t.text == backQuoted })
 }
 
 func hasWord(toks []token, words ...string) bool {
@@ -85,6 +104,22 @@ func hasWord(toks []token, words ...string) bool {
 		}
 	}
 	return false
+}
+
+// Distrust turns the statement into an unknown one. The caller does it when the
+// session's character set or string rules are not the ones the lexer assumes
+// (UTF-8, standard_conforming_strings on), so what the lexer saw as quoted or as
+// a comment may be code to the server, and nothing about the statement is proven.
+func (s *Statement) Distrust() {
+	s.Kind, s.session = Unknown, false
+}
+
+// AltersSession reports whether the statement may change how the server reads
+// the statements that follow it: it is unknown and not provably session-scoped
+// (SET NAMES, EXECUTE, CALL, DO ...). The caller reads the session's state again
+// after it runs.
+func (s *Statement) AltersSession() bool {
+	return s.Kind == Unknown && !s.session
 }
 
 // Mutating reports whether the user's prod warning applies: write, ddl and
