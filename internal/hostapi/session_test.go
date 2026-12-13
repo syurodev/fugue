@@ -284,6 +284,7 @@ func TestTestOnlyToolIsRefusedByTheNormalHost(t *testing.T) {
 		"fugue_team_propose",
 		testMemOverviewTool, testMemSearchTool, testMemGetTool, testMemWriteTool,
 		uiListScreensTool, uiOpenTool, uiPrefillTool,
+		testDBConnectionsTool, testDBExecuteTool, testDBExplainTool, testDBQueryTool, testDBSchemaTool,
 	}
 	if err != nil || len(list.Msg.Tools) != len(wantTools) {
 		t.Fatalf("tools of a normal host = %v, %v; want %v", list, err, wantTools)
@@ -506,6 +507,7 @@ func assertBridgeLifecycle(t *testing.T, run *fakeBridgeRun, replies []mcpReply)
 		"fugue_team_propose", testEchoTool,
 		testMemOverviewTool, testMemSearchTool, testMemGetTool, testMemWriteTool,
 		uiListScreensTool, uiOpenTool, uiPrefillTool,
+		testDBConnectionsTool, testDBExecuteTool, testDBExplainTool, testDBQueryTool, testDBSchemaTool,
 	}
 	if len(list.Result.Tools) != len(wantTools) {
 		t.Errorf("tools/list = %s, want %v", run.Replies[1], wantTools)

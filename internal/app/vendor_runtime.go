@@ -148,7 +148,7 @@ func initTranscriptsAndSecrets(
 		return nil, errors.Join(err, transcripts.Close())
 	}
 	hp.rt.sshService = sshSvc
-	dbSvc, err := newDatabaseService(store, v, secSvc, sshSvc, deps, hp.rt.goTask)
+	dbSvc, err := newDatabaseService(store, v, secSvc, sshSvc, deps, hp.rt.goTask, transcripts.RedactString)
 	if err != nil {
 		sshSvc.Close()
 		return nil, errors.Join(err, transcripts.Close())
@@ -334,7 +334,7 @@ func wireTeamServices(
 		})
 	})
 	tools := append(slices.Clone(deps.TestFugueTools), teamProposeTool(hp.rt.teamProposals), teamAmendTool(hp.rt.teamProposals))
-	tools = append(tools, teamTaskTools(hp.rt.teamTasks)...)
+	tools = append(append(tools, teamTaskTools(hp.rt.teamTasks)...), hp.databaseAgentToolSet(vs, deps)...)
 	if hp.rt.memory != nil {
 		tools = append(tools, memoryTools(hp.rt.memory, vs, deps.Random)...)
 	}

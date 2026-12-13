@@ -34,6 +34,7 @@ const (
 	kwMerge   = "MERGE"
 	kwReplace = "REPLACE"
 	kwAlter   = "ALTER"
+	kwCopy    = "COPY"
 )
 
 // Warning is a non-blocking remark about a statement.
@@ -53,6 +54,9 @@ type Statement struct {
 	// Verb is the first keyword in upper case, empty when there is none.
 	Verb     string
 	Warnings []Warning
+	// Parenthesized: the first token is an opening parenthesis, as in
+	// (ANALYZE) or (SELECT 1) UNION .... The agent's EXPLAIN refuses it.
+	Parenthesized bool
 	// session: the statement is provably session-scoped (see sessionScoped).
 	session bool
 }
@@ -143,7 +147,7 @@ func isReadVerb(v string) bool {
 
 func isWriteVerb(v string) bool {
 	switch v {
-	case kwInsert, kwUpdate, kwDelete, kwMerge, kwReplace, "UPSERT", "COPY", "LOAD", "IMPORT":
+	case kwInsert, kwUpdate, kwDelete, kwMerge, kwReplace, "UPSERT", kwCopy, "LOAD", "IMPORT":
 		return true
 	}
 	return false
@@ -171,7 +175,7 @@ func isDML(w string) bool {
 func isExplainable(w string) bool {
 	switch w {
 	case kwSelect, "WITH", kwInsert, kwUpdate, kwDelete, kwMerge, kwReplace, kwValues, kwTable,
-		"CREATE", kwAlter, "DROP", "TRUNCATE", "CALL", "DO", "EXECUTE", "DECLARE", "REFRESH", "COPY", "LOAD":
+		"CREATE", kwAlter, "DROP", "TRUNCATE", "CALL", "DO", "EXECUTE", "DECLARE", "REFRESH", kwCopy, "LOAD":
 		return true
 	}
 	return false
@@ -199,7 +203,10 @@ func Split(sql string, d Dialect) []Statement {
 			// Nothing about it is proven, not even its verb.
 			kind, verb = Unknown, ""
 		}
-		st := Statement{Text: sql[raw.start:raw.end], Start: raw.start, End: raw.end, Kind: kind, Verb: verb}
+		st := Statement{
+			Text: sql[raw.start:raw.end], Start: raw.start, End: raw.end, Kind: kind, Verb: verb,
+			Parenthesized: len(raw.toks) > 0 && raw.toks[0].kind == tokOpen,
+		}
 		if verb != "" {
 			toks := wordsFrom(raw.toks)
 			st.Warnings = warnings(toks)

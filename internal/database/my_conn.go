@@ -21,10 +21,12 @@ import (
 const (
 	myKillTimeout = 10 * time.Second
 	// myErrInterrupted and myErrKilled are the errors of a statement stopped by
-	// KILL QUERY and of one cut by max_execution_time.
-	myErrInterrupted = 1317
-	myErrKilled      = 1927
-	myErrTimeLimit   = 3024
+	// KILL QUERY; myErrTimeLimit is the one cut by MySQL's max_execution_time and
+	// myErrMariaTimeLimit the one cut by MariaDB's max_statement_time.
+	myErrInterrupted    = 1317
+	myErrKilled         = 1927
+	myErrTimeLimit      = 3024
+	myErrMariaTimeLimit = 1969
 )
 
 // OpenConn opens the connection of a session on a one-connection pool of its
@@ -433,7 +435,7 @@ func myQueryError(err error, spec *Spec) error {
 		switch myErr.Number {
 		case myErrInterrupted, myErrKilled:
 			code = errcode.Canceled
-		case myErrTimeLimit:
+		case myErrTimeLimit, myErrMariaTimeLimit:
 			code = errcode.DatabaseTimeout
 		}
 		return newQueryError(code, string(myErr.SQLState[:]), myErr.Message, 0, spec)

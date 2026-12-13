@@ -605,6 +605,7 @@ func assertProductionToolsOnly(t *testing.T, tools *SessionToolService) {
 		teamNoteToolName, teamBriefToolName, teamReadToolName,
 		memoryOverviewToolName, memorySearchToolName, memoryGetToolName, memoryWriteToolName,
 		uiListScreensToolName, uiOpenToolName, uiPrefillToolName,
+		dbConnectionsToolName, dbSchemaToolName, dbQueryToolName, dbExplainToolName, dbExecuteToolName,
 	}
 	if len(tools.tools) != len(want) {
 		t.Fatalf("production tool count = %d, want %d", len(tools.tools), len(want))
