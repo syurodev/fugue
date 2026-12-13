@@ -78,6 +78,9 @@ type Options struct {
 	// Go starts a supervised goroutine on the host's lifetime (the host's
 	// goTask). Required.
 	Go func(name string, fn func(context.Context) error) *supervise.Task
+	// OnDDLFinished, when set, is called with the connection id after every
+	// statement classified as DDL, whether it succeeded or failed.
+	OnDDLFinished func(connID string)
 	// Net dials; nil uses the operating system's.
 	Net Network
 	// Drivers overrides the engines' drivers; nil uses PostgreSQL and MySQL.
@@ -100,6 +103,14 @@ type Service struct {
 	drivers map[Engine]Driver
 	pools   *pools
 	catalog *catalogCache
+	// sessions are the open query sessions (DB-11).
+	sessions *sessionManager
+	// retain is the service-wide budget of cut cells kept for FetchCell.
+	retain *byteBudget
+	// stopped is closed when Close starts, to end the retention task.
+	stopped  chan struct{}
+	stopOnce sync.Once
+	onDDL    func(connID string)
 
 	// mu serializes mutations; it is never held while the lock guard runs.
 	mu sync.Mutex
@@ -129,7 +140,7 @@ func New(opts *Options) (*Service, error) {
 		db: opts.DB, vault: opts.Vault, secrets: opts.Secrets, tunnels: opts.Tunnels, clk: opts.Clock, ids: opts.IDs,
 		home: opts.Home, log: opts.Logger, goTask: opts.Go, net: opts.Net, drivers: opts.Drivers,
 		memory: make(map[memKey][]byte), provided: make(map[memKey]timedSecret), pending: make(map[string]pendingSecret),
-		tests: make(map[uint64]context.CancelFunc),
+		tests: make(map[uint64]context.CancelFunc), sessions: newSessionManager(), retain: &byteBudget{limit: MaxServiceRetainedBytes}, stopped: make(chan struct{}), onDDL: opts.OnDDLFinished,
 	}
 	if s.clk == nil {
 		s.clk = clock.Real{}
@@ -145,14 +156,18 @@ func New(opts *Options) (*Service, error) {
 	}
 	s.pools = newPools(s)
 	s.catalog = newCatalogCache()
+	s.startHistoryRetention()
 	s.unregisterGuard = opts.Vault.RegisterLockGuard(func(snap vault.Snapshot) {
 		if snap.State != vault.StateUnlocked {
 			s.clearSecrets()
 			s.cancelTests()
+			s.closeAllSessions()
 			// The guard only signals: it must not block or do I/O.
 			s.pools.lock()
 			s.catalog.clear()
+			return
 		}
+		s.pruneOnUnlock()
 	})
 	return s, nil
 }
@@ -161,7 +176,9 @@ func New(opts *Options) (*Service, error) {
 // memory.
 func (s *Service) Close() {
 	s.unregisterGuard()
+	s.stopOnce.Do(func() { close(s.stopped) })
 	s.cancelTests()
+	s.stopSessions()
 	s.pools.stop()
 	s.clearSecrets()
 }

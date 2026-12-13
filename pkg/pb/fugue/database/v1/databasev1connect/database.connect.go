@@ -60,24 +60,41 @@ const (
 	// DatabaseServiceProvidePasswordProcedure is the fully-qualified name of the DatabaseService's
 	// ProvidePassword RPC.
 	DatabaseServiceProvidePasswordProcedure = "/fugue.database.v1.DatabaseService/ProvidePassword"
-	// DatabaseServiceListSchemasProcedure is the fully-qualified name of the DatabaseService's
-	// ListSchemas RPC.
-	DatabaseServiceListSchemasProcedure = "/fugue.database.v1.DatabaseService/ListSchemas"
-	// DatabaseServiceListObjectsProcedure is the fully-qualified name of the DatabaseService's
-	// ListObjects RPC.
-	DatabaseServiceListObjectsProcedure = "/fugue.database.v1.DatabaseService/ListObjects"
-	// DatabaseServiceDescribeTableProcedure is the fully-qualified name of the DatabaseService's
-	// DescribeTable RPC.
-	DatabaseServiceDescribeTableProcedure = "/fugue.database.v1.DatabaseService/DescribeTable"
-	// DatabaseServiceTableDdlProcedure is the fully-qualified name of the DatabaseService's TableDdl
+	// DatabaseServiceOpenSessionProcedure is the fully-qualified name of the DatabaseService's
+	// OpenSession RPC.
+	DatabaseServiceOpenSessionProcedure = "/fugue.database.v1.DatabaseService/OpenSession"
+	// DatabaseServiceCloseSessionProcedure is the fully-qualified name of the DatabaseService's
+	// CloseSession RPC.
+	DatabaseServiceCloseSessionProcedure = "/fugue.database.v1.DatabaseService/CloseSession"
+	// DatabaseServiceRunQueryProcedure is the fully-qualified name of the DatabaseService's RunQuery
 	// RPC.
-	DatabaseServiceTableDdlProcedure = "/fugue.database.v1.DatabaseService/TableDdl"
-	// DatabaseServiceRefreshSchemaProcedure is the fully-qualified name of the DatabaseService's
-	// RefreshSchema RPC.
-	DatabaseServiceRefreshSchemaProcedure = "/fugue.database.v1.DatabaseService/RefreshSchema"
-	// DatabaseServiceCompletionSnapshotProcedure is the fully-qualified name of the DatabaseService's
-	// CompletionSnapshot RPC.
-	DatabaseServiceCompletionSnapshotProcedure = "/fugue.database.v1.DatabaseService/CompletionSnapshot"
+	DatabaseServiceRunQueryProcedure = "/fugue.database.v1.DatabaseService/RunQuery"
+	// DatabaseServiceFetchPageProcedure is the fully-qualified name of the DatabaseService's FetchPage
+	// RPC.
+	DatabaseServiceFetchPageProcedure = "/fugue.database.v1.DatabaseService/FetchPage"
+	// DatabaseServiceFetchCellProcedure is the fully-qualified name of the DatabaseService's FetchCell
+	// RPC.
+	DatabaseServiceFetchCellProcedure = "/fugue.database.v1.DatabaseService/FetchCell"
+	// DatabaseServiceCancelQueryProcedure is the fully-qualified name of the DatabaseService's
+	// CancelQuery RPC.
+	DatabaseServiceCancelQueryProcedure = "/fugue.database.v1.DatabaseService/CancelQuery"
+	// DatabaseServiceTransactionStateProcedure is the fully-qualified name of the DatabaseService's
+	// TransactionState RPC.
+	DatabaseServiceTransactionStateProcedure = "/fugue.database.v1.DatabaseService/TransactionState"
+	// DatabaseServiceCommitProcedure is the fully-qualified name of the DatabaseService's Commit RPC.
+	DatabaseServiceCommitProcedure = "/fugue.database.v1.DatabaseService/Commit"
+	// DatabaseServiceRollbackProcedure is the fully-qualified name of the DatabaseService's Rollback
+	// RPC.
+	DatabaseServiceRollbackProcedure = "/fugue.database.v1.DatabaseService/Rollback"
+	// DatabaseServiceListHistoryProcedure is the fully-qualified name of the DatabaseService's
+	// ListHistory RPC.
+	DatabaseServiceListHistoryProcedure = "/fugue.database.v1.DatabaseService/ListHistory"
+	// DatabaseServiceClearHistoryProcedure is the fully-qualified name of the DatabaseService's
+	// ClearHistory RPC.
+	DatabaseServiceClearHistoryProcedure = "/fugue.database.v1.DatabaseService/ClearHistory"
+	// DatabaseServiceExportResultProcedure is the fully-qualified name of the DatabaseService's
+	// ExportResult RPC.
+	DatabaseServiceExportResultProcedure = "/fugue.database.v1.DatabaseService/ExportResult"
 )
 
 // DatabaseServiceClient is a client for the fugue.database.v1.DatabaseService service.
@@ -93,15 +110,23 @@ type DatabaseServiceClient interface {
 	TestConnection(context.Context, *connect.Request[v1.TestConnectionRequest]) (*connect.ServerStreamForClient[v1.TestConnectionResponse], error)
 	ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error)
 	ProvidePassword(context.Context, *connect.Request[v1.ProvidePasswordRequest]) (*connect.Response[v1.ProvidePasswordResponse], error)
-	// Schema introspection (database.mdx §8). Reads run on a pooled connection,
-	// are cached per connection, database and schema, and return what could be
-	// read with warnings when a permission is missing.
-	ListSchemas(context.Context, *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error)
-	ListObjects(context.Context, *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error)
-	DescribeTable(context.Context, *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error)
-	TableDdl(context.Context, *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error)
-	RefreshSchema(context.Context, *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error)
-	CompletionSnapshot(context.Context, *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error)
+	// Query sessions (database.mdx §6, DB-11): each .sql file or table tab opens
+	// its own session, which holds one dedicated database connection.
+	OpenSession(context.Context, *connect.Request[v1.OpenSessionRequest]) (*connect.Response[v1.OpenSessionResponse], error)
+	CloseSession(context.Context, *connect.Request[v1.CloseSessionRequest]) (*connect.Response[v1.CloseSessionResponse], error)
+	// RunQuery runs the statements as typed and returns one result per statement
+	// (or result set) with its first page.
+	RunQuery(context.Context, *connect.Request[v1.RunQueryRequest]) (*connect.Response[v1.RunQueryResponse], error)
+	FetchPage(context.Context, *connect.Request[v1.FetchPageRequest]) (*connect.Response[v1.FetchPageResponse], error)
+	FetchCell(context.Context, *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error)
+	// CancelQuery stops the statement the session runs now.
+	CancelQuery(context.Context, *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error)
+	TransactionState(context.Context, *connect.Request[v1.TransactionStateRequest]) (*connect.Response[v1.TransactionStateResponse], error)
+	Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error)
+	Rollback(context.Context, *connect.Request[v1.RollbackRequest]) (*connect.Response[v1.RollbackResponse], error)
+	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error)
+	ExportResult(context.Context, *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error)
 }
 
 // NewDatabaseServiceClient constructs a client for the fugue.database.v1.DatabaseService service.
@@ -169,40 +194,76 @@ func NewDatabaseServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(databaseServiceMethods.ByName("ProvidePassword")),
 			connect.WithClientOptions(opts...),
 		),
-		listSchemas: connect.NewClient[v1.ListSchemasRequest, v1.ListSchemasResponse](
+		openSession: connect.NewClient[v1.OpenSessionRequest, v1.OpenSessionResponse](
 			httpClient,
-			baseURL+DatabaseServiceListSchemasProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("ListSchemas")),
+			baseURL+DatabaseServiceOpenSessionProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("OpenSession")),
 			connect.WithClientOptions(opts...),
 		),
-		listObjects: connect.NewClient[v1.ListObjectsRequest, v1.ListObjectsResponse](
+		closeSession: connect.NewClient[v1.CloseSessionRequest, v1.CloseSessionResponse](
 			httpClient,
-			baseURL+DatabaseServiceListObjectsProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("ListObjects")),
+			baseURL+DatabaseServiceCloseSessionProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("CloseSession")),
 			connect.WithClientOptions(opts...),
 		),
-		describeTable: connect.NewClient[v1.DescribeTableRequest, v1.DescribeTableResponse](
+		runQuery: connect.NewClient[v1.RunQueryRequest, v1.RunQueryResponse](
 			httpClient,
-			baseURL+DatabaseServiceDescribeTableProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("DescribeTable")),
+			baseURL+DatabaseServiceRunQueryProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("RunQuery")),
 			connect.WithClientOptions(opts...),
 		),
-		tableDdl: connect.NewClient[v1.TableDdlRequest, v1.TableDdlResponse](
+		fetchPage: connect.NewClient[v1.FetchPageRequest, v1.FetchPageResponse](
 			httpClient,
-			baseURL+DatabaseServiceTableDdlProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("TableDdl")),
+			baseURL+DatabaseServiceFetchPageProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("FetchPage")),
 			connect.WithClientOptions(opts...),
 		),
-		refreshSchema: connect.NewClient[v1.RefreshSchemaRequest, v1.RefreshSchemaResponse](
+		fetchCell: connect.NewClient[v1.FetchCellRequest, v1.FetchCellResponse](
 			httpClient,
-			baseURL+DatabaseServiceRefreshSchemaProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("RefreshSchema")),
+			baseURL+DatabaseServiceFetchCellProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("FetchCell")),
 			connect.WithClientOptions(opts...),
 		),
-		completionSnapshot: connect.NewClient[v1.CompletionSnapshotRequest, v1.CompletionSnapshotResponse](
+		cancelQuery: connect.NewClient[v1.CancelQueryRequest, v1.CancelQueryResponse](
 			httpClient,
-			baseURL+DatabaseServiceCompletionSnapshotProcedure,
-			connect.WithSchema(databaseServiceMethods.ByName("CompletionSnapshot")),
+			baseURL+DatabaseServiceCancelQueryProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("CancelQuery")),
+			connect.WithClientOptions(opts...),
+		),
+		transactionState: connect.NewClient[v1.TransactionStateRequest, v1.TransactionStateResponse](
+			httpClient,
+			baseURL+DatabaseServiceTransactionStateProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("TransactionState")),
+			connect.WithClientOptions(opts...),
+		),
+		commit: connect.NewClient[v1.CommitRequest, v1.CommitResponse](
+			httpClient,
+			baseURL+DatabaseServiceCommitProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("Commit")),
+			connect.WithClientOptions(opts...),
+		),
+		rollback: connect.NewClient[v1.RollbackRequest, v1.RollbackResponse](
+			httpClient,
+			baseURL+DatabaseServiceRollbackProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("Rollback")),
+			connect.WithClientOptions(opts...),
+		),
+		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
+			httpClient,
+			baseURL+DatabaseServiceListHistoryProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("ListHistory")),
+			connect.WithClientOptions(opts...),
+		),
+		clearHistory: connect.NewClient[v1.ClearHistoryRequest, v1.ClearHistoryResponse](
+			httpClient,
+			baseURL+DatabaseServiceClearHistoryProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("ClearHistory")),
+			connect.WithClientOptions(opts...),
+		),
+		exportResult: connect.NewClient[v1.ExportResultRequest, v1.ExportResultResponse](
+			httpClient,
+			baseURL+DatabaseServiceExportResultProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("ExportResult")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -219,12 +280,18 @@ type databaseServiceClient struct {
 	testConnection      *connect.Client[v1.TestConnectionRequest, v1.TestConnectionResponse]
 	listDatabases       *connect.Client[v1.ListDatabasesRequest, v1.ListDatabasesResponse]
 	providePassword     *connect.Client[v1.ProvidePasswordRequest, v1.ProvidePasswordResponse]
-	listSchemas         *connect.Client[v1.ListSchemasRequest, v1.ListSchemasResponse]
-	listObjects         *connect.Client[v1.ListObjectsRequest, v1.ListObjectsResponse]
-	describeTable       *connect.Client[v1.DescribeTableRequest, v1.DescribeTableResponse]
-	tableDdl            *connect.Client[v1.TableDdlRequest, v1.TableDdlResponse]
-	refreshSchema       *connect.Client[v1.RefreshSchemaRequest, v1.RefreshSchemaResponse]
-	completionSnapshot  *connect.Client[v1.CompletionSnapshotRequest, v1.CompletionSnapshotResponse]
+	openSession         *connect.Client[v1.OpenSessionRequest, v1.OpenSessionResponse]
+	closeSession        *connect.Client[v1.CloseSessionRequest, v1.CloseSessionResponse]
+	runQuery            *connect.Client[v1.RunQueryRequest, v1.RunQueryResponse]
+	fetchPage           *connect.Client[v1.FetchPageRequest, v1.FetchPageResponse]
+	fetchCell           *connect.Client[v1.FetchCellRequest, v1.FetchCellResponse]
+	cancelQuery         *connect.Client[v1.CancelQueryRequest, v1.CancelQueryResponse]
+	transactionState    *connect.Client[v1.TransactionStateRequest, v1.TransactionStateResponse]
+	commit              *connect.Client[v1.CommitRequest, v1.CommitResponse]
+	rollback            *connect.Client[v1.RollbackRequest, v1.RollbackResponse]
+	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	clearHistory        *connect.Client[v1.ClearHistoryRequest, v1.ClearHistoryResponse]
+	exportResult        *connect.Client[v1.ExportResultRequest, v1.ExportResultResponse]
 }
 
 // ListConnections calls fugue.database.v1.DatabaseService.ListConnections.
@@ -272,34 +339,64 @@ func (c *databaseServiceClient) ProvidePassword(ctx context.Context, req *connec
 	return c.providePassword.CallUnary(ctx, req)
 }
 
-// ListSchemas calls fugue.database.v1.DatabaseService.ListSchemas.
-func (c *databaseServiceClient) ListSchemas(ctx context.Context, req *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error) {
-	return c.listSchemas.CallUnary(ctx, req)
+// OpenSession calls fugue.database.v1.DatabaseService.OpenSession.
+func (c *databaseServiceClient) OpenSession(ctx context.Context, req *connect.Request[v1.OpenSessionRequest]) (*connect.Response[v1.OpenSessionResponse], error) {
+	return c.openSession.CallUnary(ctx, req)
 }
 
-// ListObjects calls fugue.database.v1.DatabaseService.ListObjects.
-func (c *databaseServiceClient) ListObjects(ctx context.Context, req *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error) {
-	return c.listObjects.CallUnary(ctx, req)
+// CloseSession calls fugue.database.v1.DatabaseService.CloseSession.
+func (c *databaseServiceClient) CloseSession(ctx context.Context, req *connect.Request[v1.CloseSessionRequest]) (*connect.Response[v1.CloseSessionResponse], error) {
+	return c.closeSession.CallUnary(ctx, req)
 }
 
-// DescribeTable calls fugue.database.v1.DatabaseService.DescribeTable.
-func (c *databaseServiceClient) DescribeTable(ctx context.Context, req *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error) {
-	return c.describeTable.CallUnary(ctx, req)
+// RunQuery calls fugue.database.v1.DatabaseService.RunQuery.
+func (c *databaseServiceClient) RunQuery(ctx context.Context, req *connect.Request[v1.RunQueryRequest]) (*connect.Response[v1.RunQueryResponse], error) {
+	return c.runQuery.CallUnary(ctx, req)
 }
 
-// TableDdl calls fugue.database.v1.DatabaseService.TableDdl.
-func (c *databaseServiceClient) TableDdl(ctx context.Context, req *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error) {
-	return c.tableDdl.CallUnary(ctx, req)
+// FetchPage calls fugue.database.v1.DatabaseService.FetchPage.
+func (c *databaseServiceClient) FetchPage(ctx context.Context, req *connect.Request[v1.FetchPageRequest]) (*connect.Response[v1.FetchPageResponse], error) {
+	return c.fetchPage.CallUnary(ctx, req)
 }
 
-// RefreshSchema calls fugue.database.v1.DatabaseService.RefreshSchema.
-func (c *databaseServiceClient) RefreshSchema(ctx context.Context, req *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error) {
-	return c.refreshSchema.CallUnary(ctx, req)
+// FetchCell calls fugue.database.v1.DatabaseService.FetchCell.
+func (c *databaseServiceClient) FetchCell(ctx context.Context, req *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error) {
+	return c.fetchCell.CallUnary(ctx, req)
 }
 
-// CompletionSnapshot calls fugue.database.v1.DatabaseService.CompletionSnapshot.
-func (c *databaseServiceClient) CompletionSnapshot(ctx context.Context, req *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error) {
-	return c.completionSnapshot.CallUnary(ctx, req)
+// CancelQuery calls fugue.database.v1.DatabaseService.CancelQuery.
+func (c *databaseServiceClient) CancelQuery(ctx context.Context, req *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error) {
+	return c.cancelQuery.CallUnary(ctx, req)
+}
+
+// TransactionState calls fugue.database.v1.DatabaseService.TransactionState.
+func (c *databaseServiceClient) TransactionState(ctx context.Context, req *connect.Request[v1.TransactionStateRequest]) (*connect.Response[v1.TransactionStateResponse], error) {
+	return c.transactionState.CallUnary(ctx, req)
+}
+
+// Commit calls fugue.database.v1.DatabaseService.Commit.
+func (c *databaseServiceClient) Commit(ctx context.Context, req *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error) {
+	return c.commit.CallUnary(ctx, req)
+}
+
+// Rollback calls fugue.database.v1.DatabaseService.Rollback.
+func (c *databaseServiceClient) Rollback(ctx context.Context, req *connect.Request[v1.RollbackRequest]) (*connect.Response[v1.RollbackResponse], error) {
+	return c.rollback.CallUnary(ctx, req)
+}
+
+// ListHistory calls fugue.database.v1.DatabaseService.ListHistory.
+func (c *databaseServiceClient) ListHistory(ctx context.Context, req *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
+	return c.listHistory.CallUnary(ctx, req)
+}
+
+// ClearHistory calls fugue.database.v1.DatabaseService.ClearHistory.
+func (c *databaseServiceClient) ClearHistory(ctx context.Context, req *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error) {
+	return c.clearHistory.CallUnary(ctx, req)
+}
+
+// ExportResult calls fugue.database.v1.DatabaseService.ExportResult.
+func (c *databaseServiceClient) ExportResult(ctx context.Context, req *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error) {
+	return c.exportResult.CallUnary(ctx, req)
 }
 
 // DatabaseServiceHandler is an implementation of the fugue.database.v1.DatabaseService service.
@@ -315,15 +412,23 @@ type DatabaseServiceHandler interface {
 	TestConnection(context.Context, *connect.Request[v1.TestConnectionRequest], *connect.ServerStream[v1.TestConnectionResponse]) error
 	ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error)
 	ProvidePassword(context.Context, *connect.Request[v1.ProvidePasswordRequest]) (*connect.Response[v1.ProvidePasswordResponse], error)
-	// Schema introspection (database.mdx §8). Reads run on a pooled connection,
-	// are cached per connection, database and schema, and return what could be
-	// read with warnings when a permission is missing.
-	ListSchemas(context.Context, *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error)
-	ListObjects(context.Context, *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error)
-	DescribeTable(context.Context, *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error)
-	TableDdl(context.Context, *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error)
-	RefreshSchema(context.Context, *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error)
-	CompletionSnapshot(context.Context, *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error)
+	// Query sessions (database.mdx §6, DB-11): each .sql file or table tab opens
+	// its own session, which holds one dedicated database connection.
+	OpenSession(context.Context, *connect.Request[v1.OpenSessionRequest]) (*connect.Response[v1.OpenSessionResponse], error)
+	CloseSession(context.Context, *connect.Request[v1.CloseSessionRequest]) (*connect.Response[v1.CloseSessionResponse], error)
+	// RunQuery runs the statements as typed and returns one result per statement
+	// (or result set) with its first page.
+	RunQuery(context.Context, *connect.Request[v1.RunQueryRequest]) (*connect.Response[v1.RunQueryResponse], error)
+	FetchPage(context.Context, *connect.Request[v1.FetchPageRequest]) (*connect.Response[v1.FetchPageResponse], error)
+	FetchCell(context.Context, *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error)
+	// CancelQuery stops the statement the session runs now.
+	CancelQuery(context.Context, *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error)
+	TransactionState(context.Context, *connect.Request[v1.TransactionStateRequest]) (*connect.Response[v1.TransactionStateResponse], error)
+	Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error)
+	Rollback(context.Context, *connect.Request[v1.RollbackRequest]) (*connect.Response[v1.RollbackResponse], error)
+	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error)
+	ExportResult(context.Context, *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error)
 }
 
 // NewDatabaseServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -387,40 +492,76 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 		connect.WithSchema(databaseServiceMethods.ByName("ProvidePassword")),
 		connect.WithHandlerOptions(opts...),
 	)
-	databaseServiceListSchemasHandler := connect.NewUnaryHandler(
-		DatabaseServiceListSchemasProcedure,
-		svc.ListSchemas,
-		connect.WithSchema(databaseServiceMethods.ByName("ListSchemas")),
+	databaseServiceOpenSessionHandler := connect.NewUnaryHandler(
+		DatabaseServiceOpenSessionProcedure,
+		svc.OpenSession,
+		connect.WithSchema(databaseServiceMethods.ByName("OpenSession")),
 		connect.WithHandlerOptions(opts...),
 	)
-	databaseServiceListObjectsHandler := connect.NewUnaryHandler(
-		DatabaseServiceListObjectsProcedure,
-		svc.ListObjects,
-		connect.WithSchema(databaseServiceMethods.ByName("ListObjects")),
+	databaseServiceCloseSessionHandler := connect.NewUnaryHandler(
+		DatabaseServiceCloseSessionProcedure,
+		svc.CloseSession,
+		connect.WithSchema(databaseServiceMethods.ByName("CloseSession")),
 		connect.WithHandlerOptions(opts...),
 	)
-	databaseServiceDescribeTableHandler := connect.NewUnaryHandler(
-		DatabaseServiceDescribeTableProcedure,
-		svc.DescribeTable,
-		connect.WithSchema(databaseServiceMethods.ByName("DescribeTable")),
+	databaseServiceRunQueryHandler := connect.NewUnaryHandler(
+		DatabaseServiceRunQueryProcedure,
+		svc.RunQuery,
+		connect.WithSchema(databaseServiceMethods.ByName("RunQuery")),
 		connect.WithHandlerOptions(opts...),
 	)
-	databaseServiceTableDdlHandler := connect.NewUnaryHandler(
-		DatabaseServiceTableDdlProcedure,
-		svc.TableDdl,
-		connect.WithSchema(databaseServiceMethods.ByName("TableDdl")),
+	databaseServiceFetchPageHandler := connect.NewUnaryHandler(
+		DatabaseServiceFetchPageProcedure,
+		svc.FetchPage,
+		connect.WithSchema(databaseServiceMethods.ByName("FetchPage")),
 		connect.WithHandlerOptions(opts...),
 	)
-	databaseServiceRefreshSchemaHandler := connect.NewUnaryHandler(
-		DatabaseServiceRefreshSchemaProcedure,
-		svc.RefreshSchema,
-		connect.WithSchema(databaseServiceMethods.ByName("RefreshSchema")),
+	databaseServiceFetchCellHandler := connect.NewUnaryHandler(
+		DatabaseServiceFetchCellProcedure,
+		svc.FetchCell,
+		connect.WithSchema(databaseServiceMethods.ByName("FetchCell")),
 		connect.WithHandlerOptions(opts...),
 	)
-	databaseServiceCompletionSnapshotHandler := connect.NewUnaryHandler(
-		DatabaseServiceCompletionSnapshotProcedure,
-		svc.CompletionSnapshot,
-		connect.WithSchema(databaseServiceMethods.ByName("CompletionSnapshot")),
+	databaseServiceCancelQueryHandler := connect.NewUnaryHandler(
+		DatabaseServiceCancelQueryProcedure,
+		svc.CancelQuery,
+		connect.WithSchema(databaseServiceMethods.ByName("CancelQuery")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceTransactionStateHandler := connect.NewUnaryHandler(
+		DatabaseServiceTransactionStateProcedure,
+		svc.TransactionState,
+		connect.WithSchema(databaseServiceMethods.ByName("TransactionState")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceCommitHandler := connect.NewUnaryHandler(
+		DatabaseServiceCommitProcedure,
+		svc.Commit,
+		connect.WithSchema(databaseServiceMethods.ByName("Commit")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceRollbackHandler := connect.NewUnaryHandler(
+		DatabaseServiceRollbackProcedure,
+		svc.Rollback,
+		connect.WithSchema(databaseServiceMethods.ByName("Rollback")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceListHistoryHandler := connect.NewUnaryHandler(
+		DatabaseServiceListHistoryProcedure,
+		svc.ListHistory,
+		connect.WithSchema(databaseServiceMethods.ByName("ListHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceClearHistoryHandler := connect.NewUnaryHandler(
+		DatabaseServiceClearHistoryProcedure,
+		svc.ClearHistory,
+		connect.WithSchema(databaseServiceMethods.ByName("ClearHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceExportResultHandler := connect.NewUnaryHandler(
+		DatabaseServiceExportResultProcedure,
+		svc.ExportResult,
+		connect.WithSchema(databaseServiceMethods.ByName("ExportResult")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/fugue.database.v1.DatabaseService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -443,18 +584,30 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 			databaseServiceListDatabasesHandler.ServeHTTP(w, r)
 		case DatabaseServiceProvidePasswordProcedure:
 			databaseServiceProvidePasswordHandler.ServeHTTP(w, r)
-		case DatabaseServiceListSchemasProcedure:
-			databaseServiceListSchemasHandler.ServeHTTP(w, r)
-		case DatabaseServiceListObjectsProcedure:
-			databaseServiceListObjectsHandler.ServeHTTP(w, r)
-		case DatabaseServiceDescribeTableProcedure:
-			databaseServiceDescribeTableHandler.ServeHTTP(w, r)
-		case DatabaseServiceTableDdlProcedure:
-			databaseServiceTableDdlHandler.ServeHTTP(w, r)
-		case DatabaseServiceRefreshSchemaProcedure:
-			databaseServiceRefreshSchemaHandler.ServeHTTP(w, r)
-		case DatabaseServiceCompletionSnapshotProcedure:
-			databaseServiceCompletionSnapshotHandler.ServeHTTP(w, r)
+		case DatabaseServiceOpenSessionProcedure:
+			databaseServiceOpenSessionHandler.ServeHTTP(w, r)
+		case DatabaseServiceCloseSessionProcedure:
+			databaseServiceCloseSessionHandler.ServeHTTP(w, r)
+		case DatabaseServiceRunQueryProcedure:
+			databaseServiceRunQueryHandler.ServeHTTP(w, r)
+		case DatabaseServiceFetchPageProcedure:
+			databaseServiceFetchPageHandler.ServeHTTP(w, r)
+		case DatabaseServiceFetchCellProcedure:
+			databaseServiceFetchCellHandler.ServeHTTP(w, r)
+		case DatabaseServiceCancelQueryProcedure:
+			databaseServiceCancelQueryHandler.ServeHTTP(w, r)
+		case DatabaseServiceTransactionStateProcedure:
+			databaseServiceTransactionStateHandler.ServeHTTP(w, r)
+		case DatabaseServiceCommitProcedure:
+			databaseServiceCommitHandler.ServeHTTP(w, r)
+		case DatabaseServiceRollbackProcedure:
+			databaseServiceRollbackHandler.ServeHTTP(w, r)
+		case DatabaseServiceListHistoryProcedure:
+			databaseServiceListHistoryHandler.ServeHTTP(w, r)
+		case DatabaseServiceClearHistoryProcedure:
+			databaseServiceClearHistoryHandler.ServeHTTP(w, r)
+		case DatabaseServiceExportResultProcedure:
+			databaseServiceExportResultHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -500,26 +653,50 @@ func (UnimplementedDatabaseServiceHandler) ProvidePassword(context.Context, *con
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ProvidePassword is not implemented"))
 }
 
-func (UnimplementedDatabaseServiceHandler) ListSchemas(context.Context, *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ListSchemas is not implemented"))
+func (UnimplementedDatabaseServiceHandler) OpenSession(context.Context, *connect.Request[v1.OpenSessionRequest]) (*connect.Response[v1.OpenSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.OpenSession is not implemented"))
 }
 
-func (UnimplementedDatabaseServiceHandler) ListObjects(context.Context, *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ListObjects is not implemented"))
+func (UnimplementedDatabaseServiceHandler) CloseSession(context.Context, *connect.Request[v1.CloseSessionRequest]) (*connect.Response[v1.CloseSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.CloseSession is not implemented"))
 }
 
-func (UnimplementedDatabaseServiceHandler) DescribeTable(context.Context, *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.DescribeTable is not implemented"))
+func (UnimplementedDatabaseServiceHandler) RunQuery(context.Context, *connect.Request[v1.RunQueryRequest]) (*connect.Response[v1.RunQueryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.RunQuery is not implemented"))
 }
 
-func (UnimplementedDatabaseServiceHandler) TableDdl(context.Context, *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.TableDdl is not implemented"))
+func (UnimplementedDatabaseServiceHandler) FetchPage(context.Context, *connect.Request[v1.FetchPageRequest]) (*connect.Response[v1.FetchPageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.FetchPage is not implemented"))
 }
 
-func (UnimplementedDatabaseServiceHandler) RefreshSchema(context.Context, *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.RefreshSchema is not implemented"))
+func (UnimplementedDatabaseServiceHandler) FetchCell(context.Context, *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.FetchCell is not implemented"))
 }
 
-func (UnimplementedDatabaseServiceHandler) CompletionSnapshot(context.Context, *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.CompletionSnapshot is not implemented"))
+func (UnimplementedDatabaseServiceHandler) CancelQuery(context.Context, *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.CancelQuery is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) TransactionState(context.Context, *connect.Request[v1.TransactionStateRequest]) (*connect.Response[v1.TransactionStateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.TransactionState is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.Commit is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) Rollback(context.Context, *connect.Request[v1.RollbackRequest]) (*connect.Response[v1.RollbackResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.Rollback is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ListHistory is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ClearHistory is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) ExportResult(context.Context, *connect.Request[v1.ExportResultRequest]) (*connect.Response[v1.ExportResultResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ExportResult is not implemented"))
 }

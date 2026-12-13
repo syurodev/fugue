@@ -520,6 +520,9 @@ func TestLeaseGraceEndToEnd(t *testing.T) {
 	if err := srv.Start(t.Context(), backend); err != nil {
 		t.Fatal(err)
 	}
+	// Services keep timers of their own pending (the database history
+	// retention): only the one the last lease adds is the grace.
+	baseline := clk.Pending()
 	client, httpClient := newTestClient(t, srv.cfg.Socket.Path)
 	if _, err := client.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_TUI, "v1")); err != nil {
 		t.Fatal(err)
@@ -528,8 +531,8 @@ func TestLeaseGraceEndToEnd(t *testing.T) {
 	// through the fake clock and the drain removes the discovery files.
 	httpClient.CloseIdleConnections()
 	<-backend.released
-	if clk.Pending() != 1 {
-		t.Fatalf("grace timer not armed after the last lease dropped: %d pending", clk.Pending())
+	if clk.Pending() != baseline+1 {
+		t.Fatalf("grace timer not armed after the last lease dropped: %d pending, %d before", clk.Pending(), baseline)
 	}
 	clk.Advance(10 * time.Second)
 	<-hp.DrainDone()

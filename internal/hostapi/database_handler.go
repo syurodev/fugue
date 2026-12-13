@@ -17,9 +17,11 @@ import (
 	"github.com/syurodev/fugue/pkg/pb/fugue/database/v1/databasev1connect"
 )
 
-// databaseRequestMaxBytes bounds a request: the largest is a connection with 256
-// column patterns of 512 bytes, a 4 KiB path or three and two 4 KiB secrets.
-const databaseRequestMaxBytes = 256 * 1024
+// databaseRequestMaxBytes bounds a request: the largest is a RunQuery or an export
+// with 1 MiB of SQL (the host refuses more with database.sql_too_large) and its
+// framing; a connection with 256 column patterns of 512 bytes, a 4 KiB path or
+// three and two 4 KiB secrets is far smaller.
+const databaseRequestMaxBytes = (1 << 20) + 64*1024
 
 type databaseHandler struct{ backend app.Backend }
 

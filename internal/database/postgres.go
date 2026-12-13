@@ -3,13 +3,19 @@ package database
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
+	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
+
+// pgMaxMessageBytes is the largest protocol message accepted from a server.
+const pgMaxMessageBytes = 256 << 20
 
 // pgMaxConns bounds the pool of one connection.
 const pgMaxConns = 4
@@ -68,6 +74,19 @@ func pgConfig(spec *Spec) (*pgxpool.Config, error) {
 	cc.SSLNegotiation, cc.SSLCertMode, cc.ChannelBinding = "postgres", "allow", "prefer"
 	cc.MinProtocolVersion, cc.MaxProtocolVersion = "3.0", "3.0"
 	cc.RuntimeParams = map[string]string{"application_name": "fugue"}
+	// A canceled statement is stopped on the server with a cancel request and the
+	// connection stays usable; the default would break the connection instead.
+	cc.BuildContextWatcherHandler = func(pc *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: pc, DeadlineDelay: pgCancelTimeout}
+	}
+	cc.OnNotice = onPgNotice
+	// A message from the server longer than this ends the connection: a row or a
+	// cell cannot fill the host's memory.
+	cc.BuildFrontend = func(r io.Reader, w io.Writer) *pgproto3.Frontend {
+		f := pgproto3.NewFrontend(r, w)
+		f.SetMaxBodyLen(pgMaxMessageBytes)
+		return f
+	}
 	cc.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return spec.Dial(ctx) }
 	cc.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
 	// A server that asks for the password in cleartext, or for anything but a

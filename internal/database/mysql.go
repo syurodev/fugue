@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	myMaxOpen       = 4
+	myMaxOpen       = MaxSessionsPerConnection + 4
 	myMaxIdle       = 2
 	myMaxIdleTime   = 5 * time.Minute
 	myConnectBudget = 15 * time.Second
@@ -57,6 +57,10 @@ func mysqlConfig(spec *Spec) *mysql.Config {
 	cfg.AllowFallbackToPlaintext = false
 	cfg.MultiStatements = false
 	cfg.InterpolateParams = false
+	// The largest packet the driver reads from the server: a cell or a row bigger
+	// than this fails the statement instead of filling memory. 64 MiB is the
+	// driver's default, spelled out so a change of the default cannot raise it.
+	cfg.MaxAllowedPacket = 64 << 20
 	return cfg
 }
 

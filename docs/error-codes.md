@@ -123,6 +123,17 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `database.timeout` | The database server did not answer in time. |
 | `database.tunnel_failed` | The SSH tunnel to the database could not be opened. |
 | `database.unreachable` | The database server could not be reached. |
+| `database.query_failed` | A statement failed on the server; the server's cleaned text and SQLSTATE travel in the statement result, never in the error. |
+| `database.warning_required` | A write or DDL on a prod-labelled connection needs acknowledged_warning = true while the connection's warning is on. |
+| `database.session_not_found` | The query session does not exist, was closed or idled out, or belongs to another workspace. |
+| `database.session_busy` | The session is running a statement; one runs at a time. |
+| `database.session_limit` | The connection already has 16 open sessions. |
+| `database.cursor_expired` | The result cursor or the cell is no longer available: it idled out for 5 minutes, a newer run replaced it, or the cell was not kept. |
+| `database.sql_too_large` | The SQL is larger than 1 MiB or holds more than 1000 statements. |
+| `database.export_path_invalid` | The export path is not an absolute path to a regular file in a directory, or it resolves to a directory, a device or a symlink pointing outside its directory. |
+| `database.export_exists` | The export file exists and overwrite was not confirmed. |
+| `database.export_invalid` | An export needs exactly one read statement and, for SQL INSERT, a table name. |
+| `database.export_too_large` | The export reached the 4 GiB file limit and was removed. |
 | `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |
 | `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
 | `lang.timeout` | The language server did not answer within 5 seconds. |
