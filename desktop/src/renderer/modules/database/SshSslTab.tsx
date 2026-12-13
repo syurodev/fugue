@@ -6,6 +6,7 @@ import type { ComponentType } from "react";
 import { useState } from "react";
 import { Button, FilePathField, Select, Switch, TextField } from "../../../kit";
 import type { DbSslModeVM } from "../../data";
+import { type AgentFill, agentMark } from "./agentFill";
 import { useEngines } from "./engines";
 import { type DbDraft, type DbDraftErrors, type DbDraftPatch, defaultSslMode, sslBelowDefault } from "./model/databaseModel";
 
@@ -29,6 +30,8 @@ export interface SshSslTabProps {
   readonly SshPicker: ComponentType<SshPickerProps>;
   /** The file chooser of the preload bridge; absent in a browser without one, where the path is typed. */
   readonly pickFile: (() => Promise<string | null>) | undefined;
+  /** What an agent filled in this form, for the markers (FUG-307). */
+  readonly fill?: AgentFill | undefined;
 }
 
 const SSL_MODE_LABEL: Readonly<Record<DbSslModeVM, string>> = { disable: "Disable", require: "Require", verify_ca: "Verify CA", verify_full: "Verify full" };
@@ -39,7 +42,7 @@ const MODE_HELPER: Readonly<Record<DbSslModeVM, string>> = {
   verify_full: "Also checks the server's name. Through a tunnel it checks the database's real host, not 127.0.0.1.",
 };
 
-export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicker, pickFile }: SshSslTabProps) {
+export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicker, pickFile, fill }: SshSslTabProps) {
   const engines = useEngines();
   const spec = engines.get(draft.engine);
   const err = (key: keyof DbDraftErrors) => (showErrors ? errors[key] : undefined);
@@ -52,15 +55,18 @@ export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicke
   return (
     <div data-part="db-ssh-ssl" className="flex flex-col gap-xl">
       <section aria-label="SSH tunnel" className="flex flex-col gap-md">
-        <Switch
-          label="Use SSH tunnel"
-          checked={on}
-          disabled={disabled}
-          onCheckedChange={(next) => {
-            setTunnel(next);
-            if (!next) patch({ sshConfigId: "" });
-          }}
-        />
+        <div className="flex items-center">
+          <Switch
+            label="Use SSH tunnel"
+            checked={on}
+            disabled={disabled}
+            onCheckedChange={(next) => {
+              setTunnel(next);
+              if (!next) patch({ sshConfigId: "" });
+            }}
+          />
+          {agentMark(fill, "ssh_config")}
+        </div>
         {on ? (
           <>
             <SshPicker
@@ -80,6 +86,7 @@ export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicke
         <section aria-label="SSL" className="flex flex-col gap-md">
           <Select
             label="SSL mode"
+            labelAdornment={agentMark(fill, "ssl_mode")}
             block
             alignItemWithTrigger={false}
             value={draft.sslMode}
@@ -97,6 +104,7 @@ export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicke
           {verifies ? (
             <FilePathField
               label="CA file"
+              labelAdornment={agentMark(fill, "ca_path")}
               value={draft.caPath}
               onChange={(caPath) => patch({ caPath })}
               pick={pickFile}
@@ -109,6 +117,7 @@ export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicke
             <>
               <FilePathField
                 label="Client certificate file"
+                labelAdornment={agentMark(fill, "cert_path")}
                 value={draft.certPath}
                 onChange={(certPath) => patch({ certPath })}
                 pick={pickFile}
@@ -118,6 +127,7 @@ export function SshSslTab({ draft, patch, errors, showErrors, disabled, SshPicke
               />
               <FilePathField
                 label="Client key file"
+                labelAdornment={agentMark(fill, "key_path")}
                 value={draft.keyPath}
                 onChange={(keyPath) => patch({ keyPath })}
                 pick={pickFile}

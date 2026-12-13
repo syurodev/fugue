@@ -18,3 +18,10 @@ export {
   stillAgentFilled,
 } from "./adapter";
 export { decidePrefill, type PrefillSituation, type PrefillTarget } from "./policy";
+export {
+  type AgentApplication,
+  type AgentAsk,
+  type AgentRequestParams,
+  type AgentRequestState,
+  useAgentRequests,
+} from "./useAgentRequests";

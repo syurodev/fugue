@@ -55,6 +55,9 @@ func newUIHost(t *testing.T) *uiHost {
 	if err := svc.Registry().RegisterModule("ssh", []uiactions.Screen{sshUIScreen(hp.rt.sshService)}); err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.Registry().RegisterModule("database", []uiactions.Screen{databaseUIScreen(hp.rt.databaseService, hp.rt.sshService)}); err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.Registry().RegisterModule("secrets", []uiactions.Screen{secretsUIScreen()}); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +82,16 @@ func (h *uiHost) prefill(t *testing.T, draft uiactions.Draft) (uiactions.Result,
 		return res, fmt.Errorf("prefill: %w", err)
 	}
 	return res, nil
+}
+
+// prefillDB is prefill for the Database screen of the same session.
+func (h *uiHost) prefillDB(t *testing.T, draft uiactions.Draft) error {
+	t.Helper()
+	h.clk.Advance(uiactions.RateWindow)
+	if _, err := h.svc.Prefill(t.Context(), uiSess, uiScreenDatabase, draft); err != nil {
+		return fmt.Errorf("prefill the database screen: %w", err)
+	}
+	return nil
 }
 
 func (h *uiHost) saveSSH(t *testing.T, name string, scope SSHScope, mutate func(c *SSHConfig), secret string) SSHConfig {
@@ -114,7 +127,7 @@ func TestUIAE05SSHScreenRefusesHostileValues(t *testing.T) {
 		"bidi in a host":      {fHost: "bastion.example.com\u202e"},
 		"colon in a hostname": {fHost: "a:b"},
 		"empty host":          {fHost: ""},
-		"option user":         {fUser: "-oProxyCommand=x"},
+		"option user":         {fUser: optionHost},
 		"space in a user":     {fUser: "de ploy"},
 		"control in a user":   {fUser: "dep\x07loy"},
 		"relative key path":   {fKeyPath: "id_ed25519"},
@@ -133,7 +146,7 @@ func TestUIAE05SSHScreenRefusesHostileValues(t *testing.T) {
 	}
 	good := uiactions.Draft{
 		fName: "staging bastion", fHost: "bastion.example.com", fPort: json.Number("2222"), fUser: testSSHUser,
-		fAuth: authKeyFile, fKeyPath: "~/.ssh/id_ed25519", fSaveMode: "UNTIL_RESTART", fScope: scopeWorkspace,
+		fAuth: authKeyFile, fKeyPath: "~/.ssh/id_ed25519", fSaveMode: saveUntil, fScope: scopeWorkspace,
 	}
 	win := h.window(t)
 	res, err := h.prefill(t, good)
@@ -153,7 +166,7 @@ func TestUIAE05SSHScreenRefusesHostileValues(t *testing.T) {
 func TestUIAE17SSHScreenRestrictions(t *testing.T) {
 	t.Parallel()
 	h := newUIHost(t)
-	h.saveSSH(t, "bastion", SSHScope{Kind: sshconn.ScopeWorkspace, WorkspaceID: uiWS1}, nil, "")
+	h.saveSSH(t, nameBastion, SSHScope{Kind: sshconn.ScopeWorkspace, WorkspaceID: uiWS1}, nil, "")
 	h.saveSSH(t, "twin", SSHScope{Kind: sshconn.ScopeGlobal}, nil, "")
 	h.saveSSH(t, "twin", SSHScope{Kind: sshconn.ScopeWorkspace, WorkspaceID: uiWS1}, nil, "")
 	h.saveSSH(t, "chained", SSHScope{Kind: sshconn.ScopeGlobal}, func(c *SSHConfig) {
@@ -165,10 +178,10 @@ func TestUIAE17SSHScreenRestrictions(t *testing.T) {
 	for name, draft := range map[string]uiactions.Draft{
 		"global scope":             {fScope: "Global"},
 		"scope in lower case":      {fScope: string(sshconn.ScopeWorkspace)},
-		"save forever":             {fSaveMode: "FOREVER"},
+		"save forever":             {fSaveMode: saveForever},
 		"key path with agent":      {fAuth: "AGENT", fKeyPath: sampleKeyPath},
 		"key path with a password": {fAuth: "PASSWORD", fKeyPath: sampleKeyPath},
-		"jump that is missing":     {fProxyJump: "nobody"},
+		"jump that is missing":     {fProxyJump: nameNobody},
 		"jump of a workspace":      {fProxyJump: "foreign"},
 		"jump with its own one":    {fProxyJump: "chained"},
 		"jump that is ambiguous":   {fProxyJump: "twin"},
@@ -181,9 +194,9 @@ func TestUIAE17SSHScreenRestrictions(t *testing.T) {
 	}
 	for name, draft := range map[string]uiactions.Draft{
 		"workspace scope": {fScope: scopeWorkspace},
-		"never":           {fSaveMode: "NEVER"},
-		"until restart":   {fSaveMode: "UNTIL_RESTART"},
-		"known jump":      {fProxyJump: "bastion"},
+		"never":           {fSaveMode: saveNever},
+		"until restart":   {fSaveMode: saveUntil},
+		"known jump":      {fProxyJump: nameBastion},
 		"key file":        {fAuth: authKeyFile, fKeyPath: sampleKeyPath},
 		"key path alone":  {fKeyPath: sampleKeyPath},
 	} {
@@ -192,11 +205,11 @@ func TestUIAE17SSHScreenRestrictions(t *testing.T) {
 		}
 	}
 	// A password or passphrase can never be sent, by any spelling.
-	for _, name := range []string{"password", "passphrase", "ssh_password", "token", "secret", "key_material"} {
+	for _, name := range []string{fPassword, "passphrase", "ssh_password", "token", "secret", "key_material"} {
 		_, err := h.prefill(t, uiactions.Draft{name: "x"})
 		wantUIRefusal(t, err, uiactions.CodeSecretField)
 	}
-	for _, name := range []string{"label", "environment", "color", "ssl_mode", "comment"} {
+	for _, name := range []string{fLabel, fEnvironment, fColor, fSSLMode, fComment} {
 		_, err := h.prefill(t, uiactions.Draft{name: "x"})
 		wantUIRefusal(t, err, uiactions.CodeUnknownField)
 	}

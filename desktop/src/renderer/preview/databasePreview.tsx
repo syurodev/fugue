@@ -3,7 +3,9 @@
 // URL's password never comes back and is held by handle; the catalog answers partially (a schema without permission, a list cut
 // at its cap). It records only lengths of secrets, never a value.
 //
-// `?scene=empty` starts with no connections. A spec reads what the screens sent from `window.__databasePreviewRecorded`.
+// `?scene=empty` starts with no connections. `?scene=agent` starts with an empty slot and listens to the workspace's `ui:` topic: a spec
+// pushes a request with `window.__databasePreview.agent(request)` (FUG-307).
+// A spec reads what the screens sent from `window.__databasePreviewRecorded`.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
@@ -39,12 +41,14 @@ import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
 import { ListResponseSchema, SshAuth, SshConfigSchema, SshConfigService, SshSaveMode, SshScopeKind } from "../../gen/fugue/ssh/v1/ssh_pb";
 import { ListWorkspacesResponseSchema, WorkspaceService, WorkspaceSummarySchema } from "../../gen/fugue/workspace/v1/workspace_pb";
 import { applyThemeMode, type ThemeMode } from "../../kit";
+import { AgentAppFrame } from "../agentui/AgentAppFrame";
 import { createHostData, HostDataProvider } from "../data";
 import { AppFrame } from "../frame/AppFrame";
 import type { FrameData } from "../frame/frameData";
 import { SAMPLE_SESSIONS, SAMPLE_WORKSPACES } from "../frame/sampleData";
 import { connectionColorHex } from "../modules/database/model/databaseLabels";
 import { HostConnectionManager } from "../rpc/hostConnection";
+import { createUiFeed, type PreviewAgentRequest } from "./agentUiFeed";
 
 const NOW = Date.UTC(2026, 12 - 1, 13, 9, 30);
 
@@ -179,12 +183,20 @@ export function DatabasePreview() {
       }
     };
     (window as unknown as { __databasePreviewRecorded?: DatabasePreviewRecord }).__databasePreviewRecorded = record;
+    const uiFeed = createUiFeed();
+    (window as unknown as { __databasePreview?: { agent(request: PreviewAgentRequest): void } }).__databasePreview = {
+      agent: (request) => uiFeed.push("ws-fugue", request),
+    };
 
     const transport = createRouterTransport(({ service }) => {
       service(HostService, {
         hostStatus: () => create(HostStatusResponseSchema, { hostVersion: "preview-1", incarnationId: "inc-preview" }),
         async *subscribe(_req, ctx) {
           yield create(SubscribeResponseSchema, { kind: { case: "snapshot", value: { sequence: 1n, incarnationId: "inc-preview", state: new Uint8Array() } } });
+          if (_req.topic.startsWith("ui:")) {
+            yield* uiFeed.stream(_req.topic, ctx.signal);
+            return;
+          }
           await new Promise<void>((resolve) => {
             if (ctx.signal.aborted) resolve();
             else ctx.signal.addEventListener("abort", () => resolve(), { once: true });
@@ -401,7 +413,7 @@ export function DatabasePreview() {
     });
 
     const mgr = new HostConnectionManager({ transport });
-    return { hostData: createHostData({ transport, manager: mgr }), manager: mgr };
+    return { hostData: createHostData({ transport, manager: mgr, agentUiClaim: async () => true }), manager: mgr };
   }, [scene]);
 
   useEffect(() => {
@@ -428,12 +440,18 @@ export function DatabasePreview() {
 
   const frameData = useMemo<FrameData>(() => {
     const pane = { kind: "database" as const, title: "Database", workspaceId: "ws-fugue" };
-    return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [pane], fillPanes: [pane] };
-  }, []);
+    // The agent scene starts with nothing but an empty slot: the screen is opened by a request.
+    const start = scene === "agent" ? { kind: "empty" as const, title: "Empty slot" } : pane;
+    return { workspaces: SAMPLE_WORKSPACES, sessions: SAMPLE_SESSIONS, initialPanes: [start], fillPanes: [pane] };
+  }, [scene]);
 
   return (
     <HostDataProvider data={hostData}>
-      <AppFrame initialTheme={theme} platformOverride="linux" initialPreset="1-up" data={frameData} requestedSection={{ section: "database", nonce: 1 }} />
+      {scene === "agent" ? (
+        <AgentAppFrame initialTheme={theme} platformOverride="linux" initialPreset="1-up" data={frameData} />
+      ) : (
+        <AppFrame initialTheme={theme} platformOverride="linux" initialPreset="1-up" data={frameData} requestedSection={{ section: "database", nonce: 1 }} />
+      )}
     </HostDataProvider>
   );
 }

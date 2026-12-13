@@ -132,6 +132,9 @@ func (hp *HostProcess) newUIActionsService(d *uiActionsDeps) (*UIActionsService,
 	if hp.rt.sshService != nil {
 		logUIRegistration("ssh", reg.RegisterModule("ssh", []uiactions.Screen{sshUIScreen(hp.rt.sshService)}))
 	}
+	if hp.rt.databaseService != nil && hp.rt.sshService != nil {
+		logUIRegistration("database", reg.RegisterModule("database", []uiactions.Screen{databaseUIScreen(hp.rt.databaseService, hp.rt.sshService)}))
+	}
 	logUIRegistration("secrets", reg.RegisterModule("secrets", []uiactions.Screen{secretsUIScreen()}))
 	hp.rt.uiActions = &UIActionsService{svc: svc}
 	return hp.rt.uiActions, nil

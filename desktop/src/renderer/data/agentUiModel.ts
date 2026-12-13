@@ -7,13 +7,14 @@
 export interface AgentScreenDef {
   readonly screen: string;
   /** The slot kind that shows the screen. */
-  readonly slot: "ssh" | "vault";
+  readonly slot: "ssh" | "vault" | "database";
   readonly title: string;
 }
 
 export const AGENT_SCREENS: readonly AgentScreenDef[] = [
   { screen: "ssh.config", slot: "ssh", title: "SSH configurations" },
   { screen: "secrets.list", slot: "vault", title: "Vault & Secrets" },
+  { screen: "database.connection", slot: "database", title: "Database" },
 ];
 
 export type AgentRequestKind = "open" | "prefill";

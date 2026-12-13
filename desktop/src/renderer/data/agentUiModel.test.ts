@@ -65,7 +65,7 @@ describe("agent ui receiver (UIA-E12, UIA-T03, UIA-T06)", () => {
 
   it("drops a screen it cannot show, matching the id exactly", async () => {
     const { receiver: r, deliver } = receiver();
-    expect(await r.accept("ws-1", bytes(wire({ screen: "database.connection" })))).toBe("unknown_screen");
+    expect(await r.accept("ws-1", bytes(wire({ screen: "terminal.session" })))).toBe("unknown_screen");
     expect(await r.accept("ws-1", bytes(wire({ screen: "SSH.config", request_id: "r2" })))).toBe("unknown_screen");
     expect(await r.accept("ws-1", bytes(wire({ screen: "ssh.config ", request_id: "r3" })))).toBe("unknown_screen");
     expect(deliver).not.toHaveBeenCalled();

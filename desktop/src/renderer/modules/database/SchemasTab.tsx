@@ -6,6 +6,7 @@
 import { Plus, X } from "lucide-react";
 import { Button, Checkbox, IconButton, Spinner, TextField } from "../../../kit";
 import { classifyDbError, dbFailureText, useDbSchemaChoices, visibleText } from "../../data";
+import { type AgentFill, agentMark } from "./agentFill";
 import { useEngines } from "./engines";
 import { type DbDraft, type DbDraftPatch, isFilterPattern, MAX_FILTER_ENTRIES, patternsMatching, schemaShown, toggleSchemaFilter } from "./model/databaseModel";
 
@@ -13,9 +14,11 @@ export interface SchemasTabProps {
   readonly draft: DbDraft;
   readonly patch: (patch: DbDraftPatch) => void;
   readonly disabled: boolean;
+  /** What an agent filled in this form, for the markers (FUG-307). */
+  readonly fill?: AgentFill | undefined;
 }
 
-export function SchemasTab({ draft, patch, disabled }: SchemasTabProps) {
+export function SchemasTab({ draft, patch, disabled, fill }: SchemasTabProps) {
   const spec = useEngines().get(draft.engine);
   const saved = draft.id !== "";
   // The list reads the connection as it is saved: the host has no other. Typing a different database or driver in the form does not change it until Save.
@@ -33,12 +36,21 @@ export function SchemasTab({ draft, patch, disabled }: SchemasTabProps) {
     return (
       <p data-part="db-schemas-note" className="m-0 text-body text-fg-muted">
         Save the connection first. The schemas are read from the server with the saved settings.
+        {draft.schemaFilter.length > 0 ? (
+          <span className="mt-sm block" data-part="db-schema-draft">
+            The schemas to show are set to <span className="font-mono text-code-small text-fg">{visibleText(draft.schemaFilter.join(", "))}</span>.
+            {agentMark(fill, "schema_filter")}
+          </span>
+        ) : null}
       </p>
     );
   }
   return (
     <div data-part="db-schemas" className="flex flex-col gap-md">
-      <p className="m-0 text-small text-fg-muted">{spec.schemasHint}</p>
+      <p className="m-0 text-small text-fg-muted">
+        {spec.schemasHint}
+        {agentMark(fill, "schema_filter")}
+      </p>
       {read.isFetching && !read.data ? (
         <div className="flex items-center gap-sm text-small text-fg-muted">
           <Spinner size="sm" /> Reading the schemas…

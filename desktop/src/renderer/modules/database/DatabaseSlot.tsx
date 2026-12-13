@@ -5,9 +5,11 @@
 import { Database, Plus } from "lucide-react";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { Banner, Button, Dialog, SlotContainer } from "../../../kit";
-import { type DbConnectionVM, dbFailureText, useDbConnections, useWorkspaces } from "../../data";
+import { AgentBanner, AgentDiff, AgentReplaceCard, useAgentRequests } from "../../agentui";
+import { type DbConnectionVM, dbFailureText, useDbConnections, useSshConfigs, useWorkspaces } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
 import { DatabaseEditor } from "./DatabaseEditor";
+import { previewDbDraft } from "./dbPrefill";
 import { useEngines } from "./engines";
 import { type DbDraft, draftFromConnection, emptyDbDraft } from "./model/databaseModel";
 import type { SshPickerProps } from "./SshSslTab";
@@ -40,6 +42,7 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
   const list = useDbConnections(workspaceId);
   const connections = list.data?.connections ?? [];
   const withheld = list.data?.detailsWithheld ?? false;
+  const sshList = useSshConfigs(workspaceId);
   const wanted = useDatabaseView((s) => s.selection);
   // What the form shows. It follows the sidebar's selection, except while the form holds changes that are not saved.
   const [shown, setShown] = useState<DatabaseSelection | null>(wanted);
@@ -62,7 +65,42 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
 
   const seed: DbDraft | null = shown?.kind === "new" ? emptyDbDraft(workspaceId, engines) : selected ? draftFromConnection(selected, engines) : null;
   // Locked, the host sends names only and the form would be blank: the editor starts over when the vault unlocks.
-  const editorKey = `${shown?.kind === "new" ? `new-${shown.nonce}` : (selected?.id ?? "none")}:${withheld ? "locked" : "open"}`;
+  const baseKey = shown?.kind === "new" ? `new-${shown.nonce}` : (selected?.id ?? "none");
+
+  // An agent's request (FUG-307): a draft meant for a new connection must not land in a saved one the user has not chosen.
+  const agent = useAgentRequests({
+    screen: "database.connection",
+    workspaceId,
+    ready: list.data !== undefined && !withheld && sshList.data !== undefined,
+    hasItem: (id) => connections.some((c) => c.id === id),
+    target: shown?.kind === "new" ? "new" : selected ? "existing" : "none",
+    currentId: selected?.id,
+    unsaved,
+    baseKey,
+    openItem: (id) => databaseViewStore.getState().select({ kind: "connection", id }),
+    freshNew: () => {
+      // The user agreed to replace the form, so no "Discard your changes?" question follows.
+      databaseViewStore.getState().newConnection();
+      const next = databaseViewStore.getState().selection;
+      setUnsaved(false);
+      setShown(next);
+      return `new-${next?.kind === "new" ? next.nonce : 0}`;
+    },
+  });
+  const editorKey = `${baseKey}:${withheld ? "locked" : "open"}:${agent.application?.request.requestId ?? ""}`;
+
+  // Before the user agrees to replace a saved connection's form, show what the draft would change in it (UIA-15).
+  const asked = agent.ask?.currentId === undefined ? undefined : connections.find((c) => c.id === agent.ask?.currentId);
+  const preview = agent.ask && asked ? previewDbDraft(asked, agent.ask.request.draft, { engines, sshConfigs: sshList.data?.configs ?? [] }) : undefined;
+  const askCard = agent.ask ? (
+    <AgentReplaceCard
+      sessionLabel={agent.ask.request.sessionLabel}
+      reason={agent.ask.reason}
+      onReplace={agent.replace}
+      onKeep={agent.keep}
+      preview={preview ? <AgentDiff changes={preview.changes} clearsSecret={preview.cleared.name !== ""} secretName={preview.cleared.name} /> : undefined}
+    />
+  ) : undefined;
 
   const open = useCallback((c: DbConnectionVM) => databaseViewStore.getState().select({ kind: "connection", id: c.id }), []);
   const empty = list.data !== undefined && connections.length === 0 && shown === null;
@@ -97,8 +135,13 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
           ),
         }}
         banner={
-          withheld ? (
-            <Banner kind="warning" message="The vault is locked, so only names are shown. Unlock it to see the details and to make changes." />
+          withheld || agent.entry?.bannerOpen ? (
+            <div className="flex flex-col gap-sm">
+              {withheld ? (
+                <Banner kind="warning" message="The vault is locked, so only names are shown. Unlock it to see the details and to make changes." />
+              ) : null}
+              <AgentBanner entry={agent.entry} />
+            </div>
           ) : undefined
         }
       >
@@ -117,6 +160,8 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
               onDuplicated={open}
               onDeleted={() => databaseViewStore.getState().select(null)}
               onUnsavedChange={setUnsaved}
+              agent={agent.application ?? undefined}
+              agentAsk={askCard}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-md p-xl">

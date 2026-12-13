@@ -3,10 +3,11 @@
 // drawn. The password is write-only: it starts empty, the host never sends one back, and Save clears it.
 
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button, ChoiceField, ComboboxField, cn, Select, Switch, Textarea, TextField, ToggleGroup, ToggleGroupItem } from "../../../kit";
 import { type DbAuthVM, type DbParsedUrlVM, type DbSaveModeVM, hasHiddenCharacters, useDbDatabases, visibleText } from "../../data";
 
+import { type AgentFill, agentMark } from "./agentFill";
 import { useEngines } from "./engines";
 import { CONNECTION_COLORS, ENV_PRESETS, isProdLike } from "./model/databaseLabels";
 import { DB_SAVE_MODE_LABEL, type DbConnType, type DbDraft, type DbDraftErrors, type DbDraftPatch, MAX_COMMENT } from "./model/databaseModel";
@@ -20,6 +21,10 @@ export interface GeneralTabProps {
   readonly showErrors: boolean;
   readonly disabled: boolean;
   readonly workspaceName: string;
+  /** What an agent filled in this form, for the markers (FUG-307). */
+  readonly fill?: AgentFill | undefined;
+  /** Under the password: where it will go, when an agent opened this form. */
+  readonly secretNote?: ReactNode;
 }
 
 const SAVE_MODES: readonly DbSaveModeVM[] = ["forever", "until_restart", "never"];
@@ -133,7 +138,7 @@ function EnvironmentRow({
   );
 }
 
-export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disabled, workspaceName }: GeneralTabProps) {
+export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disabled, workspaceName, fill, secretNote }: GeneralTabProps) {
   const engines = useEngines();
   const spec = engines.get(draft.engine);
   const err = (key: keyof DbDraftErrors) => (showErrors ? errors[key] : undefined);
@@ -150,6 +155,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
       <div className="grid grid-cols-1 gap-lg @[560px]:grid-cols-2">
         <TextField
           label="Name"
+          labelAdornment={agentMark(fill, "name")}
           value={draft.name}
           onValueChange={(name) => patch({ name })}
           error={err("name")}
@@ -162,6 +168,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
       <div className="grid grid-cols-1 items-end gap-lg @[560px]:grid-cols-2">
         <Select
           label="Driver"
+          labelAdornment={agentMark(fill, "engine")}
           block
           alignItemWithTrigger={false}
           value={draft.engine}
@@ -198,13 +205,22 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
         <div className="grid grid-cols-[minmax(0,1fr)_112px] gap-md">
           <TextField
             label="Host"
+            labelAdornment={agentMark(fill, "host")}
             value={draft.host}
             onValueChange={(host) => patch({ host })}
             error={err("host")}
             disabled={disabled}
             placeholder="db.example.internal"
           />
-          <TextField label="Port" variant="number" value={draft.port} onValueChange={(port) => patch({ port })} error={err("port")} disabled={disabled} />
+          <TextField
+            label="Port"
+            labelAdornment={agentMark(fill, "port", true)}
+            variant="number"
+            value={draft.port}
+            onValueChange={(port) => patch({ port })}
+            error={err("port")}
+            disabled={disabled}
+          />
         </div>
       ) : (
         <p data-part="db-url-summary" className="m-0 text-small text-fg-muted">
@@ -218,6 +234,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
       {spec.authKinds.length > 1 ? (
         <ChoiceField<DbAuthVM>
           label="Authentication"
+          labelAdornment={agentMark(fill, "auth")}
           value={draft.auth}
           onChange={(auth) => patch({ auth })}
           disabled={disabled}
@@ -231,6 +248,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
             {spec.hasUser ? (
               <TextField
                 label="User"
+                labelAdornment={agentMark(fill, "user")}
                 value={draft.user}
                 onValueChange={(user) => patch({ user })}
                 error={err("user")}
@@ -245,15 +263,23 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
               value={draft.password}
               onValueChange={(password) => patch({ password })}
               placeholder={
-                draft.pendingId !== "" ? "Held from the URL" : draft.hasPassword && !draft.clearPassword ? "Stored. Type to replace." : "Enter the password"
+                draft.pendingId !== ""
+                  ? "Held from the URL"
+                  : draft.hasPassword && !draft.clearPassword
+                    ? "Stored. Type to replace."
+                    : fill
+                      ? "Type the password"
+                      : "Enter the password"
               }
               helper={PASSWORD_HELPER[draft.saveMode]}
               disabled={disabled}
             />
           </div>
+          {secretNote}
           <div className="grid grid-cols-1 items-end gap-lg @[560px]:grid-cols-2">
             <Select
               label="Save password"
+              labelAdornment={agentMark(fill, "save_mode")}
               block
               value={draft.saveMode}
               onValueChange={(next) => next && patch({ saveMode: next as DbSaveModeVM })}
@@ -281,6 +307,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
       {spec.listsDatabases ? (
         <ComboboxField
           label={spec.databaseLabel}
+          labelAdornment={agentMark(fill, "database")}
           options={dbs.databases.map((n) => ({ value: n, label: visibleText(n) }))}
           value={draft.database}
           onValueChange={(database) => patch({ database })}
@@ -301,12 +328,19 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
           disabled={disabled}
         />
       ) : (
-        <TextField label={spec.databaseLabel} value={draft.database} onValueChange={(database) => patch({ database })} disabled={disabled} />
+        <TextField
+          label={spec.databaseLabel}
+          labelAdornment={agentMark(fill, "database")}
+          value={draft.database}
+          onValueChange={(database) => patch({ database })}
+          disabled={disabled}
+        />
       )}
 
       <div className="flex flex-col gap-xs">
         <label htmlFor="db-comment" className="text-label text-fg select-none">
           Comment
+          {agentMark(fill, "comment")}
         </label>
         <Textarea
           id="db-comment"
@@ -324,6 +358,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
       {saved ? null : (
         <ChoiceField<"global" | "workspace">
           label="Scope"
+          labelAdornment={agentMark(fill, "scope")}
           value={draft.scope}
           onChange={(scope) => patch({ scope })}
           disabled={disabled}
