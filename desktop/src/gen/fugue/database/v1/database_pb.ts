@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/database/v1/database.proto.
  */
 export const file_fugue_database_v1_database: GenFile = /*@__PURE__*/
-  fileDesc("CiBmdWd1ZS9kYXRhYmFzZS92MS9kYXRhYmFzZS5wcm90bxIRZnVndWUuZGF0YWJhc2UudjEiaQoFRGJTc2wSKgoEbW9kZRgBIAEoDjIcLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiU3NsTW9kZRIPCgdjYV9wYXRoGAIgASgJEhEKCWNlcnRfcGF0aBgDIAEoCRIQCghrZXlfcGF0aBgEIAEoCSK+BQoMRGJDb25uZWN0aW9uEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSKwoGZW5naW5lGAMgASgOMhsuZnVndWUuZGF0YWJhc2UudjEuRGJFbmdpbmUSDAoEaG9zdBgEIAEoCRIMCgRwb3J0GAUgASgNEhAKCGRhdGFiYXNlGAYgASgJEgwKBHVzZXIYByABKAkSJwoEYXV0aBgIIAEoDjIZLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQXV0aBIwCglzYXZlX21vZGUYCSABKA4yHS5mdWd1ZS5kYXRhYmFzZS52MS5EYlNhdmVNb2RlEhUKDXNzaF9jb25maWdfaWQYCiABKAkSJQoDc3NsGAsgASgLMhguZnVndWUuZGF0YWJhc2UudjEuRGJTc2wSEQoJZW52X2xhYmVsGAwgASgJEg0KBWNvbG9yGA0gASgJEg8KB2NvbW1lbnQYDiABKAkSFQoNc2NoZW1hX2ZpbHRlchgPIAMoCRIZChFzZW5zaXRpdmVfY29sdW1ucxgQIAMoCRIkChd3YXJuX2JlZm9yZV9wcm9kX3dyaXRlcxgRIAEoCEgAiAEBEjIKCnNjb3BlX2tpbmQYEiABKA4yHi5mdWd1ZS5kYXRhYmFzZS52MS5EYlNjb3BlS2luZBIUCgx3b3Jrc3BhY2VfaWQYEyABKAkSFAoMaGFzX3Bhc3N3b3JkGBQgASgIEhgKEGhhc19rZXlfcGFzc3dvcmQYFSABKAgSEQoJcHJvZF9saWtlGBYgASgIEi4KCmNyZWF0ZWRfYXQYFyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYGCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQhoKGF93YXJuX2JlZm9yZV9wcm9kX3dyaXRlcyIuChZMaXN0Q29ubmVjdGlvbnNSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCSJpChdMaXN0Q29ubmVjdGlvbnNSZXNwb25zZRI0Cgtjb25uZWN0aW9ucxgBIAMoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbhIYChBkZXRhaWxzX3dpdGhoZWxkGAIgASgIIjgKFEdldENvbm5lY3Rpb25SZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCSJMChVHZXRDb25uZWN0aW9uUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbiLGAQoVU2F2ZUNvbm5lY3Rpb25SZXF1ZXN0EjMKCmNvbm5lY3Rpb24YASABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbm5lY3Rpb24SFQoIcGFzc3dvcmQYAiABKAxCA4ABARIWCg5jbGVhcl9wYXNzd29yZBgDIAEoCBIZCgxrZXlfcGFzc3dvcmQYBCABKAxCA4ABARIaChJjbGVhcl9rZXlfcGFzc3dvcmQYBSABKAgSEgoKcGVuZGluZ19pZBgGIAEoCSJNChZTYXZlQ29ubmVjdGlvblJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbm5lY3Rpb24iOwoXRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QSCgoCaWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIhoKGERlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZSJMChpEdXBsaWNhdGVDb25uZWN0aW9uUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDAoEbmFtZRgDIAEoCSJSChtEdXBsaWNhdGVDb25uZWN0aW9uUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbiItChlQYXJzZUNvbm5lY3Rpb25VUkxSZXF1ZXN0EhAKA3VybBgBIAEoCUIDgAEBIn8KGlBhcnNlQ29ubmVjdGlvblVSTFJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbm5lY3Rpb24SGAoQcGFzc3dvcmRfcHJlc2VudBgCIAEoCBISCgpwZW5kaW5nX2lkGAMgASgJIqgBChVUZXN0Q29ubmVjdGlvblJlcXVlc3QSMwoKY29ubmVjdGlvbhgBIAEoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbhIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSFQoIcGFzc3dvcmQYAyABKAxCA4ABARIZCgxrZXlfcGFzc3dvcmQYBCABKAxCA4ABARISCgpwZW5kaW5nX2lkGAUgASgJIpUBCgpEYlRlc3RTdGVwEicKBHN0ZXAYASABKA4yGS5mdWd1ZS5kYXRhYmFzZS52MS5EYlN0ZXASLwoGc3RhdHVzGAIgASgOMh8uZnVndWUuZGF0YWJhc2UudjEuRGJTdGVwU3RhdHVzEhIKCmVycm9yX2NvZGUYAyABKAkSGQoRdHVubmVsX2Vycm9yX2NvZGUYBCABKAkieQoMRGJUZXN0UmVzdWx0EgoKAm9rGAEgASgIEi0KBmZhaWxlZBgCIAEoCzIdLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVGVzdFN0ZXASFgoOc2VydmVyX3ZlcnNpb24YAyABKAkSFgoOc2VydmVyX21lc3NhZ2UYBCABKAkigwEKFlRlc3RDb25uZWN0aW9uUmVzcG9uc2USLQoEc3RlcBgBIAEoCzIdLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVGVzdFN0ZXBIABIxCgZyZXN1bHQYAiABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYlRlc3RSZXN1bHRIAEIHCgVldmVudCI4ChRMaXN0RGF0YWJhc2VzUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiKgoVTGlzdERhdGFiYXNlc1Jlc3BvbnNlEhEKCWRhdGFiYXNlcxgBIAMoCSJsChZQcm92aWRlUGFzc3dvcmRSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIVCghwYXNzd29yZBgDIAEoDEIDgAEBEhkKDGtleV9wYXNzd29yZBgEIAEoDEIDgAEBIhkKF1Byb3ZpZGVQYXNzd29yZFJlc3BvbnNlKlIKCERiRW5naW5lEhkKFURCX0VOR0lORV9VTlNQRUNJRklFRBAAEhYKEkRCX0VOR0lORV9QT1NUR1JFUxABEhMKD0RCX0VOR0lORV9NWVNRTBACKk4KBkRiQXV0aBIXChNEQl9BVVRIX1VOU1BFQ0lGSUVEEAASGQoVREJfQVVUSF9VU0VSX1BBU1NXT1JEEAESEAoMREJfQVVUSF9OT05FEAIqfAoKRGJTYXZlTW9kZRIcChhEQl9TQVZFX01PREVfVU5TUEVDSUZJRUQQABIYChREQl9TQVZFX01PREVfRk9SRVZFUhABEh4KGkRCX1NBVkVfTU9ERV9VTlRJTF9SRVNUQVJUEAISFgoSREJfU0FWRV9NT0RFX05FVkVSEAMqkgEKCURiU3NsTW9kZRIbChdEQl9TU0xfTU9ERV9VTlNQRUNJRklFRBAAEhcKE0RCX1NTTF9NT0RFX0RJU0FCTEUQARIXChNEQl9TU0xfTU9ERV9SRVFVSVJFEAISGQoVREJfU1NMX01PREVfVkVSSUZZX0NBEAMSGwoXREJfU1NMX01PREVfVkVSSUZZX0ZVTEwQBCpjCgtEYlNjb3BlS2luZBIdChlEQl9TQ09QRV9LSU5EX1VOU1BFQ0lGSUVEEAASGAoUREJfU0NPUEVfS0lORF9HTE9CQUwQARIbChdEQl9TQ09QRV9LSU5EX1dPUktTUEFDRRACKpIBCgZEYlN0ZXASFwoTREJfU1RFUF9VTlNQRUNJRklFRBAAEhIKDkRCX1NURVBfVFVOTkVMEAESDwoLREJfU1RFUF9UQ1AQAhIPCgtEQl9TVEVQX1NTTBADEhAKDERCX1NURVBfQVVUSBAEEhQKEERCX1NURVBfREFUQUJBU0UQBRIRCg1EQl9TVEVQX1FVRVJZEAYqYAoMRGJTdGVwU3RhdHVzEh4KGkRCX1NURVBfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFQoRREJfU1RFUF9TVEFUVVNfT0sQARIZChVEQl9TVEVQX1NUQVRVU19GQUlMRUQQAjLTBwoPRGF0YWJhc2VTZXJ2aWNlEmgKD0xpc3RDb25uZWN0aW9ucxIpLmZ1Z3VlLmRhdGFiYXNlLnYxLkxpc3RDb25uZWN0aW9uc1JlcXVlc3QaKi5mdWd1ZS5kYXRhYmFzZS52MS5MaXN0Q29ubmVjdGlvbnNSZXNwb25zZRJiCg1HZXRDb25uZWN0aW9uEicuZnVndWUuZGF0YWJhc2UudjEuR2V0Q29ubmVjdGlvblJlcXVlc3QaKC5mdWd1ZS5kYXRhYmFzZS52MS5HZXRDb25uZWN0aW9uUmVzcG9uc2USZQoOU2F2ZUNvbm5lY3Rpb24SKC5mdWd1ZS5kYXRhYmFzZS52MS5TYXZlQ29ubmVjdGlvblJlcXVlc3QaKS5mdWd1ZS5kYXRhYmFzZS52MS5TYXZlQ29ubmVjdGlvblJlc3BvbnNlEmsKEERlbGV0ZUNvbm5lY3Rpb24SKi5mdWd1ZS5kYXRhYmFzZS52MS5EZWxldGVDb25uZWN0aW9uUmVxdWVzdBorLmZ1Z3VlLmRhdGFiYXNlLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZRJ0ChNEdXBsaWNhdGVDb25uZWN0aW9uEi0uZnVndWUuZGF0YWJhc2UudjEuRHVwbGljYXRlQ29ubmVjdGlvblJlcXVlc3QaLi5mdWd1ZS5kYXRhYmFzZS52MS5EdXBsaWNhdGVDb25uZWN0aW9uUmVzcG9uc2UScQoSUGFyc2VDb25uZWN0aW9uVVJMEiwuZnVndWUuZGF0YWJhc2UudjEuUGFyc2VDb25uZWN0aW9uVVJMUmVxdWVzdBotLmZ1Z3VlLmRhdGFiYXNlLnYxLlBhcnNlQ29ubmVjdGlvblVSTFJlc3BvbnNlEmcKDlRlc3RDb25uZWN0aW9uEiguZnVndWUuZGF0YWJhc2UudjEuVGVzdENvbm5lY3Rpb25SZXF1ZXN0GikuZnVndWUuZGF0YWJhc2UudjEuVGVzdENvbm5lY3Rpb25SZXNwb25zZTABEmIKDUxpc3REYXRhYmFzZXMSJy5mdWd1ZS5kYXRhYmFzZS52MS5MaXN0RGF0YWJhc2VzUmVxdWVzdBooLmZ1Z3VlLmRhdGFiYXNlLnYxLkxpc3REYXRhYmFzZXNSZXNwb25zZRJoCg9Qcm92aWRlUGFzc3dvcmQSKS5mdWd1ZS5kYXRhYmFzZS52MS5Qcm92aWRlUGFzc3dvcmRSZXF1ZXN0GiouZnVndWUuZGF0YWJhc2UudjEuUHJvdmlkZVBhc3N3b3JkUmVzcG9uc2VCywEKFWNvbS5mdWd1ZS5kYXRhYmFzZS52MUINRGF0YWJhc2VQcm90b1ABWj1naXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS9kYXRhYmFzZS92MTtkYXRhYmFzZXYxogIDRkRYqgIRRnVndWUuRGF0YWJhc2UuVjHKAhFGdWd1ZVxEYXRhYmFzZVxWMeICHUZ1Z3VlXERhdGFiYXNlXFYxXEdQQk1ldGFkYXRh6gITRnVndWU6OkRhdGFiYXNlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("CiBmdWd1ZS9kYXRhYmFzZS92MS9kYXRhYmFzZS5wcm90bxIRZnVndWUuZGF0YWJhc2UudjEiaQoFRGJTc2wSKgoEbW9kZRgBIAEoDjIcLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiU3NsTW9kZRIPCgdjYV9wYXRoGAIgASgJEhEKCWNlcnRfcGF0aBgDIAEoCRIQCghrZXlfcGF0aBgEIAEoCSK+BQoMRGJDb25uZWN0aW9uEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSKwoGZW5naW5lGAMgASgOMhsuZnVndWUuZGF0YWJhc2UudjEuRGJFbmdpbmUSDAoEaG9zdBgEIAEoCRIMCgRwb3J0GAUgASgNEhAKCGRhdGFiYXNlGAYgASgJEgwKBHVzZXIYByABKAkSJwoEYXV0aBgIIAEoDjIZLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQXV0aBIwCglzYXZlX21vZGUYCSABKA4yHS5mdWd1ZS5kYXRhYmFzZS52MS5EYlNhdmVNb2RlEhUKDXNzaF9jb25maWdfaWQYCiABKAkSJQoDc3NsGAsgASgLMhguZnVndWUuZGF0YWJhc2UudjEuRGJTc2wSEQoJZW52X2xhYmVsGAwgASgJEg0KBWNvbG9yGA0gASgJEg8KB2NvbW1lbnQYDiABKAkSFQoNc2NoZW1hX2ZpbHRlchgPIAMoCRIZChFzZW5zaXRpdmVfY29sdW1ucxgQIAMoCRIkChd3YXJuX2JlZm9yZV9wcm9kX3dyaXRlcxgRIAEoCEgAiAEBEjIKCnNjb3BlX2tpbmQYEiABKA4yHi5mdWd1ZS5kYXRhYmFzZS52MS5EYlNjb3BlS2luZBIUCgx3b3Jrc3BhY2VfaWQYEyABKAkSFAoMaGFzX3Bhc3N3b3JkGBQgASgIEhgKEGhhc19rZXlfcGFzc3dvcmQYFSABKAgSEQoJcHJvZF9saWtlGBYgASgIEi4KCmNyZWF0ZWRfYXQYFyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYGCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQhoKGF93YXJuX2JlZm9yZV9wcm9kX3dyaXRlcyIuChZMaXN0Q29ubmVjdGlvbnNSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCSJpChdMaXN0Q29ubmVjdGlvbnNSZXNwb25zZRI0Cgtjb25uZWN0aW9ucxgBIAMoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbhIYChBkZXRhaWxzX3dpdGhoZWxkGAIgASgIIjgKFEdldENvbm5lY3Rpb25SZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCSJMChVHZXRDb25uZWN0aW9uUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbiLGAQoVU2F2ZUNvbm5lY3Rpb25SZXF1ZXN0EjMKCmNvbm5lY3Rpb24YASABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbm5lY3Rpb24SFQoIcGFzc3dvcmQYAiABKAxCA4ABARIWCg5jbGVhcl9wYXNzd29yZBgDIAEoCBIZCgxrZXlfcGFzc3dvcmQYBCABKAxCA4ABARIaChJjbGVhcl9rZXlfcGFzc3dvcmQYBSABKAgSEgoKcGVuZGluZ19pZBgGIAEoCSJNChZTYXZlQ29ubmVjdGlvblJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbm5lY3Rpb24iOwoXRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QSCgoCaWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIhoKGERlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZSJMChpEdXBsaWNhdGVDb25uZWN0aW9uUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDAoEbmFtZRgDIAEoCSJSChtEdXBsaWNhdGVDb25uZWN0aW9uUmVzcG9uc2USMwoKY29ubmVjdGlvbhgBIAEoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbiItChlQYXJzZUNvbm5lY3Rpb25VUkxSZXF1ZXN0EhAKA3VybBgBIAEoCUIDgAEBIn8KGlBhcnNlQ29ubmVjdGlvblVSTFJlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbm5lY3Rpb24SGAoQcGFzc3dvcmRfcHJlc2VudBgCIAEoCBISCgpwZW5kaW5nX2lkGAMgASgJIqgBChVUZXN0Q29ubmVjdGlvblJlcXVlc3QSMwoKY29ubmVjdGlvbhgBIAEoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29ubmVjdGlvbhIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSFQoIcGFzc3dvcmQYAyABKAxCA4ABARIZCgxrZXlfcGFzc3dvcmQYBCABKAxCA4ABARISCgpwZW5kaW5nX2lkGAUgASgJIpUBCgpEYlRlc3RTdGVwEicKBHN0ZXAYASABKA4yGS5mdWd1ZS5kYXRhYmFzZS52MS5EYlN0ZXASLwoGc3RhdHVzGAIgASgOMh8uZnVndWUuZGF0YWJhc2UudjEuRGJTdGVwU3RhdHVzEhIKCmVycm9yX2NvZGUYAyABKAkSGQoRdHVubmVsX2Vycm9yX2NvZGUYBCABKAkieQoMRGJUZXN0UmVzdWx0EgoKAm9rGAEgASgIEi0KBmZhaWxlZBgCIAEoCzIdLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVGVzdFN0ZXASFgoOc2VydmVyX3ZlcnNpb24YAyABKAkSFgoOc2VydmVyX21lc3NhZ2UYBCABKAkigwEKFlRlc3RDb25uZWN0aW9uUmVzcG9uc2USLQoEc3RlcBgBIAEoCzIdLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVGVzdFN0ZXBIABIxCgZyZXN1bHQYAiABKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYlRlc3RSZXN1bHRIAEIHCgVldmVudCI4ChRMaXN0RGF0YWJhc2VzUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiKgoVTGlzdERhdGFiYXNlc1Jlc3BvbnNlEhEKCWRhdGFiYXNlcxgBIAMoCSJsChZQcm92aWRlUGFzc3dvcmRSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIVCghwYXNzd29yZBgDIAEoDEIDgAEBEhkKDGtleV9wYXNzd29yZBgEIAEoDEIDgAEBIhkKF1Byb3ZpZGVQYXNzd29yZFJlc3BvbnNlIigKB0RiSWRlbnQSDAoEbmFtZRgBIAEoCRIPCgdkaXNwbGF5GAIgASgJIkAKEERiQ2F0YWxvZ1dhcm5pbmcSDAoEY29kZRgBIAEoCRIOCgZzY2hlbWEYAiABKAkSDgoGb2JqZWN0GAMgASgJIlkKCERiU2NoZW1hEigKBG5hbWUYASABKAsyGi5mdWd1ZS5kYXRhYmFzZS52MS5EYklkZW50Eg8KB2NvbW1lbnQYAiABKAkSEgoKYWNjZXNzaWJsZRgDIAEoCCJjCghEYk9iamVjdBIoCgRuYW1lGAEgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBItCgRraW5kGAIgASgOMh8uZnVndWUuZGF0YWJhc2UudjEuRGJPYmplY3RLaW5kIs0BCghEYkNvbHVtbhIoCgRuYW1lGAEgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBIPCgdvcmRpbmFsGAIgASgNEgwKBHR5cGUYAyABKAkSEAoIbnVsbGFibGUYBCABKAgSGgoSZGVmYXVsdF9leHByZXNzaW9uGAUgASgJEhMKC2hhc19kZWZhdWx0GAYgASgIEhEKCWdlbmVyYXRlZBgHIAEoCRIPCgdjb21tZW50GAggASgJEhEKCXNlbnNpdGl2ZRgJIAEoCCJCCgVEYktleRIMCgRuYW1lGAEgASgJEisKB2NvbHVtbnMYAiADKAsyGi5mdWd1ZS5kYXRhYmFzZS52MS5EYklkZW50IoEBCgdEYkluZGV4EgwKBG5hbWUYASABKAkSDgoGbWV0aG9kGAIgASgJEg4KBnVuaXF1ZRgDIAEoCBIPCgdwcmltYXJ5GAQgASgIEhIKCmNvbnN0cmFpbnQYBSABKAgSDwoHY29sdW1ucxgGIAMoCRISCgpkZWZpbml0aW9uGAcgASgJIugCCgxEYkZvcmVpZ25LZXkSDAoEbmFtZRgBIAEoCRIQCghvdXRnb2luZxgCIAEoCBIqCgZzY2hlbWEYAyABKAsyGi5mdWd1ZS5kYXRhYmFzZS52MS5EYklkZW50EikKBXRhYmxlGAQgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBIrCgdjb2x1bW5zGAUgAygLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBIuCgpyZWZfc2NoZW1hGAYgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBItCglyZWZfdGFibGUYByABKAsyGi5mdWd1ZS5kYXRhYmFzZS52MS5EYklkZW50Ei8KC3JlZl9jb2x1bW5zGAggAygLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBIRCglvbl91cGRhdGUYCSABKAkSEQoJb25fZGVsZXRlGAogASgJIkgKEkxpc3RTY2hlbWFzUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEAoIZGF0YWJhc2UYAyABKAkiegoTTGlzdFNjaGVtYXNSZXNwb25zZRIsCgdzY2hlbWFzGAEgAygLMhsuZnVndWUuZGF0YWJhc2UudjEuRGJTY2hlbWESNQoId2FybmluZ3MYAiADKAsyIy5mdWd1ZS5kYXRhYmFzZS52MS5EYkNhdGFsb2dXYXJuaW5nIlgKEkxpc3RPYmplY3RzUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEAoIZGF0YWJhc2UYAyABKAkSDgoGc2NoZW1hGAQgASgJInoKE0xpc3RPYmplY3RzUmVzcG9uc2USLAoHb2JqZWN0cxgBIAMoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiT2JqZWN0EjUKCHdhcm5pbmdzGAIgAygLMiMuZnVndWUuZGF0YWJhc2UudjEuRGJDYXRhbG9nV2FybmluZyJpChREZXNjcmliZVRhYmxlUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEAoIZGF0YWJhc2UYAyABKAkSDgoGc2NoZW1hGAQgASgJEg0KBXRhYmxlGAUgASgJIqQEChVEZXNjcmliZVRhYmxlUmVzcG9uc2USKgoGc2NoZW1hGAEgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBIoCgRuYW1lGAIgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBItCgRraW5kGAMgASgOMh8uZnVndWUuZGF0YWJhc2UudjEuRGJPYmplY3RLaW5kEg8KB2NvbW1lbnQYBCABKAkSLAoHY29sdW1ucxgFIAMoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29sdW1uEi0KC3ByaW1hcnlfa2V5GAYgASgLMhguZnVndWUuZGF0YWJhc2UudjEuRGJLZXkSLQoLdW5pcXVlX2tleXMYByADKAsyGC5mdWd1ZS5kYXRhYmFzZS52MS5EYktleRIrCgdpbmRleGVzGAggAygLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJbmRleBI1Cgxmb3JlaWduX2tleXMYCSADKAsyHy5mdWd1ZS5kYXRhYmFzZS52MS5EYkZvcmVpZ25LZXkSNgoNcmVmZXJlbmNlZF9ieRgKIAMoCzIfLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiRm9yZWlnbktleRIWCg5lc3RpbWF0ZWRfcm93cxgLIAEoAxI1Cgh3YXJuaW5ncxgMIAMoCzIjLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ2F0YWxvZ1dhcm5pbmciZAoPVGFibGVEZGxSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIQCghkYXRhYmFzZRgDIAEoCRIOCgZzY2hlbWEYBCABKAkSDQoFdGFibGUYBSABKAkidQoQVGFibGVEZGxSZXNwb25zZRILCgNkZGwYASABKAkSHQoVaGFzX2hpZGRlbl9jaGFyYWN0ZXJzGAIgASgIEjUKCHdhcm5pbmdzGAMgAygLMiMuZnVndWUuZGF0YWJhc2UudjEuRGJDYXRhbG9nV2FybmluZyJaChRSZWZyZXNoU2NoZW1hUmVxdWVzdBIKCgJpZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEAoIZGF0YWJhc2UYAyABKAkSDgoGc2NoZW1hGAQgASgJIhcKFVJlZnJlc2hTY2hlbWFSZXNwb25zZSJgChlDb21wbGV0aW9uU25hcHNob3RSZXF1ZXN0EgoKAmlkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIQCghkYXRhYmFzZRgDIAEoCRIPCgdzY2hlbWFzGAQgAygJIkwKEkRiQ29tcGxldGlvbkNvbHVtbhIoCgRuYW1lGAEgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBIMCgR0eXBlGAIgASgJIqQBChFEYkNvbXBsZXRpb25UYWJsZRIoCgRuYW1lGAEgASgLMhouZnVndWUuZGF0YWJhc2UudjEuRGJJZGVudBItCgRraW5kGAIgASgOMh8uZnVndWUuZGF0YWJhc2UudjEuRGJPYmplY3RLaW5kEjYKB2NvbHVtbnMYAyADKAsyJS5mdWd1ZS5kYXRhYmFzZS52MS5EYkNvbXBsZXRpb25Db2x1bW4idAoSRGJDb21wbGV0aW9uU2NoZW1hEigKBG5hbWUYASABKAsyGi5mdWd1ZS5kYXRhYmFzZS52MS5EYklkZW50EjQKBnRhYmxlcxgCIAMoCzIkLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ29tcGxldGlvblRhYmxlIp4BChpDb21wbGV0aW9uU25hcHNob3RSZXNwb25zZRI2CgdzY2hlbWFzGAEgAygLMiUuZnVndWUuZGF0YWJhc2UudjEuRGJDb21wbGV0aW9uU2NoZW1hEhEKCXRydW5jYXRlZBgCIAEoCBI1Cgh3YXJuaW5ncxgDIAMoCzIjLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiQ2F0YWxvZ1dhcm5pbmcqUgoIRGJFbmdpbmUSGQoVREJfRU5HSU5FX1VOU1BFQ0lGSUVEEAASFgoSREJfRU5HSU5FX1BPU1RHUkVTEAESEwoPREJfRU5HSU5FX01ZU1FMEAIqTgoGRGJBdXRoEhcKE0RCX0FVVEhfVU5TUEVDSUZJRUQQABIZChVEQl9BVVRIX1VTRVJfUEFTU1dPUkQQARIQCgxEQl9BVVRIX05PTkUQAip8CgpEYlNhdmVNb2RlEhwKGERCX1NBVkVfTU9ERV9VTlNQRUNJRklFRBAAEhgKFERCX1NBVkVfTU9ERV9GT1JFVkVSEAESHgoaREJfU0FWRV9NT0RFX1VOVElMX1JFU1RBUlQQAhIWChJEQl9TQVZFX01PREVfTkVWRVIQAyqSAQoJRGJTc2xNb2RlEhsKF0RCX1NTTF9NT0RFX1VOU1BFQ0lGSUVEEAASFwoTREJfU1NMX01PREVfRElTQUJMRRABEhcKE0RCX1NTTF9NT0RFX1JFUVVJUkUQAhIZChVEQl9TU0xfTU9ERV9WRVJJRllfQ0EQAxIbChdEQl9TU0xfTU9ERV9WRVJJRllfRlVMTBAEKmMKC0RiU2NvcGVLaW5kEh0KGURCX1NDT1BFX0tJTkRfVU5TUEVDSUZJRUQQABIYChREQl9TQ09QRV9LSU5EX0dMT0JBTBABEhsKF0RCX1NDT1BFX0tJTkRfV09SS1NQQUNFEAIqkgEKBkRiU3RlcBIXChNEQl9TVEVQX1VOU1BFQ0lGSUVEEAASEgoOREJfU1RFUF9UVU5ORUwQARIPCgtEQl9TVEVQX1RDUBACEg8KC0RCX1NURVBfU1NMEAMSEAoMREJfU1RFUF9BVVRIEAQSFAoQREJfU1RFUF9EQVRBQkFTRRAFEhEKDURCX1NURVBfUVVFUlkQBipgCgxEYlN0ZXBTdGF0dXMSHgoaREJfU1RFUF9TVEFUVVNfVU5TUEVDSUZJRUQQABIVChFEQl9TVEVQX1NUQVRVU19PSxABEhkKFURCX1NURVBfU1RBVFVTX0ZBSUxFRBACKt8BCgxEYk9iamVjdEtpbmQSHgoaREJfT0JKRUNUX0tJTkRfVU5TUEVDSUZJRUQQABIYChREQl9PQkpFQ1RfS0lORF9UQUJMRRABEhcKE0RCX09CSkVDVF9LSU5EX1ZJRVcQAhIkCiBEQl9PQkpFQ1RfS0lORF9NQVRFUklBTElaRURfVklFVxADEhsKF0RCX09CSkVDVF9LSU5EX1NFUVVFTkNFEAQSGwoXREJfT0JKRUNUX0tJTkRfRlVOQ1RJT04QBRIcChhEQl9PQkpFQ1RfS0lORF9QUk9DRURVUkUQBjKfDAoPRGF0YWJhc2VTZXJ2aWNlEmgKD0xpc3RDb25uZWN0aW9ucxIpLmZ1Z3VlLmRhdGFiYXNlLnYxLkxpc3RDb25uZWN0aW9uc1JlcXVlc3QaKi5mdWd1ZS5kYXRhYmFzZS52MS5MaXN0Q29ubmVjdGlvbnNSZXNwb25zZRJiCg1HZXRDb25uZWN0aW9uEicuZnVndWUuZGF0YWJhc2UudjEuR2V0Q29ubmVjdGlvblJlcXVlc3QaKC5mdWd1ZS5kYXRhYmFzZS52MS5HZXRDb25uZWN0aW9uUmVzcG9uc2USZQoOU2F2ZUNvbm5lY3Rpb24SKC5mdWd1ZS5kYXRhYmFzZS52MS5TYXZlQ29ubmVjdGlvblJlcXVlc3QaKS5mdWd1ZS5kYXRhYmFzZS52MS5TYXZlQ29ubmVjdGlvblJlc3BvbnNlEmsKEERlbGV0ZUNvbm5lY3Rpb24SKi5mdWd1ZS5kYXRhYmFzZS52MS5EZWxldGVDb25uZWN0aW9uUmVxdWVzdBorLmZ1Z3VlLmRhdGFiYXNlLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZRJ0ChNEdXBsaWNhdGVDb25uZWN0aW9uEi0uZnVndWUuZGF0YWJhc2UudjEuRHVwbGljYXRlQ29ubmVjdGlvblJlcXVlc3QaLi5mdWd1ZS5kYXRhYmFzZS52MS5EdXBsaWNhdGVDb25uZWN0aW9uUmVzcG9uc2UScQoSUGFyc2VDb25uZWN0aW9uVVJMEiwuZnVndWUuZGF0YWJhc2UudjEuUGFyc2VDb25uZWN0aW9uVVJMUmVxdWVzdBotLmZ1Z3VlLmRhdGFiYXNlLnYxLlBhcnNlQ29ubmVjdGlvblVSTFJlc3BvbnNlEmcKDlRlc3RDb25uZWN0aW9uEiguZnVndWUuZGF0YWJhc2UudjEuVGVzdENvbm5lY3Rpb25SZXF1ZXN0GikuZnVndWUuZGF0YWJhc2UudjEuVGVzdENvbm5lY3Rpb25SZXNwb25zZTABEmIKDUxpc3REYXRhYmFzZXMSJy5mdWd1ZS5kYXRhYmFzZS52MS5MaXN0RGF0YWJhc2VzUmVxdWVzdBooLmZ1Z3VlLmRhdGFiYXNlLnYxLkxpc3REYXRhYmFzZXNSZXNwb25zZRJoCg9Qcm92aWRlUGFzc3dvcmQSKS5mdWd1ZS5kYXRhYmFzZS52MS5Qcm92aWRlUGFzc3dvcmRSZXF1ZXN0GiouZnVndWUuZGF0YWJhc2UudjEuUHJvdmlkZVBhc3N3b3JkUmVzcG9uc2USXAoLTGlzdFNjaGVtYXMSJS5mdWd1ZS5kYXRhYmFzZS52MS5MaXN0U2NoZW1hc1JlcXVlc3QaJi5mdWd1ZS5kYXRhYmFzZS52MS5MaXN0U2NoZW1hc1Jlc3BvbnNlElwKC0xpc3RPYmplY3RzEiUuZnVndWUuZGF0YWJhc2UudjEuTGlzdE9iamVjdHNSZXF1ZXN0GiYuZnVndWUuZGF0YWJhc2UudjEuTGlzdE9iamVjdHNSZXNwb25zZRJiCg1EZXNjcmliZVRhYmxlEicuZnVndWUuZGF0YWJhc2UudjEuRGVzY3JpYmVUYWJsZVJlcXVlc3QaKC5mdWd1ZS5kYXRhYmFzZS52MS5EZXNjcmliZVRhYmxlUmVzcG9uc2USUwoIVGFibGVEZGwSIi5mdWd1ZS5kYXRhYmFzZS52MS5UYWJsZURkbFJlcXVlc3QaIy5mdWd1ZS5kYXRhYmFzZS52MS5UYWJsZURkbFJlc3BvbnNlEmIKDVJlZnJlc2hTY2hlbWESJy5mdWd1ZS5kYXRhYmFzZS52MS5SZWZyZXNoU2NoZW1hUmVxdWVzdBooLmZ1Z3VlLmRhdGFiYXNlLnYxLlJlZnJlc2hTY2hlbWFSZXNwb25zZRJxChJDb21wbGV0aW9uU25hcHNob3QSLC5mdWd1ZS5kYXRhYmFzZS52MS5Db21wbGV0aW9uU25hcHNob3RSZXF1ZXN0Gi0uZnVndWUuZGF0YWJhc2UudjEuQ29tcGxldGlvblNuYXBzaG90UmVzcG9uc2VCywEKFWNvbS5mdWd1ZS5kYXRhYmFzZS52MUINRGF0YWJhc2VQcm90b1ABWj1naXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS9kYXRhYmFzZS92MTtkYXRhYmFzZXYxogIDRkRYqgIRRnVndWUuRGF0YWJhc2UuVjHKAhFGdWd1ZVxEYXRhYmFzZVxWMeICHUZ1Z3VlXERhdGFiYXNlXFYxXEdQQk1ldGFkYXRh6gITRnVndWU6OkRhdGFiYXNlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * DbSsl holds the SSL settings. The files are paths as typed; the host reads
@@ -738,6 +738,779 @@ export const ProvidePasswordResponseSchema: GenMessage<ProvidePasswordResponse> 
   messageDesc(file_fugue_database_v1_database, 21);
 
 /**
+ * DbIdent is a name the server sent (database.mdx §8). name is exact and is the
+ * key to send back to describe the object; it can hold quotes, ';', bidi
+ * characters and newlines. display is for showing: control, bidi and other
+ * format characters are replaced by visible \u{XXXX} escapes. Both are plain
+ * text and never markup.
+ *
+ * @generated from message fugue.database.v1.DbIdent
+ */
+export type DbIdent = Message<"fugue.database.v1.DbIdent"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string display = 2;
+   */
+  display: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbIdent.
+ * Use `create(DbIdentSchema)` to create a new message.
+ */
+export const DbIdentSchema: GenMessage<DbIdent> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 22);
+
+/**
+ * DbCatalogWarning says what a partial result lacks. Its fields are Fugue's own
+ * codes and names the server listed; it never carries server text.
+ *
+ * @generated from message fugue.database.v1.DbCatalogWarning
+ */
+export type DbCatalogWarning = Message<"fugue.database.v1.DbCatalogWarning"> & {
+  /**
+   * code is permission_denied, not_visible, truncated or skipped_name.
+   *
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string schema = 2;
+   */
+  schema: string;
+
+  /**
+   * @generated from field: string object = 3;
+   */
+  object: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbCatalogWarning.
+ * Use `create(DbCatalogWarningSchema)` to create a new message.
+ */
+export const DbCatalogWarningSchema: GenMessage<DbCatalogWarning> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 23);
+
+/**
+ * @generated from message fugue.database.v1.DbSchema
+ */
+export type DbSchema = Message<"fugue.database.v1.DbSchema"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 1;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: string comment = 2;
+   */
+  comment: string;
+
+  /**
+   * accessible is false when the role may not use the schema.
+   *
+   * @generated from field: bool accessible = 3;
+   */
+  accessible: boolean;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbSchema.
+ * Use `create(DbSchemaSchema)` to create a new message.
+ */
+export const DbSchemaSchema: GenMessage<DbSchema> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 24);
+
+/**
+ * @generated from message fugue.database.v1.DbObject
+ */
+export type DbObject = Message<"fugue.database.v1.DbObject"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 1;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: fugue.database.v1.DbObjectKind kind = 2;
+   */
+  kind: DbObjectKind;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbObject.
+ * Use `create(DbObjectSchema)` to create a new message.
+ */
+export const DbObjectSchema: GenMessage<DbObject> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 25);
+
+/**
+ * @generated from message fugue.database.v1.DbColumn
+ */
+export type DbColumn = Message<"fugue.database.v1.DbColumn"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 1;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: uint32 ordinal = 2;
+   */
+  ordinal: number;
+
+  /**
+   * @generated from field: string type = 3;
+   */
+  type: string;
+
+  /**
+   * @generated from field: bool nullable = 4;
+   */
+  nullable: boolean;
+
+  /**
+   * @generated from field: string default_expression = 5;
+   */
+  defaultExpression: string;
+
+  /**
+   * @generated from field: bool has_default = 6;
+   */
+  hasDefault: boolean;
+
+  /**
+   * generated is empty, stored, identity_always or identity_default.
+   *
+   * @generated from field: string generated = 7;
+   */
+  generated: string;
+
+  /**
+   * @generated from field: string comment = 8;
+   */
+  comment: string;
+
+  /**
+   * sensitive is true when the connection marks the column sensitive.
+   *
+   * @generated from field: bool sensitive = 9;
+   */
+  sensitive: boolean;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbColumn.
+ * Use `create(DbColumnSchema)` to create a new message.
+ */
+export const DbColumnSchema: GenMessage<DbColumn> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 26);
+
+/**
+ * @generated from message fugue.database.v1.DbKey
+ */
+export type DbKey = Message<"fugue.database.v1.DbKey"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbIdent columns = 2;
+   */
+  columns: DbIdent[];
+};
+
+/**
+ * Describes the message fugue.database.v1.DbKey.
+ * Use `create(DbKeySchema)` to create a new message.
+ */
+export const DbKeySchema: GenMessage<DbKey> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 27);
+
+/**
+ * @generated from message fugue.database.v1.DbIndex
+ */
+export type DbIndex = Message<"fugue.database.v1.DbIndex"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string method = 2;
+   */
+  method: string;
+
+  /**
+   * @generated from field: bool unique = 3;
+   */
+  unique: boolean;
+
+  /**
+   * @generated from field: bool primary = 4;
+   */
+  primary: boolean;
+
+  /**
+   * @generated from field: bool constraint = 5;
+   */
+  constraint: boolean;
+
+  /**
+   * columns are the key columns; an expression is its text.
+   *
+   * @generated from field: repeated string columns = 6;
+   */
+  columns: string[];
+
+  /**
+   * @generated from field: string definition = 7;
+   */
+  definition: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbIndex.
+ * Use `create(DbIndexSchema)` to create a new message.
+ */
+export const DbIndexSchema: GenMessage<DbIndex> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 28);
+
+/**
+ * @generated from message fugue.database.v1.DbForeignKey
+ */
+export type DbForeignKey = Message<"fugue.database.v1.DbForeignKey"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * outgoing is true when the described table holds the key. Then schema and
+   * table are the described table and ref_* the table it points to; for an
+   * incoming key they are the holder and ref_* the described table.
+   *
+   * @generated from field: bool outgoing = 2;
+   */
+  outgoing: boolean;
+
+  /**
+   * @generated from field: fugue.database.v1.DbIdent schema = 3;
+   */
+  schema?: DbIdent | undefined;
+
+  /**
+   * @generated from field: fugue.database.v1.DbIdent table = 4;
+   */
+  table?: DbIdent | undefined;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbIdent columns = 5;
+   */
+  columns: DbIdent[];
+
+  /**
+   * @generated from field: fugue.database.v1.DbIdent ref_schema = 6;
+   */
+  refSchema?: DbIdent | undefined;
+
+  /**
+   * @generated from field: fugue.database.v1.DbIdent ref_table = 7;
+   */
+  refTable?: DbIdent | undefined;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbIdent ref_columns = 8;
+   */
+  refColumns: DbIdent[];
+
+  /**
+   * @generated from field: string on_update = 9;
+   */
+  onUpdate: string;
+
+  /**
+   * @generated from field: string on_delete = 10;
+   */
+  onDelete: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbForeignKey.
+ * Use `create(DbForeignKeySchema)` to create a new message.
+ */
+export const DbForeignKeySchema: GenMessage<DbForeignKey> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 29);
+
+/**
+ * @generated from message fugue.database.v1.ListSchemasRequest
+ */
+export type ListSchemasRequest = Message<"fugue.database.v1.ListSchemasRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * database is the connection's own database, or empty for it. MySQL ignores it.
+   *
+   * @generated from field: string database = 3;
+   */
+  database: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.ListSchemasRequest.
+ * Use `create(ListSchemasRequestSchema)` to create a new message.
+ */
+export const ListSchemasRequestSchema: GenMessage<ListSchemasRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 30);
+
+/**
+ * @generated from message fugue.database.v1.ListSchemasResponse
+ */
+export type ListSchemasResponse = Message<"fugue.database.v1.ListSchemasResponse"> & {
+  /**
+   * @generated from field: repeated fugue.database.v1.DbSchema schemas = 1;
+   */
+  schemas: DbSchema[];
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCatalogWarning warnings = 2;
+   */
+  warnings: DbCatalogWarning[];
+};
+
+/**
+ * Describes the message fugue.database.v1.ListSchemasResponse.
+ * Use `create(ListSchemasResponseSchema)` to create a new message.
+ */
+export const ListSchemasResponseSchema: GenMessage<ListSchemasResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 31);
+
+/**
+ * @generated from message fugue.database.v1.ListObjectsRequest
+ */
+export type ListObjectsRequest = Message<"fugue.database.v1.ListObjectsRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string database = 3;
+   */
+  database: string;
+
+  /**
+   * @generated from field: string schema = 4;
+   */
+  schema: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.ListObjectsRequest.
+ * Use `create(ListObjectsRequestSchema)` to create a new message.
+ */
+export const ListObjectsRequestSchema: GenMessage<ListObjectsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 32);
+
+/**
+ * @generated from message fugue.database.v1.ListObjectsResponse
+ */
+export type ListObjectsResponse = Message<"fugue.database.v1.ListObjectsResponse"> & {
+  /**
+   * @generated from field: repeated fugue.database.v1.DbObject objects = 1;
+   */
+  objects: DbObject[];
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCatalogWarning warnings = 2;
+   */
+  warnings: DbCatalogWarning[];
+};
+
+/**
+ * Describes the message fugue.database.v1.ListObjectsResponse.
+ * Use `create(ListObjectsResponseSchema)` to create a new message.
+ */
+export const ListObjectsResponseSchema: GenMessage<ListObjectsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 33);
+
+/**
+ * @generated from message fugue.database.v1.DescribeTableRequest
+ */
+export type DescribeTableRequest = Message<"fugue.database.v1.DescribeTableRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string database = 3;
+   */
+  database: string;
+
+  /**
+   * @generated from field: string schema = 4;
+   */
+  schema: string;
+
+  /**
+   * @generated from field: string table = 5;
+   */
+  table: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.DescribeTableRequest.
+ * Use `create(DescribeTableRequestSchema)` to create a new message.
+ */
+export const DescribeTableRequestSchema: GenMessage<DescribeTableRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 34);
+
+/**
+ * @generated from message fugue.database.v1.DescribeTableResponse
+ */
+export type DescribeTableResponse = Message<"fugue.database.v1.DescribeTableResponse"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent schema = 1;
+   */
+  schema?: DbIdent | undefined;
+
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 2;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: fugue.database.v1.DbObjectKind kind = 3;
+   */
+  kind: DbObjectKind;
+
+  /**
+   * @generated from field: string comment = 4;
+   */
+  comment: string;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbColumn columns = 5;
+   */
+  columns: DbColumn[];
+
+  /**
+   * @generated from field: fugue.database.v1.DbKey primary_key = 6;
+   */
+  primaryKey?: DbKey | undefined;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbKey unique_keys = 7;
+   */
+  uniqueKeys: DbKey[];
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbIndex indexes = 8;
+   */
+  indexes: DbIndex[];
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbForeignKey foreign_keys = 9;
+   */
+  foreignKeys: DbForeignKey[];
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbForeignKey referenced_by = 10;
+   */
+  referencedBy: DbForeignKey[];
+
+  /**
+   * estimated_rows is the server's estimate, or -1 when it has none.
+   *
+   * @generated from field: int64 estimated_rows = 11;
+   */
+  estimatedRows: bigint;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCatalogWarning warnings = 12;
+   */
+  warnings: DbCatalogWarning[];
+};
+
+/**
+ * Describes the message fugue.database.v1.DescribeTableResponse.
+ * Use `create(DescribeTableResponseSchema)` to create a new message.
+ */
+export const DescribeTableResponseSchema: GenMessage<DescribeTableResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 35);
+
+/**
+ * @generated from message fugue.database.v1.TableDdlRequest
+ */
+export type TableDdlRequest = Message<"fugue.database.v1.TableDdlRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string database = 3;
+   */
+  database: string;
+
+  /**
+   * @generated from field: string schema = 4;
+   */
+  schema: string;
+
+  /**
+   * @generated from field: string table = 5;
+   */
+  table: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.TableDdlRequest.
+ * Use `create(TableDdlRequestSchema)` to create a new message.
+ */
+export const TableDdlRequestSchema: GenMessage<TableDdlRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 36);
+
+/**
+ * @generated from message fugue.database.v1.TableDdlResponse
+ */
+export type TableDdlResponse = Message<"fugue.database.v1.TableDdlResponse"> & {
+  /**
+   * @generated from field: string ddl = 1;
+   */
+  ddl: string;
+
+  /**
+   * has_hidden_characters is true when ddl holds a control or bidi character
+   * because an identifier has one; show it visibly.
+   *
+   * @generated from field: bool has_hidden_characters = 2;
+   */
+  hasHiddenCharacters: boolean;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCatalogWarning warnings = 3;
+   */
+  warnings: DbCatalogWarning[];
+};
+
+/**
+ * Describes the message fugue.database.v1.TableDdlResponse.
+ * Use `create(TableDdlResponseSchema)` to create a new message.
+ */
+export const TableDdlResponseSchema: GenMessage<TableDdlResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 37);
+
+/**
+ * @generated from message fugue.database.v1.RefreshSchemaRequest
+ */
+export type RefreshSchemaRequest = Message<"fugue.database.v1.RefreshSchemaRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string database = 3;
+   */
+  database: string;
+
+  /**
+   * schema is empty to refresh the whole database.
+   *
+   * @generated from field: string schema = 4;
+   */
+  schema: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.RefreshSchemaRequest.
+ * Use `create(RefreshSchemaRequestSchema)` to create a new message.
+ */
+export const RefreshSchemaRequestSchema: GenMessage<RefreshSchemaRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 38);
+
+/**
+ * @generated from message fugue.database.v1.RefreshSchemaResponse
+ */
+export type RefreshSchemaResponse = Message<"fugue.database.v1.RefreshSchemaResponse"> & {
+};
+
+/**
+ * Describes the message fugue.database.v1.RefreshSchemaResponse.
+ * Use `create(RefreshSchemaResponseSchema)` to create a new message.
+ */
+export const RefreshSchemaResponseSchema: GenMessage<RefreshSchemaResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 39);
+
+/**
+ * @generated from message fugue.database.v1.CompletionSnapshotRequest
+ */
+export type CompletionSnapshotRequest = Message<"fugue.database.v1.CompletionSnapshotRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string database = 3;
+   */
+  database: string;
+
+  /**
+   * schemas are the schemas to include; empty means every shown schema.
+   *
+   * @generated from field: repeated string schemas = 4;
+   */
+  schemas: string[];
+};
+
+/**
+ * Describes the message fugue.database.v1.CompletionSnapshotRequest.
+ * Use `create(CompletionSnapshotRequestSchema)` to create a new message.
+ */
+export const CompletionSnapshotRequestSchema: GenMessage<CompletionSnapshotRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 40);
+
+/**
+ * @generated from message fugue.database.v1.DbCompletionColumn
+ */
+export type DbCompletionColumn = Message<"fugue.database.v1.DbCompletionColumn"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 1;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: string type = 2;
+   */
+  type: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.DbCompletionColumn.
+ * Use `create(DbCompletionColumnSchema)` to create a new message.
+ */
+export const DbCompletionColumnSchema: GenMessage<DbCompletionColumn> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 41);
+
+/**
+ * @generated from message fugue.database.v1.DbCompletionTable
+ */
+export type DbCompletionTable = Message<"fugue.database.v1.DbCompletionTable"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 1;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: fugue.database.v1.DbObjectKind kind = 2;
+   */
+  kind: DbObjectKind;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCompletionColumn columns = 3;
+   */
+  columns: DbCompletionColumn[];
+};
+
+/**
+ * Describes the message fugue.database.v1.DbCompletionTable.
+ * Use `create(DbCompletionTableSchema)` to create a new message.
+ */
+export const DbCompletionTableSchema: GenMessage<DbCompletionTable> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 42);
+
+/**
+ * @generated from message fugue.database.v1.DbCompletionSchema
+ */
+export type DbCompletionSchema = Message<"fugue.database.v1.DbCompletionSchema"> & {
+  /**
+   * @generated from field: fugue.database.v1.DbIdent name = 1;
+   */
+  name?: DbIdent | undefined;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCompletionTable tables = 2;
+   */
+  tables: DbCompletionTable[];
+};
+
+/**
+ * Describes the message fugue.database.v1.DbCompletionSchema.
+ * Use `create(DbCompletionSchemaSchema)` to create a new message.
+ */
+export const DbCompletionSchemaSchema: GenMessage<DbCompletionSchema> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 43);
+
+/**
+ * @generated from message fugue.database.v1.CompletionSnapshotResponse
+ */
+export type CompletionSnapshotResponse = Message<"fugue.database.v1.CompletionSnapshotResponse"> & {
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCompletionSchema schemas = 1;
+   */
+  schemas: DbCompletionSchema[];
+
+  /**
+   * truncated is true when the 20,000 column or 2 MiB cap stopped the snapshot.
+   *
+   * @generated from field: bool truncated = 2;
+   */
+  truncated: boolean;
+
+  /**
+   * @generated from field: repeated fugue.database.v1.DbCatalogWarning warnings = 3;
+   */
+  warnings: DbCatalogWarning[];
+};
+
+/**
+ * Describes the message fugue.database.v1.CompletionSnapshotResponse.
+ * Use `create(CompletionSnapshotResponseSchema)` to create a new message.
+ */
+export const CompletionSnapshotResponseSchema: GenMessage<CompletionSnapshotResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_database, 44);
+
+/**
  * DbEngine is the database engine of a connection (database.mdx §4). MariaDB
  * uses DB_ENGINE_MYSQL.
  *
@@ -970,6 +1743,52 @@ export const DbStepStatusSchema: GenEnum<DbStepStatus> = /*@__PURE__*/
   enumDesc(file_fugue_database_v1_database, 6);
 
 /**
+ * @generated from enum fugue.database.v1.DbObjectKind
+ */
+export enum DbObjectKind {
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_TABLE = 1;
+   */
+  TABLE = 1,
+
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_VIEW = 2;
+   */
+  VIEW = 2,
+
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_MATERIALIZED_VIEW = 3;
+   */
+  MATERIALIZED_VIEW = 3,
+
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_SEQUENCE = 4;
+   */
+  SEQUENCE = 4,
+
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_FUNCTION = 5;
+   */
+  FUNCTION = 5,
+
+  /**
+   * @generated from enum value: DB_OBJECT_KIND_PROCEDURE = 6;
+   */
+  PROCEDURE = 6,
+}
+
+/**
+ * Describes the enum fugue.database.v1.DbObjectKind.
+ */
+export const DbObjectKindSchema: GenEnum<DbObjectKind> = /*@__PURE__*/
+  enumDesc(file_fugue_database_v1_database, 7);
+
+/**
  * DatabaseService manages database connections and tests them (database.mdx
  * §5). Only the local principal with client kind app may call it.
  *
@@ -1050,6 +1869,58 @@ export const DatabaseService: GenService<{
     methodKind: "unary";
     input: typeof ProvidePasswordRequestSchema;
     output: typeof ProvidePasswordResponseSchema;
+  },
+  /**
+   * Schema introspection (database.mdx §8). Reads run on a pooled connection,
+   * are cached per connection, database and schema, and return what could be
+   * read with warnings when a permission is missing.
+   *
+   * @generated from rpc fugue.database.v1.DatabaseService.ListSchemas
+   */
+  listSchemas: {
+    methodKind: "unary";
+    input: typeof ListSchemasRequestSchema;
+    output: typeof ListSchemasResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.database.v1.DatabaseService.ListObjects
+   */
+  listObjects: {
+    methodKind: "unary";
+    input: typeof ListObjectsRequestSchema;
+    output: typeof ListObjectsResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.database.v1.DatabaseService.DescribeTable
+   */
+  describeTable: {
+    methodKind: "unary";
+    input: typeof DescribeTableRequestSchema;
+    output: typeof DescribeTableResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.database.v1.DatabaseService.TableDdl
+   */
+  tableDdl: {
+    methodKind: "unary";
+    input: typeof TableDdlRequestSchema;
+    output: typeof TableDdlResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.database.v1.DatabaseService.RefreshSchema
+   */
+  refreshSchema: {
+    methodKind: "unary";
+    input: typeof RefreshSchemaRequestSchema;
+    output: typeof RefreshSchemaResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.database.v1.DatabaseService.CompletionSnapshot
+   */
+  completionSnapshot: {
+    methodKind: "unary";
+    input: typeof CompletionSnapshotRequestSchema;
+    output: typeof CompletionSnapshotResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_fugue_database_v1_database, 0);

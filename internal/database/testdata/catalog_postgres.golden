@@ -1,0 +1,99 @@
+schema P_a accessible=true
+schema P_b accessible=true
+schema P_locked accessible=true
+object P_a.child table
+object P_a.child_id_seq sequence
+object P_a.mv materialized_view
+object P_a.nopk table
+object P_a.parent table
+object P_a.seq sequence
+object P_a.v view
+object P_a.fn function
+object P_a.proc procedure
+object P_b.other table
+object P_locked.secret table
+P_a.parent kind=table comment="the parents"
+  col 1 id integer null=false default="" has_default=false generated="" comment=""
+  col 2 code text null=false default="" has_default=false generated="" comment="the code"
+  col 3 note text null=true default="'x'::text" has_default=true generated="" comment=""
+  col 4 amount numeric(10,2) null=true default="" has_default=false generated="" comment=""
+  col 5 full_name text null=true default="(code || '!'::text)" has_default=false generated="stored" comment=""
+  pk parent_pkey (id)
+  unique parent_code_key (code)
+  index parent_code_key method=btree unique=true primary=false constraint=true cols=["code"]
+  index parent_pkey method=btree unique=true primary=true constraint=true cols=["id"]
+  fk-in child_parent_id_fkey P_a.child(parent_id) -> P_a.parent(id) update=NO ACTION delete=CASCADE
+  fk-in other_parent_id_fkey P_b.other(parent_id) -> P_a.parent(id) update=SET NULL delete=NO ACTION
+  fk-in secret_parent_id_fkey P_locked.secret(parent_id) -> P_a.parent(id) update=NO ACTION delete=NO ACTION
+ddl P_a.parent hidden=false
+CREATE TABLE "P_a"."parent" (
+    "id" integer NOT NULL,
+    "code" text NOT NULL,
+    "note" text DEFAULT 'x'::text,
+    "amount" numeric(10,2),
+    "full_name" text GENERATED ALWAYS AS ((code || '!'::text)) STORED,
+    CONSTRAINT "parent_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "parent_code_key" UNIQUE ("code"),
+    CONSTRAINT "parent_amount_check" CHECK ((amount >= (0)::numeric))
+);
+
+P_a.child kind=table comment=""
+  col 1 id integer null=false default="nextval('P_a.child_id_seq'::regclass)" has_default=true generated="" comment=""
+  col 2 parent_id integer null=false default="" has_default=false generated="" comment=""
+  col 3 label text null=true default="" has_default=false generated="" comment=""
+  col 4 tags text[] null=true default="" has_default=false generated="" comment=""
+  pk child_pkey (id)
+  index child_label_idx method=btree unique=false primary=false constraint=false cols=["lower(label)"]
+  index child_pkey method=btree unique=true primary=true constraint=true cols=["id"]
+  fk-out child_parent_id_fkey P_a.child(parent_id) -> P_a.parent(id) update=NO ACTION delete=CASCADE
+ddl P_a.child hidden=false
+CREATE TABLE "P_a"."child" (
+    "id" integer NOT NULL DEFAULT nextval('P_a.child_id_seq'::regclass),
+    "parent_id" integer NOT NULL,
+    "label" text,
+    "tags" text[],
+    CONSTRAINT "child_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "child_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "P_a"."parent" ("id") ON UPDATE NO ACTION ON DELETE CASCADE
+);
+
+CREATE INDEX child_label_idx ON P_a.child USING btree (lower(label));
+
+P_a.nopk kind=table comment=""
+  col 1 x integer null=true default="" has_default=false generated="" comment=""
+  col 2 y text null=true default="" has_default=false generated="" comment=""
+ddl P_a.nopk hidden=false
+CREATE TABLE "P_a"."nopk" (
+    "x" integer,
+    "y" text
+);
+
+P_a.v kind=view comment=""
+  col 1 id integer null=true default="" has_default=false generated="" comment=""
+  col 2 code text null=true default="" has_default=false generated="" comment=""
+ddl P_a.v hidden=false
+CREATE VIEW "P_a"."v" AS
+SELECT id,
+    code
+   FROM P_a.parent;
+
+P_a.mv kind=materialized_view comment=""
+  col 1 id integer null=true default="" has_default=false generated="" comment=""
+ddl P_a.mv hidden=false
+CREATE MATERIALIZED VIEW "P_a"."mv" AS
+SELECT id
+   FROM P_a.parent;
+
+P_b.other kind=table comment=""
+  col 1 id integer null=false default="" has_default=false generated="" comment=""
+  col 2 parent_id integer null=true default="" has_default=false generated="" comment=""
+  pk other_pkey (id)
+  index other_pkey method=btree unique=true primary=true constraint=true cols=["id"]
+  fk-out other_parent_id_fkey P_b.other(parent_id) -> P_a.parent(id) update=SET NULL delete=NO ACTION
+ddl P_b.other hidden=false
+CREATE TABLE "P_b"."other" (
+    "id" integer NOT NULL,
+    "parent_id" integer,
+    CONSTRAINT "other_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "other_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "P_a"."parent" ("id") ON UPDATE SET NULL ON DELETE NO ACTION
+);
+
