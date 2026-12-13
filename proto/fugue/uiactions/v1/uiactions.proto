@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package fugue.uiactions.v1;
+
+// MuteUISessionRequest silences one screen for one agent session for ten
+// minutes (agent-ui UIA-19). The app calls it when the user declines to replace
+// a form with the agent's draft.
+message MuteUISessionRequest {
+  string session_id = 1;
+  string screen = 2;
+}
+
+message MuteUISessionResponse {}
+
+// UiActionsService is the app's side of "the agent drives the app". The agent
+// itself uses the fugue_ui_* tools of the session principal, not this service.
+// Only the app client may call it; the session principal is refused.
+service UiActionsService {
+  rpc MuteUISession(MuteUISessionRequest) returns (MuteUISessionResponse);
+}

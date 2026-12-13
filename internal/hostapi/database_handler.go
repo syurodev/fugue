@@ -39,6 +39,7 @@ type databaseServiceProvider interface {
 func registerModuleServices(handler *http.ServeMux, backend app.Backend) {
 	handler.Handle(sshServiceRoute(backend))
 	handler.Handle(databaseServiceRoute(backend))
+	handler.Handle(uiactionsServiceRoute(backend))
 }
 
 // resolve returns the local session's principal and the database service, or

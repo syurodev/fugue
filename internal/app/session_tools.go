@@ -48,6 +48,10 @@ type FugueTool struct {
 	// Plan derives the policy facts of one call from its arguments. It is
 	// pure and runs before any effect.
 	Plan func(args json.RawMessage) (FugueToolPlan, error)
+	// OnInvalidArgs, when set, runs after a call whose arguments failed
+	// planning (not JSON, or refused by Plan), so a tool that rate limits can
+	// charge the call (agent-ui UIA-11). It cannot change the answer.
+	OnInvalidArgs func(ctx context.Context, sessionID string)
 	// Run executes the call after the policy allowed it.
 	Run func(ctx context.Context, sessionID string, args json.RawMessage) (string, error)
 }
@@ -288,6 +292,9 @@ func (s *SessionToolService) Call(ctx context.Context, binding SessionBinding, n
 	}
 	plan, err := planCall(tool, args)
 	if err != nil {
+		if tool.OnInvalidArgs != nil {
+			tool.OnInvalidArgs(ctx, binding.SessionID)
+		}
 		return FugueToolResult{}, err
 	}
 	check, mode, err := s.bind(ctx, binding, tool, &plan, args)

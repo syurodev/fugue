@@ -149,6 +149,7 @@ type HostRuntime struct {
 	secretService    *SecretService
 	sshService       *SSHConfigService
 	databaseService  *DatabaseService
+	uiActions        *UIActionsService
 	transcripts      *Transcripts
 	sessionTools     *SessionToolService
 	teamProposals    *TeamProposalService

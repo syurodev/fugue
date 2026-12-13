@@ -170,6 +170,7 @@ func (s *Subscription) Close() {
 				break
 			}
 		}
+		s.hub.dropEmptyUITopicLocked(t)
 	}
 	s.hub.mu.Unlock()
 	s.wake()
