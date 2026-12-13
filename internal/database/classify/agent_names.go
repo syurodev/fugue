@@ -12,12 +12,12 @@ func deniedPG(name string) bool {
 		// inside the text would run.
 		"TS_STAT", "TS_REWRITE", "CONNECTBY", "XPATH_TABLE",
 		// Catalogs that hold credentials or the server's files.
-		"PG_AUTHID", "PG_SHADOW", "PG_USER_MAPPING", "PG_USER_MAPPINGS", "PG_SUBSCRIPTION",
+		"PG_AUTHID", "PG_SHADOW", "PG_SETTINGS", "GIN_CLEAN_PENDING_LIST", "PG_USER_MAPPING", "PG_USER_MAPPINGS", "PG_SUBSCRIPTION",
 		"PG_FILE_SETTINGS", "PG_HBA_FILE_RULES", "PG_IDENT_FILE_MAPPINGS":
 		return true
 	}
 	return hasAnyPrefix(name, "DBLINK", "QUERY_TO_XML", "TABLE_TO_XML", "CURSOR_TO_XML", "SCHEMA_TO_XML", "DATABASE_TO_XML", "CROSSTAB",
-		"LO_", "PG_SLEEP", "PG_ADVISORY_", "PG_TRY_ADVISORY_", "PG_LS_", "PG_READ_", "PG_STAT_FILE", "PG_LOGDIR_LS",
+		"LO_", "BRIN_", "PG_SLEEP", "PG_ADVISORY_", "PG_TRY_ADVISORY_", "PG_LS_", "PG_READ_", "PG_STAT_FILE", "PG_LOGDIR_LS",
 		"PG_REPLICATION_", "PG_LOGICAL_", "PG_TERMINATE_", "PG_CANCEL_")
 }
 
@@ -50,7 +50,7 @@ func deniedMy(name string) bool {
 	case "LOAD_FILE", "OUTFILE", "DUMPFILE", "SLEEP", "BENCHMARK", "SYS_EXEC", "SYS_EVAL",
 		"GET_LOCK", "RELEASE_LOCK", "RELEASE_ALL_LOCKS",
 		"MASTER_POS_WAIT", "MASTER_GTID_WAIT", "SOURCE_POS_WAIT", "WAIT_FOR_EXECUTED_GTID_SET", "WAIT_UNTIL_SQL_THREAD_AFTER_GTIDS",
-		"GLOBAL_PRIV", "PASSWORD_HISTORY":
+		"GLOBAL_PRIV", "PASSWORD_HISTORY", "SLAVE_MASTER_INFO", "REPLICA_MASTER_INFO", "SLAVE_RELAY_LOG_INFO":
 		return true
 	}
 	return hasAnyPrefix(name, "SYS_", "SERVICE_GET_")
@@ -61,7 +61,7 @@ func deniedMy(name string) bool {
 func isMySQLCredentialRef(toks []token, i int, name, sql string) bool {
 	if name == "MYSQL" && i+2 < len(toks) && isDot(toks, i+1, sql) {
 		next, ok := nameAt(toks, i+2, sql)
-		return ok && (next == "USER" || next == "GLOBAL_PRIV" || next == "PASSWORD_HISTORY")
+		return ok && (next == "USER" || next == "SERVERS" || deniedMy(next))
 	}
 	return i == 0 && name == kwShow && isShowCredentials(toks, sql)
 }

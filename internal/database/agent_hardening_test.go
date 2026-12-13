@@ -91,7 +91,7 @@ func TestFug296PostgresDeniesShowOfServerFilesAndAll(t *testing.T) {
 func TestFug296PostgresDeniesCredentialCatalogs(t *testing.T) {
 	t.Parallel()
 	wantAllRefused(t, EnginePostgres, checkRead,
-		"SELECT * FROM pg_authid", "SELECT * FROM pg_shadow", "SELECT * FROM pg_user_mapping", "SELECT * FROM pg_user_mappings",
+		"SELECT * FROM pg_authid", "SELECT * FROM pg_shadow", "SELECT * FROM pg_settings", "SELECT * FROM pg_catalog.pg_file_settings", "SELECT * FROM pg_hba_file_rules", "SELECT * FROM pg_ident_file_mappings", "SELECT * FROM pg_user_mapping", "SELECT * FROM pg_user_mappings",
 		"TABLE pg_catalog.pg_authid", `SELECT * FROM "PG_USER_MAPPING"`, "SELECT subconninfo FROM pg_subscription",
 	)
 }
@@ -119,7 +119,7 @@ func TestFug296MySQLDeniesCredentialTablesAndWaits(t *testing.T) {
 	t.Parallel()
 	wantAllRefused(t, EngineMySQL, checkRead,
 		"SELECT * FROM mysql.user", "SELECT authentication_string FROM MYSQL.USER", "SELECT * FROM `mysql`.`user`", "SELECT * FROM mysql . user",
-		"SELECT * FROM mysql.global_priv", "SELECT * FROM mysql.password_history", "SELECT * FROM global_priv",
+		"SELECT * FROM mysql.global_priv", "SELECT * FROM mysql.slave_master_info", "SELECT * FROM mysql.replica_master_info", "SELECT * FROM mysql.slave_relay_log_info", "SELECT * FROM mysql.servers", "SELECT * FROM slave_master_info", "SELECT * FROM mysql.password_history", "SELECT * FROM global_priv",
 		"SHOW GRANTS", "SHOW GRANTS FOR 'a'@'b'", "show create user root", "SHOW CREATE USER CURRENT_USER",
 		"SELECT MASTER_GTID_WAIT('x')", "SELECT master_pos_wait('f', 1)", "SELECT SOURCE_POS_WAIT('f', 1)",
 		"SELECT WAIT_FOR_EXECUTED_GTID_SET('x')", "SELECT SERVICE_GET_READ_LOCKS('n', 1)", "SELECT service_get_write_locks('n', 1)",
@@ -142,12 +142,13 @@ func TestFug296CredentialHashesAreMasked(t *testing.T) {
 		"identified with":   "CREATE USER 'a' IDENTIFIED WITH mysql_native_password AS 'x'",
 		"postgres md5":      "md5" + strings.Repeat("0f", 16),
 		"postgres scram":    "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:c2VydmVy",
+		"caching sha2":      "$A$005$abcdefghijklmnopqrstuvwxyz0123456789",
 		"lower case hash":   strings.ToLower(hash),
 		"hash inside a row": "a|" + hash + "|b",
 	} {
 		got := s.maskText(in)
 		if strings.Contains(got, strings.Repeat("A1", 20)) || strings.Contains(strings.ToLower(got), strings.Repeat("a1", 20)) ||
-			strings.Contains(got, "c3RvcmVk") || strings.Contains(got, strings.Repeat("0f", 16)) || strings.Contains(got, "'x'") {
+			strings.Contains(got, "c3RvcmVk") || strings.Contains(got, "abcdefghijklmnop") || strings.Contains(got, strings.Repeat("0f", 16)) || strings.Contains(got, "'x'") {
 			t.Errorf("%s: %q survived as %q", name, in, got)
 		}
 	}
@@ -205,7 +206,10 @@ func TestFug296PostgresMasksRowsJSONAndTextOfASensitiveTable(t *testing.T) {
 		}
 	}
 	a.scriptRows("SELECT count(*) FROM users", []ResultColumn{{Name: "count", TypeName: "int8"}}, Value{Kind: KindInt, Int: 3})
-	if got := a.firstCell("SELECT count(*) FROM users"); got != "3" {
+	// Every untraced column is masked, numbers included: a row can be read back as
+	// ascii codes. (A traced column of a table with no sensitive pattern keeps its
+	// value; see the live test.)
+	if got := a.firstCell("SELECT count(*) FROM users"); got != "«redacted:count»" {
 		t.Errorf("a count over the table = %q", got)
 	}
 	a.scriptRows("SELECT now()", []ResultColumn{{Name: "now", TypeName: typeText}}, text(dateText))
@@ -418,6 +422,36 @@ func TestFug296EstimateRunsInsideReadOnlyOnPostgresAndNotAtAllOnMySQL(t *testing
 			if strings.Contains(sql, "EXPLAIN") {
 				t.Fatalf("MySQL ran %q before approval", sql)
 			}
+		}
+	}
+}
+
+// Index maintenance persists through READ ONLY, so those functions are denied.
+func TestFug296PostgresDeniesIndexMaintenance(t *testing.T) {
+	t.Parallel()
+	wantAllRefused(t, EnginePostgres, checkRead,
+		"SELECT brin_summarize_new_values('i'::regclass)", "SELECT brin_desummarize_range('i'::regclass, 1)",
+		"SELECT brin_summarize_range('i'::regclass, 1)", `SELECT "BRIN_SUMMARIZE_NEW_VALUES"('i')`, "SELECT gin_clean_pending_list('i'::regclass)",
+		"SELECT pg_catalog.gin_clean_pending_list('i')",
+	)
+}
+
+// A role that cannot be read is treated as powerful: refused off dev, a note on dev.
+func TestFug296UnreadableRoleIsRefusedOffDevAndNotedOnDev(t *testing.T) {
+	t.Parallel()
+	for label, refused := range map[string]bool{labelDev: false, labelStg: true, labelProd: true} {
+		a := newAgentFixture(t)
+		a.relabel(label)
+		a.driver.script = func(c *fakeConn) {
+			c.script(pgRolePrivilegeSQL, &fakeScript{err: errcode.New(errcode.Internal, "cannot read the role")})
+		}
+		res, err := a.query(selectOne)
+		if refused {
+			wantRefused(t, err, "role")
+			continue
+		}
+		if err != nil || res.RoleNote != noteRoleUnread {
+			t.Fatalf("dev with an unreadable role = %+v, %v", res, err)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package database
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -122,18 +123,23 @@ func TestFug296LivePostgresDefaultDenyAndAllowlist(t *testing.T) {
 			return
 		}
 		a := newAgentLive(t, srv)
+		// A regression must not leave a slot holding WAL on the shared server.
+		slot := a.prefix + "slot"
+		t.Cleanup(func() {
+			a.admin.exec("SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = '" + slot + "'")
+		})
 		for _, sql := range []string{
 			"SELECT word FROM ts_stat('SELECT to_tsvector(''simple'', pg_read_file(''/etc/hostname''))')",
 			"SELECT word FROM ts_stat('SELECT to_tsvector(''simple'', current_setting(''data_directory''))')",
 			"SELECT ts_rewrite('a & b'::tsquery, 'SELECT ''a''::tsquery, ''c''::tsquery')",
-			"SELECT pg_create_physical_replication_slot('fug296_slot', true)", "SELECT pg_stat_reset()", "SELECT pg_switch_wal()",
+			"SELECT pg_create_physical_replication_slot('" + slot + "', true)", "SELECT pg_stat_reset()", "SELECT pg_switch_wal()",
 			"SELECT pg_log_backend_memory_contexts(pg_backend_pid())", "SHOW data_directory", "SHOW ALL",
 		} {
 			if _, err := a.f.svc.AgentQuery(t.Context(), a.in(sql)); errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
 				t.Errorf("%.70q = %v, want a refusal", sql, err)
 			}
 		}
-		if got := a.admin.one("SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'fug296_slot'"); got != "0" {
+		if got := a.admin.one("SELECT count(*) FROM pg_replication_slots WHERE slot_name = '" + slot + "'"); got != "0" {
 			t.Fatal("a replication slot was created")
 		}
 		res := a.query("SELECT pg_typeof(1) AS t, pg_size_pretty(2048::bigint) AS s")
@@ -237,4 +243,84 @@ func TestFug296LiveMySQLDescUpdateIsRefused(t *testing.T) {
 			t.Fatal("the row changed")
 		}
 	})
+}
+
+// PostgreSQL: a row read back as numbers (ascii codes, one byte at a time) is an
+// untraced numeric column, so it is masked like the rest.
+func TestFug296LivePostgresNumericEncodingOfARowIsMasked(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EnginePostgres {
+			return
+		}
+		a := newAgentLive(t, srv)
+		id := a.saveSensitive([]string{"*." + a.table + ".secret_col"})
+		var codes []string
+		for i := 1; i <= 22; i++ {
+			codes = append(codes, "ascii(substr(o::text,"+strconv.Itoa(i)+",1)) a"+strconv.Itoa(i))
+		}
+		a.wantAllMasked(id, "SELECT "+strings.Join(codes, ", ")+" FROM "+a.table+" o")
+		a.wantAllMasked(id, "SELECT get_byte(convert_to(o::text,'UTF8'), 9) b FROM "+a.table+" o")
+		a.wantAllMasked(id, "SELECT length(o::text) n, o IS NULL z FROM "+a.table+" o")
+		// A traced column of the same statement keeps its value.
+		res, err := a.f.svc.AgentQuery(t.Context(), a.inFor(id, "SELECT id FROM "+a.table))
+		if err != nil || a.cell(&res, 0) != "1" {
+			t.Fatalf("a traced column = %+v, %v", res, err)
+		}
+	})
+}
+
+// A FILE grant that reaches the account only through a default role shows as USAGE
+// in USER_PRIVILEGES; the role gate reads the active roles too.
+func TestFug296LiveMySQLRoleGateSeesDefaultRoles(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EngineMySQL {
+			return
+		}
+		a := newAgentLive(t, srv)
+		root := newMyAdminAs(t, srv, "root", itRootPhrase)
+		role, user := a.prefix[:20]+"r", a.prefix[:20]+"u"
+		t.Cleanup(func() {
+			root.exec("DROP USER IF EXISTS '" + user + "'@'%'")
+			root.exec("DROP ROLE IF EXISTS '" + role + "'")
+		})
+		root.exec("CREATE ROLE '" + role + "'")
+		root.exec("GRANT FILE ON *.* TO '" + role + "'")
+		root.exec("CREATE USER '" + user + "'@'%' IDENTIFIED BY '" + itPhrase + "'")
+		root.exec("GRANT ALL ON " + itDatabase + ".* TO '" + user + "'@'%'")
+		root.exec("GRANT '" + role + "' TO '" + user + "'@'%'")
+		if a.flavor == flavorMaria {
+			root.exec("SET DEFAULT ROLE '" + role + "' FOR '" + user + "'@'%'")
+		} else {
+			root.exec("SET DEFAULT ROLE '" + role + "' TO '" + user + "'@'%'")
+		}
+		c := srv.conn()
+		c.Name, c.User, c.EnvLabel = "live-role", user, labelStg
+		id := a.f.saveLive(&c).ID
+		_, err := a.f.svc.AgentQuery(t.Context(), a.inFor(id, "SELECT 1 AS one"))
+		wantRefused(t, err, "role")
+		c2 := srv.conn()
+		c2.Name, c2.User, c2.EnvLabel = "live-role-dev", user, labelDev
+		res, err := a.f.svc.AgentQuery(t.Context(), a.inFor(a.f.saveLive(&c2).ID, "SELECT 1 AS one"))
+		if err != nil || res.RoleNote == "" {
+			t.Fatalf("dev = %+v, %v", res, err)
+		}
+	})
+}
+
+// wantAllMasked runs a statement on a connection and wants every cell masked.
+func (a *agentLive) wantAllMasked(id, sql string) {
+	a.t.Helper()
+	res, err := a.f.svc.AgentQuery(a.t.Context(), a.inFor(id, sql))
+	if err != nil || res.Err != nil || len(res.Rows) != 1 {
+		a.t.Fatalf("%.60q = %+v, %v", sql, res, err)
+	}
+	for i, cell := range res.Rows[0] {
+		if cell == nil || !strings.HasPrefix(*cell, "«redacted:") {
+			a.t.Errorf("%.60q: column %d = %v, want it masked", sql, i, cell)
+		}
+	}
 }

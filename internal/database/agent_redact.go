@@ -11,7 +11,7 @@ import (
 
 // credentialHashes are the shapes of stored account credentials: MySQL's
 // *<40 hex> and IDENTIFIED BY PASSWORD '...', PostgreSQL's md5 and SCRAM verifiers.
-var credentialHashes = regexp.MustCompile(`(?i)\*[0-9a-f]{40}\b|\bmd5[0-9a-f]{32}\b|SCRAM-SHA-256\$[^\s'"]+|IDENTIFIED\s+(?:WITH\s+\w+\s+)?(?:BY|AS|VIA|USING)\s+(?:PASSWORD\s+)?'[^']*'`)
+var credentialHashes = regexp.MustCompile(`(?i)\*[0-9a-f]{40}\b|\bmd5[0-9a-f]{32}\b|SCRAM-SHA-256\$[^\s'"]+|\$A\$\d{3}\$[^\s'"]+|IDENTIFIED\s+(?:WITH\s+\w+\s+)?(?:BY|AS|VIA|USING)\s+(?:PASSWORD\s+)?'[^']*'`)
 
 // maskText hides the secrets in text that goes to an agent (layer 6): the
 // shapes the secret scanner knows (AWS keys, JWTs, tokens, key=value
@@ -41,10 +41,9 @@ func redactedColumn(name string) string {
 //   - An untraced column (MySQL traces none; a computed value, a whole row, a cast
 //     or an alias is untraced on both) is masked when its own name matches a
 //     pattern's column, or the statement names a sensitive column anywhere.
-//   - When the statement names a table that has a sensitive column, untraced
-//     columns can still carry its rows (row_to_json(t), t::text, a column list on
-//     TABLE t): on MySQL all are masked, on PostgreSQL those that are not plainly
-//     numeric, boolean or temporal.
+//   - When the statement names a table that has a sensitive column, every untraced
+//     column is masked, whatever its type: a row can be read back as numbers
+//     (ascii(substr(t::text, 1, 1)), get_byte). Traced columns keep their values.
 //
 // Over-masking is the safe side. It hides values; it does not stop inference
 // (a WHERE or a row count on a sensitive column still answers yes or no).
@@ -64,7 +63,7 @@ func sensitiveMask(c *Connection, cols []ResultColumn, sql string) []bool {
 		case mentions || matchesAny(targets, col.Name):
 			mask[i] = true
 		case touches:
-			mask[i] = c.Engine == EngineMySQL || !plainType(col.TypeName)
+			mask[i] = true
 		}
 	}
 	return mask
@@ -85,15 +84,6 @@ func sensitiveReach(patterns, names []string) (touches, mentions bool) {
 		}
 	}
 	return touches, mentions
-}
-
-// plainType says a PostgreSQL result type cannot carry a row or a text of one.
-func plainType(name string) bool {
-	switch name {
-	case "bool", "int2", "int4", "int8", "float4", "float8", "numeric", "oid", "date", "time", "timetz", "timestamp", "timestamptz", "interval":
-		return true
-	}
-	return false
 }
 
 // sensitiveColumnPatterns are the column segments of the three-part patterns.
