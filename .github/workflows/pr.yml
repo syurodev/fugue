@@ -355,6 +355,40 @@ jobs:
     needs: changes
     if: vars.PR_TESTS == 'on'
     runs-on: ubuntu-latest
+    # The same service containers and environment as test-shard. The profile
+    # counts a statement as covered only when a test runs it, and the live
+    # catalog tests of internal/database return early without a server, so
+    # without these the package falls below the floor for code its tests cover.
+    services:
+      postgres:
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_USER: fugue
+          POSTGRES_PASSWORD: fugue-ci-only-password
+          POSTGRES_DB: fugue_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fugue -d fugue_test"
+          --health-interval 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: fugue-ci-only-root-password
+          MYSQL_USER: fugue
+          MYSQL_PASSWORD: fugue-ci-only-password
+          MYSQL_DATABASE: fugue_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pfugue-ci-only-root-password"
+          --health-interval 5s
+          --health-retries 30
+    env:
+      FUGUE_TEST_POSTGRES_ADDR: 127.0.0.1:5432
+      FUGUE_TEST_MYSQL_ADDR: 127.0.0.1:3306
+      FUGUE_TEST_REQUIRE_DB: "1"
     steps:
       - if: needs.changes.outputs.code != 'true'
         run: echo "::notice::coverage skipped (documentation-only change)"
