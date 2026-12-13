@@ -1,0 +1,57 @@
+schema fugue_test accessible=true
+object fugue_test.P_child table
+object fugue_test.P_nopk table
+object fugue_test.P_parent table
+object fugue_test.P_v view
+object fugue_test.P_proc procedure
+fugue_test.P_parent kind=table comment="the parents"
+  col 1 id int null=false default="" has_default=false generated="" comment=""
+  col 2 code varchar(40) null=false default="" has_default=false generated="" comment=""
+  col 3 note varchar(20) null=true default="x" has_default=true generated="" comment=""
+  col 4 amount decimal(10,2) null=true default="" has_default=false generated="" comment="the amount"
+  pk PRIMARY (id)
+  unique uq_code (code)
+  index PRIMARY method=BTREE unique=true primary=true constraint=true cols=["id"]
+  index uq_code method=BTREE unique=true primary=false constraint=true cols=["code"]
+  fk-in P_fk_parent fugue_test.P_child(parent_id) -> fugue_test.P_parent(id) update=NO ACTION delete=CASCADE
+ddl fugue_test.P_parent hidden=false
+CREATE TABLE `P_parent` (
+  `id` int NOT NULL,
+  `code` varchar(40) NOT NULL,
+  `note` varchar(20) DEFAULT 'x',
+  `amount` decimal(10,2) DEFAULT NULL COMMENT 'the amount',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_code` (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='the parents'
+fugue_test.P_child kind=table comment=""
+  col 1 id int null=false default="" has_default=false generated="" comment=""
+  col 2 parent_id int null=false default="" has_default=false generated="" comment=""
+  col 3 label varchar(40) null=true default="" has_default=false generated="" comment=""
+  pk PRIMARY (id)
+  index PRIMARY method=BTREE unique=true primary=true constraint=true cols=["id"]
+  index P_fk_parent method=BTREE unique=false primary=false constraint=false cols=["parent_id"]
+  index label_idx method=BTREE unique=false primary=false constraint=false cols=["label"]
+  fk-out P_fk_parent fugue_test.P_child(parent_id) -> fugue_test.P_parent(id) update=NO ACTION delete=CASCADE
+ddl fugue_test.P_child hidden=false
+CREATE TABLE `P_child` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `parent_id` int NOT NULL,
+  `label` varchar(40) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `label_idx` (`label`),
+  KEY `P_fk_parent` (`parent_id`),
+  CONSTRAINT `P_fk_parent` FOREIGN KEY (`parent_id`) REFERENCES `P_parent` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+fugue_test.P_nopk kind=table comment=""
+  col 1 x int null=true default="" has_default=false generated="" comment=""
+  col 2 y text null=true default="" has_default=false generated="" comment=""
+ddl fugue_test.P_nopk hidden=false
+CREATE TABLE `P_nopk` (
+  `x` int DEFAULT NULL,
+  `y` text
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+fugue_test.P_v kind=view comment=""
+  col 1 id int null=false default="" has_default=false generated="" comment=""
+  col 2 code varchar(40) null=false default="" has_default=false generated="" comment=""
+ddl fugue_test.P_v hidden=false
+CREATE ALGORITHM=UNDEFINED DEFINER=`fugue`@`%` SQL SECURITY DEFINER VIEW `P_v` AS select `P_parent`.`id` AS `id`,`P_parent`.`code` AS `code` from `P_parent`

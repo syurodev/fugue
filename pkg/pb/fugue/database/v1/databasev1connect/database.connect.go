@@ -60,6 +60,24 @@ const (
 	// DatabaseServiceProvidePasswordProcedure is the fully-qualified name of the DatabaseService's
 	// ProvidePassword RPC.
 	DatabaseServiceProvidePasswordProcedure = "/fugue.database.v1.DatabaseService/ProvidePassword"
+	// DatabaseServiceListSchemasProcedure is the fully-qualified name of the DatabaseService's
+	// ListSchemas RPC.
+	DatabaseServiceListSchemasProcedure = "/fugue.database.v1.DatabaseService/ListSchemas"
+	// DatabaseServiceListObjectsProcedure is the fully-qualified name of the DatabaseService's
+	// ListObjects RPC.
+	DatabaseServiceListObjectsProcedure = "/fugue.database.v1.DatabaseService/ListObjects"
+	// DatabaseServiceDescribeTableProcedure is the fully-qualified name of the DatabaseService's
+	// DescribeTable RPC.
+	DatabaseServiceDescribeTableProcedure = "/fugue.database.v1.DatabaseService/DescribeTable"
+	// DatabaseServiceTableDdlProcedure is the fully-qualified name of the DatabaseService's TableDdl
+	// RPC.
+	DatabaseServiceTableDdlProcedure = "/fugue.database.v1.DatabaseService/TableDdl"
+	// DatabaseServiceRefreshSchemaProcedure is the fully-qualified name of the DatabaseService's
+	// RefreshSchema RPC.
+	DatabaseServiceRefreshSchemaProcedure = "/fugue.database.v1.DatabaseService/RefreshSchema"
+	// DatabaseServiceCompletionSnapshotProcedure is the fully-qualified name of the DatabaseService's
+	// CompletionSnapshot RPC.
+	DatabaseServiceCompletionSnapshotProcedure = "/fugue.database.v1.DatabaseService/CompletionSnapshot"
 )
 
 // DatabaseServiceClient is a client for the fugue.database.v1.DatabaseService service.
@@ -75,6 +93,15 @@ type DatabaseServiceClient interface {
 	TestConnection(context.Context, *connect.Request[v1.TestConnectionRequest]) (*connect.ServerStreamForClient[v1.TestConnectionResponse], error)
 	ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error)
 	ProvidePassword(context.Context, *connect.Request[v1.ProvidePasswordRequest]) (*connect.Response[v1.ProvidePasswordResponse], error)
+	// Schema introspection (database.mdx §8). Reads run on a pooled connection,
+	// are cached per connection, database and schema, and return what could be
+	// read with warnings when a permission is missing.
+	ListSchemas(context.Context, *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error)
+	ListObjects(context.Context, *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error)
+	DescribeTable(context.Context, *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error)
+	TableDdl(context.Context, *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error)
+	RefreshSchema(context.Context, *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error)
+	CompletionSnapshot(context.Context, *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error)
 }
 
 // NewDatabaseServiceClient constructs a client for the fugue.database.v1.DatabaseService service.
@@ -142,6 +169,42 @@ func NewDatabaseServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(databaseServiceMethods.ByName("ProvidePassword")),
 			connect.WithClientOptions(opts...),
 		),
+		listSchemas: connect.NewClient[v1.ListSchemasRequest, v1.ListSchemasResponse](
+			httpClient,
+			baseURL+DatabaseServiceListSchemasProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("ListSchemas")),
+			connect.WithClientOptions(opts...),
+		),
+		listObjects: connect.NewClient[v1.ListObjectsRequest, v1.ListObjectsResponse](
+			httpClient,
+			baseURL+DatabaseServiceListObjectsProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("ListObjects")),
+			connect.WithClientOptions(opts...),
+		),
+		describeTable: connect.NewClient[v1.DescribeTableRequest, v1.DescribeTableResponse](
+			httpClient,
+			baseURL+DatabaseServiceDescribeTableProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("DescribeTable")),
+			connect.WithClientOptions(opts...),
+		),
+		tableDdl: connect.NewClient[v1.TableDdlRequest, v1.TableDdlResponse](
+			httpClient,
+			baseURL+DatabaseServiceTableDdlProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("TableDdl")),
+			connect.WithClientOptions(opts...),
+		),
+		refreshSchema: connect.NewClient[v1.RefreshSchemaRequest, v1.RefreshSchemaResponse](
+			httpClient,
+			baseURL+DatabaseServiceRefreshSchemaProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("RefreshSchema")),
+			connect.WithClientOptions(opts...),
+		),
+		completionSnapshot: connect.NewClient[v1.CompletionSnapshotRequest, v1.CompletionSnapshotResponse](
+			httpClient,
+			baseURL+DatabaseServiceCompletionSnapshotProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("CompletionSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -156,6 +219,12 @@ type databaseServiceClient struct {
 	testConnection      *connect.Client[v1.TestConnectionRequest, v1.TestConnectionResponse]
 	listDatabases       *connect.Client[v1.ListDatabasesRequest, v1.ListDatabasesResponse]
 	providePassword     *connect.Client[v1.ProvidePasswordRequest, v1.ProvidePasswordResponse]
+	listSchemas         *connect.Client[v1.ListSchemasRequest, v1.ListSchemasResponse]
+	listObjects         *connect.Client[v1.ListObjectsRequest, v1.ListObjectsResponse]
+	describeTable       *connect.Client[v1.DescribeTableRequest, v1.DescribeTableResponse]
+	tableDdl            *connect.Client[v1.TableDdlRequest, v1.TableDdlResponse]
+	refreshSchema       *connect.Client[v1.RefreshSchemaRequest, v1.RefreshSchemaResponse]
+	completionSnapshot  *connect.Client[v1.CompletionSnapshotRequest, v1.CompletionSnapshotResponse]
 }
 
 // ListConnections calls fugue.database.v1.DatabaseService.ListConnections.
@@ -203,6 +272,36 @@ func (c *databaseServiceClient) ProvidePassword(ctx context.Context, req *connec
 	return c.providePassword.CallUnary(ctx, req)
 }
 
+// ListSchemas calls fugue.database.v1.DatabaseService.ListSchemas.
+func (c *databaseServiceClient) ListSchemas(ctx context.Context, req *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error) {
+	return c.listSchemas.CallUnary(ctx, req)
+}
+
+// ListObjects calls fugue.database.v1.DatabaseService.ListObjects.
+func (c *databaseServiceClient) ListObjects(ctx context.Context, req *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error) {
+	return c.listObjects.CallUnary(ctx, req)
+}
+
+// DescribeTable calls fugue.database.v1.DatabaseService.DescribeTable.
+func (c *databaseServiceClient) DescribeTable(ctx context.Context, req *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error) {
+	return c.describeTable.CallUnary(ctx, req)
+}
+
+// TableDdl calls fugue.database.v1.DatabaseService.TableDdl.
+func (c *databaseServiceClient) TableDdl(ctx context.Context, req *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error) {
+	return c.tableDdl.CallUnary(ctx, req)
+}
+
+// RefreshSchema calls fugue.database.v1.DatabaseService.RefreshSchema.
+func (c *databaseServiceClient) RefreshSchema(ctx context.Context, req *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error) {
+	return c.refreshSchema.CallUnary(ctx, req)
+}
+
+// CompletionSnapshot calls fugue.database.v1.DatabaseService.CompletionSnapshot.
+func (c *databaseServiceClient) CompletionSnapshot(ctx context.Context, req *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error) {
+	return c.completionSnapshot.CallUnary(ctx, req)
+}
+
 // DatabaseServiceHandler is an implementation of the fugue.database.v1.DatabaseService service.
 type DatabaseServiceHandler interface {
 	ListConnections(context.Context, *connect.Request[v1.ListConnectionsRequest]) (*connect.Response[v1.ListConnectionsResponse], error)
@@ -216,6 +315,15 @@ type DatabaseServiceHandler interface {
 	TestConnection(context.Context, *connect.Request[v1.TestConnectionRequest], *connect.ServerStream[v1.TestConnectionResponse]) error
 	ListDatabases(context.Context, *connect.Request[v1.ListDatabasesRequest]) (*connect.Response[v1.ListDatabasesResponse], error)
 	ProvidePassword(context.Context, *connect.Request[v1.ProvidePasswordRequest]) (*connect.Response[v1.ProvidePasswordResponse], error)
+	// Schema introspection (database.mdx §8). Reads run on a pooled connection,
+	// are cached per connection, database and schema, and return what could be
+	// read with warnings when a permission is missing.
+	ListSchemas(context.Context, *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error)
+	ListObjects(context.Context, *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error)
+	DescribeTable(context.Context, *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error)
+	TableDdl(context.Context, *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error)
+	RefreshSchema(context.Context, *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error)
+	CompletionSnapshot(context.Context, *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error)
 }
 
 // NewDatabaseServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -279,6 +387,42 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 		connect.WithSchema(databaseServiceMethods.ByName("ProvidePassword")),
 		connect.WithHandlerOptions(opts...),
 	)
+	databaseServiceListSchemasHandler := connect.NewUnaryHandler(
+		DatabaseServiceListSchemasProcedure,
+		svc.ListSchemas,
+		connect.WithSchema(databaseServiceMethods.ByName("ListSchemas")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceListObjectsHandler := connect.NewUnaryHandler(
+		DatabaseServiceListObjectsProcedure,
+		svc.ListObjects,
+		connect.WithSchema(databaseServiceMethods.ByName("ListObjects")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceDescribeTableHandler := connect.NewUnaryHandler(
+		DatabaseServiceDescribeTableProcedure,
+		svc.DescribeTable,
+		connect.WithSchema(databaseServiceMethods.ByName("DescribeTable")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceTableDdlHandler := connect.NewUnaryHandler(
+		DatabaseServiceTableDdlProcedure,
+		svc.TableDdl,
+		connect.WithSchema(databaseServiceMethods.ByName("TableDdl")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceRefreshSchemaHandler := connect.NewUnaryHandler(
+		DatabaseServiceRefreshSchemaProcedure,
+		svc.RefreshSchema,
+		connect.WithSchema(databaseServiceMethods.ByName("RefreshSchema")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceCompletionSnapshotHandler := connect.NewUnaryHandler(
+		DatabaseServiceCompletionSnapshotProcedure,
+		svc.CompletionSnapshot,
+		connect.WithSchema(databaseServiceMethods.ByName("CompletionSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.database.v1.DatabaseService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DatabaseServiceListConnectionsProcedure:
@@ -299,6 +443,18 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 			databaseServiceListDatabasesHandler.ServeHTTP(w, r)
 		case DatabaseServiceProvidePasswordProcedure:
 			databaseServiceProvidePasswordHandler.ServeHTTP(w, r)
+		case DatabaseServiceListSchemasProcedure:
+			databaseServiceListSchemasHandler.ServeHTTP(w, r)
+		case DatabaseServiceListObjectsProcedure:
+			databaseServiceListObjectsHandler.ServeHTTP(w, r)
+		case DatabaseServiceDescribeTableProcedure:
+			databaseServiceDescribeTableHandler.ServeHTTP(w, r)
+		case DatabaseServiceTableDdlProcedure:
+			databaseServiceTableDdlHandler.ServeHTTP(w, r)
+		case DatabaseServiceRefreshSchemaProcedure:
+			databaseServiceRefreshSchemaHandler.ServeHTTP(w, r)
+		case DatabaseServiceCompletionSnapshotProcedure:
+			databaseServiceCompletionSnapshotHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -342,4 +498,28 @@ func (UnimplementedDatabaseServiceHandler) ListDatabases(context.Context, *conne
 
 func (UnimplementedDatabaseServiceHandler) ProvidePassword(context.Context, *connect.Request[v1.ProvidePasswordRequest]) (*connect.Response[v1.ProvidePasswordResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ProvidePassword is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) ListSchemas(context.Context, *connect.Request[v1.ListSchemasRequest]) (*connect.Response[v1.ListSchemasResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ListSchemas is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) ListObjects(context.Context, *connect.Request[v1.ListObjectsRequest]) (*connect.Response[v1.ListObjectsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.ListObjects is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) DescribeTable(context.Context, *connect.Request[v1.DescribeTableRequest]) (*connect.Response[v1.DescribeTableResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.DescribeTable is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) TableDdl(context.Context, *connect.Request[v1.TableDdlRequest]) (*connect.Response[v1.TableDdlResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.TableDdl is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) RefreshSchema(context.Context, *connect.Request[v1.RefreshSchemaRequest]) (*connect.Response[v1.RefreshSchemaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.RefreshSchema is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) CompletionSnapshot(context.Context, *connect.Request[v1.CompletionSnapshotRequest]) (*connect.Response[v1.CompletionSnapshotResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.CompletionSnapshot is not implemented"))
 }

@@ -99,6 +99,7 @@ type Service struct {
 	net     Network
 	drivers map[Engine]Driver
 	pools   *pools
+	catalog *catalogCache
 
 	// mu serializes mutations; it is never held while the lock guard runs.
 	mu sync.Mutex
@@ -143,12 +144,14 @@ func New(opts *Options) (*Service, error) {
 		s.drivers = map[Engine]Driver{EnginePostgres: postgresDriver{}, EngineMySQL: mysqlDriver{}}
 	}
 	s.pools = newPools(s)
+	s.catalog = newCatalogCache()
 	s.unregisterGuard = opts.Vault.RegisterLockGuard(func(snap vault.Snapshot) {
 		if snap.State != vault.StateUnlocked {
 			s.clearSecrets()
 			s.cancelTests()
 			// The guard only signals: it must not block or do I/O.
 			s.pools.lock()
+			s.catalog.clear()
 		}
 	})
 	return s, nil

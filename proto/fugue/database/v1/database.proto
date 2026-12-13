@@ -258,6 +258,200 @@ message ProvidePasswordRequest {
 
 message ProvidePasswordResponse {}
 
+// DbIdent is a name the server sent (database.mdx §8). name is exact and is the
+// key to send back to describe the object; it can hold quotes, ';', bidi
+// characters and newlines. display is for showing: control, bidi and other
+// format characters are replaced by visible \u{XXXX} escapes. Both are plain
+// text and never markup.
+message DbIdent {
+  string name = 1;
+  string display = 2;
+}
+
+// DbCatalogWarning says what a partial result lacks. Its fields are Fugue's own
+// codes and names the server listed; it never carries server text.
+message DbCatalogWarning {
+  // code is permission_denied, not_visible, truncated, skipped_name or
+  // ddl_unsupported. schema and object are display forms (hidden characters
+  // escaped), not exact names.
+  string code = 1;
+  string schema = 2;
+  string object = 3;
+}
+
+message DbSchema {
+  DbIdent name = 1;
+  string comment = 2;
+  // accessible is false when the role may not use the schema.
+  bool accessible = 3;
+}
+
+enum DbObjectKind {
+  DB_OBJECT_KIND_UNSPECIFIED = 0;
+  DB_OBJECT_KIND_TABLE = 1;
+  DB_OBJECT_KIND_VIEW = 2;
+  DB_OBJECT_KIND_MATERIALIZED_VIEW = 3;
+  DB_OBJECT_KIND_SEQUENCE = 4;
+  DB_OBJECT_KIND_FUNCTION = 5;
+  DB_OBJECT_KIND_PROCEDURE = 6;
+}
+
+message DbObject {
+  DbIdent name = 1;
+  DbObjectKind kind = 2;
+}
+
+message DbColumn {
+  DbIdent name = 1;
+  uint32 ordinal = 2;
+  string type = 3;
+  bool nullable = 4;
+  string default_expression = 5;
+  bool has_default = 6;
+  // generated is empty, stored, identity_always or identity_default.
+  string generated = 7;
+  string comment = 8;
+  // sensitive is true when the connection marks the column sensitive.
+  bool sensitive = 9;
+}
+
+message DbKey {
+  string name = 1;
+  repeated DbIdent columns = 2;
+}
+
+message DbIndex {
+  string name = 1;
+  string method = 2;
+  bool unique = 3;
+  bool primary = 4;
+  bool constraint = 5;
+  // columns are the key columns; an expression is its text.
+  repeated string columns = 6;
+  string definition = 7;
+}
+
+message DbForeignKey {
+  string name = 1;
+  // outgoing is true when the described table holds the key. Then schema and
+  // table are the described table and ref_* the table it points to; for an
+  // incoming key they are the holder and ref_* the described table.
+  bool outgoing = 2;
+  DbIdent schema = 3;
+  DbIdent table = 4;
+  repeated DbIdent columns = 5;
+  DbIdent ref_schema = 6;
+  DbIdent ref_table = 7;
+  repeated DbIdent ref_columns = 8;
+  string on_update = 9;
+  string on_delete = 10;
+}
+
+message ListSchemasRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // database is the connection's own database, or empty for it. MySQL ignores it.
+  string database = 3;
+}
+
+message ListSchemasResponse {
+  repeated DbSchema schemas = 1;
+  repeated DbCatalogWarning warnings = 2;
+}
+
+message ListObjectsRequest {
+  string id = 1;
+  string workspace_id = 2;
+  string database = 3;
+  string schema = 4;
+}
+
+message ListObjectsResponse {
+  repeated DbObject objects = 1;
+  repeated DbCatalogWarning warnings = 2;
+}
+
+message DescribeTableRequest {
+  string id = 1;
+  string workspace_id = 2;
+  string database = 3;
+  string schema = 4;
+  string table = 5;
+}
+
+message DescribeTableResponse {
+  DbIdent schema = 1;
+  DbIdent name = 2;
+  DbObjectKind kind = 3;
+  string comment = 4;
+  repeated DbColumn columns = 5;
+  DbKey primary_key = 6;
+  repeated DbKey unique_keys = 7;
+  repeated DbIndex indexes = 8;
+  repeated DbForeignKey foreign_keys = 9;
+  repeated DbForeignKey referenced_by = 10;
+  // estimated_rows is the server's estimate, or -1 when it has none.
+  int64 estimated_rows = 11;
+  repeated DbCatalogWarning warnings = 12;
+}
+
+message TableDdlRequest {
+  string id = 1;
+  string workspace_id = 2;
+  string database = 3;
+  string schema = 4;
+  string table = 5;
+}
+
+message TableDdlResponse {
+  string ddl = 1;
+  // has_hidden_characters is true when ddl holds a control or bidi character
+  // because an identifier has one; show it visibly.
+  bool has_hidden_characters = 2;
+  repeated DbCatalogWarning warnings = 3;
+}
+
+message RefreshSchemaRequest {
+  string id = 1;
+  string workspace_id = 2;
+  string database = 3;
+  // schema is empty to refresh the whole database.
+  string schema = 4;
+}
+
+message RefreshSchemaResponse {}
+
+message CompletionSnapshotRequest {
+  string id = 1;
+  string workspace_id = 2;
+  string database = 3;
+  // schemas are the schemas to include; empty means every shown schema.
+  repeated string schemas = 4;
+}
+
+message DbCompletionColumn {
+  DbIdent name = 1;
+  string type = 2;
+}
+
+message DbCompletionTable {
+  DbIdent name = 1;
+  DbObjectKind kind = 2;
+  repeated DbCompletionColumn columns = 3;
+}
+
+message DbCompletionSchema {
+  DbIdent name = 1;
+  repeated DbCompletionTable tables = 2;
+}
+
+message CompletionSnapshotResponse {
+  repeated DbCompletionSchema schemas = 1;
+  // truncated is true when the 20,000 column or 2 MiB cap stopped the snapshot.
+  bool truncated = 2;
+  repeated DbCatalogWarning warnings = 3;
+}
+
 // DatabaseService manages database connections and tests them (database.mdx
 // §5). Only the local principal with client kind app may call it.
 service DatabaseService {
@@ -272,4 +466,14 @@ service DatabaseService {
   rpc TestConnection(TestConnectionRequest) returns (stream TestConnectionResponse);
   rpc ListDatabases(ListDatabasesRequest) returns (ListDatabasesResponse);
   rpc ProvidePassword(ProvidePasswordRequest) returns (ProvidePasswordResponse);
+
+  // Schema introspection (database.mdx §8). Reads run on a pooled connection,
+  // are cached per connection, database and schema, and return what could be
+  // read with warnings when a permission is missing.
+  rpc ListSchemas(ListSchemasRequest) returns (ListSchemasResponse);
+  rpc ListObjects(ListObjectsRequest) returns (ListObjectsResponse);
+  rpc DescribeTable(DescribeTableRequest) returns (DescribeTableResponse);
+  rpc TableDdl(TableDdlRequest) returns (TableDdlResponse);
+  rpc RefreshSchema(RefreshSchemaRequest) returns (RefreshSchemaResponse);
+  rpc CompletionSnapshot(CompletionSnapshotRequest) returns (CompletionSnapshotResponse);
 }

@@ -1,0 +1,179 @@
+package database
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ReadDDL reconstructs the DDL of a table, view or materialized view. Fugue
+// builds the text itself; every identifier it writes is quoted (database.mdx §8).
+//
+// Partial SQL is never returned: a part cut at a cap could end inside a string
+// literal and let the next part run as SQL. If any part is cut, any section was
+// unreadable, or the object kind has clauses Fugue does not write (partitioned
+// and foreign tables), the result has no text and says why.
+func (h *pgHandle) ReadDDL(ctx context.Context, schema, table string) (*DDL, error) {
+	t, err := h.lookup(ctx, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !t.usable:
+		return &DDL{Warnings: []Warning{{Code: WarnPermissionDenied, Schema: schema, Object: table}}}, nil
+	case t.relkind == "p" || t.relkind == "f":
+		return &DDL{Warnings: []Warning{{Code: WarnDDLUnsupported, Schema: schema, Object: table}}}, nil
+	}
+	// The DDL has no use for the keys other tables hold on this one, so they are
+	// not read: a warning about them must not withhold it.
+	t.textCap, t.budget, t.skipIncoming = MaxDDLBytes+1, &textBudget{left: MaxDDLBytes}, true
+	d, err := h.readTable(ctx, t, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	out := &DDL{Warnings: d.Warnings}
+	viewDef, checks, partWarnings, err := h.readDDLParts(ctx, t, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	out.Warnings = append(out.Warnings, partWarnings...)
+	if t.budget.over {
+		out.Warnings = append(out.Warnings, Warning{Code: WarnTruncated, Schema: schema, Object: table})
+	}
+	if len(out.Warnings) == 0 {
+		out.Text = buildPGDDL(d, checks, viewDef)
+	}
+	return out, nil
+}
+
+// readDDLParts reads the view body and the check constraints, spending the
+// budget on them. A part the role may not read, or one cut at a cap, is a
+// warning, and any warning withholds the text.
+func (h *pgHandle) readDDLParts(ctx context.Context, t *pgTarget, schema, table string) (viewDef string, checks []pgCheck, warns []Warning, err error) {
+	denied, viewDef, err := h.readViewDef(ctx, t)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	checksDenied, err := h.pgRows(ctx, pgChecksSQL, []any{t.oid, MaxTableIndexes + 1, t.textCap}, func(r pgx.Rows) error {
+		var c pgCheck
+		if scanErr := r.Scan(&c.name, &c.def); scanErr != nil {
+			return wrapScan(scanErr)
+		}
+		checks = append(checks, c)
+		if !t.budget.spend(len(c.name) + len(c.def)) {
+			return errStopRead
+		}
+		return nil
+	})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return viewDef, checks, partWarnings(denied || checksDenied, len(checks), schema, table), nil
+}
+
+type pgCheck struct{ name, def string }
+
+// buildPGDDL writes the statements that recreate the object. Every identifier
+// goes through quotePG; the only other text is what the server itself
+// deparsed (types, defaults, check and index definitions, view bodies).
+func buildPGDDL(d *TableDescription, checks []pgCheck, viewDef string) string {
+	var b strings.Builder
+	qualified := quotePG(d.Schema.Name) + "." + quotePG(d.Name.Name)
+	if d.Kind == KindView || d.Kind == KindMaterializedView {
+		verb := "CREATE VIEW "
+		if d.Kind == KindMaterializedView {
+			verb = "CREATE MATERIALIZED VIEW "
+		}
+		b.WriteString(verb + qualified + " AS\n" + strings.TrimSpace(viewDef) + "\n")
+	} else {
+		writePGTable(&b, qualified, d, checks)
+	}
+	for i := range d.Indexes {
+		if ix := &d.Indexes[i]; !ix.Constraint {
+			b.WriteString("\n" + ix.Definition + ";\n")
+		}
+	}
+	return b.String()
+}
+
+func writePGTable(b *strings.Builder, qualified string, d *TableDescription, checks []pgCheck) {
+	var lines []string
+	for i := range d.Columns {
+		lines = append(lines, "    "+pgColumnDef(&d.Columns[i]))
+	}
+	if d.PrimaryKey != nil {
+		lines = append(lines, "    CONSTRAINT "+quotePG(d.PrimaryKey.Name)+" PRIMARY KEY ("+quoteList(d.PrimaryKey.Columns, quotePG)+")")
+	}
+	for i := range d.UniqueKeys {
+		k := &d.UniqueKeys[i]
+		lines = append(lines, "    CONSTRAINT "+quotePG(k.Name)+" UNIQUE ("+quoteList(k.Columns, quotePG)+")")
+	}
+	for _, c := range checks {
+		lines = append(lines, "    CONSTRAINT "+quotePG(c.name)+" "+c.def)
+	}
+	for i := range d.ForeignKeys {
+		fk := &d.ForeignKeys[i]
+		lines = append(lines, "    CONSTRAINT "+quotePG(fk.Name)+" FOREIGN KEY ("+quoteList(fk.Columns, quotePG)+") REFERENCES "+
+			quotePG(fk.RefSchema.Name)+"."+quotePG(fk.RefTable.Name)+" ("+quoteList(fk.RefColumns, quotePG)+") ON UPDATE "+fk.OnUpdate+" ON DELETE "+fk.OnDelete)
+	}
+	b.WriteString("CREATE TABLE " + qualified + " (\n" + strings.Join(lines, ",\n") + "\n);\n")
+}
+
+func pgColumnDef(c *Column) string {
+	def := quotePG(c.Name.Name) + " " + c.Type
+	switch c.Generated {
+	case generatedStored:
+		return def + " GENERATED ALWAYS AS (" + c.Default + ") STORED"
+	case "identity_always":
+		def += " GENERATED ALWAYS AS IDENTITY"
+	case "identity_default":
+		def += " GENERATED BY DEFAULT AS IDENTITY"
+	}
+	if !c.Nullable {
+		def += " NOT NULL"
+	}
+	if c.HasDefault && c.Generated == "" {
+		def += " DEFAULT " + c.Default
+	}
+	return def
+}
+
+func quoteList(names []Ident, quote func(string) string) string {
+	parts := make([]string, len(names))
+	for i, n := range names {
+		parts[i] = quote(n.Name)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// partWarnings says what the view and check reads lacked: a part the role may not
+// read, or more checks than the cap. Either withholds the DDL text.
+func partWarnings(denied bool, checks int, schema, table string) []Warning {
+	var warns []Warning
+	if denied {
+		warns = append(warns, Warning{Code: WarnPermissionDenied, Schema: schema, Object: table})
+	}
+	if checks > MaxTableIndexes {
+		warns = append(warns, Warning{Code: WarnTruncated, Schema: schema, Object: table})
+	}
+	return warns
+}
+
+// readViewDef reads the body of a view or materialized view; other kinds have
+// none.
+func (h *pgHandle) readViewDef(ctx context.Context, t *pgTarget) (denied bool, viewDef string, err error) {
+	if t.kind != KindView && t.kind != KindMaterializedView {
+		return false, "", nil
+	}
+	denied, err = h.pgRows(ctx, pgViewDefSQL, []any{t.oid, t.textCap}, func(r pgx.Rows) error {
+		if scanErr := r.Scan(&viewDef); scanErr != nil {
+			return wrapScan(scanErr)
+		}
+		if !t.budget.spend(len(viewDef)) {
+			return errStopRead
+		}
+		return nil
+	})
+	return denied, viewDef, err
+}
