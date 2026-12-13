@@ -49,12 +49,9 @@ func newWorkspaceFiles(domain *workspace.Service, hub *EventHub) (*workspaceFile
 	f.openFiles = workspace.NewOpenFiles(domain, f.publish, workspace.WithStarter(f.startRun))
 	f.index = workspace.NewFileIndex(domain, workspace.WithIndexStarter(f.startIndexRun))
 	snapshot := func(context.Context) ([]byte, error) { return []byte("{}"), nil }
-	if err := hub.RegisterEphemeral(TopicWorkspaceFiles, snapshot, defaultEphemeralBufferCap); err != nil {
+	if err := hub.RegisterEphemeralAppOnly(TopicWorkspaceFiles, snapshot, defaultEphemeralBufferCap); err != nil {
 		return nil, err
 	}
-	hub.mu.Lock()
-	hub.topics[TopicWorkspaceFiles].appOnly = true
-	hub.mu.Unlock()
 	return f, nil
 }
 

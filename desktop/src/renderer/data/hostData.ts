@@ -46,6 +46,7 @@ import {
   TOPIC_LOGIN,
   TOPIC_QUOTA,
   TOPIC_SECRETS,
+  TOPIC_SSH,
   TOPIC_VAULT,
   TOPIC_VENDOR_SESSIONS,
   TOPIC_WORKITEMS,
@@ -248,9 +249,10 @@ export function createHostData({
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.
+  const refreshSsh = () => void invalidateSsh(queryClient);
   const refreshVault = () => {
     invalidateVaultStatus(queryClient);
-    void invalidateSsh(queryClient);
+    refreshSsh();
   };
   const refreshSecrets = () => invalidateSecrets(queryClient);
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
@@ -274,6 +276,7 @@ export function createHostData({
     workspacesChanged: refreshWorkspaces,
     vaultChanged: refreshVault,
     secretsChanged: refreshSecrets,
+    sshChanged: refreshSsh,
     workitemsChanged: refreshWorkItems,
     teamChannel: (team: string, change: TeamChannelChange) => {
       const live = teamStore.getState();
@@ -317,6 +320,7 @@ export function createHostData({
       manager.addTopic(TOPIC_WORKSPACES);
       manager.addTopic(TOPIC_VAULT);
       manager.addTopic(TOPIC_SECRETS);
+      manager.addTopic(TOPIC_SSH);
       manager.addTopic(TOPIC_WORKITEMS);
       manager.addTopic(TOPIC_WORKSPACE_FILES);
       const stopUpdates = manager.onTopicUpdate((update) => routeTopicUpdate(update, store, hooks));
@@ -342,6 +346,7 @@ export function createHostData({
           refreshPending();
           refreshSessions();
           refreshWorkspaces();
+          // refreshVault also re-reads the SSH lists, so they need no call of their own here.
           refreshVault();
           refreshSecrets();
           refreshTeams();
@@ -359,6 +364,7 @@ export function createHostData({
         manager.removeTopic(TOPIC_WORKSPACES);
         manager.removeTopic(TOPIC_VAULT);
         manager.removeTopic(TOPIC_SECRETS);
+        manager.removeTopic(TOPIC_SSH);
         manager.removeTopic(TOPIC_WORKITEMS);
         manager.removeTopic(TOPIC_WORKSPACE_FILES);
       };

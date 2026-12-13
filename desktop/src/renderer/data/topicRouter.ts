@@ -35,6 +35,7 @@ export const TOPIC_WORKSPACES = "workspaces";
 export const TOPIC_VAULT = "vault";
 export const TOPIC_SECRETS = "secrets";
 export const TOPIC_WORKITEMS = "workitems";
+export const TOPIC_SSH = "ssh";
 export const TOPIC_TRANSCRIPT = "transcript:";
 export const TOPIC_TRANSCRIPT_DELTA = "transcript-delta:";
 export const TOPIC_TEAM = "team:";
@@ -90,6 +91,8 @@ export interface RouterHooks {
   vaultChanged(): void;
   /** The `secrets` topic spoke: the secret metadata list is stale. */
   secretsChanged(): void;
+  /** The `ssh` topic spoke: every SSH read is stale; events carry ids and kinds only. */
+  sshChanged(): void;
   /** The `workitems` topic spoke: every work item read is stale; events carry metadata only. */
   workitemsChanged(): void;
   /** The `team:<id>` topic spoke: the channel lines changed, and the team read model is stale. */
@@ -114,6 +117,8 @@ export function routeTopicUpdate(update: TopicUpdate, store: LiveStore, hooks: R
     // The vault and secrets payloads are never decoded: the unary reads carry the safe views.
     else if (update.topic === TOPIC_VAULT) hooks.vaultChanged();
     else if (update.topic === TOPIC_SECRETS) hooks.secretsChanged();
+    // The ssh payload is ids and kinds only: the unary reads carry the configurations.
+    else if (update.topic === TOPIC_SSH) hooks.sshChanged();
     // The workitems payload is metadata only (task-hub §9): the reads carry the content.
     else if (update.topic === TOPIC_WORKITEMS) hooks.workitemsChanged();
     else if (update.topic === TOPIC_WORKSPACE_FILES) routeWorkspaceFiles(update, hooks);
