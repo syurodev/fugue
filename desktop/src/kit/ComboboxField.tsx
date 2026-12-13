@@ -1,4 +1,5 @@
 import { Field as BaseField } from "@base-ui/react/field";
+import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "./combobox";
 
@@ -18,6 +19,8 @@ export interface ComboboxFieldProps {
   /** Called as the list opens or closes; a caller that reads the suggestions from a server reads them on the first open. */
   onOpenChange?: (open: boolean) => void;
   label?: string;
+  /** Shown after the label (the agent prefill marker of a field an agent filled). */
+  labelAdornment?: ReactNode;
   placeholder?: string;
   helper?: string;
   error?: string;
@@ -47,6 +50,7 @@ export function ComboboxField({
   onValueChange,
   onOpenChange,
   label,
+  labelAdornment,
   placeholder,
   helper,
   error,
@@ -58,7 +62,12 @@ export function ComboboxField({
   const shown = suggestionsFor(options, value);
   return (
     <BaseField.Root invalid={hasError} disabled={disabled} className={cn("flex w-full flex-col gap-xs", className)}>
-      {label ? <BaseField.Label className="text-label text-fg select-none">{label}</BaseField.Label> : null}
+      {label ? (
+        <BaseField.Label className="text-label text-fg select-none">
+          {label}
+          {labelAdornment}
+        </BaseField.Label>
+      ) : null}
       <Combobox
         items={shown as ComboboxOption[]}
         filter={null}

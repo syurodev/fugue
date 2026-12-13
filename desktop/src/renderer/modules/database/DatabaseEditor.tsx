@@ -3,12 +3,15 @@
 // and the same cross-field rules. The password and the key password are write-only and cleared after a save.
 
 import { Copy, Trash2 } from "lucide-react";
-import { type ComponentType, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Banner, Button, ScrollArea, ServerText, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger, Tooltip } from "../../../kit";
+import { type AgentApplication, AgentDiff, AgentSecretNote, agentChanges, applyDraft, stillAgentFilled } from "../../agentui";
 import { classifyDbError, type DbConnectionVM, type DbParsedUrlVM, dbFailureText, useDbCall, useSshConfigs } from "../../data";
 import { AdvancedTab } from "./AdvancedTab";
+import { AgentTabMarker } from "./agentFill";
 import { DeleteConnectionDialog } from "./DbDialogs";
 import { DbTestPanel } from "./DbTestPanel";
+import { type DbPrefillContext, dbPrefillAdapter, secretsCleared } from "./dbPrefill";
 import { type DbTabId, useEngines } from "./engines";
 import { GeneralTab } from "./GeneralTab";
 import { envLabelError } from "./model/databaseLabels";
@@ -44,6 +47,10 @@ export interface DatabaseEditorProps {
   readonly onDeleted: () => void;
   /** Whether the form holds changes the user has not saved: the slot asks before it leaves them behind. */
   readonly onUnsavedChange: (unsaved: boolean) => void;
+  /** A draft an agent sent for this form, applied once as it mounts (FUG-307). The user still reviews and saves. */
+  readonly agent?: AgentApplication | undefined;
+  /** The question "Replace with the agent's draft?" for this form, shown above it. */
+  readonly agentAsk?: ReactNode;
 }
 
 const TAB_LABEL: Readonly<Record<DbTabId, string>> = { general: "General", ssh: "SSH/SSL", schemas: "Schemas", advanced: "Advanced" };
@@ -60,9 +67,27 @@ export function DatabaseEditor({
   onDuplicated,
   onDeleted,
   onUnsavedChange,
+  agent,
+  agentAsk,
 }: DatabaseEditorProps) {
-  const [draft, setDraft] = useState<DbDraft>(seed);
   const engines = useEngines();
+  const ssh = useSshConfigs(workspaceId);
+  const context = useMemo<DbPrefillContext>(() => ({ engines, sshConfigs: ssh.data?.configs ?? [] }), [engines, ssh.data]);
+  const [initial] = useState(() => (agent ? applyDraft(dbPrefillAdapter, seed, agent.request.draft, context) : null));
+  // The draft and the fields an agent filled and the user has not edited (each shows a marker) change together.
+  const [form, setForm] = useState<{ readonly draft: DbDraft; readonly filled: ReadonlySet<string> }>({
+    draft: initial?.form ?? seed,
+    filled: initial?.filled ?? new Set(),
+  });
+  const { draft, filled } = form;
+  const setDraft = useCallback(
+    (next: DbDraft | ((d: DbDraft) => DbDraft)) =>
+      setForm((f) => {
+        const after = typeof next === "function" ? next(f.draft) : next;
+        return { draft: after, filled: stillAgentFilled(dbPrefillAdapter, f.filled, f.draft, after, context) };
+      }),
+    [context],
+  );
   const [tab, setTab] = useState<DbTabId>("general");
   const [showErrors, setShowErrors] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -72,11 +97,19 @@ export function DatabaseEditor({
   const [justSaved, setJustSaved] = useState<DbConnectionVM | undefined>(undefined);
   const save = useDbCall((actions, input: Parameters<typeof actions.save>[0]) => actions.save(input));
   const duplicate = useDbCall((actions, c: DbConnectionVM) => actions.duplicate(c.id, workspaceId));
-  const ssh = useSshConfigs(workspaceId);
   const formId = useId();
 
-  const patch = useCallback((p: DbDraftPatch) => setDraft((d) => patchDraft(d, p, engines)), [engines]);
-  const onUrlParsed = useCallback((parsed: DbParsedUrlVM) => setDraft((d) => applyParsedUrl(d, parsed, engines)), [engines]);
+  const patch = useCallback((p: DbDraftPatch) => setDraft((d) => patchDraft(d, p, engines)), [engines, setDraft]);
+  const onUrlParsed = useCallback((parsed: DbParsedUrlVM) => setDraft((d) => applyParsedUrl(d, parsed, engines)), [engines, setDraft]);
+  const changes = saved ? agentChanges(dbPrefillAdapter, filled, draftFromConnection(saved, engines), draft, context) : [];
+  // UIA-14: an endpoint the agent changed and the user left alone drops the stored password, unless a new one is typed or held now;
+  // a changed certificate or key file drops the stored key password the same way.
+  const cleared = secretsCleared(
+    changes,
+    { hasPassword: saved?.hasPassword ?? false, hasKeyPassword: saved?.hasKeyPassword ?? false },
+    { password: draft.password !== "" || draft.pendingId !== "", keyPassword: draft.keyPassword !== "" },
+  );
+  const fill = agent ? { filled, hidden: initial?.hidden } : undefined;
 
   const errors = {
     ...validateDbDraft(draft, ssh.data?.configs.map((c) => ({ id: c.id, scope: c.scope })) ?? [], engines),
@@ -116,9 +149,14 @@ export function DatabaseEditor({
     if (!connection) return;
     const secrets = secretsOf(draft, engines);
     try {
-      const result = await save.run({ connection, ...secrets, clearPassword: draft.clearPassword, clearKeyPassword: draft.clearKeyPassword });
+      const result = await save.run({
+        connection,
+        ...secrets,
+        clearPassword: draft.clearPassword || cleared.password,
+        clearKeyPassword: draft.clearKeyPassword || cleared.keyPassword,
+      });
       // Both secret fields are empty again, whatever was typed: the host never sends one back.
-      setDraft(draftFromConnection(result, engines));
+      setForm({ draft: draftFromConnection(result, engines), filled: new Set() });
       setJustSaved(result);
       setShowErrors(false);
       onSaved(result);
@@ -226,6 +264,8 @@ export function DatabaseEditor({
           }}
         >
           {saveError ? <Banner kind="danger" message={saveError} dismissible onDismiss={() => setSaveError(null)} /> : null}
+          {agentAsk}
+          {saved ? <AgentDiff changes={changes} clearsSecret={cleared.name !== ""} secretName={cleared.name} /> : null}
           {warnings.map((w) => (
             <Banner key={w.code} kind="warning" message={w.text} />
           ))}
@@ -235,6 +275,7 @@ export function DatabaseEditor({
                 <ShadcnTabsTrigger key={id} value={id}>
                   {TAB_LABEL[id]}
                   {mark(id)}
+                  <AgentTabMarker tab={id} fill={fill} />
                 </ShadcnTabsTrigger>
               ))}
             </ShadcnTabsList>
@@ -248,17 +289,28 @@ export function DatabaseEditor({
                   showErrors={showErrors}
                   disabled={off}
                   workspaceName={workspaceName}
+                  fill={fill}
+                  secretNote={fill ? <AgentSecretNote secretName="password" host={draft.host} port={draft.port} /> : undefined}
                 />
               </ShadcnTabsContent>
             ) : null}
             {tabs.includes("ssh") ? (
               <ShadcnTabsContent value="ssh" className="pt-lg">
-                <SshSslTab draft={draft} patch={patch} errors={errors} showErrors={showErrors} disabled={off} SshPicker={SshPicker} pickFile={pickFile} />
+                <SshSslTab
+                  draft={draft}
+                  patch={patch}
+                  errors={errors}
+                  showErrors={showErrors}
+                  disabled={off}
+                  SshPicker={SshPicker}
+                  pickFile={pickFile}
+                  fill={fill}
+                />
               </ShadcnTabsContent>
             ) : null}
             {tabs.includes("schemas") && spec.supportsSchemas ? (
               <ShadcnTabsContent value="schemas" className="pt-lg">
-                <SchemasTab draft={draft} patch={patch} disabled={off} />
+                <SchemasTab draft={draft} patch={patch} disabled={off} fill={fill} />
               </ShadcnTabsContent>
             ) : null}
             {tabs.includes("advanced") ? (

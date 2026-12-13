@@ -10,13 +10,19 @@ import (
 	"github.com/syurodev/fugue/internal/uiactions"
 )
 
-// The screens the first modules register (agent-ui §3.3). The Database
-// connection screen is registered by its own module (D1d).
+// The screens the first modules register (agent-ui §3.3).
 const (
 	uiScreenSSHConfig  = "ssh.config"
 	uiScreenSecretList = "secrets.list"
 
 	uiFieldScope = "scope"
+	// The names of the fields the SSH and Database screens share.
+	uiFieldName     = "name"
+	uiFieldUser     = "user"
+	uiFieldAuth     = "auth"
+	uiFieldSaveMode = "save_mode"
+	// uiScopeWorkspace is the one scope an agent may fill.
+	uiScopeWorkspace = "Workspace"
 )
 
 // sshUIScreen is the SSH configuration screen, new or edit. Its fields are the
@@ -26,15 +32,15 @@ func sshUIScreen(svc *SSHConfigService) uiactions.Screen {
 	return uiactions.Screen{
 		ID: uiScreenSSHConfig, Title: "SSH configuration", Module: "ssh", ItemKind: "ssh_config", NeedsVault: true,
 		Fields: []uiactions.Field{
-			{Name: "name", Type: uiactions.TypeText, MaxBytes: sshconn.MaxNameRunes * 4, Validate: sshconn.ValidateName},
+			{Name: uiFieldName, Type: uiactions.TypeText, MaxBytes: sshconn.MaxNameRunes * 4, Validate: sshconn.ValidateName},
 			{Name: "host", Type: uiactions.TypeText, MaxBytes: sshconn.MaxHostBytes, Host: true, Validate: sshconn.ValidateHost},
 			{Name: "port", Type: uiactions.TypeInt, Min: 1, Max: 65535},
-			{Name: "user", Type: uiactions.TypeText, MaxBytes: sshconn.MaxUserBytes, Validate: sshconn.ValidateUser},
-			{Name: "auth", Type: uiactions.TypeEnum, Enum: []string{string(sshconn.AuthKeyFile), string(sshconn.AuthAgent), string(sshconn.AuthPassword)}},
+			{Name: uiFieldUser, Type: uiactions.TypeText, MaxBytes: sshconn.MaxUserBytes, Validate: sshconn.ValidateUser},
+			{Name: uiFieldAuth, Type: uiactions.TypeEnum, Enum: []string{string(sshconn.AuthKeyFile), string(sshconn.AuthAgent), string(sshconn.AuthPassword)}},
 			{Name: "key_path", Type: uiactions.TypePath, MaxBytes: sshconn.MaxKeyPathBytes, Validate: sshconn.ValidateKeyPath},
-			{Name: "save_mode", Type: uiactions.TypeEnum, Enum: []string{string(sshconn.SaveNever), string(sshconn.SaveUntilRestart)}},
+			{Name: uiFieldSaveMode, Type: uiactions.TypeEnum, Enum: []string{string(sshconn.SaveNever), string(sshconn.SaveUntilRestart)}},
 			{Name: "proxy_jump", Type: uiactions.TypeRef, MaxBytes: sshconn.MaxNameRunes * 4, Resolve: svc.resolveUIJump},
-			{Name: uiFieldScope, Type: uiactions.TypeEnum, Enum: []string{"Workspace"}},
+			{Name: uiFieldScope, Type: uiactions.TypeEnum, Enum: []string{uiScopeWorkspace}},
 		},
 		Item:           svc.uiItem,
 		DraftValidator: validateSSHDraft,
@@ -58,11 +64,11 @@ func (s *SSHConfigService) uiItem(ctx context.Context, workspaceID, itemID strin
 	}
 	scope := "Global"
 	if c.Scope.Kind == sshconn.ScopeWorkspace {
-		scope = "Workspace"
+		scope = uiScopeWorkspace
 	}
 	return uiactions.Snapshot{
-		"name": c.Name, "host": c.Host, "port": strconv.Itoa(c.Port), "user": c.User, "auth": string(c.Auth),
-		"key_path": c.KeyPath, "save_mode": string(c.SaveMode), uiFieldScope: scope,
+		uiFieldName: c.Name, "host": c.Host, "port": strconv.Itoa(c.Port), uiFieldUser: c.User, uiFieldAuth: string(c.Auth),
+		"key_path": c.KeyPath, uiFieldSaveMode: string(c.SaveMode), uiFieldScope: scope,
 	}, nil
 }
 
@@ -97,9 +103,9 @@ func validateSSHDraft(draft map[string]string, saved uiactions.Snapshot) error {
 	if _, hasPath := draft["key_path"]; !hasPath {
 		return nil
 	}
-	auth, ok := draft["auth"]
+	auth, ok := draft[uiFieldAuth]
 	if !ok {
-		auth = saved["auth"]
+		auth = saved[uiFieldAuth]
 	}
 	if auth != "" && auth != string(sshconn.AuthKeyFile) {
 		return fmt.Errorf("key_path: %w", uiactions.InvalidField("key_path"))

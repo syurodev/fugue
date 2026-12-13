@@ -64,7 +64,7 @@ describe("agent ui over the real data path (UIA-E10, UIA-E12)", () => {
       uiTopic("ws-1"),
       eventMessage(4, "ui.request", encode(request({ request_id: "r2", expires_at: new Date(Date.now() - 1000).toISOString() }))),
     );
-    layer.feeds.push(uiTopic("ws-1"), eventMessage(5, "ui.request", encode(request({ request_id: "r3", screen: "database.connection" }))));
+    layer.feeds.push(uiTopic("ws-1"), eventMessage(5, "ui.request", encode(request({ request_id: "r3", screen: "terminal.session" }))));
     layer.feeds.push(uiTopic("ws-1"), eventMessage(6, "other", encode(request({ request_id: "r4" }))));
     layer.feeds.push(
       uiTopic("ws-1"),
@@ -120,6 +120,8 @@ describe("no path from an agent request to a write (UIA-10, UIA-T08)", () => {
   const handlers = [
     dir("modules", "ssh", "useSshAgentRequests.ts"),
     dir("modules", "ssh", "sshPrefill.ts"),
+    dir("modules", "database", "dbPrefill.ts"),
+    dir("modules", "database", "agentFill.tsx"),
     dir("modules", "vault", "useVaultAgentEntry.ts"),
     dir("frame", "useAgentOpen.tsx"),
   ];
@@ -130,11 +132,11 @@ describe("no path from an agent request to a write (UIA-10, UIA-T08)", () => {
     [...source.matchAll(/import\s+(?:type\s+)?([^;]*?)\s+from\s+["']([^"']+)["']/g)].map((m) => ({ names: m[1] ?? "", from: m[2] ?? "" }));
 
   it("the agent files never name a save, test, trust, delete or secret call (the mute call is the only host call)", () => {
-    expect(files.length).toBeGreaterThan(12);
+    expect(files.length).toBeGreaterThan(14);
     for (const file of files) {
       const source = fs.readFileSync(file, "utf8");
       expect(source, file).not.toMatch(
-        /\.(save|duplicate)\(|trustHostKey|provideSecret|putSecret|deleteSecret|testConnection|useSshCall|useSshTest|SshConfigService|SecretService|VaultService/,
+        /\.(save|duplicate)\(|trustHostKey|provideSecret|putSecret|deleteSecret|testConnection|useSshCall|useSshTest|useDbCall|useDbTest|providePassword|SshConfigService|DatabaseService|SecretService|VaultService/,
       );
     }
   });
@@ -143,12 +145,12 @@ describe("no path from an agent request to a write (UIA-10, UIA-T08)", () => {
     for (const file of files) {
       for (const { from, names } of importsOf(fs.readFileSync(file, "utf8"))) {
         expect(`${file}: ${names}`, `${file} imports ${from}`).not.toMatch(
-          /\buseSshCall\b|\buseSshTest\b|\buseVaultLock\b|\buseSecretWrites?\b|\bcreate(?!AgentUiActions\b)\w*Actions\b/,
+          /\buseSshCall\b|\buseSshTest\b|\buseDbCall\b|\buseDbTest\b|\buseVaultLock\b|\buseSecretWrites?\b|\bcreate(?!AgentUiActions\b)\w*Actions\b/,
         );
         // The mute call is the one Actions module an agent file may use, and only the data layer's own file does.
         if (/Actions$/.test(from) && !file.endsWith("agentUiData.ts")) expect(`${file} imports ${from}`).toBe("not an Actions module");
-        expect(from, file).not.toMatch(/gen\/fugue\/(ssh|secrets|vault)\b/);
-        expect(from, file).not.toMatch(/\/(ssh|vault|secrets|workspace)(Actions|Hooks)$/);
+        expect(from, file).not.toMatch(/gen\/fugue\/(ssh|secrets|vault|database)\b/);
+        expect(from, file).not.toMatch(/\/(ssh|vault|secrets|workspace|database|db)(Actions|Hooks)$/);
       }
     }
   });

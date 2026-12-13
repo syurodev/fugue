@@ -226,4 +226,21 @@ describe("SSH agent requests", () => {
     expect(fresh).toHaveBeenCalledTimes(1);
     expect(other).not.toHaveBeenCalled();
   });
+
+  it("two slots mounted together, one entry: the live re-check of the store stops the second apply", () => {
+    const first = vi.fn(() => "new-1");
+    const second = vi.fn(() => "new-2");
+    const outs = [{ current: undefined }, { current: undefined }] as { current: SshAgentState | undefined }[];
+    const data = {
+      queryClient: new QueryClient(),
+      start: () => () => undefined,
+      agentUi: { store, calls: { mute: async () => undefined }, watch: () => () => undefined, accept: () => undefined, now: () => clock },
+    } as unknown as HostData;
+    const slot = (freshNew: () => string, o: { current: SshAgentState | undefined }) =>
+      createElement(Probe, { key: freshNew.name + String(outs.indexOf(o)), params: { ...base, freshNew }, out: o });
+    // Both effects run on the same unhandled entry in one commit: only the store read as it is now tells them apart.
+    act(() => store.getState().received(request(), def));
+    act(() => root.render(createElement(HostDataProvider, { data }, slot(first, outs[0] as never), slot(second, outs[1] as never))));
+    expect(first.mock.calls.length + second.mock.calls.length).toBe(1);
+  });
 });

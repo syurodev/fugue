@@ -40,7 +40,7 @@ export function AgentDiff({ changes, clearsSecret, secretName }: AgentDiffProps)
             </TableHead>
             <TableHead scope="col">Was</TableHead>
             <TableHead scope="col">Now</TableHead>
-            <TableHead scope="col" className="w-[92px]">
+            <TableHead scope="col" className="w-[150px]">
               Flag
             </TableHead>
           </TableRow>
