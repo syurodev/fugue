@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-sql-driver/mysql"
@@ -28,6 +29,9 @@ const (
 	fug308Drop  = "DROP TABLE IF EXISTS "
 	fug308Pass  = "SELECT 7"
 	fug308Roll  = "ROLLBACK"
+	// fug309Table is the table of the glued-number test, apart from the one the
+	// parallel test above drops and creates.
+	fug309Table = "fug309_t"
 )
 
 // fug308Injections are the comment openers the differential test puts before a
@@ -86,6 +90,8 @@ type mysqlSession struct {
 	t    *testing.T
 	db   *sql.DB
 	conn *sql.Conn
+	// table is the seeded table the effects look at.
+	table string
 }
 
 func openMySQL(ctx context.Context, t *testing.T, s liveServer) *mysqlSession {
@@ -161,6 +167,22 @@ func mysqlWrites() []mysqlWrite {
 	}
 }
 
+// fug308MySQLTable opens a session and seeds the table the effects look at.
+func fug308MySQLTable(ctx context.Context, t *testing.T, srv liveServer, table string) *mysqlSession {
+	t.Helper()
+	m := openMySQL(ctx, t, srv)
+	m.table = table
+	m.attempt(ctx, fug308Drop+table)
+	if err := m.exec(ctx, "CREATE TABLE "+table+" (id INT PRIMARY KEY, v INT) ENGINE=InnoDB"); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	t.Cleanup(func() { m.attempt(ctx, fug308Drop+table) })
+	if err := m.exec(ctx, "INSERT INTO "+table+" VALUES (1, 0)"); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	return m
+}
+
 func TestLiveDifferentialMySQL(t *testing.T) {
 	t.Parallel()
 	srv, ok := fug308Server(t, EngineMySQL)
@@ -168,15 +190,7 @@ func TestLiveDifferentialMySQL(t *testing.T) {
 		return
 	}
 	ctx := context.Background()
-	m := openMySQL(ctx, t, srv)
-	m.attempt(ctx, fug308Drop+fug308Table)
-	if err := m.exec(ctx, "CREATE TABLE "+fug308Table+" (id INT PRIMARY KEY, v INT) ENGINE=InnoDB"); err != nil {
-		t.Fatalf("create table: %v", err)
-	}
-	t.Cleanup(func() { m.attempt(ctx, fug308Drop+fug308Table) })
-	if err := m.exec(ctx, "INSERT INTO "+fug308Table+" VALUES (1, 0)"); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	m := fug308MySQLTable(ctx, t, srv, fug308Table)
 	writes := mysqlWrites()
 	performed := make([]int, len(writes))
 	for _, opener := range fug308Injections() {
@@ -198,10 +212,17 @@ func TestLiveDifferentialMySQL(t *testing.T) {
 
 func mysqlIntoVar(ctx context.Context, t *testing.T, m *mysqlSession, stmt string) bool {
 	t.Helper()
+	return mysqlVarSetTo(ctx, t, m, stmt, "7")
+}
+
+// mysqlVarSetTo runs stmt and reports whether it left want in @fug308v; an empty
+// want accepts any value.
+func mysqlVarSetTo(ctx context.Context, t *testing.T, m *mysqlSession, stmt, want string) bool {
+	t.Helper()
 	m.attempt(ctx, "SET @fug308v = NULL")
 	m.attempt(ctx, stmt)
 	v, err := m.scalar(ctx, "SELECT @fug308v")
-	return err == nil && v.Valid && v.String == "7"
+	return err == nil && v.Valid && (want == "" || v.String == want)
 }
 
 func mysqlOutfile(ctx context.Context, _ *testing.T, m *mysqlSession, stmt string) bool {
@@ -225,7 +246,7 @@ func mysqlLock(ctx context.Context, t *testing.T, m *mysqlSession, stmt string) 
 		t.Fatalf("second connection: %v", err)
 	}
 	defer closeLogged(t, other)
-	_, err = runOn(ctx, other, "SELECT id FROM "+fug308Table+" WHERE id = 1 FOR UPDATE NOWAIT")
+	_, err = runOn(ctx, other, "SELECT id FROM "+m.table+" WHERE id = 1 FOR UPDATE NOWAIT")
 	var me *mysql.MySQLError
 	// 3572: MySQL NOWAIT refusal; 1205: MariaDB lock wait timeout.
 	return errors.As(err, &me) && (me.Number == 3572 || me.Number == 1205)
@@ -238,7 +259,7 @@ func mysqlUpdate(ctx context.Context, t *testing.T, m *mysqlSession, stmt string
 	if err := m.exec(ctx, stmt); err != nil {
 		return false
 	}
-	v, err := m.scalar(ctx, "SELECT v FROM "+fug308Table+" WHERE id = 1")
+	v, err := m.scalar(ctx, "SELECT v FROM "+m.table+" WHERE id = 1")
 	return err == nil && v.String == "9"
 }
 
@@ -332,3 +353,107 @@ func reportPerformed(t *testing.T, name string, n int) {
 type closerFunc func() error
 
 func (f closerFunc) Close() error { return f() }
+
+// fug309Numbers are numbers with a keyword glued behind them in the tests below:
+// the forms the server ends as a number (the keyword is then a keyword), and the
+// forms it reads as one identifier (it is not). Each real form has the value 1
+// or more, so it works as a WHERE operand too; the lock cases use fug309Ones.
+func fug309Numbers() []string {
+	return []string{
+		"1e1", "1E1", "1e+1", "1e-1", "2.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "1.5E+10",
+		"1", "10", "1e", "1e+", "1.5e", "0x1", "0b1", "0xG", "0b12", "1_", "1$", "1x", "1.5x", "1e1x",
+	}
+}
+
+// fug309Ones are numbers whose value is 1, so a WHERE id = <number> finds the row.
+func fug309Ones() []string {
+	return []string{"1.", "1.0", "1e0", "1E0", "1.e0", "1.0e0", "10e-1", "0.1e1", "1.0E+0", "001.", "1", "0x1", "0b1", "1x"}
+}
+
+// TestLiveGluedNumbersMySQL: a keyword glued to a number must never classify as
+// read when the server performs its write (FUG-309). The forms the server reads as
+// an identifier do nothing and prove the classifier is no stricter than needed to
+// stay safe.
+func TestLiveGluedNumbersMySQL(t *testing.T) {
+	t.Parallel()
+	srv, ok := fug308Server(t, EngineMySQL)
+	if !ok {
+		return
+	}
+	ctx := context.Background()
+	m := fug308MySQLTable(ctx, t, srv, fug309Table)
+	reportPerformed(t, "glued into var", fug309Into(ctx, t, m, "INTO @fug308v", func(ctx context.Context, t *testing.T, m *mysqlSession, stmt string) bool {
+		t.Helper()
+		return mysqlVarSetTo(ctx, t, m, stmt, "")
+	}))
+	reportPerformed(t, "glued into outfile", fug309Into(ctx, t, m, "INTO OUTFILE '/tmp/fug309-out'", mysqlOutfile))
+	reportPerformed(t, "glued lock", fug309Locks(ctx, t, m))
+	dropped := fug309Dropped(ctx, t, m)
+	if v, err := m.scalar(ctx, "SELECT VERSION()"); err == nil && strings.Contains(v.String, "MariaDB") {
+		t.Logf("dropped text: MariaDB rejects them, %d performed", dropped)
+	} else {
+		reportPerformed(t, "dropped text", dropped)
+	}
+}
+
+// fug309Into glues tail to every number after SELECT and counts the statements
+// the server performed; each of them must classify as something other than read.
+func fug309Into(ctx context.Context, t *testing.T, m *mysqlSession, tail string, effect func(context.Context, *testing.T, *mysqlSession, string) bool) int {
+	t.Helper()
+	performed := 0
+	for _, num := range fug309Numbers() {
+		stmt := "SELECT " + num + tail
+		if !effect(ctx, t, m, stmt) {
+			continue
+		}
+		performed++
+		if got := classify.Classify(stmt, classify.MySQL); got == classify.Read {
+			t.Errorf("the server performed %q but the classifier says read", stmt)
+		}
+	}
+	return performed
+}
+
+// fug309Locks does the same for the locking clauses behind a number.
+func fug309Locks(ctx context.Context, t *testing.T, m *mysqlSession) int {
+	t.Helper()
+	performed := 0
+	for _, num := range fug309Ones() {
+		for _, tail := range []string{"FOR UPDATE", "LOCK IN SHARE MODE"} {
+			stmt := "SELECT id FROM " + fug309Table + " WHERE id = " + num + tail
+			if !mysqlLock(ctx, t, m, stmt) {
+				continue
+			}
+			performed++
+			if got := classify.Classify(stmt, classify.MySQL); got == classify.Read {
+				t.Errorf("the server locked a row with %q but the classifier says read", stmt)
+			}
+		}
+	}
+	return performed
+}
+
+// fug309Dropped: MySQL 8.4 drops the number, the e, the sign and one byte of a dot
+// number whose e has no exponent digits, so 1.e-- 1 INTO @v sets @v to -1 where
+// MariaDB answers 1064. Whatever the server does, the classifier must not say read.
+func fug309Dropped(ctx context.Context, t *testing.T, m *mysqlSession) int {
+	t.Helper()
+	performed := 0
+	for _, stmt := range []string{
+		"SELECT 1.e-- 1 INTO @fug308v",
+		"SELECT .5E--\r1 INTO @fug308v",
+		"SELECT 1.5e-- -1 INTO @fug308v",
+		"SELECT 1.e--\t1 INTO @fug308v",
+		"SELECT 1 + 1.e-- 1 INTO @fug308v",
+		"(SELECT 1.e-- 1 INTO @fug308v)",
+		"SELECT 1.e-- 1 INTO @fug308v FOR UPDATE",
+	} {
+		if got := classify.Classify(stmt, classify.MySQL); got == classify.Read {
+			t.Errorf("the classifier says read for %q", stmt)
+		}
+		if mysqlVarSetTo(ctx, t, m, stmt, "") {
+			performed++
+		}
+	}
+	return performed
+}

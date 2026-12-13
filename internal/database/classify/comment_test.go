@@ -2,8 +2,11 @@ package classify
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
+
+const sqlForUpdate = "FOR UPDATE"
 
 // The comment rules below were read from the server sources (PostgreSQL scan.l,
 // MySQL and MariaDB sql_lex.cc) and confirmed live on PostgreSQL 17, MySQL 8.4 and
@@ -157,12 +160,12 @@ func writeTails(d Dialect) [][2]string {
 			{sel, "INTO @v"},
 			{sel, "INTO OUTFILE '/tmp/x'"},
 			{sel, "INTO DUMPFILE '/tmp/x'"},
-			{selFrom, "FOR UPDATE"},
+			{selFrom, sqlForUpdate},
 			{selFrom, "LOCK IN SHARE MODE"},
 			{"UPDATE t", "SET a = 1"},
 		}
 	}
-	return [][2]string{{sel, "INTO TEMP v"}, {selFrom, "FOR UPDATE"}, {selFrom, "FOR SHARE"}, {"UPDATE t", "SET a = 1"}}
+	return [][2]string{{sel, "INTO TEMP v"}, {selFrom, sqlForUpdate}, {selFrom, "FOR SHARE"}, {"UPDATE t", "SET a = 1"}}
 }
 
 // injections lists comment openers followed by a quote that the comment is meant
@@ -212,4 +215,89 @@ func FuzzInjectedComment(f *testing.F) {
 		opener := []string{"--", "#"}[int(inj)%2]
 		checkInjection(t, d, ht[0], ht[1], opener+string([]byte{b})+"'\n")
 	})
+}
+
+// gluedForms are the numbers the fuzz target glues a keyword to: forms the MySQL
+// server ends as a number, which exposes the keyword (FUG-309). PostgreSQL also
+// gets the forms MySQL reads as one identifier, because older servers split them.
+func gluedForms(pg bool) []string {
+	forms := []string{"1e1", "1E1", "1e+1", "1e-1", "2.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "1.0", "0.5"}
+	if pg {
+		forms = append(forms, "1", "10", "1e", "1e+", "1.5e", "0x1", "0b1", "0xG", "0b12", "1_", "1x", "1.5x")
+	}
+	return forms
+}
+
+func FuzzGluedNumber(f *testing.F) {
+	for i := range 20 {
+		f.Add(uint8(i), uint8(i), uint8(0), false)
+		f.Add(uint8(i), uint8(i), uint8(1), true)
+	}
+	f.Fuzz(func(t *testing.T, num, tail, pad uint8, pg bool) {
+		d := MySQL
+		if pg {
+			d = Postgres
+		}
+		forms := gluedForms(pg)
+		tails := writeTails(d)
+		ht := tails[int(tail)%len(tails)]
+		n := forms[int(num)%len(forms)]
+		// The number sits where an operand goes, glued to the tail, with and
+		// without a comment or white space before it.
+		for _, sql := range []string{
+			ht[0] + " + " + n + ht[1],
+			ht[0] + " " + n + ht[1],
+			ht[0] + " /*c*/ " + n + ht[1],
+		} {
+			if pad%2 == 1 {
+				sql = "(" + sql + ")"
+			}
+			if got := Classify(sql, d); got == Read {
+				t.Fatalf("Classify(%q, dialect %d) = read for a write", sql, d)
+			}
+		}
+	})
+}
+
+// FuzzNumberTail puts any 1 to 3 bytes behind <base><e><sign> and a write behind
+// that. Where the server may drop or merge the text (a dot number with an e and no
+// exponent digits on MySQL; any glued e on PostgreSQL) the statement must never
+// read as read, whatever the bytes are.
+func FuzzNumberTail(f *testing.F) {
+	for _, b := range dashBytes() {
+		f.Add(uint8(0), uint8(1), uint8(2), b, byte(' '), byte('1'), uint8(0), uint8(0), false)
+		f.Add(uint8(1), uint8(0), uint8(2), b, byte('\n'), byte('1'), uint8(2), uint8(1), true)
+	}
+	bases := []string{"1.", ".5", "3.5", "0.", "2", "1"}
+	marks := []string{"e", "E"}
+	signs := []string{"", "+", "-"}
+	f.Fuzz(func(t *testing.T, base, mark, sign, b1, b2, b3, n, tail uint8, pg bool) {
+		d := MySQL
+		if pg {
+			d = Postgres
+		}
+		b := bases[int(base)%len(bases)]
+		sfx := marks[int(mark)%len(marks)] + signs[int(sign)%len(signs)] + string([]byte{b1, b2, b3}[:1+int(n)%3])
+		if validExponent(sfx[1:]) {
+			return // a real exponent: the number ends there and the tail stays visible
+		}
+		if !pg && !strings.Contains(b, ".") && signs[int(sign)%len(signs)] == "" {
+			return // 1e is an identifier on MySQL
+		}
+		tails := writeTails(d)
+		ht := tails[int(tail)%len(tails)]
+		for _, sql := range []string{ht[0] + " " + b + sfx + " " + ht[1], ht[0] + " + " + b + sfx + "\n" + ht[1]} {
+			if got := Classify(sql, d); got == Read {
+				t.Fatalf("Classify(%q, dialect %d) = read for a write", sql, d)
+			}
+		}
+	})
+}
+
+// validExponent reports whether s starts with [+-]digit, which completes an exponent.
+func validExponent(s string) bool {
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		s = s[1:]
+	}
+	return s != "" && s[0] >= '0' && s[0] <= '9'
 }
