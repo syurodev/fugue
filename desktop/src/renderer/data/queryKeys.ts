@@ -23,6 +23,19 @@ export const queryKeys = {
   sshAll: ["ssh"] as const,
   sshConfigs: (workspaceId: string) => ["ssh", "list", workspaceId] as const,
   sshImport: ["ssh", "import"] as const,
+  /** Every database read (FUG-291): connections, databases and every catalog node. A database write marks it stale. */
+  databaseAll: ["database"] as const,
+  databaseConnections: (workspaceId: string) => ["database", "list", workspaceId] as const,
+  databaseDatabases: (id: string) => ["database", "databases", id] as const,
+  /** One catalog level: schemas of a database, or objects of a schema (schema is "" for the former). */
+  databaseCatalog: (id: string, database: string, schema: string) => ["database", "catalog", id, database, schema] as const,
+  /** Every catalog node of one connection. */
+  databaseCatalogOf: (id: string) => ["database", "catalog", id] as const,
+  /** The Schemas tab's list of every schema of one connection, filter ignored. */
+  databaseSchemaTab: (id: string, database: string) => ["database", "schema-tab", id, database] as const,
+  /** Every Schemas tab list of one connection. */
+  databaseSchemaTabOf: (id: string) => ["database", "schema-tab", id] as const,
+  databaseConnectionsAll: ["database", "list"] as const,
   vaultStatus: ["vault", "status"] as const,
   secrets: ["secrets", "list"] as const,
   // The inbox reads the same two things in its own view-model shape, so it keeps its own entries.

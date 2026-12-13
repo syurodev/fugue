@@ -99,9 +99,9 @@ for (const theme of ["light", "dark"] as const) {
       await form(page).getByLabel("Host", { exact: true }).fill("staging.example.internal");
       await form(page).getByLabel("User", { exact: true }).fill("deploy");
       await page.getByRole("button", { name: "Choose file…" }).click();
-      // A read-only field: the path is chosen in the OS dialog and the renderer never reads the file.
+      // The path stays typeable as well as chosen: a plain text field with a Choose file button beside it.
       await expect(form(page).getByLabel("Private key file", { exact: true })).toHaveValue(KEY_PATH);
-      await expect(form(page).getByLabel("Private key file", { exact: true })).toHaveAttribute("readonly", "");
+      await expect(form(page).getByLabel("Private key file", { exact: true })).not.toHaveAttribute("readonly");
       // The passphrase is write-only and masked.
       const secret = form(page).getByLabel("Passphrase (optional)", { exact: true });
       await expect(secret).toHaveAttribute("type", "password");
@@ -369,7 +369,7 @@ test("switching the authentication removes the stored secret instead of reusing 
     await open(page, "list", "light");
     await select(page, "Staging bastion");
     // Key file with a stored passphrase: a password must not inherit it.
-    await page.getByRole("tab", { name: "Password" }).click();
+    await page.getByRole("button", { name: "Password", exact: true }).click();
     await expect(page.locator('[data-part="ssh-secret-notice"]')).toHaveText("The stored secret is removed when you save.");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator('[data-part="ssh-secret-notice"]')).toHaveCount(0);

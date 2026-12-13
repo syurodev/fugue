@@ -30,13 +30,18 @@ type (
 	DBForeignKey = database.ForeignKey
 )
 
-// ListSchemas lists the schemas a connection shows. The result is shared with
-// the cache and must not be changed.
-func (s *DatabaseService) ListSchemas(ctx context.Context, principal, id, workspaceID, db string) (*DBSchemaList, error) {
+// ListSchemas lists the schemas a connection shows, or with ignoreFilter every
+// schema the server has. A filtered result is shared with the cache and must
+// not be changed.
+func (s *DatabaseService) ListSchemas(ctx context.Context, principal, id, workspaceID, db string, ignoreFilter bool) (*DBSchemaList, error) {
 	if err := requireDatabaseAppPrincipal(principal); err != nil {
 		return nil, err
 	}
-	out, err := s.svc.ListSchemas(ctx, id, workspaceID, db)
+	read := s.svc.ListSchemas
+	if ignoreFilter {
+		read = s.svc.ListSchemasUnfiltered
+	}
+	out, err := read(ctx, id, workspaceID, db)
 	return out, dbErr("list database schemas", err)
 }
 

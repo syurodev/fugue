@@ -1,9 +1,8 @@
 // The left pane: every configuration the user can see, by scope, and the way to a new one (FUG-287).
 
 import { Plus } from "lucide-react";
-import { Badge, Button, cn, ScrollArea } from "../../../kit";
+import { Badge, Button, cn, ScrollArea, ServerText } from "../../../kit";
 import { endpointOf, type SshConfigVM } from "../../data";
-import { ServerText } from "./ServerText";
 
 export interface SshListProps {
   readonly configs: readonly SshConfigVM[];

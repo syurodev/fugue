@@ -7,6 +7,7 @@ import { createClient, type Transport } from "@connectrpc/connect";
 import { QueryClient } from "@tanstack/react-query";
 import { AccountService } from "../../gen/fugue/accounts/v1/accounts_pb";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
+import { DatabaseService } from "../../gen/fugue/database/v1/database_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
 import { LangService } from "../../gen/fugue/lang/v1/lang_pb";
 import { MemoryService } from "../../gen/fugue/memory/v1/memory_pb";
@@ -25,6 +26,8 @@ import { type AgentUiData, createAgentUiData } from "./agentUiData";
 import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
 import type { VendorSessionVM } from "./composerTypes";
+import { createDatabaseActions, type DbActions } from "./databaseActions";
+import { invalidateDatabase, withDatabaseInvalidation } from "./databaseCache";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLangActions, type LangActions } from "./lang";
@@ -116,6 +119,8 @@ export interface HostData {
   readonly vault: VaultActions;
   /** SSH configurations (fugue.ssh.v1): every write marks the lists stale. */
   readonly ssh: SshActions;
+  /** Database connections and their catalog (fugue.database.v1): every write marks the reads stale. */
+  readonly database: DbActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
   /** Workspace dialogs and settings: every successful write marks the workspace reads stale. */
@@ -257,7 +262,11 @@ export function createHostData({
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.
-  const refreshSsh = () => void invalidateSsh(queryClient);
+  const refreshSsh = () => {
+    void invalidateSsh(queryClient);
+    // A locked vault withholds the connections too, so a vault change re-reads them.
+    void invalidateDatabase(queryClient);
+  };
   const refreshVault = () => {
     invalidateVaultStatus(queryClient);
     refreshSsh();
@@ -309,6 +318,7 @@ export function createHostData({
     composer,
     vault,
     ssh: withSshInvalidation(createSshActions(createClient(SshConfigService, transport)), queryClient),
+    database: withDatabaseInvalidation(createDatabaseActions(createClient(DatabaseService, transport)), queryClient),
     windowLayout,
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),

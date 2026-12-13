@@ -2,9 +2,8 @@
 // password field is write-only: it starts empty, the host never sends a secret back, and it is cleared after a save.
 // The key file is chosen in the operating system's dialog and only its path is shown; the renderer never reads it.
 
-import { FolderOpen } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, Select, ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger, TextField } from "../../../kit";
+import { Button, ChoiceField, FilePathField, Select, TextField } from "../../../kit";
 import { AgentMarker } from "../../agentui";
 import {
   AUTH_LABEL,
@@ -15,6 +14,7 @@ import {
   type SshDraft,
   type SshDraftErrors,
   type SshSaveModeVM,
+  type SshScopeVM,
   secretFieldOf,
   secretLabel,
   secretNotice,
@@ -81,11 +81,6 @@ export function SshForm({
   const jumps = jumpChoices(configs, draft.id);
   const jumpMissing = draft.proxyJumpId !== "" && !jumps.some((c) => c.id === draft.proxyJumpId);
 
-  const choose = async () => {
-    const path = await pickKeyFile?.();
-    if (path) set({ keyPath: path });
-  };
-
   return (
     <form
       id={formId}
@@ -138,62 +133,28 @@ export function SshForm({
         placeholder="deploy"
       />
 
-      <div className="flex flex-col gap-xs">
-        <span className="text-label text-fg">
-          Authentication
-          {mark("auth")}
-        </span>
-        <ShadcnTabs className="gap-0" value={draft.auth} onValueChange={(next) => onDraft(withAuth(draft, next as SshAuthVM))}>
-          <ShadcnTabsList aria-label="Authentication">
-            {AUTHS.map((auth) => (
-              <ShadcnTabsTrigger key={auth} value={auth} disabled={disabled}>
-                {AUTH_LABEL[auth]}
-              </ShadcnTabsTrigger>
-            ))}
-          </ShadcnTabsList>
-        </ShadcnTabs>
-      </div>
+      <ChoiceField<SshAuthVM>
+        label="Authentication"
+        labelAdornment={mark("auth")}
+        value={draft.auth}
+        onChange={(next) => onDraft(withAuth(draft, next))}
+        disabled={disabled}
+        options={AUTHS.map((auth) => ({ value: auth, label: AUTH_LABEL[auth] }))}
+      />
 
       {draft.auth === "key_file" ? (
         <div data-part="ssh-key-file" className="flex flex-col gap-xs">
-          <div className="flex items-end gap-sm">
-            <div className="min-w-0 flex-1">
-              {pickKeyFile ? (
-                // Read-only: the path is chosen in the operating system's dialog, and the renderer never reads the file.
-                <TextField
-                  label="Private key file"
-                  labelAdornment={mark("key_path")}
-                  readOnly
-                  value={draft.keyPath}
-                  error={err("keyPath")}
-                  helper="Fugue stores the path only, never the file's content."
-                  disabled={disabled}
-                  placeholder="No file chosen"
-                />
-              ) : (
-                <TextField
-                  label="Private key file"
-                  labelAdornment={mark("key_path")}
-                  value={draft.keyPath}
-                  onValueChange={(keyPath) => set({ keyPath })}
-                  error={err("keyPath")}
-                  helper="Fugue stores the path only, never the file's content."
-                  disabled={disabled}
-                  placeholder="~/.ssh/id_ed25519"
-                />
-              )}
-            </div>
-            {pickKeyFile ? (
-              <Button
-                variant="bordered"
-                disabled={disabled}
-                icon={<FolderOpen className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-                onClick={() => void choose()}
-              >
-                Choose file…
-              </Button>
-            ) : null}
-          </div>
+          <FilePathField
+            label="Private key file"
+            labelAdornment={mark("key_path")}
+            value={draft.keyPath}
+            onChange={(keyPath) => set({ keyPath })}
+            pick={pickKeyFile}
+            error={err("keyPath")}
+            helper="Fugue stores the path only, never the file's content."
+            disabled={disabled}
+            placeholder="~/.ssh/id_ed25519"
+          />
         </div>
       ) : null}
 
@@ -270,27 +231,30 @@ export function SshForm({
       />
 
       <div className="flex flex-col gap-xs">
-        <span className="text-label text-fg">
-          Scope
-          {mark("scope")}
-        </span>
         {existing ? (
           // A saved configuration's scope cannot change: plain text reads better than a disabled control with faded labels.
-          <p data-part="ssh-scope-fixed" className="m-0 text-body text-fg">
-            {draft.scope === "workspace" ? (workspaceName === "" ? "Workspace" : `Workspace · ${workspaceName}`) : "Global"}
-            <span className="text-fg-muted"> · cannot change after saving</span>
-          </p>
+          <>
+            <span className="text-label text-fg">
+              Scope
+              {mark("scope")}
+            </span>
+            <p data-part="ssh-scope-fixed" className="m-0 text-body text-fg">
+              {draft.scope === "workspace" ? (workspaceName === "" ? "Workspace" : `Workspace · ${workspaceName}`) : "Global"}
+              <span className="text-fg-muted"> · cannot change after saving</span>
+            </p>
+          </>
         ) : (
-          <ShadcnTabs className="gap-0" value={draft.scope} onValueChange={(next) => set({ scope: next === "workspace" ? "workspace" : "global" })}>
-            <ShadcnTabsList aria-label="Scope">
-              <ShadcnTabsTrigger value="global" disabled={disabled}>
-                Global
-              </ShadcnTabsTrigger>
-              <ShadcnTabsTrigger value="workspace" disabled={disabled || draft.workspaceId === ""}>
-                {workspaceName === "" ? "Workspace" : `Workspace · ${workspaceName}`}
-              </ShadcnTabsTrigger>
-            </ShadcnTabsList>
-          </ShadcnTabs>
+          <ChoiceField<SshScopeVM>
+            label="Scope"
+            labelAdornment={mark("scope")}
+            value={draft.scope}
+            onChange={(scope) => set({ scope })}
+            disabled={disabled}
+            options={[
+              { value: "global", label: "Global" },
+              { value: "workspace", label: workspaceName === "" ? "Workspace" : `Workspace · ${workspaceName}`, disabled: draft.workspaceId === "" },
+            ]}
+          />
         )}
         {err("scope") ? <span className="text-small text-status-danger">{err("scope")}</span> : null}
       </div>

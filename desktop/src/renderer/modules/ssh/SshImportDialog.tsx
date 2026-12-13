@@ -2,9 +2,8 @@
 // saves it. The host reads six keywords only and reports what it skipped as a line number and a reason code, never
 // the file's text, so that is all that shows here.
 
-import { Banner, Dialog, ScrollArea, Spinner } from "../../../kit";
+import { Banner, Dialog, ScrollArea, ServerText, Spinner } from "../../../kit";
 import { endpointOf, type SshImportCandidateVM, sshFailureText, useSshImport } from "../../data";
-import { ServerText } from "./ServerText";
 
 export interface SshImportDialogProps {
   readonly onPick: (candidate: SshImportCandidateVM) => void;

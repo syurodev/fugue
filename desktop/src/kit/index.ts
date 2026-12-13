@@ -9,6 +9,7 @@ export { Banner, type BannerKind, type BannerProps } from "./Banner";
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from "./bubble";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { ChoiceField, type ChoiceOption } from "./ChoiceField";
 export { CodeBlock, type CodeBlockProps, type SyntaxRole, type SyntaxToken, TokenSpans } from "./CodeBlock";
 export {
   CodeCompare,
@@ -23,6 +24,7 @@ export {
   minimalChange,
   parseGoTo,
 } from "./CodeEditor";
+export { ComboboxField, type ComboboxFieldProps, type ComboboxOption, suggestionsFor } from "./ComboboxField";
 export { CommandDialog, type CommandDialogProps } from "./CommandDialog";
 export { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./card";
 export { type ClassValue, cn } from "./cn";
@@ -43,6 +45,7 @@ export { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, Con
 export { Dialog, DialogClose, type DialogProps, type DialogVariant } from "./Dialog";
 export { DiffBlock, type DiffBlockProps, type DiffLine, type DiffLineType } from "./DiffBlock";
 export { parseUnifiedDiff } from "./diffParse";
+export { FilePathField, type FilePathFieldProps } from "./FilePathField";
 export { FileTypeIcon, type FileTypeIconProps, type FileTypeIconSize, resolveFileIcon, resolveFileIconName } from "./FileTypeIcon";
 export type { FileIconColor, FileIconGlyph } from "./fileIconData";
 export { GraphCanvas, type GraphCanvasProps, type GraphEdgeSpec, type GraphEdgeTone, type GraphFocus, type GraphNodeSpec } from "./GraphCanvas";
@@ -105,6 +108,7 @@ export {
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { Separator, type SeparatorProps } from "./Separator";
+export { ServerText } from "./ServerText";
 export {
   SidebarItem,
   type SidebarItemProps,
@@ -139,6 +143,7 @@ export { Tooltip, type TooltipProps, TooltipProvider, type TooltipProviderProps 
 export { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "./table";
 export { Textarea } from "./textarea";
 export { Toggle } from "./toggle";
+export { ToggleGroup, ToggleGroupItem } from "./toggle-group";
 export {
   applyThemeMode,
   type ControlSize,

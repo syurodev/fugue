@@ -9,7 +9,7 @@
 
 import { Check, Circle, CircleAlert, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Banner, Button, cn, PanelCard, Spinner, TextField } from "../../../kit";
+import { Banner, Button, cn, PanelCard, ServerText, Spinner, TextField } from "../../../kit";
 import {
   canTrust,
   type DiffRun,
@@ -29,7 +29,7 @@ import {
   visibleText,
   warningText,
 } from "../../data";
-import { ServerText } from "./ServerText";
+
 import type { SshTestControls } from "./useSshTest";
 
 const ICON = "size-[var(--icon-sm)] shrink-0";

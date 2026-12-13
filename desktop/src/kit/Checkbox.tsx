@@ -1,7 +1,6 @@
-import { Checkbox as BaseCheckbox } from "@base-ui/react/checkbox";
-import { Check, Minus } from "lucide-react";
 import { useId } from "react";
 import { cn } from "./cn";
+import { ShadcnCheckbox } from "./shadcn-checkbox";
 
 export interface CheckboxProps {
   label?: string;
@@ -16,7 +15,8 @@ export interface CheckboxProps {
 }
 
 /**
- * Three-state checkbox (§6.10: off, on, indeterminate/mixed) backed by Base UI Checkbox.
+ * Three-state checkbox (§6.10: off, on, indeterminate/mixed): the shadcn base-nova checkbox (kit/shadcn-checkbox.tsx) with the kit's
+ * size, hit area and an optional label beside it. Clicking the label toggles the box.
  */
 export function Checkbox({ label, checked, defaultChecked, indeterminate = false, onCheckedChange, disabled = false, name, id, className }: CheckboxProps) {
   const autoId = useId();
@@ -24,7 +24,7 @@ export function Checkbox({ label, checked, defaultChecked, indeterminate = false
 
   return (
     <div className={cn("inline-flex min-h-[var(--hit-min)] items-center gap-md", disabled && "opacity-[var(--opacity-disabled)]", className)}>
-      <BaseCheckbox.Root
+      <ShadcnCheckbox
         id={controlId}
         name={name}
         checked={checked}
@@ -32,24 +32,8 @@ export function Checkbox({ label, checked, defaultChecked, indeterminate = false
         indeterminate={indeterminate}
         disabled={disabled}
         onCheckedChange={(next) => onCheckedChange?.(next)}
-        className={cn(
-          "kit-focus-ring inline-flex size-[var(--icon-md)] shrink-0 items-center justify-center rounded-xs border transition-colors",
-          "duration-[var(--duration-snappy)] ease-[var(--ease-snappy)] cursor-pointer",
-          "border-border bg-fill-soft hover:bg-fill-soft-hover",
-          "data-[checked]:border-action data-[checked]:bg-action data-[checked]:text-action-fg",
-          "data-[indeterminate]:border-action data-[indeterminate]:bg-action data-[indeterminate]:text-action-fg",
-          "data-[disabled]:cursor-not-allowed",
-        )}
-      >
-        <BaseCheckbox.Indicator keepMounted className="inline-flex items-center justify-center text-current data-[unchecked]:hidden">
-          {indeterminate ? (
-            <Minus className="size-[var(--icon-xs)]" strokeWidth={2} aria-hidden />
-          ) : (
-            <Check className="size-[var(--icon-xs)]" strokeWidth={2} aria-hidden />
-          )}
-        </BaseCheckbox.Indicator>
-      </BaseCheckbox.Root>
-
+        className="size-[var(--icon-md)] cursor-pointer data-[disabled]:cursor-not-allowed"
+      />
       {label ? (
         <label htmlFor={controlId} className={cn("text-body text-fg select-none", disabled ? "cursor-not-allowed" : "cursor-pointer")}>
           {label}
