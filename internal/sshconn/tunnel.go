@@ -91,7 +91,7 @@ func (m *manager) remove(h *hub) {
 	defer m.mu.Unlock()
 	if m.hubs[h.id] == h {
 		delete(m.hubs, h.id)
-		live := m.dying[:0]
+		live := make([]*hub, 0, len(m.dying)+1)
 		for _, d := range m.dying {
 			select {
 			case <-d.task.Done():
