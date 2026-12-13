@@ -343,7 +343,7 @@ func TestFug296LivePostgresViewsAndStatisticsDoNotLeak(t *testing.T) {
 		a.admin.exec("ANALYZE " + a.table)
 		a.admin.exec("CREATE VIEW " + view + " AS SELECT * FROM " + a.table)
 		a.admin.exec("CREATE MATERIALIZED VIEW " + mview + " AS SELECT * FROM " + a.table)
-		for _, patterns := range [][]string{{"*." + a.table + ".secret_col"}, {"*.*orders.secret_col"}, {"*.*.secret_col"}} {
+		for _, patterns := range [][]string{{"*." + a.table + ".secret_col"}, {"*.*orders.secret_col"}, {wildPattern}} {
 			id := a.saveSensitive(patterns)
 			a.wantNoLeak(id, "SELECT secret_col FROM "+view, "SELECT * FROM "+view, "SELECT secret_col FROM "+mview, "SELECT * FROM "+mview)
 			a.wantRefusedOn(id,
@@ -378,4 +378,82 @@ func (a *agentLive) wantRefusedOn(id string, statements ...string) {
 			a.t.Errorf("%.60q = %v, want a refusal", sql, err)
 		}
 	}
+}
+
+// partitionedFixture makes a two-level partitioned table and an inheritance chain,
+// each with a row whose secret_col holds a marker, and a view over pg_stats.
+func (a *agentLive) partitionedFixture() (parent, inh string, leaves []string, statsView string) {
+	a.t.Helper()
+	parent, inh, statsView = a.prefix+"parted", a.prefix+"inh", a.prefix+"sv"
+	cols := "(id int, note text, secret_col text)"
+	a.cleanup("DROP VIEW IF EXISTS "+statsView, "DROP TABLE IF EXISTS "+parent+" CASCADE", "DROP TABLE IF EXISTS "+inh+" CASCADE")
+	a.admin.exec("CREATE TABLE " + parent + " " + cols + " PARTITION BY RANGE (id)")
+	a.admin.exec("CREATE TABLE " + parent + "_p1 PARTITION OF " + parent + " FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id)")
+	a.admin.exec("CREATE TABLE " + parent + "_p1a PARTITION OF " + parent + "_p1 FOR VALUES FROM (0) TO (50)")
+	a.admin.exec("INSERT INTO " + parent + " VALUES (1, 'n', 'hunter-part')")
+	a.admin.exec("CREATE TABLE " + inh + " " + cols)
+	a.admin.exec("CREATE TABLE " + inh + "_child () INHERITS (" + inh + ")")
+	a.admin.exec("CREATE TABLE " + inh + "_grand () INHERITS (" + inh + "_child)")
+	a.admin.exec("INSERT INTO " + inh + "_grand VALUES (1, 'n', 'hunter-inh')")
+	for _, t := range []string{parent, parent + "_p1a", inh + "_child", inh + "_grand"} {
+		a.admin.exec("ANALYZE " + t)
+	}
+	a.admin.exec("CREATE VIEW " + statsView + " AS SELECT schemaname, tablename, attname, most_common_vals::text AS mcv, histogram_bounds::text AS hist FROM pg_stats")
+	return parent, inh, []string{parent + "_p1", parent + "_p1a", inh + "_child", inh + "_grand"}, statsView
+}
+
+// PostgreSQL, rules A and B: a partition leaf, a sub-partition and an inheritance
+// child or grandchild are judged by the names of their ancestors; a computed column
+// over an existing view of pg_stats is untraced, so it is masked. An unrelated table
+// of the same connection shows its traced columns and masks its computed ones.
+func TestFug296LivePostgresPartitionsInheritanceAndComputedColumnsDoNotLeak(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EnginePostgres {
+			return
+		}
+		a := newAgentLive(t, srv)
+		parent, inh, leaves, statsView := a.partitionedFixture()
+		for _, patterns := range [][]string{{"*." + parent + ".secret_col", "*." + inh + ".secret_col"}, {wildPattern}} {
+			id := a.saveSensitive(patterns)
+			var statements []string
+			for _, rel := range append([]string{parent, inh}, leaves...) {
+				statements = append(statements, "SELECT * FROM "+rel, "SELECT secret_col FROM "+rel, "SELECT secret_col || '' FROM "+rel)
+			}
+			statements = append(statements, "SELECT mcv || '' FROM "+statsView+" WHERE attname = 'secret_col'", "SELECT hist FROM "+statsView, "SELECT * FROM "+statsView)
+			a.wantNoLeak(id, statements...)
+			a.wantNoLeak(id, "SELECT count(*) FROM "+parent)
+			a.wantUnrelatedTable(id, patterns[0] == wildPattern)
+		}
+	})
+}
+
+// wantUnrelatedTable: on a connection with patterns, an unrelated table's traced
+// column shows (unless the pattern is the wildcard) and its computed column is masked.
+func (a *agentLive) wantUnrelatedTable(id string, wildcard bool) {
+	a.t.Helper()
+	res, err := a.f.svc.AgentQuery(a.t.Context(), a.inFor(id, "SELECT id, upper(note) AS n FROM "+a.table))
+	if err != nil || res.Err != nil || len(res.Rows) != 1 {
+		a.t.Fatalf("unrelated table: %+v, %v", res, err)
+	}
+	if !wildcard && (res.Rows[0][0] == nil || *res.Rows[0][0] != "1") {
+		a.t.Errorf("a traced column of an unrelated table = %v", res.Rows[0][0])
+	}
+	if res.Rows[0][1] == nil || !strings.HasPrefix(*res.Rows[0][1], "«redacted:") {
+		a.t.Errorf("a computed column = %v, want it masked", res.Rows[0][1])
+	}
+}
+
+// A connection with no sensitive pattern shows computed columns: no regression.
+func TestFug296LiveConnectionWithoutPatternsShowsComputedColumns(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		a := newAgentLive(t, srv)
+		res := a.query("SELECT upper(note) AS n, count(*) AS c FROM " + a.table + " GROUP BY note")
+		if a.cell(&res, 0) != "FIRST" {
+			t.Fatalf("a computed column on a plain connection = %q", a.cell(&res, 0))
+		}
+	})
 }

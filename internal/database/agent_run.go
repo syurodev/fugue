@@ -218,7 +218,7 @@ func (s *Service) readStatement(ctx context.Context, conn *Connection, c Conn, t
 	}
 	res := AgentResult{TotalRows: -1}
 	cols := rs.Columns()
-	masks := sensitiveMask(conn, cols, text)
+	masks := sensitiveMask(conn, cols)
 	used := 0
 	for i := range cols {
 		res.Columns = append(res.Columns, AgentColumn{Name: s.maskText(cols[i].Name), Type: cols[i].TypeName})

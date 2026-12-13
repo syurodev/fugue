@@ -151,12 +151,24 @@ type pgSource struct {
 	schema, table, column string
 	notNull               bool
 	relKind               string
+	ancSchemas, ancTables []string
 }
 
 func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescription, cols []ResultColumn, oids []uint32) {
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pgCatalogBudget)
 	defer cancel()
-	rows, err := c.pool.Query(qctx, `SELECT a.attrelid, a.attnum, n.nspname, c.relname, a.attname, a.attnotnull, c.relkind::text
+	// One query: the source of each column and every ancestor of its relation, by
+	// partition or by inheritance, so a leaf or a child can be judged by the names
+	// of its parents (FUG-296).
+	rows, err := c.pool.Query(qctx, `WITH RECURSIVE anc(rel, parent) AS (
+			SELECT inhrelid, inhparent FROM pg_inherits WHERE inhrelid = ANY($1)
+			UNION
+			SELECT a.rel, i.inhparent FROM anc a JOIN pg_inherits i ON i.inhrelid = a.parent)
+		SELECT a.attrelid, a.attnum, n.nspname, c.relname, a.attname, a.attnotnull, c.relkind::text,
+			COALESCE((SELECT array_agg(n2.nspname::text ORDER BY c2.oid) FROM anc JOIN pg_class c2 ON c2.oid = anc.parent
+				JOIN pg_namespace n2 ON n2.oid = c2.relnamespace WHERE anc.rel = a.attrelid), '{}'::text[]),
+			COALESCE((SELECT array_agg(c2.relname::text ORDER BY c2.oid) FROM anc JOIN pg_class c2 ON c2.oid = anc.parent
+				WHERE anc.rel = a.attrelid), '{}'::text[])
 		FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE a.attrelid = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped`, oids)
 	if err != nil {
@@ -173,7 +185,7 @@ func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescripti
 			k key
 			s pgSource
 		)
-		if rows.Scan(&k.rel, &k.num, &s.schema, &s.table, &s.column, &s.notNull, &s.relKind) != nil {
+		if rows.Scan(&k.rel, &k.num, &s.schema, &s.table, &s.column, &s.notNull, &s.relKind, &s.ancSchemas, &s.ancTables) != nil {
 			return
 		}
 		found[k] = s
@@ -184,6 +196,11 @@ func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescripti
 			cols[i].Nullable = &nullable
 			cols[i].SourceSchema, cols[i].SourceTable, cols[i].SourceColumn = cleanName(s.schema), cleanName(s.table), cleanName(s.column)
 			cols[i].SourceRelKind = s.relKind
+			for j := range s.ancTables {
+				if j < len(s.ancSchemas) {
+					cols[i].SourceAncestors = append(cols[i].SourceAncestors, SourceTable{Schema: cleanName(s.ancSchemas[j]), Table: cleanName(s.ancTables[j])})
+				}
+			}
 		}
 	}
 }

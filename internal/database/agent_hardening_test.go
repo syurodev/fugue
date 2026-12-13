@@ -212,16 +212,58 @@ func TestFug296PostgresMasksRowsJSONAndTextOfASensitiveTable(t *testing.T) {
 	if got := a.firstCell("SELECT count(*) FROM users"); got != "«redacted:count»" {
 		t.Errorf("a count over the table = %q", got)
 	}
+	// A connection with sensitive patterns masks every untraced column, named table
+	// or not (a view of pg_stats, a computed value over anything).
 	a.scriptRows("SELECT now()", []ResultColumn{{Name: "now", TypeName: typeText}}, text(dateText))
-	if got := a.firstCell("SELECT now()"); got != dateText {
-		t.Errorf("a statement that touches no sensitive table was masked: %q", got)
+	if got := a.firstCell("SELECT now()"); got != "«redacted:now»" {
+		t.Errorf("an untraced column on a connection with sensitive patterns = %q", got)
+	}
+}
+
+// A connection with no sensitive pattern masks no column: computed values and
+// aggregates show, so normal connections do not change.
+func TestFug296ConnectionWithoutPatternsShowsComputedColumns(t *testing.T) {
+	t.Parallel()
+	a := newAgentFixture(t)
+	a.scriptRows("SELECT now()", []ResultColumn{{Name: "now", TypeName: typeText}}, text(dateText))
+	a.scriptRows("SELECT count(*) FROM users", []ResultColumn{{Name: "count", TypeName: "int8"}}, Value{Kind: KindInt, Int: 3})
+	if a.firstCell("SELECT now()") != dateText || a.firstCell("SELECT count(*) FROM users") != "3" {
+		t.Fatal("a connection with no sensitive pattern masked a computed column")
+	}
+}
+
+// Rule B: a traced column is shown only when neither its table nor any ancestor of
+// it, by partition or inheritance, matches a pattern.
+func TestFug296TracedColumnsAreMaskedByTheirAncestorsToo(t *testing.T) {
+	t.Parallel()
+	a := newAgentFixture(t)
+	c := a.conn
+	c.SensitiveColumns = []string{"*.orders.secret_col"}
+	a.conn = a.saveWithPassword(&c)
+	leaf := func(anc ...SourceTable) []ResultColumn {
+		return []ResultColumn{{Name: colSecret, SourceSchema: schemaPublic, SourceTable: "orders_p1", SourceColumn: colSecret, SourceRelKind: "r", SourceAncestors: anc}}
+	}
+	for name, cols := range map[string][]ResultColumn{
+		"partition leaf":    leaf(SourceTable{Schema: schemaPublic, Table: ordersTable}),
+		"sub-partition":     leaf(SourceTable{Schema: schemaPublic, Table: "orders_p"}, SourceTable{Schema: schemaPublic, Table: ordersTable}),
+		"inheritance child": leaf(SourceTable{Schema: schemaPublic, Table: ordersTable}),
+	} {
+		sql := "SELECT * FROM " + strings.ReplaceAll(name, " ", "_")
+		a.scriptRows(sql, cols, text("hunter-part"))
+		if got := a.firstCell(sql); got != maskedCol {
+			t.Errorf("%s = %q", name, got)
+		}
+	}
+	a.scriptRows("SELECT * FROM unrelated", leaf(SourceTable{Schema: schemaPublic, Table: "other_parent"}), text("visible"))
+	if got := a.firstCell("SELECT * FROM unrelated"); got != visibleCell {
+		t.Errorf("a leaf of an unrelated parent = %q", got)
 	}
 }
 
 // MySQL traces no column, so any statement that names a table with a sensitive
 // column masks every result column: a column list on TABLE t and on a CTE of it
 // cannot be told from another column.
-func TestFug296MySQLMasksEveryColumnOfAStatementThatTouchesASensitiveTable(t *testing.T) {
+func TestFug296MySQLMasksEveryColumnOnAConnectionWithSensitivePatterns(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	c := pgConn("my-db")
@@ -240,13 +282,13 @@ func TestFug296MySQLMasksEveryColumnOfAStatementThatTouchesASensitiveTable(t *te
 	}
 	for _, sql := range scripts {
 		res, err := f.svc.AgentQuery(t.Context(), &AgentInput{Connection: saved.ID, WorkspaceID: testWS, SessionID: agentSession, SQL: sql})
-		if err != nil || res.Err != nil || res.Rows[0][0] == nil || *res.Rows[0][0] != "«redacted:c»" {
+		if err != nil || res.Err != nil || res.Rows[0][0] == nil || *res.Rows[0][0] != maskedC {
 			t.Errorf("%q = %+v, %v", sql, res, err)
 		}
 	}
 	res, err := f.svc.AgentQuery(t.Context(), &AgentInput{Connection: saved.ID, WorkspaceID: testWS, SessionID: agentSession, SQL: selectOne})
-	if err != nil || res.Err != nil || *res.Rows[0][0] != visibleCell {
-		t.Errorf("a statement that touches no sensitive table = %+v, %v", res, err)
+	if err != nil || res.Err != nil || *res.Rows[0][0] != maskedC {
+		t.Errorf("MySQL traces nothing, so a statement that names no table is masked too = %+v, %v", res, err)
 	}
 }
 
@@ -469,7 +511,7 @@ func TestFug296ColumnsTracedToOtherRelationsAreMasked(t *testing.T) {
 		relKind := kind[:1]
 		sql := "SELECT * FROM rel_" + kind
 		a.scriptRows(sql, []ResultColumn{{Name: "c", SourceSchema: schema, SourceTable: "rel", SourceColumn: "c", SourceRelKind: relKind}}, text("hunter-two"))
-		if got := a.firstCell(sql); got != "«redacted:c»" {
+		if got := a.firstCell(sql); got != maskedC {
 			t.Errorf("a column traced to relkind %s in %s = %q", relKind, schema, got)
 		}
 	}

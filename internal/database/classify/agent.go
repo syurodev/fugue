@@ -82,17 +82,3 @@ func nameAt(toks []token, i int, sql string) (string, bool) {
 	}
 	return "", false
 }
-
-// Names lists the names of the words and the quoted identifiers of sql, in
-// upper case and outside strings and comments.
-func Names(sql string, d Dialect) []string {
-	var out []string
-	for _, raw := range scan(sql, d) {
-		for i := range raw.toks {
-			if name, ok := nameAt(raw.toks, i, sql); ok {
-				out = append(out, name)
-			}
-		}
-	}
-	return out
-}

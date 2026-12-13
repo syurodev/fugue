@@ -229,11 +229,13 @@ func TestFug296LiveRedaction(t *testing.T) {
 	t.Parallel()
 	eachLive(t, func(t *testing.T, srv liveServer) {
 		t.Helper()
-		a := newAgentLive(t, srv, "*.fug290_*_orders.secret_col")
-		res := a.query("SELECT '" + fakeAWSKey() + "' AS k")
-		if got := a.cell(&res, 0); got != "[secret:aws-access-key]" {
+		// Shapes are masked on every connection; the sensitive checks use one with a pattern.
+		plain := newAgentLive(t, srv)
+		res := plain.query("SELECT '" + fakeAWSKey() + "' AS k")
+		if got := plain.cell(&res, 0); got != "[secret:aws-access-key]" {
 			t.Fatalf("aws key cell = %q", got)
 		}
+		a := newAgentLive(t, srv, "*.fug290_*_orders.secret_col")
 		res = a.query("SELECT id, secret_col FROM " + a.table)
 		if got := a.cell(&res, 1); got != maskedCol {
 			t.Fatalf("sensitive cell = %q", got)
@@ -246,13 +248,13 @@ func TestFug296LiveRedaction(t *testing.T) {
 		if got := a.cell(&res, 0); got != "«redacted:shout»" {
 			t.Fatalf("computed value leaked: %q", got)
 		}
-		res = a.query("SELECT '" + fakeJWT() + "' AS k")
-		if got := a.cell(&res, 0); got != "[secret:jwt]" {
+		res = plain.query("SELECT '" + fakeJWT() + "' AS k")
+		if got := plain.cell(&res, 0); got != "[secret:jwt]" {
 			t.Fatalf("jwt cell = %q", got)
 		}
-		bad := a.query("SELECT '" + fakeAWSKey() + "'::int")
+		bad := plain.query("SELECT '" + fakeAWSKey() + "'::int")
 		if srv.engine == EngineMySQL {
-			bad = a.query("SELECT CAST('" + fakeAWSKey() + "' AS JSON)")
+			bad = plain.query("SELECT CAST('" + fakeAWSKey() + "' AS JSON)")
 		}
 		if bad.Err == nil || strings.Contains(bad.Err.Message, fakeAWSKey()) {
 			t.Fatalf("error text: %+v", bad.Err)
@@ -398,7 +400,7 @@ func TestFug296LiveSchema(t *testing.T) {
 	t.Parallel()
 	eachLive(t, func(t *testing.T, srv liveServer) {
 		t.Helper()
-		a := newAgentLive(t, srv, "*.*.secret_col")
+		a := newAgentLive(t, srv, wildPattern)
 		res, err := a.f.svc.AgentSchema(t.Context(), &AgentSchemaInput{Connection: a.id, WorkspaceID: testWS, Schema: a.schemaName(), Filter: strings.ToUpper(a.table)})
 		if err != nil || len(res.Tables) != 1 || res.Truncated {
 			t.Fatalf("AgentSchema = %+v, %v", res, err)

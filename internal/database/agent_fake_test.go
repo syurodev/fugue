@@ -176,10 +176,8 @@ func newSensitiveFixture(t *testing.T) *agentFixture {
 			cols: []ResultColumn{
 				{Name: "email", SourceSchema: schemaPublic, SourceTable: tableUsers, SourceColumn: "email", SourceRelKind: "r"},
 				{Name: colSecret, SourceSchema: schemaPublic, SourceTable: tableUsers, SourceColumn: colSecret, SourceRelKind: "r"},
-				{Name: "aws"},
-				{Name: "jwt"},
 			},
-			rows: [][]Value{{text("a@example.internal"), text("not-a-real-value"), text(fakeAWSKey()), text(fakeJWT())}, {{}, {}, {}, {}}},
+			rows: [][]Value{{text("a@example.internal"), text("not-a-real-value")}, {{}, {}}},
 		})
 		f.script("SELECT api_handle FROM users", &fakeScript{cols: []ResultColumn{{Name: "api_handle"}, {Name: "x"}}, rows: [][]Value{{text("tok"), text("y")}}})
 		f.script("SELECT lower(api_handle) AS t FROM users", &fakeScript{cols: []ResultColumn{{Name: "t"}}, rows: [][]Value{{text("tok")}}})
@@ -220,8 +218,8 @@ func TestFug296RedactionOfShapesAndTracedColumns(t *testing.T) {
 		got = append(got, r)
 	}
 	want := [][]string{
-		{"a@example.internal", maskedCol, "[secret:aws-access-key]", "[secret:jwt]"},
-		{nullCell, maskedCol, nullCell, nullCell},
+		{"a@example.internal", maskedCol},
+		{nullCell, maskedCol},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("rows (-want +got):\n%s", diff)
@@ -236,7 +234,7 @@ func TestFug296RedactionOfUntracedSensitiveColumns(t *testing.T) {
 	for sql, want := range map[string]string{
 		"SELECT api_handle FROM users":             "«redacted:api_handle»",
 		"SELECT lower(api_handle) AS t FROM users": "«redacted:t»",
-		"SELECT 1 AS other":                        visibleCell,
+		"SELECT 1 AS other":                        "«redacted:other»",
 	} {
 		if got := a.firstCell(sql); got != want {
 			t.Errorf("%q = %q, want %q", sql, got, want)
@@ -297,5 +295,16 @@ func TestFug296ConcurrencyLimit(t *testing.T) {
 	wantCode(t, err, errcode.Unavailable)
 	if len(a.seen()) != 0 {
 		t.Fatal("a connection was opened past the limit")
+	}
+}
+
+// Secret shapes are masked in every cell of a connection (AWS keys, JWTs).
+func TestFug296SecretShapesAreMaskedInCells(t *testing.T) {
+	t.Parallel()
+	a := newAgentFixture(t)
+	a.scriptRows("SELECT shapes", []ResultColumn{{Name: "aws"}, {Name: "jwt"}}, text(fakeAWSKey()), text(fakeJWT()))
+	res, err := a.query("SELECT shapes")
+	if err != nil || res.Err != nil || *res.Rows[0][0] != "[secret:aws-access-key]" || *res.Rows[0][1] != "[secret:jwt]" {
+		t.Fatalf("shapes = %+v, %v", res, err)
 	}
 }
