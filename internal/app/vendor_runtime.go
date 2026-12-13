@@ -338,6 +338,13 @@ func wireTeamServices(
 	if hp.rt.memory != nil {
 		tools = append(tools, memoryTools(hp.rt.memory, vs, deps.Random)...)
 	}
+	if ui, uiErr := hp.newUIActionsService(&uiActionsDeps{records: vs, hub: hp.rt.hub, vault: v, clock: deps.Clock, ids: deps.IDs}); uiErr != nil {
+		slog.Error("the ui actions tools are unavailable", "err", uiErr.Error())
+	} else {
+		tools = append(tools, uiTools(ui.svc, func(ctx context.Context, id string) (vendorstore.TeamRole, error) {
+			return sessionTeamRole(ctx, vs, id)
+		})...)
+	}
 	hp.rt.sessionTools = newSessionToolService(tokens, tools, vs, hp.rt.interactions, hp.rt.tags, deps.IDs, sessions)
 	hp.rt.sessionTools.setMemory(hp.rt.memory, deps.Random)
 	sessions.SetRelay(hp.rt.sessionTools)

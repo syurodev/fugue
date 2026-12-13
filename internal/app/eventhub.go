@@ -389,7 +389,7 @@ func (h *EventHub) registerSubscriber(p SubscribeParams) (*Subscription, *eventT
 	if h.ended {
 		return nil, nil, 0, nil, 0, ErrHostStopping
 	}
-	t, ok := h.topics[p.Topic]
+	t, ok := h.topicLocked(p.Topic)
 	if !ok || !h.authorize(p.Principal, p.Topic) {
 		return nil, nil, 0, nil, 0, ErrSubscriptionDenied
 	}

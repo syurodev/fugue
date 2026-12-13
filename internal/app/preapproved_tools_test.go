@@ -33,10 +33,14 @@ func TestPreApprovedBridgeToolsAreAReviewedList(t *testing.T) {
 		"fugue_team_note",
 		"fugue_team_propose",
 		"fugue_team_read",
+		"fugue_ui_list_screens",
+		"fugue_ui_open",
+		"fugue_ui_prefill",
 	}
 	tools := teamTaskTools(nil)
 	tools = append(tools, teamProposeTool(nil), teamAmendTool(nil))
 	tools = append(tools, memoryTools(nil, nil, nil)...)
+	tools = append(tools, uiTools(nil, nil)...)
 	svc := newSessionToolService(nil, tools, nil, nil, nil, nil, nil)
 	got := svc.PreApprovedNames()
 	if diff := cmp.Diff(want, got); diff != "" {

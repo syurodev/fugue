@@ -176,7 +176,7 @@ func assertBridgeToolList(t *testing.T, run fakeVendorBridgeOutcome, sessionID s
 	for _, tool := range list.Result.Tools {
 		names = append(names, tool.Name)
 	}
-	if diff := cmp.Diff([]string{testMemGetTool, testMemOverviewTool, testMemSearchTool, testMemWriteTool, testProposeTool, testEchoTool}, names); diff != "" {
+	if diff := cmp.Diff([]string{testMemGetTool, testMemOverviewTool, testMemSearchTool, testMemWriteTool, testProposeTool, testEchoTool, uiListScreensTool, uiOpenTool, uiPrefillTool}, names); diff != "" {
 		t.Fatalf("tools/list names (-want +got):\n%s", diff)
 	}
 	var call struct {
