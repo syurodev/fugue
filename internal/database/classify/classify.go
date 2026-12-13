@@ -63,7 +63,7 @@ type Statement struct {
 // (not of a prepared transaction), PostgreSQL SET and RESET, and MySQL SET unless
 // it reaches beyond the session or changes how the server reads the next
 // statement: SET NAMES, SET CHARACTER SET, SET CHARSET, character_set_client and
-// sql_mode (also as @@ variables, in a list, or as a quoted name), and MariaDB's
+// sql_mode (also as @@ variables or in a list), any SET that holds a quoted token, and MariaDB's
 // SET STATEMENT ... FOR, which runs a statement. Those are not exempt: the
 // caller must read the session's state again before it trusts a later
 // classification (FUG-310). MySQL RESET and START REPLICA are never exempt.
@@ -78,7 +78,7 @@ func sessionScoped(verb string, toks []token, d Dialect) bool {
 	case "RESET":
 		return d == Postgres
 	case "SET":
-		return d == Postgres || (!hasWord(toks, mysqlSetEscapes()...) && !hasQuotedName(toks))
+		return d == Postgres || (!hasWord(toks, mysqlSetEscapes()...) && !hasQuoted(toks))
 	}
 	return false
 }
@@ -92,9 +92,13 @@ func mysqlSetEscapes() []string {
 	}
 }
 
-// hasQuotedName: a back-quoted name hides which variable a SET assigns.
-func hasQuotedName(toks []token) bool {
-	return slices.ContainsFunc(toks, func(t token) bool { return t.kind == tokOther && t.text == backQuoted })
+// hasQuoted: a quoted token (a string, or a name in back quotes) hides which
+// variable a SET assigns; with ANSI_QUOTES a "name" is an identifier too, and the
+// lexer reads it as a string.
+func hasQuoted(toks []token) bool {
+	return slices.ContainsFunc(toks, func(t token) bool {
+		return t.kind == tokString || (t.kind == tokOther && t.text == backQuoted)
+	})
 }
 
 func hasWord(toks []token, words ...string) bool {

@@ -73,13 +73,19 @@ func (c *myLink) identify(ctx context.Context) error {
 // Refresh reads @@character_set_client and @@sql_mode from the session and caches
 // them for Trusted.
 func (c *myLink) Refresh(ctx context.Context) error {
-	st, err := readMySQLState(ctx, c)
+	var err error
+	c.state, err = loadMySQLState(ctx, c)
+	return err
+}
+
+// loadMySQLState reads the state; a failed read leaves nothing known, so nothing
+// is trusted until a read succeeds.
+func loadMySQLState(ctx context.Context, conn Conn) (mySQLState, error) {
+	st, err := readMySQLState(ctx, conn)
 	if err != nil {
-		c.state = mySQLState{}
-		return err
+		return mySQLState{}, err
 	}
-	c.state = st
-	return nil
+	return st, nil
 }
 
 // Trusted is true while the session's client character set is UTF-8 (as of the

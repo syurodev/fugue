@@ -2,6 +2,8 @@ package database
 
 import (
 	"context"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -197,7 +199,7 @@ func TestLiveMySQLSetNamesIsNotTrusted(t *testing.T) {
 		l.ackOK(sess, "SET NAMES latin1")
 		l.wantRefused(sess, hidden)
 		l.wantRefused(sess, "SELECT 1 AS a"+fug310Nbsp+"INTO OUTFILE '/tmp/fug310.txt'")
-		if v := l.peek(sess, "SELECT @fug310v"); v.Kind != KindNull && v.Text != "" {
+		if v := l.peek(sess, "SELECT @fug310v"); wrote(v) {
 			t.Fatalf("the refused statement wrote: %+v", v)
 		}
 		l.wantUnknown(sess, hidden)
@@ -247,3 +249,60 @@ func TestLiveBrowseRefusesAnUntrustedSession(t *testing.T) {
 		})
 	}
 }
+
+// exportUntrusted exports hidden from a session that was just made untrusted by
+// set (acknowledged on prod) and checks the export is refused and wrote nothing.
+func (l *live) exportUntrusted(set, hidden, probe string) {
+	l.t.Helper()
+	sess := l.session()
+	l.ackOK(sess, set)
+	_, err := l.f.exportTo(sess, filepath.Join(l.t.TempDir(), "x.csv"), &ExportInput{SQL: hidden, Format: FormatCSV})
+	if errcode.CodeOf(err) != errcode.DatabaseInvalidFilter {
+		l.t.Fatalf("export in an untrusted session = %v, want %s", err, errcode.DatabaseInvalidFilter)
+	}
+	if v := l.peek(sess, probe); wrote(v) {
+		l.t.Fatalf("the refused export wrote: %+v", v)
+	}
+}
+
+// ExportResult runs a statement it checked to be one read, so it needs the same
+// trust as a run.
+func TestLiveExportRefusesAnUntrustedSession(t *testing.T) {
+	t.Parallel()
+	forEngine(t, EnginePostgres, "postgres", func(t *testing.T, srv liveServer) {
+		t.Helper()
+		newLiveProd(t, srv).exportUntrusted("SET client_encoding = 'SJIS'", fug310Sjis, fug310Probe)
+	})
+	forEngine(t, EngineMySQL, "mysql", func(t *testing.T, srv liveServer) {
+		t.Helper()
+		newLiveProd(t, srv).exportUntrusted("SET NAMES latin1", "SELECT 7 AS a"+fug310Nbsp+"INTO @fug310x", "SELECT @fug310x")
+	})
+}
+
+// With ANSI_QUOTES a "name" is an identifier, so SET "character_set_client" is a
+// charset change the lexer reads as a string. It must warn and the session state
+// must be read again after it.
+func TestLiveMySQLQuotedSetNamesAreNotSessionScoped(t *testing.T) {
+	t.Parallel()
+	for i, set := range []string{
+		`SET "character_set_client" = latin1`,
+		`SET SESSION "character_set_client" = latin1`,
+		`SET @@SESSION."character_set_client" = latin1`,
+	} {
+		forEngine(t, EngineMySQL, strconv.Itoa(i), func(t *testing.T, srv liveServer) {
+			t.Helper()
+			l := newLiveProd(t, srv)
+			sess := l.session()
+			l.ackOK(sess, "SET sql_mode = 'ANSI_QUOTES'")
+			l.wantRefused(sess, set)
+			l.ackOK(sess, set)
+			l.wantRefused(sess, "SELECT 7 AS a"+fug310Nbsp+"INTO @fug310q")
+			if v := l.peek(sess, "SELECT @fug310q"); wrote(v) {
+				t.Fatalf("the refused statement wrote: %+v", v)
+			}
+		})
+	}
+}
+
+// wrote: the probe cell shows an effect (a count above zero, a variable set).
+func wrote(v Value) bool { return v.Kind != KindNull && (v.Int != 0 || v.Text != "") }

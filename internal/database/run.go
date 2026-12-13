@@ -131,7 +131,9 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 	stop := context.AfterFunc(ctx, func() { p.sess.conn.Cancel(ctx, cancel) })
 	defer stop()
 	if p.sess.stale {
-		// Reading the session's state needs the connection free of a cursor.
+		// MySQL only (stale is never set on PostgreSQL, whose trust comes from pushed
+		// parameters): reading the session's state needs the connection free of a
+		// cursor, so the previous result's cursor closes even if the run is refused.
 		s.closeCursor(ctx, p.sess)
 	}
 	if !p.sess.trusted(runCtx) {
@@ -212,7 +214,7 @@ func (r *runner) statement(ctx, runCtx context.Context, st *classify.Statement, 
 	// Whatever it is, an unknown statement (SET NAMES, EXECUTE, CALL, set_config
 	// in a SELECT of an earlier run ...) may change how the server reads the next
 	// one.
-	defer func() { r.sess.stale = r.sess.stale || st.AltersSession() }()
+	defer r.markStale(st)
 	rs, err := r.sess.conn.Query(runCtx, st.Text)
 	if err != nil {
 		res := r.newResult(st, nil)
@@ -226,6 +228,16 @@ func (r *runner) statement(ctx, runCtx context.Context, st *classify.Statement, 
 		if res.Err != nil || !again {
 			return results, res.Err != nil
 		}
+	}
+}
+
+// markStale notes that the state of a MySQL session must be read again: after any
+// SET (a quoted or ANSI_QUOTES name can hide character_set_client from the
+// classifier) and after any unknown statement (EXECUTE, CALL ...). PostgreSQL
+// pushes its settings, so nothing is stale there.
+func (r *runner) markStale(st *classify.Statement) {
+	if r.c.Engine == EngineMySQL && (st.Verb == "SET" || st.AltersSession()) {
+		r.sess.stale = true
 	}
 }
 

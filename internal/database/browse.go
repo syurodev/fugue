@@ -90,7 +90,7 @@ func (s *Service) BrowseTable(ctx context.Context, in *BrowseInput) (BrowseOutpu
 		return BrowseOutput{}, err
 	}
 	if !trusted {
-		return BrowseOutput{}, errcode.New(errcode.DatabaseInvalidFilter, "the session's character set is not UTF-8, so the statement cannot be checked; run SET NAMES utf8mb4 (PostgreSQL: SET client_encoding = 'UTF8') first")
+		return BrowseOutput{}, errUntrusted()
 	}
 	filter, err := s.browseFilter(ctx, sess, c.Engine, noBackslash, d, in.Filter, in.FK)
 	if err != nil {
@@ -160,9 +160,20 @@ func (s *Service) CountRows(ctx context.Context, in *CountInput) (CountOutput, e
 		return CountOutput{}, errcode.Wrap(errcode.CodeOf(err), "open a count connection", err)
 	}
 	defer conn.Discard(ctx)
+	return countOn(ctx, sess, conn, sql)
+}
+
+// countOn runs the count on a connection of its own. What counts is that
+// connection's state, not the session's (a server init_connect can set another
+// charset): the filter is user text, and the count is only a read if the server
+// reads it the way the classifier did.
+func countOn(ctx context.Context, sess *session, conn Conn, sql string) (CountOutput, error) {
+	if !conn.Trusted() {
+		return CountOutput{}, errUntrusted()
+	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	if err = sess.beginCount(cancel, conn); err != nil {
+	if err := sess.beginCount(cancel, conn); err != nil {
 		return CountOutput{}, err
 	}
 	defer sess.endCount()
@@ -297,6 +308,25 @@ func quoteIdent(engine Engine, parts ...string) string {
 
 func qualified(engine Engine, d *TableDescription) string {
 	return quoteIdent(engine, d.Schema.Name, d.Name.Name)
+}
+
+// errUntrusted refuses a statement the host would build or check on a session
+// whose character set or string rules differ from what the classifier assumes.
+func errUntrusted() error {
+	return errcode.New(errcode.DatabaseInvalidFilter, "the session's character set is not UTF-8, so the statement cannot be checked; run SET NAMES utf8mb4 (PostgreSQL: SET client_encoding = 'UTF8') first")
+}
+
+// requireTrusted refuses with errUntrusted unless the session reads SQL the way
+// the classifier assumes. The caller holds the run slot. A MySQL session whose
+// state is stale needs a connection with no cursor open to read it again.
+func (s *Service) requireTrusted(ctx, runCtx context.Context, sess *session) error {
+	if sess.stale {
+		s.closeCursor(ctx, sess)
+	}
+	if !sess.trusted(runCtx) {
+		return errUntrusted()
+	}
+	return nil
 }
 
 // sessionRules reads, from the session itself every time (a statement may SET

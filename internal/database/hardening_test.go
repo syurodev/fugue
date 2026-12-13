@@ -41,7 +41,7 @@ func TestDBE08ServerWideStatementsNeedTheWarning(t *testing.T) {
 	for _, sql := range []string{"SET x = 1", "SET @a = 1", sqlBegin, sqlStartTx, sqlCommit, sqlRollback, "SAVEPOINT a", "RELEASE a", "USE db", sqlSelect1} {
 		f.wantWarning(&my, sql, false)
 	}
-	for _, sql := range []string{"SET search_path = x", "RESET ALL", "END", sqlCommit, sqlRollback} {
+	for _, sql := range []string{sqlSetPath, "RESET ALL", "END", sqlCommit, sqlRollback} {
 		f.wantWarning(&pg, sql, false)
 	}
 }
