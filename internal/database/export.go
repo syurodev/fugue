@@ -60,27 +60,11 @@ func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutp
 	if err != nil {
 		return ExportOutput{}, err
 	}
-	grant, err := s.grants.lookup(in.GrantToken, in.Owner, in.SessionID, in.WorkspaceID, s.clk.Now())
-	if err != nil {
-		return ExportOutput{}, err
-	}
-	// Every attempt that gets this far spends the grant, a refusal for an
-	// existing file included, so a retry needs a new dialog and the ledger of the
-	// hostlink, which spends the same way, never disagrees with the host.
-	if !s.grants.spend(in.GrantToken) {
-		return ExportOutput{}, errGrantInvalid()
-	}
-	target, err := resolveExportPath(grant.path)
+	target, err := s.spendGrant(in)
 	if err != nil {
 		return ExportOutput{}, err
 	}
 	defer target.close()
-	if target.exists && !in.Overwrite {
-		return ExportOutput{}, errcode.New(errcode.DatabaseExportExists, "the export file exists")
-	}
-	if in.Overwrite && !grant.overwriteAllowed {
-		return ExportOutput{}, errcode.New(errcode.DatabaseExportExists, "the save dialog did not confirm replacing a file")
-	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	if beginErr := sess.begin(cancel, s.clk.Now()); beginErr != nil {
@@ -89,8 +73,38 @@ func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutp
 	defer func() { sess.end(s.clk.Now()) }()
 	stop := context.AfterFunc(ctx, func() { sess.conn.Cancel(ctx, cancel) })
 	defer stop()
+	if err = s.requireTrusted(ctx, runCtx, sess); err != nil {
+		return ExportOutput{}, err
+	}
 	s.closeCursor(ctx, sess)
 	return s.writeExport(runCtx, sess, c, stmt, in, target, table)
+}
+
+// spendGrant spends the grant of an export and opens its target file; the caller
+// closes the target.
+func (s *Service) spendGrant(in *ExportInput) (*exportTarget, error) {
+	grant, err := s.grants.lookup(in.GrantToken, in.Owner, in.SessionID, in.WorkspaceID, s.clk.Now())
+	if err != nil {
+		return nil, err
+	}
+	// Every attempt that gets this far spends the grant, a refusal for an
+	// existing file included, so a retry needs a new dialog and the ledger of the
+	// hostlink, which spends the same way, never disagrees with the host.
+	if !s.grants.spend(in.GrantToken) {
+		return nil, errGrantInvalid()
+	}
+	target, err := resolveExportPath(grant.path)
+	if err != nil {
+		return nil, err
+	}
+	if (target.exists && !in.Overwrite) || (in.Overwrite && !grant.overwriteAllowed) {
+		target.close()
+		if in.Overwrite {
+			return nil, errcode.New(errcode.DatabaseExportExists, "the save dialog did not confirm replacing a file")
+		}
+		return nil, errcode.New(errcode.DatabaseExportExists, "the export file exists")
+	}
+	return target, nil
 }
 
 // checkExport validates what the export asks for before anything runs: one read

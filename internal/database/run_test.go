@@ -156,11 +156,11 @@ func TestMultiResultStatement(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
-	f.scripted("CALL p()", &fakeScript{
+	f.scripted(sqlCall, &fakeScript{
 		cols: []ResultColumn{{Name: "a"}}, rows: intRows(2),
 		sets: []fakeScript{{cols: []ResultColumn{{Name: "b"}}, rows: intRows(1), done: Done{RowsAffected: 5, HasRowsAffected: true, Notices: []string{"n"}}}},
 	})
-	out := f.run(sess.ID, "CALL p()")
+	out := f.run(sess.ID, sqlCall)
 	if len(out.Results) != 2 || out.Results[0].Columns[0].Name != "a" || out.Results[1].Columns[0].Name != "b" || len(out.Results[1].Rows) != 1 {
 		t.Fatalf("results = %+v", out.Results)
 	}
@@ -216,14 +216,14 @@ func TestDBE08ProdWarning(t *testing.T) {
 	f := newFixture(t)
 	prod, custom := f.connWith("prod", labelProd, true), f.connWith("custom", "something-else", true)
 	quiet, dev := f.connWith("quiet", labelProd, false), f.connWith("dev", labelDev, true)
-	writes := []string{"INSERT INTO t VALUES (1)", "CREATE VIEW v AS SELECT 1", "CALL p()", "SELECT 1 INTO t", "SELECT 1; DELETE FROM t WHERE a = 1"}
+	writes := []string{"INSERT INTO t VALUES (1)", "CREATE VIEW v AS SELECT 1", sqlCall, "SELECT 1 INTO t", "SELECT 1; DELETE FROM t WHERE a = 1"}
 	for _, sql := range writes {
 		f.wantWarning(&prod, sql, true)
 		f.wantWarning(&custom, sql, true)
 		f.wantWarning(&quiet, sql, false)
 		f.wantWarning(&dev, sql, false)
 	}
-	for _, sql := range []string{sqlSelect1, sqlBegin, "SET search_path = x", sqlCommit} {
+	for _, sql := range []string{sqlSelect1, sqlBegin, sqlSetPath, sqlCommit} {
 		f.wantWarning(&prod, sql, false)
 	}
 }

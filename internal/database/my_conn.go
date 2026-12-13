@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -63,9 +64,33 @@ func (c *myLink) identify(ctx context.Context) error {
 		return fmt.Errorf("read the connection id: %w", err)
 	}
 	var err error
-	c.ident, c.mariadb, err = serverIdent(ctx, c.c)
+	if c.ident, c.mariadb, err = serverIdent(ctx, c.c); err != nil {
+		return err
+	}
+	return c.Refresh(ctx)
+}
+
+// Refresh reads @@character_set_client and @@sql_mode from the session and caches
+// them for Trusted.
+func (c *myLink) Refresh(ctx context.Context) error {
+	var err error
+	c.state, err = loadMySQLState(ctx, c)
 	return err
 }
+
+// loadMySQLState reads the state; a failed read leaves nothing known, so nothing
+// is trusted until a read succeeds.
+func loadMySQLState(ctx context.Context, conn Conn) (mySQLState, error) {
+	st, err := readMySQLState(ctx, conn)
+	if err != nil {
+		return mySQLState{}, err
+	}
+	return st, nil
+}
+
+// Trusted is true while the session's client character set is UTF-8 (as of the
+// last Refresh).
+func (c *myLink) Trusted() bool { return c.state.trusted() }
 
 // rowQuerier is a *sql.Conn or a *sql.DB.
 type rowQuerier interface {
@@ -120,6 +145,8 @@ type myLink struct {
 	// server's status flags. autocommit0 and inTx are read from the server after
 	// each statement (inTx only exists on MariaDB).
 	tx, autocommit0, inTx bool
+	// state is the session's character set and sql_mode as of the last Refresh.
+	state mySQLState
 }
 
 func (c *myLink) Query(ctx context.Context, query string) (RowSet, error) {
@@ -412,4 +439,42 @@ func myQueryError(err error, spec *Spec) error {
 		return newQueryError(code, string(myErr.SQLState[:]), myErr.Message, 0, spec)
 	}
 	return transportQueryError(err, spec)
+}
+
+// mySQLState is what the session reads of its own settings that change how the
+// server parses the next statement.
+type mySQLState struct {
+	charset        string
+	noBackslashEsc bool
+	known          bool
+}
+
+// trusted: the client character set is UTF-8, so a byte the lexer takes for part
+// of a character is one to the server too (a charset like latin1 or sjis can read
+// it as white space or as a quote).
+func (m mySQLState) trusted() bool {
+	switch strings.ToLower(m.charset) {
+	case "utf8mb4", "utf8mb3", "utf8":
+		return m.known
+	}
+	return false
+}
+
+// readMySQLState reads the settings from the session itself with one query. It is
+// the single reader of sql_mode (browse uses it for NO_BACKSLASH_ESCAPES) and of
+// the client character set. No statement may be running on conn.
+func readMySQLState(ctx context.Context, conn Conn) (mySQLState, error) {
+	rs, err := conn.Query(ctx, "SELECT @@SESSION.character_set_client, @@SESSION.sql_mode")
+	if err != nil {
+		return mySQLState{}, errcode.Wrap(errcode.CodeOf(err), "read the session's character set and sql_mode", err)
+	}
+	var st mySQLState
+	if rs.Next() {
+		if vals, scanErr := rs.Scan(PageMode()); scanErr == nil && len(vals) == 2 {
+			st.charset, st.known = vals[0].Text, true
+			st.noBackslashEsc = slices.Contains(strings.Split(strings.ToUpper(vals[1].Text), ","), "NO_BACKSLASH_ESCAPES")
+		}
+	}
+	rs.Close(ctx)
+	return st, nil
 }

@@ -3,7 +3,6 @@ package database
 import (
 	"context"
 	"encoding/hex"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -86,9 +85,12 @@ func (s *Service) BrowseTable(ctx context.Context, in *BrowseInput) (BrowseOutpu
 	if err != nil {
 		return BrowseOutput{}, err
 	}
-	noBackslash, err := s.noBackslashEscapes(ctx, sess, c.Engine)
+	noBackslash, trusted, err := s.sessionRules(ctx, sess, c.Engine)
 	if err != nil {
 		return BrowseOutput{}, err
+	}
+	if !trusted {
+		return BrowseOutput{}, errUntrusted()
 	}
 	filter, err := s.browseFilter(ctx, sess, c.Engine, noBackslash, d, in.Filter, in.FK)
 	if err != nil {
@@ -158,9 +160,20 @@ func (s *Service) CountRows(ctx context.Context, in *CountInput) (CountOutput, e
 		return CountOutput{}, errcode.Wrap(errcode.CodeOf(err), "open a count connection", err)
 	}
 	defer conn.Discard(ctx)
+	return countOn(ctx, sess, conn, sql)
+}
+
+// countOn runs the count on a connection of its own. What counts is that
+// connection's state, not the session's (a server init_connect can set another
+// charset): the filter is user text, and the count is only a read if the server
+// reads it the way the classifier did.
+func countOn(ctx context.Context, sess *session, conn Conn, sql string) (CountOutput, error) {
+	if !conn.Trusted() {
+		return CountOutput{}, errUntrusted()
+	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	if err = sess.beginCount(cancel, conn); err != nil {
+	if err := sess.beginCount(cancel, conn); err != nil {
 		return CountOutput{}, err
 	}
 	defer sess.endCount()
@@ -297,30 +310,45 @@ func qualified(engine Engine, d *TableDescription) string {
 	return quoteIdent(engine, d.Schema.Name, d.Name.Name)
 }
 
-// noBackslashEscapes reads whether a MySQL session runs with NO_BACKSLASH_ESCAPES, which changes what a string literal means. It is read
-// from the session itself every time (a statement may SET it) and takes the session's run slot for the one query.
-func (s *Service) noBackslashEscapes(ctx context.Context, sess *session, engine Engine) (bool, error) {
-	if engine != EngineMySQL {
-		return false, nil
+// errUntrusted refuses a statement the host would build or check on a session
+// whose character set or string rules differ from what the classifier assumes.
+func errUntrusted() error {
+	return errcode.New(errcode.DatabaseInvalidFilter, "the session's character set is not UTF-8, so the statement cannot be checked; run SET NAMES utf8mb4 (PostgreSQL: SET client_encoding = 'UTF8') first")
+}
+
+// requireTrusted refuses with errUntrusted unless the session reads SQL the way
+// the classifier assumes. The caller holds the run slot. A MySQL session whose
+// state is stale needs a connection with no cursor open to read it again.
+func (s *Service) requireTrusted(ctx, runCtx context.Context, sess *session) error {
+	if sess.stale {
+		s.closeCursor(ctx, sess)
 	}
+	if !sess.trusted(runCtx) {
+		return errUntrusted()
+	}
+	return nil
+}
+
+// sessionRules reads, from the session itself every time (a statement may SET
+// them), how the server will read the filter: whether the session runs with
+// NO_BACKSLASH_ESCAPES (MySQL), which changes what a string literal means, and
+// whether the classifier's assumptions hold (see session.trusted). It takes the
+// session's run slot for the one query.
+func (s *Service) sessionRules(ctx context.Context, sess *session, engine Engine) (noBackslash, trusted bool, err error) {
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	if err := sess.begin(cancel, s.clk.Now()); err != nil {
-		return false, err
+	if err = sess.begin(cancel, s.clk.Now()); err != nil {
+		return false, false, err
 	}
 	defer func() { sess.end(s.clk.Now()) }()
 	// A MySQL connection cannot start a statement while a cursor is still being read.
 	s.closeCursor(ctx, sess)
-	rs, err := sess.conn.Query(runCtx, "SELECT @@SESSION.sql_mode")
+	if engine != EngineMySQL {
+		return false, sess.trusted(runCtx), nil
+	}
+	st, err := readMySQLState(runCtx, sess.conn)
 	if err != nil {
-		return false, errcode.Wrap(errcode.CodeOf(err), "read the session's sql_mode", err)
+		return false, false, err
 	}
-	var mode string
-	if rs.Next() {
-		if vals, scanErr := rs.Scan(PageMode()); scanErr == nil && len(vals) == 1 {
-			mode = vals[0].Text
-		}
-	}
-	rs.Close(runCtx)
-	return slices.Contains(strings.Split(strings.ToUpper(mode), ","), "NO_BACKSLASH_ESCAPES"), nil
+	return st.noBackslashEsc, st.trusted(), nil
 }

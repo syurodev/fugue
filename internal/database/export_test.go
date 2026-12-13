@@ -248,7 +248,7 @@ func TestExportRefusesWhatIsNotOneReadStatement(t *testing.T) {
 	f := newFixture(t)
 	sess := f.openSession(f.sessionConn("a").ID)
 	path := filepath.Join(t.TempDir(), "o.csv")
-	for _, sql := range []string{"DELETE FROM t", sqlTwo, "SELECT * INTO x FROM t", "", "CALL p()"} {
+	for _, sql := range []string{"DELETE FROM t", sqlTwo, "SELECT * INTO x FROM t", "", sqlCall} {
 		_, err := f.exportTo(sess.ID, path, &ExportInput{SQL: sql, Format: FormatCSV})
 		wantCode(t, err, errcode.DatabaseExportInvalid)
 	}

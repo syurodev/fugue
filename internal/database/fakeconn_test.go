@@ -33,6 +33,10 @@ type fakeConn struct {
 	discarded chan struct{}
 	once      sync.Once
 	abortsTx  bool
+	// untrusted makes Trusted false; refreshErr fails Refresh; refreshes counts it.
+	untrusted  bool
+	refreshErr error
+	refreshes  int
 }
 
 func newFakeConn() *fakeConn {
@@ -85,6 +89,25 @@ func (c *fakeConn) TxState() TxState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.tx
+}
+
+func (c *fakeConn) Trusted() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.untrusted
+}
+
+func (c *fakeConn) Refresh(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.refreshes++
+	return c.refreshErr
+}
+
+func (c *fakeConn) setUntrusted(v bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.untrusted = v
 }
 
 func (c *fakeConn) Discard(context.Context) { c.once.Do(func() { close(c.discarded) }) }

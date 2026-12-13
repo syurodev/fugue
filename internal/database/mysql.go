@@ -22,6 +22,10 @@ const (
 	myConnectBudget = 15 * time.Second
 )
 
+// myCollation is the collation (and so the character set, utf8mb4) every
+// connection is opened with.
+const myCollation = "utf8mb4_general_ci"
+
 // MySQL server error numbers Fugue maps to a code.
 const (
 	myErrAccessDeniedDB = 1044
@@ -69,6 +73,10 @@ func mysqlConfig(spec *Spec, tap func(*limitedConn)) *mysql.Config {
 	cfg.AllowOldPasswords = false
 	cfg.AllowFallbackToPlaintext = false
 	cfg.MultiStatements = false
+	// The classifier reads SQL as UTF-8. The handshake names utf8mb4; the session
+	// state is read back (mysqlState) before a classification is trusted, because
+	// init_connect or a SET NAMES can change it (FUG-310).
+	cfg.Collation = myCollation
 	cfg.InterpolateParams = false
 	// MaxAllowedPacket bounds what the driver writes only; reads are bounded by
 	// limitedConn (my_limit.go). 64 MiB is the driver's default, spelled out so

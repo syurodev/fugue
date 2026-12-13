@@ -90,10 +90,23 @@ func (s *Service) prepareRun(ctx context.Context, in *RunInput) (*preparedRun, e
 		return nil, errcode.New(errcode.InvalidArgument, "the SQL has no statement")
 	case len(stmts) > MaxStatements:
 		return nil, errcode.New(errcode.DatabaseSQLTooLarge, "the SQL has too many statements")
-	case c.ProdLike() && c.WarnBeforeProdWrites && !in.Acknowledged && anyMutating(stmts):
-		return nil, errcode.New(errcode.DatabaseWarningRequired, "the connection is prod and the statement writes")
 	}
 	return &preparedRun{sess: sess, conn: c, stmts: stmts, in: in}, nil
+}
+
+// needsAck says the user must acknowledge a mutating statement (DB-03).
+func (p *preparedRun) needsAck() bool {
+	return p.conn.ProdLike() && p.conn.WarnBeforeProdWrites && !p.in.Acknowledged
+}
+
+// checkWarning refuses the run when the prod warning applies and was not
+// acknowledged. It runs with the run slot held, after the trust of the session is
+// known, because an untrusted session makes every statement unknown.
+func (p *preparedRun) checkWarning() error {
+	if p.needsAck() && anyMutating(p.stmts) {
+		return errcode.New(errcode.DatabaseWarningRequired, "the connection is prod and the statement writes")
+	}
+	return nil
 }
 
 // RunQuery runs the statements of the SQL as typed on the session's connection:
@@ -105,6 +118,8 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 	if err != nil {
 		return RunOutput{}, err
 	}
+	// The run slot is taken first: the trust of the session is read from its
+	// connection, which one statement at a time may use.
 	// The statement outlives the request's context: its cursor serves later
 	// FetchPage calls. A client that goes away still cancels it (AfterFunc).
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -115,6 +130,21 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 	defer func() { p.sess.end(s.clk.Now()) }()
 	stop := context.AfterFunc(ctx, func() { p.sess.conn.Cancel(ctx, cancel) })
 	defer stop()
+	if p.sess.stale {
+		// MySQL only (stale is never set on PostgreSQL, whose trust comes from pushed
+		// parameters): reading the session's state needs the connection free of a
+		// cursor, so the previous result's cursor closes even if the run is refused.
+		s.closeCursor(ctx, p.sess)
+	}
+	if !p.sess.trusted(runCtx) {
+		for i := range p.stmts {
+			p.stmts[i].Distrust()
+		}
+	}
+	if warnErr := p.checkWarning(); warnErr != nil {
+		cancel()
+		return RunOutput{}, warnErr
+	}
 	s.closeCursor(ctx, p.sess)
 	p.sess.cells.clear()
 	queryID, err := s.ids.NewID()
@@ -122,7 +152,7 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 		cancel()
 		return RunOutput{}, errcode.Wrap(errcode.Internal, "create a query id", err)
 	}
-	rr := &runner{s: s, sess: p.sess, c: p.conn, cancel: cancel, queryID: queryID, pageRows: clampPage(in.PageRows), source: in.Source}
+	rr := &runner{s: s, sess: p.sess, c: p.conn, cancel: cancel, queryID: queryID, pageRows: clampPage(in.PageRows), source: in.Source, needsAck: p.needsAck()}
 	out := RunOutput{QueryID: queryID}
 	for i := range p.stmts {
 		results, failed := rr.statement(ctx, runCtx, &p.stmts[i], i == len(p.stmts)-1)
@@ -166,6 +196,8 @@ type runner struct {
 	pageRows int
 	source   HistorySource
 	index    int
+	// needsAck: the user did not acknowledge the prod warning.
+	needsAck bool
 	// kept: the last result's cursor stays open.
 	kept bool
 }
@@ -174,6 +206,15 @@ type runner struct {
 // stop.
 func (r *runner) statement(ctx, runCtx context.Context, st *classify.Statement, last bool) (results []Result, failed bool) {
 	started := r.s.clk.Now()
+	if r.refused(runCtx, st) {
+		res := r.newResult(st, nil)
+		res.Err = &StatementError{Code: errcode.DatabaseWarningRequired}
+		return []Result{res}, true
+	}
+	// Whatever it is, an unknown statement (SET NAMES, EXECUTE, CALL, set_config
+	// in a SELECT of an earlier run ...) may change how the server reads the next
+	// one.
+	defer r.markStale(st)
 	rs, err := r.sess.conn.Query(runCtx, st.Text)
 	if err != nil {
 		res := r.newResult(st, nil)
@@ -188,6 +229,30 @@ func (r *runner) statement(ctx, runCtx context.Context, st *classify.Statement, 
 			return results, res.Err != nil
 		}
 	}
+}
+
+// markStale notes that the state of a MySQL session must be read again: after any
+// SET (a quoted or ANSI_QUOTES name can hide character_set_client from the
+// classifier) and after any unknown statement (EXECUTE, CALL ...). PostgreSQL
+// pushes its settings, so nothing is stale there.
+func (r *runner) markStale(st *classify.Statement) {
+	if r.c.Engine == EngineMySQL && (st.Verb == "SET" || st.AltersSession()) {
+		r.sess.stale = true
+	}
+}
+
+// refused re-checks the trust of the session before a statement: an earlier
+// statement of the same run (SET NAMES latin1; a SELECT that calls set_config)
+// may have changed how the server reads this one. A statement the check turns
+// into a mutating one needs the acknowledgment the run did not ask for, and stops
+// the run.
+func (r *runner) refused(runCtx context.Context, st *classify.Statement) bool {
+	if r.sess.trusted(runCtx) {
+		return false
+	}
+	was := st.Mutating()
+	st.Distrust()
+	return r.needsAck && !was && st.Mutating()
 }
 
 func (r *runner) newResult(st *classify.Statement, cols []ResultColumn) Result {

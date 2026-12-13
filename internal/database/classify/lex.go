@@ -12,6 +12,10 @@ const (
 	tokOther                   // a quoted identifier, a number or punctuation
 )
 
+// backQuoted is the text of a back-quoted MySQL name: its content is never read,
+// but a rule can tell it from a number or punctuation.
+const backQuoted = "`"
+
 // token is one lexical item. from and to are its byte offsets in the input.
 type token struct {
 	kind     tokenKind
@@ -201,6 +205,7 @@ func (s *scanner) quote(c byte) bool {
 		s.dqQuote()
 	case c == '`' && s.d == MySQL:
 		s.quoted('`', tokOther, false)
+		s.cur.toks[len(s.cur.toks)-1].text = backQuoted
 	default:
 		return false
 	}

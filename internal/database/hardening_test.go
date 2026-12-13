@@ -30,16 +30,18 @@ func TestDBE08ServerWideStatementsNeedTheWarning(t *testing.T) {
 		"SET GLOBAL max_connections = 1", "SET PERSIST max_connections = 1", "SET PERSIST_ONLY a = 1", "SET @@global.sql_mode = ''",
 		"SET PASSWORD = 'x'", "SET PASSWORD FOR u = 'x'", "SET DEFAULT ROLE ALL TO u", "SET RESOURCE GROUP g",
 		"RESET MASTER", "RESET REPLICA", "START REPLICA", "START SLAVE", "START GROUP_REPLICATION",
+		// FUG-310: they change how the server reads the next statement.
+		"SET NAMES utf8mb4", "SET NAMES latin1", "SET CHARACTER SET sjis", "SET character_set_client = latin1", "SET SESSION sql_mode = ''",
 	} {
 		f.wantWarning(&my, sql, true)
 	}
 	for _, sql := range []string{"COMMIT PREPARED 'x'", "ROLLBACK PREPARED 'x'", "START something"} {
 		f.wantWarning(&pg, sql, true)
 	}
-	for _, sql := range []string{"SET x = 1", "SET NAMES utf8mb4", "SET @a = 1", sqlBegin, sqlStartTx, sqlCommit, sqlRollback, "SAVEPOINT a", "RELEASE a", "USE db", sqlSelect1} {
+	for _, sql := range []string{"SET x = 1", "SET @a = 1", sqlBegin, sqlStartTx, sqlCommit, sqlRollback, "SAVEPOINT a", "RELEASE a", "USE db", sqlSelect1} {
 		f.wantWarning(&my, sql, false)
 	}
-	for _, sql := range []string{"SET search_path = x", "RESET ALL", "END", sqlCommit, sqlRollback} {
+	for _, sql := range []string{sqlSetPath, "RESET ALL", "END", sqlCommit, sqlRollback} {
 		f.wantWarning(&pg, sql, false)
 	}
 }

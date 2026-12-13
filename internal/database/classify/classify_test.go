@@ -43,7 +43,7 @@ func plainCases() []kindCase {
 		{"truncate", "TRUNCATE t", Postgres, DDL},
 		{"grant", "GRANT ALL ON t TO u", Postgres, DDL},
 		{"vacuum", "VACUUM t", Postgres, DDL},
-		{"call", "CALL p()", MySQL, Unknown},
+		{"call", callP, MySQL, Unknown},
 		{"do", "DO $$ BEGIN PERFORM 1; END $$", Postgres, Unknown},
 		{"set", "SET ROLE admin", Postgres, Unknown},
 		{"empty", "", Postgres, Unknown},
@@ -244,10 +244,22 @@ func TestMutating(t *testing.T) {
 		{"SET search_path = x", Postgres, false},
 		{"RESET ALL", Postgres, false},
 		{"SET x = 1", MySQL, false},
-		{"SET @a = 1, NAMES utf8mb4", MySQL, false},
+		{"SET @a = 1, NAMES utf8mb4", MySQL, true},
+		{"SET NAMES latin1", MySQL, true},
+		{"SET CHARACTER SET sjis", MySQL, true},
+		{"SET CHARSET sjis", MySQL, true},
+		{"SET character_set_client = latin1", MySQL, true},
+		{"SET @@session.character_set_client = 'latin1'", MySQL, true},
+		{"SET SESSION sql_mode = ''", MySQL, true},
+		{"SET @@sql_mode = ''", MySQL, true},
+		{"SET @a = 1, @@SESSION.sql_mode = ''", MySQL, true},
+		{"SET `sql_mode` = ''", MySQL, true},
+		{"SET @a = 1, `character_set_client` = 'latin1'", MySQL, true},
+		{"SET STATEMENT max_statement_time = 1 FOR INSERT INTO t VALUES (1)", MySQL, true},
+		{"SET autocommit = 0, @a = 1", MySQL, false},
 		{sqlInsert, MySQL, true},
 		{"CREATE VIEW v AS SELECT 1", MySQL, true},
-		{"CALL p()", MySQL, true},
+		{callP, MySQL, true},
 		{"SELECT 1 INTO t", MySQL, true},
 		{"/*! SET x */ SET y", MySQL, true},
 		// server-wide statements are never exempt
@@ -272,6 +284,30 @@ func TestMutating(t *testing.T) {
 		st := Split(tc.sql, tc.d)
 		if got := st[0].Mutating(); got != tc.want {
 			t.Errorf("Mutating(%q) = %v, want %v", tc.sql, got, tc.want)
+		}
+	}
+}
+
+// FUG-310: a distrusted statement is unknown and mutating, whatever it looked
+// like, and only an unknown statement that is not session-scoped alters the session.
+func TestDistrust(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		sql    string
+		alters bool
+	}{
+		{"SELECT 1", false},
+		{"SET @a = 1", false},
+		{"SET NAMES latin1", true},
+		{callP, true},
+	} {
+		st := Split(tc.sql, MySQL)[0]
+		if got := st.AltersSession(); got != tc.alters {
+			t.Errorf("AltersSession(%q) = %v, want %v", tc.sql, got, tc.alters)
+		}
+		st.Distrust()
+		if st.Kind != Unknown || !st.Mutating() || !st.AltersSession() {
+			t.Errorf("Distrust(%q) left %+v", tc.sql, st)
 		}
 	}
 }
@@ -308,3 +344,5 @@ func FuzzSplit(f *testing.F) {
 		Classify(sql, Postgres)
 	})
 }
+
+const callP = "CALL p()"
