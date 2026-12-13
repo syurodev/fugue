@@ -105,17 +105,37 @@ func quotedName(toks []token, i int, sql string) (string, bool) {
 	text := sql[toks[i].from:toks[i].to]
 	if i > 1 && toks[i-1].to == toks[i].from && sql[toks[i-1].from:toks[i-1].to] == "&" &&
 		toks[i-2].kind == tokWord && toks[i-2].text == "U" && toks[i-2].to == toks[i-1].from && len(text) >= 2 && text[0] == '"' {
-		text = unescapeUnicode(text)
+		text = unescapeUnicode(text, uescapeChar(toks, i+1, sql))
 	}
 	return unquoteIdent(text)
 }
 
-// unescapeUnicode decodes the escapes of a U&"..." identifier: \\ is a backslash,
-// \XXXX and \+XXXXXX are code points. A malformed escape is left as it is.
-func unescapeUnicode(text string) string {
+// uescapeChar is the escape character a U&"..." identifier declares with
+// UESCAPE 'c' at toks[j], or a backslash.
+func uescapeChar(toks []token, j int, sql string) byte {
+	if j+1 < len(toks) && toks[j].kind == tokWord && toks[j].text == "UESCAPE" && toks[j+1].kind == tokString {
+		if lit := literalContent(sql, &toks[j+1]); len(lit) == 1 {
+			return lit[0]
+		}
+	}
+	return '\\'
+}
+
+// skipUescape returns the index after a UESCAPE 'c' clause at toks[j], or j.
+func skipUescape(toks []token, j int) int {
+	if j+1 < len(toks) && toks[j].kind == tokWord && toks[j].text == "UESCAPE" && toks[j+1].kind == tokString {
+		return j + 2
+	}
+	return j
+}
+
+// unescapeUnicode decodes the escapes of a U&"..." identifier: esc twice is the
+// character itself, esc then XXXX or +XXXXXX is a code point. A malformed escape
+// is left as it is.
+func unescapeUnicode(text string, esc byte) string {
 	var b strings.Builder
 	for i := 0; i < len(text); i++ {
-		if text[i] != '\\' {
+		if text[i] != esc {
 			b.WriteByte(text[i])
 			continue
 		}
@@ -124,13 +144,13 @@ func unescapeUnicode(text string) string {
 		if start < len(text) && text[start] == '+' {
 			digits, start = 6, start+1
 		}
-		if start < len(text) && text[start] == '\\' {
-			b.WriteByte('\\')
+		if start < len(text) && text[start] == esc {
+			b.WriteByte(esc)
 			i = start
 			continue
 		}
 		if start+digits > len(text) {
-			b.WriteByte('\\')
+			b.WriteByte(esc)
 			continue
 		}
 		prefix := `\u`
@@ -143,7 +163,7 @@ func unescapeUnicode(text string) string {
 			i = start + digits - 1
 			continue
 		}
-		b.WriteByte('\\')
+		b.WriteByte(esc)
 	}
 	return b.String()
 }
@@ -223,7 +243,7 @@ func markIdentified(toks []token, i int, sql string, hide map[int]bool) {
 // markPassword handles PASSWORD 'x', PASSWORD = 'x', PASSWORD FOR user = 'x' and
 // PASSWORD('x').
 func markPassword(toks []token, i int, sql string, hide map[int]bool) {
-	j := i + 1
+	j := skipUescape(toks, i+1)
 	if j < len(toks) && toks[j].kind == tokOpen {
 		markCall(toks, j, sql, hide)
 		return

@@ -137,3 +137,76 @@ func TestMySQLSessionPoolClosesWithTheSession(t *testing.T) {
 		t.Fatal("the pool of a discarded session is still open")
 	}
 }
+
+// FUG-305: a session reads a result of many rows, more than the bound of one
+// row in all, whether it reads it to the end or leaves it for a following
+// statement (Close drains it), and the connection stays usable.
+func TestMySQLSessionUnderTLSKeepsALongResultAlive(t *testing.T) {
+	t.Parallel()
+	for _, readAll := range []bool{true, false} {
+		t.Run(map[bool]string{true: "read to the end", false: "cut"}[readAll], func(t *testing.T) {
+			t.Parallel()
+			p := newPKI(t, testHost)
+			stub := startMySQLStub(t, &mysqlStub{tlsConfig: p.serverConfig(false), oneRow: "1"})
+			link := openTLSSession(t, stub)
+			defer link.Discard(t.Context())
+			stop := stubManyRows
+			if !readAll {
+				stop = 10
+			}
+			if rows := readRows(t, link, stop); rows != stop {
+				t.Fatalf("read %d rows, want %d", rows, stop)
+			}
+			next, err := link.Query(t.Context(), "SELECT 1")
+			if err != nil {
+				t.Fatalf("the connection died with the result: %v", err)
+			}
+			if !next.Next() || next.Err() != nil {
+				t.Fatalf("the next statement returned no row: %v", next.Err())
+			}
+			next.Close(t.Context())
+		})
+	}
+}
+
+// readRows runs the long result and reads up to stop rows of it, then closes it:
+// Close drains the rest.
+func readRows(t *testing.T, link *myLink, stop int) int {
+	t.Helper()
+	rs, err := link.Query(t.Context(), "SELECT 'MANYROWS'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := 0
+	for rows < stop && rs.Next() {
+		rows++
+	}
+	if rsErr := rs.Err(); rsErr != nil {
+		t.Fatalf("after %d rows: %v", rows, rsErr)
+	}
+	rs.Close(t.Context())
+	return rows
+}
+
+// FUG-305: the shared pool is bounded per command at 512 MiB under TLS, where it
+// was 8 GiB.
+func TestMySQLSharedPoolUnderTLSBoundsOneResponse(t *testing.T) {
+	t.Parallel()
+	p := newPKI(t, testHost)
+	stub := startMySQLStub(t, &mysqlStub{tlsConfig: p.serverConfig(false), endless: true})
+	f := newFixture(t)
+	tlsCfg, err := f.svc.tlsConfig(sslConn(SSLRequire, nil), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mysqlSpec(stub.addr())
+	spec.TLS = tlsCfg
+	if h, err := (mysqlDriver{}).Open(t.Context(), spec); err == nil {
+		h.Close()
+		t.Fatal("an endless response was read to its end")
+	}
+	testutil.Await(t, stub.endlessDone)
+	if sent := stub.sent.Load(); sent < mysqlMaxTLSResponseBytes/2 || sent > mysqlMaxTLSResponseBytes+64<<20 {
+		t.Fatalf("the stub sent %d bytes before the connection failed, want about %d", sent, mysqlMaxTLSResponseBytes)
+	}
+}

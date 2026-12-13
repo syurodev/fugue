@@ -281,7 +281,7 @@ func (s *mysqlStub) query(rw io.ReadWriter, query []byte) bool {
 func (s *mysqlStub) sendEndless(w io.Writer) {
 	defer close(s.endlessDone)
 	chunk := make([]byte, 1<<24-1)
-	for seq := byte(1); ; seq++ {
+	for seq := byte(1); s.sent.Load() < stubEndlessCeiling; seq++ {
 		if !writePacket(w, seq, chunk) {
 			return
 		}

@@ -8,7 +8,7 @@ import (
 
 // stubEndlessCeiling is where a stub stops sending an endless row by itself, so
 // that a client with no bound ends the test instead of filling the machine.
-const stubEndlessCeiling = 2 * mysqlMaxPacketBytes
+const stubEndlessCeiling = 1 << 30
 
 // answerRow answers a query with one column and one row (the text protocol).
 // It reports whether the connection is still usable.
@@ -30,6 +30,9 @@ func (s *mysqlStub) answerRow(w io.Writer, query []byte) bool {
 		s.sendEndlessRow(w, 4)
 		return false
 	}
+	if strings.Contains(string(query), "MANYROWS") {
+		return s.sendManyRows(w)
+	}
 	var row bytes.Buffer
 	lenenc(&row, s.oneRow)
 	return writePacket(w, 4, row.Bytes()) && writePacket(w, 5, eof)
@@ -48,4 +51,25 @@ func (s *mysqlStub) sendEndlessRow(w io.Writer, seq byte) {
 		}
 		s.sent.Add(int64(len(chunk)))
 	}
+}
+
+// stubManyRows of stubRowBytes each are more than a session may read under TLS
+// if they were counted as one row.
+const (
+	stubManyRows = 300
+	stubRowBytes = 1 << 20
+)
+
+// sendManyRows ends a result set of stubManyRows rows of one MiB each.
+func (s *mysqlStub) sendManyRows(w io.Writer) bool {
+	row := make([]byte, 4+stubRowBytes)
+	row[0], row[1], row[2], row[3] = 0xfd, 0, 0, 0x10 // length 1 MiB, three bytes little endian
+	seq := byte(4)
+	for range stubManyRows {
+		if !writePacket(w, seq, row) {
+			return false
+		}
+		seq++
+	}
+	return writePacket(w, seq, []byte{0xfe, 0, 0, 2, 0})
 }

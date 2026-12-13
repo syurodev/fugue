@@ -79,6 +79,7 @@ func redactFormCases() []redactCase {
 		{"mariadb or chain of plugins", "CREATE USER u IDENTIFIED VIA mysql_native_password USING 'h1' OR plugin USING 'hunter2'", MySQL, "CREATE USER u IDENTIFIED VIA mysql_native_password USING " + ph + " OR plugin USING " + ph},
 		{"hex literal after a password keyword", "SET PASSWORD = 0x68756e74657232", MySQL, "SET PASSWORD = " + ph},
 		{"unicode escaped identifier", `CREATE SERVER s OPTIONS (U&"passwor\0064" 'hunter2')`, Postgres, `CREATE SERVER s OPTIONS (U&"passwor\0064" ` + ph + `)`},
+		{"unicode identifier with UESCAPE", `CREATE SERVER s OPTIONS (U&"passwor!0064" UESCAPE '!' 'hunter2')`, Postgres, `CREATE SERVER s OPTIONS (U&"passwor!0064" UESCAPE '!' ` + ph + `)`},
 		{"identifier with a doubled quote is not a keyword", `CREATE SERVER s OPTIONS ("pass""word" 'x')`, Postgres, `CREATE SERVER s OPTIONS ("pass""word" 'x')`},
 		{"concatenated literals", "CREATE ROLE u PASSWORD 'hun' || 'ter2'", Postgres, "CREATE ROLE u PASSWORD " + ph + " || " + ph},
 		{"unterminated statement with a password is withheld", "CREATE ROLE u PASSWORD 'abc", Postgres, redactedStatement},

@@ -254,11 +254,29 @@ func (r *myRows) Next() bool {
 	if r.done || len(r.cols) == 0 {
 		return false
 	}
-	// The bound under TLS is one row (my_limit.go).
+	return r.step()
+}
+
+// step reads the next row. The bound under TLS is one row (my_limit.go), so the
+// count restarts before each.
+func (r *myRows) step() bool {
 	if lc := r.c.lim.Load(); lc != nil {
 		lc.resetRow()
 	}
 	return r.rows.Next()
+}
+
+// drain reads what is left of the statement and keeps none of it. The driver
+// would do the same in rows.Close, but without going through step, so under TLS
+// the whole rest would count as one row and a long result would kill the
+// connection, and the transaction with it.
+func (r *myRows) drain() {
+	for r.step() {
+	}
+	for r.rows.NextResultSet() {
+		for r.step() {
+		}
+	}
 }
 
 func (r *myRows) NextResultSet() bool {
@@ -299,6 +317,12 @@ func (r *myRows) Scan(m ScanMode) ([]Value, error) {
 // because any later statement clears them. MariaDB then lists the warnings; MySQL
 // 8 has cleared them by then, so only their count is reported.
 func (r *myRows) Close(ctx context.Context) Done {
+	if !r.done && !r.failed && len(r.cols) > 0 {
+		r.drain()
+		if r.rows.Err() != nil {
+			r.failed = true
+		}
+	}
 	r.done = true
 	multi := len(r.cols) > 0
 	closeRows(r.rows)

@@ -18,10 +18,11 @@ const (
 	// from a server whose connection is not encrypted.
 	mysqlMaxPacketBytes = 256 << 20
 	// mysqlMaxTLSResponseBytes bounds the bytes read for one command on an
-	// encrypted connection. Under TLS only the ciphertext is visible here, so
-	// packet boundaries cannot be followed and the bound is coarse: it caps a
-	// whole response, not a packet.
-	mysqlMaxTLSResponseBytes = 8 << 30
+	// encrypted connection of the shared pool (introspection, Ping,
+	// ListDatabases). Under TLS only the ciphertext is visible here, so packet
+	// boundaries cannot be followed and the bound is coarse: it caps a whole
+	// response, not a packet. Sessions count per row instead (perRow).
+	mysqlMaxTLSResponseBytes = 512 << 20
 	// mysqlTLSRowSlack is what a session connection under TLS may read beyond
 	// mysqlMaxPacketBytes for one row: the ciphertext carries record headers and
 	// the driver reads ahead into its buffer.
