@@ -2110,8 +2110,9 @@ type ExportResultRequest struct {
 	Table  string `protobuf:"bytes,8,opt,name=table,proto3" json:"table,omitempty"`
 	// grant_token is the one-time token RegisterExportGrant returned for the file
 	// the save dialog chose. The host resolves it to the path, so the request
-	// never carries one. It is spent by this call, whatever the outcome after
-	// the checks, and it opens only for the session and connection it was
+	// never carries one. It is spent by every call that passes the request
+	// checks, including one refused because the file exists, so a retry needs
+	// a new dialog. It opens only for the session and connection it was
 	// registered for.
 	GrantToken string `protobuf:"bytes,9,opt,name=grant_token,json=grantToken,proto3" json:"grant_token,omitempty"`
 	// omit_header leaves the header row out of a CSV or TSV file; any other
@@ -2230,9 +2231,13 @@ type RegisterExportGrantRequest struct {
 	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
 	// path is the absolute, clean path from the save dialog.
-	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// overwrite_allowed says the main process saw a file at the path when the
+	// dialog returned, so the native dialog already asked the user about
+	// replacing it. ExportResult may replace a file only on a grant that has it.
+	OverwriteAllowed bool `protobuf:"varint,4,opt,name=overwrite_allowed,json=overwriteAllowed,proto3" json:"overwrite_allowed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RegisterExportGrantRequest) Reset() {
@@ -2284,6 +2289,13 @@ func (x *RegisterExportGrantRequest) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *RegisterExportGrantRequest) GetOverwriteAllowed() bool {
+	if x != nil {
+		return x.OverwriteAllowed
+	}
+	return false
 }
 
 type RegisterExportGrantResponse struct {
@@ -2559,12 +2571,13 @@ const file_fugue_database_v1_query_proto_rawDesc = "" +
 	"grantToken\x12\x1f\n" +
 	"\vomit_header\x18\n" +
 	" \x01(\bR\n" +
-	"omitHeader\"r\n" +
+	"omitHeader\"\x9f\x01\n" +
 	"\x1aRegisterExportGrantRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\"\x86\x01\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12+\n" +
+	"\x11overwrite_allowed\x18\x04 \x01(\bR\x10overwriteAllowed\"\x86\x01\n" +
 	"\x1bRegisterExportGrantResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +

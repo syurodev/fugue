@@ -19,7 +19,7 @@ const testOwner = "conn-1"
 // it in an export on the same connection.
 func (f *fixture) exportTo(sessID, path string, in *ExportInput) (ExportOutput, error) {
 	f.t.Helper()
-	g, err := f.svc.RegisterExportGrant(f.t.Context(), &ExportGrantInput{SessionID: sessID, WorkspaceID: testWS, Owner: testOwner, Path: path})
+	g, err := f.svc.RegisterExportGrant(f.t.Context(), &ExportGrantInput{SessionID: sessID, WorkspaceID: testWS, Owner: testOwner, Path: path, OverwriteAllowed: in.Overwrite})
 	if err != nil {
 		return ExportOutput{}, err
 	}

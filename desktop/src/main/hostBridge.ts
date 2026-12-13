@@ -98,7 +98,7 @@ export class HostBridge {
    * Has the hostlink register the file the save dialog chose and returns the host's answer (FUG-306). The hostlink makes the call on its own
    * connection, so the renderer never holds a way to send it.
    */
-  registerExportGrant(request: { windowId: number; sessionId: string; workspaceId: string; path: string }): Promise<GrantAnswer> {
+  registerExportGrant(request: { windowId: number; sessionId: string; workspaceId: string; path: string; overwriteAllowed: boolean }): Promise<GrantAnswer> {
     const child = this.getHostlink();
     if (!child) return Promise.resolve({ ok: false, code: "unavailable" });
     const requestId = this.nextRequestId++;

@@ -64,6 +64,12 @@ func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutp
 	if err != nil {
 		return ExportOutput{}, err
 	}
+	// Every attempt that gets this far spends the grant, a refusal for an
+	// existing file included, so a retry needs a new dialog and the ledger of the
+	// hostlink, which spends the same way, never disagrees with the host.
+	if !s.grants.spend(in.GrantToken) {
+		return ExportOutput{}, errGrantInvalid()
+	}
 	target, err := resolveExportPath(grant.path)
 	if err != nil {
 		return ExportOutput{}, err
@@ -72,8 +78,8 @@ func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutp
 	if target.exists && !in.Overwrite {
 		return ExportOutput{}, errcode.New(errcode.DatabaseExportExists, "the export file exists")
 	}
-	if !s.grants.spend(in.GrantToken) {
-		return ExportOutput{}, errGrantInvalid()
+	if in.Overwrite && !grant.overwriteAllowed {
+		return ExportOutput{}, errcode.New(errcode.DatabaseExportExists, "the save dialog did not confirm replacing a file")
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()

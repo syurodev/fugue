@@ -10,10 +10,10 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
-const sqlGrantRows = "SELECT grant_rows"
-
-// notASecret() stands in for an export token; it is built so no literal sits next to a token field.
-func notASecret() string { return strings.Join([]string{"fixture", "value"}, "-") }
+const (
+	sqlGrantRows = "SELECT grant_rows"
+	oldContent   = "old\n"
+)
 
 func grantFixture(t *testing.T) (*fixture, string, string) {
 	t.Helper()
@@ -78,7 +78,7 @@ func TestExportGrantRefusesWhatIsNotAGrant(t *testing.T) {
 	f, sess, path := grantFixture(t)
 	g := f.register(sess, path)
 	forged := strings.Repeat("0", len(g.Token))
-	for name, token := range map[string]string{"missing": "", "forged": forged, "path as token": path, "prefix": g.Token[:32]} {
+	for name, token := range map[string]string{"missing": "", "forged": forged, "path": path, "prefix": g.Token[:32]} {
 		wantGrantInvalid(t, f.spend(sess, testOwner, token))
 		wantNoFile(t, path)
 		t.Log(name)
@@ -139,10 +139,12 @@ func TestRegisterExportGrantChecksItsInput(t *testing.T) {
 	}
 }
 
-func TestExportGrantOverwriteKeepsGrantWhenRefused(t *testing.T) {
+// One spend rule: a refused export for an existing file still spends the grant,
+// as the hostlink ledger does, so a retry needs a new dialog.
+func TestExportGrantIsSpentByARefusalForAnExistingFile(t *testing.T) {
 	t.Parallel()
 	f, sess, path := grantFixture(t)
-	if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(oldContent), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	g := f.register(sess, path)
@@ -150,12 +152,38 @@ func TestExportGrantOverwriteKeepsGrantWhenRefused(t *testing.T) {
 		t.Fatal("the grant does not say the file exists")
 	}
 	err := f.spend(sess, testOwner, g.Token)
-	if errcode.CodeOf(err) != errcode.DatabaseExportExists || readFile(t, path) != "old\n" {
+	if errcode.CodeOf(err) != errcode.DatabaseExportExists || readFile(t, path) != oldContent {
 		t.Fatalf("without overwrite: %v, file %q", err, readFile(t, path))
 	}
-	_, err = f.svc.ExportResult(t.Context(), &ExportInput{SessionID: sess, WorkspaceID: testWS, SQL: sqlGrantRows, Format: FormatCSV, GrantToken: g.Token, Owner: testOwner, Overwrite: true})
-	if err != nil || readFile(t, path) != "id,note\n1,fixture-note\n" {
-		t.Fatalf("with overwrite: %v, file %q", err, readFile(t, path))
+	wantGrantInvalid(t, f.spend(sess, testOwner, g.Token))
+	if readFile(t, path) != oldContent {
+		t.Fatalf("file = %q", readFile(t, path))
+	}
+}
+
+// The renderer's overwrite flag is not the gate: the dialog's word, which main
+// records on the grant, is.
+func TestExportOverwriteNeedsTheDialogsConfirmation(t *testing.T) {
+	t.Parallel()
+	f, sess, path := grantFixture(t)
+	if err := os.WriteFile(path, []byte(oldContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	overwrite := func(token string) error {
+		_, err := f.svc.ExportResult(ctx, &ExportInput{SessionID: sess, WorkspaceID: testWS, SQL: sqlGrantRows, Format: FormatCSV, GrantToken: token, Owner: testOwner, Overwrite: true})
+		return err
+	}
+	refused := f.register(sess, path)
+	if err := overwrite(refused.Token); errcode.CodeOf(err) != errcode.DatabaseExportExists || readFile(t, path) != oldContent {
+		t.Fatalf("overwrite on a grant the dialog did not confirm: %v, file %q", err, readFile(t, path))
+	}
+	confirmed, err := f.svc.RegisterExportGrant(ctx, &ExportGrantInput{SessionID: sess, WorkspaceID: testWS, Owner: testOwner, Path: path, OverwriteAllowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := overwrite(confirmed.Token); err != nil || readFile(t, path) != "id,note\n1,fixture-note\n" {
+		t.Fatalf("overwrite on a confirmed grant: %v, file %q", err, readFile(t, path))
 	}
 }
 
@@ -185,13 +213,22 @@ func TestExportGrantsAreBounded(t *testing.T) {
 	f.register(sess, path)
 }
 
+// The lock hook of the vault drops every grant: removing the clear in the
+// service's guard makes this fail.
 func TestVaultLockDropsExportGrants(t *testing.T) {
 	t.Parallel()
-	s := newExportGrants()
-	now := time.Unix(1, 0)
-	s.add(tokenKey(notASecret()), &exportGrant{expires: now.Add(time.Hour)}, now)
-	s.clear()
-	wantGrantInvalid(t, func() error { _, err := s.lookup(notASecret(), "", "", "", now); return err }())
+	f, sess, path := grantFixture(t)
+	f.register(sess, path)
+	if n := len(f.svc.grants.m); n != 1 {
+		t.Fatalf("%d grants before the lock", n)
+	}
+	f.vault.Lock()
+	f.svc.grants.mu.Lock()
+	n := len(f.svc.grants.m)
+	f.svc.grants.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d grants held after the vault locked", n)
+	}
 }
 
 func TestExportOmitHeader(t *testing.T) {

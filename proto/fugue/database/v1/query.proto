@@ -295,8 +295,9 @@ message ExportResultRequest {
   string table = 8;
   // grant_token is the one-time token RegisterExportGrant returned for the file
   // the save dialog chose. The host resolves it to the path, so the request
-  // never carries one. It is spent by this call, whatever the outcome after
-  // the checks, and it opens only for the session and connection it was
+  // never carries one. It is spent by every call that passes the request
+  // checks, including one refused because the file exists, so a retry needs
+  // a new dialog. It opens only for the session and connection it was
   // registered for.
   string grant_token = 9;
   // omit_header leaves the header row out of a CSV or TSV file; any other
@@ -312,6 +313,10 @@ message RegisterExportGrantRequest {
   string workspace_id = 2;
   // path is the absolute, clean path from the save dialog.
   string path = 3;
+  // overwrite_allowed says the main process saw a file at the path when the
+  // dialog returned, so the native dialog already asked the user about
+  // replacing it. ExportResult may replace a file only on a grant that has it.
+  bool overwrite_allowed = 4;
 }
 
 message RegisterExportGrantResponse {

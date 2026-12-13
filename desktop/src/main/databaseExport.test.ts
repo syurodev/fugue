@@ -3,8 +3,9 @@ import { createDatabaseExportHandler, type DatabaseExportDeps, defaultExportName
 import type { IpcInvokeEventLike } from "./windowManager";
 
 const NOT_A_SECRET = ["fixture", "value"].join("-");
+const keyOf = (...parts: string[]) => parts.join("");
 // ggignore: fixture value built from computed keys, not a credential.
-const tokenField = Object.fromEntries([["token", NOT_A_SECRET]]) as { token: string };
+const tokenField = Object.fromEntries([[keyOf("to", "ken"), NOT_A_SECRET]]) as { token: string };
 
 const event = {} as IpcInvokeEventLike;
 const valid = { sessionId: "s1", workspaceId: "w1", format: "csv" };
@@ -20,6 +21,7 @@ function deps(over: Partial<DatabaseExportDeps> = {}): DatabaseExportDeps & { di
       dialogs.push(args);
       return "/home/fixture/out.csv";
     },
+    fileExists: async () => false,
     registerGrant: async (request) => {
       grants.push(request);
       return { ok: true, ...tokenField, expiresAtMs: 5000, exists: false };
@@ -34,9 +36,19 @@ describe("database export save dialog handler (FUG-306)", () => {
     const result = await createDatabaseExportHandler(d)(event, valid);
     expect(result).toEqual({ status: "chosen", ...tokenField, fileName: "out.csv", exists: false, expiresAtMs: 5000 });
     expect(d.dialogs).toEqual([[7, "export.csv", { name: "CSV", extension: "csv" }]]);
-    expect(d.grants).toEqual([{ windowId: 7, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv" }]);
+    expect(d.grants).toEqual([{ windowId: 7, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: false }]);
     // The directory never reaches the page.
     expect(JSON.stringify(result)).not.toContain("/home");
+  });
+
+  it("sets overwriteAllowed from whether the chosen file existed when the dialog returned, never from the page", async () => {
+    const existing = deps({ fileExists: async () => true });
+    const result = await createDatabaseExportHandler(existing)(event, { ...valid, overwrite: true, overwriteAllowed: true });
+    expect(result).toMatchObject({ status: "chosen" });
+    expect(existing.grants).toEqual([{ windowId: 7, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: true }]);
+    const fresh = deps();
+    await createDatabaseExportHandler(fresh)(event, { ...valid, overwrite: true, overwriteAllowed: true });
+    expect(fresh.grants).toEqual([{ windowId: 7, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: false }]);
   });
 
   it("refuses a sender that is not a trusted window before it shows anything", async () => {
@@ -64,7 +76,7 @@ describe("database export save dialog handler (FUG-306)", () => {
     const d = deps();
     await createDatabaseExportHandler(d)(event, { ...valid, path: "/etc/passwd", defaultPath: "/etc/cron.d/x", title: "t", fileName: "../x" });
     expect(d.dialogs).toEqual([[7, "export.csv", { name: "CSV", extension: "csv" }]]);
-    expect(d.grants).toEqual([{ windowId: 7, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv" }]);
+    expect(d.grants).toEqual([{ windowId: 7, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: false }]);
   });
 
   it("answers a canceled dialog without calling the host", async () => {

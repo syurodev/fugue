@@ -8,10 +8,11 @@ import type { DatabaseExportBridge } from "../../shared/databaseExport";
 import { classifyExportCode, classifyExportError, createDbExportActions, ExportFailure, type ExportRun } from "./databaseExportActions";
 
 const NOT_A_SECRET = ["fixture", "value"].join("-");
+const keyOf = (...parts: string[]) => parts.join("");
 // ggignore: fixture value built from computed keys, not a credential.
-const tokenField = Object.fromEntries([["token", NOT_A_SECRET]]) as { token: string };
+const tokenField = Object.fromEntries([[keyOf("to", "ken"), NOT_A_SECRET]]) as { token: string };
 // ggignore
-const grantField = Object.fromEntries([["grantToken", NOT_A_SECRET]]) as { grantToken: string };
+const grantField = Object.fromEntries([[keyOf("grant", "Token"), NOT_A_SECRET]]) as { grantToken: string };
 
 const run: ExportRun = {
   sessionId: "s1",

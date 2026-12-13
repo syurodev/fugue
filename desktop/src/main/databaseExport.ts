@@ -21,8 +21,10 @@ export interface DatabaseExportDeps {
   trustedWindow(event: IpcInvokeEventLike): { readonly id: number } | null;
   /** Opens the save dialog over the window; resolves with the chosen path, null on cancel. */
   chooseSavePath(windowId: number, defaultName: string, filter: { readonly name: string; readonly extension: string }): Promise<string | null>;
+  /** Whether a file exists at the path; the native dialog has just asked the user about replacing it when it does. */
+  fileExists(path: string): Promise<boolean>;
   /** Registers the path with the host through the hostlink (the renderer has no such call). */
-  registerGrant(request: { windowId: number; sessionId: string; workspaceId: string; path: string }): Promise<GrantAnswer>;
+  registerGrant(request: { windowId: number; sessionId: string; workspaceId: string; path: string; overwriteAllowed: boolean }): Promise<GrantAnswer>;
 }
 
 export const DEFAULT_EXPORT_NAME = "export";
@@ -42,7 +44,15 @@ export function createDatabaseExportHandler(deps: DatabaseExportDeps): (event: I
       const info = EXPORT_FORMAT_INFO[request.format];
       const chosen = await deps.chooseSavePath(win.id, defaultExportName(request.format), { name: info.label, extension: info.extension });
       if (chosen === null || chosen === "") return { status: "canceled" };
-      const answer = await deps.registerGrant({ windowId: win.id, sessionId: request.sessionId, workspaceId: request.workspaceId, path: chosen });
+      // Main owns the overwrite decision: a file that existed when the dialog returned is one the user chose to replace in the native dialog.
+      const overwriteAllowed = await deps.fileExists(chosen);
+      const answer = await deps.registerGrant({
+        windowId: win.id,
+        sessionId: request.sessionId,
+        workspaceId: request.workspaceId,
+        path: chosen,
+        overwriteAllowed,
+      });
       if (!answer.ok || !answer.token || typeof answer.expiresAtMs !== "number") return { status: "failed", code: answer.code ?? "unavailable" };
       return { status: "chosen", token: answer.token, fileName: path.basename(chosen), exists: answer.exists === true, expiresAtMs: answer.expiresAtMs };
     } finally {

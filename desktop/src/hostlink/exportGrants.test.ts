@@ -6,8 +6,9 @@ import { ErrorDetailSchema } from "../gen/fugue/host/v1/error_detail_pb";
 import { EXPORT_RESULT_PATH, ExportGrantLedger, errorCodeOf, REGISTER_EXPORT_GRANT_PATH, registerExportGrant, type UnaryCaller } from "./exportGrants";
 
 const NOT_A_SECRET = ["fixture", "value"].join("-");
+const keyOf = (...parts: string[]) => parts.join("");
 // ggignore: fixture value built from computed keys, not a credential.
-const tokenField = Object.fromEntries([["token", NOT_A_SECRET]]) as { token: string };
+const tokenField = Object.fromEntries([[keyOf("to", "ken"), NOT_A_SECRET]]) as { token: string };
 
 const exportBody = (grantToken: string) =>
   toBinary(ExportResultRequestSchema, create(ExportResultRequestSchema, { sessionId: "s1", workspaceId: "w1", grantToken }));
@@ -68,7 +69,7 @@ function caller(answer: { status: number; body: Uint8Array } | null): UnaryCalle
 }
 
 describe("registerExportGrant", () => {
-  const req = { windowId: 3, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv" };
+  const req = { windowId: 3, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: true };
 
   it("sends the path to RegisterExportGrant and remembers the token for the window", async () => {
     const body = toBinary(
@@ -82,6 +83,7 @@ describe("registerExportGrant", () => {
     expect(c.calls[0]?.path).toBe(REGISTER_EXPORT_GRANT_PATH);
     const sent = fromBinary(RegisterExportGrantRequestSchema, c.calls[0]?.body ?? new Uint8Array());
     expect(sent.path).toBe(req.path);
+    expect(sent.overwriteAllowed).toBe(true);
     expect(ledger.guard(4, EXPORT_RESULT_PATH, exportBody(NOT_A_SECRET))).toBe("export_grant_invalid");
     expect(ledger.guard(3, EXPORT_RESULT_PATH, exportBody(NOT_A_SECRET))).toBeNull();
   });

@@ -288,8 +288,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(DatabaseService.method.refreshSchema, "unary", DATABASE_REQUEST_MAX_BYTES),
   // Export (FUG-306). A session is how an export reads, and ExportResult takes a grant token, never a path. RegisterExportGrant is
   // not listed on purpose: only the main process, through the hostlink's own call, may register the file a save dialog chose.
-  rule(DatabaseService.method.openSession, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
-  rule(DatabaseService.method.closeSession, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.openSession, "unary", DATABASE_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.closeSession, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.exportResult, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
 ];
 

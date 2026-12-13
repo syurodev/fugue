@@ -28,6 +28,9 @@ type exportGrant struct {
 	// may spend it.
 	owner   string
 	expires time.Time
+	// overwriteAllowed is the main process's word that the dialog confirmed
+	// replacing a file that existed.
+	overwriteAllowed bool
 }
 
 // exportGrants holds the live grants by the hash of their token, so a heap dump
@@ -61,6 +64,9 @@ type ExportGrantInput struct {
 	SessionID, WorkspaceID, Owner string
 	// Path is the file the save dialog of the main process chose.
 	Path string
+	// OverwriteAllowed says the dialog saw the file exist and the user chose it
+	// anyway; without it no export through the grant may replace a file.
+	OverwriteAllowed bool
 }
 
 // RegisterExportGrant records the path the save dialog chose and returns a
@@ -87,7 +93,7 @@ func (s *Service) RegisterExportGrant(ctx context.Context, in *ExportGrantInput)
 	}
 	token := hex.EncodeToString(raw)
 	now := s.clk.Now()
-	g := exportGrant{path: in.Path, sessionID: in.SessionID, workspaceID: in.WorkspaceID, owner: in.Owner, expires: now.Add(ExportGrantTTL)}
+	g := exportGrant{path: in.Path, sessionID: in.SessionID, workspaceID: in.WorkspaceID, owner: in.Owner, expires: now.Add(ExportGrantTTL), overwriteAllowed: in.OverwriteAllowed}
 	if !s.grants.add(tokenKey(token), &g, now) {
 		return ExportGrant{}, errcode.New(errcode.FailedPrecondition, "too many export grants are waiting")
 	}

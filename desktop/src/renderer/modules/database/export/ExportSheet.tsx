@@ -133,7 +133,9 @@ function ExportStatus({ state, flow }: { readonly state: ExportState; readonly f
 function Running({ fileName }: { readonly fileName: string }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    // Elapsed time is read from the clock, not counted in ticks, so a fixed clock gives a stable picture.
+    const started = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
   return (

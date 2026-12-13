@@ -215,9 +215,9 @@ func assertPagingAndErrors(t *testing.T, c databasev1connect.DatabaseServiceClie
 }
 
 // exportGrant registers the file the save dialog would have chosen.
-func exportGrant(t *testing.T, c databasev1connect.DatabaseServiceClient, sess, path string) *databasev1.RegisterExportGrantResponse {
+func exportGrant(t *testing.T, c databasev1connect.DatabaseServiceClient, sess, path string, overwriteAllowed bool) *databasev1.RegisterExportGrantResponse {
 	t.Helper()
-	g, err := c.RegisterExportGrant(t.Context(), connect.NewRequest(&databasev1.RegisterExportGrantRequest{SessionId: sess, Path: path}))
+	g, err := c.RegisterExportGrant(t.Context(), connect.NewRequest(&databasev1.RegisterExportGrantRequest{SessionId: sess, Path: path, OverwriteAllowed: overwriteAllowed}))
 	if err != nil {
 		t.Fatalf("RegisterExportGrant: %v", err)
 	}
@@ -244,7 +244,7 @@ func assertExport(t *testing.T, c databasev1connect.DatabaseServiceClient, sess 
 		t.Fatalf("a refused export left %s: %v", path, statErr)
 	}
 
-	g := exportGrant(t, c, sess, path)
+	g := exportGrant(t, c, sess, path, false)
 	if g.GetExists() || len(g.GetToken()) != 64 || g.GetExpiresAt() == nil {
 		t.Fatalf("grant = %+v", g)
 	}
@@ -260,13 +260,37 @@ func assertExport(t *testing.T, c databasev1connect.DatabaseServiceClient, sess 
 	_, err = c.ExportResult(ctx, connect.NewRequest(req))
 	assertConnectCode(t, err, connect.CodePermissionDenied, errcode.DatabaseExportGrantInvalid)
 
-	again := exportGrant(t, c, sess, path)
+	again := exportGrant(t, c, sess, path, false)
 	if !again.GetExists() {
 		t.Fatal("the second grant does not say the file exists")
 	}
-	req.GrantToken = again.GetToken()
+	setGrantToken(req, again.GetToken())
 	_, err = c.ExportResult(ctx, connect.NewRequest(req))
 	assertConnectCode(t, err, connect.CodeAlreadyExists, errcode.DatabaseExportExists)
+	assertExportOverwrite(t, c, sess, path, req)
+}
+
+// assertExportOverwrite: a refusal for an existing file spends the grant, and overwrite needs the
+// dialog's confirmation, not only the renderer's flag.
+func assertExportOverwrite(t *testing.T, c databasev1connect.DatabaseServiceClient, sess, path string, req *databasev1.ExportResultRequest) {
+	t.Helper()
+	ctx := t.Context()
+	var err error
+	// The refusal spent the grant: a retry needs a new dialog.
+	_, err = c.ExportResult(ctx, connect.NewRequest(req))
+	assertConnectCode(t, err, connect.CodePermissionDenied, errcode.DatabaseExportGrantInvalid)
+
+	// A renderer that asks to overwrite on a grant the dialog did not confirm is refused, and the file stays.
+	req.Overwrite = true
+	unconfirmed := exportGrant(t, c, sess, path, false)
+	setGrantToken(req, unconfirmed.GetToken())
+	_, err = c.ExportResult(ctx, connect.NewRequest(req))
+	assertConnectCode(t, err, connect.CodeAlreadyExists, errcode.DatabaseExportExists)
+	confirmed := exportGrant(t, c, sess, path, true)
+	setGrantToken(req, confirmed.GetToken())
+	if _, err = c.ExportResult(ctx, connect.NewRequest(req)); err != nil {
+		t.Fatalf("overwrite on a confirmed grant: %v", err)
+	}
 }
 
 // assertHistory lists, searches and clears the history of the connection.

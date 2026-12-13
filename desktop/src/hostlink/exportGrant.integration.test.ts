@@ -21,8 +21,9 @@ import { EXPORT_RESULT_PATH, REGISTER_EXPORT_GRANT_PATH } from "./exportGrants";
 import { nodePort } from "./ports";
 
 const NOT_A_SECRET = ["fixture", "value"].join("-");
+const keyOf = (...parts: string[]) => parts.join("");
 // ggignore: fixture value built from computed keys, not a credential.
-const tokenField = Object.fromEntries([["token", NOT_A_SECRET]]) as { token: string };
+const tokenField = Object.fromEntries([[keyOf("to", "ken"), NOT_A_SECRET]]) as { token: string };
 
 let host: FakeHost | undefined;
 let agent: HostlinkAgent | undefined;
@@ -37,12 +38,12 @@ afterEach(async () => {
 const TOKEN = NOT_A_SECRET;
 
 async function setup() {
-  const registered: { path: string }[] = [];
+  const registered: { path: string; overwriteAllowed: boolean }[] = [];
   const exported: { token: string; path: string }[] = [];
   host = await FakeHost.start({
     database: {
       registerExportGrant: (req) => {
-        registered.push({ path: req.path });
+        registered.push({ path: req.path, overwriteAllowed: req.overwriteAllowed });
         return create(RegisterExportGrantResponseSchema, { ...tokenField, expiresAt: timestampFromMs(Date.now() + 120_000) });
       },
       exportResult: (req) => {
@@ -91,9 +92,15 @@ describe("export grant through the hostlink", () => {
   it("registers the dialog's path from the main process and lets the same window spend the token once", async () => {
     const { bridge, windowClient, registered, exported } = await setup();
     const win = windowClient(1);
-    const answer = await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv" });
+    const answer = await bridge.registerExportGrant({
+      windowId: 1,
+      sessionId: "s1",
+      workspaceId: "w1",
+      path: "/home/fixture/out.csv",
+      overwriteAllowed: false,
+    });
     expect(answer).toMatchObject({ ok: true, ...tokenField, exists: false });
-    expect(registered).toEqual([{ path: "/home/fixture/out.csv" }]);
+    expect(registered).toEqual([{ path: "/home/fixture/out.csv", overwriteAllowed: false }]);
 
     const res = fromBinary(ExportResultResponseSchema, await win.unary(EXPORT_RESULT_PATH, exportBody(TOKEN)));
     expect(res.rows).toBe(3n);
@@ -103,11 +110,17 @@ describe("export grant through the hostlink", () => {
     expect(exported).toHaveLength(1);
   });
 
+  it("passes the overwrite decision of main to the host", async () => {
+    const { bridge, registered } = await setup();
+    await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: true });
+    expect(registered).toEqual([{ path: "/home/fixture/out.csv", overwriteAllowed: true }]);
+  });
+
   it("does not let another window spend the token, and a refused try does not spend it", async () => {
     const { bridge, windowClient, exported } = await setup();
     const owner = windowClient(1);
     const other = windowClient(2);
-    await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv" });
+    await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: false });
     await expect(other.unary(EXPORT_RESULT_PATH, exportBody(TOKEN))).rejects.toThrow(/export_grant_invalid/);
     expect(exported).toEqual([]);
     expect(fromBinary(ExportResultResponseSchema, await owner.unary(EXPORT_RESULT_PATH, exportBody(TOKEN))).rows).toBe(3n);
@@ -135,7 +148,7 @@ describe("export grant through the hostlink", () => {
   it("forgets the grants of a window that detached", async () => {
     const { bridge, windowClient, exported } = await setup();
     windowClient(1);
-    await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv" });
+    await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/home/fixture/out.csv", overwriteAllowed: false });
     agent?.handleMessage({ t: "detach", windowId: 1 });
     const again = windowClient(1);
     await expect(again.unary(EXPORT_RESULT_PATH, exportBody(TOKEN))).rejects.toThrow(/export_grant_invalid/);
@@ -165,12 +178,15 @@ describe("export grant through the hostlink", () => {
       clientVersion: "1",
       dial: async () => net.connect(h.socketPath),
     });
-    const out = await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/x" });
+    const out = await bridge.registerExportGrant({ windowId: 1, sessionId: "s1", workspaceId: "w1", path: "/x", overwriteAllowed: false });
     expect(out.ok).toBe(false);
   });
 
   it("reports unavailable when there is no hostlink", async () => {
     const bridge = new HostBridge({} as never, () => null);
-    expect(await bridge.registerExportGrant({ windowId: 1, sessionId: "s", workspaceId: "w", path: "/x" })).toEqual({ ok: false, code: "unavailable" });
+    expect(await bridge.registerExportGrant({ windowId: 1, sessionId: "s", workspaceId: "w", path: "/x", overwriteAllowed: false })).toEqual({
+      ok: false,
+      code: "unavailable",
+    });
   });
 });

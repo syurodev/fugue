@@ -143,7 +143,7 @@ func (h *databaseHandler) RegisterExportGrant(ctx context.Context, req *connect.
 			return app.DBExportGrant{}, err
 		}
 		return svc.RegisterExportGrant(ctx, principal, &app.DBExportGrantInput{
-			SessionID: req.Msg.GetSessionId(), WorkspaceID: req.Msg.GetWorkspaceId(), Path: req.Msg.GetPath(), Owner: owner,
+			SessionID: req.Msg.GetSessionId(), WorkspaceID: req.Msg.GetWorkspaceId(), Path: req.Msg.GetPath(), Owner: owner, OverwriteAllowed: req.Msg.GetOverwriteAllowed(),
 		})
 	}, func(g app.DBExportGrant) *databasev1.RegisterExportGrantResponse {
 		return &databasev1.RegisterExportGrantResponse{Token: g.Token, ExpiresAt: timestamppb.New(g.Expires), Exists: g.Exists}

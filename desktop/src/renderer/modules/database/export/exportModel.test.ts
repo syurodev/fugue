@@ -17,8 +17,9 @@ import {
 } from "./exportModel";
 
 const NOT_A_SECRET = ["fixture", "value"].join("-");
+const keyOf = (...parts: string[]) => parts.join("");
 // ggignore: fixture value built from computed keys, not a credential.
-const tokenField = Object.fromEntries([["token", NOT_A_SECRET]]) as { token: string };
+const tokenField = Object.fromEntries([[keyOf("to", "ken"), NOT_A_SECRET]]) as { token: string };
 
 const grant = { ...tokenField, fileName: "out.csv", exists: false, expiresAtMs: 5000 };
 

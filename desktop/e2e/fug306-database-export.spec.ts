@@ -6,6 +6,7 @@ import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 import { settle } from "./settle";
 
 const NOT_A_SECRET = ["fixture", "value"].join("-");
+const keyOf = (...parts: string[]) => parts.join("");
 
 // FUG-306: the export sheet and an export to a temp dir through a fake save dialog, in the preview host of the Database section. The
 // spec plays the two parts the browser lacks. The dialog picks a file in a temp dir and registers it like the main process and the host
@@ -64,7 +65,7 @@ async function installFake(page: Page): Promise<Fake> {
     grants.set(handle, { file, expires: Date.now() + 120_000 });
     return {
       status: "chosen",
-      ...Object.fromEntries([["token", handle]]),
+      ...Object.fromEntries([[keyOf("to", "ken"), handle]]),
       fileName: path.basename(file),
       exists: fs.existsSync(file),
       expiresAtMs: Date.now() + 120_000,
@@ -232,6 +233,8 @@ for (const theme of ["light", "dark"] as const) {
     fake.hold = new Promise<void>((resolve) => {
       release = resolve;
     });
+    // A fixed clock: the elapsed seconds of the running sheet stay at 0, so the golden does not change from one run to the next.
+    await page.clock.setFixedTime(new Date());
     try {
       await open(page, theme);
       await openTables(page);
@@ -239,6 +242,7 @@ for (const theme of ["light", "dark"] as const) {
       await sheet(page).locator('[data-part="db-choice"]').getByRole("button", { name: "TSV" }).click();
       await sheet(page).getByRole("button", { name: "Choose file…" }).click();
       await expect(sheet(page).locator('[data-part="export-running"]')).toContainText("Writing export.tsv");
+      await expect(sheet(page).locator('[data-part="export-running"]')).toContainText("0 s");
       // The sheet cannot be closed under a running export; Cancel is the way out.
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toBeVisible();

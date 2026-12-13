@@ -203,9 +203,19 @@ function wireIpc(): void {
       chooseSavePath: async (windowId, defaultName, filter) => {
         const win = BrowserWindow.fromId(windowId);
         if (!win || win.isDestroyed()) return null;
-        const result = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters: [{ name: filter.name, extensions: [filter.extension] }] });
+        // showOverwriteConfirmation makes the dialog itself ask before it returns an existing file, on Linux too.
+        const result = await dialog.showSaveDialog(win, {
+          defaultPath: defaultName,
+          filters: [{ name: filter.name, extensions: [filter.extension] }],
+          properties: ["showOverwriteConfirmation"],
+        });
         return result.canceled || !result.filePath ? null : result.filePath;
       },
+      fileExists: (target) =>
+        stat(target).then(
+          () => true,
+          () => false,
+        ),
       registerGrant: (request) => hostBridge.registerExportGrant(request),
     }),
   );

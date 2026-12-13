@@ -199,8 +199,8 @@ describe("allowlist", () => {
       `/fugue.database.v1.DatabaseService/ListSchemas unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/ListObjects unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/RefreshSchema unary ${DATABASE_REQUEST_MAX_BYTES}`,
-      `/fugue.database.v1.DatabaseService/OpenSession unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
-      `/fugue.database.v1.DatabaseService/CloseSession unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/OpenSession unary ${DATABASE_REQUEST_MAX_BYTES}`,
+      `/fugue.database.v1.DatabaseService/CloseSession unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/ExportResult unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
     ]);
     // One request limit for all methods is the weakness this replaces.

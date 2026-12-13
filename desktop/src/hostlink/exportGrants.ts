@@ -33,6 +33,8 @@ export interface GrantRequest {
   readonly sessionId: string;
   readonly workspaceId: string;
   readonly path: string;
+  /** Main saw the file exist when the dialog returned: the host may let an export replace it. */
+  readonly overwriteAllowed: boolean;
 }
 
 export type GrantOutcome =
@@ -114,7 +116,12 @@ export function errorCodeOf(status: number, body: Uint8Array): string {
 export async function registerExportGrant(caller: UnaryCaller, ledger: ExportGrantLedger, req: GrantRequest): Promise<GrantOutcome> {
   const body = toBinary(
     RegisterExportGrantRequestSchema,
-    create(RegisterExportGrantRequestSchema, { sessionId: req.sessionId, workspaceId: req.workspaceId, path: req.path }),
+    create(RegisterExportGrantRequestSchema, {
+      sessionId: req.sessionId,
+      workspaceId: req.workspaceId,
+      path: req.path,
+      overwriteAllowed: req.overwriteAllowed,
+    }),
   );
   const answer = await caller.callUnary(REGISTER_EXPORT_GRANT_PATH, body, GRANT_TIMEOUT_MS, GRANT_RESPONSE_MAX_BYTES);
   if (!answer) return { ok: false, code: "unavailable" };

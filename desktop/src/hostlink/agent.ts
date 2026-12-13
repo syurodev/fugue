@@ -148,13 +148,19 @@ export class HostlinkAgent {
 
   /** The main process chose a file in the save dialog: ask the host for its grant and answer main with the token (FUG-306). */
   private handleRegisterExportGrant(msg: Record<string, unknown>): void {
-    const { requestId, windowId, sessionId, workspaceId, path } = msg;
+    const { requestId, windowId, sessionId, workspaceId, path, overwriteAllowed } = msg;
     if (typeof requestId !== "number") return;
-    if (typeof windowId !== "number" || typeof sessionId !== "string" || typeof workspaceId !== "string" || typeof path !== "string") {
+    if (
+      typeof windowId !== "number" ||
+      typeof sessionId !== "string" ||
+      typeof workspaceId !== "string" ||
+      typeof path !== "string" ||
+      typeof overwriteAllowed !== "boolean"
+    ) {
       this.deps.parent.postMessage({ t: "export-grant", requestId, ok: false, code: "invalid_argument" });
       return;
     }
-    void registerExportGrant(this.appLink, this.exportGrants, { windowId, sessionId, workspaceId, path }).then((outcome) => {
+    void registerExportGrant(this.appLink, this.exportGrants, { windowId, sessionId, workspaceId, path, overwriteAllowed }).then((outcome) => {
       this.deps.parent.postMessage({ t: "export-grant", requestId, ...outcome });
     });
   }
