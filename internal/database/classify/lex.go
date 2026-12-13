@@ -145,7 +145,7 @@ func (s *scanner) lex() {
 	case c == '$' && s.d == Postgres && s.dollar():
 	case isWordStart(c):
 		s.word()
-	case isDigit(c):
+	case s.numberStart(c):
 		s.number()
 	default:
 		// A NUL byte ends a MySQL comment early and the text, so the server may
@@ -206,6 +206,10 @@ func (s *scanner) quote(c byte) bool {
 	}
 	return true
 }
+
+// numberStart: a digit, or a dot and a digit (.5), starts a number. A dot after
+// an identifier is no exception: reading it as a number only adds a token.
+func (s *scanner) numberStart(c byte) bool { return isDigit(c) || (c == '.' && isDigit(s.peek(1))) }
 
 func (s *scanner) peek(n int) byte {
 	if s.pos+n < len(s.src) {
@@ -380,13 +384,6 @@ func (s *scanner) word() {
 	s.add(tokWord, upper(s.src[start:s.pos]))
 }
 
-func (s *scanner) number() {
-	for s.pos < len(s.src) && (isWordChar(s.src[s.pos]) || s.src[s.pos] == '.') {
-		s.pos++
-	}
-	s.add(tokOther, "")
-}
-
 func upper(w string) string {
 	b := []byte(w)
 	for i, c := range b {
@@ -401,5 +398,7 @@ func isSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 func isDigit(c byte) bool     { return c >= '0' && c <= '9' }
+func isBinDigit(c byte) bool  { return c == '0' || c == '1' }
+func isHexDigit(c byte) bool  { return isDigit(c) || (c|0x20 >= 'a' && c|0x20 <= 'f') }
 func isWordStart(c byte) bool { return c == '_' || c >= 0x80 || (c|0x20 >= 'a' && c|0x20 <= 'z') }
 func isWordChar(c byte) bool  { return isWordStart(c) || isDigit(c) || c == '$' }

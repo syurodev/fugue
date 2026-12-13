@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+const sqlForUpdate = "FOR UPDATE"
+
 // The comment rules below were read from the server sources (PostgreSQL scan.l,
 // MySQL and MariaDB sql_lex.cc) and confirmed live on PostgreSQL 17, MySQL 8.4 and
 // MariaDB 11.8 by sending SELECT 1 --<byte>x for every byte (FUG-308):
@@ -157,12 +159,12 @@ func writeTails(d Dialect) [][2]string {
 			{sel, "INTO @v"},
 			{sel, "INTO OUTFILE '/tmp/x'"},
 			{sel, "INTO DUMPFILE '/tmp/x'"},
-			{selFrom, "FOR UPDATE"},
+			{selFrom, sqlForUpdate},
 			{selFrom, "LOCK IN SHARE MODE"},
 			{"UPDATE t", "SET a = 1"},
 		}
 	}
-	return [][2]string{{sel, "INTO TEMP v"}, {selFrom, "FOR UPDATE"}, {selFrom, "FOR SHARE"}, {"UPDATE t", "SET a = 1"}}
+	return [][2]string{{sel, "INTO TEMP v"}, {selFrom, sqlForUpdate}, {selFrom, "FOR SHARE"}, {"UPDATE t", "SET a = 1"}}
 }
 
 // injections lists comment openers followed by a quote that the comment is meant
@@ -211,5 +213,47 @@ func FuzzInjectedComment(f *testing.F) {
 		ht := tails[int(tail)%len(tails)]
 		opener := []string{"--", "#"}[int(inj)%2]
 		checkInjection(t, d, ht[0], ht[1], opener+string([]byte{b})+"'\n")
+	})
+}
+
+// gluedForms are the numbers the fuzz target glues a keyword to: forms the MySQL
+// server ends as a number, which exposes the keyword (FUG-309). PostgreSQL also
+// gets the forms MySQL reads as one identifier, because older servers split them.
+func gluedForms(pg bool) []string {
+	forms := []string{"1e1", "1E1", "1e+1", "1e-1", "1.5", "1.", ".5", "1.5e1", "1.e1", ".5e1", "0e1", "1.0", "0.5"}
+	if pg {
+		forms = append(forms, "1", "10", "1e", "1e+", "1.5e", "0x1", "0b1", "0xG", "0b12", "1_", "1x", "1.5x")
+	}
+	return forms
+}
+
+func FuzzGluedNumber(f *testing.F) {
+	for i := range 20 {
+		f.Add(uint8(i), uint8(i), uint8(0), false)
+		f.Add(uint8(i), uint8(i), uint8(1), true)
+	}
+	f.Fuzz(func(t *testing.T, num, tail, pad uint8, pg bool) {
+		d := MySQL
+		if pg {
+			d = Postgres
+		}
+		forms := gluedForms(pg)
+		tails := writeTails(d)
+		ht := tails[int(tail)%len(tails)]
+		n := forms[int(num)%len(forms)]
+		// The number sits where an operand goes, glued to the tail, with and
+		// without a comment or white space before it.
+		for _, sql := range []string{
+			ht[0] + " + " + n + ht[1],
+			ht[0] + " " + n + ht[1],
+			ht[0] + " /*c*/ " + n + ht[1],
+		} {
+			if pad%2 == 1 {
+				sql = "(" + sql + ")"
+			}
+			if got := Classify(sql, d); got == Read {
+				t.Fatalf("Classify(%q, dialect %d) = read for a write", sql, d)
+			}
+		}
 	})
 }
