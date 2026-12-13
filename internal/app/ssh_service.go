@@ -178,8 +178,10 @@ func (s *SSHConfigService) TrustHostKey(ctx context.Context, principal, id, work
 		return SSHConfig{}, err
 	}
 	out, err := s.svc.TrustHostKey(ctx, id, workspaceID, fingerprint)
+	// Committed before any later vault lock: the event only says "read again",
+	// and a locked vault shows the withheld list, which refreshVault re-reads.
 	if err == nil {
-		publishSSH(s.hub, EventSSHHostTrusted, id, workspaceID)
+		publishSSH(s.hub, EventSSHHostTrusted, id, out.Scope.WorkspaceID)
 	}
 	return out, sshErr("trust ssh host key", err)
 }

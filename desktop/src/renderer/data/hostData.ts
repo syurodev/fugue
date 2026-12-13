@@ -249,12 +249,12 @@ export function createHostData({
   const watches = new Map<string, number>();
   const refreshWorkspaces = () => invalidateWorkspaces(queryClient);
   // A locked vault withholds the details of every configuration, so a vault change re-reads the SSH lists too.
+  const refreshSsh = () => void invalidateSsh(queryClient);
   const refreshVault = () => {
     invalidateVaultStatus(queryClient);
-    void invalidateSsh(queryClient);
+    refreshSsh();
   };
   const refreshSecrets = () => invalidateSecrets(queryClient);
-  const refreshSsh = () => void invalidateSsh(queryClient);
   const refreshWorkItems = () => void queryClient.invalidateQueries({ queryKey: queryKeys.workitemsAll });
   const refreshMemory = () => void queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll });
 
@@ -346,9 +346,9 @@ export function createHostData({
           refreshPending();
           refreshSessions();
           refreshWorkspaces();
+          // refreshVault also re-reads the SSH lists, so they need no call of their own here.
           refreshVault();
           refreshSecrets();
-          refreshSsh();
           refreshTeams();
           refreshWorkItems();
           refreshMemory();

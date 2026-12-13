@@ -1,11 +1,15 @@
 package sshconn
 
 import (
+	"context"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 )
 
@@ -125,15 +129,38 @@ func TestSSHE13DropReconnectsOnce(t *testing.T) {
 	e := newEnv(t)
 	addr, release := e.mustForward(e.cfg.ID)
 	defer release()
-	if err := roundTrip(t, addr, "first"); err != nil {
+	var d net.Dialer
+	open, err := d.DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeQuietly(open)
+	if err = echoWithin(t, open, "first"); err != nil {
 		t.Fatal(err)
 	}
 	e.srv.DropAll()
+	if err = echoWithin(t, open, "second"); err == nil {
+		t.Fatal("the connection open at the drop kept working")
+	}
 	testutil.Poll(t, "one reconnect", func() bool { return e.srv.Accepted.Load() == 2 })
 	testutil.Poll(t, "the forward works again", func() bool { return roundTrip(t, addr, "again") == nil })
 	if got := e.srv.Accepted.Load(); got != 2 {
 		t.Fatalf("server connections = %d, want 2 (one reconnect)", got)
 	}
+}
+
+// echoWithin runs one echo on conn and waits for its result.
+func echoWithin(t *testing.T, conn net.Conn, msg string) error {
+	t.Helper()
+	done := make(chan error, 1)
+	supervise.Go(t.Context(), "test.echo", func(context.Context) error {
+		done <- echoOnce(conn, msg)
+		return nil
+	})
+	if err := testutil.Await(t, done); err != nil {
+		return fmt.Errorf("echo: %w", err)
+	}
+	return nil
 }
 
 // SSH-E13: when the reconnect fails there is no second try.

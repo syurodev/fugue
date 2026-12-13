@@ -113,17 +113,26 @@ func assertSSHEventThenList(t *testing.T, stream *connect.ServerStreamForClient[
 // Only the app client may follow the ssh topic.
 func TestSSHTopicRefusesOtherClientKinds(t *testing.T) {
 	t.Parallel()
-	v := startVendorHost(t, false)
-	host, _ := newTestClient(t, v.sockPath)
-	if _, err := host.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_CLI, "v1")); err != nil {
-		t.Fatalf("Hello cli: %v", err)
-	}
-	stream, err := host.Subscribe(streamCtx(t), connect.NewRequest(&hostv1.SubscribeRequest{Topic: app.TopicSSH}))
-	if err == nil {
-		stream.Receive()
-		err = stream.Err()
-	}
-	if err == nil {
-		t.Fatal("a cli client followed the ssh topic")
+	for _, kind := range []hostv1.ClientKind{
+		hostv1.ClientKind_CLIENT_KIND_CLI,
+		hostv1.ClientKind_CLIENT_KIND_TUI,
+		hostv1.ClientKind_CLIENT_KIND_APP_BACKGROUND,
+	} {
+		t.Run(kind.String(), func(t *testing.T) {
+			t.Parallel()
+			v := startVendorHost(t, false)
+			host, _ := newTestClient(t, v.sockPath)
+			if _, err := host.Hello(t.Context(), helloRequest(kind, "v1")); err != nil {
+				t.Fatalf("Hello: %v", err)
+			}
+			stream, err := host.Subscribe(streamCtx(t), connect.NewRequest(&hostv1.SubscribeRequest{Topic: app.TopicSSH}))
+			if err == nil {
+				stream.Receive()
+				err = stream.Err()
+			}
+			if err == nil {
+				t.Fatalf("a %s client followed the ssh topic", kind)
+			}
+		})
 	}
 }

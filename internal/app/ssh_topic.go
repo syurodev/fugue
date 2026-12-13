@@ -23,6 +23,11 @@ const (
 	EventSSHHostTrusted = "host_key_trusted"
 )
 
+// sshEventWire names the configuration and its scope. WorkspaceID is the
+// configuration's own workspace after Save, Duplicate and TrustHostKey. A
+// Delete has no configuration left to read it from, so it carries the
+// workspace the caller deleted from; a client only uses it to pick which list
+// to read again.
 type sshEventWire struct {
 	ConfigID    string `json:"config_id"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -30,13 +35,7 @@ type sshEventWire struct {
 
 func registerSSHTopic(hub *EventHub) error {
 	snapshot := func(context.Context) ([]byte, error) { return []byte("{}"), nil }
-	if err := hub.RegisterEphemeral(TopicSSH, snapshot, defaultEphemeralBufferCap); err != nil {
-		return err
-	}
-	hub.mu.Lock()
-	hub.topics[TopicSSH].appOnly = true
-	hub.mu.Unlock()
-	return nil
+	return hub.RegisterEphemeralAppOnly(TopicSSH, snapshot, defaultEphemeralBufferCap)
 }
 
 // publishSSH reports one committed change. A failed publish cannot undo the
