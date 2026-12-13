@@ -30,6 +30,7 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 			return false
 		}
 		role, err := roleOf(ctx, info.ID)
+		// "" is a session the user opened; RoleSolo is a root task Fugue spawned itself, which the user did not open, so it gets no tools.
 		return err == nil && (role == "" || role == vendorstore.RoleLead)
 	}
 	tools := []*FugueTool{
@@ -77,6 +78,12 @@ func uiTools(svc *uiactions.Service, roleOf func(ctx context.Context, sessionID 
 	for _, tool := range tools {
 		tool.PreApproved = true
 	}
+	// Arguments that are not even JSON count against the limits like any
+	// other call; the answer stays the framework's invalid_argument.
+	charge := func(kind uiactions.Kind) func(context.Context, string) {
+		return func(ctx context.Context, sessionID string) { _ = svc.Malformed(ctx, sessionID, kind) }
+	}
+	tools[1].OnInvalidArgs, tools[2].OnInvalidArgs = charge(uiactions.KindOpen), charge(uiactions.KindPrefill)
 	return tools
 }
 

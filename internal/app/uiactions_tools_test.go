@@ -41,7 +41,7 @@ func newUIToolFixture(t *testing.T) *uiToolFixture {
 	// The service resolves sessions through the fixture's records.
 	svc, err := uiactions.New(&uiactions.Options{
 		Clock: h.clk, IDs: ids.NewSequence("ui-tool-"), Sessions: uiSessions{records: f.records}, Windows: uiWindows{hub: h.hp.rt.hub},
-		Auditor: uiAudit{logger: slog.New(slog.DiscardHandler)}, Redactor: uiRedactor{hp: h.hp}, Vault: uiVault{v: h.hp.vault},
+		Auditor: uiAudit{logger: slog.New(slog.DiscardHandler)}, Redactor: uiRedactor{t: h.hp.rt.transcripts}, Vault: uiVault{v: h.hp.vault},
 	})
 	if err != nil {
 		t.Fatal(err)

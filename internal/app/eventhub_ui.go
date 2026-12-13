@@ -32,15 +32,23 @@ func validUIWorkspaceID(id string) bool {
 	return true
 }
 
+// maxUITopics caps the lazily created ui topics: one per workspace with a
+// window open, far fewer than a client could name.
+const maxUITopics = 64
+
+// isUITopic reports whether a topic name is in the ui namespace.
+func isUITopic(name string) bool { return strings.HasPrefix(name, TopicUI) }
+
 // topicLocked finds a topic by name. A ui topic is created on its first
-// subscription, because the workspaces are not known when the hub is built;
-// the caller holds the hub mutex.
-func (h *EventHub) topicLocked(name string) (*eventTopic, bool) {
+// subscription, because the workspaces are not known when the hub is built,
+// and only for an app principal: a denied caller inserts nothing. The topic is
+// removed when its last subscriber closes. The caller holds the hub mutex.
+func (h *EventHub) topicLocked(name, principal string) (*eventTopic, bool) {
 	if t, ok := h.topics[name]; ok {
 		return t, true
 	}
 	id, isUI := strings.CutPrefix(name, TopicUI)
-	if !isUI || !validUIWorkspaceID(id) {
+	if !isUI || !validUIWorkspaceID(id) || !IsAppPrincipal(principal) || h.uiTopicsLocked() >= maxUITopics {
 		return nil, false
 	}
 	t := &eventTopic{
@@ -52,9 +60,29 @@ func (h *EventHub) topicLocked(name string) (*eventTopic, bool) {
 	return t, true
 }
 
+func (h *EventHub) uiTopicsLocked() int {
+	n := 0
+	for name := range h.topics {
+		if isUITopic(name) {
+			n++
+		}
+	}
+	return n
+}
+
+// dropEmptyUITopicLocked deletes a ui topic nobody listens to; the caller
+// holds the hub mutex.
+func (h *EventHub) dropEmptyUITopicLocked(t *eventTopic) {
+	if isUITopic(t.name) && len(t.subs) == 0 {
+		delete(h.topics, t.name)
+	}
+}
+
 // PublishUI fans one ui request out to the app windows subscribed to the
-// workspace's ui topic and reports how many it reached. The event never enters
-// the catch-up ring, so a window that subscribes later never sees it.
+// workspace's ui topic and reports how many took it. A window whose queue
+// refused the event does not count, so the agent is told no_window rather than
+// delivered. The event never enters the catch-up ring, so a window that
+// subscribes later never sees it.
 func (h *EventHub) PublishUI(workspaceID string, payload []byte) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -63,6 +91,12 @@ func (h *EventHub) PublishUI(workspaceID string, payload []byte) int {
 		return 0
 	}
 	t.lastSeq++
-	h.fanOutLocked(t, Event{Seq: t.lastSeq, Type: EventUIRequest, Payload: payload})
-	return len(t.subs)
+	ev := Event{Seq: t.lastSeq, Type: EventUIRequest, Payload: payload}
+	delivered := 0
+	for _, s := range t.subs {
+		if s.offer(ev) == offerDelivered {
+			delivered++
+		}
+	}
+	return delivered
 }

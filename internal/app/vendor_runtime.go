@@ -197,7 +197,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 			"heavy_commands", tiers.HeavyCommands,
 		)
 	}
-	wireTeamServices(ctx, hp, vs, sessions, v, tokens, deps)
+	wireTeamServices(ctx, hp, vs, sessions, transcripts, v, tokens, deps)
 	hp.rt.vendors = &VendorService{
 		sessions: sessions, store: vs, adapter: adapter, adapters: adapters, vault: v, workspaces: hp.rt.workspaces.domain,
 		ids: deps.IDs, hostEnv: deps.VendorHostEnv, ops: newVendorOps(deps.vendorDeadlineClock(), hp.rt.goTask),
@@ -291,7 +291,7 @@ func wireTeamServices(
 	ctx context.Context,
 	hp *HostProcess,
 	vs *vendorstore.Store,
-	sessions *VendorSessions,
+	sessions *VendorSessions, transcripts *Transcripts,
 	v *vault.Service,
 	tokens *sessionTokens,
 	deps *HostDeps,
@@ -338,7 +338,7 @@ func wireTeamServices(
 	if hp.rt.memory != nil {
 		tools = append(tools, memoryTools(hp.rt.memory, vs, deps.Random)...)
 	}
-	if ui, uiErr := hp.newUIActionsService(&uiActionsDeps{records: vs, hub: hp.rt.hub, vault: v, clock: deps.Clock, ids: deps.IDs}); uiErr != nil {
+	if ui, uiErr := hp.newUIActionsService(&uiActionsDeps{records: vs, hub: hp.rt.hub, vault: v, transcripts: transcripts, clock: deps.Clock, ids: deps.IDs}); uiErr != nil {
 		slog.Error("the ui actions tools are unavailable", "err", uiErr.Error())
 	} else {
 		tools = append(tools, uiTools(ui.svc, func(ctx context.Context, id string) (vendorstore.TeamRole, error) {

@@ -47,7 +47,7 @@ func newUIHost(t *testing.T) *uiHost {
 	logs := &testutil.SyncBuffer{}
 	svc, err := uiactions.New(&uiactions.Options{
 		Clock: clk, IDs: ids.NewSequence("ui-req-"), Sessions: uiSessions{records: records}, Windows: uiWindows{hub: hp.rt.hub},
-		Auditor: uiAudit{logger: slog.New(slog.NewTextHandler(logs, nil))}, Redactor: uiRedactor{hp: hp}, Vault: uiVault{v: hp.vault},
+		Auditor: uiAudit{logger: slog.New(slog.NewTextHandler(logs, nil))}, Redactor: uiRedactor{t: hp.rt.transcripts}, Vault: uiVault{v: hp.vault},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestUIAE17SSHScreenRestrictions(t *testing.T) {
 
 	for name, draft := range map[string]uiactions.Draft{
 		"global scope":             {fScope: "Global"},
-		"scope in lower case":      {fScope: "workspace"},
+		"scope in lower case":      {fScope: string(sshconn.ScopeWorkspace)},
 		"save forever":             {fSaveMode: "FOREVER"},
 		"key path with agent":      {fAuth: "AGENT", fKeyPath: sampleKeyPath},
 		"key path with a password": {fAuth: "PASSWORD", fKeyPath: sampleKeyPath},

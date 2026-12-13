@@ -31,6 +31,10 @@ const (
 	RateWindow = time.Minute
 	// MuteDuration is how long a declined draft silences a screen for a session.
 	MuteDuration = 10 * time.Minute
+
+	// OpenedMemory is how long the item a session opened is remembered for a
+	// later prefill of that screen.
+	OpenedMemory = 10 * time.Minute
 	// RequestTTL is how long a request stays valid after it is published.
 	RequestTTL = 30 * time.Second
 	// MaxDraftBytes is the sum of the value sizes of one draft.

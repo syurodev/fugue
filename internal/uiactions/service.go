@@ -187,7 +187,9 @@ func (s *Service) run(ctx context.Context, a *attempt) (Result, error) {
 	if s.state.muted(now, a.sessionID, sc.ID) {
 		return Result{Status: StatusDeclined}, nil
 	}
-	if sc.NeedsVault && s.opts.Vault.Locked() {
+	// A locked vault refuses every prefill that carries fields, whatever the
+	// screen says: the known secrets cannot be checked against it then.
+	if (sc.NeedsVault || (a.kind == KindPrefill && len(a.draft) > 0)) && s.opts.Vault.Locked() {
 		return Result{}, &Error{Code: CodeVaultLocked}
 	}
 	saved, err := s.checkItem(ctx, a, sc)
@@ -209,11 +211,12 @@ func (s *Service) checkItem(ctx context.Context, a *attempt, sc *Screen) (Snapsh
 	if a.kind == KindPrefill {
 		itemID = s.state.lastOpened(now, a.sessionID, sc.ID)
 		a.itemID = itemID
+	} else {
+		// A failed open must not leave the previous item behind for a later
+		// prefill: the memory is set again only on success.
+		s.state.remember(now, a.sessionID, sc.ID, "")
 	}
 	if itemID == "" {
-		if a.kind == KindOpen {
-			s.state.remember(now, a.sessionID, sc.ID, "")
-		}
 		return Snapshot{}, nil
 	}
 	if len(itemID) > MaxItemIDBytes {

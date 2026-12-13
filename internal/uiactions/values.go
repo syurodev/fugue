@@ -49,14 +49,21 @@ func asString(f *Field, raw any) (string, bool) {
 	return "", false
 }
 
-// normalize turns the agent's value into clean NFC text, or refuses it. The error
+// normalize turns the agent's value into clean NFC text, or refuses it, and
+// returns the raw text next to it so the caller can check both forms. A host
+// must be ASCII as sent: NFC would fold characters such as U+212A (Kelvin
+// sign) into ASCII letters and so change the host the agent named. The error
 // names the field and never the value.
-func normalize(f *Field, raw any) (string, error) {
+func normalize(f *Field, raw any) (nfc, orig string, err error) {
 	v, ok := asString(f, raw)
-	if !ok || !cleanText(v) {
-		return "", invalidValue(f.Name)
+	if !ok || !cleanText(v) || (f.Type == TypeText && f.Host && !asciiOnly(v)) {
+		return "", "", invalidValue(f.Name)
 	}
-	return norm.NFC.String(v), nil
+	composed := norm.NFC.String(v)
+	if !cleanText(composed) {
+		return "", "", invalidValue(f.Name)
+	}
+	return composed, v, nil
 }
 
 // checkValue applies the field's type rule, byte cap and module validator.

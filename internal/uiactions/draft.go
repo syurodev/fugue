@@ -79,11 +79,14 @@ func checkDraftSize(draft Draft) error {
 func draftFields(sc *Screen, names []string) (map[string]*Field, error) {
 	fields := make(map[string]*Field, len(names))
 	for _, name := range names {
+		// The name is checked again here, before the lookup: a screen that
+		// reached the registry without Register must not open a path for a
+		// secret (UIA-05).
+		if IsSecretName(name) {
+			return nil, &Error{Code: CodeSecretField}
+		}
 		f := findField(sc, name)
 		if f == nil {
-			if IsSecretName(name) {
-				return nil, &Error{Code: CodeSecretField}
-			}
 			return nil, &Error{Code: CodeUnknownField}
 		}
 		fields[name] = f
@@ -96,13 +99,14 @@ func draftFields(sc *Screen, names []string) (map[string]*Field, error) {
 func InvalidField(name string) error { return invalidValue(name) }
 
 func (s *Service) checkField(ctx context.Context, workspaceID string, f *Field, raw any) (string, error) {
-	v, err := normalize(f, raw)
+	v, orig, err := normalize(f, raw)
 	if err != nil {
 		return "", err
 	}
 	// A value that is a known secret never reaches the desktop; the match is
-	// reported by field and never repeats the value (UIA-21).
-	if s.opts.Redactor.Redact(v) != v {
+	// reported by field and never repeats the value (UIA-21). Both the text as
+	// sent and its NFC form are checked, so normalisation cannot hide a secret.
+	if s.opts.Redactor.Redact(v) != v || s.opts.Redactor.Redact(orig) != orig {
 		return "", &Error{Code: CodeSecretField, Field: f.Name}
 	}
 	if err := checkValue(ctx, f, workspaceID, v); err != nil {

@@ -117,7 +117,7 @@ func (s *state) remember(now time.Time, sessionID, screen, itemID string) {
 	s.opened[key] = openedItem{itemID: itemID, at: now}
 	if len(s.opened) > sweepAbove {
 		for k, v := range s.opened {
-			if now.Sub(v.at) >= MuteDuration {
+			if now.Sub(v.at) >= OpenedMemory {
 				delete(s.opened, k)
 			}
 		}
@@ -128,7 +128,7 @@ func (s *state) lastOpened(now time.Time, sessionID, screen string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.opened[pairKey{sessionID, screen}]
-	if !ok || now.Sub(v.at) >= MuteDuration {
+	if !ok || now.Sub(v.at) >= OpenedMemory {
 		return ""
 	}
 	return v.itemID

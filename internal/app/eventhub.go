@@ -214,7 +214,8 @@ func (h *EventHub) Publish(name string, ev Event) (Event, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	t, ok := h.topics[name]
-	if !ok {
+	if !ok || isUITopic(name) {
+		// A ui topic has its own fan-out (PublishUI) and no ring.
 		return Event{}, errcode.Wrap(errcode.Internal, "publish to the event topic "+name, ErrEventTopicInvalid)
 	}
 	if t.kind == topicEphemeral {
@@ -277,6 +278,9 @@ func (h *EventHub) fanOutLocked(t *eventTopic, ev Event) {
 // a cursor below the ring's oldest gets a fresh snapshot and no catch-up can
 // silently miss an event or a key's latest state.
 func (h *EventHub) appendRingLocked(t *eventTopic, ev Event) {
+	if t.ringCap == 0 {
+		return
+	}
 	if n := len(t.ring); n > 0 && ev.LatestForKey && t.ring[n-1].LatestForKey && t.ring[n-1].Key == ev.Key {
 		t.ring[n-1] = ev
 		h.coalesce++
@@ -389,7 +393,7 @@ func (h *EventHub) registerSubscriber(p SubscribeParams) (*Subscription, *eventT
 	if h.ended {
 		return nil, nil, 0, nil, 0, ErrHostStopping
 	}
-	t, ok := h.topicLocked(p.Topic)
+	t, ok := h.topicLocked(p.Topic, p.Principal)
 	if !ok || !h.authorize(p.Principal, p.Topic) {
 		return nil, nil, 0, nil, 0, ErrSubscriptionDenied
 	}

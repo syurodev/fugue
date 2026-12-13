@@ -21,8 +21,8 @@ type UIActionsService struct {
 }
 
 // CheckPrincipal refuses a caller that is not the app. The transport calls it
-// before it reads a request body, so a refused caller learns nothing about how
-// its request parsed (UIA-E04).
+// before the body is used, so a refused caller learns nothing about how its
+// request parsed (UIA-E04).
 func (s *UIActionsService) CheckPrincipal(principal string) error {
 	if !IsAppPrincipal(principal) {
 		return errcode.New(errcode.PermissionDenied, "only the app client may mute an agent's screen requests")
@@ -91,20 +91,30 @@ type uiVault struct{ v *vault.Service }
 
 func (u uiVault) Locked() bool { return u.v.Snapshot().State != vault.StateUnlocked }
 
-// uiRedactor masks with the transcript redactor, looked up at call time: the
-// transcripts are published on the runtime after the tools are built, and no
-// request can arrive before then.
-type uiRedactor struct{ hp *HostProcess }
+// uiRedactor masks with the transcript redactor. Without one the port fails
+// closed: every non-empty text is reported as changed, so no value is accepted
+// that could not be checked against the known secrets (UIA-21).
+type uiRedactor struct{ t *Transcripts }
 
-func (r uiRedactor) Redact(s string) string { return r.hp.rt.transcripts.RedactString(s) }
+func (r uiRedactor) Redact(s string) string {
+	if s == "" {
+		return s
+	}
+	if r.t == nil {
+		return "[unchecked]"
+	}
+	return r.t.RedactString(s)
+}
 
 // uiActionsDeps are what the service composes over.
 type uiActionsDeps struct {
 	records sessionRecords
 	hub     *EventHub
 	vault   *vault.Service
-	clock   clock.Clock
-	ids     ids.Generator
+	// transcripts is the redactor of known secrets; nil fails closed.
+	transcripts *Transcripts
+	clock       clock.Clock
+	ids         ids.Generator
 }
 
 // newUIActionsService builds the service, publishes it on the runtime and
@@ -113,7 +123,7 @@ type uiActionsDeps struct {
 func (hp *HostProcess) newUIActionsService(d *uiActionsDeps) (*UIActionsService, error) {
 	svc, err := uiactions.New(&uiactions.Options{
 		Clock: d.clock, IDs: d.ids, Sessions: uiSessions{records: d.records}, Windows: uiWindows{hub: d.hub},
-		Auditor: uiAudit{logger: slog.Default()}, Redactor: uiRedactor{hp: hp}, Vault: uiVault{v: d.vault},
+		Auditor: uiAudit{logger: slog.Default()}, Redactor: uiRedactor{t: d.transcripts}, Vault: uiVault{v: d.vault},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create the ui actions service: %w", err)

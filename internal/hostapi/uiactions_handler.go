@@ -30,7 +30,8 @@ type uiactionsServiceProvider interface {
 }
 
 // MuteUISession creates the mute. The principal is checked before the request
-// body is read: a refused caller learns nothing about how its request parsed.
+// body is used (the connect layer decodes it, capped at 4 KiB): a refused
+// caller learns nothing about how its request parsed.
 func (h *uiactionsHandler) MuteUISession(ctx context.Context, req *connect.Request[uiactionsv1.MuteUISessionRequest]) (*connect.Response[uiactionsv1.MuteUISessionResponse], error) {
 	principal, authErr := localSessionPrincipal(ctx, h.backend, "ui actions")
 	if authErr != nil {
