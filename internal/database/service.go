@@ -87,6 +87,10 @@ type Options struct {
 	Drivers map[Engine]Driver
 	// Random feeds the export grant tokens; nil uses the operating system's.
 	Random ids.Random
+	// MaskSecrets hides the values the host knows are secret (vault entries,
+	// credentials) in text that goes to an agent. The scanner of token shapes
+	// always runs as well; nil leaves only that.
+	MaskSecrets func(string) string
 }
 
 // Service is the single write path for database connections and the owner of
@@ -112,6 +116,11 @@ type Service struct {
 	sessions *sessionManager
 	// retain is the service-wide budget of cut cells kept for FetchCell.
 	retain *byteBudget
+	// agentSlots bounds the agent statements running at once; agentCfg holds the
+	// limits tests lower; agentMask hides the values of the host's known secrets.
+	agentSlots chan struct{}
+	agentCfg   agentLimits
+	agentMask  func(string) string
 	// stopped is closed when Close starts, to end the retention task.
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -145,7 +154,7 @@ func New(opts *Options) (*Service, error) {
 		db: opts.DB, vault: opts.Vault, secrets: opts.Secrets, tunnels: opts.Tunnels, clk: opts.Clock, ids: opts.IDs,
 		home: opts.Home, log: opts.Logger, goTask: opts.Go, net: opts.Net, drivers: opts.Drivers,
 		memory: make(map[memKey][]byte), provided: make(map[memKey]timedSecret), pending: make(map[string]pendingSecret),
-		tests: make(map[uint64]context.CancelFunc), sessions: newSessionManager(), retain: &byteBudget{limit: MaxServiceRetainedBytes}, stopped: make(chan struct{}), onDDL: opts.OnDDLFinished,
+		tests: make(map[uint64]context.CancelFunc), sessions: newSessionManager(), retain: &byteBudget{limit: MaxServiceRetainedBytes}, agentSlots: make(chan struct{}, AgentMaxConcurrent), agentMask: opts.MaskSecrets, stopped: make(chan struct{}), onDDL: opts.OnDDLFinished,
 	}
 	if s.clk == nil {
 		s.clk = clock.Real{}

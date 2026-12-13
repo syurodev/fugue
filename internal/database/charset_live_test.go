@@ -31,7 +31,7 @@ func newLiveProd(t *testing.T, srv liveServer) *live {
 	f := liveFixture(t)
 	c := srv.conn()
 	c.EnvLabel, c.WarnBeforeProdWrites = labelProd, true
-	return &live{t: t, f: f, srv: srv, conn: f.saveWithPasswordValue(&c, itPhrase)}
+	return &live{t: t, f: f, srv: srv, conn: f.saveLive(&c)}
 }
 
 // try runs sql and returns the results; a refused run returns its error.

@@ -30,6 +30,8 @@ export interface GeneralTabProps {
 const SAVE_MODES: readonly DbSaveModeVM[] = ["forever", "until_restart", "never"];
 const AUTH_LABEL: Readonly<Record<DbAuthVM, string>> = { user_password: "User & Password", none: "No auth" };
 const CUSTOM = "__custom__";
+/** Agents read through this connection's user (database.mdx §4, §9); the limits Fugue adds are a second wall, not the first. */
+const AGENT_ROLE_HINT = "Agents read through this user. Give it a read-only database role.";
 const PASSWORD_HELPER: Readonly<Record<DbSaveModeVM, string>> = {
   forever: "Kept encrypted in the vault.",
   until_restart: "Kept in memory until the host restarts or the vault locks.",
@@ -252,6 +254,7 @@ export function GeneralTab({ draft, patch, onUrlParsed, errors, showErrors, disa
                 value={draft.user}
                 onValueChange={(user) => patch({ user })}
                 error={err("user")}
+                helper={AGENT_ROLE_HINT}
                 disabled={disabled}
                 placeholder="app_readonly"
               />

@@ -138,6 +138,9 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `database.invalid_filter` | A table filter must be one condition; a second statement is refused. |
 | `database.export_too_large` | The export reached the 4 GiB file limit and was removed. |
 | `database.export_grant_invalid` | The export grant token is missing, unknown, already used, expired, or belongs to another session or connection. |
+| `database.agent_refused` | An agent database tool refused the call before it reached the server: the statement is not one the tool allows, the connection is not visible or its label forbids writes, or the session's SQL rules cannot be trusted. |
+| `database.agent_rate_limited` | An agent session made more than 30 `fugue_db_*` calls in a minute. |
+| `database.agent_denied` | The user denied the write the agent asked for, or the approval could not be used for it. |
 | `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |
 | `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
 | `lang.timeout` | The language server did not answer within 5 seconds. |

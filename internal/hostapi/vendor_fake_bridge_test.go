@@ -258,10 +258,21 @@ func fakeWriteBridgeRun(run fakeVendorBridgeOutcome) {
 	fakeWrite(fakeVendorBridgeRunFile, raw)
 }
 
+// fakeVendorBridgeRequestsFile, when it exists in the fake's working directory,
+// replaces the default conversation with the JSON list of requests it holds, so
+// a test can drive other tools through the real bridge.
+const fakeVendorBridgeRequestsFile = ".fugue-bridge-requests.json"
+
 // fakeVendorBridgeRequests is the MCP conversation the fake holds with the
 // bridge: lifecycle, a tool call of the registered test tool, the approve
 // relay, and ping.
 func fakeVendorBridgeRequests() []string {
+	if raw, err := os.ReadFile(fakeVendorBridgeRequestsFile); err == nil {
+		var custom []string
+		if json.Unmarshal(raw, &custom) == nil && len(custom) > 0 {
+			return custom
+		}
+	}
 	return []string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fake-vendor","version":"1"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,

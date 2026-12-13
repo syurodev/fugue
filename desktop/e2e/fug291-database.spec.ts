@@ -226,6 +226,8 @@ for (const theme of ["light", "dark"] as const) {
 
       await form(page).getByLabel("Name", { exact: true }).fill("Orders (staging)");
       await form(page).getByLabel("Comment").fill("Read-only role for the order reports.");
+      // FUG-296: the form recommends a read-only database role, since agents read through the connection's user.
+      await expect(form(page).getByText("Give it a read-only database role.")).toBeVisible();
       // The label has no default, and Save is off until one is chosen.
       await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
       await expect(page.locator('[data-part="db-label-hint"]')).toBeVisible();

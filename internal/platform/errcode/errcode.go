@@ -146,6 +146,9 @@ const (
 	DatabaseInvalidFilter       Code = "database.invalid_filter"
 	DatabaseExportTooLarge      Code = "database.export_too_large"
 	DatabaseExportGrantInvalid  Code = "database.export_grant_invalid"
+	DatabaseAgentRefused        Code = "database.agent_refused"
+	DatabaseAgentRateLimited    Code = "database.agent_rate_limited"
+	DatabaseAgentDenied         Code = "database.agent_denied"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -254,6 +257,9 @@ func databaseRegistry() []Entry {
 		{DatabaseInvalidFilter, true, "a table filter must be one condition; a second statement is refused"},
 		{DatabaseExportTooLarge, true, "the export reached the 4 GiB file limit and was removed"},
 		{DatabaseExportGrantInvalid, true, "the export grant token is missing, unknown, already used, expired, or belongs to another session or connection"},
+		{DatabaseAgentRefused, true, "an agent database tool refused the call before it reached the server: the statement is not one the tool allows, the connection is not visible or its label forbids writes, or the session's SQL rules cannot be trusted"},
+		{DatabaseAgentRateLimited, true, "an agent session made more than 30 fugue_db_* calls in a minute"},
+		{DatabaseAgentDenied, true, "the user denied the write the agent asked for, or the approval could not be used for it"},
 	}
 }
 

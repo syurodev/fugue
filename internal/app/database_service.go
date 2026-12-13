@@ -61,7 +61,7 @@ type DatabaseService struct {
 }
 
 func newDatabaseService(store *storage.Store, v *vault.Service, secrets *SecretService, ssh *SSHConfigService, deps *HostDeps,
-	goTask func(name string, fn func(context.Context) error) *supervise.Task,
+	goTask func(name string, fn func(context.Context) error) *supervise.Task, mask func(string) string,
 ) (*DatabaseService, error) {
 	home, homeErr := os.UserHomeDir()
 	if homeErr != nil {
@@ -69,7 +69,7 @@ func newDatabaseService(store *storage.Store, v *vault.Service, secrets *SecretS
 	}
 	svc, err := database.New(&database.Options{
 		DB: store.DB(), Vault: v, Secrets: databaseSecretPort{svc: secrets}, Tunnels: databaseTunnels{ssh: ssh},
-		Clock: deps.Clock, IDs: deps.IDs, Home: home, Go: goTask,
+		Clock: deps.Clock, IDs: deps.IDs, Home: home, Go: goTask, MaskSecrets: mask,
 	})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "create "+databaseServiceDisplayName, err)
