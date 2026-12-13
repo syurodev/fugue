@@ -99,7 +99,8 @@ func (m *manager) remove(h *hub) {
 				live = append(live, d)
 			}
 		}
-		m.dying = append(live, h)
+		live = append(live, h)
+		m.dying = live
 	}
 }
 
