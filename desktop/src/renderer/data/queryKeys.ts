@@ -35,6 +35,8 @@ export const queryKeys = {
   databaseSchemaTab: (id: string, database: string) => ["database", "schema-tab", id, database] as const,
   /** Every Schemas tab list of one connection. */
   databaseSchemaTabOf: (id: string) => ["database", "schema-tab", id] as const,
+  /** The structure of one table (FUG-292): its description and its DDL. A database write or a refresh marks both stale. */
+  databaseTable: (id: string, schema: string, table: string, part: "description" | "ddl") => ["database", "table", id, schema, table, part] as const,
   databaseConnectionsAll: ["database", "list"] as const,
   vaultStatus: ["vault", "status"] as const,
   secrets: ["secrets", "list"] as const,

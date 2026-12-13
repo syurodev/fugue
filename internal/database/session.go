@@ -42,6 +42,8 @@ type sessionManager struct {
 	mu      sync.Mutex
 	byID    map[string]*session
 	perConn map[string]int
+	// counting is the row counts running on each connection's own connections.
+	counting map[string]int
 	// stopping refuses new sessions; closed refuses new tasks.
 	stopping, closed bool
 	// tasks counts the supervised tasks it started, which Close waits for.
@@ -49,7 +51,7 @@ type sessionManager struct {
 }
 
 func newSessionManager() *sessionManager {
-	return &sessionManager{byID: make(map[string]*session), perConn: make(map[string]int)}
+	return &sessionManager{byID: make(map[string]*session), perConn: make(map[string]int), counting: make(map[string]int)}
 }
 
 // reserve counts a session that is being opened against its connection's limit.
@@ -64,6 +66,28 @@ func (m *sessionManager) reserve(connID string) error {
 	}
 	m.perConn[connID]++
 	return nil
+}
+
+// reserveCount takes one of a connection's MaxCountsPerConnection count slots, or
+// refuses at once: a count holds a database connection for as long as it runs, and
+// the pool keeps headroom for the connections that cancel a statement (a KILL).
+func (m *sessionManager) reserveCount(connID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.counting[connID] >= MaxCountsPerConnection {
+		return errcode.New(errcode.DatabaseSessionBusy, "the connection is already counting rows in its limit of tabs")
+	}
+	m.counting[connID]++
+	return nil
+}
+
+func (m *sessionManager) releaseCount(connID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.counting[connID]--
+	if m.counting[connID] <= 0 {
+		delete(m.counting, connID)
+	}
 }
 
 func (m *sessionManager) unreserve(connID string) {
@@ -128,8 +152,10 @@ type session struct {
 	runDone chan struct{}
 	lastUse time.Time
 	cur     *cursor
-	cells   cellStore // has its own lock
-	tx      TxState
+	// count is the row count running on a connection of its own, if any.
+	count *countRun
+	cells cellStore // has its own lock
+	tx    TxState
 }
 
 // begin takes the session's run slot: one statement, fetch or export at a time.
@@ -153,6 +179,32 @@ func (sess *session) end(now time.Time) {
 	defer sess.mu.Unlock()
 	sess.tx, sess.lastUse, sess.running, sess.cancel = state, now, false, nil
 	close(sess.runDone)
+}
+
+// countRun is a row count the session started on a connection of its own.
+type countRun struct {
+	cancel context.CancelFunc
+	conn   Conn
+}
+
+// beginCount registers a count; one runs at a time per session.
+func (sess *session) beginCount(cancel context.CancelFunc, conn Conn) error {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	switch {
+	case sess.closing:
+		return errcode.New(errcode.DatabaseSessionNotFound, "the session is closed")
+	case sess.count != nil:
+		return errcode.New(errcode.DatabaseSessionBusy, "the session is already counting rows")
+	}
+	sess.count = &countRun{cancel: cancel, conn: conn}
+	return nil
+}
+
+func (sess *session) endCount() {
+	sess.mu.Lock()
+	sess.count = nil
+	sess.mu.Unlock()
 }
 
 // OpenSession opens a session on a connection: one dedicated database connection
@@ -267,6 +319,12 @@ func (s *Service) finishClose(ctx context.Context, sess *session, running bool, 
 	if running {
 		sess.conn.Cancel(ctx, cancel)
 		s.awaitRun(runDone, cancel)
+	}
+	sess.mu.Lock()
+	count := sess.count
+	sess.mu.Unlock()
+	if count != nil {
+		count.conn.Cancel(ctx, count.cancel)
 	}
 	s.closeCursor(ctx, sess)
 	sess.cells.clear()

@@ -143,6 +143,10 @@ export type DbFailureKind =
   | "canceled"
   | "timeout"
   | "busy"
+  | "invalid_filter"
+  | "session_gone"
+  | "cursor_expired"
+  | "too_large"
   | "failed";
 
 /** A failed Database call. It carries a kind and the host's public code, never the host's free text. */
@@ -170,6 +174,11 @@ const PUBLIC_CODES: Readonly<Record<string, DbFailureKind>> = {
   "database.timeout": "timeout",
   "database.tunnel_failed": "tunnel_failed",
   "database.unreachable": "unreachable",
+  "database.invalid_filter": "invalid_filter",
+  "database.session_not_found": "session_gone",
+  "database.cursor_expired": "cursor_expired",
+  "database.session_busy": "busy",
+  "database.sql_too_large": "too_large",
   "host.unavailable": "unavailable",
 };
 
@@ -234,6 +243,14 @@ export function dbFailureText(failure: DbFailure, urlSchemes: readonly string[] 
       return "The host did not answer in time.";
     case "busy":
       return "Another request is still running.";
+    case "invalid_filter":
+      return "The filter must be one condition. A second statement is not allowed.";
+    case "session_gone":
+      return "This table's connection to the server was closed. Reload the table.";
+    case "cursor_expired":
+      return "These rows are no longer held by the server. Reload the table.";
+    case "too_large":
+      return "That is too large to send.";
     case "failed":
       return "The request failed.";
   }

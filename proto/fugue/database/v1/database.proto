@@ -491,6 +491,12 @@ service DatabaseService {
   rpc RunQuery(RunQueryRequest) returns (RunQueryResponse);
   rpc FetchPage(FetchPageRequest) returns (FetchPageResponse);
   rpc FetchCell(FetchCellRequest) returns (FetchCellResponse);
+  // BrowseTable reads a table with a filter and a sort; the result continues
+  // with FetchPage like a RunQuery result.
+  rpc BrowseTable(BrowseTableRequest) returns (BrowseTableResponse);
+  // CountRows counts a table's rows exactly; it may take long, and canceling the
+  // call stops it.
+  rpc CountRows(CountRowsRequest) returns (CountRowsResponse);
   // CancelQuery stops the statement the session runs now.
   rpc CancelQuery(CancelQueryRequest) returns (CancelQueryResponse);
   rpc TransactionState(TransactionStateRequest) returns (TransactionStateResponse);

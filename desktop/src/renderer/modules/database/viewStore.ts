@@ -4,7 +4,13 @@
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-export type DatabaseSelection = { readonly kind: "connection"; readonly id: string } | { readonly kind: "new"; readonly nonce: number };
+import { closeConnectionTabs, closeTab, noTabs, openTab, type TableTab, type TabsState } from "./workbench/tabs";
+
+/** `tables`: the slot shows the table workbench and its open tabs. */
+export type DatabaseSelection =
+  | { readonly kind: "connection"; readonly id: string }
+  | { readonly kind: "new"; readonly nonce: number }
+  | { readonly kind: "tables" };
 
 export interface DatabaseViewState {
   /** The workspace whose connections the tree lists next to the global ones; set by the slot, "" until then. */
@@ -12,6 +18,8 @@ export interface DatabaseViewState {
   readonly selection: DatabaseSelection | null;
   /** The keys of the open tree nodes. */
   readonly expanded: ReadonlySet<string>;
+  /** The open table tabs of the workbench (FUG-292). */
+  readonly workbench: TabsState;
   setWorkspace(workspaceId: string): void;
   select(selection: DatabaseSelection | null): void;
   newConnection(): void;
@@ -20,16 +28,22 @@ export interface DatabaseViewState {
   close(key: string): void;
   /** Closes every node of one connection (after a refresh or a delete). */
   closeConnection(id: string): void;
+  /** Opens a table in the workbench: its tab, or the existing one. */
+  openTable(tab: Omit<TableTab, "id">): void;
+  closeTab(id: string): void;
+  activateTab(id: string): void;
 }
 
 export type DatabaseViewStore = StoreApi<DatabaseViewState>;
 
 export function createDatabaseViewStore(): DatabaseViewStore {
   let nonce = 0;
+  let jumps = 0;
   return createStore<DatabaseViewState>()((set) => ({
     workspaceId: "",
     selection: null,
     expanded: new Set<string>(),
+    workbench: noTabs,
     setWorkspace: (workspaceId) => set((s) => (s.workspaceId === workspaceId ? s : { workspaceId })),
     select: (selection) => set({ selection }),
     newConnection: () => set({ selection: { kind: "new", nonce: ++nonce } }),
@@ -47,7 +61,19 @@ export function createDatabaseViewStore(): DatabaseViewStore {
         expanded.delete(key);
         return { expanded };
       }),
-    closeConnection: (id) => set((s) => ({ expanded: new Set([...s.expanded].filter((k) => !k.includes(`:${id}:`) && !k.endsWith(`:${id}`))) })),
+    closeConnection: (id) =>
+      set((s) => ({
+        expanded: new Set([...s.expanded].filter((k) => !k.includes(`:${id}:`) && !k.endsWith(`:${id}`))),
+        workbench: closeConnectionTabs(s.workbench, id),
+      })),
+    openTable: (tab) => set((s) => ({ selection: { kind: "tables" }, workbench: openTab(s.workbench, tab, ++jumps) })),
+    closeTab: (id) =>
+      set((s) => {
+        const workbench = closeTab(s.workbench, id);
+        return { workbench, selection: workbench.tabs.length === 0 && s.selection?.kind === "tables" ? null : s.selection };
+      }),
+    activateTab: (id) =>
+      set((s) => (s.workbench.tabs.some((t) => t.id === id) ? { workbench: { ...s.workbench, activeId: id }, selection: { kind: "tables" } } : s)),
   }));
 }
 

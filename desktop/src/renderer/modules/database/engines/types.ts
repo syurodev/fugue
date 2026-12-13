@@ -24,6 +24,28 @@ export interface DbEngineDraftView {
   readonly auth: DbAuthVM;
 }
 
+/**
+ * What the table workbench needs to know about an engine's SQL (FUG-292). The text it builds with these (a copied INSERT) is for the clipboard
+ * and for the user to run themselves; nothing here is sent to a host as SQL, because the host quotes every name it runs.
+ */
+export interface DbSqlDialect {
+  quoteIdentifier(name: string): string;
+  /** `noBackslashEscapes`: the session runs with NO_BACKSLASH_ESCAPES, so a backslash is an ordinary character (MySQL; the others ignore it). */
+  stringLiteral(text: string, noBackslashEscapes?: boolean): string;
+  boolLiteral(value: boolean): string;
+  /** `hex` is the hex digits of the bytes, upper or lower case. */
+  binaryLiteral(hex: string): string;
+}
+
+/** What the Data tab says about an engine: the filter's hint and how the row estimate is described. */
+export interface DbWorkbenchSpec {
+  readonly sql: DbSqlDialect;
+  /** The placeholder of the WHERE bar: one condition, written in this engine's own SQL. */
+  readonly filterPlaceholder: string;
+  /** What the row estimate is, for its tooltip: where the server takes it from and how far it can be off. */
+  readonly rowEstimateNote: string;
+}
+
 export interface DbEngineSpec {
   /** The key of the registry and of the draft. */
   readonly id: string;
@@ -58,6 +80,8 @@ export interface DbEngineSpec {
   readonly schemasHint: string;
   /** Whether the Advanced tab holds sensitive column patterns. */
   readonly sensitiveColumns: boolean;
+  /** The table workbench's SQL dialect and wording. */
+  readonly workbench: DbWorkbenchSpec;
   /** Extra rules of this engine, as errors by field; the common rules (name, host, port, label) are checked first. */
   readonly validate?: (draft: DbEngineDraftView) => Partial<Record<"user" | "database", string>>;
 }

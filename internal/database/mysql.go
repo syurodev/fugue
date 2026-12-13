@@ -14,7 +14,9 @@ import (
 )
 
 const (
-	myMaxOpen       = MaxSessionsPerConnection + 4
+	// myMaxOpen is every session, every count that may run beside them, and four connections that only cancel a statement (a KILL), so a
+	// canceling connection is never refused because sessions and counts hold the pool.
+	myMaxOpen       = MaxSessionsPerConnection + MaxCountsPerConnection + 4
 	myMaxIdle       = 2
 	myMaxIdleTime   = 5 * time.Minute
 	myConnectBudget = 15 * time.Second

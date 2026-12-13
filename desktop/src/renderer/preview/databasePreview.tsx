@@ -50,6 +50,7 @@ import { connectionColorHex } from "../modules/database/model/databaseLabels";
 import { HostConnectionManager } from "../rpc/hostConnection";
 import { createUiFeed, type PreviewAgentRequest } from "./agentUiFeed";
 import { type ExportPreviewRecord, exportFakeHandlers, fakeDatabaseExportBridge } from "./databaseExportFake";
+import { queryServiceHandlers } from "./databaseQueryPreview";
 
 const NOW = Date.UTC(2026, 12 - 1, 13, 9, 30);
 
@@ -85,6 +86,24 @@ export interface DatabasePreviewRecord {
 
 function hostError(code: Code, publicCode: string): ConnectError {
   return new ConnectError("preview host refusal", code, undefined, [{ desc: ErrorDetailSchema, value: { code: publicCode } }]);
+}
+
+/** The export's and the table workbench's fakes share one session pair: both record it, and the workbench's ids are the ones handed out. */
+function databaseHandlers(record: DatabasePreviewRecord) {
+  const exports = exportFakeHandlers(record.exports);
+  const query = queryServiceHandlers();
+  return {
+    ...query,
+    ...exports,
+    openSession: (...args: Parameters<typeof query.openSession>) => {
+      exports.openSession(args[0], args[1]);
+      return query.openSession(...args);
+    },
+    closeSession: (...args: Parameters<typeof query.closeSession>) => {
+      exports.closeSession(args[0], args[1]);
+      return query.closeSession(...args);
+    },
+  };
 }
 
 function themeParam(): ThemeMode {
@@ -208,7 +227,7 @@ export function DatabasePreview() {
         },
       });
       service(DatabaseService, {
-        ...exportFakeHandlers(record.exports),
+        ...databaseHandlers(record),
         listConnections: (req) =>
           create(ListConnectionsResponseSchema, {
             connections: connections.filter((c) => c.scopeKind === DbScopeKind.GLOBAL || c.workspaceId === req.workspaceId),

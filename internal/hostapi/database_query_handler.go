@@ -76,6 +76,38 @@ func (h *databaseHandler) FetchCell(ctx context.Context, req *connect.Request[da
 	})
 }
 
+func (h *databaseHandler) BrowseTable(ctx context.Context, req *connect.Request[databasev1.BrowseTableRequest]) (*connect.Response[databasev1.BrowseTableResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBBrowseOutput, error) {
+		m := req.Msg
+		in := &app.DBBrowseInput{
+			SessionID: m.GetSessionId(), WorkspaceID: m.GetWorkspaceId(), Schema: m.GetSchema(), Table: m.GetTable(),
+			Filter: m.GetFilter(), SortColumn: -1, SortDesc: m.GetSortDesc(), PageRows: pageRows(m.GetPageRows()),
+			Acknowledged: m.GetAcknowledgedWarning(), FK: fkJump(m.GetFkJump()),
+		}
+		if m.SortColumnIndex != nil {
+			in.SortColumn = pageRows(m.GetSortColumnIndex())
+		}
+		return svc.BrowseTable(ctx, principal, in)
+	}, func(o app.DBBrowseOutput) *databasev1.BrowseTableResponse {
+		return &databasev1.BrowseTableResponse{QueryId: o.QueryID, Result: protoDBResult(&o.Result), AppliedFilter: o.AppliedFilter, NoBackslashEscapes: o.NoBackslashEscapes}
+	})
+}
+
+func (h *databaseHandler) CountRows(ctx context.Context, req *connect.Request[databasev1.CountRowsRequest]) (*connect.Response[databasev1.CountRowsResponse], error) {
+	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBCountOutput, error) {
+		m := req.Msg
+		return svc.CountRows(ctx, principal, &app.DBCountInput{
+			SessionID: m.GetSessionId(), WorkspaceID: m.GetWorkspaceId(), Schema: m.GetSchema(), Table: m.GetTable(), Filter: m.GetFilter(),
+		})
+	}, func(o app.DBCountOutput) *databasev1.CountRowsResponse {
+		out := &databasev1.CountRowsResponse{Rows: o.Rows}
+		if o.Err != nil {
+			out.Error = protoStatementError(o.Err)
+		}
+		return out
+	})
+}
+
 func (h *databaseHandler) CancelQuery(ctx context.Context, req *connect.Request[databasev1.CancelQueryRequest]) (*connect.Response[databasev1.CancelQueryResponse], error) {
 	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (bool, error) {
 		return svc.CancelQuery(ctx, principal, req.Msg.GetSessionId(), req.Msg.GetWorkspaceId())

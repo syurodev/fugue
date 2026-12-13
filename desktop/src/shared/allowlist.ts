@@ -116,7 +116,8 @@ export const DATABASE_REQUEST_MAX_BYTES = 256 * 1024;
 
 /**
  * internal/hostapi/database_handler.go: databaseRequestMaxBytes, the read cap of the whole DatabaseService: 1 MiB of SQL plus
- * framing. The export's request (FUG-306) takes this cap. Keep the two equal.
+ * framing. The export (FUG-306) and the table workbench's requests (a filter is at most 64 KiB, a foreign key's values are cut cells)
+ * take this cap. Keep the two equal.
  */
 export const DATABASE_QUERY_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
 
@@ -273,8 +274,7 @@ export const ALLOWED_RULES: readonly Rule[] = [
   // Agent drives the app (FUG-303): the one call is the mute after the user declines a draft. It opens, fills and saves nothing.
   rule(UiActionsService.method.muteUISession, "unary", UIACTIONS_REQUEST_MAX_BYTES),
   // Database connections and their catalog (FUG-291): the connection and catalog RPCs of DatabaseService, app-only on the host.
-  // TestConnection is the one server-streaming call. The query, session, history and export RPCs are not listed: they belong
-  // to the query editor (FUG-292) and stay refused until it adds them.
+  // TestConnection is the one server-streaming call.
   rule(DatabaseService.method.listConnections, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.saveConnection, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.deleteConnection, "unary", DATABASE_REQUEST_MAX_BYTES),
@@ -291,6 +291,15 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(DatabaseService.method.openSession, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.closeSession, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.exportResult, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  // The table workbench and its result grid (FUG-292): structure, a session per table tab, the browse of a table, its exact
+  // count and the paging of a result. RunQuery, the transaction and history RPCs stay shut: no screen calls them yet.
+  rule(DatabaseService.method.describeTable, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.tableDdl, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.browseTable, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.countRows, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.fetchPage, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.fetchCell, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.cancelQuery, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));

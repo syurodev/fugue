@@ -5,7 +5,18 @@
 // PostgreSQL reads the catalog of the connection's own database only, so its connection has one database child. MySQL
 // has no schema level of its own: its schemas are its databases, so the connection holds them directly.
 
-import type { DbConnectionVM, DbFailure, DbObjectKindVM, DbObjectListVM, DbObjectVM, DbSchemaListVM, DbSchemaVM, DbScopeVM, DbWarningVM } from "../../../data";
+import type {
+  DbConnectionVM,
+  DbFailure,
+  DbIdentVM,
+  DbObjectKindVM,
+  DbObjectListVM,
+  DbObjectVM,
+  DbSchemaListVM,
+  DbSchemaVM,
+  DbScopeVM,
+  DbWarningVM,
+} from "../../../data";
 import { ENGINES } from "../engines/registry";
 import type { DbEngineRegistry } from "../engines/types";
 
@@ -92,9 +103,9 @@ export type DbTreeRow =
       readonly key: string;
       readonly depth: number;
       readonly object: DbObjectVM;
-      /** Where the object lives, for what acts on it (the table export). */
       readonly conn: DbConnectionVM;
-      readonly schema: string;
+      /** Where the object lives, for what acts on it (the workbench, the table export). */
+      readonly schema: DbIdentVM;
       readonly warnings: readonly DbWarningVM[];
     }
   | {
@@ -221,7 +232,7 @@ function objectRows(c: DbConnectionVM, db: string, schema: DbSchemaVM, depth: nu
     if (!open) continue;
     for (const o of inKind) {
       const own = warnings.filter((w) => w.object === o.name.display && w.schema === schema.name.display && w.code !== "truncated");
-      rows.push({ kind: "object", key: `o:${sKey}:${kind}:${o.name.name}`, depth: depth + 1, object: o, conn: c, schema: schema.name.name, warnings: own });
+      rows.push({ kind: "object", key: `o:${sKey}:${kind}:${o.name.name}`, depth: depth + 1, conn: c, schema: schema.name, object: o, warnings: own });
     }
   }
   if (objects.length === 0) rows.push({ kind: "status", key: `${listKey}:empty`, depth, status: "empty", text: "No objects" });

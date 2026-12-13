@@ -93,6 +93,12 @@ const (
 	// DatabaseServiceFetchCellProcedure is the fully-qualified name of the DatabaseService's FetchCell
 	// RPC.
 	DatabaseServiceFetchCellProcedure = "/fugue.database.v1.DatabaseService/FetchCell"
+	// DatabaseServiceBrowseTableProcedure is the fully-qualified name of the DatabaseService's
+	// BrowseTable RPC.
+	DatabaseServiceBrowseTableProcedure = "/fugue.database.v1.DatabaseService/BrowseTable"
+	// DatabaseServiceCountRowsProcedure is the fully-qualified name of the DatabaseService's CountRows
+	// RPC.
+	DatabaseServiceCountRowsProcedure = "/fugue.database.v1.DatabaseService/CountRows"
 	// DatabaseServiceCancelQueryProcedure is the fully-qualified name of the DatabaseService's
 	// CancelQuery RPC.
 	DatabaseServiceCancelQueryProcedure = "/fugue.database.v1.DatabaseService/CancelQuery"
@@ -149,6 +155,12 @@ type DatabaseServiceClient interface {
 	RunQuery(context.Context, *connect.Request[v1.RunQueryRequest]) (*connect.Response[v1.RunQueryResponse], error)
 	FetchPage(context.Context, *connect.Request[v1.FetchPageRequest]) (*connect.Response[v1.FetchPageResponse], error)
 	FetchCell(context.Context, *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error)
+	// BrowseTable reads a table with a filter and a sort; the result continues
+	// with FetchPage like a RunQuery result.
+	BrowseTable(context.Context, *connect.Request[v1.BrowseTableRequest]) (*connect.Response[v1.BrowseTableResponse], error)
+	// CountRows counts a table's rows exactly; it may take long, and canceling the
+	// call stops it.
+	CountRows(context.Context, *connect.Request[v1.CountRowsRequest]) (*connect.Response[v1.CountRowsResponse], error)
 	// CancelQuery stops the statement the session runs now.
 	CancelQuery(context.Context, *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error)
 	TransactionState(context.Context, *connect.Request[v1.TransactionStateRequest]) (*connect.Response[v1.TransactionStateResponse], error)
@@ -296,6 +308,18 @@ func NewDatabaseServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(databaseServiceMethods.ByName("FetchCell")),
 			connect.WithClientOptions(opts...),
 		),
+		browseTable: connect.NewClient[v1.BrowseTableRequest, v1.BrowseTableResponse](
+			httpClient,
+			baseURL+DatabaseServiceBrowseTableProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("BrowseTable")),
+			connect.WithClientOptions(opts...),
+		),
+		countRows: connect.NewClient[v1.CountRowsRequest, v1.CountRowsResponse](
+			httpClient,
+			baseURL+DatabaseServiceCountRowsProcedure,
+			connect.WithSchema(databaseServiceMethods.ByName("CountRows")),
+			connect.WithClientOptions(opts...),
+		),
 		cancelQuery: connect.NewClient[v1.CancelQueryRequest, v1.CancelQueryResponse](
 			httpClient,
 			baseURL+DatabaseServiceCancelQueryProcedure,
@@ -369,6 +393,8 @@ type databaseServiceClient struct {
 	runQuery            *connect.Client[v1.RunQueryRequest, v1.RunQueryResponse]
 	fetchPage           *connect.Client[v1.FetchPageRequest, v1.FetchPageResponse]
 	fetchCell           *connect.Client[v1.FetchCellRequest, v1.FetchCellResponse]
+	browseTable         *connect.Client[v1.BrowseTableRequest, v1.BrowseTableResponse]
+	countRows           *connect.Client[v1.CountRowsRequest, v1.CountRowsResponse]
 	cancelQuery         *connect.Client[v1.CancelQueryRequest, v1.CancelQueryResponse]
 	transactionState    *connect.Client[v1.TransactionStateRequest, v1.TransactionStateResponse]
 	commit              *connect.Client[v1.CommitRequest, v1.CommitResponse]
@@ -479,6 +505,16 @@ func (c *databaseServiceClient) FetchCell(ctx context.Context, req *connect.Requ
 	return c.fetchCell.CallUnary(ctx, req)
 }
 
+// BrowseTable calls fugue.database.v1.DatabaseService.BrowseTable.
+func (c *databaseServiceClient) BrowseTable(ctx context.Context, req *connect.Request[v1.BrowseTableRequest]) (*connect.Response[v1.BrowseTableResponse], error) {
+	return c.browseTable.CallUnary(ctx, req)
+}
+
+// CountRows calls fugue.database.v1.DatabaseService.CountRows.
+func (c *databaseServiceClient) CountRows(ctx context.Context, req *connect.Request[v1.CountRowsRequest]) (*connect.Response[v1.CountRowsResponse], error) {
+	return c.countRows.CallUnary(ctx, req)
+}
+
 // CancelQuery calls fugue.database.v1.DatabaseService.CancelQuery.
 func (c *databaseServiceClient) CancelQuery(ctx context.Context, req *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error) {
 	return c.cancelQuery.CallUnary(ctx, req)
@@ -550,6 +586,12 @@ type DatabaseServiceHandler interface {
 	RunQuery(context.Context, *connect.Request[v1.RunQueryRequest]) (*connect.Response[v1.RunQueryResponse], error)
 	FetchPage(context.Context, *connect.Request[v1.FetchPageRequest]) (*connect.Response[v1.FetchPageResponse], error)
 	FetchCell(context.Context, *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error)
+	// BrowseTable reads a table with a filter and a sort; the result continues
+	// with FetchPage like a RunQuery result.
+	BrowseTable(context.Context, *connect.Request[v1.BrowseTableRequest]) (*connect.Response[v1.BrowseTableResponse], error)
+	// CountRows counts a table's rows exactly; it may take long, and canceling the
+	// call stops it.
+	CountRows(context.Context, *connect.Request[v1.CountRowsRequest]) (*connect.Response[v1.CountRowsResponse], error)
 	// CancelQuery stops the statement the session runs now.
 	CancelQuery(context.Context, *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error)
 	TransactionState(context.Context, *connect.Request[v1.TransactionStateRequest]) (*connect.Response[v1.TransactionStateResponse], error)
@@ -693,6 +735,18 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 		connect.WithSchema(databaseServiceMethods.ByName("FetchCell")),
 		connect.WithHandlerOptions(opts...),
 	)
+	databaseServiceBrowseTableHandler := connect.NewUnaryHandler(
+		DatabaseServiceBrowseTableProcedure,
+		svc.BrowseTable,
+		connect.WithSchema(databaseServiceMethods.ByName("BrowseTable")),
+		connect.WithHandlerOptions(opts...),
+	)
+	databaseServiceCountRowsHandler := connect.NewUnaryHandler(
+		DatabaseServiceCountRowsProcedure,
+		svc.CountRows,
+		connect.WithSchema(databaseServiceMethods.ByName("CountRows")),
+		connect.WithHandlerOptions(opts...),
+	)
 	databaseServiceCancelQueryHandler := connect.NewUnaryHandler(
 		DatabaseServiceCancelQueryProcedure,
 		svc.CancelQuery,
@@ -783,6 +837,10 @@ func NewDatabaseServiceHandler(svc DatabaseServiceHandler, opts ...connect.Handl
 			databaseServiceFetchPageHandler.ServeHTTP(w, r)
 		case DatabaseServiceFetchCellProcedure:
 			databaseServiceFetchCellHandler.ServeHTTP(w, r)
+		case DatabaseServiceBrowseTableProcedure:
+			databaseServiceBrowseTableHandler.ServeHTTP(w, r)
+		case DatabaseServiceCountRowsProcedure:
+			databaseServiceCountRowsHandler.ServeHTTP(w, r)
 		case DatabaseServiceCancelQueryProcedure:
 			databaseServiceCancelQueryHandler.ServeHTTP(w, r)
 		case DatabaseServiceTransactionStateProcedure:
@@ -886,6 +944,14 @@ func (UnimplementedDatabaseServiceHandler) FetchPage(context.Context, *connect.R
 
 func (UnimplementedDatabaseServiceHandler) FetchCell(context.Context, *connect.Request[v1.FetchCellRequest]) (*connect.Response[v1.FetchCellResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.FetchCell is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) BrowseTable(context.Context, *connect.Request[v1.BrowseTableRequest]) (*connect.Response[v1.BrowseTableResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.BrowseTable is not implemented"))
+}
+
+func (UnimplementedDatabaseServiceHandler) CountRows(context.Context, *connect.Request[v1.CountRowsRequest]) (*connect.Response[v1.CountRowsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.database.v1.DatabaseService.CountRows is not implemented"))
 }
 
 func (UnimplementedDatabaseServiceHandler) CancelQuery(context.Context, *connect.Request[v1.CancelQueryRequest]) (*connect.Response[v1.CancelQueryResponse], error) {

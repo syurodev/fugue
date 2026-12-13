@@ -332,3 +332,70 @@ message ExportResultResponse {
   int64 rows = 1;
   int64 bytes = 2;
 }
+
+// DbFkJump opens the table a foreign key points to, at the row the values name.
+// The host takes the key and its columns from the catalog of the source table;
+// only the values come from the caller.
+message DbFkJump {
+  string source_schema = 1;
+  string source_table = 2;
+  // foreign_key is an outgoing foreign key of the source table.
+  string foreign_key = 3;
+  // values are the cells of the key columns in the key's column order. A NULL
+  // or a cut value is refused.
+  repeated DbValue values = 4;
+}
+
+// BrowseTableRequest reads a table in the table workbench (database.mdx §6).
+// The host builds SELECT * FROM <table> WHERE (<filter>) ORDER BY <column> from
+// the catalog; no identifier comes from the client's text.
+message BrowseTableRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  string schema = 3;
+  string table = 4;
+  // filter is the user's own SQL condition, at most 64 KiB, sent as typed. It
+  // must be one statement: a second one is refused with database.invalid_filter.
+  string filter = 5;
+  // sort_column_index indexes the columns DescribeTable returns; unset means no
+  // sort.
+  optional uint32 sort_column_index = 6;
+  bool sort_desc = 7;
+  // page_rows is the rows of the first page: 500 when 0, at most 5000.
+  uint32 page_rows = 8;
+  // acknowledged_warning follows the rule of RunQuery.
+  bool acknowledged_warning = 9;
+  // fk_jump, when set, replaces filter with the condition built from the key.
+  DbFkJump fk_jump = 10;
+}
+
+message BrowseTableResponse {
+  // query_id continues with FetchPage and FetchCell, as for RunQuery. The host
+  // reads at most 50,001 rows of a table.
+  string query_id = 1;
+  DbResult result = 2;
+  // applied_filter is the condition that ran: the user's, or the one built from
+  // a foreign key.
+  string applied_filter = 3;
+  // no_backslash_escapes is true when the MySQL session runs with
+  // NO_BACKSLASH_ESCAPES: a client that writes a string literal for it must not
+  // escape a backslash.
+  bool no_backslash_escapes = 4;
+}
+
+// CountRowsRequest counts the rows a filter keeps. It runs beside the session's
+// cursor, on a connection of its own. Canceling the call, or closing the session,
+// stops it; CancelQuery, which stops the session's statement, does not.
+message CountRowsRequest {
+  string session_id = 1;
+  string workspace_id = 2;
+  string schema = 3;
+  string table = 4;
+  string filter = 5;
+}
+
+message CountRowsResponse {
+  int64 rows = 1;
+  // error is set when the server refused the count or it was canceled.
+  DbStatementError error = 2;
+}

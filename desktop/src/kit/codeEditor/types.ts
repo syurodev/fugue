@@ -94,3 +94,25 @@ export interface CodeCompareProps {
   readonly ref?: React.Ref<CodeCompareHandle>;
   readonly className?: string;
 }
+
+/** One suggestion of a CodeLine: `label` is what the list shows, `apply` what is inserted (a quoted name needs its quotes). */
+export interface CodeLineSuggestion {
+  readonly label: string;
+  readonly apply: string;
+  readonly detail?: string;
+}
+
+/** A one-line code input (the WHERE bar of the table workbench): SQL colours, name completion, Enter submits, a paste is one line. */
+export interface CodeLineProps {
+  readonly value: string;
+  readonly onChange: (text: string) => void;
+  /** Enter, when no suggestion is chosen. */
+  readonly onSubmit: (text: string) => void;
+  readonly suggestions: readonly CodeLineSuggestion[];
+  readonly placeholder?: string;
+  /** The file name that picks the language pack, such as `filter.sql`. */
+  readonly languageFile?: string;
+  readonly "aria-label": string;
+  readonly invalid?: boolean;
+  readonly className?: string;
+}

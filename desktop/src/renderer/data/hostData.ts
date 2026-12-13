@@ -29,6 +29,7 @@ import type { VendorSessionVM } from "./composerTypes";
 import { createDatabaseActions, type DbActions } from "./databaseActions";
 import { invalidateDatabase, withDatabaseInvalidation } from "./databaseCache";
 import { createDbExportActions, type DbExportActions } from "./databaseExportActions";
+import { createDatabaseQueryActions, type DbQueryActions } from "./databaseQueryActions";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLangActions, type LangActions } from "./lang";
@@ -124,6 +125,8 @@ export interface HostData {
   readonly database: DbActions;
   /** The database export (fugue.database.v1, FUG-306): the save dialog's grant, a session to read through, and ExportResult. */
   readonly databaseExport: DbExportActions;
+  /** The table workbench's calls: structure, sessions, browse, count and paging (FUG-292). */
+  readonly databaseQuery: DbQueryActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
   /** Workspace dialogs and settings: every successful write marks the workspace reads stale. */
@@ -325,6 +328,7 @@ export function createHostData({
     databaseExport: createDbExportActions(createClient(DatabaseService, transport), () =>
       typeof window === "undefined" ? undefined : window.fugue?.databaseExport,
     ),
+    databaseQuery: createDatabaseQueryActions(createClient(DatabaseService, transport)),
     windowLayout,
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),

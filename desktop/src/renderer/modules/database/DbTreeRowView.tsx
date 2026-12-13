@@ -50,6 +50,8 @@ export interface DbRowActions {
   readonly copyName: (name: string) => void;
   /** Opens the export sheet for a table or a view (FUG-306). */
   readonly exportObject: (conn: DbConnectionVM, schema: string, table: string) => void;
+  /** Opens a table, view or materialized view in the workbench. */
+  readonly openObject: (row: Extract<DbTreeRow, { kind: "object" }>) => void;
   readonly retry: (key: string) => void;
   /** Asks for the password of a save mode "never" connection, then reads again. */
   readonly askPassword: (conn: DbConnectionVM) => void;
@@ -346,9 +348,9 @@ export function DbTreeRowView({ row, focused, actions }: { readonly row: DbTreeR
       return (
         <NodeMenu
           name={row.object.name.name}
-          onExport={EXPORTABLE.has(row.object.kind) ? () => actions.exportObject(row.conn, row.schema, row.object.name.name) : undefined}
+          onExport={EXPORTABLE.has(row.object.kind) ? () => actions.exportObject(row.conn, row.schema.name, row.object.name.name) : undefined}
         >
-          <Item row={row} focused={focused} actions={actions} onActivate={() => undefined}>
+          <Item row={row} focused={focused} actions={actions} onActivate={() => actions.openObject(row)}>
             <Chevron open={false} hidden />
             <Icon className={ICON} strokeWidth={1.5} aria-hidden />
             <ServerText text={row.object.name.display} className="flex-1 truncate" />
