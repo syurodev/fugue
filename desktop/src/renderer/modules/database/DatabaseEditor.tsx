@@ -270,7 +270,7 @@ export function DatabaseEditor({
             <Banner key={w.code} kind="warning" message={w.text} />
           ))}
           <ShadcnTabs value={shownTab} onValueChange={(next) => setTab(next as DbTabId)}>
-            <ShadcnTabsList variant="line" aria-label="Connection settings">
+            <ShadcnTabsList aria-label="Connection settings">
               {tabs.map((id) => (
                 <ShadcnTabsTrigger key={id} value={id}>
                   {TAB_LABEL[id]}

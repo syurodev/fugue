@@ -50,6 +50,7 @@ export function TableWorkbench({ tab, conn }: { readonly tab: TableTab; readonly
       schemaDisplay: display.slice(0, display.indexOf(".")),
       tableDisplay: display.slice(display.indexOf(".") + 1),
       fkJump: null,
+      kind: "table",
     });
 
   return (
@@ -107,13 +108,15 @@ export function TableWorkbench({ tab, conn }: { readonly tab: TableTab; readonly
         </Tooltip>
       </header>
       <ShadcnTabs value={part} onValueChange={(v) => setPart(v as PartId)} className="min-h-0 min-w-0 flex-1 gap-0">
-        <ShadcnTabsList variant="line" className="w-full justify-start border-b border-border-subtle px-md" aria-label="Table views">
-          {PARTS.map((p) => (
-            <ShadcnTabsTrigger key={p.id} value={p.id} className="flex-none px-3">
-              {p.label}
-            </ShadcnTabsTrigger>
-          ))}
-        </ShadcnTabsList>
+        <div className="shrink-0 px-md py-sm">
+          <ShadcnTabsList aria-label="Table views">
+            {PARTS.map((p) => (
+              <ShadcnTabsTrigger key={p.id} value={p.id} className="flex-none px-3">
+                {p.label}
+              </ShadcnTabsTrigger>
+            ))}
+          </ShadcnTabsList>
+        </div>
         <ShadcnTabsContent value="data" keepMounted className="flex min-h-0 min-w-0 flex-1 flex-col data-[hidden]:hidden">
           <DataTab tab={tab} conn={conn} description={description.data} data={data} />
         </ShadcnTabsContent>

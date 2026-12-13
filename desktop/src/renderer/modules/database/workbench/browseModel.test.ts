@@ -156,6 +156,7 @@ describe("table tabs", () => {
     schemaDisplay: "public",
     tableDisplay: name,
     fkJump,
+    kind: "table",
   });
   it("opens a table once and shows its tab again", () => {
     const one = openTab(noTabs, tab("a"), 1);

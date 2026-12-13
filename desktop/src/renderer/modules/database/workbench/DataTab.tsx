@@ -64,6 +64,7 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
       schemaDisplay: link.fk.refSchema.display,
       tableDisplay: link.fk.refTable.display,
       fkJump: jump.request,
+      kind: "table",
     });
   };
 

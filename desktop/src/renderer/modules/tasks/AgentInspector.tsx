@@ -154,7 +154,7 @@ export function AgentInspector({ teamId, view, taskId, onOpenTranscript, onSelec
         </span>
       ) : null}
       <ShadcnTabs defaultValue="overview" className="min-h-0 flex-1 gap-0 px-lg">
-        <ShadcnTabsList variant="line">
+        <ShadcnTabsList>
           <ShadcnTabsTrigger value="overview">Overview</ShadcnTabsTrigger>
           <ShadcnTabsTrigger value="diff" disabled={view.vaultLocked}>
             Diff

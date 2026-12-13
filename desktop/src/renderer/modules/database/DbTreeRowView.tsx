@@ -4,21 +4,16 @@
 import {
   ChevronDown,
   ChevronRight,
-  Cog,
   Copy,
   Database as DatabaseIcon,
-  Eye,
   FileCode,
   FileDown,
   Folder,
   Layers,
-  ListOrdered,
   Lock,
   Pencil,
   RefreshCw,
   Sigma,
-  SquareFunction,
-  Table2,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -40,6 +35,7 @@ import { type DbConnectionVM, type DbObjectKindVM, type DbWarningVM, dbFailureTe
 import { useEngines } from "./engines";
 import { dotClass, envBadge } from "./model/databaseLabels";
 import { catalogWarningText, type DbTreeRow, FOLDER_LABEL } from "./model/databaseTree";
+import { KIND_ICON } from "./objectKindIcon";
 
 export interface DbRowActions {
   readonly toggle: (row: DbTreeRow) => void;
@@ -67,15 +63,6 @@ const ROW_CLASS =
   "kit-focus-ring flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md pe-2 text-left text-small text-fg transition-colors duration-[var(--duration-snappy)] hover:bg-hover-wash active:bg-pressed-wash";
 const ICON = "size-[var(--icon-sm)] shrink-0 text-icon-muted";
 const indent = (depth: number) => ({ paddingInlineStart: `${depth * INDENT_PX + 6}px` });
-
-const KIND_ICON: Readonly<Record<DbObjectKindVM, typeof Table2>> = {
-  table: Table2,
-  view: Eye,
-  materialized_view: Layers,
-  sequence: ListOrdered,
-  function: SquareFunction,
-  procedure: Cog,
-};
 
 /** The objects whose rows a SELECT reads: the export offers them. */
 const EXPORTABLE: ReadonlySet<DbObjectKindVM> = new Set(["table", "view", "materialized_view"]);

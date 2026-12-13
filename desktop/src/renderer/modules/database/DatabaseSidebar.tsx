@@ -63,6 +63,7 @@ export function DatabaseSidebar() {
         schemaDisplay: row.schema.display,
         tableDisplay: row.object.name.display,
         fkJump: null,
+        kind: row.object.kind,
       });
     },
     [workspaceId],
