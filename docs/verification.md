@@ -20,6 +20,7 @@ exists on `main` (`V-05`).
 | `HA-E` | `host-api §10` | 9 |
 | `CL-E` | `cli §9` | 12 |
 | `FE-E` | `file-editor §8` | 14 |
+| `SSH-E` | `ssh §13` | 17 |
 
 ## Not in stage A
 
@@ -155,6 +156,23 @@ exists on `main` (`V-05`).
 | `FE-E12` | `file-editor §8` | `release` | `pr` | Host half: `TestOpenFilesCoalescesAndReportsOwnWrites` (one event per window, the host's own save reported with the returned version, a touch changes the stamp not the version); renderer half is the editor issue | `In progress` |
 | `FE-E13` | `file-editor §8` | `release` | `pr` | Silent reload and the Updated by agent chip (renderer issue) | `Not started` |
 | `FE-E14` | `file-editor §8` | `release` | `pr` | Opening with the default application (FUG-261 main-process checks) | `Not started` |
+| `SSH-E01` | `ssh §13` | `release` | `pr` | `TestSSHE01RoundTripSurvivesRestart`, `TestSSHE01ScopeIsolation`, `TestSSHE01SaveModeForeverWritesSecretStore`, `TestSSHE01SaveModeUntilRestartKeepsSecretInRAMOnly`, `TestSSHE01SaveModeNeverDropsSecret`, `TestSSHE01SecretIsNeverReturned`, `TestSSHE01StoredRowHoldsNoPlaintext`, `TestSSHHostAPIRoundTripNeverReturnsSecret` | `Done` |
+| `SSH-E02` | `ssh §13` | `release` | `pr` | `TestSSHE02SaveRefusesInvalidValues`, `TestSSHE02SaveAcceptsEdgeValues`, `TestSSHE02ProxyJumpRules`, `TestSSHE02ProxyJumpRespectsScope` | `Done` |
+| `SSH-E03` | `ssh §13` | `release` | `pr` | `TestSSHE03DeleteInUseReturnsUsersAndNeedsConfirm`, `TestSSHE03DeleteUnusedNeedsNoConfirmAndRemovesSecret`, `TestSSHDeleteHidesUsersOfOtherWorkspaces`, `TestSSHDeleteCountsHiddenExternalUsers`, `TestDatabaseConnectionsAreUsersOfTheirSSHConfiguration` | `Done` |
+| `SSH-E04` | `ssh §13` | `release` | `pr` | `TestSSHE04IgnoredDirectivesChangeNothing`, `TestSSHE04NothingRunsAndNothingIsWritten`, `TestSSHE04IncludeFollowsOnlyFilesUnderSSHDir`, `TestSSHE04IncludeLoopTerminates`, `TestSSHE04ParseRefusesOversizedFileAndLines`, `TestSSHE04HostileValuesAreRefusedByValidation`, `TestSSHE04RefusalsNeverEchoFileContent`, `TestSSHE04ImporterNeverImportsOSExec`, `FuzzParseSSHConfig` | `Done` |
+| `SSH-E05` | `ssh §13` | `release` | `pr` | `TestSSHE05ForwardCarriesTrafficBothWays`, `TestSSHE05ForwardThroughOneJump` | `Done` |
+| `SSH-E06` | `ssh §13` | `release` | `pr` | `TestSSHE06UnknownHostKeyThenTrust`, `TestSSHE06KnownHostsMatchPlainAndHashed`, `TestSSHE06ChangedHostKey`, `TestSSHE06ChangedFromFugueTrustedKey`, `TestSSHE06CertificateHostKeyCannotBypassKnownHosts`, `TestSSHHostAPITrustAndProvideSecret` | `Done` |
+| `SSH-E07` | `ssh §13` | `release` | `pr` | `TestSSHE07NoInsecureIgnoreHostKeyInProductionCode`, `TestSSHE07ScanFindsAnInsecureUse` | `Done` |
+| `SSH-E08` | `ssh §13` | `release` | `pr` | `TestSSHE08CryptoVersionAndStrictKEX` | `Done` |
+| `SSH-E09` | `ssh §13` | `release` | `pr` | `TestSSHE09NoAgentForwardingNoPty` | `Done` |
+| `SSH-E10` | `ssh §13` | `release` | `pr` | `TestSSHE10KeyWithoutPassphrase`, `TestSSHE10KeyWithPassphrase`, `TestSSHE10WrongKey`, `TestSSHE10AgentThroughFakeSocket`, `TestSSHE10MissingKeyFile`, `TestSSHE10KeyFileConfinement`, `TestSSHE10WideKeyFileModeWarns`, `TestSSHE10KeyFileFIFODoesNotBlock` | `Done` |
+| `SSH-E11` | `ssh §13` | `release` | `pr` | `TestSSHE11ListenerIsLoopback` | `Done` |
+| `SSH-E12` | `ssh §13` | `release` | `pr` | `TestSSHE12IdleClosesTheClient`, `TestSSHE12VaultLockClosesEverything`, `TestSSHE12UntilRestartSecretLostOnLock`, `TestSSHE12VaultLockClearsUntilRestartSecrets` | `Done` |
+| `SSH-E13` | `ssh §13` | `release` | `pr` | `TestSSHE13DropReconnectsOnce`, `TestSSHE13KeepaliveMissesEndTheClient`, `TestSSHE13HandshakeTimeout`, `TestSSHE13ForwardLimit` | `Done` |
+| `SSH-E14` | `ssh §13` | `release` | `pr` | `TestSSHE14StepsInOrder`, `TestSSHE14NamesTheFailingStep`, `TestSSHE14JumpSteps`, `TestSSHE14JumpRefused`, `TestSSHHostAPITestStreamsSteps` | `Done` |
+| `SSH-E15` | `ssh §13` | `release` | `pr` | `TestSSHE15NothingSecretInLogsOrErrors`, `TestSSHE15LogsAndErrorsNeverCarryTheSecret`, `TestSSHConfigServiceStoresSecretThroughSecretService`. `fuguevet secretlog` runs in `task vet`; `goleak` runs in `TestMain` of `internal/sshconn` | `Done` |
+| `SSH-E16` | `ssh §13` | `release` | `pr` | `desktop/e2e/fug287-ssh-screen.spec.ts` (golden screenshots, light and dark: empty, filled key-file form, import dialog, picker open; test in progress, passed, unknown host key, changed host key in red, revoked; delete with users; jump host trust; locked vault). Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs | `In progress` |
+| `SSH-E17` | `ssh §13` | `release` | `pr` | `govulncheck` for `internal/sshconn` and `bun audit` for the desktop run in CI, not as a Go test; `task arch` passes (no named test) | `Not started` |
 
 ## F11.7b team UI evidence
 
