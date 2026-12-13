@@ -2413,6 +2413,413 @@ func (x *ExportResultResponse) GetBytes() int64 {
 	return 0
 }
 
+// DbFkJump opens the table a foreign key points to, at the row the values name.
+// The host takes the key and its columns from the catalog of the source table;
+// only the values come from the caller.
+type DbFkJump struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	SourceSchema string                 `protobuf:"bytes,1,opt,name=source_schema,json=sourceSchema,proto3" json:"source_schema,omitempty"`
+	SourceTable  string                 `protobuf:"bytes,2,opt,name=source_table,json=sourceTable,proto3" json:"source_table,omitempty"`
+	// foreign_key is an outgoing foreign key of the source table.
+	ForeignKey string `protobuf:"bytes,3,opt,name=foreign_key,json=foreignKey,proto3" json:"foreign_key,omitempty"`
+	// values are the cells of the key columns in the key's column order. A NULL
+	// or a cut value is refused.
+	Values        []*DbValue `protobuf:"bytes,4,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DbFkJump) Reset() {
+	*x = DbFkJump{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DbFkJump) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DbFkJump) ProtoMessage() {}
+
+func (x *DbFkJump) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DbFkJump.ProtoReflect.Descriptor instead.
+func (*DbFkJump) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *DbFkJump) GetSourceSchema() string {
+	if x != nil {
+		return x.SourceSchema
+	}
+	return ""
+}
+
+func (x *DbFkJump) GetSourceTable() string {
+	if x != nil {
+		return x.SourceTable
+	}
+	return ""
+}
+
+func (x *DbFkJump) GetForeignKey() string {
+	if x != nil {
+		return x.ForeignKey
+	}
+	return ""
+}
+
+func (x *DbFkJump) GetValues() []*DbValue {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// BrowseTableRequest reads a table in the table workbench (database.mdx §6).
+// The host builds SELECT * FROM <table> WHERE (<filter>) ORDER BY <column> from
+// the catalog; no identifier comes from the client's text.
+type BrowseTableRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Schema      string                 `protobuf:"bytes,3,opt,name=schema,proto3" json:"schema,omitempty"`
+	Table       string                 `protobuf:"bytes,4,opt,name=table,proto3" json:"table,omitempty"`
+	// filter is the user's own SQL condition, at most 64 KiB, sent as typed. It
+	// must be one statement: a second one is refused with database.invalid_filter.
+	Filter string `protobuf:"bytes,5,opt,name=filter,proto3" json:"filter,omitempty"`
+	// sort_column_index indexes the columns DescribeTable returns; unset means no
+	// sort.
+	SortColumnIndex *uint32 `protobuf:"varint,6,opt,name=sort_column_index,json=sortColumnIndex,proto3,oneof" json:"sort_column_index,omitempty"`
+	SortDesc        bool    `protobuf:"varint,7,opt,name=sort_desc,json=sortDesc,proto3" json:"sort_desc,omitempty"`
+	// page_rows is the rows of the first page: 500 when 0, at most 5000.
+	PageRows uint32 `protobuf:"varint,8,opt,name=page_rows,json=pageRows,proto3" json:"page_rows,omitempty"`
+	// acknowledged_warning follows the rule of RunQuery.
+	AcknowledgedWarning bool `protobuf:"varint,9,opt,name=acknowledged_warning,json=acknowledgedWarning,proto3" json:"acknowledged_warning,omitempty"`
+	// fk_jump, when set, replaces filter with the condition built from the key.
+	FkJump        *DbFkJump `protobuf:"bytes,10,opt,name=fk_jump,json=fkJump,proto3" json:"fk_jump,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrowseTableRequest) Reset() {
+	*x = BrowseTableRequest{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowseTableRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowseTableRequest) ProtoMessage() {}
+
+func (x *BrowseTableRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowseTableRequest.ProtoReflect.Descriptor instead.
+func (*BrowseTableRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *BrowseTableRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *BrowseTableRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *BrowseTableRequest) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *BrowseTableRequest) GetTable() string {
+	if x != nil {
+		return x.Table
+	}
+	return ""
+}
+
+func (x *BrowseTableRequest) GetFilter() string {
+	if x != nil {
+		return x.Filter
+	}
+	return ""
+}
+
+func (x *BrowseTableRequest) GetSortColumnIndex() uint32 {
+	if x != nil && x.SortColumnIndex != nil {
+		return *x.SortColumnIndex
+	}
+	return 0
+}
+
+func (x *BrowseTableRequest) GetSortDesc() bool {
+	if x != nil {
+		return x.SortDesc
+	}
+	return false
+}
+
+func (x *BrowseTableRequest) GetPageRows() uint32 {
+	if x != nil {
+		return x.PageRows
+	}
+	return 0
+}
+
+func (x *BrowseTableRequest) GetAcknowledgedWarning() bool {
+	if x != nil {
+		return x.AcknowledgedWarning
+	}
+	return false
+}
+
+func (x *BrowseTableRequest) GetFkJump() *DbFkJump {
+	if x != nil {
+		return x.FkJump
+	}
+	return nil
+}
+
+type BrowseTableResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// query_id continues with FetchPage and FetchCell, as for RunQuery. The host
+	// reads at most 50,001 rows of a table.
+	QueryId string    `protobuf:"bytes,1,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`
+	Result  *DbResult `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
+	// applied_filter is the condition that ran: the user's, or the one built from
+	// a foreign key.
+	AppliedFilter string `protobuf:"bytes,3,opt,name=applied_filter,json=appliedFilter,proto3" json:"applied_filter,omitempty"`
+	// no_backslash_escapes is true when the MySQL session runs with
+	// NO_BACKSLASH_ESCAPES: a client that writes a string literal for it must not
+	// escape a backslash.
+	NoBackslashEscapes bool `protobuf:"varint,4,opt,name=no_backslash_escapes,json=noBackslashEscapes,proto3" json:"no_backslash_escapes,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *BrowseTableResponse) Reset() {
+	*x = BrowseTableResponse{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowseTableResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowseTableResponse) ProtoMessage() {}
+
+func (x *BrowseTableResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowseTableResponse.ProtoReflect.Descriptor instead.
+func (*BrowseTableResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *BrowseTableResponse) GetQueryId() string {
+	if x != nil {
+		return x.QueryId
+	}
+	return ""
+}
+
+func (x *BrowseTableResponse) GetResult() *DbResult {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *BrowseTableResponse) GetAppliedFilter() string {
+	if x != nil {
+		return x.AppliedFilter
+	}
+	return ""
+}
+
+func (x *BrowseTableResponse) GetNoBackslashEscapes() bool {
+	if x != nil {
+		return x.NoBackslashEscapes
+	}
+	return false
+}
+
+// CountRowsRequest counts the rows a filter keeps. It runs beside the session's
+// cursor, on a connection of its own. Canceling the call, or closing the session,
+// stops it; CancelQuery, which stops the session's statement, does not.
+type CountRowsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Schema        string                 `protobuf:"bytes,3,opt,name=schema,proto3" json:"schema,omitempty"`
+	Table         string                 `protobuf:"bytes,4,opt,name=table,proto3" json:"table,omitempty"`
+	Filter        string                 `protobuf:"bytes,5,opt,name=filter,proto3" json:"filter,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountRowsRequest) Reset() {
+	*x = CountRowsRequest{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountRowsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountRowsRequest) ProtoMessage() {}
+
+func (x *CountRowsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountRowsRequest.ProtoReflect.Descriptor instead.
+func (*CountRowsRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *CountRowsRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *CountRowsRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *CountRowsRequest) GetSchema() string {
+	if x != nil {
+		return x.Schema
+	}
+	return ""
+}
+
+func (x *CountRowsRequest) GetTable() string {
+	if x != nil {
+		return x.Table
+	}
+	return ""
+}
+
+func (x *CountRowsRequest) GetFilter() string {
+	if x != nil {
+		return x.Filter
+	}
+	return ""
+}
+
+type CountRowsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Rows  int64                  `protobuf:"varint,1,opt,name=rows,proto3" json:"rows,omitempty"`
+	// error is set when the server refused the count or it was canceled.
+	Error         *DbStatementError `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountRowsResponse) Reset() {
+	*x = CountRowsResponse{}
+	mi := &file_fugue_database_v1_query_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountRowsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountRowsResponse) ProtoMessage() {}
+
+func (x *CountRowsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_database_v1_query_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountRowsResponse.ProtoReflect.Descriptor instead.
+func (*CountRowsResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_database_v1_query_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *CountRowsResponse) GetRows() int64 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+func (x *CountRowsResponse) GetError() *DbStatementError {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
 var File_fugue_database_v1_query_proto protoreflect.FileDescriptor
 
 const file_fugue_database_v1_query_proto_rawDesc = "" +
@@ -2585,7 +2992,42 @@ const file_fugue_database_v1_query_proto_rawDesc = "" +
 	"\x06exists\x18\x03 \x01(\bR\x06exists\"@\n" +
 	"\x14ExportResultResponse\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\x03R\x04rows\x12\x14\n" +
-	"\x05bytes\x18\x02 \x01(\x03R\x05bytes*\xf2\x02\n" +
+	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\xa7\x01\n" +
+	"\bDbFkJump\x12#\n" +
+	"\rsource_schema\x18\x01 \x01(\tR\fsourceSchema\x12!\n" +
+	"\fsource_table\x18\x02 \x01(\tR\vsourceTable\x12\x1f\n" +
+	"\vforeign_key\x18\x03 \x01(\tR\n" +
+	"foreignKey\x122\n" +
+	"\x06values\x18\x04 \x03(\v2\x1a.fugue.database.v1.DbValueR\x06values\"\x86\x03\n" +
+	"\x12BrowseTableRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x16\n" +
+	"\x06schema\x18\x03 \x01(\tR\x06schema\x12\x14\n" +
+	"\x05table\x18\x04 \x01(\tR\x05table\x12\x16\n" +
+	"\x06filter\x18\x05 \x01(\tR\x06filter\x12/\n" +
+	"\x11sort_column_index\x18\x06 \x01(\rH\x00R\x0fsortColumnIndex\x88\x01\x01\x12\x1b\n" +
+	"\tsort_desc\x18\a \x01(\bR\bsortDesc\x12\x1b\n" +
+	"\tpage_rows\x18\b \x01(\rR\bpageRows\x121\n" +
+	"\x14acknowledged_warning\x18\t \x01(\bR\x13acknowledgedWarning\x124\n" +
+	"\afk_jump\x18\n" +
+	" \x01(\v2\x1b.fugue.database.v1.DbFkJumpR\x06fkJumpB\x14\n" +
+	"\x12_sort_column_index\"\xbe\x01\n" +
+	"\x13BrowseTableResponse\x12\x19\n" +
+	"\bquery_id\x18\x01 \x01(\tR\aqueryId\x123\n" +
+	"\x06result\x18\x02 \x01(\v2\x1b.fugue.database.v1.DbResultR\x06result\x12%\n" +
+	"\x0eapplied_filter\x18\x03 \x01(\tR\rappliedFilter\x120\n" +
+	"\x14no_backslash_escapes\x18\x04 \x01(\bR\x12noBackslashEscapes\"\x9a\x01\n" +
+	"\x10CountRowsRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x16\n" +
+	"\x06schema\x18\x03 \x01(\tR\x06schema\x12\x14\n" +
+	"\x05table\x18\x04 \x01(\tR\x05table\x12\x16\n" +
+	"\x06filter\x18\x05 \x01(\tR\x06filter\"b\n" +
+	"\x11CountRowsResponse\x12\x12\n" +
+	"\x04rows\x18\x01 \x01(\x03R\x04rows\x129\n" +
+	"\x05error\x18\x02 \x01(\v2#.fugue.database.v1.DbStatementErrorR\x05error*\xf2\x02\n" +
 	"\vDbValueKind\x12\x1d\n" +
 	"\x19DB_VALUE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12DB_VALUE_KIND_NULL\x10\x01\x12\x16\n" +
@@ -2635,7 +3077,7 @@ func file_fugue_database_v1_query_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_database_v1_query_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_fugue_database_v1_query_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_fugue_database_v1_query_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_fugue_database_v1_query_proto_goTypes = []any{
 	(DbValueKind)(0),                    // 0: fugue.database.v1.DbValueKind
 	(DbStatementKind)(0),                // 1: fugue.database.v1.DbStatementKind
@@ -2674,7 +3116,12 @@ var file_fugue_database_v1_query_proto_goTypes = []any{
 	(*RegisterExportGrantRequest)(nil),  // 34: fugue.database.v1.RegisterExportGrantRequest
 	(*RegisterExportGrantResponse)(nil), // 35: fugue.database.v1.RegisterExportGrantResponse
 	(*ExportResultResponse)(nil),        // 36: fugue.database.v1.ExportResultResponse
-	(*timestamppb.Timestamp)(nil),       // 37: google.protobuf.Timestamp
+	(*DbFkJump)(nil),                    // 37: fugue.database.v1.DbFkJump
+	(*BrowseTableRequest)(nil),          // 38: fugue.database.v1.BrowseTableRequest
+	(*BrowseTableResponse)(nil),         // 39: fugue.database.v1.BrowseTableResponse
+	(*CountRowsRequest)(nil),            // 40: fugue.database.v1.CountRowsRequest
+	(*CountRowsResponse)(nil),           // 41: fugue.database.v1.CountRowsResponse
+	(*timestamppb.Timestamp)(nil),       // 42: google.protobuf.Timestamp
 }
 var file_fugue_database_v1_query_proto_depIdxs = []int32{
 	0,  // 0: fugue.database.v1.DbValue.kind:type_name -> fugue.database.v1.DbValueKind
@@ -2689,16 +3136,20 @@ var file_fugue_database_v1_query_proto_depIdxs = []int32{
 	21, // 9: fugue.database.v1.TransactionStateResponse.state:type_name -> fugue.database.v1.DbTransactionState
 	21, // 10: fugue.database.v1.CommitResponse.state:type_name -> fugue.database.v1.DbTransactionState
 	21, // 11: fugue.database.v1.RollbackResponse.state:type_name -> fugue.database.v1.DbTransactionState
-	37, // 12: fugue.database.v1.DbHistoryEntry.started_at:type_name -> google.protobuf.Timestamp
+	42, // 12: fugue.database.v1.DbHistoryEntry.started_at:type_name -> google.protobuf.Timestamp
 	2,  // 13: fugue.database.v1.DbHistoryEntry.source:type_name -> fugue.database.v1.DbHistorySource
 	28, // 14: fugue.database.v1.ListHistoryResponse.entries:type_name -> fugue.database.v1.DbHistoryEntry
 	3,  // 15: fugue.database.v1.ExportResultRequest.format:type_name -> fugue.database.v1.DbExportFormat
-	37, // 16: fugue.database.v1.RegisterExportGrantResponse.expires_at:type_name -> google.protobuf.Timestamp
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	42, // 16: fugue.database.v1.RegisterExportGrantResponse.expires_at:type_name -> google.protobuf.Timestamp
+	4,  // 17: fugue.database.v1.DbFkJump.values:type_name -> fugue.database.v1.DbValue
+	37, // 18: fugue.database.v1.BrowseTableRequest.fk_jump:type_name -> fugue.database.v1.DbFkJump
+	8,  // 19: fugue.database.v1.BrowseTableResponse.result:type_name -> fugue.database.v1.DbResult
+	7,  // 20: fugue.database.v1.CountRowsResponse.error:type_name -> fugue.database.v1.DbStatementError
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_fugue_database_v1_query_proto_init() }
@@ -2707,13 +3158,14 @@ func file_fugue_database_v1_query_proto_init() {
 		return
 	}
 	file_fugue_database_v1_query_proto_msgTypes[1].OneofWrappers = []any{}
+	file_fugue_database_v1_query_proto_msgTypes[34].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_database_v1_query_proto_rawDesc), len(file_fugue_database_v1_query_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   33,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

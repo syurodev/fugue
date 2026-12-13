@@ -24,6 +24,7 @@ export {
   minimalChange,
   parseGoTo,
 } from "./CodeEditor";
+export { CodeLine, type CodeLineProps, type CodeLineSuggestion } from "./CodeLine";
 export { ComboboxField, type ComboboxFieldProps, type ComboboxOption, suggestionsFor } from "./ComboboxField";
 export { CommandDialog, type CommandDialogProps } from "./CommandDialog";
 export { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./card";

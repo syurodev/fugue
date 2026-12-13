@@ -133,6 +133,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `database.export_path_invalid` | The export path is not an absolute path to a regular file in a directory, or it resolves to a directory, a device or a symlink pointing outside its directory. |
 | `database.export_exists` | The export file exists and overwrite was not confirmed. |
 | `database.export_invalid` | An export needs exactly one read statement and, for SQL INSERT, a table name. |
+| `database.invalid_filter` | A table filter must be one condition; a second statement is refused. |
 | `database.export_too_large` | The export reached the 4 GiB file limit and was removed. |
 | `database.export_grant_invalid` | The export grant token is missing, unknown, already used, expired, or belongs to another session or connection. |
 | `lang.consent_required` | The workspace has not allowed language servers to run; nothing was started. |

@@ -1,5 +1,11 @@
 import type { DbEngineSpec } from "./types";
 
+const quote = (name: string) => `\`${name.replaceAll("`", "``")}\``;
+const literal = (text: string, noBackslashEscapes = false) =>
+  noBackslashEscapes
+    ? `'${text.replaceAll("'", "''")}'`
+    : `'${text.replaceAll("\\", "\\\\").replaceAll("'", "''").replaceAll("\0", "\\0").replaceAll("\x1a", "\\Z")}'`;
+
 export const mysql: DbEngineSpec = {
   id: "mysql",
   wire: "mysql",
@@ -22,4 +28,14 @@ export const mysql: DbEngineSpec = {
   supportsSchemas: true,
   schemasHint: "Choose the databases the tree shows (MySQL calls them schemas). With none unchecked, every database shows.",
   sensitiveColumns: true,
+  workbench: {
+    sql: {
+      quoteIdentifier: quote,
+      stringLiteral: literal,
+      boolLiteral: (value) => (value ? "1" : "0"),
+      binaryLiteral: (hex) => `X'${hex}'`,
+    },
+    filterPlaceholder: "`status` = 'open' AND created_at > NOW() - INTERVAL 7 DAY",
+    rowEstimateNote: "From the storage engine's statistics (TABLE_ROWS). For InnoDB it is a sample that can be off by tens of percent.",
+  },
 };

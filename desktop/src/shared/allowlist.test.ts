@@ -202,6 +202,9 @@ describe("allowlist", () => {
       `/fugue.database.v1.DatabaseService/OpenSession unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/CloseSession unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/ExportResult unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
+      ...["DescribeTable", "TableDdl", "BrowseTable", "CountRows", "FetchPage", "FetchCell", "CancelQuery"].map(
+        (m) => `/fugue.database.v1.DatabaseService/${m} unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
+      ),
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -488,25 +491,20 @@ describe("Database connections and catalog (FUG-291)", () => {
     expect(checkRequest(`${base}/ListObjects`, "unary", 1024)).toBeNull();
   });
 
-  it("keeps every DatabaseService method the screen does not call shut, among them the query RPCs of FUG-292 and RegisterExportGrant", () => {
+  it("opens the workbench's query and catalog RPCs at the host's 1 MiB read cap, the session pair at 256 KiB, and keeps the rest shut", () => {
+    expect(DATABASE_QUERY_REQUEST_MAX_BYTES).toBe(1024 * 1024 + 64 * 1024);
+    for (const name of ["BrowseTable", "CountRows", "FetchPage", "FetchCell", "CancelQuery", "DescribeTable", "TableDdl"]) {
+      expect(checkRequest(`${base}/${name}`, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES)).toBeNull();
+      expect(checkRequest(`${base}/${name}`, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+      expect(checkRequest(`${base}/${name}`, "stream", 10)).toBe("kind_mismatch");
+    }
     // By path, not by name: other services have a CloseSession and a Commit of their own.
     const listed = new Set(ALLOWED_RULES.map((r) => procedureOf(r.method)));
     const shut = DatabaseService.methods.filter((m) => !listed.has(procedureOf(m))).map((m) => m.name);
-    // The query RPCs exist in the service now, so each refusal is the allowlist's own and not a method that is missing.
-    const query = [
-      "RegisterExportGrant",
-      "RunQuery",
-      "FetchPage",
-      "FetchCell",
-      "CancelQuery",
-      "TransactionState",
-      "Commit",
-      "Rollback",
-      "ListHistory",
-      "ClearHistory",
-    ];
-    for (const name of query) expect(shut).toContain(name);
-    expect(shut).toEqual(expect.arrayContaining(["GetConnection", "TableDdl", "DescribeTable", "CompletionSnapshot"]));
+    // No screen calls these yet; RegisterExportGrant is the main process's own call.
+    for (const name of ["RegisterExportGrant", "RunQuery", "TransactionState", "Commit", "Rollback", "ListHistory", "ClearHistory", "GetConnection"]) {
+      expect(shut).toContain(name);
+    }
     for (const name of shut) expect(checkRequest(`${base}/${name}`, "unary", 0)).toBe("not_allowlisted");
   });
 });

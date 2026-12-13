@@ -306,6 +306,8 @@ type sqlWriter struct {
 	engine Engine
 	table  []string
 	prefix string
+	// noBackslash says a MySQL session runs with NO_BACKSLASH_ESCAPES: a backslash is then an ordinary character, and escaping it would change the text.
+	noBackslash bool
 }
 
 func (s *sqlWriter) quote(parts ...string) string {
@@ -382,6 +384,9 @@ func (s *sqlWriter) boolLiteral(b bool) string {
 
 func (s *sqlWriter) quoteString(text string) string {
 	text = strings.ReplaceAll(text, "'", "''")
+	if s.engine == EngineMySQL && s.noBackslash {
+		return "'" + text + "'"
+	}
 	if s.engine == EngineMySQL {
 		return "'" + strings.NewReplacer("\\", "\\\\", "\x00", "\\0", "\x1a", "\\Z").Replace(text) + "'"
 	}

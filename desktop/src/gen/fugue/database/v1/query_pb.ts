@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/database/v1/query.proto.
  */
 export const file_fugue_database_v1_query: GenFile = /*@__PURE__*/
-  fileDesc("Ch1mdWd1ZS9kYXRhYmFzZS92MS9xdWVyeS5wcm90bxIRZnVndWUuZGF0YWJhc2UudjEijwEKB0RiVmFsdWUSLAoEa2luZBgBIAEoDjIeLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVmFsdWVLaW5kEhIKCmJvb2xfdmFsdWUYAiABKAgSEQoJaW50X3ZhbHVlGAMgASgDEgwKBHRleHQYBCABKAkSDgoGbGVuZ3RoGAUgASgDEhEKCXRydW5jYXRlZBgGIAEoCCKZAQoORGJSZXN1bHRDb2x1bW4SDAoEbmFtZRgBIAEoCRIRCgl0eXBlX25hbWUYAiABKAkSFQoIbnVsbGFibGUYAyABKAhIAIgBARIVCg1zb3VyY2Vfc2NoZW1hGAQgASgJEhQKDHNvdXJjZV90YWJsZRgFIAEoCRIVCg1zb3VyY2VfY29sdW1uGAYgASgJQgsKCV9udWxsYWJsZSIyCgVEYlJvdxIpCgVjZWxscxgBIAMoCzIaLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVmFsdWUiXAoQRGJTdGF0ZW1lbnRFcnJvchISCgplcnJvcl9jb2RlGAEgASgJEhEKCXNxbF9zdGF0ZRgCIAEoCRIPCgdtZXNzYWdlGAMgASgJEhAKCHBvc2l0aW9uGAQgASgNIo4DCghEYlJlc3VsdBINCgVpbmRleBgBIAEoDRIwCgRraW5kGAIgASgOMiIuZnVndWUuZGF0YWJhc2UudjEuRGJTdGF0ZW1lbnRLaW5kEhQKDHN0YXJ0X29mZnNldBgDIAEoDRISCgplbmRfb2Zmc2V0GAQgASgNEhAKCHdhcm5pbmdzGAUgAygJEjIKB2NvbHVtbnMYBiADKAsyIS5mdWd1ZS5kYXRhYmFzZS52MS5EYlJlc3VsdENvbHVtbhImCgRyb3dzGAcgAygLMhguZnVndWUuZGF0YWJhc2UudjEuRGJSb3cSEAoIaGFzX21vcmUYCCABKAgSCwoDY3V0GAkgASgIEhUKDXJvd3NfYWZmZWN0ZWQYCiABKAMSGQoRaGFzX3Jvd3NfYWZmZWN0ZWQYCyABKAgSEwoLZHVyYXRpb25fbXMYDCABKAMSDwoHbm90aWNlcxgNIAMoCRIyCgVlcnJvchgOIAEoCzIjLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiU3RhdGVtZW50RXJyb3IiQQoST3BlblNlc3Npb25SZXF1ZXN0EhUKDWNvbm5lY3Rpb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIikKE09wZW5TZXNzaW9uUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCSI/ChNDbG9zZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIhYKFENsb3NlU2Vzc2lvblJlc3BvbnNlInkKD1J1blF1ZXJ5UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRILCgNzcWwYAyABKAkSEQoJcGFnZV9yb3dzGAQgASgNEhwKFGFja25vd2xlZGdlZF93YXJuaW5nGAUgASgIIlIKEFJ1blF1ZXJ5UmVzcG9uc2USEAoIcXVlcnlfaWQYASABKAkSLAoHcmVzdWx0cxgCIAMoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiUmVzdWx0ImEKEEZldGNoUGFnZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEAoIcXVlcnlfaWQYAyABKAkSEQoJcGFnZV9yb3dzGAQgASgNIkAKEUZldGNoUGFnZVJlc3BvbnNlEisKBnJlc3VsdBgBIAEoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiUmVzdWx0IoEBChBGZXRjaENlbGxSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJEhAKCHF1ZXJ5X2lkGAMgASgJEhQKDHJlc3VsdF9pbmRleBgEIAEoDRILCgNyb3cYBSABKAQSDgoGY29sdW1uGAYgASgNInIKEUZldGNoQ2VsbFJlc3BvbnNlEiwKBGtpbmQYASABKA4yHi5mdWd1ZS5kYXRhYmFzZS52MS5EYlZhbHVlS2luZBIMCgRkYXRhGAIgASgMEg4KBmxlbmd0aBgDIAEoAxIRCgl0cnVuY2F0ZWQYBCABKAgiPgoSQ2FuY2VsUXVlcnlSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIicKE0NhbmNlbFF1ZXJ5UmVzcG9uc2USEAoIY2FuY2VsZWQYASABKAgiQwoSRGJUcmFuc2FjdGlvblN0YXRlEgwKBG9wZW4YASABKAgSDgoGZmFpbGVkGAIgASgIEg8KB3J1bm5pbmcYAyABKAgiQwoXVHJhbnNhY3Rpb25TdGF0ZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiUAoYVHJhbnNhY3Rpb25TdGF0ZVJlc3BvbnNlEjQKBXN0YXRlGAEgASgLMiUuZnVndWUuZGF0YWJhc2UudjEuRGJUcmFuc2FjdGlvblN0YXRlIjkKDUNvbW1pdFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiRgoOQ29tbWl0UmVzcG9uc2USNAoFc3RhdGUYASABKAsyJS5mdWd1ZS5kYXRhYmFzZS52MS5EYlRyYW5zYWN0aW9uU3RhdGUiOwoPUm9sbGJhY2tSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIkgKEFJvbGxiYWNrUmVzcG9uc2USNAoFc3RhdGUYASABKAsyJS5mdWd1ZS5kYXRhYmFzZS52MS5EYlRyYW5zYWN0aW9uU3RhdGUihAIKDkRiSGlzdG9yeUVudHJ5EgoKAmlkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkSCwoDc3FsGAMgASgJEhUKDXNxbF90cnVuY2F0ZWQYBCABKAgSLgoKc3RhcnRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZHVyYXRpb25fbXMYBiABKAMSDAoEcm93cxgHIAEoAxISCgplcnJvcl9jb2RlGAggASgJEjIKBnNvdXJjZRgJIAEoDjIiLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiSGlzdG9yeVNvdXJjZRIQCghyZWRhY3RlZBgKIAEoCCJgChJMaXN0SGlzdG9yeVJlcXVlc3QSFQoNY29ubmVjdGlvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDgoGc2VhcmNoGAMgASgJEg0KBWxpbWl0GAQgASgNIkkKE0xpc3RIaXN0b3J5UmVzcG9uc2USMgoHZW50cmllcxgBIAMoCzIhLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiSGlzdG9yeUVudHJ5IkIKE0NsZWFySGlzdG9yeVJlcXVlc3QSFQoNY29ubmVjdGlvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiJwoUQ2xlYXJIaXN0b3J5UmVzcG9uc2USDwoHY2xlYXJlZBgBIAEoAyLtAQoTRXhwb3J0UmVzdWx0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRILCgNzcWwYAyABKAkSMQoGZm9ybWF0GAQgASgOMiEuZnVndWUuZGF0YWJhc2UudjEuRGJFeHBvcnRGb3JtYXQSEAoEcGF0aBgFIAEoCUICGAESEQoJb3ZlcndyaXRlGAYgASgIEg4KBnNjaGVtYRgHIAEoCRINCgV0YWJsZRgIIAEoCRITCgtncmFudF90b2tlbhgJIAEoCRITCgtvbWl0X2hlYWRlchgKIAEoCCJvChpSZWdpc3RlckV4cG9ydEdyYW50UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIMCgRwYXRoGAMgASgJEhkKEW92ZXJ3cml0ZV9hbGxvd2VkGAQgASgIImwKG1JlZ2lzdGVyRXhwb3J0R3JhbnRSZXNwb25zZRINCgV0b2tlbhgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZleGlzdHMYAyABKAgiMwoURXhwb3J0UmVzdWx0UmVzcG9uc2USDAoEcm93cxgBIAEoAxINCgVieXRlcxgCIAEoAyryAgoLRGJWYWx1ZUtpbmQSHQoZREJfVkFMVUVfS0lORF9VTlNQRUNJRklFRBAAEhYKEkRCX1ZBTFVFX0tJTkRfTlVMTBABEhYKEkRCX1ZBTFVFX0tJTkRfQk9PTBACEhUKEURCX1ZBTFVFX0tJTkRfSU5UEAMSGQoVREJfVkFMVUVfS0lORF9CSUdfSU5UEAQSGQoVREJfVkFMVUVfS0lORF9ERUNJTUFMEAUSFwoTREJfVkFMVUVfS0lORF9GTE9BVBAGEhYKEkRCX1ZBTFVFX0tJTkRfVEVYVBAHEhgKFERCX1ZBTFVFX0tJTkRfQklOQVJZEAgSFgoSREJfVkFMVUVfS0lORF9EQVRFEAkSFgoSREJfVkFMVUVfS0lORF9USU1FEAoSGwoXREJfVkFMVUVfS0lORF9USU1FU1RBTVAQCxIWChJEQl9WQUxVRV9LSU5EX0pTT04QDBIXChNEQl9WQUxVRV9LSU5EX09USEVSEA0qpwEKD0RiU3RhdGVtZW50S2luZBIhCh1EQl9TVEFURU1FTlRfS0lORF9VTlNQRUNJRklFRBAAEhoKFkRCX1NUQVRFTUVOVF9LSU5EX1JFQUQQARIbChdEQl9TVEFURU1FTlRfS0lORF9XUklURRACEhkKFURCX1NUQVRFTUVOVF9LSU5EX0RETBADEh0KGURCX1NUQVRFTUVOVF9LSU5EX1VOS05PV04QBCptCg9EYkhpc3RvcnlTb3VyY2USIQodREJfSElTVE9SWV9TT1VSQ0VfVU5TUEVDSUZJRUQQABIaChZEQl9ISVNUT1JZX1NPVVJDRV9VU0VSEAESGwoXREJfSElTVE9SWV9TT1VSQ0VfQUdFTlQQAiq6AQoORGJFeHBvcnRGb3JtYXQSIAocREJfRVhQT1JUX0ZPUk1BVF9VTlNQRUNJRklFRBAAEhgKFERCX0VYUE9SVF9GT1JNQVRfQ1NWEAESGAoUREJfRVhQT1JUX0ZPUk1BVF9UU1YQAhIZChVEQl9FWFBPUlRfRk9STUFUX0pTT04QAxIdChlEQl9FWFBPUlRfRk9STUFUX01BUktET1dOEAQSGAoUREJfRVhQT1JUX0ZPUk1BVF9TUUwQBULIAQoVY29tLmZ1Z3VlLmRhdGFiYXNlLnYxQgpRdWVyeVByb3RvUAFaPWdpdGh1Yi5jb20vc3l1cm9kZXYvZnVndWUvcGtnL3BiL2Z1Z3VlL2RhdGFiYXNlL3YxO2RhdGFiYXNldjGiAgNGRFiqAhFGdWd1ZS5EYXRhYmFzZS5WMcoCEUZ1Z3VlXERhdGFiYXNlXFYx4gIdRnVndWVcRGF0YWJhc2VcVjFcR1BCTWV0YWRhdGHqAhNGdWd1ZTo6RGF0YWJhc2U6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch1mdWd1ZS9kYXRhYmFzZS92MS9xdWVyeS5wcm90bxIRZnVndWUuZGF0YWJhc2UudjEijwEKB0RiVmFsdWUSLAoEa2luZBgBIAEoDjIeLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVmFsdWVLaW5kEhIKCmJvb2xfdmFsdWUYAiABKAgSEQoJaW50X3ZhbHVlGAMgASgDEgwKBHRleHQYBCABKAkSDgoGbGVuZ3RoGAUgASgDEhEKCXRydW5jYXRlZBgGIAEoCCKZAQoORGJSZXN1bHRDb2x1bW4SDAoEbmFtZRgBIAEoCRIRCgl0eXBlX25hbWUYAiABKAkSFQoIbnVsbGFibGUYAyABKAhIAIgBARIVCg1zb3VyY2Vfc2NoZW1hGAQgASgJEhQKDHNvdXJjZV90YWJsZRgFIAEoCRIVCg1zb3VyY2VfY29sdW1uGAYgASgJQgsKCV9udWxsYWJsZSIyCgVEYlJvdxIpCgVjZWxscxgBIAMoCzIaLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiVmFsdWUiXAoQRGJTdGF0ZW1lbnRFcnJvchISCgplcnJvcl9jb2RlGAEgASgJEhEKCXNxbF9zdGF0ZRgCIAEoCRIPCgdtZXNzYWdlGAMgASgJEhAKCHBvc2l0aW9uGAQgASgNIo4DCghEYlJlc3VsdBINCgVpbmRleBgBIAEoDRIwCgRraW5kGAIgASgOMiIuZnVndWUuZGF0YWJhc2UudjEuRGJTdGF0ZW1lbnRLaW5kEhQKDHN0YXJ0X29mZnNldBgDIAEoDRISCgplbmRfb2Zmc2V0GAQgASgNEhAKCHdhcm5pbmdzGAUgAygJEjIKB2NvbHVtbnMYBiADKAsyIS5mdWd1ZS5kYXRhYmFzZS52MS5EYlJlc3VsdENvbHVtbhImCgRyb3dzGAcgAygLMhguZnVndWUuZGF0YWJhc2UudjEuRGJSb3cSEAoIaGFzX21vcmUYCCABKAgSCwoDY3V0GAkgASgIEhUKDXJvd3NfYWZmZWN0ZWQYCiABKAMSGQoRaGFzX3Jvd3NfYWZmZWN0ZWQYCyABKAgSEwoLZHVyYXRpb25fbXMYDCABKAMSDwoHbm90aWNlcxgNIAMoCRIyCgVlcnJvchgOIAEoCzIjLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiU3RhdGVtZW50RXJyb3IiQQoST3BlblNlc3Npb25SZXF1ZXN0EhUKDWNvbm5lY3Rpb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIikKE09wZW5TZXNzaW9uUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCSI/ChNDbG9zZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIhYKFENsb3NlU2Vzc2lvblJlc3BvbnNlInkKD1J1blF1ZXJ5UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRILCgNzcWwYAyABKAkSEQoJcGFnZV9yb3dzGAQgASgNEhwKFGFja25vd2xlZGdlZF93YXJuaW5nGAUgASgIIlIKEFJ1blF1ZXJ5UmVzcG9uc2USEAoIcXVlcnlfaWQYASABKAkSLAoHcmVzdWx0cxgCIAMoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiUmVzdWx0ImEKEEZldGNoUGFnZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSEAoIcXVlcnlfaWQYAyABKAkSEQoJcGFnZV9yb3dzGAQgASgNIkAKEUZldGNoUGFnZVJlc3BvbnNlEisKBnJlc3VsdBgBIAEoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiUmVzdWx0IoEBChBGZXRjaENlbGxSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJEhAKCHF1ZXJ5X2lkGAMgASgJEhQKDHJlc3VsdF9pbmRleBgEIAEoDRILCgNyb3cYBSABKAQSDgoGY29sdW1uGAYgASgNInIKEUZldGNoQ2VsbFJlc3BvbnNlEiwKBGtpbmQYASABKA4yHi5mdWd1ZS5kYXRhYmFzZS52MS5EYlZhbHVlS2luZBIMCgRkYXRhGAIgASgMEg4KBmxlbmd0aBgDIAEoAxIRCgl0cnVuY2F0ZWQYBCABKAgiPgoSQ2FuY2VsUXVlcnlSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIicKE0NhbmNlbFF1ZXJ5UmVzcG9uc2USEAoIY2FuY2VsZWQYASABKAgiQwoSRGJUcmFuc2FjdGlvblN0YXRlEgwKBG9wZW4YASABKAgSDgoGZmFpbGVkGAIgASgIEg8KB3J1bm5pbmcYAyABKAgiQwoXVHJhbnNhY3Rpb25TdGF0ZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiUAoYVHJhbnNhY3Rpb25TdGF0ZVJlc3BvbnNlEjQKBXN0YXRlGAEgASgLMiUuZnVndWUuZGF0YWJhc2UudjEuRGJUcmFuc2FjdGlvblN0YXRlIjkKDUNvbW1pdFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiRgoOQ29tbWl0UmVzcG9uc2USNAoFc3RhdGUYASABKAsyJS5mdWd1ZS5kYXRhYmFzZS52MS5EYlRyYW5zYWN0aW9uU3RhdGUiOwoPUm9sbGJhY2tSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJIkgKEFJvbGxiYWNrUmVzcG9uc2USNAoFc3RhdGUYASABKAsyJS5mdWd1ZS5kYXRhYmFzZS52MS5EYlRyYW5zYWN0aW9uU3RhdGUihAIKDkRiSGlzdG9yeUVudHJ5EgoKAmlkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkSCwoDc3FsGAMgASgJEhUKDXNxbF90cnVuY2F0ZWQYBCABKAgSLgoKc3RhcnRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZHVyYXRpb25fbXMYBiABKAMSDAoEcm93cxgHIAEoAxISCgplcnJvcl9jb2RlGAggASgJEjIKBnNvdXJjZRgJIAEoDjIiLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiSGlzdG9yeVNvdXJjZRIQCghyZWRhY3RlZBgKIAEoCCJgChJMaXN0SGlzdG9yeVJlcXVlc3QSFQoNY29ubmVjdGlvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDgoGc2VhcmNoGAMgASgJEg0KBWxpbWl0GAQgASgNIkkKE0xpc3RIaXN0b3J5UmVzcG9uc2USMgoHZW50cmllcxgBIAMoCzIhLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiSGlzdG9yeUVudHJ5IkIKE0NsZWFySGlzdG9yeVJlcXVlc3QSFQoNY29ubmVjdGlvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkiJwoUQ2xlYXJIaXN0b3J5UmVzcG9uc2USDwoHY2xlYXJlZBgBIAEoAyLtAQoTRXhwb3J0UmVzdWx0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRILCgNzcWwYAyABKAkSMQoGZm9ybWF0GAQgASgOMiEuZnVndWUuZGF0YWJhc2UudjEuRGJFeHBvcnRGb3JtYXQSEAoEcGF0aBgFIAEoCUICGAESEQoJb3ZlcndyaXRlGAYgASgIEg4KBnNjaGVtYRgHIAEoCRINCgV0YWJsZRgIIAEoCRITCgtncmFudF90b2tlbhgJIAEoCRITCgtvbWl0X2hlYWRlchgKIAEoCCJvChpSZWdpc3RlckV4cG9ydEdyYW50UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhQKDHdvcmtzcGFjZV9pZBgCIAEoCRIMCgRwYXRoGAMgASgJEhkKEW92ZXJ3cml0ZV9hbGxvd2VkGAQgASgIImwKG1JlZ2lzdGVyRXhwb3J0R3JhbnRSZXNwb25zZRINCgV0b2tlbhgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZleGlzdHMYAyABKAgiMwoURXhwb3J0UmVzdWx0UmVzcG9uc2USDAoEcm93cxgBIAEoAxINCgVieXRlcxgCIAEoAyJ4CghEYkZrSnVtcBIVCg1zb3VyY2Vfc2NoZW1hGAEgASgJEhQKDHNvdXJjZV90YWJsZRgCIAEoCRITCgtmb3JlaWduX2tleRgDIAEoCRIqCgZ2YWx1ZXMYBCADKAsyGi5mdWd1ZS5kYXRhYmFzZS52MS5EYlZhbHVlIpUCChJCcm93c2VUYWJsZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgx3b3Jrc3BhY2VfaWQYAiABKAkSDgoGc2NoZW1hGAMgASgJEg0KBXRhYmxlGAQgASgJEg4KBmZpbHRlchgFIAEoCRIeChFzb3J0X2NvbHVtbl9pbmRleBgGIAEoDUgAiAEBEhEKCXNvcnRfZGVzYxgHIAEoCBIRCglwYWdlX3Jvd3MYCCABKA0SHAoUYWNrbm93bGVkZ2VkX3dhcm5pbmcYCSABKAgSLAoHZmtfanVtcBgKIAEoCzIbLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiRmtKdW1wQhQKEl9zb3J0X2NvbHVtbl9pbmRleCKKAQoTQnJvd3NlVGFibGVSZXNwb25zZRIQCghxdWVyeV9pZBgBIAEoCRIrCgZyZXN1bHQYAiABKAsyGy5mdWd1ZS5kYXRhYmFzZS52MS5EYlJlc3VsdBIWCg5hcHBsaWVkX2ZpbHRlchgDIAEoCRIcChRub19iYWNrc2xhc2hfZXNjYXBlcxgEIAEoCCJrChBDb3VudFJvd3NSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFAoMd29ya3NwYWNlX2lkGAIgASgJEg4KBnNjaGVtYRgDIAEoCRINCgV0YWJsZRgEIAEoCRIOCgZmaWx0ZXIYBSABKAkiVQoRQ291bnRSb3dzUmVzcG9uc2USDAoEcm93cxgBIAEoAxIyCgVlcnJvchgCIAEoCzIjLmZ1Z3VlLmRhdGFiYXNlLnYxLkRiU3RhdGVtZW50RXJyb3Iq8gIKC0RiVmFsdWVLaW5kEh0KGURCX1ZBTFVFX0tJTkRfVU5TUEVDSUZJRUQQABIWChJEQl9WQUxVRV9LSU5EX05VTEwQARIWChJEQl9WQUxVRV9LSU5EX0JPT0wQAhIVChFEQl9WQUxVRV9LSU5EX0lOVBADEhkKFURCX1ZBTFVFX0tJTkRfQklHX0lOVBAEEhkKFURCX1ZBTFVFX0tJTkRfREVDSU1BTBAFEhcKE0RCX1ZBTFVFX0tJTkRfRkxPQVQQBhIWChJEQl9WQUxVRV9LSU5EX1RFWFQQBxIYChREQl9WQUxVRV9LSU5EX0JJTkFSWRAIEhYKEkRCX1ZBTFVFX0tJTkRfREFURRAJEhYKEkRCX1ZBTFVFX0tJTkRfVElNRRAKEhsKF0RCX1ZBTFVFX0tJTkRfVElNRVNUQU1QEAsSFgoSREJfVkFMVUVfS0lORF9KU09OEAwSFwoTREJfVkFMVUVfS0lORF9PVEhFUhANKqcBCg9EYlN0YXRlbWVudEtpbmQSIQodREJfU1RBVEVNRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIaChZEQl9TVEFURU1FTlRfS0lORF9SRUFEEAESGwoXREJfU1RBVEVNRU5UX0tJTkRfV1JJVEUQAhIZChVEQl9TVEFURU1FTlRfS0lORF9EREwQAxIdChlEQl9TVEFURU1FTlRfS0lORF9VTktOT1dOEAQqbQoPRGJIaXN0b3J5U291cmNlEiEKHURCX0hJU1RPUllfU09VUkNFX1VOU1BFQ0lGSUVEEAASGgoWREJfSElTVE9SWV9TT1VSQ0VfVVNFUhABEhsKF0RCX0hJU1RPUllfU09VUkNFX0FHRU5UEAIqugEKDkRiRXhwb3J0Rm9ybWF0EiAKHERCX0VYUE9SVF9GT1JNQVRfVU5TUEVDSUZJRUQQABIYChREQl9FWFBPUlRfRk9STUFUX0NTVhABEhgKFERCX0VYUE9SVF9GT1JNQVRfVFNWEAISGQoVREJfRVhQT1JUX0ZPUk1BVF9KU09OEAMSHQoZREJfRVhQT1JUX0ZPUk1BVF9NQVJLRE9XThAEEhgKFERCX0VYUE9SVF9GT1JNQVRfU1FMEAVCyAEKFWNvbS5mdWd1ZS5kYXRhYmFzZS52MUIKUXVlcnlQcm90b1ABWj1naXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS9kYXRhYmFzZS92MTtkYXRhYmFzZXYxogIDRkRYqgIRRnVndWUuRGF0YWJhc2UuVjHKAhFGdWd1ZVxEYXRhYmFzZVxWMeICHUZ1Z3VlXERhdGFiYXNlXFYxXEdQQk1ldGFkYXRh6gITRnVndWU6OkRhdGFiYXNlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * DbValue is one typed cell. Decimal, float, date, time, timestamp, JSON and
@@ -1068,6 +1068,232 @@ export type ExportResultResponse = Message<"fugue.database.v1.ExportResultRespon
  */
 export const ExportResultResponseSchema: GenMessage<ExportResultResponse> = /*@__PURE__*/
   messageDesc(file_fugue_database_v1_query, 32);
+
+/**
+ * DbFkJump opens the table a foreign key points to, at the row the values name.
+ * The host takes the key and its columns from the catalog of the source table;
+ * only the values come from the caller.
+ *
+ * @generated from message fugue.database.v1.DbFkJump
+ */
+export type DbFkJump = Message<"fugue.database.v1.DbFkJump"> & {
+  /**
+   * @generated from field: string source_schema = 1;
+   */
+  sourceSchema: string;
+
+  /**
+   * @generated from field: string source_table = 2;
+   */
+  sourceTable: string;
+
+  /**
+   * foreign_key is an outgoing foreign key of the source table.
+   *
+   * @generated from field: string foreign_key = 3;
+   */
+  foreignKey: string;
+
+  /**
+   * values are the cells of the key columns in the key's column order. A NULL
+   * or a cut value is refused.
+   *
+   * @generated from field: repeated fugue.database.v1.DbValue values = 4;
+   */
+  values: DbValue[];
+};
+
+/**
+ * Describes the message fugue.database.v1.DbFkJump.
+ * Use `create(DbFkJumpSchema)` to create a new message.
+ */
+export const DbFkJumpSchema: GenMessage<DbFkJump> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_query, 33);
+
+/**
+ * BrowseTableRequest reads a table in the table workbench (database.mdx §6).
+ * The host builds SELECT * FROM <table> WHERE (<filter>) ORDER BY <column> from
+ * the catalog; no identifier comes from the client's text.
+ *
+ * @generated from message fugue.database.v1.BrowseTableRequest
+ */
+export type BrowseTableRequest = Message<"fugue.database.v1.BrowseTableRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string schema = 3;
+   */
+  schema: string;
+
+  /**
+   * @generated from field: string table = 4;
+   */
+  table: string;
+
+  /**
+   * filter is the user's own SQL condition, at most 64 KiB, sent as typed. It
+   * must be one statement: a second one is refused with database.invalid_filter.
+   *
+   * @generated from field: string filter = 5;
+   */
+  filter: string;
+
+  /**
+   * sort_column_index indexes the columns DescribeTable returns; unset means no
+   * sort.
+   *
+   * @generated from field: optional uint32 sort_column_index = 6;
+   */
+  sortColumnIndex?: number | undefined;
+
+  /**
+   * @generated from field: bool sort_desc = 7;
+   */
+  sortDesc: boolean;
+
+  /**
+   * page_rows is the rows of the first page: 500 when 0, at most 5000.
+   *
+   * @generated from field: uint32 page_rows = 8;
+   */
+  pageRows: number;
+
+  /**
+   * acknowledged_warning follows the rule of RunQuery.
+   *
+   * @generated from field: bool acknowledged_warning = 9;
+   */
+  acknowledgedWarning: boolean;
+
+  /**
+   * fk_jump, when set, replaces filter with the condition built from the key.
+   *
+   * @generated from field: fugue.database.v1.DbFkJump fk_jump = 10;
+   */
+  fkJump?: DbFkJump | undefined;
+};
+
+/**
+ * Describes the message fugue.database.v1.BrowseTableRequest.
+ * Use `create(BrowseTableRequestSchema)` to create a new message.
+ */
+export const BrowseTableRequestSchema: GenMessage<BrowseTableRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_query, 34);
+
+/**
+ * @generated from message fugue.database.v1.BrowseTableResponse
+ */
+export type BrowseTableResponse = Message<"fugue.database.v1.BrowseTableResponse"> & {
+  /**
+   * query_id continues with FetchPage and FetchCell, as for RunQuery. The host
+   * reads at most 50,001 rows of a table.
+   *
+   * @generated from field: string query_id = 1;
+   */
+  queryId: string;
+
+  /**
+   * @generated from field: fugue.database.v1.DbResult result = 2;
+   */
+  result?: DbResult | undefined;
+
+  /**
+   * applied_filter is the condition that ran: the user's, or the one built from
+   * a foreign key.
+   *
+   * @generated from field: string applied_filter = 3;
+   */
+  appliedFilter: string;
+
+  /**
+   * no_backslash_escapes is true when the MySQL session runs with
+   * NO_BACKSLASH_ESCAPES: a client that writes a string literal for it must not
+   * escape a backslash.
+   *
+   * @generated from field: bool no_backslash_escapes = 4;
+   */
+  noBackslashEscapes: boolean;
+};
+
+/**
+ * Describes the message fugue.database.v1.BrowseTableResponse.
+ * Use `create(BrowseTableResponseSchema)` to create a new message.
+ */
+export const BrowseTableResponseSchema: GenMessage<BrowseTableResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_query, 35);
+
+/**
+ * CountRowsRequest counts the rows a filter keeps. It runs beside the session's
+ * cursor, on a connection of its own. Canceling the call, or closing the session,
+ * stops it; CancelQuery, which stops the session's statement, does not.
+ *
+ * @generated from message fugue.database.v1.CountRowsRequest
+ */
+export type CountRowsRequest = Message<"fugue.database.v1.CountRowsRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string workspace_id = 2;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string schema = 3;
+   */
+  schema: string;
+
+  /**
+   * @generated from field: string table = 4;
+   */
+  table: string;
+
+  /**
+   * @generated from field: string filter = 5;
+   */
+  filter: string;
+};
+
+/**
+ * Describes the message fugue.database.v1.CountRowsRequest.
+ * Use `create(CountRowsRequestSchema)` to create a new message.
+ */
+export const CountRowsRequestSchema: GenMessage<CountRowsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_query, 36);
+
+/**
+ * @generated from message fugue.database.v1.CountRowsResponse
+ */
+export type CountRowsResponse = Message<"fugue.database.v1.CountRowsResponse"> & {
+  /**
+   * @generated from field: int64 rows = 1;
+   */
+  rows: bigint;
+
+  /**
+   * error is set when the server refused the count or it was canceled.
+   *
+   * @generated from field: fugue.database.v1.DbStatementError error = 2;
+   */
+  error?: DbStatementError | undefined;
+};
+
+/**
+ * Describes the message fugue.database.v1.CountRowsResponse.
+ * Use `create(CountRowsResponseSchema)` to create a new message.
+ */
+export const CountRowsResponseSchema: GenMessage<CountRowsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_database_v1_query, 37);
 
 /**
  * DbValueKind is the type of a cell (DB-14).

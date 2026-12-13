@@ -41,6 +41,7 @@ const documents: DbEngineSpec = {
   supportsSchemas: false,
   schemasHint: "",
   sensitiveColumns: false,
+  workbench: ENGINES.get("postgres").workbench,
   validate: (d) => (d.database.trim() === "" ? { database: "Enter the collection set." } : {}),
 };
 const engines = createEngineRegistry([...ENGINES.list, documents]);

@@ -51,15 +51,32 @@ export function DatabaseSidebar() {
 
   const state = databaseViewStore.getState();
   const edit = useCallback((conn: DbConnectionVM) => databaseViewStore.getState().select({ kind: "connection", id: conn.id }), []);
+  const openObject = useCallback(
+    (row: Extract<DbTreeRow, { kind: "object" }>) => {
+      // A sequence, function or procedure has no rows to show.
+      if (row.object.kind !== "table" && row.object.kind !== "view" && row.object.kind !== "materialized_view") return;
+      databaseViewStore.getState().openTable({
+        connectionId: row.conn.id,
+        workspaceId,
+        schema: row.schema.name,
+        table: row.object.name.name,
+        schemaDisplay: row.schema.display,
+        tableDisplay: row.object.name.display,
+        fkJump: null,
+      });
+    },
+    [workspaceId],
+  );
   const activate = useCallback(
     (row: DbTreeRow) => {
       if (row.kind === "connection") {
         // Enter opens the form and the node; only the triangle and Left close it.
         edit(row.conn);
         if (row.expandable && !row.expanded) state.open(row.key);
-      } else if (row.kind !== "object" && row.kind !== "status" && row.kind !== "group") state.toggle(row.key);
+      } else if (row.kind === "object") openObject(row);
+      else if (row.kind !== "status" && row.kind !== "group") state.toggle(row.key);
     },
-    [edit, state],
+    [edit, state, openObject],
   );
   const nav = useDbTreeNav(rows, activate);
 
@@ -81,6 +98,7 @@ export function DatabaseSidebar() {
       remove: setDeleting,
       exportObject: (conn, schema, table) =>
         openExport({ workspaceId, name: table, engine: conn.engine, source: { kind: "table", connectionId: conn.id }, schema, table }),
+      openObject,
       copyName: (name) => void navigator.clipboard?.writeText(name).catch(() => undefined),
       retry: (key) => retryCatalog(key.split(":")[1] ?? ""),
       askPassword: setAsking,
@@ -89,7 +107,7 @@ export function DatabaseSidebar() {
       selectedId: selection?.kind === "connection" ? selection.id : undefined,
       positions,
     }),
-    [positions, edit, refresh, duplicate, retryCatalog, byId, nav.onKeyDown, selection, workspaceId],
+    [positions, edit, refresh, duplicate, retryCatalog, byId, nav.onKeyDown, selection, workspaceId, openObject],
   );
 
   return (

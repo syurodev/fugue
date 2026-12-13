@@ -141,6 +141,7 @@ const (
 	DatabaseExportPathInvalid   Code = "database.export_path_invalid"
 	DatabaseExportExists        Code = "database.export_exists"
 	DatabaseExportInvalid       Code = "database.export_invalid"
+	DatabaseInvalidFilter       Code = "database.invalid_filter"
 	DatabaseExportTooLarge      Code = "database.export_too_large"
 	DatabaseExportGrantInvalid  Code = "database.export_grant_invalid"
 )
@@ -246,6 +247,7 @@ func databaseRegistry() []Entry {
 		{DatabaseExportPathInvalid, true, "the export path is not an absolute path to a regular file in a directory, or it resolves to a directory, a device or a symlink pointing outside its directory"},
 		{DatabaseExportExists, true, "the export file exists and overwrite was not confirmed"},
 		{DatabaseExportInvalid, true, "an export needs exactly one read statement and, for SQL INSERT, a table name"},
+		{DatabaseInvalidFilter, true, "a table filter must be one condition; a second statement is refused"},
 		{DatabaseExportTooLarge, true, "the export reached the 4 GiB file limit and was removed"},
 		{DatabaseExportGrantInvalid, true, "the export grant token is missing, unknown, already used, expired, or belongs to another session or connection"},
 	}

@@ -41,7 +41,7 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.MemoryContainsSecret, errcode.MemoryLanguage, errcode.MemoryImportInvalid,
 		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid, errcode.SSHInvalidConfig, errcode.SSHImportInvalid, errcode.SSHKeyFileInvalid,
 		errcode.DatabaseInvalidConnection, errcode.DatabaseInvalidURL, errcode.DatabaseFileInvalid, errcode.DatabaseDBNotFound,
-		errcode.DatabaseExportPathInvalid, errcode.DatabaseExportInvalid:
+		errcode.DatabaseExportPathInvalid, errcode.DatabaseExportInvalid, errcode.DatabaseInvalidFilter:
 		return connect.CodeInvalidArgument
 	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,

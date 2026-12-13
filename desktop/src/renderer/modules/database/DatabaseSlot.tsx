@@ -15,6 +15,7 @@ import { ExportSheetHost } from "./export";
 import { type DbDraft, draftFromConnection, emptyDbDraft } from "./model/databaseModel";
 import type { SshPickerProps } from "./SshSslTab";
 import { type DatabaseSelection, databaseViewStore, useDatabaseView } from "./viewStore";
+import { WorkbenchHost } from "./workbench/WorkbenchHost";
 
 /** The file chooser the preload offers (the one the SSH key file uses); undefined in a browser preview, where the path is typed. */
 function pickFileBridge(): (() => Promise<string | null>) | undefined {
@@ -23,7 +24,10 @@ function pickFileBridge(): (() => Promise<string | null>) | undefined {
 }
 
 const sameSelection = (a: DatabaseSelection | null, b: DatabaseSelection | null) =>
-  a === b || (a?.kind === "connection" && b?.kind === "connection" && a.id === b.id) || (a?.kind === "new" && b?.kind === "new" && a.nonce === b.nonce);
+  a === b ||
+  (a?.kind === "connection" && b?.kind === "connection" && a.id === b.id) ||
+  (a?.kind === "new" && b?.kind === "new" && a.nonce === b.nonce) ||
+  (a?.kind === "tables" && b?.kind === "tables");
 
 export interface DatabaseSlotProps extends SlotProps {
   readonly SshPicker: ComponentType<SshPickerProps>;
@@ -147,7 +151,9 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
         }
       >
         <div className="@container flex min-h-0 flex-1" data-testid="db-slot" data-part="db-slot">
-          {seed ? (
+          {shown?.kind === "tables" ? (
+            <WorkbenchHost workspaceId={workspaceId} />
+          ) : seed ? (
             <DatabaseEditor
               key={editorKey}
               seed={seed}

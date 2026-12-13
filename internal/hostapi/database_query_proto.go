@@ -67,11 +67,38 @@ func protoDBResult(r *app.DBResult) *databasev1.DbResult {
 		out.Rows[i] = &databasev1.DbRow{Cells: cells}
 	}
 	if r.Err != nil {
-		out.Error = &databasev1.DbStatementError{
-			ErrorCode: string(r.Err.Code), SqlState: r.Err.SQLState, Message: r.Err.Message, Position: safeUint32(r.Err.Position),
-		}
+		out.Error = protoStatementError(r.Err)
 	}
 	return out
+}
+
+func protoStatementError(e *app.DBStatementError) *databasev1.DbStatementError {
+	return &databasev1.DbStatementError{ErrorCode: string(e.Code), SqlState: e.SQLState, Message: e.Message, Position: safeUint32(e.Position)}
+}
+
+// fkJump maps the proto jump; nil stays nil.
+func fkJump(j *databasev1.DbFkJump) *app.DBFKJump {
+	if j == nil {
+		return nil
+	}
+	out := &app.DBFKJump{SourceSchema: j.GetSourceSchema(), SourceTable: j.GetSourceTable(), Name: j.GetForeignKey()}
+	for _, v := range j.GetValues() {
+		out.Values = append(out.Values, app.DBValue{
+			Kind: valueKind(v.GetKind()), Bool: v.GetBoolValue(), Int: v.GetIntValue(), Text: v.GetText(), Len: v.GetLength(), Truncated: v.GetTruncated(),
+		})
+	}
+	return out
+}
+
+// valueKind is the inverse of protoValueKind; an unknown kind becomes Other.
+func valueKind(k databasev1.DbValueKind) app.DBValueKind {
+	names := [...]string{"NULL", "BOOL", "INT", "BIG_INT", "DECIMAL", "FLOAT", "TEXT", "BINARY", "DATE", "TIME", "TIMESTAMP", "JSON", "OTHER"}
+	for i, n := range names {
+		if databasev1.DbValueKind_value["DB_VALUE_KIND_"+n] == int32(k) {
+			return app.DBValueKind(i)
+		}
+	}
+	return app.DBValueKind(len(names) - 1)
 }
 
 func wrapTxState(s *databasev1.DbTransactionState) *databasev1.TransactionStateResponse {

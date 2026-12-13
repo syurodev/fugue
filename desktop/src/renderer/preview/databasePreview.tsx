@@ -50,6 +50,7 @@ import { connectionColorHex } from "../modules/database/model/databaseLabels";
 import { HostConnectionManager } from "../rpc/hostConnection";
 import { createUiFeed, type PreviewAgentRequest } from "./agentUiFeed";
 import { type ExportPreviewRecord, exportFakeHandlers, fakeDatabaseExportBridge } from "./databaseExportFake";
+import { queryServiceHandlers } from "./databaseQueryPreview";
 
 const NOW = Date.UTC(2026, 12 - 1, 13, 9, 30);
 
@@ -209,6 +210,7 @@ export function DatabasePreview() {
       });
       service(DatabaseService, {
         ...exportFakeHandlers(record.exports),
+        ...queryServiceHandlers(),
         listConnections: (req) =>
           create(ListConnectionsResponseSchema, {
             connections: connections.filter((c) => c.scopeKind === DbScopeKind.GLOBAL || c.workspaceId === req.workspaceId),
