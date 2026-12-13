@@ -174,8 +174,8 @@ func newSensitiveFixture(t *testing.T) *agentFixture {
 	a.driver.script = func(f *fakeConn) {
 		f.script("SELECT traced", &fakeScript{
 			cols: []ResultColumn{
-				{Name: "email", SourceSchema: schemaPublic, SourceTable: tableUsers, SourceColumn: "email"},
-				{Name: colSecret, SourceSchema: schemaPublic, SourceTable: tableUsers, SourceColumn: colSecret},
+				{Name: "email", SourceSchema: schemaPublic, SourceTable: tableUsers, SourceColumn: "email", SourceRelKind: "r"},
+				{Name: colSecret, SourceSchema: schemaPublic, SourceTable: tableUsers, SourceColumn: colSecret, SourceRelKind: "r"},
 				{Name: "aws"},
 				{Name: "jwt"},
 			},
@@ -183,7 +183,7 @@ func newSensitiveFixture(t *testing.T) *agentFixture {
 		})
 		f.script("SELECT api_handle FROM users", &fakeScript{cols: []ResultColumn{{Name: "api_handle"}, {Name: "x"}}, rows: [][]Value{{text("tok"), text("y")}}})
 		f.script("SELECT lower(api_handle) AS t FROM users", &fakeScript{cols: []ResultColumn{{Name: "t"}}, rows: [][]Value{{text("tok")}}})
-		f.script("SELECT 1 AS other", &fakeScript{cols: []ResultColumn{{Name: colOther}}, rows: [][]Value{{text("visible")}}})
+		f.script("SELECT 1 AS other", &fakeScript{cols: []ResultColumn{{Name: colOther}}, rows: [][]Value{{text(visibleCell)}}})
 		f.script("SELECT err", &fakeScript{err: newQueryError(errcode.DatabaseQueryFailed, "22P02", "bad input near "+fakeAWSKey(), 0, &Spec{})})
 	}
 	return a
@@ -236,7 +236,7 @@ func TestFug296RedactionOfUntracedSensitiveColumns(t *testing.T) {
 	for sql, want := range map[string]string{
 		"SELECT api_handle FROM users":             "«redacted:api_handle»",
 		"SELECT lower(api_handle) AS t FROM users": "«redacted:t»",
-		"SELECT 1 AS other":                        "visible",
+		"SELECT 1 AS other":                        visibleCell,
 	} {
 		if got := a.firstCell(sql); got != want {
 			t.Errorf("%q = %q, want %q", sql, got, want)

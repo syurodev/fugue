@@ -166,4 +166,7 @@ type ResultColumn struct {
 	// Nullable is nil when the server does not say.
 	Nullable                                *bool
 	SourceSchema, SourceTable, SourceColumn string
+	// SourceRelKind is the pg_class.relkind of the source relation (PostgreSQL): r
+	// and p are tables; v, m, f and the rest are not.
+	SourceRelKind string
 }

@@ -91,7 +91,7 @@ func TestFug296PostgresDeniesShowOfServerFilesAndAll(t *testing.T) {
 func TestFug296PostgresDeniesCredentialCatalogs(t *testing.T) {
 	t.Parallel()
 	wantAllRefused(t, EnginePostgres, checkRead,
-		"SELECT * FROM pg_authid", "SELECT * FROM pg_shadow", "SELECT * FROM pg_settings", "SELECT * FROM pg_catalog.pg_file_settings", "SELECT * FROM pg_hba_file_rules", "SELECT * FROM pg_ident_file_mappings", "SELECT * FROM pg_user_mapping", "SELECT * FROM pg_user_mappings",
+		"SELECT * FROM pg_authid", "SELECT * FROM pg_shadow", "SELECT s.most_common_vals FROM pg_catalog.pg_stats s", "SELECT * FROM pg_stats_ext", "SELECT * FROM pg_stats_ext_exprs", "SELECT * FROM pg_statistic", "SELECT * FROM pg_statistic_ext", "SELECT * FROM pg_statistic_ext_data", "SELECT * FROM pg_settings", "SELECT * FROM pg_catalog.pg_file_settings", "SELECT * FROM pg_hba_file_rules", "SELECT * FROM pg_ident_file_mappings", "SELECT * FROM pg_user_mapping", "SELECT * FROM pg_user_mappings",
 		"TABLE pg_catalog.pg_authid", `SELECT * FROM "PG_USER_MAPPING"`, "SELECT subconninfo FROM pg_subscription",
 	)
 }
@@ -119,7 +119,7 @@ func TestFug296MySQLDeniesCredentialTablesAndWaits(t *testing.T) {
 	t.Parallel()
 	wantAllRefused(t, EngineMySQL, checkRead,
 		"SELECT * FROM mysql.user", "SELECT authentication_string FROM MYSQL.USER", "SELECT * FROM `mysql`.`user`", "SELECT * FROM mysql . user",
-		"SELECT * FROM mysql.global_priv", "SELECT * FROM mysql.slave_master_info", "SELECT * FROM mysql.replica_master_info", "SELECT * FROM mysql.slave_relay_log_info", "SELECT * FROM mysql.servers", "SELECT * FROM slave_master_info", "SELECT * FROM mysql.password_history", "SELECT * FROM global_priv",
+		"SELECT * FROM mysql.global_priv", "SELECT * FROM information_schema.COLUMN_STATISTICS", "SELECT histogram FROM information_schema.column_statistics", "SELECT * FROM mysql.column_stats", "SELECT * FROM mysql.table_stats", "SELECT * FROM mysql.index_stats", "SELECT * FROM mysql.slave_master_info", "SELECT * FROM mysql.replica_master_info", "SELECT * FROM mysql.slave_relay_log_info", "SELECT * FROM mysql.servers", "SELECT * FROM slave_master_info", "SELECT * FROM mysql.password_history", "SELECT * FROM global_priv",
 		"SHOW GRANTS", "SHOW GRANTS FOR 'a'@'b'", "show create user root", "SHOW CREATE USER CURRENT_USER",
 		"SELECT MASTER_GTID_WAIT('x')", "SELECT master_pos_wait('f', 1)", "SELECT SOURCE_POS_WAIT('f', 1)",
 		"SELECT WAIT_FOR_EXECUTED_GTID_SET('x')", "SELECT SERVICE_GET_READ_LOCKS('n', 1)", "SELECT service_get_write_locks('n', 1)",
@@ -236,7 +236,7 @@ func TestFug296MySQLMasksEveryColumnOfAStatementThatTouchesASensitiveTable(t *te
 		for _, sql := range scripts {
 			fc.script(sql, &fakeScript{cols: cols, rows: [][]Value{{text("hunter-two")}}})
 		}
-		fc.script(selectOne, &fakeScript{cols: cols, rows: [][]Value{{text("visible")}}})
+		fc.script(selectOne, &fakeScript{cols: cols, rows: [][]Value{{text(visibleCell)}}})
 	}
 	for _, sql := range scripts {
 		res, err := f.svc.AgentQuery(t.Context(), &AgentInput{Connection: saved.ID, WorkspaceID: testWS, SessionID: agentSession, SQL: sql})
@@ -245,7 +245,7 @@ func TestFug296MySQLMasksEveryColumnOfAStatementThatTouchesASensitiveTable(t *te
 		}
 	}
 	res, err := f.svc.AgentQuery(t.Context(), &AgentInput{Connection: saved.ID, WorkspaceID: testWS, SessionID: agentSession, SQL: selectOne})
-	if err != nil || res.Err != nil || *res.Rows[0][0] != "visible" {
+	if err != nil || res.Err != nil || *res.Rows[0][0] != visibleCell {
 		t.Errorf("a statement that touches no sensitive table = %+v, %v", res, err)
 	}
 }
@@ -452,6 +452,58 @@ func TestFug296UnreadableRoleIsRefusedOffDevAndNotedOnDev(t *testing.T) {
 		}
 		if err != nil || res.RoleNote != noteRoleUnread {
 			t.Fatalf("dev with an unreadable role = %+v, %v", res, err)
+		}
+	}
+}
+
+// A column the server traced to a view, a materialized view or a system relation is
+// not a column of an ordinary table, so it is masked on a connection that has
+// sensitive patterns, whatever the statement names.
+func TestFug296ColumnsTracedToOtherRelationsAreMasked(t *testing.T) {
+	t.Parallel()
+	a := newAgentFixture(t)
+	c := a.conn
+	c.SensitiveColumns = []string{"*.orders.secret_col"}
+	a.conn = a.saveWithPassword(&c)
+	for kind, schema := range map[string]string{"v": schemaPublic, "m": schemaPublic, "f": schemaPublic, "r": "pg_catalog", "r2": "information_schema"} {
+		relKind := kind[:1]
+		sql := "SELECT * FROM rel_" + kind
+		a.scriptRows(sql, []ResultColumn{{Name: "c", SourceSchema: schema, SourceTable: "rel", SourceColumn: "c", SourceRelKind: relKind}}, text("hunter-two"))
+		if got := a.firstCell(sql); got != "«redacted:c»" {
+			t.Errorf("a column traced to relkind %s in %s = %q", relKind, schema, got)
+		}
+	}
+	a.scriptRows(plainSQL, []ResultColumn{{Name: "c", SourceSchema: schemaPublic, SourceTable: plainTable, SourceColumn: "c", SourceRelKind: "r"}}, text(visibleCell))
+	if got := a.firstCell(plainSQL); got != visibleCell {
+		t.Errorf("a column of an ordinary table = %q", got)
+	}
+}
+
+// A failed read of the active roles' grants is a powerful role, on both engines.
+func TestFug296MySQLFailedRoleGrantsReadIsPowerful(t *testing.T) {
+	t.Parallel()
+	failure := &fakeScript{err: errcode.New(errcode.Internal, "cannot read grants")}
+	direct := &fakeScript{cols: []ResultColumn{{Name: "p"}}, rows: [][]Value{{text("SELECT")}}}
+	for name, script := range map[string]func(*fakeConn){
+		"mysql": func(c *fakeConn) {
+			c.script(myRolePrivilegeSQL, direct)
+			c.script("SELECT CURRENT_ROLE()", &fakeScript{cols: []ResultColumn{{Name: "r"}}, rows: [][]Value{{text("`r`@`%`")}}})
+			c.script("SHOW GRANTS FOR CURRENT_USER() USING `r`@`%`", failure)
+		},
+		flavorMaria: func(c *fakeConn) {
+			c.script(myRolePrivilegeSQL, direct)
+			c.script("SELECT VERSION()", &fakeScript{cols: []ResultColumn{{Name: "v"}}, rows: [][]Value{{text("11.8.10-MariaDB")}}})
+			c.script("SELECT ROLE_NAME FROM information_schema.APPLICABLE_ROLES", failure)
+		},
+	} {
+		f := newFixture(t)
+		c := pgConn("my-" + name)
+		c.Engine, c.Port, c.SSL, c.EnvLabel = EngineMySQL, 3306, SSL{Mode: SSLRequire}, labelStg
+		saved := f.saveWithPassword(&c)
+		f.driver.script = script
+		_, err := f.svc.AgentQuery(t.Context(), &AgentInput{Connection: saved.ID, WorkspaceID: testWS, SessionID: agentSession, SQL: selectOne})
+		if errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
+			t.Errorf("%s: a failed read of the role's grants = %v, want a refusal", name, err)
 		}
 	}
 }

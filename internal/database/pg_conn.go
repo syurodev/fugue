@@ -150,12 +150,13 @@ func (c *pgLink) typeName(oid uint32) string {
 type pgSource struct {
 	schema, table, column string
 	notNull               bool
+	relKind               string
 }
 
 func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescription, cols []ResultColumn, oids []uint32) {
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pgCatalogBudget)
 	defer cancel()
-	rows, err := c.pool.Query(qctx, `SELECT a.attrelid, a.attnum, n.nspname, c.relname, a.attname, a.attnotnull
+	rows, err := c.pool.Query(qctx, `SELECT a.attrelid, a.attnum, n.nspname, c.relname, a.attname, a.attnotnull, c.relkind::text
 		FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE a.attrelid = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped`, oids)
 	if err != nil {
@@ -172,7 +173,7 @@ func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescripti
 			k key
 			s pgSource
 		)
-		if rows.Scan(&k.rel, &k.num, &s.schema, &s.table, &s.column, &s.notNull) != nil {
+		if rows.Scan(&k.rel, &k.num, &s.schema, &s.table, &s.column, &s.notNull, &s.relKind) != nil {
 			return
 		}
 		found[k] = s
@@ -182,6 +183,7 @@ func (c *pgLink) resolveSources(ctx context.Context, fds []pgconn.FieldDescripti
 			nullable := !s.notNull
 			cols[i].Nullable = &nullable
 			cols[i].SourceSchema, cols[i].SourceTable, cols[i].SourceColumn = cleanName(s.schema), cleanName(s.table), cleanName(s.column)
+			cols[i].SourceRelKind = s.relKind
 		}
 	}
 }

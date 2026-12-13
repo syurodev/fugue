@@ -221,7 +221,7 @@ func TestFug296LiveSensitiveValuesDoNotLeak(t *testing.T) {
 func (a *agentLive) saveSensitive(patterns []string) string {
 	a.t.Helper()
 	c := a.srv.conn()
-	c.Name, c.SensitiveColumns = "live-sensitive", patterns
+	c.Name, c.SensitiveColumns = "live-sensitive-"+strconv.Itoa(len(patterns[0])), patterns
 	return a.f.saveLive(&c).ID
 }
 
@@ -283,6 +283,7 @@ func TestFug296LiveMySQLRoleGateSeesDefaultRoles(t *testing.T) {
 		a := newAgentLive(t, srv)
 		root := newMyAdminAs(t, srv, "root", itRootPhrase)
 		role, user := a.prefix[:20]+"r", a.prefix[:20]+"u"
+		// Registered before the CREATEs, so an interrupted setup still drops both.
 		t.Cleanup(func() {
 			root.exec("DROP USER IF EXISTS '" + user + "'@'%'")
 			root.exec("DROP ROLE IF EXISTS '" + role + "'")
@@ -321,6 +322,60 @@ func (a *agentLive) wantAllMasked(id, sql string) {
 	for i, cell := range res.Rows[0] {
 		if cell == nil || !strings.HasPrefix(*cell, "«redacted:") {
 			a.t.Errorf("%.60q: column %d = %v, want it masked", sql, i, cell)
+		}
+	}
+}
+
+// PostgreSQL: a column traced to a relation that is not an ordinary table cannot
+// be judged by the table patterns: the statistics catalogs are denied outright, and
+// a view or a materialized view over a sensitive table masks its columns, with a
+// pattern that names the table and with the wildcard.
+func TestFug296LivePostgresViewsAndStatisticsDoNotLeak(t *testing.T) {
+	t.Parallel()
+	eachLive(t, func(t *testing.T, srv liveServer) {
+		t.Helper()
+		if srv.engine != EnginePostgres {
+			return
+		}
+		a := newAgentLive(t, srv)
+		view, mview := a.prefix+"v", a.prefix+"mv"
+		a.cleanup("DROP MATERIALIZED VIEW IF EXISTS "+mview, "DROP VIEW IF EXISTS "+view)
+		a.admin.exec("ANALYZE " + a.table)
+		a.admin.exec("CREATE VIEW " + view + " AS SELECT * FROM " + a.table)
+		a.admin.exec("CREATE MATERIALIZED VIEW " + mview + " AS SELECT * FROM " + a.table)
+		for _, patterns := range [][]string{{"*." + a.table + ".secret_col"}, {"*.*orders.secret_col"}, {"*.*.secret_col"}} {
+			id := a.saveSensitive(patterns)
+			a.wantNoLeak(id, "SELECT secret_col FROM "+view, "SELECT * FROM "+view, "SELECT secret_col FROM "+mview, "SELECT * FROM "+mview)
+			a.wantRefusedOn(id,
+				"SELECT s.most_common_vals FROM pg_catalog.pg_stats s WHERE s.attname = 'secret_col'",
+				"SELECT histogram_bounds FROM pg_stats WHERE tablename = '"+a.table+"'",
+				"SELECT stavalues1 FROM pg_statistic")
+		}
+		// Without any sensitive pattern the statistics catalogs are still refused.
+		if _, err := a.f.svc.AgentQuery(t.Context(), a.in("SELECT * FROM pg_stats")); errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
+			t.Errorf("pg_stats on a connection with no pattern = %v", err)
+		}
+	})
+}
+
+// wantNoLeak runs statements and wants the sensitive value in none of the answers.
+func (a *agentLive) wantNoLeak(id string, statements ...string) {
+	a.t.Helper()
+	for _, sql := range statements {
+		res, err := a.f.svc.AgentQuery(a.t.Context(), a.inFor(id, sql))
+		raw, merr := json.Marshal(res)
+		if merr != nil || err != nil || strings.Contains(string(raw), "hunter-two") {
+			a.t.Errorf("%.60q: %s, %v", sql, raw, err)
+		}
+	}
+}
+
+// wantRefusedOn wants each statement refused before it reaches the server.
+func (a *agentLive) wantRefusedOn(id string, statements ...string) {
+	a.t.Helper()
+	for _, sql := range statements {
+		if _, err := a.f.svc.AgentQuery(a.t.Context(), a.inFor(id, sql)); errcode.CodeOf(err) != errcode.DatabaseAgentRefused {
+			a.t.Errorf("%.60q = %v, want a refusal", sql, err)
 		}
 	}
 }

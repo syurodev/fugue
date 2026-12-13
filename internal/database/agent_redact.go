@@ -58,8 +58,13 @@ func sensitiveMask(c *Connection, cols []ResultColumn, sql string) []bool {
 	for i := range cols {
 		col := &cols[i]
 		switch {
-		case col.SourceColumn != "":
+		case isOrdinaryTable(col):
 			mask[i] = columnSensitive(c.SensitiveColumns, fold, col.SourceSchema, col.SourceTable, col.SourceColumn)
+		case col.SourceColumn != "":
+			// Traced to a view, a materialized view, a foreign table or a system
+			// relation: its values may be another relation's sensitive ones (a view
+			// over the table, pg_stats), so it cannot count as clean.
+			mask[i] = true
 		case mentions || matchesAny(targets, col.Name):
 			mask[i] = true
 		case touches:
@@ -84,6 +89,16 @@ func sensitiveReach(patterns, names []string) (touches, mentions bool) {
 		}
 	}
 	return touches, mentions
+}
+
+// isOrdinaryTable says the server traced the column to a column of an ordinary
+// table in a user schema, the only source the schema.table.column patterns can
+// judge.
+func isOrdinaryTable(col *ResultColumn) bool {
+	if col.SourceColumn == "" || (col.SourceRelKind != "r" && col.SourceRelKind != "p") {
+		return false
+	}
+	return col.SourceSchema != "pg_catalog" && col.SourceSchema != "information_schema" && !strings.HasPrefix(col.SourceSchema, "pg_")
 }
 
 // sensitiveColumnPatterns are the column segments of the three-part patterns.
