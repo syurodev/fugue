@@ -12,6 +12,10 @@ export type {
   CodeEditorProps,
   CodeEditorSnapshot,
   DefinitionAt,
+  SqlEditorDialect,
+  SqlEditorProps,
+  SqlSchemaNames,
+  SqlStatementRange,
 } from "./codeEditor/types";
 
 // CodeMirror is a chunk of its own: it loads the first time one of these mounts (a tab entering Edit, a Compare), never with the

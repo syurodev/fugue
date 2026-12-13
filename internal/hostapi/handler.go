@@ -35,7 +35,7 @@ const genericInternalMessage = "internal error"
 // public code and the host's versions in the typed detail.
 func connectCode(c errcode.Code) connect.Code {
 	switch c {
-	case errcode.InvalidArgument, errcode.InteractionOptionNotOffered, errcode.WorkspaceConfigInvalid, errcode.WorkspaceRootInvalid, errcode.WorkspaceNotText, errcode.ImageUnsupportedType,
+	case errcode.InvalidArgument, errcode.InteractionOptionNotOffered, errcode.WorkspaceConfigInvalid, errcode.WorkspaceRootInvalid, errcode.WorkspaceNotText, errcode.WorkspaceCreateInvalid, errcode.ImageUnsupportedType,
 		errcode.VendorInvalidProfile, errcode.VendorUnknownCommand, errcode.VendorCommandUnavailable, errcode.VendorCommandConflict, errcode.VendorWorkspaceMismatch, errcode.VendorInvalidMode,
 		errcode.AppStateInvalidDocument, errcode.SecretsInvalidName,
 		errcode.MemoryContainsSecret, errcode.MemoryLanguage, errcode.MemoryImportInvalid,
@@ -47,7 +47,7 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,
 		errcode.WorkitemsNotFound, errcode.LangNoServer, errcode.SSHNotFound, errcode.SSHKeyFileNotFound, errcode.DatabaseNotFound, errcode.DatabaseSessionNotFound, errcode.DatabaseCursorExpired:
 		return connect.CodeNotFound
-	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken, errcode.SSHNameTaken, errcode.DatabaseNameTaken, errcode.DatabaseExportExists:
+	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.WorkspaceFileExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken, errcode.SSHNameTaken, errcode.DatabaseNameTaken, errcode.DatabaseExportExists:
 		return connect.CodeAlreadyExists
 	case errcode.FailedPrecondition, errcode.UnsupportedVersion, errcode.InteractionAlreadyAnswered, errcode.InteractionStaleIncarnation, errcode.WorkspaceConfigChanged, errcode.WorkspaceFileChanged, errcode.WorkspaceConfigUnconfirmed,
 		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown, errcode.TasksTaskNotDone, errcode.TasksTaskNotRunning, errcode.TasksTaskNotRestartable, errcode.TasksRevisionConflict,
@@ -109,6 +109,10 @@ func toConnectError(ctx context.Context, backend app.Backend, err error) error {
 	var cvErr interface{ CurrentVersion() string }
 	if errors.As(err, &cvErr) {
 		detail.CurrentVersion = cvErr.CurrentVersion()
+	}
+	var wrErr interface{ WarningReasons() []string }
+	if errors.As(err, &wrErr) {
+		detail.WarningReasons = wrErr.WarningReasons()
 	}
 	var capErr interface {
 		RunningSessions() int64

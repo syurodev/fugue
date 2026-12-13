@@ -40,6 +40,17 @@ export interface FileTab {
   /** The caret (a character offset) and the scroll position the editor had in this tab: restored with the layout, never the text itself (FE-07). */
   readonly caret?: number;
   readonly scrollTop?: number;
+  /**
+   * What a `.sql` file runs against (FUG-293): the connection and the schema or database the user chose in the bar. It is the tab's own
+   * app state, kept in the layout: never written into the file.
+   */
+  readonly sql?: SqlFileChoice;
+}
+
+export interface SqlFileChoice {
+  readonly connectionId: string;
+  /** The schema or database the session defaults to; "" is the connection's own. */
+  readonly schema: string;
 }
 
 export interface SlotPane {
@@ -61,6 +72,8 @@ export interface SlotPane {
   /** On a File pane: the open files, in tab order, and the path of the active one. */
   readonly files?: readonly FileTab[];
   readonly activeFile?: string;
+  /** On a File pane opened with no session (a new `.sql` file from the Database tree): the workspace root its files are in. */
+  readonly rootName?: string;
 }
 
 /** What a module asks the frame to put in a slot. The frame assigns the id. */

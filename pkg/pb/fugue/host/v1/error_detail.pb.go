@@ -47,6 +47,10 @@ type ErrorDetail struct {
 	// current_version is present when code is workspace.file_changed: the SHA-256 (lowercase hex) of
 	// the bytes on disk now, or empty when the file is gone (file editor §5.1).
 	CurrentVersion string `protobuf:"bytes,8,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	// warning_reasons is present when code is database.warning_required: why the statements need the
+	// user's acknowledgment, from "write", "ddl", "unknown", "no_where" and "untrusted" (database.mdx
+	// §6). Fixed words; no SQL, names or values.
+	WarningReasons []string `protobuf:"bytes,9,rep,name=warning_reasons,json=warningReasons,proto3" json:"warning_reasons,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -137,11 +141,18 @@ func (x *ErrorDetail) GetCurrentVersion() string {
 	return ""
 }
 
+func (x *ErrorDetail) GetWarningReasons() []string {
+	if x != nil {
+		return x.WarningReasons
+	}
+	return nil
+}
+
 var File_fugue_host_v1_error_detail_proto protoreflect.FileDescriptor
 
 const file_fugue_host_v1_error_detail_proto_rawDesc = "" +
 	"\n" +
-	" fugue/host/v1/error_detail.proto\x12\rfugue.host.v1\"\xdb\x02\n" +
+	" fugue/host/v1/error_detail.proto\x12\rfugue.host.v1\"\x84\x03\n" +
 	"\vErrorDetail\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x124\n" +
 	"\x16supported_api_versions\x18\x02 \x03(\tR\x14supportedApiVersions\x12.\n" +
@@ -150,7 +161,8 @@ const file_fugue_host_v1_error_detail_proto_rawDesc = "" +
 	"\x10running_sessions\x18\x05 \x01(\x03R\x0frunningSessions\x12#\n" +
 	"\rsession_limit\x18\x06 \x01(\x03R\fsessionLimit\x12.\n" +
 	"\x13session_limit_scope\x18\a \x01(\tR\x11sessionLimitScope\x12'\n" +
-	"\x0fcurrent_version\x18\b \x01(\tR\x0ecurrentVersionB\xb2\x01\n" +
+	"\x0fcurrent_version\x18\b \x01(\tR\x0ecurrentVersion\x12'\n" +
+	"\x0fwarning_reasons\x18\t \x03(\tR\x0ewarningReasonsB\xb2\x01\n" +
 	"\x11com.fugue.host.v1B\x10ErrorDetailProtoP\x01Z5github.com/syurodev/fugue/pkg/pb/fugue/host/v1;hostv1\xa2\x02\x03FHX\xaa\x02\rFugue.Host.V1\xca\x02\rFugue\\Host\\V1\xe2\x02\x19Fugue\\Host\\V1\\GPBMetadata\xea\x02\x0fFugue::Host::V1b\x06proto3"
 
 var (

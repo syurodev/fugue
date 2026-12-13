@@ -6,6 +6,7 @@ import { DatabaseSlot } from "./DatabaseSlot";
 import type { SshPickerProps } from "./SshSslTab";
 
 export type { SshPickerProps } from "./SshSslTab";
+export { sqlFileAddon } from "./sqlfile";
 
 /**
  * The Database section: a connection tree in the sidebar and the connection form in the slot (fugue.database.v1, database.mdx §5 and

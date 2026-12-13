@@ -87,6 +87,9 @@ const (
 	// WorkspaceServiceWriteWorkspaceFileProcedure is the fully-qualified name of the WorkspaceService's
 	// WriteWorkspaceFile RPC.
 	WorkspaceServiceWriteWorkspaceFileProcedure = "/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile"
+	// WorkspaceServiceCreateWorkspaceFileProcedure is the fully-qualified name of the
+	// WorkspaceService's CreateWorkspaceFile RPC.
+	WorkspaceServiceCreateWorkspaceFileProcedure = "/fugue.workspace.v1.WorkspaceService/CreateWorkspaceFile"
 	// WorkspaceServiceSetOpenFilesProcedure is the fully-qualified name of the WorkspaceService's
 	// SetOpenFiles RPC.
 	WorkspaceServiceSetOpenFilesProcedure = "/fugue.workspace.v1.WorkspaceService/SetOpenFiles"
@@ -118,6 +121,7 @@ type WorkspaceServiceClient interface {
 	ReadLocalImage(context.Context, *connect.Request[v1.ReadLocalImageRequest]) (*connect.Response[v1.ReadLocalImageResponse], error)
 	ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error)
 	WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error)
+	CreateWorkspaceFile(context.Context, *connect.Request[v1.CreateWorkspaceFileRequest]) (*connect.Response[v1.CreateWorkspaceFileResponse], error)
 	SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error)
 	FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error)
 	ReadTurnBaseline(context.Context, *connect.Request[v1.ReadTurnBaselineRequest]) (*connect.Response[v1.ReadTurnBaselineResponse], error)
@@ -242,6 +246,12 @@ func NewWorkspaceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(workspaceServiceMethods.ByName("WriteWorkspaceFile")),
 			connect.WithClientOptions(opts...),
 		),
+		createWorkspaceFile: connect.NewClient[v1.CreateWorkspaceFileRequest, v1.CreateWorkspaceFileResponse](
+			httpClient,
+			baseURL+WorkspaceServiceCreateWorkspaceFileProcedure,
+			connect.WithSchema(workspaceServiceMethods.ByName("CreateWorkspaceFile")),
+			connect.WithClientOptions(opts...),
+		),
 		setOpenFiles: connect.NewClient[v1.SetOpenFilesRequest, v1.SetOpenFilesResponse](
 			httpClient,
 			baseURL+WorkspaceServiceSetOpenFilesProcedure,
@@ -283,6 +293,7 @@ type workspaceServiceClient struct {
 	readLocalImage         *connect.Client[v1.ReadLocalImageRequest, v1.ReadLocalImageResponse]
 	readLocalFile          *connect.Client[v1.ReadLocalFileRequest, v1.ReadLocalFileResponse]
 	writeWorkspaceFile     *connect.Client[v1.WriteWorkspaceFileRequest, v1.WriteWorkspaceFileResponse]
+	createWorkspaceFile    *connect.Client[v1.CreateWorkspaceFileRequest, v1.CreateWorkspaceFileResponse]
 	setOpenFiles           *connect.Client[v1.SetOpenFilesRequest, v1.SetOpenFilesResponse]
 	findWorkspaceFiles     *connect.Client[v1.FindWorkspaceFilesRequest, v1.FindWorkspaceFilesResponse]
 	readTurnBaseline       *connect.Client[v1.ReadTurnBaselineRequest, v1.ReadTurnBaselineResponse]
@@ -378,6 +389,11 @@ func (c *workspaceServiceClient) WriteWorkspaceFile(ctx context.Context, req *co
 	return c.writeWorkspaceFile.CallUnary(ctx, req)
 }
 
+// CreateWorkspaceFile calls fugue.workspace.v1.WorkspaceService.CreateWorkspaceFile.
+func (c *workspaceServiceClient) CreateWorkspaceFile(ctx context.Context, req *connect.Request[v1.CreateWorkspaceFileRequest]) (*connect.Response[v1.CreateWorkspaceFileResponse], error) {
+	return c.createWorkspaceFile.CallUnary(ctx, req)
+}
+
 // SetOpenFiles calls fugue.workspace.v1.WorkspaceService.SetOpenFiles.
 func (c *workspaceServiceClient) SetOpenFiles(ctx context.Context, req *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error) {
 	return c.setOpenFiles.CallUnary(ctx, req)
@@ -413,6 +429,7 @@ type WorkspaceServiceHandler interface {
 	ReadLocalImage(context.Context, *connect.Request[v1.ReadLocalImageRequest]) (*connect.Response[v1.ReadLocalImageResponse], error)
 	ReadLocalFile(context.Context, *connect.Request[v1.ReadLocalFileRequest]) (*connect.Response[v1.ReadLocalFileResponse], error)
 	WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error)
+	CreateWorkspaceFile(context.Context, *connect.Request[v1.CreateWorkspaceFileRequest]) (*connect.Response[v1.CreateWorkspaceFileResponse], error)
 	SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error)
 	FindWorkspaceFiles(context.Context, *connect.Request[v1.FindWorkspaceFilesRequest]) (*connect.Response[v1.FindWorkspaceFilesResponse], error)
 	ReadTurnBaseline(context.Context, *connect.Request[v1.ReadTurnBaselineRequest]) (*connect.Response[v1.ReadTurnBaselineResponse], error)
@@ -533,6 +550,12 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 		connect.WithSchema(workspaceServiceMethods.ByName("WriteWorkspaceFile")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workspaceServiceCreateWorkspaceFileHandler := connect.NewUnaryHandler(
+		WorkspaceServiceCreateWorkspaceFileProcedure,
+		svc.CreateWorkspaceFile,
+		connect.WithSchema(workspaceServiceMethods.ByName("CreateWorkspaceFile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	workspaceServiceSetOpenFilesHandler := connect.NewUnaryHandler(
 		WorkspaceServiceSetOpenFilesProcedure,
 		svc.SetOpenFiles,
@@ -589,6 +612,8 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 			workspaceServiceReadLocalFileHandler.ServeHTTP(w, r)
 		case WorkspaceServiceWriteWorkspaceFileProcedure:
 			workspaceServiceWriteWorkspaceFileHandler.ServeHTTP(w, r)
+		case WorkspaceServiceCreateWorkspaceFileProcedure:
+			workspaceServiceCreateWorkspaceFileHandler.ServeHTTP(w, r)
 		case WorkspaceServiceSetOpenFilesProcedure:
 			workspaceServiceSetOpenFilesHandler.ServeHTTP(w, r)
 		case WorkspaceServiceFindWorkspaceFilesProcedure:
@@ -674,6 +699,10 @@ func (UnimplementedWorkspaceServiceHandler) ReadLocalFile(context.Context, *conn
 
 func (UnimplementedWorkspaceServiceHandler) WriteWorkspaceFile(context.Context, *connect.Request[v1.WriteWorkspaceFileRequest]) (*connect.Response[v1.WriteWorkspaceFileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.WriteWorkspaceFile is not implemented"))
+}
+
+func (UnimplementedWorkspaceServiceHandler) CreateWorkspaceFile(context.Context, *connect.Request[v1.CreateWorkspaceFileRequest]) (*connect.Response[v1.CreateWorkspaceFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.workspace.v1.WorkspaceService.CreateWorkspaceFile is not implemented"))
 }
 
 func (UnimplementedWorkspaceServiceHandler) SetOpenFiles(context.Context, *connect.Request[v1.SetOpenFilesRequest]) (*connect.Response[v1.SetOpenFilesResponse], error) {

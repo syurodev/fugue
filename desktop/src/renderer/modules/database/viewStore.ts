@@ -20,6 +20,10 @@ export interface DatabaseViewState {
   readonly expanded: ReadonlySet<string>;
   /** The open table tabs of the workbench (FUG-292). */
   readonly workbench: TabsState;
+  /** A new `.sql` file the tree made, waiting for a slot to open it (the tree has no slot of its own): FUG-293. */
+  readonly sqlFileRequest: SqlFileRequest | null;
+  requestSqlFile(request: Omit<SqlFileRequest, "nonce">): void;
+  clearSqlFileRequest(nonce: number): void;
   setWorkspace(workspaceId: string): void;
   select(selection: DatabaseSelection | null): void;
   newConnection(): void;
@@ -34,16 +38,29 @@ export interface DatabaseViewState {
   activateTab(id: string): void;
 }
 
+/** A `.sql` file to open: where it is and the connection it runs on. */
+export interface SqlFileRequest {
+  readonly nonce: number;
+  readonly workspaceId: string;
+  readonly rootName: string;
+  readonly path: string;
+  readonly connectionId: string;
+}
+
 export type DatabaseViewStore = StoreApi<DatabaseViewState>;
 
 export function createDatabaseViewStore(): DatabaseViewStore {
   let nonce = 0;
   let jumps = 0;
+  let requests = 0;
   return createStore<DatabaseViewState>()((set) => ({
     workspaceId: "",
     selection: null,
     expanded: new Set<string>(),
     workbench: noTabs,
+    sqlFileRequest: null,
+    requestSqlFile: (request) => set({ sqlFileRequest: { ...request, nonce: ++requests } }),
+    clearSqlFileRequest: (nonce) => set((s) => (s.sqlFileRequest?.nonce === nonce ? { sqlFileRequest: null } : s)),
     setWorkspace: (workspaceId) => set((s) => (s.workspaceId === workspaceId ? s : { workspaceId })),
     select: (selection) => set({ selection }),
     newConnection: () => set({ selection: { kind: "new", nonce: ++nonce } }),

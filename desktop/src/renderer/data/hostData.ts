@@ -30,6 +30,7 @@ import { createDatabaseActions, type DbActions } from "./databaseActions";
 import { invalidateDatabase, withDatabaseInvalidation } from "./databaseCache";
 import { createDbExportActions, type DbExportActions } from "./databaseExportActions";
 import { createDatabaseQueryActions, type DbQueryActions } from "./databaseQueryActions";
+import { createDatabaseRunActions, type DbRunActions } from "./databaseRunActions";
 import { createFailureActions, type FailureActions } from "./failureActions";
 import { createInteractionActions, type InteractionActions } from "./interactionActions";
 import { createLangActions, type LangActions } from "./lang";
@@ -127,6 +128,8 @@ export interface HostData {
   readonly databaseExport: DbExportActions;
   /** The table workbench's calls: structure, sessions, browse, count and paging (FUG-292). */
   readonly databaseQuery: DbQueryActions;
+  /** Running SQL from a file: RunQuery, the transaction, history and completion (FUG-293). */
+  readonly databaseRun: DbRunActions;
   /** This window's saved layout (fugue.appstate.v1). */
   readonly windowLayout: WindowLayoutStore;
   /** Workspace dialogs and settings: every successful write marks the workspace reads stale. */
@@ -329,6 +332,7 @@ export function createHostData({
       typeof window === "undefined" ? undefined : window.fugue?.databaseExport,
     ),
     databaseQuery: createDatabaseQueryActions(createClient(DatabaseService, transport)),
+    databaseRun: createDatabaseRunActions(createClient(DatabaseService, transport)),
     windowLayout,
     workspaces,
     localImages: createLocalImageReader(createClient(WorkspaceService, transport)),

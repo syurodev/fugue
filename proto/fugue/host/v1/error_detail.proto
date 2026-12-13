@@ -27,4 +27,8 @@ message ErrorDetail {
   // current_version is present when code is workspace.file_changed: the SHA-256 (lowercase hex) of
   // the bytes on disk now, or empty when the file is gone (file editor §5.1).
   string current_version = 8;
+  // warning_reasons is present when code is database.warning_required: why the statements need the
+  // user's acknowledgment, from "write", "ddl", "unknown", "no_where" and "untrusted" (database.mdx
+  // §6). Fixed words; no SQL, names or values.
+  repeated string warning_reasons = 9;
 }

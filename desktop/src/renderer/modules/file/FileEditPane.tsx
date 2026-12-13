@@ -3,7 +3,7 @@
 
 import { Copy, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Banner, Button, CodeCompare, type CodeCompareHandle, CodeEditor, type CodeEditorHandle, type DefinitionAt } from "../../../kit";
+import { Banner, Button, CodeCompare, type CodeCompareHandle, CodeEditor, type CodeEditorHandle, type DefinitionAt, type SqlEditorProps } from "../../../kit";
 import { copyText } from "../../data";
 import { DiffBar, type DiffLayout, editorDiff, type UsableBase } from "./FileDiffPane";
 import type { FileTabController } from "./fileEditController";
@@ -25,6 +25,8 @@ export function FileEditPane({
   onViewChange,
   onGoToDefinition,
   diff,
+  sql,
+  onHandle,
 }: {
   readonly controller: FileTabController;
   readonly fileName: string;
@@ -35,10 +37,17 @@ export function FileEditPane({
   readonly onGoToDefinition?: (at: DefinitionAt) => void;
   /** Set while the File | Diff switch is on Diff. */
   readonly diff?: EditorDiff | undefined;
+  /** What an addon makes of the editor (FUG-293: a SQL dialect, completion and Run). */
+  readonly sql?: SqlEditorProps | undefined;
+  /** The editor's handle, for an addon that reads the selection and marks the buffer; null when it goes away. */
+  readonly onHandle?: ((handle: CodeEditorHandle | null) => void) | undefined;
 }) {
   const snap = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const buffer = useRef<CodeEditorHandle | null>(null);
   const compare = useRef<CodeCompareHandle | null>(null);
+  // Read through a ref: the callback below must stay the same function for the life of the tab.
+  const latestOnHandle = useRef(onHandle);
+  latestOnHandle.current = onHandle;
   const [copied, setCopied] = useState(false);
   const [hunks, setHunks] = useState(0);
   const mine = useMemo(() => (snap.compare ? (buffer.current?.text() ?? "") : ""), [snap.compare]);
@@ -49,9 +58,11 @@ export function FileEditPane({
       if (!handle) return;
       buffer.current = handle;
       controller.attach(handle);
+      latestOnHandle.current?.(handle);
       return () => {
         controller.detach();
         buffer.current = null;
+        latestOnHandle.current?.(null);
       };
     },
     [controller],
@@ -165,6 +176,7 @@ export function FileEditPane({
           onSave={onSave}
           onViewChange={onViewChange}
           onGoToDefinition={onGoToDefinition}
+          sql={sql}
           diff={diff ? editorDiff(diff.base, diff.layout, true) : undefined}
           onHunksChange={setHunks}
         />

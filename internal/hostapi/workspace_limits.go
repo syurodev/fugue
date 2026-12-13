@@ -18,7 +18,7 @@ func workspaceRequestLimit() connect.Interceptor {
 	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			switch req.Spec().Procedure {
-			case workspacev1connect.WorkspaceServiceWriteWorkspaceFileProcedure, workspacev1connect.WorkspaceServiceSetOpenFilesProcedure:
+			case workspacev1connect.WorkspaceServiceWriteWorkspaceFileProcedure, workspacev1connect.WorkspaceServiceCreateWorkspaceFileProcedure, workspacev1connect.WorkspaceServiceSetOpenFilesProcedure:
 			default:
 				if msg, ok := req.Any().(proto.Message); ok && proto.Size(msg) > app.WorkspaceConfigMaxBytes {
 					return nil, connect.NewError(connect.CodeResourceExhausted, clientMessage("the request exceeds the 256 KiB limit"))

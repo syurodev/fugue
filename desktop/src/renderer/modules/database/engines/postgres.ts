@@ -26,6 +26,13 @@ export const postgres: DbEngineSpec = {
   supportsSchemas: true,
   schemasHint: "Choose the schemas the tree shows. With none unchecked, every schema shows.",
   sensitiveColumns: true,
+  sqlFile: {
+    lexer: "postgres",
+    editorDialect: "postgresql",
+    schemaLabel: "Schema",
+    schemaStatement: (name) => `SET search_path TO ${quote(name)}`,
+    defaultSchema: () => "public",
+  },
   workbench: {
     sql: {
       quoteIdentifier: quote,

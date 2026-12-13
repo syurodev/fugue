@@ -31,7 +31,7 @@ export interface SavedFile {
   readonly mtimeNs: number;
 }
 
-export type WorkspaceFileFailure = "not_found" | "outside_root" | "not_text" | "read_only" | "too_large" | "changed" | "failed";
+export type WorkspaceFileFailure = "invalid" | "exists" | "not_found" | "outside_root" | "not_text" | "read_only" | "too_large" | "changed" | "failed";
 
 export class WorkspaceFileError extends Error {
   constructor(
@@ -45,6 +45,8 @@ export class WorkspaceFileError extends Error {
 }
 
 const FAILURES: Readonly<Record<string, WorkspaceFileFailure>> = {
+  "workspace.file_exists": "exists",
+  "workspace.create_invalid": "invalid",
   "workspace.file_not_found": "not_found",
   "workspace.path_outside_root": "outside_root",
   "workspace.path_denied": "outside_root",
@@ -75,6 +77,18 @@ export interface WriteRequest {
   readonly content: string;
 }
 
+/**
+ * A new query file: its place in a writable root. The host creates only an empty `.sql` file with a plain name outside hidden folders and
+ * node_modules, and never replaces a file that exists, so `content` is "" (the host refuses any text).
+ */
+export interface CreateRequest {
+  readonly workspaceId: string;
+  readonly rootName: string;
+  /** Relative to the root; the host makes the folders above it. */
+  readonly path: string;
+  readonly content: string;
+}
+
 /** One file the window has open, as `SetOpenFiles` names it. */
 export interface OpenFileRef {
   readonly workspaceId: string;
@@ -98,6 +112,8 @@ export interface WorkspaceFileEditor {
   /** The file's baseline for the diff. A failure of any kind is "none": the diff then falls back to the last version the tab saw. */
   readTurnBaseline(sessionId: string, workspaceId: string, rootName: string, path: string): Promise<TurnBaseline>;
   write(request: WriteRequest): Promise<SavedFile>;
+  /** Creates a file that does not exist yet (FUG-293). Fails with `exists` when anything is at the path. */
+  create(request: CreateRequest): Promise<SavedFile>;
   setOpenFiles(windowId: string, files: readonly OpenFileRef[]): Promise<void>;
 }
 
@@ -126,6 +142,14 @@ export function createWorkspaceFileEditor(client: WorkspaceClient, newCommandId:
     async write({ workspaceId, rootName, path, baseVersion, content }) {
       try {
         const res = await client.writeWorkspaceFile({ commandId: newCommandId(), workspaceId, rootName, path, baseVersion, content });
+        return { version: res.version, size: Number(res.size), mtimeNs: Number(res.mtimeNs) };
+      } catch (error) {
+        throw failureOf(error);
+      }
+    },
+    async create({ workspaceId, rootName, path, content }) {
+      try {
+        const res = await client.createWorkspaceFile({ workspaceId, rootName, path, content });
         return { version: res.version, size: Number(res.size), mtimeNs: Number(res.mtimeNs) };
       } catch (error) {
         throw failureOf(error);

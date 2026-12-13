@@ -2,7 +2,8 @@
 // difference between engines lives in a spec; the components and the draft model ask the spec and never compare an engine's name. A new engine is a
 // new spec in the registry (a document store has no schemas, another default port, no client certificate), and the form follows it.
 
-import type { DbAuthVM, DbEngineVM, DbSslModeVM } from "../../../data";
+import type { SqlEditorDialect } from "../../../../kit";
+import type { DbAuthVM, DbEngineVM, DbSslModeVM, SqlDialect } from "../../../data";
 
 /** The tabs of the connection form. A spec lists the ones its engine has. */
 export type DbTabId = "general" | "ssh" | "schemas" | "advanced";
@@ -46,6 +47,23 @@ export interface DbWorkbenchSpec {
   readonly rowEstimateNote: string;
 }
 
+/**
+ * What a `.sql` file needs to know about an engine (FUG-293). The editor, the runner and the bar read this and never compare an engine's
+ * name: another engine is another spec.
+ */
+export interface DbSqlFileSpec {
+  /** The tokenizer rules of the host's classifier for this engine: how the client finds the statement at the caret. */
+  readonly lexer: SqlDialect;
+  /** The dialect the editor highlights and completes keywords with. */
+  readonly editorDialect: SqlEditorDialect;
+  /** What the bar's schema choice is called, as the engine calls it. */
+  readonly schemaLabel: string;
+  /** The session-scoped statement that makes `name` the default schema or database; the host runs it as typed. */
+  readonly schemaStatement: (name: string) => string;
+  /** The schema an unqualified name means before the user chooses one: PostgreSQL's `public`, MySQL's own database. `database` is the connection's. */
+  readonly defaultSchema: (database: string) => string;
+}
+
 export interface DbEngineSpec {
   /** The key of the registry and of the draft. */
   readonly id: string;
@@ -82,6 +100,8 @@ export interface DbEngineSpec {
   readonly sensitiveColumns: boolean;
   /** The table workbench's SQL dialect and wording. */
   readonly workbench: DbWorkbenchSpec;
+  /** How a `.sql` file runs and completes on this engine. */
+  readonly sqlFile: DbSqlFileSpec;
   /** Extra rules of this engine, as errors by field; the common rules (name, host, port, label) are checked first. */
   readonly validate?: (draft: DbEngineDraftView) => Partial<Record<"user" | "database", string>>;
 }

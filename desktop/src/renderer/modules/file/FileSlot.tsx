@@ -4,7 +4,9 @@ import { Button, Dialog, DocumentTabs, FileTypeIcon, SlotContainer } from "../..
 import { NO_TURN_BASELINE, useRefreshLocalFile, useVendorSessions, useWorkspaceFiles } from "../../data";
 import {
   closeFileTab,
+  type FileAddon,
   type FileTab,
+  findFileAddon,
   mergeFileTabs,
   notifyUnsaved,
   registerUnsaved,
@@ -19,6 +21,11 @@ import { turnInProgress } from "./fileDiffModel";
 import { FileTabController } from "./fileEditController";
 
 const baseName = (path: string): string => path.replace(/\/+$/, "").split("/").pop() || path;
+
+/** The File slots that are on screen; a slot that unmounts and is back under the same id (it was moved) is not closed. */
+const mountedSlots = new Set<string>();
+const SLOT_RELEASE_DELAY_MS = 1500;
+const NO_ADDONS: readonly FileAddon[] = [];
 
 /** How long the caret and scroll of the editor must rest before they go into the layout. */
 const VIEW_STATE_DELAY_MS = 700;
@@ -35,7 +42,7 @@ interface TabEntry {
  * into the lite editor; the slot keeps the editing state of every tab (a tab with unsaved changes is never dropped),
  * tells the host which files are open, and hears when they change on disk.
  */
-export function FileSlot({ pane }: SlotProps) {
+export function FileSlot({ pane, addons = NO_ADDONS }: SlotProps & { readonly addons?: readonly FileAddon[] }) {
   const chrome = useSlotChrome();
   const actions = useSlotActions();
   const { data: sessions = [] } = useVendorSessions();
@@ -43,15 +50,18 @@ export function FileSlot({ pane }: SlotProps) {
   const refreshLocalFile = useRefreshLocalFile();
   const session = sessions.find((s) => s.sessionId === pane.sessionId);
   const workspaceId = session?.workspaceId ?? pane.workspaceId ?? "";
-  const rootName = session?.rootName ?? "";
+  const rootName = session?.rootName ?? pane.rootName ?? "";
   const files = useMemo(() => pane.files ?? [], [pane.files]);
   const active = files.find((f) => f.path === pane.activeFile) ?? files.at(-1);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const [editPaths, setEditPaths] = useState<Readonly<Record<string, string>>>({});
   const [closing, setClosing] = useState<string | null>(null);
+  /** A tab with an open database transaction that the user asked to close (FUG-293). */
+  const [closingTx, setClosingTx] = useState<string | null>(null);
 
-  const latest = useRef({ pane, files, workspaceId, rootName, wf, refreshLocalFile, actions });
-  latest.current = { pane, files, workspaceId, rootName, wf, refreshLocalFile, actions };
+  const latest = useRef({ pane, files, workspaceId, rootName, wf, refreshLocalFile, actions, addons });
+  latest.current = { pane, files, workspaceId, rootName, wf, refreshLocalFile, actions, addons };
+  const addonOf = useCallback((path: string): FileAddon | undefined => findFileAddon(latest.current.addons, baseName(path)), []);
   const entries = useRef(new Map<string, TabEntry>());
 
   const entryFor = (tab: FileTab): TabEntry => {
@@ -144,11 +154,27 @@ export function FileSlot({ pane }: SlotProps) {
     [wf, workspaceId, rootName],
   );
 
-  // Tabs that were closed leave nothing behind.
+  // Tabs that were closed leave nothing behind: not their editing state, and not what an addon held for them (a database session).
   useEffect(() => {
     const open = new Set(files.map((f) => f.path));
-    for (const path of [...entries.current.keys()]) if (!open.has(path)) entries.current.delete(path);
-  }, [files]);
+    for (const path of [...entries.current.keys()]) {
+      if (open.has(path)) continue;
+      entries.current.delete(path);
+      addonOf(path)?.release(pane.id, path);
+    }
+  });
+  // A slot that goes away lets its addons release too, but a moved slot comes back with the same id: release after it has stayed gone.
+  useEffect(() => {
+    mountedSlots.add(pane.id);
+    return () => {
+      mountedSlots.delete(pane.id);
+      const gone = [...entries.current.keys()];
+      setTimeout(() => {
+        if (mountedSlots.has(pane.id)) return;
+        for (const path of gone) addonOf(path)?.release(pane.id, path);
+      }, SLOT_RELEASE_DELAY_MS);
+    };
+  }, [pane.id, addonOf]);
 
   // Unsaved buffers, for the frame's close questions.
   useEffect(
@@ -160,8 +186,13 @@ export function FileSlot({ pane }: SlotProps) {
           const results = await Promise.all([...entries.current.values()].filter((e) => e.controller.dirty).map((e) => e.controller.save()));
           return results.every((r) => r === "saved");
         },
+        transactions: () => latest.current.files.filter((f) => addonOf(f.path)?.holds(pane.id, f.path)).map((f) => `${baseName(f.path)} (open transaction)`),
+        rollbackAll: async () => {
+          const ended = await Promise.all(latest.current.files.map((f) => addonOf(f.path)?.endHeld(pane.id, f.path) ?? Promise.resolve(true)));
+          return ended.every(Boolean);
+        },
       }),
-    [pane.id],
+    [pane.id, addonOf],
   );
 
   // Caret and scroll of the editors go into the layout (never the text): after they rest, and when the tab changes.
@@ -255,6 +286,7 @@ export function FileSlot({ pane }: SlotProps) {
   };
   const requestClose = (path: string) => {
     if (entries.current.get(path)?.controller.dirty) setClosing(path);
+    else if (addonOf(path)?.holds(pane.id, path)) setClosingTx(path);
     else remove(path);
   };
   const closingEntry = closing === null ? undefined : entries.current.get(closing);
@@ -298,30 +330,63 @@ export function FileSlot({ pane }: SlotProps) {
       }}
     >
       {active ? (
-        <>
-          <FileViewer
-            tabs={tabsNode}
-            workspaceId={workspaceId}
-            rootName={rootName}
-            tab={active}
-            navigation={navigation}
-            turnRunning={turnRunning}
-            editing={{
-              controller: entryFor(active).controller,
-              available: wf !== undefined,
-              onResolved: (editPath) => {
-                const entry = entries.current.get(active.path);
-                if (entry && entry.editPath !== editPath) {
-                  entry.editPath = editPath;
-                  setEditPaths((known) => ({ ...known, [active.path]: editPath }));
-                  void entry.controller.refreshBaseline();
-                }
-              },
-              onViewChange,
-            }}
-          />
-        </>
+        <FileViewer
+          tabs={tabsNode}
+          workspaceId={workspaceId}
+          rootName={rootName}
+          tab={active}
+          navigation={navigation}
+          turnRunning={turnRunning}
+          addon={addonOf(active.path)}
+          slotId={pane.id}
+          onTabChange={(patch) =>
+            actions.openInThisSlot({ ...latest.current.pane, files: latest.current.files.map((f) => (f.path === active.path ? { ...f, ...patch } : f)) })
+          }
+          editing={{
+            controller: entryFor(active).controller,
+            available: wf !== undefined,
+            onResolved: (editPath) => {
+              const entry = entries.current.get(active.path);
+              if (entry && entry.editPath !== editPath) {
+                entry.editPath = editPath;
+                setEditPaths((known) => ({ ...known, [active.path]: editPath }));
+                void entry.controller.refreshBaseline();
+              }
+            },
+            onViewChange,
+          }}
+        />
       ) : null}
+      <Dialog
+        open={closingTx !== null}
+        onOpenChange={(open) => {
+          if (!open) setClosingTx(null);
+        }}
+        variant="confirm"
+        title={`Close ${closingTx === null ? "" : baseName(closingTx)}?`}
+        description="This file has a database transaction that is still open. Closing rolls it back: nothing it changed is kept."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setClosingTx(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const path = closingTx;
+                if (path === null) return;
+                void (addonOf(path)?.endHeld(pane.id, path) ?? Promise.resolve(true)).then((ended) => {
+                  if (!ended) return;
+                  setClosingTx(null);
+                  remove(path);
+                });
+              }}
+            >
+              Roll back and close
+            </Button>
+          </>
+        }
+      />
       <Dialog
         open={closing !== null}
         onOpenChange={(open) => {

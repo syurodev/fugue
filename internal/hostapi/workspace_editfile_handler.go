@@ -31,6 +31,27 @@ func (h *workspaceHandler) WriteWorkspaceFile(ctx context.Context, req *connect.
 	return connect.NewResponse(&workspacev1.WriteWorkspaceFileResponse{Version: stamp.Version, Size: stamp.Size, MtimeNs: stamp.MtimeNS}), nil
 }
 
+// CreateWorkspaceFile creates a new file, and the folders above it, in a
+// writable root (FUG-293). It never replaces a file. The content is passed on
+// and never logged.
+func (h *workspaceHandler) CreateWorkspaceFile(ctx context.Context, req *connect.Request[workspacev1.CreateWorkspaceFileRequest]) (*connect.Response[workspacev1.CreateWorkspaceFileResponse], error) {
+	svc, principal, err := h.fileAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Msg == nil {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "request is required"))
+	}
+	m := req.Msg
+	stamp, err := svc.CreateWorkspaceFile(ctx, &app.CreateWorkspaceFileCommand{
+		Principal: principal, WorkspaceID: m.WorkspaceId, RootName: m.RootName, Path: m.Path, Content: m.Content,
+	})
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&workspacev1.CreateWorkspaceFileResponse{Version: stamp.Version, Size: stamp.Size, MtimeNs: stamp.MtimeNS}), nil
+}
+
 // SetOpenFiles replaces one window's open-file set (file editor §5.2). The set
 // belongs to the calling connection and goes away with it.
 func (h *workspaceHandler) SetOpenFiles(ctx context.Context, req *connect.Request[workspacev1.SetOpenFilesRequest]) (*connect.Response[workspacev1.SetOpenFilesResponse], error) {

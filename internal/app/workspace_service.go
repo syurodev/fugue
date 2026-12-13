@@ -104,6 +104,7 @@ type WorkspaceBackend interface {
 	ReadLocalImage(context.Context, string, string, string, string) (*WorkspaceImageView, error)
 	ReadLocalFile(context.Context, string, string, string, string, int64, int64) (*WorkspaceLocalFileView, error)
 	WriteWorkspaceFile(context.Context, *WriteWorkspaceFileCommand) (*WorkspaceFileStamp, error)
+	CreateWorkspaceFile(context.Context, *CreateWorkspaceFileCommand) (*WorkspaceFileStamp, error)
 	SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error)
 	FindWorkspaceFiles(ctx context.Context, principal, id, query string, limit int) (*WorkspaceFindView, error)
 	ReadTurnBaseline(ctx context.Context, principal, sessionID, workspaceID, rootName, path string) (*TurnBaselineView, error)
@@ -449,7 +450,7 @@ func workspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 		return errcode.WorkspaceOwnershipInvalid, "workspace ownership or permissions are invalid"
 	case workspace.ErrIDInvalid, workspace.ErrConfirmationRequired, workspace.ErrDeleteFailed,
 		workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText,
-		workspace.ErrWriteFailed, workspace.ErrFileChanged, workspace.ErrFileReadOnly, workspace.ErrTooManyOpenFiles,
+		workspace.ErrWriteFailed, workspace.ErrFileChanged, workspace.ErrFileReadOnly, workspace.ErrFileExists, workspace.ErrCreateInvalid, workspace.ErrTooManyOpenFiles,
 		workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported, workspace.Code(errcode.WorkitemsConfigInvalid):
 		return additionalWorkspaceErrorCode(code)
 	default:
@@ -468,7 +469,7 @@ func additionalWorkspaceErrorCode(code workspace.Code) (errcode.Code, string) {
 	case workspace.ErrDeleteFailed:
 		return errcode.WorkspaceOwnershipInvalid, "workspace state could not be safely removed"
 	case workspace.ErrPathOutsideRoot, workspace.ErrFileNotFound, workspace.ErrFileTooLarge, workspace.ErrNotText,
-		workspace.ErrFileChanged, workspace.ErrFileReadOnly, workspace.ErrTooManyOpenFiles:
+		workspace.ErrFileChanged, workspace.ErrFileReadOnly, workspace.ErrFileExists, workspace.ErrCreateInvalid, workspace.ErrTooManyOpenFiles:
 		return fileErrorCode(code)
 	case workspace.ErrImagePathNotAllowed, workspace.ErrImageNotFound, workspace.ErrImageTooLarge, workspace.ErrImageUnsupported:
 		return imageErrorCode(code)

@@ -41,25 +41,9 @@ func (s *Service) resolveFile(ctx context.Context, workspaceID, rootName, path s
 	if path == "" || filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
 		return nil, NewError(ErrPathOutsideRoot, "the path must be relative to the workspace root")
 	}
-	ws, err := s.GetWorkspace(ctx, workspaceID)
+	root, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
 	if err != nil {
 		return nil, err
-	}
-	name, nameErr := resolveTargetRootName(ws.Roots, rootName)
-	if nameErr != nil {
-		return nil, nameErr
-	}
-	idx := slices.IndexFunc(ws.Roots, func(r Root) bool { return r.Name == name })
-	if idx == -1 {
-		return nil, NewError(ErrRootInvalid, "root not found in the workspace")
-	}
-	root := ws.Roots[idx]
-	if IsRootMissing(root) {
-		return nil, NewError(ErrRootMissing, "the root is missing on disk")
-	}
-	resolvedRoot, evalErr := filepath.EvalSymlinks(root.Path)
-	if evalErr != nil {
-		return nil, NewError(ErrRootMissing, "the root could not be resolved")
 	}
 	target, err := resolveInsideRoot(resolvedRoot, path)
 	if err != nil {
@@ -69,6 +53,32 @@ func (s *Service) resolveFile(ctx context.Context, workspaceID, rootName, path s
 		Path: target, RootAccess: root.Access,
 		Protected: s.protectedPath(resolvedRoot, filepath.Clean(path), target),
 	}, nil
+}
+
+// resolveRoot finds the named root of a workspace (the only one when the name is
+// empty) and returns it with its canonical path.
+func (s *Service) resolveRoot(ctx context.Context, workspaceID, rootName string) (Root, string, error) {
+	ws, err := s.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return Root{}, "", err
+	}
+	name, nameErr := resolveTargetRootName(ws.Roots, rootName)
+	if nameErr != nil {
+		return Root{}, "", nameErr
+	}
+	idx := slices.IndexFunc(ws.Roots, func(r Root) bool { return r.Name == name })
+	if idx == -1 {
+		return Root{}, "", NewError(ErrRootInvalid, "root not found in the workspace")
+	}
+	root := ws.Roots[idx]
+	if IsRootMissing(root) {
+		return Root{}, "", NewError(ErrRootMissing, "the root is missing on disk")
+	}
+	resolvedRoot, evalErr := filepath.EvalSymlinks(root.Path)
+	if evalErr != nil {
+		return Root{}, "", NewError(ErrRootMissing, "the root could not be resolved")
+	}
+	return root, resolvedRoot, nil
 }
 
 // protectedPath reports whether a write to the file must be refused whatever

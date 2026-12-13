@@ -256,6 +256,22 @@ message WriteWorkspaceFileResponse {
   int64 mtime_ns = 3;
 }
 
+// CreateWorkspaceFile creates one new file, and the folders above it, inside a writable root
+// (FUG-293: "New .sql file"). It never replaces: anything at the path, a symlink included, is
+// refused with workspace.file_exists. The same confinement, protected paths and 1 MiB limit as a
+// save apply. content is UTF-8 and is written as given.
+message CreateWorkspaceFileRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  string content = 4;
+}
+message CreateWorkspaceFileResponse {
+  string version = 1;
+  int64 size = 2;
+  int64 mtime_ns = 3;
+}
+
 // OpenFile names one file an editor window has open.
 message OpenFile {
   string workspace_id = 1;
@@ -339,6 +355,7 @@ service WorkspaceService {
   rpc ReadLocalImage(ReadLocalImageRequest) returns (ReadLocalImageResponse);
   rpc ReadLocalFile(ReadLocalFileRequest) returns (ReadLocalFileResponse);
   rpc WriteWorkspaceFile(WriteWorkspaceFileRequest) returns (WriteWorkspaceFileResponse);
+  rpc CreateWorkspaceFile(CreateWorkspaceFileRequest) returns (CreateWorkspaceFileResponse);
   rpc SetOpenFiles(SetOpenFilesRequest) returns (SetOpenFilesResponse);
   rpc FindWorkspaceFiles(FindWorkspaceFilesRequest) returns (FindWorkspaceFilesResponse);
   rpc ReadTurnBaseline(ReadTurnBaselineRequest) returns (ReadTurnBaselineResponse);

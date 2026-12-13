@@ -12,6 +12,7 @@ import { type DbRowActions, DbTreeRowView } from "./DbTreeRowView";
 import { useEngines } from "./engines";
 import { openExport } from "./export";
 import { ariaPositions, buildRows, type DbTreeRow, groupConnections } from "./model/databaseTree";
+import { useNewSqlFile } from "./sqlfile/useNewSqlFile";
 import { useCatalogLoads } from "./useCatalogLoads";
 import { useDbTreeNav } from "./useDbTreeNav";
 import { databaseViewStore, useDatabaseView } from "./viewStore";
@@ -49,6 +50,7 @@ export function DatabaseSidebar() {
     actions.refreshSchema(a.conn.id, workspaceId, a.database, a.schema),
   );
 
+  const newSqlFile = useNewSqlFile(workspaceId);
   const state = databaseViewStore.getState();
   const edit = useCallback((conn: DbConnectionVM) => databaseViewStore.getState().select({ kind: "connection", id: conn.id }), []);
   const openObject = useCallback(
@@ -97,6 +99,10 @@ export function DatabaseSidebar() {
           .catch((e: unknown) => setNotice(dbFailureText(classifyDbError(e))));
       },
       remove: setDeleting,
+      newSqlFile: (conn, choose) => {
+        setNotice(null);
+        void newSqlFile(conn, choose).then(setNotice);
+      },
       exportObject: (conn, schema, table) =>
         openExport({ workspaceId, name: table, engine: conn.engine, source: { kind: "table", connectionId: conn.id }, schema, table }),
       openObject,
@@ -108,7 +114,7 @@ export function DatabaseSidebar() {
       selectedId: selection?.kind === "connection" ? selection.id : undefined,
       positions,
     }),
-    [positions, edit, refresh, duplicate, retryCatalog, byId, nav.onKeyDown, selection, workspaceId, openObject],
+    [positions, edit, refresh, duplicate, retryCatalog, byId, nav.onKeyDown, selection, workspaceId, openObject, newSqlFile],
   );
 
   return (

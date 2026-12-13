@@ -1,0 +1,910 @@
+{
+ "description": "Statement splitting cases shared by the Go classifier (internal/database/classify) and the desktop splitter (desktop/src/shared/sqlSplit). Both read this file; add a case here, never in one side only. statements are the texts of the statements the host splits sql into, in order.",
+ "cases": [
+  {
+   "name": "two statements",
+   "dialect": "postgres",
+   "sql": "SELECT 1; SELECT 2",
+   "statements": [
+    "SELECT 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "two statements",
+   "dialect": "mysql",
+   "sql": "SELECT 1; SELECT 2",
+   "statements": [
+    "SELECT 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "no final semicolon, trailing semicolon",
+   "dialect": "postgres",
+   "sql": "SELECT 1;\nSELECT 2;\n",
+   "statements": [
+    "SELECT 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "empty statements are dropped",
+   "dialect": "postgres",
+   "sql": ";; ;\n;",
+   "statements": []
+  },
+  {
+   "name": "empty text",
+   "dialect": "mysql",
+   "sql": "",
+   "statements": []
+  },
+  {
+   "name": "white space only",
+   "dialect": "postgres",
+   "sql": " \t\r\n\f\u000b ",
+   "statements": []
+  },
+  {
+   "name": "text after the last semicolon",
+   "dialect": "mysql",
+   "sql": "SELECT 1; -- done",
+   "statements": [
+    "SELECT 1"
+   ]
+  },
+  {
+   "name": "a statement keeps its leading comment",
+   "dialect": "postgres",
+   "sql": "-- first\nSELECT 1;\n/* second */ SELECT 2",
+   "statements": [
+    "-- first\nSELECT 1",
+    "/* second */ SELECT 2"
+   ]
+  },
+  {
+   "name": "a semicolon inside parentheses still splits",
+   "dialect": "postgres",
+   "sql": "SELECT (1; 2)",
+   "statements": [
+    "SELECT (1",
+    "2)"
+   ]
+  },
+  {
+   "name": "line comment hides a semicolon",
+   "dialect": "postgres",
+   "sql": "SELECT 1 -- a;b\n; SELECT 2",
+   "statements": [
+    "SELECT 1 -- a;b",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "line comment hides a semicolon",
+   "dialect": "mysql",
+   "sql": "SELECT 1 -- a;b\n; SELECT 2",
+   "statements": [
+    "SELECT 1 -- a;b",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "comment only",
+   "dialect": "postgres",
+   "sql": "-- nothing",
+   "statements": []
+  },
+  {
+   "name": "comment only",
+   "dialect": "mysql",
+   "sql": "# nothing\n/* none */",
+   "statements": []
+  },
+  {
+   "name": "postgres: -- before any byte starts a comment",
+   "dialect": "postgres",
+   "sql": "SELECT 1 --x; SELECT 2",
+   "statements": [
+    "SELECT 1 --x; SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before a letter is not a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --x; SELECT 2",
+   "statements": [
+    "SELECT 1 --x",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before a digit is not a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --1; SELECT 2",
+   "statements": [
+    "SELECT 1 --1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before a space is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 -- x; SELECT 2\n; SELECT 3",
+   "statements": [
+    "SELECT 1 -- x; SELECT 2",
+    "SELECT 3"
+   ]
+  },
+  {
+   "name": "mysql: -- at the end of the text is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1; SELECT 2 --",
+   "statements": [
+    "SELECT 1",
+    "SELECT 2 --"
+   ]
+  },
+  {
+   "name": "mysql: -- before 0x01 is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --\u0001x; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 --\u0001x; y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before 0x09 is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --\tx; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 --\tx; y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before 0x1f is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --\u001fx; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 --\u001fx; y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before 0x20 is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 -- x; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 -- x; y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before 0x7f is a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --\u007fx; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 --\u007fx; y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before ! is not a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --!x; SELECT 2",
+   "statements": [
+    "SELECT 1 --!x",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before ~ is not a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --~x; SELECT 2",
+   "statements": [
+    "SELECT 1 --~x",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before a byte of 0x80 or more is unknown",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --\u0085x; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 --\u0085x",
+    "y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: -- before nbsp is unknown",
+   "dialect": "mysql",
+   "sql": "SELECT 1 --\u00a0x; SELECT 2",
+   "statements": [
+    "SELECT 1 --\u00a0x",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: -- before 0x01 is a comment",
+   "dialect": "postgres",
+   "sql": "SELECT 1 --\u0001x; y\n; SELECT 2",
+   "statements": [
+    "SELECT 1 --\u0001x; y",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: \\r ends a line comment",
+   "dialect": "postgres",
+   "sql": "SELECT 1 --a\r;SELECT 2",
+   "statements": [
+    "SELECT 1 --a",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: \\n ends a line comment",
+   "dialect": "postgres",
+   "sql": "SELECT 1 --a\n;SELECT 2",
+   "statements": [
+    "SELECT 1 --a",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: \\r does not end a line comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 -- a\r;SELECT 2",
+   "statements": [
+    "SELECT 1 -- a\r;SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: \\n ends a line comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 -- a\n;SELECT 2",
+   "statements": [
+    "SELECT 1 -- a",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: # starts a line comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 # a;b\n; SELECT 2",
+   "statements": [
+    "SELECT 1 # a;b",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: # is an operator",
+   "dialect": "postgres",
+   "sql": "SELECT 1 # a;b\n; SELECT 2",
+   "statements": [
+    "SELECT 1 # a",
+    "b",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: a # comment inside a string is text",
+   "dialect": "mysql",
+   "sql": "SELECT '#;x'; SELECT 2",
+   "statements": [
+    "SELECT '#;x'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: # \\r does not end it",
+   "dialect": "mysql",
+   "sql": "SELECT 1 # a\r;SELECT 2",
+   "statements": [
+    "SELECT 1 # a\r;SELECT 2"
+   ]
+  },
+  {
+   "name": "block comment hides a semicolon",
+   "dialect": "postgres",
+   "sql": "SELECT /* ; */ 1; SELECT 2",
+   "statements": [
+    "SELECT /* ; */ 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "block comment hides a semicolon",
+   "dialect": "mysql",
+   "sql": "SELECT /* ; */ 1; SELECT 2",
+   "statements": [
+    "SELECT /* ; */ 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: block comments nest",
+   "dialect": "postgres",
+   "sql": "/* a /* b ; */ c ; */ SELECT 1; SELECT 2",
+   "statements": [
+    "/* a /* b ; */ c ; */ SELECT 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: block comments do not nest",
+   "dialect": "mysql",
+   "sql": "/* a /* b ; */ c ; */ SELECT 1; SELECT 2",
+   "statements": [
+    "/* a /* b ; */ c",
+    "*/ SELECT 1",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "unclosed block comment",
+   "dialect": "postgres",
+   "sql": "SELECT 1; /* never ; closed",
+   "statements": [
+    "SELECT 1"
+   ]
+  },
+  {
+   "name": "unclosed block comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 /* never ; closed",
+   "statements": [
+    "SELECT 1 /* never ; closed"
+   ]
+  },
+  {
+   "name": "mysql: executable comment is a statement",
+   "dialect": "mysql",
+   "sql": "/*!50000 SELECT 1 */; SELECT 2",
+   "statements": [
+    "/*!50000 SELECT 1 */",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: MariaDB executable comment is a statement",
+   "dialect": "mysql",
+   "sql": "/*M!100100 SELECT 1 */; SELECT 2",
+   "statements": [
+    "/*M!100100 SELECT 1 */",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: /*! is a plain comment",
+   "dialect": "postgres",
+   "sql": "/*!50000 SELECT 1 */; SELECT 2",
+   "statements": [
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "a comment between statements stays with the next one",
+   "dialect": "mysql",
+   "sql": "SELECT 1;\n# two\nSELECT 2;",
+   "statements": [
+    "SELECT 1",
+    "# two\nSELECT 2"
+   ]
+  },
+  {
+   "name": "quoted semicolon",
+   "dialect": "postgres",
+   "sql": "SELECT 'a;b'; SELECT 2",
+   "statements": [
+    "SELECT 'a;b'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "quoted semicolon",
+   "dialect": "mysql",
+   "sql": "SELECT 'a;b'; SELECT 2",
+   "statements": [
+    "SELECT 'a;b'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "doubled quote",
+   "dialect": "postgres",
+   "sql": "SELECT 'it''s; ok'; SELECT 2",
+   "statements": [
+    "SELECT 'it''s; ok'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "doubled quote",
+   "dialect": "mysql",
+   "sql": "SELECT 'it''s; ok'; SELECT 2",
+   "statements": [
+    "SELECT 'it''s; ok'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: double quotes make an identifier",
+   "dialect": "postgres",
+   "sql": "SELECT \"a;b\" FROM t; SELECT 2",
+   "statements": [
+    "SELECT \"a;b\" FROM t",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: double quotes make a string",
+   "dialect": "mysql",
+   "sql": "SELECT \"a;b\"; SELECT 2",
+   "statements": [
+    "SELECT \"a;b\"",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: backticks make an identifier",
+   "dialect": "mysql",
+   "sql": "SELECT `a;b` FROM t; SELECT 2",
+   "statements": [
+    "SELECT `a;b` FROM t",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a backtick is no quote",
+   "dialect": "postgres",
+   "sql": "SELECT `a;b`; SELECT 2",
+   "statements": [
+    "SELECT `a",
+    "b`",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: doubled backtick",
+   "dialect": "mysql",
+   "sql": "SELECT `a``;b` FROM t; SELECT 2",
+   "statements": [
+    "SELECT `a``;b` FROM t",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "unclosed quote",
+   "dialect": "postgres",
+   "sql": "SELECT 'abc; SELECT 2",
+   "statements": [
+    "SELECT 'abc; SELECT 2"
+   ]
+  },
+  {
+   "name": "unclosed quote",
+   "dialect": "mysql",
+   "sql": "SELECT 1; SELECT \"abc; SELECT 2",
+   "statements": [
+    "SELECT 1",
+    "SELECT \"abc; SELECT 2"
+   ]
+  },
+  {
+   "name": "unclosed identifier",
+   "dialect": "postgres",
+   "sql": "SELECT \"abc; SELECT 2",
+   "statements": [
+    "SELECT \"abc; SELECT 2"
+   ]
+  },
+  {
+   "name": "an -- inside a string is text",
+   "dialect": "postgres",
+   "sql": "SELECT '--'; SELECT 2",
+   "statements": [
+    "SELECT '--'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "an -- inside an identifier is text",
+   "dialect": "mysql",
+   "sql": "SELECT `--`; SELECT 2",
+   "statements": [
+    "SELECT `--`",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: backslash escapes a quote",
+   "dialect": "mysql",
+   "sql": "SELECT 'a\\';b'; SELECT 2",
+   "statements": [
+    "SELECT 'a\\';b'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: backslash is plain in a standard string",
+   "dialect": "postgres",
+   "sql": "SELECT 'a\\'; SELECT 2",
+   "statements": [
+    "SELECT 'a\\'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: backslash escapes in an E string",
+   "dialect": "postgres",
+   "sql": "SELECT E'a\\';b'; SELECT 2",
+   "statements": [
+    "SELECT E'a\\';b'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: lower case e string",
+   "dialect": "postgres",
+   "sql": "SELECT e'a\\';b'; SELECT 2",
+   "statements": [
+    "SELECT e'a\\';b'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: E glued to a word is no E string",
+   "dialect": "postgres",
+   "sql": "SELECT xE'a\\'; SELECT 2",
+   "statements": [
+    "SELECT xE'a\\'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: backslash before the closing quote of a double quoted string",
+   "dialect": "mysql",
+   "sql": "SELECT \"a\\\";b\"; SELECT 2",
+   "statements": [
+    "SELECT \"a\\\";b\"",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: escaped backslash then quote",
+   "dialect": "mysql",
+   "sql": "SELECT 'a\\\\'; SELECT 2",
+   "statements": [
+    "SELECT 'a\\\\'",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: dollar quoted body",
+   "dialect": "postgres",
+   "sql": "DO $$ BEGIN PERFORM 1; END $$; SELECT 2",
+   "statements": [
+    "DO $$ BEGIN PERFORM 1; END $$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: tagged dollar quote",
+   "dialect": "postgres",
+   "sql": "CREATE FUNCTION f() RETURNS int AS $fn$ SELECT 1; $fn$ LANGUAGE sql; SELECT 2",
+   "statements": [
+    "CREATE FUNCTION f() RETURNS int AS $fn$ SELECT 1; $fn$ LANGUAGE sql",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a different tag does not close it",
+   "dialect": "postgres",
+   "sql": "SELECT $a$ x; $b$ y; $a$; SELECT 2",
+   "statements": [
+    "SELECT $a$ x; $b$ y; $a$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: $1 is a parameter",
+   "dialect": "postgres",
+   "sql": "SELECT $1; SELECT $2",
+   "statements": [
+    "SELECT $1",
+    "SELECT $2"
+   ]
+  },
+  {
+   "name": "postgres: $ inside an identifier",
+   "dialect": "postgres",
+   "sql": "SELECT a$b$; SELECT 2",
+   "statements": [
+    "SELECT a$b$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: unclosed dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT $$ a; b",
+   "statements": [
+    "SELECT $$ a; b"
+   ]
+  },
+  {
+   "name": "postgres: dollar quote with a digit first is no quote",
+   "dialect": "postgres",
+   "sql": "SELECT $1a$; SELECT 2",
+   "statements": [
+    "SELECT $1a$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: empty dollar body",
+   "dialect": "postgres",
+   "sql": "SELECT $$$$; SELECT 2",
+   "statements": [
+    "SELECT $$$$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: $$ is no quote",
+   "dialect": "mysql",
+   "sql": "SELECT $$a;b$$; SELECT 2",
+   "statements": [
+    "SELECT $$a",
+    "b$$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: -- inside a dollar body is text",
+   "dialect": "postgres",
+   "sql": "SELECT $$ -- ; $$; SELECT 2",
+   "statements": [
+    "SELECT $$ -- ; $$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: decimal and exponent",
+   "dialect": "mysql",
+   "sql": "SELECT 1.5e3; SELECT .5",
+   "statements": [
+    "SELECT 1.5e3",
+    "SELECT .5"
+   ]
+  },
+  {
+   "name": "postgres: decimal and exponent",
+   "dialect": "postgres",
+   "sql": "SELECT 1.5e3; SELECT .5",
+   "statements": [
+    "SELECT 1.5e3",
+    "SELECT .5"
+   ]
+  },
+  {
+   "name": "mysql: hex and binary",
+   "dialect": "mysql",
+   "sql": "SELECT 0x1F; SELECT 0b101",
+   "statements": [
+    "SELECT 0x1F",
+    "SELECT 0b101"
+   ]
+  },
+  {
+   "name": "postgres: hex, octal and binary",
+   "dialect": "postgres",
+   "sql": "SELECT 0x1F; SELECT 0o17; SELECT 0b1",
+   "statements": [
+    "SELECT 0x1F",
+    "SELECT 0o17",
+    "SELECT 0b1"
+   ]
+  },
+  {
+   "name": "mysql: a number glued to a keyword",
+   "dialect": "mysql",
+   "sql": "SELECT 1e1INTO @v; SELECT 2",
+   "statements": [
+    "SELECT 1e1INTO @v",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: a number glued to a keyword after a dot",
+   "dialect": "mysql",
+   "sql": "SELECT 1.5INTO @v; SELECT 2",
+   "statements": [
+    "SELECT 1.5INTO @v",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: a trailing dot number",
+   "dialect": "mysql",
+   "sql": "SELECT 1.INTO @v; SELECT 2",
+   "statements": [
+    "SELECT 1.INTO @v",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: an exponent with a sign",
+   "dialect": "mysql",
+   "sql": "SELECT 1e+1INTO @v; SELECT 2",
+   "statements": [
+    "SELECT 1e+1INTO @v",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: a plain integer glued to a word is an identifier",
+   "dialect": "mysql",
+   "sql": "SELECT * FROM 2024_sales; SELECT 2",
+   "statements": [
+    "SELECT * FROM 2024_sales",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: the dropped exponent hides a comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1.e-- 1 INTO @v;\nSELECT 2",
+   "statements": [
+    "SELECT 1.e-- 1 INTO @v;\nSELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: 0x without digits is an identifier",
+   "dialect": "mysql",
+   "sql": "SELECT 0xINTO @v; SELECT 2",
+   "statements": [
+    "SELECT 0xINTO @v",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: 0b12",
+   "dialect": "mysql",
+   "sql": "SELECT 0b12; SELECT 2",
+   "statements": [
+    "SELECT 0b12",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: underscore in a number",
+   "dialect": "postgres",
+   "sql": "SELECT 1_000; SELECT 2",
+   "statements": [
+    "SELECT 1_000",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a word glued to a number",
+   "dialect": "postgres",
+   "sql": "SELECT 123abc; SELECT 2",
+   "statements": [
+    "SELECT 123abc",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a dollar glued to a number is not a dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT 1$$;$$; SELECT 2",
+   "statements": [
+    "SELECT 1$$",
+    "$$; SELECT 2"
+   ]
+  },
+  {
+   "name": "a NUL byte in a MySQL comment",
+   "dialect": "mysql",
+   "sql": "SELECT 1 -- a\u0000b;\nSELECT 2",
+   "statements": [
+    "SELECT 1 -- a\u0000b;\nSELECT 2"
+   ]
+  },
+  {
+   "name": "multi-byte text",
+   "dialect": "postgres",
+   "sql": "SELECT 'é;日本'; SELECT '😀'; SELECT 3",
+   "statements": [
+    "SELECT 'é;日本'",
+    "SELECT '😀'",
+    "SELECT 3"
+   ]
+  },
+  {
+   "name": "multi-byte text",
+   "dialect": "mysql",
+   "sql": "SELECT 'é;日本'; SELECT '😀'; SELECT 3",
+   "statements": [
+    "SELECT 'é;日本'",
+    "SELECT '😀'",
+    "SELECT 3"
+   ]
+  },
+  {
+   "name": "unbalanced close parenthesis",
+   "dialect": "postgres",
+   "sql": "SELECT 1); SELECT 2",
+   "statements": [
+    "SELECT 1)",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "a long run of statements",
+   "dialect": "mysql",
+   "sql": "SELECT 1;SELECT 2;SELECT 3;SELECT 4;SELECT 5",
+   "statements": [
+    "SELECT 1",
+    "SELECT 2",
+    "SELECT 3",
+    "SELECT 4",
+    "SELECT 5"
+   ]
+  },
+  {
+   "name": "postgres: a $ after a word character starts no dollar quote (x$tag$)",
+   "dialect": "postgres",
+   "sql": "SELECT x$tag$ a; b$tag$; SELECT 2",
+   "statements": [
+    "SELECT x$tag$ a",
+    "b$tag$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a $$ after a word character starts no dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT a$$ x; y$$; SELECT 2",
+   "statements": [
+    "SELECT a$$ x",
+    "y$$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: the same tag after a space is a dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT $tag$ a; b $tag$; SELECT 2",
+   "statements": [
+    "SELECT $tag$ a; b $tag$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "postgres: a $ after a quote is a dollar quote",
+   "dialect": "postgres",
+   "sql": "SELECT 'a'$t$ x; y $t$; SELECT 2",
+   "statements": [
+    "SELECT 'a'$t$ x; y $t$",
+    "SELECT 2"
+   ]
+  },
+  {
+   "name": "mysql: $ after a word character is plain",
+   "dialect": "mysql",
+   "sql": "SELECT x$tag$ a; b$tag$; SELECT 2",
+   "statements": [
+    "SELECT x$tag$ a",
+    "b$tag$",
+    "SELECT 2"
+   ]
+  }
+ ]
+}

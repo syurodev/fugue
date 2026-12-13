@@ -52,6 +52,13 @@ type WriteWorkspaceFileCommand struct {
 	Content                                  string
 }
 
+// CreateWorkspaceFileCommand creates one new file with its first content.
+type CreateWorkspaceFileCommand struct {
+	Principal             string
+	WorkspaceID, RootName string
+	Path, Content         string
+}
+
 // FileChangedError is workspace.file_changed with the version now on disk, so
 // the editor can show its banner without another read. CurrentVersion is empty
 // when the file is gone.
@@ -109,6 +116,21 @@ func (s *WorkspaceService) WriteFile(ctx context.Context, cmd *WriteWorkspaceFil
 		s.files.openFiles.Notify(workspace.OpenFileRef{WorkspaceID: cmd.WorkspaceID, RootName: cmd.RootName, Path: cmd.Path})
 		return &WorkspaceFileStamp{Version: stamp.Version, Size: stamp.Size, MtimeNS: stamp.MtimeNS}, nil
 	})
+}
+
+// CreateFile serves the CreateWorkspaceFile Host API RPC: app only. It creates and
+// never replaces; the host's confinement, protected paths and size limit are
+// those of a save. The content is the file's first text and never reaches a log.
+func (s *WorkspaceService) CreateFile(ctx context.Context, cmd *CreateWorkspaceFileCommand) (*WorkspaceFileStamp, error) {
+	if !IsAppPrincipal(cmd.Principal) {
+		return nil, errcode.New(errcode.PermissionDenied, "only the app client may create workspace files")
+	}
+	stamp, err := s.domain.CreateFile(ctx, cmd.WorkspaceID, cmd.RootName, cmd.Path, cmd.Content)
+	if err != nil {
+		return nil, publicWorkspaceError(err)
+	}
+	s.files.openFiles.Notify(workspace.OpenFileRef{WorkspaceID: cmd.WorkspaceID, RootName: cmd.RootName, Path: cmd.Path})
+	return &WorkspaceFileStamp{Version: stamp.Version, Size: stamp.Size, MtimeNS: stamp.MtimeNS}, nil
 }
 
 // writeFingerprint identifies a command's content without keeping the content.
@@ -174,6 +196,8 @@ func fileErrorCode(code workspace.Code) (errcode.Code, string) {
 		workspace.ErrNotText:          {errcode.WorkspaceNotText, "the file is not UTF-8 text"},
 		workspace.ErrFileChanged:      {errcode.WorkspaceFileChanged, "the file changed on disk since it was read"},
 		workspace.ErrFileReadOnly:     {errcode.WorkspaceFileReadOnly, "the file is read-only"},
+		workspace.ErrFileExists:       {errcode.WorkspaceFileExists, "something already exists at the path"},
+		workspace.ErrCreateInvalid:    {errcode.WorkspaceCreateInvalid, "the file name, place or content is not allowed for a new query file"},
 		workspace.ErrTooManyOpenFiles: {errcode.InvalidArgument, "too many files are open (at most 256)"},
 	}
 	if p, ok := known[code]; ok {

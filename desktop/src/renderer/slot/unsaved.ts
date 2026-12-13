@@ -9,15 +9,21 @@ export interface UnsavedSource {
   has(path: string): boolean;
   /** Saves every unsaved buffer; resolves true when all of them were written. */
   saveAll(): Promise<boolean>;
+  /** Display names of the files that hold an open database transaction (FUG-293): closing them rolls it back, so the user is asked first. */
+  transactions?(): readonly string[];
+  /** Rolls every open transaction back; resolves true when all of them ended. */
+  rollbackAll?(): Promise<boolean>;
 }
 
 const sources = new Map<string, UnsavedSource>();
 const listeners = new Set<() => void>();
 let total = 0;
 
+const held = (s: UnsavedSource): readonly string[] => s.transactions?.() ?? [];
+
 const countAll = (): number => {
   let n = 0;
-  for (const s of sources.values()) n += s.names().length;
+  for (const s of sources.values()) n += s.names().length + held(s).length;
   return n;
 };
 
@@ -48,7 +54,7 @@ export const unsavedTotal = (): number => total;
 
 export function unsavedOfSlot(slotId: string): UnsavedSource | undefined {
   const s = sources.get(slotId);
-  return s && s.names().length > 0 ? s : undefined;
+  return s && s.names().length + held(s).length > 0 ? s : undefined;
 }
 
 export function slotHasUnsaved(slotId: string, path: string): boolean {
@@ -56,12 +62,22 @@ export function slotHasUnsaved(slotId: string, path: string): boolean {
 }
 
 /** Every source with unsaved buffers, for the window-close question. */
-export function allUnsaved(): { readonly names: readonly string[]; saveAll(): Promise<boolean> } {
-  const live = [...sources.values()].filter((s) => s.names().length > 0);
+export function allUnsaved(): {
+  readonly names: readonly string[];
+  readonly transactions: readonly string[];
+  saveAll(): Promise<boolean>;
+  rollbackAll(): Promise<boolean>;
+} {
+  const live = [...sources.values()].filter((s) => s.names().length + held(s).length > 0);
   return {
     names: live.flatMap((s) => s.names()),
+    transactions: live.flatMap(held),
     saveAll: async () => {
-      const results = await Promise.all(live.map((s) => s.saveAll()));
+      const results = await Promise.all(live.filter((s) => s.names().length > 0).map((s) => s.saveAll()));
+      return results.every(Boolean);
+    },
+    rollbackAll: async () => {
+      const results = await Promise.all(live.map((s) => s.rollbackAll?.() ?? Promise.resolve(true)));
       return results.every(Boolean);
     },
   };

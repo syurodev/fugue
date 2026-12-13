@@ -16,7 +16,7 @@ import {
   formatBytes,
   takesHeaderOption,
 } from "./exportModel";
-import { exportRequestStore, useExportTarget } from "./exportStore";
+import { exportRequestStore, useExportTarget, useIsExportHost } from "./exportStore";
 import { type ExportFlow, useExportFlow } from "./useExportFlow";
 
 const FORMAT_LABEL: Readonly<Record<ExportFormat, string>> = { csv: "CSV", tsv: "TSV", json: "JSON", markdown: "Markdown", sql: "SQL" };
@@ -24,7 +24,8 @@ const FORMAT_LABEL: Readonly<Record<ExportFormat, string>> = { csv: "CSV", tsv: 
 /** The sheet for the target the store holds; renders nothing while there is none. */
 export function ExportSheetHost() {
   const target = useExportTarget();
-  return target ? <ExportSheet key={`${target.workspaceId}:${target.name}`} target={target} /> : null;
+  const lead = useIsExportHost();
+  return target && lead ? <ExportSheet key={`${target.workspaceId}:${target.name}`} target={target} /> : null;
 }
 
 function ExportSheet({ target }: { readonly target: ExportTarget }) {

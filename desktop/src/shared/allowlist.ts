@@ -203,6 +203,8 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(WorkspaceService.method.readWorkspaceFile, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.writeWorkspaceFile, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
   rule(WorkspaceService.method.setOpenFiles, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
+  // New .sql file (FUG-293): creates a file in a writable root and never replaces one. It is in the host's large-request group with the save.
+  rule(WorkspaceService.method.createWorkspaceFile, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES),
   // Files rail and Quick open (FUG-267): a workspace id, a query of at most 256 bytes and a limit. App-only on the host.
   rule(WorkspaceService.method.findWorkspaceFiles, "unary", WORKSPACE_REQUEST_MAX_BYTES),
   // App state (FUG-162): window layouts and preferences. The cap is the host's own read cap.
@@ -292,7 +294,7 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(DatabaseService.method.closeSession, "unary", DATABASE_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.exportResult, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
   // The table workbench and its result grid (FUG-292): structure, a session per table tab, the browse of a table, its exact
-  // count and the paging of a result. RunQuery, the transaction and history RPCs stay shut: no screen calls them yet.
+  // count and the paging of a result.
   rule(DatabaseService.method.describeTable, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.tableDdl, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.browseTable, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
@@ -300,6 +302,15 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(DatabaseService.method.fetchPage, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.fetchCell, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
   rule(DatabaseService.method.cancelQuery, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  // Running SQL from a .sql file (FUG-293): RunQuery (1 MiB of SQL), the transaction, the history search and the completion snapshot. The host
+  // gives the whole DatabaseService one read cap, so these take it. ClearHistory and RegisterExportGrant stay shut: no screen calls the
+  // first, and only the main process may call the second.
+  rule(DatabaseService.method.runQuery, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.transactionState, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.commit, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.rollback, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.listHistory, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
+  rule(DatabaseService.method.completionSnapshot, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES),
 ];
 
 const byPath: ReadonlyMap<string, Rule> = new Map(ALLOWED_RULES.map((r) => [procedureOf(r.method), r]));
