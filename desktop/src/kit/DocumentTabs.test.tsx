@@ -127,4 +127,58 @@ describe("DocumentTabs", () => {
     render("c");
     expect(strip.scrollLeft).toBe(140 + 2 * 60 - 100);
   });
+
+  it("ties each tab to its panel both ways when it renders the panels", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    mounted.push({ root, host });
+    act(() =>
+      root.render(
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(DocumentTabs, {
+            tabs: [tab("a"), tab("b")],
+            value: "a",
+            onValueChange: () => {},
+            onClose: () => {},
+            "aria-label": "x",
+            renderPanel: (t: DocumentTab) => createElement("p", null, `panel ${t.id}`),
+          }),
+        ),
+      ),
+    );
+    const triggers = host.querySelectorAll<HTMLElement>('[role="tab"]');
+    const panels = host.querySelectorAll<HTMLElement>('[role="tabpanel"]');
+    expect(panels).toHaveLength(2);
+    triggers.forEach((trigger, i) => {
+      const controls = trigger.getAttribute("aria-controls");
+      expect(controls).toBeTruthy();
+      expect(panels[i]?.id).toBe(controls);
+      expect(panels[i]?.getAttribute("aria-labelledby")).toBe(trigger.id);
+    });
+    expect(panels[0]?.textContent).toBe("panel a");
+  });
+
+  it("keeps the close buttons out of the tab order and closes the focused tab with Delete or Backspace", () => {
+    const onClose = vi.fn();
+    const host = mount([tab("a"), tab("b")], "a", { onClose });
+    for (const button of host.querySelectorAll<HTMLElement>("button[aria-label^='Close']")) expect(button.getAttribute("tabindex")).toBe("-1");
+    const second = host.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    act(() => {
+      second?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenLastCalledWith("b");
+    act(() => {
+      second?.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    // A key on the close button is not a tab key: nothing extra closes.
+    const button = host.querySelector<HTMLElement>("button[aria-label='Close a.ts']");
+    act(() => {
+      button?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

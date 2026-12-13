@@ -57,7 +57,7 @@ const within = async (inner: Locator, outer: Locator): Promise<boolean> => {
 };
 
 for (const mode of ["light", "dark"] as const) {
-  test(`FUG-265 ${mode}: a crowded tab row has no scrollbar, keeps its 36 px, and every tab stays reachable`, async ({ page }) => {
+  test(`FUG-265 ${mode}: a crowded tab row has no scrollbar, keeps its 36 px row, and every tab stays reachable`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
     await openFiles(page, mode);
@@ -214,7 +214,7 @@ for (const mode of ["light", "dark"] as const) {
 // A narrow File slot with one tab: the tab fits (its name is cut) instead of scrolling, and nothing else of the strip shows.
 const GUARD = "internal/git/guard.go";
 for (const mode of ["light", "dark"] as const) {
-  test(`FUG-265 ${mode}: in a narrow File slot a lone tab fits, with no scrollbar of either direction and a 36 px row`, async ({ page }) => {
+  test(`FUG-265 ${mode}: in a narrow File slot a lone tab fits, with no scrollbar of either direction and a 32 px strip in the 36 px row`, async ({ page }) => {
     const problems: string[] = [];
     page.on("pageerror", (err) => problems.push(err.message));
     await page.setViewportSize({ width: 560, height: 860 });

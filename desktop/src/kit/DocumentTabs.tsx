@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
-import { ShadcnTabs, ShadcnTabsList, ShadcnTabsTrigger } from "./shadcn-tabs";
+import { ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger } from "./shadcn-tabs";
 import { Tooltip } from "./Tooltip";
 
 export interface DocumentTab {
@@ -29,13 +29,33 @@ export interface DocumentTabsProps {
   /** `data-part` of each tab (its wrapper, which holds the trigger and the close button). */
   readonly tabPart?: string;
   readonly className?: string;
+  /** `data-part` of the tabs root. */
+  readonly part?: string;
+  /** Classes of the box around the strip (padding of the strip inside its island). */
+  readonly headerClassName?: string;
+  /** Renders each tab's panel inside the one tabs root, so a tab and its panel point at each other (`aria-controls`, `aria-labelledby`). */
+  readonly renderPanel?: (tab: DocumentTab) => ReactNode;
+  readonly panelClassName?: string;
 }
 
 /**
  * The strip of open documents (files, tables): shadcn default tabs, a close button per tab, a sideways scroll without a bar when there are
  * many, and the active tab kept in view. Arrow keys, Home and End move between tabs (Base UI); the wheel scrolls the strip sideways.
  */
-export function DocumentTabs({ tabs, value, onValueChange, onClose, stripPart, tabPart = "document-tab", className, ...rest }: DocumentTabsProps) {
+export function DocumentTabs({
+  tabs,
+  value,
+  onValueChange,
+  onClose,
+  stripPart,
+  tabPart = "document-tab",
+  className,
+  part,
+  headerClassName,
+  renderPanel,
+  panelClassName,
+  ...rest
+}: DocumentTabsProps) {
   const strip = useRef<HTMLDivElement>(null);
   const hasTabs = tabs.length > 0;
   useEffect(() => {
@@ -65,39 +85,60 @@ export function DocumentTabs({ tabs, value, onValueChange, onClose, stripPart, t
   }, [value, count]);
 
   return (
-    <ShadcnTabs value={value} onValueChange={(v) => typeof v === "string" && onValueChange(v)} className={cn("min-w-0 gap-0", className)}>
-      <ShadcnTabsList
-        ref={strip}
-        aria-label={rest["aria-label"]}
-        data-part={stripPart}
-        className="max-w-full justify-start gap-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
-      >
-        {tabs.map((t) => (
-          <div
-            key={t.id}
-            data-part={tabPart}
-            data-modified={t.modified || undefined}
-            data-selected={t.id === value || undefined}
-            className="relative flex max-w-56 shrink-0 items-center self-stretch"
-          >
-            <ShadcnTabsTrigger value={t.id} title={t.title} className="h-auto min-w-0 flex-initial after:hidden self-stretch gap-xs ps-md pe-7 text-small">
-              {t.icon}
-              <span className="min-w-0 flex-1 truncate">{t.label}</span>
-              {t.badge}
-            </ShadcnTabsTrigger>
-            <Tooltip content={`Close ${t.label}`} side="bottom">
-              <IconButton
-                size="xs"
-                label={`Close ${t.label}`}
-                title=""
-                onClick={() => onClose(t.id)}
-                className="absolute end-0.5 z-sticky size-5 min-h-0 min-w-0"
-                icon={<X className="size-3 text-icon-muted" strokeWidth={1.75} aria-hidden />}
-              />
-            </Tooltip>
-          </div>
-        ))}
-      </ShadcnTabsList>
+    <ShadcnTabs value={value} onValueChange={(v) => typeof v === "string" && onValueChange(v)} className={cn("min-w-0 gap-0", className)} data-part={part}>
+      <div className={cn("min-w-0", headerClassName)}>
+        <ShadcnTabsList
+          ref={strip}
+          aria-label={rest["aria-label"]}
+          data-part={stripPart}
+          className="max-w-full justify-start gap-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
+        >
+          {tabs.map((t) => (
+            <div
+              key={t.id}
+              data-part={tabPart}
+              data-modified={t.modified || undefined}
+              data-selected={t.id === value || undefined}
+              className="relative flex max-w-56 shrink-0 items-center self-stretch"
+            >
+              <ShadcnTabsTrigger
+                value={t.id}
+                title={t.title}
+                onKeyDown={(event) => {
+                  // Delete and Backspace close the focused tab, as in an editor; the close button itself is not a tab stop.
+                  if (event.key === "Delete" || event.key === "Backspace") {
+                    event.preventDefault();
+                    onClose(t.id);
+                  }
+                }}
+                className="h-auto min-w-0 flex-initial after:hidden self-stretch gap-xs ps-md pe-7 text-small"
+              >
+                {t.icon}
+                <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                {t.badge}
+              </ShadcnTabsTrigger>
+              <Tooltip content={`Close ${t.label}`} side="bottom">
+                <IconButton
+                  size="xs"
+                  label={`Close ${t.label}`}
+                  title=""
+                  onClick={() => onClose(t.id)}
+                  tabIndex={-1}
+                  className="absolute end-0 z-sticky size-6 min-h-6 min-w-6"
+                  icon={<X className="size-3 text-icon-muted" strokeWidth={1.75} aria-hidden />}
+                />
+              </Tooltip>
+            </div>
+          ))}
+        </ShadcnTabsList>
+      </div>
+      {renderPanel
+        ? tabs.map((t) => (
+            <ShadcnTabsContent key={t.id} value={t.id} keepMounted className={panelClassName}>
+              {renderPanel(t)}
+            </ShadcnTabsContent>
+          ))
+        : null}
     </ShadcnTabs>
   );
 }

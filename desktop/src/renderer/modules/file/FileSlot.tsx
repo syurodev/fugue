@@ -264,7 +264,8 @@ export function FileSlot({ pane }: SlotProps) {
       aria-label="Open files"
       stripPart="file-tabs"
       tabPart="file-tab"
-      className="max-w-[65%] flex-none ps-xs"
+      className="max-w-[65%] flex-none"
+      headerClassName="ps-xs"
       value={active.path}
       onValueChange={select}
       onClose={requestClose}
