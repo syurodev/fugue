@@ -23,6 +23,10 @@ export {
   type DefinitionAt,
   minimalChange,
   parseGoTo,
+  type SqlEditorDialect,
+  type SqlEditorProps,
+  type SqlSchemaNames,
+  type SqlStatementRange,
 } from "./CodeEditor";
 export { CodeLine, type CodeLineProps, type CodeLineSuggestion } from "./CodeLine";
 export { ComboboxField, type ComboboxFieldProps, type ComboboxOption, suggestionsFor } from "./ComboboxField";

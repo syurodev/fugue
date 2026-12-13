@@ -5,6 +5,7 @@
 import { clone, create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@connectrpc/connect";
 import { AppStateService, ListWindowsResponseSchema, PutWindowResponseSchema } from "../../gen/fugue/appstate/v1/appstate_pb";
+import { DatabaseService } from "../../gen/fugue/database/v1/database_pb";
 import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import { type SubscribeResponse, SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
 import { HostService } from "../../gen/fugue/host/v1/host_pb";
@@ -86,6 +87,8 @@ export interface PreviewScenario {
   readonly workitems?: Partial<ServiceImpl<typeof WorkItemService>>;
   /** Workspace memory's answers (fugue.memory.v1); the default answers with no entries. */
   readonly memory?: Partial<ServiceImpl<typeof MemoryService>>;
+  /** The database service (fugue.database.v1), for a scene that runs a `.sql` file (FUG-293); the default has none. */
+  readonly database?: Partial<ServiceImpl<typeof DatabaseService>>;
 }
 
 class Channel {
@@ -485,6 +488,7 @@ export function createPreviewHost(scenario: PreviewScenario): PreviewHost {
         scenario.workitems,
       ),
     );
+    service(DatabaseService, merged({}, scenario.database));
     service(LangService, merged({ listLanguageServers: () => create(ListLanguageServersResponseSchema, { servers: [] }) }, scenario.lang));
     service(MemoryService, merged({ listEntries: () => create(ListEntriesResponseSchema, { entries: [] }) }, scenario.memory));
     service(

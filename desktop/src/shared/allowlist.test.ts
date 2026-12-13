@@ -135,6 +135,7 @@ describe("allowlist", () => {
       `/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile unary ${WORKSPACE_FILE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/SetOpenFiles unary ${WORKSPACE_FILE_REQUEST_MAX_BYTES}`,
+      `/fugue.workspace.v1.WorkspaceService/CreateWorkspaceFile unary ${WORKSPACE_FILE_REQUEST_MAX_BYTES}`,
       `/fugue.workspace.v1.WorkspaceService/FindWorkspaceFiles unary ${WORKSPACE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/ListWindows unary ${APPSTATE_REQUEST_MAX_BYTES}`,
       `/fugue.appstate.v1.AppStateService/PutWindow unary ${APPSTATE_REQUEST_MAX_BYTES}`,
@@ -202,9 +203,21 @@ describe("allowlist", () => {
       `/fugue.database.v1.DatabaseService/OpenSession unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/CloseSession unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/ExportResult unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
-      ...["DescribeTable", "TableDdl", "BrowseTable", "CountRows", "FetchPage", "FetchCell", "CancelQuery"].map(
-        (m) => `/fugue.database.v1.DatabaseService/${m} unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`,
-      ),
+      ...[
+        "DescribeTable",
+        "TableDdl",
+        "BrowseTable",
+        "CountRows",
+        "FetchPage",
+        "FetchCell",
+        "CancelQuery",
+        "RunQuery",
+        "TransactionState",
+        "Commit",
+        "Rollback",
+        "ListHistory",
+        "CompletionSnapshot",
+      ].map((m) => `/fugue.database.v1.DatabaseService/${m} unary ${DATABASE_QUERY_REQUEST_MAX_BYTES}`),
     ]);
     // One request limit for all methods is the weakness this replaces.
     expect(checkRequest(`${HOST}/HostStatus`, "unary", 17)).toBe("request_too_large");
@@ -285,7 +298,7 @@ describe("allowlist", () => {
     const read = "/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile";
     expect(checkRequest(read, "unary", WORKSPACE_REQUEST_MAX_BYTES)).toBeNull();
     expect(checkRequest(read, "unary", WORKSPACE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
-    for (const name of ["WriteWorkspaceFile", "SetOpenFiles"]) {
+    for (const name of ["WriteWorkspaceFile", "SetOpenFiles", "CreateWorkspaceFile"]) {
       const path = `/fugue.workspace.v1.WorkspaceService/${name}`;
       expect(checkRequest(path, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES)).toBeNull();
       expect(checkRequest(path, "unary", WORKSPACE_FILE_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
@@ -491,9 +504,25 @@ describe("Database connections and catalog (FUG-291)", () => {
     expect(checkRequest(`${base}/ListObjects`, "unary", 1024)).toBeNull();
   });
 
-  it("opens the workbench's query and catalog RPCs at the host's 1 MiB read cap, the session pair at 256 KiB, and keeps the rest shut", () => {
+  it("opens the workbench's and the SQL file's query RPCs at the host's 1 MiB read cap, the session pair at 256 KiB, and keeps the rest shut", () => {
     expect(DATABASE_QUERY_REQUEST_MAX_BYTES).toBe(1024 * 1024 + 64 * 1024);
-    for (const name of ["BrowseTable", "CountRows", "FetchPage", "FetchCell", "CancelQuery", "DescribeTable", "TableDdl"]) {
+    const queryCalls = [
+      "BrowseTable",
+      "CountRows",
+      "FetchPage",
+      "FetchCell",
+      "CancelQuery",
+      "DescribeTable",
+      "TableDdl",
+      // The SQL file (FUG-293): a run takes up to 1 MiB of SQL, the rest share the host's one read cap.
+      "RunQuery",
+      "TransactionState",
+      "Commit",
+      "Rollback",
+      "ListHistory",
+      "CompletionSnapshot",
+    ];
+    for (const name of queryCalls) {
       expect(checkRequest(`${base}/${name}`, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES)).toBeNull();
       expect(checkRequest(`${base}/${name}`, "unary", DATABASE_QUERY_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
       expect(checkRequest(`${base}/${name}`, "stream", 10)).toBe("kind_mismatch");
@@ -501,8 +530,8 @@ describe("Database connections and catalog (FUG-291)", () => {
     // By path, not by name: other services have a CloseSession and a Commit of their own.
     const listed = new Set(ALLOWED_RULES.map((r) => procedureOf(r.method)));
     const shut = DatabaseService.methods.filter((m) => !listed.has(procedureOf(m))).map((m) => m.name);
-    // No screen calls these yet; RegisterExportGrant is the main process's own call.
-    for (const name of ["RegisterExportGrant", "RunQuery", "TransactionState", "Commit", "Rollback", "ListHistory", "ClearHistory", "GetConnection"]) {
+    // No screen calls these; RegisterExportGrant is the main process's own call.
+    for (const name of ["RegisterExportGrant", "ClearHistory", "GetConnection"]) {
       expect(shut).toContain(name);
     }
     for (const name of shut) expect(checkRequest(`${base}/${name}`, "unary", 0)).toBe("not_allowlisted");

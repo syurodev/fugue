@@ -36,7 +36,8 @@ export interface DbQueryActions {
   count(ref: SessionRef & { readonly schema: string; readonly table: string; readonly filter: string }, signal?: AbortSignal): Promise<CountVM>;
   fetchPage(ref: SessionRef & { readonly queryId: string; readonly pageRows: number }, signal?: AbortSignal): Promise<ResultVM>;
   /** A cell a page cut, read whole (up to 16 MiB). */
-  fetchCell(ref: SessionRef & { readonly queryId: string; readonly row: number; readonly column: number }): Promise<FullCellVM>;
+  /** `resultIndex` is the result of the run the cell is in (a SQL file runs several statements); the table workbench has one, at 0. */
+  fetchCell(ref: SessionRef & { readonly queryId: string; readonly row: number; readonly column: number; readonly resultIndex?: number }): Promise<FullCellVM>;
   /** Stops the statement the session runs, or its count; false when it ran nothing. */
   cancel(ref: SessionRef): Promise<boolean>;
 }
@@ -121,7 +122,7 @@ export function createDatabaseQueryActions(client: Client<typeof DatabaseService
           sessionId: ref.sessionId,
           workspaceId: ref.workspaceId,
           queryId: ref.queryId,
-          resultIndex: 0,
+          resultIndex: ref.resultIndex ?? 0,
           row: BigInt(ref.row),
           column: ref.column,
         });

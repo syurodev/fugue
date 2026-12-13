@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -496,5 +497,47 @@ func TestDDLFinishedHook(t *testing.T) {
 	defer mu.Unlock()
 	if !cmp.Equal(got, []string{c.ID, c.ID}) {
 		t.Fatalf("hook calls = %v, want two for the two DDL statements", got)
+	}
+}
+
+// FUG-293: the refusal names why the user is asked, in fixed words the warning dialog
+// shows: what the statements are, a missing WHERE, and an untrusted session.
+func TestWarningRequiredNamesItsReasons(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	prod := f.connWith("prod", labelProd, true)
+	cases := map[string]struct {
+		sql  string
+		want []string
+	}{
+		"write":            {"INSERT INTO t VALUES (2)", []string{ReasonWrite}},
+		"write no where":   {"DELETE FROM t", []string{ReasonWrite, ReasonNoWhere}},
+		"update no where":  {"SELECT 1; UPDATE t SET a = 1", []string{ReasonWrite, ReasonNoWhere}},
+		"ddl":              {"CREATE VIEW w AS SELECT 2", []string{ReasonDDL}},
+		"unknown":          {sqlCall, []string{ReasonUnknown}},
+		"mixed":            {"INSERT INTO t VALUES (2); DROP TABLE t; " + sqlCall, []string{ReasonWrite, ReasonDDL, ReasonUnknown}},
+		"where is present": {"DELETE FROM t WHERE a = 1", []string{ReasonWrite}},
+	}
+	for name, tc := range cases {
+		_, err := f.tryRun(&prod, tc.sql, false)
+		var warn *WarningRequiredError
+		if !errors.As(err, &warn) {
+			t.Fatalf("%s: error = %v, want a WarningRequiredError", name, err)
+		}
+		if diff := cmp.Diff(tc.want, warn.WarningReasons()); diff != "" {
+			t.Errorf("%s: reasons (-want +got):\n%s", name, diff)
+		}
+		if errcode.CodeOf(err) != errcode.DatabaseWarningRequired {
+			t.Errorf("%s: code = %s", name, errcode.CodeOf(err))
+		}
+	}
+	g := newFixture(t)
+	untrusted := g.connWith("prod", labelProd, true)
+	sess := g.openSession(untrusted.ID)
+	g.driver.conn(0).setUntrusted(true)
+	_, err := g.svc.RunQuery(t.Context(), &RunInput{SessionID: sess.ID, WorkspaceID: testWS, SQL: sqlSelect1})
+	var warn *WarningRequiredError
+	if !errors.As(err, &warn) || !cmp.Equal(warn.WarningReasons(), []string{ReasonUnknown, ReasonUntrusted}) {
+		t.Fatalf("untrusted session: error = %v, want unknown and untrusted", err)
 	}
 }

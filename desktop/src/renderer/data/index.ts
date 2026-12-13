@@ -2,6 +2,7 @@
 
 export { EXPORT_FORMAT_INFO, EXPORT_FORMATS, type ExportFormat } from "../../shared/databaseExport";
 export { classifyImageSrc, type ImageSrcKind, isPublicImageUrl } from "../../shared/remoteImage";
+export { byteOffsetMap, runTarget, type SqlDialect, type SqlStatement, splitStatements, statementAt } from "../../shared/sqlSplit";
 export type { AccountsActions } from "./accountsActions";
 export { type UseAccountsResult, useAccounts } from "./accountsHooks";
 export {
@@ -93,6 +94,10 @@ export { useDbCall, useDbConnections, useDbDatabases, useDbSchemaChoices, useRet
 export type { DbQueryActions, SessionRef, TableRef } from "./databaseQueryActions";
 export { useTableDdl, useTableDescription } from "./databaseQueryHooks";
 export * from "./databaseQueryTypes";
+export type { DbRunActions, HistoryQuery, RunRequest } from "./databaseRunActions";
+export { HISTORY_LIMIT } from "./databaseRunActions";
+export { useCompletion, useHistory } from "./databaseRunHooks";
+export * from "./databaseRunTypes";
 export * from "./databaseTypes";
 export { createFailureActions, type FailureActions, type RecoverTaskInput } from "./failureActions";
 export { type UseFailureActionState, type UseUnknownTasksResult, useFailureActions, useUnknownTasks } from "./failureHooks";

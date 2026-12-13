@@ -30,6 +30,13 @@ export const mysql: DbEngineSpec = {
   supportsSchemas: true,
   schemasHint: "Choose the databases the tree shows (MySQL calls them schemas). With none unchecked, every database shows.",
   sensitiveColumns: true,
+  sqlFile: {
+    lexer: "mysql",
+    editorDialect: "mysql",
+    schemaLabel: "Database",
+    schemaStatement: (name) => `USE ${quote(name)}`,
+    defaultSchema: (database) => database,
+  },
   workbench: {
     sql: {
       quoteIdentifier: quote,

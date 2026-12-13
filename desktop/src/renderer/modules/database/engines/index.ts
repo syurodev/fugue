@@ -6,6 +6,7 @@ export {
   type DbEngineRegistry,
   type DbEngineSpec,
   type DbSqlDialect,
+  type DbSqlFileSpec,
   type DbTabId,
   type DbTreeShape,
   type DbWorkbenchSpec,

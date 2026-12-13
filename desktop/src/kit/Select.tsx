@@ -32,6 +32,8 @@ export interface SelectProps {
   required?: boolean;
   name?: string;
   className?: string;
+  /** The accessible name of the trigger when there is no visible `label` (a compact bar). */
+  "aria-label"?: string;
 }
 
 /**
@@ -53,6 +55,7 @@ export function Select({
   required = false,
   name,
   className,
+  "aria-label": ariaLabel,
 }: SelectProps) {
   const hasError = Boolean(error);
   const items = options.map((opt) => ({ value: opt.value, label: opt.label }));
@@ -78,6 +81,7 @@ export function Select({
           ) : null}
 
           <BaseSelect.Trigger
+            aria-label={ariaLabel}
             className={cn(
               "kit-focus-ring group inline-flex h-[var(--control-md)] items-center justify-between gap-md rounded-md bg-fill-soft px-lg text-body text-fg",
               "transition-colors duration-[var(--duration-snappy)] ease-[var(--ease-snappy)] cursor-pointer select-none",

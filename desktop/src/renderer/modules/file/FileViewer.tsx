@@ -2,20 +2,13 @@
 // file's text is drawn read-only, with the worker's highlighter; Edit swaps it for the CodeMirror editor of FileEditPane
 // in the same tab, under the same toolbar and the same host read.
 
-import { ArrowLeft, ArrowRight, Copy, ExternalLink, FileQuestion, FolderOpen, Link2, Pencil, Save, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowLeft, ArrowRight, Copy, ExternalLink, FolderOpen, Link2, Pencil, Save, X } from "lucide-react";
+import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Badge,
   Button,
-  CodeBlockActions,
-  CodeBlockContent,
-  CodeBlockCopyButton,
-  CodeBlockHeader,
-  CodeBlockLine,
-  CodeBlockShell,
-  CodeBlockTitle,
+  type CodeEditorHandle,
   type DefinitionAt,
-  EmptyState,
   IconButton,
   Menu,
   MenuItem,
@@ -25,154 +18,20 @@ import {
   ShadcnTabsList,
   ShadcnTabsTrigger,
   Spinner,
-  TokenSpans,
 } from "../../../kit";
-import { type DefinitionLocation, FILE_ACTION_LABELS, formatFileSize, type LocalFileVM, useLocalFile } from "../../data";
-import { grammarFor, useFileActions, useHighlight } from "../../markdown";
-import { type FileTab, useSlotShortcut } from "../../slot";
+import { type DefinitionLocation, FILE_ACTION_LABELS, formatFileSize, useLocalFile } from "../../data";
+import { useFileActions } from "../../markdown";
+import { type FileAddon, type FileEditorAccess, type FileTab, useSlotShortcut } from "../../slot";
 import { DefinitionNotice } from "./DefinitionNotice";
 import type { Place } from "./definitionHistory";
 import { type DiffLayout, isUsable, PlainDiff, ReadOnlyDiff } from "./FileDiffPane";
+import { Body } from "./FileDocument";
 import { FileEditPane } from "./FileEditPane";
 import { bufferForm, diffGate } from "./fileDiffModel";
 import type { FileTabController } from "./fileEditController";
-import { inReference, lineWindow, moveWindow, readOnlyLabel, scrollTarget } from "./fileViewModel";
+import { readOnlyLabel } from "./fileViewModel";
 import { useDefinition } from "./useDefinition";
-import { positionAtPoint, positionOfSelection } from "./viewerPosition";
-
-interface FileDocumentProps {
-  readonly content: string;
-  readonly language: string;
-  readonly totalLines: number;
-  readonly line?: number;
-  readonly lineEnd?: number;
-  /** Ctrl or Cmd with a click on a name asks for its definition. */
-  readonly onGoToDefinition?: (at: DefinitionAt) => void;
-}
-
-/** The text of a file with line numbers, highlighted by the worker, scrolled to the referenced line. Read-only. */
-function FileDocument({ content, language, totalLines, line, lineEnd, onGoToDefinition }: FileDocumentProps) {
-  const lines = useMemo(() => content.split("\n"), [content]);
-  const target = scrollTarget(line, lines.length);
-  const [window, setWindow] = useState(() => lineWindow(lines.length, target));
-  const text = useMemo(() => lines.slice(window.start, window.end).join("\n"), [lines, window]);
-  const tokens = useHighlight(text, language, grammarFor(language) !== undefined);
-  const root = useRef<HTMLDivElement>(null);
-  const jumped = useRef<string>("");
-
-  // Ctrl or Cmd with a click on a name asks for its definition. A listener, not a prop: the text is read-only, not a control.
-  useEffect(() => {
-    const el = root.current;
-    if (!el || !onGoToDefinition) return;
-    const onClick = (event: MouseEvent) => {
-      if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return;
-      const at = positionAtPoint(event.clientX, event.clientY);
-      if (!at) return;
-      event.preventDefault();
-      onGoToDefinition(at);
-    };
-    el.addEventListener("click", onClick);
-    return () => el.removeEventListener("click", onClick);
-  }, [onGoToDefinition]);
-
-  useEffect(() => {
-    const key = `${content.length}:${line ?? 0}`;
-    if (jumped.current === key) return;
-    root.current?.querySelector<HTMLElement>('[data-current="true"]')?.scrollIntoView?.({ block: "center" });
-    jumped.current = key;
-  });
-
-  let offset = 0;
-  return (
-    <div ref={root} data-part="file-document" className="min-w-0">
-      <CodeBlockShell className="rounded-none border-0 bg-canvas-bg">
-        <CodeBlockHeader>
-          <CodeBlockTitle className="font-mono text-code-small">
-            {language || "text"}
-            <span className="kit-tabular ms-md font-sans text-caption font-normal text-fg-muted">
-              {totalLines} {totalLines === 1 ? "line" : "lines"}
-            </span>
-          </CodeBlockTitle>
-          <CodeBlockActions>
-            <CodeBlockCopyButton value={content} />
-          </CodeBlockActions>
-        </CodeBlockHeader>
-        {window.start > 0 ? (
-          <div className="px-lg pb-xs">
-            <Button size="xs" variant="ghost" onClick={() => setWindow(moveWindow(window, lines.length, "earlier"))}>
-              Show earlier lines (1–{window.start})
-            </Button>
-          </div>
-        ) : null}
-        <CodeBlockContent lineNumbers startLine={window.start + 1} className="text-code-small">
-          {text.split("\n").map((row, i) => {
-            const key = offset;
-            offset += row.length + 1;
-            const number = window.start + i + 1;
-            const marked = inReference(number, line, lineEnd);
-            const spans = tokens?.[i];
-            return (
-              <CodeBlockLine key={key} variant={marked ? "highlighted" : "default"} data-line={number} data-current={marked || undefined}>
-                {spans?.length ? <TokenSpans tokens={spans} /> : row}
-              </CodeBlockLine>
-            );
-          })}
-        </CodeBlockContent>
-        {window.end < lines.length ? (
-          <div className="px-lg pt-xs pb-md">
-            <Button size="xs" variant="ghost" onClick={() => setWindow(moveWindow(window, lines.length, "later"))}>
-              Show later lines ({window.end + 1}–{lines.length})
-            </Button>
-          </div>
-        ) : null}
-      </CodeBlockShell>
-    </div>
-  );
-}
-
-function Notice({ title, description }: { readonly title: string; readonly description: string }) {
-  return <EmptyState icon={<FileQuestion className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />} title={title} description={description} />;
-}
-
-function Body({
-  file,
-  failure,
-  loading,
-  tab,
-  onGoToDefinition,
-}: {
-  readonly file: LocalFileVM | undefined;
-  readonly failure: string | undefined;
-  readonly loading: boolean;
-  readonly tab: FileTab;
-  readonly onGoToDefinition?: (at: DefinitionAt) => void;
-}) {
-  if (loading) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <Spinner size="md" label="Reading the file" />
-      </div>
-    );
-  }
-  if (failure === "not_found") return <Notice title="File not found" description="It may have been moved, deleted or never created." />;
-  if (failure === "denied") return <Notice title="This path cannot be shown" description="The host does not serve files from Fugue's own folders." />;
-  if (failure || !file) return <Notice title="Could not read the file" description="The host did not answer. Try again in a moment." />;
-  if (file.kind === "directory") return <Notice title="This is a folder" description="Open it in the file manager to see what is inside." />;
-  if (file.kind === "binary")
-    return <Notice title="Binary file" description={`${formatFileSize(file.sizeBytes)}. There is no preview for this kind of file.`} />;
-  if (file.kind === "too_large")
-    return <Notice title="File too large to show" description={`${formatFileSize(file.sizeBytes)} is over the 1 MiB preview limit.`} />;
-  return (
-    <FileDocument
-      content={file.content}
-      language={file.language}
-      totalLines={file.totalLines}
-      line={tab.line}
-      lineEnd={tab.lineEnd}
-      onGoToDefinition={onGoToDefinition}
-    />
-  );
-}
+import { positionOfSelection } from "./viewerPosition";
 
 /** What a tab of the slot hands its viewer: the controller of the tab's editing state and the ways to report back. */
 export interface FileEditing {
@@ -207,6 +66,9 @@ export function FileViewer({
   navigation,
   tabs,
   turnRunning,
+  addon,
+  slotId,
+  onTabChange,
 }: {
   readonly workspaceId: string;
   readonly rootName: string;
@@ -217,6 +79,10 @@ export function FileViewer({
   readonly tabs: ReactNode;
   /** The session's agent turn is still running (FUG-272): the diff says its baseline is from the turn before. */
   readonly turnRunning: boolean;
+  /** An addon that takes this file (FUG-293: a `.sql` file's connection bar and results): it wraps the editor and the file opens straight in it. */
+  readonly addon?: FileAddon | undefined;
+  readonly slotId: string;
+  readonly onTabChange: (patch: Partial<FileTab>) => void;
 }) {
   const { controller } = editing;
   const read = useLocalFile(workspaceId, rootName, tab.path, undefined, true);
@@ -290,11 +156,15 @@ export function FileViewer({
   useEffect(() => {
     if (tab.jump !== undefined && tab.line !== undefined) tabController.goTo(tab.line, tab.column ?? 1);
   }, [tab.jump, tab.line, tab.column, tabController]);
-  const needsEditor = view === "diff" && gate.kind === "ok" && canReview && edit.phase === "view";
+  // A file an addon takes is a file to run, not to read: it opens in the editor.
+  const needsEditor =
+    (view === "diff" && gate.kind === "ok" && canReview && edit.phase === "view") || (addon !== undefined && canReview && edit.phase === "view");
   useEffect(() => {
     if (needsEditor) void controller.startEdit();
   }, [needsEditor, controller]);
-  const editPane = (
+  const buffer = useRef<CodeEditorHandle | null>(null);
+  const access = useMemo<FileEditorAccess>(() => ({ handle: () => buffer.current, text: () => buffer.current?.text() ?? "" }), []);
+  const editPaneWith = (sql: ComponentProps<typeof FileEditPane>["sql"]) => (
     <FileEditPane
       key={tab.path}
       controller={controller}
@@ -304,7 +174,28 @@ export function FileViewer({
       onViewChange={editing.onViewChange}
       onGoToDefinition={definition.request}
       diff={view === "diff" && isUsable(base) ? { base, layout, onLayout: setLayout, turnRunning } : undefined}
+      sql={sql}
+      onHandle={(handle) => {
+        buffer.current = handle;
+      }}
     />
+  );
+  const editPane = addon ? (
+    <addon.Frame
+      key={tab.path}
+      slotId={slotId}
+      tab={tab}
+      workspaceId={workspaceId}
+      rootName={rootName}
+      fileName={name}
+      editor={access}
+      editing={edit.phase === "edit"}
+      onTabChange={onTabChange}
+    >
+      {(extras) => editPaneWith(extras.sql)}
+    </addon.Frame>
+  ) : (
+    editPaneWith(undefined)
   );
   let content: ReactNode;
   if (view === "diff" && gate.kind === "too_large") {

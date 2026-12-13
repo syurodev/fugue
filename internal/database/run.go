@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/syurodev/fugue/internal/database/classify"
@@ -102,9 +103,12 @@ func (p *preparedRun) needsAck() bool {
 // checkWarning refuses the run when the prod warning applies and was not
 // acknowledged. It runs with the run slot held, after the trust of the session is
 // known, because an untrusted session makes every statement unknown.
-func (p *preparedRun) checkWarning() error {
+func (p *preparedRun) checkWarning(untrusted bool) error {
 	if p.needsAck() && anyMutating(p.stmts) {
-		return errcode.New(errcode.DatabaseWarningRequired, "the connection is prod and the statement writes")
+		return &WarningRequiredError{
+			cause:   errcode.New(errcode.DatabaseWarningRequired, "the connection is prod and the statement writes"),
+			reasons: warningReasons(p.stmts, untrusted),
+		}
 	}
 	return nil
 }
@@ -136,12 +140,13 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 		// cursor, so the previous result's cursor closes even if the run is refused.
 		s.closeCursor(ctx, p.sess)
 	}
-	if !p.sess.trusted(runCtx) {
+	untrusted := !p.sess.trusted(runCtx)
+	if untrusted {
 		for i := range p.stmts {
 			p.stmts[i].Distrust()
 		}
 	}
-	if warnErr := p.checkWarning(); warnErr != nil {
+	if warnErr := p.checkWarning(untrusted); warnErr != nil {
 		cancel()
 		return RunOutput{}, warnErr
 	}
@@ -165,6 +170,57 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 		cancel()
 	}
 	return out, nil
+}
+
+// The reasons a run needs the prod acknowledgment, in the order the warning lists
+// them: what the statements are, a missing WHERE, and a session whose character
+// set or string rules the classifier cannot trust.
+const (
+	ReasonWrite     = "write"
+	ReasonDDL       = "ddl"
+	ReasonUnknown   = "unknown"
+	ReasonNoWhere   = "no_where"
+	ReasonUntrusted = "untrusted"
+)
+
+// WarningRequiredError is database.warning_required with the reasons the warning
+// shows the user. It only names kinds, never SQL.
+type WarningRequiredError struct {
+	cause   error
+	reasons []string
+}
+
+// Error implements error.
+func (e *WarningRequiredError) Error() string { return e.cause.Error() }
+
+// Unwrap exposes the coded error to errors.As and errcode.CodeOf.
+func (e *WarningRequiredError) Unwrap() error { return e.cause }
+
+// WarningReasons are the reasons, without repeats, in a fixed order.
+func (e *WarningRequiredError) WarningReasons() []string { return e.reasons }
+
+// warningReasons collects why the mutating statements of a run need the user's
+// acknowledgment.
+func warningReasons(stmts []classify.Statement, untrusted bool) []string {
+	seen := map[string]bool{}
+	for i := range stmts {
+		st := &stmts[i]
+		if !st.Mutating() {
+			continue
+		}
+		seen[string(st.Kind)] = true
+		if slices.Contains(st.Warnings, classify.WarnNoWhere) {
+			seen[ReasonNoWhere] = true
+		}
+	}
+	seen[ReasonUntrusted] = untrusted
+	out := make([]string, 0, len(seen))
+	for _, r := range []string{ReasonWrite, ReasonDDL, ReasonUnknown, ReasonNoWhere, ReasonUntrusted} {
+		if seen[r] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func anyMutating(stmts []classify.Statement) bool {

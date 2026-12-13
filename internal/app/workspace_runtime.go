@@ -89,6 +89,11 @@ func (rt *HostRuntime) WriteWorkspaceFile(ctx context.Context, cmd *WriteWorkspa
 	return rt.workspaces.WriteFile(ctx, cmd)
 }
 
+// CreateWorkspaceFile serves the CreateWorkspaceFile Host API RPC (FUG-293).
+func (rt *HostRuntime) CreateWorkspaceFile(ctx context.Context, cmd *CreateWorkspaceFileCommand) (*WorkspaceFileStamp, error) {
+	return rt.workspaces.CreateFile(ctx, cmd)
+}
+
 // SetOpenFiles serves the SetOpenFiles Host API RPC (FUG-264).
 func (rt *HostRuntime) SetOpenFiles(ctx context.Context, principal, connID, windowID string, files []OpenFileRef) (int, error) {
 	return rt.workspaces.SetOpenFiles(ctx, principal, connID, windowID, files)

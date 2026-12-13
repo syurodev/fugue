@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { applyThemeMode, type SlotChrome, type ThemeMode, TooltipProvider } from "../../kit";
 import { HostDataProvider } from "../data";
 import { useSlotKeyDispatch } from "../frame/useSlotKeyDispatch";
+import { sqlFileAddon } from "../modules/database";
 import { FileSlot } from "../modules/file/FileSlot";
 import { SessionSlot } from "../modules/session/SessionSlot";
 import { SubagentsSlot } from "../modules/session/SubagentsSlot";
@@ -52,6 +53,7 @@ import {
   unsupportedNoticeScenario,
   vendorExitScenario,
 } from "./scenarios";
+import { SQL_FILE, sqlFileScenario } from "./sqlFileScenario";
 import { runningCommandScenario, SUBAGENT_STATES, type SubagentState, subagentScenario } from "./subagentScenario";
 import { taskLinksScenario } from "./taskLinksScenario";
 
@@ -82,65 +84,67 @@ export function SessionPreview() {
               ? draftModelEffortScenario()
               : scenario === "file-refs"
                 ? fileRefsScenario()
-                : scenario === "file-editor"
-                  ? fileEditorScenario()
-                  : scenario === "go-to-definition"
-                    ? langScenario()
-                    : scenario === "ergonomics"
-                      ? ergonomicsScenario()
-                      : scenario === "mcp-renderers"
-                        ? mcpRenderersScenario()
-                        : scenario === "tasks" || scenario === "tasks-none"
-                          ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
-                          : scenario === "claude-parity"
-                            ? claudeParityScenario()
-                            : scenario === "mcp-popover"
-                              ? mcpPopoverScenario()
-                              : scenario === "stress"
-                                ? stressScenario()
-                                : scenario === "agy-worker"
-                                  ? agyWorkerScenario()
-                                  : scenario === "quota-between"
-                                    ? quotaBetweenScenario()
-                                    : scenario === "agy-quota-heavy" || scenario === "claude-quota-heavy"
-                                      ? quotaHeavyScenario(scenario === "agy-quota-heavy" ? "agy" : "claude")
-                                      : scenario === "fold" || scenario === "fold-running"
-                                        ? foldScenario(scenario === "fold-running")
-                                        : scenario === "relayed-approval"
-                                          ? relayedApprovalScenario()
-                                          : scenario === "link-badges"
-                                            ? linkBadgesScenario()
-                                            : scenario === "rich-markdown"
-                                              ? richMarkdownScenario()
-                                              : scenario === "markdown"
-                                                ? markdownScenario()
-                                                : scenario === "local-images"
-                                                  ? localImagesScenario()
-                                                  : scenario === "request-notices"
-                                                    ? requestNoticesScenario()
-                                                    : scenario === "unsupported-notice"
-                                                      ? unsupportedNoticeScenario()
-                                                      : scenario === "compacted"
-                                                        ? compactedScenario()
-                                                        : scenario === "compaction-states"
-                                                          ? compactionStatesScenario()
-                                                          : scenario === "compaction-turns"
-                                                            ? compactionTurnsScenario()
-                                                            : scenario === "hooks"
-                                                              ? hooksScenario()
-                                                              : scenario === "code-change"
-                                                                ? codeChangeScenario()
-                                                                : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
-                                                                  ? vendorExitScenario(scenario === "vendor-exit-locked")
-                                                                  : scenario === "live-queued"
-                                                                    ? liveTurnScenario("queued", 0)
-                                                                    : scenario === "live-requesting"
-                                                                      ? liveTurnScenario("requesting", 1284)
-                                                                      : scenario === "running-command"
-                                                                        ? runningCommandScenario()
-                                                                        : isSubagentScene(scenario)
-                                                                          ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
-                                                                          : transcriptScenario(),
+                : scenario === "sql-file"
+                  ? sqlFileScenario()
+                  : scenario === "file-editor"
+                    ? fileEditorScenario()
+                    : scenario === "go-to-definition"
+                      ? langScenario()
+                      : scenario === "ergonomics"
+                        ? ergonomicsScenario()
+                        : scenario === "mcp-renderers"
+                          ? mcpRenderersScenario()
+                          : scenario === "tasks" || scenario === "tasks-none"
+                            ? taskLinksScenario(scenario === "tasks" ? "five" : "none")
+                            : scenario === "claude-parity"
+                              ? claudeParityScenario()
+                              : scenario === "mcp-popover"
+                                ? mcpPopoverScenario()
+                                : scenario === "stress"
+                                  ? stressScenario()
+                                  : scenario === "agy-worker"
+                                    ? agyWorkerScenario()
+                                    : scenario === "quota-between"
+                                      ? quotaBetweenScenario()
+                                      : scenario === "agy-quota-heavy" || scenario === "claude-quota-heavy"
+                                        ? quotaHeavyScenario(scenario === "agy-quota-heavy" ? "agy" : "claude")
+                                        : scenario === "fold" || scenario === "fold-running"
+                                          ? foldScenario(scenario === "fold-running")
+                                          : scenario === "relayed-approval"
+                                            ? relayedApprovalScenario()
+                                            : scenario === "link-badges"
+                                              ? linkBadgesScenario()
+                                              : scenario === "rich-markdown"
+                                                ? richMarkdownScenario()
+                                                : scenario === "markdown"
+                                                  ? markdownScenario()
+                                                  : scenario === "local-images"
+                                                    ? localImagesScenario()
+                                                    : scenario === "request-notices"
+                                                      ? requestNoticesScenario()
+                                                      : scenario === "unsupported-notice"
+                                                        ? unsupportedNoticeScenario()
+                                                        : scenario === "compacted"
+                                                          ? compactedScenario()
+                                                          : scenario === "compaction-states"
+                                                            ? compactionStatesScenario()
+                                                            : scenario === "compaction-turns"
+                                                              ? compactionTurnsScenario()
+                                                              : scenario === "hooks"
+                                                                ? hooksScenario()
+                                                                : scenario === "code-change"
+                                                                  ? codeChangeScenario()
+                                                                  : scenario === "vendor-exit" || scenario === "vendor-exit-locked"
+                                                                    ? vendorExitScenario(scenario === "vendor-exit-locked")
+                                                                    : scenario === "live-queued"
+                                                                      ? liveTurnScenario("queued", 0)
+                                                                      : scenario === "live-requesting"
+                                                                        ? liveTurnScenario("requesting", 1284)
+                                                                        : scenario === "running-command"
+                                                                          ? runningCommandScenario()
+                                                                          : isSubagentScene(scenario)
+                                                                            ? subagentScenario(scenario.slice(SUBAGENT_PREFIX.length) as SubagentState)
+                                                                            : transcriptScenario(),
       ),
     [scenario],
   );
@@ -148,7 +152,7 @@ export function SessionPreview() {
   useEffect(() => {
     applyThemeMode(theme);
     window.__fuguePreview = { host, opened };
-    if (scenario === "file-editor" || scenario === "go-to-definition") attachFileDisk(host);
+    if (scenario === "file-editor" || scenario === "go-to-definition" || scenario === "sql-file") attachFileDisk(host);
     if (scenario === "go-to-definition") attachLang(host);
   }, [theme, host, opened, scenario]);
 
@@ -162,7 +166,19 @@ export function SessionPreview() {
   }));
 
   // The File slot a session opens beside itself (FUG-261): the preview keeps its pane the way the grid does.
-  const [filePane, setFilePane] = useState<SlotPane | null>(null);
+  const [filePane, setFilePane] = useState<SlotPane | null>(() =>
+    scenario === "sql-file"
+      ? {
+          id: "p-file",
+          kind: "file",
+          title: "File",
+          sessionId: SESSION_ID,
+          workspaceId: "ws1",
+          files: [{ path: SQL_FILE, sql: { connectionId: params.get("conn") ?? "db-orders", schema: "" } }],
+          activeFile: SQL_FILE,
+        }
+      : null,
+  );
   const fileActions = useMemo<SlotActions>(
     () => ({
       openInThisSlot: (pane) => setFilePane({ ...pane, id: "p-file" }),
@@ -234,7 +250,7 @@ export function SessionPreview() {
               <SlotChromeProvider chrome={fileChrome}>
                 <SlotShortcutScope.Provider value={fileScope}>
                   <div className="h-full min-w-0 flex-1">
-                    <FileSlot pane={filePane} />
+                    <FileSlot pane={filePane} addons={[sqlFileAddon]} />
                   </div>
                 </SlotShortcutScope.Provider>
               </SlotChromeProvider>

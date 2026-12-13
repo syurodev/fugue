@@ -106,3 +106,35 @@ func TestFindWorkspaceFilesIsAppOnlyOverTheWire(t *testing.T) {
 		t.Fatalf("cli find error = %v, want permission_denied", err)
 	}
 }
+
+// TestCreateWorkspaceFileOverTheWire pins the wire half of FUG-293: the app
+// client kind reaches the host (a workspace with no root answers with a typed
+// refusal, not a crash), every other client kind is refused, and a file that
+// exists is AlreadyExists with its public code.
+func TestCreateWorkspaceFileOverTheWire(t *testing.T) {
+	t.Parallel()
+	srv, _ := hostWithWorkspaceServer(t)
+	host, workspaces := workspaceSocketClients(t, srv.cfg.Socket.Path)
+	if _, err := host.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	created, err := workspaces.CreateWorkspace(t.Context(), connect.NewRequest(&workspacev1.CreateWorkspaceRequest{Name: "create-file"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &workspacev1.CreateWorkspaceFileRequest{WorkspaceId: created.Msg.Workspace.Id, Path: "queries/a.sql", Content: "SELECT 1;"}
+	if _, err = workspaces.CreateWorkspaceFile(t.Context(), connect.NewRequest(req)); err == nil || connect.CodeOf(err) == connect.CodeInternal {
+		t.Fatalf("app create in a workspace with no root = %v, want a typed refusal", err)
+	}
+	cliHost, cliWorkspaces := workspaceSocketClients(t, srv.cfg.Socket.Path)
+	if _, err = cliHost.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_CLI, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cliWorkspaces.CreateWorkspaceFile(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("cli create error = %v, want permission_denied", err)
+	}
+	exists := toConnectError(t.Context(), nil, errcode.New(errcode.WorkspaceFileExists, "something already exists at the path"))
+	if connect.CodeOf(exists) != connect.CodeAlreadyExists {
+		t.Fatalf("file_exists maps to %v, want already_exists", connect.CodeOf(exists))
+	}
+}

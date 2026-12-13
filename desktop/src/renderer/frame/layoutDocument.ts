@@ -36,12 +36,15 @@ interface FileDoc {
   readonly line_end?: number;
   readonly caret?: number;
   readonly scroll?: number;
+  /** What a `.sql` file runs against (FUG-293): ids and a schema name, never SQL or text. */
+  readonly sql?: { readonly connection_id: string; readonly schema: string };
 }
 
 interface SlotDoc {
   readonly kind: SlotKind;
   readonly session_id?: string;
   readonly workspace_id?: string;
+  readonly root_name?: string;
   readonly files?: readonly FileDoc[];
   readonly active_file?: string;
 }
@@ -96,18 +99,21 @@ function slotDoc(pane: SlotPane): SlotDoc {
  */
 function fileSlotDoc(pane: SlotPane): SlotDoc {
   const tabs = (pane.files ?? []).slice(0, MAX_FILE_TABS);
-  if (pane.sessionId === undefined || tabs.length === 0) return { kind: "empty" };
+  // A File slot with no session (a new `.sql` file opened from the Database tree) is kept when it knows its workspace.
+  if ((pane.sessionId === undefined && !pane.workspaceId) || tabs.length === 0) return { kind: "empty" };
   const files: FileDoc[] = tabs.map((t) => ({
     path: t.path,
     ...(t.line ? { line: t.line } : {}),
     ...(t.lineEnd ? { line_end: t.lineEnd } : {}),
     ...(t.caret ? { caret: t.caret } : {}),
     ...(t.scrollTop ? { scroll: t.scrollTop } : {}),
+    ...(t.sql ? { sql: { connection_id: t.sql.connectionId, schema: t.sql.schema } } : {}),
   }));
   return {
     kind: "file",
-    session_id: pane.sessionId,
+    ...(pane.sessionId === undefined ? {} : { session_id: pane.sessionId }),
     ...(pane.workspaceId ? { workspace_id: pane.workspaceId } : {}),
+    ...(pane.rootName ? { root_name: pane.rootName } : {}),
     files,
     ...(pane.activeFile ? { active_file: pane.activeFile } : {}),
   };
@@ -152,9 +158,16 @@ function readSlot(raw: unknown, sessionIds: ReadonlySet<string> | null): SlotDoc
   const kind = raw.kind as SlotKind;
   if (kind !== "session" && kind !== "file") return { kind };
   const id = raw.session_id;
+  const workspace = typeof raw.workspace_id === "string" && raw.workspace_id !== "" ? { workspace_id: raw.workspace_id } : {};
+  // A File slot with no session but a workspace is a new `.sql` file's (FUG-293); every other slot needs its session.
+  if (kind === "file" && id === undefined && workspace.workspace_id !== undefined) {
+    const files = readFiles(raw.files);
+    if (files.length === 0) return { kind: "empty" };
+    const rootName = typeof raw.root_name === "string" && raw.root_name.length <= 256 ? { root_name: raw.root_name } : {};
+    return { kind, ...workspace, ...rootName, files, ...(typeof raw.active_file === "string" ? { active_file: raw.active_file } : {}) };
+  }
   // A session that is gone is dropped; the slot stays as an empty one. With no session list to check against, the id is kept.
   if (typeof id !== "string" || id === "" || (sessionIds !== null && !sessionIds.has(id))) return { kind: "empty" };
-  const workspace = typeof raw.workspace_id === "string" && raw.workspace_id !== "" ? { workspace_id: raw.workspace_id } : {};
   if (kind === "session") return { kind, session_id: id, ...workspace };
   const files = readFiles(raw.files);
   if (files.length === 0) return { kind: "empty" };
@@ -162,6 +175,13 @@ function readSlot(raw: unknown, sessionIds: ReadonlySet<string> | null): SlotDoc
 }
 
 const count = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
+
+/** The choice of a `.sql` tab: two strings of a sane length, or nothing. */
+function readSqlChoice(raw: unknown): { readonly connection_id: string; readonly schema: string } | undefined {
+  if (!isRecord(raw) || typeof raw.connection_id !== "string" || raw.connection_id === "" || raw.connection_id.length > 256) return undefined;
+  const schema = typeof raw.schema === "string" && raw.schema.length <= 512 ? raw.schema : "";
+  return { connection_id: raw.connection_id, schema };
+}
 
 function readFiles(raw: unknown): FileDoc[] {
   if (!Array.isArray(raw)) return [];
@@ -172,12 +192,14 @@ function readFiles(raw: unknown): FileDoc[] {
     const lineEnd = count(entry.line_end);
     const caret = count(entry.caret);
     const scroll = count(entry.scroll);
+    const sql = readSqlChoice(entry.sql);
     out.push({
       path: entry.path,
       ...(line ? { line } : {}),
       ...(lineEnd ? { line_end: lineEnd } : {}),
       ...(caret ? { caret } : {}),
       ...(scroll ? { scroll } : {}),
+      ...(sql ? { sql } : {}),
     });
   }
   return out;
@@ -218,13 +240,14 @@ export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string
               sessionId: slot.session_id,
               ...(slot.workspace_id ? { workspaceId: slot.workspace_id } : {}),
             }
-          : slot.kind === "file" && slot.session_id !== undefined && slot.files !== undefined
+          : slot.kind === "file" && (slot.session_id !== undefined || slot.workspace_id !== undefined) && slot.files !== undefined
             ? {
                 id,
                 kind: "file",
                 title: SLOT_KIND_TITLES.file,
-                sessionId: slot.session_id,
+                ...(slot.session_id !== undefined ? { sessionId: slot.session_id } : {}),
                 ...(slot.workspace_id ? { workspaceId: slot.workspace_id } : {}),
+                ...(slot.root_name ? { rootName: slot.root_name } : {}),
                 files: slot.files.map(
                   (f): FileTab => ({
                     path: f.path,
@@ -232,6 +255,7 @@ export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string
                     ...(f.line_end ? { lineEnd: f.line_end } : {}),
                     ...(f.caret ? { caret: f.caret } : {}),
                     ...(f.scroll ? { scrollTop: f.scroll } : {}),
+                    ...(f.sql ? { sql: { connectionId: f.sql.connection_id, schema: f.sql.schema } } : {}),
                   }),
                 ),
                 activeFile: slot.files.find((f) => f.path === slot.active_file)?.path ?? slot.files.at(-1)?.path,

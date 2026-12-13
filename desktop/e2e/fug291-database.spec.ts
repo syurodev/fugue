@@ -178,8 +178,10 @@ for (const theme of ["light", "dark"] as const) {
       await row(page, "Shop").click({ button: "right" });
       const menu = page.locator('[data-part="db-context-menu"]');
       for (const item of ["Refresh", "Duplicate", "Edit", "Delete", "Copy name", "New .sql file"])
-        await expect(menu.getByRole("menuitem", { name: item })).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: "New .sql file" })).toHaveAttribute("aria-disabled", "true");
+        await expect(menu.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
+      // The query editor owns .sql files since FUG-293: both entries are on (the second asks which folder).
+      await expect(menu.getByRole("menuitem", { name: "New .sql file", exact: true })).not.toHaveAttribute("aria-disabled", "true");
+      await expect(menu.getByRole("menuitem", { name: "New .sql file in…", exact: true })).toBeVisible();
       await shot(page, name("context-menu"));
 
       await menu.getByRole("menuitem", { name: "Refresh" }).click();

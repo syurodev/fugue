@@ -154,6 +154,28 @@ describe("slotGridModel", () => {
     expect(listSlots(state).filter((p) => p.pane.kind === "file")).toHaveLength(2);
   });
 
+  it("joins the new .sql files of one workspace and root in one File slot, and gives another root its own (FUG-293)", () => {
+    const sql = (path: string, rootName = "main", workspaceId = "ws-1"): NewPaneInput => ({
+      kind: "file",
+      title: "File",
+      workspaceId,
+      rootName,
+      files: [{ path, sql: { connectionId: "db-1", schema: "" } }],
+      activeFile: path,
+    });
+    let state = createInitialSlotGrid("1-up", [INBOX_PANE]);
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: sql("queries/a-1.sql") });
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: sql("queries/a-2.sql") });
+    let files = listSlots(state).filter((p) => p.pane.kind === "file");
+    expect(files).toHaveLength(1);
+    expect(files[0]?.pane.files?.map((f) => f.path)).toEqual(["queries/a-1.sql", "queries/a-2.sql"]);
+    expect(files[0]?.pane.files?.[1]?.sql).toEqual({ connectionId: "db-1", schema: "" });
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: sql("queries/b-1.sql", "docs") });
+    state = slotGridReducer(state, { type: "open_beside", slotId: "slot-1", pane: sql("queries/c-1.sql", "main", "ws-2") });
+    files = listSlots(state).filter((p) => p.pane.kind === "file");
+    expect(files).toHaveLength(3);
+  });
+
   it("opens a File pane in a spare slot, never over a session, when the grid is full (FUG-261)", () => {
     let state = createInitialSlotGrid("1-up", [SESSION_A]);
     for (let i = 0; i < 6; i++)

@@ -7,7 +7,7 @@ import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { Banner, Button, Dialog, SlotContainer } from "../../../kit";
 import { AgentBanner, AgentDiff, AgentReplaceCard, useAgentRequests } from "../../agentui";
 import { type DbConnectionVM, dbFailureText, useDbConnections, useSshConfigs, useWorkspaces } from "../../data";
-import { type SlotProps, useSlotChrome } from "../../slot";
+import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { DatabaseEditor } from "./DatabaseEditor";
 import { previewDbDraft } from "./dbPrefill";
 import { useEngines } from "./engines";
@@ -57,6 +57,24 @@ function DatabaseView({ pane, SshPicker }: DatabaseSlotProps) {
   useEffect(() => {
     databaseViewStore.getState().setWorkspace(workspaceId);
   }, [workspaceId]);
+
+  // A new `.sql` file made from the tree opens as a File slot beside this one (FUG-293): the tree has no slot of its own.
+  const actions = useSlotActions();
+  const request = useDatabaseView((s) => s.sqlFileRequest);
+  useEffect(() => {
+    if (!request || request.workspaceId !== workspaceId) return;
+    const pane = {
+      kind: "file" as const,
+      title: "File",
+      workspaceId,
+      rootName: request.rootName,
+      files: [{ path: request.path, sql: { connectionId: request.connectionId, schema: "" } }],
+      activeFile: request.path,
+    };
+    if (actions.openBeside) actions.openBeside(pane);
+    else actions.openInNewSlot(pane);
+    databaseViewStore.getState().clearSqlFileRequest(request.nonce);
+  }, [request, workspaceId, actions]);
 
   useEffect(() => {
     if (!sameSelection(wanted, shown) && !unsaved) setShown(wanted);

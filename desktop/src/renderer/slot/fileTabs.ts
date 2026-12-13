@@ -25,7 +25,7 @@ export function mergeFileTabs(
       continue;
     }
     const old = files[at];
-    files[at] = { ...tab, diff: tab.diff ?? old?.diff, caret: tab.caret ?? old?.caret, scrollTop: tab.scrollTop ?? old?.scrollTop };
+    files[at] = { ...tab, diff: tab.diff ?? old?.diff, caret: tab.caret ?? old?.caret, scrollTop: tab.scrollTop ?? old?.scrollTop, sql: tab.sql ?? old?.sql };
   }
   const active = incoming.at(-1)?.path ?? files.at(-1)?.path;
   while (files.length > MAX_FILE_TABS) {

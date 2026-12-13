@@ -3,6 +3,7 @@
 // `hasPassword` and `hasKeyPassword`.
 
 import { Code, ConnectError } from "@connectrpc/connect";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 import { publicCodeOf } from "../rpc/errorDetails";
 
 export type DbEngineVM = "postgres" | "mysql";
@@ -143,6 +144,8 @@ export type DbFailureKind =
   | "canceled"
   | "timeout"
   | "busy"
+  | "warning_required"
+  | "too_many_sessions"
   | "invalid_filter"
   | "session_gone"
   | "cursor_expired"
@@ -153,11 +156,14 @@ export type DbFailureKind =
 export class DbFailure extends Error {
   readonly kind: DbFailureKind;
   readonly code: string | undefined;
-  constructor(kind: DbFailureKind, code?: string) {
+  /** For `warning_required`: why the host asks, from its fixed words (write, ddl, unknown, no_where, untrusted). */
+  readonly reasons: readonly string[];
+  constructor(kind: DbFailureKind, code?: string, reasons: readonly string[] = []) {
     super(kind);
     this.name = "DbFailure";
     this.kind = kind;
     this.code = code;
+    this.reasons = reasons;
   }
 }
 
@@ -178,6 +184,8 @@ const PUBLIC_CODES: Readonly<Record<string, DbFailureKind>> = {
   "database.session_not_found": "session_gone",
   "database.cursor_expired": "cursor_expired",
   "database.session_busy": "busy",
+  "database.warning_required": "warning_required",
+  "database.session_limit": "too_many_sessions",
   "database.sql_too_large": "too_large",
   "host.unavailable": "unavailable",
 };
@@ -188,6 +196,7 @@ export function classifyDbError(error: unknown): DbFailure {
   const failure = ConnectError.from(error);
   const code = publicCodeOf(failure);
   const kind = code === undefined ? undefined : PUBLIC_CODES[code];
+  if (kind === "warning_required") return new DbFailure(kind, code, failure.findDetails(ErrorDetailSchema)[0]?.warningReasons ?? []);
   if (kind) return new DbFailure(kind, code);
   switch (failure.code) {
     case Code.NotFound:
@@ -243,6 +252,10 @@ export function dbFailureText(failure: DbFailure, urlSchemes: readonly string[] 
       return "The host did not answer in time.";
     case "busy":
       return "Another request is still running.";
+    case "warning_required":
+      return "This statement needs your confirmation first.";
+    case "too_many_sessions":
+      return "This connection already has the most sessions it allows. Close a table or a query file that uses it.";
     case "invalid_filter":
       return "The filter must be one condition. A second statement is not allowed.";
     case "session_gone":

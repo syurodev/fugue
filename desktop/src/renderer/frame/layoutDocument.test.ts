@@ -169,11 +169,73 @@ describe("File slots in the layout (FUG-265, FE-07)", () => {
     });
   });
 
-  it("saves a File slot with no session or no tab as an empty one, and drops one whose session is gone", () => {
-    expect(JSON.parse(encodeLayout(createInitialSlotGrid("1-up", [{ ...filePane, sessionId: undefined }]))).columns[0].slots).toEqual([{ kind: "empty" }]);
+  it("saves a File slot with neither a session nor a workspace, or with no tab, as an empty one, and drops one whose session is gone", () => {
+    expect(JSON.parse(encodeLayout(createInitialSlotGrid("1-up", [{ ...filePane, sessionId: undefined, workspaceId: undefined }]))).columns[0].slots).toEqual([
+      { kind: "empty" },
+    ]);
     expect(JSON.parse(encodeLayout(createInitialSlotGrid("1-up", [{ ...filePane, files: [] }]))).columns[0].slots).toEqual([{ kind: "empty" }]);
     const back = decodeLayout(encodeLayout(createInitialSlotGrid("1-up", [filePane])), new Set(["s2"]));
     expect(listSlots(back as SlotGridState)[0]?.pane.kind).toBe("empty");
+  });
+
+  it("keeps what a .sql tab runs against, ids only, and drops a choice that is not two strings (FUG-293)", () => {
+    const withSql = {
+      ...filePane,
+      files: [{ path: "queries/orders-1.sql", sql: { connectionId: "db-orders", schema: "public" } }, { path: "b.sql" }],
+      activeFile: "b.sql",
+    };
+    const text = encodeLayout(createInitialSlotGrid("1-up", [withSql]));
+    expect(JSON.parse(text).columns[0].slots[0].files).toEqual([
+      { path: "queries/orders-1.sql", sql: { connection_id: "db-orders", schema: "public" } },
+      { path: "b.sql" },
+    ]);
+    const back = listSlots(decodeLayout(text, known) as SlotGridState)[0]?.pane;
+    expect(back?.files).toEqual([{ path: "queries/orders-1.sql", sql: { connectionId: "db-orders", schema: "public" } }, { path: "b.sql" }]);
+    const doc = {
+      schema_version: LAYOUT_SCHEMA_VERSION,
+      columns: [
+        {
+          weight: 1,
+          slots: [
+            {
+              kind: "file",
+              session_id: "s1",
+              files: [
+                { path: "a.sql", sql: { connection_id: 4 } },
+                { path: "b.sql", sql: { connection_id: "" } },
+                { path: "c.sql", sql: { connection_id: "x", schema: 9 } },
+              ],
+            },
+          ],
+        },
+      ],
+      active: 0,
+      maximized: null,
+    };
+    const pane = listSlots(decodeLayout(JSON.stringify(doc), known) as SlotGridState)[0]?.pane;
+    expect(pane?.files).toEqual([{ path: "a.sql" }, { path: "b.sql" }, { path: "c.sql", sql: { connectionId: "x", schema: "" } }]);
+  });
+
+  it("keeps a File slot with no session when it knows its workspace and root: a new .sql file from the Database tree (FUG-293)", () => {
+    const sessionless = {
+      kind: "file" as const,
+      title: "File",
+      workspaceId: "ws1",
+      rootName: "main",
+      files: [{ path: "queries/a-1.sql" }],
+      activeFile: "queries/a-1.sql",
+    };
+    const text = encodeLayout(createInitialSlotGrid("1-up", [sessionless]));
+    expect(JSON.parse(text).columns[0].slots[0]).toEqual({
+      kind: "file",
+      workspace_id: "ws1",
+      root_name: "main",
+      files: [{ path: "queries/a-1.sql" }],
+      active_file: "queries/a-1.sql",
+    });
+    const back = listSlots(decodeLayout(text, new Set(["s9"])) as SlotGridState)[0]?.pane;
+    expect(back).toMatchObject({ kind: "file", workspaceId: "ws1", rootName: "main", files: [{ path: "queries/a-1.sql" }] });
+    expect(back?.sessionId).toBeUndefined();
   });
 
   it("ignores tabs that are not a path and numbers that are not positive", () => {

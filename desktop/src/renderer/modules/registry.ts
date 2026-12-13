@@ -1,8 +1,8 @@
 import type { SlotKind, SlotModule } from "../slot";
 import { accountsModule } from "./accounts";
-import { createDatabaseModule } from "./database";
+import { createDatabaseModule, sqlFileAddon } from "./database";
 import { emptyModule } from "./empty";
-import { fileModule } from "./file";
+import { createFileModule } from "./file";
 import { FilesSidebar, QuickOpen } from "./files";
 import { inboxModule } from "./inbox";
 import { memoryModule } from "./memory";
@@ -26,7 +26,8 @@ export const SLOT_MODULES: Readonly<Record<SlotKind, SlotModule>> = {
   settings: settingsModule,
   memory: memoryModule,
   subagents: subagentsModule,
-  file: fileModule,
+  // Modules do not import each other: the File module is given the Database module's `.sql` support here (FUG-293).
+  file: createFileModule([sqlFileAddon]),
   empty: emptyModule,
 };
 

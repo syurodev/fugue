@@ -19,7 +19,7 @@ import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memor
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
 import type { CompanionSection, RailSection, SessionItem, SlotGridState, SlotPreset, WorkspaceItem } from "./types";
-import { type UnsavedAsk, UnsavedDialog } from "./UnsavedDialog";
+import { askOf, type UnsavedAsk, UnsavedDialog } from "./UnsavedDialog";
 import { type AgentOpenRequest, useAgentOpen } from "./useAgentOpen";
 import { useWindowActive } from "./useWindowActive";
 
@@ -139,7 +139,7 @@ export function AppFrame({
   const dispatch = useCallback(
     (action: SlotGridAction) => {
       const source = action.type === "close_slot" ? unsavedOfSlot(action.slotId) : undefined;
-      if (source) setUnsavedAsk({ title: "Close this slot?", names: source.names(), saveAll: source.saveAll, proceed: () => applyAction(action) });
+      if (source) setUnsavedAsk(askOf("Close this slot?", source, () => applyAction(action)));
       else applyAction(action);
     },
     [applyAction],
@@ -152,12 +152,14 @@ export function AppFrame({
     const stopCount = subscribeUnsaved(report);
     const stopAsk = bridge?.onCloseRequested?.(() => {
       const all = allUnsaved();
-      if (all.names.length === 0) bridge.resolveClose?.(true);
+      if (all.names.length + all.transactions.length === 0) bridge.resolveClose?.(true);
       else
         setUnsavedAsk({
           title: "Close the window?",
           names: all.names,
+          transactions: all.transactions,
           saveAll: all.saveAll,
+          rollbackAll: all.rollbackAll,
           proceed: () => bridge.resolveClose?.(true),
           cancel: () => bridge.resolveClose?.(false),
         });

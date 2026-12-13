@@ -96,7 +96,8 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | `@codemirror/language-data` | 6.5.2 | MIT | The language list; each pack is a dynamic import, loaded by file extension on demand | owner (approved 2026-12-12) | FUG-265 |
 | `@codemirror/search` | 6.7.3 | MIT | Find and replace query engine and match marking; the find bar itself is built from kit controls | owner (approved 2026-12-12) | FUG-265 |
 | `@codemirror/merge` | 6.13.0 | MIT | Side-by-side Compare for a file that changed on disk under unsaved edits (FE-05, file editor §4.3) | owner (approved 2026-12-12) | FUG-265 |
-| `@codemirror/autocomplete` | 6.20.4 | MIT | `closeBrackets` and its key bindings for the File slot editor; no completion popup is used | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/autocomplete` | 6.20.4 | MIT | `closeBrackets` and its key bindings for the File slot editor; the completion popup is used for `.sql` files only (FUG-293), and by the WHERE bar of the table workbench | owner (approved 2026-12-12) | FUG-265 |
+| `@codemirror/lang-sql` | 6.10.0 | MIT | SQL dialects (`PostgreSQL`, `MySQL`), keyword and table and column completion from the host's `CompletionSnapshot` for `.sql` files in the File slot editor (`desktop/src/kit/codeEditor` only); already in the lockfile through `@codemirror/language-data`, now a direct dependency (database.mdx DB-02) | owner (approved 2026-12-13) | FUG-293 |
 | `@lezer/highlight` | 1.2.5 | MIT | Highlight tags mapped to the theme's `--syntax-*` tokens for the editor | owner (approved 2026-12-12) | FUG-265 |
 | `happy-dom` | 21.0.4 | MIT | DOM environment for the vitest component tests (`*.test.tsx`, selected per file with `// @vitest-environment happy-dom`; the default stays node) | owner (approved 2026-12-12) | FUG-207 |
 

@@ -338,6 +338,12 @@ function openCompanion(state: SlotGridState, pane: NewPaneInput): SlotGridState 
   return openInSlot(state, pane, state.activeSlotId);
 }
 
+/** The File slot a File pane joins: the one of its session, or, for a pane with no session (a new `.sql` file), the one of its workspace and root. */
+function sameFileOwner(existing: SlotPane, incoming: NewPaneInput): boolean {
+  if (incoming.sessionId) return existing.sessionId === incoming.sessionId;
+  return existing.sessionId === undefined && existing.workspaceId === incoming.workspaceId && (existing.rootName ?? "") === (incoming.rootName ?? "");
+}
+
 /**
  * Opens a companion beside the slot that asked. A File pane joins the File slot already open for its session: its
  * files merge into that slot's tabs and it takes focus. Everything else, and the first File pane of a session, opens
@@ -345,8 +351,8 @@ function openCompanion(state: SlotGridState, pane: NewPaneInput): SlotGridState 
  */
 function openBeside(state: SlotGridState, originId: string, pane: NewPaneInput): SlotGridState {
   const positions = listSlots(state);
-  if (pane.kind === "file" && pane.sessionId) {
-    const existing = positions.find((p) => p.pane.kind === "file" && p.pane.sessionId === pane.sessionId);
+  if (pane.kind === "file" && (pane.sessionId || pane.workspaceId)) {
+    const existing = positions.find((p) => p.pane.kind === "file" && sameFileOwner(p.pane, pane));
     if (existing) {
       const merged = mergeFileTabs(existing.pane.files ?? [], pane.files ?? [], (path) => slotHasUnsaved(existing.pane.id, path));
       const cols = cloneColumns(state.columns);

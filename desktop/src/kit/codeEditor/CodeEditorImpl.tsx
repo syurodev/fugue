@@ -10,9 +10,11 @@ import { cn } from "../cn";
 import { FindBar, GoToBar, goToLine } from "./bars";
 import { acceptAllSplit, acceptAllUnified, diffKey, hunkCount, rejectAllSplit, rejectAllUnified, splitControls, undoableAccept, unifiedDiff } from "./diffView";
 import { loadLanguage } from "./languages";
+import { sqlExtensions, sqlLanguage, sqlLanguageSlot, sqlRuntimeSlot } from "./sqlExtension";
+import { sqlHandle } from "./sqlHandle";
 import { minimalChange } from "./textDiff";
 import { editorTheme, highlightStyle } from "./theme";
-import type { CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot, DefinitionAt } from "./types";
+import type { CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot, DefinitionAt, SqlEditorProps } from "./types";
 
 // One compartment each for what changes while an editor lives: the language (loaded on demand), read-only, and the
 // handlers of the current owner (a snapshot restored into a new view must not call the previous owner's closures).
@@ -67,6 +69,8 @@ function baseExtensions(preserveCr: boolean): Extension[] {
     search({ top: true, createPanel: () => ({ dom: document.createElement("div"), top: true }) }),
     ...(preserveCr ? [EditorState.lineSeparator.of("\n")] : []),
     languageSlot.of([]),
+    sqlLanguageSlot.of([]),
+    sqlRuntimeSlot.of([]),
     readOnlySlot.of([]),
     handlerSlot.of([]),
     undoableAccept,
@@ -196,6 +200,7 @@ export default function CodeEditorImpl({
   onSave,
   onViewChange,
   onGoToDefinition,
+  sql,
   diff,
   onHunksChange,
   ref,
@@ -251,6 +256,8 @@ export default function CodeEditorImpl({
   handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, onGoToDefinition, onHunksChange, ...ui.current };
   const start = useRef({ text, snapshot, caret, scrollTop, preserveCarriageReturns, readOnly, ariaLabel });
   const name = useRef(fileName);
+  const latestSql = useRef(sql);
+  latestSql.current = sql;
   const latestDiff = useRef(diff);
   latestDiff.current = diff;
   const latestReadOnly = useRef(readOnly);
@@ -334,6 +341,9 @@ export default function CodeEditorImpl({
       effects: [
         handlerSlot.reconfigure(dynamicExtensions(() => handlers.current, baseline, tracker.current, first.ariaLabel)),
         readOnlySlot.reconfigure([EditorState.readOnly.of(latestReadOnly.current), EditorView.editable.of(!latestReadOnly.current)]),
+        // The SQL keys and the statement mark read the owner's current props, so a restored snapshot never calls the previous owner's closures.
+        sqlRuntimeSlot.reconfigure(latestSql.current ? sqlExtensions(() => latestSql.current as SqlEditorProps) : []),
+        sqlLanguageSlot.reconfigure(latestSql.current ? sqlLanguage(latestSql.current) : []),
       ],
     });
     const top = carried?.scrollTop ?? first.snapshot?.scrollTop ?? first.scrollTop;
@@ -343,7 +353,8 @@ export default function CodeEditorImpl({
       });
     }
     let alive = true;
-    void loadLanguage(name.current).then((support) => {
+    // A SQL editor has its own language, with the schema; the generic pack would be a second one.
+    void (latestSql.current ? Promise.resolve(null) : loadLanguage(name.current)).then((support) => {
       if (!alive || !support) return;
       editor.dispatch({ effects: languageSlot.reconfigure(support) });
       mounted.merge?.a.dispatch({ effects: StateEffect.appendConfig.of(support) });
@@ -359,6 +370,16 @@ export default function CodeEditorImpl({
   }, [structure]);
 
   // The unified diff is an extension of the one view: it comes and goes with the prop, and starts again from a new baseline.
+  // A new schema or dialect (the catalog arrived, another connection was chosen) changes the language only; the view and the history stay.
+  const sqlDialect = sql?.dialect;
+  const sqlSchema = sql?.schema;
+  const sqlDefault = sql?.defaultSchema;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the three values are what the language is built from; the props are read through the ref.
+  useEffect(() => {
+    const current = latestSql.current;
+    view.current?.dispatch({ effects: sqlLanguageSlot.reconfigure(current ? sqlLanguage(current) : []) });
+  }, [sqlDialect, sqlSchema, sqlDefault]);
+
   const wanted = diff && diff.layout === "unified" ? diff.revision : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: `structure` rebuilds the view, which then needs this check again.
   useEffect(() => {
@@ -416,6 +437,7 @@ export default function CodeEditorImpl({
           : v.state;
         return { state, baseline: baseline.current, caret: v.state.selection.main.head, scrollTop: v.scrollDOM.scrollTop };
       },
+      ...sqlHandle(() => view.current),
       focus: () => view.current?.focus(),
       goTo: (line, column) => {
         if (view.current) goToLine(view.current, line, column);

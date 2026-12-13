@@ -37,6 +37,10 @@ export const queryKeys = {
   databaseSchemaTabOf: (id: string) => ["database", "schema-tab", id] as const,
   /** The structure of one table (FUG-292): its description and its DDL. A database write or a refresh marks both stale. */
   databaseTable: (id: string, schema: string, table: string, part: "description" | "ddl") => ["database", "table", id, schema, table, part] as const,
+  /** The names a SQL file completes with (FUG-293): the tables and columns of the schemas, from the host's catalog cache. */
+  databaseCompletion: (id: string, schemas: string) => ["database", "completion", id, schemas] as const,
+  /** The history of a connection under a search; `revision` moves when a run added an entry. */
+  databaseHistory: (id: string, search: string, revision: number) => ["database", "history", id, search, revision] as const,
   databaseConnectionsAll: ["database", "list"] as const,
   vaultStatus: ["vault", "status"] as const,
   secrets: ["secrets", "list"] as const,

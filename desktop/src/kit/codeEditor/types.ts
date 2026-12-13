@@ -25,6 +25,14 @@ export interface CodeEditorHandle {
   applyText(text: string): void;
   snapshot(): CodeEditorSnapshot;
   focus(): void;
+  /** The selection, as offsets in the buffer; `from === to` is the caret. */
+  selection(): { readonly from: number; readonly to: number };
+  /** Puts `text` at the end of the buffer, on a new line after a blank one, as an edit the user can undo, and selects it. */
+  append(text: string): void;
+  /** Selects `[from, to)` (clamped to the buffer), scrolls it into view and focuses the editor. */
+  select(from: number, to: number): void;
+  /** Marks one place of the buffer as where a statement failed; null clears it. Any edit clears it too. */
+  markError(at: number | null): void;
   /** Moves the caret to a 1-based line and optional column and scrolls it into view. */
   goTo(line: number, column?: number): void;
   /** Keeps every hunk of the diff: the baseline becomes the buffer. The buffer's text does not change. */
@@ -52,6 +60,39 @@ export interface DefinitionAt {
   readonly character: number;
 }
 
+/** The SQL dialects the editor knows: the engine's spec names one (never the editor, which has no idea of the engines). */
+export type SqlEditorDialect = "postgresql" | "mysql" | "mariadb" | "standard";
+
+/** Names the SQL editor completes: a map of names to the names under them, down to the column names (a list). */
+export interface SqlSchemaNames {
+  readonly [name: string]: SqlSchemaNames | readonly string[];
+}
+
+/** A statement of the text, as offsets in it. */
+export interface SqlStatementRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * What turns a plain editor into a SQL editor (FUG-293): the dialect's highlighting and keywords, completion of table and column names, the
+ * statement at the caret drawn as the one that runs, and Ctrl or Cmd with Enter to run it. The editor knows no engine and no host: the
+ * owner gives the dialect, the names, the splitter and what Run does.
+ */
+export interface SqlEditorProps {
+  readonly dialect: SqlEditorDialect;
+  /** The names to complete: a schema holds tables, and a table holds its column names (`{ public: { orders: ["id"] } }`); a table may also stand alone. */
+  readonly schema: SqlSchemaNames;
+  /** The schema an unqualified table name is looked up in. */
+  readonly defaultSchema?: string | undefined;
+  /** The statement the caret is in, by the same rules the host splits with; null when there is none. Called on every caret move, so it must be quick. */
+  readonly statementAt: (text: string, caret: number) => SqlStatementRange | null;
+  /** Ctrl or Cmd with Enter: run the statement at the caret, or the selection. */
+  readonly onRun: () => void;
+  /** Ctrl or Cmd with Shift and Enter: run the whole file. */
+  readonly onRunAll: () => void;
+}
+
 export interface CodeEditorProps {
   /** The text to start from; ignored when `snapshot` is given. */
   readonly text: string;
@@ -72,6 +113,8 @@ export interface CodeEditorProps {
   readonly onViewChange?: () => void;
   /** F12 at the caret, or Ctrl or Cmd with a click, asks for the definition of the name there (file editor §6). */
   readonly onGoToDefinition?: (at: DefinitionAt) => void;
+  /** Makes the editor a SQL editor (dialect, completion, the statement at the caret, Run). Absent: a plain editor. */
+  readonly sql?: SqlEditorProps | undefined;
   /** Shows the text against a baseline (unified, or side by side in a pair of editors). Absent: a plain editor. */
   readonly diff?: CodeDiffProps | undefined;
   /** How many hunks the diff has now; called when it changes and when the diff turns on or off. */

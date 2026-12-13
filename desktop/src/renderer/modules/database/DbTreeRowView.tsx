@@ -44,6 +44,8 @@ export interface DbRowActions {
   readonly duplicate: (conn: DbConnectionVM) => void;
   readonly remove: (conn: DbConnectionVM) => void;
   readonly copyName: (name: string) => void;
+  /** Makes a `.sql` file for the connection and opens it (FUG-293); `choose` asks which folder first. */
+  readonly newSqlFile: (conn: DbConnectionVM, choose: boolean) => void;
   /** Opens the export sheet for a table or a view (FUG-306). */
   readonly exportObject: (conn: DbConnectionVM, schema: string, table: string) => void;
   /** Opens a table, view or materialized view in the workbench. */
@@ -189,10 +191,13 @@ function ConnectionMenu({ conn, children, actions }: { readonly conn: DbConnecti
           <Copy strokeWidth={1.5} aria-hidden />
           Copy name
         </ContextMenuItem>
-        {/* The query editor that owns .sql files is FUG-292; the entry is here so the menu is complete, and off until then. */}
-        <ContextMenuItem disabled>
+        <ContextMenuItem data-part="new-sql-file" onClick={() => actions.newSqlFile(conn, false)}>
           <FileCode strokeWidth={1.5} aria-hidden />
           New .sql file
+        </ContextMenuItem>
+        <ContextMenuItem data-part="new-sql-file-in" onClick={() => actions.newSqlFile(conn, true)}>
+          <FileCode strokeWidth={1.5} aria-hidden />
+          New .sql file in…
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

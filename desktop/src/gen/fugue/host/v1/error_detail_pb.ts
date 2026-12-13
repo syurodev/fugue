@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/host/v1/error_detail.proto.
  */
 export const file_fugue_host_v1_error_detail: GenFile = /*@__PURE__*/
-  fileDesc("CiBmdWd1ZS9ob3N0L3YxL2Vycm9yX2RldGFpbC5wcm90bxINZnVndWUuaG9zdC52MSLZAQoLRXJyb3JEZXRhaWwSDAoEY29kZRgBIAEoCRIeChZzdXBwb3J0ZWRfYXBpX3ZlcnNpb25zGAIgAygJEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAyABKAMSGAoQY3VycmVudF9yZXZpc2lvbhgEIAEoBBIYChBydW5uaW5nX3Nlc3Npb25zGAUgASgDEhUKDXNlc3Npb25fbGltaXQYBiABKAMSGwoTc2Vzc2lvbl9saW1pdF9zY29wZRgHIAEoCRIXCg9jdXJyZW50X3ZlcnNpb24YCCABKAlCsgEKEWNvbS5mdWd1ZS5ob3N0LnYxQhBFcnJvckRldGFpbFByb3RvUAFaNWdpdGh1Yi5jb20vc3l1cm9kZXYvZnVndWUvcGtnL3BiL2Z1Z3VlL2hvc3QvdjE7aG9zdHYxogIDRkhYqgINRnVndWUuSG9zdC5WMcoCDUZ1Z3VlXEhvc3RcVjHiAhlGdWd1ZVxIb3N0XFYxXEdQQk1ldGFkYXRh6gIPRnVndWU6Okhvc3Q6OlYxYgZwcm90bzM");
+  fileDesc("CiBmdWd1ZS9ob3N0L3YxL2Vycm9yX2RldGFpbC5wcm90bxINZnVndWUuaG9zdC52MSLyAQoLRXJyb3JEZXRhaWwSDAoEY29kZRgBIAEoCRIeChZzdXBwb3J0ZWRfYXBpX3ZlcnNpb25zGAIgAygJEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAyABKAMSGAoQY3VycmVudF9yZXZpc2lvbhgEIAEoBBIYChBydW5uaW5nX3Nlc3Npb25zGAUgASgDEhUKDXNlc3Npb25fbGltaXQYBiABKAMSGwoTc2Vzc2lvbl9saW1pdF9zY29wZRgHIAEoCRIXCg9jdXJyZW50X3ZlcnNpb24YCCABKAkSFwoPd2FybmluZ19yZWFzb25zGAkgAygJQrIBChFjb20uZnVndWUuaG9zdC52MUIQRXJyb3JEZXRhaWxQcm90b1ABWjVnaXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS9ob3N0L3YxO2hvc3R2MaICA0ZIWKoCDUZ1Z3VlLkhvc3QuVjHKAg1GdWd1ZVxIb3N0XFYx4gIZRnVndWVcSG9zdFxWMVxHUEJNZXRhZGF0YeoCD0Z1Z3VlOjpIb3N0OjpWMWIGcHJvdG8z");
 
 /**
  * ErrorDetail is attached to every Connect error (docs: host-api §4). code is
@@ -77,6 +77,15 @@ export type ErrorDetail = Message<"fugue.host.v1.ErrorDetail"> & {
    * @generated from field: string current_version = 8;
    */
   currentVersion: string;
+
+  /**
+   * warning_reasons is present when code is database.warning_required: why the statements need the
+   * user's acknowledgment, from "write", "ddl", "unknown", "no_where" and "untrusted" (database.mdx
+   * §6). Fixed words; no SQL, names or values.
+   *
+   * @generated from field: repeated string warning_reasons = 9;
+   */
+  warningReasons: string[];
 };
 
 /**
