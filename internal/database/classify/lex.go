@@ -148,6 +148,9 @@ func (s *scanner) lex() {
 	case isDigit(c):
 		s.number()
 	default:
+		// A NUL byte ends a MySQL comment early and the text, so the server may
+		// read something else than the scanner does.
+		s.cur.bad = s.cur.bad || (s.d == MySQL && c == 0)
 		s.add(tokOther, "")
 		s.pos++
 	}
@@ -211,23 +214,55 @@ func (s *scanner) peek(n int) byte {
 	return 0
 }
 
-// lineComment skips a -- or # comment. In MySQL, -- starts one only before white
-// space or a control character; # is MySQL only.
+// lineComment skips a -- or # comment and reports whether there was one. The
+// rules are the servers' own (PostgreSQL scan.l, MySQL and MariaDB sql_lex.cc,
+// each checked live):
+//   - PostgreSQL: -- always starts one and either \n or \r ends it. # is an operator.
+//   - MySQL and MariaDB: # starts one; -- starts one only at the end of the text or
+//     before a byte that is white space or a control character (0x01-0x20 and
+//     0x7f). Only \n ends it, a \r does not. A NUL byte ends it, a NUL after --
+//     breaks the statement, and a byte of 0x80 or more after -- is white space in
+//     some client character sets (latin1 0xa0, cp1250 0x80, hp8 ...) and not in
+//     others, so the reading is unknown: the statement is flagged, never read.
 func (s *scanner) lineComment() bool {
 	c := s.src[s.pos]
 	switch {
 	case c == '-' && s.peek(1) == '-':
-		if s.d == MySQL && s.pos+2 < len(s.src) && s.src[s.pos+2] > ' ' {
+		if s.d == MySQL && !s.dashStartsComment() {
 			return false
 		}
 	case c == '#' && s.d == MySQL:
 	default:
 		return false
 	}
-	for s.pos < len(s.src) && s.src[s.pos] != '\n' {
+	for s.pos < len(s.src) && !s.endsLine(s.src[s.pos]) {
+		if s.d == MySQL && s.src[s.pos] == 0 {
+			s.cur.bad = true
+		}
 		s.pos++
 	}
 	return true
+}
+
+func (s *scanner) endsLine(c byte) bool {
+	return c == '\n' || (s.d == Postgres && c == '\r')
+}
+
+// dashStartsComment says whether the MySQL -- at pos begins a comment.
+func (s *scanner) dashStartsComment() bool {
+	if s.pos+2 >= len(s.src) {
+		return true
+	}
+	switch c := s.src[s.pos+2]; {
+	case c == 0:
+		s.cur.bad = true
+		return true
+	case c <= ' ' || c == 0x7f:
+		return true
+	case c >= 0x80:
+		s.cur.bad = true
+	}
+	return false
 }
 
 // dqQuote skips a double-quoted item: an identifier, except in MySQL where it is
@@ -264,6 +299,9 @@ func (s *scanner) blockComment() {
 				return
 			}
 		default:
+			if s.d == MySQL && s.src[s.pos] == 0 {
+				s.cur.bad = true
+			}
 			s.pos++
 		}
 	}
