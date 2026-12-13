@@ -9,6 +9,7 @@ import (
 // The canonical built-in environment tag names (interaction §3.4).
 const (
 	TagDev  = "dev"
+	TagUat  = "uat"
 	TagStg  = "stg"
 	TagProd = "prod"
 )
@@ -33,6 +34,7 @@ type Registry struct {
 // New creates a Registry initialized with built-in tags:
 // - dev: requires_confirmation = false
 // - stg: requires_confirmation = true
+// - uat: behaves like stg (FUG-288, DB-06)
 // - prod: requires_confirmation = true, locked = true (cannot be modified or deleted).
 func New() *Registry {
 	r := &Registry{
@@ -46,6 +48,12 @@ func New() *Registry {
 		builtIn:              true,
 	}
 	r.tags[TagStg] = &tagEntry{
+		requiresConfirmation: true,
+		revision:             1,
+		locked:               false,
+		builtIn:              true,
+	}
+	r.tags[TagUat] = &tagEntry{
 		requiresConfirmation: true,
 		revision:             1,
 		locked:               false,

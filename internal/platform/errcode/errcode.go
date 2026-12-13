@@ -119,6 +119,18 @@ const (
 	SSHAuthFailed               Code = "ssh.auth_failed"
 	SSHConnectFailed            Code = "ssh.connect_failed"
 	SSHForwardLimit             Code = "ssh.forward_limit"
+	DatabaseNotFound            Code = "database.not_found"
+	DatabaseNameTaken           Code = "database.name_taken"
+	DatabaseInvalidConnection   Code = "database.invalid_connection"
+	DatabaseInvalidURL          Code = "database.invalid_url"
+	DatabaseFileInvalid         Code = "database.file_invalid"
+	DatabasePasswordRequired    Code = "database.password_required"
+	DatabaseAuthFailed          Code = "database.auth_failed"
+	DatabaseDBNotFound          Code = "database.db_not_found"
+	DatabaseTLSFailed           Code = "database.tls_failed"
+	DatabaseTimeout             Code = "database.timeout"
+	DatabaseTunnelFailed        Code = "database.tunnel_failed"
+	DatabaseUnreachable         Code = "database.unreachable"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -135,6 +147,7 @@ func Registry() []Entry {
 	out = append(out, coreAndInteractionRegistry()...)
 	out = append(out, workspaceAndVendorRegistry()...)
 	out = append(out, serviceRegistry()...)
+	out = append(out, databaseRegistry()...)
 	return out
 }
 
@@ -194,6 +207,23 @@ func workspaceAndVendorRegistry() []Entry {
 		{VendorWorkspaceMismatch, true, "the session is bound to the workspace root it was created in"},
 		{VendorInvalidMode, true, "the permission mode is not allowed for this vendor"},
 		{VendorModeUnsupported, true, "the vendor cannot change the permission mode of a running session"},
+	}
+}
+
+func databaseRegistry() []Entry {
+	return []Entry{
+		{DatabaseNotFound, true, "the database connection does not exist in the caller's scope"},
+		{DatabaseNameTaken, true, "another database connection in the same scope already uses this name"},
+		{DatabaseInvalidConnection, true, "a database connection value is invalid, for example a missing environment label or an SSH configuration of another scope"},
+		{DatabaseInvalidURL, true, "the connection URL is not valid; the message never repeats the URL"},
+		{DatabaseFileInvalid, true, "a certificate or key file is missing, is not a regular file of at most 1 MiB or cannot be read"},
+		{DatabasePasswordRequired, true, "the connection uses a password and none is stored or provided"},
+		{DatabaseAuthFailed, true, "the database server refused the user or the authentication method"},
+		{DatabaseDBNotFound, true, "the database server has no database of that name"},
+		{DatabaseTLSFailed, true, "the TLS handshake with the database server failed or its certificate was refused"},
+		{DatabaseTimeout, true, "the database server did not answer in time"},
+		{DatabaseTunnelFailed, true, "the SSH tunnel to the database could not be opened"},
+		{DatabaseUnreachable, true, "the database server could not be reached"},
 	}
 }
 

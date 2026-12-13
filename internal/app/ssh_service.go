@@ -55,7 +55,7 @@ type SSHConfigService struct {
 // newSSHConfigService composes the sshconn service over the host database, the
 // vault and the secret store.
 func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *SecretService, deps *HostDeps,
-	goTask func(name string, fn func(context.Context) error) *supervise.Task,
+	goTask func(name string, fn func(context.Context) error) *supervise.Task, usage sshconn.UsageSource,
 ) (*SSHConfigService, error) {
 	env := deps.WorkspaceEnv
 	if env == nil {
@@ -71,7 +71,7 @@ func newSSHConfigService(store *storage.Store, v *vault.Service, secrets *Secret
 		return sock
 	}
 	svc, err := sshconn.New(&sshconn.Options{
-		DB: store.DB(), Vault: v, Secrets: sshSecretPort{svc: secrets}, Clock: deps.Clock, IDs: deps.IDs,
+		DB: store.DB(), Vault: v, Secrets: sshSecretPort{svc: secrets}, Usage: usage, Clock: deps.Clock, IDs: deps.IDs,
 		Home: home, LocalUser: localUser, Go: goTask, AgentSocket: agentSocket,
 	})
 	if err != nil {

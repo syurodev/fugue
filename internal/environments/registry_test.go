@@ -248,3 +248,23 @@ func TestConcurrentRegistryAccess(t *testing.T) {
 		})
 	}
 }
+
+// TestUatBehavesLikeStg is DB-E04: uat is a built-in tag that confirms like
+// stg, is not locked like prod, and cannot be deleted.
+func TestUatBehavesLikeStg(t *testing.T) {
+	t.Parallel()
+	reg := New()
+
+	if got, want := reg.RequiresConfirmation(TagUat), reg.RequiresConfirmation(TagStg); got != want || !got {
+		t.Errorf("uat requires_confirmation = %v, stg = %v, want both true", got, want)
+	}
+	if reg.PolicyRevision(TagUat) == 0 {
+		t.Errorf("uat policy revision is 0, want > 0")
+	}
+	if err := reg.Delete(TagUat); errcode.CodeOf(err) != errcode.PermissionDenied {
+		t.Errorf("Delete(uat) code = %v, want PermissionDenied (built-in)", errcode.CodeOf(err))
+	}
+	if err := reg.Set(TagUat, false); err != nil {
+		t.Errorf("Set(uat) = %v, want nil: uat is not locked", err)
+	}
+}

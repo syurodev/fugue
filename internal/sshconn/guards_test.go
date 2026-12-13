@@ -110,7 +110,7 @@ func TestSSHE08CryptoVersionAndStrictKEX(t *testing.T) {
 	if res := e.testResult(); !res.OK {
 		t.Fatalf("Test: %+v", res.Failed)
 	}
-	if !e.srv.offeredStrictKEX() {
+	if !e.srv.OfferedStrictKEX() {
 		t.Fatal("the client did not offer strict KEX")
 	}
 }

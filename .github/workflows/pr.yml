@@ -152,6 +152,42 @@ jobs:
     needs: changes
     if: vars.PR_TESTS == 'on' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Real PostgreSQL 17 and MySQL 8 for the integration tests of
+    # internal/database (DB-E01), pinned by digest. The credentials exist only in
+    # this throwaway service container. The tests read the addresses below; they
+    # return early without them (a laptop with no Docker, the stress job), and
+    # fail instead when FUGUE_TEST_REQUIRE_DB is set, so this job can never pass
+    # by silently not testing.
+    services:
+      postgres:
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_USER: fugue
+          POSTGRES_PASSWORD: fugue-ci-only-password
+          POSTGRES_DB: fugue_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fugue -d fugue_test"
+          --health-interval 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: fugue-ci-only-root-password
+          MYSQL_USER: fugue
+          MYSQL_PASSWORD: fugue-ci-only-password
+          MYSQL_DATABASE: fugue_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pfugue-ci-only-root-password"
+          --health-interval 5s
+          --health-retries 30
+    env:
+      FUGUE_TEST_POSTGRES_ADDR: 127.0.0.1:5432
+      FUGUE_TEST_MYSQL_ADDR: 127.0.0.1:3306
+      FUGUE_TEST_REQUIRE_DB: "1"
     strategy:
       fail-fast: false
       matrix:

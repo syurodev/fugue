@@ -41,7 +41,7 @@ func TestProvideSecretAnswersTheNextAttempt(t *testing.T) {
 	wantFailure(t, e.testResult(), StepAuth, errcode.SSHKeyUnlockRequired)
 
 	// The live client reconnects once without asking.
-	e.srv.dropAll()
+	e.srv.DropAll()
 	testutil.Poll(t, "the forward works after the reconnect", func() bool { return roundTrip(t, addr, "again") == nil })
 }
 
@@ -127,12 +127,12 @@ func TestSSHE15NothingSecretInLogsOrErrors(t *testing.T) {
 	if err := roundTrip(t, addr, "ok"); err != nil {
 		t.Fatal(err)
 	}
-	e.srv.dropAll()
+	e.srv.DropAll()
 	release()
 	e.vault.Lock()
 	all := e.logs.String() + "\n" + strings.Join(texts, "\n")
 	body := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	for _, needle := range []string{keyPassphrase, "wrong-" + keyPassphrase, filepath.Dir(e.keyPath), body[1], e.srv.hostKey.PublicKey().Type() + " "} {
+	for _, needle := range []string{keyPassphrase, "wrong-" + keyPassphrase, filepath.Dir(e.keyPath), body[1], e.srv.HostKey.PublicKey().Type() + " "} {
 		if needle != "" && strings.Contains(all, needle) {
 			t.Fatalf("logs or errors contain a forbidden text (%d bytes of it)", len(needle))
 		}
