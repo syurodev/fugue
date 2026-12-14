@@ -76,7 +76,8 @@ for (const mode of ["light", "dark"] as const) {
     const session = page.locator('[data-part="slot-container"]').filter({ has: page.getByRole("log", { name: "Session transcript" }) });
     const header = session.locator('[data-part="slot-header"]');
     const subtitle = header.getByText("fugue-harness", { exact: true });
-    const display = () => subtitle.evaluate((el) => getComputedStyle(el).display);
+    const display = () =>
+      subtitle.evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { display: string } }).getComputedStyle(el).display);
     // Wide (the 2-up default, far above the container threshold): the subtitle shows.
     expect((await session.boundingBox())?.width ?? 0).toBeGreaterThan(500);
     expect(await display()).toBe("block");
