@@ -34,7 +34,7 @@ func repairIdents(ids []Ident) {
 }
 
 func cleanSchemas(raw *SchemaList, c *Connection, db string) *SchemaList {
-	out := &SchemaList{Warnings: cleanWarnings(raw.Warnings)}
+	out := &SchemaList{Warnings: cleanWarnings(raw.Warnings), Database: catalogText(raw.Database, MaxCatalogNameBytes)}
 	// The drivers read one schema more than the cap, and the filter applies
 	// after that read: more raw rows than the cap means some may be missing.
 	if len(raw.Schemas) > MaxSchemas {

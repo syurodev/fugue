@@ -16,7 +16,7 @@ func (h *databaseHandler) ListSchemas(ctx context.Context, req *connect.Request[
 	return unary(ctx, h, func(principal string, svc *app.DatabaseService) (*app.DBSchemaList, error) {
 		return svc.ListSchemas(ctx, principal, req.Msg.GetId(), req.Msg.GetWorkspaceId(), req.Msg.GetDatabase(), req.Msg.GetIgnoreFilter())
 	}, func(l *app.DBSchemaList) *databasev1.ListSchemasResponse {
-		out := &databasev1.ListSchemasResponse{Warnings: protoCatalogWarnings(l.Warnings)}
+		out := &databasev1.ListSchemasResponse{Warnings: protoCatalogWarnings(l.Warnings), DatabaseName: l.Database}
 		for i := range l.Schemas {
 			s := &l.Schemas[i]
 			out.Schemas = append(out.Schemas, &databasev1.DbSchema{Name: protoIdent(s.Name), Comment: s.Comment, Accessible: s.Accessible})

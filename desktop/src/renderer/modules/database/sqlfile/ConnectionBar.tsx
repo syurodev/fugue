@@ -89,7 +89,7 @@ export function ConnectionBar(p: ConnectionBarProps) {
       {conn && spec && spec.treeShape === "database-schema" ? (
         <span data-part="sql-database" className="inline-flex items-center gap-xs text-caption text-fg-muted">
           {spec.databaseLabel}
-          <ServerText text={conn.database} mono className="text-fg" max={48} />
+          <ServerText text={conn.database === "" ? "default" : conn.database} mono className="text-fg" max={48} />
         </span>
       ) : null}
       {conn && spec?.supportsSchemas ? (

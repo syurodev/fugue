@@ -362,6 +362,9 @@ message ListSchemasRequest {
 message ListSchemasResponse {
   repeated DbSchema schemas = 1;
   repeated DbCatalogWarning warnings = 2;
+  // database_name is the database the server opened for this connection
+  // (PostgreSQL current_database()); empty for MySQL or when the read failed.
+  string database_name = 3;
 }
 
 message ListObjectsRequest {

@@ -120,6 +120,8 @@ export interface DbObjectVM {
 export interface DbSchemaListVM {
   readonly schemas: readonly DbSchemaVM[];
   readonly warnings: readonly DbWarningVM[];
+  /** The database the server opened for the connection; empty when unknown. */
+  readonly databaseName: string;
 }
 
 export interface DbObjectListVM {

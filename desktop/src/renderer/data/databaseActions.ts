@@ -278,6 +278,7 @@ export function createDatabaseActions(client: Client<typeof DatabaseService>): D
         return {
           schemas: res.schemas.map((s) => ({ name: ident(s.name), comment: s.comment, accessible: s.accessible })),
           warnings: warningsFrom(res.warnings),
+          databaseName: res.databaseName,
         };
       }),
     listObjects: (id, workspaceId, database, schema) =>

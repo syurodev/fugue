@@ -2,7 +2,8 @@
 // loads one level at a time: a node is read only once it is open. This file turns what was read into the rows the sidebar
 // draws, so lazy loading, partial-permission warnings and truncated lists are testable without a screen.
 //
-// PostgreSQL reads the catalog of the connection's own database only, so its connection has one database child. MySQL
+// PostgreSQL reads the catalog of the connection's own database only, so its connection has one database child. A connection saved
+// without a database still has that child: it stands for the database the server opened, and reads it with database "" (FUG-315). MySQL
 // has no schema level of its own: its schemas are its databases, so the connection holds them directly.
 
 import type {
@@ -78,6 +79,8 @@ export type DbTreeRow =
       readonly depth: number;
       readonly conn: DbConnectionVM;
       readonly database: string;
+      /** What the node reads: the database name, or for a connection with none the name the server reported, "Default database" until then. */
+      readonly label: string;
       readonly expanded: boolean;
     }
   | {
@@ -142,9 +145,17 @@ export function groupConnections(connections: readonly DbConnectionVM[], workspa
   return groups.filter((g) => g.connections.length > 0);
 }
 
-/** The database nodes a connection has, by its engine's tree shape: its own database where the engine reads one catalog, none where schemas are listed directly. */
+export const DEFAULT_DATABASE_LABEL = "Default database";
+
+/** The database nodes a connection has, by its engine's tree shape: its own database where the engine reads one catalog (the empty name when none is set), none where schemas are listed directly. */
 const databasesOf = (c: DbConnectionVM, engines: DbEngineRegistry): readonly string[] =>
-  engines.byWire(c.engine).treeShape === "database-schema" && c.database !== "" ? [c.database] : [];
+  engines.byWire(c.engine).treeShape === "database-schema" ? [c.database] : [];
+
+function databaseLabel(c: DbConnectionVM, db: string, loads: ReadonlyMap<string, LoadState<CatalogData>>): string {
+  if (db !== "") return db;
+  const state = loads.get(schemaListKey(c.id, ""));
+  return state?.status === "ready" && "schemas" in state.data && state.data.databaseName !== "" ? state.data.databaseName : DEFAULT_DATABASE_LABEL;
+}
 const shapeOf = (c: DbConnectionVM, engines: DbEngineRegistry) => engines.byWire(c.engine).treeShape;
 
 /** The reads the open nodes need now, so the sidebar can start them. A node that is closed reads nothing. */
@@ -279,11 +290,10 @@ export function buildRows(input: TreeInput): DbTreeRow[] {
         continue;
       }
       const dbs = databasesOf(c, engines);
-      if (dbs.length === 0) rows.push({ kind: "status", key: `${key}:nodb`, depth: 1, status: "note", text: "Set a database on the connection to browse it." });
       for (const db of dbs) {
         const dKey = databaseKey(c.id, db);
         const dOpen = input.expanded.has(dKey);
-        rows.push({ kind: "database", key: dKey, depth: 1, conn: c, database: db, expanded: dOpen });
+        rows.push({ kind: "database", key: dKey, depth: 1, conn: c, database: db, label: databaseLabel(c, db, input.loads), expanded: dOpen });
         if (dOpen) rows.push(...schemaRows(c, db, 2, input));
       }
     }
