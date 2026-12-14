@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +178,41 @@ func TestDBE10RetentionPrunesByCount(t *testing.T) {
 	}
 	if newest := f.history(c.ID, "", 1); len(newest) != 1 || newest[0].SQL != "SELECT 'trigger'" {
 		t.Fatalf("the newest entry did not survive: %+v", newest)
+	}
+}
+
+// DB-16: a connection at exactly 10,000 entries keeps all of them, and one more
+// removes only the oldest. The cut is a boundary row, so this is the off-by-one
+// check of the count rule.
+func TestDBE10RetentionCountBoundaryIsExact(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	c := f.sessionConn("a")
+	fill := func(rows int) {
+		t.Helper()
+		if _, err := f.db.ExecContext(t.Context(), `DELETE FROM database_history WHERE connection_id = ?`, c.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.db.ExecContext(t.Context(), `INSERT INTO database_history
+			WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ?)
+			SELECT 'row-' || n, ?, ? - n, 'v1', x'00' FROM c`, rows, c.ID, f.clk.Now().UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		if err := pruneHistory(t.Context(), f.db, c.ID, f.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(HistoryMaxEntries)
+	if n := f.historyCount(c.ID); n != HistoryMaxEntries {
+		t.Fatalf("%d entries at the limit, want all %d kept", n, HistoryMaxEntries)
+	}
+	fill(HistoryMaxEntries + 1)
+	var oldest string
+	if err := f.db.QueryRowContext(t.Context(), `SELECT history_id FROM database_history WHERE connection_id = ? ORDER BY started_at ASC LIMIT 1`, c.ID).Scan(&oldest); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.historyCount(c.ID); n != HistoryMaxEntries || oldest != "row-"+strconv.Itoa(HistoryMaxEntries) {
+		t.Fatalf("%d entries, oldest %q after one over the limit; want %d entries, oldest row-%d", n, oldest, HistoryMaxEntries, HistoryMaxEntries)
 	}
 }
 
