@@ -158,7 +158,7 @@ func (s *Service) openPool(ctx context.Context, key poolKey, workspaceID string,
 	}
 	defer clear(keyPassword)
 	// The tunnel is asked for in the connection's own scope, never the caller's.
-	h, spec, release, err := s.connect(ctx, &c, r.scopeID, password, keyPassword, onTunnelFail)
+	h, spec, release, err := s.connect(ctx, &c, r.scopeID, password, keyPassword, extra != "", onTunnelFail)
 	if err != nil || extra == "" {
 		return h, spec, release, err
 	}
@@ -192,7 +192,7 @@ func (s *Service) storedSecrets(ctx context.Context, c *Connection, b *body) (pa
 
 // connect opens a pool for c. On success the handle owns password (through the
 // spec) and release closes the tunnel; on failure both are cleaned up.
-func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string, password, keyPassword []byte, onTunnelFail func()) (Handle, *Spec, func(), error) {
+func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string, password, keyPassword []byte, readOnly bool, onTunnelFail func()) (Handle, *Spec, func(), error) {
 	drv, err := s.driverFor(c.Engine)
 	if err != nil {
 		clear(password)
@@ -209,6 +209,7 @@ func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string
 		t.closeTunnel()
 		return nil, nil, nil, err
 	}
+	spec.ReadOnly = readOnly
 	octx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
 	h, err := drv.Open(octx, spec)

@@ -181,7 +181,7 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
           </p>
         ) : null}
       </div>
-      <GridFooter data={data} />
+      <GridFooter data={data} canExport={canExport} />
       <CellViewer open={viewing} load={data.loadCell} onClose={() => setViewing(null)} />
     </div>
   );
@@ -241,7 +241,7 @@ function RowCount({ description, data, note }: { readonly description: TableDesc
   );
 }
 
-function GridFooter({ data }: { readonly data: TableData }) {
+function GridFooter({ data, canExport }: { readonly data: TableData; readonly canExport: boolean }) {
   const { grid } = data;
   return (
     <div className="flex items-center gap-sm border-t border-border-subtle px-md py-1.5 text-caption text-fg-muted" data-part="grid-footer">
@@ -255,7 +255,7 @@ function GridFooter({ data }: { readonly data: TableData }) {
       ) : null}
       {grid.capped ? (
         <span data-part="row-cap" role="status" className="text-status-warning">
-          Stopped at {fmt(ROW_CAP)} rows. Export the result to get all of them.
+          Stopped at {fmt(ROW_CAP)} rows.{canExport ? " Export the result to get all of them." : ""}
         </span>
       ) : null}
     </div>

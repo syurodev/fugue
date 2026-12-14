@@ -3,8 +3,11 @@ package database
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/syurodev/fugue/internal/database/classify"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -24,19 +27,21 @@ type dbNameCache struct {
 
 type dbNames struct {
 	names []string
-	at    time.Time
+	// own is the database the server opens for the login, "" when unknown.
+	own string
+	at  time.Time
 }
 
 func newDBNameCache() *dbNameCache { return &dbNameCache{entries: make(map[string]dbNames)} }
 
-func (c *dbNameCache) get(conn string, now time.Time) ([]string, bool) {
+func (c *dbNameCache) get(conn string, now time.Time) (dbNames, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.entries[conn]
 	if !ok || now.Sub(e.at) >= DatabaseListTTL {
-		return nil, false
+		return dbNames{}, false
 	}
-	return e.names, true
+	return e, true
 }
 
 func (c *dbNameCache) generation() uint64 {
@@ -45,11 +50,11 @@ func (c *dbNameCache) generation() uint64 {
 	return c.gen
 }
 
-func (c *dbNameCache) put(conn string, gen uint64, names []string, now time.Time) {
+func (c *dbNameCache) put(conn string, gen uint64, e dbNames) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.gen == gen {
-		c.entries[conn] = dbNames{names: names, at: now}
+		c.entries[conn] = e
 	}
 }
 
@@ -85,32 +90,38 @@ func (s *Service) resolveDatabase(ctx context.Context, c *Connection, workspaceI
 	if err := validateIdent("database", database, true); err != nil {
 		return own, errcode.New(errcode.InvalidArgument, "the database name is not valid")
 	}
-	names, err := s.listedDatabases(ctx, c.ID, workspaceID)
+	info, err := s.listedDatabases(ctx, c.ID, workspaceID)
 	if err != nil {
 		return own, err
 	}
-	if !slices.Contains(names, database) {
+	if !slices.Contains(info.names, database) {
 		return own, errcode.New(errcode.InvalidArgument, "the server does not list that database for this connection")
 	}
 	// The database the server opens for this login is the connection's own pool:
 	// it takes no extra slot and keeps what only the own database may do.
-	if own, err := s.ListSchemas(ctx, c.ID, workspaceID, ""); err == nil && own.Database == database {
+	if info.own == database {
 		return poolKey{conn: c.ID}, nil
 	}
 	return poolKey{conn: c.ID, db: database}, nil
 }
 
-func (s *Service) listedDatabases(ctx context.Context, id, workspaceID string) ([]string, error) {
-	if names, ok := s.dbNames.get(id, s.clk.Now()); ok {
-		return names, nil
+func (s *Service) listedDatabases(ctx context.Context, id, workspaceID string) (dbNames, error) {
+	if info, ok := s.dbNames.get(id, s.clk.Now()); ok {
+		return info, nil
 	}
 	gen := s.dbNames.generation()
 	names, err := s.ListDatabases(ctx, id, workspaceID)
 	if err != nil {
-		return nil, err
+		return dbNames{}, err
 	}
-	s.dbNames.put(id, gen, names, s.clk.Now())
-	return names, nil
+	info := dbNames{names: names, at: s.clk.Now()}
+	// The name of the database the server opens for this login; unknown (for
+	// example when that database does not exist) just means an extra pool.
+	if own, ownErr := s.ListSchemas(ctx, id, workspaceID, ""); ownErr == nil {
+		info.own = own.Database
+	}
+	s.dbNames.put(id, gen, info)
+	return info, nil
 }
 
 // verifyExtra is the check an extra pool's own open makes against the stored
@@ -152,4 +163,19 @@ func (s *Service) sessionOwnDB(ctx context.Context, sessionID, workspaceID strin
 		return nil, nil, errcode.New(errcode.FailedPrecondition, "a session on another database of the connection only browses tables; SQL, transactions and exports run on the connection's own database")
 	}
 	return sess, c, nil
+}
+
+// refuseOnBrowseOnly refuses a browse filter on another database of the
+// connection that names a function with a side effect or one the agent path
+// denies (set_config, lo_*, dblink*, pg_terminate_*, ...). The pool is read-only
+// at the server too, but a filter that turned that setting off would unlock the
+// next statement of the session, so the names are refused before anything runs.
+// nextval and setval are not on the agent list (its transaction is read-only):
+// they are refused here by name, blunt on purpose (fail closed).
+func refuseOnBrowseOnly(filter string, engine Engine) error {
+	lower := strings.ToLower(filter)
+	if classify.Denied(filter, kindDialect(engine)) != "" || strings.Contains(lower, "nextval") || strings.Contains(lower, "setval") {
+		return errcode.New(errcode.FailedPrecondition, "a filter on another database of the connection may not call functions with side effects")
+	}
+	return nil
 }

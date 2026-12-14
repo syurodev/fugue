@@ -43,6 +43,8 @@ const fug316Table = "fug316_items"
 type multiDB struct {
 	*catalogLive
 	id, user, second string
+	// largeObjects is the count of large objects before the test touches the second database.
+	largeObjects string
 }
 
 func newMultiDB(t *testing.T, srv liveServer) *multiDB {
@@ -62,6 +64,7 @@ func newMultiDB(t *testing.T, srv liveServer) *multiDB {
 	c := srv.conn()
 	c.User, c.Database = m.user, ""
 	m.id = l.f.saveLive(&c).ID
+	m.largeObjects = l.admin.one("SELECT count(*) FROM pg_largeobject_metadata")
 	return m
 }
 
@@ -101,6 +104,61 @@ func (m *multiDB) assertWorkbench() {
 		m.t.Fatalf("CountRows = %+v, %v", count, err)
 	}
 	m.assertBrowseOnly(sess.ID)
+	m.assertFiltersReadOnly(sess.ID)
+	m.assertPoolReadOnly()
+}
+
+// assertFiltersReadOnly checks that a filter with a side effect on another
+// database is refused for the browse and the count, and a plain one still runs.
+func (m *multiDB) assertFiltersReadOnly(session string) {
+	m.t.Helper()
+	ctx := m.t.Context()
+	for _, filter := range []string{
+		"lo_create(0) > 0", "set_config('application_name', 'x', false) <> ''", "nextval('fug316_seq') > 0", "setval('fug316_seq', 1) > 0",
+		"set_config('default_transaction_read_only', 'off', false) = 'off'", "dblink_exec('x', 'y') <> ''", "pg_terminate_backend(1)",
+	} {
+		_, err := m.f.svc.BrowseTable(ctx, &BrowseInput{SessionID: session, Schema: schemaPublic, Table: fug316Table, Filter: filter, SortColumn: -1})
+		wantCode(m.t, err, errcode.FailedPrecondition)
+		_, err = m.f.svc.CountRows(ctx, &CountInput{SessionID: session, Schema: schemaPublic, Table: fug316Table, Filter: filter})
+		wantCode(m.t, err, errcode.FailedPrecondition)
+	}
+	out, err := m.f.svc.BrowseTable(ctx, &BrowseInput{SessionID: session, Schema: schemaPublic, Table: fug316Table, Filter: "id = 1", SortColumn: -1})
+	if err != nil || len(out.Result.Rows) != 1 {
+		m.t.Fatalf("a plain filter: %+v, %v", out.Result.Rows, err)
+	}
+	if n := m.admin.one("SELECT count(*) FROM pg_largeobject_metadata"); n != m.largeObjects {
+		m.t.Fatalf("large objects went from %s to %s", m.largeObjects, n)
+	}
+}
+
+// assertPoolReadOnly checks that the server itself refuses a write on the pool
+// of another database, whatever the host would have let through.
+func (m *multiDB) assertPoolReadOnly() {
+	m.t.Helper()
+	ctx := m.t.Context()
+	conn, err := m.f.svc.Get(ctx, m.id, "")
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	lease, err := m.f.svc.acquireFor(ctx, &conn, "", m.second)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer lease.Release()
+	c, err := lease.Handle().OpenConn(ctx)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer c.Discard(ctx)
+	rs, err := c.Query(ctx, "DELETE FROM "+schemaPublic+"."+fug316Table)
+	if err == nil {
+		rs.Next()
+		err = rs.Err()
+		rs.Close(ctx)
+	}
+	if err == nil {
+		m.t.Fatal("the pool of another database let a write through")
+	}
 }
 
 // assertBrowseOnly checks that a session bound to another database runs no SQL,

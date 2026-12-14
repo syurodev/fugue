@@ -61,11 +61,21 @@ func TestFUG316DatabasePoolUsesTheStoredConnectionWithAnotherDatabase(t *testing
 	if own.Database != "" || extra.Database != dbOne {
 		t.Fatalf("databases = %q, %q", own.Database, extra.Database)
 	}
+	assertExtraSpec(t, own, extra)
+	l1.Release()
+	l2.Release()
+}
+
+// assertExtraSpec checks that an extra pool is read-only and reuses the stored
+// user, TLS and password of the own pool.
+func assertExtraSpec(t *testing.T, own, extra *Spec) {
+	t.Helper()
+	if !extra.ReadOnly || own.ReadOnly {
+		t.Fatalf("read-only: extra pool %v, own pool %v; want true and false", extra.ReadOnly, own.ReadOnly)
+	}
 	if extra.User != own.User || extra.TLS == nil || own.TLS == nil || extra.TLS.ServerName != own.TLS.ServerName || string(extra.Password) != testPassword {
 		t.Fatalf("the extra pool does not reuse the stored endpoint and credentials: %+v", extra)
 	}
-	l1.Release()
-	l2.Release()
 }
 
 // FUG-316: a name the server does not list, or that is not a valid identifier,
@@ -111,13 +121,13 @@ func TestFUG316DatabaseListIsCachedBriefly(t *testing.T) {
 	f.driver.mu.Lock()
 	f.driver.dbs = []string{dbZero, dbOne, "db2"}
 	f.driver.mu.Unlock()
-	names, err := f.svc.listedDatabases(t.Context(), saved.ID, "")
-	if err != nil || len(names) != 2 || listed() != 3 {
-		t.Fatalf("a second call inside the TTL read again: %v %v", names, err)
+	info, err := f.svc.listedDatabases(t.Context(), saved.ID, "")
+	if names := info.names; err != nil || len(names) != 2 || listed() != 3 {
+		t.Fatalf("a second call inside the TTL read again: %v %v", info.names, err)
 	}
 	f.clk.Advance(DatabaseListTTL)
-	if names, err = f.svc.listedDatabases(t.Context(), saved.ID, ""); err != nil || len(names) != 3 {
-		t.Fatalf("after the TTL: %v %v", names, err)
+	if info, err = f.svc.listedDatabases(t.Context(), saved.ID, ""); err != nil || len(info.names) != 3 {
+		t.Fatalf("after the TTL: %v %v", info.names, err)
 	}
 	f.driver.mu.Lock()
 	f.driver.dbs = []string{dbZero}
@@ -127,8 +137,8 @@ func TestFUG316DatabaseListIsCachedBriefly(t *testing.T) {
 	if _, err = f.svc.Save(t.Context(), &SaveInput{Config: c}); err != nil {
 		t.Fatal(err)
 	}
-	if names, err = f.svc.listedDatabases(t.Context(), saved.ID, ""); err != nil || len(names) != 1 {
-		t.Fatalf("after a Save: %v %v", names, err)
+	if info, err = f.svc.listedDatabases(t.Context(), saved.ID, ""); err != nil || len(info.names) != 1 {
+		t.Fatalf("after a Save: %v %v", info.names, err)
 	}
 }
 

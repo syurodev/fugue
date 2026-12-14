@@ -28,6 +28,10 @@ type Spec struct {
 	// DirectLoopback says the connection is direct (no SSH tunnel) to a loopback
 	// host. Only then may MySQL fetch the server's RSA key without TLS.
 	DirectLoopback bool
+	// ReadOnly makes every transaction of the pool read-only at the server
+	// (PostgreSQL default_transaction_read_only): the pools of other databases of
+	// a connection only browse (FUG-316).
+	ReadOnly bool
 }
 
 // Info is what a server reports about itself.

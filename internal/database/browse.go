@@ -236,6 +236,11 @@ func (s *Service) browseFilter(ctx context.Context, sess *session, engine Engine
 	if len(classify.Split(filter, kindDialect(engine))) != 1 {
 		return "", errcode.New(errcode.DatabaseInvalidFilter, "the filter must be one condition, not several statements")
 	}
+	if sess.database != "" {
+		if err := refuseOnBrowseOnly(filter, engine); err != nil {
+			return "", err
+		}
+	}
 	return filter, nil
 }
 
