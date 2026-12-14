@@ -252,6 +252,28 @@ func TestCatalogCapsObjectsAndSchemas(t *testing.T) {
 	}
 }
 
+// The database name the driver reports is shown as a label, so it is cleaned
+// like any server text: control characters and bad UTF-8 go, and it is capped.
+func TestCatalogCleansTheReportedDatabaseName(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ in, want string }{
+		"control":  {"a\x07b\x00c", "abc"},
+		"utf8":     {"ok\xffname", "okname"},
+		"too long": {strings.Repeat("d", MaxCatalogNameBytes+9), strings.Repeat("d", MaxCatalogNameBytes)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, cat := newCatalogFixture(t)
+			id := f.saveCatalogConn(nil)
+			cat.schemas = func() *SchemaList { return &SchemaList{Database: tc.in} }
+			got, err := f.svc.ListSchemas(t.Context(), id, "", "")
+			if err != nil || got.Database != tc.want {
+				t.Fatalf("database = %q, want %q, %v", got.Database, tc.want, err)
+			}
+		})
+	}
+}
+
 // A table is cut at its column and index caps and its texts at 4 KiB; a DDL at
 // 256 KiB.
 func TestCatalogCapsTableAndDDL(t *testing.T) {

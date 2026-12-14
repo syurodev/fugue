@@ -4,14 +4,14 @@
 // Copy name. This file owns the data; the rows are in DbTreeRowView.
 
 import { Database, Plus } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, IconButton, SidebarShell, Tooltip, VirtualList } from "../../../kit";
 import { classifyDbError, type DbConnectionVM, dbFailureText, useDbCall, useDbConnections, useRetryCatalog, useWorkspaces } from "../../data";
 import { DeleteConnectionDialog, ProvidePasswordDialog } from "./DbDialogs";
 import { type DbRowActions, DbTreeRowView } from "./DbTreeRowView";
 import { useEngines } from "./engines";
 import { openExport } from "./export";
-import { ariaPositions, buildRows, type DbTreeRow, groupConnections } from "./model/databaseTree";
+import { ariaPositions, buildRows, type DbTreeRow, groupConnections, rememberDefaultNames } from "./model/databaseTree";
 import { useNewSqlFile } from "./sqlfile/useNewSqlFile";
 import { useCatalogLoads } from "./useCatalogLoads";
 import { useDbTreeNav } from "./useDbTreeNav";
@@ -35,9 +35,14 @@ export function DatabaseSidebar() {
   const groups = useMemo(() => groupConnections(list.data?.connections ?? [], workspaceName), [list.data, workspaceName]);
   const loads = useCatalogLoads(groups, expanded, withheld, workspaceId);
   const engines = useEngines();
+  const remembered = useRef(new Map<string, { readonly rev: number; readonly name: string }>());
+  const defaultNames = useMemo(() => {
+    remembered.current = rememberDefaultNames(remembered.current, groups, loads);
+    return new Map([...remembered.current].map(([id, v]) => [id, v.name]));
+  }, [loads, groups]);
   const rows = useMemo(
-    () => (list.data ? buildRows({ groups, expanded, loads, withheld, engines }) : NO_ROWS),
-    [list.data, groups, expanded, loads, withheld, engines],
+    () => (list.data ? buildRows({ groups, expanded, loads, withheld, engines, defaultNames }) : NO_ROWS),
+    [list.data, groups, expanded, loads, withheld, engines, defaultNames],
   );
   const positions = useMemo(() => ariaPositions(rows), [rows]);
   const byId = useMemo(() => new Map(groups.flatMap((g) => g.connections).map((c) => [c.id, c])), [groups]);

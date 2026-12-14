@@ -129,6 +129,8 @@ export interface TreeInput {
   readonly withheld: boolean;
   /** The engines whose spec shapes the tree under each connection; the shipped ones when absent. */
   readonly engines?: DbEngineRegistry;
+  /** Reported default-database names by connection id, kept while the node is closed. */
+  readonly defaultNames?: ReadonlyMap<string, string>;
 }
 
 /** Splits the connections by scope, each sorted by name. Empty groups are left out. */
@@ -151,10 +153,35 @@ export const DEFAULT_DATABASE_LABEL = "Default database";
 const databasesOf = (c: DbConnectionVM, engines: DbEngineRegistry): readonly string[] =>
   engines.byWire(c.engine).treeShape === "database-schema" ? [c.database] : [];
 
-function databaseLabel(c: DbConnectionVM, db: string, loads: ReadonlyMap<string, LoadState<CatalogData>>): string {
-  if (db !== "") return db;
+const reportedName = (c: DbConnectionVM, loads: ReadonlyMap<string, LoadState<CatalogData>>): string => {
   const state = loads.get(schemaListKey(c.id, ""));
-  return state?.status === "ready" && "schemas" in state.data && state.data.databaseName !== "" ? state.data.databaseName : DEFAULT_DATABASE_LABEL;
+  return state?.status === "ready" && "schemas" in state.data ? state.data.databaseName : "";
+};
+
+function databaseLabel(c: DbConnectionVM, db: string, input: TreeInput): string {
+  if (db !== "") return db;
+  return reportedName(c, input.loads) || input.defaultNames?.get(c.id) || DEFAULT_DATABASE_LABEL;
+}
+
+/**
+ * The names the host reported for connections saved with no database, kept while their node is closed (a closed node reads nothing,
+ * so its load is gone). A name is dropped when its connection is edited (its update time changes) or removed.
+ */
+export function rememberDefaultNames(
+  previous: ReadonlyMap<string, { readonly rev: number; readonly name: string }>,
+  groups: readonly DbGroup[],
+  loads: ReadonlyMap<string, LoadState<CatalogData>>,
+): Map<string, { readonly rev: number; readonly name: string }> {
+  const next = new Map<string, { readonly rev: number; readonly name: string }>();
+  for (const g of groups) {
+    for (const c of g.connections) {
+      const name = reportedName(c, loads);
+      const kept = previous.get(c.id);
+      if (name !== "") next.set(c.id, { rev: c.updatedAtMs, name });
+      else if (kept && kept.rev === c.updatedAtMs) next.set(c.id, kept);
+    }
+  }
+  return next;
 }
 const shapeOf = (c: DbConnectionVM, engines: DbEngineRegistry) => engines.byWire(c.engine).treeShape;
 
@@ -293,7 +320,7 @@ export function buildRows(input: TreeInput): DbTreeRow[] {
       for (const db of dbs) {
         const dKey = databaseKey(c.id, db);
         const dOpen = input.expanded.has(dKey);
-        rows.push({ kind: "database", key: dKey, depth: 1, conn: c, database: db, label: databaseLabel(c, db, input.loads), expanded: dOpen });
+        rows.push({ kind: "database", key: dKey, depth: 1, conn: c, database: db, label: databaseLabel(c, db, input), expanded: dOpen });
         if (dOpen) rows.push(...schemaRows(c, db, 2, input));
       }
     }

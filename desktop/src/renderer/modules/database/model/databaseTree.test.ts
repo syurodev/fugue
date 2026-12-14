@@ -12,6 +12,7 @@ import {
   type LoadState,
   objectListKey,
   objectRequests,
+  rememberDefaultNames,
   requestsFor,
   schemaKey,
   schemaListKey,
@@ -146,6 +147,26 @@ describe("lazy tree loading (FUG-291)", () => {
     expect(named[2]).toMatchObject({ label: "orders_prod" });
     const sKey = schemaKey("pg", "", "public");
     expect(objectRequests(bare, new Set([...open, sKey]), loads).map((r) => r.database)).toEqual([""]);
+  });
+
+  it("keeps the reported name while the node is closed, and drops it when the connection is edited", () => {
+    const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
+    const open = new Map([[schemaListKey("pg", ""), ready(schemas(["public"], [], "orders_prod"))]]);
+    const remembered = rememberDefaultNames(new Map(), bare, open);
+    const labelWith = (names: Map<string, { rev: number; name: string }>) =>
+      buildRows({
+        groups: bare,
+        expanded: new Set([connKey("pg")]),
+        loads: new Map(),
+        withheld: false,
+        defaultNames: new Map([...names].map(([id, v]) => [id, v.name])),
+      })[2];
+    // Collapsed: no load, the remembered name stays.
+    const collapsed = rememberDefaultNames(remembered, bare, new Map());
+    expect(labelWith(collapsed)).toMatchObject({ kind: "database", label: "orders_prod" });
+    // Edited: the connection's update time changed, so the name is dropped.
+    const edited: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "", updatedAtMs: 5 })] }];
+    expect(rememberDefaultNames(collapsed, edited, new Map()).size).toBe(0);
   });
 
   it("keeps the default label when the server did not report a name", () => {

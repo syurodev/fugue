@@ -134,8 +134,12 @@ func (h *pgHandle) ReadSchemas(ctx context.Context) (*SchemaList, error) {
 	if denied {
 		out.Warnings = append(out.Warnings, Warning{Code: WarnPermissionDenied})
 	}
-	// The name is a label only: a failed read leaves it empty and the schemas
+	// The name is a label for a connection saved with no database, so a named
+	// one costs no round trip. A failed read leaves it empty and the schemas
 	// still list.
+	if h.spec.Database != "" {
+		return out, nil
+	}
 	if _, nameErr := h.pgRows(ctx, pgCurrentDatabaseSQL, nil, func(r pgx.Rows) error { return r.Scan(&out.Database) }); nameErr != nil {
 		out.Database = ""
 	}
