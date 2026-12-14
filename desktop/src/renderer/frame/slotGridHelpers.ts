@@ -42,7 +42,14 @@ export function normalizeColumns(
   maximizedSlotId: string | null,
 ): Pick<SlotGridState, "columns" | "activeSlotId" | "maximizedSlotId"> {
   const nonEmpty = columns.filter((col) => col.slots.length > 0);
-  const finalCols = nonEmpty.map((col, idx) => ({ ...col, id: `col-${idx}` }));
+  // A row weight only means something while every row has one: a column that gained or lost a row starts equal again.
+  const finalCols = nonEmpty.map(
+    ({ heightWeights, ...col }, idx): SlotColumn => ({
+      ...col,
+      ...(heightWeights?.length === col.slots.length ? { heightWeights } : {}),
+      id: `col-${idx}`,
+    }),
+  );
   const allIds = new Set(finalCols.flatMap((c) => c.slots.map((s) => s.id)));
 
   const activeSlotId = allIds.has(fallbackActiveId) ? fallbackActiveId : (finalCols[0]?.slots[0]?.id ?? "");

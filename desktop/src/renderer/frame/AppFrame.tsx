@@ -1,12 +1,13 @@
 import "./frame.css";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
-import { AppShell, applyThemeMode, type ThemeMode, TooltipProvider } from "../../kit";
+import { AppShell, applyThemeMode, clampSidebarWidth, type ThemeMode, TooltipProvider } from "../../kit";
 import { formatShortcut } from "../../shared/formatShortcut";
 import type { MenuCommand } from "../../shared/menuCommands";
 import type { WindowControlsBridge, WindowPlatform } from "../../shared/windowControls";
 import type { FilesSelection, OpenFileRequest } from "../modules/registry";
 import { FILES_RAIL, SLOT_MODULES } from "../modules/registry";
 import { allUnsaved, createSlotShortcutRegistry, type NewPaneInput, subscribeUnsaved, unsavedOfSlot, unsavedTotal } from "../slot";
+import { companionPaneForSection, resolveActiveWorkspaceId } from "./companionPane";
 import type { FrameData } from "./frameData";
 import { LeftRail } from "./LeftRail";
 import { PlatformContext } from "./platformShortcut";
@@ -14,7 +15,7 @@ import { isQuickOpenKey } from "./quickOpenKey";
 import { Sidebar } from "./Sidebar";
 import { SlotGrid } from "./SlotGrid";
 import { EMPTY_SIDEBAR_PREFS, markSeen, type SidebarPrefs, toggleCollapsed, toggleFold } from "./sessionListModel";
-import { pendingRequestsLabel, withSessionTitles } from "./sessionTitles";
+import { withSessionTitles } from "./sessionTitles";
 import { createInitialSlotGrid, detectPreset, findSlotPosition, listSlots, memoryOpenAction, type SlotGridAction, slotGridReducer } from "./slotGridModel";
 import { runSlotGridTransition } from "./slotMotion";
 import { TitleBar } from "./TitleBar";
@@ -37,6 +38,10 @@ export interface AppFrameProps {
   readonly initialSidebar?: SidebarPrefs;
   /** Called with the sidebar's folds after every change. */
   readonly onSidebarChange?: (prefs: SidebarPrefs) => void;
+  /** The sidebar's remembered width in px (a restored layout's). */
+  readonly initialSidebarWidth?: number;
+  /** Called with the sidebar's width when a resize settles. */
+  readonly onSidebarWidthChange?: (width: number) => void;
   readonly connectionLabel?: string;
   readonly connectionStatus?: "info" | "success" | "warning" | "danger";
   readonly statusBanner?: ReactNode;
@@ -65,34 +70,6 @@ function resolvePlatform(override?: WindowPlatform, bridge?: WindowControlsBridg
   return "linux";
 }
 
-function companionPaneForSection(section: CompanionSection, pendingCount: number, activeWorkspaceId?: string): NewPaneInput {
-  switch (section) {
-    case "workitems":
-      return { kind: "workitems", title: "Tasks" };
-    case "inbox":
-      return { kind: "inbox", title: "Approvals Inbox", subtitle: pendingRequestsLabel(pendingCount) };
-    case "tasks":
-      return { kind: "tasks", title: "Teams" };
-    case "accounts":
-      return { kind: "accounts", title: "Accounts & Quota" };
-    case "vault":
-      return { kind: "vault", title: "Vault & Secrets", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
-    case "ssh":
-      return { kind: "ssh", title: "SSH configurations", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
-    case "database":
-      return { kind: "database", title: "Database", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
-    case "settings":
-      return { kind: "settings", title: "Settings", subtitle: "Desktop preferences" };
-  }
-}
-
-function resolveActiveWorkspaceId(gridState: SlotGridState, workspaces: readonly WorkspaceItem[]): string | undefined {
-  const slots = listSlots(gridState);
-  const active = slots.find((slot) => slot.pane.id === gridState.activeSlotId);
-  if (active?.pane.workspaceId) return active.pane.workspaceId;
-  return slots.find((slot) => slot.pane.workspaceId)?.pane.workspaceId ?? workspaces[0]?.id;
-}
-
 export function AppFrame({
   initialTheme = "light",
   platformOverride,
@@ -102,6 +79,8 @@ export function AppFrame({
   onGridChange,
   initialSidebar,
   onSidebarChange,
+  initialSidebarWidth,
+  onSidebarWidthChange,
   connectionLabel,
   connectionStatus,
   statusBanner,
@@ -117,6 +96,14 @@ export function AppFrame({
   const theme = initialTheme;
   const windowActive = useWindowActive();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(initialSidebarWidth));
+  const handleSidebarWidth = useCallback(
+    (width: number) => {
+      setSidebarWidth(width);
+      onSidebarWidthChange?.(width);
+    },
+    [onSidebarWidthChange],
+  );
   const [activeSection, setActiveSection] = useState<RailSection>("sessions");
   const [isMaximized, setIsMaximized] = useState(false);
   const shortcuts = useMemo(() => createSlotShortcutRegistry(), []);
@@ -127,8 +114,9 @@ export function AppFrame({
   );
   const applyAction = useCallback((action: SlotGridAction) => {
     // focus_slot changes no layout. drop_slot starts its own transition in useSlotDrag so the
-    // drag-transform cleanup lands inside the same update callback as the commit.
-    if (action.type === "focus_slot" || action.type === "drop_slot") {
+    // drag-transform cleanup lands inside the same update callback as the commit. A resize follows the pointer
+    // 1:1 (FUG-320): it must never run through a view transition.
+    if (action.type === "focus_slot" || action.type === "drop_slot" || action.type === "resize_columns" || action.type === "resize_rows") {
       rawDispatch(action);
       return;
     }
@@ -439,6 +427,8 @@ export function AppFrame({
             />
           }
           sidebarCollapsed={sidebarCollapsed}
+          sidebarWidth={sidebarWidth}
+          onSidebarWidthChange={handleSidebarWidth}
           sidebar={
             activeSection === "workitems" && SLOT_MODULES.workitems.Sidebar ? (
               <SLOT_MODULES.workitems.Sidebar />

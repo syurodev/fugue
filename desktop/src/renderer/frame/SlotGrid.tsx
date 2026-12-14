@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
+import { type CSSProperties, Fragment, type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
 import { Badge, cn, type SlotChrome } from "../../kit";
 import { SLOT_MODULES } from "../modules/registry";
 import {
@@ -12,8 +12,10 @@ import {
   SlotShortcutScope,
 } from "../slot";
 import { SlotHeaderActions } from "./SlotHeaderActions";
+import { SlotResizeHandle } from "./SlotResizeHandle";
 import { canDragSlot, detectPreset, listSlots, type SlotGridAction } from "./slotGridModel";
 import { slotViewTransitionName } from "./slotMotion";
+import { rowWeights, sanitizeWeight } from "./slotResizeModel";
 import type { SessionItem, SlotGridState, SlotPreset } from "./types";
 import { useSlotDrag } from "./useSlotDrag";
 
@@ -56,43 +58,67 @@ export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, on
       data-testid="slot-grid"
       data-preset={maximizedId ? "maximized" : preset}
       data-dragging={draggingSlotId ? "true" : undefined}
-      className={cn("relative flex min-h-0 min-w-0 flex-1 gap-1", draggingSlotId && "select-none")}
+      className={cn("relative flex min-h-0 min-w-0 flex-1", draggingSlotId && "select-none", "data-[resizing]:select-none")}
     >
       {state.columns.map((col, colIndex) => {
         const columnHidden = maximizedId !== null && !col.slots.some((pane) => pane.id === maximizedId);
+        const prev = state.columns[colIndex - 1];
+        const heights = rowWeights(col);
         return (
-          <div
-            key={col.id}
-            data-part="slot-grid-column"
-            hidden={columnHidden}
-            inert={columnHidden}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-1", !maximizedId && preset === "2-up" && colIndex === 0 ? "flex-[1.25_1_0%]" : "flex-1")}
-          >
-            {col.slots.map((pane, rowIndex) => {
-              const hidden = maximizedId !== null && pane.id !== maximizedId;
-              return (
-                // `contents` keeps the slot's layout box unchanged; `hidden` and `inert` keep a slot mounted but out of sight and out of focus.
-                <div key={`${pane.id}:${pane.kind}`} data-part="slot-host" hidden={hidden} inert={hidden} className="contents">
-                  <SlotCard
-                    pane={pane}
-                    isActive={maximizedId ? pane.id === maximizedId : pane.id === state.activeSlotId}
-                    isMain={colIndex === 0 && rowIndex === 0}
-                    isMaximized={pane.id === maximizedId}
-                    isDraggable={canDragSlot(state, pane.id)}
-                    slotCount={allPositions.length}
-                    state={state}
-                    preset={preset}
-                    sessions={sessions}
-                    shortcuts={shortcuts}
-                    dispatch={dispatch}
-                    onHeaderPointerDown={(event) => startSlotDrag(pane.id, event)}
-                    onNewWindow={onNewWindow}
-                    onNewSession={onNewSession}
-                  />
-                </div>
-              );
-            })}
-          </div>
+          <Fragment key={col.id}>
+            {/* The 4px gutter between two columns is the resize handle; none while a slot is maximized. */}
+            {prev && !maximizedId ? (
+              <SlotResizeHandle
+                kind="column"
+                index={colIndex}
+                weights={[sanitizeWeight(prev.widthWeight), sanitizeWeight(col.widthWeight)]}
+                dispatch={dispatch}
+              />
+            ) : null}
+            <div
+              data-part="slot-grid-column"
+              hidden={columnHidden}
+              inert={columnHidden}
+              style={{ "--col-weight": sanitizeWeight(col.widthWeight) } as CSSProperties}
+              className="flex min-h-0 min-w-0 flex-col [flex:var(--col-weight)_1_0%]"
+            >
+              {col.slots.map((pane, rowIndex) => {
+                const hidden = maximizedId !== null && pane.id !== maximizedId;
+                return (
+                  <Fragment key={`${pane.id}:${pane.kind}`}>
+                    {rowIndex > 0 && !maximizedId ? (
+                      <SlotResizeHandle kind="row" index={colIndex} weights={[heights[0] ?? 1, heights[1] ?? 1]} dispatch={dispatch} />
+                    ) : null}
+                    {/* A real box (not `contents`) so the row can carry its own weight; `hidden` and `inert` keep a slot mounted but out of sight and out of focus. */}
+                    <div
+                      data-part="slot-host"
+                      hidden={hidden}
+                      inert={hidden}
+                      style={{ "--row-weight": heights[rowIndex] ?? 1 } as CSSProperties}
+                      className="flex min-h-0 min-w-0 flex-col [flex:var(--row-weight)_1_0%]"
+                    >
+                      <SlotCard
+                        pane={pane}
+                        isActive={maximizedId ? pane.id === maximizedId : pane.id === state.activeSlotId}
+                        isMain={colIndex === 0 && rowIndex === 0}
+                        isMaximized={pane.id === maximizedId}
+                        isDraggable={canDragSlot(state, pane.id)}
+                        slotCount={allPositions.length}
+                        state={state}
+                        preset={preset}
+                        sessions={sessions}
+                        shortcuts={shortcuts}
+                        dispatch={dispatch}
+                        onHeaderPointerDown={(event) => startSlotDrag(pane.id, event)}
+                        onNewWindow={onNewWindow}
+                        onNewSession={onNewSession}
+                      />
+                    </div>
+                  </Fragment>
+                );
+              })}
+            </div>
+          </Fragment>
         );
       })}
       {dropTarget ? (

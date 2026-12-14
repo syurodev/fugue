@@ -1,5 +1,7 @@
-import { type ReactNode, type TransitionEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type TransitionEvent, useEffect, useRef, useState } from "react";
 import { cn } from "./cn";
+import { ResizeHandle } from "./ResizeHandle";
+import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./resizeModel";
 import { SMOOTH_TRANSITION_FALLBACK_MS } from "./tokens";
 
 export interface AppShellProps {
@@ -8,6 +10,10 @@ export interface AppShellProps {
   sidebar?: ReactNode;
   /** Collapses the sidebar island with a smooth width and opacity transition when true. */
   sidebarCollapsed?: boolean;
+  /** The sidebar's width in px (200 to 480, 260 by default). The shell moves it while a drag runs and reports the final width. */
+  sidebarWidth?: number;
+  /** Called once when a drag, a key press or a double-click settles on a new sidebar width. */
+  onSidebarWidthChange?: (width: number) => void;
   banner?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -20,13 +26,28 @@ function prefersReducedMotion(): boolean {
 /**
  * Outer Islands application shell on `bg-app-bg` with 4px (`gap-1 px-1 pb-1`) island gutters.
  */
-export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, banner, children, className }: AppShellProps) {
+export function AppShell({
+  titleBar,
+  rail,
+  sidebar,
+  sidebarCollapsed = false,
+  sidebarWidth = SIDEBAR_WIDTH_DEFAULT,
+  onSidebarWidthChange,
+  banner,
+  children,
+  className,
+}: AppShellProps) {
   const hasSidebar = Boolean(sidebar);
   const [rendered, setRendered] = useState(hasSidebar && !sidebarCollapsed);
   const [expanded, setExpanded] = useState(hasSidebar && !sidebarCollapsed);
   const sidebarRef = useRef<HTMLDivElement | null>(null);
   const collapsedRef = useRef(sidebarCollapsed);
   collapsedRef.current = sidebarCollapsed;
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const width = clampSidebarWidth(sidebarWidth);
+  // The width the pointer is at while a drag runs; it goes to the CSS variable directly so a drag never re-renders the sidebar.
+  const liveWidth = useRef(width);
+  liveWidth.current = width;
 
   useEffect(() => {
     if (!hasSidebar) {
@@ -52,7 +73,7 @@ export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, ba
     setRendered(true);
     let rafId = 0;
     const rafOuter = requestAnimationFrame(() => {
-      // Flush the initial collapsed width before expanding so CSS transitions from 0px to 260px.
+      // Flush the initial collapsed width before expanding so CSS transitions from 0px to the sidebar width.
       sidebarRef.current?.getBoundingClientRect();
       rafId = requestAnimationFrame(() => {
         if (!collapsedRef.current) setExpanded(true);
@@ -67,6 +88,22 @@ export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, ba
   const handleSidebarTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.propertyName !== "width") return;
     if (collapsedRef.current) setRendered(false);
+  };
+
+  const setLiveWidth = (next: number) => {
+    liveWidth.current = next;
+    contentRef.current?.style.setProperty("--sidebar-w", `${next}px`);
+  };
+  const beginResize = () => sidebarRef.current?.setAttribute("data-resizing", "true");
+  const endResize = (committed: boolean) => {
+    if (committed) onSidebarWidthChange?.(liveWidth.current);
+    // The collapse transition animates `width`; keep it off until the new width has been laid out.
+    requestAnimationFrame(() => requestAnimationFrame(() => sidebarRef.current?.removeAttribute("data-resizing")));
+  };
+  const resetWidth = () => {
+    beginResize();
+    setLiveWidth(SIDEBAR_WIDTH_DEFAULT);
+    endResize(true);
   };
 
   return (
@@ -90,7 +127,12 @@ export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, ba
           </div>
         ) : null}
 
-        <div data-part="app-shell-content" className="flex min-h-0 min-w-0 flex-1 gap-1">
+        <div
+          ref={contentRef}
+          data-part="app-shell-content"
+          className="relative flex min-h-0 min-w-0 flex-1 gap-1"
+          style={{ "--sidebar-w": `${width}px` } as CSSProperties}
+        >
           {hasSidebar && rendered ? (
             <div
               ref={sidebarRef}
@@ -100,11 +142,27 @@ export function AppShell({ titleBar, rail, sidebar, sidebarCollapsed = false, ba
               onTransitionEnd={handleSidebarTransitionEnd}
               className={cn(
                 "kit-sidebar-panel flex min-h-0 shrink-0 overflow-hidden rounded-xl",
-                expanded ? "mr-0 w-[260px] opacity-100" : "-mr-1 w-0 opacity-0",
+                expanded ? "mr-0 w-[var(--sidebar-w)] opacity-100" : "-mr-1 w-0 opacity-0",
               )}
             >
-              <div className="flex h-full w-[260px] shrink-0">{sidebar}</div>
+              <div className="flex h-full w-[var(--sidebar-w)] shrink-0">{sidebar}</div>
             </div>
+          ) : null}
+
+          {hasSidebar && rendered && expanded ? (
+            <ResizeHandle
+              axis="horizontal"
+              label="Resize sidebar"
+              testId="sidebar-resize-handle"
+              value={width}
+              min={SIDEBAR_WIDTH_MIN}
+              max={SIDEBAR_WIDTH_MAX}
+              onResizeStart={beginResize}
+              onResize={(next) => setLiveWidth(Math.round(next))}
+              onResizeEnd={endResize}
+              onReset={resetWidth}
+              className="absolute inset-y-0 left-[var(--sidebar-w)]"
+            />
           ) : null}
 
           <main data-part="app-shell-main" className="flex min-h-0 min-w-0 flex-1 gap-1">
