@@ -1,5 +1,5 @@
 import { displayView, type TranscriptItemVM } from "../../../data";
-import { inspectRow } from "./rowSpec";
+import { inspectRow, isRunning, isWaiting, type RowSpec } from "./rowSpec";
 import { type SubagentPhase, subagentPhase, subagentStatusLine } from "./subagentModel";
 import { isEmptyReasoning } from "./turnModel";
 
@@ -16,6 +16,8 @@ export interface SubagentRun {
   readonly durationMillis: number;
   readonly activeTool: string;
   readonly background: boolean;
+  /** The steps running right now, oldest first; always empty for a run that is not active. */
+  readonly runningSteps: readonly TranscriptItemVM[];
   readonly item: TranscriptItemVM;
   readonly children: readonly TranscriptItemVM[];
 }
@@ -27,6 +29,78 @@ export interface SubagentHeaderSummary {
 }
 
 const ACTIVE_PHASES: ReadonlySet<SubagentPhase> = new Set(["running", "background"]);
+
+const MESSAGE_KINDS: ReadonlySet<string> = new Set(["assistant_message", "reasoning", "user_message"]);
+
+/** A tool step that works now. Thoughts and messages stream too, but they are not steps; a step that waits for the user is not running. */
+export function isRunningStep(item: TranscriptItemVM): boolean {
+  return !MESSAGE_KINDS.has(item.kind) && isRunning(item) && !isWaiting(item);
+}
+
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+function stepObject(spec: RowSpec): string {
+  switch (spec.verb) {
+    case "read":
+    case "edited":
+    case "created":
+    case "deleted":
+      return spec.path;
+    case "listed":
+      return spec.dir;
+    case "fetched":
+      return spec.url;
+    case "called":
+      return spec.toolName;
+    default:
+      return spec.query;
+  }
+}
+
+/** A step as the row reads it, in two parts: the running verb (`Running`, `Reading`) and its object (the command, the path). */
+export function stepParts(item: TranscriptItemVM): { readonly label: string; readonly object: string } {
+  const spec = inspectRow(item);
+  return { label: spec.label, object: oneLine(stepObject(spec)) };
+}
+
+/** `Running go test ./...`: one line, for the subagents list. */
+export function stepText(item: TranscriptItemVM): string {
+  const { label, object } = stepParts(item);
+  return object ? `${label} ${object}` : label;
+}
+
+/** What the Now bar of an active run says. */
+export interface NowBarModel {
+  /** `step`: a step runs; `idle`: none does. */
+  readonly mode: "step" | "idle";
+  readonly label: string;
+  readonly object: string;
+  /** Other steps running at the same time besides the newest one. */
+  readonly more: number;
+  /** The whole line as plain text, for the tooltip. */
+  readonly text: string;
+}
+
+/** The Now bar of a run, or null when the run is not active. */
+export function nowBar(run: Pick<SubagentRun, "phase" | "runningSteps">): NowBarModel | null {
+  if (!ACTIVE_PHASES.has(run.phase)) return null;
+  const newest = run.runningSteps.at(-1);
+  if (!newest) {
+    const label = run.phase === "background" ? "Waiting for the next step" : "Thinking…";
+    return { mode: "idle", label, object: "", more: 0, text: label };
+  }
+  const { label, object } = stepParts(newest);
+  const more = run.runningSteps.length - 1;
+  const base = object ? `${label} ${object}` : label;
+  return { mode: "step", label, object, more, text: more > 0 ? `${base} +${more} running` : base };
+}
+
+/** The steps of `children` that run now: one pass, in order. */
+export function collectRunningSteps(children: readonly TranscriptItemVM[]): readonly TranscriptItemVM[] {
+  const out: TranscriptItemVM[] = [];
+  for (const child of children) if (isRunningStep(child)) out.push(child);
+  return out;
+}
 
 function runningStatusLine(stepCount: number): string {
   if (stepCount <= 0) return "Running";
@@ -70,6 +144,8 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
     const workSteps = children.filter((c) => c.kind !== "assistant_message" && c.kind !== "reasoning").length;
     const stepCount = Math.max(item.metadata.stepCount, workSteps);
     const status = subagentStatusLine(item);
+    const runningSteps = ACTIVE_PHASES.has(phase) ? collectRunningSteps(children) : [];
+    const newest = runningSteps.at(-1);
 
     return {
       id: item.id,
@@ -78,12 +154,13 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
       prompt: view.input,
       output: view.text,
       phase,
-      statusLine: status?.text ?? runningStatusLine(stepCount),
+      statusLine: newest ? stepText(newest) : (status?.text ?? runningStatusLine(stepCount)),
       danger: status?.danger ?? false,
       stepCount,
       durationMillis: item.metadata.durationMillis,
       activeTool: item.metadata.tool,
       background: item.metadata.background,
+      runningSteps,
       item,
       children,
     };

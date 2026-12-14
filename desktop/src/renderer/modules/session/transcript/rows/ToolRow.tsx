@@ -5,6 +5,7 @@ import {
   Button,
   Chip,
   cn,
+  Spinner,
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
@@ -121,7 +122,16 @@ function TaskControls({ item, canBackground }: { readonly item: TranscriptItemVM
 }
 
 /** One tool row (v0.10), composed from the Trace recipe: icon, verb and object, the short result, and a chevron when it opens. */
-export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptItemVM; readonly nestedItems?: readonly TranscriptItemVM[] }) {
+export function ToolRow({
+  item,
+  nestedItems = [],
+  subagent = false,
+}: {
+  readonly item: TranscriptItemVM;
+  readonly nestedItems?: readonly TranscriptItemVM[];
+  /** The subagent Events list: a running step gets a spinner, a wash and an accent edge so it stands out among finished ones. */
+  readonly subagent?: boolean;
+}) {
   const spec = inspectRow(item);
   const status = subagentStatusLine(item);
   const result = status ?? resultText(item);
@@ -137,13 +147,12 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
   const liveSubagentCount = spec.verb === "subagent" && subagentActivity?.parentItemId === item.id ? subagentActivity.events : 0;
   // The tally of a subagent that has not ended comes from its own item, so parallel subagents each keep theirs.
   const tallyCount = Math.max(nestedItems.length, liveSubagentCount, spec.verb === "subagent" ? item.metadata.stepCount : 0);
+  const marked = subagent && running && !spec.warning;
   const canControlTask = Boolean(backgroundTaskControl) && running && !spec.action;
 
   const line = (
     <TraceLine status={failed ? "error" : running ? "running" : undefined} className={spec.warning ? "text-status-warning" : undefined}>
-      <TraceIcon>
-        <Icon strokeWidth={1.5} />
-      </TraceIcon>
+      <TraceIcon>{marked ? <Spinner size="sm" /> : <Icon strokeWidth={1.5} />}</TraceIcon>
       <TraceTitle className="flex items-center gap-sm">
         <span className="shrink-0 text-body">{spec.label}</span>
         <RowObject spec={spec} diff={spec.verb === "edited" || spec.verb === "created" ? displayView(item).text : ""} />
@@ -182,7 +191,15 @@ export function ToolRow({ item, nestedItems = [] }: { readonly item: TranscriptI
       data-part="tool-row"
       data-verb={spec.verb}
       data-state={failed ? "failed" : spec.warning ? "waiting" : "ok"}
-      className={cn("flex min-w-0 flex-col rounded-md", failed && "bg-danger-soft px-sm py-xs", spec.warning && "bg-tone-warning-bg px-sm py-xs")}
+      data-step-running={marked ? "true" : undefined}
+      className={cn(
+        "flex min-w-0 flex-col rounded-md",
+        failed && "bg-danger-soft px-sm py-xs",
+        spec.warning && "bg-tone-warning-bg px-sm py-xs",
+        // The margins cancel the padding, so the row's text stays on the column of the finished rows around it.
+        marked &&
+          "-mx-sm -my-xs bg-selected-wash px-sm py-xs shadow-[inset_2px_0_0_var(--action)] transition-colors duration-500 data-[flash=true]:bg-[color-mix(in_srgb,var(--fg)_22%,transparent)]",
+      )}
     >
       {expandable ? (
         <TraceCollapsible open={open} onOpenChange={setOpen} className="min-w-0">
