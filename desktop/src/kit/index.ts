@@ -111,6 +111,8 @@ export {
   QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "./questionnaire";
+export { ResizeHandle, type ResizeHandleProps } from "./ResizeHandle";
+export { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./resizeModel";
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { Separator, type SeparatorProps } from "./Separator";

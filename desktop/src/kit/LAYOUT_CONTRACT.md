@@ -37,5 +37,11 @@ The source of truth is the base-doc page `content/projects/dev-kit/core-harness/
 
 ## Chrome dimensions
 
-- 4px (`gap-1 px-1 pb-1`) gutters between the rail, sidebar and every slot. Title bar `h-9`, rail `w-9`, sidebar `w-[260px]`, slot and sidebar headers `h-10`.
+- 4px (`gap-1 px-1 pb-1`) gutters between the rail, sidebar and every slot. Title bar `h-9`, rail `w-9`, sidebar 200 to 480 wide (260 by default; the `ResizeHandle` on its edge sets it, and the shell keeps it in `--sidebar-w`), slot and sidebar headers `h-10`.
 - `PanelCard` between cards uses `gap-3`; between sections `gap-5`.
+
+## Resizing (FUG-320)
+
+- The sidebar edge, the gutter between two columns and the one between two rows each hold a `ResizeHandle` (`role="separator"`, pointer capture, arrow keys 16px, Shift 64px, Home/End, Escape cancels a drag, double-click resets). Sidebar 200 to 480; a column keeps 280px, a row 160px.
+- A slot column's size is its `widthWeight` and a row's is its column's `heightWeights[row]`, rendered as `flex: <weight> 1 0%` through the `--col-weight` and `--row-weight` variables. The saved layout holds `sidebar_width` and a per-slot `height_weight`; both are optional on read.
+- A drag writes the variables straight to the DOM and dispatches once at the end; resize actions never run through `slotMotion` (no view transition), and `.kit-sidebar-panel[data-resizing]` turns the width transition off. Modules never read these sizes: they refit through their own size observers.

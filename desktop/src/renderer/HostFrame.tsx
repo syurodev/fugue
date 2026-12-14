@@ -18,7 +18,7 @@ import {
   useWindowLayout,
 } from "./data";
 import type { FrameData } from "./frame/frameData";
-import { decodeLayout, decodeSidebarPrefs, encodeLayout } from "./frame/layoutDocument";
+import { decodeLayout, decodeSidebarPrefs, decodeSidebarWidth, encodeLayout } from "./frame/layoutDocument";
 import type { SidebarPrefs } from "./frame/sessionListModel";
 import type { CompanionSection, SlotGridState } from "./frame/types";
 import { FailureBannerStack } from "./modules/failure";
@@ -106,11 +106,16 @@ function RestoredFrame({
   // Read once, when the frame first has both the layout and the session list; later changes are the user's.
   const [initialGrid] = useState(() => decodeLayout(layout.layout, frame.error ? null : new Set(frame.sessions.map((s) => s.id))) ?? undefined);
   const [initialSidebar] = useState(() => decodeSidebarPrefs(layout.layout));
+  const [initialSidebarWidth] = useState(() => decodeSidebarWidth(layout.layout));
   const { save } = layout;
   // One layout document holds the grid and the sidebar's folds, so each change writes both.
-  const latest = useRef<{ grid: SlotGridState | null; sidebar: SidebarPrefs }>({ grid: null, sidebar: initialSidebar });
+  const latest = useRef<{ grid: SlotGridState | null; sidebar: SidebarPrefs; sidebarWidth: number }>({
+    grid: null,
+    sidebar: initialSidebar,
+    sidebarWidth: initialSidebarWidth,
+  });
   const saveLatest = useCallback(() => {
-    if (latest.current.grid) save(encodeLayout(latest.current.grid, latest.current.sidebar));
+    if (latest.current.grid) save(encodeLayout(latest.current.grid, latest.current.sidebar, latest.current.sidebarWidth));
   }, [save]);
   const { tools, dialogs } = useWorkspaceDialogs();
   const [dismissedPinKeys, setDismissedPinKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -191,6 +196,11 @@ function RestoredFrame({
         data={data}
         initialGrid={initialGrid}
         initialSidebar={initialSidebar}
+        initialSidebarWidth={initialSidebarWidth}
+        onSidebarWidthChange={(width) => {
+          latest.current.sidebarWidth = width;
+          saveLatest();
+        }}
         onGridChange={(state) => {
           latest.current.grid = state;
           saveLatest();

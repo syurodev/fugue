@@ -764,6 +764,11 @@
     transition-timing-function: var(--ease-smooth), var(--ease-smooth), var(--ease-snappy);
   }
 
+  /* The width follows the pointer 1:1 while the sidebar is being resized (FUG-320). */
+  .kit-sidebar-panel[data-resizing="true"] {
+    transition-property: none;
+  }
+
   .kit-sidebar-panel[data-collapsed="true"] {
     transition-duration: var(--duration-smooth), var(--duration-smooth), var(--duration-exit);
     transition-timing-function: var(--ease-smooth), var(--ease-smooth), var(--ease-exit);

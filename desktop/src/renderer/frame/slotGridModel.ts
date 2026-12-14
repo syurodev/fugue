@@ -1,6 +1,7 @@
 import { mergeFileTabs, type NewPaneInput, type SlotPane, slotHasUnsaved, unsavedOfSlot } from "../slot";
 import { canDragSlot, canDropSlot, computeSlotDropTarget, dropSlot, type SlotDropKind, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { cloneColumns, findSlotPosition, listSlots, MAX_GRID_COLUMNS, MAX_ROWS_PER_COLUMN, makeEmptyPane, normalizeColumns } from "./slotGridHelpers";
+import { setColumnWeights, setRowWeights } from "./slotResizeModel";
 import type { SlotColumn, SlotDirection, SlotGridState, SlotPreset } from "./types";
 
 export {
@@ -29,6 +30,8 @@ export type SlotGridAction =
   | { readonly type: "open_in_slot"; readonly pane: NewPaneInput; readonly targetSlotId?: string }
   | { readonly type: "open_companion"; readonly pane: NewPaneInput }
   | { readonly type: "open_beside"; readonly slotId: string; readonly pane: NewPaneInput }
+  | { readonly type: "resize_columns"; readonly index: number; readonly weights: readonly [number, number] }
+  | { readonly type: "resize_rows"; readonly colIndex: number; readonly row: number; readonly weights: readonly [number, number] }
   | { readonly type: "open_agent"; readonly pane: NewPaneInput; readonly restoreAndReuse?: boolean };
 
 export function createInitialSlotGrid(preset: Exclude<SlotPreset, "custom"> = "2-up", initialPanes: readonly NewPaneInput[] = []): SlotGridState {
@@ -469,6 +472,10 @@ export function slotGridReducer(state: SlotGridState, action: SlotGridAction): S
       return openCompanion(state, action.pane);
     case "open_beside":
       return openBeside(state, action.slotId, action.pane);
+    case "resize_columns":
+      return setColumnWeights(state, action.index, action.weights);
+    case "resize_rows":
+      return setRowWeights(state, action.colIndex, action.row, action.weights);
     case "open_agent":
       return (action.restoreAndReuse ? openAgentScreenFromChip(state, action.pane) : openAgentScreen(state, action.pane)).state;
   }

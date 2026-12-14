@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeLayout, decodeSidebarPrefs, encodeLayout, LAYOUT_SCHEMA_VERSION } from "./layoutDocument";
+import { decodeLayout, decodeSidebarPrefs, decodeSidebarWidth, encodeLayout, LAYOUT_SCHEMA_VERSION } from "./layoutDocument";
 import { createInitialSlotGrid, listSlots, slotGridReducer } from "./slotGridModel";
 import type { SlotGridState } from "./types";
 
@@ -247,5 +247,100 @@ describe("File slots in the layout (FUG-265, FE-07)", () => {
     };
     const pane = listSlots(decodeLayout(JSON.stringify(doc), known) as SlotGridState)[0]?.pane;
     expect(pane?.files).toEqual([{ path: "a.go" }]);
+  });
+});
+
+describe("sizes in the layout document (FUG-320)", () => {
+  const sized = (): SlotGridState => {
+    const state = slotGridReducer(grid(), { type: "resize_columns", index: 0, weights: [1.6, 0.4] });
+    return slotGridReducer(state, { type: "resize_rows", colIndex: 0, row: 0, weights: [1.5, 0.5] });
+  };
+
+  it("round-trips the column weights, the row weights and the sidebar width", () => {
+    const text = encodeLayout(sized(), undefined, 340);
+    const back = decodeLayout(text, known);
+    expect(back?.columns.map((c) => c.widthWeight)).toEqual([1.6, 0.4]);
+    expect(back?.columns[0]?.heightWeights).toEqual([1.5, 0.5]);
+    expect(back?.columns[1]?.heightWeights).toBeUndefined();
+    expect(decodeSidebarWidth(text)).toBe(340);
+  });
+
+  it("saves a row weight only on a resized row, as a number next to the slot", () => {
+    const doc = JSON.parse(encodeLayout(sized()));
+    expect(doc.columns[0].slots.map((s: { height_weight?: number }) => s.height_weight)).toEqual([1.5, 0.5]);
+    expect("height_weight" in doc.columns[1].slots[0]).toBe(false);
+    expect("height_weight" in JSON.parse(encodeLayout(grid())).columns[0].slots[0]).toBe(false);
+  });
+
+  it("opens a layout saved without the new fields at the defaults", () => {
+    const old = JSON.stringify({
+      schema_version: 1,
+      columns: [
+        { weight: 1.25, slots: [{ kind: "inbox" }, { kind: "tasks" }] },
+        { weight: 1, slots: [{ kind: "settings" }] },
+      ],
+      active: 0,
+      maximized: null,
+    });
+    const back = decodeLayout(old, known);
+    expect(back?.columns.map((c) => c.widthWeight)).toEqual([1.25, 1]);
+    expect(back?.columns.every((c) => c.heightWeights === undefined)).toBe(true);
+    expect(decodeSidebarWidth(old)).toBe(260);
+  });
+
+  it("falls back to equal rows and the default width for values that are not usable", () => {
+    const bad = JSON.stringify({
+      schema_version: 1,
+      sidebar_width: "wide",
+      columns: [
+        {
+          weight: 1,
+          slots: [
+            { kind: "inbox", height_weight: -2 },
+            { kind: "tasks", height_weight: "x" },
+          ],
+        },
+      ],
+      active: 0,
+      maximized: null,
+    });
+    expect(decodeLayout(bad, known)?.columns[0]?.heightWeights).toBeUndefined();
+    expect(decodeSidebarWidth(bad)).toBe(260);
+    for (const text of [null, "", "{", "[]"]) expect(decodeSidebarWidth(text)).toBe(260);
+  });
+
+  it("keeps a saved sidebar width inside 200 to 480", () => {
+    expect(decodeSidebarWidth('{"sidebar_width":50}')).toBe(200);
+    expect(decodeSidebarWidth('{"sidebar_width":5000}')).toBe(480);
+    expect(JSON.parse(encodeLayout(grid(), undefined, 9999)).sidebar_width).toBe(480);
+  });
+
+  it("clamps hostile saved weights, and ignores a height weight on a single row", () => {
+    const hostile = JSON.stringify({
+      schema_version: 1,
+      columns: [
+        {
+          weight: 1e-300,
+          slots: [
+            { kind: "inbox", height_weight: 1e308 },
+            { kind: "tasks", height_weight: 0.001 },
+          ],
+        },
+        { weight: 1e308, slots: [{ kind: "settings", height_weight: 3 }] },
+      ],
+      active: 0,
+      maximized: null,
+    });
+    const back = decodeLayout(hostile, known);
+    expect(back?.columns.map((c) => c.widthWeight)).toEqual([0.05, 20]);
+    expect(back?.columns[0]?.heightWeights).toEqual([20, 0.05]);
+    expect(back?.columns[1]?.heightWeights).toBeUndefined();
+  });
+
+  it("does not write a height weight left on a column that is down to one row", () => {
+    const state = slotGridReducer(grid(), { type: "resize_rows", colIndex: 0, row: 0, weights: [1.5, 0.5] });
+    const stale: SlotGridState = { ...state, columns: state.columns.map((c, i) => (i === 1 ? { ...c, heightWeights: [2] } : c)) };
+    const doc = JSON.parse(encodeLayout(stale));
+    expect("height_weight" in doc.columns[1].slots[0]).toBe(false);
   });
 });

@@ -45,6 +45,12 @@ export type SlotDirection = "left" | "right" | "up" | "down";
 export interface SlotColumn {
   readonly id: string;
   readonly widthWeight: number;
+  /**
+   * The flex weight of each row, set by dragging the gutter between two rows (FUG-320). It belongs to the row's place, not to the
+   * slot in it, so opening or swapping a slot keeps the size. It applies only while there is one weight per slot; adding or
+   * removing a row drops it (see `normalizeColumns`), and an absent one means equal rows.
+   */
+  readonly heightWeights?: readonly number[];
   readonly slots: readonly SlotPane[];
 }
 

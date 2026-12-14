@@ -16,7 +16,7 @@ export interface SidebarShellProps {
 }
 
 /**
- * Canonical collapsible sidebar island (`w-[260px]`, `rounded-xl`, `bg-canvas-bg`).
+ * Canonical collapsible sidebar island (as wide as the shell sizes it, `rounded-xl`, `bg-canvas-bg`).
  */
 export function SidebarShell({ header, toolbar, footer, scroll = "auto", children, ariaLabel = "Sidebar", className }: SidebarShellProps) {
   return (
@@ -24,7 +24,7 @@ export function SidebarShell({ header, toolbar, footer, scroll = "auto", childre
       aria-label={ariaLabel}
       data-part="sidebar-shell"
       data-testid="app-sidebar"
-      className={cn("flex h-full min-h-0 w-[260px] shrink-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-canvas-bg", className)}
+      className={cn("flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-canvas-bg", className)}
     >
       {header ? (
         <div data-part="sidebar-header" className="flex h-10 shrink-0 items-center justify-between border-b border-border-subtle px-3">

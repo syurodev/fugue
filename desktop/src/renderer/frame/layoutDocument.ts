@@ -7,9 +7,11 @@
 // gives null, and the caller starts from its default. Writing never saves a
 // draft session (§5.7): a draft slot is saved as an empty slot.
 
+import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../../kit/resizeModel";
 import { type FileTab, MAX_FILE_TABS, type SlotKind, type SlotPane } from "../slot";
 import { EMPTY_SIDEBAR_PREFS, type SidebarPrefs } from "./sessionListModel";
-import type { SlotGridState } from "./types";
+import { rowWeights, sanitizeWeight } from "./slotResizeModel";
+import type { SlotColumn, SlotGridState } from "./types";
 
 export const LAYOUT_SCHEMA_VERSION = 1;
 
@@ -47,6 +49,8 @@ interface SlotDoc {
   readonly root_name?: string;
   readonly files?: readonly FileDoc[];
   readonly active_file?: string;
+  /** The row's flex weight; absent for an equal row and in a layout saved before FUG-320. */
+  readonly height_weight?: number;
 }
 
 interface ColumnDoc {
@@ -63,6 +67,8 @@ export interface LayoutDocument {
   readonly maximized: number | null;
   /** The sidebar's remembered folds; absent in a layout saved before FUG-216. */
   readonly sidebar?: { readonly fold_open: readonly string[]; readonly seen: readonly string[]; readonly collapsed?: readonly string[] };
+  /** The sidebar's width in px; absent in a layout saved before FUG-320 (it opens at the default). */
+  readonly sidebar_width?: number;
 }
 
 /** The titles a restored slot starts with; a session slot takes its real title from the session list. */
@@ -119,8 +125,18 @@ function fileSlotDoc(pane: SlotPane): SlotDoc {
   };
 }
 
+/** The slots of a column; a row whose weight is not the default 1 carries it. */
+function columnSlotDocs(col: SlotColumn): SlotDoc[] {
+  // A single row has no height to split; a weight left on it from an earlier second row must not be saved.
+  const heights = col.slots.length < 2 ? [] : rowWeights(col);
+  return col.slots.map((pane, i) => {
+    const height = heights[i] ?? 1;
+    return { ...slotDoc(pane), ...(height === 1 ? {} : { height_weight: height }) };
+  });
+}
+
 /** The layout of a grid as JSON text. Drafts are left out. */
-export function encodeLayout(state: SlotGridState, sidebar: SidebarPrefs = EMPTY_SIDEBAR_PREFS): string {
+export function encodeLayout(state: SlotGridState, sidebar: SidebarPrefs = EMPTY_SIDEBAR_PREFS, sidebarWidth: number = SIDEBAR_WIDTH_DEFAULT): string {
   const flat = state.columns.flatMap((c) => c.slots);
   const indexOf = (id: string | null): number | null => {
     if (id === null) return null;
@@ -129,9 +145,10 @@ export function encodeLayout(state: SlotGridState, sidebar: SidebarPrefs = EMPTY
   };
   const doc: LayoutDocument = {
     schema_version: LAYOUT_SCHEMA_VERSION,
-    columns: state.columns.map((c) => ({ weight: c.widthWeight, slots: c.slots.map(slotDoc) })),
+    columns: state.columns.map((c) => ({ weight: c.widthWeight, slots: columnSlotDocs(c) })),
     active: indexOf(state.activeSlotId) ?? 0,
     maximized: indexOf(state.maximizedSlotId),
+    sidebar_width: clampSidebarWidth(sidebarWidth),
     sidebar: { fold_open: sidebar.foldOpen, seen: sidebar.seen, collapsed: sidebar.collapsed },
   };
   return JSON.stringify(doc);
@@ -148,6 +165,17 @@ export function decodeSidebarPrefs(text: string | null): SidebarPrefs {
     return { foldOpen: strings(doc.sidebar.fold_open), seen: strings(doc.sidebar.seen), collapsed: strings(doc.sidebar.collapsed) };
   } catch {
     return EMPTY_SIDEBAR_PREFS;
+  }
+}
+
+/** The sidebar's width in a layout text; the default when the text has none, is not a layout or holds a width that is not a number. */
+export function decodeSidebarWidth(text: string | null): number {
+  if (text === null || text === "") return SIDEBAR_WIDTH_DEFAULT;
+  try {
+    const doc: unknown = JSON.parse(text);
+    return isRecord(doc) ? clampSidebarWidth(doc.sidebar_width) : SIDEBAR_WIDTH_DEFAULT;
+  } catch {
+    return SIDEBAR_WIDTH_DEFAULT;
   }
 }
 
@@ -225,9 +253,11 @@ export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string
   const columns = [];
   for (const [colIndex, rawColumn] of doc.columns.entries()) {
     if (!isRecord(rawColumn) || !Array.isArray(rawColumn.slots) || rawColumn.slots.length < 1 || rawColumn.slots.length > MAX_ROWS) return null;
-    const weight = typeof rawColumn.weight === "number" && Number.isFinite(rawColumn.weight) && rawColumn.weight > 0 ? rawColumn.weight : 1;
+    const weight = sanitizeWeight(rawColumn.weight);
     const slots: SlotPane[] = [];
+    const heights: number[] = [];
     for (const rawSlot of rawColumn.slots) {
+      heights.push(sanitizeWeight(isRecord(rawSlot) ? rawSlot.height_weight : undefined));
       const slot = readSlot(rawSlot, sessionIds);
       if (!slot) return null;
       const id = `slot-${seq++}`;
@@ -265,7 +295,13 @@ export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string
               : { id, kind: slot.kind, title: SLOT_KIND_TITLES[slot.kind] },
       );
     }
-    columns.push({ id: `col-${colIndex}`, widthWeight: weight, slots });
+    // Rows that were never resized stay without weights, so a layout without the field and one with all 1s read the same.
+    columns.push({
+      id: `col-${colIndex}`,
+      widthWeight: weight,
+      slots,
+      ...(slots.length === 2 && heights.some((h) => h !== 1) ? { heightWeights: heights } : {}),
+    });
   }
 
   const flat = columns.flatMap((c) => c.slots);
