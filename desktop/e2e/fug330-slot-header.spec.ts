@@ -101,6 +101,52 @@ for (const mode of ["light", "dark"] as const) {
   });
 }
 
+/** Drags the gutter between the two columns until the Session column (the first one) is `target` px wide. */
+async function sessionWidth(page: Page, session: Locator, target: number): Promise<number> {
+  const handle = page.getByTestId("slot-resize-column-1");
+  const b = await handle.boundingBox();
+  const now = (await session.boundingBox())?.width ?? 0;
+  if (!b) throw new Error("no column handle");
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + (target - now), b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await settle(page);
+  return (await session.boundingBox())?.width ?? 0;
+}
+
+for (const width of [280, 320, 640]) {
+  test(`FUG-334: a ${width}px Session slot keeps a readable title and a reachable Link task button`, async ({ page }) => {
+    const errors = await open(page, "light");
+    const session = page.locator('[data-part="slot-container"]').filter({ has: page.getByRole("log", { name: "Session transcript" }) });
+    const got = await sessionWidth(page, session, width);
+    expect(Math.abs(got - width)).toBeLessThan(12);
+    const header = session.locator('[data-part="slot-header"]');
+    const title = header.locator("h2");
+    const titleWidth = (await title.boundingBox())?.width ?? 0;
+    const button = header.getByTestId("task-button");
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAccessibleName("Link task");
+    const label = button.locator('[data-part="task-button-label"]');
+    const labelDisplay = await label.evaluate(
+      (el) => (globalThis as unknown as { getComputedStyle(e: unknown): { display: string } }).getComputedStyle(el).display,
+    );
+    expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // The three frame buttons stay reachable inside the header.
+    for (const name of [/^Maximize /, /^Close /]) await expect(header.getByRole("button", { name }).first()).toBeVisible();
+    if (width < 340) {
+      expect(labelDisplay).toBe("none");
+      expect(titleWidth).toBeGreaterThanOrEqual(60);
+      await button.hover();
+      await expect(page.locator('[data-open][class*="shadow-float"]')).toContainText("Link task");
+    } else {
+      expect(labelDisplay).not.toBe("none");
+      await expect(label).toHaveText("Link task");
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test("FUG-330: dragging a slot by its icon keeps the kind tooltip closed, and it works again after the drop", async ({ page }) => {
   const errors = await open(page, "light");
   const tip = page.locator('[data-open][class*="shadow-float"]');

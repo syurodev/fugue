@@ -139,12 +139,23 @@ function MemoryView({ pane }: SlotProps) {
 
   const headerExtras = (
     <div className="flex shrink-0 items-center gap-xs">
-      <span className="whitespace-nowrap text-caption text-fg-subtle" data-testid="memory-counts">
+      <span className="hidden whitespace-nowrap text-caption text-fg-subtle @sm:inline" data-testid="memory-counts">
         {entries.data ? countsText(countEntries(all)) : ""}
       </span>
-      <Button size="xs" variant="ghost" icon={<Plus className={ICON} strokeWidth={1.5} aria-hidden />} onClick={startNew} disabled={entries.data === undefined}>
-        New entry
-      </Button>
+      {/* Below the header's `@sm` container width the counts and the label drop out, so the title keeps its room at the 280 px minimum (FUG-334). */}
+      <Tooltip content="New entry" side="bottom">
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label="New entry"
+          className="@max-sm:gap-0 @max-sm:px-sm"
+          icon={<Plus className={ICON} strokeWidth={1.5} aria-hidden />}
+          onClick={startNew}
+          disabled={entries.data === undefined}
+        >
+          <span className="hidden @sm:inline">New entry</span>
+        </Button>
+      </Tooltip>
       {dialogs ? (
         <>
           <Tooltip content="Export memory" side="bottom">
