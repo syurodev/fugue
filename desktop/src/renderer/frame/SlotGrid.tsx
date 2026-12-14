@@ -1,12 +1,11 @@
 import { type CSSProperties, Fragment, type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
-import { Badge, cn, type SlotChrome } from "../../kit";
+import { cn, type SlotChrome, Tooltip } from "../../kit";
 import { SLOT_MODULES } from "../modules/registry";
 import {
   type NewPaneInput,
   type SlotActions,
   SlotActionsProvider,
   SlotChromeProvider,
-  type SlotKind,
   type SlotPane,
   type SlotShortcutRegistry,
   SlotShortcutScope,
@@ -26,19 +25,6 @@ export interface SlotGridProps {
   readonly dispatch: (action: SlotGridAction) => void;
   readonly onNewWindow: () => void;
   readonly onNewSession: () => void;
-}
-
-function kindBadgeStatus(kind: SlotKind): { variant: "neutral" | "status"; status?: "info" | "success" | "warning" } {
-  switch (kind) {
-    case "session":
-      return { variant: "status", status: "info" };
-    case "inbox":
-      return { variant: "status", status: "warning" };
-    case "tasks":
-      return { variant: "status", status: "success" };
-    default:
-      return { variant: "neutral" };
-  }
 }
 
 export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, onNewSession }: SlotGridProps) {
@@ -176,7 +162,6 @@ function SlotCard({
   onNewSession,
 }: SlotCardProps) {
   const module = SLOT_MODULES[pane.kind];
-  const badgeTone = kindBadgeStatus(pane.kind);
   const latestSession = sessions[0];
   const Icon = module.icon;
 
@@ -216,13 +201,15 @@ function SlotCard({
     onActivate: () => {
       if (!isActive) dispatch({ type: "focus_slot", slotId: pane.id });
     },
-    icon: <Icon className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />,
-    title: pane.title,
-    badge: module.titleNamesKind ? undefined : (
-      <Badge variant={badgeTone.variant} status={badgeTone.status} className="px-2 py-0 text-caption">
-        {module.label}
-      </Badge>
+    // The kind is not a badge any more: the icon names it (accessible name and hover tooltip), the title says the rest.
+    icon: (
+      <Tooltip content={module.label} side="bottom">
+        <span role="img" aria-label={module.label} data-part="slot-kind-icon" data-kind={pane.kind} className="inline-flex shrink-0">
+          <Icon className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
+        </span>
+      </Tooltip>
     ),
+    title: pane.title,
     subtitle: module.titleNamesKind ? undefined : pane.subtitle,
     draggable: isDraggable,
     onHeaderPointerDown: isDraggable ? onHeaderPointerDown : undefined,

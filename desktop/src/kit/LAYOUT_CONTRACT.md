@@ -14,7 +14,7 @@ The source of truth is the base-doc page `content/projects/dev-kit/core-harness/
 
 ## Slot contract (H-60 §6)
 
-- Each module's root is exactly one `SlotContainer` with `chrome={useSlotChrome()}`. The frame owns the header (icon, `h2` title, kind badge, split, maximize, arrange menu, close) and the active state; a module adds header buttons through `headerExtras`.
+- Each module's root is exactly one `SlotContainer` with `chrome={useSlotChrome()}`. The frame owns the header (icon, `h2` title, subtitle, split, maximize, arrange menu, close; no kind badge: the icon carries the kind name as its accessible name and tooltip, and the subtitle shows when the slot itself is at least `@md` wide, a container query on the header) and the active state; a module adds header buttons through `headerExtras`.
 - `SlotContainer` layout: `layout` (`centered`, `full`, `flush`), `scroll` (`auto`, `virtual`), `banner`, `footer`. Loading, error (`onRetry`) and empty (`emptyProps`) states go through its props, not custom placeholders.
 - Unbounded or streaming lists use `VirtualList` with `scroll="virtual"`; a slot has one scroll area. Never nest `VirtualList` in `ScrollArea`.
 - Host data comes only from the hooks exported by `data/`. View state lives in the component or in the module's own `viewStore.ts`; it is never written to the live store.

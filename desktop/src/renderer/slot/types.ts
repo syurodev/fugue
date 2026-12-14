@@ -92,13 +92,13 @@ export interface SlotProps {
 /** One kind of slot. `Slot` renders exactly one `SlotContainer` at its root. */
 export interface SlotModule {
   readonly kind: SlotKind;
-  /** The kind badge on the slot header. */
+  /** The kind's name: the slot header icon's accessible name and tooltip. */
   readonly label: string;
   readonly icon: ComponentType<SlotIconProps>;
   readonly Slot: ComponentType<SlotProps>;
   /**
    * The pane's title already names the kind and what it is about ("Memory · fugue"), so the frame draws the title
-   * alone: no kind badge and no subtitle repeating it.
+   * alone: no subtitle repeating it.
    */
   readonly titleNamesKind?: boolean;
   /** The sidebar the frame shows while this section is active (absent: the frame keeps the sessions sidebar). */

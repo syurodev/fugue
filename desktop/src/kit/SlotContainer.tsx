@@ -123,7 +123,6 @@ export interface SlotChrome {
   readonly onActivate: () => void;
   readonly icon: ReactNode;
   readonly title: string;
-  readonly badge?: ReactNode;
   readonly subtitle?: string;
   /** The frame's header buttons (split, maximize, arrange menu, close). */
   readonly actions: ReactNode;
@@ -239,7 +238,7 @@ export function SlotContainer({
         data-slot-draggable={chrome.draggable ? "true" : "false"}
         onPointerDown={chrome.onHeaderPointerDown}
         className={cn(
-          "flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 select-none",
+          "@container flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 select-none",
           chrome.draggable && "cursor-grab active:cursor-grabbing",
         )}
       >
@@ -248,8 +247,7 @@ export function SlotContainer({
           <Tooltip content={chrome.title} side="bottom">
             <h2 className="truncate text-small font-medium text-fg">{chrome.title}</h2>
           </Tooltip>
-          {chrome.badge}
-          {chrome.subtitle ? <span className="hidden truncate text-caption text-fg-subtle lg:inline">{chrome.subtitle}</span> : null}
+          {chrome.subtitle ? <span className="hidden truncate text-caption text-fg-subtle @md:inline">{chrome.subtitle}</span> : null}
         </div>
         {headerExtras}
         <div className="flex shrink-0 items-center gap-0.5">{chrome.actions}</div>
