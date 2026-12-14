@@ -8,9 +8,22 @@ import type { SlotColumn, SlotGridState } from "./types";
 export const MIN_COLUMN_PX = 280;
 export const MIN_ROW_PX = 160;
 
-/** A weight read from a saved layout or a column: positive and finite, or the default 1. */
+/** The weights a layout may hold: a saved layout is not trusted, and a weight near 0 or huge would leave a column with no width or none to its neighbours. */
+export const MIN_WEIGHT = 0.05;
+export const MAX_WEIGHT = 20;
+
+/**
+ * The flex of a column or a row from its weight variable. The grow factor is scaled so the visible weights always add up to
+ * more than 1: with a sum below 1, CSS gives the items only that fraction of the free space, so a lone column of weight 0.66
+ * would leave a blank strip. The sizes stay proportional to the weights, so the drag maths is unchanged.
+ */
+export const COLUMN_FLEX_CLASS = "[flex:calc(var(--col-weight)*1000)_1_0%]";
+export const ROW_FLEX_CLASS = "[flex:calc(var(--row-weight)*1000)_1_0%]";
+
+/** A weight read from a saved layout or a column: a finite positive number kept in [0.05, 20], or the default 1. */
 export function sanitizeWeight(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 1;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 1;
+  return Math.min(Math.max(value, MIN_WEIGHT), MAX_WEIGHT);
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
@@ -54,6 +67,7 @@ export function setColumnWeights(state: SlotGridState, index: number, next: read
   const a = state.columns[index];
   const b = state.columns[index + 1];
   if (!a || !b) return state;
+  if (a.widthWeight === next[0] && b.widthWeight === next[1]) return state;
   const columns = state.columns.map((col, i) => (i === index ? { ...col, widthWeight: next[0] } : i === index + 1 ? { ...col, widthWeight: next[1] } : col));
   return { ...state, columns };
 }
@@ -62,6 +76,8 @@ export function setColumnWeights(state: SlotGridState, index: number, next: read
 export function setRowWeights(state: SlotGridState, colIndex: number, row: number, next: readonly [number, number]): SlotGridState {
   const col = state.columns[colIndex];
   if (!col || row < 0 || row + 1 >= col.slots.length) return state;
-  const heightWeights = rowWeights(col).map((w, i) => (i === row ? next[0] : i === row + 1 ? next[1] : w));
+  const current = rowWeights(col);
+  if (current[row] === next[0] && current[row + 1] === next[1]) return state;
+  const heightWeights = current.map((w, i) => (i === row ? next[0] : i === row + 1 ? next[1] : w));
   return { ...state, columns: state.columns.map((c, i) => (i === colIndex ? { ...c, heightWeights } : c)) };
 }

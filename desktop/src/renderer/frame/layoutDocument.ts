@@ -66,9 +66,9 @@ export interface LayoutDocument {
   /** Index of the slot filling the grid, or null. */
   readonly maximized: number | null;
   /** The sidebar's remembered folds; absent in a layout saved before FUG-216. */
+  readonly sidebar?: { readonly fold_open: readonly string[]; readonly seen: readonly string[]; readonly collapsed?: readonly string[] };
   /** The sidebar's width in px; absent in a layout saved before FUG-320 (it opens at the default). */
   readonly sidebar_width?: number;
-  readonly sidebar?: { readonly fold_open: readonly string[]; readonly seen: readonly string[]; readonly collapsed?: readonly string[] };
 }
 
 /** The titles a restored slot starts with; a session slot takes its real title from the session list. */
@@ -127,7 +127,8 @@ function fileSlotDoc(pane: SlotPane): SlotDoc {
 
 /** The slots of a column; a row whose weight is not the default 1 carries it. */
 function columnSlotDocs(col: SlotColumn): SlotDoc[] {
-  const heights = rowWeights(col);
+  // A single row has no height to split; a weight left on it from an earlier second row must not be saved.
+  const heights = col.slots.length < 2 ? [] : rowWeights(col);
   return col.slots.map((pane, i) => {
     const height = heights[i] ?? 1;
     return { ...slotDoc(pane), ...(height === 1 ? {} : { height_weight: height }) };
@@ -295,7 +296,12 @@ export function decodeLayout(text: string | null, sessionIds: ReadonlySet<string
       );
     }
     // Rows that were never resized stay without weights, so a layout without the field and one with all 1s read the same.
-    columns.push({ id: `col-${colIndex}`, widthWeight: weight, slots, ...(heights.some((h) => h !== 1) ? { heightWeights: heights } : {}) });
+    columns.push({
+      id: `col-${colIndex}`,
+      widthWeight: weight,
+      slots,
+      ...(slots.length === 2 && heights.some((h) => h !== 1) ? { heightWeights: heights } : {}),
+    });
   }
 
   const flat = columns.flatMap((c) => c.slots);

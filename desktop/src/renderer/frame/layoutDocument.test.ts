@@ -314,4 +314,33 @@ describe("sizes in the layout document (FUG-320)", () => {
     expect(decodeSidebarWidth('{"sidebar_width":5000}')).toBe(480);
     expect(JSON.parse(encodeLayout(grid(), undefined, 9999)).sidebar_width).toBe(480);
   });
+
+  it("clamps hostile saved weights, and ignores a height weight on a single row", () => {
+    const hostile = JSON.stringify({
+      schema_version: 1,
+      columns: [
+        {
+          weight: 1e-300,
+          slots: [
+            { kind: "inbox", height_weight: 1e308 },
+            { kind: "tasks", height_weight: 0.001 },
+          ],
+        },
+        { weight: 1e308, slots: [{ kind: "settings", height_weight: 3 }] },
+      ],
+      active: 0,
+      maximized: null,
+    });
+    const back = decodeLayout(hostile, known);
+    expect(back?.columns.map((c) => c.widthWeight)).toEqual([0.05, 20]);
+    expect(back?.columns[0]?.heightWeights).toEqual([20, 0.05]);
+    expect(back?.columns[1]?.heightWeights).toBeUndefined();
+  });
+
+  it("does not write a height weight left on a column that is down to one row", () => {
+    const state = slotGridReducer(grid(), { type: "resize_rows", colIndex: 0, row: 0, weights: [1.5, 0.5] });
+    const stale: SlotGridState = { ...state, columns: state.columns.map((c, i) => (i === 1 ? { ...c, heightWeights: [2] } : c)) };
+    const doc = JSON.parse(encodeLayout(stale));
+    expect("height_weight" in doc.columns[1].slots[0]).toBe(false);
+  });
 });

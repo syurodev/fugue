@@ -76,7 +76,7 @@ describe("ResizeHandle keyboard behaviour (FUG-320)", () => {
     expect(onResize).toHaveBeenLastCalledWith(236);
     expect(onResizeStart).toHaveBeenCalledTimes(4);
     expect(onResizeEnd).toHaveBeenCalledTimes(4);
-    expect(onResizeEnd).toHaveBeenLastCalledWith(true);
+    expect(onResizeEnd).toHaveBeenLastCalledWith(true, 236);
   });
 
   it("goes to min on Home and to max on End", () => {
@@ -107,5 +107,102 @@ describe("ResizeHandle keyboard behaviour (FUG-320)", () => {
       handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+});
+
+function pointer(el: HTMLElement, type: string, init: PointerEventInit = {}) {
+  act(() => {
+    el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, buttons: 1, ...init }));
+  });
+}
+
+describe("ResizeHandle pointer drag (FUG-320)", () => {
+  it("follows the pointer from the value at the press, clamped, and commits the final size on release", () => {
+    const { handle, onResize, onResizeStart, onResizeEnd } = mount();
+    pointer(handle, "pointerdown", { clientX: 100 });
+    expect(onResizeStart).toHaveBeenCalledTimes(1);
+    expect(handle.getAttribute("data-resizing")).toBe("true");
+    pointer(handle, "pointermove", { clientX: 150 });
+    expect(onResize).toHaveBeenLastCalledWith(350);
+    pointer(handle, "pointermove", { clientX: 900 });
+    expect(onResize).toHaveBeenLastCalledWith(480);
+    pointer(handle, "pointerup", { buttons: 0 });
+    expect(onResizeEnd).toHaveBeenCalledWith(true, 480);
+    expect(handle.hasAttribute("data-resizing")).toBe(false);
+  });
+
+  it("uses the vertical coordinate for a handle between stacked panes", () => {
+    const { handle, onResize } = mount({ axis: "vertical" });
+    pointer(handle, "pointerdown", { clientX: 5, clientY: 100 });
+    pointer(handle, "pointermove", { clientX: 900, clientY: 120 });
+    expect(onResize).toHaveBeenLastCalledWith(320);
+  });
+
+  it("puts the start size back on Escape and ignores the pointer afterwards", () => {
+    const { handle, onResize, onResizeEnd } = mount();
+    pointer(handle, "pointerdown", { clientX: 100 });
+    pointer(handle, "pointermove", { clientX: 160 });
+    press(handle, "Escape");
+    expect(onResize).toHaveBeenLastCalledWith(300);
+    expect(onResizeEnd).toHaveBeenCalledWith(false, 300);
+    pointer(handle, "pointermove", { clientX: 200 });
+    pointer(handle, "pointerup", { buttons: 0 });
+    expect(onResizeEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the start size on pointercancel and on a lost capture that no pointerup preceded", () => {
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      const { handle, onResize, onResizeEnd } = mount();
+      pointer(handle, "pointerdown", { clientX: 100 });
+      pointer(handle, "pointermove", { clientX: 160 });
+      pointer(handle, type);
+      expect(onResize).toHaveBeenLastCalledWith(300);
+      expect(onResizeEnd).toHaveBeenCalledWith(false, 300);
+    }
+  });
+
+  it("does not report a lost capture after a release as a second end", () => {
+    const { handle, onResizeEnd } = mount();
+    pointer(handle, "pointerdown", { clientX: 100 });
+    pointer(handle, "pointermove", { clientX: 160 });
+    pointer(handle, "pointerup", { buttons: 0 });
+    pointer(handle, "lostpointercapture");
+    expect(onResizeEnd).toHaveBeenCalledTimes(1);
+    expect(onResizeEnd).toHaveBeenCalledWith(true, 360);
+  });
+
+  it("ends a drag whose button was released out of sight, and one whose window lost focus, without committing", () => {
+    const moved = mount();
+    pointer(moved.handle, "pointerdown", { clientX: 100 });
+    pointer(moved.handle, "pointermove", { clientX: 160 });
+    pointer(moved.handle, "pointermove", { clientX: 170, buttons: 0 });
+    expect(moved.onResizeEnd).toHaveBeenCalledWith(false, 300);
+
+    const blurred = mount();
+    pointer(blurred.handle, "pointerdown", { clientX: 100 });
+    pointer(blurred.handle, "pointermove", { clientX: 160 });
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(blurred.onResizeEnd).toHaveBeenCalledWith(false, 300);
+  });
+
+  it("commits nothing for a press that did not move", () => {
+    const { handle, onResizeEnd } = mount();
+    pointer(handle, "pointerdown", { clientX: 100 });
+    pointer(handle, "pointerup", { clientX: 100, buttons: 0 });
+    expect(onResizeEnd).toHaveBeenCalledTimes(1);
+    expect(onResizeEnd).toHaveBeenCalledWith(false, 300);
+  });
+
+  it("ends the drag, uncommitted, when it unmounts mid-drag", () => {
+    const { handle, onResizeEnd } = mount();
+    pointer(handle, "pointerdown", { clientX: 100 });
+    pointer(handle, "pointermove", { clientX: 160 });
+    for (const { root, host } of mounted.splice(0)) {
+      act(() => root.unmount());
+      host.remove();
+    }
+    expect(onResizeEnd).toHaveBeenCalledWith(false, 300);
   });
 });

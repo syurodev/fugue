@@ -45,9 +45,8 @@ export function AppShell({
   collapsedRef.current = sidebarCollapsed;
   const contentRef = useRef<HTMLDivElement | null>(null);
   const width = clampSidebarWidth(sidebarWidth);
-  // The width the pointer is at while a drag runs; it goes to the CSS variable directly so a drag never re-renders the sidebar.
-  const liveWidth = useRef(width);
-  liveWidth.current = width;
+  // Bumped by every resize so a late clean-up from an earlier one cannot end a newer one.
+  const resizeToken = useRef(0);
 
   useEffect(() => {
     if (!hasSidebar) {
@@ -90,20 +89,30 @@ export function AppShell({
     if (collapsedRef.current) setRendered(false);
   };
 
-  const setLiveWidth = (next: number) => {
-    liveWidth.current = next;
-    contentRef.current?.style.setProperty("--sidebar-w", `${next}px`);
+  // While a drag runs the width goes to the CSS variable directly, so it never re-renders the sidebar.
+  const paintWidth = (next: number) => contentRef.current?.style.setProperty("--sidebar-w", `${next}px`);
+  const beginResize = () => {
+    resizeToken.current += 1;
+    sidebarRef.current?.setAttribute("data-resizing", "true");
   };
-  const beginResize = () => sidebarRef.current?.setAttribute("data-resizing", "true");
-  const endResize = (committed: boolean) => {
-    if (committed) onSidebarWidthChange?.(liveWidth.current);
-    // The collapse transition animates `width`; keep it off until the new width has been laid out.
-    requestAnimationFrame(() => requestAnimationFrame(() => sidebarRef.current?.removeAttribute("data-resizing")));
+  const endResize = (committed: boolean, size: number) => {
+    const token = resizeToken.current;
+    // A cancelled drag, or one that ended where it began, puts the saved width back on screen.
+    if (committed) {
+      const next = clampSidebarWidth(size);
+      paintWidth(next);
+      if (next !== width) onSidebarWidthChange?.(next);
+    } else paintWidth(width);
+    // The collapse transition animates `width`; keep it off until the new width has been laid out, unless another resize began since.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (resizeToken.current === token) sidebarRef.current?.removeAttribute("data-resizing");
+      }),
+    );
   };
   const resetWidth = () => {
     beginResize();
-    setLiveWidth(SIDEBAR_WIDTH_DEFAULT);
-    endResize(true);
+    endResize(true, SIDEBAR_WIDTH_DEFAULT);
   };
 
   return (
@@ -158,7 +167,7 @@ export function AppShell({
               min={SIDEBAR_WIDTH_MIN}
               max={SIDEBAR_WIDTH_MAX}
               onResizeStart={beginResize}
-              onResize={(next) => setLiveWidth(Math.round(next))}
+              onResize={(next) => paintWidth(Math.round(next))}
               onResizeEnd={endResize}
               onReset={resetWidth}
               className="absolute inset-y-0 left-[var(--sidebar-w)]"

@@ -200,5 +200,41 @@ for (const mode of ["light", "dark"] as const) {
       expect(await viewTransitions(page)).toBe(before);
       expect(errors).toEqual([]);
     });
+
+    test("a lone or maximized column and row fill the space even with a weight below 1", async ({ page }) => {
+      const errors = await open(page, mode);
+      const grid = page.getByTestId("slot-grid");
+      // Shrink the second column to its 280px minimum: its weight is now well under 1.
+      await drag(page, page.getByTestId("slot-resize-column-1"), 900, 0);
+      await page.mouse.up();
+      await settle(page);
+      expect((await box(page.locator('[data-part="slot-grid-column"]').nth(1))).width).toBeLessThan(290);
+      await page
+        .getByTestId("slot-slot-2")
+        .getByRole("button", { name: /^Maximize / })
+        .click();
+      await settle(page);
+      const gridWidth = (await box(grid)).width;
+      expect((await box(page.locator('[data-part="slot-grid-column"]').nth(1))).width).toBeCloseTo(gridWidth, 0);
+      expect(errors).toEqual([]);
+    });
+
+    test("a maximized row with a weight below 1 fills its column", async ({ page }) => {
+      const errors = await open(page, mode, "2x2");
+      // Drag the row gutter up to the 160px minimum: the top row's weight is now well under 1.
+      await drag(page, page.getByTestId("slot-resize-row-0"), 0, -2000);
+      await page.mouse.up();
+      await settle(page);
+      const column = page.locator('[data-part="slot-grid-column"]').first();
+      const hosts = column.locator('[data-part="slot-host"]');
+      expect((await box(hosts.nth(0))).height).toBeLessThan(170);
+      await page
+        .getByTestId("slot-slot-1")
+        .getByRole("button", { name: /^Maximize / })
+        .click();
+      await settle(page);
+      expect((await box(hosts.nth(0))).height).toBeCloseTo((await box(column)).height, 0);
+      expect(errors).toEqual([]);
+    });
   });
 }

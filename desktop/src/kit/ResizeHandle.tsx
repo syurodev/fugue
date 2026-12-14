@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, useRef } from "react";
+import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, useCallback, useEffect, useRef } from "react";
 import { cn } from "./cn";
 import { clampSize, type ResizeAxis, resizeKeyTarget } from "./resizeModel";
 
@@ -12,9 +12,12 @@ export interface ResizeHandleProps {
   readonly max: number;
   /** Called with the leading pane's new size while the pointer moves, and once per key press. */
   readonly onResize: (next: number) => void;
-  /** A drag or a key press starts and ends; `committed` is false when Escape put the start size back. */
+  /**
+   * A drag or a key press starts and ends. `size` is the size the pointer or key reached. `committed` is false when the drag was
+   * cancelled (Escape, pointer cancel, a lost button or window, an unmount) or ended where it began: the owner puts the start size back.
+   */
   readonly onResizeStart?: () => void;
-  readonly onResizeEnd?: (committed: boolean) => void;
+  readonly onResizeEnd?: (committed: boolean, size: number) => void;
   /** Double-click: back to the default size. */
   readonly onReset?: () => void;
   readonly className?: string;
@@ -28,6 +31,8 @@ interface DragStart {
   readonly value: number;
   readonly min: number;
   readonly max: number;
+  /** The size the last move reported. */
+  last: number;
 }
 
 /**
@@ -38,42 +43,73 @@ interface DragStart {
 export function ResizeHandle({ axis, label, value, min, max, onResize, onResizeStart, onResizeEnd, onReset, className, testId, ref }: ResizeHandleProps) {
   const drag = useRef<DragStart | null>(null);
   const horizontal = axis === "horizontal";
+  const element = useRef<HTMLDivElement | null>(null);
+  // The callbacks a drag finishes through are the latest ones, also when it ends from a window event or an unmount.
+  const latest = useRef({ onResize, onResizeEnd });
+  latest.current = { onResize, onResizeEnd };
 
-  const finish = (el: HTMLElement, committed: boolean) => {
+  const finish = (committed: boolean) => {
     const start = drag.current;
+    const el = element.current;
     if (!start) return;
     drag.current = null;
-    el.removeAttribute("data-resizing");
-    if (el.hasPointerCapture?.(start.pointerId)) el.releasePointerCapture(start.pointerId);
-    onResizeEnd?.(committed);
+    window.removeEventListener("blur", onBlur);
+    el?.removeAttribute("data-resizing");
+    if (el?.hasPointerCapture?.(start.pointerId)) el.releasePointerCapture(start.pointerId);
+    // A press that never moved is not a change: nothing to commit.
+    const changed = committed && start.last !== start.value;
+    if (!changed) latest.current.onResize(start.value);
+    latest.current.onResizeEnd?.(changed, changed ? start.last : start.value);
   };
+  // One listener for the life of the handle, so the same reference is added and removed whichever render ends the drag.
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  const onBlur = useRef(() => finishRef.current(false)).current;
+
+  // Unmounting mid-drag (the sidebar collapses, a slot is maximized) must not leave the owner holding a half-painted size.
+  useEffect(() => () => finishRef.current(false), []);
+
+  const setElement = useCallback(
+    (node: HTMLDivElement | null) => {
+      element.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !event.isPrimary || drag.current) return;
+    if (event.button !== 0 || event.isPrimary === false || drag.current) return;
     // The handle is not part of a slot: the press must neither activate one nor start a header drag.
     event.stopPropagation();
     event.preventDefault();
     const el = event.currentTarget;
     el.focus({ preventScroll: true });
-    el.setPointerCapture(event.pointerId);
+    el.setPointerCapture?.(event.pointerId);
     el.setAttribute("data-resizing", "true");
-    drag.current = { pointerId: event.pointerId, origin: horizontal ? event.clientX : event.clientY, value, min, max };
+    drag.current = { pointerId: event.pointerId, origin: horizontal ? event.clientX : event.clientY, value, min, max, last: value };
+    window.addEventListener("blur", onBlur);
     onResizeStart?.();
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = drag.current;
     if (!start || event.pointerId !== start.pointerId) return;
+    // The button was released where this page did not see it (another window took the pointer): the drag is over.
+    if (event.buttons === 0) {
+      finish(false);
+      return;
+    }
     const delta = (horizontal ? event.clientX : event.clientY) - start.origin;
-    onResize(clampSize(start.value + delta, start.min, start.max));
+    start.last = clampSize(start.value + delta, start.min, start.max);
+    onResize(start.last);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && drag.current) {
       event.preventDefault();
-      onResize(drag.current.value);
-      finish(event.currentTarget, false);
+      finish(false);
       return;
     }
     if (drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -83,13 +119,13 @@ export function ResizeHandle({ axis, label, value, min, max, onResize, onResizeS
     if (next === value) return;
     onResizeStart?.();
     onResize(next);
-    onResizeEnd?.(true);
+    onResizeEnd?.(true, next);
   };
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a window splitter is a focusable separator; <hr> cannot take focus or value attributes.
     <div
-      ref={ref}
+      ref={setElement}
       role="separator"
       tabIndex={0}
       aria-label={label}
@@ -101,9 +137,10 @@ export function ResizeHandle({ axis, label, value, min, max, onResize, onResizeS
       data-testid={testId}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={(event) => finish(event.currentTarget, true)}
-      onPointerCancel={(event) => finish(event.currentTarget, true)}
-      onLostPointerCapture={(event) => finish(event.currentTarget, true)}
+      onPointerUp={() => finish(true)}
+      onPointerCancel={() => finish(false)}
+      // A pointerup ends the drag first (and clears it), so a capture lost while a drag is still running was never released by the user.
+      onLostPointerCapture={() => finish(false)}
       onDoubleClick={onReset}
       onKeyDown={onKeyDown}
       className={cn(

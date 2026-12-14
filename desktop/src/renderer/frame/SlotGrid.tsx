@@ -15,7 +15,7 @@ import { SlotHeaderActions } from "./SlotHeaderActions";
 import { SlotResizeHandle } from "./SlotResizeHandle";
 import { canDragSlot, detectPreset, listSlots, type SlotGridAction } from "./slotGridModel";
 import { slotViewTransitionName } from "./slotMotion";
-import { rowWeights, sanitizeWeight } from "./slotResizeModel";
+import { COLUMN_FLEX_CLASS, ROW_FLEX_CLASS, rowWeights, sanitizeWeight } from "./slotResizeModel";
 import type { SessionItem, SlotGridState, SlotPreset } from "./types";
 import { useSlotDrag } from "./useSlotDrag";
 
@@ -80,14 +80,20 @@ export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, on
               hidden={columnHidden}
               inert={columnHidden}
               style={{ "--col-weight": sanitizeWeight(col.widthWeight) } as CSSProperties}
-              className="flex min-h-0 min-w-0 flex-col [flex:var(--col-weight)_1_0%]"
+              className={cn("flex min-h-0 min-w-0 flex-col", COLUMN_FLEX_CLASS)}
             >
               {col.slots.map((pane, rowIndex) => {
                 const hidden = maximizedId !== null && pane.id !== maximizedId;
                 return (
                   <Fragment key={`${pane.id}:${pane.kind}`}>
                     {rowIndex > 0 && !maximizedId ? (
-                      <SlotResizeHandle kind="row" index={colIndex} weights={[heights[0] ?? 1, heights[1] ?? 1]} dispatch={dispatch} />
+                      <SlotResizeHandle
+                        key={`after:${col.slots[rowIndex - 1]?.id}:${col.slots[rowIndex - 1]?.kind}`}
+                        kind="row"
+                        index={colIndex}
+                        weights={[heights[0] ?? 1, heights[1] ?? 1]}
+                        dispatch={dispatch}
+                      />
                     ) : null}
                     {/* A real box (not `contents`) so the row can carry its own weight; `hidden` and `inert` keep a slot mounted but out of sight and out of focus. */}
                     <div
@@ -95,7 +101,7 @@ export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, on
                       hidden={hidden}
                       inert={hidden}
                       style={{ "--row-weight": heights[rowIndex] ?? 1 } as CSSProperties}
-                      className="flex min-h-0 min-w-0 flex-col [flex:var(--row-weight)_1_0%]"
+                      className={cn("flex min-h-0 min-w-0 flex-col", ROW_FLEX_CLASS)}
                     >
                       <SlotCard
                         pane={pane}

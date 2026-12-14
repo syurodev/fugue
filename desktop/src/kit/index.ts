@@ -112,18 +112,7 @@ export {
   QuestionnaireTitle,
 } from "./questionnaire";
 export { ResizeHandle, type ResizeHandleProps } from "./ResizeHandle";
-export {
-  clampSidebarWidth,
-  clampSize,
-  RESIZE_STEP_LARGE_PX,
-  RESIZE_STEP_PX,
-  type ResizeAxis,
-  type ResizeRange,
-  resizeKeyTarget,
-  SIDEBAR_WIDTH_DEFAULT,
-  SIDEBAR_WIDTH_MAX,
-  SIDEBAR_WIDTH_MIN,
-} from "./resizeModel";
+export { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./resizeModel";
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { Separator, type SeparatorProps } from "./Separator";
