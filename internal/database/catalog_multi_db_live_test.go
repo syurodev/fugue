@@ -112,6 +112,15 @@ func (m *multiDB) assertWorkbench() {
 	m.assertFlipIsCaught()
 }
 
+// wantClosedSession accepts the two ways a closed session refuses: the refusal itself,
+// or the session already gone because its close ran first.
+func wantClosedSession(t *testing.T, err error) {
+	t.Helper()
+	if code := errcode.CodeOf(err); code != errcode.FailedPrecondition && code != errcode.DatabaseSessionNotFound {
+		t.Fatalf("error = %v, want failed_precondition or session_not_found", err)
+	}
+}
+
 // assertFlipIsCaught checks that a filter calling an existing function that
 // turns the read-only default off cannot be followed by a write: the session is
 // refused afterwards and no row is written.
@@ -132,12 +141,12 @@ func (m *multiDB) assertFlipIsCaught() {
 	flip := in
 	flip.Filter = "fug_flip() <> ''"
 	if _, err = m.f.svc.BrowseTable(ctx, &flip); err != nil {
-		wantCode(m.t, err, errcode.FailedPrecondition)
+		wantClosedSession(m.t, err)
 	}
 	write := in
 	write.Filter = "fug_write() = 1"
 	_, err = m.f.svc.BrowseTable(ctx, &write)
-	wantCode(m.t, err, errcode.FailedPrecondition)
+	wantClosedSession(m.t, err)
 	_, err = m.f.svc.BrowseTable(ctx, &in)
 	if err == nil {
 		m.t.Fatal("a session that lost its read-only state served another read")
