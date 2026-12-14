@@ -122,9 +122,14 @@ func (s *Service) insertHistory(ctx context.Context, connID string, started time
 // pruneHistory removes the entries older than 30 days and those beyond the newest
 // 10,000 of a connection.
 func pruneHistory(ctx context.Context, q queryer, connID string, now time.Time) error {
-	_, err := q.ExecContext(ctx, `DELETE FROM database_history WHERE connection_id = ? AND (started_at < ? OR history_id NOT IN (
-			SELECT history_id FROM database_history WHERE connection_id = ? ORDER BY started_at DESC, history_id DESC LIMIT ?))`,
-		connID, now.Add(-HistoryMaxAge).UnixMilli(), connID, HistoryMaxEntries)
+	// The newest-N cut is one boundary row found on the index and a range delete
+	// below it; no row is probed against a materialised id list. A connection with
+	// at most N entries has no boundary row, so the comparison is NULL and only the
+	// age rule applies.
+	_, err := q.ExecContext(ctx, `DELETE FROM database_history WHERE connection_id = ? AND (started_at < ?
+			OR (started_at, history_id) < (SELECT started_at, history_id FROM database_history WHERE connection_id = ?
+				ORDER BY started_at DESC, history_id DESC LIMIT 1 OFFSET ?))`,
+		connID, now.Add(-HistoryMaxAge).UnixMilli(), connID, HistoryMaxEntries-1)
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "prune database history", err)
 	}

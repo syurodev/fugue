@@ -23,12 +23,66 @@ import (
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
+// osWaitMax is the longest timer that waits on the operating system instead of
+// on a protocol deadline. internal/process polls the process group every 10 ms
+// and bounds the final reap and the pipe settle at 1 s; the session's own
+// deadlines (interrupt, mode switch, handshake) are 5 s or more.
+const osWaitMax = time.Second
+
+// osWaitClock is a fake clock whose short timers run on real time. The stop
+// path of internal/process waits for the kernel to remove the killed process
+// group, which only real time advances. On a fake clock that wait never ends
+// once the leader has exited but the group is still visible, as happens on
+// macOS right after SIGKILL, and a Close in a test cleanup hangs until the
+// package times out (FUG-318). Longer timers stay on the fake clock, so the
+// session deadlines remain under the test's control.
+type osWaitClock struct{ clock.Clock }
+
+func (c osWaitClock) NewTimer(d time.Duration) clock.Timer {
+	if d <= osWaitMax {
+		return testutil.OSClock().NewTimer(d)
+	}
+	return c.Clock.NewTimer(d)
+}
+
+func TestOSWaitClockRunsOnlyShortTimersOnRealTime(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake(testEpoch())
+	clk := osWaitClock{Clock: fake}
+	short := clk.NewTimer(10 * time.Millisecond)
+	defer short.Stop()
+	long := clk.NewTimer(2 * osWaitMax)
+	defer long.Stop()
+	if fake.Pending() != 1 {
+		t.Fatalf("fake clock holds %d timers, want only the long one", fake.Pending())
+	}
+	testutil.Poll(t, "the short timer to fire on real time", func() bool {
+		select {
+		case <-short.C():
+			return true
+		default:
+			return false
+		}
+	})
+	select {
+	case <-long.C():
+		t.Fatal("the long timer fired without the fake clock advancing")
+	default:
+	}
+	fake.Advance(2 * osWaitMax)
+	select {
+	case <-long.C():
+	default:
+		t.Fatal("the long timer did not fire when the fake clock advanced")
+	}
+}
+
 func newTestAdapter(t *testing.T, clk clock.Clock, extra ...Option) *Adapter {
 	t.Helper()
 	opts := make([]Option, 0, 3+len(extra))
 	opts = append(opts,
 		WithBinary(fakeAgyBinary(t)),
-		WithClock(clk),
+		WithClock(osWaitClock{Clock: clk}),
 		WithIDs(ids.NewSequence("agy")),
 	)
 	opts = append(opts, extra...)
