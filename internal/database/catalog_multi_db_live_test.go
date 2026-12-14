@@ -1,0 +1,157 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+)
+
+// execIn runs statements in one database of the live server as the CI user.
+func execIn(t *testing.T, srv liveServer, database string, statements ...string) {
+	t.Helper()
+	cfg, err := pgx.ParseConfig(fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=disable", srv.host, srv.port, itUser, itPhrase, database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithoutCancel(t.Context())
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := conn.Close(ctx); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	for _, s := range statements {
+		if _, err = conn.Exec(ctx, s); err != nil {
+			t.Fatalf("%.60q: %v", s, err)
+		}
+	}
+}
+
+const fug316Table = "fug316_items"
+
+// multiDB is a role with a database of its own, a second database holding a
+// table, and a connection saved as that role with no database.
+type multiDB struct {
+	*catalogLive
+	id, user, second string
+}
+
+func newMultiDB(t *testing.T, srv liveServer) *multiDB {
+	t.Helper()
+	l := newCatalogLive(t, srv)
+	base := strings.ReplaceAll(l.prefix, "_", "")
+	m := &multiDB{catalogLive: l, user: base + "u", second: base + "two"}
+	// Cleanup is registered before anything is created.
+	l.cleanup("DROP DATABASE IF EXISTS "+quotePG(m.second)+" WITH (FORCE)", "DROP DATABASE IF EXISTS "+quotePG(m.user)+" WITH (FORCE)", "DROP ROLE IF EXISTS "+quotePG(m.user))
+	l.admin.exec(fmt.Sprintf("CREATE ROLE %s LOGIN PASSWORD '%s'", quotePG(m.user), itPhrase))
+	l.admin.exec("CREATE DATABASE " + quotePG(m.user) + " OWNER " + quotePG(m.user))
+	l.admin.exec("CREATE DATABASE " + quotePG(m.second) + " OWNER " + quotePG(m.user))
+	qualified := schemaPublic + "." + fug316Table
+	execIn(t, srv, m.second, "ALTER SCHEMA public OWNER TO "+quotePG(m.user),
+		"CREATE TABLE "+qualified+" (id int PRIMARY KEY, label text)", "INSERT INTO "+qualified+" VALUES (1, 'one'), (2, 'two')",
+		"ALTER TABLE "+qualified+" OWNER TO "+quotePG(m.user))
+	c := srv.conn()
+	c.User, c.Database = m.user, ""
+	m.id = l.f.saveLive(&c).ID
+	return m
+}
+
+func (m *multiDB) hasTable(database string) bool {
+	m.t.Helper()
+	objs, err := m.f.svc.ListObjects(m.t.Context(), m.id, "", database, schemaPublic)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	for i := range objs.Objects {
+		if objs.Objects[i].Name.Name == fug316Table {
+			return true
+		}
+	}
+	return false
+}
+
+// assertWorkbench reads the second database's table through a session bound to it.
+func (m *multiDB) assertWorkbench() {
+	m.t.Helper()
+	ctx := m.t.Context()
+	sess, err := m.f.svc.OpenDatabaseSession(ctx, m.id, "", m.second)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() {
+		if closeErr := m.f.svc.CloseSession(context.WithoutCancel(ctx), sess.ID, ""); closeErr != nil {
+			m.t.Error(closeErr)
+		}
+	})
+	out, err := m.f.svc.BrowseTable(ctx, &BrowseInput{SessionID: sess.ID, Schema: schemaPublic, Table: fug316Table, SortColumn: -1})
+	if err != nil || len(out.Result.Rows) != 2 {
+		m.t.Fatalf("the workbench read %+v, %v; want 2 rows", out.Result.Rows, err)
+	}
+	count, err := m.f.svc.CountRows(ctx, &CountInput{SessionID: sess.ID, Schema: schemaPublic, Table: fug316Table})
+	if err != nil || count.Rows != 2 {
+		m.t.Fatalf("CountRows = %+v, %v", count, err)
+	}
+}
+
+// assertRefused checks that names the server does not list, or that are no
+// identifier, open no pool and no session.
+func (m *multiDB) assertRefused() {
+	m.t.Helper()
+	ctx := m.t.Context()
+	for _, bad := range []string{"fug316_not_a_database", "postgres; DROP DATABASE x", "nul\x00name"} {
+		_, err := m.f.svc.ListSchemas(ctx, m.id, "", bad)
+		wantCode(m.t, err, errcode.InvalidArgument)
+		if _, err = m.f.svc.OpenDatabaseSession(ctx, m.id, "", bad); err == nil {
+			m.t.Fatalf("a session on database %q was opened", bad)
+		}
+	}
+}
+
+// assertCatalog reads the second database's catalog through the connection.
+func (m *multiDB) assertCatalog() {
+	m.t.Helper()
+	ctx := m.t.Context()
+	names, err := m.f.svc.ListDatabases(ctx, m.id, "")
+	if err != nil || !slices.Contains(names, m.user) || !slices.Contains(names, m.second) {
+		m.t.Fatalf("databases = %v, %v; want %q and %q", names, err, m.user, m.second)
+	}
+	list, err := m.f.svc.ListSchemas(ctx, m.id, "", m.second)
+	if err != nil || !hasSchema(list, schemaPublic) {
+		m.t.Fatalf("schemas of %q = %+v, %v", m.second, list, err)
+	}
+	if !m.hasTable(m.second) || m.hasTable(m.user) {
+		m.t.Fatal("the table must be listed in the second database and only there")
+	}
+	d, err := m.f.svc.DescribeTable(ctx, m.id, "", m.second, schemaPublic, fug316Table)
+	if err != nil || len(d.Columns) != 2 {
+		m.t.Fatalf("DescribeTable = %+v, %v", d, err)
+	}
+}
+
+// FUG-316: a PostgreSQL connection with no database lists the server's
+// databases; expanding a second one reads its own catalog, the table workbench
+// reads its table, and a database the server does not list is refused.
+func TestFUG316ConnectionWithoutDatabaseBrowsesAnotherDatabase(t *testing.T) {
+	t.Parallel()
+	for _, srv := range liveServers(t) {
+		if srv.engine != EnginePostgres {
+			continue
+		}
+		t.Run(string(srv.engine), func(t *testing.T) {
+			t.Parallel()
+			m := newMultiDB(t, srv)
+			m.assertCatalog()
+			m.assertWorkbench()
+			m.assertRefused()
+		})
+	}
+}

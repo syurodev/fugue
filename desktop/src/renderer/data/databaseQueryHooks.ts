@@ -10,7 +10,7 @@ import { queryKeys } from "./queryKeys";
 export function useTableDescription(ref: TableRef) {
   const data = useHostData();
   const q = useQuery({
-    queryKey: queryKeys.databaseTable(ref.connectionId, ref.schema, ref.table, "description"),
+    queryKey: queryKeys.databaseTable(ref.connectionId, ref.database ?? "", ref.schema, ref.table, "description"),
     queryFn: () => data.databaseQuery.describeTable(ref),
     staleTime: 15_000,
     retry: false,
@@ -22,7 +22,7 @@ export function useTableDescription(ref: TableRef) {
 export function useTableDdl(ref: TableRef, enabled: boolean) {
   const data = useHostData();
   const q = useQuery({
-    queryKey: queryKeys.databaseTable(ref.connectionId, ref.schema, ref.table, "ddl"),
+    queryKey: queryKeys.databaseTable(ref.connectionId, ref.database ?? "", ref.schema, ref.table, "ddl"),
     queryFn: () => data.databaseQuery.tableDdl(ref),
     enabled,
     staleTime: 0,

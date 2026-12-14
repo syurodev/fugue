@@ -722,9 +722,14 @@ func (x *DbResult) GetError() *DbStatementError {
 }
 
 type OpenSessionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ConnectionId  string                 `protobuf:"bytes,1,opt,name=connection_id,json=connectionId,proto3" json:"connection_id,omitempty"`
-	WorkspaceId   string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ConnectionId string                 `protobuf:"bytes,1,opt,name=connection_id,json=connectionId,proto3" json:"connection_id,omitempty"`
+	WorkspaceId  string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// database, when set, binds the session to that database of a PostgreSQL
+	// connection saved with no database; the table workbench reads it through the
+	// session. It must be a database the server lists for the connection. Empty
+	// is the connection's own database.
+	Database      string `protobuf:"bytes,3,opt,name=database,proto3" json:"database,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -769,6 +774,13 @@ func (x *OpenSessionRequest) GetConnectionId() string {
 func (x *OpenSessionRequest) GetWorkspaceId() string {
 	if x != nil {
 		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *OpenSessionRequest) GetDatabase() string {
+	if x != nil {
+		return x.Database
 	}
 	return ""
 }
@@ -2866,10 +2878,11 @@ const file_fugue_database_v1_query_proto_rawDesc = "" +
 	"\vduration_ms\x18\f \x01(\x03R\n" +
 	"durationMs\x12\x18\n" +
 	"\anotices\x18\r \x03(\tR\anotices\x129\n" +
-	"\x05error\x18\x0e \x01(\v2#.fugue.database.v1.DbStatementErrorR\x05error\"\\\n" +
+	"\x05error\x18\x0e \x01(\v2#.fugue.database.v1.DbStatementErrorR\x05error\"x\n" +
 	"\x12OpenSessionRequest\x12#\n" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12!\n" +
-	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"4\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
+	"\bdatabase\x18\x03 \x01(\tR\bdatabase\"4\n" +
 	"\x13OpenSessionResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"W\n" +

@@ -59,6 +59,7 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
     databaseViewStore.getState().openTable({
       connectionId: tab.connectionId,
       workspaceId: tab.workspaceId,
+      database: tab.database,
       schema: jump.schema,
       table: jump.table,
       schemaDisplay: link.fk.refSchema.display,

@@ -181,7 +181,7 @@ export function DatabasePreview() {
     let connections =
       scene === "empty"
         ? []
-        : scene === "default-db"
+        : scene === "default-db" || scene === "multi-db"
           ? [
               conn({
                 id: "db-default",
@@ -368,7 +368,17 @@ export function DatabasePreview() {
             },
           };
         },
-        listDatabases: () => create(ListDatabasesResponseSchema, { databases: ["orders", "orders_test", "postgres", "reporting"] }),
+        listDatabases: (req) => {
+          // The default-db scene is a server whose database list cannot be read, so the tree falls back to one default node.
+          if (scene === "default-db") throw hostError(Code.Unavailable, "database.unreachable");
+          // The real host lists by name; the multi-db scene is a connection with no database.
+          return create(ListDatabasesResponseSchema, {
+            databases:
+              req.id === "db-default"
+                ? ["analytics", "dev_playground", "postgres", "reporting", "staging"]
+                : ["orders", "orders_test", "postgres", "reporting"],
+          });
+        },
         providePassword: (req) => {
           record.provides.push({ id: req.id, passwordLength: req.password.byteLength });
           return create(ProvidePasswordResponseSchema, {});
@@ -387,7 +397,16 @@ export function DatabasePreview() {
           );
           // The host lists what the connection's schema filter allows, unless the caller asks for everything.
           const allowed = (name: string) => req.ignoreFilter || globs.length === 0 || globs.some((g) => g.test(name));
-          const names = req.id === "db-shop" ? ["shop", "shop_archive", "analytics"] : ["public", "audit", "payroll", "tmp_a", "tmp_b"];
+          const perDatabase: Record<string, string[]> = {
+            analytics: ["public", "events"],
+            postgres: ["public"],
+            reporting: ["public", "marts"],
+            staging: ["public", "audit"],
+          };
+          const names =
+            req.id === "db-shop"
+              ? ["shop", "shop_archive", "analytics"]
+              : ((scene === "multi-db" ? perDatabase[req.database] : undefined) ?? ["public", "audit", "payroll", "tmp_a", "tmp_b"]);
           const schemas = names.filter(allowed).map((n) => ({ name: ident(n), accessible: n !== "payroll" }));
           return create(ListSchemasResponseSchema, {
             databaseName: req.id === "db-default" ? "dev_playground" : "",

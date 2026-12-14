@@ -38,11 +38,8 @@ func (s *Service) catalogFor(ctx context.Context, id, workspaceID, database stri
 	if s.catalog.afterGet != nil {
 		s.catalog.afterGet()
 	}
-	db, err := catalogDatabase(&conn, database)
-	if err != nil {
-		return nil, err
-	}
-	lease, err := s.Acquire(ctx, id, workspaceID)
+	db := catalogDatabase(&conn, database)
+	lease, err := s.acquireFor(ctx, &conn, workspaceID, database)
 	if err != nil {
 		return nil, err
 	}
@@ -54,17 +51,19 @@ func (s *Service) catalogFor(ctx context.Context, id, workspaceID, database stri
 	return &catalogCtx{conn: conn, workspaceID: workspaceID, db: db, rev: conn.UpdatedAt.UnixNano(), lease: lease, cat: cat, epoch: epoch}, nil
 }
 
-// catalogDatabase resolves the database of a request. A PostgreSQL pool is
-// bound to one database, so another one needs its own connection; in MySQL the
+// catalogDatabase names the database of a request for the cache key. A
+// PostgreSQL pool is bound to one database: the connection's own, or, for one
+// saved with no database, another the server lists, which gets a pool of its own
+// (resolveDatabase checks the name before any pool opens). In MySQL the
 // "database" level is the schema level and the argument means nothing.
-func catalogDatabase(c *Connection, database string) (string, error) {
+func catalogDatabase(c *Connection, database string) string {
 	if c.Engine == EngineMySQL {
-		return "", nil
+		return ""
 	}
-	if database != "" && database != c.Database {
-		return "", errcode.New(errcode.InvalidArgument, "a connection reads the catalog of its own database; open a connection to that database")
+	if database == "" {
+		return c.Database
 	}
-	return c.Database, nil
+	return database
 }
 
 func (cc *catalogCtx) key(schema string) catalogKey {
@@ -260,10 +259,7 @@ func (s *Service) RefreshSchema(ctx context.Context, id, workspaceID, database, 
 	if err != nil {
 		return err
 	}
-	db, err := catalogDatabase(&conn, database)
-	if err != nil {
-		return err
-	}
+	db := catalogDatabase(&conn, database)
 	if schema != "" {
 		if err = checkNames(schema); err != nil {
 			return err

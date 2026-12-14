@@ -11,6 +11,8 @@ export interface TableTab {
   readonly id: string;
   readonly connectionId: string;
   readonly workspaceId: string;
+  /** The database of the connection the table lives in: "" is the connection's own. */
+  readonly database: string;
   /** The exact catalog names, which the host looks the table up by. */
   readonly schema: string;
   readonly table: string;
@@ -30,7 +32,8 @@ export interface TabsState {
 
 export const noTabs: TabsState = { tabs: [], activeId: null };
 
-export const tabId = (t: Pick<TableTab, "connectionId" | "schema" | "table">): string => `${t.connectionId}\u0000${t.schema}\u0000${t.table}`;
+export const tabId = (t: Pick<TableTab, "connectionId" | "database" | "schema" | "table">): string =>
+  `${t.connectionId}\u0000${t.database}\u0000${t.schema}\u0000${t.table}`;
 
 /** Opens a table tab and makes it the active one. At the limit the oldest tab that is not active is closed to make room. */
 export function openTab(state: TabsState, tab: Omit<TableTab, "id">, nonce: number): TabsState {

@@ -126,21 +126,26 @@ func (s *Service) driverFor(e Engine) (Driver, error) {
 	return d, nil
 }
 
-// openPool loads a stored connection and opens its pool: it resolves the
+// openPool loads a stored connection and opens its pool (for key.db, when set, instead of the connection's own database): it resolves the
 // secrets, forwards the tunnel, builds the TLS configuration and connects once.
 // It runs in the pool manager's open task and holds no transaction while it
 // calls the SSH service, the secret store or the network.
-func (s *Service) openPool(ctx context.Context, id, workspaceID string, onTunnelFail func()) (Handle, *Spec, func(), error) {
+func (s *Service) openPool(ctx context.Context, key poolKey, workspaceID string, onTunnelFail func()) (Handle, *Spec, func(), error) {
 	if _, err := s.requireUnlocked(); err != nil {
 		return nil, nil, nil, err
 	}
-	r, err := loadVisible(ctx, s.db, id, workspaceID)
+	r, err := loadVisible(ctx, s.db, key.conn, workspaceID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	c, b, err := s.open(&r)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if key.db != "" {
+		// An extra pool is the stored connection with another database: the
+		// endpoint, tunnel, TLS and secrets are resolved the same way.
+		c.Database = key.db
 	}
 	password, keyPassword, err := s.storedSecrets(ctx, &c, &b)
 	if err != nil {

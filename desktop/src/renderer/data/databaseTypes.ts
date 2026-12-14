@@ -124,6 +124,11 @@ export interface DbSchemaListVM {
   readonly databaseName: string;
 }
 
+/** The databases a connection saved with none can open, sorted by name. */
+export interface DbDatabaseListVM {
+  readonly databases: readonly string[];
+}
+
 export interface DbObjectListVM {
   readonly objects: readonly DbObjectVM[];
   readonly warnings: readonly DbWarningVM[];

@@ -73,8 +73,8 @@ export function useTableData(tab: TableTab, description: TableDescriptionVM | un
   const apiRef = useRef<DbQueryActions>(api);
   apiRef.current = api;
 
-  const { workspaceId, connectionId, schema, table } = tab;
-  const ref = useMemo(() => ({ workspaceId, connectionId, schema, table }), [workspaceId, connectionId, schema, table]);
+  const { workspaceId, connectionId, database, schema, table } = tab;
+  const ref = useMemo(() => ({ workspaceId, connectionId, database, schema, table }), [workspaceId, connectionId, database, schema, table]);
 
   const browse = useCallback(
     async (run: Run) => {
@@ -128,7 +128,7 @@ export function useTableData(tab: TableTab, description: TableDescriptionVM | un
   useEffect(() => {
     let alive = true;
     setPhase("opening");
-    apiRef.current.openSession(ref.connectionId, ref.workspaceId).then(
+    apiRef.current.openSession(ref.connectionId, ref.workspaceId, ref.database).then(
       (id) => {
         if (!alive) {
           void apiRef.current.closeSession({ sessionId: id, workspaceId: ref.workspaceId }).catch(() => undefined);

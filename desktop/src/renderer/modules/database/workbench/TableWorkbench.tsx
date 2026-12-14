@@ -36,7 +36,7 @@ const PARTS: readonly { readonly id: PartId; readonly label: string }[] = [
 
 export function TableWorkbench({ tab, conn }: { readonly tab: TableTab; readonly conn: DbConnectionVM | undefined }) {
   const [part, setPart] = useState<PartId>("data");
-  const target = { connectionId: tab.connectionId, workspaceId: tab.workspaceId, schema: tab.schema, table: tab.table };
+  const target = { connectionId: tab.connectionId, workspaceId: tab.workspaceId, database: tab.database, schema: tab.schema, table: tab.table };
   const description = useTableDescription(target);
   const data = useTableData(tab, description.data);
   const badge = conn ? envBadge(conn.envLabel) : null;
@@ -45,6 +45,7 @@ export function TableWorkbench({ tab, conn }: { readonly tab: TableTab; readonly
     databaseViewStore.getState().openTable({
       connectionId: tab.connectionId,
       workspaceId: tab.workspaceId,
+      database: tab.database,
       schema,
       table,
       schemaDisplay: display.slice(0, display.indexOf(".")),

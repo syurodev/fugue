@@ -81,7 +81,7 @@ func (s *Service) BrowseTable(ctx context.Context, in *BrowseInput) (BrowseOutpu
 	if err != nil {
 		return BrowseOutput{}, err
 	}
-	d, err := s.DescribeTable(ctx, sess.connID, in.WorkspaceID, "", in.Schema, in.Table)
+	d, err := s.DescribeTable(ctx, sess.connID, in.WorkspaceID, sess.database, in.Schema, in.Table)
 	if err != nil {
 		return BrowseOutput{}, err
 	}
@@ -132,7 +132,7 @@ func (s *Service) CountRows(ctx context.Context, in *CountInput) (CountOutput, e
 	if err != nil {
 		return CountOutput{}, err
 	}
-	d, err := s.DescribeTable(ctx, sess.connID, in.WorkspaceID, "", in.Schema, in.Table)
+	d, err := s.DescribeTable(ctx, sess.connID, in.WorkspaceID, sess.database, in.Schema, in.Table)
 	if err != nil {
 		return CountOutput{}, err
 	}
@@ -148,7 +148,7 @@ func (s *Service) CountRows(ctx context.Context, in *CountInput) (CountOutput, e
 		return CountOutput{}, err
 	}
 	defer s.sessions.releaseCount(sess.connID)
-	lease, err := s.Acquire(ctx, sess.connID, in.WorkspaceID)
+	lease, err := s.acquireFor(ctx, c, in.WorkspaceID, sess.database)
 	if err != nil {
 		return CountOutput{}, err
 	}
@@ -242,7 +242,7 @@ func (s *Service) browseFilter(ctx context.Context, sess *session, engine Engine
 // fkFilter builds "key = value AND ..." from the foreign key's own metadata. The
 // key must be an outgoing key of the source table that points at d.
 func (s *Service) fkFilter(ctx context.Context, sess *session, engine Engine, noBackslash bool, d *TableDescription, fk *FKJump) (string, error) {
-	src, err := s.DescribeTable(ctx, sess.connID, sess.workspaceID, "", fk.SourceSchema, fk.SourceTable)
+	src, err := s.DescribeTable(ctx, sess.connID, sess.workspaceID, sess.database, fk.SourceSchema, fk.SourceTable)
 	if err != nil {
 		return "", err
 	}

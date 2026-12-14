@@ -2,12 +2,14 @@
 // loads one level at a time: a node is read only once it is open. This file turns what was read into the rows the sidebar
 // draws, so lazy loading, partial-permission warnings and truncated lists are testable without a screen.
 //
-// PostgreSQL reads the catalog of the connection's own database only, so its connection has one database child. A connection saved
-// without a database still has that child: it stands for the database the server opened, and reads it with database "" (FUG-315). MySQL
-// has no schema level of its own: its schemas are its databases, so the connection holds them directly.
+// A PostgreSQL connection saved with a database has one database child, its own. One saved without a database lists every database the
+// server offers, sorted by name (FUG-316), and each opens its own pool when first expanded; when that list fails or is empty the
+// connection falls back to one child that stands for the database the server opened, read with database "" (FUG-315). MySQL has no
+// schema level of its own: its schemas are its databases, so the connection holds them directly.
 
 import type {
   DbConnectionVM,
+  DbDatabaseListVM,
   DbFailure,
   DbIdentVM,
   DbObjectKindVM,
@@ -26,7 +28,7 @@ export type LoadState<T> =
   | { readonly status: "error"; readonly failure: DbFailure }
   | { readonly status: "ready"; readonly data: T };
 
-export type CatalogData = DbSchemaListVM | DbObjectListVM;
+export type CatalogData = DbSchemaListVM | DbObjectListVM | DbDatabaseListVM;
 
 export interface DbGroup {
   readonly scope: DbScopeVM;
@@ -36,6 +38,7 @@ export interface DbGroup {
 
 /** One host read a node needs once it is open. */
 export type CatalogRequest =
+  | { readonly key: string; readonly kind: "databases"; readonly conn: DbConnectionVM }
   | { readonly key: string; readonly kind: "schemas"; readonly conn: DbConnectionVM; readonly database: string }
   | { readonly key: string; readonly kind: "objects"; readonly conn: DbConnectionVM; readonly database: string; readonly schema: string };
 
@@ -107,6 +110,8 @@ export type DbTreeRow =
       readonly depth: number;
       readonly object: DbObjectVM;
       readonly conn: DbConnectionVM;
+      /** The database node it is under, for what acts on it: "" is the connection's own. */
+      readonly database: string;
       /** Where the object lives, for what acts on it (the workbench, the table export). */
       readonly schema: DbIdentVM;
       readonly warnings: readonly DbWarningVM[];
@@ -149,9 +154,33 @@ export function groupConnections(connections: readonly DbConnectionVM[], workspa
 
 export const DEFAULT_DATABASE_LABEL = "Default database";
 
-/** The database nodes a connection has, by its engine's tree shape: its own database where the engine reads one catalog (the empty name when none is set), none where schemas are listed directly. */
-const databasesOf = (c: DbConnectionVM, engines: DbEngineRegistry): readonly string[] =>
-  engines.byWire(c.engine).treeShape === "database-schema" ? [c.database] : [];
+const shapeOf = (c: DbConnectionVM, engines: DbEngineRegistry) => engines.byWire(c.engine).treeShape;
+
+/** Whether the connection lists the server's databases: its engine reads one catalog per database and none is pinned. */
+const listsDatabases = (c: DbConnectionVM, engines: DbEngineRegistry): boolean => c.database === "" && shapeOf(c, engines) === "database-schema";
+
+export const databasesKey = (id: string) => `D:${id}`;
+
+/** The listed names, sorted; null while the list loads, and an empty one when it failed or shows nothing (the fallback). */
+function listedDatabases(c: DbConnectionVM, loads: ReadonlyMap<string, LoadState<CatalogData>>): readonly string[] | null {
+  const state = loads.get(databasesKey(c.id));
+  if (!state || state.status === "loading") return null;
+  if (state.status === "error" || !("databases" in state.data)) return [];
+  return [...state.data.databases].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The database nodes a connection has, by its engine's tree shape: its own database where the engine reads one catalog, every listed
+ * database for one saved with none (the single default node when the list is not there), none where schemas are listed directly.
+ * Null while the list is still loading.
+ */
+function databasesOf(c: DbConnectionVM, engines: DbEngineRegistry, loads: ReadonlyMap<string, LoadState<CatalogData>>): readonly string[] | null {
+  if (shapeOf(c, engines) !== "database-schema") return [];
+  if (!listsDatabases(c, engines)) return [c.database];
+  const listed = listedDatabases(c, loads);
+  if (listed === null) return null;
+  return listed.length > 0 ? listed : [""];
+}
 
 const reportedName = (c: DbConnectionVM, loads: ReadonlyMap<string, LoadState<CatalogData>>): string => {
   const state = loads.get(schemaListKey(c.id, ""));
@@ -183,7 +212,6 @@ export function rememberDefaultNames(
   }
   return next;
 }
-const shapeOf = (c: DbConnectionVM, engines: DbEngineRegistry) => engines.byWire(c.engine).treeShape;
 
 /** The reads the open nodes need now, so the sidebar can start them. A node that is closed reads nothing. */
 export function requestsFor(
@@ -198,7 +226,27 @@ export function requestsFor(
     for (const c of g.connections) {
       if (!expanded.has(connKey(c.id))) continue;
       if (shapeOf(c, engines) === "schemas") out.push({ key: schemaListKey(c.id, ""), kind: "schemas", conn: c, database: "" });
-      for (const db of databasesOf(c, engines)) {
+      else if (listsDatabases(c, engines)) out.push({ key: databasesKey(c.id), kind: "databases", conn: c });
+      else if (shapeOf(c, engines) === "database-schema" && expanded.has(databaseKey(c.id, c.database))) {
+        out.push({ key: schemaListKey(c.id, c.database), kind: "schemas", conn: c, database: c.database });
+      }
+    }
+  }
+  return out;
+}
+
+/** The schema reads of the open database nodes of connections that list their databases, once the list has arrived (or failed). */
+export function databaseRequests(
+  groups: readonly DbGroup[],
+  expanded: ReadonlySet<string>,
+  loads: ReadonlyMap<string, LoadState<CatalogData>>,
+  engines: DbEngineRegistry = ENGINES,
+): CatalogRequest[] {
+  const out: CatalogRequest[] = [];
+  for (const g of groups) {
+    for (const c of g.connections) {
+      if (!expanded.has(connKey(c.id)) || !listsDatabases(c, engines)) continue;
+      for (const db of databasesOf(c, engines, loads) ?? []) {
         if (expanded.has(databaseKey(c.id, db))) out.push({ key: schemaListKey(c.id, db), kind: "schemas", conn: c, database: db });
       }
     }
@@ -219,7 +267,7 @@ export function objectRequests(
   const out: CatalogRequest[] = [];
   for (const g of groups) {
     for (const c of g.connections) {
-      const lists = shapeOf(c, engines) === "schemas" ? [""] : databasesOf(c, engines);
+      const lists = shapeOf(c, engines) === "schemas" ? [""] : (databasesOf(c, engines, loads) ?? []);
       for (const db of lists) {
         const state = loads.get(schemaListKey(c.id, db));
         if (state?.status !== "ready" || !("schemas" in state.data)) continue;
@@ -270,7 +318,16 @@ function objectRows(c: DbConnectionVM, db: string, schema: DbSchemaVM, depth: nu
     if (!open) continue;
     for (const o of inKind) {
       const own = warnings.filter((w) => w.object === o.name.display && w.schema === schema.name.display && w.code !== "truncated");
-      rows.push({ kind: "object", key: `o:${sKey}:${kind}:${o.name.name}`, depth: depth + 1, conn: c, schema: schema.name, object: o, warnings: own });
+      rows.push({
+        kind: "object",
+        key: `o:${sKey}:${kind}:${o.name.name}`,
+        depth: depth + 1,
+        conn: c,
+        database: db,
+        schema: schema.name,
+        object: o,
+        warnings: own,
+      });
     }
   }
   if (objects.length === 0) rows.push({ kind: "status", key: `${listKey}:empty`, depth, status: "empty", text: "No objects" });
@@ -316,7 +373,11 @@ export function buildRows(input: TreeInput): DbTreeRow[] {
         rows.push(...schemaRows(c, "", 1, input));
         continue;
       }
-      const dbs = databasesOf(c, engines);
+      const dbs = databasesOf(c, engines, input.loads);
+      if (dbs === null) {
+        rows.push({ kind: "status", key: `${databasesKey(c.id)}:loading`, depth: 1, status: "loading", text: "Loading…" });
+        continue;
+      }
       for (const db of dbs) {
         const dKey = databaseKey(c.id, db);
         const dOpen = input.expanded.has(dKey);

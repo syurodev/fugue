@@ -11,9 +11,10 @@ import { classifyDbError, DbFailure, type DbWarningVM } from "./databaseTypes";
 
 const warningsFrom = (list: readonly DbCatalogWarning[]): DbWarningVM[] => list.map((w) => ({ code: w.code, schema: w.schema, object: w.object }));
 
-/** The scope of one table of one connection: the host reads the catalog of the connection's own database. */
+/** The scope of one table of one connection. `database` names another database of a connection saved with none; absent, the host reads the connection's own. */
 export interface TableRef {
   readonly connectionId: string;
+  readonly database?: string;
   readonly workspaceId: string;
   readonly schema: string;
   readonly table: string;
@@ -27,8 +28,8 @@ export interface SessionRef {
 export interface DbQueryActions {
   describeTable(ref: TableRef): Promise<TableDescriptionVM>;
   tableDdl(ref: TableRef): Promise<TableDdlVM>;
-  /** Opens the session of a table tab: one dedicated connection that the tab owns until it closes it. */
-  openSession(connectionId: string, workspaceId: string): Promise<string>;
+  /** Opens the session of a table tab: one dedicated connection that the tab owns until it closes it. `database` binds it to another database of the connection. */
+  openSession(connectionId: string, workspaceId: string, database?: string): Promise<string>;
   closeSession(ref: SessionRef): Promise<void>;
   /** Reads a table's first page, with a filter and a sort. The cursor it opens is the session's one: a new browse replaces it. */
   browse(request: BrowseRequest, signal?: AbortSignal): Promise<BrowseVM>;
@@ -55,17 +56,29 @@ export function createDatabaseQueryActions(client: Client<typeof DatabaseService
   return {
     describeTable: (ref) =>
       plain(async () => {
-        const res = await client.describeTable({ id: ref.connectionId, workspaceId: ref.workspaceId, database: "", schema: ref.schema, table: ref.table });
+        const res = await client.describeTable({
+          id: ref.connectionId,
+          workspaceId: ref.workspaceId,
+          database: ref.database ?? "",
+          schema: ref.schema,
+          table: ref.table,
+        });
         return tableFromProto(res, warningsFrom(res.warnings));
       }),
     tableDdl: (ref) =>
       plain(async () => {
-        const res = await client.tableDdl({ id: ref.connectionId, workspaceId: ref.workspaceId, database: "", schema: ref.schema, table: ref.table });
+        const res = await client.tableDdl({
+          id: ref.connectionId,
+          workspaceId: ref.workspaceId,
+          database: ref.database ?? "",
+          schema: ref.schema,
+          table: ref.table,
+        });
         return ddlFromProto(res, warningsFrom(res.warnings));
       }),
-    openSession: (connectionId, workspaceId) =>
+    openSession: (connectionId, workspaceId, database = "") =>
       plain(async () => {
-        const res = await client.openSession({ connectionId, workspaceId });
+        const res = await client.openSession({ connectionId, workspaceId, database });
         if (res.sessionId === "") throw new DbFailure("failed");
         return res.sessionId;
       }),

@@ -112,6 +112,8 @@ type Service struct {
 	// grants are the save-dialog export grants not yet spent.
 	grants  *exportGrants
 	catalog *catalogCache
+	// dbNames is the brief cache of each connection's database list (FUG-316).
+	dbNames *dbNameCache
 	// sessions are the open query sessions (DB-11).
 	sessions *sessionManager
 	// retain is the service-wide budget of cut cells kept for FetchCell.
@@ -172,6 +174,7 @@ func New(opts *Options) (*Service, error) {
 	s.grants = newExportGrants()
 	s.pools = newPools(s)
 	s.catalog = newCatalogCache()
+	s.dbNames = newDBNameCache()
 	s.startHistoryRetention()
 	s.unregisterGuard = opts.Vault.RegisterLockGuard(func(snap vault.Snapshot) {
 		if snap.State != vault.StateUnlocked {
@@ -182,6 +185,7 @@ func New(opts *Options) (*Service, error) {
 			// The guard only signals: it must not block or do I/O.
 			s.pools.lock()
 			s.catalog.clear()
+			s.dbNames.clear()
 			return
 		}
 		s.pruneOnUnlock()

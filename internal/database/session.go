@@ -139,8 +139,10 @@ func (m *sessionManager) spawn(s *Service, name string, fn func(context.Context)
 // session is one tab's dedicated connection.
 type session struct {
 	id, connID, workspaceID string
-	lease                   *Lease
-	conn                    Conn
+	// database is the database a workbench session reads; empty for the connection's own.
+	database string
+	lease    *Lease
+	conn     Conn
 	// done is closed when the session is closed.
 	done chan struct{}
 
@@ -231,6 +233,14 @@ func (sess *session) endCount() {
 // OpenSession opens a session on a connection: one dedicated database connection
 // of its own (DB-11).
 func (s *Service) OpenSession(ctx context.Context, connID, workspaceID string) (SessionInfo, error) {
+	return s.OpenDatabaseSession(ctx, connID, workspaceID, "")
+}
+
+// OpenDatabaseSession opens a session on one database of a PostgreSQL
+// connection saved with no database: the table workbench reads that database
+// through it (FUG-316). An empty database is the connection's own, as for
+// OpenSession.
+func (s *Service) OpenDatabaseSession(ctx context.Context, connID, workspaceID, database string) (SessionInfo, error) {
 	if _, err := s.requireUnlocked(); err != nil {
 		return SessionInfo{}, err
 	}
@@ -240,7 +250,7 @@ func (s *Service) OpenSession(ctx context.Context, connID, workspaceID string) (
 	if err := s.sessions.reserve(connID); err != nil {
 		return SessionInfo{}, err
 	}
-	sess, err := s.newSession(ctx, connID, workspaceID)
+	sess, err := s.newSession(ctx, connID, workspaceID, database)
 	if err != nil {
 		s.sessions.unreserve(connID)
 		return SessionInfo{}, err
@@ -261,25 +271,29 @@ func (s *Service) OpenSession(ctx context.Context, connID, workspaceID string) (
 	return SessionInfo{ID: sess.id, ConnectionID: connID}, nil
 }
 
-func (s *Service) newSession(ctx context.Context, connID, workspaceID string) (*session, error) {
+func (s *Service) newSession(ctx context.Context, connID, workspaceID, database string) (*session, error) {
 	id, err := s.ids.NewID()
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "create a session id", err)
 	}
 	// The lease keeps the pool open for as long as the session lives (DB-10).
-	lease, err := s.Acquire(ctx, connID, workspaceID)
+	conn, err := s.Get(ctx, connID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	lease, err := s.acquireFor(ctx, &conn, workspaceID, database)
 	if err != nil {
 		return nil, err
 	}
 	octx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
-	conn, err := lease.Handle().OpenConn(octx)
+	dbConn, err := lease.Handle().OpenConn(octx)
 	if err != nil {
 		lease.Release()
 		return nil, errcode.Wrap(errcode.CodeOf(err), "open a session connection", err)
 	}
 	return &session{
-		id: id, connID: connID, workspaceID: workspaceID, lease: lease, conn: conn,
+		id: id, connID: connID, database: database, workspaceID: workspaceID, lease: lease, conn: dbConn,
 		done: make(chan struct{}), lastUse: s.clk.Now(), cells: cellStore{budget: s.retain},
 	}, nil
 }

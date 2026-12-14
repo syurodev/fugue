@@ -65,6 +65,7 @@ export function DatabaseSidebar() {
       databaseViewStore.getState().openTable({
         connectionId: row.conn.id,
         workspaceId,
+        database: row.database,
         schema: row.schema.name,
         table: row.object.name.name,
         schemaDisplay: row.schema.display,
