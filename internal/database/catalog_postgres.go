@@ -60,6 +60,8 @@ const (
 		FROM pg_constraint con WHERE con.conrelid = $1::bigint::oid AND con.contype IN ('c', 'x')
 		ORDER BY con.conname, con.oid LIMIT $2`
 
+	pgCurrentDatabaseSQL = `SELECT current_database()::text`
+
 	pgViewDefSQL = `SELECT left(pg_get_viewdef($1::bigint::oid, true), $2::int)`
 
 	pgColumnRefsSQL = `SELECT c.relname::text, c.relkind::text, a.attname::text, left(format_type(a.atttypid, a.atttypmod), $3::int)
@@ -131,6 +133,15 @@ func (h *pgHandle) ReadSchemas(ctx context.Context) (*SchemaList, error) {
 	}
 	if denied {
 		out.Warnings = append(out.Warnings, Warning{Code: WarnPermissionDenied})
+	}
+	// The name is a label for a connection saved with no database, so a named
+	// one costs no round trip. A failed read leaves it empty and the schemas
+	// still list.
+	if h.spec.Database != "" {
+		return out, nil
+	}
+	if _, nameErr := h.pgRows(ctx, pgCurrentDatabaseSQL, nil, func(r pgx.Rows) error { return r.Scan(&out.Database) }); nameErr != nil {
+		out.Database = ""
 	}
 	return out, nil
 }

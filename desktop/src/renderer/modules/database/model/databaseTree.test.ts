@@ -12,6 +12,7 @@ import {
   type LoadState,
   objectListKey,
   objectRequests,
+  rememberDefaultNames,
   requestsFor,
   schemaKey,
   schemaListKey,
@@ -48,9 +49,10 @@ const my = conn({ id: "my", name: "Shop", engine: "mysql", port: 3306, database:
 const groups: DbGroup[] = [{ scope: "global", label: "Global", connections: [pg, my] }];
 
 const ident = (name: string, display = name) => ({ name, display });
-const schemas = (names: string[], warnings: DbSchemaListVM["warnings"] = []): DbSchemaListVM => ({
+const schemas = (names: string[], warnings: DbSchemaListVM["warnings"] = [], databaseName = ""): DbSchemaListVM => ({
   schemas: names.map((n) => ({ name: ident(n), comment: "", accessible: !n.startsWith("locked") })),
   warnings,
+  databaseName,
 });
 const objects = (items: [string, DbObjectKindVM][], warnings: DbObjectListVM["warnings"] = []): DbObjectListVM => ({
   objects: items.map(([n, kind]) => ({ name: ident(n), kind })),
@@ -132,10 +134,46 @@ describe("lazy tree loading (FUG-291)", () => {
     expect(kinds(rows([connKey("my")], loads)).slice(-3)).toEqual(["0:connection", "1:schema", "1:schema"]);
   });
 
-  it("asks for a database when a PostgreSQL connection names none", () => {
+  it('shows one database row for a PostgreSQL connection with no database and reads it with database "" (FUG-315)', () => {
     const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
-    const r = buildRows({ groups: bare, expanded: new Set([connKey("pg")]), loads: new Map(), withheld: false });
-    expect(r.at(-1)).toMatchObject({ kind: "status", status: "note" });
+    const dKey = databaseKey("pg", "");
+    const closed = buildRows({ groups: bare, expanded: new Set([connKey("pg")]), loads: new Map(), withheld: false });
+    expect(closed.at(-1)).toMatchObject({ kind: "database", database: "", label: "Default database", expanded: false });
+    const open = new Set([connKey("pg"), dKey]);
+    expect(requestsFor(bare, open, false).map((r) => ({ kind: r.kind, database: r.database }))).toEqual([{ kind: "schemas", database: "" }]);
+    const loads = new Map([[schemaListKey("pg", ""), ready(schemas(["public"], [], "orders_prod"))]]);
+    const named = buildRows({ groups: bare, expanded: open, loads, withheld: false });
+    expect(named.map((r) => r.kind)).toEqual(["group", "connection", "database", "schema"]);
+    expect(named[2]).toMatchObject({ label: "orders_prod" });
+    const sKey = schemaKey("pg", "", "public");
+    expect(objectRequests(bare, new Set([...open, sKey]), loads).map((r) => r.database)).toEqual([""]);
+  });
+
+  it("keeps the reported name while the node is closed, and drops it when the connection is edited", () => {
+    const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
+    const open = new Map([[schemaListKey("pg", ""), ready(schemas(["public"], [], "orders_prod"))]]);
+    const remembered = rememberDefaultNames(new Map(), bare, open);
+    const labelWith = (names: Map<string, { rev: number; name: string }>) =>
+      buildRows({
+        groups: bare,
+        expanded: new Set([connKey("pg")]),
+        loads: new Map(),
+        withheld: false,
+        defaultNames: new Map([...names].map(([id, v]) => [id, v.name])),
+      })[2];
+    // Collapsed: no load, the remembered name stays.
+    const collapsed = rememberDefaultNames(remembered, bare, new Map());
+    expect(labelWith(collapsed)).toMatchObject({ kind: "database", label: "orders_prod" });
+    // Edited: the connection's update time changed, so the name is dropped.
+    const edited: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "", updatedAtMs: 5 })] }];
+    expect(rememberDefaultNames(collapsed, edited, new Map()).size).toBe(0);
+  });
+
+  it("keeps the default label when the server did not report a name", () => {
+    const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
+    const loads = new Map([[schemaListKey("pg", ""), ready(schemas(["public"]))]]);
+    const r = buildRows({ groups: bare, expanded: new Set([connKey("pg"), databaseKey("pg", "")]), loads, withheld: false });
+    expect(r[2]).toMatchObject({ kind: "database", label: "Default database" });
   });
 });
 

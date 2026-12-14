@@ -178,7 +178,22 @@ export function DatabasePreview() {
   const scene = new URLSearchParams(window.location.search).get("scene") ?? "list";
 
   const { hostData, manager } = useMemo(() => {
-    let connections = scene === "empty" ? [] : seed();
+    let connections =
+      scene === "empty"
+        ? []
+        : scene === "default-db"
+          ? [
+              conn({
+                id: "db-default",
+                name: "Local PostgreSQL",
+                host: "127.0.0.1",
+                database: "",
+                user: "dev",
+                envLabel: "dev",
+                color: connectionColorHex("Green"),
+              }),
+            ]
+          : seed();
     let sequence = 100;
     const record: DatabasePreviewRecord = {
       saves: [],
@@ -375,6 +390,7 @@ export function DatabasePreview() {
           const names = req.id === "db-shop" ? ["shop", "shop_archive", "analytics"] : ["public", "audit", "payroll", "tmp_a", "tmp_b"];
           const schemas = names.filter(allowed).map((n) => ({ name: ident(n), accessible: n !== "payroll" }));
           return create(ListSchemasResponseSchema, {
+            databaseName: req.id === "db-default" ? "dev_playground" : "",
             schemas,
             warnings: schemas.some((x) => x.name.name === "payroll") ? [{ code: "permission_denied", schema: "payroll", object: "" }] : [],
           });

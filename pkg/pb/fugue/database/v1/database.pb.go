@@ -2601,9 +2601,12 @@ func (x *ListSchemasRequest) GetIgnoreFilter() bool {
 }
 
 type ListSchemasResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Schemas       []*DbSchema            `protobuf:"bytes,1,rep,name=schemas,proto3" json:"schemas,omitempty"`
-	Warnings      []*DbCatalogWarning    `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Schemas  []*DbSchema            `protobuf:"bytes,1,rep,name=schemas,proto3" json:"schemas,omitempty"`
+	Warnings []*DbCatalogWarning    `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	// database_name is the database the server opened for this connection
+	// (PostgreSQL current_database()); empty for MySQL or when the read failed.
+	DatabaseName  string `protobuf:"bytes,3,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2650,6 +2653,13 @@ func (x *ListSchemasResponse) GetWarnings() []*DbCatalogWarning {
 		return x.Warnings
 	}
 	return nil
+}
+
+func (x *ListSchemasResponse) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
 }
 
 type ListObjectsRequest struct {
@@ -3701,10 +3711,11 @@ const file_fugue_database_v1_database_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +
 	"\bdatabase\x18\x03 \x01(\tR\bdatabase\x12#\n" +
-	"\rignore_filter\x18\x04 \x01(\bR\fignoreFilter\"\x8d\x01\n" +
+	"\rignore_filter\x18\x04 \x01(\bR\fignoreFilter\"\xb2\x01\n" +
 	"\x13ListSchemasResponse\x125\n" +
 	"\aschemas\x18\x01 \x03(\v2\x1b.fugue.database.v1.DbSchemaR\aschemas\x12?\n" +
-	"\bwarnings\x18\x02 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\"{\n" +
+	"\bwarnings\x18\x02 \x03(\v2#.fugue.database.v1.DbCatalogWarningR\bwarnings\x12#\n" +
+	"\rdatabase_name\x18\x03 \x01(\tR\fdatabaseName\"{\n" +
 	"\x12ListObjectsRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1a\n" +

@@ -25,7 +25,7 @@ func warningsSize(ws []Warning) int {
 }
 
 func schemaListSize(l *SchemaList) int {
-	n := warningsSize(l.Warnings)
+	n := warningsSize(l.Warnings) + len(l.Database)
 	for i := range l.Schemas {
 		n += identSize(&l.Schemas[i].Name) + len(l.Schemas[i].Comment) + itemOverhead
 	}

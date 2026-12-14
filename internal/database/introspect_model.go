@@ -82,6 +82,10 @@ type SchemaInfo struct {
 type SchemaList struct {
 	Schemas  []SchemaInfo
 	Warnings []Warning
+	// Database is the name of the database the pool is connected to, so a
+	// connection saved without one can label it. Empty when the driver has no
+	// such level or the read failed.
+	Database string
 }
 
 // ObjectKind is the kind of an object in a schema.

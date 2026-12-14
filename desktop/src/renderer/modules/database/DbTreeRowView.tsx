@@ -297,11 +297,11 @@ export function DbTreeRowView({ row, focused, actions }: { readonly row: DbTreeR
     }
     case "database":
       return (
-        <NodeMenu name={row.database} onRefresh={() => actions.refresh(row.conn, row.database, "")}>
+        <NodeMenu name={row.label} onRefresh={() => actions.refresh(row.conn, row.database, "")}>
           <Item row={row} focused={focused} actions={actions} expanded={row.expanded} onActivate={() => actions.toggle(row)}>
             <Chevron open={row.expanded} />
             <DatabaseIcon className={ICON} strokeWidth={1.5} aria-hidden />
-            <ServerText text={row.database} className="flex-1 truncate" />
+            <ServerText text={row.label} className="flex-1 truncate" />
           </Item>
         </NodeMenu>
       );

@@ -38,6 +38,15 @@ func introspectionCalls(t *testing.T, c databasev1connect.DatabaseServiceClient,
 	check("CompletionSnapshot", err)
 }
 
+// ListSchemas carries the name of the database the server opened.
+func TestProtoSchemaListMapsTheDatabaseName(t *testing.T) {
+	t.Parallel()
+	got := protoSchemaList(&app.DBSchemaList{Database: "orders_prod"})
+	if got.GetDatabaseName() != "orders_prod" {
+		t.Fatalf("response = %v", got)
+	}
+}
+
 // Every introspection RPC refuses a caller that is not the app, whatever its
 // request holds: the principal is checked before the request is read.
 func TestDatabaseIntrospectionDeniesNonAppPrincipals(t *testing.T) {
