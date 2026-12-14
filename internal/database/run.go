@@ -157,6 +157,10 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 		return RunOutput{}, warnErr
 	}
 	s.closeCursor(ctx, p.sess)
+	if guardErr := s.guardBrowse(runCtx, p, true); guardErr != nil {
+		cancel()
+		return RunOutput{}, guardErr
+	}
 	p.sess.cells.clear()
 	queryID, err := s.ids.NewID()
 	if err != nil {
@@ -172,8 +176,8 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 			break
 		}
 	}
-	if !rr.kept {
-		cancel()
+	if guardErr := s.endRun(ctx, p, rr, cancel); guardErr != nil {
+		return RunOutput{}, guardErr
 	}
 	return out, nil
 }

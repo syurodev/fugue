@@ -307,3 +307,16 @@ func TestFUG316SaveBetweenCheckAndOpenIsRefused(t *testing.T) {
 		awaitClosed(t, last)
 	})
 }
+
+// FUG-316: nextval and setval are refused as whole words only.
+func TestFUG316SequenceWriteIsMatchedByWord(t *testing.T) {
+	t.Parallel()
+	for filter, want := range map[string]bool{
+		"nextval('s') > 0": true, "NEXTVAL ('s')": true, `"setval"('s', 1)`: true, "pg_catalog.nextval('s')": true,
+		"nextval_count > 1": false, "my_setval = 2": false, "id = 1": false,
+	} {
+		if got := namesSequenceWrite(filter); got != want {
+			t.Errorf("namesSequenceWrite(%q) = %v, want %v", filter, got, want)
+		}
+	}
+}

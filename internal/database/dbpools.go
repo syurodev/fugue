@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/syurodev/fugue/internal/database/classify"
 
@@ -173,9 +174,76 @@ func (s *Service) sessionOwnDB(ctx context.Context, sessionID, workspaceID strin
 // nextval and setval are not on the agent list (its transaction is read-only):
 // they are refused here by name, blunt on purpose (fail closed).
 func refuseOnBrowseOnly(filter string, engine Engine) error {
-	lower := strings.ToLower(filter)
-	if classify.Denied(filter, kindDialect(engine)) != "" || strings.Contains(lower, "nextval") || strings.Contains(lower, "setval") {
+	if classify.Denied(filter, kindDialect(engine)) != "" || namesSequenceWrite(filter) {
 		return errcode.New(errcode.FailedPrecondition, "a filter on another database of the connection may not call functions with side effects")
 	}
 	return nil
+}
+
+func errReadOnlyLost() error {
+	return errcode.New(errcode.FailedPrecondition, "the session on another database lost its read-only state and was closed; open the table again")
+}
+
+func (sess *session) isBroken() bool {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return sess.broken
+}
+
+// requireReadOnly checks that a session bound to another database still runs
+// read-only at the server. A filter can call an existing function that turns
+// default_transaction_read_only off, and the host-side name checks cannot see
+// inside it, so the setting the server reports is the guard: when it is not on,
+// the session is marked unusable and closed. The caller holds the run slot.
+// canQuery says the connection is free for a SHOW on a server that does not
+// report the setting.
+func (s *Service) requireReadOnly(ctx context.Context, sess *session, canQuery bool) error {
+	rep, ok := sess.conn.(interface {
+		ReadOnlyState(ctx context.Context, canQuery bool) (on, known bool)
+	})
+	if !ok {
+		return nil
+	}
+	if on, known := rep.ReadOnlyState(ctx, canQuery); !known || on {
+		return nil
+	}
+	sess.mu.Lock()
+	sess.broken = true
+	sess.mu.Unlock()
+	// Closing waits for the run slot, which the caller still holds: it runs on.
+	s.goTask("database.session-close", func(taskCtx context.Context) error {
+		s.closeSession(context.WithoutCancel(taskCtx), sess)
+		return nil
+	})
+	return errReadOnlyLost()
+}
+
+// namesSequenceWrite reports a whole word nextval or setval in the filter, so a
+// column such as nextval_count is not refused. A quoted identifier is compared
+// without its quotes.
+func namesSequenceWrite(filter string) bool {
+	words := strings.FieldsFunc(strings.ToLower(filter), func(r rune) bool {
+		return r != '_' && r != '$' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return slices.Contains(words, "nextval") || slices.Contains(words, "setval")
+}
+
+// guardBrowse is requireReadOnly for the browse of a session bound to another
+// database; any other run is not checked.
+func (s *Service) guardBrowse(ctx context.Context, p *preparedRun, canQuery bool) error {
+	if !p.in.browse || p.sess.database == "" {
+		return nil
+	}
+	return s.requireReadOnly(ctx, p.sess, canQuery)
+}
+
+// endRun ends a run: with no cursor holding the connection the statement's
+// context is released, and a statement that switched the setting off is seen
+// now, before anything reads the result or runs next.
+func (s *Service) endRun(ctx context.Context, p *preparedRun, rr *runner, cancel context.CancelFunc) error {
+	if rr.kept {
+		return nil
+	}
+	cancel()
+	return s.guardBrowse(ctx, p, false)
 }

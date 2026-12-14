@@ -162,6 +162,9 @@ type session struct {
 	// the view of the connection has not been refreshed since. Only the holder of
 	// the run slot touches it.
 	stale bool
+	// broken: a session on another database lost its read-only state and is
+	// closing; nothing may use it (FUG-316).
+	broken bool
 }
 
 // trusted says a classification of this session's statements may be believed:
@@ -446,6 +449,9 @@ func (s *Service) sessionFor(ctx context.Context, sessionID, workspaceID string)
 	sess, ok := s.sessions.get(sessionID)
 	if !ok || sess.workspaceID != workspaceID {
 		return nil, nil, errcode.New(errcode.DatabaseSessionNotFound, "the session does not exist")
+	}
+	if sess.isBroken() {
+		return nil, nil, errReadOnlyLost()
 	}
 	r, err := loadVisible(ctx, s.db, sess.connID, workspaceID)
 	if errcode.CodeOf(err) == errcode.DatabaseNotFound {

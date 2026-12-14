@@ -60,7 +60,10 @@ func newMultiDB(t *testing.T, srv liveServer) *multiDB {
 	qualified := schemaPublic + "." + fug316Table
 	execIn(t, srv, m.second, "ALTER SCHEMA public OWNER TO "+quotePG(m.user),
 		"CREATE TABLE "+qualified+" (id int PRIMARY KEY, label text)", "INSERT INTO "+qualified+" VALUES (1, 'one'), (2, 'two')",
-		"ALTER TABLE "+qualified+" OWNER TO "+quotePG(m.user))
+		"ALTER TABLE "+qualified+" OWNER TO "+quotePG(m.user),
+		// A function that switches the read-only default off, and one that writes: a filter may call either.
+		"CREATE FUNCTION fug_flip() RETURNS text LANGUAGE sql AS $$ SELECT set_config('default_transaction_read_only', 'off', false) $$",
+		"CREATE FUNCTION fug_write() RETURNS int LANGUAGE sql AS $$ INSERT INTO "+qualified+" VALUES (99, 'x') RETURNING 1 $$")
 	c := srv.conn()
 	c.User, c.Database = m.user, ""
 	m.id = l.f.saveLive(&c).ID
@@ -106,6 +109,42 @@ func (m *multiDB) assertWorkbench() {
 	m.assertBrowseOnly(sess.ID)
 	m.assertFiltersReadOnly(sess.ID)
 	m.assertPoolReadOnly()
+	m.assertFlipIsCaught()
+}
+
+// assertFlipIsCaught checks that a filter calling an existing function that
+// turns the read-only default off cannot be followed by a write: the session is
+// refused afterwards and no row is written.
+func (m *multiDB) assertFlipIsCaught() {
+	m.t.Helper()
+	ctx := m.t.Context()
+	sess, err := m.f.svc.OpenDatabaseSession(ctx, m.id, "", m.second)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() {
+		if closeErr := m.f.svc.CloseSession(context.WithoutCancel(ctx), sess.ID, ""); closeErr != nil {
+			m.t.Error(closeErr)
+		}
+	})
+	in := BrowseInput{SessionID: sess.ID, Schema: schemaPublic, Table: fug316Table, SortColumn: -1}
+	// The flip passes the name checks; it may succeed or be caught at once.
+	flip := in
+	flip.Filter = "fug_flip() <> ''"
+	if _, err = m.f.svc.BrowseTable(ctx, &flip); err != nil {
+		wantCode(m.t, err, errcode.FailedPrecondition)
+	}
+	write := in
+	write.Filter = "fug_write() = 1"
+	_, err = m.f.svc.BrowseTable(ctx, &write)
+	wantCode(m.t, err, errcode.FailedPrecondition)
+	_, err = m.f.svc.BrowseTable(ctx, &in)
+	if err == nil {
+		m.t.Fatal("a session that lost its read-only state served another read")
+	}
+	if rows := queryIn(m.t, m.srv, m.second, "SELECT count(*)::text FROM "+schemaPublic+"."+fug316Table+" WHERE id = 99"); rows != "0" {
+		m.t.Fatalf("the write went through: %s row(s) with id 99", rows)
+	}
 }
 
 // assertFiltersReadOnly checks that a filter with a side effect on another
@@ -247,6 +286,30 @@ func (m *multiDB) assertCatalog() {
 	if err != nil || len(d.Columns) != 2 {
 		m.t.Fatalf("DescribeTable = %+v, %v", d, err)
 	}
+}
+
+// queryIn returns the single value a query gives in one database of the live server.
+func queryIn(t *testing.T, srv liveServer, database, query string) string {
+	t.Helper()
+	ctx := context.WithoutCancel(t.Context())
+	cfg, err := pgx.ParseConfig(fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=disable", srv.host, srv.port, itUser, itPhrase, database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := conn.Close(ctx); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	var v string
+	if err = conn.QueryRow(ctx, query).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // FUG-316: a PostgreSQL connection with no database lists the server's
