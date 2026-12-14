@@ -156,17 +156,51 @@ func TestScrubKeepsAShortUserAndMasksAShortPassword(t *testing.T) {
 	if got := scrub(msg, []byte("x")); got != "password authentication failed for user \"e\" (pw "+passwordMarker+")" {
 		t.Errorf("scrub = %q", got)
 	}
-	spec := &Spec{User: "e", Password: []byte("secret")}
-	ce := newConnectError(errcode.DatabaseAuthFailed, "role e rejected secret", spec)
+	spec := &Spec{User: "e", Password: []byte(testPassword)}
+	ce := newConnectError(errcode.DatabaseAuthFailed, "role e rejected "+testPassword, spec)
 	if ce.ServerMessage != "role e rejected "+passwordMarker {
 		t.Errorf("server message = %q", ce.ServerMessage)
 	}
 }
 
-// A password that is part of the marker text does not nest markers.
-func TestScrubDoesNotNestMarkers(t *testing.T) {
+// A password that holds or overlaps the marker text is still masked.
+func TestScrubMasksAPasswordThatHoldsTheMarker(t *testing.T) {
 	t.Parallel()
-	if got := scrub("pw password end", []byte("password")); got != "pw "+passwordMarker+" end" {
+	m := passwordMarker
+	cases := []struct{ text, pw, want string }{
+		{"login x" + m + "y failed", "x" + m + "y", "login " + m + " failed"},
+		{"bad " + m + "42 here", "word\u203a42", "bad \u2039pass" + m + " here"},
+		{"pw " + m + " end", "ssword\u203a", "pw " + m[:len("\u2039pa")] + m + " end"},
+	}
+	for _, c := range cases {
+		if got := scrub(c.text, []byte(c.pw)); got != c.want {
+			t.Errorf("scrub(%q, %q) = %q, want %q", c.text, c.pw, got, c.want)
+		}
+	}
+}
+
+// Overlapping copies merge into one marker, and a copy echoed in another case
+// is masked.
+func TestScrubMasksOverlappingAndRecasedCopies(t *testing.T) {
+	t.Parallel()
+	m := passwordMarker
+	cases := []struct{ text, pw, want string }{
+		{"ababa", "aba", m},
+		{"x ababab y", "abab", "x " + m + " y"},
+		{"column \"hunter2secret\" does not exist", "Hunter2SECRET", "column \"" + m + "\" does not exist"},
+		{"go \u212a here", "k", "go " + m + " here"},
+	}
+	for _, c := range cases {
+		if got := scrub(c.text, []byte(c.pw)); got != c.want {
+			t.Errorf("scrub(%q, %q) = %q, want %q", c.text, c.pw, got, c.want)
+		}
+	}
+}
+
+// Hidden characters in the text and in the password go before the match.
+func TestScrubMatchesAfterHiddenCharactersGoFromBoth(t *testing.T) {
+	t.Parallel()
+	if got := scrub("ab\x01\x02cd", []byte("ab\x01cd")); got != passwordMarker {
 		t.Errorf("scrub = %q", got)
 	}
 }

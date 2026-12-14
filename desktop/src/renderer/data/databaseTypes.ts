@@ -84,7 +84,7 @@ export interface DbTestResultVM {
   readonly failed: DbStepVM | null;
   /** Untrusted text from the server; render it through ServerText. */
   readonly serverVersion: string;
-  /** Untrusted text from the server, already cleaned of the user and the password by the host. */
+  /** Untrusted text from the server, already cleaned by the host: the password is replaced by a marker. */
   readonly serverMessage: string;
 }
 

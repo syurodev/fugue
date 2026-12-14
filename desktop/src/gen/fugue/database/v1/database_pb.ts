@@ -604,9 +604,9 @@ export type DbTestResult = Message<"fugue.database.v1.DbTestResult"> & {
   serverVersion: string;
 
   /**
-   * server_message is the error text of the server after the user and the
-   * password were removed, control characters dropped and the text cut at
-   * 2 KiB. It is untrusted text.
+   * server_message is the error text of the server with the password
+   * replaced by a marker, control characters dropped and the text cut at
+   * 2 KiB. The user name stays. It is untrusted text.
    *
    * @generated from field: string server_message = 4;
    */

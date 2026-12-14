@@ -76,38 +76,94 @@ func newConnectError(code errcode.Code, server string, spec *Spec) *ConnectError
 // what it hides, so a reader never mistakes the gap for an empty value.
 const passwordMarker = "\u2039password\u203a"
 
-// scrub cleans text a server sent before it leaves the host: it replaces every
-// occurrence of the password with a visible marker, drops control and bidi
-// characters, and cuts the result at 2 KiB. The user name is not a secret and
-// stays in the text. Masking runs before and after the control characters go,
-// so a password split by one cannot survive, and before the cut, so the cut
-// never shows part of it.
+// scrub cleans text a server sent before it leaves the host: it drops control
+// and bidi characters, replaces every occurrence of the password with a visible
+// marker, and cuts the result at 2 KiB. The user name is not a secret and stays
+// in the text. The hidden characters go from the text and from the password
+// first, so a password split by one is still found. Masking runs before the
+// cut, so the cut never shows part of the password.
 func scrub(text string, password []byte) string {
-	text = maskPassword(text, string(password))
-	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
-			return -1
-		}
-		return r
-	}, text)
-	text = maskPassword(text, string(password))
+	text = stripHidden(text)
+	text = maskPassword(text, stripHidden(string(password)))
 	if len(text) > MaxServerMessageBytes {
 		text = text[:cutAt(text, MaxServerMessageBytes)]
 	}
 	return text
 }
 
-// maskPassword replaces every copy of password outside an existing marker, so a
-// second pass never nests markers when the password is a part of the marker.
+// stripHidden drops control, format (bidi) characters and invalid UTF-8.
+func stripHidden(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// maskPassword replaces every copy of password with one marker. Copies match
+// regardless of case and may overlap; overlapping copies merge into one marker.
 func maskPassword(text, password string) string {
 	if password == "" {
 		return text
 	}
-	parts := strings.Split(text, passwordMarker)
-	for i, p := range parts {
-		parts[i] = strings.ReplaceAll(p, password, passwordMarker)
+	var out strings.Builder
+	last, spanEnd := 0, -1 // spanEnd is the end of the open merged span, -1 if none
+	spanStart := 0
+	for i := range text {
+		end, ok := foldPrefix(text[i:], password)
+		if !ok {
+			continue
+		}
+		end += i
+		switch {
+		case spanEnd >= 0 && i < spanEnd:
+			spanEnd = max(spanEnd, end)
+		default:
+			if spanEnd >= 0 {
+				out.WriteString(text[last:spanStart])
+				out.WriteString(passwordMarker)
+				last = spanEnd
+			}
+			spanStart, spanEnd = i, end
+		}
 	}
-	return strings.Join(parts, passwordMarker)
+	if spanEnd < 0 {
+		return text
+	}
+	out.WriteString(text[last:spanStart])
+	out.WriteString(passwordMarker)
+	out.WriteString(text[spanEnd:])
+	return out.String()
+}
+
+// foldPrefix reports whether text starts with pw under Unicode simple case
+// folding, and the byte length of the matched text (folding can change it).
+func foldPrefix(text, pw string) (int, bool) {
+	n := 0
+	for _, p := range pw {
+		if n >= len(text) {
+			return 0, false
+		}
+		r, size := utf8.DecodeRuneInString(text[n:])
+		if !foldEqual(r, p) {
+			return 0, false
+		}
+		n += size
+	}
+	return n, true
+}
+
+func foldEqual(a, b rune) bool {
+	if a == b {
+		return true
+	}
+	for f := unicode.SimpleFold(a); f != a; f = unicode.SimpleFold(f) {
+		if f == b {
+			return true
+		}
+	}
+	return false
 }
 
 // cutAt returns the largest cut point at or below limit that is a rune start
