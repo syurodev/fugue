@@ -191,14 +191,14 @@ export function ToolRow({
       data-part="tool-row"
       data-verb={spec.verb}
       data-state={failed ? "failed" : spec.warning ? "waiting" : "ok"}
-      data-step-running={marked ? "true" : undefined}
+      data-step-running={subagent && (running || spec.warning) ? "true" : undefined}
       className={cn(
         "flex min-w-0 flex-col rounded-md",
         failed && "bg-danger-soft px-sm py-xs",
         spec.warning && "bg-tone-warning-bg px-sm py-xs",
         // The margins cancel the padding, so the row's text stays on the column of the finished rows around it.
         marked &&
-          "-mx-sm -my-xs bg-selected-wash px-sm py-xs shadow-[inset_2px_0_0_var(--action)] transition-colors duration-500 data-[flash=true]:bg-[color-mix(in_srgb,var(--fg)_22%,transparent)]",
+          "-mx-sm -my-xs bg-selected-wash px-sm py-xs shadow-[inset_2px_0_0_var(--action)] transition-colors duration-500 data-[flash=true]:bg-pressed-wash",
       )}
     >
       {expandable ? (

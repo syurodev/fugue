@@ -8,7 +8,7 @@ import type { TranscriptItemVM } from "../../../data";
 import { displayView } from "../../../data";
 import { compactionPhase } from "./compactedModel";
 import { isHookNotice } from "./hookModel";
-import { commandTitle, formatDuration, inspectRow, isRunning, type RowVerb, summaryLabel } from "./rowSpec";
+import { commandTitle, formatDuration, inspectRow, isRunning, type RowVerb, stepObject, summaryLabel } from "./rowSpec";
 import { subagentPhase } from "./subagentModel";
 import { isEmptyTurnDiff } from "./turnDiffModel";
 
@@ -206,7 +206,7 @@ export function currentStep(items: readonly TranscriptItemVM[]): string {
   if (!live) return "Working…";
   if (live.kind === "reasoning") return "Thinking…";
   const spec = inspectRow(live);
-  const object = spec.path || spec.query || spec.command || spec.url || spec.dir || spec.toolName || displayView(live).title;
+  const object = stepObject(live, spec);
   return object ? `${spec.label} ${commandTitle(object)}` : spec.label;
 }
 

@@ -98,6 +98,22 @@ for (const mode of ["light", "dark"] as const) {
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug329-now-bar-thinking-${mode}.png`) });
   });
 
+  test(`FUG-329 ${mode}: a step that waits for approval is named in the bar, in the warning tone`, async ({ page }) => {
+    await openDetail(page, "subagents-approval", mode);
+    const bar = page.locator('[data-part="subagent-now-bar"]');
+    await expect(bar.getByRole("status")).toHaveText("Waiting for approval git push origin main");
+    await expect(bar.locator('[class*="text-status-warning"]').first()).toBeVisible();
+    const events = page.locator('[data-part="subagent-events"]');
+    const row = events.locator('[data-part="tool-row"][data-state="waiting"]');
+    await expect(row).toHaveCount(1);
+    await expect(events.locator('[data-part="live-dots"]')).toHaveCount(0);
+    await bar.getByRole("button", { name: "Jump to step" }).click();
+    await expect(row).toBeInViewport();
+    await expect(row).not.toHaveAttribute("data-flash", "true", { timeout: 3000 });
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug329-now-bar-approval-${mode}.png`) });
+  });
+
   test(`FUG-329 ${mode}: the Subagents list shows the running step on the second line`, async ({ page }) => {
     await openSubagents(page, "subagents-long", mode);
     const row = page.locator('[data-part="subagent-list-row"]').first();
@@ -105,5 +121,30 @@ for (const mode of ["light", "dark"] as const) {
     await expect(row).not.toContainText("steps");
     await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug329-subagent-list-${mode}.png`) });
+  });
+}
+
+for (const width of [320, 280] as const) {
+  test(`FUG-329: at ${width}px the bar does not overflow and Jump to step stays reachable`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await page.goto(`${server.url}/?session-preview=subagents-long&slot=subagents&theme=light`, { waitUntil: "networkidle" });
+    await page.evaluate(async () => {
+      await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+    });
+    await page.locator('[data-part="subagent-list-row"]').first().click();
+    const card = page.locator('[data-part="subagent-now-bar"] > div > div');
+    await expect(card).toBeVisible();
+    const fits = await card.evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
+    const jump = page.getByRole("button", { name: "Jump to step" });
+    await expect(jump).toBeVisible();
+    const [c, j] = [await card.boundingBox(), await jump.boundingBox()];
+    expect((j?.x ?? 0) + (j?.width ?? 0)).toBeLessThanOrEqual((c?.x ?? 0) + (c?.width ?? 0) + 0.5);
+    await jump.click();
+    await expect(page.locator('[data-step-running="true"]')).toBeInViewport();
+    if (width === 280) {
+      await settle(page);
+      await page.screenshot({ path: path.join(SHOTS_DIR, "fug329-now-bar-narrow-280-light.png") });
+    }
   });
 }

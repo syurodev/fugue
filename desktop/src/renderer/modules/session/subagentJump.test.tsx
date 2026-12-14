@@ -1,52 +1,25 @@
 // @vitest-environment happy-dom
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jumpToRunningStep } from "./subagentJump";
-import { item } from "./transcript/fixtures";
-import { ToolRow } from "./transcript/rows/ToolRow";
-import { SessionContext } from "./transcript/SessionContext";
-
-vi.mock("../../data", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../data")>();
-  const idle = { isPending: false, mutate: () => {} };
-  return { ...real, useStopSessionTask: () => idle, useBackgroundSessionTask: () => idle };
-});
+import { jumpToRunningStep, useRunningStepJump } from "./subagentJump";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ctx = { sessionId: "s", vendor: "claude", workspaceId: "w", rootName: "r", openInbox: () => {}, liveTokens: null, subagentActivity: null };
-const bash = (id: string, status: string) =>
-  item({ id, kind: "tool_call", sequence: 1, meta: { tool: "Bash", status, taskId: "task-1" }, view: { input: JSON.stringify({ command: `cmd-${id}` }) } });
-
-let mounted: { root: Root; host: HTMLElement } | undefined;
 const scroll = vi.fn();
 
-function mount(subagent: boolean) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  act(() =>
-    root.render(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(
-          SessionContext,
-          { value: ctx },
-          createElement(
-            "div",
-            null,
-            [bash("a", "succeeded"), bash("b", "running"), bash("c", "running")].map((it) => createElement(ToolRow, { key: it.id, item: it, subagent })),
-          ),
-        ),
-      ),
-    ),
-  );
-  mounted = { root, host };
-  return host;
+function list(...rows: Array<{ id: string; state?: string; running?: boolean }>): HTMLDivElement {
+  const root = document.createElement("div");
+  for (const r of rows) {
+    const el = document.createElement("div");
+    el.id = r.id;
+    el.setAttribute("data-part", "tool-row");
+    el.setAttribute("data-state", r.state ?? "ok");
+    if (r.running !== false) el.setAttribute("data-step-running", "true");
+    root.append(el);
+  }
+  document.body.append(root);
+  return root;
 }
 
 beforeEach(() => {
@@ -56,32 +29,15 @@ beforeEach(() => {
   globalThis.matchMedia = ((q: string) => ({ matches: false, media: q })) as unknown as typeof matchMedia;
 });
 afterEach(() => {
-  if (mounted) {
-    act(() => mounted?.root.unmount());
-    mounted.host.remove();
-    mounted = undefined;
-  }
+  document.body.innerHTML = "";
   vi.useRealTimers();
 });
 
-describe("the running row in the subagent Events list", () => {
-  it("marks running rows only, with a spinner in place of the verb icon, and leaves the main transcript's rows alone", () => {
-    const host = mount(true);
-    const rows = [...host.querySelectorAll<HTMLElement>('[data-part="tool-row"]')];
-    expect(rows.map((r) => r.getAttribute("data-step-running"))).toEqual([null, "true", "true"]);
-    expect(rows[1]?.querySelector('[data-slot="trace-icon"] svg')?.getAttribute("class")).toContain("animate-spin");
-    expect(rows[0]?.querySelector('[data-slot="trace-icon"] svg')?.getAttribute("class")).not.toContain("animate-spin");
-    act(() => mounted?.root.unmount());
-    mounted?.host.remove();
-    const main = mount(false);
-    expect(main.querySelector("[data-step-running]")).toBeNull();
-    expect(main.querySelector('[data-part="tool-row"] [class*="animate-spin"]')).toBeNull();
-  });
-
-  it("Jump to step scrolls to the newest running row and flashes it, then lets go", () => {
-    const host = mount(true);
-    expect(jumpToRunningStep(host)).toBe(true);
-    const newest = host.querySelectorAll('[data-part="tool-row"]')[2] as HTMLElement;
+describe("jumpToRunningStep", () => {
+  it("scrolls to the newest running row and flashes it, then lets go", () => {
+    const root = list({ id: "a" }, { id: "b" });
+    expect(jumpToRunningStep(root)).toBe(true);
+    const newest = root.querySelector("#b") as HTMLElement;
     expect(scroll.mock.instances[0]).toBe(newest);
     expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
     expect(newest.getAttribute("data-flash")).toBe("true");
@@ -89,18 +45,61 @@ describe("the running row in the subagent Events list", () => {
     expect(newest.hasAttribute("data-flash")).toBe(false);
   });
 
+  it("prefers a step that waits for the user over a newer running one", () => {
+    const root = list({ id: "w", state: "waiting" }, { id: "b" });
+    jumpToRunningStep(root);
+    expect(scroll.mock.instances[0]).toBe(root.querySelector("#w"));
+  });
+
+  it("restarts the flash on a second click instead of letting the first timer end it early", () => {
+    const flashes = new Map();
+    const root = list({ id: "a" });
+    const row = root.querySelector("#a") as HTMLElement;
+    jumpToRunningStep(root, flashes);
+    act(() => vi.advanceTimersByTime(800));
+    jumpToRunningStep(root, flashes);
+    act(() => vi.advanceTimersByTime(800));
+    expect(row.getAttribute("data-flash")).toBe("true");
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => vi.advanceTimersByTime(500));
+    expect(row.hasAttribute("data-flash")).toBe(false);
+    expect(flashes.size).toBe(0);
+  });
+
   it("under reduced motion scrolls instantly and does not flash", () => {
     globalThis.matchMedia = ((q: string) => ({ matches: true, media: q })) as unknown as typeof matchMedia;
-    const host = mount(true);
-    expect(jumpToRunningStep(host)).toBe(true);
+    const root = list({ id: "a" });
+    expect(jumpToRunningStep(root)).toBe(true);
     expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
-    expect(host.querySelector("[data-flash]")).toBeNull();
+    expect(root.querySelector("[data-flash]")).toBeNull();
   });
 
   it("does nothing when no step runs", () => {
-    const host = document.createElement("div");
-    expect(jumpToRunningStep(host)).toBe(false);
+    expect(jumpToRunningStep(list({ id: "a", running: false }))).toBe(false);
     expect(jumpToRunningStep(null)).toBe(false);
     expect(scroll).not.toHaveBeenCalled();
+  });
+});
+
+const probe: { list: HTMLDivElement | null; jump: () => void } = { list: null, jump: () => {} };
+function Probe() {
+  const h = useRunningStepJump();
+  h.eventsRef.current = probe.list;
+  probe.jump = h.jump;
+  return null;
+}
+
+describe("useRunningStepJump", () => {
+  it("cancels a pending flash when the list goes away", () => {
+    probe.list = list({ id: "a" });
+    const row = probe.list.querySelector("#a") as HTMLElement;
+    const r: Root = createRoot(document.createElement("div"));
+    act(() => r.render(createElement(Probe)));
+    act(() => probe.jump());
+    expect(row.getAttribute("data-flash")).toBe("true");
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => r.unmount());
+    expect(vi.getTimerCount()).toBe(0);
+    expect(row.hasAttribute("data-flash")).toBe(false);
   });
 });

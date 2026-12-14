@@ -154,6 +154,11 @@ export function commandTitle(command: string): string {
   return (joined.split(/\r?\n/)[0] ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** The object of a step as its header reads it: the path, query, command, url, folder or tool name, first one that is set. One source for the group header and the subagent Now bar. */
+export function stepObject(item: TranscriptItemVM, spec: RowSpec): string {
+  return spec.path || spec.query || spec.command || spec.url || spec.dir || spec.toolName || displayView(item).title;
+}
+
 /** A tool call that waits for the user: the host marks it with a request kind or a waiting status. */
 export function isWaiting(item: TranscriptItemVM): boolean {
   return item.kind === "approval" || (item.kind === "tool_call" && (item.metadata.requestKind !== "" || item.metadata.status === "waiting"));

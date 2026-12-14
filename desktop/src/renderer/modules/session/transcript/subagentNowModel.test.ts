@@ -38,16 +38,31 @@ describe("running steps", () => {
     expect(r.runningSteps.map((s) => s.id)).toEqual(["a", "b"]);
   });
 
-  it("does not count a streaming message, or a step that waits for the user", () => {
+  it("counts a step that waits for approval, and a decided approval that now runs", () => {
     const waiting = item({
       id: "w",
       kind: "tool_call",
       sequence: next(),
       meta: { tool: "Bash", status: "waiting", requestKind: "approval", taskId: "task-1" },
+      view: { input: JSON.stringify({ command: "git push" }) },
     });
-    const r = run("running", [message("m"), waiting]);
-    expect(r.runningSteps).toEqual([]);
+    const decided = item({
+      id: "d",
+      kind: "tool_call",
+      sequence: next(),
+      meta: { tool: "Bash", status: "running", requestKind: "confirm", decision: "allow", taskId: "task-1" },
+      view: { input: JSON.stringify({ command: "git fetch" }) },
+    });
+    expect(run("running", [waiting]).runningSteps.map((s) => s.id)).toEqual(["w"]);
+    expect(run("running", [decided]).runningSteps.map((s) => s.id)).toEqual(["d"]);
+  });
+
+  it("does not count a streaming message, a thought or a notice such as a hook run", () => {
+    const hook = item({ id: "h", kind: "notice", sequence: next(), meta: { code: "hook", status: "running", taskId: "task-1" } });
+    const thought = item({ id: "t", kind: "reasoning", sequence: next(), meta: { status: "running", taskId: "task-1" } });
+    expect(run("running", [message("m"), hook, thought]).runningSteps).toEqual([]);
     expect(isRunningStep(message("m2"))).toBe(false);
+    expect(isRunningStep(hook)).toBe(false);
   });
 
   it("is empty for a run that ended, even when a child never reported its end", () => {
@@ -55,9 +70,17 @@ describe("running steps", () => {
     expect(run("failed", [tool("a", "running", "ls")]).runningSteps).toEqual([]);
   });
 
-  it("is one pass over the children", () => {
+  it("walks the children once", () => {
     const kids = [tool("a", "running", "x"), tool("b", "succeeded", "y"), tool("c", "running", "z")];
-    expect(collectRunningSteps(kids).map((s) => s.id)).toEqual(["a", "c"]);
+    let walks = 0;
+    const counted = new Proxy(kids, {
+      get(target, key, receiver) {
+        if (key === Symbol.iterator || key === "filter" || key === "map" || key === "forEach") walks += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(collectRunningSteps(counted).map((s) => s.id)).toEqual(["a", "c"]);
+    expect(walks).toBe(1);
   });
 });
 
@@ -70,7 +93,8 @@ describe("nowBar", () => {
   it("shows the running command, in the verb and object of its row", () => {
     const bar = nowBar(run("running", [tool("a", "running", "cd /home/ptvu3/.cache/e2e-fsap; cat env.sh")]));
     expect(bar).toMatchObject({ mode: "step", label: "Running", object: "cd /home/ptvu3/.cache/e2e-fsap; cat env.sh", more: 0 });
-    expect(bar?.text).toBe("Running cd /home/ptvu3/.cache/e2e-fsap; cat env.sh");
+    expect(bar?.tooltip).toBe("Running cd /home/ptvu3/.cache/e2e-fsap; cat env.sh");
+    expect(bar?.warning).toBe(false);
   });
 
   it("reads a file step with its path", () => {
@@ -79,22 +103,48 @@ describe("nowBar", () => {
 
   it("shows the newest of parallel steps and counts the others", () => {
     const bar = nowBar(run("running", [tool("a", "running", "first"), tool("b", "running", "second"), tool("c", "running", "third")]));
-    expect(bar).toMatchObject({ object: "third", more: 2, text: "Running third +2 running" });
+    expect(bar).toMatchObject({ object: "third", more: 2, tooltip: "Running third\n+2 running" });
   });
 
   it("adds no count for a single step", () => {
-    expect(nowBar(run("running", [tool("a", "running", "only")]))?.text).toBe("Running only");
+    expect(nowBar(run("running", [tool("a", "running", "only")]))?.tooltip).toBe("Running only");
   });
 
   it("says Thinking… when no step runs, and waits for the next step in the background", () => {
     expect(nowBar(run("running", [tool("a", "succeeded", "ls")]))).toMatchObject({ mode: "idle", label: "Thinking…", more: 0 });
-    expect(nowBar(run("running", []))?.text).toBe("Thinking…");
+    expect(nowBar(run("running", []))?.tooltip).toBe("Thinking…");
     expect(nowBar(run("running", [tool("a", "succeeded", "ls")], true))).toMatchObject({ mode: "idle", label: "Waiting for the next step" });
   });
 
-  it("keeps a multi-line command on one line", () => {
-    const bar = nowBar(run("running", [tool("a", "running", "git checkout x \\\n  -- a.go \\\n  b.go")]));
-    expect(bar?.object).toBe("git checkout x -- a.go b.go");
+  it("keeps a multi-line command on one line, and the whole command in the tooltip", () => {
+    const bar = nowBar(run("running", [tool("a", "running", "cd /x\nmake build\nmake test")]));
+    expect(bar?.object).toBe("cd /x");
+    expect(bar?.tooltip).toBe("Running cd /x\nmake build\nmake test");
+    expect(nowBar(run("running", [tool("a", "running", "git checkout x \\\n  -- a.go \\\n  b.go")]))?.object).toBe("git checkout x -- a.go b.go");
+  });
+
+  it("names a step that waits for approval, in the warning tone, and puts it before newer running ones", () => {
+    const waiting = item({
+      id: "w",
+      kind: "tool_call",
+      sequence: next(),
+      meta: { tool: "Bash", status: "waiting", requestKind: "approval", taskId: "task-1" },
+      view: { input: JSON.stringify({ command: "git push" }) },
+    });
+    const bar = nowBar(run("running", [waiting, tool("b", "running", "sleep 3")]));
+    expect(bar).toMatchObject({ mode: "step", warning: true, label: "Waiting for approval", object: "git push", more: 1 });
+    expect(bar?.tooltip).toBe("Waiting for approval git push\n+1 running");
+  });
+
+  it("reads a decided approval as the row does, without the warning tone", () => {
+    const decided = item({
+      id: "d",
+      kind: "tool_call",
+      sequence: next(),
+      meta: { tool: "Bash", status: "running", requestKind: "confirm", decision: "allow", taskId: "task-1" },
+      view: { input: JSON.stringify({ command: "git fetch" }) },
+    });
+    expect(nowBar(run("running", [decided]))).toMatchObject({ mode: "step", warning: false, label: "Approval (allow)", object: "git fetch" });
   });
 });
 
@@ -108,6 +158,17 @@ describe("the list line", () => {
   it("keeps the old line when no step runs", () => {
     expect(run("running", [tool("a", "succeeded", "ls")]).statusLine).toBe("Running · 1 step");
     expect(run("running", [tool("a", "succeeded", "ls")], true).statusLine).toMatch(/^In background/);
+  });
+
+  it("names a step that waits for approval", () => {
+    const waiting = item({
+      id: "w",
+      kind: "tool_call",
+      sequence: next(),
+      meta: { tool: "Bash", status: "waiting", requestKind: "approval", taskId: "task-1" },
+      view: { input: JSON.stringify({ command: "git push" }) },
+    });
+    expect(run("running", [waiting]).statusLine).toBe("Waiting for approval git push");
   });
 
   it("is the same text as the bar's step", () => {

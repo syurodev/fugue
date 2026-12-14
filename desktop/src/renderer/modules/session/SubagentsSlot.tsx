@@ -1,5 +1,5 @@
 import { AlertCircle, ArrowLeft, Bot, CheckCircle2, ChevronRight, MinusCircle } from "lucide-react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { Button, cn, EmptyState, ScrollArea, SlotContainer, Spinner, Trace } from "../../../kit";
 import { displayView, type TranscriptItemVM, useStopSessionTask, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
@@ -8,7 +8,7 @@ import { canStopRun, SubagentHeaderStatus } from "./SubagentHeaderStatus";
 import { RunNowBar } from "./SubagentNowBar";
 import { SubagentTranscriptView } from "./SubagentTranscriptView";
 import { SubagentViewSwitch, useRunViews } from "./SubagentViewSwitch";
-import { jumpToRunningStep } from "./subagentJump";
+import { useRunningStepJump } from "./subagentJump";
 import { FileRefsProvider } from "./transcript/FileRefsProvider";
 import { LiveDots } from "./transcript/rows/LiveDots";
 import { AssistantRow } from "./transcript/rows/MessageRows";
@@ -144,7 +144,7 @@ export function SubagentsSlot({ pane }: SlotProps) {
   const { viewOf, setView } = useRunViews();
   const view = viewOf(selectedRun?.id);
 
-  const eventsRef = useRef<HTMLDivElement>(null);
+  const { eventsRef, jump } = useRunningStepJump();
 
   const openRun = (run: SubagentRun) => actions.openInThisSlot({ ...pane, itemId: run.id });
   const backToList = () => actions.openInThisSlot({ ...pane, itemId: undefined });
@@ -197,7 +197,7 @@ export function SubagentsSlot({ pane }: SlotProps) {
             </div>
           </div>
 
-          <RunNowBar run={selectedRun} onJump={view === "events" ? () => jumpToRunningStep(eventsRef.current) : undefined} />
+          <RunNowBar key={selectedRun.id} run={selectedRun} onJump={view === "events" ? jump : undefined} />
 
           <SessionContext value={sessionContext}>
             <FileRefsProvider sessionId={sessionId} workspaceId={sessionContext.workspaceId} rootName={sessionContext.rootName}>

@@ -7,14 +7,14 @@ import { useEffect, useRef, useState } from "react";
  */
 export function useThrottledValue<T>(value: T, intervalMs: number, isEqual: (a: T, b: T) => boolean = Object.is): T {
   const [shown, setShown] = useState(value);
-  const lastShownAt = useRef(0);
+  const lastShownAt = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
     if (isEqual(value, shown)) return;
     const commit = () => {
-      lastShownAt.current = Date.now();
+      lastShownAt.current = performance.now();
       setShown(value);
     };
-    const wait = lastShownAt.current + intervalMs - Date.now();
+    const wait = lastShownAt.current + intervalMs - performance.now();
     if (wait <= 0) {
       commit();
       return;
