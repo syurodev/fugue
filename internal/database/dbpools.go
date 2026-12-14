@@ -92,6 +92,11 @@ func (s *Service) resolveDatabase(ctx context.Context, c *Connection, workspaceI
 	if !slices.Contains(names, database) {
 		return own, errcode.New(errcode.InvalidArgument, "the server does not list that database for this connection")
 	}
+	// The database the server opens for this login is the connection's own pool:
+	// it takes no extra slot and keeps what only the own database may do.
+	if own, err := s.ListSchemas(ctx, c.ID, workspaceID, ""); err == nil && own.Database == database {
+		return poolKey{conn: c.ID}, nil
+	}
 	return poolKey{conn: c.ID, db: database}, nil
 }
 
@@ -108,6 +113,24 @@ func (s *Service) listedDatabases(ctx context.Context, id, workspaceID string) (
 	return names, nil
 }
 
+// verifyExtra is the check an extra pool's own open makes against the stored
+// connection as it is now, not as the request saw it: a Save between the
+// request and the open may have moved the endpoint (openPool refuses a pinned
+// database or another engine itself). The server the new pool reaches must list
+// the name.
+func verifyExtra(ctx context.Context, h Handle, database string) error {
+	qctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
+	defer cancel()
+	names, err := h.ListDatabases(qctx)
+	if err != nil {
+		return errcode.Wrap(errcode.CodeOf(err), "list databases", err)
+	}
+	if !slices.Contains(names, database) {
+		return errcode.New(errcode.InvalidArgument, "the server does not list that database for this connection")
+	}
+	return nil
+}
+
 // acquireFor leases the pool that serves a database of a connection.
 func (s *Service) acquireFor(ctx context.Context, c *Connection, workspaceID, database string) (*Lease, error) {
 	key, err := s.resolveDatabase(ctx, c, workspaceID, database)
@@ -115,4 +138,18 @@ func (s *Service) acquireFor(ctx context.Context, c *Connection, workspaceID, da
 		return nil, err
 	}
 	return s.acquirePool(ctx, key, workspaceID)
+}
+
+// sessionOwnDB is sessionFor for what runs SQL on the session's own database: a
+// session bound to another database of the connection (the table workbench,
+// FUG-316) only browses, so it never runs SQL, a transaction or an export.
+func (s *Service) sessionOwnDB(ctx context.Context, sessionID, workspaceID string) (*session, *Connection, error) {
+	sess, c, err := s.sessionFor(ctx, sessionID, workspaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sess.database != "" {
+		return nil, nil, errcode.New(errcode.FailedPrecondition, "a session on another database of the connection only browses tables; SQL, transactions and exports run on the connection's own database")
+	}
+	return sess, c, nil
 }

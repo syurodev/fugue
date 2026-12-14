@@ -142,10 +142,15 @@ func (s *Service) openPool(ctx context.Context, key poolKey, workspaceID string,
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if key.db != "" {
+	if key.db != "" && (c.Engine != EnginePostgres || c.Database != "") {
+		// A Save since the request pinned a database or changed the engine.
+		return nil, nil, nil, errcode.New(errcode.InvalidArgument, "the connection no longer reads other databases")
+	}
+	extra := key.db
+	if extra != "" {
 		// An extra pool is the stored connection with another database: the
 		// endpoint, tunnel, TLS and secrets are resolved the same way.
-		c.Database = key.db
+		c.Database = extra
 	}
 	password, keyPassword, err := s.storedSecrets(ctx, &c, &b)
 	if err != nil {
@@ -153,7 +158,16 @@ func (s *Service) openPool(ctx context.Context, key poolKey, workspaceID string,
 	}
 	defer clear(keyPassword)
 	// The tunnel is asked for in the connection's own scope, never the caller's.
-	return s.connect(ctx, &c, r.scopeID, password, keyPassword, onTunnelFail)
+	h, spec, release, err := s.connect(ctx, &c, r.scopeID, password, keyPassword, onTunnelFail)
+	if err != nil || extra == "" {
+		return h, spec, release, err
+	}
+	// The name is checked again against the server this row reaches.
+	if verr := verifyExtra(ctx, h, extra); verr != nil {
+		closeHandle(h, spec, release)
+		return nil, nil, nil, verr
+	}
+	return h, spec, release, nil
 }
 
 // storedSecrets resolves both secrets of a stored connection. A connection with

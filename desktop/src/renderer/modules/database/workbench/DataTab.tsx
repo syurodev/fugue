@@ -70,6 +70,8 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
   };
 
   // The export reads the whole table again on this tab's session, under the filter that ran and in the sort that is shown.
+  // The export runs SQL on the session, and a session on another database only browses: it is offered for the connection's own database.
+  const canExport = tab.database === "" || tab.database === conn?.database;
   const openExportSheet = () => {
     if (!conn) return;
     const sortName = data.sort ? description?.columns[sortIndexOf(description, data.grid.columns[data.sort.col]) ?? -1]?.name.name : undefined;
@@ -125,15 +127,17 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
           Apply
         </Button>
         <RowCount description={description} data={data} note={spec.workbench.rowEstimateNote} />
-        <Button
-          size="sm"
-          variant="bordered"
-          disabled={data.phase !== "ready" || data.sessionId === ""}
-          icon={<Download className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
-          onClick={openExportSheet}
-        >
-          Export…
-        </Button>
+        {canExport ? (
+          <Button
+            size="sm"
+            variant="bordered"
+            disabled={data.phase !== "ready" || data.sessionId === ""}
+            icon={<Download className="size-[var(--icon-sm)]" strokeWidth={1.5} aria-hidden />}
+            onClick={openExportSheet}
+          >
+            Export…
+          </Button>
+        ) : null}
       </div>
       {filterFailure ? <Banner kind="danger" message={dbFailureText(filterFailure)} className="m-sm" /> : null}
       {otherFailure ? <Banner kind="danger" message={dbFailureText(otherFailure)} actionLabel="Retry" onAction={data.reload} className="m-sm" /> : null}
@@ -155,7 +159,7 @@ export function DataTab({ tab, conn, description, data }: DataTabProps) {
               if (cell && column) setViewing({ row, col, cell, column });
             }}
             onNearEnd={data.loadMore}
-            onExport={openExportSheet}
+            onExport={canExport ? openExportSheet : undefined}
             dialect={spec.workbench.sql}
             noBackslashEscapes={data.noBackslashEscapes}
             sqlTable={sqlTable}

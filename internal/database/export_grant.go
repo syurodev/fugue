@@ -78,7 +78,7 @@ func (s *Service) RegisterExportGrant(ctx context.Context, in *ExportGrantInput)
 	if in.Owner == "" {
 		return ExportGrant{}, errcode.New(errcode.InvalidArgument, "an export grant needs a connection")
 	}
-	if _, _, err := s.sessionFor(ctx, in.SessionID, in.WorkspaceID); err != nil {
+	if _, _, err := s.sessionOwnDB(ctx, in.SessionID, in.WorkspaceID); err != nil {
 		return ExportGrant{}, err
 	}
 	target, err := resolveExportPath(in.Path)

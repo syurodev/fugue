@@ -8,7 +8,10 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
-const dbOne = "db1"
+const (
+	dbZero = "db0"
+	dbOne  = "db1"
+)
 
 // extraConn is a connection saved with no database, and the server lists n
 // databases for it.
@@ -106,7 +109,7 @@ func TestFUG316DatabaseListIsCachedBriefly(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.driver.mu.Lock()
-	f.driver.dbs = []string{"db0", dbOne, "db2"}
+	f.driver.dbs = []string{dbZero, dbOne, "db2"}
 	f.driver.mu.Unlock()
 	names, err := f.svc.listedDatabases(t.Context(), saved.ID, "")
 	if err != nil || len(names) != 2 || listed() != 3 {
@@ -117,7 +120,7 @@ func TestFUG316DatabaseListIsCachedBriefly(t *testing.T) {
 		t.Fatalf("after the TTL: %v %v", names, err)
 	}
 	f.driver.mu.Lock()
-	f.driver.dbs = []string{"db0"}
+	f.driver.dbs = []string{dbZero}
 	f.driver.mu.Unlock()
 	c := saved
 	c.Database = ""
@@ -248,4 +251,49 @@ func TestFUG316ExtraPoolClosesWhenIdle(t *testing.T) {
 	f.barrier()
 	f.clk.Advance(PoolIdleTimeout + time.Second)
 	awaitClosed(t, f.driver.handle(1))
+}
+
+// FUG-316: a Save between the check of a name and the pool's open is not
+// trusted: a pinned database, or a server that no longer lists the name, makes
+// the open fail and leaves no pool behind.
+func TestFUG316SaveBetweenCheckAndOpenIsRefused(t *testing.T) {
+	t.Parallel()
+	t.Run("pinned database", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		saved := f.extraConn(2)
+		conn, err := f.svc.Get(t.Context(), saved.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := f.svc.resolveDatabase(t.Context(), &conn, "", dbOne)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pinned := saved
+		pinned.Database = testDB
+		f.saveWithPassword(&pinned)
+		_, err = f.svc.acquirePool(t.Context(), key, "")
+		wantCode(t, err, errcode.InvalidArgument)
+	})
+	t.Run("server no longer lists the name", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		saved := f.extraConn(2)
+		conn, err := f.svc.Get(t.Context(), saved.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := f.svc.resolveDatabase(t.Context(), &conn, "", dbOne)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.driver.mu.Lock()
+		f.driver.dbs = []string{dbZero}
+		f.driver.mu.Unlock()
+		_, err = f.svc.acquirePool(t.Context(), key, "")
+		wantCode(t, err, errcode.InvalidArgument)
+		last := f.driver.handle(f.driver.opened() - 1)
+		awaitClosed(t, last)
+	})
 }

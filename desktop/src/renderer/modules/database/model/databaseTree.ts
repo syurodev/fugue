@@ -43,8 +43,10 @@ export type CatalogRequest =
   | { readonly key: string; readonly kind: "objects"; readonly conn: DbConnectionVM; readonly database: string; readonly schema: string };
 
 export const connKey = (id: string) => `c:${id}`;
-export const databaseKey = (id: string, database: string) => `d:${id}:${database}`;
-export const schemaKey = (id: string, database: string, schema: string) => `s:${id}:${database}:${schema}`;
+// Names come from the server and may hold ":", so each is escaped: two different (database, schema) pairs never share a key.
+const part = encodeURIComponent;
+export const databaseKey = (id: string, database: string) => `d:${id}:${part(database)}`;
+export const schemaKey = (id: string, database: string, schema: string) => `s:${id}:${part(database)}:${part(schema)}`;
 export const folderKey = (parent: string, kind: DbObjectKindVM) => `f:${parent}:${kind}`;
 export const FOLDER_LABEL: Readonly<Record<DbObjectKindVM, string>> = {
   table: "Tables",
@@ -226,8 +228,10 @@ export function requestsFor(
     for (const c of g.connections) {
       if (!expanded.has(connKey(c.id))) continue;
       if (shapeOf(c, engines) === "schemas") out.push({ key: schemaListKey(c.id, ""), kind: "schemas", conn: c, database: "" });
-      else if (listsDatabases(c, engines)) out.push({ key: databasesKey(c.id), kind: "databases", conn: c });
-      else if (shapeOf(c, engines) === "database-schema" && expanded.has(databaseKey(c.id, c.database))) {
+      else if (listsDatabases(c, engines)) {
+        // The default database's own read names it, so a node of that name is served by the connection's own pool (FUG-316).
+        out.push({ key: databasesKey(c.id), kind: "databases", conn: c }, { key: schemaListKey(c.id, ""), kind: "schemas", conn: c, database: "" });
+      } else if (shapeOf(c, engines) === "database-schema" && expanded.has(databaseKey(c.id, c.database))) {
         out.push({ key: schemaListKey(c.id, c.database), kind: "schemas", conn: c, database: c.database });
       }
     }
@@ -246,7 +250,8 @@ export function databaseRequests(
   for (const g of groups) {
     for (const c of g.connections) {
       if (!expanded.has(connKey(c.id)) || !listsDatabases(c, engines)) continue;
-      for (const db of databasesOf(c, engines, loads) ?? []) {
+      // The own database ("") is read with the connection's first phase already.
+      for (const db of (databasesOf(c, engines, loads) ?? []).filter((d) => d !== "")) {
         if (expanded.has(databaseKey(c.id, db))) out.push({ key: schemaListKey(c.id, db), kind: "schemas", conn: c, database: db });
       }
     }
@@ -254,8 +259,8 @@ export function databaseRequests(
   return out;
 }
 
-export const schemaListKey = (id: string, database: string) => `L:${id}:${database}`;
-export const objectListKey = (id: string, database: string, schema: string) => `O:${id}:${database}:${schema}`;
+export const schemaListKey = (id: string, database: string) => `L:${id}:${part(database)}`;
+export const objectListKey = (id: string, database: string, schema: string) => `O:${id}:${part(database)}:${part(schema)}`;
 
 /** Object reads for the schema nodes that are open and whose schema list has arrived. */
 export function objectRequests(
@@ -300,6 +305,12 @@ function listNotes(warnings: readonly DbWarningVM[], depth: number, key: string,
   return rows;
 }
 
+/** The database an object acts on: the node of the name the server opens by default is the connection's own database. */
+const objectDatabase = (c: DbConnectionVM, db: string, input: TreeInput): string => {
+  const own = reportedName(c, input.loads) || input.defaultNames?.get(c.id) || "";
+  return db !== "" && db === own ? "" : db;
+};
+
 function objectRows(c: DbConnectionVM, db: string, schema: DbSchemaVM, depth: number, input: TreeInput): DbTreeRow[] {
   const sKey = schemaKey(c.id, db, schema.name.name);
   const listKey = objectListKey(c.id, db, schema.name.name);
@@ -320,10 +331,10 @@ function objectRows(c: DbConnectionVM, db: string, schema: DbSchemaVM, depth: nu
       const own = warnings.filter((w) => w.object === o.name.display && w.schema === schema.name.display && w.code !== "truncated");
       rows.push({
         kind: "object",
-        key: `o:${sKey}:${kind}:${o.name.name}`,
+        key: `o:${sKey}:${kind}:${part(o.name.name)}`,
         depth: depth + 1,
         conn: c,
-        database: db,
+        database: objectDatabase(c, db, input),
         schema: schema.name,
         object: o,
         warnings: own,

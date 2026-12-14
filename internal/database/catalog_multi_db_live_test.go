@@ -100,6 +100,60 @@ func (m *multiDB) assertWorkbench() {
 	if err != nil || count.Rows != 2 {
 		m.t.Fatalf("CountRows = %+v, %v", count, err)
 	}
+	m.assertBrowseOnly(sess.ID)
+}
+
+// assertBrowseOnly checks that a session bound to another database runs no SQL,
+// transaction or export, and that the refused write changed nothing.
+func (m *multiDB) assertBrowseOnly(session string) {
+	m.t.Helper()
+	ctx := m.t.Context()
+	table := schemaPublic + "." + fug316Table
+	for _, sql := range []string{selectOne, "BEGIN; DELETE FROM " + table + "; COMMIT", "DELETE FROM " + table} {
+		_, err := m.f.svc.RunQuery(ctx, &RunInput{SessionID: session, SQL: sql})
+		wantCode(m.t, err, errcode.FailedPrecondition)
+	}
+	_, err := m.f.svc.Commit(ctx, session, "")
+	wantCode(m.t, err, errcode.FailedPrecondition)
+	_, err = m.f.svc.Rollback(ctx, session, "")
+	wantCode(m.t, err, errcode.FailedPrecondition)
+	_, err = m.f.svc.ExportResult(ctx, &ExportInput{SessionID: session, SQL: selectOne, Owner: "o"})
+	wantCode(m.t, err, errcode.FailedPrecondition)
+	_, err = m.f.svc.RegisterExportGrant(ctx, &ExportGrantInput{SessionID: session, Owner: "o", Path: m.t.TempDir() + "/out.csv"})
+	wantCode(m.t, err, errcode.FailedPrecondition)
+	// Reads of the session still work, and the table is intact.
+	if tx, txErr := m.f.svc.TransactionState(ctx, session, ""); txErr != nil || tx.Open {
+		m.t.Fatalf("TransactionState = %+v, %v", tx, txErr)
+	}
+	count, err := m.f.svc.CountRows(ctx, &CountInput{SessionID: session, Schema: schemaPublic, Table: fug316Table})
+	if err != nil || count.Rows != 2 {
+		m.t.Fatalf("after the refused statements CountRows = %+v, %v", count, err)
+	}
+}
+
+// assertDefaultIsOwn checks that the database the server opens for the login
+// is served by the connection's own pool, with no session bound elsewhere.
+func (m *multiDB) assertDefaultIsOwn() {
+	m.t.Helper()
+	ctx := m.t.Context()
+	if _, err := m.f.svc.ListSchemas(ctx, m.id, "", ""); err != nil {
+		m.t.Fatal(err)
+	}
+	sess, err := m.f.svc.OpenDatabaseSession(ctx, m.id, "", m.user)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() {
+		if closeErr := m.f.svc.CloseSession(context.WithoutCancel(ctx), sess.ID, ""); closeErr != nil {
+			m.t.Error(closeErr)
+		}
+	})
+	if got, ok := m.f.svc.sessions.get(sess.ID); !ok || got.database != "" {
+		m.t.Fatalf("a session on the default database is bound to %q, want the own pool", got.database)
+	}
+	if _, err = m.f.svc.RunQuery(ctx, &RunInput{SessionID: sess.ID, SQL: selectOne}); err != nil {
+		m.t.Fatalf("the default database must run SQL: %v", err)
+	}
 }
 
 // assertRefused checks that names the server does not list, or that are no
@@ -151,6 +205,7 @@ func TestFUG316ConnectionWithoutDatabaseBrowsesAnotherDatabase(t *testing.T) {
 			m := newMultiDB(t, srv)
 			m.assertCatalog()
 			m.assertWorkbench()
+			m.assertDefaultIsOwn()
 			m.assertRefused()
 		})
 	}

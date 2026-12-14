@@ -113,7 +113,7 @@ func (s *Service) BrowseTable(ctx context.Context, in *BrowseInput) (BrowseOutpu
 	}
 	out, err := s.RunQuery(ctx, &RunInput{
 		SessionID: in.SessionID, WorkspaceID: in.WorkspaceID, SQL: sql,
-		PageRows: in.PageRows, Acknowledged: in.Acknowledged, Source: SourceUser,
+		PageRows: in.PageRows, Acknowledged: in.Acknowledged, Source: SourceUser, browse: true,
 	})
 	if err != nil {
 		return BrowseOutput{}, err

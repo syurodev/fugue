@@ -281,7 +281,11 @@ func (s *Service) newSession(ctx context.Context, connID, workspaceID, database 
 	if err != nil {
 		return nil, err
 	}
-	lease, err := s.acquireFor(ctx, &conn, workspaceID, database)
+	key, err := s.resolveDatabase(ctx, &conn, workspaceID, database)
+	if err != nil {
+		return nil, err
+	}
+	lease, err := s.acquirePool(ctx, key, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +297,7 @@ func (s *Service) newSession(ctx context.Context, connID, workspaceID, database 
 		return nil, errcode.Wrap(errcode.CodeOf(err), "open a session connection", err)
 	}
 	return &session{
-		id: id, connID: connID, database: database, workspaceID: workspaceID, lease: lease, conn: dbConn,
+		id: id, connID: connID, database: key.db, workspaceID: workspaceID, lease: lease, conn: dbConn,
 		done: make(chan struct{}), lastUse: s.clk.Now(), cells: cellStore{budget: s.retain},
 	}, nil
 }
