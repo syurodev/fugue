@@ -71,24 +71,54 @@ for (const mode of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 
-  test(`FUG-330 ${mode}: a slot at the 280px minimum keeps its title and buttons, the subtitle drops out`, async ({ page }) => {
+  test(`FUG-330 ${mode}: the subtitle follows the slot's own width, a 280px Session slot keeps its title and buttons`, async ({ page }) => {
     const errors = await open(page, mode);
+    const session = page.locator('[data-part="slot-container"]').filter({ has: page.getByRole("log", { name: "Session transcript" }) });
+    const header = session.locator('[data-part="slot-header"]');
+    const subtitle = header.getByText("fugue-harness", { exact: true });
+    const display = () => subtitle.evaluate((el) => getComputedStyle(el).display);
+    // Wide (the 2-up default, far above the container threshold): the subtitle shows.
+    expect((await session.boundingBox())?.width ?? 0).toBeGreaterThan(500);
+    expect(await display()).toBe("block");
+    // Drag the column gutter to the left: the Session column goes to its 280px minimum.
     const handle = page.getByTestId("slot-resize-column-1");
     const b = await handle.boundingBox();
     if (!b) throw new Error("no column handle");
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down();
-    await page.mouse.move(b.x + 900, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.move(b.x - 900, b.y + b.height / 2, { steps: 8 });
     await page.mouse.up();
     await settle(page);
-    const narrow = page.locator('[data-part="slot-grid-column"]').nth(1).locator('[data-part="slot-container"]');
-    const width = (await narrow.boundingBox())?.width ?? 0;
-    expect(width).toBeLessThan(290);
-    const header = narrow.locator('[data-part="slot-header"]');
+    expect((await session.boundingBox())?.width ?? 0).toBeLessThan(290);
+    expect(await display()).toBe("none");
     await expect(header.locator("h2")).toBeVisible();
+    await expect(header.getByRole("button", { name: /Link task/ })).toBeVisible();
     expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expectNoBadge(page);
     await shot(page, `fug330-slot-header-narrow-${mode}.png`, header);
     expect(errors).toEqual([]);
   });
 }
+
+test("FUG-330: dragging a slot by its icon keeps the kind tooltip closed, and it works again after the drop", async ({ page }) => {
+  const errors = await open(page, "light");
+  const tip = page.locator('[data-open][class*="shadow-float"]');
+  // The first slot is not draggable; the second one (Subagents) is.
+  const icon = page.locator('[data-part="slot-container"]').nth(1).locator('[data-part="slot-kind-icon"]');
+  await icon.hover();
+  await expect(tip).toContainText("Subagents");
+  const b = await icon.boundingBox();
+  if (!b) throw new Error("no icon");
+  await page.mouse.down();
+  await page.mouse.move(b.x + 400, b.y + 120, { steps: 10 });
+  await expect(page.locator('[data-slot-dragging="true"]')).toHaveCount(1);
+  await page.mouse.move(b.x + 700, b.y + 140, { steps: 10 });
+  await expect(tip).toHaveCount(0);
+  await page.mouse.up();
+  await settle(page);
+  await page.mouse.move(700, 600);
+  await expect(tip).toHaveCount(0);
+  await page.locator('[data-part="slot-kind-icon"][data-kind="subagents"]').hover();
+  await expect(tip).toContainText("Subagents");
+  expect(errors).toEqual([]);
+});

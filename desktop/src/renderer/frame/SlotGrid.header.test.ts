@@ -40,7 +40,13 @@ describe("slot header without a kind badge (FUG-330)", () => {
     it(`${kind}: no badge, the icon names the kind`, () => {
       const html = header(kind);
       expect(html).toContain(`data-part="slot-kind-icon" data-kind="${kind}"`);
-      expect(html).toContain(`aria-label="${SLOT_MODULES[kind].label}"`);
+      if (SLOT_MODULES[kind].titleNamesKind) {
+        // The title already names the kind: a decorative icon, not announced twice.
+        expect(html).not.toContain(`aria-label="${SLOT_MODULES[kind].label}"`);
+        expect(html).not.toContain('role="img"');
+      } else {
+        expect(html).toContain(`aria-label="${SLOT_MODULES[kind].label}"`);
+      }
       // The label is no visible header text: only the title (and the frame's buttons, which have none of it as text) shows.
       const text = html.replace(/<[^>]*>/g, "");
       expect(text).toContain(`Title ${kind}`);

@@ -95,6 +95,7 @@ export function SlotGrid({ state, sessions, shortcuts, dispatch, onNewWindow, on
                         isMain={colIndex === 0 && rowIndex === 0}
                         isMaximized={pane.id === maximizedId}
                         isDraggable={canDragSlot(state, pane.id)}
+                        isDragging={draggingSlotId !== null}
                         slotCount={allPositions.length}
                         state={state}
                         preset={preset}
@@ -134,6 +135,8 @@ interface SlotCardProps {
   readonly isMain: boolean;
   readonly isMaximized: boolean;
   readonly isDraggable: boolean;
+  /** Some slot is being dragged: the header icon's tooltip stays closed (it would reopen under the moving pointer). */
+  readonly isDragging: boolean;
   readonly slotCount: number;
   readonly state: SlotGridState;
   readonly preset: SlotPreset;
@@ -151,6 +154,7 @@ function SlotCard({
   isMain,
   isMaximized,
   isDraggable,
+  isDragging,
   slotCount,
   state,
   preset,
@@ -201,9 +205,14 @@ function SlotCard({
     onActivate: () => {
       if (!isActive) dispatch({ type: "focus_slot", slotId: pane.id });
     },
-    // The kind is not a badge any more: the icon names it (accessible name and hover tooltip), the title says the rest.
-    icon: (
-      <Tooltip content={module.label} side="bottom">
+    // The kind is not a badge any more: the icon names it (accessible name and hover tooltip). A module whose title already
+    // names the kind keeps a decorative icon, so a screen reader does not hear it twice.
+    icon: module.titleNamesKind ? (
+      <span data-part="slot-kind-icon" data-kind={pane.kind} aria-hidden className="inline-flex shrink-0">
+        <Icon className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
+      </span>
+    ) : (
+      <Tooltip content={module.label} side="bottom" disabled={isDragging}>
         <span role="img" aria-label={module.label} data-part="slot-kind-icon" data-kind={pane.kind} className="inline-flex shrink-0">
           <Icon className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.5} aria-hidden />
         </span>
