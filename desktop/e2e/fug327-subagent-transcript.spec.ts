@@ -1,0 +1,97 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
+import { settle } from "./settle";
+
+// FUG-327: the Subagents slot detail has an Events / Transcript switch. Events is today's view and the default;
+// Transcript is the main transcript's presentation of the run (prompt bubble, collapsed work groups, messages) in a
+// virtual log that follows the tail while the run works and offers Jump to latest once the user scrolls up.
+
+let server: { url: string; close: () => Promise<void> };
+
+test.beforeAll(async () => {
+  if (!fs.existsSync(path.join(RENDERER_DIR, "index.html"))) throw new Error("out/renderer/index.html missing, run electron-vite build first");
+  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  server = await startRendererServer();
+});
+
+test.afterAll(async () => {
+  await server?.close();
+});
+
+test.use({ timezoneId: "UTC", locale: "en-US" });
+
+async function openDetail(page: Page, mode: string): Promise<void> {
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await page.goto(`${server.url}/?app-frame=1&app-frame-scenario=subagents-long&theme=${mode}&preset=1-up`, { waitUntil: "networkidle" });
+  await page.evaluate(async () => {
+    await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+  });
+  const session = page.locator('[data-part="slot-host"]').filter({ has: page.getByRole("log", { name: "Session transcript" }) });
+  await session.locator('[data-part="composer-subagents-button"]').click();
+  await page.locator('[data-part="subagent-list-row"]').first().click();
+  await expect(page.locator('[data-part="subagent-transcript"]')).toBeVisible();
+}
+
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-327 ${mode}: Events is the default, Transcript follows the tail and offers Jump to latest`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    await openDetail(page, mode);
+
+    const group = page.getByRole("group", { name: "Subagent view" });
+    await expect(group).toBeVisible();
+    const events = group.getByRole("button", { name: "Events" });
+    const transcript = group.getByRole("button", { name: "Transcript" });
+    await expect(events).toHaveAttribute("aria-pressed", "true");
+    await expect(transcript).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator('[data-part="subagent-events"]')).toBeVisible();
+    await expect(page.getByRole("log", { name: "Subagent transcript" })).toHaveCount(0);
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-events-${mode}.png`) });
+
+    // Keyboard: the switch keeps focus when the view changes.
+    await transcript.focus();
+    await page.keyboard.press("Space");
+    const log = page.getByRole("log", { name: "Subagent transcript" });
+    await expect(log).toBeVisible();
+    await expect(log).toHaveAttribute("aria-live", "off");
+    await expect(transcript).toHaveAttribute("aria-pressed", "true");
+    await expect(transcript).toBeFocused();
+    await expect(page.locator('[data-part="subagent-events"]')).toHaveCount(0);
+    // The prompt is a user bubble with the model line under it; the work is one collapsed group; the run still works.
+    await expect(log.locator('[data-part="user-message"]')).toBeVisible();
+    await expect(log.locator('[data-part="subagent-model"]')).toHaveText("Model Sonnet 5.5");
+    await expect(log.locator('[data-part="live-dots"]')).toBeVisible();
+    await expect(page.locator('[data-part="virtual-list-jump"]')).toHaveCount(0);
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-transcript-${mode}.png`) });
+
+    // One group opens to its steps.
+    await log.locator('[data-part="work-group"]').first().getByRole("button").first().click();
+    await expect(log.locator('[data-part="tool-row"]').first()).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-transcript-open-${mode}.png`) });
+
+    // Scrolling up stops the follow and offers the way back; the button resumes it.
+    const viewport = log;
+    await viewport.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const jump = page.locator('[data-part="virtual-list-jump"]');
+    await expect(jump).toBeVisible();
+    await expect(jump).toHaveText("Jump to latest");
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-jump-${mode}.png`) });
+    await jump.click();
+    await expect(jump).toHaveCount(0);
+    await expect(log.locator('[data-part="live-dots"]')).toBeInViewport();
+
+    // Back to Events: the same run, today's view.
+    await events.click();
+    await expect(page.locator('[data-part="subagent-events"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Find every caller|general-purpose/ })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

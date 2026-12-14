@@ -1,9 +1,11 @@
 import { AlertCircle, ArrowLeft, Bot, CheckCircle2, ChevronRight, MinusCircle } from "lucide-react";
-import { useCallback, useMemo } from "react";
-import { Badge, Button, cn, EmptyState, SlotContainer, Spinner, Trace } from "../../../kit";
+import { useCallback, useMemo, useState } from "react";
+import { Badge, Button, cn, EmptyState, ScrollArea, SlotContainer, Spinner, Trace } from "../../../kit";
 import { displayView, type TranscriptItemVM, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { SubagentTranscriptView } from "./SubagentTranscriptView";
+import { type SubagentView, SubagentViewSwitch } from "./SubagentViewSwitch";
 import { FileRefsProvider } from "./transcript/FileRefsProvider";
 import { AssistantRow } from "./transcript/rows/MessageRows";
 import { WorkRow } from "./transcript/rows/WorkRow";
@@ -155,6 +157,10 @@ export function SubagentsSlot({ pane }: SlotProps) {
     [sessionId, session?.vendor, session?.workspaceId, session?.rootName, openInbox, capability?.backgroundTaskControl],
   );
 
+  // The chosen view is the slot's own, per run, for as long as the slot lives; the saved layout never holds it.
+  const [views, setViews] = useState<Readonly<Record<string, SubagentView>>>({});
+  const view: SubagentView = (selectedRun ? views[selectedRun.id] : undefined) ?? "events";
+
   const openRun = (run: SubagentRun) => actions.openInThisSlot({ ...pane, itemId: run.id });
   const backToList = () => actions.openInThisSlot({ ...pane, itemId: undefined });
 
@@ -164,6 +170,7 @@ export function SubagentsSlot({ pane }: SlotProps) {
     <SlotContainer
       chrome={chrome}
       layout="centered"
+      scroll={selectedRun ? "virtual" : "auto"}
       loading={sessionId !== "" && transcript.isLoading && runs.length === 0}
       empty={empty}
       emptyProps={{
@@ -173,36 +180,48 @@ export function SubagentsSlot({ pane }: SlotProps) {
       }}
     >
       {selectedRun ? (
-        <div data-part="subagent-transcript" className="flex flex-col gap-md">
-          <div className="flex flex-wrap items-center justify-between gap-sm border-b border-border-subtle pb-sm">
-            <div className="flex min-w-0 items-center gap-xs">
-              <Button
-                size="xs"
-                variant="ghost"
-                data-part="subagent-back-button"
-                icon={<ArrowLeft className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />}
-                onClick={backToList}
-              >
-                Subagents
-              </Button>
-              <span aria-hidden className="text-fg-subtle">
-                /
-              </span>
-              <h3 className="m-0 truncate text-label text-fg">{selectedRun.title}</h3>
+        <div data-part="subagent-transcript" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="mx-auto w-full max-w-[760px] shrink-0 px-4 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-sm border-b border-border-subtle pb-sm">
+              <div className="flex min-w-0 items-center gap-xs">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  data-part="subagent-back-button"
+                  icon={<ArrowLeft className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />}
+                  onClick={backToList}
+                >
+                  Subagents
+                </Button>
+                <span aria-hidden className="text-fg-subtle">
+                  /
+                </span>
+                <h3 className="m-0 truncate text-label text-fg">{selectedRun.title}</h3>
+              </div>
+              <div className="flex shrink-0 items-center gap-sm">
+                <SubagentViewSwitch value={view} onChange={(next) => setViews((prev) => ({ ...prev, [selectedRun.id]: next }))} />
+                <Badge {...phaseBadgeProps(selectedRun.phase)}>{phaseLabel(selectedRun.phase)}</Badge>
+              </div>
             </div>
-            <Badge {...phaseBadgeProps(selectedRun.phase)}>{phaseLabel(selectedRun.phase)}</Badge>
           </div>
-
-          {selectedRun.prompt ? (
-            <div className="rounded-xl border border-border-subtle bg-surface-raised/60 px-md py-sm">
-              <div className="mb-xxs text-caption font-medium text-fg-muted">Prompt</div>
-              <p className="m-0 whitespace-pre-wrap text-body text-fg">{selectedRun.prompt}</p>
-            </div>
-          ) : null}
 
           <SessionContext value={sessionContext}>
             <FileRefsProvider sessionId={sessionId} workspaceId={sessionContext.workspaceId} rootName={sessionContext.rootName}>
-              <SubagentTranscript run={selectedRun} />
+              {view === "transcript" ? (
+                <SubagentTranscriptView run={selectedRun} />
+              ) : (
+                <ScrollArea className="min-h-0 min-w-0 flex-1">
+                  <div data-part="subagent-events" className="mx-auto flex w-full min-w-0 max-w-[760px] flex-col gap-md px-4 py-4">
+                    {selectedRun.prompt ? (
+                      <div className="rounded-xl border border-border-subtle bg-surface-raised/60 px-md py-sm">
+                        <div className="mb-xxs text-caption font-medium text-fg-muted">Prompt</div>
+                        <p className="m-0 whitespace-pre-wrap text-body text-fg">{selectedRun.prompt}</p>
+                      </div>
+                    ) : null}
+                    <SubagentTranscript run={selectedRun} />
+                  </div>
+                </ScrollArea>
+              )}
             </FileRefsProvider>
           </SessionContext>
         </div>
