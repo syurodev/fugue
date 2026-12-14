@@ -283,6 +283,7 @@ export function SessionComposer({ sessionId }: { readonly sessionId: string }) {
             {subagentSummary.total > 0 ? (
               <SubagentsHeaderButton
                 summary={subagentSummary}
+                runs={subagentRuns}
                 onOpen={() =>
                   slotActions.openInNewSlot({
                     kind: "subagents",

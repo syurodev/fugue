@@ -23,10 +23,7 @@ export interface SubagentRun {
 export interface SubagentHeaderSummary {
   readonly total: number;
   readonly activeCount: number;
-  readonly eyebrow: string;
   readonly headline: string;
-  readonly countBadge?: string;
-  readonly primaryRun?: SubagentRun;
 }
 
 const ACTIVE_PHASES: ReadonlySet<SubagentPhase> = new Set(["running", "background"]);
@@ -100,39 +97,16 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
   });
 }
 
-/** Summarizes subagent runs for the compact nested Composer Header Bar button. */
+/** Summarizes subagent runs for the compact nested Composer Header Bar button (its tooltip and aria-label). */
 export function summarizeSubagents(runs: readonly SubagentRun[], fallbackBackgroundCount = 0): SubagentHeaderSummary {
   const total = Math.max(runs.length, fallbackBackgroundCount);
   if (total === 0) {
-    return { total: 0, activeCount: 0, eyebrow: "", headline: "" };
+    return { total: 0, activeCount: 0, headline: "" };
   }
 
   const activeRuns = runs.filter((r) => ACTIVE_PHASES.has(r.phase));
   const activeCount = Math.max(activeRuns.length, fallbackBackgroundCount);
   const primaryRun = activeRuns[0] ?? runs[0];
-
-  if (activeCount > 0) {
-    const eyebrow = activeCount === 1 ? "Subagent" : "Subagents";
-    const headline = primaryRun?.title ?? `${activeCount} running`;
-    const extra = total - 1;
-    return {
-      total,
-      activeCount,
-      eyebrow,
-      headline,
-      countBadge: extra > 0 ? `+${extra}` : undefined,
-      primaryRun,
-    };
-  }
-
-  const eyebrow = total === 1 ? "Subagent" : "Subagents";
-  const headline = primaryRun?.title ?? `${total} completed`;
-  return {
-    total,
-    activeCount: 0,
-    eyebrow,
-    headline,
-    countBadge: total > 1 ? String(total) : undefined,
-    primaryRun,
-  };
+  const headline = primaryRun?.title ?? (activeCount > 0 ? `${activeCount} running` : `${total} completed`);
+  return { total, activeCount, headline };
 }

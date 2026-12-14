@@ -46,8 +46,9 @@ for (const mode of ["light", "dark"] as const) {
     await expect(row.getByRole("button", { name: "Send task to background" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Stop task" })).toBeVisible();
     const headerBtn = page.locator('[data-part="composer-subagents-button"]');
-    await expect(headerBtn).toContainText("Subagent");
-    await expect(headerBtn).toContainText("Review the guard change for gaps");
+    await expect(headerBtn).toHaveAttribute("aria-label", "1 running subagent, 1 total. Open subagents");
+    await expect(headerBtn.locator('[data-slot="avatar"]')).toHaveCount(1);
+    await expect(headerBtn.locator('[data-slot="avatar-badge"]')).toHaveCount(1);
     await shot(page, "subagent-foreground", mode);
     expect(errors).toEqual([]);
   });
@@ -62,8 +63,9 @@ for (const mode of ["light", "dark"] as const) {
     await expect(row.getByRole("button", { name: "Stop task" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Send task to background" })).toHaveCount(0);
     const headerBtn = page.locator('[data-part="composer-subagents-button"]');
-    await expect(headerBtn).toContainText("Subagent");
-    await expect(headerBtn).toContainText("Scan the adapter for callers of the old tool name");
+    await expect(headerBtn).toHaveAttribute("aria-label", "1 running subagent, 1 total. Open subagents");
+    await expect(headerBtn.locator('[data-slot="avatar"]')).toHaveCount(1);
+    await expect(headerBtn.locator('[data-slot="avatar-badge"]')).toHaveCount(1);
     await shot(page, "subagent-background", mode);
     expect(errors).toEqual([]);
   });
@@ -78,8 +80,10 @@ for (const mode of ["light", "dark"] as const) {
     await expect(results.nth(0)).toHaveText("In background · 12 steps · 3m 2s · Bash");
     await expect(results.nth(1)).toHaveText("In background · 4 steps · 41s · Grep");
     const headerBtn = page.locator('[data-part="composer-subagents-button"]');
-    await expect(headerBtn).toContainText("Subagents");
-    await expect(headerBtn).toContainText("+1");
+    await expect(headerBtn).toHaveAttribute("aria-label", "2 running subagents, 2 total. Open subagents");
+    await expect(headerBtn.locator('[data-slot="avatar"]')).toHaveCount(2);
+    await expect(headerBtn.locator('[data-slot="avatar-badge"]')).toHaveCount(2);
+    await expect(headerBtn.locator('[data-slot="avatar-group-count"]')).toHaveCount(0);
     await headerBtn.click();
     const opened = await page.evaluate(
       () => (globalThis as unknown as { __fuguePreview?: { opened: { in: string; pane: { kind: string } }[] } }).__fuguePreview?.opened ?? [],
@@ -95,8 +99,9 @@ for (const mode of ["light", "dark"] as const) {
     await open(page, "finished", mode);
 
     const headerBtn = page.locator('[data-part="composer-subagents-button"]');
-    await expect(headerBtn).toContainText("Subagents");
-    await expect(headerBtn).toContainText("3");
+    await expect(headerBtn).toHaveAttribute("aria-label", "3 subagents, 1 failed. Open subagents");
+    await expect(headerBtn.locator('[data-slot="avatar"]')).toHaveCount(3);
+    await expect(headerBtn.locator('[data-slot="avatar-badge"]')).toHaveCount(1);
     const group = page.locator('[data-part="work-group"]');
     await group.getByRole("button", { name: /Worked for/ }).press("Enter");
     const results = page.locator('[data-part="tool-row"][data-verb="subagent"] [data-part="row-result"]');
