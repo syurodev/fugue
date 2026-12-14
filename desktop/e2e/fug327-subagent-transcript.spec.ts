@@ -46,6 +46,23 @@ for (const mode of ["light", "dark"] as const) {
     const transcript = group.getByRole("button", { name: "Transcript" });
     await expect(events).toHaveAttribute("aria-pressed", "true");
     await expect(transcript).toHaveAttribute("aria-pressed", "false");
+    // A joined segmented control: the outer corners are round, the inner ones square.
+    const radii = (loc: typeof events) =>
+      loc.evaluate((el) => {
+        const w = globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> };
+        const c = w.getComputedStyle(el);
+        return [c.borderTopLeftRadius, c.borderBottomLeftRadius, c.borderTopRightRadius, c.borderBottomRightRadius].map((v) => Number.parseFloat(v ?? "0"));
+      });
+    const [eTl, eBl, eTr, eBr] = await radii(events);
+    expect(eTl).toBeGreaterThan(0);
+    expect(eBl).toBeGreaterThan(0);
+    expect(eTr).toBe(0);
+    expect(eBr).toBe(0);
+    const [tTl, tBl, tTr, tBr] = await radii(transcript);
+    expect(tTl).toBe(0);
+    expect(tBl).toBe(0);
+    expect(tTr).toBeGreaterThan(0);
+    expect(tBr).toBeGreaterThan(0);
     await expect(page.locator('[data-part="subagent-events"]')).toBeVisible();
     await expect(page.getByRole("log", { name: "Subagent transcript" })).toHaveCount(0);
     await settle(page);
