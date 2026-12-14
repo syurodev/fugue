@@ -63,6 +63,10 @@ func runVariantSession() bool {
 		runControlTurnSession(controlTurnPlan{cancelOnInterrupt: true})
 		return true
 	}
+	if envHasPrefix("CLAUDE_CONFIG_DIR=" + fakeReplayResumeConfigDir) {
+		runReplayResumeFixture()
+		return true
+	}
 	if variant, ok := fakeModeVariant(); ok {
 		runPermissionModeSession(variant)
 		return true

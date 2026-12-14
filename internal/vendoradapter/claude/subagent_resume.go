@@ -107,7 +107,13 @@ func (n *Normalizer) reopenSubagent(w *wireTaskFrame) string {
 		return ""
 	}
 	n.items[item.ID] = item
-	n.registerSubagent(item.ID, w.IsBackgrounded)
+	// A resumed run is detached from its tool call by definition, whatever
+	// is_backgrounded says: it must outlive the lead's result, after which its
+	// nested frames still arrive.
+	n.registerSubagent(item.ID, true)
+	if meta, ok := item.Metadata.(transcript.SubagentMetadata); ok {
+		n.subagentRuns[item.ID].baseSteps, n.subagentRuns[item.ID].baseDuration = meta.Steps, meta.Duration
+	}
 	if w.ToolUseID != item.ID {
 		if n.subagentAlias == nil {
 			n.subagentAlias = map[string]string{}

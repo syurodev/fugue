@@ -110,3 +110,12 @@ func (m *VendorSessions) storedSubagents(ctx context.Context, sessionID string) 
 	}
 	return items
 }
+
+// subagentTurnIDs lists the turns the stored subagents belong to.
+func subagentTurnIDs(items []transcript.Item) []string {
+	turns := make([]string, 0, len(items))
+	for i := range items {
+		turns = append(turns, items[i].TurnID)
+	}
+	return turns
+}

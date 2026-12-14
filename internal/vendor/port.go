@@ -108,9 +108,10 @@ type StartSpec struct {
 	// sealed in the host's store and never reaches the adapter.
 	HasTitle bool
 	// Subagents holds the session's stored Subagent items, latest revision,
-	// when the host resumes it. An adapter whose vendor can resume a subagent
-	// in a later process (Claude's SendMessage) reopens these instead of
-	// dropping the new frames; the others ignore it (FUG-333).
+	// when the host resumes it. Only the Claude adapter uses it, to reopen a
+	// subagent the lead resumes with SendMessage in a later process (FUG-333);
+	// the other adapters ignore it. The content is decrypted and lives in memory
+	// only: it must never be logged or persisted by an adapter.
 	Subagents []transcript.Item
 	// SessionToken is the per-session token of the session principal
 	// (host-api §7). It reaches the vendor process only as SessionTokenEnv

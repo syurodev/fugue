@@ -10,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
 // subagentTestRunning is the status a started subagent carries.
@@ -71,5 +72,29 @@ func TestSubagentItemsAreWithheldWhileTheVaultIsLocked(t *testing.T) {
 	got, err := f.service.SubagentItems(t.Context(), testSession, 10)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("locked read = %+v, %v, want nothing", got, err)
+	}
+}
+
+// One stored subagent whose content cannot be decoded is skipped; the others
+// still come back.
+func TestSubagentItemsSkipOneUnreadablePayload(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	good := subagentTestItem("sub-good", "task-good")
+	if err := f.service.RecordItem(t.Context(), testSession, 2, &good, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Append(t.Context(), testSession, 3, &vendorstore.Event{
+		Type: vendorstore.TranscriptItemRecorded,
+		Item: &vendorstore.Item{
+			ID: "sub-bad", TurnID: testTurn, Kind: vendorstore.KindSubagent,
+			Metadata: vendorstore.ItemMetadata{Status: subagentTestRunning, TaskID: "task-bad"}, Content: []byte("{not json"),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.service.SubagentItems(t.Context(), testSession, 10)
+	if err != nil || len(got) != 1 || got[0].ID != "sub-good" {
+		t.Fatalf("items = %+v, %v, want only the readable subagent", got, err)
 	}
 }

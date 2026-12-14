@@ -296,7 +296,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 		return err
 	}
 	adoptReportedMode(&info, started)
-	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd)
+	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd, subagentTurnIDs(resumeSpec.Subagents)...)
 	if err != nil {
 		return err
 	}

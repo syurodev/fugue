@@ -17,11 +17,18 @@ func (m *VendorSessions) installStartedActor(
 	pending *pendingOwner,
 	tap process.FrameTap,
 	cwd string,
+	storedTurns ...string,
 ) (*vendorSessionActor, error) {
 	setProcessIdentity(info, started)
 	actor := newVendorSessionActor(m, info, started, observations)
 	actor.traceTap = tap
 	actor.cwd = cwd
+	// A resumed subagent writes children under the turn of its first run. A
+	// vendor-origin turn the store already holds must not be started again (its
+	// row exists, and the store refuses a second one), so it counts as closed.
+	for _, id := range storedTurns {
+		actor.closedVendorTurns[id] = true
+	}
 	if err := m.installActor(info.ID, actor, pending); err != nil {
 		m.closeAndSettlePending(ctx, started, pending)
 		if tap != nil {

@@ -7,6 +7,7 @@ package claude
 
 import (
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ const (
 	resumeTask    = "agentresume01"
 	resumeTurn    = "turn-1"
 	resumeName    = "general-purpose"
+	resumeSession = "session-1"
 )
 
 // Line indexes of claude-2.1.346-subagent-resume.jsonl: the launch turn, then
@@ -57,7 +59,7 @@ func feedRange(t *testing.T, n *Normalizer, lines [][]byte, from, to int) []Obse
 // launched replays the launch turn: the subagent ends failed.
 func launched(t *testing.T) (*Normalizer, [][]byte) {
 	t.Helper()
-	n := NewNormalizer("session-1")
+	n := NewNormalizer(resumeSession)
 	n.BeginTurn(resumeTurn)
 	lines := readFixture(t, resumeFixture)
 	feedRange(t, n, lines, resumeLineCall, resumeLineSendCall)
@@ -67,7 +69,7 @@ func launched(t *testing.T) (*Normalizer, [][]byte) {
 // seededSubagent is the item a host stored for the failed subagent.
 func seededSubagent(id, task string) transcript.Item {
 	return transcript.Item{
-		ID: id, SessionID: "session-1", TurnID: resumeTurn, Kind: transcript.Subagent, Revision: 3,
+		ID: id, SessionID: resumeSession, TurnID: resumeTurn, Kind: transcript.Subagent, Revision: 3,
 		Metadata: transcript.SubagentMetadata{Status: toolFailed, TaskID: task, Steps: 2, Duration: 7 * time.Second, Background: true},
 		Content:  transcript.SubagentContent{Name: resumeName, Description: "redacted"},
 	}
@@ -86,7 +88,7 @@ func TestResumedSubagentReopensInTheSameProcess(t *testing.T) {
 
 func TestResumedSubagentReopensAfterARestart(t *testing.T) {
 	t.Parallel()
-	n := NewNormalizer("session-1")
+	n := NewNormalizer(resumeSession)
 	n.SeedSubagents([]transcript.Item{seededSubagent(resumeAgent, resumeTask)})
 	n.BeginTurn("turn-3")
 	lines := readFixture(t, resumeFixture)
@@ -189,25 +191,108 @@ func nestedTextLine(parent, msg string) string {
 		`","model":"m","content":[{"type":"text","text":"redacted"}]}}`
 }
 
-// A second resume works like the first.
+// A second resume works like the first, and the tally keeps adding: the CLI
+// reports usage per run, so every resumed run starts again from small numbers.
 func TestSubagentCanBeResumedTwice(t *testing.T) {
 	t.Parallel()
 	n, lines := launched(t)
 	n.BeginTurn("turn-2")
 	feedRange(t, n, lines, resumeLineSendCall, len(lines))
+	steps, total := 5, 12*time.Second // after the fixture's two runs
 	for _, send := range []string{"toolu_fixture_resume_s2", "toolu_fixture_resume_s3"} {
 		feedLine(t, n, toolUseLine(send, "SendMessage", `{}`))
 		reopened := oneUpdate(t, feedRef(t, n, taskLine("task_started", send, resumeTask, "")))
-		if m := subagentMeta(t, &reopened); reopened.ID != resumeAgent || m.Status != subagentRunning {
-			t.Fatalf("resume via %s = %s %+v", send, reopened.ID, m)
+		if m := subagentMeta(t, &reopened); reopened.ID != resumeAgent || m.Status != subagentRunning || m.Steps != steps || m.Duration != total {
+			t.Fatalf("resume via %s = %s %+v, want the tally kept", send, reopened.ID, m)
 		}
 		if rec := oneRecord(t, feedRef(t, n, nestedTextLine(resumeAgent, "m-"+send))); rec.TurnID != resumeTurn {
 			t.Fatalf("nested turn = %s", rec.TurnID)
 		}
+		steps, total = steps+1, total+time.Second
 		ended := oneUpdate(t, feedRef(t, n, taskLine("task_notification", send, resumeTask, "failed")))
-		if m := subagentMeta(t, &ended); m.Status != toolFailed {
-			t.Fatalf("after %s: %+v, want failed", send, m)
+		if m := subagentMeta(t, &ended); m.Status != toolFailed || m.Steps != steps || m.Duration != total {
+			t.Fatalf("after %s: %+v, want failed with %d steps in %s", send, m, steps, total)
 		}
+	}
+}
+
+// The progress of a resumed run adds to what the earlier runs counted.
+func TestResumedRunProgressAddsToTheEarlierTally(t *testing.T) {
+	t.Parallel()
+	n, lines := launched(t)
+	n.BeginTurn("turn-2")
+	feedRange(t, n, lines, resumeLineSendCall, resumeLineRestarted+1)
+	progress := `{"type":"system","subtype":"task_progress","task_id":"` + resumeTask + `","tool_use_id":"` + resumeSend +
+		`","last_tool_name":"` + fixtureTool + `","usage":{"tool_uses":1,"duration_ms":746}}`
+	got := oneUpdate(t, feedRef(t, n, progress))
+	if m := subagentMeta(t, &got); m.Steps != 3 || m.Duration != 7746*time.Millisecond || m.ToolName != fixtureTool {
+		t.Fatalf("progress = %+v, want 3 steps and 7.746 s in total", m)
+	}
+}
+
+// A resumed run is detached from its tool call whatever the frame says: it
+// survives the lead's result and its nested frames still attach.
+func TestResumedRunOutlivesTheLeadResultWithoutIsBackgrounded(t *testing.T) {
+	t.Parallel()
+	for name, started := range map[string]string{
+		"false":  `{"type":"system","subtype":"task_started","task_id":"` + resumeTask + `","tool_use_id":"` + resumeSend + `","is_backgrounded":false}`,
+		"absent": `{"type":"system","subtype":"task_started","task_id":"` + resumeTask + `","tool_use_id":"` + resumeSend + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			n, _ := launched(t)
+			n.BeginTurn("turn-2")
+			feedLine(t, n, toolUseLine(resumeSend, "SendMessage", `{}`))
+			reopened := oneUpdate(t, feedRef(t, n, started))
+			if m := subagentMeta(t, &reopened); !m.Background {
+				t.Fatalf("reopened = %+v, want background", m)
+			}
+			feedLine(t, n, resultLine)
+			if rec := oneRecord(t, feedRef(t, n, nestedTextLine(resumeAgent, "m-late"))); rec.TurnID != resumeTurn {
+				t.Fatalf("nested frame after the result = %+v", rec)
+			}
+		})
+	}
+}
+
+// The resume memory is bounded: the oldest ended subagent is dropped, and a run
+// that is live (taken out of the memory) is not affected by the eviction.
+func TestResumeMemoryDropsTheOldestSubagent(t *testing.T) {
+	t.Parallel()
+	const extra = 2
+	n := NewNormalizer(resumeSession)
+	seed := make([]transcript.Item, 0, maxResumableSubagents+extra)
+	for i := range maxResumableSubagents + extra {
+		seed = append(seed, seededSubagent("toolu_old_"+strconv.Itoa(i), "task-"+strconv.Itoa(i)))
+	}
+	n.SeedSubagents(seed)
+	n.BeginTurn("turn-3")
+	resume := func(i int) Observation {
+		send := "toolu_send_" + strconv.Itoa(i)
+		feedLine(t, n, toolUseLine(send, "SendMessage", `{}`))
+		return feed(t, n, taskLine("task_started", send, "task-"+strconv.Itoa(i), ""))
+	}
+	last := maxResumableSubagents + extra - 1
+	if got := resume(last); len(got.Updates) != 1 {
+		t.Fatalf("the newest subagent did not resume: %+v", got)
+	}
+	// Two more subagents end while it runs: the memory holds one entry over
+	// its bound again and drops one more of the oldest.
+	n.SeedSubagents([]transcript.Item{seededSubagent("toolu_more_1", "task-more-1"), seededSubagent("toolu_more_2", "task-more-2")})
+	for i := range extra + 1 {
+		if got := resume(i); len(got.Updates) != 0 {
+			t.Fatalf("subagent %d was kept past the bound: %+v", i, got)
+		}
+	}
+	if got := resume(extra + 1); len(got.Updates) != 1 {
+		t.Fatalf("subagent %d, inside the bound, was dropped: %+v", extra+1, got)
+	}
+	if rec := oneRecord(t, feedRef(t, n, nestedTextLine("toolu_old_"+strconv.Itoa(last), "m-live"))); rec.ID == "" {
+		t.Fatal("the live run lost its nested frames")
+	}
+	ended := oneUpdate(t, feedRef(t, n, taskLine("task_notification", "toolu_send_"+strconv.Itoa(last), "task-"+strconv.Itoa(last), "completed")))
+	if m := subagentMeta(t, &ended); m.Status != toolSucceeded {
+		t.Fatalf("live run ended %+v", m)
 	}
 }
 
@@ -221,7 +306,7 @@ func TestFramesOfAnUnknownTaskChangeNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			n := NewNormalizer("session-1")
+			n := NewNormalizer(resumeSession)
 			n.SeedSubagents(seed)
 			n.BeginTurn("turn-2")
 			lines := readFixture(t, resumeFixture)
@@ -239,7 +324,7 @@ func TestFramesOfAnUnknownTaskChangeNothing(t *testing.T) {
 // A seeded subagent stays as stored until a task_started resumes it.
 func TestSeededSubagentStaysFinishedUntilResumed(t *testing.T) {
 	t.Parallel()
-	n := NewNormalizer("session-1")
+	n := NewNormalizer(resumeSession)
 	n.SeedSubagents([]transcript.Item{seededSubagent(resumeAgent, resumeTask)})
 	n.BeginTurn("turn-3")
 	for _, line := range []string{
@@ -255,7 +340,7 @@ func TestSeededSubagentStaysFinishedUntilResumed(t *testing.T) {
 
 func TestParallelResumesDoNotCross(t *testing.T) {
 	t.Parallel()
-	n := NewNormalizer("session-1")
+	n := NewNormalizer(resumeSession)
 	n.BeginTurn(resumeTurn)
 	for _, id := range []string{"1", "2"} {
 		feedLine(t, n, toolUseLine("toolu_a"+id, "Agent", `{"run_in_background":true}`))
@@ -294,7 +379,7 @@ func TestBackgroundShellIsNotMistakenForASubagent(t *testing.T) {
 	t.Parallel()
 	n, lines := launched(t)
 	n.BeginTurn("turn-2")
-	feedLine(t, n, toolUseLine("toolu_shell", "Bash", `{"run_in_background":true}`))
+	feedLine(t, n, toolUseLine("toolu_shell", fixtureTool, `{"run_in_background":true}`))
 	for _, line := range []string{
 		taskLine("task_started", "toolu_shell", "bashtask01", ""),
 		taskLine("task_progress", "toolu_shell", "bashtask01", ""),
@@ -314,7 +399,7 @@ func TestBackgroundShellIsNotMistakenForASubagent(t *testing.T) {
 func TestIgnoredTaskFrameIsLoggedWithoutContent(t *testing.T) {
 	t.Parallel()
 	var buf testutil.SyncBuffer
-	n := NewNormalizerWithLogger("session-1", slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	n := NewNormalizerWithLogger(resumeSession, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	n.BeginTurn(resumeTurn)
 	feedLine(t, n, `{"type":"system","subtype":"task_notification","task_id":"agentunknown","tool_use_id":"toolu_unknown","summary":"SECRET-SUMMARY"}`)
 	feedLine(t, n, `{"type":"assistant","parent_tool_use_id":"toolu_unknown","uuid":"u-1","message":{"id":"m-9","model":"m","content":[{"type":"text","text":"SECRET-TEXT"}]}}`)

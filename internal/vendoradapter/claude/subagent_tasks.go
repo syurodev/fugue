@@ -62,6 +62,11 @@ type subagentRun struct {
 	children map[string]struct{}
 	// alias is the SendMessage tool_use id a resumed run reports under.
 	alias string
+	// baseSteps and baseDuration are what the runs before a resume had
+	// already counted: the CLI reports usage per run, so a resumed run starts
+	// again from zero and its tally is added to these (FUG-333).
+	baseSteps    int
+	baseDuration time.Duration
 }
 
 // registerSubagent starts tracking the subagent a tool call launched.
@@ -145,7 +150,7 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 	default:
 		run.done = true
 		meta.Status = taskStatusOf(w.Status)
-		meta.Steps, meta.Duration = w.Usage.ToolUses, durationOf(w.Usage.DurationMS)
+		meta.Steps, meta.Duration = run.baseSteps+w.Usage.ToolUses, run.baseDuration+durationOf(w.Usage.DurationMS)
 		update = n.reviseSubagent(item, &meta, &w.Summary)
 	}
 	if run.done {
@@ -159,15 +164,17 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 // progressSubagent revises the item with the latest tally unless the last
 // revision is too recent or nothing it shows changed.
 func (n *Normalizer) progressSubagent(item *transcript.Item, run *subagentRun, meta *transcript.SubagentMetadata, w *wireTaskFrame) (Update, bool) {
-	elapsed := durationOf(w.Usage.DurationMS)
-	if run.marked && elapsed-run.mark < subagentProgressInterval {
+	// The throttle reads the run's own counter; the item shows the total.
+	runElapsed := durationOf(w.Usage.DurationMS)
+	if run.marked && runElapsed-run.mark < subagentProgressInterval {
 		return Update{}, false
 	}
-	if meta.Status == subagentRunning && meta.Steps == w.Usage.ToolUses && meta.Duration == elapsed && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
+	steps, elapsed := run.baseSteps+w.Usage.ToolUses, run.baseDuration+runElapsed
+	if meta.Status == subagentRunning && meta.Steps == steps && meta.Duration == elapsed && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
 		return Update{}, false
 	}
-	run.mark, run.marked = elapsed, true
-	meta.Status, meta.Steps, meta.Duration = subagentRunning, w.Usage.ToolUses, elapsed
+	run.mark, run.marked = runElapsed, true
+	meta.Status, meta.Steps, meta.Duration = subagentRunning, steps, elapsed
 	if w.LastToolName != "" {
 		meta.ToolName = w.LastToolName
 	}

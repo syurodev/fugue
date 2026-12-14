@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -247,7 +248,9 @@ func (t *Transcripts) SubagentItems(ctx context.Context, session string, limit i
 	for i := range stored {
 		item, ok, itemErr := t.subagentItem(ctx, session, &stored[i])
 		if itemErr != nil {
-			return nil, itemErr
+			// One unreadable payload only costs the reopen of that subagent.
+			t.logSubagentSkipped(ctx, session, itemErr)
+			continue
 		}
 		if ok {
 			items = append(items, item)
@@ -281,4 +284,13 @@ func (t *Transcripts) subagentItem(ctx context.Context, session string, stored *
 		},
 		Content: content,
 	}, true, nil
+}
+
+func (t *Transcripts) logSubagentSkipped(ctx context.Context, session string, err error) {
+	logger := t.deps.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.DebugContext(ctx, "resume: a stored subagent could not be read and was skipped",
+		"session_id", session, "code", errcode.CodeOf(err))
 }
