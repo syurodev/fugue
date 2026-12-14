@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
-import { type AriaRole, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type AriaAttributes, type AriaRole, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "./Button";
 import { cn } from "./cn";
 import { useSlotFooterHeight } from "./SlotContainer";
 
@@ -87,6 +88,8 @@ export interface VirtualListProps<T> {
   layout?: VirtualListLayout;
   followBottom?: boolean;
   latestLabel?: string;
+  /** Shows the way back to the bottom as a text button with this label (a pill) instead of the round arrow. */
+  jumpLabel?: string;
   gapClassName?: string;
   className?: string;
   viewportClassName?: string;
@@ -94,8 +97,12 @@ export interface VirtualListProps<T> {
   innerClassName?: string;
   ariaLabel?: string;
   role?: AriaRole;
+  /** `aria-live` of the viewport; a `log` announces new rows unless this is `off`. */
+  ariaLive?: AriaAttributes["aria-live"];
   /** Set while the last item still streams (`aria-busy` on the viewport). */
   busy?: boolean;
+  /** Told when following the bottom starts or stops (the user scrolled up, or came back). */
+  onPinnedChange?: (pinned: boolean) => void;
   /** The list is scrolled near its start by the user: load older items. */
   onReachStart?: () => void;
   /** The last item is out of view and still running: the Latest button shows a dot. */
@@ -117,13 +124,16 @@ export function VirtualList<T>({
   layout = "centered",
   followBottom = false,
   latestLabel = "Latest",
+  jumpLabel,
   gapClassName = "pb-3",
   className,
   viewportClassName,
   innerClassName,
   ariaLabel,
   role,
+  ariaLive,
   busy,
+  onPinnedChange,
   onReachStart,
   latestBusy = false,
   anchorRequest,
@@ -169,6 +179,10 @@ export function VirtualList<T>({
   }, [items.length, virtualizer]);
 
   const totalSize = virtualizer.getTotalSize();
+
+  useEffect(() => {
+    onPinnedChange?.(isPinned);
+  }, [isPinned, onPinnedChange]);
 
   useEffect(() => {
     if (!followBottom || !isPinned || items.length === 0) return;
@@ -242,6 +256,7 @@ export function VirtualList<T>({
         ref={scrollRef}
         aria-label={ariaLabel}
         role={role}
+        aria-live={ariaLive}
         aria-busy={busy || undefined}
         data-part="virtual-list-viewport"
         onScroll={handleScroll}
@@ -286,23 +301,36 @@ export function VirtualList<T>({
           data-part="virtual-list-latest"
           className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--slot-footer-h,0px)+var(--space-sm))] z-sticky flex justify-center"
         >
-          <button
-            type="button"
-            onClick={scrollToBottom}
-            aria-label={latestLabel ? `Scroll to ${latestLabel}` : "Scroll to Latest"}
-            title={latestLabel ? `Scroll to ${latestLabel}` : "Scroll to Latest"}
-            className="kit-focus-ring kit-pressable pointer-events-auto relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border-subtle bg-surface-raised/90 text-icon shadow-float backdrop-blur-md transition-colors hover:bg-surface-raised hover:text-fg"
-          >
-            <ArrowDown className="size-[var(--icon-sm)]" strokeWidth={1.75} aria-hidden />
-            {latestBusy ? (
-              <span
-                data-part="virtual-list-latest-busy"
-                role="img"
-                aria-label="running"
-                className="absolute -top-0.5 -right-0.5 inline-block size-2.5 shrink-0 animate-pulse rounded-full border-2 border-surface-raised bg-action motion-reduce:animate-none"
-              />
-            ) : null}
-          </button>
+          {jumpLabel ? (
+            <Button
+              size="xs"
+              variant="secondary"
+              data-part="virtual-list-jump"
+              onClick={scrollToBottom}
+              icon={<ArrowDown className="size-[var(--icon-xs)]" strokeWidth={1.75} aria-hidden />}
+              className="pointer-events-auto rounded-full border-border-subtle bg-surface-raised shadow-float"
+            >
+              {jumpLabel}
+            </Button>
+          ) : (
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              aria-label={latestLabel ? `Scroll to ${latestLabel}` : "Scroll to Latest"}
+              title={latestLabel ? `Scroll to ${latestLabel}` : "Scroll to Latest"}
+              className="kit-focus-ring kit-pressable pointer-events-auto relative inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border-subtle bg-surface-raised/90 text-icon shadow-float backdrop-blur-md transition-colors hover:bg-surface-raised hover:text-fg"
+            >
+              <ArrowDown className="size-[var(--icon-sm)]" strokeWidth={1.75} aria-hidden />
+              {latestBusy ? (
+                <span
+                  data-part="virtual-list-latest-busy"
+                  role="img"
+                  aria-label="running"
+                  className="absolute -top-0.5 -right-0.5 inline-block size-2.5 shrink-0 animate-pulse rounded-full border-2 border-surface-raised bg-action motion-reduce:animate-none"
+                />
+              ) : null}
+            </button>
+          )}
         </div>
       ) : null}
     </div>

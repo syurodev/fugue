@@ -17,13 +17,14 @@ import { QuotaHeavyChip } from "../../QuotaHeavyChip";
 import { useOpenState } from "../../viewStore";
 import { formatDuration } from "../rowSpec";
 import { useLiveTokens, useOptionalSessionContext } from "../SessionContext";
+import { ClampedBlock } from "./ClampedBlock";
 import { MessageActions } from "./MessageActions";
 import { useFullText } from "./OutputBlock";
 
 const ORIGIN_LABEL: Readonly<Record<string, string>> = { lead: "From lead", fugue: "Fugue" };
 
-/** The user's message: a soft pill on the right (Message and Bubble lay it out; the text is plain). */
-export function UserRow({ item }: { readonly item: TranscriptItemVM }) {
+/** The user's message: a soft pill on the right (Message and Bubble lay it out; the text is plain). `clamp` cuts a long one with Show more. */
+export function UserRow({ item, clamp = false }: { readonly item: TranscriptItemVM; readonly clamp?: boolean }) {
   const label = ORIGIN_LABEL[item.metadata.origin || item.turnOrigin];
   const text = displayView(item).text;
   const vendor = useOptionalSessionContext()?.vendor;
@@ -33,7 +34,13 @@ export function UserRow({ item }: { readonly item: TranscriptItemVM }) {
         {label ? <MessageHeader className="justify-end">{label}</MessageHeader> : null}
         <Bubble variant="secondary" align="end">
           <BubbleContent className="whitespace-pre-wrap text-prose text-fg">
-            <MentionedText text={text} />
+            {clamp ? (
+              <ClampedBlock id={item.id}>
+                <MentionedText text={text} />
+              </ClampedBlock>
+            ) : (
+              <MentionedText text={text} />
+            )}
           </BubbleContent>
         </Bubble>
         <QuotaHeavyChip vendor={vendor} text={text} className="self-end" />

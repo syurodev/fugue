@@ -140,6 +140,9 @@ for (const mode of ["light", "dark"] as const) {
     await expect(detail).toContainText("Searching claude adapter for legacy Task tool references.");
     await expect(detail.locator('[data-part="subagent-message"]')).toContainText("only inbound_test.go and normalize_test.go");
     await expect(detail).toContainText("Found two callers of the old name");
+    // The header ends in an icon, not a text badge: a finished run shows a check with its label as the name.
+    await expect(detail.locator('[data-part="subagent-status"]')).toHaveAttribute("aria-label", "Finished");
+    await expect(detail.locator('[data-part="subagent-stop"]')).toHaveCount(0);
     await shot(page, "subagents-slot-detail", mode);
 
     await page.locator('[data-part="subagent-back-button"]').click();
