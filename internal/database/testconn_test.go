@@ -121,10 +121,10 @@ func assertFailedStep(t *testing.T, tc *stepCase) {
 	if diff := cmp.Diff(want, events); diff != "" {
 		t.Fatalf("steps (-want +got):\n%s", diff)
 	}
-	if strings.Contains(res.ServerMessage, testPassword) || strings.Contains(res.ServerMessage, testUser) {
+	if strings.Contains(res.ServerMessage, testPassword) {
 		t.Fatalf("server message leaks: %q", res.ServerMessage)
 	}
-	if res.ServerMessage != "role  rejected " {
+	if res.ServerMessage != "role "+testUser+" rejected "+passwordMarker {
 		t.Fatalf("server message = %q", res.ServerMessage)
 	}
 }
@@ -174,7 +174,7 @@ func TestTestConnectionQueryFailure(t *testing.T) {
 	f := newFixture(t)
 	f.driver.pingErr = newConnectError(errcode.DatabaseUnreachable, "boom "+testUser, &Spec{User: testUser})
 	res, events, err := f.runTest(&TestInput{Config: pgConn("a"), Secrets: Secrets{Password: redact.NewSecret(testPassword)}})
-	if err != nil || res.OK || res.Failed.Step != StepQuery || res.ServerMessage != "boom " {
+	if err != nil || res.OK || res.Failed.Step != StepQuery || res.ServerMessage != "boom "+testUser {
 		t.Fatalf("Test = %+v, %v", res, err)
 	}
 	if events[len(events)-1].Step != StepQuery || events[len(events)-1].Status != StatusFailed {

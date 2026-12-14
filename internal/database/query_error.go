@@ -18,7 +18,7 @@ type QueryError struct {
 // ErrorDetail is what a server said about a failed statement.
 type ErrorDetail struct {
 	SQLState string
-	// Message has the user and password removed, control characters dropped and
+	// Message has the password replaced by a marker, control characters dropped and
 	// is cut at 2 KiB.
 	Message string
 	// Position is the 1-based character offset in the statement, 0 if unknown.
@@ -38,7 +38,7 @@ func newQueryError(code errcode.Code, state, message string, position int, spec 
 	}
 	return &QueryError{
 		err:    errcode.New(code, text),
-		Detail: ErrorDetail{SQLState: cleanName(state), Message: scrub(message, spec.User, spec.Password), Position: max(position, 0)},
+		Detail: ErrorDetail{SQLState: cleanName(state), Message: scrub(message, spec.Password), Position: max(position, 0)},
 	}
 }
 

@@ -221,7 +221,7 @@ func TestPostgresServerErrorTextIsScrubbed(t *testing.T) {
 	if !asConnectErrorOf(err, &ce) || ce.ServerMessage == "" {
 		t.Fatalf("error %T has no server message", err)
 	}
-	if strings.Contains(ce.ServerMessage, testPassword) || strings.Contains(ce.ServerMessage, testUser) || strings.Contains(ce.ServerMessage, "\u202e") {
+	if strings.Contains(ce.ServerMessage, testPassword) || strings.Contains(ce.ServerMessage, "\u202e") {
 		t.Fatalf("server message = %q", ce.ServerMessage)
 	}
 	if strings.Contains(err.Error(), testPassword) || strings.Contains(err.Error(), testUser) {

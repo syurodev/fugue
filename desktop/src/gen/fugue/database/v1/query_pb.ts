@@ -129,8 +129,8 @@ export const DbRowSchema: GenMessage<DbRow> = /*@__PURE__*/
 
 /**
  * DbStatementError is a statement the server refused or could not finish. The
- * message is the server's, cleaned of the user, the password and control
- * characters and cut at 2 KiB; it is untrusted text.
+ * message is the server's, with the password replaced by a marker, control
+ * characters dropped and cut at 2 KiB; it is untrusted text.
  *
  * @generated from message fugue.database.v1.DbStatementError
  */

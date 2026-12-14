@@ -179,7 +179,7 @@ func (f *fixture) saveLive(c *Connection) Connection {
 }
 
 // A wrong password fails at the AUTH step with the typed code, and nothing the
-// server says carries the password or the user.
+// server says carries the password; the user name stays in the text.
 func TestLiveWrongPasswordIsAuthFailedAndScrubbed(t *testing.T) {
 	t.Parallel()
 	for _, srv := range liveServers(t) {
@@ -192,7 +192,7 @@ func TestLiveWrongPasswordIsAuthFailedAndScrubbed(t *testing.T) {
 			if err != nil || res.OK || res.Failed.Step != StepAuth || res.Failed.Code != errcode.DatabaseAuthFailed {
 				t.Fatalf("Test = %+v, %v", res, err)
 			}
-			if strings.Contains(res.ServerMessage, wrong) || strings.Contains(res.ServerMessage, itUser) {
+			if strings.Contains(res.ServerMessage, wrong) || !strings.Contains(res.ServerMessage, itUser) {
 				t.Fatalf("server message = %q", res.ServerMessage)
 			}
 		})

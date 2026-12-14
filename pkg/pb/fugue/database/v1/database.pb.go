@@ -1567,9 +1567,9 @@ type DbTestResult struct {
 	// server_version is the version the server reported, cleaned of control
 	// characters and cut at 256 bytes.
 	ServerVersion string `protobuf:"bytes,3,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
-	// server_message is the error text of the server after the user and the
-	// password were removed, control characters dropped and the text cut at
-	// 2 KiB. It is untrusted text.
+	// server_message is the error text of the server with the password
+	// replaced by a marker, control characters dropped and the text cut at
+	// 2 KiB. The user name stays. It is untrusted text.
 	ServerMessage string `protobuf:"bytes,4,opt,name=server_message,json=serverMessage,proto3" json:"server_message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
