@@ -155,7 +155,10 @@ export function InboxCard({
     const qName = `${radioBaseId}-${q.questionId || String(qi)}`;
     return (
       <QuestionnaireItem key={q.questionId || String(qi)} name={qName} multiple={q.multiSelect} invalid={Boolean(qErr)} required disabled={busy}>
-        <QuestionnaireTitle className="mb-xs text-label text-fg">{q.prompt}</QuestionnaireTitle>
+        <QuestionnaireTitle className="mb-xs text-label text-fg">
+          {q.header ? <span className="mb-2xs block text-caption text-fg-muted">{q.header}</span> : null}
+          {q.prompt}
+        </QuestionnaireTitle>
         {q.options.length > 0 ? (
           <QuestionnaireChoices>
             {q.options.map((opt) => {
@@ -275,7 +278,10 @@ export function InboxCard({
             if (q.secret) {
               return (
                 <div key={q.questionId || String(qi)} data-part="inbox-question" className="flex flex-col gap-sm">
-                  <p className="m-0 whitespace-pre-wrap break-words text-label text-fg">{q.prompt}</p>
+                  <p className="m-0 whitespace-pre-wrap break-words text-label text-fg">
+                    {q.header ? <span className="mb-2xs block text-caption text-fg-muted">{q.header}</span> : null}
+                    {q.prompt}
+                  </p>
                   <InboxSecretQuestion
                     question={q}
                     draft={draft}

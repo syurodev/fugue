@@ -268,6 +268,8 @@ func buildCodexRelayQuestions(req *vendor.ServerRequest) []interaction.Question 
 				Question: q.Question,
 				Options:  opts,
 				Secret:   q.Secret,
+
+				MultiSelect: q.MultiSelect,
 			})
 		}
 		return out

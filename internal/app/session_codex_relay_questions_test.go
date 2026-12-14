@@ -38,6 +38,7 @@ func TestCodexUserInputRequestBecomesARelayedQuestion(t *testing.T) {
 	wantQuestion := InteractionQuestion{
 		QuestionID: envQuestionID,
 		Prompt:     "Select target environment",
+		Header:     "Target",
 		AllowText:  true,
 		Options: []InteractionOption{
 			{ID: optCanary, Label: optCanary, Description: "Canary cluster"},

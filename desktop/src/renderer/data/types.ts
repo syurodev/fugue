@@ -172,6 +172,8 @@ export interface InteractionOptionVM {
 export interface InteractionQuestionVM {
   readonly questionId: string;
   readonly prompt: string;
+  /** The vendor's short label for the question; empty when it gave none. */
+  readonly header: string;
   readonly options: readonly InteractionOptionVM[];
   readonly multiSelect: boolean;
   readonly allowText: boolean;

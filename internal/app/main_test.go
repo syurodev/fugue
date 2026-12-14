@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -88,6 +89,14 @@ const (
 	// the relay detail bound.
 	fakeCLICanUseTool          = "ask-permission:"
 	fakeCLICanUseToolOversized = "ask-permission-oversized"
+	// fakeCLIAskQuestion and fakeCLIExitPlan make the fake CLI send the
+	// can_use_tool of AskUserQuestion (two questions) or ExitPlanMode, both
+	// with requires_user_interaction; control_response frames it reads are
+	// recorded in fakeClaudeStdinFile.
+	fakeCLIAskQuestion   = "ask-question:"
+	fakeCLIExitPlan      = "ask-plan:"
+	fakeClaudeStdinFile  = ".claude-stdin.jsonl"
+	fakeAskQuestionInput = `{"questions":[{"question":"How should I format the output?","header":"Format","options":[{"label":"Summary","description":"Brief overview"},{"label":"Detailed","description":"Full explanation"}],"multiSelect":false},{"question":"Which sections should I include?","header":"Sections","options":[{"label":"Introduction","description":"Opening context"},{"label":"Conclusion","description":"Final summary"}],"multiSelect":true}]}`
 	// fakeRejectResumeID makes the fake CLI refuse its handshake with fakeVendorMarker.
 	fakeRejectResumeID = "7a1b2c3d-0000-4000-8000-00000000dead"
 	fakeVendorMarker   = "UNTRUSTED-VENDOR-TEXT"
@@ -123,8 +132,7 @@ func runFakeCLISession() {
 			writeFakeCLI(`{"type":"control_response","response":{"subtype":"success","request_id":"r"}}` + "\n")
 			writeFakeCLI(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"stop",` + fakeCLISession + "}\n")
 		}
-		if user && (strings.Contains(line, fakeCLICanUseTool) || strings.Contains(line, fakeCLICanUseToolOversized)) {
-			writeFakeCLICanUseTool(line)
+		if handleFakeCLIRequest(line, user) {
 			continue
 		}
 		if user && !strings.Contains(line, fakeCLIHold) {
@@ -151,6 +159,53 @@ func writeFakeCLICanUseTool(line string) {
 		input = `{"command":"` + strings.Repeat("x", interaction.MaxRelayedDetailBytes) + `"}`
 	}
 	writeFakeCLI(`{"type":"control_request","request_id":"` + requestID + `","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu-1","input":` + input + `,"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]}}` + "\n")
+}
+
+// writeFakeCLIInteraction sends a can_use_tool for a tool whose card is the
+// person's answer; the request id follows the prefix in the message text.
+func writeFakeCLIInteraction(line, prefix, tool, input string) {
+	_, id, _ := strings.Cut(line, prefix)
+	if end := strings.Index(id, "\""); end != -1 {
+		id = id[:end]
+	}
+	writeFakeCLI(`{"type":"control_request","request_id":"` + strings.TrimSpace(id) + `","request":{"subtype":"can_use_tool","tool_name":"` + tool + `","tool_use_id":"toolu-ask","input":` + input + `,"requires_user_interaction":true}}` + "\n")
+}
+
+// handleFakeCLIRequest records a control_response the host wrote and sends
+// the can_use_tool request a user message asks for; it reports whether the
+// line was one of those.
+func handleFakeCLIRequest(line string, user bool) bool {
+	switch {
+	case recordFakeClaudeAnswer(line):
+	case user && (strings.Contains(line, fakeCLICanUseTool) || strings.Contains(line, fakeCLICanUseToolOversized)):
+		writeFakeCLICanUseTool(line)
+	case strings.Contains(line, fakeCLIAskQuestion):
+		writeFakeCLIInteraction(line, fakeCLIAskQuestion, "AskUserQuestion", fakeAskQuestionInput)
+	case strings.Contains(line, fakeCLIExitPlan):
+		writeFakeCLIInteraction(line, fakeCLIExitPlan, "ExitPlanMode", `{"plan":"1. do it"}`)
+	default:
+		return false
+	}
+	return true
+}
+
+// recordFakeClaudeAnswer appends a control_response frame the host wrote to
+// the fake CLI's working directory and reports whether the line was one.
+func recordFakeClaudeAnswer(line string) bool {
+	if !strings.Contains(line, `"type":"control_response"`) {
+		return false
+	}
+	f, err := os.OpenFile(fakeClaudeStdinFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return true
+	}
+	if _, werr := f.WriteString(line + "\n"); werr != nil {
+		slog.Error("record the fake CLI answer", "error", werr)
+	}
+	if cerr := f.Close(); cerr != nil {
+		slog.Error("close the fake CLI answer file", "error", cerr)
+	}
+	return true
 }
 
 type fakeCodexInbound struct {

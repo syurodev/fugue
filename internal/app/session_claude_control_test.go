@@ -36,6 +36,7 @@ type approveFixture struct {
 	clk     *clock.Fake
 	session VendorSessionView
 	binding SessionBinding
+	rootDir string
 }
 
 func newApproveFixture(t *testing.T) *approveFixture {
@@ -78,7 +79,8 @@ func startApproveSession(t *testing.T, hp *HostProcess, clk *clock.Fake) *approv
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte("name = \"approve-ws\"\n[[roots]]\nname = \"main\"\npath = \"" + filepath.ToSlash(t.TempDir()) + "\"\naccess = \"rw\"\n")
+	rootDir := t.TempDir()
+	raw := []byte("name = \"approve-ws\"\n[[roots]]\nname = \"main\"\npath = \"" + filepath.ToSlash(rootDir) + "\"\naccess = \"rw\"\n")
 	if _, cfgErr := rt.UpdateWorkspaceConfig(t.Context(), testAppPrincipal, ws.ID, raw, ws.ConfigHash); cfgErr != nil {
 		t.Fatal(cfgErr)
 	}
@@ -98,7 +100,7 @@ func startApproveSession(t *testing.T, hp *HostProcess, clk *clock.Fake) *approv
 	if !ok {
 		t.Fatalf("missing live session binding for %s", session.ID)
 	}
-	return &approveFixture{hp: hp, rt: rt, svc: svc, tools: tools, inter: rt.Interactions(), clk: clk, session: session, binding: binding}
+	return &approveFixture{hp: hp, rt: rt, svc: svc, tools: tools, inter: rt.Interactions(), clk: clk, session: session, binding: binding, rootDir: rootDir}
 }
 
 func (f *approveFixture) subscribeInteractions(t *testing.T) *Subscription {

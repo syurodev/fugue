@@ -106,6 +106,8 @@ type ServerRequestQuestionItem struct {
 	Question string
 	Options  []ServerRequestQuestionOption
 	Secret   bool
+	// MultiSelect lets the user choose several options (Claude AskUserQuestion).
+	MultiSelect bool
 }
 
 // ServerRequestOption is one selectable choice in a relayed confirmation

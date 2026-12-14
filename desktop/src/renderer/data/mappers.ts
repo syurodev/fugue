@@ -159,6 +159,7 @@ function questionFromProto(q: Question): InteractionQuestionVM {
   return {
     questionId: q.questionId,
     prompt: q.prompt,
+    header: q.header,
     options: q.options.map(optionFromProto),
     multiSelect: q.multiSelect,
     allowText: q.allowText,
@@ -195,6 +196,7 @@ interface WireJsonOption {
 interface WireJsonQuestion {
   question_id?: string;
   prompt?: string;
+  header?: string;
   options?: WireJsonOption[];
   multi_select?: boolean;
   allow_text?: boolean;
@@ -239,6 +241,7 @@ export function pendingFromJson(r: WireJsonPending): PendingInteractionVM {
     questions: (r.questions ?? []).map((q) => ({
       questionId: q.question_id ?? "",
       prompt: q.prompt ?? "",
+      header: q.header ?? "",
       options: (q.options ?? []).map(jsonOption),
       multiSelect: q.multi_select ?? false,
       allowText: q.allow_text ?? false,

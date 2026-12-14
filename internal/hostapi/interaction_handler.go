@@ -67,6 +67,7 @@ func protoQuestions(qs []app.InteractionQuestion) []*interactionv1.Question {
 		out = append(out, &interactionv1.Question{
 			QuestionId:  q.QuestionID,
 			Prompt:      q.Prompt,
+			Header:      q.Header,
 			Options:     protoOptions(q.Options),
 			MultiSelect: q.MultiSelect,
 			AllowText:   q.AllowText,

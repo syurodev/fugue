@@ -39,6 +39,7 @@ type InteractionOption struct {
 type InteractionQuestion struct {
 	QuestionID  string              `json:"question_id"`
 	Prompt      string              `json:"prompt"`
+	Header      string              `json:"header,omitempty"`
 	Options     []InteractionOption `json:"options,omitempty"`
 	MultiSelect bool                `json:"multi_select,omitempty"`
 	AllowText   bool                `json:"allow_text,omitempty"`
@@ -96,6 +97,7 @@ func viewFromTicket(t *interaction.Ticket) PendingInteractionView {
 		questions = append(questions, InteractionQuestion{
 			QuestionID:  q.ID,
 			Prompt:      q.Question,
+			Header:      q.Header,
 			Options:     qOpts,
 			MultiSelect: q.MultiSelect,
 			AllowText:   true,
