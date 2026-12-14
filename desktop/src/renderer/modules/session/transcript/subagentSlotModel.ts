@@ -1,5 +1,5 @@
 import { displayView, type TranscriptItemVM } from "../../../data";
-import { inspectRow } from "./rowSpec";
+import { inspectRow, isRunning, stepObject } from "./rowSpec";
 import { type SubagentPhase, subagentPhase, subagentStatusLine } from "./subagentModel";
 import { isEmptyReasoning } from "./turnModel";
 
@@ -16,6 +16,8 @@ export interface SubagentRun {
   readonly durationMillis: number;
   readonly activeTool: string;
   readonly background: boolean;
+  /** The steps running right now, oldest first; always empty for a run that is not active. */
+  readonly runningSteps: readonly TranscriptItemVM[];
   readonly item: TranscriptItemVM;
   readonly children: readonly TranscriptItemVM[];
 }
@@ -27,6 +29,69 @@ export interface SubagentHeaderSummary {
 }
 
 const ACTIVE_PHASES: ReadonlySet<SubagentPhase> = new Set(["running", "background"]);
+
+// Messages and thoughts stream, and a notice (a hook run, a compaction) is not a tool step: none of them is "the step".
+const NOT_STEP_KINDS: ReadonlySet<string> = new Set(["assistant_message", "reasoning", "user_message", "notice"]);
+
+/** A tool step that is in progress: `isRunning` (running, pending, waiting, streaming), the one test the rows and group headers read. */
+export function isRunningStep(item: TranscriptItemVM): boolean {
+  return !NOT_STEP_KINDS.has(item.kind) && isRunning(item);
+}
+
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** A step as the row reads it, in two parts: the verb (`Running`, `Reading`, `Waiting for approval`) and its object (the command, the path). */
+export function stepParts(item: TranscriptItemVM): { readonly label: string; readonly object: string } {
+  const spec = inspectRow(item);
+  return { label: spec.label, object: oneLine(stepObject(item, spec)) };
+}
+
+/** `Running go test ./...`: one line, for the subagents list. */
+export function stepText(item: TranscriptItemVM): string {
+  const { label, object } = stepParts(item);
+  return object ? `${label} ${object}` : label;
+}
+
+/** What the Now bar of an active run says. */
+export interface NowBarModel {
+  /** `step`: a step is in progress; `idle`: none is. */
+  readonly mode: "step" | "idle";
+  /** The step waits for the user: the bar takes the warning tone. */
+  readonly warning: boolean;
+  readonly label: string;
+  /** The step's object on one line (the first line of a command). */
+  readonly object: string;
+  /** Other steps in progress besides the one shown. */
+  readonly more: number;
+  /** The tooltip: the verb and the whole command (every line), then `+N running`. */
+  readonly tooltip: string;
+}
+
+/** The Now bar of a run, or null when the run is not active. A step that waits for the user outranks the others. */
+export function nowBar(run: Pick<SubagentRun, "phase" | "runningSteps">): NowBarModel | null {
+  if (!ACTIVE_PHASES.has(run.phase)) return null;
+  const steps = run.runningSteps;
+  const waiting = steps.findLast((s) => inspectRow(s).warning);
+  const focus = waiting ?? steps.at(-1);
+  if (!focus) {
+    const label = run.phase === "background" ? "Waiting for the next step" : "Thinking…";
+    return { mode: "idle", warning: false, label, object: "", more: 0, tooltip: label };
+  }
+  const spec = inspectRow(focus);
+  const object = oneLine(stepObject(focus, spec));
+  const more = steps.length - 1;
+  // A command keeps its lines in the tooltip; every other object is already one line.
+  const whole = spec.verb === "ran" && spec.command ? spec.command.trim() : object;
+  const base = whole ? `${spec.label} ${whole}` : spec.label;
+  return { mode: "step", warning: spec.warning, label: spec.label, object, more, tooltip: more > 0 ? `${base}\n+${more} running` : base };
+}
+
+/** The steps of `children` in progress: one pass, in order. */
+export function collectRunningSteps(children: readonly TranscriptItemVM[]): readonly TranscriptItemVM[] {
+  const out: TranscriptItemVM[] = [];
+  for (const child of children) if (isRunningStep(child)) out.push(child);
+  return out;
+}
 
 function runningStatusLine(stepCount: number): string {
   if (stepCount <= 0) return "Running";
@@ -70,6 +135,8 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
     const workSteps = children.filter((c) => c.kind !== "assistant_message" && c.kind !== "reasoning").length;
     const stepCount = Math.max(item.metadata.stepCount, workSteps);
     const status = subagentStatusLine(item);
+    const runningSteps = ACTIVE_PHASES.has(phase) ? collectRunningSteps(children) : [];
+    const newest = runningSteps.findLast((s) => inspectRow(s).warning) ?? runningSteps.at(-1);
 
     return {
       id: item.id,
@@ -78,12 +145,13 @@ export function extractSubagentRuns(items: readonly TranscriptItemVM[]): readonl
       prompt: view.input,
       output: view.text,
       phase,
-      statusLine: status?.text ?? runningStatusLine(stepCount),
+      statusLine: newest ? stepText(newest) : (status?.text ?? runningStatusLine(stepCount)),
       danger: status?.danger ?? false,
       stepCount,
       durationMillis: item.metadata.durationMillis,
       activeTool: item.metadata.tool,
       background: item.metadata.background,
+      runningSteps,
       item,
       children,
     };

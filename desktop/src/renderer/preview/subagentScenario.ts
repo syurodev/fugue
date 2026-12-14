@@ -7,7 +7,7 @@ import { TranscriptKind as K, type TranscriptEntry } from "../../gen/fugue/trans
 import { entry, type PreviewScenario } from "./previewHost";
 import { transcriptScenario } from "./scenarios";
 
-export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished", "one", "three", "many", "long", "huge"] as const;
+export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished", "one", "three", "many", "long", "idle", "approval", "huge"] as const;
 export type SubagentState = (typeof SUBAGENT_STATES)[number];
 
 const T0 = Date.parse("2026-12-08T09:00:00Z");
@@ -147,9 +147,13 @@ export function subagentScenario(state: SubagentState): PreviewScenario {
       );
       break;
     }
-    case "long": {
+    case "long":
+    case "idle":
+    case "approval": {
+      // FUG-329: `idle` is `long` without the last running step, the moment the model writes its next command.
       // FUG-327: one running subagent with about twenty children, for the Events and Transcript views.
-      add(LONG.id, "t1", K.SUBAGENT, agent(LONG));
+      // `idle` runs in the foreground, so its bar reads `Thinking…` (a background run reads `Waiting for the next step`).
+      add(LONG.id, "t1", K.SUBAGENT, agent(state === "long" ? LONG : { ...LONG, background: false }));
       const child = { taskId: `task-${LONG.id}` };
       const model = "claude-sonnet-5-5";
       add("l-m1", "t1", K.ASSISTANT_MESSAGE, {
@@ -197,10 +201,19 @@ export function subagentScenario(state: SubagentState): PreviewScenario {
         metadata: { ...child, model },
         view: { text: "Two callers remain, both in the adapter tests. Checking the last file now." },
       });
-      add("l-b4", "t1", K.TOOL_CALL, {
-        metadata: { ...child, tool: "Bash", status: "running" },
-        view: { input: '{"command":"go test ./internal/vendoradapter/claude/..."}', text: "" },
-      });
+      if (state === "long") {
+        add("l-b4", "t1", K.TOOL_CALL, {
+          metadata: { ...child, tool: "Bash", status: "running" },
+          view: { input: '{"command":"go test ./internal/vendoradapter/claude/..."}', text: "" },
+        });
+      }
+      if (state === "approval") {
+        // FUG-329: the last step waits for the user, which is when the bar must not say the model is thinking.
+        add("l-w1", "t1", K.TOOL_CALL, {
+          metadata: { ...child, tool: "Bash", status: "waiting", requestKind: "approval" },
+          view: { input: '{"command":"git push origin main"}', text: "" },
+        });
+      }
       break;
     }
     case "huge": {

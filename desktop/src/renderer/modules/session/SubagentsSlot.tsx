@@ -1,13 +1,16 @@
 import { AlertCircle, ArrowLeft, Bot, CheckCircle2, ChevronRight, MinusCircle } from "lucide-react";
 import { useCallback, useMemo } from "react";
-import { Badge, Button, cn, EmptyState, ScrollArea, SlotContainer, Spinner, Trace } from "../../../kit";
+import { Button, cn, EmptyState, ScrollArea, SlotContainer, Spinner, Trace } from "../../../kit";
 import { displayView, type TranscriptItemVM, useStopSessionTask, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
 import { canStopRun, SubagentHeaderStatus } from "./SubagentHeaderStatus";
+import { RunNowBar } from "./SubagentNowBar";
 import { SubagentTranscriptView } from "./SubagentTranscriptView";
 import { SubagentViewSwitch, useRunViews } from "./SubagentViewSwitch";
+import { useRunningStepJump } from "./subagentJump";
 import { FileRefsProvider } from "./transcript/FileRefsProvider";
+import { LiveDots } from "./transcript/rows/LiveDots";
 import { AssistantRow } from "./transcript/rows/MessageRows";
 import { WorkRow } from "./transcript/rows/WorkRow";
 import { SessionContext, useOptionalSessionContext } from "./transcript/SessionContext";
@@ -57,7 +60,7 @@ function buildSubagentSegments(children: readonly TranscriptItemVM[]): readonly 
 }
 
 /** The selected run's transcript: child messages, grouped steps, and the final report when it adds something. */
-function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
+export function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
   const session = useOptionalSessionContext();
   const scope = session ? { workspaceId: session.workspaceId, rootName: session.rootName } : undefined;
   const segments = useMemo(() => buildSubagentSegments(run.children), [run.children]);
@@ -72,7 +75,7 @@ function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
           <Trace key={seg.key} data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
             <div className="flex flex-col gap-xs">
               {seg.items.map((child) => (
-                <WorkRow key={child.id} item={child} />
+                <WorkRow key={child.id} item={child} subagent={active} />
               ))}
             </div>
           </Trace>
@@ -89,6 +92,8 @@ function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
           <MarkdownView text={run.output} trust="trusted" localImageScope={scope} />
         </div>
       ) : null}
+
+      {active && run.runningSteps.length === 0 && (segments.length > 0 || showOutput) ? <LiveDots /> : null}
 
       {segments.length === 0 && !showOutput ? (
         <EmptyState
@@ -138,6 +143,8 @@ export function SubagentsSlot({ pane }: SlotProps) {
   // The chosen view is the slot's own, per run, for as long as the slot lives; the saved layout never holds it.
   const { viewOf, setView } = useRunViews();
   const view = viewOf(selectedRun?.id);
+
+  const { eventsRef, jump } = useRunningStepJump();
 
   const openRun = (run: SubagentRun) => actions.openInThisSlot({ ...pane, itemId: run.id });
   const backToList = () => actions.openInThisSlot({ ...pane, itemId: undefined });
@@ -190,13 +197,15 @@ export function SubagentsSlot({ pane }: SlotProps) {
             </div>
           </div>
 
+          <RunNowBar key={selectedRun.id} run={selectedRun} onJump={view === "events" ? jump : undefined} />
+
           <SessionContext value={sessionContext}>
             <FileRefsProvider sessionId={sessionId} workspaceId={sessionContext.workspaceId} rootName={sessionContext.rootName}>
               {view === "transcript" ? (
                 <SubagentTranscriptView key={selectedRun.id} run={selectedRun} />
               ) : (
                 <ScrollArea className="min-h-0 min-w-0 flex-1">
-                  <div data-part="subagent-events" className="mx-auto flex w-full min-w-0 max-w-[760px] flex-col gap-md px-4 py-4">
+                  <div ref={eventsRef} data-part="subagent-events" className="mx-auto flex w-full min-w-0 max-w-[760px] flex-col gap-md px-4 py-4">
                     {selectedRun.prompt ? (
                       <div className="rounded-xl border border-border-subtle bg-surface-raised/60 px-md py-sm">
                         <div className="mb-xxs text-caption font-medium text-fg-muted">Prompt</div>
