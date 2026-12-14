@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SubagentTranscript } from "./SubagentsSlot";
 import { item } from "./transcript/fixtures";
 import { ToolRow } from "./transcript/rows/ToolRow";
 import { SessionContext } from "./transcript/SessionContext";
+import { extractSubagentRuns } from "./transcript/subagentSlotModel";
 
 vi.mock("../../data", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../data")>();
@@ -79,6 +81,42 @@ describe("the running row in the subagent Events list", () => {
 
   it("leaves the main transcript's rows alone", () => {
     const host = mount(false);
+    expect(host.querySelector("[data-step-running]")).toBeNull();
+    expect(host.querySelector('[data-part="tool-row"] [class*="animate-spin"]')).toBeNull();
+  });
+});
+
+describe("the subagent Events list of a run that ended", () => {
+  const parent = (status: string) => item({ id: "p", kind: "subagent", sequence: 1, meta: { status, taskId: "task-1" }, view: { title: "x", input: "Audit" } });
+
+  function mountEvents(status: string) {
+    const [run] = extractSubagentRuns([parent(status), bash("c", "running")]);
+    if (!run) throw new Error("no run");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(SessionContext, { value: ctx }, createElement(SubagentTranscript, { run })),
+        ),
+      ),
+    );
+    mounted = { root, host };
+    return host;
+  }
+
+  it("marks a pending child while the run is active", () => {
+    const host = mountEvents("running");
+    expect(host.querySelector('[data-part="tool-row"][data-step-running="true"]')).not.toBeNull();
+    expect(spins(host.querySelector<HTMLElement>('[data-part="tool-row"]') ?? undefined)).toBe(true);
+  });
+
+  it("shows no running marker on a pending child once the run has ended", () => {
+    const host = mountEvents("succeeded");
+    expect(host.querySelector('[data-part="tool-row"]')).not.toBeNull();
     expect(host.querySelector("[data-step-running]")).toBeNull();
     expect(host.querySelector('[data-part="tool-row"] [class*="animate-spin"]')).toBeNull();
   });

@@ -60,7 +60,7 @@ function buildSubagentSegments(children: readonly TranscriptItemVM[]): readonly 
 }
 
 /** The selected run's transcript: child messages, grouped steps, and the final report when it adds something. */
-function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
+export function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
   const session = useOptionalSessionContext();
   const scope = session ? { workspaceId: session.workspaceId, rootName: session.rootName } : undefined;
   const segments = useMemo(() => buildSubagentSegments(run.children), [run.children]);
@@ -75,7 +75,7 @@ function SubagentTranscript({ run }: { readonly run: SubagentRun }) {
           <Trace key={seg.key} data-part="subagent-steps" className="rounded-xl border border-border-subtle bg-surface-base p-md">
             <div className="flex flex-col gap-xs">
               {seg.items.map((child) => (
-                <WorkRow key={child.id} item={child} subagent />
+                <WorkRow key={child.id} item={child} subagent={active} />
               ))}
             </div>
           </Trace>
