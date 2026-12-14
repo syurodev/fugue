@@ -1,9 +1,11 @@
 // A macOS app opened from Finder, the Dock or `open` gets launchd's minimal
-// PATH, so the host cannot find `claude`, `codex`, `agy` or `gh`. On darwin the
-// main process asks the user's login shell for its PATH once, merges it with
-// the inherited PATH and a few well-known directories, and hands the result to
-// the host. Other platforms keep PATH untouched. The environment and the PATH
-// value are never logged.
+// PATH, and a Linux app started from a desktop launcher (the installed .deb)
+// gets the session's PATH without what the user's shell rc adds, such as
+// ~/.local/bin. Either way the host cannot find `claude`, `codex`, `agy` or
+// `gh`. On darwin and linux the main process asks the user's login shell for
+// its PATH once, merges it with the inherited PATH and a few well-known
+// directories, and hands the result to the host. Windows keeps PATH untouched.
+// The environment and the PATH value are never logged.
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -12,7 +14,9 @@ import os from "node:os";
 import path from "node:path";
 
 export const LOGIN_SHELL_TIMEOUT_MS = 3_000;
-const DEFAULT_SHELL = "/bin/zsh";
+const DARWIN_SHELL = "/bin/zsh";
+// Linux has no /bin/zsh guarantee; /bin/sh always exists.
+const LINUX_SHELL = "/bin/sh";
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 export interface ShellExecOptions {
@@ -32,14 +36,19 @@ export interface LoginShellPathDeps {
 }
 
 /** Directories that commonly hold the vendor CLIs and `gh`, in lookup order. */
-function wellKnownDirs(homeDir: string): string[] {
-  return ["/opt/homebrew/bin", "/usr/local/bin", path.posix.join(homeDir, ".local", "bin")];
+function wellKnownDirs(platform: NodeJS.Platform, homeDir: string): string[] {
+  const local = path.posix.join(homeDir, ".local", "bin");
+  if (platform === "linux") {
+    return [local, "/usr/local/bin", "/snap/bin", path.posix.join(homeDir, ".npm-global", "bin"), "/home/linuxbrew/.linuxbrew/bin"];
+  }
+  return ["/opt/homebrew/bin", "/usr/local/bin", local];
 }
 
-/** The shell to ask: `$SHELL` when it is an absolute path, else /bin/zsh. */
-export function pickShell(env: Readonly<Record<string, string | undefined>>): string {
+/** The shell to ask: `$SHELL` when it is an absolute path, else /bin/sh on linux and /bin/zsh elsewhere. */
+export function pickShell(env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform = "darwin"): string {
   const shell = env.SHELL;
-  return shell !== undefined && shell !== "" && path.posix.isAbsolute(shell) && !shell.includes("\0") ? shell : DEFAULT_SHELL;
+  if (shell !== undefined && shell !== "" && path.posix.isAbsolute(shell) && !shell.includes("\0")) return shell;
+  return platform === "linux" ? LINUX_SHELL : DARWIN_SHELL;
 }
 
 /** Builds the `-c` script that prints PATH between two sentinels. */
@@ -87,7 +96,7 @@ function splitPath(value: string | undefined): string[] {
 }
 
 async function queryLoginShellPath(deps: LoginShellPathDeps): Promise<string[] | undefined> {
-  const shell = pickShell(deps.env);
+  const shell = pickShell(deps.env, deps.platform);
   const token = randomBytes(12).toString("hex");
   const open = `__FUGUE_PATH_${token}_BEGIN__`;
   const close = `__FUGUE_PATH_${token}_END__`;
@@ -101,17 +110,17 @@ async function queryLoginShellPath(deps: LoginShellPathDeps): Promise<string[] |
 }
 
 /**
- * The PATH the host should run with. On darwin this is the login-shell PATH,
+ * The PATH the host should run with. On darwin and linux this is the login-shell PATH,
  * then the inherited PATH, then the well-known directories that exist. Any
- * failure falls back to the inherited PATH. Elsewhere PATH is returned as is.
+ * failure falls back to the inherited PATH. On other platforms PATH is returned as is.
  */
 export async function resolveHostPath(deps: LoginShellPathDeps): Promise<string | undefined> {
   const inherited = deps.env.PATH;
-  if (deps.platform !== "darwin") return inherited;
+  if (deps.platform !== "darwin" && deps.platform !== "linux") return inherited;
 
   const fromShell = (await queryLoginShellPath(deps)) ?? [];
   const known: string[] = [];
-  for (const dir of wellKnownDirs(deps.homeDir)) {
+  for (const dir of wellKnownDirs(deps.platform, deps.homeDir)) {
     if (isSafeDir(dir) && (await deps.dirExists(dir))) known.push(dir);
   }
   const merged = mergePathLists([fromShell, splitPath(inherited), known]);

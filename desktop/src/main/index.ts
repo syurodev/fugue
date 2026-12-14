@@ -40,7 +40,7 @@ const outDir = path.join(__dirname, "..");
 const rendererDir = path.join(outDir, "renderer");
 const dataDir = resolveDataDir();
 
-// macOS only: the login-shell PATH, resolved once. Started now so it runs while
+// macOS and Linux: the login-shell PATH, resolved once. Started now so it runs while
 // the app boots; the host spawn awaits it (at most 3 s), window creation does not.
 const resolveHostPath = createHostPathResolver();
 void resolveHostPath();
