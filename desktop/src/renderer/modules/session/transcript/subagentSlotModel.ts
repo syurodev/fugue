@@ -24,7 +24,6 @@ export interface SubagentHeaderSummary {
   readonly total: number;
   readonly activeCount: number;
   readonly headline: string;
-  readonly primaryRun?: SubagentRun;
 }
 
 const ACTIVE_PHASES: ReadonlySet<SubagentPhase> = new Set(["running", "background"]);
@@ -109,5 +108,5 @@ export function summarizeSubagents(runs: readonly SubagentRun[], fallbackBackgro
   const activeCount = Math.max(activeRuns.length, fallbackBackgroundCount);
   const primaryRun = activeRuns[0] ?? runs[0];
   const headline = primaryRun?.title ?? (activeCount > 0 ? `${activeCount} running` : `${total} completed`);
-  return { total, activeCount, headline, primaryRun };
+  return { total, activeCount, headline };
 }

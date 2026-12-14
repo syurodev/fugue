@@ -41,9 +41,10 @@ afterEach(() => {
 describe("SubagentsHeaderButton", () => {
   it("shows an avatar group with the overflow circle and no readable text but the count", () => {
     const runs = [run("a", { phase: "running" }), run("b"), run("c", { danger: true }), run("d"), run("e")];
-    const host = mount({ total: 5, activeCount: 1, headline: "Task a", primaryRun: runs[0] }, runs);
+    // 1 failed over all runs; only the first 3 get avatars.
+    const host = mount({ total: 5, activeCount: 1, headline: "Task a" }, runs);
     const button = host.querySelector('[data-part="composer-subagents-button"]') as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("1 running subagent, 5 total. Open subagents");
+    expect(button.getAttribute("aria-label")).toBe("1 running subagent, 5 total, 1 failed. Open subagents");
     expect(button.hasAttribute("title")).toBe(false);
     expect(button.querySelectorAll('[data-slot="avatar"]')).toHaveLength(3);
     expect(button.querySelector('[data-slot="avatar-group-count"]')?.textContent).toBe("+2");
@@ -55,11 +56,22 @@ describe("SubagentsHeaderButton", () => {
 
   it("has no text inside the button when there is no overflow", () => {
     const runs = [run("a"), run("b")];
-    const host = mount({ total: 2, activeCount: 0, headline: "Task b", primaryRun: runs[0] }, runs);
+    const host = mount({ total: 2, activeCount: 0, headline: "Task b" }, runs);
     const button = host.querySelector("button") as HTMLButtonElement;
     expect(button.getAttribute("aria-label")).toBe("2 subagents. Open subagents");
     expect(button.querySelector('[data-slot="avatar-group-count"]')).toBeNull();
     expect(button.textContent?.replace(/[A-Z]/g, "")).toBe("");
+  });
+
+  it("shows the Bot icon on a placeholder and on a run without a title letter", () => {
+    const host = mount({ total: 2, activeCount: 0, headline: "" }, [run("a", { title: "!!!" })]);
+    expect(host.querySelectorAll('[data-slot="avatar-fallback"] svg')).toHaveLength(2);
+  });
+
+  it("labels the overflow circle 99+ past 99", () => {
+    const many = Array.from({ length: 120 }, (_, i) => run(`r${i}`));
+    const host = mount({ total: 120, activeCount: 0, headline: "Task r0" }, many);
+    expect(host.querySelector('[data-slot="avatar-group-count"]')?.textContent).toBe("99+");
   });
 
   it("calls onOpen on click", () => {

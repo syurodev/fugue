@@ -29,9 +29,25 @@ async function open(page: Page, scenario: string, mode: string): Promise<void> {
 }
 
 const CASES = [
-  { scenario: "one", label: "1 run", avatars: 1, overflow: null, dots: 0, tooltip: "1 total" },
-  { scenario: "three", label: "3 runs, one running", avatars: 3, overflow: null, dots: 1, tooltip: "1 running, 3 total" },
-  { scenario: "many", label: "12 runs, one failed", avatars: 3, overflow: "+9", dots: 1, tooltip: "12 total" },
+  { scenario: "one", label: "1 run", avatars: 1, overflow: null, dots: 0, tooltip: "1 total", label2: "1 subagent. Open subagents" },
+  {
+    scenario: "three",
+    label: "3 runs, one running",
+    avatars: 3,
+    overflow: null,
+    dots: 1,
+    tooltip: "1 running, 3 total",
+    label2: "1 running subagent, 3 total. Open subagents",
+  },
+  {
+    scenario: "many",
+    label: "12 runs, one failed",
+    avatars: 3,
+    overflow: "+9",
+    dots: 1,
+    tooltip: "12 total, 1 failed",
+    label2: "12 subagents, 1 failed. Open subagents",
+  },
 ] as const;
 
 for (const mode of ["light", "dark"] as const) {
@@ -47,6 +63,7 @@ for (const mode of ["light", "dark"] as const) {
       await expect(button.locator('[data-slot="avatar-badge"]')).toHaveCount(c.dots);
       if (c.overflow) await expect(button.locator('[data-slot="avatar-group-count"]')).toHaveText(c.overflow);
       else await expect(button.locator('[data-slot="avatar-group-count"]')).toHaveCount(0);
+      await expect(button).toHaveAttribute("aria-label", c.label2);
       expect(((await button.getAttribute("title")) ?? "").length).toBe(0);
       expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
 
@@ -57,7 +74,23 @@ for (const mode of ["light", "dark"] as const) {
 
       await settle(page);
       await page.locator('[data-part="composer-tray"]').screenshot({ path: path.join(SHOTS_DIR, `fug326-subagents-avatar-group-${c.scenario}-${mode}.png`) });
+      await button.click();
+      await expect(page.locator('[data-part="subagent-list"]')).toBeVisible();
       expect(errors).toEqual([]);
     });
   }
 }
+
+test("FUG-326: keyboard focus shows the tooltip and Enter opens the Subagents slot", async ({ page }) => {
+  await open(page, "many", "light");
+  const button = page.locator('[data-part="composer-subagents-button"]');
+  await page.locator('[data-part="composer-subagents-button"]').evaluate((el) => (el as unknown as { focus(o: object): void }).focus({ focusVisible: true }));
+  await expect(button).toBeFocused();
+  await expect(page.locator(".z-tooltip")).toContainText("12 total, 1 failed");
+  await settle(page);
+  const tray = await page.locator('[data-part="composer-tray"]').boundingBox();
+  if (!tray) throw new Error("composer tray has no box");
+  await page.screenshot({ path: path.join(SHOTS_DIR, "fug326-subagents-avatar-group-focus-light.png"), clip: { ...tray, height: tray.height + 24 } });
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-part="subagent-list"]')).toBeVisible();
+});
