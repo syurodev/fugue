@@ -27,8 +27,8 @@ const maxVersionBytes = 256
 // text of the code, never the server's text, a host or a user.
 type ConnectError struct {
 	err *errcode.Error
-	// ServerMessage is the text the server sent, with the user and the password
-	// removed, control characters dropped and cut at 2 KiB. It is untrusted.
+	// ServerMessage is the text the server sent, with the password
+	// replaced by a marker, control characters dropped and cut at 2 KiB. It is untrusted.
 	ServerMessage string
 	// TunnelCode is the code the SSH service gave when the tunnel could not be
 	// opened (for example ssh.host_key_unknown); empty otherwise.
@@ -69,44 +69,72 @@ func newConnectError(code errcode.Code, server string, spec *Spec) *ConnectError
 		code = errcode.DatabaseUnreachable
 		msg, _ = connectMessage(code)
 	}
-	return &ConnectError{err: errcode.New(code, msg), ServerMessage: scrub(server, spec.User, spec.Password)}
+	return &ConnectError{err: errcode.New(code, msg), ServerMessage: scrub(server, spec.Password)}
 }
 
-// scrub cleans text a server sent before it leaves the host: it removes every
-// occurrence of the password and of the user, drops control and bidi
-// characters, and cuts the result at 2 KiB. Removal runs before and after the
-// control characters go, so a value split by one cannot survive.
-func scrub(text, user string, password []byte) string {
-	text = removeAll(text, user, string(password))
+// passwordMarker replaces each copy of the password in server text. It names
+// what it hides, so a reader never mistakes the gap for an empty value.
+const passwordMarker = "\u2039password\u203a"
+
+// scrub cleans text a server sent before it leaves the host: it replaces every
+// occurrence of the password with a visible marker, drops control and bidi
+// characters, and cuts the result at 2 KiB. The user name is not a secret and
+// stays in the text. Masking runs before and after the control characters go,
+// so a password split by one cannot survive, and before the cut, so the cut
+// never shows part of it.
+func scrub(text string, password []byte) string {
+	text = maskPassword(text, string(password))
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
 	}, text)
-	text = removeAll(text, user, string(password))
+	text = maskPassword(text, string(password))
 	if len(text) > MaxServerMessageBytes {
-		cut := MaxServerMessageBytes
-		for cut > 0 && !utf8.RuneStart(text[cut]) {
-			cut--
-		}
-		text = text[:cut]
+		text = text[:cutAt(text, MaxServerMessageBytes)]
 	}
 	return text
 }
 
-func removeAll(text string, secrets ...string) string {
-	for _, v := range secrets {
-		if v != "" {
-			text = strings.ReplaceAll(text, v, "")
-		}
+// maskPassword replaces every copy of password outside an existing marker, so a
+// second pass never nests markers when the password is a part of the marker.
+func maskPassword(text, password string) string {
+	if password == "" {
+		return text
 	}
-	return text
+	parts := strings.Split(text, passwordMarker)
+	for i, p := range parts {
+		parts[i] = strings.ReplaceAll(p, password, passwordMarker)
+	}
+	return strings.Join(parts, passwordMarker)
+}
+
+// cutAt returns the largest cut point at or below limit that is a rune start
+// and does not fall inside a marker.
+func cutAt(text string, limit int) int {
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], passwordMarker)
+		if i < 0 || from+i >= cut {
+			break
+		}
+		start := from + i
+		if cut < start+len(passwordMarker) {
+			cut = start
+			break
+		}
+		from = start + len(passwordMarker)
+	}
+	return cut
 }
 
 // cleanVersion cleans a server version string.
 func cleanVersion(v string) string {
-	v = scrub(v, "", nil)
+	v = scrub(v, nil)
 	if len(v) > maxVersionBytes {
 		v = v[:maxVersionBytes]
 		for len(v) > 0 && !utf8.ValidString(v) {
@@ -166,7 +194,7 @@ func isConnFailure(err error) bool {
 
 // cleanName cleans a database name a server sent.
 func cleanName(name string) string {
-	return scrub(name, "", nil)
+	return scrub(name, nil)
 }
 
 // codedTransport finds, anywhere in the chain of err, one of our own transport

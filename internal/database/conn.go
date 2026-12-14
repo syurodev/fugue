@@ -88,7 +88,7 @@ func (n *noticeList) add(text string) {
 	if len(n.items) >= maxNotices {
 		return
 	}
-	text = scrub(text, "", nil)
+	text = scrub(text, nil)
 	if len(text) > maxNoticeBytes {
 		text = text[:maxNoticeBytes]
 	}

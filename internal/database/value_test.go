@@ -181,7 +181,7 @@ func TestQueryErrorScrubsTheServerText(t *testing.T) {
 	t.Parallel()
 	spec := &Spec{User: "app_user", Password: []byte("hunter2-secret")}
 	e := newQueryError(errcode.DatabaseQueryFailed, "28P01\x00", "password hunter2-secret for app_user\x1b[31m failed "+strings.Repeat("x", 5000), -3, spec)
-	if strings.Contains(e.Detail.Message, "hunter2-secret") || strings.Contains(e.Detail.Message, "app_user") || strings.ContainsRune(e.Detail.Message, 0x1b) ||
+	if strings.Contains(e.Detail.Message, "hunter2-secret") || !strings.Contains(e.Detail.Message, "app_user") || !strings.Contains(e.Detail.Message, passwordMarker) || strings.ContainsRune(e.Detail.Message, 0x1b) ||
 		len(e.Detail.Message) > MaxServerMessageBytes || e.Detail.SQLState != "28P01" || e.Detail.Position != 0 {
 		t.Fatalf("detail = %q (%d bytes), state %q, position %d", e.Detail.Message, len(e.Detail.Message), e.Detail.SQLState, e.Detail.Position)
 	}

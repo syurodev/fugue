@@ -11,37 +11,39 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
-// Server error text is untrusted: the password and the user go, control and
-// bidi characters go, and the text is cut at 2 KiB.
-func TestScrubRemovesSecretsControlCharactersAndCapsTheText(t *testing.T) {
+// Server error text is untrusted: the password is masked, control and bidi
+// characters go, and the text is cut at 2 KiB. The user name stays.
+func TestScrubMasksThePasswordDropsControlCharactersAndCapsTheText(t *testing.T) {
 	t.Parallel()
 	hidden := []byte("zq9-canary")
+	m := passwordMarker
 	cases := map[string]string{
-		"authentication failed for user \"app_user\" with zq9-canary": "authentication failed for user \"\" with ",
-		"role app_user does not exist":                                "role  does not exist",
-		"split zq9-\x00canary by a control char":                      "split  by a control char",
-		"split app_\u202euser by bidi":                                "split  by bidi",
+		"authentication failed for user \"app_user\" with zq9-canary": "authentication failed for user \"app_user\" with " + m,
+		"role app_user does not exist":                                "role app_user does not exist",
+		"split zq9-\x00canary by a control char":                      "split " + m + " by a control char",
+		"split zq9-\u202ecanary by bidi":                              "split " + m + " by bidi",
 		"line one\nline two\r\x1b[31mred":                             "line oneline two[31mred",
-		"zq9-canaryzq9-canary":                                        "",
+		"zq9-canaryzq9-canary":                                        m + m,
 	}
 	for in, want := range cases {
-		if got := scrub(in, testUser, hidden); got != want {
+		if got := scrub(in, hidden); got != want {
 			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
 		}
 	}
 	long := strings.Repeat("é", MaxServerMessageBytes)
-	got := scrub(long, "", nil)
+	got := scrub(long, nil)
 	if len(got) > MaxServerMessageBytes || !strings.HasPrefix(long, got) {
 		t.Errorf("the cut text is %d bytes", len(got))
 	}
-	if got := scrub(strings.Repeat("a", MaxServerMessageBytes+10), "", nil); len(got) != MaxServerMessageBytes {
+	if got := scrub(strings.Repeat("a", MaxServerMessageBytes+10), nil); len(got) != MaxServerMessageBytes {
 		t.Errorf("cut at %d bytes", len(got))
 	}
-	if got := scrub("bad \xff utf8", "", nil); strings.Contains(got, "\xff") {
+	if got := scrub("bad \xff utf8", nil); strings.Contains(got, "\xff") {
 		t.Errorf("invalid UTF-8 survived: %q", got)
 	}
 	if got := cleanVersion(strings.Repeat("v", 400)); len(got) != maxVersionBytes {
@@ -65,7 +67,7 @@ func TestConnectErrorCarriesOnlyTheFixedTextAndScrubbedServerMessage(t *testing.
 	if strings.Contains(ce.Error(), testUser) || strings.Contains(ce.Error(), "FATAL") {
 		t.Errorf("the error holds the server's text: %v", ce)
 	}
-	if strings.Contains(ce.ServerMessage, testPassword) || strings.Contains(ce.ServerMessage, testUser) {
+	if strings.Contains(ce.ServerMessage, testPassword) {
 		t.Errorf("the server message leaks: %q", ce.ServerMessage)
 	}
 	// An unknown code falls back to unreachable.
@@ -143,5 +145,49 @@ func TestNameListIsCapped(t *testing.T) {
 	c.add("sh\u202eop\n")
 	if c.names[0] != "shop" {
 		t.Fatalf("uncleaned name %q", c.names[0])
+	}
+}
+
+// A short password is still masked; a short user name is left alone and does
+// not damage the message.
+func TestScrubKeepsAShortUserAndMasksAShortPassword(t *testing.T) {
+	t.Parallel()
+	msg := "password authentication failed for user \"e\" (pw x)"
+	if got := scrub(msg, []byte("x")); got != "password authentication failed for user \"e\" (pw "+passwordMarker+")" {
+		t.Errorf("scrub = %q", got)
+	}
+	spec := &Spec{User: "e", Password: []byte("secret")}
+	ce := newConnectError(errcode.DatabaseAuthFailed, "role e rejected secret", spec)
+	if ce.ServerMessage != "role e rejected "+passwordMarker {
+		t.Errorf("server message = %q", ce.ServerMessage)
+	}
+}
+
+// A password that is part of the marker text does not nest markers.
+func TestScrubDoesNotNestMarkers(t *testing.T) {
+	t.Parallel()
+	if got := scrub("pw password end", []byte("password")); got != "pw "+passwordMarker+" end" {
+		t.Errorf("scrub = %q", got)
+	}
+}
+
+// The cut comes after the mask: it never exposes password bytes, never leaves
+// half a marker, and stays valid UTF-8.
+func TestScrubCutNeverExposesThePasswordOrHalfAMarker(t *testing.T) {
+	t.Parallel()
+	pw := []byte("zq9-canary")
+	for pad := MaxServerMessageBytes - 2*len(passwordMarker); pad <= MaxServerMessageBytes+2; pad++ {
+		in := strings.Repeat("a", pad) + "zq9-canary" + "zq9-" + "\x00" + "canary" + strings.Repeat("é", 10)
+		got := scrub(in, pw)
+		if len(got) > MaxServerMessageBytes || !utf8.ValidString(got) {
+			t.Fatalf("pad %d: %d bytes, valid=%v", pad, len(got), utf8.ValidString(got))
+		}
+		if strings.Contains(got, "zq9") || strings.Contains(got, "canary") {
+			t.Fatalf("pad %d: password bytes in the cut text", pad)
+		}
+		rest := strings.ReplaceAll(got, passwordMarker, "")
+		if strings.ContainsAny(rest, "\u2039\u203a") || strings.Contains(rest, "passw") {
+			t.Fatalf("pad %d: half a marker at the end: %q", pad, got[len(got)-12:])
+		}
 	}
 }
