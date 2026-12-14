@@ -176,23 +176,18 @@ describe("subagentSlotModel", () => {
     expect(summarizeSubagents(finished)).toMatchObject({
       total: 2,
       activeCount: 0,
-      eyebrow: "Subagents",
       headline: "Check guard",
-      countBadge: "2",
     });
 
     expect(summarizeSubagents([], 2)).toMatchObject({
       total: 2,
       activeCount: 2,
-      eyebrow: "Subagents",
       headline: "2 running",
-      countBadge: "+1",
     });
 
     expect(summarizeSubagents([], 0)).toEqual({
       total: 0,
       activeCount: 0,
-      eyebrow: "",
       headline: "",
     });
   });

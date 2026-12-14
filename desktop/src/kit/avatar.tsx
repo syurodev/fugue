@@ -2,7 +2,7 @@ import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import type * as React from "react";
 import { cn } from "./cn";
 
-// shadcn base-nova `avatar`, with the kit's `cn`; the group and count parts are left out until a screen needs them.
+// shadcn base-nova `avatar`, with the kit's `cn`; `AvatarGroup` and `AvatarGroupCount` come from the same registry item; the ring colour is the kit surface so the overlap reads on the composer in both themes.
 function Avatar({ className, size = "default", ...props }: AvatarPrimitive.Root.Props & { size?: "default" | "sm" | "lg" }) {
   return (
     <AvatarPrimitive.Root
@@ -51,4 +51,29 @@ function AvatarBadge({ className, children, ...props }: React.ComponentProps<"sp
   );
 }
 
-export { Avatar, AvatarBadge, AvatarFallback };
+/** Overlapping row of avatars; each avatar gets a surface-coloured ring that cuts the one beneath it. */
+function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="avatar-group"
+      className={cn("group/avatar-group flex -space-x-2 *:data-[slot=avatar]:ring-2 *:data-[slot=avatar]:ring-surface-base", className)}
+      {...props}
+    />
+  );
+}
+
+/** The `+N` circle that closes an avatar group; it follows the group's avatar size. */
+function AvatarGroupCount({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="avatar-group-count"
+      className={cn(
+        "relative flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-small text-muted-foreground ring-2 ring-surface-base group-has-data-[size=lg]/avatar-group:size-10 group-has-data-[size=sm]/avatar-group:size-6 group-has-data-[size=sm]/avatar-group:text-caption",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export { Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarGroupCount };

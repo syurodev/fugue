@@ -7,7 +7,7 @@ import { TranscriptKind as K, type TranscriptEntry } from "../../gen/fugue/trans
 import { entry, type PreviewScenario } from "./previewHost";
 import { transcriptScenario } from "./scenarios";
 
-export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished"] as const;
+export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished", "one", "three", "many"] as const;
 export type SubagentState = (typeof SUBAGENT_STATES)[number];
 
 const T0 = Date.parse("2026-12-08T09:00:00Z");
@@ -101,6 +101,42 @@ export function subagentScenario(state: SubagentState): PreviewScenario {
       add(DOCS.id, "t1", K.SUBAGENT, agent(DOCS));
       add("a1", "t1", K.ASSISTANT_MESSAGE, { metadata: { model: "claude-sonnet-4-6" }, view: { text: "Two agents are working in the background." } });
       break;
+    case "one":
+      add("one", "t1", K.SUBAGENT, agent({ ...SCAN, id: "one", status: "succeeded", steps: 5, millis: 40000, result: "Done" }));
+      break;
+    case "three": {
+      // Oldest first; the sort puts the running one in front.
+      add("t-a", "t1", K.SUBAGENT, agent({ ...DOCS, id: "t-a", status: "succeeded", steps: 6, millis: 52000, result: "Done" }));
+      add("t-b", "t1", K.SUBAGENT, agent({ ...DOCS, id: "t-b", status: "succeeded", steps: 3, millis: 21000, result: "Done" }));
+      add("t-c", "t1", K.SUBAGENT, agent(SCAN));
+      break;
+    }
+    case "many": {
+      const names = ["Explore the repo", "Review the guard", "Map the adapters", "Check the specs", "Lint the kit", "Trace the stream"];
+      for (let i = 0; i < 11; i += 1) {
+        add(
+          `m-${i}`,
+          "t1",
+          K.SUBAGENT,
+          agent({
+            ...DOCS,
+            id: `m-${i}`,
+            description: `${names[i % names.length]} ${i + 1}`,
+            status: "succeeded",
+            steps: 2 + i,
+            millis: 9000 + i * 3000,
+            result: "Done",
+          }),
+        );
+      }
+      add(
+        "m-fail",
+        "t1",
+        K.SUBAGENT,
+        agent({ ...DOCS, id: "m-fail", description: "Build the package", status: "failed", steps: 2, millis: 8000, result: "The build failed." }),
+      );
+      break;
+    }
     case "finished":
       add(
         "done",
