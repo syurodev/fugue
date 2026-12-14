@@ -183,7 +183,7 @@ function SlotCard({
   const actions = useMemo<SlotActions>(
     () => ({
       openInThisSlot: (next: NewPaneInput) => dispatch({ type: "open_in_slot", pane: next, targetSlotId: pane.id }),
-      openInNewSlot: (next: NewPaneInput) => dispatch({ type: "split_slot", slotId: pane.id, direction: "right", pane: next }),
+      openInNewSlot: (next: NewPaneInput) => dispatch({ type: "open_new_slot", slotId: pane.id, pane: next }),
       openBeside: (next: NewPaneInput) => dispatch({ type: "open_beside", slotId: pane.id, pane: next }),
       close: () => dispatch({ type: "close_slot", slotId: pane.id }),
       canClose: slotCount > 1,

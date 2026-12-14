@@ -1,4 +1,5 @@
 import { mergeFileTabs, type NewPaneInput, type SlotPane, slotHasUnsaved, unsavedOfSlot } from "../slot";
+import { findReusableSlot } from "./slotDedupeModel";
 import { canDragSlot, canDropSlot, computeSlotDropTarget, dropSlot, type SlotDropKind, type SlotDropTarget, type SlotRect } from "./slotDropModel";
 import { cloneColumns, findSlotPosition, listSlots, MAX_GRID_COLUMNS, MAX_ROWS_PER_COLUMN, makeEmptyPane, normalizeColumns } from "./slotGridHelpers";
 import { setColumnWeights, setRowWeights } from "./slotResizeModel";
@@ -29,6 +30,7 @@ export type SlotGridAction =
   | { readonly type: "drop_slot"; readonly sourceSlotId: string; readonly target: SlotDropTarget }
   | { readonly type: "open_in_slot"; readonly pane: NewPaneInput; readonly targetSlotId?: string }
   | { readonly type: "open_companion"; readonly pane: NewPaneInput }
+  | { readonly type: "open_new_slot"; readonly slotId: string; readonly pane: NewPaneInput }
   | { readonly type: "open_beside"; readonly slotId: string; readonly pane: NewPaneInput }
   | { readonly type: "resize_columns"; readonly index: number; readonly weights: readonly [number, number] }
   | { readonly type: "resize_rows"; readonly colIndex: number; readonly row: number; readonly weights: readonly [number, number] }
@@ -341,6 +343,18 @@ function openCompanion(state: SlotGridState, pane: NewPaneInput): SlotGridState 
   return openInSlot(state, pane, state.activeSlotId);
 }
 
+/** "Open in a new slot" without duplicates (FUG-324): focus or retarget the slot already showing it, else split right. */
+function openNewSlot(state: SlotGridState, originId: string, pane: NewPaneInput): SlotGridState {
+  const reuse = findReusableSlot(state, pane);
+  if (!reuse) return splitSlot(state, originId, "right", pane);
+  const base = reuse.mode === "retarget" ? openInSlot(state, pane, reuse.slotId) : state;
+  return {
+    ...base,
+    activeSlotId: reuse.slotId,
+    maximizedSlotId: base.maximizedSlotId && base.maximizedSlotId !== reuse.slotId ? null : base.maximizedSlotId,
+  };
+}
+
 /** The File slot a File pane joins: the one of its session, or, for a pane with no session (a new `.sql` file), the one of its workspace and root. */
 function sameFileOwner(existing: SlotPane, incoming: NewPaneInput): boolean {
   if (incoming.sessionId) return existing.sessionId === incoming.sessionId;
@@ -470,6 +484,8 @@ export function slotGridReducer(state: SlotGridState, action: SlotGridAction): S
       return openInSlot(state, action.pane, action.targetSlotId);
     case "open_companion":
       return openCompanion(state, action.pane);
+    case "open_new_slot":
+      return openNewSlot(state, action.slotId, action.pane);
     case "open_beside":
       return openBeside(state, action.slotId, action.pane);
     case "resize_columns":
