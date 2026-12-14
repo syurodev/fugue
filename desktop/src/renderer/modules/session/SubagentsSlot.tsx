@@ -1,9 +1,10 @@
 import { AlertCircle, ArrowLeft, Bot, CheckCircle2, ChevronRight, MinusCircle } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { Badge, Button, cn, EmptyState, ScrollArea, SlotContainer, Spinner, Trace } from "../../../kit";
-import { displayView, type TranscriptItemVM, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
+import { displayView, type TranscriptItemVM, useStopSessionTask, useTranscript, useVendorProbes, useVendorSessions } from "../../data";
 import { MarkdownView } from "../../markdown";
 import { type SlotProps, useSlotActions, useSlotChrome } from "../../slot";
+import { canStopRun, SubagentHeaderStatus } from "./SubagentHeaderStatus";
 import { SubagentTranscriptView } from "./SubagentTranscriptView";
 import { SubagentViewSwitch, useRunViews } from "./SubagentViewSwitch";
 import { FileRefsProvider } from "./transcript/FileRefsProvider";
@@ -24,30 +25,6 @@ function PhaseIcon({ phase }: { readonly phase: SubagentPhase }) {
     return <AlertCircle className="size-[var(--icon-sm)] shrink-0 text-status-danger" strokeWidth={1.75} aria-hidden />;
   }
   return <MinusCircle className="size-[var(--icon-sm)] shrink-0 text-icon-muted" strokeWidth={1.75} aria-hidden />;
-}
-
-function phaseBadgeProps(phase: SubagentPhase): { readonly variant: "neutral" | "status"; readonly status?: "info" | "success" | "danger" } {
-  if (phase === "failed") return { variant: "status", status: "danger" };
-  if (phase === "running" || phase === "background") return { variant: "status", status: "info" };
-  if (phase === "finished") return { variant: "status", status: "success" };
-  return { variant: "neutral" };
-}
-
-function phaseLabel(phase: SubagentPhase): string {
-  switch (phase) {
-    case "running":
-      return "Running";
-    case "background":
-      return "In background";
-    case "finished":
-      return "Finished";
-    case "failed":
-      return "Failed";
-    case "stopped":
-      return "Stopped";
-    case "ended":
-      return "Ended";
-  }
 }
 
 type SubagentTranscriptSegment =
@@ -134,6 +111,7 @@ export function SubagentsSlot({ pane }: SlotProps) {
   const actions = useSlotActions();
   const sessionId = pane.sessionId ?? "";
   const transcript = useTranscript(sessionId);
+  const stopTask = useStopSessionTask(sessionId);
   const { data: sessions = [] } = useVendorSessions();
   const { data: probes = [] } = useVendorProbes();
   const session = sessions.find((s) => s.sessionId === sessionId);
@@ -202,7 +180,12 @@ export function SubagentsSlot({ pane }: SlotProps) {
               </div>
               <div className="flex shrink-0 items-center gap-sm">
                 <SubagentViewSwitch value={view} onChange={(next) => setView(selectedRun.id, next)} />
-                <Badge {...phaseBadgeProps(selectedRun.phase)}>{phaseLabel(selectedRun.phase)}</Badge>
+                <SubagentHeaderStatus
+                  phase={selectedRun.phase}
+                  canStop={canStopRun(selectedRun.phase, selectedRun.taskId, Boolean(capability?.backgroundTaskControl))}
+                  stopping={stopTask.isPending}
+                  onStop={() => stopTask.mutate(selectedRun.taskId)}
+                />
               </div>
             </div>
           </div>

@@ -65,6 +65,10 @@ for (const mode of ["light", "dark"] as const) {
     expect(tBr).toBeGreaterThan(0);
     await expect(page.locator('[data-part="subagent-events"]')).toBeVisible();
     await expect(page.getByRole("log", { name: "Subagent transcript" })).toHaveCount(0);
+    // No text badge: the header ends in an icon whose label is its name (this frame has no task control, so a status icon).
+    const detail = page.locator('[data-part="subagent-transcript"]');
+    await expect(detail.locator('[data-part="subagent-status"]')).toHaveAttribute("aria-label", "In background");
+    await expect(detail.getByText("In background", { exact: true })).toHaveCount(0);
     await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-events-${mode}.png`) });
 
@@ -147,3 +151,25 @@ test("FUG-327: a run of 500 children opens in the Transcript view as a window of
   testInfo.annotations.push({ type: "perf", description: `500 children: Events to Transcript in ${opened.toFixed(0)} ms, ${drawn} rows drawn` });
   console.info(`FUG-327 500 children: switch to Transcript ${opened.toFixed(0)} ms (two frames), ${drawn} rows in the DOM`);
 });
+
+for (const mode of ["light", "dark"] as const) {
+  test(`FUG-327 ${mode}: a running subagent in a narrow slot ends its header in an icon-only Stop button`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 640 });
+    await page.goto(`${server.url}/?session-preview=subagents-long&slot=subagents&theme=${mode}`, { waitUntil: "networkidle" });
+    await page.evaluate(async () => {
+      await (globalThis as unknown as { document: { fonts: { ready: Promise<unknown> } } }).document.fonts.ready;
+    });
+    await page.locator('[data-part="subagent-list-row"]').first().click();
+    const detail = page.locator('[data-part="subagent-transcript"]');
+    const stop = detail.getByRole("button", { name: "Stop subagent" });
+    await expect(stop).toBeVisible();
+    await expect(stop).toHaveText("");
+    await expect(detail.locator('[data-part="subagent-status"]')).toHaveCount(0);
+    // The title truncates; the switch and the icon stay on the title row.
+    const rowTop = async (loc: typeof stop) => Math.round((await loc.boundingBox())?.y ?? -1);
+    const title = detail.getByRole("heading", { level: 3 });
+    expect(Math.abs((await rowTop(title)) - (await rowTop(stop)))).toBeLessThan(12);
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-stop-narrow-${mode}.png`) });
+  });
+}
