@@ -67,12 +67,12 @@ describe("mergePathLists", () => {
 });
 
 describe("resolveHostPath", () => {
-  it("leaves PATH untouched off darwin and never runs a shell", async () => {
+  it("leaves PATH untouched on win32 and never runs a shell", async () => {
     const exec: ShellExecFn = async () => {
       throw new Error("must not run");
     };
-    expect(await resolveHostPath(deps({ platform: "linux", exec, env: { PATH: "/usr/bin:.:rel" } }))).toBe("/usr/bin:.:rel");
-    expect(await resolveHostPath(deps({ platform: "linux", exec, env: {} }))).toBeUndefined();
+    expect(await resolveHostPath(deps({ platform: "win32", exec, env: { PATH: "/usr/bin:.:rel" } }))).toBe("/usr/bin:.:rel");
+    expect(await resolveHostPath(deps({ platform: "win32", exec, env: {} }))).toBeUndefined();
   });
 
   it("parses the shell PATH between sentinels, ignoring rc noise before and after", async () => {
@@ -157,6 +157,51 @@ describe("resolveHostPath", () => {
       throw new Error("x");
     };
     expect(await resolveHostPath(deps({ exec, env: { PATH: "rel:." } }))).toBe("rel:.");
+  });
+});
+
+describe("resolveHostPath on linux (FUG-319)", () => {
+  const linux = (over: Partial<LoginShellPathDeps> = {}): LoginShellPathDeps =>
+    deps({ platform: "linux", homeDir: "/home/u", env: { PATH: "/usr/bin:/bin", SHELL: "/usr/bin/zsh" }, ...over });
+
+  it("uses the login-shell PATH first and merges the inherited PATH", async () => {
+    const exec = echoingExec("/home/u/.local/bin:/usr/bin", { before: "motd\n" });
+    expect(await resolveHostPath(linux({ exec }))).toBe("/home/u/.local/bin:/usr/bin:/bin");
+  });
+
+  it("appends only the existing linux well-known dirs, never /opt/homebrew/bin", async () => {
+    const exec = echoingExec("/usr/bin");
+    const existing = new Set(["/opt/homebrew/bin", "/home/u/.local/bin", "/snap/bin", "/home/u/.npm-global/bin", "/home/linuxbrew/.linuxbrew/bin"]);
+    const result = await resolveHostPath(linux({ exec, env: { PATH: "/usr/bin" }, dirExists: async (d) => existing.has(d) }));
+    expect(result).toBe("/usr/bin:/home/u/.local/bin:/snap/bin:/home/u/.npm-global/bin:/home/linuxbrew/.linuxbrew/bin");
+  });
+
+  it("skips well-known dirs that do not exist", async () => {
+    const exec = echoingExec("/usr/bin");
+    const result = await resolveHostPath(linux({ exec, env: { PATH: "/usr/bin" }, dirExists: async (d) => d === "/usr/local/bin" }));
+    expect(result).toBe("/usr/bin:/usr/local/bin");
+  });
+
+  it("falls back to the inherited PATH plus well-known dirs on a timeout or failure", async () => {
+    const exec: ShellExecFn = async () => {
+      throw new Error("login shell timed out");
+    };
+    expect(await resolveHostPath(linux({ exec }))).toBe("/usr/bin:/bin");
+    expect(await resolveHostPath(linux({ exec: async () => "no sentinels", dirExists: async (d) => d === "/snap/bin" }))).toBe("/usr/bin:/bin:/snap/bin");
+  });
+
+  it("asks /bin/sh when $SHELL is missing or relative, and keeps an absolute $SHELL", async () => {
+    const files: string[] = [];
+    const exec: ShellExecFn = async (file, args, options) => {
+      files.push(file);
+      return echoingExec("/x")(file, args, options);
+    };
+    await resolveHostPath(linux({ exec, env: { PATH: "/usr/bin" } }));
+    await resolveHostPath(linux({ exec, env: { PATH: "/usr/bin", SHELL: "zsh" } }));
+    await resolveHostPath(linux({ exec }));
+    expect(files).toEqual(["/bin/sh", "/bin/sh", "/usr/bin/zsh"]);
+    expect(pickShell({}, "linux")).toBe("/bin/sh");
+    expect(pickShell({}, "darwin")).toBe("/bin/zsh");
   });
 });
 
