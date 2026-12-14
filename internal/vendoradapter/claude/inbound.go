@@ -61,8 +61,8 @@ type wireInboundControlRequest struct {
 }
 
 type wireControlResponseFrame struct {
-	Type     string `json:"type"`
-	Response wireControlResponseBody
+	Type     string                  `json:"type"`
+	Response wireControlResponseBody `json:"response"`
 }
 
 type wireControlResponseBody struct {
@@ -101,11 +101,24 @@ func (n *Normalizer) inboundPermissionRequest(env *envelope, w *wireInboundContr
 		summary = inboundConfirmSummary
 	}
 	kind := vendor.ServerRequestConfirm
+	var (
+		questions []vendor.ServerRequestQuestionItem
+		askKey    *askAnswerKey
+	)
 	if w.Request.RequiresUserInteraction {
 		// A tool whose card is the person's answer (AskUserQuestion,
 		// ExitPlanMode) is a question, not a permission: it is relayed as one
 		// and never auto-answered.
 		kind = vendor.ServerRequestQuestion
+		if w.Request.ToolName == toolAskUserQuestion {
+			// The card carries the model's own questions and options; a list
+			// that cannot be parsed keeps the generic card.
+			if items, key, parsed := parseAskUserQuestion(w.Request.Input); parsed {
+				questions, askKey = items, key
+				summary = askSummary(items)
+				n.rememberInboundAsk(w.RequestID, key)
+			}
+		}
 	}
 	// The vendor's own suggestions make the session grant offerable: without
 	// a readable suggestion list the relay offers allow-once and deny only.
@@ -133,6 +146,8 @@ func (n *Normalizer) inboundPermissionRequest(env *envelope, w *wireInboundContr
 		// user's note rides the deny answer verbatim (VR-05).
 		Options:       options,
 		OptionDetails: details,
+		Questions:     questions,
+		AllowFreeText: askKey != nil,
 	}}
 }
 
@@ -193,12 +208,41 @@ func (n *Normalizer) rememberInboundSuggestions(id, suggestions string) {
 	}
 }
 
-// clearInboundSuggestions releases any unanswered can_use_tool suggestions
-// and the nested-subagent ownership links when the session closes.
+// rememberInboundAsk stores the answer key of one relayed AskUserQuestion;
+// it runs under the normalizer lock and bounds retained entries.
+func (n *Normalizer) rememberInboundAsk(id string, key *askAnswerKey) {
+	if n.inboundAsks == nil {
+		n.inboundAsks = map[string]*askAnswerKey{}
+	}
+	if _, exists := n.inboundAsks[id]; !exists {
+		n.inboundAskOrder = append(n.inboundAskOrder, id)
+	}
+	n.inboundAsks[id] = key
+	for len(n.inboundAsks) > maxInboundSuggestions && len(n.inboundAskOrder) > 0 {
+		oldest := n.inboundAskOrder[0]
+		n.inboundAskOrder = n.inboundAskOrder[1:]
+		delete(n.inboundAsks, oldest)
+	}
+}
+
+// takeInboundAsk removes and returns the answer key of one inbound request.
+func (n *Normalizer) takeInboundAsk(id string) *askAnswerKey {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	key := n.inboundAsks[id]
+	delete(n.inboundAsks, id)
+	return key
+}
+
+// clearInboundSuggestions releases any unanswered can_use_tool suggestions,
+// question answer keys and the nested-subagent ownership links when the
+// session closes.
 func (n *Normalizer) clearInboundSuggestions() {
 	n.mu.Lock()
 	n.inboundSuggestions = nil
 	n.inboundSuggestionOrder = nil
+	n.inboundAsks = nil
+	n.inboundAskOrder = nil
 	n.parentSubagent = nil
 	n.mu.Unlock()
 }
@@ -227,6 +271,7 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 		return errcode.Wrap(errcode.Canceled, "claude control answer canceled", err)
 	}
 	pending := s.normalizer.takeInboundSuggestions(req.ID)
+	ask := s.normalizer.takeInboundAsk(req.ID)
 	s.mu.Lock()
 	closed := s.state == stateClosed
 	answered := s.answeredControls[req.ID]
@@ -243,7 +288,7 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 	if answered {
 		return errcode.New(errcode.FailedPrecondition, "claude control request already answered")
 	}
-	raw, err := encodeControlAnswer(req.ID, d, pending)
+	raw, err := encodeControlAnswer(req.ID, d, pending, ask)
 	if err != nil {
 		return err
 	}
@@ -266,8 +311,8 @@ func (s *Session) Resolve(ctx context.Context, req vendor.ApprovalRef, d vendor.
 // request rather than a choice the user never made. A session grant scopes
 // the vendor's own suggestions to the session; without suggestions it
 // degrades to the plain allow.
-func encodeControlAnswer(id string, d vendor.Decision, suggestions string) ([]byte, error) {
-	body, err := controlAnswerBody(d, suggestions)
+func encodeControlAnswer(id string, d vendor.Decision, suggestions string, ask *askAnswerKey) ([]byte, error) {
+	body, err := controlAnswerBody(d, suggestions, ask)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +326,7 @@ func encodeControlAnswer(id string, d vendor.Decision, suggestions string) ([]by
 
 // controlAnswerBody picks the response body of one decision: the behavior
 // payload on a success, the fixed host error otherwise.
-func controlAnswerBody(d vendor.Decision, suggestions string) (wireControlResponseBody, error) {
+func controlAnswerBody(d vendor.Decision, suggestions string, ask *askAnswerKey) (wireControlResponseBody, error) {
 	var (
 		body wireControlResponseBody
 		err  error
@@ -291,6 +336,12 @@ func controlAnswerBody(d vendor.Decision, suggestions string) (wireControlRespon
 		body = wireControlResponseBody{Subtype: levelError, Error: "claude control request failed"}
 	case d.Cancelled:
 		body = wireControlResponseBody{Subtype: levelError, Error: cancelledAnswerText}
+	case d.Allow && ask != nil:
+		// An AskUserQuestion answers with its questions and the answers keyed
+		// by question text; the dialog answers below keep their own shape.
+		var payload json.RawMessage
+		payload, err = askAnswerPayload(ask, d.Answers)
+		body = wireControlResponseBody{Subtype: controlResponseSuccess, Payload: payload}
 	case d.Allow && len(d.Answers) > 0:
 		body, err = marshalAnswerBody(behaviorPayload{Behavior: controlAllow, Answers: d.Answers})
 	case d.Allow && d.AllowSession:

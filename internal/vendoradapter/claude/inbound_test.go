@@ -157,13 +157,13 @@ func TestResolveAnswerShapes(t *testing.T) {
 		wantSub     string
 		wantJSON    string
 	}{
-		{"allow", vendor.Decision{Allow: true}, "", controlResponseSuccess, `{"behavior":"allow"}`},
+		{"allow", vendor.Decision{Allow: true}, "", controlResponseSuccess, allowOnlyPayload},
 		{"session grant scopes the vendor's suggestions", vendor.Decision{Allow: true, AllowSession: true}, `[{"type":"addRules","rules":[{"toolName":"Bash"}],"destination":"settings"}]`, controlResponseSuccess, `{"behavior":"allow","updatedPermissions":[{"destination":"session","rules":[{"toolName":"Bash"}],"type":"addRules"}]}`},
-		{"session grant without suggestions degrades to the plain allow", vendor.Decision{Allow: true, AllowSession: true}, "", controlResponseSuccess, `{"behavior":"allow"}`},
+		{"session grant without suggestions degrades to the plain allow", vendor.Decision{Allow: true, AllowSession: true}, "", controlResponseSuccess, allowOnlyPayload},
 		{"deny with the user's note", vendor.Decision{Message: "use the sandbox instead"}, "", controlResponseSuccess, `{"behavior":"deny","message":"use the sandbox instead"}`},
 		{"dialog answers", vendor.Decision{Allow: true, Answers: map[string][]string{"db": {"Postgres"}}}, "", controlResponseSuccess, `{"behavior":"allow","answers":{"db":["Postgres"]}}`},
 	} {
-		raw, err := encodeControlAnswer(inboundRequestID, tc.decision, tc.suggestions)
+		raw, err := encodeControlAnswer(inboundRequestID, tc.decision, tc.suggestions, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -191,7 +191,7 @@ func TestResolveAnswerShapes(t *testing.T) {
 		{"cancelled", vendor.Decision{Cancelled: true}, cancelledAnswerText},
 		{"host error", vendor.Decision{Error: errcode.New(errcode.FailedPrecondition, "unavailable")}, "claude control request failed"},
 	} {
-		raw, err := encodeControlAnswer(inboundRequestID, tc.decision, "")
+		raw, err := encodeControlAnswer(inboundRequestID, tc.decision, "", nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -368,5 +368,172 @@ func TestInboundSuggestionsBoundedAndCleared(t *testing.T) {
 	secondNewestID := fmt.Sprintf("req-%d", maxInboundSuggestions+8)
 	if got := n.takeInboundSuggestions(secondNewestID); got != "" {
 		t.Fatalf("clearInboundSuggestions left entry %s: %q", secondNewestID, got)
+	}
+}
+
+const (
+	askOptSummary      = "Summary"
+	askOptIntroduction = "Introduction"
+	askOptConclusion   = "Conclusion"
+	allowOnlyPayload   = `{"behavior":"allow"}`
+)
+
+// askUserQuestionFrame is the can_use_tool frame the CLI sends for an
+// AskUserQuestion with two questions: a single-select and a multi-select.
+const askUserQuestionFrame = `{"type":"control_request","request_id":"req-ask-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"toolu-ask","requires_user_interaction":true,"input":{"questions":[{"question":"How should I format the output?","header":"Format","options":[{"label":"Summary","description":"Brief overview"},{"label":"Detailed","description":"Full explanation"}],"multiSelect":false},{"question":"Which sections should I include?","header":"Sections","options":[{"label":"Introduction","description":"Opening context"},{"label":"Conclusion","description":"Final summary"}],"multiSelect":true}]}}}`
+
+func relayAskUserQuestion(t *testing.T, frame string) (*Normalizer, *vendor.ServerRequest) {
+	t.Helper()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	obs := feed(t, n, frame)
+	if obs.ServerRequest == nil {
+		t.Fatal("no server request relayed")
+	}
+	return n, obs.ServerRequest
+}
+
+func TestInboundAskUserQuestionParsesQuestions(t *testing.T) {
+	t.Parallel()
+	_, req := relayAskUserQuestion(t, askUserQuestionFrame)
+	if req.Kind != vendor.ServerRequestQuestion || req.Method != controlMethodCanUseTool || !req.AllowFreeText {
+		t.Fatalf("relayed request = %+v, want a free-text question", req)
+	}
+	if req.Summary != "How should I format the output?; Which sections should I include?" {
+		t.Fatalf("summary = %q, want the question texts", req.Summary)
+	}
+	want := []vendor.ServerRequestQuestionItem{
+		{
+			ID: "q1", Header: "Format", Question: "How should I format the output?",
+			Options: []vendor.ServerRequestQuestionOption{
+				{Key: askOptSummary, Label: askOptSummary, Description: "Brief overview"},
+				{Key: "Detailed", Label: "Detailed", Description: "Full explanation"},
+			},
+		},
+		{
+			ID: "q2", Header: "Sections", Question: "Which sections should I include?", MultiSelect: true,
+			Options: []vendor.ServerRequestQuestionOption{
+				{Key: askOptIntroduction, Label: askOptIntroduction, Description: "Opening context"},
+				{Key: askOptConclusion, Label: askOptConclusion, Description: "Final summary"},
+			},
+		},
+	}
+	if diff := cmp.Diff(want, req.Questions); diff != "" {
+		t.Fatalf("questions (-want +got):\n%s", diff)
+	}
+}
+
+func TestInboundAskUserQuestionAnswerShapes(t *testing.T) {
+	t.Parallel()
+	const questions = `[{"question":"How should I format the output?","header":"Format","options":[{"label":"Summary","description":"Brief overview"},{"label":"Detailed","description":"Full explanation"}],"multiSelect":false},{"question":"Which sections should I include?","header":"Sections","options":[{"label":"Introduction","description":"Opening context"},{"label":"Conclusion","description":"Final summary"}],"multiSelect":true}]`
+	for _, tc := range []struct {
+		name     string
+		decision vendor.Decision
+		want     string
+	}{
+		{
+			"single select and multi select",
+			vendor.Decision{Allow: true, Answers: map[string][]string{"q1": {askOptSummary}, "q2": {askOptIntroduction, askOptConclusion}}},
+			`{"behavior":"allow","updatedInput":{"questions":` + questions + `,"answers":{"How should I format the output?":"Summary","Which sections should I include?":"Introduction, Conclusion"}}}`,
+		},
+		{
+			"multi select with Other free text",
+			vendor.Decision{Allow: true, Answers: map[string][]string{"q1": {"my own format"}, "q2": {askOptIntroduction, "an appendix"}}},
+			`{"behavior":"allow","updatedInput":{"questions":` + questions + `,"answers":{"How should I format the output?":"my own format","Which sections should I include?":"Introduction, an appendix"}}}`,
+		},
+		{
+			"unanswered question has no key",
+			vendor.Decision{Allow: true, Answers: map[string][]string{"q2": {askOptConclusion}}},
+			`{"behavior":"allow","updatedInput":{"questions":` + questions + `,"answers":{"Which sections should I include?":"Conclusion"}}}`,
+		},
+		{
+			"deny keeps the user's note",
+			vendor.Decision{Message: "ask me later"},
+			`{"behavior":"deny","message":"ask me later"}`,
+		},
+	} {
+		n, _ := relayAskUserQuestion(t, askUserQuestionFrame)
+		raw, err := encodeControlAnswer("req-ask-1", tc.decision, "", n.takeInboundAsk("req-ask-1"))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		want := `{"type":"control_response","response":{"subtype":"success","request_id":"req-ask-1","response":` + tc.want + `}}`
+		if string(raw) != want {
+			t.Fatalf("%s: control_response\n got %s\nwant %s", tc.name, raw, want)
+		}
+	}
+}
+
+// TestInboundAskUserQuestionBoundsUntrustedText pins that long text is cropped
+// for the card while the answer still keys on the full question text.
+func TestInboundAskUserQuestionBoundsUntrustedText(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("é", maxAskQuestionBytes)
+	frame := fmt.Sprintf(`{"type":"control_request","request_id":"req-ask-2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"toolu-ask2","requires_user_interaction":true,"input":{"questions":[{"question":%q,"header":%q,"options":[{"label":"a"},{"label":"a"},{"label":""},{"label":"b"}]}]}}}`, long, strings.Repeat("h", 1000))
+	n, req := relayAskUserQuestion(t, frame)
+	q := req.Questions[0]
+	if len(q.Question) > maxAskQuestionBytes || len(q.Header) > maxAskHeaderBytes || !strings.HasSuffix(q.Question, askTruncationSuffix) {
+		t.Fatalf("question text not bounded: %d bytes, header %d bytes", len(q.Question), len(q.Header))
+	}
+	if len(req.Summary) > maxAskSummaryBytes {
+		t.Fatalf("summary is %d bytes, want at most %d", len(req.Summary), maxAskSummaryBytes)
+	}
+	if diff := cmp.Diff([]string{"a", "b"}, []string{q.Options[0].Key, q.Options[1].Key}); diff != "" || len(q.Options) != 2 {
+		t.Fatalf("options %+v, want the distinct non-empty labels", q.Options)
+	}
+	raw, err := encodeControlAnswer("req-ask-2", vendor.Decision{Allow: true, Answers: map[string][]string{"q1": {"a"}}}, "", n.takeInboundAsk("req-ask-2"))
+	if err != nil || !strings.Contains(string(raw), `"answers":{"`+long+`":"a"}`) {
+		t.Fatalf("answer %s (%v) does not key on the full question text", raw, err)
+	}
+}
+
+// TestInboundAskUserQuestionMalformedKeepsTheGenericCard pins the fallback:
+// a question list that cannot be answered unambiguously is relayed as before.
+func TestInboundAskUserQuestionMalformedKeepsTheGenericCard(t *testing.T) {
+	t.Parallel()
+	for name, input := range map[string]string{
+		"no questions":   `{"questions":[]}`,
+		"not a list":     `{"questions":"x"}`,
+		"empty text":     `{"questions":[{"question":"","options":[{"label":"a"}]}]}`,
+		"repeated text":  `{"questions":[{"question":"q","options":[{"label":"a"}]},{"question":"q","options":[{"label":"b"}]}]}`,
+		"too many":       `{"questions":[{"question":"1"},{"question":"2"},{"question":"3"},{"question":"4"},{"question":"5"}]}`,
+		"missing fields": `{}`,
+	} {
+		n, req := relayAskUserQuestion(t, fmt.Sprintf(`{"type":"control_request","request_id":"req-ask-3","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t","requires_user_interaction":true,"input":%s}}`, input))
+		if req.Kind != vendor.ServerRequestQuestion || len(req.Questions) != 0 || req.Summary != "AskUserQuestion" || req.AllowFreeText {
+			t.Fatalf("%s: relayed %+v, want the generic question card", name, req)
+		}
+		if n.takeInboundAsk("req-ask-3") != nil {
+			t.Fatalf("%s: an answer key was stored", name)
+		}
+	}
+}
+
+// TestInboundExitPlanModeIsUnchanged pins the ExitPlanMode relay (FUG-321):
+// still the generic question card, answered with the pre-existing shapes.
+func TestInboundExitPlanModeIsUnchanged(t *testing.T) {
+	t.Parallel()
+	n, req := relayAskUserQuestion(t, `{"type":"control_request","request_id":"req-plan-1","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","tool_use_id":"toolu-plan","requires_user_interaction":true,"input":{"plan":"1. do it"}}}`)
+	want := vendor.ServerRequest{
+		RequestID: "req-plan-1", TurnID: "t1", ItemID: "toolu-plan", Method: controlMethodCanUseTool,
+		Kind: vendor.ServerRequestQuestion, Summary: "ExitPlanMode", Detail: `{"plan":"1. do it"}`,
+		Options:       []string{controlAllow, controlDeny},
+		OptionDetails: []vendor.ServerRequestOption{{ID: controlAllow, Name: "Allow"}, {ID: controlDeny, Name: "Deny"}},
+	}
+	if diff := cmp.Diff(want, *req); diff != "" {
+		t.Fatalf("ExitPlanMode relay (-want +got):\n%s", diff)
+	}
+	for name, tc := range map[string]struct {
+		decision vendor.Decision
+		want     string
+	}{
+		"approve":       {vendor.Decision{Allow: true}, allowOnlyPayload},
+		"approve+text":  {vendor.Decision{Allow: true, Answers: map[string][]string{"toolu-plan": {"go ahead"}}}, `{"behavior":"allow","answers":{"toolu-plan":["go ahead"]}}`},
+		"reject + note": {vendor.Decision{Message: "revise"}, `{"behavior":"deny","message":"revise"}`},
+	} {
+		raw, err := encodeControlAnswer("req-plan-1", tc.decision, "", n.takeInboundAsk("req-plan-1"))
+		if err != nil || !strings.Contains(string(raw), `"response":`+tc.want+`}}`) {
+			t.Fatalf("%s: answer %s (%v), want payload %s", name, raw, err, tc.want)
+		}
 	}
 }

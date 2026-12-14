@@ -158,6 +158,10 @@ type Normalizer struct {
 	// (FUG-188); bounded and cleared on close.
 	inboundSuggestions     map[string]string
 	inboundSuggestionOrder []string
+	// inboundAsks holds what the answer of a relayed AskUserQuestion needs
+	// (FUG-321); bounded like the suggestions and cleared on close.
+	inboundAsks     map[string]*askAnswerKey
+	inboundAskOrder []string
 	// authFailed is set while the vendor's sign-in is reported failing: a
 	// repeated failure adds no second notice or account signal, and an
 	// auth_status without an error clears it (FUG-189).

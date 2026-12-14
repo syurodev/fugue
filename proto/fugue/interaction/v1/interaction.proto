@@ -20,6 +20,9 @@ message Question {
   // secret marks a question whose answer is sensitive (interaction v0.17 §7-8,
   // Codex isSecret). The answer is relayed once in memory and never persisted.
   bool secret = 6;
+  // header is the short label the vendor gives the question (Codex header,
+  // Claude AskUserQuestion header); empty when it gave none.
+  string header = 7;
 }
 
 // QuestionAnswer carries the user's answer to one question of a question-kind

@@ -428,6 +428,7 @@ describe("DA-E07: the host receives the edited proposal", () => {
         {
           questionId: "decision",
           prompt: "",
+          header: "",
           options: [{ id: "approve_edited", label: "", description: "" }],
           multiSelect: false,
           allowText: true,

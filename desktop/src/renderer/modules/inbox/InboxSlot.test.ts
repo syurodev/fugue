@@ -87,6 +87,7 @@ describe("inbox helpers", () => {
         {
           questionId: "q1",
           prompt: "Choose modes",
+          header: "",
           options: [
             { id: "o1", label: "Fast", description: "" },
             { id: "o2", label: "Safe", description: "" },
@@ -98,6 +99,7 @@ describe("inbox helpers", () => {
         {
           questionId: "q2",
           prompt: "API key",
+          header: "",
           options: [],
           multiSelect: false,
           allowText: false,
@@ -135,13 +137,13 @@ describe("inbox helpers", () => {
     expect(denyNoteError("ok")).toBeUndefined();
     expect(
       questionTextError(
-        { questionId: "q", prompt: "p", options: [], multiSelect: false, allowText: true, secret: false },
+        { questionId: "q", prompt: "p", header: "", options: [], multiSelect: false, allowText: true, secret: false },
         { ...createEmptyQuestionDraft(), text: "x".repeat(16 * 1024 + 1) },
       ),
     ).toContain("16 KiB");
     expect(
       questionTextError(
-        { questionId: "q", prompt: "p", options: [], multiSelect: false, allowText: false, secret: true },
+        { questionId: "q", prompt: "p", header: "", options: [], multiSelect: false, allowText: false, secret: true },
         { ...createEmptyQuestionDraft(), secretText: "x".repeat(64 * 1024 + 1) },
       ),
     ).toContain("64 KiB");
@@ -256,7 +258,7 @@ describe("inbox component markup & DOM contract", () => {
             risk: "",
             envTag: "",
             offeredOutcomes: ["answered", "cancelled"],
-            questions: [{ questionId: "qs", prompt: "Paste token", options: [], multiSelect: false, allowText: false, secret: true }],
+            questions: [{ questionId: "qs", prompt: "Paste token", header: "", options: [], multiSelect: false, allowText: false, secret: true }],
           }),
           secrets: [{ secretId: "s1", scopeKind: "global", scopeId: "", name: "API_TOKEN", description: "" }],
           vaultUnlocked: true,
@@ -324,6 +326,7 @@ describe("inbox component markup & DOM contract", () => {
               {
                 questionId: "q1",
                 prompt: "Pick deployment track",
+                header: "",
                 options: [{ id: "canary", label: "Canary", description: "10% traffic" }],
                 multiSelect: false,
                 allowText: true,
@@ -332,6 +335,7 @@ describe("inbox component markup & DOM contract", () => {
               {
                 questionId: "q2",
                 prompt: "Enter verification note",
+                header: "",
                 options: [],
                 multiSelect: false,
                 allowText: true,
@@ -353,6 +357,55 @@ describe("inbox component markup & DOM contract", () => {
     expect(html).toContain('data-slot="questionnaire-input"');
     expect(html).toContain('data-slot="questionnaire-next"');
     expect(html).toContain('data-slot="questionnaire-submit"');
+  });
+
+  it("renders a Claude AskUserQuestion like a Codex question: header, text, options, multi-select and Other (FUG-321)", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(InboxCard, {
+          item: makeVM({
+            kind: "question",
+            tool: "can_use_tool",
+            risk: "",
+            summary: "How should I format the output?; Which sections should I include?",
+            offeredOutcomes: ["answered", "denied"],
+            questions: [
+              {
+                questionId: "q1",
+                header: "Format",
+                prompt: "How should I format the output?",
+                options: [{ id: "Summary", label: "Summary", description: "Brief overview" }],
+                multiSelect: false,
+                allowText: true,
+                secret: false,
+              },
+              {
+                questionId: "q2",
+                header: "Sections",
+                prompt: "Which sections should I include?",
+                options: [{ id: "Introduction", label: "Introduction", description: "Opening context" }],
+                multiSelect: true,
+                allowText: true,
+                secret: false,
+              },
+            ],
+          }),
+          secrets: [],
+          vaultUnlocked: true,
+          onSelect: () => undefined,
+          onOpenSession: () => undefined,
+          onSubmit: () => undefined,
+        }),
+      ),
+    );
+    expect(html).toContain("Agent question");
+    expect(html).toContain("Format");
+    expect(html).toContain("How should I format the output?");
+    expect(html).toContain("Brief overview");
+    expect(html).toContain('data-slot="questionnaire-choice"');
+    expect(html).toContain('data-slot="questionnaire-input"');
   });
 
   it("formats resource errors by public code and kind rather than message text", () => {

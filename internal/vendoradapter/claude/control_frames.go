@@ -74,6 +74,7 @@ func (n *Normalizer) normalizeControlCancel(line []byte, env *envelope) Observat
 		return n.unsupported(env, controlCancelFrame)
 	}
 	delete(n.inboundSuggestions, id)
+	delete(n.inboundAsks, id)
 	obs := n.systemNotice(env, noticeLevelInfo, noticeCodeRequestCancelled,
 		"Claude cancelled its pending request, so any approval card for it is closed")
 	obs.CancelledRequestID = id

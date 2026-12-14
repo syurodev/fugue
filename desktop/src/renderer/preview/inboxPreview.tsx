@@ -27,6 +27,7 @@ type InboxScene =
   | "empty"
   | "approvals"
   | "questions"
+  | "claude-ask"
   | "secret"
   | "failed"
   | "resource-error"
@@ -46,6 +47,7 @@ function parseSceneParam(): InboxScene {
     param === "empty" ||
     param === "approvals" ||
     param === "questions" ||
+    param === "claude-ask" ||
     param === "secret" ||
     param === "failed" ||
     param === "resource-error" ||
@@ -199,9 +201,49 @@ function buildSceneRequests(scene: InboxScene): PendingRequest[] {
     ],
   });
 
+  // A Claude AskUserQuestion as the adapter relays it (FUG-321): two
+  // questions with headers, one single-select and one multi-select; "Other"
+  // is the free-text field.
+  const reqClaudeAsk = create(PendingRequestSchema, {
+    requestId: "req-claude-ask",
+    incarnation: "inc-preview",
+    sessionId: "sess-claude-frame",
+    kind: "question",
+    summary: "How should I format the output?; Which sections should I include?",
+    offeredOutcomes: ["answered", "denied"],
+    questions: [
+      {
+        questionId: "q1",
+        header: "Format",
+        prompt: "How should I format the output?",
+        multiSelect: false,
+        allowText: true,
+        secret: false,
+        options: [
+          { id: "Summary", label: "Summary", description: "Brief overview of key points" },
+          { id: "Detailed", label: "Detailed", description: "Full explanation with examples" },
+        ],
+      },
+      {
+        questionId: "q2",
+        header: "Sections",
+        prompt: "Which sections should I include?",
+        multiSelect: true,
+        allowText: true,
+        secret: false,
+        options: [
+          { id: "Introduction", label: "Introduction", description: "Opening context" },
+          { id: "Conclusion", label: "Conclusion", description: "Final summary" },
+        ],
+      },
+    ],
+  });
+
   switch (scene) {
     case "empty":
       return [];
+    case "claude-ask":
+      return [reqClaudeAsk];
     case "approvals":
       return [reqApproval, reqRelayed, reqProposal];
     case "questions":
@@ -352,6 +394,7 @@ export function InboxPreview() {
                         questions: r.questions.map((q) => ({
                           question_id: q.questionId,
                           prompt: q.prompt,
+                          header: q.header,
                           options: q.options.map((o) => ({ id: o.id, label: o.label, description: o.description })),
                           multi_select: q.multiSelect,
                           allow_text: q.allowText,

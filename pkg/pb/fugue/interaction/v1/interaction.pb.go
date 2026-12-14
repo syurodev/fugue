@@ -93,7 +93,10 @@ type Question struct {
 	AllowText   bool                   `protobuf:"varint,5,opt,name=allow_text,json=allowText,proto3" json:"allow_text,omitempty"`
 	// secret marks a question whose answer is sensitive (interaction v0.17 §7-8,
 	// Codex isSecret). The answer is relayed once in memory and never persisted.
-	Secret        bool `protobuf:"varint,6,opt,name=secret,proto3" json:"secret,omitempty"`
+	Secret bool `protobuf:"varint,6,opt,name=secret,proto3" json:"secret,omitempty"`
+	// header is the short label the vendor gives the question (Codex header,
+	// Claude AskUserQuestion header); empty when it gave none.
+	Header        string `protobuf:"bytes,7,opt,name=header,proto3" json:"header,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -168,6 +171,13 @@ func (x *Question) GetSecret() bool {
 		return x.Secret
 	}
 	return false
+}
+
+func (x *Question) GetHeader() string {
+	if x != nil {
+		return x.Header
+	}
+	return ""
 }
 
 // QuestionAnswer carries the user's answer to one question of a question-kind
@@ -697,7 +707,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x06Option\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd5\x01\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xed\x01\n" +
 	"\bQuestion\x12\x1f\n" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x16\n" +
@@ -706,7 +716,8 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\fmulti_select\x18\x04 \x01(\bR\vmultiSelect\x12\x1d\n" +
 	"\n" +
 	"allow_text\x18\x05 \x01(\bR\tallowText\x12\x16\n" +
-	"\x06secret\x18\x06 \x01(\bR\x06secret\"\x9a\x02\n" +
+	"\x06secret\x18\x06 \x01(\bR\x06secret\x12\x16\n" +
+	"\x06header\x18\a \x01(\tR\x06header\"\x9a\x02\n" +
 	"\x0eQuestionAnswer\x12\x1f\n" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x1d\n" +

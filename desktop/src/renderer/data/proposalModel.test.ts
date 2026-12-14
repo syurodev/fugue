@@ -130,6 +130,7 @@ const REQUEST: PendingInteractionVM = {
     {
       questionId: "decision",
       prompt: "Decide",
+      header: "",
       options: [
         { id: "approve", label: "Approve", description: "" },
         { id: "approve_edited", label: "Approve with edits", description: "" },
