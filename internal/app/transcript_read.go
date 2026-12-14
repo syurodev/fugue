@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
@@ -228,4 +229,56 @@ func transcriptSessionError(err error) error {
 		return errcode.New(errcode.TranscriptSessionNotFound, "the transcript session does not exist")
 	}
 	return fmt.Errorf("read the transcript session: %w", err)
+}
+
+// SubagentItems returns the session's newest stored Subagent items as the
+// vendor adapter built them, so a resumed session can reopen one a later
+// SendMessage brings back (FUG-333). Content is read only while the vault is
+// open; locked, it returns nothing.
+func (t *Transcripts) SubagentItems(ctx context.Context, session string, limit int) ([]transcript.Item, error) {
+	if !t.unlocked() {
+		return nil, nil
+	}
+	stored, err := t.deps.Store.SubagentItems(ctx, session, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read the stored subagents: %w", err)
+	}
+	items := make([]transcript.Item, 0, len(stored))
+	for i := range stored {
+		item, ok, itemErr := t.subagentItem(ctx, session, &stored[i])
+		if itemErr != nil {
+			return nil, itemErr
+		}
+		if ok {
+			items = append(items, item)
+		}
+	}
+	return items, nil
+}
+
+// subagentItem rebuilds one stored subagent. The store counts a revision from
+// one where the adapter counts from zero. A subagent the vendor never started
+// has no task id, so no resume can name it.
+func (t *Transcripts) subagentItem(ctx context.Context, session string, stored *vendorstore.StoredItem) (transcript.Item, bool, error) {
+	if stored.Metadata.TaskID == "" || stored.Revision < 1 || stored.PayloadID == "" {
+		return transcript.Item{}, false, nil
+	}
+	data, err := t.deps.Store.OpenPayload(ctx, session, stored.PayloadID)
+	if err != nil {
+		return transcript.Item{}, false, fmt.Errorf("open the stored subagent content: %w", err)
+	}
+	content, err := decodeContent(transcript.Subagent, data)
+	if err != nil {
+		return transcript.Item{}, false, err
+	}
+	meta := stored.Metadata
+	return transcript.Item{
+		ID: stored.ID, SessionID: session, TurnID: stored.TurnID, Kind: transcript.Subagent,
+		Revision: uint64(stored.Revision - 1),
+		Metadata: transcript.SubagentMetadata{
+			Status: meta.Status, TaskID: meta.TaskID, ToolName: meta.Tool, Steps: int(meta.StepCount),
+			Duration: time.Duration(meta.DurationMillis) * time.Millisecond, Background: meta.Background,
+		},
+		Content: content,
+	}, true, nil
 }

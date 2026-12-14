@@ -21,6 +21,7 @@ func (n *Normalizer) normalizeNested(line []byte, env *envelope) Observation {
 	obs := Observation{Nested: n.nested}
 	parent := n.resolveParentSubagent(env.ParentToolUseID)
 	if parent == nil {
+		n.logIgnoredFrame(env)
 		return obs
 	}
 	if n.subagentEvents == nil {
@@ -48,6 +49,9 @@ func (n *Normalizer) resolveParentSubagent(id string) *transcript.Item {
 	for range maxSubagentNestDepth {
 		if curr == "" {
 			return nil
+		}
+		if original, ok := n.subagentAlias[curr]; ok {
+			curr = original
 		}
 		if item := n.items[curr]; item != nil && item.Kind == transcript.Subagent {
 			return item

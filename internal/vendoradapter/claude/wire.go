@@ -17,6 +17,8 @@ type envelope struct {
 	UUID            string `json:"uuid"`
 	SessionID       string `json:"session_id"`
 	ParentToolUseID string `json:"parent_tool_use_id"`
+	TaskID          string `json:"task_id"`
+	ToolUseID       string `json:"tool_use_id"`
 }
 
 type wireInit struct {

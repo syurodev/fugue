@@ -9,6 +9,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/process"
+	"github.com/syurodev/fugue/internal/transcript"
 )
 
 // LoginState is what a probe can say about the vendor login without reading
@@ -106,6 +107,11 @@ type StartSpec struct {
 	// exists, so a name the user chose is not overwritten. The title itself stays
 	// sealed in the host's store and never reaches the adapter.
 	HasTitle bool
+	// Subagents holds the session's stored Subagent items, latest revision,
+	// when the host resumes it. An adapter whose vendor can resume a subagent
+	// in a later process (Claude's SendMessage) reopens these instead of
+	// dropping the new frames; the others ignore it (FUG-333).
+	Subagents []transcript.Item
 	// SessionToken is the per-session token of the session principal
 	// (host-api §7). It reaches the vendor process only as SessionTokenEnv
 	// and never appears in argv, files, logs or errors.

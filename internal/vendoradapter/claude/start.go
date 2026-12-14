@@ -235,6 +235,7 @@ func (a *Adapter) Start(ctx context.Context, spec *vendor.StartSpec) (vendor.Ses
 	}
 	sess.proc = proc
 	sess.normalizer = NewNormalizerWithLogger(spec.SessionID, spec.Logger)
+	sess.normalizer.SeedSubagents(spec.Subagents)
 	if spec.OnSpawned != nil {
 		spec.OnSpawned(sess)
 	}

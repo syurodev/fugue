@@ -220,3 +220,38 @@ func (s *Store) LatestPlanItem(ctx context.Context, session string) (StoredItem,
 	}
 	return item, content, true, nil
 }
+
+// SubagentItems returns the session's newest Subagent items (metadata only,
+// oldest first, at most limit), for a resume that must reopen them.
+func (s *Store) SubagentItems(ctx context.Context, session string, limit int) ([]StoredItem, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, errcode.New(errcode.InvalidArgument, "invalid page limit")
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+qualifiedItemColumns+`
+		FROM (SELECT * FROM vendor_transcript_items
+			WHERE session_id=? AND kind=? ORDER BY sequence DESC LIMIT ?)
+			AS i LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id
+		ORDER BY i.sequence`,
+		session, KindSubagent, limit)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	defer closeRows(ctx, rows)
+	result := []StoredItem{}
+	for rows.Next() {
+		var item StoredItem
+		var metadata string
+		if err = scanItem(rows, &item, &metadata); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		if decodeErr := json.Unmarshal([]byte(metadata), &item.Metadata); decodeErr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, decodeErr)
+		}
+		result = append(result, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return result, nil
+}

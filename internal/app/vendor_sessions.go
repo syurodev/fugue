@@ -290,6 +290,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	}
 	defer release()
 	resumeSpec := m.resumeSpecFor(&info, spec)
+	resumeSpec.Subagents = m.storedSubagents(ctx, sessionID)
 	started, observations, pending, tap, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
 	if err != nil {
 		return err
