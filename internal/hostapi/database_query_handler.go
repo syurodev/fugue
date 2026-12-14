@@ -28,7 +28,7 @@ func checked[Out, Res any](ctx context.Context, h *databaseHandler, call func(pr
 
 func (h *databaseHandler) OpenSession(ctx context.Context, req *connect.Request[databasev1.OpenSessionRequest]) (*connect.Response[databasev1.OpenSessionResponse], error) {
 	return checked(ctx, h, func(principal string, svc *app.DatabaseService) (app.DBSessionInfo, error) {
-		return svc.OpenSession(ctx, principal, req.Msg.GetConnectionId(), req.Msg.GetWorkspaceId())
+		return svc.OpenDatabaseSession(ctx, principal, req.Msg.GetConnectionId(), req.Msg.GetWorkspaceId(), req.Msg.GetDatabase())
 	}, func(s app.DBSessionInfo) *databasev1.OpenSessionResponse {
 		return &databasev1.OpenSessionResponse{SessionId: s.ID}
 	})

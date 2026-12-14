@@ -126,15 +126,15 @@ func (s *Service) driverFor(e Engine) (Driver, error) {
 	return d, nil
 }
 
-// openPool loads a stored connection and opens its pool: it resolves the
+// openPool loads a stored connection and opens its pool (for key.db, when set, instead of the connection's own database): it resolves the
 // secrets, forwards the tunnel, builds the TLS configuration and connects once.
 // It runs in the pool manager's open task and holds no transaction while it
 // calls the SSH service, the secret store or the network.
-func (s *Service) openPool(ctx context.Context, id, workspaceID string, onTunnelFail func()) (Handle, *Spec, func(), error) {
+func (s *Service) openPool(ctx context.Context, key poolKey, workspaceID string, onTunnelFail func()) (Handle, *Spec, func(), error) {
 	if _, err := s.requireUnlocked(); err != nil {
 		return nil, nil, nil, err
 	}
-	r, err := loadVisible(ctx, s.db, id, workspaceID)
+	r, err := loadVisible(ctx, s.db, key.conn, workspaceID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -142,13 +142,32 @@ func (s *Service) openPool(ctx context.Context, id, workspaceID string, onTunnel
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if key.db != "" && (c.Engine != EnginePostgres || c.Database != "") {
+		// A Save since the request pinned a database or changed the engine.
+		return nil, nil, nil, errcode.New(errcode.InvalidArgument, "the connection no longer reads other databases")
+	}
+	extra := key.db
+	if extra != "" {
+		// An extra pool is the stored connection with another database: the
+		// endpoint, tunnel, TLS and secrets are resolved the same way.
+		c.Database = extra
+	}
 	password, keyPassword, err := s.storedSecrets(ctx, &c, &b)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	defer clear(keyPassword)
 	// The tunnel is asked for in the connection's own scope, never the caller's.
-	return s.connect(ctx, &c, r.scopeID, password, keyPassword, onTunnelFail)
+	h, spec, release, err := s.connect(ctx, &c, r.scopeID, password, keyPassword, extra != "", onTunnelFail)
+	if err != nil || extra == "" {
+		return h, spec, release, err
+	}
+	// The name is checked again against the server this row reaches.
+	if verr := verifyExtra(ctx, h, extra); verr != nil {
+		closeHandle(h, spec, release)
+		return nil, nil, nil, verr
+	}
+	return h, spec, release, nil
 }
 
 // storedSecrets resolves both secrets of a stored connection. A connection with
@@ -173,7 +192,7 @@ func (s *Service) storedSecrets(ctx context.Context, c *Connection, b *body) (pa
 
 // connect opens a pool for c. On success the handle owns password (through the
 // spec) and release closes the tunnel; on failure both are cleaned up.
-func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string, password, keyPassword []byte, onTunnelFail func()) (Handle, *Spec, func(), error) {
+func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string, password, keyPassword []byte, readOnly bool, onTunnelFail func()) (Handle, *Spec, func(), error) {
 	drv, err := s.driverFor(c.Engine)
 	if err != nil {
 		clear(password)
@@ -190,6 +209,7 @@ func (s *Service) connect(ctx context.Context, c *Connection, workspaceID string
 		t.closeTunnel()
 		return nil, nil, nil, err
 	}
+	spec.ReadOnly = readOnly
 	octx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
 	h, err := drv.Open(octx, spec)

@@ -29,6 +29,8 @@ export const queryKeys = {
   databaseDatabases: (id: string) => ["database", "databases", id] as const,
   /** One catalog level: schemas of a database, or objects of a schema (schema is "" for the former). */
   databaseCatalog: (id: string, database: string, schema: string) => ["database", "catalog", id, database, schema] as const,
+  /** The databases of a connection saved with none, read for the tree. Under the connection's catalog prefix, so a retry covers it. */
+  databaseCatalogDatabases: (id: string) => ["database", "catalog", id, "databases"] as const,
   /** Every catalog node of one connection. */
   databaseCatalogOf: (id: string) => ["database", "catalog", id] as const,
   /** The Schemas tab's list of every schema of one connection, filter ignored. */
@@ -36,7 +38,8 @@ export const queryKeys = {
   /** Every Schemas tab list of one connection. */
   databaseSchemaTabOf: (id: string) => ["database", "schema-tab", id] as const,
   /** The structure of one table (FUG-292): its description and its DDL. A database write or a refresh marks both stale. */
-  databaseTable: (id: string, schema: string, table: string, part: "description" | "ddl") => ["database", "table", id, schema, table, part] as const,
+  databaseTable: (id: string, database: string, schema: string, table: string, part: "description" | "ddl") =>
+    ["database", "table", id, database, schema, table, part] as const,
   /** The names a SQL file completes with (FUG-293): the tables and columns of the schemas, from the host's catalog cache. */
   databaseCompletion: (id: string, schemas: string) => ["database", "completion", id, schemas] as const,
   /** The history of a connection under a search; `revision` moves when a run added an entry. */

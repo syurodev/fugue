@@ -340,7 +340,12 @@ export function DbTreeRowView({ row, focused, actions }: { readonly row: DbTreeR
       return (
         <NodeMenu
           name={row.object.name.name}
-          onExport={EXPORTABLE.has(row.object.kind) ? () => actions.exportObject(row.conn, row.schema.name, row.object.name.name) : undefined}
+          // The export opens a session on the connection's own database, so a table of another database cannot go through it.
+          onExport={
+            EXPORTABLE.has(row.object.kind) && (row.database === "" || row.database === row.conn.database)
+              ? () => actions.exportObject(row.conn, row.schema.name, row.object.name.name)
+              : undefined
+          }
         >
           <Item row={row} focused={focused} actions={actions} onActivate={() => actions.openObject(row)}>
             <Chevron open={false} hidden />

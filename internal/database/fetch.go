@@ -141,7 +141,7 @@ func (s *Service) Rollback(ctx context.Context, sessionID, workspaceID string) (
 }
 
 func (s *Service) endTx(ctx context.Context, sessionID, workspaceID, verb string) (TxInfo, error) {
-	sess, _, err := s.sessionFor(ctx, sessionID, workspaceID)
+	sess, _, err := s.sessionOwnDB(ctx, sessionID, workspaceID)
 	if err != nil {
 		return TxInfo{}, err
 	}

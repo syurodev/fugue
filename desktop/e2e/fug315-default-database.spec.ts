@@ -30,10 +30,10 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.locator('[data-testid="app-sidebar"]')).toBeVisible();
       await page.locator('[data-row-key="c:db-default"]').click();
       const db = page.locator('[data-part="db-row"][data-kind="database"]');
-      await expect(db).toHaveText("Default database");
+      // The default node is read with the connection, so its name is known before it is opened (FUG-316).
       await expect(page.getByText("Set a database on the connection")).toHaveCount(0);
-      await db.click();
       await expect(db).toHaveText("dev_playground");
+      await db.click();
       await expect(page.locator('[data-row-key="s:db-default::public"]')).toBeVisible();
       await settle(page);
       const file = path.join(SHOTS_DIR, `database-default-db-${theme}.png`);

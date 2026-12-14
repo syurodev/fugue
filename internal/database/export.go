@@ -52,7 +52,7 @@ func (s *Service) ExportResult(ctx context.Context, in *ExportInput) (ExportOutp
 	if len(in.SQL) > MaxSQLBytes {
 		return ExportOutput{}, errcode.New(errcode.DatabaseSQLTooLarge, "the SQL is too large")
 	}
-	sess, c, err := s.sessionFor(ctx, in.SessionID, in.WorkspaceID)
+	sess, c, err := s.sessionOwnDB(ctx, in.SessionID, in.WorkspaceID)
 	if err != nil {
 		return ExportOutput{}, err
 	}

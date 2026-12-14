@@ -148,9 +148,27 @@ describe("foreign key jump", () => {
 });
 
 describe("table tabs", () => {
+  it("opens the same table of two databases as two tabs (FUG-316)", () => {
+    const base: Omit<TableTab, "id"> = {
+      connectionId: "c1",
+      workspaceId: "w",
+      database: "orders",
+      schema: "public",
+      table: "t",
+      schemaDisplay: "public",
+      tableDisplay: "t",
+      fkJump: null,
+      kind: "table",
+    };
+    const two = openTab(openTab(noTabs, base, 1), { ...base, database: "reporting" }, 2);
+    expect(two.tabs.map((t) => t.database)).toEqual(["orders", "reporting"]);
+    expect(openTab(two, base, 3).tabs).toHaveLength(2);
+  });
+
   const tab = (name: string, fkJump: TableTab["fkJump"] = null): Omit<TableTab, "id"> => ({
     connectionId: "c1",
     workspaceId: "w",
+    database: "",
     schema: "public",
     table: name,
     schemaDisplay: "public",

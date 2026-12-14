@@ -44,10 +44,16 @@ type (
 
 // OpenSession opens a query session on a connection.
 func (s *DatabaseService) OpenSession(ctx context.Context, principal, connectionID, workspaceID string) (DBSessionInfo, error) {
+	return s.OpenDatabaseSession(ctx, principal, connectionID, workspaceID, "")
+}
+
+// OpenDatabaseSession opens a query session on one database of a PostgreSQL
+// connection saved with no database; an empty database is the connection's own.
+func (s *DatabaseService) OpenDatabaseSession(ctx context.Context, principal, connectionID, workspaceID, database string) (DBSessionInfo, error) {
 	if err := requireDatabaseAppPrincipal(principal); err != nil {
 		return DBSessionInfo{}, err
 	}
-	out, err := s.svc.OpenSession(ctx, connectionID, workspaceID)
+	out, err := s.svc.OpenDatabaseSession(ctx, connectionID, workspaceID, database)
 	return out, dbErr("open database session", err)
 }
 

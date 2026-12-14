@@ -76,6 +76,9 @@ func pgConfig(spec *Spec) (*pgxpool.Config, error) {
 	// client_encoding is pinned: the classifier reads SQL as UTF-8, and a startup
 	// parameter wins over ALTER ROLE/DATABASE ... SET (FUG-310).
 	cc.RuntimeParams = map[string]string{"application_name": "fugue", "client_encoding": "UTF8"}
+	if spec.ReadOnly {
+		cc.RuntimeParams["default_transaction_read_only"] = "on"
+	}
 	// A canceled statement is stopped on the server with a cancel request and the
 	// connection stays usable; the default would break the connection instead.
 	cc.BuildContextWatcherHandler = func(pc *pgconn.PgConn) ctxwatch.Handler {

@@ -109,6 +109,25 @@ func (c *pgLink) Trusted() bool {
 	return pc.ParameterStatus("client_encoding") == "UTF8" && pc.ParameterStatus("standard_conforming_strings") == "on"
 }
 
+// ReadOnlyState says whether the connection's default_transaction_read_only is
+// on. PostgreSQL 14 and later push it with every change, so it needs no round
+// trip; an older server does not report it, and then SHOW answers when the
+// connection is free to run a statement (canQuery). known is false when neither
+// can say.
+func (c *pgLink) ReadOnlyState(ctx context.Context, canQuery bool) (on, known bool) {
+	if v := c.conn.PgConn().ParameterStatus("default_transaction_read_only"); v != "" {
+		return v == "on", true
+	}
+	if !canQuery {
+		return false, false
+	}
+	var v string
+	if err := c.conn.QueryRow(ctx, "SHOW default_transaction_read_only").Scan(&v); err != nil {
+		return false, false
+	}
+	return v == "on", true
+}
+
 // Refresh does nothing: PostgreSQL pushes every change of these settings.
 func (c *pgLink) Refresh(context.Context) error { return nil }
 

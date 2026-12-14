@@ -205,11 +205,11 @@ func TestPoolOpenedAfterALockIsClosed(t *testing.T) {
 	done := make(chan struct{})
 	f.svc.pools.post(func(ctx context.Context, st *poolState) {
 		_, cancel := context.WithCancel(ctx)
-		st.entries["c"] = &poolEntry{gen: 1, waiters: []chan acquireResult{reply}, cancelOpen: cancel}
+		st.entries[poolKey{conn: "c"}] = &poolEntry{gen: 1, waiters: []chan acquireResult{reply}, cancelOpen: cancel}
 		// The lock only signals the actor, which is busy here: the open finishes
 		// first and must notice the lock itself.
 		f.vault.Lock()
-		f.svc.pools.finishOpen(st, "c", 1, h, spec, nil, nil)
+		f.svc.pools.finishOpen(st, poolKey{conn: "c"}, 1, h, spec, nil, nil)
 		close(done)
 	})
 	testutil.Await(t, done)

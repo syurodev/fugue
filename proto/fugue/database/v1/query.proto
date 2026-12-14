@@ -108,6 +108,11 @@ message DbResult {
 message OpenSessionRequest {
   string connection_id = 1;
   string workspace_id = 2;
+  // database, when set, binds the session to that database of a PostgreSQL
+  // connection saved with no database; the table workbench reads it through the
+  // session. It must be a database the server lists for the connection. Empty
+  // is the connection's own database.
+  string database = 3;
 }
 
 message OpenSessionResponse {

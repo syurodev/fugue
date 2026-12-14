@@ -30,6 +30,8 @@ type RunInput struct {
 	// consent: the agent path must never set it or reuse one (DB-05).
 	Acknowledged bool
 	Source       HistorySource
+	// browse is set by BrowseTable: its fixed SELECT may run on a session bound to another database.
+	browse bool
 }
 
 // StatementError is a statement the server refused or could not finish. The
@@ -81,7 +83,11 @@ func (s *Service) prepareRun(ctx context.Context, in *RunInput) (*preparedRun, e
 	if len(in.SQL) > MaxSQLBytes {
 		return nil, errcode.New(errcode.DatabaseSQLTooLarge, "the SQL is too large")
 	}
-	sess, c, err := s.sessionFor(ctx, in.SessionID, in.WorkspaceID)
+	sessionOf := s.sessionOwnDB
+	if in.browse {
+		sessionOf = s.sessionFor
+	}
+	sess, c, err := sessionOf(ctx, in.SessionID, in.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -151,6 +157,10 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 		return RunOutput{}, warnErr
 	}
 	s.closeCursor(ctx, p.sess)
+	if guardErr := s.guardBrowse(runCtx, p, true); guardErr != nil {
+		cancel()
+		return RunOutput{}, guardErr
+	}
 	p.sess.cells.clear()
 	queryID, err := s.ids.NewID()
 	if err != nil {
@@ -166,8 +176,8 @@ func (s *Service) RunQuery(ctx context.Context, in *RunInput) (RunOutput, error)
 			break
 		}
 	}
-	if !rr.kept {
-		cancel()
+	if guardErr := s.endRun(ctx, p, rr, cancel); guardErr != nil {
+		return RunOutput{}, guardErr
 	}
 	return out, nil
 }

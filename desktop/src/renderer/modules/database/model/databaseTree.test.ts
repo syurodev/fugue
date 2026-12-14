@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DbConnectionVM, DbFailure, type DbObjectKindVM, type DbObjectListVM, type DbSchemaListVM } from "../../../data";
+import { type DbConnectionVM, type DbDatabaseListVM, DbFailure, type DbObjectKindVM, type DbObjectListVM, type DbSchemaListVM } from "../../../data";
 import {
   ariaPositions,
   buildRows,
@@ -7,6 +7,8 @@ import {
   connKey,
   type DbGroup,
   databaseKey,
+  databaseRequests,
+  databasesKey,
   folderKey,
   groupConnections,
   type LoadState,
@@ -58,6 +60,7 @@ const objects = (items: [string, DbObjectKindVM][], warnings: DbObjectListVM["wa
   objects: items.map(([n, kind]) => ({ name: ident(n), kind })),
   warnings,
 });
+const databaseList = (databases: string[]): DbDatabaseListVM => ({ databases });
 const ready = (data: CatalogData): LoadState<CatalogData> => ({ status: "ready", data });
 const rows = (expanded: string[], loads: [string, LoadState<CatalogData>][], withheld = false) =>
   buildRows({ groups, expanded: new Set(expanded), loads: new Map(loads), withheld });
@@ -75,7 +78,9 @@ describe("lazy tree loading (FUG-291)", () => {
     // PostgreSQL has a database level first: nothing is read until the database is open.
     expect(requestsFor(groups, new Set([connKey("pg")]), false)).toEqual([]);
     const withDb = new Set([connKey("pg"), databaseKey("pg", "orders")]);
-    expect(requestsFor(groups, withDb, false).map((r) => ({ kind: r.kind, database: r.database }))).toEqual([{ kind: "schemas", database: "orders" }]);
+    expect(requestsFor(groups, withDb, false).map((r) => ({ kind: r.kind, database: "database" in r ? r.database : "" }))).toEqual([
+      { kind: "schemas", database: "orders" },
+    ]);
 
     const loads = new Map([[schemaListKey("pg", "orders"), ready(schemas(["public", "audit"]))]]);
     expect(objectRequests(groups, withDb, loads)).toEqual([]);
@@ -134,19 +139,29 @@ describe("lazy tree loading (FUG-291)", () => {
     expect(kinds(rows([connKey("my")], loads)).slice(-3)).toEqual(["0:connection", "1:schema", "1:schema"]);
   });
 
-  it('shows one database row for a PostgreSQL connection with no database and reads it with database "" (FUG-315)', () => {
+  it('falls back to one database row read with database "" when the database list fails (FUG-315, FUG-316)', () => {
     const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
     const dKey = databaseKey("pg", "");
-    const closed = buildRows({ groups: bare, expanded: new Set([connKey("pg")]), loads: new Map(), withheld: false });
+    const failed: [string, LoadState<CatalogData>][] = [[databasesKey("pg"), { status: "error", failure: new DbFailure("unreachable") }]];
+    const closed = buildRows({ groups: bare, expanded: new Set([connKey("pg")]), loads: new Map(failed), withheld: false });
     expect(closed.at(-1)).toMatchObject({ kind: "database", database: "", label: "Default database", expanded: false });
     const open = new Set([connKey("pg"), dKey]);
-    expect(requestsFor(bare, open, false).map((r) => ({ kind: r.kind, database: r.database }))).toEqual([{ kind: "schemas", database: "" }]);
-    const loads = new Map([[schemaListKey("pg", ""), ready(schemas(["public"], [], "orders_prod"))]]);
+    expect(requestsFor(bare, open, false).map((r) => r.kind)).toEqual(["databases", "schemas"]);
+    // The default node is read with the connection's first phase, so the database level asks for nothing more.
+    expect(databaseRequests(bare, open, new Map(failed))).toEqual([]);
+    const loads = new Map([...failed, [schemaListKey("pg", ""), ready(schemas(["public"], [], "orders_prod"))]]);
     const named = buildRows({ groups: bare, expanded: open, loads, withheld: false });
     expect(named.map((r) => r.kind)).toEqual(["group", "connection", "database", "schema"]);
     expect(named[2]).toMatchObject({ label: "orders_prod" });
     const sKey = schemaKey("pg", "", "public");
-    expect(objectRequests(bare, new Set([...open, sKey]), loads).map((r) => r.database)).toEqual([""]);
+    expect(objectRequests(bare, new Set([...open, sKey]), loads).map((r) => ("database" in r ? r.database : ""))).toEqual([""]);
+  });
+
+  it("falls back to the default row when the list shows no database", () => {
+    const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
+    const loads = new Map([[databasesKey("pg"), ready(databaseList([]))]]);
+    const r = buildRows({ groups: bare, expanded: new Set([connKey("pg")]), loads, withheld: false });
+    expect(r.filter((x) => x.kind === "database")).toMatchObject([{ database: "" }]);
   });
 
   it("keeps the reported name while the node is closed, and drops it when the connection is edited", () => {
@@ -157,7 +172,7 @@ describe("lazy tree loading (FUG-291)", () => {
       buildRows({
         groups: bare,
         expanded: new Set([connKey("pg")]),
-        loads: new Map(),
+        loads: new Map([[databasesKey("pg"), { status: "error" as const, failure: new DbFailure("unreachable") }]]),
         withheld: false,
         defaultNames: new Map([...names].map(([id, v]) => [id, v.name])),
       })[2];
@@ -171,7 +186,10 @@ describe("lazy tree loading (FUG-291)", () => {
 
   it("keeps the default label when the server did not report a name", () => {
     const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
-    const loads = new Map([[schemaListKey("pg", ""), ready(schemas(["public"]))]]);
+    const loads = new Map<string, LoadState<CatalogData>>([
+      [databasesKey("pg"), ready(databaseList([]))],
+      [schemaListKey("pg", ""), ready(schemas(["public"]))],
+    ]);
     const r = buildRows({ groups: bare, expanded: new Set([connKey("pg"), databaseKey("pg", "")]), loads, withheld: false });
     expect(r[2]).toMatchObject({ kind: "database", label: "Default database" });
   });
@@ -294,5 +312,85 @@ describe("tree positions (FUG-291)", () => {
     expect(at.get(connKey("my"))).toEqual({ pos: 2, size: 2 });
     expect(at.get(schemaKey("pg", "orders", "audit"))).toEqual({ pos: 2, size: 2 });
     expect(at.get(folderKey(sKey, "view"))).toEqual({ pos: 2, size: 2 });
+  });
+});
+
+describe("one pool per database of a connection with no database (FUG-316)", () => {
+  const bare: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "" })] }];
+  const listed = new Map<string, LoadState<CatalogData>>([[databasesKey("pg"), ready(databaseList(["reporting", "orders", "Postgres"]))]]);
+  const build = (expanded: string[], loads: Map<string, LoadState<CatalogData>>) =>
+    buildRows({ groups: bare, expanded: new Set(expanded), loads, withheld: false });
+  const databaseRows = (r: ReturnType<typeof buildRows>) => r.flatMap((x) => (x.kind === "database" ? [x.database] : []));
+
+  it("asks for the database list once the connection is open and shows a loading row until it arrives", () => {
+    expect(requestsFor(bare, new Set(), false)).toEqual([]);
+    // The own database is read too: its name tells which node the connection's own pool serves.
+    expect(requestsFor(bare, new Set([connKey("pg")]), false)).toMatchObject([
+      { key: databasesKey("pg"), kind: "databases" },
+      { key: schemaListKey("pg", ""), kind: "schemas", database: "" },
+    ]);
+    expect(kinds(build([connKey("pg")], new Map()))).toEqual(["0:group", "0:connection", "1:status:loading"]);
+  });
+
+  it("lists every database sorted by name, each closed until it is opened", () => {
+    const r = build([connKey("pg")], listed);
+    expect(databaseRows(r)).toEqual(["orders", "Postgres", "reporting"]);
+    expect(r.filter((x) => x.kind === "database").map((x) => (x.kind === "database" ? x.label : ""))).toEqual(["orders", "Postgres", "reporting"]);
+    expect(databaseRequests(bare, new Set([connKey("pg")]), listed)).toEqual([]);
+  });
+
+  it("reads the schemas and objects of each open database on its own, by that database's name", () => {
+    const open = new Set([connKey("pg"), databaseKey("pg", "orders"), databaseKey("pg", "reporting")]);
+    expect(databaseRequests(bare, open, listed).map((r) => (r.kind === "schemas" ? r.database : ""))).toEqual(["orders", "reporting"]);
+    const loads = new Map([
+      ...listed,
+      [schemaListKey("pg", "reporting"), ready(schemas(["public"]))],
+      [objectListKey("pg", "reporting", "public"), ready(objects([["sales", "table"]]))],
+    ]);
+    const sKey = schemaKey("pg", "reporting", "public");
+    const withSchema = new Set([...open, sKey, folderKey(sKey, "table")]);
+    expect(objectRequests(bare, withSchema, loads).map((r) => ({ database: "database" in r ? r.database : "", key: r.key }))).toEqual([
+      { database: "reporting", key: objectListKey("pg", "reporting", "public") },
+    ]);
+    const table = build([...withSchema], loads).find((x) => x.kind === "object");
+    expect(table).toMatchObject({ kind: "object", database: "reporting", object: { name: { name: "sales" } } });
+    // The other open database has not loaded: its own loading row, nothing leaks across.
+    expect(build([...withSchema], loads).filter((x) => x.kind === "status" && x.status === "loading")).toHaveLength(1);
+  });
+
+  it("keeps the single node of a connection with a database set, and reads no list", () => {
+    const set: DbGroup[] = [{ scope: "global", label: "Global", connections: [conn({ database: "orders" })] }];
+    const r = buildRows({ groups: set, expanded: new Set([connKey("pg")]), loads: listed, withheld: false });
+    expect(databaseRows(r)).toEqual(["orders"]);
+    expect(requestsFor(set, new Set([connKey("pg")]), false)).toEqual([]);
+  });
+
+  it("does not list databases for MySQL", () => {
+    const mine: DbGroup[] = [{ scope: "global", label: "Global", connections: [my] }];
+    expect(requestsFor(mine, new Set([connKey("my")]), false).map((r) => r.kind)).toEqual(["schemas"]);
+  });
+
+  it("serves the node of the default database through the connection's own pool", () => {
+    const sKey = schemaKey("pg", "Postgres", "public");
+    const loads = new Map<string, LoadState<CatalogData>>([
+      ...listed,
+      [schemaListKey("pg", ""), ready(schemas(["public"], [], "Postgres"))],
+      [schemaListKey("pg", "Postgres"), ready(schemas(["public"]))],
+      [schemaListKey("pg", "reporting"), ready(schemas(["public"]))],
+      [objectListKey("pg", "Postgres", "public"), ready(objects([["t", "table"]]))],
+      [objectListKey("pg", "reporting", "public"), ready(objects([["t", "table"]]))],
+    ]);
+    const open = [connKey("pg"), databaseKey("pg", "Postgres"), databaseKey("pg", "reporting"), sKey, schemaKey("pg", "reporting", "public")];
+    const objectsOf = build([...open, folderKey(sKey, "table"), folderKey(schemaKey("pg", "reporting", "public"), "table")], loads).filter(
+      (x) => x.kind === "object",
+    );
+    expect(objectsOf.map((x) => (x.kind === "object" ? x.database : ""))).toEqual(["", "reporting"]);
+  });
+
+  it("never gives two different names the same key, even with a colon in them", () => {
+    expect(schemaKey("c", "a:b", "c")).not.toBe(schemaKey("c", "a", "b:c"));
+    expect(objectListKey("c", "a:b", "c")).not.toBe(objectListKey("c", "a", "b:c"));
+    expect(schemaListKey("c", "a:b")).not.toBe(schemaListKey("c", "a"));
+    expect(schemaKey("c", "d", "public")).toBe("s:c:d:public");
   });
 });
