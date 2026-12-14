@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { type SubagentView, SubagentViewSwitch } from "./SubagentViewSwitch";
+import { type SubagentView, SubagentViewSwitch, useRunViews } from "./SubagentViewSwitch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,5 +45,42 @@ describe("SubagentViewSwitch", () => {
   it("shows the Transcript as pressed when it is the view", () => {
     const host = mount("transcript", () => {});
     expect(button(host, "Transcript").getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+function Harness({ runId }: { readonly runId: string }) {
+  const { viewOf, setView } = useRunViews();
+  return createElement(
+    "div",
+    null,
+    createElement(SubagentViewSwitch, { value: viewOf(runId), onChange: (v) => setView(runId, v) }),
+    createElement("output", { "data-run": runId }, viewOf(runId)),
+  );
+}
+
+describe("useRunViews with the switch", () => {
+  // The slot's wiring: the switch shows the chosen run's view, a run never chosen is on Events, and going to another run and back keeps it.
+  it("defaults to Events, switches to Transcript and back to the same run keeping it, per run", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const render = (runId: string) => act(() => root.render(createElement(Harness, { runId })));
+    mounted.push({ root, host });
+
+    render("a");
+    expect(host.querySelector("output")?.textContent).toBe("events");
+    act(() => button(host, "Transcript").click());
+    expect(host.querySelector("output")?.textContent).toBe("transcript");
+
+    render("b");
+    expect(host.querySelector("output")?.textContent).toBe("events");
+    expect(button(host, "Events").getAttribute("aria-pressed")).toBe("true");
+
+    render("a");
+    expect(host.querySelector("output")?.textContent).toBe("transcript");
+    expect(button(host, "Transcript").getAttribute("aria-pressed")).toBe("true");
+
+    act(() => button(host, "Events").click());
+    expect(host.querySelector("output")?.textContent).toBe("events");
   });
 });

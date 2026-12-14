@@ -1,16 +1,15 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Button, cn } from "../../../../../kit";
-
-/** Where the clamp cuts a long text, in lines. */
-export const CLAMP_LINES = 10;
+import { useOpenState } from "../../viewStore";
 
 /**
- * A long text cut after `CLAMP_LINES` lines with a fade and a `Show more` link that opens it in place. A short text
+ * A long text cut after 10 lines with a fade and a `Show more` link that opens it in place. A short text
  * shows no link. Whether it overflows is measured: the clamp is CSS, so the text itself stays whole for copy and search.
  */
-export function ClampedBlock({ children, label = "Show more" }: { readonly children: ReactNode; readonly label?: string }) {
+export function ClampedBlock({ id, children, label = "Show more" }: { readonly id: string; readonly children: ReactNode; readonly label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  // Kept in the view store, so it survives the row leaving the virtual window.
+  const [expanded, setExpanded] = useOpenState(`clamp:${id}`, false);
   const [overflowing, setOverflowing] = useState(false);
 
   useLayoutEffect(() => {

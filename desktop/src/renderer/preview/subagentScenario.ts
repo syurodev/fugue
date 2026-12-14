@@ -7,7 +7,7 @@ import { TranscriptKind as K, type TranscriptEntry } from "../../gen/fugue/trans
 import { entry, type PreviewScenario } from "./previewHost";
 import { transcriptScenario } from "./scenarios";
 
-export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished", "one", "three", "many", "long"] as const;
+export const SUBAGENT_STATES = ["foreground", "background", "parallel", "finished", "one", "three", "many", "long", "huge"] as const;
 export type SubagentState = (typeof SUBAGENT_STATES)[number];
 
 const T0 = Date.parse("2026-12-08T09:00:00Z");
@@ -160,15 +160,21 @@ export function subagentScenario(state: SubagentState): PreviewScenario {
         ["Grep", "succeeded", '{"pattern":"toolTask","path":"internal/vendoradapter/claude"}', "3 matches found", "l-g1"],
         ["Read", "succeeded", '{"file_path":"internal/vendoradapter/claude/inbound.go"}', "package claude\n\nfunc inbound() {}", "l-r1"],
         ["Bash", "succeeded", '{"command":"git log --oneline -5"}', "5d47c922 avatar group\nfd865638 focus the open slot", "l-b1"],
-        ["Bash", "failed", '{"command":"go vet ./internal/vendoradapter/..."}', "internal/vendoradapter/claude/normalize.go:41: undefined: legacyTask", "l-b2"],
         ["Grep", "succeeded", '{"pattern":"legacyTask"}', "1 match found", "l-g2"],
         ["Read", "succeeded", '{"file_path":"internal/vendoradapter/claude/normalize.go"}', "package claude\n\nfunc normalize() {}", "l-r2"],
       ];
-      let n = 0;
-      for (const [tool, status, input, text, id] of tools) {
-        n += 1;
-        add(id, "t1", K.TOOL_CALL, { metadata: { ...child, tool, status, durationMillis: BigInt(90 + n * 20) }, view: { input, text } });
-      }
+      const addTools = (list: typeof tools) => {
+        for (const [tool, status, input, text, id] of list) {
+          add(id, "t1", K.TOOL_CALL, { metadata: { ...child, tool, status, durationMillis: 120n }, view: { input, text } });
+        }
+      };
+      // The first group is clean; the second holds the failed call, so it opens by itself.
+      addTools(tools.slice(0, 3));
+      add("l-m1b", "t1", K.ASSISTANT_MESSAGE, { metadata: { ...child, model }, view: { text: "Nothing odd so far. Running the vet pass over the package." } });
+      addTools([
+        ["Bash", "failed", '{"command":"go vet ./internal/vendoradapter/..."}', "internal/vendoradapter/claude/normalize.go:41: undefined: legacyTask", "l-b2"],
+        ...tools.slice(3),
+      ]);
       add("l-m2", "t1", K.ASSISTANT_MESSAGE, {
         metadata: { ...child, model },
         view: { text: "The vet run failed on `legacyTask`, so I am reading the normalizer before changing anything." },
@@ -195,6 +201,25 @@ export function subagentScenario(state: SubagentState): PreviewScenario {
         metadata: { ...child, tool: "Bash", status: "running" },
         view: { input: '{"command":"go test ./internal/vendoradapter/claude/..."}', text: "" },
       });
+      break;
+    }
+    case "huge": {
+      // FUG-327: five hundred children, mostly tool calls, for the cost of one streamed update.
+      add(LONG.id, "t1", K.SUBAGENT, agent({ ...LONG, steps: 480 }));
+      const child = { taskId: `task-${LONG.id}` };
+      for (let i = 0; i < 500; i += 1) {
+        if (i % 25 === 0) {
+          add(`h-m${i}`, "t1", K.ASSISTANT_MESSAGE, {
+            metadata: { ...child, model: "claude-sonnet-5-5" },
+            view: { text: `Step ${i}: checking the next package.` },
+          });
+        } else {
+          add(`h-t${i}`, "t1", K.TOOL_CALL, {
+            metadata: { ...child, tool: "Read", status: i % 97 === 0 ? "failed" : "succeeded", durationMillis: 40n },
+            view: { input: `{"file_path":"internal/pkg${i}/file.go"}`, text: `package pkg${i}` },
+          });
+        }
+      }
       break;
     }
     case "finished":

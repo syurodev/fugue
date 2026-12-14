@@ -1,5 +1,5 @@
 import { displayView, type TranscriptItemVM } from "../../../data";
-import { buildRows, type TranscriptRow } from "./turnModel";
+import { buildRows, currentStep, groupRunning, type TranscriptRow, workedLabel } from "./turnModel";
 
 /** A row of the subagent Transcript view: the main transcript's rows, plus the few lines only a subagent has. */
 export type SubagentTranscriptRow =
@@ -35,7 +35,7 @@ function detach(child: TranscriptItemVM): TranscriptItemVM {
 }
 
 /** "claude-sonnet-4-6" as "Sonnet 4.6", "claude-haiku-5-5-20260101" as "Haiku 5.5"; any other name is kept as given. */
-export function modelDisplayName(model: string): string {
+function modelDisplayName(model: string): string {
   const name = model.trim();
   const m = /^claude-([a-z]+)((?:-\d{1,2})+)(?:-\d{8})?$/.exec(name);
   if (!m?.[1] || !m[2]) return name;
@@ -44,21 +44,34 @@ export function modelDisplayName(model: string): string {
 }
 
 /** The model the subagent answered with: its first message that names one, else any child that does. */
-export function subagentModel(children: readonly TranscriptItemVM[]): string {
+function subagentModel(children: readonly TranscriptItemVM[]): string {
   const named = children.find((c) => c.kind === "assistant_message" && c.metadata.model !== "") ?? children.find((c) => c.metadata.model !== "");
   return named ? modelDisplayName(named.metadata.model) : "";
 }
 
-/** A user or assistant item of the subagent's own, cloned from its Subagent item so it needs no fixture of its own. */
+/** The prompt and report items of a run, kept per Subagent item and text so an unchanged one is the same object and its row is not drawn again. */
+const synthesized = new WeakMap<TranscriptItemVM, Map<string, { readonly text: string; readonly item: TranscriptItemVM }>>();
+
+/**
+ * A user or assistant item of the subagent's own, cloned from its Subagent item so it needs no fixture of its own.
+ * The report is dated by the end of the run (the item's last update), the prompt by its start.
+ */
 function synthetic(from: TranscriptItemVM, id: string, kind: "user_message" | "assistant_message", text: string): TranscriptItemVM {
-  return {
+  const kept = synthesized.get(from)?.get(id);
+  if (kept?.text === text) return kept.item;
+  const created: TranscriptItemVM = {
     ...from,
     id,
     kind,
+    createdAt: kind === "assistant_message" ? from.updatedAt : from.createdAt,
     streaming: undefined,
     metadata: { ...from.metadata, taskId: "", model: "", origin: "", status: "succeeded", tool: "" },
     view: { ...from.view, text, input: "", title: "", truncated: false, cutAt: 0, omittedBytes: 0, steps: [], files: [] },
   };
+  const byId = synthesized.get(from) ?? new Map();
+  byId.set(id, { text, item: created });
+  synthesized.set(from, byId);
+  return created;
 }
 
 /**
@@ -86,4 +99,36 @@ export function buildSubagentTranscriptRows(input: SubagentTranscriptInput): rea
   if (body.length === 0 && !hasReport) rows.push({ type: "empty", key: `empty:${item.id}`, active });
   else if (active) rows.push({ type: "live", key: `live:${item.id}` });
   return rows;
+}
+
+/** How many calls of a group failed: the field the row itself reads for its failed state. */
+function failedCount(items: readonly TranscriptItemVM[]): number {
+  return items.filter((i) => i.metadata.status === "failed").length;
+}
+
+/**
+ * The header of a work group in the Transcript view: the main transcript's line, with `· N failed` when calls failed,
+ * so a failure is visible while the group is closed.
+ */
+export function subagentGroupLabel(items: readonly TranscriptItemVM[]): string {
+  const running = groupRunning(items);
+  const failed = failedCount(items);
+  return `${running ? currentStep(items) : workedLabel(items)}${failed > 0 ? ` · ${failed} failed` : ""}`;
+}
+
+/**
+ * A group of the Transcript view opens by itself only when it has a failed call. A running group stays closed:
+ * its header and the live dots show the activity, and an open one would draw every child again for each new one.
+ */
+export function subagentGroupOpenByDefault(items: readonly TranscriptItemVM[]): boolean {
+  return !groupRunning(items) && failedCount(items) > 0;
+}
+
+/**
+ * Whether the view keeps following the tail after the run ended: when it ends while the user is at the bottom, the
+ * render that adds the final report still follows, so the report is in view; a user who read above stays there.
+ */
+export function keepFollowingAfterEnd(wasActive: boolean, active: boolean, pinned: boolean, kept: boolean): boolean {
+  if (wasActive && !active) return pinned;
+  return kept;
 }

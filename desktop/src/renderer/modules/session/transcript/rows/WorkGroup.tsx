@@ -3,6 +3,7 @@ import type { TranscriptItemVM } from "../../../../data";
 import { useOpenState } from "../../viewStore";
 import { RowEnter } from "../RowEnter";
 import { useLiveTokens } from "../SessionContext";
+import { subagentGroupLabel, subagentGroupOpenByDefault } from "../subagentTranscriptModel";
 import { currentStep, type GroupEntry, groupEntries, groupRunning, workedLabel } from "../turnModel";
 import { WorkRow } from "./WorkRow";
 
@@ -28,16 +29,25 @@ function Summary({ entry }: { readonly entry: Extract<GroupEntry, { type: "summa
  * The work of one turn under one line (Trace recipe). A running group shows the current step and is
  * open; a finished one reads "Worked for 19s" and is closed. What the user opened or closed stays.
  */
-export function WorkGroup({ groupKey, items }: { readonly groupKey: string; readonly items: readonly TranscriptItemVM[] }) {
+export function WorkGroup({
+  groupKey,
+  items,
+  subagent = false,
+}: {
+  readonly groupKey: string;
+  readonly items: readonly TranscriptItemVM[];
+  /** The subagent Transcript view: the header counts failed calls, a failed group opens by itself and a running one stays closed. */
+  readonly subagent?: boolean;
+}) {
   const running = groupRunning(items);
-  const [open, setOpen] = useOpenState(groupKey, running);
+  const [open, setOpen] = useOpenState(groupKey, subagent ? subagentGroupOpenByDefault(items) : running);
   const tokens = useLiveTokens(groupKey);
   return (
     <Trace data-part="work-group" data-running={running ? "true" : "false"}>
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger>
           <TraceLine status={running ? "running" : undefined}>
-            <TraceTitle className="text-small">{running ? currentStep(items) : workedLabel(items)}</TraceTitle>
+            <TraceTitle className="text-small">{subagent ? subagentGroupLabel(items) : running ? currentStep(items) : workedLabel(items)}</TraceTitle>
             {tokens ? <TraceDescription className="text-small">{tokens}</TraceDescription> : null}
           </TraceLine>
         </TraceCollapsibleTrigger>

@@ -101,6 +101,8 @@ export interface VirtualListProps<T> {
   ariaLive?: AriaAttributes["aria-live"];
   /** Set while the last item still streams (`aria-busy` on the viewport). */
   busy?: boolean;
+  /** Told when following the bottom starts or stops (the user scrolled up, or came back). */
+  onPinnedChange?: (pinned: boolean) => void;
   /** The list is scrolled near its start by the user: load older items. */
   onReachStart?: () => void;
   /** The last item is out of view and still running: the Latest button shows a dot. */
@@ -131,6 +133,7 @@ export function VirtualList<T>({
   role,
   ariaLive,
   busy,
+  onPinnedChange,
   onReachStart,
   latestBusy = false,
   anchorRequest,
@@ -176,6 +179,10 @@ export function VirtualList<T>({
   }, [items.length, virtualizer]);
 
   const totalSize = virtualizer.getTotalSize();
+
+  useEffect(() => {
+    onPinnedChange?.(isPinned);
+  }, [isPinned, onPinnedChange]);
 
   useEffect(() => {
     if (!followBottom || !isPinned || items.length === 0) return;

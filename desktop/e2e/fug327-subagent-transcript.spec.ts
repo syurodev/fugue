@@ -68,22 +68,29 @@ for (const mode of ["light", "dark"] as const) {
     await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-transcript-${mode}.png`) });
 
-    // One group opens to its steps.
-    await log.locator('[data-part="work-group"]').first().getByRole("button").first().click();
-    await expect(log.locator('[data-part="tool-row"]').first()).toBeVisible();
-    await settle(page);
-    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-transcript-open-${mode}.png`) });
-
-    // Scrolling up stops the follow and offers the way back; the button resumes it.
-    const viewport = log;
-    await viewport.evaluate((el) => {
+    // Scrolling up stops the follow and offers the way back. At the top the first group is closed and the group
+    // with the failed call says so in its header and is open by itself.
+    await log.evaluate((el) => {
       el.scrollTop = 0;
     });
     const jump = page.locator('[data-part="virtual-list-jump"]');
     await expect(jump).toBeVisible();
     await expect(jump).toHaveText("Jump to latest");
+    const groups = log.locator('[data-part="work-group"]');
+    const failed = groups.filter({ hasText: "1 failed" });
+    await expect(failed).toHaveCount(1);
+    await expect(failed.locator('[data-part="tool-row"][data-state="failed"]')).toBeVisible();
+    await expect(groups.first()).not.toContainText("failed");
+    await expect(groups.first().locator('[data-part="tool-row"]')).toHaveCount(0);
     await settle(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-jump-${mode}.png`) });
+
+    // A clean group opens to its steps when asked.
+    await groups.first().getByRole("button").first().click();
+    await expect(groups.first().locator('[data-part="tool-row"]').first()).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `fug327-subagent-transcript-open-${mode}.png`) });
+
     await jump.click();
     await expect(jump).toHaveCount(0);
     await expect(log.locator('[data-part="live-dots"]')).toBeInViewport();
@@ -95,3 +102,31 @@ for (const mode of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test("FUG-327: a run of 500 children opens in the Transcript view as a window of rows", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1500, height: 800 });
+  await page.goto(`${server.url}/?app-frame=1&app-frame-scenario=subagents-huge&theme=light&preset=1-up`, { waitUntil: "networkidle" });
+  const session = page.locator('[data-part="slot-host"]').filter({ has: page.getByRole("log", { name: "Session transcript" }) });
+  await session.locator('[data-part="composer-subagents-button"]').click();
+  await page.locator('[data-part="subagent-list-row"]').first().click();
+  const switchTo = page.getByRole("group", { name: "Subagent view" }).getByRole("button", { name: "Transcript" });
+  const opened = await page.evaluate(async () => {
+    const w = globalThis as unknown as {
+      document: { querySelectorAll(s: string): ArrayLike<{ click(): void }> };
+      requestAnimationFrame(cb: () => void): number;
+    };
+    const t0 = performance.now();
+    for (const b of Array.from(w.document.querySelectorAll('[data-part="subagent-view-transcript"]'))) b.click();
+    await new Promise<void>((r) => w.requestAnimationFrame(() => w.requestAnimationFrame(() => r())));
+    return performance.now() - t0;
+  });
+  await expect(switchTo).toHaveAttribute("aria-pressed", "true");
+  const log = page.getByRole("log", { name: "Subagent transcript" });
+  await expect(log).toBeVisible();
+  // Only the rows near the viewport exist, however many children the run has.
+  const drawn = await log.locator("[data-index]").count();
+  expect(drawn).toBeGreaterThan(0);
+  expect(drawn).toBeLessThan(60);
+  testInfo.annotations.push({ type: "perf", description: `500 children: Events to Transcript in ${opened.toFixed(0)} ms, ${drawn} rows drawn` });
+  console.info(`FUG-327 500 children: switch to Transcript ${opened.toFixed(0)} ms (two frames), ${drawn} rows in the DOM`);
+});

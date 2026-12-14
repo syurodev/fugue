@@ -35,7 +35,7 @@ export function UserRow({ item, clamp = false }: { readonly item: TranscriptItem
         <Bubble variant="secondary" align="end">
           <BubbleContent className="whitespace-pre-wrap text-prose text-fg">
             {clamp ? (
-              <ClampedBlock>
+              <ClampedBlock id={item.id}>
                 <MentionedText text={text} />
               </ClampedBlock>
             ) : (
