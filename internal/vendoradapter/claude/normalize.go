@@ -115,8 +115,11 @@ type Normalizer struct {
 	published     map[string]struct{}
 	publishedTurn string
 	init          *Init
-	nested        int
-	line          int
+	// terminalCommands is the terminal-only list of the last system/init (or
+	// commands_changed that carried one); frames without it reuse it.
+	terminalCommands []string
+	nested           int
+	line             int
 	// hooks holds the hook runs that started and have not answered yet, by
 	// hook id; pendingHooks holds finished hook items that wait for the first
 	// turn to exist (startup hooks run before the first send).
