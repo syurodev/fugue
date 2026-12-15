@@ -179,6 +179,9 @@ func TestCommandsChangedShapes(t *testing.T) {
 		{name: "names", commands: `["a","b","exit"]`, wantNames: []string{"a", "b"}},
 		{name: "objects", commands: `[{"name":"a"},{"name":"/b"},{"name":""},{"name":"exit"}]`, wantNames: []string{"a", "b"}},
 		{name: "null", commands: `null`, wantNames: []string{"keep"}},
+		{name: "objects without names", commands: `[{}]`, unsupported: true},
+		{name: "objects with unknown keys only", commands: `[{"foo":1}]`, unsupported: true},
+		{name: "empty list", commands: `[]`, wantNames: []string{}},
 		{name: "wrong entry types", commands: `[1,2]`, unsupported: true},
 		{name: "mixed entries", commands: `["a",{"name":"b"}]`, unsupported: true},
 		{name: "wrong name type", commands: `[{"name":5}]`, unsupported: true},
@@ -211,5 +214,21 @@ func TestCommandsChangedShapes(t *testing.T) {
 				t.Fatalf("list (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// A frame's own terminal list applies to that frame only; the list from
+// system/init stays remembered for the frames that carry none.
+func TestCommandsChangedTerminalListIsPerFrame(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	feedLine(t, n, `{"type":"system","subtype":"init","session_id":"s","model":"m","permissionMode":"default","slash_commands":["a"],"terminal_slash_commands":["exit"]}`)
+	feedLine(t, n, `{"type":"system","subtype":"commands_changed","slash_commands":["a","q","exit"],"terminal_slash_commands":["q"]}`)
+	if diff := cmp.Diff(plainCommands("a", "exit"), n.SlashCommands()); diff != "" {
+		t.Fatalf("frame with its own list (-want +got):\n%s", diff)
+	}
+	feedLine(t, n, `{"type":"system","subtype":"commands_changed","slash_commands":["a","q","exit"]}`)
+	if diff := cmp.Diff(plainCommands("a", "q"), n.SlashCommands()); diff != "" {
+		t.Fatalf("later frame without a list (-want +got):\n%s", diff)
 	}
 }

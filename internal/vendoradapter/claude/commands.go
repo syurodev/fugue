@@ -91,17 +91,22 @@ func (n *Normalizer) changedCommands(raw json.RawMessage) (names []string, ok bo
 	if json.Unmarshal(raw, &entries) != nil {
 		return nil, false
 	}
-	if n.commandDescriptions == nil {
-		n.commandDescriptions = make(map[string]string)
-	}
-	for name, description := range commandDescriptionsOf(entries) {
-		n.commandDescriptions[name] = description
-	}
 	names = make([]string, 0, min(len(entries), maxCommandEntries))
 	for i := range min(len(entries), maxCommandEntries) {
 		if name := strings.TrimPrefix(entries[i].Name, "/"); name != "" {
 			names = append(names, name)
 		}
+	}
+	if len(names) == 0 {
+		// Objects without a single name are not a command list; emptying the
+		// menu on them would hide every command.
+		return nil, false
+	}
+	if n.commandDescriptions == nil {
+		n.commandDescriptions = make(map[string]string)
+	}
+	for name, description := range commandDescriptionsOf(entries) {
+		n.commandDescriptions[name] = description
 	}
 	return names, true
 }

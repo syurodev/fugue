@@ -143,13 +143,16 @@ func (n *Normalizer) normalizeCommandsChanged(line []byte, env *envelope) Observ
 	if list == nil {
 		return Observation{}
 	}
+	// A frame's own terminal list applies to that frame only; the list
+	// remembered from system/init stays as it was.
+	terminal := n.terminalCommands
 	if w.TerminalSlashCommands != nil {
-		n.terminalCommands = w.TerminalSlashCommands
+		terminal = w.TerminalSlashCommands
 	}
 	if n.init == nil {
 		n.init = &Init{}
 	}
-	n.init.SlashCommands = n.describeCommands(list, n.terminalCommands)
+	n.init.SlashCommands = n.describeCommands(list, terminal)
 	return Observation{}
 }
 
