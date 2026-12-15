@@ -39,6 +39,7 @@ const (
 	fakeCrashConfigDir                   = "/session/crash"
 	fakeReplaySteerFixtureConfigDir      = "/session/replay-steer-fixture"
 	fakeReplayLateSteerAbsorbedConfigDir = "/session/replay-late-steer-absorbed"
+	fakeReplayResumeConfigDir            = "/session/replay-subagent-resume"
 	fakeInitializeLateInitConfigDir      = "/session/initialize-late-init"
 	fakeInitializeErrorConfigDir         = "/session/initialize-error"
 	fakeListingRecordPrefix              = "/listing/record:"
@@ -660,4 +661,26 @@ func fakeClaudeExe(t *testing.T) string {
 		t.Fatalf("os.Executable: %v", err)
 	}
 	return exe
+}
+
+// runReplayResumeFixture plays a resumed session: after the first prompt it
+// answers with the resume half of the subagent-resume fixture (the lead calls
+// SendMessage, the subagent runs again) and exits.
+func runReplayResumeFixture() {
+	fixturePath := replayFixturePath(fakeReplayResumeConfigDir)
+	if fixturePath == "" {
+		os.Exit(1)
+	}
+	raw, err := os.ReadFile(filepath.Clean(fixturePath))
+	if err != nil {
+		os.Exit(1)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	writeOut(fakeInitJSON())
+	scanner := bufio.NewScanner(os.Stdin)
+	if !scanUserSend(scanner) {
+		os.Exit(1)
+	}
+	writeFixtureSlice(lines, resumeLineSendCall, len(lines))
+	os.Exit(0)
 }

@@ -153,6 +153,11 @@ type Normalizer struct {
 	// parentSubagent maps nested subagent tool_use ids back to their owning
 	// top-level subagent item id so recursive subagents attach cleanly.
 	parentSubagent map[string]string
+	// subagentAlias maps the tool_use id a resume (SendMessage) runs under to
+	// the original subagent id; resumable keeps the ended subagents a resume
+	// can reopen (subagent_resume.go, FUG-333).
+	subagentAlias map[string]string
+	resumable     resumableSubagents
 	// inboundSuggestions holds the vendor's own permission suggestions of a
 	// relayed can_use_tool until its answer scopes them to the session
 	// (FUG-188); bounded and cleared on close.

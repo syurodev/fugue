@@ -1,0 +1,13 @@
+{
+ "sends": [
+  {
+   "beforeLine": 1,
+   "turn": "turn-1"
+  },
+  {
+   "beforeLine": 7,
+   "turn": "turn-2"
+  }
+ ],
+ "steers": []
+}

@@ -31,6 +31,8 @@ const (
 	subagentCancelled = "cancelled"
 	subagentUnknown   = "unknown"
 
+	subtypeTaskStarted = "task_started"
+
 	taskStatusCompleted = "completed"
 	taskStatusStopped   = "stopped"
 )
@@ -58,6 +60,13 @@ type subagentRun struct {
 	marked bool
 	// children are the nested tool calls the run owns, by tool_use id.
 	children map[string]struct{}
+	// alias is the SendMessage tool_use id a resumed run reports under.
+	alias string
+	// baseSteps and baseDuration are what the runs before a resume had
+	// already counted: the CLI reports usage per run, so a resumed run starts
+	// again from zero and its tally is added to these (FUG-333).
+	baseSteps    int
+	baseDuration time.Duration
 }
 
 // registerSubagent starts tracking the subagent a tool call launched.
@@ -98,15 +107,21 @@ func subagentStatusDone(status string) bool {
 // background shell, a run of an earlier process) or one that already ended
 // changes nothing.
 func (n *Normalizer) openSubagent(toolUseID string) (*transcript.Item, *subagentRun, transcript.SubagentMetadata, bool) {
+	item, run, meta, ok := n.findSubagent(toolUseID)
+	if !ok || subagentStatusDone(meta.Status) {
+		return nil, nil, transcript.SubagentMetadata{}, false
+	}
+	return item, run, meta, true
+}
+
+// findSubagent is openSubagent without the check that the run has not ended.
+func (n *Normalizer) findSubagent(toolUseID string) (*transcript.Item, *subagentRun, transcript.SubagentMetadata, bool) {
 	item, run := n.items[toolUseID], n.subagentRuns[toolUseID]
 	if item == nil || run == nil || item.Kind != transcript.Subagent {
 		return nil, nil, transcript.SubagentMetadata{}, false
 	}
 	meta, ok := item.Metadata.(transcript.SubagentMetadata)
-	if !ok || subagentStatusDone(meta.Status) {
-		return nil, nil, transcript.SubagentMetadata{}, false
-	}
-	return item, run, meta, true
+	return item, run, meta, ok
 }
 
 // normalizeTaskFrame maps task_started, task_progress and task_notification.
@@ -115,13 +130,16 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, "system/"+env.Subtype)
 	}
-	item, run, meta, ok := n.openSubagent(w.ToolUseID)
-	if !ok {
+	id, resumed := n.subagentFor(env, &w)
+	// A resumed item still carries the status its previous run ended with.
+	item, run, meta, ok := n.findSubagent(id)
+	if !ok || (!resumed && subagentStatusDone(meta.Status)) {
+		n.logIgnoredFrame(env)
 		return Observation{}
 	}
 	var update Update
 	switch env.Subtype {
-	case "task_started":
+	case subtypeTaskStarted:
 		run.background = run.background || w.IsBackgrounded
 		meta.Status, meta.TaskID, meta.Background = subagentRunning, w.TaskID, run.background
 		update = n.reviseSubagent(item, &meta, nil)
@@ -132,11 +150,11 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 	default:
 		run.done = true
 		meta.Status = taskStatusOf(w.Status)
-		meta.Steps, meta.Duration = w.Usage.ToolUses, durationOf(w.Usage.DurationMS)
+		meta.Steps, meta.Duration = run.baseSteps+w.Usage.ToolUses, run.baseDuration+durationOf(w.Usage.DurationMS)
 		update = n.reviseSubagent(item, &meta, &w.Summary)
 	}
 	if run.done {
-		n.releaseSubagent(w.ToolUseID)
+		n.releaseSubagent(id)
 	}
 	// The live count rides the observation like any other activity change.
 	n.activity.BackgroundAgents = n.backgroundAgents()
@@ -146,15 +164,17 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 // progressSubagent revises the item with the latest tally unless the last
 // revision is too recent or nothing it shows changed.
 func (n *Normalizer) progressSubagent(item *transcript.Item, run *subagentRun, meta *transcript.SubagentMetadata, w *wireTaskFrame) (Update, bool) {
-	elapsed := durationOf(w.Usage.DurationMS)
-	if run.marked && elapsed-run.mark < subagentProgressInterval {
+	// The throttle reads the run's own counter; the item shows the total.
+	runElapsed := durationOf(w.Usage.DurationMS)
+	if run.marked && runElapsed-run.mark < subagentProgressInterval {
 		return Update{}, false
 	}
-	if meta.Status == subagentRunning && meta.Steps == w.Usage.ToolUses && meta.Duration == elapsed && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
+	steps, elapsed := run.baseSteps+w.Usage.ToolUses, run.baseDuration+runElapsed
+	if meta.Status == subagentRunning && meta.Steps == steps && meta.Duration == elapsed && (w.LastToolName == "" || meta.ToolName == w.LastToolName) {
 		return Update{}, false
 	}
-	run.mark, run.marked = elapsed, true
-	meta.Status, meta.Steps, meta.Duration = subagentRunning, w.Usage.ToolUses, elapsed
+	run.mark, run.marked = runElapsed, true
+	meta.Status, meta.Steps, meta.Duration = subagentRunning, steps, elapsed
 	if w.LastToolName != "" {
 		meta.ToolName = w.LastToolName
 	}

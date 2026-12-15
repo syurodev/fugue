@@ -51,7 +51,7 @@ func (n *Normalizer) normalizeSessionSystem(line []byte, env *envelope) Observat
 	switch env.Subtype {
 	case "api_retry":
 		return n.normalizeAPIRetry(line, env)
-	case "task_started", "task_progress", "task_notification":
+	case subtypeTaskStarted, "task_progress", "task_notification":
 		return n.normalizeTaskFrame(line, env)
 	case "commands_changed":
 		return n.normalizeCommandsChanged(line, env)

@@ -8,7 +8,7 @@ package claude
 //   - a subagent is released when its run is done (final tool_result or
 //     task_notification), together with the run state and every nested tool
 //     call it owns; a background subagent that is still running survives the
-//     turn end;
+//     turn end; its item stays in the bounded resume memory (subagent_resume.go);
 //   - the session plan is replaced by the next plan item, so one stays.
 //
 // A frame that names a released id finds no item. Released ids are remembered
@@ -99,7 +99,11 @@ func (n *Normalizer) releaseSubagent(id string) {
 			delete(n.items, child)
 			delete(n.parentSubagent, child)
 		}
+		delete(n.subagentAlias, run.alias)
 	}
+	// The item outlives its release in the resume memory: a SendMessage can
+	// bring the subagent back (FUG-333).
+	n.rememberSubagent(n.items[id])
 	delete(n.items, id)
 	delete(n.subagentRuns, id)
 	delete(n.subagentEvents, id)

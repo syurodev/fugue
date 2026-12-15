@@ -290,12 +290,13 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	}
 	defer release()
 	resumeSpec := m.resumeSpecFor(&info, spec)
+	resumeSpec.Subagents = m.storedSubagents(ctx, sessionID)
 	started, observations, pending, tap, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
 	if err != nil {
 		return err
 	}
 	adoptReportedMode(&info, started)
-	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd)
+	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd, subagentTurnIDs(resumeSpec.Subagents)...)
 	if err != nil {
 		return err
 	}

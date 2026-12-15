@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -90,4 +91,31 @@ func resumeCwdError(err error) error {
 		return errcode.New(errcode.VendorSessionState, msgResumeCwdMissing)
 	}
 	return err
+}
+
+// resumeSubagentLimit bounds the stored subagents a resume hands the adapter;
+// it matches what the adapter keeps for a later resume.
+const resumeSubagentLimit = 128
+
+// storedSubagents reads the session's stored Subagent items for the resume
+// spec. Reading them is best effort: without them only the frames of a
+// subagent resumed after this restart are lost, as before, so a failure is
+// logged and never blocks the resume (FUG-333).
+func (m *VendorSessions) storedSubagents(ctx context.Context, sessionID string) []transcript.Item {
+	items, err := m.deps.Transcripts.SubagentItems(ctx, sessionID, resumeSubagentLimit)
+	if err != nil {
+		m.deps.Logger.WarnContext(ctx, "resume: the stored subagents could not be read",
+			"session_id", sessionID, "code", errcode.CodeOf(err))
+		return nil
+	}
+	return items
+}
+
+// subagentTurnIDs lists the turns the stored subagents belong to.
+func subagentTurnIDs(items []transcript.Item) []string {
+	turns := make([]string, 0, len(items))
+	for i := range items {
+		turns = append(turns, items[i].TurnID)
+	}
+	return turns
 }
