@@ -28,14 +28,16 @@ export interface TooltipProps {
   sideOffset?: number;
   children: ReactElement;
   className?: string;
+  /** Keeps the tooltip closed (for example while the trigger is being dragged). Default: enabled. */
+  disabled?: boolean;
 }
 
 /**
  * Floating tooltip (§6.7) backed by Base UI Tooltip on SurfaceRaised + BorderSubtle + ElevationFloat.
  */
-export function Tooltip({ content, shortcut, side = "top", align = "center", sideOffset = 6, children, className }: TooltipProps) {
+export function Tooltip({ content, shortcut, side = "top", align = "center", sideOffset = 6, children, className, disabled }: TooltipProps) {
   return (
-    <BaseTooltip.Root>
+    <BaseTooltip.Root disabled={disabled}>
       <BaseTooltip.Trigger render={children} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner side={side} align={align} sideOffset={sideOffset} className="z-tooltip pointer-events-none outline-none">

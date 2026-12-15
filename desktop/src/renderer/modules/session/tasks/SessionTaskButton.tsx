@@ -5,7 +5,7 @@
 
 import { Link2, ListTodo, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { Button, cn, IconButton, Popover, Separator, TextField } from "../../../../kit";
+import { Button, cn, IconButton, Popover, Separator, TextField, Tooltip } from "../../../../kit";
 import { useWorkItemWrite, workItemFailureText } from "../../../data";
 import { useSlotActions } from "../../../slot";
 import { StatusGlyph } from "./StatusGlyph";
@@ -116,24 +116,34 @@ export function SessionTaskButton({ sessionId, workspaceId }: SessionTaskButtonP
   };
 
   const busy = link.isPending || dismiss.isPending || createLocal.isPending;
+  const name = label ? `Tasks: ${label.key}${label.more > 0 ? `, ${label.more} more` : ""}` : "Link task";
+  // Below the slot header's `@sm` container width the button keeps only its icon: the key and the count move to the
+  // accessible name and the tooltip, so the title keeps its room (FUG-334). The header is the `@container` (FUG-330).
   const trigger = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      data-testid="task-button"
-      aria-label={label ? `Tasks: ${label.key}${label.more > 0 ? `, ${label.more} more` : ""}` : "Link task"}
-      icon={<ListTodo className="size-3.5 text-icon-muted" strokeWidth={1.5} aria-hidden />}
-    >
-      {label ? (
-        <>
-          <span className="font-mono text-code-small">{label.key}</span>
-          {label.more > 0 ? <span className="kit-tabular ml-xs text-fg-muted">+{label.more}</span> : null}
-        </>
-      ) : (
-        "Link task"
-      )}
-    </Button>
+    <span className="inline-flex shrink-0">
+      <Tooltip content={name} side="bottom">
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          data-testid="task-button"
+          aria-label={name}
+          className="@max-sm:gap-0 @max-sm:px-sm"
+          icon={<ListTodo className="size-3.5 text-icon-muted" strokeWidth={1.5} aria-hidden />}
+        >
+          <span data-part="task-button-label" className="hidden @sm:inline">
+            {label ? (
+              <>
+                <span className="font-mono text-code-small">{label.key}</span>
+                {label.more > 0 ? <span className="kit-tabular ml-xs text-fg-muted">+{label.more}</span> : null}
+              </>
+            ) : (
+              "Link task"
+            )}
+          </span>
+        </Button>
+      </Tooltip>
+    </span>
   );
 
   return (
