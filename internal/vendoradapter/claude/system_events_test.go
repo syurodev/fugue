@@ -5,6 +5,7 @@ package claude
 // quiet notice, a live-activity change, a refreshed command list, or silence.
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +64,7 @@ const (
 	commandClear   = "clear"
 	commandCompact = "compact"
 	commandReview  = "review"
+	jsonNull       = "null"
 )
 
 func TestCommandsChangedRefreshesTheCommandList(t *testing.T) {
@@ -158,7 +160,7 @@ func TestCommandsChangedReadsCommandObjects(t *testing.T) {
 		}
 	}
 	want := []vendor.SlashCommand{
-		{Name: "compact", Description: "Summarize the conversation"},
+		{Name: commandCompact, Description: "Summarize the conversation"},
 		{Name: "example-plugin:review", Description: "Review a change, fake text"},
 		{Name: "fresh-skill", Description: "A skill that landed mid-session with two lines"},
 	}
@@ -167,18 +169,20 @@ func TestCommandsChangedReadsCommandObjects(t *testing.T) {
 	}
 }
 
+type commandsShapeCase struct {
+	name        string
+	commands    string
+	wantNames   []string
+	unsupported bool
+}
+
 func TestCommandsChangedShapes(t *testing.T) {
 	t.Parallel()
 	hugeCount := `[` + strings.Repeat(`{"name":"c"},`, maxCommandEntries*3) + `{"name":"c"}]`
-	tests := []struct {
-		name        string
-		commands    string
-		wantNames   []string
-		unsupported bool
-	}{
+	tests := []commandsShapeCase{
 		{name: "names", commands: `["a","b","exit"]`, wantNames: []string{"a", "b"}},
 		{name: "objects", commands: `[{"name":"a"},{"name":"/b"},{"name":""},{"name":"exit"}]`, wantNames: []string{"a", "b"}},
-		{name: "null", commands: `null`, wantNames: []string{"keep"}},
+		{name: jsonNull, commands: jsonNull, wantNames: []string{"keep"}},
 		{name: "objects without names", commands: `[{}]`, unsupported: true},
 		{name: "objects with unknown keys only", commands: `[{"foo":1}]`, unsupported: true},
 		{name: "empty list", commands: `[]`, wantNames: []string{}},
@@ -186,34 +190,36 @@ func TestCommandsChangedShapes(t *testing.T) {
 		{name: "mixed entries", commands: `["a",{"name":"b"}]`, unsupported: true},
 		{name: "wrong name type", commands: `[{"name":5}]`, unsupported: true},
 		{name: "not a list", commands: `{"a":"b"}`, unsupported: true},
-		{name: "huge list", commands: hugeCount, wantNames: []string{"c"}},
+		{name: "huge list", commands: hugeCount, wantNames: bounded("c", maxCommandEntries)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			n := NewNormalizer("s")
-			n.BeginTurn("t1")
-			feedLine(t, n, `{"type":"system","subtype":"init","session_id":"s","model":"m","permissionMode":"default","slash_commands":["keep","exit"],"terminal_slash_commands":["exit"]}`)
-			obs := feed(t, n, `{"type":"system","subtype":"commands_changed","commands":`+tc.commands+`}`)
-			label, isNotice := vendor.UnsupportedNoticeLabel(obs.Records)
-			if isNotice != tc.unsupported || (isNotice && label != "system/commands_changed") {
-				t.Fatalf("notice = (%q,%v), want unsupported=%v", label, isNotice, tc.unsupported)
-			}
-			got := commandNames(n.SlashCommands())
-			if tc.name == "huge list" {
-				if len(got) != maxCommandEntries {
-					t.Fatalf("huge list kept %d commands, want %d", len(got), maxCommandEntries)
-				}
-				return
-			}
-			want := tc.wantNames
-			if tc.unsupported {
-				want = []string{"keep"}
-			}
-			if diff := cmp.Diff(want, got); diff != "" {
-				t.Fatalf("list (-want +got):\n%s", diff)
-			}
+			runCommandsShape(t, tc)
 		})
+	}
+}
+
+func bounded(name string, count int) []string {
+	return slices.Repeat([]string{name}, count)
+}
+
+func runCommandsShape(t *testing.T, tc commandsShapeCase) {
+	t.Helper()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feedLine(t, n, `{"type":"system","subtype":"init","session_id":"s","model":"m","permissionMode":"default","slash_commands":["keep","exit"],"terminal_slash_commands":["exit"]}`)
+	obs := feed(t, n, `{"type":"system","subtype":"commands_changed","commands":`+tc.commands+`}`)
+	label, isNotice := vendor.UnsupportedNoticeLabel(obs.Records)
+	if isNotice != tc.unsupported || (isNotice && label != "system/commands_changed") {
+		t.Fatalf("notice = (%q,%v), want unsupported=%v", label, isNotice, tc.unsupported)
+	}
+	want := tc.wantNames
+	if tc.unsupported {
+		want = []string{"keep"}
+	}
+	if diff := cmp.Diff(want, commandNames(n.SlashCommands())); diff != "" {
+		t.Fatalf("list (-want +got):\n%s", diff)
 	}
 }
 

@@ -109,7 +109,7 @@ func TestResultFailureIsClassifiedByStatusAndPlanState(t *testing.T) {
 		{"429 on a rejected plan is quota", true, "429", vendor.FailureQuota},
 		{"429 with no rejected window is a passing limit", false, "429", vendor.FailureRateLimited},
 		{"500 changes nothing", true, "500", vendor.FailureNone},
-		{"no status changes nothing", true, "null", vendor.FailureNone},
+		{"no status changes nothing", true, jsonNull, vendor.FailureNone},
 	}
 	for _, tc := range cases {
 		n := NewNormalizer("session-1")
