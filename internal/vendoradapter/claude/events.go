@@ -103,6 +103,7 @@ func (n *Normalizer) normalizeInit(line []byte, env *envelope) Observation {
 	if json.Unmarshal(line, &w) != nil {
 		return n.unsupported(env, "system/init")
 	}
+	n.terminalCommands = w.TerminalSlashCommands
 	init := &Init{
 		Version:        w.ClaudeCodeVersion,
 		SessionID:      w.SessionID,

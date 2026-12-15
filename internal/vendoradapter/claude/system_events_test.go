@@ -5,6 +5,7 @@ package claude
 // quiet notice, a live-activity change, a refreshed command list, or silence.
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +29,8 @@ func TestParityFramesNeverBecomeUnsupportedNotices(t *testing.T) {
 		`{"type":"system","subtype":"background_tasks_changed"}`,
 		`{"type":"system","subtype":"commands_changed"}`,
 		`{"type":"system","subtype":"commands_changed","slash_commands":["clear","review"],"terminal_slash_commands":["exit"]}`,
+		`{"type":"system","subtype":"commands_changed","commands":[{"name":"clear","description":"d","builtin":true}]}`,
+		`{"type":"system","subtype":"commands_changed","commands":["clear","review"]}`,
 		`{"type":"system","subtype":"local_command_output","content":"done"}`,
 		`{"type":"system","subtype":"files_persisted","files":["a.go"]}`,
 		`{"type":"system","subtype":"memory_recall","query":"notes"}`,
@@ -61,6 +64,7 @@ const (
 	commandClear   = "clear"
 	commandCompact = "compact"
 	commandReview  = "review"
+	jsonNull       = "null"
 )
 
 func TestCommandsChangedRefreshesTheCommandList(t *testing.T) {
@@ -140,5 +144,97 @@ func TestConversationResetEndsTheLiveActivityAndNotices(t *testing.T) {
 	}
 	if rec.TurnID != "t1" || rec.RawRef != "evt-1" {
 		t.Fatalf("item identity = turn %q raw %q, want t1/evt-1", rec.TurnID, rec.RawRef)
+	}
+}
+
+// FUG-337: claude 2.1.346 sends the command objects in `commands`. The list
+// refreshes with descriptions, the terminal-only command remembered from init
+// stays hidden and nothing reaches the transcript.
+func TestCommandsChangedReadsCommandObjects(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	for _, obs := range feedFixture(t, n, "commands-2.1.346-commands-changed.jsonl") {
+		if len(obs.Records) != 0 {
+			t.Fatalf("a commands_changed frame produced %d records, want silence", len(obs.Records))
+		}
+	}
+	want := []vendor.SlashCommand{
+		{Name: commandCompact, Description: "Summarize the conversation"},
+		{Name: "example-plugin:review", Description: "Review a change, fake text"},
+		{Name: "fresh-skill", Description: "A skill that landed mid-session with two lines"},
+	}
+	if diff := cmp.Diff(want, n.SlashCommands()); diff != "" {
+		t.Fatalf("refreshed list (-want +got):\n%s", diff)
+	}
+}
+
+type commandsShapeCase struct {
+	name        string
+	commands    string
+	wantNames   []string
+	unsupported bool
+}
+
+func TestCommandsChangedShapes(t *testing.T) {
+	t.Parallel()
+	hugeCount := `[` + strings.Repeat(`{"name":"c"},`, maxCommandEntries*3) + `{"name":"c"}]`
+	tests := []commandsShapeCase{
+		{name: "names", commands: `["a","b","exit"]`, wantNames: []string{"a", "b"}},
+		{name: "objects", commands: `[{"name":"a"},{"name":"/b"},{"name":""},{"name":"exit"}]`, wantNames: []string{"a", "b"}},
+		{name: jsonNull, commands: jsonNull, wantNames: []string{"keep"}},
+		{name: "objects without names", commands: `[{}]`, unsupported: true},
+		{name: "objects with unknown keys only", commands: `[{"foo":1}]`, unsupported: true},
+		{name: "empty list", commands: `[]`, wantNames: []string{}},
+		{name: "wrong entry types", commands: `[1,2]`, unsupported: true},
+		{name: "mixed entries", commands: `["a",{"name":"b"}]`, unsupported: true},
+		{name: "wrong name type", commands: `[{"name":5}]`, unsupported: true},
+		{name: "not a list", commands: `{"a":"b"}`, unsupported: true},
+		{name: "huge list", commands: hugeCount, wantNames: bounded("c", maxCommandEntries)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runCommandsShape(t, tc)
+		})
+	}
+}
+
+func bounded(name string, count int) []string {
+	return slices.Repeat([]string{name}, count)
+}
+
+func runCommandsShape(t *testing.T, tc commandsShapeCase) {
+	t.Helper()
+	n := NewNormalizer("s")
+	n.BeginTurn("t1")
+	feedLine(t, n, `{"type":"system","subtype":"init","session_id":"s","model":"m","permissionMode":"default","slash_commands":["keep","exit"],"terminal_slash_commands":["exit"]}`)
+	obs := feed(t, n, `{"type":"system","subtype":"commands_changed","commands":`+tc.commands+`}`)
+	label, isNotice := vendor.UnsupportedNoticeLabel(obs.Records)
+	if isNotice != tc.unsupported || (isNotice && label != "system/commands_changed") {
+		t.Fatalf("notice = (%q,%v), want unsupported=%v", label, isNotice, tc.unsupported)
+	}
+	want := tc.wantNames
+	if tc.unsupported {
+		want = []string{"keep"}
+	}
+	if diff := cmp.Diff(want, commandNames(n.SlashCommands())); diff != "" {
+		t.Fatalf("list (-want +got):\n%s", diff)
+	}
+}
+
+// A frame's own terminal list applies to that frame only; the list from
+// system/init stays remembered for the frames that carry none.
+func TestCommandsChangedTerminalListIsPerFrame(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	feedLine(t, n, `{"type":"system","subtype":"init","session_id":"s","model":"m","permissionMode":"default","slash_commands":["a"],"terminal_slash_commands":["exit"]}`)
+	feedLine(t, n, `{"type":"system","subtype":"commands_changed","slash_commands":["a","q","exit"],"terminal_slash_commands":["q"]}`)
+	if diff := cmp.Diff(plainCommands("a", "exit"), n.SlashCommands()); diff != "" {
+		t.Fatalf("frame with its own list (-want +got):\n%s", diff)
+	}
+	feedLine(t, n, `{"type":"system","subtype":"commands_changed","slash_commands":["a","q","exit"]}`)
+	if diff := cmp.Diff(plainCommands("a", "q"), n.SlashCommands()); diff != "" {
+		t.Fatalf("later frame without a list (-want +got):\n%s", diff)
 	}
 }

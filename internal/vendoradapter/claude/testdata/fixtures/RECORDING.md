@@ -233,3 +233,10 @@ no adapter method uses them yet.
 - `get_settings` answers `{"effective":{},"sources":[],"served_settings_state":"ineligible","applied":{"model":...,"effort":...,...}}`.
 - `apply_flag_settings` takes `{"settings":{...}}` (SDK type only, not exercised): it merges
   into the flag settings layer, not the user's settings files.
+
+`commands-2.1.346-commands-changed.jsonl` (FUG-337) holds a `system/init` line and a
+`system/commands_changed` frame. The frame's shape is measured on the real `claude` 2.1.346
+(`commands` is a list of 95 objects with the keys `aliases`, `argumentHint`, `builtin`,
+`description`, `descriptionEnding`, `hostLineRunsOwn`, `menuDescription`, `name`; no
+`terminal_slash_commands`, no `slash_commands`). The file is redacted: four fake entries with
+short invented descriptions, and a hand-written init that lists `exit` as terminal-only.

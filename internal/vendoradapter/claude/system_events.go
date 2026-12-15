@@ -30,7 +30,9 @@ type wireAPIRetry struct {
 type wireCommandsChanged struct {
 	SlashCommands         []string `json:"slash_commands"`
 	TerminalSlashCommands []string `json:"terminal_slash_commands"`
-	Commands              []string `json:"commands"`
+	// Commands is a list of names (older builds) or of objects (claude
+	// 2.1.346, FUG-337); changedCommands picks the shape it can read.
+	Commands json.RawMessage `json:"commands"`
 }
 
 // isSilentSystemFrame reports the system subtypes the transcript already
@@ -122,9 +124,10 @@ func (n *Normalizer) normalizeAPIRetry(line []byte, env *envelope) Observation {
 
 // normalizeCommandsChanged maps system/commands_changed: the vendor's own
 // slash command list changed (a skill or plugin landed). A frame carrying a
-// plain list refreshes it with the terminal-only commands still hidden; a
-// frame without one is bookkeeping and stays silent. A list of shapes other
-// than plain names fails the decode and stays a notice.
+// list of names or of command objects refreshes it, with the terminal-only
+// commands still hidden (the frame's own list, else the one remembered from
+// system/init); a frame without one is bookkeeping and stays silent. Any
+// other shape fails the decode and stays a notice.
 func (n *Normalizer) normalizeCommandsChanged(line []byte, env *envelope) Observation {
 	var w wireCommandsChanged
 	if json.Unmarshal(line, &w) != nil {
@@ -132,15 +135,24 @@ func (n *Normalizer) normalizeCommandsChanged(line []byte, env *envelope) Observ
 	}
 	list := w.SlashCommands
 	if list == nil {
-		list = w.Commands
+		var ok bool
+		if list, ok = n.changedCommands(w.Commands); !ok {
+			return n.unsupported(env, "system/commands_changed")
+		}
 	}
 	if list == nil {
 		return Observation{}
 	}
+	// A frame's own terminal list applies to that frame only; the list
+	// remembered from system/init stays as it was.
+	terminal := n.terminalCommands
+	if w.TerminalSlashCommands != nil {
+		terminal = w.TerminalSlashCommands
+	}
 	if n.init == nil {
 		n.init = &Init{}
 	}
-	n.init.SlashCommands = n.describeCommands(list, w.TerminalSlashCommands)
+	n.init.SlashCommands = n.describeCommands(list, terminal)
 	return Observation{}
 }
 

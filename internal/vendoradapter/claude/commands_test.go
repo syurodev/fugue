@@ -44,7 +44,7 @@ func TestSlashCommandDescriptionsComeFromTheInitializeAnswer(t *testing.T) {
 	n := NewNormalizer("s")
 	obs := feedFixture(t, n, "commands-2.1.346-initialize.jsonl")
 	got := n.SlashCommands()
-	if diff := cmp.Diff([]string{"example-plugin:review", "compact", "clear", "code-review", "no-description"}, commandNames(got)); diff != "" {
+	if diff := cmp.Diff([]string{"example-plugin:review", commandCompact, "clear", "code-review", "no-description"}, commandNames(got)); diff != "" {
 		t.Fatalf("names (-want +got):\n%s", diff)
 	}
 	if init := obs[1].Init; init == nil || !cmp.Equal(init.SlashCommands, got) {
@@ -114,7 +114,7 @@ func TestCommandsWithoutDescriptionsKeepTheAnswerReadable(t *testing.T) {
 	for name, commands := range map[string]string{
 		"plain names":  `["compact","clear"]`,
 		"wrong shape":  `{"compact":"x"}`,
-		"json null":    `null`,
+		"json null":    jsonNull,
 		"bad entries":  `[1,2]`,
 		"empty object": `[{}]`,
 	} {
