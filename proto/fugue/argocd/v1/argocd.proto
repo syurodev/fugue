@@ -1,0 +1,193 @@
+syntax = "proto3";
+
+package fugue.argocd.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ArgoCdService manages the profiles of ArgoCD servers and their sessions for
+// the local principal with the app client kind (argocd.mdx §7). A secret goes in
+// only through SaveProfile and ProvideSecret and never comes back: a response
+// says only has_secret. The session and guard principals are refused.
+service ArgoCdService {
+  rpc ListProfiles(ListProfilesRequest) returns (ListProfilesResponse);
+  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  rpc SaveProfile(SaveProfileRequest) returns (SaveProfileResponse);
+  rpc DeleteProfile(DeleteProfileRequest) returns (DeleteProfileResponse);
+  rpc ProvideSecret(ProvideSecretRequest) returns (ProvideSecretResponse);
+  rpc ProbeServer(ProbeServerRequest) returns (ProbeServerResponse);
+  rpc Connect(ConnectRequest) returns (ConnectResponse);
+  rpc SignOut(SignOutRequest) returns (SignOutResponse);
+  rpc GetAuthStatus(GetAuthStatusRequest) returns (GetAuthStatusResponse);
+}
+
+// ArgoAuthMode is how a profile authenticates (ARGO-05). SSO_BROWSER is reserved:
+// SaveProfile refuses it until the SSO issues land.
+enum ArgoAuthMode {
+  ARGO_AUTH_MODE_UNSPECIFIED = 0;
+  ARGO_AUTH_MODE_LOCAL = 1;
+  ARGO_AUTH_MODE_API_TOKEN = 2;
+  ARGO_AUTH_MODE_SSO_BROWSER = 3;
+}
+
+// ArgoSaveMode decides where a password or token is kept (ARGO-03).
+enum ArgoSaveMode {
+  ARGO_SAVE_MODE_UNSPECIFIED = 0;
+  ARGO_SAVE_MODE_FOREVER = 1;
+  ARGO_SAVE_MODE_UNTIL_RESTART = 2;
+  ARGO_SAVE_MODE_NEVER = 3;
+}
+
+// ArgoAgentAccess is what agent tools may do with a profile (ARGO-18). UNSPECIFIED
+// on save means the default, READ.
+enum ArgoAgentAccess {
+  ARGO_AGENT_ACCESS_UNSPECIFIED = 0;
+  ARGO_AGENT_ACCESS_NONE = 1;
+  ARGO_AGENT_ACCESS_READ = 2;
+  ARGO_AGENT_ACCESS_WRITE = 3;
+}
+
+// ArgoScopeKind selects whether a profile is global or workspace-scoped.
+enum ArgoScopeKind {
+  ARGO_SCOPE_KIND_UNSPECIFIED = 0;
+  ARGO_SCOPE_KIND_GLOBAL = 1;
+  ARGO_SCOPE_KIND_WORKSPACE = 2;
+}
+
+// ArgoSessionState is the state of a profile's session (§5.2).
+enum ArgoSessionState {
+  ARGO_SESSION_STATE_UNSPECIFIED = 0;
+  ARGO_SESSION_STATE_DISCONNECTED = 1;
+  ARGO_SESSION_STATE_AUTHENTICATING = 2;
+  ARGO_SESSION_STATE_CONNECTED = 3;
+  ARGO_SESSION_STATE_REFRESHING = 4;
+  ARGO_SESSION_STATE_AUTH_REQUIRED = 5;
+  ARGO_SESSION_STATE_ERROR = 6;
+}
+
+// ArgoAuthReason says why a session is in AUTH_REQUIRED.
+enum ArgoAuthReason {
+  ARGO_AUTH_REASON_UNSPECIFIED = 0;
+  ARGO_AUTH_REASON_LOGIN_NEEDED = 1;
+  ARGO_AUTH_REASON_SESSION_EXPIRED = 2;
+  ARGO_AUTH_REASON_SECRET_NEEDED = 3;
+  ARGO_AUTH_REASON_TOO_MANY_FAILURES = 4;
+}
+
+// ArgoProfile is one ArgoCD server connection. It never carries a password or a
+// token. While the vault is locked ListProfiles returns only id, name, env_label,
+// group, scope_kind and workspace_id.
+message ArgoProfile {
+  string id = 1;
+  string name = 2;
+  string base_url = 3;
+  ArgoAuthMode auth_mode = 4;
+  string env_label = 5;
+  string group = 6;
+  string username = 7;
+  ArgoSaveMode save_mode = 8;
+  bool tls_insecure = 9;
+  ArgoAgentAccess agent_access = 10;
+  repeated string default_projects = 11;
+  ArgoScopeKind scope_kind = 12;
+  string workspace_id = 13;
+  bool has_secret = 14;
+  google.protobuf.Timestamp created_at = 15;
+  google.protobuf.Timestamp updated_at = 16;
+}
+
+message ListProfilesRequest {
+  // workspace_id selects the workspace whose profiles are listed next to the
+  // global ones. Empty lists global profiles only.
+  string workspace_id = 1;
+}
+
+message ListProfilesResponse {
+  repeated ArgoProfile profiles = 1;
+  // details_withheld is true while the vault is locked.
+  bool details_withheld = 2;
+}
+
+message GetProfileRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message GetProfileResponse {
+  ArgoProfile profile = 1;
+}
+
+message SaveProfileRequest {
+  // profile.id is empty to create. The scope of an existing profile cannot change.
+  ArgoProfile profile = 1;
+  // secret is the password (local) or the API token (api_token); empty keeps the
+  // stored one. At most 8192 bytes.
+  bytes secret = 2;
+  bool clear_secret = 3;
+}
+
+message SaveProfileResponse {
+  ArgoProfile profile = 1;
+}
+
+message DeleteProfileRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message DeleteProfileResponse {}
+
+message ProvideSecretRequest {
+  string id = 1;
+  string workspace_id = 2;
+  // secret is used by the next Connect only; the profile's save_mode is NEVER.
+  bytes secret = 3;
+}
+
+message ProvideSecretResponse {}
+
+message ProbeServerRequest {
+  string base_url = 1;
+  bool tls_insecure = 2;
+}
+
+message ProbeServerResponse {
+  string version = 1;
+  // sso is true when the server has an OIDC or Dex login configured.
+  bool sso = 2;
+  // local is true unless the server disables local logins.
+  bool local = 3;
+}
+
+message ConnectRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message ConnectResponse {
+  ArgoAuthStatus status = 1;
+}
+
+message SignOutRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message SignOutResponse {}
+
+message GetAuthStatusRequest {
+  string id = 1;
+  string workspace_id = 2;
+}
+
+message GetAuthStatusResponse {
+  ArgoAuthStatus status = 1;
+}
+
+// ArgoAuthStatus is the session state of one profile. error_code is a stable
+// code, never text from the server.
+message ArgoAuthStatus {
+  ArgoSessionState state = 1;
+  ArgoAuthReason reason = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  string error_code = 4;
+}

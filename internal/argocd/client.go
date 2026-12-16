@@ -61,7 +61,7 @@ func newClient(base string, insecure bool, roots *x509.CertPool, red *Redactor, 
 		// A new transport per client: keep-alives would leave an idle
 		// connection and its goroutines behind when the client is dropped.
 		DisableKeepAlives:     true,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, InsecureSkipVerify: insecure}, //nolint:gosec // tls_insecure is an explicit, visible profile setting (ARGO-12)
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, InsecureSkipVerify: insecure}, // #nosec G402 -- tls_insecure is an explicit, visible profile setting (ARGO-12)
 		TLSHandshakeTimeout:   requestTimeout,
 		ResponseHeaderTimeout: requestTimeout,
 	}
@@ -80,7 +80,7 @@ func (c *client) checkRedirect(req *http.Request, via []*http.Request) error {
 		return errcode.New(errcode.ArgoCDRedirectBlocked, "too many redirects")
 	}
 	prev := via[len(via)-1].URL
-	if prev.Scheme == "https" && req.URL.Scheme != "https" {
+	if prev.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
 		return errcode.New(errcode.ArgoCDRedirectBlocked, "a redirect from https to http was refused")
 	}
 	if originOf(req.URL) != originOf(prev) || originOf(req.URL) != c.base {
@@ -182,7 +182,7 @@ func (c *client) probe(ctx context.Context) (ProbeResult, error) {
 		return ProbeResult{}, errcode.New(errcode.ArgoCDRequestFailed, "the settings endpoint did not answer 200")
 	}
 	var s settings
-	if err := json.Unmarshal(data, &s); err != nil {
+	if jsonErr := json.Unmarshal(data, &s); jsonErr != nil {
 		return ProbeResult{}, errcode.New(errcode.ArgoCDRequestFailed, "the settings answer is not JSON")
 	}
 	out := ProbeResult{SSO: s.OIDCConfig != nil || s.DexConfig != nil, Local: !s.UserLoginsDisabled}
@@ -204,10 +204,7 @@ func (c *client) probe(ctx context.Context) (ProbeResult, error) {
 // login runs POST /api/v1/session and returns the JWT. A refusal is
 // argocd.auth_failed; the server's text is dropped.
 func (c *client) login(ctx context.Context, username string, password redact.Secret) (redact.Secret, error) {
-	body, err := json.Marshal(struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}{username, password.Reveal()})
+	body, err := json.Marshal(map[string]string{"username": username, "password": password.Reveal()})
 	if err != nil {
 		return redact.Secret{}, errcode.New(errcode.Internal, "the login request could not be encoded")
 	}

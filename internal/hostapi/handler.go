@@ -42,15 +42,16 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid, errcode.SSHInvalidConfig, errcode.SSHImportInvalid, errcode.SSHKeyFileInvalid,
 		errcode.DatabaseInvalidConnection, errcode.DatabaseInvalidURL, errcode.DatabaseFileInvalid, errcode.DatabaseDBNotFound,
 		errcode.DatabaseExportPathInvalid, errcode.DatabaseExportInvalid, errcode.DatabaseInvalidFilter,
-		errcode.APIClientInvalid, errcode.APIClientUnsupportedProtocol, errcode.APIClientContainsSecret, errcode.APIClientMissingVariable, errcode.APIClientAliasBomb, errcode.APIClientUnknownField, errcode.APIClientSavePathInvalid:
+		errcode.APIClientInvalid, errcode.APIClientUnsupportedProtocol, errcode.APIClientContainsSecret, errcode.APIClientMissingVariable, errcode.APIClientAliasBomb, errcode.APIClientUnknownField, errcode.APIClientSavePathInvalid,
+		errcode.ArgoCDInvalidProfile:
 		return connect.CodeInvalidArgument
 	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,
 		errcode.WorkitemsNotFound, errcode.LangNoServer, errcode.SSHNotFound, errcode.SSHKeyFileNotFound, errcode.DatabaseNotFound, errcode.DatabaseSessionNotFound, errcode.DatabaseCursorExpired,
-		errcode.APIClientNotFound, errcode.APIClientSecretNotFound:
+		errcode.APIClientNotFound, errcode.APIClientSecretNotFound, errcode.ArgoCDNotFound:
 		return connect.CodeNotFound
 	case errcode.AlreadyExists, errcode.WorkspaceAlreadyExists, errcode.WorkspaceFileExists, errcode.VaultAlreadyConfigured, errcode.MemoryLabelTaken, errcode.SSHNameTaken, errcode.DatabaseNameTaken, errcode.DatabaseExportExists,
-		errcode.APIClientDuplicateID:
+		errcode.APIClientDuplicateID, errcode.ArgoCDNameTaken:
 		return connect.CodeAlreadyExists
 	case errcode.FailedPrecondition, errcode.UnsupportedVersion, errcode.InteractionAlreadyAnswered, errcode.InteractionStaleIncarnation, errcode.WorkspaceConfigChanged, errcode.WorkspaceFileChanged, errcode.WorkspaceConfigUnconfirmed,
 		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown, errcode.TasksTaskNotDone, errcode.TasksTaskNotRunning, errcode.TasksTaskNotRestartable, errcode.TasksRevisionConflict,
@@ -59,22 +60,25 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.SSHHostKeyUnknown, errcode.SSHHostKeyChanged, errcode.SSHHostKeyRevoked, errcode.SSHKeyUnlockRequired, errcode.SSHPasswordRequired, errcode.DatabasePasswordRequired,
 		errcode.DatabaseWarningRequired, errcode.DatabaseSessionBusy, errcode.DatabaseQueryFailed, errcode.DatabaseAgentRefused,
 		errcode.APIClientUnsupportedSchema, errcode.APIClientVaultLocked, errcode.APIClientConflict,
-		errcode.APIClientSecretBindingUnapproved, errcode.APIClientTooManyRedirects, errcode.APIClientDecompressionBomb:
+		errcode.APIClientSecretBindingUnapproved, errcode.APIClientTooManyRedirects, errcode.APIClientDecompressionBomb,
+		errcode.ArgoCDAuthRequired, errcode.ArgoCDModeUnsupported:
 		return connect.CodeFailedPrecondition
 	case errcode.FrameTooLarge, errcode.InteractionTextTooLarge, errcode.WorkspaceConfigTooLarge, errcode.WorkspaceFileTooLarge, errcode.ImageTooLarge, errcode.VendorCapacity, errcode.VaultRateLimited,
 		errcode.AppStateTooLarge, errcode.AppStateTooManyWindows, errcode.TasksSendRateLimited, errcode.TasksPostTooLarge, errcode.SecretsValueTooLarge, errcode.SecretsLimitExceeded,
 		errcode.MemoryTooLarge, errcode.MemoryRateLimited, errcode.MemoryLimitReached, errcode.SSHForwardLimit, errcode.DatabaseSessionLimit, errcode.DatabaseSQLTooLarge, errcode.DatabaseExportTooLarge, errcode.DatabaseAgentRateLimited,
 		errcode.APIClientLimitExceeded:
 		return connect.CodeResourceExhausted
-	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked, errcode.APIClientSaveGrantInvalid:
+	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked, errcode.APIClientSaveGrantInvalid,
+		errcode.ArgoCDAuthFailed, errcode.ArgoCDRedirectBlocked:
 		return connect.CodePermissionDenied
 	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed,
 		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable,
-		errcode.APIClientDNSFailed, errcode.APIClientConnectFailed, errcode.APIClientTLSFailed:
+		errcode.APIClientDNSFailed, errcode.APIClientConnectFailed, errcode.APIClientTLSFailed,
+		errcode.ArgoCDTLSFailed, errcode.ArgoCDConnectFailed, errcode.ArgoCDRequestFailed:
 		return connect.CodeUnavailable
 	case errcode.Canceled, errcode.APIClientCanceled:
 		return connect.CodeCanceled
-	case errcode.DeadlineExceeded, errcode.LangTimeout, errcode.DatabaseTimeout, errcode.APIClientTimeout:
+	case errcode.DeadlineExceeded, errcode.LangTimeout, errcode.DatabaseTimeout, errcode.APIClientTimeout, errcode.ArgoCDTimeout:
 		return connect.CodeDeadlineExceeded
 	case errcode.Internal:
 		return connect.CodeInternal

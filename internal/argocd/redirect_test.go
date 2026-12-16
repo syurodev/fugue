@@ -71,7 +71,8 @@ func TestArgoE09HTTPSToHTTPIsRefused(t *testing.T) {
 	f := newFixture(t)
 	plain, hits, _ := otherOrigin(t)
 	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, plain.URL, http.StatusFound)
+		w.Header().Set("Location", plain.URL)
+		w.WriteHeader(http.StatusFound)
 	}))
 	t.Cleanup(tlsSrv.Close)
 	c := newClient(tlsSrv.URL, true, nil, NewRedactor(), f.svc.log, f.clk)
@@ -85,7 +86,8 @@ func TestArgoE09HTTPSToHTTPIsRefused(t *testing.T) {
 func TestArgoE09TooManyRedirects(t *testing.T) {
 	t.Parallel()
 	loop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, r.URL.Path+"x", http.StatusFound)
+		w.Header().Set("Location", r.URL.Path+"x")
+		w.WriteHeader(http.StatusFound)
 	}))
 	t.Cleanup(loop.Close)
 	f := newFixture(t)

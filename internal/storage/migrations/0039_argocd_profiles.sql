@@ -22,8 +22,11 @@ CREATE TABLE argocd_profiles (
 
 -- The owner CHECK of secret_records names every owner, and SQLite cannot alter a
 -- CHECK in place, so the table is rebuilt with 'argocd' added. Nothing references
--- secret_records by foreign key.
-CREATE TABLE secret_records_new (
+-- secret_records by foreign key. The old table is renamed aside, copied and
+-- dropped; the new one keeps the name and the columns.
+ALTER TABLE secret_records RENAME TO secret_records_previous;
+
+CREATE TABLE secret_records (
     secret_id TEXT NOT NULL PRIMARY KEY,
     scope_kind TEXT NOT NULL CHECK (scope_kind IN ('global', 'workspace')),
     scope_id TEXT NOT NULL DEFAULT '',
@@ -37,8 +40,7 @@ CREATE TABLE secret_records_new (
     UNIQUE (scope_kind, scope_id, name)
 );
 
-INSERT INTO secret_records_new (secret_id, scope_kind, scope_id, name, description, key_id, sealed_value, created_at, updated_at, owner)
-SELECT secret_id, scope_kind, scope_id, name, description, key_id, sealed_value, created_at, updated_at, owner FROM secret_records;
+INSERT INTO secret_records (secret_id, scope_kind, scope_id, name, description, key_id, sealed_value, created_at, updated_at, owner)
+SELECT secret_id, scope_kind, scope_id, name, description, key_id, sealed_value, created_at, updated_at, owner FROM secret_records_previous;
 
-DROP TABLE secret_records;
-ALTER TABLE secret_records_new RENAME TO secret_records;
+DROP TABLE secret_records_previous;

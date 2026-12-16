@@ -92,14 +92,12 @@ func (r *Redactor) Redact(s string) string {
 	return userinfoRE.ReplaceAllString(s, "${1}"+redact.Mask+"@")
 }
 
-// sensitiveHeaders never reach a log (ARGO-13).
-var sensitiveHeaders = []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization"}
-
 // StripSensitiveHeaders returns a copy of h without Authorization, Cookie and
 // Set-Cookie, the only form in which headers may be logged.
 func StripSensitiveHeaders(h http.Header) http.Header {
 	out := h.Clone()
-	for _, k := range sensitiveHeaders {
+	// These never reach a log (ARGO-13).
+	for _, k := range []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization"} {
 		out.Del(k)
 	}
 	return out

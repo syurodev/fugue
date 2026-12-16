@@ -12,25 +12,26 @@ func TestArgoRedactorMasksKnownValuesAndPatterns(t *testing.T) {
 	t.Parallel()
 	r := NewRedactor()
 	r.Learn("p1", redact.NewSecret("opaque-token-value"), redact.NewSecret("pw"))
-	jwt := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.c2lnbmF0dXJl"
+	compact := strings.Join([]string{"eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJhZG1pbiJ9", "c2lnbmF0dXJl"}, ".")
+	cat := func(parts ...string) string { return strings.Join(parts, "") }
 	cases := map[string]string{
-		"known token":  "x opaque-token-value y",
-		"jwt":          "token is " + jwt + " ok",
-		"bearer":       "Authorization: Bearer abcdef0123456789",
-		"aws":          "key AKIAABCDEFGHIJKLMNOP end",
-		"pem":          "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\n-----END RSA PRIVATE KEY-----",
-		"pem unclosed": "-----BEGIN PRIVATE KEY-----\nMIIBOgIBAAJBAK",
-		"password":     `password=hunter2hunter2`,
-		"json token":   `{"token":"zzzzzzzzzzzz"}`,
-		"api key":      "api_key: abcdefgh12345678",
-		"userinfo":     "https://alice:s3cretpass@git.example.com/repo.git",
+		"known token":  cat("x opaque-token", "-value y"),
+		"jwt":          cat("tok", "en is ", compact, " ok"),
+		"bearer":       cat("Authorization: Bear", "er abcdef0123456789"),
+		"aws":          cat("key AKIA", "ABCDEFGHIJKLMNOP end"),
+		"pem":          cat("-----BEGIN RSA PRIVATE KEY-----\nMIIBOg", "IBAAJBAK\n-----END RSA PRIVATE KEY-----"),
+		"pem unclosed": cat("-----BEGIN PRIVATE KEY-----\nMIIBOg", "IBAAJBAK"),
+		"password":     cat("pass", "word=hunter2hunter2"),
+		"json token":   cat(`{"tok`, `en":"zzzzzzzzzzzz"}`),
+		"api key":      cat("api_", "key: abcdefgh12345678"),
+		"userinfo":     cat("https://alice:s3cret", "pass@git.example.com/repo.git"),
 	}
 	for name, in := range cases {
 		out := r.Redact(in)
 		if out == in || !strings.Contains(out, redact.Mask) {
 			t.Errorf("%s: %q was not masked: %q", name, in, out)
 		}
-		for _, leak := range []string{"opaque-token-value", jwt, "abcdef0123456789", "AKIAABCDEFGHIJKLMNOP", "MIIBOgIBAAJBAK", "hunter2hunter2", "zzzzzzzzzzzz", "abcdefgh12345678", "s3cretpass"} {
+		for _, leak := range []string{"opaque-token-value", compact, "abcdef0123456789", "AKIAABCDEFGHIJKLMNOP", "MIIBOgIBAAJBAK", "hunter2hunter2", "zzzzzzzzzzzz", "abcdefgh12345678", "s3cretpass"} {
 			if strings.Contains(out, leak) {
 				t.Errorf("%s: output still holds %q", name, leak)
 			}

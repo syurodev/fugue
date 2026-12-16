@@ -19,12 +19,12 @@ func TestArgoE01ProbeTellsSSOFromLocalOnly(t *testing.T) {
 		settings string
 		want     ProbeResult
 	}{
-		"oidc":           {`{"oidcConfig":{"name":"Keycloak","clientID":"argocd"},"userLoginsDisabled":false}`, ProbeResult{Version: "v3.0.11+abc", SSO: true, Local: true}},
-		"oidc only":      {`{"oidcConfig":{"name":"Keycloak"},"userLoginsDisabled":true}`, ProbeResult{Version: "v3.0.11+abc", SSO: true, Local: false}},
-		"dex":            {`{"dexConfig":{"connectors":[{"name":"GitHub"}]}}`, ProbeResult{Version: "v3.0.11+abc", SSO: true, Local: true}},
-		"local only":     {`{"appLabelKey":"app","userLoginsDisabled":false}`, ProbeResult{Version: "v3.0.11+abc", SSO: false, Local: true}},
-		"null oidc":      {`{"oidcConfig":null}`, ProbeResult{Version: "v3.0.11+abc", SSO: false, Local: true}},
-		"empty settings": {`{}`, ProbeResult{Version: "v3.0.11+abc", SSO: false, Local: true}},
+		"oidc":           {`{"oidcConfig":{"name":"Keycloak","clientID":"argocd"},"userLoginsDisabled":false}`, ProbeResult{Version: probeVersion, SSO: true, Local: true}},
+		"oidc only":      {`{"oidcConfig":{"name":"Keycloak"},"userLoginsDisabled":true}`, ProbeResult{Version: probeVersion, SSO: true, Local: false}},
+		"dex":            {`{"dexConfig":{"connectors":[{"name":"GitHub"}]}}`, ProbeResult{Version: probeVersion, SSO: true, Local: true}},
+		"local only":     {`{"appLabelKey":"app","userLoginsDisabled":false}`, ProbeResult{Version: probeVersion, SSO: false, Local: true}},
+		"null oidc":      {`{"oidcConfig":null}`, ProbeResult{Version: probeVersion, SSO: false, Local: true}},
+		"empty settings": {`{}`, ProbeResult{Version: probeVersion, SSO: false, Local: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -46,7 +46,9 @@ func TestArgoE01ProbeRefusesBadAnswersAndAddresses(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.svc.ProbeServer(t.Context(), "http://argocd.example.com", false)
 	wantCode(t, err, errcode.ArgoCDInvalidProfile)
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom: secret-detail", http.StatusBadGateway) }))
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom: secret-detail", http.StatusBadGateway)
+	}))
 	t.Cleanup(bad.Close)
 	_, err = f.svc.ProbeServer(t.Context(), bad.URL, false)
 	wantCode(t, err, errcode.ArgoCDRequestFailed)
@@ -86,7 +88,7 @@ func TestArgoE02WrongPasswordNeedsALogin(t *testing.T) {
 	saved := f.save(&p, "not-the-password")
 	_, err := f.svc.Connect(t.Context(), saved.ID, "")
 	wantCode(t, err, errcode.ArgoCDAuthFailed)
-	st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, "")
+	st := f.status(saved.ID)
 	if st.State != StateAuthRequired || st.Reason != ReasonLoginNeeded {
 		t.Fatalf("status = %+v", st)
 	}
@@ -107,7 +109,7 @@ func TestArgoE02RelogsInOncePer401(t *testing.T) {
 	if f.argo.logins.Load() != 2 || f.argo.apps.Load() != 2 {
 		t.Fatalf("logins=%d apps=%d, want 2 and 2 (one 401, one retry)", f.argo.logins.Load(), f.argo.apps.Load())
 	}
-	if st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, ""); st.State != StateConnected {
+	if st := f.status(saved.ID); st.State != StateConnected {
 		t.Fatalf("state = %q, want connected", st.State)
 	}
 }
@@ -136,7 +138,7 @@ func TestArgoE02StopsAfterThreeFailedLogins(t *testing.T) {
 			f.clk.Advance(backoff(i) + time.Second)
 		}
 	}
-	st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, "")
+	st := f.status(saved.ID)
 	if st.State != StateAuthRequired || st.Reason != ReasonTooManyFailures {
 		t.Fatalf("status = %+v, want auth_required too_many_failures", st)
 	}
@@ -162,18 +164,18 @@ func TestArgoE02NeverModeAsksTheUserNotThePrompt(t *testing.T) {
 	saved := f.save(&p, "")
 	_, err := f.svc.Connect(t.Context(), saved.ID, "")
 	wantCode(t, err, errcode.ArgoCDAuthRequired)
-	if st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, ""); st.Reason != ReasonSecretNeeded {
+	if st := f.status(saved.ID); st.Reason != ReasonSecretNeeded {
 		t.Fatalf("status = %+v, want secret_needed", st)
 	}
-	if err := f.svc.ProvideSecret(t.Context(), saved.ID, "", redact.NewSecret(testPassword)); err != nil {
-		t.Fatal(err)
+	if provideErr := f.svc.ProvideSecret(t.Context(), saved.ID, "", redact.NewSecret(testPassword)); provideErr != nil {
+		t.Fatal(provideErr)
 	}
 	f.connect(saved.ID)
 	f.argo.revokeAll()
 	logins := f.argo.logins.Load()
 	_, err = f.svc.Request(t.Context(), saved.ID, "", EndpointApplications)
 	wantCode(t, err, errcode.ArgoCDAuthRequired)
-	st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, "")
+	st := f.status(saved.ID)
 	if st.State != StateAuthRequired || st.Reason != ReasonSecretNeeded || f.argo.logins.Load() != logins {
 		t.Fatalf("status = %+v, logins %d -> %d; want secret_needed and no login", st, logins, f.argo.logins.Load())
 	}
@@ -201,7 +203,7 @@ func TestArgoE02APITokenConnectsAndExpires(t *testing.T) {
 	f.argo.revokeAll()
 	_, err := f.svc.Request(t.Context(), saved.ID, "", EndpointApplications)
 	wantCode(t, err, errcode.ArgoCDAuthRequired)
-	if st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, ""); st.Reason != ReasonSessionExpired {
+	if st := f.status(saved.ID); st.Reason != ReasonSessionExpired {
 		t.Fatalf("status = %+v, want session_expired", st)
 	}
 	if f.argo.logins.Load() != 0 {
@@ -225,10 +227,10 @@ func TestArgoTwoProfilesOnOneBaseURLKeepSeparateSessions(t *testing.T) {
 	f.connect(sa.ID)
 	f.connect(sb.ID)
 	f.svc.SignOutNow(t, sa.ID)
-	if st, _ := f.svc.GetAuthStatus(t.Context(), sa.ID, ""); st.State != StateDisconnected {
+	if st := f.status(sa.ID); st.State != StateDisconnected {
 		t.Fatalf("alice = %+v, want disconnected", st)
 	}
-	if st, _ := f.svc.GetAuthStatus(t.Context(), sb.ID, ""); st.State != StateConnected {
+	if st := f.status(sb.ID); st.State != StateConnected {
 		t.Fatalf("bob = %+v, want connected", st)
 	}
 	if _, err := f.svc.Request(t.Context(), sb.ID, "", EndpointApplications); err != nil {

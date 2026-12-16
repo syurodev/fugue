@@ -162,7 +162,7 @@ func (s *Service) secretFor(ctx context.Context, p *Profile, b *body, takeProvid
 		defer s.memMu.Unlock()
 		v, ok := s.memory[p.ID]
 		return redact.NewSecret(string(v)), ok, nil
-	default:
+	case SaveNever:
 		if !takeProvided {
 			return redact.Secret{}, false, nil
 		}
@@ -174,6 +174,7 @@ func (s *Service) secretFor(ctx context.Context, p *Profile, b *body, takeProvid
 		delete(s.provided, p.ID)
 		return secret, ok, nil
 	}
+	return redact.Secret{}, false, nil
 }
 
 func (s *Service) client(p *Profile) *client {
@@ -210,9 +211,9 @@ func authRequired(reason Reason) error {
 		return errcode.New(errcode.ArgoCDAuthRequired, "logins failed repeatedly: connect again to retry")
 	case ReasonSessionExpired:
 		return errcode.New(errcode.ArgoCDAuthRequired, "the session expired: connect again")
-	default:
-		return errcode.New(errcode.ArgoCDAuthRequired, "the profile is not connected")
+	case ReasonNone, ReasonLoginNeeded:
 	}
+	return errcode.New(errcode.ArgoCDAuthRequired, "the profile is not connected")
 }
 
 // Connect logs a local or api_token profile in. An explicit Connect also clears
@@ -332,10 +333,10 @@ func (s *Service) Request(ctx context.Context, id, workspaceID string, ep Endpoi
 	sess := s.sessionFor(id)
 	token, ok := s.liveToken(sess)
 	if !ok {
-		if err := s.retryGate(sess); err != nil {
+		if err = s.retryGate(sess); err != nil {
 			return nil, err
 		}
-		if err := s.relogin(ctx, &p, &b, sess, redact.Secret{}); err != nil {
+		if err = s.relogin(ctx, &p, &b, sess, redact.Secret{}); err != nil {
 			return nil, err
 		}
 		token, _ = s.liveToken(sess)
@@ -345,22 +346,32 @@ func (s *Service) Request(ctx context.Context, id, workspaceID string, ep Endpoi
 		return nil, err
 	}
 	if status == http.StatusUnauthorized {
-		if err := s.relogin(ctx, &p, &b, sess, token); err != nil {
+		status, data, err = s.retryAfterRejection(ctx, &p, &b, sess, ep, token)
+		if err != nil {
 			return nil, err
-		}
-		fresh, _ := s.liveToken(sess)
-		if status, data, err = s.call(ctx, &p, ep, fresh); err != nil {
-			return nil, err
-		}
-		if status == http.StatusUnauthorized {
-			s.rejected(sess)
-			return nil, errcode.New(errcode.ArgoCDAuthFailed, "the server rejected the new token")
 		}
 	}
 	if status != http.StatusOK {
 		return nil, errcode.New(errcode.ArgoCDRequestFailed, "the server did not answer 200")
 	}
 	return data, nil
+}
+
+// retryAfterRejection logs in again once after a 401 and repeats the call once.
+func (s *Service) retryAfterRejection(ctx context.Context, p *Profile, b *body, sess *session, ep Endpoint, rejected redact.Secret) (int, []byte, error) {
+	if err := s.relogin(ctx, p, b, sess, rejected); err != nil {
+		return 0, nil, err
+	}
+	fresh, _ := s.liveToken(sess)
+	status, data, err := s.call(ctx, p, ep, fresh)
+	if err != nil {
+		return 0, nil, err
+	}
+	if status == http.StatusUnauthorized {
+		s.rejected(sess)
+		return 0, nil, errcode.New(errcode.ArgoCDAuthFailed, "the server rejected the new token")
+	}
+	return status, data, nil
 }
 
 func (s *Service) call(ctx context.Context, p *Profile, ep Endpoint, token redact.Secret) (int, []byte, error) {

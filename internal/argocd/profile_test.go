@@ -91,13 +91,13 @@ func TestArgoSSOBrowserIsReservedAndRefused(t *testing.T) {
 func TestArgoAgentWriteIsRefusedForProdAndUnknownLabels(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	for _, label := range []string{"prod", "PROD", "qa", "sandbox"} {
+	for _, label := range []string{labelProd, "PROD", "qa", "sandbox"} {
 		p := f.local("w-" + label)
 		p.EnvLabel, p.AgentAccess = label, AgentWrite
 		_, err := f.svc.Save(t.Context(), &SaveInput{Profile: p})
 		wantCode(t, err, errcode.ArgoCDInvalidProfile)
 	}
-	for _, label := range []string{"dev", "uat", "stg"} {
+	for _, label := range []string{"dev", "uat", labelStg} {
 		p := f.local("w-" + label)
 		p.EnvLabel, p.AgentAccess = label, AgentWrite
 		if _, err := f.svc.Save(t.Context(), &SaveInput{Profile: p}); err != nil {
@@ -108,12 +108,12 @@ func TestArgoAgentWriteIsRefusedForProdAndUnknownLabels(t *testing.T) {
 	p := f.local("flip")
 	p.AgentAccess = AgentWrite
 	saved := f.save(&p, "")
-	saved.EnvLabel = "prod"
+	saved.EnvLabel = labelProd
 	_, err := f.svc.Save(t.Context(), &SaveInput{Profile: saved})
 	wantCode(t, err, errcode.ArgoCDInvalidProfile)
 	// prod with read or none stays valid.
 	p = f.local("prod-read")
-	p.EnvLabel = "prod"
+	p.EnvLabel = labelProd
 	f.save(&p, "")
 }
 
@@ -127,9 +127,8 @@ func TestArgoNameIsUniquePerScopeAndScopesAreIsolated(t *testing.T) {
 	ws := f.local("dup")
 	ws.Scope = Scope{Kind: ScopeWorkspace, WorkspaceID: "ws-1"}
 	saved := f.save(&ws, "")
-	if _, err := f.svc.Get(t.Context(), saved.ID, "ws-2"); errcode.CodeOf(err) != errcode.ArgoCDNotFound {
-		t.Fatalf("Get from another workspace: %v, want argocd.not_found", err)
-	}
+	_, err = f.svc.Get(t.Context(), saved.ID, "ws-2")
+	wantCode(t, err, errcode.ArgoCDNotFound)
 	other, err := f.svc.List(t.Context(), "ws-2")
 	if err != nil || len(other.Profiles) != 1 {
 		t.Fatalf("List(ws-2) = %+v, %v; want only the global profile", other, err)
@@ -207,16 +206,16 @@ func TestArgoLockedVaultListsMetadataOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	p := f.local("meta")
-	p.Group, p.EnvLabel = "ops", "stg"
+	p.Group, p.EnvLabel = groupOps, labelStg
 	saved := f.save(&p, testPassword)
 	f.vault.Lock()
 	got, err := f.svc.List(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Profile{ID: saved.ID, Name: "meta", EnvLabel: "stg", Group: "ops", Scope: Scope{Kind: ScopeGlobal}}
+	want := Profile{ID: saved.ID, Name: "meta", EnvLabel: labelStg, Group: groupOps, Scope: Scope{Kind: ScopeGlobal}}
 	if !got.DetailsWithheld || len(got.Profiles) != 1 || got.Profiles[0].BaseURL != "" || got.Profiles[0].ID != want.ID ||
-		got.Profiles[0].EnvLabel != "stg" || got.Profiles[0].Group != "ops" {
+		got.Profiles[0].EnvLabel != labelStg || got.Profiles[0].Group != groupOps {
 		t.Fatalf("locked list = %+v", got)
 	}
 	_, err = f.svc.Get(t.Context(), saved.ID, "")
@@ -242,9 +241,8 @@ func TestArgoChangingEndpointDropsTheLiveSession(t *testing.T) {
 			if _, err := f.svc.Save(t.Context(), &SaveInput{Profile: saved}); err != nil {
 				t.Fatal(err)
 			}
-			st, err := f.svc.GetAuthStatus(t.Context(), saved.ID, "")
-			if err != nil || st.State != StateDisconnected {
-				t.Fatalf("status = %+v, %v; want disconnected", st, err)
+			if st := f.status(saved.ID); st.State != StateDisconnected {
+				t.Fatalf("status = %+v; want disconnected", st)
 			}
 			if f.svc.Redactor().Known() != 0 {
 				t.Fatal("the redactor still knows the old token")
@@ -261,7 +259,7 @@ func TestArgoChangingEndpointDropsTheLiveSession(t *testing.T) {
 		if _, err := f.svc.Save(t.Context(), &SaveInput{Profile: saved}); err != nil {
 			t.Fatal(err)
 		}
-		if st, _ := f.svc.GetAuthStatus(t.Context(), saved.ID, ""); st.State != StateConnected {
+		if st := f.status(saved.ID); st.State != StateConnected {
 			t.Fatalf("state = %q, want connected", st.State)
 		}
 	})

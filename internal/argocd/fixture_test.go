@@ -31,6 +31,10 @@ import (
 const (
 	testPassword = "hunter2-correct-horse-9"
 	testUser     = "admin"
+	probeVersion = "v3.0.11+abc"
+	labelProd    = "prod"
+	labelStg     = "stg"
+	groupOps     = "ops"
 )
 
 // fakeSecrets is an in-memory SecretPort.
@@ -119,46 +123,58 @@ func (f *fakeArgo) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/v1/settings":
 		f.settingsCalls.Add(1)
-		fmt.Fprint(w, f.settings)
+		reply(w, f.settings)
 	case "/api/version":
 		f.versionCalls.Add(1)
-		fmt.Fprint(w, `{"Version":"v3.0.11+abc"}`)
+		reply(w, `{"Version":"`+probeVersion+`"}`)
 	case "/api/v1/session":
-		f.logins.Add(1)
-		var in struct{ Username, Password string }
-		body, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(body, &in); err != nil || in.Password != f.password || f.loginStatus != 0 {
-			status := http.StatusUnauthorized
-			if f.loginStatus != 0 {
-				status = f.loginStatus
-			}
-			w.WriteHeader(status)
-			fmt.Fprint(w, `{"error":"Invalid username or password"}`)
-			return
-		}
-		tok := f.newToken()
-		f.valid[tok] = true
-		fmt.Fprintf(w, `{"token":%q}`, tok)
+		f.login(w, r)
 	case "/api/v1/session/userinfo":
-		if f.authorized(r) {
-			fmt.Fprint(w, `{"loggedIn":true,"username":"admin"}`)
-			return
-		}
-		fmt.Fprint(w, `{"loggedIn":false}`)
+		reply(w, fmt.Sprintf(`{"loggedIn":%t}`, f.authorized(r)))
 	case "/api/v1/applications":
-		f.apps.Add(1)
-		f.lastAuth.Store(r.Header.Get("Authorization"))
-		if f.redirectTo != "" {
-			http.Redirect(w, r, f.redirectTo, http.StatusFound)
-			return
-		}
-		if !f.authorized(r) {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		fmt.Fprint(w, `{"items":[]}`)
+		f.applications(w, r)
 	default:
 		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// reply writes a canned body; a failed write is a broken connection the client
+// reports on its own side.
+func reply(w http.ResponseWriter, body string) {
+	if _, err := io.WriteString(w, body); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+	}
+}
+
+func (f *fakeArgo) login(w http.ResponseWriter, r *http.Request) {
+	f.logins.Add(1)
+	var in struct{ Username, Password string }
+	body, readErr := io.ReadAll(r.Body)
+	if readErr != nil || json.Unmarshal(body, &in) != nil || in.Password != f.password || f.loginStatus != 0 {
+		status := http.StatusUnauthorized
+		if f.loginStatus != 0 {
+			status = f.loginStatus
+		}
+		w.WriteHeader(status)
+		reply(w, `{"error":"Invalid username or password"}`)
+		return
+	}
+	tok := f.newToken()
+	f.valid[tok] = true
+	reply(w, `{"token":"`+tok+`"}`)
+}
+
+func (f *fakeArgo) applications(w http.ResponseWriter, r *http.Request) {
+	f.apps.Add(1)
+	f.lastAuth.Store(r.Header.Get("Authorization"))
+	switch {
+	case f.redirectTo != "":
+		w.Header().Set("Location", f.redirectTo)
+		w.WriteHeader(http.StatusFound)
+	case !f.authorized(r):
+		w.WriteHeader(http.StatusUnauthorized)
+	default:
+		reply(w, `{"items":[]}`)
 	}
 }
 
@@ -173,8 +189,8 @@ func (f *fakeArgo) authorized(r *http.Request) bool {
 func (f *fakeArgo) newToken() string {
 	f.tokenSeq++
 	enc := base64.RawURLEncoding.EncodeToString
-	claims, _ := json.Marshal(map[string]any{"exp": 4102444800 + f.tokenSeq, "iss": "argocd"})
-	return enc([]byte(`{"alg":"HS256"}`)) + "." + enc(claims) + "." + enc([]byte("signature-"+strconv.Itoa(f.tokenSeq)))
+	claims := `{"exp":` + strconv.Itoa(4102444800+f.tokenSeq) + `,"iss":"argocd"}`
+	return enc([]byte(`{"alg":"HS256"}`)) + "." + enc([]byte(claims)) + "." + enc([]byte("signature-"+strconv.Itoa(f.tokenSeq)))
 }
 
 func (f *fakeArgo) revokeAll() {
@@ -277,9 +293,12 @@ func slogTo(buf *testutil.SyncBuffer) *slog.Logger {
 
 func redactSecret(v string) redact.Secret { return redact.NewSecret(v) }
 
-func sprint(v any) string {
-	if b, ok := v.([]byte); ok {
-		return string(b)
+// status reads the session state of a profile in the global scope.
+func (f *fixture) status(id string) AuthStatus {
+	f.t.Helper()
+	st, err := f.svc.GetAuthStatus(f.t.Context(), id, "")
+	if err != nil {
+		f.t.Fatalf("GetAuthStatus: %v", err)
 	}
-	return fmt.Sprintf("%+v", v)
+	return st
 }

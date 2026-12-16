@@ -39,6 +39,9 @@ func checkText(field, v string, maxRunes int, required bool) error {
 	return nil
 }
 
+// schemeHTTPS is the only scheme a remote server may use.
+const schemeHTTPS = "https"
+
 // normalizeBaseURL returns the canonical origin of raw: https, or http only for
 // a literal loopback host, with no userinfo, path, query or fragment.
 func normalizeBaseURL(raw string) (string, error) {
@@ -46,23 +49,14 @@ func normalizeBaseURL(raw string) (string, error) {
 	if err != nil || u.Host == "" || u.Opaque != "" {
 		return "", invalid("base_url must be an absolute http(s) origin")
 	}
-	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+	if !originOnly(u) {
 		return "", invalid("base_url must be an origin without userinfo, path, query or fragment")
 	}
-	host := strings.ToLower(u.Hostname())
-	if host == "" {
-		return "", invalid("base_url needs a host")
+	host, scheme := strings.ToLower(u.Hostname()), strings.ToLower(u.Scheme)
+	if err := checkScheme(scheme, host); err != nil {
+		return "", err
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "https":
-	case "http":
-		if !literalLoopback(host) {
-			return "", invalid("base_url must use https; http is allowed only for a loopback host")
-		}
-	default:
-		return "", invalid("base_url must use https")
-	}
-	out := strings.ToLower(u.Scheme) + "://"
+	out := scheme + "://"
 	if strings.Contains(host, ":") {
 		out += "[" + host + "]"
 	} else {
@@ -72,6 +66,25 @@ func normalizeBaseURL(raw string) (string, error) {
 		out += ":" + port
 	}
 	return out, nil
+}
+
+func originOnly(u *url.URL) bool {
+	return u.User == nil && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery
+}
+
+func checkScheme(scheme, host string) error {
+	switch {
+	case host == "":
+		return invalid("base_url needs a host")
+	case scheme == schemeHTTPS:
+		return nil
+	case scheme == "http" && literalLoopback(host):
+		return nil
+	case scheme == "http":
+		return invalid("base_url must use https; http is allowed only for a loopback host")
+	default:
+		return invalid("base_url must use https")
+	}
 }
 
 // literalLoopback accepts localhost and literal loopback addresses only; a name

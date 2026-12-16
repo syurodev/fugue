@@ -40,6 +40,22 @@ func planSecret(p *Profile, in *SaveInput, prev *body, secret []byte) (secretPla
 	return plan, nil
 }
 
+// discardStored removes a secret record written for a save that did not commit.
+// A record the profile already referenced (same name, rewritten in place) stays.
+func (s *Service) discardStored(ctx context.Context, plan *secretPlan, prevRef string) {
+	if len(plan.put) > 0 && plan.ref != "" && plan.ref != prevRef {
+		s.deleteSecret(ctx, plan.ref)
+	}
+}
+
+func bodyOf(p *Profile, secretRef string) body {
+	return body{
+		BaseURL: p.BaseURL, AuthMode: p.AuthMode, EnvLabel: p.EnvLabel, Group: p.Group, Username: p.Username,
+		SecretRef: secretRef, SaveMode: p.SaveMode, TLSInsecure: p.TLSInsecure, AgentAccess: p.AgentAccess,
+		DefaultProjects: p.DefaultProjects,
+	}
+}
+
 func secretName(id string) string { return "argocd." + id }
 
 // connectionChanged reports a change to what a session is made from; a rename
@@ -68,37 +84,40 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Profile, error) {
 	defer s.mu.Unlock()
 	isNew := p.ID == ""
 	prev, plan, err := s.prepareSave(ctx, &p, isNew, in, secret)
+	if err == nil {
+		err = s.storeSecret(ctx, &p, &plan)
+	}
 	if err != nil {
 		return Profile{}, err
 	}
-	// The secret is written outside any transaction: the secret store opens its
-	// own, and the host database serves one at a time.
-	if len(plan.put) > 0 {
-		ref, putErr := s.secrets.PutSecret(ctx, p.Scope, secretName(p.ID), plan.put)
-		if putErr != nil {
-			// Only the code: the cause is another package's text and must not
-			// travel next to a secret.
-			return Profile{}, errcode.New(errcode.CodeOf(putErr), "store argocd secret failed")
-		}
-		plan.ref = ref
-	}
-	b := body{
-		BaseURL: p.BaseURL, AuthMode: p.AuthMode, EnvLabel: p.EnvLabel, Group: p.Group, Username: p.Username,
-		SecretRef: plan.ref, SaveMode: p.SaveMode, TLSInsecure: p.TLSInsecure, AgentAccess: p.AgentAccess,
-		DefaultProjects: p.DefaultProjects,
-	}
+	b := bodyOf(&p, plan.ref)
 	if commitErr := s.commitSave(ctx, isNew, &p, &b); commitErr != nil {
-		if len(plan.put) > 0 && plan.ref != "" && plan.ref != prev.SecretRef {
-			s.deleteSecret(ctx, plan.ref)
-		}
+		s.discardStored(ctx, &plan, prev.SecretRef)
 		return Profile{}, commitErr
 	}
 	s.applyPlan(ctx, p.ID, &plan, snap)
-	if !isNew && (connectionChanged(&prev, &b) || len(secret) > 0 || in.ClearSecret) {
+	secretChanged := len(secret) > 0 || in.ClearSecret
+	if !isNew && (connectionChanged(&prev, &b) || secretChanged) {
 		s.dropSession(p.ID)
 	}
 	p.HasSecret = s.hasSecret(&p, &b)
 	return p, nil
+}
+
+// storeSecret writes the secret outside any transaction: the secret store opens
+// its own, and the host database serves one at a time.
+func (s *Service) storeSecret(ctx context.Context, p *Profile, plan *secretPlan) error {
+	if len(plan.put) == 0 {
+		return nil
+	}
+	ref, err := s.secrets.PutSecret(ctx, p.Scope, secretName(p.ID), plan.put)
+	if err != nil {
+		// Only the code: the cause is another package's text and must not travel
+		// next to a secret.
+		return errcode.New(errcode.CodeOf(err), "store argocd secret failed")
+	}
+	plan.ref = ref
+	return nil
 }
 
 // prepareSave runs every check of Save in a read-only transaction: it loads or

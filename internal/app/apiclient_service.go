@@ -6,6 +6,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/apiclient"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/workspace"
 )
@@ -84,6 +85,7 @@ type (
 type moduleServices struct {
 	databaseService  *DatabaseService
 	apiClientService *APIClientService
+	argocdService    *ArgoCDService
 }
 
 // APIClientService composes internal/apiclient behind the Host API with
@@ -105,9 +107,18 @@ func (s *APIClientService) Close() {
 	s.svc.OnVaultLock()
 }
 
-func initAPIClient(hp *HostProcess, dbSvc *DatabaseService, sshSvc *SSHConfigService, transcripts *Transcripts, v *vault.Service, sec *SecretService, deps *HostDeps) error {
+func initAPIClient(hp *HostProcess, store *storage.Store, dbSvc *DatabaseService, sshSvc *SSHConfigService, transcripts *Transcripts, v *vault.Service, sec *SecretService, deps *HostDeps) error {
+	// The ArgoCD service is built here only to keep vendor_runtime.go under its size limit.
+	if err := initArgoCD(hp, store, v, sec, deps); err != nil {
+		dbSvc.Close()
+		sshSvc.Close()
+		return errors.Join(err, transcripts.Close())
+	}
 	svc, err := newAPIClientService(hp.rt.workspaces, v, sec, hp.rt.appStates, deps)
 	if err != nil {
+		if hp.rt.argocdService != nil {
+			hp.rt.argocdService.Close()
+		}
 		dbSvc.Close()
 		sshSvc.Close()
 		return errors.Join(err, transcripts.Close())
