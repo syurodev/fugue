@@ -145,6 +145,19 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `lang.no_server` | No language server is installed for the file's language; the message names the command to install. |
 | `lang.timeout` | The language server did not answer within 5 seconds. |
 | `lang.server_failed` | The language server failed and its restart budget (3 starts in 5 minutes) is used up. |
+| `apiclient.not_found` | The requested API client file or environment does not exist. |
+| `apiclient.invalid` | An API client file or field is invalid; the message never includes a secret value. |
+| `apiclient.unsupported_protocol` | The request protocol is not supported yet. |
+| `apiclient.unsupported_schema` | The file uses a newer schema version than this host supports. |
+| `apiclient.contains_secret` | A credential field or environment secret variable contains a literal secret value instead of a variable or secret reference. |
+| `apiclient.missing_variable` | A referenced template variable is not defined in the request, enclosing folders, environment or dynamic variables. |
+| `apiclient.secret_not_found` | A secret variable references a secret that does not exist in the secret store. |
+| `apiclient.vault_locked` | The vault is locked and a secret variable cannot be opened. |
+| `apiclient.conflict` | The file changed on disk since the version the operation was based on; nothing was written. |
+| `apiclient.duplicate_id` | Two or more request files share the same id. |
+| `apiclient.limit_exceeded` | An API client size or count limit was exceeded. |
+| `apiclient.alias_bomb` | The YAML document exceeded anchor, alias or expansion limits. |
+| `apiclient.unknown_field` | The YAML document contains an unknown field. |
 
 ## Hidden on purpose
 

@@ -1,0 +1,387 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+const apiRootPrefix = ".fugue/api"
+
+// checkAPIPath enforces that relPath is a clean root-relative path strictly
+// inside .fugue/api/.
+func checkAPIPath(relPath string) (string, error) {
+	if relPath == "" || filepath.IsAbs(relPath) || strings.ContainsRune(relPath, 0) {
+		return "", NewError(ErrPathOutsideRoot, "the path must be relative under .fugue/api/")
+	}
+	clean := filepath.ToSlash(filepath.Clean(relPath))
+	if !strings.HasPrefix(clean, apiRootPrefix+"/") {
+		return "", NewError(ErrPathOutsideRoot, "the path must be inside .fugue/api/")
+	}
+	return clean, nil
+}
+
+// ReadAPIFile reads a file under .fugue/api/ using the workspace's existing
+// confinement rules and 1 MiB read cap.
+func (s *Service) ReadAPIFile(ctx context.Context, workspaceID, rootName, relPath string) (*FileRead, error) {
+	clean, err := checkAPIPath(relPath)
+	if err != nil {
+		return nil, err
+	}
+	return s.ReadFile(ctx, workspaceID, rootName, clean, 0, 0)
+}
+
+// ListAPITree walks .fugue/api inside a registered root using os.OpenRoot,
+// never following symlinks, and returns sorted slash-separated relative paths
+// of regular files. If .fugue/api does not exist it returns an empty slice.
+func (s *Service) ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) ([]string, error) {
+	if maxEntries <= 0 {
+		maxEntries = DirListMaxEntries
+	}
+	_, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return nil, NewError(ErrRootMissing, "the root could not be opened")
+	}
+	defer closeOSRoot(root)
+	info, err := root.Lstat(apiRootPrefix)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, NewError(ErrPathOutsideRoot, "the .fugue/api directory could not be inspected")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, NewError(ErrPathOutsideRoot, "the .fugue/api path must not be a symlink")
+	}
+	if !info.IsDir() {
+		return nil, NewError(ErrPathOutsideRoot, "the .fugue/api path must be a directory")
+	}
+	var files []string
+	if err := walkAPIDir(root, apiRootPrefix, maxEntries, &files); err != nil {
+		return nil, err
+	}
+	slices.Sort(files)
+	return files, nil
+}
+
+func closeOSRoot(root *os.Root) {
+	if err := root.Close(); err != nil {
+		return
+	}
+}
+
+func walkAPIDir(root *os.Root, dir string, maxEntries int, out *[]string) error {
+	f, err := root.Open(dir)
+	if err != nil {
+		return NewError(ErrPathOutsideRoot, "an API collection directory could not be opened")
+	}
+	entries, readErr := f.ReadDir(-1)
+	closeReadOnly(f)
+	if readErr != nil {
+		return NewError(ErrPathOutsideRoot, "an API collection directory could not be read")
+	}
+	for _, entry := range entries {
+		if err := visitAPIEntry(root, dir, entry.Name(), maxEntries, out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func visitAPIEntry(root *os.Root, dir, name string, maxEntries int, out *[]string) error {
+	if name == "" || name == "." || name == ".." {
+		return nil
+	}
+	child := dir + "/" + name
+	info, lerr := root.Lstat(child)
+	if lerr != nil {
+		return NewError(ErrPathOutsideRoot, "an API collection entry could not be inspected")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return NewError(ErrPathOutsideRoot, "symlinks are not allowed inside .fugue/api/")
+	}
+	if info.IsDir() {
+		return walkAPIDir(root, child, maxEntries, out)
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	if len(*out) >= maxEntries {
+		return NewError(ErrFileTooLarge, "the API collection exceeds the maximum file count")
+	}
+	*out = append(*out, child)
+	return nil
+}
+
+// WriteAPIFile saves a file under .fugue/api/. When baseVersion is non-empty
+// it delegates directly to WriteFile for conditional replacement (stamp check).
+// When baseVersion is empty it creates a new file atomically, refusing with
+// ErrFileChanged if a file already exists at the path so a hand-created file
+// is never overwritten.
+func (s *Service) WriteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion, content string) (FileStamp, error) {
+	clean, err := checkAPIPath(relPath)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if len(content) > FileReadMaxBytes {
+		return FileStamp{}, NewError(ErrFileTooLarge, "the content exceeds the 1 MiB limit")
+	}
+	if !utf8.ValidString(content) {
+		return FileStamp{}, NewError(ErrNotText, "the content is not UTF-8 text")
+	}
+	if baseVersion != "" {
+		return s.WriteFile(ctx, workspaceID, rootName, clean, baseVersion, content)
+	}
+	root, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if root.Access != AccessReadWrite {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the file cannot be created: "+ReadOnlyRootReadOnly)
+	}
+	resolved, err := resolveNewFile(resolvedRoot, filepath.FromSlash(clean))
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if s.protectedPath(resolvedRoot, filepath.FromSlash(clean), resolved) {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the file cannot be created: "+ReadOnlyProtectedPath)
+	}
+	unlock := s.writeLocks.lock(resolved)
+	defer unlock()
+	return createAPIFileInRoot(resolvedRoot, filepath.FromSlash(clean), content)
+}
+
+func createAPIFileInRoot(resolvedRoot, rel, content string) (stamp FileStamp, retErr error) {
+	osRoot, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return FileStamp{}, NewError(ErrRootMissing, "the root could not be opened")
+	}
+	defer func() {
+		if cerr := osRoot.Close(); cerr != nil && retErr == nil {
+			retErr = NewError(ErrWriteFailed, "the root could not be closed")
+		}
+	}()
+	if conflictErr := checkExistingAPIFile(osRoot, rel); conflictErr != nil {
+		return FileStamp{}, conflictErr
+	}
+	return createAPIFileExclusive(osRoot, rel, content)
+}
+
+func checkExistingAPIFile(osRoot *os.Root, rel string) error {
+	info, statErr := osRoot.Lstat(rel)
+	if statErr != nil {
+		if errors.Is(statErr, fs.ErrNotExist) {
+			return nil
+		}
+		return NewError(ErrPathOutsideRoot, "the target path could not be inspected")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return NewError(ErrPathOutsideRoot, "symlinks are not allowed inside .fugue/api/")
+	}
+	if !info.Mode().IsRegular() {
+		return NewError(ErrFileExists, "something already exists at the path")
+	}
+	return &Error{Code: ErrFileChanged, Message: "the file already exists on disk", Version: readVersionInRoot(osRoot, rel)}
+}
+
+func readVersionInRoot(osRoot *os.Root, rel string) string {
+	f, err := osRoot.Open(rel)
+	if err != nil {
+		return ""
+	}
+	defer closeReadOnly(f)
+	raw, rerr := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
+	if rerr != nil || len(raw) > FileReadMaxBytes {
+		return ""
+	}
+	return contentVersion(raw)
+}
+
+func createAPIFileExclusive(osRoot *os.Root, rel, content string) (FileStamp, error) {
+	if dir := filepath.Dir(rel); dir != "." {
+		if mkErr := osRoot.MkdirAll(dir, newDirMode); mkErr != nil {
+			return FileStamp{}, createRefusal(mkErr)
+		}
+	}
+	f, err := osRoot.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, newFileMode)
+	if err != nil {
+		return FileStamp{}, createRefusal(err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		closeReadOnly(f)
+		removeInRoot(osRoot, rel)
+		return FileStamp{}, writeRefusal(err)
+	}
+	if err := f.Sync(); err != nil {
+		closeReadOnly(f)
+		removeInRoot(osRoot, rel)
+		return FileStamp{}, writeRefusal(err)
+	}
+	info, statErr := f.Stat()
+	if err := f.Close(); err != nil {
+		removeInRoot(osRoot, rel)
+		return FileStamp{}, writeRefusal(err)
+	}
+	stamp := FileStamp{Version: contentVersion([]byte(content)), Size: int64(len(content))}
+	if statErr == nil {
+		stamp.MtimeNS = info.ModTime().UnixNano()
+	}
+	return stamp, nil
+}
+
+// DeleteAPIFile removes a regular file under .fugue/api/. When baseVersion is
+// non-empty it verifies the file's content hash first and refuses with
+// ErrFileChanged on mismatch.
+func (s *Service) DeleteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion string) error {
+	clean, err := checkAPIPath(relPath)
+	if err != nil {
+		return err
+	}
+	target, err := s.resolveFile(ctx, workspaceID, rootName, clean)
+	if err != nil {
+		return err
+	}
+	if reason := target.readOnlyReason(); reason != "" {
+		return NewError(ErrFileReadOnly, "the file is read-only: "+reason)
+	}
+	unlock := s.writeLocks.lock(target.Path)
+	defer unlock()
+	if baseVersion != "" {
+		if stampErr := verifyFileStamp(target.Path, baseVersion); stampErr != nil {
+			return stampErr
+		}
+	}
+	_, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
+	if err != nil {
+		return err
+	}
+	osRoot, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return NewError(ErrRootMissing, "the root could not be opened")
+	}
+	defer closeOSRoot(osRoot)
+	if rmErr := osRoot.Remove(filepath.FromSlash(clean)); rmErr != nil {
+		if errors.Is(rmErr, fs.ErrNotExist) {
+			return NewError(ErrFileNotFound, "the file does not exist in the workspace root")
+		}
+		return writeRefusal(rmErr)
+	}
+	return nil
+}
+
+// MoveAPIFile moves a regular file within .fugue/api/, keeping its contents
+// intact. Both paths are confined to .fugue/api/ and locked in canonical order.
+func (s *Service) MoveAPIFile(ctx context.Context, workspaceID, rootName, fromRelPath, toRelPath, baseVersion string) (FileStamp, error) {
+	fromClean, err := checkAPIPath(fromRelPath)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	toClean, err := checkAPIPath(toRelPath)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	root, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if root.Access != AccessReadWrite {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the file cannot be moved: "+ReadOnlyRootReadOnly)
+	}
+	srcTarget, err := s.resolveFile(ctx, workspaceID, rootName, fromClean)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if reason := srcTarget.readOnlyReason(); reason != "" {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the file is read-only: "+reason)
+	}
+	dstResolved, err := resolveNewFile(resolvedRoot, filepath.FromSlash(toClean))
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if s.protectedPath(resolvedRoot, filepath.FromSlash(toClean), dstResolved) {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the destination is protected: "+ReadOnlyProtectedPath)
+	}
+	first, second := srcTarget.Path, dstResolved
+	if second < first {
+		first, second = second, first
+	}
+	unlockFirst := s.writeLocks.lock(first)
+	defer unlockFirst()
+	if second != first {
+		unlockSecond := s.writeLocks.lock(second)
+		defer unlockSecond()
+	}
+	return moveAPIFileLocked(resolvedRoot, srcTarget.Path, filepath.FromSlash(fromClean), filepath.FromSlash(toClean), baseVersion)
+}
+
+func moveAPIFileLocked(resolvedRoot, srcAbs, fromRel, toRel, baseVersion string) (FileStamp, error) {
+	if baseVersion != "" {
+		if stampErr := verifyFileStamp(srcAbs, baseVersion); stampErr != nil {
+			return FileStamp{}, stampErr
+		}
+	}
+	osRoot, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return FileStamp{}, NewError(ErrRootMissing, "the root could not be opened")
+	}
+	defer closeOSRoot(osRoot)
+	if _, statErr := osRoot.Lstat(toRel); statErr == nil {
+		return FileStamp{}, NewError(ErrFileExists, "something already exists at the destination path")
+	}
+	if dir := filepath.Dir(toRel); dir != "." {
+		if mkErr := osRoot.MkdirAll(dir, newDirMode); mkErr != nil {
+			return FileStamp{}, createRefusal(mkErr)
+		}
+	}
+	if renameErr := osRoot.Rename(fromRel, toRel); renameErr != nil {
+		return FileStamp{}, writeRefusal(renameErr)
+	}
+	return statStampInRoot(osRoot, toRel)
+}
+
+func statStampInRoot(osRoot *os.Root, rel string) (FileStamp, error) {
+	f, err := osRoot.Open(rel)
+	if err != nil {
+		return FileStamp{}, NewError(ErrFileNotFound, "the moved file could not be read")
+	}
+	defer closeReadOnly(f)
+	info, statErr := f.Stat()
+	raw, readErr := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
+	if readErr != nil || len(raw) > FileReadMaxBytes {
+		return FileStamp{}, NewError(ErrFileTooLarge, "the file exceeds the 1 MiB limit")
+	}
+	stamp := FileStamp{Version: contentVersion(raw), Size: int64(len(raw))}
+	if statErr == nil {
+		stamp.MtimeNS = info.ModTime().UnixNano()
+	}
+	return stamp, nil
+}
+
+func verifyFileStamp(path, baseVersion string) error {
+	f, info, err := openRegular(path)
+	if err != nil {
+		return err
+	}
+	defer closeReadOnly(f)
+	if info.Size() > FileReadMaxBytes {
+		return NewError(ErrFileTooLarge, "the file exceeds the 1 MiB limit")
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
+	if readErr != nil || len(raw) > FileReadMaxBytes {
+		return NewError(ErrFileTooLarge, "the file could not be read within the 1 MiB limit")
+	}
+	if current := contentVersion(raw); current != baseVersion {
+		return &Error{Code: ErrFileChanged, Message: "the file changed on disk since it was read", Version: current}
+	}
+	return nil
+}

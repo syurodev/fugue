@@ -1,0 +1,46 @@
+package apiclient
+
+import (
+	"context"
+
+	"github.com/syurodev/fugue/internal/platform/redact"
+)
+
+// FileStamp identifies a specific version of a file on disk for conditional
+// writes (stamp checks).
+type FileStamp struct {
+	Version string
+	Size    int64
+	MtimeNS int64
+}
+
+// FileRead is the result of reading a single confined file under .fugue/api/.
+type FileRead struct {
+	Content   string
+	Stamp     FileStamp
+	Truncated bool
+}
+
+// FilePort confines all collection and environment file operations to the
+// host's workspace file rules and conditional write layer.
+type FilePort interface {
+	ReadAPIFile(ctx context.Context, workspaceID, rootName, relPath string) (*FileRead, error)
+	ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) ([]string, error)
+	WriteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion, content string) (FileStamp, error)
+	DeleteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion string) error
+	MoveAPIFile(ctx context.Context, workspaceID, rootName, fromRelPath, toRelPath, baseVersion string) (FileStamp, error)
+}
+
+// SecretPort opens secret values inside the host only when building the send
+// view. It must return errcode.APIClientVaultLocked when the vault is locked
+// and errcode.APIClientSecretNotFound when the referenced secret does not exist.
+type SecretPort interface {
+	OpenSecret(ctx context.Context, workspaceID, scope, ref string) (redact.Secret, error)
+}
+
+// ActiveEnvPort persists the active environment name per workspace in app
+// state, never inside workspace files.
+type ActiveEnvPort interface {
+	GetActiveEnvironment(ctx context.Context, workspaceID string) (string, error)
+	SetActiveEnvironment(ctx context.Context, workspaceID, envName string) error
+}

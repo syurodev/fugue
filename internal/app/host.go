@@ -43,8 +43,7 @@ func (k ClientKind) valid() bool {
 type HostConfig struct {
 	// HostVersion is the running binary's version, informational.
 	HostVersion string
-	// APIVersions are the Host API versions the host serves, ascending, most
-	// preferred last.
+	// APIVersions are the Host API versions the host serves, ascending, most preferred last.
 	APIVersions []string
 	// IdleGrace is how long the host waits after the last lease drops before
 	// it drains itself; 0 never self-exits (Q-25 A).
@@ -149,6 +148,7 @@ type HostRuntime struct {
 	secretService    *SecretService
 	sshService       *SSHConfigService
 	databaseService  *DatabaseService
+	apiClientService *APIClientService
 	uiActions        *UIActionsService
 	transcripts      *Transcripts
 	sessionTools     *SessionToolService

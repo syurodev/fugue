@@ -22,6 +22,7 @@ exists on `main` (`V-05`).
 | `FE-E` | `file-editor §8` | 14 |
 | `SSH-E` | `ssh §14` | 17 |
 | `UIA-E` | `agent-ui §12` | 17 |
+| `API-E` | `api-client §17` | 5 |
 
 ## Not in stage A
 
@@ -191,6 +192,11 @@ exists on `main` (`V-05`).
 | `UIA-E15` | `agent-ui §12` | `release` | `pr` | `desktop/src/renderer/agentui/adapter.test.ts` and `desktop/src/renderer/modules/ssh/sshPrefill.test.ts` (`clear_secret` for an agent-changed endpoint, not with a typed secret, not for a non-endpoint or a user-edited field), `desktop/e2e/fug303-agent-ui.spec.ts` (the SSH edit diff; Save sends `clear_secret`). Status stays `In progress` until `TestVerificationEvidence` tracks Electron tests | `In progress` |
 | `UIA-E16` | `agent-ui §12` | `release` | `pr` | `desktop/src/renderer/agentui/adapter.test.ts` (`decidePrefill`), `desktop/src/renderer/modules/ssh/useSshAgentRequests.test.tsx` (a saved item the session did not open asks first, the question is tied to its form), `desktop/e2e/fug303-agent-ui.spec.ts` (`a saved item the agent did not open asks first, and the question already shows what would change`; the fixed-frame banner with the host's label). Status stays `In progress` until `TestVerificationEvidence` tracks Electron specs | `In progress` |
 | `UIA-E17` | `agent-ui §12` | `release` | `pr` | `TestUIAE17AFailedOpenForgetsThePreviousItem`, `TestUIAE17DraftSizeLimits`, `TestUIAE17DraftValidatorUsesTheSavedItem`, `TestUIAE17ItemIDRules`, `TestUIAE17KnownSecretValuesAreRefusedByTheRealRedactor`, `TestUIAE17LockedVaultRefusesAPrefillWithFieldsOnAnyScreen`, `TestUIAE17OpenedItemIsRemembered10MinutesIndependentlyOfTheMute`, `TestUIAE17RedactorWithoutTranscriptsFailsClosed`, `TestUIAE17SSHScreenRestrictions`, `TestUIAE17SSHScreenWaitsForTheVault`, `TestUIAE17TypeRules`, `TestUIAE17VaultLockedAnswersWithoutAnyPrompt` | `Done` |
+| `API-E01` | `api-client §17` | `release` | `pr` | `TestAPIE01ResolverPriorityAndMissingVariable`, `TestAPIE01DynamicVariablesArePure` | `Done` |
+| `API-E02` | `api-client §17` | `release` | `pr` | `TestAPIE02YAMLRoundTripAndFileRules`, `TestAPIE02OriginsValidation`, `TestAPIE02LimitsAndAliasBomb`, `TestAPIFileConfinementAndStamp`, `TestAPIActiveEnvironmentRoundTrip` | `Done` |
+| `API-E03` | `api-client §17` | `release` | `pr` | `TestAPIE03NoSecretsInFiles` | `Done` |
+| `API-E04` | `api-client §17` | `release` | `pr` | `TestAPIE04SecretViewsAndLockedVault`, `TestAPIE04NoRPCReturnsSecretValue` | `Done` |
+| `API-E05` | `api-client §17` | `release` | `pr` | `TestAPIE05RedactorMasksSecrets`, `FuzzAPIE05VariableSubstitution` | `Done` |
 
 ## F11.7b team UI evidence
 
