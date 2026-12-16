@@ -6,9 +6,7 @@ package agy
 // the app).
 
 import (
-	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -166,20 +164,9 @@ func TestAgyLoginStopEndsTheWholeProcessTree(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
 	run := startFakeLogin(t, fakeLoginChildPrefix+pidFile)
 	awaitPastePrompt(t, run)
-	// The fake records its helper before it reads stdin, so the file exists once
-	// the paste prompt has been seen only if it was written first: wait for it.
-	testutil.Poll(t, "the fake to record its helper process", func() bool {
-		_, err := os.Stat(pidFile)
-		return err == nil
-	})
-	raw, err := os.ReadFile(filepath.Clean(pidFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The fake writes the pid file with create-then-write, so the file can exist
+	// while still empty: wait until it holds a pid, not only until it exists.
+	pid := waitForPIDFile(t, pidFile)
 	if _, err := run.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
