@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -107,6 +108,37 @@ func (s *Service) OnVaultLock() {
 	s.sendMu.Unlock()
 	for _, fn := range cancels {
 		fn()
+	}
+}
+
+// OnVaultUnlock triggers background retention pruning when the vault unlocks.
+func (s *Service) OnVaultUnlock() {
+	if s.db != nil && s.goTask != nil {
+		s.pruneOnUnlock()
+	}
+}
+
+// Close cancels in-flight exchanges, clears in-memory state, and stops
+// background retention tasks.
+func (s *Service) Close() {
+	s.stopOnce.Do(func() {
+		if s.stopped != nil {
+			close(s.stopped)
+		}
+	})
+	s.OnVaultLock()
+	s.retentionMu.Lock()
+	tasks := append([]*supervise.Task(nil), s.retentionTasks...)
+	s.retentionTasks = nil
+	s.retentionMu.Unlock()
+	for _, t := range tasks {
+		if t == nil {
+			continue
+		}
+		t.Stop()
+		if err := t.Wait(); err != nil && !errors.Is(err, context.Canceled) {
+			s.logger.Warn("apiclient retention task stopped with error", "code", string(errcode.CodeOf(err)))
+		}
 	}
 }
 

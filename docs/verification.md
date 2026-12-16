@@ -22,7 +22,7 @@ exists on `main` (`V-05`).
 | `FE-E` | `file-editor §8` | 14 |
 | `SSH-E` | `ssh §14` | 17 |
 | `UIA-E` | `agent-ui §12` | 17 |
-| `API-E` | `api-client §17` | 11 |
+| `API-E` | `api-client §17` | 14 |
 
 ## Not in stage A
 
@@ -203,6 +203,9 @@ exists on `main` (`V-05`).
 | `API-E09` | `api-client §17` | `release` | `pr` | `TestAPIE09DecompressionBombAndLimits`, `TestAPIE09PreviewCapAndStreamToFile`, `TestAPIE09ServerBombsAndIdentityCap` | `Done` |
 | `API-E10` | `api-client §17` | `release` | `pr` | `TestAPIE10TLSVerificationAndPhaseErrors`, `TestAPIE10AgentTLSStrictAndHTTP2` | `Done` |
 | `API-E11` | `api-client §17` | `release` | `pr` | `TestAPIE11UserWarningsAndSecretBindingApproval`, `TestAPISecretBindingsApprovalAndScope`, `TestAPIE11SaveGrantsWarningTokensAndRoots` | `Done` |
+| `API-E12` | `api-client §17` | `release` | `pr` | `TestAPIE12SealedHistoryNoSecretsAndLimits` | `Done` |
+| `API-E13` | `api-client §17` | `release` | `pr` | Desktop UI response rendering (FUG-352; Electron/Playwright spec pending) | `In progress` |
+| `API-E14` | `api-client §17` | `release` | `pr` | `TestAPIE14ParseCurlTableAndSecurity`, `TestAPIE14ExportCurlNoRealSecret`, `FuzzAPIE14ParseCurl` | `Done` |
 
 ## F11.7b team UI evidence
 

@@ -82,6 +82,24 @@ const (
 	// ApiClientServiceApproveSecretBindingProcedure is the fully-qualified name of the
 	// ApiClientService's ApproveSecretBinding RPC.
 	ApiClientServiceApproveSecretBindingProcedure = "/fugue.apiclient.v1.ApiClientService/ApproveSecretBinding"
+	// ApiClientServiceListHistoryProcedure is the fully-qualified name of the ApiClientService's
+	// ListHistory RPC.
+	ApiClientServiceListHistoryProcedure = "/fugue.apiclient.v1.ApiClientService/ListHistory"
+	// ApiClientServiceGetHistoryEntryProcedure is the fully-qualified name of the ApiClientService's
+	// GetHistoryEntry RPC.
+	ApiClientServiceGetHistoryEntryProcedure = "/fugue.apiclient.v1.ApiClientService/GetHistoryEntry"
+	// ApiClientServiceClearHistoryProcedure is the fully-qualified name of the ApiClientService's
+	// ClearHistory RPC.
+	ApiClientServiceClearHistoryProcedure = "/fugue.apiclient.v1.ApiClientService/ClearHistory"
+	// ApiClientServiceParseCurlProcedure is the fully-qualified name of the ApiClientService's
+	// ParseCurl RPC.
+	ApiClientServiceParseCurlProcedure = "/fugue.apiclient.v1.ApiClientService/ParseCurl"
+	// ApiClientServiceExportCurlProcedure is the fully-qualified name of the ApiClientService's
+	// ExportCurl RPC.
+	ApiClientServiceExportCurlProcedure = "/fugue.apiclient.v1.ApiClientService/ExportCurl"
+	// ApiClientServiceListProtocolsProcedure is the fully-qualified name of the ApiClientService's
+	// ListProtocols RPC.
+	ApiClientServiceListProtocolsProcedure = "/fugue.apiclient.v1.ApiClientService/ListProtocols"
 )
 
 // ApiClientServiceClient is a client for the fugue.apiclient.v1.ApiClientService service.
@@ -103,6 +121,12 @@ type ApiClientServiceClient interface {
 	RegisterSaveGrant(context.Context, *connect.Request[v1.RegisterSaveGrantRequest]) (*connect.Response[v1.RegisterSaveGrantResponse], error)
 	ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error)
 	ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error)
+	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	GetHistoryEntry(context.Context, *connect.Request[v1.GetHistoryEntryRequest]) (*connect.Response[v1.GetHistoryEntryResponse], error)
+	ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error)
+	ParseCurl(context.Context, *connect.Request[v1.ParseCurlRequest]) (*connect.Response[v1.ParseCurlResponse], error)
+	ExportCurl(context.Context, *connect.Request[v1.ExportCurlRequest]) (*connect.Response[v1.ExportCurlResponse], error)
+	ListProtocols(context.Context, *connect.Request[v1.ListProtocolsRequest]) (*connect.Response[v1.ListProtocolsResponse], error)
 }
 
 // NewApiClientServiceClient constructs a client for the fugue.apiclient.v1.ApiClientService
@@ -218,6 +242,42 @@ func NewApiClientServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(apiClientServiceMethods.ByName("ApproveSecretBinding")),
 			connect.WithClientOptions(opts...),
 		),
+		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
+			httpClient,
+			baseURL+ApiClientServiceListHistoryProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ListHistory")),
+			connect.WithClientOptions(opts...),
+		),
+		getHistoryEntry: connect.NewClient[v1.GetHistoryEntryRequest, v1.GetHistoryEntryResponse](
+			httpClient,
+			baseURL+ApiClientServiceGetHistoryEntryProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("GetHistoryEntry")),
+			connect.WithClientOptions(opts...),
+		),
+		clearHistory: connect.NewClient[v1.ClearHistoryRequest, v1.ClearHistoryResponse](
+			httpClient,
+			baseURL+ApiClientServiceClearHistoryProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ClearHistory")),
+			connect.WithClientOptions(opts...),
+		),
+		parseCurl: connect.NewClient[v1.ParseCurlRequest, v1.ParseCurlResponse](
+			httpClient,
+			baseURL+ApiClientServiceParseCurlProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ParseCurl")),
+			connect.WithClientOptions(opts...),
+		),
+		exportCurl: connect.NewClient[v1.ExportCurlRequest, v1.ExportCurlResponse](
+			httpClient,
+			baseURL+ApiClientServiceExportCurlProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ExportCurl")),
+			connect.WithClientOptions(opts...),
+		),
+		listProtocols: connect.NewClient[v1.ListProtocolsRequest, v1.ListProtocolsResponse](
+			httpClient,
+			baseURL+ApiClientServiceListProtocolsProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ListProtocols")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -240,6 +300,12 @@ type apiClientServiceClient struct {
 	registerSaveGrant    *connect.Client[v1.RegisterSaveGrantRequest, v1.RegisterSaveGrantResponse]
 	listSecretBindings   *connect.Client[v1.ListSecretBindingsRequest, v1.ListSecretBindingsResponse]
 	approveSecretBinding *connect.Client[v1.ApproveSecretBindingRequest, v1.ApproveSecretBindingResponse]
+	listHistory          *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getHistoryEntry      *connect.Client[v1.GetHistoryEntryRequest, v1.GetHistoryEntryResponse]
+	clearHistory         *connect.Client[v1.ClearHistoryRequest, v1.ClearHistoryResponse]
+	parseCurl            *connect.Client[v1.ParseCurlRequest, v1.ParseCurlResponse]
+	exportCurl           *connect.Client[v1.ExportCurlRequest, v1.ExportCurlResponse]
+	listProtocols        *connect.Client[v1.ListProtocolsRequest, v1.ListProtocolsResponse]
 }
 
 // ListCollections calls fugue.apiclient.v1.ApiClientService.ListCollections.
@@ -327,6 +393,36 @@ func (c *apiClientServiceClient) ApproveSecretBinding(ctx context.Context, req *
 	return c.approveSecretBinding.CallUnary(ctx, req)
 }
 
+// ListHistory calls fugue.apiclient.v1.ApiClientService.ListHistory.
+func (c *apiClientServiceClient) ListHistory(ctx context.Context, req *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
+	return c.listHistory.CallUnary(ctx, req)
+}
+
+// GetHistoryEntry calls fugue.apiclient.v1.ApiClientService.GetHistoryEntry.
+func (c *apiClientServiceClient) GetHistoryEntry(ctx context.Context, req *connect.Request[v1.GetHistoryEntryRequest]) (*connect.Response[v1.GetHistoryEntryResponse], error) {
+	return c.getHistoryEntry.CallUnary(ctx, req)
+}
+
+// ClearHistory calls fugue.apiclient.v1.ApiClientService.ClearHistory.
+func (c *apiClientServiceClient) ClearHistory(ctx context.Context, req *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error) {
+	return c.clearHistory.CallUnary(ctx, req)
+}
+
+// ParseCurl calls fugue.apiclient.v1.ApiClientService.ParseCurl.
+func (c *apiClientServiceClient) ParseCurl(ctx context.Context, req *connect.Request[v1.ParseCurlRequest]) (*connect.Response[v1.ParseCurlResponse], error) {
+	return c.parseCurl.CallUnary(ctx, req)
+}
+
+// ExportCurl calls fugue.apiclient.v1.ApiClientService.ExportCurl.
+func (c *apiClientServiceClient) ExportCurl(ctx context.Context, req *connect.Request[v1.ExportCurlRequest]) (*connect.Response[v1.ExportCurlResponse], error) {
+	return c.exportCurl.CallUnary(ctx, req)
+}
+
+// ListProtocols calls fugue.apiclient.v1.ApiClientService.ListProtocols.
+func (c *apiClientServiceClient) ListProtocols(ctx context.Context, req *connect.Request[v1.ListProtocolsRequest]) (*connect.Response[v1.ListProtocolsResponse], error) {
+	return c.listProtocols.CallUnary(ctx, req)
+}
+
 // ApiClientServiceHandler is an implementation of the fugue.apiclient.v1.ApiClientService service.
 type ApiClientServiceHandler interface {
 	ListCollections(context.Context, *connect.Request[v1.ListCollectionsRequest]) (*connect.Response[v1.ListCollectionsResponse], error)
@@ -346,6 +442,12 @@ type ApiClientServiceHandler interface {
 	RegisterSaveGrant(context.Context, *connect.Request[v1.RegisterSaveGrantRequest]) (*connect.Response[v1.RegisterSaveGrantResponse], error)
 	ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error)
 	ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error)
+	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	GetHistoryEntry(context.Context, *connect.Request[v1.GetHistoryEntryRequest]) (*connect.Response[v1.GetHistoryEntryResponse], error)
+	ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error)
+	ParseCurl(context.Context, *connect.Request[v1.ParseCurlRequest]) (*connect.Response[v1.ParseCurlResponse], error)
+	ExportCurl(context.Context, *connect.Request[v1.ExportCurlRequest]) (*connect.Response[v1.ExportCurlResponse], error)
+	ListProtocols(context.Context, *connect.Request[v1.ListProtocolsRequest]) (*connect.Response[v1.ListProtocolsResponse], error)
 }
 
 // NewApiClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -457,6 +559,42 @@ func NewApiClientServiceHandler(svc ApiClientServiceHandler, opts ...connect.Han
 		connect.WithSchema(apiClientServiceMethods.ByName("ApproveSecretBinding")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiClientServiceListHistoryHandler := connect.NewUnaryHandler(
+		ApiClientServiceListHistoryProcedure,
+		svc.ListHistory,
+		connect.WithSchema(apiClientServiceMethods.ByName("ListHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceGetHistoryEntryHandler := connect.NewUnaryHandler(
+		ApiClientServiceGetHistoryEntryProcedure,
+		svc.GetHistoryEntry,
+		connect.WithSchema(apiClientServiceMethods.ByName("GetHistoryEntry")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceClearHistoryHandler := connect.NewUnaryHandler(
+		ApiClientServiceClearHistoryProcedure,
+		svc.ClearHistory,
+		connect.WithSchema(apiClientServiceMethods.ByName("ClearHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceParseCurlHandler := connect.NewUnaryHandler(
+		ApiClientServiceParseCurlProcedure,
+		svc.ParseCurl,
+		connect.WithSchema(apiClientServiceMethods.ByName("ParseCurl")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceExportCurlHandler := connect.NewUnaryHandler(
+		ApiClientServiceExportCurlProcedure,
+		svc.ExportCurl,
+		connect.WithSchema(apiClientServiceMethods.ByName("ExportCurl")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceListProtocolsHandler := connect.NewUnaryHandler(
+		ApiClientServiceListProtocolsProcedure,
+		svc.ListProtocols,
+		connect.WithSchema(apiClientServiceMethods.ByName("ListProtocols")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.apiclient.v1.ApiClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ApiClientServiceListCollectionsProcedure:
@@ -493,6 +631,18 @@ func NewApiClientServiceHandler(svc ApiClientServiceHandler, opts ...connect.Han
 			apiClientServiceListSecretBindingsHandler.ServeHTTP(w, r)
 		case ApiClientServiceApproveSecretBindingProcedure:
 			apiClientServiceApproveSecretBindingHandler.ServeHTTP(w, r)
+		case ApiClientServiceListHistoryProcedure:
+			apiClientServiceListHistoryHandler.ServeHTTP(w, r)
+		case ApiClientServiceGetHistoryEntryProcedure:
+			apiClientServiceGetHistoryEntryHandler.ServeHTTP(w, r)
+		case ApiClientServiceClearHistoryProcedure:
+			apiClientServiceClearHistoryHandler.ServeHTTP(w, r)
+		case ApiClientServiceParseCurlProcedure:
+			apiClientServiceParseCurlHandler.ServeHTTP(w, r)
+		case ApiClientServiceExportCurlProcedure:
+			apiClientServiceExportCurlHandler.ServeHTTP(w, r)
+		case ApiClientServiceListProtocolsProcedure:
+			apiClientServiceListProtocolsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -568,4 +718,28 @@ func (UnimplementedApiClientServiceHandler) ListSecretBindings(context.Context, 
 
 func (UnimplementedApiClientServiceHandler) ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ApproveSecretBinding is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ListHistory is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) GetHistoryEntry(context.Context, *connect.Request[v1.GetHistoryEntryRequest]) (*connect.Response[v1.GetHistoryEntryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.GetHistoryEntry is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ClearHistory(context.Context, *connect.Request[v1.ClearHistoryRequest]) (*connect.Response[v1.ClearHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ClearHistory is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ParseCurl(context.Context, *connect.Request[v1.ParseCurlRequest]) (*connect.Response[v1.ParseCurlResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ParseCurl is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ExportCurl(context.Context, *connect.Request[v1.ExportCurlRequest]) (*connect.Response[v1.ExportCurlResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ExportCurl is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ListProtocols(context.Context, *connect.Request[v1.ListProtocolsRequest]) (*connect.Response[v1.ListProtocolsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ListProtocols is not implemented"))
 }

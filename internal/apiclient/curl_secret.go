@@ -1,0 +1,262 @@
+package apiclient
+
+import (
+	"encoding/base64"
+	"strconv"
+	"strings"
+
+	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/secrets"
+)
+
+type curlSecretExtractor struct {
+	pending []PendingSecret
+	rawVals []redact.Secret
+	used    map[string]int
+}
+
+func finalizeCurlSecrets(req *Request, dropped, warnings []string) ParseCurlResult {
+	ext := &curlSecretExtractor{used: make(map[string]int)}
+	ext.extractAuth(req)
+	if ht, ok := req.Target.(*HTTPTarget); ok && ht != nil {
+		ext.extractHeaders(req, ht)
+		ext.extractQuery(ht)
+		ext.extractBody(ht)
+	}
+	red := NewRedactor(ext.rawVals)
+	redactedReq := redactDraftRequest(red, req)
+	return ParseCurlResult{
+		Request:        redactedReq,
+		PendingSecrets: ext.pending,
+		DroppedFlags:   redactStrings(red, dropped),
+		Warnings:       redactStrings(red, warnings),
+	}
+}
+
+func (e *curlSecretExtractor) allocVar(base, rawVal, source string) string {
+	norm := sanitizeCurlVarName(base)
+	e.used[norm]++
+	name := norm
+	if e.used[norm] > 1 {
+		name = norm + "_" + strconv.Itoa(e.used[norm])
+	}
+	if rawVal != "" {
+		e.rawVals = append(e.rawVals, redact.NewSecret(rawVal))
+	}
+	e.pending = append(e.pending, PendingSecret{VariableName: name, Source: source})
+	return "{{" + name + "}}"
+}
+
+func sanitizeCurlVarName(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(raw) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	out := strings.Trim(b.String(), "_")
+	if out == "" {
+		return "secret"
+	}
+	if out[0] >= '0' && out[0] <= '9' {
+		return "v_" + out
+	}
+	return out
+}
+
+func (e *curlSecretExtractor) extractAuth(req *Request) {
+	if req.Auth == nil {
+		return
+	}
+	if req.Auth.Password != "" && !varRefExact.MatchString(req.Auth.Password) {
+		req.Auth.Password = e.allocVar("basic_password", req.Auth.Password, "auth.password")
+	}
+	if req.Auth.Token != "" && !varRefExact.MatchString(req.Auth.Token) {
+		req.Auth.Token = e.allocVar("bearer_token", req.Auth.Token, "auth.token")
+	}
+	if req.Auth.APIKeyValue != "" && !varRefExact.MatchString(req.Auth.APIKeyValue) {
+		req.Auth.APIKeyValue = e.allocVar("api_key", req.Auth.APIKeyValue, "auth.api_key")
+	}
+}
+
+func (e *curlSecretExtractor) extractHeaders(req *Request, ht *HTTPTarget) {
+	kept := make([]KeyValue, 0, len(ht.Headers))
+	for _, h := range ht.Headers {
+		if h.Value == "" || varRefExact.MatchString(strings.TrimSpace(h.Value)) {
+			kept = append(kept, h)
+			continue
+		}
+		if e.tryConsumeAuthHeader(req, h) {
+			continue
+		}
+		if isSecretLookingKey(h.Key) || isSensitiveHeader(h.Key) || len(secrets.Find(h.Value)) > 0 {
+			h.Value = e.allocVar(h.Key, h.Value, "header."+h.Key)
+		}
+		kept = append(kept, h)
+	}
+	ht.Headers = kept
+}
+
+func (e *curlSecretExtractor) tryConsumeAuthHeader(req *Request, h KeyValue) bool {
+	if req.Auth != nil {
+		return false
+	}
+	if strings.EqualFold(h.Key, "Authorization") {
+		return e.tryConsumeAuthorizationValue(req, h.Value)
+	}
+	if strings.EqualFold(h.Key, "X-Api-Key") {
+		req.Auth = &Auth{
+			Type:        AuthAPIKey,
+			APIKeyName:  h.Key,
+			APIKeyValue: e.allocVar("api_key", h.Value, "header."+h.Key),
+			APIKeyIn:    curlSpecHeader,
+		}
+		return true
+	}
+	return false
+}
+
+func (e *curlSecretExtractor) tryConsumeAuthorizationValue(req *Request, val string) bool {
+	if tok, ok := cutScheme(val, "Bearer "); ok {
+		req.Auth = &Auth{Type: AuthBearer, Token: e.allocVar("bearer_token", tok, "header.Authorization")}
+		return true
+	}
+	if b64, ok := cutScheme(val, "Basic "); ok {
+		if user, pass, ok := decodeBasicCreds(b64); ok {
+			e.rawVals = append(e.rawVals, redact.NewSecret(b64))
+			req.Auth = &Auth{Type: AuthBasic, Username: user, Password: e.allocVar("basic_password", pass, "header.Authorization")}
+			return true
+		}
+	}
+	return false
+}
+
+func cutScheme(val, prefix string) (string, bool) {
+	if len(val) <= len(prefix) || !strings.EqualFold(val[:len(prefix)], prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(val[len(prefix):]), true
+}
+
+func decodeBasicCreds(b64 string) (user, pass string, ok bool) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return "", "", false
+	}
+	u, p, found := strings.Cut(string(raw), ":")
+	if !found {
+		return "", "", false
+	}
+	return u, p, true
+}
+
+func (e *curlSecretExtractor) extractQuery(ht *HTTPTarget) {
+	for i, q := range ht.Query {
+		if q.Value == "" || varRefExact.MatchString(q.Value) {
+			continue
+		}
+		if isSecretLookingKey(q.Key) || len(secrets.Find(q.Value)) > 0 {
+			ht.Query[i].Value = e.allocVar(q.Key, q.Value, "query."+q.Key)
+		}
+	}
+}
+
+func (e *curlSecretExtractor) extractBody(ht *HTTPTarget) {
+	if ht.Body == nil {
+		return
+	}
+	e.extractFormParts(ht.Body.Form)
+	e.extractMultipartParts(ht.Body.Multipart)
+	if ht.Body.Text != "" {
+		ht.Body.Text = e.extractBodyFindings(ht.Body.Text)
+	}
+}
+
+func (e *curlSecretExtractor) extractFormParts(form []KeyValue) {
+	for i, f := range form {
+		if f.Value == "" || varRefExact.MatchString(f.Value) {
+			continue
+		}
+		if isSecretLookingKey(f.Key) || len(secrets.Find(f.Value)) > 0 {
+			form[i].Value = e.allocVar(f.Key, f.Value, "form."+f.Key)
+		}
+	}
+}
+
+func (e *curlSecretExtractor) extractMultipartParts(parts []MultipartPart) {
+	for i, p := range parts {
+		if p.Value == "" || varRefExact.MatchString(p.Value) {
+			continue
+		}
+		if isSecretLookingKey(p.Name) || len(secrets.Find(p.Value)) > 0 {
+			parts[i].Value = e.allocVar(p.Name, p.Value, "multipart."+p.Name)
+		}
+	}
+}
+
+func (e *curlSecretExtractor) extractBodyFindings(text string) string {
+	findings := secrets.Find(text)
+	if len(findings) == 0 {
+		return text
+	}
+	var b strings.Builder
+	cursor := 0
+	for _, f := range findings {
+		if f.Start < cursor {
+			continue
+		}
+		b.WriteString(text[cursor:f.Start])
+		placeholder := e.allocVar("body_secret", text[f.Start:f.End], "body")
+		b.WriteString(placeholder)
+		cursor = f.End
+	}
+	b.WriteString(text[cursor:])
+	return b.String()
+}
+
+func isSecretLookingKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	for _, kw := range []string{"token", "secret", "password", "passwd", "api_key", "apikey", "auth", "credential", "key"} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func redactDraftRequest(r *Redactor, req *Request) Request {
+	out := *req
+	out.Name = r.Redact(out.Name)
+	out.Description = r.Redact(out.Description)
+	out.Auth = redactAuth(r, out.Auth)
+	out.Variables = redactVariables(r, out.Variables)
+	if ht, ok := out.Target.(*HTTPTarget); ok && ht != nil {
+		cp := *ht
+		cp.URL = r.Redact(cp.URL)
+		cp.Query = redactKVs(r, cp.Query)
+		cp.Headers = redactKVs(r, cp.Headers)
+		if cp.Body != nil {
+			b := *cp.Body
+			b.Text = r.Redact(b.Text)
+			b.Form = redactKVs(r, b.Form)
+			b.Multipart = redactMultipart(r, b.Multipart)
+			cp.Body = &b
+		}
+		out.Target = &cp
+	}
+	return out
+}
+
+func redactStrings(r *Redactor, in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = r.Redact(s)
+	}
+	return out
+}

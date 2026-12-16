@@ -356,9 +356,17 @@ func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *Send
 	}, nil
 }
 
-func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) error {
-	emitErr := s.exchangeErrorEmitter(prep.exID, prep.redactor, timedOut, emit)
-	if err := s.emitStarted(prep.exID, plan, emit); err != nil {
+func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) (retErr error) {
+	col := newHistoryCollector(s.clk.Now().UTC(), in.WorkspaceID, in.Path, plan, prep.redactor)
+	defer func() {
+		s.recordExchangeHistory(ctx, col, retErr)
+	}()
+	wrappedEmit := func(ev ExchangeEvent) error {
+		col.observe(&ev)
+		return emit(ev)
+	}
+	emitErr := s.exchangeErrorEmitter(prep.exID, prep.redactor, timedOut, wrappedEmit)
+	if err := s.emitStarted(prep.exID, plan, wrappedEmit); err != nil {
 		return err
 	}
 	followRedirects, verifyTLS := transportFlags(plan.ht.Settings)
@@ -383,10 +391,10 @@ func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, calle
 	if err != nil {
 		return emitErr("send", err)
 	}
-	if emitConnErr := s.emitConnectedAndSent(prep.exID, conn, meta, caller == CallerUser && !verifyTLS, emit); emitConnErr != nil {
+	if emitConnErr := s.emitConnectedAndSent(prep.exID, conn, meta, caller == CallerUser && !verifyTLS, wrappedEmit); emitConnErr != nil {
 		return emitConnErr
 	}
-	return s.receiveAndClose(ctx, prep.exID, conn, emitErr, emit)
+	return s.receiveAndClose(ctx, prep.exID, conn, emitErr, wrappedEmit)
 }
 
 func transportFlags(settings *HTTPSettings) (followRedirects, verifyTLS bool) {
