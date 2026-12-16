@@ -12,7 +12,6 @@ import (
 const (
 	testAPIKeyValue = "api-token-value-123456"
 	queryProfiles   = "SELECT * FROM argocd_profiles"
-	queryRecords    = "SELECT * FROM secret_records"
 )
 
 // TestArgoE14NothingSecretInLogsErrorsStateOrStore drives every path that touches
@@ -77,19 +76,14 @@ func (f *fixture) failEveryWay(id string) []error {
 }
 
 // assertStoreHolds checks that no table of the database holds a secret in the
-// clear. The sealed profile and the secret store are encrypted; the check also
-// covers the plain columns.
+// clear. The sealed body is encrypted; the check also covers the plain columns.
+// The secret store's own table is checked over the wire in the hostapi tests.
 func assertStoreHolds(t *testing.T, db *sql.DB, secrets []string) {
 	t.Helper()
-	for table, query := range map[string]string{
-		"argocd_profiles": queryProfiles,
-		"records":         queryRecords,
-	} {
-		for _, cell := range dumpRows(t, db, query) {
-			for _, s := range secrets {
-				if strings.Contains(cell, s) {
-					t.Errorf("table %s holds a secret in the clear", table)
-				}
+	for _, cell := range dumpRows(t, db, queryProfiles) {
+		for _, s := range secrets {
+			if strings.Contains(cell, s) {
+				t.Error("table argocd_profiles holds a secret in the clear")
 			}
 		}
 	}
