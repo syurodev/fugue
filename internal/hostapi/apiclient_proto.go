@@ -315,3 +315,104 @@ func apiEnvironmentFromProto(pe *apiclientv1.ApiEnvironment) app.APIEnvironment 
 		Color:                pe.GetColor(),
 	}
 }
+
+func protoAPITimings(t app.APIPhaseTimings) *apiclientv1.ApiPhaseTimings {
+	return &apiclientv1.ApiPhaseTimings{
+		DnsMs:       t.DNSMs,
+		TcpMs:       t.TCPMs,
+		TlsMs:       t.TLSMs,
+		FirstByteMs: t.FirstByteMs,
+		TotalMs:     t.TotalMs,
+	}
+}
+
+func protoAPIRedirectChain(hops []app.APIRedirectHop) []*apiclientv1.ApiRedirectHop {
+	if len(hops) == 0 {
+		return nil
+	}
+	out := make([]*apiclientv1.ApiRedirectHop, len(hops))
+	for i, h := range hops {
+		out[i] = &apiclientv1.ApiRedirectHop{
+			StatusCode: safeInt32(h.StatusCode),
+			Url:        h.URL,
+			Downgraded: h.Downgraded,
+		}
+	}
+	return out
+}
+
+func protoAPIExchangeEvent(ev *app.APIExchangeEvent) *apiclientv1.SendResponse {
+	res := &apiclientv1.SendResponse{
+		ExchangeId:  ev.ExchangeID,
+		Kind:        string(ev.Kind),
+		TimestampMs: ev.Timestamp.UnixMilli(),
+	}
+	populateExchangeEventOneof(res, ev)
+	return res
+}
+
+func populateExchangeEventOneof(res *apiclientv1.SendResponse, ev *app.APIExchangeEvent) {
+	switch {
+	case ev.Started != nil:
+		res.Event = &apiclientv1.SendResponse_Started{Started: &apiclientv1.ApiStartedEvent{
+			Protocol: ev.Started.Protocol, Method: ev.Started.Method, DisplayUrl: ev.Started.DisplayURL,
+			EnvName: ev.Started.EnvName, EnvLabel: ev.Started.EnvLabel,
+		}}
+	case ev.Connected != nil:
+		res.Event = &apiclientv1.SendResponse_Connected{Connected: &apiclientv1.ApiConnectedEvent{
+			ProtocolUsed: ev.Connected.ProtocolUsed, Timings: protoAPITimings(ev.Connected.Timings),
+			InsecureTls: ev.Connected.InsecureTLS, MetadataAddress: ev.Connected.MetadataAddress,
+		}}
+	case ev.Sent != nil:
+		res.Event = &apiclientv1.SendResponse_Sent{Sent: &apiclientv1.ApiSentEvent{
+			Method: ev.Sent.Method, Headers: protoAPIKVs(ev.Sent.Headers),
+			BytesSent: ev.Sent.BytesSent, ProtocolUsed: ev.Sent.ProtocolUsed,
+		}}
+	case ev.Received != nil:
+		res.Event = &apiclientv1.SendResponse_Received{Received: &apiclientv1.ApiReceivedEvent{
+			IsHead: ev.Received.IsHead, StatusCode: safeInt32(ev.Received.StatusCode), StatusText: ev.Received.StatusText,
+			Headers: protoAPIKVs(ev.Received.Headers), Chunk: ev.Received.Chunk,
+			Truncated: ev.Received.Truncated, TotalBodySize: ev.Received.TotalBodySize,
+		}}
+	case ev.Closed != nil:
+		res.Event = &apiclientv1.SendResponse_Closed{Closed: &apiclientv1.ApiClosedEvent{
+			StatusCode: safeInt32(ev.Closed.StatusCode), Timings: protoAPITimings(ev.Closed.Timings),
+			BytesSent: ev.Closed.BytesSent, BytesReceived: ev.Closed.BytesReceived,
+			BodyTruncated: ev.Closed.BodyTruncated, SavedToFile: ev.Closed.SavedToFile,
+			SavedPath: ev.Closed.SavedPath, RedirectChain: protoAPIRedirectChain(ev.Closed.RedirectChain),
+			InsecureTls: ev.Closed.InsecureTLS, MetadataAddress: ev.Closed.MetadataAddress,
+		}}
+	case ev.Error != nil:
+		res.Event = &apiclientv1.SendResponse_Error{Error: &apiclientv1.ApiErrorEvent{
+			Code: string(ev.Error.Code), Phase: ev.Error.Phase, Message: ev.Error.Message,
+		}}
+	case ev.Warning != nil:
+		res.Event = &apiclientv1.SendResponse_Warning{Warning: &apiclientv1.ApiWarningEvent{
+			Code: ev.Warning.Code, Message: ev.Warning.Message,
+		}}
+	case ev.WarningRequired != nil:
+		items := make([]*apiclientv1.ApiWarningItem, len(ev.WarningRequired.Warnings))
+		for i, w := range ev.WarningRequired.Warnings {
+			items[i] = &apiclientv1.ApiWarningItem{Code: w.Code, Message: w.Message, CanDisable: w.CanDisable}
+		}
+		res.Event = &apiclientv1.SendResponse_WarningRequired{WarningRequired: &apiclientv1.ApiWarningRequiredEvent{
+			Method: ev.WarningRequired.Method, DisplayUrl: ev.WarningRequired.DisplayURL,
+			EnvLabel: ev.WarningRequired.EnvLabel, Warnings: items,
+		}}
+	}
+}
+
+func protoAPISecretBinding(b *app.APISecretBinding) *apiclientv1.ApiSecretBinding {
+	var ms int64
+	if !b.ApprovedAt.IsZero() {
+		ms = b.ApprovedAt.UnixMilli()
+	}
+	return &apiclientv1.ApiSecretBinding{
+		WorkspaceId:     b.WorkspaceID,
+		EnvironmentName: b.EnvironmentName,
+		VariableName:    b.VariableName,
+		SecretRef:       b.SecretRef,
+		SecretScope:     b.SecretScope,
+		ApprovedAtMs:    ms,
+	}
+}

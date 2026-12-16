@@ -2,6 +2,9 @@ package apiclient
 
 import (
 	"context"
+	"io"
+	"net"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/redact"
 )
@@ -57,4 +60,37 @@ type ActiveEnvPort interface {
 	GetActiveEnvironment(ctx context.Context, workspaceID string) (string, error)
 	SetActiveEnvironment(ctx context.Context, workspaceID, envName string) error
 	ClearActiveEnvironmentIf(ctx context.Context, workspaceID, expected string) error
+}
+
+// WorkspaceFilePort opens regular files inside a workspace root for HTTP file
+// and multipart request bodies. Symlinks leaving the workspace, directories,
+// FIFOs and devices must be refused.
+type WorkspaceFilePort interface {
+	OpenWorkspaceFile(ctx context.Context, workspaceID, rootName, relPath string, maxBytes int64) (io.ReadCloser, int64, error)
+}
+
+// SecretBinding identifies one approved (workspace, environment, variable,
+// secret_ref, secret_scope) binding (api-client.mdx AC-21).
+type SecretBinding struct {
+	WorkspaceID     string
+	EnvironmentName string
+	VariableName    string
+	SecretRef       string
+	SecretScope     string
+	ApprovedAt      time.Time
+}
+
+// SecretBindingPort stores and checks user approvals for secret variable
+// bindings in app state (api-client.mdx AC-21).
+type SecretBindingPort interface {
+	ListSecretBindings(ctx context.Context, workspaceID, envName string) ([]SecretBinding, error)
+	ApproveSecretBinding(ctx context.Context, binding *SecretBinding) error
+	IsSecretBindingApproved(ctx context.Context, workspaceID, envName, varName, secretRef, secretScope string) (bool, error)
+}
+
+// HostResolver resolves host names to IP addresses for egress verification and
+// IP pinning (api-client.mdx §3, §13). Tests inject a fake resolver to test
+// metadata addresses and DNS rebinding deterministically.
+type HostResolver interface {
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }

@@ -66,6 +66,19 @@ const (
 	// ApiClientServicePreviewRequestProcedure is the fully-qualified name of the ApiClientService's
 	// PreviewRequest RPC.
 	ApiClientServicePreviewRequestProcedure = "/fugue.apiclient.v1.ApiClientService/PreviewRequest"
+	// ApiClientServiceSendProcedure is the fully-qualified name of the ApiClientService's Send RPC.
+	ApiClientServiceSendProcedure = "/fugue.apiclient.v1.ApiClientService/Send"
+	// ApiClientServiceCancelProcedure is the fully-qualified name of the ApiClientService's Cancel RPC.
+	ApiClientServiceCancelProcedure = "/fugue.apiclient.v1.ApiClientService/Cancel"
+	// ApiClientServiceClearCookiesProcedure is the fully-qualified name of the ApiClientService's
+	// ClearCookies RPC.
+	ApiClientServiceClearCookiesProcedure = "/fugue.apiclient.v1.ApiClientService/ClearCookies"
+	// ApiClientServiceListSecretBindingsProcedure is the fully-qualified name of the ApiClientService's
+	// ListSecretBindings RPC.
+	ApiClientServiceListSecretBindingsProcedure = "/fugue.apiclient.v1.ApiClientService/ListSecretBindings"
+	// ApiClientServiceApproveSecretBindingProcedure is the fully-qualified name of the
+	// ApiClientService's ApproveSecretBinding RPC.
+	ApiClientServiceApproveSecretBindingProcedure = "/fugue.apiclient.v1.ApiClientService/ApproveSecretBinding"
 )
 
 // ApiClientServiceClient is a client for the fugue.apiclient.v1.ApiClientService service.
@@ -81,6 +94,11 @@ type ApiClientServiceClient interface {
 	SetActiveEnvironment(context.Context, *connect.Request[v1.SetActiveEnvironmentRequest]) (*connect.Response[v1.SetActiveEnvironmentResponse], error)
 	GetActiveEnvironment(context.Context, *connect.Request[v1.GetActiveEnvironmentRequest]) (*connect.Response[v1.GetActiveEnvironmentResponse], error)
 	PreviewRequest(context.Context, *connect.Request[v1.PreviewRequestRequest]) (*connect.Response[v1.PreviewRequestResponse], error)
+	Send(context.Context, *connect.Request[v1.SendRequest]) (*connect.ServerStreamForClient[v1.SendResponse], error)
+	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
+	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
+	ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error)
+	ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error)
 }
 
 // NewApiClientServiceClient constructs a client for the fugue.apiclient.v1.ApiClientService
@@ -160,6 +178,36 @@ func NewApiClientServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(apiClientServiceMethods.ByName("PreviewRequest")),
 			connect.WithClientOptions(opts...),
 		),
+		send: connect.NewClient[v1.SendRequest, v1.SendResponse](
+			httpClient,
+			baseURL+ApiClientServiceSendProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("Send")),
+			connect.WithClientOptions(opts...),
+		),
+		cancel: connect.NewClient[v1.CancelRequest, v1.CancelResponse](
+			httpClient,
+			baseURL+ApiClientServiceCancelProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("Cancel")),
+			connect.WithClientOptions(opts...),
+		),
+		clearCookies: connect.NewClient[v1.ClearCookiesRequest, v1.ClearCookiesResponse](
+			httpClient,
+			baseURL+ApiClientServiceClearCookiesProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ClearCookies")),
+			connect.WithClientOptions(opts...),
+		),
+		listSecretBindings: connect.NewClient[v1.ListSecretBindingsRequest, v1.ListSecretBindingsResponse](
+			httpClient,
+			baseURL+ApiClientServiceListSecretBindingsProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ListSecretBindings")),
+			connect.WithClientOptions(opts...),
+		),
+		approveSecretBinding: connect.NewClient[v1.ApproveSecretBindingRequest, v1.ApproveSecretBindingResponse](
+			httpClient,
+			baseURL+ApiClientServiceApproveSecretBindingProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("ApproveSecretBinding")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -176,6 +224,11 @@ type apiClientServiceClient struct {
 	setActiveEnvironment *connect.Client[v1.SetActiveEnvironmentRequest, v1.SetActiveEnvironmentResponse]
 	getActiveEnvironment *connect.Client[v1.GetActiveEnvironmentRequest, v1.GetActiveEnvironmentResponse]
 	previewRequest       *connect.Client[v1.PreviewRequestRequest, v1.PreviewRequestResponse]
+	send                 *connect.Client[v1.SendRequest, v1.SendResponse]
+	cancel               *connect.Client[v1.CancelRequest, v1.CancelResponse]
+	clearCookies         *connect.Client[v1.ClearCookiesRequest, v1.ClearCookiesResponse]
+	listSecretBindings   *connect.Client[v1.ListSecretBindingsRequest, v1.ListSecretBindingsResponse]
+	approveSecretBinding *connect.Client[v1.ApproveSecretBindingRequest, v1.ApproveSecretBindingResponse]
 }
 
 // ListCollections calls fugue.apiclient.v1.ApiClientService.ListCollections.
@@ -233,6 +286,31 @@ func (c *apiClientServiceClient) PreviewRequest(ctx context.Context, req *connec
 	return c.previewRequest.CallUnary(ctx, req)
 }
 
+// Send calls fugue.apiclient.v1.ApiClientService.Send.
+func (c *apiClientServiceClient) Send(ctx context.Context, req *connect.Request[v1.SendRequest]) (*connect.ServerStreamForClient[v1.SendResponse], error) {
+	return c.send.CallServerStream(ctx, req)
+}
+
+// Cancel calls fugue.apiclient.v1.ApiClientService.Cancel.
+func (c *apiClientServiceClient) Cancel(ctx context.Context, req *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error) {
+	return c.cancel.CallUnary(ctx, req)
+}
+
+// ClearCookies calls fugue.apiclient.v1.ApiClientService.ClearCookies.
+func (c *apiClientServiceClient) ClearCookies(ctx context.Context, req *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error) {
+	return c.clearCookies.CallUnary(ctx, req)
+}
+
+// ListSecretBindings calls fugue.apiclient.v1.ApiClientService.ListSecretBindings.
+func (c *apiClientServiceClient) ListSecretBindings(ctx context.Context, req *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error) {
+	return c.listSecretBindings.CallUnary(ctx, req)
+}
+
+// ApproveSecretBinding calls fugue.apiclient.v1.ApiClientService.ApproveSecretBinding.
+func (c *apiClientServiceClient) ApproveSecretBinding(ctx context.Context, req *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error) {
+	return c.approveSecretBinding.CallUnary(ctx, req)
+}
+
 // ApiClientServiceHandler is an implementation of the fugue.apiclient.v1.ApiClientService service.
 type ApiClientServiceHandler interface {
 	ListCollections(context.Context, *connect.Request[v1.ListCollectionsRequest]) (*connect.Response[v1.ListCollectionsResponse], error)
@@ -246,6 +324,11 @@ type ApiClientServiceHandler interface {
 	SetActiveEnvironment(context.Context, *connect.Request[v1.SetActiveEnvironmentRequest]) (*connect.Response[v1.SetActiveEnvironmentResponse], error)
 	GetActiveEnvironment(context.Context, *connect.Request[v1.GetActiveEnvironmentRequest]) (*connect.Response[v1.GetActiveEnvironmentResponse], error)
 	PreviewRequest(context.Context, *connect.Request[v1.PreviewRequestRequest]) (*connect.Response[v1.PreviewRequestResponse], error)
+	Send(context.Context, *connect.Request[v1.SendRequest], *connect.ServerStream[v1.SendResponse]) error
+	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
+	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
+	ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error)
+	ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error)
 }
 
 // NewApiClientServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -321,6 +404,36 @@ func NewApiClientServiceHandler(svc ApiClientServiceHandler, opts ...connect.Han
 		connect.WithSchema(apiClientServiceMethods.ByName("PreviewRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiClientServiceSendHandler := connect.NewServerStreamHandler(
+		ApiClientServiceSendProcedure,
+		svc.Send,
+		connect.WithSchema(apiClientServiceMethods.ByName("Send")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceCancelHandler := connect.NewUnaryHandler(
+		ApiClientServiceCancelProcedure,
+		svc.Cancel,
+		connect.WithSchema(apiClientServiceMethods.ByName("Cancel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceClearCookiesHandler := connect.NewUnaryHandler(
+		ApiClientServiceClearCookiesProcedure,
+		svc.ClearCookies,
+		connect.WithSchema(apiClientServiceMethods.ByName("ClearCookies")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceListSecretBindingsHandler := connect.NewUnaryHandler(
+		ApiClientServiceListSecretBindingsProcedure,
+		svc.ListSecretBindings,
+		connect.WithSchema(apiClientServiceMethods.ByName("ListSecretBindings")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiClientServiceApproveSecretBindingHandler := connect.NewUnaryHandler(
+		ApiClientServiceApproveSecretBindingProcedure,
+		svc.ApproveSecretBinding,
+		connect.WithSchema(apiClientServiceMethods.ByName("ApproveSecretBinding")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.apiclient.v1.ApiClientService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ApiClientServiceListCollectionsProcedure:
@@ -345,6 +458,16 @@ func NewApiClientServiceHandler(svc ApiClientServiceHandler, opts ...connect.Han
 			apiClientServiceGetActiveEnvironmentHandler.ServeHTTP(w, r)
 		case ApiClientServicePreviewRequestProcedure:
 			apiClientServicePreviewRequestHandler.ServeHTTP(w, r)
+		case ApiClientServiceSendProcedure:
+			apiClientServiceSendHandler.ServeHTTP(w, r)
+		case ApiClientServiceCancelProcedure:
+			apiClientServiceCancelHandler.ServeHTTP(w, r)
+		case ApiClientServiceClearCookiesProcedure:
+			apiClientServiceClearCookiesHandler.ServeHTTP(w, r)
+		case ApiClientServiceListSecretBindingsProcedure:
+			apiClientServiceListSecretBindingsHandler.ServeHTTP(w, r)
+		case ApiClientServiceApproveSecretBindingProcedure:
+			apiClientServiceApproveSecretBindingHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -396,4 +519,24 @@ func (UnimplementedApiClientServiceHandler) GetActiveEnvironment(context.Context
 
 func (UnimplementedApiClientServiceHandler) PreviewRequest(context.Context, *connect.Request[v1.PreviewRequestRequest]) (*connect.Response[v1.PreviewRequestResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.PreviewRequest is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) Send(context.Context, *connect.Request[v1.SendRequest], *connect.ServerStream[v1.SendResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.Send is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.Cancel is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ClearCookies is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ListSecretBindings is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ApproveSecretBinding is not implemented"))
 }

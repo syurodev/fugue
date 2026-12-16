@@ -42,7 +42,7 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.WorkitemsInvalidKey, errcode.WorkitemsConfigInvalid, errcode.SSHInvalidConfig, errcode.SSHImportInvalid, errcode.SSHKeyFileInvalid,
 		errcode.DatabaseInvalidConnection, errcode.DatabaseInvalidURL, errcode.DatabaseFileInvalid, errcode.DatabaseDBNotFound,
 		errcode.DatabaseExportPathInvalid, errcode.DatabaseExportInvalid, errcode.DatabaseInvalidFilter,
-		errcode.APIClientInvalid, errcode.APIClientUnsupportedProtocol, errcode.APIClientContainsSecret, errcode.APIClientMissingVariable, errcode.APIClientAliasBomb, errcode.APIClientUnknownField:
+		errcode.APIClientInvalid, errcode.APIClientUnsupportedProtocol, errcode.APIClientContainsSecret, errcode.APIClientMissingVariable, errcode.APIClientAliasBomb, errcode.APIClientUnknownField, errcode.APIClientSavePathInvalid:
 		return connect.CodeInvalidArgument
 	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,
@@ -58,21 +58,23 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.WorkitemsRevisionConflict, errcode.WorkitemsRootNotInWorkspace, errcode.LangConsentRequired,
 		errcode.SSHHostKeyUnknown, errcode.SSHHostKeyChanged, errcode.SSHHostKeyRevoked, errcode.SSHKeyUnlockRequired, errcode.SSHPasswordRequired, errcode.DatabasePasswordRequired,
 		errcode.DatabaseWarningRequired, errcode.DatabaseSessionBusy, errcode.DatabaseQueryFailed, errcode.DatabaseAgentRefused,
-		errcode.APIClientUnsupportedSchema, errcode.APIClientVaultLocked, errcode.APIClientConflict:
+		errcode.APIClientUnsupportedSchema, errcode.APIClientVaultLocked, errcode.APIClientConflict,
+		errcode.APIClientSecretBindingUnapproved, errcode.APIClientTooManyRedirects, errcode.APIClientDecompressionBomb:
 		return connect.CodeFailedPrecondition
 	case errcode.FrameTooLarge, errcode.InteractionTextTooLarge, errcode.WorkspaceConfigTooLarge, errcode.WorkspaceFileTooLarge, errcode.ImageTooLarge, errcode.VendorCapacity, errcode.VaultRateLimited,
 		errcode.AppStateTooLarge, errcode.AppStateTooManyWindows, errcode.TasksSendRateLimited, errcode.TasksPostTooLarge, errcode.SecretsValueTooLarge, errcode.SecretsLimitExceeded,
 		errcode.MemoryTooLarge, errcode.MemoryRateLimited, errcode.MemoryLimitReached, errcode.SSHForwardLimit, errcode.DatabaseSessionLimit, errcode.DatabaseSQLTooLarge, errcode.DatabaseExportTooLarge, errcode.DatabaseAgentRateLimited,
 		errcode.APIClientLimitExceeded:
 		return connect.CodeResourceExhausted
-	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied:
+	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked:
 		return connect.CodePermissionDenied
 	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed,
-		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable:
+		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable,
+		errcode.APIClientDNSFailed, errcode.APIClientConnectFailed, errcode.APIClientTLSFailed:
 		return connect.CodeUnavailable
-	case errcode.Canceled:
+	case errcode.Canceled, errcode.APIClientCanceled:
 		return connect.CodeCanceled
-	case errcode.DeadlineExceeded, errcode.LangTimeout, errcode.DatabaseTimeout:
+	case errcode.DeadlineExceeded, errcode.LangTimeout, errcode.DatabaseTimeout, errcode.APIClientTimeout:
 		return connect.CodeDeadlineExceeded
 	case errcode.Internal:
 		return connect.CodeInternal

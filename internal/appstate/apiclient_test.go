@@ -58,3 +58,36 @@ func TestAPIActiveEnvironmentClearIf(t *testing.T) {
 		t.Fatalf("match must clear, got (%q, %v)", got, err)
 	}
 }
+
+func TestAPISecretBindingsApprovalAndScope(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := newStoreFixture(t)
+
+	assertApproved := func(env, ref, scope string, want bool) {
+		t.Helper()
+		ok, err := store.IsAPISecretBindingApproved(ctx, "ws-1", env, "api_token", ref, scope)
+		if err != nil || ok != want {
+			t.Fatalf("approved(%s,%s,%s) = (%v, %v), want %v", env, ref, scope, ok, err, want)
+		}
+	}
+	assertApproved("dev", "tok_dev", "workspace", false)
+	b := &APISecretBinding{
+		WorkspaceID:     "ws-1",
+		EnvironmentName: "dev",
+		VariableName:    "api_token",
+		SecretRef:       "tok_dev",
+		SecretScope:     "workspace",
+	}
+	if appErr := store.ApproveAPISecretBinding(ctx, b, testNow()); appErr != nil {
+		t.Fatalf("approve: %v", appErr)
+	}
+	assertApproved("dev", "tok_dev", "workspace", true)
+	assertApproved("prod", "tok_dev", "workspace", false)
+	assertApproved("dev", "tok_other", "workspace", false)
+	assertApproved("dev", "tok_dev", "global", false)
+	list, listErr := store.ListAPISecretBindings(ctx, "ws-1", "dev")
+	if listErr != nil || len(list) != 1 || list[0].SecretRef != "tok_dev" {
+		t.Fatalf("list dev = (%+v, %v), want 1 entry for tok_dev", list, listErr)
+	}
+}

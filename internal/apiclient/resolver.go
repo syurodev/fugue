@@ -103,14 +103,18 @@ type DisplayView struct {
 // Secret values are held as redact.Secret and collected in UsedSecrets for
 // redaction.
 type SendView struct {
-	Protocol    string
-	Method      string
-	URL         redact.Secret
-	Query       []SecretKeyValue
-	Headers     []SecretKeyValue
-	BodyText    redact.Secret
-	Auth        *SecretAuth
-	UsedSecrets []redact.Secret
+	Protocol      string
+	Method        string
+	URL           redact.Secret
+	Query         []SecretKeyValue
+	Headers       []SecretKeyValue
+	BodyKind      string
+	BodyText      redact.Secret
+	BodyForm      []SecretKeyValue
+	BodyMultipart []SecretMultipartPart
+	BodyFilePath  string
+	Auth          *SecretAuth
+	UsedSecrets   []redact.Secret
 }
 
 // SecretKeyValue is a resolved key/value pair whose value may contain a secret.
@@ -440,27 +444,50 @@ func buildSendView(req *Request, folders []Folder, httpTarget *HTTPTarget, subst
 	if err != nil {
 		return SendView{}, err
 	}
-	var bodyText string
-	if httpTarget.Body != nil && httpTarget.Body.Text != "" {
-		bodyText, err = subst(httpTarget.Body.Text)
-		if err != nil {
-			return SendView{}, err
-		}
-	}
-	var auth *SecretAuth
-	if eff := resolveEffectiveAuth(req, folders); eff != nil {
-		auth, err = substituteSecretAuth(eff, subst)
-		if err != nil {
-			return SendView{}, err
-		}
-	}
-	return SendView{
+	view := SendView{
 		Protocol: req.Protocol,
 		Method:   httpTarget.Method,
 		URL:      redact.NewSecret(resolvedURL),
 		Query:    query,
 		Headers:  headers,
-		BodyText: redact.NewSecret(bodyText),
-		Auth:     auth,
-	}, nil
+	}
+	if bodyErr := populateSendBody(&view, httpTarget.Body, subst); bodyErr != nil {
+		return SendView{}, bodyErr
+	}
+	if eff := resolveEffectiveAuth(req, folders); eff != nil {
+		view.Auth, err = substituteSecretAuth(eff, subst)
+		if err != nil {
+			return SendView{}, err
+		}
+	}
+	return view, nil
+}
+
+func populateSendBody(view *SendView, body *Body, subst func(string) (string, error)) error {
+	if body == nil {
+		return nil
+	}
+	view.BodyKind = body.Kind
+	view.BodyFilePath = body.FilePath
+	var err error
+	if body.Text != "" {
+		text, terr := subst(body.Text)
+		if terr != nil {
+			return terr
+		}
+		view.BodyText = redact.NewSecret(text)
+	}
+	if len(body.Form) > 0 {
+		view.BodyForm, err = substituteSecretKV(body.Form, subst)
+		if err != nil {
+			return err
+		}
+	}
+	if len(body.Multipart) > 0 {
+		view.BodyMultipart, err = substituteSecretMultipart(body.Multipart, subst)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

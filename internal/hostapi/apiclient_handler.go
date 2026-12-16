@@ -3,6 +3,7 @@ package hostapi
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"connectrpc.com/connect"
 
@@ -207,5 +208,93 @@ func (h *apiClientHandler) PreviewRequest(ctx context.Context, req *connect.Requ
 			Auth:            protoAPIAuth(v.Auth),
 			SecretVariables: v.SecretVariables,
 		}
+	})
+}
+
+func (h *apiClientHandler) Send(ctx context.Context, req *connect.Request[apiclientv1.SendRequest], stream *connect.ServerStream[apiclientv1.SendResponse]) error {
+	principal, svc, err := h.resolve(ctx)
+	if err != nil {
+		return err
+	}
+	var inline *app.APIRequest
+	if req.Msg.GetInlineRequest() != nil {
+		parsed := apiRequestFromProto(req.Msg.GetInlineRequest())
+		inline = &parsed
+	}
+	in := &app.APISendInput{
+		WorkspaceID:     req.Msg.GetWorkspaceId(),
+		RootName:        req.Msg.GetRootName(),
+		Path:            req.Msg.GetPath(),
+		InlineRequest:   inline,
+		EnvironmentName: req.Msg.GetEnvironmentName(),
+		ConfirmWarnings: req.Msg.GetConfirmWarnings(),
+		SaveBodyPath:    req.Msg.GetSaveBodyPath(),
+	}
+	var (
+		mu      sync.Mutex
+		sendErr error
+	)
+	callErr := svc.Send(ctx, principal, in, func(ev app.APIExchangeEvent) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if sendErr != nil {
+			return sendErr
+		}
+		if err := stream.Send(protoAPIExchangeEvent(&ev)); err != nil {
+			sendErr = errcode.Wrap(errcode.Unavailable, "stream exchange event", err)
+			return sendErr
+		}
+		return nil
+	})
+	if callErr != nil {
+		return toConnectError(ctx, h.backend, callErr)
+	}
+	return nil
+}
+
+func (h *apiClientHandler) Cancel(ctx context.Context, req *connect.Request[apiclientv1.CancelRequest]) (*connect.Response[apiclientv1.CancelResponse], error) {
+	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) (bool, error) {
+		return svc.Cancel(principal, req.Msg.GetExchangeId())
+	}, func(canceled bool) *apiclientv1.CancelResponse {
+		return &apiclientv1.CancelResponse{Canceled: canceled}
+	})
+}
+
+func (h *apiClientHandler) ClearCookies(ctx context.Context, req *connect.Request[apiclientv1.ClearCookiesRequest]) (*connect.Response[apiclientv1.ClearCookiesResponse], error) {
+	if err := h.runVoid(ctx, func(principal string, svc *app.APIClientService) error {
+		return svc.ClearCookies(principal, req.Msg.GetWorkspaceId(), req.Msg.GetEnvironmentName())
+	}); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&apiclientv1.ClearCookiesResponse{}), nil
+}
+
+func (h *apiClientHandler) ListSecretBindings(ctx context.Context, req *connect.Request[apiclientv1.ListSecretBindingsRequest]) (*connect.Response[apiclientv1.ListSecretBindingsResponse], error) {
+	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) ([]app.APISecretBinding, error) {
+		return svc.ListSecretBindings(ctx, principal, req.Msg.GetWorkspaceId(), req.Msg.GetEnvironmentName())
+	}, func(bindings []app.APISecretBinding) *apiclientv1.ListSecretBindingsResponse {
+		out := make([]*apiclientv1.ApiSecretBinding, len(bindings))
+		for i := range bindings {
+			out[i] = protoAPISecretBinding(&bindings[i])
+		}
+		return &apiclientv1.ListSecretBindingsResponse{Bindings: out}
+	})
+}
+
+func (h *apiClientHandler) ApproveSecretBinding(ctx context.Context, req *connect.Request[apiclientv1.ApproveSecretBindingRequest]) (*connect.Response[apiclientv1.ApproveSecretBindingResponse], error) {
+	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) (app.APISecretBinding, error) {
+		b := app.APISecretBinding{
+			WorkspaceID:     req.Msg.GetWorkspaceId(),
+			EnvironmentName: req.Msg.GetEnvironmentName(),
+			VariableName:    req.Msg.GetVariableName(),
+			SecretRef:       req.Msg.GetSecretRef(),
+			SecretScope:     req.Msg.GetSecretScope(),
+		}
+		if err := svc.ApproveSecretBinding(ctx, principal, &b); err != nil {
+			return b, errcode.Wrap(errcode.CodeOf(err), "approve secret binding", err)
+		}
+		return b, nil
+	}, func(b app.APISecretBinding) *apiclientv1.ApproveSecretBindingResponse {
+		return &apiclientv1.ApproveSecretBindingResponse{Binding: protoAPISecretBinding(&b)}
 	})
 }

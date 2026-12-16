@@ -120,7 +120,8 @@ func cleanEnvFileName(name string) (string, error) {
 	return name, nil
 }
 
-// SetActiveEnvironment stores the active environment name in app state.
+// SetActiveEnvironment stores the active environment name in app state and
+// clears cookies for the previous environment when it changes.
 func (s *Service) SetActiveEnvironment(ctx context.Context, workspaceID, envName string) error {
 	if s.activeEnv == nil {
 		return errcode.New(errcode.Unavailable, "active environment store is unavailable")
@@ -130,8 +131,12 @@ func (s *Service) SetActiveEnvironment(ctx context.Context, workspaceID, envName
 			return err
 		}
 	}
+	prev, prevErr := s.activeEnv.GetActiveEnvironment(ctx, workspaceID)
 	if err := s.activeEnv.SetActiveEnvironment(ctx, workspaceID, envName); err != nil {
 		return errcode.Wrap(errcode.CodeOf(err), "set active environment", err)
+	}
+	if prevErr == nil && prev != envName {
+		s.cookies.clear(workspaceID, prev)
 	}
 	return nil
 }
