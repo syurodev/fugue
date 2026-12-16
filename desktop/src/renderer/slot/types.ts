@@ -9,6 +9,7 @@ export type SlotKind =
   | "vault"
   | "ssh"
   | "database"
+  | "api"
   | "settings"
   | "memory"
   | "subagents"

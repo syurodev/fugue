@@ -50,6 +50,22 @@ export {
 export { useAgentUiControls, useAgentUiEntry, useAgentUiLatest, useAgentUiWatch } from "./agentUiHooks";
 export { AGENT_SCREENS, type AgentRequest, type AgentScreenDef } from "./agentUiModel";
 export { type AgentUiEntry, createAgentUiStore } from "./agentUiStore";
+export type { ApiClientActions } from "./apiClientActions";
+export { type ApiCall, type ApiRead, useActiveEnvironment, useApiCall, useApiCollections, useApiEnvironments } from "./apiClientHooks";
+export {
+  API_REQUEST_SUFFIX,
+  API_ROOT_DIR,
+  type ApiCollectionVM,
+  type ApiEnvironmentListVM,
+  type ApiEnvironmentVM,
+  type ApiEnvVariableVM,
+  ApiFailure,
+  type ApiFolderVM,
+  type ApiRequestSummaryVM,
+  apiFailureText,
+  classifyApiError,
+  type SaveEnvironmentInput,
+} from "./apiClientTypes";
 export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState, SendPromptInput } from "./composerHooks";
 export {

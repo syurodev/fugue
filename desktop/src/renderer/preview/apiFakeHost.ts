@@ -1,0 +1,270 @@
+// A stateful in-memory API client host (FUG-351): the collection files, the environments, the active environment, the secret names and
+// the workspace's roots, behind a real Connect router transport. The Playwright preview and the component tests use the same one, so the
+// screens are driven the way the real host answers them: a write carries the stamp it read, a stale one is a conflict, and a secret
+// variable has a name and never a value. It records what was written, as lengths and names, never a value.
+
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError, createRouterTransport, type Transport } from "@connectrpc/connect";
+import {
+  ApiClientService,
+  type ApiEnvironmentSchema,
+  type ApiRequest,
+  DeleteEnvironmentResponseSchema,
+  DeleteRequestResponseSchema,
+  GetActiveEnvironmentResponseSchema,
+  GetRequestResponseSchema,
+  ListCollectionsResponseSchema,
+  ListEnvironmentsResponseSchema,
+  MoveRequestResponseSchema,
+  SaveEnvironmentResponseSchema,
+  SaveRequestResponseSchema,
+  SetActiveEnvironmentResponseSchema,
+} from "../../gen/fugue/apiclient/v1/apiclient_pb";
+import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
+import { SubscribeResponseSchema } from "../../gen/fugue/host/v1/event_pb";
+import { HostService } from "../../gen/fugue/host/v1/host_pb";
+import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
+import { ListSecretsResponseSchema, SecretScopeKind, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
+import { GetWorkspaceResponseSchema, ListWorkspacesResponseSchema, WorkspaceService, WorkspaceSummarySchema } from "../../gen/fugue/workspace/v1/workspace_pb";
+
+const ROOT = ".fugue/api";
+
+export interface FakeRequestSeed {
+  readonly path: string;
+  readonly name: string;
+  readonly method: string;
+  readonly url?: string;
+}
+
+export interface ApiFakeSeed {
+  readonly requests: readonly FakeRequestSeed[];
+  readonly environments: readonly (MessageInitShape<typeof ApiEnvironmentSchema> & { readonly file: string })[];
+  readonly secrets: readonly { readonly name: string; readonly scope: "global" | "workspace" }[];
+  readonly active?: string;
+  /** False leaves the workspace without a root to write to. */
+  readonly writableRoot?: boolean;
+}
+
+export interface ApiFakeRecord {
+  readonly saves: { path: string; name: string; baseVersion: string }[];
+  readonly moves: { from: string; to: string }[];
+  readonly deletes: string[];
+  readonly actives: string[];
+  /** Every environment write, by what it holds: the secret variables' names and the number of non-secret values, never a value. */
+  readonly environmentSaves: {
+    name: string;
+    label: string;
+    version: string;
+    origins: string[];
+    warn: boolean | undefined;
+    secrets: { name: string; secretRef: string; sentValue: boolean }[];
+    plainVariables: string[];
+  }[];
+  readonly environmentDeletes: string[];
+}
+
+export interface ApiFakeControl {
+  /** The next ListCollections fails with this host code (a public code), once. */
+  failNextList(): void;
+  /** Changes a request's file on disk behind the screen's back: its stamp moves on. */
+  touch(path: string): void;
+}
+
+export interface ApiFakeHost {
+  readonly transport: Transport;
+  readonly record: ApiFakeRecord;
+  readonly control: ApiFakeControl;
+  /** The paths of the request files now, sorted. */
+  paths(): string[];
+}
+
+function hostError(code: Code, publicCode: string): ConnectError {
+  return new ConnectError("fake host refusal", code, undefined, [{ desc: ErrorDetailSchema, value: { code: publicCode } }]);
+}
+
+interface Stored {
+  request: ApiRequest;
+  version: number;
+}
+
+export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
+  let counter = 0;
+  const nextVersion = () => ++counter;
+  const files = new Map<string, Stored>();
+  const environments = new Map<string, { environment: MessageInitShape<typeof ApiEnvironmentSchema> | undefined; version: number }>();
+  let active = seed.active ?? "";
+  let failList = false;
+  const record: ApiFakeRecord = { saves: [], moves: [], deletes: [], actives: [], environmentSaves: [], environmentDeletes: [] };
+
+  const asRequest = (r: FakeRequestSeed, id: string): ApiRequest =>
+    ({
+      schema: 1,
+      id,
+      name: r.name,
+      description: "",
+      protocol: "http",
+      target: { case: "http", value: { method: r.method, url: r.url ?? "", query: [], headers: [] } },
+      extract: [],
+      assert: [],
+      variables: [],
+    }) as unknown as ApiRequest;
+  for (const [i, r] of seed.requests.entries())
+    files.set(r.path, { request: asRequest(r, `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`), version: nextVersion() });
+  for (const e of seed.environments) {
+    const { file, ...environment } = e;
+    environments.set(file, { environment, version: nextVersion() });
+  }
+
+  const stamp = (version: number) => ({ version: `v${version}`, size: 1n, mtimeNs: BigInt(version) });
+  const record_ = (path: string, stored: Stored) => ({ path, stamp: stamp(stored.version), request: stored.request });
+  const methodOf = (r: ApiRequest) => (r.target.case === "http" ? r.target.value.method : "");
+  const requireFile = (path: string): Stored => {
+    const found = files.get(path);
+    if (!found) throw hostError(Code.NotFound, "apiclient.not_found");
+    return found;
+  };
+  const checkVersion = (stored: Stored, base: string) => {
+    if (base !== `v${stored.version}`) throw hostError(Code.Aborted, "apiclient.conflict");
+  };
+
+  const transport = createRouterTransport(({ service }) => {
+    service(HostService, {
+      hostStatus: () => create(HostStatusResponseSchema, { hostVersion: "preview-1", incarnationId: "inc-preview" }),
+      async *subscribe() {
+        yield create(SubscribeResponseSchema, { kind: { case: "snapshot", value: { sequence: 1n, incarnationId: "inc-preview", state: new Uint8Array() } } });
+      },
+    });
+    service(WorkspaceService, {
+      listWorkspaces: () => create(ListWorkspacesResponseSchema, { workspaces: [create(WorkspaceSummarySchema, { id: "ws-fugue", name: "fugue-harness" })] }),
+      getWorkspace: () =>
+        create(GetWorkspaceResponseSchema, {
+          workspace: {
+            id: "ws-fugue",
+            name: "fugue-harness",
+            roots:
+              seed.writableRoot === false
+                ? [{ name: "docs", path: "/home/dev/docs", access: "ro" }]
+                : [{ name: "main", path: "/home/dev/fugue-harness", access: "rw" }],
+          },
+        }),
+    });
+    service(SecretService, {
+      listSecrets: () =>
+        create(ListSecretsResponseSchema, {
+          secrets: seed.secrets.map((s, i) => ({
+            secretId: `sec-${i}`,
+            name: s.name,
+            scopeKind: s.scope === "workspace" ? SecretScopeKind.WORKSPACE : SecretScopeKind.GLOBAL,
+            scopeId: s.scope === "workspace" ? "ws-fugue" : "",
+          })),
+        }),
+    });
+    service(ApiClientService, {
+      listCollections: () => {
+        if (failList) {
+          failList = false;
+          throw hostError(Code.Unavailable, "host.unavailable");
+        }
+        return create(ListCollectionsResponseSchema, {
+          folders: [],
+          requests: [...files].map(([path, s]) => ({
+            path,
+            id: s.request.id,
+            name: s.request.name,
+            protocol: s.request.protocol,
+            method: methodOf(s.request),
+            stamp: stamp(s.version),
+          })),
+        });
+      },
+      getRequest: (req) => create(GetRequestResponseSchema, { record: record_(req.path, requireFile(req.path)) }),
+      saveRequest: (req) => {
+        record.saves.push({ path: req.path, name: req.request?.name ?? "", baseVersion: req.baseVersion });
+        const existing = files.get(req.path);
+        if (existing) checkVersion(existing, req.baseVersion);
+        else if (req.baseVersion !== "") throw hostError(Code.NotFound, "apiclient.not_found");
+        const incoming = req.request as ApiRequest;
+        const id = incoming.id !== "" ? incoming.id : `00000000-0000-4000-9000-${String(nextVersion()).padStart(12, "0")}`;
+        const stored: Stored = { request: { ...incoming, id } as ApiRequest, version: nextVersion() };
+        files.set(req.path, stored);
+        return create(SaveRequestResponseSchema, { record: record_(req.path, stored) });
+      },
+      deleteRequest: (req) => {
+        record.deletes.push(req.path);
+        checkVersion(requireFile(req.path), req.baseVersion);
+        files.delete(req.path);
+        return create(DeleteRequestResponseSchema, {});
+      },
+      moveRequest: (req) => {
+        record.moves.push({ from: req.fromPath, to: req.toPath });
+        const stored = requireFile(req.fromPath);
+        checkVersion(stored, req.baseVersion);
+        if (files.has(req.toPath)) throw hostError(Code.AlreadyExists, "apiclient.conflict");
+        files.delete(req.fromPath);
+        const moved = { ...stored, version: nextVersion() };
+        files.set(req.toPath, moved);
+        return create(MoveRequestResponseSchema, { record: record_(req.toPath, moved) });
+      },
+      listEnvironments: () =>
+        create(ListEnvironmentsResponseSchema, {
+          environments: [...environments].map(([file, e]) => ({
+            path: `${ROOT}/environments/${file}.yaml`,
+            name: file,
+            stamp: stamp(e.version),
+            environment: e.environment,
+          })),
+        }),
+      saveEnvironment: (req) => {
+        const env = req.environment;
+        record.environmentSaves.push({
+          name: req.name,
+          label: env?.envLabel ?? "",
+          version: req.baseVersion,
+          origins: [...(env?.origins ?? [])],
+          warn: env?.warnBeforeProdWrites,
+          secrets: (env?.variables ?? []).filter((v) => v.secret).map((v) => ({ name: v.name, secretRef: v.secretRef, sentValue: v.value !== "" })),
+          plainVariables: (env?.variables ?? []).filter((v) => !v.secret).map((v) => v.name),
+        });
+        const existing = environments.get(req.name);
+        if (existing && req.baseVersion !== `v${existing.version}`) throw hostError(Code.Aborted, "apiclient.conflict");
+        if (!existing && req.baseVersion !== "") throw hostError(Code.NotFound, "apiclient.not_found");
+        if ((env?.variables ?? []).some((v) => v.secret && v.value !== "")) throw hostError(Code.InvalidArgument, "apiclient.contains_secret");
+        const stored = { environment: env, version: nextVersion() };
+        environments.set(req.name, stored);
+        return create(SaveEnvironmentResponseSchema, {
+          record: { path: `${ROOT}/environments/${req.name}.yaml`, name: req.name, stamp: stamp(stored.version), environment: env },
+        });
+      },
+      deleteEnvironment: (req) => {
+        record.environmentDeletes.push(req.name);
+        const existing = environments.get(req.name);
+        if (!existing) throw hostError(Code.NotFound, "apiclient.not_found");
+        if (req.baseVersion !== `v${existing.version}`) throw hostError(Code.Aborted, "apiclient.conflict");
+        environments.delete(req.name);
+        if (active === req.name) active = "";
+        return create(DeleteEnvironmentResponseSchema, {});
+      },
+      setActiveEnvironment: (req) => {
+        record.actives.push(req.environmentName);
+        active = req.environmentName;
+        return create(SetActiveEnvironmentResponseSchema, {});
+      },
+      getActiveEnvironment: () => create(GetActiveEnvironmentResponseSchema, { environmentName: active }),
+    });
+  });
+
+  return {
+    transport,
+    record,
+    control: {
+      failNextList: () => {
+        failList = true;
+      },
+      touch: (path) => {
+        const stored = requireFile(path);
+        stored.version = nextVersion();
+      },
+    },
+    paths: () => [...files.keys()].sort(),
+  };
+}

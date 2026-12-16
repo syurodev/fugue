@@ -7,6 +7,7 @@
 // another method adds it here, with its own request limit, in the same change.
 import type { DescMethod } from "@bufbuild/protobuf";
 import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
+import { ApiClientService } from "../gen/fugue/apiclient/v1/apiclient_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { DatabaseService } from "../gen/fugue/database/v1/database_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
@@ -101,6 +102,9 @@ export const WORKITEM_REQUEST_MAX_BYTES = MEMORY_REQUEST_MAX_BYTES;
  * Keep the two equal.
  */
 export const LANG_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
+
+/** internal/hostapi/apiclient_handler.go: apiClientRequestMaxBytes (the 1 MiB file limit plus framing headroom). Keep the two equal. */
+export const API_CLIENT_REQUEST_MAX_BYTES = (1 << 20) + 64 * 1024;
 
 /** internal/hostapi/ssh_handler.go: sshRequestMaxBytes. A configuration is small and a secret is at most 4 KiB. Keep the two equal. */
 export const SSH_REQUEST_MAX_BYTES = 64 * 1024;
@@ -273,6 +277,18 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(SshConfigService.method.test, "stream", SSH_REQUEST_MAX_BYTES),
   rule(SshConfigService.method.trustHostKey, "unary", SSH_REQUEST_MAX_BYTES),
   rule(SshConfigService.method.provideSecret, "unary", SSH_REQUEST_MAX_BYTES),
+  // API client collections and environments (FUG-351): the file and environment RPCs of ApiClientService, app-only on the host.
+  // Send and the history RPCs are not listed until the screens that call them exist.
+  rule(ApiClientService.method.listCollections, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.getRequest, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.saveRequest, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.deleteRequest, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.moveRequest, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.listEnvironments, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.saveEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.deleteEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.setActiveEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.getActiveEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
   // Agent drives the app (FUG-303): the one call is the mute after the user declines a draft. It opens, fills and saves nothing.
   rule(UiActionsService.method.muteUISession, "unary", UIACTIONS_REQUEST_MAX_BYTES),
   // Database connections and their catalog (FUG-291): the connection and catalog RPCs of DatabaseService, app-only on the host.

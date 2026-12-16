@@ -1,4 +1,4 @@
-import { CircleUser, Database, FolderTree, Inbox, KeyRound, ListTodo, MessageSquare, Server, Settings, Users } from "lucide-react";
+import { CircleUser, Database, FolderTree, Globe, Inbox, KeyRound, ListTodo, MessageSquare, Server, Settings, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconButton, Tooltip } from "../../kit";
 import { useShortcutLabel } from "./platformShortcut";
@@ -67,6 +67,11 @@ export function LeftRail({ activeSection, sidebarCollapsed, pendingInboxCount, o
       id: "database",
       label: "Database",
       icon: <Database className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
+    },
+    {
+      id: "api",
+      label: "API client",
+      icon: <Globe className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />,
     },
   ];
 

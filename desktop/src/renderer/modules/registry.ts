@@ -1,5 +1,6 @@
 import type { SlotKind, SlotModule } from "../slot";
 import { accountsModule } from "./accounts";
+import { apiModule } from "./api";
 import { createDatabaseModule, sqlFileAddon } from "./database";
 import { emptyModule } from "./empty";
 import { createFileModule } from "./file";
@@ -23,6 +24,7 @@ export const SLOT_MODULES: Readonly<Record<SlotKind, SlotModule>> = {
   vault: vaultModule,
   ssh: sshModule,
   database: createDatabaseModule(SshConfigPicker),
+  api: apiModule,
   settings: settingsModule,
   memory: memoryModule,
   subagents: subagentsModule,

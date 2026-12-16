@@ -6,6 +6,7 @@
 import { createClient, type Transport } from "@connectrpc/connect";
 import { QueryClient } from "@tanstack/react-query";
 import { AccountService } from "../../gen/fugue/accounts/v1/accounts_pb";
+import { ApiClientService } from "../../gen/fugue/apiclient/v1/apiclient_pb";
 import { AppStateService } from "../../gen/fugue/appstate/v1/appstate_pb";
 import { DatabaseService } from "../../gen/fugue/database/v1/database_pb";
 import { InteractionService } from "../../gen/fugue/interaction/v1/interaction_pb";
@@ -23,6 +24,8 @@ import { WorkspaceService } from "../../gen/fugue/workspace/v1/workspace_pb";
 import type { HostConnectionManager } from "../rpc/hostConnection";
 import { type AccountsActions, createAccountsActions } from "./accountsActions";
 import { type AgentUiData, createAgentUiData } from "./agentUiData";
+import { type ApiClientActions, createApiClientActions } from "./apiClientActions";
+import { withApiClientInvalidation } from "./apiClientCache";
 import { createAppStateActions } from "./appStateActions";
 import { type ComposerActions, createComposerActions } from "./composerActions";
 import type { VendorSessionVM } from "./composerTypes";
@@ -122,6 +125,8 @@ export interface HostData {
   readonly vault: VaultActions;
   /** SSH configurations (fugue.ssh.v1): every write marks the lists stale. */
   readonly ssh: SshActions;
+  /** The API client's collections and environments (fugue.apiclient.v1, FUG-351): every write marks the reads stale. */
+  readonly apiClient: ApiClientActions;
   /** Database connections and their catalog (fugue.database.v1): every write marks the reads stale. */
   readonly database: DbActions;
   /** The database export (fugue.database.v1, FUG-306): the save dialog's grant, a session to read through, and ExportResult. */
@@ -327,6 +332,7 @@ export function createHostData({
     composer,
     vault,
     ssh: withSshInvalidation(createSshActions(createClient(SshConfigService, transport)), queryClient),
+    apiClient: withApiClientInvalidation(createApiClientActions(createClient(ApiClientService, transport)), queryClient),
     database: withDatabaseInvalidation(createDatabaseActions(createClient(DatabaseService, transport)), queryClient),
     databaseExport: createDbExportActions(createClient(DatabaseService, transport), () =>
       typeof window === "undefined" ? undefined : window.fugue?.databaseExport,
