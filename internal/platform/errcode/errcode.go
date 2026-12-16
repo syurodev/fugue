@@ -173,6 +173,17 @@ const (
 	APIClientDecompressionBomb       Code = "apiclient.decompression_bomb"
 	APIClientSavePathInvalid         Code = "apiclient.save_path_invalid"
 	APIClientSaveGrantInvalid        Code = "apiclient.save_grant_invalid"
+	ArgoCDNotFound                   Code = "argocd.not_found"
+	ArgoCDNameTaken                  Code = "argocd.name_taken"
+	ArgoCDInvalidProfile             Code = "argocd.invalid_profile"
+	ArgoCDModeUnsupported            Code = "argocd.mode_unsupported"
+	ArgoCDAuthRequired               Code = "argocd.auth_required"
+	ArgoCDAuthFailed                 Code = "argocd.auth_failed"
+	ArgoCDTLSFailed                  Code = "argocd.tls_failed"
+	ArgoCDConnectFailed              Code = "argocd.connect_failed"
+	ArgoCDTimeout                    Code = "argocd.timeout"
+	ArgoCDRedirectBlocked            Code = "argocd.redirect_blocked"
+	ArgoCDRequestFailed              Code = "argocd.request_failed"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -191,6 +202,7 @@ func Registry() []Entry {
 	out = append(out, serviceRegistry()...)
 	out = append(out, databaseRegistry()...)
 	out = append(out, apiclientRegistry()...)
+	out = append(out, argocdRegistry()...)
 	return out
 }
 
@@ -314,6 +326,22 @@ func apiclientRegistry() []Entry {
 		{APIClientDecompressionBomb, true, "the compressed response exceeded the decompression ratio or size limit"},
 		{APIClientSavePathInvalid, true, "the response save path is invalid, a directory, a device, or a symlink pointing outside the chosen directory"},
 		{APIClientSaveGrantInvalid, true, "the response save grant token is missing, unknown, expired, already used, or belongs to another connection or workspace"},
+	}
+}
+
+func argocdRegistry() []Entry {
+	return []Entry{
+		{ArgoCDNotFound, true, "the ArgoCD profile does not exist in the caller's scope"},
+		{ArgoCDNameTaken, true, "another ArgoCD profile in the same scope already uses this name"},
+		{ArgoCDInvalidProfile, true, "an ArgoCD profile value is invalid, or the combination is not allowed (for example agent access write on prod or an unknown label)"},
+		{ArgoCDModeUnsupported, true, "the authentication mode is reserved and not available yet"},
+		{ArgoCDAuthRequired, true, "the profile has no live session; the typed reason says whether a login, a secret or a new login after repeated failures is needed"},
+		{ArgoCDAuthFailed, true, "the ArgoCD server refused the credentials or the token"},
+		{ArgoCDTLSFailed, true, "the TLS handshake or certificate verification of the ArgoCD server failed; check the CA, or enable tls_insecure for local and API token profiles"},
+		{ArgoCDConnectFailed, true, "the ArgoCD server could not be reached"},
+		{ArgoCDTimeout, true, "the ArgoCD server did not answer within 15 seconds"},
+		{ArgoCDRedirectBlocked, true, "a redirect left the profile's base URL or downgraded https to http and was not followed"},
+		{ArgoCDRequestFailed, true, "the ArgoCD server answered with an unexpected status or body"},
 	}
 }
 

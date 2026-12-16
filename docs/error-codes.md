@@ -169,6 +169,17 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `apiclient.decompression_bomb` | The compressed response exceeded the decompression ratio or size limit. |
 | `apiclient.save_path_invalid` | The response save path is invalid, a directory, a device, or a symlink pointing outside the chosen directory. |
 | `apiclient.save_grant_invalid` | The response save grant token is missing, unknown, expired, already used, or belongs to another connection or workspace. |
+| `argocd.not_found` | The ArgoCD profile does not exist in the caller's scope. |
+| `argocd.name_taken` | Another ArgoCD profile in the same scope already uses this name. |
+| `argocd.invalid_profile` | An ArgoCD profile value is invalid, or the combination is not allowed (for example agent access write on prod or an unknown label). |
+| `argocd.mode_unsupported` | The authentication mode is reserved and not available yet. |
+| `argocd.auth_required` | The profile has no live session; the typed reason says whether a login, a secret or a new login after repeated failures is needed. |
+| `argocd.auth_failed` | The ArgoCD server refused the credentials or the token. |
+| `argocd.tls_failed` | The TLS handshake or certificate verification of the ArgoCD server failed; check the CA, or enable tls_insecure for local and API token profiles. |
+| `argocd.connect_failed` | The ArgoCD server could not be reached. |
+| `argocd.timeout` | The ArgoCD server did not answer within 15 seconds. |
+| `argocd.redirect_blocked` | A redirect left the profile's base URL or downgraded https to http and was not followed. |
+| `argocd.request_failed` | The ArgoCD server answered with an unexpected status or body. |
 
 ## Hidden on purpose
 
