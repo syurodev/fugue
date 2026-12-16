@@ -1,6 +1,8 @@
 // The public shape of CodeEditor and CodeCompare (ui-kit §6.30). Nothing here imports CodeMirror, so the callers can
 // hold these types without pulling the editor into their bundle; the editor itself is a lazy chunk.
 
+import type { TemplateVariables } from "../templateRefs";
+
 /** What an editor keeps while it is not on screen: its document, undo history, selection and the saved text. Opaque to callers. */
 export interface CodeEditorSnapshot {
   readonly state: unknown;
@@ -119,6 +121,10 @@ export interface CodeEditorProps {
   readonly diff?: CodeDiffProps | undefined;
   /** How many hunks the diff has now; called when it changes and when the diff turns on or off. */
   readonly onHunksChange?: (count: number) => void;
+  /** Draws `{{name}}` references and describes them on hover (the API request body). Absent: plain text. */
+  readonly variables?: TemplateVariables | undefined;
+  /** Ctrl or Cmd with Enter, which then inserts no line. Absent: the default keymap. */
+  readonly onModEnter?: (() => void) | undefined;
   readonly ref?: React.Ref<CodeEditorHandle>;
   readonly className?: string;
   readonly "aria-label"?: string;
@@ -157,5 +163,9 @@ export interface CodeLineProps {
   readonly languageFile?: string;
   readonly "aria-label": string;
   readonly invalid?: boolean;
+  /** Draws `{{name}}` references and describes them on hover (the API request URL). */
+  readonly variables?: TemplateVariables | undefined;
+  /** Ctrl or Cmd with Enter. Absent: the key does nothing here. */
+  readonly onModEnter?: (() => void) | undefined;
   readonly className?: string;
 }

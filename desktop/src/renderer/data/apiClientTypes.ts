@@ -87,6 +87,10 @@ export type ApiFailureKind =
   | "invalid"
   | "contains_secret"
   | "vault_locked"
+  | "missing_variable"
+  | "secret_not_found"
+  | "secret_binding_unapproved"
+  | "network"
   | "unavailable"
   | "canceled"
   | "timeout"
@@ -114,8 +118,24 @@ const PUBLIC_CODES: Readonly<Record<string, ApiFailureKind>> = {
   "apiclient.limit_exceeded": "invalid",
   "apiclient.contains_secret": "contains_secret",
   "apiclient.vault_locked": "vault_locked",
+  "apiclient.missing_variable": "missing_variable",
+  "apiclient.secret_not_found": "secret_not_found",
+  "apiclient.secret_binding_unapproved": "secret_binding_unapproved",
+  "apiclient.egress_blocked": "network",
+  "apiclient.dns_failed": "network",
+  "apiclient.connect_failed": "network",
+  "apiclient.tls_failed": "network",
+  "apiclient.too_many_redirects": "network",
+  "apiclient.decompression_bomb": "network",
+  "apiclient.timeout": "timeout",
+  "apiclient.canceled": "canceled",
   "host.unavailable": "unavailable",
 };
+
+/** The failure a public host code names, for a code that arrives in an exchange `error` event instead of a refused call. */
+export function failureOfCode(code: string): ApiFailure {
+  return new ApiFailure(PUBLIC_CODES[code] ?? "failed", code);
+}
 
 export function classifyApiError(error: unknown): ApiFailure {
   if (error instanceof ApiFailure) return error;
@@ -155,6 +175,14 @@ export function apiFailureText(failure: ApiFailure): string {
       return "A value looks like a secret. Make the variable secret and pick the secret it uses.";
     case "vault_locked":
       return "The vault is locked. Unlock it to use secret variables.";
+    case "missing_variable":
+      return "A variable this request uses is not defined in the active environment.";
+    case "secret_not_found":
+      return "A secret this request uses does not exist.";
+    case "secret_binding_unapproved":
+      return "A secret in this request needs your approval before it is sent.";
+    case "network":
+      return networkText(failure.code);
     case "unavailable":
       return "The host is unreachable.";
     case "canceled":
@@ -165,5 +193,24 @@ export function apiFailureText(failure: ApiFailure): string {
       return "Another change is still running.";
     case "failed":
       return "The host could not complete this.";
+  }
+}
+
+function networkText(code: string | undefined): string {
+  switch (code) {
+    case "apiclient.egress_blocked":
+      return "The host refused to connect to this address.";
+    case "apiclient.dns_failed":
+      return "The name of the server could not be resolved.";
+    case "apiclient.connect_failed":
+      return "The connection to the server failed.";
+    case "apiclient.tls_failed":
+      return "The TLS handshake with the server failed.";
+    case "apiclient.too_many_redirects":
+      return "The server redirected too many times.";
+    case "apiclient.decompression_bomb":
+      return "The response expanded past the size limit and was stopped.";
+    default:
+      return "The request could not be sent.";
   }
 }

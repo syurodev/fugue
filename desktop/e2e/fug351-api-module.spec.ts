@@ -119,7 +119,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("the tree lists folders and requests with a method chip, and Enter opens a request in the slot with a workbench and no Send", async ({ page }) => {
+test("the tree lists folders and requests with a method chip, and Enter opens a request in the slot with the request editor", async ({ page }) => {
   await open(page, "tree", "light");
   await expect(row(page, "Health check")).toBeVisible();
   await expect(row(page, "Health check")).toContainText("GET");
@@ -134,7 +134,7 @@ test("the tree lists folders and requests with a method chip, and Enter opens a 
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("api-workbench")).toContainText("Get user");
   await expect(row(page, "Get user")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("button", { name: /send/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
 });
 
 for (const theme of ["light", "dark"] as const) {

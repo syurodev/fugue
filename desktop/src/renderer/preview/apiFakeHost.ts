@@ -30,6 +30,7 @@ import { HostService } from "../../gen/fugue/host/v1/host_pb";
 import { HostStatusResponseSchema } from "../../gen/fugue/host/v1/status_pb";
 import { ListSecretsResponseSchema, SecretScopeKind, SecretService } from "../../gen/fugue/secrets/v1/secrets_pb";
 import { GetWorkspaceResponseSchema, ListWorkspacesResponseSchema, WorkspaceService, WorkspaceSummarySchema } from "../../gen/fugue/workspace/v1/workspace_pb";
+import { type ApiFakeSendControl, type ApiFakeSendRecord, createFakeSender } from "./apiFakeSend";
 
 const ROOT = ".fugue/api";
 
@@ -41,6 +42,10 @@ export interface FakeRequestSeed {
   readonly name: string;
   readonly method: string;
   readonly url?: string;
+  readonly headers?: readonly { readonly key: string; readonly value: string; readonly enabled?: boolean }[];
+  readonly body?: { readonly kind: string; readonly text: string };
+  readonly auth?: { readonly type: string; readonly token?: string };
+  readonly variables?: readonly { readonly name: string; readonly value: string }[];
 }
 
 export interface ApiFakeSeed {
@@ -56,6 +61,8 @@ export interface ApiFakeSeed {
   readonly brokenEnvironments?: readonly string[];
   /** Groups of request files that carry one id. */
   readonly duplicateIds?: readonly { readonly id: string; readonly paths: readonly string[] }[];
+  /** Secret bindings the user already approved, as `[environment, variable]`; the secret is the one the environment names. */
+  readonly approvedBindings?: readonly (readonly [string, string])[];
 }
 
 export interface ApiFakeRecord {
@@ -80,6 +87,7 @@ export interface ApiFakeRecord {
   maxParallelReads: number;
   /** How many times each read was answered: ListCollections, ListEnvironments. */
   readonly lists: { collections: number; environments: number };
+  readonly send: ApiFakeSendRecord;
 }
 
 export interface ApiFakeControl {
@@ -91,6 +99,7 @@ export interface ApiFakeControl {
   failNextEnvironments(): void;
   /** Changes a request's file on disk behind the screen's back: its stamp moves on. */
   touch(path: string): void;
+  readonly send: ApiFakeSendControl;
 }
 
 export interface ApiFakeHost {
@@ -99,6 +108,8 @@ export interface ApiFakeHost {
   readonly control: ApiFakeControl;
   /** The paths of the request files now, sorted. */
   paths(): string[];
+  /** The request a path holds now, for a test that asks what a save wrote. */
+  request(path: string): ApiRequest | undefined;
 }
 
 function hostError(code: Code, publicCode: string): ConnectError {
@@ -125,6 +136,20 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
     throw hostError(Code.Unavailable, "host.unavailable");
   };
   let parallelReads = 0;
+  const secretNames = new Set(seed.secrets.map((x) => x.name));
+  const sender = createFakeSender({
+    stored: (path) => files.get(path)?.request,
+    environment: (name) => {
+      const found = environments.get(name)?.environment;
+      return found ? { environment: create(ApiEnvironmentSchema, found) } : undefined;
+    },
+    active: () => active,
+    secretNames,
+    approved: (seed.approvedBindings ?? []).flatMap(([env, variable]) => {
+      const v = seed.environments.find((e) => e.file === env)?.variables?.find((x) => x.name === variable && x.secret);
+      return v ? [`${env}\u0000${variable}\u0000${v.secretRef}\u0000${v.secretScope}`] : [];
+    }),
+  });
   const record: ApiFakeRecord = {
     saves: [],
     moves: [],
@@ -135,6 +160,7 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
     reads: [],
     maxParallelReads: 0,
     lists: { collections: 0, environments: 0 },
+    send: sender.record,
   };
 
   const asRequest = (r: FakeRequestSeed, id: string): ApiRequest =>
@@ -144,10 +170,20 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
       name: r.name,
       description: "",
       protocol: "http",
-      target: { case: "http", value: { method: r.method, url: r.url ?? "", query: [], headers: [] } },
+      auth: r.auth ? { type: r.auth.type, token: r.auth.token ?? "" } : undefined,
+      target: {
+        case: "http",
+        value: {
+          method: r.method,
+          url: r.url ?? "",
+          query: [],
+          headers: [...(r.headers ?? [])],
+          body: r.body ? { kind: r.body.kind, text: r.body.text } : undefined,
+        },
+      },
       extract: [],
       assert: [],
-      variables: [],
+      variables: [...(r.variables ?? [])],
     }) as unknown as ApiRequest;
   for (const [i, r] of seed.requests.entries())
     files.set(r.path, { request: asRequest(r, `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`), version: nextVersion() });
@@ -328,6 +364,10 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
         return create(SetActiveEnvironmentResponseSchema, {});
       },
       getActiveEnvironment: () => create(GetActiveEnvironmentResponseSchema, { environmentName: active }),
+      send: (req, ctx) => sender.send(req, ctx),
+      cancel: (req) => sender.cancel(req),
+      listSecretBindings: (req) => sender.listBindings(req.environmentName),
+      approveSecretBinding: (req) => sender.approve(req),
     });
   });
 
@@ -348,7 +388,9 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
         const stored = requireFile(path);
         stored.version = nextVersion();
       },
+      send: sender.control,
     },
     paths: () => [...files.keys()].sort(),
+    request: (path) => files.get(path)?.request,
   };
 }

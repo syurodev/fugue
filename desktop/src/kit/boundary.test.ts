@@ -96,6 +96,10 @@ describe("UI kit boundary and CSP invariants", () => {
       expect(offenders((text) => /#[0-9a-fA-F]{3,8}\b/.test(text) || /\b(?:rgba?|hsla?)\(/.test(text))).toEqual([]);
     });
 
+    it("makes no network request itself: only the host sends to a user's URL (FUG-352)", () => {
+      expect(offenders((text) => /(?<![\w.])fetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b/.test(text))).toEqual([]);
+    });
+
     it("never injects HTML", () => {
       expect(offenders((text) => text.includes("dangerouslySetInnerHTML") || /\.innerHTML\b/.test(text))).toEqual([]);
     });

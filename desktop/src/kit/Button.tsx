@@ -1,5 +1,5 @@
 import { Button as BaseButton } from "@base-ui/react/button";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from "react";
 import { cn } from "./cn";
 import { Spinner } from "./Spinner";
 import type { ControlSize } from "./tokens";
@@ -16,6 +16,7 @@ export interface ButtonProps extends Omit<ComponentPropsWithoutRef<typeof BaseBu
   block?: boolean;
   wrap?: boolean;
   className?: string;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
@@ -48,11 +49,13 @@ export function Button({
   block = false,
   wrap = false,
   className,
+  ref,
   ...props
 }: ButtonProps) {
   const isDisabled = disabled || busy;
   return (
     <BaseButton
+      ref={ref}
       disabled={isDisabled}
       focusableWhenDisabled={busy}
       aria-busy={busy || undefined}

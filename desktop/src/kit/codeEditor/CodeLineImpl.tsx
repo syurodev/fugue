@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { cn } from "../cn";
 import { loadLanguage } from "./languages";
 import { LINE_SPECIAL_CHARS } from "./specialChars";
+import { modEnterKeymap, refreshTemplate, templateExtensions } from "./templateVariables";
 import { highlightStyle } from "./theme";
 import type { CodeLineProps, CodeLineSuggestion } from "./types";
 
@@ -76,6 +77,8 @@ export default function CodeLineImpl(props: CodeLineProps) {
           placeholder(props.placeholder ?? ""),
           EditorView.contentAttributes.of({ "aria-label": props["aria-label"], "aria-multiline": "false", spellcheck: "false" }),
           languageSlot.of([]),
+          templateExtensions(() => live.current.variables),
+          modEnterKeymap(() => live.current.onModEnter?.()),
           suggestionSlot.of(autocompletion({ override: [completionSource(props.suggestions)], icons: false })),
           // One line: a break typed or pasted becomes a space.
           EditorState.transactionFilter.of((tr) => (tr.newDoc.lines > 1 ? [] : tr)),
@@ -114,6 +117,10 @@ export default function CodeLineImpl(props: CodeLineProps) {
       view.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (props.variables) view.current?.dispatch({ effects: refreshTemplate.of(null) });
+  }, [props.variables]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: suggestionSlot.reconfigure(autocompletion({ override: [completionSource(props.suggestions)], icons: false })) });
