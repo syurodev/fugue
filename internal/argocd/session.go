@@ -13,17 +13,22 @@ import (
 )
 
 const (
-	// maxLoginFailures is how many failed re-logins in a row stop the automatic
+	// maxLoginFailures is how many failed logins in a row stop the automatic
 	// ones (ARGO-17).
 	maxLoginFailures = 3
-	// backoffBase doubles with each failed re-login.
+	// backoffBase doubles with each failed login, up to maxBackoff.
 	backoffBase = 2 * time.Second
+	maxBackoff  = 30 * time.Second
 )
 
 // session is the live state of one profile. Its fields are guarded by the
-// service's memMu; loginMu serializes the logins of one profile.
+// service's memMu; loginMu serializes the logins of one profile. gen changes
+// whenever the session is ended (sign out, delete, lock), so the result of a
+// login that started before is ignored.
 type session struct {
+	id       string
 	loginMu  sync.Mutex
+	gen      uint64
 	state    State
 	reason   Reason
 	token    redact.Secret
@@ -46,10 +51,16 @@ func (s *Service) sessionFor(id string) *session {
 	defer s.memMu.Unlock()
 	sess, ok := s.sessions[id]
 	if !ok {
-		sess = &session{state: StateDisconnected}
+		sess = &session{id: id, state: StateDisconnected}
 		s.sessions[id] = sess
 	}
 	return sess
+}
+
+func (s *Service) genOf(sess *session) uint64 {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	return sess.gen
 }
 
 // track returns a context that a vault lock, a sign out or a delete of the
@@ -83,6 +94,14 @@ func (s *Service) cancelCalls(profileID string) {
 	}
 }
 
+// resetSession ends a session; memMu is held. It bumps gen first, so a login
+// that finishes after this ignores its result.
+func (s *Service) resetSession(sess *session) {
+	sess.gen++
+	sess.token, sess.exp, sess.stale = redact.Secret{}, time.Time{}, false
+	sess.state, sess.reason, sess.errCode, sess.failures, sess.notBefore = StateDisconnected, ReasonNone, "", 0, time.Time{}
+}
+
 // wipe drops every token and every secret held in RAM and cancels the calls in
 // flight. A vault lock runs it; it only cancels and never blocks.
 func (s *Service) wipe() {
@@ -95,26 +114,33 @@ func (s *Service) wipe() {
 		clear(b)
 		delete(s.provided, id)
 	}
-	for id, sess := range s.sessions {
-		sess.token, sess.exp, sess.stale = redact.Secret{}, time.Time{}, false
-		sess.state, sess.reason, sess.errCode, sess.failures = StateDisconnected, ReasonNone, "", 0
-		s.red.Forget(id)
+	for _, sess := range s.sessions {
+		s.resetSession(sess)
 	}
+	s.red.Reset()
 	s.memMu.Unlock()
 	s.cancelCalls("")
 }
 
 // dropSession ends the session of one profile: token gone, redactor values
-// removed, calls canceled.
+// removed, calls canceled. Secrets kept for the next login stay.
 func (s *Service) dropSession(id string) {
 	s.memMu.Lock()
 	if sess, ok := s.sessions[id]; ok {
-		sess.token, sess.exp, sess.stale = redact.Secret{}, time.Time{}, false
-		sess.state, sess.reason, sess.errCode, sess.failures = StateDisconnected, ReasonNone, "", 0
+		s.resetSession(sess)
 	}
-	s.red.Forget(id)
+	s.red.ForgetKind(id, kindToken)
+	s.red.ForgetKind(id, kindLogin)
 	s.memMu.Unlock()
 	s.cancelCalls(id)
+}
+
+// removeSession ends the session of a deleted profile and forgets its entry.
+func (s *Service) removeSession(id string) {
+	s.dropSession(id)
+	s.memMu.Lock()
+	delete(s.sessions, id)
+	s.memMu.Unlock()
 }
 
 func (s *Service) dropMemory(id string) {
@@ -122,6 +148,7 @@ func (s *Service) dropMemory(id string) {
 	defer s.memMu.Unlock()
 	clear(s.memory[id])
 	delete(s.memory, id)
+	s.red.ForgetKind(id, kindMemory)
 }
 
 func (s *Service) dropProvided(id string) {
@@ -129,6 +156,7 @@ func (s *Service) dropProvided(id string) {
 	defer s.memMu.Unlock()
 	clear(s.provided[id])
 	delete(s.provided, id)
+	s.red.ForgetKind(id, kindProvided)
 }
 
 // setMemory keeps a copy of value for id. If the vault changed state since snap
@@ -137,6 +165,7 @@ func (s *Service) setMemory(id string, value []byte, snap vault.Snapshot) {
 	s.memMu.Lock()
 	clear(s.memory[id])
 	s.memory[id] = append([]byte(nil), value...)
+	s.red.Learn(id, kindMemory, redact.NewSecret(string(value)))
 	s.memMu.Unlock()
 	if s.vault.Snapshot() != snap {
 		s.dropMemory(id)
@@ -172,6 +201,7 @@ func (s *Service) secretFor(ctx context.Context, p *Profile, b *body, takeProvid
 		secret := redact.NewSecret(string(v))
 		clear(v)
 		delete(s.provided, p.ID)
+		s.red.ForgetKind(p.ID, kindProvided)
 		return secret, ok, nil
 	}
 	return redact.Secret{}, false, nil
@@ -181,22 +211,36 @@ func (s *Service) client(p *Profile) *client {
 	return newClient(p.BaseURL, p.TLSInsecure, s.roots, s.red, s.log, s.clk)
 }
 
-// setState records a state under memMu.
-func (s *Service) setState(sess *session, st State, reason Reason, code errcode.Code) {
+// setState records a state under memMu, unless the session was ended since gen.
+func (s *Service) setState(sess *session, gen uint64, st State, reason Reason, code errcode.Code) {
 	s.memMu.Lock()
 	defer s.memMu.Unlock()
+	if sess.gen != gen {
+		return
+	}
 	sess.state, sess.reason, sess.errCode = st, reason, code
 }
 
-// connected stores a fresh token, unless the vault changed since snap.
-func (s *Service) connected(id string, sess *session, token redact.Secret, snap vault.Snapshot) error {
+// errSessionEnded is what a login reports when a sign out, a delete or a vault
+// lock ended its session while it ran.
+func errSessionEnded() error {
+	return errcode.New(errcode.Canceled, "the session was ended while logging in")
+}
+
+// connected stores a fresh token, unless the session was ended since gen or the
+// vault changed since snap.
+func (s *Service) connected(sess *session, token redact.Secret, snap vault.Snapshot, gen uint64) error {
 	s.memMu.Lock()
+	if sess.gen != gen {
+		s.memMu.Unlock()
+		return errSessionEnded()
+	}
 	sess.token, sess.exp, sess.stale = token, jwtExpiry(token), false
 	sess.state, sess.reason, sess.errCode, sess.failures, sess.notBefore = StateConnected, ReasonNone, "", 0, time.Time{}
-	s.red.Learn(id, token)
+	s.red.Learn(sess.id, kindToken, token)
 	s.memMu.Unlock()
 	if s.vault.Snapshot() != snap {
-		s.dropSession(id)
+		s.dropSession(sess.id)
 		return errcode.New(errcode.FailedPrecondition, "vault is locked")
 	}
 	return nil
@@ -216,8 +260,22 @@ func authRequired(reason Reason) error {
 	return errcode.New(errcode.ArgoCDAuthRequired, "the profile is not connected")
 }
 
-// Connect logs a local or api_token profile in. An explicit Connect also clears
-// the failure count that stopped the automatic re-logins (ARGO-17).
+// beginAttempt starts an explicit login: it refuses one that comes before the
+// delay left by the last failures, and returns the generation to check later.
+func (s *Service) beginAttempt(sess *session) (uint64, error) {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	if s.clk.Now().Before(sess.notBefore) {
+		return 0, errcode.New(errcode.ArgoCDAuthFailed, "the last login failed; wait a moment before connecting again")
+	}
+	sess.state, sess.reason, sess.errCode = StateAuthenticating, ReasonNone, ""
+	return sess.gen, nil
+}
+
+// Connect logs a local or api_token profile in. Failed logins count like failed
+// automatic ones and leave a short delay before the next explicit attempt, so a
+// wrong password cannot be tried in a tight loop; waiting out the delay always
+// allows another try (ARGO-17).
 func (s *Service) Connect(ctx context.Context, id, workspaceID string) (AuthStatus, error) {
 	snap, err := s.requireUnlocked()
 	if err != nil {
@@ -232,26 +290,25 @@ func (s *Service) Connect(ctx context.Context, id, workspaceID string) (AuthStat
 	defer sess.loginMu.Unlock()
 	ctx, done := s.track(ctx, id)
 	defer done()
-	s.memMu.Lock()
-	sess.failures, sess.notBefore = 0, time.Time{}
-	s.memMu.Unlock()
-	s.setState(sess, StateAuthenticating, ReasonNone, "")
+	gen, err := s.beginAttempt(sess)
+	if err != nil {
+		return s.status(sess), err
+	}
 	secret, ok, err := s.secretFor(ctx, &p, &b, true)
 	if err != nil {
-		s.setState(sess, StateError, ReasonNone, errcode.CodeOf(err))
+		s.setState(sess, gen, StateError, ReasonNone, errcode.CodeOf(err))
 		return s.status(sess), err
 	}
 	if !ok {
-		s.setState(sess, StateAuthRequired, ReasonSecretNeeded, "")
+		s.setState(sess, gen, StateAuthRequired, ReasonSecretNeeded, "")
 		return s.status(sess), authRequired(ReasonSecretNeeded)
 	}
 	token, err := s.authenticate(ctx, &p, secret)
 	if err != nil {
-		s.resetKnown(id, sess)
-		s.failLogin(sess, err)
+		s.failLogin(sess, gen, err)
 		return s.status(sess), err
 	}
-	if err := s.connected(id, sess, token, snap); err != nil {
+	if err := s.connected(sess, token, snap, gen); err != nil {
 		return s.status(sess), err
 	}
 	return s.status(sess), nil
@@ -261,12 +318,13 @@ func (s *Service) Connect(ctx context.Context, id, workspaceID string) (AuthStat
 func (s *Service) authenticate(ctx context.Context, p *Profile, secret redact.Secret) (redact.Secret, error) {
 	// The secret is known to the redactor while it is in use, so an error or a
 	// debug line that echoes it is masked.
-	s.red.Learn(p.ID, secret)
+	s.red.Learn(p.ID, kindLogin, secret)
+	defer s.red.ForgetKind(p.ID, kindLogin)
 	c := s.client(p)
 	if p.AuthMode == AuthLocal {
 		return c.login(ctx, p.Username, secret)
 	}
-	status, data, err := c.do(ctx, http.MethodGet, string(EndpointUserinfo), nil, secret)
+	status, data, err := c.do(ctx, http.MethodGet, EndpointUserinfo.path(), nil, secret)
 	if err != nil {
 		return redact.Secret{}, err
 	}
@@ -279,14 +337,25 @@ func (s *Service) authenticate(ctx context.Context, p *Profile, secret redact.Se
 	return secret, nil
 }
 
-// failLogin records the outcome of a failed Connect: a refusal asks for a new
-// login, anything else is an error state.
-func (s *Service) failLogin(sess *session, err error) {
-	if errcode.CodeOf(err) == errcode.ArgoCDAuthFailed {
-		s.setState(sess, StateAuthRequired, ReasonLoginNeeded, errcode.ArgoCDAuthFailed)
+// failLogin records the outcome of a failed explicit login: a refusal counts,
+// asks for a new login and delays the next attempt; anything else is an error
+// state. A login of a session that was ended meanwhile changes nothing.
+func (s *Service) failLogin(sess *session, gen uint64, err error) {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	if sess.gen != gen {
 		return
 	}
-	s.setState(sess, StateError, ReasonNone, errcode.CodeOf(err))
+	if errcode.CodeOf(err) != errcode.ArgoCDAuthFailed {
+		sess.state, sess.reason, sess.errCode = StateError, ReasonNone, errcode.CodeOf(err)
+		return
+	}
+	sess.failures++
+	sess.notBefore = s.clk.Now().Add(backoff(sess.failures))
+	sess.state, sess.reason, sess.errCode = StateAuthRequired, ReasonLoginNeeded, errcode.ArgoCDAuthFailed
+	if sess.failures >= maxLoginFailures {
+		sess.reason = ReasonTooManyFailures
+	}
 }
 
 func (s *Service) status(sess *session) AuthStatus {
@@ -319,163 +388,10 @@ func (s *Service) SignOut(ctx context.Context, id, workspaceID string) error {
 	return nil
 }
 
-// backoff is how long a re-login waits after its nth failure in a row.
-func backoff(failures int) time.Duration { return backoffBase << (failures - 1) }
-
-// Request calls one ArgoCD endpoint with the profile's token and returns the
-// body. A 401 logs a local profile in again once and retries once; an api_token
-// profile goes to auth_required (ARGO-17).
-func (s *Service) Request(ctx context.Context, id, workspaceID string, ep Endpoint) ([]byte, error) {
-	p, b, err := s.load(ctx, id, workspaceID)
-	if err != nil {
-		return nil, err
+// backoff is how long a login waits after its nth failure in a row.
+func backoff(failures int) time.Duration {
+	if failures > 4 {
+		return maxBackoff
 	}
-	sess := s.sessionFor(id)
-	token, ok := s.liveToken(sess)
-	if !ok {
-		if err = s.retryGate(sess); err != nil {
-			return nil, err
-		}
-		if err = s.relogin(ctx, &p, &b, sess, redact.Secret{}); err != nil {
-			return nil, err
-		}
-		token, _ = s.liveToken(sess)
-	}
-	status, data, err := s.call(ctx, &p, ep, token)
-	if err != nil {
-		return nil, err
-	}
-	if status == http.StatusUnauthorized {
-		status, data, err = s.retryAfterRejection(ctx, &p, &b, sess, ep, token)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if status != http.StatusOK {
-		return nil, errcode.New(errcode.ArgoCDRequestFailed, "the server did not answer 200")
-	}
-	return data, nil
-}
-
-// retryAfterRejection logs in again once after a 401 and repeats the call once.
-func (s *Service) retryAfterRejection(ctx context.Context, p *Profile, b *body, sess *session, ep Endpoint, rejected redact.Secret) (int, []byte, error) {
-	if err := s.relogin(ctx, p, b, sess, rejected); err != nil {
-		return 0, nil, err
-	}
-	fresh, _ := s.liveToken(sess)
-	status, data, err := s.call(ctx, p, ep, fresh)
-	if err != nil {
-		return 0, nil, err
-	}
-	if status == http.StatusUnauthorized {
-		s.rejected(sess)
-		return 0, nil, errcode.New(errcode.ArgoCDAuthFailed, "the server rejected the new token")
-	}
-	return status, data, nil
-}
-
-func (s *Service) call(ctx context.Context, p *Profile, ep Endpoint, token redact.Secret) (int, []byte, error) {
-	ctx, done := s.track(ctx, p.ID)
-	defer done()
-	return s.client(p).do(ctx, http.MethodGet, string(ep), nil, token)
-}
-
-func (s *Service) liveToken(sess *session) (redact.Secret, bool) {
-	s.memMu.Lock()
-	defer s.memMu.Unlock()
-	return sess.token, sess.state == StateConnected && !sess.token.IsZero() && !sess.stale
-}
-
-// retryGate lets a stale session through to a re-login and turns every other
-// state into the typed error the user acts on.
-func (s *Service) retryGate(sess *session) error {
-	s.memMu.Lock()
-	defer s.memMu.Unlock()
-	if sess.stale && sess.failures < maxLoginFailures {
-		return nil
-	}
-	return authRequired(sess.reason)
-}
-
-// rejected marks the token as refused and counts the failure. Three in a row stop
-// the automatic logins until an explicit Connect.
-func (s *Service) rejected(sess *session) {
-	s.memMu.Lock()
-	defer s.memMu.Unlock()
-	sess.failures++
-	sess.stale, sess.token = true, redact.Secret{}
-	sess.notBefore = s.clk.Now().Add(backoff(sess.failures))
-	if sess.failures >= maxLoginFailures {
-		sess.state, sess.reason, sess.errCode = StateAuthRequired, ReasonTooManyFailures, errcode.ArgoCDAuthFailed
-		return
-	}
-	sess.state, sess.reason, sess.errCode = StateError, ReasonNone, errcode.ArgoCDAuthFailed
-}
-
-// relogin runs the one automatic login after a 401. rejected is the token that
-// was refused; if another request already replaced it there is nothing to do.
-func (s *Service) relogin(ctx context.Context, p *Profile, b *body, sess *session, rejected redact.Secret) error {
-	sess.loginMu.Lock()
-	defer sess.loginMu.Unlock()
-	if cur, ok := s.liveToken(sess); ok && cur != rejected {
-		return nil
-	}
-	if p.AuthMode != AuthLocal {
-		s.dropToken(p.ID, sess)
-		s.setState(sess, StateAuthRequired, ReasonSessionExpired, errcode.ArgoCDAuthFailed)
-		return authRequired(ReasonSessionExpired)
-	}
-	s.memMu.Lock()
-	failures, wait := sess.failures, sess.notBefore.Sub(s.clk.Now())
-	s.memMu.Unlock()
-	if failures >= maxLoginFailures {
-		return authRequired(ReasonTooManyFailures)
-	}
-	if wait > 0 {
-		return errcode.New(errcode.ArgoCDAuthFailed, "the last login failed; retry after the backoff")
-	}
-	snap := s.vault.Snapshot()
-	secret, ok, err := s.secretFor(ctx, p, b, false)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		// NEVER, or nothing stored: the host never asks by itself (ARGO-17).
-		s.dropToken(p.ID, sess)
-		s.setState(sess, StateAuthRequired, ReasonSecretNeeded, "")
-		return authRequired(ReasonSecretNeeded)
-	}
-	s.setState(sess, StateRefreshing, ReasonNone, "")
-	ctx, done := s.track(ctx, p.ID)
-	defer done()
-	token, err := s.authenticate(ctx, p, secret)
-	if err != nil {
-		s.resetKnown(p.ID, sess)
-		if errcode.CodeOf(err) == errcode.ArgoCDAuthFailed {
-			s.rejected(sess)
-		} else {
-			s.setState(sess, StateError, ReasonNone, errcode.CodeOf(err))
-		}
-		return err
-	}
-	return s.connected(p.ID, sess, token, snap)
-}
-
-func (s *Service) dropToken(id string, sess *session) {
-	s.memMu.Lock()
-	defer s.memMu.Unlock()
-	sess.token, sess.exp = redact.Secret{}, time.Time{}
-	s.red.Forget(id)
-}
-
-// resetKnown leaves the redactor knowing only the live token, or nothing: a
-// password used for a login that failed must not stay in memory.
-func (s *Service) resetKnown(id string, sess *session) {
-	s.memMu.Lock()
-	defer s.memMu.Unlock()
-	if sess.token.IsZero() {
-		s.red.Forget(id)
-		return
-	}
-	s.red.Learn(id, sess.token)
+	return min(backoffBase<<(failures-1), maxBackoff)
 }

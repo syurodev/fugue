@@ -29,12 +29,13 @@ import (
 )
 
 const (
-	testPassword = "hunter2-correct-horse-9"
-	testUser     = "admin"
-	probeVersion = "v3.0.11+abc"
-	labelProd    = "prod"
-	labelStg     = "stg"
-	groupOps     = "ops"
+	testPassword   = "hunter2-correct-horse-9"
+	testUser       = "admin"
+	probeVersion   = "v3.0.11+abc"
+	labelProd      = "prod"
+	labelStg       = "stg"
+	groupOps       = "ops"
+	testArgoOrigin = "https://argo.example.com"
 )
 
 // fakeSecrets is an in-memory SecretPort.
@@ -103,6 +104,13 @@ type fakeArgo struct {
 	loginStatus int
 	// redirectTo makes the applications endpoint redirect there.
 	redirectTo string
+	// appsStatus makes the applications endpoint answer that status.
+	appsStatus int
+
+	// loginGate, when set, holds every login until it is closed or the client
+	// gives up; loginSeen gets one value when a login arrives.
+	loginGate chan struct{}
+	loginSeen chan struct{}
 
 	logins, apps, settingsCalls, versionCalls atomic.Int32
 	lastAuth                                  atomic.Value
@@ -117,6 +125,9 @@ func newFakeArgo(t *testing.T) *fakeArgo {
 }
 
 func (f *fakeArgo) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/v1/session" && f.holdLogin(r) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -135,6 +146,24 @@ func (f *fakeArgo) serve(w http.ResponseWriter, r *http.Request) {
 		f.applications(w, r)
 	default:
 		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// holdLogin blocks a login while the gate is set; it reports true when the
+// client left first.
+func (f *fakeArgo) holdLogin(r *http.Request) bool {
+	f.mu.Lock()
+	gate, seen := f.loginGate, f.loginSeen
+	f.mu.Unlock()
+	if gate == nil {
+		return false
+	}
+	seen <- struct{}{}
+	select {
+	case <-gate:
+		return false
+	case <-r.Context().Done():
+		return true
 	}
 }
 
@@ -171,6 +200,8 @@ func (f *fakeArgo) applications(w http.ResponseWriter, r *http.Request) {
 	case f.redirectTo != "":
 		w.Header().Set("Location", f.redirectTo)
 		w.WriteHeader(http.StatusFound)
+	case f.appsStatus != 0:
+		w.WriteHeader(f.appsStatus)
 	case !f.authorized(r):
 		w.WriteHeader(http.StatusUnauthorized)
 	default:

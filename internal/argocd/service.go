@@ -108,6 +108,13 @@ func (s *Service) Close() {
 // service currently holds; the host runs every string from ArgoCD through it.
 func (s *Service) Redactor() *Redactor { return s.red }
 
+func (s *Service) hasMemory(id string) bool {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	_, ok := s.memory[id]
+	return ok
+}
+
 func (s *Service) hasSecret(p *Profile, b *body) bool {
 	switch p.SaveMode {
 	case SaveForever:
@@ -221,6 +228,7 @@ func (s *Service) ProvideSecret(ctx context.Context, id, workspaceID string, sec
 	s.memMu.Lock()
 	clear(s.provided[id])
 	s.provided[id] = append([]byte(nil), value...)
+	s.red.Learn(id, kindProvided, secret)
 	s.memMu.Unlock()
 	// A lock and unlock since the call began changes the snapshot too, and that
 	// must drop the secret: the lock guard ran before it was stored.

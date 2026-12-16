@@ -51,7 +51,7 @@ func TestArgoE01ProbeRefusesBadAnswersAndAddresses(t *testing.T) {
 	}))
 	t.Cleanup(bad.Close)
 	_, err = f.svc.ProbeServer(t.Context(), bad.URL, false)
-	wantCode(t, err, errcode.ArgoCDRequestFailed)
+	wantCode(t, err, errcode.ArgoCDServerError)
 	if strings.Contains(err.Error(), "secret-detail") {
 		t.Fatalf("the server's text reached the error: %v", err)
 	}

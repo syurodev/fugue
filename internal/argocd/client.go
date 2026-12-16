@@ -35,15 +35,26 @@ const (
 )
 
 // Endpoint names the ArgoCD paths the client may call with a token. The set is
-// closed, so no caller can aim an authenticated request at another path.
-type Endpoint string
+// closed and opaque, so no caller can aim an authenticated request at another
+// path or host.
+type Endpoint int
 
 const (
 	// EndpointUserinfo is GET /api/v1/session/userinfo.
-	EndpointUserinfo Endpoint = "/api/v1/session/userinfo"
+	EndpointUserinfo Endpoint = iota + 1
 	// EndpointApplications is GET /api/v1/applications.
-	EndpointApplications Endpoint = "/api/v1/applications"
+	EndpointApplications
 )
+
+func (e Endpoint) path() string {
+	switch e {
+	case EndpointUserinfo:
+		return "/api/v1/session/userinfo"
+	case EndpointApplications:
+		return "/api/v1/applications"
+	}
+	return ""
+}
 
 // client talks to one ArgoCD server. It follows redirects only inside the
 // origin of base, never downgrades https to http and never logs a header value.
@@ -70,7 +81,22 @@ func newClient(base string, insecure bool, roots *x509.CertPool, red *Redactor, 
 	return c
 }
 
-func originOf(u *url.URL) string { return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) }
+func originOf(u *url.URL) string {
+	return canonicalOrigin(strings.ToLower(u.Scheme), strings.ToLower(u.Hostname()), u.Port())
+}
+
+// requireOwnPath refuses a path that is not an absolute path on the base origin:
+// a missing slash or a userinfo trick would send the token to another host.
+func (c *client) requireOwnPath(path string) error {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return errcode.New(errcode.ArgoCDInvalidProfile, "the request path is not an absolute path")
+	}
+	u, err := url.Parse(c.base + path)
+	if err != nil || u.User != nil || originOf(u) != c.base {
+		return errcode.New(errcode.ArgoCDInvalidProfile, "the request path leaves the base URL")
+	}
+	return nil
+}
 
 // checkRedirect keeps every hop inside the profile's origin (ARGO-14). A hop to
 // another origin, or from https to http, ends the request before anything is
@@ -93,6 +119,9 @@ func (c *client) checkRedirect(req *http.Request, via []*http.Request) error {
 // do sends one request. token may be empty. It returns the status and the
 // bounded body; a non-2xx status is the caller's to judge.
 func (c *client) do(ctx context.Context, method, path string, body []byte, token redact.Secret) (int, []byte, error) {
+	if err := c.requireOwnPath(path); err != nil {
+		return 0, nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, errcode.New(errcode.ArgoCDInvalidProfile, "the request could not be built")
@@ -137,6 +166,20 @@ func (c *client) do(ctx context.Context, method, path string, body []byte, token
 	return resp.StatusCode, data, nil
 }
 
+// statusError turns an unexpected HTTP status into a coarse class, so a caller
+// can tell a refusal that will not change from a rate limit or a server fault.
+func statusError(status int) error {
+	switch {
+	case status == http.StatusTooManyRequests:
+		return errcode.New(errcode.ArgoCDRateLimited, "the server answered 429")
+	case status >= 500:
+		return errcode.New(errcode.ArgoCDServerError, "the server answered with a 5xx status")
+	case status >= 400:
+		return errcode.New(errcode.ArgoCDClientError, "the server refused the request")
+	}
+	return errcode.New(errcode.ArgoCDRequestFailed, "the server answered with an unexpected status")
+}
+
 // classify maps a transport failure to a code. The text of err is never kept: a
 // proxy or a server can put anything in it.
 func classify(ctx context.Context, err error) error {
@@ -179,7 +222,7 @@ func (c *client) probe(ctx context.Context) (ProbeResult, error) {
 		return ProbeResult{}, err
 	}
 	if status != http.StatusOK {
-		return ProbeResult{}, errcode.New(errcode.ArgoCDRequestFailed, "the settings endpoint did not answer 200")
+		return ProbeResult{}, statusError(status)
 	}
 	var s settings
 	if jsonErr := json.Unmarshal(data, &s); jsonErr != nil {
@@ -217,7 +260,7 @@ func (c *client) login(ctx context.Context, username string, password redact.Sec
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return redact.Secret{}, errcode.New(errcode.ArgoCDAuthFailed, "the server refused the username or password")
 	case status != http.StatusOK:
-		return redact.Secret{}, errcode.New(errcode.ArgoCDRequestFailed, "the login endpoint did not answer 200")
+		return redact.Secret{}, statusError(status)
 	}
 	var out struct {
 		Token string `json:"token"`

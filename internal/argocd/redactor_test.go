@@ -11,7 +11,8 @@ import (
 func TestArgoRedactorMasksKnownValuesAndPatterns(t *testing.T) {
 	t.Parallel()
 	r := NewRedactor()
-	r.Learn("p1", redact.NewSecret("opaque-token-value"), redact.NewSecret("pw"))
+	r.Learn("p1", kindToken, redact.NewSecret("opaque-token-value"))
+	r.Learn("p1", kindMemory, redact.NewSecret("pw-in-ram-value"))
 	compact := strings.Join([]string{"eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJhZG1pbiJ9", "c2lnbmF0dXJl"}, ".")
 	cat := func(parts ...string) string { return strings.Join(parts, "") }
 	cases := map[string]string{
@@ -56,5 +57,31 @@ func TestArgoStripSensitiveHeaders(t *testing.T) {
 	got := StripSensitiveHeaders(h)
 	if len(got) != 1 || got.Get("Content-Type") == "" || h.Get("Authorization") == "" {
 		t.Fatalf("got %v; the original must stay untouched", got)
+	}
+}
+
+// TestArgoRedactorKindsAreAdditive: replacing the token never unmasks the
+// password, and forgetting one kind leaves the other.
+func TestArgoRedactorKindsAreAdditive(t *testing.T) {
+	t.Parallel()
+	r := NewRedactor()
+	r.Learn("p", kindMemory, redact.NewSecret("ram-password-1"))
+	r.Learn("p", kindToken, redact.NewSecret("token-one-value"))
+	r.Learn("p", kindToken, redact.NewSecret("token-two-value"))
+	for _, v := range []string{"ram-password-1", "token-two-value"} {
+		if r.Redact(v) == v {
+			t.Errorf("%q is not masked", v)
+		}
+	}
+	if r.Known() != 2 {
+		t.Fatalf("known = %d, want 2 (the old token was replaced)", r.Known())
+	}
+	r.ForgetKind("p", kindToken)
+	if r.Redact("ram-password-1") == "ram-password-1" || r.Known() != 1 {
+		t.Fatal("forgetting the token unmasked the password")
+	}
+	r.Reset()
+	if r.Known() != 0 {
+		t.Fatal("Reset left values")
 	}
 }

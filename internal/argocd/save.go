@@ -17,27 +17,45 @@ type secretPlan struct {
 	ref        string // secret_ref to record
 }
 
-func planSecret(p *Profile, in *SaveInput, prev *body, secret []byte) (secretPlan, error) {
+// planSecret decides what happens to the stored and RAM secret. The secret never
+// follows a profile to another endpoint (a new base_url, username or auth_mode
+// drops it unless this save brings a new one), and a save-mode change that would
+// discard a secret needs a new secret or clear_secret (ARGO-03).
+func planSecret(p *Profile, in *SaveInput, prev *body, secret []byte, hadRAM bool) (secretPlan, error) {
 	if len(secret) > MaxSecretBytes {
 		return secretPlan{}, invalid("secret must be at most 8192 bytes")
 	}
 	if len(secret) > 0 && in.ClearSecret {
 		return secretPlan{}, invalid("secret and clear_secret cannot be combined")
 	}
-	plan := secretPlan{ref: prev.SecretRef}
+	drop := in.ClearSecret || (endpointMoved(p, prev) && len(secret) == 0)
+	modeChanged := prev.BaseURL != "" && prev.SaveMode != p.SaveMode
+	if modeChanged && (prev.SecretRef != "" || hadRAM) && len(secret) == 0 && !drop {
+		return secretPlan{}, invalid("changing save_mode would discard the stored secret: send a new secret or clear_secret")
+	}
+	return placeSecret(p.SaveMode, prev.SecretRef, secret, drop), nil
+}
+
+// placeSecret says where the secret of a save mode goes. The RAM copy is dropped
+// whenever the mode is not UNTIL_RESTART.
+func placeSecret(mode SaveMode, prevRef string, secret []byte, drop bool) secretPlan {
+	plan := secretPlan{ref: prevRef, dropMemory: mode != SaveUntilRestart || drop}
 	switch {
-	case in.ClearSecret || p.SaveMode == SaveNever:
-		plan.deleteRef, plan.ref, plan.dropMemory = prev.SecretRef, "", true
-	case p.SaveMode == SaveUntilRestart:
-		plan.deleteRef, plan.ref = prev.SecretRef, ""
-		plan.memory = secret
+	case drop || mode == SaveNever:
+		plan.deleteRef, plan.ref, plan.dropMemory = prevRef, "", true
+	case mode == SaveUntilRestart:
 		// An empty secret keeps the one in RAM.
-		plan.dropMemory = false
+		plan.deleteRef, plan.ref, plan.memory = prevRef, "", secret
 	default:
-		plan.dropMemory = len(secret) > 0
 		plan.put = secret
 	}
-	return plan, nil
+	return plan
+}
+
+// endpointMoved reports that an existing profile now points at another server or
+// identity, so its secret must not go along.
+func endpointMoved(p *Profile, prev *body) bool {
+	return prev.BaseURL != "" && (prev.BaseURL != p.BaseURL || prev.Username != p.Username || prev.AuthMode != p.AuthMode)
 }
 
 // discardStored removes a secret record written for a save that did not commit.
@@ -142,7 +160,7 @@ func (s *Service) prepareSave(ctx context.Context, p *Profile, isNew bool, in *S
 	} else if taken {
 		return body{}, secretPlan{}, errcode.New(errcode.ArgoCDNameTaken, "another profile in this scope already uses this name")
 	}
-	plan, planErr := planSecret(p, in, &prev, secret)
+	plan, planErr := planSecret(p, in, &prev, secret, s.hasMemory(p.ID))
 	return prev, plan, planErr
 }
 
@@ -242,7 +260,7 @@ func (s *Service) Delete(ctx context.Context, id, workspaceID string) error {
 	if b.SecretRef != "" {
 		s.deleteSecret(ctx, b.SecretRef)
 	}
-	s.dropSession(id)
+	s.removeSession(id)
 	s.dropMemory(id)
 	s.dropProvided(id)
 	return nil

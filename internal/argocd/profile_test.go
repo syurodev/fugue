@@ -71,7 +71,7 @@ func TestArgoSaveAcceptsLiteralLoopbackHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range got.Profiles {
-		if p.Name == "pd" && p.BaseURL != "https://argo.example.com" {
+		if p.Name == "pd" && p.BaseURL != testArgoOrigin {
 			t.Errorf("base_url = %q, want the canonical origin", p.BaseURL)
 		}
 	}
@@ -176,7 +176,7 @@ func TestArgoSaveModes(t *testing.T) {
 	// Switching FOREVER to NEVER removes the stored secret.
 	forever.ID = f.mustID("forever")
 	forever.SaveMode = SaveNever
-	if _, err := f.svc.Save(t.Context(), &SaveInput{Profile: forever}); err != nil {
+	if _, err := f.svc.Save(t.Context(), &SaveInput{Profile: forever, ClearSecret: true}); err != nil {
 		t.Fatal(err)
 	}
 	if f.secrets.count() != 0 {

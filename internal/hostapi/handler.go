@@ -61,12 +61,12 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.DatabaseWarningRequired, errcode.DatabaseSessionBusy, errcode.DatabaseQueryFailed, errcode.DatabaseAgentRefused,
 		errcode.APIClientUnsupportedSchema, errcode.APIClientVaultLocked, errcode.APIClientConflict,
 		errcode.APIClientSecretBindingUnapproved, errcode.APIClientTooManyRedirects, errcode.APIClientDecompressionBomb,
-		errcode.ArgoCDAuthRequired, errcode.ArgoCDModeUnsupported:
+		errcode.ArgoCDAuthRequired, errcode.ArgoCDModeUnsupported, errcode.ArgoCDClientError:
 		return connect.CodeFailedPrecondition
 	case errcode.FrameTooLarge, errcode.InteractionTextTooLarge, errcode.WorkspaceConfigTooLarge, errcode.WorkspaceFileTooLarge, errcode.ImageTooLarge, errcode.VendorCapacity, errcode.VaultRateLimited,
 		errcode.AppStateTooLarge, errcode.AppStateTooManyWindows, errcode.TasksSendRateLimited, errcode.TasksPostTooLarge, errcode.SecretsValueTooLarge, errcode.SecretsLimitExceeded,
 		errcode.MemoryTooLarge, errcode.MemoryRateLimited, errcode.MemoryLimitReached, errcode.SSHForwardLimit, errcode.DatabaseSessionLimit, errcode.DatabaseSQLTooLarge, errcode.DatabaseExportTooLarge, errcode.DatabaseAgentRateLimited,
-		errcode.APIClientLimitExceeded:
+		errcode.APIClientLimitExceeded, errcode.ArgoCDRateLimited:
 		return connect.CodeResourceExhausted
 	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked, errcode.APIClientSaveGrantInvalid,
 		errcode.ArgoCDAuthFailed, errcode.ArgoCDRedirectBlocked:
@@ -74,7 +74,7 @@ func connectCode(c errcode.Code) connect.Code {
 	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed,
 		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable,
 		errcode.APIClientDNSFailed, errcode.APIClientConnectFailed, errcode.APIClientTLSFailed,
-		errcode.ArgoCDTLSFailed, errcode.ArgoCDConnectFailed, errcode.ArgoCDRequestFailed:
+		errcode.ArgoCDTLSFailed, errcode.ArgoCDConnectFailed, errcode.ArgoCDRequestFailed, errcode.ArgoCDServerError:
 		return connect.CodeUnavailable
 	case errcode.Canceled, errcode.APIClientCanceled:
 		return connect.CodeCanceled

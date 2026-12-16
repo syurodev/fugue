@@ -39,8 +39,11 @@ func checkText(field, v string, maxRunes int, required bool) error {
 	return nil
 }
 
-// schemeHTTPS is the only scheme a remote server may use.
-const schemeHTTPS = "https"
+// The schemes of a base URL: https for any server, http for loopback only.
+const (
+	schemeHTTPS = "https"
+	schemeHTTP  = "http"
+)
 
 // normalizeBaseURL returns the canonical origin of raw: https, or http only for
 // a literal loopback host, with no userinfo, path, query or fragment.
@@ -56,16 +59,25 @@ func normalizeBaseURL(raw string) (string, error) {
 	if err := checkScheme(scheme, host); err != nil {
 		return "", err
 	}
+	return canonicalOrigin(scheme, host, u.Port()), nil
+}
+
+// canonicalOrigin builds scheme://host[:port] with the default port of the
+// scheme left out, so two spellings of one origin compare equal.
+func canonicalOrigin(scheme, host, port string) string {
+	if (scheme == schemeHTTPS && port == "443") || (scheme == schemeHTTP && port == "80") {
+		port = ""
+	}
 	out := scheme + "://"
 	if strings.Contains(host, ":") {
 		out += "[" + host + "]"
 	} else {
 		out += host
 	}
-	if port := u.Port(); port != "" {
+	if port != "" {
 		out += ":" + port
 	}
-	return out, nil
+	return out
 }
 
 func originOnly(u *url.URL) bool {
@@ -78,9 +90,9 @@ func checkScheme(scheme, host string) error {
 		return invalid("base_url needs a host")
 	case scheme == schemeHTTPS:
 		return nil
-	case scheme == "http" && literalLoopback(host):
+	case scheme == schemeHTTP && literalLoopback(host):
 		return nil
-	case scheme == "http":
+	case scheme == schemeHTTP:
 		return invalid("base_url must use https; http is allowed only for a loopback host")
 	default:
 		return invalid("base_url must use https")

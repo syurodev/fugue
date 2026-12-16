@@ -180,6 +180,9 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `argocd.timeout` | The ArgoCD server did not answer within 15 seconds. |
 | `argocd.redirect_blocked` | A redirect left the profile's base URL or downgraded https to http and was not followed. |
 | `argocd.request_failed` | The ArgoCD server answered with an unexpected status or body. |
+| `argocd.client_error` | The ArgoCD server refused the request with a 4xx status; retrying the same request will not help. |
+| `argocd.rate_limited` | The ArgoCD server or a proxy in front of it answered 429; retry after a pause. |
+| `argocd.server_error` | The ArgoCD server answered with a 5xx status; retrying later may help. |
 
 ## Hidden on purpose
 

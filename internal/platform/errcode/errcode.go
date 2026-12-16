@@ -184,6 +184,9 @@ const (
 	ArgoCDTimeout                    Code = "argocd.timeout"
 	ArgoCDRedirectBlocked            Code = "argocd.redirect_blocked"
 	ArgoCDRequestFailed              Code = "argocd.request_failed"
+	ArgoCDClientError                Code = "argocd.client_error"
+	ArgoCDRateLimited                Code = "argocd.rate_limited"
+	ArgoCDServerError                Code = "argocd.server_error"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -342,6 +345,9 @@ func argocdRegistry() []Entry {
 		{ArgoCDTimeout, true, "the ArgoCD server did not answer within 15 seconds"},
 		{ArgoCDRedirectBlocked, true, "a redirect left the profile's base URL or downgraded https to http and was not followed"},
 		{ArgoCDRequestFailed, true, "the ArgoCD server answered with an unexpected status or body"},
+		{ArgoCDClientError, true, "the ArgoCD server refused the request with a 4xx status; retrying the same request will not help"},
+		{ArgoCDRateLimited, true, "the ArgoCD server or a proxy in front of it answered 429; retry after a pause"},
+		{ArgoCDServerError, true, "the ArgoCD server answered with a 5xx status; retrying later may help"},
 	}
 }
 
