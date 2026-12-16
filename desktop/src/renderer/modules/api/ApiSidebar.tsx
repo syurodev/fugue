@@ -242,7 +242,7 @@ export function ApiSidebar() {
             items={rows}
             layout="full"
             gapClassName=""
-            innerClassName="px-1 py-1"
+            innerClassName="ps-lg pe-[calc(var(--spacing-lg)-var(--scrollbar-size))] py-1"
             getItemKey={rowKey}
             estimateSize={estimateRow}
             anchorRequest={nav.anchor}

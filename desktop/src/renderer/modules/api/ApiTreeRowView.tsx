@@ -2,7 +2,7 @@
 // to delete, Shift+F10 or the menu key opens the context menu. Names render through ServerText; the rename field is a plain input.
 
 import { ChevronDown, ChevronRight, Copy, Folder, FolderInput, FolderPlus, Pencil, Plus, Trash2 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, cn, Input, ServerText } from "../../../kit";
 import { MethodChip } from "./MethodChip";
 import type { ApiTreeRow, RequestRow } from "./model/tree";
@@ -26,9 +26,8 @@ export interface ApiRowActions {
   readonly positions: ReadonlyMap<string, { readonly pos: number; readonly size: number }>;
 }
 
-const INDENT_PX = 12;
 const ROW_CLASS =
-  "kit-focus-ring flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md pe-2 text-left text-small text-fg transition-colors duration-[var(--duration-snappy)] hover:bg-hover-wash active:bg-pressed-wash";
+  "kit-focus-ring flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md ps-[calc(var(--api-depth)*var(--spacing-lg)+var(--spacing-md))] pe-2 text-left text-small text-fg transition-colors duration-[var(--duration-snappy)] hover:bg-hover-wash active:bg-pressed-wash";
 const ICON = "size-[var(--icon-sm)] shrink-0 text-icon-muted";
 
 function RenameField({ row, actions }: { readonly row: RequestRow; readonly actions: ApiRowActions }) {
@@ -105,7 +104,7 @@ function RowMenu({ children, row, actions }: { readonly children: ReactNode; rea
 
 export function ApiTreeRowView({ row, focused, actions }: { readonly row: ApiTreeRow; readonly focused: boolean; readonly actions: ApiRowActions }) {
   const place = actions.positions.get(row.key);
-  const indent = { paddingInlineStart: `${row.depth * INDENT_PX + 6}px` };
+  const depth = { "--api-depth": row.depth } as CSSProperties;
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => actions.onKeyDown(event, row);
 
   if (row.kind === "folder") {
@@ -121,9 +120,8 @@ export function ApiTreeRowView({ row, focused, actions }: { readonly row: ApiTre
           aria-expanded={row.expanded}
           aria-selected={false}
           data-row-key={row.key}
-          data-kind="folder"
           data-part="api-row"
-          style={indent}
+          style={depth}
           onKeyDown={onKeyDown}
           onClick={() => actions.toggle(row)}
           className={ROW_CLASS}
@@ -150,9 +148,8 @@ export function ApiTreeRowView({ row, focused, actions }: { readonly row: ApiTre
         aria-posinset={place?.pos}
         aria-selected={selected}
         data-row-key={row.key}
-        data-kind="request"
         data-part="api-row"
-        style={indent}
+        style={depth}
         onKeyDown={onKeyDown}
         onClick={() => (renaming ? undefined : actions.open(row))}
         className={cn(ROW_CLASS, selected && "bg-selected-wash")}

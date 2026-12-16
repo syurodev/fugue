@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { RENDERER_DIR, SHOTS_DIR, startRendererServer } from "./rendererServer";
 import { settle } from "./settle";
 
@@ -136,6 +136,29 @@ test("the tree lists folders and requests with a method chip, and Enter opens a 
   await expect(row(page, "Get user")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: /send/i })).toHaveCount(0);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the selected row spans the search box edge to edge and starts where the environment select starts (${theme})`, async ({ page }) => {
+    await open(page, "tree", theme);
+    await openUsersFolder(page);
+    await row(page, "Get user").focus();
+    await page.keyboard.press("Enter");
+    const edges = async (locator: Locator) => {
+      const box = await locator.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left, right };
+      });
+      return box;
+    };
+    const selected = await edges(row(page, "Get user"));
+    const search = await edges(page.getByPlaceholder("Search requests").locator(".."));
+    expect(Math.abs(selected.left - search.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(selected.right - search.right)).toBeLessThanOrEqual(1);
+    // The select shares its line with the manage button, so only its left edge lines up with the row.
+    const select = await edges(page.getByRole("combobox").first());
+    expect(Math.abs(selected.left - select.left)).toBeLessThanOrEqual(1);
+  });
+}
 
 test("the keyboard walks the tree: arrows, Right opens a folder, Left climbs back", async ({ page }) => {
   await open(page, "tree", "light");
