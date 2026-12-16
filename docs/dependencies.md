@@ -28,6 +28,8 @@ checks it against `go.mod`.
 | `github.com/jackc/pgx/v5` | MIT | PostgreSQL driver and `pgxpool` for `internal/database` (DB-02); the configuration is built as a struct, never as a DSN that holds the password; v5.13.0 is past CVE-2024-27304 (fixed in 5.5.4) | owner (gate-change-approved, 2026-12-13) | FUG-288 |
 | `github.com/go-sql-driver/mysql` | MPL-2.0 (approved: FUG-288, owner 2026-12-13; used unmodified; per-module exception in the `task mod` license check, approved by owner 2026-12-13) | MySQL and MariaDB driver for `internal/database` (DB-02); built from a `mysql.Config` struct with LOCAL INFILE, cleartext and old-password authentication refused | owner (gate-change-approved, 2026-12-13) | FUG-288 |
 | `golang.org/x/text` | BSD-3-Clause | `unicode/norm` NFC normalisation of text and path values the agent prefills in `internal/uiactions` (UIA-21); already in the module graph as an indirect dependency | PM under owner delegation (2026-12-13; label gate-change-approved to be added by the PM) | FUG-302 |
+| `github.com/andybalholm/brotli` | MIT | Pure-Go Brotli (`br`) HTTP response decompression in `internal/apiclient` (api-client.mdx §5.2, API-E09) | PM pending | FUG-349 |
+| `github.com/klauspost/compress` | BSD-3-Clause | Pure-Go Zstandard (`zstd`) HTTP response decompression in `internal/apiclient` (api-client.mdx §5.2, API-E09); already in the module graph as an indirect dependency | PM pending | FUG-349 |
 
 ## Dev tools (`tool` directives, not linked into the binary)
 

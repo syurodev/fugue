@@ -5,11 +5,8 @@ import (
 	"errors"
 
 	"github.com/syurodev/fugue/internal/apiclient"
-	"github.com/syurodev/fugue/internal/appstate"
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/platform/redact"
-	"github.com/syurodev/fugue/internal/secretstore"
+	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/workspace"
 )
 
@@ -64,6 +61,22 @@ type (
 	APIDisplayView = apiclient.DisplayView
 	// APISaveRequestInput is the input to SaveRequest.
 	APISaveRequestInput = apiclient.SaveRequestInput
+	// APISendInput is the input to Send.
+	APISendInput = apiclient.SendInput
+	// APISaveGrantInput is the input to RegisterSaveGrant.
+	APISaveGrantInput = apiclient.SaveGrantInput
+	// APISaveGrant is the token returned by RegisterSaveGrant.
+	APISaveGrant = apiclient.SaveGrant
+	// APIExchangeEvent is one event emitted on a Send stream.
+	APIExchangeEvent = apiclient.ExchangeEvent
+	// APISecretBinding is an approved secret variable binding (AC-21).
+	APISecretBinding = apiclient.SecretBinding
+	// APIPhaseTimings reports per-phase elapsed milliseconds.
+	APIPhaseTimings = apiclient.PhaseTimings
+	// APIRedirectHop records one redirect hop.
+	APIRedirectHop = apiclient.RedirectHop
+	// APIWarningItem describes one user confirmation warning.
+	APIWarningItem = apiclient.WarningItem
 )
 
 // moduleServices groups the database and API client service pointers embedded
@@ -76,11 +89,24 @@ type moduleServices struct {
 // APIClientService composes internal/apiclient behind the Host API with
 // local-principal enforcement (api-client.mdx §11).
 type APIClientService struct {
-	svc *apiclient.Service
+	svc        *apiclient.Service
+	unregVault func()
 }
 
-func initAPIClient(hp *HostProcess, dbSvc *DatabaseService, sshSvc *SSHConfigService, transcripts *Transcripts, sec *SecretService, deps *HostDeps) error {
-	svc, err := newAPIClientService(hp.rt.workspaces, sec, hp.rt.appStates, deps)
+// Close cancels in-flight exchanges, clears cookies, and unregisters the vault
+// lock guard.
+func (s *APIClientService) Close() {
+	if s == nil {
+		return
+	}
+	if s.unregVault != nil {
+		s.unregVault()
+	}
+	s.svc.OnVaultLock()
+}
+
+func initAPIClient(hp *HostProcess, dbSvc *DatabaseService, sshSvc *SSHConfigService, transcripts *Transcripts, v *vault.Service, sec *SecretService, deps *HostDeps) error {
+	svc, err := newAPIClientService(hp.rt.workspaces, v, sec, hp.rt.appStates, deps)
 	if err != nil {
 		dbSvc.Close()
 		sshSvc.Close()
@@ -90,7 +116,7 @@ func initAPIClient(hp *HostProcess, dbSvc *DatabaseService, sshSvc *SSHConfigSer
 	return nil
 }
 
-func newAPIClientService(ws *WorkspaceService, sec *SecretService, state *StateService, deps *HostDeps) (*APIClientService, error) {
+func newAPIClientService(ws *WorkspaceService, v *vault.Service, sec *SecretService, state *StateService, deps *HostDeps) (*APIClientService, error) {
 	if ws == nil || ws.domain == nil {
 		return nil, errcode.New(errcode.InvalidArgument, "workspace service is required for api client")
 	}
@@ -99,21 +125,33 @@ func newAPIClientService(ws *WorkspaceService, sec *SecretService, state *StateS
 		secretPort = apiClientSecretPort{svc: sec}
 	}
 	var activePort apiclient.ActiveEnvPort
+	var bindingPort apiclient.SecretBindingPort
 	if state != nil && state.store != nil {
 		activePort = apiClientActiveEnvPort{store: state.store, clk: deps.Clock}
+		bindingPort = apiClientSecretBindingPort{store: state.store, clk: deps.Clock}
 	}
 	svc, err := apiclient.New(&apiclient.Options{
-		Files:     apiClientFilePort{ws: ws.domain},
-		Secrets:   secretPort,
-		ActiveEnv: activePort,
-		Clock:     deps.Clock,
-		IDs:       deps.IDs,
-		Random:    deps.Random,
+		Files:          apiClientFilePort{ws: ws.domain},
+		Secrets:        secretPort,
+		ActiveEnv:      activePort,
+		WorkspaceFiles: apiClientWorkspaceFilePort{ws: ws.domain},
+		SecretBindings: bindingPort,
+		Clock:          deps.Clock,
+		IDs:            deps.IDs,
+		Random:         deps.Random,
 	})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "create api client service", err)
 	}
-	return &APIClientService{svc: svc}, nil
+	var unreg func()
+	if v != nil {
+		unreg = v.RegisterLockGuard(func(snap vault.Snapshot) {
+			if snap.State != vault.StateUnlocked {
+				svc.OnVaultLock()
+			}
+		})
+	}
+	return &APIClientService{svc: svc, unregVault: unreg}, nil
 }
 
 // Engine returns the composed engine for in-process callers/tests.
@@ -229,6 +267,58 @@ func (s *APIClientService) PreviewRequest(ctx context.Context, principal, worksp
 	return out, apiErr("preview API request", err)
 }
 
+// Send executes an HTTP request and streams ordered Exchange events.
+func (s *APIClientService) Send(ctx context.Context, principal string, in *APISendInput, emit func(APIExchangeEvent) error) error {
+	if err := requireAPIClientLocalPrincipal(principal); err != nil {
+		return err
+	}
+	return apiErr("send API request", s.svc.Send(ctx, in, emit))
+}
+
+// Cancel stops an active exchange immediately.
+func (s *APIClientService) Cancel(principal, exchangeID string) (bool, error) {
+	if err := requireAPIClientLocalPrincipal(principal); err != nil {
+		return false, err
+	}
+	return s.svc.Cancel(exchangeID), nil
+}
+
+// ClearCookies clears in-memory cookies for (workspaceID, envName).
+func (s *APIClientService) ClearCookies(principal, workspaceID, envName string) error {
+	if err := requireAPIClientLocalPrincipal(principal); err != nil {
+		return err
+	}
+	s.svc.ClearCookies(workspaceID, envName)
+	return nil
+}
+
+// RegisterSaveGrant validates a save-dialog path and mints a one-shot,
+// connection-bound token. UI (app principal) only.
+func (s *APIClientService) RegisterSaveGrant(principal string, in *APISaveGrantInput) (APISaveGrant, error) {
+	if !IsAppPrincipal(principal) {
+		return APISaveGrant{}, errcode.New(errcode.PermissionDenied, "only the app client may register response save grants")
+	}
+	out, err := s.svc.RegisterSaveGrant(in)
+	return out, apiErr("register API response save grant", err)
+}
+
+// ListSecretBindings returns approved AC-21 secret bindings. UI (app principal) only.
+func (s *APIClientService) ListSecretBindings(ctx context.Context, principal, workspaceID, rootName, envName string) ([]APISecretBinding, error) {
+	if !IsAppPrincipal(principal) {
+		return nil, errcode.New(errcode.PermissionDenied, "only the app client may list secret binding approvals")
+	}
+	out, err := s.svc.ListSecretBindings(ctx, workspaceID, rootName, envName)
+	return out, apiErr("list API secret bindings", err)
+}
+
+// ApproveSecretBinding records user approval for one AC-21 secret binding. UI (app principal) only.
+func (s *APIClientService) ApproveSecretBinding(ctx context.Context, principal string, b *APISecretBinding) error {
+	if !IsAppPrincipal(principal) {
+		return errcode.New(errcode.PermissionDenied, "only the app client may approve secret bindings")
+	}
+	return apiErr("approve API secret binding", s.svc.ApproveSecretBinding(ctx, b))
+}
+
 // APIClientService returns the API client service served by the Host API.
 func (rt *HostRuntime) APIClientService() (*APIClientService, error) {
 	if rt.apiClientService == nil {
@@ -258,6 +348,9 @@ func wrapWorkspaceAPIError(err error) error {
 	}
 	if code == workspace.ErrPathOutsideRoot {
 		return errcode.Wrap(errcode.WorkspacePathOutsideRoot, "path is outside workspace root", err)
+	}
+	if code == workspace.ErrPathDenied {
+		return errcode.Wrap(errcode.WorkspacePathDenied, "path is denied", err)
 	}
 	if code == workspace.ErrFileReadOnly {
 		return errcode.Wrap(errcode.WorkspaceFileReadOnly, "file is read-only", err)
@@ -307,81 +400,4 @@ func (p apiClientFilePort) MoveAPIFile(ctx context.Context, workspaceID, rootNam
 		return apiclient.FileStamp{}, wrapWorkspaceAPIError(err)
 	}
 	return apiclient.FileStamp{Version: stamp.Version, Size: stamp.Size, MtimeNS: stamp.MtimeNS}, nil
-}
-
-type apiClientSecretPort struct{ svc *SecretService }
-
-func (p apiClientSecretPort) OpenSecret(ctx context.Context, workspaceID, scope, ref string) (redact.Secret, error) {
-	if err := p.svc.RequireUnlocked(); err != nil {
-		return redact.Secret{}, errcode.New(errcode.APIClientVaultLocked, "vault is locked")
-	}
-	for _, sc := range secretSearchScopes(workspaceID, scope) {
-		sec, found, err := p.openSecretInScope(ctx, sc[0], sc[1], ref)
-		if err != nil {
-			return redact.Secret{}, err
-		}
-		if found {
-			return sec, nil
-		}
-	}
-	return redact.Secret{}, errcode.New(errcode.APIClientSecretNotFound, "secret not found")
-}
-
-func secretSearchScopes(workspaceID, scope string) [][2]string {
-	if scope == secretstore.ScopeGlobal {
-		return [][2]string{{secretstore.ScopeGlobal, ""}}
-	}
-	if scope == secretstore.ScopeWorkspace {
-		return [][2]string{{secretstore.ScopeWorkspace, workspaceID}}
-	}
-	var scopes [][2]string
-	if workspaceID != "" {
-		scopes = append(scopes, [2]string{secretstore.ScopeWorkspace, workspaceID})
-	}
-	return append(scopes, [2]string{secretstore.ScopeGlobal, ""})
-}
-
-func (p apiClientSecretPort) openSecretInScope(ctx context.Context, scopeKind, scopeID, ref string) (redact.Secret, bool, error) {
-	list, err := p.svc.store.ListSecrets(ctx, scopeKind, scopeID)
-	if err != nil {
-		return redact.Secret{}, false, apiErr("list secrets for api client", err)
-	}
-	for i := range list {
-		if list[i].Name != ref {
-			continue
-		}
-		raw, oerr := p.svc.store.OpenSecretValue(ctx, list[i].SecretID)
-		if oerr != nil {
-			if errcode.CodeOf(oerr) == errcode.FailedPrecondition {
-				return redact.Secret{}, false, errcode.New(errcode.APIClientVaultLocked, "vault is locked")
-			}
-			return redact.Secret{}, false, errcode.New(errcode.APIClientSecretNotFound, "secret could not be opened")
-		}
-		sec := redact.NewSecret(string(raw))
-		clear(raw)
-		return sec, true, nil
-	}
-	return redact.Secret{}, false, nil
-}
-
-type apiClientActiveEnvPort struct {
-	store *appstate.Store
-	clk   clock.Clock
-}
-
-func (p apiClientActiveEnvPort) GetActiveEnvironment(ctx context.Context, workspaceID string) (string, error) {
-	name, err := p.store.GetAPIActiveEnvironment(ctx, workspaceID)
-	return name, apiErr("get active API environment", err)
-}
-
-func (p apiClientActiveEnvPort) SetActiveEnvironment(ctx context.Context, workspaceID, envName string) error {
-	clk := p.clk
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	return apiErr("set active API environment", p.store.SetAPIActiveEnvironment(ctx, workspaceID, envName, clk.Now().UTC()))
-}
-
-func (p apiClientActiveEnvPort) ClearActiveEnvironmentIf(ctx context.Context, workspaceID, expected string) error {
-	return apiErr("clear active API environment", p.store.ClearAPIActiveEnvironmentIf(ctx, workspaceID, expected))
 }

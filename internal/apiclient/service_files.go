@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 
@@ -165,4 +166,38 @@ func (s *Service) loadOneFolder(ctx context.Context, workspaceID, rootName, colP
 		return Folder{}, false, errcode.Wrap(code, "parse "+colPath, err)
 	}
 	return f, true, nil
+}
+
+func issueFromErr(rel string, err error) FileIssue {
+	var pe *ParseError
+	line := 0
+	if errors.As(err, &pe) {
+		line = pe.Line()
+	}
+	code := errcode.CodeOf(err)
+	if code == "" || code == errcode.Internal {
+		code = errcode.APIClientInvalid
+	}
+	_, msg := errcode.Expose(err)
+	return FileIssue{Path: rel, Line: line, Code: code, Message: msg}
+}
+
+func mapFileErr(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	code := errcode.CodeOf(err)
+	if code == errcode.WorkspaceFileChanged {
+		return errcode.Wrap(errcode.APIClientConflict, op+": file changed on disk", err)
+	}
+	if code == errcode.WorkspaceFileNotFound {
+		return errcode.Wrap(errcode.APIClientNotFound, op+": file not found", err)
+	}
+	if code == errcode.WorkspaceFileExists {
+		return errcode.Wrap(errcode.APIClientConflict, op+": destination already exists", err)
+	}
+	if code == errcode.WorkspaceFileTooLarge {
+		return errcode.Wrap(errcode.APIClientLimitExceeded, op+": file exceeds size limit", err)
+	}
+	return err
 }

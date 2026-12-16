@@ -158,6 +158,17 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `apiclient.limit_exceeded` | An API client size or count limit was exceeded. |
 | `apiclient.alias_bomb` | The YAML document exceeded anchor, alias or expansion limits. |
 | `apiclient.unknown_field` | The YAML document contains an unknown field. |
+| `apiclient.secret_binding_unapproved` | A secret variable binding has not been approved by the user for this workspace and environment. |
+| `apiclient.egress_blocked` | The target address or redirect was blocked by egress policy. |
+| `apiclient.dns_failed` | DNS resolution for the target host failed. |
+| `apiclient.connect_failed` | Connecting to the target host failed. |
+| `apiclient.tls_failed` | The TLS handshake or certificate verification failed. |
+| `apiclient.timeout` | The request timed out. |
+| `apiclient.canceled` | The exchange was canceled. |
+| `apiclient.too_many_redirects` | The request exceeded the maximum redirect limit. |
+| `apiclient.decompression_bomb` | The compressed response exceeded the decompression ratio or size limit. |
+| `apiclient.save_path_invalid` | The response save path is invalid, a directory, a device, or a symlink pointing outside the chosen directory. |
+| `apiclient.save_grant_invalid` | The response save grant token is missing, unknown, expired, already used, or belongs to another connection or workspace. |
 
 ## Hidden on purpose
 

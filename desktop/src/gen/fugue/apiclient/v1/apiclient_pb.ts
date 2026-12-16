@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/apiclient/v1/apiclient.proto.
  */
 export const file_fugue_apiclient_v1_apiclient: GenFile = /*@__PURE__*/
-  fileDesc("CiJmdWd1ZS9hcGljbGllbnQvdjEvYXBpY2xpZW50LnByb3RvEhJmdWd1ZS5hcGljbGllbnQudjEiPwoMQXBpRmlsZVN0YW1wEg8KB3ZlcnNpb24YASABKAkSDAoEc2l6ZRgCIAEoAxIQCghtdGltZV9ucxgDIAEoAyJJCgxBcGlGaWxlSXNzdWUSDAoEcGF0aBgBIAEoCRIMCgRsaW5lGAIgASgFEgwKBGNvZGUYAyABKAkSDwoHbWVzc2FnZRgEIAEoCSIrCg5BcGlEdXBsaWNhdGVJZBIKCgJpZBgBIAEoCRINCgVwYXRocxgCIAMoCSJLCgtBcGlLZXlWYWx1ZRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAkSFAoHZW5hYmxlZBgDIAEoCEgAiAEBQgoKCF9lbmFibGVkIioKC0FwaVZhcmlhYmxlEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkiZwoOQXBpRW52VmFyaWFibGUSDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCRIOCgZzZWNyZXQYAyABKAgSEgoKc2VjcmV0X3JlZhgEIAEoCRIUCgxzZWNyZXRfc2NvcGUYBSABKAkiegoQQXBpTXVsdGlwYXJ0UGFydBIMCgRuYW1lGAEgASgJEg0KBXZhbHVlGAIgASgJEhEKCWZpbGVfcGF0aBgDIAEoCRIUCgxjb250ZW50X3R5cGUYBCABKAkSFAoHZW5hYmxlZBgFIAEoCEgAiAEBQgoKCF9lbmFibGVkIjIKDkFwaUdyYXBoUUxCb2R5Eg0KBXF1ZXJ5GAEgASgJEhEKCXZhcmlhYmxlcxgCIAEoCSLoAQoHQXBpQm9keRIMCgRraW5kGAEgASgJEgwKBHRleHQYAiABKAkSEQoJYm9keV9maWxlGAMgASgJEi0KBGZvcm0YBCADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpS2V5VmFsdWUSNwoJbXVsdGlwYXJ0GAUgAygLMiQuZnVndWUuYXBpY2xpZW50LnYxLkFwaU11bHRpcGFydFBhcnQSEQoJZmlsZV9wYXRoGAYgASgJEjMKB2dyYXBocWwYByABKAsyIi5mdWd1ZS5hcGljbGllbnQudjEuQXBpR3JhcGhRTEJvZHkihgEKD0FwaUh0dHBTZXR0aW5ncxIXCg90aW1lb3V0X3NlY29uZHMYASABKAUSHQoQZm9sbG93X3JlZGlyZWN0cxgCIAEoCEgAiAEBEhcKCnZlcmlmeV90bHMYAyABKAhIAYgBAUITChFfZm9sbG93X3JlZGlyZWN0c0INCgtfdmVyaWZ5X3RscyLwAQoNQXBpSHR0cFRhcmdldBIOCgZtZXRob2QYASABKAkSCwoDdXJsGAIgASgJEi4KBXF1ZXJ5GAMgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaUtleVZhbHVlEjAKB2hlYWRlcnMYBCADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpS2V5VmFsdWUSKQoEYm9keRgFIAEoCzIbLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlCb2R5EjUKCHNldHRpbmdzGAYgASgLMiMuZnVndWUuYXBpY2xpZW50LnYxLkFwaUh0dHBTZXR0aW5ncyKLAQoHQXBpQXV0aBIMCgR0eXBlGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJEg0KBXRva2VuGAQgASgJEhQKDGFwaV9rZXlfbmFtZRgFIAEoCRIVCg1hcGlfa2V5X3ZhbHVlGAYgASgJEhIKCmFwaV9rZXlfaW4YByABKAkiUgoOQXBpRXh0cmFjdFJ1bGUSDAoEbmFtZRgBIAEoCRIOCgZzb3VyY2UYAiABKAkSEgoKZXhwcmVzc2lvbhgDIAEoCRIOCgZzZWNyZXQYBCABKAgiVwoNQXBpQXNzZXJ0UnVsZRIOCgZzb3VyY2UYASABKAkSEgoKZXhwcmVzc2lvbhgCIAEoCRIQCghvcGVyYXRvchgDIAEoCRIQCghleHBlY3RlZBgEIAEoCSLhAgoKQXBpUmVxdWVzdBIOCgZzY2hlbWEYASABKAUSCgoCaWQYAiABKAkSDAoEbmFtZRgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRIQCghwcm90b2NvbBgFIAEoCRIxCgRodHRwGAYgASgLMiEuZnVndWUuYXBpY2xpZW50LnYxLkFwaUh0dHBUYXJnZXRIABIpCgRhdXRoGAcgASgLMhsuZnVndWUuYXBpY2xpZW50LnYxLkFwaUF1dGgSMwoHZXh0cmFjdBgIIAMoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlFeHRyYWN0UnVsZRIxCgZhc3NlcnQYCSADKAsyIS5mdWd1ZS5hcGljbGllbnQudjEuQXBpQXNzZXJ0UnVsZRIyCgl2YXJpYWJsZXMYCiADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpVmFyaWFibGVCCAoGdGFyZ2V0IroBCglBcGlGb2xkZXISDgoGc2NoZW1hGAEgASgFEgwKBG5hbWUYAiABKAkSMgoJdmFyaWFibGVzGAMgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaVZhcmlhYmxlEikKBGF1dGgYBCABKAsyGy5mdWd1ZS5hcGljbGllbnQudjEuQXBpQXV0aBIwCgdoZWFkZXJzGAUgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaUtleVZhbHVlIn8KD0FwaUZvbGRlclJlY29yZBIMCgRwYXRoGAEgASgJEi8KBXN0YW1wGAIgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcBItCgZmb2xkZXIYAyABKAsyHS5mdWd1ZS5hcGljbGllbnQudjEuQXBpRm9sZGVyIo4BChFBcGlSZXF1ZXN0U3VtbWFyeRIMCgRwYXRoGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkSEAoIcHJvdG9jb2wYBCABKAkSDgoGbWV0aG9kGAUgASgJEi8KBXN0YW1wGAYgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcCKCAQoQQXBpUmVxdWVzdFJlY29yZBIMCgRwYXRoGAEgASgJEi8KBXN0YW1wGAIgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcBIvCgdyZXF1ZXN0GAMgASgLMh4uZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3Qi2gEKDkFwaUVudmlyb25tZW50Eg4KBnNjaGVtYRgBIAEoBRIMCgRuYW1lGAIgASgJEhEKCWVudl9sYWJlbBgDIAEoCRI1Cgl2YXJpYWJsZXMYBCADKAsyIi5mdWd1ZS5hcGljbGllbnQudjEuQXBpRW52VmFyaWFibGUSDwoHb3JpZ2lucxgFIAMoCRIkChd3YXJuX2JlZm9yZV9wcm9kX3dyaXRlcxgGIAEoCEgAiAEBEg0KBWNvbG9yGAcgASgJQhoKGF93YXJuX2JlZm9yZV9wcm9kX3dyaXRlcyKcAQoUQXBpRW52aXJvbm1lbnRSZWNvcmQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEi8KBXN0YW1wGAMgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcBI3CgtlbnZpcm9ubWVudBgEIAEoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlFbnZpcm9ubWVudCJBChZMaXN0Q29sbGVjdGlvbnNSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAki+wEKF0xpc3RDb2xsZWN0aW9uc1Jlc3BvbnNlEjQKB2ZvbGRlcnMYASADKAsyIy5mdWd1ZS5hcGljbGllbnQudjEuQXBpRm9sZGVyUmVjb3JkEjcKCHJlcXVlc3RzGAIgAygLMiUuZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3RTdW1tYXJ5EjYKDGJyb2tlbl9maWxlcxgDIAMoCzIgLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlGaWxlSXNzdWUSOQoNZHVwbGljYXRlX2lkcxgEIAMoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlEdXBsaWNhdGVJZCJKChFHZXRSZXF1ZXN0UmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkiSgoSR2V0UmVxdWVzdFJlc3BvbnNlEjQKBnJlY29yZBgBIAEoCzIkLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlSZXF1ZXN0UmVjb3JkIpIBChJTYXZlUmVxdWVzdFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRwYXRoGAMgASgJEhQKDGJhc2VfdmVyc2lvbhgEIAEoCRIvCgdyZXF1ZXN0GAUgASgLMh4uZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3QiSwoTU2F2ZVJlcXVlc3RSZXNwb25zZRI0CgZyZWNvcmQYASABKAsyJC5mdWd1ZS5hcGljbGllbnQudjEuQXBpUmVxdWVzdFJlY29yZCJjChREZWxldGVSZXF1ZXN0UmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSFAoMYmFzZV92ZXJzaW9uGAQgASgJIhcKFURlbGV0ZVJlcXVlc3RSZXNwb25zZSJ3ChJNb3ZlUmVxdWVzdFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIRCglmcm9tX3BhdGgYAyABKAkSDwoHdG9fcGF0aBgEIAEoCRIUCgxiYXNlX3ZlcnNpb24YBSABKAkiSwoTTW92ZVJlcXVlc3RSZXNwb25zZRI0CgZyZWNvcmQYASABKAsyJC5mdWd1ZS5hcGljbGllbnQudjEuQXBpUmVxdWVzdFJlY29yZCJCChdMaXN0RW52aXJvbm1lbnRzUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJIpIBChhMaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USPgoMZW52aXJvbm1lbnRzGAEgAygLMiguZnVndWUuYXBpY2xpZW50LnYxLkFwaUVudmlyb25tZW50UmVjb3JkEjYKDGJyb2tlbl9maWxlcxgCIAMoCzIgLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlGaWxlSXNzdWUingEKFlNhdmVFbnZpcm9ubWVudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRuYW1lGAMgASgJEhQKDGJhc2VfdmVyc2lvbhgEIAEoCRI3CgtlbnZpcm9ubWVudBgFIAEoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlFbnZpcm9ubWVudCJTChdTYXZlRW52aXJvbm1lbnRSZXNwb25zZRI4CgZyZWNvcmQYASABKAsyKC5mdWd1ZS5hcGljbGllbnQudjEuQXBpRW52aXJvbm1lbnRSZWNvcmQiZwoYRGVsZXRlRW52aXJvbm1lbnRSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAkSDAoEbmFtZRgDIAEoCRIUCgxiYXNlX3ZlcnNpb24YBCABKAkiGwoZRGVsZXRlRW52aXJvbm1lbnRSZXNwb25zZSJNChtTZXRBY3RpdmVFbnZpcm9ubWVudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhgKEGVudmlyb25tZW50X25hbWUYAiABKAkiHgocU2V0QWN0aXZlRW52aXJvbm1lbnRSZXNwb25zZSIzChtHZXRBY3RpdmVFbnZpcm9ubWVudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJIjgKHEdldEFjdGl2ZUVudmlyb25tZW50UmVzcG9uc2USGAoQZW52aXJvbm1lbnRfbmFtZRgBIAEoCSJoChVQcmV2aWV3UmVxdWVzdFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRwYXRoGAMgASgJEhgKEGVudmlyb25tZW50X25hbWUYBCABKAkimQIKFlByZXZpZXdSZXF1ZXN0UmVzcG9uc2USEAoIcHJvdG9jb2wYASABKAkSDgoGbWV0aG9kGAIgASgJEgsKA3VybBgDIAEoCRIuCgVxdWVyeRgEIAMoCzIfLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlLZXlWYWx1ZRIwCgdoZWFkZXJzGAUgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaUtleVZhbHVlEikKBGJvZHkYBiABKAsyGy5mdWd1ZS5hcGljbGllbnQudjEuQXBpQm9keRIpCgRhdXRoGAcgASgLMhsuZnVndWUuYXBpY2xpZW50LnYxLkFwaUF1dGgSGAoQc2VjcmV0X3ZhcmlhYmxlcxgIIAMoCTKtCQoQQXBpQ2xpZW50U2VydmljZRJqCg9MaXN0Q29sbGVjdGlvbnMSKi5mdWd1ZS5hcGljbGllbnQudjEuTGlzdENvbGxlY3Rpb25zUmVxdWVzdBorLmZ1Z3VlLmFwaWNsaWVudC52MS5MaXN0Q29sbGVjdGlvbnNSZXNwb25zZRJbCgpHZXRSZXF1ZXN0EiUuZnVndWUuYXBpY2xpZW50LnYxLkdldFJlcXVlc3RSZXF1ZXN0GiYuZnVndWUuYXBpY2xpZW50LnYxLkdldFJlcXVlc3RSZXNwb25zZRJeCgtTYXZlUmVxdWVzdBImLmZ1Z3VlLmFwaWNsaWVudC52MS5TYXZlUmVxdWVzdFJlcXVlc3QaJy5mdWd1ZS5hcGljbGllbnQudjEuU2F2ZVJlcXVlc3RSZXNwb25zZRJkCg1EZWxldGVSZXF1ZXN0EiguZnVndWUuYXBpY2xpZW50LnYxLkRlbGV0ZVJlcXVlc3RSZXF1ZXN0GikuZnVndWUuYXBpY2xpZW50LnYxLkRlbGV0ZVJlcXVlc3RSZXNwb25zZRJeCgtNb3ZlUmVxdWVzdBImLmZ1Z3VlLmFwaWNsaWVudC52MS5Nb3ZlUmVxdWVzdFJlcXVlc3QaJy5mdWd1ZS5hcGljbGllbnQudjEuTW92ZVJlcXVlc3RSZXNwb25zZRJtChBMaXN0RW52aXJvbm1lbnRzEisuZnVndWUuYXBpY2xpZW50LnYxLkxpc3RFbnZpcm9ubWVudHNSZXF1ZXN0GiwuZnVndWUuYXBpY2xpZW50LnYxLkxpc3RFbnZpcm9ubWVudHNSZXNwb25zZRJqCg9TYXZlRW52aXJvbm1lbnQSKi5mdWd1ZS5hcGljbGllbnQudjEuU2F2ZUVudmlyb25tZW50UmVxdWVzdBorLmZ1Z3VlLmFwaWNsaWVudC52MS5TYXZlRW52aXJvbm1lbnRSZXNwb25zZRJwChFEZWxldGVFbnZpcm9ubWVudBIsLmZ1Z3VlLmFwaWNsaWVudC52MS5EZWxldGVFbnZpcm9ubWVudFJlcXVlc3QaLS5mdWd1ZS5hcGljbGllbnQudjEuRGVsZXRlRW52aXJvbm1lbnRSZXNwb25zZRJ5ChRTZXRBY3RpdmVFbnZpcm9ubWVudBIvLmZ1Z3VlLmFwaWNsaWVudC52MS5TZXRBY3RpdmVFbnZpcm9ubWVudFJlcXVlc3QaMC5mdWd1ZS5hcGljbGllbnQudjEuU2V0QWN0aXZlRW52aXJvbm1lbnRSZXNwb25zZRJ5ChRHZXRBY3RpdmVFbnZpcm9ubWVudBIvLmZ1Z3VlLmFwaWNsaWVudC52MS5HZXRBY3RpdmVFbnZpcm9ubWVudFJlcXVlc3QaMC5mdWd1ZS5hcGljbGllbnQudjEuR2V0QWN0aXZlRW52aXJvbm1lbnRSZXNwb25zZRJnCg5QcmV2aWV3UmVxdWVzdBIpLmZ1Z3VlLmFwaWNsaWVudC52MS5QcmV2aWV3UmVxdWVzdFJlcXVlc3QaKi5mdWd1ZS5hcGljbGllbnQudjEuUHJldmlld1JlcXVlc3RSZXNwb25zZULTAQoWY29tLmZ1Z3VlLmFwaWNsaWVudC52MUIOQXBpY2xpZW50UHJvdG9QAVo/Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvYXBpY2xpZW50L3YxO2FwaWNsaWVudHYxogIDRkFYqgISRnVndWUuQXBpY2xpZW50LlYxygISRnVndWVcQXBpY2xpZW50XFYx4gIeRnVndWVcQXBpY2xpZW50XFYxXEdQQk1ldGFkYXRh6gIURnVndWU6OkFwaWNsaWVudDo6VjFiBnByb3RvMw");
+  fileDesc("CiJmdWd1ZS9hcGljbGllbnQvdjEvYXBpY2xpZW50LnByb3RvEhJmdWd1ZS5hcGljbGllbnQudjEiPwoMQXBpRmlsZVN0YW1wEg8KB3ZlcnNpb24YASABKAkSDAoEc2l6ZRgCIAEoAxIQCghtdGltZV9ucxgDIAEoAyJJCgxBcGlGaWxlSXNzdWUSDAoEcGF0aBgBIAEoCRIMCgRsaW5lGAIgASgFEgwKBGNvZGUYAyABKAkSDwoHbWVzc2FnZRgEIAEoCSIrCg5BcGlEdXBsaWNhdGVJZBIKCgJpZBgBIAEoCRINCgVwYXRocxgCIAMoCSJLCgtBcGlLZXlWYWx1ZRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAkSFAoHZW5hYmxlZBgDIAEoCEgAiAEBQgoKCF9lbmFibGVkIioKC0FwaVZhcmlhYmxlEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkiZwoOQXBpRW52VmFyaWFibGUSDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCRIOCgZzZWNyZXQYAyABKAgSEgoKc2VjcmV0X3JlZhgEIAEoCRIUCgxzZWNyZXRfc2NvcGUYBSABKAkiegoQQXBpTXVsdGlwYXJ0UGFydBIMCgRuYW1lGAEgASgJEg0KBXZhbHVlGAIgASgJEhEKCWZpbGVfcGF0aBgDIAEoCRIUCgxjb250ZW50X3R5cGUYBCABKAkSFAoHZW5hYmxlZBgFIAEoCEgAiAEBQgoKCF9lbmFibGVkIjIKDkFwaUdyYXBoUUxCb2R5Eg0KBXF1ZXJ5GAEgASgJEhEKCXZhcmlhYmxlcxgCIAEoCSLoAQoHQXBpQm9keRIMCgRraW5kGAEgASgJEgwKBHRleHQYAiABKAkSEQoJYm9keV9maWxlGAMgASgJEi0KBGZvcm0YBCADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpS2V5VmFsdWUSNwoJbXVsdGlwYXJ0GAUgAygLMiQuZnVndWUuYXBpY2xpZW50LnYxLkFwaU11bHRpcGFydFBhcnQSEQoJZmlsZV9wYXRoGAYgASgJEjMKB2dyYXBocWwYByABKAsyIi5mdWd1ZS5hcGljbGllbnQudjEuQXBpR3JhcGhRTEJvZHkihgEKD0FwaUh0dHBTZXR0aW5ncxIXCg90aW1lb3V0X3NlY29uZHMYASABKAUSHQoQZm9sbG93X3JlZGlyZWN0cxgCIAEoCEgAiAEBEhcKCnZlcmlmeV90bHMYAyABKAhIAYgBAUITChFfZm9sbG93X3JlZGlyZWN0c0INCgtfdmVyaWZ5X3RscyLwAQoNQXBpSHR0cFRhcmdldBIOCgZtZXRob2QYASABKAkSCwoDdXJsGAIgASgJEi4KBXF1ZXJ5GAMgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaUtleVZhbHVlEjAKB2hlYWRlcnMYBCADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpS2V5VmFsdWUSKQoEYm9keRgFIAEoCzIbLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlCb2R5EjUKCHNldHRpbmdzGAYgASgLMiMuZnVndWUuYXBpY2xpZW50LnYxLkFwaUh0dHBTZXR0aW5ncyKLAQoHQXBpQXV0aBIMCgR0eXBlGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJEg0KBXRva2VuGAQgASgJEhQKDGFwaV9rZXlfbmFtZRgFIAEoCRIVCg1hcGlfa2V5X3ZhbHVlGAYgASgJEhIKCmFwaV9rZXlfaW4YByABKAkiUgoOQXBpRXh0cmFjdFJ1bGUSDAoEbmFtZRgBIAEoCRIOCgZzb3VyY2UYAiABKAkSEgoKZXhwcmVzc2lvbhgDIAEoCRIOCgZzZWNyZXQYBCABKAgiVwoNQXBpQXNzZXJ0UnVsZRIOCgZzb3VyY2UYASABKAkSEgoKZXhwcmVzc2lvbhgCIAEoCRIQCghvcGVyYXRvchgDIAEoCRIQCghleHBlY3RlZBgEIAEoCSLhAgoKQXBpUmVxdWVzdBIOCgZzY2hlbWEYASABKAUSCgoCaWQYAiABKAkSDAoEbmFtZRgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRIQCghwcm90b2NvbBgFIAEoCRIxCgRodHRwGAYgASgLMiEuZnVndWUuYXBpY2xpZW50LnYxLkFwaUh0dHBUYXJnZXRIABIpCgRhdXRoGAcgASgLMhsuZnVndWUuYXBpY2xpZW50LnYxLkFwaUF1dGgSMwoHZXh0cmFjdBgIIAMoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlFeHRyYWN0UnVsZRIxCgZhc3NlcnQYCSADKAsyIS5mdWd1ZS5hcGljbGllbnQudjEuQXBpQXNzZXJ0UnVsZRIyCgl2YXJpYWJsZXMYCiADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpVmFyaWFibGVCCAoGdGFyZ2V0IroBCglBcGlGb2xkZXISDgoGc2NoZW1hGAEgASgFEgwKBG5hbWUYAiABKAkSMgoJdmFyaWFibGVzGAMgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaVZhcmlhYmxlEikKBGF1dGgYBCABKAsyGy5mdWd1ZS5hcGljbGllbnQudjEuQXBpQXV0aBIwCgdoZWFkZXJzGAUgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaUtleVZhbHVlIn8KD0FwaUZvbGRlclJlY29yZBIMCgRwYXRoGAEgASgJEi8KBXN0YW1wGAIgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcBItCgZmb2xkZXIYAyABKAsyHS5mdWd1ZS5hcGljbGllbnQudjEuQXBpRm9sZGVyIo4BChFBcGlSZXF1ZXN0U3VtbWFyeRIMCgRwYXRoGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkSEAoIcHJvdG9jb2wYBCABKAkSDgoGbWV0aG9kGAUgASgJEi8KBXN0YW1wGAYgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcCKCAQoQQXBpUmVxdWVzdFJlY29yZBIMCgRwYXRoGAEgASgJEi8KBXN0YW1wGAIgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcBIvCgdyZXF1ZXN0GAMgASgLMh4uZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3Qi2gEKDkFwaUVudmlyb25tZW50Eg4KBnNjaGVtYRgBIAEoBRIMCgRuYW1lGAIgASgJEhEKCWVudl9sYWJlbBgDIAEoCRI1Cgl2YXJpYWJsZXMYBCADKAsyIi5mdWd1ZS5hcGljbGllbnQudjEuQXBpRW52VmFyaWFibGUSDwoHb3JpZ2lucxgFIAMoCRIkChd3YXJuX2JlZm9yZV9wcm9kX3dyaXRlcxgGIAEoCEgAiAEBEg0KBWNvbG9yGAcgASgJQhoKGF93YXJuX2JlZm9yZV9wcm9kX3dyaXRlcyKcAQoUQXBpRW52aXJvbm1lbnRSZWNvcmQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEi8KBXN0YW1wGAMgASgLMiAuZnVndWUuYXBpY2xpZW50LnYxLkFwaUZpbGVTdGFtcBI3CgtlbnZpcm9ubWVudBgEIAEoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlFbnZpcm9ubWVudCJBChZMaXN0Q29sbGVjdGlvbnNSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAki+wEKF0xpc3RDb2xsZWN0aW9uc1Jlc3BvbnNlEjQKB2ZvbGRlcnMYASADKAsyIy5mdWd1ZS5hcGljbGllbnQudjEuQXBpRm9sZGVyUmVjb3JkEjcKCHJlcXVlc3RzGAIgAygLMiUuZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3RTdW1tYXJ5EjYKDGJyb2tlbl9maWxlcxgDIAMoCzIgLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlGaWxlSXNzdWUSOQoNZHVwbGljYXRlX2lkcxgEIAMoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlEdXBsaWNhdGVJZCJKChFHZXRSZXF1ZXN0UmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkiSgoSR2V0UmVxdWVzdFJlc3BvbnNlEjQKBnJlY29yZBgBIAEoCzIkLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlSZXF1ZXN0UmVjb3JkIpIBChJTYXZlUmVxdWVzdFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRwYXRoGAMgASgJEhQKDGJhc2VfdmVyc2lvbhgEIAEoCRIvCgdyZXF1ZXN0GAUgASgLMh4uZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3QiSwoTU2F2ZVJlcXVlc3RSZXNwb25zZRI0CgZyZWNvcmQYASABKAsyJC5mdWd1ZS5hcGljbGllbnQudjEuQXBpUmVxdWVzdFJlY29yZCJjChREZWxldGVSZXF1ZXN0UmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSFAoMYmFzZV92ZXJzaW9uGAQgASgJIhcKFURlbGV0ZVJlcXVlc3RSZXNwb25zZSJ3ChJNb3ZlUmVxdWVzdFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIRCglmcm9tX3BhdGgYAyABKAkSDwoHdG9fcGF0aBgEIAEoCRIUCgxiYXNlX3ZlcnNpb24YBSABKAkiSwoTTW92ZVJlcXVlc3RSZXNwb25zZRI0CgZyZWNvcmQYASABKAsyJC5mdWd1ZS5hcGljbGllbnQudjEuQXBpUmVxdWVzdFJlY29yZCJCChdMaXN0RW52aXJvbm1lbnRzUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJIpIBChhMaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USPgoMZW52aXJvbm1lbnRzGAEgAygLMiguZnVndWUuYXBpY2xpZW50LnYxLkFwaUVudmlyb25tZW50UmVjb3JkEjYKDGJyb2tlbl9maWxlcxgCIAMoCzIgLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlGaWxlSXNzdWUingEKFlNhdmVFbnZpcm9ubWVudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRuYW1lGAMgASgJEhQKDGJhc2VfdmVyc2lvbhgEIAEoCRI3CgtlbnZpcm9ubWVudBgFIAEoCzIiLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlFbnZpcm9ubWVudCJTChdTYXZlRW52aXJvbm1lbnRSZXNwb25zZRI4CgZyZWNvcmQYASABKAsyKC5mdWd1ZS5hcGljbGllbnQudjEuQXBpRW52aXJvbm1lbnRSZWNvcmQiZwoYRGVsZXRlRW52aXJvbm1lbnRSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAkSDAoEbmFtZRgDIAEoCRIUCgxiYXNlX3ZlcnNpb24YBCABKAkiGwoZRGVsZXRlRW52aXJvbm1lbnRSZXNwb25zZSJNChtTZXRBY3RpdmVFbnZpcm9ubWVudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhgKEGVudmlyb25tZW50X25hbWUYAiABKAkiHgocU2V0QWN0aXZlRW52aXJvbm1lbnRSZXNwb25zZSIzChtHZXRBY3RpdmVFbnZpcm9ubWVudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJIjgKHEdldEFjdGl2ZUVudmlyb25tZW50UmVzcG9uc2USGAoQZW52aXJvbm1lbnRfbmFtZRgBIAEoCSJoChVQcmV2aWV3UmVxdWVzdFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRwYXRoGAMgASgJEhgKEGVudmlyb25tZW50X25hbWUYBCABKAkimQIKFlByZXZpZXdSZXF1ZXN0UmVzcG9uc2USEAoIcHJvdG9jb2wYASABKAkSDgoGbWV0aG9kGAIgASgJEgsKA3VybBgDIAEoCRIuCgVxdWVyeRgEIAMoCzIfLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlLZXlWYWx1ZRIwCgdoZWFkZXJzGAUgAygLMh8uZnVndWUuYXBpY2xpZW50LnYxLkFwaUtleVZhbHVlEikKBGJvZHkYBiABKAsyGy5mdWd1ZS5hcGljbGllbnQudjEuQXBpQm9keRIpCgRhdXRoGAcgASgLMhsuZnVndWUuYXBpY2xpZW50LnYxLkFwaUF1dGgSGAoQc2VjcmV0X3ZhcmlhYmxlcxgIIAMoCSLqAQoLU2VuZFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIMCgRwYXRoGAMgASgJEjYKDmlubGluZV9yZXF1ZXN0GAQgASgLMh4uZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlcXVlc3QSGAoQZW52aXJvbm1lbnRfbmFtZRgFIAEoCRIiChp3YXJuaW5nX2NvbmZpcm1hdGlvbl90b2tlbhgGIAEoCRIYChBzYXZlX2dyYW50X3Rva2VuGAggASgJSgQIBxAIUg5zYXZlX2JvZHlfcGF0aCJqCg9BcGlQaGFzZVRpbWluZ3MSDgoGZG5zX21zGAEgASgDEg4KBnRjcF9tcxgCIAEoAxIOCgZ0bHNfbXMYAyABKAMSFQoNZmlyc3RfYnl0ZV9tcxgEIAEoAxIQCgh0b3RhbF9tcxgFIAEoAyJGCg5BcGlSZWRpcmVjdEhvcBITCgtzdGF0dXNfY29kZRgBIAEoBRILCgN1cmwYAiABKAkSEgoKZG93bmdyYWRlZBgDIAEoCCJtCg9BcGlTdGFydGVkRXZlbnQSEAoIcHJvdG9jb2wYASABKAkSDgoGbWV0aG9kGAIgASgJEhMKC2Rpc3BsYXlfdXJsGAMgASgJEhAKCGVudl9uYW1lGAQgASgJEhEKCWVudl9sYWJlbBgFIAEoCSKQAQoRQXBpQ29ubmVjdGVkRXZlbnQSFQoNcHJvdG9jb2xfdXNlZBgBIAEoCRI0Cgd0aW1pbmdzGAIgASgLMiMuZnVndWUuYXBpY2xpZW50LnYxLkFwaVBoYXNlVGltaW5ncxIUCgxpbnNlY3VyZV90bHMYAyABKAgSGAoQbWV0YWRhdGFfYWRkcmVzcxgEIAEoCCJ7CgxBcGlTZW50RXZlbnQSDgoGbWV0aG9kGAEgASgJEjAKB2hlYWRlcnMYAiADKAsyHy5mdWd1ZS5hcGljbGllbnQudjEuQXBpS2V5VmFsdWUSEgoKYnl0ZXNfc2VudBgDIAEoAxIVCg1wcm90b2NvbF91c2VkGAQgASgJIqEBChBBcGlSZWNlaXZlZEV2ZW50Eg8KB2lzX2hlYWQYASABKAgSEwoLc3RhdHVzX2NvZGUYAiABKAUSEwoLc3RhdHVzX3RleHQYAyABKAkSMAoHaGVhZGVycxgEIAMoCzIfLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlLZXlWYWx1ZRINCgVjaHVuaxgFIAEoDBIRCgl0cnVuY2F0ZWQYBiABKAgitgIKDkFwaUNsb3NlZEV2ZW50EhMKC3N0YXR1c19jb2RlGAEgASgFEjQKB3RpbWluZ3MYAiABKAsyIy5mdWd1ZS5hcGljbGllbnQudjEuQXBpUGhhc2VUaW1pbmdzEhIKCmJ5dGVzX3NlbnQYAyABKAMSFgoOYnl0ZXNfcmVjZWl2ZWQYBCABKAMSFgoOYm9keV90cnVuY2F0ZWQYBSABKAgSFQoNc2F2ZWRfdG9fZmlsZRgGIAEoCBISCgpzYXZlZF9wYXRoGAcgASgJEjoKDnJlZGlyZWN0X2NoYWluGAggAygLMiIuZnVndWUuYXBpY2xpZW50LnYxLkFwaVJlZGlyZWN0SG9wEhQKDGluc2VjdXJlX3RscxgJIAEoCBIYChBtZXRhZGF0YV9hZGRyZXNzGAogASgIIj0KDUFwaUVycm9yRXZlbnQSDAoEY29kZRgBIAEoCRINCgVwaGFzZRgCIAEoCRIPCgdtZXNzYWdlGAMgASgJIjAKD0FwaVdhcm5pbmdFdmVudBIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkiRAoOQXBpV2FybmluZ0l0ZW0SDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEhMKC2Nhbl9kaXNhYmxlGAMgASgIIrUBChdBcGlXYXJuaW5nUmVxdWlyZWRFdmVudBIOCgZtZXRob2QYASABKAkSEwoLZGlzcGxheV91cmwYAiABKAkSEQoJZW52X2xhYmVsGAMgASgJEjQKCHdhcm5pbmdzGAQgAygLMiIuZnVndWUuYXBpY2xpZW50LnYxLkFwaVdhcm5pbmdJdGVtEhAKCGVudl9uYW1lGAUgASgJEhoKEmNvbmZpcm1hdGlvbl90b2tlbhgGIAEoCSKbBAoMU2VuZFJlc3BvbnNlEhMKC2V4Y2hhbmdlX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSFAoMdGltZXN0YW1wX21zGAMgASgDEjYKB3N0YXJ0ZWQYBCABKAsyIy5mdWd1ZS5hcGljbGllbnQudjEuQXBpU3RhcnRlZEV2ZW50SAASOgoJY29ubmVjdGVkGAUgASgLMiUuZnVndWUuYXBpY2xpZW50LnYxLkFwaUNvbm5lY3RlZEV2ZW50SAASMAoEc2VudBgGIAEoCzIgLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlTZW50RXZlbnRIABI4CghyZWNlaXZlZBgHIAEoCzIkLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlSZWNlaXZlZEV2ZW50SAASNAoGY2xvc2VkGAggASgLMiIuZnVndWUuYXBpY2xpZW50LnYxLkFwaUNsb3NlZEV2ZW50SAASMgoFZXJyb3IYCSABKAsyIS5mdWd1ZS5hcGljbGllbnQudjEuQXBpRXJyb3JFdmVudEgAEjYKB3dhcm5pbmcYCiABKAsyIy5mdWd1ZS5hcGljbGllbnQudjEuQXBpV2FybmluZ0V2ZW50SAASRwoQd2FybmluZ19yZXF1aXJlZBgLIAEoCzIrLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlXYXJuaW5nUmVxdWlyZWRFdmVudEgAQgcKBWV2ZW50IiQKDUNhbmNlbFJlcXVlc3QSEwoLZXhjaGFuZ2VfaWQYASABKAkiIgoOQ2FuY2VsUmVzcG9uc2USEAoIY2FuY2VsZWQYASABKAgiRQoTQ2xlYXJDb29raWVzUmVxdWVzdBIUCgx3b3Jrc3BhY2VfaWQYASABKAkSGAoQZW52aXJvbm1lbnRfbmFtZRgCIAEoCSIWChRDbGVhckNvb2tpZXNSZXNwb25zZSJZChhSZWdpc3RlclNhdmVHcmFudFJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSGQoRb3ZlcndyaXRlX2FsbG93ZWQYAyABKAgiUQoZUmVnaXN0ZXJTYXZlR3JhbnRSZXNwb25zZRINCgV0b2tlbhgBIAEoCRIVCg1leHBpcmVzX2F0X21zGAIgASgDEg4KBmV4aXN0cxgDIAEoCCKuAQoQQXBpU2VjcmV0QmluZGluZxIUCgx3b3Jrc3BhY2VfaWQYASABKAkSEQoJcm9vdF9uYW1lGAIgASgJEhgKEGVudmlyb25tZW50X25hbWUYAyABKAkSFQoNdmFyaWFibGVfbmFtZRgEIAEoCRISCgpzZWNyZXRfcmVmGAUgASgJEhQKDHNlY3JldF9zY29wZRgGIAEoCRIWCg5hcHByb3ZlZF9hdF9tcxgHIAEoAyJeChlMaXN0U2VjcmV0QmluZGluZ3NSZXF1ZXN0EhQKDHdvcmtzcGFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAkSGAoQZW52aXJvbm1lbnRfbmFtZRgDIAEoCSJUChpMaXN0U2VjcmV0QmluZGluZ3NSZXNwb25zZRI2CghiaW5kaW5ncxgBIAMoCzIkLmZ1Z3VlLmFwaWNsaWVudC52MS5BcGlTZWNyZXRCaW5kaW5nIqEBChtBcHByb3ZlU2VjcmV0QmluZGluZ1JlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEhEKCXJvb3RfbmFtZRgCIAEoCRIYChBlbnZpcm9ubWVudF9uYW1lGAMgASgJEhUKDXZhcmlhYmxlX25hbWUYBCABKAkSEgoKc2VjcmV0X3JlZhgFIAEoCRIUCgxzZWNyZXRfc2NvcGUYBiABKAkiVQocQXBwcm92ZVNlY3JldEJpbmRpbmdSZXNwb25zZRI1CgdiaW5kaW5nGAEgASgLMiQuZnVndWUuYXBpY2xpZW50LnYxLkFwaVNlY3JldEJpbmRpbmcykA4KEEFwaUNsaWVudFNlcnZpY2USagoPTGlzdENvbGxlY3Rpb25zEiouZnVndWUuYXBpY2xpZW50LnYxLkxpc3RDb2xsZWN0aW9uc1JlcXVlc3QaKy5mdWd1ZS5hcGljbGllbnQudjEuTGlzdENvbGxlY3Rpb25zUmVzcG9uc2USWwoKR2V0UmVxdWVzdBIlLmZ1Z3VlLmFwaWNsaWVudC52MS5HZXRSZXF1ZXN0UmVxdWVzdBomLmZ1Z3VlLmFwaWNsaWVudC52MS5HZXRSZXF1ZXN0UmVzcG9uc2USXgoLU2F2ZVJlcXVlc3QSJi5mdWd1ZS5hcGljbGllbnQudjEuU2F2ZVJlcXVlc3RSZXF1ZXN0GicuZnVndWUuYXBpY2xpZW50LnYxLlNhdmVSZXF1ZXN0UmVzcG9uc2USZAoNRGVsZXRlUmVxdWVzdBIoLmZ1Z3VlLmFwaWNsaWVudC52MS5EZWxldGVSZXF1ZXN0UmVxdWVzdBopLmZ1Z3VlLmFwaWNsaWVudC52MS5EZWxldGVSZXF1ZXN0UmVzcG9uc2USXgoLTW92ZVJlcXVlc3QSJi5mdWd1ZS5hcGljbGllbnQudjEuTW92ZVJlcXVlc3RSZXF1ZXN0GicuZnVndWUuYXBpY2xpZW50LnYxLk1vdmVSZXF1ZXN0UmVzcG9uc2USbQoQTGlzdEVudmlyb25tZW50cxIrLmZ1Z3VlLmFwaWNsaWVudC52MS5MaXN0RW52aXJvbm1lbnRzUmVxdWVzdBosLmZ1Z3VlLmFwaWNsaWVudC52MS5MaXN0RW52aXJvbm1lbnRzUmVzcG9uc2USagoPU2F2ZUVudmlyb25tZW50EiouZnVndWUuYXBpY2xpZW50LnYxLlNhdmVFbnZpcm9ubWVudFJlcXVlc3QaKy5mdWd1ZS5hcGljbGllbnQudjEuU2F2ZUVudmlyb25tZW50UmVzcG9uc2UScAoRRGVsZXRlRW52aXJvbm1lbnQSLC5mdWd1ZS5hcGljbGllbnQudjEuRGVsZXRlRW52aXJvbm1lbnRSZXF1ZXN0Gi0uZnVndWUuYXBpY2xpZW50LnYxLkRlbGV0ZUVudmlyb25tZW50UmVzcG9uc2USeQoUU2V0QWN0aXZlRW52aXJvbm1lbnQSLy5mdWd1ZS5hcGljbGllbnQudjEuU2V0QWN0aXZlRW52aXJvbm1lbnRSZXF1ZXN0GjAuZnVndWUuYXBpY2xpZW50LnYxLlNldEFjdGl2ZUVudmlyb25tZW50UmVzcG9uc2USeQoUR2V0QWN0aXZlRW52aXJvbm1lbnQSLy5mdWd1ZS5hcGljbGllbnQudjEuR2V0QWN0aXZlRW52aXJvbm1lbnRSZXF1ZXN0GjAuZnVndWUuYXBpY2xpZW50LnYxLkdldEFjdGl2ZUVudmlyb25tZW50UmVzcG9uc2USZwoOUHJldmlld1JlcXVlc3QSKS5mdWd1ZS5hcGljbGllbnQudjEuUHJldmlld1JlcXVlc3RSZXF1ZXN0GiouZnVndWUuYXBpY2xpZW50LnYxLlByZXZpZXdSZXF1ZXN0UmVzcG9uc2USSwoEU2VuZBIfLmZ1Z3VlLmFwaWNsaWVudC52MS5TZW5kUmVxdWVzdBogLmZ1Z3VlLmFwaWNsaWVudC52MS5TZW5kUmVzcG9uc2UwARJPCgZDYW5jZWwSIS5mdWd1ZS5hcGljbGllbnQudjEuQ2FuY2VsUmVxdWVzdBoiLmZ1Z3VlLmFwaWNsaWVudC52MS5DYW5jZWxSZXNwb25zZRJhCgxDbGVhckNvb2tpZXMSJy5mdWd1ZS5hcGljbGllbnQudjEuQ2xlYXJDb29raWVzUmVxdWVzdBooLmZ1Z3VlLmFwaWNsaWVudC52MS5DbGVhckNvb2tpZXNSZXNwb25zZRJwChFSZWdpc3RlclNhdmVHcmFudBIsLmZ1Z3VlLmFwaWNsaWVudC52MS5SZWdpc3RlclNhdmVHcmFudFJlcXVlc3QaLS5mdWd1ZS5hcGljbGllbnQudjEuUmVnaXN0ZXJTYXZlR3JhbnRSZXNwb25zZRJzChJMaXN0U2VjcmV0QmluZGluZ3MSLS5mdWd1ZS5hcGljbGllbnQudjEuTGlzdFNlY3JldEJpbmRpbmdzUmVxdWVzdBouLmZ1Z3VlLmFwaWNsaWVudC52MS5MaXN0U2VjcmV0QmluZGluZ3NSZXNwb25zZRJ5ChRBcHByb3ZlU2VjcmV0QmluZGluZxIvLmZ1Z3VlLmFwaWNsaWVudC52MS5BcHByb3ZlU2VjcmV0QmluZGluZ1JlcXVlc3QaMC5mdWd1ZS5hcGljbGllbnQudjEuQXBwcm92ZVNlY3JldEJpbmRpbmdSZXNwb25zZULTAQoWY29tLmZ1Z3VlLmFwaWNsaWVudC52MUIOQXBpY2xpZW50UHJvdG9QAVo/Z2l0aHViLmNvbS9zeXVyb2Rldi9mdWd1ZS9wa2cvcGIvZnVndWUvYXBpY2xpZW50L3YxO2FwaWNsaWVudHYxogIDRkFYqgISRnVndWUuQXBpY2xpZW50LlYxygISRnVndWVcQXBpY2xpZW50XFYx4gIeRnVndWVcQXBpY2xpZW50XFYxXEdQQk1ldGFkYXRh6gIURnVndWU6OkFwaWNsaWVudDo6VjFiBnByb3RvMw");
 
 /**
  * @generated from message fugue.apiclient.v1.ApiFileStamp
@@ -1295,6 +1295,793 @@ export const PreviewRequestResponseSchema: GenMessage<PreviewRequestResponse> = 
   messageDesc(file_fugue_apiclient_v1_apiclient, 42);
 
 /**
+ * @generated from message fugue.apiclient.v1.SendRequest
+ */
+export type SendRequest = Message<"fugue.apiclient.v1.SendRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string root_name = 2;
+   */
+  rootName: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * @generated from field: fugue.apiclient.v1.ApiRequest inline_request = 4;
+   */
+  inlineRequest?: ApiRequest | undefined;
+
+  /**
+   * @generated from field: string environment_name = 5;
+   */
+  environmentName: string;
+
+  /**
+   * @generated from field: string warning_confirmation_token = 6;
+   */
+  warningConfirmationToken: string;
+
+  /**
+   * @generated from field: string save_grant_token = 8;
+   */
+  saveGrantToken: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.SendRequest.
+ * Use `create(SendRequestSchema)` to create a new message.
+ */
+export const SendRequestSchema: GenMessage<SendRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 43);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiPhaseTimings
+ */
+export type ApiPhaseTimings = Message<"fugue.apiclient.v1.ApiPhaseTimings"> & {
+  /**
+   * @generated from field: int64 dns_ms = 1;
+   */
+  dnsMs: bigint;
+
+  /**
+   * @generated from field: int64 tcp_ms = 2;
+   */
+  tcpMs: bigint;
+
+  /**
+   * @generated from field: int64 tls_ms = 3;
+   */
+  tlsMs: bigint;
+
+  /**
+   * @generated from field: int64 first_byte_ms = 4;
+   */
+  firstByteMs: bigint;
+
+  /**
+   * @generated from field: int64 total_ms = 5;
+   */
+  totalMs: bigint;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiPhaseTimings.
+ * Use `create(ApiPhaseTimingsSchema)` to create a new message.
+ */
+export const ApiPhaseTimingsSchema: GenMessage<ApiPhaseTimings> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 44);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiRedirectHop
+ */
+export type ApiRedirectHop = Message<"fugue.apiclient.v1.ApiRedirectHop"> & {
+  /**
+   * @generated from field: int32 status_code = 1;
+   */
+  statusCode: number;
+
+  /**
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * @generated from field: bool downgraded = 3;
+   */
+  downgraded: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiRedirectHop.
+ * Use `create(ApiRedirectHopSchema)` to create a new message.
+ */
+export const ApiRedirectHopSchema: GenMessage<ApiRedirectHop> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 45);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiStartedEvent
+ */
+export type ApiStartedEvent = Message<"fugue.apiclient.v1.ApiStartedEvent"> & {
+  /**
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * @generated from field: string method = 2;
+   */
+  method: string;
+
+  /**
+   * @generated from field: string display_url = 3;
+   */
+  displayUrl: string;
+
+  /**
+   * @generated from field: string env_name = 4;
+   */
+  envName: string;
+
+  /**
+   * @generated from field: string env_label = 5;
+   */
+  envLabel: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiStartedEvent.
+ * Use `create(ApiStartedEventSchema)` to create a new message.
+ */
+export const ApiStartedEventSchema: GenMessage<ApiStartedEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 46);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiConnectedEvent
+ */
+export type ApiConnectedEvent = Message<"fugue.apiclient.v1.ApiConnectedEvent"> & {
+  /**
+   * @generated from field: string protocol_used = 1;
+   */
+  protocolUsed: string;
+
+  /**
+   * @generated from field: fugue.apiclient.v1.ApiPhaseTimings timings = 2;
+   */
+  timings?: ApiPhaseTimings | undefined;
+
+  /**
+   * @generated from field: bool insecure_tls = 3;
+   */
+  insecureTls: boolean;
+
+  /**
+   * @generated from field: bool metadata_address = 4;
+   */
+  metadataAddress: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiConnectedEvent.
+ * Use `create(ApiConnectedEventSchema)` to create a new message.
+ */
+export const ApiConnectedEventSchema: GenMessage<ApiConnectedEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 47);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiSentEvent
+ */
+export type ApiSentEvent = Message<"fugue.apiclient.v1.ApiSentEvent"> & {
+  /**
+   * @generated from field: string method = 1;
+   */
+  method: string;
+
+  /**
+   * @generated from field: repeated fugue.apiclient.v1.ApiKeyValue headers = 2;
+   */
+  headers: ApiKeyValue[];
+
+  /**
+   * @generated from field: int64 bytes_sent = 3;
+   */
+  bytesSent: bigint;
+
+  /**
+   * @generated from field: string protocol_used = 4;
+   */
+  protocolUsed: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiSentEvent.
+ * Use `create(ApiSentEventSchema)` to create a new message.
+ */
+export const ApiSentEventSchema: GenMessage<ApiSentEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 48);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiReceivedEvent
+ */
+export type ApiReceivedEvent = Message<"fugue.apiclient.v1.ApiReceivedEvent"> & {
+  /**
+   * @generated from field: bool is_head = 1;
+   */
+  isHead: boolean;
+
+  /**
+   * @generated from field: int32 status_code = 2;
+   */
+  statusCode: number;
+
+  /**
+   * @generated from field: string status_text = 3;
+   */
+  statusText: string;
+
+  /**
+   * @generated from field: repeated fugue.apiclient.v1.ApiKeyValue headers = 4;
+   */
+  headers: ApiKeyValue[];
+
+  /**
+   * @generated from field: bytes chunk = 5;
+   */
+  chunk: Uint8Array;
+
+  /**
+   * @generated from field: bool truncated = 6;
+   */
+  truncated: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiReceivedEvent.
+ * Use `create(ApiReceivedEventSchema)` to create a new message.
+ */
+export const ApiReceivedEventSchema: GenMessage<ApiReceivedEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 49);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiClosedEvent
+ */
+export type ApiClosedEvent = Message<"fugue.apiclient.v1.ApiClosedEvent"> & {
+  /**
+   * @generated from field: int32 status_code = 1;
+   */
+  statusCode: number;
+
+  /**
+   * @generated from field: fugue.apiclient.v1.ApiPhaseTimings timings = 2;
+   */
+  timings?: ApiPhaseTimings | undefined;
+
+  /**
+   * @generated from field: int64 bytes_sent = 3;
+   */
+  bytesSent: bigint;
+
+  /**
+   * @generated from field: int64 bytes_received = 4;
+   */
+  bytesReceived: bigint;
+
+  /**
+   * @generated from field: bool body_truncated = 5;
+   */
+  bodyTruncated: boolean;
+
+  /**
+   * @generated from field: bool saved_to_file = 6;
+   */
+  savedToFile: boolean;
+
+  /**
+   * @generated from field: string saved_path = 7;
+   */
+  savedPath: string;
+
+  /**
+   * @generated from field: repeated fugue.apiclient.v1.ApiRedirectHop redirect_chain = 8;
+   */
+  redirectChain: ApiRedirectHop[];
+
+  /**
+   * @generated from field: bool insecure_tls = 9;
+   */
+  insecureTls: boolean;
+
+  /**
+   * @generated from field: bool metadata_address = 10;
+   */
+  metadataAddress: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiClosedEvent.
+ * Use `create(ApiClosedEventSchema)` to create a new message.
+ */
+export const ApiClosedEventSchema: GenMessage<ApiClosedEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 50);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiErrorEvent
+ */
+export type ApiErrorEvent = Message<"fugue.apiclient.v1.ApiErrorEvent"> & {
+  /**
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string phase = 2;
+   */
+  phase: string;
+
+  /**
+   * @generated from field: string message = 3;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiErrorEvent.
+ * Use `create(ApiErrorEventSchema)` to create a new message.
+ */
+export const ApiErrorEventSchema: GenMessage<ApiErrorEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 51);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiWarningEvent
+ */
+export type ApiWarningEvent = Message<"fugue.apiclient.v1.ApiWarningEvent"> & {
+  /**
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiWarningEvent.
+ * Use `create(ApiWarningEventSchema)` to create a new message.
+ */
+export const ApiWarningEventSchema: GenMessage<ApiWarningEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 52);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiWarningItem
+ */
+export type ApiWarningItem = Message<"fugue.apiclient.v1.ApiWarningItem"> & {
+  /**
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string message = 2;
+   */
+  message: string;
+
+  /**
+   * @generated from field: bool can_disable = 3;
+   */
+  canDisable: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiWarningItem.
+ * Use `create(ApiWarningItemSchema)` to create a new message.
+ */
+export const ApiWarningItemSchema: GenMessage<ApiWarningItem> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 53);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiWarningRequiredEvent
+ */
+export type ApiWarningRequiredEvent = Message<"fugue.apiclient.v1.ApiWarningRequiredEvent"> & {
+  /**
+   * @generated from field: string method = 1;
+   */
+  method: string;
+
+  /**
+   * @generated from field: string display_url = 2;
+   */
+  displayUrl: string;
+
+  /**
+   * @generated from field: string env_label = 3;
+   */
+  envLabel: string;
+
+  /**
+   * @generated from field: repeated fugue.apiclient.v1.ApiWarningItem warnings = 4;
+   */
+  warnings: ApiWarningItem[];
+
+  /**
+   * @generated from field: string env_name = 5;
+   */
+  envName: string;
+
+  /**
+   * @generated from field: string confirmation_token = 6;
+   */
+  confirmationToken: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiWarningRequiredEvent.
+ * Use `create(ApiWarningRequiredEventSchema)` to create a new message.
+ */
+export const ApiWarningRequiredEventSchema: GenMessage<ApiWarningRequiredEvent> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 54);
+
+/**
+ * @generated from message fugue.apiclient.v1.SendResponse
+ */
+export type SendResponse = Message<"fugue.apiclient.v1.SendResponse"> & {
+  /**
+   * @generated from field: string exchange_id = 1;
+   */
+  exchangeId: string;
+
+  /**
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: int64 timestamp_ms = 3;
+   */
+  timestampMs: bigint;
+
+  /**
+   * @generated from oneof fugue.apiclient.v1.SendResponse.event
+   */
+  event: {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiStartedEvent started = 4;
+     */
+    value: ApiStartedEvent;
+    case: "started";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiConnectedEvent connected = 5;
+     */
+    value: ApiConnectedEvent;
+    case: "connected";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiSentEvent sent = 6;
+     */
+    value: ApiSentEvent;
+    case: "sent";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiReceivedEvent received = 7;
+     */
+    value: ApiReceivedEvent;
+    case: "received";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiClosedEvent closed = 8;
+     */
+    value: ApiClosedEvent;
+    case: "closed";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiErrorEvent error = 9;
+     */
+    value: ApiErrorEvent;
+    case: "error";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiWarningEvent warning = 10;
+     */
+    value: ApiWarningEvent;
+    case: "warning";
+  } | {
+    /**
+     * @generated from field: fugue.apiclient.v1.ApiWarningRequiredEvent warning_required = 11;
+     */
+    value: ApiWarningRequiredEvent;
+    case: "warningRequired";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.SendResponse.
+ * Use `create(SendResponseSchema)` to create a new message.
+ */
+export const SendResponseSchema: GenMessage<SendResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 55);
+
+/**
+ * @generated from message fugue.apiclient.v1.CancelRequest
+ */
+export type CancelRequest = Message<"fugue.apiclient.v1.CancelRequest"> & {
+  /**
+   * @generated from field: string exchange_id = 1;
+   */
+  exchangeId: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.CancelRequest.
+ * Use `create(CancelRequestSchema)` to create a new message.
+ */
+export const CancelRequestSchema: GenMessage<CancelRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 56);
+
+/**
+ * @generated from message fugue.apiclient.v1.CancelResponse
+ */
+export type CancelResponse = Message<"fugue.apiclient.v1.CancelResponse"> & {
+  /**
+   * @generated from field: bool canceled = 1;
+   */
+  canceled: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.CancelResponse.
+ * Use `create(CancelResponseSchema)` to create a new message.
+ */
+export const CancelResponseSchema: GenMessage<CancelResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 57);
+
+/**
+ * @generated from message fugue.apiclient.v1.ClearCookiesRequest
+ */
+export type ClearCookiesRequest = Message<"fugue.apiclient.v1.ClearCookiesRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string environment_name = 2;
+   */
+  environmentName: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ClearCookiesRequest.
+ * Use `create(ClearCookiesRequestSchema)` to create a new message.
+ */
+export const ClearCookiesRequestSchema: GenMessage<ClearCookiesRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 58);
+
+/**
+ * @generated from message fugue.apiclient.v1.ClearCookiesResponse
+ */
+export type ClearCookiesResponse = Message<"fugue.apiclient.v1.ClearCookiesResponse"> & {
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ClearCookiesResponse.
+ * Use `create(ClearCookiesResponseSchema)` to create a new message.
+ */
+export const ClearCookiesResponseSchema: GenMessage<ClearCookiesResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 59);
+
+/**
+ * @generated from message fugue.apiclient.v1.RegisterSaveGrantRequest
+ */
+export type RegisterSaveGrantRequest = Message<"fugue.apiclient.v1.RegisterSaveGrantRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * @generated from field: bool overwrite_allowed = 3;
+   */
+  overwriteAllowed: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.RegisterSaveGrantRequest.
+ * Use `create(RegisterSaveGrantRequestSchema)` to create a new message.
+ */
+export const RegisterSaveGrantRequestSchema: GenMessage<RegisterSaveGrantRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 60);
+
+/**
+ * @generated from message fugue.apiclient.v1.RegisterSaveGrantResponse
+ */
+export type RegisterSaveGrantResponse = Message<"fugue.apiclient.v1.RegisterSaveGrantResponse"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * @generated from field: int64 expires_at_ms = 2;
+   */
+  expiresAtMs: bigint;
+
+  /**
+   * @generated from field: bool exists = 3;
+   */
+  exists: boolean;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.RegisterSaveGrantResponse.
+ * Use `create(RegisterSaveGrantResponseSchema)` to create a new message.
+ */
+export const RegisterSaveGrantResponseSchema: GenMessage<RegisterSaveGrantResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 61);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApiSecretBinding
+ */
+export type ApiSecretBinding = Message<"fugue.apiclient.v1.ApiSecretBinding"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string root_name = 2;
+   */
+  rootName: string;
+
+  /**
+   * @generated from field: string environment_name = 3;
+   */
+  environmentName: string;
+
+  /**
+   * @generated from field: string variable_name = 4;
+   */
+  variableName: string;
+
+  /**
+   * @generated from field: string secret_ref = 5;
+   */
+  secretRef: string;
+
+  /**
+   * @generated from field: string secret_scope = 6;
+   */
+  secretScope: string;
+
+  /**
+   * @generated from field: int64 approved_at_ms = 7;
+   */
+  approvedAtMs: bigint;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApiSecretBinding.
+ * Use `create(ApiSecretBindingSchema)` to create a new message.
+ */
+export const ApiSecretBindingSchema: GenMessage<ApiSecretBinding> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 62);
+
+/**
+ * @generated from message fugue.apiclient.v1.ListSecretBindingsRequest
+ */
+export type ListSecretBindingsRequest = Message<"fugue.apiclient.v1.ListSecretBindingsRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string root_name = 2;
+   */
+  rootName: string;
+
+  /**
+   * @generated from field: string environment_name = 3;
+   */
+  environmentName: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ListSecretBindingsRequest.
+ * Use `create(ListSecretBindingsRequestSchema)` to create a new message.
+ */
+export const ListSecretBindingsRequestSchema: GenMessage<ListSecretBindingsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 63);
+
+/**
+ * @generated from message fugue.apiclient.v1.ListSecretBindingsResponse
+ */
+export type ListSecretBindingsResponse = Message<"fugue.apiclient.v1.ListSecretBindingsResponse"> & {
+  /**
+   * @generated from field: repeated fugue.apiclient.v1.ApiSecretBinding bindings = 1;
+   */
+  bindings: ApiSecretBinding[];
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ListSecretBindingsResponse.
+ * Use `create(ListSecretBindingsResponseSchema)` to create a new message.
+ */
+export const ListSecretBindingsResponseSchema: GenMessage<ListSecretBindingsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 64);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApproveSecretBindingRequest
+ */
+export type ApproveSecretBindingRequest = Message<"fugue.apiclient.v1.ApproveSecretBindingRequest"> & {
+  /**
+   * @generated from field: string workspace_id = 1;
+   */
+  workspaceId: string;
+
+  /**
+   * @generated from field: string root_name = 2;
+   */
+  rootName: string;
+
+  /**
+   * @generated from field: string environment_name = 3;
+   */
+  environmentName: string;
+
+  /**
+   * @generated from field: string variable_name = 4;
+   */
+  variableName: string;
+
+  /**
+   * @generated from field: string secret_ref = 5;
+   */
+  secretRef: string;
+
+  /**
+   * @generated from field: string secret_scope = 6;
+   */
+  secretScope: string;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApproveSecretBindingRequest.
+ * Use `create(ApproveSecretBindingRequestSchema)` to create a new message.
+ */
+export const ApproveSecretBindingRequestSchema: GenMessage<ApproveSecretBindingRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 65);
+
+/**
+ * @generated from message fugue.apiclient.v1.ApproveSecretBindingResponse
+ */
+export type ApproveSecretBindingResponse = Message<"fugue.apiclient.v1.ApproveSecretBindingResponse"> & {
+  /**
+   * @generated from field: fugue.apiclient.v1.ApiSecretBinding binding = 1;
+   */
+  binding?: ApiSecretBinding | undefined;
+};
+
+/**
+ * Describes the message fugue.apiclient.v1.ApproveSecretBindingResponse.
+ * Use `create(ApproveSecretBindingResponseSchema)` to create a new message.
+ */
+export const ApproveSecretBindingResponseSchema: GenMessage<ApproveSecretBindingResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_apiclient_v1_apiclient, 66);
+
+/**
  * ApiClientService manages API collections, folders, requests, environments
  * and display-view previews for the local principal (api-client.mdx §11).
  * No RPC returns or accepts a secret value; secret variables reference names
@@ -1390,6 +2177,54 @@ export const ApiClientService: GenService<{
     methodKind: "unary";
     input: typeof PreviewRequestRequestSchema;
     output: typeof PreviewRequestResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.apiclient.v1.ApiClientService.Send
+   */
+  send: {
+    methodKind: "server_streaming";
+    input: typeof SendRequestSchema;
+    output: typeof SendResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.apiclient.v1.ApiClientService.Cancel
+   */
+  cancel: {
+    methodKind: "unary";
+    input: typeof CancelRequestSchema;
+    output: typeof CancelResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.apiclient.v1.ApiClientService.ClearCookies
+   */
+  clearCookies: {
+    methodKind: "unary";
+    input: typeof ClearCookiesRequestSchema;
+    output: typeof ClearCookiesResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.apiclient.v1.ApiClientService.RegisterSaveGrant
+   */
+  registerSaveGrant: {
+    methodKind: "unary";
+    input: typeof RegisterSaveGrantRequestSchema;
+    output: typeof RegisterSaveGrantResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.apiclient.v1.ApiClientService.ListSecretBindings
+   */
+  listSecretBindings: {
+    methodKind: "unary";
+    input: typeof ListSecretBindingsRequestSchema;
+    output: typeof ListSecretBindingsResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.apiclient.v1.ApiClientService.ApproveSecretBinding
+   */
+  approveSecretBinding: {
+    methodKind: "unary";
+    input: typeof ApproveSecretBindingRequestSchema;
+    output: typeof ApproveSecretBindingResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_fugue_apiclient_v1_apiclient, 0);

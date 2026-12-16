@@ -18,6 +18,12 @@ service ApiClientService {
   rpc SetActiveEnvironment(SetActiveEnvironmentRequest) returns (SetActiveEnvironmentResponse);
   rpc GetActiveEnvironment(GetActiveEnvironmentRequest) returns (GetActiveEnvironmentResponse);
   rpc PreviewRequest(PreviewRequestRequest) returns (PreviewRequestResponse);
+  rpc Send(SendRequest) returns (stream SendResponse);
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+  rpc ClearCookies(ClearCookiesRequest) returns (ClearCookiesResponse);
+  rpc RegisterSaveGrant(RegisterSaveGrantRequest) returns (RegisterSaveGrantResponse);
+  rpc ListSecretBindings(ListSecretBindingsRequest) returns (ListSecretBindingsResponse);
+  rpc ApproveSecretBinding(ApproveSecretBindingRequest) returns (ApproveSecretBindingResponse);
 }
 
 message ApiFileStamp {
@@ -298,4 +304,176 @@ message PreviewRequestResponse {
   ApiBody body = 6;
   ApiAuth auth = 7;
   repeated string secret_variables = 8;
+}
+
+message SendRequest {
+  reserved 7;
+  reserved "save_body_path";
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  ApiRequest inline_request = 4;
+  string environment_name = 5;
+  string warning_confirmation_token = 6;
+  string save_grant_token = 8;
+}
+
+message ApiPhaseTimings {
+  int64 dns_ms = 1;
+  int64 tcp_ms = 2;
+  int64 tls_ms = 3;
+  int64 first_byte_ms = 4;
+  int64 total_ms = 5;
+}
+
+message ApiRedirectHop {
+  int32 status_code = 1;
+  string url = 2;
+  bool downgraded = 3;
+}
+
+message ApiStartedEvent {
+  string protocol = 1;
+  string method = 2;
+  string display_url = 3;
+  string env_name = 4;
+  string env_label = 5;
+}
+
+message ApiConnectedEvent {
+  string protocol_used = 1;
+  ApiPhaseTimings timings = 2;
+  bool insecure_tls = 3;
+  bool metadata_address = 4;
+}
+
+message ApiSentEvent {
+  string method = 1;
+  repeated ApiKeyValue headers = 2;
+  int64 bytes_sent = 3;
+  string protocol_used = 4;
+}
+
+message ApiReceivedEvent {
+  bool is_head = 1;
+  int32 status_code = 2;
+  string status_text = 3;
+  repeated ApiKeyValue headers = 4;
+  bytes chunk = 5;
+  bool truncated = 6;
+}
+
+message ApiClosedEvent {
+  int32 status_code = 1;
+  ApiPhaseTimings timings = 2;
+  int64 bytes_sent = 3;
+  int64 bytes_received = 4;
+  bool body_truncated = 5;
+  bool saved_to_file = 6;
+  string saved_path = 7;
+  repeated ApiRedirectHop redirect_chain = 8;
+  bool insecure_tls = 9;
+  bool metadata_address = 10;
+}
+
+message ApiErrorEvent {
+  string code = 1;
+  string phase = 2;
+  string message = 3;
+}
+
+message ApiWarningEvent {
+  string code = 1;
+  string message = 2;
+}
+
+message ApiWarningItem {
+  string code = 1;
+  string message = 2;
+  bool can_disable = 3;
+}
+
+message ApiWarningRequiredEvent {
+  string method = 1;
+  string display_url = 2;
+  string env_label = 3;
+  repeated ApiWarningItem warnings = 4;
+  string env_name = 5;
+  string confirmation_token = 6;
+}
+
+message SendResponse {
+  string exchange_id = 1;
+  string kind = 2;
+  int64 timestamp_ms = 3;
+  oneof event {
+    ApiStartedEvent started = 4;
+    ApiConnectedEvent connected = 5;
+    ApiSentEvent sent = 6;
+    ApiReceivedEvent received = 7;
+    ApiClosedEvent closed = 8;
+    ApiErrorEvent error = 9;
+    ApiWarningEvent warning = 10;
+    ApiWarningRequiredEvent warning_required = 11;
+  }
+}
+
+message CancelRequest {
+  string exchange_id = 1;
+}
+
+message CancelResponse {
+  bool canceled = 1;
+}
+
+message ClearCookiesRequest {
+  string workspace_id = 1;
+  string environment_name = 2;
+}
+
+message ClearCookiesResponse {}
+
+message RegisterSaveGrantRequest {
+  string workspace_id = 1;
+  string path = 2;
+  bool overwrite_allowed = 3;
+}
+
+message RegisterSaveGrantResponse {
+  string token = 1;
+  int64 expires_at_ms = 2;
+  bool exists = 3;
+}
+
+message ApiSecretBinding {
+  string workspace_id = 1;
+  string root_name = 2;
+  string environment_name = 3;
+  string variable_name = 4;
+  string secret_ref = 5;
+  string secret_scope = 6;
+  int64 approved_at_ms = 7;
+}
+
+message ListSecretBindingsRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string environment_name = 3;
+}
+
+message ListSecretBindingsResponse {
+  repeated ApiSecretBinding bindings = 1;
+}
+
+message ApproveSecretBindingRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string environment_name = 3;
+  string variable_name = 4;
+  string secret_ref = 5;
+  string secret_scope = 6;
+}
+
+message ApproveSecretBindingResponse {
+  ApiSecretBinding binding = 1;
 }

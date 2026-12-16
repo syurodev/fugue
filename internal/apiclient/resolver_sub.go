@@ -4,6 +4,16 @@ import (
 	"github.com/syurodev/fugue/internal/platform/redact"
 )
 
+// SecretMultipartPart is a resolved multipart part whose text value may hold a
+// secret. File parts read bytes through WorkspaceFilePort.
+type SecretMultipartPart struct {
+	Name        string
+	Value       redact.Secret
+	FilePath    string
+	ContentType string
+	Enabled     bool
+}
+
 func httpTargetOf(req *Request) (HTTPTarget, bool) {
 	switch t := req.Target.(type) {
 	case HTTPTarget:
@@ -95,6 +105,33 @@ func substituteMultipart(parts []MultipartPart, subst func(string) (string, erro
 		}
 		p.Value = val
 		out[i] = p
+	}
+	return out, nil
+}
+
+func substituteSecretMultipart(parts []MultipartPart, subst func(string) (string, error)) ([]SecretMultipartPart, error) {
+	out := make([]SecretMultipartPart, len(parts))
+	for i, p := range parts {
+		if !p.IsEnabled() || p.FilePath != "" {
+			out[i] = SecretMultipartPart{
+				Name:        p.Name,
+				Value:       redact.NewSecret(p.Value),
+				FilePath:    p.FilePath,
+				ContentType: p.ContentType,
+				Enabled:     p.IsEnabled(),
+			}
+			continue
+		}
+		val, err := subst(p.Value)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = SecretMultipartPart{
+			Name:        p.Name,
+			Value:       redact.NewSecret(val),
+			ContentType: p.ContentType,
+			Enabled:     true,
+		}
 	}
 	return out, nil
 }

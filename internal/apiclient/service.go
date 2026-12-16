@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -15,22 +17,45 @@ import (
 
 // Options configures Service.
 type Options struct {
-	Files     FilePort
-	Secrets   SecretPort
-	ActiveEnv ActiveEnvPort
-	Clock     clock.Clock
-	IDs       ids.Generator
-	Random    ids.Random
+	Files            FilePort
+	Secrets          SecretPort
+	ActiveEnv        ActiveEnvPort
+	WorkspaceFiles   WorkspaceFilePort
+	SecretBindings   SecretBindingPort
+	Resolver         HostResolver
+	Clock            clock.Clock
+	IDs              ids.Generator
+	Random           ids.Random
+	Logger           *slog.Logger
+	PreviewCapBytes  int64
+	MaxResponseBytes int64
 }
 
 // Service coordinates collection/environment storage, validation, variable
-// resolution, and active environment state for the API client module.
+// resolution, active environment state, HTTP exchange execution, cookies, and
+// secret binding approvals for the API client module.
 type Service struct {
-	files     FilePort
-	secrets   SecretPort
-	activeEnv ActiveEnvPort
-	resolver  *Resolver
-	ids       ids.Generator
+	files            FilePort
+	secrets          SecretPort
+	activeEnv        ActiveEnvPort
+	wsFiles          WorkspaceFilePort
+	secretBindings   SecretBindingPort
+	resolver         *Resolver
+	ids              ids.Generator
+	rng              ids.Random
+	clk              clock.Clock
+	logger           *slog.Logger
+	egress           *Egress
+	cookies          *cookieStore
+	grants           *saveGrants
+	warnTokens       *warningTokens
+	transport        Transport
+	previewCapBytes  int64
+	maxResponseBytes int64
+
+	sendMu     sync.Mutex
+	exchanges  map[string]context.CancelFunc
+	wsInflight map[string]int
 }
 
 // New constructs a Service.
@@ -50,12 +75,40 @@ func New(opts *Options) (*Service, error) {
 	if gen == nil {
 		gen = ids.NewUUIDv7(clk, rng)
 	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	egress := NewEgress(opts.Resolver, clk)
+	cookies := newCookieStore()
+	previewCap := opts.PreviewCapBytes
+	if previewCap <= 0 {
+		previewCap = DefaultPreviewCapBytes
+	}
+	maxResp := opts.MaxResponseBytes
+	if maxResp <= 0 {
+		maxResp = DefaultMaxResponseBytes
+	}
 	return &Service{
-		files:     opts.Files,
-		secrets:   opts.Secrets,
-		activeEnv: opts.ActiveEnv,
-		resolver:  NewResolver(clk, gen, randomIntFromPort(rng)),
-		ids:       gen,
+		files:            opts.Files,
+		secrets:          opts.Secrets,
+		activeEnv:        opts.ActiveEnv,
+		wsFiles:          opts.WorkspaceFiles,
+		secretBindings:   opts.SecretBindings,
+		resolver:         NewResolver(clk, gen, randomIntFromPort(rng)),
+		ids:              gen,
+		rng:              rng,
+		clk:              clk,
+		logger:           logger,
+		egress:           egress,
+		cookies:          cookies,
+		grants:           newSaveGrants(),
+		warnTokens:       newWarningTokens(),
+		transport:        NewHTTPTransport(egress, cookies, clk),
+		previewCapBytes:  previewCap,
+		maxResponseBytes: maxResp,
+		exchanges:        make(map[string]context.CancelFunc),
+		wsInflight:       make(map[string]int),
 	}, nil
 }
 
@@ -443,38 +496,4 @@ func (s *Service) loadPreviewEnvironment(ctx context.Context, workspaceID, rootN
 		return Environment{}, false, perr
 	}
 	return parsed, true, nil
-}
-
-func issueFromErr(rel string, err error) FileIssue {
-	var pe *ParseError
-	line := 0
-	if errors.As(err, &pe) {
-		line = pe.Line()
-	}
-	code := errcode.CodeOf(err)
-	if code == "" || code == errcode.Internal {
-		code = errcode.APIClientInvalid
-	}
-	_, msg := errcode.Expose(err)
-	return FileIssue{Path: rel, Line: line, Code: code, Message: msg}
-}
-
-func mapFileErr(op string, err error) error {
-	if err == nil {
-		return nil
-	}
-	code := errcode.CodeOf(err)
-	if code == errcode.WorkspaceFileChanged {
-		return errcode.Wrap(errcode.APIClientConflict, op+": file changed on disk", err)
-	}
-	if code == errcode.WorkspaceFileNotFound {
-		return errcode.Wrap(errcode.APIClientNotFound, op+": file not found", err)
-	}
-	if code == errcode.WorkspaceFileExists {
-		return errcode.Wrap(errcode.APIClientConflict, op+": destination already exists", err)
-	}
-	if code == errcode.WorkspaceFileTooLarge {
-		return errcode.Wrap(errcode.APIClientLimitExceeded, op+": file exceeds size limit", err)
-	}
-	return err
 }

@@ -177,6 +177,7 @@ amendment. Column details are fixed by the migration, not here.
 | `database_connections` | `internal/database` | FUG-288 |
 | `database_history` | `internal/database` | FUG-289 |
 | `apiclient_active_environments` | `internal/appstate` | FUG-348 |
+| `apiclient_secret_bindings` | `internal/appstate` | FUG-349 |
 
 Q-13 (user, 2026-11-03, option A): the F2.4 phase for `exec_payloads`,
 `exec_session_keys` and `exec_purges` introduces physical schema, constraints, trigger support

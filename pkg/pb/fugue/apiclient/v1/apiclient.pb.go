@@ -2800,6 +2800,1724 @@ func (x *PreviewRequestResponse) GetSecretVariables() []string {
 	return nil
 }
 
+type SendRequest struct {
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId              string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	RootName                 string                 `protobuf:"bytes,2,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	Path                     string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	InlineRequest            *ApiRequest            `protobuf:"bytes,4,opt,name=inline_request,json=inlineRequest,proto3" json:"inline_request,omitempty"`
+	EnvironmentName          string                 `protobuf:"bytes,5,opt,name=environment_name,json=environmentName,proto3" json:"environment_name,omitempty"`
+	WarningConfirmationToken string                 `protobuf:"bytes,6,opt,name=warning_confirmation_token,json=warningConfirmationToken,proto3" json:"warning_confirmation_token,omitempty"`
+	SaveGrantToken           string                 `protobuf:"bytes,8,opt,name=save_grant_token,json=saveGrantToken,proto3" json:"save_grant_token,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *SendRequest) Reset() {
+	*x = SendRequest{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendRequest) ProtoMessage() {}
+
+func (x *SendRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendRequest.ProtoReflect.Descriptor instead.
+func (*SendRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *SendRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *SendRequest) GetRootName() string {
+	if x != nil {
+		return x.RootName
+	}
+	return ""
+}
+
+func (x *SendRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SendRequest) GetInlineRequest() *ApiRequest {
+	if x != nil {
+		return x.InlineRequest
+	}
+	return nil
+}
+
+func (x *SendRequest) GetEnvironmentName() string {
+	if x != nil {
+		return x.EnvironmentName
+	}
+	return ""
+}
+
+func (x *SendRequest) GetWarningConfirmationToken() string {
+	if x != nil {
+		return x.WarningConfirmationToken
+	}
+	return ""
+}
+
+func (x *SendRequest) GetSaveGrantToken() string {
+	if x != nil {
+		return x.SaveGrantToken
+	}
+	return ""
+}
+
+type ApiPhaseTimings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DnsMs         int64                  `protobuf:"varint,1,opt,name=dns_ms,json=dnsMs,proto3" json:"dns_ms,omitempty"`
+	TcpMs         int64                  `protobuf:"varint,2,opt,name=tcp_ms,json=tcpMs,proto3" json:"tcp_ms,omitempty"`
+	TlsMs         int64                  `protobuf:"varint,3,opt,name=tls_ms,json=tlsMs,proto3" json:"tls_ms,omitempty"`
+	FirstByteMs   int64                  `protobuf:"varint,4,opt,name=first_byte_ms,json=firstByteMs,proto3" json:"first_byte_ms,omitempty"`
+	TotalMs       int64                  `protobuf:"varint,5,opt,name=total_ms,json=totalMs,proto3" json:"total_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiPhaseTimings) Reset() {
+	*x = ApiPhaseTimings{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiPhaseTimings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiPhaseTimings) ProtoMessage() {}
+
+func (x *ApiPhaseTimings) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiPhaseTimings.ProtoReflect.Descriptor instead.
+func (*ApiPhaseTimings) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *ApiPhaseTimings) GetDnsMs() int64 {
+	if x != nil {
+		return x.DnsMs
+	}
+	return 0
+}
+
+func (x *ApiPhaseTimings) GetTcpMs() int64 {
+	if x != nil {
+		return x.TcpMs
+	}
+	return 0
+}
+
+func (x *ApiPhaseTimings) GetTlsMs() int64 {
+	if x != nil {
+		return x.TlsMs
+	}
+	return 0
+}
+
+func (x *ApiPhaseTimings) GetFirstByteMs() int64 {
+	if x != nil {
+		return x.FirstByteMs
+	}
+	return 0
+}
+
+func (x *ApiPhaseTimings) GetTotalMs() int64 {
+	if x != nil {
+		return x.TotalMs
+	}
+	return 0
+}
+
+type ApiRedirectHop struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	StatusCode    int32                  `protobuf:"varint,1,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	Downgraded    bool                   `protobuf:"varint,3,opt,name=downgraded,proto3" json:"downgraded,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiRedirectHop) Reset() {
+	*x = ApiRedirectHop{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiRedirectHop) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiRedirectHop) ProtoMessage() {}
+
+func (x *ApiRedirectHop) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiRedirectHop.ProtoReflect.Descriptor instead.
+func (*ApiRedirectHop) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ApiRedirectHop) GetStatusCode() int32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
+}
+
+func (x *ApiRedirectHop) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ApiRedirectHop) GetDowngraded() bool {
+	if x != nil {
+		return x.Downgraded
+	}
+	return false
+}
+
+type ApiStartedEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Method        string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	DisplayUrl    string                 `protobuf:"bytes,3,opt,name=display_url,json=displayUrl,proto3" json:"display_url,omitempty"`
+	EnvName       string                 `protobuf:"bytes,4,opt,name=env_name,json=envName,proto3" json:"env_name,omitempty"`
+	EnvLabel      string                 `protobuf:"bytes,5,opt,name=env_label,json=envLabel,proto3" json:"env_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiStartedEvent) Reset() {
+	*x = ApiStartedEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiStartedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiStartedEvent) ProtoMessage() {}
+
+func (x *ApiStartedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiStartedEvent.ProtoReflect.Descriptor instead.
+func (*ApiStartedEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *ApiStartedEvent) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *ApiStartedEvent) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *ApiStartedEvent) GetDisplayUrl() string {
+	if x != nil {
+		return x.DisplayUrl
+	}
+	return ""
+}
+
+func (x *ApiStartedEvent) GetEnvName() string {
+	if x != nil {
+		return x.EnvName
+	}
+	return ""
+}
+
+func (x *ApiStartedEvent) GetEnvLabel() string {
+	if x != nil {
+		return x.EnvLabel
+	}
+	return ""
+}
+
+type ApiConnectedEvent struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ProtocolUsed    string                 `protobuf:"bytes,1,opt,name=protocol_used,json=protocolUsed,proto3" json:"protocol_used,omitempty"`
+	Timings         *ApiPhaseTimings       `protobuf:"bytes,2,opt,name=timings,proto3" json:"timings,omitempty"`
+	InsecureTls     bool                   `protobuf:"varint,3,opt,name=insecure_tls,json=insecureTls,proto3" json:"insecure_tls,omitempty"`
+	MetadataAddress bool                   `protobuf:"varint,4,opt,name=metadata_address,json=metadataAddress,proto3" json:"metadata_address,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApiConnectedEvent) Reset() {
+	*x = ApiConnectedEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiConnectedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiConnectedEvent) ProtoMessage() {}
+
+func (x *ApiConnectedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiConnectedEvent.ProtoReflect.Descriptor instead.
+func (*ApiConnectedEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *ApiConnectedEvent) GetProtocolUsed() string {
+	if x != nil {
+		return x.ProtocolUsed
+	}
+	return ""
+}
+
+func (x *ApiConnectedEvent) GetTimings() *ApiPhaseTimings {
+	if x != nil {
+		return x.Timings
+	}
+	return nil
+}
+
+func (x *ApiConnectedEvent) GetInsecureTls() bool {
+	if x != nil {
+		return x.InsecureTls
+	}
+	return false
+}
+
+func (x *ApiConnectedEvent) GetMetadataAddress() bool {
+	if x != nil {
+		return x.MetadataAddress
+	}
+	return false
+}
+
+type ApiSentEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Method        string                 `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"`
+	Headers       []*ApiKeyValue         `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`
+	BytesSent     int64                  `protobuf:"varint,3,opt,name=bytes_sent,json=bytesSent,proto3" json:"bytes_sent,omitempty"`
+	ProtocolUsed  string                 `protobuf:"bytes,4,opt,name=protocol_used,json=protocolUsed,proto3" json:"protocol_used,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiSentEvent) Reset() {
+	*x = ApiSentEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiSentEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiSentEvent) ProtoMessage() {}
+
+func (x *ApiSentEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiSentEvent.ProtoReflect.Descriptor instead.
+func (*ApiSentEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *ApiSentEvent) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *ApiSentEvent) GetHeaders() []*ApiKeyValue {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *ApiSentEvent) GetBytesSent() int64 {
+	if x != nil {
+		return x.BytesSent
+	}
+	return 0
+}
+
+func (x *ApiSentEvent) GetProtocolUsed() string {
+	if x != nil {
+		return x.ProtocolUsed
+	}
+	return ""
+}
+
+type ApiReceivedEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IsHead        bool                   `protobuf:"varint,1,opt,name=is_head,json=isHead,proto3" json:"is_head,omitempty"`
+	StatusCode    int32                  `protobuf:"varint,2,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
+	StatusText    string                 `protobuf:"bytes,3,opt,name=status_text,json=statusText,proto3" json:"status_text,omitempty"`
+	Headers       []*ApiKeyValue         `protobuf:"bytes,4,rep,name=headers,proto3" json:"headers,omitempty"`
+	Chunk         []byte                 `protobuf:"bytes,5,opt,name=chunk,proto3" json:"chunk,omitempty"`
+	Truncated     bool                   `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiReceivedEvent) Reset() {
+	*x = ApiReceivedEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiReceivedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiReceivedEvent) ProtoMessage() {}
+
+func (x *ApiReceivedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiReceivedEvent.ProtoReflect.Descriptor instead.
+func (*ApiReceivedEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ApiReceivedEvent) GetIsHead() bool {
+	if x != nil {
+		return x.IsHead
+	}
+	return false
+}
+
+func (x *ApiReceivedEvent) GetStatusCode() int32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
+}
+
+func (x *ApiReceivedEvent) GetStatusText() string {
+	if x != nil {
+		return x.StatusText
+	}
+	return ""
+}
+
+func (x *ApiReceivedEvent) GetHeaders() []*ApiKeyValue {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+func (x *ApiReceivedEvent) GetChunk() []byte {
+	if x != nil {
+		return x.Chunk
+	}
+	return nil
+}
+
+func (x *ApiReceivedEvent) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type ApiClosedEvent struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	StatusCode      int32                  `protobuf:"varint,1,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
+	Timings         *ApiPhaseTimings       `protobuf:"bytes,2,opt,name=timings,proto3" json:"timings,omitempty"`
+	BytesSent       int64                  `protobuf:"varint,3,opt,name=bytes_sent,json=bytesSent,proto3" json:"bytes_sent,omitempty"`
+	BytesReceived   int64                  `protobuf:"varint,4,opt,name=bytes_received,json=bytesReceived,proto3" json:"bytes_received,omitempty"`
+	BodyTruncated   bool                   `protobuf:"varint,5,opt,name=body_truncated,json=bodyTruncated,proto3" json:"body_truncated,omitempty"`
+	SavedToFile     bool                   `protobuf:"varint,6,opt,name=saved_to_file,json=savedToFile,proto3" json:"saved_to_file,omitempty"`
+	SavedPath       string                 `protobuf:"bytes,7,opt,name=saved_path,json=savedPath,proto3" json:"saved_path,omitempty"`
+	RedirectChain   []*ApiRedirectHop      `protobuf:"bytes,8,rep,name=redirect_chain,json=redirectChain,proto3" json:"redirect_chain,omitempty"`
+	InsecureTls     bool                   `protobuf:"varint,9,opt,name=insecure_tls,json=insecureTls,proto3" json:"insecure_tls,omitempty"`
+	MetadataAddress bool                   `protobuf:"varint,10,opt,name=metadata_address,json=metadataAddress,proto3" json:"metadata_address,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApiClosedEvent) Reset() {
+	*x = ApiClosedEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiClosedEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiClosedEvent) ProtoMessage() {}
+
+func (x *ApiClosedEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiClosedEvent.ProtoReflect.Descriptor instead.
+func (*ApiClosedEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ApiClosedEvent) GetStatusCode() int32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
+}
+
+func (x *ApiClosedEvent) GetTimings() *ApiPhaseTimings {
+	if x != nil {
+		return x.Timings
+	}
+	return nil
+}
+
+func (x *ApiClosedEvent) GetBytesSent() int64 {
+	if x != nil {
+		return x.BytesSent
+	}
+	return 0
+}
+
+func (x *ApiClosedEvent) GetBytesReceived() int64 {
+	if x != nil {
+		return x.BytesReceived
+	}
+	return 0
+}
+
+func (x *ApiClosedEvent) GetBodyTruncated() bool {
+	if x != nil {
+		return x.BodyTruncated
+	}
+	return false
+}
+
+func (x *ApiClosedEvent) GetSavedToFile() bool {
+	if x != nil {
+		return x.SavedToFile
+	}
+	return false
+}
+
+func (x *ApiClosedEvent) GetSavedPath() string {
+	if x != nil {
+		return x.SavedPath
+	}
+	return ""
+}
+
+func (x *ApiClosedEvent) GetRedirectChain() []*ApiRedirectHop {
+	if x != nil {
+		return x.RedirectChain
+	}
+	return nil
+}
+
+func (x *ApiClosedEvent) GetInsecureTls() bool {
+	if x != nil {
+		return x.InsecureTls
+	}
+	return false
+}
+
+func (x *ApiClosedEvent) GetMetadataAddress() bool {
+	if x != nil {
+		return x.MetadataAddress
+	}
+	return false
+}
+
+type ApiErrorEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Phase         string                 `protobuf:"bytes,2,opt,name=phase,proto3" json:"phase,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiErrorEvent) Reset() {
+	*x = ApiErrorEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiErrorEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiErrorEvent) ProtoMessage() {}
+
+func (x *ApiErrorEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiErrorEvent.ProtoReflect.Descriptor instead.
+func (*ApiErrorEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *ApiErrorEvent) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ApiErrorEvent) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *ApiErrorEvent) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type ApiWarningEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiWarningEvent) Reset() {
+	*x = ApiWarningEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiWarningEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiWarningEvent) ProtoMessage() {}
+
+func (x *ApiWarningEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiWarningEvent.ProtoReflect.Descriptor instead.
+func (*ApiWarningEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *ApiWarningEvent) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ApiWarningEvent) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type ApiWarningItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	CanDisable    bool                   `protobuf:"varint,3,opt,name=can_disable,json=canDisable,proto3" json:"can_disable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApiWarningItem) Reset() {
+	*x = ApiWarningItem{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiWarningItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiWarningItem) ProtoMessage() {}
+
+func (x *ApiWarningItem) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiWarningItem.ProtoReflect.Descriptor instead.
+func (*ApiWarningItem) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *ApiWarningItem) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ApiWarningItem) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ApiWarningItem) GetCanDisable() bool {
+	if x != nil {
+		return x.CanDisable
+	}
+	return false
+}
+
+type ApiWarningRequiredEvent struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Method            string                 `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"`
+	DisplayUrl        string                 `protobuf:"bytes,2,opt,name=display_url,json=displayUrl,proto3" json:"display_url,omitempty"`
+	EnvLabel          string                 `protobuf:"bytes,3,opt,name=env_label,json=envLabel,proto3" json:"env_label,omitempty"`
+	Warnings          []*ApiWarningItem      `protobuf:"bytes,4,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	EnvName           string                 `protobuf:"bytes,5,opt,name=env_name,json=envName,proto3" json:"env_name,omitempty"`
+	ConfirmationToken string                 `protobuf:"bytes,6,opt,name=confirmation_token,json=confirmationToken,proto3" json:"confirmation_token,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ApiWarningRequiredEvent) Reset() {
+	*x = ApiWarningRequiredEvent{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiWarningRequiredEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiWarningRequiredEvent) ProtoMessage() {}
+
+func (x *ApiWarningRequiredEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiWarningRequiredEvent.ProtoReflect.Descriptor instead.
+func (*ApiWarningRequiredEvent) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *ApiWarningRequiredEvent) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *ApiWarningRequiredEvent) GetDisplayUrl() string {
+	if x != nil {
+		return x.DisplayUrl
+	}
+	return ""
+}
+
+func (x *ApiWarningRequiredEvent) GetEnvLabel() string {
+	if x != nil {
+		return x.EnvLabel
+	}
+	return ""
+}
+
+func (x *ApiWarningRequiredEvent) GetWarnings() []*ApiWarningItem {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+func (x *ApiWarningRequiredEvent) GetEnvName() string {
+	if x != nil {
+		return x.EnvName
+	}
+	return ""
+}
+
+func (x *ApiWarningRequiredEvent) GetConfirmationToken() string {
+	if x != nil {
+		return x.ConfirmationToken
+	}
+	return ""
+}
+
+type SendResponse struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ExchangeId  string                 `protobuf:"bytes,1,opt,name=exchange_id,json=exchangeId,proto3" json:"exchange_id,omitempty"`
+	Kind        string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	TimestampMs int64                  `protobuf:"varint,3,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*SendResponse_Started
+	//	*SendResponse_Connected
+	//	*SendResponse_Sent
+	//	*SendResponse_Received
+	//	*SendResponse_Closed
+	//	*SendResponse_Error
+	//	*SendResponse_Warning
+	//	*SendResponse_WarningRequired
+	Event         isSendResponse_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendResponse) Reset() {
+	*x = SendResponse{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendResponse) ProtoMessage() {}
+
+func (x *SendResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
+func (*SendResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *SendResponse) GetExchangeId() string {
+	if x != nil {
+		return x.ExchangeId
+	}
+	return ""
+}
+
+func (x *SendResponse) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SendResponse) GetTimestampMs() int64 {
+	if x != nil {
+		return x.TimestampMs
+	}
+	return 0
+}
+
+func (x *SendResponse) GetEvent() isSendResponse_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *SendResponse) GetStarted() *ApiStartedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Started); ok {
+			return x.Started
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetConnected() *ApiConnectedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Connected); ok {
+			return x.Connected
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetSent() *ApiSentEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Sent); ok {
+			return x.Sent
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetReceived() *ApiReceivedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Received); ok {
+			return x.Received
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetClosed() *ApiClosedEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Closed); ok {
+			return x.Closed
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetError() *ApiErrorEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Error); ok {
+			return x.Error
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetWarning() *ApiWarningEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_Warning); ok {
+			return x.Warning
+		}
+	}
+	return nil
+}
+
+func (x *SendResponse) GetWarningRequired() *ApiWarningRequiredEvent {
+	if x != nil {
+		if x, ok := x.Event.(*SendResponse_WarningRequired); ok {
+			return x.WarningRequired
+		}
+	}
+	return nil
+}
+
+type isSendResponse_Event interface {
+	isSendResponse_Event()
+}
+
+type SendResponse_Started struct {
+	Started *ApiStartedEvent `protobuf:"bytes,4,opt,name=started,proto3,oneof"`
+}
+
+type SendResponse_Connected struct {
+	Connected *ApiConnectedEvent `protobuf:"bytes,5,opt,name=connected,proto3,oneof"`
+}
+
+type SendResponse_Sent struct {
+	Sent *ApiSentEvent `protobuf:"bytes,6,opt,name=sent,proto3,oneof"`
+}
+
+type SendResponse_Received struct {
+	Received *ApiReceivedEvent `protobuf:"bytes,7,opt,name=received,proto3,oneof"`
+}
+
+type SendResponse_Closed struct {
+	Closed *ApiClosedEvent `protobuf:"bytes,8,opt,name=closed,proto3,oneof"`
+}
+
+type SendResponse_Error struct {
+	Error *ApiErrorEvent `protobuf:"bytes,9,opt,name=error,proto3,oneof"`
+}
+
+type SendResponse_Warning struct {
+	Warning *ApiWarningEvent `protobuf:"bytes,10,opt,name=warning,proto3,oneof"`
+}
+
+type SendResponse_WarningRequired struct {
+	WarningRequired *ApiWarningRequiredEvent `protobuf:"bytes,11,opt,name=warning_required,json=warningRequired,proto3,oneof"`
+}
+
+func (*SendResponse_Started) isSendResponse_Event() {}
+
+func (*SendResponse_Connected) isSendResponse_Event() {}
+
+func (*SendResponse_Sent) isSendResponse_Event() {}
+
+func (*SendResponse_Received) isSendResponse_Event() {}
+
+func (*SendResponse_Closed) isSendResponse_Event() {}
+
+func (*SendResponse_Error) isSendResponse_Event() {}
+
+func (*SendResponse_Warning) isSendResponse_Event() {}
+
+func (*SendResponse_WarningRequired) isSendResponse_Event() {}
+
+type CancelRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExchangeId    string                 `protobuf:"bytes,1,opt,name=exchange_id,json=exchangeId,proto3" json:"exchange_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelRequest) Reset() {
+	*x = CancelRequest{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRequest) ProtoMessage() {}
+
+func (x *CancelRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
+func (*CancelRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *CancelRequest) GetExchangeId() string {
+	if x != nil {
+		return x.ExchangeId
+	}
+	return ""
+}
+
+type CancelResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Canceled      bool                   `protobuf:"varint,1,opt,name=canceled,proto3" json:"canceled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelResponse) Reset() {
+	*x = CancelResponse{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelResponse) ProtoMessage() {}
+
+func (x *CancelResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
+func (*CancelResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *CancelResponse) GetCanceled() bool {
+	if x != nil {
+		return x.Canceled
+	}
+	return false
+}
+
+type ClearCookiesRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId     string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	EnvironmentName string                 `protobuf:"bytes,2,opt,name=environment_name,json=environmentName,proto3" json:"environment_name,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ClearCookiesRequest) Reset() {
+	*x = ClearCookiesRequest{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearCookiesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearCookiesRequest) ProtoMessage() {}
+
+func (x *ClearCookiesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearCookiesRequest.ProtoReflect.Descriptor instead.
+func (*ClearCookiesRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *ClearCookiesRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ClearCookiesRequest) GetEnvironmentName() string {
+	if x != nil {
+		return x.EnvironmentName
+	}
+	return ""
+}
+
+type ClearCookiesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearCookiesResponse) Reset() {
+	*x = ClearCookiesResponse{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearCookiesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearCookiesResponse) ProtoMessage() {}
+
+func (x *ClearCookiesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearCookiesResponse.ProtoReflect.Descriptor instead.
+func (*ClearCookiesResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{59}
+}
+
+type RegisterSaveGrantRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId      string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	Path             string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	OverwriteAllowed bool                   `protobuf:"varint,3,opt,name=overwrite_allowed,json=overwriteAllowed,proto3" json:"overwrite_allowed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RegisterSaveGrantRequest) Reset() {
+	*x = RegisterSaveGrantRequest{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterSaveGrantRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterSaveGrantRequest) ProtoMessage() {}
+
+func (x *RegisterSaveGrantRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterSaveGrantRequest.ProtoReflect.Descriptor instead.
+func (*RegisterSaveGrantRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *RegisterSaveGrantRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *RegisterSaveGrantRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *RegisterSaveGrantRequest) GetOverwriteAllowed() bool {
+	if x != nil {
+		return x.OverwriteAllowed
+	}
+	return false
+}
+
+type RegisterSaveGrantResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	ExpiresAtMs   int64                  `protobuf:"varint,2,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
+	Exists        bool                   `protobuf:"varint,3,opt,name=exists,proto3" json:"exists,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegisterSaveGrantResponse) Reset() {
+	*x = RegisterSaveGrantResponse{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegisterSaveGrantResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegisterSaveGrantResponse) ProtoMessage() {}
+
+func (x *RegisterSaveGrantResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegisterSaveGrantResponse.ProtoReflect.Descriptor instead.
+func (*RegisterSaveGrantResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *RegisterSaveGrantResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *RegisterSaveGrantResponse) GetExpiresAtMs() int64 {
+	if x != nil {
+		return x.ExpiresAtMs
+	}
+	return 0
+}
+
+func (x *RegisterSaveGrantResponse) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
+type ApiSecretBinding struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId     string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	RootName        string                 `protobuf:"bytes,2,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	EnvironmentName string                 `protobuf:"bytes,3,opt,name=environment_name,json=environmentName,proto3" json:"environment_name,omitempty"`
+	VariableName    string                 `protobuf:"bytes,4,opt,name=variable_name,json=variableName,proto3" json:"variable_name,omitempty"`
+	SecretRef       string                 `protobuf:"bytes,5,opt,name=secret_ref,json=secretRef,proto3" json:"secret_ref,omitempty"`
+	SecretScope     string                 `protobuf:"bytes,6,opt,name=secret_scope,json=secretScope,proto3" json:"secret_scope,omitempty"`
+	ApprovedAtMs    int64                  `protobuf:"varint,7,opt,name=approved_at_ms,json=approvedAtMs,proto3" json:"approved_at_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApiSecretBinding) Reset() {
+	*x = ApiSecretBinding{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApiSecretBinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApiSecretBinding) ProtoMessage() {}
+
+func (x *ApiSecretBinding) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApiSecretBinding.ProtoReflect.Descriptor instead.
+func (*ApiSecretBinding) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *ApiSecretBinding) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ApiSecretBinding) GetRootName() string {
+	if x != nil {
+		return x.RootName
+	}
+	return ""
+}
+
+func (x *ApiSecretBinding) GetEnvironmentName() string {
+	if x != nil {
+		return x.EnvironmentName
+	}
+	return ""
+}
+
+func (x *ApiSecretBinding) GetVariableName() string {
+	if x != nil {
+		return x.VariableName
+	}
+	return ""
+}
+
+func (x *ApiSecretBinding) GetSecretRef() string {
+	if x != nil {
+		return x.SecretRef
+	}
+	return ""
+}
+
+func (x *ApiSecretBinding) GetSecretScope() string {
+	if x != nil {
+		return x.SecretScope
+	}
+	return ""
+}
+
+func (x *ApiSecretBinding) GetApprovedAtMs() int64 {
+	if x != nil {
+		return x.ApprovedAtMs
+	}
+	return 0
+}
+
+type ListSecretBindingsRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId     string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	RootName        string                 `protobuf:"bytes,2,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	EnvironmentName string                 `protobuf:"bytes,3,opt,name=environment_name,json=environmentName,proto3" json:"environment_name,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ListSecretBindingsRequest) Reset() {
+	*x = ListSecretBindingsRequest{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSecretBindingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSecretBindingsRequest) ProtoMessage() {}
+
+func (x *ListSecretBindingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSecretBindingsRequest.ProtoReflect.Descriptor instead.
+func (*ListSecretBindingsRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *ListSecretBindingsRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ListSecretBindingsRequest) GetRootName() string {
+	if x != nil {
+		return x.RootName
+	}
+	return ""
+}
+
+func (x *ListSecretBindingsRequest) GetEnvironmentName() string {
+	if x != nil {
+		return x.EnvironmentName
+	}
+	return ""
+}
+
+type ListSecretBindingsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Bindings      []*ApiSecretBinding    `protobuf:"bytes,1,rep,name=bindings,proto3" json:"bindings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSecretBindingsResponse) Reset() {
+	*x = ListSecretBindingsResponse{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSecretBindingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSecretBindingsResponse) ProtoMessage() {}
+
+func (x *ListSecretBindingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSecretBindingsResponse.ProtoReflect.Descriptor instead.
+func (*ListSecretBindingsResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *ListSecretBindingsResponse) GetBindings() []*ApiSecretBinding {
+	if x != nil {
+		return x.Bindings
+	}
+	return nil
+}
+
+type ApproveSecretBindingRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId     string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	RootName        string                 `protobuf:"bytes,2,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	EnvironmentName string                 `protobuf:"bytes,3,opt,name=environment_name,json=environmentName,proto3" json:"environment_name,omitempty"`
+	VariableName    string                 `protobuf:"bytes,4,opt,name=variable_name,json=variableName,proto3" json:"variable_name,omitempty"`
+	SecretRef       string                 `protobuf:"bytes,5,opt,name=secret_ref,json=secretRef,proto3" json:"secret_ref,omitempty"`
+	SecretScope     string                 `protobuf:"bytes,6,opt,name=secret_scope,json=secretScope,proto3" json:"secret_scope,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApproveSecretBindingRequest) Reset() {
+	*x = ApproveSecretBindingRequest{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveSecretBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveSecretBindingRequest) ProtoMessage() {}
+
+func (x *ApproveSecretBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveSecretBindingRequest.ProtoReflect.Descriptor instead.
+func (*ApproveSecretBindingRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *ApproveSecretBindingRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ApproveSecretBindingRequest) GetRootName() string {
+	if x != nil {
+		return x.RootName
+	}
+	return ""
+}
+
+func (x *ApproveSecretBindingRequest) GetEnvironmentName() string {
+	if x != nil {
+		return x.EnvironmentName
+	}
+	return ""
+}
+
+func (x *ApproveSecretBindingRequest) GetVariableName() string {
+	if x != nil {
+		return x.VariableName
+	}
+	return ""
+}
+
+func (x *ApproveSecretBindingRequest) GetSecretRef() string {
+	if x != nil {
+		return x.SecretRef
+	}
+	return ""
+}
+
+func (x *ApproveSecretBindingRequest) GetSecretScope() string {
+	if x != nil {
+		return x.SecretScope
+	}
+	return ""
+}
+
+type ApproveSecretBindingResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Binding       *ApiSecretBinding      `protobuf:"bytes,1,opt,name=binding,proto3" json:"binding,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveSecretBindingResponse) Reset() {
+	*x = ApproveSecretBindingResponse{}
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveSecretBindingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveSecretBindingResponse) ProtoMessage() {}
+
+func (x *ApproveSecretBindingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_apiclient_v1_apiclient_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveSecretBindingResponse.ProtoReflect.Descriptor instead.
+func (*ApproveSecretBindingResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *ApproveSecretBindingResponse) GetBinding() *ApiSecretBinding {
+	if x != nil {
+		return x.Binding
+	}
+	return nil
+}
+
 var File_fugue_apiclient_v1_apiclient_proto protoreflect.FileDescriptor
 
 const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
@@ -3016,7 +4734,147 @@ const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
 	"\aheaders\x18\x05 \x03(\v2\x1f.fugue.apiclient.v1.ApiKeyValueR\aheaders\x12/\n" +
 	"\x04body\x18\x06 \x01(\v2\x1b.fugue.apiclient.v1.ApiBodyR\x04body\x12/\n" +
 	"\x04auth\x18\a \x01(\v2\x1b.fugue.apiclient.v1.ApiAuthR\x04auth\x12)\n" +
-	"\x10secret_variables\x18\b \x03(\tR\x0fsecretVariables2\xad\t\n" +
+	"\x10secret_variables\x18\b \x03(\tR\x0fsecretVariables\"\xd1\x02\n" +
+	"\vSendRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
+	"\troot_name\x18\x02 \x01(\tR\brootName\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12E\n" +
+	"\x0einline_request\x18\x04 \x01(\v2\x1e.fugue.apiclient.v1.ApiRequestR\rinlineRequest\x12)\n" +
+	"\x10environment_name\x18\x05 \x01(\tR\x0fenvironmentName\x12<\n" +
+	"\x1awarning_confirmation_token\x18\x06 \x01(\tR\x18warningConfirmationToken\x12(\n" +
+	"\x10save_grant_token\x18\b \x01(\tR\x0esaveGrantTokenJ\x04\b\a\x10\bR\x0esave_body_path\"\x95\x01\n" +
+	"\x0fApiPhaseTimings\x12\x15\n" +
+	"\x06dns_ms\x18\x01 \x01(\x03R\x05dnsMs\x12\x15\n" +
+	"\x06tcp_ms\x18\x02 \x01(\x03R\x05tcpMs\x12\x15\n" +
+	"\x06tls_ms\x18\x03 \x01(\x03R\x05tlsMs\x12\"\n" +
+	"\rfirst_byte_ms\x18\x04 \x01(\x03R\vfirstByteMs\x12\x19\n" +
+	"\btotal_ms\x18\x05 \x01(\x03R\atotalMs\"c\n" +
+	"\x0eApiRedirectHop\x12\x1f\n" +
+	"\vstatus_code\x18\x01 \x01(\x05R\n" +
+	"statusCode\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1e\n" +
+	"\n" +
+	"downgraded\x18\x03 \x01(\bR\n" +
+	"downgraded\"\x9e\x01\n" +
+	"\x0fApiStartedEvent\x12\x1a\n" +
+	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x12\x16\n" +
+	"\x06method\x18\x02 \x01(\tR\x06method\x12\x1f\n" +
+	"\vdisplay_url\x18\x03 \x01(\tR\n" +
+	"displayUrl\x12\x19\n" +
+	"\benv_name\x18\x04 \x01(\tR\aenvName\x12\x1b\n" +
+	"\tenv_label\x18\x05 \x01(\tR\benvLabel\"\xc5\x01\n" +
+	"\x11ApiConnectedEvent\x12#\n" +
+	"\rprotocol_used\x18\x01 \x01(\tR\fprotocolUsed\x12=\n" +
+	"\atimings\x18\x02 \x01(\v2#.fugue.apiclient.v1.ApiPhaseTimingsR\atimings\x12!\n" +
+	"\finsecure_tls\x18\x03 \x01(\bR\vinsecureTls\x12)\n" +
+	"\x10metadata_address\x18\x04 \x01(\bR\x0fmetadataAddress\"\xa5\x01\n" +
+	"\fApiSentEvent\x12\x16\n" +
+	"\x06method\x18\x01 \x01(\tR\x06method\x129\n" +
+	"\aheaders\x18\x02 \x03(\v2\x1f.fugue.apiclient.v1.ApiKeyValueR\aheaders\x12\x1d\n" +
+	"\n" +
+	"bytes_sent\x18\x03 \x01(\x03R\tbytesSent\x12#\n" +
+	"\rprotocol_used\x18\x04 \x01(\tR\fprotocolUsed\"\xdc\x01\n" +
+	"\x10ApiReceivedEvent\x12\x17\n" +
+	"\ais_head\x18\x01 \x01(\bR\x06isHead\x12\x1f\n" +
+	"\vstatus_code\x18\x02 \x01(\x05R\n" +
+	"statusCode\x12\x1f\n" +
+	"\vstatus_text\x18\x03 \x01(\tR\n" +
+	"statusText\x129\n" +
+	"\aheaders\x18\x04 \x03(\v2\x1f.fugue.apiclient.v1.ApiKeyValueR\aheaders\x12\x14\n" +
+	"\x05chunk\x18\x05 \x01(\fR\x05chunk\x12\x1c\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xb9\x03\n" +
+	"\x0eApiClosedEvent\x12\x1f\n" +
+	"\vstatus_code\x18\x01 \x01(\x05R\n" +
+	"statusCode\x12=\n" +
+	"\atimings\x18\x02 \x01(\v2#.fugue.apiclient.v1.ApiPhaseTimingsR\atimings\x12\x1d\n" +
+	"\n" +
+	"bytes_sent\x18\x03 \x01(\x03R\tbytesSent\x12%\n" +
+	"\x0ebytes_received\x18\x04 \x01(\x03R\rbytesReceived\x12%\n" +
+	"\x0ebody_truncated\x18\x05 \x01(\bR\rbodyTruncated\x12\"\n" +
+	"\rsaved_to_file\x18\x06 \x01(\bR\vsavedToFile\x12\x1d\n" +
+	"\n" +
+	"saved_path\x18\a \x01(\tR\tsavedPath\x12I\n" +
+	"\x0eredirect_chain\x18\b \x03(\v2\".fugue.apiclient.v1.ApiRedirectHopR\rredirectChain\x12!\n" +
+	"\finsecure_tls\x18\t \x01(\bR\vinsecureTls\x12)\n" +
+	"\x10metadata_address\x18\n" +
+	" \x01(\bR\x0fmetadataAddress\"S\n" +
+	"\rApiErrorEvent\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x14\n" +
+	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"?\n" +
+	"\x0fApiWarningEvent\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"_\n" +
+	"\x0eApiWarningItem\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1f\n" +
+	"\vcan_disable\x18\x03 \x01(\bR\n" +
+	"canDisable\"\xf9\x01\n" +
+	"\x17ApiWarningRequiredEvent\x12\x16\n" +
+	"\x06method\x18\x01 \x01(\tR\x06method\x12\x1f\n" +
+	"\vdisplay_url\x18\x02 \x01(\tR\n" +
+	"displayUrl\x12\x1b\n" +
+	"\tenv_label\x18\x03 \x01(\tR\benvLabel\x12>\n" +
+	"\bwarnings\x18\x04 \x03(\v2\".fugue.apiclient.v1.ApiWarningItemR\bwarnings\x12\x19\n" +
+	"\benv_name\x18\x05 \x01(\tR\aenvName\x12-\n" +
+	"\x12confirmation_token\x18\x06 \x01(\tR\x11confirmationToken\"\x87\x05\n" +
+	"\fSendResponse\x12\x1f\n" +
+	"\vexchange_id\x18\x01 \x01(\tR\n" +
+	"exchangeId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12!\n" +
+	"\ftimestamp_ms\x18\x03 \x01(\x03R\vtimestampMs\x12?\n" +
+	"\astarted\x18\x04 \x01(\v2#.fugue.apiclient.v1.ApiStartedEventH\x00R\astarted\x12E\n" +
+	"\tconnected\x18\x05 \x01(\v2%.fugue.apiclient.v1.ApiConnectedEventH\x00R\tconnected\x126\n" +
+	"\x04sent\x18\x06 \x01(\v2 .fugue.apiclient.v1.ApiSentEventH\x00R\x04sent\x12B\n" +
+	"\breceived\x18\a \x01(\v2$.fugue.apiclient.v1.ApiReceivedEventH\x00R\breceived\x12<\n" +
+	"\x06closed\x18\b \x01(\v2\".fugue.apiclient.v1.ApiClosedEventH\x00R\x06closed\x129\n" +
+	"\x05error\x18\t \x01(\v2!.fugue.apiclient.v1.ApiErrorEventH\x00R\x05error\x12?\n" +
+	"\awarning\x18\n" +
+	" \x01(\v2#.fugue.apiclient.v1.ApiWarningEventH\x00R\awarning\x12X\n" +
+	"\x10warning_required\x18\v \x01(\v2+.fugue.apiclient.v1.ApiWarningRequiredEventH\x00R\x0fwarningRequiredB\a\n" +
+	"\x05event\"0\n" +
+	"\rCancelRequest\x12\x1f\n" +
+	"\vexchange_id\x18\x01 \x01(\tR\n" +
+	"exchangeId\",\n" +
+	"\x0eCancelResponse\x12\x1a\n" +
+	"\bcanceled\x18\x01 \x01(\bR\bcanceled\"c\n" +
+	"\x13ClearCookiesRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12)\n" +
+	"\x10environment_name\x18\x02 \x01(\tR\x0fenvironmentName\"\x16\n" +
+	"\x14ClearCookiesResponse\"~\n" +
+	"\x18RegisterSaveGrantRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
+	"\x11overwrite_allowed\x18\x03 \x01(\bR\x10overwriteAllowed\"m\n" +
+	"\x19RegisterSaveGrantResponse\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12\"\n" +
+	"\rexpires_at_ms\x18\x02 \x01(\x03R\vexpiresAtMs\x12\x16\n" +
+	"\x06exists\x18\x03 \x01(\bR\x06exists\"\x8a\x02\n" +
+	"\x10ApiSecretBinding\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
+	"\troot_name\x18\x02 \x01(\tR\brootName\x12)\n" +
+	"\x10environment_name\x18\x03 \x01(\tR\x0fenvironmentName\x12#\n" +
+	"\rvariable_name\x18\x04 \x01(\tR\fvariableName\x12\x1d\n" +
+	"\n" +
+	"secret_ref\x18\x05 \x01(\tR\tsecretRef\x12!\n" +
+	"\fsecret_scope\x18\x06 \x01(\tR\vsecretScope\x12$\n" +
+	"\x0eapproved_at_ms\x18\a \x01(\x03R\fapprovedAtMs\"\x86\x01\n" +
+	"\x19ListSecretBindingsRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
+	"\troot_name\x18\x02 \x01(\tR\brootName\x12)\n" +
+	"\x10environment_name\x18\x03 \x01(\tR\x0fenvironmentName\"^\n" +
+	"\x1aListSecretBindingsResponse\x12@\n" +
+	"\bbindings\x18\x01 \x03(\v2$.fugue.apiclient.v1.ApiSecretBindingR\bbindings\"\xef\x01\n" +
+	"\x1bApproveSecretBindingRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
+	"\troot_name\x18\x02 \x01(\tR\brootName\x12)\n" +
+	"\x10environment_name\x18\x03 \x01(\tR\x0fenvironmentName\x12#\n" +
+	"\rvariable_name\x18\x04 \x01(\tR\fvariableName\x12\x1d\n" +
+	"\n" +
+	"secret_ref\x18\x05 \x01(\tR\tsecretRef\x12!\n" +
+	"\fsecret_scope\x18\x06 \x01(\tR\vsecretScope\"^\n" +
+	"\x1cApproveSecretBindingResponse\x12>\n" +
+	"\abinding\x18\x01 \x01(\v2$.fugue.apiclient.v1.ApiSecretBindingR\abinding2\x90\x0e\n" +
 	"\x10ApiClientService\x12j\n" +
 	"\x0fListCollections\x12*.fugue.apiclient.v1.ListCollectionsRequest\x1a+.fugue.apiclient.v1.ListCollectionsResponse\x12[\n" +
 	"\n" +
@@ -3029,7 +4887,13 @@ const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
 	"\x11DeleteEnvironment\x12,.fugue.apiclient.v1.DeleteEnvironmentRequest\x1a-.fugue.apiclient.v1.DeleteEnvironmentResponse\x12y\n" +
 	"\x14SetActiveEnvironment\x12/.fugue.apiclient.v1.SetActiveEnvironmentRequest\x1a0.fugue.apiclient.v1.SetActiveEnvironmentResponse\x12y\n" +
 	"\x14GetActiveEnvironment\x12/.fugue.apiclient.v1.GetActiveEnvironmentRequest\x1a0.fugue.apiclient.v1.GetActiveEnvironmentResponse\x12g\n" +
-	"\x0ePreviewRequest\x12).fugue.apiclient.v1.PreviewRequestRequest\x1a*.fugue.apiclient.v1.PreviewRequestResponseB\xd3\x01\n" +
+	"\x0ePreviewRequest\x12).fugue.apiclient.v1.PreviewRequestRequest\x1a*.fugue.apiclient.v1.PreviewRequestResponse\x12K\n" +
+	"\x04Send\x12\x1f.fugue.apiclient.v1.SendRequest\x1a .fugue.apiclient.v1.SendResponse0\x01\x12O\n" +
+	"\x06Cancel\x12!.fugue.apiclient.v1.CancelRequest\x1a\".fugue.apiclient.v1.CancelResponse\x12a\n" +
+	"\fClearCookies\x12'.fugue.apiclient.v1.ClearCookiesRequest\x1a(.fugue.apiclient.v1.ClearCookiesResponse\x12p\n" +
+	"\x11RegisterSaveGrant\x12,.fugue.apiclient.v1.RegisterSaveGrantRequest\x1a-.fugue.apiclient.v1.RegisterSaveGrantResponse\x12s\n" +
+	"\x12ListSecretBindings\x12-.fugue.apiclient.v1.ListSecretBindingsRequest\x1a..fugue.apiclient.v1.ListSecretBindingsResponse\x12y\n" +
+	"\x14ApproveSecretBinding\x12/.fugue.apiclient.v1.ApproveSecretBindingRequest\x1a0.fugue.apiclient.v1.ApproveSecretBindingResponseB\xd3\x01\n" +
 	"\x16com.fugue.apiclient.v1B\x0eApiclientProtoP\x01Z?github.com/syurodev/fugue/pkg/pb/fugue/apiclient/v1;apiclientv1\xa2\x02\x03FAX\xaa\x02\x12Fugue.Apiclient.V1\xca\x02\x12Fugue\\Apiclient\\V1\xe2\x02\x1eFugue\\Apiclient\\V1\\GPBMetadata\xea\x02\x14Fugue::Apiclient::V1b\x06proto3"
 
 var (
@@ -3044,7 +4908,7 @@ func file_fugue_apiclient_v1_apiclient_proto_rawDescGZIP() []byte {
 	return file_fugue_apiclient_v1_apiclient_proto_rawDescData
 }
 
-var file_fugue_apiclient_v1_apiclient_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
+var file_fugue_apiclient_v1_apiclient_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
 var file_fugue_apiclient_v1_apiclient_proto_goTypes = []any{
 	(*ApiFileStamp)(nil),                 // 0: fugue.apiclient.v1.ApiFileStamp
 	(*ApiFileIssue)(nil),                 // 1: fugue.apiclient.v1.ApiFileIssue
@@ -3089,6 +4953,30 @@ var file_fugue_apiclient_v1_apiclient_proto_goTypes = []any{
 	(*GetActiveEnvironmentResponse)(nil), // 40: fugue.apiclient.v1.GetActiveEnvironmentResponse
 	(*PreviewRequestRequest)(nil),        // 41: fugue.apiclient.v1.PreviewRequestRequest
 	(*PreviewRequestResponse)(nil),       // 42: fugue.apiclient.v1.PreviewRequestResponse
+	(*SendRequest)(nil),                  // 43: fugue.apiclient.v1.SendRequest
+	(*ApiPhaseTimings)(nil),              // 44: fugue.apiclient.v1.ApiPhaseTimings
+	(*ApiRedirectHop)(nil),               // 45: fugue.apiclient.v1.ApiRedirectHop
+	(*ApiStartedEvent)(nil),              // 46: fugue.apiclient.v1.ApiStartedEvent
+	(*ApiConnectedEvent)(nil),            // 47: fugue.apiclient.v1.ApiConnectedEvent
+	(*ApiSentEvent)(nil),                 // 48: fugue.apiclient.v1.ApiSentEvent
+	(*ApiReceivedEvent)(nil),             // 49: fugue.apiclient.v1.ApiReceivedEvent
+	(*ApiClosedEvent)(nil),               // 50: fugue.apiclient.v1.ApiClosedEvent
+	(*ApiErrorEvent)(nil),                // 51: fugue.apiclient.v1.ApiErrorEvent
+	(*ApiWarningEvent)(nil),              // 52: fugue.apiclient.v1.ApiWarningEvent
+	(*ApiWarningItem)(nil),               // 53: fugue.apiclient.v1.ApiWarningItem
+	(*ApiWarningRequiredEvent)(nil),      // 54: fugue.apiclient.v1.ApiWarningRequiredEvent
+	(*SendResponse)(nil),                 // 55: fugue.apiclient.v1.SendResponse
+	(*CancelRequest)(nil),                // 56: fugue.apiclient.v1.CancelRequest
+	(*CancelResponse)(nil),               // 57: fugue.apiclient.v1.CancelResponse
+	(*ClearCookiesRequest)(nil),          // 58: fugue.apiclient.v1.ClearCookiesRequest
+	(*ClearCookiesResponse)(nil),         // 59: fugue.apiclient.v1.ClearCookiesResponse
+	(*RegisterSaveGrantRequest)(nil),     // 60: fugue.apiclient.v1.RegisterSaveGrantRequest
+	(*RegisterSaveGrantResponse)(nil),    // 61: fugue.apiclient.v1.RegisterSaveGrantResponse
+	(*ApiSecretBinding)(nil),             // 62: fugue.apiclient.v1.ApiSecretBinding
+	(*ListSecretBindingsRequest)(nil),    // 63: fugue.apiclient.v1.ListSecretBindingsRequest
+	(*ListSecretBindingsResponse)(nil),   // 64: fugue.apiclient.v1.ListSecretBindingsResponse
+	(*ApproveSecretBindingRequest)(nil),  // 65: fugue.apiclient.v1.ApproveSecretBindingRequest
+	(*ApproveSecretBindingResponse)(nil), // 66: fugue.apiclient.v1.ApproveSecretBindingResponse
 }
 var file_fugue_apiclient_v1_apiclient_proto_depIdxs = []int32{
 	3,  // 0: fugue.apiclient.v1.ApiBody.form:type_name -> fugue.apiclient.v1.ApiKeyValue
@@ -3130,33 +5018,62 @@ var file_fugue_apiclient_v1_apiclient_proto_depIdxs = []int32{
 	3,  // 36: fugue.apiclient.v1.PreviewRequestResponse.headers:type_name -> fugue.apiclient.v1.ApiKeyValue
 	8,  // 37: fugue.apiclient.v1.PreviewRequestResponse.body:type_name -> fugue.apiclient.v1.ApiBody
 	11, // 38: fugue.apiclient.v1.PreviewRequestResponse.auth:type_name -> fugue.apiclient.v1.ApiAuth
-	21, // 39: fugue.apiclient.v1.ApiClientService.ListCollections:input_type -> fugue.apiclient.v1.ListCollectionsRequest
-	23, // 40: fugue.apiclient.v1.ApiClientService.GetRequest:input_type -> fugue.apiclient.v1.GetRequestRequest
-	25, // 41: fugue.apiclient.v1.ApiClientService.SaveRequest:input_type -> fugue.apiclient.v1.SaveRequestRequest
-	27, // 42: fugue.apiclient.v1.ApiClientService.DeleteRequest:input_type -> fugue.apiclient.v1.DeleteRequestRequest
-	29, // 43: fugue.apiclient.v1.ApiClientService.MoveRequest:input_type -> fugue.apiclient.v1.MoveRequestRequest
-	31, // 44: fugue.apiclient.v1.ApiClientService.ListEnvironments:input_type -> fugue.apiclient.v1.ListEnvironmentsRequest
-	33, // 45: fugue.apiclient.v1.ApiClientService.SaveEnvironment:input_type -> fugue.apiclient.v1.SaveEnvironmentRequest
-	35, // 46: fugue.apiclient.v1.ApiClientService.DeleteEnvironment:input_type -> fugue.apiclient.v1.DeleteEnvironmentRequest
-	37, // 47: fugue.apiclient.v1.ApiClientService.SetActiveEnvironment:input_type -> fugue.apiclient.v1.SetActiveEnvironmentRequest
-	39, // 48: fugue.apiclient.v1.ApiClientService.GetActiveEnvironment:input_type -> fugue.apiclient.v1.GetActiveEnvironmentRequest
-	41, // 49: fugue.apiclient.v1.ApiClientService.PreviewRequest:input_type -> fugue.apiclient.v1.PreviewRequestRequest
-	22, // 50: fugue.apiclient.v1.ApiClientService.ListCollections:output_type -> fugue.apiclient.v1.ListCollectionsResponse
-	24, // 51: fugue.apiclient.v1.ApiClientService.GetRequest:output_type -> fugue.apiclient.v1.GetRequestResponse
-	26, // 52: fugue.apiclient.v1.ApiClientService.SaveRequest:output_type -> fugue.apiclient.v1.SaveRequestResponse
-	28, // 53: fugue.apiclient.v1.ApiClientService.DeleteRequest:output_type -> fugue.apiclient.v1.DeleteRequestResponse
-	30, // 54: fugue.apiclient.v1.ApiClientService.MoveRequest:output_type -> fugue.apiclient.v1.MoveRequestResponse
-	32, // 55: fugue.apiclient.v1.ApiClientService.ListEnvironments:output_type -> fugue.apiclient.v1.ListEnvironmentsResponse
-	34, // 56: fugue.apiclient.v1.ApiClientService.SaveEnvironment:output_type -> fugue.apiclient.v1.SaveEnvironmentResponse
-	36, // 57: fugue.apiclient.v1.ApiClientService.DeleteEnvironment:output_type -> fugue.apiclient.v1.DeleteEnvironmentResponse
-	38, // 58: fugue.apiclient.v1.ApiClientService.SetActiveEnvironment:output_type -> fugue.apiclient.v1.SetActiveEnvironmentResponse
-	40, // 59: fugue.apiclient.v1.ApiClientService.GetActiveEnvironment:output_type -> fugue.apiclient.v1.GetActiveEnvironmentResponse
-	42, // 60: fugue.apiclient.v1.ApiClientService.PreviewRequest:output_type -> fugue.apiclient.v1.PreviewRequestResponse
-	50, // [50:61] is the sub-list for method output_type
-	39, // [39:50] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	14, // 39: fugue.apiclient.v1.SendRequest.inline_request:type_name -> fugue.apiclient.v1.ApiRequest
+	44, // 40: fugue.apiclient.v1.ApiConnectedEvent.timings:type_name -> fugue.apiclient.v1.ApiPhaseTimings
+	3,  // 41: fugue.apiclient.v1.ApiSentEvent.headers:type_name -> fugue.apiclient.v1.ApiKeyValue
+	3,  // 42: fugue.apiclient.v1.ApiReceivedEvent.headers:type_name -> fugue.apiclient.v1.ApiKeyValue
+	44, // 43: fugue.apiclient.v1.ApiClosedEvent.timings:type_name -> fugue.apiclient.v1.ApiPhaseTimings
+	45, // 44: fugue.apiclient.v1.ApiClosedEvent.redirect_chain:type_name -> fugue.apiclient.v1.ApiRedirectHop
+	53, // 45: fugue.apiclient.v1.ApiWarningRequiredEvent.warnings:type_name -> fugue.apiclient.v1.ApiWarningItem
+	46, // 46: fugue.apiclient.v1.SendResponse.started:type_name -> fugue.apiclient.v1.ApiStartedEvent
+	47, // 47: fugue.apiclient.v1.SendResponse.connected:type_name -> fugue.apiclient.v1.ApiConnectedEvent
+	48, // 48: fugue.apiclient.v1.SendResponse.sent:type_name -> fugue.apiclient.v1.ApiSentEvent
+	49, // 49: fugue.apiclient.v1.SendResponse.received:type_name -> fugue.apiclient.v1.ApiReceivedEvent
+	50, // 50: fugue.apiclient.v1.SendResponse.closed:type_name -> fugue.apiclient.v1.ApiClosedEvent
+	51, // 51: fugue.apiclient.v1.SendResponse.error:type_name -> fugue.apiclient.v1.ApiErrorEvent
+	52, // 52: fugue.apiclient.v1.SendResponse.warning:type_name -> fugue.apiclient.v1.ApiWarningEvent
+	54, // 53: fugue.apiclient.v1.SendResponse.warning_required:type_name -> fugue.apiclient.v1.ApiWarningRequiredEvent
+	62, // 54: fugue.apiclient.v1.ListSecretBindingsResponse.bindings:type_name -> fugue.apiclient.v1.ApiSecretBinding
+	62, // 55: fugue.apiclient.v1.ApproveSecretBindingResponse.binding:type_name -> fugue.apiclient.v1.ApiSecretBinding
+	21, // 56: fugue.apiclient.v1.ApiClientService.ListCollections:input_type -> fugue.apiclient.v1.ListCollectionsRequest
+	23, // 57: fugue.apiclient.v1.ApiClientService.GetRequest:input_type -> fugue.apiclient.v1.GetRequestRequest
+	25, // 58: fugue.apiclient.v1.ApiClientService.SaveRequest:input_type -> fugue.apiclient.v1.SaveRequestRequest
+	27, // 59: fugue.apiclient.v1.ApiClientService.DeleteRequest:input_type -> fugue.apiclient.v1.DeleteRequestRequest
+	29, // 60: fugue.apiclient.v1.ApiClientService.MoveRequest:input_type -> fugue.apiclient.v1.MoveRequestRequest
+	31, // 61: fugue.apiclient.v1.ApiClientService.ListEnvironments:input_type -> fugue.apiclient.v1.ListEnvironmentsRequest
+	33, // 62: fugue.apiclient.v1.ApiClientService.SaveEnvironment:input_type -> fugue.apiclient.v1.SaveEnvironmentRequest
+	35, // 63: fugue.apiclient.v1.ApiClientService.DeleteEnvironment:input_type -> fugue.apiclient.v1.DeleteEnvironmentRequest
+	37, // 64: fugue.apiclient.v1.ApiClientService.SetActiveEnvironment:input_type -> fugue.apiclient.v1.SetActiveEnvironmentRequest
+	39, // 65: fugue.apiclient.v1.ApiClientService.GetActiveEnvironment:input_type -> fugue.apiclient.v1.GetActiveEnvironmentRequest
+	41, // 66: fugue.apiclient.v1.ApiClientService.PreviewRequest:input_type -> fugue.apiclient.v1.PreviewRequestRequest
+	43, // 67: fugue.apiclient.v1.ApiClientService.Send:input_type -> fugue.apiclient.v1.SendRequest
+	56, // 68: fugue.apiclient.v1.ApiClientService.Cancel:input_type -> fugue.apiclient.v1.CancelRequest
+	58, // 69: fugue.apiclient.v1.ApiClientService.ClearCookies:input_type -> fugue.apiclient.v1.ClearCookiesRequest
+	60, // 70: fugue.apiclient.v1.ApiClientService.RegisterSaveGrant:input_type -> fugue.apiclient.v1.RegisterSaveGrantRequest
+	63, // 71: fugue.apiclient.v1.ApiClientService.ListSecretBindings:input_type -> fugue.apiclient.v1.ListSecretBindingsRequest
+	65, // 72: fugue.apiclient.v1.ApiClientService.ApproveSecretBinding:input_type -> fugue.apiclient.v1.ApproveSecretBindingRequest
+	22, // 73: fugue.apiclient.v1.ApiClientService.ListCollections:output_type -> fugue.apiclient.v1.ListCollectionsResponse
+	24, // 74: fugue.apiclient.v1.ApiClientService.GetRequest:output_type -> fugue.apiclient.v1.GetRequestResponse
+	26, // 75: fugue.apiclient.v1.ApiClientService.SaveRequest:output_type -> fugue.apiclient.v1.SaveRequestResponse
+	28, // 76: fugue.apiclient.v1.ApiClientService.DeleteRequest:output_type -> fugue.apiclient.v1.DeleteRequestResponse
+	30, // 77: fugue.apiclient.v1.ApiClientService.MoveRequest:output_type -> fugue.apiclient.v1.MoveRequestResponse
+	32, // 78: fugue.apiclient.v1.ApiClientService.ListEnvironments:output_type -> fugue.apiclient.v1.ListEnvironmentsResponse
+	34, // 79: fugue.apiclient.v1.ApiClientService.SaveEnvironment:output_type -> fugue.apiclient.v1.SaveEnvironmentResponse
+	36, // 80: fugue.apiclient.v1.ApiClientService.DeleteEnvironment:output_type -> fugue.apiclient.v1.DeleteEnvironmentResponse
+	38, // 81: fugue.apiclient.v1.ApiClientService.SetActiveEnvironment:output_type -> fugue.apiclient.v1.SetActiveEnvironmentResponse
+	40, // 82: fugue.apiclient.v1.ApiClientService.GetActiveEnvironment:output_type -> fugue.apiclient.v1.GetActiveEnvironmentResponse
+	42, // 83: fugue.apiclient.v1.ApiClientService.PreviewRequest:output_type -> fugue.apiclient.v1.PreviewRequestResponse
+	55, // 84: fugue.apiclient.v1.ApiClientService.Send:output_type -> fugue.apiclient.v1.SendResponse
+	57, // 85: fugue.apiclient.v1.ApiClientService.Cancel:output_type -> fugue.apiclient.v1.CancelResponse
+	59, // 86: fugue.apiclient.v1.ApiClientService.ClearCookies:output_type -> fugue.apiclient.v1.ClearCookiesResponse
+	61, // 87: fugue.apiclient.v1.ApiClientService.RegisterSaveGrant:output_type -> fugue.apiclient.v1.RegisterSaveGrantResponse
+	64, // 88: fugue.apiclient.v1.ApiClientService.ListSecretBindings:output_type -> fugue.apiclient.v1.ListSecretBindingsResponse
+	66, // 89: fugue.apiclient.v1.ApiClientService.ApproveSecretBinding:output_type -> fugue.apiclient.v1.ApproveSecretBindingResponse
+	73, // [73:90] is the sub-list for method output_type
+	56, // [56:73] is the sub-list for method input_type
+	56, // [56:56] is the sub-list for extension type_name
+	56, // [56:56] is the sub-list for extension extendee
+	0,  // [0:56] is the sub-list for field type_name
 }
 
 func init() { file_fugue_apiclient_v1_apiclient_proto_init() }
@@ -3171,13 +5088,23 @@ func file_fugue_apiclient_v1_apiclient_proto_init() {
 		(*ApiRequest_Http)(nil),
 	}
 	file_fugue_apiclient_v1_apiclient_proto_msgTypes[19].OneofWrappers = []any{}
+	file_fugue_apiclient_v1_apiclient_proto_msgTypes[55].OneofWrappers = []any{
+		(*SendResponse_Started)(nil),
+		(*SendResponse_Connected)(nil),
+		(*SendResponse_Sent)(nil),
+		(*SendResponse_Received)(nil),
+		(*SendResponse_Closed)(nil),
+		(*SendResponse_Error)(nil),
+		(*SendResponse_Warning)(nil),
+		(*SendResponse_WarningRequired)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_apiclient_v1_apiclient_proto_rawDesc), len(file_fugue_apiclient_v1_apiclient_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   43,
+			NumMessages:   67,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
