@@ -1,6 +1,7 @@
 package apiclient
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -21,6 +22,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 func TestAPIE08MetadataRedirectBlocked(t *testing.T) {
@@ -405,6 +407,69 @@ func TestAPIE11WarningTokenEviction(t *testing.T) {
 	}
 	if !wt.spend(lastTok, testOwnerConnA, testWSID, dig, clk.Now()) {
 		t.Fatalf("newest warning token should still be valid")
+	}
+}
+
+func TestAPIE05StatusReasonPhraseRedacted(t *testing.T) {
+	t.Parallel()
+	const (
+		secRef = "status_sec"
+		secVal = "reason/secret&val=999"
+	)
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	t.Cleanup(func() { closeQuietly(ln) })
+
+	srvTask := supervise.Go(t.Context(), "test-status-reason-srv", func(_ context.Context) error {
+		conn, aerr := ln.Accept()
+		if aerr != nil {
+			return nil
+		}
+		defer closeQuietly(conn)
+		if req, rerr := http.ReadRequest(bufio.NewReader(conn)); rerr == nil {
+			closeQuietly(req.Body)
+		}
+		resp := "HTTP/1.1 200 OK " + secVal + " " + url.QueryEscape(secVal) + "\r\nContent-Length: 2\r\n\r\nok"
+		if _, werr := io.WriteString(conn, resp); werr != nil {
+			return nil
+		}
+		return nil
+	})
+	t.Cleanup(func() {
+		closeQuietly(ln)
+		if werr := srvTask.Wait(); werr != nil {
+			t.Errorf("srvTask: %v", werr)
+		}
+	})
+
+	secrets := &countingSecretPort{values: map[string]string{secRef: secVal}}
+	bindings := newFakeBindingStore()
+	approveDevBinding(t, bindings, "stsec", secRef)
+	svc, _ := newTransportTestService(t, &Options{Secrets: secrets, SecretBindings: bindings})
+	seedEnv(t, svc, &Environment{
+		Schema: 1, Name: testEnvDev, EnvLabel: testEnvDev,
+		Variables: []EnvVariable{{Name: "stsec", Secret: true, SecretRef: secRef, SecretScope: testScopeWorkspace}},
+	})
+
+	var statusText string
+	sendErr := svc.Send(t.Context(), &SendInput{
+		WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, InlineRequest: &Request{
+			Schema: 1, Name: "reason-redact", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://" + ln.Addr().String() + "/?q={{stsec}}"},
+		},
+	}, func(ev ExchangeEvent) error {
+		if ev.Received != nil && ev.Received.IsHead {
+			statusText = ev.Received.StatusText
+		}
+		return nil
+	})
+	if sendErr != nil {
+		t.Fatalf("Send: %v", sendErr)
+	}
+	if strings.Contains(statusText, secVal) || strings.Contains(statusText, url.QueryEscape(secVal)) {
+		t.Fatalf("StatusText leaked secret: %q", statusText)
 	}
 }
 

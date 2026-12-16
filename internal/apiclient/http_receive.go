@@ -77,7 +77,7 @@ func (c *httpConn) emitResponseHead(resp *http.Response, emit func(ExchangeEvent
 		Received: &ReceivedEvent{
 			IsHead:     true,
 			StatusCode: resp.StatusCode,
-			StatusText: resp.Status,
+			StatusText: c.in.Redactor.Redact(resp.Status),
 			Headers:    masked,
 		},
 	})

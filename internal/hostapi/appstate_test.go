@@ -8,6 +8,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	appstatev1 "github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1/appstatev1connect"
+	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 )
 
 // The app-state RPCs over the real server: a connection that has not said
@@ -83,5 +84,39 @@ func assertAllAppStateRPCsDenied(t *testing.T, c appstatev1connect.AppStateServi
 		t.Fatal("PutPreferences allowed an unauthorized principal")
 	} else {
 		assertConnectCode(t, err, connect.CodePermissionDenied, errcode.PermissionDenied)
+	}
+}
+
+func TestAppStateWindowAndPreferencesRPCs(t *testing.T) {
+	t.Parallel()
+	v := startTokenHost(t, "")
+	hostApp, hcApp := newTestClient(t, v.sockPath)
+	if _, err := hostApp.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
+		t.Fatalf("Hello app: %v", err)
+	}
+	c := appstatev1connect.NewAppStateServiceClient(hcApp, testBaseURL)
+	winID := "0d20ab17-0000-4000-8000-000000000002"
+	if _, err := c.PutWindow(t.Context(), connect.NewRequest(&appstatev1.PutWindowRequest{
+		CommandId: "cmd-win-1", WindowId: winID, Layout: []byte(`{"schema_version":1}`),
+	})); err != nil {
+		t.Fatalf("PutWindow: %v", err)
+	}
+	listWin, err := c.ListWindows(t.Context(), connect.NewRequest(&appstatev1.ListWindowsRequest{}))
+	if err != nil || len(listWin.Msg.GetWindows()) != 1 {
+		t.Fatalf("ListWindows = (%v, %v)", listWin, err)
+	}
+	if _, derr := c.DeleteWindow(t.Context(), connect.NewRequest(&appstatev1.DeleteWindowRequest{
+		CommandId: "cmd-win-2", WindowId: winID, ExpectedRevision: listWin.Msg.GetWindows()[0].GetRevision(),
+	})); derr != nil {
+		t.Fatalf("DeleteWindow: %v", derr)
+	}
+	if _, perr := c.PutPreferences(t.Context(), connect.NewRequest(&appstatev1.PutPreferencesRequest{
+		CommandId: "cmd-pref-1", Preferences: []byte(`{"schema_version":1,"theme":"dark"}`),
+	})); perr != nil {
+		t.Fatalf("PutPreferences: %v", perr)
+	}
+	gotPref, err := c.GetPreferences(t.Context(), connect.NewRequest(&appstatev1.GetPreferencesRequest{}))
+	if err != nil || string(gotPref.Msg.GetPreferences()) == "" {
+		t.Fatalf("GetPreferences = (%v, %v)", gotPref, err)
 	}
 }
