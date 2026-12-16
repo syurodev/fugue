@@ -66,6 +66,13 @@ type (
 	APISaveRequestInput = apiclient.SaveRequestInput
 )
 
+// moduleServices groups the database and API client service pointers embedded
+// into HostRuntime.
+type moduleServices struct {
+	databaseService  *DatabaseService
+	apiClientService *APIClientService
+}
+
 // APIClientService composes internal/apiclient behind the Host API with
 // local-principal enforcement (api-client.mdx §11).
 type APIClientService struct {
@@ -269,12 +276,16 @@ func (p apiClientFilePort) ReadAPIFile(ctx context.Context, workspaceID, rootNam
 	}, nil
 }
 
-func (p apiClientFilePort) ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) ([]string, error) {
-	files, err := p.ws.ListAPITree(ctx, workspaceID, rootName, maxEntries)
+func (p apiClientFilePort) ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) (apiclient.TreeListing, error) {
+	tree, err := p.ws.ListAPITree(ctx, workspaceID, rootName, maxEntries)
 	if err != nil {
-		return nil, wrapWorkspaceAPIError(err)
+		return apiclient.TreeListing{}, wrapWorkspaceAPIError(err)
 	}
-	return files, nil
+	issues := make([]apiclient.TreeIssue, 0, len(tree.Issues))
+	for _, iss := range tree.Issues {
+		issues = append(issues, apiclient.TreeIssue{Path: iss.Path, Reason: iss.Reason})
+	}
+	return apiclient.TreeListing{Files: tree.Files, Issues: issues}, nil
 }
 
 func (p apiClientFilePort) WriteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion, content string) (apiclient.FileStamp, error) {

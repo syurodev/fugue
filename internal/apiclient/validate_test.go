@@ -60,3 +60,59 @@ func TestAPIE03NoSecretsInFiles(t *testing.T) {
 		t.Fatalf("expected invalid when env_label missing, got %v (%v)", errcode.CodeOf(err), err)
 	}
 }
+
+func TestAPIE03PlainVariablesRefuseLiteralSecrets(t *testing.T) {
+	t.Parallel()
+	planted := syntheticScannerValue()
+
+	reqWithSecretVar := Request{
+		Schema:    1,
+		Name:      "r",
+		Protocol:  ProtocolHTTP,
+		Variables: []Variable{{Name: "t", Value: planted}},
+		Auth:      &Auth{Type: AuthBearer, Token: varRef("t")},
+	}
+	assertContainsSecretNamed(t, "request variable", ValidateRequest(&reqWithSecretVar), "t", planted)
+
+	folderWithSecretVar := Folder{
+		Schema:    1,
+		Name:      "f",
+		Variables: []Variable{{Name: "folder_tok", Value: planted}},
+	}
+	assertContainsSecretNamed(t, "folder variable", ValidateFolder(&folderWithSecretVar), "folder_tok", planted)
+
+	envWithSecretVar := Environment{
+		Schema:    1,
+		Name:      testEnvDev,
+		EnvLabel:  testEnvDev,
+		Variables: []EnvVariable{{Name: "env_tok", Value: planted}},
+	}
+	assertContainsSecretNamed(t, "environment variable", ValidateEnvironment(&envWithSecretVar), "env_tok", planted)
+
+	// Normal non-secret plain variables pass at all three levels.
+	normalReq := Request{Schema: 1, Name: "r", Protocol: ProtocolHTTP, Variables: []Variable{{Name: "ver", Value: "v1"}}}
+	if err := ValidateRequest(&normalReq); err != nil {
+		t.Fatalf("normal request variable rejected: %v", err)
+	}
+	normalFolder := Folder{Schema: 1, Name: "f", Variables: []Variable{{Name: "prefix", Value: "/api"}}}
+	if err := ValidateFolder(&normalFolder); err != nil {
+		t.Fatalf("normal folder variable rejected: %v", err)
+	}
+	normalEnv := Environment{Schema: 1, Name: testEnvDev, EnvLabel: testEnvDev, Variables: []EnvVariable{{Name: testVarHost, Value: testVarBaseURL}}}
+	if err := ValidateEnvironment(&normalEnv); err != nil {
+		t.Fatalf("normal env variable rejected: %v", err)
+	}
+}
+
+func assertContainsSecretNamed(t *testing.T, label string, err error, varName, secret string) {
+	t.Helper()
+	if errcode.CodeOf(err) != errcode.APIClientContainsSecret {
+		t.Fatalf("%s: expected contains_secret, got %v (%v)", label, errcode.CodeOf(err), err)
+	}
+	if !strings.Contains(err.Error(), varName) {
+		t.Fatalf("%s: error must name variable %q", label, varName)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("%s: error leaked secret value", label)
+	}
+}

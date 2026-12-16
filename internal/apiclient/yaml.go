@@ -204,18 +204,6 @@ func MarshalRequest(req *Request) ([]byte, error) {
 	return marshalYAML(wire)
 }
 
-// MarshalFolder encodes a Folder to YAML preserving all fields.
-func MarshalFolder(f *Folder) ([]byte, error) {
-	if f == nil {
-		return nil, errcode.New(errcode.APIClientInvalid, "folder is required")
-	}
-	out := *f
-	if out.Schema == 0 {
-		out.Schema = CurrentSchemaVersion
-	}
-	return marshalYAML(out)
-}
-
 // MarshalEnvironment encodes an Environment to YAML preserving all fields,
 // including origins.
 func MarshalEnvironment(env *Environment) ([]byte, error) {

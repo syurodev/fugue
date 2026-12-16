@@ -37,41 +37,62 @@ func (s *Service) ReadAPIFile(ctx context.Context, workspaceID, rootName, relPat
 	return s.ReadFile(ctx, workspaceID, rootName, clean, 0, 0)
 }
 
+// APITreeIssue reports a symlink or unreadable entry skipped during ListAPITree.
+// It carries only the relative path and a short reason, never file content.
+type APITreeIssue struct {
+	Path   string
+	Reason string
+}
+
+// APITree is the result of walking .fugue/api/.
+type APITree struct {
+	Files  []string
+	Issues []APITreeIssue
+}
+
 // ListAPITree walks .fugue/api inside a registered root using os.OpenRoot,
 // never following symlinks, and returns sorted slash-separated relative paths
-// of regular files. If .fugue/api does not exist it returns an empty slice.
-func (s *Service) ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) ([]string, error) {
+// of regular files alongside any skipped hostile or unreadable entries.
+// A symlinked or non-directory .fugue/api itself still fails closed.
+// If .fugue/api does not exist it returns an empty APITree.
+func (s *Service) ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) (APITree, error) {
 	if maxEntries <= 0 {
 		maxEntries = DirListMaxEntries
 	}
 	_, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
 	if err != nil {
-		return nil, err
+		return APITree{}, err
 	}
 	root, err := os.OpenRoot(resolvedRoot)
 	if err != nil {
-		return nil, NewError(ErrRootMissing, "the root could not be opened")
+		return APITree{}, NewError(ErrRootMissing, "the root could not be opened")
 	}
 	defer closeOSRoot(root)
 	info, err := root.Lstat(apiRootPrefix)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return APITree{}, nil
 		}
-		return nil, NewError(ErrPathOutsideRoot, "the .fugue/api directory could not be inspected")
+		return APITree{}, NewError(ErrPathOutsideRoot, "the .fugue/api directory could not be inspected")
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, NewError(ErrPathOutsideRoot, "the .fugue/api path must not be a symlink")
+		return APITree{}, NewError(ErrPathOutsideRoot, "the .fugue/api path must not be a symlink")
 	}
 	if !info.IsDir() {
-		return nil, NewError(ErrPathOutsideRoot, "the .fugue/api path must be a directory")
+		return APITree{}, NewError(ErrPathOutsideRoot, "the .fugue/api path must be a directory")
 	}
-	var files []string
-	if err := walkAPIDir(root, apiRootPrefix, maxEntries, &files); err != nil {
-		return nil, err
+	var tree APITree
+	if err := walkAPIDir(root, apiRootPrefix, maxEntries, &tree); err != nil {
+		return APITree{}, err
 	}
-	slices.Sort(files)
-	return files, nil
+	slices.Sort(tree.Files)
+	slices.SortFunc(tree.Issues, func(a, b APITreeIssue) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Reason, b.Reason)
+	})
+	return tree, nil
 }
 
 func closeOSRoot(root *os.Root) {
@@ -80,46 +101,65 @@ func closeOSRoot(root *os.Root) {
 	}
 }
 
-func walkAPIDir(root *os.Root, dir string, maxEntries int, out *[]string) error {
+func readAPIDirEntries(root *os.Root, dir string) ([]os.DirEntry, string) {
 	f, err := root.Open(dir)
 	if err != nil {
-		return NewError(ErrPathOutsideRoot, "an API collection directory could not be opened")
+		return nil, "directory could not be opened"
 	}
 	entries, readErr := f.ReadDir(-1)
 	closeReadOnly(f)
 	if readErr != nil {
-		return NewError(ErrPathOutsideRoot, "an API collection directory could not be read")
+		return nil, "directory could not be read"
+	}
+	return entries, ""
+}
+
+func walkAPIDir(root *os.Root, dir string, maxEntries int, tree *APITree) error {
+	entries, reason := readAPIDirEntries(root, dir)
+	if reason != "" {
+		tree.Issues = append(tree.Issues, APITreeIssue{Path: dir, Reason: reason})
+		return nil
 	}
 	for _, entry := range entries {
-		if err := visitAPIEntry(root, dir, entry.Name(), maxEntries, out); err != nil {
+		if err := visitAPIEntry(root, dir, entry.Name(), maxEntries, tree); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func visitAPIEntry(root *os.Root, dir, name string, maxEntries int, out *[]string) error {
+func lstatAPIChild(root *os.Root, child string) (os.FileInfo, string) {
+	info, err := root.Lstat(child)
+	if err != nil {
+		return nil, "entry could not be inspected"
+	}
+	return info, ""
+}
+
+func visitAPIEntry(root *os.Root, dir, name string, maxEntries int, tree *APITree) error {
 	if name == "" || name == "." || name == ".." {
 		return nil
 	}
 	child := dir + "/" + name
-	info, lerr := root.Lstat(child)
-	if lerr != nil {
-		return NewError(ErrPathOutsideRoot, "an API collection entry could not be inspected")
+	info, reason := lstatAPIChild(root, child)
+	if reason != "" {
+		tree.Issues = append(tree.Issues, APITreeIssue{Path: child, Reason: reason})
+		return nil
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return NewError(ErrPathOutsideRoot, "symlinks are not allowed inside .fugue/api/")
+		tree.Issues = append(tree.Issues, APITreeIssue{Path: child, Reason: "symlinks are not allowed inside .fugue/api/"})
+		return nil
 	}
 	if info.IsDir() {
-		return walkAPIDir(root, child, maxEntries, out)
+		return walkAPIDir(root, child, maxEntries, tree)
 	}
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	if len(*out) >= maxEntries {
+	if len(tree.Files) >= maxEntries {
 		return NewError(ErrFileTooLarge, "the API collection exceeds the maximum file count")
 	}
-	*out = append(*out, child)
+	tree.Files = append(tree.Files, child)
 	return nil
 }
 

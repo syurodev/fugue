@@ -63,10 +63,10 @@ func assertDisplayView(t *testing.T, r *Resolver, req *Request, env *Environment
 		t.Fatalf("got URL %q", display.URL)
 	}
 	if display.Auth.Token != varRef(testVarAPIToken) {
-		t.Fatalf("display view auth token = %q, want placeholder", display.Auth.Token)
+		t.Fatalf("display view auth token did not keep placeholder")
 	}
 	if len(display.SecretVariables) != 1 || display.SecretVariables[0] != testVarAPIToken {
-		t.Fatalf("unexpected SecretVariables: %v", display.SecretVariables)
+		t.Fatalf("unexpected display SecretVariables count: got %d, want 1", len(display.SecretVariables))
 	}
 }
 

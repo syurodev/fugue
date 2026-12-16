@@ -34,16 +34,16 @@ func (m *memFiles) ReadAPIFile(_ context.Context, _, _, relPath string) (*FileRe
 	return &FileRead{Content: c, Stamp: FileStamp{Version: hashContent(c), Size: int64(len(c))}}, nil
 }
 
-func (m *memFiles) ListAPITree(_ context.Context, _, _ string, maxEntries int) ([]string, error) {
+func (m *memFiles) ListAPITree(_ context.Context, _, _ string, maxEntries int) (TreeListing, error) {
 	var out []string
 	for k := range m.data {
 		if len(out) >= maxEntries {
-			return nil, errcode.New(errcode.WorkspaceFileTooLarge, "too many files")
+			return TreeListing{}, errcode.New(errcode.WorkspaceFileTooLarge, "too many files")
 		}
 		out = append(out, k)
 	}
 	sort.Strings(out)
-	return out, nil
+	return TreeListing{Files: out}, nil
 }
 
 func (m *memFiles) WriteAPIFile(_ context.Context, _, _, relPath, baseVersion, content string) (FileStamp, error) {

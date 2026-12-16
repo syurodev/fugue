@@ -21,11 +21,24 @@ type FileRead struct {
 	Truncated bool
 }
 
+// TreeIssue describes a symlink or unreadable entry skipped while listing
+// .fugue/api/.
+type TreeIssue struct {
+	Path   string
+	Reason string
+}
+
+// TreeListing is the result of walking .fugue/api/.
+type TreeListing struct {
+	Files  []string
+	Issues []TreeIssue
+}
+
 // FilePort confines all collection and environment file operations to the
 // host's workspace file rules and conditional write layer.
 type FilePort interface {
 	ReadAPIFile(ctx context.Context, workspaceID, rootName, relPath string) (*FileRead, error)
-	ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) ([]string, error)
+	ListAPITree(ctx context.Context, workspaceID, rootName string, maxEntries int) (TreeListing, error)
 	WriteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion, content string) (FileStamp, error)
 	DeleteAPIFile(ctx context.Context, workspaceID, rootName, relPath, baseVersion string) error
 	MoveAPIFile(ctx context.Context, workspaceID, rootName, fromRelPath, toRelPath, baseVersion string) (FileStamp, error)

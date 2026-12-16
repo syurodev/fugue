@@ -346,6 +346,12 @@ func validateVariables(vars []Variable) error {
 			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("duplicate variable name %q", v.Name))
 		}
 		seen[v.Name] = true
+		if len(secrets.Find(v.Value)) > 0 {
+			return errcode.New(
+				errcode.APIClientContainsSecret,
+				fmt.Sprintf("variable %q appears to contain a literal secret; use a secret variable backed by secret_ref instead", v.Name),
+			)
+		}
 	}
 	return nil
 }
@@ -372,6 +378,12 @@ func validateEnvVariable(v EnvVariable) error {
 		if v.SecretRef != "" {
 			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("variable %q specifies secret_ref but secret is not true", v.Name))
 		}
+		if len(secrets.Find(v.Value)) > 0 {
+			return errcode.New(
+				errcode.APIClientContainsSecret,
+				fmt.Sprintf("variable %q appears to contain a literal secret; mark it secret: true with secret_ref instead", v.Name),
+			)
+		}
 		return nil
 	}
 	if v.Value != "" {
@@ -381,7 +393,7 @@ func validateEnvVariable(v EnvVariable) error {
 		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("secret variable %q must specify secret_ref", v.Name))
 	}
 	if v.SecretScope != "" && v.SecretScope != "global" && v.SecretScope != "workspace" {
-		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("secret variable %q has invalid secret_scope %q", v.Name, v.SecretScope))
+		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("secret variable %q has invalid secret_scope", v.Name))
 	}
 	return nil
 }

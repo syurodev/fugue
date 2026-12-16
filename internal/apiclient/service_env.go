@@ -10,12 +10,22 @@ import (
 
 // ListEnvironments reads .fugue/api/environments/*.yaml, isolating broken files.
 func (s *Service) ListEnvironments(ctx context.Context, workspaceID, rootName string) (EnvironmentListing, error) {
-	files, err := s.files.ListAPITree(ctx, workspaceID, rootName, MaxRequestsPerCollection*3+256)
+	tree, err := s.files.ListAPITree(ctx, workspaceID, rootName, MaxRequestsPerCollection*3+256)
 	if err != nil {
 		return EnvironmentListing{}, mapFileErr("list API environments", err)
 	}
 	var out EnvironmentListing
-	for _, rel := range files {
+	for _, iss := range tree.Issues {
+		if !strings.HasPrefix(iss.Path, EnvironmentsDir+"/") {
+			continue
+		}
+		out.BrokenFiles = append(out.BrokenFiles, FileIssue{
+			Path:    iss.Path,
+			Code:    errcode.APIClientInvalid,
+			Message: iss.Reason,
+		})
+	}
+	for _, rel := range tree.Files {
 		if !strings.HasPrefix(rel, EnvironmentsDir+"/") || !strings.HasSuffix(rel, ".yaml") {
 			continue
 		}

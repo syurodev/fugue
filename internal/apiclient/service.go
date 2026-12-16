@@ -117,14 +117,24 @@ type EnvironmentListing struct {
 // isolates broken files, flags duplicate IDs, and enforces MaxRequestsPerCollection.
 func (s *Service) ListCollections(ctx context.Context, workspaceID, rootName string) (CollectionListing, error) {
 	// Allow extra room for collection.yaml, environments/*.yaml and side body files.
-	files, err := s.files.ListAPITree(ctx, workspaceID, rootName, MaxRequestsPerCollection*3+256)
+	tree, err := s.files.ListAPITree(ctx, workspaceID, rootName, MaxRequestsPerCollection*3+256)
 	if err != nil {
 		return CollectionListing{}, mapFileErr("list API collection", err)
 	}
 	var out CollectionListing
+	for _, iss := range tree.Issues {
+		if strings.HasPrefix(iss.Path, EnvironmentsDir+"/") {
+			continue
+		}
+		out.BrokenFiles = append(out.BrokenFiles, FileIssue{
+			Path:    iss.Path,
+			Code:    errcode.APIClientInvalid,
+			Message: iss.Reason,
+		})
+	}
 	idPaths := make(map[string][]string)
 	requestCount := 0
-	for _, rel := range files {
+	for _, rel := range tree.Files {
 		if strings.HasPrefix(rel, EnvironmentsDir+"/") {
 			continue
 		}

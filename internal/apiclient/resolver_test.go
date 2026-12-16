@@ -21,6 +21,7 @@ const (
 	testVarToken    = "token"
 	testVarVer      = "ver"
 	testVarTier     = "tier"
+	testVarHost     = "host"
 	testScopeRoot   = "root"
 )
 
@@ -55,7 +56,7 @@ func priorityFixture() (*Environment, []Folder, *Request) {
 		Name:     testEnvDev,
 		EnvLabel: testEnvDev,
 		Variables: []EnvVariable{
-			{Name: "host", Value: "env.example"},
+			{Name: testVarHost, Value: "env.example"},
 			{Name: testVarTier, Value: "env"},
 			{Name: testVarVer, Value: "v1"},
 			{Name: "only_env", Value: "from-env"},
@@ -64,7 +65,7 @@ func priorityFixture() (*Environment, []Folder, *Request) {
 	root := Folder{
 		Schema:    1,
 		Name:      testScopeRoot,
-		Variables: []Variable{{Name: "host", Value: "root.example"}, {Name: testVarTier, Value: testScopeRoot}},
+		Variables: []Variable{{Name: testVarHost, Value: "root.example"}, {Name: testVarTier, Value: testScopeRoot}},
 		Headers:   []KeyValue{{Key: "X-From", Value: testScopeRoot}, {Key: testHeaderXOver, Value: testScopeRoot}},
 		Auth:      &Auth{Type: AuthBearer, Token: varRef("only_env")},
 	}
