@@ -23,6 +23,7 @@ exists on `main` (`V-05`).
 | `SSH-E` | `ssh §14` | 17 |
 | `UIA-E` | `agent-ui §12` | 17 |
 | `API-E` | `api-client §17` | 11 |
+| `ARGO-E` | `argocd §15` | 24 |
 
 ## Not in stage A
 
@@ -203,6 +204,30 @@ exists on `main` (`V-05`).
 | `API-E09` | `api-client §17` | `release` | `pr` | `TestAPIE09DecompressionBombAndLimits`, `TestAPIE09PreviewCapAndStreamToFile`, `TestAPIE09ServerBombsAndIdentityCap` | `Done` |
 | `API-E10` | `api-client §17` | `release` | `pr` | `TestAPIE10TLSVerificationAndPhaseErrors`, `TestAPIE10AgentTLSStrictAndHTTP2` | `Done` |
 | `API-E11` | `api-client §17` | `release` | `pr` | `TestAPIE11UserWarningsAndSecretBindingApproval`, `TestAPISecretBindingsApprovalAndScope`, `TestAPIE11SaveGrantsWarningTokensAndRoots` | `Done` |
+| `ARGO-E01` | `argocd §15` | `release` | `pr` | `TestArgoE01ProbeTellsSSOFromLocalOnly`, `TestArgoE01ProbeRefusesBadAnswersAndAddresses` | `Done` |
+| `ARGO-E02` | `argocd §15` | `release` | `pr` | `TestArgoE02LocalLoginThenApplications`, `TestArgoE02WrongPasswordNeedsALogin`, `TestArgoE02RelogsInOncePer401`, `TestArgoE02StopsAfterThreeFailedLogins`, `TestArgoE02NeverModeAsksTheUserNotThePrompt`, `TestArgoE02APITokenConnectsAndExpires`, `TestArgoTwoProfilesOnOneBaseURLKeepSeparateSessions` | `Done` |
+| `ARGO-E03` | `argocd §15` | `release` | `pr` | Electron login window with a fake IdP (FUG-368, `sso_browser`) | `Not started` |
+| `ARGO-E04` | `argocd §15` | `release` | `pr` | Refresh in Go with a fake IdP (FUG-371, `sso_browser`; includes E04b, the manual run on a real ArgoCD v3 and Keycloak) | `Not started` |
+| `ARGO-E05` | `argocd §15` | `release` | `pr` | `TestArgoE05SignOutClearsTokenSecretAndRedactor`, `TestArgoE05DeleteClearsEverythingIncludingTheStoredSecret`, `TestArgoE05VaultLockClearsTokensSecretsAndRedactor`, `TestArgoE05LockCancelsRequestsInFlight`; the cookie jar part comes with `sso_browser` (FUG-368) | `In progress` |
+| `ARGO-E06` | `argocd §15` | `release` | `pr` | `fields` of §6 locked by a fixture from a real server for both prefixes (Watcher issue) | `Not started` |
+| `ARGO-E07` | `argocd §15` | `release` | `pr` | `Watcher` with a fake line-JSON server: merge, backoff, poll fallback, reconciliation (Watcher issue) | `Not started` |
+| `ARGO-E08` | `argocd §15` | `release` | `pr` | `StreamPodLogs` and the Redactor corpus (phase 1c); the Redactor corpus itself is `TestArgoRedactorMasksKnownValuesAndPatterns` | `In progress` |
+| `ARGO-E09` | `argocd §15` | `release` | `pr` | `TestArgoE09RedirectToAnotherOriginIsNotFollowedAndLeaksNothing`, `TestArgoE09RedirectInsideTheOriginIsFollowed`, `TestArgoE09HTTPSToHTTPIsRefused`, `TestArgoE09TooManyRedirects`; the cookie-domain rule comes with the cookie jar (FUG-368) | `In progress` |
+| `ARGO-E10` | `argocd §15` | `release` | `pr` | `argocd.oauthstate` expiry in the login window (FUG-368) | `Not started` |
+| `ARGO-E11` | `argocd §15` | `release` | `pr` | `BeginSsoLogin` and `SubmitSsoSession` on the `app-control` kind (FUG-368) | `Not started` |
+| `ARGO-E12` | `argocd §15` | `release` | `pr` | Split token cookies assembled by the host (FUG-368) | `Not started` |
+| `ARGO-E13` | `argocd §15` | `release` | `pr` | Read model memory budget (Watcher issue) | `Not started` |
+| `ARGO-E14` | `argocd §15` | `release` | `pr` | `TestArgoE14NothingSecretInLogsErrorsStateOrStore`, `TestArgoCDHostAPIRoundTripNeverReturnsSecret`, `TestArgoCDHostAPIDeniesNonAppAndSessionPrincipals`, `TestArgoRedactorMasksKnownValuesAndPatterns`, `TestArgoStripSensitiveHeaders`. `fuguevet secretlog` runs in `task vet`; `goleak` runs in `TestMain` of `internal/argocd` | `Done` |
+| `ARGO-E15` | `argocd §15` | `release` | `pr` | Desktop UI with Playwright and a fake host (phase 1a UI issue) | `Not started` |
+| `ARGO-E16` | `argocd §15` | `release` | `pr` | Phase 3: user write actions ask for confirmation by label | `Not started` |
+| `ARGO-E17` | `argocd §15` | `release` | `pr` | Phase 2: eight read tools return untrusted `data` blocks | `Not started` |
+| `ARGO-E18` | `argocd §15` | `release` | `pr` | Phase 2: the screen registry does not let an agent fill `env_label`, `tls_insecure`, `agent_access` | `Not started` |
+| `ARGO-E19` | `argocd §15` | `release` | `pr` | Phase 2: transcript cards | `Not started` |
+| `ARGO-E20` | `argocd §15` | `release` | `pr` | Several servers: `TestArgoTwoProfilesOnOneBaseURLKeepSeparateSessions`, `TestArgoTwoProfilesMayShareABaseURL`, `TestArgoNameIsUniquePerScopeAndScopesAreIsolated`; sidebar grouping and the agent cross-profile query come with the UI and tool issues | `In progress` |
+| `ARGO-E21` | `argocd §15` | `release` | `pr` | Phase 2: confirmation on `prod` and unknown labels for the read tools | `Not started` |
+| `ARGO-E22` | `argocd §15` | `release` | `pr` | Phase 3: agent write tools behind approval cards | `Not started` |
+| `ARGO-E23` | `argocd §15` | `release` | `pr` | Phase 3: prefilled Application form | `Not started` |
+| `ARGO-E24` | `argocd §15` | `release` | `pr` | Cookies handed to the host: scope, `host_only`, `path`, `secure` (FUG-368) | `Not started` |
 
 ## F11.7b team UI evidence
 
