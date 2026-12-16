@@ -2,25 +2,31 @@ package apiclient
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/syurodev/fugue/internal/environments"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 func effectiveTimeout(caller CallerKind, settings *HTTPSettings) time.Duration {
-	if caller == CallerAgent {
+	switch caller {
+	case CallerUser:
+		secs := DefaultRequestTimeoutSeconds
+		if settings != nil && settings.TimeoutSeconds > 0 {
+			secs = settings.TimeoutSeconds
+		}
+		if secs > MaxUserRequestTimeoutSeconds {
+			secs = MaxUserRequestTimeoutSeconds
+		}
+		return time.Duration(secs) * time.Second
+	case CallerAgent:
+		return DefaultRequestTimeoutSeconds * time.Second
+	default:
 		return DefaultRequestTimeoutSeconds * time.Second
 	}
-	secs := DefaultRequestTimeoutSeconds
-	if settings != nil && settings.TimeoutSeconds > 0 {
-		secs = settings.TimeoutSeconds
-	}
-	if secs > MaxUserRequestTimeoutSeconds {
-		secs = MaxUserRequestTimeoutSeconds
-	}
-	return time.Duration(secs) * time.Second
 }
 
 func (s *Service) startExchangeTimer(ctx context.Context, timeout time.Duration, timedOut *atomic.Bool, cancel context.CancelFunc) func() {
@@ -41,7 +47,7 @@ func (s *Service) startExchangeTimer(ctx context.Context, timeout time.Duration,
 		close(done)
 		task.Stop()
 		if err := task.Wait(); err != nil {
-			return
+			s.logger.WarnContext(ctx, "apiclient exchange timer exited with error", "error", err)
 		}
 	}
 }
@@ -55,12 +61,6 @@ func (s *Service) acquireSendSlot(workspaceID, exID string, cancel context.Cance
 	s.wsInflight[workspaceID]++
 	s.exchanges[exID] = cancel
 	return nil
-}
-
-func (s *Service) setExchangeCancel(exID string, cancel context.CancelFunc) {
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
-	s.exchanges[exID] = cancel
 }
 
 func (s *Service) releaseSendSlot(workspaceID, exID string) {
@@ -92,9 +92,11 @@ func (s *Service) ClearCookies(workspaceID, envName string) {
 }
 
 // OnVaultLock cancels every in-flight exchange and clears all in-memory
-// cookies (api-client.mdx §3, §5.2).
+// cookies, save grants, and warning confirmation tokens.
 func (s *Service) OnVaultLock() {
 	s.cookies.clearAll()
+	s.grants.clear()
+	s.warnTokens.clear()
 	s.sendMu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(s.exchanges))
 	for _, fn := range s.exchanges {
@@ -109,11 +111,11 @@ func (s *Service) OnVaultLock() {
 }
 
 // ListSecretBindings lists approved AC-21 secret bindings from app state.
-func (s *Service) ListSecretBindings(ctx context.Context, workspaceID, envName string) ([]SecretBinding, error) {
+func (s *Service) ListSecretBindings(ctx context.Context, workspaceID, rootName, envName string) ([]SecretBinding, error) {
 	if s.secretBindings == nil {
 		return nil, errcode.New(errcode.Unavailable, "secret binding store is unavailable")
 	}
-	out, err := s.secretBindings.ListSecretBindings(ctx, workspaceID, envName)
+	out, err := s.secretBindings.ListSecretBindings(ctx, workspaceID, rootName, envName)
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "list secret bindings", err)
 	}
@@ -132,4 +134,43 @@ func (s *Service) ApproveSecretBinding(ctx context.Context, b *SecretBinding) er
 		return errcode.Wrap(errcode.CodeOf(err), "approve secret binding", err)
 	}
 	return nil
+}
+
+func writeWarnings(env *Environment, label, method string) []WarningItem {
+	if isSafeMethod(method) {
+		return nil
+	}
+	if env != nil && env.WarnBeforeProdWrites != nil && !*env.WarnBeforeProdWrites {
+		return nil
+	}
+	if !isProdOrUnknownLabel(label) {
+		return nil
+	}
+	displayLabel := label
+	if displayLabel == "" {
+		displayLabel = "unknown"
+	}
+	return []WarningItem{{
+		Code:       "prod_write",
+		Message:    "write method " + strings.ToUpper(method) + " targeting " + displayLabel + " environment",
+		CanDisable: true,
+	}}
+}
+
+func isSafeMethod(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case "GET", "HEAD", "OPTIONS":
+		return true
+	default:
+		return false
+	}
+}
+
+func isProdOrUnknownLabel(label string) bool {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case environments.TagDev, environments.TagUat, environments.TagStg:
+		return false
+	default:
+		return true
+	}
 }

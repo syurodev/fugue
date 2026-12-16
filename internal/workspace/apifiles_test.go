@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -304,5 +306,59 @@ func assertRawRoundTrip(t *testing.T, e *editFixture, name, initial, updated str
 	}
 	if _, err = e.svc.WriteAPIFile(ctx, e.wsID, testMainRoot, rel, st1.Version, "stale"); CodeOf(err) != ErrFileChanged {
 		t.Fatalf("%s stale overwrite: got %v (%v), want %v", name, CodeOf(err), err, ErrFileChanged)
+	}
+}
+
+func TestOpenWorkspaceFileConfinement(t *testing.T) {
+	t.Parallel()
+	e := newEditFixture(t)
+	ctx := t.Context()
+
+	assertOpenRegularAndTooLarge(t, e, ctx)
+	assertOpenSymlinkAndProtectedRefused(t, e, ctx)
+}
+
+func assertOpenRegularAndTooLarge(t *testing.T, e *editFixture, ctx context.Context) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(e.root, "payload.bin"), []byte("body-123"), 0o600); err != nil {
+		t.Fatalf("write payload: %v", err)
+	}
+	rc, size, err := e.svc.OpenWorkspaceFile(ctx, e.wsID, testMainRoot, "payload.bin", 64)
+	if err != nil {
+		t.Fatalf("OpenWorkspaceFile regular: %v", err)
+	}
+	got, rerr := io.ReadAll(rc)
+	if cerr := rc.Close(); cerr != nil {
+		t.Fatalf("close payload: %v", cerr)
+	}
+	if rerr != nil || size != 8 || string(got) != "body-123" {
+		t.Fatalf("read = (%q, size=%d, err=%v), want body-123", got, size, rerr)
+	}
+	if _, _, lerr := e.svc.OpenWorkspaceFile(ctx, e.wsID, testMainRoot, "payload.bin", 4); CodeOf(lerr) != ErrFileTooLarge {
+		t.Fatalf("oversized file = %v, want %v", lerr, ErrFileTooLarge)
+	}
+}
+
+func assertOpenSymlinkAndProtectedRefused(t *testing.T, e *editFixture, ctx context.Context) {
+	t.Helper()
+	outside := filepath.Join(t.TempDir(), "escape.txt")
+	if werr := os.WriteFile(outside, []byte("secret"), 0o600); werr != nil {
+		t.Fatalf("write outside: %v", werr)
+	}
+	if serr := os.Symlink(outside, filepath.Join(e.root, "escape.bin")); serr != nil {
+		t.Fatalf("symlink: %v", serr)
+	}
+	if _, _, eerr := e.svc.OpenWorkspaceFile(ctx, e.wsID, testMainRoot, "escape.bin", 64); CodeOf(eerr) != ErrPathOutsideRoot {
+		t.Fatalf("symlink escape = %v, want %v", eerr, ErrPathOutsideRoot)
+	}
+	gitDir := filepath.Join(e.root, ".git")
+	if merr := os.MkdirAll(gitDir, 0o700); merr != nil {
+		t.Fatalf("mkdir .git: %v", merr)
+	}
+	if werr := os.WriteFile(filepath.Join(gitDir, "config"), []byte("[core]\n"), 0o600); werr != nil {
+		t.Fatalf("write .git/config: %v", werr)
+	}
+	if _, _, perr := e.svc.OpenWorkspaceFile(ctx, e.wsID, testMainRoot, ".git/config", 64); CodeOf(perr) != ErrPathDenied {
+		t.Fatalf("protected .git/config = %v, want %v", perr, ErrPathDenied)
 	}
 }

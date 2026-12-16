@@ -42,10 +42,13 @@ type Service struct {
 	secretBindings   SecretBindingPort
 	resolver         *Resolver
 	ids              ids.Generator
+	rng              ids.Random
 	clk              clock.Clock
 	logger           *slog.Logger
 	egress           *Egress
 	cookies          *cookieStore
+	grants           *saveGrants
+	warnTokens       *warningTokens
 	transport        Transport
 	previewCapBytes  int64
 	maxResponseBytes int64
@@ -76,7 +79,7 @@ func New(opts *Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	egress := NewEgress(opts.Resolver)
+	egress := NewEgress(opts.Resolver, clk)
 	cookies := newCookieStore()
 	previewCap := opts.PreviewCapBytes
 	if previewCap <= 0 {
@@ -94,10 +97,13 @@ func New(opts *Options) (*Service, error) {
 		secretBindings:   opts.SecretBindings,
 		resolver:         NewResolver(clk, gen, randomIntFromPort(rng)),
 		ids:              gen,
+		rng:              rng,
 		clk:              clk,
 		logger:           logger,
 		egress:           egress,
 		cookies:          cookies,
+		grants:           newSaveGrants(),
+		warnTokens:       newWarningTokens(),
 		transport:        NewHTTPTransport(egress, cookies, clk),
 		previewCapBytes:  previewCap,
 		maxResponseBytes: maxResp,

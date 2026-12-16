@@ -63,6 +63,10 @@ type (
 	APISaveRequestInput = apiclient.SaveRequestInput
 	// APISendInput is the input to Send.
 	APISendInput = apiclient.SendInput
+	// APISaveGrantInput is the input to RegisterSaveGrant.
+	APISaveGrantInput = apiclient.SaveGrantInput
+	// APISaveGrant is the token returned by RegisterSaveGrant.
+	APISaveGrant = apiclient.SaveGrant
 	// APIExchangeEvent is one event emitted on a Send stream.
 	APIExchangeEvent = apiclient.ExchangeEvent
 	// APISecretBinding is an approved secret variable binding (AC-21).
@@ -288,12 +292,22 @@ func (s *APIClientService) ClearCookies(principal, workspaceID, envName string) 
 	return nil
 }
 
+// RegisterSaveGrant validates a save-dialog path and mints a one-shot,
+// connection-bound token. UI (app principal) only.
+func (s *APIClientService) RegisterSaveGrant(principal string, in *APISaveGrantInput) (APISaveGrant, error) {
+	if !IsAppPrincipal(principal) {
+		return APISaveGrant{}, errcode.New(errcode.PermissionDenied, "only the app client may register response save grants")
+	}
+	out, err := s.svc.RegisterSaveGrant(in)
+	return out, apiErr("register API response save grant", err)
+}
+
 // ListSecretBindings returns approved AC-21 secret bindings. UI (app principal) only.
-func (s *APIClientService) ListSecretBindings(ctx context.Context, principal, workspaceID, envName string) ([]APISecretBinding, error) {
+func (s *APIClientService) ListSecretBindings(ctx context.Context, principal, workspaceID, rootName, envName string) ([]APISecretBinding, error) {
 	if !IsAppPrincipal(principal) {
 		return nil, errcode.New(errcode.PermissionDenied, "only the app client may list secret binding approvals")
 	}
-	out, err := s.svc.ListSecretBindings(ctx, workspaceID, envName)
+	out, err := s.svc.ListSecretBindings(ctx, workspaceID, rootName, envName)
 	return out, apiErr("list API secret bindings", err)
 }
 
@@ -334,6 +348,9 @@ func wrapWorkspaceAPIError(err error) error {
 	}
 	if code == workspace.ErrPathOutsideRoot {
 		return errcode.Wrap(errcode.WorkspacePathOutsideRoot, "path is outside workspace root", err)
+	}
+	if code == workspace.ErrPathDenied {
+		return errcode.Wrap(errcode.WorkspacePathDenied, "path is denied", err)
 	}
 	if code == workspace.ErrFileReadOnly {
 		return errcode.Wrap(errcode.WorkspaceFileReadOnly, "file is read-only", err)

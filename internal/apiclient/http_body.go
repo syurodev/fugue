@@ -182,19 +182,18 @@ func buildAuthHeader(a *SecretAuth) (SecretKeyValue, bool, error) {
 	}
 }
 
-// buildOutboundBody builds the request body reader, content type and size for
-// all supported body kinds. File and multipart file parts are read through
-// WorkspaceFilePort so symlinks leaving the workspace are refused.
-func buildOutboundBody(ctx context.Context, workspaceID, rootName string, sv *SendView, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, error) {
+// buildOutboundBody builds the request body reader, content type, size and a
+// BodyFactory for replaying the body on 307/308 redirects.
+func buildOutboundBody(ctx context.Context, workspaceID, rootName string, sv *SendView, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
 	switch sv.BodyKind {
 	case "", BodyNone:
-		return nil, "", 0, nil
+		return nil, "", 0, nil, nil
 	case BodyText:
-		return bytesBody(sv.BodyText.Reveal(), "text/plain; charset=utf-8")
+		return bytesBodyWithFactory(sv.BodyText.Reveal(), "text/plain; charset=utf-8")
 	case BodyJSON:
-		return bytesBody(sv.BodyText.Reveal(), "application/json")
+		return bytesBodyWithFactory(sv.BodyText.Reveal(), "application/json")
 	case BodyXML:
-		return bytesBody(sv.BodyText.Reveal(), "application/xml")
+		return bytesBodyWithFactory(sv.BodyText.Reveal(), "application/xml")
 	case BodyFormURLEncoded:
 		return buildFormBody(sv.BodyForm)
 	case BodyMultipart:
@@ -202,22 +201,26 @@ func buildOutboundBody(ctx context.Context, workspaceID, rootName string, sv *Se
 	case BodyFile:
 		return buildFileBody(ctx, workspaceID, rootName, sv.BodyFilePath, wsFiles)
 	default:
-		return nil, "", 0, errcode.New(errcode.APIClientInvalid, "unsupported body kind: "+sv.BodyKind)
+		return nil, "", 0, nil, errcode.New(errcode.APIClientInvalid, "unsupported body kind: "+sv.BodyKind)
 	}
 }
 
-func bytesBody(text, contentType string) (io.ReadCloser, string, int64, error) {
+func bytesBodyWithFactory(text, contentType string) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
 	n := int64(len(text))
 	if n > MaxRequestBodyBytes {
-		return nil, "", 0, errcode.New(errcode.APIClientLimitExceeded, "request body exceeds 32 MiB limit")
+		return nil, "", 0, nil, errcode.New(errcode.APIClientLimitExceeded, "request body exceeds 32 MiB limit")
 	}
 	if n == 0 {
-		return nil, contentType, 0, nil
+		return nil, contentType, 0, nil, nil
 	}
-	return io.NopCloser(strings.NewReader(text)), contentType, n, nil
+	data := []byte(text)
+	factory := func(_ context.Context) (io.ReadCloser, int64, error) {
+		return io.NopCloser(bytes.NewReader(data)), n, nil
+	}
+	return io.NopCloser(bytes.NewReader(data)), contentType, n, factory, nil
 }
 
-func buildFormBody(form []SecretKeyValue) (io.ReadCloser, string, int64, error) {
+func buildFormBody(form []SecretKeyValue) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
 	vals := url.Values{}
 	for _, kv := range form {
 		if !kv.Enabled {
@@ -225,24 +228,31 @@ func buildFormBody(form []SecretKeyValue) (io.ReadCloser, string, int64, error) 
 		}
 		vals.Add(kv.Key, kv.Value.Reveal())
 	}
-	return bytesBody(vals.Encode(), "application/x-www-form-urlencoded")
+	return bytesBodyWithFactory(vals.Encode(), "application/x-www-form-urlencoded")
 }
 
-func buildFileBody(ctx context.Context, workspaceID, rootName, relPath string, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, error) {
+func buildFileBody(ctx context.Context, workspaceID, rootName, relPath string, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
 	if relPath == "" {
-		return nil, "", 0, errcode.New(errcode.APIClientInvalid, "file body path is required")
+		return nil, "", 0, nil, errcode.New(errcode.APIClientInvalid, "file body path is required")
 	}
 	if wsFiles == nil {
-		return nil, "", 0, errcode.New(errcode.Unavailable, "workspace file port is unavailable")
+		return nil, "", 0, nil, errcode.New(errcode.Unavailable, "workspace file port is unavailable")
 	}
 	rc, size, err := wsFiles.OpenWorkspaceFile(ctx, workspaceID, rootName, relPath, MaxRequestBodyBytes)
 	if err != nil {
-		return nil, "", 0, mapFileErr("open body file", err)
+		return nil, "", 0, nil, mapFileErr("open body file", err)
 	}
-	return rc, "application/octet-stream", size, nil
+	factory := func(rctx context.Context) (io.ReadCloser, int64, error) {
+		frc, fsize, ferr := wsFiles.OpenWorkspaceFile(rctx, workspaceID, rootName, relPath, MaxRequestBodyBytes)
+		if ferr != nil {
+			return nil, 0, mapFileErr("reopen body file", ferr)
+		}
+		return frc, fsize, nil
+	}
+	return rc, "application/octet-stream", size, factory, nil
 }
 
-func buildMultipartBody(ctx context.Context, workspaceID, rootName string, parts []SecretMultipartPart, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, error) {
+func buildMultipartBody(ctx context.Context, workspaceID, rootName string, parts []SecretMultipartPart, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	for _, p := range parts {
@@ -251,19 +261,27 @@ func buildMultipartBody(ctx context.Context, workspaceID, rootName string, parts
 		}
 		if err := writeMultipartPart(ctx, w, workspaceID, rootName, p, wsFiles, &buf); err != nil {
 			closeQuietly(w)
-			return nil, "", 0, err
+			return nil, "", 0, nil, err
 		}
 	}
 	if err := w.Close(); err != nil {
-		return nil, "", 0, errcode.Wrap(errcode.Internal, "finalize multipart body", err)
+		return nil, "", 0, nil, errcode.Wrap(errcode.Internal, "finalize multipart body", err)
 	}
 	if int64(buf.Len()) > MaxRequestBodyBytes {
-		return nil, "", 0, errcode.New(errcode.APIClientLimitExceeded, "multipart request body exceeds 32 MiB limit")
+		return nil, "", 0, nil, errcode.New(errcode.APIClientLimitExceeded, "multipart request body exceeds 32 MiB limit")
 	}
-	return io.NopCloser(bytes.NewReader(buf.Bytes())), w.FormDataContentType(), int64(buf.Len()), nil
+	data := buf.Bytes()
+	n := int64(len(data))
+	factory := func(_ context.Context) (io.ReadCloser, int64, error) {
+		return io.NopCloser(bytes.NewReader(data)), n, nil
+	}
+	return io.NopCloser(bytes.NewReader(data)), w.FormDataContentType(), n, factory, nil
 }
 
 func writeMultipartPart(ctx context.Context, w *multipart.Writer, workspaceID, rootName string, p SecretMultipartPart, wsFiles WorkspaceFilePort, buf *bytes.Buffer) error {
+	if hasCRLFOrNUL(p.Name) || hasCRLFOrNUL(p.ContentType) {
+		return errcode.New(errcode.APIClientInvalid, "multipart part metadata contains forbidden control characters (CR, LF or NUL)")
+	}
 	if p.FilePath != "" {
 		return writeMultipartFilePart(ctx, w, workspaceID, rootName, p, wsFiles, buf)
 	}
@@ -281,6 +299,9 @@ func writeMultipartPart(ctx context.Context, w *multipart.Writer, workspaceID, r
 }
 
 func writeMultipartFilePart(ctx context.Context, w *multipart.Writer, workspaceID, rootName string, p SecretMultipartPart, wsFiles WorkspaceFilePort, buf *bytes.Buffer) error {
+	if hasCRLFOrNUL(path.Base(p.FilePath)) {
+		return errcode.New(errcode.APIClientInvalid, "multipart file name contains forbidden control characters (CR, LF or NUL)")
+	}
 	if wsFiles == nil {
 		return errcode.New(errcode.Unavailable, "workspace file port is unavailable")
 	}

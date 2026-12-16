@@ -66,7 +66,7 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.MemoryTooLarge, errcode.MemoryRateLimited, errcode.MemoryLimitReached, errcode.SSHForwardLimit, errcode.DatabaseSessionLimit, errcode.DatabaseSQLTooLarge, errcode.DatabaseExportTooLarge, errcode.DatabaseAgentRateLimited,
 		errcode.APIClientLimitExceeded:
 		return connect.CodeResourceExhausted
-	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked:
+	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked, errcode.APIClientSaveGrantInvalid:
 		return connect.CodePermissionDenied
 	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed,
 		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable,

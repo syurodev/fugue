@@ -372,7 +372,7 @@ func populateExchangeEventOneof(res *apiclientv1.SendResponse, ev *app.APIExchan
 		res.Event = &apiclientv1.SendResponse_Received{Received: &apiclientv1.ApiReceivedEvent{
 			IsHead: ev.Received.IsHead, StatusCode: safeInt32(ev.Received.StatusCode), StatusText: ev.Received.StatusText,
 			Headers: protoAPIKVs(ev.Received.Headers), Chunk: ev.Received.Chunk,
-			Truncated: ev.Received.Truncated, TotalBodySize: ev.Received.TotalBodySize,
+			Truncated: ev.Received.Truncated,
 		}}
 	case ev.Closed != nil:
 		res.Event = &apiclientv1.SendResponse_Closed{Closed: &apiclientv1.ApiClosedEvent{
@@ -397,7 +397,8 @@ func populateExchangeEventOneof(res *apiclientv1.SendResponse, ev *app.APIExchan
 		}
 		res.Event = &apiclientv1.SendResponse_WarningRequired{WarningRequired: &apiclientv1.ApiWarningRequiredEvent{
 			Method: ev.WarningRequired.Method, DisplayUrl: ev.WarningRequired.DisplayURL,
-			EnvLabel: ev.WarningRequired.EnvLabel, Warnings: items,
+			EnvName: ev.WarningRequired.EnvName, EnvLabel: ev.WarningRequired.EnvLabel,
+			ConfirmationToken: ev.WarningRequired.ConfirmationToken, Warnings: items,
 		}}
 	}
 }
@@ -409,6 +410,7 @@ func protoAPISecretBinding(b *app.APISecretBinding) *apiclientv1.ApiSecretBindin
 	}
 	return &apiclientv1.ApiSecretBinding{
 		WorkspaceId:     b.WorkspaceID,
+		RootName:        b.RootName,
 		EnvironmentName: b.EnvironmentName,
 		VariableName:    b.VariableName,
 		SecretRef:       b.SecretRef,

@@ -64,16 +64,17 @@ func TestAPISecretBindingsApprovalAndScope(t *testing.T) {
 	ctx := t.Context()
 	store := newStoreFixture(t)
 
-	assertApproved := func(env, ref, scope string, want bool) {
+	assertApproved := func(root, env, ref, scope string, want bool) {
 		t.Helper()
-		ok, err := store.IsAPISecretBindingApproved(ctx, "ws-1", env, "api_token", ref, scope)
+		ok, err := store.IsAPISecretBindingApproved(ctx, "ws-1", root, env, "api_token", ref, scope)
 		if err != nil || ok != want {
-			t.Fatalf("approved(%s,%s,%s) = (%v, %v), want %v", env, ref, scope, ok, err, want)
+			t.Fatalf("approved(%s,%s,%s,%s) = (%v, %v), want %v", root, env, ref, scope, ok, err, want)
 		}
 	}
-	assertApproved("dev", "tok_dev", "workspace", false)
+	assertApproved("root-a", "dev", "tok_dev", "workspace", false)
 	b := &APISecretBinding{
 		WorkspaceID:     "ws-1",
+		RootName:        "root-a",
 		EnvironmentName: "dev",
 		VariableName:    "api_token",
 		SecretRef:       "tok_dev",
@@ -82,12 +83,17 @@ func TestAPISecretBindingsApprovalAndScope(t *testing.T) {
 	if appErr := store.ApproveAPISecretBinding(ctx, b, testNow()); appErr != nil {
 		t.Fatalf("approve: %v", appErr)
 	}
-	assertApproved("dev", "tok_dev", "workspace", true)
-	assertApproved("prod", "tok_dev", "workspace", false)
-	assertApproved("dev", "tok_other", "workspace", false)
-	assertApproved("dev", "tok_dev", "global", false)
-	list, listErr := store.ListAPISecretBindings(ctx, "ws-1", "dev")
-	if listErr != nil || len(list) != 1 || list[0].SecretRef != "tok_dev" {
-		t.Fatalf("list dev = (%+v, %v), want 1 entry for tok_dev", list, listErr)
+	assertApproved("root-a", "dev", "tok_dev", "workspace", true)
+	assertApproved("root-b", "dev", "tok_dev", "workspace", false)
+	assertApproved("root-a", "prod", "tok_dev", "workspace", false)
+	assertApproved("root-a", "dev", "tok_other", "workspace", false)
+	assertApproved("root-a", "dev", "tok_dev", "global", false)
+	list, listErr := store.ListAPISecretBindings(ctx, "ws-1", "root-a", "dev")
+	if listErr != nil || len(list) != 1 || list[0].SecretRef != "tok_dev" || list[0].RootName != "root-a" {
+		t.Fatalf("list root-a/dev = (%+v, %v), want 1 entry for root-a/tok_dev", list, listErr)
+	}
+	listB, listBErr := store.ListAPISecretBindings(ctx, "ws-1", "root-b", "dev")
+	if listBErr != nil || len(listB) != 0 {
+		t.Fatalf("list root-b/dev = (%+v, %v), want empty", listB, listBErr)
 	}
 }

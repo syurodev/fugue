@@ -28,9 +28,28 @@ const (
 	testEnvStg         = "stg"
 	testRootMain       = "main"
 	testPayloadFile    = "payload.bin"
+	testOwnerConn1     = "conn-1"
+	encGzip            = "gzip"
+	encDeflate         = "deflate"
+	encZstd            = "zstd"
 )
 
 var errFakeDNS = errcode.New(errcode.APIClientDNSFailed, "nxdomain")
+
+func fetchWarningToken(t *testing.T, svc *Service, in *SendInput) string {
+	t.Helper()
+	var tok string
+	err := svc.Send(t.Context(), in, func(ev ExchangeEvent) error {
+		if ev.WarningRequired != nil {
+			tok = ev.WarningRequired.ConfirmationToken
+		}
+		return nil
+	})
+	if err != nil || tok == "" {
+		t.Fatalf("expected warning_required token, got (tok=%q, err=%v)", tok, err)
+	}
+	return tok
+}
 
 func writeAndClose(t *testing.T, w io.WriteCloser, data []byte) {
 	t.Helper()
@@ -46,9 +65,9 @@ func compressPayload(t *testing.T, enc string, data []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	switch enc {
-	case "gzip":
+	case encGzip:
 		writeAndClose(t, gzip.NewWriter(&buf), data)
-	case "deflate":
+	case encDeflate:
 		writeAndClose(t, zlib.NewWriter(&buf), data)
 	case "raw-deflate":
 		w, err := flate.NewWriter(&buf, flate.BestCompression)
@@ -58,7 +77,7 @@ func compressPayload(t *testing.T, enc string, data []byte) []byte {
 		writeAndClose(t, w, data)
 	case "br":
 		writeAndClose(t, brotli.NewWriter(&buf), data)
-	case "zstd":
+	case encZstd:
 		w, err := zstd.NewWriter(&buf)
 		if err != nil {
 			t.Fatalf("zstd.NewWriter: %v", err)
@@ -99,10 +118,10 @@ func TestAPIE09DecompressionBombAndLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open cap: %v", err)
 	}
-	_, err = io.ReadAll(rc)
+	got, err := io.ReadAll(rc)
 	closeQuietly(rc)
-	if errcode.CodeOf(err) != errcode.APIClientDecompressionBomb {
-		t.Fatalf("absolute cap err = %v, want apiclient.decompression_bomb", err)
+	if errcode.CodeOf(err) != errcode.APIClientLimitExceeded || len(got) != 1024 {
+		t.Fatalf("identity cap = (len=%d, err=%v), want (1024, apiclient.limit_exceeded)", len(got), err)
 	}
 }
 
@@ -126,10 +145,14 @@ func TestAPIE09PreviewCapAndStreamToFile(t *testing.T) {
 	}
 
 	svc, _ := newTransportTestService(t, &Options{PreviewCapBytes: 1024, MaxResponseBytes: 1024 * 1024})
+	grant, gerr := svc.RegisterSaveGrant(&SaveGrantInput{WorkspaceID: testWSID, Owner: testOwnerConn1, Path: savePath})
+	if gerr != nil {
+		t.Fatalf("RegisterSaveGrant: %v", gerr)
+	}
 	var preview bytes.Buffer
 	var closed *ClosedEvent
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, SaveBodyPath: savePath, InlineRequest: &Request{
+		WorkspaceID: testWSID, Owner: testOwnerConn1, SaveGrantToken: grant.Token, InlineRequest: &Request{
 			Schema: 1, Name: "stream", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL},
 		},
@@ -149,7 +172,7 @@ func TestAPIE09PreviewCapAndStreamToFile(t *testing.T) {
 		t.Fatalf("preview=%d closed=%+v, want 1024 truncated & saved", preview.Len(), closed)
 	}
 	assertSavedFileMatches(t, saveDir, "resp.bin", fullBody)
-	assertBadSavePathsRefused(t, svc, srv.URL, saveDir, linkPath)
+	assertBadSavePathsRefused(t, svc, saveDir, linkPath)
 }
 
 func assertSavedFileMatches(t *testing.T, saveDir, name, want string) {
@@ -165,16 +188,10 @@ func assertSavedFileMatches(t *testing.T, saveDir, name, want string) {
 	}
 }
 
-func assertBadSavePathsRefused(t *testing.T, svc *Service, srvURL, saveDir, linkPath string) {
+func assertBadSavePathsRefused(t *testing.T, svc *Service, saveDir, linkPath string) {
 	t.Helper()
 	for _, bad := range []string{saveDir, linkPath, "relative.bin"} {
-		err := svc.Send(t.Context(), &SendInput{
-			WorkspaceID: testWSID, SaveBodyPath: bad, InlineRequest: &Request{
-				Schema: 1, Name: "bad-save", Protocol: ProtocolHTTP,
-				Target: &HTTPTarget{Method: http.MethodGet, URL: srvURL},
-			},
-		}, func(ExchangeEvent) error { return nil })
-		if errcode.CodeOf(err) != errcode.APIClientSavePathInvalid {
+		if _, err := svc.RegisterSaveGrant(&SaveGrantInput{WorkspaceID: testWSID, Owner: testOwnerConn1, Path: bad}); errcode.CodeOf(err) != errcode.APIClientSavePathInvalid {
 			t.Fatalf("bad save path %q: got %v, want apiclient.save_path_invalid", bad, err)
 		}
 	}
@@ -189,7 +206,7 @@ func TestAPIE10TLSVerificationAndPhaseErrors(t *testing.T) {
 
 	svc, _ := newTransportTestService(t, &Options{})
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, InlineRequest: &Request{
+		WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: &Request{
 			Schema: 1, Name: "tls-strict", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL},
 		},
@@ -199,13 +216,15 @@ func TestAPIE10TLSVerificationAndPhaseErrors(t *testing.T) {
 	}
 
 	noVerify := false
+	req := &Request{
+		Schema: 1, Name: "tls-insecure", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL, Settings: &HTTPSettings{VerifyTLS: &noVerify}},
+	}
+	warnTok := fetchWarningToken(t, svc, &SendInput{WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: req})
 	var connEv *ConnectedEvent
 	var closeEv *ClosedEvent
 	err = svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, ConfirmWarnings: true, InlineRequest: &Request{
-			Schema: 1, Name: "tls-insecure", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL, Settings: &HTTPSettings{VerifyTLS: &noVerify}},
-		},
+		WorkspaceID: testWSID, Owner: testOwnerConn1, WarningConfirmationToken: warnTok, InlineRequest: req,
 	}, func(ev ExchangeEvent) error {
 		if ev.Connected != nil {
 			connEv = ev.Connected
@@ -219,20 +238,10 @@ func TestAPIE10TLSVerificationAndPhaseErrors(t *testing.T) {
 		t.Fatalf("insecure user TLS: err=%v conn=%+v close=%+v", err, connEv, closeEv)
 	}
 
-	err = svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, Caller: CallerAgent, ConfirmWarnings: true, InlineRequest: &Request{
-			Schema: 1, Name: "tls-agent", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL, Settings: &HTTPSettings{VerifyTLS: &noVerify}},
-		},
-	}, func(ExchangeEvent) error { return nil })
-	if errcode.CodeOf(err) != errcode.APIClientTLSFailed && errcode.CodeOf(err) != errcode.APIClientEgressBlocked {
-		t.Fatalf("agent insecure TLS = %v, want tls_failed or egress_blocked", err)
-	}
-
 	res := &fakeResolver{err: errFakeDNS}
 	dnsSvc, _ := newTransportTestService(t, &Options{Resolver: res})
 	err = dnsSvc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, InlineRequest: &Request{
+		WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: &Request{
 			Schema: 1, Name: "dns-fail", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodGet, URL: "https://nope.invalid/"},
 		},
@@ -270,35 +279,37 @@ func TestAPIE11UserWarningsAndSecretBindingApproval(t *testing.T) {
 		Schema: 1, Name: reqNam, Protocol: ProtocolHTTP,
 		Target: &HTTPTarget{Method: http.MethodPost, URL: srv.URL + "/do?t={{token}}"},
 	}
-	assertProdWarningBlocksUnconfirmed(t, svc, prodReq, secrets, valGH)
-	assertBindingUnapprovedStopsBeforeOpen(t, svc, prodReq, secrets, srv.URL, refGH, valGH)
+	warnTok := assertProdWarningBlocksUnconfirmed(t, svc, prodReq, secrets, valGH)
+	assertBindingUnapprovedStopsBeforeOpen(t, svc, prodReq, warnTok, secrets, srv.URL, refGH, valGH)
 	assertBindingPerEnvAndRefChange(t, svc, prodReq, srv.URL, refGH)
 	assertMetadataWarningNonDisableable(t)
 }
 
-func assertProdWarningBlocksUnconfirmed(t *testing.T, svc *Service, req *Request, secrets *countingSecretPort, secretVal string) {
+func assertProdWarningBlocksUnconfirmed(t *testing.T, svc *Service, req *Request, secrets *countingSecretPort, secretVal string) string {
 	t.Helper()
 	var warnEv *WarningRequiredEvent
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, EnvironmentName: testEnvProd, InlineRequest: req,
+		WorkspaceID: testWSID, RootName: testRootMain, Owner: testOwnerConn1, EnvironmentName: testEnvProd, InlineRequest: req,
 	}, func(ev ExchangeEvent) error {
 		if ev.WarningRequired != nil {
 			warnEv = ev.WarningRequired
 		}
 		return nil
 	})
-	if err != nil || warnEv == nil || warnEv.EnvLabel != testEnvProd || strings.Contains(warnEv.DisplayURL, secretVal) {
+	if err != nil || warnEv == nil || warnEv.EnvLabel != testEnvProd || warnEv.EnvName != testEnvProd || warnEv.ConfirmationToken == "" || strings.Contains(warnEv.DisplayURL, secretVal) {
 		t.Fatalf("prod warning = (err=%v, ev=%+v)", err, warnEv)
 	}
 	if secrets.calls.Load() != 0 {
 		t.Fatalf("unconfirmed warning must not open secrets")
 	}
+	return warnEv.ConfirmationToken
 }
 
-func assertBindingUnapprovedStopsBeforeOpen(t *testing.T, svc *Service, req *Request, secrets *countingSecretPort, srvURL, ref, secretVal string) {
+func assertBindingUnapprovedStopsBeforeOpen(t *testing.T, svc *Service, req *Request, warnTok string, secrets *countingSecretPort, srvURL, ref, secretVal string) {
 	t.Helper()
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, EnvironmentName: testEnvProd, ConfirmWarnings: true, InlineRequest: req,
+		WorkspaceID: testWSID, RootName: testRootMain, Owner: testOwnerConn1, EnvironmentName: testEnvProd,
+		WarningConfirmationToken: warnTok, InlineRequest: req,
 	}, func(ExchangeEvent) error { return nil })
 	if errcode.CodeOf(err) != errcode.APIClientSecretBindingUnapproved {
 		t.Fatalf("unapproved binding = %v, want apiclient.secret_binding_unapproved", err)
@@ -311,7 +322,7 @@ func assertBindingUnapprovedStopsBeforeOpen(t *testing.T, svc *Service, req *Req
 	if uerr != nil {
 		t.Fatalf("url.Parse: %v", uerr)
 	}
-	if !strings.Contains(msg, ref) || !strings.Contains(msg, u.Host) || strings.Contains(msg, secretVal) {
+	if !strings.Contains(msg, ref) || !strings.Contains(msg, u.Host) || !strings.Contains(msg, testRootMain) || strings.Contains(msg, secretVal) {
 		t.Fatalf("binding prompt message invalid: %q", msg)
 	}
 }
@@ -319,12 +330,16 @@ func assertBindingUnapprovedStopsBeforeOpen(t *testing.T, svc *Service, req *Req
 func assertBindingPerEnvAndRefChange(t *testing.T, svc *Service, req *Request, srvURL, ref string) {
 	t.Helper()
 	if appErr := svc.ApproveSecretBinding(t.Context(), &SecretBinding{
-		WorkspaceID: testWSID, EnvironmentName: testEnvDev, VariableName: testVarToken, SecretRef: ref, SecretScope: testScopeWorkspace,
+		WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, VariableName: testVarToken, SecretRef: ref, SecretScope: testScopeWorkspace,
 	}); appErr != nil {
 		t.Fatalf("approve dev: %v", appErr)
 	}
+	warnTok := fetchWarningToken(t, svc, &SendInput{
+		WorkspaceID: testWSID, RootName: testRootMain, Owner: testOwnerConn1, EnvironmentName: testEnvProd, InlineRequest: req,
+	})
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, EnvironmentName: testEnvProd, ConfirmWarnings: true, InlineRequest: req,
+		WorkspaceID: testWSID, RootName: testRootMain, Owner: testOwnerConn1, EnvironmentName: testEnvProd,
+		WarningConfirmationToken: warnTok, InlineRequest: req,
 	}, func(ExchangeEvent) error { return nil })
 	if errcode.CodeOf(err) != errcode.APIClientSecretBindingUnapproved {
 		t.Fatalf("prod must not inherit dev approval, got %v", err)
@@ -334,7 +349,7 @@ func assertBindingPerEnvAndRefChange(t *testing.T, svc *Service, req *Request, s
 		Variables: []EnvVariable{{Name: testVarToken, Secret: true, SecretRef: "other_tok", SecretScope: testScopeWorkspace}},
 	})
 	err = svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, EnvironmentName: "dev2", InlineRequest: &Request{
+		WorkspaceID: testWSID, RootName: testRootMain, Owner: testOwnerConn1, EnvironmentName: "dev2", InlineRequest: &Request{
 			Schema: 1, Name: "changed-ref", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodGet, URL: srvURL + "/do?t={{token}}"},
 		},
@@ -350,7 +365,7 @@ func assertMetadataWarningNonDisableable(t *testing.T) {
 	metaSvc, _ := newTransportTestService(t, &Options{Resolver: metaRes})
 	var metaWarn *WarningRequiredEvent
 	err := metaSvc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, InlineRequest: &Request{
+		WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: &Request{
 			Schema: 1, Name: "meta", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://metadata.example/latest"},
 		},

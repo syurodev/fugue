@@ -73,6 +73,9 @@ const (
 	// ApiClientServiceClearCookiesProcedure is the fully-qualified name of the ApiClientService's
 	// ClearCookies RPC.
 	ApiClientServiceClearCookiesProcedure = "/fugue.apiclient.v1.ApiClientService/ClearCookies"
+	// ApiClientServiceRegisterSaveGrantProcedure is the fully-qualified name of the ApiClientService's
+	// RegisterSaveGrant RPC.
+	ApiClientServiceRegisterSaveGrantProcedure = "/fugue.apiclient.v1.ApiClientService/RegisterSaveGrant"
 	// ApiClientServiceListSecretBindingsProcedure is the fully-qualified name of the ApiClientService's
 	// ListSecretBindings RPC.
 	ApiClientServiceListSecretBindingsProcedure = "/fugue.apiclient.v1.ApiClientService/ListSecretBindings"
@@ -97,6 +100,7 @@ type ApiClientServiceClient interface {
 	Send(context.Context, *connect.Request[v1.SendRequest]) (*connect.ServerStreamForClient[v1.SendResponse], error)
 	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
 	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
+	RegisterSaveGrant(context.Context, *connect.Request[v1.RegisterSaveGrantRequest]) (*connect.Response[v1.RegisterSaveGrantResponse], error)
 	ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error)
 	ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error)
 }
@@ -196,6 +200,12 @@ func NewApiClientServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(apiClientServiceMethods.ByName("ClearCookies")),
 			connect.WithClientOptions(opts...),
 		),
+		registerSaveGrant: connect.NewClient[v1.RegisterSaveGrantRequest, v1.RegisterSaveGrantResponse](
+			httpClient,
+			baseURL+ApiClientServiceRegisterSaveGrantProcedure,
+			connect.WithSchema(apiClientServiceMethods.ByName("RegisterSaveGrant")),
+			connect.WithClientOptions(opts...),
+		),
 		listSecretBindings: connect.NewClient[v1.ListSecretBindingsRequest, v1.ListSecretBindingsResponse](
 			httpClient,
 			baseURL+ApiClientServiceListSecretBindingsProcedure,
@@ -227,6 +237,7 @@ type apiClientServiceClient struct {
 	send                 *connect.Client[v1.SendRequest, v1.SendResponse]
 	cancel               *connect.Client[v1.CancelRequest, v1.CancelResponse]
 	clearCookies         *connect.Client[v1.ClearCookiesRequest, v1.ClearCookiesResponse]
+	registerSaveGrant    *connect.Client[v1.RegisterSaveGrantRequest, v1.RegisterSaveGrantResponse]
 	listSecretBindings   *connect.Client[v1.ListSecretBindingsRequest, v1.ListSecretBindingsResponse]
 	approveSecretBinding *connect.Client[v1.ApproveSecretBindingRequest, v1.ApproveSecretBindingResponse]
 }
@@ -301,6 +312,11 @@ func (c *apiClientServiceClient) ClearCookies(ctx context.Context, req *connect.
 	return c.clearCookies.CallUnary(ctx, req)
 }
 
+// RegisterSaveGrant calls fugue.apiclient.v1.ApiClientService.RegisterSaveGrant.
+func (c *apiClientServiceClient) RegisterSaveGrant(ctx context.Context, req *connect.Request[v1.RegisterSaveGrantRequest]) (*connect.Response[v1.RegisterSaveGrantResponse], error) {
+	return c.registerSaveGrant.CallUnary(ctx, req)
+}
+
 // ListSecretBindings calls fugue.apiclient.v1.ApiClientService.ListSecretBindings.
 func (c *apiClientServiceClient) ListSecretBindings(ctx context.Context, req *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error) {
 	return c.listSecretBindings.CallUnary(ctx, req)
@@ -327,6 +343,7 @@ type ApiClientServiceHandler interface {
 	Send(context.Context, *connect.Request[v1.SendRequest], *connect.ServerStream[v1.SendResponse]) error
 	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
 	ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error)
+	RegisterSaveGrant(context.Context, *connect.Request[v1.RegisterSaveGrantRequest]) (*connect.Response[v1.RegisterSaveGrantResponse], error)
 	ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error)
 	ApproveSecretBinding(context.Context, *connect.Request[v1.ApproveSecretBindingRequest]) (*connect.Response[v1.ApproveSecretBindingResponse], error)
 }
@@ -422,6 +439,12 @@ func NewApiClientServiceHandler(svc ApiClientServiceHandler, opts ...connect.Han
 		connect.WithSchema(apiClientServiceMethods.ByName("ClearCookies")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiClientServiceRegisterSaveGrantHandler := connect.NewUnaryHandler(
+		ApiClientServiceRegisterSaveGrantProcedure,
+		svc.RegisterSaveGrant,
+		connect.WithSchema(apiClientServiceMethods.ByName("RegisterSaveGrant")),
+		connect.WithHandlerOptions(opts...),
+	)
 	apiClientServiceListSecretBindingsHandler := connect.NewUnaryHandler(
 		ApiClientServiceListSecretBindingsProcedure,
 		svc.ListSecretBindings,
@@ -464,6 +487,8 @@ func NewApiClientServiceHandler(svc ApiClientServiceHandler, opts ...connect.Han
 			apiClientServiceCancelHandler.ServeHTTP(w, r)
 		case ApiClientServiceClearCookiesProcedure:
 			apiClientServiceClearCookiesHandler.ServeHTTP(w, r)
+		case ApiClientServiceRegisterSaveGrantProcedure:
+			apiClientServiceRegisterSaveGrantHandler.ServeHTTP(w, r)
 		case ApiClientServiceListSecretBindingsProcedure:
 			apiClientServiceListSecretBindingsHandler.ServeHTTP(w, r)
 		case ApiClientServiceApproveSecretBindingProcedure:
@@ -531,6 +556,10 @@ func (UnimplementedApiClientServiceHandler) Cancel(context.Context, *connect.Req
 
 func (UnimplementedApiClientServiceHandler) ClearCookies(context.Context, *connect.Request[v1.ClearCookiesRequest]) (*connect.Response[v1.ClearCookiesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.ClearCookies is not implemented"))
+}
+
+func (UnimplementedApiClientServiceHandler) RegisterSaveGrant(context.Context, *connect.Request[v1.RegisterSaveGrantRequest]) (*connect.Response[v1.RegisterSaveGrantResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.apiclient.v1.ApiClientService.RegisterSaveGrant is not implemented"))
 }
 
 func (UnimplementedApiClientServiceHandler) ListSecretBindings(context.Context, *connect.Request[v1.ListSecretBindingsRequest]) (*connect.Response[v1.ListSecretBindingsResponse], error) {

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 
+	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
@@ -72,12 +73,44 @@ func isPrivateAddr(addr netip.Addr) bool {
 	})
 }
 
-// ClassifyAddr classifies addr after unmapping IPv4-mapped IPv6 addresses.
+// extractEmbeddedIPv4 checks IPv6 transition encodings that carry an IPv4 address:
+// NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16), and IPv4-compatible (::/96).
+func extractEmbeddedIPv4(addr netip.Addr) (netip.Addr, bool, bool) {
+	if !addr.Is6() {
+		return netip.Addr{}, false, false
+	}
+	b := addr.As16()
+	switch {
+	case netip.MustParsePrefix("64:ff9b::/96").Contains(addr):
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, false
+	case netip.MustParsePrefix("64:ff9b:1::/48").Contains(addr):
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, true
+	case netip.MustParsePrefix("2002::/16").Contains(addr):
+		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true, false
+	case netip.MustParsePrefix("::/96").Contains(addr) && !addr.IsUnspecified() && !addr.IsLoopback():
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, false
+	default:
+		return netip.Addr{}, false, false
+	}
+}
+
+// ClassifyAddr classifies addr after stripping any zone ID, unmapping
+// IPv4-mapped IPv6 addresses, and inspecting embedded IPv4 transition forms.
 func ClassifyAddr(addr netip.Addr) AddressClass {
 	if !addr.IsValid() {
 		return AddrPrivate
 	}
-	addr = addr.Unmap()
+	addr = addr.WithZone("").Unmap()
+	if netip.MustParsePrefix("2001::/32").Contains(addr) {
+		return AddrPrivate
+	}
+	if embedded, ok, forcePrivate := extractEmbeddedIPv4(addr); ok {
+		cls := ClassifyAddr(embedded)
+		if forcePrivate && cls == AddrPublic {
+			return AddrPrivate
+		}
+		return cls
+	}
 	switch {
 	case isMetadataAddr(addr):
 		return AddrMetadata
@@ -99,22 +132,27 @@ type EgressDecision struct {
 	MetadataWarning bool
 }
 
-// CheckEgressAddress evaluates an IP address for caller:
-//   - CallerUser: always allowed; MetadataWarning is true for cloud metadata IPs.
-//   - CallerAgent: only AddrPublic is allowed; loopback, link-local, private
-//     and metadata addresses are denied (S2a adds origin matching on top).
+// CheckEgressAddress evaluates an IP address for caller using an explicit
+// switch: unknown caller kinds fail closed (denied).
 func CheckEgressAddress(caller CallerKind, addr netip.Addr) EgressDecision {
 	class := ClassifyAddr(addr)
-	if caller == CallerAgent {
+	switch caller {
+	case CallerUser:
+		return EgressDecision{
+			Allowed:         true,
+			Class:           class,
+			MetadataWarning: class == AddrMetadata,
+		}
+	case CallerAgent:
 		return EgressDecision{
 			Allowed: class == AddrPublic,
 			Class:   class,
 		}
-	}
-	return EgressDecision{
-		Allowed:         true,
-		Class:           class,
-		MetadataWarning: class == AddrMetadata,
+	default:
+		return EgressDecision{
+			Allowed: false,
+			Class:   class,
+		}
 	}
 }
 
@@ -126,27 +164,29 @@ type PinnedTarget struct {
 	IP              netip.Addr
 	Class           AddressClass
 	MetadataWarning bool
+	DNSMs           int64
 }
 
 // Egress resolves hosts, applies CheckEgressAddress, and pins the checked IP.
 type Egress struct {
 	resolver HostResolver
+	clk      clock.Clock
 }
 
-// NewEgress creates an Egress checker using resolver (or net.DefaultResolver
-// when nil).
-func NewEgress(resolver HostResolver) *Egress {
+// NewEgress creates an Egress checker using resolver and clk.
+func NewEgress(resolver HostResolver, clk ...clock.Clock) *Egress {
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
-	return &Egress{resolver: resolver}
+	var c clock.Clock = clock.Real{}
+	if len(clk) > 0 && clk[0] != nil {
+		c = clk[0]
+	}
+	return &Egress{resolver: resolver, clk: c}
 }
 
 // ResolveAndPin resolves host via the configured HostResolver, checks every
 // returned address against caller, and pins the first allowed address.
-// For CallerAgent, if any returned address is in a denied range the lookup is
-// refused. For CallerUser, MetadataWarning is set if any returned address is a
-// cloud metadata address.
 func (e *Egress) ResolveAndPin(ctx context.Context, caller CallerKind, host, port string) (*PinnedTarget, error) {
 	if host == "" {
 		return nil, errcode.New(errcode.APIClientInvalid, "target host is required")
@@ -154,18 +194,25 @@ func (e *Egress) ResolveAndPin(ctx context.Context, caller CallerKind, host, por
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return pinSingleAddr(host, port, caller, ip)
 	}
+	start := e.clk.Now()
 	addrs, err := e.resolver.LookupIPAddr(ctx, host)
+	dnsMs := e.clk.Now().Sub(start).Milliseconds()
 	if err != nil {
 		return nil, errcode.New(errcode.APIClientDNSFailed, "DNS lookup failed for target host")
 	}
 	if len(addrs) == 0 {
 		return nil, errcode.New(errcode.APIClientDNSFailed, "DNS lookup returned no addresses")
 	}
-	return selectPinnedAddr(host, port, caller, addrs)
+	pin, selErr := selectPinnedAddr(host, port, caller, addrs)
+	if selErr != nil {
+		return nil, selErr
+	}
+	pin.DNSMs = dnsMs
+	return pin, nil
 }
 
 func pinSingleAddr(host, port string, caller CallerKind, ip netip.Addr) (*PinnedTarget, error) {
-	ip = ip.Unmap()
+	ip = ip.WithZone("").Unmap()
 	dec := CheckEgressAddress(caller, ip)
 	if !dec.Allowed {
 		return nil, errcode.New(errcode.APIClientEgressBlocked, "target address class "+string(dec.Class)+" is blocked by egress policy")
@@ -191,7 +238,7 @@ func selectPinnedAddr(host, port string, caller CallerKind, addrs []net.IPAddr) 
 		if !ok {
 			continue
 		}
-		ip = ip.Unmap()
+		ip = ip.WithZone(a.Zone).WithZone("").Unmap()
 		dec := CheckEgressAddress(caller, ip)
 		if !dec.Allowed {
 			return nil, errcode.New(errcode.APIClientEgressBlocked, "target address class "+string(dec.Class)+" is blocked by egress policy")

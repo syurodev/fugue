@@ -3,6 +3,7 @@ package hostapi
 import (
 	"bytes"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,8 +54,8 @@ func assertAPIProtoHasNoSecretValueField(t *testing.T) {
 		t.Fatal("ApiClientService descriptor missing")
 	}
 	methods := svcDesc.Methods()
-	if methods.Len() != 16 {
-		t.Fatalf("expected exactly 16 RPCs, got %d", methods.Len())
+	if methods.Len() != 17 {
+		t.Fatalf("expected exactly 17 RPCs, got %d", methods.Len())
 	}
 	for i := range methods.Len() {
 		assertNoSecretValueField(t, methods.Get(i).Output(), map[protoreflect.FullName]bool{})
@@ -199,6 +200,56 @@ func assertNoPlantedBytes(t *testing.T, rpc string, msg proto.Message) {
 	}
 	if bytes.Contains(wire, []byte(testAPIPlanted)) {
 		t.Fatalf("%s response contained planted secret value", rpc)
+	}
+}
+
+func TestAPISaveGrantEnforcement(t *testing.T) {
+	t.Parallel()
+	v := startTokenHost(t, "")
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	hostApp, hcApp := newTestClient(t, v.sockPath)
+	if _, err := hostApp.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
+		t.Fatalf("Hello app: %v", err)
+	}
+	apiApp := apiclientv1connect.NewApiClientServiceClient(hcApp, testBaseURL)
+
+	hostCLI, hcCLI := newTestClient(t, v.sockPath)
+	if _, err := hostCLI.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_CLI, "v1")); err != nil {
+		t.Fatalf("Hello cli: %v", err)
+	}
+	apiCLI := apiclientv1connect.NewApiClientServiceClient(hcCLI, testBaseURL)
+
+	savePath := filepath.Join(t.TempDir(), "resp.bin")
+	if _, err := apiCLI.RegisterSaveGrant(t.Context(), connect.NewRequest(&apiclientv1.RegisterSaveGrantRequest{
+		WorkspaceId: wsID, Path: savePath,
+	})); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("non-app RegisterSaveGrant = %v, want permission_denied", err)
+	}
+
+	rawStream, err := apiApp.Send(t.Context(), connect.NewRequest(&apiclientv1.SendRequest{
+		WorkspaceId: wsID, SaveBodyPath: savePath,
+	}))
+	if err == nil {
+		rawStream.Receive()
+		err = rawStream.Err()
+		if cerr := rawStream.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("Send with raw save_body_path = %v, want invalid_argument", err)
+	}
+
+	grantRes, gerr := apiApp.RegisterSaveGrant(t.Context(), connect.NewRequest(&apiclientv1.RegisterSaveGrantRequest{
+		WorkspaceId: wsID, Path: savePath,
+	}))
+	if gerr != nil || grantRes.Msg.GetToken() == "" {
+		t.Fatalf("app RegisterSaveGrant = (%v, %v)", grantRes, gerr)
+	}
+	if _, err := apiCLI.ApproveSecretBinding(t.Context(), connect.NewRequest(&apiclientv1.ApproveSecretBindingRequest{
+		WorkspaceId: wsID, RootName: workspaceTestMainRoot, EnvironmentName: "dev", VariableName: "t", SecretRef: "r", SecretScope: "workspace",
+	})); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("non-app ApproveSecretBinding = %v, want permission_denied", err)
 	}
 }
 

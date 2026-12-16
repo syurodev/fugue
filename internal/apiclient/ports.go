@@ -69,10 +69,11 @@ type WorkspaceFilePort interface {
 	OpenWorkspaceFile(ctx context.Context, workspaceID, rootName, relPath string, maxBytes int64) (io.ReadCloser, int64, error)
 }
 
-// SecretBinding identifies one approved (workspace, environment, variable,
+// SecretBinding identifies one approved (workspace, root, environment, variable,
 // secret_ref, secret_scope) binding (api-client.mdx AC-21).
 type SecretBinding struct {
 	WorkspaceID     string
+	RootName        string
 	EnvironmentName string
 	VariableName    string
 	SecretRef       string
@@ -83,9 +84,9 @@ type SecretBinding struct {
 // SecretBindingPort stores and checks user approvals for secret variable
 // bindings in app state (api-client.mdx AC-21).
 type SecretBindingPort interface {
-	ListSecretBindings(ctx context.Context, workspaceID, envName string) ([]SecretBinding, error)
+	ListSecretBindings(ctx context.Context, workspaceID, rootName, envName string) ([]SecretBinding, error)
 	ApproveSecretBinding(ctx context.Context, binding *SecretBinding) error
-	IsSecretBindingApproved(ctx context.Context, workspaceID, envName, varName, secretRef, secretScope string) (bool, error)
+	IsSecretBindingApproved(ctx context.Context, workspaceID, rootName, envName, varName, secretRef, secretScope string) (bool, error)
 }
 
 // HostResolver resolves host names to IP addresses for egress verification and

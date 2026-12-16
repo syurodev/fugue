@@ -168,6 +168,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `apiclient.too_many_redirects` | The request exceeded the maximum redirect limit. |
 | `apiclient.decompression_bomb` | The compressed response exceeded the decompression ratio or size limit. |
 | `apiclient.save_path_invalid` | The response save path is invalid, a directory, a device, or a symlink pointing outside the chosen directory. |
+| `apiclient.save_grant_invalid` | The response save grant token is missing, unknown, expired, already used, or belongs to another connection or workspace. |
 
 ## Hidden on purpose
 

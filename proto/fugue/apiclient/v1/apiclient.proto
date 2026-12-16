@@ -21,6 +21,7 @@ service ApiClientService {
   rpc Send(SendRequest) returns (stream SendResponse);
   rpc Cancel(CancelRequest) returns (CancelResponse);
   rpc ClearCookies(ClearCookiesRequest) returns (ClearCookiesResponse);
+  rpc RegisterSaveGrant(RegisterSaveGrantRequest) returns (RegisterSaveGrantResponse);
   rpc ListSecretBindings(ListSecretBindingsRequest) returns (ListSecretBindingsResponse);
   rpc ApproveSecretBinding(ApproveSecretBindingRequest) returns (ApproveSecretBindingResponse);
 }
@@ -311,8 +312,10 @@ message SendRequest {
   string path = 3;
   ApiRequest inline_request = 4;
   string environment_name = 5;
-  bool confirm_warnings = 6;
+  string warning_confirmation_token = 6;
+  // save_body_path is refused if non-empty; use save_grant_token from RegisterSaveGrant.
   string save_body_path = 7;
+  string save_grant_token = 8;
 }
 
 message ApiPhaseTimings {
@@ -358,7 +361,6 @@ message ApiReceivedEvent {
   repeated ApiKeyValue headers = 4;
   bytes chunk = 5;
   bool truncated = 6;
-  int64 total_body_size = 7;
 }
 
 message ApiClosedEvent {
@@ -396,6 +398,8 @@ message ApiWarningRequiredEvent {
   string display_url = 2;
   string env_label = 3;
   repeated ApiWarningItem warnings = 4;
+  string env_name = 5;
+  string confirmation_token = 6;
 }
 
 message SendResponse {
@@ -429,18 +433,32 @@ message ClearCookiesRequest {
 
 message ClearCookiesResponse {}
 
+message RegisterSaveGrantRequest {
+  string workspace_id = 1;
+  string path = 2;
+  bool overwrite_allowed = 3;
+}
+
+message RegisterSaveGrantResponse {
+  string token = 1;
+  int64 expires_at_ms = 2;
+  bool exists = 3;
+}
+
 message ApiSecretBinding {
   string workspace_id = 1;
-  string environment_name = 2;
-  string variable_name = 3;
-  string secret_ref = 4;
-  string secret_scope = 5;
-  int64 approved_at_ms = 6;
+  string root_name = 2;
+  string environment_name = 3;
+  string variable_name = 4;
+  string secret_ref = 5;
+  string secret_scope = 6;
+  int64 approved_at_ms = 7;
 }
 
 message ListSecretBindingsRequest {
   string workspace_id = 1;
-  string environment_name = 2;
+  string root_name = 2;
+  string environment_name = 3;
 }
 
 message ListSecretBindingsResponse {
@@ -449,10 +467,11 @@ message ListSecretBindingsResponse {
 
 message ApproveSecretBindingRequest {
   string workspace_id = 1;
-  string environment_name = 2;
-  string variable_name = 3;
-  string secret_ref = 4;
-  string secret_scope = 5;
+  string root_name = 2;
+  string environment_name = 3;
+  string variable_name = 4;
+  string secret_ref = 5;
+  string secret_scope = 6;
 }
 
 message ApproveSecretBindingResponse {

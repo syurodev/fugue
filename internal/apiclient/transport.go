@@ -42,30 +42,34 @@ type Conn interface {
 
 // TransportOpenInput configures opening a connection for a typed target.
 type TransportOpenInput struct {
-	ExchangeID       string
-	WorkspaceID      string
-	RootName         string
-	EnvironmentName  string
-	Caller           CallerKind
-	TargetURL        redact.Secret
-	DisplayURL       string
-	FollowRedirects  bool
-	VerifyTLS        bool
-	PreResolved      *PinnedTarget
-	SaveBodyPath     string
-	PreviewCapBytes  int64
-	MaxResponseBytes int64
-	Redactor         *Redactor
+	ExchangeID        string
+	WorkspaceID       string
+	RootName          string
+	EnvironmentName   string
+	Caller            CallerKind
+	TargetURL         redact.Secret
+	DisplayURL        string
+	FollowRedirects   bool
+	VerifyTLS         bool
+	MetadataConfirmed bool
+	PreResolved       *PinnedTarget
+	SaveBodyPath      string
+	SaveOverwrite     bool
+	PreviewCapBytes   int64
+	MaxResponseBytes  int64
+	Redactor          *Redactor
 }
 
 // OutboundMessage is a single protocol-neutral message sent over a Conn.
 type OutboundMessage struct {
-	Action      string
-	TargetURL   redact.Secret
-	Metadata    []SecretKeyValue
-	ContentType string
-	Body        io.ReadCloser
-	BodySize    int64
+	Action         string
+	TargetURL      redact.Secret
+	Metadata       []SecretKeyValue
+	AuthHeaderName string
+	ContentType    string
+	Body           io.ReadCloser
+	BodySize       int64
+	BodyFactory    func(context.Context) (io.ReadCloser, int64, error)
 }
 
 // SentMeta summarizes a sent outbound message with masked metadata.
@@ -148,13 +152,12 @@ type SentEvent struct {
 // ReceivedEvent is emitted once for response metadata (IsHead=true) and zero or
 // more times for preview body chunks (up to PreviewCapBytes).
 type ReceivedEvent struct {
-	IsHead        bool
-	StatusCode    int
-	StatusText    string
-	Headers       []KeyValue
-	Chunk         []byte
-	Truncated     bool
-	TotalBodySize int64
+	IsHead     bool
+	StatusCode int
+	StatusText string
+	Headers    []KeyValue
+	Chunk      []byte
+	Truncated  bool
 }
 
 // ClosedEvent is emitted when the exchange completes normally.
@@ -195,8 +198,10 @@ type WarningItem struct {
 // WarningRequiredEvent is emitted when a user send needs explicit confirmation.
 // An unconfirmed send stops here without opening secrets or connecting.
 type WarningRequiredEvent struct {
-	Method     string
-	DisplayURL string
-	EnvLabel   string
-	Warnings   []WarningItem
+	Method            string
+	DisplayURL        string
+	EnvName           string
+	EnvLabel          string
+	ConfirmationToken string
+	Warnings          []WarningItem
 }

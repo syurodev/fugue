@@ -56,14 +56,16 @@ func newFakeBindingStore() *fakeBindingStore {
 	return &fakeBindingStore{bindings: make(map[string]SecretBinding)}
 }
 
-func bindingKey(ws, env, varName string) string { return ws + "\x00" + env + "\x00" + varName }
+func bindingKey(ws, root, env, varName string) string {
+	return ws + "\x00" + root + "\x00" + env + "\x00" + varName
+}
 
-func (s *fakeBindingStore) ListSecretBindings(_ context.Context, ws, env string) ([]SecretBinding, error) {
+func (s *fakeBindingStore) ListSecretBindings(_ context.Context, ws, root, env string) ([]SecretBinding, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []SecretBinding
 	for _, b := range s.bindings {
-		if b.WorkspaceID == ws && (env == "" || b.EnvironmentName == env) {
+		if b.WorkspaceID == ws && (root == "" || b.RootName == root) && (env == "" || b.EnvironmentName == env) {
 			out = append(out, b)
 		}
 	}
@@ -73,14 +75,14 @@ func (s *fakeBindingStore) ListSecretBindings(_ context.Context, ws, env string)
 func (s *fakeBindingStore) ApproveSecretBinding(_ context.Context, b *SecretBinding) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bindings[bindingKey(b.WorkspaceID, b.EnvironmentName, b.VariableName)] = *b
+	s.bindings[bindingKey(b.WorkspaceID, b.RootName, b.EnvironmentName, b.VariableName)] = *b
 	return nil
 }
 
-func (s *fakeBindingStore) IsSecretBindingApproved(_ context.Context, ws, env, varName, ref, scope string) (bool, error) {
+func (s *fakeBindingStore) IsSecretBindingApproved(_ context.Context, ws, root, env, varName, ref, scope string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, ok := s.bindings[bindingKey(ws, env, varName)]
+	b, ok := s.bindings[bindingKey(ws, root, env, varName)]
 	return ok && b.SecretRef == ref && b.SecretScope == scope, nil
 }
 
@@ -194,7 +196,7 @@ func seedEnv(t *testing.T, svc *Service, env *Environment) {
 func approveDevBinding(t *testing.T, store *fakeBindingStore, varName, ref string) {
 	t.Helper()
 	if err := store.ApproveSecretBinding(t.Context(), &SecretBinding{
-		WorkspaceID: testWSID, EnvironmentName: testEnvDev, VariableName: varName, SecretRef: ref, SecretScope: testScopeWorkspace,
+		WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, VariableName: varName, SecretRef: ref, SecretScope: testScopeWorkspace,
 	}); err != nil {
 		t.Fatalf("ApproveSecretBinding(%s): %v", varName, err)
 	}
@@ -511,7 +513,7 @@ func TestAPIE07CRLFAndNULRefusedAfterSubstitution(t *testing.T) {
 			Variables: []EnvVariable{{Name: "inj", Secret: true, SecretRef: refBad, SecretScope: testScopeWorkspace}},
 		})
 		err := svc.Send(t.Context(), &SendInput{
-			WorkspaceID: testWSID, EnvironmentName: testEnvDev, InlineRequest: &Request{
+			WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, InlineRequest: &Request{
 				Schema: 1, Name: "crlf-url", Protocol: ProtocolHTTP,
 				Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL + "/{{inj}}"},
 			},
@@ -520,7 +522,7 @@ func TestAPIE07CRLFAndNULRefusedAfterSubstitution(t *testing.T) {
 			t.Fatalf("URL injection %q: got %v, want apiclient.invalid", bad, err)
 		}
 		err = svc.Send(t.Context(), &SendInput{
-			WorkspaceID: testWSID, EnvironmentName: testEnvDev, InlineRequest: &Request{
+			WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, InlineRequest: &Request{
 				Schema: 1, Name: "crlf-hdr", Protocol: ProtocolHTTP,
 				Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL, Headers: []KeyValue{{Key: "X-T", Value: "{{inj}}"}}},
 			},
@@ -618,7 +620,7 @@ func assertCrossOriginAndLoopRedirects(t *testing.T) {
 		},
 	})
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, EnvironmentName: testEnvDev, InlineRequest: &Request{
+		WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, InlineRequest: &Request{
 			Schema: 1, Name: "cross", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{
 				Method: http.MethodGet, URL: redirSrv.URL + "/cross",
@@ -663,12 +665,14 @@ func assertHTTPSDowngradeWarning(t *testing.T) {
 	t.Cleanup(tlsSrv.Close)
 	svc, _ := newTransportTestService(t, &Options{})
 	noVerify := false
+	req := &Request{
+		Schema: 1, Name: "downgrade", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL, Settings: &HTTPSettings{VerifyTLS: &noVerify}},
+	}
+	warnTok := fetchWarningToken(t, svc, &SendInput{WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: req})
 	var sawWarning bool
 	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, ConfirmWarnings: true, InlineRequest: &Request{
-			Schema: 1, Name: "downgrade", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL, Settings: &HTTPSettings{VerifyTLS: &noVerify}},
-		},
+		WorkspaceID: testWSID, Owner: testOwnerConn1, WarningConfirmationToken: warnTok, InlineRequest: req,
 	}, func(ev ExchangeEvent) error {
 		if ev.Kind == EventWarning && ev.Warning != nil && ev.Warning.Code == "https_downgrade" {
 			sawWarning = true

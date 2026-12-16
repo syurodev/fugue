@@ -21,6 +21,7 @@ func (c *httpConn) Receive(ctx context.Context, emit func(ExchangeEvent) error) 
 	hops := append([]RedirectHop(nil), c.hops...)
 	bytesSent := c.bytesSent
 	metaTarget := c.metaTarget
+	lastMethod := c.lastMethod
 	c.mu.Unlock()
 	if resp == nil {
 		return CloseSummary{}, errcode.New(errcode.Internal, "no HTTP response available")
@@ -41,7 +42,7 @@ func (c *httpConn) Receive(ctx context.Context, emit func(ExchangeEvent) error) 
 	if err := c.emitResponseHead(resp, emit); err != nil {
 		return CloseSummary{}, err
 	}
-	total, truncated, saved, err := c.streamResponseBody(ctx, resp, emit)
+	total, truncated, saved, err := c.streamResponseBody(ctx, lastMethod, resp, emit)
 	if err != nil {
 		return CloseSummary{}, err
 	}
@@ -81,30 +82,33 @@ func (c *httpConn) emitResponseHead(resp *http.Response, emit func(ExchangeEvent
 	})
 }
 
-func (c *httpConn) streamResponseBody(ctx context.Context, resp *http.Response, emit func(ExchangeEvent) error) (int64, bool, bool, error) {
+func shouldSkipBodyDecode(method string, resp *http.Response) bool {
+	if strings.EqualFold(method, http.MethodHead) {
+		return true
+	}
+	switch resp.StatusCode {
+	case http.StatusNoContent, http.StatusNotModified:
+		return true
+	}
+	return resp.ContentLength == 0
+}
+
+func (c *httpConn) streamResponseBody(ctx context.Context, method string, resp *http.Response, emit func(ExchangeEvent) error) (int64, bool, bool, error) {
+	if shouldSkipBodyDecode(method, resp) {
+		return 0, false, false, nil
+	}
 	dec, err := openResponseDecoder(resp.Body, resp.Header.Get("Content-Encoding"), c.maxResp)
 	if err != nil {
 		return 0, false, false, err
 	}
 	defer closeQuietly(dec)
 
-	var (
-		saveTgt *saveTarget
-		tmpName string
-		saveF   io.WriteCloser
-	)
-	if c.in.SaveBodyPath != "" {
-		saveTgt, err = resolveSaveTarget(c.in.SaveBodyPath)
-		if err != nil {
-			return 0, false, false, err
-		}
+	saveTgt, saveF, tmpName, err := c.openSaveFileIfRequested()
+	if err != nil {
+		return 0, false, false, err
+	}
+	if saveTgt != nil {
 		defer saveTgt.close()
-		f, name, ferr := saveTgt.createTemp(c.in.ExchangeID)
-		if ferr != nil {
-			return 0, false, false, ferr
-		}
-		saveF = f
-		tmpName = name
 		defer saveTgt.removeTemp(tmpName)
 	}
 	total, truncated, err := c.copyResponseChunks(ctx, dec, saveF, emit)
@@ -125,41 +129,129 @@ func (c *httpConn) streamResponseBody(ctx context.Context, resp *http.Response, 
 	return total, truncated, false, nil
 }
 
+func (c *httpConn) openSaveFileIfRequested() (*saveTarget, io.WriteCloser, string, error) {
+	if c.in.SaveBodyPath == "" {
+		return nil, nil, "", nil
+	}
+	saveTgt, err := resolveSaveTarget(c.in.SaveBodyPath)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if saveTgt.exists && !c.in.SaveOverwrite {
+		saveTgt.close()
+		return nil, nil, "", badSavePath("the file already exists and overwrite was not confirmed")
+	}
+	f, name, ferr := saveTgt.createTemp(c.in.ExchangeID)
+	if ferr != nil {
+		saveTgt.close()
+		return nil, nil, "", ferr
+	}
+	return saveTgt, f, name, nil
+}
+
+type previewStreamState struct {
+	total       int64
+	previewSent int64
+	truncated   bool
+	carry       []byte
+	overlap     int
+}
+
 func (c *httpConn) copyResponseChunks(ctx context.Context, dec io.Reader, saveF io.Writer, emit func(ExchangeEvent) error) (int64, bool, error) {
 	buf := make([]byte, responseChunkBytes)
-	var total, previewSent int64
-	truncated := false
+	st := &previewStreamState{overlap: max(c.in.Redactor.MaxSecretLen()-1, 0)}
 	for {
-		if err := ctx.Err(); err != nil {
-			return total, truncated, c.classifyTransportErr(ctx, err)
+		done, err := c.readNextChunk(ctx, dec, buf, saveF, st, emit)
+		if err != nil {
+			return st.total, st.truncated, err
 		}
-		n, rerr := dec.Read(buf)
-		if n > 0 {
-			var procErr error
-			total, previewSent, truncated, procErr = c.handleResponseChunk(buf[:n], saveF, total, previewSent, truncated, emit)
-			if procErr != nil {
-				return total, truncated, procErr
+		if done {
+			if flushErr := c.flushPreviewCarry(st, emit); flushErr != nil {
+				return st.total, st.truncated, flushErr
 			}
-		}
-		done, stopErr := c.handleChunkReadErr(ctx, rerr)
-		if stopErr != nil {
-			return total, truncated, stopErr
-		}
-		if done || (saveF == nil && truncated) {
-			return total, truncated, nil
+			return st.total, st.truncated, nil
 		}
 	}
 }
 
-func (c *httpConn) handleResponseChunk(chunk []byte, saveF io.Writer, total, previewSent int64, truncated bool, emit func(ExchangeEvent) error) (int64, int64, bool, error) {
-	total += int64(len(chunk))
-	if saveF != nil {
-		if _, werr := saveF.Write(chunk); werr != nil {
-			return total, previewSent, truncated, badSavePath("could not write saved response file")
+func (c *httpConn) readNextChunk(ctx context.Context, dec io.Reader, buf []byte, saveF io.Writer, st *previewStreamState, emit func(ExchangeEvent) error) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, c.classifyTransportErr(ctx, err)
+	}
+	n, rerr := dec.Read(buf)
+	if n > 0 {
+		if procErr := c.handleResponseChunk(buf[:n], saveF, st, emit); procErr != nil {
+			return false, procErr
 		}
 	}
-	previewSent, truncated, emitErr := c.emitPreviewChunk(chunk, previewSent, truncated, emit, nil)
-	return total, previewSent, truncated, emitErr
+	done, stopErr := c.handleChunkReadErr(ctx, rerr)
+	if stopErr != nil {
+		return false, stopErr
+	}
+	return done || (saveF == nil && st.truncated), nil
+}
+
+func (c *httpConn) handleResponseChunk(chunk []byte, saveF io.Writer, st *previewStreamState, emit func(ExchangeEvent) error) error {
+	st.total += int64(len(chunk))
+	if saveF != nil {
+		if _, werr := saveF.Write(chunk); werr != nil {
+			return badSavePath("could not write saved response file")
+		}
+	}
+	if st.previewSent >= c.previewCap {
+		st.truncated = true
+		return nil
+	}
+	combined := make([]byte, 0, len(st.carry)+len(chunk))
+	combined = append(combined, st.carry...)
+	combined = append(combined, chunk...)
+	if st.overlap > 0 {
+		emitted, carry := c.in.Redactor.RedactPrefix(string(combined), st.overlap)
+		st.carry = []byte(carry)
+		return c.emitAlreadyRedacted([]byte(emitted), st, emit)
+	}
+	return c.emitPreviewBytes(combined, st, emit)
+}
+
+func (c *httpConn) flushPreviewCarry(st *previewStreamState, emit func(ExchangeEvent) error) error {
+	if len(st.carry) == 0 {
+		return nil
+	}
+	data := st.carry
+	st.carry = nil
+	if st.previewSent >= c.previewCap {
+		st.truncated = true
+		return nil
+	}
+	return c.emitPreviewBytes(data, st, emit)
+}
+
+func (c *httpConn) emitPreviewBytes(data []byte, st *previewStreamState, emit func(ExchangeEvent) error) error {
+	if len(data) == 0 {
+		return nil
+	}
+	return c.emitAlreadyRedacted([]byte(c.in.Redactor.Redact(string(data))), st, emit)
+}
+
+func (c *httpConn) emitAlreadyRedacted(redacted []byte, st *previewStreamState, emit func(ExchangeEvent) error) error {
+	if len(redacted) == 0 {
+		return nil
+	}
+	remain := c.previewCap - st.previewSent
+	if int64(len(redacted)) > remain {
+		redacted = redacted[:remain]
+		st.truncated = true
+	}
+	if err := emit(ExchangeEvent{
+		ExchangeID: c.in.ExchangeID,
+		Kind:       EventReceived,
+		Timestamp:  c.transport.clk.Now().UTC(),
+		Received:   &ReceivedEvent{Chunk: redacted, Truncated: st.truncated},
+	}); err != nil {
+		return err
+	}
+	st.previewSent += int64(len(redacted))
+	return nil
 }
 
 func (c *httpConn) handleChunkReadErr(ctx context.Context, rerr error) (bool, error) {
@@ -169,35 +261,11 @@ func (c *httpConn) handleChunkReadErr(ctx context.Context, rerr error) (bool, er
 	if errors.Is(rerr, io.EOF) {
 		return true, nil
 	}
-	if errcode.CodeOf(rerr) == errcode.APIClientDecompressionBomb {
+	code := errcode.CodeOf(rerr)
+	if code == errcode.APIClientDecompressionBomb || code == errcode.APIClientLimitExceeded {
 		return false, rerr
 	}
 	return false, c.classifyTransportErr(ctx, rerr)
-}
-
-func (c *httpConn) emitPreviewChunk(chunk []byte, previewSent int64, truncated bool, emit func(ExchangeEvent) error, readErr error) (int64, bool, error) {
-	if previewSent >= c.previewCap {
-		return previewSent, true, readErr
-	}
-	remain := c.previewCap - previewSent
-	toEmit := chunk
-	if int64(len(toEmit)) > remain {
-		toEmit = toEmit[:remain]
-		truncated = true
-	}
-	redacted := []byte(c.in.Redactor.Redact(string(toEmit)))
-	if err := emit(ExchangeEvent{
-		ExchangeID: c.in.ExchangeID,
-		Kind:       EventReceived,
-		Timestamp:  c.transport.clk.Now().UTC(),
-		Received: &ReceivedEvent{
-			Chunk:     redacted,
-			Truncated: truncated,
-		},
-	}); err != nil {
-		return previewSent, truncated, err
-	}
-	return previewSent + int64(len(toEmit)), truncated, readErr
 }
 
 func (c *httpConn) classifyTransportErr(ctx context.Context, err error) error {
@@ -240,4 +308,28 @@ func sameOrigin(a, b *url.URL) bool {
 	ah, ap := hostAndPort(a)
 	bh, bp := hostAndPort(b)
 	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(ah, bh) && ap == bp
+}
+
+func isRedirectToGET(status int, method string) bool {
+	return status == http.StatusSeeOther || ((status == http.StatusFound || status == http.StatusMovedPermanently) && method == http.MethodPost)
+}
+
+func (c *httpConn) finishSend(resp *http.Response, method string, headers http.Header, bytesSent int64) SentMeta {
+	rawHeaders := make([]KeyValue, 0, len(headers))
+	for k, vals := range headers {
+		rawHeaders = append(rawHeaders, KeyValue{Key: k, Value: strings.Join(vals, ", ")})
+	}
+	masked := c.in.Redactor.RedactHeaders(rawHeaders)
+	c.mu.Lock()
+	c.resp = resp
+	c.bytesSent = bytesSent
+	c.protoUsed = resp.Proto
+	c.lastMethod = method
+	c.mu.Unlock()
+	return SentMeta{
+		Action:       method,
+		Metadata:     masked,
+		BytesSent:    bytesSent,
+		ProtocolUsed: resp.Proto,
+	}
 }

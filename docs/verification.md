@@ -197,12 +197,12 @@ exists on `main` (`V-05`).
 | `API-E03` | `api-client §17` | `release` | `pr` | `TestAPIE03NoSecretsInFiles` | `Done` |
 | `API-E04` | `api-client §17` | `release` | `pr` | `TestAPIE04SecretViewsAndLockedVault`, `TestAPIE04NoRPCReturnsSecretValue` | `Done` |
 | `API-E05` | `api-client §17` | `release` | `pr` | `TestAPIE05RedactorMasksSecrets`, `FuzzAPIE05VariableSubstitution` | `Done` |
-| `API-E06` | `api-client §17` | `release` | `pr` | `TestAPIE06HTTPSendAndEventStream`, `TestAPIE06CancelStopsImmediatelyAndFreesConnection`, `TestAPIE06CookiesScopedAndCleared` | `Done` |
+| `API-E06` | `api-client §17` | `release` | `pr` | `TestAPIE06HTTPSendAndEventStream`, `TestAPIE06CancelStopsImmediatelyAndFreesConnection`, `TestAPIE06CookiesScopedAndCleared`, `TestOpenWorkspaceFileConfinement` | `Done` |
 | `API-E07` | `api-client §17` | `release` | `pr` | `TestAPIE07CRLFAndNULRefusedAfterSubstitution` | `Done` |
-| `API-E08` | `api-client §17` | `release` | `pr` | `TestAPIE08RedirectsAndDNSRebinding` | `Done` |
-| `API-E09` | `api-client §17` | `release` | `pr` | `TestAPIE09DecompressionBombAndLimits`, `TestAPIE09PreviewCapAndStreamToFile` | `Done` |
-| `API-E10` | `api-client §17` | `release` | `pr` | `TestAPIE10TLSVerificationAndPhaseErrors` | `Done` |
-| `API-E11` | `api-client §17` | `release` | `pr` | `TestAPIE11UserWarningsAndSecretBindingApproval`, `TestAPISecretBindingsApprovalAndScope` | `Done` |
+| `API-E08` | `api-client §17` | `release` | `pr` | `TestAPIE08RedirectsAndDNSRebinding`, `TestAPIE08Round1RedirectsAndPinning` | `Done` |
+| `API-E09` | `api-client §17` | `release` | `pr` | `TestAPIE09DecompressionBombAndLimits`, `TestAPIE09PreviewCapAndStreamToFile`, `TestAPIE09ServerBombsAndIdentityCap` | `Done` |
+| `API-E10` | `api-client §17` | `release` | `pr` | `TestAPIE10TLSVerificationAndPhaseErrors`, `TestAPIE10AgentTLSStrictAndHTTP2` | `Done` |
+| `API-E11` | `api-client §17` | `release` | `pr` | `TestAPIE11UserWarningsAndSecretBindingApproval`, `TestAPISecretBindingsApprovalAndScope`, `TestAPIE11SaveGrantsWarningTokensAndRoots` | `Done` |
 
 ## F11.7b team UI evidence
 

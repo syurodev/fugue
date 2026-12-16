@@ -1,6 +1,7 @@
 package apiclient
 
 import (
+	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -17,45 +18,95 @@ const minKnownValueRunes = 8
 // matched by exact substring inside Redact, longest first, so no non-empty
 // secret value is left unmasked.
 type Redactor struct {
-	det   *secrets.Detector
-	short []redact.Secret
+	det    *secrets.Detector
+	short  []redact.Secret
+	maxLen int
 }
 
-// NewRedactor builds a Redactor initialized with the provided secret values.
+// NewRedactor builds a Redactor initialized with the provided secret values and
+// their URL-encoded variants (query and path escaped).
 func NewRedactor(usedSecrets []redact.Secret) *Redactor {
-	known := make([]secrets.KnownValue, 0, len(usedSecrets))
-	seenShort := make(map[string]bool)
-	var short []redact.Secret
+	b := newRedactorBuilder(len(usedSecrets) * 3)
 	for _, s := range usedSecrets {
 		raw := s.Reveal()
 		if raw == "" {
 			continue
 		}
-		if utf8.RuneCountInString(raw) < minKnownValueRunes {
-			if !seenShort[raw] {
-				seenShort[raw] = true
-				short = append(short, s)
-			}
-			continue
-		}
-		known = append(known, secrets.KnownValue{
-			Value: s,
-			Kind:  secrets.KindVault,
-		})
+		b.addVariant(raw)
+		b.addVariant(url.QueryEscape(raw))
+		b.addVariant(url.PathEscape(raw))
 	}
-	slices.SortFunc(short, func(a, b redact.Secret) int {
+	slices.SortFunc(b.short, func(a, b redact.Secret) int {
 		la, lb := len(a.Reveal()), len(b.Reveal())
 		if la != lb {
 			return lb - la
 		}
 		return strings.Compare(a.Reveal(), b.Reveal())
 	})
-	return &Redactor{det: secrets.New(known, secrets.Options{}), short: short}
+	return &Redactor{det: secrets.New(b.known, secrets.Options{}), short: b.short, maxLen: b.maxLen}
+}
+
+type redactorBuilder struct {
+	known     []secrets.KnownValue
+	short     []redact.Secret
+	seenShort map[string]bool
+	seenKnown map[string]bool
+	maxLen    int
+}
+
+func newRedactorBuilder(capHint int) *redactorBuilder {
+	return &redactorBuilder{
+		known:     make([]secrets.KnownValue, 0, capHint),
+		seenShort: make(map[string]bool),
+		seenKnown: make(map[string]bool),
+	}
+}
+
+func (b *redactorBuilder) addVariant(raw string) {
+	if raw == "" {
+		return
+	}
+	if len(raw) > b.maxLen {
+		b.maxLen = len(raw)
+	}
+	sec := redact.NewSecret(raw)
+	if utf8.RuneCountInString(raw) < minKnownValueRunes {
+		if !b.seenShort[raw] {
+			b.seenShort[raw] = true
+			b.short = append(b.short, sec)
+		}
+		return
+	}
+	if !b.seenKnown[raw] {
+		b.seenKnown[raw] = true
+		b.known = append(b.known, secrets.KnownValue{Value: sec, Kind: secrets.KindVault})
+	}
+}
+
+// MaxSecretLen returns the maximum byte length among registered secret variants.
+func (r *Redactor) MaxSecretLen() int {
+	if r == nil {
+		return 0
+	}
+	return r.maxLen
+}
+
+// ContainsSecret reports whether text contains any known secret value or pattern.
+func (r *Redactor) ContainsSecret(text string) bool {
+	if text == "" {
+		return false
+	}
+	return r.Redact(text) != text
 }
 
 // Redact replaces every known secret value (of any non-empty length) and
 // recognized secret pattern in text with a fixed kind marker.
 func (r *Redactor) Redact(text string) string {
+	findings := r.findAll(text)
+	return secrets.Mask(text, findings)
+}
+
+func (r *Redactor) findAll(text string) []secrets.Finding {
 	var findings []secrets.Finding
 	if r == nil || r.det == nil {
 		findings = secrets.Find(text)
@@ -65,7 +116,33 @@ func (r *Redactor) Redact(text string) string {
 	if r != nil && len(r.short) > 0 {
 		findings = mergeShortFindings(text, findings, r.short)
 	}
-	return secrets.Mask(text, findings)
+	return findings
+}
+
+// RedactPrefix redacts text while keeping up to overlap trailing bytes in carry
+// so a secret split across chunk boundaries is never emitted partially. Any
+// finding that crosses the cut point is masked in emitted and excluded from carry.
+func (r *Redactor) RedactPrefix(text string, overlap int) (emitted, carry string) {
+	if overlap <= 0 || len(text) <= overlap {
+		if overlap <= 0 {
+			return r.Redact(text), ""
+		}
+		return "", text
+	}
+	cut := len(text) - overlap
+	findings := r.findAll(text)
+	var emitFindings []secrets.Finding
+	emitEnd := cut
+	for _, f := range findings {
+		if f.Start >= cut {
+			break
+		}
+		if f.End > emitEnd {
+			emitEnd = f.End
+		}
+		emitFindings = append(emitFindings, f)
+	}
+	return secrets.Mask(text[:emitEnd], emitFindings), text[emitEnd:]
 }
 
 func mergeShortFindings(text string, findings []secrets.Finding, short []redact.Secret) []secrets.Finding {

@@ -72,10 +72,11 @@ func (s *Store) ClearAPIActiveEnvironmentIf(ctx context.Context, workspaceID, ex
 	return nil
 }
 
-// APISecretBinding is an approved (workspace, environment, variable, secret_ref,
-// secret_scope) binding stored in app state (api-client.mdx AC-21).
+// APISecretBinding is an approved (workspace, root, environment, variable,
+// secret_ref, secret_scope) binding stored in app state (api-client.mdx AC-21).
 type APISecretBinding struct {
 	WorkspaceID     string
+	RootName        string
 	EnvironmentName string
 	VariableName    string
 	SecretRef       string
@@ -84,19 +85,23 @@ type APISecretBinding struct {
 }
 
 // ListAPISecretBindings returns all approved secret bindings for workspaceID.
-// When envName is non-empty, results are filtered to that environment.
-func (s *Store) ListAPISecretBindings(ctx context.Context, workspaceID, envName string) ([]APISecretBinding, error) {
+// When rootName or envName is non-empty, results are filtered to match.
+func (s *Store) ListAPISecretBindings(ctx context.Context, workspaceID, rootName, envName string) ([]APISecretBinding, error) {
 	if workspaceID == "" {
 		return nil, errcode.New(errcode.InvalidArgument, "workspace_id is required")
 	}
-	query := `SELECT workspace_id, environment_name, variable_name, secret_ref, secret_scope, approved_at
+	query := `SELECT workspace_id, root_name, environment_name, variable_name, secret_ref, secret_scope, approved_at
 		FROM apiclient_secret_bindings WHERE workspace_id = ?`
 	args := []any{workspaceID}
+	if rootName != "" {
+		query += ` AND root_name = ?`
+		args = append(args, rootName)
+	}
 	if envName != "" {
 		query += ` AND environment_name = ?`
 		args = append(args, envName)
 	}
-	query += ` ORDER BY environment_name, variable_name`
+	query += ` ORDER BY root_name, environment_name, variable_name`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, readFailed("list approved API secret bindings", err)
@@ -110,7 +115,7 @@ func (s *Store) ListAPISecretBindings(ctx context.Context, workspaceID, envName 
 	for rows.Next() {
 		var b APISecretBinding
 		var ms int64
-		if scanErr := rows.Scan(&b.WorkspaceID, &b.EnvironmentName, &b.VariableName, &b.SecretRef, &b.SecretScope, &ms); scanErr != nil {
+		if scanErr := rows.Scan(&b.WorkspaceID, &b.RootName, &b.EnvironmentName, &b.VariableName, &b.SecretRef, &b.SecretScope, &ms); scanErr != nil {
 			return nil, readFailed("scan approved API secret binding", scanErr)
 		}
 		b.ApprovedAt = time.UnixMilli(ms).UTC()
@@ -129,30 +134,30 @@ func (s *Store) ApproveAPISecretBinding(ctx context.Context, b *APISecretBinding
 		return errcode.New(errcode.InvalidArgument, "workspace_id, environment_name, variable_name and secret_ref are required")
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO apiclient_secret_bindings (workspace_id, environment_name, variable_name, secret_ref, secret_scope, approved_at)
-		 VALUES (?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(workspace_id, environment_name, variable_name) DO UPDATE SET
+		`INSERT INTO apiclient_secret_bindings (workspace_id, root_name, environment_name, variable_name, secret_ref, secret_scope, approved_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(workspace_id, root_name, environment_name, variable_name) DO UPDATE SET
 		   secret_ref = excluded.secret_ref,
 		   secret_scope = excluded.secret_scope,
 		   approved_at = excluded.approved_at`,
-		b.WorkspaceID, b.EnvironmentName, b.VariableName, b.SecretRef, b.SecretScope, now.UnixMilli(),
+		b.WorkspaceID, b.RootName, b.EnvironmentName, b.VariableName, b.SecretRef, b.SecretScope, now.UnixMilli(),
 	); err != nil {
 		return errcode.Wrap(errcode.Internal, "approve API secret binding", err)
 	}
 	return nil
 }
 
-// IsAPISecretBindingApproved reports whether the exact (workspace, environment,
-// variable, secret_ref, secret_scope) binding is approved in app state.
-func (s *Store) IsAPISecretBindingApproved(ctx context.Context, workspaceID, envName, varName, secretRef, secretScope string) (bool, error) {
+// IsAPISecretBindingApproved reports whether the exact (workspace, root,
+// environment, variable, secret_ref, secret_scope) binding is approved in app state.
+func (s *Store) IsAPISecretBindingApproved(ctx context.Context, workspaceID, rootName, envName, varName, secretRef, secretScope string) (bool, error) {
 	if workspaceID == "" || envName == "" || varName == "" || secretRef == "" {
 		return false, nil
 	}
 	var gotRef, gotScope string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT secret_ref, secret_scope FROM apiclient_secret_bindings
-		 WHERE workspace_id = ? AND environment_name = ? AND variable_name = ?`,
-		workspaceID, envName, varName,
+		 WHERE workspace_id = ? AND root_name = ? AND environment_name = ? AND variable_name = ?`,
+		workspaceID, rootName, envName, varName,
 	).Scan(&gotRef, &gotScope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

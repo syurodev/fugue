@@ -216,19 +216,28 @@ func (h *apiClientHandler) Send(ctx context.Context, req *connect.Request[apicli
 	if err != nil {
 		return err
 	}
+	// Refuse any request that names a raw path; callers must use a save grant.
+	if rawAPISavePath(req.Msg) != "" {
+		return toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "a response save file must be named through a save grant token, not a raw path"))
+	}
+	owner, err := connectionOwner(ctx)
+	if err != nil {
+		return toConnectError(ctx, h.backend, err)
+	}
 	var inline *app.APIRequest
 	if req.Msg.GetInlineRequest() != nil {
 		parsed := apiRequestFromProto(req.Msg.GetInlineRequest())
 		inline = &parsed
 	}
 	in := &app.APISendInput{
-		WorkspaceID:     req.Msg.GetWorkspaceId(),
-		RootName:        req.Msg.GetRootName(),
-		Path:            req.Msg.GetPath(),
-		InlineRequest:   inline,
-		EnvironmentName: req.Msg.GetEnvironmentName(),
-		ConfirmWarnings: req.Msg.GetConfirmWarnings(),
-		SaveBodyPath:    req.Msg.GetSaveBodyPath(),
+		WorkspaceID:              req.Msg.GetWorkspaceId(),
+		RootName:                 req.Msg.GetRootName(),
+		Path:                     req.Msg.GetPath(),
+		InlineRequest:            inline,
+		EnvironmentName:          req.Msg.GetEnvironmentName(),
+		Owner:                    owner,
+		WarningConfirmationToken: req.Msg.GetWarningConfirmationToken(),
+		SaveGrantToken:           req.Msg.GetSaveGrantToken(),
 	}
 	var (
 		mu      sync.Mutex
@@ -252,6 +261,32 @@ func (h *apiClientHandler) Send(ctx context.Context, req *connect.Request[apicli
 	return nil
 }
 
+func rawAPISavePath(msg *apiclientv1.SendRequest) string {
+	m := msg.ProtoReflect()
+	return m.Get(m.Descriptor().Fields().ByName("save_body_path")).String()
+}
+
+func (h *apiClientHandler) RegisterSaveGrant(ctx context.Context, req *connect.Request[apiclientv1.RegisterSaveGrantRequest]) (*connect.Response[apiclientv1.RegisterSaveGrantResponse], error) {
+	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) (app.APISaveGrant, error) {
+		owner, err := connectionOwner(ctx)
+		if err != nil {
+			return app.APISaveGrant{}, err
+		}
+		return svc.RegisterSaveGrant(principal, &app.APISaveGrantInput{
+			WorkspaceID:      req.Msg.GetWorkspaceId(),
+			Owner:            owner,
+			Path:             req.Msg.GetPath(),
+			OverwriteAllowed: req.Msg.GetOverwriteAllowed(),
+		})
+	}, func(g app.APISaveGrant) *apiclientv1.RegisterSaveGrantResponse {
+		return &apiclientv1.RegisterSaveGrantResponse{
+			Token:       g.Token,
+			ExpiresAtMs: g.Expires.UnixMilli(),
+			Exists:      g.Exists,
+		}
+	})
+}
+
 func (h *apiClientHandler) Cancel(ctx context.Context, req *connect.Request[apiclientv1.CancelRequest]) (*connect.Response[apiclientv1.CancelResponse], error) {
 	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) (bool, error) {
 		return svc.Cancel(principal, req.Msg.GetExchangeId())
@@ -271,7 +306,7 @@ func (h *apiClientHandler) ClearCookies(ctx context.Context, req *connect.Reques
 
 func (h *apiClientHandler) ListSecretBindings(ctx context.Context, req *connect.Request[apiclientv1.ListSecretBindingsRequest]) (*connect.Response[apiclientv1.ListSecretBindingsResponse], error) {
 	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) ([]app.APISecretBinding, error) {
-		return svc.ListSecretBindings(ctx, principal, req.Msg.GetWorkspaceId(), req.Msg.GetEnvironmentName())
+		return svc.ListSecretBindings(ctx, principal, req.Msg.GetWorkspaceId(), req.Msg.GetRootName(), req.Msg.GetEnvironmentName())
 	}, func(bindings []app.APISecretBinding) *apiclientv1.ListSecretBindingsResponse {
 		out := make([]*apiclientv1.ApiSecretBinding, len(bindings))
 		for i := range bindings {
@@ -285,6 +320,7 @@ func (h *apiClientHandler) ApproveSecretBinding(ctx context.Context, req *connec
 	return apiUnary(ctx, h, func(principal string, svc *app.APIClientService) (app.APISecretBinding, error) {
 		b := app.APISecretBinding{
 			WorkspaceID:     req.Msg.GetWorkspaceId(),
+			RootName:        req.Msg.GetRootName(),
 			EnvironmentName: req.Msg.GetEnvironmentName(),
 			VariableName:    req.Msg.GetVariableName(),
 			SecretRef:       req.Msg.GetSecretRef(),

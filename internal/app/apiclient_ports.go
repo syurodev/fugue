@@ -105,8 +105,8 @@ type apiClientSecretBindingPort struct {
 	clk   clock.Clock
 }
 
-func (p apiClientSecretBindingPort) ListSecretBindings(ctx context.Context, workspaceID, envName string) ([]apiclient.SecretBinding, error) {
-	rows, err := p.store.ListAPISecretBindings(ctx, workspaceID, envName)
+func (p apiClientSecretBindingPort) ListSecretBindings(ctx context.Context, workspaceID, rootName, envName string) ([]apiclient.SecretBinding, error) {
+	rows, err := p.store.ListAPISecretBindings(ctx, workspaceID, rootName, envName)
 	if err != nil {
 		return nil, apiErr("list API secret bindings", err)
 	}
@@ -114,6 +114,7 @@ func (p apiClientSecretBindingPort) ListSecretBindings(ctx context.Context, work
 	for i, r := range rows {
 		out[i] = apiclient.SecretBinding{
 			WorkspaceID:     r.WorkspaceID,
+			RootName:        r.RootName,
 			EnvironmentName: r.EnvironmentName,
 			VariableName:    r.VariableName,
 			SecretRef:       r.SecretRef,
@@ -131,6 +132,7 @@ func (p apiClientSecretBindingPort) ApproveSecretBinding(ctx context.Context, b 
 	}
 	return apiErr("approve API secret binding", p.store.ApproveAPISecretBinding(ctx, &appstate.APISecretBinding{
 		WorkspaceID:     b.WorkspaceID,
+		RootName:        b.RootName,
 		EnvironmentName: b.EnvironmentName,
 		VariableName:    b.VariableName,
 		SecretRef:       b.SecretRef,
@@ -138,7 +140,7 @@ func (p apiClientSecretBindingPort) ApproveSecretBinding(ctx context.Context, b 
 	}, clk.Now().UTC()))
 }
 
-func (p apiClientSecretBindingPort) IsSecretBindingApproved(ctx context.Context, workspaceID, envName, varName, secretRef, secretScope string) (bool, error) {
-	ok, err := p.store.IsAPISecretBindingApproved(ctx, workspaceID, envName, varName, secretRef, secretScope)
+func (p apiClientSecretBindingPort) IsSecretBindingApproved(ctx context.Context, workspaceID, rootName, envName, varName, secretRef, secretScope string) (bool, error) {
+	ok, err := p.store.IsAPISecretBindingApproved(ctx, workspaceID, rootName, envName, varName, secretRef, secretScope)
 	return ok, apiErr("check API secret binding approval", err)
 }

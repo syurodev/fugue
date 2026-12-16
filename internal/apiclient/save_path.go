@@ -13,9 +13,10 @@ import (
 const maxSavePathBytes = 4096
 
 type saveTarget struct {
-	root *os.Root
-	dir  string
-	base string
+	root   *os.Root
+	dir    string
+	base   string
+	exists bool
 }
 
 func badSavePath(why string) error {
@@ -44,10 +45,12 @@ func resolveSaveTarget(path string) (*saveTarget, error) {
 		return nil, badSavePath("the directory cannot be opened")
 	}
 	t := &saveTarget{root: root, dir: dir, base: base}
-	if err := t.inspect(); err != nil {
+	exists, err := t.inspect()
+	if err != nil {
 		t.close()
 		return nil, err
 	}
+	t.exists = exists
 	return t, nil
 }
 
@@ -69,24 +72,24 @@ func splitSavePath(path string) (dir, base string, err error) {
 	return dir, filepath.Base(path), nil
 }
 
-func (t *saveTarget) inspect() error {
+func (t *saveTarget) inspect() (bool, error) {
 	info, err := t.root.Lstat(t.base)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return badSavePath("the file cannot be inspected")
+		return false, badSavePath("the file cannot be inspected")
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
 		info, err = t.followLink()
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	if !info.Mode().IsRegular() {
-		return badSavePath("the file is a directory, a device or another special file")
+		return false, badSavePath("the file is a directory, a device or another special file")
 	}
-	return nil
+	return true, nil
 }
 
 func (t *saveTarget) followLink() (fs.FileInfo, error) {

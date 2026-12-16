@@ -16,7 +16,10 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
-const decompressionGraceBytes int64 = 4096
+const (
+	decompressionGraceBytes int64 = 4096
+	zstdMaxWindowBytes            = 8 << 20 // 8 MiB
+)
 
 type countingReader struct {
 	r io.Reader
@@ -35,24 +38,64 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, fmt.Errorf("read compressed response: %w", err)
 }
 
-// boundedDecompressReader wraps a decompressed reader and enforces both a hard
-// expansion ratio (MaxDecompressionRatio = 100) and an absolute byte cap.
+// boundedDecompressReader wraps a response reader lazily and enforces both a
+// hard expansion ratio (MaxDecompressionRatio = 100) for compressed bodies and
+// an exact absolute byte cap (never returning bytes beyond maxBytes).
 type boundedDecompressReader struct {
+	body       io.ReadCloser
 	raw        *countingReader
+	enc        string
 	src        io.Reader
-	closers    []io.Closer
+	closer     io.Closer
+	initDone   bool
 	outBytes   int64
 	maxBytes   int64
 	maxRatio   int64
 	compressed bool
 }
 
+func (b *boundedDecompressReader) ensureInit() (bool, error) {
+	if b.initDone {
+		return false, nil
+	}
+	b.initDone = true
+	if !b.compressed {
+		b.src = b.raw
+		return false, nil
+	}
+	var peek [1]byte
+	n, err := b.raw.Read(peek[:])
+	if n == 0 && (err == nil || errors.Is(err, io.EOF)) {
+		return true, nil
+	}
+	if n == 0 {
+		return false, fmt.Errorf("read response header: %w", err)
+	}
+	combined := io.MultiReader(bytes.NewReader(peek[:n]), b.raw)
+	dec, closer, derr := newDecoderForEncoding(combined, b.enc, b.maxBytes)
+	if derr != nil {
+		return false, derr
+	}
+	b.src = dec
+	b.closer = closer
+	return false, nil
+}
+
 func (b *boundedDecompressReader) Read(p []byte) (int, error) {
+	empty, initErr := b.ensureInit()
+	if initErr != nil {
+		return 0, initErr
+	}
+	if empty {
+		return 0, io.EOF
+	}
 	n, err := b.src.Read(p)
 	if n > 0 {
-		if limitErr := b.recordBytes(int64(n)); limitErr != nil {
-			return n, limitErr
+		trimmed, limitErr := b.recordBytes(n)
+		if limitErr != nil {
+			return trimmed, limitErr
 		}
+		n = trimmed
 	}
 	if err == nil {
 		return n, nil
@@ -63,24 +106,38 @@ func (b *boundedDecompressReader) Read(p []byte) (int, error) {
 	return n, fmt.Errorf("decompress response: %w", err)
 }
 
-func (b *boundedDecompressReader) recordBytes(n int64) error {
-	b.outBytes += n
-	if b.outBytes > b.maxBytes {
-		return errcode.New(errcode.APIClientDecompressionBomb, "response body exceeded maximum size limit")
+func (b *boundedDecompressReader) recordBytes(n int) (int, error) {
+	remain := b.maxBytes - b.outBytes
+	if remain <= 0 {
+		return 0, b.capError()
+	}
+	overCap := int64(n) > remain
+	if overCap {
+		n = int(remain)
+	}
+	b.outBytes += int64(n)
+	if overCap {
+		return n, b.capError()
 	}
 	if b.compressed && b.outBytes > decompressionGraceBytes {
 		in := max(b.raw.n, 1)
 		if b.outBytes > in*b.maxRatio {
-			return errcode.New(errcode.APIClientDecompressionBomb, "response decompression ratio exceeded 100x limit")
+			return n, errcode.New(errcode.APIClientDecompressionBomb, "response decompression ratio exceeded 100x limit")
 		}
 	}
-	return nil
+	return n, nil
+}
+
+func (b *boundedDecompressReader) capError() error {
+	if b.compressed {
+		return errcode.New(errcode.APIClientDecompressionBomb, "response body exceeded maximum size limit")
+	}
+	return errcode.New(errcode.APIClientLimitExceeded, "response body exceeded maximum size limit")
 }
 
 func (b *boundedDecompressReader) Close() error {
-	for _, c := range b.closers {
-		closeQuietly(c)
-	}
+	closeQuietly(b.closer)
+	closeQuietly(b.body)
 	return nil
 }
 
@@ -89,38 +146,31 @@ func openResponseDecoder(body io.ReadCloser, contentEncoding string, maxBytes in
 		maxBytes = DefaultMaxResponseBytes
 	}
 	enc := strings.ToLower(strings.TrimSpace(contentEncoding))
-	if enc == "" || enc == "identity" {
-		raw := &countingReader{r: body}
+	switch enc {
+	case "", "identity":
 		return &boundedDecompressReader{
-			raw:        raw,
-			src:        raw,
-			closers:    []io.Closer{body},
+			body:       body,
+			raw:        &countingReader{r: body},
 			maxBytes:   maxBytes,
 			maxRatio:   MaxDecompressionRatio,
 			compressed: false,
 		}, nil
-	}
-	raw := &countingReader{r: body}
-	dec, closer, err := newDecoderForEncoding(raw, enc)
-	if err != nil {
+	case "gzip", "deflate", "br", "zstd":
+		return &boundedDecompressReader{
+			body:       body,
+			raw:        &countingReader{r: body},
+			enc:        enc,
+			maxBytes:   maxBytes,
+			maxRatio:   MaxDecompressionRatio,
+			compressed: true,
+		}, nil
+	default:
 		closeQuietly(body)
-		return nil, err
+		return nil, errcode.New(errcode.APIClientInvalid, "unsupported content-encoding: "+enc)
 	}
-	closers := []io.Closer{body}
-	if closer != nil {
-		closers = append([]io.Closer{closer}, closers...)
-	}
-	return &boundedDecompressReader{
-		raw:        raw,
-		src:        dec,
-		closers:    closers,
-		maxBytes:   maxBytes,
-		maxRatio:   MaxDecompressionRatio,
-		compressed: true,
-	}, nil
 }
 
-func newDecoderForEncoding(raw io.Reader, enc string) (io.Reader, io.Closer, error) {
+func newDecoderForEncoding(raw io.Reader, enc string, maxBytes int64) (io.Reader, io.Closer, error) {
 	switch enc {
 	case "gzip":
 		zr, err := gzip.NewReader(raw)
@@ -133,7 +183,13 @@ func newDecoderForEncoding(raw io.Reader, enc string) (io.Reader, io.Closer, err
 	case "br":
 		return brotli.NewReader(raw), nil, nil
 	case "zstd":
-		zr, err := zstd.NewReader(raw)
+		zr, err := zstd.NewReader(
+			raw,
+			zstd.WithDecoderConcurrency(1),
+			zstd.WithDecoderLowmem(true),
+			zstd.WithDecoderMaxWindow(zstdMaxWindowBytes),
+			zstd.WithDecoderMaxMemory(uint64(maxBytes)), // #nosec G115 -- maxBytes is validated > 0.
+		)
 		if err != nil {
 			return nil, nil, errcode.New(errcode.APIClientInvalid, "invalid zstd response body")
 		}

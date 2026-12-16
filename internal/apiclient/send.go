@@ -2,26 +2,29 @@ package apiclient
 
 import (
 	"context"
+	"io"
 	"net/url"
 	"path"
 	"strings"
 	"sync/atomic"
 
-	"github.com/syurodev/fugue/internal/environments"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
 )
 
 // SendInput configures a single Send execution (api-client.mdx §5.1).
 type SendInput struct {
-	WorkspaceID     string
-	RootName        string
-	Path            string
-	InlineRequest   *Request
-	EnvironmentName string
-	Caller          CallerKind
-	ConfirmWarnings bool
-	SaveBodyPath    string
+	WorkspaceID              string
+	RootName                 string
+	Path                     string
+	InlineRequest            *Request
+	EnvironmentName          string
+	Owner                    string
+	Caller                   CallerKind
+	WarningConfirmationToken string
+	SaveGrantToken           string
+	// SaveBodyPath is refused if non-empty; callers must pass SaveGrantToken.
+	SaveBodyPath string
 }
 
 type sendPlan struct {
@@ -31,13 +34,15 @@ type sendPlan struct {
 	envName  string
 	envLabel string
 	display  DisplayView
+	warnURL  string
 	ht       HTTPTarget
 }
 
 // Send executes an HTTP request and emits ordered Exchange events.
-// Warnings requiring user confirmation emit EventWarningRequired and return nil
-// without opening any secret or making any network connection.
-// AC-21 secret binding checks run before SecretPort.OpenSecret is ever called.
+// Warnings requiring user confirmation emit EventWarningRequired with a
+// one-shot, connection-bound token and return nil without opening any secret or
+// making any network connection. AC-21 secret binding checks run before
+// SecretPort.OpenSecret is ever called.
 func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEvent) error) error {
 	if in == nil {
 		return errcode.New(errcode.APIClientInvalid, "send input is required")
@@ -45,36 +50,61 @@ func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEve
 	if emit == nil {
 		return errcode.New(errcode.APIClientInvalid, "event emitter is required")
 	}
+	if in.SaveBodyPath != "" {
+		return errcode.New(errcode.InvalidArgument, "a response save file must be named through a save grant token, not a raw path")
+	}
 	caller := in.Caller
 	if caller == "" {
 		caller = CallerUser
+	}
+	if caller != CallerUser && caller != CallerAgent {
+		return errcode.New(errcode.APIClientEgressBlocked, "unknown caller kind")
 	}
 	plan, err := s.prepareSendPlan(ctx, in)
 	if err != nil {
 		return err
 	}
-	prePin, warnings := s.evaluateWarnings(ctx, caller, plan)
-	if len(warnings) > 0 && !in.ConfirmWarnings {
-		exID, idErr := s.ids.NewID()
-		if idErr != nil {
-			return errcode.Wrap(errcode.Internal, "generate exchange id", idErr)
-		}
-		return emit(ExchangeEvent{
-			ExchangeID: exID,
-			Kind:       EventWarningRequired,
-			Timestamp:  s.clk.Now().UTC(),
-			WarningRequired: &WarningRequiredEvent{
-				Method:     plan.display.Method,
-				DisplayURL: plan.display.URL,
-				EnvLabel:   plan.envLabel,
-				Warnings:   warnings,
-			},
-		})
-	}
-	if err := CheckSecretBindings(ctx, in.WorkspaceID, plan.envName, plan.env, &plan.display, s.secretBindings); err != nil {
+	prePin, warnings, err := s.evaluateWarnings(ctx, caller, plan)
+	if err != nil {
 		return err
 	}
-	return s.executeExchange(ctx, in, caller, plan, prePin, emit)
+	metaConfirmed := false
+	if len(warnings) > 0 {
+		digest := warningDigest(plan.display.Method, plan.warnURL, plan.envName, plan.envLabel, warnings)
+		if !s.warnTokens.spend(in.WarningConfirmationToken, in.Owner, in.WorkspaceID, digest, s.clk.Now()) {
+			return s.emitWarningRequired(in, plan, digest, warnings, emit)
+		}
+		metaConfirmed = true
+	}
+	if err := CheckSecretBindings(ctx, in.WorkspaceID, in.RootName, plan.envName, plan.env, &plan.display, s.secretBindings); err != nil {
+		return err
+	}
+	return s.executeExchange(ctx, in, caller, plan, prePin, metaConfirmed, emit)
+}
+
+func (s *Service) emitWarningRequired(in *SendInput, plan *sendPlan, digest [32]byte, warnings []WarningItem, emit func(ExchangeEvent) error) error {
+	exID, idErr := s.ids.NewID()
+	if idErr != nil {
+		return errcode.Wrap(errcode.Internal, "generate exchange id", idErr)
+	}
+	raw := make([]byte, warningTokenBytes)
+	if rngErr := s.rng.Read(raw); rngErr != nil {
+		return errcode.Wrap(errcode.Internal, "generate warning confirmation token", rngErr)
+	}
+	tok := s.warnTokens.issue(in.Owner, in.WorkspaceID, digest, raw, s.clk.Now())
+	return emit(ExchangeEvent{
+		ExchangeID: exID,
+		Kind:       EventWarningRequired,
+		Timestamp:  s.clk.Now().UTC(),
+		WarningRequired: &WarningRequiredEvent{
+			Method:            plan.display.Method,
+			DisplayURL:        plan.warnURL,
+			EnvName:           plan.envName,
+			EnvLabel:          plan.envLabel,
+			ConfirmationToken: tok,
+			Warnings:          warnings,
+		},
+	})
 }
 
 func (s *Service) prepareSendPlan(ctx context.Context, in *SendInput) (*sendPlan, error) {
@@ -105,8 +135,27 @@ func (s *Service) prepareSendPlan(ctx context.Context, in *SendInput) (*sendPlan
 		envName:  envName,
 		envLabel: label,
 		display:  display,
+		warnURL:  buildDisplayWarnURL(&display),
 		ht:       ht,
 	}, nil
+}
+
+func buildDisplayWarnURL(display *DisplayView) string {
+	u, err := url.Parse(display.URL)
+	if err != nil {
+		return display.URL
+	}
+	q := u.Query()
+	for _, kv := range display.Query {
+		if kv.IsEnabled() {
+			q.Add(kv.Key, kv.Value)
+		}
+	}
+	if display.Auth != nil && display.Auth.Type == AuthAPIKey && strings.EqualFold(display.Auth.APIKeyIn, "query") {
+		q.Add(display.Auth.APIKeyName, display.Auth.APIKeyValue)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func (s *Service) loadSendRequest(ctx context.Context, in *SendInput) (Request, []Folder, error) {
@@ -155,7 +204,7 @@ func (s *Service) loadSendEnvironment(ctx context.Context, in *SendInput) (*Envi
 	return &parsed, envName, nil
 }
 
-func (s *Service) evaluateWarnings(ctx context.Context, caller CallerKind, plan *sendPlan) (*PinnedTarget, []WarningItem) {
+func (s *Service) evaluateWarnings(ctx context.Context, caller CallerKind, plan *sendPlan) (*PinnedTarget, []WarningItem, error) {
 	var warnings []WarningItem
 	if caller == CallerUser {
 		warnings = append(warnings, writeWarnings(plan.env, plan.envLabel, plan.display.Method)...)
@@ -167,127 +216,134 @@ func (s *Service) evaluateWarnings(ctx context.Context, caller CallerKind, plan 
 			})
 		}
 	}
-	var prePin *PinnedTarget
-	if u, err := url.Parse(plan.display.URL); err == nil && u.Hostname() != "" {
-		host, port := hostAndPort(u)
-		if pin, perr := s.egress.ResolveAndPin(ctx, caller, host, port); perr == nil {
-			prePin = pin
-			if caller == CallerUser && pin.MetadataWarning {
-				warnings = append(warnings, WarningItem{
-					Code:       "metadata_address",
-					Message:    "target resolves to a cloud metadata address",
-					CanDisable: false,
-				})
-			}
-		}
+	u, err := url.Parse(plan.display.URL)
+	if err != nil || u.Hostname() == "" {
+		return nil, nil, errcode.New(errcode.APIClientInvalid, "URL host is invalid or missing")
 	}
-	return prePin, warnings
+	if strings.Contains(u.Hostname(), "{{") || strings.Contains(u.Hostname(), "}}") {
+		return nil, nil, errcode.New(errcode.APIClientInvalid, "secret variable is not allowed in URL host")
+	}
+	host, port := hostAndPort(u)
+	pin, perr := s.egress.ResolveAndPin(ctx, caller, host, port)
+	if perr != nil {
+		return nil, nil, perr
+	}
+	if caller == CallerUser && pin.MetadataWarning {
+		warnings = append(warnings, WarningItem{
+			Code:       "metadata_address",
+			Message:    "target resolves to a cloud metadata address",
+			CanDisable: false,
+		})
+	}
+	return pin, warnings, nil
 }
 
-func writeWarnings(env *Environment, label, method string) []WarningItem {
-	if isSafeMethod(method) {
-		return nil
+func (s *Service) resolveSaveGrant(in *SendInput) (savePath string, overwrite bool, err error) {
+	if in.SaveGrantToken == "" {
+		return "", false, nil
 	}
-	if env != nil && env.WarnBeforeProdWrites != nil && !*env.WarnBeforeProdWrites {
-		return nil
+	grant, gerr := s.grants.spend(in.SaveGrantToken, in.Owner, in.WorkspaceID, s.clk.Now())
+	if gerr != nil {
+		return "", false, gerr
 	}
-	if !isProdOrUnknownLabel(label) {
-		return nil
-	}
-	displayLabel := label
-	if displayLabel == "" {
-		displayLabel = "unknown"
-	}
-	return []WarningItem{{
-		Code:       "prod_write",
-		Message:    "write method " + strings.ToUpper(method) + " targeting " + displayLabel + " environment",
-		CanDisable: true,
-	}}
+	return grant.path, grant.overwriteAllowed, nil
 }
 
-func isSafeMethod(method string) bool {
-	switch strings.ToUpper(strings.TrimSpace(method)) {
-	case "GET", "HEAD", "OPTIONS":
-		return true
-	default:
-		return false
-	}
+type preparedSend struct {
+	exID           string
+	redactor       *Redactor
+	targetURL      string
+	headers        []SecretKeyValue
+	authHeaderName string
+	contentType    string
+	bodyRC         io.ReadCloser
+	bodySize       int64
+	bodyFactory    func(context.Context) (io.ReadCloser, int64, error)
+	savePath       string
+	saveOverwrite  bool
+	metaConfirmed  bool
 }
 
-func isProdOrUnknownLabel(label string) bool {
-	switch strings.ToLower(strings.TrimSpace(label)) {
-	case environments.TagDev, environments.TagUat, environments.TagStg:
-		return false
-	default:
-		return true
-	}
-}
-
-func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, emit func(ExchangeEvent) error) error {
+func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) error {
 	sv, err := s.resolver.ResolveSend(ctx, in.WorkspaceID, &plan.req, plan.folders, plan.env, s.secrets)
 	if err != nil {
 		return err
 	}
-	redactor := NewRedactor(sv.UsedSecrets)
-	targetURL, err := validateAndBuildURL(&sv)
+	prep, err := s.buildPreparedSend(ctx, in, &sv, metaConfirmed)
 	if err != nil {
-		return err
-	}
-	headers, err := buildOutboundHeaders(&sv)
-	if err != nil {
-		return err
-	}
-	bodyRC, contentType, bodySize, err := buildOutboundBody(ctx, in.WorkspaceID, in.RootName, &sv, s.wsFiles)
-	if err != nil {
-		return err
-	}
-	if in.SaveBodyPath != "" {
-		tgt, serr := resolveSaveTarget(in.SaveBodyPath)
-		if serr != nil {
-			closeQuietly(bodyRC)
-			return serr
-		}
-		tgt.close()
-	}
-	exID, err := s.ids.NewID()
-	if err != nil {
-		closeQuietly(bodyRC)
-		return errcode.Wrap(errcode.Internal, "generate exchange id", err)
-	}
-	if err := s.acquireSendSlot(in.WorkspaceID, exID, nil); err != nil {
-		closeQuietly(bodyRC)
 		return err
 	}
 	exCtx, cancel := context.WithCancel(ctx)
-	s.setExchangeCancel(exID, cancel)
-	timeout := effectiveTimeout(caller, plan.ht.Settings)
+	if slotErr := s.acquireSendSlot(in.WorkspaceID, prep.exID, cancel); slotErr != nil {
+		cancel()
+		closeQuietly(prep.bodyRC)
+		return slotErr
+	}
 	var timedOut atomic.Bool
-	stopTimer := s.startExchangeTimer(exCtx, timeout, &timedOut, cancel)
+	stopTimer := s.startExchangeTimer(exCtx, effectiveTimeout(caller, plan.ht.Settings), &timedOut, cancel)
 	defer func() {
 		stopTimer()
 		cancel()
-		s.releaseSendSlot(in.WorkspaceID, exID)
-		closeQuietly(bodyRC)
+		s.releaseSendSlot(in.WorkspaceID, prep.exID)
+		closeQuietly(prep.bodyRC)
 	}()
-
-	return s.runExchangeLifecycle(exCtx, in, exID, caller, plan, prePin, redactor, targetURL, headers, contentType, bodyRC, bodySize, &timedOut, emit)
+	return s.runExchangeLifecycle(exCtx, in, caller, plan, prePin, prep, &timedOut, emit)
 }
 
-func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, exID string, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, redactor *Redactor, targetURL string, headers []SecretKeyValue, contentType string, bodyRC interface {
-	Read([]byte) (int, error)
-	Close() error
-}, bodySize int64, timedOut *atomic.Bool, emit func(ExchangeEvent) error,
-) error {
-	emitErr := s.exchangeErrorEmitter(exID, redactor, timedOut, emit)
-	if err := s.emitStarted(exID, plan, emit); err != nil {
+func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *SendView, metaConfirmed bool) (*preparedSend, error) {
+	savePath, saveOverwrite, gerr := s.resolveSaveGrant(in)
+	if gerr != nil {
+		return nil, gerr
+	}
+	targetURL, err := validateAndBuildURL(sv)
+	if err != nil {
+		return nil, err
+	}
+	headers, err := buildOutboundHeaders(sv)
+	if err != nil {
+		return nil, err
+	}
+	bodyRC, contentType, bodySize, bodyFactory, err := buildOutboundBody(ctx, in.WorkspaceID, in.RootName, sv, s.wsFiles)
+	if err != nil {
+		return nil, err
+	}
+	exID, idErr := s.ids.NewID()
+	if idErr != nil {
+		closeQuietly(bodyRC)
+		return nil, errcode.Wrap(errcode.Internal, "generate exchange id", idErr)
+	}
+	authHdr := ""
+	if sv.Auth != nil && sv.Auth.Type == AuthAPIKey && !strings.EqualFold(sv.Auth.APIKeyIn, "query") {
+		authHdr = sv.Auth.APIKeyName
+	}
+	return &preparedSend{
+		exID:           exID,
+		redactor:       NewRedactor(sv.UsedSecrets),
+		targetURL:      targetURL,
+		headers:        headers,
+		authHeaderName: authHdr,
+		contentType:    contentType,
+		bodyRC:         bodyRC,
+		bodySize:       bodySize,
+		bodyFactory:    bodyFactory,
+		savePath:       savePath,
+		saveOverwrite:  saveOverwrite,
+		metaConfirmed:  metaConfirmed,
+	}, nil
+}
+
+func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) error {
+	emitErr := s.exchangeErrorEmitter(prep.exID, prep.redactor, timedOut, emit)
+	if err := s.emitStarted(prep.exID, plan, emit); err != nil {
 		return err
 	}
 	followRedirects, verifyTLS := transportFlags(plan.ht.Settings)
 	conn, err := s.transport.Open(ctx, &TransportOpenInput{
-		ExchangeID: exID, WorkspaceID: in.WorkspaceID, RootName: in.RootName, EnvironmentName: plan.envName,
-		Caller: caller, TargetURL: redact.NewSecret(targetURL), DisplayURL: plan.display.URL,
-		FollowRedirects: followRedirects, VerifyTLS: verifyTLS, PreResolved: prePin,
-		SaveBodyPath: in.SaveBodyPath, PreviewCapBytes: s.previewCapBytes, MaxResponseBytes: s.maxResponseBytes, Redactor: redactor,
+		ExchangeID: prep.exID, WorkspaceID: in.WorkspaceID, RootName: in.RootName, EnvironmentName: plan.envName,
+		Caller: caller, TargetURL: redact.NewSecret(prep.targetURL), DisplayURL: plan.display.URL,
+		FollowRedirects: followRedirects, VerifyTLS: verifyTLS, MetadataConfirmed: prep.metaConfirmed,
+		PreResolved: prePin, SaveBodyPath: prep.savePath, SaveOverwrite: prep.saveOverwrite,
+		PreviewCapBytes: s.previewCapBytes, MaxResponseBytes: s.maxResponseBytes, Redactor: prep.redactor,
 	})
 	if err != nil {
 		return emitErr("connect", err)
@@ -295,16 +351,17 @@ func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, exID 
 	defer closeQuietly(conn)
 
 	meta, err := conn.Send(ctx, &OutboundMessage{
-		Action: plan.display.Method, TargetURL: redact.NewSecret(targetURL),
-		Metadata: headers, ContentType: contentType, Body: bodyRC, BodySize: bodySize,
+		Action: plan.display.Method, TargetURL: redact.NewSecret(prep.targetURL),
+		Metadata: prep.headers, AuthHeaderName: prep.authHeaderName,
+		ContentType: prep.contentType, Body: prep.bodyRC, BodySize: prep.bodySize, BodyFactory: prep.bodyFactory,
 	})
 	if err != nil {
 		return emitErr("send", err)
 	}
-	if emitConnErr := s.emitConnectedAndSent(exID, conn, meta, caller == CallerUser && !verifyTLS, emit); emitConnErr != nil {
+	if emitConnErr := s.emitConnectedAndSent(prep.exID, conn, meta, caller == CallerUser && !verifyTLS, emit); emitConnErr != nil {
 		return emitConnErr
 	}
-	return s.receiveAndClose(ctx, exID, conn, emitErr, emit)
+	return s.receiveAndClose(ctx, prep.exID, conn, emitErr, emit)
 }
 
 func transportFlags(settings *HTTPSettings) (followRedirects, verifyTLS bool) {

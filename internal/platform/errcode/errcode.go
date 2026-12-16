@@ -172,6 +172,7 @@ const (
 	APIClientTooManyRedirects        Code = "apiclient.too_many_redirects"
 	APIClientDecompressionBomb       Code = "apiclient.decompression_bomb"
 	APIClientSavePathInvalid         Code = "apiclient.save_path_invalid"
+	APIClientSaveGrantInvalid        Code = "apiclient.save_grant_invalid"
 )
 
 // Entry classifies one code. Hidden codes are never shown to a client; the
@@ -312,6 +313,7 @@ func apiclientRegistry() []Entry {
 		{APIClientTooManyRedirects, true, "the request exceeded the maximum redirect limit"},
 		{APIClientDecompressionBomb, true, "the compressed response exceeded the decompression ratio or size limit"},
 		{APIClientSavePathInvalid, true, "the response save path is invalid, a directory, a device, or a symlink pointing outside the chosen directory"},
+		{APIClientSaveGrantInvalid, true, "the response save grant token is missing, unknown, expired, already used, or belongs to another connection or workspace"},
 	}
 }
 

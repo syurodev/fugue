@@ -15,6 +15,9 @@ func (s *Service) OpenWorkspaceFile(ctx context.Context, workspaceID, rootName, 
 	if err != nil {
 		return nil, 0, err
 	}
+	if target.Protected {
+		return nil, 0, NewError(ErrPathDenied, "protected paths cannot be read as request bodies")
+	}
 	f, info, err := openRegular(target.Path)
 	if err != nil {
 		return nil, 0, err

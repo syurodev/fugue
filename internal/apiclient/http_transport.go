@@ -21,18 +21,20 @@ type HTTPTransport struct {
 	egress  *Egress
 	cookies *cookieStore
 	clk     clock.Clock
+	// dialFn overrides the TCP dialer in tests only.
+	dialFn func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // NewHTTPTransport builds an HTTPTransport.
 func NewHTTPTransport(egress *Egress, cookies *cookieStore, clk clock.Clock) *HTTPTransport {
+	if clk == nil {
+		clk = clock.Real{}
+	}
 	if egress == nil {
-		egress = NewEgress(nil)
+		egress = NewEgress(nil, clk)
 	}
 	if cookies == nil {
 		cookies = newCookieStore()
-	}
-	if clk == nil {
-		clk = clock.Real{}
 	}
 	return &HTTPTransport{egress: egress, cookies: cookies, clk: clk}
 }
@@ -40,22 +42,22 @@ func NewHTTPTransport(egress *Egress, cookies *cookieStore, clk clock.Clock) *HT
 // Protocol returns ProtocolHTTP.
 func (t *HTTPTransport) Protocol() string { return ProtocolHTTP }
 
-// Open validates and pins the first hop target, then returns an httpConn.
-func (t *HTTPTransport) Open(ctx context.Context, in *TransportOpenInput) (Conn, error) {
-	u, err := url.Parse(in.TargetURL.Reveal())
-	if err != nil {
-		return nil, errcode.New(errcode.APIClientInvalid, "URL is not valid")
+// Open requires a pre-resolved, checked pin matching target host and port (no
+// second unwarned resolve). Only CallerUser may disable TLS verification.
+func (t *HTTPTransport) Open(_ context.Context, in *TransportOpenInput) (Conn, error) {
+	if err := validateOpenPin(in); err != nil {
+		return nil, err
 	}
-	host, port := hostAndPort(u)
-	pinned := in.PreResolved
-	if pinned == nil || pinned.Host != host || pinned.Port != port {
-		pinned, err = t.egress.ResolveAndPin(ctx, in.Caller, host, port)
-		if err != nil {
-			return nil, err
-		}
+	// Explicit caller switch: only CallerUser may disable TLS verification (AC-09).
+	var insecureTLS bool
+	switch in.Caller {
+	case CallerUser:
+		insecureTLS = !in.VerifyTLS
+	case CallerAgent:
+		insecureTLS = false
+	default:
+		return nil, errcode.New(errcode.APIClientEgressBlocked, "unknown caller kind")
 	}
-	// Agent path can never disable TLS verification (AC-09).
-	insecureTLS := in.Caller == CallerUser && !in.VerifyTLS
 	previewCap := in.PreviewCapBytes
 	if previewCap <= 0 {
 		previewCap = DefaultPreviewCapBytes
@@ -67,20 +69,36 @@ func (t *HTTPTransport) Open(ctx context.Context, in *TransportOpenInput) (Conn,
 	return &httpConn{
 		transport:   t,
 		in:          in,
-		currentPin:  pinned,
+		currentPin:  in.PreResolved,
 		insecureTLS: insecureTLS,
-		metaTarget:  pinned.MetadataWarning,
+		metaTarget:  in.PreResolved.MetadataWarning,
 		previewCap:  previewCap,
 		maxResp:     maxResp,
 		startTime:   t.clk.Now(),
+		timings:     PhaseTimings{DNSMs: in.PreResolved.DNSMs},
 	}, nil
+}
+
+func validateOpenPin(in *TransportOpenInput) error {
+	u, err := url.Parse(in.TargetURL.Reveal())
+	if err != nil {
+		return errcode.New(errcode.APIClientInvalid, "URL is not valid")
+	}
+	host, port := hostAndPort(u)
+	if in.PreResolved == nil || in.PreResolved.Host != host || in.PreResolved.Port != port {
+		return errcode.New(errcode.APIClientEgressBlocked, "target address must be pre-resolved and checked before opening")
+	}
+	if in.PreResolved.MetadataWarning && !in.MetadataConfirmed {
+		return errcode.New(errcode.APIClientEgressBlocked, "cloud metadata target requires confirmation")
+	}
+	return nil
 }
 
 func hostAndPort(u *url.URL) (host, port string) {
 	host = u.Hostname()
 	port = u.Port()
 	if port == "" {
-		if strings.EqualFold(u.Scheme, "https") {
+		if strings.EqualFold(u.Scheme, schemeHTTPS) {
 			port = "443"
 		} else {
 			port = "80"
@@ -107,6 +125,7 @@ type httpConn struct {
 	hops       []RedirectHop
 	downgraded bool
 	protoUsed  string
+	lastMethod string
 }
 
 func (c *httpConn) Timings() PhaseTimings {
@@ -133,15 +152,20 @@ func (c *httpConn) Close() error {
 
 func (c *httpConn) newPinnedTransport(pin *PinnedTarget) *http.Transport {
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	dialFn := c.transport.dialFn
+	if dialFn == nil {
+		dialFn = dialer.DialContext
+	}
 	tr := &http.Transport{
-		ForceAttemptHTTP2: true,
+		ForceAttemptHTTP2:  true,
+		DisableCompression: true,
 		TLSClientConfig: &tls.Config{
 			MinVersion:         tls.VersionTLS12,
 			InsecureSkipVerify: c.insecureTLS, // #nosec G402 -- user-only per-request setting, flagged in events (AC-09).
 			NextProtos:         []string{"h2", "http/1.1"},
 		},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, net.JoinHostPort(pin.IP.String(), pin.Port))
+			return dialFn(ctx, network, net.JoinHostPort(pin.IP.String(), pin.Port))
 		},
 	}
 	c.mu.Lock()
@@ -167,30 +191,45 @@ func (c *httpConn) Send(ctx context.Context, msg *OutboundMessage) (SentMeta, er
 	if msg.Body != nil {
 		defer closeQuietly(msg.Body)
 	}
-	return c.executeWithRedirects(ctx, msg.Action, reqURL, headers, msg.Body, msg.BodySize)
+	return c.executeWithRedirects(ctx, msg, reqURL, headers)
 }
 
 type hopState struct {
-	method   string
-	url      *url.URL
-	headers  http.Header
-	body     io.ReadCloser
-	bodySize int64
-	pin      *PinnedTarget
-	jar      http.CookieJar
-	sent     int64
+	method         string
+	url            *url.URL
+	headers        http.Header
+	body           io.ReadCloser
+	bodySize       int64
+	origBodySize   int64
+	bodyFactory    func(context.Context) (io.ReadCloser, int64, error)
+	authHeaderName string
+	pin            *PinnedTarget
+	jar            http.CookieJar
+	sent           int64
+	extraBodies    []io.ReadCloser
 }
 
-func (c *httpConn) executeWithRedirects(ctx context.Context, method string, curURL *url.URL, headers http.Header, body io.ReadCloser, bodySize int64) (SentMeta, error) {
-	st := &hopState{
-		method:   method,
-		url:      curURL,
-		headers:  headers,
-		body:     body,
-		bodySize: bodySize,
-		pin:      c.currentPin,
-		jar:      c.transport.cookies.jar(c.in.WorkspaceID, c.in.EnvironmentName),
+func (s *hopState) closeExtraBodies() {
+	for _, rc := range s.extraBodies {
+		closeQuietly(rc)
 	}
+	s.extraBodies = nil
+}
+
+func (c *httpConn) executeWithRedirects(ctx context.Context, msg *OutboundMessage, curURL *url.URL, headers http.Header) (SentMeta, error) {
+	st := &hopState{
+		method:         msg.Action,
+		url:            curURL,
+		headers:        headers,
+		body:           msg.Body,
+		bodySize:       msg.BodySize,
+		origBodySize:   msg.BodySize,
+		bodyFactory:    msg.BodyFactory,
+		authHeaderName: msg.AuthHeaderName,
+		pin:            c.currentPin,
+		jar:            c.transport.cookies.jar(c.in.WorkspaceID, c.in.EnvironmentName),
+	}
+	defer st.closeExtraBodies()
 	for hop := 0; hop <= MaxRedirects; hop++ {
 		meta, done, err := c.runRedirectStep(ctx, st, hop)
 		if err != nil || done {
@@ -222,7 +261,7 @@ func (c *httpConn) runRedirectStep(ctx context.Context, st *hopState, hop int) (
 		keepBody = true
 		return c.finishSend(resp, st.method, st.headers, st.sent), true, nil
 	}
-	nextURL, nextMethod, hopErr := c.prepareRedirectHop(resp, st.url, st.method, st.headers)
+	nextURL, nextMethod, hopErr := c.prepareRedirectHop(resp, st)
 	if hopErr != nil {
 		return SentMeta{}, false, hopErr
 	}
@@ -233,8 +272,30 @@ func (c *httpConn) runRedirectStep(ctx context.Context, st *hopState, hop int) (
 	if pinErr != nil {
 		return SentMeta{}, false, pinErr
 	}
-	st.url, st.method, st.pin, st.body, st.bodySize = nextURL, nextMethod, pin, nil, 0
+	nextBody, nextSize, bodyErr := prepareRedirectBody(ctx, resp.StatusCode, st)
+	if bodyErr != nil {
+		return SentMeta{}, false, bodyErr
+	}
+	st.url, st.method, st.pin, st.body, st.bodySize = nextURL, nextMethod, pin, nextBody, nextSize
 	return SentMeta{}, false, nil
+}
+
+func prepareRedirectBody(ctx context.Context, status int, st *hopState) (io.ReadCloser, int64, error) {
+	if status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect {
+		return nil, 0, nil
+	}
+	if st.origBodySize == 0 {
+		return nil, 0, nil
+	}
+	if st.bodyFactory == nil {
+		return nil, 0, errcode.New(errcode.APIClientInvalid, "redirect 307/308 requires a replayable request body")
+	}
+	rc, size, err := st.bodyFactory(ctx)
+	if err != nil {
+		return nil, 0, errcode.Wrap(errcode.CodeOf(err), "reopen body for redirect", err)
+	}
+	st.extraBodies = append(st.extraBodies, rc)
+	return rc, size, nil
 }
 
 func (c *httpConn) checkHopURL(u *url.URL) error {
@@ -341,27 +402,45 @@ func (c *httpConn) newTrace() *httptrace.ClientTrace {
 	}
 }
 
-func (c *httpConn) prepareRedirectHop(resp *http.Response, curURL *url.URL, curMethod string, headers http.Header) (*url.URL, string, error) {
-	nextURL, err := parseRedirectLocation(curURL, resp.Header.Get("Location"))
+func (c *httpConn) prepareRedirectHop(resp *http.Response, st *hopState) (*url.URL, string, error) {
+	nextURL, err := parseRedirectLocation(st.url, resp.Header.Get("Location"))
 	if err != nil {
 		return nil, "", err
 	}
-	downgraded := strings.EqualFold(curURL.Scheme, schemeHTTPS) && strings.EqualFold(nextURL.Scheme, ProtocolHTTP)
+	downgraded := strings.EqualFold(st.url.Scheme, schemeHTTPS) && strings.EqualFold(nextURL.Scheme, ProtocolHTTP)
 	if downgraded && c.in.Caller == CallerAgent {
 		return nil, "", errcode.New(errcode.APIClientEgressBlocked, "HTTPS to HTTP redirect downgrade is blocked for agents")
 	}
-	if !sameOrigin(curURL, nextURL) {
-		headers.Del("Authorization")
-		headers.Del("Cookie")
-		headers.Del("Proxy-Authorization")
+	if !sameOrigin(st.url, nextURL) {
+		c.stripSensitiveHeadersForCrossOrigin(st.headers, st.authHeaderName)
 	}
 	c.recordRedirectHop(resp.StatusCode, nextURL.String(), downgraded)
-	nextMethod := curMethod
-	if isRedirectToGET(resp.StatusCode, curMethod) {
+	nextMethod := st.method
+	if isRedirectToGET(resp.StatusCode, st.method) {
 		nextMethod = http.MethodGet
-		headers.Del("Content-Type")
+		st.headers.Del("Content-Type")
 	}
 	return nextURL, nextMethod, nil
+}
+
+func (c *httpConn) stripSensitiveHeadersForCrossOrigin(headers http.Header, authHeaderName string) {
+	headers.Del("Authorization")
+	headers.Del("Cookie")
+	headers.Del("Proxy-Authorization")
+	if authHeaderName != "" {
+		headers.Del(authHeaderName)
+	}
+	if c.in.Redactor == nil {
+		return
+	}
+	for k, vals := range headers {
+		for _, v := range vals {
+			if c.in.Redactor.ContainsSecret(v) {
+				headers.Del(k)
+				break
+			}
+		}
+	}
 }
 
 func parseRedirectLocation(curURL *url.URL, loc string) (*url.URL, error) {
@@ -394,10 +473,6 @@ func (c *httpConn) recordRedirectHop(status int, rawURL string, downgraded bool)
 	})
 }
 
-func isRedirectToGET(status int, method string) bool {
-	return status == http.StatusSeeOther || ((status == http.StatusFound || status == http.StatusMovedPermanently) && method == http.MethodPost)
-}
-
 func (c *httpConn) pinNextHop(ctx context.Context, nextURL *url.URL) (*PinnedTarget, error) {
 	host, port := hostAndPort(nextURL)
 	pin, err := c.transport.egress.ResolveAndPin(ctx, c.in.Caller, host, port)
@@ -406,28 +481,10 @@ func (c *httpConn) pinNextHop(ctx context.Context, nextURL *url.URL) (*PinnedTar
 	}
 	c.mu.Lock()
 	c.currentPin = pin
+	c.timings.DNSMs += pin.DNSMs
 	if pin.MetadataWarning {
 		c.metaTarget = true
 	}
 	c.mu.Unlock()
 	return pin, nil
-}
-
-func (c *httpConn) finishSend(resp *http.Response, method string, headers http.Header, bytesSent int64) SentMeta {
-	rawHeaders := make([]KeyValue, 0, len(headers))
-	for k, vals := range headers {
-		rawHeaders = append(rawHeaders, KeyValue{Key: k, Value: strings.Join(vals, ", ")})
-	}
-	masked := c.in.Redactor.RedactHeaders(rawHeaders)
-	c.mu.Lock()
-	c.resp = resp
-	c.bytesSent = bytesSent
-	c.protoUsed = resp.Proto
-	c.mu.Unlock()
-	return SentMeta{
-		Action:       method,
-		Metadata:     masked,
-		BytesSent:    bytesSent,
-		ProtocolUsed: resp.Proto,
-	}
 }
