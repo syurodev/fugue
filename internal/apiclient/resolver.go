@@ -17,17 +17,41 @@ import (
 
 const randomIntBound = 1000
 
+// MaxResolvedBytes caps the total bytes emitted by template substitution
+// across all fields of a single ResolveDisplay or ResolveSend call (4 MiB).
+const MaxResolvedBytes = 4 << 20
+
+type resolveBudget struct {
+	remaining int
+}
+
+func newResolveBudget() *resolveBudget {
+	return &resolveBudget{remaining: MaxResolvedBytes}
+}
+
+// take reserves n bytes from the remaining resolution budget without overflow.
+func (b *resolveBudget) take(n int) error {
+	if b == nil {
+		return nil
+	}
+	if n > b.remaining {
+		return errcode.New(errcode.APIClientLimitExceeded, "resolved request exceeds maximum size")
+	}
+	b.remaining -= n
+	return nil
+}
+
 // Resolver substitutes {{name}} template variables using only request, folder
 // (child wins), environment, and pure dynamic variables (AC-16, API-E01).
 // It never reads process env, files or commands.
 type Resolver struct {
 	clk       clock.Clock
 	ids       ids.Generator
-	randomInt func(max int) int
+	randomInt func(max int) (int, error)
 }
 
 // NewResolver creates a Resolver with injected clock, ID and randomness ports.
-func NewResolver(clk clock.Clock, gen ids.Generator, rng func(max int) int) *Resolver {
+func NewResolver(clk clock.Clock, gen ids.Generator, rng func(max int) (int, error)) *Resolver {
 	if clk == nil {
 		clk = clock.Real{}
 	}
@@ -35,20 +59,31 @@ func NewResolver(clk clock.Clock, gen ids.Generator, rng func(max int) int) *Res
 		gen = ids.NewUUIDv7(clk, ids.CryptoRandom{})
 	}
 	if rng == nil {
-		rng = cryptoRandomInt
+		rng = randomIntFromPort(ids.CryptoRandom{})
 	}
 	return &Resolver{clk: clk, ids: gen, randomInt: rng}
 }
 
-func cryptoRandomInt(maxVal int) int {
-	if maxVal <= 1 {
-		return 0
+type idsRandReader struct{ src ids.Random }
+
+func (a idsRandReader) Read(p []byte) (int, error) {
+	if err := a.src.Read(p); err != nil {
+		return 0, fmt.Errorf("read random bytes: %w", err)
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(maxVal)))
-	if err != nil {
-		return 0
+	return len(p), nil
+}
+
+func randomIntFromPort(src ids.Random) func(maxVal int) (int, error) {
+	return func(maxVal int) (int, error) {
+		if maxVal <= 1 {
+			return 0, nil
+		}
+		n, err := rand.Int(idsRandReader{src: src}, big.NewInt(int64(maxVal)))
+		if err != nil {
+			return 0, errcode.Wrap(errcode.Internal, "generate random int", err)
+		}
+		return int(n.Int64()), nil
 	}
-	return int(n.Int64())
 }
 
 // DisplayView is the resolved preview safe to return to the UI. Secret
@@ -165,48 +200,73 @@ func mergeHeaders(folders []Folder, reqHeaders []KeyValue) []KeyValue {
 	return out
 }
 
-func (r *Resolver) dynamicVar(name string) (string, bool) {
+func (r *Resolver) dynamicVar(name string) (string, bool, error) {
 	switch name {
 	case "$uuid":
 		id, err := r.ids.NewID()
 		if err != nil {
-			return "", false
+			return "", true, errcode.Wrap(errcode.Internal, "generate uuid", err)
 		}
-		return id, true
+		return id, true, nil
 	case "$timestamp":
-		return strconv.FormatInt(r.clk.Now().UTC().Unix(), 10), true
+		return strconv.FormatInt(r.clk.Now().UTC().Unix(), 10), true, nil
 	case "$isoTimestamp":
-		return r.clk.Now().UTC().Format(time.RFC3339), true
+		return r.clk.Now().UTC().Format(time.RFC3339), true, nil
 	case "$randomInt":
-		return strconv.Itoa(r.randomInt(randomIntBound)), true
+		n, err := r.randomInt(randomIntBound)
+		if err != nil {
+			return "", true, err
+		}
+		return strconv.Itoa(n), true, nil
 	default:
-		return "", false
+		return "", false, nil
 	}
 }
 
 // substitute replaces {{name}} occurrences using lookup. Unknown variables
 // return errcode.APIClientMissingVariable naming the variable.
 func substitute(input string, lookup func(name string) (string, error)) (string, error) {
+	return substituteWithBudget(input, lookup, newResolveBudget())
+}
+
+func substituteWithBudget(input string, lookup func(name string) (string, error), budget *resolveBudget) (string, error) {
 	if !strings.Contains(input, "{{") {
+		if err := budget.take(len(input)); err != nil {
+			return "", err
+		}
 		return input, nil
 	}
 	matches := varRefAny.FindAllStringSubmatchIndex(input, -1)
 	if len(matches) == 0 {
+		if err := budget.take(len(input)); err != nil {
+			return "", err
+		}
 		return input, nil
 	}
 	var out strings.Builder
 	last := 0
 	for _, m := range matches {
-		out.WriteString(input[last:m[0]])
+		literal := input[last:m[0]]
+		if err := budget.take(len(literal)); err != nil {
+			return "", err
+		}
+		out.WriteString(literal)
 		name := input[m[2]:m[3]]
 		val, err := lookup(name)
 		if err != nil {
 			return "", err
 		}
+		if err := budget.take(len(val)); err != nil {
+			return "", err
+		}
 		out.WriteString(val)
 		last = m[1]
 	}
-	out.WriteString(input[last:])
+	tail := input[last:]
+	if err := budget.take(len(tail)); err != nil {
+		return "", err
+	}
+	out.WriteString(tail)
 	return out.String(), nil
 }
 
@@ -222,7 +282,9 @@ func (r *Resolver) ResolveDisplay(req *Request, folders []Folder, env *Environme
 	}
 	scope := buildVarScope(req, folders, env)
 	lookup, secretNames := r.displayLookup(scope)
-	view, err := buildDisplayView(req, folders, &httpTarget, lookup)
+	budget := newResolveBudget()
+	subst := func(s string) (string, error) { return substituteWithBudget(s, lookup, budget) }
+	view, err := buildDisplayView(req, folders, &httpTarget, subst)
 	if err != nil {
 		return DisplayView{}, err
 	}
@@ -235,7 +297,11 @@ func (r *Resolver) displayLookup(scope map[string]varEntry) (func(string) (strin
 	var secretNames []string
 	fn := func(name string) (string, error) {
 		if strings.HasPrefix(name, "$") {
-			if val, ok := r.dynamicVar(name); ok {
+			val, ok, err := r.dynamicVar(name)
+			if err != nil {
+				return "", err
+			}
+			if ok {
 				return val, nil
 			}
 			return "", errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("unknown dynamic variable %q", name))
@@ -256,29 +322,29 @@ func (r *Resolver) displayLookup(scope map[string]varEntry) (func(string) (strin
 	return fn, &secretNames
 }
 
-func buildDisplayView(req *Request, folders []Folder, httpTarget *HTTPTarget, lookup func(string) (string, error)) (DisplayView, error) {
-	resolvedURL, err := substitute(httpTarget.URL, lookup)
+func buildDisplayView(req *Request, folders []Folder, httpTarget *HTTPTarget, subst func(string) (string, error)) (DisplayView, error) {
+	resolvedURL, err := subst(httpTarget.URL)
 	if err != nil {
 		return DisplayView{}, err
 	}
-	query, err := substituteKV(httpTarget.Query, lookup)
+	query, err := substituteKV(httpTarget.Query, subst)
 	if err != nil {
 		return DisplayView{}, err
 	}
-	headers, err := substituteKV(mergeHeaders(folders, httpTarget.Headers), lookup)
+	headers, err := substituteKV(mergeHeaders(folders, httpTarget.Headers), subst)
 	if err != nil {
 		return DisplayView{}, err
 	}
 	var body *Body
 	if httpTarget.Body != nil {
-		body, err = substituteBody(httpTarget.Body, lookup)
+		body, err = substituteBody(httpTarget.Body, subst)
 		if err != nil {
 			return DisplayView{}, err
 		}
 	}
 	var auth *Auth
 	if eff := resolveEffectiveAuth(req, folders); eff != nil {
-		auth, err = substituteAuth(eff, lookup)
+		auth, err = substituteAuth(eff, subst)
 		if err != nil {
 			return DisplayView{}, err
 		}
@@ -306,7 +372,9 @@ func (r *Resolver) ResolveSend(ctx context.Context, workspaceID string, req *Req
 		return SendView{}, errcode.New(errcode.APIClientUnsupportedProtocol, fmt.Sprintf("protocol %q is not supported yet", req.Protocol))
 	}
 	lookup, used := r.sendLookup(ctx, workspaceID, buildVarScope(req, folders, env), secretPort)
-	view, err := buildSendView(req, folders, &httpTarget, lookup)
+	budget := newResolveBudget()
+	subst := func(s string) (string, error) { return substituteWithBudget(s, lookup, budget) }
+	view, err := buildSendView(req, folders, &httpTarget, subst)
 	if err != nil {
 		return SendView{}, err
 	}
@@ -319,7 +387,11 @@ func (r *Resolver) sendLookup(ctx context.Context, workspaceID string, scope map
 	var usedSecrets []redact.Secret
 	fn := func(name string) (string, error) {
 		if strings.HasPrefix(name, "$") {
-			if val, ok := r.dynamicVar(name); ok {
+			val, ok, err := r.dynamicVar(name)
+			if err != nil {
+				return "", err
+			}
+			if ok {
 				return val, nil
 			}
 			return "", errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("unknown dynamic variable %q", name))
@@ -355,29 +427,29 @@ func openCachedSecret(ctx context.Context, workspaceID, name string, entry varEn
 	return sec.Reveal(), nil
 }
 
-func buildSendView(req *Request, folders []Folder, httpTarget *HTTPTarget, lookup func(string) (string, error)) (SendView, error) {
-	resolvedURL, err := substitute(httpTarget.URL, lookup)
+func buildSendView(req *Request, folders []Folder, httpTarget *HTTPTarget, subst func(string) (string, error)) (SendView, error) {
+	resolvedURL, err := subst(httpTarget.URL)
 	if err != nil {
 		return SendView{}, err
 	}
-	query, err := substituteSecretKV(httpTarget.Query, lookup)
+	query, err := substituteSecretKV(httpTarget.Query, subst)
 	if err != nil {
 		return SendView{}, err
 	}
-	headers, err := substituteSecretKV(mergeHeaders(folders, httpTarget.Headers), lookup)
+	headers, err := substituteSecretKV(mergeHeaders(folders, httpTarget.Headers), subst)
 	if err != nil {
 		return SendView{}, err
 	}
 	var bodyText string
 	if httpTarget.Body != nil && httpTarget.Body.Text != "" {
-		bodyText, err = substitute(httpTarget.Body.Text, lookup)
+		bodyText, err = subst(httpTarget.Body.Text)
 		if err != nil {
 			return SendView{}, err
 		}
 	}
 	var auth *SecretAuth
 	if eff := resolveEffectiveAuth(req, folders); eff != nil {
-		auth, err = substituteSecretAuth(eff, lookup)
+		auth, err = substituteSecretAuth(eff, subst)
 		if err != nil {
 			return SendView{}, err
 		}

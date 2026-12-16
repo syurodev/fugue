@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -33,14 +34,42 @@ func checkAPIPath(relPath string) (string, error) {
 	return clean, nil
 }
 
-// ReadAPIFile reads a file under .fugue/api/ using the workspace's existing
-// confinement rules and 1 MiB read cap.
+// ReadAPIFile reads raw UTF-8 bytes of a file under .fugue/api/ using the
+// workspace's confinement rules and 1 MiB cap, without editor newline
+// normalization. Truncated/oversized files are refused with ErrFileTooLarge.
 func (s *Service) ReadAPIFile(ctx context.Context, workspaceID, rootName, relPath string) (*FileRead, error) {
 	clean, err := checkAPIPath(relPath)
 	if err != nil {
 		return nil, err
 	}
-	return s.ReadFile(ctx, workspaceID, rootName, clean, 0, 0)
+	target, err := s.resolveFile(ctx, workspaceID, rootName, clean)
+	if err != nil {
+		return nil, err
+	}
+	return readRawAPIFile(target.Path)
+}
+
+func readRawAPIFile(path string) (*FileRead, error) {
+	f, info, err := openRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer closeReadOnly(f)
+	if info.Size() > FileReadMaxBytes {
+		return nil, NewError(ErrFileTooLarge, "the file exceeds the 1 MiB limit")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
+	if err != nil {
+		return nil, NewError(ErrFileNotFound, "the file could not be read")
+	}
+	if len(raw) > FileReadMaxBytes {
+		return nil, NewError(ErrFileTooLarge, "the file exceeds the 1 MiB limit")
+	}
+	if !utf8.Valid(raw) {
+		return nil, NewError(ErrNotText, "the file is not UTF-8 text")
+	}
+	stamp := FileStamp{Version: contentVersion(raw), Size: int64(len(raw)), MtimeNS: info.ModTime().UnixNano()}
+	return &FileRead{Content: string(raw), Stamp: stamp}, nil
 }
 
 // APITreeIssue reports a symlink or unreadable entry skipped during ListAPITree.
@@ -214,7 +243,7 @@ func (s *Service) WriteAPIFile(ctx context.Context, workspaceID, rootName, relPa
 		return FileStamp{}, NewError(ErrNotText, "the content is not UTF-8 text")
 	}
 	if baseVersion != "" {
-		return s.WriteFile(ctx, workspaceID, rootName, clean, baseVersion, content)
+		return s.overwriteAPIFile(ctx, workspaceID, rootName, clean, baseVersion, content)
 	}
 	root, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
 	if err != nil {
@@ -233,6 +262,99 @@ func (s *Service) WriteAPIFile(ctx context.Context, workspaceID, rootName, relPa
 	unlock := s.writeLocks.lock(resolved)
 	defer unlock()
 	return createAPIFileInRoot(resolvedRoot, filepath.FromSlash(clean), content)
+}
+
+func (s *Service) overwriteAPIFile(ctx context.Context, workspaceID, rootName, clean, baseVersion, content string) (FileStamp, error) {
+	root, resolvedRoot, err := s.resolveRoot(ctx, workspaceID, rootName)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if root.Access != AccessReadWrite {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the file is read-only: "+ReadOnlyRootReadOnly)
+	}
+	target, err := s.resolveFile(ctx, workspaceID, rootName, clean)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	if reason := target.readOnlyReason(); reason != "" {
+		return FileStamp{}, NewError(ErrFileReadOnly, "the file is read-only: "+reason)
+	}
+	unlock := s.writeLocks.lock(target.Path)
+	defer unlock()
+	return overwriteAPIFileInRoot(resolvedRoot, target.Path, filepath.FromSlash(clean), baseVersion, []byte(content))
+}
+
+func overwriteAPIFileInRoot(resolvedRoot, targetAbs, rel, baseVersion string, data []byte) (stamp FileStamp, retErr error) {
+	mode, err := verifyFileStampMode(targetAbs, baseVersion)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	osRoot, err := os.OpenRoot(resolvedRoot)
+	if err != nil {
+		return FileStamp{}, NewError(ErrRootMissing, "the root could not be opened")
+	}
+	defer func() {
+		if cerr := osRoot.Close(); cerr != nil && retErr == nil {
+			retErr = NewError(ErrWriteFailed, "the root could not be closed")
+		}
+	}()
+	tmp, tmpRel, err := openTempInRoot(osRoot, filepath.Dir(rel), mode)
+	if err != nil {
+		return FileStamp{}, err
+	}
+	renamed := false
+	defer func() {
+		if !renamed {
+			removeInRoot(osRoot, tmpRel)
+		}
+	}()
+	if ferr := fillTemp(tmp, data, mode); ferr != nil {
+		return FileStamp{}, ferr
+	}
+	if rerr := osRoot.Rename(tmpRel, rel); rerr != nil {
+		return FileStamp{}, writeRefusal(rerr)
+	}
+	renamed = true
+	stamp = FileStamp{Version: contentVersion(data), Size: int64(len(data))}
+	if after, serr := osRoot.Lstat(rel); serr == nil {
+		stamp.MtimeNS = after.ModTime().UnixNano()
+	}
+	return stamp, nil
+}
+
+func openTempInRoot(osRoot *os.Root, dir string, mode os.FileMode) (*os.File, string, error) {
+	for i := range 1000 {
+		name := ".fugue-api-" + strconv.Itoa(i)
+		tmpRel := filepath.Join(dir, name)
+		f, err := osRoot.OpenFile(tmpRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, "", writeRefusal(err)
+		}
+		return f, tmpRel, nil
+	}
+	return nil, "", NewError(ErrWriteFailed, "could not create temporary file name")
+}
+
+func verifyFileStampMode(path, baseVersion string) (os.FileMode, error) {
+	f, info, err := openRegular(path)
+	if err != nil {
+		return 0, err
+	}
+	defer closeReadOnly(f)
+	if info.Size() > FileReadMaxBytes {
+		return 0, NewError(ErrFileTooLarge, "the file exceeds the 1 MiB limit")
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
+	if readErr != nil || len(raw) > FileReadMaxBytes {
+		return 0, NewError(ErrFileTooLarge, "the file could not be read within the 1 MiB limit")
+	}
+	if current := contentVersion(raw); current != baseVersion {
+		return 0, &Error{Code: ErrFileChanged, Message: "the file changed on disk since it was read", Version: current}
+	}
+	return info.Mode().Perm(), nil
 }
 
 func createAPIFileInRoot(resolvedRoot, rel, content string) (stamp FileStamp, retErr error) {
@@ -442,20 +564,6 @@ func statStampInRoot(osRoot *os.Root, rel string) (FileStamp, error) {
 }
 
 func verifyFileStamp(path, baseVersion string) error {
-	f, info, err := openRegular(path)
-	if err != nil {
-		return err
-	}
-	defer closeReadOnly(f)
-	if info.Size() > FileReadMaxBytes {
-		return NewError(ErrFileTooLarge, "the file exceeds the 1 MiB limit")
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(f, FileReadMaxBytes+1))
-	if readErr != nil || len(raw) > FileReadMaxBytes {
-		return NewError(ErrFileTooLarge, "the file could not be read within the 1 MiB limit")
-	}
-	if current := contentVersion(raw); current != baseVersion {
-		return &Error{Code: ErrFileChanged, Message: "the file changed on disk since it was read", Version: current}
-	}
-	return nil
+	_, err := verifyFileStampMode(path, baseVersion)
+	return err
 }

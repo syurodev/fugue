@@ -47,7 +47,7 @@ func testResolver() *Resolver {
 	fixed := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	clk := clock.NewFake(fixed)
 	gen := &fixedIDs{vals: []string{"11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-000000000000"}}
-	return NewResolver(clk, gen, func(int) int { return 42 })
+	return NewResolver(clk, gen, func(int) (int, error) { return 42, nil })
 }
 
 func priorityFixture() (*Environment, []Folder, *Request) {

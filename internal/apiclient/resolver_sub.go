@@ -20,7 +20,7 @@ func httpTargetOf(req *Request) (HTTPTarget, bool) {
 	}
 }
 
-func substituteKV(list []KeyValue, lookup func(string) (string, error)) ([]KeyValue, error) {
+func substituteKV(list []KeyValue, subst func(string) (string, error)) ([]KeyValue, error) {
 	if len(list) == 0 {
 		return nil, nil
 	}
@@ -30,7 +30,7 @@ func substituteKV(list []KeyValue, lookup func(string) (string, error)) ([]KeyVa
 			out[i] = kv
 			continue
 		}
-		val, err := substitute(kv.Value, lookup)
+		val, err := subst(kv.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -39,7 +39,7 @@ func substituteKV(list []KeyValue, lookup func(string) (string, error)) ([]KeyVa
 	return out, nil
 }
 
-func substituteSecretKV(list []KeyValue, lookup func(string) (string, error)) ([]SecretKeyValue, error) {
+func substituteSecretKV(list []KeyValue, subst func(string) (string, error)) ([]SecretKeyValue, error) {
 	if len(list) == 0 {
 		return nil, nil
 	}
@@ -49,7 +49,7 @@ func substituteSecretKV(list []KeyValue, lookup func(string) (string, error)) ([
 			out[i] = SecretKeyValue{Key: kv.Key, Value: redact.NewSecret(kv.Value), Enabled: false}
 			continue
 		}
-		val, err := substitute(kv.Value, lookup)
+		val, err := subst(kv.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -58,23 +58,23 @@ func substituteSecretKV(list []KeyValue, lookup func(string) (string, error)) ([
 	return out, nil
 }
 
-func substituteBody(b *Body, lookup func(string) (string, error)) (*Body, error) {
+func substituteBody(b *Body, subst func(string) (string, error)) (*Body, error) {
 	out := *b
 	var err error
 	if b.Text != "" {
-		out.Text, err = substitute(b.Text, lookup)
+		out.Text, err = subst(b.Text)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if len(b.Form) > 0 {
-		out.Form, err = substituteKV(b.Form, lookup)
+		out.Form, err = substituteKV(b.Form, subst)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if len(b.Multipart) > 0 {
-		out.Multipart, err = substituteMultipart(b.Multipart, lookup)
+		out.Multipart, err = substituteMultipart(b.Multipart, subst)
 		if err != nil {
 			return nil, err
 		}
@@ -82,14 +82,14 @@ func substituteBody(b *Body, lookup func(string) (string, error)) (*Body, error)
 	return &out, nil
 }
 
-func substituteMultipart(parts []MultipartPart, lookup func(string) (string, error)) ([]MultipartPart, error) {
+func substituteMultipart(parts []MultipartPart, subst func(string) (string, error)) ([]MultipartPart, error) {
 	out := make([]MultipartPart, len(parts))
 	for i, p := range parts {
 		if !p.IsEnabled() || p.FilePath != "" {
 			out[i] = p
 			continue
 		}
-		val, err := substitute(p.Value, lookup)
+		val, err := subst(p.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -99,29 +99,29 @@ func substituteMultipart(parts []MultipartPart, lookup func(string) (string, err
 	return out, nil
 }
 
-func substituteAuth(a *Auth, lookup func(string) (string, error)) (*Auth, error) {
+func substituteAuth(a *Auth, subst func(string) (string, error)) (*Auth, error) {
 	out := *a
 	var err error
 	if out.Username != "" {
-		out.Username, err = substitute(out.Username, lookup)
+		out.Username, err = subst(out.Username)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if out.Password != "" {
-		out.Password, err = substitute(out.Password, lookup)
+		out.Password, err = subst(out.Password)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if out.Token != "" {
-		out.Token, err = substitute(out.Token, lookup)
+		out.Token, err = subst(out.Token)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if out.APIKeyValue != "" {
-		out.APIKeyValue, err = substitute(out.APIKeyValue, lookup)
+		out.APIKeyValue, err = subst(out.APIKeyValue)
 		if err != nil {
 			return nil, err
 		}
@@ -129,7 +129,7 @@ func substituteAuth(a *Auth, lookup func(string) (string, error)) (*Auth, error)
 	return &out, nil
 }
 
-func substituteSecretAuth(a *Auth, lookup func(string) (string, error)) (*SecretAuth, error) {
+func substituteSecretAuth(a *Auth, subst func(string) (string, error)) (*SecretAuth, error) {
 	out := &SecretAuth{
 		Type:       a.Type,
 		APIKeyName: a.APIKeyName,
@@ -137,27 +137,27 @@ func substituteSecretAuth(a *Auth, lookup func(string) (string, error)) (*Secret
 	}
 	var err error
 	if a.Username != "" {
-		out.Username, err = substitute(a.Username, lookup)
+		out.Username, err = subst(a.Username)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if a.Password != "" {
-		pw, serr := substitute(a.Password, lookup)
+		pw, serr := subst(a.Password)
 		if serr != nil {
 			return nil, serr
 		}
 		out.Password = redact.NewSecret(pw)
 	}
 	if a.Token != "" {
-		tok, serr := substitute(a.Token, lookup)
+		tok, serr := subst(a.Token)
 		if serr != nil {
 			return nil, serr
 		}
 		out.Token = redact.NewSecret(tok)
 	}
 	if a.APIKeyValue != "" {
-		val, serr := substitute(a.APIKeyValue, lookup)
+		val, serr := subst(a.APIKeyValue)
 		if serr != nil {
 			return nil, serr
 		}

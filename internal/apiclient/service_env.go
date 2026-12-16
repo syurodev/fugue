@@ -8,6 +8,10 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
+func isEnvironmentsPath(p string) bool {
+	return p == EnvironmentsDir || strings.HasPrefix(p, EnvironmentsDir+"/")
+}
+
 // ListEnvironments reads .fugue/api/environments/*.yaml, isolating broken files.
 func (s *Service) ListEnvironments(ctx context.Context, workspaceID, rootName string) (EnvironmentListing, error) {
 	tree, err := s.files.ListAPITree(ctx, workspaceID, rootName, MaxRequestsPerCollection*3+256)
@@ -16,7 +20,7 @@ func (s *Service) ListEnvironments(ctx context.Context, workspaceID, rootName st
 	}
 	var out EnvironmentListing
 	for _, iss := range tree.Issues {
-		if !strings.HasPrefix(iss.Path, EnvironmentsDir+"/") {
+		if !isEnvironmentsPath(iss.Path) {
 			continue
 		}
 		out.BrokenFiles = append(out.BrokenFiles, FileIssue{
@@ -26,7 +30,7 @@ func (s *Service) ListEnvironments(ctx context.Context, workspaceID, rootName st
 		})
 	}
 	for _, rel := range tree.Files {
-		if !strings.HasPrefix(rel, EnvironmentsDir+"/") || !strings.HasSuffix(rel, ".yaml") {
+		if !isEnvironmentsPath(rel) || !strings.HasSuffix(rel, ".yaml") {
 			continue
 		}
 		read, rerr := s.files.ReadAPIFile(ctx, workspaceID, rootName, rel)
@@ -75,7 +79,8 @@ func (s *Service) SaveEnvironment(ctx context.Context, workspaceID, rootName, fi
 	return EnvironmentRecord{Path: rel, Name: slug, Stamp: stamp, Environment: out}, nil
 }
 
-// DeleteEnvironment deletes an environment YAML file conditionally.
+// DeleteEnvironment deletes an environment YAML file conditionally and clears
+// the workspace's active environment when it names the deleted environment.
 func (s *Service) DeleteEnvironment(ctx context.Context, workspaceID, rootName, fileName, baseVersion string) error {
 	slug, err := cleanEnvFileName(fileName)
 	if err != nil {
@@ -84,6 +89,25 @@ func (s *Service) DeleteEnvironment(ctx context.Context, workspaceID, rootName, 
 	rel := EnvironmentsDir + "/" + slug + ".yaml"
 	if err := s.files.DeleteAPIFile(ctx, workspaceID, rootName, rel, baseVersion); err != nil {
 		return mapFileErr("delete environment", err)
+	}
+	return s.clearActiveEnvIfMatches(ctx, workspaceID, slug)
+}
+
+func (s *Service) clearActiveEnvIfMatches(ctx context.Context, workspaceID, deletedSlug string) error {
+	if s.activeEnv == nil {
+		return nil
+	}
+	active, err := s.activeEnv.GetActiveEnvironment(ctx, workspaceID)
+	if err != nil {
+		return errcode.Wrap(errcode.CodeOf(err), "get active environment", err)
+	}
+	if active == "" {
+		return nil
+	}
+	if activeSlug, cerr := cleanEnvFileName(active); cerr == nil && activeSlug == deletedSlug {
+		if err := s.activeEnv.ClearActiveEnvironmentIf(ctx, workspaceID, active); err != nil {
+			return errcode.Wrap(errcode.CodeOf(err), "clear active environment", err)
+		}
 	}
 	return nil
 }

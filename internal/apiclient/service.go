@@ -20,6 +20,7 @@ type Options struct {
 	ActiveEnv ActiveEnvPort
 	Clock     clock.Clock
 	IDs       ids.Generator
+	Random    ids.Random
 }
 
 // Service coordinates collection/environment storage, validation, variable
@@ -41,15 +42,19 @@ func New(opts *Options) (*Service, error) {
 	if clk == nil {
 		clk = clock.Real{}
 	}
+	rng := opts.Random
+	if rng == nil {
+		rng = ids.CryptoRandom{}
+	}
 	gen := opts.IDs
 	if gen == nil {
-		gen = ids.NewUUIDv7(clk, ids.CryptoRandom{})
+		gen = ids.NewUUIDv7(clk, rng)
 	}
 	return &Service{
 		files:     opts.Files,
 		secrets:   opts.Secrets,
 		activeEnv: opts.ActiveEnv,
-		resolver:  NewResolver(clk, gen, nil),
+		resolver:  NewResolver(clk, gen, randomIntFromPort(rng)),
 		ids:       gen,
 	}, nil
 }
@@ -123,7 +128,7 @@ func (s *Service) ListCollections(ctx context.Context, workspaceID, rootName str
 	}
 	var out CollectionListing
 	for _, iss := range tree.Issues {
-		if strings.HasPrefix(iss.Path, EnvironmentsDir+"/") {
+		if isEnvironmentsPath(iss.Path) {
 			continue
 		}
 		out.BrokenFiles = append(out.BrokenFiles, FileIssue{
@@ -135,7 +140,7 @@ func (s *Service) ListCollections(ctx context.Context, workspaceID, rootName str
 	idPaths := make(map[string][]string)
 	requestCount := 0
 	for _, rel := range tree.Files {
-		if strings.HasPrefix(rel, EnvironmentsDir+"/") {
+		if isEnvironmentsPath(rel) {
 			continue
 		}
 		if err := s.collectEntry(ctx, workspaceID, rootName, rel, &out, idPaths, &requestCount); err != nil {
@@ -215,6 +220,9 @@ func collectDuplicateIDs(idPaths map[string][]string) []DuplicateID {
 
 // GetRequest reads one request file and loads its side body file if referenced.
 func (s *Service) GetRequest(ctx context.Context, workspaceID, rootName, relPath string) (RequestRecord, error) {
+	if err := validateRequestPath(relPath); err != nil {
+		return RequestRecord{}, err
+	}
 	read, err := s.files.ReadAPIFile(ctx, workspaceID, rootName, relPath)
 	if err != nil {
 		return RequestRecord{}, mapFileErr("read request", err)
@@ -239,6 +247,37 @@ func (s *Service) GetRequest(ctx context.Context, workspaceID, rootName, relPath
 // baseVersion. Inline bodies above SideBodyThresholdBytes (256 KiB) are stored
 // in a side file next to the request YAML.
 func (s *Service) SaveRequest(ctx context.Context, workspaceID, rootName string, in *SaveRequestInput) (RequestRecord, error) {
+	req, err := s.prepareSaveRequest(in)
+	if err != nil {
+		return RequestRecord{}, err
+	}
+	oldSideName, err := s.existingSideBodyName(ctx, workspaceID, rootName, in.Path, in.BaseVersion)
+	if err != nil {
+		return RequestRecord{}, err
+	}
+	newSideName, newSideText := prepareRequestBody(&req, in.Path)
+	data, err := MarshalRequest(&req)
+	if err != nil {
+		return RequestRecord{}, err
+	}
+	// Write the request YAML first so a conflict leaves any existing side file untouched.
+	stamp, err := s.files.WriteAPIFile(ctx, workspaceID, rootName, in.Path, in.BaseVersion, string(data))
+	if err != nil {
+		return RequestRecord{}, mapFileErr("save request", err)
+	}
+	if err := s.syncSideBodyFiles(ctx, workspaceID, rootName, in.Path, oldSideName, newSideName, newSideText); err != nil {
+		return RequestRecord{}, err
+	}
+	return RequestRecord{Path: in.Path, Stamp: stamp, Request: req}, nil
+}
+
+func (s *Service) prepareSaveRequest(in *SaveRequestInput) (Request, error) {
+	if in == nil {
+		return Request{}, errcode.New(errcode.APIClientInvalid, "save request input is required")
+	}
+	if err := validateRequestPath(in.Path); err != nil {
+		return Request{}, err
+	}
 	req := in.Request
 	if req.Schema == 0 {
 		req.Schema = CurrentSchemaVersion
@@ -246,38 +285,29 @@ func (s *Service) SaveRequest(ctx context.Context, workspaceID, rootName string,
 	if req.ID == "" {
 		id, err := s.ids.NewID()
 		if err != nil {
-			return RequestRecord{}, errcode.Wrap(errcode.Internal, "generate request id", err)
+			return Request{}, errcode.Wrap(errcode.Internal, "generate request id", err)
 		}
 		req.ID = id
 	}
 	if err := ValidateRequest(&req); err != nil {
-		return RequestRecord{}, err
+		return Request{}, err
 	}
-	if ht, ok := httpTargetOf(&req); ok && ht.Body != nil && len(ht.Body.Text) > SideBodyThresholdBytes {
-		sideName := sideBodyFileName(in.Path, ht.Body.Kind)
-		sidePath := path.Join(path.Dir(in.Path), sideName)
-		base := ""
-		if existing, rerr := s.files.ReadAPIFile(ctx, workspaceID, rootName, sidePath); rerr == nil {
-			base = existing.Stamp.Version
+	if ht, ok := httpTargetOf(&req); ok && ht.Body != nil && len(ht.Body.Text) > MaxFileBytes {
+		return Request{}, errcode.New(errcode.APIClientLimitExceeded, "request body exceeds maximum size")
+	}
+	return req, nil
+}
+
+func (s *Service) syncSideBodyFiles(ctx context.Context, workspaceID, rootName, reqPath, oldSideName, newSideName, newSideText string) error {
+	if newSideName != "" {
+		if err := s.writeSideBodyFile(ctx, workspaceID, rootName, reqPath, newSideName, newSideText); err != nil {
+			return err
 		}
-		if _, werr := s.files.WriteAPIFile(ctx, workspaceID, rootName, sidePath, base, ht.Body.Text); werr != nil {
-			return RequestRecord{}, mapFileErr("write side body file", werr)
-		}
-		bodyCopy := *ht.Body
-		bodyCopy.BodyFile = sideName
-		bodyCopy.Text = ""
-		ht.Body = &bodyCopy
-		req.Target = ht
 	}
-	data, err := MarshalRequest(&req)
-	if err != nil {
-		return RequestRecord{}, err
+	if oldSideName != "" && oldSideName != newSideName {
+		return s.deleteSideBodyIfPresent(ctx, workspaceID, rootName, reqPath, oldSideName)
 	}
-	stamp, err := s.files.WriteAPIFile(ctx, workspaceID, rootName, in.Path, in.BaseVersion, string(data))
-	if err != nil {
-		return RequestRecord{}, mapFileErr("save request", err)
-	}
-	return RequestRecord{Path: in.Path, Stamp: stamp, Request: req}, nil
+	return nil
 }
 
 func sideBodyFileName(reqPath, kind string) string {
@@ -296,50 +326,70 @@ func sideBodyFileName(reqPath, kind string) string {
 // DeleteRequest removes a request file conditionally with baseVersion. If the
 // request references a side body file, it removes that file as well.
 func (s *Service) DeleteRequest(ctx context.Context, workspaceID, rootName, relPath, baseVersion string) error {
-	var sidePath string
+	if err := validateRequestPath(relPath); err != nil {
+		return err
+	}
+	var sideName string
 	if read, err := s.files.ReadAPIFile(ctx, workspaceID, rootName, relPath); err == nil {
 		if req, perr := ParseRequest([]byte(read.Content)); perr == nil {
-			if ht, ok := httpTargetOf(&req); ok && ht.Body != nil && ht.Body.BodyFile != "" {
-				sidePath = path.Join(path.Dir(relPath), ht.Body.BodyFile)
+			if ht, ok := httpTargetOf(&req); ok && ht.Body != nil {
+				sideName = ht.Body.BodyFile
 			}
 		}
 	}
 	if err := s.files.DeleteAPIFile(ctx, workspaceID, rootName, relPath, baseVersion); err != nil {
 		return mapFileErr("delete request", err)
 	}
-	if sidePath != "" {
-		if err := s.files.DeleteAPIFile(ctx, workspaceID, rootName, sidePath, ""); err != nil && errcode.CodeOf(err) != errcode.WorkspaceFileNotFound && errcode.CodeOf(err) != errcode.APIClientNotFound {
-			return mapFileErr("delete side body file", err)
-		}
-	}
-	return nil
+	return s.deleteSideBodyIfPresent(ctx, workspaceID, rootName, relPath, sideName)
 }
 
 // MoveRequest moves a request file (and its side body file, if any) inside
 // .fugue/api/, preserving the request's stable UUID id.
 func (s *Service) MoveRequest(ctx context.Context, workspaceID, rootName, fromPath, toPath, baseVersion string) (RequestRecord, error) {
-	stamp, err := s.files.MoveAPIFile(ctx, workspaceID, rootName, fromPath, toPath, baseVersion)
-	if err != nil {
-		return RequestRecord{}, mapFileErr("move request", err)
+	if err := validateRequestPath(fromPath); err != nil {
+		return RequestRecord{}, err
 	}
-	read, err := s.files.ReadAPIFile(ctx, workspaceID, rootName, toPath)
+	if err := validateRequestPath(toPath); err != nil {
+		return RequestRecord{}, err
+	}
+	read, err := s.files.ReadAPIFile(ctx, workspaceID, rootName, fromPath)
 	if err != nil {
-		return RequestRecord{}, mapFileErr("read moved request", err)
+		return RequestRecord{}, mapFileErr("read request", err)
+	}
+	if baseVersion != "" && read.Stamp.Version != baseVersion {
+		return RequestRecord{}, errcode.New(errcode.APIClientConflict, "move request: file changed on disk")
 	}
 	req, err := ParseRequest([]byte(read.Content))
 	if err != nil {
 		return RequestRecord{}, err
 	}
-	if ht, ok := httpTargetOf(&req); ok && ht.Body != nil && ht.Body.BodyFile != "" {
-		oldSide := path.Join(path.Dir(fromPath), ht.Body.BodyFile)
-		newSide := path.Join(path.Dir(toPath), ht.Body.BodyFile)
-		if oldSide != newSide {
-			if _, merr := s.files.MoveAPIFile(ctx, workspaceID, rootName, oldSide, newSide, ""); merr != nil {
-				return RequestRecord{}, mapFileErr("move side body file", merr)
-			}
-		}
+	stamp, err := s.files.MoveAPIFile(ctx, workspaceID, rootName, fromPath, toPath, baseVersion)
+	if err != nil {
+		return RequestRecord{}, mapFileErr("move request", err)
+	}
+	if err := s.moveSideBodyFile(ctx, workspaceID, rootName, fromPath, toPath, &req, stamp.Version); err != nil {
+		return RequestRecord{}, err
 	}
 	return RequestRecord{Path: toPath, Stamp: stamp, Request: req}, nil
+}
+
+func (s *Service) moveSideBodyFile(ctx context.Context, workspaceID, rootName, fromPath, toPath string, req *Request, movedVersion string) error {
+	ht, ok := httpTargetOf(req)
+	if !ok || ht.Body == nil || ht.Body.BodyFile == "" {
+		return nil
+	}
+	oldSide := path.Join(path.Dir(fromPath), ht.Body.BodyFile)
+	newSide := path.Join(path.Dir(toPath), ht.Body.BodyFile)
+	if oldSide == newSide {
+		return nil
+	}
+	if _, merr := s.files.MoveAPIFile(ctx, workspaceID, rootName, oldSide, newSide, ""); merr != nil {
+		if _, rbErr := s.files.MoveAPIFile(ctx, workspaceID, rootName, toPath, fromPath, movedVersion); rbErr != nil {
+			return errors.Join(mapFileErr("move side body file", merr), mapFileErr("rollback request move", rbErr))
+		}
+		return mapFileErr("move side body file", merr)
+	}
+	return nil
 }
 
 // PreviewRequest resolves a request into the display view using the requested
@@ -350,65 +400,49 @@ func (s *Service) PreviewRequest(ctx context.Context, workspaceID, rootName, rel
 	if err != nil {
 		return DisplayView{}, err
 	}
-	folders := s.loadFolderChain(ctx, workspaceID, rootName, path.Dir(relPath))
+	folders, err := s.loadFolderChain(ctx, workspaceID, rootName, path.Dir(relPath))
+	if err != nil {
+		return DisplayView{}, err
+	}
+	fromActive := false
 	if envName == "" && s.activeEnv != nil {
 		active, aerr := s.activeEnv.GetActiveEnvironment(ctx, workspaceID)
 		if aerr != nil {
 			return DisplayView{}, errcode.Wrap(errcode.CodeOf(aerr), "get active environment", aerr)
 		}
 		envName = active
+		fromActive = active != ""
 	}
 	var env *Environment
 	if envName != "" {
-		slug, serr := cleanEnvFileName(envName)
-		if serr != nil {
-			return DisplayView{}, serr
-		}
-		read, rerr := s.files.ReadAPIFile(ctx, workspaceID, rootName, EnvironmentsDir+"/"+slug+".yaml")
-		if rerr != nil {
-			return DisplayView{}, mapFileErr("read environment", rerr)
-		}
-		parsed, perr := ParseEnvironment([]byte(read.Content))
+		parsed, found, perr := s.loadPreviewEnvironment(ctx, workspaceID, rootName, envName, fromActive)
 		if perr != nil {
 			return DisplayView{}, perr
 		}
-		env = &parsed
+		if found {
+			env = &parsed
+		}
 	}
 	return s.resolver.ResolveDisplay(&rec.Request, folders, env)
 }
 
-// loadFolderChain loads collection.yaml files from .fugue/api down to dir.
-func (s *Service) loadFolderChain(ctx context.Context, workspaceID, rootName, dir string) []Folder {
-	dir = path.Clean(dir)
-	if dir != APIRootDir && !strings.HasPrefix(dir, APIRootDir+"/") {
-		return nil
+func (s *Service) loadPreviewEnvironment(ctx context.Context, workspaceID, rootName, envName string, fromActive bool) (Environment, bool, error) {
+	slug, serr := cleanEnvFileName(envName)
+	if serr != nil {
+		return Environment{}, false, serr
 	}
-	var dirs []string
-	cur := dir
-	for {
-		dirs = append(dirs, cur)
-		if cur == APIRootDir {
-			break
+	read, rerr := s.files.ReadAPIFile(ctx, workspaceID, rootName, EnvironmentsDir+"/"+slug+".yaml")
+	if rerr != nil {
+		if fromActive && isNotFoundErr(rerr) {
+			return Environment{}, false, nil
 		}
-		parent := path.Dir(cur)
-		if parent == cur || (!strings.HasPrefix(parent, APIRootDir+"/") && parent != APIRootDir) {
-			break
-		}
-		cur = parent
+		return Environment{}, false, mapFileErr("read environment", rerr)
 	}
-	var chain []Folder
-	for i := len(dirs) - 1; i >= 0; i-- {
-		read, err := s.files.ReadAPIFile(ctx, workspaceID, rootName, path.Join(dirs[i], CollectionFileName))
-		if err != nil {
-			continue
-		}
-		f, err := ParseFolder([]byte(read.Content))
-		if err != nil {
-			continue
-		}
-		chain = append(chain, f)
+	parsed, perr := ParseEnvironment([]byte(read.Content))
+	if perr != nil {
+		return Environment{}, false, perr
 	}
-	return chain
+	return parsed, true, nil
 }
 
 func issueFromErr(rel string, err error) FileIssue {

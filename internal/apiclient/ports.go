@@ -56,4 +56,5 @@ type SecretPort interface {
 type ActiveEnvPort interface {
 	GetActiveEnvironment(ctx context.Context, workspaceID string) (string, error)
 	SetActiveEnvironment(ctx context.Context, workspaceID, envName string) error
+	ClearActiveEnvironmentIf(ctx context.Context, workspaceID, expected string) error
 }

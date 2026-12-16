@@ -108,6 +108,7 @@ func newAPIClientService(ws *WorkspaceService, sec *SecretService, state *StateS
 		ActiveEnv: activePort,
 		Clock:     deps.Clock,
 		IDs:       deps.IDs,
+		Random:    deps.Random,
 	})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "create api client service", err)
@@ -379,4 +380,8 @@ func (p apiClientActiveEnvPort) SetActiveEnvironment(ctx context.Context, worksp
 		clk = clock.Real{}
 	}
 	return apiErr("set active API environment", p.store.SetAPIActiveEnvironment(ctx, workspaceID, envName, clk.Now().UTC()))
+}
+
+func (p apiClientActiveEnvPort) ClearActiveEnvironmentIf(ctx context.Context, workspaceID, expected string) error {
+	return apiErr("clear active API environment", p.store.ClearAPIActiveEnvironmentIf(ctx, workspaceID, expected))
 }

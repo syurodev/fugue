@@ -56,3 +56,18 @@ func (s *Store) SetAPIActiveEnvironment(ctx context.Context, workspaceID, envNam
 	}
 	return nil
 }
+
+// ClearAPIActiveEnvironmentIf clears the active API client environment name for
+// workspaceID only when the stored value still equals expected.
+func (s *Store) ClearAPIActiveEnvironmentIf(ctx context.Context, workspaceID, expected string) error {
+	if workspaceID == "" {
+		return errcode.New(errcode.InvalidArgument, "workspace_id is required")
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM apiclient_active_environments WHERE workspace_id = ? AND environment_name = ?`,
+		workspaceID, expected,
+	); err != nil {
+		return errcode.Wrap(errcode.Internal, "clear the active API environment", err)
+	}
+	return nil
+}

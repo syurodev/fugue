@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -222,5 +223,86 @@ func assertAPIDirEntryCap(t *testing.T) {
 		return iss.Path == ".fugue/api/huge" && iss.Reason == "directory exceeds maximum entry count"
 	}) {
 		t.Fatalf("expected huge dir issue, got %+v", tree.Issues)
+	}
+}
+
+func TestAPIReadRejectsTruncatedFile(t *testing.T) {
+	t.Parallel()
+	e := newEditFixture(t)
+	ctx := t.Context()
+	prefix := "schema: 1\nname: big\nprotocol: http\n# "
+	exactPath := ".fugue/api/exact.request.yaml"
+	exact := prefix + strings.Repeat("a", FileReadMaxBytes-len(prefix))
+	if _, err := e.svc.WriteAPIFile(ctx, e.wsID, testMainRoot, exactPath, "", exact); err != nil {
+		t.Fatalf("WriteAPIFile exact: %v", err)
+	}
+	got, err := e.svc.ReadAPIFile(ctx, e.wsID, testMainRoot, exactPath)
+	if err != nil {
+		t.Fatalf("ReadAPIFile exact limit should succeed: %v", err)
+	}
+	if got.Truncated || len(got.Content) != FileReadMaxBytes {
+		t.Fatalf("unexpected exact read: truncated=%v len=%d", got.Truncated, len(got.Content))
+	}
+
+	overPath := ".fugue/api/over.request.yaml"
+	over := exact + "b"
+	overAbs := filepath.Join(e.root, filepath.FromSlash(overPath))
+	if werr := os.WriteFile(overAbs, []byte(over), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	res, err := e.svc.ReadAPIFile(ctx, e.wsID, testMainRoot, overPath)
+	if CodeOf(err) != ErrFileTooLarge {
+		t.Fatalf("ReadAPIFile oversized: got %v (%v), want %v", CodeOf(err), err, ErrFileTooLarge)
+	}
+	if res != nil {
+		t.Fatalf("ReadAPIFile must not return truncated content on error")
+	}
+}
+
+func TestAPIFileRawBytesRoundTrip(t *testing.T) {
+	t.Parallel()
+	e := newEditFixture(t)
+	cases := []struct {
+		name    string
+		initial string
+		updated string
+	}{
+		{"final-lf", strings.Repeat("x", 262144) + "\n", "second\n"},
+		{LineEndingCRLF, "line1\r\nline2\r\n", "a\r\nb\r\n"},
+		{"no-newline", "raw-no-eol", "still-no-eol"},
+	}
+	for _, tc := range cases {
+		assertRawRoundTrip(t, e, tc.name, tc.initial, tc.updated)
+	}
+}
+
+func assertRawRoundTrip(t *testing.T, e *editFixture, name, initial, updated string) {
+	t.Helper()
+	ctx := t.Context()
+	rel := ".fugue/api/raw-" + name + ".body.txt"
+	st1, err := e.svc.WriteAPIFile(ctx, e.wsID, testMainRoot, rel, "", initial)
+	if err != nil {
+		t.Fatalf("%s create: %v", name, err)
+	}
+	got1, err := e.svc.ReadAPIFile(ctx, e.wsID, testMainRoot, rel)
+	if err != nil {
+		t.Fatalf("%s read1: %v", name, err)
+	}
+	if got1.Content != initial {
+		t.Fatalf("%s create round-trip changed bytes: got len=%d want len=%d", name, len(got1.Content), len(initial))
+	}
+	st2, err := e.svc.WriteAPIFile(ctx, e.wsID, testMainRoot, rel, st1.Version, updated)
+	if err != nil {
+		t.Fatalf("%s overwrite: %v", name, err)
+	}
+	got2, err := e.svc.ReadAPIFile(ctx, e.wsID, testMainRoot, rel)
+	if err != nil {
+		t.Fatalf("%s read2: %v", name, err)
+	}
+	if got2.Content != updated || got2.Stamp.Version != st2.Version {
+		t.Fatalf("%s overwrite round-trip mismatch: got len=%d want len=%d", name, len(got2.Content), len(updated))
+	}
+	if _, err = e.svc.WriteAPIFile(ctx, e.wsID, testMainRoot, rel, st1.Version, "stale"); CodeOf(err) != ErrFileChanged {
+		t.Fatalf("%s stale overwrite: got %v (%v), want %v", name, CodeOf(err), err, ErrFileChanged)
 	}
 }

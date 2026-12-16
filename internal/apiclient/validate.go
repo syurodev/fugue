@@ -101,6 +101,9 @@ func ValidateFolder(f *Folder) error {
 	if f.Schema != 0 && f.Schema > CurrentSchemaVersion {
 		return errcode.New(errcode.APIClientUnsupportedSchema, fmt.Sprintf("schema version %d is newer than supported version %d; update Fugue to open this file", f.Schema, CurrentSchemaVersion))
 	}
+	if f.Schema < 0 {
+		return errcode.New(errcode.APIClientInvalid, "schema version must be >= 1")
+	}
 	if err := validateNoControl("folder name", f.Name); err != nil {
 		return err
 	}
@@ -122,6 +125,9 @@ func ValidateEnvironment(env *Environment) error {
 	}
 	if env.Schema != 0 && env.Schema > CurrentSchemaVersion {
 		return errcode.New(errcode.APIClientUnsupportedSchema, fmt.Sprintf("schema version %d is newer than supported version %d; update Fugue to open this file", env.Schema, CurrentSchemaVersion))
+	}
+	if env.Schema < 0 {
+		return errcode.New(errcode.APIClientInvalid, "schema version must be >= 1")
 	}
 	if strings.TrimSpace(env.Name) == "" {
 		return errcode.New(errcode.APIClientInvalid, "environment name is required")
@@ -267,7 +273,15 @@ func validateHeaders(headers []KeyValue) error {
 }
 
 func validateAuth(auth *Auth, allowInherit bool) error {
-	if auth == nil || auth.Type == "" || auth.Type == AuthNone {
+	if auth == nil {
+		return nil
+	}
+	// Validate every credential field regardless of auth.Type because YAML
+	// marshaling persists Password, Token and APIKeyValue even when unused.
+	if err := validateAllAuthCredentials(auth); err != nil {
+		return err
+	}
+	if auth.Type == "" || auth.Type == AuthNone {
 		return nil
 	}
 	if auth.Type == AuthInherit {
@@ -276,20 +290,22 @@ func validateAuth(auth *Auth, allowInherit bool) error {
 		}
 		return nil
 	}
-	return validateAuthSecretField(auth)
-}
-
-func validateAuthSecretField(auth *Auth) error {
 	switch auth.Type {
-	case AuthBasic:
-		return validateOptionalCredential("auth.password", auth.Password)
-	case AuthBearer:
-		return validateOptionalCredential("auth.token", auth.Token)
-	case AuthAPIKey:
-		return validateOptionalCredential("auth.api_key_value", auth.APIKeyValue)
+	case AuthBasic, AuthBearer, AuthAPIKey:
+		return nil
 	default:
 		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("unsupported auth type %q", auth.Type))
 	}
+}
+
+func validateAllAuthCredentials(auth *Auth) error {
+	if err := validateOptionalCredential("auth.password", auth.Password); err != nil {
+		return err
+	}
+	if err := validateOptionalCredential("auth.token", auth.Token); err != nil {
+		return err
+	}
+	return validateOptionalCredential("auth.api_key_value", auth.APIKeyValue)
 }
 
 func validateOptionalCredential(field, val string) error {
