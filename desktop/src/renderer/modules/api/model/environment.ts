@@ -1,12 +1,12 @@
 // The environment editor's draft and its checks (FUG-351, api-client.mdx §4.3, §6 and AC-21). The label has no default: the user
-// chooses one and Save stays off until they do. A secret variable holds the name of a secret and never a value; the draft has no
+// chooses one, and Save names what is missing (the label first) instead of writing. A secret variable holds the name of a secret and never a value; the draft has no
 // place to keep one, and switching a variable to secret drops the value it had.
 
 import type { ApiEnvironmentVM, ApiEnvVariableVM, SaveEnvironmentInput } from "../../../data";
 
 export const ENV_PRESETS = ["dev", "uat", "stg", "prod"] as const;
-/** internal/apiclient MaxLabelRunes. */
-export const ENV_LABEL_MAX = 32;
+/** internal/apiclient MaxLabelRunes. The kit exports no label limit and a module cannot import the database module's copy. */
+const ENV_LABEL_MAX = 32;
 export const MAX_ORIGINS = 64;
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const LABEL_CHARS = /^[a-z0-9._-]+$/;
@@ -177,14 +177,14 @@ export interface ColorChoice {
 const hexOf = (r: number, g: number, b: number): string => `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 
 export const ENV_COLORS: readonly ColorChoice[] = [
-  { hex: hexOf(239, 68, 68), name: "Red", swatch: "bg-red-500" },
-  { hex: hexOf(249, 115, 22), name: "Orange", swatch: "bg-orange-500" },
-  { hex: hexOf(234, 179, 8), name: "Yellow", swatch: "bg-yellow-500" },
-  { hex: hexOf(34, 197, 94), name: "Green", swatch: "bg-green-500" },
-  { hex: hexOf(20, 184, 166), name: "Teal", swatch: "bg-teal-500" },
-  { hex: hexOf(59, 130, 246), name: "Blue", swatch: "bg-blue-500" },
-  { hex: hexOf(139, 92, 246), name: "Violet", swatch: "bg-violet-500" },
-  { hex: hexOf(236, 72, 153), name: "Pink", swatch: "bg-pink-500" },
+  { hex: hexOf(239, 68, 68), name: "Red", swatch: "bg-palette-red" },
+  { hex: hexOf(249, 115, 22), name: "Orange", swatch: "bg-palette-orange" },
+  { hex: hexOf(234, 179, 8), name: "Yellow", swatch: "bg-palette-yellow" },
+  { hex: hexOf(34, 197, 94), name: "Green", swatch: "bg-palette-green" },
+  { hex: hexOf(20, 184, 166), name: "Teal", swatch: "bg-palette-teal" },
+  { hex: hexOf(59, 130, 246), name: "Blue", swatch: "bg-palette-blue" },
+  { hex: hexOf(139, 92, 246), name: "Violet", swatch: "bg-palette-violet" },
+  { hex: hexOf(236, 72, 153), name: "Pink", swatch: "bg-palette-pink" },
 ];
 
 /** The swatch class a stored color names, or undefined for none or a color that is not one of the choices. */

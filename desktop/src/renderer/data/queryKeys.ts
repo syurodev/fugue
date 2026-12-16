@@ -27,6 +27,8 @@ export const queryKeys = {
   apiAll: ["api"] as const,
   apiCollections: (workspaceId: string, rootName: string) => ["api", "collections", workspaceId, rootName] as const,
   apiEnvironments: (workspaceId: string, rootName: string) => ["api", "environments", workspaceId, rootName] as const,
+  apiRequestUrl: (workspaceId: string, rootName: string, path: string, version: string) =>
+    ["api", "request-url", workspaceId, rootName, path, version] as const,
   apiActiveEnvironment: (workspaceId: string) => ["api", "active-environment", workspaceId] as const,
   /** Every database read (FUG-291): connections, databases and every catalog node. A database write marks it stale. */
   databaseAll: ["database"] as const,

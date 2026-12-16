@@ -160,7 +160,7 @@ function Editor({ scope, environment, taken, onSaved, onDeleted, onUnsavedChange
         <ComboboxField
           label="Label"
           placeholder="Choose a label"
-          helper="Required. dev, uat and stg are not prod-like; any other label is treated like prod."
+          helper="Required. Only prod is shown red here; any label other than dev, uat or stg counts as prod-like for write warnings."
           options={labelOptions}
           value={draft.label}
           error={shown ? errors.label : undefined}
@@ -178,7 +178,12 @@ function Editor({ scope, environment, taken, onSaved, onDeleted, onUnsavedChange
             size="sm"
           >
             {ENV_COLORS.map((c) => (
-              <ToggleGroupItem key={c.hex} value={c.hex} aria-label={c.name}>
+              <ToggleGroupItem
+                key={c.hex}
+                value={c.hex}
+                aria-label={c.name}
+                className="aria-pressed:ring-2 aria-pressed:ring-fg aria-pressed:ring-offset-1 aria-pressed:ring-offset-canvas-bg"
+              >
                 <span aria-hidden className={cn("size-3 rounded-full", c.swatch)} />
               </ToggleGroupItem>
             ))}

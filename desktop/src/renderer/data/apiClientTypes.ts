@@ -25,11 +25,23 @@ export interface ApiFolderVM {
   readonly name: string;
 }
 
+/** A file the host could not read: its path and nothing else the view shows. */
+export interface ApiFileIssueVM {
+  readonly path: string;
+}
+
+/** Two or more request files that carry the same id. */
+export interface ApiDuplicateIdVM {
+  readonly id: string;
+  readonly paths: readonly string[];
+}
+
 export interface ApiCollectionVM {
   readonly folders: readonly ApiFolderVM[];
   readonly requests: readonly ApiRequestSummaryVM[];
-  /** Files the host could not read: counted, never shown as requests. */
-  readonly brokenFiles: number;
+  /** Files the host could not read: listed in a notice, never shown as requests. */
+  readonly brokenFiles: readonly ApiFileIssueVM[];
+  readonly duplicateIds: readonly ApiDuplicateIdVM[];
 }
 
 export interface ApiEnvVariableVM {
@@ -55,7 +67,7 @@ export interface ApiEnvironmentVM {
 
 export interface ApiEnvironmentListVM {
   readonly environments: readonly ApiEnvironmentVM[];
-  readonly brokenFiles: number;
+  readonly brokenFiles: readonly ApiFileIssueVM[];
 }
 
 /** What Save of an environment sends; `version` is "" for a new one. */

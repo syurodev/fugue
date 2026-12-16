@@ -4,7 +4,7 @@
 
 import { Globe, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button, Dialog, SlotContainer } from "../../../kit";
+import { Banner, Button, Dialog, SlotContainer } from "../../../kit";
 import { apiFailureText, useApiCollections } from "../../data";
 import { type SlotProps, useSlotChrome } from "../../slot";
 import { EnvironmentEditor } from "./EnvironmentEditor";
@@ -93,13 +93,7 @@ function ApiView({ workspaceId }: { readonly workspaceId: string }) {
                 ),
               }
         }
-        banner={
-          tree.notice ? (
-            <p role="alert" className="m-0 text-small text-status-danger">
-              {tree.notice}
-            </p>
-          ) : undefined
-        }
+        banner={tree.notice ? <Banner kind="danger" message={tree.notice} dismissible onDismiss={tree.clearNotice} /> : undefined}
       >
         {editing ? (
           <EnvironmentEditor scope={scope} onUnsavedChange={setUnsaved} />

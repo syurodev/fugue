@@ -6,7 +6,8 @@ const req = (path: string, name: string, method = "GET"): ApiRequestSummaryVM =>
 const collection = (requests: ApiRequestSummaryVM[], folders: string[] = []): ApiCollectionVM => ({
   requests,
   folders: folders.map((f) => ({ path: `${f}/collection.yaml`, name: f.split("/").at(-1) ?? f })),
-  brokenFiles: 0,
+  brokenFiles: [],
+  duplicateIds: [],
 });
 
 const sample = collection([
@@ -28,7 +29,6 @@ describe("buildRows", () => {
   it("opens a folder when its path is in the open set, folders first inside it, each sorted by name", () => {
     const rows = buildRows({ collection: sample, expanded: new Set([".fugue/api/users"]), query: "", draftFolders: new Set() });
     expect(labels(rows)).toEqual(["v users", " > admin", " Create user", " Get user", "Ping"]);
-    expect(rows.find((r) => r.kind === "folder" && r.name === "users")).toMatchObject({ requestCount: 3 });
   });
 
   it("shows a search's matches under their folders, all open, and hides folders with no match", () => {
@@ -43,6 +43,18 @@ describe("buildRows", () => {
     expect(matchesQuery(post, "post")).toBe(true);
     expect(matchesQuery(post, "patch")).toBe(false);
     expect(matchesQuery(post, "  ")).toBe(true);
+  });
+
+  it("matches the URL text read from the file, as written, and shows a request once its URL is known", () => {
+    const get = req(".fugue/api/users/get-user.request.yaml", "Get user");
+    expect(matchesQuery(get, "/v1/users/{{user_id}}")).toBe(false);
+    expect(matchesQuery(get, "/v1/users/{{user_id}}", "{{base_url}}/v1/users/{{user_id}}")).toBe(true);
+    expect(matchesQuery(get, "EXAMPLE.internal", "https://api.example.internal/v1")).toBe(true);
+    const query = "api.example";
+    const before = buildRows({ collection: sample, expanded: new Set(), query, draftFolders: new Set() });
+    expect(labels(before)).toEqual([]);
+    const urls = new Map([[".fugue/api/users/get-user.request.yaml", "https://api.example.internal/v1/users"]]);
+    expect(labels(buildRows({ collection: sample, expanded: new Set(), query, draftFolders: new Set(), urls }))).toEqual(["v users", " Get user"]);
   });
 
   it("keeps a folder the user made and has not filled yet, except in a search", () => {

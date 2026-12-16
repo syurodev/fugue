@@ -15,7 +15,6 @@ export interface FolderRow {
   readonly name: string;
   readonly depth: number;
   readonly expanded: boolean;
-  readonly requestCount: number;
 }
 
 export interface RequestRow {
@@ -61,12 +60,20 @@ function parentFolderOfFile(path: string): string {
 
 const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 
-/** What a request matches on: name, file path and method. The listing carries no URL, so the URL is not searched (see the PR). */
-export function matchesQuery(request: ApiRequestSummaryVM, query: string): boolean {
+/**
+ * What a request matches on: name, file path, method and the URL text stored in its file. The listing carries no URL, so `url` is what
+ * a search read with GetRequest (undefined until it is read); it is matched as written, `{{name}}` included, never resolved.
+ */
+export function matchesQuery(request: ApiRequestSummaryVM, query: string, url?: string): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === "") return true;
   const relative = request.path.slice(ROOT_FOLDER.length + 1).toLowerCase();
-  return request.name.toLowerCase().includes(needle) || relative.includes(needle) || request.method.toLowerCase().includes(needle);
+  return (
+    request.name.toLowerCase().includes(needle) ||
+    relative.includes(needle) ||
+    request.method.toLowerCase().includes(needle) ||
+    (url?.toLowerCase().includes(needle) ?? false)
+  );
 }
 
 export interface BuildInput {
@@ -74,12 +81,14 @@ export interface BuildInput {
   readonly expanded: ReadonlySet<string>;
   readonly query: string;
   readonly draftFolders: ReadonlySet<string>;
+  /** The URL text read so far for each request path, for the search. */
+  readonly urls?: ReadonlyMap<string, string>;
 }
 
 /** The visible rows, folders before requests, each sorted by name. A search lists the matches under their folders, all open. */
-export function buildRows({ collection, expanded, query, draftFolders }: BuildInput): readonly ApiTreeRow[] {
+export function buildRows({ collection, expanded, query, draftFolders, urls }: BuildInput): readonly ApiTreeRow[] {
   const searching = query.trim() !== "";
-  const requests = collection.requests.filter((r) => !r.path.startsWith(`${ENVIRONMENTS_FOLDER}/`) && matchesQuery(r, query));
+  const requests = collection.requests.filter((r) => !r.path.startsWith(`${ENVIRONMENTS_FOLDER}/`) && matchesQuery(r, query, urls?.get(r.path)));
   const folders = folderPaths(collection, draftFolders);
   const requestsIn = new Map<string, ApiRequestSummaryVM[]>();
   for (const r of requests) requestsIn.set(parentFolder(r.path), [...(requestsIn.get(parentFolder(r.path)) ?? []), r]);
@@ -103,7 +112,6 @@ export function buildRows({ collection, expanded, query, draftFolders }: BuildIn
         name: child.name,
         depth: depthOf(child.path) - 1,
         expanded: open,
-        requestCount: countUnder(child.path),
       });
       if (open) walk(child.path);
     }

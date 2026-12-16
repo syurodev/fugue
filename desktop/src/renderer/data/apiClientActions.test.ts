@@ -1,8 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient, createRouterTransport } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
-import { ApiClientService, type SaveEnvironmentRequest, SaveEnvironmentResponseSchema } from "../../gen/fugue/apiclient/v1/apiclient_pb";
-import { createApiClientActions } from "./apiClientActions";
+import { ApiClientService, ApiEnvVariableSchema, type SaveEnvironmentRequest, SaveEnvironmentResponseSchema } from "../../gen/fugue/apiclient/v1/apiclient_pb";
+import { createApiClientActions, variableFromProto } from "./apiClientActions";
 import { ApiFailure, apiFailureText, classifyApiError } from "./apiClientTypes";
 
 function actionsWith(handlers: Parameters<typeof createRouterTransport>[0]) {
@@ -54,6 +54,18 @@ describe("apiClientActions", () => {
     await expect(
       actions.remove("ws", "main", { path: ".fugue/api/a.request.yaml", id: "r1", name: "a", protocol: "http", method: "GET", version: "v1" }),
     ).rejects.toMatchObject({ kind: "conflict" });
+  });
+});
+
+describe("variableFromProto", () => {
+  it("drops a value a secret variable arrives with, and keeps the secret's name and scope", () => {
+    const secret = variableFromProto(
+      create(ApiEnvVariableSchema, { name: "api_token", secret: true, value: "hunter2-SENTINEL", secretRef: "prod-api-token", secretScope: "workspace" }),
+    );
+    expect(secret).toEqual({ name: "api_token", secret: true, value: "", secretRef: "prod-api-token", secretScope: "workspace" });
+    expect(JSON.stringify(secret)).not.toContain("hunter2");
+    const plain = variableFromProto(create(ApiEnvVariableSchema, { name: "base_url", secret: false, value: "https://x", secretRef: "ignored" }));
+    expect(plain).toMatchObject({ value: "https://x", secretRef: "" });
   });
 });
 

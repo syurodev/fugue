@@ -125,7 +125,7 @@ describe("toSaveInput and isDirty", () => {
   });
 
   it("names the swatch of a stored color and none for another", () => {
-    expect(swatchOf("#ef4444")).toBe("bg-red-500");
+    expect(swatchOf("#ef4444")).toBe("bg-palette-red");
     expect(swatchOf("#123456")).toBeUndefined();
     expect(swatchOf("")).toBeUndefined();
   });

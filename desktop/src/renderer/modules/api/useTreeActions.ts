@@ -4,7 +4,7 @@
 
 import { useMemo, useState } from "react";
 import { type ApiCollectionVM, type ApiFailure, type ApiRequestSummaryVM, apiFailureText, useApiCall } from "../../data";
-import { copyName, DEFAULT_REQUEST_NAME, parentFolder, uniqueRequestPath } from "./model/tree";
+import { copyName, DEFAULT_REQUEST_NAME, parentFolder, requestNameError, uniqueRequestPath } from "./model/tree";
 import type { ApiScope } from "./useApiScope";
 import { apiViewStore } from "./viewStore";
 
@@ -19,13 +19,16 @@ export function movedPath(request: ApiRequestSummaryVM, folder: string, taken: R
 export interface TreeActions {
   readonly notice: string | null;
   readonly clearNotice: () => void;
+  /** Shows a failure that came from somewhere else in the sidebar (the environment bar) in the same notice. */
+  readonly report: (text: string) => void;
   readonly busy: boolean;
   /** Makes "New request" in the folder, opens it and starts its rename. */
   readonly createRequest: (folder: string) => void;
-  readonly rename: (request: ApiRequestSummaryVM, name: string) => void;
+  /** Resolves with the path the request has afterwards: the new one when it was renamed, its own when nothing changed or the write failed. */
+  readonly rename: (request: ApiRequestSummaryVM, name: string) => Promise<string>;
   readonly duplicate: (request: ApiRequestSummaryVM) => void;
-  /** The two calls a dialog waits for: they resolve with the sentence to show in the dialog, or null when it worked. */
-  readonly move: (request: ApiRequestSummaryVM, folder: string) => Promise<string | null>;
+  /** The two calls a dialog waits for: they resolve with the sentence to show in the dialog, or null when it worked. `path` is where the file is now. */
+  readonly move: (request: ApiRequestSummaryVM, folder: string) => Promise<{ readonly problem: string | null; readonly path: string }>;
   readonly remove: (request: ApiRequestSummaryVM) => Promise<string | null>;
 }
 
@@ -53,6 +56,7 @@ export function useTreeActions(scope: ApiScope, collection: ApiCollectionVM | un
   return {
     notice,
     clearNotice: () => setNotice(null),
+    report: setNotice,
     busy: create.isPending || renameCall.isPending || duplicateCall.isPending || moveCall.isPending || removeCall.isPending,
     createRequest: (folder) => {
       setNotice(null);
@@ -65,16 +69,25 @@ export function useTreeActions(scope: ApiScope, collection: ApiCollectionVM | un
         })
         .catch(fail);
     },
-    rename: (request, name) => {
+    rename: async (request, name) => {
       const trimmed = name.trim();
       view().stopRename();
-      if (trimmed === "" || trimmed === request.name) return;
+      if (trimmed === "" || trimmed === request.name) return request.path;
+      const invalid = requestNameError(trimmed);
+      if (invalid !== undefined) {
+        setNotice(invalid);
+        return request.path;
+      }
       setNotice(null);
       const toPath = uniqueRequestPath(parentFolder(request.path), trimmed, taken, request.path);
-      renameCall
-        .run({ request, name: trimmed, toPath })
-        .then((renamed) => view().followRequest(request.path, renamed.path))
-        .catch(fail);
+      try {
+        const renamed = await renameCall.run({ request, name: trimmed, toPath });
+        view().followRequest(request.path, renamed.path);
+        return renamed.path;
+      } catch (error) {
+        fail(error);
+        return request.path;
+      }
     },
     duplicate: (request) => {
       setNotice(null);
@@ -90,9 +103,9 @@ export function useTreeActions(scope: ApiScope, collection: ApiCollectionVM | un
         const moved = await moveCall.run({ request, toPath: movedPath(request, folder, taken) });
         view().open(folder);
         view().followRequest(request.path, moved.path);
-        return null;
+        return { problem: null, path: moved.path };
       } catch (error) {
-        return apiFailureText(error as ApiFailure);
+        return { problem: apiFailureText(error as ApiFailure), path: request.path };
       }
     },
     remove: async (request) => {

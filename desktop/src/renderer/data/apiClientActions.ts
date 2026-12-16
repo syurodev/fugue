@@ -42,7 +42,7 @@ function summaryFromRecord(record: ApiRequestRecord | undefined): ApiRequestSumm
   };
 }
 
-function variableFromProto(v: ApiEnvironment["variables"][number]): ApiEnvVariableVM {
+export function variableFromProto(v: ApiEnvironment["variables"][number]): ApiEnvVariableVM {
   return {
     name: v.name,
     secret: v.secret,
@@ -81,6 +81,8 @@ export interface ApiClientActions {
   duplicate(workspaceId: string, rootName: string, request: ApiRequestSummaryVM, name: string, toPath: string): Promise<ApiRequestSummaryVM>;
   move(workspaceId: string, rootName: string, request: ApiRequestSummaryVM, toPath: string): Promise<ApiRequestSummaryVM>;
   remove(workspaceId: string, rootName: string, request: ApiRequestSummaryVM): Promise<void>;
+  /** The URL text a request file stores, as written (`{{name}}` stays `{{name}}`, a secret variable is never resolved); "" for a request with no HTTP target. */
+  getRequestUrl(workspaceId: string, rootName: string, path: string): Promise<string>;
   listEnvironments(workspaceId: string, rootName: string): Promise<ApiEnvironmentListVM>;
   saveEnvironment(workspaceId: string, rootName: string, input: SaveEnvironmentInput): Promise<ApiEnvironmentVM>;
   deleteEnvironment(workspaceId: string, rootName: string, environment: ApiEnvironmentVM): Promise<void>;
@@ -109,7 +111,12 @@ export function createApiClientActions(client: Client<typeof ApiClientService>):
       plain(async () => {
         const res = await client.listCollections({ workspaceId, rootName });
         const folders: ApiFolderVM[] = res.folders.map((f) => ({ path: f.path, name: f.folder?.name || folderName(f.path) }));
-        return { folders, requests: res.requests.map(requestSummaryFromProto), brokenFiles: res.brokenFiles.length };
+        return {
+          folders,
+          requests: res.requests.map(requestSummaryFromProto),
+          brokenFiles: res.brokenFiles.map((f) => ({ path: f.path })),
+          duplicateIds: res.duplicateIds.map((d) => ({ id: d.id, paths: [...d.paths] })),
+        };
       }),
     createRequest: (workspaceId, rootName, path, name) =>
       plain(async () => {
@@ -160,6 +167,11 @@ export function createApiClientActions(client: Client<typeof ApiClientService>):
         const res = await client.moveRequest({ workspaceId, rootName, fromPath: request.path, toPath, baseVersion: request.version });
         return summaryFromRecord(res.record);
       }),
+    getRequestUrl: (workspaceId, rootName, path) =>
+      plain(async () => {
+        const { request } = await readRequest(workspaceId, rootName, path);
+        return request.target.case === "http" ? request.target.value.url : "";
+      }),
     remove: (workspaceId, rootName, request) =>
       plain(async () => {
         await client.deleteRequest({ workspaceId, rootName, path: request.path, baseVersion: request.version });
@@ -167,7 +179,7 @@ export function createApiClientActions(client: Client<typeof ApiClientService>):
     listEnvironments: (workspaceId, rootName) =>
       plain(async () => {
         const res = await client.listEnvironments({ workspaceId, rootName });
-        return { environments: res.environments.map(environmentFromProto), brokenFiles: res.brokenFiles.length };
+        return { environments: res.environments.map(environmentFromProto), brokenFiles: res.brokenFiles.map((f) => ({ path: f.path })) };
       }),
     saveEnvironment: (workspaceId, rootName, input) =>
       plain(async () => {

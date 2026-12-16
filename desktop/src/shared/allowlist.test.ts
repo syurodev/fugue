@@ -502,10 +502,11 @@ describe("API client (FUG-351)", () => {
     expect(checkRequest(`${base}/SaveRequest`, "unary", API_CLIENT_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
   });
 
-  it("does not open Send, the history or the import RPCs before the screens that call them exist", () => {
+  it("keeps PreviewRequest shut, as unary or as a stream, until the screen that calls it exists", () => {
     const base = "/fugue.apiclient.v1.ApiClientService";
-    expect(checkRequest(`${base}/Send`, "stream", 1)).not.toBeNull();
-    expect(checkRequest(`${base}/ParseCurl`, "unary", 1)).not.toBeNull();
+    expect(ApiClientService.method.previewRequest.name).toBe("PreviewRequest");
+    expect(checkRequest(`${base}/PreviewRequest`, "unary", 1)).toBe("not_allowlisted");
+    expect(checkRequest(`${base}/PreviewRequest`, "stream", 1)).toBe("not_allowlisted");
   });
 });
 

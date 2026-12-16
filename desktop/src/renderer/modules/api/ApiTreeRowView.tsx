@@ -3,15 +3,17 @@
 
 import { ChevronDown, ChevronRight, Copy, Folder, FolderInput, FolderPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
-import { Badge, ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, cn, Input, ServerText } from "../../../kit";
-import { type ApiTreeRow, methodChip, methodHue, type RequestRow } from "./model/tree";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, cn, Input, ServerText } from "../../../kit";
+import { MethodChip } from "./MethodChip";
+import type { ApiTreeRow, RequestRow } from "./model/tree";
 
 export interface ApiRowActions {
   readonly toggle: (row: ApiTreeRow) => void;
   readonly open: (row: RequestRow) => void;
   readonly startRename: (row: RequestRow) => void;
-  readonly commitRename: (row: RequestRow, name: string) => void;
-  readonly cancelRename: () => void;
+  /** `refocus` is false when the field lost focus to somewhere the user chose: the row must not take it back. */
+  readonly commitRename: (row: RequestRow, name: string, refocus: boolean) => void;
+  readonly cancelRename: (row: RequestRow) => void;
   readonly duplicate: (row: RequestRow) => void;
   readonly move: (row: RequestRow) => void;
   readonly remove: (row: RequestRow) => void;
@@ -33,11 +35,11 @@ function RenameField({ row, actions }: { readonly row: RequestRow; readonly acti
   const [text, setText] = useState(row.name);
   // Enter and the blur that follows it as the field unmounts must save once.
   const finished = useRef(false);
-  const finish = (save: boolean) => {
+  const finish = (save: boolean, refocus: boolean) => {
     if (finished.current) return;
     finished.current = true;
-    if (save) actions.commitRename(row, text);
-    else actions.cancelRename();
+    if (save) actions.commitRename(row, text, refocus);
+    else actions.cancelRename(row);
   };
   return (
     <Input
@@ -46,13 +48,13 @@ function RenameField({ row, actions }: { readonly row: RequestRow; readonly acti
       value={text}
       onValueChange={setText}
       onFocus={(event) => event.currentTarget.select()}
-      onBlur={() => finish(true)}
+      onBlur={() => finish(true, false)}
       onKeyDown={(event) => {
         // The Enter that ends a composition is the input method's; it must not save the half-typed name.
         if (event.nativeEvent.isComposing) return;
         event.stopPropagation();
-        if (event.key === "Enter") finish(true);
-        else if (event.key === "Escape") finish(false);
+        if (event.key === "Enter") finish(true, true);
+        else if (event.key === "Escape") finish(false, true);
       }}
       className="h-6 min-w-0 flex-1 px-1.5 text-small"
     />
@@ -156,15 +158,7 @@ export function ApiTreeRowView({ row, focused, actions }: { readonly row: ApiTre
         className={cn(ROW_CLASS, selected && "bg-selected-wash")}
       >
         <span className="size-[var(--icon-xs)] shrink-0" aria-hidden />
-        <Badge
-          variant="hue"
-          hue={methodHue(row.method)}
-          code
-          className="w-9 shrink-0 justify-center px-xs text-[10px]"
-          title={row.method === "" ? undefined : row.method}
-        >
-          {methodChip(row.method)}
-        </Badge>
+        <MethodChip method={row.method} className="w-9 shrink-0 justify-center px-xs text-[10px]" />
         {renaming ? (
           <RenameField row={row} actions={actions} />
         ) : (

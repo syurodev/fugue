@@ -56,7 +56,12 @@ async function open(page: Page, scene: "tree" | "empty" | "error" | "no-root", t
   await expect(page.getByRole("complementary", { name: "API client" })).toBeVisible();
 }
 
+/** What the preview host answers in the value of every secret variable; no screen may ever show or log it. */
+const SECRET_SENTINEL = "hunter2-SENTINEL";
+
 async function shot(page: Page, name: string) {
+  // A pointer left on a row paints its hover wash into the picture.
+  await page.mouse.move(1270, 890);
   await settle(page);
   const file = path.join(SHOTS_DIR, `${name}.png`);
   await page.screenshot({ path: file });
@@ -303,7 +308,16 @@ test("the editor shows a lock and the secret's name for a secret variable, and n
   await expect(secretRow.getByRole("textbox", { name: /Value of/ })).toHaveCount(0);
   // The non-secret variable beside it does have a value field.
   await expect(page.getByRole("textbox", { name: "Value of base_url" })).toHaveValue("https://api.example.internal");
-  expect(logs.filter((l) => l.includes("prod-api-token") === false && l.startsWith("pageerror"))).toEqual([]);
+  // The preview host puts a value in every secret variable it lists; it must reach neither the page nor the console.
+  await expect(page.locator("body")).not.toContainText(SECRET_SENTINEL);
+  expect(await page.evaluate(() => (globalThis as unknown as { document: { body: { innerHTML: string } } }).document.body.innerHTML)).not.toContain(
+    SECRET_SENTINEL,
+  );
+  expect(await page.locator("input").evaluateAll((inputs) => inputs.map((i) => (i as unknown as { value: string }).value).join("\n"))).not.toContain(
+    SECRET_SENTINEL,
+  );
+  expect(logs.filter((l) => l.includes(SECRET_SENTINEL))).toEqual([]);
+  expect(logs.filter((l) => l.startsWith("pageerror"))).toEqual([]);
 });
 
 test("the label is required with no default: Save names the problem and writes nothing; a valid draft saves without a secret value", async ({ page }) => {

@@ -2,12 +2,13 @@
 // tree of folders and requests. Opening a request puts its workbench in the API slot. This file owns the data and the dialogs; the
 // rows are in ApiTreeRowView and the writes in useTreeActions.
 
-import { Download, FolderPlus, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, FolderPlus, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, IconButton, SidebarShell, TextField, Tooltip, VirtualList } from "../../../kit";
-import { type ApiRequestSummaryVM, apiFailureText, useApiCollections } from "../../data";
+import { type ApiRequestSummaryVM, apiFailureText, useApiCollections, useApiEnvironments, useApiRequestUrls } from "../../data";
 import { DeleteRequestDialog, MoveRequestDialog, NewFolderDialog } from "./ApiDialogs";
 import { type ApiRowActions, ApiTreeRowView } from "./ApiTreeRowView";
+import { BrokenFilesNotice } from "./BrokenFilesNotice";
 import { EnvironmentBar } from "./EnvironmentBar";
 import { ImportMenu } from "./ImportMenu";
 import { type ApiTreeRow, buildRows, folderPaths, parentFolder, ROOT_FOLDER } from "./model/tree";
@@ -20,12 +21,24 @@ const ROW_HEIGHT = 28;
 const estimateRow = () => ROW_HEIGHT;
 const rowKey = (row: ApiTreeRow) => row.key;
 const NO_ROWS: readonly ApiTreeRow[] = [];
+const NO_REQUESTS: readonly ApiRequestSummaryVM[] = [];
+const requestKey = (path: string) => `request:${path}`;
 const ICON = "size-[var(--icon-sm)] text-icon-muted";
 
 type Dialog =
   | { readonly kind: "delete"; readonly request: ApiRequestSummaryVM }
   | { readonly kind: "move"; readonly request: ApiRequestSummaryVM }
   | { readonly kind: "folder"; readonly parent: string };
+
+/** The row to focus once `key` is gone: the next row with the same parent, else the one before it, else the folder above. */
+function neighbourOf(rows: readonly ApiTreeRow[], key: string): string | undefined {
+  const at = rows.findIndex((r) => r.key === key);
+  const row = rows[at];
+  if (!row) return undefined;
+  const parent = parentFolder(row.path);
+  const sibling = rows.slice(at + 1).find((r) => parentFolder(r.path) === parent) ?? rows.slice(0, at).findLast((r) => parentFolder(r.path) === parent);
+  return (sibling ?? rows.find((r) => r.kind === "folder" && r.path === parent))?.key;
+}
 
 export function ApiSidebar() {
   const scope = useApiScope();
@@ -37,8 +50,14 @@ export function ApiSidebar() {
   const list = useApiCollections(scope.workspaceId, scope.rootName);
   const collection = list.data;
   const tree = useTreeActions(scope, collection);
+  const environments = useApiEnvironments(scope.workspaceId, scope.rootName);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [envNotice, setEnvNotice] = useState<string | null>(null);
+  // A search reads the stored URL of every request that is not cached yet; the name matches show without waiting for them.
+  const searching = query.trim() !== "";
+  const { urls, pending: searchingUrls } = useApiRequestUrls(scope.workspaceId, scope.rootName, collection?.requests ?? NO_REQUESTS, searching);
+  // Where the keyboard focus goes once the row it names is drawn: the row a rename, a move or a delete leaves behind.
+  const [focusRow, setFocusRow] = useState<string | undefined>(undefined);
+  const focusAfterDialog = useRef<string | undefined>(undefined);
 
   // The list is for this workspace; the slot opened for another one changes it.
   useEffect(() => {
@@ -50,7 +69,10 @@ export function ApiSidebar() {
     if (collection) apiViewStore.getState().pruneDraftFolders(new Set(folderPaths(collection, new Set())));
   }, [collection]);
 
-  const rows = useMemo(() => (collection ? buildRows({ collection, expanded, query, draftFolders }) : NO_ROWS), [collection, expanded, query, draftFolders]);
+  const rows = useMemo(
+    () => (collection ? buildRows({ collection, expanded, query, draftFolders, urls }) : NO_ROWS),
+    [collection, expanded, query, draftFolders, urls],
+  );
   const allFolders = useMemo(() => (collection ? folderPaths(collection, draftFolders) : []), [collection, draftFolders]);
   const positions = useMemo(() => {
     const out = new Map<string, { pos: number; size: number }>();
@@ -72,6 +94,15 @@ export function ApiSidebar() {
     [openRequest],
   );
   const nav = useApiTreeNav(rows, handlers);
+  const { moveTo } = nav;
+
+  useEffect(() => {
+    if (focusRow === undefined) return;
+    const row = rows.find((r) => r.key === focusRow);
+    if (!row) return;
+    moveTo(row);
+    setFocusRow(undefined);
+  }, [focusRow, rows, moveTo]);
 
   /** New request goes into the folder the selected row is in, the root when nothing is selected. */
   const currentFolder = (): string => {
@@ -84,8 +115,15 @@ export function ApiSidebar() {
       toggle: (row) => nav.toggle(row),
       open: openRequest,
       startRename: (row) => apiViewStore.getState().startRename(row.path),
-      commitRename: (row, name) => tree.rename(row.request, name),
-      cancelRename: () => apiViewStore.getState().stopRename(),
+      commitRename: (row, name, refocus) => {
+        void tree.rename(row.request, name).then((path) => {
+          if (refocus) setFocusRow(requestKey(path));
+        });
+      },
+      cancelRename: (row) => {
+        apiViewStore.getState().stopRename();
+        setFocusRow(requestKey(row.path));
+      },
       duplicate: (row) => tree.duplicate(row.request),
       move: (row) => setDialog({ kind: "move", request: row.request }),
       remove: (row) => setDialog({ kind: "delete", request: row.request }),
@@ -99,10 +137,16 @@ export function ApiSidebar() {
     [nav.toggle, nav.onKeyDown, openRequest, tree, selection, renaming, positions],
   );
 
+  /** Closes the dialog and puts the focus on the row it left behind: the one a success named, else the row it was opened from. */
+  const closeDialog = (origin: string) => {
+    setDialog(null);
+    setFocusRow(focusAfterDialog.current ?? origin);
+    focusAfterDialog.current = undefined;
+  };
+
   const siblingsOf = (parent: string): ReadonlySet<string> =>
     new Set(allFolders.filter((f) => parentFolder(f) === parent).map((f) => f.slice(f.lastIndexOf("/") + 1).toLowerCase()));
   const disabled = scope.rootName === "";
-  const notice = tree.notice ?? envNotice;
 
   return (
     <SidebarShell
@@ -142,7 +186,7 @@ export function ApiSidebar() {
       }
       toolbar={
         <>
-          <EnvironmentBar scope={scope} onFailure={setEnvNotice} />
+          <EnvironmentBar scope={scope} onFailure={tree.report} onSuccess={tree.clearNotice} />
           <TextField
             variant="search"
             ariaLabel="Search requests"
@@ -150,11 +194,30 @@ export function ApiSidebar() {
             value={query}
             onValueChange={(v) => apiViewStore.getState().setQuery(v)}
           />
-          {notice ? (
-            <p role="alert" className="m-0 text-caption text-status-danger">
-              {notice}
+          {searchingUrls ? (
+            <p role="status" className="m-0 text-caption text-fg-muted">
+              Searching URLs…
             </p>
           ) : null}
+          {tree.notice ? (
+            <div className="flex items-start justify-between gap-xs">
+              <p role="alert" className="m-0 min-w-0 text-caption text-status-danger">
+                {tree.notice}
+              </p>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label="Dismiss"
+                onClick={tree.clearNotice}
+                icon={<X className="size-[var(--icon-xs)] text-icon-muted" strokeWidth={1.5} aria-hidden />}
+              />
+            </div>
+          ) : null}
+          <BrokenFilesNotice
+            requests={collection?.brokenFiles ?? []}
+            environments={environments.data?.brokenFiles ?? []}
+            duplicateIds={collection?.duplicateIds ?? []}
+          />
         </>
       }
     >
@@ -188,14 +251,27 @@ export function ApiSidebar() {
         )}
       </div>
       {dialog?.kind === "delete" ? (
-        <DeleteRequestDialog request={dialog.request} onDelete={() => tree.remove(dialog.request)} onClose={() => setDialog(null)} />
+        <DeleteRequestDialog
+          request={dialog.request}
+          onDelete={async () => {
+            const next = neighbourOf(rows, requestKey(dialog.request.path));
+            const problem = await tree.remove(dialog.request);
+            if (problem === null) focusAfterDialog.current = next;
+            return problem;
+          }}
+          onClose={() => closeDialog(requestKey(dialog.request.path))}
+        />
       ) : null}
       {dialog?.kind === "move" ? (
         <MoveRequestDialog
           request={dialog.request}
           folders={allFolders}
-          onMove={(folder) => tree.move(dialog.request, folder)}
-          onClose={() => setDialog(null)}
+          onMove={async (folder) => {
+            const { problem, path } = await tree.move(dialog.request, folder);
+            if (problem === null) focusAfterDialog.current = requestKey(path);
+            return problem;
+          }}
+          onClose={() => closeDialog(requestKey(dialog.request.path))}
         />
       ) : null}
       {dialog?.kind === "folder" ? (

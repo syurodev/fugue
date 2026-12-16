@@ -1,13 +1,17 @@
 // A stateful in-memory API client host (FUG-351): the collection files, the environments, the active environment, the secret names and
-// the workspace's roots, behind a real Connect router transport. The Playwright preview and the component tests use the same one, so the
-// screens are driven the way the real host answers them: a write carries the stamp it read, a stale one is a conflict, and a secret
-// variable has a name and never a value. It records what was written, as lengths and names, never a value.
+// the workspace's roots, behind a real Connect router transport. The Playwright preview (`preview/apiPreview.tsx`) and the component
+// tests (`modules/api/*.test.tsx`) use this same one, so the screens are driven the way the real host answers them: a write carries the
+// stamp it read, a stale one is a conflict, and a secret variable has a name.
+//
+// One answer is deliberately wrong: ListEnvironments returns FAKE_SECRET_SENTINEL as the value of every secret variable, which the
+// real host never does. A screen that ever showed or kept that value would show the sentinel, so the tests that look for it can fail.
+// The recording keeps what was written as names and booleans, never a value.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport, type Transport } from "@connectrpc/connect";
 import {
   ApiClientService,
-  type ApiEnvironmentSchema,
+  ApiEnvironmentSchema,
   type ApiRequest,
   DeleteEnvironmentResponseSchema,
   DeleteRequestResponseSchema,
@@ -29,6 +33,9 @@ import { GetWorkspaceResponseSchema, ListWorkspacesResponseSchema, WorkspaceServ
 
 const ROOT = ".fugue/api";
 
+/** What this fake puts in the value of a secret variable, to prove no view displays or stores it. */
+export const FAKE_SECRET_SENTINEL = "hunter2-SENTINEL";
+
 export interface FakeRequestSeed {
   readonly path: string;
   readonly name: string;
@@ -43,6 +50,12 @@ export interface ApiFakeSeed {
   readonly active?: string;
   /** False leaves the workspace without a root to write to. */
   readonly writableRoot?: boolean;
+  /** Request files the listing reports as unreadable. */
+  readonly brokenRequests?: readonly string[];
+  /** Environment files the listing reports as unreadable. */
+  readonly brokenEnvironments?: readonly string[];
+  /** Groups of request files that carry one id. */
+  readonly duplicateIds?: readonly { readonly id: string; readonly paths: readonly string[] }[];
 }
 
 export interface ApiFakeRecord {
@@ -61,11 +74,21 @@ export interface ApiFakeRecord {
     plainVariables: string[];
   }[];
   readonly environmentDeletes: string[];
+  /** The paths GetRequest was asked for, in order: the search's URL reads. */
+  readonly reads: string[];
+  /** The most GetRequest calls that were in flight at once. */
+  maxParallelReads: number;
+  /** How many times each read was answered: ListCollections, ListEnvironments. */
+  readonly lists: { collections: number; environments: number };
 }
 
 export interface ApiFakeControl {
   /** The next ListCollections fails with this host code (a public code), once. */
   failNextList(): void;
+  /** The next SaveRequest, MoveRequest or DeleteRequest fails as if the host were unreachable, once. */
+  failNextWrite(): void;
+  /** The next ListEnvironments fails, once. */
+  failNextEnvironments(): void;
   /** Changes a request's file on disk behind the screen's back: its stamp moves on. */
   touch(path: string): void;
 }
@@ -94,7 +117,25 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
   const environments = new Map<string, { environment: MessageInitShape<typeof ApiEnvironmentSchema> | undefined; version: number }>();
   let active = seed.active ?? "";
   let failList = false;
-  const record: ApiFakeRecord = { saves: [], moves: [], deletes: [], actives: [], environmentSaves: [], environmentDeletes: [] };
+  let failEnvironments = false;
+  let failWrite = false;
+  const refuseWrite = () => {
+    if (!failWrite) return;
+    failWrite = false;
+    throw hostError(Code.Unavailable, "host.unavailable");
+  };
+  let parallelReads = 0;
+  const record: ApiFakeRecord = {
+    saves: [],
+    moves: [],
+    deletes: [],
+    actives: [],
+    environmentSaves: [],
+    environmentDeletes: [],
+    reads: [],
+    maxParallelReads: 0,
+    lists: { collections: 0, environments: 0 },
+  };
 
   const asRequest = (r: FakeRequestSeed, id: string): ApiRequest =>
     ({
@@ -161,12 +202,15 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
     });
     service(ApiClientService, {
       listCollections: () => {
+        record.lists.collections++;
         if (failList) {
           failList = false;
           throw hostError(Code.Unavailable, "host.unavailable");
         }
         return create(ListCollectionsResponseSchema, {
           folders: [],
+          brokenFiles: (seed.brokenRequests ?? []).map((path) => ({ path, line: 1, code: "apiclient.invalid_file", message: "unreadable" })),
+          duplicateIds: (seed.duplicateIds ?? []).map((d) => ({ id: d.id, paths: [...d.paths] })),
           requests: [...files].map(([path, s]) => ({
             path,
             id: s.request.id,
@@ -177,8 +221,17 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
           })),
         });
       },
-      getRequest: (req) => create(GetRequestResponseSchema, { record: record_(req.path, requireFile(req.path)) }),
+      getRequest: async (req) => {
+        record.reads.push(req.path);
+        parallelReads++;
+        record.maxParallelReads = Math.max(record.maxParallelReads, parallelReads);
+        // A real read takes time; the pause is what lets reads overlap.
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        parallelReads--;
+        return create(GetRequestResponseSchema, { record: record_(req.path, requireFile(req.path)) });
+      },
       saveRequest: (req) => {
+        refuseWrite();
         record.saves.push({ path: req.path, name: req.request?.name ?? "", baseVersion: req.baseVersion });
         const existing = files.get(req.path);
         if (existing) checkVersion(existing, req.baseVersion);
@@ -190,12 +243,14 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
         return create(SaveRequestResponseSchema, { record: record_(req.path, stored) });
       },
       deleteRequest: (req) => {
+        refuseWrite();
         record.deletes.push(req.path);
         checkVersion(requireFile(req.path), req.baseVersion);
         files.delete(req.path);
         return create(DeleteRequestResponseSchema, {});
       },
       moveRequest: (req) => {
+        refuseWrite();
         record.moves.push({ from: req.fromPath, to: req.toPath });
         const stored = requireFile(req.fromPath);
         checkVersion(stored, req.baseVersion);
@@ -205,15 +260,38 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
         files.set(req.toPath, moved);
         return create(MoveRequestResponseSchema, { record: record_(req.toPath, moved) });
       },
-      listEnvironments: () =>
-        create(ListEnvironmentsResponseSchema, {
+      listEnvironments: () => {
+        record.lists.environments++;
+        if (failEnvironments) {
+          failEnvironments = false;
+          throw hostError(Code.Unavailable, "host.unavailable");
+        }
+        return create(ListEnvironmentsResponseSchema, {
+          brokenFiles: (seed.brokenEnvironments ?? []).map((path) => ({ path, line: 1, code: "apiclient.invalid_file", message: "unreadable" })),
           environments: [...environments].map(([file, e]) => ({
             path: `${ROOT}/environments/${file}.yaml`,
             name: file,
             stamp: stamp(e.version),
-            environment: e.environment,
+            environment:
+              e.environment &&
+              create(ApiEnvironmentSchema, {
+                schema: e.environment.schema,
+                name: e.environment.name,
+                envLabel: e.environment.envLabel,
+                color: e.environment.color,
+                origins: [...(e.environment.origins ?? [])],
+                warnBeforeProdWrites: e.environment.warnBeforeProdWrites,
+                variables: (e.environment.variables ?? []).map((v) => ({
+                  name: v.name,
+                  secret: v.secret,
+                  value: v.secret ? FAKE_SECRET_SENTINEL : v.value,
+                  secretRef: v.secretRef,
+                  secretScope: v.secretScope,
+                })),
+              }),
           })),
-        }),
+        });
+      },
       saveEnvironment: (req) => {
         const env = req.environment;
         record.environmentSaves.push({
@@ -259,6 +337,12 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
     control: {
       failNextList: () => {
         failList = true;
+      },
+      failNextWrite: () => {
+        failWrite = true;
+      },
+      failNextEnvironments: () => {
+        failEnvironments = true;
       },
       touch: (path) => {
         const stored = requireFile(path);

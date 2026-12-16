@@ -2,9 +2,9 @@
 // that can send. Reads the request from the list the sidebar holds, so it never calls the host on its own.
 
 import { FileText } from "lucide-react";
-import { Badge, EmptyState, ServerText } from "../../../kit";
+import { EmptyState, ServerText } from "../../../kit";
 import type { ApiRequestSummaryVM } from "../../data";
-import { methodChip, methodHue } from "./model/tree";
+import { MethodChip } from "./MethodChip";
 
 export function WorkbenchPlaceholder({ request }: { readonly request: ApiRequestSummaryVM }) {
   return (
@@ -15,9 +15,7 @@ export function WorkbenchPlaceholder({ request }: { readonly request: ApiRequest
         description="The request editor and the response pane arrive in a later step. This request's file is listed in the sidebar."
         action={
           <div className="flex min-w-0 items-center gap-sm">
-            <Badge variant="hue" hue={methodHue(request.method)} code>
-              {methodChip(request.method)}
-            </Badge>
+            <MethodChip method={request.method} />
             <span className="min-w-0 truncate text-body text-fg">
               <ServerText text={request.name} />
             </span>

@@ -4,7 +4,7 @@
 
 import { Settings2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Badge, cn, IconButton, Select, type SelectOption, Tooltip } from "../../../kit";
+import { Badge, Button, cn, IconButton, Select, type SelectOption, Tooltip } from "../../../kit";
 import { type ApiEnvironmentVM, apiFailureText, useActiveEnvironment, useApiCall, useApiEnvironments } from "../../data";
 import { isProdLabel, swatchOf } from "./model/environment";
 import type { ApiScope } from "./useApiScope";
@@ -22,7 +22,15 @@ function optionOf(env: ApiEnvironmentVM): SelectOption {
   return { value: env.name, label: env.name, icon: <Dot color={env.color} />, detail: env.label };
 }
 
-export function EnvironmentBar({ scope, onFailure }: { readonly scope: ApiScope; readonly onFailure: (text: string) => void }) {
+export function EnvironmentBar({
+  scope,
+  onFailure,
+  onSuccess,
+}: {
+  readonly scope: ApiScope;
+  readonly onFailure: (text: string) => void;
+  readonly onSuccess: () => void;
+}) {
   const environments = useApiEnvironments(scope.workspaceId, scope.rootName);
   const active = useActiveEnvironment(scope.workspaceId);
   const [pending, setPending] = useState<string | null>(null);
@@ -32,6 +40,12 @@ export function EnvironmentBar({ scope, onFailure }: { readonly scope: ApiScope;
   const activeName = pending ?? active.data ?? "";
   const current = list.find((e) => e.name === activeName);
   const prod = current !== undefined && isProdLabel(current.label);
+  // A read that failed is said, with a way to read it again: "No environment" would be a wrong answer.
+  const readFailure = environments.error ?? active.error;
+  const retry = () => {
+    if (environments.error) environments.refetch();
+    if (active.error) active.refetch();
+  };
 
   return (
     <div data-part="api-env-bar" className="flex flex-col gap-xs">
@@ -49,6 +63,7 @@ export function EnvironmentBar({ scope, onFailure }: { readonly scope: ApiScope;
             setPending(name);
             choose
               .run(name)
+              .then(onSuccess)
               .catch((error: unknown) => onFailure(apiFailureText(error as Parameters<typeof apiFailureText>[0])))
               .finally(() => setPending(null));
           }}
@@ -64,6 +79,14 @@ export function EnvironmentBar({ scope, onFailure }: { readonly scope: ApiScope;
           />
         </Tooltip>
       </div>
+      {readFailure ? (
+        <div data-part="api-env-error" role="alert" className="flex items-center justify-between gap-sm text-caption text-status-danger">
+          <span className="min-w-0">{apiFailureText(readFailure)}</span>
+          <Button size="xs" variant="bordered" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
       {current ? (
         <div
           data-part="api-env-label-row"
