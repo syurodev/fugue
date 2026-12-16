@@ -155,7 +155,7 @@ func initTranscriptsAndSecrets(
 	}
 	hp.rt.databaseService = dbSvc
 	usage.set(dbSvc)
-	return transcripts, nil
+	return transcripts, initAPIClient(hp, dbSvc, sshSvc, transcripts, secSvc, deps)
 }
 
 // newHostVault opens the host vault and the Host API vault service over it;

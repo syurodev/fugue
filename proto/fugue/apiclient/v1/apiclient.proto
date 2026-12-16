@@ -1,0 +1,301 @@
+syntax = "proto3";
+
+package fugue.apiclient.v1;
+
+// ApiClientService manages API collections, folders, requests, environments
+// and display-view previews for the local principal (api-client.mdx §11).
+// No RPC returns or accepts a secret value; secret variables reference names
+// in the shared secret store.
+service ApiClientService {
+  rpc ListCollections(ListCollectionsRequest) returns (ListCollectionsResponse);
+  rpc GetRequest(GetRequestRequest) returns (GetRequestResponse);
+  rpc SaveRequest(SaveRequestRequest) returns (SaveRequestResponse);
+  rpc DeleteRequest(DeleteRequestRequest) returns (DeleteRequestResponse);
+  rpc MoveRequest(MoveRequestRequest) returns (MoveRequestResponse);
+  rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse);
+  rpc SaveEnvironment(SaveEnvironmentRequest) returns (SaveEnvironmentResponse);
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse);
+  rpc SetActiveEnvironment(SetActiveEnvironmentRequest) returns (SetActiveEnvironmentResponse);
+  rpc GetActiveEnvironment(GetActiveEnvironmentRequest) returns (GetActiveEnvironmentResponse);
+  rpc PreviewRequest(PreviewRequestRequest) returns (PreviewRequestResponse);
+}
+
+message ApiFileStamp {
+  string version = 1;
+  int64 size = 2;
+  int64 mtime_ns = 3;
+}
+
+message ApiFileIssue {
+  string path = 1;
+  int32 line = 2;
+  string code = 3;
+  string message = 4;
+}
+
+message ApiDuplicateId {
+  string id = 1;
+  repeated string paths = 2;
+}
+
+message ApiKeyValue {
+  string key = 1;
+  string value = 2;
+  optional bool enabled = 3;
+}
+
+message ApiVariable {
+  string name = 1;
+  string value = 2;
+}
+
+message ApiEnvVariable {
+  string name = 1;
+  // value is populated only when secret is false.
+  string value = 2;
+  bool secret = 3;
+  string secret_ref = 4;
+  string secret_scope = 5;
+}
+
+message ApiMultipartPart {
+  string name = 1;
+  string value = 2;
+  string file_path = 3;
+  string content_type = 4;
+  optional bool enabled = 5;
+}
+
+message ApiGraphQLBody {
+  string query = 1;
+  string variables = 2;
+}
+
+message ApiBody {
+  string kind = 1;
+  string text = 2;
+  string body_file = 3;
+  repeated ApiKeyValue form = 4;
+  repeated ApiMultipartPart multipart = 5;
+  string file_path = 6;
+  ApiGraphQLBody graphql = 7;
+}
+
+message ApiHttpSettings {
+  int32 timeout_seconds = 1;
+  optional bool follow_redirects = 2;
+  optional bool verify_tls = 3;
+}
+
+message ApiHttpTarget {
+  string method = 1;
+  string url = 2;
+  repeated ApiKeyValue query = 3;
+  repeated ApiKeyValue headers = 4;
+  ApiBody body = 5;
+  ApiHttpSettings settings = 6;
+}
+
+message ApiAuth {
+  string type = 1;
+  string username = 2;
+  string password = 3;
+  string token = 4;
+  string api_key_name = 5;
+  string api_key_value = 6;
+  string api_key_in = 7;
+}
+
+message ApiExtractRule {
+  string name = 1;
+  string source = 2;
+  string expression = 3;
+  bool secret = 4;
+}
+
+message ApiAssertRule {
+  string source = 1;
+  string expression = 2;
+  string operator = 3;
+  string expected = 4;
+}
+
+message ApiRequest {
+  int32 schema = 1;
+  string id = 2;
+  string name = 3;
+  string description = 4;
+  string protocol = 5;
+  oneof target {
+    ApiHttpTarget http = 6;
+  }
+  ApiAuth auth = 7;
+  repeated ApiExtractRule extract = 8;
+  repeated ApiAssertRule assert = 9;
+  repeated ApiVariable variables = 10;
+}
+
+message ApiFolder {
+  int32 schema = 1;
+  string name = 2;
+  repeated ApiVariable variables = 3;
+  ApiAuth auth = 4;
+  repeated ApiKeyValue headers = 5;
+}
+
+message ApiFolderRecord {
+  string path = 1;
+  ApiFileStamp stamp = 2;
+  ApiFolder folder = 3;
+}
+
+message ApiRequestSummary {
+  string path = 1;
+  string id = 2;
+  string name = 3;
+  string protocol = 4;
+  string method = 5;
+  ApiFileStamp stamp = 6;
+}
+
+message ApiRequestRecord {
+  string path = 1;
+  ApiFileStamp stamp = 2;
+  ApiRequest request = 3;
+}
+
+message ApiEnvironment {
+  int32 schema = 1;
+  string name = 2;
+  string env_label = 3;
+  repeated ApiEnvVariable variables = 4;
+  repeated string origins = 5;
+  optional bool warn_before_prod_writes = 6;
+  string color = 7;
+}
+
+message ApiEnvironmentRecord {
+  string path = 1;
+  string name = 2;
+  ApiFileStamp stamp = 3;
+  ApiEnvironment environment = 4;
+}
+
+message ListCollectionsRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+}
+
+message ListCollectionsResponse {
+  repeated ApiFolderRecord folders = 1;
+  repeated ApiRequestSummary requests = 2;
+  repeated ApiFileIssue broken_files = 3;
+  repeated ApiDuplicateId duplicate_ids = 4;
+}
+
+message GetRequestRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+}
+
+message GetRequestResponse {
+  ApiRequestRecord record = 1;
+}
+
+message SaveRequestRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  string base_version = 4;
+  ApiRequest request = 5;
+}
+
+message SaveRequestResponse {
+  ApiRequestRecord record = 1;
+}
+
+message DeleteRequestRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  string base_version = 4;
+}
+
+message DeleteRequestResponse {}
+
+message MoveRequestRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string from_path = 3;
+  string to_path = 4;
+  string base_version = 5;
+}
+
+message MoveRequestResponse {
+  ApiRequestRecord record = 1;
+}
+
+message ListEnvironmentsRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+}
+
+message ListEnvironmentsResponse {
+  repeated ApiEnvironmentRecord environments = 1;
+  repeated ApiFileIssue broken_files = 2;
+}
+
+message SaveEnvironmentRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string name = 3;
+  string base_version = 4;
+  ApiEnvironment environment = 5;
+}
+
+message SaveEnvironmentResponse {
+  ApiEnvironmentRecord record = 1;
+}
+
+message DeleteEnvironmentRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string name = 3;
+  string base_version = 4;
+}
+
+message DeleteEnvironmentResponse {}
+
+message SetActiveEnvironmentRequest {
+  string workspace_id = 1;
+  string environment_name = 2;
+}
+
+message SetActiveEnvironmentResponse {}
+
+message GetActiveEnvironmentRequest {
+  string workspace_id = 1;
+}
+
+message GetActiveEnvironmentResponse {
+  string environment_name = 1;
+}
+
+message PreviewRequestRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  string environment_name = 4;
+}
+
+message PreviewRequestResponse {
+  string protocol = 1;
+  string method = 2;
+  string url = 3;
+  repeated ApiKeyValue query = 4;
+  repeated ApiKeyValue headers = 5;
+  ApiBody body = 6;
+  ApiAuth auth = 7;
+  repeated string secret_variables = 8;
+}

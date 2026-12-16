@@ -148,19 +148,19 @@ type HostRuntime struct {
 	vaultService     *VaultService
 	secretService    *SecretService
 	sshService       *SSHConfigService
-	databaseService  *DatabaseService
-	uiActions        *UIActionsService
-	transcripts      *Transcripts
-	sessionTools     *SessionToolService
-	teamProposals    *TeamProposalService
-	teamItems        *teamWorkItemLinks
-	teamTasks        *teamTaskService
-	teamDispatch     *teamDispatcher
-	teamWake         *teamWake
-	teamBudgets      *teamBudgets
-	tags             *environments.Registry
-	hostResources    HostResources
-	heavy            *heavySemaphore
+	moduleServices
+	uiActions     *UIActionsService
+	transcripts   *Transcripts
+	sessionTools  *SessionToolService
+	teamProposals *TeamProposalService
+	teamItems     *teamWorkItemLinks
+	teamTasks     *teamTaskService
+	teamDispatch  *teamDispatcher
+	teamWake      *teamWake
+	teamBudgets   *teamBudgets
+	tags          *environments.Registry
+	hostResources HostResources
+	heavy         *heavySemaphore
 
 	// goTask spawns a supervised goroutine on the host's base context; it is
 	// installed by StartHost because the base context is never stored.
