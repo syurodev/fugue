@@ -66,10 +66,21 @@ func (w *warningTokens) issue(owner, workspaceID string, digest [sha256.Size]byt
 		}
 	}
 	if len(w.m) >= maxWarningTokens {
-		// Evict oldest expired/arbitrary entry so warning UI can still proceed.
-		for k := range w.m {
-			delete(w.m, k)
-			break
+		// Evict the entry closest to expiry so the warning UI can still proceed.
+		var (
+			oldestKey [sha256.Size]byte
+			earliest  time.Time
+			hasOldest bool
+		)
+		for k, entry := range w.m {
+			if !hasOldest || entry.expires.Before(earliest) {
+				oldestKey = k
+				earliest = entry.expires
+				hasOldest = true
+			}
+		}
+		if hasOldest {
+			delete(w.m, oldestKey)
 		}
 	}
 	w.m[key] = warningTokenEntry{

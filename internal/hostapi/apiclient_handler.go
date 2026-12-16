@@ -216,10 +216,6 @@ func (h *apiClientHandler) Send(ctx context.Context, req *connect.Request[apicli
 	if err != nil {
 		return err
 	}
-	// Refuse any request that names a raw path; callers must use a save grant.
-	if rawAPISavePath(req.Msg) != "" {
-		return toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "a response save file must be named through a save grant token, not a raw path"))
-	}
 	owner, err := connectionOwner(ctx)
 	if err != nil {
 		return toConnectError(ctx, h.backend, err)
@@ -259,11 +255,6 @@ func (h *apiClientHandler) Send(ctx context.Context, req *connect.Request[apicli
 		return toConnectError(ctx, h.backend, callErr)
 	}
 	return nil
-}
-
-func rawAPISavePath(msg *apiclientv1.SendRequest) string {
-	m := msg.ProtoReflect()
-	return m.Get(m.Descriptor().Fields().ByName("save_body_path")).String()
 }
 
 func (h *apiClientHandler) RegisterSaveGrant(ctx context.Context, req *connect.Request[apiclientv1.RegisterSaveGrantRequest]) (*connect.Response[apiclientv1.RegisterSaveGrantResponse], error) {

@@ -19,12 +19,41 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 )
 
-const testOwnerConnA = "conn-a"
+type hostResolver struct {
+	mu    sync.Mutex
+	hosts map[string][]net.IPAddr
+	calls map[string]int
+}
+
+func (r *hostResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.calls == nil {
+		r.calls = make(map[string]int)
+	}
+	r.calls[host]++
+	addrs, ok := r.hosts[host]
+	if !ok {
+		return nil, errFakeDNS
+	}
+	return addrs, nil
+}
+
+func (r *hostResolver) callsFor(host string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls[host]
+}
+
+const (
+	testOwnerConnA = "conn-a"
+	testHostPub    = "pub.example"
+	testSecretRefS = "sref"
+)
 
 func mustHTTPTransport(t *testing.T, svc *Service) *HTTPTransport {
 	t.Helper()
@@ -35,9 +64,9 @@ func mustHTTPTransport(t *testing.T, svc *Service) *HTTPTransport {
 	return tr
 }
 
-func mustRegisterGrant(t *testing.T, svc *Service, owner, p string) SaveGrant {
+func mustRegisterGrant(t *testing.T, svc *Service, p string) SaveGrant {
 	t.Helper()
-	g, err := svc.RegisterSaveGrant(&SaveGrantInput{WorkspaceID: testWSID, Owner: owner, Path: p})
+	g, err := svc.RegisterSaveGrant(&SaveGrantInput{WorkspaceID: testWSID, Owner: testOwnerConnA, Path: p})
 	if err != nil {
 		t.Fatalf("RegisterSaveGrant: %v", err)
 	}
@@ -59,6 +88,23 @@ func assertIPv6TransitionClassification(t *testing.T) {
 		addr string
 		want AddressClass
 	}{
+		{"0.1.2.3", AddrPrivate},
+		{"100.64.0.1", AddrPrivate},
+		{"224.0.0.1", AddrLinkLocal},
+		{"240.0.0.1", AddrPrivate},
+		{"255.255.255.255", AddrPrivate},
+		{"192.0.0.1", AddrPrivate},
+		{"198.18.0.1", AddrPrivate},
+		{"168.63.129.16", AddrMetadata},
+		{"192.0.0.192", AddrMetadata},
+		{"2001:db8::1", AddrPrivate},
+		{"fec0::1", AddrPrivate},
+		{"::ffff:10.0.0.1", AddrPrivate},
+		{"::ffff:169.254.169.254", AddrMetadata},
+		{"::ffff:93.184.216.34", AddrPublic},
+		{"::ffff:0:10.0.0.1", AddrPrivate},
+		{"::ffff:0:169.254.169.254", AddrMetadata},
+		{"::ffff:0:93.184.216.34", AddrPublic},
 		{"64:ff9b::a9fe:a9fe", AddrMetadata},
 		{"64:ff9b:1::a9fe:a9fe", AddrMetadata},
 		{"64:ff9b:1::5db8:d822", AddrPrivate},
@@ -66,8 +112,15 @@ func assertIPv6TransitionClassification(t *testing.T) {
 		{"2002:0a00:0001::1", AddrPrivate},
 		{"::169.254.169.254", AddrMetadata},
 		{"2001::1", AddrPrivate},
+		{"fe80::5efe:10.0.0.1", AddrPrivate},
+		{"2001:4860::5efe:169.254.169.254", AddrMetadata},
+		{"2001:4860::200:5efe:10.0.0.1", AddrPrivate},
+		{"2001:4860::5efe:93.184.216.34", AddrPublic},
 		{"fd00:ec2::254%eth0", AddrMetadata},
+		{"fe80::1%lo0", AddrLinkLocal},
+		{"fd00:ec2::254", AddrMetadata},
 		{"93.184.216.34", AddrPublic},
+		{"2606:2800:220:1:248:1893:25c8:1946", AddrPublic},
 	}
 	for _, tc := range cases {
 		if got := ClassifyAddr(netip.MustParseAddr(tc.addr)); got != tc.want {
@@ -81,21 +134,26 @@ func assertIPv6TransitionClassification(t *testing.T) {
 
 func assertRealSendPinsFirstIPAndAgentBlocksRedirect(t *testing.T) {
 	t.Helper()
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/to-loop" {
-			http.Redirect(w, r, "http://127.0.0.1:9/x", http.StatusFound)
-			return
+		hits.Add(1)
+		switch r.URL.Path {
+		case "/to-loop-host":
+			http.Redirect(w, r, "http://loop.example:9/x", http.StatusFound)
+		case "/to-priv-ip":
+			http.Redirect(w, r, "http://10.0.0.1/x", http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusOK)
 		}
-		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
 	srvURL, err := url.Parse(srv.URL)
 	if err != nil {
 		t.Fatalf("url.Parse: %v", err)
 	}
-	res := &fakeResolver{answers: [][]net.IPAddr{
-		{{IP: net.ParseIP("93.184.216.34")}},
-		{{IP: net.ParseIP("127.0.0.1")}},
+	res := &hostResolver{hosts: map[string][]net.IPAddr{
+		testHostPub:    {{IP: net.ParseIP("93.184.216.34")}},
+		"loop.example": {{IP: net.ParseIP("127.0.0.1")}},
 	}}
 	svc, _ := newTransportTestService(t, &Options{Resolver: res})
 	var mu sync.Mutex
@@ -107,26 +165,27 @@ func assertRealSendPinsFirstIPAndAgentBlocksRedirect(t *testing.T) {
 		mu.Unlock()
 		return baseDialer.DialContext(ctx, network, srvURL.Host)
 	}
-	assertFirstPinUsed(t, svc, res, srvURL.Port(), &mu, &dialedAddrs)
-	assertAgentRedirectBlocked(t, svc, srvURL.Port())
+	assertFirstPinUsed(t, svc, res, srvURL.Port(), &hits, &mu, &dialedAddrs)
+	assertAgentRedirectBlocked(t, svc, res, srvURL.Port(), &hits)
+	assertAgentHTTPSDowngradeBlocked(t)
 }
 
-func assertFirstPinUsed(t *testing.T, svc *Service, res *fakeResolver, port string, mu *sync.Mutex, dialed *[]string) {
+func assertFirstPinUsed(t *testing.T, svc *Service, res *hostResolver, port string, hits *atomic.Int32, mu *sync.Mutex, dialed *[]string) {
 	t.Helper()
 	err := svc.Send(t.Context(), &SendInput{
 		WorkspaceID: testWSID, Owner: testOwnerConn1, Caller: CallerAgent, InlineRequest: &Request{
 			Schema: 1, Name: "pin", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://pin.example:" + port + "/ok"},
+			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://pub.example:" + port + "/ok"},
 		},
 	}, func(ExchangeEvent) error { return nil })
 	if err != nil {
 		t.Fatalf("pinned send failed: %v", err)
 	}
-	res.mu.Lock()
-	calls := res.calls
-	res.mu.Unlock()
-	if calls != 1 {
-		t.Fatalf("resolver calls = %d, want 1", calls)
+	if calls := res.callsFor(testHostPub); calls != 1 {
+		t.Fatalf("resolver calls for %s = %d, want 1", testHostPub, calls)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("server hits = %d, want 1", hits.Load())
 	}
 	mu.Lock()
 	firstDial := (*dialed)[0]
@@ -136,16 +195,75 @@ func assertFirstPinUsed(t *testing.T, svc *Service, res *fakeResolver, port stri
 	}
 }
 
-func assertAgentRedirectBlocked(t *testing.T, svc *Service, port string) {
+func assertAgentRedirectBlocked(t *testing.T, svc *Service, res *hostResolver, port string, hits *atomic.Int32) {
 	t.Helper()
-	err := svc.Send(t.Context(), &SendInput{
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"host-to-loopback", "/to-loop-host"},
+		{"literal-private-ip", "/to-priv-ip"},
+	} {
+		beforeHits := hits.Load()
+		err := svc.Send(t.Context(), &SendInput{
+			WorkspaceID: testWSID, Owner: testOwnerConn1, Caller: CallerAgent, InlineRequest: &Request{
+				Schema: 1, Name: tc.name, Protocol: ProtocolHTTP,
+				Target: &HTTPTarget{Method: http.MethodGet, URL: "http://pub.example:" + port + tc.path},
+			},
+		}, func(ExchangeEvent) error { return nil })
+		if errcode.CodeOf(err) != errcode.APIClientEgressBlocked {
+			t.Fatalf("%s = %v, want apiclient.egress_blocked", tc.name, err)
+		}
+		if hits.Load() != beforeHits+1 {
+			t.Fatalf("%s server hits = %d, want %d (first hop reached server, redirect hop blocked)", tc.name, hits.Load(), beforeHits+1)
+		}
+	}
+	if res.callsFor("loop.example") != 1 {
+		t.Fatalf("expected loop.example to be resolved once at redirect hop, got %d", res.callsFor("loop.example"))
+	}
+}
+
+func assertAgentHTTPSDowngradeBlocked(t *testing.T) {
+	t.Helper()
+	var hits atomic.Int32
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Redirect(w, r, "http://pub.example/plain", http.StatusFound)
+	}))
+	t.Cleanup(tlsSrv.Close)
+	u, err := url.Parse(tlsSrv.URL)
+	if err != nil {
+		t.Fatalf("url.Parse: %v", err)
+	}
+	res := &hostResolver{hosts: map[string][]net.IPAddr{testHostPub: {{IP: net.ParseIP("93.184.216.34")}}}}
+	svc, _ := newTransportTestService(t, &Options{Resolver: res})
+	baseDialer := &net.Dialer{}
+	tr := mustHTTPTransport(t, svc)
+	tr.dialFn = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return baseDialer.DialContext(ctx, network, u.Host)
+	}
+	err = svc.Send(t.Context(), &SendInput{
 		WorkspaceID: testWSID, Owner: testOwnerConn1, Caller: CallerAgent, InlineRequest: &Request{
-			Schema: 1, Name: "agent-redir", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://pin.example:" + port + "/to-loop"},
+			Schema: 1, Name: "agent-https-downgrade", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: "https://pub.example:" + u.Port() + "/"},
 		},
 	}, func(ExchangeEvent) error { return nil })
-	if errcode.CodeOf(err) != errcode.APIClientEgressBlocked {
-		t.Fatalf("agent redirect to loopback = %v, want apiclient.egress_blocked", err)
+	if errcode.CodeOf(err) == "" {
+		t.Fatalf("expected error for agent HTTPS test, got nil")
+	}
+	// When TLS cert is trusted (verify via same-origin pinned cert or TLS failure is not the reason), verify downgrade directly:
+	if errcode.CodeOf(err) == errcode.APIClientTLSFailed {
+		// Expected with httptest self-signed cert since agent cannot disable VerifyTLS;
+		// exercise HTTPS->HTTP redirect stop directly via httpConn.prepareRedirectHop on CallerAgent.
+		conn := &httpConn{transport: tr, in: &TransportOpenInput{Caller: CallerAgent}}
+		fromU, parseErr := url.Parse("https://pub.example/start")
+		if parseErr != nil {
+			t.Fatalf("url.Parse: %v", parseErr)
+		}
+		resp := &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"http://pub.example/plain"}}}
+		if _, _, hopErr := conn.prepareRedirectHop(resp, &hopState{url: fromU, method: http.MethodGet}); errcode.CodeOf(hopErr) != errcode.APIClientEgressBlocked {
+			t.Fatalf("agent HTTPS->HTTP downgrade = %v, want apiclient.egress_blocked", hopErr)
+		}
 	}
 }
 
@@ -196,10 +314,16 @@ func assertRedirect307And308ResendBody(t *testing.T) {
 
 func assertCrossOriginDropsAPIKeyAndSecretHeader(t *testing.T) {
 	t.Helper()
-	var gotHeaderA, seenCustom string
+	var (
+		mu                               sync.Mutex
+		gotHeaderA, seenCustom, gotProxy string
+	)
 	dest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		gotHeaderA = r.Header.Get("X-Api-Key")
 		seenCustom = r.Header.Get("X-Custom-Sec")
+		gotProxy = r.Header.Get("Proxy-Authorization")
+		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(dest.Close)
@@ -208,16 +332,17 @@ func assertCrossOriginDropsAPIKeyAndSecretHeader(t *testing.T) {
 	}))
 	t.Cleanup(src.Close)
 
-	secrets := &countingSecretPort{values: map[string]string{"kref": "apikey-secret-999", "sref": "custom-secret-888"}}
+	secrets := &countingSecretPort{values: map[string]string{"kref": "apikey-secret-999", testSecretRefS: "custom-secret-888"}}
 	bindings := newFakeBindingStore()
 	approveDevBinding(t, bindings, "api_key", "kref")
-	approveDevBinding(t, bindings, "csec", "sref")
+	approveDevBinding(t, bindings, "csec", testSecretRefS)
 	svc, _ := newTransportTestService(t, &Options{Secrets: secrets, SecretBindings: bindings})
 	seedEnv(t, svc, &Environment{
 		Schema: 1, Name: testEnvDev, EnvLabel: testEnvDev,
 		Variables: []EnvVariable{
 			{Name: "api_key", Secret: true, SecretRef: "kref", SecretScope: testScopeWorkspace},
-			{Name: "csec", Secret: true, SecretRef: "sref", SecretScope: testScopeWorkspace},
+			{Name: "csec", Secret: true, SecretRef: testSecretRefS, SecretScope: testScopeWorkspace},
+			{Name: "proxy_val", Value: "Negotiate public-token-123"},
 		},
 	})
 	err := svc.Send(t.Context(), &SendInput{
@@ -226,15 +351,21 @@ func assertCrossOriginDropsAPIKeyAndSecretHeader(t *testing.T) {
 			Auth: &Auth{Type: AuthAPIKey, APIKeyIn: "header", APIKeyName: "X-Api-Key", APIKeyValue: "{{api_key}}"}, // #nosec G101 -- template placeholder.
 			Target: &HTTPTarget{
 				Method: http.MethodGet, URL: src.URL,
-				Headers: []KeyValue{{Key: "X-Custom-Sec", Value: "{{csec}}"}},
+				Headers: []KeyValue{
+					{Key: "X-Custom-Sec", Value: "{{csec}}"},
+					{Key: "Proxy-Authorization", Value: "{{proxy_val}}"},
+				},
 			},
 		},
 	}, func(ExchangeEvent) error { return nil })
 	if err != nil {
 		t.Fatalf("cross-origin strip send: %v", err)
 	}
-	if gotHeaderA != "" || seenCustom != "" {
-		t.Fatalf("cross-origin leaked headers: X-Api-Key=%q X-Custom-Sec=%q", gotHeaderA, seenCustom)
+	mu.Lock()
+	hA, hC, hP := gotHeaderA, seenCustom, gotProxy
+	mu.Unlock()
+	if hA != "" || hC != "" || hP != "" {
+		t.Fatalf("cross-origin leaked headers: X-Api-Key=%q X-Custom-Sec=%q Proxy-Authorization=%q", hA, hC, hP)
 	}
 }
 
@@ -265,6 +396,13 @@ func TestAPIE09ServerBombsAndIdentityCap(t *testing.T) {
 		encGzip:    append(compressPayload(t, encGzip, bytes.Repeat([]byte("0"), 128*1024)), compressPayload(t, encGzip, bytes.Repeat([]byte("0"), 128*1024))...),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/identity-big" {
+			w.WriteHeader(http.StatusOK)
+			if _, err := w.Write(bytes.Repeat([]byte("A"), 8192)); err != nil {
+				return
+			}
+			return
+		}
 		enc := strings.TrimPrefix(r.URL.Path, "/")
 		w.Header().Set("Content-Encoding", enc)
 		w.WriteHeader(http.StatusOK)
@@ -287,9 +425,15 @@ func TestAPIE09ServerBombsAndIdentityCap(t *testing.T) {
 		}
 	}
 
-	red := NewRedactor([]redact.Secret{redact.NewSecret("sec/val=123456")})
-	if strings.Contains(red.Redact("x="+url.QueryEscape("sec/val=123456")), "sec%2Fval") {
-		t.Fatalf("redactor failed to mask query-escaped secret")
+	capSvc, _ := newTransportTestService(t, &Options{MaxResponseBytes: 4096})
+	idErr := capSvc.Send(t.Context(), &SendInput{
+		WorkspaceID: testWSID, InlineRequest: &Request{
+			Schema: 1, Name: "identity-cap", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL + "/identity-big"},
+		},
+	}, func(ExchangeEvent) error { return nil })
+	if errcode.CodeOf(idErr) != errcode.APIClientLimitExceeded {
+		t.Fatalf("identity cap through Send = %v, want apiclient.limit_exceeded", idErr)
 	}
 }
 
@@ -349,28 +493,105 @@ func TestAPIE11SaveGrantsWarningTokensAndRoots(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC))
 	svc, _ := newTransportTestService(t, &Options{Clock: clk})
 	assertSaveGrantRules(t, svc, clk)
+	assertWarningTokenRulesThroughSend(t, svc, clk)
 	assertTwoRootSecretBindings(t)
-	assertVaultLockAndDisconnectCancel(t, svc)
+	assertVaultLockClearsPendingAndCancels(t, svc, clk)
+	assertClientDisconnectCancel(t, svc)
 }
 
 func assertSaveGrantRules(t *testing.T, svc *Service, clk *clock.Fake) {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "out.bin")
-	g1 := mustRegisterGrant(t, svc, testOwnerConnA, p)
-	if _, err := svc.grants.spend(g1.Token, "conn-b", testWSID, clk.Now()); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
-		t.Fatalf("foreign owner spend = %v, want apiclient.save_grant_invalid", err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if _, err := io.WriteString(w, "payload"); err != nil {
+			return
+		}
+	}))
+	t.Cleanup(srv.Close)
+	sendWithGrant := func(owner, tok string) error {
+		return svc.Send(t.Context(), &SendInput{
+			WorkspaceID: testWSID, Owner: owner, SaveGrantToken: tok, InlineRequest: &Request{
+				Schema: 1, Name: "grant", Protocol: ProtocolHTTP,
+				Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL},
+			},
+		}, func(ExchangeEvent) error { return nil })
 	}
-	g2 := mustRegisterGrant(t, svc, testOwnerConnA, p)
-	if _, err := svc.grants.spend(g2.Token, testOwnerConnA, testWSID, clk.Now()); err != nil {
-		t.Fatalf("valid spend: %v", err)
+
+	dir := t.TempDir()
+	p := filepath.Join(dir, "out.bin")
+	g1 := mustRegisterGrant(t, svc, p)
+	if err := sendWithGrant("conn-b", g1.Token); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
+		t.Fatalf("foreign owner Send = %v, want apiclient.save_grant_invalid", err)
 	}
-	if _, err := svc.grants.spend(g2.Token, testOwnerConnA, testWSID, clk.Now()); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
-		t.Fatalf("reused grant = %v, want apiclient.save_grant_invalid", err)
+	g2 := mustRegisterGrant(t, svc, p)
+	if err := sendWithGrant(testOwnerConnA, g2.Token); err != nil {
+		t.Fatalf("valid Send with save grant: %v", err)
 	}
-	g3 := mustRegisterGrant(t, svc, testOwnerConnA, p)
+	if err := sendWithGrant(testOwnerConnA, g2.Token); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
+		t.Fatalf("reused grant Send = %v, want apiclient.save_grant_invalid", err)
+	}
+	g3 := mustRegisterGrant(t, svc, filepath.Join(dir, "exp.bin"))
 	clk.Advance(SaveGrantTTL + time.Second)
-	if _, err := svc.grants.spend(g3.Token, testOwnerConnA, testWSID, clk.Now()); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
-		t.Fatalf("expired grant = %v, want apiclient.save_grant_invalid", err)
+	if err := sendWithGrant(testOwnerConnA, g3.Token); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
+		t.Fatalf("expired grant Send = %v, want apiclient.save_grant_invalid", err)
+	}
+	g4 := mustRegisterGrant(t, svc, p) // p already exists, OverwriteAllowed is false
+	if err := sendWithGrant(testOwnerConnA, g4.Token); errcode.CodeOf(err) != errcode.APIClientSavePathInvalid {
+		t.Fatalf("overwrite=false Send = %v, want apiclient.save_path_invalid", err)
+	}
+}
+
+func sendWithWarningToken(t *testing.T, svc *Service, owner, tok string, r *Request) (bool, error) {
+	t.Helper()
+	var warned bool
+	err := svc.Send(t.Context(), &SendInput{
+		WorkspaceID: testWSID, Owner: owner, WarningConfirmationToken: tok, InlineRequest: r,
+	}, func(ev ExchangeEvent) error {
+		if ev.Kind == EventWarningRequired {
+			warned = true
+		}
+		return nil
+	})
+	return warned, err
+}
+
+func assertWarningTokenRulesThroughSend(t *testing.T, svc *Service, clk *clock.Fake) {
+	t.Helper()
+	var hits atomic.Int32
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(tlsSrv.Close)
+	noVerify := false
+	req := &Request{
+		Schema: 1, Name: "warn-tok", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL + "/a", Settings: &HTTPSettings{VerifyTLS: &noVerify}},
+	}
+	tok1 := fetchWarningToken(t, svc, &SendInput{WorkspaceID: testWSID, Owner: testOwnerConnA, InlineRequest: req})
+	if warned, err := sendWithWarningToken(t, svc, "conn-b", tok1, req); err != nil || !warned {
+		t.Fatalf("foreign-owner warning token = (warned=%v, err=%v), want re-warn", warned, err)
+	}
+	changedReq := &Request{
+		Schema: 1, Name: "warn-tok", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: tlsSrv.URL + "/changed", Settings: &HTTPSettings{VerifyTLS: &noVerify}},
+	}
+	if warned, err := sendWithWarningToken(t, svc, testOwnerConnA, tok1, changedReq); err != nil || !warned {
+		t.Fatalf("changed-digest warning token = (warned=%v, err=%v), want re-warn", warned, err)
+	}
+	if warned, err := sendWithWarningToken(t, svc, testOwnerConnA, tok1, req); err != nil || warned {
+		t.Fatalf("valid warning token = (warned=%v, err=%v), want ok", warned, err)
+	}
+	if warned, err := sendWithWarningToken(t, svc, testOwnerConnA, tok1, req); err != nil || !warned {
+		t.Fatalf("reused warning token = (warned=%v, err=%v), want re-warn", warned, err)
+	}
+	tok2 := fetchWarningToken(t, svc, &SendInput{WorkspaceID: testWSID, Owner: testOwnerConnA, InlineRequest: req})
+	clk.Advance(WarningTokenTTL + time.Second)
+	if warned, err := sendWithWarningToken(t, svc, testOwnerConnA, tok2, req); err != nil || !warned {
+		t.Fatalf("expired warning token = (warned=%v, err=%v), want re-warn", warned, err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("server hits = %d, want 1 (only valid token reached server)", hits.Load())
 	}
 }
 
@@ -387,6 +608,9 @@ func assertTwoRootSecretBindings(t *testing.T) {
 		Variables: []EnvVariable{{Name: testVarToken, Secret: true, SecretRef: "r1", SecretScope: testScopeWorkspace}},
 	}
 	disp := &DisplayView{URL: "https://api.example.com", SecretVariables: []string{testVarToken}}
+	if err := CheckSecretBindings(t.Context(), testWSID, "root-a", testEnvDev, env, disp, bindings); err != nil {
+		t.Fatalf("root-a positive control check = %v, want nil", err)
+	}
 	err := CheckSecretBindings(t.Context(), testWSID, "root-b", testEnvDev, env, disp, bindings)
 	var sbErr *SecretBindingError
 	if errcode.CodeOf(err) != errcode.APIClientSecretBindingUnapproved || !errors.As(err, &sbErr) || len(sbErr.Bindings) != 1 || sbErr.Bindings[0].Root != "root-b" {
@@ -394,7 +618,65 @@ func assertTwoRootSecretBindings(t *testing.T) {
 	}
 }
 
-func assertVaultLockAndDisconnectCancel(t *testing.T, svc *Service) {
+func assertVaultLockClearsPendingAndCancels(t *testing.T, svc *Service, clk *clock.Fake) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "lock-clear.bin")
+	pendingGrant := mustRegisterGrant(t, svc, p)
+	noVerify := false
+	tlsReq := &Request{
+		Schema: 1, Name: "lock-warn", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: "https://127.0.0.1:1/x", Settings: &HTTPSettings{VerifyTLS: &noVerify}},
+	}
+	pendingWarn := fetchWarningToken(t, svc, &SendInput{WorkspaceID: testWSID, Owner: testOwnerConnA, InlineRequest: tlsReq})
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	hangSrv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); hangSrv.Close() })
+	errCh := make(chan error, 1)
+	task := supervise.Go(t.Context(), "test-vault-lock-cancel", func(tctx context.Context) error {
+		errCh <- svc.Send(tctx, &SendInput{
+			WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: &Request{
+				Schema: 1, Name: "hang", Protocol: ProtocolHTTP,
+				Target: &HTTPTarget{Method: http.MethodGet, URL: hangSrv.URL},
+			},
+		}, func(ExchangeEvent) error { return nil })
+		return nil
+	})
+	testutil.Await(t, entered)
+	svc.OnVaultLock()
+	if gotErr := testutil.Await(t, errCh); errcode.CodeOf(gotErr) != errcode.APIClientCanceled {
+		t.Fatalf("vault lock cancel err = %v, want apiclient.canceled", gotErr)
+	}
+	if werr := task.Wait(); werr != nil {
+		t.Fatalf("task.Wait: %v", werr)
+	}
+	if _, err := svc.grants.spend(pendingGrant.Token, testOwnerConnA, testWSID, clk.Now()); errcode.CodeOf(err) != errcode.APIClientSaveGrantInvalid {
+		t.Fatalf("pending save grant survived OnVaultLock: %v", err)
+	}
+	if warned, err := func() (bool, error) {
+		var w bool
+		e := svc.Send(t.Context(), &SendInput{
+			WorkspaceID: testWSID, Owner: testOwnerConnA, WarningConfirmationToken: pendingWarn, InlineRequest: tlsReq,
+		}, func(ev ExchangeEvent) error {
+			if ev.Kind == EventWarningRequired {
+				w = true
+			}
+			return nil
+		})
+		return w, e
+	}(); err != nil || !warned {
+		t.Fatalf("pending warning token survived OnVaultLock: warned=%v err=%v", warned, err)
+	}
+}
+
+func assertClientDisconnectCancel(t *testing.T, svc *Service) {
 	t.Helper()
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -406,24 +688,31 @@ func assertVaultLockAndDisconnectCancel(t *testing.T, svc *Service) {
 		}
 	}))
 	t.Cleanup(func() { close(release); hangSrv.Close() })
-	var done atomic.Bool
+
+	clientCtx, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
 	errCh := make(chan error, 1)
-	task := supervise.Go(t.Context(), "test-vault-lock-cancel", func(tctx context.Context) error {
-		errCh <- svc.Send(tctx, &SendInput{
+	task := supervise.Go(t.Context(), "test-client-disconnect", func(_ context.Context) error {
+		errCh <- svc.Send(clientCtx, &SendInput{
 			WorkspaceID: testWSID, Owner: testOwnerConn1, InlineRequest: &Request{
-				Schema: 1, Name: "hang", Protocol: ProtocolHTTP,
+				Schema: 1, Name: "disconnect", Protocol: ProtocolHTTP,
 				Target: &HTTPTarget{Method: http.MethodGet, URL: hangSrv.URL},
 			},
 		}, func(ExchangeEvent) error { return nil })
-		done.Store(true)
 		return nil
 	})
 	testutil.Await(t, entered)
-	svc.OnVaultLock()
+	disconnect()
 	if gotErr := testutil.Await(t, errCh); errcode.CodeOf(gotErr) != errcode.APIClientCanceled {
-		t.Fatalf("vault lock cancel err = %v, want apiclient.canceled", gotErr)
+		t.Fatalf("client disconnect err = %v, want apiclient.canceled", gotErr)
 	}
 	if werr := task.Wait(); werr != nil {
 		t.Fatalf("task.Wait: %v", werr)
+	}
+	svc.sendMu.Lock()
+	inflight := svc.wsInflight[testWSID]
+	svc.sendMu.Unlock()
+	if inflight != 0 {
+		t.Fatalf("wsInflight after client disconnect = %d, want 0", inflight)
 	}
 }

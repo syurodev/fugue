@@ -1,6 +1,7 @@
 package apiclient
 
 import (
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,10 +24,10 @@ type Redactor struct {
 	maxLen int
 }
 
-// NewRedactor builds a Redactor initialized with the provided secret values and
-// their URL-encoded variants (query and path escaped).
+// NewRedactor builds a Redactor initialized with the provided secret values,
+// their URL-encoded variants (query and path escaped), and JSON-escaped variants.
 func NewRedactor(usedSecrets []redact.Secret) *Redactor {
-	b := newRedactorBuilder(len(usedSecrets) * 3)
+	b := newRedactorBuilder(len(usedSecrets) * 5)
 	for _, s := range usedSecrets {
 		raw := s.Reveal()
 		if raw == "" {
@@ -35,6 +36,7 @@ func NewRedactor(usedSecrets []redact.Secret) *Redactor {
 		b.addVariant(raw)
 		b.addVariant(url.QueryEscape(raw))
 		b.addVariant(url.PathEscape(raw))
+		b.addJSONVariants(raw)
 	}
 	slices.SortFunc(b.short, func(a, b redact.Secret) int {
 		la, lb := len(a.Reveal()), len(b.Reveal())
@@ -44,6 +46,16 @@ func NewRedactor(usedSecrets []redact.Secret) *Redactor {
 		return strings.Compare(a.Reveal(), b.Reveal())
 	})
 	return &Redactor{det: secrets.New(b.known, secrets.Options{}), short: b.short, maxLen: b.maxLen}
+}
+
+func (b *redactorBuilder) addJSONVariants(raw string) {
+	enc, err := json.Marshal(raw)
+	if err != nil || len(enc) < 2 {
+		return
+	}
+	inner := string(enc[1 : len(enc)-1])
+	b.addVariant(inner)
+	b.addVariant(strings.ReplaceAll(inner, "/", `\/`))
 }
 
 type redactorBuilder struct {

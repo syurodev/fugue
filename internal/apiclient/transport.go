@@ -55,6 +55,7 @@ type TransportOpenInput struct {
 	PreResolved       *PinnedTarget
 	SaveBodyPath      string
 	SaveOverwrite     bool
+	SpendSaveGrant    func() (path string, overwrite bool, err error)
 	PreviewCapBytes   int64
 	MaxResponseBytes  int64
 	Redactor          *Redactor
@@ -62,14 +63,15 @@ type TransportOpenInput struct {
 
 // OutboundMessage is a single protocol-neutral message sent over a Conn.
 type OutboundMessage struct {
-	Action         string
-	TargetURL      redact.Secret
-	Metadata       []SecretKeyValue
-	AuthHeaderName string
-	ContentType    string
-	Body           io.ReadCloser
-	BodySize       int64
-	BodyFactory    func(context.Context) (io.ReadCloser, int64, error)
+	Action                 string
+	TargetURL              redact.Secret
+	Metadata               []SecretKeyValue
+	AuthHeaderName         string
+	ContentType            string
+	Body                   io.ReadCloser
+	BodySize               int64
+	BodyFactory            func(context.Context) (io.ReadCloser, int64, error)
+	BodyHasSecretOrUnknown bool
 }
 
 // SentMeta summarizes a sent outbound message with masked metadata.

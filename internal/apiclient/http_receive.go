@@ -1,6 +1,7 @@
 package apiclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -42,7 +43,7 @@ func (c *httpConn) Receive(ctx context.Context, emit func(ExchangeEvent) error) 
 	if err := c.emitResponseHead(resp, emit); err != nil {
 		return CloseSummary{}, err
 	}
-	total, truncated, saved, err := c.streamResponseBody(ctx, lastMethod, resp, emit)
+	total, truncated, savedPath, err := c.streamResponseBody(ctx, lastMethod, resp, emit)
 	if err != nil {
 		return CloseSummary{}, err
 	}
@@ -53,8 +54,8 @@ func (c *httpConn) Receive(ctx context.Context, emit func(ExchangeEvent) error) 
 		BytesSent:      bytesSent,
 		BytesReceived:  total,
 		BodyTruncated:  truncated,
-		SavedToFile:    saved,
-		SavedPath:      c.in.SaveBodyPath,
+		SavedToFile:    savedPath != "",
+		SavedPath:      savedPath,
 		RedirectChain:  hops,
 		InsecureTLS:    c.insecureTLS,
 		MetadataTarget: metaTarget,
@@ -93,60 +94,95 @@ func shouldSkipBodyDecode(method string, resp *http.Response) bool {
 	return resp.ContentLength == 0
 }
 
-func (c *httpConn) streamResponseBody(ctx context.Context, method string, resp *http.Response, emit func(ExchangeEvent) error) (int64, bool, bool, error) {
-	if shouldSkipBodyDecode(method, resp) {
-		return 0, false, false, nil
+func peekFirstResponseChunk(dec io.Reader) (io.Reader, bool, error) {
+	firstBuf := make([]byte, responseChunkBytes)
+	firstN, firstErr := dec.Read(firstBuf)
+	if firstErr != nil && !errors.Is(firstErr, io.EOF) {
+		code := errcode.CodeOf(firstErr)
+		if code == "" {
+			code = errcode.APIClientInvalid
+		}
+		return nil, false, errcode.Wrap(code, "read response body", firstErr)
 	}
-	dec, err := openResponseDecoder(resp.Body, resp.Header.Get("Content-Encoding"), c.maxResp)
-	if err != nil {
-		return 0, false, false, err
+	if firstN == 0 {
+		return nil, true, nil
 	}
-	defer closeQuietly(dec)
+	src := io.Reader(bytes.NewReader(firstBuf[:firstN]))
+	if !errors.Is(firstErr, io.EOF) {
+		src = io.MultiReader(src, dec)
+	}
+	return src, false, nil
+}
 
-	saveTgt, saveF, tmpName, err := c.openSaveFileIfRequested()
-	if err != nil {
-		return 0, false, false, err
-	}
-	if saveTgt != nil {
-		defer saveTgt.close()
-		defer saveTgt.removeTemp(tmpName)
-	}
-	total, truncated, err := c.copyResponseChunks(ctx, dec, saveF, emit)
+func closeAndCommitSaveFile(saveTgt *saveTarget, saveF io.WriteCloser, tmpName, savedPath string, overwrite bool, err error) (string, error) {
 	if saveF != nil {
 		if cerr := saveF.Close(); cerr != nil && err == nil {
 			err = badSavePath("could not close saved response file")
 		}
 	}
-	if err != nil {
-		return total, truncated, false, err
+	if err != nil || saveTgt == nil {
+		return "", err
 	}
-	if saveTgt != nil {
-		if cerr := saveTgt.commitTemp(tmpName); cerr != nil {
-			return total, truncated, false, cerr
-		}
-		return total, truncated, true, nil
+	if cerr := saveTgt.commitTemp(tmpName, overwrite); cerr != nil {
+		return "", cerr
 	}
-	return total, truncated, false, nil
+	return savedPath, nil
 }
 
-func (c *httpConn) openSaveFileIfRequested() (*saveTarget, io.WriteCloser, string, error) {
-	if c.in.SaveBodyPath == "" {
-		return nil, nil, "", nil
+func (c *httpConn) streamResponseBody(ctx context.Context, method string, resp *http.Response, emit func(ExchangeEvent) error) (int64, bool, string, error) {
+	if shouldSkipBodyDecode(method, resp) {
+		return 0, false, "", nil
 	}
-	saveTgt, err := resolveSaveTarget(c.in.SaveBodyPath)
+	dec, err := openResponseDecoder(resp.Body, resp.Header.Get("Content-Encoding"), c.maxResp)
 	if err != nil {
-		return nil, nil, "", err
+		return 0, false, "", err
 	}
-	if saveTgt.exists && !c.in.SaveOverwrite {
+	defer closeQuietly(dec)
+
+	src, empty, err := peekFirstResponseChunk(dec)
+	if err != nil || empty {
+		return 0, false, "", err
+	}
+	savedPath, saveTgt, saveF, tmpName, overwrite, err := c.openSaveFileIfRequested()
+	if err != nil {
+		return 0, false, "", err
+	}
+	if saveTgt != nil {
+		defer saveTgt.close()
+		defer saveTgt.removeTemp(tmpName)
+	}
+	total, truncated, err := c.copyResponseChunks(ctx, src, saveF, emit)
+	finalPath, saveErr := closeAndCommitSaveFile(saveTgt, saveF, tmpName, savedPath, overwrite, err)
+	return total, truncated, finalPath, saveErr
+}
+
+func (c *httpConn) openSaveFileIfRequested() (string, *saveTarget, io.WriteCloser, string, bool, error) {
+	savePath := c.in.SaveBodyPath
+	overwrite := c.in.SaveOverwrite
+	if c.in.SpendSaveGrant != nil {
+		p, ov, err := c.in.SpendSaveGrant()
+		if err != nil {
+			return "", nil, nil, "", false, err
+		}
+		savePath, overwrite = p, ov
+	}
+	if savePath == "" {
+		return "", nil, nil, "", false, nil
+	}
+	saveTgt, err := resolveSaveTarget(savePath)
+	if err != nil {
+		return "", nil, nil, "", false, err
+	}
+	if saveTgt.exists && !overwrite {
 		saveTgt.close()
-		return nil, nil, "", badSavePath("the file already exists and overwrite was not confirmed")
+		return "", nil, nil, "", false, badSavePath("the file already exists and overwrite was not confirmed")
 	}
 	f, name, ferr := saveTgt.createTemp(c.in.ExchangeID)
 	if ferr != nil {
 		saveTgt.close()
-		return nil, nil, "", ferr
+		return "", nil, nil, "", false, ferr
 	}
-	return saveTgt, f, name, nil
+	return savePath, saveTgt, f, name, overwrite, nil
 }
 
 type previewStreamState struct {

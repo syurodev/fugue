@@ -195,18 +195,19 @@ func (c *httpConn) Send(ctx context.Context, msg *OutboundMessage) (SentMeta, er
 }
 
 type hopState struct {
-	method         string
-	url            *url.URL
-	headers        http.Header
-	body           io.ReadCloser
-	bodySize       int64
-	origBodySize   int64
-	bodyFactory    func(context.Context) (io.ReadCloser, int64, error)
-	authHeaderName string
-	pin            *PinnedTarget
-	jar            http.CookieJar
-	sent           int64
-	extraBodies    []io.ReadCloser
+	method                 string
+	url                    *url.URL
+	headers                http.Header
+	body                   io.ReadCloser
+	bodySize               int64
+	origBodySize           int64
+	bodyHasSecretOrUnknown bool
+	bodyFactory            func(context.Context) (io.ReadCloser, int64, error)
+	authHeaderName         string
+	pin                    *PinnedTarget
+	jar                    http.CookieJar
+	sent                   int64
+	extraBodies            []io.ReadCloser
 }
 
 func (s *hopState) closeExtraBodies() {
@@ -218,16 +219,17 @@ func (s *hopState) closeExtraBodies() {
 
 func (c *httpConn) executeWithRedirects(ctx context.Context, msg *OutboundMessage, curURL *url.URL, headers http.Header) (SentMeta, error) {
 	st := &hopState{
-		method:         msg.Action,
-		url:            curURL,
-		headers:        headers,
-		body:           msg.Body,
-		bodySize:       msg.BodySize,
-		origBodySize:   msg.BodySize,
-		bodyFactory:    msg.BodyFactory,
-		authHeaderName: msg.AuthHeaderName,
-		pin:            c.currentPin,
-		jar:            c.transport.cookies.jar(c.in.WorkspaceID, c.in.EnvironmentName),
+		method:                 msg.Action,
+		url:                    curURL,
+		headers:                headers,
+		body:                   msg.Body,
+		bodySize:               msg.BodySize,
+		origBodySize:           msg.BodySize,
+		bodyHasSecretOrUnknown: msg.BodyHasSecretOrUnknown,
+		bodyFactory:            msg.BodyFactory,
+		authHeaderName:         msg.AuthHeaderName,
+		pin:                    c.currentPin,
+		jar:                    c.transport.cookies.jar(c.in.WorkspaceID, c.in.EnvironmentName),
 	}
 	defer st.closeExtraBodies()
 	for hop := 0; hop <= MaxRedirects; hop++ {
@@ -412,6 +414,9 @@ func (c *httpConn) prepareRedirectHop(resp *http.Response, st *hopState) (*url.U
 		return nil, "", errcode.New(errcode.APIClientEgressBlocked, "HTTPS to HTTP redirect downgrade is blocked for agents")
 	}
 	if !sameOrigin(st.url, nextURL) {
+		if (resp.StatusCode == http.StatusTemporaryRedirect || resp.StatusCode == http.StatusPermanentRedirect) && st.origBodySize > 0 && st.bodyHasSecretOrUnknown {
+			return nil, "", errcode.New(errcode.APIClientEgressBlocked, "refusing cross-origin redirect body replay containing secret or file content")
+		}
 		c.stripSensitiveHeadersForCrossOrigin(st.headers, st.authHeaderName)
 	}
 	c.recordRedirectHop(resp.StatusCode, nextURL.String(), downgraded)
@@ -443,23 +448,6 @@ func (c *httpConn) stripSensitiveHeadersForCrossOrigin(headers http.Header, auth
 	}
 }
 
-func parseRedirectLocation(curURL *url.URL, loc string) (*url.URL, error) {
-	if loc == "" {
-		return nil, errcode.New(errcode.APIClientInvalid, "redirect response missing Location header")
-	}
-	if hasCRLFOrNUL(loc) {
-		return nil, errcode.New(errcode.APIClientInvalid, "redirect Location contains forbidden control characters")
-	}
-	nextURL, err := curURL.Parse(loc)
-	if err != nil {
-		return nil, errcode.New(errcode.APIClientInvalid, "redirect Location is invalid")
-	}
-	if nextURL.Scheme != ProtocolHTTP && nextURL.Scheme != schemeHTTPS {
-		return nil, errcode.New(errcode.APIClientEgressBlocked, "redirect to non-HTTP scheme is not allowed")
-	}
-	return nextURL, nil
-}
-
 func (c *httpConn) recordRedirectHop(status int, rawURL string, downgraded bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -473,11 +461,18 @@ func (c *httpConn) recordRedirectHop(status int, rawURL string, downgraded bool)
 	})
 }
 
+func (c *httpConn) isConfirmedMetadataHost(host string) bool {
+	return c.in.MetadataConfirmed && c.in.PreResolved != nil && c.in.PreResolved.MetadataWarning && strings.EqualFold(c.in.PreResolved.Host, host)
+}
+
 func (c *httpConn) pinNextHop(ctx context.Context, nextURL *url.URL) (*PinnedTarget, error) {
 	host, port := hostAndPort(nextURL)
 	pin, err := c.transport.egress.ResolveAndPin(ctx, c.in.Caller, host, port)
 	if err != nil {
 		return nil, err
+	}
+	if pin.MetadataWarning && !c.isConfirmedMetadataHost(pin.Host) {
+		return nil, errcode.New(errcode.APIClientEgressBlocked, "redirect to cloud metadata address is blocked")
 	}
 	c.mu.Lock()
 	c.currentPin = pin

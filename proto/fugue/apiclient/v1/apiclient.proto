@@ -307,14 +307,14 @@ message PreviewRequestResponse {
 }
 
 message SendRequest {
+  reserved 7;
+  reserved "save_body_path";
   string workspace_id = 1;
   string root_name = 2;
   string path = 3;
   ApiRequest inline_request = 4;
   string environment_name = 5;
   string warning_confirmation_token = 6;
-  // save_body_path is refused if non-empty; use save_grant_token from RegisterSaveGrant.
-  string save_body_path = 7;
   string save_grant_token = 8;
 }
 

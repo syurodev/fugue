@@ -118,10 +118,20 @@ func (t *saveTarget) createTemp(exchangeID string) (*os.File, string, error) {
 	return f, name, nil
 }
 
-func (t *saveTarget) commitTemp(tmpName string) error {
-	if err := t.root.Rename(tmpName, t.base); err != nil {
+func (t *saveTarget) commitTemp(tmpName string, overwrite bool) error {
+	if overwrite {
+		if err := t.root.Rename(tmpName, t.base); err != nil {
+			return badSavePath("could not finalize saved response file")
+		}
+		return nil
+	}
+	if err := t.root.Link(tmpName, t.base); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return badSavePath("the file already exists and overwrite was not confirmed")
+		}
 		return badSavePath("could not finalize saved response file")
 	}
+	t.removeTemp(tmpName)
 	return nil
 }
 

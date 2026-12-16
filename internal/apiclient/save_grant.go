@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -20,10 +23,27 @@ const (
 
 type saveGrant struct {
 	path             string
+	dir              string
+	dirInfo          fs.FileInfo
 	workspaceID      string
 	owner            string
 	expires          time.Time
 	overwriteAllowed bool
+}
+
+func (g *saveGrant) verifyDirUnchanged() bool {
+	if g.dir == "" || g.dirInfo == nil {
+		return true
+	}
+	curDir, err := filepath.EvalSymlinks(filepath.Dir(g.path))
+	if err != nil || curDir != g.dir {
+		return false
+	}
+	curInfo, err := os.Stat(curDir)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(g.dirInfo, curInfo)
 }
 
 type saveGrants struct {
@@ -72,7 +92,12 @@ func (s *Service) RegisterSaveGrant(in *SaveGrantInput) (SaveGrant, error) {
 		return SaveGrant{}, err
 	}
 	exists := target.exists
+	dir := target.dir
 	target.close()
+	dirInfo, statErr := os.Stat(dir)
+	if statErr != nil || !dirInfo.IsDir() {
+		return SaveGrant{}, badSavePath("the directory cannot be inspected")
+	}
 	raw := make([]byte, saveGrantTokenBytes)
 	if err := s.rng.Read(raw); err != nil {
 		return SaveGrant{}, errcode.Wrap(errcode.Internal, "create save grant token", err)
@@ -81,6 +106,8 @@ func (s *Service) RegisterSaveGrant(in *SaveGrantInput) (SaveGrant, error) {
 	now := s.clk.Now()
 	g := saveGrant{
 		path:             in.Path,
+		dir:              dir,
+		dirInfo:          dirInfo,
 		workspaceID:      in.WorkspaceID,
 		owner:            in.Owner,
 		expires:          now.Add(SaveGrantTTL),
@@ -107,6 +134,28 @@ func (g *saveGrants) add(key [sha256.Size]byte, item *saveGrant, now time.Time) 
 	return true
 }
 
+func (g *saveGrants) peek(token, owner, workspaceID string, now time.Time) (saveGrant, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := grantTokenKey(token)
+	item, ok := g.m[key]
+	if !ok {
+		return saveGrant{}, errSaveGrantInvalid()
+	}
+	if !now.Before(item.expires) {
+		delete(g.m, key)
+		return saveGrant{}, errSaveGrantInvalid()
+	}
+	if !sameTextConst(item.owner, owner) || !sameTextConst(item.workspaceID, workspaceID) {
+		return saveGrant{}, errSaveGrantInvalid()
+	}
+	if !item.verifyDirUnchanged() {
+		delete(g.m, key)
+		return saveGrant{}, errSaveGrantInvalid()
+	}
+	return item, nil
+}
+
 func (g *saveGrants) spend(token, owner, workspaceID string, now time.Time) (saveGrant, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -123,6 +172,9 @@ func (g *saveGrants) spend(token, owner, workspaceID string, now time.Time) (sav
 		return saveGrant{}, errSaveGrantInvalid()
 	}
 	delete(g.m, key)
+	if !item.verifyDirUnchanged() {
+		return saveGrant{}, errSaveGrantInvalid()
+	}
 	return item, nil
 }
 

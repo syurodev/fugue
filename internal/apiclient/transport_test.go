@@ -448,9 +448,14 @@ func TestAPIE06CancelStopsImmediatelyAndFreesConnection(t *testing.T) {
 
 func TestAPIE06CookiesScopedAndCleared(t *testing.T) {
 	t.Parallel()
-	var seenCookie string
+	var (
+		mu         sync.Mutex
+		seenCookie string
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		seenCookie = r.Header.Get("Cookie")
+		mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: "session", Value: "v1", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -461,7 +466,7 @@ func TestAPIE06CookiesScopedAndCleared(t *testing.T) {
 	seedEnv(t, svc, &Environment{Schema: 1, Name: testEnvDev, EnvLabel: testEnvDev})
 	seedEnv(t, svc, &Environment{Schema: 1, Name: testEnvStg, EnvLabel: testEnvStg})
 
-	send := func(env string) {
+	send := func(env string) string {
 		t.Helper()
 		err := svc.Send(t.Context(), &SendInput{
 			WorkspaceID: testWSID, EnvironmentName: env, InlineRequest: &Request{
@@ -472,26 +477,25 @@ func TestAPIE06CookiesScopedAndCleared(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Send(%s): %v", env, err)
 		}
+		mu.Lock()
+		defer mu.Unlock()
+		return seenCookie
 	}
 	send(testEnvDev)
-	send(testEnvDev)
-	if !strings.Contains(seenCookie, "session=v1") {
-		t.Fatalf("dev second send cookie = %q, want session=v1", seenCookie)
+	if got := send(testEnvDev); !strings.Contains(got, "session=v1") {
+		t.Fatalf("dev second send cookie = %q, want session=v1", got)
 	}
-	send(testEnvStg)
-	if seenCookie != "" {
-		t.Fatalf("stg must not see dev cookie, got %q", seenCookie)
+	if got := send(testEnvStg); got != "" {
+		t.Fatalf("stg must not see dev cookie, got %q", got)
 	}
 	svc.ClearCookies(testWSID, testEnvDev)
-	send(testEnvDev)
-	if seenCookie != "" {
-		t.Fatalf("after ClearCookies dev cookie = %q, want empty", seenCookie)
+	if got := send(testEnvDev); got != "" {
+		t.Fatalf("after ClearCookies dev cookie = %q, want empty", got)
 	}
 	send(testEnvDev)
 	svc.OnVaultLock()
-	send(testEnvDev)
-	if seenCookie != "" {
-		t.Fatalf("after OnVaultLock dev cookie = %q, want empty", seenCookie)
+	if got := send(testEnvDev); got != "" {
+		t.Fatalf("after OnVaultLock dev cookie = %q, want empty", got)
 	}
 }
 
@@ -584,25 +588,55 @@ func assertDNSRebindingPinned(t *testing.T) {
 
 func assertCrossOriginAndLoopRedirects(t *testing.T) {
 	t.Helper()
-	var lastAuth, lastCookie string
+	var (
+		mu                   sync.Mutex
+		lastAuth, lastCookie string
+	)
 	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		lastAuth = r.Header.Get("Authorization")
 		lastCookie = r.Header.Get("Cookie")
+		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(targetSrv.Close)
-
 	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/cross" {
+		switch r.URL.Path {
+		case "/cross":
 			http.Redirect(w, r, targetSrv.URL, http.StatusFound)
-			return
-		}
-		if r.URL.Path == "/loop" {
+		case "/loop":
 			http.Redirect(w, r, "/loop", http.StatusFound)
 		}
 	}))
 	t.Cleanup(redirSrv.Close)
 
+	svc := newCrossOriginTestService(t)
+	err := svc.Send(t.Context(), &SendInput{
+		WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, InlineRequest: &Request{
+			Schema: 1, Name: "cross", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{
+				Method: http.MethodGet, URL: redirSrv.URL + "/cross",
+				Headers: []KeyValue{
+					{Key: "Authorization", Value: "Bearer {{auth_tok}}"},
+					{Key: "Cookie", Value: "{{ck_val}}"},
+				},
+			},
+		},
+	}, func(ExchangeEvent) error { return nil })
+	if err != nil {
+		t.Fatalf("cross-origin redirect: %v", err)
+	}
+	mu.Lock()
+	gotAuth, gotCookie := lastAuth, lastCookie
+	mu.Unlock()
+	if gotAuth != "" || gotCookie != "" {
+		t.Fatalf("cross-origin redirect must drop auth/cookie, got auth=%q cookie=%q", gotAuth, gotCookie)
+	}
+	assertRedirectLoopLimit(t, svc, redirSrv.URL+"/loop")
+}
+
+func newCrossOriginTestService(t *testing.T) *Service {
+	t.Helper()
 	const (
 		refAuth = "auth_ref"
 		refCK   = "ck_ref"
@@ -619,25 +653,7 @@ func assertCrossOriginAndLoopRedirects(t *testing.T) {
 			{Name: "ck_val", Secret: true, SecretRef: refCK, SecretScope: testScopeWorkspace},
 		},
 	})
-	err := svc.Send(t.Context(), &SendInput{
-		WorkspaceID: testWSID, RootName: testRootMain, EnvironmentName: testEnvDev, InlineRequest: &Request{
-			Schema: 1, Name: "cross", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{
-				Method: http.MethodGet, URL: redirSrv.URL + "/cross",
-				Headers: []KeyValue{
-					{Key: "Authorization", Value: "Bearer {{auth_tok}}"},
-					{Key: "Cookie", Value: "{{ck_val}}"},
-				},
-			},
-		},
-	}, func(ExchangeEvent) error { return nil })
-	if err != nil {
-		t.Fatalf("cross-origin redirect: %v", err)
-	}
-	if lastAuth != "" || lastCookie != "" {
-		t.Fatalf("cross-origin redirect must drop auth/cookie, got auth=%q cookie=%q", lastAuth, lastCookie)
-	}
-	assertRedirectLoopLimit(t, svc, redirSrv.URL+"/loop")
+	return svc
 }
 
 func assertRedirectLoopLimit(t *testing.T, svc *Service, loopURL string) {

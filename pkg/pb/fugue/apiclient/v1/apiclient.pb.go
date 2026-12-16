@@ -2808,11 +2808,9 @@ type SendRequest struct {
 	InlineRequest            *ApiRequest            `protobuf:"bytes,4,opt,name=inline_request,json=inlineRequest,proto3" json:"inline_request,omitempty"`
 	EnvironmentName          string                 `protobuf:"bytes,5,opt,name=environment_name,json=environmentName,proto3" json:"environment_name,omitempty"`
 	WarningConfirmationToken string                 `protobuf:"bytes,6,opt,name=warning_confirmation_token,json=warningConfirmationToken,proto3" json:"warning_confirmation_token,omitempty"`
-	// save_body_path is refused if non-empty; use save_grant_token from RegisterSaveGrant.
-	SaveBodyPath   string `protobuf:"bytes,7,opt,name=save_body_path,json=saveBodyPath,proto3" json:"save_body_path,omitempty"`
-	SaveGrantToken string `protobuf:"bytes,8,opt,name=save_grant_token,json=saveGrantToken,proto3" json:"save_grant_token,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	SaveGrantToken           string                 `protobuf:"bytes,8,opt,name=save_grant_token,json=saveGrantToken,proto3" json:"save_grant_token,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *SendRequest) Reset() {
@@ -2883,13 +2881,6 @@ func (x *SendRequest) GetEnvironmentName() string {
 func (x *SendRequest) GetWarningConfirmationToken() string {
 	if x != nil {
 		return x.WarningConfirmationToken
-	}
-	return ""
-}
-
-func (x *SendRequest) GetSaveBodyPath() string {
-	if x != nil {
-		return x.SaveBodyPath
 	}
 	return ""
 }
@@ -4743,16 +4734,15 @@ const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
 	"\aheaders\x18\x05 \x03(\v2\x1f.fugue.apiclient.v1.ApiKeyValueR\aheaders\x12/\n" +
 	"\x04body\x18\x06 \x01(\v2\x1b.fugue.apiclient.v1.ApiBodyR\x04body\x12/\n" +
 	"\x04auth\x18\a \x01(\v2\x1b.fugue.apiclient.v1.ApiAuthR\x04auth\x12)\n" +
-	"\x10secret_variables\x18\b \x03(\tR\x0fsecretVariables\"\xe1\x02\n" +
+	"\x10secret_variables\x18\b \x03(\tR\x0fsecretVariables\"\xd1\x02\n" +
 	"\vSendRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1b\n" +
 	"\troot_name\x18\x02 \x01(\tR\brootName\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12E\n" +
 	"\x0einline_request\x18\x04 \x01(\v2\x1e.fugue.apiclient.v1.ApiRequestR\rinlineRequest\x12)\n" +
 	"\x10environment_name\x18\x05 \x01(\tR\x0fenvironmentName\x12<\n" +
-	"\x1awarning_confirmation_token\x18\x06 \x01(\tR\x18warningConfirmationToken\x12$\n" +
-	"\x0esave_body_path\x18\a \x01(\tR\fsaveBodyPath\x12(\n" +
-	"\x10save_grant_token\x18\b \x01(\tR\x0esaveGrantToken\"\x95\x01\n" +
+	"\x1awarning_confirmation_token\x18\x06 \x01(\tR\x18warningConfirmationToken\x12(\n" +
+	"\x10save_grant_token\x18\b \x01(\tR\x0esaveGrantTokenJ\x04\b\a\x10\bR\x0esave_body_path\"\x95\x01\n" +
 	"\x0fApiPhaseTimings\x12\x15\n" +
 	"\x06dns_ms\x18\x01 \x01(\x03R\x05dnsMs\x12\x15\n" +
 	"\x06tcp_ms\x18\x02 \x01(\x03R\x05tcpMs\x12\x15\n" +

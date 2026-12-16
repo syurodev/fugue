@@ -43,6 +43,8 @@ func isMetadataAddr(addr netip.Addr) bool {
 	return containsAnyPrefix(addr, []string{
 		"169.254.169.254/32",
 		"169.254.170.2/32",
+		"168.63.129.16/32",
+		"192.0.0.192/32",
 		"fd00:ec2::254/128",
 		"100.100.100.200/32",
 	})
@@ -67,28 +69,42 @@ func isPrivateAddr(addr netip.Addr) bool {
 		"172.16.0.0/12",
 		"192.168.0.0/16",
 		"100.64.0.0/10",
-		"fc00::/7",
+		"192.0.0.0/24",
+		"198.18.0.0/15",
+		"240.0.0.0/4",
+		"255.255.255.255/32",
 		"0.0.0.0/8",
+		"fc00::/7",
+		"fec0::/10",
+		"2001:db8::/32",
 		"::/128",
 	})
 }
 
+func isISATAPAddr(b [16]byte) bool {
+	return (b[8] == 0x00 || b[8] == 0x02) && b[9] == 0x00 && b[10] == 0x5e && b[11] == 0xfe
+}
+
 // extractEmbeddedIPv4 checks IPv6 transition encodings that carry an IPv4 address:
-// NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16), and IPv4-compatible (::/96).
+// NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16), IPv4-compatible (::/96),
+// IPv4-translated (::ffff:0:0:0/96), and ISATAP (::5efe:a.b.c.d or ::200:5efe:a.b.c.d).
 func extractEmbeddedIPv4(addr netip.Addr) (netip.Addr, bool, bool) {
 	if !addr.Is6() {
 		return netip.Addr{}, false, false
 	}
 	b := addr.As16()
+	tail4 := netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})
 	switch {
 	case netip.MustParsePrefix("64:ff9b::/96").Contains(addr):
-		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, false
+		return tail4, true, false
 	case netip.MustParsePrefix("64:ff9b:1::/48").Contains(addr):
-		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, true
+		return tail4, true, true
 	case netip.MustParsePrefix("2002::/16").Contains(addr):
 		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true, false
-	case netip.MustParsePrefix("::/96").Contains(addr) && !addr.IsUnspecified() && !addr.IsLoopback():
-		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true, false
+	case netip.MustParsePrefix("::ffff:0:0:0/96").Contains(addr),
+		netip.MustParsePrefix("::/96").Contains(addr) && !addr.IsUnspecified() && !addr.IsLoopback(),
+		isISATAPAddr(b):
+		return tail4, true, false
 	default:
 		return netip.Addr{}, false, false
 	}

@@ -226,30 +226,42 @@ func TestAPISaveGrantEnforcement(t *testing.T) {
 		t.Fatalf("non-app RegisterSaveGrant = %v, want permission_denied", err)
 	}
 
-	rawStream, err := apiApp.Send(t.Context(), connect.NewRequest(&apiclientv1.SendRequest{
-		WorkspaceId: wsID, SaveBodyPath: savePath,
-	}))
-	if err == nil {
-		rawStream.Receive()
-		err = rawStream.Err()
-		if cerr := rawStream.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-	}
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("Send with raw save_body_path = %v, want invalid_argument", err)
-	}
-
 	grantRes, gerr := apiApp.RegisterSaveGrant(t.Context(), connect.NewRequest(&apiclientv1.RegisterSaveGrantRequest{
 		WorkspaceId: wsID, Path: savePath,
 	}))
 	if gerr != nil || grantRes.Msg.GetToken() == "" {
 		t.Fatalf("app RegisterSaveGrant = (%v, %v)", grantRes, gerr)
 	}
+
+	// Foreign connection cannot spend the grant registered by app connection.
+	assertForeignSaveGrantRefused(t, v.sockPath, wsID, grantRes.Msg.GetToken())
+
 	if _, err := apiCLI.ApproveSecretBinding(t.Context(), connect.NewRequest(&apiclientv1.ApproveSecretBindingRequest{
 		WorkspaceId: wsID, RootName: workspaceTestMainRoot, EnvironmentName: "dev", VariableName: "t", SecretRef: "r", SecretScope: "workspace",
 	})); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("non-app ApproveSecretBinding = %v, want permission_denied", err)
+	}
+}
+
+func assertForeignSaveGrantRefused(t *testing.T, sockPath, wsID, tok string) {
+	t.Helper()
+	hostApp2, hcApp2 := newTestClient(t, sockPath)
+	if _, err := hostApp2.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_APP, "v1")); err != nil {
+		t.Fatalf("Hello app2: %v", err)
+	}
+	apiApp2 := apiclientv1connect.NewApiClientServiceClient(hcApp2, testBaseURL)
+	foreignStream, ferr := apiApp2.Send(t.Context(), connect.NewRequest(&apiclientv1.SendRequest{
+		WorkspaceId: wsID, SaveGrantToken: tok,
+	}))
+	if ferr == nil {
+		foreignStream.Receive()
+		ferr = foreignStream.Err()
+		if cerr := foreignStream.Close(); cerr != nil && ferr == nil {
+			ferr = cerr
+		}
+	}
+	if connect.CodeOf(ferr) != connect.CodeFailedPrecondition && connect.CodeOf(ferr) != connect.CodeInvalidArgument && connect.CodeOf(ferr) != connect.CodePermissionDenied {
+		t.Fatalf("foreign SaveGrantToken Send = %v, want non-ok error", ferr)
 	}
 }
 

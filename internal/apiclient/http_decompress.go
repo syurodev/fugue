@@ -202,14 +202,17 @@ func newDecoderForEncoding(raw io.Reader, enc string, maxBytes int64) (io.Reader
 func newDeflateDecoder(raw io.Reader) (io.Reader, io.Closer, error) {
 	var head [2]byte
 	n, readErr := io.ReadFull(raw, head[:])
-	_ = readErr // short or EOF body falls through to raw flate reader.
-	combined := io.MultiReader(bytes.NewReader(head[:n]), raw)
+	if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		return nil, nil, errcode.Wrap(errcode.APIClientInvalid, "read deflate header", readErr)
+	}
 	if n == 2 && (head[0]&0x0f) == 8 && (int(head[0])<<8|int(head[1]))%31 == 0 {
-		zr, err := zlib.NewReader(combined)
+		zlibSrc := io.MultiReader(bytes.NewReader(head[:n]), raw)
+		zr, err := zlib.NewReader(zlibSrc)
 		if err == nil {
 			return zr, zr, nil
 		}
 	}
-	fr := flate.NewReader(combined)
+	flateSrc := io.MultiReader(bytes.NewReader(head[:n]), raw)
+	fr := flate.NewReader(flateSrc)
 	return fr, fr, nil
 }

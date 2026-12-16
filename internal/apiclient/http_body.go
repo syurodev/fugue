@@ -182,45 +182,60 @@ func buildAuthHeader(a *SecretAuth) (SecretKeyValue, bool, error) {
 	}
 }
 
+type outboundBody struct {
+	rc                 io.ReadCloser
+	contentType        string
+	size               int64
+	factory            func(context.Context) (io.ReadCloser, int64, error)
+	hasSecretOrUnknown bool
+}
+
 // buildOutboundBody builds the request body reader, content type, size and a
 // BodyFactory for replaying the body on 307/308 redirects.
-func buildOutboundBody(ctx context.Context, workspaceID, rootName string, sv *SendView, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
+func buildOutboundBody(ctx context.Context, workspaceID, rootName string, sv *SendView, wsFiles WorkspaceFilePort, redactor *Redactor) (outboundBody, error) {
 	switch sv.BodyKind {
 	case "", BodyNone:
-		return nil, "", 0, nil, nil
+		return outboundBody{}, nil
 	case BodyText:
-		return bytesBodyWithFactory(sv.BodyText.Reveal(), "text/plain; charset=utf-8")
+		return bytesBodyWithFactory(sv.BodyText.Reveal(), "text/plain; charset=utf-8", redactor)
 	case BodyJSON:
-		return bytesBodyWithFactory(sv.BodyText.Reveal(), "application/json")
+		return bytesBodyWithFactory(sv.BodyText.Reveal(), "application/json", redactor)
 	case BodyXML:
-		return bytesBodyWithFactory(sv.BodyText.Reveal(), "application/xml")
+		return bytesBodyWithFactory(sv.BodyText.Reveal(), "application/xml", redactor)
 	case BodyFormURLEncoded:
-		return buildFormBody(sv.BodyForm)
+		return buildFormBody(sv.BodyForm, redactor)
 	case BodyMultipart:
-		return buildMultipartBody(ctx, workspaceID, rootName, sv.BodyMultipart, wsFiles)
+		return buildMultipartBody(ctx, workspaceID, rootName, sv.BodyMultipart, wsFiles, redactor)
 	case BodyFile:
 		return buildFileBody(ctx, workspaceID, rootName, sv.BodyFilePath, wsFiles)
 	default:
-		return nil, "", 0, nil, errcode.New(errcode.APIClientInvalid, "unsupported body kind: "+sv.BodyKind)
+		return outboundBody{}, errcode.New(errcode.APIClientInvalid, "unsupported body kind: "+sv.BodyKind)
 	}
 }
 
-func bytesBodyWithFactory(text, contentType string) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
+func bytesBodyWithFactory(text, contentType string, redactor *Redactor) (outboundBody, error) {
 	n := int64(len(text))
 	if n > MaxRequestBodyBytes {
-		return nil, "", 0, nil, errcode.New(errcode.APIClientLimitExceeded, "request body exceeds 32 MiB limit")
+		return outboundBody{}, errcode.New(errcode.APIClientLimitExceeded, "request body exceeds 32 MiB limit")
 	}
 	if n == 0 {
-		return nil, contentType, 0, nil, nil
+		return outboundBody{contentType: contentType}, nil
 	}
 	data := []byte(text)
+	hasSec := redactor != nil && redactor.ContainsSecret(text)
 	factory := func(_ context.Context) (io.ReadCloser, int64, error) {
 		return io.NopCloser(bytes.NewReader(data)), n, nil
 	}
-	return io.NopCloser(bytes.NewReader(data)), contentType, n, factory, nil
+	return outboundBody{
+		rc:                 io.NopCloser(bytes.NewReader(data)),
+		contentType:        contentType,
+		size:               n,
+		factory:            factory,
+		hasSecretOrUnknown: hasSec,
+	}, nil
 }
 
-func buildFormBody(form []SecretKeyValue) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
+func buildFormBody(form []SecretKeyValue, redactor *Redactor) (outboundBody, error) {
 	vals := url.Values{}
 	for _, kv := range form {
 		if !kv.Enabled {
@@ -228,19 +243,19 @@ func buildFormBody(form []SecretKeyValue) (io.ReadCloser, string, int64, func(co
 		}
 		vals.Add(kv.Key, kv.Value.Reveal())
 	}
-	return bytesBodyWithFactory(vals.Encode(), "application/x-www-form-urlencoded")
+	return bytesBodyWithFactory(vals.Encode(), "application/x-www-form-urlencoded", redactor)
 }
 
-func buildFileBody(ctx context.Context, workspaceID, rootName, relPath string, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
+func buildFileBody(ctx context.Context, workspaceID, rootName, relPath string, wsFiles WorkspaceFilePort) (outboundBody, error) {
 	if relPath == "" {
-		return nil, "", 0, nil, errcode.New(errcode.APIClientInvalid, "file body path is required")
+		return outboundBody{}, errcode.New(errcode.APIClientInvalid, "file body path is required")
 	}
 	if wsFiles == nil {
-		return nil, "", 0, nil, errcode.New(errcode.Unavailable, "workspace file port is unavailable")
+		return outboundBody{}, errcode.New(errcode.Unavailable, "workspace file port is unavailable")
 	}
 	rc, size, err := wsFiles.OpenWorkspaceFile(ctx, workspaceID, rootName, relPath, MaxRequestBodyBytes)
 	if err != nil {
-		return nil, "", 0, nil, mapFileErr("open body file", err)
+		return outboundBody{}, mapFileErr("open body file", err)
 	}
 	factory := func(rctx context.Context) (io.ReadCloser, int64, error) {
 		frc, fsize, ferr := wsFiles.OpenWorkspaceFile(rctx, workspaceID, rootName, relPath, MaxRequestBodyBytes)
@@ -249,33 +264,49 @@ func buildFileBody(ctx context.Context, workspaceID, rootName, relPath string, w
 		}
 		return frc, fsize, nil
 	}
-	return rc, "application/octet-stream", size, factory, nil
+	return outboundBody{
+		rc:                 rc,
+		contentType:        "application/octet-stream",
+		size:               size,
+		factory:            factory,
+		hasSecretOrUnknown: true,
+	}, nil
 }
 
-func buildMultipartBody(ctx context.Context, workspaceID, rootName string, parts []SecretMultipartPart, wsFiles WorkspaceFilePort) (io.ReadCloser, string, int64, func(context.Context) (io.ReadCloser, int64, error), error) {
+func buildMultipartBody(ctx context.Context, workspaceID, rootName string, parts []SecretMultipartPart, wsFiles WorkspaceFilePort, redactor *Redactor) (outboundBody, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
+	hasSec := false
 	for _, p := range parts {
 		if !p.Enabled {
 			continue
 		}
+		if p.FilePath != "" || (redactor != nil && redactor.ContainsSecret(p.Value.Reveal())) {
+			hasSec = true
+		}
 		if err := writeMultipartPart(ctx, w, workspaceID, rootName, p, wsFiles, &buf); err != nil {
 			closeQuietly(w)
-			return nil, "", 0, nil, err
+			return outboundBody{}, err
 		}
 	}
 	if err := w.Close(); err != nil {
-		return nil, "", 0, nil, errcode.Wrap(errcode.Internal, "finalize multipart body", err)
+		return outboundBody{}, errcode.Wrap(errcode.Internal, "finalize multipart body", err)
 	}
 	if int64(buf.Len()) > MaxRequestBodyBytes {
-		return nil, "", 0, nil, errcode.New(errcode.APIClientLimitExceeded, "multipart request body exceeds 32 MiB limit")
+		return outboundBody{}, errcode.New(errcode.APIClientLimitExceeded, "multipart request body exceeds 32 MiB limit")
 	}
 	data := buf.Bytes()
 	n := int64(len(data))
 	factory := func(_ context.Context) (io.ReadCloser, int64, error) {
 		return io.NopCloser(bytes.NewReader(data)), n, nil
 	}
-	return io.NopCloser(bytes.NewReader(data)), w.FormDataContentType(), n, factory, nil
+	return outboundBody{
+		rc:                 io.NopCloser(bytes.NewReader(data)),
+		contentType:        w.FormDataContentType(),
+		size:               n,
+		factory:            factory,
+		hasSecretOrUnknown: hasSec,
+	}, nil
 }
 
 func writeMultipartPart(ctx context.Context, w *multipart.Writer, workspaceID, rootName string, p SecretMultipartPart, wsFiles WorkspaceFilePort, buf *bytes.Buffer) error {
@@ -336,6 +367,23 @@ func writeMultipartFilePart(ctx context.Context, w *multipart.Writer, workspaceI
 
 func escapeQuote(s string) string {
 	return strings.NewReplacer("\\", "\\\\", `"`, `\"`).Replace(s)
+}
+
+func parseRedirectLocation(curURL *url.URL, loc string) (*url.URL, error) {
+	if loc == "" {
+		return nil, errcode.New(errcode.APIClientInvalid, "redirect response missing Location header")
+	}
+	if hasCRLFOrNUL(loc) {
+		return nil, errcode.New(errcode.APIClientInvalid, "redirect Location contains forbidden control characters")
+	}
+	nextURL, err := curURL.Parse(loc)
+	if err != nil {
+		return nil, errcode.New(errcode.APIClientInvalid, "redirect Location is invalid")
+	}
+	if nextURL.Scheme != ProtocolHTTP && nextURL.Scheme != schemeHTTPS {
+		return nil, errcode.New(errcode.APIClientEgressBlocked, "redirect to non-HTTP scheme is not allowed")
+	}
+	return nextURL, nil
 }
 
 func closeQuietly(c io.Closer) {

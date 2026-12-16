@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"net/url"
 	"path"
@@ -23,8 +24,6 @@ type SendInput struct {
 	Caller                   CallerKind
 	WarningConfirmationToken string
 	SaveGrantToken           string
-	// SaveBodyPath is refused if non-empty; callers must pass SaveGrantToken.
-	SaveBodyPath string
 }
 
 type sendPlan struct {
@@ -49,9 +48,6 @@ func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEve
 	}
 	if emit == nil {
 		return errcode.New(errcode.APIClientInvalid, "event emitter is required")
-	}
-	if in.SaveBodyPath != "" {
-		return errcode.New(errcode.InvalidArgument, "a response save file must be named through a save grant token, not a raw path")
 	}
 	caller := in.Caller
 	if caller == "" {
@@ -238,30 +234,41 @@ func (s *Service) evaluateWarnings(ctx context.Context, caller CallerKind, plan 
 	return pin, warnings, nil
 }
 
-func (s *Service) resolveSaveGrant(in *SendInput) (savePath string, overwrite bool, err error) {
+func (s *Service) validateSaveGrant(in *SendInput) error {
 	if in.SaveGrantToken == "" {
-		return "", false, nil
+		return nil
 	}
-	grant, gerr := s.grants.spend(in.SaveGrantToken, in.Owner, in.WorkspaceID, s.clk.Now())
-	if gerr != nil {
-		return "", false, gerr
+	_, err := s.grants.peek(in.SaveGrantToken, in.Owner, in.WorkspaceID, s.clk.Now())
+	return err
+}
+
+func (s *Service) makeSpendSaveGrant(in *SendInput) func() (string, bool, error) {
+	if in.SaveGrantToken == "" {
+		return nil
 	}
-	return grant.path, grant.overwriteAllowed, nil
+	tok, owner, wsID := in.SaveGrantToken, in.Owner, in.WorkspaceID
+	return func() (string, bool, error) {
+		grant, err := s.grants.spend(tok, owner, wsID, s.clk.Now())
+		if err != nil {
+			return "", false, err
+		}
+		return grant.path, grant.overwriteAllowed, nil
+	}
 }
 
 type preparedSend struct {
-	exID           string
-	redactor       *Redactor
-	targetURL      string
-	headers        []SecretKeyValue
-	authHeaderName string
-	contentType    string
-	bodyRC         io.ReadCloser
-	bodySize       int64
-	bodyFactory    func(context.Context) (io.ReadCloser, int64, error)
-	savePath       string
-	saveOverwrite  bool
-	metaConfirmed  bool
+	exID                   string
+	redactor               *Redactor
+	targetURL              string
+	headers                []SecretKeyValue
+	authHeaderName         string
+	contentType            string
+	bodyRC                 io.ReadCloser
+	bodySize               int64
+	bodyFactory            func(context.Context) (io.ReadCloser, int64, error)
+	bodyHasSecretOrUnknown bool
+	spendSaveGrant         func() (string, bool, error)
+	metaConfirmed          bool
 }
 
 func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) error {
@@ -290,9 +297,25 @@ func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller Cal
 	return s.runExchangeLifecycle(exCtx, in, caller, plan, prePin, prep, &timedOut, emit)
 }
 
+func collectSendSecrets(sv *SendView) []redact.Secret {
+	out := append([]redact.Secret(nil), sv.UsedSecrets...)
+	if sv.Auth != nil && sv.Auth.Type == AuthBasic {
+		creds := sv.Auth.Username + ":" + sv.Auth.Password.Reveal()
+		for _, enc := range []*base64.Encoding{
+			base64.StdEncoding,
+			base64.RawStdEncoding,
+			base64.URLEncoding,
+			base64.RawURLEncoding,
+		} {
+			b64 := enc.EncodeToString([]byte(creds))
+			out = append(out, redact.NewSecret(b64), redact.NewSecret("Basic "+b64))
+		}
+	}
+	return out
+}
+
 func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *SendView, metaConfirmed bool) (*preparedSend, error) {
-	savePath, saveOverwrite, gerr := s.resolveSaveGrant(in)
-	if gerr != nil {
+	if gerr := s.validateSaveGrant(in); gerr != nil {
 		return nil, gerr
 	}
 	targetURL, err := validateAndBuildURL(sv)
@@ -303,13 +326,14 @@ func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *Send
 	if err != nil {
 		return nil, err
 	}
-	bodyRC, contentType, bodySize, bodyFactory, err := buildOutboundBody(ctx, in.WorkspaceID, in.RootName, sv, s.wsFiles)
+	redactor := NewRedactor(collectSendSecrets(sv))
+	body, err := buildOutboundBody(ctx, in.WorkspaceID, in.RootName, sv, s.wsFiles, redactor)
 	if err != nil {
 		return nil, err
 	}
 	exID, idErr := s.ids.NewID()
 	if idErr != nil {
-		closeQuietly(bodyRC)
+		closeQuietly(body.rc)
 		return nil, errcode.Wrap(errcode.Internal, "generate exchange id", idErr)
 	}
 	authHdr := ""
@@ -317,18 +341,18 @@ func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *Send
 		authHdr = sv.Auth.APIKeyName
 	}
 	return &preparedSend{
-		exID:           exID,
-		redactor:       NewRedactor(sv.UsedSecrets),
-		targetURL:      targetURL,
-		headers:        headers,
-		authHeaderName: authHdr,
-		contentType:    contentType,
-		bodyRC:         bodyRC,
-		bodySize:       bodySize,
-		bodyFactory:    bodyFactory,
-		savePath:       savePath,
-		saveOverwrite:  saveOverwrite,
-		metaConfirmed:  metaConfirmed,
+		exID:                   exID,
+		redactor:               redactor,
+		targetURL:              targetURL,
+		headers:                headers,
+		authHeaderName:         authHdr,
+		contentType:            body.contentType,
+		bodyRC:                 body.rc,
+		bodySize:               body.size,
+		bodyFactory:            body.factory,
+		bodyHasSecretOrUnknown: body.hasSecretOrUnknown,
+		spendSaveGrant:         s.makeSpendSaveGrant(in),
+		metaConfirmed:          metaConfirmed,
 	}, nil
 }
 
@@ -342,7 +366,7 @@ func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, calle
 		ExchangeID: prep.exID, WorkspaceID: in.WorkspaceID, RootName: in.RootName, EnvironmentName: plan.envName,
 		Caller: caller, TargetURL: redact.NewSecret(prep.targetURL), DisplayURL: plan.display.URL,
 		FollowRedirects: followRedirects, VerifyTLS: verifyTLS, MetadataConfirmed: prep.metaConfirmed,
-		PreResolved: prePin, SaveBodyPath: prep.savePath, SaveOverwrite: prep.saveOverwrite,
+		PreResolved: prePin, SpendSaveGrant: prep.spendSaveGrant,
 		PreviewCapBytes: s.previewCapBytes, MaxResponseBytes: s.maxResponseBytes, Redactor: prep.redactor,
 	})
 	if err != nil {
@@ -354,6 +378,7 @@ func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, calle
 		Action: plan.display.Method, TargetURL: redact.NewSecret(prep.targetURL),
 		Metadata: prep.headers, AuthHeaderName: prep.authHeaderName,
 		ContentType: prep.contentType, Body: prep.bodyRC, BodySize: prep.bodySize, BodyFactory: prep.bodyFactory,
+		BodyHasSecretOrUnknown: prep.bodyHasSecretOrUnknown,
 	})
 	if err != nil {
 		return emitErr("send", err)
