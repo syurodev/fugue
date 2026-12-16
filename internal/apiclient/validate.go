@@ -74,16 +74,20 @@ func validateRequestMeta(req *Request) error {
 }
 
 func validateRequestTarget(protocol string, target Target) error {
+	if target == nil {
+		return nil
+	}
+	if t, ok := target.(*HTTPTarget); ok && t == nil {
+		return nil
+	}
+	if target.Protocol() != protocol {
+		return errcode.New(errcode.APIClientInvalid, "request target protocol does not match request protocol")
+	}
 	switch t := target.(type) {
 	case HTTPTarget:
 		return validateHTTPTarget(&t)
 	case *HTTPTarget:
-		if t != nil {
-			return validateHTTPTarget(t)
-		}
-		return nil
-	case nil:
-		return nil
+		return validateHTTPTarget(t)
 	default:
 		return errcode.New(errcode.APIClientUnsupportedProtocol, fmt.Sprintf("protocol %q is not supported yet", protocol))
 	}

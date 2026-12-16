@@ -12,7 +12,13 @@ import (
 	"unicode/utf8"
 )
 
-const apiRootPrefix = ".fugue/api"
+const (
+	apiRootPrefix    = ".fugue/api"
+	maxAPITreeIssues = 100
+	maxAPITreeDepth  = 16
+	maxAPIDirEntries = 10000
+	apiDirReadBatch  = 512
+)
 
 // checkAPIPath enforces that relPath is a clean root-relative path strictly
 // inside .fugue/api/.
@@ -82,7 +88,8 @@ func (s *Service) ListAPITree(ctx context.Context, workspaceID, rootName string,
 		return APITree{}, NewError(ErrPathOutsideRoot, "the .fugue/api path must be a directory")
 	}
 	var tree APITree
-	if err := walkAPIDir(root, apiRootPrefix, maxEntries, &tree); err != nil {
+	var capped bool
+	if err := walkAPIDir(root, apiRootPrefix, 0, maxEntries, &tree, &capped); err != nil {
 		return APITree{}, err
 	}
 	slices.Sort(tree.Files)
@@ -92,7 +99,21 @@ func (s *Service) ListAPITree(ctx context.Context, workspaceID, rootName string,
 		}
 		return strings.Compare(a.Reason, b.Reason)
 	})
+	if capped {
+		tree.Issues = append(tree.Issues, APITreeIssue{
+			Path:   apiRootPrefix,
+			Reason: "more entries were skipped",
+		})
+	}
 	return tree, nil
+}
+
+func recordAPIIssue(tree *APITree, capped *bool, p, reason string) {
+	if len(tree.Issues) >= maxAPITreeIssues {
+		*capped = true
+		return
+	}
+	tree.Issues = append(tree.Issues, APITreeIssue{Path: p, Reason: reason})
 }
 
 func closeOSRoot(root *os.Root) {
@@ -106,22 +127,31 @@ func readAPIDirEntries(root *os.Root, dir string) ([]os.DirEntry, string) {
 	if err != nil {
 		return nil, "directory could not be opened"
 	}
-	entries, readErr := f.ReadDir(-1)
-	closeReadOnly(f)
-	if readErr != nil {
-		return nil, "directory could not be read"
+	defer closeReadOnly(f)
+	var out []os.DirEntry
+	for {
+		batch, readErr := f.ReadDir(apiDirReadBatch)
+		if len(out)+len(batch) > maxAPIDirEntries {
+			return nil, "directory exceeds maximum entry count"
+		}
+		out = append(out, batch...)
+		if errors.Is(readErr, io.EOF) {
+			return out, ""
+		}
+		if readErr != nil {
+			return nil, "directory could not be read"
+		}
 	}
-	return entries, ""
 }
 
-func walkAPIDir(root *os.Root, dir string, maxEntries int, tree *APITree) error {
+func walkAPIDir(root *os.Root, dir string, depth, maxEntries int, tree *APITree, capped *bool) error {
 	entries, reason := readAPIDirEntries(root, dir)
 	if reason != "" {
-		tree.Issues = append(tree.Issues, APITreeIssue{Path: dir, Reason: reason})
+		recordAPIIssue(tree, capped, dir, reason)
 		return nil
 	}
 	for _, entry := range entries {
-		if err := visitAPIEntry(root, dir, entry.Name(), maxEntries, tree); err != nil {
+		if err := visitAPIEntry(root, dir, entry.Name(), depth, maxEntries, tree, capped); err != nil {
 			return err
 		}
 	}
@@ -136,22 +166,26 @@ func lstatAPIChild(root *os.Root, child string) (os.FileInfo, string) {
 	return info, ""
 }
 
-func visitAPIEntry(root *os.Root, dir, name string, maxEntries int, tree *APITree) error {
+func visitAPIEntry(root *os.Root, dir, name string, depth, maxEntries int, tree *APITree, capped *bool) error {
 	if name == "" || name == "." || name == ".." {
 		return nil
 	}
 	child := dir + "/" + name
 	info, reason := lstatAPIChild(root, child)
 	if reason != "" {
-		tree.Issues = append(tree.Issues, APITreeIssue{Path: child, Reason: reason})
+		recordAPIIssue(tree, capped, child, reason)
 		return nil
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		tree.Issues = append(tree.Issues, APITreeIssue{Path: child, Reason: "symlinks are not allowed inside .fugue/api/"})
+		recordAPIIssue(tree, capped, child, "symlinks are not allowed inside .fugue/api/")
 		return nil
 	}
 	if info.IsDir() {
-		return walkAPIDir(root, child, maxEntries, tree)
+		if depth >= maxAPITreeDepth {
+			recordAPIIssue(tree, capped, child, "directory is nested too deeply")
+			return nil
+		}
+		return walkAPIDir(root, child, depth+1, maxEntries, tree, capped)
 	}
 	if !info.Mode().IsRegular() {
 		return nil

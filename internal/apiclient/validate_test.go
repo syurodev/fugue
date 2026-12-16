@@ -116,3 +116,29 @@ func assertContainsSecretNamed(t *testing.T, label string, err error, varName, s
 		t.Fatalf("%s: error leaked secret value", label)
 	}
 }
+
+type foreignTarget struct{}
+
+func (foreignTarget) Protocol() string { return "grpc" }
+
+func TestAPIE02TargetProtocolMismatch(t *testing.T) {
+	t.Parallel()
+	mismatch := Request{
+		Schema:   1,
+		Name:     "mismatch",
+		Protocol: ProtocolHTTP,
+		Target:   foreignTarget{},
+	}
+	if err := ValidateRequest(&mismatch); errcode.CodeOf(err) != errcode.APIClientInvalid {
+		t.Fatalf("expected invalid for target protocol mismatch, got %v (%v)", errcode.CodeOf(err), err)
+	}
+	nilTarget := Request{
+		Schema:   1,
+		Name:     "empty http",
+		Protocol: ProtocolHTTP,
+		Target:   nil,
+	}
+	if err := ValidateRequest(&nilTarget); err != nil {
+		t.Fatalf("expected nil target with http protocol to pass, got %v", err)
+	}
+}

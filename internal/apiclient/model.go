@@ -61,9 +61,11 @@ const (
 )
 
 // Target is the typed protocol-specific portion of a Request.
-// Later protocols add a new concrete type without changing the rest of the
-// request model.
-type Target any
+// Later protocols add a new concrete type implementing Target without
+// changing the rest of the request model.
+type Target interface {
+	Protocol() string
+}
 
 // HTTPTarget holds the HTTP-specific fields of a request.
 type HTTPTarget struct {
@@ -74,6 +76,9 @@ type HTTPTarget struct {
 	Body     *Body         `yaml:"body,omitempty"`
 	Settings *HTTPSettings `yaml:"settings,omitempty"`
 }
+
+// Protocol returns ProtocolHTTP.
+func (HTTPTarget) Protocol() string { return ProtocolHTTP }
 
 // KeyValue is an ordered key/value entry used for query parameters, headers
 // and form fields. Enabled defaults to true when nil.
