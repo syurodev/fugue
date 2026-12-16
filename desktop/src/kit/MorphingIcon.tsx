@@ -17,6 +17,10 @@ export const MORPH_ICONS = {
     ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
   ],
   check: [["path", { d: "M20 6 9 17l-5-5" }]],
+  x: [
+    ["path", { d: "M18 6 6 18" }],
+    ["path", { d: "m6 6 12 12" }],
+  ],
   maximize2: [
     ["path", { d: "M15 3h6v6" }],
     ["path", { d: "m21 3-7 7" }],

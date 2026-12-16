@@ -77,16 +77,19 @@ function CodeBlockCopyButton({
   onClick,
   ...props
 }: Omit<IconButtonProps, "icon" | "label"> & { value: string }) {
-  const [copied, setCopied] = React.useState(false);
+  // "failed" is shown when the clipboard refuses the write, so a Copy that did nothing is never silent.
+  const [result, setResult] = React.useState<"copied" | "failed" | null>(null);
+  const copied = result === "copied";
+  const failed = result === "failed";
 
   React.useEffect(() => {
-    if (!copied) {
+    if (result === null) {
       return;
     }
 
-    const timeout = setTimeout(() => setCopied(false), 2000);
+    const timeout = setTimeout(() => setResult(null), 2000);
     return () => clearTimeout(timeout);
-  }, [copied]);
+  }, [result]);
 
   // The kit's icon button stands in for the recipe's Button: the kit already owns that name.
   return (
@@ -94,22 +97,28 @@ function CodeBlockCopyButton({
       <IconButton
         data-slot="code-block-copy-button"
         data-copied={copied || undefined}
+        data-failed={failed || undefined}
         variant={variant}
         size={size}
-        label={copied ? "Copied" : "Copy"}
-        icon={<MorphingIcon icon={copied ? MORPH_ICONS.check : MORPH_ICONS.copy} className={cn("size-3.5", copied && "text-status-success")} />}
+        label={copied ? "Copied" : failed ? "Copy failed" : "Copy"}
+        icon={
+          <MorphingIcon
+            icon={copied ? MORPH_ICONS.check : failed ? MORPH_ICONS.x : MORPH_ICONS.copy}
+            className={cn("size-3.5", copied && "text-status-success", failed && "text-status-danger")}
+          />
+        }
         className={cn(className)}
         onClick={(event) => {
           onClick?.(event);
           navigator.clipboard
             .writeText(value)
-            .then(() => setCopied(true))
-            .catch(() => {});
+            .then(() => setResult("copied"))
+            .catch(() => setResult("failed"));
         }}
         {...props}
       />
       <span aria-live="polite" className="sr-only">
-        {copied ? "Copied" : ""}
+        {copied ? "Copied" : failed ? "Copy failed" : ""}
       </span>
     </>
   );

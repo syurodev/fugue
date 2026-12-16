@@ -3,7 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTENT_SECURITY_POLICY } from "./appProtocol";
-import { externalUrl, type HardenableContents, type HardenableSession, hardenContents, hardenSession, isAllowedRequestUrl } from "./hardening";
+import {
+  externalUrl,
+  type HardenableContents,
+  type HardenableSession,
+  hardenContents,
+  hardenSession,
+  isAllowedRequestUrl,
+  isPermissionGranted,
+} from "./hardening";
 import { windowPreferences } from "./webPreferences";
 
 describe("web preferences", () => {
@@ -124,8 +132,8 @@ describe("window hardening", () => {
 });
 
 function fakeSession() {
-  let request: ((c: unknown, p: string, cb: (g: boolean) => void) => void) | undefined;
-  let check: (() => boolean) | undefined;
+  let request: ((c: unknown, p: string, cb: (g: boolean) => void, d: { requestingUrl?: string }) => void) | undefined;
+  let check: ((c: unknown, p: string, origin: string) => boolean) | undefined;
   let device: (() => boolean) | undefined;
   let before: ((d: { url: string; resourceType?: string }, cb: (r: { cancel: boolean }) => void) => void) | undefined;
   const session: HardenableSession = {
@@ -149,20 +157,45 @@ function fakeSession() {
     before?.({ url, resourceType }, (r) => (result = r.cancel));
     return result;
   };
-  return { session, request: () => request, check: () => check?.(), device: () => device?.(), cancelled };
+  const requested = (permission: string, requestingUrl?: string) => {
+    let result: boolean | undefined;
+    request?.(null, permission, (g) => (result = g), { requestingUrl });
+    return result;
+  };
+  const checked = (permission: string, origin: string) => check?.(null, permission, origin);
+  return { session, requested, checked, device: () => device?.(), cancelled };
 }
 
 describe("session hardening", () => {
-  it("refuses every permission request and check", () => {
+  it("refuses every permission request and check but the app page writing to the clipboard", () => {
     const f = fakeSession();
     hardenSession(f.session);
     for (const permission of ["media", "geolocation", "notifications", "clipboard-read", "midi", "openExternal", "hid", "usb"]) {
-      let granted: boolean | undefined;
-      f.request()?.(null, permission, (g) => (granted = g));
-      expect(granted).toBe(false);
+      expect(f.requested(permission, "app://app/")).toBe(false);
+      expect(f.checked(permission, "app://app")).toBe(false);
     }
-    expect(f.check()).toBe(false);
     expect(f.device()).toBe(false);
+  });
+  it("lets the app page write to the clipboard in both handlers", () => {
+    const f = fakeSession();
+    hardenSession(f.session);
+    expect(f.requested("clipboard-sanitized-write", "app://app/index.html")).toBe(true);
+    expect(f.checked("clipboard-sanitized-write", "app://app")).toBe(true);
+  });
+  it.each(["https://example.com", "http://localhost:5173", "file:///tmp/x.html", "other://app", "app://other", "null", "not a url", ""])(
+    "refuses a clipboard write asked from %j",
+    (origin) => {
+      const f = fakeSession();
+      hardenSession(f.session);
+      expect(f.requested("clipboard-sanitized-write", origin)).toBe(false);
+      expect(f.checked("clipboard-sanitized-write", origin)).toBe(false);
+      expect(isPermissionGranted("clipboard-sanitized-write", origin)).toBe(false);
+    },
+  );
+  it("refuses a clipboard write that names no origin", () => {
+    const f = fakeSession();
+    hardenSession(f.session);
+    expect(f.requested("clipboard-sanitized-write")).toBe(false);
   });
   it.each([
     "http://example.com/",

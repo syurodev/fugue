@@ -4,7 +4,7 @@
 // and only there. The functions take the narrow shape of the Electron objects they
 // use, so tests can drive them without a window.
 import { isPublicImageUrl } from "../shared/remoteImage";
-import { APP_SCHEME } from "./appProtocol";
+import { APP_SCHEME, APP_URL } from "./appProtocol";
 
 interface NavigationEvent {
   preventDefault(): void;
@@ -59,20 +59,46 @@ export function isAllowedRequestUrl(raw: string, resourceType?: string): boolean
   }
 }
 
+/** The one permission the page is given: writing text to the clipboard, which is what every Copy button does. */
+const CLIPBOARD_WRITE = "clipboard-sanitized-write";
+
+/** True for a page the app itself served. An empty, malformed or foreign origin is not one. */
+function isAppOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  try {
+    // A custom scheme has the opaque origin "null" in URL, so the scheme and host are compared, not `.origin`.
+    const url = new URL(origin);
+    const app = new URL(APP_URL);
+    return url.protocol === app.protocol && url.host === app.host;
+  } catch {
+    return false;
+  }
+}
+
+/** True only for the clipboard write asked by the app's own page; every other permission, and every other origin, is refused. */
+export function isPermissionGranted(permission: string, origin: string | undefined): boolean {
+  return permission === CLIPBOARD_WRITE && isAppOrigin(origin);
+}
+
 /** The part of Electron's Session the session hardening uses. */
 export interface HardenableSession {
-  setPermissionRequestHandler(handler: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void): void;
-  setPermissionCheckHandler(handler: () => boolean): void;
+  setPermissionRequestHandler(
+    handler: (contents: unknown, permission: string, callback: (granted: boolean) => void, details: { requestingUrl?: string }) => void,
+  ): void;
+  setPermissionCheckHandler(handler: (contents: unknown, permission: string, requestingOrigin: string) => boolean): void;
   setDevicePermissionHandler(handler: () => boolean): void;
   webRequest: {
     onBeforeRequest(listener: (details: { url: string; resourceType?: string }, callback: (response: { cancel: boolean }) => void) => void): void;
   };
 }
 
-/** Every permission is refused and every non-app request is cancelled, except https images (ES-04). */
+/**
+ * Every permission is refused except the app page writing to the clipboard, and every non-app request is cancelled,
+ * except https images (ES-04). Reading the clipboard stays refused: a Copy button never needs it.
+ */
 export function hardenSession(session: HardenableSession): void {
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
+  session.setPermissionRequestHandler((_contents, permission, callback, details) => callback(isPermissionGranted(permission, details?.requestingUrl)));
+  session.setPermissionCheckHandler((_contents, permission, requestingOrigin) => isPermissionGranted(permission, requestingOrigin));
   session.setDevicePermissionHandler(() => false);
   session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isAllowedRequestUrl(details.url, details.resourceType) }));
 }
