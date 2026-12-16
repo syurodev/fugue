@@ -44,6 +44,7 @@ describe("slot module contract", () => {
   it("registers one module per slot kind, keyed by its own kind", () => {
     expect(KINDS.sort()).toEqual([
       "accounts",
+      "api",
       "database",
       "empty",
       "file",

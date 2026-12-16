@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AccountService } from "../gen/fugue/accounts/v1/accounts_pb";
+import { ApiClientService } from "../gen/fugue/apiclient/v1/apiclient_pb";
 import { AppStateService } from "../gen/fugue/appstate/v1/appstate_pb";
 import { DatabaseService } from "../gen/fugue/database/v1/database_pb";
 import { HostService } from "../gen/fugue/host/v1/host_pb";
@@ -20,6 +21,7 @@ import { WorkItemService } from "../gen/fugue/workitems/v1/workitems_pb";
 import { WorkspaceService } from "../gen/fugue/workspace/v1/workspace_pb";
 import {
   ALLOWED_RULES,
+  API_CLIENT_REQUEST_MAX_BYTES,
   APPSTATE_REQUEST_MAX_BYTES,
   checkRequest,
   DATABASE_QUERY_REQUEST_MAX_BYTES,
@@ -188,6 +190,16 @@ describe("allowlist", () => {
       `/fugue.ssh.v1.SshConfigService/Test stream ${SSH_REQUEST_MAX_BYTES}`,
       `/fugue.ssh.v1.SshConfigService/TrustHostKey unary ${SSH_REQUEST_MAX_BYTES}`,
       `/fugue.ssh.v1.SshConfigService/ProvideSecret unary ${SSH_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/ListCollections unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/GetRequest unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/SaveRequest unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/DeleteRequest unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/MoveRequest unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/ListEnvironments unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/SaveEnvironment unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/DeleteEnvironment unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/SetActiveEnvironment unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
+      `/fugue.apiclient.v1.ApiClientService/GetActiveEnvironment unary ${API_CLIENT_REQUEST_MAX_BYTES}`,
       `/fugue.uiactions.v1.UiActionsService/MuteUISession unary ${UIACTIONS_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/ListConnections unary ${DATABASE_REQUEST_MAX_BYTES}`,
       `/fugue.database.v1.DatabaseService/SaveConnection unary ${DATABASE_REQUEST_MAX_BYTES}`,
@@ -422,6 +434,7 @@ describe("allowlist", () => {
     const servicesByName = new Map(
       [
         AccountService,
+        ApiClientService,
         AppStateService,
         DatabaseService,
         HostService,
@@ -478,6 +491,22 @@ describe("allowlist", () => {
     }
 
     expect(missing).toEqual([]);
+  });
+});
+
+describe("API client (FUG-351)", () => {
+  it("allows the file and environment RPCs under the host's one limit and refuses a larger request", () => {
+    const base = "/fugue.apiclient.v1.ApiClientService";
+    expect(API_CLIENT_REQUEST_MAX_BYTES).toBe((1 << 20) + 64 * 1024);
+    expect(checkRequest(`${base}/SaveRequest`, "unary", API_CLIENT_REQUEST_MAX_BYTES)).toBeNull();
+    expect(checkRequest(`${base}/SaveRequest`, "unary", API_CLIENT_REQUEST_MAX_BYTES + 1)).toBe("request_too_large");
+  });
+
+  it("keeps PreviewRequest shut, as unary or as a stream, until the screen that calls it exists", () => {
+    const base = "/fugue.apiclient.v1.ApiClientService";
+    expect(ApiClientService.method.previewRequest.name).toBe("PreviewRequest");
+    expect(checkRequest(`${base}/PreviewRequest`, "unary", 1)).toBe("not_allowlisted");
+    expect(checkRequest(`${base}/PreviewRequest`, "stream", 1)).toBe("not_allowlisted");
   });
 });
 

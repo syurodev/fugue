@@ -434,6 +434,8 @@ export function AppFrame({
               <SLOT_MODULES.workitems.Sidebar />
             ) : activeSection === "database" && SLOT_MODULES.database.Sidebar ? (
               <SLOT_MODULES.database.Sidebar />
+            ) : activeSection === "api" && SLOT_MODULES.api.Sidebar ? (
+              <SLOT_MODULES.api.Sidebar />
             ) : activeSection === "files" ? (
               <FILES_RAIL.Sidebar
                 workspaces={workspaces}

@@ -1,6 +1,6 @@
 import type { SlotPane } from "../slot";
 
-export type RailSection = "sessions" | "files" | "workitems" | "inbox" | "tasks" | "accounts" | "vault" | "ssh" | "database" | "settings";
+export type RailSection = "sessions" | "files" | "workitems" | "inbox" | "tasks" | "accounts" | "vault" | "ssh" | "database" | "api" | "settings";
 
 /** The sections that open a companion slot: every rail item except the two that switch the sidebar. */
 export type CompanionSection = Exclude<RailSection, "sessions" | "files">;

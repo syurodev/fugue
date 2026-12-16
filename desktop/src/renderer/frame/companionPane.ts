@@ -19,6 +19,8 @@ export function companionPaneForSection(section: CompanionSection, pendingCount:
       return { kind: "ssh", title: "SSH configurations", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
     case "database":
       return { kind: "database", title: "Database", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
+    case "api":
+      return { kind: "api", title: "API client", ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}) };
     case "settings":
       return { kind: "settings", title: "Settings", subtitle: "Desktop preferences" };
   }
