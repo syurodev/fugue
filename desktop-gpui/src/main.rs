@@ -1,24 +1,35 @@
-//! Spike: the Fugue app frame (title bar, rail, sidebar island, slot islands) in GPUI + GPUI Kit.
-//! Static sample data only; see `desktop-gpui/README.md`.
+//! Spike: the Fugue app frame (title bar, rail, sidebar island, slot islands) in GPUI + GPUI Kit, with a
+//! streaming 10,000-item transcript and a composer in the main slot. Synthetic data only; see
+//! `desktop-gpui/README.md`.
 
+mod composer;
+mod perf;
 mod rail;
 mod sample_data;
 mod sidebar;
 mod slot;
 mod theme;
 mod title_bar;
+mod transcript;
 mod widgets;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    actions, px, size, App, Bounds, Context, Div, Entity, IntoElement, KeyBinding, Render, Window, WindowBounds, WindowDecorations,
-    WindowOptions,
+    actions, div, px, size, AnyElement, App, Bounds, Context, Div, Entity, IntoElement, KeyBinding, Render, Window, WindowBounds,
+    WindowDecorations, WindowOptions,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border, Root, Theme, ThemeMode, TitleBar};
 
+use crate::composer::Composer;
+use crate::perf::Perf;
 use crate::sample_data::{ACTIVE_SESSION_ID, PANES};
 use crate::theme::{Tokens, RADIUS_ISLAND};
+use crate::transcript::Transcript;
 
 actions!(fugue, [ToggleTheme]);
 
@@ -27,10 +38,13 @@ pub struct AppFrame {
     pub filter: Entity<InputState>,
     pub selected_session: &'static str,
     pub sidebar_open: bool,
+    pub transcript: Entity<Transcript>,
+    pub composer: Entity<Composer>,
+    perf: Option<Rc<RefCell<Perf>>>,
 }
 
 impl AppFrame {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(launched: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter sessions..."));
         cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -38,7 +52,9 @@ impl AppFrame {
             }
         })
         .detach();
-        Self { filter, selected_session: ACTIVE_SESSION_ID, sidebar_open: true }
+        let transcript = cx.new(Transcript::new);
+        let composer = cx.new(|cx| Composer::new(transcript.clone(), window, cx));
+        Self { filter, selected_session: ACTIVE_SESSION_ID, sidebar_open: true, transcript, composer, perf: Perf::from_env(launched) }
     }
 
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -65,12 +81,21 @@ impl Render for AppFrame {
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .children(PANES.iter().enumerate().map(|(i, pane)| slot::slot(i, pane, cx))),
+                    .children(PANES.iter().enumerate().map(|(i, pane)| slot::slot(i, pane, self.slot_body(i), cx))),
             ),
         );
 
-        window_border()
-            .child(v_flex().size_full().bg(app_bg).text_color(fg).text_size(px(13.0)).child(self.render_title_bar(cx)).child(body))
+        let frame = v_flex().size_full().bg(app_bg).text_color(fg).text_size(px(13.0)).child(self.render_title_bar(cx)).child(body);
+        window_border().child(frame).children(self.perf.as_ref().map(perf::probe))
+    }
+}
+
+impl AppFrame {
+    /// The first slot is the session: transcript with the composer floating over its bottom edge.
+    fn slot_body(&self, index: usize) -> Option<AnyElement> {
+        (index == 0).then(|| {
+            div().relative().flex_1().min_h_0().child(self.transcript.clone()).child(composer::floating(&self.composer)).into_any_element()
+        })
     }
 }
 
@@ -83,7 +108,8 @@ fn initial_mode(cx: &App) -> ThemeMode {
 }
 
 fn main() {
-    gpui_platform::application().with_assets(gpui_kit_assets::AllAssets).run(|cx| {
+    let launched = Instant::now();
+    gpui_platform::application().with_assets(gpui_kit_assets::AllAssets).run(move |cx| {
         gpui_component::init(cx);
         theme::load_fonts(cx);
         theme::apply(initial_mode(cx), cx);
@@ -102,9 +128,9 @@ fn main() {
             window_decorations: Some(WindowDecorations::Client),
             ..TitleBar::window_options()
         };
-        cx.open_window(options, |window, cx| {
+        cx.open_window(options, move |window, cx| {
             window.set_window_title("Fugue");
-            let frame = cx.new(|cx| AppFrame::new(window, cx));
+            let frame = cx.new(|cx| AppFrame::new(launched, window, cx));
             cx.new(|cx| Root::new(frame, window, cx))
         })
         .detach_and_log_err(cx);

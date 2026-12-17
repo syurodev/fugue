@@ -1,8 +1,8 @@
-//! Slot islands: a header row (icon, title, subtitle, actions) over a placeholder body.
+//! Slot islands: a header row (icon, title, subtitle, actions) over a body (a placeholder unless one is given).
 //! Mirrors `desktop/src/kit/SlotContainer.tsx` and `SlotHeaderActions.tsx`.
 
 use gpui::prelude::*;
-use gpui::{div, px, App, FontWeight, IntoElement, SharedString};
+use gpui::{div, px, AnyElement, App, FontWeight, IntoElement, SharedString};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
@@ -18,7 +18,7 @@ const ACTIONS: [(&str, Lucide, &str); 4] = [
     ("close", Lucide::X, "Close"),
 ];
 
-pub fn slot(index: usize, pane: &Pane, cx: &App) -> impl IntoElement {
+pub fn slot(index: usize, pane: &Pane, body: Option<AnyElement>, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     let (fg, subtle, border) = (t.fg, t.fg_subtle, t.border_subtle);
     let kind_icon = match pane.icon {
@@ -52,7 +52,9 @@ pub fn slot(index: usize, pane: &Pane, cx: &App) -> impl IntoElement {
             ),
         );
 
-    let body = div().flex_1().p_4().text_size(px(13.0)).text_color(t.fg_muted).child(SharedString::from(pane.body));
+    let body = body.unwrap_or_else(|| {
+        div().flex_1().p_4().text_size(px(13.0)).text_color(t.fg_muted).child(SharedString::from(pane.body)).into_any_element()
+    });
 
     let mut el = island(cx).flex_1().min_w_0().child(header).child(body);
     el.style().flex_grow = Some(pane.weight);

@@ -1,11 +1,18 @@
 # desktop-gpui
 
-Spike for FUG-379: the Fugue app frame (title bar, left rail, sidebar island, two slot islands) built
-natively in Rust with GPUI and GPUI Kit, using static sample data. It is a spike to judge look, feel and
-effort. It is not a product decision and does not replace `desktop/`.
+Spikes for FUG-379 and FUG-380: the Fugue app frame (title bar, left rail, sidebar island, two slot islands)
+built natively in Rust with GPUI and GPUI Kit, with a 10,000-item streaming transcript and a composer in the
+main slot. Data is synthetic. It is a spike to judge look, feel, effort and speed. It is not a product
+decision and does not replace `desktop/`.
 
 ![dark](shots/frame-dark.png)
 ![light](shots/frame-light.png)
+
+FUG-380 (transcript and composer):
+
+![transcript light](shots/transcript-light.png)
+![transcript dark](shots/transcript-dark.png)
+![transcript, mid-stream](shots/transcript-streaming.png)
 
 The Electron goldens it reproduces are `desktop/e2e/shots/app-frame-dark.png` and `app-frame-light.png`.
 
@@ -17,6 +24,10 @@ cargo run              # debug
 cargo run --release
 ```
 
+- Environment switches: `FUGUE_STREAM=0` stops streaming; `FUGUE_AUTOSCROLL=1` sweeps the list instead of
+  following the tail; `FUGUE_STREAM_CAP=1` drops the oldest item per arrival so a long run holds 10,000
+  items; `FUGUE_PERF=1` logs first paint and frame intervals to stderr. `measure.sh idle|stream|scroll`
+  drives them and reads `/proc` (see Measurements).
 - Light/dark: `Ctrl+Shift+L` (`Cmd+Shift+L` on macOS). `FUGUE_THEME=dark|light` picks the starting theme;
   without it the system appearance is used.
 - Rust 1.100 or newer (tested with 1.100.1).
@@ -56,7 +67,13 @@ The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-
 | `src/title_bar.rs` | Kit `TitleBar`: sidebar toggle, breadcrumb, layout buttons, window controls |
 | `src/rail.rs` | Left icon rail with the inbox dot |
 | `src/sidebar.rs` | Sidebar island: header, New session, filter, grouped sessions |
-| `src/slot.rs` | Slot island: header row and placeholder body |
+| `src/slot.rs` | Slot island: header row and body (placeholder unless one is given) |
+| `src/transcript/model.rs`, `generator.rs` | Item shapes; seeded generator (same seed, same 10,000 items) |
+| `src/transcript/view.rs`, `stream.rs` | Kit `MessageScroller` host; streaming, auto-scroll and cap timers |
+| `src/transcript/row*.rs` | Row renderers: user bubble, Markdown and code, tool row, diff |
+| `src/composer.rs` | Floating composer: Kit multi-line input, Enter sends, Shift+Enter adds a line |
+| `src/perf.rs` | `FUGUE_PERF=1` first-paint and frame-interval logging |
+| `measure.sh` | Runs the app and reads PSS and CPU from `/proc` |
 | `src/sample_data.rs` | Names and states from `sampleData.ts` |
 | `src/widgets.rs` | Shared icon button builder |
 | `src/main.rs` | Window, theme toggle, frame view |
@@ -113,7 +130,7 @@ What was hard or missing:
 - Headless capture needs a compositor stand-in, because client-side decorations are off without one.
 - Text on lavapipe (software Vulkan) uses subpixel antialiasing, which is visible if you zoom a capture.
 
-Not built (by scope): transcript, composer, approval card, window layouts, drag and drop, real data,
+Not built (by scope): approval card, window layouts, drag and drop, real data,
 accessibility audit, packaging, CI and tests.
 
 ## Where the frame does not match Electron
@@ -126,3 +143,141 @@ accessibility audit, packaging, CI and tests.
 - The rail includes the API client (Globe) item, which the Electron goldens predate (FUG-351).
 - On Linux the window includes a 20 px client-side shadow margin, so a 1520x980 window gives a frame of
   about 1436x896 px.
+
+# FUG-380: streaming transcript and Vietnamese composer
+
+## What it does
+
+The main slot shows 10,000 synthetic items (fixed seed `0xF06E2026`): user bubbles, assistant Markdown
+(paragraphs, inline code, links, lists, a table now and then, Vietnamese sentences), fenced code with
+tree-sitter highlighting (rust, go, typescript, bash, python), tool rows (collapsed, click to expand) and
+small unified diffs. With streaming on, about 20 items arrive per second and the newest assistant reply
+grows about 60 tokens per second. The view follows the tail until the user scrolls up, then shows the Kit's
+jump-to-latest button. The composer floats at the bottom: Enter sends, Shift+Enter adds a line, and a sent
+message appends a user item and follows the tail.
+
+## Kit components used, and what is by hand
+
+Used from the Kit as is:
+
+- `MessageScroller` / `MessageScrollerState` (`gpui_component::message_scroller`): variable-height virtual
+  list, tail following, scrollbar, jump-to-latest button, bottom fade. This is the part that makes the
+  spike cheap; it exists in 1.0.0 but is not in the crates.io docs.
+- `TextView::markdown`: Markdown parse on a background task, cached per element id, incremental append for
+  streamed text, tables, lists, inline code, links and tree-sitter code highlighting (the grammars are Cargo
+  features of `gpui-component`: `tree-sitter-{bash,go,python,rust,typescript}`).
+- `Textarea` + `TextareaState` (`auto_grow(1, 8)`, `submit_on_enter(true)`): the multi-line input.
+- `Button`, `Icon`, `Theme`, the FUG-379 theme.
+
+Built by hand: the item model and generator, the row layouts (user bubble, tool row, diff block, column
+width and spacing), the stream timers, the auto-scroll, the composer card and its pinning over the list,
+and the perf probe. The diff block is plain `div`s on purpose: eight lines of tinted rows do not need the
+Kit's `diff` module, which is a full diff viewer.
+
+The Kit's Markdown was not too heavy for 10,000 rows: only the rows in view (plus a 400 px overdraw) create
+a `TextView`, and its state is keyed by item id. Nothing is cached for rows scrolled away; they re-parse
+on return, on a background task, and the row height can change a frame later.
+
+## Measurements
+
+Machine: the owner's Ubuntu GNOME Wayland session with GPU, release build, window 1520x980, 10,000 items.
+All numbers below come from that real Wayland session (not Xvfb, not lavapipe), via `measure.sh`.
+The window must stay visible: GNOME stops frame callbacks for a covered window, so `perf.rs` counts gaps over
+one second as stalls and keeps them out of the percentiles.
+
+| Metric (Electron budget, desktop-shell section 7) | Result | Budget |
+| --- | --- | --- |
+| Launch to first paint, 10,000 items (9 launches) | 184 to 279 ms, median about 230 ms | <= 500 ms |
+| Total PSS, idle, 10,000 items, 15 s after launch | 90.0 MiB | n/a |
+| Total PSS, streaming 5 min with the item count held at 10,000 (`FUGUE_STREAM_CAP=1`) | 100.1 MiB at 15 s, 97.6 MiB at 5 min 15 s | flat |
+| Frame interval, streaming, whole 5 min (15,104 frames after a 5 s warm-up) | p50 16.7 ms, p95 17.6 ms, longest 635.6 ms | 60 fps |
+| Frame interval, fast auto-scroll, 60 s (3,285 frames) | p50 16.7 ms, p95 18.9 ms, longest 34.0 ms | 60 fps |
+| CPU, idle, 30 s | 0.03% of one core | <= 1% |
+| CPU while streaming / while auto-scrolling (for headroom) | 20.4% / 31.8% of one core | n/a |
+
+Notes on reading these:
+
+- A frame interval is the time between two painted frames, so it is capped by vsync at 16.7 ms. It shows
+  that no frame was dropped; it does not show how much headroom a frame has. The CPU rows are the headroom.
+- The 635.6 ms longest streaming interval is one frame in the real session; during that run three gaps of
+  more than a second (longest 8.6 s) were excluded as stalls, which I attribute to the window being covered
+  while the machine was in use, but the cause of the 635 ms hitch was not isolated.
+- The streaming run was repeated with the cap on so item count is constant: that is what makes the PSS a
+  leak test. Without the cap the transcript grows by about 1,200 items per minute.
+- An earlier idle run showed 1.13% CPU because the mouse was over the window; with the window left alone the
+  process makes no frames and uses 0 ticks in 40 s.
+- Auto-scroll sweeps rows 1,500 to 8,500 at one row per 16 ms (about 60 rows, roughly 6,000 px, per second), so it is a fast
+  scroll through unmeasured rows, not a trackpad replay.
+- Not measured: scrolling with a real wheel or trackpad, resize while streaming, a second window, a
+  Vulkan-less machine.
+
+## Vietnamese IME
+
+I cannot drive a real IME on GNOME Wayland, so no IME result is claimed. What the source says (gpui 0.3.0,
+`gpui-base` 1.0.0, `gpui_platform_linux` 0.3.0):
+
+- The Kit input is wired to the platform IME path. `InputBaseState` implements `EntityInputHandler`
+  (`marked_text_range`, `replace_and_mark_text_in_range`, `bounds_for_range`, `unmark_text`, ...), and the
+  input element calls `window.handle_input(&focus_handle, ElementInputHandler::new(bounds, state), cx)` on
+  every paint (`gpui-base/src/input/base/element.rs`). The `Textarea` the composer uses is this same engine.
+- On Wayland the backend binds `zwp_text_input_manager_v3` (text-input-v3). On a text-input `Enter` it
+  enables IME, and on `Leave` it disables it. It handles `PreeditString` (stores the preedit and cursor
+  range), `CommitString` and `Done` (which calls `handle_ime(SetMarkedText ...)` or `DeleteText`)
+  (`gpui_platform_linux/src/linux/wayland/client.rs`).
+- The candidate window position: the input records its caret rectangle (`ime_anchor`), GPUI reports it
+  through `set_ime_cursor_rectangle` plus a `commit`, and re-sends it after each `Done`. So the popup should
+  follow the caret; this is the item to check by eye.
+- The input draws the marked (preedit) text underlined (`split_run_for_ime_underline`) and keeps the
+  original text so a cancelled composition can be restored.
+- X11 (XWayland or an X session) goes through XIM (`xim` crate), a different path that is not covered by the
+  checklist below.
+
+Two things in the source worth knowing when testing:
+
+- A `CommitString` of exactly one byte is delivered as a key press, not as text (a workaround for IBus
+  grabbing letters in vim mode). A Telex commit of a single ASCII letter therefore arrives as a normal key.
+- The content type is always `ContentPurpose::Normal`; there is no per-field purpose, so password-style
+  hints are not sent.
+
+### Owner checklist (GNOME Wayland, click into the composer first)
+
+Fill the last two columns by hand: `ibus-bamboo` (Telex) and `fcitx5-unikey` or `fcitx5-bamboo` (Telex).
+
+| Case | Expected | IBus bamboo | Fcitx5 |
+| --- | --- | --- | --- |
+| Type `Tieesng Vieejt cos daaus` | "Tiếng Việt có dấu", no letters lost or doubled | | |
+| Type `nguwowif` | "người" | | |
+| Type `dduwowcj` | "được" | | |
+| Type `uwowcs` | "ước" | | |
+| Backspace while composing | removes the last composed key, the underline stays on the rest | | |
+| Mouse click elsewhere in the text while composing | the composition is committed, the caret moves to the click | | |
+| Move the cursor (arrow keys) inside composed text | composition commits, caret moves, no duplicated text | | |
+| Paste Vietnamese text (Ctrl+V) | pasted as is, no stray preedit | | |
+| Candidate / preedit popup position | next to the caret, follows it on new lines and when the composer grows | | |
+| Enter while composing | commits the preedit, does not send | | |
+| Enter after composing | sends; Shift+Enter adds a line | | |
+
+## What was hard or missing
+
+- The Kit makes this spike cheap, but only if you find `MessageScroller`; neither the crates.io page nor the
+  README mention it.
+- Row height while Markdown parses: a row's `TextView` parses on a background task, so a row can show at
+  one height and settle at another a frame later; the Kit's list absorbs it, but fast scrolling through
+  unmeasured rows is where jumps would show. The auto-scroll run did not drop frames.
+- Streamed Markdown only re-parses the appended text if each update extends the previous one, so the
+  generator cuts replies on whole tokens.
+- The composer is floating, so the list reserves a fixed 116 px under the last row; a composer that grows
+  to 8 lines covers more than that. A real version needs the composer's measured height.
+- Tool-row expansion is keyed by item id; a list index is not stable once old items drop.
+- Tree-sitter grammars are C libraries: each language adds to the build. Languages the generator does not
+  emit are not enabled.
+- JetBrains Mono ligatures turn `!=` into a single glyph; Electron's code font setting was not checked.
+- No keyboard focus ring on the composer (the Kit textarea draws none when `appearance(false)`).
+
+## Design review fixes (apple-design pass on the screenshots)
+
+Fixed: uniform 32 px gaps made tool rows read as separate messages; tool rows now sit 2 px apart and
+prose and blocks get 16 px above them. Checked and left: contrast of muted text (about 5.9:1 light and
+dark), 12 px minimum text, hit sizes of the send button (28 px) and tool rows (28 px). Skipped: a visible
+focus ring on the composer (needs a focus-within style the Kit input does not expose), code-font
+ligatures, and a custom `MessageScroller` jump button (the Kit's is already round, labelled by tooltip).

@@ -95,13 +95,14 @@ impl Tokens {
     }
 }
 
-/// Inter ships with the Electron client; the font files are read from there so the two
+/// Inter and JetBrains Mono ship with the Electron client; the font files are read from there so the two
 /// frames cannot drift apart.
 pub fn load_fonts(cx: &mut App) {
     let fonts = [
         include_bytes!("../../desktop/src/kit/fonts/Inter-Regular.ttf").as_slice(),
         include_bytes!("../../desktop/src/kit/fonts/Inter-Medium.ttf").as_slice(),
         include_bytes!("../../desktop/src/kit/fonts/Inter-SemiBold.ttf").as_slice(),
+        include_bytes!("../../desktop/src/kit/fonts/JetBrainsMono-Regular.ttf").as_slice(),
     ];
     cx.text_system().add_fonts(fonts.into_iter().map(Cow::Borrowed).collect()).expect("bundled Inter fonts are valid");
 }
@@ -115,6 +116,7 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
     let danger = if mode.is_dark() { hex(0xe57e76) } else { hex(0xb43d34) };
     Theme::update(cx, |theme| {
         theme.font_family = "Inter".into();
+        theme.mono_font_family = "JetBrains Mono".into();
         theme.font_size = px(13.0);
         theme.radius = px(RADIUS_SM);
         theme.radius_lg = px(RADIUS_MD);
