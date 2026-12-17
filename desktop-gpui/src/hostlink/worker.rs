@@ -157,13 +157,19 @@ async fn serve(client: &HostClient, commands: &mut UnboundedReceiver<Command>, u
     let mut refresh = Refresh::default();
 
     let moved = internal_tx.clone();
-    tasks.sessions = Some(tokio::spawn(follow(client.clone(), TOPIC_VENDOR_SESSIONS.to_owned(), internal_tx.clone(), move |message| {
-        if !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok() {
-            Flow::Continue
-        } else {
-            Flow::Stop
-        }
-    })));
+    tasks.sessions = Some(tokio::spawn(follow(
+        client.clone(),
+        TOPIC_VENDOR_SESSIONS.to_owned(),
+        internal_tx.clone(),
+        move |message| {
+            if !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok() {
+                Flow::Continue
+            } else {
+                Flow::Stop
+            }
+        },
+        || {},
+    )));
     start_refresh(&mut refresh, client, updates, &internal_tx);
     if let Some(id) = selected.clone() {
         open_session(&mut tasks, client, updates, &internal_tx, &id);
@@ -224,13 +230,17 @@ fn open_session(tasks: &mut Tasks, client: &HostClient, updates: &Updates, inter
     }
     spawn_page(client, updates, internal.clone(), id.to_owned(), 0);
     let (session_id, sink) = (id.to_owned(), updates.clone());
-    tasks.transcript =
-        Some(tokio::spawn(follow(client.clone(), topics::transcript_topic(id), internal.clone(), move |message| match transcript_change(
-            message,
-        ) {
+    let (page_client, page_updates, page_internal, page_session) = (client.clone(), updates.clone(), internal.clone(), id.to_owned());
+    tasks.transcript = Some(tokio::spawn(follow(
+        client.clone(),
+        topics::transcript_topic(id),
+        internal.clone(),
+        move |message| match transcript_change(message) {
             Some(live) => sink.live(session_id.clone(), live),
             None => Flow::Continue,
-        })));
+        },
+        move || spawn_page(&page_client, &page_updates, page_internal.clone(), page_session.clone(), 0),
+    )));
 }
 
 fn spawn_page(client: &HostClient, updates: &Updates, internal: UnboundedSender<Internal>, session_id: String, before_sequence: u64) {
@@ -262,7 +272,17 @@ fn is_final(code: &str) -> bool {
 /// Follows one topic for as long as the connection lives: each message goes to `on_message` (which says
 /// whether to go on, read again or stop), and a stream that ends is opened again from a fresh snapshot,
 /// with a growing pause when the host keeps ending it.
-async fn follow(client: HostClient, topic: String, internal: UnboundedSender<Internal>, on_message: impl Fn(SubscribeResponse) -> Flow) {
+///
+/// `on_resync` runs before the topic is read again after a dropped item. The host's snapshot holds only
+/// open items, so what was dropped (a closed item, a moved sequence) is recovered by the caller reading
+/// the newest page again.
+async fn follow(
+    client: HostClient,
+    topic: String,
+    internal: UnboundedSender<Internal>,
+    on_message: impl Fn(SubscribeResponse) -> Flow,
+    on_resync: impl Fn(),
+) {
     let mut delay = RESUBSCRIBE_DELAY;
     loop {
         match client.subscribe(&topic).await {
@@ -272,7 +292,10 @@ async fn follow(client: HostClient, topic: String, internal: UnboundedSender<Int
                         delay = RESUBSCRIBE_DELAY;
                         match on_message(message) {
                             Flow::Continue => {}
-                            Flow::Resync => break,
+                            Flow::Resync => {
+                                on_resync();
+                                break;
+                            }
                             Flow::Stop => return,
                         }
                     }
@@ -293,5 +316,25 @@ async fn follow(client: HostClient, topic: String, internal: UnboundedSender<Int
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(RESUBSCRIBE_DELAY_MAX);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hostlink::Live;
+
+    fn snapshot() -> Live {
+        Live::Snapshot { entries: Vec::new(), content_locked: false }
+    }
+
+    #[test]
+    fn a_full_queue_asks_for_a_resync_and_a_closed_one_stops() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let updates = Updates::new(tx);
+        assert!(matches!(updates.live("s".into(), snapshot()), Flow::Continue));
+        assert!(matches!(updates.live("s".into(), snapshot()), Flow::Resync));
+        rx.close();
+        assert!(matches!(updates.live("s".into(), snapshot()), Flow::Stop));
     }
 }

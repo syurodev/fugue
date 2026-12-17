@@ -435,13 +435,16 @@ and loads any image URL unless the view is given handlers, so the view sets thre
   (`file:`, `smb:`, `vscode:`, `javascript:`, ...) is silently ignored. This is the rule of Electron's
   `desktop/src/main/hardening.ts` `EXTERNAL_SCHEMES`.
 - Tooltip: hovering a link shows its real destination URL.
-- Images: only inline `data:image/{png,jpeg,gif,webp};base64,` images up to 8 MiB are drawn; everything else is
-  a failed image and nothing is fetched, even if an HTTP client is added later. (gpui-base's `image_source`
-  resolver replaces its default `data:` decoding, so the helper decodes the inline image itself; SVG is left out.)
+- Images: only inline `data:image/{png,jpeg};base64,` images are drawn, at most 2 MiB, 4096 px a side and 16
+  megapixels (the size is read from the header with the `image` crate before anything is decoded, so a tiny file
+  that claims a huge canvas is refused). GIF, WebP and SVG are not drawn. Everything else is a failed image
+  and nothing is fetched, even if an HTTP client is added later. gpui-base's `image_source` resolver replaces its
+  default `data:` decoding, so the helper decodes the inline image itself. gpui-base asks for the source on every
+  render and measure, so each URI is checked once and remembered in a 32-entry cache (a rejected URI too).
 
 ## Tests
 
-`cargo test --release`: 25 small unit tests, no window and no network, in line with "no UI tests; only tests
+`cargo test --release`: 27 small unit tests, no window and no network, in line with "no UI tests; only tests
 that lock structure". They cover the security rules only:
 
 - `trust.rs` (`tempfile`): data directory at 0755, `host.json` as a symlink, at 0640, as a FIFO, at 64 KiB and
@@ -451,14 +454,18 @@ that lock structure". They cover the security rules only:
   one chunk, the flags.
 - `wire.rs`: end-stream with an error, the `unsupported_version` detail, an end-stream that is not JSON.
 - `allowlist.rs`: a path listed under the other call kind is refused, an inexact path is refused.
-- `links.rs`: the scheme and inline-image rules. `age.rs`: host timestamps that would overflow read as unknown.
+- `links.rs`: the scheme rule, and the inline-image rules (a PNG header claiming a huge canvas, GIF and WebP refused).
+- `worker.rs`: a full update queue asks for a resync, a closed one stops.
+- `age.rs`: host timestamps that would overflow read as unknown.
 
 ## Known gaps
 
 - A stream reset (RST_STREAM) by the host is treated as a lost connection, not as a failure of that one call
   (finer handling is not built).
 - Live items are not queued without bound: the update queue holds 1,024, and when the UI falls behind a live
-  item is dropped and its topic is read again from a fresh snapshot.
+  item is dropped, the newest page is read again and the topic is subscribed again. The host's snapshot holds
+  only open items, so a gap of more than `PAGE_LIMIT` (200) items while the UI falls behind is still not
+  recovered until the session is selected again.
 
 ## New crates
 
@@ -479,6 +486,7 @@ at build time (`build.rs`: `protox` parses, `prost-build` generates; no `protoc`
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | none |
 | `serde`, `serde_json` | 1.0.230, 1.0.157 | MIT OR Apache-2.0 | `build.rs` (feature detection), no C |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `build.rs` (feature detection), no C |
+| `image` (features `png`, `jpeg`; reads an inline image's size from its header only) | 0.25.10 | MIT OR Apache-2.0 | none |
 | `url` (link scheme check, see "Link policy") | 2.5.9 | MIT OR Apache-2.0 | none |
 | `tempfile` (dev only, the trust tests) | 3.27.0 | MIT OR Apache-2.0 | none |
 
