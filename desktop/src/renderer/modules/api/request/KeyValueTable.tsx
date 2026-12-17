@@ -76,12 +76,12 @@ export function KeyValueTable({ rows, onChange, noun, keyLabel = "Name" }: KeyVa
               const pending = i === rows.length;
               const set = (next: ApiKvVM) => onChange(pending ? [...rows, next] : setAt(rows, i, next));
               return (
-                <TableRow key={pending ? "blank" : i} data-part="api-kv-row" data-pending={pending ? "true" : undefined}>
+                <TableRow key={i} data-part="api-kv-row" data-pending={pending ? "true" : undefined}>
                   <TableCell className="pl-0">
                     <Switch
                       size="sm"
                       aria-label={`${noun} ${i + 1} enabled`}
-                      checked={row.enabled}
+                      checked={pending ? false : row.enabled}
                       disabled={pending}
                       onCheckedChange={(enabled) => set({ ...row, enabled })}
                     />

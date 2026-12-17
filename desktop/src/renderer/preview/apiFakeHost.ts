@@ -12,6 +12,7 @@ import { Code, ConnectError, createRouterTransport, type Transport } from "@conn
 import {
   ApiClientService,
   ApiEnvironmentSchema,
+  ApiFolderSchema,
   type ApiRequest,
   DeleteEnvironmentResponseSchema,
   DeleteRequestResponseSchema,
@@ -62,6 +63,14 @@ export interface ApiFakeSeed {
   /** Groups of request files that carry one id. */
   readonly duplicateIds?: readonly { readonly id: string; readonly paths: readonly string[] }[];
   /** Secret bindings the user already approved, as `[environment, variable]`; the secret is the one the environment names. */
+  /** Folders with a collection file: the host applies them from the root down under every request below them. */
+  readonly folders?: readonly {
+    readonly dir: string;
+    readonly name: string;
+    readonly variables?: readonly { readonly name: string; readonly value: string }[];
+    readonly auth?: { readonly type: string; readonly token?: string };
+    readonly headers?: readonly { readonly key: string; readonly value: string }[];
+  }[];
   readonly approvedBindings?: readonly (readonly [string, string])[];
 }
 
@@ -139,6 +148,7 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
   const secretNames = new Set(seed.secrets.map((x) => x.name));
   const sender = createFakeSender({
     stored: (path) => files.get(path)?.request,
+    folders: (path) => folderRecords(path),
     environment: (name) => {
       const found = environments.get(name)?.environment;
       return found ? { environment: create(ApiEnvironmentSchema, found) } : undefined;
@@ -161,6 +171,22 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
     maxParallelReads: 0,
     lists: { collections: 0, environments: 0 },
     send: sender.record,
+  };
+
+  const folderRecords = (requestPath: string) => {
+    const dir = requestPath.slice(0, Math.max(0, requestPath.lastIndexOf("/")));
+    return (seed.folders ?? [])
+      .filter((f) => dir === f.dir || dir.startsWith(`${f.dir}/`))
+      .sort((a, b) => a.dir.length - b.dir.length)
+      .map((f) =>
+        create(ApiFolderSchema, {
+          schema: 1,
+          name: f.name,
+          variables: [...(f.variables ?? [])],
+          auth: f.auth ? { type: f.auth.type, token: f.auth.token ?? "" } : undefined,
+          headers: [...(f.headers ?? [])],
+        }),
+      );
   };
 
   const asRequest = (r: FakeRequestSeed, id: string): ApiRequest =>
@@ -244,7 +270,16 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
           throw hostError(Code.Unavailable, "host.unavailable");
         }
         return create(ListCollectionsResponseSchema, {
-          folders: [],
+          folders: (seed.folders ?? []).map((f) => ({
+            path: `${f.dir}/collection.yaml`,
+            folder: create(ApiFolderSchema, {
+              schema: 1,
+              name: f.name,
+              variables: [...(f.variables ?? [])],
+              auth: f.auth ? { type: f.auth.type, token: f.auth.token ?? "" } : undefined,
+              headers: [...(f.headers ?? [])],
+            }),
+          })),
           brokenFiles: (seed.brokenRequests ?? []).map((path) => ({ path, line: 1, code: "apiclient.invalid_file", message: "unreadable" })),
           duplicateIds: (seed.duplicateIds ?? []).map((d) => ({ id: d.id, paths: [...d.paths] })),
           requests: [...files].map(([path, s]) => ({

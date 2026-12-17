@@ -17,7 +17,7 @@ export interface RequestDocState {
   readonly saving: boolean;
   readonly saveFailure: ApiFailure | null;
   /** The file changed on disk since it was read: the user has to choose. `keptMine` is the choice to overwrite it. */
-  readonly conflict: { readonly keptMine: boolean } | null;
+  readonly conflict: { readonly keptMine: boolean; readonly again: boolean } | null;
   edit(update: (draft: ApiRequestDraftVM) => ApiRequestDraftVM): void;
   save(): Promise<boolean>;
   reload(): Promise<void>;
@@ -33,7 +33,7 @@ export function useRequestDoc(scope: ApiScope, path: string): RequestDocState {
   const [loadFailure, setLoadFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<ApiFailure | null>(null);
-  const [conflict, setConflict] = useState<{ keptMine: boolean } | null>(null);
+  const [conflict, setConflict] = useState<{ keptMine: boolean; again: boolean } | null>(null);
   const reads = useRef(0);
   const latest = useRef({ doc, draft, saving: false });
   latest.current = { doc, draft, saving: latest.current.saving };
@@ -84,7 +84,7 @@ export function useRequestDoc(scope: ApiScope, path: string): RequestDocState {
       return true;
     } catch (error) {
       const failure = classifyApiError(error);
-      if (failure.kind === "conflict") setConflict((c) => c ?? { keptMine: false });
+      if (failure.kind === "conflict") setConflict((c) => ({ keptMine: false, again: c?.keptMine ?? false }));
       else setSaveFailure(failure);
       return false;
     } finally {
@@ -103,7 +103,7 @@ export function useRequestDoc(scope: ApiScope, path: string): RequestDocState {
       // The file as it is now: its stamp is what the next write carries, so the write replaces the file on purpose.
       const current = await apiClient.getRequestDoc(workspaceId, rootName, path);
       setDoc(current);
-      setConflict({ keptMine: true });
+      setConflict({ keptMine: true, again: false });
     } catch (error) {
       setSaveFailure(classifyApiError(error));
     }

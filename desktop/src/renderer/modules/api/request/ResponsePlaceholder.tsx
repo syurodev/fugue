@@ -23,19 +23,21 @@ function statusLine(run: RunState): string {
 
 export function ResponsePlaceholder({ run }: { readonly run: RunState }) {
   const running = isRunning(run);
+  // A refusal before anything went out has nothing to show: the notice next to Send says why.
+  const nothingSent = run.phase === "failed" && run.statusCode === 0 && run.text === "" && run.envName === "";
   return (
-    <section data-part="api-response" aria-label="Response" className="flex min-h-0 flex-1 flex-col gap-sm border-t border-border-subtle pt-md">
+    <section data-part="api-response" aria-label="Response" className="flex min-h-40 flex-1 flex-col gap-sm border-t border-border-subtle pt-md">
       <div className="flex min-w-0 items-center gap-sm">
         <h3 className="m-0 text-label text-fg">Response</h3>
         {running ? <Spinner size="sm" label="Waiting for the response" /> : null}
         <span data-part="api-status-line" role="status" className="min-w-0 truncate text-small text-fg-muted">
-          {run.phase === "idle" ? "Nothing sent yet." : running && run.statusCode === 0 ? "Sending…" : statusLine(run)}
+          {run.phase === "idle" ? "Nothing sent yet." : nothingSent ? "Not sent." : running && run.statusCode === 0 ? "Sending…" : statusLine(run)}
         </span>
-        {run.envName !== "" && run.phase !== "idle" ? (
+        {run.envName !== "" && run.phase !== "idle" && !nothingSent ? (
           <span className="ml-auto shrink-0 text-caption text-fg-subtle">Sent with {visibleText(run.envName, 60)}</span>
         ) : null}
       </div>
-      {run.phase === "idle" ? null : (
+      {run.phase === "idle" || nothingSent ? null : (
         <figure aria-label="Raw response text" className="m-0 flex min-h-0 flex-1 flex-col">
           <ScrollArea className="min-h-0 flex-1 rounded-md bg-fill-soft">
             <pre data-part="api-response-text" className="m-0 whitespace-pre-wrap break-all p-md font-mono text-code-small text-fg">

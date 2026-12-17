@@ -70,7 +70,7 @@ export function RequestEditor({ scope, path, paneId, onUnsavedChange }: RequestE
   useSlotShortcut("Escape", () => flow.running && flow.cancel(), { inTextInput: true });
   useSlotShortcut("mod+s", () => void save(), { inTextInput: true });
 
-  if (doc.status === "loading" || draft === null) {
+  if (draft === null) {
     return doc.status === "failed" ? (
       <div className="p-lg">
         <Banner
@@ -106,7 +106,7 @@ export function RequestEditor({ scope, path, paneId, onUnsavedChange }: RequestE
   };
 
   return (
-    <div data-part="api-request" data-testid="api-workbench" className="flex min-h-0 min-w-0 flex-1 flex-col gap-md px-4 py-md">
+    <div data-part="api-request" data-testid="api-workbench" className="flex min-h-0 min-w-0 flex-1 flex-col gap-md overflow-y-auto px-4 py-md">
       {doc.conflict ? (
         <Banner
           kind="warning"
@@ -114,7 +114,9 @@ export function RequestEditor({ scope, path, paneId, onUnsavedChange }: RequestE
           message={
             doc.conflict.keptMine
               ? "You kept your version. Saving will replace what is on disk."
-              : "This file was changed outside the editor. Your edits are still here."
+              : doc.conflict.again
+                ? "The file changed on disk again after you chose Keep mine. Your edits are still here."
+                : "This file was changed outside the editor. Your edits are still here."
           }
           actions={
             <>
@@ -133,6 +135,11 @@ export function RequestEditor({ scope, path, paneId, onUnsavedChange }: RequestE
             </>
           }
         />
+      ) : null}
+      {doc.loadFailure && doc.status === "failed" ? (
+        <div role="alert">
+          <Banner kind="danger" title="Not reloaded" message={apiFailureText(doc.loadFailure)} actionLabel="Retry" onAction={doc.retryLoad} />
+        </div>
       ) : null}
       {doc.saveFailure ? <Banner kind="danger" title="Not saved" message={apiFailureText(doc.saveFailure)} /> : null}
       {draft.verifyTls ? null : (
