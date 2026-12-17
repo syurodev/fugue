@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { NETWORK_API } from "./networkGuard";
 
 const KIT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.resolve(KIT_DIR, "..");
@@ -94,6 +95,11 @@ describe("UI kit boundary and CSP invariants", () => {
 
     it("has no raw colour literals", () => {
       expect(offenders((text) => /#[0-9a-fA-F]{3,8}\b/.test(text) || /\b(?:rgba?|hsla?)\(/.test(text))).toEqual([]);
+    });
+
+    it("makes no network request itself: only the host sends to a user's URL (FUG-352)", () => {
+      const scanned = [...rendererFiles, ...walkTsFiles(path.join(SRC_DIR, "kit")).filter((f) => !/\.test\.tsx?$|networkGuard\.ts$/.test(f))];
+      expect(scanned.filter((file) => NETWORK_API.test(fs.readFileSync(file, "utf8"))).map((file) => path.relative(SRC_DIR, file))).toEqual([]);
     });
 
     it("never injects HTML", () => {

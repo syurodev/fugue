@@ -5,7 +5,7 @@ import { buildRows, copyName, folderNameError, folderPaths, matchesQuery, method
 const req = (path: string, name: string, method = "GET"): ApiRequestSummaryVM => ({ path, id: `id-${path}`, name, protocol: "http", method, version: "v1" });
 const collection = (requests: ApiRequestSummaryVM[], folders: string[] = []): ApiCollectionVM => ({
   requests,
-  folders: folders.map((f) => ({ path: `${f}/collection.yaml`, name: f.split("/").at(-1) ?? f })),
+  folders: folders.map((f) => ({ path: `${f}/collection.yaml`, name: f.split("/").at(-1) ?? f, variables: [], auth: null, headers: [] })),
   brokenFiles: [],
   duplicateIds: [],
 });

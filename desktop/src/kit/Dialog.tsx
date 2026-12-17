@@ -1,6 +1,6 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
-import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
+import { type ComponentPropsWithoutRef, type ReactElement, type ReactNode, useRef } from "react";
 import { Button, type ButtonVariant } from "./Button";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
@@ -33,6 +33,8 @@ export interface DialogProps {
   busy?: boolean;
   primaryDisabled?: boolean;
   footer?: ReactNode;
+  /** Focus starts on Cancel, so Enter right after the dialog opens cannot confirm it (a send, an approval). */
+  cancelFirst?: boolean;
   className?: string;
 }
 
@@ -56,8 +58,10 @@ export function Dialog({
   busy = false,
   primaryDisabled = false,
   footer,
+  cancelFirst = false,
   className,
 }: DialogProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const resolvedPrimaryVariant: ButtonVariant = primaryVariant ?? (variant === "confirm" ? "danger" : "primary");
   const resolvedPrimaryLabel = primaryLabel ?? (variant === "confirm" ? "Confirm" : "Save");
 
@@ -78,6 +82,7 @@ export function Dialog({
           )}
         />
         <BaseDialog.Popup
+          initialFocus={cancelFirst ? cancelRef : undefined}
           className={cn(
             "fixed top-1/2 left-1/2 z-popup flex max-h-[85vh] w-[min(calc(100vw-var(--space-xxl)),var(--dialog-w))] -translate-x-1/2 -translate-y-1/2 flex-col",
             "rounded-xl border border-border-subtle bg-surface-base shadow-float outline-none",
@@ -115,7 +120,7 @@ export function Dialog({
               <>
                 <BaseDialog.Close
                   render={
-                    <Button variant="secondary" size="md" disabled={busy} onClick={onCancel}>
+                    <Button ref={cancelRef} variant="secondary" size="md" disabled={busy} onClick={onCancel}>
                       {cancelLabel}
                     </Button>
                   }

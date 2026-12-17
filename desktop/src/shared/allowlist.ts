@@ -278,7 +278,6 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(SshConfigService.method.trustHostKey, "unary", SSH_REQUEST_MAX_BYTES),
   rule(SshConfigService.method.provideSecret, "unary", SSH_REQUEST_MAX_BYTES),
   // API client collections and environments (FUG-351): the file and environment RPCs of ApiClientService, app-only on the host.
-  // Send and the history RPCs are not listed until the screens that call them exist.
   rule(ApiClientService.method.listCollections, "unary", API_CLIENT_REQUEST_MAX_BYTES),
   rule(ApiClientService.method.getRequest, "unary", API_CLIENT_REQUEST_MAX_BYTES),
   rule(ApiClientService.method.saveRequest, "unary", API_CLIENT_REQUEST_MAX_BYTES),
@@ -289,6 +288,12 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(ApiClientService.method.deleteEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
   rule(ApiClientService.method.setActiveEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
   rule(ApiClientService.method.getActiveEnvironment, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  // Send and Cancel (FUG-352): Send is the server-streaming call, and the inline request of an unsaved edit rides in its body. The two
+  // binding calls are the approval dialog of a secret's first use (AC-21). The history and save-grant RPCs stay shut until S1f.
+  rule(ApiClientService.method.send, "stream", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.cancel, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.listSecretBindings, "unary", API_CLIENT_REQUEST_MAX_BYTES),
+  rule(ApiClientService.method.approveSecretBinding, "unary", API_CLIENT_REQUEST_MAX_BYTES),
   // Agent drives the app (FUG-303): the one call is the mute after the user declines a draft. It opens, fills and saves nothing.
   rule(UiActionsService.method.muteUISession, "unary", UIACTIONS_REQUEST_MAX_BYTES),
   // Database connections and their catalog (FUG-291): the connection and catalog RPCs of DatabaseService, app-only on the host.

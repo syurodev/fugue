@@ -154,26 +154,38 @@ func buildDisplayWarnURL(display *DisplayView) string {
 	return u.String()
 }
 
+func inlineSendRequest(in *SendInput) (Request, error) {
+	req := *in.InlineRequest
+	if req.Protocol == "" {
+		req.Protocol = ProtocolHTTP
+	}
+	return req, ValidateRequest(&req)
+}
+
 func (s *Service) loadSendRequest(ctx context.Context, in *SendInput) (Request, []Folder, error) {
+	var req Request
 	if in.InlineRequest != nil {
-		req := *in.InlineRequest
-		if req.Protocol == "" {
-			req.Protocol = ProtocolHTTP
-		}
-		if err := ValidateRequest(&req); err != nil {
+		inline, err := inlineSendRequest(in)
+		if err != nil {
 			return Request{}, nil, err
 		}
-		return req, nil, nil
+		req = inline
+	} else {
+		rec, err := s.GetRequest(ctx, in.WorkspaceID, in.RootName, in.Path)
+		if err != nil {
+			return Request{}, nil, err
+		}
+		req = rec.Request
 	}
-	rec, err := s.GetRequest(ctx, in.WorkspaceID, in.RootName, in.Path)
-	if err != nil {
-		return Request{}, nil, err
+	// An editor sends its unsaved draft together with the file's path so the folders above it still apply.
+	if in.Path == "" {
+		return req, nil, nil
 	}
 	folders, err := s.loadFolderChain(ctx, in.WorkspaceID, in.RootName, path.Dir(in.Path))
 	if err != nil {
 		return Request{}, nil, err
 	}
-	return rec.Request, folders, nil
+	return req, folders, nil
 }
 
 func (s *Service) loadSendEnvironment(ctx context.Context, in *SendInput) (*Environment, string, error) {

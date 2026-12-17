@@ -66,8 +66,31 @@ export {
   type ApiRequestSummaryVM,
   apiFailureText,
   classifyApiError,
+  failureOfCode,
   type SaveEnvironmentInput,
 } from "./apiClientTypes";
+export type { ApiRequestActions } from "./apiRequestActions";
+export { draftFromRequest, requestFromDraft } from "./apiRequestMappers";
+export {
+  API_AUTH_TYPES,
+  API_BODY_KINDS,
+  type ApiAuthType,
+  type ApiAuthVM,
+  type ApiBodyKind,
+  type ApiBodyVM,
+  type ApiHeaderVM,
+  type ApiKvVM,
+  type ApiMultipartVM,
+  type ApiRequestDocVM,
+  type ApiRequestDraftVM,
+  type ApiSecretBindingVM,
+  type ApiWarningVM,
+  type ApiWarnPromptVM,
+  DEFAULT_TIMEOUT_SECONDS,
+  type ExchangeEnvelopeVM,
+  type ExchangeEventVM,
+  type SendInput,
+} from "./apiRequestTypes";
 export type { SavedWindowVM } from "./appStateActions";
 export type { DraftSendState, SendPromptInput } from "./composerHooks";
 export {

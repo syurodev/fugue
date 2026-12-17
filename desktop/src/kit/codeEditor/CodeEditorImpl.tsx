@@ -12,6 +12,7 @@ import { acceptAllSplit, acceptAllUnified, diffKey, hunkCount, rejectAllSplit, r
 import { loadLanguage } from "./languages";
 import { sqlExtensions, sqlLanguage, sqlLanguageSlot, sqlRuntimeSlot } from "./sqlExtension";
 import { sqlHandle } from "./sqlHandle";
+import { refreshTemplate, templateExtensions } from "./templateVariables";
 import { minimalChange } from "./textDiff";
 import { editorTheme, highlightStyle } from "./theme";
 import type { CodeEditorHandle, CodeEditorProps, CodeEditorSnapshot, DefinitionAt, SqlEditorProps } from "./types";
@@ -22,6 +23,7 @@ const languageSlot = new Compartment();
 const readOnlySlot = new Compartment();
 const handlerSlot = new Compartment();
 const diffSlot = new Compartment();
+const templateSlot = new Compartment();
 
 /** The width of the column of hunk controls between the two sides; it is outside both editors, so their theme does not reach it. */
 const revertColumn = new CSSStyleSheet();
@@ -41,6 +43,7 @@ interface Handlers {
   onSave: (() => void) | undefined;
   onViewChange: (() => void) | undefined;
   onGoToDefinition: ((at: DefinitionAt) => void) | undefined;
+  onModEnter: (() => void) | undefined;
   /** The diff's hunk count may have changed: tell the owner if it did. */
   reportHunks(): void;
   /** The bars above the editor need to draw again. */
@@ -75,12 +78,23 @@ function baseExtensions(preserveCr: boolean): Extension[] {
     handlerSlot.of([]),
     undoableAccept,
     diffSlot.of([]),
+    templateSlot.of([]),
   ];
 }
 
 /** The keys: CodeMirror's defaults and history, plus the ones of this editor. No vim and no other keymap pack (FE-16). */
 function ownKeymap(handlers: () => Handlers): Extension {
   return keymap.of([
+    {
+      key: "Mod-Enter",
+      preventDefault: true,
+      run: () => {
+        const handler = handlers().onModEnter;
+        if (!handler) return false;
+        handler();
+        return true;
+      },
+    },
     {
       key: "Mod-s",
       preventDefault: true,
@@ -200,6 +214,8 @@ export default function CodeEditorImpl({
   onSave,
   onViewChange,
   onGoToDefinition,
+  variables,
+  onModEnter,
   sql,
   diff,
   onHunksChange,
@@ -250,14 +266,17 @@ export default function CodeEditorImpl({
     onSave,
     onViewChange,
     onGoToDefinition,
+    onModEnter,
     onHunksChange,
     ...ui.current,
   });
-  handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, onGoToDefinition, onHunksChange, ...ui.current };
+  handlers.current = { onModifiedChange, onUserEdit, onSave, onViewChange, onGoToDefinition, onModEnter, onHunksChange, ...ui.current };
   const start = useRef({ text, snapshot, caret, scrollTop, preserveCarriageReturns, readOnly, ariaLabel });
   const name = useRef(fileName);
   const latestSql = useRef(sql);
   latestSql.current = sql;
+  const latestVariables = useRef(variables);
+  latestVariables.current = variables;
   const latestDiff = useRef(diff);
   latestDiff.current = diff;
   const latestReadOnly = useRef(readOnly);
@@ -341,6 +360,7 @@ export default function CodeEditorImpl({
       effects: [
         handlerSlot.reconfigure(dynamicExtensions(() => handlers.current, baseline, tracker.current, first.ariaLabel)),
         readOnlySlot.reconfigure([EditorState.readOnly.of(latestReadOnly.current), EditorView.editable.of(!latestReadOnly.current)]),
+        templateSlot.reconfigure(templateExtensions(() => latestVariables.current)),
         // The SQL keys and the statement mark read the owner's current props, so a restored snapshot never calls the previous owner's closures.
         sqlRuntimeSlot.reconfigure(latestSql.current ? sqlExtensions(() => latestSql.current as SqlEditorProps) : []),
         sqlLanguageSlot.reconfigure(latestSql.current ? sqlLanguage(latestSql.current) : []),
@@ -391,6 +411,11 @@ export default function CodeEditorImpl({
     }
     handlers.current.reportHunks();
   }, [wanted, structure]);
+
+  // The owner described its variables again (another environment): the references are drawn again.
+  useEffect(() => {
+    if (variables) view.current?.dispatch({ effects: refreshTemplate.of(null) });
+  }, [variables]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: readOnlySlot.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]) });

@@ -149,6 +149,7 @@ export { Skeleton } from "./skeleton";
 export { Input, type InputProps, TextField, type TextFieldProps, type TextFieldVariant } from "./TextField";
 export { Tooltip, type TooltipProps, TooltipProvider, type TooltipProviderProps } from "./Tooltip";
 export { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "./table";
+export { type TemplateDescription, type TemplateRef, type TemplateTone, type TemplateVariables, templateRefs } from "./templateRefs";
 export { Textarea } from "./textarea";
 export { Toggle } from "./toggle";
 export { ToggleGroup, ToggleGroupItem } from "./toggle-group";
