@@ -113,7 +113,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(send(page)).toBeFocused();
 
       // A label with control and bidi characters is shown as text, not obeyed.
-      await openRequest(page, theme, "orders", "Create order", "prod-eu");
+      await openRequest(page, theme, "orders", "Create order", "eu-west");
       await send(page).click();
       const hostile = page.getByRole("dialog", { name: "Send this request?" });
       await expect(hostile).toBeVisible();

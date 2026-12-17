@@ -111,11 +111,11 @@ function seed(scene: ApiScene): ApiFakeSeed {
         ],
       },
       {
-        // A label with a right-to-left override and a zero-width space: the warn dialog has to show them as text, not obey them.
-        file: "prod-eu",
+        // A label with capitals, a right-to-left override and a zero-width space (no lower-case "prod" for other selectors to match): the warn dialog has to show them as text, not obey them.
+        file: "eu-west",
         schema: 1,
-        name: "prod-eu",
-        envLabel: "prod\u202e\u200b",
+        name: "eu-west",
+        envLabel: "PROD\u202e\u200b",
         color: envHex("Red"),
         origins: ["https://api.example.internal"],
         warnBeforeProdWrites: true,

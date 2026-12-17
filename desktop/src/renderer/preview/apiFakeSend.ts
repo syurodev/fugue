@@ -215,7 +215,9 @@ export function createFakeSender(deps: FakeSendDeps) {
     entry.authType = textsAuthType(request, folders);
     const id = `ex-${++exchanges}`;
     const prodWrite =
-      withoutHiddenCharacters(env?.envLabel ?? "") === "prod" && env?.warnBeforeProdWrites !== false && ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+      withoutHiddenCharacters(env?.envLabel ?? "").toLowerCase() === "prod" &&
+      env?.warnBeforeProdWrites !== false &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     if (prodWrite && msg.warningConfirmationToken !== "fake-confirmation") {
       yield message(id, "warning_required", {
         case: "warningRequired",

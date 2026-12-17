@@ -132,7 +132,8 @@ test("the tree lists folders and requests with a method chip, and Enter opens a 
 
   await row(page, "Get user").focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("api-workbench")).toContainText("Get user");
+  // The editor shows the request by its URL line; the name is the selected row.
+  await expect(page.getByTestId("api-workbench")).toContainText("/v1/users/{{user_id}}");
   await expect(row(page, "Get user")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
 });
