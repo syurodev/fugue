@@ -1,0 +1,17 @@
+[package]
+name = "fugue-desktop-gpui"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Spike: Fugue app frame in GPUI + GPUI Kit (FUG-379)"
+
+[dependencies]
+gpui = "=0.3.0"
+gpui-component = "=1.0.0"
+gpui-kit-assets = "=1.0.0"
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+strip = true
