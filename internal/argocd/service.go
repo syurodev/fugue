@@ -71,6 +71,8 @@ type Service struct {
 	unregisterGuard func()
 	// afterLoad is a test seam: Connect calls it right after loading the profile.
 	afterLoad func()
+	// beforeSecret is a test seam: Connect calls it before reading the secret.
+	beforeSecret func()
 }
 
 // New builds the service and registers the vault lock guard that wipes tokens

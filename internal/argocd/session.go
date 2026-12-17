@@ -305,6 +305,9 @@ func (s *Service) Connect(ctx context.Context, id, workspaceID string) (AuthStat
 	if err != nil {
 		return s.status(sess), err
 	}
+	if s.beforeSecret != nil {
+		s.beforeSecret()
+	}
 	secret, ok, err := s.secretFor(ctx, &p, &b, true)
 	if err != nil {
 		s.setState(sess, gen, StateError, ReasonNone, errcode.CodeOf(err))
@@ -313,6 +316,9 @@ func (s *Service) Connect(ctx context.Context, id, workspaceID string) (AuthStat
 	if !ok {
 		s.setState(sess, gen, StateAuthRequired, ReasonSecretNeeded, "")
 		return s.status(sess), authRequired(ReasonSecretNeeded)
+	}
+	if s.genOf(sess) != gen {
+		return s.status(sess), errSessionEnded()
 	}
 	token, err := s.authenticate(ctx, &p, secret)
 	if err != nil {

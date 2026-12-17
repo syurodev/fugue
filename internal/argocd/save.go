@@ -102,10 +102,25 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Profile, error) {
 	defer s.mu.Unlock()
 	isNew := p.ID == ""
 	prev, plan, err := s.prepareSave(ctx, &p, isNew, in, secret)
-	if err == nil {
-		err = s.storeSecret(ctx, &p, &plan)
-	}
 	if err != nil {
+		return Profile{}, err
+	}
+	secretChanged := len(secret) > 0 || in.ClearSecret
+	next := bodyOf(&p, prev.SecretRef)
+	mustEnd := !isNew && (connectionChanged(&prev, &next) || secretChanged)
+	if mustEnd {
+		// End the session and take its login lock before the new secret is
+		// written: the secret store upserts under the same id, so a login that
+		// loaded the old profile would otherwise read the new secret and send it
+		// to the old server. A save that fails after this has still ended the
+		// session, which is harmless.
+		s.dropSession(p.ID)
+		s.dropProvided(p.ID)
+		sess := s.sessionFor(p.ID)
+		sess.loginMu.Lock()
+		defer sess.loginMu.Unlock()
+	}
+	if err = s.storeSecret(ctx, &p, &plan); err != nil {
 		return Profile{}, err
 	}
 	b := bodyOf(&p, plan.ref)
@@ -114,8 +129,9 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Profile, error) {
 		return Profile{}, commitErr
 	}
 	s.applyPlan(ctx, p.ID, &plan, snap)
-	secretChanged := len(secret) > 0 || in.ClearSecret
-	if !isNew && (connectionChanged(&prev, &b) || secretChanged) {
+	if mustEnd {
+		// Again, now that the commit is visible: logins that waited on the lock
+		// started from the old profile and must not go on.
 		s.dropSession(p.ID)
 		// A provided secret was meant for the old connection and never follows it.
 		s.dropProvided(p.ID)

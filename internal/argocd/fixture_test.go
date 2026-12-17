@@ -44,6 +44,8 @@ type fakeSecrets struct {
 	byID    map[string][]byte
 	byName  map[string]string
 	counter int
+	// afterPut, when set, runs after every PutSecret, outside the lock.
+	afterPut func()
 }
 
 func newFakeSecrets() *fakeSecrets {
@@ -61,6 +63,12 @@ func (f *fakeSecrets) PutSecret(_ context.Context, scope Scope, name string, val
 		f.byName[key] = id
 	}
 	f.byID[id] = append([]byte(nil), value...)
+	hook := f.afterPut
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
 	return id, nil
 }
 
@@ -102,6 +110,8 @@ type fakeArgo struct {
 	valid map[string]bool
 	// loginStatus overrides the login answer when non-zero.
 	loginStatus int
+	// passwords are the passwords every login attempt carried.
+	passwords []string
 	// redirectTo makes the applications endpoint redirect there.
 	redirectTo string
 	// appsStatus makes the applications endpoint answer that status.
@@ -179,6 +189,9 @@ func (f *fakeArgo) login(w http.ResponseWriter, r *http.Request) {
 	f.logins.Add(1)
 	var in struct{ Username, Password string }
 	body, readErr := io.ReadAll(r.Body)
+	if json.Unmarshal(body, &in) == nil {
+		f.passwords = append(f.passwords, in.Password)
+	}
 	if readErr != nil || json.Unmarshal(body, &in) != nil || in.Password != f.password || f.loginStatus != 0 {
 		status := http.StatusUnauthorized
 		if f.loginStatus != 0 {

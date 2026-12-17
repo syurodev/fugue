@@ -1,6 +1,8 @@
 package argocd
 
 import (
+	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -89,4 +91,96 @@ func (s *Service) hasProvided(id string) bool {
 	defer s.memMu.Unlock()
 	_, ok := s.provided[id]
 	return ok
+}
+
+func (f *fakeArgo) sawPassword(pw string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.passwords, pw)
+}
+
+// spinLimit bounds the yield loops that stand in for a timer.
+const spinLimit = 2_000_000
+
+const newPassword = "brand-new-password"
+
+// movedWithNewSecret is the profile of saved moved to other with a new password.
+func movedWithNewSecret(f *fixture, saved *Profile, other *fakeArgo) {
+	other.setPassword(newPassword)
+	moved := *saved
+	moved.BaseURL = other.URL
+	f.save(&moved, newPassword)
+}
+
+// TestArgoE03ConnectNeverSendsTheNewSecretToTheOldServer: a Save that moves the
+// endpoint starts while Connect holds the login lock. Save ends the session and
+// waits; Connect sees the new generation before it authenticates, so no login
+// reaches the old server, and the new password never does either.
+func TestArgoE03ConnectNeverSendsTheNewSecretToTheOldServer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	other := newFakeArgo(t)
+	p := f.local("race2")
+	saved := f.save(&p, testPassword)
+	saveErr := make(chan error, 1)
+	f.svc.beforeSecret = func() {
+		f.svc.beforeSecret = nil
+		other.setPassword(newPassword)
+		moved := saved
+		moved.BaseURL = other.URL
+		go func() {
+			_, err := f.svc.Save(t.Context(), &SaveInput{Profile: moved, Secret: redactSecret(newPassword)})
+			saveErr <- err
+		}()
+		sess := f.svc.sessionFor(saved.ID)
+		for range spinLimit {
+			if f.svc.genOf(sess) != 0 {
+				return
+			}
+			runtime.Gosched()
+		}
+	}
+	_, err := f.svc.Connect(t.Context(), saved.ID, "")
+	wantCode(t, err, errcode.Canceled)
+	if err := <-saveErr; err != nil {
+		t.Fatal(err)
+	}
+	if f.argo.sawPassword(newPassword) || f.argo.logins.Load() != 0 {
+		t.Fatalf("old server saw logins %v", f.argo.passwords)
+	}
+}
+
+// TestArgoE03SaveWaitsForALoginThatStartedOnTheOldProfile: a Connect that begins
+// after the new secret is written, but before the commit, must not reach the old
+// server with it.
+func TestArgoE03SaveWaitsForALoginThatStartedOnTheOldProfile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	other := newFakeArgo(t)
+	p := f.local("race3")
+	saved := f.save(&p, testPassword)
+	done := make(chan struct{})
+	f.secrets.afterPut = func() {
+		f.secrets.afterPut = nil
+		go func() {
+			defer close(done)
+			if _, err := f.svc.Connect(t.Context(), saved.ID, ""); err == nil {
+				t.Error("Connect succeeded against a profile that was being moved")
+			}
+		}()
+		// Give a Connect that is not held back by the lock time to finish.
+		for range spinLimit {
+			select {
+			case <-done:
+				return
+			default:
+				runtime.Gosched()
+			}
+		}
+	}
+	movedWithNewSecret(f, &saved, other)
+	<-done
+	if f.argo.sawPassword(newPassword) {
+		t.Fatalf("old server saw the new password: %v", f.argo.passwords)
+	}
 }

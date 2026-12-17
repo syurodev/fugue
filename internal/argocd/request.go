@@ -146,6 +146,9 @@ func (s *Service) relogin(ctx context.Context, p *Profile, b *body, sess *sessio
 		s.setState(sess, gen, StateAuthRequired, ReasonSecretNeeded, "")
 		return authRequired(ReasonSecretNeeded)
 	}
+	if s.genOf(sess) != gen {
+		return errSessionEnded()
+	}
 	s.setState(sess, gen, StateRefreshing, ReasonNone, "")
 	ctx, done := s.track(ctx, p.ID)
 	defer done()
