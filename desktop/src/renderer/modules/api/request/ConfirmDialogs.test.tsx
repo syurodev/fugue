@@ -16,7 +16,7 @@ const prompt: ApiWarnPromptVM = {
   displayUrl: "https://api.example.internal/​v1\u0007/users\r",
   envName: "pr​od",
   envLabel: "prod‮​\u0007\r",
-  warnings: [{ code: "prod_write", message: "", canDisable: true }],
+  warnings: [{ code: "prod_write", canDisable: true }],
   token: "t",
 };
 

@@ -1,3 +1,4 @@
+import { NETWORK_API } from "./networkGuard";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,10 +98,8 @@ describe("UI kit boundary and CSP invariants", () => {
     });
 
     it("makes no network request itself: only the host sends to a user's URL (FUG-352)", () => {
-      const network =
-        /(?<![\w$.])fetch\s*\(|\b(?:window|globalThis|self)\s*\.\s*fetch\b|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b|from\s+["'](?:node:)?(?:https?|net|tls|dgram)["']/;
-      const scanned = [...rendererFiles, ...walkTsFiles(path.join(SRC_DIR, "kit")).filter((f) => !/\.test\.tsx?$/.test(f))];
-      expect(scanned.filter((file) => network.test(fs.readFileSync(file, "utf8"))).map((file) => path.relative(SRC_DIR, file))).toEqual([]);
+      const scanned = [...rendererFiles, ...walkTsFiles(path.join(SRC_DIR, "kit")).filter((f) => !/\.test\.tsx?$|networkGuard\.ts$/.test(f))];
+      expect(scanned.filter((file) => NETWORK_API.test(fs.readFileSync(file, "utf8"))).map((file) => path.relative(SRC_DIR, file))).toEqual([]);
     });
 
     it("never injects HTML", () => {

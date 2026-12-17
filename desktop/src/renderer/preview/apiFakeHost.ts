@@ -104,6 +104,8 @@ export interface ApiFakeControl {
   failNextList(): void;
   /** The next SaveRequest, MoveRequest or DeleteRequest fails as if the host were unreachable, once. */
   failNextWrite(): void;
+  /** The next GetRequest fails as if the host were unreachable, once. */
+  failNextRead(): void;
   /** The next ListEnvironments fails, once. */
   failNextEnvironments(): void;
   /** Changes a request's file on disk behind the screen's back: its stamp moves on. */
@@ -144,6 +146,7 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
     failWrite = false;
     throw hostError(Code.Unavailable, "host.unavailable");
   };
+  let failRead = false;
   let parallelReads = 0;
   const secretNames = new Set(seed.secrets.map((x) => x.name));
   const sender = createFakeSender({
@@ -294,6 +297,10 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
       },
       getRequest: async (req) => {
         record.reads.push(req.path);
+        if (failRead) {
+          failRead = false;
+          throw hostError(Code.Unavailable, "host.unavailable");
+        }
         parallelReads++;
         record.maxParallelReads = Math.max(record.maxParallelReads, parallelReads);
         // A real read takes time; the pause is what lets reads overlap.
@@ -415,6 +422,9 @@ export function createApiFakeHost(seed: ApiFakeSeed): ApiFakeHost {
       },
       failNextWrite: () => {
         failWrite = true;
+      },
+      failNextRead: () => {
+        failRead = true;
       },
       failNextEnvironments: () => {
         failEnvironments = true;

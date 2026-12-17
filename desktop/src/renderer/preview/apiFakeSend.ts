@@ -22,7 +22,16 @@ import { ErrorDetailSchema } from "../../gen/fugue/host/v1/error_detail_pb";
 
 export interface ApiFakeSendRecord {
   /** Every Send, by what it carried: never a header value, never a body. */
-  readonly sends: { path: string; inline: boolean; environment: string; warningToken: string; method: string; url: string }[];
+  readonly sends: {
+    path: string;
+    inline: boolean;
+    environment: string;
+    warningToken: string;
+    method: string;
+    url: string;
+    resolvedUrl: string;
+    authType: string;
+  }[];
   readonly cancels: string[];
   readonly approvals: { environment: string; variable: string; secretRef: string; scope: string }[];
 }
@@ -60,6 +69,13 @@ const bindingKey = (env: string, variable: string, ref: string, scope: string) =
 
 function namesIn(text: string): string[] {
   return [...text.matchAll(REF)].map((m) => m[1] ?? "");
+}
+
+/** The auth type the host would apply: the request's own unless it inherits, else the nearest folder's. */
+function textsAuthType(request: ApiRequest, folders: readonly ApiFolder[]): string {
+  const own = request.auth?.type ?? "";
+  if (own !== "" && own !== "inherit") return own;
+  return [...folders].reverse().find((f) => f.auth && f.auth.type !== "" && f.auth.type !== "inherit")?.auth?.type ?? "none";
 }
 
 function textsOf(request: ApiRequest, folders: readonly ApiFolder[]): string[] {
@@ -171,21 +187,26 @@ export function createFakeSender(deps: FakeSendDeps) {
     const env = envName === "" ? undefined : deps.environment(envName)?.environment;
     const http = request.target.case === "http" ? request.target.value : undefined;
     const method = (http?.method ?? "GET").toUpperCase();
-    record.sends.push({
+    const entry = {
       path: msg.path,
       inline: msg.inlineRequest !== undefined,
       environment: envName,
       warningToken: msg.warningConfirmationToken,
       method,
       url: http?.url ?? "",
-    });
+      resolvedUrl: "",
+      authType: "",
+    };
+    record.sends.push(entry);
     const folders = deps.folders(msg.path);
     checkVariables(request, env, envName, folders, http?.url ?? "");
     const shown = display(http?.url ?? "", env, request, folders);
+    entry.resolvedUrl = shown;
+    entry.authType = textsAuthType(request, folders);
     const id = `ex-${++exchanges}`;
     const prodWrite =
       (env?.envLabel ?? "").replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, "") === "prod" &&
-      env.warnBeforeProdWrites !== false &&
+      env?.warnBeforeProdWrites !== false &&
       ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     if (prodWrite && msg.warningConfirmationToken !== "fake-confirmation") {
       yield message(id, "warning_required", {
