@@ -5,10 +5,16 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/vault"
 )
+
+const maxSealedHistoryPlaintext = 990_000
 
 type historyCollector struct {
 	startedAt   time.Time
@@ -107,7 +113,7 @@ func (c *historyCollector) observeSent(ev *SentEvent) {
 	if ev == nil {
 		return
 	}
-	c.reqHeaders = c.redactor.RedactHeaders(ev.Headers)
+	c.reqHeaders = redactHistoryHeaders(c.redactor, ev.Headers)
 	c.bytesSent = ev.BytesSent
 }
 
@@ -118,7 +124,7 @@ func (c *historyCollector) observeReceived(ev *ReceivedEvent) {
 	if ev.IsHead {
 		c.statusCode = ev.StatusCode
 		c.statusText = c.redactor.Redact(ev.StatusText)
-		c.respHeaders = c.redactor.RedactHeaders(ev.Headers)
+		c.respHeaders = redactHistoryHeaders(c.redactor, ev.Headers)
 	}
 	if ev.Truncated {
 		c.bodyTruncated = true
@@ -179,14 +185,33 @@ func redactRedirectChain(r *Redactor, hops []RedirectHop) []RedirectHop {
 	return out
 }
 
-func (s *Service) recordExchangeHistory(ctx context.Context, c *historyCollector, runErr error) {
+// recordPreExchangeError records a failed send that had a resolved plan but
+// failed before runExchangeLifecycle (e.g. egress block, missing secret, slot limit).
+func (s *Service) recordPreExchangeError(ctx context.Context, in *SendInput, plan *sendPlan, runErr error) {
+	if plan == nil || runErr == nil {
+		return
+	}
+	col := newHistoryCollector(s.clk.Now().UTC(), in.WorkspaceID, in.Path, plan, NewRedactor(nil))
+	s.recordExchangeHistory(ctx, col, nil, runErr)
+}
+
+// recordExchangeHistory seals and persists the exchange summary and body.
+// It runs synchronously with historyBudget (10s) after EventClosed has already
+// been emitted to the stream, so the final event is never delayed by storage
+// beyond historyBudget. When the vault is locked, nothing is recorded and an
+// Info log is emitted with only the stable code (no content).
+func (s *Service) recordExchangeHistory(ctx context.Context, c *historyCollector, timedOut *atomic.Bool, runErr error) {
 	if s.db == nil || s.vault == nil || c == nil || c.workspaceID == "" {
 		return
 	}
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyBudget)
 	defer cancel()
 
-	outcome := resolveHistoryOutcome(ctx, c, runErr)
+	if s.vault.Snapshot().State != vault.StateUnlocked {
+		s.logger.InfoContext(rctx, "skip apiclient history while vault locked", "code", string(errcode.APIClientVaultLocked))
+		return
+	}
+	outcome := resolveHistoryOutcome(ctx, c, timedOut, runErr)
 	if outcome != HistoryOutcomeDone && c.errorCode == "" && runErr != nil {
 		c.errorCode = string(errcode.CodeOf(runErr))
 		_, msg := errcode.Expose(runErr)
@@ -197,13 +222,26 @@ func (s *Service) recordExchangeHistory(ctx context.Context, c *historyCollector
 		durMs = max(s.clk.Now().Sub(c.startedAt).Milliseconds(), 0)
 	}
 	if err := s.insertHistory(rctx, c, outcome, durMs); err != nil {
-		s.logger.WarnContext(rctx, "record apiclient history failed", "code", string(errcode.CodeOf(err)))
+		s.logInsertHistoryErr(rctx, err)
 	}
 }
 
-func resolveHistoryOutcome(ctx context.Context, c *historyCollector, runErr error) string {
+func (s *Service) logInsertHistoryErr(ctx context.Context, err error) {
+	if errors.Is(err, vault.ErrLocked) || errcode.CodeOf(err) == errcode.APIClientVaultLocked {
+		s.logger.InfoContext(ctx, "skip apiclient history while vault locked", "code", string(errcode.APIClientVaultLocked))
+		return
+	}
+	s.logger.WarnContext(ctx, "record apiclient history failed", "code", string(errcode.CodeOf(err)))
+}
+
+func resolveHistoryOutcome(ctx context.Context, c *historyCollector, timedOut *atomic.Bool, runErr error) string {
 	if c.closedSeen {
 		return HistoryOutcomeDone
+	}
+	if (timedOut != nil && timedOut.Load()) ||
+		errcode.CodeOf(runErr) == errcode.APIClientTimeout ||
+		c.errorCode == string(errcode.APIClientTimeout) {
+		return HistoryOutcomeError
 	}
 	if ctx.Err() != nil || errcode.CodeOf(runErr) == errcode.APIClientCanceled {
 		return HistoryOutcomeCanceled
@@ -211,13 +249,31 @@ func resolveHistoryOutcome(ctx context.Context, c *historyCollector, runErr erro
 	return HistoryOutcomeError
 }
 
-const maxSealedHistoryPlaintext = 990_000
-
 func (s *Service) insertHistory(ctx context.Context, c *historyCollector, outcome string, durMs int64) error {
 	id, err := s.ids.NewID()
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "create history id", err)
 	}
+	sumPlain, err := json.Marshal(&historySummaryBody{
+		RequestID:   c.req.ID,
+		RequestName: c.redactor.Redact(c.req.Name),
+		RequestPath: c.redactor.Redact(c.requestPath),
+		Protocol:    c.protocol,
+		DisplayURL:  c.displayURL,
+		EnvName:     c.envName,
+		EnvLabel:    c.envLabel,
+		ErrorCode:   c.errorCode,
+	})
+	if err != nil {
+		return errcode.Wrap(errcode.Internal, "encode apiclient history summary", err)
+	}
+	defer clear(sumPlain)
+
+	sealedSummary, err := s.vault.SealRecord(historySummaryBinding(c.workspaceID, id), sumPlain)
+	if err != nil {
+		return errcode.Wrap(errcode.CodeOf(err), "seal apiclient history summary", err)
+	}
+
 	body := c.buildHistoryBody()
 	plain, err := encodeHistoryBody(&body)
 	if err != nil {
@@ -225,39 +281,60 @@ func (s *Service) insertHistory(ctx context.Context, c *historyCollector, outcom
 	}
 	defer clear(plain)
 
-	sealed, err := s.vault.SealRecord(historyBinding(c.workspaceID, id), plain)
+	sealedBody, err := s.vault.SealRecord(historyBinding(c.workspaceID, id), plain)
 	if err != nil {
 		return errcode.Wrap(errcode.CodeOf(err), "seal apiclient history", err)
 	}
-	return s.persistHistoryRow(ctx, id, c, outcome, durMs, sealed)
+	return s.persistHistoryRow(ctx, id, c, outcome, durMs, sealedSummary, sealedBody)
 }
 
 func encodeHistoryBody(body *historyBody) ([]byte, error) {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return nil, errcode.Wrap(errcode.Internal, "encode apiclient history", err)
+	for {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, errcode.Wrap(errcode.Internal, "encode apiclient history", err)
+		}
+		gz, gzErr := gzipBytes(raw)
+		rawLen := len(raw)
+		clear(raw)
+		if gzErr != nil {
+			return nil, gzErr
+		}
+		if rawLen <= MaxHistoryUncompressedBytes && len(gz) <= maxSealedHistoryPlaintext {
+			return gz, nil
+		}
+		clear(gz)
+		if !shrinkHistoryBody(body) {
+			return nil, errcode.New(errcode.APIClientLimitExceeded, "history entry exceeds sealed record limit")
+		}
 	}
-	defer clear(raw)
-	gz, err := gzipBytes(raw)
-	if err != nil {
-		return nil, err
-	}
-	if len(gz) <= maxSealedHistoryPlaintext {
-		return gz, nil
-	}
-	clear(gz)
-	// Incompressible bodies near 1 MiB exceed vault.SealRecord's 1,000,000-byte
-	// plaintext limit after JSON base64 expansion; trim and mark truncated.
-	if len(body.ResponseBody) > 640*1024 {
-		body.ResponseBody = body.ResponseBody[:640*1024]
+}
+
+func shrinkHistoryBody(body *historyBody) bool {
+	if len(body.ResponseBody) > 0 {
+		next := len(body.ResponseBody) / 2
+		if next < 1024 {
+			next = 0
+		}
+		body.ResponseBody = strings.ToValidUTF8(body.ResponseBody[:next], "")
 		body.ResponseBodyTruncated = true
+		return true
 	}
-	raw2, err := json.Marshal(body)
-	if err != nil {
-		return nil, errcode.Wrap(errcode.Internal, "encode trimmed apiclient history", err)
+	if body.Request.HTTP != nil && body.Request.HTTP.Body != nil && len(body.Request.HTTP.Body.Text) > 0 {
+		next := len(body.Request.HTTP.Body.Text) / 2
+		if next < 1024 {
+			next = 0
+		}
+		body.Request.HTTP.Body.Text = strings.ToValidUTF8(body.Request.HTTP.Body.Text[:next], "")
+		body.RequestBodyTruncated = true
+		return true
 	}
-	defer clear(raw2)
-	return gzipBytes(raw2)
+	if len(body.ResponseHeaders) > 0 || len(body.RequestHeaders) > 0 {
+		body.ResponseHeaders = nil
+		body.RequestHeaders = nil
+		return true
+	}
+	return false
 }
 
 func gzipBytes(src []byte) ([]byte, error) {
@@ -272,7 +349,7 @@ func gzipBytes(src []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCollector, outcome string, durMs int64, sealed []byte) error {
+func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCollector, outcome string, durMs int64, sealedSummary, sealedBody []byte) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "begin apiclient history", err)
@@ -280,14 +357,12 @@ func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCo
 	defer s.rollback(ctx, tx)
 
 	const q = `INSERT INTO apiclient_history (
-		history_id, workspace_id, request_id, request_name, protocol, method,
-		display_url, env_name, env_label, status_code, outcome, started_at,
-		duration_ms, bytes_sent, bytes_received, key_id, sealed_body
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		history_id, workspace_id, started_at, outcome, method, status_code,
+		duration_ms, bytes_sent, bytes_received, key_id, sealed_summary, sealed_body
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, q,
-		id, c.workspaceID, c.req.ID, c.redactor.Redact(c.req.Name), c.protocol, c.method,
-		c.displayURL, c.envName, c.envLabel, c.statusCode, outcome, c.startedAt.UnixMilli(),
-		durMs, c.bytesSent, c.bytesReceived, historyKeyID, sealed,
+		id, c.workspaceID, c.startedAt.UnixMilli(), outcome, c.method, c.statusCode,
+		durMs, c.bytesSent, c.bytesReceived, historyKeyID, sealedSummary, sealedBody,
 	); err != nil {
 		return errcode.Wrap(errcode.Internal, "insert apiclient history", err)
 	}
@@ -301,22 +376,24 @@ func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCo
 }
 
 func (c *historyCollector) buildHistoryBody() historyBody {
-	var redactedBody []byte
+	var redactedBody string
 	if len(c.respBody) > 0 {
-		redactedBody = []byte(c.redactor.Redact(string(c.respBody)))
+		redactedBody = c.redactor.Redact(string(c.respBody))
 		if len(redactedBody) > MaxHistoryBodyBytes {
-			redactedBody = redactedBody[:MaxHistoryBodyBytes]
+			redactedBody = strings.ToValidUTF8(redactedBody[:MaxHistoryBodyBytes], "")
 			c.bodyTruncated = true
 		}
 	}
+	req, reqBodyTruncated := redactHistoryRequest(c.redactor, &c.req)
 	return historyBody{
 		RequestPath:           c.redactor.Redact(c.requestPath),
-		Request:               redactHistoryRequest(c.redactor, &c.req),
+		Request:               req,
 		StatusText:            c.statusText,
 		RequestHeaders:        c.reqHeaders,
 		ResponseHeaders:       c.respHeaders,
 		ResponseBody:          redactedBody,
 		ResponseBodyTruncated: c.bodyTruncated,
+		RequestBodyTruncated:  reqBodyTruncated,
 		Timings:               c.timings,
 		RedirectChain:         c.redirectChain,
 		ErrorCode:             c.errorCode,
@@ -327,86 +404,4 @@ func (c *historyCollector) buildHistoryBody() historyBody {
 		SavedToFile:           c.savedToFile,
 		SavedPath:             c.savedPath,
 	}
-}
-
-func redactHistoryRequest(r *Redactor, req *Request) historyRequest {
-	out := historyRequest{
-		Schema:      req.Schema,
-		ID:          req.ID,
-		Name:        r.Redact(req.Name),
-		Description: r.Redact(req.Description),
-		Protocol:    req.Protocol,
-		Auth:        redactAuth(r, req.Auth),
-		Extract:     append([]ExtractRule(nil), req.Extract...),
-		Assert:      append([]AssertRule(nil), req.Assert...),
-		Variables:   redactVariables(r, req.Variables),
-	}
-	if ht, ok := httpTargetOf(req); ok {
-		out.HTTP = redactHTTPTarget(r, &ht)
-	}
-	return out
-}
-
-func redactAuth(r *Redactor, a *Auth) *Auth {
-	if a == nil {
-		return nil
-	}
-	cp := *a
-	cp.Username = r.Redact(cp.Username)
-	cp.Password = r.Redact(cp.Password)
-	cp.Token = r.Redact(cp.Token)
-	cp.APIKeyName = r.Redact(cp.APIKeyName)
-	cp.APIKeyValue = r.Redact(cp.APIKeyValue)
-	return &cp
-}
-
-func redactVariables(r *Redactor, vars []Variable) []Variable {
-	if len(vars) == 0 {
-		return nil
-	}
-	out := make([]Variable, len(vars))
-	for i, v := range vars {
-		out[i] = Variable{Name: v.Name, Value: r.Redact(v.Value)}
-	}
-	return out
-}
-
-func redactHTTPTarget(r *Redactor, ht *HTTPTarget) *HTTPTarget {
-	cp := *ht
-	cp.URL = r.Redact(cp.URL)
-	cp.Query = redactKVs(r, cp.Query)
-	cp.Headers = r.RedactHeaders(cp.Headers)
-	if cp.Body != nil {
-		b := *cp.Body
-		b.Text = r.Redact(b.Text)
-		b.Form = redactKVs(r, b.Form)
-		b.Multipart = redactMultipart(r, b.Multipart)
-		cp.Body = &b
-	}
-	return &cp
-}
-
-func redactKVs(r *Redactor, kvs []KeyValue) []KeyValue {
-	if len(kvs) == 0 {
-		return nil
-	}
-	out := make([]KeyValue, len(kvs))
-	for i, kv := range kvs {
-		out[i] = KeyValue{Key: kv.Key, Value: r.Redact(kv.Value), Enabled: kv.Enabled}
-	}
-	return out
-}
-
-func redactMultipart(r *Redactor, parts []MultipartPart) []MultipartPart {
-	if len(parts) == 0 {
-		return nil
-	}
-	out := make([]MultipartPart, len(parts))
-	for i, p := range parts {
-		out[i] = MultipartPart{
-			Name: p.Name, Value: r.Redact(p.Value), FilePath: p.FilePath,
-			ContentType: p.ContentType, Enabled: p.Enabled,
-		}
-	}
-	return out
 }

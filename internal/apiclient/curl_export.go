@@ -233,7 +233,7 @@ func escapeQueryKeepVars(s string) string {
 	return b.String()
 }
 
-// quoteCurlArg replaces {{name}} placeholders with $NAME and quotes the
+// quoteCurlArg replaces {{name}} placeholders with ${NAME} and quotes the
 // resulting argument safely for POSIX shells.
 func quoteCurlArg(raw string) string {
 	matches := varRefAny.FindAllStringSubmatchIndex(raw, -1)
@@ -245,8 +245,9 @@ func quoteCurlArg(raw string) string {
 	cursor := 0
 	for _, m := range matches {
 		writeDoubleQuotedLiteral(&b, raw[cursor:m[0]])
-		b.WriteByte('$')
+		b.WriteString("${")
 		b.WriteString(sanitizeShellVar(raw[m[2]:m[3]]))
+		b.WriteByte('}')
 		cursor = m[1]
 	}
 	writeDoubleQuotedLiteral(&b, raw[cursor:])
@@ -256,6 +257,10 @@ func quoteCurlArg(raw string) string {
 
 func writeDoubleQuotedLiteral(b *strings.Builder, s string) {
 	for i := range len(s) {
+		if s[i] == '!' {
+			b.WriteString(`"'!'"`)
+			continue
+		}
 		switch s[i] {
 		case '\\', '"', '$', '`':
 			b.WriteByte('\\')

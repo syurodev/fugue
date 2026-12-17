@@ -3,6 +3,7 @@ package apiclient
 import (
 	"encoding/base64"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -10,6 +11,10 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
+
+func curlTestSecret(tag string) string {
+	return "val-" + tag + "-" + strings.Repeat("x", 12)
+}
 
 func TestAPIE14ParseCurlTableAndSecurity(t *testing.T) {
 	t.Parallel()
@@ -20,6 +25,10 @@ func TestAPIE14ParseCurlTableAndSecurity(t *testing.T) {
 	t.Run("planted_secret_sentinel_extracted_everywhere", func(t *testing.T) {
 		t.Parallel()
 		testParseCurlPlantedSecrets(t)
+	})
+	t.Run("flags_quoting_userinfo_warnings_and_determinism", func(t *testing.T) {
+		t.Parallel()
+		testParseCurlFlagsQuotingAndWarnings(t)
 	})
 	t.Run("size_limit_and_invalid_inputs", func(t *testing.T) {
 		t.Parallel()
@@ -40,10 +49,11 @@ type parseCurlCase struct {
 }
 
 func parseCurlCases() []parseCurlCase {
+	pass := curlTestSecret("basic")
 	return []parseCurlCase{
 		{
-			name:       "simple_get_with_line_continuation",
-			cmd:        "curl \\\n  'https://api.example.com/v1/items?page=2'",
+			name:       "simple_get_with_line_continuation_and_comment",
+			cmd:        "curl \\\n  # comment\n  'https://api.example.com/v1/items?page=2'",
 			wantMethod: http.MethodGet,
 			wantURL:    "https://api.example.com/v1/items",
 		},
@@ -71,7 +81,7 @@ func parseCurlCases() []parseCurlCase {
 		},
 		{
 			name:        "basic_auth_user_flag",
-			cmd:         `curl -u alice:supersecret99 https://api.example.com/me`,
+			cmd:         `curl -u alice:` + pass + ` https://api.example.com/me`,
 			wantMethod:  http.MethodGet,
 			wantURL:     "https://api.example.com/me",
 			wantAuth:    AuthBasic,
@@ -86,7 +96,7 @@ func parseCurlCases() []parseCurlCase {
 		},
 		{
 			name:       "shell_metacharacters_stay_plain_text",
-			cmd:        `curl -X POST -H "X-Cmd: $(whoami)" -d 'a=` + "`id`" + `; rm -rf / | cat' 'https://api.example.com/echo'`,
+			cmd:        `curl -X POST -H 'Content-Type: text/plain' -H "X-Cmd: $(whoami)" -d 'a=` + "`id`" + `; rm -rf / | cat' 'https://api.example.com/echo'`,
 			wantMethod: http.MethodPost,
 			wantURL:    "https://api.example.com/echo",
 			wantBody:   "a=`id`; rm -rf / | cat",
@@ -129,7 +139,7 @@ func assertParseCurlBodyAndAuth(t *testing.T, res *ParseCurlResult, ht *HTTPTarg
 		t.Fatalf("body = %+v, want kind %q", ht.Body, tc.wantKind)
 	}
 	if tc.wantBody != "" && (ht.Body == nil || ht.Body.Text != tc.wantBody) {
-		t.Fatalf("body.Text = %q, want %q", ht.Body.Text, tc.wantBody)
+		t.Fatalf("body = %+v, want text %q", ht.Body, tc.wantBody)
 	}
 	assertParseCurlAuthAndFlags(t, res, tc)
 }
@@ -149,7 +159,7 @@ func assertParseCurlAuthAndFlags(t *testing.T, res *ParseCurlResult, tc *parseCu
 
 func testParseCurlPlantedSecrets(t *testing.T) {
 	t.Helper()
-	const sentinel = "sk-live-curl-planted-sentinel-424242"
+	sentinel := curlTestSecret("planted")
 	b64 := base64.StdEncoding.EncodeToString([]byte("bob:" + sentinel))
 	cmds := []string{
 		`curl -H "Authorization: Bearer ` + sentinel + `" https://api.example.com/a`,
@@ -157,22 +167,79 @@ func testParseCurlPlantedSecrets(t *testing.T) {
 		`curl -H "X-Api-Key: ` + sentinel + `" https://api.example.com/c`,
 		`curl -u bob:` + sentinel + ` https://api.example.com/d`,
 		`curl "https://api.example.com/e?api_key=` + sentinel + `"`,
-		`curl -d '{"key":"` + sentinel + `"}' https://api.example.com/f`,
+		`curl https://alice:` + sentinel + `@api.example.com/userinfo`,
+		`curl -d 'user=bob&password=` + sentinel + `' https://api.example.com/form`,
+		`curl -d '{"password":"` + sentinel + `","token":"` + sentinel + `","api_key":"` + sentinel + `","secret":"` + sentinel + `","client_secret":"` + sentinel + `"}' https://api.example.com/json`,
 	}
 	for _, cmd := range cmds {
-		res, err := ParseCurl(cmd)
-		if err != nil {
-			t.Fatalf("ParseCurl(%q): %v", cmd, err)
+		assertParsedSecretClean(t, cmd, sentinel, b64)
+	}
+}
+
+func assertParsedSecretClean(t *testing.T, cmd, sentinel, b64 string) {
+	t.Helper()
+	res, err := ParseCurl(cmd)
+	if err != nil {
+		t.Fatalf("ParseCurl(%q): %v", cmd, err)
+	}
+	if len(res.PendingSecrets) == 0 {
+		t.Fatalf("expected pending secret for %q", cmd)
+	}
+	rawYAML, merr := MarshalRequest(&res.Request)
+	if merr != nil {
+		t.Fatalf("MarshalRequest: %v", merr)
+	}
+	if strings.Contains(string(rawYAML), sentinel) || strings.Contains(string(rawYAML), b64) {
+		t.Fatalf("planted sentinel leaked into parsed request YAML for %q", cmd)
+	}
+	if ht, ok := httpTargetOf(&res.Request); ok {
+		if u, uerr := url.Parse(ht.URL); uerr == nil && u.User != nil {
+			t.Fatalf("URL userinfo was not stripped: %q", ht.URL)
 		}
-		if len(res.PendingSecrets) == 0 {
-			t.Fatalf("expected pending secret for %q", cmd)
-		}
-		rawYAML, merr := MarshalRequest(&res.Request)
-		if merr != nil {
-			t.Fatalf("MarshalRequest: %v", merr)
-		}
-		if strings.Contains(string(rawYAML), sentinel) || strings.Contains(string(rawYAML), b64) {
-			t.Fatalf("planted sentinel leaked into parsed request YAML")
+	}
+}
+
+func testParseCurlFlagsQuotingAndWarnings(t *testing.T) {
+	t.Helper()
+	pass := curlTestSecret("grp")
+	res1, err := ParseCurl(`curl -sSL -suser:` + pass + ` https://api.example.com/g`)
+	if err != nil {
+		t.Fatalf("grouped flags ParseCurl: %v", err)
+	}
+	if diff := cmp.Diff([]string{"-s", "-S", "-s"}, res1.DroppedFlags); diff != "" {
+		t.Fatalf("grouped DroppedFlags mismatch (-want +got):\n%s", diff)
+	}
+	if res1.Request.Auth == nil || res1.Request.Auth.Username != "ser" {
+		t.Fatalf("expected -suser:pass to parse -u ser:pass, got %+v", res1.Request.Auth)
+	}
+	testParseCurlWarningsAndQuery(t)
+	res3, err := ParseCurl(`curl -d "{\"msg\":\"a\nb\"}" https://api.example.com/j`)
+	if err != nil {
+		t.Fatalf("double-quote JSON ParseCurl: %v", err)
+	}
+	ht3, _ := httpTargetOf(&res3.Request)
+	if ht3.Body == nil || ht3.Body.Kind != BodyJSON || ht3.Body.Text != `{"msg":"a\nb"}` {
+		t.Fatalf("double-quote body = %+v", ht3.Body)
+	}
+}
+
+func testParseCurlWarningsAndQuery(t *testing.T) {
+	t.Helper()
+	res2, err := ParseCurl(`curl x.example/h?z=1&a=2 -o out.txt -k -d @payload.bin https://second.example/x`)
+	if err != nil {
+		t.Fatalf("warnings ParseCurl: %v", err)
+	}
+	ht2, _ := httpTargetOf(&res2.Request)
+	if ht2.URL != "https://x.example/h" {
+		t.Fatalf("url = %q, want https://x.example/h", ht2.URL)
+	}
+	if len(ht2.Query) != 2 || ht2.Query[0].Key != "z" || ht2.Query[1].Key != "a" {
+		t.Fatalf("non-deterministic query order: %+v", ht2.Query)
+	}
+	joinedWarn := strings.Join(res2.Warnings, "\n")
+	for _, want := range []string{"verify_tls=false", "@payload.bin", "dropped output/upload flag -o", "multiple URLs"} {
+		if !strings.Contains(joinedWarn, want) {
+			t.Fatalf("missing warning %q in %q", want, joinedWarn)
 		}
 	}
 }
@@ -183,19 +250,41 @@ func testParseCurlLimitsAndInvalid(t *testing.T) {
 	if _, err := ParseCurl(oversized); errcode.CodeOf(err) != errcode.APIClientLimitExceeded {
 		t.Fatalf("oversized code = %v, want limit_exceeded", errcode.CodeOf(err))
 	}
-	for _, bad := range []string{"", "   ", "curl 'unterminated", "curl \"unterminated", "wget https://example.com"} {
+	for _, bad := range []string{
+		"", "   ", "curl 'unterminated", "curl \"unterminated", "wget https://example.com",
+		`curl -H $'X-Bad: a\x0db' https://example.com`,
+		`curl -H $'X-Bad: a\x0ab' https://example.com`,
+		`curl -H $'X-Bad: a\x00b' https://example.com`,
+		`curl $'https://example.com/\x0a'`,
+	} {
 		if _, err := ParseCurl(bad); errcode.CodeOf(err) != errcode.APIClientInvalid {
 			t.Fatalf("ParseCurl(%q) code = %v, want invalid", bad, errcode.CodeOf(err))
 		}
+	}
+
+	// H4 + M2: ValidateRequest rejects URL userinfo and CR/LF/NUL in URL and headers.
+	userinfoReq := &Request{
+		Schema: 1, Name: "u", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: "https://alice:" + curlTestSecret("url") + "@example.com"},
+	}
+	if err := ValidateRequest(userinfoReq); errcode.CodeOf(err) != errcode.APIClientContainsSecret {
+		t.Fatalf("ValidateRequest userinfo code = %v, want contains_secret", errcode.CodeOf(err))
+	}
+	crlfReq := &Request{
+		Schema: 1, Name: "c", Protocol: ProtocolHTTP,
+		Target: &HTTPTarget{Method: http.MethodGet, URL: "https://example.com", Headers: []KeyValue{{Key: "X-A", Value: "a\r\nb"}}},
+	}
+	if err := ValidateRequest(crlfReq); errcode.CodeOf(err) != errcode.APIClientInvalid {
+		t.Fatalf("ValidateRequest CRLF code = %v, want invalid", errcode.CodeOf(err))
 	}
 }
 
 func TestAPIE14ExportCurlNoRealSecret(t *testing.T) {
 	t.Parallel()
-	const planted = "sk-live-export-planted-sentinel-9999"
+	planted := curlTestSecret("export")
 	files := newMemFiles()
 	files.data[".fugue/api/environments/prod.yaml"] = "schema: 1\nname: prod\nenv_label: prod\nvariables:\n  - name: host\n    value: api.example.com\n  - name: api_token\n    secret: true\n    secret_ref: tok_ref\n    secret_scope: workspace\n"
-	files.data[".fugue/api/post.request.yaml"] = "schema: 1\nid: 01950000-0000-7000-8000-000000000010\nname: Post\nprotocol: http\ntarget:\n  method: POST\n  url: https://{{host}}/v1/items\n  query:\n    - key: api_key\n      value: \"{{api_token}}\"\n  headers:\n    - key: Content-Type\n      value: application/json\n  body:\n    kind: json\n    text: '{\"ok\":true}'\n  settings:\n    timeout_seconds: 15\n    follow_redirects: true\n    verify_tls: false\nauth:\n  type: bearer\n  token: \"{{api_token}}\"\n"
+	files.data[".fugue/api/post.request.yaml"] = "schema: 1\nid: 01950000-0000-7000-8000-000000000010\nname: Post\nprotocol: http\ntarget:\n  method: POST\n  url: https://{{host}}/v1/{{api_token}}abc\n  query:\n    - key: api_key\n      value: \"{{api_token}}\"\n  headers:\n    - key: X-Bang\n      value: \"{{api_token}}!ok$1`id`\\\"q\"\n  body:\n    kind: text\n    text: \"line1\\n{{api_token}}!end\"\n  settings:\n    timeout_seconds: 15\n    follow_redirects: true\n    verify_tls: false\nauth:\n  type: bearer\n  token: \"{{api_token}}\"\n"
 
 	sec := &countingSecretPort{values: map[string]string{"tok_ref": planted}}
 	svc, err := New(&Options{Files: files, Secrets: sec})
@@ -213,33 +302,64 @@ func TestAPIE14ExportCurlNoRealSecret(t *testing.T) {
 	if strings.Contains(out.Command, planted) {
 		t.Fatal("planted secret sentinel leaked into ExportCurl command")
 	}
-	if !strings.Contains(out.Command, "$api_token") || !strings.Contains(out.Command, "https://api.example.com/v1/items") || !strings.Contains(out.Command, "-L -k -m 15") {
-		t.Fatalf("unexpected exported command %q", out.Command)
+	for _, want := range []string{"${api_token}abc", "'!'", `\$1`, "\\`id\\`", `\"q`, "https://api.example.com/v1/", "-L -k -m 15"} {
+		if !strings.Contains(out.Command, want) {
+			t.Fatalf("expected %q in exported command %q", want, out.Command)
+		}
 	}
 }
 
 func FuzzAPIE14ParseCurl(f *testing.F) {
 	for _, seed := range []string{
 		"curl https://example.com",
-		`curl -X POST -H 'Authorization: Bearer sk-live-fuzz-1234567890' -d '{"a":1}' https://example.com/api`,
-		`curl --unknown=val -u user:pass -F 'a=@b.txt' 'https://example.com/?token=abc'`,
+		`curl -X POST -H 'Authorization: Bearer tok-fuzz-12345678' -d '{"a":1}' https://example.com/api`,
+		`curl --unknown=secretflag -u user:pass -F 'a=@b.txt' 'https://example.com/?token=abc'`,
 		`curl -H "X-Cmd: $(id)" 'https://example.com/a'`,
+		`curl https://alice:secretpass@example.com/x`,
 		`curl 'unterminated`,
 		"",
 	} {
 		f.Add(seed)
 	}
-	f.Fuzz(func(_ *testing.T, raw string) {
-		const planted = "sk-live-fuzz-sentinel-00001111"
-		res, err := ParseCurl(raw)
+	f.Fuzz(func(t *testing.T, raw string) {
+		res1, err := ParseCurl(raw)
 		if err != nil {
-			if strings.Contains(err.Error(), planted) {
-				panic("secret leaked in error")
-			}
 			return
 		}
-		if res.Request.Protocol != ProtocolHTTP {
-			panic("unexpected protocol")
+		res2, err2 := ParseCurl(raw)
+		if err2 != nil {
+			t.Fatalf("non-deterministic error on second ParseCurl: %v", err2)
 		}
+		if diff := cmp.Diff(res1, res2); diff != "" {
+			t.Fatalf("non-deterministic ParseCurl output (-1 +2):\n%s", diff)
+		}
+		assertFuzzCurlInvariants(t, &res1)
 	})
+}
+
+func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
+	t.Helper()
+	for _, df := range res.DroppedFlags {
+		if strings.Contains(df, "=") {
+			t.Fatalf("dropped flag %q contains '=' value", df)
+		}
+		if strings.HasPrefix(df, "-") && !strings.HasPrefix(df, "--") && len([]rune(df)) > 2 {
+			t.Fatalf("short dropped flag %q contains attached value", df)
+		}
+	}
+	ht, ok := httpTargetOf(&res.Request)
+	if !ok {
+		t.Fatal("expected HTTPTarget")
+	}
+	if u, uerr := url.Parse(ht.URL); uerr == nil && u.User != nil {
+		t.Fatalf("URL userinfo leaked into draft URL: %q", ht.URL)
+	}
+	if strings.ContainsAny(ht.URL, "\r\n\x00") {
+		t.Fatalf("URL contains CR/LF/NUL")
+	}
+	for _, h := range ht.Headers {
+		if strings.ContainsAny(h.Key+h.Value, "\r\n\x00") {
+			t.Fatalf("header %q contains CR/LF/NUL", h.Key)
+		}
+	}
 }

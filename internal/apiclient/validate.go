@@ -250,6 +250,14 @@ func validateOriginPort(p string) error {
 }
 
 func validateHTTPTarget(t *HTTPTarget) error {
+	if err := validateNoCRLFNUL("request URL", t.URL); err != nil {
+		return err
+	}
+	if t.URL != "" {
+		if u, err := url.Parse(t.URL); err == nil && u.User != nil {
+			return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
+		}
+	}
 	if err := validateHeaders(t.Headers); err != nil {
 		return err
 	}
@@ -263,11 +271,24 @@ func validateHTTPTarget(t *HTTPTarget) error {
 
 func validateHeaders(headers []KeyValue) error {
 	for _, h := range headers {
+		if err := validateNoCRLFNUL("header name", h.Key); err != nil {
+			return err
+		}
+		if err := validateNoCRLFNUL("header "+h.Key, h.Value); err != nil {
+			return err
+		}
 		if isSensitiveHeader(h.Key) && h.Value != "" {
 			if err := validateCredentialField("header "+h.Key, h.Value); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func validateNoCRLFNUL(what, s string) error {
+	if strings.ContainsAny(s, "\r\n\x00") {
+		return errcode.New(errcode.APIClientInvalid, what+" must not contain CR, LF or NUL")
 	}
 	return nil
 }

@@ -55,7 +55,7 @@ func assertHostAPIListProtocols(t *testing.T, api apiclientv1connect.ApiClientSe
 
 func assertHostAPIParseCurl(t *testing.T, api apiclientv1connect.ApiClientServiceClient) {
 	t.Helper()
-	const planted = "sk-live-rpc-planted-sentinel-112233"
+	planted := "sent-rpc-" + strings.Repeat("7", 12)
 	parsed, err := api.ParseCurl(t.Context(), connect.NewRequest(&apiclientv1.ParseCurlRequest{
 		Command: `curl -X POST --unknown=dropval -H "Authorization: Bearer ` + planted + `" -d '{"a":1}' https://api.example.com/v1/items`,
 	}))
@@ -106,7 +106,7 @@ func assertHostAPIExportCurl(t *testing.T, api apiclientv1connect.ApiClientServi
 	if err != nil {
 		t.Fatalf("ExportCurl: %v", err)
 	}
-	if !strings.Contains(exported.Msg.GetCommand(), "$"+testAPISecretRef) {
+	if !strings.Contains(exported.Msg.GetCommand(), "${"+testAPISecretRef+"}") {
 		t.Fatalf("expected secret variable placeholder in exported command %q", exported.Msg.GetCommand())
 	}
 }
@@ -167,6 +167,9 @@ func assertHistoryLockedVaultAndClear(t *testing.T, api apiclientv1connect.ApiCl
 	lockedList, err := api.ListHistory(t.Context(), connect.NewRequest(&apiclientv1.ListHistoryRequest{WorkspaceId: wsID}))
 	if err != nil || len(lockedList.Msg.GetEntries()) != 1 {
 		t.Fatalf("ListHistory while locked = (%+v, %v)", lockedList, err)
+	}
+	if !lockedList.Msg.GetEntries()[0].GetDetailsSealed() || lockedList.Msg.GetEntries()[0].GetDisplayUrl() != "" {
+		t.Fatalf("locked summary should hide sealed details: %+v", lockedList.Msg.GetEntries()[0])
 	}
 	if _, gerr := api.GetHistoryEntry(t.Context(), connect.NewRequest(&apiclientv1.GetHistoryEntryRequest{
 		WorkspaceId: wsID, HistoryId: histID,

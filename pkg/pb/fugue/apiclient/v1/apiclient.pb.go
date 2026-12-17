@@ -4535,6 +4535,9 @@ type ApiHistorySummary struct {
 	DurationMs    int64                  `protobuf:"varint,13,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
 	BytesSent     int64                  `protobuf:"varint,14,opt,name=bytes_sent,json=bytesSent,proto3" json:"bytes_sent,omitempty"`
 	BytesReceived int64                  `protobuf:"varint,15,opt,name=bytes_received,json=bytesReceived,proto3" json:"bytes_received,omitempty"`
+	DetailsSealed bool                   `protobuf:"varint,16,opt,name=details_sealed,json=detailsSealed,proto3" json:"details_sealed,omitempty"`
+	RequestPath   string                 `protobuf:"bytes,17,opt,name=request_path,json=requestPath,proto3" json:"request_path,omitempty"`
+	ErrorCode     string                 `protobuf:"bytes,18,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4674,6 +4677,27 @@ func (x *ApiHistorySummary) GetBytesReceived() int64 {
 	return 0
 }
 
+func (x *ApiHistorySummary) GetDetailsSealed() bool {
+	if x != nil {
+		return x.DetailsSealed
+	}
+	return false
+}
+
+func (x *ApiHistorySummary) GetRequestPath() string {
+	if x != nil {
+		return x.RequestPath
+	}
+	return ""
+}
+
+func (x *ApiHistorySummary) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
 type ApiHistoryEntry struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
 	Summary               *ApiHistorySummary     `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
@@ -4693,6 +4717,7 @@ type ApiHistoryEntry struct {
 	MetadataAddress       bool                   `protobuf:"varint,15,opt,name=metadata_address,json=metadataAddress,proto3" json:"metadata_address,omitempty"`
 	SavedToFile           bool                   `protobuf:"varint,16,opt,name=saved_to_file,json=savedToFile,proto3" json:"saved_to_file,omitempty"`
 	SavedPath             string                 `protobuf:"bytes,17,opt,name=saved_path,json=savedPath,proto3" json:"saved_path,omitempty"`
+	RequestBodyTruncated  bool                   `protobuf:"varint,18,opt,name=request_body_truncated,json=requestBodyTruncated,proto3" json:"request_body_truncated,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -4844,6 +4869,13 @@ func (x *ApiHistoryEntry) GetSavedPath() string {
 		return x.SavedPath
 	}
 	return ""
+}
+
+func (x *ApiHistoryEntry) GetRequestBodyTruncated() bool {
+	if x != nil {
+		return x.RequestBodyTruncated
+	}
+	return false
 }
 
 type ListHistoryRequest struct {
@@ -6062,7 +6094,7 @@ const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
 	"secret_ref\x18\x05 \x01(\tR\tsecretRef\x12!\n" +
 	"\fsecret_scope\x18\x06 \x01(\tR\vsecretScope\"^\n" +
 	"\x1cApproveSecretBindingResponse\x12>\n" +
-	"\abinding\x18\x01 \x01(\v2$.fugue.apiclient.v1.ApiSecretBindingR\abinding\"\xea\x03\n" +
+	"\abinding\x18\x01 \x01(\v2$.fugue.apiclient.v1.ApiSecretBindingR\abinding\"\xd3\x04\n" +
 	"\x11ApiHistorySummary\x12\x1d\n" +
 	"\n" +
 	"history_id\x18\x01 \x01(\tR\thistoryId\x12!\n" +
@@ -6085,7 +6117,11 @@ const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
 	"durationMs\x12\x1d\n" +
 	"\n" +
 	"bytes_sent\x18\x0e \x01(\x03R\tbytesSent\x12%\n" +
-	"\x0ebytes_received\x18\x0f \x01(\x03R\rbytesReceived\"\xc3\x06\n" +
+	"\x0ebytes_received\x18\x0f \x01(\x03R\rbytesReceived\x12%\n" +
+	"\x0edetails_sealed\x18\x10 \x01(\bR\rdetailsSealed\x12!\n" +
+	"\frequest_path\x18\x11 \x01(\tR\vrequestPath\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x12 \x01(\tR\terrorCode\"\xf9\x06\n" +
 	"\x0fApiHistoryEntry\x12?\n" +
 	"\asummary\x18\x01 \x01(\v2%.fugue.apiclient.v1.ApiHistorySummaryR\asummary\x12!\n" +
 	"\frequest_path\x18\x02 \x01(\tR\vrequestPath\x128\n" +
@@ -6108,7 +6144,8 @@ const file_fugue_apiclient_v1_apiclient_proto_rawDesc = "" +
 	"\x10metadata_address\x18\x0f \x01(\bR\x0fmetadataAddress\x12\"\n" +
 	"\rsaved_to_file\x18\x10 \x01(\bR\vsavedToFile\x12\x1d\n" +
 	"\n" +
-	"saved_path\x18\x11 \x01(\tR\tsavedPath\"e\n" +
+	"saved_path\x18\x11 \x01(\tR\tsavedPath\x124\n" +
+	"\x16request_body_truncated\x18\x12 \x01(\bR\x14requestBodyTruncated\"e\n" +
 	"\x12ListHistoryRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +

@@ -51,9 +51,19 @@ func (l *curlLexer) skipSpace() bool {
 			l.pos++
 			continue
 		}
+		if b == '#' {
+			l.skipComment()
+			continue
+		}
 		return true
 	}
 	return false
+}
+
+func (l *curlLexer) skipComment() {
+	for l.pos < len(l.src) && l.src[l.pos] != '\n' {
+		l.pos++
+	}
 }
 
 func (l *curlLexer) consumeLineContinuation() bool {
@@ -155,12 +165,6 @@ func (l *curlLexer) writeDoubleEscaped(b *strings.Builder, next byte) {
 	switch next {
 	case '"', '\\', '$', '`':
 		b.WriteByte(next)
-	case 'n':
-		b.WriteByte('\n')
-	case 'r':
-		b.WriteByte('\r')
-	case 't':
-		b.WriteByte('\t')
 	default:
 		b.WriteByte('\\')
 		b.WriteByte(next)

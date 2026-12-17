@@ -1,0 +1,135 @@
+package apiclient
+
+import "strings"
+
+func redactHistoryRequest(r *Redactor, req *Request) (historyRequest, bool) {
+	out := historyRequest{
+		Schema:      req.Schema,
+		ID:          req.ID,
+		Name:        r.Redact(req.Name),
+		Description: r.Redact(req.Description),
+		Protocol:    req.Protocol,
+		Auth:        redactAuth(r, req.Auth),
+		Extract:     append([]ExtractRule(nil), req.Extract...),
+		Assert:      append([]AssertRule(nil), req.Assert...),
+		Variables:   redactVariables(r, req.Variables),
+	}
+	var reqTruncated bool
+	if ht, ok := httpTargetOf(req); ok {
+		out.HTTP, reqTruncated = redactHTTPTarget(r, &ht)
+	}
+	return out, reqTruncated
+}
+
+func redactAuth(r *Redactor, a *Auth) *Auth {
+	if a == nil {
+		return nil
+	}
+	cp := *a
+	cp.Username = r.Redact(cp.Username)
+	cp.Password = r.Redact(cp.Password)
+	cp.Token = r.Redact(cp.Token)
+	cp.APIKeyName = r.Redact(cp.APIKeyName)
+	cp.APIKeyValue = r.Redact(cp.APIKeyValue)
+	return &cp
+}
+
+func redactVariables(r *Redactor, vars []Variable) []Variable {
+	if len(vars) == 0 {
+		return nil
+	}
+	out := make([]Variable, len(vars))
+	for i, v := range vars {
+		out[i] = Variable{Name: v.Name, Value: r.Redact(v.Value)}
+	}
+	return out
+}
+
+func redactHTTPTarget(r *Redactor, ht *HTTPTarget) (*HTTPTarget, bool) {
+	cp := *ht
+	cp.URL = r.Redact(cp.URL)
+	cp.Query = redactKVs(r, cp.Query)
+	cp.Headers = redactHistoryHeaders(r, cp.Headers)
+	var reqTruncated bool
+	if cp.Body != nil {
+		b := *cp.Body
+		b.Text = r.Redact(b.Text)
+		if len(b.Text) > MaxHistoryRequestBodyBytes {
+			b.Text = strings.ToValidUTF8(b.Text[:MaxHistoryRequestBodyBytes], "")
+			reqTruncated = true
+		}
+		b.Form = redactKVs(r, b.Form)
+		b.Multipart = redactMultipart(r, b.Multipart)
+		cp.Body = &b
+	}
+	return &cp, reqTruncated
+}
+
+// redactHistoryHeaders keeps only cookie names (never values) for Set-Cookie and
+// Cookie headers stored in history, and delegates all other headers to Redactor.
+func redactHistoryHeaders(r *Redactor, headers []KeyValue) []KeyValue {
+	if len(headers) == 0 {
+		return nil
+	}
+	base := r.RedactHeaders(headers)
+	for i, h := range headers {
+		switch strings.ToLower(strings.TrimSpace(h.Key)) {
+		case "set-cookie":
+			base[i].Value = maskSetCookieNameOnly(h.Value)
+		case "cookie":
+			base[i].Value = maskCookieNamesOnly(h.Value)
+		}
+	}
+	return base
+}
+
+func maskSetCookieNameOnly(raw string) string {
+	pair, _, _ := strings.Cut(raw, ";")
+	name, _, hasEq := strings.Cut(strings.TrimSpace(pair), "=")
+	if !hasEq || name == "" {
+		return "[redacted]"
+	}
+	return name + "=[redacted]"
+}
+
+func maskCookieNamesOnly(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	parts := strings.Split(raw, ";")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		name, _, hasEq := strings.Cut(strings.TrimSpace(p), "=")
+		if !hasEq || name == "" {
+			out = append(out, "[redacted]")
+			continue
+		}
+		out = append(out, name+"=[redacted]")
+	}
+	return strings.Join(out, "; ")
+}
+
+func redactKVs(r *Redactor, kvs []KeyValue) []KeyValue {
+	if len(kvs) == 0 {
+		return nil
+	}
+	out := make([]KeyValue, len(kvs))
+	for i, kv := range kvs {
+		out[i] = KeyValue{Key: kv.Key, Value: r.Redact(kv.Value), Enabled: kv.Enabled}
+	}
+	return out
+}
+
+func redactMultipart(r *Redactor, parts []MultipartPart) []MultipartPart {
+	if len(parts) == 0 {
+		return nil
+	}
+	out := make([]MultipartPart, len(parts))
+	for i, p := range parts {
+		out[i] = MultipartPart{
+			Name: p.Name, Value: r.Redact(p.Value), FilePath: p.FilePath,
+			ContentType: p.ContentType, Enabled: p.Enabled,
+		}
+	}
+	return out
+}

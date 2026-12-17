@@ -128,6 +128,7 @@ func (s *Service) Close() {
 	})
 	s.OnVaultLock()
 	s.retentionMu.Lock()
+	s.isStopped = true
 	tasks := append([]*supervise.Task(nil), s.retentionTasks...)
 	s.retentionTasks = nil
 	s.retentionMu.Unlock()

@@ -3,9 +3,11 @@ package apiclient
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 // HistoryPruneEvery is how often workspace history retention runs even when
@@ -17,7 +19,7 @@ type sqlQueryer interface {
 }
 
 // pruneHistory removes entries older than 30 days and those beyond the newest
-// 2,000 of a workspace.
+// 2,000 of a workspace, using the (workspace_id, started_at, history_id) index.
 func pruneHistory(ctx context.Context, q sqlQueryer, workspaceID string, now time.Time) error {
 	_, err := q.ExecContext(ctx, `DELETE FROM apiclient_history WHERE workspace_id = ? AND (started_at < ?
 		OR (started_at, history_id) < (SELECT started_at, history_id FROM apiclient_history WHERE workspace_id = ?
@@ -36,12 +38,9 @@ func (s *Service) pruneAllHistory(ctx context.Context, now time.Time) {
 }
 
 func (s *Service) pruneAll(ctx context.Context, now time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM apiclient_history WHERE started_at < ?`, now.Add(-HistoryMaxAge).UnixMilli()); err != nil {
-		return errcode.Wrap(errcode.Internal, "prune old apiclient history", err)
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT workspace_id FROM apiclient_history GROUP BY workspace_id HAVING COUNT(*) > ?`, HistoryMaxEntries)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT workspace_id FROM apiclient_history`)
 	if err != nil {
-		return errcode.Wrap(errcode.Internal, "find long apiclient history", err)
+		return errcode.Wrap(errcode.Internal, "list apiclient history workspaces", err)
 	}
 	var ids []string
 	for rows.Next() {
@@ -68,7 +67,7 @@ func (s *Service) pruneAll(ctx context.Context, now time.Time) error {
 func (s *Service) startHistoryRetention() {
 	timer := s.clk.NewTimer(HistoryPruneEvery)
 	now := s.clk.Now()
-	task := s.goTask("apiclient.history-retention", func(ctx context.Context) error {
+	started := s.spawnRetentionTask("apiclient.history-retention", func(ctx context.Context) error {
 		defer timer.Stop()
 		s.pruneAllHistory(ctx, now)
 		for {
@@ -83,25 +82,49 @@ func (s *Service) startHistoryRetention() {
 			}
 		}
 	})
-	if task == nil {
+	if !started {
 		timer.Stop()
-		return
 	}
-	s.retentionMu.Lock()
-	s.retentionTasks = append(s.retentionTasks, task)
-	s.retentionMu.Unlock()
 }
 
 func (s *Service) pruneOnUnlock() {
 	now := s.clk.Now()
-	task := s.goTask("apiclient.history-retention-unlock", func(ctx context.Context) error {
+	s.spawnRetentionTask("apiclient.history-retention-unlock", func(ctx context.Context) error {
 		s.pruneAllHistory(ctx, now)
 		return nil
 	})
+}
+
+func (s *Service) spawnRetentionTask(name string, fn func(context.Context) error) bool {
+	s.retentionMu.Lock()
+	defer s.retentionMu.Unlock()
+	if s.isStopped {
+		return false
+	}
+	done := make(chan *supervise.Task, 1)
+	task := s.goTask(name, func(ctx context.Context) error {
+		defer func() {
+			if t := <-done; t != nil {
+				s.removeRetentionTask(t)
+			}
+		}()
+		return fn(ctx)
+	})
+	done <- task
+	if task == nil {
+		return false
+	}
+	s.retentionTasks = append(s.retentionTasks, task)
+	return true
+}
+
+func (s *Service) removeRetentionTask(task *supervise.Task) {
 	if task == nil {
 		return
 	}
 	s.retentionMu.Lock()
-	s.retentionTasks = append(s.retentionTasks, task)
-	s.retentionMu.Unlock()
+	defer s.retentionMu.Unlock()
+	if idx := slices.Index(s.retentionTasks, task); idx >= 0 {
+		s.retentionTasks = slices.Delete(s.retentionTasks, idx, idx+1)
+	}
 }

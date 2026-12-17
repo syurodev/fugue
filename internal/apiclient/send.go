@@ -62,6 +62,7 @@ func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEve
 	}
 	prePin, warnings, err := s.evaluateWarnings(ctx, caller, plan)
 	if err != nil {
+		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
 	}
 	metaConfirmed := false
@@ -73,6 +74,7 @@ func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEve
 		metaConfirmed = true
 	}
 	if err := CheckSecretBindings(ctx, in.WorkspaceID, in.RootName, plan.envName, plan.env, &plan.display, s.secretBindings); err != nil {
+		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
 	}
 	return s.executeExchange(ctx, in, caller, plan, prePin, metaConfirmed, emit)
@@ -274,16 +276,19 @@ type preparedSend struct {
 func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) error {
 	sv, err := s.resolver.ResolveSend(ctx, in.WorkspaceID, &plan.req, plan.folders, plan.env, s.secrets)
 	if err != nil {
+		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
 	}
 	prep, err := s.buildPreparedSend(ctx, in, &sv, metaConfirmed)
 	if err != nil {
+		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
 	}
 	exCtx, cancel := context.WithCancel(ctx)
 	if slotErr := s.acquireSendSlot(in.WorkspaceID, prep.exID, cancel); slotErr != nil {
 		cancel()
 		closeQuietly(prep.bodyRC)
+		s.recordPreExchangeError(ctx, in, plan, slotErr)
 		return slotErr
 	}
 	var timedOut atomic.Bool
@@ -359,7 +364,7 @@ func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *Send
 func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) (retErr error) {
 	col := newHistoryCollector(s.clk.Now().UTC(), in.WorkspaceID, in.Path, plan, prep.redactor)
 	defer func() {
-		s.recordExchangeHistory(ctx, col, retErr)
+		s.recordExchangeHistory(ctx, col, timedOut, retErr)
 	}()
 	wrappedEmit := func(ev ExchangeEvent) error {
 		col.observe(&ev)

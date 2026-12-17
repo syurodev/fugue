@@ -25,6 +25,9 @@ func protoAPIHistorySummary(s *app.APIHistorySummary) *apiclientv1.ApiHistorySum
 		DurationMs:    s.DurationMs,
 		BytesSent:     s.BytesSent,
 		BytesReceived: s.BytesReceived,
+		DetailsSealed: s.DetailsSealed,
+		RequestPath:   s.RequestPath,
+		ErrorCode:     s.ErrorCode,
 	}
 }
 
@@ -50,6 +53,7 @@ func protoAPIHistoryEntry(e *app.APIHistoryEntry) *apiclientv1.ApiHistoryEntry {
 		MetadataAddress:       e.MetadataAddress,
 		SavedToFile:           e.SavedToFile,
 		SavedPath:             e.SavedPath,
+		RequestBodyTruncated:  e.RequestBodyTruncated,
 	}
 }
 

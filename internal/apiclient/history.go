@@ -18,27 +18,34 @@ import (
 
 // Retention and size limits of the sealed API client history (api-client.mdx AC-13, §14).
 const (
-	HistoryMaxAge       = 30 * 24 * time.Hour
-	HistoryMaxEntries   = 2000
-	MaxHistoryBodyBytes = 1 << 20 // 1 MiB
-	MaxHistoryList      = 500
+	HistoryMaxAge               = 30 * 24 * time.Hour
+	HistoryMaxEntries           = 2000
+	MaxHistoryRequestBodyBytes  = 256 * 1024
+	MaxHistoryBodyBytes         = 1 << 20 // 1 MiB
+	MaxHistoryUncompressedBytes = 2 << 20 // 2 MiB
+	MaxHistoryList              = 500
 
 	HistoryOutcomeDone     = "done"
 	HistoryOutcomeError    = "error"
 	HistoryOutcomeCanceled = "canceled"
 
-	historyType   = "apiclient_history"
-	historyKeyID  = "v1"
-	historyBudget = 10 * time.Second
+	historyType        = "apiclient_history"
+	historySummaryType = "apiclient_history_summary"
+	historyKeyID       = "v1"
+	historyBudget      = 10 * time.Second
 )
 
-// HistorySummary holds the plain metadata of one recorded exchange.
-// It is readable while the vault is locked.
+// HistorySummary holds one recorded exchange's list row. Plain columns (time,
+// outcome, method, status, duration, sizes) are always present; sensitive
+// details (URL, request name/path/id, env, error code) are unsealed from
+// sealed_summary when the vault is unlocked and omitted with DetailsSealed=true
+// when locked.
 type HistorySummary struct {
 	HistoryID     string
 	WorkspaceID   string
 	RequestID     string
 	RequestName   string
+	RequestPath   string
 	Protocol      string
 	Method        string
 	DisplayURL    string
@@ -46,10 +53,12 @@ type HistorySummary struct {
 	EnvLabel      string
 	StatusCode    int
 	Outcome       string
+	ErrorCode     string
 	StartedAt     time.Time
 	DurationMs    int64
 	BytesSent     int64
 	BytesReceived int64
+	DetailsSealed bool
 }
 
 // HistoryEntry is one unsealed exchange history record.
@@ -62,6 +71,7 @@ type HistoryEntry struct {
 	ResponseHeaders       []KeyValue
 	ResponseBody          []byte
 	ResponseBodyTruncated bool
+	RequestBodyTruncated  bool
 	Timings               PhaseTimings
 	RedirectChain         []RedirectHop
 	ErrorCode             string
@@ -77,6 +87,17 @@ type HistoryEntry struct {
 type HistoryListing struct {
 	Entries []HistorySummary
 	HasMore bool
+}
+
+type historySummaryBody struct {
+	RequestID   string `json:"request_id,omitempty"`
+	RequestName string `json:"request_name,omitempty"`
+	RequestPath string `json:"request_path,omitempty"`
+	Protocol    string `json:"protocol,omitempty"`
+	DisplayURL  string `json:"display_url,omitempty"`
+	EnvName     string `json:"env_name,omitempty"`
+	EnvLabel    string `json:"env_label,omitempty"`
+	ErrorCode   string `json:"error_code,omitempty"`
 }
 
 type historyRequest struct {
@@ -98,8 +119,9 @@ type historyBody struct {
 	StatusText            string         `json:"status_text,omitempty"`
 	RequestHeaders        []KeyValue     `json:"request_headers,omitempty"`
 	ResponseHeaders       []KeyValue     `json:"response_headers,omitempty"`
-	ResponseBody          []byte         `json:"response_body,omitempty"`
+	ResponseBody          string         `json:"response_body,omitempty"`
 	ResponseBodyTruncated bool           `json:"response_body_truncated,omitempty"`
+	RequestBodyTruncated  bool           `json:"request_body_truncated,omitempty"`
 	Timings               PhaseTimings   `json:"timings,omitempty"`
 	RedirectChain         []RedirectHop  `json:"redirect_chain,omitempty"`
 	ErrorCode             string         `json:"error_code,omitempty"`
@@ -119,8 +141,18 @@ func historyBinding(workspaceID, historyID string) vault.RecordBinding {
 	}
 }
 
-// ListHistory returns plain history metadata for workspaceID, newest first.
-// It works while the vault is locked without opening sealed_body.
+func historySummaryBinding(workspaceID, historyID string) vault.RecordBinding {
+	return vault.RecordBinding{
+		RecordType: historySummaryType + ":" + strconv.Itoa(len(workspaceID)) + ":" + workspaceID,
+		RecordID:   historyID,
+		KeyID:      historyKeyID,
+	}
+}
+
+// ListHistory returns history summaries for workspaceID, newest first.
+// While the vault is locked, plain columns (time, outcome, method, status,
+// duration, sizes) are returned with DetailsSealed=true; sealed_body is never
+// opened by ListHistory.
 func (s *Service) ListHistory(ctx context.Context, workspaceID string, limit, offset int) (HistoryListing, error) {
 	if strings.TrimSpace(workspaceID) == "" {
 		return HistoryListing{}, errcode.New(errcode.APIClientInvalid, "workspace_id is required")
@@ -134,12 +166,8 @@ func (s *Service) ListHistory(ctx context.Context, workspaceID string, limit, of
 	if offset < 0 {
 		offset = 0
 	}
-	if err := pruneHistory(ctx, s.db, workspaceID, s.clk.Now()); err != nil {
-		return HistoryListing{}, err
-	}
-	const q = `SELECT history_id, workspace_id, request_id, request_name, protocol, method,
-		display_url, env_name, env_label, status_code, outcome, started_at,
-		duration_ms, bytes_sent, bytes_received
+	const q = `SELECT history_id, workspace_id, started_at, outcome, method, status_code,
+		duration_ms, bytes_sent, bytes_received, sealed_summary
 		FROM apiclient_history
 		WHERE workspace_id = ?
 		ORDER BY started_at DESC, history_id DESC
@@ -150,39 +178,84 @@ func (s *Service) ListHistory(ctx context.Context, workspaceID string, limit, of
 	}
 	defer s.closeRows(ctx, rows)
 
-	entries, hasMore, err := scanHistorySummaries(rows, limit)
+	entries, hasMore, err := s.scanHistorySummaries(rows, limit)
 	if err != nil {
 		return HistoryListing{}, err
 	}
 	return HistoryListing{Entries: entries, HasMore: hasMore}, nil
 }
 
-func scanHistorySummaries(rows *sql.Rows, limit int) ([]HistorySummary, bool, error) {
+func (s *Service) scanHistorySummaries(rows *sql.Rows, limit int) ([]HistorySummary, bool, error) {
 	entries := make([]HistorySummary, 0)
 	hasMore := false
+	unlocked := s.vault != nil && s.vault.Snapshot().State == vault.StateUnlocked
 	for rows.Next() {
 		if len(entries) == limit {
 			hasMore = true
 			break
 		}
-		var (
-			item    HistorySummary
-			startMS int64
-		)
-		if err := rows.Scan(
-			&item.HistoryID, &item.WorkspaceID, &item.RequestID, &item.RequestName,
-			&item.Protocol, &item.Method, &item.DisplayURL, &item.EnvName, &item.EnvLabel,
-			&item.StatusCode, &item.Outcome, &startMS, &item.DurationMs, &item.BytesSent, &item.BytesReceived,
-		); err != nil {
-			return nil, false, errcode.Wrap(errcode.Internal, "scan apiclient history", err)
+		item, err := s.scanOneSummaryRow(rows, unlocked)
+		if err != nil {
+			return nil, false, err
 		}
-		item.StartedAt = time.UnixMilli(startMS).UTC()
 		entries = append(entries, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, false, errcode.Wrap(errcode.Internal, "iterate apiclient history", err)
 	}
 	return entries, hasMore, nil
+}
+
+func (s *Service) scanOneSummaryRow(rows *sql.Rows, unlocked bool) (HistorySummary, error) {
+	var (
+		item          HistorySummary
+		startMS       int64
+		sealedSummary []byte
+	)
+	if err := rows.Scan(
+		&item.HistoryID, &item.WorkspaceID, &startMS, &item.Outcome,
+		&item.Method, &item.StatusCode, &item.DurationMs,
+		&item.BytesSent, &item.BytesReceived, &sealedSummary,
+	); err != nil {
+		return HistorySummary{}, errcode.Wrap(errcode.Internal, "scan apiclient history", err)
+	}
+	item.StartedAt = time.UnixMilli(startMS).UTC()
+	if !unlocked {
+		item.DetailsSealed = true
+		return item, nil
+	}
+	if err := s.applySealedSummary(&item, sealedSummary); err != nil {
+		if errors.Is(err, vault.ErrLocked) || errcode.CodeOf(err) == errcode.APIClientVaultLocked {
+			item.DetailsSealed = true
+			return item, nil
+		}
+		return HistorySummary{}, err
+	}
+	return item, nil
+}
+
+func (s *Service) applySealedSummary(item *HistorySummary, sealedSummary []byte) error {
+	plain, err := s.vault.OpenRecord(historySummaryBinding(item.WorkspaceID, item.HistoryID), sealedSummary)
+	if err != nil {
+		if errors.Is(err, vault.ErrLocked) {
+			return errcode.New(errcode.APIClientVaultLocked, "vault is locked")
+		}
+		return errcode.Wrap(errcode.CodeOf(err), "open apiclient history summary", err)
+	}
+	defer clear(plain)
+	var sum historySummaryBody
+	if err := json.Unmarshal(plain, &sum); err != nil {
+		return errcode.Wrap(errcode.Internal, "decode apiclient history summary", err)
+	}
+	item.RequestID = sum.RequestID
+	item.RequestName = sum.RequestName
+	item.RequestPath = sum.RequestPath
+	item.Protocol = sum.Protocol
+	item.DisplayURL = sum.DisplayURL
+	item.EnvName = sum.EnvName
+	item.EnvLabel = sum.EnvLabel
+	item.ErrorCode = sum.ErrorCode
+	return nil
 }
 
 // GetHistoryEntry unseals and returns a single history entry for workspaceID.
@@ -197,21 +270,21 @@ func (s *Service) GetHistoryEntry(ctx context.Context, workspaceID, historyID st
 	if s.vault == nil || s.vault.Snapshot().State != vault.StateUnlocked {
 		return HistoryEntry{}, errcode.New(errcode.APIClientVaultLocked, "vault is locked")
 	}
-	const q = `SELECT request_id, request_name, protocol, method, display_url, env_name, env_label,
-		status_code, outcome, started_at, duration_ms, bytes_sent, bytes_received, sealed_body
+	const q = `SELECT started_at, outcome, method, status_code, duration_ms, bytes_sent, bytes_received, sealed_summary, sealed_body
 		FROM apiclient_history
 		WHERE workspace_id = ? AND history_id = ?`
 	var (
-		sum     HistorySummary
-		startMS int64
-		sealed  []byte
+		sum           HistorySummary
+		startMS       int64
+		sealedSummary []byte
+		sealedBody    []byte
 	)
 	sum.HistoryID = historyID
 	sum.WorkspaceID = workspaceID
 	err := s.db.QueryRowContext(ctx, q, workspaceID, historyID).Scan(
-		&sum.RequestID, &sum.RequestName, &sum.Protocol, &sum.Method, &sum.DisplayURL,
-		&sum.EnvName, &sum.EnvLabel, &sum.StatusCode, &sum.Outcome, &startMS,
-		&sum.DurationMs, &sum.BytesSent, &sum.BytesReceived, &sealed,
+		&startMS, &sum.Outcome, &sum.Method, &sum.StatusCode,
+		&sum.DurationMs, &sum.BytesSent, &sum.BytesReceived,
+		&sealedSummary, &sealedBody,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HistoryEntry{}, errcode.New(errcode.APIClientNotFound, "history entry not found")
@@ -220,7 +293,10 @@ func (s *Service) GetHistoryEntry(ctx context.Context, workspaceID, historyID st
 		return HistoryEntry{}, errcode.Wrap(errcode.Internal, "read apiclient history", err)
 	}
 	sum.StartedAt = time.UnixMilli(startMS).UTC()
-	return s.openHistoryEntry(&sum, sealed)
+	if err := s.applySealedSummary(&sum, sealedSummary); err != nil {
+		return HistoryEntry{}, err
+	}
+	return s.openHistoryEntry(&sum, sealedBody)
 }
 
 func (s *Service) openHistoryEntry(sum *HistorySummary, sealed []byte) (HistoryEntry, error) {
@@ -264,8 +340,9 @@ func (s *Service) openHistoryEntry(sum *HistorySummary, sealed []byte) (HistoryE
 		StatusText:            body.StatusText,
 		RequestHeaders:        body.RequestHeaders,
 		ResponseHeaders:       body.ResponseHeaders,
-		ResponseBody:          body.ResponseBody,
+		ResponseBody:          []byte(body.ResponseBody),
 		ResponseBodyTruncated: body.ResponseBodyTruncated,
+		RequestBodyTruncated:  body.RequestBodyTruncated,
 		Timings:               body.Timings,
 		RedirectChain:         body.RedirectChain,
 		ErrorCode:             body.ErrorCode,
@@ -309,12 +386,16 @@ func gunzipIfCompressed(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "decompress apiclient history", err)
 	}
-	out, err := io.ReadAll(io.LimitReader(zr, 2<<20))
+	out, err := io.ReadAll(io.LimitReader(zr, MaxHistoryUncompressedBytes+1))
 	if closeErr := zr.Close(); closeErr != nil && err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "read decompressed apiclient history", err)
+	}
+	if len(out) > MaxHistoryUncompressedBytes {
+		clear(out)
+		return nil, errcode.New(errcode.APIClientLimitExceeded, "history entry exceeds maximum uncompressed size")
 	}
 	return out, nil
 }

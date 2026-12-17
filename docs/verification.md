@@ -204,7 +204,7 @@ exists on `main` (`V-05`).
 | `API-E10` | `api-client §17` | `release` | `pr` | `TestAPIE10TLSVerificationAndPhaseErrors`, `TestAPIE10AgentTLSStrictAndHTTP2` | `Done` |
 | `API-E11` | `api-client §17` | `release` | `pr` | `TestAPIE11UserWarningsAndSecretBindingApproval`, `TestAPISecretBindingsApprovalAndScope`, `TestAPIE11SaveGrantsWarningTokensAndRoots` | `Done` |
 | `API-E12` | `api-client §17` | `release` | `pr` | `TestAPIE12SealedHistoryNoSecretsAndLimits` | `Done` |
-| `API-E13` | `api-client §17` | `release` | `pr` | Desktop UI response rendering (FUG-352; Electron/Playwright spec pending) | `In progress` |
+| `API-E13` | `api-client §17` | `release` | `pr` | UI: response rendered as text, raster images via blob after type detection, SVG as text, control/bidi characters visible; Playwright with fake host, light and dark goldens (FUG-352) | `Not started` |
 | `API-E14` | `api-client §17` | `release` | `pr` | `TestAPIE14ParseCurlTableAndSecurity`, `TestAPIE14ExportCurlNoRealSecret`, `FuzzAPIE14ParseCurl` | `Done` |
 
 ## F11.7b team UI evidence

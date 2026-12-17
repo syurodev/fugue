@@ -2,6 +2,8 @@ package apiclient
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,8 +17,13 @@ type curlSecretExtractor struct {
 	used    map[string]int
 }
 
-func finalizeCurlSecrets(req *Request, dropped, warnings []string) ParseCurlResult {
+func finalizeCurlSecrets(req *Request, dropped, warnings, extraSecrets []string) ParseCurlResult {
 	ext := &curlSecretExtractor{used: make(map[string]int)}
+	for _, s := range extraSecrets {
+		if s != "" {
+			ext.rawVals = append(ext.rawVals, redact.NewSecret(s))
+		}
+	}
 	ext.extractAuth(req)
 	if ht, ok := req.Target.(*HTTPTarget); ok && ht != nil {
 		ext.extractHeaders(req, ht)
@@ -171,8 +178,66 @@ func (e *curlSecretExtractor) extractBody(ht *HTTPTarget) {
 	e.extractFormParts(ht.Body.Form)
 	e.extractMultipartParts(ht.Body.Multipart)
 	if ht.Body.Text != "" {
+		if ht.Body.Kind == BodyJSON {
+			ht.Body.Text = e.extractJSONSecrets(ht.Body.Text)
+		}
 		ht.Body.Text = e.extractBodyFindings(ht.Body.Text)
 	}
+}
+
+func (e *curlSecretExtractor) extractJSONSecrets(raw string) string {
+	var doc any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return raw
+	}
+	changed := e.walkJSONSecrets(doc)
+	if !changed {
+		return raw
+	}
+	enc, err := json.Marshal(doc)
+	if err != nil {
+		return raw
+	}
+	return string(enc)
+}
+
+func (e *curlSecretExtractor) walkJSONSecrets(node any) bool {
+	switch v := node.(type) {
+	case map[string]any:
+		return e.walkJSONObject(v)
+	case []any:
+		changed := false
+		for _, elem := range v {
+			if e.walkJSONSecrets(elem) {
+				changed = true
+			}
+		}
+		return changed
+	default:
+		return false
+	}
+}
+
+func (e *curlSecretExtractor) walkJSONObject(obj map[string]any) bool {
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	changed := false
+	for _, k := range keys {
+		val := obj[k]
+		str, isStr := val.(string)
+		if isStr && str != "" && !varRefExact.MatchString(str) && isSecretLookingKey(k) {
+			obj[k] = e.allocVar(k, str, "body."+k)
+			changed = true
+			continue
+		}
+		if e.walkJSONSecrets(val) {
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (e *curlSecretExtractor) extractFormParts(form []KeyValue) {

@@ -2,8 +2,6 @@ package apiclient
 
 import (
 	"fmt"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -61,6 +59,7 @@ type curlState struct {
 	timeoutSecs  int
 	droppedFlags []string
 	warnings     []string
+	extraSecrets []string
 }
 
 // ParseCurl parses a curl command string as plain data without executing a shell.
@@ -88,7 +87,7 @@ func ParseCurl(raw string) (ParseCurlResult, error) {
 	if err != nil {
 		return ParseCurlResult{}, err
 	}
-	return finalizeCurlSecrets(&req, st.droppedFlags, st.warnings), nil
+	return finalizeCurlSecrets(&req, st.droppedFlags, st.warnings, st.extraSecrets), nil
 }
 
 func consumeCurlPrefix(tokens []string) ([]string, error) {
@@ -102,7 +101,7 @@ func consumeCurlPrefix(tokens []string) ([]string, error) {
 		}
 		return tokens[1:], nil
 	}
-	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) {
+	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !looksLikeHostURL(first) {
 		return nil, errcode.New(errcode.APIClientInvalid, "command must start with curl or a URL/flag")
 	}
 	return tokens, nil
@@ -111,6 +110,17 @@ func consumeCurlPrefix(tokens []string) ([]string, error) {
 func looksLikeURL(s string) bool {
 	lower := strings.ToLower(s)
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+func looksLikeHostURL(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	if strings.HasPrefix(s, "localhost") {
+		return true
+	}
+	host, _, _ := strings.Cut(s, "/")
+	return strings.Contains(host, ".") || strings.Contains(host, ":")
 }
 
 func parseCurlTokens(tokens []string) (*curlState, error) {
@@ -135,40 +145,85 @@ func parseCurlTokens(tokens []string) (*curlState, error) {
 }
 
 func (st *curlState) applyFlag(tokens []string, idx int) (int, error) {
-	flag, inlineVal, hasInline := splitFlagAndValue(tokens[idx])
+	tok := tokens[idx]
+	if strings.HasPrefix(tok, "--") {
+		return st.applyLongFlag(tokens, idx)
+	}
+	return st.applyShortFlags(tokens, idx)
+}
+
+func (st *curlState) applyLongFlag(tokens []string, idx int) (int, error) {
+	flag, inlineVal, hasInline := splitLongFlag(tokens[idx])
 	if st.applyBoolFlag(flag) {
 		return 0, nil
 	}
-	spec, ok := lookupValueFlag(flag)
-	if !ok {
-		st.droppedFlags = append(st.droppedFlags, flag)
-		return 0, nil
-	}
-	val := inlineVal
-	consumed := 0
-	if !hasInline {
-		if idx+1 >= len(tokens) {
-			return 0, errcode.New(errcode.APIClientInvalid, fmt.Sprintf("flag %s requires a value", flag))
+	if spec, ok := lookupValueFlag(flag); ok {
+		val, consumed, err := resolveFlagValue(flag, inlineVal, hasInline, tokens, idx)
+		if err != nil {
+			return 0, err
 		}
-		val = tokens[idx+1]
-		consumed = 1
+		st.applyValueFlag(spec, val)
+		return consumed, nil
 	}
-	st.applyValueFlag(spec, val)
-	return consumed, nil
+	st.droppedFlags = append(st.droppedFlags, flag)
+	if isOutputUploadFlag(flag) {
+		st.warnings = append(st.warnings, "dropped output/upload flag "+flag)
+	}
+	if isSkippedValueLongFlag(flag) && !hasInline && idx+1 < len(tokens) {
+		return 1, nil
+	}
+	return 0, nil
 }
 
-func splitFlagAndValue(tok string) (flag, val string, hasVal bool) {
-	if strings.HasPrefix(tok, "--") {
-		if eq := strings.IndexByte(tok, '='); eq >= 0 {
-			return tok[:eq], tok[eq+1:], true
+func (st *curlState) applyShortFlags(tokens []string, idx int) (int, error) {
+	tok := tokens[idx]
+	for j := 1; j < len(tok); j++ {
+		short := "-" + tok[j:j+1]
+		if st.applyBoolFlag(short) {
+			continue
 		}
-		return tok, "", false
+		if spec, ok := lookupValueFlag(short); ok {
+			val, consumed, err := resolveFlagValue(short, tok[j+1:], j+1 < len(tok), tokens, idx)
+			if err != nil {
+				return 0, err
+			}
+			st.applyValueFlag(spec, val)
+			return consumed, nil
+		}
+		if consumed, done := st.dropUnknownShortFlag(short, j+1 < len(tok), idx+1 < len(tokens)); done {
+			return consumed, nil
+		}
 	}
-	if len(tok) > 2 {
-		short := tok[:2]
-		if _, ok := lookupValueFlag(short); ok {
-			return short, tok[2:], true
-		}
+	return 0, nil
+}
+
+func (st *curlState) dropUnknownShortFlag(short string, hasInline, hasNext bool) (int, bool) {
+	st.droppedFlags = append(st.droppedFlags, short)
+	if isOutputUploadFlag(short) {
+		st.warnings = append(st.warnings, "dropped output/upload flag "+short)
+	}
+	if !isSkippedValueShortFlag(short) {
+		return 0, false
+	}
+	if hasInline || !hasNext {
+		return 0, true
+	}
+	return 1, true
+}
+
+func resolveFlagValue(flag, inlineVal string, hasInline bool, tokens []string, idx int) (string, int, error) {
+	if hasInline {
+		return inlineVal, 0, nil
+	}
+	if idx+1 >= len(tokens) {
+		return "", 0, errcode.New(errcode.APIClientInvalid, fmt.Sprintf("flag %s requires a value", flag))
+	}
+	return tokens[idx+1], 1, nil
+}
+
+func splitLongFlag(tok string) (flag, val string, hasVal bool) {
+	if eq := strings.IndexByte(tok, '='); eq >= 0 {
+		return tok[:eq], tok[eq+1:], true
 	}
 	return tok, "", false
 }
@@ -185,12 +240,43 @@ func (st *curlState) applyBoolFlag(flag string) bool {
 		st.followRedir = &bTrue
 	case "-k", "--insecure":
 		st.verifyTLS = &bFalse
+		st.warnings = append(st.warnings, "TLS certificate verification is disabled (verify_tls=false); this is insecure")
 	case "--compressed":
-		// Accepted and handled transparently by HTTP transport.
 	default:
 		return false
 	}
 	return true
+}
+
+func isOutputUploadFlag(flag string) bool {
+	switch flag {
+	case "-o", "--output", "-O", "--remote-name", "-T", "--upload-file":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSkippedValueShortFlag(flag string) bool {
+	switch flag {
+	case "-o", "-T", "-E", "-w", "-x", "-U", "-K", "-c", "-D", "-r":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSkippedValueLongFlag(flag string) bool {
+	switch flag {
+	case "--output", "--upload-file", "--cert", "--key", "--cacert", "--capath",
+		"--retry", "--retry-delay", "--retry-max-time", "--write-out",
+		"--connect-timeout", "--proxy", "--proxy-user", "--resolve",
+		"--interface", "--limit-rate", "--config", "--cookie-jar",
+		"--dump-header", "--range", "--unix-socket":
+		return true
+	default:
+		return false
+	}
 }
 
 func lookupValueFlag(flag string) (string, bool) {
@@ -245,13 +331,19 @@ func (st *curlState) applyValueFlag(spec, val string) {
 	case curlSpecHeader:
 		st.addHeader(val)
 	case curlSpecData:
+		if strings.HasPrefix(val, "@") && len(val) > 1 {
+			st.filePath = val[1:]
+			st.warnings = append(st.warnings, fmt.Sprintf("file reference @%s was kept as a path only; ParseCurl never reads files from disk", val[1:]))
+			return
+		}
 		st.dataItems = append(st.dataItems, val)
 	case curlSpecDataBinary:
 		if strings.HasPrefix(val, "@") && len(val) > 1 {
 			st.filePath = val[1:]
-		} else {
-			st.dataItems = append(st.dataItems, val)
+			st.warnings = append(st.warnings, fmt.Sprintf("file reference @%s was kept as a path only; ParseCurl never reads files from disk", val[1:]))
+			return
 		}
+		st.dataItems = append(st.dataItems, val)
 	case curlSpecDataURLEncode:
 		st.urlencItems = append(st.urlencItems, val)
 	case curlSpecForm:
@@ -278,6 +370,10 @@ func (st *curlState) applyMetaFlag(spec, val string) {
 			st.timeoutSecs = max(int(secs), 1)
 		}
 	case curlSpecURL:
+		if st.url != "" {
+			st.warnings = append(st.warnings, "multiple URLs provided; using the first URL")
+			return
+		}
 		st.url = val
 	}
 }
@@ -304,179 +400,8 @@ func (st *curlState) addFormPart(raw string) {
 	val := raw[eq+1:]
 	if strings.HasPrefix(val, "@") && len(val) > 1 {
 		st.formParts = append(st.formParts, MultipartPart{Name: name, FilePath: val[1:]})
+		st.warnings = append(st.warnings, fmt.Sprintf("file reference @%s was kept as a path only; ParseCurl never reads files from disk", val[1:]))
 		return
 	}
 	st.formParts = append(st.formParts, MultipartPart{Name: name, Value: val})
-}
-
-func buildDraftRequest(st *curlState) (Request, error) {
-	rawURL := pickCurlURL(st)
-	if rawURL == "" {
-		return Request{}, errcode.New(errcode.APIClientInvalid, "curl command does not include a URL")
-	}
-	cleanURL, queryParams := splitCurlURLQuery(rawURL)
-	headers := assembleCurlHeaders(st)
-	method := inferCurlMethod(st)
-	body, queryExtra := assembleCurlBody(st, headers)
-	queryParams = append(queryParams, queryExtra...)
-
-	var settings *HTTPSettings
-	if st.followRedir != nil || st.verifyTLS != nil || st.timeoutSecs > 0 {
-		settings = &HTTPSettings{
-			TimeoutSeconds:  st.timeoutSecs,
-			FollowRedirects: st.followRedir,
-			VerifyTLS:       st.verifyTLS,
-		}
-	}
-	var auth *Auth
-	if st.hasBasicUser {
-		user, pass, _ := strings.Cut(st.basicUser, ":")
-		auth = &Auth{Type: AuthBasic, Username: user, Password: pass}
-	}
-	return Request{
-		Schema:   CurrentSchemaVersion,
-		Name:     deriveRequestName(method, cleanURL),
-		Protocol: ProtocolHTTP,
-		Target: &HTTPTarget{
-			Method:   method,
-			URL:      cleanURL,
-			Query:    queryParams,
-			Headers:  headers,
-			Body:     body,
-			Settings: settings,
-		},
-		Auth: auth,
-	}, nil
-}
-
-func pickCurlURL(st *curlState) string {
-	if st.url != "" {
-		return st.url
-	}
-	for _, p := range st.positionals {
-		if looksLikeURL(p) {
-			return p
-		}
-	}
-	if len(st.positionals) > 0 {
-		return st.positionals[len(st.positionals)-1]
-	}
-	return ""
-}
-
-func splitCurlURLQuery(raw string) (string, []KeyValue) {
-	u, err := url.Parse(raw)
-	if err != nil || u.RawQuery == "" {
-		return raw, nil
-	}
-	parsed, err := url.ParseQuery(u.RawQuery)
-	if err != nil {
-		return raw, nil
-	}
-	var query []KeyValue
-	for k, vals := range parsed {
-		for _, v := range vals {
-			query = append(query, KeyValue{Key: k, Value: v})
-		}
-	}
-	u.RawQuery = ""
-	return u.String(), query
-}
-
-func assembleCurlHeaders(st *curlState) []KeyValue {
-	headers := append([]KeyValue(nil), st.headers...)
-	if st.userAgent != "" {
-		headers = append(headers, KeyValue{Key: "User-Agent", Value: st.userAgent})
-	}
-	if st.referer != "" {
-		headers = append(headers, KeyValue{Key: "Referer", Value: st.referer})
-	}
-	if len(st.cookies) > 0 {
-		headers = append(headers, KeyValue{Key: "Cookie", Value: strings.Join(st.cookies, "; ")})
-	}
-	return headers
-}
-
-func inferCurlMethod(st *curlState) string {
-	if st.method != "" {
-		return st.method
-	}
-	if st.head {
-		return http.MethodHead
-	}
-	if st.forceGet {
-		return http.MethodGet
-	}
-	if len(st.dataItems) > 0 || len(st.urlencItems) > 0 || len(st.formParts) > 0 || st.filePath != "" {
-		return http.MethodPost
-	}
-	return http.MethodGet
-}
-
-func assembleCurlBody(st *curlState, headers []KeyValue) (*Body, []KeyValue) {
-	if st.forceGet {
-		return nil, parseDataAsQuery(append(st.dataItems, st.urlencItems...))
-	}
-	if len(st.formParts) > 0 {
-		return &Body{Kind: BodyMultipart, Multipart: st.formParts}, nil
-	}
-	if st.filePath != "" {
-		return &Body{Kind: BodyFile, FilePath: st.filePath}, nil
-	}
-	if len(st.urlencItems) > 0 {
-		return &Body{Kind: BodyFormURLEncoded, Form: parseDataAsQuery(st.urlencItems)}, nil
-	}
-	if len(st.dataItems) == 0 {
-		return nil, nil
-	}
-	joined := strings.Join(st.dataItems, "&")
-	kind := inferBodyKindFromHeaders(headers)
-	if kind == BodyFormURLEncoded {
-		return &Body{Kind: BodyFormURLEncoded, Form: parseDataAsQuery(st.dataItems)}, nil
-	}
-	return &Body{Kind: kind, Text: joined}, nil
-}
-
-func parseDataAsQuery(items []string) []KeyValue {
-	var out []KeyValue
-	for _, item := range items {
-		for _, pair := range strings.Split(item, "&") {
-			if pair == "" {
-				continue
-			}
-			k, v, _ := strings.Cut(pair, "=")
-			out = append(out, KeyValue{Key: k, Value: v})
-		}
-	}
-	return out
-}
-
-func inferBodyKindFromHeaders(headers []KeyValue) string {
-	for _, h := range headers {
-		if !strings.EqualFold(h.Key, "Content-Type") {
-			continue
-		}
-		ct := strings.ToLower(h.Value)
-		switch {
-		case strings.Contains(ct, "json"):
-			return BodyJSON
-		case strings.Contains(ct, "xml"):
-			return BodyXML
-		case strings.Contains(ct, "x-www-form-urlencoded"):
-			return BodyFormURLEncoded
-		}
-	}
-	return BodyText
-}
-
-func deriveRequestName(method, rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" {
-		return method + " request"
-	}
-	p := strings.TrimSuffix(u.Path, "/")
-	if p == "" {
-		return method + " " + u.Host
-	}
-	return method + " " + u.Host + p
 }

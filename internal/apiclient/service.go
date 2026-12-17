@@ -70,6 +70,7 @@ type Service struct {
 	stopped        chan struct{}
 	stopOnce       sync.Once
 	retentionMu    sync.Mutex
+	isStopped      bool
 	retentionTasks []*supervise.Task
 }
 

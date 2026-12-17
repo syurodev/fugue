@@ -500,6 +500,9 @@ message ApiHistorySummary {
   int64 duration_ms = 13;
   int64 bytes_sent = 14;
   int64 bytes_received = 15;
+  bool details_sealed = 16;
+  string request_path = 17;
+  string error_code = 18;
 }
 
 message ApiHistoryEntry {
@@ -520,6 +523,7 @@ message ApiHistoryEntry {
   bool metadata_address = 15;
   bool saved_to_file = 16;
   string saved_path = 17;
+  bool request_body_truncated = 18;
 }
 
 message ListHistoryRequest {
