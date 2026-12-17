@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/vault"
 )
 
@@ -61,7 +62,7 @@ func newHistoryCollector(startedAt time.Time, workspaceID, requestPath string, p
 		req:         plan.req,
 		protocol:    plan.req.Protocol,
 		method:      method,
-		displayURL:  redactor.Redact(plan.display.URL),
+		displayURL:  sanitizeHistoryURL(redactor, plan.display.URL),
 		envName:     redactor.Redact(plan.envName),
 		envLabel:    redactor.Redact(plan.envLabel),
 		redactor:    redactor,
@@ -97,7 +98,7 @@ func (c *historyCollector) observeStarted(ev *StartedEvent) {
 		c.method = ev.Method
 	}
 	if ev.DisplayURL != "" {
-		c.displayURL = c.redactor.Redact(ev.DisplayURL)
+		c.displayURL = sanitizeHistoryURL(c.redactor, ev.DisplayURL)
 	}
 }
 
@@ -179,7 +180,7 @@ func redactRedirectChain(r *Redactor, hops []RedirectHop) []RedirectHop {
 	for i, h := range hops {
 		out[i] = RedirectHop{
 			StatusCode: h.StatusCode,
-			URL:        r.Redact(h.URL),
+			URL:        sanitizeHistoryURL(r, h.URL),
 			Downgraded: h.Downgraded,
 		}
 	}
@@ -192,7 +193,13 @@ func (s *Service) recordPreExchangeError(ctx context.Context, in *SendInput, pla
 	if plan == nil || runErr == nil {
 		return
 	}
-	col := newHistoryCollector(s.clk.Now().UTC(), in.WorkspaceID, in.Path, plan, NewRedactor(nil))
+	var extra []redact.Secret
+	for _, rawURL := range []string{plan.ht.URL, plan.display.URL} {
+		if _, _, pass, hasUser := extractURLUserinfo(rawURL); hasUser && pass != "" {
+			extra = append(extra, redact.NewSecret(pass))
+		}
+	}
+	col := newHistoryCollector(s.clk.Now().UTC(), in.WorkspaceID, in.Path, plan, NewRedactor(extra))
 	s.recordExchangeHistory(ctx, col, nil, runErr)
 }
 
@@ -363,7 +370,10 @@ func shrinkBinaryResponse(body *historyBody) bool {
 		body.ResponseBodyTruncated = true
 		return true
 	}
-	next := len(raw) / 2
+	// Shrink by 3/4 per step; incompressible 1 MiB binary payloads expand by
+	// ~4/3 under base64 + gzip framing and may be trimmed slightly below 1 MiB
+	// to fit maxSealedHistoryPlaintext.
+	next := (len(raw) * 3) / 4
 	if next < 1024 {
 		body.ResponseBodyBase64 = ""
 	} else {
@@ -411,12 +421,25 @@ func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCo
 	return nil
 }
 
+func trimIncompleteTrailingUTF8(b []byte) []byte {
+	for trim := 1; trim <= 3 && trim <= len(b); trim++ {
+		if utf8.Valid(b[:len(b)-trim]) {
+			return b[:len(b)-trim]
+		}
+	}
+	return b
+}
+
 func (c *historyCollector) redactResponseBody() (redactedText, redactedB64 string) {
 	if len(c.respBody) == 0 {
 		return "", ""
 	}
-	if utf8.Valid(c.respBody) {
-		redactedText = c.redactor.Redact(string(c.respBody))
+	bodyBytes := c.respBody
+	if c.bodyTruncated && !utf8.Valid(bodyBytes) {
+		bodyBytes = trimIncompleteTrailingUTF8(bodyBytes)
+	}
+	if utf8.Valid(bodyBytes) {
+		redactedText = c.redactor.Redact(string(bodyBytes))
 		if len(redactedText) > MaxHistoryBodyBytes {
 			redactedText = trimUTF8(redactedText, MaxHistoryBodyBytes)
 			c.bodyTruncated = true
@@ -425,7 +448,7 @@ func (c *historyCollector) redactResponseBody() (redactedText, redactedB64 strin
 	}
 	// Non-UTF-8 binary responses are stored losslessly as base64 after
 	// redaction so invalid UTF-8 bytes are preserved without corruption.
-	raw := []byte(c.redactor.Redact(string(c.respBody)))
+	raw := []byte(c.redactor.Redact(string(bodyBytes)))
 	if len(raw) > MaxHistoryBodyBytes {
 		raw = raw[:MaxHistoryBodyBytes]
 		c.bodyTruncated = true

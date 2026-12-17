@@ -82,9 +82,18 @@ func redactVariables(r *Redactor, vars []Variable) []Variable {
 	return out
 }
 
+func sanitizeHistoryURL(r *Redactor, raw string) string {
+	stripped, _, _, hasUser := extractURLUserinfo(raw)
+	target := raw
+	if hasUser {
+		target = stripped
+	}
+	return r.Redact(target)
+}
+
 func redactHTTPTarget(r *Redactor, ht *HTTPTarget) (*HTTPTarget, bool) {
 	cp := *ht
-	cp.URL = r.Redact(cp.URL)
+	cp.URL = sanitizeHistoryURL(r, cp.URL)
 	cp.Query = redactKVs(r, cp.Query)
 	cp.Headers = redactHistoryHeaders(r, cp.Headers)
 	var reqTruncated bool

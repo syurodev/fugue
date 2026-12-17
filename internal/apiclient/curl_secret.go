@@ -3,6 +3,7 @@ package apiclient
 import (
 	"encoding/base64"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,10 +12,13 @@ import (
 	"github.com/syurodev/fugue/internal/secrets"
 )
 
+var varRefSpanRe = regexp.MustCompile(`\{\{[^{}]*\}\}`)
+
 type curlSecretExtractor struct {
-	pending []PendingSecret
-	rawVals []redact.Secret
-	used    map[string]int
+	pending   []PendingSecret
+	rawVals   []redact.Secret
+	draftVals []redact.Secret
+	used      map[string]int
 }
 
 func finalizeCurlSecrets(req *Request, dropped, warnings, extraSecrets []string) ParseCurlResult {
@@ -31,13 +35,14 @@ func finalizeCurlSecrets(req *Request, dropped, warnings, extraSecrets []string)
 		ext.extractQuery(ht)
 		ext.extractBody(ht)
 	}
-	red := NewRedactor(ext.rawVals)
-	redactedReq := redactDraftRequest(red, req)
+	draftRed := NewRedactor(ext.draftVals)
+	metaRed := NewRedactor(ext.rawVals)
+	redactedReq := redactDraftRequest(draftRed, req)
 	return ParseCurlResult{
 		Request:        redactedReq,
 		PendingSecrets: ext.pending,
-		DroppedFlags:   redactStrings(red, dropped),
-		Warnings:       redactStrings(red, warnings),
+		DroppedFlags:   redactStrings(metaRed, dropped),
+		Warnings:       redactStrings(metaRed, warnings),
 	}
 }
 
@@ -49,7 +54,11 @@ func (e *curlSecretExtractor) allocVar(base, rawVal, source string) string {
 		name = norm + "_" + strconv.Itoa(e.used[norm])
 	}
 	if rawVal != "" {
-		e.rawVals = append(e.rawVals, redact.NewSecret(rawVal))
+		sec := redact.NewSecret(rawVal)
+		e.rawVals = append(e.rawVals, sec)
+		if len(rawVal) >= 4 {
+			e.draftVals = append(e.draftVals, sec)
+		}
 	}
 	e.pending = append(e.pending, PendingSecret{VariableName: name, Source: source})
 	return "{{" + name + "}}"
@@ -134,7 +143,11 @@ func (e *curlSecretExtractor) tryConsumeAuthorizationValue(req *Request, val str
 	}
 	if b64, ok := cutScheme(val, "Basic "); ok {
 		if user, pass, ok := decodeBasicCreds(b64); ok {
-			e.rawVals = append(e.rawVals, redact.NewSecret(b64))
+			sec := redact.NewSecret(b64)
+			e.rawVals = append(e.rawVals, sec)
+			if len(b64) >= 4 {
+				e.draftVals = append(e.draftVals, sec)
+			}
 			req.Auth = &Auth{Type: AuthBasic, Username: user, Password: e.allocVar("basic_password", pass, "header.Authorization")}
 			return true
 		}
@@ -315,25 +328,87 @@ func isSecretLookingKey(key string) bool {
 	return false
 }
 
+func redactOutsideTemplates(r *Redactor, s string) string {
+	if r == nil || s == "" {
+		return s
+	}
+	matches := varRefSpanRe.FindAllStringIndex(s, -1)
+	if len(matches) == 0 {
+		return r.Redact(s)
+	}
+	var b strings.Builder
+	cursor := 0
+	for _, m := range matches {
+		if m[0] > cursor {
+			b.WriteString(r.Redact(s[cursor:m[0]]))
+		}
+		b.WriteString(s[m[0]:m[1]])
+		cursor = m[1]
+	}
+	if cursor < len(s) {
+		b.WriteString(r.Redact(s[cursor:]))
+	}
+	return b.String()
+}
+
 func redactDraftRequest(r *Redactor, req *Request) Request {
 	out := *req
-	out.Name = r.Redact(out.Name)
-	out.Description = r.Redact(out.Description)
-	out.Auth = redactAuth(r, out.Auth)
+	out.Name = redactOutsideTemplates(r, out.Name)
+	out.Description = redactOutsideTemplates(r, out.Description)
+	out.Auth = redactAuthOutsideTemplates(r, out.Auth)
 	out.Variables = redactVariables(r, out.Variables)
 	if ht, ok := out.Target.(*HTTPTarget); ok && ht != nil {
 		cp := *ht
-		cp.URL = r.Redact(cp.URL)
-		cp.Query = redactKVs(r, cp.Query)
-		cp.Headers = redactKVs(r, cp.Headers)
+		cp.URL = redactOutsideTemplates(r, cp.URL)
+		cp.Query = redactKVsOutsideTemplates(r, cp.Query)
+		cp.Headers = redactKVsOutsideTemplates(r, cp.Headers)
 		if cp.Body != nil {
 			b := *cp.Body
-			b.Text = r.Redact(b.Text)
-			b.Form = redactKVs(r, b.Form)
-			b.Multipart = redactMultipart(r, b.Multipart)
+			b.Text = redactOutsideTemplates(r, b.Text)
+			b.Form = redactKVsOutsideTemplates(r, b.Form)
+			b.Multipart = redactMultipartOutsideTemplates(r, b.Multipart)
 			cp.Body = &b
 		}
 		out.Target = &cp
+	}
+	return out
+}
+
+func redactAuthOutsideTemplates(r *Redactor, a *Auth) *Auth {
+	if a == nil {
+		return nil
+	}
+	cp := *a
+	cp.Username = redactOutsideTemplates(r, cp.Username)
+	cp.Password = redactOutsideTemplates(r, cp.Password)
+	cp.Token = redactOutsideTemplates(r, cp.Token)
+	cp.APIKeyName = redactOutsideTemplates(r, cp.APIKeyName)
+	cp.APIKeyValue = redactOutsideTemplates(r, cp.APIKeyValue)
+	return &cp
+}
+
+func redactKVsOutsideTemplates(r *Redactor, in []KeyValue) []KeyValue {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]KeyValue, len(in))
+	for i, kv := range in {
+		out[i] = KeyValue{Key: redactOutsideTemplates(r, kv.Key), Value: redactOutsideTemplates(r, kv.Value)}
+	}
+	return out
+}
+
+func redactMultipartOutsideTemplates(r *Redactor, in []MultipartPart) []MultipartPart {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]MultipartPart, len(in))
+	for i, p := range in {
+		out[i] = MultipartPart{
+			Name:     redactOutsideTemplates(r, p.Name),
+			Value:    redactOutsideTemplates(r, p.Value),
+			FilePath: redactOutsideTemplates(r, p.FilePath),
+		}
 	}
 	return out
 }

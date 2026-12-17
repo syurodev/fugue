@@ -11,17 +11,10 @@ import (
 )
 
 func buildDraftRequest(st *curlState) (Request, error) {
-	rawURL := pickCurlURL(st)
-	if rawURL == "" {
-		return Request{}, errcode.New(errcode.APIClientInvalid, "curl command does not include a URL")
-	}
-	if !looksLikeURL(rawURL) && looksLikeHostURL(rawURL) {
-		rawURL = "https://" + rawURL
-	}
-	if err := validateNoCRLFNUL("URL", rawURL); err != nil {
+	cleanURL, queryParams, userinfoUser, userinfoPass, hasUserinfo, err := resolveAndSplitCurlURL(st)
+	if err != nil {
 		return Request{}, err
 	}
-	cleanURL, queryParams, userinfoUser, userinfoPass, hasUserinfo := splitCurlURL(rawURL, &st.warnings)
 	headers := assembleCurlHeaders(st)
 	if err := validateCurlHeaderChars(headers); err != nil {
 		return Request{}, err
@@ -30,7 +23,7 @@ func buildDraftRequest(st *curlState) (Request, error) {
 	if !isHTTPToken(method) {
 		return Request{}, errcode.New(errcode.APIClientInvalid, "HTTP method must be a valid token")
 	}
-	body, queryExtra := assembleCurlBody(st, headers)
+	body, queryExtra := assembleCurlBody(st, &headers)
 	queryParams = append(queryParams, queryExtra...)
 	queryParams = append(queryParams, parseURLEncodeItems(st.urlQueryItems, &st.warnings)...)
 
@@ -57,6 +50,24 @@ func buildDraftRequest(st *curlState) (Request, error) {
 		},
 		Auth: auth,
 	}, nil
+}
+
+func resolveAndSplitCurlURL(st *curlState) (cleanURL string, query []KeyValue, user, pass string, hasUser bool, err error) {
+	rawURL := pickCurlURL(st)
+	if rawURL == "" {
+		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl command does not include a URL")
+	}
+	if !looksLikeURL(rawURL) && !strings.HasPrefix(rawURL, "//") && !urlSchemePrefixRe.MatchString(rawURL) && looksLikeHostURL(rawURL) {
+		rawURL = "https://" + rawURL
+	}
+	if err := validateNoCRLFNUL("URL", rawURL); err != nil {
+		return "", nil, "", "", false, err
+	}
+	cleanURL, query, user, pass, hasUser = splitCurlURL(rawURL, &st.warnings)
+	if _, _, _, stillHas := extractURLUserinfo(cleanURL); stillHas {
+		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl URL contains malformed authority")
+	}
+	return cleanURL, query, user, pass, hasUser, nil
 }
 
 func buildCurlAuth(st *curlState, userinfoUser, userinfoPass string, hasUserinfo bool) *Auth {
@@ -128,15 +139,6 @@ func pickCurlURL(st *curlState) string {
 
 func splitCurlURL(raw string, warnings *[]string) (cleanURL string, query []KeyValue, user, pass string, hasUser bool) {
 	stripped, user, pass, hasUser := extractURLUserinfo(raw)
-	u, err := url.Parse(stripped)
-	if err == nil {
-		if u.RawQuery != "" {
-			query = parseOrderedQuery(u.RawQuery, warnings)
-			u.RawQuery = ""
-		}
-		return u.String(), query, user, pass, hasUser
-	}
-	// Fallback for templated hosts or invalid percent-escapes where url.Parse fails.
 	base, frag, hasFrag := strings.Cut(stripped, "#")
 	pathPart, rawQ, hasQ := strings.Cut(base, "?")
 	if hasQ && rawQ != "" {
@@ -221,17 +223,15 @@ func inferCurlMethod(st *curlState) string {
 	if st.forceGet {
 		return http.MethodGet
 	}
-	if len(st.dataItems) > 0 || len(st.urlencItems) > 0 || len(st.formParts) > 0 || st.filePath != "" || st.jsonBody != "" {
+	if len(st.bodyItems) > 0 || len(st.formParts) > 0 || st.filePath != "" || st.jsonBody != "" {
 		return http.MethodPost
 	}
 	return http.MethodGet
 }
 
-func assembleCurlBody(st *curlState, headers []KeyValue) (*Body, []KeyValue) {
+func assembleCurlBody(st *curlState, headers *[]KeyValue) (*Body, []KeyValue) {
 	if st.forceGet {
-		q := parseDataAsQuery(st.dataItems)
-		q = append(q, parseURLEncodeItems(st.urlencItems, &st.warnings)...)
-		return nil, q
+		return nil, parseBodyItemsAsQuery(st.bodyItems, &st.warnings)
 	}
 	if st.jsonBody != "" {
 		return &Body{Kind: BodyJSON, Text: st.jsonBody}, nil
@@ -242,18 +242,105 @@ func assembleCurlBody(st *curlState, headers []KeyValue) (*Body, []KeyValue) {
 	if st.filePath != "" {
 		return &Body{Kind: BodyFile, FilePath: st.filePath}, nil
 	}
-	if len(st.urlencItems) > 0 {
-		return &Body{Kind: BodyFormURLEncoded, Form: parseURLEncodeItems(st.urlencItems, &st.warnings)}, nil
-	}
-	if len(st.dataItems) == 0 {
+	if len(st.bodyItems) == 0 {
 		return nil, nil
 	}
-	joined := strings.Join(st.dataItems, "&")
-	kind := inferBodyKindFromHeaders(headers, joined)
+	if hasURLEncodeItem(st.bodyItems) {
+		return assembleURLEncodedBody(st.bodyItems, headers, &st.warnings), nil
+	}
+	rawItems := rawBodyItemVals(st.bodyItems)
+	joined := strings.Join(rawItems, "&")
+	kind := inferBodyKindFromHeaders(*headers, joined)
 	if kind == BodyFormURLEncoded {
-		return &Body{Kind: BodyFormURLEncoded, Form: parseDataAsQuery(st.dataItems)}, nil
+		return &Body{Kind: BodyFormURLEncoded, Form: parseDataAsQuery(rawItems)}, nil
 	}
 	return &Body{Kind: kind, Text: joined}, nil
+}
+
+func hasURLEncodeItem(items []curlBodyItem) bool {
+	for _, it := range items {
+		if it.urlEncode {
+			return true
+		}
+	}
+	return false
+}
+
+func rawBodyItemVals(items []curlBodyItem) []string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = it.val
+	}
+	return out
+}
+
+func assembleURLEncodedBody(items []curlBodyItem, headers *[]KeyValue, warnings *[]string) *Body {
+	if hasKeylessURLEncode(items) {
+		encoded := encodeBodyItemsText(items, warnings)
+		if !hasHeaderNamed(*headers, "Content-Type") {
+			*headers = append(*headers, KeyValue{Key: "Content-Type", Value: "application/x-www-form-urlencoded"})
+		}
+		return &Body{Kind: BodyText, Text: encoded}
+	}
+	return &Body{Kind: BodyFormURLEncoded, Form: parseBodyItemsAsQuery(items, warnings)}
+}
+
+func hasKeylessURLEncode(items []curlBodyItem) bool {
+	for _, it := range items {
+		if !it.urlEncode || strings.HasPrefix(it.val, "@") {
+			continue
+		}
+		if name, _, hasEq := strings.Cut(it.val, "="); !hasEq || name == "" {
+			if !hasEq {
+				if _, fileRef, hasAt := strings.Cut(it.val, "@"); hasAt && fileRef != "" {
+					continue
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func encodeBodyItemsText(items []curlBodyItem, warnings *[]string) string {
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		if !it.urlEncode {
+			parts = append(parts, it.val)
+			continue
+		}
+		if strings.HasPrefix(it.val, "@") {
+			*warnings = append(*warnings, "file reference "+it.val+" was skipped; ParseCurl never reads files from disk")
+			continue
+		}
+		name, val, hasEq := strings.Cut(it.val, "=")
+		if hasEq {
+			if name == "" {
+				parts = append(parts, url.QueryEscape(val))
+			} else {
+				parts = append(parts, url.QueryEscape(name)+"="+url.QueryEscape(val))
+			}
+			continue
+		}
+		if _, fileRef, hasAt := strings.Cut(it.val, "@"); hasAt && fileRef != "" {
+			*warnings = append(*warnings, "file reference @"+fileRef+" was skipped; ParseCurl never reads files from disk")
+			continue
+		}
+		parts = append(parts, url.QueryEscape(it.val))
+	}
+	return strings.Join(parts, "&")
+}
+
+func parseBodyItemsAsQuery(items []curlBodyItem, warnings *[]string) []KeyValue {
+	out := make([]KeyValue, 0, len(items))
+	for _, it := range items {
+		if it.urlEncode {
+			out = append(out, parseURLEncodeItems([]string{it.val}, warnings)...)
+			continue
+		}
+		out = append(out, parseDataAsQuery([]string{it.val})...)
+	}
+	return out
 }
 
 func parseURLEncodeItems(items []string, warnings *[]string) []KeyValue {

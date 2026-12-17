@@ -3,11 +3,14 @@ package apiclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
@@ -356,8 +359,9 @@ func testHistoryHTMLBinaryAndUTF8Cut(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	const testHTMLWS = "ws-html"
 	if err := f.svc.Send(t.Context(), &SendInput{
-		WorkspaceID: "ws-html", EnvironmentName: testEnvDev,
+		WorkspaceID: testHTMLWS, EnvironmentName: testEnvDev,
 		InlineRequest: &Request{
 			Schema: 1, Name: "HTMLHeavy", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodPost, URL: srv.URL + "/html", Body: &Body{Kind: BodyText, Text: reqBody}},
@@ -365,11 +369,11 @@ func testHistoryHTMLBinaryAndUTF8Cut(t *testing.T) {
 	}, func(ExchangeEvent) error { return nil }); err != nil {
 		t.Fatalf("Send HTMLHeavy: %v", err)
 	}
-	sum, ok := findHistorySummaryByName(t, f, "ws-html", "HTMLHeavy")
+	sum, ok := findHistorySummaryByName(t, f, testHTMLWS, "HTMLHeavy")
 	if !ok {
 		t.Fatal("HTMLHeavy not found")
 	}
-	entry, err := f.svc.GetHistoryEntry(t.Context(), "ws-html", sum.HistoryID)
+	entry, err := f.svc.GetHistoryEntry(t.Context(), testHTMLWS, sum.HistoryID)
 	if err != nil || len(entry.ResponseBody) != len(htmlResp) {
 		t.Fatalf("HTMLHeavy len=%d want %d (err=%v)", len(entry.ResponseBody), len(htmlResp), err)
 	}
@@ -377,7 +381,7 @@ func testHistoryHTMLBinaryAndUTF8Cut(t *testing.T) {
 	// L-a: non-UTF-8 binary response is lossless.
 	f.clk.Advance(time.Millisecond)
 	if sendErr := f.svc.Send(t.Context(), &SendInput{
-		WorkspaceID: "ws-html", EnvironmentName: testEnvDev,
+		WorkspaceID: testHTMLWS, EnvironmentName: testEnvDev,
 		InlineRequest: &Request{
 			Schema: 1, Name: "BinResp", Protocol: ProtocolHTTP,
 			Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL + "/bin"},
@@ -385,32 +389,77 @@ func testHistoryHTMLBinaryAndUTF8Cut(t *testing.T) {
 	}, func(ExchangeEvent) error { return nil }); sendErr != nil {
 		t.Fatalf("Send BinResp: %v", sendErr)
 	}
-	binSum, _ := findHistorySummaryByName(t, f, "ws-html", "BinResp")
-	binEntry, err := f.svc.GetHistoryEntry(t.Context(), "ws-html", binSum.HistoryID)
+	binSum, _ := findHistorySummaryByName(t, f, testHTMLWS, "BinResp")
+	binEntry, err := f.svc.GetHistoryEntry(t.Context(), testHTMLWS, binSum.HistoryID)
 	if err != nil || !bytes.Equal(binEntry.ResponseBody, []byte{0xff, 0xfe, 0x00, 0x80, 'o', 'k'}) {
 		t.Fatalf("BinResp = (%x, %v)", binEntry.ResponseBody, err)
 	}
 
+	testHistoryEuroUTF8AndPreExchange(t, f, testHTMLWS)
+}
+
+func testHistoryEuroUTF8AndPreExchange(t *testing.T, f *historyFixture, wsID string) {
+	t.Helper()
 	// L-b: trimUTF8 never exceeds MaxHistoryBodyBytes on multi-byte rune boundary.
 	utfStr := strings.Repeat("é", MaxHistoryBodyBytes/2+5)
 	trimmed := trimUTF8(utfStr, MaxHistoryBodyBytes)
 	if len(trimmed) > MaxHistoryBodyBytes {
 		t.Fatalf("trimUTF8 len = %d > %d", len(trimmed), MaxHistoryBodyBytes)
 	}
+
+	// S-1: > 1 MiB of 3-byte € runes cut mid-rune at capture stays UTF-8 text (not base64).
+	f.clk.Advance(time.Millisecond)
+	euroCol := newHistoryCollector(f.clk.Now().UTC(), wsID, "", &sendPlan{
+		req: Request{Schema: 1, Name: "EuroCut", Protocol: ProtocolHTTP},
+		ht:  HTTPTarget{Method: http.MethodGet, URL: "https://x.example"},
+	}, NewRedactor(nil))
+	euroCol.observeReceived(&ReceivedEvent{IsHead: true, StatusCode: 200})
+	euroCol.observeReceived(&ReceivedEvent{Chunk: []byte(strings.Repeat("€", MaxHistoryBodyBytes/3+10))})
+	euroBody := euroCol.buildHistoryBody()
+	if euroBody.ResponseBodyBase64 != "" || !utf8.ValidString(euroBody.ResponseBody) || !euroBody.ResponseBodyTruncated {
+		t.Fatalf("expected valid UTF-8 text (no b64) for mid-rune € cut: b64=%d valid=%v trunc=%v", len(euroBody.ResponseBodyBase64), utf8.ValidString(euroBody.ResponseBody), euroBody.ResponseBodyTruncated)
+	}
+
+	// H-1: recordPreExchangeError with //user:pass@host never stores pass in sealed summary or body.
+	f.clk.Advance(time.Millisecond)
+	preSecret := curlTestSecret("preex")
+	preURL := "//alice:" + preSecret + "@x.example/x"
+	prePlan := &sendPlan{
+		req:     Request{Schema: 1, Name: "PreUInfo", Protocol: ProtocolHTTP, Target: &HTTPTarget{Method: http.MethodGet, URL: preURL}},
+		ht:      HTTPTarget{Method: http.MethodGet, URL: preURL},
+		display: DisplayView{Method: http.MethodGet, URL: preURL},
+	}
+	f.svc.recordPreExchangeError(t.Context(), &SendInput{WorkspaceID: wsID}, prePlan, errcode.New(errcode.APIClientInvalid, "bad"))
+	preSum, okPre := findHistorySummaryByName(t, f, wsID, "PreUInfo")
+	if !okPre || strings.Contains(preSum.DisplayURL, preSecret) {
+		t.Fatalf("pre-exchange summary leaked userinfo secret: ok=%v url=%q", okPre, preSum.DisplayURL)
+	}
+	preEntry, err := f.svc.GetHistoryEntry(t.Context(), wsID, preSum.HistoryID)
+	if err != nil {
+		t.Fatalf("GetHistoryEntry PreUInfo: %v", err)
+	}
+	if ht, _ := httpTargetOf(&preEntry.Request); strings.Contains(ht.URL, preSecret) {
+		t.Fatalf("pre-exchange body leaked userinfo secret: %q", ht.URL)
+	}
 }
 
 func testHistoryExactSizeBoundaries(t *testing.T) {
 	t.Helper()
-	// L-h: exact MaxHistoryUncompressedBytes and maxSealedHistoryPlaintext round-trip.
-	body := historyBody{ResponseBody: strings.Repeat("A", MaxHistoryBodyBytes)}
+	// L-h + S-3: deterministic incompressible SHA-256 fixture hitting maxSealedHistoryPlaintext (990,000 B)
+	// and MaxHistoryUncompressedBytes (2 MiB).
+	incomp := makeIncompressibleASCII(MaxHistoryBodyBytes)
+	body := historyBody{ResponseBody: incomp}
 	gz, err := encodeHistoryBody(&body)
 	if err != nil {
-		t.Fatalf("encodeHistoryBody: %v", err)
+		t.Fatalf("encodeHistoryBody incompressible: %v", err)
 	}
 	if len(gz) > maxSealedHistoryPlaintext {
 		t.Fatalf("encoded len %d > %d", len(gz), maxSealedHistoryPlaintext)
 	}
-	exactBuf := bytes.Repeat([]byte("X"), MaxHistoryUncompressedBytes)
+	if !body.ResponseBodyTruncated {
+		t.Fatal("expected incompressible 1 MiB body to shrink under 990,000 B gzip cap")
+	}
+	exactBuf := []byte(makeIncompressibleASCII(MaxHistoryUncompressedBytes))
 	exactGZ, err := gzipBytes(exactBuf)
 	if err != nil {
 		t.Fatalf("gzipBytes exact: %v", err)
@@ -419,4 +468,17 @@ func testHistoryExactSizeBoundaries(t *testing.T) {
 	if err != nil || len(got) != MaxHistoryUncompressedBytes {
 		t.Fatalf("gunzipIfCompressed exact = (len=%d, err=%v)", len(got), err)
 	}
+}
+
+func makeIncompressibleASCII(n int) string {
+	out := make([]byte, n)
+	var ctr [8]byte
+	for off := 0; off < n; off += 32 {
+		binary.LittleEndian.PutUint64(ctr[:], uint64(off))
+		sum := sha256.Sum256(ctr[:])
+		for i := 0; i < 32 && off+i < n; i++ {
+			out[off+i] = ' ' + (sum[i] % 95)
+		}
+	}
+	return string(out)
 }

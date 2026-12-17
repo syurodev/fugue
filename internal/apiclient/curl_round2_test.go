@@ -40,9 +40,12 @@ func testRound2UserinfoExtraction(t *testing.T) {
 		if strings.Contains(ht.URL, pw) || strings.Contains(ht.URL, "@") {
 			t.Fatalf("userinfo leaked into URL %q", ht.URL)
 		}
+		u := strings.TrimSpace(strings.TrimPrefix(raw, "curl "))
+		u = strings.TrimPrefix(u, "--url ")
+		u = strings.Trim(u, "'")
 		verr := ValidateRequest(&Request{
 			Schema: 1, Name: "bad-uinfo", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: strings.TrimPrefix(raw, "curl ")},
+			Target: &HTTPTarget{Method: http.MethodGet, URL: u},
 		})
 		if errcode.CodeOf(verr) != errcode.APIClientContainsSecret {
 			t.Fatalf("ValidateRequest should reject userinfo in %q, got %v", raw, verr)
@@ -121,13 +124,17 @@ func testRound2ShortFlagStop(t *testing.T) {
 
 func testRound2URLEncode(t *testing.T) {
 	t.Helper()
-	resEnc, err := ParseCurl(`curl --data-urlencode 'password=abcd&efgh=tail%+ ' --data-urlencode 'f@local.txt' https://x.example/e`)
+	pw := curlTestSecret("uenc")
+	resEnc, err := ParseCurl(`curl --data-urlencode 'password=` + pw + `&efgh=tail%+ ' --data-urlencode 'f@local.txt' https://x.example/e`)
 	if err != nil {
 		t.Fatalf("--data-urlencode ParseCurl: %v", err)
 	}
 	htEnc, _ := httpTargetOf(&resEnc.Request)
 	if htEnc.Body == nil || len(htEnc.Body.Form) != 1 || htEnc.Body.Form[0].Key != "password" || len(resEnc.PendingSecrets) != 1 {
 		t.Fatalf("unexpected --data-urlencode result: %+v", resEnc)
+	}
+	if strings.Contains(htEnc.Body.Form[0].Value, pw) {
+		t.Fatalf("secret leaked into form value: %+v", htEnc.Body.Form[0])
 	}
 	if !strings.Contains(strings.Join(resEnc.Warnings, "\n"), "@local.txt") {
 		t.Fatalf("expected @local.txt warning, got %v", resEnc.Warnings)

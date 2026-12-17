@@ -33,7 +33,9 @@ func isSkippedBoolShortFlag(flag string) bool {
 
 func isSecretSkippedFlag(flag string) bool {
 	switch flag {
-	case "-U", "--proxy-user", "--pass", "--proxy-pass", "--tlspassword":
+	case "-U", "--proxy-user", "--pass", "--proxy-pass", "--tlspassword",
+		"--proxy-oauth2-bearer", "--proxy-tlspassword", "--mail-auth", "--login-options",
+		"--preproxy", "--doh-url", "--proxy", "--socks4", "--socks4a", "--socks5", "--socks5-hostname":
 		return true
 	default:
 		return false
@@ -70,7 +72,17 @@ func isSkippedValueLongFlag(flag string) bool {
 		"--trace-config", "--variable", "--expand-data", "--expand-data-raw",
 		"--expand-data-binary", "--expand-data-urlencode", "--expand-url-query",
 		"--pass", "--proxy-pass", "--tlspassword", "--tlsuser", "--ciphers",
-		"--connect-to":
+		"--connect-to", "--preproxy", "--doh-url", "--socks4", "--socks4a",
+		"--socks5", "--socks5-hostname", "--proxy-oauth2-bearer", "--netrc-file",
+		"--mail-auth", "--login-options", "--proxy-cert", "--proxy-key",
+		"--proxy-cacert", "--proxy-capath", "--proxy-tlsuser", "--proxy-tlspassword",
+		"--proxy-pinnedpubkey", "--proxy-ciphers", "--delegation", "--engine",
+		"--egd-file", "--random-file", "--hsts", "--alt-svc", "--etag-save",
+		"--etag-compare", "--krb", "--mail-from", "--mail-rcpt", "--proto",
+		"--proto-redir", "--proto-default", "--pubkey", "--sasl-authzid",
+		"--service-name", "--proxy-service-name", "--stderr", "--output-dir",
+		"--dns-servers", "--dns-interface", "--dns-ipv4-addr", "--dns-ipv6-addr",
+		"--haproxy-clientip", "--ipfs-gateway":
 		return true
 	default:
 		return false

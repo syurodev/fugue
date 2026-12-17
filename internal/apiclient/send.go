@@ -256,7 +256,7 @@ type preparedSend struct {
 	metaConfirmed          bool
 }
 
-func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) (retErr error) {
+func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) error {
 	sv, err := s.resolver.ResolveSend(ctx, in.WorkspaceID, &plan.req, plan.folders, plan.env, s.secrets)
 	if err != nil {
 		s.recordPreExchangeError(ctx, in, plan, err)

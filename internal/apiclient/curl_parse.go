@@ -42,13 +42,17 @@ type ParseCurlResult struct {
 	Warnings       []string
 }
 
+type curlBodyItem struct {
+	val       string
+	urlEncode bool
+}
+
 type curlState struct {
 	method        string
 	url           string
 	positionals   []string
 	headers       []KeyValue
-	dataItems     []string
-	urlencItems   []string
+	bodyItems     []curlBodyItem
 	urlQueryItems []string
 	jsonBody      string
 	formParts     []MultipartPart
@@ -108,7 +112,7 @@ func consumeCurlPrefix(tokens []string) ([]string, error) {
 		}
 		return tokens[1:], nil
 	}
-	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !looksLikeHostURL(first) {
+	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !strings.HasPrefix(first, "//") && !urlSchemePrefixRe.MatchString(first) && !looksLikeHostURL(first) {
 		return nil, errcode.New(errcode.APIClientInvalid, "command must start with curl or a URL/flag")
 	}
 	return tokens, nil
@@ -320,10 +324,10 @@ func (st *curlState) applyValueFlag(spec, val string) {
 		st.addHeader(val)
 	case curlSpecData, curlSpecDataBinary:
 		if !st.captureFileRef(val) {
-			st.dataItems = append(st.dataItems, val)
+			st.bodyItems = append(st.bodyItems, curlBodyItem{val: val})
 		}
 	case curlSpecDataURLEncode:
-		st.urlencItems = append(st.urlencItems, val)
+		st.bodyItems = append(st.bodyItems, curlBodyItem{val: val, urlEncode: true})
 	case curlSpecJSON:
 		if !st.captureFileRef(val) {
 			st.jsonBody = val
@@ -354,6 +358,10 @@ func (st *curlState) applyMetaFlag(spec, val string) {
 	case curlSpecBearerFlag:
 		st.oauth2Bearer = val
 	case curlSpecCookie:
+		if !strings.Contains(val, "=") {
+			st.warnings = append(st.warnings, "cookie file not read; ParseCurl never reads files from disk")
+			return
+		}
 		st.cookies = append(st.cookies, val)
 	case curlSpecUserAgent:
 		st.userAgent = val

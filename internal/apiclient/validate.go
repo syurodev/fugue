@@ -16,10 +16,11 @@ var (
 	// varRefExact matches a string composed of one or more {{name}} references
 	// (with optional whitespace around them), optionally preceded by an HTTP
 	// auth scheme prefix such as "Bearer " or "Basic ".
-	varRefExact = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$`)
-	varRefAny   = regexp.MustCompile(`\{\{\s*(\$?[A-Za-z_][^}\s]{0,127})\s*\}\}`)
-	varNameRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
-	uuidRe      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	varRefExact       = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$`)
+	varRefAny         = regexp.MustCompile(`\{\{\s*(\$?[A-Za-z_][^}\s]{0,127})\s*\}\}`)
+	varNameRe         = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+	uuidRe            = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	urlSchemePrefixRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 )
 
 func isSensitiveHeader(name string) bool {
@@ -299,17 +300,26 @@ func isHTTPToken(s string) bool {
 }
 
 // extractURLUserinfo inspects the authority text directly (before url.Parse) so
-// templated hosts, invalid percent-escapes, and surrounding spaces cannot hide
-// credentials in URLs.
+// templated hosts, invalid percent-escapes, scheme-relative //, malformed
+// slashes, and surrounding spaces cannot hide credentials in URLs.
 func extractURLUserinfo(raw string) (stripped, user, pass string, hasUser bool) {
 	trimmed := strings.TrimSpace(raw)
-	prefix := ""
-	rest := trimmed
-	if idx := strings.Index(trimmed, "://"); idx >= 0 {
-		prefix = trimmed[:idx+3]
-		rest = trimmed[idx+3:]
+	if prefix, rest, ok := splitURLAuthorityStart(trimmed); ok {
+		if stripped, user, pass, hasUser = extractAuthorityUserinfo(prefix, rest); hasUser {
+			return stripped, user, pass, true
+		}
 	}
-	authEnd := strings.IndexAny(rest, "/?#")
+	if u, err := url.Parse(trimmed); err == nil && u.User != nil {
+		user = u.User.Username()
+		pass, _ = u.User.Password()
+		u.User = nil
+		return u.String(), user, pass, true
+	}
+	return trimmed, "", "", false
+}
+
+func extractAuthorityUserinfo(prefix, rest string) (stripped, user, pass string, hasUser bool) {
+	authEnd := strings.IndexAny(rest, `/?#\`)
 	authority := rest
 	suffix := ""
 	if authEnd >= 0 {
@@ -318,10 +328,27 @@ func extractURLUserinfo(raw string) (stripped, user, pass string, hasUser bool) 
 	}
 	at := strings.LastIndexByte(authority, '@')
 	if at < 0 {
-		return trimmed, "", "", false
+		return "", "", "", false
 	}
 	user, pass, _ = strings.Cut(authority[:at], ":")
+	if dec, err := url.PathUnescape(user); err == nil {
+		user = dec
+	}
 	return prefix + authority[at+1:] + suffix, user, pass, true
+}
+
+func splitURLAuthorityStart(trimmed string) (prefix, rest string, ok bool) {
+	if loc := urlSchemePrefixRe.FindStringIndex(trimmed); loc != nil {
+		i := loc[1]
+		for i < len(trimmed) && (trimmed[i] == '/' || trimmed[i] == '\\') {
+			i++
+		}
+		return trimmed[:i], trimmed[i:], true
+	}
+	if strings.HasPrefix(trimmed, "//") {
+		return "//", trimmed[2:], true
+	}
+	return "", "", false
 }
 
 func validateHeaders(headers []KeyValue) error {

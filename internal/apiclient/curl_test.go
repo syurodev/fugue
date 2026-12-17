@@ -18,26 +18,22 @@ func curlTestSecret(tag string) string {
 
 func TestAPIE14ParseCurlTableAndSecurity(t *testing.T) {
 	t.Parallel()
-	t.Run("table_and_metacharacters", func(t *testing.T) {
-		t.Parallel()
-		testParseCurlTableAndMetachars(t)
-	})
-	t.Run("planted_secret_sentinel_extracted_everywhere", func(t *testing.T) {
-		t.Parallel()
-		testParseCurlPlantedSecrets(t)
-	})
-	t.Run("flags_quoting_userinfo_warnings_and_determinism", func(t *testing.T) {
-		t.Parallel()
-		testParseCurlFlagsQuotingAndWarnings(t)
-	})
-	t.Run("round2_userinfo_flags_urlencode_and_sanitization", func(t *testing.T) {
-		t.Parallel()
-		testParseCurlRound2Cases(t)
-	})
-	t.Run("size_limit_and_invalid_inputs", func(t *testing.T) {
-		t.Parallel()
-		testParseCurlLimitsAndInvalid(t)
-	})
+	for _, sub := range []struct {
+		name string
+		fn   func(*testing.T)
+	}{
+		{"table_and_metacharacters", testParseCurlTableAndMetachars},
+		{"planted_secret_sentinel_extracted_everywhere", testParseCurlPlantedSecrets},
+		{"flags_quoting_userinfo_warnings_and_determinism", testParseCurlFlagsQuotingAndWarnings},
+		{"round2_userinfo_flags_urlencode_and_sanitization", testParseCurlRound2Cases},
+		{"round3_scheme_short_secrets_flags_and_urlencode", testParseCurlRound3Cases},
+		{"size_limit_and_invalid_inputs", testParseCurlLimitsAndInvalid},
+	} {
+		t.Run(sub.name, func(t *testing.T) {
+			t.Parallel()
+			sub.fn(t)
+		})
+	}
 }
 
 type parseCurlCase struct {
@@ -323,12 +319,17 @@ func TestAPIE14ExportCurlNoRealSecret(t *testing.T) {
 func FuzzAPIE14ParseCurl(f *testing.F) {
 	fuzzBearer := "Bearer " + curlTestSecret("fuzzb")
 	fuzzUserURL := "https://alice:" + curlTestSecret("fuzzu") + "@example.com/x"
+	fuzzUser := "alice:" + curlTestSecret("fuzzp")
+	fuzzTok := curlTestSecret("fuzzt")
 	for _, seed := range []string{
 		"curl https://example.com",
 		`curl -X POST -H 'Authorization: ` + fuzzBearer + `' -d '{"a":1}' https://example.com/api`,
-		`curl --unknown=secretflag -u user:pass -F 'a=@b.txt' 'https://example.com/?token=abc'`,
+		`curl --unknown=secretflag -u ` + fuzzUser + ` -F 'a=@b.txt' 'https://example.com/?token=` + fuzzTok + `'`,
 		`curl -H "X-Cmd: $(id)" 'https://example.com/a'`,
 		`curl ` + fuzzUserURL,
+		`curl //@`,
+		`//@`,
+		`0.@/@`,
 		`curl -s=secretval -=foo https://example.com`,
 		`curl 'unterminated`,
 		"",
@@ -359,6 +360,9 @@ func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
 	ht, ok := httpTargetOf(&res.Request)
 	if !ok {
 		t.Fatal("expected HTTPTarget")
+	}
+	if _, _, _, hasUser := extractURLUserinfo(ht.URL); hasUser {
+		t.Fatalf("URL userinfo leaked into draft URL: %q", ht.URL)
 	}
 	if u, uerr := url.Parse(ht.URL); uerr == nil && u.User != nil {
 		t.Fatalf("URL userinfo leaked into draft URL: %q", ht.URL)
