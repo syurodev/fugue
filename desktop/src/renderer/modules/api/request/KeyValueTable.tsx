@@ -35,6 +35,16 @@ export interface KeyValueTableProps {
 export function KeyValueTable({ rows, onChange, noun, keyLabel = "Name" }: KeyValueTableProps) {
   const [bulk, setBulk] = useState(false);
   const editor = useRef<CodeEditorHandle>(null);
+  // A row has no identity in the file. Each one gets one while it is on screen, and the blank row keeps its own until it is typed into, so the
+  // input being typed in stays the same element and keeps the focus.
+  const ids = useRef<number[]>([]);
+  const counter = useRef(1);
+  const blankId = useRef(0);
+  while (ids.current.length < rows.length) {
+    ids.current.push(blankId.current);
+    blankId.current = counter.current++;
+  }
+  ids.current.length = rows.length;
 
   return (
     <div data-part="api-kv" className="flex min-w-0 flex-col gap-sm">
@@ -76,7 +86,7 @@ export function KeyValueTable({ rows, onChange, noun, keyLabel = "Name" }: KeyVa
               const pending = i === rows.length;
               const set = (next: ApiKvVM) => onChange(pending ? [...rows, next] : setAt(rows, i, next));
               return (
-                <TableRow key={i} data-part="api-kv-row" data-pending={pending ? "true" : undefined}>
+                <TableRow key={pending ? blankId.current : ids.current[i]} data-part="api-kv-row" data-pending={pending ? "true" : undefined}>
                   <TableCell className="pl-0">
                     <Switch
                       size="sm"
@@ -104,7 +114,10 @@ export function KeyValueTable({ rows, onChange, noun, keyLabel = "Name" }: KeyVa
                         variant="ghost"
                         label={`Remove ${noun.toLowerCase()} ${i + 1}`}
                         icon={<Trash2 className={`${ICON} text-icon-muted`} strokeWidth={1.5} aria-hidden />}
-                        onClick={() => onChange(removeAt(rows, i))}
+                        onClick={() => {
+                          ids.current.splice(i, 1);
+                          onChange(removeAt(rows, i));
+                        }}
                       />
                     )}
                   </TableCell>

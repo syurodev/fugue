@@ -1,13 +1,11 @@
 // @vitest-environment happy-dom
 // Fix round 1 of FUG-352: the folders above a request in the approval, a typed row that keeps its input, leaving with a send running,
 // the approval reopened, and the environment a running exchange keeps.
-import { createClient } from "@connectrpc/connect";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiClientService } from "../../../../gen/fugue/apiclient/v1/apiclient_pb";
 import type { ApiFakeSeed } from "../../../preview/apiFakeHost";
 import { buttonNamed, click, inputLabelled, nameOf, pageText } from "../../../testing/apiHarness";
-import { type MountedEditor, mountEditor, waitFor } from "../../../testing/apiRequestHarness";
+import { chooseEnvironment, type MountedEditor, mountEditor, waitFor } from "../../../testing/apiRequestHarness";
 import { PATHS, REQUEST_SEED } from "../../../testing/apiRequestSeed";
 
 let mounted: MountedEditor | undefined;
@@ -114,11 +112,7 @@ describe("the environment a running exchange keeps (M6)", () => {
     mounted = await mountEditor(PATHS.get, REQUEST_SEED, { prepare: (fake) => fake.control.send.holdNextSend() });
     await click(sendButton());
     await waitFor(() => buttonLabels().includes("Cancel"), "Cancel");
-    const client = createClient(ApiClientService, mounted.fake.transport);
-    await act(async () => {
-      await client.setActiveEnvironment({ workspaceId: "ws-fugue", environmentName: "prod" });
-      await mounted?.queryClient.invalidateQueries();
-    });
+    await chooseEnvironment(mounted, "prod");
     await act(async () => {
       await mounted?.fake.control.send.finishHeld();
     });

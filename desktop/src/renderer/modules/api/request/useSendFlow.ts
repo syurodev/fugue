@@ -146,7 +146,7 @@ export function useSendFlow(input: SendFlowInput): SendFlow {
 
   const approve = useCallback(async () => {
     const asked = live.current.approval;
-    if (!asked || !asked.hostsKnown) return;
+    if (!asked?.hostsKnown) return;
     setApproving(true);
     try {
       const { scope } = live.current.input;

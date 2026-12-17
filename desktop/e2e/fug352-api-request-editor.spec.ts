@@ -141,6 +141,8 @@ for (const theme of ["light", "dark"] as const) {
       await openRequest(page, theme, "users", "Create user");
       await control(page, "lockVault");
       await send(page).click();
+      // The host asks for the approval before it opens the vault, so the vault is only reached after Approve.
+      await page.getByRole("dialog", { name: "Approve this secret for this environment?" }).getByRole("button", { name: "Approve" }).click();
       await expect(page.locator('[data-part="api-send-notice"]')).toContainText("api_token");
       await expect(page.locator('[data-part="api-send-notice"]').getByRole("button", { name: "Open the vault to unlock it" })).toBeVisible();
       await shot(page, `api-error-vault-locked-${theme}`);
@@ -185,3 +187,35 @@ test("the editor rows start at the slot header's gutter, also when the body scro
   await settle(page);
   await gutter();
 });
+
+test.describe("default scrollbars", () => {
+  registerReachable("default");
+});
+
+test.describe("overlay scrollbars", () => {
+  registerReachable("overlay");
+});
+
+function registerReachable(scrollbar: string) {
+  test(`the last field of a tab is reachable in a 420 px tall window (${scrollbar} scrollbars)`, async ({ page }) => {
+    await openRequest(page, "light", "users", "Create user");
+    // Overlay scrollbars take no room: a constructed sheet is allowed under the strict CSP, an inline <style> is not.
+    if (scrollbar === "overlay") {
+      await page.evaluate(`(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("*{scrollbar-width:none}");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      })()`);
+    }
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await settle(page);
+    await page.getByRole("tab", { name: /^Settings/ }).click();
+    const last = page.getByRole("switch", { name: "Verify the TLS certificate" });
+    await last.scrollIntoViewIfNeeded();
+    const box = await last.boundingBox();
+    const area = await slot(page).boundingBox();
+    expect(box && area).toBeTruthy();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((area?.y ?? 0) + (area?.height ?? 0) + 1);
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual(area?.y ?? 0);
+  });
+}

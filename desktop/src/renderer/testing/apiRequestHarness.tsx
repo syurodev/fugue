@@ -1,7 +1,9 @@
 // Mounts the request editor on the in-memory API host (FUG-352): the real editor, data layer and Connect client, with the slot's shortcut
 // scope so Ctrl+Enter and Escape reach it the way the frame delivers them. The shared helpers of apiHarness.tsx do the rest.
 
+import { createClient } from "@connectrpc/connect";
 import { act } from "react";
+import { ApiClientService } from "../../gen/fugue/apiclient/v1/apiclient_pb";
 import { RequestEditor } from "../modules/api/request/RequestEditor";
 import type { ApiScope } from "../modules/api/useApiScope";
 import type { ApiFakeSeed } from "../preview/apiFakeHost";
@@ -64,4 +66,13 @@ export async function mountEditor(
       return handled;
     },
   };
+}
+
+/** Chooses another environment on the host while the editor is open, the way the environment picker does, and lets the queries read it. */
+export async function chooseEnvironment(mounted: MountedApi, name: string): Promise<void> {
+  const client = createClient(ApiClientService, mounted.fake.transport);
+  await act(async () => {
+    await client.setActiveEnvironment({ workspaceId: SCOPE.workspaceId, environmentName: name });
+    await mounted.queryClient.invalidateQueries();
+  });
 }
