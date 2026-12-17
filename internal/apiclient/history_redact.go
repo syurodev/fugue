@@ -1,9 +1,45 @@
 package apiclient
 
 import (
+	"encoding/base64"
 	"strings"
 	"unicode/utf8"
 )
+
+func trimIncompleteTrailingUTF8(b []byte) []byte {
+	for trim := 1; trim <= 3 && trim <= len(b); trim++ {
+		if utf8.Valid(b[:len(b)-trim]) {
+			return b[:len(b)-trim]
+		}
+	}
+	return b
+}
+
+func (c *historyCollector) redactResponseBody() (redactedText, redactedB64 string) {
+	if len(c.respBody) == 0 {
+		return "", ""
+	}
+	bodyBytes := c.respBody
+	if c.bodyTruncated && !utf8.Valid(bodyBytes) {
+		bodyBytes = trimIncompleteTrailingUTF8(bodyBytes)
+	}
+	if utf8.Valid(bodyBytes) {
+		redactedText = c.redactor.Redact(string(bodyBytes))
+		if len(redactedText) > MaxHistoryBodyBytes {
+			redactedText = trimUTF8(redactedText, MaxHistoryBodyBytes)
+			c.bodyTruncated = true
+		}
+		return redactedText, ""
+	}
+	// Non-UTF-8 binary responses are stored losslessly as base64 after
+	// redaction so invalid UTF-8 bytes are preserved without corruption.
+	raw := []byte(c.redactor.Redact(string(bodyBytes)))
+	if len(raw) > MaxHistoryBodyBytes {
+		raw = raw[:MaxHistoryBodyBytes]
+		c.bodyTruncated = true
+	}
+	return "", base64.StdEncoding.EncodeToString(raw)
+}
 
 // trimUTF8 cuts s to at most maxBytes without splitting a trailing multi-byte
 // UTF-8 rune, avoiding replacing valid interior bytes.

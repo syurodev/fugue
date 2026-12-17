@@ -18,6 +18,7 @@ type curlSecretExtractor struct {
 	pending   []PendingSecret
 	rawVals   []redact.Secret
 	draftVals []redact.Secret
+	urlVals   []redact.Secret
 	used      map[string]int
 }
 
@@ -36,8 +37,9 @@ func finalizeCurlSecrets(req *Request, dropped, warnings, extraSecrets []string)
 		ext.extractBody(ht)
 	}
 	draftRed := NewRedactor(ext.draftVals)
+	urlRed := NewRedactor(ext.urlVals)
 	metaRed := NewRedactor(ext.rawVals)
-	redactedReq := redactDraftRequest(draftRed, req)
+	redactedReq := redactDraftRequest(draftRed, urlRed, req)
 	return ParseCurlResult{
 		Request:        redactedReq,
 		PendingSecrets: ext.pending,
@@ -58,6 +60,9 @@ func (e *curlSecretExtractor) allocVar(base, rawVal, source string) string {
 		e.rawVals = append(e.rawVals, sec)
 		if len(rawVal) >= 4 {
 			e.draftVals = append(e.draftVals, sec)
+			if source == "url" {
+				e.urlVals = append(e.urlVals, sec)
+			}
 		}
 	}
 	e.pending = append(e.pending, PendingSecret{VariableName: name, Source: source})
@@ -351,15 +356,15 @@ func redactOutsideTemplates(r *Redactor, s string) string {
 	return b.String()
 }
 
-func redactDraftRequest(r *Redactor, req *Request) Request {
+func redactDraftRequest(r, urlRed *Redactor, req *Request) Request {
 	out := *req
-	out.Name = redactOutsideTemplates(r, out.Name)
+	out.Name = redactOutsideTemplates(urlRed, out.Name)
 	out.Description = redactOutsideTemplates(r, out.Description)
 	out.Auth = redactAuthOutsideTemplates(r, out.Auth)
 	out.Variables = redactVariables(r, out.Variables)
 	if ht, ok := out.Target.(*HTTPTarget); ok && ht != nil {
 		cp := *ht
-		cp.URL = redactOutsideTemplates(r, cp.URL)
+		cp.URL = redactOutsideTemplates(urlRed, cp.URL)
 		cp.Query = redactKVsOutsideTemplates(r, cp.Query)
 		cp.Headers = redactKVsOutsideTemplates(r, cp.Headers)
 		if cp.Body != nil {
@@ -379,7 +384,6 @@ func redactAuthOutsideTemplates(r *Redactor, a *Auth) *Auth {
 		return nil
 	}
 	cp := *a
-	cp.Username = redactOutsideTemplates(r, cp.Username)
 	cp.Password = redactOutsideTemplates(r, cp.Password)
 	cp.Token = redactOutsideTemplates(r, cp.Token)
 	cp.APIKeyName = redactOutsideTemplates(r, cp.APIKeyName)

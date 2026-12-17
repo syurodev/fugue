@@ -12,6 +12,8 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
 
+const bareSlashSlashAt = "//@"
+
 func curlTestSecret(tag string) string {
 	return "val-" + tag + "-" + strings.Repeat("x", 12)
 }
@@ -27,6 +29,7 @@ func TestAPIE14ParseCurlTableAndSecurity(t *testing.T) {
 		{"flags_quoting_userinfo_warnings_and_determinism", testParseCurlFlagsQuotingAndWarnings},
 		{"round2_userinfo_flags_urlencode_and_sanitization", testParseCurlRound2Cases},
 		{"round3_scheme_short_secrets_flags_and_urlencode", testParseCurlRound3Cases},
+		{"round4_root_cause_authority_and_nf", testParseCurlRound4Cases},
 		{"size_limit_and_invalid_inputs", testParseCurlLimitsAndInvalid},
 	} {
 		t.Run(sub.name, func(t *testing.T) {
@@ -328,8 +331,16 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		`curl -H "X-Cmd: $(id)" 'https://example.com/a'`,
 		`curl ` + fuzzUserURL,
 		`curl //@`,
-		`//@`,
+		bareSlashSlashAt,
 		`0.@/@`,
+		`{{proto}}://u:p@h`,
+		`{{x}}{{y}}://u:p@h`,
+		`{{base}}//u:p@h`,
+		`u:p@h/x`,
+		`u:p@localhost:8080/x`,
+		`//u:p@h`,
+		`https:/u:p@h`,
+		`a:b@c`,
 		`curl -s=secretval -=foo https://example.com`,
 		`curl 'unterminated`,
 		"",
@@ -348,11 +359,11 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		if diff := cmp.Diff(res1, res2); diff != "" {
 			t.Fatalf("non-deterministic ParseCurl output (-1 +2):\n%s", diff)
 		}
-		assertFuzzCurlInvariants(t, &res1)
+		assertFuzzCurlInvariants(t, raw, &res1)
 	})
 }
 
-func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
+func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResult) {
 	t.Helper()
 	for _, df := range res.DroppedFlags {
 		assertFuzzDroppedFlag(t, df)
@@ -364,8 +375,17 @@ func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
 	if _, _, _, hasUser := extractURLUserinfo(ht.URL); hasUser {
 		t.Fatalf("URL userinfo leaked into draft URL: %q", ht.URL)
 	}
-	if u, uerr := url.Parse(ht.URL); uerr == nil && u.User != nil {
-		t.Fatalf("URL userinfo leaked into draft URL: %q", ht.URL)
+	normURL, _ := neutralizeTemplates(strings.TrimSpace(ht.URL))
+	if u, uerr := url.Parse(normURL); uerr == nil && u.User != nil {
+		t.Fatalf("URL userinfo leaked into draft URL (url.Parse): %q", ht.URL)
+	}
+	if res.Request.Auth != nil {
+		if err := validateAuthUsername(res.Request.Auth.Username); err != nil {
+			t.Fatalf("invalid Auth.Username %q: %v", res.Request.Auth.Username, err)
+		}
+	}
+	if ValidateRequest(&res.Request) == nil {
+		assertFuzzDraftNoUserinfoPass(t, rawInput, &res.Request)
 	}
 	if strings.ContainsAny(ht.URL, "\r\n\x00") {
 		t.Fatalf("URL contains CR/LF/NUL")
@@ -375,6 +395,74 @@ func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
 			t.Fatalf("header %q contains CR/LF/NUL", h.Key)
 		}
 	}
+}
+
+func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) {
+	t.Helper()
+	tokens, err := tokenizeCurl(rawInput)
+	if err != nil {
+		return
+	}
+	trimmed, err := consumeCurlPrefix(tokens)
+	if err != nil {
+		return
+	}
+	st, err := parseCurlTokens(trimmed)
+	if err != nil {
+		return
+	}
+	ht, _ := httpTargetOf(req)
+	fields := collectDraftNonTemplateValues(req, &ht)
+	for _, urlTok := range []string{pickCurlURL(st), st.url} {
+		assertNoPassLeakForURL(t, urlTok, req, &ht, fields)
+	}
+}
+
+func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string) {
+	t.Helper()
+	if urlTok == "" {
+		return
+	}
+	_, user, pass, hasUser := extractURLUserinfo(urlTok)
+	if !hasUser || len(pass) < 4 || varRefExact.MatchString(pass) {
+		return
+	}
+	if req.Auth != nil && !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
+		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
+	}
+	if !strings.Contains(ht.URL, pass) && strings.Contains(req.Name, pass) {
+		t.Fatalf("userinfo password %q leaked into Name %q", pass, req.Name)
+	}
+	for _, val := range fields {
+		if strings.Contains(val, pass) {
+			t.Fatalf("userinfo password %q leaked into draft field %q", pass, val)
+		}
+	}
+}
+
+func collectDraftNonTemplateValues(req *Request, ht *HTTPTarget) []string {
+	var out []string
+	stripTmpl := func(s string) string { return varRefSpanRe.ReplaceAllString(s, "") }
+	out = append(out, stripTmpl(req.Description))
+	if req.Auth != nil {
+		out = append(out, stripTmpl(req.Auth.Password), stripTmpl(req.Auth.Token), stripTmpl(req.Auth.APIKeyName), stripTmpl(req.Auth.APIKeyValue))
+	}
+	for _, q := range ht.Query {
+		out = append(out, stripTmpl(q.Key), stripTmpl(q.Value))
+	}
+	for _, h := range ht.Headers {
+		out = append(out, stripTmpl(h.Key), stripTmpl(h.Value))
+	}
+	if ht.Body != nil {
+		out = append(out, stripTmpl(ht.Body.Text), stripTmpl(ht.Body.FilePath))
+		for _, kv := range ht.Body.Form {
+			out = append(out, stripTmpl(kv.Key), stripTmpl(kv.Value))
+		}
+		for _, mp := range ht.Body.Multipart {
+			out = append(out, stripTmpl(mp.Name), stripTmpl(mp.Value), stripTmpl(mp.FilePath))
+		}
+	}
+	return out
 }
 
 func assertFuzzDroppedFlag(t *testing.T, df string) {

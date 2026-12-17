@@ -33,7 +33,7 @@ func testRound3UserinfoVariants(t *testing.T) {
 		wantURL  string
 		wantUser string
 	}{
-		{"//@", "//", ""},
+		{bareSlashSlashAt, "//", ""},
 		{"//u:" + pw + "@h", "//h", "u"},
 		{"https:/u:" + pw + "@h", "https:/h", "u"},
 		{`https:\\u:` + pw + `@h`, `https:\\h`, "u"},

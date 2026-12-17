@@ -35,7 +35,8 @@ func isSecretSkippedFlag(flag string) bool {
 	switch flag {
 	case "-U", "--proxy-user", "--pass", "--proxy-pass", "--tlspassword",
 		"--proxy-oauth2-bearer", "--proxy-tlspassword", "--mail-auth", "--login-options",
-		"--preproxy", "--doh-url", "--proxy", "--socks4", "--socks4a", "--socks5", "--socks5-hostname":
+		"--preproxy", "--doh-url", "--proxy", "-x", "--socks4", "--socks4a", "--socks5", "--socks5-hostname",
+		"--request-target", "--ftp-account":
 		return true
 	default:
 		return false
@@ -53,7 +54,8 @@ func isOutputUploadFlag(flag string) bool {
 
 func isSkippedValueShortFlag(flag string) bool {
 	switch flag {
-	case "-o", "-T", "-E", "-w", "-x", "-U", "-K", "-c", "-D", "-r", "-z":
+	case "-o", "-T", "-E", "-w", "-x", "-U", "-K", "-c", "-D", "-r", "-z",
+		"-P", "-Q", "-t", "-C", "-Y", "-y":
 		return true
 	default:
 		return false
@@ -82,7 +84,10 @@ func isSkippedValueLongFlag(flag string) bool {
 		"--proto-redir", "--proto-default", "--pubkey", "--sasl-authzid",
 		"--service-name", "--proxy-service-name", "--stderr", "--output-dir",
 		"--dns-servers", "--dns-interface", "--dns-ipv4-addr", "--dns-ipv6-addr",
-		"--haproxy-clientip", "--ipfs-gateway":
+		"--haproxy-clientip", "--ipfs-gateway", "--request-target", "--ftp-account",
+		"--knownhosts", "--crlfile", "--proxy-crlfile", "--libcurl", "--ssl-sessions",
+		"--abstract-unix-socket", "--speed-limit", "--speed-time", "--ftp-port",
+		"--quote", "--telnet-option", "--continue-at":
 		return true
 	default:
 		return false

@@ -420,7 +420,7 @@ func testHistoryEuroUTF8AndPreExchange(t *testing.T, f *historyFixture, wsID str
 		t.Fatalf("expected valid UTF-8 text (no b64) for mid-rune € cut: b64=%d valid=%v trunc=%v", len(euroBody.ResponseBodyBase64), utf8.ValidString(euroBody.ResponseBody), euroBody.ResponseBodyTruncated)
 	}
 
-	// H-1: recordPreExchangeError with //user:pass@host never stores pass in sealed summary or body.
+	// H-1: recordPreExchangeError with //user:pass@host never stores pass in sealed summary, body, or error message.
 	f.clk.Advance(time.Millisecond)
 	preSecret := curlTestSecret("preex")
 	preURL := "//alice:" + preSecret + "@x.example/x"
@@ -429,7 +429,7 @@ func testHistoryEuroUTF8AndPreExchange(t *testing.T, f *historyFixture, wsID str
 		ht:      HTTPTarget{Method: http.MethodGet, URL: preURL},
 		display: DisplayView{Method: http.MethodGet, URL: preURL},
 	}
-	f.svc.recordPreExchangeError(t.Context(), &SendInput{WorkspaceID: wsID}, prePlan, errcode.New(errcode.APIClientInvalid, "bad"))
+	f.svc.recordPreExchangeError(t.Context(), &SendInput{WorkspaceID: wsID}, prePlan, errcode.New(errcode.APIClientInvalid, "bad "+preSecret))
 	preSum, okPre := findHistorySummaryByName(t, f, wsID, "PreUInfo")
 	if !okPre || strings.Contains(preSum.DisplayURL, preSecret) {
 		t.Fatalf("pre-exchange summary leaked userinfo secret: ok=%v url=%q", okPre, preSum.DisplayURL)
@@ -441,24 +441,51 @@ func testHistoryEuroUTF8AndPreExchange(t *testing.T, f *historyFixture, wsID str
 	if ht, _ := httpTargetOf(&preEntry.Request); strings.Contains(ht.URL, preSecret) {
 		t.Fatalf("pre-exchange body leaked userinfo secret: %q", ht.URL)
 	}
+	if strings.Contains(preEntry.ErrorMessage, preSecret) {
+		t.Fatalf("pre-exchange error message leaked userinfo secret: %q", preEntry.ErrorMessage)
+	}
+}
+
+func binarySearchIncompressibleLimit(t *testing.T) int {
+	t.Helper()
+	lo, hi := 500_000, MaxHistoryBodyBytes
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		b := historyBody{ResponseBody: makeIncompressibleASCII(mid)}
+		raw, err := marshalNoEscapeHTML(&b)
+		if err != nil {
+			t.Fatalf("marshalNoEscapeHTML(%d): %v", mid, err)
+		}
+		gz, err := gzipBytes(raw)
+		if err != nil {
+			t.Fatalf("gzipBytes(%d): %v", mid, err)
+		}
+		if len(gz) <= maxSealedHistoryPlaintext {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
 }
 
 func testHistoryExactSizeBoundaries(t *testing.T) {
 	t.Helper()
-	// L-h + S-3: deterministic incompressible SHA-256 fixture hitting maxSealedHistoryPlaintext (990,000 B)
-	// and MaxHistoryUncompressedBytes (2 MiB).
-	incomp := makeIncompressibleASCII(MaxHistoryBodyBytes)
-	body := historyBody{ResponseBody: incomp}
-	gz, err := encodeHistoryBody(&body)
-	if err != nil {
-		t.Fatalf("encodeHistoryBody incompressible: %v", err)
+	// L-h + S-3: deterministic binary search on incompressible SHA-256 fixture so
+	// encoded gzip sits right at maxSealedHistoryPlaintext (990,000 B) without
+	// truncation, and +200 bytes triggers shrinkage.
+	lo := binarySearchIncompressibleLimit(t)
+	fitBody := historyBody{ResponseBody: makeIncompressibleASCII(lo)}
+	fitGZ, err := encodeHistoryBody(&fitBody)
+	if err != nil || len(fitGZ) > maxSealedHistoryPlaintext || fitBody.ResponseBodyTruncated {
+		t.Fatalf("exact fit len=%d gz=%d trunc=%v err=%v", lo, len(fitGZ), fitBody.ResponseBodyTruncated, err)
 	}
-	if len(gz) > maxSealedHistoryPlaintext {
-		t.Fatalf("encoded len %d > %d", len(gz), maxSealedHistoryPlaintext)
+	overBody := historyBody{ResponseBody: makeIncompressibleASCII(lo + 200)}
+	overGZ, err := encodeHistoryBody(&overBody)
+	if err != nil || len(overGZ) > maxSealedHistoryPlaintext || !overBody.ResponseBodyTruncated {
+		t.Fatalf("over fit+200 gz=%d trunc=%v err=%v", len(overGZ), overBody.ResponseBodyTruncated, err)
 	}
-	if !body.ResponseBodyTruncated {
-		t.Fatal("expected incompressible 1 MiB body to shrink under 990,000 B gzip cap")
-	}
+
 	exactBuf := []byte(makeIncompressibleASCII(MaxHistoryUncompressedBytes))
 	exactGZ, err := gzipBytes(exactBuf)
 	if err != nil {
@@ -467,6 +494,13 @@ func testHistoryExactSizeBoundaries(t *testing.T) {
 	got, err := gunzipIfCompressed(exactGZ)
 	if err != nil || len(got) != MaxHistoryUncompressedBytes {
 		t.Fatalf("gunzipIfCompressed exact = (len=%d, err=%v)", len(got), err)
+	}
+	overUncompGZ, err := gzipBytes(append(exactBuf, 'x'))
+	if err != nil {
+		t.Fatalf("gzipBytes over: %v", err)
+	}
+	if _, uerr := gunzipIfCompressed(overUncompGZ); errcode.CodeOf(uerr) != errcode.APIClientLimitExceeded {
+		t.Fatalf("gunzipIfCompressed +1 code = %v, want limit_exceeded", errcode.CodeOf(uerr))
 	}
 }
 

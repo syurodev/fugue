@@ -1,0 +1,201 @@
+package apiclient
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+)
+
+func testParseCurlRound4Cases(t *testing.T) {
+	t.Helper()
+	testRound4TemplatedAndSchemelessUserinfo(t)
+	testRound4NonUserinfoControls(t)
+	testRound4SendHistoryAndSavedLoad(t)
+	testRound4UsernamePerfFlagsAndURLRedaction(t)
+}
+
+func testRound4TemplatedAndSchemelessUserinfo(t *testing.T) {
+	t.Helper()
+	const r4User = "usr"
+	pw := curlTestSecret("r4u")
+	for _, tc := range []struct {
+		raw      string
+		wantURL  string
+		wantUser string
+	}{
+		{"{{proto}}://" + r4User + ":" + pw + "@h/x", "{{proto}}://h/x", r4User},
+		{"{{empty}}http://" + r4User + ":" + pw + "@h/x", "{{empty}}http://h/x", r4User},
+		{"{{x}}{{y}}://" + r4User + ":" + pw + "@h/x", "{{x}}{{y}}://h/x", r4User},
+		{"{{base}}//" + r4User + ":" + pw + "@h/x", "{{base}}//h/x", r4User},
+		{r4User + ":" + pw + "@h/x", "https://h/x", r4User},
+		{r4User + ":" + pw + "@localhost:8080/x", "https://localhost:8080/x", r4User},
+		{"//" + r4User + ":" + pw + "@h", "//h", r4User},
+		{"https:/" + r4User + ":" + pw + "@h", "https:/h", r4User},
+		{r4User + ":" + pw + "@c", "https://c", r4User},
+		{bareSlashSlashAt, "//", ""},
+	} {
+		assertUserinfoRejectedAndExtracted(t, tc.raw, tc.wantURL, tc.wantUser, pw)
+	}
+	if _, err := ParseCurl("curl '0.@/@'"); errcode.CodeOf(err) != errcode.APIClientInvalid {
+		t.Fatalf("expected invalid error for 0.@/@, got %v", err)
+	}
+}
+
+func testRound4NonUserinfoControls(t *testing.T) {
+	t.Helper()
+	for _, raw := range []string{
+		"{{base}}/users/{{id}}",
+		"/v1/x",
+		"localhost:8080/x",
+		"host:80/a@b",
+		"https://h/p@x",
+		"https://h?e=a@b",
+		"https://h#a@b",
+		"{{base}}/a?cb=https://x.example&email=foo@bar.com",
+		"https://[::1]:80/@x",
+	} {
+		if verr := ValidateRequest(&Request{
+			Schema: 1, Name: "r4-ctrl", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: raw},
+		}); verr != nil {
+			t.Fatalf("ValidateRequest(%q) rejected control URL: %v", raw, verr)
+		}
+		res, err := ParseCurl("curl '" + raw + "'")
+		if err != nil {
+			t.Fatalf("ParseCurl(%q): %v", raw, err)
+		}
+		if res.Request.Auth != nil {
+			t.Fatalf("ParseCurl(%q) unexpectedly set Auth=%+v", raw, res.Request.Auth)
+		}
+	}
+}
+
+func testRound4SendHistoryAndSavedLoad(t *testing.T) {
+	t.Helper()
+	f := newHistoryFixture(t)
+	pw := curlTestSecret("r4hist")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// Saved-file load rejects templated-scheme userinfo as BrokenFiles.
+	files := newMemFiles()
+	files.data[".fugue/api/environments/dev.yaml"] = "schema: 1\nname: dev\nenv_label: dev\nvariables:\n  - name: proto\n    value: http\n"
+	files.data[".fugue/api/bad.request.yaml"] = "schema: 1\nid: 01950000-0000-7000-8000-000000000099\nname: Bad\nprotocol: http\ntarget:\n  method: GET\n  url: \"{{proto}}://alice:" + pw + "@" + strings.TrimPrefix(srv.URL, "http://") + "/x\"\n"
+	svc, err := New(&Options{Files: files})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	tree, err := svc.ListCollections(t.Context(), "ws-r4", "")
+	if err != nil || len(tree.BrokenFiles) != 1 {
+		t.Fatalf("expected 1 broken file for templated userinfo, got tree=%+v err=%v", tree, err)
+	}
+
+	// Inline Send with {{proto}}://alice:<pw>@host/x must be rejected (and if pre-exchange fails, history must not leak pw).
+	err = f.svc.Send(t.Context(), &SendInput{
+		WorkspaceID: "ws-r4",
+		InlineRequest: &Request{
+			Schema: 1, Name: "TemplatedUInfo", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: "{{proto}}://alice:" + pw + "@" + strings.TrimPrefix(srv.URL, "http://") + "/x"},
+		},
+	}, func(ExchangeEvent) error { return nil })
+	if errcode.CodeOf(err) != errcode.APIClientContainsSecret {
+		t.Fatalf("inline Send code = %v, want contains_secret", errcode.CodeOf(err))
+	}
+	listing, lerr := f.svc.ListHistory(t.Context(), "ws-r4", 10, 0)
+	if lerr != nil {
+		t.Fatalf("ListHistory: %v", lerr)
+	}
+	for i := range listing.Entries {
+		s := &listing.Entries[i]
+		if strings.Contains(s.DisplayURL, pw) {
+			t.Fatalf("history summary leaked pw: %q", s.DisplayURL)
+		}
+		if entry, gerr := f.svc.GetHistoryEntry(t.Context(), "ws-r4", s.HistoryID); gerr == nil {
+			if ht, _ := httpTargetOf(&entry.Request); strings.Contains(ht.URL, pw) {
+				t.Fatalf("history body leaked pw: %q", ht.URL)
+			}
+		}
+	}
+}
+
+func testRound4UsernamePerfFlagsAndURLRedaction(t *testing.T) {
+	t.Helper()
+	testRound4UsernameAndPerf(t)
+	testRound4FlagsAndURLRedaction(t)
+}
+
+func testRound4UsernameAndPerf(t *testing.T) {
+	t.Helper()
+	// NF-8: reject ':' and control chars in Auth.Username; ParseCurl keeps raw %3A / %0A.
+	for _, badUser := range []string{"a:b", "a\nb", "a\x00b"} {
+		if verr := ValidateRequest(&Request{
+			Schema: 1, Name: "u", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: r3BaseURL},
+			Auth:   &Auth{Type: AuthBasic, Username: badUser},
+		}); errcode.CodeOf(verr) != errcode.APIClientInvalid {
+			t.Fatalf("ValidateRequest(username=%q) code = %v, want invalid", badUser, errcode.CodeOf(verr))
+		}
+	}
+	if resPct, err := ParseCurl("curl https://alice%3Abob:pw@x.example/"); err != nil || resPct.Request.Auth.Username != "alice%3Abob" {
+		t.Fatalf("expected raw %%3A preserved in username, got (%+v, %v)", resPct.Request.Auth, err)
+	}
+
+	// NF-3: 64 KiB of repeated unknown flags finishes well under 1s.
+	largeCmd := "curl " + strings.Repeat("--zz x ", 8500) + r3BaseURL
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	_ = supervise.Go(ctx, "parse-curl-64k", func(context.Context) error {
+		_, perr := ParseCurl(largeCmd)
+		done <- perr
+		return nil
+	})
+	select {
+	case perr := <-done:
+		if perr != nil {
+			t.Fatalf("ParseCurl 64 KiB unknown flags: %v", perr)
+		}
+	case <-ctx.Done():
+		t.Fatal("ParseCurl 64 KiB unknown flags exceeded 1s budget")
+	}
+}
+
+func testRound4FlagsAndURLRedaction(t *testing.T) {
+	t.Helper()
+	// NF-4: --request-target, -Y, -x skipped cleanly.
+	resFlags, err := ParseCurl("curl --request-target http://evil:pw@x.example/ -Y 100 -x http://pu:pp@proxy:8080 https://good.example/")
+	if err != nil {
+		t.Fatalf("ParseCurl NF-4 flags: %v", err)
+	}
+	if ht, _ := httpTargetOf(&resFlags.Request); ht.URL != "https://good.example/" || resFlags.Request.Auth != nil {
+		t.Fatalf("NF-4 leaked target/proxy URL: url=%q auth=%+v", ht.URL, resFlags.Request.Auth)
+	}
+
+	// NF-9: 4+ byte password matching URL scheme or path does not corrupt URL.
+	for _, tc := range []struct {
+		cmd     string
+		wantURL string
+	}{
+		{"curl -u u:http https://x.example/", "https://x.example/"},
+		{"curl -u u:test https://x.example/test", "https://x.example/test"},
+	} {
+		resNF9, errNF9 := ParseCurl(tc.cmd)
+		if errNF9 != nil {
+			t.Fatalf("ParseCurl(%q): %v", tc.cmd, errNF9)
+		}
+		if verr := ValidateRequest(&resNF9.Request); verr != nil {
+			t.Fatalf("ValidateRequest(%q): %v", tc.cmd, verr)
+		}
+		if ht, _ := httpTargetOf(&resNF9.Request); ht.URL != tc.wantURL {
+			t.Fatalf("ParseCurl(%q) URL = %q, want %q", tc.cmd, ht.URL, tc.wantURL)
+		}
+	}
+}

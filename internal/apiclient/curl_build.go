@@ -36,6 +36,11 @@ func buildDraftRequest(st *curlState) (Request, error) {
 		}
 	}
 	auth := buildCurlAuth(st, userinfoUser, userinfoPass, hasUserinfo)
+	if auth != nil {
+		if err := validateAuthUsername(auth.Username); err != nil {
+			return Request{}, err
+		}
+	}
 	return Request{
 		Schema:   CurrentSchemaVersion,
 		Name:     deriveRequestName(method, cleanURL),
@@ -57,7 +62,7 @@ func resolveAndSplitCurlURL(st *curlState) (cleanURL string, query []KeyValue, u
 	if rawURL == "" {
 		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl command does not include a URL")
 	}
-	if !looksLikeURL(rawURL) && !strings.HasPrefix(rawURL, "//") && !urlSchemePrefixRe.MatchString(rawURL) && looksLikeHostURL(rawURL) {
+	if !looksLikeURL(rawURL) && !strings.HasPrefix(rawURL, "//") && !hasSchemeWithSlash(rawURL) && !hasLeadingTemplateSlashSlash(rawURL) && (looksLikeHostURL(rawURL) || firstSegmentHasAt(rawURL)) {
 		rawURL = "https://" + rawURL
 	}
 	if err := validateNoCRLFNUL("URL", rawURL); err != nil {

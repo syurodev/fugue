@@ -109,11 +109,11 @@ func testRound2NewLongFlags(t *testing.T) {
 
 func testRound2ShortFlagStop(t *testing.T) {
 	t.Helper()
-	resShort, err := ParseCurl(`curl -Ypa55word -Yabc https://x.example/s`)
+	resShort, err := ParseCurl(`curl -Zpa55word -Zabc https://x.example/s`)
 	if err != nil {
 		t.Fatalf("short stop ParseCurl: %v", err)
 	}
-	if diff := cmp.Diff([]string{"-Y", "-Y"}, resShort.DroppedFlags); diff != "" {
+	if diff := cmp.Diff([]string{"-Z", "-Z"}, resShort.DroppedFlags); diff != "" {
 		t.Fatalf("DroppedFlags mismatch (-want +got):\n%s", diff)
 	}
 	htShort, _ := httpTargetOf(&resShort.Request)

@@ -16,11 +16,10 @@ var (
 	// varRefExact matches a string composed of one or more {{name}} references
 	// (with optional whitespace around them), optionally preceded by an HTTP
 	// auth scheme prefix such as "Bearer " or "Basic ".
-	varRefExact       = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$`)
-	varRefAny         = regexp.MustCompile(`\{\{\s*(\$?[A-Za-z_][^}\s]{0,127})\s*\}\}`)
-	varNameRe         = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
-	uuidRe            = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	urlSchemePrefixRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+	varRefExact = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$`)
+	varRefAny   = regexp.MustCompile(`\{\{\s*(\$?[A-Za-z_][^}\s]{0,127})\s*\}\}`)
+	varNameRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+	uuidRe      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 func isSensitiveHeader(name string) bool {
@@ -299,58 +298,6 @@ func isHTTPToken(s string) bool {
 	return s != ""
 }
 
-// extractURLUserinfo inspects the authority text directly (before url.Parse) so
-// templated hosts, invalid percent-escapes, scheme-relative //, malformed
-// slashes, and surrounding spaces cannot hide credentials in URLs.
-func extractURLUserinfo(raw string) (stripped, user, pass string, hasUser bool) {
-	trimmed := strings.TrimSpace(raw)
-	if prefix, rest, ok := splitURLAuthorityStart(trimmed); ok {
-		if stripped, user, pass, hasUser = extractAuthorityUserinfo(prefix, rest); hasUser {
-			return stripped, user, pass, true
-		}
-	}
-	if u, err := url.Parse(trimmed); err == nil && u.User != nil {
-		user = u.User.Username()
-		pass, _ = u.User.Password()
-		u.User = nil
-		return u.String(), user, pass, true
-	}
-	return trimmed, "", "", false
-}
-
-func extractAuthorityUserinfo(prefix, rest string) (stripped, user, pass string, hasUser bool) {
-	authEnd := strings.IndexAny(rest, `/?#\`)
-	authority := rest
-	suffix := ""
-	if authEnd >= 0 {
-		authority = rest[:authEnd]
-		suffix = rest[authEnd:]
-	}
-	at := strings.LastIndexByte(authority, '@')
-	if at < 0 {
-		return "", "", "", false
-	}
-	user, pass, _ = strings.Cut(authority[:at], ":")
-	if dec, err := url.PathUnescape(user); err == nil {
-		user = dec
-	}
-	return prefix + authority[at+1:] + suffix, user, pass, true
-}
-
-func splitURLAuthorityStart(trimmed string) (prefix, rest string, ok bool) {
-	if loc := urlSchemePrefixRe.FindStringIndex(trimmed); loc != nil {
-		i := loc[1]
-		for i < len(trimmed) && (trimmed[i] == '/' || trimmed[i] == '\\') {
-			i++
-		}
-		return trimmed[:i], trimmed[i:], true
-	}
-	if strings.HasPrefix(trimmed, "//") {
-		return "//", trimmed[2:], true
-	}
-	return "", "", false
-}
-
 func validateHeaders(headers []KeyValue) error {
 	for _, h := range headers {
 		if err := validateNoCRLFNUL("header name", h.Key); err != nil {
@@ -381,6 +328,9 @@ func validateAuth(auth *Auth, allowInherit bool) error {
 	}
 	// Validate every credential field regardless of auth.Type because YAML
 	// marshaling persists Password, Token and APIKeyValue even when unused.
+	if err := validateAuthUsername(auth.Username); err != nil {
+		return err
+	}
 	if err := validateAllAuthCredentials(auth); err != nil {
 		return err
 	}
@@ -399,6 +349,19 @@ func validateAuth(auth *Auth, allowInherit bool) error {
 	default:
 		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("unsupported auth type %q", auth.Type))
 	}
+}
+
+func validateAuthUsername(username string) error {
+	if username == "" {
+		return nil
+	}
+	if err := validateNoControl("auth.username", username); err != nil {
+		return err
+	}
+	if strings.ContainsRune(username, ':') {
+		return errcode.New(errcode.APIClientInvalid, "auth.username must not contain ':'")
+	}
+	return nil
 }
 
 func validateAllAuthCredentials(auth *Auth) error {

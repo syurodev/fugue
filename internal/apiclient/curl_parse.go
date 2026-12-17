@@ -71,6 +71,7 @@ type curlState struct {
 	droppedFlags  []string
 	warnings      []string
 	extraSecrets  []string
+	laterURL      []bool
 }
 
 // ParseCurl parses a curl command string as plain data without executing a shell.
@@ -112,7 +113,7 @@ func consumeCurlPrefix(tokens []string) ([]string, error) {
 		}
 		return tokens[1:], nil
 	}
-	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !strings.HasPrefix(first, "//") && !urlSchemePrefixRe.MatchString(first) && !looksLikeHostURL(first) {
+	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !strings.HasPrefix(first, "//") && !hasSchemeWithSlash(first) && !hasLeadingTemplateSlashSlash(first) && !firstSegmentHasAt(first) && !looksLikeHostURL(first) {
 		return nil, errcode.New(errcode.APIClientInvalid, "command must start with curl or a URL/flag")
 	}
 	return tokens, nil
@@ -135,7 +136,16 @@ func looksLikeHostURL(s string) bool {
 }
 
 func parseCurlTokens(tokens []string) (*curlState, error) {
-	st := &curlState{}
+	laterURL := make([]bool, len(tokens))
+	for i := len(tokens) - 1; i >= 0; i-- {
+		hasHere := looksLikeURL(tokens[i]) || looksLikeHostURL(tokens[i])
+		if i+1 < len(tokens) {
+			laterURL[i] = hasHere || laterURL[i+1]
+		} else {
+			laterURL[i] = hasHere
+		}
+	}
+	st := &curlState{laterURL: laterURL}
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
 		if !strings.HasPrefix(tok, "-") || tok == "-" {
@@ -190,7 +200,7 @@ func (st *curlState) dropUnknownLongFlag(flag, inlineVal string, hasInline bool,
 	// Ambiguous unknown long flag without '=': if the next token does not start
 	// with '-', has no URL scheme, and another URL exists later in the command,
 	// consume and drop it with a warning so it cannot become the draft URL.
-	if !hasInline && idx+1 < len(tokens) && !strings.HasPrefix(tokens[idx+1], "-") && !looksLikeURL(tokens[idx+1]) && hasLaterURL(tokens[idx+2:]) {
+	if !hasInline && idx+1 < len(tokens) && !strings.HasPrefix(tokens[idx+1], "-") && !looksLikeURL(tokens[idx+1]) && idx+2 < len(st.laterURL) && st.laterURL[idx+2] {
 		st.warnings = append(st.warnings, "dropped unknown flag argument after "+flag)
 		return 1
 	}
@@ -211,15 +221,6 @@ func (st *curlState) consumeSkippedLongFlag(flag, inlineVal string, hasInline bo
 		return 1
 	}
 	return 0
-}
-
-func hasLaterURL(rest []string) bool {
-	for _, tok := range rest {
-		if looksLikeURL(tok) || looksLikeHostURL(tok) {
-			return true
-		}
-	}
-	return false
 }
 
 func (st *curlState) applyShortFlags(tokens []string, idx int) (int, error) {

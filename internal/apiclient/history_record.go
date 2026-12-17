@@ -9,7 +9,6 @@ import (
 	"errors"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
@@ -29,6 +28,7 @@ type historyCollector struct {
 	envName     string
 	envLabel    string
 	redactor    *Redactor
+	uinfoRed    *Redactor
 
 	statusCode      int
 	statusText      string
@@ -55,6 +55,20 @@ func newHistoryCollector(startedAt time.Time, workspaceID, requestPath string, p
 	if method == "" {
 		method = plan.ht.Method
 	}
+	var uinfoExtra []redact.Secret
+	for _, rawURL := range []string{plan.ht.URL, plan.display.URL} {
+		if _, _, pass, hasUser := extractURLUserinfo(rawURL); hasUser && pass != "" {
+			uinfoExtra = append(uinfoExtra, redact.NewSecret(pass))
+		}
+	}
+	var uinfoRed *Redactor
+	if len(uinfoExtra) > 0 {
+		uinfoRed = NewRedactor(uinfoExtra)
+	}
+	displayURL := sanitizeHistoryURL(redactor, plan.display.URL)
+	if uinfoRed != nil {
+		displayURL = uinfoRed.Redact(displayURL)
+	}
 	return &historyCollector{
 		startedAt:   startedAt,
 		workspaceID: workspaceID,
@@ -62,10 +76,11 @@ func newHistoryCollector(startedAt time.Time, workspaceID, requestPath string, p
 		req:         plan.req,
 		protocol:    plan.req.Protocol,
 		method:      method,
-		displayURL:  sanitizeHistoryURL(redactor, plan.display.URL),
+		displayURL:  displayURL,
 		envName:     redactor.Redact(plan.envName),
 		envLabel:    redactor.Redact(plan.envLabel),
 		redactor:    redactor,
+		uinfoRed:    uinfoRed,
 	}
 }
 
@@ -99,6 +114,9 @@ func (c *historyCollector) observeStarted(ev *StartedEvent) {
 	}
 	if ev.DisplayURL != "" {
 		c.displayURL = sanitizeHistoryURL(c.redactor, ev.DisplayURL)
+		if c.uinfoRed != nil {
+			c.displayURL = c.uinfoRed.Redact(c.displayURL)
+		}
 	}
 }
 
@@ -224,6 +242,9 @@ func (s *Service) recordExchangeHistory(ctx context.Context, c *historyCollector
 		c.errorCode = string(errcode.CodeOf(runErr))
 		_, msg := errcode.Expose(runErr)
 		c.errorMessage = c.redactor.Redact(msg)
+		if c.uinfoRed != nil {
+			c.errorMessage = c.uinfoRed.Redact(c.errorMessage)
+		}
 	}
 	durMs := c.timings.TotalMs
 	if durMs <= 0 {
@@ -329,6 +350,8 @@ func encodeHistoryBody(body *historyBody) ([]byte, error) {
 }
 
 func shrinkHistoryBody(body *historyBody) bool {
+	// Text request and response bodies shrink in half steps until under the
+	// sealed plaintext cap.
 	if body.Request.HTTP != nil && body.Request.HTTP.Body != nil && len(body.Request.HTTP.Body.Text) > 0 {
 		next := len(body.Request.HTTP.Body.Text) / 2
 		if next < 1024 {
@@ -370,9 +393,8 @@ func shrinkBinaryResponse(body *historyBody) bool {
 		body.ResponseBodyTruncated = true
 		return true
 	}
-	// Shrink by 3/4 per step; incompressible 1 MiB binary payloads expand by
-	// ~4/3 under base64 + gzip framing and may be trimmed slightly below 1 MiB
-	// to fit maxSealedHistoryPlaintext.
+	// Shrink by 3/4 per step; base64 + gzip framing stores ~576 KiB for
+	// incompressible 1 MiB binary payloads under maxSealedHistoryPlaintext.
 	next := (len(raw) * 3) / 4
 	if next < 1024 {
 		body.ResponseBodyBase64 = ""
@@ -421,44 +443,14 @@ func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCo
 	return nil
 }
 
-func trimIncompleteTrailingUTF8(b []byte) []byte {
-	for trim := 1; trim <= 3 && trim <= len(b); trim++ {
-		if utf8.Valid(b[:len(b)-trim]) {
-			return b[:len(b)-trim]
-		}
-	}
-	return b
-}
-
-func (c *historyCollector) redactResponseBody() (redactedText, redactedB64 string) {
-	if len(c.respBody) == 0 {
-		return "", ""
-	}
-	bodyBytes := c.respBody
-	if c.bodyTruncated && !utf8.Valid(bodyBytes) {
-		bodyBytes = trimIncompleteTrailingUTF8(bodyBytes)
-	}
-	if utf8.Valid(bodyBytes) {
-		redactedText = c.redactor.Redact(string(bodyBytes))
-		if len(redactedText) > MaxHistoryBodyBytes {
-			redactedText = trimUTF8(redactedText, MaxHistoryBodyBytes)
-			c.bodyTruncated = true
-		}
-		return redactedText, ""
-	}
-	// Non-UTF-8 binary responses are stored losslessly as base64 after
-	// redaction so invalid UTF-8 bytes are preserved without corruption.
-	raw := []byte(c.redactor.Redact(string(bodyBytes)))
-	if len(raw) > MaxHistoryBodyBytes {
-		raw = raw[:MaxHistoryBodyBytes]
-		c.bodyTruncated = true
-	}
-	return "", base64.StdEncoding.EncodeToString(raw)
-}
-
 func (c *historyCollector) buildHistoryBody() historyBody {
 	redactedText, redactedB64 := c.redactResponseBody()
 	req, reqBodyTruncated := redactHistoryRequest(c.redactor, &c.req)
+	if c.uinfoRed != nil {
+		if req.HTTP != nil {
+			req.HTTP.URL = c.uinfoRed.Redact(req.HTTP.URL)
+		}
+	}
 	return historyBody{
 		RequestPath:           c.redactor.Redact(c.requestPath),
 		Request:               req,
