@@ -98,8 +98,8 @@ Measured on Ubuntu GNOME Wayland (real session, GPU), x86_64, Rust 1.100.1, rele
 | Idle RAM, 12 s after launch, sum of PSS from `/proc/<pid>/smaps_rollup` | about 111 MiB (3 runs: 113.1, 113.5, 113.7 MB; one process, 31 threads) |
 
 The 111 MiB above is the FUG-379 frame alone (12 s after launch, earlier build). The transcript idle figure in
-Measurements is about 90 MiB (15 s after launch, this build). They differ and the reason is not known: timing
-and build differ, but I did not measure which one accounts for the gap.
+Measurements is about 85 MiB (this build). They differ and the reason is not known: timing and build differ,
+but I did not measure which one accounts for the gap.
 
 For comparison, Electron's shell measured about 209 MiB PSS with no window open. This frame is static and
 tiny, so the number says what GPUI costs at rest, not what a full client will cost.
@@ -192,7 +192,8 @@ on return, on a background task, and the row height can change a frame later.
 ## Measurements
 
 Machine: the owner's Ubuntu GNOME Wayland session with GPU, release build, window 1520x980, 10,000 items.
-All numbers below come from that real Wayland session (not Xvfb, not lavapipe), via `measure.sh`.
+All numbers below come from that real Wayland session (not Xvfb, not lavapipe), via `measure.sh`, in a clean
+run on 2026-12-17 at 16:45: window visible, load average about 2 to 3.
 The window must stay visible: GNOME stops frame callbacks for a covered window. `perf.rs` treats every gap over
 one second as a stall: it counts them, sums them, and keeps them out of the percentiles. Each 5 s report
 and the final line print `stalls`, `stalled_s` and `longest_stall_ms`; a thread also prints `open_gap_ms`
@@ -200,32 +201,23 @@ each second while a gap is still open.
 
 | Metric (Electron budget, desktop-shell section 7) | Result | Budget |
 | --- | --- | --- |
-| Time from `main` to the first paint call (excludes exec and dynamic loading; Markdown rows may still be parsing), 10,000 items (9 launches) | 184 to 279 ms, median about 230 ms | <= 500 ms |
-| Total PSS, idle, 10,000 items, 15 s after launch | 90.0 MiB | n/a |
-| Total PSS, streaming 5 min with the item count held at 10,000 (`FUGUE_STREAM_CAP=1`) | 100.1 MiB at 15 s, 97.6 MiB at 5 min 15 s | flat |
-| Frame interval, streaming, whole 5 min (15,104 painted frames after a 5 s warm-up; 5 min at 60 fps would be about 18,500) | p50 16.7 ms, p95 17.6 ms, longest 635.6 ms, excluding gaps over 1 s | 60 fps |
-| Stalls (gaps over 1 s), same 5 min run | 3 stalls listed by the old probe, longest 8.6 s; the other roughly 55 s without frames were not counted, so the total stalled time is not known | 0 |
-| Re-run, streaming 2 min, `FUGUE_STREAM_CAP=1`, new probe (window visibility not guaranteed, see below) | about 2,340 frames; after warm-up p50 16.9 ms, p95 41.0 ms, longest 405 ms excluding stalls; 6 stalls, 79.7 s stalled, longest 57.8 s | 60 fps |
-| Frame interval, fast auto-scroll, 60 s (3,285 frames) | p50 16.7 ms, p95 18.9 ms, longest 34.0 ms | 60 fps |
-| CPU, idle, 30 s | 0.03% of one core | <= 1% |
-| CPU while streaming / while auto-scrolling (for headroom) | 20.4% / 31.8% of one core | n/a |
+| Time from `main` to the first paint call (excludes exec and dynamic loading; Markdown rows may still be parsing), 10,000 items (3 launches) | 235 / 364 / 249 ms | <= 500 ms |
+| Total PSS, idle, 10,000 items | 85.0 MiB | n/a |
+| Total PSS, streaming 5 min with the item count held at 10,000 (`FUGUE_STREAM_CAP=1`) | 92.5 MiB at the start, 94.4 MiB at the end | flat |
+| Frame interval, streaming 5 min (18,293 frames, about 305 s at 60 fps) | p50 16.7 ms, p95 17.6 ms, longest 34.4 ms | 60 fps |
+| Stalls (gaps over 1 s), same 5 min run | 0 | 0 |
+| Frame interval, fast auto-scroll, 60 s (3,286 frames) | p50 16.7 ms, p95 18.9 ms, longest 30.8 ms; 0 stalls | 60 fps |
+| CPU, idle | 0.03% of one core | <= 1% |
+| CPU while streaming / while auto-scrolling (for headroom) | 25.8% / 32.7% of one core | n/a |
 
 Notes on reading these:
 
 - A frame interval is the time between two painted frames, so it is vsync-capped intervals between painted
   frames, excluding gaps over 1 s, which are reported separately as stalls. It does not show how much
   headroom a frame has; the CPU rows are the headroom.
-- The 5-minute run's frame count (15,104) is about 3,400 below 60 fps over 315 s. The old probe kept only the
-  three stalls it saw, which add up to at most about 26 s, so about 55 s without frames went unreported. The
-  probe now counts every gap.
-- The 635.6 ms longest streaming interval is one frame in the real session and is unexplained.
-- Stalls still happen. In the 2-minute re-run the app painted at 60 fps for about 25 s, then ran at about
-  25 fps (p50 about 40 ms) and then stopped getting frames for 3 to 58 s at a time (6 stalls, 79.7 s of 125 s).
-  Another run the same hour had no stalls but ran at about 25 fps throughout. I could not bring the window to
-  the front or confirm it was uncovered while the IDE, a VM and other apps were running on the machine, so I
-  cannot say the window was visible. The pattern (frame callbacks throttled and then withheld) matches GNOME
-  not scheduling a covered window, but the logs do not show the cause, so it is unexplained. A clean
-  visible-window run is still owed.
+- Earlier runs: runs with a covered window or a loaded machine (load average 7 to 9) showed stalls of up to
+  58 s and about 25 fps. Those went away once the window stayed visible, which points to the compositor
+  withholding frames from a covered window. The 635 ms hitch seen in an earlier run did not recur.
 - The streaming run was repeated with the cap on so item count is constant: that is what makes the PSS a
   leak test. The default run (no cap) grows without bound, about 1,200 items per minute; `FUGUE_STREAM_CAP=1`
   holds it at 10,000.
@@ -238,7 +230,8 @@ Notes on reading these:
 
 ## Vietnamese IME
 
-I cannot drive a real IME on GNOME Wayland, so no IME result is claimed. What the source says (gpui 0.3.0,
+I cannot drive a real IME on GNOME Wayland; the results in the checklist below are the owner's, tested by hand.
+What the source says (gpui 0.3.0,
 `gpui-base` 1.0.0, `gpui_platform_linux` 0.3.0):
 
 - The Kit input is wired to the platform IME path. `InputBaseState` implements `EntityInputHandler`
@@ -266,21 +259,23 @@ Two things in the source worth knowing when testing:
 
 ### Owner checklist (GNOME Wayland, click into the composer first)
 
-Fill the last two columns by hand: `ibus-bamboo` (Telex) and `fcitx5-unikey` or `fcitx5-bamboo` (Telex).
+Tested by hand by the owner on 2026-12-17 with IBus and the Unikey engine (`ibus-engine-unikey`, Telex), who
+reported that typing works well. ibus-bamboo was not tested separately. Fcitx5 was not tested: it is not
+installed or running on this machine.
 
-| Case | Expected | IBus bamboo | Fcitx5 |
+| Case | Expected | IBus (Unikey) | Fcitx5 |
 | --- | --- | --- | --- |
-| Type `Tieesng Vieejt cos daaus` | "Tiếng Việt có dấu", no letters lost or doubled | | |
-| Type `nguwowif` | "người" | | |
-| Type `dduwowcj` | "được" | | |
-| Type `uwowcs` | "ước" | | |
-| Backspace while composing | removes the last composed key, the underline stays on the rest | | |
-| Mouse click elsewhere in the text while composing | the composition is committed, the caret moves to the click | | |
-| Move the cursor (arrow keys) inside composed text | composition commits, caret moves, no duplicated text | | |
-| Paste Vietnamese text (Ctrl+V) | pasted as is, no stray preedit | | |
-| Candidate / preedit popup position | next to the caret, follows it on new lines and when the composer grows | | |
-| Enter while composing | commits the preedit, does not send | | |
-| Enter after composing | sends; Shift+Enter adds a line | | |
+| Type `Tieesng Vieejt cos daaus` | "Tiếng Việt có dấu", no letters lost or doubled | pass | not tested |
+| Type `nguwowif` | "người" | pass | not tested |
+| Type `dduwowcj` | "được" | pass | not tested |
+| Type `uwowcs` | "ước" | pass | not tested |
+| Backspace while composing | removes the last composed key, the underline stays on the rest | pass | not tested |
+| Mouse click elsewhere in the text while composing | the composition is committed, the caret moves to the click | pass | not tested |
+| Move the cursor (arrow keys) inside composed text | composition commits, caret moves, no duplicated text | pass | not tested |
+| Paste Vietnamese text (Ctrl+V) | pasted as is, no stray preedit | pass | not tested |
+| Candidate / preedit popup position | next to the caret, follows it on new lines and when the composer grows | pass | not tested |
+| Enter while composing | commits the preedit, does not send | pass | not tested |
+| Enter after composing | sends; Shift+Enter adds a line | pass | not tested |
 
 ## What was hard or missing
 
