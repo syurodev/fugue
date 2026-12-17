@@ -56,7 +56,7 @@ export function WarnDialog({
             <ServerText text={prompt.envName} />
             {prompt.envLabel === "" ? null : (
               <Badge code variant="neutral">
-                {prompt.envLabel}
+                <ServerText text={prompt.envLabel} />
               </Badge>
             )}
           </span>

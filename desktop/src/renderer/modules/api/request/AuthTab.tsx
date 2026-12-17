@@ -49,7 +49,7 @@ function CredentialField({ label, value, onChange, index, checked = true }: Cred
           helper={literal ? undefined : "A variable of the active environment, so the value stays out of the request file."}
         />
       </div>
-      <div className="w-[180px] shrink-0 pt-[calc(var(--control-sm)-var(--space-xs))]">
+      <div className="w-[180px] shrink-0 pt-[calc(var(--control-sm)-var(--space-xs)-2px)]">
         <Select
           aria-label={`Variable for ${label}`}
           alignItemWithTrigger={false}

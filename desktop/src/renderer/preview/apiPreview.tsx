@@ -110,6 +110,17 @@ function seed(scene: ApiScene): ApiFakeSeed {
           { name: "ci_key", value: "", secret: true, secretRef: "fugue-ci-key", secretScope: "workspace" },
         ],
       },
+      {
+        // A label with a right-to-left override and a zero-width space: the warn dialog has to show them as text, not obey them.
+        file: "prod-eu",
+        schema: 1,
+        name: "prod-eu",
+        envLabel: "prod\u202e\u200b",
+        color: envHex("Red"),
+        origins: ["https://api.example.internal"],
+        warnBeforeProdWrites: true,
+        variables: [{ name: "base_url", value: "https://api.example.internal", secret: false, secretRef: "", secretScope: "" }],
+      },
     ],
   };
 }

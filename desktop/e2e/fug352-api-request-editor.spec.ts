@@ -57,7 +57,7 @@ async function openRequest(page: Page, theme: "light" | "dark", folder: string, 
   await expect(sidebar(page)).toBeVisible();
   if (environment) {
     await sidebar(page).getByRole("combobox", { name: "Environment" }).click();
-    await page.getByRole("option", { name: new RegExp(environment) }).click();
+    await page.getByRole("option", { name: new RegExp(`^${environment}(?![-\\w])`) }).click();
   }
   await sidebar(page).getByRole("treeitem", { name: folder, exact: true }).click();
   await row(page, name).click();
@@ -111,6 +111,18 @@ for (const theme of ["light", "dark"] as const) {
       await warn.getByRole("button", { name: "Cancel" }).click();
       await expect(warn).toHaveCount(0);
       await expect(send(page)).toBeFocused();
+
+      // A label with control and bidi characters is shown as text, not obeyed.
+      await openRequest(page, theme, "orders", "Create order", "prod-eu");
+      await send(page).click();
+      const hostile = page.getByRole("dialog", { name: "Send this request?" });
+      await expect(hostile).toBeVisible();
+      await expect(hostile).toContainText("<U+202E>");
+      await shot(page, `api-warn-dialog-hidden-chars-${theme}`);
+      await hostile.getByRole("button", { name: "Cancel" }).click();
+      await openRequest(page, theme, "orders", "Create order", "prod");
+      await send(page).click();
+      await page.getByRole("dialog", { name: "Send this request?" }).getByRole("button", { name: "Cancel" }).click();
 
       // The same send after Confirm goes with the token and the response text lands in the placeholder.
       await send(page).click();
@@ -219,3 +231,17 @@ function registerReachable(scrollbar: string) {
     expect(box?.y ?? 0).toBeGreaterThanOrEqual(area?.y ?? 0);
   });
 }
+
+test("the variable picker sits on the same line as the credential field it fills", async ({ page }) => {
+  await openRequest(page, "light", "users", "Create user");
+  await page.getByRole("tab", { name: /^Auth/ }).click();
+  if ((await page.getByRole("textbox", { name: "Token" }).count()) === 0) {
+    await page.getByRole("combobox", { name: "Type" }).click();
+    await page.getByRole("option", { name: /^Bearer/ }).click();
+  }
+  const field = await page.getByRole("textbox", { name: "Token" }).boundingBox();
+  const picker = await page.getByRole("combobox", { name: "Variable for Token" }).boundingBox();
+  expect(field && picker).toBeTruthy();
+  const centre = (b: { y: number; height: number } | null) => (b?.y ?? 0) + (b?.height ?? 0) / 2;
+  expect(Math.abs(centre(field) - centre(picker))).toBeLessThanOrEqual(1);
+});

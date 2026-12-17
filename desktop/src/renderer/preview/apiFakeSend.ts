@@ -183,7 +183,10 @@ export function createFakeSender(deps: FakeSendDeps) {
     checkVariables(request, env, envName, folders, http?.url ?? "");
     const shown = display(http?.url ?? "", env, request, folders);
     const id = `ex-${++exchanges}`;
-    const prodWrite = env?.envLabel === "prod" && env.warnBeforeProdWrites !== false && ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+    const prodWrite =
+      (env?.envLabel ?? "").replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, "") === "prod" &&
+      env.warnBeforeProdWrites !== false &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     if (prodWrite && msg.warningConfirmationToken !== "fake-confirmation") {
       yield message(id, "warning_required", {
         case: "warningRequired",
