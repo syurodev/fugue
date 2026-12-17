@@ -13,13 +13,15 @@ import (
 // body. A 401 logs a local profile in again once and retries once; an api_token
 // profile goes to auth_required (ARGO-17).
 func (s *Service) Request(ctx context.Context, id, workspaceID string, ep Endpoint) ([]byte, error) {
+	// The generation is read before the profile, so a Save that moves the
+	// endpoint after the load ends this call's session.
+	sess := s.sessionFor(id)
+	gen := s.genOf(sess)
 	p, b, err := s.load(ctx, id, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	sess := s.sessionFor(id)
-	gen := s.genOf(sess)
-	token, ok := s.liveToken(sess)
+	token, ok := s.liveToken(sess, gen)
 	if !ok {
 		if err = s.retryGate(sess); err != nil {
 			return nil, err
@@ -27,7 +29,9 @@ func (s *Service) Request(ctx context.Context, id, workspaceID string, ep Endpoi
 		if err = s.relogin(ctx, &p, &b, sess, gen, redact.Secret{}); err != nil {
 			return nil, err
 		}
-		token, _ = s.liveToken(sess)
+		if token, ok = s.liveToken(sess, gen); !ok {
+			return nil, errSessionEnded()
+		}
 	}
 	status, data, err := s.call(ctx, &p, ep, token)
 	if err != nil {
@@ -50,7 +54,10 @@ func (s *Service) retryAfterRejection(ctx context.Context, p *Profile, b *body, 
 	if err := s.relogin(ctx, p, b, sess, gen, rejected); err != nil {
 		return 0, nil, err
 	}
-	fresh, _ := s.liveToken(sess)
+	fresh, ok := s.liveToken(sess, gen)
+	if !ok {
+		return 0, nil, errSessionEnded()
+	}
 	status, data, err := s.call(ctx, p, ep, fresh)
 	if err != nil {
 		return 0, nil, err
@@ -68,10 +75,12 @@ func (s *Service) call(ctx context.Context, p *Profile, ep Endpoint, token redac
 	return s.client(p).do(ctx, http.MethodGet, ep.path(), nil, token)
 }
 
-func (s *Service) liveToken(sess *session) (redact.Secret, bool) {
+// liveToken returns the token only while the session is still the one of gen: a
+// session ended since belongs to another connection of the profile.
+func (s *Service) liveToken(sess *session, gen uint64) (redact.Secret, bool) {
 	s.memMu.Lock()
 	defer s.memMu.Unlock()
-	return sess.token, sess.state == StateConnected && !sess.token.IsZero() && !sess.stale
+	return sess.token, sess.gen == gen && sess.state == StateConnected && !sess.token.IsZero() && !sess.stale
 }
 
 // retryGate lets a stale session through to a re-login and turns every other
@@ -109,7 +118,7 @@ func (s *Service) rejected(sess *session, gen uint64) {
 func (s *Service) relogin(ctx context.Context, p *Profile, b *body, sess *session, gen uint64, rejected redact.Secret) error {
 	sess.loginMu.Lock()
 	defer sess.loginMu.Unlock()
-	if cur, ok := s.liveToken(sess); ok && cur != rejected {
+	if cur, ok := s.liveToken(sess, gen); ok && cur != rejected {
 		return nil
 	}
 	if p.AuthMode != AuthLocal {

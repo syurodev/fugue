@@ -262,9 +262,14 @@ func authRequired(reason Reason) error {
 
 // beginAttempt starts an explicit login: it refuses one that comes before the
 // delay left by the last failures, and returns the generation to check later.
-func (s *Service) beginAttempt(sess *session) (uint64, error) {
+// gen0 is the generation read before the profile was loaded: if the session was
+// ended since, the profile and secret may belong to another connection.
+func (s *Service) beginAttempt(sess *session, gen0 uint64) (uint64, error) {
 	s.memMu.Lock()
 	defer s.memMu.Unlock()
+	if sess.gen != gen0 {
+		return 0, errSessionEnded()
+	}
 	if s.clk.Now().Before(sess.notBefore) {
 		return 0, errcode.New(errcode.ArgoCDAuthFailed, "the last login failed; wait a moment before connecting again")
 	}
@@ -281,16 +286,22 @@ func (s *Service) Connect(ctx context.Context, id, workspaceID string) (AuthStat
 	if err != nil {
 		return AuthStatus{}, err
 	}
+	// The generation is read before the profile, so a Save that moves the
+	// endpoint after the load is seen as a changed generation.
+	sess := s.sessionFor(id)
+	gen0 := s.genOf(sess)
 	p, b, err := s.load(ctx, id, workspaceID)
 	if err != nil {
 		return AuthStatus{}, err
 	}
-	sess := s.sessionFor(id)
+	if s.afterLoad != nil {
+		s.afterLoad()
+	}
 	sess.loginMu.Lock()
 	defer sess.loginMu.Unlock()
 	ctx, done := s.track(ctx, id)
 	defer done()
-	gen, err := s.beginAttempt(sess)
+	gen, err := s.beginAttempt(sess, gen0)
 	if err != nil {
 		return s.status(sess), err
 	}

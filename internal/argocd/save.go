@@ -117,6 +117,8 @@ func (s *Service) Save(ctx context.Context, in *SaveInput) (Profile, error) {
 	secretChanged := len(secret) > 0 || in.ClearSecret
 	if !isNew && (connectionChanged(&prev, &b) || secretChanged) {
 		s.dropSession(p.ID)
+		// A provided secret was meant for the old connection and never follows it.
+		s.dropProvided(p.ID)
 	}
 	p.HasSecret = s.hasSecret(&p, &b)
 	return p, nil

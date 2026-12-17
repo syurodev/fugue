@@ -371,7 +371,7 @@ func TestArgoRedactorKeepsThePasswordAndTheLiveTokenMasked(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	p := f.untilRestart("masked")
-	token, _ := f.svc.liveToken(f.svc.sessionFor(p.ID))
+	token, _ := f.svc.liveToken(f.svc.sessionFor(p.ID), f.svc.genOf(f.svc.sessionFor(p.ID)))
 	masked := func() {
 		t.Helper()
 		for _, v := range []string{testPassword, token.Reveal()} {

@@ -129,8 +129,9 @@ func (s *ArgoCDService) ProbeServer(ctx context.Context, principal, baseURL stri
 	return out, argoErr("probe argocd server", err)
 }
 
-// Connect logs a local or api_token profile in. The status is returned with the
-// error too, so a caller can show why the profile needs the user.
+// Connect logs a local or api_token profile in. The Host API sends only the error
+// code of a failed Connect, so a client calls GetAuthStatus to show why the
+// profile needs the user.
 func (s *ArgoCDService) Connect(ctx context.Context, principal, id, workspaceID string) (ArgoAuthStatus, error) {
 	if err := requireArgoAppPrincipal(principal); err != nil {
 		return ArgoAuthStatus{}, err

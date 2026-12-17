@@ -23,7 +23,7 @@ func TestArgoE14NothingSecretInLogsErrorsStateOrStore(t *testing.T) {
 	p := f.local("leak")
 	saved := f.save(&p, testPassword)
 	st := f.connect(saved.ID)
-	token, _ := f.svc.liveToken(f.svc.sessionFor(saved.ID))
+	token, _ := f.svc.liveToken(f.svc.sessionFor(saved.ID), f.svc.genOf(f.svc.sessionFor(saved.ID)))
 	errs := f.failEveryWay(saved.ID)
 	got, err := f.svc.List(t.Context(), "")
 	if err != nil {

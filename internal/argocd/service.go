@@ -69,6 +69,8 @@ type Service struct {
 	seq      uint64
 
 	unregisterGuard func()
+	// afterLoad is a test seam: Connect calls it right after loading the profile.
+	afterLoad func()
 }
 
 // New builds the service and registers the vault lock guard that wipes tokens
