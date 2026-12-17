@@ -14,9 +14,9 @@ ADR 0003 moved the desktop client from Gio to Electron. Two things changed since
   1 GB PSS at full load, and on an 8 GB machine that also runs the vendor CLIs, a browser and an IDE,
   the headroom Chromium takes is the first thing to go.
 - **The research report "Lộ trình phát triển Electron 2026"** compared the options for a client that
-  keeps the Go core and the Host API as they are. Its finding that matters here: a Rust renderer with
-  GPUI and GPUI Kit removes the web runtime and the npm supply chain, and two spikes showed the cost
-  of that move is smaller than expected (see Evidence).
+  keeps the Go core and the Host API as they are. A Rust renderer with GPUI and GPUI Kit removes the
+  web runtime; the dependency supply chain moves from npm to crates.io. Two spikes measured the cost
+  of the move (see Evidence).
 
 The Go core and the Host API (`proto/fugue/*/v1`) do not change. Only the client does.
 
@@ -25,8 +25,7 @@ The Go core and the Host API (`proto/fugue/*/v1`) do not change. Only the client
 1. **`desktop-gpui/` is the target desktop client.** It is Rust: `gpui` 0.3.0 and `gpui-component`
    (GPUI Kit) 1.0.0. It talks to `fugue serve` only through the Host API, as client kind `app`, like
    `desktop/` does. It holds no business logic and opens no database.
-2. **`desktop/` (Electron) stays the release build until cutover.** It keeps receiving fixes that block
-   daily use. No new module is built in Electron after cutover starts.
+2. **`desktop/` (Electron) stays the release build until cutover.**
 3. **The renderer only draws.** TypeScript mappers and rules move into the Go core before a module is
    ported, so the GPUI client never re-implements them.
 4. **The client is a Cargo workspace** with five kinds of crate and a fixed dependency direction:
@@ -74,8 +73,7 @@ from `/proc/<pid>/smaps_rollup`. The full numbers are in `desktop-gpui/README.md
 ## Consequences
 
 - Two clients coexist from now until `desktop/` is removed. Both talk to the same Host API, so a proto
-  change reaches both. Bugs that block daily use are fixed in Electron until cutover; features are
-  built once, in GPUI, from phase 1 on.
+  change reaches both.
 - The Rust toolchain (1.100 or newer) and the Linux dev packages for xkbcommon, wayland, xcb,
   fontconfig and Vulkan are needed on a developer machine. They are not needed in CI: GitHub workflows
   do not build `desktop-gpui/`, and the structure tests that guard it run without a Rust build.
