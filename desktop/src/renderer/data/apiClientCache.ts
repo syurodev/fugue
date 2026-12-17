@@ -28,5 +28,6 @@ export function withApiClientInvalidation(actions: ApiClientActions, queryClient
     saveEnvironment: (...args) => settled(actions.saveEnvironment(...args)),
     deleteEnvironment: (...args) => settled(actions.deleteEnvironment(...args)),
     setActiveEnvironment: (...args) => settled(actions.setActiveEnvironment(...args)),
+    saveRequestDoc: (...args) => settled(actions.saveRequestDoc(...args)),
   };
 }

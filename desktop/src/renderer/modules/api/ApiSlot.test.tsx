@@ -31,11 +31,12 @@ describe("api slot states", () => {
     expect(mounted.fake.record.lists.collections).toBeGreaterThan(1);
   });
 
-  it("shows the workbench of the request the sidebar selected, with nothing that sends", async () => {
+  it("shows the workbench of the request the sidebar selected, as the request editor", async () => {
     mounted = await slot();
     apiViewStore.getState().select({ kind: "request", path: ".fugue/api/users/get-user.request.yaml" });
     await click(document.body);
     expect(document.querySelector('[data-testid="api-workbench"]')).not.toBeNull();
-    expect(pageText()).not.toMatch(/\bSend\b/);
+    expect(document.querySelector('[data-part="api-request"]')).not.toBeNull();
+    expect(buttonNamed("Send")).toBeDefined();
   });
 });

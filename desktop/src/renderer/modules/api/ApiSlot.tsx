@@ -1,4 +1,4 @@
-// The API client slot (FUG-351): the workbench of the request the sidebar selected, the environment editor, or, when there is
+// The API client slot (FUG-351, FUG-352): the request editor of the request the sidebar selected, the environment editor, or, when there is
 // nothing to show, the states of the collection (loading, error with retry, "No requests yet"). The tree and the environment bar are
 // in the sidebar. The editor asks before it leaves changes behind.
 
@@ -10,10 +10,11 @@ import { type SlotProps, useSlotChrome } from "../../slot";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { ImportMenu } from "./ImportMenu";
 import { ROOT_FOLDER } from "./model/tree";
+import { RequestEditor } from "./request/RequestEditor";
 import { useApiScope } from "./useApiScope";
 import { useTreeActions } from "./useTreeActions";
 import { type ApiSelection, apiViewStore, useApiView } from "./viewStore";
-import { ImportPlaceholder, WorkbenchPlaceholder } from "./WorkbenchPlaceholder";
+import { ImportPlaceholder } from "./WorkbenchPlaceholder";
 
 const ICON = "size-[var(--icon-sm)]";
 
@@ -22,10 +23,10 @@ const sameSelection = (a: ApiSelection | null, b: ApiSelection | null): boolean 
 
 /** One screen per workspace: opening another workspace's collection in the same slot starts clean. */
 export function ApiSlot({ pane }: SlotProps) {
-  return <ApiView key={pane.workspaceId ?? ""} workspaceId={pane.workspaceId ?? ""} />;
+  return <ApiView key={pane.workspaceId ?? ""} pane={pane} workspaceId={pane.workspaceId ?? ""} />;
 }
 
-function ApiView({ workspaceId }: { readonly workspaceId: string }) {
+function ApiView({ pane, workspaceId }: { readonly pane: SlotProps["pane"]; readonly workspaceId: string }) {
   const chrome = useSlotChrome();
   const wanted = useApiView((s) => s.selection);
   const scope = useApiScope();
@@ -54,7 +55,8 @@ function ApiView({ workspaceId }: { readonly workspaceId: string }) {
     <>
       <SlotContainer
         chrome={chrome}
-        layout="full"
+        layout={request ? "flush" : "full"}
+        scroll={request ? "virtual" : "auto"}
         loading={!editing && (scope.isLoading || list.isLoading)}
         error={!editing && list.error ? apiFailureText(list.error) : null}
         onRetry={list.refetch}
@@ -100,7 +102,7 @@ function ApiView({ workspaceId }: { readonly workspaceId: string }) {
         ) : shown?.kind === "import" ? (
           <ImportPlaceholder />
         ) : request ? (
-          <WorkbenchPlaceholder request={request} />
+          <RequestEditor key={request.path} scope={scope} path={request.path} paneId={pane.id} onUnsavedChange={setUnsaved} />
         ) : (
           <p className="m-0 flex flex-1 items-center justify-center p-xl text-small text-fg-muted">Select a request, or create one.</p>
         )}
@@ -113,7 +115,7 @@ function ApiView({ workspaceId }: { readonly workspaceId: string }) {
           }}
           variant="confirm"
           title="Discard your changes?"
-          description="This environment has changes that are not saved. Leaving it throws them away."
+          description={`${editing ? "This environment" : "This request"} has changes that are not saved. Leaving it throws them away.`}
           primaryLabel="Discard changes"
           cancelLabel="Keep editing"
           onPrimary={() => {

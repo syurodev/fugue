@@ -1,30 +1,6 @@
-// What the slot shows for a request until the request editor exists (S1e fills it): the request's name, method and file, and nothing
-// that can send. Reads the request from the list the sidebar holds, so it never calls the host on its own.
+// What the slot shows for an import until the importers exist (S1f and S1g).
 
-import { FileText } from "lucide-react";
-import { EmptyState, ServerText } from "../../../kit";
-import type { ApiRequestSummaryVM } from "../../data";
-import { MethodChip } from "./MethodChip";
-
-export function WorkbenchPlaceholder({ request }: { readonly request: ApiRequestSummaryVM }) {
-  return (
-    <div data-part="api-workbench" data-testid="api-workbench" className="flex min-h-0 flex-1 flex-col">
-      <EmptyState
-        icon={<FileText className="size-[var(--icon-md)]" strokeWidth={1.5} aria-hidden />}
-        title="Request workbench"
-        description="The request editor and the response pane arrive in a later step. This request's file is listed in the sidebar."
-        action={
-          <div className="flex min-w-0 items-center gap-sm">
-            <MethodChip method={request.method} />
-            <span className="min-w-0 truncate text-body text-fg">
-              <ServerText text={request.name} />
-            </span>
-          </div>
-        }
-      />
-    </div>
-  );
-}
+import { EmptyState } from "../../../kit";
 
 export function ImportPlaceholder() {
   return (
