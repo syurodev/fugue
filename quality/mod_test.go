@@ -184,7 +184,7 @@ func TestTaskfileRunsEveryGate(t *testing.T) {
 	check, _, _ := strings.Cut(afterCheck, "  fix:")
 	for _, step := range prGateTasks() {
 		switch {
-		case step == "arch":
+		case step == jobArch:
 			// arch runs inside test.
 		case step == "gate-guard", step == "commit-lint":
 			// CI-only jobs.

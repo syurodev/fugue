@@ -22,7 +22,7 @@ func runFuzz(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	patterns := fs.Args()
 	if len(patterns) == 0 {
-		patterns = []string{"./..."}
+		patterns = []string{allPackages}
 	}
 	out, err := capture(ctx, *dir, "go", append([]string{"test", "-run", "^$", "-list", "^Fuzz"}, patterns...)...)
 	if err != nil {
