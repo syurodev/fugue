@@ -250,13 +250,13 @@ tasks:
       - bun run dev
 
   gpui:build:
-    desc: Build the GPUI desktop client (desktop-gpui/) in release mode, at low local priority
+    desc: Build the GPUI desktop client (desktop-gpui/) in release mode
     dir: desktop-gpui
-    # A cargo build is heavy, so it takes HEAVY_WRAP. It is not in quality/'s
-    # heavy list and the quality tests only read single-line commands, so the
-    # wrapper sits inside this script. Linuxbrew's pkg-config cannot see the
-    # system libraries gpui links (xkbcommon, wayland, xcb, fontconfig), so on
-    # Linux the system one is used unless PKG_CONFIG is already set.
+    # A developer runs this by hand, like desktop:dev, so it is a light task
+    # (quality/task_resources_test.go) and carries no HEAVY_WRAP or HEAVY_LOCK.
+    # Linuxbrew's pkg-config cannot see the system libraries gpui links
+    # (xkbcommon, wayland, xcb, fontconfig), so on Linux the system one is used
+    # unless PKG_CONFIG is already set.
     cmds:
       - |
         if ! command -v cargo >/dev/null 2>&1; then
@@ -266,7 +266,7 @@ tasks:
         if [ "$(uname -s)" = "Linux" ] && [ -z "${PKG_CONFIG:-}" ] && [ -x /usr/bin/pkg-config ]; then
           export PKG_CONFIG=/usr/bin/pkg-config
         fi
-        {{.HEAVY_WRAP}} cargo build --release
+        cargo build --release
 
   run:gpui:
     desc: Build the GPUI desktop client with gpui:build and start it (arguments after -- and env vars such as FUGUE_STREAM=0 pass through; once the client talks to the Host API this will also build the host into bin/ first, as run does)
