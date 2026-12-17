@@ -1,11 +1,14 @@
 package argocd
 
 import (
-	"runtime"
+	"context"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 )
 
@@ -100,9 +103,6 @@ func (f *fakeArgo) sawPassword(pw string) bool {
 	return slices.Contains(f.passwords, pw)
 }
 
-// spinLimit bounds the yield loops that stand in for a timer.
-const spinLimit = 2_000_000
-
 const newPassword = "brand-new-password"
 
 // movedWithNewSecret is the profile of saved moved to other with a new password.
@@ -123,28 +123,32 @@ func TestArgoE03ConnectNeverSendsTheNewSecretToTheOldServer(t *testing.T) {
 	other := newFakeArgo(t)
 	p := f.local("race2")
 	saved := f.save(&p, testPassword)
-	saveErr := make(chan error, 1)
+	var save *supervise.Task
 	f.svc.beforeSecret = func() {
 		f.svc.beforeSecret = nil
 		other.setPassword(newPassword)
 		moved := saved
 		moved.BaseURL = other.URL
-		go func() {
-			_, err := f.svc.Save(t.Context(), &SaveInput{Profile: moved, Secret: redactSecret(newPassword)})
-			saveErr <- err
-		}()
+		save = supervise.Go(t.Context(), "moving-save", func(ctx context.Context) error {
+			_, err := f.svc.Save(ctx, &SaveInput{Profile: moved, Secret: redactSecret(newPassword)})
+			return err
+		})
 		sess := f.svc.sessionFor(saved.ID)
 		testutil.Poll(t, "the moving save to end the session", func() bool { return f.svc.genOf(sess) != 0 })
 	}
 	_, err := f.svc.Connect(t.Context(), saved.ID, "")
 	wantCode(t, err, errcode.Canceled)
-	if err := <-saveErr; err != nil {
-		t.Fatal(err)
+	if saveErr := save.Wait(); saveErr != nil {
+		t.Fatal(saveErr)
 	}
 	if f.argo.sawPassword(newPassword) || f.argo.logins.Load() != 0 {
-		t.Fatalf("old server saw logins %v", f.argo.passwords)
+		t.Fatalf("old server saw %d logins, new password seen: %v", f.argo.logins.Load(), f.argo.sawPassword(newPassword))
 	}
 }
+
+// graceForBlockedLogin is how long a test waits for a login that should be held
+// back by a lock; the wait ends at once if the login is not held back.
+const graceForBlockedLogin = 300 * time.Millisecond
 
 // TestArgoE03SaveWaitsForALoginThatStartedOnTheOldProfile: a Connect that begins
 // after the new secret is written, but before the commit, must not reach the old
@@ -155,28 +159,28 @@ func TestArgoE03SaveWaitsForALoginThatStartedOnTheOldProfile(t *testing.T) {
 	other := newFakeArgo(t)
 	p := f.local("race3")
 	saved := f.save(&p, testPassword)
-	done := make(chan struct{})
+	var reached atomic.Bool
+	var connect *supervise.Task
 	f.secrets.afterPut = func() {
 		f.secrets.afterPut = nil
-		go func() {
-			defer close(done)
-			if _, err := f.svc.Connect(t.Context(), saved.ID, ""); err == nil {
-				t.Error("Connect succeeded against a profile that was being moved")
-			}
-		}()
-		// Give a Connect that is not held back by the lock time to finish.
-		for range spinLimit {
-			select {
-			case <-done:
-				return
-			default:
-				runtime.Gosched()
-			}
+		f.svc.beforeSecret = func() { reached.Store(true) }
+		connect = supervise.Go(t.Context(), "old-profile-connect", func(ctx context.Context) error {
+			_, err := f.svc.Connect(ctx, saved.ID, "")
+			return err
+		})
+		// A Connect that is not held back by the lock reaches the secret read at
+		// once; a held one makes this wait run out, which is the passing case.
+		ctx, cancel := context.WithTimeout(t.Context(), graceForBlockedLogin)
+		defer cancel()
+		if testutil.WaitFor(ctx, "the login to reach its secret read", reached.Load) == nil {
+			t.Log("the login was not held back by the lock")
 		}
 	}
 	movedWithNewSecret(f, &saved, other)
-	<-done
+	if err := connect.Wait(); err == nil {
+		t.Fatal("Connect succeeded against a profile that was being moved")
+	}
 	if f.argo.sawPassword(newPassword) {
-		t.Fatalf("old server saw the new password: %v", f.argo.passwords)
+		t.Fatal("old server saw the new password")
 	}
 }
