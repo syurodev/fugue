@@ -20,12 +20,14 @@ const (
 	OwnerSSH Owner = "sshconn"
 	// OwnerDatabase owns the passwords of database connections.
 	OwnerDatabase Owner = "database"
+	// OwnerArgoCD owns the passwords and API tokens of ArgoCD profiles.
+	OwnerArgoCD Owner = "argocd"
 )
 
 // reservedPrefixes are the names each owner may use. The public API refuses
 // them, so a user or agent cannot name a record into an owner's space.
 func reservedPrefixes() map[Owner]string {
-	return map[Owner]string{OwnerSSH: "ssh.", OwnerDatabase: "database."}
+	return map[Owner]string{OwnerSSH: "ssh.", OwnerDatabase: "database.", OwnerArgoCD: "argocd."}
 }
 
 // ValidateOwnedName checks that owner is a known owner and name is a valid name
@@ -52,7 +54,7 @@ func ValidatePublicName(name string) error {
 	}
 	for _, prefix := range reservedPrefixes() {
 		if hasReservedPrefix(name, prefix) {
-			return errcode.New(errcode.SecretsInvalidName, "secret names starting with ssh. or database. are reserved for host services")
+			return errcode.New(errcode.SecretsInvalidName, "secret names starting with ssh., database. or argocd. are reserved for host services")
 		}
 	}
 	return nil
