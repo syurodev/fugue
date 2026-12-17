@@ -78,6 +78,16 @@ function textsAuthType(request: ApiRequest, folders: readonly ApiFolder[]): stri
   return [...folders].reverse().find((f) => f.auth && f.auth.type !== "" && f.auth.type !== "inherit")?.auth?.type ?? "none";
 }
 
+/** The host compares a label as text; the preview drops control and format characters first so a hostile label still reaches the warn dialog. */
+function withoutHiddenCharacters(text: string): string {
+  return [...text]
+    .filter((c) => {
+      const code = c.codePointAt(0) ?? 0;
+      return code > 0x1f && !(code >= 0x200b && code <= 0x200f) && !(code >= 0x202a && code <= 0x202e);
+    })
+    .join("");
+}
+
 function textsOf(request: ApiRequest, folders: readonly ApiFolder[]): string[] {
   const inherited = [...folders].reverse().find((f) => f.auth && f.auth.type !== "" && f.auth.type !== "inherit")?.auth;
   const requestAuth = request.auth && request.auth.type !== "" && request.auth.type !== "inherit" ? request.auth : inherited;
@@ -205,9 +215,7 @@ export function createFakeSender(deps: FakeSendDeps) {
     entry.authType = textsAuthType(request, folders);
     const id = `ex-${++exchanges}`;
     const prodWrite =
-      (env?.envLabel ?? "").replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, "") === "prod" &&
-      env?.warnBeforeProdWrites !== false &&
-      ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+      withoutHiddenCharacters(env?.envLabel ?? "") === "prod" && env?.warnBeforeProdWrites !== false && ["POST", "PUT", "PATCH", "DELETE"].includes(method);
     if (prodWrite && msg.warningConfirmationToken !== "fake-confirmation") {
       yield message(id, "warning_required", {
         case: "warningRequired",

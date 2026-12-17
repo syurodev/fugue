@@ -159,10 +159,7 @@ func inlineSendRequest(in *SendInput) (Request, error) {
 	if req.Protocol == "" {
 		req.Protocol = ProtocolHTTP
 	}
-	if err := ValidateRequest(&req); err != nil {
-		return Request{}, err
-	}
-	return req, nil
+	return req, ValidateRequest(&req)
 }
 
 func (s *Service) loadSendRequest(ctx context.Context, in *SendInput) (Request, []Folder, error) {

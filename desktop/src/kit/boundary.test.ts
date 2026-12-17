@@ -1,8 +1,8 @@
-import { NETWORK_API } from "./networkGuard";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { NETWORK_API } from "./networkGuard";
 
 const KIT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.resolve(KIT_DIR, "..");
