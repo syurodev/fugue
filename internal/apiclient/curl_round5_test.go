@@ -13,6 +13,7 @@ func testParseCurlRound5Cases(t *testing.T) {
 	t.Helper()
 	testRound5N1TemplatesAndSend(t)
 	testRound5N2BackslashAndControlChars(t)
+	testRound5SelfReviewEdgeCases(t)
 }
 
 func testRound5N1TemplatesAndSend(t *testing.T) {
@@ -179,5 +180,18 @@ func assertN2HistoryRedacted(t *testing.T, f *historyFixture, ws, name, rawURL, 
 	}
 	if ht, _ := httpTargetOf(&entry.Request); ht.URL != "[invalid URL]" || strings.Contains(ht.URL, pw) {
 		t.Fatalf("N2 body URL for %q = %q, want [invalid URL]", rawURL, ht.URL)
+	}
+}
+
+func testRound5SelfReviewEdgeCases(t *testing.T) {
+	t.Helper()
+	for _, tmpl := range []string{"{{base}}/v1/users", "{{proto}}://{{host}}/v1"} {
+		if got := sanitizeHistoryURL(NewRedactor(nil), tmpl); got != tmpl {
+			t.Fatalf("sanitizeHistoryURL(%q) = %q, want %q", tmpl, got, tmpl)
+		}
+	}
+	pw := curlTestSecret("zwsp")
+	if _, _, _, hasUser := extractURLUserinfo("\u200b{{p}}:{{q}}//u:" + pw + "@h"); !hasUser {
+		t.Fatal("expected extractURLUserinfo to catch userinfo after leading format char")
 	}
 }

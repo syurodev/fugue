@@ -141,7 +141,11 @@ func isValidHistoryURL(raw string) bool {
 			return false
 		}
 	}
-	norm, _ := neutralizeValidTemplates(strings.TrimSpace(raw), "a")
+	trimmed := strings.TrimSpace(raw)
+	if hasLeadingValidTemplate(trimmed) && !hasMalformedScheme(trimmed) {
+		return true
+	}
+	norm, _ := neutralizeValidTemplates(trimmed, "a")
 	u, err := url.Parse(norm)
 	if err != nil {
 		return false

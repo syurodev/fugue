@@ -65,7 +65,10 @@ func hasSchemeWithSlash(raw string) bool {
 }
 
 func hasLeadingValidTemplate(s string) bool {
-	loc := varRefValidRe.FindStringIndex(s)
+	cleaned := strings.TrimLeftFunc(strings.TrimSpace(s), func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
+	loc := varRefValidRe.FindStringIndex(cleaned)
 	return loc != nil && loc[0] == 0
 }
 
