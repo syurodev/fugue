@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use gpui::{px, rgb, App, Global, Hsla};
 use gpui_component::{Theme, ThemeMode};
 
-/// Hairline and radii from `--radius-*-px` and `--hairline`.
+/// Corner radii from `--radius-*-px`.
 pub const RADIUS_ISLAND: f32 = 16.0;
 pub const RADIUS_MD: f32 = 10.0;
 pub const RADIUS_SM: f32 = 6.0;

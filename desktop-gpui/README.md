@@ -46,6 +46,8 @@ GPUI `Application` (the Kit umbrella crate `gpui-kit` normally hides it). `gpui-
 Lucide icons. The Inter font is read from `desktop/src/kit/fonts/` at compile time (SIL OFL), so the two
 frames cannot drift apart. Everything else in `Cargo.lock` is transitive.
 
+The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-ext`) and no GPL-only packages.
+
 ## Layout of the code
 
 | File | Role |
@@ -107,7 +109,7 @@ What was hard or missing:
 - Overflow clipping is rectangular, so a child with a background touching a rounded island corner must round
   itself. The frame avoids this by keeping backgrounds off the corners.
 - Linux build friction: a shadowing `pkg-config`, a 4 minute debug and 8 minute release first build, a 44 MiB
-  binary, and about 7300 lines of `Cargo.lock`.
+  binary, and about 8,000 lines of `Cargo.lock` (756 packages).
 - Headless capture needs a compositor stand-in, because client-side decorations are off without one.
 - Text on lavapipe (software Vulkan) uses subpixel antialiasing, which is visible if you zoom a capture.
 
@@ -121,5 +123,6 @@ accessibility audit, packaging, CI and tests.
   are plain tooltips here.
 - The slot header lacks the "Link task" button (out of scope).
 - Row heights and pill padding are within a pixel or two of the golden, not pixel-exact.
+- The rail includes the API client (Globe) item, which the Electron goldens predate (FUG-351).
 - On Linux the window includes a 20 px client-side shadow margin, so a 1520x980 window gives a frame of
   about 1436x896 px.

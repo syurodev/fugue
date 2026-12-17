@@ -41,14 +41,14 @@ impl AppFrame {
         Self { filter, selected_session: ACTIVE_SESSION_ID, sidebar_open: true }
     }
 
-    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_open = !self.sidebar_open;
         cx.notify();
     }
 }
 
 /// The shared island surface: `rounded-xl border border-border-subtle bg-canvas-bg`.
-pub fn island(cx: &App) -> Div {
+pub(crate) fn island(cx: &App) -> Div {
     let t = Tokens::of(cx);
     v_flex().h_full().min_h_0().overflow_hidden().rounded(px(RADIUS_ISLAND)).border_1().border_color(t.border_subtle).bg(t.canvas_bg)
 }

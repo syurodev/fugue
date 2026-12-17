@@ -15,7 +15,7 @@ use crate::theme::{Tokens, RADIUS_MD, RADIUS_SM};
 use crate::widgets::{icon_button, lucide, no_click, ICON_SM};
 use crate::AppFrame;
 
-pub const SIDEBAR_WIDTH: f32 = 240.0;
+pub const SIDEBAR_WIDTH: f32 = 260.0;
 
 fn pill(label: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Tag {
     Tag::custom(bg, fg, Hsla::transparent_black()).rounded_full().xsmall().px(px(6.0)).text_size(px(11.0)).child(label.into())
