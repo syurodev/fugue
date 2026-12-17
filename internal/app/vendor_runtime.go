@@ -155,7 +155,7 @@ func initTranscriptsAndSecrets(
 	}
 	hp.rt.databaseService = dbSvc
 	usage.set(dbSvc)
-	if err := initAPIClient(hp, dbSvc, sshSvc, transcripts, v, secSvc, deps); err != nil {
+	if err := initAPIClient(hp, store, dbSvc, sshSvc, transcripts, v, secSvc, deps); err != nil {
 		return nil, err
 	}
 	if err := initArgoCD(hp, store, v, secSvc, deps); err != nil {

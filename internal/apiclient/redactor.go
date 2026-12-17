@@ -1,6 +1,7 @@
 package apiclient
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"slices"
@@ -37,6 +38,10 @@ func NewRedactor(usedSecrets []redact.Secret) *Redactor {
 		b.addVariant(url.QueryEscape(raw))
 		b.addVariant(url.PathEscape(raw))
 		b.addJSONVariants(raw)
+		if len(raw) >= 4 {
+			b.addVariant(base64.StdEncoding.EncodeToString([]byte(raw)))
+			b.addVariant(base64.RawStdEncoding.EncodeToString([]byte(raw)))
+		}
 	}
 	slices.SortFunc(b.short, func(a, b redact.Secret) int {
 		la, lb := len(a.Reveal()), len(b.Reveal())

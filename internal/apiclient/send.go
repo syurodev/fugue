@@ -60,22 +60,7 @@ func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEve
 	if err != nil {
 		return err
 	}
-	prePin, warnings, err := s.evaluateWarnings(ctx, caller, plan)
-	if err != nil {
-		return err
-	}
-	metaConfirmed := false
-	if len(warnings) > 0 {
-		digest := warningDigest(plan.display.Method, plan.warnURL, plan.envName, plan.envLabel, warnings)
-		if !s.warnTokens.spend(in.WarningConfirmationToken, in.Owner, in.WorkspaceID, digest, s.clk.Now()) {
-			return s.emitWarningRequired(in, plan, digest, warnings, emit)
-		}
-		metaConfirmed = true
-	}
-	if err := CheckSecretBindings(ctx, in.WorkspaceID, in.RootName, plan.envName, plan.env, &plan.display, s.secretBindings); err != nil {
-		return err
-	}
-	return s.executeExchange(ctx, in, caller, plan, prePin, metaConfirmed, emit)
+	return s.finishPlannedSend(ctx, in, caller, plan, emit)
 }
 
 func (s *Service) emitWarningRequired(in *SendInput, plan *sendPlan, digest [32]byte, warnings []WarningItem, emit func(ExchangeEvent) error) error {
@@ -286,16 +271,25 @@ type preparedSend struct {
 func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) error {
 	sv, err := s.resolver.ResolveSend(ctx, in.WorkspaceID, &plan.req, plan.folders, plan.env, s.secrets)
 	if err != nil {
+		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
+	}
+	if _, _, _, hasUser := extractURLUserinfo(plan.display.URL); hasUser {
+		return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
+	}
+	if _, _, _, hasUser := extractURLUserinfo(sv.URL.Reveal()); hasUser {
+		return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
 	}
 	prep, err := s.buildPreparedSend(ctx, in, &sv, metaConfirmed)
 	if err != nil {
+		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
 	}
 	exCtx, cancel := context.WithCancel(ctx)
 	if slotErr := s.acquireSendSlot(in.WorkspaceID, prep.exID, cancel); slotErr != nil {
 		cancel()
 		closeQuietly(prep.bodyRC)
+		s.recordPreExchangeError(ctx, in, plan, slotErr)
 		return slotErr
 	}
 	var timedOut atomic.Bool
@@ -368,9 +362,11 @@ func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *Send
 	}, nil
 }
 
-func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) error {
-	emitErr := s.exchangeErrorEmitter(prep.exID, prep.redactor, timedOut, emit)
-	if err := s.emitStarted(prep.exID, plan, emit); err != nil {
+func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) (retErr error) {
+	wrappedEmit, finishHistory := s.wrapHistoryEmit(in, plan, prep, emit)
+	defer func() { finishHistory(ctx, timedOut, retErr) }()
+	emitErr := s.exchangeErrorEmitter(prep.exID, prep.redactor, timedOut, wrappedEmit)
+	if err := s.emitStarted(prep.exID, plan, wrappedEmit); err != nil {
 		return err
 	}
 	followRedirects, verifyTLS := transportFlags(plan.ht.Settings)
@@ -395,10 +391,10 @@ func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, calle
 	if err != nil {
 		return emitErr("send", err)
 	}
-	if emitConnErr := s.emitConnectedAndSent(prep.exID, conn, meta, caller == CallerUser && !verifyTLS, emit); emitConnErr != nil {
+	if emitConnErr := s.emitConnectedAndSent(prep.exID, conn, meta, caller == CallerUser && !verifyTLS, wrappedEmit); emitConnErr != nil {
 		return emitConnErr
 	}
-	return s.receiveAndClose(ctx, prep.exID, conn, emitErr, emit)
+	return s.receiveAndClose(ctx, prep.exID, conn, emitErr, wrappedEmit)
 }
 
 func transportFlags(settings *HTTPSettings) (followRedirects, verifyTLS bool) {

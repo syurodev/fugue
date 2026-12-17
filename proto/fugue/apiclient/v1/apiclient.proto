@@ -24,6 +24,12 @@ service ApiClientService {
   rpc RegisterSaveGrant(RegisterSaveGrantRequest) returns (RegisterSaveGrantResponse);
   rpc ListSecretBindings(ListSecretBindingsRequest) returns (ListSecretBindingsResponse);
   rpc ApproveSecretBinding(ApproveSecretBindingRequest) returns (ApproveSecretBindingResponse);
+  rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse);
+  rpc GetHistoryEntry(GetHistoryEntryRequest) returns (GetHistoryEntryResponse);
+  rpc ClearHistory(ClearHistoryRequest) returns (ClearHistoryResponse);
+  rpc ParseCurl(ParseCurlRequest) returns (ParseCurlResponse);
+  rpc ExportCurl(ExportCurlRequest) returns (ExportCurlResponse);
+  rpc ListProtocols(ListProtocolsRequest) returns (ListProtocolsResponse);
 }
 
 message ApiFileStamp {
@@ -476,4 +482,130 @@ message ApproveSecretBindingRequest {
 
 message ApproveSecretBindingResponse {
   ApiSecretBinding binding = 1;
+}
+
+message ApiHistorySummary {
+  string history_id = 1;
+  string workspace_id = 2;
+  string request_id = 3;
+  string request_name = 4;
+  string protocol = 5;
+  string method = 6;
+  string display_url = 7;
+  string env_name = 8;
+  string env_label = 9;
+  int32 status_code = 10;
+  string outcome = 11;
+  int64 started_at_ms = 12;
+  int64 duration_ms = 13;
+  int64 bytes_sent = 14;
+  int64 bytes_received = 15;
+  bool details_sealed = 16;
+  string request_path = 17;
+  string error_code = 18;
+}
+
+message ApiHistoryEntry {
+  ApiHistorySummary summary = 1;
+  string request_path = 2;
+  ApiRequest request = 3;
+  string status_text = 4;
+  repeated ApiKeyValue request_headers = 5;
+  repeated ApiKeyValue response_headers = 6;
+  bytes response_body = 7;
+  bool response_body_truncated = 8;
+  ApiPhaseTimings timings = 9;
+  repeated ApiRedirectHop redirect_chain = 10;
+  string error_code = 11;
+  string error_phase = 12;
+  string error_message = 13;
+  bool insecure_tls = 14;
+  bool metadata_address = 15;
+  bool saved_to_file = 16;
+  string saved_path = 17;
+  bool request_body_truncated = 18;
+}
+
+message ListHistoryRequest {
+  string workspace_id = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListHistoryResponse {
+  repeated ApiHistorySummary entries = 1;
+  bool has_more = 2;
+}
+
+message GetHistoryEntryRequest {
+  string workspace_id = 1;
+  string history_id = 2;
+}
+
+message GetHistoryEntryResponse {
+  ApiHistoryEntry entry = 1;
+}
+
+message ClearHistoryRequest {
+  string workspace_id = 1;
+}
+
+message ClearHistoryResponse {
+  int64 deleted = 1;
+}
+
+message ApiPendingSecret {
+  string variable_name = 1;
+  string source = 2;
+}
+
+message ParseCurlRequest {
+  string command = 1;
+}
+
+message ParseCurlResponse {
+  ApiRequest request = 1;
+  repeated ApiPendingSecret pending_secrets = 2;
+  repeated string dropped_flags = 3;
+  repeated string warnings = 4;
+}
+
+message ExportCurlRequest {
+  string workspace_id = 1;
+  string root_name = 2;
+  string path = 3;
+  ApiRequest inline_request = 4;
+  string environment_name = 5;
+}
+
+message ExportCurlResponse {
+  string command = 1;
+  repeated string secret_variables = 2;
+}
+
+message ApiProtocolCapabilities {
+  bool supports_query = 1;
+  bool supports_headers = 2;
+  bool supports_body = 3;
+  bool supports_auth = 4;
+  bool supports_cookies = 5;
+  bool supports_redirects = 6;
+  bool supports_tls = 7;
+  bool supports_streaming = 8;
+}
+
+message ApiProtocolInfo {
+  string id = 1;
+  string display_name = 2;
+  repeated string methods = 3;
+  repeated string body_kinds = 4;
+  repeated string auth_kinds = 5;
+  repeated string settings = 6;
+  ApiProtocolCapabilities capabilities = 7;
+}
+
+message ListProtocolsRequest {}
+
+message ListProtocolsResponse {
+  repeated ApiProtocolInfo protocols = 1;
 }

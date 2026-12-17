@@ -9,7 +9,7 @@
 // Files, secrets, workspace body files and app state are accessed only through
 // injected ports; secrets are never exposed in logs, errors or display views.
 //
-// Owner: API client module (FUG-348, FUG-349). Allowed callers: internal/app,
+// Owner: API client module (FUG-348, FUG-349, FUG-350). Allowed callers: internal/app,
 // which composes it behind the Host API and supplies the file, secret and
 // app-state ports, and this package's tests.
 package apiclient

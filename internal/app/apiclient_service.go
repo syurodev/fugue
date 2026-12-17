@@ -6,6 +6,8 @@ import (
 
 	"github.com/syurodev/fugue/internal/apiclient"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/workspace"
 )
@@ -77,6 +79,22 @@ type (
 	APIRedirectHop = apiclient.RedirectHop
 	// APIWarningItem describes one user confirmation warning.
 	APIWarningItem = apiclient.WarningItem
+	// APIHistorySummary holds plain metadata of one recorded exchange.
+	APIHistorySummary = apiclient.HistorySummary
+	// APIHistoryEntry is one unsealed exchange history record.
+	APIHistoryEntry = apiclient.HistoryEntry
+	// APIHistoryListing is one page of history summaries.
+	APIHistoryListing = apiclient.HistoryListing
+	// APIPendingSecret identifies a secret-looking value extracted by ParseCurl.
+	APIPendingSecret = apiclient.PendingSecret
+	// APIParseCurlResult is the draft request produced by ParseCurl.
+	APIParseCurlResult = apiclient.ParseCurlResult
+	// APIExportCurlResult holds the formatted curl command and secret variable names.
+	APIExportCurlResult = apiclient.ExportCurlResult
+	// APIProtocolCapabilities describes protocol feature support.
+	APIProtocolCapabilities = apiclient.ProtocolCapabilities
+	// APIProtocolInfo describes one supported protocol.
+	APIProtocolInfo = apiclient.ProtocolInfo
 )
 
 // moduleServices groups the database and API client service pointers embedded
@@ -103,11 +121,11 @@ func (s *APIClientService) Close() {
 	if s.unregVault != nil {
 		s.unregVault()
 	}
-	s.svc.OnVaultLock()
+	s.svc.Close()
 }
 
-func initAPIClient(hp *HostProcess, dbSvc *DatabaseService, sshSvc *SSHConfigService, transcripts *Transcripts, v *vault.Service, sec *SecretService, deps *HostDeps) error {
-	svc, err := newAPIClientService(hp.rt.workspaces, v, sec, hp.rt.appStates, deps)
+func initAPIClient(hp *HostProcess, store *storage.Store, dbSvc *DatabaseService, sshSvc *SSHConfigService, transcripts *Transcripts, v *vault.Service, sec *SecretService, deps *HostDeps) error {
+	svc, err := newAPIClientService(hp.rt.workspaces, store, v, sec, hp.rt.appStates, deps, hp.rt.goTask)
 	if err != nil {
 		dbSvc.Close()
 		sshSvc.Close()
@@ -117,7 +135,7 @@ func initAPIClient(hp *HostProcess, dbSvc *DatabaseService, sshSvc *SSHConfigSer
 	return nil
 }
 
-func newAPIClientService(ws *WorkspaceService, v *vault.Service, sec *SecretService, state *StateService, deps *HostDeps) (*APIClientService, error) {
+func newAPIClientService(ws *WorkspaceService, store *storage.Store, v *vault.Service, sec *SecretService, state *StateService, deps *HostDeps, goTask func(name string, fn func(context.Context) error) *supervise.Task) (*APIClientService, error) {
 	if ws == nil || ws.domain == nil {
 		return nil, errcode.New(errcode.InvalidArgument, "workspace service is required for api client")
 	}
@@ -131,16 +149,22 @@ func newAPIClientService(ws *WorkspaceService, v *vault.Service, sec *SecretServ
 		activePort = apiClientActiveEnvPort{store: state.store, clk: deps.Clock}
 		bindingPort = apiClientSecretBindingPort{store: state.store, clk: deps.Clock}
 	}
-	svc, err := apiclient.New(&apiclient.Options{
+	opts := &apiclient.Options{
 		Files:          apiClientFilePort{ws: ws.domain},
 		Secrets:        secretPort,
 		ActiveEnv:      activePort,
 		WorkspaceFiles: apiClientWorkspaceFilePort{ws: ws.domain},
 		SecretBindings: bindingPort,
+		Vault:          v,
+		Go:             goTask,
 		Clock:          deps.Clock,
 		IDs:            deps.IDs,
 		Random:         deps.Random,
-	})
+	}
+	if store != nil {
+		opts.DB = store.DB()
+	}
+	svc, err := apiclient.New(opts)
 	if err != nil {
 		return nil, errcode.Wrap(errcode.CodeOf(err), "create api client service", err)
 	}
@@ -149,7 +173,9 @@ func newAPIClientService(ws *WorkspaceService, v *vault.Service, sec *SecretServ
 		unreg = v.RegisterLockGuard(func(snap vault.Snapshot) {
 			if snap.State != vault.StateUnlocked {
 				svc.OnVaultLock()
+				return
 			}
+			svc.OnVaultUnlock()
 		})
 	}
 	return &APIClientService{svc: svc, unregVault: unreg}, nil

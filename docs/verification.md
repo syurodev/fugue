@@ -22,7 +22,7 @@ exists on `main` (`V-05`).
 | `FE-E` | `file-editor §8` | 14 |
 | `SSH-E` | `ssh §14` | 17 |
 | `UIA-E` | `agent-ui §12` | 17 |
-| `API-E` | `api-client §17` | 11 |
+| `API-E` | `api-client §17` | 14 |
 | `ARGO-E` | `argocd §15` | 24 |
 
 ## Not in stage A
@@ -204,6 +204,9 @@ exists on `main` (`V-05`).
 | `API-E09` | `api-client §17` | `release` | `pr` | `TestAPIE09DecompressionBombAndLimits`, `TestAPIE09PreviewCapAndStreamToFile`, `TestAPIE09ServerBombsAndIdentityCap` | `Done` |
 | `API-E10` | `api-client §17` | `release` | `pr` | `TestAPIE10TLSVerificationAndPhaseErrors`, `TestAPIE10AgentTLSStrictAndHTTP2` | `Done` |
 | `API-E11` | `api-client §17` | `release` | `pr` | `TestAPIE11UserWarningsAndSecretBindingApproval`, `TestAPISecretBindingsApprovalAndScope`, `TestAPIE11SaveGrantsWarningTokensAndRoots` | `Done` |
+| `API-E12` | `api-client §17` | `release` | `pr` | `TestAPIE12SealedHistoryNoSecretsAndLimits` | `Done` |
+| `API-E13` | `api-client §17` | `release` | `pr` | UI: response rendered as text, raster images via blob after type detection, SVG as text, control/bidi characters visible; Playwright with fake host, light and dark goldens (FUG-352) | `Not started` |
+| `API-E14` | `api-client §17` | `release` | `pr` | `TestAPIE14ParseCurlTableAndSecurity`, `TestAPIE14ExportCurlNoRealSecret`, `FuzzAPIE14ParseCurl` | `Done` |
 | `ARGO-E01` | `argocd §15` | `release` | `pr` | `TestArgoE01ProbeTellsSSOFromLocalOnly`, `TestArgoE01ProbeRefusesBadAnswersAndAddresses` | `Done` |
 | `ARGO-E02` | `argocd §15` | `release` | `pr` | `TestArgoE02LocalLoginThenApplications`, `TestArgoE02WrongPasswordNeedsALogin`, `TestArgoE02RelogsInOncePer401`, `TestArgoE02StopsAfterThreeFailedLogins`, `TestArgoE02NeverModeAsksTheUserNotThePrompt`, `TestArgoE02APITokenConnectsAndExpires`, `TestArgoExplicitConnectCountsFailuresAndWaits`, `TestArgoStatusClasses`, `TestArgoSecretNeverFollowsAProfileToAnotherEndpoint`, `TestArgoModeChangeFromRAMToStoreDropsTheRAMCopy`, `TestArgoModeChangeFromStoreToRAMKeepsTheStoredSecretUntilTold`, `TestArgoModeChangeToNeverNeedsClearSecret`, `TestArgoTwoProfilesOnOneBaseURLKeepSeparateSessions` | `Done` |
 | `ARGO-E03` | `argocd §15` | `release` | `pr` | Electron login window with a fake IdP (FUG-368, `sso_browser`) | `Not started` |

@@ -62,6 +62,9 @@ func parseAndValidateBaseURL(rawURL string) (*url.URL, error) {
 	if hasCRLFOrNUL(rawURL) {
 		return nil, errcode.New(errcode.APIClientInvalid, "URL contains forbidden control characters (CR, LF or NUL)")
 	}
+	if _, _, _, hasUser := extractURLUserinfo(rawURL); hasUser {
+		return nil, errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, errcode.New(errcode.APIClientInvalid, "URL is not valid")

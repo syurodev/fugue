@@ -168,7 +168,17 @@ func protoAPIFolder(f *app.APIFolder) *apiclientv1.ApiFolder {
 }
 
 func protoAPIRequestRecord(rec *app.APIRequestRecord) *apiclientv1.ApiRequestRecord {
-	r := &rec.Request
+	return &apiclientv1.ApiRequestRecord{
+		Path:    rec.Path,
+		Stamp:   protoAPIStamp(rec.Stamp),
+		Request: protoAPIRequest(&rec.Request),
+	}
+}
+
+func protoAPIRequest(r *app.APIRequest) *apiclientv1.ApiRequest {
+	if r == nil {
+		return nil
+	}
 	pr := &apiclientv1.ApiRequest{
 		Schema:      safeInt32(r.Schema),
 		Id:          r.ID,
@@ -190,7 +200,14 @@ func protoAPIRequestRecord(rec *app.APIRequestRecord) *apiclientv1.ApiRequestRec
 			pr.Assert[i] = &apiclientv1.ApiAssertRule{Source: a.Source, Expression: a.Expression, Operator: a.Operator, Expected: a.Expected}
 		}
 	}
-	if ht, ok := r.Target.(app.APIHTTPTarget); ok {
+	var ht *app.APIHTTPTarget
+	switch v := r.Target.(type) {
+	case app.APIHTTPTarget:
+		ht = &v
+	case *app.APIHTTPTarget:
+		ht = v
+	}
+	if ht != nil {
 		pt := &apiclientv1.ApiHttpTarget{
 			Method:  ht.Method,
 			Url:     ht.URL,
@@ -207,11 +224,7 @@ func protoAPIRequestRecord(rec *app.APIRequestRecord) *apiclientv1.ApiRequestRec
 		}
 		pr.Target = &apiclientv1.ApiRequest_Http{Http: pt}
 	}
-	return &apiclientv1.ApiRequestRecord{
-		Path:    rec.Path,
-		Stamp:   protoAPIStamp(rec.Stamp),
-		Request: pr,
-	}
+	return pr
 }
 
 func apiRequestFromProto(pr *apiclientv1.ApiRequest) app.APIRequest {

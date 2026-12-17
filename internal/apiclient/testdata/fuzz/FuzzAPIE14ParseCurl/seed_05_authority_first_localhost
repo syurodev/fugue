@@ -1,0 +1,2 @@
+go test fuzz v1
+string("curl u:pw1234@localhost:8080/x")

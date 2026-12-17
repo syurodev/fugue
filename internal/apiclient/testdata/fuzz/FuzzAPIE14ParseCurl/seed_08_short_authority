@@ -1,0 +1,2 @@
+go test fuzz v1
+string("curl a:pw1234@c")

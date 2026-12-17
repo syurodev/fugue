@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +14,8 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/vault"
 )
 
 // Options configures Service.
@@ -23,6 +26,9 @@ type Options struct {
 	WorkspaceFiles   WorkspaceFilePort
 	SecretBindings   SecretBindingPort
 	Resolver         HostResolver
+	DB               *sql.DB
+	Vault            *vault.Service
+	Go               func(name string, fn func(context.Context) error) *supervise.Task
 	Clock            clock.Clock
 	IDs              ids.Generator
 	Random           ids.Random
@@ -32,14 +38,18 @@ type Options struct {
 }
 
 // Service coordinates collection/environment storage, validation, variable
-// resolution, active environment state, HTTP exchange execution, cookies, and
-// secret binding approvals for the API client module.
+// resolution, active environment state, HTTP exchange execution, cookies,
+// secret binding approvals, sealed history, curl import/export, and protocol
+// discovery for the API client module.
 type Service struct {
 	files            FilePort
 	secrets          SecretPort
 	activeEnv        ActiveEnvPort
 	wsFiles          WorkspaceFilePort
 	secretBindings   SecretBindingPort
+	db               *sql.DB
+	vault            *vault.Service
+	goTask           func(name string, fn func(context.Context) error) *supervise.Task
 	resolver         *Resolver
 	ids              ids.Generator
 	rng              ids.Random
@@ -56,6 +66,12 @@ type Service struct {
 	sendMu     sync.Mutex
 	exchanges  map[string]context.CancelFunc
 	wsInflight map[string]int
+
+	stopped        chan struct{}
+	stopOnce       sync.Once
+	retentionMu    sync.Mutex
+	isStopped      bool
+	retentionTasks []*supervise.Task
 }
 
 // New constructs a Service.
@@ -89,12 +105,15 @@ func New(opts *Options) (*Service, error) {
 	if maxResp <= 0 {
 		maxResp = DefaultMaxResponseBytes
 	}
-	return &Service{
+	svc := &Service{
 		files:            opts.Files,
 		secrets:          opts.Secrets,
 		activeEnv:        opts.ActiveEnv,
 		wsFiles:          opts.WorkspaceFiles,
 		secretBindings:   opts.SecretBindings,
+		db:               opts.DB,
+		vault:            opts.Vault,
+		goTask:           opts.Go,
 		resolver:         NewResolver(clk, gen, randomIntFromPort(rng)),
 		ids:              gen,
 		rng:              rng,
@@ -109,7 +128,12 @@ func New(opts *Options) (*Service, error) {
 		maxResponseBytes: maxResp,
 		exchanges:        make(map[string]context.CancelFunc),
 		wsInflight:       make(map[string]int),
-	}, nil
+		stopped:          make(chan struct{}),
+	}
+	if svc.db != nil && svc.goTask != nil {
+		svc.startHistoryRetention()
+	}
+	return svc, nil
 }
 
 // RequestSummary is one request entry returned by ListCollections.
@@ -443,57 +467,4 @@ func (s *Service) moveSideBodyFile(ctx context.Context, workspaceID, rootName, f
 		return mapFileErr("move side body file", merr)
 	}
 	return nil
-}
-
-// PreviewRequest resolves a request into the display view using the requested
-// environment (or the workspace's active environment when envName is empty).
-// Secret variables remain {{name}}; the vault is never accessed.
-func (s *Service) PreviewRequest(ctx context.Context, workspaceID, rootName, relPath, envName string) (DisplayView, error) {
-	rec, err := s.GetRequest(ctx, workspaceID, rootName, relPath)
-	if err != nil {
-		return DisplayView{}, err
-	}
-	folders, err := s.loadFolderChain(ctx, workspaceID, rootName, path.Dir(relPath))
-	if err != nil {
-		return DisplayView{}, err
-	}
-	fromActive := false
-	if envName == "" && s.activeEnv != nil {
-		active, aerr := s.activeEnv.GetActiveEnvironment(ctx, workspaceID)
-		if aerr != nil {
-			return DisplayView{}, errcode.Wrap(errcode.CodeOf(aerr), "get active environment", aerr)
-		}
-		envName = active
-		fromActive = active != ""
-	}
-	var env *Environment
-	if envName != "" {
-		parsed, found, perr := s.loadPreviewEnvironment(ctx, workspaceID, rootName, envName, fromActive)
-		if perr != nil {
-			return DisplayView{}, perr
-		}
-		if found {
-			env = &parsed
-		}
-	}
-	return s.resolver.ResolveDisplay(&rec.Request, folders, env)
-}
-
-func (s *Service) loadPreviewEnvironment(ctx context.Context, workspaceID, rootName, envName string, fromActive bool) (Environment, bool, error) {
-	slug, serr := cleanEnvFileName(envName)
-	if serr != nil {
-		return Environment{}, false, serr
-	}
-	read, rerr := s.files.ReadAPIFile(ctx, workspaceID, rootName, EnvironmentsDir+"/"+slug+".yaml")
-	if rerr != nil {
-		if fromActive && isNotFoundErr(rerr) {
-			return Environment{}, false, nil
-		}
-		return Environment{}, false, mapFileErr("read environment", rerr)
-	}
-	parsed, perr := ParseEnvironment([]byte(read.Content))
-	if perr != nil {
-		return Environment{}, false, perr
-	}
-	return parsed, true, nil
 }

@@ -54,8 +54,8 @@ func assertAPIProtoHasNoSecretValueField(t *testing.T) {
 		t.Fatal("ApiClientService descriptor missing")
 	}
 	methods := svcDesc.Methods()
-	if methods.Len() != 17 {
-		t.Fatalf("expected exactly 17 RPCs, got %d", methods.Len())
+	if methods.Len() != 23 {
+		t.Fatalf("expected exactly 23 RPCs, got %d", methods.Len())
 	}
 	for i := range methods.Len() {
 		assertNoSecretValueField(t, methods.Get(i).Output(), map[protoreflect.FullName]bool{})
