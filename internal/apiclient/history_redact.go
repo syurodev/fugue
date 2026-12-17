@@ -1,6 +1,43 @@
 package apiclient
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+// trimUTF8 cuts s to at most maxBytes without splitting a trailing multi-byte
+// UTF-8 rune, avoiding replacing valid interior bytes.
+func trimUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if r, size := utf8.DecodeRuneInString(s[cut:]); r == utf8.RuneError && size == 1 {
+		return s[:cut]
+	}
+	// If the rune starting at cut extends past maxBytes, drop it.
+	_, size := utf8.DecodeRuneInString(s[cut:])
+	if cut+size > maxBytes {
+		return s[:cut]
+	}
+	return s[:cut+size]
+}
+
+func capSummaryString(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	if maxBytes <= 3 {
+		return trimUTF8(s, maxBytes)
+	}
+	return trimUTF8(s, maxBytes-3) + "..."
+}
 
 func redactHistoryRequest(r *Redactor, req *Request) (historyRequest, bool) {
 	out := historyRequest{
@@ -55,7 +92,7 @@ func redactHTTPTarget(r *Redactor, ht *HTTPTarget) (*HTTPTarget, bool) {
 		b := *cp.Body
 		b.Text = r.Redact(b.Text)
 		if len(b.Text) > MaxHistoryRequestBodyBytes {
-			b.Text = strings.ToValidUTF8(b.Text[:MaxHistoryRequestBodyBytes], "")
+			b.Text = trimUTF8(b.Text, MaxHistoryRequestBodyBytes)
 			reqTruncated = true
 		}
 		b.Form = redactKVs(r, b.Form)

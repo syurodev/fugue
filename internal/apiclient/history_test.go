@@ -105,10 +105,14 @@ func TestAPIE12SealedHistoryNoSecretsAndLimits(t *testing.T) {
 		t.Parallel()
 		testHistoryTimeoutPreExchangeAndLockedSend(t)
 	})
+	t.Run("corrupt_and_foreign_rows_isolated_binary_and_utf8_boundaries", func(t *testing.T) {
+		t.Parallel()
+		testHistoryCorruptRowsBinaryUTF8AndBoundaries(t)
+	})
 }
 
 func runtimeSentinel(tag string) string {
-	return "sent-" + tag + "-" + strings.Repeat("9", 10)
+	return "sent+" + tag + "/=&\"-" + strings.Repeat("9", 8)
 }
 
 func testHistoryEchoedSecretAndTruncation(t *testing.T) {
@@ -196,12 +200,36 @@ func assertEchoEntryRedacted(t *testing.T, f *historyFixture, planted, cookieSec
 func assertNoSentinelInUnsealedEntry(t *testing.T, entry *HistoryEntry, planted, cookieSecret string) {
 	t.Helper()
 	b64 := base64.StdEncoding.EncodeToString([]byte(planted))
-	needles := []string{planted, url.QueryEscape(planted), b64, cookieSecret, "plain-cookie-secret-val"}
-	fields := make([]string, 0, 5+len(entry.RequestHeaders)+len(entry.ResponseHeaders)+len(entry.RedirectChain))
+	jsonRaw, jerr := json.Marshal(planted)
+	if jerr != nil {
+		t.Fatalf("json.Marshal: %v", jerr)
+	}
+	jsonInner := string(jsonRaw[1 : len(jsonRaw)-1])
+	needles := []string{planted, url.QueryEscape(planted), jsonInner, b64, cookieSecret, "plain-cookie-secret-val"}
+	fields := collectAllEntryStrings(entry)
+	for _, f := range fields {
+		for _, n := range needles {
+			if strings.Contains(f, n) {
+				t.Fatalf("secret form %q leaked into unsealed history field", n)
+			}
+		}
+	}
+}
+
+func collectAllEntryStrings(entry *HistoryEntry) []string {
+	fields := make([]string, 0, 12+len(entry.RequestHeaders)+len(entry.ResponseHeaders)+len(entry.RedirectChain))
 	fields = append(fields,
-		entry.Summary.DisplayURL, entry.StatusText, entry.ErrorMessage,
-		string(entry.ResponseBody), entry.SavedPath,
+		entry.Summary.RequestName, entry.Summary.EnvLabel, entry.Summary.EnvName,
+		entry.Summary.DisplayURL, entry.Summary.RequestPath,
+		entry.Request.Name, entry.Request.Description,
+		entry.StatusText, entry.ErrorMessage, string(entry.ResponseBody), entry.SavedPath,
 	)
+	if ht, ok := httpTargetOf(&entry.Request); ok {
+		fields = append(fields, ht.URL)
+		if ht.Body != nil {
+			fields = append(fields, ht.Body.Text)
+		}
+	}
 	for _, h := range entry.RequestHeaders {
 		fields = append(fields, h.Value)
 	}
@@ -211,13 +239,7 @@ func assertNoSentinelInUnsealedEntry(t *testing.T, entry *HistoryEntry, planted,
 	for _, hop := range entry.RedirectChain {
 		fields = append(fields, hop.URL)
 	}
-	for _, f := range fields {
-		for _, n := range needles {
-			if strings.Contains(f, n) {
-				t.Fatalf("secret form %q leaked into unsealed history field", n)
-			}
-		}
-	}
+	return fields
 }
 
 func assertCookieNamesOnlyInHistory(t *testing.T, entry *HistoryEntry, cookieSecret string) {
@@ -281,8 +303,7 @@ func findHistorySummaryByName(t *testing.T, f *historyFixture, wsID, name string
 
 func assertPlainColumnsContainNoMetadata(t *testing.T, db *sql.DB, wsID string, needles ...string) {
 	t.Helper()
-	rows, err := db.QueryContext(t.Context(),
-		`SELECT history_id, workspace_id, outcome, method, key_id FROM apiclient_history WHERE workspace_id = ?`, wsID)
+	rows, err := db.QueryContext(t.Context(), `SELECT * FROM apiclient_history WHERE workspace_id = ?`, wsID)
 	if err != nil {
 		t.Fatalf("query plain history: %v", err)
 	}
@@ -291,24 +312,35 @@ func assertPlainColumnsContainNoMetadata(t *testing.T, db *sql.DB, wsID string, 
 			t.Errorf("close plain history rows: %v", cerr)
 		}
 	}()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("rows.Columns: %v", err)
+	}
 	for rows.Next() {
-		var id, ws, outcome, method, keyID string
-		if err := rows.Scan(&id, &ws, &outcome, &method, &keyID); err != nil {
-			t.Fatalf("scan plain history: %v", err)
-		}
-		assertColsHaveNoNeedle(t, []string{id, ws, outcome, method, keyID}, needles)
+		assertPlainRowHasNoNeedle(t, rows, cols, needles)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate plain history: %v", err)
 	}
 }
 
-func assertColsHaveNoNeedle(t *testing.T, cols, needles []string) {
+func assertPlainRowHasNoNeedle(t *testing.T, rows *sql.Rows, colNames, needles []string) {
 	t.Helper()
-	for _, col := range cols {
+	vals := make([]sql.NullString, len(colNames))
+	ptrs := make([]any, len(colNames))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := rows.Scan(ptrs...); err != nil {
+		t.Fatalf("scan plain history: %v", err)
+	}
+	for i, name := range colNames {
+		if name == "sealed_summary" || name == "sealed_body" {
+			continue
+		}
 		for _, n := range needles {
-			if strings.Contains(col, n) {
-				t.Fatalf("plain column %q leaked sensitive metadata %q", col, n)
+			if strings.Contains(vals[i].String, n) {
+				t.Fatalf("plain column %s (%q) leaked sensitive metadata %q", name, vals[i].String, n)
 			}
 		}
 	}

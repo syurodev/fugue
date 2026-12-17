@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/vault"
@@ -254,12 +255,12 @@ func (s *Service) insertHistory(ctx context.Context, c *historyCollector, outcom
 	if err != nil {
 		return errcode.Wrap(errcode.Internal, "create history id", err)
 	}
-	sumPlain, err := json.Marshal(&historySummaryBody{
+	sumPlain, err := marshalNoEscapeHTML(&historySummaryBody{
 		RequestID:   c.req.ID,
-		RequestName: c.redactor.Redact(c.req.Name),
+		RequestName: capSummaryString(c.redactor.Redact(c.req.Name), MaxHistoryRequestNameBytes),
 		RequestPath: c.redactor.Redact(c.requestPath),
 		Protocol:    c.protocol,
-		DisplayURL:  c.displayURL,
+		DisplayURL:  capSummaryString(c.displayURL, MaxHistoryDisplayURLBytes),
 		EnvName:     c.envName,
 		EnvLabel:    c.envLabel,
 		ErrorCode:   c.errorCode,
@@ -288,11 +289,21 @@ func (s *Service) insertHistory(ctx context.Context, c *historyCollector, outcom
 	return s.persistHistoryRow(ctx, id, c, outcome, durMs, sealedSummary, sealedBody)
 }
 
+func marshalNoEscapeHTML(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "encode apiclient history json", err)
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
 func encodeHistoryBody(body *historyBody) ([]byte, error) {
 	for {
-		raw, err := json.Marshal(body)
+		raw, err := marshalNoEscapeHTML(body)
 		if err != nil {
-			return nil, errcode.Wrap(errcode.Internal, "encode apiclient history", err)
+			return nil, err
 		}
 		gz, gzErr := gzipBytes(raw)
 		rawLen := len(raw)
@@ -311,23 +322,28 @@ func encodeHistoryBody(body *historyBody) ([]byte, error) {
 }
 
 func shrinkHistoryBody(body *historyBody) bool {
-	if len(body.ResponseBody) > 0 {
-		next := len(body.ResponseBody) / 2
-		if next < 1024 {
-			next = 0
-		}
-		body.ResponseBody = strings.ToValidUTF8(body.ResponseBody[:next], "")
-		body.ResponseBodyTruncated = true
-		return true
-	}
 	if body.Request.HTTP != nil && body.Request.HTTP.Body != nil && len(body.Request.HTTP.Body.Text) > 0 {
 		next := len(body.Request.HTTP.Body.Text) / 2
 		if next < 1024 {
 			next = 0
 		}
-		body.Request.HTTP.Body.Text = strings.ToValidUTF8(body.Request.HTTP.Body.Text[:next], "")
+		body.Request.HTTP.Body.Text = trimUTF8(body.Request.HTTP.Body.Text, next)
 		body.RequestBodyTruncated = true
 		return true
+	}
+	if len(body.ResponseBody) > 0 {
+		next := len(body.ResponseBody) / 2
+		if next < 1024 {
+			next = 0
+		}
+		body.ResponseBody = trimUTF8(body.ResponseBody, next)
+		body.ResponseBodyTruncated = true
+		return true
+	}
+	if len(body.ResponseBodyBase64) > 0 {
+		if shrinkBinaryResponse(body) {
+			return true
+		}
 	}
 	if len(body.ResponseHeaders) > 0 || len(body.RequestHeaders) > 0 {
 		body.ResponseHeaders = nil
@@ -335,6 +351,26 @@ func shrinkHistoryBody(body *historyBody) bool {
 		return true
 	}
 	return false
+}
+
+func shrinkBinaryResponse(body *historyBody) bool {
+	if body.ResponseBodyBase64 == "" {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(body.ResponseBodyBase64)
+	if err != nil {
+		body.ResponseBodyBase64 = ""
+		body.ResponseBodyTruncated = true
+		return true
+	}
+	next := len(raw) / 2
+	if next < 1024 {
+		body.ResponseBodyBase64 = ""
+	} else {
+		body.ResponseBodyBase64 = base64.StdEncoding.EncodeToString(raw[:next])
+	}
+	body.ResponseBodyTruncated = true
+	return true
 }
 
 func gzipBytes(src []byte) ([]byte, error) {
@@ -375,15 +411,30 @@ func (s *Service) persistHistoryRow(ctx context.Context, id string, c *historyCo
 	return nil
 }
 
-func (c *historyCollector) buildHistoryBody() historyBody {
-	var redactedBody string
-	if len(c.respBody) > 0 {
-		redactedBody = c.redactor.Redact(string(c.respBody))
-		if len(redactedBody) > MaxHistoryBodyBytes {
-			redactedBody = strings.ToValidUTF8(redactedBody[:MaxHistoryBodyBytes], "")
+func (c *historyCollector) redactResponseBody() (redactedText, redactedB64 string) {
+	if len(c.respBody) == 0 {
+		return "", ""
+	}
+	if utf8.Valid(c.respBody) {
+		redactedText = c.redactor.Redact(string(c.respBody))
+		if len(redactedText) > MaxHistoryBodyBytes {
+			redactedText = trimUTF8(redactedText, MaxHistoryBodyBytes)
 			c.bodyTruncated = true
 		}
+		return redactedText, ""
 	}
+	// Non-UTF-8 binary responses are stored losslessly as base64 after
+	// redaction so invalid UTF-8 bytes are preserved without corruption.
+	raw := []byte(c.redactor.Redact(string(c.respBody)))
+	if len(raw) > MaxHistoryBodyBytes {
+		raw = raw[:MaxHistoryBodyBytes]
+		c.bodyTruncated = true
+	}
+	return "", base64.StdEncoding.EncodeToString(raw)
+}
+
+func (c *historyCollector) buildHistoryBody() historyBody {
+	redactedText, redactedB64 := c.redactResponseBody()
 	req, reqBodyTruncated := redactHistoryRequest(c.redactor, &c.req)
 	return historyBody{
 		RequestPath:           c.redactor.Redact(c.requestPath),
@@ -391,7 +442,8 @@ func (c *historyCollector) buildHistoryBody() historyBody {
 		StatusText:            c.statusText,
 		RequestHeaders:        c.reqHeaders,
 		ResponseHeaders:       c.respHeaders,
-		ResponseBody:          redactedBody,
+		ResponseBody:          redactedText,
+		ResponseBodyBase64:    redactedB64,
 		ResponseBodyTruncated: c.bodyTruncated,
 		RequestBodyTruncated:  reqBodyTruncated,
 		Timings:               c.timings,

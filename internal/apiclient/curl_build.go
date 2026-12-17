@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -20,14 +21,18 @@ func buildDraftRequest(st *curlState) (Request, error) {
 	if err := validateNoCRLFNUL("URL", rawURL); err != nil {
 		return Request{}, err
 	}
-	cleanURL, queryParams, userinfoUser, userinfoPass, hasUserinfo := splitCurlURL(rawURL)
+	cleanURL, queryParams, userinfoUser, userinfoPass, hasUserinfo := splitCurlURL(rawURL, &st.warnings)
 	headers := assembleCurlHeaders(st)
 	if err := validateCurlHeaderChars(headers); err != nil {
 		return Request{}, err
 	}
 	method := inferCurlMethod(st)
+	if !isHTTPToken(method) {
+		return Request{}, errcode.New(errcode.APIClientInvalid, "HTTP method must be a valid token")
+	}
 	body, queryExtra := assembleCurlBody(st, headers)
 	queryParams = append(queryParams, queryExtra...)
+	queryParams = append(queryParams, parseURLEncodeItems(st.urlQueryItems, &st.warnings)...)
 
 	var settings *HTTPSettings
 	if st.followRedir != nil || st.verifyTLS != nil || st.timeoutSecs > 0 {
@@ -55,6 +60,15 @@ func buildDraftRequest(st *curlState) (Request, error) {
 }
 
 func buildCurlAuth(st *curlState, userinfoUser, userinfoPass string, hasUserinfo bool) *Auth {
+	if st.oauth2Bearer != "" {
+		if st.hasBasicUser {
+			st.extraSecrets = append(st.extraSecrets, st.basicUser)
+		}
+		if hasUserinfo && userinfoPass != "" {
+			st.extraSecrets = append(st.extraSecrets, userinfoPass)
+		}
+		return &Auth{Type: AuthBearer, Token: st.oauth2Bearer}
+	}
 	if st.hasBasicUser {
 		user, pass, _ := strings.Cut(st.basicUser, ":")
 		if hasUserinfo && userinfoPass != "" {
@@ -81,20 +95,30 @@ func validateCurlHeaderChars(headers []KeyValue) error {
 }
 
 func pickCurlURL(st *curlState) string {
-	var urls []string
+	var schemeURLs, hostURLs []string
 	if st.url != "" {
-		urls = append(urls, st.url)
-	}
-	for _, p := range st.positionals {
-		if looksLikeURL(p) || looksLikeHostURL(p) {
-			urls = append(urls, p)
+		if looksLikeURL(st.url) {
+			schemeURLs = append(schemeURLs, st.url)
+		} else {
+			hostURLs = append(hostURLs, st.url)
 		}
 	}
-	if len(urls) > 1 {
+	for _, p := range st.positionals {
+		switch {
+		case looksLikeURL(p):
+			schemeURLs = append(schemeURLs, p)
+		case looksLikeHostURL(p):
+			hostURLs = append(hostURLs, p)
+		}
+	}
+	if len(schemeURLs)+len(hostURLs) > 1 {
 		st.warnings = append(st.warnings, "multiple URLs provided; using the first URL")
 	}
-	if len(urls) > 0 {
-		return urls[0]
+	if len(schemeURLs) > 0 {
+		return schemeURLs[0]
+	}
+	if len(hostURLs) > 0 {
+		return hostURLs[0]
 	}
 	if len(st.positionals) > 0 {
 		return st.positionals[0]
@@ -102,25 +126,29 @@ func pickCurlURL(st *curlState) string {
 	return ""
 }
 
-func splitCurlURL(raw string) (cleanURL string, query []KeyValue, user, pass string, hasUser bool) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return raw, nil, "", "", false
+func splitCurlURL(raw string, warnings *[]string) (cleanURL string, query []KeyValue, user, pass string, hasUser bool) {
+	stripped, user, pass, hasUser := extractURLUserinfo(raw)
+	u, err := url.Parse(stripped)
+	if err == nil {
+		if u.RawQuery != "" {
+			query = parseOrderedQuery(u.RawQuery, warnings)
+			u.RawQuery = ""
+		}
+		return u.String(), query, user, pass, hasUser
 	}
-	if u.User != nil {
-		hasUser = true
-		user = u.User.Username()
-		pass, _ = u.User.Password()
-		u.User = nil
+	// Fallback for templated hosts or invalid percent-escapes where url.Parse fails.
+	base, frag, hasFrag := strings.Cut(stripped, "#")
+	pathPart, rawQ, hasQ := strings.Cut(base, "?")
+	if hasQ && rawQ != "" {
+		query = parseOrderedQuery(rawQ, warnings)
 	}
-	if u.RawQuery != "" {
-		query = parseOrderedQuery(u.RawQuery)
-		u.RawQuery = ""
+	if hasFrag {
+		pathPart += "#" + frag
 	}
-	return u.String(), query, user, pass, hasUser
+	return pathPart, query, user, pass, hasUser
 }
 
-func parseOrderedQuery(rawQuery string) []KeyValue {
+func parseOrderedQuery(rawQuery string, warnings *[]string) []KeyValue {
 	parts := strings.Split(rawQuery, "&")
 	out := make([]KeyValue, 0, len(parts))
 	for _, p := range parts {
@@ -128,21 +156,40 @@ func parseOrderedQuery(rawQuery string) []KeyValue {
 			continue
 		}
 		kRaw, vRaw, _ := strings.Cut(p, "=")
-		k, kErr := url.QueryUnescape(kRaw)
-		if kErr != nil {
-			k = kRaw
-		}
-		v, vErr := url.QueryUnescape(vRaw)
-		if vErr != nil {
-			v = vRaw
-		}
+		k := unescapeAndStripCRLF(kRaw, warnings)
+		v := unescapeAndStripCRLF(vRaw, warnings)
 		out = append(out, KeyValue{Key: k, Value: v})
 	}
 	return out
 }
 
+func unescapeAndStripCRLF(raw string, warnings *[]string) string {
+	val, err := url.QueryUnescape(raw)
+	if err != nil {
+		val = raw
+	}
+	if !strings.ContainsAny(val, "\r\n\x00") {
+		return val
+	}
+	*warnings = append(*warnings, "stripped CR/LF/NUL control characters from decoded query parameter")
+	return strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == 0 {
+			return -1
+		}
+		return r
+	}, val)
+}
+
 func assembleCurlHeaders(st *curlState) []KeyValue {
 	headers := append([]KeyValue(nil), st.headers...)
+	if st.jsonBody != "" {
+		if !hasHeaderNamed(headers, "Content-Type") {
+			headers = append(headers, KeyValue{Key: "Content-Type", Value: "application/json"})
+		}
+		if !hasHeaderNamed(headers, "Accept") {
+			headers = append(headers, KeyValue{Key: "Accept", Value: "application/json"})
+		}
+	}
 	if st.userAgent != "" {
 		headers = append(headers, KeyValue{Key: "User-Agent", Value: st.userAgent})
 	}
@@ -155,6 +202,15 @@ func assembleCurlHeaders(st *curlState) []KeyValue {
 	return headers
 }
 
+func hasHeaderNamed(headers []KeyValue, name string) bool {
+	for _, h := range headers {
+		if strings.EqualFold(h.Key, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func inferCurlMethod(st *curlState) string {
 	if st.method != "" {
 		return st.method
@@ -165,7 +221,7 @@ func inferCurlMethod(st *curlState) string {
 	if st.forceGet {
 		return http.MethodGet
 	}
-	if len(st.dataItems) > 0 || len(st.urlencItems) > 0 || len(st.formParts) > 0 || st.filePath != "" {
+	if len(st.dataItems) > 0 || len(st.urlencItems) > 0 || len(st.formParts) > 0 || st.filePath != "" || st.jsonBody != "" {
 		return http.MethodPost
 	}
 	return http.MethodGet
@@ -173,7 +229,12 @@ func inferCurlMethod(st *curlState) string {
 
 func assembleCurlBody(st *curlState, headers []KeyValue) (*Body, []KeyValue) {
 	if st.forceGet {
-		return nil, parseDataAsQuery(append(st.dataItems, st.urlencItems...))
+		q := parseDataAsQuery(st.dataItems)
+		q = append(q, parseURLEncodeItems(st.urlencItems, &st.warnings)...)
+		return nil, q
+	}
+	if st.jsonBody != "" {
+		return &Body{Kind: BodyJSON, Text: st.jsonBody}, nil
 	}
 	if len(st.formParts) > 0 {
 		return &Body{Kind: BodyMultipart, Multipart: st.formParts}, nil
@@ -182,7 +243,7 @@ func assembleCurlBody(st *curlState, headers []KeyValue) (*Body, []KeyValue) {
 		return &Body{Kind: BodyFile, FilePath: st.filePath}, nil
 	}
 	if len(st.urlencItems) > 0 {
-		return &Body{Kind: BodyFormURLEncoded, Form: parseDataAsQuery(st.urlencItems)}, nil
+		return &Body{Kind: BodyFormURLEncoded, Form: parseURLEncodeItems(st.urlencItems, &st.warnings)}, nil
 	}
 	if len(st.dataItems) == 0 {
 		return nil, nil
@@ -193,6 +254,27 @@ func assembleCurlBody(st *curlState, headers []KeyValue) (*Body, []KeyValue) {
 		return &Body{Kind: BodyFormURLEncoded, Form: parseDataAsQuery(st.dataItems)}, nil
 	}
 	return &Body{Kind: kind, Text: joined}, nil
+}
+
+func parseURLEncodeItems(items []string, warnings *[]string) []KeyValue {
+	out := make([]KeyValue, 0, len(items))
+	for _, item := range items {
+		if strings.HasPrefix(item, "@") {
+			*warnings = append(*warnings, "file reference "+item+" was skipped; ParseCurl never reads files from disk")
+			continue
+		}
+		name, val, hasEq := strings.Cut(item, "=")
+		if hasEq {
+			out = append(out, KeyValue{Key: name, Value: val})
+			continue
+		}
+		if _, fileRef, hasAt := strings.Cut(item, "@"); hasAt && fileRef != "" {
+			*warnings = append(*warnings, "file reference @"+fileRef+" was skipped; ParseCurl never reads files from disk")
+			continue
+		}
+		out = append(out, KeyValue{Key: "", Value: item})
+	}
+	return out
 }
 
 func parseDataAsQuery(items []string) []KeyValue {
@@ -234,13 +316,40 @@ func inferBodyKindFromHeaders(headers []KeyValue, bodyText string) string {
 }
 
 func deriveRequestName(method, rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" {
-		return method + " request"
+	name := method + " request"
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		p := strings.TrimSuffix(u.Path, "/")
+		if p == "" {
+			name = method + " " + u.Host
+		} else {
+			name = method + " " + u.Host + p
+		}
 	}
-	p := strings.TrimSuffix(u.Path, "/")
-	if p == "" {
-		return method + " " + u.Host
+	clean := strings.ToValidUTF8(name, "")
+	clean = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, clean)
+	runes := []rune(clean)
+	if len(runes) > 128 {
+		return string(runes[:128])
 	}
-	return method + " " + u.Host + p
+	return clean
+}
+
+func dedupeWarnings(in []string) []string {
+	if len(in) <= 1 {
+		return in
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, w := range in {
+		if !seen[w] {
+			seen[w] = true
+			out = append(out, w)
+		}
+	}
+	return out
 }

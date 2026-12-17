@@ -26,6 +26,7 @@ func finalizeCurlSecrets(req *Request, dropped, warnings, extraSecrets []string)
 	}
 	ext.extractAuth(req)
 	if ht, ok := req.Target.(*HTTPTarget); ok && ht != nil {
+		ext.extractURLSecrets(ht)
 		ext.extractHeaders(req, ht)
 		ext.extractQuery(ht)
 		ext.extractBody(ht)
@@ -158,6 +159,28 @@ func decodeBasicCreds(b64 string) (user, pass string, ok bool) {
 		return "", "", false
 	}
 	return u, p, true
+}
+
+func (e *curlSecretExtractor) extractURLSecrets(ht *HTTPTarget) {
+	if ht.URL == "" || varRefExact.MatchString(ht.URL) {
+		return
+	}
+	findings := secrets.Find(ht.URL)
+	if len(findings) == 0 {
+		return
+	}
+	var b strings.Builder
+	cursor := 0
+	for _, f := range findings {
+		if f.Start < cursor {
+			continue
+		}
+		b.WriteString(ht.URL[cursor:f.Start])
+		b.WriteString(e.allocVar("url_secret", ht.URL[f.Start:f.End], "url"))
+		cursor = f.End
+	}
+	b.WriteString(ht.URL[cursor:])
+	ht.URL = b.String()
 }
 
 func (e *curlSecretExtractor) extractQuery(ht *HTTPTarget) {

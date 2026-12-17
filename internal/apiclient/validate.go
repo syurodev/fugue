@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/secrets"
@@ -250,13 +248,17 @@ func validateOriginPort(p string) error {
 }
 
 func validateHTTPTarget(t *HTTPTarget) error {
+	if t.Method != "" && !isHTTPToken(t.Method) {
+		return errcode.New(errcode.APIClientInvalid, "HTTP method must be a valid token")
+	}
 	if err := validateNoCRLFNUL("request URL", t.URL); err != nil {
 		return err
 	}
-	if t.URL != "" {
-		if u, err := url.Parse(t.URL); err == nil && u.User != nil {
-			return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
-		}
+	if _, _, _, hasUser := extractURLUserinfo(t.URL); hasUser {
+		return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
+	}
+	if err := validateQueryParams(t.Query); err != nil {
+		return err
 	}
 	if err := validateHeaders(t.Headers); err != nil {
 		return err
@@ -267,6 +269,59 @@ func validateHTTPTarget(t *HTTPTarget) error {
 		}
 	}
 	return nil
+}
+
+func validateQueryParams(query []KeyValue) error {
+	for _, q := range query {
+		if err := validateNoCRLFNUL("query parameter name", q.Key); err != nil {
+			return err
+		}
+		if err := validateNoCRLFNUL("query parameter "+q.Key, q.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isHTTPToken(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		switch c {
+		case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		default:
+			return false
+		}
+	}
+	return s != ""
+}
+
+// extractURLUserinfo inspects the authority text directly (before url.Parse) so
+// templated hosts, invalid percent-escapes, and surrounding spaces cannot hide
+// credentials in URLs.
+func extractURLUserinfo(raw string) (stripped, user, pass string, hasUser bool) {
+	trimmed := strings.TrimSpace(raw)
+	prefix := ""
+	rest := trimmed
+	if idx := strings.Index(trimmed, "://"); idx >= 0 {
+		prefix = trimmed[:idx+3]
+		rest = trimmed[idx+3:]
+	}
+	authEnd := strings.IndexAny(rest, "/?#")
+	authority := rest
+	suffix := ""
+	if authEnd >= 0 {
+		authority = rest[:authEnd]
+		suffix = rest[authEnd:]
+	}
+	at := strings.LastIndexByte(authority, '@')
+	if at < 0 {
+		return trimmed, "", "", false
+	}
+	user, pass, _ = strings.Cut(authority[:at], ":")
+	return prefix + authority[at+1:] + suffix, user, pass, true
 }
 
 func validateHeaders(headers []KeyValue) error {
@@ -375,78 +430,4 @@ func isSafeSideFileName(name string) bool {
 	}
 	clean := path.Clean(name)
 	return clean == name && clean != "." && clean != ".."
-}
-
-func validateVariables(vars []Variable) error {
-	seen := make(map[string]bool, len(vars))
-	for _, v := range vars {
-		if !varNameRe.MatchString(v.Name) {
-			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("invalid variable name %q", v.Name))
-		}
-		if seen[v.Name] {
-			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("duplicate variable name %q", v.Name))
-		}
-		seen[v.Name] = true
-		if len(secrets.Find(v.Value)) > 0 {
-			return errcode.New(
-				errcode.APIClientContainsSecret,
-				fmt.Sprintf("variable %q appears to contain a literal secret; use a secret variable backed by secret_ref instead", v.Name),
-			)
-		}
-	}
-	return nil
-}
-
-func validateEnvVariables(vars []EnvVariable) error {
-	seen := make(map[string]bool, len(vars))
-	for _, v := range vars {
-		if !varNameRe.MatchString(v.Name) {
-			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("invalid variable name %q", v.Name))
-		}
-		if seen[v.Name] {
-			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("duplicate variable name %q", v.Name))
-		}
-		seen[v.Name] = true
-		if err := validateEnvVariable(v); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateEnvVariable(v EnvVariable) error {
-	if !v.Secret {
-		if v.SecretRef != "" {
-			return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("variable %q specifies secret_ref but secret is not true", v.Name))
-		}
-		if len(secrets.Find(v.Value)) > 0 {
-			return errcode.New(
-				errcode.APIClientContainsSecret,
-				fmt.Sprintf("variable %q appears to contain a literal secret; mark it secret: true with secret_ref instead", v.Name),
-			)
-		}
-		return nil
-	}
-	if v.Value != "" {
-		return errcode.New(errcode.APIClientContainsSecret, fmt.Sprintf("secret variable %q must not have a value; keep only secret_ref", v.Name))
-	}
-	if strings.TrimSpace(v.SecretRef) == "" {
-		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("secret variable %q must specify secret_ref", v.Name))
-	}
-	if v.SecretScope != "" && v.SecretScope != "global" && v.SecretScope != "workspace" {
-		return errcode.New(errcode.APIClientInvalid, fmt.Sprintf("secret variable %q has invalid secret_scope", v.Name))
-	}
-	return nil
-}
-
-func validateNoControl(what, s string) error {
-	if !utf8.ValidString(s) {
-		return errcode.New(errcode.APIClientInvalid, what+" must be valid UTF-8")
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return errcode.New(errcode.APIClientInvalid, what+" must not contain control or format characters")
-		}
-	}
-	return nil
 }

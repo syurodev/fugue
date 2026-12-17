@@ -60,24 +60,7 @@ func (s *Service) Send(ctx context.Context, in *SendInput, emit func(ExchangeEve
 	if err != nil {
 		return err
 	}
-	prePin, warnings, err := s.evaluateWarnings(ctx, caller, plan)
-	if err != nil {
-		s.recordPreExchangeError(ctx, in, plan, err)
-		return err
-	}
-	metaConfirmed := false
-	if len(warnings) > 0 {
-		digest := warningDigest(plan.display.Method, plan.warnURL, plan.envName, plan.envLabel, warnings)
-		if !s.warnTokens.spend(in.WarningConfirmationToken, in.Owner, in.WorkspaceID, digest, s.clk.Now()) {
-			return s.emitWarningRequired(in, plan, digest, warnings, emit)
-		}
-		metaConfirmed = true
-	}
-	if err := CheckSecretBindings(ctx, in.WorkspaceID, in.RootName, plan.envName, plan.env, &plan.display, s.secretBindings); err != nil {
-		s.recordPreExchangeError(ctx, in, plan, err)
-		return err
-	}
-	return s.executeExchange(ctx, in, caller, plan, prePin, metaConfirmed, emit)
+	return s.finishPlannedSend(ctx, in, caller, plan, emit)
 }
 
 func (s *Service) emitWarningRequired(in *SendInput, plan *sendPlan, digest [32]byte, warnings []WarningItem, emit func(ExchangeEvent) error) error {
@@ -273,7 +256,7 @@ type preparedSend struct {
 	metaConfirmed          bool
 }
 
-func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) error {
+func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, metaConfirmed bool, emit func(ExchangeEvent) error) (retErr error) {
 	sv, err := s.resolver.ResolveSend(ctx, in.WorkspaceID, &plan.req, plan.folders, plan.env, s.secrets)
 	if err != nil {
 		s.recordPreExchangeError(ctx, in, plan, err)
@@ -362,14 +345,8 @@ func (s *Service) buildPreparedSend(ctx context.Context, in *SendInput, sv *Send
 }
 
 func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, caller CallerKind, plan *sendPlan, prePin *PinnedTarget, prep *preparedSend, timedOut *atomic.Bool, emit func(ExchangeEvent) error) (retErr error) {
-	col := newHistoryCollector(s.clk.Now().UTC(), in.WorkspaceID, in.Path, plan, prep.redactor)
-	defer func() {
-		s.recordExchangeHistory(ctx, col, timedOut, retErr)
-	}()
-	wrappedEmit := func(ev ExchangeEvent) error {
-		col.observe(&ev)
-		return emit(ev)
-	}
+	wrappedEmit, finishHistory := s.wrapHistoryEmit(in, plan, prep, emit)
+	defer func() { finishHistory(ctx, timedOut, retErr) }()
 	emitErr := s.exchangeErrorEmitter(prep.exID, prep.redactor, timedOut, wrappedEmit)
 	if err := s.emitStarted(prep.exID, plan, wrappedEmit); err != nil {
 		return err

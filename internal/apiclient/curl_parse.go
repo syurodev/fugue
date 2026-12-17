@@ -15,8 +15,11 @@ const (
 	curlSpecData          = "data"
 	curlSpecDataBinary    = "data_binary"
 	curlSpecDataURLEncode = "data_urlencode"
+	curlSpecJSON          = "json"
+	curlSpecURLQuery      = "url_query"
 	curlSpecForm          = "form"
 	curlSpecUser          = "user"
+	curlSpecBearerFlag    = "bearer_flag"
 	curlSpecCookie        = "cookie"
 	curlSpecUserAgent     = "user_agent"
 	curlSpecReferer       = "referer"
@@ -40,27 +43,30 @@ type ParseCurlResult struct {
 }
 
 type curlState struct {
-	method       string
-	url          string
-	positionals  []string
-	headers      []KeyValue
-	dataItems    []string
-	urlencItems  []string
-	formParts    []MultipartPart
-	filePath     string
-	basicUser    string
-	hasBasicUser bool
-	cookies      []string
-	userAgent    string
-	referer      string
-	head         bool
-	forceGet     bool
-	followRedir  *bool
-	verifyTLS    *bool
-	timeoutSecs  int
-	droppedFlags []string
-	warnings     []string
-	extraSecrets []string
+	method        string
+	url           string
+	positionals   []string
+	headers       []KeyValue
+	dataItems     []string
+	urlencItems   []string
+	urlQueryItems []string
+	jsonBody      string
+	formParts     []MultipartPart
+	filePath      string
+	basicUser     string
+	hasBasicUser  bool
+	oauth2Bearer  string
+	cookies       []string
+	userAgent     string
+	referer       string
+	head          bool
+	forceGet      bool
+	followRedir   *bool
+	verifyTLS     *bool
+	timeoutSecs   int
+	droppedFlags  []string
+	warnings      []string
+	extraSecrets  []string
 }
 
 // ParseCurl parses a curl command string as plain data without executing a shell.
@@ -88,7 +94,7 @@ func ParseCurl(raw string) (ParseCurlResult, error) {
 	if err != nil {
 		return ParseCurlResult{}, err
 	}
-	return finalizeCurlSecrets(&req, st.droppedFlags, st.warnings, st.extraSecrets), nil
+	return finalizeCurlSecrets(&req, st.droppedFlags, dedupeWarnings(st.warnings), st.extraSecrets), nil
 }
 
 func consumeCurlPrefix(tokens []string) ([]string, error) {
@@ -166,14 +172,50 @@ func (st *curlState) applyLongFlag(tokens []string, idx int) (int, error) {
 		st.applyValueFlag(spec, val)
 		return consumed, nil
 	}
+	return st.dropUnknownLongFlag(flag, inlineVal, hasInline, tokens, idx), nil
+}
+
+func (st *curlState) dropUnknownLongFlag(flag, inlineVal string, hasInline bool, tokens []string, idx int) int {
 	st.droppedFlags = append(st.droppedFlags, flag)
 	if isOutputUploadFlag(flag) {
 		st.warnings = append(st.warnings, "dropped output/upload flag "+flag)
 	}
-	if isSkippedValueLongFlag(flag) && !hasInline && idx+1 < len(tokens) {
-		return 1, nil
+	if isSkippedValueLongFlag(flag) {
+		return st.consumeSkippedLongFlag(flag, inlineVal, hasInline, tokens, idx)
 	}
-	return 0, nil
+	// Ambiguous unknown long flag without '=': if the next token does not start
+	// with '-', has no URL scheme, and another URL exists later in the command,
+	// consume and drop it with a warning so it cannot become the draft URL.
+	if !hasInline && idx+1 < len(tokens) && !strings.HasPrefix(tokens[idx+1], "-") && !looksLikeURL(tokens[idx+1]) && hasLaterURL(tokens[idx+2:]) {
+		st.warnings = append(st.warnings, "dropped unknown flag argument after "+flag)
+		return 1
+	}
+	return 0
+}
+
+func (st *curlState) consumeSkippedLongFlag(flag, inlineVal string, hasInline bool, tokens []string, idx int) int {
+	if hasInline {
+		if isSecretSkippedFlag(flag) {
+			st.extraSecrets = append(st.extraSecrets, inlineVal)
+		}
+		return 0
+	}
+	if idx+1 < len(tokens) {
+		if isSecretSkippedFlag(flag) {
+			st.extraSecrets = append(st.extraSecrets, tokens[idx+1])
+		}
+		return 1
+	}
+	return 0
+}
+
+func hasLaterURL(rest []string) bool {
+	for _, tok := range rest {
+		if looksLikeURL(tok) || looksLikeHostURL(tok) {
+			return true
+		}
+	}
+	return false
 }
 
 func (st *curlState) applyShortFlags(tokens []string, idx int) (int, error) {
@@ -195,25 +237,42 @@ func (st *curlState) applyShortFlags(tokens []string, idx int) (int, error) {
 			st.applyValueFlag(spec, val)
 			return consumed, nil
 		}
-		if consumed, done := st.dropUnknownShortFlag(short, rest != "", idx+1 < len(tokens)); done {
-			return consumed, nil
+		if isSkippedValueShortFlag(short) {
+			return st.consumeSkippedShortFlag(short, rest, tokens, idx), nil
+		}
+		if !st.recordDroppedShortFlag(short, rest) {
+			return 0, nil
 		}
 	}
 	return 0, nil
 }
 
-func (st *curlState) dropUnknownShortFlag(short string, hasInline, hasNext bool) (int, bool) {
+func (st *curlState) recordDroppedShortFlag(short, rest string) bool {
 	st.droppedFlags = append(st.droppedFlags, short)
 	if isOutputUploadFlag(short) {
 		st.warnings = append(st.warnings, "dropped output/upload flag "+short)
 	}
-	if !isSkippedValueShortFlag(short) {
-		return 0, false
+	return isSkippedBoolShortFlag(short) || allRemainingAreKnownBools(rest)
+}
+
+func (st *curlState) consumeSkippedShortFlag(short, rest string, tokens []string, idx int) int {
+	st.droppedFlags = append(st.droppedFlags, short)
+	if isOutputUploadFlag(short) {
+		st.warnings = append(st.warnings, "dropped output/upload flag "+short)
 	}
-	if hasInline || !hasNext {
-		return 0, true
+	if rest != "" {
+		if isSecretSkippedFlag(short) {
+			st.extraSecrets = append(st.extraSecrets, rest)
+		}
+		return 0
 	}
-	return 1, true
+	if idx+1 < len(tokens) {
+		if isSecretSkippedFlag(short) {
+			st.extraSecrets = append(st.extraSecrets, tokens[idx+1])
+		}
+		return 1
+	}
+	return 0
 }
 
 func resolveFlagValue(flag, inlineVal string, hasInline bool, tokens []string, idx int) (string, int, error) {
@@ -253,104 +312,24 @@ func (st *curlState) applyBoolFlag(flag string) bool {
 	return true
 }
 
-func isOutputUploadFlag(flag string) bool {
-	switch flag {
-	case "-o", "--output", "-O", "--remote-name", "-T", "--upload-file":
-		return true
-	default:
-		return false
-	}
-}
-
-func isSkippedValueShortFlag(flag string) bool {
-	switch flag {
-	case "-o", "-T", "-E", "-w", "-x", "-U", "-K", "-c", "-D", "-r":
-		return true
-	default:
-		return false
-	}
-}
-
-func isSkippedValueLongFlag(flag string) bool {
-	switch flag {
-	case "--output", "--upload-file", "--cert", "--key", "--cacert", "--capath",
-		"--retry", "--retry-delay", "--retry-max-time", "--write-out",
-		"--connect-timeout", "--proxy", "--proxy-user", "--resolve",
-		"--interface", "--limit-rate", "--config", "--cookie-jar",
-		"--dump-header", "--range", "--unix-socket":
-		return true
-	default:
-		return false
-	}
-}
-
-func lookupValueFlag(flag string) (string, bool) {
-	if spec, ok := lookupDataFlag(flag); ok {
-		return spec, true
-	}
-	return lookupMetaFlag(flag)
-}
-
-func lookupDataFlag(flag string) (string, bool) {
-	switch flag {
-	case "-d", "--data", "--data-raw", "--data-ascii":
-		return curlSpecData, true
-	case "--data-binary":
-		return curlSpecDataBinary, true
-	case "--data-urlencode":
-		return curlSpecDataURLEncode, true
-	case "-F", "--form", "--form-string":
-		return curlSpecForm, true
-	default:
-		return "", false
-	}
-}
-
-func lookupMetaFlag(flag string) (string, bool) {
-	switch flag {
-	case "-X", "--request":
-		return curlSpecMethod, true
-	case "-H", "--header":
-		return curlSpecHeader, true
-	case "-u", "--user":
-		return curlSpecUser, true
-	case "-b", "--cookie":
-		return curlSpecCookie, true
-	case "-A", "--user-agent":
-		return curlSpecUserAgent, true
-	case "-e", "--referer":
-		return curlSpecReferer, true
-	case "-m", "--max-time":
-		return curlSpecMaxTime, true
-	case "--url":
-		return curlSpecURL, true
-	default:
-		return "", false
-	}
-}
-
 func (st *curlState) applyValueFlag(spec, val string) {
 	switch spec {
 	case curlSpecMethod:
 		st.method = strings.ToUpper(strings.TrimSpace(val))
 	case curlSpecHeader:
 		st.addHeader(val)
-	case curlSpecData:
-		if strings.HasPrefix(val, "@") && len(val) > 1 {
-			st.filePath = val[1:]
-			st.warnings = append(st.warnings, fmt.Sprintf("file reference @%s was kept as a path only; ParseCurl never reads files from disk", val[1:]))
-			return
+	case curlSpecData, curlSpecDataBinary:
+		if !st.captureFileRef(val) {
+			st.dataItems = append(st.dataItems, val)
 		}
-		st.dataItems = append(st.dataItems, val)
-	case curlSpecDataBinary:
-		if strings.HasPrefix(val, "@") && len(val) > 1 {
-			st.filePath = val[1:]
-			st.warnings = append(st.warnings, fmt.Sprintf("file reference @%s was kept as a path only; ParseCurl never reads files from disk", val[1:]))
-			return
-		}
-		st.dataItems = append(st.dataItems, val)
 	case curlSpecDataURLEncode:
 		st.urlencItems = append(st.urlencItems, val)
+	case curlSpecJSON:
+		if !st.captureFileRef(val) {
+			st.jsonBody = val
+		}
+	case curlSpecURLQuery:
+		st.urlQueryItems = append(st.urlQueryItems, val)
 	case curlSpecForm:
 		st.addFormPart(val)
 	default:
@@ -358,11 +337,22 @@ func (st *curlState) applyValueFlag(spec, val string) {
 	}
 }
 
+func (st *curlState) captureFileRef(val string) bool {
+	if !strings.HasPrefix(val, "@") || len(val) <= 1 {
+		return false
+	}
+	st.filePath = val[1:]
+	st.warnings = append(st.warnings, fmt.Sprintf("file reference @%s was kept as a path only; ParseCurl never reads files from disk", val[1:]))
+	return true
+}
+
 func (st *curlState) applyMetaFlag(spec, val string) {
 	switch spec {
 	case curlSpecUser:
 		st.basicUser = val
 		st.hasBasicUser = true
+	case curlSpecBearerFlag:
+		st.oauth2Bearer = val
 	case curlSpecCookie:
 		st.cookies = append(st.cookies, val)
 	case curlSpecUserAgent:
@@ -384,6 +374,11 @@ func (st *curlState) applyMetaFlag(spec, val string) {
 }
 
 func (st *curlState) addHeader(raw string) {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "@") {
+		st.warnings = append(st.warnings, fmt.Sprintf("header file reference %s was skipped; ParseCurl never reads files from disk", trimmed))
+		return
+	}
 	colon := strings.IndexByte(raw, ':')
 	if colon < 0 {
 		return

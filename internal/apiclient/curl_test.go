@@ -30,6 +30,10 @@ func TestAPIE14ParseCurlTableAndSecurity(t *testing.T) {
 		t.Parallel()
 		testParseCurlFlagsQuotingAndWarnings(t)
 	})
+	t.Run("round2_userinfo_flags_urlencode_and_sanitization", func(t *testing.T) {
+		t.Parallel()
+		testParseCurlRound2Cases(t)
+	})
 	t.Run("size_limit_and_invalid_inputs", func(t *testing.T) {
 		t.Parallel()
 		testParseCurlLimitsAndInvalid(t)
@@ -232,7 +236,7 @@ func testParseCurlFlagsQuotingAndWarnings(t *testing.T) {
 
 func testParseCurlWarningsAndQuery(t *testing.T) {
 	t.Helper()
-	res2, err := ParseCurl(`curl x.example/h?z=1&a=2 -o out.txt -k -d @payload.bin https://second.example/x`)
+	res2, err := ParseCurl(`curl x.example/h?z=1&a=2 -o out.txt -k -d @payload.bin second.example/x`)
 	if err != nil {
 		t.Fatalf("warnings ParseCurl: %v", err)
 	}
@@ -317,12 +321,14 @@ func TestAPIE14ExportCurlNoRealSecret(t *testing.T) {
 }
 
 func FuzzAPIE14ParseCurl(f *testing.F) {
+	fuzzBearer := "Bearer " + curlTestSecret("fuzzb")
+	fuzzUserURL := "https://alice:" + curlTestSecret("fuzzu") + "@example.com/x"
 	for _, seed := range []string{
 		"curl https://example.com",
-		`curl -X POST -H 'Authorization: Bearer tok-fuzz-12345678' -d '{"a":1}' https://example.com/api`,
+		`curl -X POST -H 'Authorization: ` + fuzzBearer + `' -d '{"a":1}' https://example.com/api`,
 		`curl --unknown=secretflag -u user:pass -F 'a=@b.txt' 'https://example.com/?token=abc'`,
 		`curl -H "X-Cmd: $(id)" 'https://example.com/a'`,
-		`curl https://alice:secretpass@example.com/x`,
+		`curl ` + fuzzUserURL,
 		`curl -s=secretval -=foo https://example.com`,
 		`curl 'unterminated`,
 		"",

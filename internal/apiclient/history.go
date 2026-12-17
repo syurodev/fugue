@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,6 +25,8 @@ const (
 	MaxHistoryBodyBytes         = 1 << 20 // 1 MiB
 	MaxHistoryUncompressedBytes = 2 << 20 // 2 MiB
 	MaxHistoryList              = 500
+	MaxHistoryDisplayURLBytes   = 2048
+	MaxHistoryRequestNameBytes  = 256
 
 	HistoryOutcomeDone     = "done"
 	HistoryOutcomeError    = "error"
@@ -120,6 +123,7 @@ type historyBody struct {
 	RequestHeaders        []KeyValue     `json:"request_headers,omitempty"`
 	ResponseHeaders       []KeyValue     `json:"response_headers,omitempty"`
 	ResponseBody          string         `json:"response_body,omitempty"`
+	ResponseBodyBase64    string         `json:"response_body_b64,omitempty"`
 	ResponseBodyTruncated bool           `json:"response_body_truncated,omitempty"`
 	RequestBodyTruncated  bool           `json:"request_body_truncated,omitempty"`
 	Timings               PhaseTimings   `json:"timings,omitempty"`
@@ -178,14 +182,14 @@ func (s *Service) ListHistory(ctx context.Context, workspaceID string, limit, of
 	}
 	defer s.closeRows(ctx, rows)
 
-	entries, hasMore, err := s.scanHistorySummaries(rows, limit)
+	entries, hasMore, err := s.scanHistorySummaries(ctx, rows, limit)
 	if err != nil {
 		return HistoryListing{}, err
 	}
 	return HistoryListing{Entries: entries, HasMore: hasMore}, nil
 }
 
-func (s *Service) scanHistorySummaries(rows *sql.Rows, limit int) ([]HistorySummary, bool, error) {
+func (s *Service) scanHistorySummaries(ctx context.Context, rows *sql.Rows, limit int) ([]HistorySummary, bool, error) {
 	entries := make([]HistorySummary, 0)
 	hasMore := false
 	unlocked := s.vault != nil && s.vault.Snapshot().State == vault.StateUnlocked
@@ -194,7 +198,7 @@ func (s *Service) scanHistorySummaries(rows *sql.Rows, limit int) ([]HistorySumm
 			hasMore = true
 			break
 		}
-		item, err := s.scanOneSummaryRow(rows, unlocked)
+		item, err := s.scanOneSummaryRow(ctx, rows, unlocked)
 		if err != nil {
 			return nil, false, err
 		}
@@ -206,7 +210,7 @@ func (s *Service) scanHistorySummaries(rows *sql.Rows, limit int) ([]HistorySumm
 	return entries, hasMore, nil
 }
 
-func (s *Service) scanOneSummaryRow(rows *sql.Rows, unlocked bool) (HistorySummary, error) {
+func (s *Service) scanOneSummaryRow(ctx context.Context, rows *sql.Rows, unlocked bool) (HistorySummary, error) {
 	var (
 		item          HistorySummary
 		startMS       int64
@@ -225,11 +229,11 @@ func (s *Service) scanOneSummaryRow(rows *sql.Rows, unlocked bool) (HistorySumma
 		return item, nil
 	}
 	if err := s.applySealedSummary(&item, sealedSummary); err != nil {
-		if errors.Is(err, vault.ErrLocked) || errcode.CodeOf(err) == errcode.APIClientVaultLocked {
-			item.DetailsSealed = true
-			return item, nil
+		item.DetailsSealed = true
+		if !errors.Is(err, vault.ErrLocked) && errcode.CodeOf(err) != errcode.APIClientVaultLocked {
+			s.logger.WarnContext(ctx, "unseal apiclient history summary failed", "code", string(errcode.CodeOf(err)))
 		}
-		return HistorySummary{}, err
+		return item, nil
 	}
 	return item, nil
 }
@@ -316,7 +320,7 @@ func (s *Service) openHistoryEntry(sum *HistorySummary, sealed []byte) (HistoryE
 	defer clear(jsonBytes)
 
 	var body historyBody
-	if err := json.Unmarshal(jsonBytes, &body); err != nil {
+	if err = json.Unmarshal(jsonBytes, &body); err != nil {
 		return HistoryEntry{}, errcode.Wrap(errcode.Internal, "decode apiclient history", err)
 	}
 	req := Request{
@@ -333,6 +337,10 @@ func (s *Service) openHistoryEntry(sum *HistorySummary, sealed []byte) (HistoryE
 	if body.Request.HTTP != nil {
 		req.Target = body.Request.HTTP
 	}
+	respBytes, err := decodeHistoryResponseBody(&body)
+	if err != nil {
+		return HistoryEntry{}, err
+	}
 	return HistoryEntry{
 		Summary:               *sum,
 		RequestPath:           body.RequestPath,
@@ -340,7 +348,7 @@ func (s *Service) openHistoryEntry(sum *HistorySummary, sealed []byte) (HistoryE
 		StatusText:            body.StatusText,
 		RequestHeaders:        body.RequestHeaders,
 		ResponseHeaders:       body.ResponseHeaders,
-		ResponseBody:          []byte(body.ResponseBody),
+		ResponseBody:          respBytes,
 		ResponseBodyTruncated: body.ResponseBodyTruncated,
 		RequestBodyTruncated:  body.RequestBodyTruncated,
 		Timings:               body.Timings,
@@ -353,6 +361,17 @@ func (s *Service) openHistoryEntry(sum *HistorySummary, sealed []byte) (HistoryE
 		SavedToFile:           body.SavedToFile,
 		SavedPath:             body.SavedPath,
 	}, nil
+}
+
+func decodeHistoryResponseBody(body *historyBody) ([]byte, error) {
+	if body.ResponseBodyBase64 == "" {
+		return []byte(body.ResponseBody), nil
+	}
+	dec, err := base64.StdEncoding.DecodeString(body.ResponseBodyBase64)
+	if err != nil {
+		return nil, errcode.Wrap(errcode.Internal, "decode apiclient binary response", err)
+	}
+	return dec, nil
 }
 
 // ClearHistory deletes all history entries for workspaceID and returns the count.

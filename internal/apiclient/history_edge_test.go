@@ -19,9 +19,10 @@ func testHistoryOutcomesIsolationAndLockedVault(t *testing.T) {
 	t.Helper()
 	f := newHistoryFixture(t)
 	cctx, cancel := context.WithCancel(t.Context())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cancel()
-		w.WriteHeader(http.StatusOK)
+		<-r.Context().Done()
 	}))
 	defer srv.Close()
 
@@ -39,7 +40,7 @@ func testHistoryOutcomesIsolationAndLockedVault(t *testing.T) {
 		WorkspaceID: "ws-a",
 		InlineRequest: &Request{
 			Schema: 1, Name: "ErrReq", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://127.0.0.1:1"},
+			Target: &HTTPTarget{Method: http.MethodGet, URL: testUnreachableURL},
 		},
 	}, func(ExchangeEvent) error { return nil }); err == nil {
 		t.Fatal("expected error send to fail")
@@ -256,7 +257,7 @@ func testHistoryPreExchangeAndLocked(t *testing.T) {
 		WorkspaceID: "ws-locked-send",
 		InlineRequest: &Request{
 			Schema: 1, Name: "LockedSend", Protocol: ProtocolHTTP,
-			Target: &HTTPTarget{Method: http.MethodGet, URL: "http://127.0.0.1:1"},
+			Target: &HTTPTarget{Method: http.MethodGet, URL: testUnreachableURL},
 		},
 	}, func(ExchangeEvent) error { return nil }); err == nil {
 		t.Fatal("expected send to fail")
@@ -267,5 +268,155 @@ func testHistoryPreExchangeAndLocked(t *testing.T) {
 	}
 	if !strings.Contains(f.logs.String(), string(errcode.APIClientVaultLocked)) {
 		t.Fatalf("expected vault_locked info log, got %q", f.logs.String())
+	}
+}
+
+func testHistoryCorruptRowsBinaryUTF8AndBoundaries(t *testing.T) {
+	t.Helper()
+	testHistoryCorruptAndForeignRows(t)
+	testHistoryHTMLBinaryAndUTF8Cut(t)
+	testHistoryExactSizeBoundaries(t)
+}
+
+const testUnreachableURL = "http://127.0.0.1:1"
+
+func testHistoryCorruptAndForeignRows(t *testing.T) {
+	t.Helper()
+	f := newHistoryFixture(t)
+	if err := f.svc.Send(t.Context(), &SendInput{
+		WorkspaceID: "ws-mix",
+		InlineRequest: &Request{
+			Schema: 1, Name: "GoodRow", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: testUnreachableURL},
+		},
+	}, func(ExchangeEvent) error { return nil }); err == nil {
+		t.Fatal("expected error send")
+	}
+	foreignSum, err := f.vault.SealRecord(historySummaryBinding("other-ws", "id-foreign"), []byte(`{"request_name":"x"}`))
+	if err != nil {
+		t.Fatalf("SealRecord foreign: %v", err)
+	}
+	insertRawHistorySummaryRow(t, f, "000-corrupt", []byte("not-a-valid-envelope"))
+	insertRawHistorySummaryRow(t, f, "001-foreign", foreignSum)
+
+	listing, err := f.svc.ListHistory(t.Context(), "ws-mix", 10, 0)
+	if err != nil || len(listing.Entries) != 3 {
+		t.Fatalf("ListHistory(ws-mix) = (%+v, %v), want 3 entries", listing, err)
+	}
+	assertCorruptAndForeignSummaries(t, listing.Entries)
+}
+
+func insertRawHistorySummaryRow(t *testing.T, f *historyFixture, id string, sum []byte) {
+	t.Helper()
+	if _, err := f.db.ExecContext(t.Context(),
+		`INSERT INTO apiclient_history (history_id, workspace_id, started_at, outcome, key_id, sealed_summary, sealed_body) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, "ws-mix", f.clk.Now().Add(-time.Minute).UnixMilli(), HistoryOutcomeError, historyKeyID, sum, []byte("b")); err != nil {
+		t.Fatalf("insert %s: %v", id, err)
+	}
+}
+
+func assertCorruptAndForeignSummaries(t *testing.T, entries []HistorySummary) {
+	t.Helper()
+	var (
+		goodFound   bool
+		sealedCount int
+	)
+	for i := range entries {
+		e := &entries[i]
+		if e.RequestName == "GoodRow" && !e.DetailsSealed {
+			goodFound = true
+		} else if e.DetailsSealed {
+			sealedCount++
+		}
+	}
+	if !goodFound || sealedCount != 2 {
+		t.Fatalf("expected 1 good + 2 sealed rows, got good=%v sealed=%d", goodFound, sealedCount)
+	}
+}
+
+func testHistoryHTMLBinaryAndUTF8Cut(t *testing.T) {
+	t.Helper()
+	f := newHistoryFixture(t)
+	// L-a: HTML-heavy (<>&) 1 MiB response + 256 KiB request body preserves full response.
+	htmlResp := strings.Repeat("<tag>&", MaxHistoryBodyBytes/6)
+	reqBody := strings.Repeat("Q", MaxHistoryRequestBodyBytes)
+	f.files.data[".fugue/api/environments/dev.yaml"] = "schema: 1\nname: dev\nenv_label: dev\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bin" {
+			w.WriteHeader(http.StatusOK)
+			if _, werr := w.Write([]byte{0xff, 0xfe, 0x00, 0x80, 'o', 'k'}); werr != nil {
+				t.Errorf("write bin: %v", werr)
+			}
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		if _, werr := w.Write([]byte(htmlResp)); werr != nil {
+			t.Errorf("write html: %v", werr)
+		}
+	}))
+	defer srv.Close()
+
+	if err := f.svc.Send(t.Context(), &SendInput{
+		WorkspaceID: "ws-html", EnvironmentName: testEnvDev,
+		InlineRequest: &Request{
+			Schema: 1, Name: "HTMLHeavy", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodPost, URL: srv.URL + "/html", Body: &Body{Kind: BodyText, Text: reqBody}},
+		},
+	}, func(ExchangeEvent) error { return nil }); err != nil {
+		t.Fatalf("Send HTMLHeavy: %v", err)
+	}
+	sum, ok := findHistorySummaryByName(t, f, "ws-html", "HTMLHeavy")
+	if !ok {
+		t.Fatal("HTMLHeavy not found")
+	}
+	entry, err := f.svc.GetHistoryEntry(t.Context(), "ws-html", sum.HistoryID)
+	if err != nil || len(entry.ResponseBody) != len(htmlResp) {
+		t.Fatalf("HTMLHeavy len=%d want %d (err=%v)", len(entry.ResponseBody), len(htmlResp), err)
+	}
+
+	// L-a: non-UTF-8 binary response is lossless.
+	f.clk.Advance(time.Millisecond)
+	if sendErr := f.svc.Send(t.Context(), &SendInput{
+		WorkspaceID: "ws-html", EnvironmentName: testEnvDev,
+		InlineRequest: &Request{
+			Schema: 1, Name: "BinResp", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: srv.URL + "/bin"},
+		},
+	}, func(ExchangeEvent) error { return nil }); sendErr != nil {
+		t.Fatalf("Send BinResp: %v", sendErr)
+	}
+	binSum, _ := findHistorySummaryByName(t, f, "ws-html", "BinResp")
+	binEntry, err := f.svc.GetHistoryEntry(t.Context(), "ws-html", binSum.HistoryID)
+	if err != nil || !bytes.Equal(binEntry.ResponseBody, []byte{0xff, 0xfe, 0x00, 0x80, 'o', 'k'}) {
+		t.Fatalf("BinResp = (%x, %v)", binEntry.ResponseBody, err)
+	}
+
+	// L-b: trimUTF8 never exceeds MaxHistoryBodyBytes on multi-byte rune boundary.
+	utfStr := strings.Repeat("é", MaxHistoryBodyBytes/2+5)
+	trimmed := trimUTF8(utfStr, MaxHistoryBodyBytes)
+	if len(trimmed) > MaxHistoryBodyBytes {
+		t.Fatalf("trimUTF8 len = %d > %d", len(trimmed), MaxHistoryBodyBytes)
+	}
+}
+
+func testHistoryExactSizeBoundaries(t *testing.T) {
+	t.Helper()
+	// L-h: exact MaxHistoryUncompressedBytes and maxSealedHistoryPlaintext round-trip.
+	body := historyBody{ResponseBody: strings.Repeat("A", MaxHistoryBodyBytes)}
+	gz, err := encodeHistoryBody(&body)
+	if err != nil {
+		t.Fatalf("encodeHistoryBody: %v", err)
+	}
+	if len(gz) > maxSealedHistoryPlaintext {
+		t.Fatalf("encoded len %d > %d", len(gz), maxSealedHistoryPlaintext)
+	}
+	exactBuf := bytes.Repeat([]byte("X"), MaxHistoryUncompressedBytes)
+	exactGZ, err := gzipBytes(exactBuf)
+	if err != nil {
+		t.Fatalf("gzipBytes exact: %v", err)
+	}
+	got, err := gunzipIfCompressed(exactGZ)
+	if err != nil || len(got) != MaxHistoryUncompressedBytes {
+		t.Fatalf("gunzipIfCompressed exact = (len=%d, err=%v)", len(got), err)
 	}
 }
