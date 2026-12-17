@@ -30,8 +30,12 @@ pub struct StreamConfig {
 
 impl StreamConfig {
     pub fn from_env() -> Self {
-        let on = |name: &str, default: bool| std::env::var(name).map_or(default, |v| v != "0");
-        Self { stream: on("FUGUE_STREAM", true), autoscroll: on("FUGUE_AUTOSCROLL", false), cap: on("FUGUE_STREAM_CAP", false) }
+        use crate::env_flag;
+        Self {
+            stream: env_flag("FUGUE_STREAM", true),
+            autoscroll: env_flag("FUGUE_AUTOSCROLL", false),
+            cap: env_flag("FUGUE_STREAM_CAP", false),
+        }
     }
 }
 

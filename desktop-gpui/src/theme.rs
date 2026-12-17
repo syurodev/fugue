@@ -104,7 +104,7 @@ pub fn load_fonts(cx: &mut App) {
         include_bytes!("../../desktop/src/kit/fonts/Inter-SemiBold.ttf").as_slice(),
         include_bytes!("../../desktop/src/kit/fonts/JetBrainsMono-Regular.ttf").as_slice(),
     ];
-    cx.text_system().add_fonts(fonts.into_iter().map(Cow::Borrowed).collect()).expect("bundled Inter fonts are valid");
+    cx.text_system().add_fonts(fonts.into_iter().map(Cow::Borrowed).collect()).expect("bundled Inter and JetBrains Mono fonts are valid");
 }
 
 /// Switches the Kit theme to `mode` and overlays the Fugue tokens on it.

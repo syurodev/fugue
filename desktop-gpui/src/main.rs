@@ -107,6 +107,20 @@ fn initial_mode(cx: &App) -> ThemeMode {
     }
 }
 
+/// Reads a boolean switch: `1/true/yes/on` or `0/false/no/off`, case-insensitive. Unset gives `default`;
+/// any other value warns once on stderr and also gives `default`.
+pub fn env_flag(name: &str, default: bool) -> bool {
+    let Ok(raw) = std::env::var(name) else { return default };
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => true,
+        "0" | "false" | "no" | "off" => false,
+        _ => {
+            eprintln!("{name}={raw:?} is not a boolean (use 1/true/yes/on or 0/false/no/off); using the default {default}");
+            default
+        }
+    }
+}
+
 fn main() {
     let launched = Instant::now();
     gpui_platform::application().with_assets(gpui_kit_assets::AllAssets).run(move |cx| {

@@ -24,10 +24,14 @@ cargo run              # debug
 cargo run --release
 ```
 
-- Environment switches: `FUGUE_STREAM=0` stops streaming; `FUGUE_AUTOSCROLL=1` sweeps the list instead of
-  following the tail; `FUGUE_STREAM_CAP=1` drops the oldest item per arrival so a long run holds 10,000
-  items; `FUGUE_PERF=1` logs first paint and frame intervals to stderr. `measure.sh idle|stream|scroll`
-  drives them and reads `/proc` (see Measurements).
+- Environment switches, all booleans: `1/true/yes/on` or `0/false/no/off`, case-insensitive. Unset uses the
+  default; an unknown value uses the default after one warning on stderr.
+  - `FUGUE_STREAM` (default on): `0` stops streaming.
+  - `FUGUE_AUTOSCROLL` (default off): `1` sweeps the list instead of following the tail.
+  - `FUGUE_STREAM_CAP` (default off): `1` drops the oldest item per arrival so a long run holds 10,000 items.
+    Without it the default run grows without bound, about 1,200 items per minute.
+  - `FUGUE_PERF` (default off): `1` logs time to first paint and frame intervals to stderr.
+  - `measure.sh idle|stream|scroll` drives them and reads `/proc` (see Measurements).
 - Light/dark: `Ctrl+Shift+L` (`Cmd+Shift+L` on macOS). `FUGUE_THEME=dark|light` picks the starting theme;
   without it the system appearance is used.
 - Rust 1.100 or newer (tested with 1.100.1).
@@ -54,10 +58,13 @@ Linux build notes:
 
 `gpui` and `gpui-component` are the two crates the spike is about. `gpui_platform` is required to start a
 GPUI `Application` (the Kit umbrella crate `gpui-kit` normally hides it). `gpui-kit-assets` supplies the
-Lucide icons. The Inter font is read from `desktop/src/kit/fonts/` at compile time (SIL OFL), so the two
-frames cannot drift apart. Everything else in `Cargo.lock` is transitive.
+Lucide icons. Inter and JetBrains Mono are read from `desktop/src/kit/fonts/` at compile time (SIL OFL; JetBrains Mono's
+licence is `desktop/src/kit/fonts/JetBrainsMono-OFL.txt`), so the two frames cannot drift apart. Everything
+else in `Cargo.lock` is transitive.
 
 The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-ext`) and no GPL-only packages.
+It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they compile C through `cc`, and
+`tree-sitter-json` comes in through the Kit's `tree-sitter` feature (the five grammars above are ours).
 
 ## Layout of the code
 
@@ -72,7 +79,7 @@ The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-
 | `src/transcript/view.rs`, `stream.rs` | Kit `MessageScroller` host; streaming, auto-scroll and cap timers |
 | `src/transcript/row*.rs` | Row renderers: user bubble, Markdown and code, tool row, diff |
 | `src/composer.rs` | Floating composer: Kit multi-line input, Enter sends, Shift+Enter adds a line |
-| `src/perf.rs` | `FUGUE_PERF=1` first-paint and frame-interval logging |
+| `src/perf.rs` | `FUGUE_PERF=1` first-paint, frame-interval and stall logging |
 | `measure.sh` | Runs the app and reads PSS and CPU from `/proc` |
 | `src/sample_data.rs` | Names and states from `sampleData.ts` |
 | `src/widgets.rs` | Shared icon button builder |
@@ -89,6 +96,10 @@ Measured on Ubuntu GNOME Wayland (real session, GPU), x86_64, Rust 1.100.1, rele
 | Release rebuild after editing this crate | about 2 min 44 s (thin LTO relinks the whole graph) |
 | Binary size (stripped) | 44.3 MiB |
 | Idle RAM, 12 s after launch, sum of PSS from `/proc/<pid>/smaps_rollup` | about 111 MiB (3 runs: 113.1, 113.5, 113.7 MB; one process, 31 threads) |
+
+The 111 MiB above is the FUG-379 frame alone (12 s after launch, earlier build). The transcript idle figure in
+Measurements is about 90 MiB (15 s after launch, this build). They differ and the reason is not known: timing
+and build differ, but I did not measure which one accounts for the gap.
 
 For comparison, Electron's shell measured about 209 MiB PSS with no window open. This frame is static and
 tiny, so the number says what GPUI costs at rest, not what a full client will cost.
@@ -126,7 +137,7 @@ What was hard or missing:
 - Overflow clipping is rectangular, so a child with a background touching a rounded island corner must round
   itself. The frame avoids this by keeping backgrounds off the corners.
 - Linux build friction: a shadowing `pkg-config`, a 4 minute debug and 8 minute release first build, a 44 MiB
-  binary, and about 8,000 lines of `Cargo.lock` (756 packages).
+  binary, and about 8,000 lines of `Cargo.lock` (765 packages).
 - Headless capture needs a compositor stand-in, because client-side decorations are off without one.
 - Text on lavapipe (software Vulkan) uses subpixel antialiasing, which is visible if you zoom a capture.
 
@@ -182,28 +193,42 @@ on return, on a background task, and the row height can change a frame later.
 
 Machine: the owner's Ubuntu GNOME Wayland session with GPU, release build, window 1520x980, 10,000 items.
 All numbers below come from that real Wayland session (not Xvfb, not lavapipe), via `measure.sh`.
-The window must stay visible: GNOME stops frame callbacks for a covered window, so `perf.rs` counts gaps over
-one second as stalls and keeps them out of the percentiles.
+The window must stay visible: GNOME stops frame callbacks for a covered window. `perf.rs` treats every gap over
+one second as a stall: it counts them, sums them, and keeps them out of the percentiles. Each 5 s report
+and the final line print `stalls`, `stalled_s` and `longest_stall_ms`; a thread also prints `open_gap_ms`
+each second while a gap is still open.
 
 | Metric (Electron budget, desktop-shell section 7) | Result | Budget |
 | --- | --- | --- |
-| Launch to first paint, 10,000 items (9 launches) | 184 to 279 ms, median about 230 ms | <= 500 ms |
+| Time from `main` to the first paint call (excludes exec and dynamic loading; Markdown rows may still be parsing), 10,000 items (9 launches) | 184 to 279 ms, median about 230 ms | <= 500 ms |
 | Total PSS, idle, 10,000 items, 15 s after launch | 90.0 MiB | n/a |
 | Total PSS, streaming 5 min with the item count held at 10,000 (`FUGUE_STREAM_CAP=1`) | 100.1 MiB at 15 s, 97.6 MiB at 5 min 15 s | flat |
-| Frame interval, streaming, whole 5 min (15,104 frames after a 5 s warm-up) | p50 16.7 ms, p95 17.6 ms, longest 635.6 ms | 60 fps |
+| Frame interval, streaming, whole 5 min (15,104 painted frames after a 5 s warm-up; 5 min at 60 fps would be about 18,500) | p50 16.7 ms, p95 17.6 ms, longest 635.6 ms, excluding gaps over 1 s | 60 fps |
+| Stalls (gaps over 1 s), same 5 min run | 3 stalls listed by the old probe, longest 8.6 s; the other roughly 55 s without frames were not counted, so the total stalled time is not known | 0 |
+| Re-run, streaming 2 min, `FUGUE_STREAM_CAP=1`, new probe (window visibility not guaranteed, see below) | about 2,340 frames; after warm-up p50 16.9 ms, p95 41.0 ms, longest 405 ms excluding stalls; 6 stalls, 79.7 s stalled, longest 57.8 s | 60 fps |
 | Frame interval, fast auto-scroll, 60 s (3,285 frames) | p50 16.7 ms, p95 18.9 ms, longest 34.0 ms | 60 fps |
 | CPU, idle, 30 s | 0.03% of one core | <= 1% |
 | CPU while streaming / while auto-scrolling (for headroom) | 20.4% / 31.8% of one core | n/a |
 
 Notes on reading these:
 
-- A frame interval is the time between two painted frames, so it is capped by vsync at 16.7 ms. It shows
-  that no frame was dropped; it does not show how much headroom a frame has. The CPU rows are the headroom.
-- The 635.6 ms longest streaming interval is one frame in the real session; during that run three gaps of
-  more than a second (longest 8.6 s) were excluded as stalls, which I attribute to the window being covered
-  while the machine was in use, but the cause of the 635 ms hitch was not isolated.
+- A frame interval is the time between two painted frames, so it is vsync-capped intervals between painted
+  frames, excluding gaps over 1 s, which are reported separately as stalls. It does not show how much
+  headroom a frame has; the CPU rows are the headroom.
+- The 5-minute run's frame count (15,104) is about 3,400 below 60 fps over 315 s. The old probe kept only the
+  three stalls it saw, which add up to at most about 26 s, so about 55 s without frames went unreported. The
+  probe now counts every gap.
+- The 635.6 ms longest streaming interval is one frame in the real session and is unexplained.
+- Stalls still happen. In the 2-minute re-run the app painted at 60 fps for about 25 s, then ran at about
+  25 fps (p50 about 40 ms) and then stopped getting frames for 3 to 58 s at a time (6 stalls, 79.7 s of 125 s).
+  Another run the same hour had no stalls but ran at about 25 fps throughout. I could not bring the window to
+  the front or confirm it was uncovered while the IDE, a VM and other apps were running on the machine, so I
+  cannot say the window was visible. The pattern (frame callbacks throttled and then withheld) matches GNOME
+  not scheduling a covered window, but the logs do not show the cause, so it is unexplained. A clean
+  visible-window run is still owed.
 - The streaming run was repeated with the cap on so item count is constant: that is what makes the PSS a
-  leak test. Without the cap the transcript grows by about 1,200 items per minute.
+  leak test. The default run (no cap) grows without bound, about 1,200 items per minute; `FUGUE_STREAM_CAP=1`
+  holds it at 10,000.
 - An earlier idle run showed 1.13% CPU because the mouse was over the window; with the window left alone the
   process makes no frames and uses 0 ticks in 40 s.
 - Auto-scroll sweeps rows 1,500 to 8,500 at one row per 16 ms (about 60 rows, roughly 6,000 px, per second), so it is a fast

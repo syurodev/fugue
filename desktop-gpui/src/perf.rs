@@ -1,12 +1,15 @@
-//! `FUGUE_PERF=1`: logs time to first paint and frame intervals to stderr.
+//! `FUGUE_PERF=1`: logs time to the first paint call and frame intervals to stderr.
 //!
 //! The probe is a zero-size canvas painted last, so each timestamp is taken after the rest of the
 //! frame has been painted. An interval is the time between two painted frames: while the view is
 //! animating it is the frame time (16.7 ms at 60 fps); it is only meaningful during streaming or
-//! scrolling, when something asks for a frame every tick. Gaps over a second are reported as stalls.
+//! scrolling, when something asks for a frame every tick. Every gap over a second is a stall: it is counted,
+//! summed and kept out of the percentiles, and each report prints the count, total and longest.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -27,13 +30,18 @@ pub struct Perf {
     window: Vec<f64>,
     total: Vec<f64>,
     stalls: Vec<f64>,
+    /// Nanoseconds from launch to the latest frame, read by the watchdog thread.
+    last_frame_ns: Arc<AtomicU64>,
 }
 
 impl Perf {
     /// `None` unless `FUGUE_PERF` is set, so the probe costs nothing in normal use.
     pub fn from_env(launched: Instant) -> Option<Rc<RefCell<Self>>> {
-        std::env::var_os("FUGUE_PERF").map(|_| {
+        crate::env_flag("FUGUE_PERF", false).then(|| {
+            let last_frame_ns = Arc::new(AtomicU64::new(0));
+            watchdog(launched, last_frame_ns.clone());
             Rc::new(RefCell::new(Self {
+                last_frame_ns,
                 launched,
                 first_paint: None,
                 last_frame: None,
@@ -48,7 +56,9 @@ impl Perf {
     fn frame(&mut self) {
         let now = Instant::now();
         let first = *self.first_paint.get_or_insert_with(|| {
-            eprintln!("perf first_paint_ms={:.1}", (now - self.launched).as_secs_f64() * 1e3);
+            // Time from `main` to the first paint call: excludes exec and dynamic loading, and Markdown
+            // rows may still be parsing.
+            eprintln!("perf main_to_first_paint_ms={:.1}", (now - self.launched).as_secs_f64() * 1e3);
             now
         });
         if let Some(last) = self.last_frame {
@@ -63,19 +73,38 @@ impl Perf {
             }
         }
         self.last_frame = Some(now);
+        self.last_frame_ns.store((now - self.launched).as_nanos() as u64, Ordering::Relaxed);
         if now - self.last_report >= REPORT_EVERY {
             self.last_report = now;
             let longest_stall = self.stalls.iter().copied().fold(0.0, f64::max);
+            let stalled_s = self.stalls.iter().fold(0.0, |a, b| a + b) / 1e3;
             eprintln!(
-                "perf window {} | total {} | stalls={} longest_stall={:.0}ms",
+                "perf window {} | total {} | stalls={} stalled_s={:.1} longest_stall_ms={:.0}",
                 summary(&mut self.window),
                 summary(&mut self.total.clone()),
                 self.stalls.len(),
+                stalled_s,
                 longest_stall
             );
             self.window.clear();
         }
     }
+}
+
+/// A gap is only recorded when the next frame ends it, so a window that never wakes again would leave
+/// no trace. This thread prints the gap that is still open, once per second, while it lasts.
+fn watchdog(launched: Instant, last_frame_ns: Arc<AtomicU64>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let last = last_frame_ns.load(Ordering::Relaxed);
+        if last == 0 {
+            continue;
+        }
+        let gap_ms = launched.elapsed().as_secs_f64() * 1e3 - last as f64 / 1e6;
+        if gap_ms > STALL_MS {
+            eprintln!("perf open_gap_ms={gap_ms:.0}");
+        }
+    });
 }
 
 fn summary(ms: &mut [f64]) -> String {
