@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 )
@@ -177,20 +178,24 @@ func (st *curlState) applyLongFlag(tokens []string, idx int) (int, error) {
 
 func (st *curlState) applyShortFlags(tokens []string, idx int) (int, error) {
 	tok := tokens[idx]
-	for j := 1; j < len(tok); j++ {
-		short := "-" + tok[j:j+1]
+	for j, r := range tok[1:] {
+		if r == '=' {
+			return 0, nil
+		}
+		short := "-" + string(r)
+		rest := tok[1+j+utf8.RuneLen(r):]
 		if st.applyBoolFlag(short) {
 			continue
 		}
 		if spec, ok := lookupValueFlag(short); ok {
-			val, consumed, err := resolveFlagValue(short, tok[j+1:], j+1 < len(tok), tokens, idx)
+			val, consumed, err := resolveFlagValue(short, rest, rest != "", tokens, idx)
 			if err != nil {
 				return 0, err
 			}
 			st.applyValueFlag(spec, val)
 			return consumed, nil
 		}
-		if consumed, done := st.dropUnknownShortFlag(short, j+1 < len(tok), idx+1 < len(tokens)); done {
+		if consumed, done := st.dropUnknownShortFlag(short, rest != "", idx+1 < len(tokens)); done {
 			return consumed, nil
 		}
 	}

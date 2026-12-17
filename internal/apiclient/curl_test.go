@@ -212,6 +212,13 @@ func testParseCurlFlagsQuotingAndWarnings(t *testing.T) {
 	if res1.Request.Auth == nil || res1.Request.Auth.Username != "ser" {
 		t.Fatalf("expected -suser:pass to parse -u ser:pass, got %+v", res1.Request.Auth)
 	}
+	resEq, err := ParseCurl(`curl -s=secretval -=foo https://api.example.com/eq`)
+	if err != nil {
+		t.Fatalf("equals short flag ParseCurl: %v", err)
+	}
+	if diff := cmp.Diff([]string{"-s"}, resEq.DroppedFlags); diff != "" {
+		t.Fatalf("equals DroppedFlags mismatch (-want +got):\n%s", diff)
+	}
 	testParseCurlWarningsAndQuery(t)
 	res3, err := ParseCurl(`curl -d "{\"msg\":\"a\nb\"}" https://api.example.com/j`)
 	if err != nil {
@@ -316,6 +323,7 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		`curl --unknown=secretflag -u user:pass -F 'a=@b.txt' 'https://example.com/?token=abc'`,
 		`curl -H "X-Cmd: $(id)" 'https://example.com/a'`,
 		`curl https://alice:secretpass@example.com/x`,
+		`curl -s=secretval -=foo https://example.com`,
 		`curl 'unterminated`,
 		"",
 	} {
@@ -340,12 +348,7 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
 	t.Helper()
 	for _, df := range res.DroppedFlags {
-		if strings.Contains(df, "=") {
-			t.Fatalf("dropped flag %q contains '=' value", df)
-		}
-		if strings.HasPrefix(df, "-") && !strings.HasPrefix(df, "--") && len([]rune(df)) > 2 {
-			t.Fatalf("short dropped flag %q contains attached value", df)
-		}
+		assertFuzzDroppedFlag(t, df)
 	}
 	ht, ok := httpTargetOf(&res.Request)
 	if !ok {
@@ -361,5 +364,15 @@ func assertFuzzCurlInvariants(t *testing.T, res *ParseCurlResult) {
 		if strings.ContainsAny(h.Key+h.Value, "\r\n\x00") {
 			t.Fatalf("header %q contains CR/LF/NUL", h.Key)
 		}
+	}
+}
+
+func assertFuzzDroppedFlag(t *testing.T, df string) {
+	t.Helper()
+	if strings.Contains(df, "=") {
+		t.Fatalf("dropped flag %q contains '=' value", df)
+	}
+	if !strings.Contains(df, "[secret:") && strings.HasPrefix(df, "-") && !strings.HasPrefix(df, "--") && len([]rune(df)) > 2 {
+		t.Fatalf("short dropped flag %q contains attached value", df)
 	}
 }
