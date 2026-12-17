@@ -102,6 +102,7 @@ type (
 type moduleServices struct {
 	databaseService  *DatabaseService
 	apiClientService *APIClientService
+	argocdService    *ArgoCDService
 }
 
 // APIClientService composes internal/apiclient behind the Host API with

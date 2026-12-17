@@ -155,23 +155,16 @@ func initTranscriptsAndSecrets(
 	}
 	hp.rt.databaseService = dbSvc
 	usage.set(dbSvc)
-	return transcripts, initAPIClient(hp, store, dbSvc, sshSvc, transcripts, v, secSvc, deps)
-}
-
-// newHostVault opens the host vault and the Host API vault service over it;
-// the service is published on hp before any later step can fail, so the
-// caller's error paths own closing it.
-func newHostVault(ctx context.Context, hp *HostProcess, store *storage.Store, deps *HostDeps) (*vault.Service, *VaultService, error) {
-	v, err := vault.NewService(ctx, vault.NewSQLKeyringStore(store.DB()), deps.IDs)
-	if err != nil {
-		return nil, nil, errcode.Wrap(errcode.Internal, "create the host vault", err)
+	if err := initAPIClient(hp, store, dbSvc, sshSvc, transcripts, v, secSvc, deps); err != nil {
+		return nil, err
 	}
-	vaultSvc, err := newVaultService(v, hp.rt.hub, deps.Clock)
-	if err != nil {
-		return nil, nil, errcode.Wrap(errcode.Internal, "create the host vault service", err)
+	if err := initArgoCD(hp, store, v, secSvc, deps); err != nil {
+		hp.rt.apiClientService.Close()
+		dbSvc.Close()
+		sshSvc.Close()
+		return nil, errors.Join(err, transcripts.Close())
 	}
-	hp.rt.vaultService = vaultSvc
-	return v, vaultSvc, nil
+	return transcripts, nil
 }
 
 func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendorstore.Store, transcripts *Transcripts, v *vault.Service, deps *HostDeps) (*VendorSessions, error) {

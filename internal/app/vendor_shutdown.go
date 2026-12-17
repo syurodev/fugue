@@ -27,6 +27,9 @@ func (hp *HostProcess) wireVendorShutdown(base context.Context, sd vendorShutdow
 		if hp.rt.apiClientService != nil {
 			hp.rt.apiClientService.Close()
 		}
+		if hp.rt.argocdService != nil {
+			hp.rt.argocdService.Close()
+		}
 		// The database service goes first: its pools forward through the tunnels.
 		if hp.rt.databaseService != nil {
 			hp.rt.databaseService.Close()

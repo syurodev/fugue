@@ -37,11 +37,12 @@ type databaseServiceProvider interface {
 	DatabaseService() (*app.DatabaseService, error)
 }
 
-// registerModuleServices mounts the SSH, Database and API client module services.
+// registerModuleServices mounts the SSH, Database, API client and ArgoCD module services.
 func registerModuleServices(handler *http.ServeMux, backend app.Backend) {
 	handler.Handle(sshServiceRoute(backend))
 	handler.Handle(databaseServiceRoute(backend))
 	handler.Handle(apiClientServiceRoute(backend))
+	handler.Handle(argocdServiceRoute(backend))
 	handler.Handle(uiactionsServiceRoute(backend))
 }
 
