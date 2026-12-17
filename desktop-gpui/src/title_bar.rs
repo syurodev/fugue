@@ -6,7 +6,6 @@ use gpui::{div, px, Context, IntoElement};
 use gpui_component::{h_flex, TitleBar};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::sample_data::WINDOW_TITLE;
 use crate::theme::Tokens;
 use crate::widgets::{icon_button, no_click, ICON_SM};
 use crate::AppFrame;
@@ -33,7 +32,7 @@ impl AppFrame {
             .gap_1()
             .items_center()
             .child(div().w(px(36.0)).flex().justify_center().child(toggle))
-            .child(div().text_size(px(12.0)).font_weight(gpui::FontWeight::MEDIUM).text_color(muted).child(WINDOW_TITLE));
+            .child(div().text_size(px(12.0)).font_weight(gpui::FontWeight::MEDIUM).text_color(muted).child(self.breadcrumb()));
 
         let right = h_flex()
             .gap(px(2.0))

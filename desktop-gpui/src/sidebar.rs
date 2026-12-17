@@ -10,7 +10,8 @@ use gpui_component::{h_flex, v_flex, Sizable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::island;
-use crate::sample_data::{Env, Session, Status, Workspace, SESSIONS, WORKSPACES};
+use crate::sample_data::{Env, Status};
+use crate::session_list::{GroupVm, SessionVm, CLOSED_SHOWN};
 use crate::theme::{Tokens, RADIUS_MD, RADIUS_SM};
 use crate::widgets::{icon_button, lucide, no_click, ICON_SM};
 use crate::AppFrame;
@@ -21,14 +22,14 @@ fn pill(label: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Tag {
     Tag::custom(bg, fg, Hsla::transparent_black()).rounded_full().xsmall().px(px(6.0)).text_size(px(11.0)).child(label.into())
 }
 
-fn env_badge(workspace: &Workspace, cx: &App) -> Tag {
+fn env_badge(label: &SharedString, env: Env, cx: &App) -> Tag {
     let t = Tokens::of(cx);
-    let tone = match workspace.env {
+    let tone = match env {
         Env::Dev => crate::theme::Tone { bg: t.fill_soft, fg: t.fg },
         Env::Stg => t.tone_warning,
         Env::Prod => t.tone_danger,
     };
-    pill(workspace.branch, tone.bg, tone.fg)
+    pill(label.clone(), tone.bg, tone.fg)
 }
 
 impl AppFrame {
@@ -72,14 +73,17 @@ impl AppFrame {
                     Input::new(&self.filter).h_full().appearance(false).bordered(false).prefix(lucide(Lucide::Search, ICON_SM, cx)),
                 ));
 
-        let sections = WORKSPACES.iter().filter_map(|workspace| {
-            let sessions: Vec<&Session> = SESSIONS
-                .iter()
-                .filter(|s| s.workspace_id == workspace.id)
-                .filter(|s| query.is_empty() || s.title.to_lowercase().contains(&query) || s.status_line().contains(&query))
-                .collect();
-            (!sessions.is_empty()).then(|| self.render_workspace(workspace, &sessions, cx))
-        });
+        let matches = |s: &&SessionVm| query.is_empty() || s.title.to_lowercase().contains(&query) || s.status_line.contains(&query);
+        let sections: Vec<_> = self
+            .groups
+            .iter()
+            .filter_map(|group| {
+                let open: Vec<&SessionVm> = group.open.iter().filter(matches).collect();
+                // A filter lists every match; the fold only exists while nothing is typed.
+                let closed: Vec<&SessionVm> = group.closed.iter().filter(matches).collect();
+                (!open.is_empty() || !closed.is_empty()).then(|| self.render_workspace(group, &open, &closed, !query.is_empty(), cx))
+            })
+            .collect();
 
         island(cx)
             .w(px(SIDEBAR_WIDTH))
@@ -89,9 +93,20 @@ impl AppFrame {
             .child(v_flex().id("sidebar-body").flex_1().min_h_0().overflow_y_scroll().px_3().py_2().gap_2().children(sections))
     }
 
-    fn render_workspace(&self, workspace: &Workspace, sessions: &[&Session], cx: &App) -> impl IntoElement {
+    fn render_workspace(
+        &self,
+        group: &GroupVm,
+        open: &[&SessionVm],
+        closed: &[&SessionVm],
+        filtering: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let fg = t.fg;
+        let (fg, muted, hover) = (t.fg, t.fg_muted, t.fill_soft);
+        let selected_inside = closed.iter().any(|s| self.selected_session.as_ref() == Some(&s.id));
+        let fold_open = filtering || selected_inside || self.fold_open.contains(&group.id);
+        let shown = if filtering { closed.len() } else { CLOSED_SHOWN.min(closed.len()) };
+        let group_id = group.id.clone();
         v_flex()
             .gap(px(2.0))
             .child(
@@ -107,32 +122,49 @@ impl AppFrame {
                             .items_center()
                             .child(lucide(Lucide::ChevronDown, 12.0, cx))
                             .child(lucide(Lucide::FolderGit2, ICON_SM, cx))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(fg)
-                                    .child(SharedString::from(workspace.name)),
-                            ),
+                            .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(group.name.clone())),
                     )
-                    .child(env_badge(workspace, cx)),
+                    .children(group.badge.as_ref().map(|(label, env)| env_badge(label, *env, cx))),
             )
-            .children(sessions.iter().map(|session| self.render_session(session, cx)))
+            .children(open.iter().map(|session| self.render_session(session, cx)))
+            .when(!closed.is_empty() && !filtering, |el| {
+                el.child(
+                    h_flex()
+                        .id(SharedString::from(format!("fold-{group_id}")))
+                        .h(px(28.0))
+                        .px_2()
+                        .gap_1()
+                        .items_center()
+                        .rounded(px(RADIUS_SM + 4.0))
+                        .cursor_pointer()
+                        .text_size(px(12.0))
+                        .text_color(muted)
+                        .hover(|style| style.bg(hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(&group_id, cx)))
+                        .child(lucide(if fold_open { Lucide::ChevronDown } else { Lucide::ChevronRight }, 12.0, cx))
+                        .child(format!("Closed · {}", closed.len())),
+                )
+            })
+            .when(fold_open, |el| el.children(closed.iter().take(shown).map(|session| self.render_session(session, cx))))
     }
 
-    fn render_session(&self, session: &Session, cx: &App) -> impl IntoElement {
+    fn render_session(&self, session: &SessionVm, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let selected = session.id == self.selected_session;
+        let selected = self.selected_session.as_ref() == Some(&session.id);
         let dot = match session.status {
             Status::Ready => t.status_success,
             Status::Running => t.status_info,
             Status::NeedsApproval => t.status_warning,
+            Status::Waiting => t.fg_subtle,
         };
         let (fg, muted, wash) = (t.fg, t.fg_muted, t.selected_wash);
-        let hover = t.fill_soft;
+        let (hover, warn) = (t.fill_soft, t.tone_warning);
 
+        let id = session.id.clone();
         h_flex()
-            .id(session.id)
+            .id(session.id.clone())
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.select_session(id.clone(), cx)))
             .min_h(px(32.0))
             .px(px(10.0))
             .py_1()
@@ -144,20 +176,17 @@ impl AppFrame {
             .when(!selected, |el| el.hover(|style| style.bg(hover)))
             .child(
                 h_flex().gap_2().items_center().min_w_0().child(lucide(Lucide::Bot, ICON_SM, cx)).child(
-                    v_flex()
-                        .min_w_0()
-                        .child(div().text_size(px(13.0)).text_color(fg).truncate().child(SharedString::from(session.title)))
-                        .child(
-                            h_flex()
-                                .gap_1()
-                                .items_center()
-                                .text_size(px(11.0))
-                                .text_color(muted)
-                                .child(div().size(px(6.0)).flex_shrink_0().rounded_full().bg(dot))
-                                .child(div().truncate().child(SharedString::from(session.status_line()))),
-                        ),
+                    v_flex().min_w_0().child(div().text_size(px(13.0)).text_color(fg).truncate().child(session.title.clone())).child(
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .text_size(px(11.0))
+                            .text_color(muted)
+                            .child(div().size(px(6.0)).flex_shrink_0().rounded_full().bg(dot))
+                            .child(div().truncate().child(session.status_line.clone())),
+                    ),
                 ),
             )
-            .when(session.pending_count > 0, |el| el.child(pill(session.pending_count.to_string(), t.tone_warning.bg, t.tone_warning.fg)))
+            .when(session.pending_count > 0, |el| el.child(pill(session.pending_count.to_string(), warn.bg, warn.fg)))
     }
 }

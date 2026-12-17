@@ -7,7 +7,7 @@ use gpui::prelude::*;
 use gpui::{px, Context, Entity, IntoElement, Render, Subscription, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::{h_flex, v_flex, Sizable as _};
+use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::theme::Tokens;
@@ -20,23 +20,25 @@ const RADIUS: f32 = 14.0;
 pub struct Composer {
     input: Entity<TextareaState>,
     transcript: Entity<Transcript>,
+    /// Sending is a write; the live app is read-only, so it stays off until a later step.
+    send_enabled: bool,
     _subscription: Subscription,
 }
 
 impl Composer {
-    pub fn new(transcript: Entity<Transcript>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(transcript: Entity<Transcript>, send_enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, MAX_ROWS).submit_on_enter(true).placeholder(PLACEHOLDER));
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { secondary: false, shift: false }) {
                 this.send(window, cx);
             }
         });
-        Self { input, transcript, _subscription: subscription }
+        Self { input, transcript, send_enabled, _subscription: subscription }
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().trim().to_owned();
-        if text.is_empty() {
+        if !self.send_enabled || text.is_empty() {
             return;
         }
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -52,7 +54,8 @@ impl Render for Composer {
             .small()
             .icon(Lucide::ArrowUp)
             .rounded(px(RADIUS))
-            .tooltip("Send")
+            .disabled(!self.send_enabled)
+            .tooltip(if self.send_enabled { "Send" } else { "Sending comes in a later step" })
             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
         v_flex()
             .w_full()

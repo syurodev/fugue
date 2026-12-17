@@ -34,10 +34,15 @@ pub struct Perf {
     last_frame_ns: Arc<AtomicU64>,
 }
 
+/// Whether `FUGUE_PERF` asks for timing output.
+pub fn enabled() -> bool {
+    crate::env_flag("FUGUE_PERF", false)
+}
+
 impl Perf {
     /// `None` unless `FUGUE_PERF` is set, so the probe costs nothing in normal use.
     pub fn from_env(launched: Instant) -> Option<Rc<RefCell<Self>>> {
-        crate::env_flag("FUGUE_PERF", false).then(|| {
+        enabled().then(|| {
             let last_frame_ns = Arc::new(AtomicU64::new(0));
             watchdog(launched, last_frame_ns.clone());
             Rc::new(RefCell::new(Self {

@@ -23,6 +23,8 @@ pub enum Kind {
     Code(SharedString),
     Tool(Arc<Tool>),
     Diff(Arc<Diff>),
+    /// Anything the mapping has no richer row for (reasoning, notices, locked content): one muted line.
+    Plain(SharedString),
 }
 
 #[derive(Clone, Copy)]
