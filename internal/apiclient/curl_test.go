@@ -438,8 +438,6 @@ func oracleAuthority(v string) (auth, withScheme string, ok bool) {
 		return oracleSkipTwoSlashes(v, strings.IndexByte(v, ':')+1), v, true
 	case strings.HasPrefix(v, "//"):
 		return oracleSkipTwoSlashes(v, 0), v, true
-	case strings.HasPrefix(v, ":/"):
-		return oracleSkipTwoSlashes(v, 1), v, true
 	case v[0] == '/' || v[0] == '?' || v[0] == '#':
 		return "", v, false
 	default:
@@ -498,11 +496,21 @@ func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) 
 	}
 }
 
+func assertOracleAgreement(t *testing.T, urlTok string) {
+	t.Helper()
+	if urlTok != "" && independentOracleHasUserinfo(urlTok) {
+		if _, _, _, hu := extractURLUserinfo(urlTok); !hu {
+			t.Fatalf("independent oracle detected userinfo in %q but extractURLUserinfo returned false", urlTok)
+		}
+	}
+}
+
 func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string) {
 	t.Helper()
 	if urlTok == "" {
 		return
 	}
+	assertOracleAgreement(t, urlTok)
 	user, pass, hasUser := independentOracleExtractUserPass(urlTok)
 	if !hasUser || len(pass) < 4 || varRefExact.MatchString(pass) {
 		return

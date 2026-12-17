@@ -142,8 +142,8 @@ func testHistoryN1RecorderDefenseInDepth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetHistoryEntry: %v", err)
 	}
-	if ht, _ := httpTargetOf(&entry.Request); strings.Contains(ht.URL, pw) {
-		t.Fatalf("sealed body Request.URL leaked password: %q", ht.URL)
+	if ht, _ := httpTargetOf(&entry.Request); strings.Contains(ht.URL, pw) || strings.Contains(ht.URL, "alice:") {
+		t.Fatalf("sealed body Request.URL leaked userinfo/password: %q", ht.URL)
 	}
 	if strings.Contains(entry.ErrorMessage, pw) {
 		t.Fatalf("sealed body ErrorMessage leaked password: %q", entry.ErrorMessage)
