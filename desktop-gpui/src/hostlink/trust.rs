@@ -125,3 +125,99 @@ pub async fn dial_trusted(path: &Path) -> Result<UnixStream, LinkError> {
     }
     Ok(stream)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::net::UnixListener;
+
+    use rustix::fs::{mknodat, CWD};
+
+    use super::*;
+
+    fn private_dir() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        dir
+    }
+
+    fn write_host_file(dir: &Path, bytes: &[u8], mode: u32) {
+        let path = dir.join(HOST_FILE_NAME);
+        fs::write(&path, bytes).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn untrusted(result: Result<Vec<u8>, LinkError>) -> Option<UntrustedReason> {
+        match result {
+            Err(LinkError::Untrusted(reason)) => Some(reason),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_private_directory_and_file_are_read() {
+        let dir = private_dir();
+        write_host_file(dir.path(), b"{}", 0o600);
+        assert_eq!(read_trusted_host_file(dir.path()).unwrap(), b"{}");
+    }
+
+    #[test]
+    fn a_directory_open_to_others_is_refused() {
+        let dir = private_dir();
+        write_host_file(dir.path(), b"{}", 0o600);
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(untrusted(read_trusted_host_file(dir.path())), Some(UntrustedReason::NotPrivateDirectory));
+    }
+
+    #[test]
+    fn a_symlinked_host_file_is_refused() {
+        let dir = private_dir();
+        let target = dir.path().join("elsewhere.json");
+        fs::write(&target, b"{}").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&target, dir.path().join(HOST_FILE_NAME)).unwrap();
+        assert_eq!(untrusted(read_trusted_host_file(dir.path())), Some(UntrustedReason::Symlink));
+    }
+
+    #[test]
+    fn a_host_file_open_to_the_group_is_refused() {
+        let dir = private_dir();
+        write_host_file(dir.path(), b"{}", 0o640);
+        assert_eq!(untrusted(read_trusted_host_file(dir.path())), Some(UntrustedReason::NotPrivateFile));
+    }
+
+    #[test]
+    fn a_fifo_in_place_of_the_host_file_is_refused() {
+        let dir = private_dir();
+        mknodat(CWD, dir.path().join(HOST_FILE_NAME), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+        assert_eq!(untrusted(read_trusted_host_file(dir.path())), Some(UntrustedReason::NotPrivateFile));
+    }
+
+    #[test]
+    fn the_size_cap_is_exact() {
+        let dir = private_dir();
+        write_host_file(dir.path(), &vec![b' '; MAX_HOST_FILE_BYTES as usize], 0o600);
+        assert!(read_trusted_host_file(dir.path()).is_ok());
+        write_host_file(dir.path(), &vec![b' '; MAX_HOST_FILE_BYTES as usize + 1], 0o600);
+        assert_eq!(untrusted(read_trusted_host_file(dir.path())), Some(UntrustedReason::TooLarge));
+    }
+
+    #[tokio::test]
+    async fn a_relative_socket_path_is_refused_before_any_dial() {
+        let result = dial_trusted(Path::new("relative/host.sock")).await;
+        assert!(matches!(result, Err(LinkError::Untrusted(UntrustedReason::NotPrivateSocket))));
+    }
+
+    #[tokio::test]
+    async fn a_socket_is_dialled_only_from_a_private_directory() {
+        let dir = private_dir();
+        let path = dir.path().join("host.sock");
+        let _listener = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(dial_trusted(&path).await.is_ok());
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let result = dial_trusted(&path).await;
+        assert!(matches!(result, Err(LinkError::Untrusted(UntrustedReason::NotPrivateDirectory))));
+    }
+}

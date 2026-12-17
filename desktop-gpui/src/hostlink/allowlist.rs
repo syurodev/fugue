@@ -33,3 +33,23 @@ pub fn check(path: &str, kind: CallKind) -> Result<(), LinkError> {
         Err(LinkError::NotAllowed(path.to_owned()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_path_passes_only_under_its_own_kind() {
+        assert!(check(HELLO, CallKind::Unary).is_ok());
+        assert!(check(SUBSCRIBE, CallKind::ServerStream).is_ok());
+        assert!(matches!(check(SUBSCRIBE, CallKind::Unary), Err(LinkError::NotAllowed(_))));
+        assert!(matches!(check(HELLO, CallKind::ServerStream), Err(LinkError::NotAllowed(_))));
+    }
+
+    #[test]
+    fn an_unlisted_or_inexact_path_is_refused() {
+        for path in ["/fugue.host.v1.HostService/Shutdown", "/fugue.host.v1.HostService/Hello/", "fugue.host.v1.HostService/Hello", ""] {
+            assert!(matches!(check(path, CallKind::Unary), Err(LinkError::NotAllowed(_))), "{path}");
+        }
+    }
+}

@@ -16,13 +16,11 @@ use prost::Message;
 use tokio::sync::watch;
 
 use super::allowlist::{self, CallKind};
-use super::envelope::{frame, EnvelopeReader, FLAG_COMPRESSED, FLAG_END_STREAM};
+use super::envelope::{frame, EnvelopeReader, FLAG_COMPRESSED, FLAG_END_STREAM, MAX_MESSAGE_BYTES};
 use super::error::LinkError;
 use super::trust::dial_trusted;
 use super::wire;
 
-/// The largest unary answer accepted; pages are far smaller, this only bounds a misbehaving host.
-const MAX_UNARY_BYTES: usize = 32 * 1024 * 1024;
 const UNARY_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a dead connection costs at most: a trusted local socket answers at once or not at all.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -82,7 +80,8 @@ impl Link {
         tokio::time::timeout(UNARY_TIMEOUT, async {
             let response = self.send(request).await?;
             let status = response.status();
-            let body = Limited::new(response.into_body(), MAX_UNARY_BYTES).collect().await.map_err(|_| LinkError::Unavailable)?.to_bytes();
+            let body =
+                Limited::new(response.into_body(), MAX_MESSAGE_BYTES).collect().await.map_err(|_| LinkError::Unavailable)?.to_bytes();
             if status != StatusCode::OK {
                 return Err(wire::unary_error(&body));
             }
@@ -101,9 +100,14 @@ impl Link {
         allowlist::check(path, CallKind::ServerStream)?;
         let payload = frame(0, &message.encode_to_vec()).map_err(|_| LinkError::Protocol("the request is too large"))?;
         let request = self.request(path, "application/connect+proto", payload)?;
-        let response = self.send(request).await?;
+        // Only the send and the wait for headers are timed: an open stream may be quiet for long.
+        let response = tokio::time::timeout(UNARY_TIMEOUT, self.send(request)).await.map_err(|_| LinkError::Unavailable)??;
         if response.status() != StatusCode::OK {
-            let body = response.into_body().collect().await.map_err(|_| LinkError::Unavailable)?.to_bytes();
+            let body = tokio::time::timeout(UNARY_TIMEOUT, Limited::new(response.into_body(), MAX_MESSAGE_BYTES).collect())
+                .await
+                .map_err(|_| LinkError::Unavailable)?
+                .map_err(|_| LinkError::Unavailable)?
+                .to_bytes();
             return Err(wire::unary_error(&body));
         }
         Ok(ServerStream { body: response.into_body(), reader: EnvelopeReader::default(), ended: false, _kind: std::marker::PhantomData })

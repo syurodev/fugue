@@ -2,7 +2,7 @@
 //! user's choices (select a session, retry) become link commands. All of it is read-only.
 
 use gpui::{Context, SharedString, Task};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
 
 use crate::age::now_secs;
 use crate::hostlink::{Command, LinkState, Update};
@@ -11,7 +11,7 @@ use crate::AppFrame;
 
 impl AppFrame {
     /// Applies the link's updates on the UI thread, for as long as the link lives.
-    pub(crate) fn watch(mut updates: UnboundedReceiver<Update>, cx: &mut Context<Self>) -> Task<()> {
+    pub(crate) fn watch(mut updates: Receiver<Update>, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             while let Some(update) = updates.recv().await {
                 if this.update(cx, |frame, cx| frame.apply(update, cx)).is_err() {

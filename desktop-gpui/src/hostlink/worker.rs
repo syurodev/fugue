@@ -5,7 +5,8 @@
 use std::future::pending;
 use std::time::{Duration, Instant};
 
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
 use super::client::HostClient;
@@ -18,11 +19,51 @@ use super::{Command, Update};
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
 const POLL_NOT_RUNNING: Duration = Duration::from_secs(3);
 /// Pause before a topic is subscribed again after its stream ended; the host answers with a fresh snapshot.
+/// It doubles on each attempt that got no message, up to the cap, and starts over after a message.
 const RESUBSCRIBE_DELAY: Duration = Duration::from_millis(500);
+const RESUBSCRIBE_DELAY_MAX: Duration = Duration::from_secs(30);
 /// A burst of session events costs one read of the list, not one per event.
 const REFRESH_SETTLE: Duration = Duration::from_millis(200);
 
-type Updates = UnboundedSender<Update>;
+/// The bounded queue to the UI thread. It never blocks the link: a live item that does not fit is dropped
+/// and the stream is resubscribed (the host answers with a snapshot, which coalesces whatever was lost);
+/// any other update is rare and bounded by the UI's own requests, so it waits in a task.
+#[derive(Clone)]
+pub struct Updates {
+    queue: Sender<Update>,
+}
+
+/// What a stream's consumer wants next.
+enum Flow {
+    Continue,
+    /// An item was dropped: read the topic again from a fresh snapshot.
+    Resync,
+    Stop,
+}
+
+impl Updates {
+    pub fn new(queue: Sender<Update>) -> Self {
+        Self { queue }
+    }
+
+    fn send(&self, update: Update) {
+        if let Err(TrySendError::Full(update)) = self.queue.try_send(update) {
+            let queue = self.queue.clone();
+            tokio::spawn(async move {
+                let _ = queue.send(update).await;
+            });
+        }
+        // A closed queue means the app is exiting.
+    }
+
+    fn live(&self, session_id: String, live: super::Live) -> Flow {
+        match self.queue.try_send(Update::Live { session_id, live }) {
+            Ok(()) => Flow::Continue,
+            Err(TrySendError::Full(_)) => Flow::Resync,
+            Err(TrySendError::Closed(_)) => Flow::Stop,
+        }
+    }
+}
 
 enum Exit {
     Quit,
@@ -67,7 +108,8 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     None => return,
                     Some(Command::Retry) => break,
                     Some(Command::Select(id)) => selected = Some(id),
-                    Some(Command::LoadOlder { .. }) => {}
+                    // There is nothing to read from; say so, or the UI waits for this page forever.
+                    Some(Command::LoadOlder { session_id, .. }) => updates.send(Update::PageFailed { session_id }),
                 },
             }
         }
@@ -76,7 +118,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
 
 fn emit(updates: &Updates, state: LinkState) {
     // The UI side closing the channel means the app is exiting.
-    let _ = updates.send(Update::Link(state));
+    updates.send(Update::Link(state));
 }
 
 fn state_of(err: &LinkError) -> LinkState {
@@ -116,7 +158,11 @@ async fn serve(client: &HostClient, commands: &mut UnboundedReceiver<Command>, u
 
     let moved = internal_tx.clone();
     tasks.sessions = Some(tokio::spawn(follow(client.clone(), TOPIC_VENDOR_SESSIONS.to_owned(), internal_tx.clone(), move |message| {
-        !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok()
+        if !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok() {
+            Flow::Continue
+        } else {
+            Flow::Stop
+        }
     })));
     start_refresh(&mut refresh, client, updates, &internal_tx);
     if let Some(id) = selected.clone() {
@@ -158,7 +204,7 @@ fn start_refresh(refresh: &mut Refresh, client: &HostClient, updates: &Updates, 
     tokio::spawn(async move {
         match tokio::try_join!(client.list_sessions(), client.list_workspaces()) {
             Ok((sessions, workspaces)) => {
-                let _ = updates.send(Update::Sessions { sessions, workspaces });
+                updates.send(Update::Sessions { sessions, workspaces });
             }
             Err(LinkError::Unavailable) => {
                 let _ = internal.send(Internal::Lost);
@@ -182,8 +228,8 @@ fn open_session(tasks: &mut Tasks, client: &HostClient, updates: &Updates, inter
         Some(tokio::spawn(follow(client.clone(), topics::transcript_topic(id), internal.clone(), move |message| match transcript_change(
             message,
         ) {
-            Some(live) => sink.send(Update::Live { session_id: session_id.clone(), live }).is_ok(),
-            None => true,
+            Some(live) => sink.live(session_id.clone(), live),
+            None => Flow::Continue,
         })));
 }
 
@@ -196,27 +242,41 @@ fn spawn_page(client: &HostClient, updates: &Updates, internal: UnboundedSender<
                 Update::Page { session_id, before_sequence, entries: page.entries, has_more: page.has_more, took: started.elapsed() }
             }
             Err(LinkError::Unavailable) => {
+                if before_sequence != 0 {
+                    updates.send(Update::PageFailed { session_id });
+                }
                 let _ = internal.send(Internal::Lost);
                 return;
             }
             Err(_) => Update::PageFailed { session_id },
         };
-        let _ = updates.send(update);
+        updates.send(update);
     });
 }
 
+/// A refusal that retrying cannot fix: the topic does not exist, or this client may not read it.
+fn is_final(code: &str) -> bool {
+    matches!(code, "not_found" | "permission_denied")
+}
+
 /// Follows one topic for as long as the connection lives: each message goes to `on_message` (which says
-/// whether anyone still listens), and a stream that ends is opened again from a fresh snapshot.
-async fn follow(client: HostClient, topic: String, internal: UnboundedSender<Internal>, on_message: impl Fn(SubscribeResponse) -> bool) {
+/// whether to go on, read again or stop), and a stream that ends is opened again from a fresh snapshot,
+/// with a growing pause when the host keeps ending it.
+async fn follow(client: HostClient, topic: String, internal: UnboundedSender<Internal>, on_message: impl Fn(SubscribeResponse) -> Flow) {
+    let mut delay = RESUBSCRIBE_DELAY;
     loop {
         match client.subscribe(&topic).await {
             Ok(mut stream) => loop {
                 match stream.next().await {
                     Ok(Some(message)) => {
-                        if !on_message(message) {
-                            return;
+                        delay = RESUBSCRIBE_DELAY;
+                        match on_message(message) {
+                            Flow::Continue => {}
+                            Flow::Resync => break,
+                            Flow::Stop => return,
                         }
                     }
+                    Err(LinkError::Refused { code, .. }) if is_final(&code) => return,
                     Ok(None) | Err(LinkError::Refused { .. } | LinkError::Protocol(_)) => break,
                     Err(_) => {
                         let _ = internal.send(Internal::Lost);
@@ -228,8 +288,10 @@ async fn follow(client: HostClient, topic: String, internal: UnboundedSender<Int
                 let _ = internal.send(Internal::Lost);
                 return;
             }
+            Err(LinkError::Refused { code, .. }) if is_final(&code) => return,
             Err(_) => {}
         }
-        tokio::time::sleep(RESUBSCRIBE_DELAY).await;
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(RESUBSCRIBE_DELAY_MAX);
     }
 }

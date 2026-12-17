@@ -1,6 +1,7 @@
 //! The streaming transcript: a virtualised list of synthetic items plus the timers that make it live.
 
 mod generator;
+mod links;
 mod live;
 mod map;
 mod model;

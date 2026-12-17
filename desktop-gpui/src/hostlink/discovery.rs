@@ -80,3 +80,30 @@ pub fn socket_path(data_dir: &Path) -> Result<PathBuf, LinkError> {
     }
     Ok(PathBuf::from(file.socket_path))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(value: Option<&'static str>) -> impl Fn(&str) -> Option<OsString> {
+        move |key| (key == ENV_DATA_DIR).then(|| value.map(OsString::from)).flatten()
+    }
+
+    #[test]
+    fn a_relative_or_empty_data_dir_is_refused() {
+        for bad in ["relative/dir", "", "./x"] {
+            assert!(matches!(data_dir_from(&env(Some(bad))), Err(LinkError::Discovery(_))), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_absolute_data_dir_is_cleaned() {
+        assert_eq!(data_dir_from(&env(Some("/a/b/../c"))).unwrap(), PathBuf::from("/a/c"));
+    }
+
+    #[test]
+    fn clean_resolves_dots_lexically() {
+        assert_eq!(clean(Path::new("/a/../b/./c")), PathBuf::from("/b/c"));
+        assert_eq!(clean(Path::new("/../..")), PathBuf::from("/"));
+    }
+}

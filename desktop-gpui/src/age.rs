@@ -18,11 +18,23 @@ fn parse_rfc3339(text: &str) -> Option<i64> {
         Some(b'+') | Some(b'-') => {
             let sign = if zone.starts_with('-') { -1 } else { 1 };
             let (h, m) = zone[1..].split_once(':')?;
-            sign * (h.parse::<i64>().ok()? * 3600 + m.parse::<i64>().ok()? * 60)
+            let (h, m) = (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?);
+            if !(0..=99).contains(&h) || !(0..=99).contains(&m) {
+                return None;
+            }
+            sign * (h * 3600 + m * 60)
         }
         _ => 0,
     };
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    // Host-supplied text: every field is bounded, so the arithmetic below cannot overflow.
+    let bounded = (0..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && (0..=60).contains(&second)
+        && (-100_000..=100_000).contains(&offset);
+    if !bounded {
         return None;
     }
     // Days from civil (Howard Hinnant's algorithm), valid for the whole proleptic Gregorian calendar.
@@ -42,7 +54,7 @@ pub fn now_secs() -> i64 {
 /// The age of `instant` at `now`; empty when the instant cannot be read.
 pub fn age_of(instant: &str, now: i64) -> String {
     let Some(then) = parse_rfc3339(instant) else { return String::new() };
-    let age = now - then;
+    let age = now.saturating_sub(then);
     match age {
         a if a < 60 => "now".into(),
         a if a < 3_600 => format!("{}m", a / 60),
@@ -54,4 +66,26 @@ pub fn age_of(instant: &str, now: i64) -> String {
 /// Sort key: newest activity first, an unreadable time last.
 pub fn instant_key(instant: &str) -> i64 {
     parse_rfc3339(instant).unwrap_or(i64::MIN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hostile_timestamps_are_unknown_not_a_panic() {
+        for bad in [
+            "99999999999999999-01-01T00:00:00Z",
+            "2026-12-17T99999999999999999:00:00Z",
+            "2026-12-17T10:11:12+99999999999999999:00",
+            "2026-12-17T10:11:12+99999999999999999999999:00",
+            "2026-13-01T00:00:00Z",
+            "2026-12-17T24:00:00Z",
+            "-5-12-17T00:00:00Z",
+        ] {
+            assert_eq!(age_of(bad, 0), "", "{bad}");
+            assert_eq!(instant_key(bad), i64::MIN, "{bad}");
+        }
+        assert_eq!(age_of("2026-12-17T10:11:12.5Z", parse_rfc3339("2026-12-17T10:11:12Z").unwrap() + 7200), "2h");
+    }
 }

@@ -90,6 +90,7 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
 | `src/transcript/model.rs`, `generator.rs` | Item shapes; seeded generator (same seed, same 10,000 items) |
 | `src/transcript/view.rs`, `stream.rs` | Kit `MessageScroller` host; streaming, auto-scroll and cap timers |
 | `src/transcript/row*.rs` | Row renderers: user bubble, Markdown and code, tool row, diff |
+| `src/transcript/links.rs` | Link and image policy of the Markdown row (see "Link policy") |
 | `src/composer.rs` | Floating composer: Kit multi-line input, Enter sends, Shift+Enter adds a line |
 | `src/perf.rs` | `FUGUE_PERF=1` first-paint, frame-interval and stall logging |
 | `measure.sh` | Runs the app and reads PSS and CPU from `/proc` |
@@ -404,8 +405,10 @@ reported by `ELOOP` is named as a symlink. Platforms other than Linux and macOS 
 One connection, never reopened by itself. Server streams read 5-byte envelopes; the end-stream envelope is
 JSON and its error is returned; a body that ends without it, or a dropped connection, is `Unavailable`, never a
 clean end. A version mismatch is read from the `unsupported_version` error detail, as the Go client does. It
-runs on its own thread with a current-thread tokio runtime and talks to the UI through two channels, so the UI
-thread never waits on the socket.
+runs on its own thread with a current-thread tokio runtime and talks to the UI through two channels (commands unbounded, updates bounded to 1,024), so the UI
+thread never waits on the socket. A topic that ends is subscribed again with a pause that doubles up to 30 s,
+and not at all after `not_found` or `permission_denied`. A unary answer and a stream envelope are each capped
+at 32 MiB, and the send and header wait of a stream is timed out at 30 s.
 
 RPCs used and the allowlist (`allowlist.rs`; anything else is refused in the transport before a request is
 built):
@@ -422,6 +425,41 @@ built):
 Host error messages are never logged. Nothing in the client logs data from the host; `FUGUE_PERF=1` prints only
 counts and times.
 
+## Link policy
+
+Transcript text comes from a model or a tool, so a Markdown link or image in it is untrusted
+(`src/transcript/links.rs`, one helper used by the Markdown row). gpui-base opens any URL scheme on one click
+and loads any image URL unless the view is given handlers, so the view sets three:
+
+- Click: only `http`, `https` and `mailto` (parsed with the `url` crate) are opened; any other scheme
+  (`file:`, `smb:`, `vscode:`, `javascript:`, ...) is silently ignored. This is the rule of Electron's
+  `desktop/src/main/hardening.ts` `EXTERNAL_SCHEMES`.
+- Tooltip: hovering a link shows its real destination URL.
+- Images: only inline `data:image/{png,jpeg,gif,webp};base64,` images up to 8 MiB are drawn; everything else is
+  a failed image and nothing is fetched, even if an HTTP client is added later. (gpui-base's `image_source`
+  resolver replaces its default `data:` decoding, so the helper decodes the inline image itself; SVG is left out.)
+
+## Tests
+
+`cargo test --release`: 25 small unit tests, no window and no network, in line with "no UI tests; only tests
+that lock structure". They cover the security rules only:
+
+- `trust.rs` (`tempfile`): data directory at 0755, `host.json` as a symlink, at 0640, as a FIFO, at 64 KiB and
+  64 KiB + 1, `dial_trusted` on a relative path, and a socket dialled from a 0700 directory but not a 0755 one.
+- `discovery.rs`: relative or empty `SYNX_FUGUE_DATA_DIR`, `clean("/a/../b/./c")`.
+- `envelope.rs`: an oversize length prefix refused from the header alone, an envelope split across chunks, two in
+  one chunk, the flags.
+- `wire.rs`: end-stream with an error, the `unsupported_version` detail, an end-stream that is not JSON.
+- `allowlist.rs`: a path listed under the other call kind is refused, an inexact path is refused.
+- `links.rs`: the scheme and inline-image rules. `age.rs`: host timestamps that would overflow read as unknown.
+
+## Known gaps
+
+- A stream reset (RST_STREAM) by the host is treated as a lost connection, not as a failure of that one call
+  (finer handling is not built).
+- Live items are not queued without bound: the update queue holds 1,024, and when the UI falls behind a live
+  item is dropped and its topic is read again from a fresh snapshot.
+
 ## New crates
 
 All are direct dependencies added by FUG-383. Types come from `proto/fugue/{host,vendors,transcript,workspace}/v1`
@@ -434,13 +472,15 @@ at build time (`build.rs`: `protox` parses, `prost-build` generates; no `protoc`
 | `http-body-util` | 0.1.5 | MIT | none |
 | `bytes` | 1.12.2 | MIT | none |
 | `tokio` | 1.54.2 | MIT | none |
-| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `build.rs` (feature detection), no C |
+| `rustix` (features `fs`, `process`) | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `build.rs` (feature detection), no C |
 | `prost`, `prost-types` | 0.14.6 | Apache-2.0 | none |
 | `prost-build` (build only) | 0.14.6 | Apache-2.0 | none |
 | `protox` (build only) | 0.9.1 | MIT OR Apache-2.0 | none |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | none |
 | `serde`, `serde_json` | 1.0.230, 1.0.157 | MIT OR Apache-2.0 | `build.rs` (feature detection), no C |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `build.rs` (feature detection), no C |
+| `url` (link scheme check, see "Link policy") | 2.5.9 | MIT OR Apache-2.0 | none |
+| `tempfile` (dev only, the trust tests) | 3.27.0 | MIT OR Apache-2.0 | none |
 
 Most of these were already in `Cargo.lock` through GPUI. 24 packages are new, all pure Rust: `prost`,
 `prost-build`, `prost-derive`, `prost-reflect`, `prost-types`, `protox`, `protox-parse`, `petgraph`,

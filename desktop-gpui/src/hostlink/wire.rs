@@ -69,3 +69,45 @@ pub fn end_stream(body: &[u8]) -> Result<(), LinkError> {
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_end_stream_is_ok() {
+        assert!(end_stream(b"{}").is_ok());
+        assert!(end_stream(br#"{"metadata":{}}"#).is_ok());
+    }
+
+    #[test]
+    fn an_end_stream_error_is_the_hosts_refusal() {
+        match end_stream(br#"{"error":{"code":"not_found","message":"gone"}}"#) {
+            Err(LinkError::Refused { code, .. }) => assert_eq!(code, "not_found"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_end_stream_that_is_not_json_is_a_protocol_error() {
+        assert!(matches!(end_stream(b"<html>"), Err(LinkError::Protocol(_))));
+    }
+
+    #[test]
+    fn the_unsupported_version_detail_is_a_version_mismatch() {
+        let detail = ErrorDetail { code: "unsupported_version".into(), supported_api_versions: vec!["v2".into()], ..Default::default() };
+        let value = STANDARD_NO_PAD.encode(detail.encode_to_vec());
+        let body = format!(
+            r#"{{"code":"failed_precondition","message":"x","details":[{{"type":"fugue.host.v1.ErrorDetail","value":"{value}"}}]}}"#
+        );
+        match unary_error(body.as_bytes()) {
+            LinkError::VersionMismatch { host_versions } => assert_eq!(host_versions, ["v2"]),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_body_that_is_not_connect_json_is_unavailable() {
+        assert!(matches!(unary_error(b"upstream timeout"), LinkError::Unavailable));
+    }
+}

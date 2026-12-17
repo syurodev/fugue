@@ -139,6 +139,8 @@ impl Transcript {
         let perf = crate::perf::enabled();
         if before == 0 {
             live.phase = Phase::Ready;
+            // A newest page that arrives ends any older-page read that was waiting on a lost link.
+            live.loading_older = false;
             if perf {
                 let since = live.selected_at.map_or(0, |t| t.elapsed().as_millis());
                 eprintln!("first page: {} items, host round trip {} ms, select to applied {since} ms", entries.len(), took.as_millis());

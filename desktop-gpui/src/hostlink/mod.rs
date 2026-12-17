@@ -18,10 +18,13 @@ mod worker;
 use std::io;
 use std::time::Duration;
 
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
 pub use model::{Entry, LinkState, Live, Workspace};
 pub use pb::vendors::VendorSession;
+
+/// How many updates may wait for the UI thread before live items are coalesced into a resubscribe.
+const UPDATE_QUEUE: usize = 1024;
 
 /// What the UI asks of the link. All are reads.
 pub enum Command {
@@ -60,10 +63,14 @@ impl Handle {
 }
 
 /// Starts the link thread. The receiver yields updates until the thread ends.
-pub fn spawn() -> io::Result<(Handle, UnboundedReceiver<Update>)> {
+pub fn spawn() -> io::Result<(Handle, Receiver<Update>)> {
+    // Commands are unbounded on purpose: they come from user gestures (a click, a scroll step that asks
+    // for one page at a time), never from the host. Updates are bounded because host events feed them.
     let (commands, command_rx) = unbounded_channel();
-    let (update_tx, updates) = unbounded_channel();
+    let (update_tx, updates) = channel(UPDATE_QUEUE);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    std::thread::Builder::new().name("hostlink".into()).spawn(move || runtime.block_on(worker::run(command_rx, update_tx)))?;
+    std::thread::Builder::new()
+        .name("hostlink".into())
+        .spawn(move || runtime.block_on(worker::run(command_rx, worker::Updates::new(update_tx))))?;
     Ok((Handle { commands }, updates))
 }
