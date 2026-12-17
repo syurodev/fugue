@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 // TestArgoE03ProvidedSecretDoesNotFollowAnEndpointMove: a secret provided for
@@ -133,12 +134,7 @@ func TestArgoE03ConnectNeverSendsTheNewSecretToTheOldServer(t *testing.T) {
 			saveErr <- err
 		}()
 		sess := f.svc.sessionFor(saved.ID)
-		for range spinLimit {
-			if f.svc.genOf(sess) != 0 {
-				return
-			}
-			runtime.Gosched()
-		}
+		testutil.Poll(t, "the moving save to end the session", func() bool { return f.svc.genOf(sess) != 0 })
 	}
 	_, err := f.svc.Connect(t.Context(), saved.ID, "")
 	wantCode(t, err, errcode.Canceled)
