@@ -35,7 +35,7 @@ import {
 
 const SCHEMA = 1;
 
-const kvFromProto = (kv: ApiKeyValue): ApiKvVM => ({ key: kv.key, value: kv.value, enabled: kv.enabled ?? true });
+export const kvFromProto = (kv: ApiKeyValue): ApiKvVM => ({ key: kv.key, value: kv.value, enabled: kv.enabled ?? true });
 const kvToProto = (kv: ApiKvVM): ApiKeyValue => create(ApiKeyValueSchema, { key: kv.key, value: kv.value, ...(kv.enabled ? {} : { enabled: false }) });
 
 function partFromProto(p: ApiMultipartPart): ApiMultipartVM {
@@ -57,8 +57,11 @@ function oneOf<T extends string>(allowed: readonly T[], value: string, fallback:
 }
 
 export function authFromProto(a: ApiAuth | undefined): ApiAuthVM {
+  const raw = a?.type ?? "";
+  const known = raw === "" || (API_AUTH_TYPES as readonly string[]).includes(raw);
   return {
-    type: oneOf<ApiAuthType>(API_AUTH_TYPES, a?.type ?? "", "inherit"),
+    type: known ? oneOf<ApiAuthType>(API_AUTH_TYPES, raw, "inherit") : "unsupported",
+    rawType: known ? "" : raw,
     username: a?.username ?? "",
     password: a?.password ?? "",
     token: a?.token ?? "",
@@ -68,7 +71,9 @@ export function authFromProto(a: ApiAuth | undefined): ApiAuthVM {
   };
 }
 
-function authToProto(a: ApiAuthVM): ApiAuth {
+function authToProto(a: ApiAuthVM, rest: ApiAuth | undefined): ApiAuth {
+  // A type this editor does not know is written back exactly as the file had it.
+  if (a.type === "unsupported") return rest ?? create(ApiAuthSchema, { type: a.rawType });
   // Only the fields of the chosen type are written: a password left over from another type would sit in the file for nothing.
   const base = { type: a.type };
   switch (a.type) {
@@ -84,8 +89,11 @@ function authToProto(a: ApiAuthVM): ApiAuth {
 }
 
 function bodyFromProto(b: ApiBody | undefined): ApiBodyVM {
+  const raw = b?.kind ?? "";
+  const known = raw === "" || (API_BODY_KINDS as readonly string[]).includes(raw);
   return {
-    kind: oneOf<ApiBodyKind>(API_BODY_KINDS, b?.kind ?? "", "none"),
+    kind: known ? oneOf<ApiBodyKind>(API_BODY_KINDS, raw, "none") : "unsupported",
+    rawKind: known ? "" : raw,
     text: b?.text ?? "",
     form: (b?.form ?? []).map(kvFromProto),
     multipart: (b?.multipart ?? []).map(partFromProto),
@@ -94,7 +102,8 @@ function bodyFromProto(b: ApiBody | undefined): ApiBodyVM {
 }
 
 function bodyToProto(b: ApiBodyVM, rest: ApiBody | undefined): ApiBody {
-  const base = { bodyFile: rest?.bodyFile ?? "", graphql: rest?.graphql };
+  if (b.kind === "unsupported" && rest) return rest;
+  const base = { bodyFile: rest?.bodyFile ?? "" };
   switch (b.kind) {
     case "text":
     case "json":
@@ -138,7 +147,7 @@ export function requestFromDraft(draft: ApiRequestDraftVM): ApiRequest {
     schema: original.schema || SCHEMA,
     name: draft.name,
     protocol: "http",
-    auth: authToProto(draft.auth),
+    auth: authToProto(draft.auth, original.auth),
     target: {
       case: "http",
       value: create(ApiHttpTargetSchema, {

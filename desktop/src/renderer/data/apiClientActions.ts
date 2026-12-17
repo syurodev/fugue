@@ -22,6 +22,7 @@ import {
   type SaveEnvironmentInput,
 } from "./apiClientTypes";
 import { type ApiRequestActions, createApiRequestActions } from "./apiRequestActions";
+import { authFromProto, kvFromProto } from "./apiRequestMappers";
 
 const SCHEMA = 1;
 
@@ -112,7 +113,13 @@ export function createApiClientActions(client: Client<typeof ApiClientService>):
     list: (workspaceId, rootName) =>
       plain(async () => {
         const res = await client.listCollections({ workspaceId, rootName });
-        const folders: ApiFolderVM[] = res.folders.map((f) => ({ path: f.path, name: f.folder?.name || folderName(f.path) }));
+        const folders: ApiFolderVM[] = res.folders.map((f) => ({
+          path: f.path,
+          name: f.folder?.name || folderName(f.path),
+          variables: (f.folder?.variables ?? []).map((v) => ({ name: v.name, value: v.value })),
+          auth: f.folder?.auth ? authFromProto(f.folder.auth) : null,
+          headers: (f.folder?.headers ?? []).map(kvFromProto),
+        }));
         return {
           folders,
           requests: res.requests.map(requestSummaryFromProto),

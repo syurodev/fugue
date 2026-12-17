@@ -22,8 +22,8 @@ const draft = (patch: Partial<ApiRequestDraftVM>): ApiRequestDraftVM =>
     url: "",
     query: [],
     headers: [],
-    auth: { type: "inherit", username: "", password: "", token: "", apiKeyName: "", apiKeyValue: "", apiKeyIn: "header" },
-    body: { kind: "none", text: "", form: [], multipart: [], filePath: "" },
+    auth: { type: "inherit", rawType: "", username: "", password: "", token: "", apiKeyName: "", apiKeyValue: "", apiKeyIn: "header" },
+    body: { kind: "none", rawKind: "", text: "", form: [], multipart: [], filePath: "" },
     timeoutSeconds: 0,
     followRedirects: true,
     verifyTls: true,
@@ -60,8 +60,15 @@ describe("what a request uses", () => {
         { key: "a", value: "{{q}}", enabled: true },
         { key: "b", value: "{{off}}", enabled: false },
       ],
-      auth: { type: "bearer", username: "{{ignored}}", password: "", token: "{{api_token}}", apiKeyName: "", apiKeyValue: "", apiKeyIn: "header" },
-      body: { kind: "json", text: '{"x":"{{body_var}}"}', form: [{ key: "k", value: "{{form_var}}", enabled: true }], multipart: [], filePath: "" },
+      auth: { type: "bearer", rawType: "", username: "{{ignored}}", password: "", token: "{{api_token}}", apiKeyName: "", apiKeyValue: "", apiKeyIn: "header" },
+      body: {
+        kind: "json",
+        rawKind: "",
+        text: '{"x":"{{body_var}}"}',
+        form: [{ key: "k", value: "{{form_var}}", enabled: true }],
+        multipart: [],
+        filePath: "",
+      },
     });
     expect(usedVariables(d)).toEqual(["base_url", "id", "q", "api_token", "body_var"]);
   });

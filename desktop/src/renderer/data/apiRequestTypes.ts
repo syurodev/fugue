@@ -17,10 +17,14 @@ export interface ApiKvVM {
 }
 
 export type ApiAuthType = "inherit" | "none" | "basic" | "bearer" | "api_key";
+/** What the editor can set; `unsupported` is a type this version does not edit: the file keeps it as it was. */
+export type ApiAuthShown = ApiAuthType | "unsupported";
 export const API_AUTH_TYPES: readonly ApiAuthType[] = ["inherit", "none", "basic", "bearer", "api_key"];
 
 export interface ApiAuthVM {
-  readonly type: ApiAuthType;
+  readonly type: ApiAuthShown;
+  /** The type string of the file when `type` is `unsupported`, "" otherwise. */
+  readonly rawType: string;
   readonly username: string;
   readonly password: string;
   readonly token: string;
@@ -30,6 +34,8 @@ export interface ApiAuthVM {
 }
 
 export type ApiBodyKind = "none" | "text" | "json" | "xml" | "form_urlencoded" | "multipart" | "file";
+/** What the editor can set; `unsupported` is a kind this version does not edit (GraphQL, or one a newer host knows): the file keeps it as it was. */
+export type ApiBodyShown = ApiBodyKind | "unsupported";
 export const API_BODY_KINDS: readonly ApiBodyKind[] = ["none", "text", "json", "xml", "form_urlencoded", "multipart", "file"];
 
 export interface ApiMultipartVM {
@@ -42,7 +48,9 @@ export interface ApiMultipartVM {
 }
 
 export interface ApiBodyVM {
-  readonly kind: ApiBodyKind;
+  readonly kind: ApiBodyShown;
+  /** The kind string of the file when `kind` is `unsupported`, "" otherwise. */
+  readonly rawKind: string;
   readonly text: string;
   readonly form: readonly ApiKvVM[];
   readonly multipart: readonly ApiMultipartVM[];

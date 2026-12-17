@@ -93,6 +93,7 @@ export function ApprovalDialog({
       title="Approve this secret for this environment?"
       description="This request would open a secret that was not approved here before."
       primaryLabel="Approve"
+      primaryDisabled={!request.hostsKnown}
       primaryVariant="primary"
       onPrimary={onApprove}
       onCancel={onCancel}
@@ -133,7 +134,21 @@ export function ApprovalDialog({
             )}
           </Row>
         </dl>
-        <p className="m-0 text-caption text-fg-muted">The hosts come from the URL after variables are replaced. A redirect to another host is not counted.</p>
+        {request.hostsKnown ? (
+          <p className="m-0 text-caption text-fg-muted">
+            The hosts are the ones the host will send to, after the folders above the request are applied. A redirect to another host is not counted.
+          </p>
+        ) : (
+          <p role="alert" className="m-0 text-caption text-status-danger">
+            Approve is off: where this secret would go could not be worked out. Check the URL and the folders above this request.
+            {request.detail === "" ? null : (
+              <>
+                {" "}
+                <ServerText text={request.detail} />
+              </>
+            )}
+          </p>
+        )}
       </div>
     </Dialog>
   );

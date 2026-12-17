@@ -163,7 +163,15 @@ func (s *Service) loadSendRequest(ctx context.Context, in *SendInput) (Request, 
 		if err := ValidateRequest(&req); err != nil {
 			return Request{}, nil, err
 		}
-		return req, nil, nil
+		// An editor sends its unsaved draft together with the file's path so the folders above it still apply.
+		if in.Path == "" {
+			return req, nil, nil
+		}
+		folders, err := s.loadFolderChain(ctx, in.WorkspaceID, in.RootName, path.Dir(in.Path))
+		if err != nil {
+			return Request{}, nil, err
+		}
+		return req, folders, nil
 	}
 	rec, err := s.GetRequest(ctx, in.WorkspaceID, in.RootName, in.Path)
 	if err != nil {

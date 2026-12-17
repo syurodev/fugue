@@ -15,23 +15,28 @@ const TYPES: readonly SelectOption[] = [
   { value: "bearer", label: "Bearer token" },
   { value: "api_key", label: "API key" },
 ];
+const UNSUPPORTED_NOTE = "This auth type is not editable here yet. It is sent and saved as it is; choose another type to replace it.";
 
-const REFERENCE_ONLY = /^\s*\{\{\s*[A-Za-z_][\w.-]*\s*\}\}\s*$/;
+// What the host accepts in a password, token or key value (internal/apiclient/validate.go varRefExact): one or more references, each
+// optionally after a scheme word such as `Bearer`. A username is not checked.
+const REFERENCE_ONLY = /^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$/;
 
 interface CredentialProps {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly index: VariableIndex;
+  /** False for a field the host does not check, such as a username. */
+  readonly checked?: boolean;
 }
 
 /** A value that is a `{{variable}}`: the field takes the text, the picker writes it. */
-function CredentialField({ label, value, onChange, index }: CredentialProps) {
+function CredentialField({ label, value, onChange, index, checked = true }: CredentialProps) {
   const options = useMemo<SelectOption[]>(
     () => [...index.variables].map(([name, info]) => ({ value: name, label: name, ...(info.secret ? { detail: "Secret" } : {}) })),
     [index],
   );
-  const literal = value.trim() !== "" && !REFERENCE_ONLY.test(value);
+  const literal = checked && value.trim() !== "" && !REFERENCE_ONLY.test(value.trim());
   return (
     <div data-part="api-credential" className="flex items-start gap-sm">
       <div className="min-w-0 flex-1">
@@ -72,16 +77,21 @@ export function AuthTab({ auth, onChange, index }: AuthTabProps) {
       <Select
         label="Type"
         alignItemWithTrigger={false}
-        options={TYPES}
+        options={auth.type === "unsupported" ? [{ value: "unsupported", label: `${auth.rawType} (kept as it is)` }, ...TYPES] : TYPES}
         value={auth.type}
-        onValueChange={(type) => type && set({ type: type as ApiAuthType })}
+        onValueChange={(type) => type && set({ type: type as ApiAuthType, rawType: "" })}
         block
       />
       {auth.type === "inherit" ? <p className="m-0 text-small text-fg-muted">This request uses the auth of its folder, and of the folders above it.</p> : null}
+      {auth.type === "unsupported" ? (
+        <p data-part="api-auth-unsupported" className="m-0 text-small text-fg-muted">
+          {UNSUPPORTED_NOTE}
+        </p>
+      ) : null}
       {auth.type === "none" ? <p className="m-0 text-small text-fg-muted">No credentials are added to this request.</p> : null}
       {auth.type === "basic" ? (
         <>
-          <CredentialField label="Username" value={auth.username} onChange={(username) => set({ username })} index={index} />
+          <CredentialField label="Username" value={auth.username} onChange={(username) => set({ username })} index={index} checked={false} />
           <CredentialField label="Password" value={auth.password} onChange={(password) => set({ password })} index={index} />
         </>
       ) : null}

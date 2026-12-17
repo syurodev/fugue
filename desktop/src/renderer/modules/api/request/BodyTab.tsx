@@ -32,7 +32,7 @@ const KINDS: readonly SelectOption[] = [
   { value: "file", label: "File" },
 ];
 
-const FILE_NAMES: Partial<Record<ApiBodyKind, string>> = { text: "body.txt", json: "body.json", xml: "body.xml" };
+const FILE_NAMES: Partial<Record<ApiBodyVM["kind"], string>> = { text: "body.txt", json: "body.json", xml: "body.xml" };
 
 /** The file dialog hands back an absolute path; a request holds one inside the workspace, so it is made relative to the root or refused. */
 export type WorkspacePick = () => Promise<string | null>;
@@ -117,18 +117,24 @@ function Parts({
 export function BodyTab({ body, onChange, variables, pick, onSend, onSave }: BodyTabProps) {
   const editor = useRef<CodeEditorHandle>(null);
   const fileName = FILE_NAMES[body.kind];
+  const options = body.kind === "unsupported" ? [{ value: "unsupported", label: `${body.rawKind} (kept as it is)` }, ...KINDS] : KINDS;
   return (
     <div data-part="api-body" className="flex min-w-0 flex-col gap-md">
       <div className="max-w-[320px]">
         <Select
           label="Body type"
           alignItemWithTrigger={false}
-          options={KINDS}
+          options={options}
           value={body.kind}
-          onValueChange={(kind) => kind && onChange({ ...body, kind: kind as ApiBodyKind })}
+          onValueChange={(kind) => kind && onChange({ ...body, kind: kind as ApiBodyKind, rawKind: "" })}
           block
         />
       </div>
+      {body.kind === "unsupported" ? (
+        <p data-part="api-body-unsupported" className="m-0 text-small text-fg-muted">
+          A {body.rawKind} body is not editable here yet. It is sent and saved as it is; choose another type to replace it.
+        </p>
+      ) : null}
       {body.kind === "none" ? <p className="m-0 text-small text-fg-muted">This request has no body.</p> : null}
       {fileName ? (
         <div data-part="api-body-editor" className="flex h-72 min-h-0 flex-col overflow-hidden rounded-md border border-border-subtle">

@@ -1,7 +1,9 @@
-// What the screen says next to Send when the host refuses or stops a send (api-client.mdx §15). The host's own words never reach the
-// renderer, so the variable a message names is found here: from the request, the environment and the secrets it points at.
+// What the screen says next to Send when the host refuses or stops a send (api-client.mdx §15). The variables a message names are worked
+// out from the request, the folders above it, the environment and the secrets it points at; the host's own sentence fills in only when
+// that finds none. The host's free text is never shown as it is.
 
-import { type ApiFailure, type ApiRequestDraftVM, apiFailureText } from "../../../../data";
+import { type ApiFailure, type ApiFolderVM, type ApiRequestDraftVM, apiFailureText } from "../../../../data";
+import { undefinedNamedBy } from "./hostMessages";
 import { undefinedVariables, usedSecrets, type VariableIndex } from "./variables";
 
 /** The place a refusal is fixed in. `none` has no place to go; `approve` opens the dialog again. */
@@ -14,11 +16,13 @@ export interface SendNotice {
   readonly fix: NoticeFix;
 }
 
-export function noticeFor(failure: ApiFailure, draft: ApiRequestDraftVM, index: VariableIndex): SendNotice {
-  const secrets = usedSecrets(draft, index).map((s) => s.name);
+export function noticeFor(failure: ApiFailure, draft: ApiRequestDraftVM, index: VariableIndex, chain: readonly ApiFolderVM[] = []): SendNotice {
+  const secrets = usedSecrets(draft, index, chain).map((s) => s.name);
   switch (failure.kind) {
     case "missing_variable": {
-      const names = undefinedVariables(draft, index);
+      const own = undefinedVariables(draft, index, chain);
+      const named = undefinedNamedBy(failure.detail);
+      const names = own.length > 0 ? own : named === "" ? [] : [named];
       return {
         message:
           names.length === 0

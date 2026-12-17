@@ -5,7 +5,7 @@
 import { Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Banner, Button, ShadcnTabs, ShadcnTabsContent, ShadcnTabsList, ShadcnTabsTrigger, Spinner, type TemplateVariables } from "../../../../kit";
-import { type ApiRequestDraftVM, apiFailureText, useActiveEnvironment, useApiEnvironments } from "../../../data";
+import { type ApiRequestDraftVM, apiFailureText, useActiveEnvironment, useApiCollections, useApiEnvironments } from "../../../data";
 import { notifyUnsaved, registerUnsaved, useOptionalSlotActions, useSlotShortcut } from "../../../slot";
 import type { ApiScope } from "../useApiScope";
 import { apiViewStore } from "../viewStore";
@@ -14,7 +14,7 @@ import { BodyTab } from "./BodyTab";
 import { ApprovalDialog, WarnDialog } from "./ConfirmDialogs";
 import { KeyValueTable } from "./KeyValueTable";
 import { type NoticeFix, noticeFor } from "./model/failureNotice";
-import { describeVariable, indexOf } from "./model/variables";
+import { describeVariable, folderChain, indexOf } from "./model/variables";
 import { ResponsePlaceholder } from "./ResponsePlaceholder";
 import { SendNoticeView } from "./SendNoticeView";
 import { SettingsTab } from "./SettingsTab";
@@ -46,9 +46,11 @@ export function RequestEditor({ scope, path, paneId, onUnsavedChange }: RequestE
   const draft = doc.draft;
   const activeName = active.data ?? "";
   const environment = environments.data?.environments.find((e) => e.name === activeName);
-  const index = useMemo(() => indexOf(environment, draft?.ownVariables), [environment, draft?.ownVariables]);
+  const collection = useApiCollections(scope.workspaceId, scope.rootName);
+  const chain = useMemo(() => folderChain(collection.data?.folders ?? [], path), [collection.data, path]);
+  const index = useMemo(() => indexOf(environment, draft?.ownVariables, chain), [environment, draft?.ownVariables, chain]);
   const variables = useMemo<TemplateVariables>(() => ({ describe: (name) => describeVariable(index, name) }), [index]);
-  const flow = useSendFlow({ scope, path, draft, dirty: doc.dirty, environmentName: activeName, index });
+  const flow = useSendFlow({ scope, path, draft, dirty: doc.dirty, environmentName: activeName, index, chain });
   const { save } = doc;
   const fileName = path.split("/").pop() ?? path;
 
@@ -88,12 +90,13 @@ export function RequestEditor({ scope, path, paneId, onUnsavedChange }: RequestE
   const set = (patch: Partial<ApiRequestDraftVM>) => doc.edit((d) => ({ ...d, ...patch }));
   const notice =
     flow.failure && flow.failure.kind !== "canceled"
-      ? noticeFor(flow.failure, draft, index)
+      ? noticeFor(flow.failure, draft, index, chain)
       : flow.run.failure?.kind === "canceled"
-        ? noticeFor(flow.run.failure, draft, index)
+        ? noticeFor(flow.run.failure, draft, index, chain)
         : null;
   const fix = (kind: NoticeFix) => {
-    if (kind === "environment") apiViewStore.getState().select({ kind: "environments" });
+    if (kind === "approve") flow.reviewApproval();
+    else if (kind === "environment") apiViewStore.getState().select({ kind: "environments" });
     else if (kind === "vault")
       (actions?.openBeside ?? actions?.openInNewSlot)?.({
         kind: "vault",

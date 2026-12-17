@@ -3,6 +3,7 @@
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { publicCodeOf } from "../rpc/errorDetails";
+import type { ApiAuthVM } from "./apiRequestTypes";
 
 /** The folder every collection lives in, relative to a workspace root (api-client.mdx §4.1). */
 export const API_ROOT_DIR = ".fugue/api";
@@ -21,8 +22,13 @@ export interface ApiRequestSummaryVM {
 }
 
 export interface ApiFolderVM {
+  /** The folder's collection file; its directory is the folder. */
   readonly path: string;
   readonly name: string;
+  /** What a request below it inherits (api-client.mdx §6): the variables, the auth and the headers, applied from the root down. */
+  readonly variables: readonly { readonly name: string; readonly value: string }[];
+  readonly auth: ApiAuthVM | null;
+  readonly headers: readonly { readonly key: string; readonly value: string; readonly enabled: boolean }[];
 }
 
 /** A file the host could not read: its path and nothing else the view shows. */
@@ -101,13 +107,18 @@ export type ApiFailureKind =
 export class ApiFailure extends Error {
   readonly kind: ApiFailureKind;
   readonly code: string | undefined;
-  constructor(kind: ApiFailureKind, code?: string) {
+  /** The host's own sentence for the few refusals that name variables or hosts (never a secret value); "" for every other failure. */
+  readonly detail: string;
+  constructor(kind: ApiFailureKind, code?: string, detail = "") {
     super(kind);
     this.name = "ApiFailure";
     this.kind = kind;
     this.code = code;
+    this.detail = detail;
   }
 }
+
+const NAMING_KINDS: ReadonlySet<ApiFailureKind> = new Set(["missing_variable", "secret_not_found", "secret_binding_unapproved", "vault_locked"]);
 
 const PUBLIC_CODES: Readonly<Record<string, ApiFailureKind>> = {
   "apiclient.not_found": "not_found",
@@ -142,7 +153,7 @@ export function classifyApiError(error: unknown): ApiFailure {
   const failure = ConnectError.from(error);
   const code = publicCodeOf(failure);
   const kind = code === undefined ? undefined : PUBLIC_CODES[code];
-  if (kind) return new ApiFailure(kind, code);
+  if (kind) return new ApiFailure(kind, code, NAMING_KINDS.has(kind) ? failure.rawMessage : "");
   switch (failure.code) {
     case Code.NotFound:
       return new ApiFailure("not_found", code);
